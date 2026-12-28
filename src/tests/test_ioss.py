@@ -44,9 +44,21 @@ def _kontekst():
     return kontekst_testowy(reason="test ioss")
 
 
+def _ustaw_status_vat(plik: Path, status: str) -> None:
+    """Status VAT zapisany jawnie w configu testu. Program go nie zgaduje, a usługa IOSS czyta go na dzień zdarzenia."""
+    tekst = plik.read_text(encoding="utf-8")
+    if 'status_vat = ""' in tekst:
+        tekst = tekst.replace('status_vat = ""', f'status_vat = "{status}"', 1)
+    else:
+        tekst = tekst.replace("[dzialalnosc]\n", f'[dzialalnosc]\nstatus_vat = "{status}"\n', 1)
+    plik.write_text(tekst, encoding="utf-8")
+
+
 @pytest.fixture
 def cfg_i_baza(tmp_path):
-    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    plik = _zapisz_config(tmp_path)
+    _ustaw_status_vat(plik, "czynny")
+    cfg = core_config.wczytaj(sciezka_config=plik)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     oznacz_podmiot(conn)
@@ -64,12 +76,13 @@ def plik_config(tmp_path: Path) -> Path:
         data_rozpoczecia=date(2026, 1, 1),
         forma_prawna="jdg",
     )
+    _ustaw_status_vat(wynik.plik_config, "czynny")
     return wynik.plik_config
 
 
-def _zgloszenie(conn, data: date = date(2026, 12, 1)) -> None:
+def _zgloszenie(cfg, conn, data: date = date(2026, 12, 1)) -> None:
     uslugi_oss.zarejestruj_ioss(
-        conn,
+        cfg, conn,
         kontekst=_kontekst(),
         numer_im="IM123456789K",
         data_zgloszenia=data,
@@ -107,12 +120,12 @@ def _ioss_eur(conn, nr: int, *, data: str, netto: str, kod: str = "DE", stawka: 
     )
 
 
-def _zestawienie_marca(conn) -> None:
+def _zestawienie_marca(cfg, conn) -> None:
     """Marzec 2027: DE 19 % 120 EUR i 80 EUR, FR 20 % 50 EUR; luty 300 EUR poza deklaracją za marzec."""
-    _zestawienie(conn, kraj="DE", stawka="19", netto="120.00")
-    _zestawienie(conn, kraj="DE", stawka="19", netto="80.00")
-    _zestawienie(conn, kraj="FR", stawka="20", netto="50.00")
-    _zestawienie(conn, miesiac=2, netto="300.00")
+    _zestawienie(cfg, conn, kraj="DE", stawka="19", netto="120.00")
+    _zestawienie(cfg, conn, kraj="DE", stawka="19", netto="80.00")
+    _zestawienie(cfg, conn, kraj="FR", stawka="20", netto="50.00")
+    _zestawienie(cfg, conn, miesiac=2, netto="300.00")
 
 
 # --- model bez bazy ---------------------------------------------------------------------------
@@ -165,7 +178,7 @@ def test_termin_ioss_koniec_nastepnego_miesiaca_bez_przesuniecia():
 def test_zgloszenie_jedno_na_podmiot_numer_zapisany_wielkimi_literami(cfg_i_baza):
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj_ioss(
-        conn,
+        cfg, conn,
         kontekst=_kontekst(),
         numer_im=" im123456789k ",
         data_zgloszenia=date(2026, 12, 1),
@@ -176,7 +189,7 @@ def test_zgloszenie_jedno_na_podmiot_numer_zapisany_wielkimi_literami(cfg_i_baza
     ]
     with pytest.raises(OssError) as blad:
         uslugi_oss.zarejestruj_ioss(
-            conn,
+            cfg, conn,
             kontekst=_kontekst(),
             numer_im="IM123456789K",
             data_zgloszenia=date(2026, 12, 2),
@@ -185,7 +198,7 @@ def test_zgloszenie_jedno_na_podmiot_numer_zapisany_wielkimi_literami(cfg_i_baza
     assert blad.value.kod == "ioss.juz_zgloszony"
     with pytest.raises(OssError) as blad:
         uslugi_oss.zarejestruj_ioss(
-            conn, kontekst=_kontekst(), numer_im="IM1", data_zgloszenia=date(2026, 12, 2), posrednik_numer_im=None
+            cfg, conn, kontekst=_kontekst(), numer_im="IM1", data_zgloszenia=date(2026, 12, 2), posrednik_numer_im=None
         )
     assert blad.value.kod == "ioss.numer_im"
 
@@ -196,13 +209,43 @@ def test_zgloszenie_z_posrednikiem_odmowa_bez_zapisu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(OssError) as blad:
         uslugi_oss.zarejestruj_ioss(
-            conn,
+            cfg, conn,
             kontekst=_kontekst(),
             numer_im="IM123456789K",
             data_zgloszenia=date(2026, 12, 1),
             posrednik_numer_im="IM987654321K",
         )
     assert blad.value.kod == "ioss.posrednik"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
+def test_zgloszenie_od_2027_bez_profilu_odmawia_przy_statusie_z_configu(tmp_path: Path):
+    """Brak profilu VAT, a config mówi „niezarejestrowany”: zgłoszenie z 4.01.2027 to odmowa przed zapisem.
+    Stary kod czytał tylko profil, więc bez profilu zgłoszenie przechodziło (na starym kodzie: DID NOT RAISE)."""
+    plik = _zapisz_config(tmp_path)
+    _ustaw_status_vat(plik, "niezarejestrowany")
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        with pytest.raises(OssError) as blad:
+            _zgloszenie(cfg, conn, data=date(2027, 1, 4))
+        assert blad.value.kod == "ioss.zwolnienie_art_113"
+        assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_zgloszenie_od_2027_profil_zwolniony_przed_configiem_czynny(cfg_i_baza):
+    """Status na dzień zdarzenia: config mówi „czynny”, ale profil od 2026 r. mówi „zwolniony”.
+    Profil wygrywa, więc zgłoszenie z 4.01.2027 jest odmową. Ten test przechodzi też na starym kodzie,
+    bo stary kod czyta profil; chroni przed cofnięciem się do samego configu."""
+    cfg, conn = cfg_i_baza
+    _profil_zwolniony(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zgloszenie(cfg, conn, data=date(2027, 1, 4))
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
     assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
 
 
@@ -242,7 +285,7 @@ def _dane_ioss(
 
 def test_przesylka_120_euro_do_de_przechodzi_progi_i_odmawia_wystawienia(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     # 120 euro <= 150 euro: próg w euro, więc kurs EBC nie jest potrzebny. Przejście kontroli progu
     # kończy się odmową wystawienia: program nie ma drogi dla faktury IOSS (np I bez VAT).
@@ -253,7 +296,7 @@ def test_przesylka_120_euro_do_de_przechodzi_progi_i_odmawia_wystawienia(cfg_i_b
 
 def test_ioss_dla_nabywcy_z_polski_odmowa_z_wlasnym_komunikatem(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     # Pozycja ze stawką krajową: `np I` dla nabywcy z Polski model faktury odrzuca wcześniej (osobny test).
     with pytest.raises(OssError) as blad:
@@ -272,7 +315,7 @@ def test_faktura_np_i_dla_nabywcy_z_polski_odrzucona_przez_model(cfg_i_baza):
 
 def test_przesylka_150_euro_przechodzi_prog_nawet_gdy_kurs_nbp_daje_powyzej_630_zl(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     # 150 euro to dokładnie próg (nie przekracza 150 euro). Kurs NBP 4,40 daje 660 zł, ale próg jest w euro.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="150", kurs="4.40"))
@@ -281,7 +324,7 @@ def test_przesylka_150_euro_przechodzi_prog_nawet_gdy_kurs_nbp_daje_powyzej_630_
 
 def test_przesylka_155_euro_faktura_ioss_odmowa_wskazuje_zestawienie(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     # Faktura IOSS, nawet przy kwocie pod progiem, nie wychodzi z programu: odmowa, a nie próg.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="155", kurs="4.05"))
@@ -290,7 +333,7 @@ def test_przesylka_155_euro_faktura_ioss_odmowa_wskazuje_zestawienie(cfg_i_baza)
 
 def test_faktura_w_zlotych_630_zl_i_630_01_odmowa_bez_progu(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     # Kurs EBC 4,20: 150 euro = 630 zł. Ani 630,00, ani 630,01 nie przechodzi: faktura IOSS odmawia zawsze.
     with pytest.raises(OssError) as blad:
@@ -303,7 +346,7 @@ def test_faktura_w_zlotych_630_zl_i_630_01_odmowa_bez_progu(cfg_i_baza):
 
 def test_przesylka_160_euro_faktura_ioss_odmowa_przed_numerem(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     # Faktura IOSS odmawia przed numerem także przy kwocie powyżej progu.
     with pytest.raises(OssError) as blad:
@@ -313,7 +356,7 @@ def test_przesylka_160_euro_faktura_ioss_odmowa_przed_numerem(cfg_i_baza):
 
 def test_faktura_ioss_odmawia_przed_dniem_zgloszenia_i_w_dniu_zgloszenia(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn, data=date(2027, 3, 1))
+    _zgloszenie(cfg, conn, data=date(2027, 3, 1))
     # 28.02.2027 to dzień przed zgłoszeniem od 1.03.2027: numer IM jeszcze nie obowiązywał.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 2, 28)))
@@ -326,7 +369,7 @@ def test_faktura_ioss_odmawia_przed_dniem_zgloszenia_i_w_dniu_zgloszenia(cfg_i_b
 
 def test_wyrob_akcyzowy_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", rodzaj="ioss_akcyza"))
@@ -344,7 +387,7 @@ def test_bez_zgloszenia_ioss_odmowa(cfg_i_baza):
 def test_brak_kursu_1_pazdziernika_odmowa_a_nie_zgadywanie(cfg_i_baza):
     # Faktura IOSS w złotych też kończy się odmową; brak kursu EBC nie zmienia wyniku.
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", waluta="PLN", kurs=None))
     assert blad.value.kod == "ioss.faktura_poza_programem"
@@ -352,7 +395,7 @@ def test_brak_kursu_1_pazdziernika_odmowa_a_nie_zgadywanie(cfg_i_baza):
 
 def test_ioss_bez_stawki_panstwa_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", stawka=None, zrodlo=None))
@@ -361,7 +404,7 @@ def test_ioss_bez_stawki_panstwa_odmowa(cfg_i_baza):
 
 def test_ioss_nie_miesza_sie_z_wsto_na_jednej_fakturze(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_pazdziernika(conn)
     dane = _dane(
         pozycje=(
@@ -384,8 +427,8 @@ def test_ioss_nie_miesza_sie_z_wsto_na_jednej_fakturze(cfg_i_baza):
 
 def test_deklaracja_ioss_marzec_2027_sumy_w_euro_bez_lutego(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie_marca(conn)
+    _zgloszenie(cfg, conn)
+    _zestawienie_marca(cfg, conn)
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert dekl.koniec == date(2027, 3, 31)
     assert dekl.kurs_pln is None  # same EUR: kurs nie jest potrzebny
@@ -400,8 +443,8 @@ def test_deklaracja_ioss_marzec_2027_sumy_w_euro_bez_lutego(cfg_i_baza):
 
 def test_wydruk_ioss_termin_i_kwoty_do_przepisania(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie_marca(conn)
+    _zgloszenie(cfg, conn)
+    _zestawienie_marca(cfg, conn)
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     tekst = uslugi_oss.wydruk_deklaracji_ioss(dekl, NIP_SPRZEDAWCY, terminarz_model.termin_ioss(2027, 3).data)
     assert "Termin złożenia: 2027-04-30" in tekst
@@ -412,8 +455,8 @@ def test_wydruk_ioss_termin_i_kwoty_do_przepisania(cfg_i_baza):
 
 def test_zloz_ioss_odmawia_przed_koncem_i_bez_wpisow_a_po_nich_odnotowuje(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn)
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn)
     # Zegar 5.03.2027: marzec się jeszcze nie skończył, więc deklaracja za marzec to odmowa.
     with pytest.raises(OssError) as blad:
         uslugi_oss.zloz_deklaracje_ioss(
@@ -482,7 +525,7 @@ def test_skrzynka_ioss_przez_przelom_roku_i_zdjecie_po_zlozeniu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     # Zgłoszenie w połowie grudnia. Zakończone miesiące do 10.02.2027: grudzień 2026 i styczeń 2027.
     # Luty kończy się 28.02, więc jeszcze nie jest zaległy.
-    _zgloszenie(conn, data=date(2026, 12, 15))
+    _zgloszenie(cfg, conn, data=date(2026, 12, 15))
     dzisiaj = date(2027, 2, 10)
     pozycje = _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj)
     assert [p.identyfikator for p in pozycje] == ["ioss:2026-12", "ioss:2027-01"]
@@ -500,15 +543,15 @@ def test_skrzynka_ioss_przez_przelom_roku_i_zdjecie_po_zlozeniu(cfg_i_baza):
 def test_skrzynka_ioss_zero_sprzedazy_nie_zdejmuje_pozycji(cfg_i_baza):
     cfg, conn = cfg_i_baza
     # Brak jakiejkolwiek sprzedaży IOSS: deklaracja zerowa też się składa (art. 138g ust. 1).
-    _zgloszenie(conn, data=date(2027, 1, 15))
+    _zgloszenie(cfg, conn, data=date(2027, 1, 15))
     assert conn.execute("SELECT COUNT(*) FROM pozycja_faktury_sprzedazy").fetchone()[0] == 0
     assert [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, date(2027, 2, 10))] == ["ioss:2027-01"]
 
 
 def test_zestawienie_ioss_nie_udaje_ewidencji_z_art_138h(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie_marca(conn)
+    _zgloszenie(cfg, conn)
+    _zestawienie_marca(cfg, conn)
     tekst = uslugi_oss.wydruk_ewidencji_ioss(uslugi_oss.zestawienia_ioss(conn, 2027), 2027)
     assert tekst.startswith("Zestawienie IOSS za 2027 (pomocnicze, nie ewidencja z art. 138h")
     assert "zestawienie 03.2027, FR, stawka 20%: netto 50.00 EUR" in tekst
@@ -519,8 +562,8 @@ def test_zestawienie_ioss_nie_udaje_ewidencji_z_art_138h(cfg_i_baza):
 def test_ioss_nie_wchodzi_do_progu_oss(cfg_i_baza):
     """Sprzedaż IOSS nie liczy się do progu 10 000 euro procedury OSS (rodzaje wsto i tbe)."""
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie_marca(conn)
+    _zgloszenie(cfg, conn)
+    _zestawienie_marca(cfg, conn)
     stan = uslugi_oss.stan(conn, date(2027, 3, 31))
     assert stan.suma_biezacy_rok == Decimal("0")
 
@@ -575,6 +618,7 @@ def test_cli_ioss_zla_data_i_miesiac_odmowa_bez_zapisu(plik_config: Path, capsys
 
 
 def _zestawienie(
+    cfg,
     conn,
     *,
     rok: int = 2027,
@@ -586,7 +630,7 @@ def _zestawienie(
     kurs: str | None = None,
 ) -> int:
     return uslugi_oss.zapisz_zestawienie_ioss(
-        conn,
+        cfg, conn,
         kontekst=_kontekst(),
         rok=rok,
         miesiac=miesiac,
@@ -600,7 +644,7 @@ def _zestawienie(
 
 def test_deklaracja_ioss_pusty_miesiac_to_odmowa_bez_potwierdzenia(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "ioss.brak_zestawienia"
@@ -609,7 +653,7 @@ def test_deklaracja_ioss_pusty_miesiac_to_odmowa_bez_potwierdzenia(cfg_i_baza):
 
 def test_brak_sprzedazy_potwierdzony_po_koncu_miesiaca_daje_deklaracje_zerowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.potwierdz_brak_sprzedazy_ioss(
             conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 3, 30),
@@ -631,7 +675,7 @@ def test_brak_sprzedazy_potwierdzony_po_koncu_miesiaca_daje_deklaracje_zerowa(cf
 
 def test_brak_sprzedazy_liczy_dzisiaj_z_zegaru_a_nie_z_formularza(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     # Zegar w połowie marca: wpisane 31.03 nie wystarcza, bo sprzedaż z ostatniego dnia należy do marca.
     with pytest.raises(OssError) as blad:
         uslugi_oss.potwierdz_brak_sprzedazy_ioss(
@@ -657,10 +701,10 @@ def test_brak_sprzedazy_liczy_dzisiaj_z_zegaru_a_nie_z_formularza(cfg_i_baza):
 
 def test_deklaracja_ioss_sumuje_wpisy_zestawienia_per_kraj_i_stawke(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn, kraj="DE", stawka="19", netto="120.00")
-    _zestawienie(conn, kraj="DE", stawka="19", netto="80.00")
-    _zestawienie(conn, kraj="FR", stawka="20", netto="50.50")
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, kraj="DE", stawka="19", netto="120.00")
+    _zestawienie(cfg, conn, kraj="DE", stawka="19", netto="80.00")
+    _zestawienie(cfg, conn, kraj="FR", stawka="20", netto="50.50")
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     # DE 19 %: 120,00 i 80,00 to 200,00 EUR, VAT 38,00. FR 20 %: 50,50 EUR, VAT 10,10.
     assert dekl.wiersze == (
@@ -672,9 +716,9 @@ def test_deklaracja_ioss_sumuje_wpisy_zestawienia_per_kraj_i_stawke(cfg_i_baza):
 
 def test_zestawienie_w_zlotych_przelicza_kursem_z_ebc_i_wpisu(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,25")
-    _zestawienie(conn, netto="1000.00", waluta="PLN", kurs="4,25")
+    _zestawienie(cfg, conn, netto="1000.00", waluta="PLN", kurs="4,25")
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     # 1000 zł / 4,25 = 235,294117… euro, VAT 19 % = 44,705882… euro; zaokrąglenie raz na grupę.
     assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("235.29"), Decimal("44.71")),)
@@ -684,8 +728,8 @@ def test_zestawienie_w_zlotych_przelicza_kursem_z_ebc_i_wpisu(cfg_i_baza):
 def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
     # Brak kursu EBC nie wolno pominąć po cichu: wpis w złotych bez porownania z EBC to widoczna odmowa.
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn, netto="1000.00", waluta="PLN", kurs="4,25")
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, netto="1000.00", waluta="PLN", kurs="4,25")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "oss.brak_kursu_ebc"
@@ -724,8 +768,8 @@ def test_pierwszy_dzien_publikacji_ebc_po_weekendzie_i_swiecie_target(po, oczeki
 def test_deklaracja_ioss_w_zlotych_z_kursu_po_weekendzie_konca_miesiaca(cfg_i_baza):
     # Lipiec 2027: 31.07 to sobota, 1.08 niedziela. Kurs wpisany w niedzielę nie zastępuje kursu z 2.08.
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn, rok=2027, miesiac=7, netto="1000.00", waluta="PLN", kurs="4,25")
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, rok=2027, miesiac=7, netto="1000.00", waluta="PLN", kurs="4,25")
     _kurs_ebc_dnia(conn, date(2027, 8, 1), "9,99")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 7)
@@ -741,8 +785,8 @@ def test_deklaracja_ioss_w_zlotych_z_kursu_po_weekendzie_konca_miesiaca(cfg_i_ba
 
 def test_kurs_wpisow_zgodny_z_ebc_z_konca_miesiaca(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn, netto="1000.00", waluta="PLN", kurs="4,25")
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, netto="1000.00", waluta="PLN", kurs="4,25")
     _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,30")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
@@ -755,22 +799,22 @@ def test_zwolniony_z_vat_nie_zglosi_ioss_od_1_stycznia_2027(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _profil_zwolniony(conn, od=date(2026, 1, 1))
     with pytest.raises(OssError) as blad:
-        _zgloszenie(conn, data=date(2027, 1, 4))
+        _zgloszenie(cfg, conn, data=date(2027, 1, 4))
     assert blad.value.kod == "ioss.zwolnienie_art_113"
     assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
-    _zgloszenie(conn, data=date(2026, 12, 1))
+    _zgloszenie(cfg, conn, data=date(2026, 12, 1))
     assert sprzedaz.zgloszenie_ioss(conn) is not None
 
 
 def test_zwolniony_z_vat_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _profil_zwolniony(conn, od=date(2026, 1, 1))
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+        _zestawienie(cfg, conn, rok=2027, miesiac=1, netto="100.00")
     assert blad.value.kod == "ioss.zwolnienie_art_113"
     assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
-    _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
+    _zestawienie(cfg, conn, rok=2026, miesiac=12, netto="100.00")
 
 
 def _profil_niezarejestrowany(conn: sqlite3.Connection, od: date) -> None:
@@ -793,27 +837,27 @@ def test_niezarejestrowany_nie_zglosi_ioss_z_data_1_lutego_2027(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _profil_niezarejestrowany(conn, od=date(2026, 1, 1))
     with pytest.raises(OssError) as blad:
-        _zgloszenie(conn, data=date(2027, 2, 1))
+        _zgloszenie(cfg, conn, data=date(2027, 2, 1))
     assert blad.value.kod == "ioss.zwolnienie_art_113"
     assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
-    _zgloszenie(conn, data=date(2026, 12, 1))
+    _zgloszenie(cfg, conn, data=date(2026, 12, 1))
     assert sprzedaz.zgloszenie_ioss(conn) is not None
 
 
 def test_niezarejestrowany_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _profil_niezarejestrowany(conn, od=date(2026, 1, 1))
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+        _zestawienie(cfg, conn, rok=2027, miesiac=1, netto="100.00")
     assert blad.value.kod == "ioss.zwolnienie_art_113"
     assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
-    _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
+    _zestawienie(cfg, conn, rok=2026, miesiac=12, netto="100.00")
 
 
 def test_od_2027_czynny_po_zwolnieniu_wpis_sprzedazy_dozwolony(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _profil_zwolniony(conn, od=date(2026, 1, 1), do=date(2026, 12, 31))
     podatki_profil.zapisz(
         conn,
@@ -826,15 +870,15 @@ def test_od_2027_czynny_po_zwolnieniu_wpis_sprzedazy_dozwolony(cfg_i_baza):
         adres_urzedu="ul. Testowa 1, 00-001 Testowo",
         wylaczenia_art113=(),
     )
-    _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+    _zestawienie(cfg, conn, rok=2027, miesiac=1, netto="100.00")
     assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
 
 
 def test_rozne_kursy_w_jednym_miesiacu_to_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn, netto="100.00", waluta="PLN", kurs="4,25")
-    _zestawienie(conn, kraj="FR", netto="100.00", waluta="PLN", kurs="4,20")
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, netto="100.00", waluta="PLN", kurs="4,25")
+    _zestawienie(cfg, conn, kraj="FR", netto="100.00", waluta="PLN", kurs="4,20")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "ioss.kurs_niespojny"
@@ -854,9 +898,9 @@ def test_rozne_kursy_w_jednym_miesiacu_to_odmowa(cfg_i_baza):
 )
 def test_wpis_zestawienia_odmowa_przed_zapisem(cfg_i_baza, wpis, kod):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn, **wpis)
+        _zestawienie(cfg, conn, **wpis)
     assert blad.value.kod == kod
     assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
 
@@ -864,9 +908,9 @@ def test_wpis_zestawienia_odmowa_przed_zapisem(cfg_i_baza, wpis, kod):
 def test_zestawienie_importu_do_polski_wchodzi_do_deklaracji(cfg_i_baza):
     # Procedura importu obejmuje konsumenta w Polsce (art. 138b ust. 2): wpis PL idzie w VIOSS-DO, nie na fakturze krajowej.
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
-    _zestawienie(conn, kraj="PL", stawka="23", netto="5000.00")
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, kraj="DE", stawka="19", netto="3000.00")
+    _zestawienie(cfg, conn, kraj="PL", stawka="23", netto="5000.00")
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     # DE: 3000 EUR x 19 % = 570,00 EUR VAT. PL: 5000 EUR x 23 % = 1150,00 EUR VAT. Liczone ręcznie.
     assert dekl.wiersze == (
@@ -878,29 +922,29 @@ def test_zestawienie_importu_do_polski_wchodzi_do_deklaracji(cfg_i_baza):
 
 def test_wpis_zestawienia_zla_liczba_to_nieprawidlowe_dane(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(NieprawidloweDaneError, match="stawka_panstwa"):
-        _zestawienie(conn, stawka="abc")
+        _zestawienie(cfg, conn, stawka="abc")
 
 
 def test_zestawienie_bez_zgloszenia_i_przed_jego_dniem_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn)
+        _zestawienie(cfg, conn)
     assert blad.value.kod == "ioss.brak_zgloszenia"
-    _zgloszenie(conn, data=date(2027, 3, 1))
+    _zgloszenie(cfg, conn, data=date(2027, 3, 1))
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn, miesiac=2)
+        _zestawienie(cfg, conn, miesiac=2)
     assert blad.value.kod == "ioss.przed_zgloszeniem"
     # Marzec zawiera 1.03.2027, więc wpis za marzec mieści się w numerze IM.
-    _zestawienie(conn, miesiac=3)
+    _zestawienie(cfg, conn, miesiac=3)
     assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
 
 
 def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    wpis_id = _zestawienie(conn)
+    _zgloszenie(cfg, conn)
+    wpis_id = _zestawienie(cfg, conn)
     uslugi_oss.usun_zestawienie_ioss(
             conn,
             kontekst=_kontekst(),
@@ -916,12 +960,12 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
             pokazany_opis=uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id),
         )
     assert blad.value.kod == "ioss.brak_wpisu"
-    wpis_id = _zestawienie(conn)
+    wpis_id = _zestawienie(cfg, conn)
     uslugi_oss.zloz_deklaracje_ioss(
         conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
     )
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn, netto="5.00")
+        _zestawienie(cfg, conn, netto="5.00")
     assert blad.value.kod == "ioss.okres_zlozony"
     with pytest.raises(OssError) as blad:
         uslugi_oss.usun_zestawienie_ioss(
@@ -937,8 +981,8 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
 def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
     # Wpis znika z zestawienia, więc dziennik musi zapamiętać kraj, stawkę, netto i walutę (ślad po sprzedaży).
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    wpis_id = _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
+    _zgloszenie(cfg, conn)
+    wpis_id = _zestawienie(cfg, conn, kraj="DE", stawka="19", netto="3000.00")
     uslugi_oss.usun_zestawienie_ioss(
         conn,
         kontekst=kontekst_testowy(),
@@ -959,8 +1003,8 @@ def test_opis_wpisu_zestawienia_podaje_miesiac_kraj_stawke_i_netto(cfg_i_baza):
     Rachunek: wpis za marzec 2027, DE, stawka 19, netto 3000,00 EUR (dane fikcyjne); napis ma te same liczby.
     MUTACJA: zamień `wpis.miesiac` na `wpis.rok` w opisie — test czerwienieje."""
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    wpis_id = _zestawienie(conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
+    _zgloszenie(cfg, conn)
+    wpis_id = _zestawienie(cfg, conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
     assert uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id) == (
         f"wpis nr {wpis_id}: 03.2027, DE, stawka 19, netto 3000.00 EUR"
     )
@@ -971,7 +1015,7 @@ def test_opis_wpisu_zestawienia_podaje_miesiac_kraj_stawke_i_netto(cfg_i_baza):
 def test_opis_brakujacego_wpisu_zestawienia_to_odmowa(cfg_i_baza):
     """Brak wpisu o numerze to odmowa z kodem, a nie pusty opis, który okno zatwierdziłoby."""
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=999)
     assert blad.value.kod == "ioss.brak_wpisu"
@@ -982,8 +1026,8 @@ def test_usuniecie_z_innym_opisem_odmawia_przed_usunieciem(cfg_i_baza):
     Ręcznie: wpis 3.2027 DE, stawka 19, netto 3000,00 EUR; pokazany opis mówi PL, więc nie pasuje.
     MUTACJA: usuń porównanie opisów z `usun_zestawienie_ioss` — test czerwienieje."""
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    wpis_id = _zestawienie(conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
+    _zgloszenie(cfg, conn)
+    wpis_id = _zestawienie(cfg, conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
     with pytest.raises(OssError) as blad:
         uslugi_oss.usun_zestawienie_ioss(
             conn,
@@ -997,8 +1041,8 @@ def test_usuniecie_z_innym_opisem_odmawia_przed_usunieciem(cfg_i_baza):
 
 def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
-    _zestawienie(conn)
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.potwierdz_brak_sprzedazy_ioss(
             conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2),
@@ -1010,7 +1054,7 @@ def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):
         dzisiaj=date(2027, 5, 2),
     )
     with pytest.raises(OssError) as blad:
-        _zestawienie(conn, miesiac=4)
+        _zestawienie(cfg, conn, miesiac=4)
     assert blad.value.kod == "ioss.potwierdzony_brak"
 
 
@@ -1018,7 +1062,7 @@ def test_faktura_ioss_z_dawnej_wersji_nie_wchodzi_do_deklaracji(cfg_i_baza):
     # Wiersz z wersji sprzed odmowy zostaje w bazie, ale deklaracja czyta tylko zestawienie: bez wpisu to odmowa,
     # a nie zero z faktury. Potwierdzenie braku sprzedaży też nie widzi takiego wiersza.
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     _ioss_eur(conn, 1, data="2027-03-10", netto="120.00")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
@@ -1032,13 +1076,13 @@ def test_faktura_ioss_z_dawnej_wersji_nie_wchodzi_do_deklaracji(cfg_i_baza):
 
 def test_cofnij_brak_sprzedazy_otwiera_wpis_i_deklaracja_liczy_kwote(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     uslugi_oss.potwierdz_brak_sprzedazy_ioss(
         conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
     )
     uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)
     assert uslugi_oss.brak_sprzedazy_ioss(conn, 2027, 3) is None
-    _zestawienie(conn, netto="1000.00")
+    _zestawienie(cfg, conn, netto="1000.00")
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     # 1000 EUR netto x 19 % = 190,00 EUR VAT, liczone ręcznie.
     assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("1000.00"), Decimal("190.00")),)
@@ -1046,7 +1090,7 @@ def test_cofnij_brak_sprzedazy_otwiera_wpis_i_deklaracja_liczy_kwote(cfg_i_baza)
 
 def test_cofniecie_zostawia_slad_w_dzienniku(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     uslugi_oss.potwierdz_brak_sprzedazy_ioss(
         conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
     )
@@ -1061,7 +1105,7 @@ def test_cofniecie_zostawia_slad_w_dzienniku(cfg_i_baza):
 
 def test_cofniecie_odmawia_bez_potwierdzenia_i_po_zlozeniu_viosdo(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn)
+    _zgloszenie(cfg, conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)
     assert blad.value.kod == "ioss.brak_potwierdzenia"
@@ -1079,8 +1123,8 @@ def test_cofniecie_odmawia_bez_potwierdzenia_i_po_zlozeniu_viosdo(cfg_i_baza):
 
 def test_skrzynka_ioss_mowi_czego_brakuje_w_miesiacu(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _zgloszenie(conn, data=date(2026, 12, 15))
-    _zestawienie(conn, rok=2026, miesiac=12)
+    _zgloszenie(cfg, conn, data=date(2026, 12, 15))
+    _zestawienie(cfg, conn, rok=2026, miesiac=12)
     pozycje = {p.identyfikator: p for p in _pozycje_ioss_w_skrzynce(cfg, conn, date(2027, 2, 10))}
     assert set(pozycje) == {"ioss:2026-12", "ioss:2027-01"}
     assert "nie jest odnotowana jako złożona" in pozycje["ioss:2026-12"].zdanie
