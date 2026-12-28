@@ -614,6 +614,13 @@ def zloz_deklaracje(
     koniec = koniec_kwartalu(rok, kwartal)
     with operacja(conn, kontekst), transakcja(conn):
         _sprawdz_zlozenie_viu_do(conn, koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj)
+        if uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj=RODZAJ_ZLOZENIA, okres=okres):
+            raise OssError(
+                f"VIU-DO za {kwartal}. kwartał {rok} jest już odnotowana jako złożona: drugi wpis za ten kwartał "
+                "nie wchodzi do rejestru. Gdy pierwsze złożenie jest pomyłką albo urząd je odrzucił, oznacz je "
+                "`zlozenia status --id <id> --status odrzucone` i odnotuj złożenie ponownie.",
+                kod="oss.viu_do_zlozona",
+            )
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,
@@ -746,6 +753,8 @@ def zloz_deklaracje_ioss(
                 "nie odnotowuję bez jednego z nich (`oss ioss-zestawienie-dodaj` albo `oss ioss-brak-sprzedazy`).",
                 kod="ioss.brak_zestawienia",
             )
+        # Deklarację liczy się przed wpisem: brak kursu EBC albo zły kurs odmawia tu, a nie po zapisie.
+        sprzedaz.deklaracja_ioss(conn, rok, miesiac)
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,
@@ -872,7 +881,8 @@ def _sprawdz_okres_zapisu(conn: sqlite3.Connection, rok: int, miesiac: int) -> N
     ):
         raise OssError(
             f"VIOSS-DO za {miesiac:02d}.{rok} jest już odnotowana jako złożona: zmiana wpisów tego "
-            "miesiąca wymaga korekty poza programem.",
+            "miesiąca wymaga korekty poza programem. Jeśli wpis o złożeniu jest pomyłką albo urząd odrzucił "
+            "deklarację, oznacz go `zlozenia status --id <id> --status odrzucone`.",
             kod="ioss.okres_zlozony",
         )
 
