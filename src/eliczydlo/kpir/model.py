@@ -925,7 +925,7 @@ def zaksieguj_fakture_zakupu(
             opis_zdarzenia = _opis_zakupu(
                 "Zakup towaru, art. 17 ust. 1 pkt 5 VAT: " if art17 else opis_poza_ksef,
                 _nazwa_sprzedawcy(row),
-                f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
+                f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}{ogon_korekty}",
             )
         else:
             kol3 = row["nr_ksef"]
