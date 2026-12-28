@@ -245,6 +245,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_zapisz_pit8ar = QPushButton("Zapisz PIT-8AR…")
         self._przycisk_zapisz_pit8ar.clicked.connect(self._zapisz_pit8ar)
         self._terminowosc_pit8ar = QLineEdit()
+        self._terminowosc_pit4r = QLineEdit()
+        self._terminowosc_pit4r.setPlaceholderText("np. 03:tak,04:nie; tylko za miesiące z podatkiem bez zapisanej wpłaty PIT-4")
         self._pole_rok.textChanged.connect(self._rok_zmieniony)
         self._terminowosc_pit8ar.setPlaceholderText("np. 03:tak,04:nie; tylko za miesiące bez zapisanej wpłaty PIT-8AR")
         self._werdykt_pit8ar = QLabel()
@@ -267,6 +269,8 @@ class EkranDeklaracjePlace(QWidget):
         pasek_pit4r = QHBoxLayout()
         pasek_pit4r.addWidget(self._przycisk_zapisz)
         pasek_pit4r.addWidget(self._przycisk_odnotuj)
+        pasek_pit4r.addWidget(QLabel("Wpłacono w terminie (MM:tak,MM:nie):"))
+        pasek_pit4r.addWidget(self._terminowosc_pit4r)
         pasek_pit4r.addStretch()
 
         pasek_pit8ar = RzadZawijany()
@@ -396,6 +400,7 @@ class EkranDeklaracjePlace(QWidget):
         # Odpowiedzi „MM:tak/nie” dotyczą roku, dla którego je wpisano. Po zmianie roku nie mogą trafić do zapisu
         # innego roku, więc pole się czyści i program znów pyta o każdy miesiąc.
         self._terminowosc_pit8ar.clear()
+        self._terminowosc_pit4r.clear()
 
     def _rok_albo_komunikat(self) -> int | None:
         rok = _rok_z_pola(self._pole_rok.text())
@@ -443,6 +448,7 @@ class EkranDeklaracjePlace(QWidget):
         self._werdykt_wyniku.setText("")
         self._wydruk.setPlainText("")
         self._terminowosc_pit8ar.clear()
+        self._terminowosc_pit4r.clear()
         self._panel_pit4r.wyczysc()
         self._panel_pit8ar.wyczysc()
         self._panel_pit11.wyczysc()
@@ -716,6 +722,7 @@ class EkranDeklaracjePlace(QWidget):
             polecenia.zapisz_pit4r,
             opis=f"PIT-4R za {rok} r.",
             rok=rok,
+            terminowosc=self._terminowosc_pit4r.text().strip(),
         )
 
     def _wpisz_pit8ar(self) -> None:

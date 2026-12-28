@@ -18104,7 +18104,8 @@ def _polecenie_place_pit4r_zbuduj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         plik = polecenia.zapisz_pit4r(
-            cfg, conn, kontekst=_kontekst(cfg, f"place pit4r zbuduj {args.rok}"), rok=args.rok
+            cfg, conn, kontekst=_kontekst(cfg, f"place pit4r zbuduj {args.rok}"), rok=args.rok,
+            terminowosc=args.terminowo,
         )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
@@ -18126,7 +18127,8 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         plik = uslugi_place.zapisz_pit4r(
-            cfg, conn, kontekst=_kontekst(cfg, "place pit4r zapisz"), rok=args.rok, dzisiaj=date.today()
+            cfg, conn, kontekst=_kontekst(cfg, "place pit4r zapisz"), rok=args.rok, dzisiaj=date.today(),
+            terminowosc=args.terminowo,
         )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
@@ -27803,10 +27805,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit4r_zbuduj.add_argument("--rok", type=int, required=True)
     place_pit4r_zbuduj.add_argument("--plik", required=True, help="plik wynikowy XML")
+    place_pit4r_zbuduj.add_argument("--terminowo", default=None, metavar="MM:tak,MM:nie", help="czy pobrany podatek za miesiąc wpłacono w terminie; wymagane za miesiące z podatkiem bez zapisanej wpłaty PIT-4 (art. 28 § 1 OP)")
     place_pit4r_zapisz = place_pit4r_sub.add_parser(
         "zapisz", help="zapisuje XML PIT-4R za rok w katalogu programu i wypisuje wydruk kontrolny"
     )
     place_pit4r_zapisz.add_argument("--rok", type=int, required=True)
+    place_pit4r_zapisz.add_argument("--terminowo", default=None, metavar="MM:tak,MM:nie", help="czy pobrany podatek za miesiąc wpłacono w terminie; wymagane za miesiące z podatkiem bez zapisanej wpłaty PIT-4 (art. 28 § 1 OP)")
     place_pit4r_odnotuj = place_pit4r_sub.add_parser(
         "odnotuj", help="odnotowuje złożenie pliku PIT-4R w rejestrze złożeń (SHA-256 z pliku)"
     )

@@ -1245,6 +1245,8 @@ def test_zapis_pit4r_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monke
     panel: list[list[str]] = []
     monkeypatch.setattr(ekran._panel_pit4r, "ustaw_pliki", lambda sciezki: panel.append([str(s) for s in sciezki]))
 
+    # Wpłaty PIT-4 w tym teście nie ma, więc odpowiedź „wpłacono w terminie” za każdy miesiąc.
+    ekran._terminowosc_pit4r.setText(",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13)))
     ekran._zapisz_pit4r()
     _czekaj(qtbot, ekran)
 

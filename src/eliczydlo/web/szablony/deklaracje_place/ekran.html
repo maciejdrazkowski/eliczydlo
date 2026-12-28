@@ -22,8 +22,9 @@
   <p class="przytlumiony">Roczna deklaracja płatnika z zatwierdzonych list płac za wypłaty w roku. Program odmówi zapisu, dopóki rok się nie skończył.</p>
   {% call formularz("/deklaracje-place/pit4r/zapisz", "wynik-pit4r-zapisz", token_zapisz, "Zapisz PIT-4R i pokaż wydruk") %}
     <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("terminowo", "Wpłacono w terminie (MM:tak,MM:nie)", wymagane=False, podpowiedz="np. 03:tak,04:nie", prefiks="zapisz-pit4r-") }}
   {% endcall %}
-  {{ przycisk_pobrania("/deklaracje-place/pit4r/pobierz", token_pobierz, "Pobierz XML PIT-4R", [("rok", rok)]) }}
+  {{ przycisk_pobrania("/deklaracje-place/pit4r/pobierz", token_pobierz, "Pobierz XML PIT-4R", [("rok", rok)], pola_tekst=[("terminowo", "Wpłacono w terminie (MM:tak,MM:nie)")]) }}
 
   <h3>Odnotuj złożenie</h3>
   <p class="przypis">Płatnik składa XML w e-Deklaracjach sam. Wgraj ten sam plik, który złożyłeś: program liczy SHA-256 z wgranych bajtów (limit {{ limit_pliku }}).</p>

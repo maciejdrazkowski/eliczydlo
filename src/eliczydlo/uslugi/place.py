@@ -8673,9 +8673,10 @@ def _odmow_gdy_robocza_lista_roku(conn: sqlite3.Connection, rok: int, *, dokumen
 
 
 def zbuduj_pit4r(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date, terminowosc: str | None = None
 ) -> tuple[bytes, str]:
-    """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku.
+    """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku. `terminowosc` to odpowiedzi `MM:tak,MM:nie`
+    o wpłatach PIT-4 w terminie, potrzebne za miesiące, za które nie ma zapisanej wpłaty.
 
     Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 38 ust. 1 i art. 42 ust. 1
     ustawy o PIT), a wynagrodzenie płatnika (wiersz 11) liczy się z tego samego miesiąca.
@@ -8740,21 +8741,35 @@ def zbuduj_pit4r(
                     kod="place.pit4r",
                 )
 
+    zaliczki = [
+        (_cala_zlotowka(etat[m], "umowa o pracę", rok), _cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok))
+        for m in range(12)
+    ]
+    # Wynagrodzenie płatnika przysługuje tylko za miesiąc wpłacony w terminie, tak jak przy PIT-8AR.
+    w_terminie = _wplacono_w_terminie(
+        conn,
+        rok,
+        [(pracownicy + zlecenie) * 100 for pracownicy, zlecenie in zaliczki],
+        odczytaj_terminowosc_pit8ar(terminowosc, kod="place.pit4r_terminowosc"),
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        termin_funkcja=terminarz_model.termin_pit4,
+        nazwa="PIT-4",
+        kod="place.pit4r_terminowosc",
+    )
     miesiace: list[pit4r.MiesiacPit4R] = []
     for m in range(12):
-        zaliczka_pracownicy = _cala_zlotowka(etat[m], "umowa o pracę", rok)
-        zaliczka_zlecenie_zarzad = _cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok)
-        stawka = rejestr_regul.wartosc(
-            rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)
+        zaliczka_pracownicy, zaliczka_zlecenie_zarzad = zaliczki[m]
+        wynagrodzenie = (
+            _wynagrodzenie_za_miesiac((zaliczka_pracownicy + zaliczka_zlecenie_zarzad) * 100, rok, m + 1)
+            if w_terminie[m]
+            else 0
         )
         miesiace.append(
             pit4r.MiesiacPit4R(
                 liczba_pracownikow=len(osoby[m]),
                 zaliczka_pracownicy=zaliczka_pracownicy,
                 zaliczka_zlecenie_zarzad=zaliczka_zlecenie_zarzad,
-                wynagrodzenie_platnika=_wynagrodzenie_platnika(
-                    Decimal(zaliczka_pracownicy + zaliczka_zlecenie_zarzad), stawka
-                ),
+                wynagrodzenie_platnika=wynagrodzenie,
             )
         )
 
@@ -9467,14 +9482,20 @@ class PlikPit4R:
 
 
 def zapisz_pit4r(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    dzisiaj: date,
+    terminowosc: str | None = None,
 ) -> PlikPit4R:
     """XML PIT-4R z `zbuduj_pit4r` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit4r/`.
 
     Nazwa zaczyna się od SHA-256 treści, więc ten sam XML zawsze trafia w ten sam plik,
     a odnotowanie z tego pliku liczy ten sam skrót (jak `odnotuj_pit4r_z_bajtow`). Odmowa
     `zbuduj_pit4r` zostawia katalog nietknięty. Zapisany plik zostawia wpis `pit4r_zapisany`."""
-    xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj, terminowosc=terminowosc)
     skrot = hashlib.sha256(xml).hexdigest()
     uslugi_zlozenia.sprawdz_ponowne_zlozenie(
         conn, warunek=zlozenia_model.WARUNEK_PIT4R, dokument="PIT-4R", rok=rok, xml=xml, wydruk=wydruk
@@ -9702,9 +9723,10 @@ def _ryczalt_nierezydenta_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[i
     return sumy
 
 
-def odczytaj_terminowosc_pit8ar(tekst: str | None) -> dict[int, bool]:
+def odczytaj_terminowosc_pit8ar(tekst: str | None, kod: str = "place.pit8ar_terminowosc") -> dict[int, bool]:
     """Odpowiedzi użytkownika „wpłacono w terminie” z tekstu `MM:tak,MM:nie` (MM to miesiąc wypłaty, 1-12).
-    Pusty tekst to brak odpowiedzi; wtedy o terminowości decydują zapisane wpłaty."""
+    Pusty tekst to brak odpowiedzi; wtedy o terminowości decydują zapisane wpłaty. `kod` to kod odmowy
+    właściwy dla deklaracji (PIT-8AR albo PIT-4R)."""
     if tekst is None or not tekst.strip():
         return {}
     wynik: dict[int, bool] = {}
@@ -9715,13 +9737,13 @@ def odczytaj_terminowosc_pit8ar(tekst: str | None) -> dict[int, bool]:
         if not miesiac_tekst.isdigit() or not 1 <= int(miesiac_tekst) <= 12 or odpowiedz not in ("tak", "nie"):
             raise NieprawidloweDaneError(
                 f"Odpowiedź „{czesc.strip()}” nie ma postaci MM:tak albo MM:nie, np. 03:tak,04:nie.",
-                kod="place.pit8ar_terminowosc",
+                kod=kod,
             )
         miesiac = int(miesiac_tekst)
         if miesiac in wynik:
             raise NieprawidloweDaneError(
                 f"Miesiąc {miesiac:02d} podano w odpowiedziach o terminowości dwa razy.",
-                kod="place.pit8ar_terminowosc",
+                kod=kod,
             )
         wynik[miesiac] = odpowiedz == "tak"
     return wynik
@@ -9735,13 +9757,21 @@ def _wynagrodzenie_za_miesiac(podatek_grosze: int, rok: int, miesiac: int) -> in
     return _wynagrodzenie_platnika(Decimal(podatek_grosze) / 100, stawka)
 
 
-def _wplacono_pit8ar_w_terminie(
-    conn: sqlite3.Connection, rok: int, podatek_miesiecy: list[int], odpowiedzi: dict[int, bool]
+def _wplacono_w_terminie(
+    conn: sqlite3.Connection,
+    rok: int,
+    podatek_miesiecy: list[int],
+    odpowiedzi: dict[int, bool],
+    *,
+    rodzaj: str,
+    termin_funkcja: Callable[[str], terminarz_model.Termin],
+    nazwa: str,
+    kod: str,
 ) -> list[bool]:
-    """Czy pobrany PIT-8AR za każdy miesiąc wypłat `rok` wpłacono do terminu (art. 28 § 1 Ordynacji podatkowej).
+    """Czy pobrany podatek za każdy miesiąc wypłat `rok` wpłacono do terminu (art. 28 § 1 Ordynacji podatkowej).
 
-    Źródłem jest zapisana wpłata zaliczki PIT-8AR za ten miesiąc, liczona do terminu z
-    `terminarz_model.termin_pit8ar_zlecen`. Płatnik wpłaca podatek pomniejszony o swoje wynagrodzenie, więc w terminie
+    Źródłem jest zapisana wpłata zaliczki tego rodzaju (`nazwa`: PIT-8AR albo PIT-4) za ten miesiąc, liczona do
+    terminu z `termin_funkcja`. Płatnik wpłaca podatek pomniejszony o swoje wynagrodzenie, więc w terminie
     trzeba wpłacić `podatek - wynagrodzenie`. Wpłata w pełnej kwocie, ale po terminie, daje „nie” bez odpowiedzi.
     Wpłata, która razem nie pokrywa tej kwoty, bez odpowiedzi jest odmową: program nie wie, czy reszty nie zapisano,
     i nie przyjmuje po cichu wynagrodzenia 0. Bez zapisanej wpłaty rozstrzyga odpowiedź użytkownika, a bez niej
@@ -9758,12 +9788,12 @@ def _wplacono_pit8ar_w_terminie(
         okres = f"{rok:04d}-{miesiac:02d}"
         odpowiedz = odpowiedzi.get(miesiac)
         if okres in podatki_wplaty.okresy_z_wplata(
-            conn, rodzaje=(podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,), od=okres, do=okres
+            conn, rodzaje=(rodzaj,), od=okres, do=okres
         ):
-            termin = terminarz_model.termin_pit8ar_zlecen(okres).data
+            termin = termin_funkcja(okres).data
             do_terminu = podatki_wplaty.suma_zaplacona_za_okresy_do(
                 conn,
-                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rodzaj=rodzaj,
                 rok=rok,
                 od_miesiaca=okres,
                 do_miesiaca=okres,
@@ -9773,7 +9803,7 @@ def _wplacono_pit8ar_w_terminie(
             # od wpłaty niepełnej (brakuje reszty, której program nie zna).
             wszystkie = podatki_wplaty.suma_zaplacona_za_okresy_do(
                 conn,
-                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rodzaj=rodzaj,
                 rok=rok,
                 od_miesiaca=okres,
                 do_miesiaca=okres,
@@ -9788,8 +9818,8 @@ def _wplacono_pit8ar_w_terminie(
                 )
                 raise NieprawidloweDaneError(
                     f"Odpowiedź dla miesiąca {miesiac:02d} mówi „{'tak' if odpowiedz else 'nie'}”, a zapisana "
-                    f"wpłata PIT-8AR {zapis}. Program nie wybiera między nimi: popraw wpłatę albo odpowiedź.",
-                    kod="place.pit8ar_terminowosc",
+                    f"wpłata {nazwa} {zapis}. Program nie wybiera między nimi: popraw wpłatę albo odpowiedź.",
+                    kod=kod,
                 )
             if odpowiedz is None and wszystkie * 100 < wymagane:
                 czesciowe.append(
@@ -9803,19 +9833,19 @@ def _wplacono_pit8ar_w_terminie(
             wynik.append(odpowiedz)
     if brak:
         raise NieprawidloweDaneError(
-            f"Za miesiące {', '.join(brak)} ({rok} r.) nie ma zapisanej wpłaty PIT-8AR, więc program nie wie, czy "
+            f"Za miesiące {', '.join(brak)} ({rok} r.) nie ma zapisanej wpłaty {nazwa}, więc program nie wie, czy "
             "wpłacono w terminie. Wynagrodzenie płatnika przysługuje tylko za terminową wpłatę (art. 28 § 1 "
             "Ordynacji podatkowej). Podaj odpowiedź dla każdego z tych miesięcy: MM:tak (wpłacono w terminie) "
             "albo MM:nie (po terminie), np. " + ",".join(f"{m}:tak" for m in brak) + " (CLI: --terminowo).",
-            kod="place.pit8ar_terminowosc",
+            kod=kod,
         )
     if czesciowe:
         raise NieprawidloweDaneError(
-            f"Za miesiące ({rok} r.): {'; '.join(czesciowe)}. Zapisana wpłata PIT-8AR nie pokrywa podatku "
+            f"Za miesiące ({rok} r.): {'; '.join(czesciowe)}. Zapisana wpłata {nazwa} nie pokrywa podatku "
             "pomniejszonego o wynagrodzenie płatnika, a program nie wie, czy reszta wpłynęła w terminie, więc nie "
-            "przyjmuje wynagrodzenia 0. Dopisz brakującą wpłatę PIT-8AR, jeśli wpłynęła w terminie, albo podaj MM:nie "
+            f"przyjmuje wynagrodzenia 0. Dopisz brakującą wpłatę {nazwa}, jeśli wpłynęła w terminie, albo podaj MM:nie "
             "(po terminie) dla tych miesięcy (CLI: --terminowo).",
-            kod="place.pit8ar_terminowosc",
+            kod=kod,
         )
     return wynik
 
@@ -9829,7 +9859,7 @@ def zbuduj_pit8ar(
     Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze podatek pobrany na zatwierdzonych listach z ryczałtem. Podatek
     pozostałych wierszy liczy się z stawki z rejestru reguł obowiązującej w miesiącu wypłaty: wiersze 14–16
     zaokrąglają w górę do grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach,
-    tylko za miesiąc wpłacony w terminie (`terminowosc`, patrz `_wplacono_pit8ar_w_terminie`).
+    tylko za miesiąc wpłacony w terminie (`terminowosc`, patrz `_wplacono_w_terminie`).
     Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
     wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
     brakuje danych podmiotu lub kodu urzędu skarbowego."""
@@ -9877,8 +9907,15 @@ def zbuduj_pit8ar(
     for miesiac, zaliczka in nierezydenci.items():
         podatki[podatki_pit8ar.WIERSZ_NIEREZYDENTA][miesiac - 1] = int(zaliczka * 100)
     podatek_miesiecy = [sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE) for m in range(12)]
-    w_terminie = _wplacono_pit8ar_w_terminie(
-        conn, rok, podatek_miesiecy, odczytaj_terminowosc_pit8ar(terminowosc)
+    w_terminie = _wplacono_w_terminie(
+        conn,
+        rok,
+        podatek_miesiecy,
+        odczytaj_terminowosc_pit8ar(terminowosc),
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        termin_funkcja=terminarz_model.termin_pit8ar_zlecen,
+        nazwa="PIT-8AR",
+        kod="place.pit8ar_terminowosc",
     )
     wynagrodzenia = [
         _wynagrodzenie_za_miesiac(podatek_miesiecy[m], rok, m + 1) if w_terminie[m] else 0 for m in range(12)

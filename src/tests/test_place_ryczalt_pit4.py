@@ -142,7 +142,9 @@ def test_ryczalt_jest_przychodem_pit8ar_i_nie_zaliczka(lista_z_ryczaltem):
 
 def test_pit4r_wiersz_zlecen_grudnia_bez_ryczaltu(lista_z_ryczaltem):
     cfg, conn = lista_z_ryczaltem
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13))
+    )
     pola = _pola(xml)
     # XII: tylko zaliczka pracownika 291; zlecenie z ryczałtem nie dokłada 24 zł.
     assert pola["P_81"] == "291"

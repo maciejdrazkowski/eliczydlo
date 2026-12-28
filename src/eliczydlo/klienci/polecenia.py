@@ -8398,12 +8398,15 @@ def pozycje_listy_plac(
 
 
 def zapisz_pit4r(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, terminowosc: str | None = None
 ) -> uslugi_place.PlikPit4R:
     """„Zapisz PIT-4R”: XML za rok z zatwierdzonych list (XSD sprawdzony) i wydruk kontrolny.
-    Ta sama usługa co CLI `place pit4r zbuduj`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
-    Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
+    Ta sama usługa co CLI `place pit4r zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
+    Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza.
+    `terminowosc` to odpowiedź `MM:tak,MM:nie` o wpłatach PIT-4 w terminie."""
+    return uslugi_place.zapisz_pit4r(
+        cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today(), terminowosc=terminowosc
+    )
 
 
 def wpisz_przychod_pit8ar(

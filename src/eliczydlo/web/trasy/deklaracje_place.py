@@ -236,11 +236,17 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
 
 
 @router.post(f"{EKRAN.sciezka}/pit4r/zapisz")
-def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def zapisz_pit4r(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), terminowo: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         rok_i = _rok(rok)
         plik = polecenia.zapisz_pit4r(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: PIT-4R za {rok_i}"), rok=rok_i
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: PIT-4R za {rok_i}"),
+            rok=rok_i,
+            terminowosc=terminowo,
         )
         return Wynik(
             linie=(
@@ -264,11 +270,17 @@ def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Fo
 
 
 @router.post(f"{EKRAN.sciezka}/pit4r/pobierz")
-def pobierz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def pobierz_pit4r(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), terminowo: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Path:
         rok_i = _rok(rok)
         return polecenia.zapisz_pit4r(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie PIT-4R za {rok_i}"), rok=rok_i
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pobranie PIT-4R za {rok_i}"),
+            rok=rok_i,
+            terminowosc=terminowo,
         ).sciezka
 
     return plik_po_operacji(

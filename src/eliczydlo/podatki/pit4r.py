@@ -253,7 +253,7 @@ def wydruk_kontrolny(rok: int, miesiace: Sequence[MiesiacPit4R]) -> str:
     )
     linie.append(
         "Wynagrodzenie płatnika przysługuje tylko przy wpłacie w terminie (art. 28 § 1 Ordynacji "
-        "podatkowej); przed złożeniem sprawdź, czy każda wpłata poszła w terminie."
+        "podatkowej)."
     )
     linie.append(
         "Pouczenie: deklaracja wymaga akceptacji pouczeń przez osobę składającą."

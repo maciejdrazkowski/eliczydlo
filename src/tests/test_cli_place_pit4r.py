@@ -72,7 +72,7 @@ def test_cli_zapisz_pit4r_po_koncu_roku_zapisuje_plik_ktory_przechodzi_xsd(
     _zasiej_2026(tmp_path)
     monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku)
 
-    kod = main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026"])
+    kod = main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026", "--terminowo", ",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13))])
 
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
@@ -102,7 +102,7 @@ def test_cli_zapisz_pit4r_przed_koncem_roku_odmawia_bez_pliku(
     _zasiej_2026(tmp_path)
     monkeypatch.setattr(cli_modul, "date", _DzisiajPrzedKoncemRoku)
 
-    kod = main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026"])
+    kod = main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026", "--terminowo", ",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13))])
 
     wyjscie = capsys.readouterr().out
     assert kod == 1
@@ -126,7 +126,7 @@ def test_cli_zapisz_pit4r_bez_wpisu_dziennika_nie_zostawia_pliku(
 
     monkeypatch.setattr(core_dziennik, "zapisz", wpis_pada)
     with pytest.raises(RuntimeError, match="dziennik niedostępny"):
-        main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026"])
+        main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026", "--terminowo", ",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13))])
 
     assert _pliki_pit4r(tmp_path) == []
 
@@ -137,7 +137,7 @@ def test_cli_odnotuj_pit4r_zapisuje_wiersz_zlozenia_ze_skrotem_pliku(
     plik = _config_spolka(tmp_path)
     _zasiej_2026(tmp_path)
     monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku)
-    assert main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026"]) == 0
+    assert main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026", "--terminowo", ",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13))]) == 0
     zapisany = _pliki_pit4r(tmp_path)[0]
     capsys.readouterr()
 

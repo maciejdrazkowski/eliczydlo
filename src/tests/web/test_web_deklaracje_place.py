@@ -132,7 +132,7 @@ def test_zapis_pit4r_przed_koncem_roku_to_odmowa_bez_pliku(
     _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
     monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
+    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026", terminowo=",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13)))
 
     assert "komunikat-blad" in odp.text, odp.text
     assert "się nie skończył" in tekst_widoczny(odp.text)
@@ -148,7 +148,7 @@ def test_zapis_pit4r_ze_strony_zostawia_plik_i_wpis_dziennika(
     _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
+    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026", terminowo=",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13)))
 
     assert odp.status_code == 200, odp.text
     assert "komunikat-blad" not in odp.text, odp.text
@@ -1016,7 +1016,7 @@ def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
     _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
+    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026", terminowo=",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13)))
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
