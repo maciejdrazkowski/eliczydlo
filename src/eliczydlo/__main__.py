@@ -3013,16 +3013,28 @@ def _polecenie_cit_profil_ustal(args: argparse.Namespace) -> int:
 
 
 def _polecenie_cit_profil_usun(args: argparse.Namespace) -> int:
-    """`cit profil usun` — usuwa ostatnią, błędnie wpisaną kartotekę i otwiera poprzednią, jeśli była.
-    Okno i strona wołają tę samą funkcję; odmowy (brak kartoteki, zamknięty rok obrotowy, ZAW-RD) są w usłudze."""
+    """`cit profil usun` — usuwa otwartą, błędnie wpisaną kartotekę (bez cofnięcia). Najpierw wypisuje, co zostanie
+    usunięte (rok, status, stawka), a bez `--potwierdzam-usuniecie` odmawia. Okno i strona wołają tę samą usługę;
+    odmowy (brak kartoteki, zamknięty rok obrotowy, ZAW-RD) są w usłudze."""
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
     from eliczydlo.klienci import polecenia
+    from eliczydlo.podatki import rejestr_regul
+    from eliczydlo.uslugi import cit as uslugi_cit
 
-    if not args.potwierdzam_usuniecie:
-        print("ODMOWA: podaj --potwierdzam-usuniecie, żeby potwierdzić usunięcie kartoteki (bez cofnięcia).")
-        return 1
     cfg, conn = _otworz_baze(args)
     try:
+        kartoteka = uslugi_cit.otwarta_kartoteka(conn)
+        if kartoteka is None:
+            print("ODMOWA: nie ma kartoteki CIT do usunięcia.")
+            return 1
+        stawka = rejestr_regul.obowiazujaca(kartoteka.klucz_stawki, kartoteka.obowiazuje_od).wartosc
+        print(
+            f"Otwarta kartoteka CIT od {kartoteka.obowiazuje_od.isoformat()}: "
+            f"status {kartoteka.status_podatnika}, stawka {stawka} ({kartoteka.klucz_stawki})."
+        )
+        if not args.potwierdzam_usuniecie:
+            print("ODMOWA: podaj --potwierdzam-usuniecie, żeby usunąć tę kartotekę (bez cofnięcia).")
+            return 1
         polecenia.usun_profil_cit(cfg, conn, kontekst=_kontekst(cfg, "cit profil usun"))
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
