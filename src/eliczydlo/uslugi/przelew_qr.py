@@ -243,7 +243,7 @@ def _ostrzezenie_rachunku(rachunek_nrb: str, nip: str, rodzaj: str) -> str:
     i poprawnym zapisem — rozstrzygnąć może tylko właściciel wobec
     PUE/eZUS. Dotyczy wyłącznie składki (mikrorachunek podatkowy wylicza
     program z NIP-u sam)."""
-    if rodzaj != wplaty.RODZAJ_SKLADKA_ZDROWOTNA or rachunek_nrb[-10:] == nip:
+    if rodzaj not in _RODZAJE_NA_RACHUNEK_SKLADKOWY or rachunek_nrb[-10:] == nip:
         return ""
     return (
         f"Uwaga: ostatnie 10 cyfr numeru rachunku ({rachunek_nrb[-10:]}) "
