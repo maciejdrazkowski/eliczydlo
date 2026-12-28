@@ -5797,9 +5797,9 @@ def _wypisz_naglowek_wystawienia(wystawienie, conn, ostrzezenia_limitu=()) -> No
     ostrzeżenia z wystawienia (biała lista, sekrety, VAT UE, termin wystawienia, limit zwolnienia, plik UPO).
     Wspólne dla `faktury wystaw`, `faktury zaliczka` i `faktury rozliczenie`, żeby żadne ostrzeżenie nie
     znikało z jednego z nich."""
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    from eliczydlo.uslugi.faktury import tresc_wystawienia
+
+    print(tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef))
     _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
@@ -16715,7 +16715,7 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
             nip=args.nip,
             rachunek=args.rachunek,
             data_oswiadczenia=data_oswiadczenia,
-            wskazany_w_ksef=args.wskazany_w_ksef,
+            wskazany_w_ksef=args.wskazany_w_ksef == "tak",
             kontekst=_kontekst(cfg, "rr: rolnik ryczałtowy"),
         )
     finally:
@@ -29285,8 +29285,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     rr_rolnik_dodaj.add_argument(
         "--wskazany-w-ksef",
-        action="store_true",
-        help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
+        required=True,
+        choices=("tak", "nie"),
+        help="czy rolnik wskazał nabywcę w KSeF (art. 116 ust. 3i): wtedy faktura RR idzie wyłącznie przez KSeF",
     )
     rr_rolnik_sub.add_parser("lista", help="rolnicy ryczałtowi z numerami do `rr wystaw --rolnik`")
     rr_rolnik_zmien = rr_rolnik_sub.add_parser(
