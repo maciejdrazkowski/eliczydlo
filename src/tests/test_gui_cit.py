@@ -1538,6 +1538,7 @@ def test_ustalenie_kartoteki_przekazuje_wybory_do_adaptera(
         _FalszywyDialog.teksty = [("2027-01-01", True), ("uchwała wspólników", True)]
         _FalszywyDialog.wybor = [("Mały podatnik", True), ("Miesięczna", True)]
         monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
+        monkeypatch.setattr(cit_modul, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
 
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_PROFIL_USTAL, timeout=10000):
             ekran._ustal_kartoteke()
@@ -1863,6 +1864,106 @@ def test_zestawienie_roczne_pokazuje_kwoty_w_swoich_polach(qtbot, dwa_podmioty_j
             for wiersz in range(ekran._tabela_roczne.rowCount())
         ]
         assert tabela == [["A", "Dopłata", "400,00 zł"], ["B", "Nadpłata", "0,00 zł"]]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ustalenie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Cztery okienka wypełnione, potem `potwierdz_nieodwracalne` zwraca False: kartoteka się nie zapisuje, adapter
+    nie dostaje wywołania. Ręcznie: zero wywołań. Przed poprawką zapis szedł bez pytania, więc asercja pada na
+    niepustej liście wywołań."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+
+    def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs)
+        return 9
+
+    monkeypatch.setattr(polecenia, "ustal_profil_cit", _spy_adapter)
+    monkeypatch.setattr(cit_modul, "potwierdz_nieodwracalne", lambda *_a, **_k: False)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _FalszywyDialog.teksty = [("2027-01-01", True), ("uchwała wspólników", True)]
+        _FalszywyDialog.wybor = [("Mały podatnik", True), ("Miesięczna", True)]
+        monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
+        ekran._ustal_kartoteke()
+        assert wolania == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_usuniecie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Przycisk „Usuń ostatnią kartotekę” z odmowanym potwierdzeniem nie wola adaptera. Ręcznie: zero wywołań.
+    Przed zmianą przycisku nie było, więc asercja na `_przycisk_usun_profil` pada na AttributeError."""
+    from eliczydlo.gui.polecenia import DaneProfiluCit
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "usun_profil_cit", lambda cfg, conn, *, kontekst: wolania.append({}))
+    monkeypatch.setattr(cit_modul, "potwierdz_nieodwracalne", lambda *_a, **_k: False)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._pokaz_profil(
+            DaneProfiluCit(
+                id=1,
+                obowiazuje_od="2027-01-01",
+                status_podatnika="maly",
+                czestotliwosc_zaliczek="miesieczna",
+                podstawa="test",
+                dzialalnosc_38ae="brak odpowiedzi",
+            )
+        )
+        assert ekran._przycisk_usun_profil.isEnabled()
+        ekran._usun_kartoteke()
+        assert wolania == []
+        assert ekran._przycisk_usun_profil.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_usuniecie_kartoteki_po_odmowie_przycisk_znow_dziala(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Usługa odmawia (kartoteka w zamkniętym roku): przycisk wraca do aktywnego, a etykieta pokazuje odmowę.
+    Ręcznie: jedna odmowa, po niej przycisk aktywny. Przed rejestracją polecenia w routerze błędów przycisk
+    zostawał wyłączony, bo błąd szedł do odbiorcy domyślnego."""
+    from eliczydlo.bledy import PodatkiError
+    from eliczydlo.gui.polecenia import DaneProfiluCit
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+
+    def _odmowa(cfg, conn, *, kontekst):
+        raise PodatkiError("Kartoteka należy do zamkniętego roku.", kod="podatki.cit_profil_okres_zamkniety")
+
+    monkeypatch.setattr(polecenia, "usun_profil_cit", _odmowa)
+    monkeypatch.setattr(cit_modul, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._pokaz_profil(
+            DaneProfiluCit(
+                id=1,
+                obowiazuje_od="2026-01-01",
+                status_podatnika="maly",
+                czestotliwosc_zaliczek="miesieczna",
+                podstawa="test",
+                dzialalnosc_38ae="brak odpowiedzi",
+            )
+        )
+        ekran._usun_kartoteke()
+        qtbot.waitUntil(
+            lambda: ekran._przycisk_usun_profil.isEnabled() and "Odmowa" in ekran._etykieta_profil_stan.text(),
+            timeout=10000,
+        )
+        assert "zamkniętego roku" in ekran._etykieta_profil_stan.text()
     finally:
         watek.zatrzymaj()
         watek.wait()

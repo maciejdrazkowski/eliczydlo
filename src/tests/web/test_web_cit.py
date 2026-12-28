@@ -1022,3 +1022,44 @@ def test_zaliczka_bez_okresu_nie_ma_domyslnego_okresu_na_stronie(
     tekst = klient.get("/cit").text
     assert 'name="okres_obrotowy" required>' in tekst
     assert '<option value="" selected>— wybierz okres —</option><option value="1">nr 1: 2026/2027</option>' in tekst
+
+
+def _kartoteka_do_usuniecia(baza_ksiegowa) -> None:
+    baza_ksiegowa.execute(
+        "INSERT INTO profil_cit (obowiazuje_od, obowiazuje_do, status_podatnika, czestotliwosc_zaliczek, podstawa) "
+        "VALUES ('2027-01-01', NULL, 'maly', 'miesieczna', 'uchwała wspólników')"
+    )
+    baza_ksiegowa.commit()
+
+
+def test_usuniecie_kartoteki_bez_frazy_odmawia_409_i_zostawia_profil(klient, csrf_sesji, baza_ksiegowa):
+    """Fraza „USUŃ KARTOTEKĘ {obowiazuje_od}” składana po stronie serwera. Zła fraza: 409, kartoteka zostaje,
+    brak wpisu w dzienniku. Przed zmianą trasy nie było, więc POST zwracał 404."""
+    _kartoteka_do_usuniecia(baza_ksiegowa)
+    odp = klient.post(
+        "/cit/profil/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": "zle"},
+    )
+    assert odp.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM profil_cit") == 1
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_profilu_cit'"
+    ) == 0
+
+
+def test_usuniecie_kartoteki_z_fraza_usuwa_i_zapisuje_dziennik(klient, csrf_sesji, baza_ksiegowa):
+    """Fraza zgodna z obowiązującą kartoteką („USUŃ KARTOTEKĘ 2027-01-01”): kartoteka znika, jeden wpis w dzienniku."""
+    _kartoteka_do_usuniecia(baza_ksiegowa)
+    odp = klient.post(
+        "/cit/profil/usun",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "potwierdzenie": "USUŃ KARTOTEKĘ 2027-01-01",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM profil_cit") == 0
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_profilu_cit'"
+    ) == 1

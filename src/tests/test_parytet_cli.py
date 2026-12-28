@@ -944,6 +944,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_znaczniki_szablonu_cyklicznego"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
+        (_MODUL_ADAPTERA, "usun_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),
         (_MODUL_ADAPTERA, "usun_roznice_cit"),
         (_MODUL_ADAPTERA, "uzupelnij_roznice_cit"),
