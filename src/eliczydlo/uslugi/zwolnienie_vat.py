@@ -371,6 +371,13 @@ def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, .
         "ORDER BY k.data_zdarzenia, k.id",
         (rok,),
     ).fetchall()
+    ryczalt = conn.execute(
+        "SELECT r.data_uzyskania, r.numer_dowodu, r.kwota FROM ryczalt_przychod r "
+        "WHERE r.korygowany_id IS NULL AND substr(r.data_uzyskania, 1, 4) = ? "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu) "
+        "ORDER BY r.data_uzyskania, r.id",
+        (f"{rok:04d}",),
+    ).fetchall()
     return tuple(
         _Wiersz(
             id=0,
@@ -379,7 +386,7 @@ def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, .
             netto=Decimal(str(kwota)),
             bez_faktury=True,
         )
-        for dzien, numer, kwota in wiersze
+        for dzien, numer, kwota in (*wiersze, *ryczalt)
     )
 
 
@@ -391,6 +398,14 @@ def _suma_bez_faktury_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...])
         "SELECT k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
         f"WHERE k.miesiac IN ({znaki}) AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
         "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu)",
+        tuple(okresy),
+    ).fetchall():
+        suma += Decimal(str(kwota))
+    # Ryczałt datuje się miesiącem data_uzyskania, tak samo jak wiersze KPiR miesiącem zdarzenia.
+    for (kwota,) in conn.execute(
+        "SELECT r.kwota FROM ryczalt_przychod r WHERE r.korygowany_id IS NULL "
+        f"AND substr(r.data_uzyskania, 1, 7) IN ({znaki}) "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu)",
         tuple(okresy),
     ).fetchall():
         suma += Decimal(str(kwota))
