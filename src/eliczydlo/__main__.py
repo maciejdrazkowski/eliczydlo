@@ -18744,7 +18744,8 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
         conn.close()
     print(
         f"Dopisano nieobecność nr {wynik.id} do listy nr {args.lista}: {wynik.dni_platnika} dni płatnika "
-        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł. "
+        "Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście."
     )
     if wynik.dni_zasilku:
         print(
@@ -28341,7 +28342,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
     place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
-    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00")
+    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00; brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście")
     place_lista_pozycja.add_argument(
         "--natura", default="", metavar="KWOTA",
         help="świadczenie w naturze bez samochodu (przychód, bez wypłaty gotówki); bez niego zostaw puste",

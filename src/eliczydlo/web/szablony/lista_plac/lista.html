@@ -65,7 +65,7 @@
         <option value="">— wybierz —</option>
         {% for wartosc, napis in osoby %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
       </select></p>
-      {{ pole("brutto", "Brutto (zł)", podpowiedz="np. 6000,00") }}
+      {{ pole("brutto", "Brutto (zł)", podpowiedz="np. 6000,00; brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście") }}
       {{ pole("data_rachunku", "Data rachunku", wymagane=False, podpowiedz="RRRR-MM-DD, tylko zlecenie i zarząd") }}
       {{ pole("godziny", "Godziny zlecenia", wymagane=False, podpowiedz="tylko zlecenie, np. 100") }}
       {{ pole("dni_przepracowane", "Dni przepracowane", wymagane=False, podpowiedz="tylko umowa o pracę od połowy miesiąca, np. 16") }}

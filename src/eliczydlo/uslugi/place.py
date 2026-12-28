@@ -3161,6 +3161,7 @@ def _dodaj_pozycje_bez_plikow(
         if zasilek_platnika or ma_przychod_ppk or ekwiwalent is not None
         else _kwota(brutto_tekst, "Brutto")
     )
+    brutto_wpisane = brutto
     data_rachunku: date | None = None
     if data_rachunku_tekst is not None and data_rachunku_tekst.strip():
         data_rachunku = _data(data_rachunku_tekst, "Data rachunku")
@@ -3214,12 +3215,20 @@ def _dodaj_pozycje_bez_plikow(
                 kod="place.natura",
             )
         samochod_odplatnosc = _kwota(samochod_odplatnosc_tekst, "Odpłatność za samochód")
+    wynagrodzenie_chorobowe = _wynagrodzenie_chorobowe(conn, lista_id, umowa_id)
+    # Brutto wpisane obejmuje chorobowe z listy, a ekwiwalent dolicza się sam, więc sprawdza się wpisane brutto.
+    if wynagrodzenie_chorobowe > brutto_wpisane:
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby ({_kwota_tekst(wynagrodzenie_chorobowe)} zł) jest większe od wpisanego "
+            f"brutto ({_kwota_tekst(brutto_wpisane)} zł). Brutto ma obejmować całe wynagrodzenie, w tym chorobowe.",
+            kod="place.nieobecnosci",
+        )
     wynik, uwaga_ppk = _licz_pozycje(
         conn,
         umowa=umowa,
         lista_id=lista_id,
         brutto=brutto,
-        wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
+        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
         zasilek_platnika=zasilek_platnika,
         zasilek_macierzynski=zasilek_macierzynski,
         pierwszy=pierwszy,
@@ -3245,6 +3254,12 @@ def _dodaj_pozycje_bez_plikow(
     podstawa = _podstawa_zaliczki(conn, umowa)
     stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
     uwagi: tuple[str, ...] = () if uwaga_ppk is None else (uwaga_ppk,)
+    if wynagrodzenie_chorobowe > 0:
+        uwagi += (
+            f"Brutto {_kwota_tekst(brutto_wpisane)} zł obejmuje chorobowe {_kwota_tekst(wynagrodzenie_chorobowe)} zł, "
+            f"za pracę {_kwota_tekst(brutto_wpisane - wynagrodzenie_chorobowe)} zł. "
+            "Jeśli wpisane brutto było bez chorobowego, usuń pozycję i dodaj z sumą.",
+        )
     if zasilek_platnika > 0:
         uwagi += uslugi_zus.uwagi_zasilku_przy_pozycji(cfg, conn, umowa_id, lista.miesiac_naleznosci, okres_wyplaty)
     with operacja(conn, kontekst), transakcja(conn):

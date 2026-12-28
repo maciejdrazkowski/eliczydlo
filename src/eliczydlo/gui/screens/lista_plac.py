@@ -211,7 +211,7 @@ class _DodajPozycjeDialog(QDialog):
             )
             self._umowa.addItem(etykieta, umowa.id)
         self._brutto = QLineEdit()
-        self._brutto.setPlaceholderText("np. 6000,00")
+        self._brutto.setPlaceholderText("np. 6000,00; brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("RRRR-MM-DD, tylko zlecenie i zarząd (nieobowiązkowa)")
         self._godziny = QLineEdit()
@@ -530,7 +530,8 @@ def _pokaz_wynik_nieobecnosci(parent: QWidget, wynik: WynikNieobecnosci) -> None
     """Komunikat usługi po zapisie nieobecności: ile dni płaci płatnik i ile idzie na zasiłek ZUS (art. 92 § 4)."""
     tekst = (
         f"Dopisano na listę: {wynik.dni_platnika} dni płaci płatnik, "
-        f"wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+        f"wynagrodzenie {formatuj_kwote(wynik.kwota)} zł. "
+        "Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście."
     )
     if wynik.dni_zasilku:
         tekst += (
