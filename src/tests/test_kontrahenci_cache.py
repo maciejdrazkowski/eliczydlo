@@ -100,7 +100,7 @@ def test_wszyscy_zwraca_posortowane_po_nip(conn: sqlite3.Connection):
         conn, nip="2000000000", nazwa="Druga Firma", adres="ul. Druga 2", status_vat="Czynny"
     )
     kontrahenci_cache.zapisz(conn, nip="1000000000", nazwa="Pierwsza Firma", adres="ul. Pierwsza 1")
-    # Status listy idzie z historii sprawdzeń (Y05-26), a nie z ręcznego zapisu karty: zmieniono źródło danych testu.
+    # Status listy idzie z historii sprawdzeń, a nie z ręcznego zapisu karty: zmieniono źródło danych testu.
     kontrahenci_cache.zapisz_status_na_dzien(
         conn, nip="1000000000", dzien=date(2026, 8, 1), status_vat="Zwolniony", request_id="R-PIERWSZA"
     )
@@ -115,7 +115,7 @@ def test_wszyscy_zwraca_posortowane_po_nip(conn: sqlite3.Connection):
 
 
 def test_wszyscy_data_statusu_z_historii_a_nie_z_recznego_zapisu(conn: sqlite3.Connection):
-    """Y05-26: sprawdzenie sprzed 60 dni („Czynny”), potem ręczny zapis adresu dziś. Lista pokazuje datę
+    """Sprawdzenie sprzed 60 dni („Czynny”), potem ręczny zapis adresu dziś. Lista pokazuje datę
     prawdziwego sprawdzenia, nie datę edycji.
 
     MUTACJA-DOWOD: przywrócenie `status_vat` i daty z wiersza `kontrahenci_cache` — data_statusu równa dziś.
@@ -133,7 +133,7 @@ def test_wszyscy_data_statusu_z_historii_a_nie_z_recznego_zapisu(conn: sqlite3.C
 
 
 def test_wszyscy_nowsze_sprawdzenie_wygrywa_nad_starym_zapytaniem_wstecz(conn: sqlite3.Connection):
-    """Y05-26: dziś „Czynny”, potem zapytanie wstecz na dzień sprzed miesiąca dało „Zwolniony”. Lista pokazuje
+    """Dziś „Czynny”, potem zapytanie wstecz na dzień sprzed miesiąca dało „Zwolniony”. Lista pokazuje
     status z najnowszego dnia sprawdzenia (dziś), a nie z ostatnio zapisanego zapytania.
 
     MUTACJA-DOWOD: porządek po `id` zamiast po `dzien` — lista pokazuje „Zwolniony” ze starego dnia.
@@ -151,7 +151,7 @@ def test_wszyscy_nowsze_sprawdzenie_wygrywa_nad_starym_zapytaniem_wstecz(conn: s
 
 
 def test_wszyscy_bez_historii_status_i_data_sa_puste(conn: sqlite3.Connection):
-    """Y05-26: wpis cache bez żadnego sprawdzenia statusu nie dostaje statusu z ręcznej karty ani daty zapisu."""
+    """Wpis cache bez żadnego sprawdzenia statusu nie dostaje statusu z ręcznej karty ani daty zapisu."""
     kontrahenci_cache.zapisz(
         conn, nip="3333333333", nazwa="Ręczny", adres="ul. Ręczna 2", na_dzien=date(2026, 8, 1), status_vat="Czynny"
     )

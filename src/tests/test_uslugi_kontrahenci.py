@@ -177,7 +177,7 @@ def test_historia_weryfikacji_rachunku_filtruje_po_nip(conn, cfg, kontekst):
 
 
 def test_sprawdz_i_zapisz_cache_normalizuje_nip_z_kreskami(conn, cfg, kontekst):
-    """Y05-27: NIP wklejony z kreskami idzie do wykazu i do cache w postaci samych cyfr.
+    """NIP wklejony z kreskami idzie do wykazu i do cache w postaci samych cyfr.
 
     MUTACJA-DOWOD: usunięcie normalizacji w `sprawdz` — URL niesie `112-200-30-17`, a cache zapisuje pod kluczem z kreskami.
     """
@@ -198,7 +198,7 @@ def test_sprawdz_i_zapisz_cache_normalizuje_nip_z_kreskami(conn, cfg, kontekst):
 
 
 def test_sprawdz_rachunek_normalizuje_nip_i_zapisuje_pod_czystym_numerem(conn, cfg, kontekst):
-    """Y05-27: pytanie o rachunek idzie pod NIP-em z samych cyfr, a dowód zapisuje się pod tym samym kluczem,
+    """Pytanie o rachunek idzie pod NIP-em z samych cyfr, a dowód zapisuje się pod tym samym kluczem,
     więc historia po NIP-ie z kreskami i bez nich to ta sama historia.
 
     MUTACJA-DOWOD: usunięcie normalizacji w `sprawdz_rachunek` — URL i wpis niosą kreski.

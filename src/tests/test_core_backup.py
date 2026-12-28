@@ -110,7 +110,7 @@ def test_zrob_snapshot_bez_sekcji_backup_odmawia_przed_polaczeniem_z_baza(
 
 
 def test_zrob_snapshot_sprzata_robocze_po_zabitym_procesie_starsze_niz_doba(cfg):
-    """Y14-09: zabity proces nie wykona `except`, więc plik roboczy `.eliczydlo-<NIP>-*.tmp` zostaje na zawsze,
+    """Zabity proces nie wykona `except`, więc plik roboczy `.eliczydlo-<NIP>-*.tmp` zostaje na zawsze,
     a zawiera kopię ksiąg z PESEL. Przy zrzucie stare (ponad dobę) znikają, świeży zostaje, bo może należeć do
     zrzutu w toku.
 

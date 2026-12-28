@@ -67,8 +67,7 @@ def test_widok_wysylek_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
         sciezka_potwierdzenia=None,
         uwagi=None,
     )
-    stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
-    dane = polecenia.pobierz_wysylki_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    stan, dane = polecenia.pobierz_stan_i_wysylki_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/wysylki?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
@@ -97,27 +96,28 @@ def _rodzaj_banera(html: str, poczatek: str) -> str:
 def test_rodzaj_banera_wysylek_idzie_z_trasy_brak_konfiguracji_to_uwaga(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
 ):
-    oryginal = polecenia.pobierz_wysylki_miesiaca
+    oryginal = polecenia.pobierz_stan_i_wysylki_miesiaca
 
-    def z_stanem(wysylki, **zmiany):
-        return dataclasses.replace(wysylki, stan=dataclasses.replace(wysylki.stan, **zmiany))
+    def z_stanem(stan_i_wysylki, **zmiany):
+        stan, wysylki = stan_i_wysylki
+        return dataclasses.replace(stan, **zmiany), wysylki
 
     def bez_blokad(*args, **kwargs):
-        wysylki = oryginal(*args, **kwargs)
+        stan, wysylki = oryginal(*args, **kwargs)
         return z_stanem(
-            wysylki,
-            problemy=tuple(p for p in wysylki.stan.problemy if not p.blokuje_wysylke),
+            (stan, wysylki),
+            problemy=tuple(p for p in stan.problemy if not p.blokuje_wysylke),
             braki_konfiguracji=(),
         )
 
     def bez_blokad_z_brakiem(*args, **kwargs):
         return z_stanem(bez_blokad(*args, **kwargs), braki_konfiguracji=("brak [jpk].kod_urzedu",))
 
-    monkeypatch.setattr(polecenia, "pobierz_wysylki_miesiaca", bez_blokad)
+    monkeypatch.setattr(polecenia, "pobierz_stan_i_wysylki_miesiaca", bez_blokad)
     ok = klient.get(f"/wysylki?okres={OKRES}").text
     assert _rodzaj_banera(ok, "Brak blokad wysyłki") == "ok"
 
-    monkeypatch.setattr(polecenia, "pobierz_wysylki_miesiaca", bez_blokad_z_brakiem)
+    monkeypatch.setattr(polecenia, "pobierz_stan_i_wysylki_miesiaca", bez_blokad_z_brakiem)
     braki = klient.get(f"/wysylki?okres={OKRES}").text
     assert _rodzaj_banera(braki, "Brak konfiguracji wymaganej do wysyłki") == "uwaga"
 

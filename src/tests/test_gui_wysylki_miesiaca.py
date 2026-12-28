@@ -8,7 +8,7 @@ pokrycie w `test_gui_vat_jpk.py::test_generowanie_jpk_v7m_i_wysylka_
 z_potwierdzeniem`, i (przeniesienie schematów XSD, w locie) w tej
 chwili psuje KAŻDĄ pełną ścieżkę generowania JPK w całym repo — nie
 regresja tego ekranu, więc nie ma sensu jej tu odtwarzać drugi raz.
-Zamiast tego: adapter `pobierz_wysylki_miesiaca` (czysty odczyt tabel,
+Zamiast tego: adapter `pobierz_stan_i_wysylki_miesiaca` (czysty odczyt tabel,
 bez XSD), gestowanie bramek (blokady/braki konfiguracji), pełny tekst
 `rozwiazanie` po zaznaczeniu problemu (dopisało `--faktura-id` —
 to jest rzecz, którą ten ekran ma pokazać czytelnie), i osobny test
@@ -146,10 +146,10 @@ def kontekst() -> Kontekst:
     return kontekst_testowy()
 
 
-def test_pobierz_wysylki_miesiaca_ma_dwie_pozycje_jpk_i_ksef(tmp_path, conn, kontekst):
+def test_pobierz_stan_i_wysylki_miesiaca_ma_dwie_pozycje_jpk_i_ksef(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
 
-    wysylki = polecenia.pobierz_wysylki_miesiaca(cfg, conn, OKRES, kontekst=kontekst)
+    _stan, wysylki = polecenia.pobierz_stan_i_wysylki_miesiaca(cfg, conn, OKRES, kontekst=kontekst)
 
     assert [p.nazwa for p in wysylki.pozycje] == ["JPK_V7M", "KSeF"]
     assert wysylki.zablokowane is False
@@ -442,19 +442,19 @@ def _monkeypatchuj_dialog_wysylki(monkeypatch) -> None:
 
 
 def _sledz_pobierz_wysylki(monkeypatch) -> list[str]:
-    """Licznik WOŁAŃ `pobierz_wysylki_miesiaca` — dowód, że po nieudanej
+    """Licznik WOŁAŃ `pobierz_stan_i_wysylki_miesiaca` — dowód, że po nieudanej
     wysyłce ekran naprawdę odświeżył lokalny stan, nie tylko pokazał
     komunikat (`uslugi.jpk.wyslij_v7m_i_zapisz` zostawia otwartą próbę w
     `proba_wysylki_jpk` PRZED wywołaniem bramki — bez odświeżenia panel
     JPK_V7M pokazywałby nieaktualne „można wysłać ponownie”)."""
     wywolania: list[str] = []
-    oryginalna = polecenia.pobierz_wysylki_miesiaca
+    oryginalna = polecenia.pobierz_stan_i_wysylki_miesiaca
 
     def _sledz(cfg, conn, okres, *, kontekst):
         wywolania.append(okres)
         return oryginalna(cfg, conn, okres, kontekst=kontekst)
 
-    monkeypatch.setattr(polecenia, "pobierz_wysylki_miesiaca", _sledz)
+    monkeypatch.setattr(polecenia, "pobierz_stan_i_wysylki_miesiaca", _sledz)
     return wywolania
 
 
@@ -711,7 +711,7 @@ def test_blad_odczytu_wysylek_pokazuje_zdanie_w_panelu_nie_puste_pole(
         def _wybuchnij(cfg, conn, okres, *, kontekst):
             raise RuntimeError("baza zwróciła błąd")
 
-        monkeypatch.setattr(polecenia, "pobierz_wysylki_miesiaca", _wybuchnij)
+        monkeypatch.setattr(polecenia, "pobierz_stan_i_wysylki_miesiaca", _wybuchnij)
 
         ekran._pokaz()
         qtbot.waitUntil(

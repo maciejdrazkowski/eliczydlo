@@ -1684,7 +1684,7 @@ def test_usuniecie_zaw_nr_bez_powodu_albo_bez_wpisu_odmawia(conn):
 
 
 def test_zaplata_przelewem_przy_obowiazku_mpp_zapowiada_wylaczenie_z_pkt_3():
-    """Y05-24: faktura z obowiązkiem MPP (P_18A = 1) 40 000 zł, zapłacona zwykłym przelewem na rachunek z wykazu.
+    """Faktura z obowiązkiem MPP (P_18A = 1) 40 000 zł, zapłacona zwykłym przelewem na rachunek z wykazu.
     Rachunek z wykazu nie zdejmuje wyłączenia z art. 22p ust. 1 pkt 3, więc komunikat wymienia tę przyczynę i nie
     kończy się zdaniem „Koszt nie wymaga korekty”. Kwoty wyłączenia komunikat nie liczy: wyłączenia zostają puste.
 

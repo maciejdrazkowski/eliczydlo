@@ -384,7 +384,7 @@ def test_ostrzezenie_o_wersji_jest_takze_przy_nieudanym_odtworzeniu(
 
 
 def test_nieczytelna_baza_zrodlowa_nie_wywraca_sprawdzenia_kopii(cfg, baza_z_ksiega, tmp_path, monkeypatch):
-    """Y14-08: uszkodzona ŻYWA baza nie może wywrócić sprawdzenia zrzutu wyjątkiem. Kopia jest dobra, więc wynik
+    """Uszkodzona ŻYWA baza nie może wywrócić sprawdzenia zrzutu wyjątkiem. Kopia jest dobra, więc wynik
     jest udany, a komunikat mówi, że porównania z bazą źródłową nie było.
 
     MUTACJA-DOWOD: usunięcie `except sqlite3.DatabaseError` wokół porównania — test czerwienieje wyjątkiem z
