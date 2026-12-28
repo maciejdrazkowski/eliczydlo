@@ -470,3 +470,107 @@ def test_ostrzezenie_po_deklaracji_bez_pliku_daje_powod_zamiast_wyjatku(conn, tm
     dane = jpk_dane.zbierz_kwartal(conn, "2027-04", cfg=cfg)
     tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-04", dane, None, cfg)
     assert "JPK_V7K_2027-03.xml" in tekst
+
+
+_ATRYBUTY_KWOT_DEKLARACJI = {
+    "P_37": "p_37_suma_podstaw",
+    "P_38": "p_38_podatek_nalezny",
+    "P_48": "p_48_podatek_naliczony",
+    "P_51": "p_51_do_zaplaty",
+    "P_53": "p_53_nadwyzka_naliczonego",
+    "P_62": "p_62_do_przeniesienia",
+}
+
+
+def _plik_v7k_z_kwotami(katalog: Path, nazwa: str, kwoty: dict[str, str]) -> tuple[Path, str]:
+    """Plik V7K z sześcioma kwotami deklaracji i jego skrót SHA-256, tak jak zapisuje go wysyłka."""
+    pola = "".join(f"<{pole}>{wartosc}</{pole}>" for pole, wartosc in kwoty.items())
+    bajty = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<JPK xmlns="http://jpk.mf.gov.pl/wzor/2022/02/17/02171/">'
+        f"<Deklaracja><PozycjeSzczegolowe>{pola}</PozycjeSzczegolowe></Deklaracja></JPK>"
+    ).encode("utf-8")
+    sciezka = katalog / nazwa
+    sciezka.write_bytes(bajty)
+    return sciezka, hashlib.sha256(bajty).hexdigest()
+
+
+def _wiersz_v7k_z_kwotami(conn, okres: str, kwoty: dict[str, str]) -> None:
+    """Wiersz deklaracji kwartalnej z kwotami, tak jak zostawia go generacja szkicu."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 1, 'x.xml', ?, ?, ?, ?, ?, ?)",
+        (okres, *(kwoty[pole] for pole in _ATRYBUTY_KWOT_DEKLARACJI)),
+    )
+
+
+def _przyjety_kwartal_2027_06(conn, tmp_path, *, zmiana_p62: str) -> Konfiguracja:
+    """Q1 2027 przyjęty z P_62 = 230 (daje P_39 za Q2). Q2 przyjęty z kwotami przeliczenia, tylko P_62 zmienione.
+    Wiersz Q2 niesie już przeliczenie, jak szkic po ponownej generacji."""
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
+    cfg = _konfiguracja(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    _, skrot_q1 = _plik_deklaracji(katalog, "JPK_V7K_2027-03.xml", "230")
+    _deklaracja_v7k(conn, "2027-03", "230")
+    _przyjeta_proba(
+        conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot_q1, "2027-03", tabela="proba_wysylki_jpk_v7k"
+    )
+    przeliczona = jpk_dane.zbierz_kwartal(conn, "2027-06", cfg=cfg).kwartal_dane
+    kwoty = {pole: str(getattr(przeliczona, atrybut)) for pole, atrybut in _ATRYBUTY_KWOT_DEKLARACJI.items()}
+    kwoty_pliku = {**kwoty, "P_62": zmiana_p62}
+    _, skrot_q2 = _plik_v7k_z_kwotami(katalog, "JPK_V7K_2027-06.xml", kwoty_pliku)
+    _przyjeta_proba(
+        conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-06.xml", skrot_q2, "2027-06", tabela="proba_wysylki_jpk_v7k"
+    )
+    _wiersz_v7k_z_kwotami(conn, "2027-06", kwoty)
+    return cfg
+
+
+def test_ostrzezenie_porownuje_z_przyjetym_plikiem_a_nie_z_nadpisanym_wierszem(conn, tmp_path):
+    """Szkic kwartału po przyjętej wysyłce nadpisuje wiersz deklaracji. Porównanie idzie z przyjętym plikiem,
+    więc różnica między plikiem a nowym przeliczeniem nadal daje ostrzeżenie.
+    Ręcznie: plik za 2027-06 ma P_62 o 1 zł wyższe niż przeliczenie, wiersz ma przeliczenie.
+    Oczekiwane: UWAGA o zmianie po złożonej deklaracji. Na kodzie sprzed poprawki porównanie idzie z wierszem,
+    który zgadza się z przeliczeniem, więc ostrzeżenia nie ma i asercja pada."""
+    cfg = _przyjety_kwartal_2027_06(conn, tmp_path, zmiana_p62="231")
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-04", cfg=cfg)
+    tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-04", dane, None, cfg)
+    assert tekst.startswith("UWAGA: deklaracja kwartalna za 2027-06 została już złożona z innymi kwotami")
+
+
+def test_ostrzezenie_przy_zlozeniu_spoza_programu_po_wysylce_nie_porownuje(conn, tmp_path):
+    """Złożenie spoza programu, późniejsze niż przyjęta wysyłka, przejmuje kwoty pliku, więc porównania nie ma.
+    Ręcznie: plik i wiersz zgadzają się co do kwot, ale 2027-07-25 złożono poza programem po wysyłce 2026-02-10.
+    Oczekiwane: ostrzeżenie, że nie da się porównać, a nie ostrzeżenie o zmianie kwot.
+    Na kodzie sprzed poprawki porównanie idzie z wierszem, zgodnym z przeliczeniem, więc nie ma żadnego
+    ostrzeżenia i asercja pada."""
+    cfg = _przyjety_kwartal_2027_06(conn, tmp_path, zmiana_p62="230")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
+    )
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-04", cfg=cfg)
+    tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-04", dane, None, cfg)
+    assert tekst.startswith("UWAGA: deklaracji kwartalnej za 2027-06 nie da się porównać")
+    assert "została już złożona" not in tekst
+
+
+def test_przyjety_kwartal_bez_nadwyzki_otwarcia_daje_powod_zamiast_wyjatku(conn, tmp_path):
+    """Działalność od pierwszego miesiąca kwartału, bez wpisu nadwyżki, miesiąc 3 złożony; generacja miesiąca 1.
+    Ręcznie: P_39 za 2027-03 nieznane (brak deklaracji za 2026-12), więc przeliczenie zwraca powód.
+    Oczekiwane: tekst zaczyna się od przeliczenia z powodem, bez wyjątku, także po zapisie pliku."""
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2027, 1, 1), czestotliwosc="kwartalna")
+    cfg = _konfiguracja(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    _, skrot = _plik_deklaracji(katalog, "JPK_V7K_2027-03.xml", "230")
+    _deklaracja_v7k(conn, "2027-03", "230")
+    _przyjeta_proba(
+        conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot, "2027-03", tabela="proba_wysylki_jpk_v7k"
+    )
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-01", cfg=cfg)
+    tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-01", dane, None, cfg)
+    assert tekst.startswith("UWAGA: deklaracji kwartalnej za 2027-03 nie da się teraz przeliczyć")
