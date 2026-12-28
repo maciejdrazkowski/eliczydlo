@@ -453,6 +453,32 @@ def test_zamkniecie_odmawia_przy_dekretach_roboczych(spolka) -> None:
     assert exc.value.kod == "ksiegi.okres_z_dekretami_roboczymi"
 
 
+def test_konto_z_dekretem_roboczym_odmawia_zamkniecia_przed_koncem_okresu(spolka) -> None:
+    """Konto 400 (wynikowe) bez salda w zasiewie. Dekret roboczy 10,00 zł Wn na 400 i Ma na 210 z 10 marca 2027, więc
+    saldo zatwierdzonych zapisów na 400 wynosi 0,00 zł. Zamknięcie 30 czerwca 2027 nie jest ostatnim dniem okresu, więc
+    przeksięgowanie roku nie wyzeruje konta. Odmowa `ksiegi.konto_ma_zapisy_robocze` przed zapisem, konto zostaje otwarte.
+    Przed poprawką zamknięcie przechodziło, a po zatwierdzeniu szkicu konto dostałoby 10,00 zł salda."""
+    conn, _okres_1, _ = spolka
+    uslugi_ksiegi.zapisz_dekret_roboczy(
+        conn,
+        kontekst=kontekst_testowy("szkic"),
+        data_operacji=date(2027, 3, 10),
+        data_zaksiegowania=date(2027, 3, 10),
+        opis="Szkic na 400",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("10.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("10.00")),
+        ],
+    )
+
+    with pytest.raises(KsiegiError) as odmowa:
+        uslugi_ksiegi.zamknij_konto(
+            conn, kontekst=kontekst_testowy("zamknięcie konta"), numer="400", obowiazuje_do=date(2027, 6, 30)
+        )
+    assert odmowa.value.kod == "ksiegi.konto_ma_zapisy_robocze"
+    assert conn.execute("SELECT obowiazuje_do FROM konto WHERE numer = '400'").fetchone()[0] is None
+
+
 def test_okresu_nie_zamyka_sie_przed_poprzednim(spolka) -> None:
     """Rok, którego poprzednik jest jeszcze otwarty, nie ma stabilnego
     bilansu otwarcia — każdy dekret dopisany wstecz przesunąłby salda
