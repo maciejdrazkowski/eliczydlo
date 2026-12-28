@@ -1542,9 +1542,10 @@ def wysylka_bez_wyniku_za_okres(conn: sqlite3.Connection, okres: str) -> bool:
     ).fetchone()
     if v7m is not None:
         return True
+    # Wiersz za `okres` niesie plik V7K za własny miesiąc i za koniec kwartału tego wiersza, nie za późniejsze kwartały.
     v7k = conn.execute(
         "SELECT 1 FROM proba_wysylki_jpk_v7k WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL "
-        f"AND {_V7K_NIESIE_WIERSZ} LIMIT 1",
+        "AND okres IN (?, ?) LIMIT 1",
         (okres, _koniec_kwartalu(okres)),
     ).fetchone()
     return v7k is not None

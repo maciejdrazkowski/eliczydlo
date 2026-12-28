@@ -46,8 +46,8 @@ def data_zaplaty_nie_z_przyszlosci(dzien: date | None) -> date | None:
     odmawiają tym samym kodem i tym samym zdaniem, przed zapisem."""
     if dzien is not None and dzien > dzisiaj():
         raise NieprawidloweDaneError(
-            f"Data zapłaty {dzien.isoformat()} jest późniejsza niż dziś. Podaj dzień, w którym zapłacono, a gdy zapłaty "
-            "jeszcze nie ma, zostaw pole puste. Nic nie zapisano.",
+            f"Data zapłaty {dzien.isoformat()} jest późniejsza niż dziś. Podaj dzień, w którym zapłacono; jeśli zapłaty "
+            "jeszcze nie ma, nie wpisuj jej. Nic nie zapisano.",
             kod="rejestr_vat.data_zaplaty_przyszla",
         )
     return dzien
