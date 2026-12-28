@@ -53,10 +53,10 @@
   {% if do_vat %}
   <details class="sekcja">
     <summary>Oznacz rachunek VAT</summary>
-    <p class="przytlumiony">Rachunek VAT (art. 108b ustawy o VAT): wpłaty i zwroty z wyciągu z tego rachunku księguje się na konto 131, nie 130. Odznaczenie zwraca rachunek na konto 130.</p>
+    <p class="przytlumiony">Rachunek VAT (art. 108b ustawy o VAT): wpłaty, zapłaty i zwroty z wyciągu z tego rachunku księguje się na konto 131, nie 130. Odpowiedź „nie” zdejmuje flagę, ale rachunek wskazany we wniosku o przekazanie środków z rachunku VAT zostaje na 131.</p>
     {% call formularz("/rachunki-bankowe/vat", "wynik-vat", token_vat, "Zapisz flagę") %}
-      {{ wybor("rachunek_id", "Rachunek", do_vat, prefiks="vat-") }}
-      <p class="pole"><label class="zaznacz"><input type="checkbox" name="rachunek_vat" value="1"> Rachunek VAT</label></p>
+      {{ wybor("rachunek_id", "Rachunek", do_vat, prefiks="vat-", pusta="— wybierz rachunek —") }}
+      {{ wybor("rachunek_vat", "Czy to rachunek VAT", [("tak", "Tak, rachunek VAT"), ("nie", "Nie, zwykły rachunek bieżący")], prefiks="vat-") }}
     {% endcall %}
   </details>
   {% endif %}

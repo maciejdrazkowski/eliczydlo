@@ -312,7 +312,7 @@ class _UstawFlageVatDialog(QDialog):
         self.setWindowTitle("Rachunek VAT")
 
         etykieta_info = QLabel(
-            f"Rachunek {iban}: wpłaty i zwroty z wyciągu z rachunku VAT księguje się na konto 131, a z pozostałych na 130."
+            f"Rachunek {iban}: wpłaty, zapłaty i zwroty z wyciągu z rachunku VAT księguje się na konto 131, a z pozostałych na 130. Odznaczenie nie zmienia konta rachunku wskazanego we wniosku o przekazanie środków z rachunku VAT."
         )
         etykieta_info.setWordWrap(True)
 

@@ -90,7 +90,7 @@ def rachunki_bankowe(request: Request) -> Response:
         ]
         # Flaga VAT wybiera konto 131 dla wpłat z wyciągu, więc ustawia ją każdy aktywny rachunek własny.
         do_vat = [
-            (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}")
+            (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}" + (" (oznaczony jako rachunek VAT)" if r.rachunek_vat else ""))
             for r in rachunki
             if r.aktywny and r.wlasciciel_typ == "wlasny"
         ]
@@ -211,21 +211,28 @@ def ustaw_walute(
 
 @router.post(f"{EKRAN.sciezka}/vat")
 def ustaw_rachunek_vat(
-    request: Request, token_operacji: str = Form(""), rachunek_id: int = Form(...), rachunek_vat: str = Form("")
+    request: Request, token_operacji: str = Form(""), rachunek_id: str = Form(""), rachunek_vat: str = Form("")
 ) -> Response:
-    """Flaga rachunku VAT: ta sama usługa co okno i `bank rachunek ustaw-vat`. Pole wyłączone (brak wartości) to
-    zdjęcie flagi; powtórzenie tej samej wartości to odmowa z powodem, nie cicha zmiana."""
+    """Flaga rachunku VAT: ta sama usługa co okno i `bank rachunek ustaw-vat`. Wybór rachunku i odpowiedź tak albo nie
+    są obowiązkowe: brak którejkolwiek to odmowa przed usługą, a nie domyślne „nie”. Powtórzenie tej samej wartości to
+    odmowa z powodem, nie cicha zmiana."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"Rachunek": rachunek_id, "Czy to rachunek VAT": rachunek_vat})
+        if not rachunek_id.isdigit():
+            raise ValueError("Wybierz rachunek z listy.")
+        if rachunek_vat not in ("tak", "nie"):
+            raise ValueError("Wybierz, czy rachunek jest rachunkiem VAT: tak albo nie.")
+        numer = int(rachunek_id)
         polecenia.ustaw_rachunek_vat(
             kon.cfg,
             kon.conn,
-            rachunek_id,
-            bool(rachunek_vat),
-            kontekst=kon.kontekst(f"strona: rachunek VAT nr {rachunek_id}"),
+            numer,
+            rachunek_vat == "tak",
+            kontekst=kon.kontekst(f"strona: rachunek VAT nr {numer}"),
         )
-        stan = "rachunek VAT" if rachunek_vat else "zwykły rachunek bieżący"
-        return f"Rachunek nr {rachunek_id}: {stan}."
+        stan = "rachunek VAT" if rachunek_vat == "tak" else "zwykły rachunek bieżący (130, chyba że wniosek o przekazanie środków z rachunku VAT wskazuje ten rachunek, wtedy 131)"
+        return f"Rachunek nr {numer}: {stan}."
 
     return uruchom(
         request,

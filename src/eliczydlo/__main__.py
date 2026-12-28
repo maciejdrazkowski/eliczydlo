@@ -13663,7 +13663,11 @@ def _polecenie_bank_rachunek_ustaw_vat(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    stan = "rachunek VAT (wpłaty z wyciągu na 131)" if args.rachunek_vat else "zwykły rachunek bieżący (130)"
+    stan = (
+        "rachunek VAT (wpłaty z wyciągu na 131)"
+        if args.rachunek_vat
+        else "zwykły rachunek bieżący (130, chyba że wniosek o przekazanie środków z rachunku VAT wskazuje ten rachunek, wtedy 131)"
+    )
     print(f"Rachunek #{args.id}: {stan}.")
     conn.close()
     return 0
@@ -26202,7 +26206,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     bank_rachunek_ustaw_vat_parser = bank_rachunek_sub.add_parser(
         "ustaw-vat",
-        help="oznacz rachunek własny jako rachunek VAT (art. 108b) albo zdejmij flagę; wybiera konto 131 dla wpłat z wyciągu",
+        help="oznacz rachunek własny jako rachunek VAT (art. 108b) albo zdejmij flagę; wybiera konto 131 dla wpłat i zapłat z wyciągu",
     )
     bank_rachunek_ustaw_vat_parser.add_argument(
         "--id", type=int, required=True, help="numer rachunku w kartotece"
