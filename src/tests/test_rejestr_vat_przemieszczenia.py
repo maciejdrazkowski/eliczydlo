@@ -251,6 +251,29 @@ def test_wdt_z_grudnia_liczy_sie_w_roku_dokonania_nie_w_okresie_jpk(cfg_i_baza):
     assert uslugi_zwolnienie_vat._wiersze_roku(conn, 2028) == ()
 
 
+def test_skrzynka_czyta_lancuchy_wdt_raz_dla_calej_historii_vat_ue(cfg_i_baza, monkeypatch):
+    """Skrzynka sprawdza VAT-UE za każdy miesiąc historii, ale łańcuchy WDT czyta raz: zerowe członki liczy przed pętlą
+    miesięcy, a obecność informacji nie czyta uwag o wywozie. Trzy WDT z dowodem w terminie dają trzy pozycje.
+
+    Ręcznie: WDT z 15.08, 15.09 i 15.10.2026 obowiązują w 2026-09, 2026-10 i 2026-11, czyli trzy pozycje za miesiące przed grudniem."""
+    cfg, conn = cfg_i_baza
+    for dzien in ("2026-08-15", "2026-09-15", "2026-10-15"):
+        _wdt(cfg, conn, data=dzien)
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
+    wywolania: list[int] = []
+    oryginalne = rv_nabycie._lancuchy
+
+    def zlicz(conn_):
+        wywolania.append(1)
+        return oryginalne(conn_)
+
+    monkeypatch.setattr(rv_nabycie, "_lancuchy", zlicz)
+    pozycje = uslugi_skrzynka._pozycje_vat_ue(cfg, conn, "2026-12", date(2026, 12, 20))
+
+    assert len(wywolania) == 1
+    assert len(pozycje) == 3
+
+
 # --- WNT z art. 11 ust. 1 -----------------------------------------------------------
 
 
