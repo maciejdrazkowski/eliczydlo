@@ -15,6 +15,7 @@ from pathlib import Path
 
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import kolumny
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
 _POLA_KPIR: tuple[str, ...] = (
     "lp",
@@ -171,4 +172,7 @@ def eksportuj_wszystko(conn: sqlite3.Connection, katalog_eksport: Path, rok: int
         eksportuj_remanenty(conn, katalog_eksport / "remanenty.csv"),
         eksportuj_srodki_trwale(conn, katalog_eksport / "srodki-trwale.csv"),
         eksportuj_zamkniecia(conn, katalog_eksport / "zamkniecia.csv"),
+        kpir_zamkniecie_roku.eksportuj_zamkniecie_roku(
+            conn, katalog_eksport / "zamkniecia-roczne.csv"
+        ),
     ]
