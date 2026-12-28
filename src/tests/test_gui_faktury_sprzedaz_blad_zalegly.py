@@ -130,8 +130,10 @@ def test_odmowa_zdjecia_ujecia_pokazuje_powod_i_oddaje_przycisk(ekran, okna, mon
     """Odmowa `zdejmij_ujecie_odrzuconej` wraca przez `router_bledow` pod `_POL_ZDEJMIJ_UJECIE`: okno pokazuje
     powód i zwalnia przycisk, bo zajętość schodzi po błędzie. Przed odmową przycisk jest wyłączony na czas zlecenia.
 
-    MUTACJA: usuń `router_bledow.zarejestruj(_POL_ZDEJMIJ_UJECIE, ...)` z `EkranFakturySprzedazy` — odmowa nie wraca
-    do okna, przycisk zostaje wyłączony i test czerwienieje."""
+    Odmowa idzie przez `router_bledow` wątku, tak jak w działającym oknie. Bez rejestracji w konstruktorze ekranu
+    router nie ma właściciela dla `_POL_ZDEJMIJ_UJECIE`, więc `obsluz` rzuca wyjątkiem i test czerwienieje.
+
+    MUTACJA: usuń `zarejestruj(_POL_ZDEJMIJ_UJECIE, ...)` z `EkranFakturySprzedazy` — test czerwienieje."""
     wiersz = WierszFaktury(
         id=7,
         numer="FV/2026/7",
@@ -152,7 +154,7 @@ def test_odmowa_zdjecia_ujecia_pokazuje_powod_i_oddaje_przycisk(ekran, okna, mon
     ekran._zdejmij_ujecie()
     assert not ekran._przycisk_zdejmij.isEnabled(), "w czasie zlecenia przycisk jest wyłączony"
 
-    ekran._blad(
+    ekran._watek.router_bledow.obsluz(
         _POL_ZDEJMIJ_UJECIE,
         KsefError(
             "Faktura FV/2026/7 jest odrzucona, ale jej ujęcia w księgach już nie ma. Nic nie zapisano.",

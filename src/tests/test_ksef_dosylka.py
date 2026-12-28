@@ -1363,6 +1363,59 @@ def test_odrzucona_przy_dosylce_traci_ujecie_po_przerwanym_stornie(baza_ksiegowa
 
 
 
+def test_odmowa_dosylki_przed_wysylka_nie_zdejmuje_zywego_ujecia(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
+    """Odrzucona offline faktura 1000,00 netto, której storno przerwano, ma ujęcie w księgach. Następna dosyłka odmawia
+    przed pierwszą wysyłką (uwierzytelnienie), więc nic nie zostało wysłane i nic nie wolno zmienić: saldo kolumn 9 i 10
+    zostaje 1000,00, a odmowa wraca wyjątkiem. Przed poprawką storno szło przed dosyłką, więc odmowa zdejmowała ujęcie
+    bez słowa i saldo wynosiło 0,00.
+
+    Ręcznie: 1000,00 (przychód) i brak storna, bo dosyłka odmówiła przed storno: saldo 1000,00."""
+    kontekst = kontekst_testowy()
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg_ksiegowy, baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg_ksiegowy, baza_ksiegowa, _zbuduj_dane_1000, kontekst=kontekst, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+
+    przerwij = [True]
+    oryginalny_storno = uslugi_ksef._storno_przy_odrzuceniu
+
+    def storno(cfg_, conn_, id_faktury):
+        if przerwij[0]:
+            raise KeyboardInterrupt
+        oryginalny_storno(cfg_, conn_, id_faktury)
+
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzuconyDosylka())
+    )
+    monkeypatch.setattr(uslugi_ksef, "_storno_przy_odrzuceniu", storno)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(KeyboardInterrupt):
+            uslugi_ksef.dosylka_i_eksportuj(
+                cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client, kontekst=kontekst
+            )
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+
+    przerwij[0] = False
+
+    def odmowa_przed_wysylka(*args, **kwargs):
+        raise KsefError("uwierzytelnienie nieważne, zaloguj się ponownie", kod="ksef.uwierzytelnienie")
+
+    monkeypatch.setattr(ksef_dosylka, "dosylka", odmowa_przed_wysylka)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(KsefError):
+            uslugi_ksef.dosylka_i_eksportuj(
+                cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client, kontekst=kontekst
+            )
+
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+    assert [f.faktura_id for f in uslugi_faktury.odrzucone_z_zywym_ujeciem(baza_ksiegowa)] == [faktura_id]
+
+
 def _zaksiegowana_offline_1000(conn, cfg):
     """Faktura offline 1000,00 netto ujęta w KPiR i rejestrze VAT. Zwraca id faktury."""
     kontekst = kontekst_testowy()

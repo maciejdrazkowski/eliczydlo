@@ -2357,6 +2357,9 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`"
     ),
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
+    "odrzucone_z_zywym_ujeciem": (
+        "odczyt faktur odrzuconych, których ujêcie stoi w księgach; wspólny dla dosyłki i Skrzynki, nic nie zapisuje"
+    ),
     "wycofaj_ujecie_odrzuconej_dosylki": (
         "storno ujęcia JDG po odrzuceniu przez KSeF, wołane z `uslugi.ksef` dopiero PO zapisie odrzucenia "
         "(krok nieodwracalny już za nami); odmowa storna wraca wynikiem dosyłki (`storno_nieudane`), a nie bramą"

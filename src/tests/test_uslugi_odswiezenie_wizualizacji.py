@@ -30,7 +30,8 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -942,3 +943,76 @@ def test_odswiezenie_faktury_wyslanej_online_nie_odsyla_do_srodowiska_offline(cf
     assert "Ustal je poleceniem" not in odswiezenie.powod_odmowy
     assert "przyjmuje tylko faktury w statusie 'offline'" in odswiezenie.powod_odmowy
     assert len(wywolania) == liczba_przed
+
+
+def _zaleglosc_z_wystawienia(conn, faktura_id):
+    """Eksport KPiR padł przy wystawieniu: w dzienniku jest `nie_dokonczono`, a faktura czeka na domknięcie."""
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_dekretacja.nie_dokonczono",
+            encja="faktura_sprzedazy",
+            encja_id=faktura_id,
+            dane_po={"faktura_id": faktura_id},
+        )
+
+
+def _liczba_wpisow(conn, operacja, faktura_id):
+    return conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja_id = ?", (operacja, faktura_id)
+    ).fetchone()[0]
+
+
+def test_domkniecie_bez_eksportu_nie_kasuje_zaleglosci_z_wystawienia(cfg, conn, monkeypatch):
+    """Spółka: kolumna 3 idzie bez eksportu KPiR, więc taka dosyłka nie domyka księgi. Przy zaległości z wystawienia
+    (`nie_dokonczono`) wpis `domkniete` byłby nieprawdziwy: `dokoncz_ksiegowanie` przestaje widzieć fakturę, a eksport
+    zostaje nieaktualny. Przed poprawką wpis powstawał i faktura znikała z braków.
+
+    Ręcznie: jedna zaległość z wystawienia, bieg bez eksportu, więc `domkniete` 0 i faktura nadal w brakach."""
+    _zaleglosc_z_wystawienia(conn, 7)
+    monkeypatch.setattr(uslugi_ksef, "_uzupelnij_kolumne3", lambda *a, **k: uslugi_ksef.UzupelnienieKolumny3())
+    monkeypatch.setattr(
+        uslugi_ksef, "odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: uslugi_ksef.OdswiezenieWizualizacji()
+    )
+
+    uslugi_ksef._domknij_po_numerze_ksef(cfg, conn, faktura_id=7, nr_ksef="KSEF-7")
+
+    assert _liczba_wpisow(conn, "faktura_dosylka_ksef.domkniete", 7) == 0
+    assert 7 in uslugi_faktury.braki_po_zatwierdzeniu(conn, [7])
+
+
+def test_domkniecie_z_eksportem_zamyka_zaleglosc_z_wystawienia(cfg, conn, monkeypatch, tmp_path):
+    """Ten sam przypadek, ale bieg wykonuje eksport KPiR: eksport zamyka zaległość, więc `domkniete` powstaje i faktura
+    znika z braków.
+
+    Ręcznie: eksport w tym biegu daje zamknięcie, więc jeden wpis `domkniete` i brak zaległości."""
+    _zaleglosc_z_wystawienia(conn, 7)
+    eksport = tmp_path / "kpir-2026.csv"
+    monkeypatch.setattr(
+        uslugi_ksef,
+        "_uzupelnij_kolumne3",
+        lambda *a, **k: uslugi_ksef.UzupelnienieKolumny3(uzupelniono_teraz=True, kpir_wpis_id=1, eksport=[eksport]),
+    )
+    monkeypatch.setattr(
+        uslugi_ksef, "odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: uslugi_ksef.OdswiezenieWizualizacji()
+    )
+
+    uslugi_ksef._domknij_po_numerze_ksef(cfg, conn, faktura_id=7, nr_ksef="KSEF-7")
+
+    assert _liczba_wpisow(conn, "faktura_dosylka_ksef.domkniete", 7) == 1
+    assert 7 not in uslugi_faktury.braki_po_zatwierdzeniu(conn, [7])
+
+
+def test_domkniecie_bez_zaleglosci_zapisuje_domkniete_jak_dotad(cfg, conn, monkeypatch):
+    """Strażnik: faktura bez wcześniejszej zaległości po zwykłym domknięciu (bez eksportu) dostaje `domkniete` jak
+    dotąd. Ta ścieżka przed poprawką przechodziła i po niej też ma przechodzić.
+
+    Ręcznie: brak zaległości, więc jeden wpis `domkniete`."""
+    monkeypatch.setattr(uslugi_ksef, "_uzupelnij_kolumne3", lambda *a, **k: uslugi_ksef.UzupelnienieKolumny3())
+    monkeypatch.setattr(
+        uslugi_ksef, "odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: uslugi_ksef.OdswiezenieWizualizacji()
+    )
+
+    uslugi_ksef._domknij_po_numerze_ksef(cfg, conn, faktura_id=8, nr_ksef="KSEF-8")
+
+    assert _liczba_wpisow(conn, "faktura_dosylka_ksef.domkniete", 8) == 1
