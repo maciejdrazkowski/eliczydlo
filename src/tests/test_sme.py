@@ -459,6 +459,44 @@ def test_informacja_po_przekroczeniu_pomija_sprzedaz_pozniejsza(cfg, conn):
     assert "1000,00" not in tekst
 
 
+def test_przeterminowana_informacja_za_iii_kwartal_roku_poprzedniego_zostaje_w_styczniu(cfg, conn):
+    """Zwolnienie korzystane w III kwartale 2026, informacji nie złożono. Dziś 10.01.2027: termin 31.10.2026 minął, więc
+    karta ma zostać jako przeterminowana (waga wysoka), a nie zniknąć z powodu zmiany roku. Przed poprawką filtr roku
+    terminu obcinał ją bez śladów."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/30", dzien="2026-08-10", netto="1000.00", kraj="DE")
+
+    pozycje = {p.identyfikator: p for p in uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))}
+
+    karta = pozycje["sme-informacja:2026-K3"]
+    assert karta.termin == date(2026, 10, 31)
+    assert karta.waga == "Wysoki"
+
+
+def test_w_styczniu_wracaja_informacje_za_wszystkie_kwartaly_roku_poprzedniego(cfg, conn):
+    """Zwolnienie korzystane we wszystkich kwartałach 2026, żadnej informacji nie złożono. Dziś 10.01.2027: trzy pierwsze
+    terminy minēły (wysoka waga), IV kwartał ma termin 31.01.2027 (średnia). Dzisiaj wszystkie cztery pozycje są w
+    Skrzynce. Przed poprawką została tylko 2026-K4."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    for numer, dzien in (
+        ("FV/2026/10", "2026-02-10"),
+        ("FV/2026/20", "2026-05-10"),
+        ("FV/2026/30", "2026-08-10"),
+        ("FV/2026/40", "2026-11-10"),
+    ):
+        _sprzedaz_ue(conn, numer=numer, dzien=dzien, netto="1000.00", kraj="DE")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))
+
+    assert [p.identyfikator for p in pozycje] == [
+        "sme-informacja:2026-K1",
+        "sme-informacja:2026-K2",
+        "sme-informacja:2026-K3",
+        "sme-informacja:2026-K4",
+    ]
+    assert [p.waga for p in pozycje] == ["Wysoki", "Wysoki", "Wysoki", "Średni"]
+
+
 def test_scenariusz_3_skrzynka_i_wydruk_za_pierwszy_kwartal(tmp_path, conn):
     _zwolnienie(cfg, conn, od=date(2027, 1, 1))
     _sprzedaz_ue(conn, numer="FV/2027/1", dzien="2027-02-01", netto="1000.00", kraj="DE")
