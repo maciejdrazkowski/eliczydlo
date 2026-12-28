@@ -33,6 +33,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
@@ -2147,6 +2148,21 @@ def generuj_v7k(
         )
 
 
+def _zachowaj_poprzedni_plik(sciezka: Path, bajty: bytes) -> None:
+    """Plik JPK za rok ma stałą nazwę, więc ponowna generacja nadpisuje poprzednią treść. Plik mógł
+    już pójść do urzędu, dlatego zanim nowa treść trafi na dysk, stare bajty zostają w pierwszej
+    wolnej nazwie `{stem}-poprzedni-N.xml`. Główna nazwa zostaje bez zmian."""
+    if not sciezka.exists():
+        return
+    stare = sciezka.read_bytes()
+    if stare == bajty:
+        return
+    n = 1
+    while (kopia := sciezka.with_name(f"{sciezka.stem}-poprzedni-{n}{sciezka.suffix}")).exists():
+        n += 1
+    zapisz_atomowo(kopia, stare)
+
+
 def generuj_pkpir(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2184,6 +2200,7 @@ def generuj_pkpir(
             data_wytworzenia=data_wytworzenia,
             nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
         )
+        _zachowaj_poprzedni_plik(wynik.sciezka_xml, wynik.xml_bytes)
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_pkpir",
@@ -2225,6 +2242,7 @@ def generuj_st(
             data_wytworzenia=data_wytworzenia,
             nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
         )
+        _zachowaj_poprzedni_plik(wynik.sciezka_xml, wynik.xml_bytes)
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_st",
