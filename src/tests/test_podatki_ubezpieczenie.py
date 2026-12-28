@@ -1567,7 +1567,7 @@ def test_popraw_osobe_zmienia_imie_i_nazwisko_bez_zmiany_okresow(tmp_path, conn)
 
     przed = ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="Jan", nazwisko="Testowy")
     assert (przed.imie, przed.nazwisko) == ("Jna", "Testowa")
-    osoba = ub.pobierz_osobe(conn, uid)
+    osoba = next(o for o in ub.lista_ubezpieczonych(conn) if o.id == uid)
     assert (osoba.imie, osoba.nazwisko, osoba.pesel) == ("Jan", "Testowy", "90010100016")
     assert [o.kod_tytulu for o in ub.okresy_osoby(conn, uid)] == ["051000"]
 
@@ -1577,5 +1577,5 @@ def test_popraw_osobe_odmawia_pustego_imienia_i_nie_zmienia_danych(tmp_path, con
     uid = _osoba(conn, imie="Jan", nazwisko="Testowy")
     with pytest.raises(NieprawidloweDaneError):
         ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="   ", nazwisko="Testowy")
-    osoba = ub.pobierz_osobe(conn, uid)
+    osoba = next(o for o in ub.lista_ubezpieczonych(conn) if o.id == uid)
     assert (osoba.imie, osoba.nazwisko) == ("Jan", "Testowy")
