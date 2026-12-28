@@ -26,9 +26,12 @@ from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy as _dodaj_fakture_sprzedazy_vat
 
 OKRES = "2026-08"
 
@@ -1012,3 +1015,102 @@ def test_odpis_niezaksiegowany_nie_blokuje_ryczaltu(conn):
     _srodek_liniowy(conn)
 
     assert _odpisy_w_problemach(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)) == []
+
+
+KOD_RYCZALTU_BEZ_EWIDENCJI = "faktura_sprzedazy_bez_ewidencji_ryczaltu"
+
+
+def _ryczalt_od_2026(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _faktura_ryczaltu(
+    conn: sqlite3.Connection,
+    *,
+    numer: str,
+    netto: str = "1000.00",
+    seria: str = "FV",
+    koryguje: int | None = None,
+    data: str = "2027-03-10",
+) -> int:
+    """Faktura sprzedaży z wierszem rejestru VAT i nr KSeF. Netto ustawiamy wprost w nagłówku, bo pomocnik
+    testów rejestru VAT zostawia nagłówek na zero, a pozycje niosą kwotę."""
+    faktura_id = _dodaj_fakture_sprzedazy_vat(
+        conn,
+        numer=numer,
+        data=data,
+        nr_ksef=f"KSEF-{numer.replace('/', '-')}",
+        pozycje=(("23", netto, "0.00"),),
+        seria=seria,
+        koryguje_fakture_id=koryguje,
+        typ_korekty=1 if koryguje is not None else None,
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET netto = ? WHERE id = ?", (netto, faktura_id))
+    conn.commit()
+    return faktura_id
+
+
+def _problemy_ryczaltu(stan: rozliczenie.StanRozliczenia) -> list[rozliczenie.Problem]:
+    return [p for p in stan.problemy if p.kod == KOD_RYCZALTU_BEZ_EWIDENCJI]
+
+
+def test_faktura_ryczaltu_bez_wpisu_w_ewidencji_pojawia_sie_w_kontroli(conn):
+    """Ryczałtowiec z fakturą 1000,00 zł netto z marca 2027 bez przychodu w ewidencji. Problem kroku 3 bez blokad.
+    Po dopisaniu przychodu z numerem dowodu FV/2027/1 problem znika."""
+    _ryczalt_od_2026(conn)
+    faktura_id = _faktura_ryczaltu(conn, numer="FV/2027/1")
+    rv_model.zasilanie_sprzedaz(conn, faktura_id)
+
+    problemy = _problemy_ryczaltu(rozliczenie.stan_miesiaca(_cfg(), conn, "2027-03"))
+    assert [(p.numer_dokumentu, p.krok, p.blokuje_zamkniecie, p.blokuje_wysylke) for p in problemy] == [
+        ("FV/2027/1", 3, False, False)
+    ]
+
+    uslugi_ryczalt.dodaj_przychod(
+        _cfg(),
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2027, 3, 10),
+        kwota=Decimal("1000.00"),
+        punkt="1",
+        numer_dowodu="FV/2027/1",
+        data_wpisu=date(2027, 3, 10),
+        dzisiaj=date(2027, 4, 1),
+    )
+    assert _problemy_ryczaltu(rozliczenie.stan_miesiaca(_cfg(), conn, "2027-03")) == []
+
+
+def test_korekta_zaliczki_i_faktury_do_paragonu_ryczaltu_nie_jest_problemem(conn):
+    """Zaliczka ZAL, jej korekta KOR_ZAL (seria FK) oraz korekta faktury do paragonu nie trafiają do listy:
+    ZAL i faktura do paragonu nie są przychodem w ewidencji, a korekta dziedziczy to po korygowanej."""
+    _ryczalt_od_2026(conn)
+    zaliczka_id = _faktura_ryczaltu(conn, numer="ZAL/2027/1", seria="ZAL")
+    _faktura_ryczaltu(conn, numer="FK/2027/1", seria="FK", netto="-500.00", koryguje=zaliczka_id)
+    paragon_id = _faktura_ryczaltu(conn, numer="FV/2027/2")
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (paragon_id,))
+    _faktura_ryczaltu(conn, numer="FK/2027/2", seria="FK", netto="-100.00", koryguje=paragon_id)
+    conn.commit()
+
+    assert _problemy_ryczaltu(rozliczenie.stan_miesiaca(_cfg(), conn, "2027-03")) == []
+
+
+def test_korekta_faktury_bez_zmiany_netto_nie_jest_problemem(conn):
+    """Korekta FK z zerową zmianą netto nie zmienia przychodu, więc nie czeka na wpis. Korekta z niezerową zmianą
+    netto (-100,00 zł) czeka, bo zmienia przychód miesiąca."""
+    _ryczalt_od_2026(conn)
+    faktura_id = _faktura_ryczaltu(conn, numer="FV/2027/1")
+    _faktura_ryczaltu(conn, numer="FK/2027/3", seria="FK", netto="0.00", koryguje=faktura_id)
+    _faktura_ryczaltu(conn, numer="FK/2027/4", seria="FK", netto="-100.00", koryguje=faktura_id)
+
+    numery = sorted(p.numer_dokumentu for p in _problemy_ryczaltu(rozliczenie.stan_miesiaca(_cfg(), conn, "2027-03")))
+    assert numery == ["FK/2027/4", "FV/2027/1"]
