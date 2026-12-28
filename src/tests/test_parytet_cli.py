@@ -82,8 +82,20 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ("eliczydlo.uslugi.eksport", "zapisz_wejscie_atomowo"): (
         "zapis bajtów wgranych z okna i strony; CLI podaje ścieżkę do tej samej operacji domenowej"
     ),
+    ("eliczydlo.uslugi.dokumenty", "zarejestruj_zalacznik_roczny_plik"): (
+        "rejestracja załącznika rocznego z bajtów wgranych z okna i strony; zapis i rejestracja idą tą samą drogą, "
+        "bo adapter `zarejestruj_zalacznik_roczny` deleguje do adaptera z bajtami"
+    ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kontrahenci", "dzien_wykazu"): (
+        "czysta odmowa daty z przyszłości przed zleceniem sprawdzenia NIP w oknie i na stronie; CLI "
+        "`kontrahenci sprawdz --data` wchodzi w `sprawdz_i_zapisz_cache`, który tę samą odmowę wykonuje"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "sprawdz_walute_dla_ksiag"): (
+        "odmowa waluty obcej przed podsumowaniem faktury w oknie i na stronie; CLI nie ma podsumowania, "
+        "a wystawienie odmawia tą samą funkcją `sprawdz_walute_ksiegowa`"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
