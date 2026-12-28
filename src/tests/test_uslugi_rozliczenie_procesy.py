@@ -16,14 +16,16 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.podatki import profil as podatki_profil
 
@@ -831,6 +833,74 @@ def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
 
     assert jpk.mozna_wyslac is False
     assert jpk.powod_odmowy.startswith("Poprzednia wysyłka odrzucona")
+
+
+# --- Bramka miesiąca: problemy i statusy bez liczenia kwot ---
+
+def _liczniki_kwot(monkeypatch) -> dict[str, list[int]]:
+    """Liczniki na VAT i zaliczce PIT. Każde wywołanie idzie dalej do oryginału, więc wynik się nie zmienia."""
+    wywolania: dict[str, list[int]] = {"vat": [], "pit": []}
+
+    def podmien(modul, nazwa: str, klucz: str) -> None:
+        oryginal = getattr(modul, nazwa)
+
+        def licznik(*args, **kwargs):
+            wywolania[klucz].append(1)
+            return oryginal(*args, **kwargs)
+
+        monkeypatch.setattr(modul, nazwa, licznik)
+
+    podmien(uslugi_rozliczenie, "_kwoty_vat_wg_metody", "vat")
+    podmien(uslugi_podatki, "dane_zaliczki", "pit")
+    return wywolania
+
+
+def _bez_odmowy(wywolanie) -> None:
+    """Test liczy wywołania, a nie odmowy: odmowa bramki nie zmienia tego, co się liczy."""
+    try:
+        wywolanie()
+    except RozliczenieError:
+        pass
+
+
+def test_platnosci_licza_kwoty_raz_a_bramki_wcale(cfg_conn, monkeypatch):
+    """Y12-01: `platnosci_miesiaca` liczy VAT i PIT raz (same pozycje). Wysyłka i bramki roku nie liczą kwot wcale.
+    Przed poprawką płatności liczyły je trzy razy (pozycje, krok 4, krok 6), a wysyłka i bramki po dwa razy na miesiąc."""
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-1", data="2026-08-10")
+    wywolania = _liczniki_kwot(monkeypatch)
+
+    uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+    for w in wywolania.values():
+        w.clear()
+    _bez_odmowy(lambda: uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08"))
+    _bez_odmowy(lambda: uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, "2026-08"))
+    _bez_odmowy(lambda: uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2026))
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 0, "pit": 0}
+
+
+def test_bramka_i_stan_daja_te_same_problemy_i_kroki(cfg_conn):
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-1", data="2026-08-10")
+
+    bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, "2026-08")
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
+
+    assert bramka.problemy == stan.problemy
+    assert bramka.problemy_kroku3 == stan.kroki[2].problemy
+    assert bramka.krok5 == stan.kroki[4]
+    assert bramka.krok7 == stan.kroki[6]
+    assert bramka.mozna_zamknac is stan.mozna_zamknac
+    assert bramka.powod_odmowy_zamkniecia == stan.powod_odmowy_zamkniecia
+    assert bramka.zamkniety is stan.zamkniety
+    assert bramka.poza_zakresem_ksiegi is stan.poza_zakresem_ksiegi
+    assert bramka.braki_konfiguracji == stan.braki_konfiguracji
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    assert platnosci.zablokowane is (stan.kroki[4].status == "Zablokowane")
+    assert platnosci.powod_blokady == stan.kroki[4].powod_blokady
 
 
 def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):

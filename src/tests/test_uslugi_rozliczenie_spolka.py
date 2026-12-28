@@ -1513,6 +1513,25 @@ def test_vat_nie_dotyczy_spolki_wskazuje_kartoteke_a_nie_profil(spolka, monkeypa
         assert str(odmowa.value).startswith(tekst)
 
 
+def test_domkniecie_miesiaca_czyta_dokumenty_raz(spolka, monkeypatch) -> None:
+    """Y12-01: `domknij_miesiac` liczy problemy dokumentów jeden raz. Bramka miesiąca i stan z tego samego
+    wyniku, więc drugie liczenie (dziś: bramka i stan osobno) nie wchodzi."""
+    wywolania: list[int] = []
+    oryginal = uslugi_rozliczenie._problemy_dokumenty
+
+    def licznik(*args, **kwargs):
+        wywolania.append(1)
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_problemy_dokumenty", licznik)
+
+    uslugi_rozliczenie.domknij_miesiac(
+        spolka.cfg, spolka.conn, "2026-08", kontekst=kontekst_testowy("domkniecie spolki, licznik")
+    )
+
+    assert len(wywolania) == 1
+
+
 def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
     """Spółka ma w sierpniu 2026 fakturę wysłaną do KSeF, bez zakończonej próby (`proba_wysylki_ksef`).
     `ksiegi zamknij`, okno i strona idą jedną drogą (`polecenia.zamknij_okres`), więc odmowa bramki
