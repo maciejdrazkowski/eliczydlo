@@ -2415,6 +2415,38 @@ def test_ostrzezenie_eksportu_po_dacie_zlecenia_i_znaczniku_mpp_ma_tytul_dopasow
     assert tytuly == ["Dopasowanie: do sprawdzenia"]
 
 
+@pytest.mark.parametrize("identyfikator", [_POL_DATA_ZLECENIA, _POL_ZNACZNIK_MPP])
+def test_po_bledzie_pliku_wyciagow_ekran_pokazuje_ostrzezenie_i_odswieza_widok(
+    qtbot, watek_gotowy, monkeypatch, identyfikator
+):
+    """Zapis jest w bazie, a plik wyciągów nie powstał: ekran pokazuje ostrzeżenie z „bank eksportuj” i odświeża
+    widok, żeby pozycja z zapisem nie wyglądała na nierozliczoną. Liczby: jedno ostrzeżenie, jedno odświeżenie.
+    Kod już tak robił (ostrzeżenie idzie przez `_POL_Z_OSTRZEZENIAMI`), więc test chroni to zachowanie przed regresją."""
+    cfg, watek, _ = watek_gotowy
+    ostrzezenia_okien: list[str] = []
+    odswiezenia: list[bool] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, tytul, tekst, *a, **kw: ostrzezenia_okien.append(tekst))
+
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    monkeypatch.setattr(ekran, "_ustaw_zajety", lambda *_: None)
+    monkeypatch.setattr(ekran, "_pokaz", lambda: odswiezenia.append(True))
+
+    ekran._wynik_gotowy(
+        identyfikator,
+        WynikRozstrzygniecia(
+            eksport=[],
+            uwagi="",
+            ostrzezenia=["Zapis jest w bazie, ale plik wyciągów nie powstał (zablokowany). Uruchom bank eksportuj."],
+        ),
+    )
+
+    assert len(ostrzezenia_okien) == 1
+    assert "bank eksportuj" in ostrzezenia_okien[0]
+    assert odswiezenia == [True]
+
+
 def test_ostrzezenie_eksportu_po_poprawie_roznicy_ma_tytul_dopasowanie_a_kwota_zostaje_przy_roznicy(
     qtbot, watek_gotowy, monkeypatch
 ):
