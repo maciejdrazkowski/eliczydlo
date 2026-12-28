@@ -1106,6 +1106,9 @@ def test_korekta_z_limitem_bez_zapisanego_rodzaju_pierwotnej_odmawia_zamiast_100
         )
     assert blad.value.kod == "kpir.samochod_pierwotnej_nie_zapisany"
     assert "--samochod" in str(blad.value)
+    # Pierwotna to może być rata leasingu, więc komunikat wskazuje flagi leasingu, nie tylko `--samochod`.
+    assert "--leasing-wartosc-samochodu" in str(blad.value)
+    assert "--leasing-czesc-objeta-limitem" in str(blad.value)
     assert conn_uslugi.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == 0
 
 
@@ -1206,6 +1209,8 @@ def test_korekta_raty_leasingu_bez_danych_leasingu_odmawia(
         )
     assert blad.value.kod == "kpir.korekta_leasing_bez_danych"
     assert "--leasing-wartosc-samochodu" in str(blad.value)
+    # Część objętą limitem podaje się bez minusa: przy korekcie -200 zł to 200, inaczej odmowa „nie może być ujemna”.
+    assert "bez minusa" in str(blad.value)
     assert conn_uslugi.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == 0
 
 
@@ -1368,6 +1373,28 @@ def test_korekta_oryginalu_oznaczonego_jako_nie_srodek_dalej_odmawia(conn_uslugi
     assert conn_uslugi.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
     ).fetchone()[0] == 0
+
+
+def test_zdanie_nie_srodek_podaje_wartosc_po_korekcie(conn_uslugi, cfg, kontekst, tmp_path):
+    """Środek 20 000,00 zł netto i 4 600,00 zł VAT z prawem `pelne`, korekta KOR -5 000,00 zł netto i -1 150,00 zł VAT
+    zaksięgowana z tym samym znacznikiem. Wartość środka, czyli to, co program uznaje za zakup, to 15 000,00 zł. Zdanie
+    po decyzji „to towar, nie środek” ma podać 15 000,00 zł, bo ta kwota nie wejdzie do KPiR ręcznie. Przed poprawką
+    zdanie podaje 20 000,00 zł i zawyża koszt o korektę."""
+    zakup = _srodek_z_rejestrem(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_srodka(
+        conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-NIE", netto="-5000.00", vat="-1150.00", brutto="-6150.00",
+        z_rodzajem_kor=True,
+    )
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    zdanie = uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+        conn_uslugi, kontekst=kontekst, faktura_zakupu_id=zakup, uzasadnienie="Towar, nie środek trwały."
+    )
+
+    assert "15000,00 zł" in zdanie
+    assert "20000" not in zdanie
 
 
 def test_korekta_plus_do_niezaksiegowanego_oryginalu_daje_koszt(conn_uslugi, cfg, kontekst, tmp_path):

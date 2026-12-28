@@ -23,6 +23,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -166,7 +167,8 @@ def test_utrata_cofnieta_o_miesiac_nie_podwaja_korekty(scenariusz):
     assert len(_wpisy_korekty(conn, "2026-09")) == 1
 
     _sprzedaz(conn, numer="FV/2026/0", data="2026-07-15", stawka="23", netto="240001.00", vat="55200.23")
-    assert uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026).miesiac_utraty == "2026-07"
+    korekta = uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026)
+    assert korekta.miesiac_utraty == "2026-07"
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
@@ -175,6 +177,10 @@ def test_utrata_cofnieta_o_miesiac_nie_podwaja_korekty(scenariusz):
 
     assert blad.value.kod == "kpir.korekta_vat_juz_zaksiegowana"
     assert "Lp." in str(blad.value)
+    # Komunikat ma pokazać, co porównać: miesiąc wpisu, nowy miesiąc utraty i wyliczoną kwotę po cofnięciu.
+    assert "jest już w KPiR za 2026-09" in str(blad.value)
+    assert "Utrata wypada teraz w 2026-07" in str(blad.value)
+    assert formatuj_kwote(korekta.kwota) in str(blad.value)
     assert _wpisy_korekty(conn, "2026-08") == []
     assert len(_wpisy_korekty(conn, "2026-09")) == 1
 
