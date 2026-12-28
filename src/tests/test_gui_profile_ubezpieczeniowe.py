@@ -184,7 +184,7 @@ def test_adapter_zapisz_podstawe_etatu_mutuje(watek_gotowy):
     ).fetchall()
     conn.close()
     # Adapter zwraca komunikat usługi, a nie id: bez miesięcy do korekty to sam opis zapisu.
-    assert komunikat.startswith("Zapisano podstawę z etatu nr ")
+    assert komunikat.startswith("Zapisano podstawę z etatu od 2026-07 do bez końca (okno nr ")
     assert [tuple(w)[1:] for w in zapisane] == [("2026-07", None, "4806.00")]
 
 
