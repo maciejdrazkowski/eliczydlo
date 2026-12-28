@@ -594,6 +594,19 @@ def test_opis_decyzji_rozroznia_zwiazany_i_nie_odliczam(cfg_conn, monkeypatch):
     wiersz = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)[0]
     assert wiersz.opis_decyzji == "nie odliczam, z dnia 2026-12-28"
 
+def test_naprawa_naliczonego_przed_utrata_podaje_nie_odliczam(cfg_conn):
+    """Karta `vat-naliczony-przed-utrata` mówi o obu decyzjach: „związany” (ustaw) i „nie odliczam” z poleceniem CLI,
+    które zamyka kartę. Bez tego użytkownik nie wie, że karta zniknie także po „nie odliczam”. Na starym kodzie naprawa
+    wymienia tylko „oznacz zakup”, więc asercja na polecenie pada."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, okres=OKRES, rok=2026, dzisiaj=date(2026, 9, 1))
+    pozycja = [p for p in skrzynka.pozycje if p.identyfikator == f"vat-naliczony-przed-utrata:{OKRES}"][0]
+
+    assert "podatki zwiazek-zakupu nie-odliczam --faktura-zakupu" in pozycja.naprawa
+    assert "Nie odliczam" in pozycja.naprawa
+
 def test_nie_odliczam_zdejmuje_karte_i_nie_rusza_p48_ani_korekt(cfg_conn):
     """Scenariusz utraty jak wyżej. Zakup Z0 z 10.03.2026, netto 500,00 zł, VAT 115,00 zł, przed utratą. Decyzja
     „nie odliczam” (zwiazany = 0) ma datę, więc karta `vat-naliczony-przed-utrata` znika, ale VAT nie wchodzi do P_48
