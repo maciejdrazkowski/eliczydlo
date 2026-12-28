@@ -8581,6 +8581,13 @@ def przywroc_nkup_po_usunieciu_wplaty(
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
     rok = okres_obrotowy.data_od.year
     cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    if cit8:
+        # Po złożonym CIT-8 ewidencja różnic się nie zmienia (C221), więc nkup nie wchodzi, a korektę składa się poza programem.
+        return (
+            f"Nkup za DRA {okres} nie został ujęty: za {rok} rok złożono CIT-8: ewidencji różnic podatkowych już się nie zmienia. "
+            f"Składki {formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}, a korektę CIT-8 za {rok} "
+            "składa się poza programem."
+        )
     try:
         with transakcja(conn):
             roznica_id = _ujmij_nkup_skladek(

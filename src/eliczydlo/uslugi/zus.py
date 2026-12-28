@@ -1092,7 +1092,6 @@ def _zdanie_dra_wakacje(okres: str) -> str:
 _KODY_DRA_POZA_PROGRAMEM = (
     "zus.dra_roczne_ryczalt",
     "zus.dra_roczne_zmiana_na_ryczalt",
-    "zus.dra_rca_wspolnik",
     "zus.dra_wakacje_rca",
 )
 
@@ -1111,12 +1110,9 @@ _KODY_BRAKU_DANYCH_DRA = ("podatki.brak_okresu_ubezpieczenia", "zus.dra_rca_brak
 
 def _brak_danych_dra(blad: NieprawidloweDaneError | KonfiguracjaError | PodatkiError) -> bool:
     """Czy błąd oznacza tylko brak danych, a nie zły wpis. Program nie wie wtedy, czy DRA idzie inną drogą, a ręczny
-    wpis odnotowuje dokument, który już jest złożony. Odmowa z kodem spoza listy zostaje odmową. `PodatkiError` bez kodu
-    liczy się jako brak danych, bo tak zakłada istniejący test braku właściciela (`test_zlozenie_dra_bez_rozpoznanych...`);
-    to ustępstwo, a nie dowód, że każdy taki błąd jest brakiem danych."""
-    if blad.kod in _KODY_BRAKU_DANYCH_DRA:
-        return True
-    return isinstance(blad, PodatkiError) and not blad.kod
+    wpis odnotowuje dokument, który już jest złożony. Tylko kody z `_KODY_BRAKU_DANYCH_DRA` są brakiem danych.
+    Każdy inny błąd, także `PodatkiError` bez kodu, zatrzymuje wpis."""
+    return blad.kod in _KODY_BRAKU_DANYCH_DRA
 
 
 def dra_poza_programem(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str | None:
