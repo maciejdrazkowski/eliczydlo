@@ -12,6 +12,7 @@ import os
 import subprocess
 import sqlite3
 import time
+from pathlib import Path
 
 import pytest
 
@@ -538,3 +539,26 @@ def test_check_jest_jednokierunkowy_zeby_kopia_zatrzymala_plik_usuniety_lokalnie
     assert sprawdzenia and all(a[2] == "--one-way" for a in sprawdzenia)
     kopie = [a for a in wywolania if a[1] == "copy"]
     assert all("--one-way" not in a for a in kopie)
+
+
+def test_sprzatanie_robocze_nie_pada_gdy_plik_znika_w_trakcie(tmp_path, monkeypatch):
+    """Recenzja: drugi zrzut może w chwili sprzątania zamienić plik roboczy (`os.replace`), więc `stat` rzuca
+    `FileNotFoundError`. Sprzątanie ma przeskoczyć taki plik, a nie zostawić śladu stosu.
+
+    MUTACJA-DOWOD: usunięcie `except FileNotFoundError` — `_usun_osierocone_robocze` rzuca wyjątek.
+    """
+    katalog = tmp_path / "zrzuty"
+    katalog.mkdir()
+    stary = katalog / ".eliczydlo-1112223344-zniknie.db.abc.tmp"
+    stary.write_bytes(b"x")
+    os.utime(stary, (time.time() - 3 * 24 * 3600,) * 2)
+    oryginalny_stat = Path.stat
+
+    def stat_znikajacy(self, *args, **kwargs):
+        if self == stary:
+            raise FileNotFoundError(str(stary))
+        return oryginalny_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat_znikajacy)
+
+    backup._usun_osierocone_robocze(katalog, "1112223344")
