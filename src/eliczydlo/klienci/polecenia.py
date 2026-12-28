@@ -350,6 +350,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.sytuacje import silnik as uslugi_sytuacje
+from eliczydlo.uslugi.sytuacje import zapis as uslugi_sytuacje_zapis
 from eliczydlo.podatki import karty_sytuacji as podatki_karty_sytuacji
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
@@ -16064,3 +16065,61 @@ def katalog_sytuacji(
     """Karty pasujące do formy i VAT podmiotu na dzień (okno, strona): ta sama funkcja co `silnik.katalog`. Czysty odczyt."""
     del kontekst
     return uslugi_sytuacje.katalog(cfg, conn, dzisiaj=dzisiaj or date.today())
+
+
+def zapisz_odpowiedz_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    karta: str,
+    klucz: str,
+    fakt: str,
+    wartosc: str,
+    dzisiaj: date | None = None,
+) -> int:
+    """Zapisuje odpowiedź człowieka na pytanie karty sytuacji (`sytuacje odpowiedz`, okno i strona przez łącze).
+    Ta sama usługa co `uslugi.sytuacje.zapis.odpowiedz`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    return uslugi_sytuacje_zapis.odpowiedz(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        fakt=fakt,
+        wartosc=wartosc,
+        dzisiaj=dzisiaj or date.today(),
+    )
+
+
+def zapisz_decyzje_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    karta: str,
+    klucz: str,
+    kod_stanu: str,
+    rodzaj: str,
+    wyjscie: str | None,
+    uzasadnienie: str,
+    przypomnij_od: str | None,
+    pokazane: str = "",
+    dzisiaj: date | None = None,
+) -> int:
+    """Zapisuje decyzję człowieka w sprawie sytuacji (`sytuacje wybierz|odloz|nie-dotyczy|zakoncz`, okno i strona).
+    Ta sama usługa co `uslugi.sytuacje.zapis.zdecyduj`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    return uslugi_sytuacje_zapis.zdecyduj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        kod_stanu=kod_stanu,
+        rodzaj=rodzaj,
+        wyjscie=wyjscie,
+        uzasadnienie=uzasadnienie,
+        przypomnij_od=przypomnij_od,
+        dzisiaj=dzisiaj or date.today(),
+        pokazane=pokazane,
+    )
