@@ -111,6 +111,7 @@ from eliczydlo.ksiegi.model import (
     poczatek_przyjetego_roku,
 )
 from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.rejestr_vat.import_uslug import BEZ_NUMERU, KRAJE_UE, klasyfikuj_dostawce
 
 TNS = "http://jpk.mf.gov.pl/wzor/2024/09/04/09041/"
 ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
@@ -571,6 +572,7 @@ def _dzienniki(
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
                fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
                fs.status AS fs_status, fs.offline_przypadek AS fs_offline_przypadek,
+               fz.zrodlo AS fz_zrodlo, fz.kraj_dostawcy AS fz_kraj, fz.dostawca_nr_vat AS fz_nr_vat,
                z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis,
                (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
                  WHERE rr.zapis_id = z.id) AS wyciag_id,
@@ -588,6 +590,8 @@ def _dzienniki(
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
           LEFT JOIN faktura_sprzedazy AS fs
             ON doc.encja_typ = 'faktura_sprzedazy' AND fs.id = doc.encja_id
+          LEFT JOIN faktura_zakupu AS fz
+            ON doc.encja_typ = 'faktura_zakupu' AND fz.id = doc.encja_id
          WHERE {_WARUNEK_DZIENNIKA_SQL}
          ORDER BY d.numer, z.lp
         """,
@@ -689,30 +693,75 @@ def _faktura_bez_numeru_ksef(glowny: sqlite3.Row) -> bool:
     return glowny["fs_status"] == "odrzucona" or glowny["fs_offline_przypadek"] == "komunikat"
 
 
+#: Przedrostek numeru VAT UE tam, gdzie różni się od kodu kraju (Grecja: EL). Ta sama reguła co w `rejestr_vat`.
+_PREFIKS_VAT_UE_INNY_NIZ_KOD = {"GR": "EL"}
+
+
+def _kraj_z_przedrostka_ue(numer: str) -> tuple[str, str] | None:
+    """Numer VAT UE z przedrostkiem kraju (IE6388047V, EL123456789) na kod kraju i numer bez przedrostka.
+
+    Przedrostek musi być prawdziwym przedrostkiem VAT kraju z `KRAJE_UE` (Grecja tylko jako EL), inaczej `None`:
+    numer bez przedrostka nie dostaje kraju, bo program nie zgaduje."""
+    if not re.fullmatch(r"[A-Za-z]{2}[A-Za-z0-9]+", numer):
+        return None
+    przedrostek = numer[:2].upper()
+    for kraj in KRAJE_UE:
+        if przedrostek == _PREFIKS_VAT_UE_INNY_NIZ_KOD.get(kraj, kraj):
+            return kraj, numer[2:].upper()
+    return None
+
+
+def _kontrahent_z_numerem(numer: int, kraj: str, nr_kontrahenta: str) -> KontrahentKr:
+    if not 1 <= len(nr_kontrahenta) <= _MAKS_NR_KONTRAHENTA:
+        raise _odmow(
+            f"Dekret nr {numer} ma numer kontrahenta „{nr_kontrahenta}” pusty albo dłuższy niż "
+            f"{_MAKS_NR_KONTRAHENTA} znaków (T_3).",
+            "nr_kontrahenta_zly",
+        )
+    return KontrahentKr(kraj, nr_kontrahenta)
+
+
+def _kontrahent_zakupu_poza_ksef(glowny: sqlite3.Row, numer: int) -> KontrahentKr | None:
+    """Dostawca z faktury zakupu spoza KSeF: kraj i numer z wpisu faktury, przez tę samą klasyfikację co KPiR
+    i import usług. Wpis BRAK to decyzja człowieka (brak numeru usługodawcy), więc dekret idzie bez kontrahenta;
+    program nie wpisuje numeru za niego."""
+    nr = re.sub(r"[\s.\-]", "", str(glowny["fz_nr_vat"] or "")).upper()
+    if nr == BEZ_NUMERU:
+        return None
+    try:
+        dostawca = klasyfikuj_dostawce(str(glowny["fz_kraj"] or ""), nr)
+    except NieprawidloweDaneError as blad:
+        raise _odmow(
+            f"Dekret nr {numer} ma dostawcę spoza KSeF, którego kraj albo numer VAT nie daje się ustalić: {blad}",
+            "kontrahent_zakupu_zly",
+        ) from blad
+    return _kontrahent_z_numerem(numer, dostawca.kraj, dostawca.nr_bez_kodu)
+
+
 def _kontrahent_kr(glowny: sqlite3.Row, numer: int) -> KontrahentKr | None:
     """Kontrahent dekretu z dokumentu. Faktura sprzedaży niesie kraj i rodzaj identyfikatora nabywcy,
-    więc numer zagraniczny (VAT UE albo inny identyfikator) idzie z własnym kodem kraju. Dokument bez
-    faktury sprzedaży (zakup) ma tylko numer: zostaje polskim NIP-em, który musi pasować do wzorca."""
+    więc numer zagraniczny (VAT UE albo inny identyfikator) idzie z własnym kodem kraju. Faktura zakupu spoza KSeF
+    niesie kraj i numer dostawcy, więc idzie najpierw. Dokument bez faktury sprzedaży i bez takiej faktury (zakup)
+    ma tylko numer: zostaje polskim NIP-em, a numer z przedrostkiem kraju UE rozbija się na kraj i numer."""
+    if glowny["fz_zrodlo"] == "poza_ksef" and str(glowny["fz_kraj"] or "").upper() != "PL":
+        return _kontrahent_zakupu_poza_ksef(glowny, numer)
     numer_kontrahenta = glowny["kontrahent_nip"]
     if not numer_kontrahenta:
         return None
     numer_kontrahenta = str(numer_kontrahenta)
     if glowny["fs_rodzaj_id"] in (None, "nip"):
-        if not _WZOR_NIP_PL.fullmatch(numer_kontrahenta):
+        if _WZOR_NIP_PL.fullmatch(numer_kontrahenta):
+            return KontrahentKr("PL", numer_kontrahenta)
+        kraj_i_numer = _kraj_z_przedrostka_ue(numer_kontrahenta)
+        if kraj_i_numer is None:
             raise _odmow(
                 f"Dekret nr {numer} ma kontrahenta z NIP „{numer_kontrahenta}”, który nie jest polskim NIP "
                 "(10 cyfr, wzorzec TNrNIP). Dokument bez faktury sprzedaży nie niesie kodu kraju, więc numer "
                 "zagraniczny nie może tu być wpisany.",
                 "nip_kontrahenta_zly",
             )
-        return KontrahentKr("PL", numer_kontrahenta)
-    if not 1 <= len(numer_kontrahenta) <= _MAKS_NR_KONTRAHENTA:
-        raise _odmow(
-            f"Dekret nr {numer} ma numer kontrahenta „{numer_kontrahenta}” pusty albo dłuższy niż "
-            f"{_MAKS_NR_KONTRAHENTA} znaków (T_3).",
-            "nr_kontrahenta_zly",
-        )
-    return KontrahentKr(str(glowny["fs_kod_kraju"]), numer_kontrahenta)
+        return _kontrahent_z_numerem(numer, *kraj_i_numer)
+    return _kontrahent_z_numerem(numer, str(glowny["fs_kod_kraju"]), numer_kontrahenta)
 
 
 def _osoba_d_9(glowny: sqlite3.Row, numer: int, osoba_domyslna: Callable[[], str]) -> str:
