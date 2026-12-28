@@ -44,8 +44,8 @@ def _umowa(conn, pesel: str) -> int:
         (pesel,),
     ).lastrowid
     return conn.execute(
-        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kup) "
-        "VALUES (?, 'umowa_o_prace', '2026-01-01', 'podstawowe')",
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kup, kod_tytulu) "
+        "VALUES (?, 'umowa_o_prace', '2026-01-01', 'podstawowe', '011000')",
         (ubezpieczony,),
     ).lastrowid
 
@@ -129,7 +129,7 @@ def test_0496_przebudowa_nkup_zachowuje_wiersze_klucze_indeksy_i_wyzwalacze(baza
     nkup_1 = _nkup(conn, okres, 176970, "2026-12")
     odwrocenie = conn.execute(
         "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna) "
-        "VALUES (?, '2027-01-20', 'koszt_podatkowy_spoza_ksiag', 176970, 'odwrócenie nkup', 'art. 16 ust. 1 pkt 57a CIT')",
+        "VALUES (?, '2026-12-31', 'koszt_podatkowy_spoza_ksiag', 176970, 'odwrócenie nkup', 'art. 16 ust. 1 pkt 57a CIT')",
         (okres,),
     ).lastrowid
     conn.execute("INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)", (odwrocenie, nkup_1))

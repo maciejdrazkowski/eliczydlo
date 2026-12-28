@@ -706,7 +706,8 @@ def test_migracja_0087_wiaze_stare_nkup_i_odwrocenie_z_dra_po_opisie(tmp_path):
     katalog = tmp_path / "do_0086"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0087_nkup_powiazanie":
+        # 0496 przebudowuje `nkup_dra`, którego bez 0087 nie ma; ten test sprawdza wiązanie 0087, więc 0496 zostaje poza nim.
+        if plik.stem not in ("0087_nkup_powiazanie", "0496_nkup_dra_bez_unikalnosci_okresu"):
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0087.db")
     db.migruj(conn, katalog=katalog)
