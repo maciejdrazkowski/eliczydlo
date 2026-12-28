@@ -135,6 +135,14 @@ def test_zapis_v7m_z_cli_bez_skrotu_odmawia_komunikatem(jdg, capsys):
     assert "razem z SHA-256 z podglądu" in capsys.readouterr().out
 
 
+def test_zapis_v7k_z_cli_bez_skrotu_odmawia_komunikatem(jdg, capsys):
+    """Data wytworzenia bez skrótu z podglądu nie zapisuje JPK_V7K, tak jak przy V7M. CLI odmawia komunikatem."""
+    assert main(
+        ["--config", str(jdg), "jpk", "v7k", "--okres", "2026-12", "--data-wytworzenia", "2027-01-10T10:00:00+01:00"]
+    ) == 1
+    assert "razem z SHA-256 z podglądu" in capsys.readouterr().out
+
+
 def test_zapis_v7k_z_cli_zla_data_nie_pada_sladem_stosu(jdg, capsys):
     assert main(
         [

@@ -3607,6 +3607,34 @@ def test_podglad_v7k_pokazuje_ostrzezenia_jak_zapis(tmp_path, conn, kontekst, mo
     assert "UWAGA: test kasowa" in podglad.uwagi
 
 
+def test_podglad_v7k_za_pierwszy_miesiac_nie_ma_kwot_deklaracji(tmp_path, conn, kontekst):
+    """Plik za październik nie niesie deklaracji kwartalnej, więc podgląd nie pokazuje kwot, nie zapisuje nic
+    i nie ma zwrotu do pokazania."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    przed = list(conn.iterdump())
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-10", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    assert (podglad.p_38, podglad.p_48, podglad.p_51, podglad.p_53) == (None, None, None, None)
+    assert podglad.zwrot_termin is None
+    assert list(conn.iterdump()) == przed
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_komunikat_metody_kwartalnej_nazywa_przyciski_z_ekranu(tmp_path, conn, kontekst):
+    """Odmowa JPK_V7M dla kwartalnika odsyła do przycisków, które są na ekranie i na stronie (uwaga 12 recenzji B01)."""
+    cfg = _cfg(tmp_path)
+    _profil_v7m_od(conn, status_vat="czynny", czestotliwosc="kwartalna", od=date(2026, 7, 1))
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7m_metoda_kwartalna"
+    assert "„Generuj JPK_V7K”" in str(info.value)
+    assert "„Podgląd JPK_V7K i zapis”" in str(info.value)
+    assert "Wygeneruj" not in str(info.value)
+
+
 def test_zapis_z_podgladu_bez_daty_odmawia_przed_plikiem(tmp_path, conn, kontekst):
     """Skrót bez daty wytworzenia nie odtworzy bajtów, więc usługa odmawia przed zapisem."""
     cfg = _cfg(tmp_path)
