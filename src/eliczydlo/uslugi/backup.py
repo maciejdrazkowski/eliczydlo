@@ -83,6 +83,9 @@ _OPERACJA_TESTU_ODTWORZENIA = "backup_testuj_odtworzenie"
 #: jest JEDYNĄ operacją backupu, która USUWA dane — bez wiersza w
 #: dzienniku zniknięcie pliku byłoby nieodróżnialne od awarii dysku.
 _OPERACJA_RETENCJI = "backup_retencja"
+_OPERACJA_RETENCJI_ROZPOCZETA = "backup_retencja_rozpoczeta"
+_OPERACJA_WYSLIJ_ROZPOCZETA = "backup_wyslij_rozpoczeta"
+_OPERACJA_PLIKI_ROZPOCZETA = "backup_pliki_rozpoczeta"
 
 #: Ile dni wstecz zrzut jest chroniony samym wiekiem:
 #: „wszystkie z 30 dni".
@@ -490,6 +493,14 @@ def zastosuj_retencje(
         return ()
 
     with operacja(conn, kontekst):
+        # Zamiar przed pierwszym `unlink`: gdy proces zginie w pętli, dziennik pokaże, co miało zniknąć.
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                _OPERACJA_RETENCJI_ROZPOCZETA,
+                "backup",
+                dane_po={"do_usuniecia": [plik.name for plik in do_usuniecia]},
+            )
         usuniete: list[str] = []
         try:
             for plik in do_usuniecia:
@@ -735,6 +746,9 @@ def wyslij(
             odmowa = _odmowa_wysylki_do_celow(cfg)
             if odmowa is not None:
                 raise odmowa
+            # Zapis przed wysyłką: przerwany proces (np. KeyboardInterrupt w rclone) zostawia ślad, że wysyłka ruszyła.
+            with transakcja(conn):
+                dziennik.zapisz(conn, _OPERACJA_WYSLIJ_ROZPOCZETA, "backup", dane_po={"zrzut": zrzut.name})
             wyslane = core_backup.wyslij_do_celow(cfg, zrzut)
         except BackupError as blad:
             with transakcja(conn):
@@ -840,6 +854,7 @@ def wyslij_pliki(
     if cfg.katalog_zalacznikow.is_dir():
         katalogi.append(("zalaczniki", cfg.katalog_zalacznikow))
 
+    wyslane: list[str] = []
     with operacja(conn, kontekst):
         try:
             for _, sciezka in katalogi:
@@ -851,7 +866,13 @@ def wyslij_pliki(
             odmowa = _odmowa_wysylki_plikow(cfg)
             if odmowa is not None:
                 raise odmowa
-            wyslane: list[str] = []
+            with transakcja(conn):
+                dziennik.zapisz(
+                    conn,
+                    _OPERACJA_PLIKI_ROZPOCZETA,
+                    "backup",
+                    dane_po={"podkatalogi": [podkatalog for podkatalog, _ in katalogi]},
+                )
             for cel in core_backup.cele_backupu(cfg):
                 if not cel.aktywny:
                     continue
@@ -872,7 +893,7 @@ def wyslij_pliki(
                     conn,
                     "backup_pliki.nieudana",
                     "backup",
-                    dane_po={"blad": nazwa_bledu(blad), "komunikat": str(blad)},
+                    dane_po={"blad": nazwa_bledu(blad), "komunikat": str(blad), "wyslane_do": wyslane},
                 )
             raise
         with transakcja(conn):
