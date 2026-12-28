@@ -29,12 +29,13 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, OknoError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import KOD_BRAK_POLACZENIA
 from eliczydlo.gui.screens import zamkniecia as ekran_modul
 from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -1690,6 +1691,34 @@ def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_brak_sieci_przy_remanencie_pokazuje_okno_a_przy_odczycie_stanu_baner(qtbot, tmp_path, monkeypatch):
+    """Y19-14: brak połączenia przy zapisie remanentu końcowego pokazuje okno błędu, bo zapis mógł nie dojść
+    i użytkownik musi o tym wiedzieć. Brak połączenia przy zwykłym odczycie stanu miesiąca to tylko baner.
+    Ręcznie: remanent końcowy → jedno okno, baner ukryty; stan miesiąca → zero okien, baner widoczny.
+
+    MUTACJA: `_POL_REMANENT_KONCOWY` z powrotem w `_ODCZYTY_ZAMKNIEC` — pierwszy przypadek daje zero okien i test czerwienieje.
+    """
+    cfg = _cfg(tmp_path)
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    ekran = EkranZamkniecia(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    okna: list[tuple] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
+    brak_sieci = OknoError("Brak połączenia z serwerem.", kod=KOD_BRAK_POLACZENIA)
+
+    ekran._kontekst.wyslij(watek, ekran_modul._POL_REMANENT_KONCOWY, lambda: None)
+    ekran._blad(ekran_modul._POL_REMANENT_KONCOWY, brak_sieci)
+    assert len(okna) == 1
+    assert ekran._banner_polaczenia.isHidden()
+
+    okna.clear()
+    ekran._kontekst.wyslij(watek, ekran_modul._POL_STAN_MIESIACA, lambda: None)
+    ekran._blad(ekran_modul._POL_STAN_MIESIACA, brak_sieci)
+    assert okna == []
+    assert not ekran._banner_polaczenia.isHidden()
 
 
 def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
