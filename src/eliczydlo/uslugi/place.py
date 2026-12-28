@@ -1833,6 +1833,12 @@ def ustaw_zwolnienie_art21(
                     "(albo od roku następnego). Podaj ten rok, bo program nie zgaduje.",
                     kod="place.zwolnienie",
                 )
+            if not 2022 <= rok_od <= data.year + 1:
+                raise NieprawidloweDaneError(
+                    f"Rok pierwszy z czterech lat to {rok_od}, a zwolnienie z pkt 152 liczy się od 2022 "
+                    f"do {data.year + 1} roku. Sprawdź rok przeniesienia miejsca zamieszkania w oświadczeniu.",
+                    kod="place.zwolnienie",
+                )
             if dzieci is not None:
                 raise NieprawidloweDaneError(
                     "Liczba dzieci dotyczy zwolnienia z pkt 153, nie z pkt 152.", kod="place.zwolnienie"
