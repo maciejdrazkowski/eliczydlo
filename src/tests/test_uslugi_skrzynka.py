@@ -1135,8 +1135,11 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
 
 
 def test_rata_decyzji_w_skrzynce_z_kwota_terminem_i_zniknieciem_po_zaplacie(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
 ):
+    # Wpłata 21.03.2027 leży po prawdziwym dniu biegu, więc `zaplac` (który odmawia dat z przyszłości) dostaje
+    # zamrożony dzień 22.03.2027, po dacie wpłaty.
+    monkeypatch.setattr(decyzje_organu, "dzisiaj", lambda: date(2027, 3, 22), raising=False)
     """Decyzja VAT za 2026-12 na 4000,00 zł, dwie raty po 2000,00 zł. Rata 1: 20.03.2027 to sobota,
     więc termin to poniedziałek 22.03.2027 (art. 12 § 5 OP). Rata 2: 20.04.2027, wtorek. Z 10.03.2027
     do 22.03.2027 jest 12 dni, więc waga „Średni”. Po wpłacie raty 1 w skrzynce zostaje rata 2."""
