@@ -403,7 +403,7 @@ def test_skrzynka_pokazuje_pozycje_limitu_dla_zwolnionego(conn, tmp_path: Path):
     assert pozycja.cel_nawigacji == "VAT i JPK"
     assert "art. 113 ust. 5" in pozycja.zdanie
     assert "art. 96 ust. 5 pkt 2" in pozycja.zdanie
-    assert "bez wyłączeń z art. 113 ust. 2" in pozycja.zdanie
+    assert "Program nie wyłącza sprzedaży zwolnionej z art. 43 ust. 1" in pozycja.zdanie
     assert "VAT-R" in pozycja.naprawa
     assert pozycja.termin is None
 
@@ -665,16 +665,15 @@ def test_zrodlo_limitu_2027_wskazuje_nowelizacje_poz_1270():
 def test_skrzynka_przekroczony_zaczyna_od_warunku_rejestru(
     conn, tmp_path: Path
 ):
-    # Suma 250 000,00 zł > limit 240 000,00 zł, ale program liczy z pełnego
-    # rejestru, bez wyłączeń z art. 113 ust. 2: pozycja zaczyna się od
-    # warunku „według rejestru" z nazwanymi wyłączeniami (art. 43 ust. 1,
-    # środki trwałe), a polecenie rejestracji jest warunkowe.
+    # Suma 250 000,00 zł > limit 240 000,00 zł. Program liczy z rejestru, raportów kasy i KPiR: pozycja
+    # zaczyna się od warunku „suma to sprzedaż z rejestru” z nazwanym brakiem wyłączenia z art. 43 ust. 1,
+    # a polecenie rejestracji jest warunkowe.
     _profil_zwolniony(conn)
     _sprzedaz(conn, "23", "250000.00")
     wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.zdanie.startswith(
-        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+        "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu"
     )
     assert "art. 43 ust. 1" in pozycja.zdanie
     assert "środki trwałe" in pozycja.zdanie
@@ -694,7 +693,7 @@ def test_skrzynka_utrata_zaczyna_od_warunku_rejestru(conn, tmp_path: Path):
         p for p in wynik.pozycje if p.identyfikator == "vat-utrata:2027"
     )
     assert pozycja.zdanie.startswith(
-        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+        "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu"
     )
     assert "art. 43 ust. 1" in pozycja.zdanie
     assert "środki trwałe" in pozycja.zdanie
@@ -715,7 +714,7 @@ def test_skrzynka_rowne_limitowi_doszlo_do_limitu(conn, tmp_path: Path):
         "Sprzedaż roku 2026 doszła do limitu zwolnienia z VAT"
     )
     assert pozycja.zdanie.startswith(
-        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+        "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu"
     )
     assert "Równość z limitem prawa jeszcze nie odbiera" in pozycja.zdanie
     assert "Skutek sięga roku następnego" not in pozycja.zdanie
@@ -967,7 +966,7 @@ def test_skrzynka_grosz_nad_limitem_przekroczony(conn, tmp_path: Path):
         "Sprzedaż roku 2026 przekroczył limit zwolnienia z VAT"
     )
     assert pozycja.zdanie.startswith(
-        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+        "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu"
     )
     assert "Skutek sięga roku następnego" in pozycja.zdanie
     assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
@@ -1092,7 +1091,7 @@ def test_skrzynka_wskazuje_fakture_ktora_przekroczyla_limit(conn, tmp_path: Path
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.tytul == "Sprzedaż roku 2026 przekroczył limit zwolnienia z VAT"
     assert "FV/2026/3 z dnia 2026-09-15" in pozycja.zdanie
-    assert pozycja.zdanie.startswith("Według rejestru, bez wyłączeń z art. 113 ust. 2")
+    assert pozycja.zdanie.startswith("Suma to sprzedaż z rejestru VAT, raportów kasy")
     assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
 
 
