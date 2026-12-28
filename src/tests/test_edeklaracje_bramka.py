@@ -728,17 +728,18 @@ def test_blad_sieci_w_odpytywaniu_zostawia_numer_w_dzienniku(tmp_path, conn, pli
 def test_blad_zapisu_upo_nie_zostawia_w_dzienniku_sciezki_do_nieistniejacego_pliku(
     tmp_path, conn, plik_xml, monkeypatch
 ):
-    """Przed poprawką UPO zapisywał `po_zatwierdzeniu`
-    po commicie, więc dziennik podawał ścieżkę pliku, którego nie było, a
-    `OSError` przerywał resztę (w prod także wiersz `zlozenie`)."""
-    prawdziwy = Path.write_bytes
+    """UPO zapisuje `zapisz_atomowo` PRZED zdarzeniem w dzienniku. Pełny dysk w tym zapisie daje
+    `sciezka_upo` = None i taki sam wpis w dzienniku, a wynik bramki zostaje.
 
-    def pelny_dysk(self: Path, dane: bytes) -> int:
-        if "-UPO-" in self.name:
+    Przed zmianą test podmieniał `Path.write_bytes`, którego zapis UPO już nie używa: na tym kodzie
+    UPO zapisuje się normalnie, `sciezka_upo` nie jest None i asercja `is None` pada."""
+
+    def pelny_dysk(sciezka: Path, bajty: bytes, **_: object) -> None:
+        if "-UPO-" in sciezka.name:
             raise OSError(28, "No space left on device")
-        return prawdziwy(self, dane)
+        raise AssertionError(f"inny zapis niespodziewany: {sciezka}")
 
-    monkeypatch.setattr(Path, "write_bytes", pelny_dysk)
+    monkeypatch.setattr(uslugi_edeklaracje, "zapisz_atomowo", pelny_dysk)
     wynik = _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie())
 
     assert wynik.przyjete and wynik.sciezka_upo is None
