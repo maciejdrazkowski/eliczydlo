@@ -800,10 +800,9 @@ def zaplanuj_zmiane_z_wynikiem(
     „zaplanuj zmianę" bez czego zmienić jest zwykłym założeniem
     pierwszego profilu.
 
-    Nie przelicza wstecz zamkniętych okresów i nie ma po co: zamyka
-    poprzedni profil dniem PRZED nowym początkiem, więc miesiące sprzed
-    `obowiazuje_od` zostają objęte starym profilem: zmiana nie wpływa na
-    dane i rozliczenia zakończonych miesięcy.
+    Data wsteczna przelicza od `obowiazuje_od` także miesiące, za które nie złożono pliku: poprzedni profil zamyka
+    się dniem PRZED nowym początkiem, a miesiące od `obowiazuje_od` liczy nowy. Złożony plik (zeznanie roczne, JPK,
+    DRA) ogranicza zmianę albo wymaga korekty, jak mówi komunikat odmowy.
 
     Brak wartości (`None`) w formie, statusie VAT, częstotliwości, danych urzędu, `nip_urzedu`, `wylaczenia_art113` i
     `metoda_kasowa` znaczy „bez zmian”: wartość bierze się z profilu, który zmiana zastępuje. Bez takiego profilu brak
