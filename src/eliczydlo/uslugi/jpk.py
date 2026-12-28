@@ -840,7 +840,7 @@ def _wymagaj_stawek_krajowych(odmowy: tuple[str, ...], okres: str, *, skutek: st
         )
 
 
-def _wymagaj_zgodnosci_pliku_v7m(
+def wymagaj_zgodnosci_pliku_v7m(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Plik JPK_V7M na dysku ma być tym, który dałby obecny stan rejestrów. Sprzedaż dopisana po
@@ -870,10 +870,10 @@ def _wymagaj_zgodnosci_pliku_v7m(
         )
 
 
-def _wymagaj_zgodnosci_pliku_v7k(
+def wymagaj_zgodnosci_pliku_v7k(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
-    """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
+    """Odpowiednik `wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     _wymagaj_stawek_krajowych(
@@ -1249,7 +1249,7 @@ def wyslij_v7m_i_zapisz(
                 sciezka_xml=sciezka_xml,
                 xml_bytes=xml_bytes,
             )
-            _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
             _wymagaj_nowego_pliku(
                 conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=skrot, rodzaj="JPK_V7M"
             )
@@ -1442,7 +1442,7 @@ def wyslij_v7k_i_zapisz(
                 sciezka_xml=sciezka_xml,
                 xml_bytes=xml_bytes,
             )
-            _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
             _wymagaj_nowego_pliku(
                 conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=skrot, rodzaj="JPK_V7K"
             )

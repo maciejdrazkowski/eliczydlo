@@ -1913,7 +1913,7 @@ def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
     (`v_zlozenie`, czyli wysyłka programu i odnotowane ręcznie). Metoda nieznana (`None`) to brak złożenia, nie cicha miesięczna."""
     if (
         podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
-        and not _vat_utracony_w_miesiacu(cfg, conn, okres)
+        and not vat_utracony_w_miesiacu(cfg, conn, okres)
     ):
         return True
     kwartalna = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
@@ -2834,7 +2834,7 @@ def _kwoty_vat_wg_metody(
       zastrzeżeniem o progu; przy pozycji bez rodzaju kwota nieznana z powodem;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
-    utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
+    utrata = vat_utracony_w_miesiacu(cfg, conn, okres)
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False and not utrata:
         return (
             Decimal("0"),
@@ -3506,7 +3506,7 @@ def _pozycja_jpk(
     dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if dotyczy is False:
-        utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
+        utrata = vat_utracony_w_miesiacu(cfg, conn, okres)
         return PozycjaWysylki(
             nazwa="JPK",
             podpis="VAT należny: utrata zwolnienia" if utrata else "VAT nie dotyczy",
@@ -3790,7 +3790,7 @@ def _brak_metody_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
     )
 
 
-def _vat_utracony_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+def vat_utracony_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
     """`True`, gdy zwolnienie z VAT straciło moc do ostatniego dnia `okres` (status z rejestru sprzedaży,
     nie z profilu). Ten sam odczyt co w `_zobowiazanie_vat`, żeby wiersze Wysyłki, Wyliczenia i Płatności
     nie rozchodziły się z kwotą do zapłaty."""
@@ -3815,7 +3815,7 @@ def _informacja_vat(
     z powodem. Ostrzeżenie o 12 miesiącach od rejestracji (art. 99 ust. 3a
     pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
-        if _vat_utracony_w_miesiacu(cfg, conn, okres):
+        if vat_utracony_w_miesiacu(cfg, conn, okres):
             return (tekst_vat_utrata(cfg),)
         return (uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),)
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:

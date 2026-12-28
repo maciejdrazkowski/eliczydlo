@@ -26,17 +26,23 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from lxml import etree
+
+from eliczydlo.bledy import BladProgramuError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -178,7 +184,39 @@ def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
     return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
 
 
-def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
+def _jpk_nie_dotyczy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Brak JPK nie jest brakiem, gdy profil mówi, że za okres JPK nie ma, a zwolnienie z VAT nie straciło mocy
+    (ta sama reguła co `uslugi.rozliczenie._informacja_vat`). Zwolniony nie składa JPK_V7, więc teka go nie szuka."""
+    return (
+        podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
+        and not uslugi_rozliczenie.vat_utracony_w_miesiacu(cfg, conn, okres)
+    )
+
+
+def _braki_zgodnosci_jpk(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rodzaj: str, sciezka: Path
+) -> list[str]:
+    """Plik JPK w tece ma być tym, który dałby obecny stan rejestrów: ta sama kontrola co przy wysyłce. Plik,
+    którego nie da się odczytać jako JPK, dostaje brak zamiast wywrócić tekę; zostaje w tece, bo tyle wyszło."""
+    bajty = sciezka.read_bytes()
+    try:
+        jpk_v7m.czas_wytworzenia_z_pliku(bajty)
+    except (etree.LxmlError, AttributeError, ValueError):
+        return [
+            f"{rodzaj} za {okres} ({sciezka.name}): plik nie da się odczytać jako JPK "
+            "(brak DataWytworzeniaJPK albo to nie XML)."
+        ]
+    try:
+        if rodzaj == "JPK_V7M":
+            uslugi_jpk.wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, bajty)
+        else:
+            uslugi_jpk.wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, bajty)
+    except BladProgramuError as blad:
+        return [f"{rodzaj} za {okres} ({sciezka.name}): plik JPK nie zgadza się z bieżącymi danymi: {blad}"]
+    return []
+
+
+def _wpis_jpk(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
     """JPK_V7M albo JPK_V7K za okres, ten plik, który użytkownik wygenerował (`jpk v7m`, `jpk v7k`).
     Teka nie generuje deklaracji: zapis deklaracji to mutacja, a teka ma być zbieraniem dowodów."""
     for rodzaj, tabela in (("JPK_V7M", "jpk_v7m_deklaracja"), ("JPK_V7K", "jpk_v7k_deklaracja")):
@@ -188,7 +226,9 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
         sciezka = Path(str(wiersz["sciezka_xml"]))
         if not sciezka.is_file():
             return None, [f"{rodzaj} za {okres}: baza wskazuje {sciezka}, ale pliku tam nie ma."]
-        return _Wpis(f"jpk/{sciezka.name}", sciezka, rodzaj), []
+        return _Wpis(f"jpk/{sciezka.name}", sciezka, rodzaj), _braki_zgodnosci_jpk(cfg, conn, okres, rodzaj, sciezka)
+    if _jpk_nie_dotyczy(cfg, conn, okres):
+        return None, []
     return None, [
         f"JPK_V7 za {okres} nie jest wygenerowany. Zbuduj go poleceniem {_polecenie_jpk(conn, okres)} "
         "i dołóż do kolejnej teki."
@@ -312,7 +352,7 @@ def zbuduj_teke_ksiegowa(
         wpisy_faktur, braki_faktur = _wpisy_faktur(conn, okres)
         wpisy_zakupow, braki_zakupow = _wpisy_faktur_zakupu(conn, okres)
         wpisy_rejestrow = _wpisy_rejestrow(cfg, conn, okres)
-        wpis_jpk, braki_jpk = _wpis_jpk(conn, okres)
+        wpis_jpk, braki_jpk = _wpis_jpk(cfg, conn, okres)
         wpisy = [
             *wpisy_faktur,
             *wpisy_zakupow,
