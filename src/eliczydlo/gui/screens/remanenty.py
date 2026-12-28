@@ -156,8 +156,8 @@ _POL_WYCOFAJ_MIESIECZNY = "remanenty_wycofaj_miesieczny"
 #: Bez `Status` i bez `Wpływ na dochód` — patrz docstring modułu.
 _KOLUMNY = ("Data", "Typ", "Liczba pozycji", "Wartość")
 #: Szerokości kolumn tabeli remanentów w pikselach. Mierzy je `tests/test_gui_szerokosci_tekstu.py`.
-_SZEROKOSC_DATY = 95
-_SZEROKOSC_TYPU = 90
+_SZEROKOSC_DATY = 110
+_SZEROKOSC_TYPU = 110
 _SZEROKOSC_LICZBY_POZYCJI = 120
 
 # pełne etykiety („Nazwa towaru",
