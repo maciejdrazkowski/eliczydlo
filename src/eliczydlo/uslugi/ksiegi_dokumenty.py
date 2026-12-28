@@ -1599,7 +1599,7 @@ def zadekretuj_fakture_zakupu(
             )
         data_operacji = data_wystawienia
     kurs: KursDekretu | None = None
-    oryginal_kursu: int | None = None
+    korekta_z_oryginalem = False
     if str(faktura["waluta"]) != "PLN":
         # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
         # dzień zapisu, a dzień kursu zostaje ten sam.
@@ -1607,7 +1607,7 @@ def zadekretuj_fakture_zakupu(
         oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
         if oryginal is not None:
             kurs = _kurs_korekty_z_oryginalu(conn, oryginal)
-            oryginal_kursu = oryginal
+            korekta_z_oryginalem = True
         else:
             kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
         netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
@@ -1701,9 +1701,21 @@ def zadekretuj_fakture_zakupu(
                     netto_waluty=_dec(faktura["netto"]),
                     vat_waluty=_dec(faktura["vat"]),
                 )
-            if oryginal_kursu is not None:
-                # Kurs VAT oryginału zostaje na korekcie (migracja 0501), zanim rejestr VAT policzy VAT z tej korekty.
-                rv_model.utrwal_kurs_oryginalu_korekty(conn, faktura_id, oryginal_kursu)
+            if korekta_z_oryginalem and kurs is not None:
+                # Kurs dekretu oryginału zostaje na korekcie przed zapisem rejestru VAT (migracja 0501): koszt i VAT z tej
+                # korekty idą z jednego kursu. Kursu VAT oryginału spółka nie liczy.
+                rv_model.zapisz_kurs_korekty(
+                    conn,
+                    faktura_id,
+                    rv_model.KursKorekty(
+                        kurs_pit=str(kurs.kurs),
+                        tabela_pit=kurs.tabela,
+                        kurs_vat=str(kurs.kurs),
+                        tabela_vat=kurs.tabela,
+                        data_kursu_vat=kurs.data_kursu,
+                        netto_pln=netto,
+                    ),
+                )
             rejestr_vat_id = rv_model.zasilanie_zakup(
                 conn,
                 faktura_id,

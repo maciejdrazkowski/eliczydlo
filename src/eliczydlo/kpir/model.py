@@ -781,14 +781,12 @@ def zaksieguj_fakture_zakupu(
         # ustawy o VAT), a nie po własnym kursie. Import w ciele: `rejestr_vat.model` importuje księgi, więc na górze
         # zamknąłby się cykl.
         kurs_oryginalu: tuple[str, str] | None = None
-        oryginal_kursu_id: int | None = None
         if not poza_ksef and korekta and row["waluta"] != "PLN":
             from eliczydlo.rejestr_vat import model as rv_model
 
             oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_zakupu_id)
             if oryginal is not None:
                 kurs_oryginalu = _kurs_oryginalu_korekty(conn, oryginal)
-                oryginal_kursu_id = oryginal
         # Nieodliczony VAT spoza KSeF to VAT importu usług (art. 23 ust. 1 pkt 43 lit. a ustawy
         # o PIT), więc wymaga importu na fakturze. Polski VAT sprzedawcy idzie wyłącznie przez
         # `vat_obcy_do_kosztow`, nie tym argumentem.
@@ -944,12 +942,10 @@ def zaksieguj_fakture_zakupu(
 
         # Korekta w walucie z fakturą pierwotną w programie: koszt idzie po kursie tej faktury, więc wiersz korekty niesie
         # ten sam kurs (netto w złotych, kurs i tabela NBP) i kursy oryginału do VAT i różnic kursowych.
-        if kurs_oryginalu is not None and oryginal_kursu_id is not None:
-            rv_model.utrwal_kurs_oryginalu_korekty(conn, faktura_zakupu_id, oryginal_kursu_id)
-            conn.execute(
-                "UPDATE faktura_zakupu SET netto_pln = ?, kurs_nbp = ?, tabela_nbp = ? WHERE id = ?",
-                (_fmt(kwota_netto), kurs_oryginalu[0], kurs_oryginalu[1], faktura_zakupu_id),
-            )
+        if kurs_oryginalu is not None:
+            kurs_korekty = rv_model.kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
+            if kurs_korekty is not None:
+                rv_model.zapisz_kurs_korekty(conn, faktura_zakupu_id, kurs_korekty)
 
         lp = _nastepny_lp(conn, rok)
         cur = conn.execute(
