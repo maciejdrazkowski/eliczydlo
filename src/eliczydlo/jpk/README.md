@@ -27,8 +27,8 @@ nagłówek deklaracji (VAT-7K (17), element `Kwartal`). Schemat:
 `core/schematy_xsd/JPK_V7K(3)_schemat.xsd` (wzór CRD 2025/12/19/14089,
 walidowany przed zapisem jak przy V7M). Kwoty deklaracji sumują się z
 surowych wierszy trzech miesięcy i zaokrąglają RAZ (art. 63 §1
-Ordynacji podatkowej); P_39 czyta P_62 poprzedniej deklaracji V7K albo,
-przy przejściu z metody miesięcznej, V7M.
+Ordynacji podatkowej); P_39 dotyczy poprzedniej deklaracji V7K albo,
+przy przejściu z metody miesięcznej, V7M, a kwotę wyznacza kolejność źródeł z następnego akapitu.
 
 W pliku V7M P_39 to P_62 deklaracji za okres bezpośrednio poprzedni, z V7M albo z V7K
 (`jpk.dane._p39_okresu`). Źródła w tej kolejności: (1) plik, który urząd przyjął za poprzedni okres, czytany z dysku
