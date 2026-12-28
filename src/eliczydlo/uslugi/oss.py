@@ -4,6 +4,7 @@
   każda sprzedaż WSTO/TBE idzie w kraju konsumenta, a do dnia zakończenia.
 * `korekta_rejestracji` poprawia datę rejestracji i datę zakończenia, z wpisem w dzienniku.
 * `ustaw_kurs_ebc` wpisuje kurs EBC z ostatniego dnia kwartału do przeliczenia kwot VIU-DO.
+* `zapisz_kwote_spoza_faktur` wpisuje roczną kwotę sprzedaży spoza faktur, którą dolicza próg OSS, z dziennikiem.
 * `zloz_deklaracje` odnotowuje złożenie VIU-DO w rejestrze złożeń. Program niczego nie wysyła.
 * `deklaracja` i `stan` tylko czytają.
 """
@@ -491,6 +492,45 @@ def _sprawdz_zlozenie_viu_do(
             kod="oss.zlozenie_przed_koncem_kwartalu",
         )
     _sprawdz_czas_zlozenia(koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj, prefiks="oss", okres="kwartału")
+
+
+def zapisz_kwote_spoza_faktur(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, kwota: str, do_dnia: date
+) -> None:
+    """Kwota sprzedaży WSTO i TBE spoza faktur programu za `rok`, w złotych, od 1 stycznia do `do_dnia` włącznie.
+    Wpisuje ją człowiek (paragony, poprzedni program); próg OSS dolicza ją od `do_dnia`. Zapis nadpisuje wpis za ten rok,
+    a poprzednia kwota zostaje w dzienniku. Zero jest wpisem: znaczy, że takiej sprzedaży nie było."""
+    if not 2000 <= rok <= 2999:
+        raise OssError(f"Rok to RRRR z przedziału 2000-2999, nie {rok}.", kod="oss.kwota_spoza_faktur_rok")
+    wartosc = _dziesietna(kwota, "kwota")
+    if wartosc < 0 or wartosc != zaokr(wartosc):
+        raise OssError(
+            "Kwota spoza faktur to zero albo kwota w złotych z co najwyżej dwoma miejscami po przecinku.",
+            kod="oss.kwota_spoza_faktur",
+        )
+    if do_dnia.year != rok:
+        raise OssError(
+            f"Dzień {do_dnia.isoformat()} nie leży w roku {rok}: kwota obejmuje sprzedaż tego roku.",
+            kod="oss.kwota_spoza_faktur_data",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        poprzednia = conn.execute(
+            "SELECT kwota, do_dnia FROM oss_kwota_spoza_faktur WHERE rok = ?", (rok,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO oss_kwota_spoza_faktur (rok, kwota, do_dnia) VALUES (?, ?, ?) "
+            "ON CONFLICT(rok) DO UPDATE SET kwota = excluded.kwota, do_dnia = excluded.do_dnia, "
+            "zapisano_ts = excluded.zapisano_ts",
+            (rok, str(wartosc), do_dnia.isoformat()),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="oss_kwota_spoza_faktur_zapisana",
+            encja="oss_kwota_spoza_faktur",
+            encja_id=rok,
+            dane_przed=None if poprzednia is None else {"kwota": poprzednia[0], "do_dnia": poprzednia[1]},
+            dane_po={"kwota": str(wartosc), "do_dnia": do_dnia.isoformat()},
+        )
 
 
 def zloz_deklaracje(

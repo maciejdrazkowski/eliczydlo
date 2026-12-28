@@ -14039,6 +14039,22 @@ def ustaw_kurs_ebc_oss(
     )
 
 
+def zapisz_kwote_spoza_faktur_oss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwota: str,
+    do_dnia: str,
+    kontekst: Kontekst,
+) -> None:
+    """Roczna kwota sprzedaży WSTO i TBE spoza faktur (paragony, poprzedni program) dla progu OSS. Ta sama funkcja
+    co `oss kwota-spoza-faktur`."""
+    uslugi_oss.zapisz_kwote_spoza_faktur(
+        conn, kontekst=kontekst, rok=rok, kwota=kwota, do_dnia=_data_oss(do_dnia, "do_dnia")
+    )
+
+
 def zloz_viu_do(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

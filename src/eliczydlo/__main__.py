@@ -10628,6 +10628,16 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss kurs-ebc {args.dzien}"),
             )
             print(f"OSS: kurs EBC z {args.dzien} zapisany.")
+        elif args.oss_polecenie == "kwota-spoza-faktur":
+            polecenia.zapisz_kwote_spoza_faktur_oss(
+                cfg,
+                conn,
+                rok=args.rok,
+                kwota=args.kwota,
+                do_dnia=args.do_dnia,
+                kontekst=_kontekst(cfg, f"oss kwota-spoza-faktur {args.rok}"),
+            )
+            print(f"OSS: kwota spoza faktur za {args.rok} zapisana, obejmuje sprzedaż do {args.do_dnia}.")
         elif args.oss_polecenie == "deklaracja":
             print(
                 polecenia.wydruk_viu_do(
@@ -10742,7 +10752,7 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             )
         else:
             print(
-                "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja, zloz, "
+                "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, kwota-spoza-faktur, deklaracja, zloz, "
                 "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz, ioss-ewidencja, ioss-zestawienie-dodaj, "
                 "ioss-zestawienie-lista, ioss-zestawienie-usun, ioss-brak-sprzedazy albo ioss-brak-sprzedazy-cofnij."
             )
@@ -26183,6 +26193,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ioss-zestawienie-usun", help="usuwa wpis zestawienia IOSS (numer z ioss-zestawienie-lista)"
     )
     oss_ioss_zestawienie_usun_parser.add_argument("--id", type=int, required=True)
+    oss_kwota_parser = oss_sub.add_parser(
+        "kwota-spoza-faktur",
+        help="roczna kwota sprzedaży WSTO i TBE spoza faktur programu (paragony, poprzedni program); próg OSS dolicza ją od --do-dnia",
+    )
+    oss_kwota_parser.add_argument("--rok", type=int, required=True)
+    oss_kwota_parser.add_argument("--kwota", required=True, metavar="K", help="złote za sprzedaż roku do --do-dnia włącznie, np. 41000,00")
+    oss_kwota_parser.add_argument("--do-dnia", required=True, metavar="RRRR-MM-DD")
     oss_ioss_brak_sprzedazy_parser = oss_sub.add_parser(
         "ioss-brak-sprzedazy",
         help="potwierdza, że w miesiącu nie było sprzedaży IOSS (dopiero po jego końcu i bez wpisów)",

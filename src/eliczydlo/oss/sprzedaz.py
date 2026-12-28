@@ -202,6 +202,11 @@ def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, De
     )
 
 
+#: Faktura korygująca zaliczkę: seria FK, a korygowana faktura to ZAL. Jej pozycje to tylko opis zamówienia, więc
+#: liczy się jak zaliczka (udział pozycji progowych w netto różnicy), a nie jak sprzedaż z pozycjami.
+_KOREKTA_ZALICZKI = "f.seria = 'FK' AND f.koryguje_fakture_id IN (SELECT id FROM faktura_sprzedazy WHERE seria = 'ZAL')"
+
+
 def _netto_progowe_zaliczki(netto: Decimal, pozycje: list[tuple[Decimal, bool]]) -> Decimal:
     """Netto zaliczki albo rozliczenia (ZAL, ROZ) przypadające na pozycje progowe (WSTO, TBE).
 
@@ -221,7 +226,9 @@ def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = N
 
     Na fakturze zaliczkowej i rozliczeniowej pozycje zamówienia to tylko opis (art. 106f ust. 1 pkt 4), więc
     liczy się z nich udział pozycji progowych, a kwotę niesie netto faktury (`_netto_progowe_zaliczki`).
-    Sumowanie pozycji obu faktur policzyłoby tę samą dostawę dwa razy."""
+    Sumowanie pozycji obu faktur policzyłoby tę samą dostawę dwa razy. Faktura korygująca wnosi różnicę: wiersz
+    „przed” (`stan_przed`) odejmuje się, wiersz „po” dodaje. Korekta zaliczki liczy się jak zaliczka, z netto różnicą.
+    Kwota spoza faktur z `oss_kwota_spoza_faktur` wchodzi od dnia `do_dnia`, do którego ją podano."""
     znaki = ",".join("?" * len(RODZAJE_PROGOWE))
     statusy = ",".join("?" * len(STATUSY_WYSTAWIONE))
     warunki = f"f.status IN ({statusy}) AND substr(f.data_sprzedazy, 1, 4) = ?"
@@ -230,33 +237,40 @@ def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = N
         warunki += " AND f.data_sprzedazy <= ?"
         parametry.append(do.isoformat())
     fv = conn.execute(
-        "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, p.wartosc_netto "
+        "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, p.wartosc_netto, p.stan_przed "
         "FROM pozycja_faktury_sprzedazy AS p "
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        f"WHERE p.oss_rodzaj IN ({znaki}) AND f.seria NOT IN ('ZAL', 'ROZ') AND {warunki}",
+        f"WHERE p.oss_rodzaj IN ({znaki}) AND f.seria NOT IN ('ZAL', 'ROZ') AND NOT ({_KOREKTA_ZALICZKI}) AND {warunki}",
         [*RODZAJE_PROGOWE, *parametry],
     ).fetchall()
     zal_roz = conn.execute(
         "SELECT f.id, f.waluta, f.kurs_nbp, f.netto "
         "FROM faktura_sprzedazy AS f "
-        "WHERE f.seria IN ('ZAL', 'ROZ') AND EXISTS ("
+        f"WHERE (f.seria IN ('ZAL', 'ROZ') OR ({_KOREKTA_ZALICZKI})) AND EXISTS ("
         "SELECT 1 FROM pozycja_faktury_sprzedazy AS p "
         f"WHERE p.faktura_id = f.id AND p.oss_rodzaj IN ({znaki})) AND {warunki}",
         [*RODZAJE_PROGOWE, *parametry],
     ).fetchall()
     suma = Decimal("0")
-    for _data, waluta, kurs, netto in fv:
-        suma += wartosc_pln(Decimal(netto), waluta, None if kurs is None else Decimal(kurs))
+    for _data, waluta, kurs, netto, stan_przed in fv:
+        wartosc = wartosc_pln(Decimal(netto), waluta, None if kurs is None else Decimal(kurs))
+        # Wiersz „przed” korekty odejmuje to, co wiersz „po” dodał (FA(3) StanPrzed): liczy się tylko różnica.
+        suma += -wartosc if stan_przed else wartosc
     for faktura_id, waluta, kurs, netto in zal_roz:
         pozycje = conn.execute(
             "SELECT p.wartosc_netto, p.oss_rodzaj IN "
-            f"({znaki}) FROM pozycja_faktury_sprzedazy AS p WHERE p.faktura_id = ?",
+            f"({znaki}) FROM pozycja_faktury_sprzedazy AS p WHERE p.faktura_id = ? AND p.stan_przed = 0",
             [*RODZAJE_PROGOWE, faktura_id],
         ).fetchall()
         udzial = _netto_progowe_zaliczki(
             Decimal(netto), [(Decimal(wartosc), bool(progowa)) for wartosc, progowa in pozycje]
         )
         suma += wartosc_pln(udzial, waluta, None if kurs is None else Decimal(kurs))
+    kwota = conn.execute("SELECT kwota, do_dnia FROM oss_kwota_spoza_faktur WHERE rok = ?", (rok,)).fetchone()
+    # Kwota spoza faktur obejmuje sprzedaż do `do_dnia`. Sumy na wcześniejszy dzień nie da się z niej oddzielić,
+    # więc jej tam nie liczy się wcale: program nie zgaduje, którą część kwoty dać na dany dzień.
+    if kwota is not None and (do is None or do >= date.fromisoformat(kwota[1])):
+        suma += Decimal(kwota[0])
     return suma
 
 
@@ -345,7 +359,10 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
     Zwykła sprzedaż krajowa i sprzedaż poniżej progu bez rejestracji przechodzą bez zmian."""
     oznaczone = [p for p in dane.pozycje if p.oss is not None]
     nabywca = dane.nabywca
-    if dane.korekta is not None and oznaczone:
+    if dane.korekta is not None and any(
+        p.oss is not None and p.oss.rodzaj in RODZAJE_PROGOWE and p.oss.stawka_panstwa is not None
+        for p in dane.pozycje
+    ):
         raise OssError(
             "Korekta sprzedaży w procedurze OSS nie jest obsługiwana: korektę wystaw poza "
             "programem albo wpisz zmianę w VIU-DO.",
@@ -405,6 +422,10 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
         if pozycja.oss is not None and pozycja.oss.rodzaj in RODZAJE_PROGOWE:
             progowe.append((numer, pozycja, pozycja.oss))
     if not progowe:
+        return
+    if dane.korekta is not None:
+        # Korekta nie ustala celu sprzedaży od nowa: cel ustalono przy fakturze pierwotnej, a jej wiersze są już
+        # w sumie progowej (`_suma_progowa_pln`). Stąd nie ma tu przesunięcia progu ani kontroli stawki państwa.
         return
     kurs = dane.kurs.kurs if dane.kurs is not None else None
     zaliczkowa = dane.zaliczka is not None or dane.rozliczone_zaliczki
