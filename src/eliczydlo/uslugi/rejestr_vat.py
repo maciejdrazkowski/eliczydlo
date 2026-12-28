@@ -1280,6 +1280,19 @@ def wycofaj_zakup_poza_ksef(
                     kod="rejestr_vat.dostawa_art17_anulowanie",
                 )
             numer, wystawiona, obowiazek, art17, anulowano, _, _, podatek = wiersz
+            # Niewycofana nota korygująca zostaje w rejestrze i w JPK, a pierwotna by zniknęła: najpierw wycofuje się notę.
+            noty = conn.execute(
+                "SELECT id, numer_faktury FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id = ? "
+                "AND anulowany_powod IS NULL ORDER BY id",
+                (faktura_zakupu_id,),
+            ).fetchall()
+            if noty:
+                opis_not = ", ".join(f"id={n[0]} ({n[1]})" for n in noty)
+                raise NieprawidloweDaneError(
+                    f"Faktura zakupu id={faktura_zakupu_id} ma niewycofaną notę korygującą: {opis_not}. "
+                    "Najpierw wycofaj notę, potem pierwotną. Nic nie wycofano.",
+                    kod="rejestr_vat.korekta_importu_wycofana_pierwotna",
+                )
             opis = "dostawa" if art17 == 1 else "import usług"
             opis_wycofania = "dostawa wycofana" if art17 == 1 else "import usług wycofany"
             rodzaj_faktury = RODZAJ_DOSTAWA_ART17 if art17 == 1 else RODZAJ_IMPORT_USLUG
