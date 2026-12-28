@@ -697,7 +697,10 @@ class EkranDeklaracjePlace(QWidget):
             self,
             "Usuń wpis PIT-8AR",
             f"Wiersz {wiersz}, miesiąc {miesiac}, za {rok} r.",
-            skutki=f"Kwota {kwota_tekst} zł za wiersz {wiersz} i miesiąc {miesiac} zniknie z PIT-8AR.",
+            skutki=(
+                f"Ręczny wpis przychodu {kwota_tekst} zł za wiersz {wiersz} i miesiąc {miesiac} zostanie usunięty. "
+                "Jeśli za ten miesiąc jest zapis odsetek albo dywidendy, zostaje on, a PIT-8AR bierze z niego kwotę."
+            ),
             napis_potwierdzenia="Usuń wpis",
         ):
             self._werdykt_pit8ar.setText(f"Wpis za wiersz {wiersz} i miesiąc {miesiac} zostaje bez zmian.")
@@ -1292,7 +1295,7 @@ class EkranDeklaracjePlace(QWidget):
             QMessageBox.information(self, "Usunięcie pożyczki", "Brak zapisanych pożyczek.")
             return
         opisy = [
-            f"nr {w.id}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
+            f"nr {w.id}, {KIERUNKI[w.kierunek]}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
             f"{formatuj_kwote_z_odstepem(w.kwota)} zł"
             for w in wpisy
         ]
@@ -1306,7 +1309,8 @@ class EkranDeklaracjePlace(QWidget):
         if not potwierdz_nieodwracalne(
             self,
             "Usunięcie pożyczki",
-            f"Pożyczka nr {wpis.id}, wspólnik {wpis.wspolnik}, z {wpis.data.strftime('%d.%m.%Y')}, "
+            f"Pożyczka nr {wpis.id}, {KIERUNKI[wpis.kierunek]}, wspólnik {wpis.wspolnik}, "
+            f"z {wpis.data.strftime('%d.%m.%Y')}, "
             f"{kwota_tekst} zł.",
             skutki=(
                 f"Wiersz pożyczki nr {wpis.id} ({wpis.wspolnik}, {kwota_tekst} zł) zniknie z rejestru. "

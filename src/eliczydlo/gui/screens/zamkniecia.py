@@ -127,7 +127,7 @@ _POL_WYCEN_ZOBOWIAZANIA = "zamkniecia_wycen_zobowiazania"
 _POL_WYCENY = "zamkniecia_wyceny"
 _POL_COFNIJ_WYCENE = "zamkniecia_cofnij_wycene"
 #: Odczyty danych ekranu zamknięć (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
-_ODCZYTY_ZAMKNIEC = frozenset({_POL_GOTOWOSC_ROKU, _POL_OKRESY, _POL_STAN_MIESIACA, _POL_WYCENY})
+_ODCZYTY_ZAMKNIEC = frozenset({_POL_GOTOWOSC_ROKU, _POL_OKRESY, _POL_MIESIACE_ROKU, _POL_STAN_MIESIACA, _POL_WYCENY})
 
 _NAPIS_BRAK_OKRESU = "— wybierz okres —"
 _KONTA_PODZIALU_WYNIKU = (("820 Rozliczenie wyniku finansowego", "820"), ("801 Kapitał zapasowy", "801"))
@@ -1794,12 +1794,22 @@ class EkranZamkniecia(QWidget):
             return
         wycena = next((w for w in self._wyceny if w.id == wycena_id), None)
         assert wycena is not None, "zaznaczona wycena spoza listy okresu"
+        data_wyceny = wycena.dzien.strftime("%d.%m.%Y")
+        if wycena.kierunek_roznicy == "brak":
+            # Bez różnicy wycena nie ma dekretów, więc zdanie o stornie byłoby nieprawdziwe.
+            podtytul = f"Wycena nr {wycena.id} na dzień bilansowy {data_wyceny}, bez różnicy kursowej."
+            skutki = "Wpis wyceny zniknie; dekretów do stornowania nie ma."
+        else:
+            podtytul = (
+                f"Wycena nr {wycena.id} na dzień bilansowy {data_wyceny}, "
+                f"{wycena.kierunek_roznicy} {formatuj_kwote_z_odstepem(wycena.kwota_roznicy)} zł."
+            )
+            skutki = "Storno wyceny razem z jej odwróceniem i ewidencją CIT. Pozycja wraca do stanu niewycenionej."
         if not potwierdz_nieodwracalne(
             self,
             "Cofnij wycenę",
-            f"Wycena nr {wycena.id} na dzień bilansowy {wycena.dzien.strftime('%d.%m.%Y')}, "
-            f"{wycena.kierunek_roznicy} {formatuj_kwote_z_odstepem(wycena.kwota_roznicy)} zł.",
-            skutki="Storno wyceny razem z jej odwróceniem i ewidencją CIT. Pozycja wraca do stanu niewycenionej.",
+            podtytul,
+            skutki=skutki,
             napis_potwierdzenia="Cofnij wycenę",
         ):
             return
