@@ -401,7 +401,7 @@ def test_zaliczka_limit_nie_skaluje_sie_do_dlugosci_okresu(spolka):
     okres = dataclasses.replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2027, 6, 30))
 
     zaliczka = podatki_cit.zaliczka(
-        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2027, 1, 1), poprzedni_miesiac="2027-02"
+        conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2027, 1, 1)
     )
     assert zaliczka.stawka == Decimal("0.09")
 
@@ -529,7 +529,6 @@ def test_zwolnienie_z_zaliczek_czyta_odpowiedz_pod_rokiem_konca_okresu(spolka):
         okres=okres,
         miesiac="2027-03",
         poczatek_dzialalnosci=date(2026, 7, 1),
-        poprzedni_miesiac="2027-02",
     )
     assert zaliczka.zwolniona_z_zaliczek is True
 
@@ -540,7 +539,6 @@ def test_zwolnienie_z_zaliczek_czyta_odpowiedz_pod_rokiem_konca_okresu(spolka):
         okres=okres,
         miesiac="2027-03",
         poczatek_dzialalnosci=date(2026, 7, 1),
-        poprzedni_miesiac="2027-02",
     )
     assert zaliczka.zwolniona_z_zaliczek is False
 
@@ -577,9 +575,11 @@ def test_zaliczka_kwartalna_odejmuje_podatek_do_konca_poprzedniego_kwartalu(spol
 
     monkeypatch.setattr(podatki_cit, "dochod_podatkowy", _dochod_do_dnia)
     marzec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
-    assert marzec.naleznosc_za_miesiac == Decimal("2700")
+    # Pierwszy kwartał: podatek poprzedniej zaliczki to zero (brak wcześniejszej zaliczki okresu).
+    assert marzec.naleznosc_za_miesiac(Decimal("0")) == Decimal("2700")
     czerwiec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06")
-    assert czerwiec.naleznosc_za_miesiac == Decimal("2700")
+    # Podatek do końca marca: 9 % z 30 000 zł = 2700 zł, więc za czerwiec 5400 − 2700 = 2700 zł.
+    assert czerwiec.naleznosc_za_miesiac(Decimal("2700")) == Decimal("2700")
 
 
 def test_pozostaly_nie_dostaje_zaliczek_kwartalnych(spolka):

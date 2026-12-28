@@ -303,6 +303,7 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        potrzebuje_kursu=False, kurs_do_poprawy=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
     monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
@@ -345,6 +346,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        potrzebuje_kursu=False, kurs_do_poprawy=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
 
@@ -387,6 +389,7 @@ def test_przycisk_odliczenia_importu_przekazuje_potwierdzenie_kosztu_poza_progra
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        potrzebuje_kursu=False, kurs_do_poprawy=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
 
@@ -416,7 +419,7 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
         return SimpleNamespace(
             id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
             status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
-            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
+            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False, kurs_do_poprawy=False,
             adres_dostawcy_brak=False,
         )
 
@@ -623,6 +626,8 @@ def test_przycisk_przemieszczenia_zapisuje_wdt_w_rejestrze(
     K_21 = 20 000,00 zł, bez VAT (art. 13 ust. 3), obowiązek 15.04.2027, więc okres 2027-04."""
     cfg, watek, sciezka_bazy = watek_gotowy
     _zapisz_profil_vat_czynny(sciezka_bazy)
+    # Przemieszczenie z datą 15.03.2027 nie może być z przyszłości, więc dzisiaj stoi w kwietniu 2027, a nie na zegarze maszyny.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2027, 4, 10))
     ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
 
     def _exec(self) -> QDialog.DialogCode:
@@ -797,6 +802,27 @@ def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(
     z_znacznikiem.accept()
     assert z_znacznikiem.result() == QDialog.DialogCode.Accepted
     assert komunikaty == []
+
+
+def test_dialog_zakupu_zagranicznego_accept_dostawy_art17_bez_kolumny_zostaje_otwarty(qtbot, watek_gotowy, monkeypatch):
+    """Dostawa towaru z art. 17 bez kolumny kosztu: `accept()` zatrzymuje się przed zamknięciem z ostrzeżeniem o kolumnie
+    (nie o dacie zapłaty), a wpisane pola zostają. Usługa odmówiłaby dopiero po zamknięciu okna, więc formularz przepadał."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._towar_art17.setChecked(True)
+    assert dialog.kolumna_kosztu() is None
+    ostrzezenia: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append((a[1], a[2])))
+
+    dialog.accept()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert len(ostrzezenia) == 1
+    assert ostrzezenia[0][0] != "Brak daty zapłaty"
+    assert "kolumn" in ostrzezenia[0][1]
+    assert dialog._numer.text() == _NUMER
 
 
 def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek_gotowy):

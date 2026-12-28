@@ -381,8 +381,68 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0499_import_uslug_anulowanie",
+        "0501_kurs_oryginalu_korekty",
+        "0506_decyzja_organu_zaliczka_cit",
+        "0507_roznica_granica_cit8",
+        "0511_nadplata_zwrot",
+        "0518_indeks_dekret_dokument",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
+
+
+def _schemat_decyzji(conn: sqlite3.Connection) -> dict[str, object]:
+    """Klucze obce, indeksy i wyzwalacze tabel decyzji organu: to samo musi być przed przebudową i po niej."""
+    tabele = ("decyzja_organu", "decyzja_organu_rata", "decyzja_organu_wplata")
+    schemat: dict[str, object] = {
+        tabela: {
+            "klucze_obce": conn.execute(f"PRAGMA foreign_key_list({tabela})").fetchall(),
+            "indeksy": conn.execute(f"PRAGMA index_list({tabela})").fetchall(),
+        }
+        for tabela in tabele
+    }
+    schemat["wyzwalacze"] = conn.execute(
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' "
+        "AND tbl_name LIKE 'decyzja_organu%' ORDER BY name"
+    ).fetchall()
+    return schemat
+
+
+def test_migracja_0506_przebudowa_decyzji_zachowuje_raty_i_schemat(tmp_path):
+    """0506 dodaje `zaliczka-cit` do CHECK w `decyzja_organu`. Przebudowa tabeli nadrzędnej przy włączonych kluczach
+    obcych skasowałaby raty przez ON DELETE CASCADE, więc baza z decyzją i dwiema ratami sprzed migracji musi mieć
+    je po niej, a klucze obce, indeksy i wyzwalacze mają być takie same. Stary schemat nie przyjmował `zaliczka-cit`."""
+    katalog = tmp_path / "przed0506"
+    katalog.mkdir()
+    for plik in db.MIGRACJE_DIR.glob("*.sql"):
+        if int(plik.name[:4]) < 506:
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "k.db")
+    db.migruj(conn, katalog)
+    conn.execute(
+        "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, podstawa, data_decyzji, kwota) "
+        "VALUES ('vat', '2027-01', 'podatek', 'art. 67a § 1 pkt 1 OP', '2027-02-10', '1200.00')"
+    )
+    decyzja_id = conn.execute("SELECT id FROM decyzja_organu").fetchone()[0]
+    conn.executemany(
+        "INSERT INTO decyzja_organu_rata (decyzja_id, nr, termin_podany, termin, kwota) "
+        "VALUES (?, ?, '2027-03-20', '2027-03-20', '600.00')",
+        [(decyzja_id, 1), (decyzja_id, 2)],
+    )
+    przed = _schemat_decyzji(conn)
+
+    shutil.copy(db.MIGRACJE_DIR / "0506_decyzja_organu_zaliczka_cit.sql", katalog / "0506_decyzja_organu_zaliczka_cit.sql")
+    db.migruj(conn, katalog)
+
+    assert conn.execute("SELECT zobowiazanie FROM decyzja_organu").fetchall() == [("vat",)]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM decyzja_organu_rata WHERE decyzja_id = ?", (decyzja_id,)
+    ).fetchone() == (2,)
+    assert _schemat_decyzji(conn) == przed
+    conn.execute(
+        "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, podstawa, data_decyzji, kwota) "
+        "VALUES ('zaliczka-cit', '2027-01', 'podatek', 'art. 67a § 1 pkt 1 OP', '2027-02-10', '300.00')"
+    )
 
 
 def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path):
@@ -1537,8 +1597,41 @@ def test_migracja_0488_zapisuje_rodzaj_zakupu_z_ksef_w_pisowni_programu(tmp_path
     assert [json.loads(w[3])["nr_ksef"] for w in slad] == ["KSEF-2", "KSEF-3", "KSEF-4", "KSEF-5"]
 
 
+def test_migracja_0499_import_uslug_bez_znacznika_zostaje_aktywny(tmp_path):
+    """0499 dodaje do `rejestr_vat_import_uslug` znacznik anulowania. Import zapisany przed migracją dostaje NULL,
+    czyli nadal wchodzi do JPK; wiersz i jego kwoty zostają takie same. Znacznik przyjmuje tylko niepusty powód."""
+    katalog = tmp_path / "przed0499"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0499":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0499.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, nabywca_nip, data_wystawienia, "
+        "data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, "
+        "rodzaj_faktury, status_walidacji_xsd, zrodlo) "
+        "VALUES ('KSEF-DE-1', 'DE-1', 'BRAK', '1122003017', '2026-09-08', '2026-09-08', '2026-09-08', "
+        "'2026-09-08', '1000.00', '230.00', '1230.00', 'PLN', '', 'Vat', 'ok', 'ksef')"
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_import_uslug (okres, faktura_zakupu_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, k_27, k_28) "
+        "VALUES ('2026-09', 1, 'BRAK', 'Muster GmbH', 'DE-1', '2026-09-08', '1000.00', '230.00')"
+    )
+    conn.commit()
+    wiersz_przed = conn.execute("SELECT * FROM rejestr_vat_import_uslug").fetchall()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT * FROM rejestr_vat_import_uslug").fetchall() == [wiersz_przed[0] + (None, None)]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE rejestr_vat_import_uslug SET anulowany_powod = '   ' WHERE id = 1")
+    conn.close()
+
+
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):
-    """Uwaga 3 (recenzja W44): przebudowa `informacja_pit` w 0344 gubiła licznik AUTOINCREMENT, bo `DROP TABLE`
+    """Przebudowa `informacja_pit` w 0344 gubiła licznik AUTOINCREMENT, bo `DROP TABLE`
     kasuje wiersz `sqlite_sequence`. Id usuniętej informacji wracało do obiegu, a jak w 0047 licznik ma przejść
     na nową tabelę przed `DROP`. Test: migracje do 0343, dwie informacje (id 1 i 2), usunięcie id 2, potem 0344.
     Następne id musi być 3, nie 2."""
@@ -1723,3 +1816,16 @@ def test_migracja_0356_strata_bez_odliczenia_przed_programem_dostaje_zero(tmp_pa
     wynik = dict(conn.execute("SELECT rok_powstania, jednorazowe_przed_programem FROM strata_z_lat").fetchall())
     assert wynik == {2024: 0, 2023: 0, 2022: None}
     assert straty.wczytaj_strate(conn, 1).jednorazowe_przed_programem is False
+
+
+def test_migracja_0518_indeks_dekret_dokument_zawaza_wyszukiwanie_po_dokumencie(conn: sqlite3.Connection):
+    """Wyszukiwanie dekretów po `dokument_id` idzie po indeksie `idx_dekret_dokument`, a nie skanuje tabeli.
+
+    Na starym kodzie indeksu nie ma, więc plan zapytania to `SCAN dekret` i asercja na nazwę indeksu pada."""
+    db.migruj(conn)
+    plan = " | ".join(
+        w[3] for w in conn.execute("EXPLAIN QUERY PLAN SELECT id FROM dekret WHERE dokument_id = 1").fetchall()
+    )
+
+    assert "idx_dekret_dokument" in plan
+    assert "SCAN dekret" not in plan

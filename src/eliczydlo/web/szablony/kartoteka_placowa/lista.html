@@ -211,7 +211,7 @@
       <button type="submit">Wczytaj zapisane dane</button>
     </form>
     {% call formularz("/kartoteka-placowa/dane-osoby", "wynik-dane-osoby", token_dane_osoby, "Zapisz dane") %}
-      <input type="hidden" name="wczytano" value="{{ '1' if dane_pesel else '' }}">
+      <input type="hidden" name="wczytano" value="{{ dane_pesel }}">
       {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, pracownik albo właściciel w kartotece", wartosc=dane_pesel, prefiks="dane-") }}
       {{ pole("nazwisko_rodowe", "Nazwisko rodowe", wartosc=dane_osoby.get("nazwisko_rodowe", ""), prefiks="dane-") }}
       {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", wartosc=dane_osoby.get("obywatelstwo", ""), prefiks="dane-") }}
@@ -297,6 +297,7 @@
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie", prefiks="podstawa-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia", prefiks="podstawa-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza (bez zaznaczenia zmiana takich miesięcy odmawia)</label></p>
     {% endcall %}
     {% call formularz("/kartoteka-placowa/podstawa-etatu-zamknij", "wynik-podstawa-etatu-zamknij", token_podstawa_etatu_zamknij, "Zamknij podstawę z etatu") %}
       {{ wybierz("ubezpieczony_id", "Osoba", osoby_podstawy, prefiks="zamknij-podstawa-") }}

@@ -1234,7 +1234,7 @@ def _plan_naprawy_fikcyjny(*, naprawy: tuple = (), tekst: str = "Plan z usługi.
         srodek_trwaly_id=1,
         naprawy=naprawy,
         decyzje=(),
-        zamkniete=(),
+        zlozony_cit8=(),
         bez_reguly=(),
         reczne=(),
         kod="0123456789ab",
@@ -1487,7 +1487,7 @@ def _zakup_w_skrzynce_srodka(conn, cfg) -> int:
     )
     conn.commit()
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, 1, kontekst=kontekst_testowy("zakup na skrzynkę środka"), miesiac="2026-08",
+        cfg, conn, 1, kontekst=kontekst_testowy("zakup na skrzynkę środka"), miesiac="2026-08", kolumna_kosztu="15",
         odliczenie="brak", srodek_trwaly=True,
     )
     return 1

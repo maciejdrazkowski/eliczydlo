@@ -270,6 +270,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.podatki.wspolnik import OkresWspolnika
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -350,6 +351,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.sytuacje import silnik as uslugi_sytuacje
+from eliczydlo.uslugi.sytuacje import zapis as uslugi_sytuacje_zapis
 from eliczydlo.podatki import karty_sytuacji as podatki_karty_sytuacji
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
@@ -428,7 +430,7 @@ def pobierz_zrodla_wyliczen(
 
 def eksportuj_ksiege(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
-) -> Path:
+) -> Path | None:
     return uslugi_kpir.eksportuj_ksiege(cfg, conn, rok)
 
 
@@ -486,12 +488,12 @@ def eksportuj_rejestr_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rodzaj: str, rok: int
 ) -> Path | None:
     """Plik rejestru VAT sprzedaży albo zakupu za `rok` (`rejestr-vat eksportuj-sprzedaz|zakup`).
-    Usługa regeneruje pliki wszystkich lat, więc tu wybieramy plik roku; `None`, gdy rejestr roku jest pusty.
+    Usługa pisze tylko plik tego roku, więc otwarty plik innego roku nie przerywa eksportu; `None`, gdy rejestr roku jest pusty.
     Inny `rodzaj` to odmowa: rejestr nie ma trzeciego rodzaju."""
     if rodzaj == "sprzedaz":
-        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn, rok)
     elif rodzaj == "zakup":
-        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn, rok)
     else:
         raise NieprawidloweDaneError(f"Rejestr VAT {rodzaj!r}: wybierz sprzedaż albo zakup.", kod="rejestr_vat.rodzaj")
     nazwa = f"rejestr-vat-{rodzaj}-{rok}.csv"
@@ -499,10 +501,10 @@ def eksportuj_rejestr_vat(
 
 
 def eksportuj_wyciagi(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
-    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa regeneruje wszystkie lata,
-    więc plik roku wybiera adapter; `None`, gdy wyciągi roku nie mają pozycji."""
+    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa pisze tylko lata podane w zbiorze,
+    więc inny rok nie przerywa eksportu; `None`, gdy wyciągi roku nie mają pozycji."""
     nazwa = f"wyciagi-{rok}.csv"
-    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn) if p.name == nazwa), None)
+    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn, lata={rok}) if p.name == nazwa), None)
 
 
 # --- Faktury sprzedaży ---
@@ -2704,7 +2706,7 @@ def zaksieguj_fakture_zakupu(
     *,
     kontekst: Kontekst,
     miesiac: str,
-    kolumna_kosztu: str = "15",
+    kolumna_kosztu: str,
     odliczenie: PrawoDoOdliczenia | None = None,
     # `Decimal` gotowy z wyniku usługi (ekran go nie liczy); typ tylko
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
@@ -3686,7 +3688,7 @@ def zaksieguj_odpis(
     skutkach księgowych: w KPiR wpis w kolumnie 15
     (`uslugi.kpir.zaksieguj_odpis_i_eksportuj`), w księgach rachunkowych
     dekret Wn 400 / Ma 070 albo 075
-    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`). Wcześniej
+    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj`). Wcześniej
     adapter wołał BEZWARUNKOWO gałąź KPiR-ową, więc przycisk „Zaksięguj
     odpis" na ekranie spółki dopisywał jej wiersz do `kpir_wpis` — to
     jest cała i cały powód tego rozgałęzienia.
@@ -3697,7 +3699,8 @@ def zaksieguj_odpis(
     `forma_prawna` ma zachować się tak, jak zachowywała się wcześniej,
     a nie odmówić."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+            cfg,
             conn,
             kontekst=kontekst,
             srodek_trwaly_id=srodek_trwaly_id,
@@ -3870,6 +3873,7 @@ def zapisz_wplate(
     *,
     kontekst: Kontekst,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> uslugi_podatki.WynikZapisuWplaty:
     """Napisy wpisane w oknie idą PROSTO do warstwy usług — parsowanie
     kwoty i daty siedzi tam, po stronie domeny (`uslugi.podatki
@@ -3886,6 +3890,7 @@ def zapisz_wplate(
         kwota_tekst=kwota_tekst,
         uwagi=uwagi,
         okres_obrotowy_id=okres_obrotowy_id,
+        zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
     )
 
 
@@ -3919,6 +3924,45 @@ def usun_wplate(
 ) -> str | None:
     """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
+
+
+def zapisz_zwrot_nadplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+    sposob: str,
+    kontekst: Kontekst,
+) -> str:
+    """Odnotowanie zwrotu nadpłaty VAT: CLI, okno i strona wołają tę samą funkcję z `uslugi.nadplaty`.
+    Zwraca zdanie po zapisie, to samo na każdym wejściu."""
+    komunikat = uslugi_nadplaty.odnotuj_zwrot_z_napisow(
+        conn,
+        kontekst,
+        rodzaj=rodzaj,
+        okres=okres,
+        data_tekst=data_tekst,
+        kwota_tekst=kwota_tekst,
+        sposob=sposob,
+    )
+    return uslugi_nadplaty.opis_zapisu_zwrotu(rodzaj, okres, sposob, komunikat)
+
+
+def usun_zwrot_nadplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_zwrotu: int, kontekst: Kontekst
+) -> str:
+    """Usunięcie odnotowanego zwrotu nadpłaty: CLI, okno i strona wołają tę samą funkcję i dostają to samo zdanie."""
+    return uslugi_nadplaty.usun_zwrot(conn, kontekst, id_zwrotu=id_zwrotu)
+
+
+def lista_zwrotow_nadplat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_nadplaty.ZwrotNadplaty, ...]:
+    """Odnotowane zwroty nadpłat VAT, po dacie: CLI, okno i strona czytają tę samą listę."""
+    return tuple(uslugi_nadplaty.lista_zwrotow(conn))
 
 
 def przeklasyfikuj_zaliczke_na_ryczalt(
@@ -4756,6 +4800,26 @@ def dezaktywuj_osobe_ubezpieczenia(
     )
 
 
+def popraw_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    imie: str,
+    nazwisko: str,
+) -> str:
+    """Poprawka imienia i nazwiska osoby (CLI `podatki osoba-popraw`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+        imie=imie,
+        nazwisko=nazwisko,
+    )
+
+
 def przywroc_osobe_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4812,6 +4876,24 @@ def popraw_podstawe_okresu(
     )
 
 
+def usun_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usunięcie okresu ubezpieczenia wpisanego przez pomyłkę (CLI `podatki okres-usun`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
 def usun_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4861,10 +4943,12 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Podstawa emerytalna i rentowa z etatu za miesiące: okno profilu, strona i
     CLI `podatki podstawa-etatu` przechodzą przez ten adapter. Kartoteka podstaw
-    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok."""
+    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok. Zwraca
+    komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.zapisz_podstawe_etatu(
         cfg,
         conn,
@@ -4873,6 +4957,50 @@ def zapisz_podstawe_etatu(
         miesiac_od=miesiac_od,
         miesiac_do=miesiac_do,
         kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
+def popraw_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
+    """Poprawka okna podstawy z etatu: miesiące i kwota (CLI `podatki podstawa-etatu-popraw`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.popraw_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okno_id=okno_id,
+        miesiac_od=miesiac_od,
+        miesiac_do=miesiac_do,
+        kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
+def usun_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
+    """Usunięcie okna podstawy z etatu wpisanego przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
+    Zwraca komunikat."""
+    return uslugi_podatki.usun_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okno_id=okno_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4912,15 +5040,17 @@ def zapisz_skladke_reczna(
     kontekst: Kontekst,
     miesiac: str,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Składka za pierwszy niepełny miesiąc wpisana ręcznie: okno, strona i
-    CLI `podatki skladka-reczna` przechodzą przez ten adapter."""
+    CLI `podatki skladka-reczna` przechodzą przez ten adapter. Zwraca komunikat z korektą DRA."""
     return uslugi_podatki.zapisz_skladke_reczna(
         cfg,
         conn,
         kontekst=kontekst,
         miesiac=miesiac,
         kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4932,9 +5062,10 @@ def zapisz_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None = None,
     tytul_skladek_tekst: str = "",
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: wpis do KRS jedynego wspólnika (`uslugi.podatki.zapisz_okres_wspolnika`), ta sama
-    usługa co CLI `podatki wspolnik-okres`."""
+    usługa co CLI `podatki wspolnik-okres`. Zwraca id okresu i zdania o korekcie DRA do pokazania przy zapisie."""
     return uslugi_podatki.zapisz_okres_wspolnika(
         cfg,
         conn,
@@ -4942,6 +5073,7 @@ def zapisz_okres_wspolnika(
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst or None,
         tytul_skladek_tekst=tytul_skladek_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4956,11 +5088,20 @@ def ustaw_tytul_skladek_wspolnika(
 
 
 def zamknij_okres_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_do_tekst: str
-) -> int:
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_do_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: wykreślenie z KRS w otwartym okresie wspólnika (`uslugi.podatki.zamknij_okres_wspolnika`)."""
     return uslugi_podatki.zamknij_okres_wspolnika(
-        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4972,8 +5113,9 @@ def popraw_okres_wspolnika(
     okres_id: int,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
-) -> int:
-    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usługa co CLI
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
+    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usluga co CLI
     `podatki wspolnik-popraw`."""
     return uslugi_podatki.popraw_okres_wspolnika(
         cfg,
@@ -4982,13 +5124,23 @@ def popraw_okres_wspolnika(
         okres_id=okres_id,
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
-def usun_okres_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int) -> int:
+def usun_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: usunięcie okresu wspólnika wpisanego przez pomyłkę (`uslugi.podatki.usun_okres_wspolnika`),
     ta sama usługa co CLI `podatki wspolnik-usun`."""
-    return uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+    return uslugi_podatki.usun_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+    )
 
 
 def lista_okresow_wspolnika(
@@ -5052,13 +5204,14 @@ def zapisz_ulge_skladkowa(
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
     byly_pracodawca: bool | None,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """„+ Dodaj ulgę" — TRZECIA i ostatnia z osobnych
     czynności właściciela w tej kartotece: osoba -> okres -> ulga, każda
     swoim przyciskiem, nigdy jedna pod etykietą innej (ten sam test
     uczciwości, którym rozstrzygnęło „Dodaj profil" vs „Zaplanuj
     zmianę"). `podatki.ulga`/`podatki.ulga_przekracza_limit`/
-    `podatki.brak_reguly` przechodzą bez zmian."""
+    `podatki.brak_reguly` przechodzą bez zmian. Zwraca komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.zapisz_ulge_skladkowa(
         cfg,
         conn,
@@ -5069,6 +5222,7 @@ def zapisz_ulge_skladkowa(
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         podstawa_prawna=podstawa_prawna,
         byly_pracodawca=byly_pracodawca,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -6477,6 +6631,15 @@ def pobierz_stan_kopii(
     return uslugi_backup.stan_kopii(cfg, conn)
 
 
+def ponow_zalegle_pliki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    # Przycisk „Zapisz zaległe pliki” w oknie i na stronie: ta sama usługa co `plik ponow`.
+    # Zwraca ścieżki zapisanych plików i komunikaty tych, które znów nie wyszły na dysk.
+    zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
+    return tuple(str(sciezka) for sciezka in zapisane), tuple(str(blad) for blad in bledy)
+
+
 def zrob_kopie_zapasowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[ZrzutLokalny, tuple[str, ...]]:
@@ -7820,10 +7983,10 @@ def ustaw_zwolnienie_art21_umowy(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
-    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
-    uslugi_place.ustaw_zwolnienie_art21(
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa; `uwagi` niesie ostrzeżenia bez odmowy."""
+    return uslugi_place.ustaw_zwolnienie_art21(
         cfg,
         conn,
         kontekst=kontekst,
@@ -11205,7 +11368,8 @@ def wprowadz_bilans_otwarcia(
 
     Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
     Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
-    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia_i_eksportuj(
+        cfg,
         conn,
         kontekst=kontekst,
         okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
@@ -11440,6 +11604,8 @@ class ObrotyISalda:
     zgadza_sie: bool
     #: Okres, którego dotyczy zestawienie; `None`, gdy okresu nie ma.
     okres_id: int | None
+    #: `ZestawienieObrotowISald.ostrzezenie` bez zmian: ekran i strona pokazują ten sam tekst co CLI.
+    ostrzezenie: str | None = None
 
 
 def zapisz_zestawienie_obrotow_csv(
@@ -11541,6 +11707,7 @@ def pobierz_obroty_i_salda(
         sumy=sumy,
         zgadza_sie=zestawienie.zgadza_sie,
         okres_id=okres.id,
+        ostrzezenie=zestawienie.ostrzezenie,
     )
 
 
@@ -12006,6 +12173,8 @@ class DaneZaliczkiCit:
     wynik_rachunkowy: str
     suma_korekt: str
     dochod: str
+    #: Strata z lat ubiegłych odliczona w roku okresu, przed podstawą.
+    odliczona_strata: str
     podstawa: str
     podatek_narastajaco: str
     zaplacono: str
@@ -12244,7 +12413,7 @@ def usun_roznice_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usunięcie wpisu ewidencji różnic: CLI `cit roznica usun`, okno i strona wołają tę samą
-    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po zamknięciu okresu usługa odmawia."""
+    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po złożeniu CIT-8 za rok okresu usługa odmawia."""
     uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=roznica_id)
 
 
@@ -12303,6 +12472,7 @@ def policz_zaliczke_cit(
             "okres zakłada polecenie `ksiegi okres otworz`."
         )
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
         status_podatnika=WYBORY_STATUSU_CIT[wynik.status_podatnika],
@@ -12310,11 +12480,12 @@ def policz_zaliczke_cit(
         wynik_rachunkowy=formatuj_kwote(wynik.dochod.wynik_rachunkowy),
         suma_korekt=formatuj_kwote(wynik.dochod.suma_korekt),
         dochod=formatuj_kwote(wynik.dochod.dochod),
+        odliczona_strata=formatuj_kwote(wynik.odliczenie_straty),
         podstawa=formatuj_kwote(wynik.podstawa),
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
         do_zaplaty=formatuj_kwote(wynik.do_zaplaty),
-        miesiace_do_zaksiegowania=", ".join(wynik.miesiace_do_zaksiegowania) or "brak",
+        miesiace_do_zaksiegowania=", ".join(miesiace) or "brak",
         wersja_regul=wynik.wersja_regul,
     )
 
@@ -13146,8 +13317,9 @@ def dodaj_obnizenie_zobowiazania_vat(
     zrodlo_stopy: str,
     w_calosci_z_rachunku_vat: bool,
     kontekst: Kontekst,
-) -> int:
-    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
+) -> uslugi_rachunek_vat.WynikObnizenia:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1). Wynik niesie
+    numer wpisu i uwagę o korekcie, gdy JPK za okres jest już przyjęty."""
     return uslugi_rachunek_vat.dodaj_obnizenie(
         cfg,
         conn,
@@ -13167,10 +13339,10 @@ def usun_obnizenie_zobowiazania_vat(
     *,
     obnizenie_id: int,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Usuwa wpis obniżenia z art. 108d (pomyłka w okresie, stopie albo kwocie). Ta sama usługa co
-    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku."""
-    uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
+    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku. Zwraca uwagę o korekcie albo pusty napis."""
+    return uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:
@@ -13494,7 +13666,7 @@ def odnotuj_zlozenie_dra_kedu(
     zlozono: str,
     identyfikator: str | None,
     oczekiwany_sha256: str,
-) -> int:
+) -> str:
     """Wpis w rejestrze złożeń dla pliku DRA za `okres` zaimportowanego do
     ePłatnika: odpowiednik CLI `zlozenia dodaj --kanal zus_dra --rodzaj
     "ZUS DRA" --okres … --plik-zlozony <plik z zus dra-kedu>`. Program sam
@@ -13518,7 +13690,7 @@ def odnotuj_zlozenie_dra_kedu(
             identyfikator=identyfikator,
             oczekiwany_sha256=oczekiwany_sha256,
         )
-        return wynik.zlozenie_id
+        return wynik.zdanie
     uslugi_zus.sprawdz_reczne_zlozenie(
         cfg,
         conn,
@@ -13526,7 +13698,7 @@ def odnotuj_zlozenie_dra_kedu(
         rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
         okres=okres,
     )
-    return uslugi_zlozenia.odnotuj(
+    zlozenie_id = uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
         kanal=uslugi_zus.KANAL_ZLOZENIA,
@@ -13541,6 +13713,7 @@ def odnotuj_zlozenie_dra_kedu(
         ),
         oczekiwany_sha256=oczekiwany_sha256,
     )
+    return f"Odnotowano złożenie ZUS DRA za {okres} (wpis #{zlozenie_id} w rejestrze złożeń)."
 
 
 # --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA ---
@@ -14124,7 +14297,12 @@ def zapisz_stawke_przemieszczenia(
     )
 
 
-def wycofaj_dostawe_art17(
+#: Rodzaje wycofania zakupu spoza KSeF; każde wejście podaje swój, a usługa odmawia przy niezgodności z fakturą.
+RODZAJ_DOSTAWA_ART17 = uslugi_rejestr_vat.RODZAJ_DOSTAWA_ART17
+RODZAJ_IMPORT_USLUG = uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG
+
+
+def wycofaj_zakup_poza_ksef(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
@@ -14132,17 +14310,20 @@ def wycofaj_dostawe_art17(
     faktura_zakupu_id: int,
     data_storna: str,
     powod: str,
+    rodzaj: str,
     potwierdzam_inny_rok: bool = False,
 ) -> str:
-    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
-    okno i strona. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
-    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    """Wycofanie zakupu spoza KSeF (dostawy z art. 17 albo importu usług) po id faktury zakupu: ta sama funkcja co
+    `rejestr-vat dostawa-art17-anuluj` i `rejestr-vat import-uslug-anuluj`, okno i strona. `rodzaj` to polecenie, z którego
+    przyszło wycofanie. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
+    return uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg,
         conn,
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
         data_storna=data_storna,
         powod=powod,
+        rodzaj=rodzaj,
         potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
@@ -14428,6 +14609,7 @@ def zarejestruj_ioss(
 ) -> None:
     """Zgłoszenie IOSS (art. 138e ustawy o VAT). Ta sama funkcja co `oss ioss-zgloszenie`."""
     uslugi_oss.zarejestruj_ioss(
+        cfg,
         conn,
         kontekst=kontekst,
         numer_im=numer_im,
@@ -14475,6 +14657,7 @@ def zapisz_zestawienie_ioss(
 ) -> int:
     """Wpis zestawienia miesięcznego IOSS. Ta sama funkcja co `oss ioss-zestawienie-dodaj`. Nic nie wysyła."""
     return uslugi_oss.zapisz_zestawienie_ioss(
+        cfg,
         conn,
         kontekst=kontekst,
         rok=rok,
@@ -16017,3 +16200,61 @@ def katalog_sytuacji(
     """Karty pasujące do formy i VAT podmiotu na dzień (okno, strona): ta sama funkcja co `silnik.katalog`. Czysty odczyt."""
     del kontekst
     return uslugi_sytuacje.katalog(cfg, conn, dzisiaj=dzisiaj or date.today())
+
+
+def zapisz_odpowiedz_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    karta: str,
+    klucz: str,
+    fakt: str,
+    wartosc: str,
+    dzisiaj: date | None = None,
+) -> int:
+    """Zapisuje odpowiedź człowieka na pytanie karty sytuacji (`sytuacje odpowiedz`, okno i strona przez łącze).
+    Ta sama usługa co `uslugi.sytuacje.zapis.odpowiedz`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    return uslugi_sytuacje_zapis.odpowiedz(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        fakt=fakt,
+        wartosc=wartosc,
+        dzisiaj=dzisiaj or date.today(),
+    )
+
+
+def zapisz_decyzje_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    karta: str,
+    klucz: str,
+    kod_stanu: str,
+    rodzaj: str,
+    wyjscie: str | None,
+    uzasadnienie: str,
+    przypomnij_od: str | None,
+    pokazane: str = "",
+    dzisiaj: date | None = None,
+) -> int:
+    """Zapisuje decyzję człowieka w sprawie sytuacji (`sytuacje wybierz|odloz|nie-dotyczy|zakoncz`, okno i strona).
+    Ta sama usługa co `uslugi.sytuacje.zapis.zdecyduj`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    return uslugi_sytuacje_zapis.zdecyduj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        kod_stanu=kod_stanu,
+        rodzaj=rodzaj,
+        wyjscie=wyjscie,
+        uzasadnienie=uzasadnienie,
+        przypomnij_od=przypomnij_od,
+        dzisiaj=dzisiaj or date.today(),
+        pokazane=pokazane,
+    )

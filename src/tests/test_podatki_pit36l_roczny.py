@@ -540,7 +540,7 @@ def _zakoncz_dzialalnosc(conn: sqlite3.Connection, rok: int, dzien_zakonczenia: 
 
 
 def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_odlicza_sie_przy_koncu_30_06(conn: sqlite3.Connection):
-    """Uwaga 2 (recenzja W44): przebieg kończy się miesiącem remanentu (30.06), ale składka zdrowotna
+    """Przebieg kończy się miesiącem remanentu (30.06), ale składka zdrowotna
     liczy się KASOWO do 31.12 (art. 30c ust. 2 ustawy o PIT: „składki [...] zapłacone w roku podatkowym”).
     Ręcznie: przychód 50 000 zł bez kosztów i korekty; zdrowotna za czerwiec 1 000 zł zapłacona 20.07.2026,
     odliczenie 1 000 zł, podstawa 49 000 zł, podatek 19 % = 9 310 zł, do dopłaty 9 310 zł.
@@ -567,7 +567,7 @@ def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_odlicza_sie_przy_koncu_30_06(co
 
 
 def test_kwartalna_zaliczka_za_niepelny_kwartal_i_wplata_za_drugi_kwartal_w_lipcu(conn: sqlite3.Connection):
-    """Uwaga 2 (recenzja W44): zaliczki kwartalne (art. 44 ust. 3g), koniec działalności 31.05 w środku II kwartału.
+    """Zaliczki kwartalne (art. 44 ust. 3g), koniec działalności 31.05 w środku II kwartału.
     Przychód: 10 000 zł w stycznia, 5 000 zł w kwietniu. Zaliczka za I kwartał: 19 % × 10 000 = 1 900 zł (okres 2026-03,
     wpłacona 20.04). Narastająco do 31.05: 19 % × 15 000 = 2 850 zł; zaliczka za niepełny II kwartał (kwiecień–maj)
     2 850 − 1 900 = 950 zł (okres 2026-06, wpłacona 20.07). Razem należne 2 850 zł, zapłacone 2 850 zł, do dopłaty 0 zł.

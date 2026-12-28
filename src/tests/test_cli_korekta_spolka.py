@@ -244,6 +244,8 @@ def test_cli_koryguj_odrzucona_korekta_mowi_o_odrzuceniu(spolka_pliki, monkeypat
     assert kod == 1
     assert "KSeF ODRZUCIŁ fakturę korygującą FK/2027/1." in wyjscie
     assert "ODMOWA" not in wyjscie
+    # Następny krok po odrzuceniu: popraw dane i powtórz korektę tej samej faktury (także dla CLI, nie tylko okna).
+    assert "faktury koryguj ..." in wyjscie
 
 
 def test_cli_koryguj_blad_ksiegowania_po_wysylce_wskazuje_domkniecie(spolka_pliki, monkeypatch, capsys):
@@ -324,3 +326,30 @@ def test_druk_wystawienia_zal_pokazuje_ostrzezenia_jak_faktura(spolka_pliki, cap
     assert "  UWAGA VAT UE: kontrahent z UE" in wyjscie
     assert "  OSTRZEŻENIE (termin wystawienia): wystawiona po terminie" in wyjscie
     assert "  OSTRZEŻENIE (limit zwolnienia z VAT): limit zwolnienia przekroczony" in wyjscie
+
+
+def test_naglowek_wyslanej_faktury_bez_numeru_ksef_mowi_nie_wysylaj_ponownie(capsys, monkeypatch):
+    """Status `wyslana` bez numeru KSeF to wysyłka w toku: CLI mówi to samo co okno i strona, bez trybu offline."""
+    from types import SimpleNamespace
+
+    from eliczydlo import __main__ as cli
+
+    monkeypatch.setattr(cli, "_wypisz_termin_dosylki", lambda _conn, _faktura_id: None)
+    wystawienie = SimpleNamespace(
+        numer="FV/2026/7",
+        status="wyslana",
+        nr_ksef=None,
+        faktura_id=1,
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=(),
+        ostrzezenia_bezpieczenstwa=(),
+        ostrzezenia_vat_ue=(),
+        ostrzezenia_terminu=(),
+        ostrzezenie_pliku_upo=None,
+    )
+
+    cli._wypisz_naglowek_wystawienia(wystawienie, conn=None)
+
+    wyjscie = capsys.readouterr().out
+    assert "Numer KSeF: (brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" in wyjscie
+    assert "offline" not in wyjscie

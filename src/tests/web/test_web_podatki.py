@@ -304,9 +304,9 @@ def test_okres_obrotowy_odmawia_wplaty_innej_niz_zaliczka_cit_i_nic_nie_zmienia(
     assert liczba_dziennika(baza_ksiegowa, "wplata_okres_ustalony") == 0
 
 
-def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_na_stronie_i_zostawia_wiersz(klient, csrf_sesji, baza_ksiegowa, ustawienia):
-    """Wpłata z dołączonym potwierdzeniem nie znika: strona odmawia z komunikatem o korekcie, a wiersz
-    i wpis w dzienniku zostają. Ta sama bramka co CLI i okno, bo wszystkie wołają `usun_wplate`."""
+def test_usuniecie_wplaty_z_potwierdzeniem_usuwa_wiersz_a_plik_zostaje_w_rejestrze(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Wpłata z dołączonym potwierdzeniem znika jak każda inna (błędną kwotę trzeba wpisać od nowa), a plik zostaje
+    w rejestrze dokumentów. Strona pokazuje ten sam komunikat co CLI i okno, bo wszystkie wołają `usun_wplate`."""
     potwierdzenie = ustawienia.cfg.sciezka("baza_danych").parent / "potwierdzenie.pdf"
     potwierdzenie.write_bytes(b"%PDF przelew")
     uslugi_podatki.zapisz_wplate(
@@ -318,10 +318,10 @@ def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_na_stronie_i_zostawia_wiersz(
 
     odp = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": str(id_wplaty)})
     assert odp.status_code == 200
-    assert "Usunięto wpłatę" not in odp.text
-    assert "potwierdzenie" in odp.text and "CO ZROBIĆ" in odp.text.upper()
-    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
-    assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 0
+    assert "Usunięto wpłatę" in odp.text and "w rejestrze dokumentów" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    assert wiersze(baza_ksiegowa, "SELECT encja_typ, encja_id FROM dokument") == [(None, None)]
+    assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 1
 
 
 def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, csrf_sesji, baza_ksiegowa):
@@ -615,3 +615,50 @@ def test_rodzaj_wplaty_nie_jest_zaznaczony_z_gory(klient, csrf_sesji):
 
     assert 'name="rodzaj" value=' in tekst
     assert re.search(r'name="rodzaj"[^>]*\schecked', tekst) is None
+
+
+@pokrywa_mutacje("zapisz_zwrot_nadplaty")
+def test_zwrot_nadplaty_bez_nadplaty_odmawia_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    """Za 2026-12 nie ma nadpłaty z kwotą, więc zwrot dostaje odmowę usługi: wiersz i wpis w dzienniku nie powstają,
+    a komunikat jest ten sam co w oknie i w CLI. Przed poprawką trasy nie ma (404), asercja na odmowie pada."""
+    odp = klient.post(
+        "/podatki/zwrot-nadplaty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "z",
+            "rodzaj": "JPK_V7M",
+            "okres": "2026-12",
+            "data_zwrotu": "2027-03-02",
+            "kwota_zwrotu": "500",
+            "sposob": "zwrot",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "nie ma nadpłaty z kwotą" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM nadplata_zwrot") == [(0,)]
+    assert liczba_dziennika(baza_ksiegowa, "nadplata_zwrot_odnotowany") == 0
+
+
+@pokrywa_mutacje("usun_zwrot_nadplaty")
+def test_usuniecie_nieistniejacego_zwrotu_odmawia(klient, csrf_sesji, baza_ksiegowa):
+    """Usunięcie zwrotu, którego nie ma, to odmowa usługi z numerem, a nie błąd programu.
+    Przed poprawką trasy nie ma (404), asercja na odmowie pada."""
+    odp = klient.post(
+        "/podatki/zwrot-nadplaty/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "id_zwrotu": "999"},
+    )
+
+    assert odp.status_code == 200
+    assert "Nie ma zwrotu nadpłaty nr 999" in odp.text
+    assert liczba_dziennika(baza_ksiegowa, "nadplata_zwrot_usuniety") == 0
+
+
+def test_naglowek_zwrotow_nadplat_bez_roku(klient, csrf_sesji):
+    """Lista zwrotów nie filtruje po roku, więc nagłówek nie podaje roku. Przed poprawką nagłówek to
+    „Zwroty nadpłat VAT 2026”, a asercja `„Zwroty nadpłat VAT</h2>”` nie znajduje go."""
+    strona = klient.get("/podatki?rok=2026")
+
+    assert strona.status_code == 200
+    assert "Zwroty nadpłat VAT</h2>" in strona.text
+    assert "Zwroty nadpłat VAT 2026" not in strona.text

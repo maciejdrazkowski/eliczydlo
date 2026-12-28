@@ -226,6 +226,7 @@
             <label for="uwagi-wplaty">Uwagi</label>
             <input type="text" id="uwagi-wplaty" name="uwagi" autocomplete="off">
           </div>
+          <label class="zaznacz"><input type="checkbox" name="zlozone_bez_tej_wplaty" value="1"> Wpłata jest przed złożeniem zeznania, a wpisuję ją z prawdziwą datą po potwierdzeniu (tej wpłaty nie da się potem usunąć)</label>
         </div>
         <button type="submit">Zapisz wpłatę</button>
       </form>
@@ -233,6 +234,68 @@
     {% endif %}
   </section>
 
+  <section id="zwroty-nadplat" aria-labelledby="naglowek-zwrotow">
+    <div class="karta-naglowek"><h2 id="naglowek-zwrotow"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#spis"/></svg>Zwroty nadpłat VAT</h2></div>
+    {% if zwroty %}
+      <div class="tabela-przewijana">
+        <table class="tabela" id="zwroty-nadplat-tabela">
+          <thead><tr><th scope="col">Za okres</th><th scope="col">Rodzaj</th><th scope="col">Data</th><th scope="col" class="liczba">Kwota</th><th scope="col">Sposób</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+          <tbody>
+          {% for z in zwroty %}
+            <tr>
+              <td data-label="Za okres">{{ z.okres }}</td>
+              <td data-label="Rodzaj">{{ z.rodzaj }}</td>
+              <td data-label="Data">{{ z.data }}</td>
+              <td data-label="Kwota" class="liczba">{{ z.kwota }}</td>
+              <td data-label="Sposób">{{ z.sposob }}</td>
+              <td>
+                <form method="post" action="/podatki/zwrot-nadplaty/usun" hx-post="/podatki/zwrot-nadplaty/usun" hx-target="#wynik-usuniecia-zwrotu-{{ z.id }}">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                  <input type="hidden" name="id_zwrotu" value="{{ z.id }}">
+                  <button type="submit" class="drugorzedny">Usuń</button>
+                </form>
+                <div id="wynik-usuniecia-zwrotu-{{ z.id }}" aria-live="polite"></div>
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="przytlumiony">Nie odnotowano żadnego zwrotu nadpłaty VAT.</p>
+    {% endif %}
+    <h3>Odnotuj zwrot albo zaliczenie</h3>
+    <p class="przytlumiony">Program nie wykonuje zwrotu. Zapisz tu to, co urząd zwrócił albo zaliczył. Zwrot zdejmuje kwotę z nadpłaty na Skrzynce; wpłat i deklaracji nie rusza.</p>
+    <form method="post" action="/podatki/zwrot-nadplaty" hx-post="/podatki/zwrot-nadplaty" hx-target="#wynik-zwrotu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_zwrotu }}">
+      <div class="pola-wplaty">
+        <div class="pole">
+          <label for="zwrot-rodzaj">Rodzaj deklaracji</label>
+          <select id="zwrot-rodzaj" name="rodzaj" required><option value="JPK_V7M">JPK_V7M (miesięczna)</option><option value="JPK_V7K">JPK_V7K (kwartalna)</option></select>
+        </div>
+        <div class="pole">
+          <label for="zwrot-okres">Okres deklaracji</label>
+          <input type="month" id="zwrot-okres" name="okres" required>
+        </div>
+        <div class="pole">
+          <label for="zwrot-data">Data zwrotu albo zaliczenia</label>
+          <input type="date" id="zwrot-data" name="data_zwrotu" required>
+        </div>
+        <div class="pole">
+          <label for="zwrot-kwota">Kwota (zł)</label>
+          <input type="text" id="zwrot-kwota" name="kwota_zwrotu" inputmode="decimal" required autocomplete="off">
+        </div>
+        <div class="pole">
+          <label for="zwrot-sposob">Sposób</label>
+          <select id="zwrot-sposob" name="sposob" required><option value="zwrot">Urząd zwrócił pieniądze</option><option value="zaliczenie">Urząd zaliczył na inne zobowiązanie</option></select>
+        </div>
+      </div>
+      <button type="submit">Odnotuj zwrot</button>
+    </form>
+    <div id="wynik-zwrotu" aria-live="polite"></div>
+  </section>
   <section id="pit36l" aria-labelledby="naglowek-pit36l">
     <div class="karta-naglowek"><h2 id="naglowek-pit36l"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>PIT-36L roczny {{ rok }}</h2></div>
     {% if odm_pit36l %}
