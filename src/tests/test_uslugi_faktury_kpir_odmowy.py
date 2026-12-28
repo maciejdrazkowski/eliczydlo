@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -1021,6 +1021,31 @@ def _zaliczka_na_zamowienie(conn, cfg, kontekst, *, nazwa: str, kwota: str) -> i
         seria="ZAL",
     )
     return wynik.wystawienie.faktura_id
+
+
+def test_wykonanie_zaliczki_z_przyszlosci_i_sprzed_wplaty_odmawia_przed_zapisem(conn, cfg, kontekst, monkeypatch):
+    """Zaliczka 1230,00 zł brutto (1000,00 zł netto) wpłacona 25.08.2026 pokrywa całe zamówienie. Przy zegarze
+    26.08.2026 wykonanie 27.08.2026 jest z przyszłości, a wykonanie 24.08.2026 wypada przed wpłatą. Obie odmowy
+    przychodzą przed zapisem, więc zaliczka nie ma wpisu KPiR. Wykonanie 26.08.2026 przechodzi i wpis powstaje.
+    Przed poprawką obie daty przechodzą i wpis powstaje od razu."""
+    zaliczka_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 8, 26, 10, 0, tzinfo=UTC))
+
+    for dzien in (date(2026, 8, 27), date(2026, 8, 24)):
+        with pytest.raises(FakturyError) as blad:
+            uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+                cfg, conn, (zaliczka_id,), data_wykonania=dzien, kontekst=kontekst
+            )
+        assert blad.value.kod == "faktury.wykonanie_zaliczki"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", (zaliczka_id,)
+    ).fetchone()[0] == 0
+
+    wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zaliczka_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+    assert wynik.zaliczki[0].kpir_wpis_id is not None
+    assert wynik.netto == Decimal("1000.00")
 
 
 def test_wykonanie_zestawu_zaliczek_odmawia_gdy_pozycje_zamowien_sa_rozne(conn, cfg, kontekst):
