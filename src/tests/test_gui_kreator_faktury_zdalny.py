@@ -451,7 +451,10 @@ def test_w_trakcie_wysylki_anuluj_i_zamkniecie_nie_przerywaja_wysylki(qtbot, kre
 
     dialog._przycisk_wystaw.click()
 
-    assert wyslane == [kreator_modul._POL_WYSTAW]
+    # Przed zapisem okno czyta ostrzeżenie o rachunku przez wątek; wysyłka rusza dopiero po odpowiedzi.
+    assert wyslane == [kreator_modul._POL_OSTRZEZENIE_RACHUNKU]
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+    assert wyslane == [kreator_modul._POL_OSTRZEZENIE_RACHUNKU, kreator_modul._POL_WYSTAW]
     assert dialog._przycisk_anuluj.isEnabled() is False
     dialog.reject()
     assert len(ostrzezenia) == 1 and "nie da się przerwać" in ostrzezenia[0]
@@ -462,11 +465,14 @@ def test_ponowienie_po_modalu_9a_wysyla_to_co_wlasciciel_potwierdzil(qtbot, krea
     dialog, _watek = kreator_dowolny_watek
     wyslane: list[tuple[tuple[object, ...], dict[str, object]]] = []
     monkeypatch.setattr(
-        dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append((a[3:], k))
+        dialog._kontekst,
+        "wyslij",
+        lambda *a, **k: wyslane.append((a[3:], k)) if a[1] == kreator_modul._POL_WYSTAW else None,
     )
     monkeypatch.setattr(kreator_modul.Modal9aDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
 
     dialog._przycisk_wystaw.click()
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
     assert len(wyslane) == 1
     dialog._pole_nazwa.setText("Inna Firma")
 
@@ -677,3 +683,121 @@ def test_odrzucenie_ksef_po_sprawdzeniu_stanu_zeruje_command_id(qtbot, kreator, 
     )
 
     assert dialog._ponow_command_id is None
+
+
+# --- ostrzeżenie o walucie rachunku przed pytaniem o wysyłkę ---------------------------------
+
+_OSTRZEZENIE_RACHUNKU = "Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN."
+
+
+def _podstaw_odczyt_rachunku(monkeypatch, wynik_albo_blad) -> list[dict]:
+    """Odczyt `podsumuj_fakture_z_formularza` na wątku: zwraca zadany wynik albo rzuca zadany błąd."""
+    odczyty: list[dict] = []
+
+    def podsumuj_fakture_z_formularza(cfg, conn, *, kontekst, nabywca_nip, pola, pozycje, termin=None):
+        odczyty.append({"nabywca_nip": nabywca_nip, "pozycje": len(pozycje)})
+        if isinstance(wynik_albo_blad, BaseException):
+            raise wynik_albo_blad
+        return wynik_albo_blad
+
+    monkeypatch.setattr(klienci_polecenia, "podsumuj_fakture_z_formularza", podsumuj_fakture_z_formularza)
+    return odczyty
+
+
+def _przechwyc_potwierdzenie(monkeypatch) -> list[dict]:
+    """Zamiast okna potwierdzenia zapisuje jego argumenty i odmawia, więc wysyłka nie rusza."""
+    pokazano: list[dict] = []
+
+    class _Potwierdzenie:
+        def __init__(self, *args, **kwargs):
+            pokazano.append(kwargs)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(kreator_modul, "PotwierdzenieWysylkiDialog", _Potwierdzenie)
+    return pokazano
+
+
+def _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano: list[dict]) -> list[tuple]:
+    wyslano: list[tuple] = []
+    monkeypatch.setattr(dialog, "_wyslij", lambda *a, **k: wyslano.append(a))
+    dialog._przycisk_wystaw.click()
+    qtbot.waitUntil(lambda: len(pokazano) == 1, timeout=15000)
+    return wyslano
+
+
+def test_pytanie_o_wysylke_pokazuje_ostrzezenie_o_walucie_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Domyślny rachunek w EUR przy fakturze w PLN: odczyt idzie przez wątek przed pytaniem, a ostrzeżenie trafia do
+    pytania. Bez zgody właściciela wysyłka nie rusza."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    odczyty = _podstaw_odczyt_rachunku(monkeypatch, SimpleNamespace(ostrzezenie_rachunku=_OSTRZEZENIE_RACHUNKU))
+
+    wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
+
+    assert len(odczyty) == 1
+    assert pokazano[0]["ostrzezenie_rachunku"] == _OSTRZEZENIE_RACHUNKU
+    assert pokazano[0]["brak_odczytu_rachunku"] is None
+    assert wyslano == []
+
+
+def test_pytanie_o_wysylke_bez_ostrzezenia_nie_pokazuje_zadnego_zdania_o_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Rachunek w walucie faktury: odczyt zwraca brak ostrzeżenia, pytanie nie dostaje ani ostrzeżenia, ani komunikatu
+    o nieudanym odczycie."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    _podstaw_odczyt_rachunku(monkeypatch, SimpleNamespace(ostrzezenie_rachunku=None))
+
+    wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
+
+    assert pokazano[0]["ostrzezenie_rachunku"] is None
+    assert pokazano[0]["brak_odczytu_rachunku"] is None
+    assert wyslano == []
+
+
+def test_nieudany_odczyt_rachunku_mowi_w_pytaniu_wprost(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odczyt pada (tu: brak kursu NBP): pytanie o wysyłkę nadal się pokazuje, ale mówi, że waluty rachunku nie
+    sprawdzono, i nie udaje braku ostrzeżenia."""
+    from eliczydlo.bledy import FakturyError
+
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    _podstaw_odczyt_rachunku(monkeypatch, FakturyError("Brak kursu NBP dla waluty EUR."))
+
+    wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
+
+    assert pokazano[0]["ostrzezenie_rachunku"] is None
+    assert "Brak kursu NBP" in pokazano[0]["brak_odczytu_rachunku"]
+    assert wyslano == []
+
+
+def test_zamkniecie_w_trakcie_odczytu_rachunku_nie_otwiera_pytania_po_fakcie(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Esc w trakcie odczytu nie zamyka okna: okno mówi, żeby poczekać, a pytanie o wysyłkę pokazuje się po odczycie
+    w tym samym oknie, bo wynik nie ma dokąd wrócić po zamknięciu."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(kreator_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+
+    dialog._przycisk_wystaw.click()
+    dialog.reject()
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+
+    assert len(ostrzezenia) == 1 and "Trwa sprawdzenie rachunku" in ostrzezenia[0]
+    assert len(pokazano) == 1, "pytanie o wysyłkę pokazuje się po odczycie, bo okno nie zostało zamknięte"
+
+
+def test_stan_przerwany_wylacza_wystawienie_i_chowa_pytanie_o_stan(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Serwer przerwał polecenie (padł po rezerwacji): nie ma czego sprawdzać, więc przycisk pytania znika, wystawienie
+    zostaje zablokowane, a okno mówi, żeby sprawdzić listę faktur i próby KSeF w odświeżonej kopii."""
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
+
+    dialog._stan_polecenia_gotowy(kreator_modul._POL_STAN_POLECENIA, {"stan": "przerwane", "wpisy": []})
+
+    assert dialog._przycisk_sprawdz_stan.isHidden()
+    assert dialog._przycisk_wystaw.isEnabled() is False
+    assert "Serwer przerwał polecenie" in dialog._etykieta_siec.text()
+    assert "Sprawdź listę faktur" in dialog._etykieta_siec.text()
