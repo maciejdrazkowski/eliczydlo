@@ -678,11 +678,13 @@ class EkranPulpit(QWidget):
         # ma i mieć nie powinna, więc dawny napis sugerowałby czytanie
         # z rejestru, którego dane pulpitu (`uslugi.pulpit`) świadomie
         # nie dotykają dla tego rodzaju księgi.
-        self._naglowek_bez_wpisow.setText(
-            "Miesiące bez dekretów"
-            if dane.rodzaj_ksiegi == _KSIEGI_HANDLOWE
-            else "Miesiące bez wpisów"
-        )
+        if dane.ryczalt:
+            naglowek = "Miesiące bez przychodu w ewidencji"
+        elif dane.rodzaj_ksiegi == _KSIEGI_HANDLOWE:
+            naglowek = "Miesiące bez dekretów"
+        else:
+            naglowek = "Miesiące bez wpisów"
+        self._naglowek_bez_wpisow.setText(naglowek)
 
         self._lista_luki.clear()
         if not dane.miesiace_liczone:

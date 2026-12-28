@@ -119,7 +119,11 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
             for z in (dane.zaleglosci.pozycje if dane.zaleglosci is not None else ())
         ],
         "nie_ustalono": list(dane.zaleglosci_nie_ustalono),
-        "naglowek_luk": "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów",
+        "naglowek_luk": (
+            "Miesiące bez przychodu w ewidencji"
+            if dane.ryczalt
+            else "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów"
+        ),
         "luki": list(dane.miesiace_bez_wpisow),
         "luki_napis": (
             "Brak luk do dziś." if dane.miesiace_liczone else (dane.powod_nieliczenia or NAPIS_LUK_NIE_LICZONYCH)
