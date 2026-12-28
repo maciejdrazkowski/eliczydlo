@@ -545,17 +545,24 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     (rentowe 50, wypadkowe 10, FP 5, FGŚP 2), zdrowotna i składki ubezpieczonego zero, netto 1 000 zł.
     Z analityką 405.EMER: Wn 404 1 000, Wn 405.EMER 300, Wn 405 67 = 1 367; Ma 230 1 000, Ma 225 367.
     Bez analityki całe 367 zł na 405."""
-    from types import SimpleNamespace
-
+    from eliczydlo.place.lista import PozycjaListy
     from eliczydlo.uslugi import place
 
+    # Prawdziwa `PozycjaListy`, a nie atrapa: `_pozycje_dekretu` czyta też pola, których atrapa nie ma (np. `natura`).
+    # Wszystkie pola bez wartości domyślnej są podane; te, których dekret nie czyta, są zerowe.
     zero = Decimal("0")
-    pozycja = SimpleNamespace(
-        brutto=Decimal("1000"), netto=Decimal("1000"), emerytalne_platnika=Decimal("300"),
-        rentowe_platnika=Decimal("50"), wypadkowe_platnika=Decimal("10"), fp_fs=Decimal("5"),
-        fgsp=Decimal("2"), fep=zero, emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
-        chorobowe_ubezpieczonego=zero, zdrowotna=zero, ppk_pracodawcy=zero, ppk_uczestnika=zero,
-        naleznosc_od_uczestnika=zero, zasilek_platnika=zero, zaliczka=zero,
+    pozycja = PozycjaListy(
+        id=1, lista_plac_id=1, umowa_id=1,
+        brutto=Decimal("1000"), podstawa_spoeczna=zero, podstawa_er=zero,
+        emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero, chorobowe_ubezpieczonego=zero,
+        podstawa_zdrowotnej=zero, zdrowotna=zero, kup=zero, podstawa_pit=zero, zaliczka=zero,
+        netto=Decimal("1000"),
+        emerytalne_platnika=Decimal("300"), rentowe_platnika=Decimal("50"), wypadkowe_platnika=Decimal("10"),
+        fp_fs=Decimal("5"), fgsp=Decimal("2"), fep=zero, koszt_pracodawcy=Decimal("1367"),
+        zasilek_platnika=zero, zwolniony_art21=zero, zwolniony_152_154=zero,
+        zwolniony_zasilek_148=zero, zwolniony_zasilek_152_154=zero,
+        natura=zero, autorskie=zero, kup_autorski=zero,
+        ppk_pracodawcy=zero, ppk_uczestnika=zero, ppk_przychod=zero, kod_tytulu=None,
     )
 
     dekret = place._pozycje_dekretu([pozycja], konto_emerytalne="405.EMER")
