@@ -246,7 +246,7 @@ def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_koryguje_warto
     assert po_zgodzie.status_code == 200
     assert "zaksięgowana, KPiR przeliczony" in po_zgodzie.text
     assert "OSTRZEŻENIE" not in po_zgodzie.text
-    assert "HX-Refresh" not in po_zgodzie.headers
+    assert po_zgodzie.headers.get("HX-Refresh") == "true"  # bez ostrzeżenia widok się przeładowuje
     wiersz = baza_ksiegowa.execute(
         "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
         (pozycja_id,),
