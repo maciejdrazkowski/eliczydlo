@@ -2169,7 +2169,7 @@ def test_dwie_wplaty_dra_rownolegle_nie_podwajaja_kol15(tmp_path, monkeypatch, j
     przed zapisem i powstają dwa wpisy kol. 15."""
     cfg, conn = jdg_z_pracownica_5000
     kwota = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 20)).do_zaplaty
-    drugie = db.polacz(tmp_path / "jdg.db", busy_timeout_ms=100)
+    drugie = db.polacz(tmp_path / "jdg5000.db", busy_timeout_ms=100)
     bledy: list[str] = []
     wstrzyknieto: list[bool] = []
     oryginal = uslugi_zus.naleznosc_dra
