@@ -17,6 +17,7 @@ import sqlite3
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from lxml import etree
@@ -37,6 +38,7 @@ from tests.test_zus_kedu_platnika import (
     _liczba_zasilkow,
     _osoba,
     _pole,
+    _umowa_anny,
     _platnik_21_osob_z_dwunastoma_listami,
     _stopa_od_2025,
     _zasilek,
@@ -1972,3 +1974,94 @@ def test_319_na_pol_etatu_nie_daje_pelnego_podwyzszenia_do_1000(tmp_path, conn, 
         "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa"
     ).fetchone() == (30, "1000.00", 0, None)
     assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "275.16"
+
+
+# --- Y09-07: zmiana w bazie i zmiana nazwy pliku DRA w jednej transakcji --------------------------------------
+
+
+def _plik_dra_na_dysku(cfg, okres: str) -> Path:
+    """Niezłożony plik DRA okresu na dysku; po zmianie w bazie ma dostać `.nieaktualny`."""
+    plik = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(b"plik DRA sprzed zmiany")
+    return plik
+
+
+def _przerwij_zmiane_nazwy_dra(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Przerwanie (KeyboardInterrupt) w chwili zmiany nazwy pliku DRA, po zapisie w bazie."""
+
+    def przerwij(_sciezka):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(uslugi_zus, "oznacz_plik_dra_nieaktualny", przerwij)
+
+
+def test_przerwanie_przy_dodaniu_zasilku_nie_zostawia_zasilku_bez_zmiany_pliku(tmp_path, conn, kontekst, monkeypatch):
+    """Zasiłek 313 za listopad 2026 i niezłożony plik DRA listopada na dysku. Przerwanie w chwili zmiany nazwy pliku
+    cofa zapis zasiłku: w bazie go nie ma, a plik zostaje pod bieżącą nazwą i jest zgodny z bazą.
+    Przed poprawką zasiłek jest już zapisany, a plik nie zmienił nazwy, więc DRA niesie zasiłek, którego baza nie ma."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    plik = _plik_dra_na_dysku(cfg, "2026-11")
+    _przerwij_zmiane_nazwy_dra(monkeypatch)
+
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id))
+
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+    assert plik.exists()
+
+
+def test_przerwanie_przy_usunieciu_zasilku_nie_zdejmuje_zasilku_z_bazy(tmp_path, conn, kontekst, monkeypatch):
+    """Zasiłek 313 za listopad 2026 dodany przed powstaniem pliku DRA; plik listopada leży potem na dysku. Przerwanie
+    w chwili zmiany nazwy pliku cofa usunięcie: zasiłek zostaje w bazie, więc plik pod bieżącą nazwą jest zgodny z bazą.
+    Przed poprawką usunięcie jest już zapisane, a plik nie zmienił nazwy, więc DRA niesie zasiłek, którego baza nie ma."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id)).id
+    plik = _plik_dra_na_dysku(cfg, "2026-11")
+    _przerwij_zmiane_nazwy_dra(monkeypatch)
+
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa WHERE id = ?", (zasilek_id,)).fetchone()[0] == 1
+    assert plik.exists()
+
+
+def test_przerwanie_przy_wniosku_nie_zostawia_wniosku_bez_zmiany_pliku(tmp_path, conn, kontekst, monkeypatch):
+    """Zasiłek 311 art. 30a za 1–10.11.2026 (poród 20.11.2025) bez wniosku, potem wniosek za grudzień 2026 z plikiem
+    DRA grudnia na dysku. Przerwanie w chwili zmiany nazwy pliku cofa wniosek: w bazie go nie ma, a plik grudnia
+    zostaje pod bieżącą nazwą.
+    Przed poprawką wniosek jest już zapisany, a plik nie zmienił nazwy."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-10",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    plik = _plik_dra_na_dysku(cfg, "2026-12")
+    _przerwij_zmiane_nazwy_dra(monkeypatch)
+
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowa_id,
+            miesiac_naleznosci="2026-12",
+            data_porodu_tekst="2025-11-20",
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
+    assert plik.exists()
