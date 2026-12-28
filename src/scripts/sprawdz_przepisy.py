@@ -100,7 +100,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, pobierz, tekst, wypisz, zglos  # noqa: E402
+from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, odmien, pobierz, tekst, wypisz, zglos  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from eliczydlo.podatki import rejestr_regul as rr  # noqa: E402
@@ -807,13 +807,17 @@ def zapisz_skroty_aktow(
     Jednostka z zapisanym skrótem o innym sha256 zostaje przy starym wpisie z ostrzeżeniem, dopóki
     człowiek nie poda jej klucza w `przyjete`. Zwraca brzmienia odczytane w tym biegu, bo `brzmienia.json`
     dostaje z nich bieżący skrót, nawet gdy stary wpis w pliku skrótów został.
+    Uszkodzony plik skrótów nie jest nadpisywany: zostaje bajt w bajt, a ostrzeżenie każe go naprawić.
     """
     odczytane: dict[str, SkrotJednostki] = {}
+    zapis_dozwolony = True
     try:
         skroty = dict(wczytaj_skroty(PLIK_SKROTOW))
     except BladZrodla as blad:
-        raport.ostrzezenia.append(f"{blad}; plik skrótów zapisany od nowa")
+        # Pusty słownik zapisany na miejsce uszkodzonego pliku przyjąłby każdą zmianę bez klucza.
+        raport.ostrzezenia.append(f"{blad}; plik skrótów nietknięty, trzeba go naprawić przed --zapisz-skroty")
         skroty = {}
+        zapis_dozwolony = False
     for eli in akty:
         try:
             tekst_jednolity, nowelizacje = biezacy_tekst(pobierz, eli)
@@ -838,8 +842,9 @@ def zapisz_skroty_aktow(
                 )
                 continue
             skroty[klucz] = biezacy
-    zapisz_skroty(skroty, PLIK_SKROTOW)
-    raport.sprawdzone.append(f"zapisano {len(skroty)} skrótów do {PLIK_SKROTOW.name}")
+    if zapis_dozwolony:
+        zapisz_skroty(skroty, PLIK_SKROTOW)
+        raport.sprawdzone.append(f"zapisano {len(skroty)} skrótów do {PLIK_SKROTOW.name}")
     return odczytane
 
 
@@ -982,6 +987,8 @@ def jednostki_zmiany(
             if jednostki and (akt_eli, powod) not in zbiorcze:
                 zbiorcze.add((akt_eli, powod))
                 wiersze.append(_wiersz_zbiorczy(akt_eli, akty[akt_eli].nazwa, jednostki, powod))
+                if len(jednostki) > LIMIT_NAZW_W_WIERSZU:
+                    print(f"Pełna lista jednostek {akt_eli}: {', '.join(jednostki)}")
             continue
         for jednostka in pary_jednostek(akt_eli):
             opis = f"- {jednostka} w {akty[akt_eli].nazwa} (`{akt_eli}`)"
@@ -1025,9 +1032,10 @@ def _wiersz_zbiorczy(akt_eli: str, nazwa: str, jednostki: Sequence[str], powod: 
     kody = tuple(dict.fromkeys(kod for jednostka in jednostki for kod in karty_jednostki(akt_eli, jednostka)))
     dopisek = f"; karty: {', '.join(kody)}" if kody else ""
     reszta = len(jednostki) - LIMIT_NAZW_W_WIERSZU
-    ogon = f" i jeszcze {reszta}" if reszta > 0 else ""
+    ogon = f" i jeszcze {reszta}, pełna lista w logu biegu" if reszta > 0 else ""
+    liczba = odmien(len(jednostki), "jednostka", "jednostki", "jednostek")
     return (
-        f"- {len(jednostki)} jednostek w {nazwa} (`{akt_eli}`): do ręcznego sprawdzenia, {powod}{dopisek}. "
+        f"- {len(jednostki)} {liczba} w {nazwa} (`{akt_eli}`): do ręcznego sprawdzenia, {powod}{dopisek}. "
         f"Jednostki: {', '.join(jednostki[:LIMIT_NAZW_W_WIERSZU])}{ogon}"
     )
 

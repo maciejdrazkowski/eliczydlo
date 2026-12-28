@@ -50,7 +50,6 @@ Wykonaj = Callable[..., subprocess.CompletedProcess[str]]
 GRANICA_KOMUNIKATU = 300
 #: Najdłuższa treść zgłoszenia; limit GitHuba jest wyższy, zapas zostawia miejsce na dopisek.
 GRANICA_TRESCI = 60_000
-DOPISEK_SKROCONEJ = "Treść skrócona, pominięto {n} wierszy. Pełna jest w logu biegu."
 #: Domyślna etykieta zgłoszeń czujek; czy się powtarza, rozstrzyga tytuł,
 #: nie etykieta. Czujki podają własną przez `zglos(..., etykieta=...)`
 #: (wzory MF i ZUS zostają przy `wzory-mf`, czujka przepisów używa `przepisy`).
@@ -162,9 +161,22 @@ def skroc_tresc(tresc: str) -> str:
     for linia in linie:
         dlugosci.append(dlugosci[-1] + len(linia))
     zachowane = len(linie) - 1
-    while dlugosci[zachowane] + len(DOPISEK_SKROCONEJ.format(n=len(linie) - zachowane)) > GRANICA_TRESCI:
+    while dlugosci[zachowane] + len(_dopisek_skroconej(len(linie) - zachowane)) > GRANICA_TRESCI:
         zachowane -= 1
-    return "".join(linie[:zachowane]) + DOPISEK_SKROCONEJ.format(n=len(linie) - zachowane)
+    return "".join(linie[:zachowane]) + _dopisek_skroconej(len(linie) - zachowane)
+
+
+def odmien(n: int, jeden: str, dwa: str, piec: str) -> str:
+    """Forma rzeczownika zgodna z liczbą: 1 → `jeden`, 2-4 (bez 12-14) → `dwa`, reszta → `piec`."""
+    if n == 1:
+        return jeden
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return dwa
+    return piec
+
+
+def _dopisek_skroconej(pominiete: int) -> str:
+    return f"Treść skrócona, pominięto {pominiete} {odmien(pominiete, 'wiersz', 'wiersze', 'wierszy')}. Pełna jest w logu biegu."
 
 
 def _gh(*argumenty: str) -> subprocess.CompletedProcess[str]:
@@ -209,9 +221,12 @@ def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> l
             print(f"Pełna treść skróconego zgłoszenia {zmiana.tytul!r}:\n{zmiana.tresc}")
         wynik = wykonaj("issue", "create", *_argumenty_etykiet(etykieta, *zmiana.etykiety), "--title", zmiana.tytul, "--body", tresc)
         if wynik.returncode != 0 and zmiana.etykiety:
+            przyczyna = skroc(wynik.stderr or wynik.stdout)
             wynik = wykonaj("issue", "create", *_argumenty_etykiet(etykieta), "--title", zmiana.tytul, "--body", tresc)
             if wynik.returncode == 0:
-                raport.ostrzezenia.append(f"zgłoszenie bez etykiety {', '.join(zmiana.etykiety)}: {zmiana.tytul}")
+                raport.ostrzezenia.append(
+                    f"zgłoszenie bez etykiety {', '.join(zmiana.etykiety)}: {zmiana.tytul}, bo pierwsza próba: {przyczyna}"
+                )
         if wynik.returncode != 0:
             raport.ostrzezenia.append(f"nie utworzono zgłoszenia {zmiana.tytul!r}: {skroc(wynik.stderr or wynik.stdout)}")
             continue
