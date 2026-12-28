@@ -157,6 +157,9 @@ def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
         # pokazywała „przyjęta”, a przychodu w KPiR nie było, jak CLI ostrzega.
         if _brak_w_ksiegach(wynik.get("kpir") or {}):
             linie.append(_DOKONCZ_KSIEGOWANIE)
+        blad_eksportu = (wynik.get("kpir") or {}).get("blad_eksportu")
+        if blad_eksportu:
+            linie.append(f"NIE DOMKNIĘTO eksportu KPiR faktury {numer}: {tekst(blad_eksportu)}")
     elif r.get("wynik") == "nie_doszla":
         linie += [
             f"Faktury {numer} NIE MA w KSeF. {powod}",
@@ -453,6 +456,11 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
             linie.append(
                 f"Faktura {numer}: status {tekst(d.get('status'))}, "
                 f"numer KSeF: {tekst(d.get('nr_ksef')) or '(brak)'}."
+            )
+        # Dosyłka się dokonała, a plik UPO czeka w `plik_oczekujacy`; bez tej linii nikt nie widział, że nie zapisano.
+        if d.get("ostrzezenie_pliku_upo"):
+            linie.append(
+                f"UWAGA: UPO faktury {numer} nie zapisano do pliku: {tekst(d.get('ostrzezenie_pliku_upo'))}"
             )
         # Dosyłka domyka księgę po każdej fakturze; błąd albo brak wpisu KPiR zostają w wyniku,
         # więc strona musi je podać tak samo jak CLI, a nie chować w surowym JSON.

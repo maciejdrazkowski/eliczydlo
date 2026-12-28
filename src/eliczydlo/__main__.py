@@ -7957,6 +7957,8 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
                 f"  NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): "
                 f"{pozycja.dosylka.storno_nieudane}"
             )
+        if pozycja.dosylka.ostrzezenie_pliku_upo:
+            print(f"OSTRZEŻENIE (plik UPO): {pozycja.dosylka.ostrzezenie_pliku_upo}")
         _wypisz_wizualizacje(pozycja.wizualizacja)
         if pozycja.blad_domkniecia:
             _wypisz_bledy_domkniecia(pozycja)

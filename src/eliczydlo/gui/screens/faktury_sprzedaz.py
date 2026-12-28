@@ -700,6 +700,8 @@ class EkranFakturySprzedazy(QWidget):
             if wynik.storno_nieudane:
                 zdanie += f"; NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}"
             linie.append(zdanie)
+            if wynik.ostrzezenie_pliku_upo:
+                linie.append(f"  UWAGA: UPO nie zapisano do pliku: {wynik.ostrzezenie_pliku_upo}")
             if pozycja.blad_domkniecia:
                 linie.append(
                     f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."
