@@ -7399,7 +7399,7 @@ def _pozycje_zalegle_pliki(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, .
             termin=None,
             termin_tekst="",
             zrodlo="Dziennik",
-            cel_nawigacji="Centrum systemu > Diagnostyka",
+            cel_nawigacji="Centrum systemu",
             naprawa=(
                 "Centrum systemu > Diagnostyka, przycisk „Zapisz zaległe pliki” (albo `eliczydlo plik ponow`). "
                 "Zamknij program, który może blokować plik, np. Excel."

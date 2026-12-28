@@ -523,9 +523,9 @@ def stan_systemu(
     teraz: datetime,
     pytaj_system: bool = True,
 ) -> StanSystemu:
-    """Agregat pięciu obszarów diagnostyki (tylko to, co program już
+    """Agregat sześciu obszarów diagnostyki (tylko to, co program już
     wie) + zdarzenia doby + nieudane operacje. Czysty odczyt — żadna z
-    pięciu pozycji nic nie mutuje.
+    sześciu pozycji nic nie mutuje.
 
     `pytaj_system=False` pomija `schtasks` (wzorzec:
     `uslugi.harmonogram.ostrzezenie_dla_pulpitu`) — wywołanie procesu
@@ -534,7 +534,7 @@ def stan_systemu(
     rzadko, stąd domyślne
     `True`; testy i podglądy szybkie ustawiają `False`.
 
-    Awaria pojedynczego obszaru NIE gasi pozostałych — pięć pozycji przez
+    Awaria pojedynczego obszaru NIE gasi pozostałych — sześć pozycji przez
     `_pozycja_bezpiecznie`, „Automat KSeF"/"Certyfikat" własnym try/except
     (bo ich wynik jest też osobnym polem `StanSystemu`), `zdarzenia_24h`/
     `nieudane_operacje` tak samo, tym samym wzorcem.
