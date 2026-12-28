@@ -913,3 +913,51 @@ def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_d
     assert dane.zaliczki_zaplacone_rocznie == Decimal("4800")
     assert dane.podatek_nalezny_roczny == Decimal("4800")
     assert dane.kwota_do_doplaty == Decimal("0")
+
+def test_kwartalna_skala_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych(conn):
+    """PIT-36 na skali, zaliczki kwartalne, koniec działalności 28.02.2026, więc marzec jest miesiącem 3 kwartału po
+    końcu (art. 44 ust. 3g i 3h ustawy o PIT). Przychód stycznia 50 000 zł, bez kosztów. Podatek roczny na skali:
+    12 % × 50 000 zł − 3 600 zł = 2 400 zł. Zaliczka za I kwartał (marzec) 2 400 zł, wpłacona 20.04 (okres 2026-03).
+    Oczekiwane: należne 2 400 zł, zapłacone 2 400 zł, dopłata 0 zł. Przed poprawką zaliczka za marzec leży poza
+    przebiegiem do końca, więc należne wychodzą 0 zł i asercja należnych pada."""
+    rok = 2026
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    for m in range(1, 3):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=rok,
+        data_spisu=date(rok, 2, 28),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(rok, 2, 28)}),
+        ze_spisu_zakonczenia=True,
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("2400"),
+    )
+
+    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=date(rok, 1, 1), data_zakonczenia=date(rok, 2, 28))
+
+    assert dane.zaliczki_zaplacone_rocznie == Decimal("2400")
+    assert dane.zaliczki_nalezne_rocznie == Decimal("2400")
+    assert dane.kwota_do_doplaty == Decimal("0")
+
