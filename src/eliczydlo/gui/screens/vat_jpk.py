@@ -758,12 +758,7 @@ class EkranVatJpk(QWidget):
         Zmieniony miesiąc zrzuca wynik poprzedniego: rejestry, sumy, wygenerowane pliki i panele,
         żeby pod nowym miesiącem nie zostały kwoty albo UPO starego."""
         if okres != self._okres_miesiaca:
-            self._dane_okresu = None
-            self._etykieta_sumy.setText("")
-            self._ostatni_wynik_v7m = None
-            self._ostatni_wynik_v7k = None
-            self._panel_v7m.wyczysc()
-            self._panel_upo.wyczysc()
+            self._zrzuc_wynik_okresu()
         self._okres_miesiaca = okres
         self._pole_okres.blockSignals(True)
         self._pole_okres.setText(okres)
@@ -776,6 +771,17 @@ class EkranVatJpk(QWidget):
         """Dane za miesiąc z nagłówka: to samo co przycisk „Pokaż rejestry”, gdy jest okres."""
         if self._pole_okres.text().strip():
             self._pokaz_rejestry()
+
+    def _zrzuc_wynik_okresu(self) -> None:
+        """Rejestry, sumy, wygenerowane pliki i panele wyniku poprzedniego okresu. Używane przy zmianie
+        miesiąca i przy błędzie odczytu rejestrów, żeby nie zostały kwoty ani UPO starego okresu."""
+        self._dane_okresu = None
+        self._etykieta_sumy.setText("")
+        self._tabela_zakupow.setRowCount(0)
+        self._ostatni_wynik_v7m = None
+        self._ostatni_wynik_v7k = None
+        self._panel_v7m.wyczysc()
+        self._panel_upo.wyczysc()
 
     @staticmethod
     def _dopasuj_naglowki(tabela: QTableView, liczba_kolumn: int) -> None:
@@ -1628,7 +1634,8 @@ class EkranVatJpk(QWidget):
                 "Nie udało się ustalić statusu VAT — patrz okno komunikatu."
             )
         elif id_polecenia == _POL_REJESTRY:
-            pass
+            # Odczyt rejestrów odmówił dla tego okresu: wyniki poprzedniego nie mogą zostać na ekranie.
+            self._zrzuc_wynik_okresu()
         elif id_polecenia == _POL_EKSPORT_REJESTRU:
             pass
         elif id_polecenia == _POL_GENERUJ_V7M:

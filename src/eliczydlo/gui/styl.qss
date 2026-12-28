@@ -588,6 +588,11 @@ QWidget[rola="pigulka"][stan="zakonczono"] { background-color: {SUKCES_TLO}; }
 QWidget[rola="pigulka"][stan="wymaga-uwagi"] { background-color: {OSTRZEZENIE_TLO}; }
 QWidget[rola="pigulka"][stan="zablokowane"] { background-color: {BLAD_TLO}; }
 QWidget[rola="pigulka"][stan="oczekuje"] { background-color: {POWIERZCHNIA}; }
+
+QWidget[rola="pas-stanu"] { background-color: {POWIERZCHNIA}; }
+QWidget[rola="pas-stanu"][rodzaj="uwaga"] { background-color: {OSTRZEZENIE_TLO}; }
+QWidget[rola="pas-stanu"][rodzaj="blad"] { background-color: {BLAD_TLO}; }
+QWidget[rola="pas-stanu"][rodzaj="blad"] QLabel { color: {BLAD}; }
 QWidget[rola="pigulka"][stan="nieznany"] { background-color: {POWIERZCHNIA}; }
 
 QLabel[rola="pigulka-tekst"] {

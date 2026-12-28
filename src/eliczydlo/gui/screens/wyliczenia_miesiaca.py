@@ -145,6 +145,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._stan: StanRozliczenia | None = None
+        #: Zlecony miesiąc; `None` znaczy, że nic nie poszło, więc każdy wynik jest obcy.
+        self._zlecony_okres: str | None = None
         self._wyliczenia: WyliczeniaMiesiaca | None = None
         self._wiersze_roku: tuple[WierszKpir, ...] = ()
 
@@ -282,6 +284,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
         if okres is None:
             return
         self._wyliczenia = None
+        #: Miesiąc, za który poszło zlecenie. Wynik za inny miesiąc (strzałka w nagłówku przed odpowiedzią) odrzucany.
+        self._zlecony_okres = okres
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -323,6 +327,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
             self._pokaz_zrodla_wynik(wynik)  # type: ignore[arg-type]
 
     def _po_stanie(self, stan: StanRozliczenia) -> None:
+        if stan.okres != self._zlecony_okres:
+            return
         self._stan = stan
         krok = stan.kroki[3]
 
@@ -349,6 +355,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
         )
 
     def _pokaz_wyliczenia(self, wyliczenia: WyliczeniaMiesiaca) -> None:
+        if wyliczenia.okres != self._zlecony_okres:
+            return
         self._wyliczenia = wyliczenia
         stan = self._stan
         krok = stan.kroki[3] if stan is not None else None

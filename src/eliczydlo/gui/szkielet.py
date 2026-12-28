@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -259,6 +259,8 @@ class PasStanu(QWidget):
         self.setObjectName("pas_stanu")
         self.setFixedHeight(WYSOKOSC_PASA)
         self.setProperty("rola", "pas-stanu")
+        # Bez tego atrybutu Qt cicho ignoruje tło z QSS (patrz `powloka`, WA_StyledBackground).
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         self._tekst = QLabel()
         self._tekst.setObjectName("pas_stanu_tekst")
