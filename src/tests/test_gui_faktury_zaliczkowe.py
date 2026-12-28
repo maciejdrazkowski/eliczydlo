@@ -376,6 +376,29 @@ def test_okno_nie_podstawia_daty_wystawienia_za_date_sprzedazy_zaliczki(
     assert zebrane[0]["data_otrzymania"] == "2026-08-20"
 
 
+def test_zaliczka_wyslana_bez_numeru_ksef_nie_jest_trybem_offline(qtbot, watek_gotowy):
+    """Status „wyslana” bez numeru KSeF to wysyłka w toku: okno każe nie wysyłać ponownie i nie pisze o trybie offline."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/1",
+        status="wyslana",
+        nr_ksef=None,
+        ostrzezenia_bialej_listy=(),
+        ostrzezenia_vat_ue=(),
+        ostrzezenia_bezpieczenstwa=(),
+        ostrzezenia_limitu_vat=(),
+        ostrzezenia_terminu=(),
+        ostrzezenie_pliku_upo=None,
+    )
+
+    ekran._pokaz_wystawienie(SimpleNamespace(wystawienie=wystawienie, ostrzezenie_zapisu=None))
+
+    tekst = ekran._komunikat.text()
+    assert "nie wysyłaj ponownie" in tekst
+    assert "offline" not in tekst
+
+
 def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, watek_gotowy, zapadka_okien_bledu):
     """Po sukcesie ekran mówi numer, status, numer KSeF i ostrzeżenia jak kreator FV, a dane formularza znikają,
     żeby kolejne kliknięcie nie wysłało tych samych danych jako drugiej faktury."""
