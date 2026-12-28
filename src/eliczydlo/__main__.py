@@ -6948,9 +6948,9 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_nadwyzka_otwarcia(args: argparse.Namespace) -> int:
-    """`jpk nadwyzka-otwarcia` — P_39 za okres z deklaracji złożonej poza programem. Program bierze tę kwotę,
-    gdy w programie nie ma deklaracji za miesiąc przed okresem, i nie zgaduje jej: bez wpisu JPK odmawia.
-    Ta sama funkcja usługi co okno i strona."""
+    """`jpk nadwyzka-otwarcia` — P_39 za okres z deklaracji złożonej poza programem. Plik przyjęty przez urząd za
+    poprzedni okres ma pierwszeństwo przed wpisem, a wpis przed szkicem z programu. Program nie zgaduje kwoty: bez
+    wpisu i bez przyjętego pliku JPK odmawia. Ta sama funkcja usługi co okno i strona."""
     from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -25090,7 +25090,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_nadwyzka_parser = jpk_sub.add_parser(
         "nadwyzka-otwarcia",
-        help="wpisz P_39 za okres z deklaracji złożonej poza programem (także 0), gdy za miesiąc przed okresem nie ma deklaracji w programie",
+        help="wpisz P_39 za okres z deklaracji złożonej poza programem (także 0); plik przyjęty przez urząd za poprzedni okres ma pierwszeństwo przed wpisem",
     )
     jpk_nadwyzka_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_nadwyzka_parser.add_argument(

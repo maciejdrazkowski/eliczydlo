@@ -145,7 +145,7 @@ def wplata_klienta(
     return int(cur.lastrowid or 0)
 
 
-def zaksieguj_marzec(conn: Connection) -> None:
+def zaksieguj_marzec(conn: Connection, cfg) -> None:
     """Remanent 2026 i jedna sprzedaż 1000 zł netto w marcu, z wpisem VAT-u
     do rejestru sprzedaży (faktura o id 1). P_39 lutego i marca wpisuje człowiek (zero),
     bo deklaracji za styczeń i luty w programie nie ma, a program nie zgaduje nadwyżki.
@@ -154,7 +154,7 @@ def zaksieguj_marzec(conn: Connection) -> None:
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
     for okres in ("2026-02", "2026-03"):
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
     rv.zasilanie_sprzedaz(conn, faktura_z_vatem(conn))
     kpir_model.zaksieguj_przychod(
         conn,

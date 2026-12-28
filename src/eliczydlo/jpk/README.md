@@ -27,11 +27,17 @@ nagłówek deklaracji (VAT-7K (17), element `Kwartal`). Schemat:
 `core/schematy_xsd/JPK_V7K(3)_schemat.xsd` (wzór CRD 2025/12/19/14089,
 walidowany przed zapisem jak przy V7M). Kwoty deklaracji sumują się z
 surowych wierszy trzech miesięcy i zaokrąglają RAZ (art. 63 §1
-Ordynacji podatkowej); P_39 czyta P_62 poprzedniej deklaracji V7K albo,
-przy przejściu z metody miesięcznej, V7M.
+Ordynacji podatkowej); P_39 dotyczy poprzedniej deklaracji V7K albo,
+przy przejściu z metody miesięcznej, V7M, a kwotę wyznacza kolejność źródeł z następnego akapitu.
 
 W pliku V7M P_39 to P_62 deklaracji za okres bezpośrednio poprzedni, z V7M albo z V7K
-(`jpk.dane._p39_okresu`). Gdy tej deklaracji w programie nie ma, kwotę wpisujesz poleceniem `jpk nadwyzka-otwarcia --okres RRRR-MM --kwota KWOTA` (także 0). Bez wpisu program odmawia. Zero bez wpisu dostajesz tylko wtedy, gdy poprzedni okres jest sprzed działalności albo sprzed statusu czynnego. Tak działa przejście
+(`jpk.dane._p39_okresu`). Źródła w tej kolejności: (1) plik, który urząd przyjął za poprzedni okres, czytany z dysku
+i sprawdzony skrótem SHA-256 z wysyłki; (2) wpis `jpk nadwyzka-otwarcia --okres RRRR-MM --kwota KWOTA` (także 0);
+(3) deklaracja za poprzedni okres w programie, tylko gdy urząd niczego nie przyjął; (4) zero, gdy poprzedni okres
+jest sprzed działalności albo sprzed statusu czynnego. Szkic nie wyznacza P_39, gdy coś przyjęto, bo ponowne
+generowanie go nadpisuje. Przyjęty plik, którego nie da się odczytać, bez wpisu daje odmowę z nazwą pliku.
+Po przyjętym złożeniu poza programem plik przestaje wyznaczać P_39 i pierwszeństwo ma wpis. Wpisu nie da się zapisać,
+gdy za poprzedni okres urząd przyjął czytelny plik: odmawia `jpk.nadwyzka_z_pliku`. Tak działa przejście
 z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót na miesiące (art. 99 ust. 3c–3e,
 5 i 6 ustawy o VAT: deklaracje miesięczne od pierwszego miesiąca kwartału, w którym zaszła
 przyczyna, albo następnego), bo ostatnia deklaracja przed okresem jest wtedy kwartalna.

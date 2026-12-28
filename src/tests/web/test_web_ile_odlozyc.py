@@ -79,7 +79,7 @@ def test_strona_cli_i_usluga_pokazuja_te_same_kwoty_z_profilem_i_wplata(
     więc różnica to całe należne. Te same liczby stoją w
     `test_zestawienie_2026_do_marca_liczby_recznie`."""
     zapisz_profil(baza_ksiegowa)
-    zaksieguj_marzec(baza_ksiegowa)
+    zaksieguj_marzec(baza_ksiegowa, ustawienia.cfg)
     wplata_klienta(baza_ksiegowa, faktura_id=1)
 
     dane = polecenia.pobierz_ile_odlozyc(
@@ -149,7 +149,7 @@ def test_powod_vat_stoi_pod_tabela_wplat(klient, csrf_sesji, ustawienia, baza_ks
     """Wpłata częściowa (1000 zł za fakturę brutto 1230 zł) daje VAT „nieznana”.
     Powód ma stać w akapicie pod tabelą wpłat; komórka tabeli pokazuje tylko „—”."""
     zapisz_profil(baza_ksiegowa)
-    zaksieguj_marzec(baza_ksiegowa)
+    zaksieguj_marzec(baza_ksiegowa, ustawienia.cfg)
     wplata_klienta(baza_ksiegowa, faktura_id=1, kwota="1000.00")
 
     odp = klient.get(f"/ile-odlozyc?okres={OKRES_Z_KWOTAMI}")

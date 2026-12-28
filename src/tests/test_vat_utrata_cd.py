@@ -148,10 +148,10 @@ def _zakup(
     return faktura_id
 
 
-def _bez_nadwyzki(conn: sqlite3.Connection, okres: str) -> None:
+def _bez_nadwyzki(cfg, conn: sqlite3.Connection, okres: str) -> None:
     """P_39 za `okres` wpisane jako zero: poprzedniej deklaracji nie ma w programie, a bez wpisu P_48 jest odmową."""
     uslugi_jpk.ustaw_nadwyzke_otwarcia(
-        conn, okres, "0", kontekst=kontekst_testowy(f"P_39 za {okres}: zero z deklaracji poza programem")
+        cfg, conn, okres, "0", kontekst=kontekst_testowy(f"P_39 za {okres}: zero z deklaracji poza programem")
     )
 
 
@@ -183,7 +183,7 @@ def test_zakup_przed_utrata_nie_wchodzi_do_p48_zakup_w_dniu_utraty_wchodzi(cfg_c
     _zakup(conn, numer="F/Z2", wplyw="2026-08-05", netto="2000.00", vat="460.00")
     _zakup(conn, numer="F/Z3", wplyw="2026-08-10", netto="1000.00", vat="230.00")
 
-    _bez_nadwyzki(conn, OKRES)
+    _bez_nadwyzki(cfg, conn, OKRES)
 
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
     assert korekty.wykluczone == frozenset({z1})
@@ -286,7 +286,7 @@ def test_ustalony_zakup_z_sierpnia_wchodzi_do_p48_miesiaca_utraty(cfg_conn):
     cfg, conn = cfg_conn
     z1 = _scenariusz_utraty(conn)
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("zakup sprzed utraty"))
-    _bez_nadwyzki(conn, OKRES)
+    _bez_nadwyzki(cfg, conn, OKRES)
 
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
     assert korekty.wykluczone == frozenset()
@@ -310,8 +310,8 @@ def test_ustalony_zakup_z_wczesniejszego_okresu_przechodzi_do_p48_miesiaca_utrat
     cfg, conn = cfg_conn
     _scenariusz_utraty(conn)
     z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
-    _bez_nadwyzki(conn, "2026-03")
-    _bez_nadwyzki(conn, OKRES)
+    _bez_nadwyzki(cfg, conn, "2026-03")
+    _bez_nadwyzki(cfg, conn, OKRES)
 
     assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03").wykluczone == frozenset({z0})
     assert jpk_dane.zbierz(conn, "2026-03", korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03")).p_48_podatek_naliczony == Decimal("0")
@@ -353,7 +353,7 @@ def test_kwartal_jpk_v7k_liczy_wykluczenia_i_decyzje_tak_samo_jak_miesieczny(cfg
     `korekty_kwartalu` co dla miesięcznika, więc kwartał nie liczy osobno."""
     cfg, conn = cfg_conn
     z1 = _scenariusz_utraty(conn)
-    _bez_nadwyzki(conn, "2026-09")
+    _bez_nadwyzki(cfg, conn, "2026-09")
 
     kwartal = jpk_dane.zbierz_kwartal(
         conn, "2026-09", korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, "2026-09")
@@ -378,7 +378,7 @@ def test_cofniecie_decyzji_wraca_wylaczenie_i_zostawia_wpisy_w_dzienniku(cfg_con
     kontekst = kontekst_testowy("zakup sprzed utraty")
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst)
     uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst)
-    _bez_nadwyzki(conn, OKRES)
+    _bez_nadwyzki(cfg, conn, OKRES)
 
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
     assert korekty.wykluczone == frozenset({z1})
@@ -445,7 +445,7 @@ def test_zaleglosc_vat_za_sierpien_po_utracie_zwolnienia_liczy_zakup_przed_utrat
     zlozenia_model.zapisz(conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono="2026-08-28 10:00",
                           status="przyjete", zrodlo="recznie", okres="2026-08")
 
-    _bez_nadwyzki(conn, OKRES)
+    _bez_nadwyzki(cfg, conn, OKRES)
 
     def zaleglosc_vat() -> Decimal:
         # Termin VAT za sierpień to 25.09; zakres zaległości sięga do wczoraj, więc dzisiaj musi być 26.09.
@@ -484,7 +484,7 @@ def test_zaleglosc_vat_za_trzeci_kwartal_po_utracie_zwolnienia_liczy_zakup_przed
     podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 8, 5), status_vat="czynny", **wspolne)
     z1 = _scenariusz_utraty(conn)
 
-    _bez_nadwyzki(conn, "2026-09")
+    _bez_nadwyzki(cfg, conn, "2026-09")
 
     def zaleglosc_vat_kwartalna() -> Decimal:
         wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 27))
@@ -525,7 +525,7 @@ def test_kwartal_udzial_mpp_liczy_zakup_dopisany_po_decyzji(cfg_conn):
     _zaplata_mpp(conn, faktura_id=_id_zakupu(conn, "F/Z2"), vat="460.00", nr=2)
     _zaplata_mpp(conn, faktura_id=_id_zakupu(conn, "F/Z3"), vat="230.00", nr=3)
     _zaplata_mpp(conn, faktura_id=z0, vat="115.00", nr=0)
-    _bez_nadwyzki(conn, "2026-09")
+    _bez_nadwyzki(cfg, conn, "2026-09")
 
     kwartal = jpk_dane.zbierz_kwartal(
         conn, "2026-09", korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, "2026-09")
@@ -579,7 +579,7 @@ def test_cofniecie_decyzji_zakupu_ktory_zostal_srodkiem_trwalym_przechodzi(cfg_c
     srodek = _zakup(conn, numer="F/SRT", wplyw="2026-08-03", netto="20000.00", vat="4600.00", srodek_trwaly=True)
     # Okres 2026-08 nie ma deklaracji za 2026-07 w programie, więc P_39 wpisuje się jawnie (zero: brak nadwyżki).
     uslugi_jpk.ustaw_nadwyzke_otwarcia(
-        conn, OKRES, "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+        cfg, conn, OKRES, "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
     )
     conn.execute(
         "INSERT INTO zakup_zwiazany_ze_sprzedaza (faktura_zakupu_id, data_decyzji) VALUES (?, '2026-08-06')",
@@ -660,7 +660,7 @@ def test_dostawa_art17_z_czerwca_jest_na_liscie_a_z_pazdziernika_nie_wchodzi_do_
     assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 6, 10)) == "brak"
     assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 10, 5)) == "pelne"
 
-    _bez_nadwyzki(conn, "2026-10")
+    _bez_nadwyzki(cfg, conn, "2026-10")
     korekty_pazdziernika = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-10")
     assert korekty_pazdziernika.wykluczone == frozenset()
     assert korekty_pazdziernika.dopisane == frozenset()
