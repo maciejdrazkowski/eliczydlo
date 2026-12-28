@@ -244,16 +244,35 @@ def test_dra_wpisuje_wymiar_1_2_do_iii_b_p3_i_zasilek_319_z_podwyzszeniem(tmp_pa
 
 
 def test_dra_bez_wymiaru_w_umowie_odmawia_z_nazwa_osoby(tmp_path, conn, kontekst):
-    # Osoba nr 1 ma pozycję na liście listopada, a w kartotece wymiar NULL: DRA nie wpisuje pełnego etatu z góry.
+    # Osoba nr 1 ma pozycję na liście listopada bez wymiaru, zarówno w pozycji, jak w karcie (wiersze sprzed migracji
+    # 0104 i 0517): DRA nie wpisuje pełnego etatu z góry. Przed poprawką wystarczało wyzerować kartę.
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/1", brutto_osoby_1="5000.00")
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    conn.execute("UPDATE pozycja_listy_plac SET wymiar_etatu = NULL WHERE umowa_placowa_id = ?", (umowy[0],))
     conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowy[0],))
     conn.commit()
 
     with pytest.raises(NieprawidloweDaneError, match="nie ma wymiaru etatu") as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert blad.value.kod == "zus.dra_wymiar"
+
+
+def test_dra_bierze_wymiar_z_listy_gdy_karta_potem_traci_wymiar(tmp_path, conn, kontekst):
+    """Osoba nr 1 ma na liście za listopad wymiar 1/1 (karta go miała przy liczeniu), a potem karta traci wymiar, jak
+    wiersz sprzed migracji 0104. DRA za tę listę nadal wpisuje III.B p3 1/1, bo pozycja niesie wymiar z chwili liczenia
+    (migracja 0517). Przed poprawką DRA czytała wymiar z karty, zobaczyła NULL i odmawiała z kodem `zus.dra_wymiar`."""
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/1", brutto_osoby_1="5000.00")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowy[0],))
+    conn.commit()
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III[k:A/k:p1='NR1']/k:B/k:p3/k:p1") == "001"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III[k:A/k:p1='NR1']/k:B/k:p3/k:p2") == "001"
 
 
 # --- korekta umowy sprzed migracji 0104 (NULL) przy złożonej DRA ------------------------------------
