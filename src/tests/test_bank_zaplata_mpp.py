@@ -914,3 +914,24 @@ def test_kor_w_euro_bez_oryginalu_nie_ma_kwoty_w_zlotych(conn, tmp_path):
     assert blad.value.kod == "bank.mpp_brak_kursu"
     assert isinstance(blad.value.__cause__, KsiegiError)
     assert blad.value.__cause__.kod == "ksiegi.korekta_waluta_bez_oryginalu"
+
+
+@pytest.mark.parametrize(
+    ("kod", "fraza"),
+    [
+        ("ksiegi.korekta_waluta_bez_xml", "XML"),
+        ("ksiegi.korekta_waluta_inna_waluta", "waluty"),
+        ("ksiegi.korekta_waluta_bez_oryginalu", "pierwotn"),
+    ],
+)
+def test_naprawa_braku_kwoty_pln_korekty_nazywa_przyczyne_z_kodu(kod, fraza):
+    """Korekta w walucie bez kwoty w złotych: naprawa nazywa to, co faktycznie brakuje (plik XML korekty, zgodna waluta
+    faktury pierwotnej, sama faktura pierwotna), i nie mówi o kursie. Przed poprawką każdy z tych kodów dawał tę samą
+    radę o fakturze pierwotnej, więc asercja na `XML` i `waluty` padała."""
+    z_ksiegi = BankError("brak kwoty w z\u0142otych", kod="bank.mpp_brak_kursu")
+    z_ksiegi.__cause__ = KsiegiError("przyczyna", kod=kod)
+
+    naprawa = skrzynka._naprawa_braku_kwoty_pln(z_ksiegi)
+
+    assert fraza in naprawa
+    assert "kurs" not in naprawa
