@@ -1195,6 +1195,58 @@ def test_reczna_zaplata_odmawia_gdy_wplata_z_wyciagu_juz_jest_przypisana_do_tej_
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata").fetchone()[0] == 0
 
 
+def _faktura_kasowa_1230(conn, numer: str) -> int:
+    """Faktura kasowa 1230,00 zł brutto (1000,00 + 230,00) z wierszem rejestru sprzedaży, nabywca czynny."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=(("23", "1000.00", "230.00"),))
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_19, k_20, kasowa, nabywca_czynny) "
+        "VALUES ('2026-09', ?, '1111111111', 'Gmina Testowa', ?, '2026-09-05', '2026-09-05', "
+        "'1000.00', '230.00', 1, 1)",
+        (faktura_id, numer),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_reczna_zaplata_odmawia_gdy_przydzial_z_rozdzielonego_przelewu_jest_ta_sama_wplata(conn, cfg):
+    """Przelew 1500,00 zł z 5.09.2026 rozdzielony na 500,00 zł (faktura A) i 1000,00 zł (faktura B). Ręczna zapłata
+    500,00 zł za fakturę A tego dnia to ta sama wpłata co przydział, więc odmowa. Porównanie idzie kwotą przydziału:
+    przelew 1500,00 zł nie zgadza się z 500,00 zł, a odmowa przed poprawką nie padała."""
+    oznacz_podmiot(conn)
+    faktura_a = _faktura_kasowa_1230(conn, "FV/2026/1")
+    faktura_b = _faktura_kasowa_1230(conn, "FV/2026/2")
+    wplata_id = _dodaj_pozycje(conn, kwota=Decimal("1500.00"), opis="przelew za FV/2026/1 i FV/2026/2")
+    dop.rozdziel_wplate(conn, wplata_id, przydzialy=[(faktura_a, Decimal("500.00")), (faktura_b, Decimal("1000.00"))])
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        vat_kasowy_uslugi.zaplac_fakture(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_a,
+            data_zaplaty=date(2026, 9, 5), kwota="500,00",
+        )
+
+    assert blad.value.kod == "podatki.vat_kasowy_wplata_na_wyciagu"
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata").fetchone()[0] == 0
+
+
+def test_reczna_zaplata_innej_kwoty_niz_przydzial_z_rozdzielonego_przelewu_przechodzi(conn, cfg):
+    """Ten sam rozdział co wyżej. Ręczna zapłata 1000,00 zł za fakturę A tego dnia to inna wpłata niż przydział 500,00 zł,
+    więc przechodzi. Przed poprawką odmowa też nie padała (1000 ≠ 1500), ale ta asercja pilnuje, że nowe porównanie
+    nie odmawia każdej zapłaty za fakturę rozdzieloną."""
+    oznacz_podmiot(conn)
+    faktura_a = _faktura_kasowa_1230(conn, "FV/2026/1")
+    faktura_b = _faktura_kasowa_1230(conn, "FV/2026/2")
+    wplata_id = _dodaj_pozycje(conn, kwota=Decimal("1500.00"), opis="przelew za FV/2026/1 i FV/2026/2")
+    dop.rozdziel_wplate(conn, wplata_id, przydzialy=[(faktura_a, Decimal("500.00")), (faktura_b, Decimal("1000.00"))])
+
+    vat_kasowy_uslugi.zaplac_fakture(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_a,
+        data_zaplaty=date(2026, 9, 5), kwota="1000,00",
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", (faktura_a,)).fetchone()[0] == 1
+
+
 def test_zatwierdz_odmawia_wplaty_z_wyciagu_ktora_jest_juz_reczna_zaplata_tego_dnia(conn):
     """Faktura kasowa 12 300,00 zł brutto. Ręczna zapłata 4 000,00 zł z 5.09.2026 i ten sam przelew 4 000,00 zł z
     wyciągu tego dnia: bez odmowy JPK liczyłby 8 000,00 zł zamiast 4 000,00 zł (przekroczenie brutto nie zadziała)."""
