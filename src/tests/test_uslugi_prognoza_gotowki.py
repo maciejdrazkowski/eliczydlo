@@ -297,17 +297,20 @@ def test_saldo_bierze_najswiezsze_saldo_po_rachunku(tmp_path, conn):
     assert dane.okno_90.wydatki == Decimal("0.00")
     assert dane.okno_90.prognoza == Decimal("210.00")
     bez_kwoty_wplat = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata"]
-    # Nic tu nie jest zamknięte, więc stoją wszystkie wpłaty trzech otwartych
-    # miesięcy, których kwota nie jest znana: PIT każdego z nich oraz
-    # składka grudnia i stycznia. Składka listopada jest opłacona
-    # (zarejestrowana). Pozycji VAT nie ma: config mówi „niezarejestrowany",
-    # więc VAT nie dotyczy i terminu wpłaty VAT nie ma.
+    # Listopad 2026 minął i nadal jest otwarty, więc jego PIT ma kwotę wyliczoną z dokumentów. Szacunku z zamkniętego
+    # miesiąca nie ma, a wyliczona kwota zostaje, więc PIT listopada stoi na liście wpłat, nie bez kwoty.
+    # Grudzień i styczeń nie minęły: ich PIT oraz składka grudnia i stycznia nie mają źródła szacunku, więc stoją bez
+    # kwoty z powodem. Składka listopada jest opłacona (zarejestrowana). Pozycji VAT nie ma: config mówi
+    # „niezarejestrowany", więc VAT nie dotyczy i terminu wpłaty VAT nie ma.
     oczekiwane = [
         f"PIT-36L za {okres}"
-        for okres in ("2026-11", "2026-12", "2027-01")
+        for okres in ("2026-12", "2027-01")
     ] + ["Składka zdrowotna za 2026-12", "Składka zdrowotna za 2027-01"]
     assert sorted(p.opis.split(" — ")[0] for p in bez_kwoty_wplat) == sorted(oczekiwane)
     assert all("zamknij miesiąc w kroku 7" in p.opis for p in bez_kwoty_wplat)
+    pit_listopad = [w for w in dane.wplaty if w.nazwa == "PIT-36L" and w.okres == "2026-11"]
+    assert len(pit_listopad) == 1
+    assert pit_listopad[0].szacunek is False
     assert {p.termin for p in dane.bez_kwoty if p.rodzaj == "termin"}.isdisjoint(
         {p.termin for p in bez_kwoty_wplat}
     )
