@@ -113,7 +113,8 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka, liczba_pozycji_czeka
-from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
+from eliczydlo.place.zasilki import WARUNEK_ART_22
+from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
@@ -197,9 +198,8 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #:   pilnuje `tests/test_gui_szerokosci_tekstu.py`.
 #: - Kategoria: „Do zatwierdzenia” ma 121 px treści, +24 px padding = 145 px
 #:   potrzebne; pilnuje tego asercja w `tests/test_gui_skrzynka.py`.
-#: - Źródło: „Rozliczenie miesiąca” (najdłuższa wartość, `uslugi.skrzynka`)
-#:   ma 144 px treści, +24 px = 168 px potrzebne; pilnuje
-#:   `tests/test_gui_szerokosci_tekstu.py`.
+#: - Źródło: najszerszy z napisów `zrodlo=` w `uslugi.skrzynka`; pilnuje
+#:   `tests/test_gui_szerokosci_tekstu.py`, który mierzy wszystkie te napisy.
 #:
 #: Zapas na inny krój zastępczy (maszyna bez Segoe UI: fixture w `conftest.py`
 #: nie wywraca bramki, tylko zostawia krój systemu, który może być szerszy)
@@ -211,7 +211,7 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 _SZEROKOSC_KOLUMNY: dict[int, int] = {
     0: 110,  # Termin — „21.03.2026”/„30.04.2027” w całości, z zapasem
     1: 280,  # Zadanie — priorytet szerokości
-    2: 176,  # Źródło — „Rozliczenie miesiąca” (najdłuższa wartość) w całości
+    2: 200,  # Źródło — najszerszy napis `zrodlo=` w całości
     3: 150,  # Kategoria — „Do zatwierdzenia” w całości (145 px potrzebne)
     4: 85,  # Waga — „Średnia” (najdłuższa) w całości
 }

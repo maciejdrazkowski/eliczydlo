@@ -27,14 +27,15 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from eliczydlo.uslugi.sytuacje import silnik
+from eliczydlo.uslugi.sytuacje import silnik, zapis
 from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
 from eliczydlo.uslugi.sytuacje.stan import Stan
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 DZIS = date(2026, 12, 23)
@@ -125,6 +126,9 @@ def _vat_8000_bez_jpk():
 
 
 def test_vat_bez_jpk_daje_jeden_wiersz_b01_z_odsetkami_i_razem(cfg, conn, zaleglosci_podmiotu):
+    """Liczby policzone ręcznie. VAT 8 000 zł, termin 25.11.2026, dzień 23.12.2026: 28 dni po terminie.
+    Odsetki zwykłe: 8 000 × 10,50 % × 28 / 365 = 64,44 zł, do złotych 64 zł. Przy ujawnieniu przez urząd
+    mnożnik 150 %: 8 000 × 10,50 % × 1,5 × 28 / 365 = 96,66 zł, do złotych 97 zł. Razem 8 000 + 64 = 8 064 zł."""
     zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
 
     wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
@@ -133,10 +137,10 @@ def test_vat_bez_jpk_daje_jeden_wiersz_b01_z_odsetkami_i_razem(cfg, conn, zalegl
     assert wynik.wiersze[0].karta == "B01"
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     liczby = dict(widok.liczby)
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8 000,00 zł"
     assert liczby["Odsetki na dziś"] == "64,00 zł"
     assert liczby["Odsetki przy ujawnieniu przez urząd"] == "97,00 zł"
-    assert liczby["Razem do zapłaty"] == "8064,00 zł"
+    assert liczby["Razem do zapłaty"] == "8 064,00 zł"
     assert liczby["Liczba kolejnych okresów bez JPK"] == "1"
 
 
@@ -147,10 +151,11 @@ def test_bez_odpowiedzi_zadne_wyjscie_nie_jest_mozliwe_i_pytan_najwyzej_trzy(cfg
 
     assert widok.wazna
     assert all(wyjscie.stan != "mozliwe" for wyjscie in widok.wyjscia)
-    assert len(widok.pytania) <= 3
+    assert len(widok.pytania) == 3, "karta B01 ma więcej pytań niż limit, więc program pokazuje dokładnie trzy"
 
 
 def test_zaplacony_vat_daje_zero_bez_tekstu_o_niezaplaconym_vat(cfg, conn, zaleglosci_podmiotu):
+    """Zaległości nie mają pozycji VAT za 2026-10 (VAT zapłacony), więc obie kwoty to 0,00 zł i nie ma tekstu o niezapłaconym VAT."""
     zaleglosci_podmiotu["wynik"] = _zaleglosci(_pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT))
 
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
@@ -191,6 +196,7 @@ def test_v7k_za_lipiec_bez_wplaty_daje_zero_i_tekst_bez_kwoty(cfg, conn, zaleglo
 
 
 def test_v7k_za_wrzesien_z_niedoplata_8000_daje_8000_z_vat_kwartalnego(cfg, conn, zaleglosci_podmiotu):
+    """Kwota 8 000 zł to niedopłata VAT kwartalnego z danych wejściowych, nie wynik odsetek. Termin 26.10.2026."""
     termin = date(2026, 10, 26)
     zaleglosci_podmiotu["wynik"] = _zaleglosci(
         _pozycja("JPK_V7K", "złożenie", "2026-09", termin),
@@ -199,7 +205,7 @@ def test_v7k_za_wrzesien_z_niedoplata_8000_daje_8000_z_vat_kwartalnego(cfg, conn
 
     widok = silnik.otworz(cfg, conn, kod="B01", klucz="JPK_V7K:2026-09", dzisiaj=DZIS)
 
-    assert dict(widok.liczby)["Zaległy VAT za okres"] == "8000,00 zł"
+    assert dict(widok.liczby)["Zaległy VAT za okres"] == "8 000,00 zł"
     assert widok.najpierw == "JPK za 2026-09 nie jest złożony, a VAT nie jest zapłacony w całości."
 
 
@@ -372,6 +378,8 @@ def test_wykryj_czyta_zaleglosci_raz_i_liczy_okresy_bez_jpk(cfg, tmp_path, zaleg
 
 
 def test_brak_stawki_odsetek_daje_kwoty_nie_zna_i_karta_zostaje_do_wazna_do(cfg, conn, zaleglosci_podmiotu, monkeypatch):
+    """VAT 8 000 zł z terminem 25.11.2026 (dane wejściowe). Brak stawki odsetek to „kwoty program nie zna” z powodem,
+    a kwota VAT i termin zostają. Po dniu ważności karty tekst „Termin” to ten sam termin 25.11.2026."""
     prawdziwe = rejestr_regul.obowiazujaca
 
     def bez_stawki(klucz, na_dzien):
@@ -387,7 +395,7 @@ def test_brak_stawki_odsetek_daje_kwoty_nie_zna_i_karta_zostaje_do_wazna_do(cfg,
     assert widok.wazna
     assert liczby["Odsetki na dziś"].startswith("kwoty program nie zna")
     assert "Brak stawki" in liczby["Odsetki na dziś"]
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8 000,00 zł"
 
     po_waznosci = ks.karta("B01").wazna_do + timedelta(days=1)
     nieaktualna = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=po_waznosci)
@@ -419,7 +427,7 @@ def test_prawdziwe_zaleglosci_bez_podmiany_daja_b01_z_kwotami_i_znikaja_po_zloze
         assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
         liczby = dict(silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS).liczby)
         assert liczby["Odsetki na dziś"] == "64,00 zł"
-        assert liczby["Razem do zapłaty"] == "8064,00 zł"
+        assert liczby["Razem do zapłaty"] == "8 064,00 zł"
 
         conn.execute(
             "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
@@ -429,3 +437,81 @@ def test_prawdziwe_zaleglosci_bez_podmiany_daja_b01_z_kwotami_i_znikaja_po_zloze
         assert silnik.wykryj(cfg, conn, dzisiaj=DZIS).wiersze == ()
     finally:
         conn.close()
+
+
+def test_karta_z_tabela_porownania_form_zmienia_wiersze_i_zostawia_pytanie_z_odpowiedzia(
+    cfg, conn, zaleglosci_podmiotu, monkeypatch
+):
+    """Sztuczna karta B01 z liczeniem `porownanie_form` i pytaniem o przychód, składki społeczne 0, ryczałt 12 %,
+    składka ryczałtu 1 000 zł miesięcznie.
+
+    Przychód 200 000, koszty 40 000: na rękę ryczałt 124 720, liniowy 123 250, skala 122 000 (rachunek w
+    `test_podatki_skutek_kwoty`). Przychód 150 000, koszty 40 000, dochód 110 000:
+    skala PIT 110 000 · 0,12 − 3 600 = 9 600, składka 9 900, razem 19 500, na rękę 150 000 − 40 000 − 19 500 = 90 500;
+    liniowy składka 4,9 % = 5 390, podstawa 110 000 − 5 390 = 104 610, PIT 19 % = 19 876, razem 25 266,
+    na rękę 150 000 − 40 000 − 25 266 = 84 734; ryczałt składka 12 000, podstawa 150 000 − 6 000 = 144 000,
+    podatek 17 280, razem 29 280, na rękę 150 000 − 40 000 − 29 280 = 80 720."""
+    karta = replace(
+        ks.karta("B01"),
+        liczenia=(
+            ks.Liczenie(
+                nazwa="tabela",
+                etykieta="Porównanie form",
+                rodzaj="porownanie_form",
+                parametry=(
+                    ("przychod_z", "przychod"),
+                    ("koszty_z", "koszty"),
+                    ("spoleczne_z", "spoleczne"),
+                    ("fundusz_pracy_z", "fundusz"),
+                    ("stawka", "0.12"),
+                ),
+                wzor="",
+                dane="",
+            ),
+        ),
+        pytania=tuple(
+            ks.Pytanie(fakt=fakt, tresc=tresc, typ="kwota", odpowiedzi=(), po_co="test")
+            for fakt, tresc in (
+                ("przychod", "Ile wyniósł przychód w roku?"),
+                ("koszty", "Ile wyniosły koszty w roku?"),
+                ("spoleczne", "Ile wyniosły składki społeczne w roku?"),
+                ("fundusz", "Ile wyniosły składki na Fundusz Pracy w roku? Wpisz 0, jeśli ich nie płacisz."),
+            )
+        ),
+    )
+    monkeypatch.setattr(ks, "karta", lambda kod: karta if kod == "B01" else ks.karta(kod))
+    monkeypatch.setattr(podatki_ryczalt, "skladka_zdrowotna_ryczalt_miesieczna", lambda rok, przychody: Decimal("1000"))
+    zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
+
+    def odpowiedz_tabeli(przychod: str) -> None:
+        """Odpowiedzi człowieka idą tą samą drogą co w oknie: `zapis.odpowiedz`, a nie parametr `otworz`."""
+        for fakt, wartosc in (("przychod", przychod), ("koszty", "40000"), ("spoleczne", "0"), ("fundusz", "0")):
+            zapis.odpowiedz(
+                cfg, conn, kontekst=kontekst_testowy("sytuacje: tabela"), karta="B01", klucz=KLUCZ,
+                fakt=fakt, wartosc=wartosc, dzisiaj=DZIS,
+            )
+
+    odpowiedz_tabeli("200000")
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    assert [w.nazwa for w in widok.tabela] == ["Ryczałt", "Podatek liniowy", "Skala podatkowa"]
+    assert [w.na_reke for w in widok.tabela] == ["124720,00 zł", "123250,00 zł", "122000,00 zł"]
+    assert "Nie obejmuje spółki z o.o." in widok.zalozenia_tabeli
+    # Zapisane wartości kwot idą w postaci `formatuj_kwote`, czyli z groszami.
+    assert [(p.fakt, odp) for p, odp in widok.pytania_tabeli] == [
+        ("przychod", "200000,00"), ("koszty", "40000,00"), ("spoleczne", "0,00"), ("fundusz", "0,00"),
+    ]
+    assert "przychod" not in [p.fakt for p in widok.do_policzenia]
+    # Udana tabela nie trafia do Liczb: tam zostają tylko kwoty i odmowy z powodem.
+    assert widok.liczby == ()
+    with monkeypatch.context() as kontekst:
+        kontekst.setattr(silnik, "MAKS_WIERSZY_TABELI", 2)
+        ograniczony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    assert [w.nazwa for w in ograniczony.tabela] == ["Ryczałt", "Podatek liniowy"]
+
+    odpowiedz_tabeli("150000")
+    zmieniony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    assert [w.na_reke for w in zmieniony.tabela] == ["90500,00 zł", "84734,00 zł", "80720,00 zł"]
+    assert [(p.fakt, odp) for p, odp in zmieniony.pytania_tabeli] == [
+        ("przychod", "150000,00"), ("koszty", "40000,00"), ("spoleczne", "0,00"), ("fundusz", "0,00"),
+    ]
+    assert zmieniony.stan_kodu != widok.stan_kodu

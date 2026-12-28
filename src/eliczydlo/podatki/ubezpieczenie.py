@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.core import pamiec_odczytu
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
@@ -235,6 +236,12 @@ def zapisz_ubezpieczonego(
             kod="podatki.ubezpieczony",
         )
     with transakcja(conn):
+        # Nowa osoba nie ma jeszcze wiersza, więc porównanie idzie bez `id`. Zdublowany PESEL zostaje odmową
+        # z `_komunikat_zdublowanego_pesel`, a tu sprawdzamy tylko, czy drugi aktywny właściciel nie wejdzie.
+        if rola == "wlasciciel" and conn.execute(
+            "SELECT 1 FROM ubezpieczony WHERE pesel = ?", (pesel_oczyszczony,)
+        ).fetchone() is None:
+            _wymagaj_braku_innego_wlasciciela(conn, None)
         try:
             kursor = conn.execute(
                 "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) "
@@ -256,7 +263,10 @@ def _komunikat_zdublowanego_pesel(conn: sqlite3.Connection, pesel: str) -> str:
     if wiersz is not None and not wiersz[1]:
         return (
             f"Osoba o numerze PESEL {maskuj_pesel(pesel)} jest już w kartotece jako nieaktywna (nr {wiersz[0]}). "
-            f"Nie dodawaj jej drugi raz: przywróć ją poleceniem `podatki osoba-przywroc --ubezpieczony {wiersz[0]}`."
+            f"Nie dodawaj jej drugi raz: przywróć ją poleceniem `podatki osoba-przywroc --ubezpieczony {wiersz[0]}`. "
+            "Jeśli zmieniło się nazwisko, po przywróceniu popraw dane poleceniem "
+            f"`podatki osoba-popraw --ubezpieczony {wiersz[0]} --imie … --nazwisko …` "
+            "albo przyciskiem „Popraw imię i nazwisko”."
         )
     return (
         f"Osoba o numerze PESEL {maskuj_pesel(pesel)} jest już w kartotece — sprawdź, czy to nie duplikat."
@@ -266,6 +276,13 @@ def _komunikat_zdublowanego_pesel(conn: sqlite3.Connection, pesel: str) -> str:
 def lista_ubezpieczonych(
     conn: sqlite3.Connection, *, tylko_aktywni: bool = False
 ) -> tuple[Ubezpieczony, ...]:
+    """Osoby w kartotece. W bloku `pamiec_odczytu.na_wywolanie()` czytane raz na wariant `tylko_aktywni`."""
+    return pamiec_odczytu.raz(
+        conn, ("ubezpieczeni", tylko_aktywni), lambda: _lista_ubezpieczonych_z_bazy(conn, tylko_aktywni)
+    )
+
+
+def _lista_ubezpieczonych_z_bazy(conn: sqlite3.Connection, tylko_aktywni: bool) -> tuple[Ubezpieczony, ...]:
     conn.row_factory = sqlite3.Row
     sql = "SELECT * FROM ubezpieczony"
     if tylko_aktywni:
@@ -370,6 +387,10 @@ def zapisz_okres(
             + ", ".join(SKLADKI) + ".", kod="podatki.okres_ubezpieczenia"
         )
 
+    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma osoby o numerze {ubezpieczony_id} w kartotece.", kod="podatki.okres_ubezpieczenia"
+        )
     podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
     with transakcja(conn):
         try:
@@ -447,6 +468,33 @@ def zamknij_okres(
                 raise
             raise PodatkiError(str(kolizja), kod="podatki.nakladanie_okresow_ubezpieczenia") from kolizja
     return przed, okres_o_id(conn, okres_id)
+
+
+def usun_okres(
+    conn: sqlite3.Connection, *, okres_id: int, potwierdzam_korekte_dra: bool = False
+) -> OkresUbezpieczenia:
+    """Usuwa okres wpisany przez pomyłkę i zwraca go sprzed usunięcia. Zamknięcie nie wystarcza, gdy zła jest sama
+    data początku: wyzwalacz zakresów nie dopuszcza poprawnego okresu na te same dni, dopóki błędny stoi.
+
+    Okres z ulgami odmawia, bo ulga bez okresu zostałaby osierocona: najpierw usuwa się ją osobno. Miesiąc rozliczony
+    (wpłata albo złożona DRA), który okres obejmuje, zmienia się tylko z `potwierdzam_korekte_dra`. Zakres składek
+    znika z okresem w tej samej transakcji."""
+    przed = okres_o_id(conn, okres_id)
+    ulgi = ulgi_okresu(conn, okres_id)
+    if ulgi:
+        raise NieprawidloweDaneError(
+            f"Okres ubezpieczenia nr {okres_id} ma ulgi składkowe ({len(ulgi)}), więc usunięcie okresu zostawiłoby je "
+            "bez okresu. Najpierw usuń ulgi poleceniem `podatki ulga-usun --ulga ID` (ID na ekranie Profile "
+            "ubezpieczeniowe).",
+            kod="podatki.okres_ma_ulgi",
+        )
+    rozliczone = miesiace_rozliczone(conn, okres=przed)
+    if rozliczone and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(rozliczone, "Usunięcie okresu zmienia")
+    with transakcja(conn):
+        conn.execute("DELETE FROM zakres_skladek_okresu WHERE okres_ubezpieczenia_id = ?", (okres_id,))
+        conn.execute("DELETE FROM okres_ubezpieczenia WHERE id = ?", (okres_id,))
+    return przed
 
 
 def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int, dzis: date) -> Ubezpieczony:
@@ -549,6 +597,45 @@ def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int, dzis: da
     return przed
 
 
+def _wymagaj_braku_innego_wlasciciela(conn: sqlite3.Connection, poza_id: int | None) -> None:
+    """Odmowa, gdy inna aktywna osoba ma rolę właściciela. Program nie wybiera między dwoma właścicielami, bo
+    zaliczka, DRA i składki czytają jednego. `poza_id` to osoba liczona przy przywracaniu, a `None` przy nowym wpisie."""
+    sql = "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1"
+    parametry: tuple[int, ...] = ()
+    if poza_id is not None:
+        sql += " AND id <> ?"
+        parametry = (poza_id,)
+    inny = conn.execute(sql + " ORDER BY id LIMIT 1", parametry).fetchone()
+    if inny is not None:
+        raise NieprawidloweDaneError(
+            f"Kartoteka ma już aktywnego właściciela nr {inny[0]}. Program nie wybiera między dwoma "
+            "właścicielami: najpierw dezaktywuj tamtego.",
+            kod="podatki.ubezpieczony_wlasciciel_dwoch",
+        )
+
+
+def popraw_osobe(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, imie: str, nazwisko: str
+) -> Ubezpieczony:
+    """Poprawia imię i nazwisko osoby (literówka w kartotece) i zwraca ją sprzed zmiany. PESEL i rola zostają.
+    Okresy, składki i DRA idą po PESEL-u, a nie po nazwisku, więc zmiana niczego nie przelicza."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma osoby nr {ubezpieczony_id}.", kod="podatki.ubezpieczony")
+    if not imie.strip():
+        raise NieprawidloweDaneError("Imię nie może być puste.", kod="podatki.ubezpieczony")
+    if not nazwisko.strip():
+        raise NieprawidloweDaneError("Nazwisko nie może być puste.", kod="podatki.ubezpieczony")
+    przed = _z_wiersza_ubezpieczonego(wiersz)
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE ubezpieczony SET imie = ?, nazwisko = ? WHERE id = ?",
+            (imie.strip(), nazwisko.strip(), ubezpieczony_id),
+        )
+    return przed
+
+
 def przywroc_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> Ubezpieczony:
     """Ustawia `aktywny = 1` osobie dezaktywowanej i zwraca ją sprzed zmiany. Okresy, umowy i rozliczenia zostają,
     więc przywrócenie niczego nie przelicza. Odmawia, gdy osoba jest już aktywna, a dla właściciela także wtedy,
@@ -564,16 +651,7 @@ def przywroc_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> Ubezpie
             kod="podatki.ubezpieczony_aktywny",
         )
     if przed.rola == "wlasciciel":
-        inny = conn.execute(
-            "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1 AND id <> ? ORDER BY id LIMIT 1",
-            (ubezpieczony_id,),
-        ).fetchone()
-        if inny is not None:
-            raise NieprawidloweDaneError(
-                f"Kartoteka ma już aktywnego właściciela nr {inny[0]}. Program nie wybiera między dwoma "
-                "właścicielami: najpierw dezaktywuj tamtego.",
-                kod="podatki.ubezpieczony_wlasciciel_dwoch",
-            )
+        _wymagaj_braku_innego_wlasciciela(conn, ubezpieczony_id)
     with transakcja(conn):
         conn.execute("UPDATE ubezpieczony SET aktywny = 1 WHERE id = ?", (ubezpieczony_id,))
     return przed
@@ -745,14 +823,31 @@ def ulga_o_id(conn: sqlite3.Connection, ulga_id: int) -> UlgaSkladkowa:
     raise NieprawidloweDaneError(f"Ulga składkowa nr {ulga_id} nie istnieje.", kod="podatki.ulga")
 
 
-def miesiace_do_korekty_usuniecia(conn: sqlite3.Connection, *, ulga: UlgaSkladkowa) -> tuple[str, ...]:
-    """Rozliczone miesiące (wpłata albo złożona DRA), które usunięcie ulgi przelicza: te, które ulga pokrywała."""
-    okres = okres_o_id(conn, ulga.okres_ubezpieczenia_id)
-    koniec = ulga.obowiazuje_do or date.max
+def _miesiace_rozliczone_w_przedziale(
+    conn: sqlite3.Connection, *, okres: OkresUbezpieczenia, od: date, do: date | None
+) -> tuple[str, ...]:
+    """Rozliczone miesiące okresu, które wypadają w przedziale `od`..`do` (`do=None` to brak końca). Wspólny filtr
+    dla usunięcia ulgi i dla dopisania ulgi: zmiana przelicza tylko miesiące, które ulga pokrywa."""
     return tuple(
         miesiac
         for miesiac in miesiace_rozliczone(conn, okres=okres)
-        if _pierwszy_dzien(miesiac) <= koniec and _ostatni_dzien(miesiac) >= ulga.obowiazuje_od
+        if _ostatni_dzien(miesiac) >= od and (do is None or _pierwszy_dzien(miesiac) <= do)
+    )
+
+
+def miesiace_do_korekty_ulgi(
+    conn: sqlite3.Connection, *, okres_ubezpieczenia_id: int, od: date, do: date | None
+) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata albo złożona DRA), które zapis ulgi od `od` do `do` przelicza. Tylko czyta."""
+    return _miesiace_rozliczone_w_przedziale(
+        conn, okres=okres_o_id(conn, okres_ubezpieczenia_id), od=od, do=do
+    )
+
+
+def miesiace_do_korekty_usuniecia(conn: sqlite3.Connection, *, ulga: UlgaSkladkowa) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata albo złożona DRA), które usunięcie ulgi przelicza: te, które ulga pokrywała."""
+    return miesiace_do_korekty_ulgi(
+        conn, okres_ubezpieczenia_id=ulga.okres_ubezpieczenia_id, od=ulga.obowiazuje_od, do=ulga.obowiazuje_do
     )
 
 
@@ -926,6 +1021,15 @@ def _z_wiersza_ulgi(r: sqlite3.Row) -> UlgaSkladkowa:
     )
 
 
+def okres_ma_pelne_skladki(okres: OkresUbezpieczenia) -> bool:
+    """Czy okres niesie pełne składki społeczne, więc wakacje składkowe (art. 17a) mają czego zwalniać.
+    Kody preferencyjne i Małego ZUS Plus liczą się po zakresie z emerytalną, także przy zapisanej podstawie.
+    Pozostałe kody wystarczy zapisana podstawa albo emerytalna w zakresie."""
+    if okres.kod_tytulu[:4] in KODY_PREFERENCYJNE or okres.kod_tytulu[:4] in KODY_MZP:
+        return "emerytalne" in okres.zakres_skladek
+    return okres.podstawa_deklarowana is not None or "emerytalne" in okres.zakres_skladek
+
+
 def zapisz_ulge(
     conn: sqlite3.Connection,
     *,
@@ -936,8 +1040,12 @@ def zapisz_ulge(
     podstawa_prawna: str,
     byly_pracodawca: bool | None = None,
     data_rozpoczecia: date | None = None,
+    potwierdzam_korekte_dra: bool = False,
 ) -> int:
     """Zapisuje ulgę składkową i zwraca jej `id`.
+
+    Ulga pokrywająca miesiące rozliczone (wpłata albo złożona DRA) zmienia je, więc zapis idzie tylko z
+    `potwierdzam_korekte_dra`; bez niego odmawia przed INSERT.
 
     `byly_pracodawca=None` to brak odpowiedzi: dla ulg z tym pytaniem odmawia, a dla pozostałych jest bez znaczenia.
 
@@ -1017,6 +1125,15 @@ def zapisz_ulge(
             raise NieprawidloweDaneError(
                 f"Okres ubezpieczenia nr {okres_ubezpieczenia_id} nie istnieje.", kod="podatki.ulga"
             )
+        okres = okres_o_id(conn, okres_ubezpieczenia_id)
+        if not okres_ma_pelne_skladki(okres):
+            raise NieprawidloweDaneError(
+                "Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych) wymagają okresu z pełnymi "
+                "składkami społecznymi: zakresu z emerytalną albo zapisanej podstawy dla kodu 05 10. Okres z samą "
+                "zdrowotną nie ma czego zwalniać. Błędny okres usuwa się przyciskiem „Usuń okres” (`podatki okres-usun`) "
+                "i wpisuje ponownie z pełnym zakresem składek.",
+                kod="podatki.ulga",
+            )
         inny = conn.execute(
             "SELECT u.obowiazuje_od FROM ulga_skladkowa u "
             "JOIN okres_ubezpieczenia o ON o.id = u.okres_ubezpieczenia_id "
@@ -1065,6 +1182,11 @@ def zapisz_ulge(
         _wymagaj_limitu_ulgi(
             conn, okres_ubezpieczenia_id, rodzaj, obowiazuje_od, liczona_od or obowiazuje_od, obowiazuje_do
         )
+    rozliczone = miesiace_do_korekty_ulgi(
+        conn, okres_ubezpieczenia_id=okres_ubezpieczenia_id, od=obowiazuje_od, do=obowiazuje_do
+    )
+    if rozliczone and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(rozliczone, f"Ulga „{rodzaj}” zmienia")
     with transakcja(conn):
         kursor = conn.execute(
             "INSERT INTO ulga_skladkowa "
@@ -1317,6 +1439,14 @@ def skladka_reczna(
     return Decimal(wiersz[0]) if wiersz else None
 
 
+def miesiace_do_korekty_skladki_recznej(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac: str
+) -> tuple[str, ...]:
+    """Miesiące (`RRRR-MM`), które zmiana ręcznej kwoty za `miesiac` przelicza: rozliczone wpłatą albo DRA.
+    Tylko czyta; odmowę wydaje zapis."""
+    return _rozliczone_osoby(conn, ubezpieczony_id=ubezpieczony_id, od=miesiac, do=miesiac)
+
+
 def zapisz_skladke_reczna(
     conn: sqlite3.Connection,
     *,
@@ -1363,6 +1493,8 @@ class ZapisPodstawyEtatu:
     #: wcześniej, więc dziennik musi pokazać oba stany.
     przed: tuple[PodstawaEtatu, ...]
     po: tuple[PodstawaEtatu, ...]
+    #: Rozliczone miesiące, które zapis przelicza (korekta DRA). Puste, gdy nic nie przelicza.
+    do_korekty: tuple[str, ...] = ()
 
 
 def _miesiac_z_tekstu(tekst: str, nazwa: str) -> str:
@@ -1375,7 +1507,7 @@ def _miesiac_z_tekstu(tekst: str, nazwa: str) -> str:
     return f"{dopasowanie.group(1)}-{dopasowanie.group(2)}"
 
 
-def _miesiac_poprzedni(miesiac: str) -> str:
+def miesiac_poprzedni(miesiac: str) -> str:
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
     rok, mies = (rok, mies - 1) if mies > 1 else (rok - 1, 12)
     return f"{rok:04d}-{mies:02d}"
@@ -1428,11 +1560,15 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota: Decimal,
+    potwierdzam_korekte_dra: bool = False,
 ) -> ZapisPodstawyEtatu:
     """Dodaje okno podstawy z etatu. Zmiana pensji od `miesiac_od` zamyka
     otwarte okno tej osoby, które zaczęło się wcześniej, na miesiąc przed
     `miesiac_od`. Okno, które w jakimkolwiek miesiącu nachodzi na inne (poza
-    zamykanym), to odmowa: jeden miesiąc ma jedną podstawę."""
+    zamykanym), to odmowa: jeden miesiąc ma jedną podstawę.
+
+    Rozliczone miesiące (wpłata albo złożona DRA), które nowe okno zmienia, idą tylko z
+    `potwierdzam_korekte_dra`. Liczy się przed zapisem: po zamknięciu okna zakres wyszedłby inny."""
     od = _miesiac_z_tekstu(miesiac_od, "Miesiąc od")
     do = None if miesiac_do is None else _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
     if do is not None and do < od:
@@ -1466,11 +1602,18 @@ def zapisz_podstawe_etatu(
                 kod="podatki.nakladanie_podstaw_etatu",
             )
 
+    do_korekty = _rozliczone_osoby(
+        conn, ubezpieczony_id=ubezpieczony_id, od=od, do=None if do_zamkniecia is not None else do
+    )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(
+            do_korekty, f"Nowa podstawa z etatu od {od} zmienia"
+        )
     with transakcja(conn):
         if do_zamkniecia is not None:
             conn.execute(
                 "UPDATE podstawa_etatu SET miesiac_do = ? WHERE id = ?",
-                (_miesiac_poprzedni(od), do_zamkniecia.id),
+                (miesiac_poprzedni(od), do_zamkniecia.id),
             )
         kursor = conn.execute(
             "INSERT INTO podstawa_etatu (ubezpieczony_id, miesiac_od, miesiac_do, kwota) "
@@ -1479,8 +1622,115 @@ def zapisz_podstawe_etatu(
         )
         id_nowy = wymagany_lastrowid(kursor)
     return ZapisPodstawyEtatu(
-        id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id)
+        id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id), do_korekty=do_korekty
     )
+
+
+def _okno_podstawy_o_id(conn: sqlite3.Connection, okno_id: int) -> PodstawaEtatu:
+    wiersz = conn.execute(
+        "SELECT ubezpieczony_id FROM podstawa_etatu WHERE id = ?", (okno_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma okna podstawy z etatu nr {okno_id}.", kod="podatki.podstawa_etatu")
+    for w in lista_podstaw_etatu(conn, wiersz[0]):
+        if w.id == okno_id:
+            return w
+    raise NieprawidloweDaneError(f"Nie ma okna podstawy z etatu nr {okno_id}.", kod="podatki.podstawa_etatu")
+
+
+def popraw_podstawe_etatu(
+    conn: sqlite3.Connection,
+    *,
+    okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota: Decimal,
+    potwierdzam_korekte_dra: bool = False,
+) -> ZapisPodstawyEtatu:
+    """Poprawia okno podstawy z etatu: miesiące od–do i kwotę. Zwraca stan przed i po oraz miesiące do korekty DRA.
+
+    Nowy zakres nie może nachodzić na inne okna tej osoby; poprawiane okno się nie liczy, więc można je przesunąć
+    o miesiąc bez kolizji z samym sobą. Zamknięte poprzednie okno nie otwiera się samo przy zmianie początku,
+    o czym mówi usługa. Rozliczone miesiące, które przelicza stary albo nowy zakres, idą tylko z potwierdzeniem.
+    Gdy nic się nie zmienia, nie ma potwierdzenia ani korekty."""
+    od = _miesiac_z_tekstu(miesiac_od, "Miesiąc od")
+    do = None if miesiac_do is None else _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    if do is not None and do < od:
+        raise NieprawidloweDaneError(
+            f"Miesiąc końca {do} jest wcześniejszy niż miesiąc początku {od}.",
+            kod="podatki.podstawa_etatu",
+        )
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+        raise NieprawidloweDaneError(
+            f"Podstawa z etatu {kwota} zł musi być kwotą dodatnią do grosza.",
+            kod="podatki.podstawa_etatu",
+        )
+    okno = _okno_podstawy_o_id(conn, okno_id)
+    przed = lista_podstaw_etatu(conn, okno.ubezpieczony_id)
+    for w in przed:
+        if w.id != okno_id and _okna_nachodza(w.miesiac_od, w.miesiac_do, od, do):
+            raise PodatkiError(
+                f"Podstawa z etatu od {od}{'' if do is None else ' do ' + do} nachodzi na okno od "
+                f"{w.miesiac_od} do {w.miesiac_do or 'nadal'} tej osoby. Okna nie mogą się nakładać: "
+                "popraw zakres tak, żeby nie zachodził na inne okno.",
+                kod="podatki.nakladanie_podstaw_etatu",
+            )
+    zmiana = (od, do, kwota) != (okno.miesiac_od, okno.miesiac_do, okno.kwota)
+    do_korekty: tuple[str, ...] = ()
+    if zmiana:
+        rozliczone: set[str] = set()
+        for z_od, z_do in ((okno.miesiac_od, okno.miesiac_do), (od, do)):
+            rozliczone |= set(
+                _rozliczone_osoby(conn, ubezpieczony_id=okno.ubezpieczony_id, od=z_od, do=z_do)
+            )
+        do_korekty = tuple(sorted(rozliczone))
+        if do_korekty and not potwierdzam_korekte_dra:
+            raise _odmowa_bez_potwierdzenia_korekty(
+                do_korekty,
+                f"Zmiana podstawy z etatu nr {okno_id} na od {od} do {do or 'nadal'}, {kwota:.2f} zł, zmienia",
+            )
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE podstawa_etatu SET miesiac_od = ?, miesiac_do = ?, kwota = ? WHERE id = ?",
+                (od, do, f"{kwota:.2f}", okno_id),
+            )
+    return ZapisPodstawyEtatu(
+        id=okno_id, przed=przed, po=lista_podstaw_etatu(conn, okno.ubezpieczony_id), do_korekty=do_korekty
+    )
+
+
+def miesiace_do_korekty_okna_etatu(
+    conn: sqlite3.Connection, *, okno_id: int, okno: PodstawaEtatu | None = None
+) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata albo złożona DRA), które okno podstawy z etatu obejmuje. Tylko czyta; `okno`
+    podaje się, gdy okno już zmieniono w tej samej transakcji, bo wtedy szuka się go po zapisie."""
+    if okno is None:
+        okno = _okno_podstawy_o_id(conn, okno_id)
+    return _rozliczone_osoby(
+        conn, ubezpieczony_id=okno.ubezpieczony_id, od=okno.miesiac_od, do=okno.miesiac_do
+    )
+
+
+def usun_podstawe_etatu(
+    conn: sqlite3.Connection,
+    *,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> PodstawaEtatu:
+    """Usuwa okno podstawy z etatu wpisane przez pomyłkę i zwraca je sprzed usunięcia. Rozliczone miesiące, które
+    okno obejmuje, znikają z podstawy, więc zmieniają się tylko z `potwierdzam_korekte_dra`. Usunięcie nie przywraca
+    końca poprzedniego okna: poprzednie okno zostaje tak, jak zapisało je ostatnie zamknięcie."""
+    przed = _okno_podstawy_o_id(conn, okno_id)
+    do_korekty = _rozliczone_osoby(
+        conn, ubezpieczony_id=przed.ubezpieczony_id, od=przed.miesiac_od, do=przed.miesiac_do
+    )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(
+            do_korekty, f"Usunięcie okna podstawy z etatu od {przed.miesiac_od} zmienia"
+        )
+    with transakcja(conn):
+        conn.execute("DELETE FROM podstawa_etatu WHERE id = ?", (okno_id,))
+    return przed
 
 
 def miesiace_do_korekty_zamkniecia_etatu(

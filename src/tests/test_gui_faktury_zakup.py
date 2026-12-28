@@ -35,6 +35,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.ksef.widok import faktury_zakupu_roku
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -52,6 +53,12 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
+
+@pytest.fixture(autouse=True)
+def bez_sprawdzania_zbiorczych(monkeypatch):
+    """Po pobraniu okno zleca sprawdzenie identyfikatorów zbiorczych. Testy nie ruszają KSeF: atrapa zwraca pusty wynik."""
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", lambda *a, **k: WynikZbiorczych())
+
 
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
@@ -432,16 +439,66 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
 
-def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
-    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje na raporcie pobrania, a nie znika po cichu.
-    Czyta prawdziwą, zbudowaną instancję dialogu (bez atrapy `__init__`)."""
-    wynik = _wynik_pull_stub()
-    wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
-    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
-    qtbot.addWidget(dialog)
+def test_zbiorcze_ma_wlasciciela_w_routerze(qtbot, watek_gotowy):
+    """Wyjątek sprawdzenia identyfikatorów zbiorczych wraca na ekran, a nie do `OknoGlowne`.
 
-    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
-    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
+    Zbiorcze nie zajmuje ekranu, więc nie ma go w `_POLECENIA_ZAJMUJACE`, ale router musi mieć właściciela.
+    Publiczny `zarejestruj` rzuca `ValueError`, gdy id ma już właściciela, więc to sprawdza rejestrację bez
+    zaglądania w prywatny stan routera."""
+    cfg, watek = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    with pytest.raises(ValueError, match="RouterBledow"):
+        watek.router_bledow.zarejestruj(ekran_modul._POL_ZBIORCZE, lambda *_: None)
+
+
+def test_zbiorcze_bledy_pokazuje_ostrzezenie_po_zadaniu(qtbot, watek_gotowy, monkeypatch):
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje widoczny w oknie: wynik zadania `ksef_zbiorcze`
+    pokazuje ostrzeżenie, a nie znika po cichu. Sprawdzenie jest osobnym zadaniem po pobraniu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "warning", lambda _ekran, _tytul, tekst: ostrzezenia.append(tekst))
+    monkeypatch.setattr(ekran, "odswiez", lambda: None)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+
+    wynik = WynikZbiorczych()
+    wynik.bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
+    ekran._wynik_gotowy(ekran_modul._POL_ZBIORCZE, wynik)
+
+    assert ostrzezenia == ["OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
+
+
+def test_zbiorcze_zlecone_po_raporcie_i_odswiezeniu_listy(qtbot, watek_gotowy, monkeypatch):
+    """Sprawdzenie identyfikatorów zbiorczych idzie po raporcie pobrania i po odświeżeniu listy, nie przed nimi:
+    wątek ma jedną kolejkę, więc wcześniejsze zlecenie opóźniałoby odczyt listy o wszystkie zapytania o identyfikatory.
+    Sekwencja jest dokładna, więc test pada też wtedy, gdy zlecenia nie ma wcale."""
+    cfg, watek = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    zdarzenia: list[str] = []
+
+    class _RaportPull:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def exec(self) -> int:
+            zdarzenia.append("raport")
+            return 0
+
+    def zlec(_watek, id_polecenia, *_args, **_kwargs):
+        zdarzenia.append("zbiorcze" if id_polecenia == ekran_modul._POL_ZBIORCZE else id_polecenia)
+
+    monkeypatch.setattr(ekran_modul, "RaportPullDialog", _RaportPull)
+    monkeypatch.setattr(ekran, "odswiez", lambda: zdarzenia.append("odswiez"))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", zlec)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+
+    ekran._wynik_gotowy(ekran_modul._POL_PULL, _wynik_pull_stub())
+
+    assert zdarzenia == ["raport", "odswiez", "zbiorcze"]
 
 
 def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):
@@ -912,7 +969,9 @@ def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypa
     ]
 
 
-def _ekran_z_wycofaniem(qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
+def _ekran_z_wycofaniem(
+    qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_tak_nie, metoda="_wycofaj_dostawe_art17"
+):
     """Zaznaczona faktura DE-0001, data storna i powód podane w dialogach; pytanie tak/nie dostaje `odpowiedz_tak_nie`.
     Zwraca teksty pytań i id poleceń, które ekran zlecił.
 
@@ -938,7 +997,7 @@ def _ekran_z_wycofaniem(qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_ta
     monkeypatch.setattr(
         ekran._kontekst, "wyslij", lambda _watek, id_polecenia, *_args, **_kwargs: wyslane.append(id_polecenia)
     )
-    ekran._wycofaj_dostawe_art17()
+    getattr(ekran, metoda)()
     return pytania, wyslane
 
 
@@ -960,3 +1019,45 @@ def test_wycofanie_dostawy_w_oknie_po_tak_zleca_polecenie(qtbot, tmp_path, watek
 
     assert len(pytania) == 1
     assert wyslane == [ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17]
+
+
+def test_pytanie_o_wycofanie_importu_nie_mowi_o_dostawie_ani_o_wierszach_ktorych_nie_ma():
+    """Import usług nie jest dostawą z art. 17, a przy podatniku nieczynnym wiersza rejestru nie ma, więc pytanie
+    obiecuje oznaczenie wierszy tylko warunkowo. Przed poprawką funkcja nie istniała, a treść była ta sama dla obu."""
+    tresc = ekran_modul.tresc_pytania_wycofania(import_uslug=True, numer="DE-0001", data="2026-11-03")
+
+    assert "Wycofać import usług z faktury DE-0001" in tresc
+    assert "dostaw" not in tresc and "art. 17" not in tresc
+    assert "Oba wiersze" not in tresc
+    assert "Wiersze rejestru VAT, jeśli są, dostają znacznik anulowania" in tresc
+
+
+def test_pytanie_o_wycofanie_dostawy_nazywa_dostawe_z_art_17():
+    tresc = ekran_modul.tresc_pytania_wycofania(import_uslug=False, numer="DE-0002", data="2026-11-03")
+
+    assert "Wycofać dostawę z art. 17 z faktury DE-0002" in tresc
+
+
+@pytest.mark.parametrize(
+    ("metoda", "rodzaj"),
+    [
+        ("_wycofaj_dostawe_art17", polecenia.RODZAJ_DOSTAWA_ART17),
+        ("_wycofaj_import_uslug", polecenia.RODZAJ_IMPORT_USLUG),
+    ],
+)
+def test_okno_przekazuje_rodzaj_z_wlasnego_przycisku(qtbot, tmp_path, watek_gotowy, monkeypatch, metoda, rodzaj):
+    """Każdy przycisk wycofania niesie własny rodzaj, który usługa sprawdza z fakturą. Przed tym testem żaden test nie
+    sprawdzał, co okno przekazuje: stały „dostawa-art17” dałby zielone testy, a przycisk importu odmawiałby zawsze.
+    Ręcznie: przycisk importu wysyła „import-uslug”, przycisk dostawy „dostawa-art17”."""
+    przekazane = []
+
+    def _zapamietaj(_watek, funkcja):
+        przekazane.append(funkcja.keywords["rodzaj"])
+        return funkcja
+
+    monkeypatch.setattr(ekran_modul, "potwierdzone_w_dialogu", _zapamietaj)
+    _ekran_z_wycofaniem(
+        qtbot, tmp_path, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.Yes, metoda=metoda
+    )
+
+    assert przekazane == [rodzaj]

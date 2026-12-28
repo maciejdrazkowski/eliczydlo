@@ -110,7 +110,8 @@ from eliczydlo.uslugi.podatki import (
     wylaczenia_art113_z_tekstu,
 )
 from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
-from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
+from eliczydlo.place.zasilki import WARUNEK_ART_22
+from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
@@ -1317,10 +1318,11 @@ class EkranProfilePodatkowe(QWidget):
         # osobna czynność".
         dialog = _ProfilDialog(
             "Zaplanuj zmianę profilu podatkowego",
-            "Zmiana ma skutek od wybranej daty. Nie przeliczamy wstecz "
-            "zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia "
-            "zakończonych miesięcy. W razie potrzeby skorzystaj z korekty "
-            "deklaracji.",
+            "Zmiana ma skutek od wybranej daty. Data wsteczna przelicza od tej daty rozliczenia, "
+            "także miesiące, za które nie złożono pliku. Po złożonym zeznaniu rocznym program odmawia "
+            "zmiany. Po złożonym JPK odmawia zmiany statusu VAT, częstotliwości, urzędu i pozostałych "
+            "danych, a sama zmiana formy albo sposobu zaliczek przechodzi. Po złożonej DRA zmiana formy "
+            "wymaga korekty DRA.",
             podatki_urzedy.wykaz_dla(self._cfg),
             parent=self,
             zmiana=True,

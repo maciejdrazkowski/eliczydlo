@@ -621,7 +621,7 @@ def _wgraj_csv(klient, csrf, tresc, rachunek="", token=TOKEN):
     )
 
 
-@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow", "importuj_csv_wyciagu")
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
 def test_upload_csv_importuje_pozycje_i_zapisuje_kopie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wyciąg CSV ze strony: pozycja trafia do `wyciag_pozycja` z typem `csv`, a oryginał zostaje
     w `bank/wyciagi`. Numer rachunku własnego idzie z formularza, bo eksport go nie ma."""
@@ -670,7 +670,7 @@ def test_upload_csv_ten_sam_token_i_ten_sam_plik_to_powtorka(klient, csrf_sesji,
     assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv"]
 
 
-@pokrywa_mutacje("importuj_mt940_z_bajtow", "importuj_mt940_wyciagu")
+@pokrywa_mutacje("importuj_mt940_z_bajtow")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
     odp = _wgraj(klient, csrf_sesji, "wyciag wrzesien.sta", tresc)
@@ -1219,7 +1219,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
-    # Uwaga 3 (MEDIUM): poprawione wysłanie idzie TYM SAMYM tokenem, bo odmowa domeny
+    # Poprawione wysłanie idzie TYM SAMYM tokenem, bo odmowa domeny
     # zwalnia token. Trzecie wysłanie po sukcesie to powtórka, a nie druga wpłata.
     odp = klient.post(
         "/bank/propozycja-zatwierdz",
@@ -2093,7 +2093,7 @@ def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 14 recenzji W53: trasy rozdziału, cofnięcia przypisania, rozliczenia rozrachunku i cofnięcia rozliczenia
+    """Trasy rozdziału, cofnięcia przypisania, rozliczenia rozrachunku i cofnięcia rozliczenia
     mają formularze na stronie banku. Bez formularzy te adresy nie występują w HTML i asercje nie przechodzą.
     Rozliczenia są tylko w księgach handlowych, a spółka je prowadzi.
     """
@@ -2110,7 +2110,7 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
 @pokrywa_mutacje("rozlicz_rozrachunek")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 15 recenzji W53: odmowa „rozlicz rozrachunek” (zapis, którego nie ma) nic nie zapisuje, więc poprawione
+    """Odmowa „rozlicz rozrachunek” (zapis, którego nie ma) nic nie zapisuje, więc poprawione
     wysłanie tym samym tokenem ma się wykonać. Przed poprawką token zostawał zamknięty i poprawka dostawała starą odmowę."""
     from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 
@@ -2145,7 +2145,7 @@ def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_ses
 @pokrywa_mutacje("cofnij_rozliczenie")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_cofniecia_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 15 recenzji W53: odmowa „cofnij rozliczenie” (numer, którego nie ma) nic nie zdejmuje, więc poprawione
+    """Odmowa „cofnij rozliczenie” (numer, którego nie ma) nic nie zdejmuje, więc poprawione
     wysłanie tym samym tokenem ma się wykonać i cofnąć rozliczenie."""
     from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 

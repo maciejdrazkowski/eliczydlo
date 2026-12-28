@@ -23,6 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.bledy import KpirError
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import profil as podatki_profil
@@ -51,11 +52,11 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, forma: str = "jdg", zakonczenie: date | None = None) -> Konfiguracja:
+def _cfg(tmp_path, *, forma: str = "jdg", zakonczenie: date | None = None, rozpoczecie: date = date(2026, 7, 14)) -> Konfiguracja:
     firma = {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": forma}
     if forma == "sp_zoo":
         firma["krs"] = "0000123456"
-    dzialalnosc = {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"}
+    dzialalnosc = {"data_rozpoczecia": rozpoczecie, "status_vat": "czynny"}
     if zakonczenie is not None:
         dzialalnosc["data_zakonczenia"] = zakonczenie
     return Konfiguracja(
@@ -740,3 +741,57 @@ def test_przychod_ryczaltu_po_zakonczeniu_dzialalnosci_odmawia(tmp_path, conn: s
         _przychod_ryczaltu(cfg, conn, date(2026, 10, 15), dowod="FV/10")
     assert blad.value.kod == "ryczalt.po_koncu_ksiegi"
     assert conn.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0] == 1
+
+
+def test_rozjazd_konca_dzialalnosci_podaje_polecenie_korekty_a_nie_zapisu(tmp_path, conn: sqlite3.Connection):
+    """Rozjazd daty końca JDG każe poprawić wpis poleceniem, które działa: `przeksztalcenie korekta`.
+    `przeksztalcenie zapisz` odmawia, gdy wpis już jest, więc radzenie nim prowadzi w ślepy zaułek.
+
+    Ręcznie: wpis przekształcenia 1.07.2026 daje koniec działalności 30.06.2026, a config podaje 31.05.2026.
+    Stary kod w komunikacie radzi `przeksztalcenie zapisz --data`, więc asercja na `przeksztalcenie korekta`
+    z flagą `--potwierdz` pada na nim. Start działalności w configu ustawiony wcześniej niż wpis, bo zapis
+    wpisu odmawia daty przed startem."""
+    cfg = _cfg(tmp_path, rozpoczecie=date(2026, 1, 1))
+    _zapisz_wpis(cfg, conn, date(2026, 7, 1))
+
+    with pytest.raises(KpirError) as blad:
+        kpir_zamkniecie_roku.koniec_dzialalnosci(conn, date(2026, 5, 31))
+    assert blad.value.kod == "kpir.rozjazd_konca_dzialalnosci"
+    komunikat = str(blad.value)
+    assert 'przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"' in komunikat
+    assert "przeksztalcenie zapisz" not in komunikat
+
+
+def test_ostatni_dzien_jdg_w_zamknieciu_roku_podaje_korekte(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Zamknięcie roku czyta `ostatni_dzien_jdg`, a ten przy rozjeździe remanentu z wpisem podaje polecenie
+    `przeksztalcenie korekta`, nie zapis.
+
+    Ręcznie: wpis przekształcenia 1.07.2026, remanent końcowy na 30.06.2026. Spis zamykający JDG idzie na dzień wpisu,
+    więc 30.06 ≠ 1.07 i program odmawia. Remanent podstawiony przez monkeypatch, bo zapis spisu na 30.06 ma własne
+    wymagania (pozycje, dni zakończenia) i nie jest tu przedmiotem testu."""
+    cfg = _cfg(tmp_path, rozpoczecie=date(2026, 1, 1))
+    _zapisz_wpis(cfg, conn, date(2026, 7, 1))
+    monkeypatch.setattr(kpir_zamkniecie_roku, "_data_remanentu_koncowego", lambda _conn, _rok: date(2026, 6, 30))
+
+    with pytest.raises(KpirError) as blad:
+        kpir_zamkniecie_roku.ostatni_dzien_jdg(conn, 2026)
+    assert blad.value.kod == "kpir.rozjazd_konca_dzialalnosci"
+    assert 'przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"' in str(blad.value)
+    assert "przeksztalcenie zapisz" not in str(blad.value)
+
+
+def test_rozjazd_konca_w_skrzynce_podaje_korekte_w_naprawie(tmp_path, conn: sqlite3.Connection):
+    """Pozycja Skrzynki o końcu działalności niesie w `naprawa` polecenie `przeksztalcenie korekta`.
+
+    Ręcznie: wpis przekształcenia 1.07.2026 daje koniec 30.06.2026, config podaje 31.05.2026, więc rozjazd. Asercja
+    czyta pole `naprawa` pozycji, bo żaden inny test go nie sprawdza."""
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 5, 31), rozpoczecie=date(2026, 1, 1))
+    _zapisz_wpis(cfg, conn, date(2026, 7, 1))
+
+    brak = uslugi_skrzynka._brak_konca_dzialalnosci(cfg, conn)
+
+    assert brak is not None
+    assert brak.identyfikator == "termin:koniec-dzialalnosci"
+    assert brak.naprawa == (
+        'python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"'
+    )

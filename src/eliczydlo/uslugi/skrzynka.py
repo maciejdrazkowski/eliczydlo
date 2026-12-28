@@ -96,12 +96,22 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import (
+    BankError,
+    KonfiguracjaError,
+    KpirError,
+    KsiegiError,
+    NieprawidloweDaneError,
+    PodatkiError,
+    VatJpkError,
+)
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -1277,8 +1287,13 @@ def _terminy_pit4r(conn: sqlite3.Connection, koniec: date | None = None) -> list
     """Termin PIT-4R za każdy rok, w którym jest zatwierdzona lista płac z wypłatą.
 
     Bez zatwierdzonej listy za rok nie ma czego wykazać, więc nie ma i terminu. Rok, w którym płatnik
-    zaprzestał działalności, ma termin z dnia zaprzestania (`_terminy_zakonczenia`), nie zwykły."""
-    lata = _lata_wyplat_zatwierdzonych(conn)
+    zaprzestał działalności, ma termin z dnia zaprzestania (`_terminy_zakonczenia`), nie zwykły.
+    Odnotowane złożenie w rejestrze zdejmuje termin roku."""
+    lata = {
+        rok
+        for rok in _lata_wyplat_zatwierdzonych(conn)
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok)
+    }
     if koniec is not None:
         lata = {rok for rok in lata if not _zaprzestanie_w_roku_pit4r(rok, koniec)}
     return terminarz_model.pit4r_roczny(sorted(lata))
@@ -1343,14 +1358,29 @@ def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
     )
 
 
+#: Fragment opisu PIT-11 do urzędu skarbowego (art. 42g ust. 1 pkt 1 ustawy o PIT). Termin do podatnika ma osobne złożenie.
+_PIT11_URZAD = "do urzędu skarbowego"
+#: Zdanie w opisie PIT-11: złożenie odnotowuje się dopiero po wysłaniu informacji wszystkim osobom, bo rejestr ma jedno
+#: „PIT-11 za rok” bez osoby, a wpis zdejmuje termin i zaległość za wszystkich.
+_ZDANIE_PIT11_ODNOTOWANIE = "Odnotuj złożenie dopiero po wysłaniu PIT-11 wszystkim osobom."
+
+
 def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
     w roku nie ma czego wykazać, więc nie ma terminu. Termin, który wypada w dniu zaprzestania albo po nim,
-    zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania."""
-    wynik = terminarz_model.pit11_roczny(sorted(_lata_wyplat_zatwierdzonych(conn)))
-    if koniec is None:
-        return wynik
-    return [(data, opis) for data, opis in wynik if not _termin_pit11_po_zaprzestaniu(data, koniec)]
+    zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania.
+    Odnotowane złożenie zdejmuje termin do urzędu skarbowego; termin do podatnika zostaje, bo rejestr złożeń
+    nie ma jego złożenia."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
+        urzad_zlozony = _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok)
+        for data, opis in terminarz_model.pit11_roczny([rok]):
+            if urzad_zlozony and _PIT11_URZAD in opis:
+                continue
+            if koniec is not None and _termin_pit11_po_zaprzestaniu(data, koniec):
+                continue
+            wynik.append((data, f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"))
+    return wynik
 
 
 def _lata_pit8ar(conn: sqlite3.Connection) -> list[int]:
@@ -1427,6 +1457,61 @@ def _terminy_zaprzestania_po_terminie(
         )
         for data, opis, polecenie in _terminy_pit_przy_zaprzestaniu(conn, koniec)
     ]
+
+
+def _zalegly_termin(data_ustawowa: date, data: date, opis: str, naprawa: str) -> terminarz_model.Termin:
+    """Termin, który minął bez odnotowanego złożenia. `data` to termin po przesunięciu na dzień roboczy, a opis
+    zaczyna się od „Po terminie”, żeby pozycja była widoczna jako zaległa."""
+    return terminarz_model.Termin(
+        data=data, opis=f"Po terminie: {opis}", data_ustawowa=data_ustawowa, naprawa=naprawa
+    )
+
+
+def _zalegly_roczny(
+    ustawowa: date, opis: str, rodzaj: str, rok: int, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """Roczny obowiązek, którego termin po przesunięciu minął: pozycja „Po terminie” z poleceniem odnotowania
+    złożenia, bo program takiego dokumentu nie wysyła."""
+    data = terminarz_model.przesun_na_dzien_roboczy(ustawowa)
+    if data >= dzisiaj:
+        return []
+    polecenie = _polecenie_zlozenia(rodzaj, str(rok))
+    if rodzaj == "PIT-11":
+        opis = f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"
+    return [_zalegly_termin(ustawowa, data, f"{opis}\nZłożone poza programem odnotuj: `{polecenie}`.", polecenie)]
+
+
+def _terminy_roczne_po_terminie(
+    conn: sqlite3.Connection, koniec: date | None, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """PIT-4R, PIT-11 do urzędu skarbowego i PIT-8AR za rok bez odnotowanego złożenia, których termin minął.
+    Rok, w którym zaprzestanie wypada w oknie tego terminu, ma własną pozycję z `_terminy_zaprzestania_po_terminie`,
+    więc tu nie wchodzi."""
+    wynik: list[terminarz_model.Termin] = []
+    # Zaległy PIT-4R i PIT-11 dotyczy tylko lat z pozycjami, które wchodzą do tego formularza. Rok z samym ryczałtem
+    # 12 % (PIT-8AR) nie ma ani jednego, ani drugiego, więc bez tego filtru dostawałby zaległość na stałe.
+    lata_pit4r = place_lista.lata_pozycji_zaliczki_skali(conn)
+    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
+        zaprzestanie_pit4r = koniec is not None and _zaprzestanie_w_roku_pit4r(rok, koniec)
+        if rok in lata_pit4r and not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
+            ustawowa, opis = terminarz_model.pit4r_roczny([rok])[0]
+            wynik.extend(_zalegly_roczny(ustawowa, opis, "PIT-4R", rok, dzisiaj))
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok) and place_pit11.pozycje_zatwierdzone_roku(
+            conn, rok
+        ):
+            for ustawowa, opis in terminarz_model.pit11_roczny([rok]):
+                if _PIT11_URZAD not in opis:
+                    continue
+                if koniec is not None and _termin_pit11_po_zaprzestaniu(ustawowa, koniec):
+                    continue
+                wynik.extend(_zalegly_roczny(ustawowa, opis, "PIT-11", rok, dzisiaj))
+    for rok in _lata_pit8ar(conn):
+        zaprzestanie_pit8ar = koniec is not None and _zaprzestanie_w_roku_pit4r(rok, koniec)
+        if zaprzestanie_pit8ar or _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT8AR, rok):
+            continue
+        ustawowa, opis = terminarz_model.pit8ar_roczny([rok])[0]
+        wynik.extend(_zalegly_roczny(ustawowa, opis, "PIT-8AR", rok, dzisiaj))
+    return wynik
 
 
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
@@ -1517,7 +1602,7 @@ def _termin_zamkniecia_okresu_przed(
 
 
 def _terminy_spolki(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, po_terminie: bool = True
 ) -> tuple[list[terminarz_model.Termin], tuple[_BrakTerminu, ...]]:
     """`(terminy, braki)` — terminy spółki i opisy tego, czego z tej
     bazy policzyć się NIE DA.
@@ -1538,6 +1623,8 @@ def _terminy_spolki(
 
     przesuwane: list[terminarz_model.TerminJednorazowy] = []
     nieprzesuwane: list[terminarz_model.TerminJednorazowy] = []
+    # Terminy, które minęły bez odnotowanego złożenia, idą osobno: `najblizsze` odrzuca daty przed dzisiaj.
+    zalegle: list[terminarz_model.Termin] = []
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     otwarta_likwidacja = uslugi_likwidacja.stan(conn)
@@ -1609,9 +1696,13 @@ def _terminy_spolki(
         if okres.id in zlozone_tpr:
             continue
         for d, opis, rok in uslugi_tpr.terminy_tpr_spolki(conn, [okres])[0]:
-            przesuwane.append(
-                (d, f"{opis} {_DOPISEK_BRAK_GENERATORA}", _polecenie_zlozenia("TPR", rok))
-            )
+            opis_tpr = f"{opis} {_DOPISEK_BRAK_GENERATORA}"
+            naprawa_tpr = _polecenie_zlozenia("TPR", rok)
+            przesuniety = terminarz_model.przesun_na_dzien_roboczy(d)
+            if przesuniety < dzisiaj:
+                zalegle.append(_zalegly_termin(d, przesuniety, opis_tpr, naprawa_tpr))
+            else:
+                przesuwane.append((d, opis_tpr, naprawa_tpr))
     _, tpr_bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     if tpr_bez_okresu is not None:
         braki.append(_brak_tpr_bez_okresu(tpr_bez_okresu))
@@ -1624,32 +1715,38 @@ def _terminy_spolki(
     # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
     zlozone_cit8 = _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
     zlozone_sprawozdania = _okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
-    for zamkniety in [
-        o
-        for o in okresy
-        if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
-    ]:
+    # Każdy zamknięty okres bez złożenia zostaje w zestawie. Gdy jego termin minął, pozycja wchodzi jako
+    # „Po terminie”, bo `najblizsze` odrzuca daty przed dzisiaj (a skrócony okres nie zasłania poprzedniego).
+    for zamkniety in [o for o in okresy if o.data_do < dzisiaj]:
         # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
         # CIT-8 spółki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
         rok = str(zamkniety.data_od.year)
         if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
-            przesuwane.append(
-                (
-                    _termin_cit8(zamkniety.data_do),
-                    f"CIT-8 za okres obrotowy „{zamkniety.nazwa}” — złożenie do "
-                    f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {zamkniety.data_do.year}')}",
-                    _polecenie_zlozenia("CIT-8", rok),
-                )
+            termin_cit8 = _termin_cit8(zamkniety.data_do)
+            opis_cit8 = (
+                f"CIT-8 za okres obrotowy „{zamkniety.nazwa}” — złożenie do "
+                f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {zamkniety.data_do.year}')}"
             )
+            naprawa_cit8 = _polecenie_zlozenia("CIT-8", rok)
+            przesuniety = terminarz_model.przesun_na_dzien_roboczy(termin_cit8)
+            if przesuniety < dzisiaj:
+                zalegle.append(_zalegly_termin(termin_cit8, przesuniety, opis_cit8, naprawa_cit8))
+            else:
+                przesuwane.append((termin_cit8, opis_cit8, naprawa_cit8))
         if zamkniety.id not in zlozone_sprawozdania:
-            nieprzesuwane.append(
-                (
-                    _termin_sprawozdania(zamkniety.data_do),
-                    f"Sprawozdanie finansowe za okres obrotowy „{zamkniety.nazwa}” — "
-                    f"sporządzenie i podpisanie\n{_zdanie_sprawozdania(zamkniety)}",
-                    _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
-                )
+            termin_sprawozdania = _termin_sprawozdania(zamkniety.data_do)
+            opis_sprawozdania = (
+                f"Sprawozdanie finansowe za okres obrotowy „{zamkniety.nazwa}” — "
+                f"sporządzenie i podpisanie\n{_zdanie_sprawozdania(zamkniety)}"
             )
+            naprawa_sprawozdania = _polecenie_zlozenia("'Sprawozdanie finansowe'", rok)
+            # Sprawozdanie nie przesuwa się na dzień roboczy, więc po terminie to dzień ustawowy przed dzisiaj.
+            if termin_sprawozdania < dzisiaj:
+                zalegle.append(
+                    _zalegly_termin(termin_sprawozdania, termin_sprawozdania, opis_sprawozdania, naprawa_sprawozdania)
+                )
+            else:
+                nieprzesuwane.append((termin_sprawozdania, opis_sprawozdania, naprawa_sprawozdania))
 
     # Spółka na ryczałcie składa CIT-8E za każdy zamknięty rok, który kończy się 31.12 w ryczałcie
     # (art. 28r ust. 1 ustawy o CIT). Program wytwarza ten plik (`estonski cit8e`), więc zdanie podaje polecenie.
@@ -1670,7 +1767,13 @@ def _terminy_spolki(
             f"python -m eliczydlo estonski cit8e --rok {rok_ryczaltu} --imie <imię> --nazwisko <nazwisko> "
             "--data-wypelnienia RRRR-MM-DD"
         )
-        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok_ryczaltu))))
+        opis_cit8e = f"{opis}\n{_zdanie_z_generatorem(polecenie)}"
+        naprawa_cit8e = _polecenie_zlozenia("CIT-8E", str(rok_ryczaltu))
+        przesuniety = terminarz_model.przesun_na_dzien_roboczy(termin)
+        if przesuniety < dzisiaj:
+            zalegle.append(_zalegly_termin(termin, przesuniety, opis_cit8e, naprawa_cit8e))
+        else:
+            przesuwane.append((termin, opis_cit8e, naprawa_cit8e))
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -1691,8 +1794,14 @@ def _terminy_spolki(
         terminy_jednorazowe=tuple(przesuwane),
         terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
     )
+    zalegle.extend(_terminy_roczne_po_terminie(conn, koniec, dzisiaj))
     terminy = sorted(
-        [*terminy, *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj)], key=lambda t: (t.data, t.opis)
+        [
+            *terminy,
+            *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj),
+            *(zalegle if po_terminie else ()),
+        ],
+        key=lambda t: (t.data, t.opis),
     )
     return terminy, tuple(braki)
 
@@ -2112,8 +2221,10 @@ def _terminy_zawiadomienia_kwartalnego(
     return wynik
 
 
+# `po_terminie=False` pomija pozycje „Po terminie” (zaległe obowiązki). Kalendarz i prognoza biorą zestaw z dnia
+# próbki, więc zaległości z dnia pierwszego pomiaru nie są dla nich terminami eksportu ani wpłat.
 def terminy_podmiotu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, po_terminie: bool = True
 ) -> list[terminarz_model.Termin]:
     """Zestaw terminów podmiotu — JEDNO źródło dla Skrzynki i Pulpitu.
 
@@ -2125,7 +2236,7 @@ def terminy_podmiotu(
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return sorted(
             [
-                *_terminy_spolki(cfg, conn, dzisiaj)[0],
+                *_terminy_spolki(cfg, conn, dzisiaj, po_terminie=po_terminie)[0],
                 *_terminy_wyplat_wspolnikow(cfg, conn, dzisiaj),
                 *_terminy_zmian_ksef(dzisiaj),
                 *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
@@ -2197,6 +2308,7 @@ def terminy_podmiotu(
             ),
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
             *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj),
+            *(_terminy_roczne_po_terminie(conn, koniec, dzisiaj) if po_terminie else ()),
             *_terminy_zmian_ksef(dzisiaj),
             *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
         ],
@@ -3354,7 +3466,7 @@ def _brak_konca_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Br
             tytul="Koniec działalności: config i wpis przekształcenia nie zgadzają się",
             zdanie=str(blad),
             cel_nawigacji="Podatki i deklaracje",
-            naprawa="python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD",
+            naprawa="python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz \"KORYGUJ WPIS PRZEKSZTAŁCENIA\"",
         )
     return None
 
@@ -3740,15 +3852,58 @@ def _procent(udzial: Decimal) -> str:
     return f"{formatuj_kwote(udzial * 100)} %"
 
 
-def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
+def _naprawa_braku_kwoty_pln(
+    blad: BankError, *, conn: sqlite3.Connection | None = None, faktura_id: int | None = None
+) -> str:
     """Co uzupełnić, gdy nie wiadomo kwoty faktury w złotych. Przyczyna jest w `__cause__` błędu z `kwoty_pln_zakupu`:
-    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje."""
+    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje.
+    Przy korekcie bez faktury pierwotnej w programie `conn` i `faktura_id` (korekta) pozwalają podać numer KSeF oryginału
+    z XML i id korekty, czyli którą fakturę zaksięgować."""
     if isinstance(blad.__cause__, ZakupXmlError):
         return (
             "Przywróć plik XML tej faktury z własnej kopii katalogu faktur albo pobierz go z aplikacji KSeF po numerze KSeF; "
             "wtedy program policzy próg i sankcję w złotych."
         )
+    if isinstance(blad.__cause__, KsiegiError):
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_bez_xml":
+            return "Pobierz XML tej korekty z KSeF i zaksięguj ją ponownie; wtedy program policzy próg i sankcję w złotych."
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_inna_waluta":
+            return "Korekta i jej faktura pierwotna mają różne waluty, więc program nie przeliczy korekty tą fakturą. Sprawdź, czy korekta wskazuje właściwą fakturę."
+        return _zdanie_braku_oryginalu(conn, faktura_id)
+    if (
+        isinstance(blad.__cause__, VatJpkError)
+        and blad.__cause__.kod == "rejestr_vat.kurs_vat_brak"
+        and conn is not None
+        and faktura_id is not None
+    ):
+        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+        if oryginal is not None:
+            return _zdanie_kursu_oryginalu(conn, oryginal)
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+
+
+def _zdanie_kursu_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> str:
+    """Porada przy braku kursu VAT faktury pierwotnej korekty w walucie: uzupełnić trzeba kurs oryginału, bo VAT korekty
+    przelicza się po kursie tej faktury (art. 31a ustawy o VAT), a kurs samej korekty nic nie zmienia."""
+    numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (oryginal_id,)).fetchone()[0]
+    return (
+        f"Uzupełnij kurs faktury pierwotnej {numer} (id {oryginal_id}): "
+        f"python -m eliczydlo kurs uzupelnij --faktura {oryginal_id} --z-nbp. "
+        "Kurs tej korekty nie wystarczy."
+    )
+
+
+def _zdanie_braku_oryginalu(conn: sqlite3.Connection | None, faktura_id: int | None) -> str:
+    """Porada przy korekcie bez faktury pierwotnej: numer KSeF z XML korekty i id korekty, o ile je wiadomo."""
+    if conn is None or faktura_id is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_id)
+    nr_ksef = next((n for n in numery if n is not None), None)
+    if nr_ksef is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    return (
+        f"Zaksięguj fakturę pierwotną {nr_ksef} (korekta id {faktura_id}); wtedy program policzy próg i sankcję w złotych."
+    )
 
 
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -3806,7 +3961,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa=_naprawa_braku_kwoty_pln(blad),
+                    naprawa=_naprawa_braku_kwoty_pln(blad, conn=conn, faktura_id=wiersz["faktura_id"]),
                 )
             )
             continue
@@ -4250,6 +4405,12 @@ def _pozycja_wygasania_certyfikatu(
 def _pozycje_automatu(
     conn: sqlite3.Connection, *, teraz: datetime
 ) -> tuple[PozycjaSkrzynki, ...]:
+    # Pierwsze pobranie, które właśnie trwa, nie jest milczeniem automatu: karta z poleceniem ręcznego pobrania by to psuła.
+    stan = uslugi_harmonogram.stan_automatu(
+        conn, teraz=teraz, nazwa_zadania_podmiotu="", zapytaj_system=lambda: None
+    )
+    if stan.trwa and stan.ostatni_udany_pull is None:
+        return ()
     ostrzezenie = uslugi_harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz)
     if ostrzezenie is None:
         return ()

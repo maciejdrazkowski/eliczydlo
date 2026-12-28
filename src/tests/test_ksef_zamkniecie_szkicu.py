@@ -263,6 +263,34 @@ def test_szkic_offline_odmawia_przed_pytaniem_ksef_i_mowi_o_zastepczej(cfg, conn
     assert przed[2] == _stan(conn, faktura_id)[2]
 
 
+def test_proba_z_duplikatem_440_odmawia_zamkniecia_bez_pytania_ksef(cfg, conn, wysylki, monkeypatch, zapytania):
+    """Szkic, którego próba dostała duplikat (440), nie zamyka się jako odrzucony, nawet po karencji i przy pustych
+    metadanych: numer jest zajęty przez inny dokument. Odmowa idzie przed pytaniem do KSeF i nic nie zapisuje."""
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    conn.execute(
+        "UPDATE proba_wysylki_ksef SET szczegoly = 'ksef.duplikat_w_ksef: duplikat' WHERE faktura_id = ?", (faktura_id,)
+    )
+    przed = _stan(conn, faktura_id)
+    zapytania["faktury"] = []
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono w aplikacji KSeF",
+            potwierdzono=True,
+            teraz=_teraz_po_karencji(),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert "ksef rozstrzygnij-recznie" in str(odmowa.value)
+    assert "ksef odrzuc-numer-zajety" in str(odmowa.value)
+    assert zapytania["liczba"] == 0, "przy duplikacie KSeF nie jest pytany o szkic"
+    assert _stan(conn, faktura_id) == przed
+
+
 def _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania) -> int:
     """Szkic, którego jedyna próba jest zamknięta jako „nie doszła” (wynik `blad`). Zwraca id faktury."""
     faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)

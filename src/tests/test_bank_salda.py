@@ -196,7 +196,7 @@ def test_ponowny_import_tego_samego_wyciagu_nie_dubluje_wiersza(conn):
 
 
 def test_niedomkniety_wyciag_jest_porownany_z_poprzednikiem(conn):
-    """Uwaga 8: wyciąg bez `:62F:` ma `data_zamkniecia` NULL. Sortowanie po
+    """Wyciąg bez `:62F:` ma `data_zamkniecia` NULL. Sortowanie po
     samym zamknięciu stawiało go PRZED poprzednikiem (NULL sortuje się pierwszy
     w SQLite), więc jego otwarcie nigdy nie było porównane. Teraz porządek bierze
     datę otwarcia, gdy zamknięcia brak: rozjazd na ostatnim wyciągu jest widoczny."""
@@ -223,7 +223,7 @@ def test_niedomkniety_wyciag_jest_porownany_z_poprzednikiem(conn):
 
 
 def test_rozstrzygniecie_wyciagu_bez_rozjazdu_odmawia(conn):
-    """Uwaga 11: `bank.rozjazd_nieaktualny` — wyciąg bez aktualnego rozjazdu nie przyjmuje
+    """`bank.rozjazd_nieaktualny` — wyciąg bez aktualnego rozjazdu nie przyjmuje
     decyzji, a decyzja nie zostaje zapisana."""
     oznacz_podmiot(conn)
     _zaladuj_wyciag(
@@ -528,6 +528,76 @@ def test_wyciag_bez_waluty_przy_dwoch_walutach_jest_niesprawdzony_i_nie_dopinany
     assert rozjazdy[0].roznica_tekst == "nie sprawdzono"
     assert "PLN" in rozjazdy[0].opis and "EUR" in rozjazdy[0].opis
     assert "nie dopina" in rozjazdy[0].opis
+    assert "ponownie zaimportować ten sam plik" in rozjazdy[0].opis
+
+
+def test_ponowny_import_uzupelnia_brakujaca_walute_wyciagu(conn):
+    """Wyciąg zapisany przed migracją 0354 nie ma waluty. Ponowny import tego samego pliku z walutą
+    PLN uzupełnia ją (hash wyciągu nie zawiera waluty, więc to ten sam wiersz), a rozjazd „nie sprawdzono”
+    znika. Ręcznie: otwarcie 600,00 zgadza się z zamknięciem PLN z STMT1 (600,00), więc łańcuch jest zgodny.
+
+    MUTACJA-DOWOD: usunięcie aktualizacji waluty w `zapisz_wyciagi` zostawia NULL i czerwieni asercję `== ()`.
+    Drugi import z tą samą walutą nie zmienia nic: jeden wpis w dzienniku, bez dubli wyciągów i pozycji."""
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("600.00"),
+        waluta="PLN",
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("100.00"),
+        saldo_zamkniecia=Decimal("150.00"),
+        kwoty=(Decimal("60.00"),),
+        waluta="EUR",
+    )
+    bez_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("650.00"),
+        kwoty=(Decimal("50.00"),),
+    )
+    assert [r.wyciag_id for r in bank_salda.rozjazdy(conn)] == [bez_id]
+
+    ponownie, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("650.00"),
+        kwoty=(Decimal("50.00"),),
+        waluta="PLN",
+    )
+
+    assert ponownie == bez_id
+    assert conn.execute("SELECT waluta FROM bank_wyciag WHERE id = ?", (bez_id,)).fetchone()[0] == "PLN"
+    assert bank_salda.rozjazdy(conn) == ()
+
+    # Kolejny import tego samego pliku nie dubluje wyciągu ani pozycji i nie dopisuje drugiego wpisu.
+    wyciagi_przed = conn.execute("SELECT count(*) FROM bank_wyciag").fetchone()[0]
+    pozycje_przed = conn.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0]
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("650.00"),
+        kwoty=(Decimal("50.00"),),
+        waluta="PLN",
+    )
+
+    assert conn.execute("SELECT count(*) FROM bank_wyciag").fetchone()[0] == wyciagi_przed == 3
+    assert conn.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == pozycje_przed
+    wpisy = conn.execute(
+        "SELECT encja_id FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_waluty_wyciagu'"
+    ).fetchall()
+    assert [w[0] for w in wpisy] == [bez_id]
 
 
 def test_niesprawdzonego_wyciagu_bez_poprzednika_nie_da_sie_rozstrzygnac_para(conn):

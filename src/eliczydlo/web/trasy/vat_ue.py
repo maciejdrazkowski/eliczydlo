@@ -10,7 +10,6 @@ składa się w e-formularzu MF albo w e-Urzędzie Skarbowym.
 
 from __future__ import annotations
 
-from datetime import date
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
@@ -22,6 +21,7 @@ from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formularz_faktury import stawki_vat_do_wyboru
+from eliczydlo.uslugi.vat_ue import WpisInformacji
 from eliczydlo.web.okres_miesiaca import okres_z_napisu
 
 router = APIRouter()
@@ -30,10 +30,16 @@ EKRAN = Ekran(klucz="vat_ue", sciezka="/vat-ue")
 RODZAJE = ("VAT-UE", "VAT-UEK")
 
 
+def _napis_zlozenia(wpis: WpisInformacji) -> str:
+    """Trzy stany: złożona, nieskładana i odrzucona przez urząd (nie jest złożona)."""
+    if wpis.odrzucone:
+        return "odrzucone"
+    return "tak" if wpis.zlozono else "NIE"
+
 def _widok_wpisow(kon: KontekstEkranu, okres: str) -> list[dict[str, str]]:
     wpisy = polecenia.pobierz_informacje_vat_ue(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("vat-ue: stan"))
     return [
-        {"rodzaj": w.rodzaj, "sha256": w.sha256, "zlozono": "tak" if w.zlozono else "NIE"}
+        {"rodzaj": w.rodzaj, "sha256": w.sha256, "zlozono": _napis_zlozenia(w)}
         for w in wpisy
     ]
 
