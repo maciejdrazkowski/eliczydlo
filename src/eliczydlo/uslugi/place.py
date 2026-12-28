@@ -9002,7 +9002,7 @@ def _opcjonalne(tekst: str | None) -> str | None:
     return tekst.strip()
 
 
-def _pole_adresu(podane: str | None, zapisane: str | None) -> str | None:
+def _wartosc_pola_adresu(podane: str | None, zapisane: str | None) -> str | None:
     """Pole pominięte (None) zostaje zapisane, pusty tekst je czyści, inny tekst zastępuje zapisany."""
     return zapisane if podane is None else _opcjonalne(podane)
 
@@ -9043,12 +9043,12 @@ def ustaw_adres_podatnika(
     adres = podatki_pit11.Adres(
         miejscowosc=miejscowosc,
         kod_pocztowy=kod_pocztowy,
-        wojewodztwo=_pole_adresu(wojewodztwo, zapisany.wojewodztwo if zapisany else None),
-        powiat=_pole_adresu(powiat, zapisany.powiat if zapisany else None),
-        gmina=_pole_adresu(gmina, zapisany.gmina if zapisany else None),
-        ulica=_pole_adresu(ulica, zapisany.ulica if zapisany else None),
-        nr_domu=_pole_adresu(nr_domu, zapisany.nr_domu if zapisany else None),
-        nr_lokalu=_pole_adresu(nr_lokalu, zapisany.nr_lokalu if zapisany else None),
+        wojewodztwo=_wartosc_pola_adresu(wojewodztwo, zapisany.wojewodztwo if zapisany else None),
+        powiat=_wartosc_pola_adresu(powiat, zapisany.powiat if zapisany else None),
+        gmina=_wartosc_pola_adresu(gmina, zapisany.gmina if zapisany else None),
+        ulica=_wartosc_pola_adresu(ulica, zapisany.ulica if zapisany else None),
+        nr_domu=_wartosc_pola_adresu(nr_domu, zapisany.nr_domu if zapisany else None),
+        nr_lokalu=_wartosc_pola_adresu(nr_lokalu, zapisany.nr_lokalu if zapisany else None),
     )
     with operacja(conn, kontekst), transakcja(conn):
         place_pit11.zapisz_adres(conn, osoba_id, adres, kod)

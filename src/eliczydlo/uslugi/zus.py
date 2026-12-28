@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -3311,7 +3312,7 @@ def zgloszenie_zlozone(
     *,
     rodzaj: str,
     identyfikator: str,
-    zlozenia: list[Zlozenie] | None = None,
+    zlozenia: Sequence[Zlozenie] | None = None,
 ) -> bool:
     """Czy zgłoszenie o tym rodzaju i identyfikatorze (`identyfikator_zgloszenia`) jest złożone. Są dwie drogi, obie przez
     rejestr złożeń: wpis z tym identyfikatorem (`zlozenia dodaj --kanal inny --identyfikator <identyfikator>`) dla zgłoszenia
@@ -3321,11 +3322,10 @@ def zgloszenie_zlozone(
     Pliki z wydań, w których nazwa nie miała kodu tytułu (`ZUA-umowa-3-2027-01-04.xml`), rozpoznaje dziennik zdarzeń:
     ma nazwę, kod i skrót każdego zapisanego zgłoszenia, więc złożone już zgłoszenie nie wraca na listę zaległych.
     `zlozenia` to rejestr złożeń odczytany już przez wołającego, żeby lista o wielu umowach czytała go raz; bez niego czyta go ta funkcja."""
-    if zlozenia is None:
-        zlozenia = uslugi_zlozenia.lista(conn)
+    rejestr = uslugi_zlozenia.lista(conn) if zlozenia is None else zlozenia
     if any(
         z.rodzaj == rodzaj and z.identyfikator == identyfikator and z.status != "odrzucone"
-        for z in zlozenia
+        for z in rejestr
     ):
         return True
     bez_kodu, _, kod = identyfikator.rpartition("-")
@@ -3343,7 +3343,7 @@ def zgloszenie_zlozone(
     skrot = hashlib.sha256(sciezka.read_bytes()).hexdigest()
     return any(
         z.sha256_pliku == skrot and z.rodzaj == rodzaj and z.status != "odrzucone"
-        for z in zlozenia
+        for z in rejestr
     )
 
 
