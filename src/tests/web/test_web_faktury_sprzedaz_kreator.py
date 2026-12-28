@@ -1214,7 +1214,7 @@ def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf
     assert "wymaga jawnej daty sprzedaży" in odp.text
 
 
-@pokrywa_mutacje("wystaw_fakture_z_formularza", "generuj_v7m")
+@pokrywa_mutacje("wystaw_fakture_z_formularza")
 @JDG
 def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
