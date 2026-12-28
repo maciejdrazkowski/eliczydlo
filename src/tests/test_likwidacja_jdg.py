@@ -244,6 +244,41 @@ def _profil_liniowy(conn: sqlite3.Connection) -> None:
     )
 
 
+def test_zakonczenie_bez_vat_nie_wymienia_p33_ani_vat_z(tmp_path, conn: sqlite3.Connection):
+    """Podmiot ze statusem VAT „niezarejestrowany” nie ma deklaracji VAT: zdania nie wymieniają P_33, a zdanie o VAT-Z
+    też nie pada, bo nie ma czego wykreślać. Dla zwolnionego (zwolnienie podmiotowe) P_33 też odpada."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _profil_liniowy(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    zdania = " ".join(uslugi_zakonczenie.konsekwencje_zakonczenia(cfg, conn, KONIEC))
+    assert "P_33" not in zdania
+    assert "VAT-Z" not in zdania
+    assert "Informacja o spisie" not in zdania
+    assert "ZWUA" in zdania, "ZWUA dotyczy każdej działalności, także bez VAT"
+
+
+def test_zakonczenie_spolki_cywilnej_bez_zaliczki_i_zeznania_pit(tmp_path, conn: sqlite3.Connection, kontekst):
+    """Spółka cywilna nie płaci PIT (art. 8 ust. 1 ustawy o PIT), więc zdania o zaliczce PIT-36L i o zeznaniu rocznym
+    nie padają. ZWUA i VAT zostają."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC, forma="sp_cywilna")
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+    zdania = " ".join(uslugi_zakonczenie.konsekwencje_zakonczenia(cfg, conn, KONIEC))
+    assert "PIT-36" not in zdania
+    assert "Zaliczka PIT" not in zdania
+    assert "Zeznanie roczne" not in zdania
+    assert "ZWUA" in zdania
+    assert "P_33" in zdania
+
+
 def test_terminy_po_zakonczeniu(tmp_path, conn: sqlite3.Connection):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
     _profil_liniowy(conn)
