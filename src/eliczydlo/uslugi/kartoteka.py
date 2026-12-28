@@ -219,8 +219,8 @@ def pozycje_planu_jako_tekst_formularza(
     pozycje: tuple[dict[str, object], ...] | list[dict[str, object]],
 ) -> list[dict[str, object]]:
     """Wiersze planu jako tekst formularza: kwoty z przecinkiem, jak wpisuje je człowiek. Plan trzyma kropkę, a
-    czytnik formularza (`parsuj_kwote`) czyta kropkę jako separator tysięcy, więc zamiana idzie tu, na granicy
-    wystawienia, a nie w zapisie. Reszta wiersza zostaje bez zmian."""
+    czytnik formularza (`parsuj_kwote`) odmawia kwoty z kropką i trzema cyframi po niej jako dwuznacznej, więc zamiana
+    idzie tu, na granicy wystawienia, a nie w zapisie. Reszta wiersza zostaje bez zmian."""
     return [
         {**w, "ilosc": str(w["ilosc"]).replace(".", ","), "cena_netto": str(w["cena_netto"]).replace(".", ",")}
         for w in pozycje

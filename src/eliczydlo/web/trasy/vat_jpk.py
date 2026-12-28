@@ -222,6 +222,7 @@ def _widok(
     blad: str = "",
     uzgodnienie: bool = False,
     uwagi: tuple[str, ...] = (),
+    uwaga_decyzji: str = "",
     sciezka_zapisu: str = "",
     ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
@@ -244,6 +245,7 @@ def _widok(
         ),
         "blad": blad,
         "uwagi_pozycji": uwagi,
+        "uwaga_decyzji": uwaga_decyzji,
         "sciezka_zapisu": sciezka_zapisu,
         "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
@@ -487,6 +489,7 @@ def _strona(
     uzgodnienie: bool = False,
     status: int = 200,
     uwagi: tuple[str, ...] = (),
+    uwaga_decyzji: str = "",
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
     ostrzezenie_pliku: str = "",
@@ -498,6 +501,7 @@ def _strona(
         blad=blad,
         uzgodnienie=uzgodnienie,
         uwagi=uwagi,
+        uwaga_decyzji=uwaga_decyzji,
         sciezka_zapisu=sciezka_zapisu,
         ostrzezenie_pliku=ostrzezenie_pliku,
     )
@@ -1156,7 +1160,7 @@ def zwiazek_zakupu(
                 raise ValueError("Nieznana czynność wobec zakupu.")
         except Exception as blad:  # noqa: BLE001 — odmowa decyzji jest wynikiem strony, nie awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
-        return _strona(request, kon, napis, kon.rok_biezacy, uwagi=() if zdanie is None else (zdanie,))
+        return _strona(request, kon, napis, kon.rok_biezacy, uwaga_decyzji=zdanie or "")
 
 
 @router.post("/vat-jpk/generuj-pkpir")

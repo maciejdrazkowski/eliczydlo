@@ -634,20 +634,18 @@ def _czynny_od_poczatku_roku(conn: sqlite3.Connection, rok: int) -> bool:
 
 
 def _czynny_caly_rok(conn: sqlite3.Connection, rok: int) -> bool:
-    """Czy VAT obowiązywał przez cały `rok`: profil z 1 stycznia mówi czynny, żaden wpis od 2 stycznia do 31 grudnia
-    nie jest inny, a okres obejmujący 31 grudnia jest czynny. Wtedy zwolnienia w roku nie było, więc jego ocena to
-    `None` i wiersze roku nie są potrzebne."""
-    if not _czynny_od_poczatku_roku(conn, rok):
-        return False
-    poczatek, koniec = date(rok, 1, 2), date(rok, 12, 31)
-    inne = any(
-        okres.status_vat != "czynny" and poczatek <= okres.obowiazuje_od <= koniec
-        for okres in podatki_status_vat.okresy(conn)
-    )
-    if inne:
-        return False
-    okres_koncowy = podatki_status_vat.na_dzien(conn, koniec)
-    return okres_koncowy is not None and okres_koncowy.status_vat == "czynny"
+    """Czy VAT obowiązywał każdego dnia `rok`: od 1 stycznia do 31 grudnia każdy dzień leży w okresie o statusie
+    czynny. Dzień bez okresu (luka w profilu) albo okres z innym statusem to odpowiedź „nie”, bez zgadywania. Wtedy
+    zwolnienie w roku mogło być, więc ocena idzie przez wiersze roku."""
+    koniec = date(rok, 12, 31)
+    dzien = date(rok, 1, 1)
+    while True:
+        okres = podatki_status_vat.na_dzien(conn, dzien)
+        if okres is None or okres.status_vat != "czynny":
+            return False
+        if okres.obowiazuje_do is None or okres.obowiazuje_do >= koniec:
+            return True
+        dzien = okres.obowiazuje_do + timedelta(days=1)
 
 
 def utrata_z_roku_poprzedniego(
