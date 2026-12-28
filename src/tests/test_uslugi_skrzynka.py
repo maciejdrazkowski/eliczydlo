@@ -1314,10 +1314,44 @@ def test_wyrejestrowanie_vat_liczy_koniec_z_wpisu_przeksztalcenia_nie_z_configu(
         },
     )
 
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    oznacz_profil_vat(conn, status_vat="czynny")
     skrzynka_wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 1))
 
     wyrejestrowanie = [p.identyfikator for p in skrzynka_wynik.pozycje if p.identyfikator.startswith("wyrejestrowanie-vat:")]
     assert wyrejestrowanie == ["wyrejestrowanie-vat:CEIDG-1:2027-06-30"]
+
+
+def test_wyrejestrowanie_vat_nie_dotyczy_firmy_nigdy_niezarejestrowanej(tmp_path, conn, monkeypatch):
+    """JDG nigdy niezarejestrowana do VAT (profil niezarejestrowany z fixtury) kończy działalność 30.06.2027.
+    Art. 96 ust. 6 ustawy o VAT dotyczy podatników zarejestrowanych, więc karta o wyrejestrowaniu nie powstaje.
+    Przed poprawką karta `wyrejestrowanie-vat:CEIDG-1:2027-06-30` powstawała, więc asercja na pustej liście padała."""
+    from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", lambda _cfg, _conn: date(2027, 6, 30)
+    )
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2026, 7, 14),
+                "data_zakonczenia": date(2027, 6, 30),
+                "status_vat": "niezarejestrowany",
+            },
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+    skrzynka_wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 1))
+
+    wyrejestrowanie = [p.identyfikator for p in skrzynka_wynik.pozycje if p.identyfikator.startswith("wyrejestrowanie-vat:")]
+    assert wyrejestrowanie == []
 
 
 def test_na_kopii_korekta_89b_zglasza_niepoliczona_zamiast_zniknac(cfg: Konfiguracja, conn):
