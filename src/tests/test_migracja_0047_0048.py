@@ -398,6 +398,7 @@ def test_migracja_naruszajaca_unique_daje_odmowe_bazy_bez_slowa_uszkodzony(tmp_p
 
     assert odmowa.value.kod == "baza.migracja_nieudana"
     assert "uszkodzony" not in str(odmowa.value)
+    assert "zrzutem sprzed pierwszej próby" in str(odmowa.value)
     assert "wycofana" in str(odmowa.value)
     assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
     assert not conn.in_transaction
@@ -428,6 +429,7 @@ def test_migracja_po_czesciowym_zapisie_mowi_ktore_sa_zapisane(tmp_path):
     assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
     assert "0001_a" in str(odmowa.value)
     assert "wycofana" not in str(odmowa.value)
+    assert "zrzutem sprzed pierwszej próby" in str(odmowa.value)
     assert db.zastosowane_migracje(conn) == {"0001_a"}
     assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'a'").fetchone() is not None
     conn.close()
