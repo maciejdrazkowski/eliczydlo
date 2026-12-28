@@ -254,6 +254,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import paczka as uslugi_paczka
 from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
@@ -2753,6 +2754,22 @@ def zaksieguj_fakture_zakupu(
 # `operacja`/`transakcja`/`dziennik`. Sieci tu nie ma — kolejka
 # `uslugi.kolejka.zlec` nie jest potrzebna. Reguła podpowiada przy
 # księgowaniu i nigdy nie księguje sama.
+
+
+def pobierz_widok_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_paczka.WidokMiesiaca:
+    """Paczka miesiąca z stanem kroków dla okna, strony i CLI (`paczka pokaz`). Skutki liczy usługa w próbie,
+    która się wycofuje, więc odczyt nic nie zapisuje."""
+    return uslugi_paczka.widok_miesiaca(cfg, conn, okres, kontekst=kontekst)
+
+
+def pobierz_liczbe_do_przyjecia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> int:
+    """Liczba pozycji do przyjęcia dla menu okna: sam zbiór, bez próby, bez zapisu."""
+    del kontekst
+    return uslugi_paczka.liczba_do_przyjecia(cfg, conn, okres)
 
 
 def pobierz_reguly_zakupu(

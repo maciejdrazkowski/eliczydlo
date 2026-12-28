@@ -325,6 +325,9 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
+        # Paczka miesiąca liczy skutki i stan na bazie serwera, a zakupy czytają XML zapisany na serwerze.
+        "pobierz_widok_miesiaca",
+        "pobierz_liczbe_do_przyjecia",
         # Propozycja czyta XML ostatniej faktury nabywcy, a ten plik leży na serwerze.
         "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",

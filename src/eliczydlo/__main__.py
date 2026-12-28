@@ -802,6 +802,48 @@ def _podpowiedz_dla_faktury(
     return uslugi_kpir.podpowiedz_reguly_zakupu(conn, wiersz[0])
 
 
+def _polecenie_paczka(args: argparse.Namespace) -> int:
+    """`paczka pokaz --okres RRRR-MM`: grupy paczki miesiąca w kolejności Pytania, Do sprawdzenia, Zablokowane,
+    Z reguły. Nic nie zapisuje; skutki liczą się w próbie, która się wycofuje."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi.propozycje import model
+
+    if args.paczka_polecenie is None:
+        print("BŁĄD: podaj polecenie: paczka pokaz --okres RRRR-MM")
+        return 2
+    cfg, conn = _otworz_baze(args)
+    try:
+        widok = klienci_polecenia.pobierz_widok_miesiaca(
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, f"paczka pokaz --okres {args.okres}"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    paczka = widok.paczka
+    if paczka.zamkniety:
+        print(f"Miesiąc {paczka.okres} jest zamknięty, więc paczka jest pusta.")
+    for grupa in model.KOLEJNOSC_GRUP:
+        pozycje = [p for p in paczka.pozycje if p.grupa == grupa]
+        if not pozycje:
+            continue
+        print(f"{model.NAZWY_GRUP[grupa]} ({len(pozycje)}):")
+        for p in pozycje:
+            koszt = "-" if p.skutek is None or p.skutek.koszt is None else formatuj_kwote(p.skutek.koszt)
+            vat = "-" if p.skutek is None or p.skutek.vat_odliczony is None else formatuj_kwote(p.skutek.vat_odliczony)
+            zdania = [z for z in (p.pytanie, p.uwaga, *(p.skutek.zdania if p.skutek else ())) if z]
+            print(f"  {p.klucz}={p.kod} | {p.tytul} | koszt {koszt} | VAT {vat} | {' '.join(zdania)}")
+    if paczka.komunikat:
+        print(paczka.komunikat)
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
     from eliczydlo.kpir.reguly import opis_decyzji
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -20499,6 +20541,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    # --- paczka ---
+    paczka_parser = subparsers.add_parser(
+        "paczka", help="paczka miesiąca: zakupy przygotowane do przyjęcia (tylko odczyt)"
+    )
+    paczka_sub = paczka_parser.add_subparsers(dest="paczka_polecenie")
+    paczka_pokaz = paczka_sub.add_parser(
+        "pokaz", help="grupy paczki miesiąca z kwotami; nic nie zapisuje"
+    )
+    paczka_pokaz.add_argument("--okres", required=True, help="miesiąc RRRR-MM")
+
     # --- kpir ---
     kpir_parser = subparsers.add_parser("kpir", help="księga przychodów i rozchodów")
     kpir_sub = kpir_parser.add_subparsers(dest="kpir_polecenie")
@@ -29598,6 +29650,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ordynacja":
         return _polecenie_ordynacja(args)
+    if args.polecenie == "paczka":
+        # Brama rodzaju księgi PRZED pierwszym dotknięciem bazy, jak w `kpir`.
+        odmowa = _brama_ksiege_kpir(args)
+        if odmowa is not None:
+            return odmowa
+        return _polecenie_paczka(args)
     if args.polecenie == "sytuacje":
         return _polecenie_sytuacje(args)
     if args.polecenie == "sprawy":
