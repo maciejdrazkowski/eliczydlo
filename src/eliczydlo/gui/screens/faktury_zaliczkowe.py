@@ -8,6 +8,7 @@ Odmowa dla spółki pada w adapterze, PRZED numeracją.
 
 from __future__ import annotations
 
+import httpx
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -32,7 +33,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, OssError, WynikNierozstrzygn
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import ZDANIE_WYSYLKA_NIEZNANA, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -508,10 +509,14 @@ class EkranFakturyZaliczkowej(QWidget):
                 self._wyslij_wystawienie(potwierdzono_przesuniecie_progu_oss=True)
             return
         nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
-        if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
+        # Zerwane połączenie przy wystawieniu też nie mówi, czy serwer przyjął dokument: zdanie stałe, bez okna z surową treścią.
+        zerwane = isinstance(wyjatek, httpx.TransportError)
+        if id_polecenia == _POL_WYSTAW and (nierozstrzygniety or zerwane):
             self._przycisk_wystaw.setEnabled(False)
             self._komunikat.setText(
-                "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
+                ZDANIE_WYSYLKA_NIEZNANA
+                if zerwane
+                else "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
                 "dopóki nie sprawdzisz w liście faktur sprzedaży, czy już istnieje."
             )
         elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
@@ -520,4 +525,6 @@ class EkranFakturyZaliczkowej(QWidget):
             self._przycisk_wykonanie.setEnabled(False)
         elif id_polecenia == _POL_WYKONANIE:
             self._przycisk_wykonanie.setEnabled(True)
+        if id_polecenia == _POL_WYSTAW and zerwane:
+            return
         pokaz_blad_domenowy(self, wyjatek)
