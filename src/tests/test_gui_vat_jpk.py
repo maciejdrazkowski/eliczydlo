@@ -1832,7 +1832,7 @@ def test_suma_podatnika_kwartalnego_nie_nazywa_p51_kwota_do_zaplaty(qtbot, watek
 
 
 def test_metoda_nieustalona_nie_pokazuje_p51_do_zaplaty(qtbot, watek_kwartalny):
-    """Y19-17: gdy metoda rozliczenia VAT nie jest ustalona (`None`, na przykład po zmianie okresu), napis sum ma
+    """Gdy metoda rozliczenia VAT nie jest ustalona (`None`, na przykład po zmianie okresu), napis sum ma
     tylko P_37 i P_38. P_48, P_51, P_53 i P_62 to kwoty deklaracji, których bez metody nie wolno podać jako
     „do zapłaty”. Ręcznie: sprzedaż 1000,00 zł netto z VAT 230,00 zł daje P_37 = 1000,00 zł i P_38 = 230,00 zł.
 

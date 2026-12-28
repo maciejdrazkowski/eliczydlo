@@ -1694,7 +1694,7 @@ def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_
 
 
 def test_brak_sieci_przy_remanencie_pokazuje_okno_a_przy_odczycie_stanu_baner(qtbot, tmp_path, monkeypatch):
-    """Y19-14: brak połączenia przy zapisie remanentu końcowego pokazuje okno błędu, bo zapis mógł nie dojść
+    """Brak połączenia przy zapisie remanentu końcowego pokazuje okno błędu, bo zapis mógł nie dojść
     i użytkownik musi o tym wiedzieć. Brak połączenia przy zwykłym odczycie stanu miesiąca to tylko baner.
     Ręcznie: remanent końcowy → jedno okno, baner ukryty; stan miesiąca → zero okien, baner widoczny.
 

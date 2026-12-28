@@ -316,7 +316,7 @@ def _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch):
 
 
 def test_cofnij_wycene_bez_zgody_nic_nie_zleca(qtbot, tmp_path, monkeypatch):
-    """Y19-21: „Cofnij wycenę” pyta z numerem, datą i kwotą zaznaczonej wyceny. Bez zgody zlecenie nie idzie.
+    """„Cofnij wycenę” pyta z numerem, datą i kwotą zaznaczonej wyceny. Bez zgody zlecenie nie idzie.
     Ręcznie: wycena nr 7 z 31.12.2026, strata 10,00 zł; po odmowie zero zleceń.
 
     MUTACJA: usunięcie `if not potwierdz_nieodwracalne(...): return` w `_cofnij_wycene` — ten test czerwienieje.
