@@ -9853,6 +9853,12 @@ def zapisz_zakonczenie_dzialalnosci(
     return uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, data_zakonczenia, kontekst=kontekst)
 
 
+def sumy_spisu_zakonczenia(wiersze: tuple[str, ...]) -> tuple[Decimal, Decimal]:
+    """Wartość i VAT spisu z natury przed zapisem: pytanie w oknie i podgląd na stronie pokazują to, co zapisze usługa.
+    Czysty odczyt z samych wierszy, bez bazy."""
+    return uslugi_zakonczenie.sumy_spisu(wiersze)
+
+
 def zapisz_spis_zakonczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -313,6 +313,19 @@ def zapisz_spis_zakonczenia(
     )
 
 
+def _sumy_z_pozycji(pozycje: tuple[kpir_model.PozycjaRemanentu, ...]) -> tuple[Decimal, Decimal]:
+    # Remanent KPiR liczy tylko składniki z § 20 (zbiór remanent albo oba); spis VAT (wyposażenie) idzie tylko do P_33.
+    wartosc = sum((p.wartosc for p in pozycje if p.w_remanencie), Decimal("0"))
+    podatek_vat = sum((p.podatek_vat for p in pozycje), Decimal("0"))
+    return wartosc, podatek_vat
+
+
+def sumy_spisu(wiersze: tuple[str, ...]) -> tuple[Decimal, Decimal]:
+    """Wartość spisu do remanentu i podatek należny VAT z pozycji, tak jak liczy je zapis spisu. Czysty odczyt:
+    niczego nie zapisuje, a odmowa pozycji (zły format, ilość nieliczbowa) jest ta sama co przy zapisie."""
+    return _sumy_z_pozycji(pozycje_spisu_z_wierszy(wiersze))
+
+
 def zapisz_spis_na_dzien(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -337,9 +350,7 @@ def zapisz_spis_na_dzien(
             kod="zakonczenie.spis_bez_pozycji_ani_zgody",
         )
     pozycje = pozycje_spisu_z_wierszy(wiersze)
-    # Remanent KPiR liczy tylko składniki z § 20 (zbiór remanent albo oba); spis VAT (wyposażenie) idzie tylko do P_33.
-    wartosc = sum((p.wartosc for p in pozycje if p.w_remanencie), Decimal("0"))
-    podatek_vat = sum((p.podatek_vat for p in pozycje), Decimal("0"))
+    wartosc, podatek_vat = _sumy_z_pozycji(pozycje)
     wynik = uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
         cfg,
         conn,

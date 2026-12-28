@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
@@ -258,12 +259,17 @@ class SekcjaZakonczenia(QGroupBox):
         wiersze = dialog.wiersze()
         pusty = dialog.spis_pusty()
         self._spis_w_toku = (wiersze, pusty)
+        try:
+            sumy = _sumy_spisu_tekst(wiersze)
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać spis na dzień zakończenia?",
             f"Zapisać spis z natury ({len(wiersze)} pozycji"
             + (", spis bez towarów" if pusty else "")
-            + ")? Remanent końcowy zapisuje się nieodwracalnie.",
+            + f"), {sumy}? Remanent końcowy zapisuje się nieodwracalnie.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
@@ -510,12 +516,17 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         wiersze = dialog.wiersze()
         pusty = dialog.spis_pusty()
         self._spis_w_toku = (wiersze, pusty)
+        try:
+            sumy = _sumy_spisu_tekst(wiersze)
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać spis na dzień wpisu?",
             f"Zapisać spis z natury ({len(wiersze)} pozycji"
             + (", spis bez towarów" if pusty else "")
-            + ")? Remanent końcowy zapisuje się nieodwracalnie.",
+            + f"), {sumy}? Remanent końcowy zapisuje się nieodwracalnie.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
@@ -597,6 +608,12 @@ class SekcjaPrzeksztalcenia(QGroupBox):
             return
         self._ustaw_przyciski(zajety=False)
         pokaz_blad_domenowy(self, wyjatek)
+
+
+def _sumy_spisu_tekst(wiersze: tuple[str, ...]) -> str:
+    """Wartość i VAT spisu z usługi, zanim pytanie je pokaże. Odmowa pozycji idzie wyjątkiem do wołającego."""
+    wartosc, podatek_vat = polecenia.sumy_spisu_zakonczenia(wiersze)
+    return f"wartość {formatuj_kwote(wartosc)} zł, podatek należny VAT {formatuj_kwote(podatek_vat)} zł"
 
 
 def _tekst_wykazu(skladniki: tuple[WierszWykazu, ...], wyplacone_wspolnikom_zl: str | None) -> str:
