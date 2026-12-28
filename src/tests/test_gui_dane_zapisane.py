@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki  # noqa: E402
 from eliczydlo.klienci.polecenia import ZAPISY_OKNA  # noqa: E402
@@ -49,8 +49,11 @@ def _odczyt(nazwa: str = "pobierz_dane_pulpitu"):
 
 @pytest.fixture
 def powloka(qtbot):
-    rodzic = QObject()
+    # Rodzic żyje tak długo jak test: Qt kasuje dzieci razem z nim, a `KontekstPowloki` bez rodzica ginie.
+    rodzic = QWidget()
+    qtbot.addWidget(rodzic)
     kontekst = KontekstPowloki(NIP, rodzic)
+    rodzic.kontekst_powloki = kontekst
     emisje: list[int] = []
     kontekst.dane_zapisane.connect(lambda: emisje.append(1))
     return kontekst, _Zleceniodawca(), emisje
@@ -118,10 +121,9 @@ def test_odswiezenie_po_zapisie_nie_wywoluje_kolejnego_zapisu(powloka):
 def test_odswiezenie_po_zapisie_nie_kasuje_wpisanych_wartosci(qtbot, pomost_zadan, watek_gotowy):
     """Wpis w składce nie ginie, gdy okno odświeża Pulpit i widoczny ekran po zapisie."""
     from eliczydlo.gui.screens.wspolnicy_spolki import EkranWspolnicySpolki
-    from eliczydlo.gui.stan_aplikacji import StanAplikacji
 
     cfg, watek = watek_gotowy
-    ekran = EkranWspolnicySpolki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    ekran = EkranWspolnicySpolki(cfg, watek)
     qtbot.addWidget(ekran)
     ekran.ustaw_okres("2026-10")
     ekran._skladki_spoleczne.setText("1234,56")

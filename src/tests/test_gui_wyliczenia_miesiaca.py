@@ -459,7 +459,7 @@ def test_spozniony_stan_za_stary_miesiac_nie_wchodzi_na_ekran(qtbot, tmp_path, p
     """Strzałka w nagłówku przed odpowiedzią: wynik za poprzedni miesiąc jest odrzucany, karty zostają puste."""
     cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
-        ekran = EkranWyliczeniaMiesiaca(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+        ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
         ekran._pole_okres.setText("2026-08")
         ekran._pokaz()  # zlecenie za sierpień jest w locie

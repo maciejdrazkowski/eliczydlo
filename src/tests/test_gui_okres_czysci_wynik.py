@@ -18,7 +18,7 @@ from tests.test_gui_vat_ue import watek_gotowy  # noqa: F401,E402
 
 def test_vat_ue_nowy_miesiac_zrzuca_wydruk_i_pola_odnotowania(qtbot, pomost_zadan, watek_gotowy):
     cfg, watek = watek_gotowy
-    ekran = EkranVatUe(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    ekran = EkranVatUe(cfg, watek)
     qtbot.addWidget(ekran)
     ekran.ustaw_okres("2026-10")
     ekran._wynik.setPlainText("wydruk października")
@@ -37,7 +37,7 @@ def test_vat_ue_nowy_miesiac_zrzuca_wydruk_i_pola_odnotowania(qtbot, pomost_zada
 def test_vat_ue_ten_sam_miesiac_nie_zrzuca_wyniku(qtbot, pomost_zadan, watek_gotowy):
     """Ponowne ustawienie tego samego miesiąca (np. przy odświeżeniu) nie kasuje wyniku."""
     cfg, watek = watek_gotowy
-    ekran = EkranVatUe(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    ekran = EkranVatUe(cfg, watek)
     qtbot.addWidget(ekran)
     ekran.ustaw_okres("2026-10")
     ekran._wynik.setPlainText("wydruk października")
@@ -52,7 +52,7 @@ def test_wspolnicy_nowy_miesiac_czysci_wpisane_skladki(qtbot, pomost_zadan, wate
     from eliczydlo.gui.screens.wspolnicy_spolki import EkranWspolnicySpolki
 
     cfg, watek = watek_gotowy
-    ekran = EkranWspolnicySpolki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    ekran = EkranWspolnicySpolki(cfg, watek)
     qtbot.addWidget(ekran)
     ekran.ustaw_okres("2026-10")
     ekran._skladki_spoleczne.setText("1234,56")
