@@ -3119,3 +3119,19 @@ def test_zwua_nie_powstaje_gdy_ta_sama_osoba_ma_nastepna_umowe_z_tym_samym_kodem
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
 
     assert not [z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")]
+
+
+def test_zwua_pracownika_grupy_01_nie_podaje_pliku_z_programu(tmp_path, conn):
+    # Tytuł grupy 01 to pracownik. Generator ZWUA odmawia takiego wyrejestrowania (`zus.zgloszenie_brak_bloku_v`), więc
+    # naprawa nie może podawać `zus wyrejestrowanie`. Zostaje zgłoszenie poza programem i odnotowanie. Umowa do 01.03.2027,
+    # dziś 12.03.2027: pozycja z terminem 08.03.2027, a jej naprawa wskazuje tylko `zlozenia dodaj`. Bez poprawki naprawa
+    # podaje polecenie, które program odrzuca.
+    cfg = _cfg(tmp_path)
+    _umowa_zlecenia(conn, do="2027-03-01", kod="011000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
+
+    (zwua,) = [z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")]
+    assert zwua.termin == date(2027, 3, 8)
+    assert "zus wyrejestrowanie" not in zwua.naprawa
+    assert "zlozenia dodaj --kanal inny --rodzaj ZWUA" in zwua.naprawa
