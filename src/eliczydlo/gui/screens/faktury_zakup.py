@@ -50,6 +50,7 @@ from eliczydlo.gui.dialogi_ksef import (
     UzupelnijKursZakupuDialog,
     ZadekretujFaktureZakupuDialog,
     ZaksiegujZakupDialog,
+    KorektaImportuUslugDialog,
     ZakupZagranicznyDialog,
 )
 from eliczydlo.gui.model_faktur_zakupu import ModelFakturZakupu
@@ -95,6 +96,7 @@ _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
+_POL_KOREKTA_IMPORTU = "faktury_zakupu_korekta_importu"
 _POL_ADRES_DOSTAWCY = "faktury_zakupu_adres_dostawcy"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
@@ -143,6 +145,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_REPREZENTACJA,
     _POL_ZAGRANICZNY,
     _POL_ODLICZENIE_IMPORTU,
+    _POL_KOREKTA_IMPORTU,
     _POL_ADRES_DOSTAWCY,
     _POL_PODPOWIEDZ_REGULY,
     _POL_REGULA_DODAJ,
@@ -298,6 +301,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
+        self._przycisk_korekta_importu = QPushButton("Nota korygująca import")
         self._przycisk_adres_dostawcy = QPushButton("Adres dostawcy…")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
@@ -368,6 +372,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
+        pasek.addWidget(self._przycisk_korekta_importu)
         pasek.addWidget(self._przycisk_adres_dostawcy)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
@@ -465,6 +470,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
+        self._przycisk_korekta_importu.clicked.connect(self._korekta_importu)
         self._przycisk_adres_dostawcy.clicked.connect(self._uzupelnij_adres_dostawcy)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
@@ -957,6 +963,11 @@ class EkranFakturyZakupu(QWidget):
             if isinstance(wynik, str) and wynik.strip():
                 QMessageBox.information(self, "Prawo do odliczenia importu", wynik.strip())
             self.odswiez()
+        elif id_polecenia == _POL_KOREKTA_IMPORTU:
+            self._ustaw_zajety(False)
+            if isinstance(wynik, str) and wynik.strip():
+                QMessageBox.information(self, "Nota korygująca import usług", wynik.strip())
+            self.odswiez()
         elif id_polecenia == _POL_ADRES_DOSTAWCY:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -1261,6 +1272,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu.setEnabled(
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
+        # Nota korygująca idzie tylko do importu spoza KSeF; odmowy dla innej faktury daje usługa.
+        self._przycisk_korekta_importu.setEnabled(
+            wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
+        )
         # Adres K_5B wymaga JPK_PKPiR; bez niego program odmawia wiersza, więc okno pozwala go uzupełnić.
         # Gdy adres już jest, przycisk nie działa: usługa nie nadpisuje adresu z dokumentu.
         self._przycisk_adres_dostawcy.setEnabled(
@@ -1473,6 +1488,22 @@ class EkranFakturyZakupu(QWidget):
             samochod_rodzaj=samochod_rodzaj,
             samochod_wartosc_ubezpieczenia=samochod_wartosc,
             przyczyna_korekty=dialog.przyczyna_korekty(),
+        )
+
+    def _korekta_importu(self) -> None:
+        """Nota korygująca import usług spoza KSeF: dialog zbiera tekst, usługa waliduje i zapisuje."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = KorektaImportuUslugDialog(wiersz.id, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOREKTA_IMPORTU,
+            partial(polecenia.korekta_importu_uslug_zagranicznego, **dialog.parametry()),
+            opis=f"Nota korygująca import usług, faktura {wiersz.numer_faktury}",
         )
 
     def _ustaw_odliczenie_importu(self) -> None:

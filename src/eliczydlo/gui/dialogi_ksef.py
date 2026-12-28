@@ -1483,6 +1483,83 @@ class RaportKasyDialog(QDialog):
         return self._druga_kasa.isChecked()
 
 
+class KorektaImportuUslugDialog(QDialog):
+    """Dane noty korygującej import usług spoza KSeF. Nic nie jest wpisane z góry: daty i przyczynę podaje człowiek,
+    a przycisk zapisu jest wyłączony, dopóki brakuje którejś z wymaganych wartości. Odmowy i zdanie o JPK daje usługa
+    (`klienci.polecenia.korekta_importu_uslug_zagranicznego`), nie dialog."""
+
+    def __init__(self, faktura_id: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Nota korygująca import usług")
+        self._faktura_id = faktura_id
+        self._numer = QLineEdit()
+        self._data_wystawienia = QLineEdit()
+        self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
+        self._data_otrzymania = QLineEdit()
+        self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
+        self._data_przyczyny = QLineEdit()
+        self._data_przyczyny.setPlaceholderText("RRRR-MM-DD")
+        self._przyczyna = QComboBox()
+        self._przyczyna.addItem("wybierz przyczynę", None)
+        self._przyczyna.addItem("pozostałe", "pozostale")
+        self._przyczyna.addItem("błąd rachunkowy (KPiR w miesiącu kosztu pierwotnego)", "blad_rachunkowy")
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("np. -200,00")
+        formularz = QFormLayout()
+        formularz.addRow("Numer noty dostawcy", self._numer)
+        formularz.addRow("Data wystawienia noty", self._data_wystawienia)
+        formularz.addRow("Data otrzymania noty (miesiąc KPiR przy pozostałych)", self._data_otrzymania)
+        formularz.addRow("Data przyczyny (od niej zmienia się VAT)", self._data_przyczyny)
+        formularz.addRow("Przyczyna korekty", self._przyczyna)
+        formularz.addRow("Różnica netto w walucie faktury, ujemna", self._kwota)
+        self._zapisz = QPushButton("Zapisz notę korygującą")
+        self._zapisz.setEnabled(False)
+        self._anuluj = QPushButton("Anuluj")
+        self._anuluj.clicked.connect(self.reject)
+        self._zapisz.clicked.connect(self.accept)
+        for pole in (self._numer, self._data_wystawienia, self._data_otrzymania, self._data_przyczyny, self._kwota):
+            pole.textChanged.connect(self._odswiez)
+        self._przyczyna.currentIndexChanged.connect(self._odswiez)
+        przyciski = QHBoxLayout()
+        przyciski.addStretch(1)
+        przyciski.addWidget(self._anuluj)
+        przyciski.addWidget(self._zapisz)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addLayout(przyciski)
+
+    def przyczyna(self) -> str | None:
+        return self._przyczyna.currentData()
+
+    def data_otrzymania_tekst(self) -> str:
+        return self._data_otrzymania.text().strip()
+
+    def zapisz_wlaczony(self) -> bool:
+        return self._zapisz.isEnabled()
+
+    def _odswiez(self) -> None:
+        wymagane = (
+            self._numer.text().strip(),
+            self._data_wystawienia.text().strip(),
+            self._data_otrzymania.text().strip(),
+            self._data_przyczyny.text().strip(),
+            self._kwota.text().strip(),
+        )
+        self._zapisz.setEnabled(all(wymagane) and self.przyczyna() is not None)
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty usługi w postaci tekstu: daty i kwotę waliduje usługa i zwraca odmowę z komunikatem."""
+        return {
+            "faktura_zakupu_id": self._faktura_id,
+            "numer": self._numer.text().strip(),
+            "data_wystawienia": self._data_wystawienia.text().strip(),
+            "data_otrzymania": self._data_otrzymania.text().strip(),
+            "data_przyczyny": self._data_przyczyny.text().strip(),
+            "przyczyna_korekty": self.przyczyna(),
+            "kwota_netto_roznicy": self._kwota.text().strip(),
+        }
+
+
 class ZakupZagranicznyDialog(QDialog):
     """Zbiera dane faktury zagranicznego usługodawcy spoza KSeF PRZED
     wywołaniem `polecenia.dodaj_zakup_zagraniczny` (`uslugi
