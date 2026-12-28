@@ -25696,7 +25696,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_uzgodnij_parser = jpk_sub.add_parser(
         "uzgodnij", help="uzgodnij sumę netto sprzedaży JPK_V7M z kolumną 9 KPIR za okres"
     )
-    jpk_uzgodnij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_uzgodnij_parser.add_argument("--okres", type=_miesiac_argumentu, required=True, metavar="YYYY-MM")
 
 
     jpk_podglad_parser = jpk_sub.add_parser(
