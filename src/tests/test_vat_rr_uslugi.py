@@ -10,7 +10,7 @@ zwrot idzie w koszt KPiR w miesiącu wystawienia (art. 23 ust. 1 pkt 43 lit. a P
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -71,6 +71,13 @@ def conn(tmp_path):
         )
     yield polaczenie
     polaczenie.close()
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich.
+    Odmowę zapłaty z przyszłości sprawdza `test_zaplata_z_przyszlosci_odmawia_przed_zapisem`, który ustawia zegar sam."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 def _kontekst() -> Kontekst:
@@ -1269,3 +1276,18 @@ def test_wiersze_rr_niosa_date_wplywu_dla_zaplaty_i_korekty(cfg, conn):
 
     wplywy = dict(conn.execute("SELECT dowod_zakupu, data_wplywu FROM rejestr_vat_zakup WHERE dowod_zakupu LIKE 'RR/%'").fetchall())
     assert wplywy == {"RR/2027/0001": "2027-04-15", "RR/2027/0002": "2027-05-05"}
+
+
+def test_zaplata_z_przyszlosci_odmawia_przed_zapisem(cfg, conn, monkeypatch):
+    # Zegar 1.04.2027, przelew z 2.04.2027: odmowa zanim cokolwiek się zapisze. Faktura zostaje bez zapłaty,
+    # a rejestr VAT nie dostaje wiersza, także dla formy przelew z tytułem.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 1, 10, 0, tzinfo=UTC))
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 4, 1), data_wystawienia=date(2027, 4, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="późniejsza niż dziś") as blad:
+        _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 4, 2))
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+
+    assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] is None
+    assert _rejestr(conn, "RR/2027/0001") == []

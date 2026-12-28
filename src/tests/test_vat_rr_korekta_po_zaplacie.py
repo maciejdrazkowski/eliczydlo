@@ -9,7 +9,7 @@ Bez poprawki (korekta zapisuje rejestr i wymaga daty przepływu) te testy są cz
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import UTC, datetime, date
 from decimal import Decimal
 
 import pytest
@@ -30,6 +30,12 @@ from tests.test_jpk_v7m import _zapisz_config
 RACHUNEK_ROLNIKA = "10203040506070809010111213"
 PESEL_ROLNIKA = "44051401458"
 ADRES_ROLNIKA = "Wieś 1, 00-001 Wieś"
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 @pytest.fixture
