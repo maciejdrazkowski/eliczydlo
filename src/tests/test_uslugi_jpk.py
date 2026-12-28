@@ -10,6 +10,7 @@ ponownie waliduje plik wobec schemy JPK_V7M(3) przed wierszem próby."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
@@ -3582,6 +3583,82 @@ def _profil_v7k_z_rejestrem(tmp_path, conn, kontekst):
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-12-05", "1000.00", "230.00")
     uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     return cfg
+
+
+_WYTWORZENIE_GRUDZIEN = datetime(2027, 1, 10, 10, 0, 0)
+_ODMOWA_STAWKI = "WDT za grudzień 2026 bez stawki krajowej, poza JPK."
+
+
+def _licznik_zbierz(monkeypatch, *, odmowa: str | None = None) -> list[str]:
+    """Liczy wywołania `jpk.dane.zbierz`, także te z `zbierz_kwartal`. Przy `odmowa` dokleja ją do każdego wyniku."""
+    wywolania: list[str] = []
+    oryginal = jpk_dane.zbierz
+
+    def zbierz(conn, okres, **kwargs):
+        wywolania.append(okres)
+        dane = oryginal(conn, okres, **kwargs)
+        if odmowa is None:
+            return dane
+        return dataclasses.replace(dane, odmowy_pozycji=(odmowa,))
+
+    monkeypatch.setattr(jpk_dane, "zbierz", zbierz)
+    return wywolania
+
+
+def test_generuj_v7m_zbiera_okres_raz(tmp_path, conn, kontekst, monkeypatch):
+    """Generator JPK_V7M zbiera okres jeden raz. Ręcznie: grudzień 2026 ma jedną sprzedaż, więc odczyt idzie raz."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/12", "2026-12-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
+    wywolania = _licznik_zbierz(monkeypatch)
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-12", kontekst=kontekst, data_wytworzenia=_WYTWORZENIE_GRUDZIEN)
+
+    assert wywolania == ["2026-12"]
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_generuj_v7k_zbiera_trzy_miesiace_raz(tmp_path, conn, kontekst, monkeypatch):
+    """Generator JPK_V7K zbiera każdy miesiąc kwartału jeden raz: trzy odczyty `jpk.dane.zbierz` za grudzień."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    wywolania = _licznik_zbierz(monkeypatch)
+
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, data_wytworzenia=_WYTWORZENIE_GRUDZIEN)
+
+    assert len(wywolania) == 3
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 1
+
+
+def test_odmowa_stawki_v7m_nie_zostawia_pliku_ani_wiersza(tmp_path, conn, kontekst, monkeypatch):
+    """Dostawa bez stawki krajowej w okresie odmawia JPK_V7M przed plikiem i przed wierszem deklaracji."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/12", "2026-12-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
+    _licznik_zbierz(monkeypatch, odmowa=_ODMOWA_STAWKI)
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-12", kontekst=kontekst, data_wytworzenia=_WYTWORZENIE_GRUDZIEN)
+
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert _ODMOWA_STAWKI in str(blad.value)
+    assert "Nic nie zapisano" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_odmowa_stawki_v7k_nie_zostawia_pliku_ani_wiersza(tmp_path, conn, kontekst, monkeypatch):
+    """Ta sama odmowa dla JPK_V7K za grudzień: plik kwartalny niesie deklarację, więc odmowa należy do niego.
+    Generator odmawia przed plikiem i przed wierszem `jpk_v7k_deklaracja`."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    _licznik_zbierz(monkeypatch, odmowa=_ODMOWA_STAWKI)
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, data_wytworzenia=_WYTWORZENIE_GRUDZIEN)
+
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert _ODMOWA_STAWKI in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
 
 
 def test_podglad_v7k_za_miesiac_1_kwartalu_czyta_przeniesiony_plik_poprzedniego(tmp_path, conn, kontekst):
