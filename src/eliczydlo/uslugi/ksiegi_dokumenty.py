@@ -4161,12 +4161,15 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
          WHERE z.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
         UNION ALL
         SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?
+        UNION ALL
+        SELECT 1 FROM bank_propozycja_decyzja WHERE pozycja_id = ? AND decyzja = 'zatwierdzona'
         """,
-        (pozycja_id, pozycja_id),
+        (pozycja_id, pozycja_id, pozycja_id),
     ).fetchone()
     if uzyta is not None:
         raise KsiegiError(
-            f"Pozycja wyciągu #{pozycja_id} jest już zaksięgowana (zwrot, dopłata albo rozliczenie rozrachunku).",
+            f"Pozycja wyciągu #{pozycja_id} jest już zaksięgowana albo rozstrzygnięta w banku jako inna wpłata "
+            "(zwrot, dopłata, rozliczenie rozrachunku albo zatwierdzona propozycja). Dekret NIE POWSTAŁ.",
             kod="ksiegi.pozycja_uzyta",
         )
     kwota = Decimal(str(pozycja[2]))
