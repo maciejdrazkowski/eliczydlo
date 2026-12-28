@@ -1654,3 +1654,57 @@ def test_skrzynka_z_pamiecia_rowna_sie_zwyklemu_wywolaniu(cfg: Konfiguracja, con
 
     assert z_pamiecia.pozycje == bez_pamieci.pozycje
     assert z_pamiecia.bledy_zrodel == bez_pamieci.bledy_zrodel
+
+
+def _zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES (?, 'abc')", (okres,)
+    )
+    conn.commit()
+
+
+def test_zakup_z_zamknietego_miesiaca_wraca_jako_pozycja_ze_wskazaniem_otwartego(cfg, conn):
+    """JDG: listopad 2026 zamknięty, zakup wystawiony 30.11.2026 nigdzie niezaksięgowany, dziś 12.12.2026. Skrzynka
+    pokazuje dokładnie jedną kartę zakupu z miesiącem w tytule, a naprawa wskazuje pierwszy otwarty miesiąc
+    roku wystawienia (grudzień). Bez poprawki pętla wstecz pomija zamknięty listopad i karty nie ma."""
+    from eliczydlo.kpir import model as kpir_model  # noqa: PLC0415
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-11-30")
+    _zamknij_miesiac(conn, "2026-11")
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 12))
+
+    karty = [p for p in wynik.pozycje if p.identyfikator.startswith("problem:2026-11:zakup_niezaksiegowany:")]
+    assert len(karty) == 1
+    assert "(2026-11)" in karty[0].tytul
+    assert "--miesiac 2026-12" in karty[0].naprawa
+
+
+def test_dowody_po_zamknieciu_zwraca_pary_miesiac_problem_raz(cfg, conn, monkeypatch):
+    """`dowody_po_zamknieciu` dostaje listę zamkniętych miesięcy i zwraca pary (miesiąc, Problem). Zakup z innego
+    miesiąca niż zamknięty się nie zgłasza, a odczyt zakupów roku idzie raz na wywołanie, nie raz na miesiąc.
+    Bez poprawki funkcja nie istnieje."""
+    from eliczydlo.kpir import model as kpir_model  # noqa: PLC0415
+    from eliczydlo.uslugi import rozliczenie as rozl  # noqa: PLC0415
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-11-30")
+    _dodaj_fakture_zakupu(conn, netto="500.00", vat="115.00", data="2026-10-05")
+    _zamknij_miesiac(conn, "2026-11")
+    _zamknij_miesiac(conn, "2026-10")
+    odczyty = _licznik_wywolan(monkeypatch, rozl, "_zakupy_roku", lambda a, k: a[1])
+
+    pary = rozl.dowody_po_zamknieciu(cfg, conn, ["2026-11", "2026-10"])
+
+    assert [m for m, _ in pary] == ["2026-11", "2026-10"]
+    assert [p.kod for _, p in pary] == ["zakup_niezaksiegowany", "zakup_niezaksiegowany"]
+    assert len(odczyty) == 1
