@@ -335,3 +335,10 @@ def test_rozne_operacje_nie_maja_tego_samego_napisu():
         grupy.setdefault(napis, []).append(klucz)
     powtorki = {n: k for n, k in grupy.items() if len(k) > 1 and n not in DOPUSZCZONE_DUPLIKATY}
     assert not powtorki, f"ten sam napis dla różnych operacji: {powtorki}"
+
+
+def test_wycofanie_zakupu_spoza_ksef_nie_nazywa_importu_dostawa_ani_art_17():
+    """Ten sam wpis historii obejmuje wycofanie importu usług i dostawy z art. 17, więc napis nie mówi o żadnym z nich z osobna."""
+    nazwy = _slownik(HISTORIA, "OPISY_OPERACJI")
+    assert "art. 17" not in nazwy["faktura_zakupu_wycofana_art17"]
+    assert "dostaw" not in nazwy["rejestr_vat.dostawa_art17_anulowanie"]

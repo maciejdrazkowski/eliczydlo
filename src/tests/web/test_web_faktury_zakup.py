@@ -34,6 +34,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.ksiegi import osoba
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -727,6 +728,73 @@ def test_faktura_zagraniczna_bez_wyboru_odliczenia_to_odmowa_i_brak_zapisu(
 
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+def _zamknij_miesiac(ustawienia, okres: str) -> None:
+    """Zamknięcie miesiąca KPiR na świeżym połączeniu, tak jak `_zmien_baze`."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        kpir_zamkniecie.zamknij_miesiac(conn, okres)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@JDG
+def test_dostawa_art17_bez_kolumny_kosztu_odmawia_i_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Dostawa towaru z art. 17 bez kolumny kosztu: strona odmawia (400) przed zapisem faktury. Kolumna 15 jest
+    tylko dla importu usług, więc pusty wybór nie przechodzi po cichu."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna",
+        data=_dane_zagraniczne(csrf_sesji, towar_art17="tak", oswiadczenie_art17="tak", kolumna_kosztu=""),
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+@JDG
+def test_odliczenie_w_zamknietym_miesiacu_wymaga_pola_potwierdzenia_na_stronie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Import 180 EUR x 4,31 = 775,80 zł netto z 8.09.2026, VAT 23 % = 178,43 zł (ręcznie). Pełne odliczenie, potem
+    zamknięty wrzesień. Zmiana na „brak” w innym miesiącu niż import wymaga rodzaju zmiany. Bez pola potwierdzenia
+    strona odmawia i rejestr zostaje. Z polem („tak”) rejestr VAT przechodzi na „brak”, a koszt 178,43 zł idzie do
+    dziennika, nie do KPiR."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zamknij_miesiac(ustawienia, "2026-09")
+    zmiana = {"faktura_id": "1", "odliczenie": "brak", "rodzaj": "poprawa-bledu"}
+
+    bez_pola = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={**_podstawa(csrf_sesji, "token-zamkniety-bez-pola"), **zmiana},
+    )
+
+    assert bez_pola.status_code == 400, bez_pola.text
+    assert "zaznacz pole potwierdzenia" in bez_pola.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup") == ("pelne",)
+
+    z_polem = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={**_podstawa(csrf_sesji, "token-zamkniety-z-polem"), **zmiana, "koszt_poza_programem": "tak"},
+    )
+
+    assert z_polem.status_code == 200, z_polem.text
+    assert "178.43 zł" in z_polem.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup") == ("brak",)
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'") == 0
+    assert wiersz(
+        ustawienia,
+        "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
+        "WHERE operacja = 'korekta_kosztu_vat_poza_programem'",
+    ) == ("-178.43",)
 
 
 @pokrywa_mutacje("ustaw_odliczenie_zakupu_zagranicznego")
@@ -3264,7 +3332,7 @@ def _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksieg
     assert klient.post("/faktury-zakup/zagraniczna", data=dostawa).status_code == 200
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3291,7 +3359,7 @@ def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3450,7 +3518,7 @@ def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, b
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3481,3 +3549,46 @@ def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
 
     assert zgoda.status_code == 200, zgoda.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") != (None,)
+
+
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
+@JDG
+def test_trasa_importu_uslug_odmawia_dostawy_i_podaje_polecenie_dostawy(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Trasa importu usług na fakturze dostawy z art. 17 odmawia przed zapisem i podaje polecenie dostawy. Trasa przekazuje
+    rodzaj importu, a ta sama usługa co CLI i okno pilnuje zgodności rodzaju z fakturą."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/import-uslug/wycofaj",
+        data={
+            **_podstawa(csrf_sesji, "token-wycofaj-import-na-dostawie"),
+            "faktura_id": "1",
+            "data_storna": "2026-11-03",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ IMPORT USŁUG 1",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "dostawa-art17-anuluj" in tekst_widoczny(odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE anulowany_powod IS NOT NULL") == 0
+
+
+def test_sekcja_importu_uslug_na_stronie_mowi_te_same_skutki_co_art_17(klient, csrf_sesji, baza_ksiegowa):
+    """Sekcja wycofania importu usług wymienia te same skutki co sekcja art. 17: nadwyżkę do przychodu w kol. 10,
+    rozpinanie zapłat z wyciągu z różnicą kursową i zapłaty gotówkowe, które zostają przy fakturze, oraz odmowę przy zamkniętym miesiącu."""
+    tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+    art17 = tekst[tekst.index("Wycofanie dostawy z art. 17"):tekst.index("Wycofanie importu usług")]
+    importu = tekst[tekst.index("Wycofanie importu usług"):tekst.index("Anulowanie przemieszczenia i magazynu call-off")]
+
+    for fraza in (
+        "przychodu w kol. 10",
+        "rozpinane",
+        "różnica kursowa",
+        "Zapłaty gotówkowe bez rachunku zostają przy fakturze",
+        "zamknięty",
+    ):
+        assert fraza in art17, fraza
+        assert fraza in importu, fraza
