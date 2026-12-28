@@ -141,6 +141,7 @@ def test_pozyczka_od_i_grupy_z_ekranu_to_odmowa_bez_wpisu(qtbot, watek, monkeypa
     qtbot.addWidget(ekran)
     ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("pozyczka_zaciagnieta"))
     ekran._pozyczkodawca.setCurrentIndex(ekran._pozyczkodawca.findData("i_grupa"))
+    ekran._data.setDate(QDate(2027, 3, 10))
     ekran._wartosc.setText("20000")
 
     ekran._zapisz()
@@ -248,3 +249,39 @@ def test_przycisk_wycofania_wylaczony_bez_czynnosci(qtbot, watek):
     ekran._pokaz_stan(())
 
     assert not ekran._przycisk_wycofaj.isEnabled()
+
+
+def test_swieze_okno_nie_podstawia_dzisiejszej_daty_i_zapis_bez_niej_odmawia(qtbot, watek, monkeypatch):
+    """Data czynności startuje pusta. Zapis bez wybranej daty to odmowa z komunikatem o dacie i zero wpisów,
+    chociaż rodzaj i wartość (3500 zł = 350000 groszy) są wpisane. Program nie zakłada dnia.
+    MUTACJA: przywróć `QDate.currentDate()` jako start pola daty — test czerwienieje."""
+    cfg, watek_, sciezka = watek
+    bledy = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    assert ekran._data.wartosc() is None
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._wartosc.setText("3500")
+
+    ekran._zapisz()
+
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+    assert "Wybierz datę czynności" in str(bledy[0])
+    assert _liczba_czynnosci(sciezka) == 0
+
+
+def test_po_zapisie_pole_daty_wraca_do_pustego_wyboru(qtbot, watek, pomost_zadan):
+    """Po udanym zapisie pole daty znów nie ma wyboru: następna czynność wymaga świadomej daty."""
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPIS, timeout=5000):
+        ekran._zapisz()
+
+    assert _liczba_czynnosci(sciezka) == 1
+    assert ekran._data.wartosc() is None

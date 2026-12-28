@@ -134,6 +134,24 @@ def test_korekta_bez_frazy_to_400_i_data_zostaje(klient, konto, zegar, ustawieni
     assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-07-01"
 
 
+def test_podglad_spisu_przeksztalcenia_pokazuje_sumy_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Krok 1 spisu przekształcenia: pozycje i obie sumy z usługi, formularz zapisu dopiero na podglądzie.
+    Ręcznie: towar 4000 zł przy VAT 23 % daje 4000 zł wartości i 920 zł podatku należnego. Remanent nie powstaje.
+    MUTACJA: usuń `sumy_spisu_zakonczenia` z `_podglad_spisu` — test czerwienieje."""
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/spis/podglad",
+        data={"csrf": csrf, "pozycje": "Towar:1:szt:4000:23:oba"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert kwota(Decimal("4000")) in odp.text
+    assert kwota(Decimal("920")) in odp.text
+    assert 'action="/remanenty/przeksztalcenie/spis"' in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0
+
+
 @pokrywa_mutacje("zapisz_spis_przeksztalcenia")
 def test_spis_bez_wpisu_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)

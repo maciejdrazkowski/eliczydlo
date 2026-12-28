@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
+from eliczydlo.gui import polecenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
@@ -241,23 +242,58 @@ def test_po_odmowie_spisu_przeksztalcenia_dialog_wraca_z_pozycjami(
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+    zlecone: list[tuple] = []
+    oryginal = polecenia.zapisz_spis_przeksztalcenia
+    # Spy zapisuje wywołanie i przekazuje je dalej: po przyjęciu spisu test czeka na prawdziwy wynik.
+    monkeypatch.setattr(
+        polecenia, "zapisz_spis_przeksztalcenia", lambda *a, **k: (zlecone.append(a), oryginal(*a, **k))[1]
+    )
 
     sekcja._zapisz_spis()
-    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
     assert sekcja._spis_w_toku == ((wpisane,), False)
+    assert zlecone == []
 
     # Drugie otwarcie ma wpisane wiersze; tym razem usługa przyjmuje poprawioną pozycję.
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: ("Towar:1:szt:4000:23:oba",))
     sekcja._zapisz_spis()
     assert otwarte[1]._pozycje.toPlainText() == wpisane
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert len(zlecone) == 1
     assert komunikaty[0].startswith("Spis z natury na 2027-07-01 zapisany.")
     assert sekcja._spis_w_toku is None
 
     # Po przyjęciu spisu następne otwarcie jest puste (ten raz dialog zostaje zamknięty bez zapisu).
     sekcja._zapisz_spis()
     assert otwarte[2]._pozycje.toPlainText() == ""
+
+
+def test_pytanie_o_spis_przeksztalcenia_podaje_wartosc_i_vat_bez_zgody_nic_nie_zleca(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Pytanie przed spisem przekształcenia podaje wartość i VAT z usługi, tak jak sekcja zakończenia.
+    Ręcznie: „Towar:1:szt:4000:23:oba”, czyli wartość 4000 zł i VAT 920 zł (4000 × 23 %). „Nie” nie zleca zapisu.
+    MUTACJA: usuń `_sumy_spisu_tekst` z pytania w `_zapisz_spis` sekcji przekształcenia — test czerwienieje."""
+    cfg, watek = uruchom_watek(z_wpisem=True, z_remanentem_poczatkowym=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    tresci: list[str] = []
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: ("Towar:1:szt:4000:23:oba",))
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(polecenia, "zapisz_spis_przeksztalcenia", lambda *a, **k: zlecone.append(a))
+
+    def _pytaj(_rodzic, _tytul, tresc, *_a, **_k):
+        tresci.append(tresc)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", _pytaj)
+    ekran._przeksztalcenie._zapisz_spis()
+
+    assert len(tresci) == 1
+    assert "4000,00" in tresci[0] and "920,00" in tresci[0]
+    assert zlecone == []
 
 
 POPRAWIONA = date(2027, 6, 15)
