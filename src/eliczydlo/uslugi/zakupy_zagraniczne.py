@@ -147,6 +147,13 @@ def _zdanie_o_zlozonym_okresie_zakupu(cfg: Konfiguracja, conn: sqlite3.Connectio
     więc program mówi tylko, że wpis dotrze do pliku dopiero korektą. Zdanie o korekcie jest to samo co przy nabyciach
     (`rejestr_vat.nabycie.zdanie_o_korekcie_jpk`), więc `jpk wyslij` pojawia się tylko przy wysyłce z programu."""
     zdania = ""
+    if kpir_model.czy_miesiac_zamkniety(conn, okres):
+        # Wpis ma VAT w miesiącu obowiązku, więc zamknięty miesiąc obowiązku nie pozwala go wycofać: trzeba sprawdzić
+        # albo skorygować plik JPK, a program nie zmienia zamkniętego miesiąca.
+        zdania += (
+            f" Miesiąc {okres} jest zamknięty: wpisu nie da się wycofać w programie. Sprawdź albo skoryguj plik JPK "
+            "za ten miesiąc."
+        )
     if rv_model.jpk_blokuje_wiersz(conn, okres):
         zdania += (
             f" JPK za {okres} jest już złożony albo wysłany: wpis dotrze do pliku dopiero korektą ewidencji "
