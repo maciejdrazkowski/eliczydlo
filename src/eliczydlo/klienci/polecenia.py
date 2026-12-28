@@ -8124,9 +8124,9 @@ def ujmij_nkup_skladek_spolki(
     kontekst: Kontekst,
     okres: str,
     dzisiaj: date,
-) -> int:
-    """„nkup składek”: różnica podatkowa spółki za składki płatnika nieopłacone w terminie.
-    Zwraca id różnicy; odmowy wychodzą jako `NieprawidloweDaneError`."""
+) -> tuple[int, ...]:
+    """„nkup składek”: różnice podatkowe spółki za składki płatnika nieopłacone w terminie, po jednej na miesiąc należności.
+    Zwraca id różnic; odmowy wychodzą jako `NieprawidloweDaneError`."""
     return uslugi_place.ujmij_nkup_skladek_spolki(
         cfg, conn, kontekst=kontekst, okres=okres, dzisiaj=dzisiaj
     )

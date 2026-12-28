@@ -7903,19 +7903,20 @@ def zaplac_skladki_platnika(
             plik=plik,
             dekret_id=dekret_id,
         )
-        odwrocenie_id, dzien_odwrocenia, uwaga_nkup = _odwroc_nkup_po_wplacie(
+        odwrocenia, dzien_odwrocenia, uwaga_nkup = _odwroc_nkup_po_wplacie(
             cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
         )
         zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
         # Bez nkup do sprawdzenia należności nic od nich nie zależy. Ekwiwalent sprzed poprawki program i tak
         # nazywa, bo DRA z nim nie powstanie i nikt nie wie, czy wpłata pokrywa całość.
-        if odwrocenie_id is None and uwaga_nkup is None and zdjecie_nkup is None:
+        if not odwrocenia and uwaga_nkup is None and zdjecie_nkup is None:
             nieliczalne = _ekwiwalent_blokuje_dra(cfg, conn, okres, data)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
-    if odwrocenie_id is not None and dzien_odwrocenia is not None:
+    if odwrocenia and dzien_odwrocenia is not None:
+        numery = ", ".join(str(odwrocenie_id) for odwrocenie_id in odwrocenia)
         komunikat += (
             f" Nkup za DRA {okres} odwrócony w dniu wpłaty {dzien_odwrocenia:%d.%m.%Y} "
-            f"({PODSTAWA_ODWROCENIA_NKUP})."
+            f"(korekty nr {numery}, {PODSTAWA_ODWROCENIA_NKUP})."
         )
     if zdjecie_nkup is not None:
         komunikat += f" {zdjecie_nkup}"
@@ -7957,18 +7958,25 @@ def _ekwiwalent_blokuje_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
 
 def _zdanie_o_nkup_bez_naleznych(conn: sqlite3.Connection, okres: str, data: date) -> str:
     """Zdanie dla wpłaty po terminie, gdy należnych nie da się policzyć: co z nkup tej DRA. Nkup już odwrócony dostaje
-    wskazanie korekty, a nie drugie odwrócenie. Bez ujętego nkup nie ma czego odwracać, więc zdania nie ma."""
-    korekta = conn.execute(
-        "SELECT o.roznica_id FROM odwrocenie_nkup AS o JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id "
-        "WHERE n.dra_okres = ?",
+    wskazanie korekty, a nie drugie odwrócenie. Każdy nkup DRA (po jednym na miesiąc należności) dostaje swój numer.
+    Bez ujętego nkup nie ma czego odwracać, więc zdania nie ma."""
+    wiersze = conn.execute(
+        "SELECT n.roznica_id, o.roznica_id FROM nkup_dra AS n "
+        "LEFT JOIN odwrocenie_nkup AS o ON o.nkup_roznica_id = n.roznica_id "
+        "WHERE n.dra_okres = ? ORDER BY n.roznica_id",
         (okres,),
-    ).fetchone()
-    if korekta is not None:
-        return f" Nkup za tę DRA jest już odwrócony korektą nr {korekta[0]}, nie dodawaj drugiej."
-    ujety = conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]
-    if not ujety:
-        return ""
-    return f" Nkup za tę DRA jest ujęty i nieodwrócony: odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
+    ).fetchall()
+    korekty = [str(korekta) for _, korekta in wiersze if korekta is not None]
+    nieodwrocone = [str(nkup) for nkup, korekta in wiersze if korekta is None]
+    zdanie = ""
+    if korekty:
+        zdanie += f" Nkup za tę DRA jest już odwrócony korektą nr {', '.join(korekty)}, nie dodawaj drugiej."
+    if nieodwrocone:
+        zdanie += (
+            f" Nkup za tę DRA jest ujęty i nieodwrócony (nr {', '.join(nieodwrocone)}): "
+            f"odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
+        )
+    return zdanie
 
 
 def _odwroc_nkup_po_wplacie(
@@ -7979,56 +7987,50 @@ def _odwroc_nkup_po_wplacie(
     okres: str,
     data: date,
     kwota: Decimal,
-) -> tuple[int | None, date | None, str | None]:
-    """Odwraca nkup DRA `okres`, gdy wpłaty domknęły należne po terminie. Datą odwrócenia jest dzień domknięcia
-    (`_dzien_domkniecia`), a nie dzień tej wpłaty: wpłaty można wpisać w innej kolejności niż daty.
-    Wpłata jest już w `wplata` (ta sama transakcja), więc suma wpłat zawiera `kwota`.
-    Zwraca `(id odwrócenia albo None, dzień odwrócenia albo None, zdanie o nkup, którego nie da się sprawdzić, albo None)`.
+) -> tuple[list[int], date | None, str | None]:
+    """Odwraca nkup DRA `okres` (każdy nieodwrócony miesiąc należności), gdy wpłaty domknęły należne po terminie.
+    Datą odwrócenia jest dzień domknięcia (`_dzien_domkniecia`), a nie dzień tej wpłaty: wpłaty można wpisać w innej
+    kolejności niż daty. Wpłata jest już w `wplata` (ta sama transakcja), więc suma wpłat zawiera `kwota`.
+    Zwraca `(id odwróceń, dzień odwrócenia albo None, zdanie o nkup, którego nie da się sprawdzić, albo None)`.
     Kolejność sprawdzeń jak w `_zdejmij_nkup_zaplaconego_w_terminie`: nkup, należne, suma, termin."""
     termin = uslugi_zus.termin_dra(cfg, okres)
-    nkup = _nkup_dra_nieodwrocony(conn, okres)
-    if nkup is None:
-        return None, None, None
-    roznica_id, _ = nkup
+    nkupy = _nkup_dra_nieodwrocony(conn, okres)
+    if not nkupy:
+        return [], None, None
+    numery = ", ".join(str(roznica_id) for roznica_id, _ in nkupy)
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         if data <= termin:
-            return None, None, None
-        return None, None, (
-            f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty po terminie, "
+            return [], None, None
+        return [], None, (
+            f"Nkup nr {numery} za DRA {okres} nie został sprawdzony wobec tej wpłaty po terminie, "
             f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty pokrywają całość, odwróć go ręcznie w dniu wpłaty "
             f"{data:%d.%m.%Y}."
         )
     zaplacono = sum((w for w, _, _ in _wplaty_skladek(conn, okres)), Decimal("0"))
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
-        return None, None, None
-    listy = _listy_dra(conn, okres)
-    if not listy:
-        return None, None, None
+        return [], None, None
+    if not _listy_dra(conn, okres):
+        return [], None, None
     dzien = _dzien_domkniecia(_wplaty_skladek(conn, okres), nalezne)
     if dzien is None or dzien <= termin:
-        return None, None, None
-    odwrocenie_id = _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=dzien, listy=listy)
-    return odwrocenie_id, dzien, None
+        return [], None, None
+    odwrocenia = _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=dzien)
+    return odwrocenia, dzien, None
 
 
-def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> tuple[int, int] | None:
-    """(id różnicy, id okresu obrotowego) nkup DRA `okres`, gdy go ujęto i jeszcze nie odwrócono.
-    `None`, gdy nkup nie ma albo jest już odwrócony. Obie funkcje wpłaty czytają nkup tak samo."""
-    nkup = conn.execute(
-        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
-        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> list[tuple[int, int]]:
+    """(id różnicy, id okresu obrotowego) każdego nkup DRA `okres`, który jeszcze nie jest odwrócony. Pusta lista, gdy
+    nkupu nie ma albo wszystkie są odwrócone. DRA z listami za kilka miesięcy ma po jednym nkup na miesiąc należności.
+    Obie funkcje wpłaty czytają nkup tak samo."""
+    wiersze = conn.execute(
+        "SELECT r.id, r.okres_id FROM nkup_dra AS n JOIN roznica_podatkowa AS r ON r.id = n.roznica_id "
+        "WHERE n.dra_okres = ? AND NOT EXISTS "
+        "(SELECT 1 FROM odwrocenie_nkup AS o WHERE o.nkup_roznica_id = r.id) ORDER BY r.id",
         (okres,),
-    ).fetchone()
-    if nkup is None:
-        return None
-    roznica_id, okres_id = int(nkup[0]), int(nkup[1])
-    if conn.execute(
-        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
-    ).fetchone() is not None:
-        return None
-    return roznica_id, okres_id
+    ).fetchall()
+    return [(int(roznica_id), int(okres_id)) for roznica_id, okres_id in wiersze]
 
 
 def _korekta_nkup_w_zamknietym_roku(rok: int, *, zamkniety: bool, cit8: bool) -> str:
@@ -8052,78 +8054,90 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
     w miesiącu należności, gdy są opłacone w terminie. Zdjęcie to usunięcie korekty z ewidencji
     (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty albo za
     jego rok złożono CIT-8, korekta zostaje, a komunikat mówi, co zrobić (korekta CIT-8, polecenie usunięcia).
-    Zwraca zdanie do komunikatu albo `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
+    Dotyczy każdego nieodwróconego nkup DRA (po jednym na miesiąc należności). Zwraca zdania do komunikatu albo
+    `None`, gdy nkupu nie ma albo wpłaty w terminie nie domykają należnych."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data > termin:
         return None
-    nkup = _nkup_dra_nieodwrocony(conn, okres)
-    if nkup is None:
+    nkupy = _nkup_dra_nieodwrocony(conn, okres)
+    if not nkupy:
         return None
-    roznica_id, okres_id = nkup
-    okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_id)
-    rok = okres_obrotowy.data_od.year
-    zamkniety = ksiegi_zamkniecie.pieczec(conn, okres_id) is not None
-    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
     # Należność liczy się dopiero przy ujętym nkup: bez niego nie ma czego zdejmować.
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         # Wpłata przechodzi bez względu na nkup: nie da się policzyć należnych, więc nie wiadomo, czy domyka.
         # Zamknięty okres albo CIT-8 za rok wyklucza ręczne zdjęcie korekty, więc zdanie mówi o korekcie poza programem.
-        if zamkniety or cit8:
-            return (
-                f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
-                f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, "
-                f"{_korekta_nkup_w_zamknietym_roku(rok, zamkniety=zamkniety, cit8=cit8)}"
-            )
-        return (
-            f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
-            f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, usuń go ręcznie "
-            "(art. 15 ust. 4h CIT)."
-        )
+        zdania: list[str] = []
+        for roznica_id, okres_id in nkupy:
+            rok, zamkniety, cit8 = _stan_okresu_nkup(conn, okres_id)
+            if zamkniety or cit8:
+                zdania.append(
+                    f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
+                    f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, "
+                    f"{_korekta_nkup_w_zamknietym_roku(rok, zamkniety=zamkniety, cit8=cit8)}"
+                )
+            else:
+                zdania.append(
+                    f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
+                    f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, usuń go ręcznie "
+                    "(art. 15 ust. 4h CIT)."
+                )
+        return " ".join(zdania)
     if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
         return None
-    if zamkniety or cit8:
-        # Złożony CIT-8 za rok to zamknięcie: korekta jest już w zeznaniu, więc program jej nie zdejmuje.
-        if cit8 and not zamkniety:
-            return (
-                f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
-                f"złożono CIT-8, więc korekta weszła do zeznania. Potrzebna jest korekta CIT-8 za {rok} poza programem. "
-                f"Po jej złożeniu wpis usuwa polecenie `cit roznica usun --id {roznica_id}`."
+    zdania = []
+    for roznica_id, okres_id in nkupy:
+        rok, zamkniety, cit8 = _stan_okresu_nkup(conn, okres_id)
+        if zamkniety or cit8:
+            # Złożony CIT-8 za rok to zamknięcie: korekta jest już w zeznaniu, więc program jej nie zdejmuje.
+            zdania.append(_zdanie_zostajacego_nkup(roznica_id, okres, rok, zamkniety=zamkniety, cit8=cit8))
+        else:
+            podatki_cit.usun_roznice(conn, roznica_id)
+            zdania.append(
+                f"Nkup nr {roznica_id} za DRA {okres} usunięty: składki zapłacone w terminie "
+                f"{termin:%d.%m.%Y} nie są nkup (art. 15 ust. 4h CIT)."
             )
-        if cit8:
-            return (
-                f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
-                "złożono CIT-8 i okres obrotowy jest zamknięty. Potrzebna jest korekta CIT-8 za "
-                f"{rok} i korekta dochodu poza programem; wpis zostaje, bo zamknięty okres go nie puszcza."
-            )
+    return " ".join(zdania)
+
+
+def _stan_okresu_nkup(conn: sqlite3.Connection, okres_id: int) -> tuple[int, bool, bool]:
+    """Rok okresu obrotowego nkup, czy ten okres jest zamknięty i czy za ten rok złożono CIT-8."""
+    okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_id)
+    rok = okres_obrotowy.data_od.year
+    zamkniety = ksiegi_zamkniecie.pieczec(conn, okres_id) is not None
+    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    return rok, zamkniety, cit8
+
+
+def _zdanie_zostajacego_nkup(roznica_id: int, okres: str, rok: int, *, zamkniety: bool, cit8: bool) -> str:
+    """Nkup, którego program nie zdejmuje po wpłacie w terminie: zdanie, co zrobić przy zamkniętym okresie albo CIT-8."""
+    if cit8 and not zamkniety:
         return (
-            f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
-            "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
+            f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
+            f"złożono CIT-8, więc korekta weszła do zeznania. Potrzebna jest korekta CIT-8 za {rok} poza programem. "
+            f"Po jej złożeniu wpis usuwa polecenie `cit roznica usun --id {roznica_id}`."
         )
-    podatki_cit.usun_roznice(conn, roznica_id)
+    if cit8:
+        return (
+            f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
+            "złożono CIT-8 i okres obrotowy jest zamknięty. Potrzebna jest korekta CIT-8 za "
+            f"{rok} i korekta dochodu poza programem; wpis zostaje, bo zamknięty okres go nie puszcza."
+        )
     return (
-        f"Nkup nr {roznica_id} za DRA {okres} usunięty: składki zapłacone w terminie "
-        f"{termin:%d.%m.%Y} nie są nkup (art. 15 ust. 4h CIT)."
+        f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
+        "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
     )
 
 
 def _zapisz_odwrocenie_nkup(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, data: date, listy: list[ListaPlac]
-) -> int | None:
-    """Odwrócenie nkup DRA `okres` w dniu `data`. `None`, gdy nkup nie ma albo już jest odwrócony."""
-    nkup = conn.execute(
-        "SELECT r.id, r.kwota_grosze FROM nkup_dra AS n "
-        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
-        (okres,),
-    ).fetchone()
-    if nkup is None:
-        return None
-    juz = conn.execute(
-        "SELECT COUNT(*) FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (nkup[0],)
-    ).fetchone()[0]
-    if juz:
-        return None
+    conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, data: date
+) -> list[int]:
+    """Odwrócenie każdego nieodwróconego nkup DRA `okres` w dniu `data`. Pusta lista, gdy nkupu nie ma albo wszystkie
+    są już odwrócone. Każde odwrócenie nosi miesiąc i rok swojego nkup, czyli z jego daty ujęcia, nie z listy."""
+    nieodwrocone = _nkup_dra_nieodwrocony(conn, okres)
+    if not nieodwrocone:
+        return []
     okres_obrotowy = ksiegi_model.okres_dla_daty(conn, data)
     if okres_obrotowy is None:
         raise NieprawidloweDaneError(
@@ -8131,31 +8145,32 @@ def _zapisz_odwrocenie_nkup(
             "gdzie wejść.",
             kod="place.nkup",
         )
-    odwrocenie_id = uslugi_cit.zapisz_roznice(
-        conn,
-        kontekst=kontekst,
-        okres_id=okres_obrotowy.id,
-        data_ujecia=data,
-        rodzaj="koszt_podatkowy_spoza_ksiag",
-        kwota=Decimal(nkup[1]) / 100,
-        opis=(
-            f"odwrócenie nkup: składki płatnika za {listy[0].miesiac_naleznosci} "
-            f"(DRA {okres}) zapłacone {data:%d.%m.%Y}"
-        ),
-        podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
-        # Składki za miesiąc należności były ujęte w księgach w tym roku; zapłacone w późniejszym roku to koszt lat
-        # ubiegłych (K_6). Rok podaje się tylko wcześniejszy niż początek okresu, jak przy zwykłej korekcie.
-        rok_ujecia_w_ksiegach=(
-            int(listy[0].miesiac_naleznosci[:4])
-            if int(listy[0].miesiac_naleznosci[:4]) < okres_obrotowy.data_od.year
-            else None
-        ),
-    )
-    conn.execute(
-        "INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)",
-        (odwrocenie_id, nkup[0]),
-    )
-    return odwrocenie_id
+    odwrocenia: list[int] = []
+    for nkup_id, _ in nieodwrocone:
+        kwota_grosze, data_ujecia = conn.execute(
+            "SELECT kwota_grosze, data_ujecia FROM roznica_podatkowa WHERE id = ?", (nkup_id,)
+        ).fetchone()
+        miesiac = str(data_ujecia)[:7]
+        rok_nkup = int(miesiac[:4])
+        odwrocenie_id = uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_obrotowy.id,
+            data_ujecia=data,
+            rodzaj="koszt_podatkowy_spoza_ksiag",
+            kwota=Decimal(kwota_grosze) / 100,
+            opis=f"odwrócenie nkup: składki płatnika za {miesiac} (DRA {okres}) zapłacone {data:%d.%m.%Y}",
+            podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
+            # Składki za miesiąc należności były ujęte w księgach w tym roku; zapłacone w późniejszym roku to koszt lat
+            # ubiegłych (K_6). Rok podaje się tylko wcześniejszy niż początek okresu, jak przy zwykłej korekcie.
+            rok_ujecia_w_ksiegach=rok_nkup if rok_nkup < okres_obrotowy.data_od.year else None,
+        )
+        conn.execute(
+            "INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)",
+            (odwrocenie_id, nkup_id),
+        )
+        odwrocenia.append(odwrocenie_id)
+    return odwrocenia
 
 
 def _dzien_domkniecia(wplaty: list[tuple[Decimal, date, int | None]], nalezne: Decimal) -> date | None:
@@ -8171,17 +8186,15 @@ def _dzien_domkniecia(wplaty: list[tuple[Decimal, date, int | None]], nalezne: D
 
 def _odwroc_nkup_w_dniu_domkniecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, nalezne: Decimal
-) -> int | None:
+) -> list[int]:
     """Nkup ujęty, gdy składki DRA już się domknęły po terminie: odwraca się od razu, w dniu domknięcia, w tej samej
     transakcji co nkup (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT). Gdy składki jeszcze się nie domknęły, odwraca je
-    dopiero wpłata (`_odwroc_nkup_po_wplacie`). Wpłaty w terminie nie dają odwrócenia."""
+    dopiero wpłata (`_odwroc_nkup_po_wplacie`). Wpłaty w terminie nie dają odwrócenia. Zwraca id odwróceń."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     dzien = _dzien_domkniecia(_wplaty_skladek(conn, okres), nalezne)
     if dzien is None or dzien <= termin:
-        return None
-    return _zapisz_odwrocenie_nkup(
-        conn, kontekst=kontekst, okres=okres, data=dzien, listy=_listy_dra(conn, okres)
-    )
+        return []
+    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=dzien)
 
 
 def _zapisz_wplate_skladek(
@@ -8514,7 +8527,8 @@ def _sprawdz_warunki_nkup_dra(
     Odmowy przed jakimkolwiek zapisem, bez wiersza: JDG (nkup dotyczy spółki), brak
     zatwierdzonej listy z wypłatą w `okres`, termin DRA jeszcze nie minął, składki zapłacone
     w terminie w całości, częściowa zapłata do terminu (program nie wie, która część składek
-    nie została opłacona), nkup za tę DRA już ujęty. Zwraca zatwierdzone listy DRA, termin i należne DRA."""
+    nie została opłacona). Ponowne ujęcie sprawdza zapis (`_sprawdz_nkup_nieujety`) w jego transakcji.
+    Zwraca zatwierdzone listy DRA, termin i należne DRA."""
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         raise NieprawidloweDaneError(
             "nkup składek dotyczy spółki (CIT). JDG rozlicza się w PIT, więc ten wpis nie powstaje.",
@@ -8548,14 +8562,6 @@ def _sprawdz_warunki_nkup_dra(
             "opłacona, więc nkup odmówiony. Decyzja właściciela.",
             kod="place.nkup",
         )
-    juz = conn.execute(
-        "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)
-    ).fetchone()[0]
-    if juz:
-        raise NieprawidloweDaneError(
-            f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
-            kod="place.nkup",
-        )
     return listy, termin, nalezne
 
 
@@ -8566,14 +8572,15 @@ def ujmij_nkup_skladek_spolki(
     kontekst: Kontekst,
     okres: str,
     dzisiaj: date,
-) -> int:
-    """Różnica podatkowa nkup spółki za składki płatnika z DRA `okres`, których nie
+) -> tuple[int, ...]:
+    """Różnice podatkowe nkup spółki za składki płatnika z DRA `okres`, których nie
     opłacono w terminie. Kwota: składki płatnika z list (E_p, R_p, W, FP+FS, FGŚP).
     Ujmuje się w dniu ostatnim miesiąca należności, w okresie obrotowym tego dnia
     (`PODSTAWA_NKUP_SKLADEK`). Warunki i odmowy: `_sprawdz_warunki_nkup_dra`.
 
     Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
-    różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnicy."""
+    różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnic: jedna na miesiąc
+    należności, w kolejności miesięcy."""
     listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
     return _ujmij_nkup_skladek(
         cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
@@ -8608,29 +8615,64 @@ def _ujmij_nkup_skladek(
     listy: list[ListaPlac],
     termin: date,
     nalezne: Decimal,
-) -> int:
-    """Różnica nkup i wiązanie `nkup_dra` w JEDNEJ transakcji. Wspólne dla automatu i przywrócenia po usunięciu
-    wpłaty w terminie. Warunki sprawdza wołający (`_sprawdz_warunki_nkup_dra`). Zwraca id różnicy."""
-    kwota = _skladki_platnika_listy(conn, listy)
-    miesiac = listy[0].miesiac_naleznosci
-    okres_obrotowy, ostatni = _okres_nkup_listy(conn, listy)
-    opis = f"nkup: składki płatnika za {miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
+) -> tuple[int, ...]:
+    """Różnice nkup i wiązanie `nkup_dra` w JEDNEJ transakcji: po jednej różnicy na miesiąc należności listy DRA. Wspólne
+    dla automatu i przywrócenia po usunięciu wpłaty w terminie. Warunki sprawdza wołający (`_sprawdz_warunki_nkup_dra`).
+    Zamknięty okres odmawia przed pierwszym zapisem (`_plan_nkupu_dra`). Zwraca id różnic w kolejności miesięcy."""
+    plan = _plan_nkupu_dra(conn, listy)
+    ids: list[int] = []
     with transakcja(conn):
-        roznica_id = uslugi_cit.zapisz_roznice(
-            conn,
-            kontekst=kontekst,
-            okres_id=okres_obrotowy.id,
-            data_ujecia=ostatni,
-            rodzaj="nkup",
-            kwota=kwota,
-            opis=opis,
-            podstawa_prawna=PODSTAWA_NKUP_SKLADEK,
-        )
-        conn.execute(
-            "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres)
-        )
+        _sprawdz_nkup_nieujety(conn, okres)
+        for nkup in plan:
+            opis = f"nkup: składki płatnika za {nkup.miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
+            roznica_id = uslugi_cit.zapisz_roznice(
+                conn,
+                kontekst=kontekst,
+                okres_id=nkup.okres.id,
+                data_ujecia=nkup.dzien,
+                rodzaj="nkup",
+                kwota=nkup.kwota,
+                opis=opis,
+                podstawa_prawna=PODSTAWA_NKUP_SKLADEK,
+            )
+            conn.execute("INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres))
+            ids.append(roznica_id)
         _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=okres, nalezne=nalezne)
-    return roznica_id
+    return tuple(ids)
+
+
+@dataclass(frozen=True)
+class _NkupMiesiaca:
+    """Nkup za jeden miesiąc należności listy DRA: składki płatnika tego miesiąca i dzień ujęcia w jego okresie."""
+
+    miesiac: str
+    okres: ksiegi_model.OkresObrotowy
+    dzien: date
+    kwota: Decimal
+
+
+def _plan_nkupu_dra(conn: sqlite3.Connection, listy: list[ListaPlac]) -> list[_NkupMiesiaca]:
+    """Nkup DRA rozbity na miesiące należności, rosnąco. Okres zamknięty albo bez okresu to odmowa, zanim cokolwiek
+    się zapisze."""
+    grupy: dict[str, list[ListaPlac]] = {}
+    for lista in listy:
+        grupy.setdefault(lista.miesiac_naleznosci, []).append(lista)
+    plan: list[_NkupMiesiaca] = []
+    for miesiac in sorted(grupy):
+        grupa = grupy[miesiac]
+        okres_obrotowy, dzien = _okres_nkup_listy(conn, grupa)
+        plan.append(_NkupMiesiaca(miesiac, okres_obrotowy, dzien, _skladki_platnika_listy(conn, grupa)))
+    return plan
+
+
+def _sprawdz_nkup_nieujety(conn: sqlite3.Connection, okres: str) -> None:
+    """Ponowne ujęcie nkup za tę DRA to odmowa, nie duplikat. Wołający ma transakcję zapisu, więc sprawdzenie i wpis
+    nie przeplatają się z drugim zapisem."""
+    if conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]:
+        raise NieprawidloweDaneError(
+            f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
+            kod="place.nkup",
+        )
 
 
 def przywroc_nkup_po_usunieciu_wplaty(
@@ -8667,24 +8709,28 @@ def przywroc_nkup_po_usunieciu_wplaty(
         return None
     try:
         listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
-        kwota = _skladki_platnika_listy(conn, listy)
-        okres_obrotowy, _ = _okres_nkup_listy(conn, listy)
+        plan = _plan_nkupu_dra(conn, listy)
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
-    rok = okres_obrotowy.data_od.year
-    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    kwota = sum((nkup.kwota for nkup in plan), Decimal("0"))
+    cit8_lata = [
+        nkup.okres.data_od.year
+        for nkup in plan
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(nkup.okres.data_od.year))
+    ]
     try:
         with transakcja(conn):
-            roznica_id = _ujmij_nkup_skladek(
+            roznice_ids = _ujmij_nkup_skladek(
                 cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
             )
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
+    numery = ", ".join(str(roznica_id) for roznica_id in roznice_ids)
     zdanie = (
-        f"Nkup nr {roznica_id} za DRA {okres} ujęty po usunięciu wpłaty #{wplata.id}: składki "
+        f"Nkup nr {numery} za DRA {okres} ujęty po usunięciu wpłaty #{wplata.id}: składki "
         f"{formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}."
     )
-    if cit8:
+    for rok in cit8_lata:
         zdanie += f" Za {rok} złożono CIT-8, więc potrzebna jest korekta CIT-8 za {rok} poza programem."
     return zdanie
 
@@ -8729,6 +8775,7 @@ def dodaj_nkup_reczny(
             kod="place.nkup",
         )
     with transakcja(conn):
+        _sprawdz_nkup_nieujety(conn, dra)
         roznica_id = uslugi_cit.zapisz_roznice(
             conn,
             kontekst=kontekst,

@@ -25,24 +25,24 @@ from eliczydlo.zlozenia import model as zlozenia_model
 def cofnij_przy_usunieciu_wplaty(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, wplata: podatki_wplaty.Wplata
 ) -> None:
-    """Zdejmuje odwrócenie nkup DRA `wplata.okres`, gdy usunięcie `wplata` je wywołuje.
+    """Zdejmuje odwrócenia nkup DRA `wplata.okres` (po jednym na każdy miesiąc należności), gdy usunięcie `wplata`
+    je wywołuje.
 
-    Wołający ma otwartą transakcję i usuwa wpłatę zaraz po tym. Każda odmowa przychodzi przed
-    jakimkolwiek zapisem. Gdy wpłaty do dnia odwrócenia domykają należne, nic nie robi.
+    Wołający ma otwartą transakcję i usuwa wpłatę zaraz po tym. Wszystkie odmowy przychodzą przed pierwszym DELETE:
+    najpierw sprawdza się każde odwrócenie, dopiero potem zdejmuje. Odwrócenie, którego wpłaty do dnia odwrócenia
+    nadal domykają należne, zostaje, bo wpłata go nie wywołała.
     """
     if wplata.rodzaj != podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
         return
-    odwrocenie = conn.execute(
+    odwrocenia = conn.execute(
         "SELECT o.roznica_id, r.data_ujecia, r.okres_id FROM odwrocenie_nkup AS o "
         "JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id "
         "JOIN roznica_podatkowa AS r ON r.id = o.roznica_id "
-        "WHERE n.dra_okres = ?",
+        "WHERE n.dra_okres = ? ORDER BY o.roznica_id",
         (wplata.okres,),
-    ).fetchone()
-    if odwrocenie is None:
+    ).fetchall()
+    if not odwrocenia:
         return
-    roznica_id, data_ujecia_tekst, okres_id = odwrocenie
-    data_ujecia = date.fromisoformat(str(data_ujecia_tekst))
     inne = [
         (int(id_), Decimal(str(kwota)), date.fromisoformat(str(data)))
         for id_, kwota, data in conn.execute(
@@ -50,9 +50,38 @@ def cofnij_przy_usunieciu_wplaty(
             (wplata.rodzaj, wplata.okres, wplata.id),
         ).fetchall()
     ]
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, wplata.okres, data_ujecia)
-    if sum((kwota for _, kwota, data in inne if data <= data_ujecia), Decimal("0")) >= nalezne:
-        return
+    do_zdjecia: list[int] = []
+    for roznica_id, data_ujecia_tekst, okres_id in odwrocenia:
+        data_ujecia = date.fromisoformat(str(data_ujecia_tekst))
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, wplata.okres, data_ujecia)
+        if sum((kwota for _, kwota, data in inne if data <= data_ujecia), Decimal("0")) >= nalezne:
+            continue
+        _sprawdz_zdjecie_odwrocenia(
+            conn,
+            wplata=wplata,
+            inne=inne,
+            roznica_id=roznica_id,
+            data_ujecia=data_ujecia,
+            okres_id=okres_id,
+            nalezne=nalezne,
+        )
+        do_zdjecia.append(roznica_id)
+    for roznica_id in do_zdjecia:
+        conn.execute("DELETE FROM odwrocenie_nkup WHERE roznica_id = ?", (roznica_id,))
+        podatki_cit.usun_roznice(conn, roznica_id)
+
+
+def _sprawdz_zdjecie_odwrocenia(
+    conn: sqlite3.Connection,
+    *,
+    wplata: podatki_wplaty.Wplata,
+    inne: list[tuple[int, Decimal, date]],
+    roznica_id: int,
+    data_ujecia: date,
+    okres_id: int,
+    nalezne: Decimal,
+) -> None:
+    """Odmawia, gdy odwrócenia `roznica_id` nie wolno zdjąć. Nic nie zapisuje."""
     opis = f"korekta #{roznica_id} z {data_ujecia:%d.%m.%Y}"
     okres_korekty = ksiegi_model.okres_po_id(conn, okres_id)
     # Korekta za rok, za który złożono CIT-8, weszła do zeznania, nawet gdy księgi tego okresu
@@ -79,5 +108,3 @@ def cofnij_przy_usunieciu_wplaty(
             f"nr {roznica_id} nie usuwa się ręcznie, bo to usunięcie wpłaty zdejmuje ją razem z nkup.",
             kod="podatki.wplata_odwrocenie_nkup_pozniejsze",
         )
-    conn.execute("DELETE FROM odwrocenie_nkup WHERE roznica_id = ?", (roznica_id,))
-    podatki_cit.usun_roznice(conn, roznica_id)

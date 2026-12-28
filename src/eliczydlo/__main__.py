@@ -19224,7 +19224,7 @@ def _polecenie_place_nkup(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        roznica_id = uslugi_place.ujmij_nkup_skladek_spolki(
+        roznice_ids = uslugi_place.ujmij_nkup_skladek_spolki(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place nkup"),
@@ -19236,7 +19236,8 @@ def _polecenie_place_nkup(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Ujęto nkup składek płatnika za DRA {args.okres} (różnica nr {roznica_id}).")
+    numery = ", ".join(str(roznica_id) for roznica_id in roznice_ids)
+    print(f"Ujęto nkup składek płatnika za DRA {args.okres} (różnice nr {numery}).")
     return 0
 
 

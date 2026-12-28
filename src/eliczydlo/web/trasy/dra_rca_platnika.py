@@ -652,14 +652,15 @@ def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres:
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_roznicy = polecenia.ujmij_nkup_skladek_spolki(
+            id_roznic = polecenia.ujmij_nkup_skladek_spolki(
                 kon.cfg,
                 kon.conn,
                 okres=okres_napis,
                 dzisiaj=kon.teraz.date(),
                 kontekst=kon.kontekst(f"strona: nkup składek płatnika za {okres_napis}"),
             )
-            return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
+            numery = ", ".join(f"#{id_roznicy}" for id_roznicy in id_roznic)
+            return {"tekst": f"Nkup składek płatnika ujęty (różnice podatkowe {numery})."}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

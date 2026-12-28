@@ -901,7 +901,9 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._pole_plik_wplaty.clear()
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
-            self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
+            assert isinstance(wynik, tuple)
+            numery = ", ".join(f"#{id_roznicy}" for id_roznicy in wynik)
+            self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnice podatkowe {numery}).")
         elif pole == _POL_NIEOBECNOSCI:
             assert isinstance(wynik, tuple)
             self._pokaz_nieobecnosci(wynik)
