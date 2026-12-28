@@ -960,23 +960,29 @@ def test_miesiace_kwartalnych_zaliczek_wedlug_kwartalow_kalendarzowych() -> None
     )
 
 
-def test_data_ujecia_musi_lezec_w_okresie(spolka) -> None:
-    """Korekta z grudnia 2028 przypisana do okresu 2027 weszłaby do
-    dochodu roku, w którym się nie zdarzyła — a zaliczki liczone
-    narastająco „do miesiąca" po prostu by jej nie zobaczyły."""
+@pytest.mark.parametrize("data_ujecia", [date(2026, 12, 31), date(2028, 12, 1)])
+def test_data_ujecia_musi_lezec_w_okresie(spolka, data_ujecia) -> None:
+    """Korekta dzień przed okresem 2027 (31.12.2026) albo dzień po nim (1.12.2028) nie wchodzi do dochodu tego roku:
+    zaliczki liczone narastająco „do miesiąca” po prostu by jej nie zobaczyły. Wyzwalacz 0037 odrzucał ją dotąd
+    jako `sqlite3.IntegrityError`. Teraz program odmawia kodem `podatki.cit_roznica` z zakresem dat, bez nowego wiersza.
+    Zakres okresu 2027 to 01.01.2027–31.12.2027."""
     cfg, conn, okres_id, _ = spolka
-    with pytest.raises(sqlite3.IntegrityError):
+    przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
-            kontekst=kontekst_testowy("korekta z innego roku"),
+            kontekst=kontekst_testowy("korekta spoza okresu"),
             okres_id=okres_id,
-            data_ujecia=date(2028, 12, 1),
+            data_ujecia=data_ujecia,
             rodzaj="nkup",
             kwota=Decimal("100.00"),
             opis="Poza okresem",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
-    conn.rollback()
+    assert blad.value.kod == "podatki.cit_roznica"
+    assert "01.01.2027" in str(blad.value)
+    assert "31.12.2027" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == przed
 
 
 # ---------------------------------------------------------------------
