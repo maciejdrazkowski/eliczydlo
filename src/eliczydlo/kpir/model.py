@@ -14,7 +14,6 @@ węzłem grafu zależności dla obu.
 
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -944,16 +943,9 @@ def zaksieguj_fakture_zakupu(
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         # Korekta w walucie z fakturą pierwotną w programie: koszt idzie po kursie tej faktury, więc wiersz korekty niesie
-        # ten sam kurs (netto w złotych, kurs i tabela NBP) i kursy oryginału do VAT i różnic kursowych. Wartości sprzed
-        # zapisu idą do dziennika, żeby cofnięcie księgowania je przywróciło.
-        przed_ksiegowaniem: dict[str, str | None] | None = None
+        # ten sam kurs (netto w złotych, kurs i tabela NBP) i kursy oryginału do VAT i różnic kursowych.
         if kurs_oryginalu is not None and oryginal_kursu_id is not None:
-            przed_ksiegowaniem = {
-                "netto_pln": row["netto_pln"], "kurs_nbp": row["kurs_nbp"], "tabela_nbp": row["tabela_nbp"],
-            }
-            przed_ksiegowaniem.update(
-                rv_model.utrwal_kurs_oryginalu_korekty(conn, faktura_zakupu_id, oryginal_kursu_id)
-            )
+            rv_model.utrwal_kurs_oryginalu_korekty(conn, faktura_zakupu_id, oryginal_kursu_id)
             conn.execute(
                 "UPDATE faktura_zakupu SET netto_pln = ?, kurs_nbp = ?, tabela_nbp = ? WHERE id = ?",
                 (_fmt(kwota_netto), kurs_oryginalu[0], kurs_oryginalu[1], faktura_zakupu_id),
@@ -1019,8 +1011,6 @@ def zaksieguj_fakture_zakupu(
             conn,
             operacja="ksiegowanie_faktury_zakupu",
             encja="kpir_wpis",
-            encja_id=wpis_id,
-            dane_przed=przed_ksiegowaniem,
             dane_po={
                 "kpir_wpis_id": wpis_id,
                 "faktura_zakupu_id": faktura_zakupu_id,
@@ -1388,7 +1378,6 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
             ),
         )
         wpis_id = db.wymagany_lastrowid(cur)
-        _przywroc_przed_ksiegowaniem(conn, faktura_zakupu_id, int(pierwotny["id"]))
         dziennik.zapisz(
             conn,
             operacja="storno_zakupu_kpir",
@@ -1403,35 +1392,6 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
         )
     return wpis_id
 
-
-def _przywroc_przed_ksiegowaniem(conn: sqlite3.Connection, faktura_zakupu_id: int, wpis_id: int) -> None:
-    """Cofnięcie księgowania korekty w walucie przywraca wiersz faktury sprzed księgowania: netto w złotych, kurs
-    i tabelę NBP oraz kolumny kursu oryginału (migracja 0501). Wartości są w dzienniku przy księgowaniu wpisu `wpis_id`.
-    Zakup bez takiego wpisu, czyli bez korekty w walucie, zostaje bez zmian."""
-    wiersz = conn.execute(
-        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'ksiegowanie_faktury_zakupu' "
-        "AND encja = 'kpir_wpis' AND encja_id = ?",
-        (wpis_id,),
-    ).fetchone()
-    if wiersz is None or wiersz[0] is None:
-        return
-    przed: dict[str, str | None] = json.loads(wiersz[0])
-    kolumny = tuple(przed)
-    obecne = conn.execute(
-        f"SELECT {', '.join(kolumny)} FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-    ).fetchone()
-    conn.execute(
-        f"UPDATE faktura_zakupu SET {', '.join(f'{k} = ?' for k in kolumny)} WHERE id = ?",
-        (*(przed[k] for k in kolumny), faktura_zakupu_id),
-    )
-    dziennik.zapisz(
-        conn,
-        operacja="przywrocenie_kursu_korekty",
-        encja="faktura_zakupu",
-        encja_id=faktura_zakupu_id,
-        dane_przed=dict(zip(kolumny, obecne)),
-        dane_po=przed,
-    )
 
 
 def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
