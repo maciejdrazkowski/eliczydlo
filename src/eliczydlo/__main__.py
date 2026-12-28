@@ -1090,7 +1090,7 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."
@@ -5996,7 +5996,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."
@@ -6308,7 +6308,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print("Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, powtórz polecenie z --potwierdz-9a.")
         conn.close()
         return 1
@@ -17447,7 +17447,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."
