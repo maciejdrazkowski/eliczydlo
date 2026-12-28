@@ -7037,10 +7037,11 @@ def zatwierdz_liste_plac(
     do każdej pozycji kod tytułu z umowy w DNIU zatwierdzenia. Ponowne
     zatwierdzenie i edycja zatwierdzonej listy są odmową."""
     with operacja(conn, kontekst), transakcja(conn):
-        miesiac, okres_wyplaty = _zatwierdz_liste_plac_w_transakcji(
+        miesiac, okres_wyplaty, uwaga_kol15 = _zatwierdz_liste_plac_w_transakcji(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=dzisiaj
         )
-    return WynikZmiany(uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, miesiac, okres_wyplaty))
+    uwagi = uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, miesiac, okres_wyplaty)
+    return WynikZmiany(uwagi=uwagi if uwaga_kol15 is None else (*uwagi, uwaga_kol15))
 
 
 def _zatwierdz_liste_plac_w_transakcji(
@@ -7050,7 +7051,7 @@ def _zatwierdz_liste_plac_w_transakcji(
     kontekst: Kontekst,
     lista_id: int,
     dzisiaj: date | None,
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     """Odczyt, sprawdzenia i zatwierdzenie w jednej transakcji: równoległy zapis pozycji nie wejdzie między sprawdzeniem
     a zmianą statusu. Zwraca miesiąc należności i okres wypłaty, na których pracują pliki DRA."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
@@ -7214,7 +7215,8 @@ def _zatwierdz_liste_plac_w_transakcji(
                 "zatwierdzono": dnia.isoformat(),
             },
         )
-    return lista.miesiac_naleznosci, okres_wyplaty
+        uwaga_kol15 = _kol15_po_zatwierdzeniu(cfg, conn, okres=okres_wyplaty)
+    return lista.miesiac_naleznosci, okres_wyplaty, uwaga_kol15
 
 
 def ustaw_przekazanie_ppk_listy(
@@ -7680,6 +7682,91 @@ def _zaplacono_do_terminu(
     wplaty: list[tuple[Decimal, date, int | None]], termin: date
 ) -> Decimal:
     return sum((kwota for kwota, data, _ in wplaty if data <= termin), Decimal("0"))
+
+
+def _kol15_po_zatwierdzeniu(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str) -> str | None:
+    """Wpłata składek DRA `okres` zapisana przed zatwierdzeniem listy dostaje kol. 15 w tym zatwierdzeniu. Wcześniej
+    zatwierdzenie nie czytało wpłat i koszt ginął po cichu. Wywołanie jest w transakcji zatwierdzenia, po jego zapisie,
+    więc `naleznosc_dra` widzi już zatwierdzoną listę. Zwraca zdanie do uwag wyniku albo `None`, gdy nie ma wpłat do ujmowania.
+    Brak wpisu i odmowa to zdanie, a nie odmowa zatwierdzenia: lista zostaje zatwierdzona.
+    Domykająca wpłata to ta, po której suma wpłat posortowanych po dacie (a przy równych datach po id) osiąga należne."""
+    if cfg.forma_prawna != "jdg":
+        return None
+    wiersze = conn.execute(
+        "SELECT id, kwota, data_wplaty, kpir_wpis_id FROM wplata WHERE rodzaj = ? AND okres = ? "
+        "ORDER BY data_wplaty, id",
+        (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres),
+    ).fetchall()
+    if not wiersze or any(kpir is not None for _, _, _, kpir in wiersze):
+        return None
+    if any(
+        lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == STATUS_ROBOCZY
+        for lista in lista_plac.lista_list(conn)
+    ):
+        return None
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        return None
+    zaplacono = sum((Decimal(kwota) for _, kwota, _, _ in wiersze), Decimal("0"))
+    # Należność zależy od dnia liczenia, a dzień domknięcia od należnych: liczy się na dzień ostatniej wpłaty.
+    dzien_liczenia = max(date.fromisoformat(data) for _, _, data, _ in wiersze)
+    try:
+        nalezne = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzien_liczenia).kwota
+    except NieprawidloweDaneError as blad:
+        return f"Wpłaty DRA {okres} nie ujmuję w KPiR przy zatwierdzeniu: należności nie da się policzyć ({blad})."
+    domykajaca: tuple[int, date] | None = None
+    suma = Decimal("0")
+    for wplata_id, kwota, data, _ in wiersze:
+        suma += Decimal(kwota)
+        if suma >= nalezne:
+            domykajaca = (wplata_id, date.fromisoformat(data))
+            break
+    if domykajaca is None:
+        return (
+            f"Wpłaty DRA {okres} ({formatuj_kwote(zaplacono)} zł) nie pokrywają należnych "
+            f"{formatuj_kwote(nalezne)} zł: kol. 15 nie powstaje."
+        )
+    wplata_id, dzien = domykajaca
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    w_terminie = dzien <= termin
+    wplaty = [(Decimal(kwota), date.fromisoformat(data), kpir) for _, kwota, data, kpir in wiersze]
+    if not w_terminie and _zaplacono_do_terminu(wplaty, termin) > 0:
+        return (
+            f"Wpłaty DRA {okres} są w części do terminu {termin:%d.%m.%Y}, a program nie wie, która część składek "
+            "jest opłacona po terminie (art. 22 ust. 6bb zdanie drugie ustawy o PIT). Ujmowanie w KPiR to decyzja właściciela."
+        )
+    powod = powod_po_zakonczeniu(cfg, conn, dzien)
+    if powod is not None:
+        return f"Wpłaty DRA {okres} nie są ujmowane w KPiR: {powod}."
+    wpisy = _skladki_do_kpir(conn, listy, dzien.strftime("%Y-%m"), w_terminie=w_terminie)
+    if not wpisy:
+        return f"Wpłaty DRA {okres} nie mają składek płatnika do ujmowania w KPiR."
+    zamkniete = [m for m in wpisy if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, m)]
+    if zamkniete:
+        return (
+            f"Wpłaty DRA {okres} nie są ujmowane w KPiR: miesiąc {', '.join(zamkniete)} jest zamknięty, "
+            "wpis trzeba jąć ręcznie."
+        )
+    opis = (
+        f"Składki płatnika (DRA {okres}, wpłata {dzien:%d.%m.%Y})"
+        if w_terminie
+        else f"Składki płatnika (DRA {okres}, wpłata po terminie {dzien:%d.%m.%Y})"
+    )
+    kpir_id: int | None = None
+    for miesiac, kol15 in wpisy.items():
+        kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
+            conn,
+            rok=int(miesiac[:4]),
+            miesiac=miesiac,
+            data_zdarzenia=dzien,
+            numer_dowodu=f"DRA {okres}",
+            opis=opis,
+            kol15=kol15,
+            zrodlo_id=listy[0].id,
+        )
+    conn.execute("UPDATE wplata SET kpir_wpis_id = ? WHERE id = ?", (kpir_id, wplata_id))
+    kwoty = ", ".join(f"{m}: {formatuj_kwote(k)} zł" for m, k in wpisy.items())
+    return f"Wpłata DRA {okres} sprzed zatwierdzenia ujmowana w KPiR przy zatwierdzeniu (kol. 15 za {kwoty})."
 
 
 def _skladki_do_kpir(
