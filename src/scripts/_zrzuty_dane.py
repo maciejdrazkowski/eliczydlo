@@ -515,12 +515,14 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
         )
         conn.commit()
         if ksieguj:
+            # Zakup bez wskazanego rodzaju w scenie: pozostałe koszty (kolumna 15), jak w testach zakupu.
             uslugi_kpir.zaksieguj_zakup_i_eksportuj(
                 cfg,
                 conn,
                 id_zakupu,
                 kontekst=_kontekst_zasiewu(cfg, "faktura zakupu"),
                 miesiac=f"{dzien:%Y-%m}",
+                kolumna_kosztu="15",
             )
     # Faktury zakupu „pobrane z KSeF”: ślad pobrania w dzienniku zdarzeń,
     # inaczej pulpit ostrzegałby, że pobierania nigdy nie było.

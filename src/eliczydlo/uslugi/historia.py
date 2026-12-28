@@ -524,6 +524,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "wynagrodzenie_platnika_ujeto_recznie": "Ujęto wynagrodzenie płatnika ręcznie",
     "wyplata_wspolnika_usuniecie": "Usunięto wypłatę wspólnika",
     "wyposazenie_dodane": "Dodano wyposażenie",
+    "wyposazenie_zlikwidowane": "Zlikwidowano wyposażenie",
     "wyrownanie_macierzynskiego_zlozone": "Złożono wyrównanie macierzyńskiego",
     "wysylka_jpk_v7k": "Zapisano wysyłkę JPK_V7K",
     "wysylka_jpk_v7k.dopytanie": "Dopytano o wynik wysyłki JPK_V7K",
@@ -1250,7 +1251,17 @@ def dostepne_okresy(conn: sqlite3.Connection) -> tuple[str, ...]:
     """'RRRR-MM' każdego miesiąca czasu polskiego, w którym cokolwiek się zdarzyło —
     od najnowszego. Zawartość rozwijanej listy „Okres” bierze się ze STANU dziennika,
     nie z kalendarza: miesiąc bez zdarzeń nie ma czego pokazać i nie ma po co być do wyboru."""
-    okresy = {okres for ts in _kolumna(conn, "SELECT DISTINCT ts FROM dziennik_zdarzen") if (okres := _okres_lokalny(ts))}
+    # Przesunięcie Polski to pełne godziny, więc obcięcie znacznika do godziny
+    # (zachowując jego strefę) nie zmienia miesiąca w czasie polskim, a zwija
+    # tysiące wpisów z tej samej godziny do jednego klucza. Znacznik bez strefy
+    # daje klucz, którego `czas_w_polsce` nie przyjmuje, więc nadal odpada.
+    klucze = _kolumna(
+        conn,
+        "SELECT DISTINCT substr(ts,1,13) || ':00:00' || "
+        "CASE WHEN ts LIKE '%Z' THEN 'Z' ELSE substr(ts,-6) END "
+        "FROM dziennik_zdarzen",
+    )
+    okresy = {okres for klucz in klucze if (okres := _okres_lokalny(klucz))}
     return tuple(sorted(okresy, reverse=True))
 
 
