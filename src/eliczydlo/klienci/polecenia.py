@@ -3086,9 +3086,11 @@ def usun_regule_konta(
 
 
 def pobierz_reguly_konta(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[ksiegi_reguly_konta.RegulaKonta]:
-    """Odczyt — `uslugi.ksiegi.pobierz_reguly_konta`: zapisane reguły konta kosztu zakupu spółki."""
+    """Czysty odczyt reguł konta kosztu zakupu spółki (`uslugi.ksiegi.pobierz_reguly_konta`);
+    sygnatura jednolita z resztą wątku roboczego, więc `kontekst` jest tu nieużywany."""
+    del kontekst
     return uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
 
 
