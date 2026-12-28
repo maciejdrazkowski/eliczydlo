@@ -258,7 +258,9 @@ def test_wdt_bez_dowodu_bez_innych_pozycji_odmawia(cfg_i_baza):
     assert "FV/2026/1" in stan.wykluczone[0]
     assert "1000" in stan.wykluczone[0]
     assert stan.ostrzezenia == stan.wykluczone
-    assert uslugi_vat_ue.informacja_wymagana(conn, _OKRES) is True
+    # Jedyna pozycja miesiąca to WDT bez dowodu: informacja nie jest wymagana, bo nie ma czego wysłać. Brak dowodu
+    # przed terminem pokazuje skrzynka, a `generuj` nadal ostrzega o wykluczonej dostawie.
+    assert uslugi_vat_ue.informacja_wymagana(conn, _OKRES) is False
 
     with pytest.raises(VatUeError) as blad:
         uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
