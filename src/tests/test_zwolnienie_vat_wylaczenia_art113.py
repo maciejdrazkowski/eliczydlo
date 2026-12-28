@@ -443,3 +443,64 @@ def test_cli_czynny_z_wylaczeniem_zapisuje_kody(repo):
         assert podatki_profil.lista(conn)[0].wylaczenia_art113 == ("doradztwo", "uslugi_prawnicze")
     finally:
         conn.close()
+
+
+def _zbycie_auta_z_faktury(conn: sqlite3.Connection, faktura_id: int, data: str, netto: str) -> None:
+    """Zbycie środka zaksięgowane z faktury jak w programie: wpis KPiR z faktury i wyłączenie ze składki na tym wpisie."""
+    kpir_id = kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=data[:7],
+        data_zdarzenia=date.fromisoformat(data),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1234567890",
+        nazwa_kontrahenta="Klient sp. z o.o.",
+        opis=f"Faktura {faktura_id}",
+        kwota_netto=Decimal(netto),
+        nip_pracodawcow=[],
+        zrodlo_id=faktura_id,
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Samochód",
+        kst="741",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal(netto),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date.fromisoformat(data),
+        przyczyna="S",
+        dokument=f"Faktura {faktura_id}",
+        przychod_z_kpir_wpisu_id=kpir_id,
+    )
+
+
+def test_korekta_zerujaca_zbycie_auta_nie_obniza_zuzycia_limitu(conn):
+    # Ręcznie: sprzedaż 150 000,00 zł (FV/2026/1, 23 %) i zbycie auta 100 000,00 zł (FV/2026/2, jedna pozycja,
+    # zaksięgowane z faktury). Korekta FK/2026/1 zeruje fakturę zbycia (−100 000,00 zł). Zużycie limitu 2026 to
+    # 150 000,00 zł, bez zmian po korekcie. Bez poprawki korekta wchodzi jako −100 000,00 zł i zużycie spada do 50 000,00 zł.
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "150000.00", "34500.00"),), data="2026-03-10")
+    )
+    zbycie = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("23", "100000.00", "23000.00"),), data="2026-09-10"
+    )
+    rv.zasilanie_sprzedaz(conn, zbycie)
+    _zbycie_auta_z_faktury(conn, zbycie, "2026-09-10", "100000.00")
+    korekta = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FK/2026/1",
+        seria="FK",
+        koryguje_fakture_id=zbycie,
+        typ_korekty=1,
+        data="2026-09-15",
+        pozycje=(("23", "100000.00", "23000.00"), ("23", "0.00", "0.00")),
+    )
+    conn.execute("UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp = 1", (korekta,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, korekta)
+
+    assert zwolnienie_vat.sprzedaz_okresow(conn, tuple(f"2026-{m:02d}" for m in range(1, 13))) == Decimal("150000.00")

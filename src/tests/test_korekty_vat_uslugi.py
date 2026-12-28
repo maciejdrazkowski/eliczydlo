@@ -4196,3 +4196,51 @@ def test_k44_srodka_nabycia_bez_metody_wskazuje_kartoteke(conn):
 
     assert blad.value.kod == "korekty.brak_metody_jpk"
     assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def _zbycie_auta_z_faktury(conn, faktura_id: int, data: str, netto: str) -> None:
+    """Zbycie środka zaksięgowane z faktury jak w programie: wpis KPiR z faktury i wyłączenie ze składki na tym wpisie."""
+    kpir_id = kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=data[:7],
+        data_zdarzenia=date.fromisoformat(data),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1234567890",
+        nazwa_kontrahenta="Klient sp. z o.o.",
+        opis=f"Faktura {faktura_id}",
+        kwota_netto=Decimal(netto),
+        nip_pracodawcow=[],
+        zrodlo_id=faktura_id,
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Samochód",
+        kst="741",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal(netto),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date.fromisoformat(data),
+        przyczyna="S",
+        dokument=f"Faktura {faktura_id}",
+        przychod_z_kpir_wpisu_id=kpir_id,
+    )
+
+
+def test_zbycie_srodka_jedna_pozycja_nie_wchodzi_do_obrotu_proporcji(conn):
+    # Ręcznie: 2026 r. to 40 000,00 zł opodatkowane (23 %), 60 000,00 zł zwolnione (K_10) i 80 000,00 zł
+    # zbycia środka (faktura jednopozycyjna, zbycie zaksięgowane). Zbycie nie jest obrotem do proporcji,
+    # więc z prawem 40 000,00 zł, ogółem 100 000,00 zł, proporcja 2027 = 40 %.
+    # Bez poprawki zbycie wchodzi do obu sum: 120 000,00 / 180 000,00 = 66,67 %, zaokrąglone w górę do 67 %.
+    _sprzedaz_roku(conn, 2026, netto="40000.00", vat="9200.00", zwolnione="60000.00")
+    zbycie = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/3", pozycje=(("23", "80000.00", "18400.00"),), data="2026-08-10"
+    )
+    rv.zasilanie_sprzedaz(conn, zbycie)
+    _zbycie_auta_z_faktury(conn, zbycie, "2026-08-10", "80000.00")
+
+    assert korekty_vat.proporcja_roku(conn, 2027).proporcja == Decimal("0.4")
