@@ -6243,6 +6243,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
     if args.podglad:
@@ -6302,6 +6303,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     print(f"  P_62 (do przeniesienia): {wynik.dane.p_62_do_przeniesienia}")
     for uwaga in wynik.dane.uwagi_pozycji:
         print(f"Uwaga o pozycji: {uwaga}")
+    print(f"  SHA-256 pliku: {uslugi_jpk.skrot_wygenerowanego(conn, wynik.okres, rodzaj='JPK_V7M')}")
     conn.close()
     return 0
 
@@ -6654,8 +6656,16 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
     for uwaga in wynik.dane.uwagi_pliku:
         print(f"Uwaga o pozycji: {uwaga}")
+    print(f"  SHA-256 pliku: {uslugi_jpk.skrot_wygenerowanego(conn, wynik.okres, rodzaj='JPK_V7K')}")
     conn.close()
     return 0
+
+
+#: Odmowa wysyłki na produkcji bez skrótu pliku. Skrót drukują `jpk v7m` i `jpk v7k` po wygenerowaniu pliku.
+_ODMOWA_BEZ_SKROTU_PROD = (
+    "ODMOWA: wysyłka na produkcję wymaga --oczekiwany-sha256 z SHA-256 pliku, który sprawdziłeś. "
+    "Skrót drukuje `jpk v7m` albo `jpk v7k` po wygenerowaniu pliku. Nic nie wysłano."
+)
 
 
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
@@ -6685,6 +6695,10 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         return kod_odmowy
 
     srodowisko = args.srodowisko or cfg.jpk_srodowisko_domyslne
+    if srodowisko == "prod" and args.oczekiwany_sha256 is None:
+        print(_ODMOWA_BEZ_SKROTU_PROD)
+        conn.close()
+        return 1
     try:
         wynik = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg,
@@ -6693,6 +6707,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk wyślij"),
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except VatJpkError as e:
         if e.kod in kody_bramki:
@@ -6758,6 +6773,10 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             conn.close()
             return kod_odmowy
         srodowisko = args.srodowisko or uslugi_jpk.srodowisko_wysylki_jpk(cfg)
+        if srodowisko == "prod" and args.oczekiwany_sha256 is None:
+            print(_ODMOWA_BEZ_SKROTU_PROD)
+            conn.close()
+            return 1
         wynik = uslugi_jpk.wyslij_v7k_i_zapisz(
             cfg,
             conn,
@@ -6765,6 +6784,7 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk wyślij v7k"),
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except VatJpkError as e:
         if e.kod in (
@@ -10442,9 +10462,22 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     .dra_kedu`); import do ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.dra_kedu(cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta)
+        if args.podglad:
+            wynik = uslugi_zus.podglad_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+            )
+        else:
+            wynik = uslugi_zus.zapisz_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+                oczekiwany_sha256=args.oczekiwany_sha256,
+            )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -10453,7 +10486,7 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku(wynik))
+    print(uslugi_zus.opis_wyniku(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -10582,10 +10615,19 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
     ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_zus.dra_rca_kedu_platnika(
-            cfg, conn, args.okres, dzis=date.today(), stanowiska_fep_tekst=args.stanowiska_fep or ""
+            cfg,
+            conn,
+            args.okres,
+            dzis=date.today(),
+            stanowiska_fep_tekst=args.stanowiska_fep or "",
+            zapisz=not args.podglad,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -10595,7 +10637,7 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku_platnika(wynik))
+    print(uslugi_zus.opis_wyniku_platnika(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -24765,6 +24807,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_parser.add_argument(
+        "--oczekiwany-sha256",
+        dest="oczekiwany_sha256",
+        default=None,
+        metavar="SHA256",
+        help=(
+            "SHA-256 pliku, który sprawdziłeś (drukuje go `jpk v7m` albo `jpk v7k`). Na produkcji wymagany. "
+            "Gdy plik na dysku ma inny skrót, wysyłka się nie odbywa"
+        ),
+    )
     jpk_wyslij_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     jpk_wyslij_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -24834,6 +24886,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"
     )
     jpk_wyslij_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_v7k_parser.add_argument(
+        "--oczekiwany-sha256",
+        dest="oczekiwany_sha256",
+        default=None,
+        metavar="SHA256",
+        help=(
+            "SHA-256 pliku, który sprawdziłeś (drukuje go `jpk v7m` albo `jpk v7k`). Na produkcji wymagany. "
+            "Gdy plik na dysku ma inny skrót, wysyłka się nie odbywa"
+        ),
+    )
     jpk_wyslij_v7k_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     jpk_wyslij_v7k_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -26514,6 +26576,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="korekta złożonej DRA: plik z numerem o jeden wyższym (02, 03, ...); bez złożonej deklaracji odmowa",
     )
+    zus_dra_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje kwoty i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--stanowiska-fep",
+        metavar="N",
+        help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP (droga płatnika)",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
+    )
     zus_zgloszenie_parser = zus_sub.add_parser(
         "zgloszenie",
         help="zgłoszenie do ubezpieczeń ZUA albo ZZA z kartoteki jako plik KEDU 5.7; program nie wysyła",
@@ -26576,6 +26654,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stanowiska-fep",
         metavar="N",
         help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje sumy i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
     )
     zus_dra_rca_zlozenie_parser = zus_sub.add_parser(
         "dra-rca-kedu-zlozenie",

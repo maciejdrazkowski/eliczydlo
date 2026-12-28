@@ -888,6 +888,48 @@ def _skrot_pliku(xml_bytes: bytes) -> str:
     return hashlib.sha256(xml_bytes).hexdigest()
 
 
+def _wymagaj_potwierdzonego_pliku(
+    xml_bytes: bytes, oczekiwany_sha256: str | None, okres: str, *, z_podgladu: bool = False
+) -> None:
+    """Jedna odmowa dla wysyłki i zapisu z podglądu: plik na dysku ma skrót, który człowiek widział. Inny skrót
+    znaczy, że plik zmienił się po pokazaniu. Porównanie nie rozróżnia wielkości liter i pomija spacje na brzegach.
+    Odmowa stoi przed wierszem próby albo zapisu, więc nic nie wychodzi do urzędu ani nie zostaje na dysku.
+    `None` to wysyłka bez potwierdzenia skrótem (CLI bez `--oczekiwany-sha256`). `z_podgladu` wybiera komunikat
+    zapisu z podglądu."""
+    if oczekiwany_sha256 is None:
+        return
+    if _skrot_pliku(xml_bytes) == oczekiwany_sha256.strip().lower():
+        return
+    if z_podgladu:
+        raise VatJpkError(
+            f"Dane za {okres} zmieniły się od podglądu. Nic nie zapisano. Pokaż podgląd jeszcze raz.",
+            kod="jpk.podglad_nieaktualny",
+        )
+    raise VatJpkError(
+        f"Plik za {okres} zmienił się od potwierdzenia. Nic nie wysłano. "
+        "Sprawdź podgląd i potwierdź wysyłkę jeszcze raz.",
+        kod="jpk.inny_plik_niz_potwierdzony",
+    )
+
+
+def skrot_wygenerowanego(conn: sqlite3.Connection, okres: str, *, rodzaj: str) -> str:
+    """SHA-256 pliku wygenerowanego za `okres`: ten sam skrót, który wysyłka porówna z bajtami na dysku przed
+    wysłaniem. Brak pliku albo nieczytelny plik to odmowa z komunikatem, nie pusty skrót. `rodzaj` (JPK_V7M albo
+    JPK_V7K) wybiera tabelę deklaracji."""
+    tabela = _TABELA_DEKLARACJI_PO_RODZAJU[rodzaj]
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()
+    if wiersz is None:
+        raise VatJpkError(
+            f"Za okres {okres} nie ma wygenerowanego {rodzaj}. Najpierw zbuduj plik na ekranie VAT i JPK.",
+            kod="jpk.brak_wygenerowanego",
+        )
+    try:
+        return _skrot_pliku(Path(wiersz["sciezka_xml"]).read_bytes())
+    except OSError as blad:
+        raise _odmowa_braku_pliku(rodzaj, okres, wiersz["sciezka_xml"]) from blad
+
+
 def _wymagaj_nowego_pliku(
     conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
 ) -> None:
@@ -1051,6 +1093,7 @@ def wyslij_v7m_i_zapisz(
     srodowisko: str,
     tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikWysylkiIZapisu:
     """Wysyła do e-bramki JPK_VAT XML już wygenerowany przez `jpk.v7m
     .generuj` dla `okres` i zapisuje wynik (`jpk_v7m_wysylka`, UPO na
@@ -1169,6 +1212,7 @@ def wyslij_v7m_i_zapisz(
             # implementacja tej samej reguły.
             _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7M", okres)
             xml_bytes = sciezka_xml.read_bytes()
+            _wymagaj_potwierdzonego_pliku(xml_bytes, oczekiwany_sha256, okres)
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
             ).waliduj(xml_bytes)
@@ -1288,6 +1332,7 @@ def wyslij_v7k_i_zapisz(
     srodowisko: str,
     tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikWysylkiIZapisu:
     """Wysyła do e-bramki JPK_VAT plik JPK_V7K już wygenerowany przez
     `jpk.v7k.generuj` dla `okres` i zapisuje wynik (`jpk_v7k_wysylka`, UPO
@@ -1361,6 +1406,7 @@ def wyslij_v7k_i_zapisz(
             # wierszem próby, bo sesja urzędu nie powstała.
             _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7K", okres)
             xml_bytes = sciezka_xml.read_bytes()
+            _wymagaj_potwierdzonego_pliku(xml_bytes, oczekiwany_sha256, okres)
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"
             ).waliduj(xml_bytes)
@@ -1701,16 +1747,6 @@ def _tekst_uzasadnienia(uzasadnienie: str | None) -> str | None:
     return uzasadnienie.strip() or None
 
 
-def _wymagaj_zgodnosci_z_podgladem(bajty: bytes, oczekiwany_sha256: str, okres: str) -> None:
-    """Odmowa, gdy bajty z bieżących danych mają inny skrót niż pokazany podgląd. Wielkość liter w skrócie nie ma
-    znaczenia. Stoi przed zapisem pliku i wiersza, więc nic nie zostaje na dysku ani w bazie."""
-    if _skrot_pliku(bajty) != oczekiwany_sha256.strip().lower():
-        raise VatJpkError(
-            f"Dane za {okres} zmieniły się od podglądu. Nic nie zapisano. Pokaż podgląd jeszcze raz.",
-            kod="jpk.podglad_nieaktualny",
-        )
-
-
 def zapis_z_podgladu(
     data_wytworzenia: str | None, oczekiwany_sha256: str | None
 ) -> tuple[datetime | None, str | None]:
@@ -2021,7 +2057,7 @@ def generuj_v7m(
                 nadplata=_nadplata_v7m(conn, okres, dane),
                 uzasadnienie=uzasadnienie,
             )
-            _wymagaj_zgodnosci_z_podgladem(bajty, oczekiwany_sha256, okres)
+            _wymagaj_potwierdzonego_pliku(bajty, oczekiwany_sha256, okres, z_podgladu=True)
         return jpk_v7m.generuj(
             conn,
             cfg,
@@ -2083,7 +2119,7 @@ def generuj_v7k(
                 nadplata=_nadplata_v7k(conn, okres, dane),
                 uzasadnienie=uzasadnienie,
             )
-            _wymagaj_zgodnosci_z_podgladem(bajty, oczekiwany_sha256, okres)
+            _wymagaj_potwierdzonego_pliku(bajty, oczekiwany_sha256, okres, z_podgladu=True)
         return jpk_v7k.generuj(
             conn,
             cfg,

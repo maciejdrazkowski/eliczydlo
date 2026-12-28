@@ -361,6 +361,18 @@ def _widok(
                     ],
                 }
         if widok["wysylka_dotyczy"]:
+            # Formularz wysyłki niesie skrót pliku, który właściciel zobaczy; wysyłka odmówi, gdy plik się zmieni.
+            skrot, widok["odmowa_skrotu"] = odczyt_lub_odmowa(
+                lambda: polecenia.skrot_jpk_wygenerowanego(
+                    kon.cfg,
+                    kon.conn,
+                    okres,
+                    rodzaj="JPK_V7K" if widok["kwartalna"] else "JPK_V7M",
+                    kontekst=kontekst,
+                )
+            )
+            widok["skrot_pliku"] = skrot or ""
+            widok["skrot_pliku_krotki"] = (skrot or "")[:12]
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
             # Dane autoryzujące są tylko dla osoby fizycznej (`jpk.bramka.sprawdz_tryb_autoryzacji`): dla spółki
             # formularz wysyłki nie pojawia się, bo zlecenie zawsze padłoby w kolejce (C256#9).
@@ -1317,6 +1329,7 @@ def wyslij(
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
     tryb: str = Form("dane_autoryzujace"),
+    sha256: str = Form(""),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7M do kolejki workera (sieć nie wychodzi ze strony).
 
@@ -1337,13 +1350,22 @@ def wyslij(
         )
         if stan != "miesieczna":
             return fragment_zadania(request, None, blad=_blad_wysylki(stan, kon, napis), status=409)
+        if not sha256.strip():
+            raise HTTPException(
+                status_code=400, detail="Brak skrótu pliku. Odśwież ekran i potwierdź wysyłkę jeszcze raz."
+            )
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "jpk_wyslij_v7m",
-                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg), "tryb_autoryzacji": tryb},
+                {
+                    "okres": napis,
+                    "srodowisko": srodowisko_wysylki_jpk(kon.cfg),
+                    "tryb_autoryzacji": tryb,
+                    "oczekiwany_sha256": sha256.strip(),
+                },
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7M za {napis}"),
             )
         except KolejkaError as blad:
@@ -1446,6 +1468,7 @@ def wyslij_v7k(
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
     tryb: str = Form("dane_autoryzujace"),
+    sha256: str = Form(""),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7K do kolejki workera — kwartalny odpowiednik
     `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409), gdy metoda rozliczenia za okres
@@ -1460,13 +1483,22 @@ def wyslij_v7k(
         )
         if stan != "kwartalna":
             return fragment_zadania(request, None, blad=_blad_wysylki_v7k(stan, kon, napis), status=409)
+        if not sha256.strip():
+            raise HTTPException(
+                status_code=400, detail="Brak skrótu pliku. Odśwież ekran i potwierdź wysyłkę jeszcze raz."
+            )
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK_V7K {napis}")
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "jpk_wyslij_v7k",
-                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg), "tryb_autoryzacji": tryb},
+                {
+                    "okres": napis,
+                    "srodowisko": srodowisko_wysylki_jpk(kon.cfg),
+                    "tryb_autoryzacji": tryb,
+                    "oczekiwany_sha256": sha256.strip(),
+                },
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7K za {napis}"),
             )
         except KolejkaError as blad:
