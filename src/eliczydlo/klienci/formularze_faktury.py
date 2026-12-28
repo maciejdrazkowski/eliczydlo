@@ -715,6 +715,7 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
 _POLA_OPCJONALNE_FAKTURY = frozenset(
     {
         "faktura_do_paragonu",
+        "dostawa_srodka_trwalego",
         "zwolnienie_sme_kraj",
         "usluga_art19a_5pkt4",
         "usluga_art19a_ust3_4",
