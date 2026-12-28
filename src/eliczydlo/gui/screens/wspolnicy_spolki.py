@@ -208,6 +208,8 @@ class EkranWspolnicySpolki(QWidget):
     def showEvent(self, zdarzenie) -> None:  # noqa: N802 — nazwa Qt
         super().showEvent(zdarzenie)
         self.odswiez_liste()
+        if self._okres_do_odczytu:
+            self.odswiez_zaliczki()
 
     def odswiez_liste(self) -> None:
         self._zaslona.pokaz("Czytanie wspólników…")
@@ -220,11 +222,6 @@ class EkranWspolnicySpolki(QWidget):
             self.odswiez_zaliczki()
         else:
             self._okres_do_odczytu = True
-
-    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
-        super().showEvent(zdarzenie)
-        if self._okres_do_odczytu:
-            self.odswiez_zaliczki()
 
     def odswiez_zaliczki(self) -> None:
         self._okres_do_odczytu = False
