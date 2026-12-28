@@ -190,6 +190,13 @@ ZAPISY_OKNA = frozenset(
         "potwierdz_zerowa_sprzedaz_vat",
         "cofnij_zerowa_sprzedaz_vat",
         "uzupelnij_dowod_dekretu",
+        # Dopisane później: rozstrzygnięcie zapłaty poza MPP, decyzja o związku zakupu i koniec identyfikacji IOSS.
+        "zapisz_rozstrzygniecie_mpp",
+        "cofnij_rozstrzygniecie_mpp",
+        "ustaw_zwiazek_zakupu",
+        "cofnij_zwiazek_zakupu",
+        "zapisz_date_zakonczenia_ioss",
+        "cofnij_date_zakonczenia_ioss",
     }
 )
 
@@ -472,8 +479,8 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    # Złoty zbiór ma 138 zapisów: 137 z tabeli okna i sprawdzenie identyfikatorów zbiorczych po pobraniu.
-    assert len(ZAPISY_OKNA) == 138
+    # Złoty zbiór: 138 zapisów z tabeli okna i sprawdzenia identyfikatorów zbiorczych po pobraniu, plus 6 dopisanych później.
+    assert len(ZAPISY_OKNA) == 144
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
