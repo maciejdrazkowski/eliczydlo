@@ -11487,6 +11487,7 @@ def _wypisz_problem(p: object) -> None:
 
 def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
+    from eliczydlo.core import odczyt
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
     from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 
@@ -11495,7 +11496,11 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
         ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
-    stan, wysylki = uslugi_rozliczenie.stan_i_wysylki_miesiaca(cfg, conn, args.okres)
+    # Oba wywołania w jednym bloku odczytu: `stan_i_wysylki_miesiaca` bierze stan z pamięci bloku, więc kwoty VAT
+    # i PIT liczą się raz, a CLI pokazuje ten sam stan co okno Wysyłek.
+    with odczyt.jeden_odczyt(conn):
+        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, args.okres)
+        _stan, wysylki = uslugi_rozliczenie.stan_i_wysylki_miesiaca(cfg, conn, args.okres)
     blokujace_zamkniecie = [p for p in stan.problemy if p.blokuje_zamkniecie]
     blokujace_wysylke = [p for p in stan.problemy if p.blokuje_wysylke]
 
