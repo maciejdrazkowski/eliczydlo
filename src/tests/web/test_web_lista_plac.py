@@ -292,6 +292,31 @@ def test_zwykla_choroba_z_pustym_polem_podstawy_zapisuje_sie_bez_wymagania(
 
 
 @pokrywa_mutacje("zapisz_ewidencje_czasu_pracy_listy")
+def test_ewidencja_ponowny_zapis_po_innych_godzinach_zostawia_pierwsze(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Ewidencja w bazie zostaje z godzinami A, a wiersz jest jeden.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje B."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    umowa = _id_umowy(ustawienia)
+    for przepracowane in ("152,00", "150,00", "152,00"):
+        odp = klient.post(
+            f"{URL}/ewidencja",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": TOKEN + "e",
+                "lista_id": str(lista_id),
+                "umowa_id": str(umowa),
+                "godziny_przepracowane": przepracowane,
+                "godziny_wymiaru": "160,00",
+            },
+        )
+        assert odp.status_code == 200 and "Zapisano ewidencję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT godziny_przepracowane FROM ewidencja_czasu_pracy_listy") == [("152.00",)]
+
+
+@pokrywa_mutacje("zapisz_ewidencje_czasu_pracy_listy")
 def test_ewidencja_czasu_pracy_ze_strony_i_z_cli_to_ten_sam_wiersz(
     klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
@@ -887,6 +912,39 @@ def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto
         "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
         "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'",
     ) == [("0", "1000.00")]
+
+
+@pokrywa_mutacje("ustaw_autorskie_pozycji_listy_plac")
+def test_autorskie_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje kwota A.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje kwota B."""
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id)
+
+    for kwota in ("1000,00", "700,00", "1000,00"):
+        odp = klient.post(
+            f"{URL}/pozycja-autorskie",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa", "pozycja_id": str(pozycja_id), "kwota": kwota},
+        )
+        assert odp.status_code == 200 and "Wpisano brutto z praw autorskich" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("1000.00",)]
 
 
 @pokrywa_mutacje("ustaw_podstawe_chorobowej_pozycji")
