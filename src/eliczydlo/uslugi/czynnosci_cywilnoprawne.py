@@ -160,7 +160,7 @@ def zapisz(
     wartosc_grosze = int(kwota * 100)
     podatek = pcc.podatek_od_czynnosci(rodzaj, wartosc_grosze, data, pozyczkodawca)
 
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         kursor = conn.execute(
             "INSERT INTO czynnosc_cywilnoprawna (rodzaj, data, wartosc_grosze, pozyczkodawca) "
             "VALUES (?, ?, ?, ?)",
