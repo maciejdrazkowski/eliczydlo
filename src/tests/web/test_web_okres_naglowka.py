@@ -294,17 +294,20 @@ def test_ryczalt_po_zapisie_pokazuje_rok_okresu_nie_zegara(zegar_10_stycznia, kl
     assert "Ewidencja — 2027" not in odpowiedz.text
 
 
-def test_dokumenty_przy_odmowie_nie_pokazuja_czystego_wyniku(zegar_14_grudnia, klient, csrf_sesji):
-    """Miesiąc bez reguł: odczyt kroku 1 odmawia. Strona pokazuje odmowę, a nie „bez uwag” ani „nie znalazł nieprawidłowości”."""
-    odpowiedz = klient.get("/dokumenty?okres=2025-12")
-    assert odpowiedz.status_code < 500
-    # Musi być albo sekcja kroku 1 (odczyt się udał), albo komunikat odmowy. Pusta strona nie przechodzi cicho.
-    sekcja = 'id="naglowek-krok1"' in odpowiedz.text
-    odmowa = 'class="komunikat komunikat-uwaga"' in odpowiedz.text
-    assert sekcja or odmowa, "na dokumentach nie ma ani kroku 1, ani odmowy"
-    if odmowa and not sekcja:
-        assert "bez uwag" not in odpowiedz.text
-        assert "nie znalazł nieprawidłowości" not in odpowiedz.text
+def test_dokumenty_przy_odmowie_nie_pokazuja_czystego_wyniku(zegar_14_grudnia, klient, csrf_sesji, monkeypatch):
+    """Odczyt kroku 1 odmawia (wymuszone), a strona pokazuje tę odmowę, nie „bez uwag” ani „nie znalazł nieprawidłowości”.
+    Bez warunków: odmowa musi być w odpowiedzi, a czystego wyniku nie ma wcale."""
+    from eliczydlo.klienci import polecenia
+
+    def odmowa_testowa(*_args, **_kwargs):
+        raise ValueError("odmowa testowa")
+
+    monkeypatch.setattr(polecenia, "pobierz_stan_rozliczenia_miesiaca", odmowa_testowa)
+    odpowiedz = klient.get("/dokumenty?okres=2026-10")
+    assert odpowiedz.status_code == 200
+    assert "odmowa testowa" in odpowiedz.text
+    assert "bez uwag" not in odpowiedz.text
+    assert "nie znalazł nieprawidłowości" not in odpowiedz.text
 
 
 def test_zakladki_lat_importu_historii_niosa_miesiac_naglowka(zegar_14_grudnia, klient, csrf_sesji):
