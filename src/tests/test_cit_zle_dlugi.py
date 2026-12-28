@@ -224,7 +224,7 @@ def test_dzien_90_zwieksza_nkup_o_zobowiazanie_w_zeznaniu_za_rok(spolka) -> None
     cfg, conn, okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
 
-    roznica_id = uslugi_cit.ujmij_zly_dlug(
+    wynik = uslugi_cit.ujmij_zly_dlug(
         cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
@@ -242,7 +242,20 @@ def test_dzien_90_zwieksza_nkup_o_zobowiazanie_w_zeznaniu_za_rok(spolka) -> None
     zlany = conn.execute(
         "SELECT etap, roznica_id FROM zly_dlug_cit WHERE rozrachunek_id = ?", (rozrachunek_id,)
     ).fetchone()
-    assert (zlany[0], int(zlany[1])) == ("dzien_90", roznica_id)
+    assert (zlany[0], int(zlany[1])) == ("dzien_90", wynik.roznica_id)
+    assert wynik.pominiete_okresy == ()
+
+
+def test_komunikat_o_pominietych_okresach_odmienia_okres() -> None:
+    """Zdanie o wpłatach z zamkniętych okresów wymienia nazwy w polskim cudzysłowie. Teksty liczone ręcznie:
+    jeden okres to „okresu”, dwa okresy to „okresów”, a brak okresów to pusty napis."""
+    assert uslugi_cit.WynikUjecia(roznica_id=5, pominiete_okresy=()).komunikat_pominietych() == ""
+    assert uslugi_cit.WynikUjecia(roznica_id=5, pominiete_okresy=("2027",)).komunikat_pominietych() == (
+        "Wpłaty z okresu „2027” wymagają korekty zeznania poza programem."
+    )
+    assert uslugi_cit.WynikUjecia(roznica_id=5, pominiete_okresy=("2027", "2028")).komunikat_pominietych() == (
+        "Wpłaty z okresów „2027”, „2028” wymagają korekty zeznania poza programem."
+    )
 
 
 def test_zwiekszenie_dziala_na_zaliczke_dopiero_od_90_dnia(spolka) -> None:
@@ -781,7 +794,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
             faktura_zakupu_id=faktura_id,
         )
 
-    ostatni_id = uslugi_cit.ujmij_zly_dlug(
+    ostatni = uslugi_cit.ujmij_zly_dlug(
         cfg,
         conn,
         kontekst=kontekst_testowy("ulga po trzech częściach"),
@@ -796,7 +809,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
         ("koszt_podatkowy_spoza_ksiag", "2027-08-05", 33334),
         ("koszt_podatkowy_spoza_ksiag", "2027-09-05", 33333),
     ]
-    assert ostatni_id == int(conn.execute("SELECT MAX(id) FROM roznica_podatkowa").fetchone()[0])
+    assert ostatni.roznica_id == int(conn.execute("SELECT MAX(id) FROM roznica_podatkowa").fetchone()[0])
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
             cfg,
@@ -993,7 +1006,7 @@ def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
-    wpis_id = uslugi_cit.ujmij_zly_dlug(
+    wpis = uslugi_cit.ujmij_zly_dlug(
         cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
@@ -1014,7 +1027,7 @@ def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
         potwierdzam_warunki=True,
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usunięcie"), roznica_id=wpis_id)
+        uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usunięcie"), roznica_id=wpis.roznica_id)
     assert blad.value.kod == "cit.zly_dlug_usun_odwrocenie"
     assert len(_roznice(conn)) == 2
 
@@ -1313,7 +1326,7 @@ def test_wplata_w_zamknietym_roku_nie_blokuje_wplaty_w_otwartym(spolka) -> None:
         faktura_zakupu_id=faktura_id,
     )
 
-    uslugi_cit.ujmij_zly_dlug(
+    wynik = uslugi_cit.ujmij_zly_dlug(
         cfg,
         conn,
         kontekst=kontekst_testowy("ulga po drugiej wpłacie"),
@@ -1327,6 +1340,10 @@ def test_wplata_w_zamknietym_roku_nie_blokuje_wplaty_w_otwartym(spolka) -> None:
         ("nkup", "2027-06-29", 100000),
         ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 50000),
     ]
+    # Wpłata z 2027 wypada w zamkniętym okresie: nazwa idzie do wyniku, a ujęta jest tylko wpłata z 2028.
+    assert wynik.pominiete_okresy == ("2027",)
+    assert wynik.roznica_id == int(conn.execute("SELECT MAX(id) FROM roznica_podatkowa").fetchone()[0])
+    assert conn.execute("SELECT COUNT(*) FROM zly_dlug_cit WHERE etap = 'rozliczenie'").fetchone()[0] == 1
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(

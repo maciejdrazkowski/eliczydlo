@@ -18,6 +18,7 @@ from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi.cit import WynikUjecia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN
@@ -91,7 +92,7 @@ def test_odmowa_bez_kosztu_zwalnia_token_do_poprawki(
         wolania.append(koszt_tekst)
         if not koszt_tekst.strip():
             raise NieprawidloweDaneError("Podaj kwotę kosztową.", kod="cit.zly_dlug_koszt_nie_podano")
-        return 1
+        return WynikUjecia(roznica_id=1, pominiete_okresy=())
 
     monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rozrachunek": "7", "potwierdzam": "tak"}
@@ -272,7 +273,7 @@ def test_zla_data_zlozenia_to_odmowa_przed_zapisem_i_token_zostaje_otwarty(
 
     def szpieg(cfg, conn, *, kontekst, **kwargs):
         wolania.append(kwargs["zlozenie_zeznania"])
-        return 1
+        return WynikUjecia(roznica_id=1, pominiete_okresy=())
 
     monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rozrachunek": "7", "potwierdzam": "tak", "koszt": "1000,00"}
@@ -297,7 +298,7 @@ def test_korekta_odwrotna_z_dniem_zlozenia_przekazuje_date_do_uslugi(
 
     def szpieg(cfg, conn, *, kontekst, **kwargs):
         wolania.append(kwargs)
-        return 2
+        return WynikUjecia(roznica_id=2, pominiete_okresy=())
 
     monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
     odp = klient.post(
@@ -316,3 +317,32 @@ def test_korekta_odwrotna_z_dniem_zlozenia_przekazuje_date_do_uslugi(
         {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "", "zlozenie_zeznania": date(2027, 2, 15)}
     ]
     assert "Ujęto korektę z art. 18f CIT (różnica nr 2)." in odp.text
+
+
+@SPOLKA
+def test_pominiete_zamkniete_okresy_dopisuja_zdanie_na_stronie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Gdy część wpłat wypada w zamkniętym okresie, strona dopisuje do komunikatu zdanie z nazwą okresu.
+    Numer różnicy strona bierze z `roznica_id` wyniku usługi, a nie z samej liczby."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+
+    def szpieg(cfg, conn, *, kontekst, **kwargs):
+        return WynikUjecia(roznica_id=3, pominiete_okresy=("2027",))
+
+    monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
+    odp = klient.post(
+        "/cit/zle-dlugi/ujmij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "rozrachunek": "7",
+            "potwierdzam": "tak",
+            "koszt": "",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert (
+        "Ujęto korektę z art. 18f CIT (różnica nr 3). "
+        "Wpłaty z okresu „2027” wymagają korekty zeznania poza programem." in odp.text
+    )

@@ -52,6 +52,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.cit import WynikUjecia
 from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
 
 
@@ -1318,7 +1319,7 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
 
         def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
             wolania.append(kwargs)
-            return 58
+            return WynikUjecia(roznica_id=58, pominiete_okresy=())
 
         monkeypatch.setattr(polecenia, "ujmij_zly_dlug", _spy_adapter)
         ekran._pole_zle_dlugi.setText("3")
@@ -1362,7 +1363,7 @@ def test_ujecie_ulgi_odswieza_roznice_gdy_okres_wybrany(qtbot, dwa_podmioty_jdg_
         monkeypatch.setattr(ekran, "odswiez_roznice", lambda: odswiezenia.append("roznice"))
         monkeypatch.setattr(ekran, "odswiez_zle_dlugi", lambda: odswiezenia.append("zle_dlugi"))
 
-        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, 58)
+        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, WynikUjecia(roznica_id=58, pominiete_okresy=()))
 
         assert odswiezenia == ["roznice"]
     finally:
@@ -1383,7 +1384,7 @@ def test_ujecie_ulgi_bez_okresu_odswieza_tylko_karty_ulg(qtbot, dwa_podmioty_jdg
         monkeypatch.setattr(ekran, "odswiez_roznice", lambda: odswiezenia.append("roznice"))
         monkeypatch.setattr(ekran, "odswiez_zle_dlugi", lambda: odswiezenia.append("zle_dlugi"))
 
-        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, 58)
+        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, WynikUjecia(roznica_id=58, pominiete_okresy=()))
 
         assert odswiezenia == ["zle_dlugi"]
     finally:
