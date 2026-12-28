@@ -419,7 +419,9 @@ def test_post_faktury_z_429_nie_jest_ponawiany_i_konczy_sie_wyjatkiem_wysylki(
     atrapa = _Wysylka(_429("30"))
     with _klient(atrapa) as http:
         with pytest.raises(ksef_wyslij.KsefError, match=r"Wysyłka faktury odrzucona \(429\)"):
-            ksef_wyslij.wyslij_fakture(_BASE, sesja, b"<Faktura/>", client=http, conn=conn)
+            ksef_wyslij.wyslij_fakture(
+                _BASE, sesja, b"<Faktura/>", client=http, conn=conn, przed_wyslaniem=lambda session_ref: None
+            )
 
     assert atrapa.posty_faktury == 1
     assert zegar_i_sen == []
@@ -485,7 +487,9 @@ def test_wyslij_fakture_ponawia_429_na_kazdym_bezpiecznym_kroku(sesja, zegar_i_s
         raise AssertionError(f"Nieoczekiwane zapytanie: {request.method} {adres}")
 
     with _klient(handler) as http:
-        wynik = ksef_wyslij.wyslij_fakture(_BASE, sesja, b"<Faktura/>", client=http, conn=conn)
+        wynik = ksef_wyslij.wyslij_fakture(
+                _BASE, sesja, b"<Faktura/>", client=http, conn=conn, przed_wyslaniem=lambda session_ref: None
+            )
 
     assert posty_faktury == 1
     assert do_zablokowania == {}
