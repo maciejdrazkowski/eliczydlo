@@ -4243,3 +4243,117 @@ def test_korekta_przyjetego_srodka_nie_blokuje_zmiany_przeznaczenia(conn, tmp_pa
 
     assert isinstance(zmiana, int)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def _srodek_art90_z_korekta(conn, tmp_path, *, nr_ksef: str, nr_korekty: str, data_korekty: str) -> tuple[int, int]:
+    """Zakup 20 000 zł netto i 4 600 zł VAT z 04.06.2026, prawo częściowe 0,5 (art. 90), przyjęty w ewidencji za 22 300 zł
+    (20 000 + 4 600 x 0,5). Korekta KOR -5 000 zł netto i -1 150 zł VAT z prawem 0,5, z podaną datą. Proporcja roku 2026
+    to 0,6 (60 000 zł z prawem, 40 000 zł zwolnione). Zwraca (zakup, korekta)."""
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2026/1", (("23", "60000.00", "13800.00"),), "2026-06-10"),
+        ("FV/2026/2", (("zw", "40000.00", "0.00"),), "2026-07-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef=nr_ksef, netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, zakup, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("22300.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef=nr_korekty, netto="-5000.00", vat="-1150.00", data=data_korekty, przyjecie_ksef=data_korekty
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, nr_korekty.lower(), nr_ksef), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(
+        conn, korekta, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    return zakup, korekta
+
+
+def test_k44_kandydaci_pomijaja_korekte_srodka_z_oryginalem_w_programie(conn, tmp_path):
+    """Korekta środka, której faktura pierwotna jest środkiem w programie, nie jest osobnym kandydatem K_44: jej kwoty
+    wchodzą do wartości i VAT oryginału. Korekta bez oryginału w programie zostaje kandydatem, bo inaczej jej VAT
+    zniknąłby z K_44 bez pozycji do wyjaśnień. Przed poprawką lista kandydatów nie miała żadnej korekty."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-N3", netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, zakup, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-N3", netto="-1000.00", vat="-230.00", data="2026-12-28", przyjecie_ksef="2026-12-28"
+    )
+    osierocona = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-N3-OBCA", netto="-500.00", vat="-115.00", data="2026-12-28", przyjecie_ksef="2026-12-28"
+    )
+    for kor, nr_oryginalu in ((korekta, "ZAK-N3"), (osierocona, "NIE-MA-W-PROGRAMIE")):
+        conn.execute(
+            "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+            (_xml_korekty_srodka(tmp_path, f"kor-n3-{kor}", nr_oryginalu), kor),
+        )
+        rv.zasilanie_zakup(
+            conn, kor, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+            srodek_trwaly=True,
+        )
+    conn.commit()
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
+    k44 = [w.faktura_zakupu_id for w in zakupy if "k_44" in w.kwoty]
+    assert korekta not in k44
+    assert osierocona in k44
+    assert zakup in k44
+
+
+def test_korekta_srodka_z_prawem_czesciowym_daje_jedna_pozycje_k44_69_zl(conn, tmp_path):
+    """Środek z prawem 0,5, korekta -5 000 zł i -1 150 zł VAT, proporcja roku 2027 względem roku 2026 to 0,6.
+    Wartość po korekcie 15 000 + 3 450 x 0,5 = 16 725 zł, więc okres korekty to 5 lat. Różnica za 2026:
+    (0,6 - 0,5) x 3 450 / 5 = 69,00 zł. K_44 za 2027-01 to jedna pozycja z tą kwotą, a korekta nie ma wyjaśnienia."""
+    zakup, korekta = _srodek_art90_z_korekta(
+        conn, tmp_path, nr_ksef="ZAK-N4", nr_korekty="KOR-N4", data_korekty="2026-12-28"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("69.00"))]
+    assert not any(p.faktura_id == korekta for p in korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+
+
+def test_k44_za_rok_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
+    """Ta sama konstrukcja co wyżej, ale korekta jest z lutego 2028. Ponowne wygenerowanie JPK za 2027-01 nie może jej
+    wliczać: wartość i VAT za K_44 tego roku to tylko zakup, bo korekta z 2028 jest po końcu 2027. VAT 4 600 zł, więc
+    (0,6 - 0,5) x 4 600 / 5 = 92,00 zł. Przed poprawką korekta z 2028 zmieniała K_44 na 69,00 zł."""
+    zakup, _ = _srodek_art90_z_korekta(
+        conn, tmp_path, nr_ksef="ZAK-N7", nr_korekty="KOR-N7", data_korekty="2028-02-10"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("92.00"))]
+
+
+def test_k44_z_korekta_srodka_bez_xml_odmawia(conn, tmp_path):
+    """Korekta środka bez pliku XML nie wie, do którego oryginału należy. Liczenie K_44 po cichu wracałoby do
+    wartości sprzed korekty, więc okres z K_44 odmawia (brak XML z KSeF, `faktury.zakup_bez_xml`)."""
+    _srodek_art90_z_korekta(conn, tmp_path, nr_ksef="ZAK-N7X", nr_korekty="KOR-N7X", data_korekty="2026-12-28")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE nr_ksef = ?", (str(tmp_path / "brak.xml"), "KOR-N7X")
+    )
+    conn.commit()
+
+    with pytest.raises(faktury_odtworz.ZakupXmlError):
+        korekty_vat.wiersze_okresu(conn, "2027-01")
