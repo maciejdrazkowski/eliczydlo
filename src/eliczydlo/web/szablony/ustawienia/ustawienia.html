@@ -12,7 +12,7 @@
       <span class="plakietka plakietka-ksef-{{ biezace }}">{{ biezace|upper }}</span>
     </div>
     <p>Środowisko tej sesji: <strong>{{ biezace|upper }}</strong></p>
-    <p class="przytlumiony">Wybór dotyczy tej sesji i tego podmiotu; nowe logowanie zaczyna od środowiska domyślnego z config.toml. Operacje wysyłane do KSeF (pobranie, wysyłka faktur i JPK) biorą środowisko z chwili zlecenia.</p>
+    <p class="przytlumiony">Wybór dotyczy tej sesji i tego podmiotu; nowe logowanie zaczyna od środowiska domyślnego z config.toml. Operacje wysyłane do KSeF (pobranie i wysyłka faktur) biorą środowisko z chwili zlecenia. JPK idzie na bramkę z sekcji [jpk] w config.toml, ten przełącznik jej nie zmienia.</p>
     {{ komunikat("uwaga", "Po przełączeniu na " ~ (docelowe|upper) ~ ": " ~ skutek) }}
     {% call formularz("/ustawienia/srodowisko-ksef", "wynik-srodowiska", token_srodowiska, "Zmień środowisko KSeF na " ~ (docelowe|upper)) %}
       <input type="hidden" name="nowe" value="{{ docelowe }}">
