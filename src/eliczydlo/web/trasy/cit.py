@@ -28,6 +28,7 @@ from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.formaty import opis_odmowy
+from eliczydlo.web.adres_okresu import dopisz_okres
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku, wykonaj_lub_409
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
@@ -273,6 +274,11 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     return widok, status
 
 
+def _okres_zapytania(request: Request) -> str:
+    """Miesiąc nagłówka z adresu formularza (`?okres=`), pusty gdy go nie ma."""
+    return request.query_params.get("okres", "")
+
+
 def _odpowiedz_zapisu(
     request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, okres_id: int | None = None
 ) -> Response:
@@ -288,7 +294,7 @@ def _odpowiedz_zapisu(
     if "blad" in wynik and stan == "wykonano":
         odpowiedz.status_code = 409
     if okres_id is not None and sukces:
-        odpowiedz.headers["HX-Redirect"] = f"/cit?okres_id={okres_id}"
+        odpowiedz.headers["HX-Redirect"] = dopisz_okres(f"/cit?okres_id={okres_id}", _okres_zapytania(request))
     return odpowiedz
 
 
