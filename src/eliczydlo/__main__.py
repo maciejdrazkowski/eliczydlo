@@ -13995,7 +13995,7 @@ def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+        zdanie = uslugi_kpir.oznacz_zakup_jako_nie_srodek(
             conn,
             kontekst=_kontekst(cfg, "kpir srodek-trwaly nie-srodek"),
             faktura_zakupu_id=args.faktura_id,
@@ -14005,10 +14005,7 @@ def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(
-        f"Zakup id={args.faktura_id} oznaczony jako nie-środek. Pozycja skrzynki zamknięta; "
-        "koszt w KPiR bez zmian."
-    )
+    print(f"Zakup id={args.faktura_id} oznaczony jako nie-środek. Pozycja skrzynki zamknięta; {zdanie}.")
     conn.close()
     return 0
 
@@ -14394,7 +14391,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
 
     srodek_nie = srodek_sub.add_parser(
         "nie-srodek",
-        help="zakup oznaczony jako środek był towarem: zamyka pozycję skrzynki, koszt w KPiR bez zmian",
+        help="zakup oznaczony jako środek był towarem: zamyka pozycję skrzynki; koszt w KPiR się nie zmienia, a gdy wynosi 0 zł, program go nie dopisze",
     )
     srodek_nie.add_argument("--faktura-id", type=int, required=True, metavar="ID")
     srodek_nie.add_argument(

@@ -409,13 +409,16 @@ def oznacz_zakup_jako_nie_srodek(
     kontekst: Kontekst,
     faktura_zakupu_id: int,
     uzasadnienie: str,
-) -> None:
+) -> str:
     """Decyzja „to był towar, nie środek trwały” dla zakupu z flagą środka.
 
     Zamyka pozycję skrzynki wpisem w dzienniku (`zakup_nie_srodek`), bo ten
     stan nie da się odtworzyć z tabel. Koszt w KPiR NIE zmienia się i nie
     może się zmienić: wpis jest zaksięgowany, a program nie ma przeksięgowania
-    (decyzja właściciela w NOTATKACH). Uzasadnienie jest obowiązkowe."""
+    (decyzja właściciela w NOTATKACH). Uzasadnienie jest obowiązkowe.
+
+    Zwraca jedno zdanie o koszcie dla okna, strony i CLI. Gdy wpis KPiR ma zerowe kolumny 12 do 15,
+    podaje kwotę zakupu, której program nie dopisze; w innym przypadku, że koszt bez zmian."""
     uzasadnienie = uzasadnienie.strip()
     if not uzasadnienie:
         raise NieprawidloweDaneError(
@@ -423,7 +426,8 @@ def oznacz_zakup_jako_nie_srodek(
             kod="kpir.brak_uzasadnienia",
         )
     wiersz = conn.execute(
-        "SELECT f.numer_faktury FROM faktura_zakupu f "
+        "SELECT f.numer_faktury, COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia "
+        "FROM faktura_zakupu f "
         "LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
         "WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1",
         (faktura_zakupu_id,),
@@ -441,6 +445,20 @@ def oznacz_zakup_jako_nie_srodek(
             "oznaczyć jako towar.",
             kod="kpir.faktura_juz_przypisana_srodkowi",
         )
+    zerowy_koszt = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?) "
+        "AND NOT EXISTS (SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? "
+        "AND (CAST(kol12_zakup_towarow AS REAL) <> 0 OR CAST(kol13_koszty_uboczne_zakupu AS REAL) <> 0 "
+        "OR CAST(kol14_wynagrodzenia AS REAL) <> 0 OR CAST(kol15_pozostale_wydatki AS REAL) <> 0))",
+        (faktura_zakupu_id, faktura_zakupu_id),
+    ).fetchone()[0]
+    if zerowy_koszt:
+        netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
+        proporcja = None if wiersz[2] is None else Decimal(wiersz[2])
+        koszt = netto + rv_model.vat_nieodliczony(vat, wiersz[1], proporcja)
+        zdanie = f"koszt tego zakupu ({formatuj_kwote(koszt)} zł) w KPiR wynosi 0 zł i program go nie dopisze"
+    else:
+        zdanie = "koszt w KPiR bez zmian"
     with operacja(conn, kontekst):
         with transakcja(conn):
             dziennik.zapisz(
@@ -454,6 +472,7 @@ def oznacz_zakup_jako_nie_srodek(
                     "koszt_w_kpir_bez_zmian": True,
                 },
             )
+    return zdanie
 
 
 def oznacz_zakup_jako_reprezentacje(

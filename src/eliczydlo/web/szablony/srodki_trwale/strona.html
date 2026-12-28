@@ -218,7 +218,7 @@
 {% if faktury %}
 <section aria-labelledby="naglowek-nie-srodek">
   <div class="karta-naglowek"><h2 id="naglowek-nie-srodek">Zakup oznaczony jako środek, a to towar</h2></div>
-  <p>Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR zostaje bez zmian.</p>
+  <p>Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR wynosi 0 zł i nie zostanie dopisany.</p>
   <form method="post" action="/srodki-trwale/nie-srodek">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_nie_srodek }}">

@@ -448,14 +448,14 @@ def nie_srodek(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.oznacz_zakup_jako_nie_srodek(
+            zdanie = polecenia.oznacz_zakup_jako_nie_srodek(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: zakup nie jest środkiem, faktura {faktura_id}"),
                 faktura_zakupu_id=faktura_id,
                 uzasadnienie=uzasadnienie,
             )
-            return {"tekst": "Zakup oznaczony jako towar. Pozycja skrzynki zamknięta; koszt w KPiR bez zmian."}
+            return {"tekst": f"Zakup oznaczony jako towar. Pozycja skrzynki zamknięta; {zdanie}."}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

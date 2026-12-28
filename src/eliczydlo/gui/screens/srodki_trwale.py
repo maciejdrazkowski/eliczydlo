@@ -226,7 +226,7 @@ class EkranSrodkiTrwale(QWidget):
         # Zakup z flagą środka, który był towarem: zamyka pozycję skrzynki.
         self._przycisk_nie_srodek = QPushButton("Zakup to towar, nie środek…")
         self._przycisk_nie_srodek.setToolTip(
-            "Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR zostaje bez zmian."
+            "Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR wynosi 0 zł i nie zostanie dopisany."
         )
         self._przycisk_odswiez = QPushButton("Odśwież")
 
@@ -420,7 +420,7 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.information(
                 self,
                 "Zakup oznaczony jako towar",
-                "Pozycja skrzynki zamknięta wpisem w dzienniku. Koszt w KPiR bez zmian.",
+                f"Pozycja skrzynki zamknięta wpisem w dzienniku; {wynik}.",
             )
             self.odswiez()
         elif id_polecenia == _POL_PRZYJMIJ:

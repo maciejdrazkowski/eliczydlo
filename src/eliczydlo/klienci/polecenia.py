@@ -3626,8 +3626,8 @@ def oznacz_zakup_jako_nie_srodek(
     kontekst: Kontekst,
     faktura_zakupu_id: int,
     uzasadnienie: str,
-) -> None:
-    uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+) -> str:
+    return uslugi_kpir.oznacz_zakup_jako_nie_srodek(
         conn,
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
