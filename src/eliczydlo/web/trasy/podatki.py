@@ -1179,6 +1179,21 @@ def odnotuj_dra_kedu(
 # operacji (powtórka nie zapisuje drugi raz); odczyt składki nie zapisuje niczego.
 
 
+def _odpowiedz_okresu_wspolnika(request: Request, wynik: dict[str, str], stan: str) -> Response:
+    """Odpowiedź karty okresów wspólnika. Zmiana z uwagą o korekcie DRA (`uwagi` w wyniku) zostaje na ekranie: bez
+    przeładowania (`HX-Refresh`) i z odsyłaczem „Odśwież widok”, bo przeładowanie zgubiłoby uwagę do przepisania.
+    Samo potwierdzenie zmiany przeładowuje widok."""
+    ma_uwagi = bool(wynik.get("uwagi"))
+    return odpowiedz_wyniku(
+        request,
+        "Wspólnik jednoosobowej spółki z o.o.",
+        wynik,
+        stan,
+        odswiez_widok=not ma_uwagi,
+        odswiez=EKRAN.sciezka if ma_uwagi else "",
+    )
+
+
 @router.post("/podatki/wspolnik/okres")
 def zapisz_okres_wspolnika_strona(
     request: Request,
@@ -1199,7 +1214,7 @@ def zapisz_okres_wspolnika_strona(
                 obowiazuje_do_tekst=obowiazuje_do.strip() or None,
                 potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": " ".join((f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy}).", *uwagi))}
+            return {"tekst": " ".join((f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy}).", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1209,7 +1224,7 @@ def zapisz_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/zamknij")
@@ -1230,7 +1245,7 @@ def zamknij_okres_wspolnika_strona(
                 obowiazuje_do_tekst=obowiazuje_do.strip(),
                 potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": " ".join((f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu}).", *uwagi))}
+            return {"tekst": " ".join((f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu}).", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1240,7 +1255,7 @@ def zamknij_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/tytul")
@@ -1335,7 +1350,7 @@ def popraw_okres_wspolnika_strona(
                 obowiazuje_do_tekst=wykreslenie,
                 potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": " ".join((f"Poprawiono okres wspólnika nr {id_okresu}.", *uwagi))}
+            return {"tekst": " ".join((f"Poprawiono okres wspólnika nr {id_okresu}.", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1345,7 +1360,7 @@ def popraw_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/usun")
@@ -1365,7 +1380,7 @@ def usun_okres_wspolnika_strona(
                 okres_id=okres_id,
                 potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": " ".join((f"Usunięto okres wspólnika nr {id_okresu}.", *uwagi))}
+            return {"tekst": " ".join((f"Usunięto okres wspólnika nr {id_okresu}.", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1375,7 +1390,7 @@ def usun_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/skladka")
