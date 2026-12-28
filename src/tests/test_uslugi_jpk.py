@@ -4022,3 +4022,22 @@ def test_brama_offline_nie_obiecuje_znacznika_bfk_i_podaje_droge_wyjscia(tmp_pat
     assert "FV/2026/66" in str(blad.value)
     assert "BFK" not in str(blad.value)
     assert "ksef rozstrzygnij-recznie" in str(blad.value)
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_droga_wysylki_udana_zapisuje_probe_i_wysylke(tmp_path, conn, kontekst, rodzaj):
+    """Wysyłka V7M i V7K do końca na bramce testowej: wynik przetworzony, wiersz próby zamknięty z numerem referencyjnym
+    i wiersz wysyłki. Przed poprawką funkcja wysyłki wołała bramkę z `zwrot_termin`, którego w niej nie było, więc
+    kończyła się NameError, zanim doszła do żądania."""
+    cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
+    _okres, tabela_proby, tabela_wysylki, _rodzaj_pliku = _DROGI_DOPYTANIA[rodzaj]
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        wynik = _wyslij_drogi(rodzaj, cfg, conn, kontekst, client, "test")
+
+    assert wynik.status == "przetworzone"
+    proby = _proby_rodzaju(conn, rodzaj)
+    assert len(proby) == 1
+    assert (proby[0]["numer_referencyjny"], proby[0]["zakonczono_ts"] is not None) == (_REF, True)
+    wysylki = conn.execute(f"SELECT status, numer_referencyjny FROM {tabela_wysylki}").fetchall()
+    assert [tuple(w) for w in wysylki] == [("przetworzone", _REF)]
