@@ -12,7 +12,8 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.podatki import pit37, wplaty
+from eliczydlo.place import pit11
+from eliczydlo.podatki import pit37, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as ub
 from eliczydlo.zlozenia import model as zlozenia_model
 
@@ -1309,6 +1310,25 @@ def test_wakacje_odmawiaja_przy_okresie_bez_pelnych_skladek(tmp_path, conn):
     assert ub.ulgi_okresu(conn, oid) == ()
 
 
+def test_odmowa_wakacji_wskazuje_usuniecie_okresu_a_nie_ulgi(tmp_path, conn):
+    """Uwaga z recenzji 17: przy okresie bez pełnych składek odmowa wakacji mówi o `okres-usun`. Nie ma tu ulgi do
+    usunięcia (wakacje się nie zapisały), więc wskazanie `ulga-usun` byłoby mylące. Ten sam przypadek co wyżej,
+    sprawdzony treścią komunikatu: w tekście jest `okres-usun`, nie ma `ulga-usun`."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", zakres_skladek=("zdrowotne",))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert "okres-usun" in str(blad.value)
+    assert "ulga-usun" not in str(blad.value)
+
+
 def test_wakacje_odmawiaja_przy_05_70_z_podstawa_bez_emerytalnej(tmp_path, conn):
     """Okres 05 70 00 z zapisaną podstawą 5652,00 i zakresem tylko zdrowotnym. Dla kodu preferencyjnego
     liczy się zakres z emerytalną, więc sama podstawa nie wystarcza: odmowa `podatki.ulga`, bez wiersza."""
@@ -1690,3 +1710,53 @@ def test_popraw_podstawe_etatu_bez_zmiany_nie_wymaga_potwierdzenia(tmp_path, con
         conn, okno_id=wynik.id, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
     )
     assert zapis.do_korekty == ()
+
+
+def test_zdublowany_pesel_nieaktywnej_osoby_wskazuje_przywrocenie_i_poprawe_nazwiska(tmp_path, conn):
+    """Uwaga z recenzji 16: drugi profil z PESEL-em nieaktywnej osoby odmawia i mówi, jak ją przywrócić i jak
+    poprawić nazwisko po przywróceniu. Rachunek: osoba nr `uid` (PESEL 12345678903 z helpera) dezaktywowana;
+    dodanie tym samym PESEL-em odmawia kodem `podatki.zdublowany_pesel`, a komunikat zawiera polecenia
+    `osoba-przywroc` i `osoba-popraw` z tym samym numerem."""
+    uid = _osoba(conn)
+    conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
+
+    with pytest.raises(PodatkiError) as blad:
+        _osoba(conn, imie="Anna", nazwisko="Nowak")
+
+    assert blad.value.kod == "podatki.zdublowany_pesel"
+    tekst = str(blad.value)
+    assert f"osoba-przywroc --ubezpieczony {uid}" in tekst
+    assert f"osoba-popraw --ubezpieczony {uid}" in tekst
+
+
+def test_popraw_nazwisko_zmienia_dane_pit11_a_przed_zwraca_stare(tmp_path, conn):
+    """Y14-17 test 1: osoba Jan Kowalski (PESEL 12345678903, fikcyjny z helpera) poprawiona na Nowak. Odczyt danych
+    PIT-11 (`pit11.dane_osoby`) daje Nowak i ten sam PESEL. Stan sprzed zmiany, który usługa wpisuje do dziennika
+    jako `dane_przed`, zwraca silnik: Kowalski. Rachunek: jeden wiersz, nazwisko zmienione, PESEL bez zmian."""
+    uid = _osoba(conn)
+
+    przed = ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="Jan", nazwisko="Nowak")
+
+    assert przed.nazwisko == "Kowalski"
+    assert pit11.dane_osoby(conn, uid) == ("Jan", "Nowak", "12345678903")
+
+
+def test_usun_podstawe_etatu_przywraca_pelne_skladki_za_wrzesien(tmp_path, conn):
+    """Y07-30 test 2: właściciel od 2026-01 bez końca, zakres pełny, podstawa 5652,00 zł, etat 4806,00 zł od 2026-01.
+    Za 2026-09 etat od minimum i zakres z chorobowym odmawia („nie są obowiązkowe”). Po usunięciu okna za wrzesień
+    liczą się pełne składki. Rachunek (podstawa 5652,00): emerytalna 19,52 % = 1103,27; rentowa 8 % = 452,16;
+    chorobowa 2,45 % = 138,474 → 138,47; wypadkowa 1,67 % = 94,3884 → 94,39."""
+    _wlasciciel_z_okresem(
+        conn, od=date(2026, 1, 1), do=None, zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00", podstawa_er_z_etatu="4806.00",
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    okno = conn.execute("SELECT id FROM podstawa_etatu").fetchone()[0]
+    ub.usun_podstawe_etatu(conn, okno_id=okno, potwierdzam_korekte_dra=True)
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+
+    assert (wynik.emerytalne, wynik.rentowe, wynik.chorobowe, wynik.wypadkowe) == (
+        Decimal("1103.27"), Decimal("452.16"), Decimal("138.47"), Decimal("94.39"),
+    )

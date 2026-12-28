@@ -1214,3 +1214,18 @@ def test_formularz_poprawy_osoby_widoczny_przy_samej_aktywnej_osobie(klient, kon
     strona = klient.get(URL).text
     assert 'action="/profile-ubezpieczeniowe/osoba-popraw"' in strona
     assert 'action="/profile-ubezpieczeniowe/osoba-przywroc"' not in strona
+
+
+def test_popraw_albo_usun_podstawe_etatu_jest_poza_sekcja_zamkniecia(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga z recenzji 13: „Popraw albo usuń podstawę z etatu” jest osobną sekcją, nie zagnieżdżoną w „Zamknij
+    podstawę z etatu”. Rachunek: sekcja poprawy zamyka się (`</details>`) przed nagłówkiem sekcji zamknięcia,
+    więc nie jest jej częścią. Przed zmianą poprawka siedziała w środku zamknięcia."""
+    _osoba(klient, csrf_sesji)
+    _podstawa(klient, csrf_sesji, _id_osoby(ustawienia))
+
+    strona = klient.get(URL).text
+
+    popraw = strona.index("<summary>Popraw albo usuń podstawę z etatu</summary>")
+    zamknij = strona.index("<summary>Zamknij podstawę z etatu</summary>")
+    assert popraw < zamknij
+    assert "</details>" in strona[popraw:zamknij]

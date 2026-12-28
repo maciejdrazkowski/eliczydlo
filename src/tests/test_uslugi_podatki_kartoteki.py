@@ -749,3 +749,28 @@ def test_historia_osoby_ma_poprawke_podstawy_z_etatu_z_ubezpieczony_id(tmp_path,
 
     historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba)
     assert "podstawa_etatu_poprawiona" in [w.operacja for w in historia]
+
+
+def test_usuniecie_okna_mowi_ktore_zamknieto_i_od_ktorego_miesiaca_brak_podstawy(tmp_path, conn, kontekst):
+    """Uwaga z recenzji 8: usunięcie okna wpisanego po otwartym oknie zostawia poprzednie zamknięte, a komunikat to
+    mówi. Rachunek: okno A od 2026-01 bez końca; okno B od 2026-07 bez końca zamyka A na 2026-06 (miesiąc przed
+    początkiem B). Usunięcie B: A zostaje zamknięte na 2026-06, a od 2026-07 nie ma podstawy z etatu. Brak wpłat,
+    więc nie ma korekty DRA."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("5000.00")
+    )
+    okno_b = conn.execute("SELECT id FROM podstawa_etatu WHERE miesiac_od = '2026-07'").fetchone()[0]
+
+    tekst = uslugi_podatki.usun_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, okno_id=okno_b, potwierdzam_korekte_dra=False
+    )
+
+    assert "Okno od 2026-01 zostaje zamknięte na 2026-06." in tekst
+    assert "Od 2026-07 nie ma podstawy z etatu." in tekst
