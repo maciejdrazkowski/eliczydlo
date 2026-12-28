@@ -44,7 +44,7 @@ from lxml import etree
 
 import eliczydlo
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BladProgramuError, KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -4702,7 +4702,10 @@ def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, 
     oznacz_podmiot(conn)
 
     def _brak_danych(conn_, miesiac, **_):
-        raise PodatkiError(f"Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela za {miesiac}.")
+        raise PodatkiError(
+            f"Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela za {miesiac}.",
+            kod="podatki.brak_okresu_ubezpieczenia",
+        )
 
     monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", _brak_danych)
     conn.close()
@@ -4722,8 +4725,8 @@ def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, 
             ),
             None,
         ),
-        # Błąd bez kodu nie jest odmową z powodem, której program mógłby kogoś poprawnie pouczyć, więc też przechodzi.
-        (PodatkiError("Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela."), None),
+        # Błąd bez kodu to nieznana odmowa: nie wolno go uznać za brak danych, więc wpis zostaje zatrzymany.
+        (PodatkiError("Nieznany błąd DRA bez kodu."), ""),
         # Brak listy płac (spółka bez osób) to brak danych o wypłatach: DRA płatnika nie jest wymagana, wpis przechodzi.
         (
             NieprawidloweDaneError("Nie ma zatwierdzonej listy płac z wypłatą w 2026-12.", kod="zus.dra_rca_brak_listy"),
@@ -4738,10 +4741,9 @@ def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, 
 )
 def test_reczny_wpis_rozroznia_brak_danych_od_odmowy_z_powodem(tmp_path, monkeypatch, kontekst, blad, kod_odmowy):
     """Ten sam ręczny wpis DRA za grudzień 2026, a błąd z `tryb_skladek_w_miesiacu` zmieniany tylko w jednym miejscu.
-    Brak danych (okres ubezpieczenia, lista płac, błąd bez kodu) nie blokuje odnotowania DRA, która już jest złożona.
-    Odmowa z kodem zostaje odmową z tym kodem. Na kodzie, który zgłasza każdy błąd spoza listy, trzy pierwsze
-    przypadki (braki danych) kończą się wyjątkiem z `odnotuj_zlozenie`, a ostatni (odmowa
-    `zus.dra_rca_wspolnik`) zostaje odmową z kodem. Ten sam wpis za grudzień 2026, zmienia się tylko błąd z `tryb_skladek_w_miesiacu`."""
+    Brak danych (okres ubezpieczenia, lista płac) nie blokuje odnotowania DRA, która już jest złożona. Odmowa z kodem
+    zostaje odmową z tym kodem. Błąd bez kodu to nieznana odmowa: zatrzymuje wpis z pustym kodem. Ten sam wpis za grudzień
+    2026, zmienia się tylko błąd z `tryb_skladek_w_miesiacu`."""
     plik_config, cfg, conn = _baza(tmp_path)
     oznacz_podmiot(conn)
 
@@ -4756,7 +4758,7 @@ def test_reczny_wpis_rozroznia_brak_danych_od_odmowy_z_powodem(tmp_path, monkeyp
                 "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'"
             ).fetchone()[0] == 1
         else:
-            with pytest.raises(NieprawidloweDaneError) as odmowa:
+            with pytest.raises(BladProgramuError) as odmowa:
                 polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst, **_reczny_wpis_zus_dra())
             assert odmowa.value.kod == kod_odmowy
             assert conn.execute(
