@@ -323,7 +323,7 @@ def test_nkup_skladek_spolki_1769_70_ujety_w_dniu_konca_miesiaca_naleznosci(spol
     """Składki płatnika (1228,80 + 540,90 = 1769,70) nieopłacone w terminie 15.01.2027 są
     nkup. Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT. Ujęcie: 30.11.2026, okres 2026."""
     cfg, conn = spolka_z_lista
-    roznica_id = uslugi_place.ujmij_nkup_skladek_spolki(
+    (roznica_id,) = uslugi_place.ujmij_nkup_skladek_spolki(
         cfg,
         conn,
         kontekst=kontekst_testowy("nkup"),
@@ -414,13 +414,15 @@ def _odwrocenia_nkup(conn) -> list[tuple]:
 
 
 def _ujmij_nkup_2026_12(cfg, conn):
-    return uslugi_place.ujmij_nkup_skladek_spolki(
+    """Jedna lista za 2026-12, więc jeden nkup: zwraca jego id różnicy."""
+    (roznica_id,) = uslugi_place.ujmij_nkup_skladek_spolki(
         cfg,
         conn,
         kontekst=kontekst_testowy("nkup"),
         okres="2026-12",
         dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
     )
+    return roznica_id
 
 
 def test_wplata_po_terminie_domykajaca_odwraca_nkup_w_dniu_wplaty(spolka_z_lista):
@@ -676,7 +678,7 @@ def test_dwa_nkup_w_roznych_miesiacach_wplata_odwraca_tylko_swoj(spolka_z_lista)
     cfg, conn = spolka_z_lista
     nkup_2026 = _ujmij_nkup_2026_12(cfg, conn)
     _druga_lista_trzy_osoby(cfg, conn)
-    nkup_2027 = uslugi_place.ujmij_nkup_skladek_spolki(
+    (nkup_2027,) = uslugi_place.ujmij_nkup_skladek_spolki(
         cfg,
         conn,
         kontekst=kontekst_testowy("nkup"),
@@ -2260,9 +2262,9 @@ def test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno(spolka):
     uslugi_place.ujmij_nkup_skladek_spolki(
         cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2027-01", dzisiaj=date(2027, 2, 16)
     )
-    assert conn.execute(
+    assert [tuple(w) for w in conn.execute(
         "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' ORDER BY data_ujecia"
-    ).fetchall() == [("2026-11-30", 122880), ("2026-12-31", 122880)]
+    ).fetchall()] == [("2026-11-30", 122880), ("2026-12-31", 122880)]
 
     _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-16", kwota_tekst="5034,74")
     okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
