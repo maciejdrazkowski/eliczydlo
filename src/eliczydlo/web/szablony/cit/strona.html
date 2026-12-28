@@ -99,7 +99,7 @@
     <div id="wynik-roznica" aria-live="polite"></div>
     {% if korekty_do_usuniecia %}
     <h3>Usunięcie korekty</h3>
-    <p class="przypis">Usunięcie zmienia dochód podatkowy okresu; korektę można dodać ponownie. Po zamknięciu okresu program odmawia.</p>
+    <p class="przypis">Usunięcie zmienia dochód podatkowy okresu; korektę można dodać ponownie. Po złożeniu CIT-8 za rok okresu program odmawia.</p>
     <form method="post" action="/cit/roznica/usun" hx-post="/cit/roznica/usun" hx-target="#wynik-roznica-usun">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_roznica_usun }}">
