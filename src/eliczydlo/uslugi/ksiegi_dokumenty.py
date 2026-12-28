@@ -2778,7 +2778,8 @@ def _dokoncz_korekte_spolki(
     data_wystawienia = _data(wiersz["data_wystawienia"])
     dane = _dane_z_xml_do_dekretu(conn, faktura_id)
     korygowana = _dane_z_xml_do_dekretu(conn, korygowana_id)
-    lp_zmienione = _lp_zmienione_z_xml(korygowana, dane)
+    # Korekta ZAL nie zmienia pozycji, więc wystawienie przekazuje `()`; tu odtwarzamy to samo.
+    lp_zmienione = () if seria == "ZAL" else _lp_zmienione_z_xml(korygowana, dane)
     numer_korygowanej = str(wiersz_korygowanej["numer"])
     with transakcja(conn):
         core_dziennik.zapisz_probe(
