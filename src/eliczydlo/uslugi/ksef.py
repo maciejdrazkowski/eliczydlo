@@ -51,7 +51,6 @@ from eliczydlo.uslugi.faktury import (
     OdswiezenieWizualizacji,
     nie_dokonczono_po_wysylce,
     odswiez_pdf_po_zatwierdzeniu,
-    odswiez_wizualizacje,
 )
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -115,6 +114,8 @@ def opis_ksiegi_po_doszlej(kpir: UzupelnienieKolumny3) -> str:
     Faktura jest w KSeF, ale bez wpisu w księdze sprawa wygląda na załatwioną, choć przychód
     i VAT nie są zapisane. CLI wypisuje to samo (`_wypisz_kolumne3`), więc okno i strona mają to
     samo. Zwraca pusty napis, gdy nie ma nic do powiedzenia."""
+    if kpir.blad is not None:
+        return f"UWAGA — kolumna 3 KPiR NIE uzupełniona: {kpir.blad}. Ponów dosyłkę, nadrobi ją."
     if kpir.blad_eksportu is not None:
         return kpir.blad_eksportu
     if kpir.brak_wpisu_kpir:
@@ -564,20 +565,10 @@ def rozstrzygnij_probe(
     faktura tam jest — domyka księgę tak samo jak udana dosyłka."""
     with operacja(conn, kontekst):
         wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=http)
-        return WynikRozstrzygnieciaProby(
-            rozstrzygniecie=wynik,
-            kpir=_uzupelnij_kolumne3(
-                cfg,
-                conn,
-                faktura_id=wynik.faktura_id,
-                nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
-            ),
-            wizualizacja=(
-                odswiez_wizualizacje(cfg, conn, wynik.faktura_id)
-                if wynik.wynik == "doszla"
-                else OdswiezenieWizualizacji()
-            ),
+        kpir, wizualizacja = _domknij_po_numerze_ksef(
+            cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None
         )
+        return WynikRozstrzygnieciaProby(rozstrzygniecie=wynik, kpir=kpir, wizualizacja=wizualizacja)
 
 
 def uzupelnij_nr_ksef_z_sesji(
@@ -673,20 +664,10 @@ def rozstrzygnij_probe_recznie(
             nr_ksef=nr_ksef,
             potwierdzono=potwierdzono,
         )
-        return WynikRozstrzygnieciaProby(
-            rozstrzygniecie=wynik,
-            kpir=_uzupelnij_kolumne3(
-                cfg,
-                conn,
-                faktura_id=wynik.faktura_id,
-                nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
-            ),
-            wizualizacja=(
-                odswiez_wizualizacje(cfg, conn, wynik.faktura_id)
-                if wynik.wynik == "doszla"
-                else OdswiezenieWizualizacji()
-            ),
+        kpir, wizualizacja = _domknij_po_numerze_ksef(
+            cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None
         )
+        return WynikRozstrzygnieciaProby(rozstrzygniecie=wynik, kpir=kpir, wizualizacja=wizualizacja)
 
 
 @dataclass(frozen=True)

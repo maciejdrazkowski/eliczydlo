@@ -8435,6 +8435,9 @@ def _wypisz_kolumne3(kpir, nr_ksef: str | None) -> None:
     się tym samym: faktura ma numer KSeF, więc księga też powinna."""
     if not nr_ksef:
         return
+    if kpir.blad:
+        print(f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {kpir.blad}. Ponów dosyłkę, nadrobi ją.")
+        return
     if kpir.brak_dekretu:
         print("  UWAGA: faktury nie ma w księgach (brak dekretu) — kolumna 3 NIE uzupełniona. "
               "Dokończ: faktury dokoncz-ksiegowanie.")

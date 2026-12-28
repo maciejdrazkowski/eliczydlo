@@ -162,6 +162,15 @@ def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
         # pokazywała „przyjęta”, a przychodu w KPiR nie było, jak CLI ostrzega.
         if _brak_w_ksiegach(wynik.get("kpir") or {}):
             linie.append(_DOKONCZ_KSIEGOWANIE)
+        # Błąd kolumny 3 albo eksportu po rozstrzygnięciu idzie na stronę jak w CLI, a nie znika w JSON.
+        kpir = wynik.get("kpir") or {}
+        if kpir.get("blad"):
+            linie.append(
+                f"NIE DOMKNIĘTO księgowania faktury {numer}: kolumna 3 KPiR NIE uzupełniona: "
+                f"{tekst(kpir.get('blad'))}. Ponowi się przy następnym biegu dosyłki."
+            )
+        elif kpir.get("blad_eksportu"):
+            linie.append(f"NIE DOMKNIĘTO eksportu KPiR faktury {numer}: {tekst(kpir.get('blad_eksportu'))}")
     elif r.get("wynik") == "nie_doszla":
         linie += [
             f"Faktury {numer} NIE MA w KSeF. {powod}",
