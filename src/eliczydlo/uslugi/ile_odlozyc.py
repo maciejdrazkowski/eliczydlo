@@ -61,6 +61,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_w_zakresie_dzialalnosci,
@@ -1052,6 +1053,9 @@ def zestawienie_roczne(
         if blad.kod not in _KODY_NIEZNANEJ_VAT:
             raise
         vat_nalezne = Skladnik.nieznana(str(blad))
+    # VAT-9M importu usług podatnika nieczynnego nie ma wiersza rejestru, więc jego należny VAT dolicza się tutaj.
+    vat_9m = uslugi_zakupy_zagraniczne.vat_9m_roku(conn, rok, do_m)
+    vat_nalezne = _zsumuj((vat_nalezne, Skladnik.kwota_z(sum((kwota for _, kwota, _ in vat_9m), Decimal("0")))))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok, do_miesiaca=f"{rok}-12"
     )
@@ -1141,6 +1145,12 @@ def zestawienie_roczne(
         "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku, "
         "bez odczytu mikrorachunku.",
     ]
+    for okres_9m, kwota_9m, termin_9m in vat_9m:
+        uwagi.append(
+            f"VAT-9M: import usług podatnika nieczynnego za {okres_9m} to {formatuj_kwote(kwota_9m)} zł VAT należnego, "
+            f"do wykazania w deklaracji VAT-9M do {termin_9m.isoformat()} (art. 99 ust. 9 ustawy o VAT). "
+            "Wliczony do należnego VAT, bo nie ma go w JPK_V7M."
+        )
     try:
         koniec = zakonczenie_przed_okresem(cfg, conn, do_miesiaca)
     except KpirError:

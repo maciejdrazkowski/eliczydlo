@@ -113,6 +113,26 @@ def _termin_vat_9m(dzien_obowiazku: date) -> date:
     return przesun_na_dzien_roboczy(ustawowy)
 
 
+def vat_9m_roku(conn: sqlite3.Connection, rok: int, do_m: int) -> tuple[tuple[str, Decimal, date], ...]:
+    """VAT należny z importu usług podatnika nieczynnego za miesiące `rok`-01..`do_m` (art. 99 ust. 9 ustawy o VAT):
+    `(okres, kwota, termin)` po jednej pozycji na miesiąc obowiązku, z sumą kwot zaksięgowanych faktur. Import z wierszem
+    rejestru VAT idzie do JPK_V7M, więc go pomijamy, a import bez VAT (usługa zwolniona u usługodawcy) nie ma kwoty."""
+    wiersze = conn.execute(
+        "SELECT f.data_obowiazku, f.podatek_import_pln FROM faktura_zakupu AS f "
+        "WHERE f.zrodlo = 'poza_ksef' AND COALESCE(f.art17_dostawa, 0) = 0 AND f.podatek_import_pln IS NOT NULL "
+        "AND f.status_ksiegowania = 'zaksiegowana' AND substr(f.data_obowiazku, 1, 7) BETWEEN ? AND ? "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_import_uslug i WHERE i.faktura_zakupu_id = f.id)",
+        (f"{rok:04d}-01", f"{rok:04d}-{do_m:02d}"),
+    ).fetchall()
+    kwoty: dict[str, Decimal] = {}
+    for wiersz in wiersze:
+        okres = str(wiersz[0])[:7]
+        kwoty[okres] = kwoty.get(okres, Decimal("0")) + Decimal(str(wiersz[1]))
+    return tuple(
+        (okres, kwota, _termin_vat_9m(date.fromisoformat(f"{okres}-01"))) for okres, kwota in sorted(kwoty.items())
+    )
+
+
 def _opis_vat(
     zakup: import_uslug.ZakupPozaKSeF, pola_jpk: str | None, podatek: Decimal | None, *, nieczynny: bool
 ) -> str:
