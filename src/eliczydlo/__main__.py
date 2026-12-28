@@ -11533,10 +11533,10 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
             print(f"      {krok.powod_blokady}")
     # Wysyłki z tego samego stanu co okno (krok 5): ten sam wynik `stan_i_wysylki_miesiaca`, bez drugiego liczenia.
     print("Wysyłki (krok 5):")
-    for pozycja in wysylki.pozycje:
-        print(f"  {pozycja.nazwa}: {'można wysłać' if pozycja.mozna_wyslac else 'nie można wysłać'}")
-        if not pozycja.mozna_wyslac and pozycja.powod_odmowy:
-            print(f"      {pozycja.powod_odmowy}")
+    for wysylka in wysylki.pozycje:
+        print(f"  {wysylka.nazwa}: {'można wysłać' if wysylka.mozna_wyslac else 'nie można wysłać'}")
+        if not wysylka.mozna_wyslac and wysylka.powod_odmowy:
+            print(f"      {wysylka.powod_odmowy}")
 
     # Kwoty kroku 4 liczone WYŁĄCZNIE wtedy, gdy krok 4 nie jest
     # zablokowany: powód blokady wypisał już pasek kroków wyżej, a
