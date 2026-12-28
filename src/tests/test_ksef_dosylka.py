@@ -1201,7 +1201,9 @@ def test_ostrzezenie_bezpieczenstwa_nie_ginie_gdy_pierwsza_faktura_partii_pomini
     monkeypatch.setattr(
         ksef_dosylka.ksef_auth,
         "uwierzytelnij",
-        lambda *a, **k: SimpleNamespace(ostrzezenia_bezpieczenstwa=("Hasło do .p12 zapisane jawnym tekstem.",)),
+        lambda *a, **k: SimpleNamespace(
+            ostrzezenia_bezpieczenstwa=("Hasło do .p12 zapisane jawnym tekstem.",), wygasa_wkrotce=lambda: False
+        ),
     )
     monkeypatch.setattr(
         ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjetyDosylka())
@@ -1246,4 +1248,45 @@ def test_pominieta_faktura_mowi_ze_nie_wyszla_i_ze_termin_biegnie(conn, cfg, mon
     powod = next(w.powod_pominiecia for w in wyniki if w.faktura_id == faktura)
     assert "nie została wysłana do KSeF" in powod
     assert "termin" in powod
+
+
+def test_dlugi_bieg_dosylki_odswieza_wygasly_token_przed_otwarciem_sesji(conn, cfg):
+    """Token z odpowiedzi na redeem jest już wygasły, więc pierwszy obieg pętli odświeża go przed otwarciem
+    sesji, a faktury idą na świeżym tokenie. Bez tego każda faktura partii idzie na przeterminowanym tokenie.
+
+    Ręcznie: redeem zwraca accessToken sprzed roku, refresh zwraca ważny za godzinę. Po odświeżeniu token jest
+    ważny, więc drugi obieg nie odświeża ponownie: jedno żądanie refresh, przed pierwszym POST /sessions/online,
+    a sesja otwiera się z nowym tokenem."""
+    pierwsza = _offline_w_srodowisku_test(conn, cfg)
+    druga = _offline_w_srodowisku_test(conn, cfg)
+    przeterminowany = (datetime.now(timezone.utc) - timedelta(days=365)).isoformat()
+    przyszly = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    zdarzenia: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/auth/token/redeem"):
+            return httpx.Response(
+                200,
+                json={
+                    "accessToken": {"token": "ACCESS", "validUntil": przeterminowany},
+                    "refreshToken": {"token": "REFRESH", "validUntil": przyszly},
+                },
+            )
+        if path.endswith("/auth/token/refresh"):
+            zdarzenia.append("refresh")
+            return httpx.Response(
+                200, json={"accessToken": {"token": "ODSWIEZONY", "validUntil": przyszly}}
+            )
+        if request.method == "POST" and path.endswith("/sessions/online"):
+            zdarzenia.append(f"sesja {request.headers['Authorization']}")
+        return _mock_handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert zdarzenia.count("refresh") == 1
+    assert zdarzenia[0] == "refresh"
+    assert zdarzenia[1] == "sesja Bearer ODSWIEZONY"
+    assert {w.faktura_id: w.status for w in wyniki} == {pierwsza: "przyjeta", druga: "przyjeta"}
 
