@@ -1022,7 +1022,14 @@ def _sprzedaz_przed_i_po_15_wrzesnia(conn: sqlite3.Connection) -> None:
     _sprzedaz(conn, "23", "20000.00", numer="FV/2026/3", data="2026-09-15")
 
 
-def _faktura_do_ostrzezenia(dzien: date, netto: str, tryb: str = "zwolniony_113") -> SimpleNamespace:
+def _faktura_do_ostrzezenia(
+    dzien: date,
+    netto: str,
+    tryb: str = "zwolniony_113",
+    *,
+    dostawa_srodka_trwalego: bool | None = None,
+    liczba_pozycji: int = 1,
+) -> SimpleNamespace:
     """Atrapa `DaneFaktury` dla ostrzeżeń i odmowy zw. Pola, które czyta `_dzien_obowiazku_faktury`,
     mają wartości prawdziwe dla zwykłej sprzedaży zw: krajowy nabywca z NIP (`rodzaj_id` "nip", jak domyślnie
     w `faktura_sprzedazy`), bez usługi z art. 19a ust. 5 pkt 4 i bez terminu płatności, tak jak domyślne wartości
@@ -1036,6 +1043,8 @@ def _faktura_do_ostrzezenia(dzien: date, netto: str, tryb: str = "zwolniony_113"
         usluga_art19a_5pkt4=False,
         termin_platnosci=None,
         netto=Decimal(netto),
+        dostawa_srodka_trwalego=dostawa_srodka_trwalego,
+        pozycje=tuple(range(liczba_pozycji)),
         # Owijacz sprawdza też zwolnienie SME (`uslugi.sme.zastosuj_zwolnienie`); bez SME faktura go nie ma.
         zwolnienie_sme_kraj=None,
     )
@@ -1605,3 +1614,28 @@ def test_wpis_kpir_bez_faktury_wlicza_sie_do_limitu_zwolnienia(conn, tmp_path: P
     assert dane.bez_faktury == Decimal("180000.00")
     assert dane.przekroczenie is not None
     assert dane.przekroczenie.data == date(2026, 6, 15)
+
+
+def test_dostawa_srodka_jedna_pozycja_nie_wchodzi_do_limitu_zw(conn, tmp_path: Path):
+    """Ręcznie: sprzedaż zw 230 000,00 zł (1.03). Zbycie własnego auta 30 000,00 zł, jedna pozycja, flaga dostawy
+    środka (art. 113 ust. 2 pkt 3). Po zbyciu suma nadal 230 000,00 zł <= 240 000,00 zł, więc odmowy nie ma.
+    Bez wyłączenia jednopozycyjnej dostawy z sumy wyszłoby 260 000,00 zł i odmowa."""
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
+    dane = _faktura_do_ostrzezenia(date(2026, 9, 5), "30000.00", dostawa_srodka_trwalego=True, liczba_pozycji=1)
+
+    assert zwolnienie_vat.odmowa_zw_po_przekroczeniu(_cfg(tmp_path), conn, dane) is None
+
+
+def test_dostawa_srodka_kilka_pozycji_odmawia_z_podpowiedzia(conn, tmp_path: Path):
+    """Ręcznie: 230 000,00 zł zw (1.03) plus dostawa środka za 30 000,00 zł z dwiema pozycjami (5.09). Faktura z kilkoma
+    pozycjami zostaje w sumie w całości, bo program nie zna kwoty samego składnika: 260 000,00 zł > 240 000,00 zł.
+    Odmowa mówi, że przyczyną są kilka pozycji, żeby użytkownik wiedział, co rozdzielić."""
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
+    dane = _faktura_do_ostrzezenia(date(2026, 9, 5), "30000.00", dostawa_srodka_trwalego=True, liczba_pozycji=2)
+
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(_cfg(tmp_path), conn, dane)
+
+    assert odmowa is not None
+    assert "kilkoma pozycjami" in odmowa
