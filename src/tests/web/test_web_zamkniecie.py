@@ -189,9 +189,10 @@ def test_zly_okres_albo_token_zamkniecia_to_400(klient, csrf_sesji):
     assert _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token="krotki").status_code == 400
     assert klient.post("/zamkniecie/zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN}).status_code == 400
 
-def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_nieodwracalnosci(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
-    """Furtka w torze KPiR zamyka miesiąc nieodwracalnie: strona nazywa ją „Zamknij mimo ostrzeżeń” i przed
-    przyciskiem podaje to samo ostrzeżenie co zwykłe zamknięcie. Podsumowanie z furtką jest prawdziwym odczytem
+def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_otwarciu_miesiaca(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Furtka w torze KPiR zamyka miesiąc: strona nazywa ją „Zamknij mimo ostrzeżeń” i przed przyciskiem podaje
+    to samo ostrzeżenie co zwykłe zamknięcie. Zdanie o pieczęci i o otwarciu miesiąca (uwaga 5) zastępuje dawne
+    “jest NIEODWRACALNE”, bo miesiąc da się otworzyć z powodem, dopóki rok nie jest zamknięty. Podsumowanie z furtką jest prawdziwym odczytem
     z podmienionymi polami blokad, bo miesiąc z duplikatem dokumentu buduje się w osobnym teście.
 
     MUTACJA-DOWOD: szablon z jednym napisem „Domknij mimo ostrzeżeń” i bez zdania o nieodwracalności czerwieni asercje."""
@@ -208,7 +209,8 @@ def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_nieodwracalnosci(klient, csrf_se
     tekst = tekst_strony(klient.get(f"/zamkniecie?okres={OKRES}"))
     assert "Zamknij mimo ostrzeżeń" in tekst
     assert "Domknij mimo ostrzeżeń" not in tekst
-    assert f"Zamknięcie miesiąca {OKRES} jest NIEODWRACALNE." in tekst
+    assert f"Zamknięcie miesiąca {OKRES} piecze księgę." in tekst
+    assert "Miesiąc otwiera się z powodem" in tekst
 
 
 def test_pobranie_artefaktu_oddaje_plik_z_adaptera_a_nie_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):

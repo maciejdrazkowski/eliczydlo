@@ -35,6 +35,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import st
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -726,7 +727,7 @@ def test_niezaksiegowane_raty_do_grudnia_odmawiaja_generowania(conn, cfg):
 def test_luka_w_zamknietym_miesiacu_daje_plik_z_ostrzezeniem(conn, cfg):
     """Remanent 2026 jest, więc rata za sierpień dałaby się zaksięgować, ale sierpień jest zamknięty: odpisu już
     nie wpiszemy. Plik powstaje bez niego, z ostrzeżeniem z miesiącem. Raty wrzesień–grudzień są zaksięgowane:
-    4 x 150,00 zł = 600,00 zł (G_14 i G_15 liczą tylko zaksięgowane odpisy)."""
+    4 x 150,00 zł = 600,00 zł (G_14 liczy tylko zaksięgowane odpisy, a G_15 dodatkowo odpisy sprzed programu)."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     srodek_id = _przyjmij_laptop(conn)
     _dopisz_odpisy(conn, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
@@ -739,7 +740,7 @@ def test_luka_w_zamknietym_miesiacu_daje_plik_z_ostrzezeniem(conn, cfg):
     assert "2026-08" in wynik.ostrzezenia[0]
     # Liczba to pary środek i miesiąc: tu jeden odpis, a G_14 i G_15 liczą (poprawnie) tylko zaksięgowane odpisy.
     assert wynik.ostrzezenia[0].startswith("Odpisów: 1, nie da się już zaksięgować")
-    assert "liczą tylko zaksięgowane odpisy" in wynik.ostrzezenia[0]
+    assert "G_14 liczy tylko zaksięgowane odpisy" in wynik.ostrzezenia[0]
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "600.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "600.00"
@@ -843,3 +844,36 @@ def test_plan_po_odpisach_przed_programem_bez_zaleglosci_w_G14_i_G15(conn, cfg):
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "3600.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "6600.00"
+
+
+def test_jpk_st_nie_zada_raty_zbytego_skladnika_z_luki_po_otwarciu_miesiaca(conn, cfg):
+    """Uwaga 3. Ręcznie: 12 000 zł, stawka 20 %, rata 200 zł, przyjęty 15.07.2026, pierwsza rata 2026-08. Odpisy 2026-08
+    i 2026-10 zaksięgowane (400 zł), 2026-09 zamknięty bez raty (luka 200 zł). Zbycie 20.10.2026, więc rata 2026-09 leży
+    w miesiącach do zbycia włącznie i po otwarciu miesiąca nie wraca do księgi (`odpis_po_zbyciu_w_koszcie`).
+    JPK_ST za 2026 nie może jej żądać: `srodek-trwaly odpis` by odmówił, a plik zostałby zablokowany na zawsze.
+    Oczekiwane: plik powstaje z ostrzeżeniem o tej racie (bez możliwości), G_14 = 400,00 zł i G_15 = 400,00 zł."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(
+        conn,
+        nazwa="Laptop zbyty",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000.00"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+    conn.commit()
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-10")
+    srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 10, 20),
+        przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/10/2026", przychod=Decimal("5000"),
+    )
+    kpir_zamkniecie.otworz_miesiac(conn, "2026-09", "spóźniona faktura")
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert any("2026-09" in ostrzezenie for ostrzezenie in wynik.ostrzezenia)
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "400.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "400.00"

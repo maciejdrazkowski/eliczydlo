@@ -24,6 +24,7 @@ import sqlite3
 import threading
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -1733,3 +1734,26 @@ def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zad
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_otwarcie_miesiaca_pokazuje_komunikat_i_pliki_eksportu(qtbot, monkeypatch, watek_gotowy):
+    """N1 z recenzji 169: po sukcesie otwarcia miesiąca okno nie pokazywało komunikatu ani plików eksportu, a CLI i strona
+    pokazywały. Ręcznie: eksport po otwarciu to jeden plik, więc komunikat ma zawierać jego nazwę. Bez poprawki
+    gałąź `_POL_OTWORZ_MIESIAC` tylko odświeża ekran i lista komunikatów zostaje pusta."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2])
+    )
+    ustawione: list[object] = []
+    monkeypatch.setattr(ekran._panel_eksportu, "ustaw_pliki", lambda sciezki: ustawione.append(sciezki))
+    plik = Path("kpir-2026-03.xml")
+
+    ekran._pokaz_wynik_otwarcia_miesiaca([plik])
+
+    assert ustawione == [[plik]]
+    assert len(komunikaty) == 1
+    assert "Otwarcie zapisane" in komunikaty[0]
+    assert "kpir-2026-03.xml" in komunikaty[0]

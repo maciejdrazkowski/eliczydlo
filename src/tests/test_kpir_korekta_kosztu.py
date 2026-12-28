@@ -1260,12 +1260,12 @@ def test_wyrownanie_art22_7d_cofa_sie_po_stornie_odpisu(conn: sqlite3.Connection
     srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
         conn, "Maszyna", "491", date(2026, 7, 15), Decimal("90000"), Decimal("0.20"),
     )
-    kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-03")
     wpis = _wstaw_fakture(
         conn, nr_ksef="KOR-MAR-1000", netto="-1000.00", rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
     )
     kpir_model.zaksieguj_fakture_zakupu(conn, wpis, miesiac="2027-03", kolumna_kosztu="15")
+    kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-03")
     kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
     assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
     assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
