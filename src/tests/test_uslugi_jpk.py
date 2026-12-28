@@ -1324,6 +1324,8 @@ def test_straz_upo_rozpoznaje_wiersz_zapisany_z_ukosnikiem_windows(tmp_path, con
     z powodu UPO, bo wiersz testowy z taką ścieżką nie został rozpoznany przez dopasowanie nazwy pliku po `/`.
     Wiersz wskazuje plik `..._2026-05-TEST-UPO.xml`, a plik leży w katalogu jpk, więc straż ma zwrócić nazwę z `-TEST-2`."""
     cfg = _cfg(tmp_path)
+    # Wysyłka wskazuje deklarację okresu (klucz obcy `okres` w `jpk_v7m_deklaracja`), więc deklaracja powstaje najpierw.
+    _wstaw_deklaracje(conn, tmp_path, "2026-05")
     katalog = cfg.sciezka("biezace") / "2026" / "jpk"
     katalog.mkdir(parents=True, exist_ok=True)
     (katalog / "JPK_V7M_2026-05-TEST-UPO.xml").write_bytes(b"<UPO>test</UPO>")
