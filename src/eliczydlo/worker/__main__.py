@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg = core_config.wczytaj(sciezka_config=args.config)
         proxy = petla.przygotuj_proces()
         print(f"eliczydlo-worker: proxy {proxy}", flush=True)
-        obsluzone = petla.pracuj(cfg, dalej=lambda: not stop)
+        obsluzone = petla.pracuj(cfg, dalej=lambda: not stop, zatrzymaj=lambda: stop)
     except (KonfiguracjaError, BazaError) as blad:
         print(f"BŁĄD: {blad}", file=sys.stderr)
         return 1

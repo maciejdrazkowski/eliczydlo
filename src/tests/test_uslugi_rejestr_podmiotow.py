@@ -53,6 +53,20 @@ def test_uszkodzony_rejestr_konczy_sie_odmowa_z_instrukcja(tmp_path: Path) -> No
     )
 
 
+def test_rejestr_zapisany_w_cp1250_konczy_sie_odmowa_z_instrukcja(tmp_path: Path) -> None:
+    """Ręczna edycja w innym kodowaniu (cp1250, np. nazwa „Spółka”) to uszkodzony rejestr, a nie błąd
+    dekodowania: odmowa ma wskazać plik i sposób naprawy, bez surowego `UnicodeDecodeError`."""
+    plik = _rejestr(tmp_path)
+    plik.parent.mkdir(parents=True)
+    plik.write_bytes('[[podmiot]]\nentity_id = "1122003017"\nnazwa = "Spółka"\nconfig = "/x/config.toml"\n'.encode("cp1250"))
+
+    with pytest.raises(RejestrError) as e:
+        rejestr_podmiotow.wczytaj(plik)
+
+    assert str(plik) in str(e.value)
+    assert "podmiot zarejestruj" in str(e.value)
+
+
 def test_wpis_bez_wymaganych_pol_konczy_sie_odmowa(tmp_path: Path) -> None:
     plik = _rejestr(tmp_path)
     plik.parent.mkdir(parents=True)
