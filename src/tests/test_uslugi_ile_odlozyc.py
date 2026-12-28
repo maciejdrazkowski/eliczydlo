@@ -300,7 +300,7 @@ def test_profil_od_nowego_roku_bez_profilu_za_poprzedni_daje_powod_pit_a_vat_lic
 
 def test_rezerwa_ryczalt_pokazuje_kwoty_jak_platnosci(tmp_path, conn):
     """Ryczałt miesięczny, bez DRA: przychód 1000 zł (punkt 1) w ewidencji w marcu i wpłata klienta za fakturę z VAT 230 zł.
-    Ręcznie: zaliczka ryczałtu 17 % z 1000 zł = 170,00 zł, składka zdrowotna z ewidencji ryczałtu 498,35 zł (wartość ze zlecenia, w tym teście nieprzeliczona), VAT 230,00 zł,
+    Ręcznie: zaliczka ryczałtu 17 % z 1000 zł = 170,00 zł, składka zdrowotna z ewidencji ryczałtu 498,35 zł (9 228,64 zł × 60 % × 9 %, jak w `test_web_ryczalt_zaliczki`), VAT 230,00 zł,
     razem 170,00 + 498,35 + 230,00 = 898,35 zł. Te same kwoty co zakładka Płatności. Przed zmianą PIT i składka były
     „nieznana” z odmową formy ryczalt."""
     cfg = _cfg(tmp_path)
