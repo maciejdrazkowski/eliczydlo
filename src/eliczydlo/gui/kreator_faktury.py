@@ -1217,9 +1217,10 @@ class KreatorFakturyDialog(QDialog):
     def _pola_naglowka(self) -> dict[str, object]:
         """Pola nagłówka jako napisy dla `wystaw_fakture_z_formularza`; NIP
         i nazwa sprzedawcy idą z configu serwera, NIP nabywcy i termin osobno."""
+        sprzedaz = self._data_sprzedazy_zlecenia()
         return {
             "data_wystawienia": _data_z_pola(self._data_wystawienia).isoformat(),
-            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat() if self._data_sprzedazy_ustawiona else "",
+            "data_sprzedazy": "" if sprzedaz is None else sprzedaz.isoformat(),
             "miejsce_wystawienia": self._pole_miejsce.text(),
             "sprzedawca_adres_l1": self._pole_sprzedawca_adres_l1.text(),
             "sprzedawca_adres_l2": self._pole_sprzedawca_adres_l2.text(),
