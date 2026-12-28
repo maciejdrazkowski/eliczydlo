@@ -185,7 +185,9 @@ def _widok(
     kontekst = kon.kontekst("zamknięcia: odczyt")
     miesiace = polecenia.pobierz_miesiace_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
     widok["miesiace"] = miesiace
-    okres = okres_zapytania or (miesiace[-1] if miesiace else "")
+    # Miesiąc z adresu wiąże tylko wtedy, gdy jest z wybranego roku. Inaczej sekcja miesiąca zostaje w roku z nagłówka.
+    okres = okres_zapytania if okres_zapytania and okres_zapytania.startswith(f"{rok}-") else ""
+    okres = okres or (miesiace[-1] if miesiace else "")
     if okres:
         okres = okres_z_napisu(okres)
         stan = polecenia.pobierz_stan_rozliczenia_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst)
@@ -397,7 +399,7 @@ def zamknij_rok(
             odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie roku {rok_i}")
-        return _strona(request, kon, rok_i, None, wynik=opis, status=kod)
+        return _strona(request, kon, rok_i, kon.okres, wynik=opis, status=kod)
 
 
 @router.post("/zamkniecia/okres-otworz")
