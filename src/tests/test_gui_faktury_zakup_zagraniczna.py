@@ -826,31 +826,46 @@ def test_dialog_korekty_importu_bez_domyslnych_wartosci(qtbot):
 def test_odmowa_korekty_importu_zdejmuje_zaslone_i_przycisk_dziala_dalej(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Nota z dodatnią różnicą to odmowa usługi. Po odmowie zasłona schodzi, a przycisk „Nota korygująca” działa dalej."""
+    """Import 180,00 EUR zapisany przez okno, potem nota z dodatnią różnicą (+200,00). Usługa odmawia przed zapisem:
+    zasłona schodzi, przycisk „Nota korygująca import” działa dalej, a w bazie nie ma żadnej noty."""
     cfg, watek, sciezka_bazy = watek_gotowy
-    ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
-    assert ekran._przycisk_korekta_importu.isEnabled(), "przycisk noty działa przed pierwszą odmową"
-    monkeypatch.setattr(
-        KorektaImportuUslugDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran, _otwarte = _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
     )
-    monkeypatch.setattr(
-        KorektaImportuUslugDialog,
-        "parametry",
-        lambda self: {
-            "faktura_zakupu_id": 999,
-            "numer": "NOTA-ODMOWA",
-            "data_wystawienia": "2026-09-20",
-            "data_otrzymania": "2026-09-20",
-            "data_przyczyny": "2026-09-08",
-            "przyczyna_korekty": "pozostale",
-            "kwota_netto_roznicy": "200,00",
-        },
-    )
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_korekta_importu.isEnabled()
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._numer.setText("NOTA-ODMOWA")
+        self._data_wystawienia.setText("2026-09-20")
+        self._data_otrzymania.setText("2026-09-20")
+        self._data_przyczyny.setText("2026-09-08")
+        self._przyczyna.setCurrentIndex(1)
+        self._kwota.setText("200,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.KorektaImportuUslugDialog, "exec", _exec)
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._korekta_importu()
 
     assert len(zapadka_okien_bledu) == 1
+    assert "ujemna" in zapadka_okien_bledu[0].tekst
     assert not ekran._zajety
     assert ekran._zaslona.isHidden()
     assert ekran._przycisk_korekta_importu.isEnabled()
+    assert _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT COUNT(*) FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id IS NOT NULL"
+        ).fetchone()[0],
+    ) == 0
