@@ -691,6 +691,8 @@ def test_okno_wysyla_skrot_pokazanego_pliku(
 
     from lxml import etree
 
+    from eliczydlo.jpk import do_bajtow
+
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-10")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -751,11 +753,13 @@ def test_okno_wysyla_skrot_pokazanego_pliku(
         skrot_pokazany = hashlib.sha256(xml_pokazany).hexdigest()
 
         # Po generacji, a przed potwierdzeniem, plik na dysku dostaje inne bajty: ta sama deklaracja za ten okres,
-        # tylko z inną datą wytworzenia.
+        # tylko z inną datą wytworzenia. Zapis idzie przez `do_bajtow` jak w generatorze, więc plik przechodzi
+        # kontrolę zgodności z rejestrami i zatrzymuje go wyłącznie skrót (`etree.tostring` daje apostrofy w
+        # deklaracji i wtedy odmowa wypadłaby na `jpk.plik_nieaktualny`, a test nic by nie dowodził).
         plik = Path(ekran._ostatni_wynik_v7m.sciezka_xml)
         drzewo = etree.fromstring(plik.read_bytes())
         drzewo.find(".//{*}DataWytworzeniaJPK").text = "2026-10-31T23:59:58Z"
-        plik.write_bytes(etree.tostring(drzewo, xml_declaration=True, encoding="UTF-8"))
+        plik.write_bytes(do_bajtow(drzewo))
         assert hashlib.sha256(plik.read_bytes()).hexdigest() != skrot_pokazany
 
         monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
@@ -1395,6 +1399,30 @@ def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_de
     if z_deklaracja:
         assert "Do zapłaty (P_51): 80,00 zł" in tresc
     assert ("To jest KOREKTA" in tresc) is korekta
+
+
+def test_potwierdzenie_pokazuje_zerowy_p51_gdy_plik_niesie_deklaracje(qtbot):
+    """Plik z deklaracją niesie P_51 także wtedy, gdy wynosi zero, bo należny równa się naliczonemu. Potwierdzenie
+    pokazuje go zawsze, zgodnie z treścią pliku, a nie tylko wtedy, gdy kwota jest niezerowa. Ręcznie: należny
+    230,00 minus naliczony 230,00 daje 0,00 zł do zapłaty."""
+    from types import SimpleNamespace
+
+    dane = SimpleNamespace(
+        cel_zlozenia=1,
+        p_38_podatek_nalezny=Decimal("230.00"),
+        p_48_podatek_naliczony=Decimal("230.00"),
+        p_51_do_zaplaty=Decimal("0"),
+        zwrot_termin=None,
+        p_54_zwrot=Decimal("0"),
+        p_62_do_przeniesienia=Decimal("0"),
+    )
+    okno = PotwierdzenieWysylkiJPKDialog(
+        "2026-09", dane, "test", forma_prawna="jdg", rodzaj="JPK_V7M", z_deklaracja=True
+    )
+    qtbot.addWidget(okno)
+
+    tresc = "\n".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
+    assert "Do zapłaty (P_51): 0,00 zł" in tresc
 
 
 @pytest.mark.parametrize("rodzaj", ["JPK_V7M", "JPK_V7K"])

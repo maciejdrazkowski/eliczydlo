@@ -18,6 +18,7 @@ MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::generuj_v7m` zamiana
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -1306,6 +1307,65 @@ def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
     assert "wygenerowano 2026-10-01" in sekcja.group(0)
     assert "P_37: <strong>1000 zł</strong>" in sekcja.group(0)
     assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
+
+
+def test_formularz_wysylki_v7m_niesie_skrot_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Ukryte pole `sha256` formularza V7M niesie pełny SHA-256 pliku, który program zapisał, a ekran pokazuje jego
+    pierwsze 12 znaków. Wysyłka porówna ten skrót z bajtami na dysku, więc pole nie może być stałą ani pustym
+    napisem."""
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+    sciezka = baza_ksiegowa.execute(
+        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (OKRES,)
+    ).fetchone()[0]
+    skrot = hashlib.sha256(Path(sciezka).read_bytes()).hexdigest()
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert f'name="sha256" value="{skrot}"' in strona.text
+    assert f"<code>{skrot[:12]}</code>" in strona.text
+
+
+def _kwartalnik_czynny(baza_ksiegowa) -> None:
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_wysylka_v7k_bez_skrotu_to_400_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Formularz V7K z pustym polem `sha256` to odmowa przed kolejką: wysyłka bez pokazanego skrótu nie powstaje."""
+    _kwartalnik_czynny(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace", sha256=""
+    )
+
+    assert klient.post("/vat-jpk/wyslij-v7k", data=dane).status_code == 400
+    assert _zadania(baza_ksiegowa) == []
+
+
+def test_strona_v7k_bez_pliku_nie_daje_formularza_wysylki(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Kwartalnik bez wygenerowanego pliku za okres: strona mówi, że pliku nie ma, a przycisk wysyłki nie
+    pojawia się, bo kliknięcie odmawiałoby bez skrótu do potwierdzenia."""
+    _kwartalnik_czynny(baza_ksiegowa)
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert "nie ma wygenerowanego JPK_V7K" in strona.text
+    assert 'action="/vat-jpk/wyslij-v7k"' not in strona.text
 
 
 @pytest.mark.parametrize(

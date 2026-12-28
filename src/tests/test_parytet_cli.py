@@ -84,10 +84,6 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
-    ("eliczydlo.uslugi.jpk", "skrot_wygenerowanego"): (
-        "tylko odczyt: SHA-256 pliku za okres, który okno i strona pokazują w potwierdzeniu wysyłki. CLI nie drukuje "
-        "skrótu; wysyłka z CLI przyjmuje skrót podany opcją `--oczekiwany-sha256`, a usługa go sprawdza"
-    ),
     ("eliczydlo.klienci.formularze_faktury", "_znacznik_podmiotu"): (
         "odpowiedź JST albo GV z nagłówka planu w podglądzie; bez bazy i zapisu. CLI wystawia z planu tą samą regułą "
         "przez `przygotuj_dane_faktury` i dostaje tę samą odmowę"
