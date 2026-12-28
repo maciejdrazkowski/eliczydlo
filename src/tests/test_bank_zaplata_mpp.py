@@ -962,6 +962,22 @@ def test_drugie_rozstrzygniecie_dostawcy_dla_tej_samej_faktury_odmawia(conn, tmp
     assert f"zaplata-poza-mpp-sankcja:{p1}-{faktura}" in sankcje
 
 
+def test_karta_kosztu_podaje_polecenia_rozstrzygniecia_koszt_skorygowany(conn, cfg, tmp_path):
+    """Karta kosztu zapłaty poza MPP zamyka się rozstrzygnięciem `koszt_skorygowany` tej płatności (`koszt_zamkniety`),
+    więc podaje gotowe polecenia z tym rodzajem i id z bazy. Scena jak w teście po stornie, bez storna: zakup 20 000 zł
+    netto z grudnia 2026, zapłata 5.01.2027 poza MPP. Na starym kodzie karta kosztu nie zawiera żadnego polecenia."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-KP", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator.startswith("zaplata-poza-mpp-koszt:")]
+
+    assert len(koszt) == 1
+    assert f"bank mpp-rozstrzygnij --pozycja {pozycja} --faktura {faktura} --rodzaj koszt_skorygowany --data " in koszt[0].naprawa
+    assert f"bank mpp-cofnij --pozycja {pozycja} --faktura {faktura} --rodzaj koszt_skorygowany" in koszt[0].naprawa
+
+
 def test_wycofana_faktura_po_stornie_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
     """Zakup 20 000,00 zł netto w grudniu 2026, zapłata 5.01.2027 zwykłym przelewem poza MPP, a potem wycofanie.
     Storno w grudniu zdejmuje cały koszt z KPiR (kol. 13 = 0), więc skrzynka nie podaje kosztu do zmniejszenia.
