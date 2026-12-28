@@ -3559,7 +3559,8 @@ def test_korekta_importu_uslug_z_formularza_zapisuje_note_i_nie_rusza_pierwotnej
     """Import 180,00 EUR po kursie 4,3100 (775,80 zł), nota -18,00 EUR otrzymana tego dnia, przyczyna „pozostałe”.
     Ręcznie: nota w złotych to −18 × 4,31 = −77,58 zł; pierwotna zostaje 775,80 zł."""
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
-    klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    odp_zakupu = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    assert odp_zakupu.status_code == 200, odp_zakupu.text
 
     odp = klient.post(
         "/faktury-zakup/zagraniczna-korekta",
