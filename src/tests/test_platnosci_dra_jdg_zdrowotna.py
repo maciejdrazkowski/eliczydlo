@@ -3,7 +3,7 @@
 Fikcyjna JDG z pracownicą (`test_place_wplaty.py::jdg_z_pracownica`), DRA za 2026-12:
 IX.02 = 4876,67 zł, z tego właściciel 2359,30 zł, w tym zdrowotna 432,54 zł (9 % × 4806,00) i społeczne 1926,76 zł,
 pracownica 2517,37 zł. Pozycja DRA płatnika bez zdrowotnej i społecznych właściciela: 4876,67 − 432,54 − 1926,76 =
-2517,37 zł. Składka zdrowotna i składki społeczne właściciela mają własne pozycje i własne wpłaty, więc suma
+2517,37 zł. Składka zdrowotna i składki społeczne właściciela mają własne pozycje w płatnościach, więc suma
 należności ZUS = 4876,67 zł. Plik KEDU niesie pełne IX.02 i nie zmienia się.
 """
 

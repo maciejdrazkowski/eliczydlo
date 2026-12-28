@@ -1109,7 +1109,10 @@ def dra_poza_programem(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
     try:
         _dane_platnika(cfg, conn, okres, date.today(), do_pliku=True)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
-        return blad.kod if blad.kod in _KODY_DRA_POZA_PROGRAMEM else None
+        if blad.kod in _KODY_DRA_POZA_PROGRAMEM:
+            return blad.kod
+        # Każda inna odmowa zostaje odmową z jej powodem, a nie cichym przejściem do ręcznego wpisu.
+        raise
     return None
 
 
@@ -3062,7 +3065,8 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu, *, zapisano: bool = True) -> str
             f"Do zapłaty z DRA: {wynik.do_zaplaty:.2f} zł"
             + (
                 f" (IX.02 bez składek właściciela: zdrowotnej {wynik.zdrowotna_wlasciciela:.2f} zł i "
-                f"społecznych {wynik.skladki_spoleczne_wlasciciela:.2f} zł, które mają własne pozycje i wpłaty)"
+                f"społecznych {wynik.skladki_spoleczne_wlasciciela:.2f} zł, które mają własne pozycje w płatnościach; "
+                "wszystkie kwoty wpłaca się jednym przelewem na rachunek płatnika)"
                 if wynik.zdrowotna_wlasciciela or wynik.skladki_spoleczne_wlasciciela
                 else ""
             ),

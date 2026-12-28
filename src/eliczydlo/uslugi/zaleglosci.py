@@ -1895,7 +1895,7 @@ def _zaleglosci(
             )
         )
 
-    # Składki społeczne właściciela JDG płacone osobnym przelewem, także gdy są w IX.02 DRA z osobami. Ta sama reguła
+    # Składki społeczne właściciela JDG to osobna pozycja płatności, także gdy są w IX.02 DRA z osobami. Ta sama reguła
     # i kwota co w płatnościach miesiąca (`uslugi.rozliczenie._zobowiazanie_skladek_spolecznych_jdg`).
     for okres, termin in _wystapienia_do_zakonczenia(
         start, wczoraj, uslugi_zus.regula_dra_terminu(cfg), koniec

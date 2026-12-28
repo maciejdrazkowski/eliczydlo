@@ -4720,12 +4720,12 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
 #: wyliczenie narastające buduje `2026-03` i nie znajduje wpisu o takim kluczu.
 _OKRES_PLATNOSCI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
-#: Nazwa pozycji składek społecznych właściciela JDG: płatnik na rachunek składkowy ZUS, osobnym przelewem.
+#: Nazwa pozycji składek społecznych właściciela JDG: płatnik na rachunek składkowy ZUS, osobna pozycja w płatnościach.
 NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
 
 
 def skladki_spoleczne_jdg_poza_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy właściciel JDG płaci za `okres` składki społeczne osobnym przelewem, poza kwotą DRA płatnika. Tak, gdy
+    """Czy właściciel JDG ma za `okres` składki społeczne jako osobną pozycję płatności, poza kwotą DRA płatnika. Tak, gdy
     działalność jest w formie JDG (nie księgi spółki i nie spółka cywilna) i nie ma okresu wspólnika. Składki są też
     w IX.02 DRA płatnika z osobami, ale ich kwotę `uslugi.zus.naleznosc_dra` odlicza i płatnik płaci je tą pozycją.
     Spółka i wspólnik mają te składki w DRA, więc tu ich nie ma."""
@@ -4738,7 +4738,7 @@ def skladki_spoleczne_jdg_poza_dra(cfg: Konfiguracja, conn: sqlite3.Connection, 
 #: która część wpłaty to które składki, więc nie wykazuje kwoty, tylko prosi o rozdzielenie.
 POWOD_ROZDZIELENIA_WPLATY = (
     "wpłata ZUS płatnika przekracza jego należność z DRA, a składek społecznych właściciela nie ma wpłaconych: "
-    "rozdziel wpłatę na składki płatnika i składki właściciela"
+    "w ewidencji rozdziel wpłatę na składki płatnika i składki właściciela (przelew na rachunek ZUS jest jeden)"
 )
 
 
@@ -4764,7 +4764,7 @@ def nadplata_platnika_ponad_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okr
 def _zobowiazanie_skladek_spolecznych_jdg(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
 ) -> ZobowiazanieDoZaplaty | None:
-    """Składki społeczne właściciela JDG za `okres` osobnym przelewem (`skladki_spoleczne_jdg_poza_dra`): kwota z trybu składek
+    """Składki społeczne właściciela JDG za `okres` jako osobna pozycja płatności (`skladki_spoleczne_jdg_poza_dra`): kwota z trybu składek
     (`uslugi.zus.skladki_spoleczne_jdg_do_zaplaty`), termin jak DRA (20. dnia miesiąca następującego) i wpłata rodzaju
     `skladki_spoleczne_wlasciciela`. Miesiąc bez składek (zbieg, ulga na start) nie ma pozycji: zero nie jest zobowiązaniem.
     Kwoty, której kartoteka nie daje, to pozycja bez kwoty z powodem, a nie zero."""
@@ -5354,7 +5354,7 @@ def _platnosci_miesiaca_jdg(
     zus = _zobowiazanie_skladek_wspolnika(cfg, conn, okres, dzisiaj)
     kwota_zus = zus.kwota if zus is not None else Decimal("0")
     wplacono_zus = zus.zaplacono if zus is not None and zus.zaplacono is not None else Decimal("0")
-    # Składki społeczne właściciela JDG płaci się osobnym przelewem, także gdy są w IX.02 DRA z osobami; DRA ich kwoty nie niesie.
+    # Składki społeczne właściciela JDG są osobną pozycją płatności, także gdy są w IX.02 DRA z osobami; DRA ich kwoty nie niesie.
     spolecznie = _zobowiazanie_skladek_spolecznych_jdg(cfg, conn, okres, dzisiaj)
     kwota_spolecznie = spolecznie.kwota if spolecznie is not None else Decimal("0")
     wplacono_spolecznie = (
