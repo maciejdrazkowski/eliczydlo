@@ -127,7 +127,7 @@ def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
         conn.close()
 
     (krok_4,) = [krok for krok in stan.kroki if krok.numer == 4]
-    assert krok_4.status == "Zakończone"
+    assert krok_4.status == "Zakończone", (krok_4.powod_blokady, stan.problemy)
     assert [pozycja.kwota_tekst for pozycja in wyliczenia.pozycje] == ["170,00 zł", "498,35 zł", "0,00 zł"]
     assert wyliczenia.razem_tekst == "668,35 zł"
 
