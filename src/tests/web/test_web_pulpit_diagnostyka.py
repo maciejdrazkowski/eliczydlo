@@ -140,6 +140,63 @@ def test_pulpit_pokazuje_zaleglosci_i_okresy_nieustalone(
     assert "Nie ustalono za 2026-07: JPK_V7M: brak profilu podatkowego" in tekst
 
 
+def test_pulpit_ryczaltu_nazywa_luki_ewidencja(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Ryczałtowiec widzi na stronie luki z ewidencji przychodów pod nagłówkiem jak w CLI i w oknie.
+    Przed poprawką strona pisała „Miesiące bez wpisów” dla każdej firmy KPiR-owej, bez względu na ryczałt."""
+    oryginal = polecenia.dane_pulpitu
+
+    def podstawiony(cfg, conn, rok, *, dzisiaj=None):
+        return dataclasses.replace(
+            oryginal(cfg, conn, rok, dzisiaj=dzisiaj),
+            ryczalt=True,
+            miesiace_bez_wpisow=("2027-02",),
+            miesiace_liczone=True,
+            powod_nieliczenia="",
+        )
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
+
+    tekst = tekst_widoczny(klient.get("/?rok=2026").text)
+
+    assert "Miesiące bez przychodu w ewidencji" in tekst
+    assert "Miesiące bez wpisów" not in tekst
+    assert "2027-02" in tekst
+
+
+@pytest.mark.parametrize(
+    ("miesiace_bez", "wszystkie", "napis_bez"),
+    [
+        (("2027-02",), 3, "1 mies. bez przychodu w ewidencji."),
+        ((), 3, "Każdy miesiąc do dziś ma przychód w ewidencji."),
+    ],
+)
+def test_kafelek_miesiecy_ryczaltu_liczy_z_ewidencji_na_stronie(
+    klient, csrf_sesji, ustawienia, monkeypatch, miesiace_bez, wszystkie, napis_bez
+):
+    """Strona dla ryczałtowca: „Miesiące z wpisami” liczy z ewidencji przychodów. Styczeń i marzec z przychodem
+    przy 15.03.2027 dają „2 z 3” i „1 mies. bez przychodu w ewidencji.”; trzy miesiące z przychodem dają zdanie o komplecie.
+    Przed poprawką strona liczyła z KPiR, więc pisała „0 z 0” albo „0 z 1”."""
+    oryginal = polecenia.dane_pulpitu
+
+    def podstawiony(cfg, conn, rok, *, dzisiaj=None):
+        return dataclasses.replace(
+            oryginal(cfg, conn, rok, dzisiaj=dzisiaj),
+            ryczalt=True,
+            miesiace_bez_wpisow=miesiace_bez,
+            miesiace_liczone=True,
+            powod_nieliczenia="",
+            miesiace_w_zakresie=wszystkie,
+            miesiace_z_dekretami=wszystkie - len(miesiace_bez),
+        )
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
+
+    tekst = tekst_widoczny(klient.get("/?rok=2027").text)
+
+    assert f"{wszystkie - len(miesiace_bez)} z {wszystkie}" in tekst
+    assert napis_bez in tekst
+
+
 def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(klient, csrf_sesji, ustawienia, monkeypatch):
     """Strona pokazuje zdanie z `Zaleglosc.zdanie`: kwota odsetek i zdanie odmowy
     z usługi trafiają na ekran bez przeliczania po stronie strony."""
@@ -283,6 +340,29 @@ def test_kroki_pulpitu_zgadzaja_sie_z_oknem():
 
 
 # --- diagnostyka --------------------------------------------------------------
+
+
+def test_pulpit_uszkodzona_baza_to_ostrzezenie_z_osobnymi_wierszami(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Pulpit przy uszkodzonej bazie pokazuje usterki jako ostrzeżenie (klasa `blad`), każda w osobnym wierszu,
+    z instrukcją odtworzenia. Zdrowa baza dostaje zwykły komunikat.
+
+    Stary kod oddawał opis jako zwykły wynik w jednym `<span>` bez klasy `blad`, więc dwie linie zlewały się w jeden
+    akapit i wyglądały jak udana kontrola. Oczekiwane: klasa `blad` w odpowiedzi i obie usterki w osobnych liniach
+    (`<br>` albo osobne elementy), a instrukcja „Nie zapisuj dalej” w tym samym wyniku.
+    """
+    monkeypatch.setattr(
+        polecenia,
+        "sprawdz_integralnosc_bazy",
+        lambda _cfg, _conn, *, kontekst: "row 1 missing from index\nCHECK constraint failed in t",
+    )
+
+    odp = klient.post("/pulpit/integralnosc", data={"csrf": csrf_sesji, "token_operacji": "token-uszkodzona-0123456789"})
+
+    assert odp.status_code == 200
+    assert 'class="blad"' in odp.text
+    assert '<p class="blad">row 1 missing from index</p>' in odp.text
+    assert '<p class="blad">CHECK constraint failed in t</p>' in odp.text
+    assert "Nie zapisuj dalej" in odp.text
 
 
 def test_diagnostyka_nie_twierdzi_nic_przed_uruchomieniem_testu(klient, csrf_sesji):
