@@ -176,6 +176,33 @@ def test_dwie_faktury_platnosc_31_12_2026_bez_ostrzezenia(conn):
     )
 
 
+def test_rozdzial_w_mpp_nie_dostaje_uwagi_105a_a_108g_zostaje(conn):
+    """Przelew 5.02.2027 z podpolem /VAT/4600,00 (suma VAT dwóch faktur po 2300,00 zł), tytuł bez numerów KSeF.
+    Rozdział jest zapłatą w MPP, więc przydział każdej faktury ma znacznik 1 i uwaga art. 105a nie pada
+    (wyłączenie z ust. 3 pkt 6). Art. 108g zostaje, bo w tytule nie ma numeru KSeF. Liczone ręcznie: dwie faktury
+    po 12 300,00 zł brutto, VAT 2 × 2 300,00 zł = 4 600,00 zł = /VAT/. Przed poprawką uwaga zawierała „105a”,
+    bo VAT jednej faktury (2 300,00) różnił się od /VAT/ (4 600,00)."""
+    fa = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    fb = _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny", dzien=date(2027, 2, 5))
+    pozycja = _przelew(conn, "-24600.00", "Zapłata FZ/A i FZ/B /VAT/4600,00", dzien=date(2027, 2, 5))
+
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(fa, Decimal("12300.00")), (fb, Decimal("12300.00"))])
+    uwagi = dop.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja, fa)
+
+    znaczniki = [
+        w[0]
+        for w in conn.execute(
+            "SELECT zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+            (pozycja,),
+        )
+    ]
+    assert znaczniki == [1, 1]
+    assert "105a" not in uwagi
+    assert "art. 108g" in uwagi
+
+
 # --- lista „Do zapłaty” i polecenie CLI: zdanie o obowiązku ---
 
 

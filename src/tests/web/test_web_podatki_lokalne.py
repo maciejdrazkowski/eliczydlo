@@ -132,3 +132,23 @@ def test_cofniecie_konca_obowiazku_kasuje_wiersz_i_zostawia_wpis(klient, csrf_se
         "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC LIMIT 1", (OPERACJA_COFNIJ,)
     ).fetchone()[0]
     assert json.loads(dane_przed) == {"podatek": "nieruchomosci", "od_roku": 2027}
+
+
+def test_strona_podpowiada_pierwszy_rok_bez_obowiazku_o_jeden_wiekszy(klient):
+    """Pole „Pierwszy rok bez obowiązku” podpowiada rok przeglądanego roku + 1: sprzedaż w roku R kończy obowiązek
+    od R+1, po wpisie decyzji za R. Przed poprawką pole podpowiadało R (`value="2026"`)."""
+    strona = klient.get("/podatki-lokalne?rok=2026").text
+
+    assert 'id="rok-koniec" name="rok" value="2027"' in strona
+
+
+def test_strona_pokazuje_zapisane_ustanie_i_zasade_sprzedazy(klient, csrf_sesji, baza_ksiegowa):
+    """Po zapisie ustania od 2027 strona pokazuje je w sekcji obowiązku wraz z tą samą zasadą co karta i okno.
+    Przed poprawką strona nie czytała zapisanych ustań, więc tekst nie pojawiał się."""
+    odp = _koniec(klient, csrf_sesji)
+    assert odp.status_code == 200
+
+    strona = klient.get("/podatki-lokalne?rok=2026").text
+
+    assert "podatek od nieruchomości: obowiązek ustał od 2027 r." in strona
+    assert "Zapis dotyczy sytuacji po sprzedaży ostatniego lokalu albo pojazdu tego rodzaju" in strona

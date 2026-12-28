@@ -48,6 +48,17 @@ def _liczba_wpisow(repo: Path, operacja: str) -> int:
         conn.close()
 
 
+def test_stan_wypisuje_zapisane_ustanie(repo, capsys):
+    """`podatki-lokalne stan` pokazuje zapisane ustanie obowiązku, tak jak okno i strona. Przed poprawką `stan`
+    wypisywał tylko decyzje i ustanie było widoczne wyłącznie w komunikacie po zapisie."""
+    assert _uruchom(repo, "podatki-lokalne", "koniec", "--podatek", "nieruchomosci", "--od-roku", "2027") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "podatki-lokalne", "stan", "--rok", "2026") == 0
+
+    assert "podatek od nieruchomości: obowiązek ustał od 2027 r." in capsys.readouterr().out
+
+
 def test_zmiana_danych_wpisuje_dzien_i_konczy_sie_zerem(repo, capsys):
     kod = _uruchom(repo, "podmiot", "zmiana-danych", "--data", "2027-03-03")
 

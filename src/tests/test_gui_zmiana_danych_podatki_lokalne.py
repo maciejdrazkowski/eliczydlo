@@ -15,6 +15,8 @@ pytestmark = pytest.mark.gui
 import json
 from datetime import date
 
+from PySide6.QtWidgets import QMessageBox
+
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_ustawien
@@ -132,4 +134,74 @@ def test_korekta_znika_po_zmianie_podmiotu(qtbot, watek):
     ekran._podmiot_zmieniony("1234567890")
 
     assert ekran._korekta.isChecked() is False
+
+
+def _ustania(sciezka) -> list[tuple[str, int]]:
+    conn = db.polacz(sciezka)
+    try:
+        return [
+            tuple(w)
+            for w in conn.execute("SELECT podatek, od_roku FROM podatek_lokalny_koniec ORDER BY podatek").fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def test_przycisk_ustania_pyta_o_podatek_i_rok_a_po_tak_zapisuje(qtbot, watek, monkeypatch):
+    """Zapis ustania w oknie wymaga potwierdzenia z nazwą podatku i rokiem. Po „Tak” wiersz trafia do bazy
+    i okno pokazuje zapisane ustanie. Przed poprawką przycisk zapisywał bez pytania, więc `pytania` było puste."""
+    cfg, watek_, sciezka = watek
+    pytania: list[str] = []
+
+    def pytanie(_rodzic, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", pytanie)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: None)
+    ekran = EkranPodatkiLokalne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rok.setValue(2026)
+
+    ekran._przycisk_koniec.click()
+
+    qtbot.waitUntil(lambda: _ustania(sciezka) == [("nieruchomosci", 2027)], timeout=5000)
+    assert len(pytania) == 1
+    assert "podatek od nieruchomości" in pytania[0]
+    assert "2027" in pytania[0]
+    qtbot.waitUntil(lambda: "2027" in ekran._konce.text(), timeout=5000)
+
+
+def test_przycisk_ustania_bez_potwierdzenia_nic_nie_wysyla(qtbot, watek, monkeypatch):
+    """Odpowiedź „Nie” w potwierdzeniu nie wysyła zlecenia do watku i nie zostawia wiersza w bazie.
+    Przed poprawką zlecenie szło od razu, więc identyfikator zlecenia był na liście."""
+    cfg, watek_, sciezka = watek
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.No)
+    ekran = EkranPodatkiLokalne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **_k: wyslane.append(a))
+
+    ekran._przycisk_koniec.click()
+
+    assert "podatki_lokalne.koniec" not in [a[1] for a in wyslane if len(a) > 1]
+    assert _ustania(sciezka) == []
+
+
+def test_okno_pokazuje_zapisane_ustanie_i_cofa_je(qtbot, watek, monkeypatch):
+    """Zapisane ustanie widać w oknie („Zapisane ustania obowiązku: …”), a przycisk „Cofnij” kasuje wiersz
+    i wraca do „brak”. Przed poprawką okno nie pokazywało ustania wcale."""
+    cfg, watek_, sciezka = watek
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: None)
+    ekran = EkranPodatkiLokalne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rok.setValue(2026)
+
+    ekran._przycisk_koniec.click()
+    qtbot.waitUntil(lambda: "2027" in ekran._konce.text(), timeout=5000)
+
+    ekran._przycisk_cofnij_koniec.click()
+    qtbot.waitUntil(lambda: _ustania(sciezka) == [], timeout=5000)
+    qtbot.waitUntil(lambda: "brak" in ekran._konce.text(), timeout=5000)
 

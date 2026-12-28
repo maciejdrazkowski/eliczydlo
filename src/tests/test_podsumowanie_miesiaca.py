@@ -41,6 +41,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -53,6 +54,7 @@ from eliczydlo.uslugi.podsumowanie import (
     tekst_podsumowania,
 )
 from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
+from eliczydlo.web import podsumowania_zadan
 from eliczydlo.uslugi.skrzynka import PozycjaSkrzynki
 from tests.conftest import (
     NIP_TESTOWY,
@@ -1513,6 +1515,59 @@ def test_email_zly_adres_nie_zostawia_pdf_ani_wpisu(cfg_mail):
     assert not podsumowanie.sciezka_pdf(cfg, LIPCIE).exists()
     assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 0
     assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane") == 0
+
+
+def test_blad_wysylki_po_zablokowanym_pliku_niesie_uwage_o_ponowieniu(cfg_mail, monkeypatch):
+    """PDF nie zapisał się na dysku i poczta też zawiodła. Komunikat o błędzie wysyłki ma uwagę o pliku czekającym
+    na `plik ponow`, bo to jedyna informacja, że PDF jest w bazie. Przed poprawką komunikat miał tylko błąd poczty."""
+    cfg, conn = cfg_mail
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+
+    def plik_zablokowany(sciezka, bajty, **_):
+        raise OSError("plik otwarty w innym programie")
+
+    def poczta_pada(*_a, **_k):
+        raise BladProgramuError("Serwer poczty nie odpowiedział.")
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", plik_zablokowany)
+    monkeypatch.setattr(uslugi_mail, "wyslij_wiadomosc", poczta_pada)
+
+    with pytest.raises(BladProgramuError) as blad:
+        podsumowanie.wyslij_email(
+            cfg,
+            conn,
+            LIPCIE,
+            odbiorcy=("wlasciciel@example.test",),
+            kontekst=kontekst_testowy("test wysyłki: błąd poczty przy zablokowanym pliku"),
+            klient=AtrapaSMTP(),
+            dzisiaj=date(2026, 9, 1),
+        )
+
+    assert "Serwer poczty nie odpowiedział." in str(blad.value)
+    assert "plik ponow" in str(blad.value)
+
+
+def test_podsumowanie_email_na_stronie_ma_zdania_jak_okno():
+    """Strona układa wynik wysyłki z kolejki w te same zdania co `opis_wysylki` (okno i CLI). Gdy plik PDF nie
+    zapisał się, dochodzi wiersz „Uwaga: …”. Przed poprawką rodzaj `podsumowanie_email` nie miał funkcji i lista była pusta."""
+    wynik = {
+        "temat": "Podsumowanie miesiąca lipiec 2026",
+        "odbiorcy": ["wlasciciel@example.test"],
+        "zalaczniki": ["2026-07-podsumowanie.pdf"],
+        "uwaga": "",
+    }
+    bez_uwagi = podsumowania_zadan.podsumuj("podsumowanie_email", {"wynik": wynik})
+    z_uwaga = podsumowania_zadan.podsumuj(
+        "podsumowanie_email", {"wynik": {**wynik, "uwaga": "Plik nie zapisany: uruchom plik ponow."}}
+    )
+
+    assert bez_uwagi == [
+        "Wysłano: Podsumowanie miesiąca lipiec 2026",
+        "Odbiorcy: wlasciciel@example.test",
+        "Załącznik: 2026-07-podsumowanie.pdf",
+        "Dowód: wpis podsumowanie_email_wyslane w dziennik_zdarzen.",
+    ]
+    assert z_uwaga == bez_uwagi + ["Uwaga: Plik nie zapisany: uruchom plik ponow."]
 
 
 def test_email_bez_hasla_nie_zostawia_pdf_ani_wpisu(cfg_mail, tmp_path, monkeypatch):

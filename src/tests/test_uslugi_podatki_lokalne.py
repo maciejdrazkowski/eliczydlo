@@ -349,6 +349,74 @@ def test_ustanie_zapisuje_wpis_dziennika(jdg):
     assert json.loads(wpisy[-1]["dane_po"]) == {"podatek": "nieruchomosci", "od_roku": 2027}
 
 
+def test_zapisane_konce_zwracaja_wpisane_ustania(jdg):
+    """Okno, strona i `stan` pokazują zapisane ustanie z usługi. Bez zapisu lista jest pusta; po zapisie od 2027
+    jest jeden wpis. Przed poprawką usługa nie miała tej funkcji."""
+    cfg, conn = jdg
+    assert uslugi_pl.zapisane_konce(conn) == ()
+
+    _koniec(cfg, conn)
+
+    assert uslugi_pl.zapisane_konce(conn) == (uslugi_pl.KoniecObowiazku(podatek="nieruchomosci", od_roku=2027),)
+
+
+def test_nowy_przedmiot_po_ustaniu_zastepuje_nieaktualne_ustanie(jdg):
+    """Ustanie od 2027, potem nowy pojazd z decyzją za 2029 (ustanie od 2027 jest nieaktualne), sprzedaż w 2030:
+    ustanie od 2031 jest przyjęte i zastępuje stare. Dziennik niesie poprzedni stan w `dane_przed`.
+    Przed poprawką `zapisz_koniec` odmawia, bo ustanie od 2027 już istnieje (`koniec_istnieje`)."""
+    cfg, conn = jdg
+    _koniec(cfg, conn, od_roku=2027)
+    _zapisz(cfg, conn, "15.05.2029;50,00", rok=2029)
+
+    _koniec(cfg, conn, od_roku=2031)
+
+    assert uslugi_pl.zapisane_konce(conn) == (uslugi_pl.KoniecObowiazku(podatek="nieruchomosci", od_roku=2031),)
+    wpisy = [w for w in dziennik.wpisy(conn, encja=uslugi_pl.ENCJA) if w["operacja"] == uslugi_pl.OPERACJA_KONIEC]
+    assert json.loads(wpisy[-1]["dane_przed"]) == {"podatek": "nieruchomosci", "od_roku": 2027}
+    assert json.loads(wpisy[-1]["dane_po"]) == {"podatek": "nieruchomosci", "od_roku": 2031}
+
+
+def test_sprzedaz_w_roku_wymaga_decyzji_za_ten_rok_a_koniec_od_nastepnego(jdg):
+    """Sprzedaż w trakcie 2027 r. kończy obowiązek od miesiąca sprzedaży, a podatek za 2027 r. liczy się
+    proporcjonalnie (art. 6 ust. 4 i 5 ustawy o podatkach i opłatach lokalnych). Dlatego wpis za 2027 r. ma być
+    pierwszy, a koniec zapisuje się od 2028: ustanie od 2027 jest odrzucane (`wpis_od_roku_ustania`), od 2028 przyjęte."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, "15.05.2027;100,00", rok=2027)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _koniec(cfg, conn, od_roku=2027)
+    assert blad.value.kod == "podatek_lokalny.wpis_od_roku_ustania"
+
+    _koniec(cfg, conn, od_roku=2028)
+
+    assert uslugi_pl.braki(conn, date(2027, 6, 1)) == ()
+    assert uslugi_pl.braki(conn, date(2028, 1, 5)) == ()
+
+
+def test_wskazowka_konca_rozdziela_sprzedaz_przed_rokiem_i_w_roku():
+    """Ta sama treść idzie do karty skrzynki, strony, okna i pomocy CLI. Przed poprawką funkcji nie było."""
+    tekst = uslugi_pl.wskazowka_konca(2027)
+
+    assert uslugi_pl.ZASADA_KONCA in tekst
+    assert "Sprzedaż przed 1 stycznia 2027 r.: koniec od 2027 r." in tekst
+    assert "Sprzedaż w 2027 r.: najpierw decyzja albo deklaracja za 2027 r." in tekst
+    assert "potem koniec od 2028 r." in tekst
+
+
+def test_karta_braku_podaje_cudzyslow_przy_racie_i_polecenie_konca(jdg):
+    """Karta braku: argument `--rata` ujęty w cudzysłów, bez średnika przyklejonego do wzoru, a polecenie konca
+    z `--od-roku RRRR` i wskazówką o roku. Przed poprawką wzór kończył się `KWOTA;`, a polecenie podawało rok braku."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2026, rok=2026)
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 5)).pozycje
+    (naprawa,) = [p.naprawa for p in pozycje if p.zrodlo == "Podatki lokalne"]
+
+    assert '--rata "RRRR-MM-DD;KWOTA".' in naprawa
+    assert "KWOTA;" not in naprawa
+    assert uslugi_pl.ZASADA_KONCA in naprawa
+    assert "podatki-lokalne koniec --podatek nieruchomosci --od-roku RRRR" in naprawa
+
+
 def test_parsuje_daty_iso_i_polskie_oraz_kwoty_z_przecinkiem_i_spacja():
     raty = uslugi_pl.parsuj_raty("15.05.2027;1234,56\n2027-09-15;1 234.50")
 
