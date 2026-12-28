@@ -211,18 +211,32 @@ def test_okno_zdalne_pokazuje_w_stopce_pulpitu_kopie_z_serwera_jak_pasek(serwer:
     assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
 
 
-def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Serwer):
-    """Pulpit w oknie zdalnym czyta kopię ksiąg (`odczyt_lokalny`), więc stopka „Dane na dzień”
-    ma mówić o chwili pobrania kopii. Kopia z 10.12.2026 12:00 czasu lokalnego daje stopkę
-    „Dane na dzień 10.12.2026, 12:00”. Bez poprawki pokazałaby dzisiejszą datę (C090#5).
-    Kopia to 11:00 UTC, czyli 12:00 czasu polskiego (zima, +1 h), więc wynik nie zależy od strefy maszyny.
+def test_stopka_okna_zdalnego_datuje_pulpit_z_serwera_chwila_odczytu(serwer: Serwer):
+    """Przy połączeniu Pulpit liczy serwer (`pobierz_dane_pulpitu`, odczyt serwera), więc podpowiedź „Dane z …”
+    daje chwilę odczytu, a nie chwilę kopii. Kopia z 10.12.2026 03:00 UTC to 04:00 czasu polskiego. Na starym kodzie
+    podpowiedź brzmiała „Dane z 04:00”. Dziś oczekiwany jest przedział od chwili przed otwarciem okna do chwili po odczycie.
     """
     watek = serwer.uruchom()
-    watek._stan_kopii = StanKopii(pobrano=datetime(2026, 12, 10, 11, 0, tzinfo=UTC))
+    watek._stan_kopii = StanKopii(pobrano=datetime(2026, 12, 10, 3, 0, tzinfo=UTC))
+    przed = datetime.now(UTC)
     okno = serwer.okno(watek)
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
-    assert "Dane z 12:00" in okno._naglowek.status.toolTip()
+    po = datetime.now(UTC)
+    minuty = int((po - przed) // timedelta(minutes=1))
+    dozwolone = {f"Dane z {_godzina(przed + timedelta(minutes=k))}" for k in range(minuty + 1)}
+    assert okno._naglowek.status.toolTip() in dozwolone
+
+
+def test_stopka_okna_zdalnego_bez_polaczenia_datuje_pulpit_chwila_kopii(serwer: Serwer):
+    """Bez połączenia Pulpit liczy się z kopii ksiąg (`pobierz_dane_pulpitu_z_kopii`), więc podpowiedź datuje
+    chwilą pobrania kopii: 10.12.2026 03:00 UTC to „Dane z 04:00” czasu polskiego."""
+    watek = serwer.uruchom(rozlaczone=True)
+    watek._stan_kopii = StanKopii(pobrano=datetime(2026, 12, 10, 3, 0, tzinfo=UTC))
+    okno = serwer.okno(watek)
+    etykieta = okno._ekran_pulpit._etykieta_zrodla
+    serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+    assert okno._naglowek.status.toolTip() == "Dane z 04:00"
 
 
 def test_odswiezenie_zdalnego_okna_zeruje_date_danych(serwer: Serwer):
