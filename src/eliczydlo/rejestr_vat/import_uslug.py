@@ -741,7 +741,8 @@ def sprawdz_kasowy_zakup_faktury(
     if f[5] == 1:
         return
     w_rejestrze = conn.execute(
-        "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+        (faktura_zakupu_id,),
     ).fetchone() is not None
     if f[4] == 1:
         pola = "K_31/K_32"
@@ -858,7 +859,7 @@ def zwieksza_odliczenie_importu(
         (faktura_zakupu_id,),
     ).fetchone()
     sprzedaz = conn.execute(
-        "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
+        "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
         (faktura_zakupu_id,),
     ).fetchone()
     zakup = conn.execute(
@@ -1186,7 +1187,7 @@ def ustaw_odliczenie(
         z_ue = _klasyfikuj_dostawce_importu(f["kraj_dostawcy"], f["dostawca_nr_vat"]).z_ue
         k_podstawa, k_podatek = ("k_29", "k_30") if z_ue else ("k_27", "k_28")
         sprzedaz = conn.execute(
-            "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
+            "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
             (faktura_zakupu_id,),
         ).fetchone()
         if sprzedaz is None or sprzedaz[k_podstawa] is None or sprzedaz[k_podatek] is None:

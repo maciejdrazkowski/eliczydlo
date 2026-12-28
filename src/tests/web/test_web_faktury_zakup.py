@@ -3332,7 +3332,7 @@ def _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksieg
     assert klient.post("/faktury-zakup/zagraniczna", data=dostawa).status_code == 200
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3359,7 +3359,7 @@ def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3518,7 +3518,7 @@ def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, b
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3581,3 +3581,44 @@ def test_korekta_importu_uslug_z_formularza_zapisuje_note_i_nie_rusza_pierwotnej
         "SELECT netto, netto_pln, koryguje_faktura_zakupu_id FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id IS NOT NULL",
     ) == ("-18.00", "-77.58", 1)
     assert wiersz(ustawienia, "SELECT netto_pln FROM faktura_zakupu WHERE id = 1") == ("775.80",)
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
+@JDG
+def test_trasa_importu_uslug_odmawia_dostawy_i_podaje_polecenie_dostawy(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Trasa importu usług na fakturze dostawy z art. 17 odmawia przed zapisem i podaje polecenie dostawy. Trasa przekazuje
+    rodzaj importu, a ta sama usługa co CLI i okno pilnuje zgodności rodzaju z fakturą."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/import-uslug/wycofaj",
+        data={
+            **_podstawa(csrf_sesji, "token-wycofaj-import-na-dostawie"),
+            "faktura_id": "1",
+            "data_storna": "2026-11-03",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ IMPORT USŁUG 1",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "dostawa-art17-anuluj" in tekst_widoczny(odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE anulowany_powod IS NOT NULL") == 0
+
+
+def test_sekcja_importu_uslug_na_stronie_mowi_te_same_skutki_co_art_17(klient, csrf_sesji, baza_ksiegowa):
+    """Sekcja wycofania importu usług wymienia te same skutki co sekcja art. 17: nadwyżkę do przychodu w kol. 10,
+    rozpinanie zapłat z wyciągu z różnicą kursową i zapłaty gotówkowe, które zostają przy fakturze, oraz odmowę przy zamkniętym miesiącu."""
+    tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+    art17 = tekst[tekst.index("Wycofanie dostawy z art. 17"):tekst.index("Wycofanie importu usług")]
+    importu = tekst[tekst.index("Wycofanie importu usług"):tekst.index("Anulowanie przemieszczenia i magazynu call-off")]
+
+    for fraza in (
+        "przychodu w kol. 10",
+        "rozpinane",
+        "różnica kursowa",
+        "Zapłaty gotówkowe bez rachunku zostają przy fakturze",
+        "zamknięty",
+    ):
+        assert fraza in art17, fraza
+        assert fraza in importu, fraza
