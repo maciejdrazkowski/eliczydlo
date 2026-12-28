@@ -12138,18 +12138,37 @@ def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> i
     return 0
 
 
-def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int:
-    """`rejestr-vat dostawa-art17-anuluj`: wycofanie dostawy z art. 17 po id faktury zakupu. Ta sama funkcja co
-    okno i strona (`klienci.polecenia.wycofaj_dostawe_art17`)."""
+def _zakup_poza_ksef_anuluj_parser(rejestr_vat_sub, nazwa: str, pomoc: str) -> None:
+    """Parser wycofania zakupu spoza KSeF (dostawa z art. 17 albo import usług): ten sam zestaw argumentów dla obu."""
+    anuluj_parser = rejestr_vat_sub.add_parser(nazwa, help=pomoc)
+    anuluj_parser.add_argument(
+        "--id", dest="id", required=True, type=int, metavar="FAKTURA_ID",
+        help="id faktury zakupu z zapisu (pokazuje okno Faktury zakupu)",
+    )
+    anuluj_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT zakupu albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tego zakupu są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
+    )
+    anuluj_parser.add_argument("--powod", required=True, help="dlaczego zakup jest błędny")
+    anuluj_parser.add_argument(
+        "--potwierdzam-inny-rok",
+        action="store_true",
+        help="storno wpada w inny rok niż zakup: świadoma decyzja; bez niej program odmawia",
+    )
+
+
+def _polecenie_rejestr_vat_wycofanie_zakupu(args: argparse.Namespace) -> int:
+    """`rejestr-vat dostawa-art17-anuluj` i `rejestr-vat import-uslug-anuluj`: wycofanie zakupu spoza KSeF po id
+    faktury zakupu. Ta sama funkcja co okno i strona (`klienci.polecenia.wycofaj_zakup_poza_ksef`)."""
     from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
     from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        komunikat = polecenia.wycofaj_dostawe_art17(
+        komunikat = polecenia.wycofaj_zakup_poza_ksef(
             cfg,
             conn,
-            kontekst=_kontekst(cfg, "rejestr-vat dostawa-art17-anuluj"),
+            kontekst=_kontekst(cfg, f"rejestr-vat {args.rejestr_vat_polecenie}"),
             faktura_zakupu_id=args.id,
             data_storna=args.data,
             powod=args.powod,
@@ -25952,24 +25971,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--numer", required=True, metavar="WEW/RRRR/NNNN", help="numer przemieszczenia WDT, np. WEW/2027/0001"
     )
     przemieszczenie_stawka_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
-    dostawa_art17_anuluj_parser = rejestr_vat_sub.add_parser(
-        "dostawa-art17-anuluj",
-        help="wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR",
-    )
-    dostawa_art17_anuluj_parser.add_argument(
-        "--id", dest="id", required=True, type=int, metavar="FAKTURA_ID",
-        help="id faktury zakupu z zapisu dostawy (pokazuje okno Faktury zakupu)",
-    )
-    dostawa_art17_anuluj_parser.add_argument(
-        "--data", required=True, metavar="RRRR-MM-DD",
-        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
-    )
-    dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
-    dostawa_art17_anuluj_parser.add_argument(
-        "--potwierdzam-inny-rok",
-        action="store_true",
-        help="storno wpada w inny rok niż zakup: świadoma decyzja; bez niej program odmawia",
-    )
+    for nazwa_anulowania, pomoc_anulowania in (
+        ("dostawa-art17-anuluj", "wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR"),
+        ("import-uslug-anuluj", "wycofanie importu usług spoza KSeF (także od podatnika nieczynnego): wiersz rejestru VAT i storno w KPiR"),
+    ):
+        _zakup_poza_ksef_anuluj_parser(rejestr_vat_sub, nazwa_anulowania, pomoc_anulowania)
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -30043,8 +30049,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_przemieszczenie_stawka(args)
         if args.rejestr_vat_polecenie == "przemieszczenie-anuluj":
             return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
-        if args.rejestr_vat_polecenie == "dostawa-art17-anuluj":
-            return _polecenie_rejestr_vat_dostawa_art17_anuluj(args)
+        if args.rejestr_vat_polecenie in ("dostawa-art17-anuluj", "import-uslug-anuluj"):
+            return _polecenie_rejestr_vat_wycofanie_zakupu(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":

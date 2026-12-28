@@ -14085,7 +14085,7 @@ def zapisz_stawke_przemieszczenia(
     )
 
 
-def wycofaj_dostawe_art17(
+def wycofaj_zakup_poza_ksef(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
@@ -14095,9 +14095,10 @@ def wycofaj_dostawe_art17(
     powod: str,
     potwierdzam_inny_rok: bool = False,
 ) -> str:
-    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
-    okno i strona. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
-    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    """Wycofanie zakupu spoza KSeF (dostawy z art. 17 albo importu usług) po id faktury zakupu: ta sama funkcja co
+    `rejestr-vat dostawa-art17-anuluj` i `rejestr-vat import-uslug-anuluj`, okno i strona. `potwierdzam_inny_rok`
+    to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
+    return uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg,
         conn,
         kontekst=kontekst,

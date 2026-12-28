@@ -417,7 +417,7 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
 
 
 def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto", potwierdzam_inny_rok=False):
-    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    return uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod,
         potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
@@ -654,7 +654,7 @@ def test_wycofanie_w_innym_roku_z_potwierdzeniem_mowi_o_miesiacu_zakupu(cfg, con
     wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
 
-    komunikat = uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    komunikat = uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
         data_storna="2027-01-05", powod="błędna kwota netto", potwierdzam_inny_rok=True,
     )

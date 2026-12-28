@@ -3222,7 +3222,7 @@ def _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksieg
     assert klient.post("/faktury-zakup/zagraniczna", data=dostawa).status_code == 200
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3249,7 +3249,7 @@ def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -3408,7 +3408,7 @@ def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, b
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
 
 
-@pokrywa_mutacje("wycofaj_dostawe_art17")
+@pokrywa_mutacje("wycofaj_zakup_poza_ksef")
 @JDG
 def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna

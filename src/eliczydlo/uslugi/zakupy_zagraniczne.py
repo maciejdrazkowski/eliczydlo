@@ -562,8 +562,14 @@ def ustaw_odliczenie(
     )
     with operacja(conn, kontekst), transakcja(conn):
         faktura = conn.execute(
-            "SELECT art17_dostawa, data_zaplaty FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+            "SELECT art17_dostawa, data_zaplaty, anulowany_powod FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
+        if faktura is not None and faktura[2] is not None:
+            # Wycofany import nie ma prawa do odliczenia: wiersz rejestru jest oznaczony, a zakup stoi w KPiR tylko jako storno.
+            raise NieprawidloweDaneError(
+                "Import usług wycofany po zapisie nie ma prawa do odliczenia do zmiany. Wpisz go ponownie jako nowy zakup.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
         if faktura is not None and faktura[0] == 1:
             # Zmiana po zapisie ruszyłaby K_43, a K_32 po stronie sprzedaży zostałaby stara.
             raise NieprawidloweDaneError(
@@ -575,7 +581,8 @@ def ustaw_odliczenie(
             "SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
         okres_wiersza = conn.execute(
-            "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (faktura_zakupu_id,),
         ).fetchone()
         # Zapłata dopisana przy metodzie kasowej to powstanie prawa po zapłacie, a nie poprawa błędu (jak przy WNT),
         # więc pytania o rodzaj zmiany nie ma, gdy go nie podano. Metodę sprawdza się w dniu obowiązku.

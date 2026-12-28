@@ -903,6 +903,7 @@ def _import_bez_wiersza_przy_czynnym(conn: sqlite3.Connection, cfg: Konfiguracja
         "WHERE f.zrodlo = 'poza_ksef' AND COALESCE(f.art17_dostawa, 0) = 0 AND f.usluga_zwolniona IS NOT 1 "
         "AND f.podatek_import_pln IS NOT NULL AND substr(f.data_obowiazku, 1, 7) = ? "
         "AND (f.prawo_do_odliczenia_importu IS NULL OR f.prawo_do_odliczenia_importu = 'brak') "
+        "AND f.anulowany_powod IS NULL "
         "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_import_uslug i WHERE i.faktura_zakupu_id = f.id) "
         "ORDER BY f.id",
         (okres,),
@@ -1018,7 +1019,7 @@ def _zbierz(
     # Import usług (migracja 0050): strona sprzedażowa to SprzedazWiersz z
     # K_27/K_28 albo K_29/K_30. Wiersze idą po krajowych, numeracja ciągła.
     wiersze_import = conn.execute(
-        "SELECT * FROM rejestr_vat_import_uslug WHERE okres = ? ORDER BY faktura_zakupu_id",
+        "SELECT * FROM rejestr_vat_import_uslug WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
         (okres,),
     ).fetchall()
     for w in wiersze_import:
@@ -1260,7 +1261,7 @@ def _zbierz(
         for w in conn.execute(
             "SELECT i.faktura_zakupu_id, i.okres, f.numer_faktury FROM rejestr_vat_import_uslug i "
             "JOIN faktura_zakupu f ON f.id = i.faktura_zakupu_id "
-            "WHERE f.prawo_do_odliczenia_importu IS NULL"
+            "WHERE f.prawo_do_odliczenia_importu IS NULL AND i.anulowany_powod IS NULL"
         ).fetchall()
     }
     for w in (*wiersze_zakup, *wiersze_dopisane):
