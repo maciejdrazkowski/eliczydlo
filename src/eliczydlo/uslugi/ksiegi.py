@@ -2561,7 +2561,10 @@ def zamknij_okres(
     `uslugi.kpir.zamknij_miesiac_i_eksportuj` jest jedyną drogą do
     zamknięcia miesiąca KPiR. Sama nieodwracalność stoi jednak niżej, w
     wyzwalaczach migracji 0036: warstwa usług pilnuje koperty i
-    kolejności, nie granicy."""
+    kolejności, nie granicy.
+
+    Odmawia też, gdy nkup z limitu samochodu w okresie nie jest naprawiony: pieczęć odcina okres, więc
+    podatek liczony z tego nkup zostałby na zawsze. Komunikat jest ten sam co przy liczeniu CIT."""
     with operacja(conn, kontekst):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
         if _dzis() <= okres.data_do:
@@ -2570,6 +2573,10 @@ def zamknij_okres(
                 "kończący rok obrotowy (art. 12 ust. 2 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.",
                 kod="ksiegi.okres_trwa",
             )
+        # Import w ciele funkcji: `uslugi.cit` ciągnie ten moduł przez łańcuch importów.
+        from eliczydlo.uslugi import cit as uslugi_cit
+
+        uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
         _wymagaj_kompletnych_ksiag(conn, okres)
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
 
