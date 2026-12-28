@@ -226,13 +226,21 @@ def _rozni_sie(wiersz: sqlite3.Row, wynik: dict[str, object]) -> bool:
     )
 
 
-def _wiersze_oss(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Zapisane wiersze rejestru VAT faktur z pozycją OSS: tylko one zmienia się regułą dat rejestracji."""
+def _wiersze_oss(conn: sqlite3.Connection, okresy: tuple[str, ...] | None = None) -> list[sqlite3.Row]:
+    """Zapisane wiersze rejestru VAT faktur z pozycją OSS: tylko one zmienia się regułą dat rejestracji.
+    Z `okresy` tylko wiersze tych miesięcy według zapisanej kolumny `okres`, bez nich wszystkie."""
     conn.row_factory = sqlite3.Row
-    return conn.execute(
+    zapytanie = (
         "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id IN "
         "(SELECT faktura_id FROM pozycja_faktury_sprzedazy WHERE oss_rodzaj IS NOT NULL) "
-        "ORDER BY faktura_sprzedazy_id"
+    )
+    if okresy is None:
+        return conn.execute(zapytanie + "ORDER BY faktura_sprzedazy_id").fetchall()
+    if not okresy:
+        return []
+    znaki = ", ".join("?" for _ in okresy)
+    return conn.execute(
+        zapytanie + f"AND okres IN ({znaki}) ORDER BY faktura_sprzedazy_id", okresy
     ).fetchall()
 
 
@@ -277,12 +285,14 @@ def _numer_faktury(conn: sqlite3.Connection, faktura_id: int) -> str:
     return str(conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
 
 
-def plan_przeliczenia(conn: sqlite3.Connection) -> tuple[ZmianaWiersza, ...]:
+def plan_przeliczenia(
+    conn: sqlite3.Connection, *, okresy: tuple[str, ...] | None = None
+) -> tuple[ZmianaWiersza, ...]:
     """Wiersze rejestru VAT, których zapisany stan nie zgadza się z wynikiem zasilenia dla bieżących dat rejestracji
     (kwoty K_xx, flagi, okres, netto OSS). Wiersz, którego zasilenie nie przechodzi, też jest na liście, z powodem.
-    Tylko odczyt."""
+    Z `okresy` liczy tylko wiersze tych miesięcy (JPK pyta o swój plik), bez nich wszystkie. Tylko odczyt."""
     zmiany: list[ZmianaWiersza] = []
-    for wiersz in _wiersze_oss(conn):
+    for wiersz in _wiersze_oss(conn, okresy):
         wynik, blad = _wynik_wiersza(conn, wiersz)
         if blad is None and wynik is not None and not _rozni_sie(wiersz, wynik):
             continue

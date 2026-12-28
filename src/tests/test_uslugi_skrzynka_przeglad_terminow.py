@@ -15,10 +15,13 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.web.trasy import skrzynka as web_skrzynka
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_place_lista import PESEL_PRACOWNIK, _lista, _stopa, _umowa
 from tests.test_uslugi_skrzynka_spolka import (
     _skrzynka_w_dniu,
     _spolka_po_pierwszym_roku,
@@ -308,6 +311,7 @@ def test_pit4r_i_pit11_do_urzedu_po_terminie_znikaja_po_zlozeniu(spolka_maly_202
     Stary kod nie wpisuje rocznych PIT po terminie, więc pierwsza asercja pada na pustej liście."""
     monkeypatch.setattr(skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
     podmiot = spolka_maly_2026
+    _zatwierdz_liste_ze_skala(podmiot, NIP_TESTOWY_SPOLKA, 2026)
     dzisiaj = date(2027, 2, 2)
 
     def zalegle() -> list:
@@ -329,6 +333,84 @@ def test_pit4r_i_pit11_do_urzedu_po_terminie_znikaja_po_zlozeniu(spolka_maly_202
     po = zalegle()
     assert not [t for t in po if t.opis.startswith("Po terminie: PIT-4R")]
     assert [t for t in po if t.opis.startswith("Po terminie: PIT-11 za 2026 r.") and "do urzędu skarbowego" in t.opis]
+
+
+def _zatwierdz_liste_ze_skala(podmiot, nip: str, rok: int) -> None:
+    """Zatwierdzona lista roku `rok` z jedną umową o pracę na 5000 zł brutto. Taka pozycja wchodzi do PIT-4R i PIT-11,
+    więc rok ma co wykazać. Ręcznie: 5000 zł brutto. Ten test patrzy na istnienie pozycji, a nie na kwotę zaliczki."""
+    kontekst = kontekst_testowy("lista płau przeglad", nip=nip)
+    _stopa(podmiot.cfg, podmiot.conn, kontekst)
+    umowa_id = _umowa(podmiot.cfg, podmiot.conn, kontekst, pesel=PESEL_PRACOWNIK, od=f"{rok}-01-01")
+    lista_id = _lista(
+        podmiot.cfg, podmiot.conn, kontekst,
+        miesiac=f"{rok}-11", data_wyplaty=f"{rok}-12-10", numer=f"11/{rok}",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        podmiot.cfg, podmiot.conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="5000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(podmiot.cfg, podmiot.conn, kontekst=kontekst, lista_id=lista_id)
+
+
+@pytest.fixture
+def jdg_przeglad(tmp_path: Path):
+    """JDG z zatwierdzoną listą za 2026 z zaliczką skali, bez złożeń PIT-4R i PIT-11."""
+    podmiot = _zaloz(tmp_path, "jdg", "przeglad-jdg", NIP_TESTOWY)
+    _zatwierdz_liste_ze_skala(podmiot, NIP_TESTOWY, 2026)
+    yield podmiot
+    podmiot.conn.close()
+
+
+def test_jdg_zalegly_pit4r_i_pit11_do_urzedu_maja_pozycje_po_terminie(jdg_przeglad):
+    """JDG z zaliczką skali za 2026 bez złożeń. Termin PIT-4R i PIT-11 do urzędu to 31.01.2027, niedziela, więc
+    1.02.2027 (art. 12 § 5 Ordynacji podatkowej). Dzisiaj 2.02.2027: obie pozycje są „Po terminie”, a PIT-11 niesie zdanie,
+    że złożenie odnotowuje się dopiero po wysłaniu wszystkim osobom. Bez pozycji skali za rok tych pozycji by nie było."""
+    zalegle = [
+        t
+        for t in skrzynka.terminy_podmiotu(jdg_przeglad.cfg, jdg_przeglad.conn, date(2027, 2, 2))
+        if t.opis.startswith("Po terminie: PIT")
+    ]
+
+    assert [t.data for t in zalegle if t.opis.startswith("Po terminie: PIT-4R za 2026 r.")] == [date(2027, 2, 1)]
+    do_urzedu = [
+        t for t in zalegle
+        if t.opis.startswith("Po terminie: PIT-11 za 2026 r.") and "do urzędu skarbowego" in t.opis
+    ]
+    assert [t.data for t in do_urzedu] == [date(2027, 2, 1)]
+    assert "Odnotuj złożenie dopiero po wysłaniu PIT-11 wszystkim osobom." in do_urzedu[0].opis
+
+
+def test_jdg_zalegly_pit8ar_ma_pozycje_po_terminie(jdg_przeglad, monkeypatch):
+    """Rok z podatkiem zryczałtowanym bez złożenia PIT-8AR: termin 31.01.2027 przesuwa się na 1.02.2027, a dzisiaj
+    2.02.2027, więc pozycja jest „Po terminie”. Lata ryczałtu zastępuje monkeypatch, bo zlecenie z ryczałtem 12 %
+    nie jest w tej fixturze; asercja dotyczy zaległości PIT-8AR, a nie tego, jak lata ryczałtu się wyznacza."""
+    monkeypatch.setattr(skrzynka, "_lata_pit8ar", lambda _conn: [2026])
+
+    zalegle = [
+        t
+        for t in skrzynka.terminy_podmiotu(jdg_przeglad.cfg, jdg_przeglad.conn, date(2027, 2, 2))
+        if t.opis.startswith("Po terminie: PIT-8AR")
+    ]
+
+    assert [t.data for t in zalegle] == [date(2027, 2, 1)]
+
+
+def test_prognoza_nie_wlicza_terminow_po_terminie(jdg_przeglad, monkeypatch):
+    """Prognoza gotówki pyta o terminy z `po_terminie=False`, więc zaległość z tego podmiotu (PIT-4R za 2026) nie
+    wchodzi do prognozy jako pozycja „Po terminie”. Asercja sprawdza przekazanie parametru: każde pytanie prognozy
+    o terminy ma `po_terminie=False`."""
+    wywolania: list[dict] = []
+    oryginal = skrzynka.terminy_podmiotu
+
+    def sledzony(*args, **kwargs):
+        wywolania.append(kwargs)
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(skrzynka, "terminy_podmiotu", sledzony)
+
+    uslugi_prognoza.prognoza_gotowki(jdg_przeglad.cfg, jdg_przeglad.conn, dzisiaj=date(2027, 2, 2))
+
+    assert wywolania
+    assert all(k.get("po_terminie") is False for k in wywolania)
 
 
 def test_cit8e_zalegly_ma_po_terminie_i_znika_po_zlozeniu(spolka_ryczalt_od_2025):
