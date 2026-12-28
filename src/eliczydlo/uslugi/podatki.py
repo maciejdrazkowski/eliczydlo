@@ -1042,7 +1042,7 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
     Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem księgi.
     """
     zeznanie = _zeznanie_obejmujace_wplate(
-
+        conn,
         rodzaj=wplata.rodzaj,
         data_wplaty=wplata.data_wplaty,
         okres=wplata.okres,
