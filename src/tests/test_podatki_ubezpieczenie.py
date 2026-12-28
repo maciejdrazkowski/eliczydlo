@@ -1639,3 +1639,54 @@ def test_usun_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path
 
     ub.usun_podstawe_etatu(conn, okno_id=wynik.id, potwierdzam_korekte_dra=True)
     assert ub.lista_podstaw_etatu(conn, uid) == ()
+
+
+def test_popraw_podstawe_etatu_przesuwa_miesiac_bez_kolizji_z_samym_soba(tmp_path, conn):
+    """Okno od 2026-02 do 2026-12. Poprawa początku na 2026-01 (o jeden miesiąc wcześniej) przechodzi, bo
+    poprawiane okno nie liczy się jako kolizja. Poprzednie okno na 2025-01..2025-12 nie nachodzi.
+    Ręcznie: zakres 2026-01..2026-12 nie wspólnie z 2025-01..2025-12, więc bez kolizji."""
+    uid = _osoba(conn)
+    _okres(conn, uid, kod_tytulu="05 11 00", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do="2025-12", kwota=Decimal("4000.00"))
+    wynik = ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2026-02", miesiac_do="2026-12", kwota=Decimal("4500.00"))
+
+    zmiana = ub.popraw_podstawe_etatu(
+        conn, okno_id=wynik.id, miesiac_od="2026-01", miesiac_do="2026-12", kwota=Decimal("4500.00")
+    )
+
+    okno = next(w for w in ub.lista_podstaw_etatu(conn, uid) if w.id == wynik.id)
+    assert (okno.miesiac_od, okno.miesiac_do, okno.kwota) == ("2026-01", "2026-12", Decimal("4500.00"))
+    assert zmiana.przed != zmiana.po
+
+
+def test_popraw_podstawe_etatu_odmawia_nakladania_na_inne_okno(tmp_path, conn):
+    """Okno od 2026-02 i okno od 2025-01 do 2025-12. Próba przesunięcia poprawianego okna na 2025-12..2026-12
+    nachodzi na okno 2025 w 2025-12, więc odmowa `podatki.nakladanie_podstaw_etatu`. Okno zostaje bez zmian."""
+    uid = _osoba(conn)
+    ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do="2025-12", kwota=Decimal("4000.00"))
+    wynik = ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2026-02", miesiac_do="2026-12", kwota=Decimal("4500.00"))
+
+    with pytest.raises(PodatkiError) as blad:
+        ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, miesiac_od="2025-12", miesiac_do="2026-12", kwota=Decimal("4500.00"))
+    assert blad.value.kod == "podatki.nakladanie_podstaw_etatu"
+    okno = next(w for w in ub.lista_podstaw_etatu(conn, uid) if w.id == wynik.id)
+    assert (okno.miesiac_od, okno.miesiac_do) == ("2026-02", "2026-12")
+
+
+def test_popraw_podstawe_etatu_bez_zmiany_nie_wymaga_potwierdzenia(tmp_path, conn):
+    """Ta sama kwota i te same miesiące za rozliczony okres (wpłata za lipiec 2026): nic się nie zmienia, więc
+    bez potwierdzenia i bez miesięcy do korekty DRA przechodzi (uwaga z recenzji)."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00"))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("1000.00"),
+    )
+
+    zapis = ub.popraw_podstawe_etatu(
+        conn, okno_id=wynik.id, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    assert zapis.do_korekty == ()

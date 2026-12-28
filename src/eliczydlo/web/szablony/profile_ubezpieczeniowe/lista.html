@@ -121,6 +121,9 @@
     <p class="przytlumiony">Poprawia kwotę albo usuwa okno wpisane przez pomyłkę. Miesiące okna zostają przy poprawce. Rozliczone miesiące okna zmienia tylko potwierdzenie korekty DRA.</p>
     {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu-popraw", "wynik-podstawa-etatu-popraw", token_podstawa_etatu_popraw, "Popraw kwotę okna") %}
       {{ wybor("okno_id", "Okno podstawy", podstawy_do_zmiany, prefiks="popraw-podstawa-", pusta="wybierz") }}
+      {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM", prefiks="popraw-podstawa-") }}
+      {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie", prefiks="popraw-podstawa-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Nowa kwota za miesiąc (zł)", prefiks="popraw-podstawa-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące okna (bez zaznaczenia poprawka odmawia)</label></p>
     {% endcall %}

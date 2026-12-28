@@ -1144,7 +1144,7 @@ def test_popraw_podstawe_etatu_bez_rozliczenia_zmienia_kwote_a_za_rozliczony_mie
 
     odp = klient.post(
         f"{URL}/podstawa-etatu-popraw",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp1", "okno_id": str(okno), "kwota": "5000,00"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp1", "okno_id": str(okno), "miesiac_od": "2026-07", "bez_konca": "1", "kwota": "5000,00"},
     )
     assert "Poprawiono podstawę z etatu" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5000.00",)]
@@ -1152,15 +1152,15 @@ def test_popraw_podstawe_etatu_bez_rozliczenia_zmienia_kwote_a_za_rozliczony_mie
     _wplata_skladki(ustawienia, "2026-07")
     odmowa = klient.post(
         f"{URL}/podstawa-etatu-popraw",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp2", "okno_id": str(okno), "kwota": "5100,00"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp2", "okno_id": str(okno), "miesiac_od": "2026-07", "bez_konca": "1", "kwota": "5100,00"},
     )
     assert "Poprawiono podstawę z etatu" not in odmowa.text, odmowa.text
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5000.00",)]
 
     klient.post(
         f"{URL}/podstawa-etatu-popraw",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp3", "okno_id": str(okno), "kwota": "5100,00",
-              "potwierdzam_korekte_dra": "1"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp3", "okno_id": str(okno), "miesiac_od": "2026-07", "bez_konca": "1",
+              "kwota": "5100,00", "potwierdzam_korekte_dra": "1"},
     )
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5100.00",)]
     assert liczba_dziennika(ustawienia, "podstawa_etatu_poprawiona") == 2

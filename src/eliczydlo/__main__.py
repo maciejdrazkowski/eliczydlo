@@ -14819,6 +14819,8 @@ def _polecenie_podatki_podstawa_etatu_popraw(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, f"podatki podstawa-etatu-popraw nr {args.okno}"),
             okno_id=args.okno,
+            miesiac_od=args.od,
+            miesiac_do=args.do or None,
             kwota_tekst=args.kwota,
             potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
@@ -27262,7 +27264,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
     )
     okres_usun_parser = podatki_sub.add_parser(
-        "okres-usun", help="usuń okres ubezpieczenia wpisany przez pomyłkę (bez ulg i bez rozliczonych miesięcy)"
+        "okres-usun", help="usuń okres ubezpieczenia wpisany przez pomyłkę (okres z ulgami odmawia; rozliczone miesiące tylko z --potwierdzam-korekte-dra)"
     )
     okres_usun_parser.add_argument("--okres", type=int, required=True, metavar="ID")
     okres_usun_parser.add_argument(
@@ -27427,6 +27429,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "podstawa-etatu-popraw", help="popraw kwotę okna podstawy z etatu (miesiące okna zostają)"
     )
     podstawa_etatu_popraw_parser.add_argument("--okno", type=int, required=True, metavar="ID")
+    podstawa_etatu_popraw_parser.add_argument("--od", required=True, metavar="RRRR-MM")
+    podstawa_etatu_popraw_parser.add_argument(
+        "--do", default=None, metavar="RRRR-MM", help="ostatni miesiąc okna; bez tej opcji okno trwa"
+    )
     podstawa_etatu_popraw_parser.add_argument("--kwota", required=True, metavar="KWOTA")
     podstawa_etatu_popraw_parser.add_argument(
         "--potwierdzam-korekte-dra", action="store_true",

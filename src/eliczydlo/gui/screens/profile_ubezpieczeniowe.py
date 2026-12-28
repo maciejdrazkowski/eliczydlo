@@ -621,17 +621,28 @@ class _PodstawaOkresuDialog(QDialog):
 
 
 class _PoprawPodstaweEtatuDialog(QDialog):
-    """„Popraw podstawę z etatu”: nowa kwota za miesiąc okna. Miesiące zostają; rozliczone miesiące okna zmienia
-    tylko potwierdzenie korekty DRA."""
+    """„Popraw podstawę z etatu”: miesiące od–do i kwota za miesiąc okna. Rozliczone miesiące, które przelicza stary
+    albo nowy zakres, zmienia tylko potwierdzenie korekty DRA."""
 
-    def __init__(self, opis_okna: str, kwota: str, parent=None) -> None:
+    def __init__(self, opis_okna: str, miesiac_od: str, miesiac_do: str, kwota: str, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Popraw podstawę z etatu")
+        self._miesiac_od = QLineEdit(miesiac_od)
+        self._miesiac_od.setPlaceholderText("RRRR-MM")
+        self._miesiac_do = QLineEdit(miesiac_do)
+        self._miesiac_do.setPlaceholderText("RRRR-MM, ostatni miesiąc włącznie")
+        self._trwa = QCheckBox("Okno trwa (bez końca)")
+        self._trwa.setChecked(not miesiac_do)
+        self._miesiac_do.setEnabled(not self._trwa.isChecked())
+        self._trwa.toggled.connect(lambda zaznaczony: self._miesiac_do.setEnabled(not zaznaczony))
         self._kwota = QLineEdit(kwota)
         self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Okno:", QLabel(opis_okna))
+        uklad_formularza.addRow("Miesiąc od:", self._miesiac_od)
+        uklad_formularza.addRow("Miesiąc do:", self._miesiac_do)
+        uklad_formularza.addRow("", self._trwa)
         uklad_formularza.addRow("Kwota za miesiąc (zł):", self._kwota)
         uklad_formularza.addRow("", self._potwierdzenie_korekty)
 
@@ -646,10 +657,21 @@ class _PoprawPodstaweEtatuDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
-        if not self._kwota.text().strip():
-            QMessageBox.warning(self, "Brak danych", "Podaj nową kwotę za miesiąc.")
+        if not self._miesiac_od.text().strip() or not self._kwota.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc początku i kwotę.")
+            return
+        if not self._trwa.isChecked() and not self._miesiac_do.text().strip():
+            QMessageBox.warning(
+                self, "Brak danych", "Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”."
+            )
             return
         self.accept()
+
+    def miesiac_od(self) -> str:
+        return self._miesiac_od.text().strip()
+
+    def miesiac_do(self) -> str | None:
+        return None if self._trwa.isChecked() else self._miesiac_do.text().strip()
 
     def kwota(self) -> str:
         return self._kwota.text().strip()
@@ -922,9 +944,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._tabela_podstawy.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._tabela_podstawy.itemSelectionChanged.connect(self._ustaw_stan_podstawy_etatu)
         zastosuj_wyglad_tabeli(self._tabela_podstawy)
-        self._przycisk_popraw_podstawe = QPushButton("Popraw podstawę z etatu…")
-        self._przycisk_popraw_podstawe.setEnabled(False)
-        self._przycisk_popraw_podstawe.clicked.connect(self._popraw_podstawe_etatu)
+        self._przycisk_popraw_podstawe_etatu = QPushButton("Popraw podstawę z etatu…")
+        self._przycisk_popraw_podstawe_etatu.setEnabled(False)
+        self._przycisk_popraw_podstawe_etatu.clicked.connect(self._popraw_podstawe_etatu)
         self._przycisk_usun_podstawe = QPushButton("Usuń podstawę z etatu…")
         self._przycisk_usun_podstawe.setEnabled(False)
         self._przycisk_usun_podstawe.clicked.connect(self._usun_podstawe_etatu)
@@ -946,7 +968,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         pasek_podstawy.addWidget(self._przycisk_mzp)
         pasek_podstawy.addWidget(self._przycisk_dodaj_podstawe)
         pasek_podstawy.addWidget(self._przycisk_zamknij_podstawe)
-        pasek_podstawy.addWidget(self._przycisk_popraw_podstawe)
+        pasek_podstawy.addWidget(self._przycisk_popraw_podstawe_etatu)
         pasek_podstawy.addWidget(self._przycisk_usun_podstawe)
         pasek_podstawy.addStretch()
         karta_podstawy.dodaj(_owin(pasek_podstawy))
@@ -1468,6 +1490,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_zamknij_okres.setEnabled(False)
             self._przycisk_usun_okres.setEnabled(False)
             self._przycisk_popraw_podstawe.setEnabled(False)
+            self._przycisk_popraw_podstawe_etatu.setEnabled(False)
             self._przycisk_usun_podstawe.setEnabled(False)
         else:
             osoba = self._zaznaczona_osoba()
@@ -1635,7 +1658,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
     def _ustaw_stan_podstawy_etatu(self) -> None:
         """Przyciski „Popraw…” i „Usuń…” działają tylko przy zaznaczonym oknie i bez zajętości."""
         aktywne = not self._zajety and self._zaznaczona_podstawa_etatu() is not None
-        self._przycisk_popraw_podstawe.setEnabled(aktywne)
+        self._przycisk_popraw_podstawe_etatu.setEnabled(aktywne)
         self._przycisk_usun_podstawe.setEnabled(aktywne)
 
     def _popraw_podstawe_etatu(self) -> None:
@@ -1643,7 +1666,11 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if okno is None:
             return
         dialog = _PoprawPodstaweEtatuDialog(
-            f"od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}", kwota=okno.kwota_tekst, parent=self
+            f"od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}",
+            miesiac_od=okno.miesiac_od,
+            miesiac_do=okno.miesiac_do or "",
+            kwota=okno.kwota_tekst,
+            parent=self,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -1654,6 +1681,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
             polecenia.popraw_podstawe_etatu,
             opis=f"Poprawka podstawy z etatu nr {okno.id}.",
             okno_id=okno.id,
+            miesiac_od=dialog.miesiac_od(),
+            miesiac_do=dialog.miesiac_do(),
             kwota_tekst=dialog.kwota(),
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )

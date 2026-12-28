@@ -4903,15 +4903,19 @@ def popraw_podstawe_etatu(
     *,
     kontekst: Kontekst,
     okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
     kwota_tekst: str,
     potwierdzam_korekte_dra: bool = False,
 ) -> str:
-    """Poprawka kwoty okna podstawy z etatu (CLI `podatki podstawa-etatu-popraw`, okno, strona). Zwraca komunikat."""
+    """Poprawka okna podstawy z etatu: miesiące i kwota (CLI `podatki podstawa-etatu-popraw`, okno, strona). Zwraca komunikat."""
     return uslugi_podatki.popraw_podstawe_etatu(
         cfg,
         conn,
         kontekst=kontekst,
         okno_id=okno_id,
+        miesiac_od=miesiac_od,
+        miesiac_do=miesiac_do,
         kwota_tekst=kwota_tekst,
         potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )

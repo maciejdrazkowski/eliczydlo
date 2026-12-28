@@ -624,3 +624,35 @@ def test_popraw_bez_zmiany_formy_nie_mowi_o_dra(tmp_path, conn, kontekst):
     )
 
     assert wynik.ostrzezenia == ()
+
+
+def test_historia_zachowuje_usuniety_okres_i_jego_ulgi(tmp_path, conn, kontekst):
+    """Okres 05 11 00 od 1.01.2026 z ulgą `ulga_na_start` na 2026-01..06, potem usunięcie okresu (ulga usunięta
+    razem z nim, co wymusza potwierdzenie, bo zmienia się rozliczony miesiąc). Okres znika z listy, ale historia
+    osoby ma jego dodanie, usunięcie i wpis ulgi. Stan rachunku: okres 1 zapisany, ulga 1 zapisana i usunięta
+    (dwa wpisy dziennika z tym samym okresem), usunięcie okresu jeden wpis."""
+    cfg = _cfg(tmp_path)
+    osoba_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    uslugi_podatki.zapisz_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="ulga_na_start",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+        podstawa_prawna="art. 18 ust. 1", byly_pracodawca=False,
+    )
+    uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=True
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM okres_ubezpieczenia").fetchone()[0] == 0
+    historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba_id)
+    operacje = [w.operacja for w in historia]
+    assert "okres_ubezpieczenia_zapisany" in operacje
+    assert "okres_ubezpieczenia_usuniety" in operacje
+    assert "ulga_skladkowa_zapisana" in operacje

@@ -1623,12 +1623,14 @@ def _okno_etatu_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> int:
 
 
 def _popraw_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
-    """Poprawka kwoty okna bez rozliczonych miesięcy: miesiące zostają, więc usługa idzie bez korekty DRA."""
+    """Poprawka kwoty okna bez rozliczonych miesięcy: nowe miesiące są te same, więc usługa idzie bez korekty DRA."""
     return uslugi_podatki.popraw_podstawe_etatu(
         cfg,
         conn,
         kontekst=kontekst_testowy("reguła 8"),
         okno_id=_okno_etatu_r8(cfg, conn),
+        miesiac_od="2026-07",
+        miesiac_do=None,
         kwota_tekst="5000,00",
         potwierdzam_korekte_dra=False,
     )

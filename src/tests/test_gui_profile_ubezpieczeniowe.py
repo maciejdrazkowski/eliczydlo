@@ -39,7 +39,9 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _PodstawaMzpDialog,
     _PodstawaOkresuDialog,
     _SkladkaRecznaDialog,
+    _PoprawPodstaweEtatuDialog,
     _UlgaDialog,
+    _UsunPodstaweEtatuDialog,
     _UsunUlgeDialog,
     _ZamknijOkresDialog,
 )
@@ -1511,3 +1513,63 @@ def test_zaznaczenie_osoby_ustawia_jej_przyciski_i_zajetosc_je_wylacza(qtbot, wa
     ekran._ustaw_zajety(False)
     assert ekran._przycisk_dezaktywuj.isEnabled()
     assert not ekran._przycisk_przywroc.isEnabled()
+
+
+def _ekran_z_zaznaczona_podstawa(qtbot, cfg, watek, sciezka_bazy) -> EkranProfileUbezpieczeniowe:
+    """Osoba z oknem podstawy z etatu od 2026-07 bez końca i zaznaczonym wierszem w tabeli podstaw."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        osoba = _zapisz_osobe_wprost(conn)
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+        )
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_podstawy.rowCount() == 1, timeout=5000)
+    ekran._tabela_podstawy.selectRow(0)
+    return ekran
+
+
+def test_przycisk_popraw_podstawe_etatu_jest_aktywny_i_zapisuje_zakres_i_kwote(qtbot, watek_okna, monkeypatch):
+    """Uwaga z recenzji: przycisk „Popraw podstawę z etatu…” był wyszarzony, bo nazwa atrybutu była nadpisana przez
+    przycisk okresu. Test: po zaznaczeniu okna przycisk jest włączony, a zatwierdzenie dialogu zmienia miesiące i
+    kwotę w bazie (okno od 2026-07 bez końca na 2026-08..2026-12, kwota 5000 zł)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    ekran = _ekran_z_zaznaczona_podstawa(qtbot, cfg, watek, sciezka_bazy)
+    assert ekran._przycisk_popraw_podstawe_etatu.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, _PoprawPodstaweEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac_od="2026-08", miesiac_do="2026-12", kwota="5000,00", potwierdzam_korekte_dra=False,
+    )
+    ekran._popraw_podstawe_etatu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu")
+        == [("2026-08", "2026-12", "5000.00")],
+        timeout=5000,
+    )
+
+
+def test_przycisk_usun_podstawe_etatu_usuwa_okno(qtbot, watek_okna, monkeypatch):
+    """Uwaga z recenzji (test dla każdej z czterech nowych akcji): przycisk „Usuń podstawę z etatu…” włączony po
+    zaznaczeniu, zatwierdzenie usuwa okno z bazy."""
+    cfg, watek, sciezka_bazy = watek_okna
+    ekran = _ekran_z_zaznaczona_podstawa(qtbot, cfg, watek, sciezka_bazy)
+    assert ekran._przycisk_usun_podstawe.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, _UsunPodstaweEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=False,
+    )
+    ekran._usun_podstawe_etatu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT id FROM podstawa_etatu") == [],
+        timeout=5000,
+    )

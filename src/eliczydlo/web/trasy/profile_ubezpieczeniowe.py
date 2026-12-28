@@ -530,16 +530,21 @@ def popraw_podstawe_etatu(
     request: Request,
     token_operacji: str = Form(""),
     okno_id: int = Form(...),
+    miesiac_od: str = Form(""),
+    miesiac_do: str = Form(""),
+    bez_konca: str = Form(""),
     kwota: str = Form(""),
     potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"kwota": kwota})
+        uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
         return polecenia.popraw_podstawe_etatu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: poprawka podstawy z etatu nr {okno_id}"),
             okno_id=okno_id,
+            miesiac_od=miesiac_od.strip(),
+            miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
             kwota_tekst=kwota.strip(),
             potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
