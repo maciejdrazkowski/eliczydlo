@@ -21,8 +21,11 @@ import pytest
 import eliczydlo
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
@@ -895,3 +898,117 @@ def test_krok_4_jdg_z_odmowa_pit_nie_jest_zakonczony(conn, monkeypatch):
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
     assert _krok(stan, 4).status == "Zablokowane"
     assert _krok(stan, 4).powod_blokady == "odmowa testowa"
+
+
+# --- Odpis amortyzacji niezaksiegowany w KPiR (krok 3) ---
+
+KOD_ODPISU = "odpis_amortyzacji_niezaksiegowany"
+
+def _kpir_z_remanentem(conn: sqlite3.Connection) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+
+def _srodek_liniowy(conn: sqlite3.Connection) -> int:
+    # Ręcznie: 12 000 zł × 20 % / 12 = 200,00 zł miesięcznie. Przyjęty 15.07.2026, pierwsza rata wypada w sierpniu.
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+def _odpisy_w_problemach(stan: rozliczenie.StanRozliczenia) -> list[rozliczenie.Problem]:
+    return [p for p in stan.problemy if p.kod == KOD_ODPISU]
+
+KOD_BRAKU_PLACOWKI = "odpis_placowka_bez_potwierdzenia"
+
+def _srodek_kst_110_bez_potwierdzenia(conn: sqlite3.Connection) -> int:
+    """Środek KŚT 110 z potwierdzeniem placówki, które potem znika (stan sprzed migracji 0351: NULL)."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Budynek placówki",
+        kst="110",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_placowke=True,
+    )
+    conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = NULL WHERE id = ?", (srodek_id,))
+    return srodek_id
+
+def test_srodek_kst_110_bez_potwierdzenia_placowki_nie_blokuje_miesiaca(conn):
+    """Bez potwierdzenia placówki program nie zaksięguje odpisu, więc nie może na nim zatrzymywać zamknięcia.
+    Zamiast blokady jest brak danych z drogą do potwierdzenia."""
+    _kpir_z_remanentem(conn)
+    _srodek_kst_110_bez_potwierdzenia(conn)
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+    (brak,) = [p for p in stan.problemy if p.kod == KOD_BRAKU_PLACOWKI]
+    assert brak.blokuje_zamkniecie is False
+    assert brak.blokuje_wysylke is False
+    assert "--potwierdzam-placowke" in brak.rozwiazanie
+    assert _odpisy_w_problemach(stan) == []
+
+def test_po_potwierdzeniu_placowki_odpis_znow_blokuje_miesiac(conn):
+    _kpir_z_remanentem(conn)
+    srodek_id = _srodek_kst_110_bez_potwierdzenia(conn)
+    conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = 1 WHERE id = ?", (srodek_id,))
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+    assert [p for p in stan.problemy if p.kod == KOD_BRAKU_PLACOWKI] == []
+    (problem,) = _odpisy_w_problemach(stan)
+    assert problem.blokuje_zamkniecie is True
+
+def test_odpis_niezaksiegowany_blokuje_zamkniecie_miesiaca_kpir(conn):
+    _kpir_z_remanentem(conn)
+    _srodek_liniowy(conn)
+
+    (problem,) = _odpisy_w_problemach(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES))
+    assert problem.numer_dokumentu == "Laptop roboczy"
+    assert problem.opis == "Środek trwały „Laptop roboczy” nie ma w księdze odpisu amortyzacji za 2026-08: 200,00 zł"
+    assert problem.blokuje_zamkniecie is True
+    assert problem.blokuje_wysylke is False
+    assert problem.obchodzalna is False
+    assert problem.cel_nawigacji == "Środki trwałe"
+    assert "kpir srodek-trwaly odpis --id" in problem.rozwiazanie
+
+    with pytest.raises(RozliczenieError):
+        rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
+
+def test_zaksiegowany_odpis_zdejmuje_blokade_zamkniecia_kpir(conn):
+    _kpir_z_remanentem(conn)
+    srodek_id = _srodek_liniowy(conn)
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, OKRES)
+
+    assert _odpisy_w_problemach(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)) == []
+    rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
+
+def test_srodek_nieamortyzowany_nie_blokuje_zamkniecia_kpir(conn):
+    # KST 111 to budynek: program go nie przyjmuje i nie liczy dla niego odpisu, więc wiersz wstawiamy wprost.
+    _kpir_z_remanentem(conn)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, "
+        "wydatki_nabycia, stawka_amortyzacji_roczna) "
+        "VALUES ('Budynek biurowy', '111', '2026-07-10', '2026-07-14', '300000', '300000', '0.025')"
+    )
+    conn.commit()
+
+    assert _odpisy_w_problemach(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)) == []
+
+def test_odpis_niezaksiegowany_nie_blokuje_ryczaltu(conn):
+    _kpir_z_remanentem(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _srodek_liniowy(conn)
+
+    assert _odpisy_w_problemach(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)) == []

@@ -57,7 +57,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from eliczydlo.bledy import KonfiguracjaError, OknoError, RejestrError
@@ -216,6 +216,8 @@ class PrzelacznikPodmiotu(QObject):
         self._rejestr = rejestr
         self._okno: OknoGlowne | None = None
         self._stan: StanAplikacji | None = None
+        #: (cel, komunikat) z `przeladuj_config`, pokazywane, gdy nowe okno powstanie.
+        self._po_przeladowaniu: tuple[str, str] | None = None
 
     # --- stan ---
 
@@ -255,10 +257,15 @@ class PrzelacznikPodmiotu(QObject):
         )
         okno = OknoGlowne(self._cfg, self._watek, self._stan, podmioty=pozycje)
         okno.zadano_przelaczenie_podmiotu.connect(self.przelacz)
+        okno.zadano_przeladowanie_configu.connect(self.przeladuj_config)
         if ostrzezenie:
             okno.pokaz_ostrzezenie_startowe(ostrzezenie)
         self._okno = okno
         self.okno_zbudowane.emit(okno)
+        if self._po_przeladowaniu is not None:
+            cel, komunikat = self._po_przeladowaniu
+            self._po_przeladowaniu = None
+            okno.pokaz_po_przeladowaniu(cel, komunikat)
         return okno
 
     # --- przełączenie ---
@@ -298,6 +305,40 @@ class PrzelacznikPodmiotu(QObject):
             )
             return
 
+        self._wymien(nowy_cfg, entity_id)
+
+    def przeladuj_config(self, cel: str, komunikat: str) -> None:
+        """Okno wczytuje `config.toml` od nowa po zapisie danych firmy. Config bierze się z pliku, bo zapis
+        go zmienił. Przy `WatekZdalny` plik to `[zdalny]` z configu laptopa (`_cfg_startowy`).
+
+        Okno jest wyłączone, aż zlecenia w tle wrócą (`zadan_w_toku`), bo wynik zapisu musi dojść do ekranu,
+        który go wysłał. Potem okno wymienia się jak przy przełączeniu, a nowe okno pokazuje `cel` i `komunikat`.
+        Gdy plik się nie wczyta, okno zostaje jak było, a przyczynę dostaje sygnał `przelaczenie_nieudane`."""
+        zrodlo = self._cfg_startowy if isinstance(self._watek, WatekZdalny) else self._cfg
+        try:
+            nowy_cfg = core_config.wczytaj(sciezka_config=zrodlo.plik_config)
+        except KonfiguracjaError as blad:
+            self.przelaczenie_nieudane.emit(
+                OknoError(
+                    f"Nie udało się ponownie wczytać ustawień firmy: {blad}", kod="okno.przeladowanie"
+                )
+            )
+            return
+        if self._okno is not None:
+            self._okno.setEnabled(False)
+        self._po_przeladowaniu = (cel, komunikat)
+        self._czekaj_na_zadania(nowy_cfg)
+
+    def _czekaj_na_zadania(self, nowy_cfg: Konfiguracja) -> None:
+        """Co 100 ms sprawdza, czy zlecenia w tle wróciły, i dopiero wtedy wymienia kontekst na `nowy_cfg`."""
+        if self._watek.zadan_w_toku() > 0:
+            QTimer.singleShot(100, lambda: self._czekaj_na_zadania(nowy_cfg))
+            return
+        self._wymien(nowy_cfg, self._cfg.firma_nip)
+
+    def _wymien(self, nowy_cfg: Konfiguracja, entity_id: str) -> None:
+        """Wymiana kontekstu na `nowy_cfg`: wątek, stan i okno. Wołać dopiero, gdy w tle nic nie wisi."""
+        stary_watek = self._watek
         stare_okno = self._okno
 
         # Wątek PRZED oknem: `zatrzymaj` wkłada wartownika na KONIEC

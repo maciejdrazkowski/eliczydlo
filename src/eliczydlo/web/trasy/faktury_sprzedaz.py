@@ -94,6 +94,7 @@ from eliczydlo.web.formularz_faktury import (
     ETYKIETY_RODZAJOW_ID,
     ETYKIETY_RODZAJOW_OSS,
     etykieta_stawki,
+    stawki_raportu_kasy_do_wyboru,
     stawki_vat_do_wyboru,
     ETYKIETY_TRYBOW,
     TRYBY_VAT,
@@ -196,6 +197,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba_prob": str(len(proby)),
             "liczba_planow": str(len(plany)),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
+            "stawki_raportu_kasy": stawki_raportu_kasy_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
             "token_storno_raportu_kasy": operacje.nowy_token(),
@@ -1649,7 +1651,7 @@ def _strona_szczegolow(
             "token_ponow": operacje.nowy_token(),
             "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
             "token_zamknij": operacje.nowy_token(),
-            "fraza_zamkniecia": polecenia.fraza_zamkniecia_szkicu(w.srodowisko_proby or "", w.numer),
+            "fraza_zamkniecia": polecenia.fraza_zamkniecia_szkicu(w.srodowisko_proby, w.numer),
             "podsumowanie_ponow": (
                 polecenia.podsumowanie_ponowienia(
                     kon.cfg, kon.conn, faktura_id, kontekst=kon.kontekst(f"strona: podsumowanie ponowienia {w.numer}")
@@ -1882,16 +1884,16 @@ def zamknij_szkic(
     with otworz(request, EKRAN) as kon:
         w = _wiersz_faktury(kon, faktura_id)
         if not w.zamkniecie_mozliwe:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Faktura {w.numer} nie jest szkicem po próbie, której nie da się ponowić, więc nie ma czego zamknąć.",
-            )
+            raise HTTPException(status_code=400, detail=f"Faktury {w.numer} nie da się zamknąć jako szkicu.")
         if not uzasadnienie.strip():
             raise HTTPException(
                 status_code=400,
-                detail="Wpisz uzasadnienie: co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić.",
+                detail=(
+                    "Wpisz uzasadnienie: dlaczego szkic nie będzie dokończony." if w.srodowisko_proby is None
+                    else "Wpisz uzasadnienie: co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić."
+                ),
             )
-        srodowisko_proby = w.srodowisko_proby or ""
+        srodowisko_proby = w.srodowisko_proby
         sprawdz_potwierdzenie(potwierdzenie, polecenia.fraza_zamkniecia_szkicu(srodowisko_proby, w.numer))
         try:
             zadanie = kolejka.zlec(
@@ -1899,7 +1901,9 @@ def zamknij_szkic(
                 token,
                 "ksef_zamknij_szkic",
                 {"faktura_id": faktura_id, "uzasadnienie": uzasadnienie.strip(), "potwierdzono": True},
-                kontekst=kon.kontekst(f"strona: zamknięcie szkicu {w.numer} ({srodowisko_proby})"),
+                kontekst=kon.kontekst(
+                    f"strona: zamknięcie szkicu {w.numer} ({srodowisko_proby or 'bez próby'})"
+                ),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400

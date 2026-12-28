@@ -1,0 +1,40 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% block tytul %}{{ tytul }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/vat_jpk.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Nic jeszcze nie zapisano. Zapis zapisze dokładnie ten plik, który tu widać.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-podgladu-zapisu">
+  <div class="karta-naglowek"><h2 id="naglowek-podgladu-zapisu">{{ tytul }}</h2></div>
+  <dl class="podglad-kwot">
+    <dt>Cel złożenia</dt>
+    <dd>{{ cel }}</dd>
+    {% if zwrot_nazwa %}
+    <dt>Termin zwrotu</dt>
+    <dd>{{ zwrot_nazwa }}</dd>
+    {% endif %}
+    {% for etykieta, wartosc in kwoty %}
+    <dt>{{ etykieta }}</dt>
+    <dd>{{ wartosc }}</dd>
+    {% else %}
+    <dt>Kwoty deklaracji</dt>
+    <dd>brak, plik za ten miesiąc nie niesie deklaracji kwartalnej</dd>
+    {% endfor %}
+  </dl>
+  {% for uwaga in uwagi %}{{ komunikat("uwaga", uwaga) }}{% endfor %}
+  <p class="podtytul">Data wytworzenia: {{ data_wytworzenia }}. SHA-256 pliku: <code>{{ sha256 }}</code></p>
+  <div class="wiersz-przyciskow">
+    <form method="post" action="{{ akcja }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <input type="hidden" name="zwrot_termin" value="{{ zwrot_termin }}">
+      <input type="hidden" name="uzasadnienie" value="{{ uzasadnienie }}">
+      <input type="hidden" name="data_wytworzenia" value="{{ data_wytworzenia }}">
+      <input type="hidden" name="oczekiwany_sha256" value="{{ sha256 }}">
+      <button type="submit">Zapisz plik</button>
+    </form>
+    <a class="przycisk" href="/vat-jpk?okres={{ okres }}">Anuluj</a>
+  </div>
+</section>
+{% endblock %}

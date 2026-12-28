@@ -1543,11 +1543,12 @@ def test_nadplata_ponad_brutto_to_odmowa_a_nie_ciecie(conn, monkeypatch):
     assert blad.value.kod == "korekty.zaplata_ponad_brutto"
 
 
-def _zakup_z_xml(conn, tmp_path, platnosc_xml):
+def _zakup_z_xml(conn, tmp_path, platnosc_xml, nr_ksef=None):
     # Faktura zakupu 1000 + 230 (brutto 1230), termin 10.01.2027 z XML. Plik FA(3) z podanym
     # elementem Platnosc; sam termin stubuje test, a zapłaty czyta prawdziwy plik.
+    kwargs = {"nr_ksef": nr_ksef} if nr_ksef is not None else {}
     faktura = _dodaj_fakture_zakupu(
-        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04", **kwargs
     )
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
     sciezka = tmp_path / f"zakup-{faktura}.xml"
@@ -1573,6 +1574,28 @@ def _wyplata_zakupu(conn, faktura, data, kwota):
         (data, kwota, f"hash-89b-{faktura}-{data}-{kwota}", faktura),
     )
     conn.commit()
+
+
+def test_korekty_nabywcy_okresu_parsuje_kazdy_xml_zakupu_raz(conn, tmp_path, monkeypatch):
+    # Trzy faktury zakupu z XML: dwa odczyty zaległości nie parsują plików drugi raz, więc licznik `etree.fromstring`
+    # ma wynieść 3 (jedno parsowanie na plik), a nie 6. Pamięć odczytu czyści się przed testem.
+    oznacz_profil_vat(conn)
+    faktury_odtworz._platnosc_z_pliku_pamiec.cache_clear()
+    for i in range(3):
+        _zakup_z_xml(conn, tmp_path, "", nr_ksef=f"9999999999-20270104-ABCDEF12345{i}-A1")
+    liczba = {"n": 0}
+    oryginalny_fromstring = faktury_odtworz.etree.fromstring
+
+    def licznik(*args, **kwargs):
+        liczba["n"] += 1
+        return oryginalny_fromstring(*args, **kwargs)
+
+    monkeypatch.setattr(faktury_odtworz.etree, "fromstring", licznik)
+    korekty_vat.korekty_nabywcy_okresu(conn, "2027-04")
+    korekty_vat.korekty_nabywcy_okresu(conn, "2027-04")
+
+    assert liczba["n"] == 3
+    faktury_odtworz._platnosc_z_pliku_pamiec.cache_clear()
 
 
 def test_zakup_zaplata_gotowka_w_terminie_znosi_k46(conn, monkeypatch):

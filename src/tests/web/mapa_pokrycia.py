@@ -192,6 +192,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_kontrahenta": Wpis("kontrahenci", "2"),
     # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
     "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
+    "usun_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
     "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
     # Cofnięcie ostatniej zapłaty gotówką (z powodem w dzienniku): okno, strona i CLI wołają tę samą usługę.
     "cofnij_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
@@ -350,6 +351,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "cofnij_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
+    "odnotuj_korekte_call_off_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
@@ -587,6 +589,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_najem_prywatny_ryczalt": Wpis("ryczalt", "2"),
     "ustaw_dane_kontrahenta_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    "potwierdz_przychod_roku_ryczalt": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
     "zapisz_status_roku_estonski": Wpis("estonski", "5e"),

@@ -76,6 +76,7 @@ from eliczydlo.core.kwoty import (
     parsuj_liste_id,
     parsuj_proporcje_ulamek,
 )
+from eliczydlo.faktury.model import STAWKI_RAPORTU_KASY, etykieta_stawki_raportu_kasy
 from eliczydlo.faktury.wystaw import PodsumowaniePonowienia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
@@ -139,6 +140,12 @@ def _wybor_stawek_vat(dzis: date) -> list[tuple[str, str]]:
         (obnizona, f"{obnizona} %"),
         (obnizona_5, f"{obnizona_5} %"),
     ]
+
+
+def _wybor_stawek_raportu_kasy(dzis: date) -> list[tuple[str, str]]:
+    """Stawki raportu kasy do wyboru (`STAWKI_RAPORTU_KASY`): 23, 8 i 5 % z rejestru, 0 % i zw bez znaku %."""
+    return [("", "— wybierz —"), *((s, etykieta_stawki_raportu_kasy(s, dzis)) for s in STAWKI_RAPORTU_KASY)]
+
 
 _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("pelne", "pełne"),
@@ -682,6 +689,7 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
             napis_potwierdzenia="Ponów wysyłkę",
         )
         # Pole formy pokazuje dialog tylko wtedy, gdy usługa mówi, że ponowienie tej faktury jej wymaga (ZAL w spółce).
+        self._zapisana_forma = ""
         self._forma_zaplaty: QComboBox | None = None
         if podsumowanie.forma_zaplaty_wymagana:
             self._forma_zaplaty = QComboBox()
@@ -692,18 +700,20 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
 
     def accept(self) -> None:
         """Bez formy zapłaty przy ZAL w spółce okno nie zleca wysyłki: odmowa zostaje w oknie, nic nie idzie do KSeF."""
-        if self._forma_zaplaty is not None and not self.forma_zaplaty():
+        if self._forma_zaplaty is not None and not self._forma_zaplaty.currentText():
             QMessageBox.warning(
                 self,
                 "Brak formy zapłaty",
                 "Faktura ZAL w spółce wymaga formy zapłaty zaliczki: wybierz rachunek, kasę albo mpp. Nic nie wysłano.",
             )
             return
+        # Wybór zapisany przed zamknięciem: `exec` usuwa okno, a wołający czyta formę po nim.
+        self._zapisana_forma = self._forma_zaplaty.currentText() if self._forma_zaplaty is not None else ""
         super().accept()
 
     def forma_zaplaty(self) -> str:
         """Forma wybrana w dialogu; pusty napis, gdy pola nie ma (faktura bez formy)."""
-        return self._forma_zaplaty.currentText() if self._forma_zaplaty is not None else ""
+        return self._zapisana_forma
 
 
 class ZamknijSzkicDialog(QDialog):
@@ -711,16 +721,23 @@ class ZamknijSzkicDialog(QDialog):
     uzasadnienia i pisemnej frazy z numerem i środowiskiem próby. Przycisk czeka, aż oba pola będą wpisane.
     Odpytanie KSeF i decyzję podejmuje usługa, nie dialog: dialog tylko zbiera i pokazuje skutek."""
 
-    def __init__(self, numer: str, srodowisko: str, fraza: str, parent: QWidget | None = None) -> None:
+    def __init__(self, numer: str, srodowisko: str | None, fraza: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._fraza = fraza
         self.setWindowTitle(f"Zamknij szkic: {numer}")
         uklad = QVBoxLayout(self)
-        skutki = QLabel(
-            f"Faktura {numer} zostanie odrzucona z powodem i nie wejdzie do obrotu. Zastępczą wystawia się osobno.\n"
-            f"Środowisko próby: {srodowisko.upper()}. Przed zamknięciem program zapyta KSeF o każdą próbę tego szkicu.\n"
-            "Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zostanie zapisane."
-        )
+        if srodowisko is None:
+            # Szkic bez próby wysyłki: nie ma środowiska ani pytania KSeF, bo do KSeF nic nie wyszło.
+            skutki = QLabel(
+                f"Faktura {numer} nie była wysyłana do KSeF. Zostanie odrzucona z powodem i nie wejdzie do obrotu, "
+                "a jej numer nie wróci do puli."
+            )
+        else:
+            skutki = QLabel(
+                f"Faktura {numer} zostanie odrzucona z powodem i nie wejdzie do obrotu. Zastępczą wystawia się osobno.\n"
+                f"Środowisko próby: {srodowisko.upper()}. Przed zamknięciem program zapyta KSeF o każdą próbę tego szkicu.\n"
+                "Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zostanie zapisane."
+            )
         skutki.setWordWrap(True)
         uklad.addWidget(skutki)
         if srodowisko == "prod":
@@ -728,7 +745,10 @@ class ZamknijSzkicDialog(QDialog):
 
         formularz = QFormLayout()
         self._pole_uzasadnienie = QLineEdit()
-        self._pole_uzasadnienie.setPlaceholderText("co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić")
+        self._pole_uzasadnienie.setPlaceholderText(
+            "dlaczego szkic nie będzie dokończony" if srodowisko is None
+            else "co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić"
+        )
         self._pole_fraza = QLineEdit()
         self._pole_fraza.setPlaceholderText(fraza)
         formularz.addRow("Uzasadnienie:", self._pole_uzasadnienie)
@@ -1441,7 +1461,7 @@ class RaportKasyDialog(QDialog):
         self._data.setPlaceholderText("RRRR-MM-DD: dzień, którego dotyczy raport")
         self._brutto = QLineEdit()
         self._brutto.setPlaceholderText("suma brutto z raportu, w zł (z VAT)")
-        self._stawka = _lista_wyboru(_wybor_stawek_vat(date.today()))
+        self._stawka = _lista_wyboru(_wybor_stawek_raportu_kasy(date.today()))
         self._druga_kasa = QCheckBox("To druga kasa z tą samą kwotą tego dnia i stawki (potwierdzam)")
         formularz.addRow("Data raportu", self._data)
         formularz.addRow("Suma brutto z raportu", self._brutto)

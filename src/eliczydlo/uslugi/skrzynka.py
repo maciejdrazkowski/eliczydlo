@@ -161,7 +161,6 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
-from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -384,12 +383,12 @@ def _pozycje_rozliczenia(
     kategorii `Do decyzji`, nie do `Zablokowane`."""
     if uslugi_zaleglosci.okres_po_koncu(okres, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)):
         return ()
-    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
-    if stan.poza_zakresem_ksiegi:
+    bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, okres)
+    if bramka.poza_zakresem_ksiegi:
         return ()
 
     pozycje: list[PozycjaSkrzynki] = []
-    for problem in stan.problemy:
+    for problem in bramka.problemy:
         if problem.kod in _KODY_POKRYTE_INDZIEJ:
             continue
         blokuje = problem.blokuje_zamkniecie or problem.blokuje_wysylke
@@ -415,7 +414,7 @@ def _pozycje_rozliczenia(
         )
 
     if z_brakami_konfiguracji:
-        for brak in stan.braki_konfiguracji:
+        for brak in bramka.braki_konfiguracji:
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"konfiguracja:{_skrot(brak)}",
@@ -471,7 +470,7 @@ def _pozycje_rozliczenia_wstecz(
 # --- źródło 2: miesiące gotowe do zamknięcia, a niezamknięte ---------------
 
 
-def _miesiace_z_dekretami(conn: sqlite3.Connection, okres_id: int) -> tuple[str, ...]:
+def _miesiace_z_dekretami(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> tuple[str, ...]:
     """Miesiące 'RRRR-MM', w których okres obrotowy ma choć jeden dekret
     — liczone po dacie OPERACJI, tak samo jak `rozliczenie
     ._dekrety_miesiaca`. Miesiąc bez dekretu nie jest kandydatem do
@@ -481,7 +480,7 @@ def _miesiace_z_dekretami(conn: sqlite3.Connection, okres_id: int) -> tuple[str,
         sorted(
             {
                 str(w["data_operacji"])[:7]
-                for w in uslugi_ksiegi.dekrety_okresu(conn, okres_id)
+                for w in uslugi_ksiegi.daty_dekretow(conn, okres.id, okres.data_od, okres.data_do)
             }
         )
     )
@@ -511,7 +510,7 @@ def _pozycje_domkniec_spolki(
         (miesiac, okres_obrotowy)
         for okres_obrotowy in ksiegi_model.okresy(conn)
         if okres_obrotowy.status == "otwarty"
-        for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id)
+        for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy)
     ]
     pozycje: list[PozycjaSkrzynki] = []
     widziane: set[str] = set()
@@ -519,10 +518,10 @@ def _pozycje_domkniec_spolki(
         if miesiac in widziane or miesiac >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
             continue
         widziane.add(miesiac)
-        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
-        if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
+        bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, miesiac)
+        if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
             continue
-        if any(k.numer == 7 and k.status == "Zakończone" for k in stan.kroki):
+        if bramka.krok7.status == "Zakończone":
             continue
         pozycje.append(
             PozycjaSkrzynki(
@@ -609,7 +608,10 @@ def _pozycje_zamkniecia_przed_likwidacja(
             termin_tekst=_termin_tekst(termin, dzisiaj),
             zrodlo="Zamknięcia",
             cel_nawigacji="Zamknięcia",
-            naprawa=f"python -m eliczydlo ksiegi zamknij --okres {okres.id}",
+            naprawa=(
+                f"python -m eliczydlo ksiegi zamknij --okres {okres.id} --zatwierdzono <data zatwierdzenia> "
+                "albo --bez-zatwierdzenia"
+            ),
         ),
     )
 
@@ -653,8 +655,8 @@ def _pozycje_zamkniec(
             continue
         if wiersz.okres not in miesiace_z_wpisami:
             continue
-        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, wiersz.okres)
-        if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
+        bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, wiersz.okres)
+        if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
             continue
         pozycje.append(
             PozycjaSkrzynki(
@@ -6094,7 +6096,8 @@ def _pozycja_vat_ue(za: str, rodzaj: str, dzisiaj: date) -> PozycjaSkrzynki:
         tytul = f"VAT-UEK za {za}: złożona informacja nie zgadza się z rejestrem"
         zdanie = (
             f"Za {za} rejestr VAT ma inne kwoty niż złożona informacja VAT-UE, więc trzeba złożyć korektę "
-            "VAT-UEK (art. 101 ustawy o VAT). Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
+            "VAT-UEK (art. 101 ustawy o VAT). Zmianę samej pozycji call-off (grupa 4) składa się poza programem "
+            "i odnotowuje na ekranie VAT-UE. Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
         )
     return PozycjaSkrzynki(
         identyfikator=f"vat-ue:{za}",
@@ -7293,7 +7296,7 @@ def _pozycje_pkd(
     zmieniony w konfiguracji wymaga potwierdzenia od nowa."""
     if dzisiaj < date(2027, 1, 1) or uslugi_zdarzenia.pkd_potwierdzony(cfg, conn):
         return ()
-    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    pkd = uslugi_zdarzenia.kod_pkd(cfg)
     if pkd:
         zdanie = (
             f"Od 1.01.2027 obowiązuje PKD 2025. Potwierdź, że firma ma kod {pkd} "

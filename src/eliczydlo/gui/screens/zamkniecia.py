@@ -182,7 +182,9 @@ class _PotwierdzZamkniecieRokuDialog(OknoPotwierdzenia):
 class _PotwierdzZamkniecieOkresuDialog(OknoPotwierdzenia):
     """Potwierdzenie zamknięcia okresu obrotowego spółki: wynik idzie na konto 860, okres dostaje
     pieczęć i przestaje przyjmować dekrety. Pieczęć pokazuje komunikat po odpowiedzi usługi,
-    bo powstaje dopiero w wyniku zamknięcia."""
+    bo powstaje dopiero w wyniku zamknięcia.
+
+    Wynik zapisuje się w `accept`, bo `exec` usuwa okno (`WA_DeleteOnClose`) i nie wolno po nim czytać pól."""
 
     def __init__(self, etykieta_okresu: str, parent: QWidget | None = None) -> None:
         super().__init__(
@@ -190,11 +192,67 @@ class _PotwierdzZamkniecieOkresuDialog(OknoPotwierdzenia):
             "Zamknij okres obrotowy",
             f"Zamknięcie okresu {etykieta_okresu} jest NIEODWRACALNE.",
             (
-                "Przeksięgowuje wynik na konto 860, pieczętuje okres i blokuje dalsze "
+                "Przeksięguje wynik na konto 860, pieczętuje okres i blokuje dalsze "
                 "dekrety w tym okresie. Program nie ma funkcji cofającej zamknięcie okresu."
             ),
             "Zamknij okres",
         )
+        self._zatwierdzona_data: date | None = None
+        self._zatwierdzone_bez_daty = False
+        # Bez wartości domyślnej: zgadnięta data zatwierdzenia trafiłaby do pieczęci.
+        self._pole_zatwierdzenia = PoleDatyBezWartosciPoczatkowej(self)
+        self._pole_bez_zatwierdzenia = QCheckBox(
+            "Zamknij bez daty zatwierdzenia (tylko okres przed likwidacją albo upadłością)"
+        )
+        formularz = QFormLayout()
+        opis = QLabel(
+            "Podaj dzień zatwierdzenia sprawozdania. Do tego dnia zdarzenia dotyczące roku ujmuje się w jego "
+            "księgach (art. 54 ust. 1 ustawy o rachunkowości), a zamknięcia nie da się cofnąć. "
+            "Jeżeli przed zatwierdzeniem, a po sporządzeniu sprawozdania, dowiesz się o zdarzeniu mającym na nie "
+            "istotny wpływ, ujmie się je w tym roku i nie wraca do zamkniętego okresu; po zatwierdzeniu trafia do roku, "
+            "w którym je poznałeś."
+        )
+        opis.setWordWrap(True)
+        formularz.addRow(opis)
+        formularz.addRow("Dzień zatwierdzenia sprawozdania:", self._pole_zatwierdzenia)
+        zdanie_uchwaly = QLabel(
+            "Jeśli w dzienniku nie ma uchwały za ten rok, program zapisze tę datę jako uchwałę zatwierdzającą "
+            "sprawozdanie, a od niej liczy 15 dni na złożenie sprawozdania w KRS."
+        )
+        zdanie_uchwaly.setWordWrap(True)
+        formularz.addRow(zdanie_uchwaly)
+        formularz.addRow(self._pole_bez_zatwierdzenia)
+        zdanie_bez = QLabel(
+            "Okres przed likwidacją albo przed ogłoszeniem upadłości można zamknąć bez daty, po tym "
+            "zaznaczeniu. Program wtedy nie zapisuje uchwały i nie liczy terminu KRS. Źródła prawa rozchodzą się "
+            "co do tego, czy taki okres wymaga zatwierdzenia, i decyduje jednostka."
+        )
+        zdanie_bez.setWordWrap(True)
+        formularz.addRow(zdanie_bez)
+        # Miejsce: po bannerze, przed rozpychaczem i przyciskami (indeks 3 w układzie `OknoPotwierdzenia`).
+        self.uklad.insertLayout(3, formularz)
+
+    def data_zatwierdzenia(self) -> date | None:
+        return self._zatwierdzona_data
+
+    def bez_zatwierdzenia(self) -> bool:
+        return self._zatwierdzone_bez_daty
+
+    def accept(self) -> None:
+        # Dwa wybory naraz albo żadnego nie wysyłają do usługi: odmowa zostaje w oknie.
+        data = self._pole_zatwierdzenia.wartosc()
+        bez_daty = self._pole_bez_zatwierdzenia.isChecked()
+        if (data is None) == (not bez_daty):
+            QMessageBox.warning(
+                self,
+                "Zamknij okres obrotowy",
+                "Podaj dzień zatwierdzenia sprawozdania albo zaznacz zamknięcie bez daty (tylko okres przed "
+                "likwidacją albo upadłością), nie oba naraz.",
+            )
+            return
+        self._zatwierdzona_data = data
+        self._zatwierdzone_bez_daty = bez_daty
+        super().accept()
 
 
 class ZamknijMimoOstrzezenDialog(QDialog):
@@ -833,6 +891,8 @@ class EkranZamkniecia(QWidget):
         # chowania tych sekcji przycisk remanentu świeci, a odmowa `wymagaj_ksiege_podatkowej` przychodzi
         # dopiero po wpisaniu spisu i potwierdzeniu. Predykat ten sam co sekcja okresu obrotowego.
         self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
+        # Czy ostatnie zamknięcie okresu poszło bez daty zatwierdzenia: od tego zależy zdanie w pieczęci.
+        self._zamkniecie_bez_daty = False
         self._sekcja_kpir = QWidget()
         uklad_kpir = QVBoxLayout(self._sekcja_kpir)
         uklad_kpir.setContentsMargins(0, 0, 0, 0)
@@ -1523,14 +1583,25 @@ class EkranZamkniecia(QWidget):
         )
 
     def _pokaz_pieczec_okresu(self, wynik: WynikZamknieciaOkresu) -> None:
-        """Pieczęć jest w komunikacie w całości: właściciel ma ją zapisać, zanim ruszy kontrola."""
+        """Pieczęć jest w komunikacie w całości: właściciel ma ją zapisać, zanim ruszy kontrola.
+
+        Zdanie o uchwale zależy od tego, czy zamknięcie szło z datą: z datą data jest w dzienniku jako uchwała i od niej
+        liczy się termin KRS; bez daty uchwały nie ma i termin KRS nie biegnie."""
+        if self._zamkniecie_bez_daty:
+            zdanie_uchwaly = "Zamknięto bez daty zatwierdzenia: program nie zapisał uchwały i nie liczy od niej terminu KRS."
+        else:
+            zdanie_uchwaly = (
+                "Data zatwierdzenia jest w dzienniku zdarzeń jako uchwała zatwierdzająca sprawozdanie; "
+                "od niej liczy się 15 dni na złożenie sprawozdania w KRS."
+            )
         QMessageBox.information(
             self,
             "Okres zamknięty",
             f"Okres „{wynik.okres.nazwa}” zamknięty.\n"
             f"Wynik finansowy: {formatuj_kwote(wynik.wynik_finansowy)}, "
             "przeksięgowany na konto 860.\n"
-            f"Pieczęć: {wynik.suma_kontrolna}",
+            f"Pieczęć: {wynik.suma_kontrolna}\n"
+            f"{zdanie_uchwaly}",
         )
 
     def _pokaz_rozliczenie_wyniku(self, dekret_id: int) -> None:
@@ -1632,12 +1703,20 @@ class EkranZamkniecia(QWidget):
         dialog = _PotwierdzZamkniecieOkresuDialog(self._combo_okres.currentText(), parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        # Wynik z atrybutów ustawionych w `accept`: po `exec` samo okno może już nie istnieć.
+        data_zatwierdzenia = dialog.data_zatwierdzenia()
+        bez_zatwierdzenia = dialog.bez_zatwierdzenia()
+        if data_zatwierdzenia is None and not bez_zatwierdzenia:
+            return
+        self._zamkniecie_bez_daty = bez_zatwierdzenia
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_OKRES,
             potwierdzone_w_dialogu(self._watek, polecenia.zamknij_okres),
             okres_id,
+            data_zatwierdzenia=data_zatwierdzenia,
+            bez_zatwierdzenia=bez_zatwierdzenia,
             opis=f"Zamknięcie okresu {okres_id}.",
         )
 

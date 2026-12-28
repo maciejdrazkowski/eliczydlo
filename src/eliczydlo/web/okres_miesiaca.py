@@ -104,6 +104,7 @@ _EKRANY_CELOW = {
     "Księgi rachunkowe": "ksiegi_plan_kont",
     "Podatki i deklaracje": "podatki",
     "Rozliczenie roczne": "rozliczenie_roczne",
+    "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",
     "Zamknięcia": "zamkniecia",

@@ -16,6 +16,7 @@ wchodzą do K_15-K_20 jak sprzedaż."""
 from __future__ import annotations
 
 import calendar
+import hashlib
 import json
 import re
 import sqlite3
@@ -23,6 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, Literal
 
 from lxml import etree
@@ -639,6 +641,8 @@ _KOLUMNY_SPRZEDAZ_K = (
 _KOLUMNY_IMPORT_USLUG_K = ("k_27", "k_28", "k_29", "k_30")
 _KOLUMNY_ART17_K = ("k_31", "k_32")
 _KOLUMNY_WEWNETRZNE_K = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+#: Kolumny K_xx raportu kasy (RO). Zwolniona (K_10) i 0 % (K_13) to też sprzedaż z kasy, a WEW ich nie ma (migracja 0494).
+_KOLUMNY_RAPORTU_KASY = ("k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
 
@@ -652,6 +656,12 @@ def _miesiac_przed(okres: str) -> str:
 _WZOR_OKRESU = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
+def _sprawdz_okres_wpisu(okres: str) -> None:
+    """Okres wpisu nadwyżki to RRRR-MM. Zły okres odmawia, zanim cokolwiek się policzy."""
+    if _WZOR_OKRESU.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(f"Okres {okres!r} musi mieć postać RRRR-MM.", kod="jpk.nadwyzka_zly_okres")
+
+
 def nadwyzka_otwarcia(conn: sqlite3.Connection, okres: str) -> Decimal | None:
     """Kwota P_39 wpisana przez człowieka za `okres` (`zapisz_nadwyzke_otwarcia`), albo None."""
     wiersz = conn.execute("SELECT kwota FROM jpk_nadwyzka_otwarcia WHERE okres = ?", (okres,)).fetchone()
@@ -661,10 +671,7 @@ def nadwyzka_otwarcia(conn: sqlite3.Connection, okres: str) -> Decimal | None:
 def zapisz_nadwyzke_otwarcia(conn: sqlite3.Connection, okres: str, kwota: Decimal) -> None:
     """Zapisuje P_39 za `okres` (miesiąc pliku JPK) z deklaracji złożonej poza programem; zero też jest kwotą.
     Nadpisuje wcześniejszy wpis. Kwota ujemna i zły okres to odmowa przed zapisem."""
-    if _WZOR_OKRESU.fullmatch(okres) is None:
-        raise NieprawidloweDaneError(
-            f"Okres {okres!r} musi mieć postać RRRR-MM.", kod="jpk.nadwyzka_zly_okres"
-        )
+    _sprawdz_okres_wpisu(okres)
     if kwota < _ZERO:
         raise NieprawidloweDaneError(
             f"Nadwyżka z poprzedniej deklaracji nie może być ujemna, jest {kwota} zł.",
@@ -712,17 +719,41 @@ def odczyt_lub_powod(czytaj: Callable[[], Decimal]) -> tuple[Decimal | None, str
 def _p39_okresu(
     conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, poprzedni: str
 ) -> tuple[Decimal | None, str]:
-    """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
-    (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
-    może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
-    albo po powrocie na miesiące, art. 99 ust. 3c–3e, 5 i 6 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
+    """P_39 pliku za `okres`, czyli P_62 za `poprzedni`: okres bezpośrednio przed `okres` (miesiąc przed nim w
+    JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K).
 
-    Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
-    nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
-    (`zapisz_nadwyzke_otwarcia`, także zero). Gdy cały `poprzedni` leży przed startem działalności albo przed
-    statusem czynnym (`_przed_czynnym_statusem`), poprzedniej deklaracji nie było i P_39 to zero bez wpisu.
-    Bez wpisu i bez takiej pewności zwraca `(None, powód)`: odmowę niesie dopiero odczyt kwoty
-    (`DaneOkresuJPK.p_39`), a zbieranie danych nie rzuca, bo P_38 i ewidencja tej nadwyżki nie potrzebują."""
+    Źródła w tej kolejności:
+    1. Plik, który urząd przyjął za `poprzedni` (`przyjety_plik_poprzedniego`), gdy jest czytelny i nie ma po nim
+       złożenia poza programem. Szkic w tabelach deklaracji nie jest tu źródłem, bo ponowne generowanie go nadpisuje.
+    2. Wpis człowieka za `okres` (`zapisz_nadwyzke_otwarcia`, także zero).
+    3. Deklaracja za `poprzedni` w programie (`jpk_v7k_deklaracja` z z_deklaracja = 1 albo `jpk_v7m_deklaracja`),
+       tylko gdy urząd niczego nie przyjął. Deklaracja może też pochodzić z przejścia między metodami kwartalną
+       i miesięczną (art. 99 ust. 3c–3e, 5 i 6 ustawy o VAT).
+    4. Zero, gdy cały `poprzedni` leży przed startem działalności albo przed statusem czynnym
+       (`_przed_czynnym_statusem`).
+    Gdy przyjęcie nie ma czytelnego pliku i nie ma wpisu, wynik to `(None, powód)` z nazwą pliku, bez sięgania po
+    szkic. Bez żadnego źródła też `(None, powód)`: odmowę niesie dopiero odczyt kwoty (`DaneOkresuJPK.p_39`), a
+    zbieranie danych nie rzuca, bo P_38 i ewidencja tej nadwyżki nie potrzebują."""
+    przyjety = przyjety_plik_poprzedniego(conn, cfg, poprzedni)
+    wpisana = nadwyzka_otwarcia(conn, okres)
+    if przyjety is not None:
+        if przyjety.liczy_sie and przyjety.pola is not None:
+            return przyjety.pola.get("P_62", _ZERO), ""
+        if wpisana is not None:
+            return wpisana, ""
+        if przyjety.pola is not None:
+            powod = (
+                f"Za {poprzedni} urząd przyjął plik {przyjety.nazwa}, ale po nim złożono korektę poza programem, "
+                "więc jego kwota nie jest pewna."
+            )
+        else:
+            powod = przyjety.powod
+        return None, (
+            f"{powod} Wpisz nadwyżkę z deklaracji złożonej poza programem: "
+            f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki)."
+        )
+    if wpisana is not None:
+        return wpisana, ""
     wiersz = conn.execute(
         "SELECT p_62 FROM ("
         "SELECT p_62_do_przeniesienia AS p_62, 0 AS zrodlo FROM jpk_v7k_deklaracja "
@@ -734,9 +765,6 @@ def _p39_okresu(
     ).fetchone()
     if wiersz is not None:
         return _dec(wiersz[0]), ""
-    wpisana = nadwyzka_otwarcia(conn, okres)
-    if wpisana is not None:
-        return wpisana, ""
     if _przed_czynnym_statusem(cfg, conn, poprzedni):
         return _ZERO, ""
     return None, (
@@ -1181,7 +1209,7 @@ def _zbierz(
         (okres,),
     ).fetchall()
     for w in wiersze_raportow:
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_WEWNETRZNE_K if w[k] is not None}
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_RAPORTU_KASY if w[k] is not None}
         sprzedaz.append(
             WierszSprzedazy(
                 lp=len(sprzedaz) + 1,
@@ -1627,6 +1655,15 @@ def _ostatni_miesiac_poprzedniego_kwartalu(okres: str) -> str:
     return f"{rok}-{poprzedni:02d}"
 
 
+def okres_poprzedni_deklaracji(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> str:
+    """Okres, którego deklaracja niesie P_39 za `okres`: ostatni miesiąc poprzedniego kwartału przy metodzie
+    kwartalnej (JPK_V7K), miesiąc przed `okres` przy miesięcznej (JPK_V7M). Ta sama reguła co w `zbierz` i `zbierz_kwartal`."""
+    _sprawdz_okres_wpisu(okres)
+    if podatki_profil.jpk_kwartalny(conn, okres, od_dzialalnosci) is True:
+        return _ostatni_miesiac_poprzedniego_kwartalu(okres)
+    return _miesiac_przed(okres)
+
+
 @dataclass(frozen=True)
 class DaneKwartaluV7K:
     """Dane JEDNEGO pliku JPK_V7K za miesiąc `okres`.
@@ -1762,9 +1799,11 @@ def przyjete_proby_programu(conn: sqlite3.Connection, okres: str, tabela: str) -
     UPO) albo `przetworzone`, także zamknięte ręcznie z numerem. To jedno źródło przyjęcia dla generatora
     (CelZlozenia 2) i odmowy `jpk.juz_przyjeta`. Najnowsza pierwsza. `tabela` to nazwa z tych
     stałych: `proba_wysylki_jpk` (V7M) albo `proba_wysylki_jpk_v7k` (V7K)."""
-    conn.row_factory = sqlite3.Row
-    return conn.execute(
-        f"SELECT id, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts FROM {tabela} "
+    # Kursor, a nie połączenie: `row_factory` na połączeniu zmieniałby odczyty wołającego poza tą funkcją.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(
+        f"SELECT id, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts, sciezka_xml_wysylki FROM {tabela} "
         "WHERE okres = ? AND srodowisko = 'prod' AND zakonczono_ts IS NOT NULL "
         "AND wynik IN ('wyslane', 'przetworzone') ORDER BY id DESC",
         (okres,),
@@ -1792,11 +1831,144 @@ def nadplata_korekty(
     ).fetchone()
     if wyslany is None or wyslany[0] is None:
         return None
-    poza_programem = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND zrodlo_wiersza <> 'jpk' "
-        "AND okres = ? AND status = 'przyjete' AND zlozono > ? LIMIT 1",
-        (okres, wyslany[1]),
-    ).fetchone()
-    if poza_programem is not None:
+    if _zlozenie_spoza_programu_po(conn, okres, kwartalny=kwartalny, rozpoczeto_ts=wyslany[1], od_dnia=False):
         return None
     return max(_dec(wyslany[0]) - p_51_korekty, _ZERO)
+
+
+def _zlozenie_spoza_programu_po(
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, rozpoczeto_ts: str, od_dnia: bool
+) -> bool:
+    """Czy za `okres` złożono poza programem złożenie przyjęte, późniejsze niż wysyłka `rozpoczeto_ts`. Taka korekta
+    przejmuje P_51 i P_62 przyjętego pliku, więc jego kwota nie wchodzi do P_39.
+
+    `od_dnia=True` porównuje same daty: złożenie tego samego dnia co wysyłka liczy się jako późniejsze. `od_dnia=False`
+    zostaje przy dawnym porównaniu znaczników czasu (`nadplata_korekty`). Tam zmiana zamieniłaby nadpłatę na nieznaną
+    (`None`) i wymusiła uzasadnienie, więc to osobna decyzja prowadzącego."""
+    warunek = WARUNEK_JPK_V7K if kwartalny else WARUNEK_JPK
+    porownanie = "substr(zlozono, 1, 10) >= substr(?, 1, 10)" if od_dnia else "zlozono > ?"
+    return (
+        conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND zrodlo_wiersza <> 'jpk' "
+            f"AND okres = ? AND status = 'przyjete' AND {porownanie} LIMIT 1",
+            (okres, rozpoczeto_ts),
+        ).fetchone()
+        is not None
+    )
+
+
+@dataclass(frozen=True)
+class PolaPrzyjetegoPliku:
+    """Sekcja deklaracji pliku JPK, który urząd przyjął za `okres`, czytana z pliku, a nie ze szkicu.
+
+    `pola` to `None`, gdy pliku nie da się odczytać: brak zapisanej ścieżki, brak pliku, skrót inny niż zapisany przy
+    wysyłce albo uszkodzony XML. Wtedy `powod` mówi, co poszło nie tak, a `nazwa` to nazwa pliku z próby (jeśli jest).
+    `pozniejsze_zlozenie` znaczy, że po tej wysyłce złożono poza programem złożenie przyjęte: wtedy kwota z tego
+    pliku nie wchodzi do P_39 i pierwszeństwo ma wpis człowieka."""
+
+    okres: str
+    nazwa: str
+    pola: Mapping[str, Decimal] | None
+    powod: str
+    pozniejsze_zlozenie: bool
+
+    @property
+    def liczy_sie(self) -> bool:
+        """Czy kwota z pliku wchodzi do P_39 następnego okresu."""
+        return self.pola is not None and not self.pozniejsze_zlozenie
+
+
+# Pola deklaracji, które są tekstem (uzasadnienie korekty, rodzaj zobowiązania), a nie kwotą. Pomijane przy odczycie.
+POLA_TEKSTOWE_DEKLARACJI = frozenset({"P_61", "P_ORDZU"})
+
+
+def pola_przyjetego_pliku(
+    conn: sqlite3.Connection, okres: str, tabela: str, *, cfg: Konfiguracja | None = None
+) -> PolaPrzyjetegoPliku | None:
+    """Sekcja deklaracji najnowszego przyjętego pliku za `okres` (`tabela` jak w `przyjete_proby_programu`).
+
+    `None`, gdy urząd niczego nie przyjął, albo gdy plik V7K nie ma sekcji `Deklaracja` (plik za miesiąc 1 albo 2
+    kwartału): wtedy próba jest pomijana. Plik czyta się z zapisanej przy wysyłce ścieżki i wpuszcza tylko przy zgodnym
+    SHA-256 (`skrot_pliku`). Gdy pod tą ścieżką go nie ma, a `cfg` jest podane, szuka się pliku o tej samej nazwie w
+    `20_BIEZACE/{rok}/jpk`, czyli tam, gdzie generator go zapisuje. Bez `cfg` nie szuka się w katalogu bieżącym.
+    Brak elementu w sekcji deklaracji to zero (`.get(nazwa, 0)` u wołającego)."""
+    wiersze = przyjete_proby_programu(conn, okres, tabela)
+    if not wiersze:
+        return None
+    wiersz = wiersze[0]
+    kwartalny = tabela == "proba_wysylki_jpk_v7k"
+    pozniejsze = _zlozenie_spoza_programu_po(
+        conn, okres, kwartalny=kwartalny, rozpoczeto_ts=wiersz["rozpoczeto_ts"], od_dnia=True
+    )
+    zapisana = wiersz["sciezka_xml_wysylki"]
+    if not zapisana:
+        return PolaPrzyjetegoPliku(
+            okres=okres,
+            nazwa="",
+            pola=None,
+            powod=(
+                f"Za {okres} urząd przyjął plik, ale próba nie ma zapisanej ścieżki (wysłana przed jej zapisem), "
+                "więc nie wiadomo, jaką kwotę P_62 ma."
+            ),
+            pozniejsze_zlozenie=pozniejsze,
+        )
+    nazwa = zapisana.replace("\\", "/").rsplit("/", 1)[-1]
+    sciezka = Path(zapisana)
+    if not sciezka.is_file() and cfg is not None:
+        kandydat = cfg.sciezka("biezace") / okres[:4] / "jpk" / nazwa
+        if kandydat.is_file():
+            sciezka = kandydat
+    if not sciezka.is_file():
+        gdzie = f" ani w 20_BIEZACE/{okres[:4]}/jpk" if cfg is not None else ""
+        return PolaPrzyjetegoPliku(
+            okres=okres,
+            nazwa=nazwa,
+            pola=None,
+            powod=f"Za {okres} urząd przyjął plik {nazwa}, którego nie ma pod zapisaną ścieżką{gdzie}.",
+            pozniejsze_zlozenie=pozniejsze,
+        )
+    bajty = sciezka.read_bytes()
+    skrot = wiersz["skrot_pliku"]
+    if skrot is None or hashlib.sha256(bajty).hexdigest() != skrot:
+        return PolaPrzyjetegoPliku(
+            okres=okres,
+            nazwa=nazwa,
+            pola=None,
+            powod=f"Plik {nazwa} za {okres} ma inny skrót niż zapisany przy wysyłce: został zmieniony albo podmieniony.",
+            pozniejsze_zlozenie=pozniejsze,
+        )
+    nieczytelny = PolaPrzyjetegoPliku(
+        okres=okres,
+        nazwa=nazwa,
+        pola=None,
+        powod=f"Plik {nazwa} za {okres} nie daje się odczytać jako deklaracja JPK.",
+        pozniejsze_zlozenie=pozniejsze,
+    )
+    try:
+        korzen = etree.fromstring(bajty)
+    except etree.XMLSyntaxError:
+        return nieczytelny
+    deklaracje = korzen.xpath("//*[local-name()='Deklaracja']")
+    if not deklaracje:
+        # Plik V7K za miesiąc 1 albo 2 kwartału nie ma deklaracji. Plik V7M bez deklaracji jest uszkodzony.
+        return None if kwartalny else nieczytelny
+    try:
+        pola = {
+            etree.QName(element).localname: Decimal(element.text or "0")
+            for element in deklaracje[0].xpath(".//*[starts-with(local-name(), 'P_')]")
+            if etree.QName(element).localname not in POLA_TEKSTOWE_DEKLARACJI
+        }
+    except InvalidOperation:
+        return nieczytelny
+    return PolaPrzyjetegoPliku(okres=okres, nazwa=nazwa, pola=pola, powod="", pozniejsze_zlozenie=pozniejsze)
+
+
+def przyjety_plik_poprzedniego(
+    conn: sqlite3.Connection, cfg: Konfiguracja | None, poprzedni: str
+) -> PolaPrzyjetegoPliku | None:
+    """Przyjęty plik, z którego bierze się P_62 za `poprzedni`: najpierw V7K (deklaracja kwartalna), potem V7M."""
+    for tabela in ("proba_wysylki_jpk_v7k", "proba_wysylki_jpk"):
+        przyjety = pola_przyjetego_pliku(conn, poprzedni, tabela, cfg=cfg)
+        if przyjety is not None:
+            return przyjety
+    return None

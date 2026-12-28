@@ -1,0 +1,598 @@
+"""Silnik sytuacji podatkowych: wykrycie tego, co dotyczy podmiotu dziś, i otwarcie karty.
+
+Silnik tylko czyta. Każde wejście (okno, strona, CLI) woła te same funkcje tej warstwy. Karta, której
+wykrywacz nie ma w tej wersji programu, nie pojawia się na liście. Kwota, której program nie zna, jest
+„nieznana” z powodem, a nie zerem.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import sqlite3
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import get_args
+
+from eliczydlo.bledy import BladProgramuError
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import karty_sytuacji as ks
+from eliczydlo.uslugi import plan_zmiany
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi.sytuacje import warunki as sw
+from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
+from eliczydlo.uslugi.sytuacje import wyliczenia as sl
+from eliczydlo.uslugi.sytuacje.stan import Stan
+
+#: Nazwy form w komunikatach dla człowieka.
+NAZWY_FORM: Mapping[str, str] = {
+    "jdg_kpir": "jednoosobowej działalności na KPiR",
+    "jdg_ryczalt": "jednoosobowej działalności na ryczałcie",
+    "sp_cywilna": "spółki cywilnej",
+    "sp_zoo": "spółki z ograniczoną odpowiedzialnością",
+}
+
+#: Kolejność grup wyjść na karcie: najpierw to, co możliwe.
+KOLEJNOSC_WYJSC: Mapping[str, int] = {"mozliwe": 0, "zalezy_od_urzedu": 1, "sprawdz": 2, "nie_teraz": 3}
+
+TEKST_NIEAKTUALNA_NAJPIERW = "Karta jest nieaktualna, sprawdź termin."
+
+#: Karta ważna, ale jej podstawa zmieniła się po sprawdzeniu. Bez daty z przyszłości: program nie wie, od kiedy.
+TEKST_ZMIENIONY_PRZEPIS = "Przepis, na którym opiera się ta karta, zmienił się po jej sprawdzeniu. Sprawdź brzmienie przed decyzją."
+
+_WSZYSTKIE_FORMY = frozenset(get_args(ks.FormaPodmiotu))
+
+
+@dataclass(frozen=True)
+class InnyOkres:
+    okres: str
+    klucz: str
+    pozycja_skrzynki: str | None
+
+
+@dataclass(frozen=True)
+class WierszSytuacji:
+    karta: str
+    klucz: str
+    tytul: str
+    najpierw: str
+    termin: date | None
+    kwota_tekst: str
+    pilnosc: int
+    inne: tuple[InnyOkres, ...]
+    pozycja_skrzynki: str | None
+    podejrzenie: bool
+    dopisek: str = ""
+
+
+@dataclass(frozen=True)
+class Wykryte:
+    na_dzien: date
+    wiersze: tuple[WierszSytuacji, ...]
+    na_miesiac: tuple[WierszSytuacji, ...]
+    pozostalo: int
+    nie_sprawdzono: tuple[tuple[str, str], ...]
+    schowane: tuple[WierszSytuacji, ...] = ()
+
+
+@dataclass(frozen=True)
+class WidokWyjscia:
+    kod: str
+    nazwa: str
+    stan: str
+    warunki: tuple[sw.WynikWarunku, ...]
+    kroki: tuple[str, ...]
+    do_kiedy: str
+    koszt: str
+    co_zamyka: str
+    ryzyko: str
+    pewnosc: str
+    rozstrzygniecia: tuple[ks.Rozstrzygniecie, ...]
+    ochrona: str
+    skutek_w_ksiegach: str
+    operacja_w_programie: str
+    dowody: tuple[tuple[str, str], ...]
+    podstawy: tuple[ks.PodstawaKarty, ...]
+
+
+@dataclass(frozen=True)
+class WidokKarty:
+    kod: str
+    klucz: str
+    tytul: str
+    najpierw: str
+    do_kiedy: str
+    ile: str
+    sytuacja: str
+    pytania: tuple[ks.Pytanie, ...]
+    do_policzenia: tuple[ks.Pytanie, ...]
+    do_ustalenia: tuple[str, ...]
+    wyjscia: tuple[WidokWyjscia, ...]
+    wstrzymane: tuple[tuple[str, str], ...]
+    liczby: tuple[tuple[str, str], ...]
+    poza_skala: tuple[str, ...]
+    mity: tuple[str, ...]
+    kiedy_do_doradcy: str
+    wazna: bool
+    komunikat: str
+    zastrzezenie: str
+    stan_prawny_na: date
+    kod_stanu: str
+    stan_kodu: str
+
+
+def dzien_tekst(dzien: date) -> str:
+    return dzien.strftime("%d.%m.%Y")
+
+
+def _pilnosc(termin: date | None, dzisiaj: date) -> int:
+    """1: termin w ciągu 7 dni, 2: po terminie, 3: termin w ciągu 30 dni, 4: reszta."""
+    if termin is None:
+        return 4
+    if dzisiaj <= termin <= dzisiaj + timedelta(days=7):
+        return 1
+    if termin < dzisiaj:
+        return 2
+    if termin <= dzisiaj + timedelta(days=30):
+        return 3
+    return 4
+
+
+def _tekst_braku(dzien: date, dzisiaj: date) -> str:
+    if dzien == dzisiaj:
+        return "Uzupełnij profil podatkowy, bez niego nie wiemy, które karty Cię dotyczą."
+    return f"Nie wiemy, jak firma rozliczała się w {dzien:%m.%Y}. Uzupełnij profil podatkowy."
+
+
+def pasuje_do_firmy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> tuple[bool, tuple[str, str] | None]:
+    """Czy karta dotyczy podmiotu na `dzien` (dzień oceny sytuacji, `dzien_oceny`).
+
+    Gdy forma jest nieznana, a karta nie obejmuje wszystkich form, albo VAT jest nieustalony, a karta nie jest „kazdy”,
+    karta nie wchodzi i zwraca jeden wpis do „nie sprawdzono”: (nazwa pola, zdanie)."""
+    forma = stan.forma_na(dzien)
+    kazdy_vat = wpis.vat == "kazdy"
+    vat = stan.vat_na(dzien)
+    if forma is None and frozenset(wpis.formy) != _WSZYSTKIE_FORMY:
+        return False, ("Forma firmy", _tekst_braku(dzien, stan.dzisiaj))
+    if vat == "nieustalony" and not kazdy_vat:
+        return False, ("Status VAT", _tekst_braku(dzien, stan.dzisiaj))
+    if forma is not None and forma not in wpis.formy:
+        return False, None
+    if kazdy_vat:
+        return True, None
+    if wpis.vat == "czynny":
+        return vat in ("czynny", "utrata"), None
+    return vat in ("zwolniony", "niezarejestrowany", "utrata"), None
+
+
+@functools.cache
+def _brzmienia() -> Mapping[str, str]:
+    """Skróty brzmienia przepisów z wydania: klucz `eli#jednostka`, wartość skrót."""
+    dane: dict[str, str] = json.loads((ks.KATALOG_KART / "brzmienia.json").read_text(encoding="utf-8"))
+    return dane
+
+
+def _podstawa_wstrzymana(podstawa: ks.PodstawaKarty, brzmienia: Mapping[str, str]) -> bool:
+    if not podstawa.wycinana:
+        return False
+    klucz = f"{podstawa.eli}#{podstawa.jednostka}"
+    return klucz in brzmienia and brzmienia[klucz] != podstawa.skrot
+
+
+def _najpierw_wstrzymane(karta: ks.Karta) -> bool:
+    brzmienia = _brzmienia()
+    return any(_podstawa_wstrzymana(podstawa, brzmienia) for podstawa in karta.najpierw.podstawy)
+
+
+def _trafienia(kod: str, stan: Stan) -> tuple[sy_wykrywacze.Trafienie, ...]:
+    return sy_wykrywacze.WYKRYWACZE[kod](stan)
+
+
+def _stale(trafienie: sy_wykrywacze.Trafienie, dzisiaj: date) -> dict[str, str]:
+    """Wartości `{okres}`, `{termin}` i `{dzis}` z kart: dzień trafienia i dzień dzisiejszy."""
+    return {
+        "okres": trafienie.okres or "",
+        "termin": dzien_tekst(trafienie.termin) if trafienie.termin is not None else "",
+        "dzis": dzien_tekst(dzisiaj),
+    }
+
+
+def _najpierw_tekst(karta: ks.Karta, trafienie: sy_wykrywacze.Trafienie) -> tuple[str, str, str]:
+    """Tekst, „ile” i „do kiedy” pierwszego ekranu, z trzema przypadkami kwoty (uwagi 7 i 12).
+
+    Kwota zero (VAT zapłacony, nadwyżka): pola bez kwoty i bez zdania o rosnących odsetkach. Kwota nieznana (`None`,
+    odmowa wyliczenia): te same pola bez kwoty, a w `ile` zdanie z powodem zamiast liczb. Kwota znana: pełne pola."""
+    if trafienie.kwota == Decimal("0"):
+        ile = trafienie.powod_odsetek or karta.najpierw.ile_bez_kwoty
+        return karta.najpierw.tekst_bez_kwoty, ile, _do_kiedy_bez_odsetek(karta)
+    if trafienie.kwota is None:
+        powod = trafienie.powod_kwoty or "Program nie zna tej kwoty."
+        return karta.najpierw.tekst_bez_kwoty, powod, _do_kiedy_bez_odsetek(karta)
+    return karta.najpierw.tekst, karta.najpierw.ile, karta.najpierw.do_kiedy
+
+
+def _do_kiedy_bez_odsetek(karta: ks.Karta) -> str:
+    """Termin bez zdania o rosnących odsetkach: przy zerze i przy nieznanej kwocie program nie wie, że odsetki idą."""
+    return karta.najpierw.do_kiedy.replace(" Odsetki rosną co dzień.", "").replace("Odsetki rosną co dzień.", "")
+
+
+def _kwota_napis(wyniki: Mapping[str, sl.Wynik], trafienie: sy_wykrywacze.Trafienie) -> str:
+    """Kwota wiersza: z trafienia (uwaga 5), bo rodzaj `kwota_sprawy` nie ma nazwy w karcie. Nieznana to napis z powodem."""
+    if trafienie.kwota is None:
+        return "kwoty program nie zna"
+    return sl.napis(sl.Wynik(trafienie.kwota, None, None, ""))
+
+
+def _wiersz(karty: Sequence[sy_wykrywacze.Trafienie], stan: Stan) -> WierszSytuacji:
+    """Jeden wiersz na kartę: klucz najstarszego okresu, a pozostałe okresy w `inne`."""
+    dzisiaj = stan.dzisiaj
+    najstarszy, *reszta = sorted(karty, key=lambda t: (t.okres or "", t.klucz))
+    karta = ks.karta(najstarszy.karta)
+    wyniki = sl.policz(karta, stan, najstarszy, {})
+    if ks.karta_wazna(karta, dzisiaj) and not _najpierw_wstrzymane(karta):
+        tekst, _ile, _do_kiedy = _najpierw_tekst(karta, najstarszy)
+        najpierw = sl.wstaw(tekst, wyniki, _stale(najstarszy, dzisiaj))
+    else:
+        najpierw = TEKST_NIEAKTUALNA_NAJPIERW
+    kwota = _kwota_napis(wyniki, najstarszy)
+    return WierszSytuacji(
+        karta=karta.kod,
+        klucz=najstarszy.klucz,
+        tytul=karta.tytul,
+        najpierw=najpierw,
+        termin=najstarszy.termin,
+        kwota_tekst=f"{kwota} za {najstarszy.okres}" if najstarszy.okres else kwota,
+        pilnosc=_pilnosc(najstarszy.termin, dzisiaj),
+        inne=tuple(InnyOkres(t.okres or "", t.klucz, t.pozycja_skrzynki) for t in reszta),
+        pozycja_skrzynki=najstarszy.pozycja_skrzynki,
+        podejrzenie=najstarszy.podejrzenie,
+    )
+
+
+def wykryj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    dzisiaj: date,
+    skrzynka: uslugi_skrzynka.Skrzynka | None = None,
+) -> Wykryte:
+    """Lista sytuacji podmiotu na `dzisiaj`. Czysty odczyt: nic nie zapisuje.
+
+    Przykrycie: karta ważna z choć jednym niewstrzymanym wyjściem chowa trafienie tamtej karty o tym samym
+    okresie (wiersz trafia do `schowane`). Wyjątek wykrywacza i odmowa karty idą do `nie_sprawdzono`, jeden wpis
+    na kartę, i nie gaszą reszty."""
+    stan = Stan(cfg, conn, dzisiaj, skrzynka)
+    wpisy = {wpis.kod: wpis for wpis in ks.indeks()}
+    powody: dict[str, str] = {}
+
+    def zglos(kod: str, zdanie: str) -> None:
+        powody.setdefault(kod, zdanie)
+
+    for wpis in wpisy.values():
+        _, powod = pasuje_do_firmy(wpis, stan, dzisiaj)
+        if powod is not None:
+            zglos(wpis.kod, powod[1])
+
+    wyjatki: list[tuple[str, str]] = []
+    try:
+        jpk_nie = _jpk_nie_sprawdzono(stan)
+    except Exception:  # noqa: BLE001 — te same zaleglosci czyta wykrywacz B01, który zgłasza ten wyjątek w `wyjatki`
+        jpk_nie = ()
+    trafienia: list[sy_wykrywacze.Trafienie] = []
+    for kod in sy_wykrywacze.WYKRYWACZE:
+        try:
+            znalezione = _trafienia(kod, stan)
+        except Exception as blad:  # noqa: BLE001 — wykrywacz czyta wiele usług; jego błąd idzie do listy, nie gasi reszty
+            wyjatki.append((kod, str(blad)))
+            continue
+        for trafienie in znalezione:
+            wpis_karty = wpisy.get(trafienie.karta)
+            if wpis_karty is None:
+                zglos(trafienie.karta, "Tej karty nie ma w tej wersji programu.")
+                continue
+            pasuje, powod = pasuje_do_firmy(wpis_karty, stan, dzien_oceny(stan, trafienie))
+            if powod is not None:
+                zglos(wpis_karty.kod, powod[1])
+            if pasuje:
+                trafienia.append(trafienie)
+
+    brzmienia = _brzmienia()
+    widoczne: list[sy_wykrywacze.Trafienie] = []
+    ukryte: list[sy_wykrywacze.Trafienie] = []
+    for trafienie in trafienia:
+        if _przykryte(trafienie, trafienia, dzisiaj, brzmienia):
+            ukryte.append(trafienie)
+        else:
+            widoczne.append(trafienie)
+
+    wiersze = _wiersze(widoczne, stan)
+    schowane = _wiersze(ukryte, stan)
+    na_miesiac = _na_miesiac(wiersze)
+    return Wykryte(
+        na_dzien=dzisiaj,
+        wiersze=wiersze,
+        na_miesiac=na_miesiac,
+        pozostalo=len(wiersze) - len(na_miesiac),
+        nie_sprawdzono=tuple(list(powody.items()) + list(jpk_nie) + wyjatki),
+        schowane=schowane,
+    )
+
+
+def _jpk_nie_sprawdzono(stan: Stan) -> tuple[tuple[str, str], ...]:
+    """Okresy JPK, których program nie umie rozstrzygnąć (np. status VAT albo metoda za okres), jako jeden wpis pod B01.
+    Trafień nie ma, bo nie wiadomo, czy obowiązek istnieje, ale ekran ma to pokazać."""
+    wpisy = sorted(
+        (n for n in stan.zaleglosci.nie_sprawdzono if n.obowiazek in ("JPK_V7M", "JPK_V7K")),
+        key=lambda n: n.okres,
+    )
+    if not wpisy:
+        return ()
+    zdania = "; ".join(f"{n.okres}: {n.powod}" for n in wpisy)
+    return (("B01", f"Nie wiemy, czy złożono JPK. {zdania}"),)
+
+
+def dzien_oceny(stan: Stan, trafienie: sy_wykrywacze.Trafienie) -> date:
+    """Dzień, na który ocenia się formę i VAT sytuacji: dla pozycji za miesiąc ostatni czynny dzień tego miesiąca
+    (`Stan.dzien_oceny`), dla pozostałych dziś. Jedna reguła dla `wykryj` i `otworz`, żeby karta z listy i karta otwarta
+    nie rozchodziły się co do formy i VAT."""
+    if trafienie.okres is None:
+        return stan.dzisiaj
+    return stan.dzien_oceny(trafienie.okres)
+
+
+def _przykryte(
+    trafienie: sy_wykrywacze.Trafienie,
+    wszystkie: Sequence[sy_wykrywacze.Trafienie],
+    dzisiaj: date,
+    brzmienia: Mapping[str, str],
+) -> bool:
+    for inne in wszystkie:
+        if inne.karta == trafienie.karta or inne.okres != trafienie.okres:
+            continue
+        karta_inna = ks.karta(inne.karta)
+        if trafienie.karta not in karta_inna.przykrywa or not ks.karta_wazna(karta_inna, dzisiaj):
+            continue
+        if any(ks.powod_wstrzymania(w, karta_inna.sprawdzono, dzisiaj, brzmienia) is None for w in karta_inna.wyjscia):
+            return True
+    return False
+
+
+def _wiersze(trafienia: Sequence[sy_wykrywacze.Trafienie], stan: Stan) -> tuple[WierszSytuacji, ...]:
+    """Wiersze posortowane: pilność, potem kwota malejąco (kwota najstarszego okresu), potem kod karty."""
+    grupy: dict[str, list[sy_wykrywacze.Trafienie]] = {}
+    for trafienie in trafienia:
+        grupy.setdefault(trafienie.karta, []).append(trafienie)
+    pozycje: list[tuple[int, Decimal, str, WierszSytuacji]] = []
+    for grupa in grupy.values():
+        wiersz = _wiersz(grupa, stan)
+        najstarszy = min(grupa, key=lambda t: (t.okres or "", t.klucz))
+        kwota = najstarszy.kwota if najstarszy.kwota is not None else Decimal("0")
+        pozycje.append((wiersz.pilnosc, -kwota, wiersz.karta, wiersz))
+    pozycje.sort(key=lambda p: (p[0], p[1], p[2]))
+    return tuple(p[3] for p in pozycje)
+
+
+def _na_miesiac(wiersze: Sequence[WierszSytuacji]) -> tuple[WierszSytuacji, ...]:
+    wybrane: list[WierszSytuacji] = []
+    okazje = 0
+    for wiersz in wiersze:
+        if wiersz.podejrzenie:
+            continue
+        if ks.karta(wiersz.karta).rodzaj == "okazja":
+            if okazje:
+                continue
+            okazje += 1
+        wybrane.append(wiersz)
+        if len(wybrane) == 3:
+            break
+    return tuple(wybrane)
+
+
+def katalog(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> tuple[ks.WpisIndeksu, ...]:
+    """Karty, które pasują do formy i VAT na dzisiaj, w kolejności kodu."""
+    stan = Stan(cfg, conn, dzisiaj)
+    return tuple(wpis for wpis in sorted(ks.indeks(), key=lambda w: w.kod) if pasuje_do_firmy(wpis, stan, dzisiaj)[0])
+
+
+def _kwota_tekst(wynik: sl.Wynik) -> str | None:
+    return None if wynik.kwota is None else str(wynik.kwota)
+
+
+def _widok_nieaktualny(
+    karta: ks.Karta,
+    klucz: str,
+    dzisiaj: date,
+    termin: date | None,
+    wyniki: Mapping[str, sl.Wynik],
+    komunikat: str,
+    wazna: bool,
+) -> WidokKarty:
+    do_kiedy = f"Termin: {dzien_tekst(termin)}." if termin is not None else ""
+    stan_dane = {
+        "karta": karta.kod,
+        "klucz": klucz,
+        "dzien": dzisiaj.isoformat(),
+        "sprawdzono": karta.sprawdzono.isoformat(),
+        "fakty": {},
+        "warunki": {},
+        "kwoty": {liczenie.etykieta: _kwota_tekst(wyniki[liczenie.nazwa]) for liczenie in karta.liczenia if liczenie.nazwa in wyniki},
+        "decyzja_id": None,
+    }
+    stan_kodu = json.dumps(stan_dane, sort_keys=True, ensure_ascii=False)
+    return WidokKarty(
+        kod=karta.kod,
+        klucz=klucz,
+        tytul=karta.tytul,
+        najpierw="",
+        do_kiedy=do_kiedy,
+        ile="",
+        sytuacja=karta.sytuacja,
+        pytania=(),
+        do_policzenia=(),
+        do_ustalenia=(),
+        wyjscia=(),
+        wstrzymane=(),
+        liczby=(),
+        poza_skala=(),
+        mity=(),
+        kiedy_do_doradcy=karta.kiedy_do_doradcy,
+        wazna=wazna,
+        komunikat=komunikat,
+        zastrzezenie=ks.zastrzezenie(karta.sprawdzono),
+        stan_prawny_na=karta.sprawdzono,
+        kod_stanu=plan_zmiany.kod_planu(json.loads(stan_kodu)),
+        stan_kodu=stan_kodu,
+    )
+
+
+def trafienie_reczne(kod: str, klucz: str, dzisiaj: date) -> sy_wykrywacze.Trafienie | None:
+    """Trafienie zgłoszone przez człowieka: klucz `zgloszona:RRRR-MM-DD` (uwaga 10), bez wykrywacza.
+
+    Kwota jest nieznana, bo sprawy zgłoszonej przez człowieka program nie wylicza sam: powod to zdanie o tym, czego brakuje.
+    Inne klucze idzą przez wykrywacze. Zwraca `None`, gdy klucz nie ma tej postaci albo data jest zła."""
+    prefiks = "zgloszona:"
+    if not klucz.startswith(prefiks):
+        return None
+    try:
+        termin = date.fromisoformat(klucz[len(prefiks):])
+    except ValueError:
+        return None
+    return sy_wykrywacze.Trafienie(
+        karta=kod,
+        klucz=klucz,
+        okres=None,
+        termin=termin,
+        kwota=None,
+        pozycja_skrzynki=None,
+        podejrzenie=True,
+        powod_kwoty="Kwoty tej sprawy program nie zna: podaj ją w karcie, wtedy policzymy odsetki.",
+    )
+
+
+def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str, dzisiaj: date) -> WidokKarty:
+    """Widok karty dla jednej sytuacji. Bez odpowiedzi człowieka wyjścia, które od nich zależzą, nie są możliwe.
+
+    Najpierw szuka się trafienia po kluczu, potem ocenia forma i VAT dnia tego trafienia (`dzien_oceny`): ta sama reguła,
+    co w `wykryj`, więc karta z listy i karta otwarta nie rozchodzą się co do dnia."""
+    karta = ks.karta(kod)
+    stan = Stan(cfg, conn, dzisiaj)
+    wpis = next(w for w in ks.indeks() if w.kod == kod)
+    trafienie = next((t for t in _trafienia(kod, stan) if t.klucz == klucz), None)
+    if trafienie is None:
+        trafienie = trafienie_reczne(kod, klucz, dzisiaj)
+    if trafienie is None:
+        return _widok_nieaktualny(karta, klucz, dzisiaj, None, {}, "Tego sygnału program już nie widzi.", ks.karta_wazna(karta, dzisiaj))
+
+    pasuje, powod = pasuje_do_firmy(wpis, stan, dzien_oceny(stan, trafienie))
+    if not pasuje:
+        if powod is not None:
+            raise BladProgramuError(powod[1], kod="sytuacje.brak_profilu")
+        formy = ", ".join(NAZWY_FORM[f] for f in karta.formy)
+        raise BladProgramuError(f"Ta karta dotyczy innych firm: {formy}.", kod="sytuacje.nie_dla_tej_firmy")
+
+    brzmienia = _brzmienia()
+    wazna = ks.karta_wazna(karta, dzisiaj)
+    wyniki = sl.policz(karta, stan, trafienie, {})
+    if not wazna or _najpierw_wstrzymane(karta):
+        if wazna:
+            komunikat = TEKST_ZMIENIONY_PRZEPIS
+        else:
+            komunikat = ks.TEKST_NIEAKTUALNA.format(
+                dzień=dzien_tekst(karta.wazna_do + timedelta(days=1)), sprawdzono=dzien_tekst(karta.sprawdzono)
+            )
+        return _widok_nieaktualny(karta, klucz, dzisiaj, trafienie.termin, wyniki, komunikat, wazna)
+
+    nazwy_faktow = {w.fakt for wyjscie in karta.wyjscia for w in wyjscie.warunki}
+    fakty = {nazwa: sw.fakt(nazwa, stan, trafienie, {}) for nazwa in sorted(nazwy_faktow)}
+    wyniki_warunkow = {
+        wyjscie.kod: tuple(sw.ocen_warunek(warunek, fakty[warunek.fakt]) for warunek in wyjscie.warunki)
+        for wyjscie in karta.wyjscia
+    }
+    wstrzymane = _wyjscia_wstrzymane(karta, dzisiaj, brzmienia)
+    stale = _stale(trafienie, dzisiaj)
+    widoki = [
+        _widok_wyjscia(wyjscie, wyniki_warunkow[wyjscie.kod], wyniki, stale)
+        for wyjscie in karta.wyjscia
+        if wyjscie.kod not in wstrzymane
+    ]
+    widoki.sort(key=lambda w: KOLEJNOSC_WYJSC[w.stan])
+    pytania = sw.pytania_do_zadania(karta, wyniki_warunkow, {}, frozenset(wstrzymane))
+    uzyte_w_liczeniach = {wartosc for liczenie in karta.liczenia for _, wartosc in liczenie.parametry}
+    do_policzenia = tuple(p for p in karta.pytania if p.fakt in uzyte_w_liczeniach)
+    liczby = tuple((liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True)) for liczenie in karta.liczenia)
+    tekst_najpierw, tekst_ile, tekst_do_kiedy = _najpierw_tekst(karta, trafienie)
+    stan_dane = {
+        "karta": karta.kod,
+        "klucz": klucz,
+        "dzien": dzisiaj.isoformat(),
+        "sprawdzono": karta.sprawdzono.isoformat(),
+        "fakty": {nazwa: f.wartosc for nazwa, f in fakty.items()},
+        "warunki": {w.tekst: w.stan for ws in wyniki_warunkow.values() for w in ws},
+        "kwoty": {liczenie.etykieta: _kwota_tekst(wyniki[liczenie.nazwa]) for liczenie in karta.liczenia},
+        "decyzja_id": None,
+    }
+    stan_kodu = json.dumps(stan_dane, sort_keys=True, ensure_ascii=False)
+    return WidokKarty(
+        kod=karta.kod,
+        klucz=klucz,
+        tytul=karta.tytul,
+        najpierw=sl.wstaw(tekst_najpierw, wyniki, stale),
+        do_kiedy=sl.wstaw(tekst_do_kiedy, wyniki, stale),
+        ile=sl.wstaw(tekst_ile, wyniki, stale),
+        sytuacja=karta.sytuacja,
+        pytania=pytania,
+        do_policzenia=do_policzenia,
+        do_ustalenia=karta.do_ustalenia,
+        wyjscia=tuple(widoki),
+        wstrzymane=tuple(sorted(wstrzymane.items())),
+        liczby=liczby,
+        poza_skala=karta.poza_skala,
+        mity=karta.mity,
+        kiedy_do_doradcy=karta.kiedy_do_doradcy,
+        wazna=True,
+        komunikat="",
+        zastrzezenie=ks.zastrzezenie(karta.sprawdzono),
+        stan_prawny_na=karta.sprawdzono,
+        kod_stanu=plan_zmiany.kod_planu(json.loads(stan_kodu)),
+        stan_kodu=stan_kodu,
+    )
+
+
+def _wyjscia_wstrzymane(karta: ks.Karta, dzisiaj: date, brzmienia: Mapping[str, str]) -> dict[str, str]:
+    wstrzymane: dict[str, str] = {}
+    for wyjscie in karta.wyjscia:
+        powod = ks.powod_wstrzymania(wyjscie, karta.sprawdzono, dzisiaj, brzmienia)
+        if powod is not None:
+            wstrzymane[wyjscie.kod] = powod
+    return wstrzymane
+
+
+def _widok_wyjscia(
+    wyjscie: ks.Wyjscie,
+    warunki: tuple[sw.WynikWarunku, ...],
+    wyniki: Mapping[str, sl.Wynik],
+    stale: Mapping[str, str],
+) -> WidokWyjscia:
+    def tekst(tresc: str) -> str:
+        return sl.wstaw(tresc, wyniki, stale)
+
+    return WidokWyjscia(
+        kod=wyjscie.kod,
+        nazwa=wyjscie.nazwa,
+        stan=sw.ocen_wyjscie(warunki),
+        warunki=warunki,
+        kroki=tuple(tekst(krok.tekst) for krok in wyjscie.kroki),
+        do_kiedy=tekst(wyjscie.do_kiedy),
+        koszt=tekst(wyjscie.koszt),
+        co_zamyka=tekst(wyjscie.co_zamyka),
+        ryzyko=tekst(wyjscie.ryzyko),
+        pewnosc=wyjscie.pewnosc,
+        rozstrzygniecia=wyjscie.rozstrzygniecia,
+        ochrona=tekst(wyjscie.ochrona),
+        skutek_w_ksiegach=tekst(wyjscie.skutek_w_ksiegach),
+        operacja_w_programie=tekst(wyjscie.operacja_w_programie),
+        dowody=wyjscie.dowody,
+        podstawy=wyjscie.podstawy,
+    )

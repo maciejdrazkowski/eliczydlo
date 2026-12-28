@@ -1,49 +1,46 @@
 """Ekran „Centrum systemu > Ustawienia firmy".
 
-## Dlaczego „Zapisz zmiany" nie zapisuje pliku
+## Jak „Zapisz zmiany" zapisuje config.toml
 
-`uslugi.ustawienia.zapisz_dane_firmy` CELOWO nie dotyka `config.toml` —
-ten sam precedens co `core.sekrety.zaszyfruj_haslo_p12` dla
-`secrets.toml` (plik należy do właściciela, bywa edytowany ręcznie,
-zawiera komentarze będące dokumentacją decyzji; automatyczne nadpisanie
-ryzykowałoby ich utratę przy awarii w połowie zapisu). Usługa zamiast
-tego: waliduje datę obowiązywania przeciw zamkniętym miesiącom, zostawia
-ślad w dzienniku zdarzeń i zwraca gotowy tekst TOML do ręcznego
-wklejenia (`WynikZapisu.do_recznego_wklejenia`). Ten ekran pokazuje ten
-tekst wprost — nigdy nie udaje, że plik został zapisany.
+Zapis idzie przez `uslugi.ustawienia.zapisz_dane_firmy`, tę samą usługę co strona i CLI.
+Usługa zapisuje pola z białej listy do `config.toml` i wpis w dzienniku zdarzeń w jednej
+transakcji. Ekran podaje skrót pliku z chwili odczytu: gdy plik zmienił się w międzyczasie,
+zapis odmawia i nic nie nadpisuje.
 
-Ekran pokazuje osiem pól z `config.toml`, które trafiają do faktur i
-deklaracji: dane rejestrowe (nazwa, NIP, REGON, adres), status VAT, kod
-urzędu skarbowego, e-mail i PKD. Formy prawnej nie zmienia się tutaj.
+Po zapisie ekran prosi okno o przeładowanie configu (`przeladowanie_zadane`) z komunikatem
+„Zapisano: …” nazywającym zmienione pola. Gdy wynik zapisu jest nieznany (`WynikNierozstrzygniety`,
+zapis wysłany, odpowiedzi brak), ekran nie pisze „Zapisano”, tylko mówi, że wynik jest nieznany,
+i prosi o świeżą kopię danych.
+
+Ekran pokazuje siedem pól z `config.toml`, które trafiają do faktur i deklaracji: nazwę, REGON,
+adres, status VAT, kod urzędu skarbowego, e-mail i PKD, oraz NIP tylko do odczytu. Formy prawnej
+nie zmienia się tutaj.
 
 ## Zdanie o zakresie zależy od formy prawnej
 
-Zdanie pod nagłówkiem mówi, które pola są pokazane i dlaczego innych
-nie ma. Jednoosobowa działalność nie ma KRS ani kapitału zakładowego.
-Spółka je ma, ale trzyma w sekcji `[spolka]` w `config.toml`, której
-ten ekran nie zapisuje — to brak programu, nie właściwość podmiotu, i
-tak jest nazwany."""
+Zdanie pod nagłówkiem mówi, które pola są pokazane i dlaczego innych nie ma. Jednoosobowa działalność
+nie ma KRS ani kapitału zakładowego. Spółka je ma, ale trzyma w sekcji `[spolka]` w `config.toml`,
+której ten ekran nie zapisuje — to brak programu, nie właściwość podmiotu, i tak jest nazwany."""
 
 from __future__ import annotations
 
 from datetime import date
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from eliczydlo.bledy import WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
@@ -60,11 +57,13 @@ _POL_DANE = "centrum_ustawienia_firmy_dane"
 _POL_ZAPISZ = "centrum_ustawienia_firmy_zapisz"
 _POL_ZMIANA = "centrum_ustawienia_firmy_zmiana_danych"
 
+#: Ekran, do którego okno wraca po zapisie (`OknoGlowne.zadano_przeladowanie_configu`).
+CEL_PRZELADOWANIA = "centrum_ustawienia_firmy"
+
 #: (etykieta, klucz `config.toml` w notacji "sekcja.pole", pole `DaneFirmy`)
-#: — najpierw dane rejestrowe i adres, potem pola podatkowe.
+#: — najpierw dane rejestrowe i adres, potem pola podatkowe. NIP tu nie ma: jest tylko do odczytu.
 _POLA: tuple[tuple[str, str, str], ...] = (
     ("Nazwa firmy", "firma.nazwa", "nazwa"),
-    ("NIP", "firma.nip", "nip"),
     ("REGON", "firma.regon", "regon"),
     ("Adres siedziby", "firma.adres", "adres"),
     ("Status podatnika VAT", "dzialalnosc.status_vat", "status_vat"),
@@ -92,131 +91,34 @@ _ZAKRES_POL: dict[str, str] = {
     "jdg": (
         "Pokazane są pola z config.toml, które trafiają do faktur i deklaracji: "
         "dane rejestrowe, status VAT, kod urzędu skarbowego, e-mail i PKD. "
-        "Jednoosobowa działalność nie ma KRS ani kapitału zakładowego, "
+        "NIP jest tylko do odczytu. Jednoosobowa działalność nie ma KRS ani kapitału zakładowego, "
         "a formy prawnej nie zmienia się na tym ekranie."
     ),
     "sp_zoo": (
         "Pokazane są pola z config.toml, które ten ekran umie zapisać: "
         "dane rejestrowe, status VAT, kod urzędu skarbowego, e-mail i PKD. "
-        "KRS, kapitał zakładowy i organ zatwierdzający spółki są w sekcji "
+        "NIP jest tylko do odczytu. KRS, kapitał zakładowy i organ zatwierdzający spółki są w sekcji "
         "[spolka] w config.toml i zmienia się je tam ręcznie."
     ),
     "sp_cywilna": (
         "Pokazane są pola z config.toml, które ten ekran umie zapisać: "
         "dane rejestrowe, status VAT, kod urzędu skarbowego, e-mail i PKD. "
-        "Spółka cywilna nie ma KRS ani kapitału zakładowego; wspólników i ich udziały prowadzi ekran wspólników spółki."
+        "NIP jest tylko do odczytu. Spółka cywilna nie ma KRS ani kapitału zakładowego; "
+        "wspólników i ich udziały prowadzi ekran wspólników spółki."
     ),
 }
 
-
-class _PotwierdzZapisDialog(QDialog):
-    """Ostrzeżenie widoczne cały czas + lista zmian z datą obowiązywania
-    + przycisk nazwany czynnością + domyślny fokus na „Anuluj": zmiana
-    danych rejestrowych zmienia treść przyszłych faktur i deklaracji,
-    więc potwierdzenie wymienia pola i datę obowiązywania."""
-
-    def __init__(
-        self, zmiany: tuple[ZmianaUstawienia, ...], obowiazuje_od: str, parent=None
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Potwierdź zmianę danych firmy")
-
-        ostrzezenie = QLabel(
-            "<b>Ta zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji.</b><br>"
-            "Program NIE zapisze config.toml sam — po potwierdzeniu dostaniesz "
-            "gotowy tekst do ręcznego wklejenia (plik należy do właściciela)."
-        )
-        ostrzezenie.setWordWrap(True)
-
-        lista = QLabel(
-            f"<b>Obowiązuje od: {obowiazuje_od}</b><br>"
-            + "<br>".join(
-                f"{z.klucz}: „{z.z_wartosci or _BRAK_W_CONFIG}” → „{z.na_wartosc}”"
-                for z in zmiany
-            )
-        )
-        lista.setWordWrap(True)
-
-        try:
-            przyszla = date.fromisoformat(obowiazuje_od) > date.today()
-        except ValueError:
-            przyszla = False
-        # Program nie czeka do daty obowiązywania: wartość działa od wklejenia, więc data z przyszłości to
-        # pozorne opóźnienie. Ostrzeżenie osobno, bo właściciel może je przeoczyć w liście zmian.
-        ostrzezenie_daty = QLabel(
-            "<b>Data w przyszłości:</b> program nie czeka do tego dnia. Wartość zacznie działać od chwili "
-            "wklejenia i ponownego uruchomienia programu."
-        )
-        ostrzezenie_daty.setWordWrap(True)
-
-        przyciski = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
-        )
-        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz zmiany")
-        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
-        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
-        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setFocus()
-        przyciski.accepted.connect(self.accept)
-        przyciski.rejected.connect(self.reject)
-
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(ostrzezenie)
-        uklad.addWidget(lista)
-        if przyszla:
-            uklad.addWidget(ostrzezenie_daty)
-        uklad.addWidget(przyciski)
-
-
-class _DoRecznegoWklejeniaDialog(QDialog):
-    """Wynik zapisu — TEKST DO SKOPIOWANIA, nigdy komunikat udający, że
-    plik został zapisany (patrz docstring modułu)."""
-
-    def __init__(self, wynik: WynikZapisu, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Wklej ręcznie do config.toml")
-
-        info = QLabel(
-            f"Program NIE zapisał pliku {wynik.sciezka_pliku}. Skopiuj poniższy "
-            "tekst i wklej go ręcznie do właściwych sekcji config.toml."
-        )
-        info.setWordWrap(True)
-
-        # Data „Obowiązuje od” nie trafia do tekstu, więc program nie rozdziela wartości według dat.
-        wazne = QLabel(
-            "<b>Program nie zapisuje daty „Obowiązuje od”.</b> Wpisane wartości działają od chwili wklejenia "
-            "i ponownego uruchomienia programu, także dla dokumentów za wcześniejsze miesiące, które program "
-            "wygeneruje później. Wklej je więc dopiero od dnia podanego jako „Obowiązuje od”."
-        )
-        wazne.setWordWrap(True)
-
-        self._tekst = QPlainTextEdit(wynik.do_recznego_wklejenia)
-        self._tekst.setReadOnly(True)
-
-        przycisk_kopiuj = QPushButton("Kopiuj do schowka")
-        przycisk_kopiuj.clicked.connect(self._kopiuj)
-        przycisk_zamknij = QPushButton("Zamknij")
-        przycisk_zamknij.clicked.connect(self.accept)
-
-        pasek = QHBoxLayout()
-        pasek.addWidget(przycisk_kopiuj)
-        pasek.addStretch()
-        pasek.addWidget(przycisk_zamknij)
-
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(info)
-        uklad.addWidget(wazne)
-        uklad.addWidget(self._tekst)
-        uklad.addLayout(pasek)
-
-    def _kopiuj(self) -> None:
-        from PySide6.QtWidgets import QApplication
-
-        schowek = QApplication.clipboard()
-        if schowek is not None:
-            schowek.setText(self._tekst.toPlainText())
+_OSTRZEZENIE_ZAPISU = "Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji."
+_WYNIK_NIEZNANY = (
+    "Wynik zapisu jest nieznany: serwer mógł zapisać zmianę, a odpowiedzi brak. "
+    "Okno pobiera świeżą kopię danych firmy; sprawdź je, zanim zapiszesz ponownie."
+)
 
 
 class EkranCentrumUstawieniaFirmy(QWidget):
+    #: (cel, komunikat) — okno przeładowuje config i pokazuje ekran `cel` z komunikatem.
+    przeladowanie_zadane = Signal(str, str)
+
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
@@ -247,6 +149,9 @@ class EkranCentrumUstawieniaFirmy(QWidget):
 
         self._dane_biezace: DaneFirmy | None = None
         self._pola: dict[str, QLineEdit] = {}
+        #: NIP tylko do odczytu: poza `self._pola`, więc nie wchodzi do zapisu.
+        self._pole_nip = QLineEdit()
+        self._pole_nip.setReadOnly(True)
         #: Kod urzędu poza `self._pola`: to QComboBox, nie QLineEdit, a
         #: `clear()` na comboboxie USUWAŁBY wpisy wykazu zamiast czyścić
         #: wybór (patrz `_podmiot_zmieniony`).
@@ -260,6 +165,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             for etykieta, klucz, atrybut in _POLA
         )
         formularz = QFormLayout()
+        formularz.addRow("NIP:", self._pole_nip)
         for etykieta, klucz, _atrybut in self._pozycje:
             if klucz == _KLUCZ_KODU_URZEDU:
                 formularz.addRow(f"{etykieta}:", self._combo_kodu_urzedu)
@@ -271,6 +177,9 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._pole_obowiazuje_od = QLineEdit()
         self._pole_obowiazuje_od.setPlaceholderText("RRRR-MM-DD")
         formularz.addRow("Obowiązuje od:", self._pole_obowiazuje_od)
+
+        self._ostrzezenie_zapisu = QLabel(_OSTRZEZENIE_ZAPISU)
+        self._ostrzezenie_zapisu.setWordWrap(True)
 
         self._przycisk_zapisz = QPushButton("Zapisz zmiany")
         self._przycisk_zapisz.setProperty("rola", "glowny")
@@ -288,6 +197,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         pojemnik_formularz = QWidget()
         pojemnik_formularz.setLayout(formularz)
         karta.dodaj(pojemnik_formularz)
+        karta.dodaj(self._ostrzezenie_zapisu)
         pojemnik_pasek = QWidget()
         pojemnik_pasek.setLayout(pasek)
         karta.dodaj(pojemnik_pasek)
@@ -362,18 +272,17 @@ class EkranCentrumUstawieniaFirmy(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """`config.toml` jest ZWIĄZANY z procesem (jeden proces = jeden
-        podmiot, ), więc dane firmy formalnie się
-        tu nie zmieniają — pola są mimo to czyszczone NATYCHMIAST, żeby
-        nie zostawić na ekranie edycji rozpoczętej dla poprzedniego
-        podmiotu.
+        podmiot), więc dane firmy formalnie się tu nie zmieniają — pola są
+        mimo to czyszczone NATYCHMIAST, żeby nie zostawić na ekranie edycji
+        rozpoczętej dla poprzedniego podmiotu.
 
-        `_ustaw_zajety(False)`:
-        bez tego, zlecenie w locie w chwili
+        `_ustaw_zajety(False)`: bez tego zlecenie w locie w chwili
         przełączenia zostawiało `_przycisk_zapisz`/`_przycisk_anuluj`/
         `_przycisk_odswiez` wyłączone NA ZAWSZE — zaległa odpowiedź ginie
         w `przyjmij` w `_wynik_gotowy`/`_blad`, nic już ich nie
         odblokuje."""
         self._dane_biezace = None
+        self._pole_nip.clear()
         for pole in self._pola.values():
             pole.clear()
         self._pokaz_kod_urzedu("")
@@ -391,9 +300,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ:
             self._ustaw_zajety(False)
-            dialog = _DoRecznegoWklejeniaDialog(wynik, parent=self)  # type: ignore[arg-type]
-            dialog.exec()
-            self.odswiez()
+            self._przeladuj_po_zapisie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZMIANA:
             self._ustaw_zajety(False)
             self._pole_dzien_zmiany.clear()
@@ -403,8 +310,15 @@ class EkranCentrumUstawieniaFirmy(QWidget):
                 f"Wpisano zmianę danych. Termin {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany jest w skrzynce pracy.",
             )
 
+    def _przeladuj_po_zapisie(self, wynik: WynikZapisu) -> None:
+        """Zapis się udał: okno przeładowuje config, a ekran pokazuje, co zapisano (nazwami pól z formularza)."""
+        nazwy = {klucz: etykieta.lower() for etykieta, klucz, _atrybut in self._pozycje}
+        zapisane = ", ".join(nazwy.get(z.klucz, z.klucz) for z in wynik.zastosowane)
+        self.przeladowanie_zadane.emit(CEL_PRZELADOWANIA, f"Zapisano: {zapisane}.")
+
     def _pokaz_dane(self, dane: DaneFirmy) -> None:
         self._dane_biezace = dane
+        self._pole_nip.setText(dane.nip)
         for etykieta, klucz, atrybut in self._pozycje:
             wartosc = getattr(dane, atrybut)
             if klucz == _KLUCZ_KODU_URZEDU:
@@ -456,6 +370,10 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             return
         self._ustaw_zajety(False)
         if id_polecenia == _POL_DANE and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
+        if id_polecenia == _POL_ZAPISZ and isinstance(wyjatek, WynikNierozstrzygniety):
+            # Zapis mógł dojść do serwera: nie piszemy „Zapisano”, okno wczyta kopię od nowa.
+            self.przeladowanie_zadane.emit(CEL_PRZELADOWANIA, _WYNIK_NIEZNANY)
             return
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -512,12 +430,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
                 self, "Brak daty", "Podaj datę obowiązywania zmian (RRRR-MM-DD)."
             )
             return
-
-        dialog = _PotwierdzZapisDialog(zmiany, obowiazuje_od, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        # Potwierdzone: zmiana danych rejestrowych zmienia
-        # treść przyszłych faktur i deklaracji.
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -525,6 +437,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             polecenia.zapisz_ustawienia_firmy,
             zmiany,
             obowiazuje_od_tekst=obowiazuje_od,
+            oczekiwany_skrot=self._dane_biezace.skrot_configu if self._dane_biezace else "",
             opis=(
                 "Zmiana danych rejestrowych firmy: "
                 + ", ".join(z.klucz for z in zmiany)

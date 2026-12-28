@@ -32,7 +32,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
+from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE, polecenie_zamiast_zamknietego_szkicu
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -488,6 +488,8 @@ class WynikRozstrzygnieciaProby:
     #: (bez ścieżki i bez powodu odmowy), gdy faktura numeru nie dostała
     #: — przy „nie doszła" nie ma czego odświeżać.
     wizualizacja: OdswiezenieWizualizacji = OdswiezenieWizualizacji()
+    #: Zdanie, czym zastąpić zamknięty szkic (`polecenie_zamiast_zamknietego_szkicu`). Puste poza zamknięciem szkicu.
+    zamiast: str = ""
 
 
 def otwarte_proby(
@@ -585,9 +587,10 @@ def zamknij_szkic_nie_do_ponowienia(
 ) -> WynikRozstrzygnieciaProby:
     """Zamyka szkic po próbie bez wyniku, którego nie wolno ponowić (brak albo zmiana XML, błąd w treści).
 
-    Najpierw odpytanie KSeF o próbę; gdy KSeF zna fakturę albo nie odpowiada, odmowa. Po zamknięciu faktura ma
-    status `odrzucona`, więc `faktury wystaw --zastepuje` wystawia zastępczą. Szkic offline w tym zamknięciu nie wchodzi:
-    ta furtka dotyczy tylko szkicu, który był wysyłany online."""
+    Szkic bez próby wysyłki zamyka się bez pytania KSeF, także offline (`ksef_rozstrzygnij._zamknij_szkic_bez_proby`).
+    Szkic z próbą: najpierw odpytanie KSeF o próbę; gdy KSeF zna fakturę albo nie odpowiada, odmowa. Szkic offline z próbą
+    się tu nie zamyka. Po zamknięciu z próbą faktura ma status `odrzucona`, więc zastępcza idzie za jej numer
+    (`faktury wystaw --zastepuje`); bez próby zdanie `zamiast` mówi, czy zastępować cokolwiek."""
     with operacja(conn, kontekst):
         wynik = ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
             cfg, conn, faktura_id, uzasadnienie=uzasadnienie, potwierdzono=potwierdzono, http=http, teraz=teraz
@@ -597,6 +600,9 @@ def zamknij_szkic_nie_do_ponowienia(
             rozstrzygniecie=wynik,
             kpir=UzupelnienieKolumny3(),
             wizualizacja=OdswiezenieWizualizacji(),
+            zamiast=polecenie_zamiast_zamknietego_szkicu(
+                conn, faktura_id, po_probie=wynik.proba_id is not None
+            ),
         )
 
 

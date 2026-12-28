@@ -66,9 +66,17 @@ def baza_kont(ust: UstawieniaWeb) -> Iterator[sqlite3.Connection]:
 
 def cfg_podmiotu(ust: UstawieniaWeb, entity_id: str) -> Konfiguracja:
     """Config podmiotu z sesji: główny config strony albo wpis rejestru
-    (`ELICZYDLO_REJESTR`). Podmiot spoza rejestru to odmowa."""
+    (`ELICZYDLO_REJESTR`). Podmiot spoza rejestru to odmowa.
+
+    Główna firma czyta `config.toml` z dysku przy każdym żądaniu, bo zapis z ekranu ustawień zmienia ten plik
+    i następna faktura ma już nowe dane. Konfiguracja w pamięci (bez pliku) zostaje jak była."""
     if entity_id == ust.cfg.firma_nip:
-        return ust.cfg
+        if ust.cfg.sciezka_config is None:
+            return ust.cfg
+        cfg = core_config.wczytaj(sciezka_config=ust.cfg.plik_config)
+        if cfg.firma_nip != entity_id:
+            raise HTTPException(status_code=409, detail="Plik ustawień opisuje inną firmę. Uruchom program ponownie.")
+        return cfg
     for wpis in rejestr_podmiotow.wczytaj():
         if wpis.entity_id == entity_id:
             cfg = core_config.wczytaj(sciezka_config=wpis.plik_config)

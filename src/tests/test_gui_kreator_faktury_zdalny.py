@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -18,7 +19,8 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.bledy import FakturaOdrzuconaError, NieprawidloweDaneError, PodatkiError, WynikNierozstrzygniety
@@ -103,6 +105,84 @@ def test_serwer_dostaje_napisy_formularza_w_potwierdzonym_zapisie(qtbot, kreator
     assert [p["nazwa"] for p in nazwane["pozycje"]] == ["Usługa programistyczna"]
     assert nazwane["pozycje"][0]["cena_netto"] == "1000,00"
     assert all(isinstance(wartosc, (str, bool, type(None))) for p in nazwane["pozycje"] for wartosc in p.values())
+
+def test_data_sprzedazy_wysylana_jest_ta_widoczna_w_polu(qtbot, kreator_dowolny_watek):
+    """Pole daty sprzedaży nieruszane, zmieniona tylko data wystawienia: serwer dostaje datę z pola. Pusty napis
+    serwer zamienia na datę wystawienia, więc okno pokazywałoby inną datę, niż wyśle."""
+    dialog, _watek = kreator_dowolny_watek
+    widoczna = dialog._data_sprzedazy.date().toString("yyyy-MM-dd")
+    dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
+
+    assert dialog._pola_naglowka()["data_sprzedazy"] == widoczna
+
+def _nierozstrzygniety() -> WynikNierozstrzygniety:
+    return WynikNierozstrzygniety("odpowiedź nie dotarła", command_id="test-polecenie", podmiot="test", nazwa="test")
+
+def test_zamkniecie_przy_nieznanym_losie_faktury_pyta_z_domyslnym_nie(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Po `WynikNierozstrzygniety` Esc nie zamyka kreatora bez pytania: bez tego kreatora nie ma jak sprawdzić stanu
+    polecenia, więc domyślną odpowiedzią jest Nie. Stan ustawiamy wprost, bo zapis zdalny nie jest tu potrzebny."""
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
+    pytania: list[dict[str, object]] = []
+
+    def _pytanie(parent, tytul, tekst, **kwargs):
+        pytania.append({"tytul": tytul, "tekst": tekst, **kwargs})
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(kreator_modul.QMessageBox, "question", _pytanie)
+
+    with qtbot.assertNotEmitted(dialog.finished):
+        dialog.reject()
+
+    (pytanie,) = pytania
+    assert pytanie["defaultButton"] == QMessageBox.StandardButton.No
+    assert "nie da się sprawdzić stanu tego polecenia" in pytanie["tekst"]
+    assert dialog._przycisk_sprawdz_stan.isHidden() is False
+
+def test_potwierdzone_zamkniecie_przy_nieznanym_losie_faktury_zamyka_kreator(
+    qtbot, kreator_dowolny_watek, monkeypatch
+):
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
+    monkeypatch.setattr(
+        kreator_modul.QMessageBox,
+        "question",
+        lambda parent, tytul, tekst, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+
+    with qtbot.waitSignal(dialog.finished, timeout=5000):
+        dialog.reject()
+
+    assert dialog.result() == QDialog.DialogCode.Rejected
+
+@pytest.mark.parametrize(
+    "potwierdz_wystawienie",
+    [
+        lambda dialog: dialog._pokaz_wystawienie_z_dziennika(SimpleNamespace(dane_po="{}")),
+        lambda dialog: dialog._blad_odczytu_wystawienia(kreator_modul._POL_WPIS_WYSTAWIENIA, ValueError("odczyt")),
+    ],
+    ids=["wpis_bez_numeru", "blad_odczytu_numeru"],
+)
+def test_faktura_wystawiona_po_nierozstrzygnietym_nie_pyta_przy_zamknieciu(
+    qtbot, kreator_dowolny_watek, monkeypatch, potwierdz_wystawienie
+):
+    """Serwer potwierdził wystawienie, więc los faktury jest znany: stan nierozstrzygnięty znika i zamknięcie
+    nie pyta o los faktury, bo pytanie przeczyłoby komunikatowi na formularzu."""
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
+    pytania: list[object] = []
+    monkeypatch.setattr(
+        kreator_modul.QMessageBox,
+        "question",
+        lambda *a, **k: pytania.append(a) or QMessageBox.StandardButton.No,
+    )
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=5000):
+        potwierdz_wystawienie(dialog)
+    dialog.reject()
+
+    assert pytania == []
+    assert dialog.result() == QDialog.DialogCode.Rejected
 
 def test_pozycja_odrzucona_przez_kontrole_okna_nie_wychodzi_do_serwera(
     qtbot, kreator, zapadka_okien_bledu

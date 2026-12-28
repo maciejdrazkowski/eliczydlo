@@ -24,7 +24,6 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -37,6 +36,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.zus import PlikDraKedu, PlikDraRcaKedu
 
@@ -87,7 +87,7 @@ class PanelDraKedu(QGroupBox):
             "VIII.02: liczba stanowisk w szczególnych warunkach. Wymagana, gdy są pracownicy z FEP; pusta, gdy nie ma."
         )
 
-        uklad_akcji = QHBoxLayout()
+        uklad_akcji = RzadZawijany()
         uklad_akcji.addWidget(QLabel("Miesiąc (RRRR-MM):"))
         uklad_akcji.addWidget(self._pole_okres)
         uklad_akcji.addWidget(QLabel("Stanowiska FEP (VIII.02):"))
@@ -134,8 +134,7 @@ class PanelDraKedu(QGroupBox):
         self._wynik_odnotowania.setWordWrap(True)
 
         self._pasek_odnotowania = QWidget()
-        uklad_odnotowania = QHBoxLayout(self._pasek_odnotowania)
-        uklad_odnotowania.setContentsMargins(0, 0, 0, 0)
+        uklad_odnotowania = RzadZawijany(self._pasek_odnotowania)
         uklad_odnotowania.addWidget(QLabel("Złożono:"))
         uklad_odnotowania.addWidget(self._pole_zlozono)
         uklad_odnotowania.addWidget(self._pole_identyfikator)

@@ -31,8 +31,9 @@ wchodzi w `operacja`, tak jak `nierozliczone_pozycje` wyżej.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import date
@@ -45,7 +46,8 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import aktywna as transakcja_aktywna
+from eliczydlo.core.transakcja import po_wycofaniu, po_zatwierdzeniu, transakcja
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy as WierszDoPoprawy
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -61,6 +63,9 @@ if TYPE_CHECKING:
         ZaplataBezDatyZlecenia,
     )
     from eliczydlo.bank.model import WyciagBankowy
+
+
+_LOG = logging.getLogger(__name__)
 
 
 def _lata_w_wyciagach(conn: sqlite3.Connection) -> list[int]:
@@ -91,8 +96,79 @@ class WynikImportu:
     pominiete_duplikaty: int
     liczba_pozycji: int
     eksport: list[Path]
-    # Błąd eksportu po udanym imporcie: wyciąg jest w bazie, więc nie jest to wyjątek (patrz `_wynik_po_imporcie`).
+    # Błąd eksportu po udanym zapisie: zapis jest w bazie, więc nie jest to wyjątek (patrz `_eksportuj_po_zapisie`).
     ostrzezenie_eksportu: str | None = None
+    # Pozycje bez salda, które wyglądają jak wiersz z drugiego źródła (CSV albo MT940): program je importuje.
+    mozliwe_duplikaty: int = 0
+
+
+PREFIKS_BLEDU_EKSPORTU = "Zapis jest w bazie, ale "
+
+
+def czy_blad_eksportu(zdanie: str) -> bool:
+    """Czy ostrzeżenie dotyczy pliku, który nie powstał po zapisie (a nie reguły rozstrzygnięcia). Okno rozdziela je po tym."""
+    return zdanie.startswith(PREFIKS_BLEDU_EKSPORTU)
+
+
+def _eksport_po_zapisie_plikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...], *, wyciagi: bool
+) -> tuple[list[Path], list[str]]:
+    """Każdy plik eksportu ma własną próbę: zablokowany `wyciagi-RRRR.csv` w arkuszu nie zatrzymuje `kpir-RRRR.csv`
+    i odwrotnie. Zwraca pliki, które powstały, i zdania o tych, które nie powstały."""
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+
+    pliki: list[Path] = []
+    ostrzezenia: list[str] = []
+    if wyciagi:
+        try:
+            pliki += eksportuj_wyciagi(cfg, conn)
+        except Exception as blad:  # noqa: BLE001 — zapis jest w bazie, błąd pliku idzie do ostrzeżenia
+            ostrzezenia.append(
+                f"{PREFIKS_BLEDU_EKSPORTU}plik wyciągów nie powstał: {blad}. Uruchom `bank eksportuj`, gdy problem zniknie."
+            )
+    for rok in lata_kpir:
+        try:
+            pliki += eksportuj_po_zmianie(cfg, conn, rok)
+        except Exception as blad:  # noqa: BLE001 — jak wyżej, dla każdego roku osobno
+            ostrzezenia.append(
+                f"{PREFIKS_BLEDU_EKSPORTU}plik KPiR za {rok} nie powstał: {blad}. "
+                f"Uruchom `kpir eksportuj ksiega --rok {rok}`, gdy problem zniknie."
+            )
+    return pliki, ostrzezenia
+
+
+def eksportuj_po_zapisie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...] = (), *, wyciagi: bool = True
+) -> tuple[list[Path], str | None]:
+    """Regeneruje pliki eksportu po zapisie: wyciągi (gdy zapis je zmienia) i lata KPiR, których dotyczy zapis.
+
+    W bloku transakcji pliki idą dopiero po commicie bloku zewnętrznego (`core.transakcja`), więc nie zostają po
+    cofnięciu zapisu; wołający w takim bloku nie dostaje zdania, bo commit jest po jego stronie, a zdanie idzie do logu.
+    Poza blokiem idzie od razu. Błąd pliku nie cofa zapisu, który już jest w bazie, i nie leci wyjątkiem: wraca jako
+    ostrzeżenie."""
+    if transakcja_aktywna(conn):
+
+        def _po_commicie() -> None:
+            _pliki, ostrzezenia = _eksport_po_zapisie_plikow(cfg, conn, lata_kpir, wyciagi=wyciagi)
+            for zdanie in ostrzezenia:
+                _LOG.warning("%s", zdanie)
+
+        po_zatwierdzeniu(conn, _po_commicie)
+        return [], None
+    pliki, ostrzezenia = _eksport_po_zapisie_plikow(cfg, conn, lata_kpir, wyciagi=wyciagi)
+    return pliki, " ".join(ostrzezenia) or None
+
+
+def _z_kopii(conn: sqlite3.Connection, kopia: Path, importuj: Callable[[], WynikImportu]) -> WynikImportu:
+    """Import z kopią oryginału wyciągu z uploadu (na serwerze to jedyna kopia). Kopia zostaje tylko razem z importem:
+    po wycofaniu transakcji zewnętrznej (`po_wycofaniu`) albo po nieudanym imporcie znika, żeby na dysku nie został
+    wyciąg, którego nie ma w bazie."""
+    po_wycofaniu(conn, lambda _awaria: kopia.unlink(missing_ok=True))
+    try:
+        return importuj()
+    except BaseException:
+        kopia.unlink(missing_ok=True)
+        raise
 
 
 def _wynik_po_imporcie(
@@ -102,28 +178,16 @@ def _wynik_po_imporcie(
     zaimportowane: tuple[int, ...],
     pominiete_duplikaty: int,
     liczba_pozycji: int,
+    mozliwe_duplikaty: int,
 ) -> WynikImportu:
-    """Eksport wyciągów idzie PO commicie importu: pliku nie cofa razem z bazą (`core.transakcja`).
-    Jego błąd nie cofa importu i nie leci jako wyjątek. Wyciąg jest już w bazie, a wyjątek skąsowałby
-    kopię oryginału w adapterze, więc błąd wraca jako ostrzeżenie w wyniku udanego importu."""
-    try:
-        eksport = eksportuj_wyciagi(cfg, conn)
-    except Exception as blad:  # noqa: BLE001 — import jest zatwierdzony, błąd eksportu idzie do ostrzeżenia
-        return WynikImportu(
-            zaimportowane=zaimportowane,
-            pominiete_duplikaty=pominiete_duplikaty,
-            liczba_pozycji=liczba_pozycji,
-            eksport=[],
-            ostrzezenie_eksportu=(
-                f"wyciąg jest w bazie, ale pliki eksportu wyciągów nie powstały: {blad}. "
-                "Uruchom `bank eksportuj`, gdy problem zniknie."
-            ),
-        )
+    eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
     return WynikImportu(
         zaimportowane=zaimportowane,
         pominiete_duplikaty=pominiete_duplikaty,
         liczba_pozycji=liczba_pozycji,
         eksport=eksport,
+        ostrzezenie_eksportu=ostrzezenie,
+        mozliwe_duplikaty=mozliwe_duplikaty,
     )
 
 
@@ -147,6 +211,21 @@ def sprawdz_walute_wyciagu(conn: sqlite3.Connection, wyciag: "WyciagBankowy") ->
 
 
 def importuj_mt940_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka_pliku: Path,
+    *,
+    kontekst: Kontekst,
+    kopia: bool = False,
+) -> WynikImportu:
+    """Import MT940 z regeneracją eksportu. `kopia=True`: plik to kopia z uploadu (strona, okno zdalne), którą
+    import sprząta po nieudanym imporcie albo po wycofaniu transakcji zewnętrznej (`_z_kopii`)."""
+    if not kopia:
+        return _importuj_mt940(cfg, conn, sciezka_pliku, kontekst=kontekst)
+    return _z_kopii(conn, sciezka_pliku, lambda: _importuj_mt940(cfg, conn, sciezka_pliku, kontekst=kontekst))
+
+
+def _importuj_mt940(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     sciezka_pliku: Path,
@@ -184,10 +263,30 @@ def importuj_mt940_i_eksportuj(
         zaimportowane=raport.zaimportowane,
         pominiete_duplikaty=raport.pominiete_duplikaty,
         liczba_pozycji=raport.liczba_pozycji,
+        mozliwe_duplikaty=raport.mozliwe_duplikaty,
     )
 
 
 def importuj_csv_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka_pliku: Path,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+    kopia: bool = False,
+) -> WynikImportu:
+    """Import CSV z regeneracją eksportu; `kopia` jak w `importuj_mt940_i_eksportuj`."""
+    if not kopia:
+        return _importuj_csv(cfg, conn, sciezka_pliku, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
+    return _z_kopii(
+        conn,
+        sciezka_pliku,
+        lambda: _importuj_csv(cfg, conn, sciezka_pliku, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny),
+    )
+
+
+def _importuj_csv(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     sciezka_pliku: Path,
@@ -219,6 +318,7 @@ def importuj_csv_i_eksportuj(
         zaimportowane=raport.zaimportowane,
         pominiete_duplikaty=raport.pominiete_duplikaty,
         liczba_pozycji=raport.liczba_pozycji,
+        mozliwe_duplikaty=raport.mozliwe_duplikaty,
     )
 
 
@@ -267,23 +367,34 @@ def dopasuj_i_eksportuj(
 
     with operacja(conn, kontekst):
         raport = bank_dopasowanie.dopasuj_wszystkie(conn, roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir")
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikDopasowania(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
-            eksport=eksportuj_wyciagi(cfg, conn),
-            ostrzezenia=raport.ostrzezenia,
+            eksport=eksport,
+            ostrzezenia=(*raport.ostrzezenia, *_dopisz(ostrzezenie)),
         )
 
 
-def _eksport_po_zmianie_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int) -> list[Path]:
+def _dopisz(ostrzezenie: str | None) -> tuple[str, ...]:
+    return (ostrzezenie,) if ostrzezenie else ()
+
+
+def zdanie_o_mozliwych_duplikatach(liczba: int) -> str:
+    """Zdanie dla CLI, okna i strony: pozycje zaimportowane mimo wiersza z drugiego źródła o tej samej dacie, rachunku
+    i kwocie, którego saldo nie zgadza się albo go brak."""
+    return (
+        f"{liczba} pozycji ma w bazie wiersz z drugiego źródła o tej samej dacie, rachunku i kwocie, "
+        "ale bez zgodnego salda. Zaimportowano je jako nowe operacje; sprawdź, czy to nie ten sam przelew z CSV i MT940."
+    )
+
+
+def _eksport_po_zmianie_pozycji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int
+) -> tuple[list[Path], str | None]:
     """Eksport po zapisie przypisania pozycji: wyciągi, a przy różnicy kursowej (art. 24c) też rok wpisu KPiR,
     żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie. Wspólne dla rozstrzygnięcia i uzupełnienia różnicy."""
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
-
-    eksport = eksportuj_wyciagi(cfg, conn)
-    for rok in _lata_roznicy_kursowej(conn, pozycja_id):
-        eksport += eksportuj_po_zmianie(cfg, conn, rok)
-    return eksport
+    return eksportuj_po_zapisie(cfg, conn, tuple(_lata_roznicy_kursowej(conn, pozycja_id)))
 
 
 @dataclass(frozen=True)
@@ -349,54 +460,67 @@ def zatwierdz_dopasowanie(
             if typ == "zakup"
             else ""
         )
+        eksport, ostrzezenie = _eksport_po_zmianie_pozycji(cfg, conn, pozycja_id)
         return WynikRozstrzygniecia(
-            eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi=uwagi, ostrzezenia=list(ostrzezenia)
+            eksport=eksport, uwagi=uwagi, ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)]
         )
 
 
 def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[int]:
-    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (rok daty płatności)."""
+    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (`_rok_roznicy`)."""
     return sorted(
         {
-            int(r[0][:4])
-            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+            _rok_roznicy(conn, data_platnosci, wpis_id)
+            for data_platnosci, wpis_id in conn.execute(
+                "SELECT data_platnosci, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+            ).fetchall()
         }
     )
 
 
-def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
+def _rok_roznicy(conn: sqlite3.Connection, data_platnosci: str, wpis_id: int | None) -> int:
+    """Rok eksportu KPiR dla wiersza różnicy kursowej: rok jego wpisu, a bez wpisu rok zapłaty. Wpis zapłaty przed
+    fakturą idzie w roku faktury (`kpir.roznice_kursowe._data_wpisu`), więc sam rok zapłaty bywa inny."""
+    if wpis_id is None:
+        return int(data_platnosci[:4])
+    return int(conn.execute("SELECT rok FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0])
+
+
+def cofnij_przypisanie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
     """Cofa przypisanie pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona): ta sama funkcja.
     Zmienia kolumny eksportowane do CSV (`faktura_*_id`, `pewnosc_dopasowania`), więc wyciągi się regenerują.
     Storno różnicy kursowej idzie w miesiącu pierwotnego wpisu (art. 22 ust. 7c PIT), więc zmienia KPiR i
     `kpir-RRRR.csv` roku płatności, a przy zamkniętym miesiącu cofnięcie odmawia.
     Odmowy i zasady: `bank.dopasowanie.cofnij_przypisanie`."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         # Wiersz różnicy znika przy cofnięciu, więc jego rok czyta się przed nim.
         lata = _lata_roznicy_kursowej(conn, pozycja_id)
         bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
-        eksport = eksportuj_wyciagi(cfg, conn)
-        for rok in lata:
-            eksport += eksportuj_po_zmianie(cfg, conn, rok)
-        return eksport
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, tuple(lata))
+        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
 def rozdziel_wplate(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     pozycja_id: int,
     *,
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
-    i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
+    i strona wołają tę samą funkcję. Przydziały są w `wyciagi-{rok}.csv` (kolumna `przydzialy`), więc plik się regeneruje."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
         bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
 def ustaw_date_zlecenia(
@@ -409,7 +533,8 @@ def ustaw_date_zlecenia(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
-        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="", ostrzezenia=[])
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
 def ustaw_znacznik_mpp(
@@ -429,7 +554,8 @@ def ustaw_znacznik_mpp(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp, faktura_id=faktura_id)
-        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="", ostrzezenia=[])
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
 def pary_bez_roznicy_kursowej(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple["ParaBezRoznicyKursowej", ...]:
@@ -501,12 +627,14 @@ def uzupelnij_roznice_kursowa(
             # Ta sama bramka końca działalności co przy ręcznym rozstrzygnięciu.
             bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
         )
+        eksport, ostrzezenie = _eksport_po_zmianie_pozycji(cfg, conn, pozycja_id)
         return WynikRozstrzygniecia(
-            eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=list(ostrzezenia)
+            eksport=eksport, uwagi="", ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)]
         )
 
 
 def rozdziel_zaplate_zakupu(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     pozycja_id: int,
     *,
@@ -514,25 +642,33 @@ def rozdziel_zaplate_zakupu(
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
     Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję.
     `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`).
-    `zgoda_na_nadplate` pozwala przypisać przydział większy niż reszta faktury; raport rozrachunków pokaże kwotę do zwrotu."""
+    `zgoda_na_nadplate` pozwala przypisać przydział większy niż reszta faktury; raport rozrachunków pokaże kwotę do zwrotu.
+    Ostrzeżenia dotyczą zapłat RR, które przelew pokrywa bez zapisu w rejestrze VAT (`bank.dopasowanie`)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_zaplate_zakupu(
+        ostrzezenia = bank_dopasowanie.rozdziel_zaplate_zakupu(
             conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp, zgoda_na_nadplate=zgoda_na_nadplate
         )
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)])
 
 
-def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
-    """Cofa rozdział wydatku na faktury zakupu i oddaje pozycję do przejrzenia (C001#9). Te same klienty co wyżej."""
+def cofnij_rozdzial_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Cofa rozdział wydatku na faktury zakupu i oddaje pozycję do przejrzenia (C001#9). Te same klienty co wyżej.
+    Przydziały są w `wyciagi-{rok}.csv`, więc plik się regeneruje."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
         bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -576,6 +712,14 @@ class WynikPoprawyRoznicy:
     ostrzezenia: tuple[str, ...] = ()  # zapłata za środek przed przyjęciem: kwota do doliczenia do ceny nabycia
 
 
+def _rok_wiersza_roznicy(conn: sqlite3.Connection, roznica_id: int) -> int | None:
+    """Rok eksportu wpisu wiersza różnicy (`_rok_roznicy`); `None`, gdy wiersza nie ma."""
+    wiersz = conn.execute(
+        "SELECT data_platnosci, kpir_wpis_id FROM roznica_kursowa WHERE id = ?", (roznica_id,)
+    ).fetchone()
+    return None if wiersz is None else _rok_roznicy(conn, wiersz[0], wiersz[1])
+
+
 def popraw_kwote_roznicy(
     cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst
 ) -> WynikPoprawyRoznicy:
@@ -584,9 +728,11 @@ def popraw_kwote_roznicy(
     Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
     from eliczydlo.uslugi import kpir as uslugi_kpir
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
+        # Rok starego wpisu bierze się przed poprawką: po niej wiersz wskazuje już nowy wpis (albo żaden), a storno
+        # idzie w roku starego wpisu. Eksportuje się oba lata, także gdy nowej różnicy nie ma.
+        stary_rok = _rok_wiersza_roznicy(conn, roznica_id)
         ostrzezenia = roznice_kursowe.popraw_kwote_waluty(
             conn,
             roznica_id=roznica_id,
@@ -596,10 +742,10 @@ def popraw_kwote_roznicy(
         )
         if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
-        rok = int(
-            conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
-        )
-        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok), ostrzezenia=ostrzezenia)
+        lata = sorted({rok for rok in (stary_rok, _rok_wiersza_roznicy(conn, roznica_id)) if rok is not None})
+        # Poprawka zmienia tylko KPiR (wiersz różnicy i jej storno), więc wyciągi zostają jak są.
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, tuple(lata), wyciagi=False)
+        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksport, ostrzezenia=(*ostrzezenia, *_dopisz(ostrzezenie)))
 
 
 def dodaj_rachunek(

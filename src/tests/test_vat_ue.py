@@ -594,6 +594,64 @@ def test_polecenia_vat_ue_posrednik_nie_ma_w_cli():
     assert blad.value.code == 2
 
 
+def _co_w_bazie(conn) -> list[tuple[str, str, int]]:
+    """Pozycje CO w złożonej informacji VAT-UE: kraj, numer VAT UE i flaga."""
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT p.kraj, p.nr_vat, p.flaga FROM vat_ue_informacja_pozycja AS p "
+            "JOIN vat_ue_informacja AS i ON i.id = p.informacja_id "
+            "WHERE i.rodzaj = 'VAT-UE' AND p.grupa = 'CO' ORDER BY p.nr_vat"
+        ).fetchall()
+    ]
+
+
+def _dziennik_call_off(conn) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'"
+    ).fetchone()[0]
+
+
+def test_cli_odnotuj_call_off_pokazuje_liste_i_zapisuje_tylko_z_aktualnym_kodem(cfg_i_baza, capsys):
+    # Wrzesień złożony jako VAT-UE, potem wysyłka do DE987654321. Bez --potwierdzam CLI pokazuje listę i kod, nic nie
+    # zapisuje. Stary kod po zmianie rejestru odmawia. Aktualny kod zapisuje pozycję CO i dziennik. Sprawdzane są wiersze
+    # w bazie, nie tylko tekst wyjścia.
+    from eliczydlo.__main__ import main
+
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+    conn.commit()
+    argumenty = ["--config", str(_zapisz_config(cfg.katalog_glowny)), "vat-ue", "odnotuj-call-off", "--okres", _OKRES]
+
+    assert main(argumenty) == 0
+    wydruk = capsys.readouterr().out
+    assert "DE 987654321 (wysyłka): doszła" in wydruk
+    stary_kod = wydruk.split("Kod listy: ")[1].split()[0]
+    assert _co_w_bazie(conn) == []
+    assert _dziennik_call_off(conn) == 0
+
+    # Po pokazaniu listy wysyłka do drugiego nabywcy zmienia rejestr: stary kod nie odnotowuje już tej listy.
+    _wysylka_call_off(cfg, conn, data="2026-09-25", nr="111222333")
+    conn.commit()
+    assert main(argumenty + ["--potwierdzam", stary_kod]) == 1
+    assert "zmieniły się od listy" in capsys.readouterr().out
+    assert _co_w_bazie(conn) == []
+    assert _dziennik_call_off(conn) == 0
+
+    assert main(argumenty) == 0
+    wydruk = capsys.readouterr().out
+    assert wydruk.index("DE 111222333 (wysyłka): doszła") < wydruk.index("DE 987654321 (wysyłka): doszła")
+    aktualny_kod = wydruk.split("Kod listy: ")[1].split()[0]
+    assert aktualny_kod != stary_kod
+
+    assert main(argumenty + ["--potwierdzam", aktualny_kod]) == 0
+    wydruk = capsys.readouterr().out
+    assert "Zmienione pozycje: 2." in wydruk
+    assert _co_w_bazie(conn) == [("DE", "111222333", 1), ("DE", "987654321", 1)]
+    assert _dziennik_call_off(conn) == 1
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
 # --- terminarz i skrzynka ---
 
 
@@ -831,14 +889,14 @@ def test_skrzynka_pokazuje_vat_uek_gdy_zlozona_informacja_przestala_sie_zgadzac(
     assert pozycja.tytul.startswith("VAT-UEK za 2026-09")
 
 
-def _wysylka_call_off(cfg, conn, *, data: str) -> None:
-    """Wysyłka do magazynu (art. 13h) do nabywcy DE987654321, z ewidencją jak w rejestrze call-off."""
+def _wysylka_call_off(cfg, conn, *, data: str, nr: str = "987654321") -> None:
+    """Wysyłka do magazynu (art. 13h) do nabywcy DE `nr` (domyślnie DE987654321), z ewidencją jak w rejestrze call-off."""
     uslugi_rejestr_vat.zapisz_call_off(
         cfg,
         conn,
         kontekst=kontekst_testowy(),
         nazwa_nabywcy="Muster GmbH",
-        nr_vat_nabywcy="DE987654321",
+        nr_vat_nabywcy=f"DE{nr}",
         nr_vat_wlasny="DE123456789",
         data_wysylki=data,
         data_wprowadzenia=data,
@@ -881,6 +939,171 @@ def test_zlozona_pozycja_call_off_z_liczba_wieksza_niz_1_nie_daje_falszywej_kore
     conn.commit()
 
     assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
+def _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, *, z_wdt: bool) -> None:
+    """Wrzesień złożony jako VAT-UE, potem wysyłka call-off do DE987654321 i (jeśli `z_wdt`) dostawa WDT DE 250,00 zł.
+    Ręcznie: WDT DE 123456789 zwykła to 1000,00 + 2500,40 = 3500,40 zł -> 3500 zł w VAT-UE, a po dostawie 3750,40 zł -> 3750 zł."""
+    oznacz_profil_vat(conn)
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+    if z_wdt:
+        _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "250.00"),))
+    _wysylka_call_off(cfg, conn, data="2026-09-20")
+
+
+def _kod(conn, okres: str = _OKRES) -> str:
+    """Kod listy call-off, jaki widzi człowiek w odmowie, w ostrzeżeniu i na stronie."""
+    return uslugi_vat_ue.lista_call_off(conn, okres).kod
+
+
+def test_korekta_vat_uek_z_inna_zmiana_pomija_call_off_z_ostrzezeniem(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    assert wynik.zmiany == ((("WDT", "DE", "123456789", 1), 3500, 3750),)
+    root = etree.fromstring(wynik.sciezka_xml.read_bytes())
+    assert len(_grupy(root, _TNS_VAT_UEK, "Grupa1")) == 1
+    assert _grupy(root, _TNS_VAT_UEK, "Grupa4") == []
+    assert any(
+        "DE 987654321 (wysyłka): doszła" in o and f"--potwierdzam {_kod(conn)}" in o for o in wynik.ostrzezenia
+    )
+
+
+def test_sama_zmiana_call_off_nie_daje_pliku_vat_uek(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "vat_ue.call_off_korekta"
+    assert "DE 987654321 (wysyłka): doszła" in str(blad.value)
+    assert f"--potwierdzam {_kod(conn)}" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM vat_ue_informacja WHERE okres = ?", (_OKRES,)).fetchone()[0] == 1
+
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    lista = uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=_kod(conn), kontekst=kontekst_testowy())
+    assert lista.opisy() == ("DE 987654321 (wysyłka): doszła",)
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    with pytest.raises(VatUeError) as ponownie:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=lista.kod, kontekst=kontekst_testowy())
+    assert ponownie.value.kod == "vat_ue.brak_zmian"
+
+
+def test_lista_call_off_pokazuje_doszla_i_zniknela(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+    zlozona_id = conn.execute("SELECT id FROM vat_ue_informacja WHERE okres = ?", (_OKRES,)).fetchone()[0]
+    # Pozycja w złożonej informacji, której rejestr już nie zna: na liście zniknęła.
+    conn.execute(
+        "INSERT INTO vat_ue_informacja_pozycja (informacja_id, grupa, kraj, nr_vat, flaga, kwota) "
+        "VALUES (?, 'CO', 'FR', '555666777', 1, 1)",
+        (zlozona_id,),
+    )
+    conn.commit()
+
+    lista = uslugi_vat_ue.lista_call_off(conn, _OKRES)
+    assert lista.opisy() == ("DE 987654321 (wysyłka): doszła", "FR 555666777 (wysyłka): zniknęła")
+
+
+def test_odnotowanie_ze_starym_kodem_odmawia_i_nic_nie_zmienia(cfg_i_baza):
+    # Lista pokazana, potem nowa wysyłka do innego nabywcy. Kod pokazanej listy nie może odnotować listy, która jest teraz.
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+    pokazana = uslugi_vat_ue.lista_call_off(conn, _OKRES)
+    assert pokazana.opisy() == ("DE 987654321 (wysyłka): doszła",)
+
+    _wysylka_call_off(cfg, conn, data="2026-09-25", nr="111222333")
+    wiersze_przed = conn.execute("SELECT count(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'").fetchone()[0]
+    dziennik_przed = conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'"
+    ).fetchone()[0]
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=pokazana.kod, kontekst=kontekst_testowy())
+    assert blad.value.kod == "vat_ue.lista_zmieniona"
+    assert "DE 111222333 (wysyłka): doszła" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'").fetchone()[0] == wiersze_przed
+    assert (
+        conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'").fetchone()[0]
+        == dziennik_przed
+    )
+
+    nowa = uslugi_vat_ue.lista_call_off(conn, _OKRES)
+    assert nowa.kod != pokazana.kod
+    assert nowa.opisy() == ("DE 111222333 (wysyłka): doszła", "DE 987654321 (wysyłka): doszła")
+    odnotowana = uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=nowa.kod, kontekst=kontekst_testowy())
+    assert odnotowana.opisy() == nowa.opisy()
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
+def test_call_off_odnotowana_przed_vat_uek_zamyka_korekte(cfg_i_baza):
+    # Kolejność pierwsza: CO odnotowane, zanim złożono VAT-UEK. Po odnotowaniu CO WDT nadal różni się od
+    # złożonej VAT-UE, więc korekta jest do złożenia; po złożeniu VAT-UEK nie ma już nic do korekty.
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    lista = uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=_kod(conn), kontekst=kontekst_testowy())
+    assert lista.opisy() == ("DE 987654321 (wysyłka): doszła",)
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-12")
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
+def test_call_off_odnotowana_po_vat_uek_zostaje_korekta_do_zlozenia(cfg_i_baza):
+    # Kolejność druga: VAT-UEK złożona bez CO, więc skrzynka pokazuje korektę CO. Po odnotowaniu CO korekta znika.
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-12")
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+    lista = uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=_kod(conn), kontekst=kontekst_testowy())
+    assert lista.opisy() == ("DE 987654321 (wysyłka): doszła",)
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
+def test_odnotowanie_wyrownuje_co_w_wczesniejszej_zlozonej_a_odrzucona_vat_uek_nie_wraca(cfg_i_baza):
+    # VAT-UE złożona bez CO, potem VAT-UEK mieszana (WDT i wysyłka), też złożona. Odnotowanie CO wyrównuje CO
+    # w obu złożonych informacjach. Po odrzuceniu VAT-UEK BYŁO wraca do VAT-UE i porównanie CO nic nie pokazuje.
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    zlozenie_uek = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-12"
+    )
+
+    uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod=_kod(conn), kontekst=kontekst_testowy())
+    co_w_vat_ue = conn.execute(
+        "SELECT p.kraj, p.nr_vat FROM vat_ue_informacja_pozycja AS p "
+        "JOIN vat_ue_informacja AS i ON i.id = p.informacja_id WHERE i.rodzaj = 'VAT-UE' AND p.grupa = 'CO'"
+    ).fetchall()
+    assert [tuple(w) for w in co_w_vat_ue] == [("DE", "987654321")]
+
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=zlozenie_uek, status="odrzucone")
+    assert uslugi_vat_ue.lista_call_off(conn, _OKRES).pozycje == ()
+
+
+def test_odnotowanie_bez_kodu_i_bez_zlozonej_odmawia(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(VatUeError) as bez_zlozonej:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod="x", kontekst=kontekst_testowy())
+    assert bez_zlozonej.value.kod == "vat_ue.brak_zlozonej"
+
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+    with pytest.raises(VatUeError) as bez_kodu:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, kod="", kontekst=kontekst_testowy())
+    assert bez_kodu.value.kod == "vat_ue.brak_potwierdzenia"
+    assert conn.execute("SELECT count(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'").fetchone()[0] == 0
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
 
 
 def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza, monkeypatch):

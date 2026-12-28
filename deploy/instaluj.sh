@@ -313,6 +313,11 @@ unity() {
 	if [ -f "$CONFIG" ]; then
 		nip="$(nip_z_configu "$CONFIG")" || blad "nie odczytałem NIP-u podmiotu z $CONFIG (wyżej)"
 	fi
+	# Zapis danych firmy z okna i strony zmienia config.toml, więc grupa eliczydlo musi mieć prawo zapisu.
+	# Prawa zostają jak są: skrypt tylko mówi, co poprawić.
+	if [ -f "$CONFIG" ] && [ "$(stat -c %A "$CONFIG" | cut -c6)" != "w" ]; then
+		printf 'UWAGA: grupa nie może zapisać %s, a zapis danych firmy go wymaga. Popraw: chmod g+w %s\n' "$CONFIG" "$CONFIG" >&2
+	fi
 	for u in "$repo"/deploy/systemd/*; do
 		nazwa="$(basename "$u")"
 		case "$nazwa" in

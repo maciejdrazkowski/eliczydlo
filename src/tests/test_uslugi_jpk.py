@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import db
+from eliczydlo.core import dziennik
 from eliczydlo.core.config import JPK_BRAMKA_ADRESY, Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
@@ -30,6 +31,7 @@ from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -38,6 +40,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
@@ -50,6 +53,7 @@ def _cfg(
     *,
     forma_prawna: str | None = "jdg",
     status_vat: str | None = None,
+    data_rozpoczecia: date = date(2026, 7, 14),
 ) -> Konfiguracja:
     """`forma_prawna="jdg"` domyślnie, bo nowy kontrakt bramki pyta o formę
     przy KAŻDEJ wysyłce (`sprawdz_tryb_autoryzacji`); `None` buduje config
@@ -76,7 +80,7 @@ def _cfg(
             # `waliduj_gotowosc_wysylki` (V-9) czyta `cfg.data_rozpoczecia`
             # przez `stan_miesiaca` — bez tego klucza KAŻDA wysyłka w tym
             # pliku kończyłaby się `KeyError`, nie tylko testy V-9.
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": status_vat or "niezarejestrowany"},
+            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia, "status_vat": status_vat or "niezarejestrowany"},
             "jpk": {
                 "kwota_przychodu_2024": "50000.00",
                 "srodowisko_domyslne": "test",
@@ -660,6 +664,47 @@ def test_v7m_odmawia_przy_odrzuconej_offline_w_obiegu_i_nazywa_ja(tmp_path, conn
     assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
     assert "FV/2026/22" in str(info.value)
     assert "offline, odrzucone przy dosyłce" in str(info.value)
+
+
+def test_v7m_przechodzi_po_zamknieciu_szkicu_offline_bez_proby(tmp_path, conn, kontekst):
+    """Szkic `robocza` offline, który nigdy nie wyszedł do KSeF, zamknięty bez próby wysyłki trafia na listę odrzuconych,
+    ale nie był w obiegu: nie ma ujęcia do zdjęcia, więc bramka nie odmawia i JPK za sierpień powstaje."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    szkic_id = _wstaw_fakture(
+        conn, numer="FV/2026/23", nr_w_roku=23, status="robocza", tryb="offline", offline_przypadek="awaria",
+    )
+    ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, uzasadnienie="nabywca się pomylił", potwierdzono=True,
+    )
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()[0] == "odrzucona"
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_v7m_odmawia_przy_offline_odrzuconej_po_probie_zamknietej_w_dzienniku(tmp_path, conn, kontekst):
+    """Offline odrzucona faktura, której zamknięcie ma wpis `faktura_szkic_zamkniety` z próbą (`proba_id`), była w obiegu:
+    bramka nadal odmawia. Wyjątek dotyczy tylko zamknięcia bez próby."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    faktura_id = _faktura_odrzucona(conn, numer="FV/2026/24", nr_w_roku=24, tryb="offline", offline_przypadek="awaria")
+    dziennik.zapisz(
+        conn, "faktura_szkic_zamkniety", "faktura_sprzedazy",
+        dane_przed={"status": "robocza", "proby": [7]},
+        dane_po={"status": "odrzucona", "faktura_id": faktura_id, "numer": "FV/2026/24", "proba_id": 7,
+                 "proby": [7], "srodowisko": "test", "sposob": "reczny", "powod": "test", "uzasadnienie": "test"},
+        encja_id=faktura_id,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/24" in str(info.value)
 
 
 def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):
@@ -1463,7 +1508,7 @@ def test_potwierdzenie_v7k_niesie_zwrot_z_zapisanej_deklaracji(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10"),
         prawo_do_odliczenia="pelne",
     )
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, zwrot_termin="rozliczeniowy-25")
 
     dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst)
@@ -1484,7 +1529,7 @@ def test_v7k_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 12, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     f2 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "2000.00", "460.00"),)
@@ -1524,7 +1569,7 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
         miesiac="2026-08",
         odliczenie="pelne",
     )
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(
         cfg, conn, "2026-08", kontekst=kontekst, zwrot_termin="rozliczeniowy-25"
     )
@@ -1957,7 +2002,7 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="50000.00", vat="11500.00", data="2026-10-10"),
         prawo_do_odliczenia="pelne",
     )
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -3290,7 +3335,7 @@ def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontek
     )
     conn.commit()
     # Brak deklaracji za wrzesień w programie: P_39 za październik to wpis z deklaracji złożonej poza programem.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst)
 
     with pytest.raises(VatJpkError) as blad:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
@@ -3411,7 +3456,7 @@ def test_wysylka_v7k_odmawia_przy_nieprzeliczonym_wierszu_oss_z_pierwszego_miesi
     _przygotuj_kpir(conn)
     faktura_id = _nieprzeliczony_wiersz_oss(conn, kontekst, data="2026-10-10", nr=1)
     _ksieguj_sprzedaz(conn, faktura_id, data=date(2026, 10, 10), netto="1000.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     jpk_v7k.generuj(conn, cfg, "2026-12")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
@@ -3443,6 +3488,304 @@ def test_v7k_za_pierwszy_miesiac_kwartalu_nie_odmawia_przez_wiersz_oss_z_pozniej
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)).fetchone()[0] == 0
 
 
+# --- podgląd przed zapisem (B01) ---
+
+_WYTWORZENIE_PODGLADU = datetime(2026, 9, 5, 10, 0, 0)
+
+
+def _sprzedaz_w_rejestrze(conn: sqlite3.Connection, numer: str, data: str, netto: str, vat: str) -> None:
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("23", netto, vat),))
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def test_podglad_v7m_nic_nie_zapisuje(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7M pokazuje kwoty z rejestru i nie zapisuje nic: ani wiersza deklaracji, ani pliku, ani zmiany w bazie.
+    Ręcznie: sprzedaż 1000,00 zł netto i 230,00 zł VAT, bez zakupów, nadwyżka 0: P_38 = 230, P_48 = 0, P_51 = 230, P_53 = 0."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
+    przed = list(conn.iterdump())
+
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    assert (podglad.p_38, podglad.p_48, podglad.p_51, podglad.p_53) == (
+        Decimal("230"),
+        Decimal("0"),
+        Decimal("230"),
+        Decimal("0"),
+    )
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(conn.iterdump()) == przed
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_daje_te_same_bajty(tmp_path, conn, kontekst):
+    """Zapis z podglądu (ta sama data wytworzenia i skrót) zapisuje plik o tym samym SHA-256, co pokazany podgląd."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        "2026-08",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256,
+    )
+
+    sciezka = Path(
+        conn.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-08",)).fetchone()[0]
+    )
+    assert hashlib.sha256(sciezka.read_bytes()).hexdigest() == podglad.sha256
+
+
+def test_zapis_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
+    """Po podglądzie dopisana druga sprzedaż (100,00 zł netto, 23,00 zł VAT, P_38 byłoby 253). Zapis ze starym skrótem
+    odmawia, nic nie zapisuje i nie tworzy pliku."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/2", "2026-08-06", "100.00", "23.00")
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(
+            cfg,
+            conn,
+            "2026-08",
+            kontekst=kontekst,
+            data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+            oczekiwany_sha256=podglad.sha256,
+        )
+
+    assert blad.value.kod == "jpk.podglad_nieaktualny"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+_WYTWORZENIE_V7K = datetime(2027, 1, 10, 10, 0, 0)
+
+
+def _p_38_z_pliku(sciezka: Path) -> Decimal:
+    from lxml import etree
+
+    return Decimal(etree.fromstring(sciezka.read_bytes()).find(".//{*}P_38").text)
+
+
+def _profil_v7k_z_rejestrem(tmp_path, conn, kontekst):
+    """Kwartalnik z jedną sprzedażą w grudniu (za ostatni miesiąc kwartału, więc plik niesie deklarację)."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _przygotuj_kpir(conn)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-12-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
+    return cfg
+
+
+def test_podglad_v7k_za_miesiac_1_kwartalu_czyta_przeniesiony_plik_poprzedniego(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7K za kwiecień (miesiąc 1 kwartału) przy przyjętym pliku za marzec, który po przeniesieniu leży
+    w 20_BIEZACE. Ostrzeżenie o złożonym czerwcu liczy P_39 z tego pliku: podgląd nie rzuca wyjątku i nie zgłasza
+    braku nadwyżki."""
+    # Działalność od 2027, więc nie trzeba ewidencji sprzedaży za 2026 (status VAT ustala poprzedni rok).
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 1, 1))
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    bajty = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<JPK xmlns="http://jpk.mf.gov.pl/wzor/2022/02/17/02171/"><Deklaracja><PozycjeSzczegolowe>'
+        b"<P_62>230</P_62></PozycjeSzczegolowe></Deklaracja></JPK>"
+    )
+    (katalog / "JPK_V7K_2027-03.xml").write_bytes(bajty)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES ('2027-03', 1, 'x.xml', '230')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, rozpoczeto_ts, zakonczono_ts, wynik, "
+        "skrot_pliku, sciezka_xml_wysylki) VALUES ('2027-03', 'prod', 'dane_autoryzujace', "
+        "'2027-04-10T09:00:00.000Z', '2027-04-10T09:00:00.000Z', 'przetworzone', ?, ?)",
+        (hashlib.sha256(bajty).hexdigest(), r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml"),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-06', 1, 'y.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
+    )
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2027-04", data_wytworzenia=datetime(2027, 7, 26, 10, 0, 0))
+
+    assert not any("nie da się teraz przeliczyć" in uwaga for uwaga in podglad.uwagi)
+
+
+def test_podglad_v7k_nic_nie_zapisuje(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7K za grudzień pokazuje kwoty deklaracji kwartalnej i nie zapisuje nic: ani wiersza, ani pliku."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    przed = list(conn.iterdump())
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    assert podglad.rodzaj == "JPK_V7K"
+    assert (podglad.p_38, podglad.p_51) == (Decimal("230"), Decimal("230"))
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(conn.iterdump()) == przed
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_v7k_daje_te_same_bajty_i_kwoty(tmp_path, conn, kontekst):
+    """Zapis JPK_V7K z podglądu (ta sama data wytworzenia i skrót) daje plik o skrócie z podglądu, a kwota P_38 w pliku
+    to kwota, którą podgląd pokazał."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    uslugi_jpk.generuj_v7k(
+        cfg,
+        conn,
+        "2026-12",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256,
+    )
+
+    sciezka = Path(
+        conn.execute("SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)).fetchone()[0]
+    )
+    assert hashlib.sha256(sciezka.read_bytes()).hexdigest() == podglad.sha256
+    assert _p_38_z_pliku(sciezka) == podglad.p_38
+
+
+def test_zapis_v7k_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
+    """Po podglądzie JPK_V7K dopisana sprzedaż w listopadzie zmienia kwartał. Zapis ze starym skrótem odmawia
+    przed plikiem i wierszem."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/2", "2026-11-06", "100.00", "23.00")
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7k(
+            cfg,
+            conn,
+            "2026-12",
+            kontekst=kontekst,
+            data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+            oczekiwany_sha256=podglad.sha256,
+        )
+
+    assert blad.value.kod == "jpk.podglad_nieaktualny"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_podglad_v7k_pokazuje_ostrzezenia_jak_zapis(tmp_path, conn, kontekst, monkeypatch):
+    """Ostrzeżenie kasowe, które składa `generuj_v7k`, pokazuje też podgląd: człowiek widzi je przed zapisem."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    monkeypatch.setattr(jpk_v7k, "ostrzezenie_kasowe_bez_zaplaty", lambda conn, okres: "UWAGA: test kasowa")
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    assert "UWAGA: test kasowa" in podglad.uwagi
+
+
+def test_podglad_v7k_za_pierwszy_miesiac_nie_ma_kwot_deklaracji(tmp_path, conn, kontekst):
+    """Plik za październik nie niesie deklaracji kwartalnej, więc podgląd nie pokazuje kwot, nie zapisuje nic
+    i nie ma zwrotu do pokazania."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    przed = list(conn.iterdump())
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-10", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    assert (podglad.p_38, podglad.p_48, podglad.p_51, podglad.p_53) == (None, None, None, None)
+    assert podglad.zwrot_termin is None
+    assert list(conn.iterdump()) == przed
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_komunikat_metody_kwartalnej_nazywa_przyciski_z_ekranu(tmp_path, conn, kontekst):
+    """Odmowa JPK_V7M dla kwartalnika odsyła do przycisków, które są na ekranie i na stronie (uwaga 12 recenzji B01)."""
+    cfg = _cfg(tmp_path)
+    _profil_v7m_od(conn, status_vat="czynny", czestotliwosc="kwartalna", od=date(2026, 7, 1))
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7m_metoda_kwartalna"
+    assert "„Generuj JPK_V7K”" in str(info.value)
+    assert "„Podgląd JPK_V7K i zapis”" in str(info.value)
+    assert "Wygeneruj" not in str(info.value)
+
+
+def test_zapis_z_podgladu_bez_daty_odmawia_przed_plikiem(tmp_path, conn, kontekst):
+    """Skrót bez daty wytworzenia nie odtworzy bajtów, więc usługa odmawia przed zapisem."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, oczekiwany_sha256="0" * 64)
+
+    assert blad.value.kod == "jpk.podglad_bez_daty"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_przyjmuje_skrot_wielkimi_literami(tmp_path, conn, kontekst):
+    """Skrót wklejony wielkimi literami to ten sam skrót: zapis go przyjmuje, a nie odmawia jako zmiany danych."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        "2026-08",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256.upper(),
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_kwoty_podgladu_v7m_sa_z_pliku_ktory_zapis_zapisze(tmp_path, conn, kontekst):
+    """Kwota P_38 pokazana w podglądzie jest kwotą w pliku, który zapis zapisze (ta sama data i ten sam obiekt danych)."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    wynik = uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        "2026-08",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256,
+    )
+
+    assert _p_38_z_pliku(wynik.sciezka_xml) == podglad.p_38
+
+
+def test_zapis_z_podgladu_parsuje_date_i_skrot_w_jednym_miejscu():
+    """Adaptery i CLI biorą datę i skrót z podglądu przez jedną funkcję. Zła data to odmowa z kodem, nie ślad stosu."""
+    assert uslugi_jpk.zapis_z_podgladu(None, None) == (None, None)
+    data, skrot = uslugi_jpk.zapis_z_podgladu("2026-09-05T10:00:00+02:00", " ABCDEF ")
+    assert data == datetime(2026, 9, 5, 10, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+    assert skrot == "abcdef"
+    with pytest.raises(VatJpkError) as zla:
+        uslugi_jpk.zapis_z_podgladu("2026-13-45T99:00", "a" * 64)
+    assert zla.value.kod == "jpk.data_wytworzenia_zla"
+    with pytest.raises(VatJpkError) as bez_skrotu:
+        uslugi_jpk.zapis_z_podgladu("2026-09-05T10:00:00", None)
+    assert bez_skrotu.value.kod == "jpk.data_bez_podgladu"
+    with pytest.raises(VatJpkError) as bez_daty:
+        uslugi_jpk.zapis_z_podgladu(None, "a" * 64)
+    assert bez_daty.value.kod == "jpk.podglad_bez_daty"
 def test_wysylka_odmawia_innego_pliku_bez_proby(tmp_path, conn, kontekst):
     """Plik za 2026-08 jest wygenerowany, ale wysyłka dostaje skrót 64 zer, czyli skrót pliku, którego człowiek nie
     potwierdził. Odmowa stoi przed wierszem próby i przed bramką: nie ma wiersza w `proba_wysylki_jpk` ani żądania.

@@ -19,7 +19,9 @@ from eliczydlo.gui.screens.vat_ue import (  # noqa: E402
     _POL_DOWOD,
     _POL_IMPORT,
     _POL_KOREKTA_NABYCIA,
+    _POL_LISTA_CALL_OFF,
     _POL_ODLICZENIE,
+    _POL_ODNOTUJ_CALL_OFF,
     _POL_OPIS_DOWODU,
     _POL_OPIS_NABYCIA,
     _POL_POZYCJE,
@@ -478,6 +480,71 @@ def _wypelnij_wnt(ekran: EkranVatUe) -> None:
     ekran._wnt.stawka.setCurrentText("23")
     ekran._wnt.odliczenie.setCurrentIndex(1)  # pełne
     ekran._wnt.srodek.setCurrentIndex(2)  # nie
+
+
+def test_przycisk_call_off_pyta_z_lista_nie_zapisuje_a_tak_zapisuje(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """„Odnotuj korektę call-off” pokazuje w pytaniu pozycje z rejestru i jej kod. „Nie” nie zmienia wiersza CO ani
+    dziennika. „Tak” zapisuje pozycje do złożonej informacji i wpis w dzienniku. Sprawdzane są wiersze w bazie."""
+    from tests.test_vat_ue import _zlozona_vat_ue_potem_zmiana_call_off
+
+    cfg, watek = watek_gotowy
+    # Generowanie informacji wymaga formy prawnej i danych podatnika (JDG) w configu; fikstura okna ich nie ustawia,
+    # więc ustawia je tylko ten test. Dane fikcyjne.
+    cfg_z_forma = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "firma": {**cfg.dane_surowe["firma"], "forma_prawna": "jdg"},
+            "sciezki": {**cfg.dane_surowe["sciezki"], "biezace": "biezace"},
+            "podatnik": {**cfg.dane_surowe["podatnik"], "data_urodzenia": date(1990, 1, 1)},
+        },
+    )
+    sciezka_bazy = tmp_path / "test.db"
+    conn = db.polacz(sciezka_bazy)
+    try:
+        oznacz_podmiot(conn)
+        _zlozona_vat_ue_potem_zmiana_call_off(cfg_z_forma, conn, z_wdt=False)
+        conn.commit()
+    finally:
+        conn.close()
+
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._okres.setText("2026-09")
+
+    pytania = _zatwierdz_pytanie(monkeypatch, QMessageBox.StandardButton.No)
+    with pomost_zadan.czekaj_na(qtbot, _POL_LISTA_CALL_OFF, timeout=10000):
+        ekran._przycisk_call_off.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_call_off.isEnabled(), timeout=5000)
+
+    assert len(pytania) == 1
+    assert "- DE 987654321 (wysyłka): doszła" in pytania[0]
+    assert ekran._wynik.toPlainText() == "Nic nie zmieniono."
+    assert _wiersze(sciezka_bazy, "SELECT COUNT(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'") == [(0,)]
+    assert _wiersze(
+        sciezka_bazy,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'",
+    ) == [(0,)]
+
+    pytania = _zatwierdz_pytanie(monkeypatch, QMessageBox.StandardButton.Yes)
+    with pomost_zadan.czekaj_na(qtbot, _POL_LISTA_CALL_OFF, _POL_ODNOTUJ_CALL_OFF, timeout=10000):
+        ekran._przycisk_call_off.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_call_off.isEnabled(), timeout=5000)
+
+    assert len(pytania) == 1
+    assert "- DE 987654321 (wysyłka): doszła" in pytania[0]
+    assert ekran._wynik.toPlainText().startswith("Odnotowano korektę call-off. Zmienione pozycje: 1.")
+    assert _wiersze(
+        sciezka_bazy,
+        "SELECT p.kraj, p.nr_vat, p.flaga FROM vat_ue_informacja_pozycja AS p "
+        "JOIN vat_ue_informacja AS i ON i.id = p.informacja_id WHERE i.rodzaj = 'VAT-UE' AND p.grupa = 'CO'",
+    ) == [("DE", "987654321", 1)]
+    assert _wiersze(
+        sciezka_bazy,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'",
+    ) == [(1,)]
 
 
 def _wywolania_lacza(watek) -> list[tuple[str, bool]]:

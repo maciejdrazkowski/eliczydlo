@@ -15,9 +15,10 @@ from datetime import date
 from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
 
 from eliczydlo.core import db, dziennik, zegar
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -176,6 +177,11 @@ def _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id: int, kst: str) -> s
         "--potwierdzam-placowke`, w oknie „Uzupełnij kartotekę” albo na stronie środków trwałych, a potem "
         "zaksieguj odpis."
     )
+
+
+def brak_potwierdzenia_placowki(kst: str, rodzaj_skladnika: str | None, potwierdzenie_placowki: int | None) -> bool:
+    """Czy odpis jest wstrzymany, bo KST 110 nie ma potwierdzenia placówki. Ta sama reguła co przy odpisie."""
+    return _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika) and potwierdzenie_placowki is None
 
 
 def kst_nieamortyzowany(kst: str) -> bool:
@@ -1201,7 +1207,7 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
         if kst_nieamortyzowany(srodek["kst"]):
             raise KpirError(_komunikat_nieamortyzowany(srodek["kst"]), kod="kpir.kst_nieamortyzowany")
-        if _wymaga_potwierdzenia_placowki(srodek["kst"], srodek["rodzaj_skladnika"]) and srodek["potwierdzenie_placowki"] is None:
+        if brak_potwierdzenia_placowki(srodek["kst"], srodek["rodzaj_skladnika"], srodek["potwierdzenie_placowki"]):
             raise KpirError(
                 _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id, srodek["kst"]),
                 kod="kpir.placowka_bez_potwierdzenia",
@@ -2451,4 +2457,149 @@ def karta_skladnika(
                 conn, encja="srodek_trwaly", encja_id=srodek_trwaly_id
             )
         ),
+    )
+
+
+@dataclass(frozen=True)
+class WynikKorekty:
+    """Wynik `koryguj_wartosc_o_roznice_kursowa`. `srodek_id` jest ustawione, gdy wartość środka zmieniono. Przy `None`
+    `powod` mówi, dlaczego program jej nie zmienił, a człowiek musi to zrobić ręcznie."""
+
+    srodek_id: int | None
+    powod: str | None
+
+
+#: Zakup oznaczony jako środek trwały: flaga z rejestru VAT albo z samej faktury (bez rejestru). Faktura anulowana
+#: nie jest już źródłem środka.
+_ZNACZNIK_SRODKA_SQL = """
+    SELECT COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia
+      FROM faktura_zakupu f
+      LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+     WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
+       AND f.anulowany_powod IS NULL
+"""
+
+
+def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """Minimalna wartość początkowa środka z tej faktury: netto plus VAT
+    nieodliczony (art. 22g ust. 3 PIT), liczony z rejestru VAT tak samo jak
+    skrzynka. Wartość środka może być wyższa (koszty dodatkowe, art. 22g ust. 1),
+    niższa nie."""
+    wiersz = conn.execute(_ZNACZNIK_SRODKA_SQL, (faktura_zakupu_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} nie jest oznaczona jako środek trwały "
+            "ani w rejestrze VAT, ani na fakturze bez rejestru, więc nie ma do czego przypisać środka.",
+            kod="kpir.srodek_bez_faktury",
+        )
+    # Import w funkcji: `rejestr_vat.model` sięga z powrotem do pakietu KPiR (cykl importów).
+    from eliczydlo.rejestr_vat import model as rv_model
+
+    prawo, proporcja = wiersz
+    netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
+    return netto + rv_model.vat_nieodliczony(vat, prawo, Decimal(proporcja) if proporcja is not None else None)
+
+
+def koryguj_wartosc_o_roznice_kursowa(
+    conn: sqlite3.Connection, *, faktura_zakupu_id: int, kwota: Decimal, data_zdarzenia: date
+) -> WynikKorekty:
+    """Dolicza różnicę kursową zapłaty przed przyjęciem środka do jego wartości początkowej (art. 22g ust. 5 PIT).
+
+    Koryguje tylko wtedy, gdy faktura jest oznaczona jako środek trwały, z tej faktury jest dokładnie jeden środek,
+    bez odpisów w ewidencji, a jego wartość równa się wartości z faktury plus korekty już zapisane w wierszach różnic.
+    Wtedy zapisuje nową wartość i wpis w dzienniku z wartością przed i po. W pozostałych przypadkach nic nie zmienia
+    i zwraca powód, dla którego człowiek musi dolić kwotę ręcznie. Wartość jest tekstem w bazie, więc liczy się w `Decimal`.
+    """
+    if conn.execute(_ZNACZNIK_SRODKA_SQL, (faktura_zakupu_id,)).fetchone() is None:
+        return WynikKorekty(
+            None, "faktura nie jest oznaczona jako środek trwały, więc program nie zmienia wartości początkowej"
+        )
+    srodki = conn.execute(
+        "SELECT id, wartosc_poczatkowa FROM srodek_trwaly WHERE faktura_zakupu_id = ? ORDER BY id",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    if not srodki:
+        return WynikKorekty(None, "z tej faktury nie ma jeszcze środka trwałego")
+    if len(srodki) > 1:
+        return WynikKorekty(None, "z tej faktury jest więcej niż jeden środek trwały, a korekta idzie tylko do jednego")
+    srodek_id, wartosc_txt = srodki[0]
+    if _ma_odpisy(conn, srodek_id):
+        return WynikKorekty(None, "środek ma już odpisy amortyzacyjne, więc korektę trzeba zrobić ręcznie")
+    doliczone = sum(
+        (Decimal(korekta) for (korekta,) in conn.execute(
+            "SELECT korekta_srodka FROM roznica_kursowa WHERE korekta_srodka_id = ?", (srodek_id,)
+        )),
+        Decimal("0"),
+    )
+    wartosc = Decimal(wartosc_txt)
+    z_faktury = wartosc_zakupu_jako_srodka(conn, faktura_zakupu_id) + doliczone
+    if wartosc != z_faktury:
+        return WynikKorekty(
+            None,
+            f"wartość początkowa środka {formatuj_kwote(wartosc)} zł różni się od faktury "
+            f"({formatuj_kwote(z_faktury)} zł), więc program jej nie zmienia",
+        )
+    _zapisz_wartosc(
+        conn,
+        srodek_id,
+        wartosc_txt,
+        wartosc + kwota,
+        kwota,
+        operacja="srodek_korekta_roznicy_kursowej",
+        data_zdarzenia=data_zdarzenia,
+    )
+    return WynikKorekty(srodek_id, None)
+
+
+def zdejmij_korekte_roznicy_kursowej(conn: sqlite3.Connection, *, srodek_id: int, kwota: Decimal) -> None:
+    """Zdejmuje z wartości środka kwotę korekty zapisaną w wierszu różnicy: przy cofnięciu, poprawce i wycofaniu
+    dostawy. Środek z odpisami odmawia przed zapisem, bo odpisy liczyły się już od wartości z korektą."""
+    if _ma_odpisy(conn, srodek_id):
+        raise BankError(
+            "Środek ma już odpisy amortyzacyjne, więc korekta wartości z różnicy kursowej nie zdejmie się po cichu. "
+            "Wartość trzeba zmienić ręcznie. Nic nie zmieniono.",
+            kod="bank.roznica_srodek_z_odpisami",
+        )
+    wartosc_txt = conn.execute("SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
+    _zapisz_wartosc(
+        conn,
+        srodek_id,
+        wartosc_txt,
+        Decimal(wartosc_txt) - kwota,
+        -kwota,
+        operacja="srodek_korekta_roznicy_kursowej_zdjeta",
+        data_zdarzenia=None,
+    )
+
+
+def _ma_odpisy(conn: sqlite3.Connection, srodek_id: int) -> bool:
+    return (
+        conn.execute("SELECT 1 FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? LIMIT 1", (srodek_id,)).fetchone()
+        is not None
+    )
+
+
+def _zapisz_wartosc(
+    conn: sqlite3.Connection,
+    srodek_id: int,
+    przed: str,
+    po: Decimal,
+    kwota: Decimal,
+    *,
+    operacja: str,
+    data_zdarzenia: date | None,
+) -> None:
+    """Ustawia wartość początkową środka i wpis w dzienniku: wartość przed, po i kwota różnicy kursowej."""
+    conn.execute("UPDATE srodek_trwaly SET wartosc_poczatkowa = ? WHERE id = ?", (str(po), srodek_id))
+    dziennik.zapisz(
+        conn,
+        operacja=operacja,
+        encja="srodek_trwaly",
+        encja_id=srodek_id,
+        dane_przed={"wartosc_poczatkowa": przed},
+        dane_po={
+            "wartosc_poczatkowa": str(po),
+            "roznica_kursowa_kwota": str(kwota),
+            "data_zdarzenia": None if data_zdarzenia is None else data_zdarzenia.isoformat(),
+        },
     )

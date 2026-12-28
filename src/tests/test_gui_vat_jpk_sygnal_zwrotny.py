@@ -46,6 +46,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.pkpir import DaneRokuPKPIR, WynikGeneracjiPKPIR
 from eliczydlo.jpk.v7m import WynikGeneracji
+from eliczydlo.uslugi.jpk import PodgladV7
 from tests.conftest import oznacz_profil_vat
 
 NIP_A = "1111111111"
@@ -243,6 +244,24 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     )
 
 
+def _podglad_v7m() -> PodgladV7:
+    """Podgląd JPK_V7M za 2026-07. Zapis z niego zleca generację, jak w oknie po „Zapisz plik”."""
+    return PodgladV7(
+        okres="2026-07",
+        rodzaj="JPK_V7M",
+        data_wytworzenia="2026-08-20T10:00:00",
+        sha256="0" * 64,
+        cel_zlozenia=1,
+        p_38=Decimal("0.00"),
+        p_48=Decimal("0.00"),
+        p_51=Decimal("0.00"),
+        p_53=None,
+        zwrot_termin=None,
+        uzasadnienie=None,
+        uwagi=(),
+    )
+
+
 def _wynik_v7m() -> WynikGeneracji:
     """Prawdziwy typ wyniku JPK_V7M. Wynik PKPiR gałąź V7M odrzuca na `isinstance`,
     więc test z nim przechodziłby także bez zapadki na zaległą odpowiedź."""
@@ -273,7 +292,9 @@ def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
     MUTACJA: usuń zapadkę `przyjmij` z początku `_wynik_gotowy`. Ten test
     czerwienieje (okno, `_ostatni_wynik_v7m` i włączona wysyłka)."""
     _pokaz_okres(ekran, "2026-07")
+    # Najpierw podgląd (`vat_jpk_podglad_zapisu`), potem zapis z niego: dopiero zapis zleca generację V7M.
     ekran._przycisk_generuj_v7m.click()
+    ekran._zapisz_z_podgladu(_podglad_v7m())
     ekran._przycisk_wyslij.setEnabled(True)
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)

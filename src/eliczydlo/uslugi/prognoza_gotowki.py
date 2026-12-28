@@ -601,7 +601,7 @@ def _wplaty_miesiaca(
     z terminem albo bez terminu do „bez kwoty”, z własnym powodem. Inne wyjątki nie są
     łapane, więc błąd programu leci w górę."""
     try:
-        platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        platnosci = uslugi_rozliczenie.zobowiazania_miesiaca(
             cfg, conn, okres, dzisiaj=na_dzien
         )
     except PodatkiError as blad:
@@ -948,37 +948,6 @@ def _termin_zakupu(
     return termin, None
 
 
-def _korekty_zakupu(conn: sqlite3.Connection, wiersze: list[sqlite3.Row]) -> dict[int, list[int]]:
-    """Korekty zakupu wskazujące jedną z nieopłaconych faktur: id pierwotnej -> id korekt. Wskazanie to
-    `NrKSeFFaKorygowanej` z XML korekty. Gdy XML podaje więcej niż jedno wskazanie, numer nie trafia w dokładnie
-    jedną nieopłaconą fakturę tej samej waluty, albo XML nie czyta się, korekta zostaje samodzielna: program nie
-    zgaduje, którą fakturę koryguje."""
-    po_nr_ksef: dict[str, list[int]] = {}
-    for w in wiersze:
-        if w["nr_ksef"]:
-            po_nr_ksef.setdefault(str(w["nr_ksef"]), []).append(int(w["id"]))
-    waluty = {int(w["id"]): str(w["waluta"]) for w in wiersze}
-    wskazania: dict[int, int] = {}
-    for w in wiersze:
-        korekta_id = int(w["id"])
-        try:
-            numery = faktury_odtworz.korygowane_zakupu_z_xml(conn, korekta_id)
-        except (ValueError, OSError):
-            continue
-        if len(numery) != 1 or numery[0] is None:
-            continue
-        kandydaci = po_nr_ksef.get(numery[0], [])
-        if len(kandydaci) != 1 or kandydaci[0] == korekta_id or waluty[kandydaci[0]] != waluty[korekta_id]:
-            continue
-        wskazania[korekta_id] = kandydaci[0]
-    # Korekta korekty nie składa się w łańcuch: korekta, którą ktoś koryguje, zostaje samodzielna.
-    grupy: dict[int, list[int]] = {}
-    for korekta_id, pierwotna_id in wskazania.items():
-        if pierwotna_id not in wskazania:
-            grupy.setdefault(pierwotna_id, []).append(korekta_id)
-    return grupy
-
-
 def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
@@ -1011,7 +980,8 @@ def _zakupy_prognozy(
     waluty = {int(w["id"]): str(w["waluta"]) for w in wiersze}
     wlaczone: dict[int, Decimal] = {}
     pominiete: set[int] = set()
-    for pierwotna_id, wszystkie in _korekty_zakupu(conn, wiersze).items():
+    kandydaci = [bank_rozrachunki.KandydatZakupu(int(w["id"]), w["nr_ksef"], str(w["waluta"])) for w in wiersze]
+    for pierwotna_id, wszystkie in bank_rozrachunki.korekty_zakupu(conn, kandydaci).items():
         # Korekta z własną zapłatą liczy się osobno.
         korekty = [k for k in wszystkie if not bank_rozrachunki.ma_zaplate_zakupu(conn, k)]
         if not korekty:

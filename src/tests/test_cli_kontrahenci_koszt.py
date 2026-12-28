@@ -16,6 +16,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.test_uslugi_kontrahenci_koszt import _zasiej_wpis_kpir_zakupu
 
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK = "61 1090 1014 0000 0712 1981 2874"
@@ -402,3 +403,60 @@ def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(re
     wyjscie = capsys.readouterr().out
     assert kod == 0
     assert "Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej" in wyjscie
+
+
+def test_do_zaplaty_wypisuje_ostrzezenie_o_korekcie_bez_przypisania_bez_xml(repo, capsys):
+    """Korekta na minus bez XML nie jest przypisana do faktury, więc kwota na liście jest pełna. Pozycje tego dostawcy
+    dostają UWAGA z numerem i kwotą korekty, a dostawca bez takiej korekty nie dostaje nic."""
+    _zasiej_fakture_zakupu(repo, brutto="1230.00", numer="FZ/PRZYP")
+    _zasiej_fakture_zakupu(repo, brutto="-615.00", numer="KOR-BEZ-XML")
+
+    assert _uruchom(repo, "kontrahenci", "do-zaplaty", "--data", "2026-12-20") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "FZ/PRZYP" in wyjscie
+    assert "UWAGA: Od tego dostawcy jest korekta KOR-BEZ-XML na 615,00 zł" in wyjscie
+
+
+def test_zaplata_bez_rachunku_cofnij_z_wpisem_kpir_wypisuje_uwage_o_korekcie_kosztu(repo, capsys):
+    """Cofnięcie gotówki ponad próg za zakup z wpisem w KPiR wypisuje uwagę o korekcie kosztu (art. 22p ust. 2 PIT).
+    Program nie cofa jej w KPiR, więc uwaga idzie w tym samym wyniku co potwierdzenie cofnięcia."""
+    id_faktury = _zasiej_fakture_zakupu(repo, brutto="20000.00", numer="FZ/CF-KPIR")
+    assert (
+        _uruchom(
+            repo,
+            "kontrahenci",
+            "zaplata-bez-rachunku",
+            "--faktura",
+            str(id_faktury),
+            "--kwota",
+            "20000",
+            "--data",
+            "2026-12-10",
+        )
+        == 0
+    )
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        _zasiej_wpis_kpir_zakupu(conn, id_faktury)
+        id_wpisu = int(conn.execute("SELECT MAX(id) FROM zaplata_bez_rachunku").fetchone()[0])
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku-cofnij",
+        "--faktura",
+        str(id_faktury),
+        "--wpis",
+        str(id_wpisu),
+        "--powod",
+        "pomylka",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Cofnięto zapłatę bez rachunku 20000,00 zł" in wyjscie
+    assert "art. 22p ust. 2" in wyjscie

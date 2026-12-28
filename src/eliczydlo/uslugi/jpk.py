@@ -26,9 +26,9 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
-from eliczydlo.core import dziennik
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError, VatJpkError, nazwa_bledu
+from eliczydlo.core import dziennik, zegar
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -52,6 +52,9 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.ksef.rozstrzygnij import warunek_zamkniety_bez_proby
+from eliczydlo.podatki import korekta as podatki_korekta
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.podatki import profil as podatki_profil
@@ -353,15 +356,25 @@ def zamknij_probe(
 
 
 def ustaw_nadwyzke_otwarcia(
-    conn: sqlite3.Connection, okres: str, kwota: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, kwota: str, *, kontekst: Kontekst
 ) -> Decimal | None:
     """Serwis: zapisuje P_39 za `okres` wpisane przez człowieka z deklaracji złożonej poza programem (także zero).
-    Ta sama funkcja co okno, strona i `jpk nadwyzka-otwarcia`. `jpk.dane` czyta wpis tylko wtedy, gdy w programie
-    nie ma deklaracji za miesiąc przed `okres`; wtedy program nie zgaduje nadwyżki. Zwraca poprzednio wpisaną kwotę
-    albo None."""
+    Ta sama funkcja co okno, strona i `jpk nadwyzka-otwarcia`. Wpis nie zmienia kwoty, którą urząd już przyjął:
+    gdy za okres poprzedni przyjęty plik jest czytelny i nie ma po nim złożenia poza programem, odmawia przed zapisem
+    (`jpk.nadwyzka_z_pliku`). Okres poprzedni liczy ta sama reguła co generator (`jpk.dane.okres_poprzedni_deklaracji`).
+    Zwraca poprzednio wpisaną kwotę albo None."""
     wartosc = parsuj_kwote(kwota)
+    poprzedni = jpk_dane.okres_poprzedni_deklaracji(conn, okres, cfg.data_rozpoczecia)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            przyjety = jpk_dane.przyjety_plik_poprzedniego(conn, cfg, poprzedni)
+            if przyjety is not None and przyjety.liczy_sie and przyjety.pola is not None:
+                p_62 = przyjety.pola.get("P_62", Decimal("0"))
+                raise NieprawidloweDaneError(
+                    f"Za {poprzedni} urząd przyjął plik z P_62 = {formatuj_kwote(p_62)} zł. Nadwyżka za {okres} "
+                    "idzie z tego pliku, nie z wpisu. Wpis możliwy dopiero po przyjętej korekcie złożonej poza programem.",
+                    kod="jpk.nadwyzka_z_pliku",
+                )
             poprzednia = jpk_dane.nadwyzka_otwarcia(conn, okres)
             jpk_dane.zapisz_nadwyzke_otwarcia(conn, okres, wartosc)
             dziennik.zapisz(
@@ -610,7 +623,7 @@ def _wymagaj_metody_miesiecznej(
             f"{_zrodlo_dla_okresu(cfg, okres)} mówi „kwartalna” — za ten okres "
             "program składa JPK_V7K, a nie JPK_V7M (art. 99 ust. 2 i 3 ustawy o VAT, "
             "t.j. Dz.U. 2026 poz. 1263). Użyj `jpk v7k --okres` albo przycisku "
-            "„Wygeneruj JPK_V7K”.",
+            "„Generuj JPK_V7K” w oknie VAT i JPK albo „Podgląd JPK_V7K i zapis” na stronie.",
             kod="jpk.v7m_metoda_kwartalna",
         )
 
@@ -621,7 +634,8 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
     Odrzucona faktura sprzedaży blokuje JPK, gdy jej wiersz rejestru VAT leży w `[okres_od, okres_do]` i nikt jej nie
     zastąpił. Dotyczy tylko faktur wystawionych offline (`tryb_wystawienia = 'offline'`, każdy przypadek): ujęcie
     w KPiR i rejestrze powstało przy wystawieniu, a dosyłka je odrzuciła, więc sprzedaż zniknie z pliku. Faktura
-    online odrzucona od razu nie weszła do obrotu, nie ma wiersza rejestru i nie blokuje.
+    online odrzucona od razu nie weszła do obrotu, nie ma wiersza rejestru i nie blokuje. Szkic offline zamknięty bez
+    próby wysyłki też nie był w obiegu (nie wyszedł do KSeF, nie ma ujęcia do zdjęcia), więc nie blokuje.
 
     Okres to miesiąc, w którym zasilanie wpisałoby fakturę do rejestru (`rv_model.okres_sprzedazy`). Dla V7M
     `okres_od == okres_do`, dla V7K kwartał, bo kwartalny plik obejmuje wszystkie trzy miesiące.
@@ -640,7 +654,8 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
 
     kandydaci = conn.execute(
         "SELECT id, numer, data_wystawienia FROM faktura_sprzedazy "
-        "WHERE status = 'odrzucona' AND tryb_wystawienia = 'offline' ORDER BY id"
+        "WHERE status = 'odrzucona' AND tryb_wystawienia = 'offline' "
+        f"AND NOT {warunek_zamkniety_bez_proby('faktura_sprzedazy.id')} ORDER BY id"
     ).fetchall()
     rzedy: list[str] = []
     for id_faktury, numer, data_wystawienia in kandydaci:
@@ -886,18 +901,28 @@ def _skrot_pliku(xml_bytes: bytes) -> str:
     return hashlib.sha256(xml_bytes).hexdigest()
 
 
-def _wymagaj_potwierdzonego_pliku(xml_bytes: bytes, oczekiwany_sha256: str | None, okres: str) -> None:
-    """Do bramki idzie tylko plik o skrócie, który człowiek widział w potwierdzeniu. Inny skrót znaczy, że plik
-    zmienił się po pokazaniu. Odmowa stoi przed wierszem próby, więc nic nie wychodzi do urzędu. `None` to
-    wysyłka bez potwierdzenia skrótem (CLI bez `--oczekiwany-sha256`)."""
+def _wymagaj_potwierdzonego_pliku(
+    xml_bytes: bytes, oczekiwany_sha256: str | None, okres: str, *, z_podgladu: bool = False
+) -> None:
+    """Jedna odmowa dla wysyłki i zapisu z podglądu: plik na dysku ma skrót, który człowiek widział. Inny skrót
+    znaczy, że plik zmienił się po pokazaniu. Porównanie nie rozróżnia wielkości liter i pomija spacje na brzegach.
+    Odmowa stoi przed wierszem próby albo zapisu, więc nic nie wychodzi do urzędu ani nie zostaje na dysku.
+    `None` to wysyłka bez potwierdzenia skrótem (CLI bez `--oczekiwany-sha256`). `z_podgladu` wybiera komunikat
+    zapisu z podglądu."""
     if oczekiwany_sha256 is None:
         return
-    if _skrot_pliku(xml_bytes) != oczekiwany_sha256.lower():
+    if _skrot_pliku(xml_bytes) == oczekiwany_sha256.strip().lower():
+        return
+    if z_podgladu:
         raise VatJpkError(
-            f"Plik za {okres} zmienił się od potwierdzenia. Nic nie wysłano. "
-            "Sprawdź podgląd i potwierdź wysyłkę jeszcze raz.",
-            kod="jpk.inny_plik_niz_potwierdzony",
+            f"Dane za {okres} zmieniły się od podglądu. Nic nie zapisano. Pokaż podgląd jeszcze raz.",
+            kod="jpk.podglad_nieaktualny",
         )
+    raise VatJpkError(
+        f"Plik za {okres} zmienił się od potwierdzenia. Nic nie wysłano. "
+        "Sprawdź podgląd i potwierdź wysyłkę jeszcze raz.",
+        kod="jpk.inny_plik_niz_potwierdzony",
+    )
 
 
 def skrot_wygenerowanego(conn: sqlite3.Connection, okres: str, *, rodzaj: str) -> str:
@@ -1704,6 +1729,296 @@ def dopytaj_status_wysylki(
     )
 
 
+@dataclass(frozen=True)
+class PodgladV7:
+    """Kwoty JPK_V7M albo JPK_V7K pokazane przed zapisem. Podgląd nic nie zapisuje.
+
+    `sha256` to skrót bajtów pliku, który zapis z tą samą `data_wytworzenia` wyprodukuje. Zapis z
+    podglądu (`generuj_v7m(oczekiwany_sha256=...)`) odmawia, gdy dane zmieniły się od podglądu.
+    Kwoty P_38-P_53 są None dla pliku za pierwszy albo drugi miesiąc kwartału V7K, bo ten plik nie niesie deklaracji.
+    """
+
+    okres: str
+    rodzaj: Literal["JPK_V7M", "JPK_V7K"]
+    data_wytworzenia: str
+    sha256: str
+    cel_zlozenia: int
+    p_38: Decimal | None
+    p_48: Decimal | None
+    p_51: Decimal | None
+    p_53: Decimal | None
+    zwrot_termin: str | None
+    uzasadnienie: str | None
+    uwagi: tuple[str, ...]
+
+
+def _tekst_uzasadnienia(uzasadnienie: str | None) -> str | None:
+    """Uzasadnienie przycięte jak w `podatki.korekta.sprawdz`. Podgląd, zapis i kontrola zgodności budują bajty
+    z tego samego tekstu, więc skrót z podglądu pasuje do pliku."""
+    if not uzasadnienie:
+        return None
+    return uzasadnienie.strip() or None
+
+
+def zapis_z_podgladu(
+    data_wytworzenia: str | None, oczekiwany_sha256: str | None
+) -> tuple[datetime | None, str | None]:
+    """Data wytworzenia i skrót z podglądu, tak jak przychodzą z formularza albo z wiersza poleceń. Adaptery i CLI
+    biorą oba pola stąd. Odmawia, gdy jedno jest bez drugiego albo gdy data nie jest czytelna: program nie zgaduje daty."""
+    if data_wytworzenia is None and oczekiwany_sha256 is None:
+        return None, None
+    if oczekiwany_sha256 is None:
+        raise VatJpkError(
+            "Datę wytworzenia podaje się tylko razem z SHA-256 z podglądu. Pokaż podgląd i zapisz z niego.",
+            kod="jpk.data_bez_podgladu",
+        )
+    if data_wytworzenia is None:
+        raise VatJpkError(
+            "Zapis z podglądu wymaga daty wytworzenia z tego podglądu.", kod="jpk.podglad_bez_daty"
+        )
+    try:
+        wytworzenie = datetime.fromisoformat(data_wytworzenia.strip())
+    except ValueError as blad:
+        raise VatJpkError(
+            "Data wytworzenia nie jest z podglądu albo jest zepsuta. Przepisz ją z podglądu bez zmian.",
+            kod="jpk.data_wytworzenia_zla",
+        ) from blad
+    return wytworzenie, oczekiwany_sha256.strip().lower()
+
+
+def _wymagaj_korekty_na_dzis(
+    conn: sqlite3.Connection,
+    *,
+    deklaracja: str,
+    okres_od: str,
+    okres_do: str,
+    cel_zlozenia: int,
+    nadplata: Decimal | None,
+    uzasadnienie: str | None,
+) -> None:
+    """Zapis z podglądu sprawdza korektę także na dzisiejszy dzień. Data wytworzenia z podglądu może być wsteczna,
+    a od dnia wytworzenia zależałyby zawieszenie korekty i uzasadnienie z art. 81 § 2b OP, więc wsteczna data
+    nie może ich obejść."""
+    dzis = zegar.teraz().date()
+    podatki_postepowania.sprawdz_korekty(
+        conn,
+        deklaracja=deklaracja,
+        okres_od=okres_od,
+        okres_do=okres_do,
+        cel_zlozenia=cel_zlozenia,
+        na_dzien=dzis,
+    )
+    podatki_korekta.sprawdz(cel_zlozenia=cel_zlozenia, nadplata=nadplata, uzasadnienie=uzasadnienie, na_dzien=dzis)
+
+
+def _nadplata_v7m(conn: sqlite3.Connection, okres: str, dane: jpk_dane.DaneOkresuJPK) -> Decimal | None:
+    return jpk_dane.nadplata_korekty(conn, okres, dane.p_51_do_zaplaty) if dane.cel_zlozenia == 2 else Decimal(0)
+
+
+def _nadplata_v7k(conn: sqlite3.Connection, okres: str, dane: jpk_dane.DaneKwartaluV7K) -> Decimal | None:
+    """Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 albo 2 kwartału jej nie ma, więc progu nie liczymy."""
+    if dane.z_deklaracja and dane.cel_zlozenia == 2:
+        return jpk_dane.nadplata_korekty(conn, okres, dane.kwartal_dane.p_51_do_zaplaty, kwartalny=True)
+    return Decimal(0)
+
+
+def _zbuduj_v7m(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    wytworzenie: datetime,
+    zwrot_termin: str | None,
+    uzasadnienie: str | None,
+) -> tuple[jpk_dane.DaneOkresuJPK, str | None, bytes]:
+    """Dane, uzasadnienie i bajty JPK_V7M z JEDNEGO odczytu `jpk.dane.zbierz`. Kwoty pokazane w podglądzie i bajty
+    pliku idą z tego samego obiektu danych. Bramy, kontrole i budowniczy jak w `jpk.v7m.generuj`."""
+    _wymagaj_metody_miesiecznej(conn, cfg, okres)
+    _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+    dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+    _wymagaj_stawek_krajowych(dane.odmowy_pozycji, okres, skutek="Nic nie zapisano")
+    dane.wymagaj_p_39()
+    podatki_postepowania.sprawdz_korekty(
+        conn,
+        deklaracja="JPK_V7M",
+        okres_od=okres,
+        okres_do=okres,
+        cel_zlozenia=dane.cel_zlozenia,
+        na_dzien=wytworzenie.date(),
+    )
+    tekst = podatki_korekta.sprawdz(
+        cel_zlozenia=dane.cel_zlozenia,
+        nadplata=_nadplata_v7m(conn, okres, dane),
+        uzasadnienie=uzasadnienie,
+        na_dzien=wytworzenie.date(),
+    )
+    bajty = jpk_v7m.budowniczy_xml(cfg)(
+        dane,
+        kod_urzedu=jpk_v7m.kod_urzedu_okresu(cfg, conn, okres, wytworzenie.date()),
+        data_wytworzenia=wytworzenie,
+        uzasadnienie=tekst,
+    )
+    WalidatorXSD(cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd").waliduj_lub_wyjatek(bajty)
+    return dane, tekst, bajty
+
+
+def _zbuduj_v7k(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    wytworzenie: datetime,
+    zwrot_termin: str | None,
+    uzasadnienie: str | None,
+) -> tuple[jpk_dane.DaneKwartaluV7K, str | None, bytes, dict[str, jpk_dane.KorektyZakupu]]:
+    """Dane, uzasadnienie, bajty i korekty JPK_V7K z JEDNEGO odczytu `jpk.dane.zbierz_kwartal`, jak `_zbuduj_v7m`.
+    Korekty idą z wynikiem, bo ostrzeżenie o zmianie po deklaracji czyta je obok danych.
+    Bramy i kontrole jak w `jpk.v7k.generuj`."""
+    _wymagaj_metody_kwartalnej(conn, cfg, okres)
+    _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
+    korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+    dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+    _wymagaj_stawek_krajowych(dane.odmowy_pliku, okres, skutek="Nic nie zapisano")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
+    jpk_v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
+    jpk_v7k._wymagaj_sprzedazy_roku_w_limicie(conn, okres)
+    if dane.z_deklaracja:
+        dane.kwartal_dane.wymagaj_p_39()
+    if zwrot_termin is not None and not dane.z_deklaracja:
+        raise VatJpkError(
+            f"Zwrot nadwyżki dotyczy deklaracji kwartalnej, a ta jest tylko w pliku za ostatni "
+            f"miesiąc kwartału. Wybierz zwrot dla okresu {okres}, który jest ostatnim miesiącem kwartału, "
+            "albo zostaw bez zwrotu.",
+            kod="jpk.zwrot_bez_deklaracji",
+        )
+    kw_od, kw_do = podatki_postepowania.okres_kwartalu(okres)
+    podatki_postepowania.sprawdz_korekty(
+        conn,
+        deklaracja="JPK_V7K",
+        okres_od=kw_od,
+        okres_do=kw_do,
+        cel_zlozenia=dane.cel_zlozenia,
+        na_dzien=wytworzenie.date(),
+    )
+    tekst = podatki_korekta.sprawdz(
+        cel_zlozenia=dane.cel_zlozenia,
+        nadplata=_nadplata_v7k(conn, okres, dane),
+        uzasadnienie=uzasadnienie,
+        na_dzien=wytworzenie.date(),
+    )
+    if tekst is not None and not dane.z_deklaracja:
+        raise PodatkiError(
+            "Uzasadnienie korekty idzie do deklaracji kwartalnej, a plik za ten miesiąc jej "
+            "nie ma. Złóż korektę za ostatni miesiąc kwartału albo usuń --uzasadnienie.",
+            kod="jpk.v7k_uzasadnienie_bez_deklaracji",
+        )
+    bajty = jpk_v7k.budowniczy_xml(cfg)(
+        dane,
+        kod_urzedu=jpk_v7m.kod_urzedu_okresu(cfg, conn, okres, wytworzenie.date()),
+        data_wytworzenia=wytworzenie,
+        uzasadnienie=tekst,
+    )
+    WalidatorXSD(cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd").waliduj_lub_wyjatek(bajty)
+    return dane, tekst, bajty, korekty
+
+
+def _uwagi_podgladu(
+    uwagi: tuple[str, ...], p_53: Decimal | None, zwrot_termin: str | None
+) -> tuple[str, ...]:
+    """Uwagi podglądu z dopiskiem o nadwyżce. Nadwyżka bez wybranego zwrotu idzie na następny okres, więc
+    podgląd to mówi wprost i pokazuje, jak wybrać zwrot."""
+    if p_53 is None or p_53 <= 0 or zwrot_termin is not None:
+        return uwagi
+    return (
+        *uwagi,
+        f"Nadwyżka {formatuj_kwote(p_53)} zł przejdzie na następny okres. "
+        "Jeśli chcesz zwrotu, wybierz termin zwrotu i przygotuj podgląd ponownie.",
+    )
+
+
+def przygotuj_v7m(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
+) -> PodgladV7:
+    """Podgląd JPK_V7M za `okres` przed zapisem. Nic nie zapisuje: bez `operacja` i `transakcja`. Bajty składa
+    `_zbuduj_v7m`, tak samo jak zapis, więc skrót pasuje do pliku, który zapis z tą samą `data_wytworzenia` wyprodukuje.
+    XSD sprawdza się już tutaj: program nie pokazuje kwot z pliku, którego nie wypuści."""
+    uzasadnienie = _tekst_uzasadnienia(uzasadnienie)
+    wytworzenie = data_wytworzenia or zegar.teraz()
+    dane, tekst, bajty = _zbuduj_v7m(
+        cfg, conn, okres, wytworzenie=wytworzenie, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+    )
+    return PodgladV7(
+        okres=okres,
+        rodzaj="JPK_V7M",
+        data_wytworzenia=wytworzenie.isoformat(),
+        sha256=_skrot_pliku(bajty),
+        cel_zlozenia=dane.cel_zlozenia,
+        p_38=dane.p_38_podatek_nalezny,
+        p_48=dane.p_48_podatek_naliczony,
+        p_51=dane.p_51_do_zaplaty,
+        p_53=dane.p_53_nadwyzka_naliczonego,
+        zwrot_termin=zwrot_termin,
+        uzasadnienie=tekst,
+        uwagi=_uwagi_podgladu(dane.uwagi_pozycji, dane.p_53_nadwyzka_naliczonego, zwrot_termin),
+    )
+
+
+def przygotuj_v7k(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
+) -> PodgladV7:
+    """Podgląd JPK_V7K za kwartał z `okres` przed zapisem, jak `przygotuj_v7m`. Kwoty kwartału niesie tylko plik za
+    ostatni miesiąc (z deklaracją), więc za pierwszy i drugi miesiąc zostają None."""
+    uzasadnienie = _tekst_uzasadnienia(uzasadnienie)
+    wytworzenie = data_wytworzenia or zegar.teraz()
+    dane, tekst, bajty, korekty = _zbuduj_v7k(
+        cfg, conn, okres, wytworzenie=wytworzenie, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+    )
+    # Te same ostrzeżenia co `generuj_v7k`, żeby podgląd nie pokazał mniej niż zapis.
+    ostrzezenia = tuple(
+        uwaga
+        for uwaga in (
+            jpk_v7k.ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia),
+            jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty, cfg),
+            jpk_v7k.ostrzezenie_kasowe_bez_zaplaty(conn, okres),
+        )
+        if uwaga
+    )
+    kwoty = dane.kwartal_dane if dane.z_deklaracja else None
+    return PodgladV7(
+        okres=okres,
+        rodzaj="JPK_V7K",
+        data_wytworzenia=wytworzenie.isoformat(),
+        sha256=_skrot_pliku(bajty),
+        cel_zlozenia=dane.cel_zlozenia,
+        p_38=kwoty.p_38_podatek_nalezny if kwoty else None,
+        p_48=kwoty.p_48_podatek_naliczony if kwoty else None,
+        p_51=kwoty.p_51_do_zaplaty if kwoty else None,
+        p_53=kwoty.p_53_nadwyzka_naliczonego if kwoty else None,
+        zwrot_termin=zwrot_termin,
+        uzasadnienie=tekst,
+        uwagi=_uwagi_podgladu(
+            (*(kwoty or dane.miesiac).uwagi_pozycji, *ostrzezenia),
+            kwoty.p_53_nadwyzka_naliczonego if kwoty else None,
+            zwrot_termin,
+        ),
+    )
+
+
 def generuj_v7m(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1713,6 +2028,7 @@ def generuj_v7m(
     data_wytworzenia: datetime | None = None,
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> jpk_v7m.WynikGeneracji:
     """Brama do generowania JPK_V7M.
 
@@ -1722,8 +2038,16 @@ def generuj_v7m(
     `jpk_v7m_deklaracja`). Do obie strony wołały moduł domenowy
     wprost i była to jedyna droga do bazy omijająca `uslugi/` — reguła 1
     testu architektury pilnuje teraz, żeby nie wróciła.
+
+    `oczekiwany_sha256` to skrót pliku z `przygotuj_v7m` (podgląd). Bajty składa się
+    ponownie z tą samą `data_wytworzenia` i przy różnicy nic nie idzie na dysk ani do bazy.
     """
-    with operacja(conn, kontekst):
+    uzasadnienie = _tekst_uzasadnienia(uzasadnienie)
+    if oczekiwany_sha256 is not None and data_wytworzenia is None:
+        raise VatJpkError(
+            "Zapis z podglądu wymaga daty wytworzenia z tego podglądu.", kod="jpk.podglad_bez_daty"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
         _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
@@ -1732,6 +2056,21 @@ def generuj_v7m(
         _wymagaj_stawek_krajowych(
             jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie zapisano"
         )
+        if oczekiwany_sha256 is not None and data_wytworzenia is not None:
+            dane, _, bajty = _zbuduj_v7m(
+                cfg, conn, okres, wytworzenie=data_wytworzenia, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+            )
+            # Data z podglądu może być wsteczna, więc korektę sprawdzam także na dziś.
+            _wymagaj_korekty_na_dzis(
+                conn,
+                deklaracja="JPK_V7M",
+                okres_od=okres,
+                okres_do=okres,
+                cel_zlozenia=dane.cel_zlozenia,
+                nadplata=_nadplata_v7m(conn, okres, dane),
+                uzasadnienie=uzasadnienie,
+            )
+            _wymagaj_potwierdzonego_pliku(bajty, oczekiwany_sha256, okres, z_podgladu=True)
         return jpk_v7m.generuj(
             conn,
             cfg,
@@ -1752,6 +2091,7 @@ def generuj_v7k(
     data_wytworzenia: datetime | None = None,
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> jpk_v7k.WynikGeneracjiV7K:
     """Brama do generowania JPK_V7K — odpowiednik `generuj_v7m` wyżej, ten
     sam powód istnienia: okno, strona i wiersz poleceń mają JEDNO wejście do
@@ -1762,7 +2102,12 @@ def generuj_v7k(
     ust. 3 ustawy o VAT): plik V7K nie powstaje w ogóle, gdy profil
     podatnika mówi „miesięczna”, ani gdy metody z profilu wybrać się nie
     da — generator nie miałby czego składać."""
-    with operacja(conn, kontekst):
+    if oczekiwany_sha256 is not None and data_wytworzenia is None:
+        raise VatJpkError(
+            "Zapis z podglądu wymaga daty wytworzenia z tego podglądu.", kod="jpk.podglad_bez_daty"
+        )
+    uzasadnienie = _tekst_uzasadnienia(uzasadnienie)
+    with operacja(conn, kontekst), transakcja(conn):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
         _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
@@ -1773,6 +2118,21 @@ def generuj_v7k(
             okres,
             skutek="Nic nie zapisano",
         )
+        if oczekiwany_sha256 is not None and data_wytworzenia is not None:
+            dane, _, bajty, _ = _zbuduj_v7k(
+                cfg, conn, okres, wytworzenie=data_wytworzenia, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+            )
+            kw_od, kw_do = podatki_postepowania.okres_kwartalu(okres)
+            _wymagaj_korekty_na_dzis(
+                conn,
+                deklaracja="JPK_V7K",
+                okres_od=kw_od,
+                okres_do=kw_do,
+                cel_zlozenia=dane.cel_zlozenia,
+                nadplata=_nadplata_v7k(conn, okres, dane),
+                uzasadnienie=uzasadnienie,
+            )
+            _wymagaj_potwierdzonego_pliku(bajty, oczekiwany_sha256, okres, z_podgladu=True)
         return jpk_v7k.generuj(
             conn,
             cfg,

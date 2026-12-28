@@ -544,7 +544,7 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
     # Nadwyżka P_39 z lipca nie jest znana bez deklaracji, więc zero wpisuje scena jawnie: VAT to prawdziwe 0,00 zł.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
     uslugi_kpir.zamknij_miesiac_i_eksportuj(
         cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
     )
@@ -683,7 +683,7 @@ def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
         _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
         _wpis(conn, okres="2026-11", przychod="500.00")
         # Nadwyżka P_39 z lipca nie jest znana bez deklaracji, więc zero wpisuje scena jawnie.
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
         dzisiaj = date(2026, 12, 7)
         sierpien = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=dzisiaj)
         listopad = podsumowanie.dane_podsumowania(cfg, conn, "2026-11", dzisiaj=dzisiaj)
@@ -1135,7 +1135,7 @@ def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
     # Firma działa od 14.07.2026, więc sierpień nie ma poprzedniej deklaracji w całości przed startem:
     # P_39 sierpnia wpisuje człowiek (zero). Lipiec ma zerową nadwyżkę sam (czerwiec był przed startem).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
 
     dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
     lipiec = uslugi_podatki.dane_zaliczki(cfg, conn, LIPCIE).wynik
@@ -1864,14 +1864,16 @@ def test_produkcja_wiersz_sum_w_mailu(cfg_mail, monkeypatch):
 
 def _awaria_platnosci(monkeypatch: pytest.MonkeyPatch, *, okres: str) -> None:
     """Krok 6 rzuca wyjątek tylko dla `okres`; pozostałe miesiące liczy prawdziwa funkcja."""
-    prawdziwa = uslugi_rozliczenie.platnosci_miesiaca
+    # Podmiana idzie pod `zobowiazania_miesiaca`, z której liczą się pozycje. Prawdziwa funkcja musi być spoza
+    # podmiany, inaczej woła samą siebie.
+    prawdziwa = uslugi_rozliczenie.zobowiazania_miesiaca
 
-    def _platnosci(cfg, conn, miesiac, *, dzisiaj=None):
+    def _zobowiazania(cfg, conn, miesiac, *, dzisiaj=None):
         if miesiac == okres:
             raise RuntimeError("awaria wyliczeń testowa")
         return prawdziwa(cfg, conn, miesiac, dzisiaj=dzisiaj)
 
-    monkeypatch.setattr(uslugi_rozliczenie, "platnosci_miesiaca", _platnosci)
+    monkeypatch.setattr(uslugi_rozliczenie, "zobowiazania_miesiaca", _zobowiazania)
 
 
 def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, monkeypatch):
@@ -1886,6 +1888,9 @@ def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, mo
     assert dane.ksiega.przychod == Decimal("1000.00")
     assert dane.ksiega.koszty == Decimal("200.00")
     assert dane.ksiega.dochod == Decimal("800.00")
+    # Awaria jednego miesiąca to jedna uwaga. Drugi miesiąc liczy się normalnie, bez rekurencji.
+    assert sum("nie wypisano" in uwaga for uwaga in dane.uwagi) == 1
+    assert not any("RecursionError" in uwaga for uwaga in dane.uwagi)
     assert dane.zobowiazania == ()
     assert dane.sumy is None
     assert any(

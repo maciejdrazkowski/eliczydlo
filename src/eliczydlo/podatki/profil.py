@@ -56,7 +56,7 @@ zamienia na czytelny wyjątek domenowy, tak samo jak `ksef.proba
 from __future__ import annotations
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 import json
 import sqlite3
 from dataclasses import dataclass, replace
@@ -2555,6 +2555,15 @@ def kod_urzedu_dla_okresu(
                 "python -m eliczydlo podatki urzedy --szukaj <miasto>."
             ) from None
         return kod
+
+
+def na_dzien_z_listy(profile: Sequence[ProfilPodatkowy], dzien: date) -> ProfilPodatkowy | None:
+    """To samo rozstrzygnięcie co `obowiazujacy`, na już odczytanej liście `lista`: najnowszy start obejmujący `dzien`.
+    Lista jest malejąco po dacie początku, więc pierwszy pasujący profil jest tym, który wybrałby SQL. Brak to `None`."""
+    return next(
+        (p for p in profile if p.obowiazuje_od <= dzien and (p.obowiazuje_do is None or dzien <= p.obowiazuje_do)),
+        None,
+    )
 
 
 def na_dzien_albo_brak(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy | None:

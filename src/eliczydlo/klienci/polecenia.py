@@ -156,6 +156,7 @@ from eliczydlo.faktury.wystaw import (
     PodsumowaniePonowienia,
     TrybWystawienia,
     WynikPonowienia,
+    polecenie_zamiast_zamknietego_szkicu,
 )
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
@@ -2006,21 +2007,28 @@ def wznow_plan_faktury(
             "do `czeka`; wystawienie weźmie ten sam numer.",
         )
     if status == "odrzucona":
-        zamknieto_szkic = ksef_rozstrzygnij.szkic_zamkniety_po_probie(conn, faktura_id)
+        zamknieto_szkic = ksef_rozstrzygnij.zamknieto_szkic(conn, faktura_id)
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
         if zamknieto_szkic:
             # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
             # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
             # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
+            po_probie = ksef_proba.ma_probe(conn, faktura_id)
+            if po_probie:
+                poczatek = (
+                    f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`)."
+                )
+            else:
+                poczatek = f"Szkic {numer} zamknięto bez wysyłki do KSeF (`faktury zamknij-szkic`)."
+            zastepstwo = polecenie_zamiast_zamknietego_szkicu(conn, faktura_id, po_probie=po_probie)
             return WynikWznowienia(
                 plan_id,
                 "odrzucona",
                 faktura_id,
                 numer,
-                f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`). "
+                f"{poczatek} "
                 f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
-                f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
-                f"{numer}` z danymi zastępczej, z nowym numerem.",
+                f"faktury. {zastepstwo}",
             )
         return WynikWznowienia(
             plan_id,
@@ -2470,9 +2478,11 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
-def fraza_zamkniecia_szkicu(srodowisko: str, numer: str) -> str:
-    """Pisemne potwierdzenie zamknięcia szkicu po próbie: okno, strona i CLI budują ten sam napis. Nazywa
-    środowisko próby, bo dla `prod` to decyzja o produkcyjnym numerze faktury."""
+def fraza_zamkniecia_szkicu(srodowisko: str | None, numer: str) -> str:
+    """Pisemne potwierdzenie zamknięcia szkicu: okno, strona i CLI budują ten sam napis. Nazywa środowisko próby,
+    bo dla `prod` to decyzja o produkcyjnym numerze faktury. Szkic bez próby nie ma środowiska, więc fraza go nie nazywa."""
+    if not srodowisko:
+        return f"ZAMKNIJ SZKIC {numer}"
     return f"ZAMKNIJ SZKIC {srodowisko.upper()} {numer}"
 
 
@@ -3218,6 +3228,18 @@ def pobierz_do_zaplaty(
     return uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
 
 
+def pobierz_faktura_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    data_platnosci: date,
+    kontekst: Kontekst,
+) -> uslugi_kontrahenci.PlatnoscDoZaplaty | None:
+    """Pozycja jednej faktury z listy „Do zapłaty”: ta sama funkcja co `do_zaplaty`, ale bez budowania całej listy."""
+    return uslugi_kontrahenci.faktura_do_zaplaty(conn, faktura_zakupu_id, data_platnosci)
+
+
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
@@ -3282,6 +3304,30 @@ def zapisz_zawiadomienie_zaw_nr(
     )
 
 
+def pobierz_zawiadomienia_zaw_nr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-lista` w wierszu poleceń."""
+    return uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+
+
+def usun_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zawiadomienie_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-usun` w wierszu poleceń. Powód jest obowiązkowy."""
+    uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+        conn,
+        zawiadomienie_id=zawiadomienie_id,
+        powod=powod,
+        kontekst=kontekst,
+    )
+
+
 def zapisz_zaplate_bez_rachunku(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3310,10 +3356,11 @@ def cofnij_zaplate_bez_rachunku(
     powod: str,
     *,
     kontekst: Kontekst,
-) -> Decimal:
+) -> uslugi_kontrahenci.CofnietaZaplata:
     """Cofa zapłatę gotówką `wpis_id` tej faktury, pokazaną użytkownikowi; usługa odmawia, gdy nie jest to ostatni wpis
     faktury. Powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
     return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura_zakupu_id,
         wpis_id=wpis_id,
@@ -5258,14 +5305,39 @@ def generuj_jpk_v7m(
     kontekst: Kontekst,
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
+    data_wytworzenia: str | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikGeneracji:
     """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-40`, `rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
     wybiera, gdzie idzie nadwyżka z P_53: zwrot na rachunek zamiast przeniesienia (P_62).
     `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
-    okres jest już złożony. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
+    okres jest już złożony. `data_wytworzenia` i `oczekiwany_sha256` idą z podglądu (`podglad_przed_jpk_v7m`):
+    zapis odmawia, gdy dane zmieniły się od podglądu. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
+    data, skrot = uslugi_jpk.zapis_z_podgladu(data_wytworzenia, oczekiwany_sha256)
     return uslugi_jpk.generuj_v7m(
-        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+        cfg,
+        conn,
+        okres,
+        kontekst=kontekst,
+        zwrot_termin=zwrot_termin,
+        uzasadnienie=uzasadnienie,
+        data_wytworzenia=data,
+        oczekiwany_sha256=skrot,
     )
+
+
+def podglad_przed_jpk_v7m(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
+) -> uslugi_jpk.PodgladV7:
+    """Podgląd JPK_V7M przed zapisem: kwoty P_38-P_53, uwagi, data wytworzenia i SHA-256 pliku. Nic nie zapisuje.
+    Okno, strona i CLI `jpk v7m --podglad` wołają tę samą funkcję."""
+    return uslugi_jpk.przygotuj_v7m(cfg, conn, okres, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie)
 
 
 def wpisz_pojazd_vat(
@@ -5605,7 +5677,7 @@ def ustaw_nadwyzke_otwarcia_jpk(
 ) -> Decimal | None:
     """Nadwyżka z deklaracji złożonej poza programem (P_39) za `okres`: ta sama funkcja usługi co CLI
     `jpk nadwyzka-otwarcia`, okno i strona. Zwraca poprzednio wpisaną kwotę albo None."""
-    return uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, kwota, kontekst=kontekst)
+    return uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, kwota, kontekst=kontekst)
 
 
 def zamknij_probe_jpk(
@@ -5677,12 +5749,37 @@ def generuj_jpk_v7k(
     kontekst: Kontekst,
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
+    data_wytworzenia: str | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikGeneracjiV7K:
     """JPK_V7K za `okres`. `zwrot_termin` jak przy JPK_V7M, ale dotyczy deklaracji kwartalnej,
-    więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa)."""
+    więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa).
+    `data_wytworzenia` i `oczekiwany_sha256` idą z podglądu (`podglad_przed_jpk_v7k`), jak przy JPK_V7M."""
+    data, skrot = uslugi_jpk.zapis_z_podgladu(data_wytworzenia, oczekiwany_sha256)
     return uslugi_jpk.generuj_v7k(
-        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+        cfg,
+        conn,
+        okres,
+        kontekst=kontekst,
+        zwrot_termin=zwrot_termin,
+        uzasadnienie=uzasadnienie,
+        data_wytworzenia=data,
+        oczekiwany_sha256=skrot,
     )
+
+
+def podglad_przed_jpk_v7k(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
+) -> uslugi_jpk.PodgladV7:
+    """Podgląd JPK_V7K przed zapisem, jak `podglad_przed_jpk_v7m`: kwoty kwartału z pliku za ostatni miesiąc,
+    a za pierwszy i drugi miesiąc bez kwot. Nic nie zapisuje."""
+    return uslugi_jpk.przygotuj_v7k(cfg, conn, okres, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie)
 
 
 def generuj_jpk_pkpir(
@@ -6493,9 +6590,17 @@ def zapisz_ustawienia_firmy(
     *,
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
+    oczekiwany_skrot: str,
 ) -> WynikZapisu:
+    """Zapis pól firmy z ekranu, strony i CLI. `oczekiwany_skrot` to `DaneFirmy.skrot_configu` z chwili odczytu:
+    gdy plik zmienił się od tej chwili, zapis odmawia."""
     return uslugi_ustawienia.zapisz_dane_firmy(
-        cfg, conn, zmiany, kontekst=kontekst, obowiazuje_od_tekst=obowiazuje_od_tekst
+        cfg,
+        conn,
+        zmiany,
+        kontekst=kontekst,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        oczekiwany_skrot=oczekiwany_skrot,
     )
 
 
@@ -6931,12 +7036,12 @@ def rozdziel_zaplate_zakupu(
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
-    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
-    (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_zaplate_zakupu(
+    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`: zwraca pliki eksportu i ostrzeżenia."""
+    return uslugi_bank.rozdziel_zaplate_zakupu(
+        cfg,
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
@@ -6948,10 +7053,10 @@ def rozdziel_zaplate_zakupu(
 
 def cofnij_rozdzial_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> WynikRozstrzygniecia:
     """Cofnięcie rozdziału wydatku na faktury zakupu (`bank cofnij-rozdzial-zakupu`, okno i strona). Cienki wrapper
-    na `uslugi.bank.cofnij_rozdzial_zakupu`; `cfg` nieużywane, jak wyżej."""
-    uslugi_bank.cofnij_rozdzial_zakupu(conn, pozycja_id, kontekst=kontekst)
+    na `uslugi.bank.cofnij_rozdzial_zakupu`."""
+    return uslugi_bank.cofnij_rozdzial_zakupu(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def oznacz_bez_dopasowania(
@@ -6983,9 +7088,9 @@ def cofnij_brak_dopasowania(
 
 def cofnij_przypisanie(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> list[Path]:
+) -> WynikRozstrzygniecia:
     """Cofnięcie przypisania pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona). Cienki wrapper
-    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki wyciągów zregenerowane po cofnięciu."""
+    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki eksportu po cofnięciu i ostrzeżenia, gdy plik się nie zapisał."""
     return uslugi_bank.cofnij_przypisanie(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
@@ -6997,11 +7102,11 @@ def rozdziel_wplate(
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
-    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
-    (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_wplate(
+    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`."""
+    return uslugi_bank.rozdziel_wplate(
+        cfg,
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
@@ -7169,11 +7274,7 @@ def importuj_mt940_z_bajtow(
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
     zostaje wyciąg, którego nie ma w bazie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
-    try:
-        return importuj_mt940_wyciagu(cfg, conn, sciezka, kontekst=kontekst)
-    except BaseException:
-        sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst, kopia=True)
 
 
 def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
@@ -7230,11 +7331,9 @@ def importuj_csv_wyciagu_z_bajtow(
     odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
     Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
-    try:
-        return importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
-    except BaseException:
-        sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny, kopia=True
+    )
 
 
 def ustaw_walute_rachunku(
@@ -10132,6 +10231,14 @@ def pobierz_podsumowanie_zamkniecia(
     return uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, okres)
 
 
+def pobierz_artefakty_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_rozliczenie.Artefakt, ...]:
+    """Czysty odczyt — pliki, które proces miesiąca zostawia, dla pobrania z listy artefaktów. Bez reszty
+    podsumowania, żeby pobranie nie liczyło kroków, których nie potrzebuje."""
+    return uslugi_rozliczenie.artefakty_miesiaca(cfg, conn, okres)
+
+
 # ---: Podatki > Rozliczenie roczne -----------------
 
 
@@ -12312,15 +12419,29 @@ def usun_okres_obrotowy(
 
 
 def zamknij_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    data_zatwierdzenia: date | None,
+    kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`.
     NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
-    Wynik niesie pieczęć, żeby ekran mógł ją pokazać.
+    Wynik niesie pieczęć, żeby ekran mogł ją pokazać. `data_zatwierdzenia` to dzień zatwierdzenia
+    sprawozdania, wymagany przed każdą bramką.
 
     Bramkę i pieczęć składa `uslugi.rozliczenie.zamknij_okres_obrotowy`, więc odmowa jest ta sama
     z każdego klienta. Ten adapter tylko przekazuje wynik dalej."""
-    return uslugi_rozliczenie.zamknij_okres_obrotowy(cfg, conn, okres_id, kontekst=kontekst)
+    return uslugi_rozliczenie.zamknij_okres_obrotowy(
+        cfg,
+        conn,
+        okres_id,
+        data_zatwierdzenia=data_zatwierdzenia,
+        kontekst=kontekst,
+        bez_zatwierdzenia=bez_zatwierdzenia,
+    )
 
 
 def wycen_zobowiazania_walutowe(
@@ -13780,6 +13901,27 @@ def odnotuj_zlozenie_vat_ue(
     )
 
 
+def pobierz_lista_call_off_vat_ue(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_vat_ue.ListaCallOff:
+    """Pozycje call-off do odnotowania za okres (BYŁO i JEST). Tylko odczyt: okno, strona i CLI pokazują tę samą listę."""
+    return uslugi_vat_ue.lista_call_off(conn, okres)
+
+
+def odnotuj_korekte_call_off_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Odnotowanie korekty pozycji call-off (grupa 4) złożonej poza programem. `kod` to kod listy, którą pokazano
+    człowiekowi: rejestr zmieniony od tej listy odmawia. Zwraca opisy odnotowanych pozycji. Okno i strona wołają
+    ten adapter."""
+    return uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=okres, kod=kod, kontekst=kontekst).opisy()
+
+
 def pobierz_informacje_vat_ue(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_vat_ue.WpisInformacji, ...]:
@@ -14702,11 +14844,13 @@ def dodaj_przychod_ryczalt(
     data_wpisu: date | None = None,
     podmiot_powiazany: bool = False,
     najem_prywatny: bool | None = None,
+    mimo_powtorzenia: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
     albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę. Punkt 4 wymaga
-    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
+    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują. `mimo_powtorzenia` potwierdza drugi wpis tej
+    samej faktury (numer, punkt i data uzyskania); bez niego taki wpis odmawia."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         cfg,
@@ -14720,8 +14864,21 @@ def dodaj_przychod_ryczalt(
         dzisiaj=dzisiaj,
         podmiot_powiazany=podmiot_powiazany,
         najem_prywatny=najem_prywatny,
+        mimo_powtorzenia=mimo_powtorzenia,
     )
 
+
+
+def potwierdz_przychod_roku_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> None:
+    """Potwierdzenie, że ewidencja ryczałtu za `rok` ma cały przychód, mimo pierwszego wpisu po stycznii. Okno, strona
+    i CLI `ryczalt przychod-roku potwierdz` wołają tę samą usługę."""
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=rok, kontekst=kontekst)
 
 
 def skoryguj_przychod_ryczalt(

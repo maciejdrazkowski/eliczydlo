@@ -187,6 +187,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_zamknij_szkic = QPushButton("Zamknij szkic…")
         self._przycisk_zamknij_szkic.setEnabled(False)
         self._przycisk_zamknij_szkic.setToolTip(
+            "Dla zaznaczonego szkicu, który nie był wysyłany: zamyka go bez pytania KSeF. "
             "Dla zaznaczonego szkicu po próbie, której nie da się ponowić: program najpierw zapyta KSeF o każdą próbę "
             "tego szkicu. Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zapisze. "
             "Zamknięta faktura jest odrzucona z powodem i nie wchodzi do obrotu."
@@ -615,7 +616,7 @@ class EkranFakturySprzedazy(QWidget):
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.zamkniecie_mozliwe:
             return
-        srodowisko = wiersz.srodowisko_proby or ""
+        srodowisko = wiersz.srodowisko_proby
         dialog = ZamknijSzkicDialog(
             wiersz.numer,
             srodowisko,
@@ -630,7 +631,7 @@ class EkranFakturySprzedazy(QWidget):
             self._watek,
             _POL_ZAMKNIJ_SZKIC,
             potwierdzone_w_dialogu(self._watek, polecenia.zamknij_szkic_nie_do_ponowienia),
-            opis=f"Zamknięcie szkicu {wiersz.numer} ({srodowisko})",
+            opis=f"Zamknięcie szkicu {wiersz.numer}" + ("" if srodowisko is None else f" ({srodowisko})"),
             faktura_id=wiersz.id,
             uzasadnienie=dialog.uzasadnienie(),
             potwierdzono=True,
@@ -644,6 +645,7 @@ class EkranFakturySprzedazy(QWidget):
             "Zamknięcie szkicu",
             f"Szkic {r.numer} zamknięty jako odrzucony z powodem. Faktura nie jest w obrocie.\n"
             f"Powód: {r.powod}\n"
+            f"{wynik.zamiast}\n"
             "Dowód: wpis faktura_szkic_zamkniety w dzienniku zdarzeń.",
         )
 

@@ -526,7 +526,7 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
     """Obrót z prawem do odliczenia i obrót ogółem roku `rok` z rejestru sprzedaży, bez VAT.
 
     Z prawem: sprzedaż opodatkowana 23, 8 i 5 % oraz 0 %, WDT (K_21), eksport (K_22) i świadczenia
-    „np II” (K_12, art. 100 ust. 1 pkt 4). Bez prawa: zwolniona (K_10). Wyłączenia z ust. 5 i 6
+    „np II” (K_12, art. 100 ust. 1 pkt 4). Bez prawa: zwolniona (K_10) i zwolniona z raportu kasy (RO zw). Wyłączenia z ust. 5 i 6
     program nie zna, więc wchodzą do obrotu w pełnej wysokości.
 
     „np I” zapisuje się w K_11 bez K_12. Dałoby prawo tylko wtedy, gdyby w kraju była to czynność
@@ -546,16 +546,17 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
         (_suma_kolumn(w, ("k_13", "k_15", "k_17", "k_19", "k_21", "k_22")) for w in wiersze),
         _ZERO,
     )
-    # Raporty dobowe z kasy (RO) to sprzedaż opodatkowana bez faktury, więc wchodzą do obrotu z prawem
-    # i do mianownika tak jak rejestr sprzedaży (K_15 do K_20 w JPK_V7M).
+    # Raporty dobowe z kasy (RO) bez faktury: 23, 8, 5 i 0 % wchodzą do obrotu z prawem i do mianownika tak jak rejestr
+    # sprzedaży (K_13 do K_20 w JPK_V7M). Zwolniona z kasy (zw, K_10) to obrót bez prawa do odliczenia.
     raporty_kasy = conn.execute(
-        "SELECT netto FROM rejestr_vat_raport_kasy WHERE okres >= ? AND okres <= ?",
+        "SELECT stawka, netto FROM rejestr_vat_raport_kasy WHERE okres >= ? AND okres <= ?",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
-    z_prawem += sum((_dec(w[0]) for w in raporty_kasy), _ZERO)
+    z_prawem += sum((_dec(netto) for stawka, netto in raporty_kasy if stawka != "zw"), _ZERO)
     np_ii = sum((_suma_kolumn(w, ("k_12",)) for w in wiersze), _ZERO)
     np_wszystkie = sum((_suma_kolumn(w, ("k_11",)) for w in wiersze), _ZERO)
     zwolnione = sum((_suma_kolumn(w, ("k_10",)) for w in wiersze), _ZERO)
+    zwolnione += sum((_dec(netto) for stawka, netto in raporty_kasy if stawka == "zw"), _ZERO)
     np_i = np_wszystkie - np_ii
     z_prawem += np_ii
     z_prawem += rv.netto_oss_w_procedurze_pln(conn, rok)

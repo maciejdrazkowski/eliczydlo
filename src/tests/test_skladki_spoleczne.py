@@ -31,9 +31,11 @@ from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_pit36l_xml import _config
+from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg
 
 #: Mężczyzna ur. 1990-01-01 (36 lat w 2026 — pod progiem FP).
 PESEL_MEZCZYZNA_36 = "90010100016"
@@ -963,6 +965,19 @@ def test_limit_mzp_okresy_60_miesiecy_otwiera_nowy_okres(tmp_path: Path):
     conn.close()
 
 
+def test_limit_mzp_zawieszone_miesiace_nie_zjadaja_limitu_36(tmp_path: Path):
+    """36 kolejnych miesięcy z ulgą MZP (01.2024–12.2026), z nich 6 w całości zawieszonych (01–06.2024).
+    Miesiąc zawieszony w całości nie podlega ubezpieczeniu (art. 36a ust. 2), więc nie zjada limitu 36 z 60
+    (art. 18c ust. 11c). Zostaje 30 miesięcy z podstawą; 37. miesiąc kalendarzowy (01.2027) to 31. Limit nie
+    jest przekroczony."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2024, 1, 1), do=date(2026, 12, 31), podstawa="4000.00")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2024, 1, 1), do=date(2026, 12, 31))
+    _zawieszenie(conn, date(2024, 1, 1), date(2024, 6, 30))
+    skladki_spoleczne._limit_mzp_36_z_60(conn, uid, date(2027, 1, 1))
+    conn.close()
+
+
 def test_limit_mzp_37_miesiac_w_okresie_odmowa(tmp_path: Path):
     """11.2021–10.2024 to 36 miesięcy z podstawą; 11.2024 jako 37. w tym samym
     okresie 60 miesięcy przekracza limit."""
@@ -1324,6 +1339,57 @@ def test_cli_mzp_podstawa_od_uzytkownika(tmp_path: Path, capsys):
     assert "mzp-zapisz --ubezpieczony ID --rok 2026 --kwota 2465.76" in wyjscie
 
 
+def test_cli_mzp_podstawa_kwota_z_kropka_jako_tysiace_odmawia(tmp_path: Path, capsys):
+    """`200.000` może być 200 zł albo 200 000 zł: program nie zgaduje i odmawia przed wyliczeniem podstawy."""
+    plik_config = _plik_config(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik_config),
+            "podatki", "mzp-podstawa",
+            "--rok", "2026",
+            "--forma", "skala",
+            "--dochod", "60000",
+            "--przychod", "200.000",
+            "--dni", "365",
+            "--skladki-w-kup", "0",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "można czytać na dwa sposoby" in wyjscie
+    assert "Podstawa Małego ZUS Plus" not in wyjscie
+    assert "Traceback" not in wyjscie
+
+
+def test_cli_mzp_podstawa_kwota_z_przecinkiem_i_spacja_jak_bez_nich(tmp_path: Path, capsys):
+    """`60000,00` i `60 000 zł` to ta sama kwota co `60000`: wydruk ma być identyczny."""
+    plik_config = _plik_config(tmp_path)
+
+    def _wydruk(dochod: str) -> str:
+        kod = main(
+            [
+                "--config", str(plik_config),
+                "podatki", "mzp-podstawa",
+                "--rok", "2026",
+                "--forma", "skala",
+                "--dochod", dochod,
+                "--przychod", "100000",
+                "--dni", "365",
+                "--skladki-w-kup", "0",
+            ]
+        )
+        wyjscie = capsys.readouterr().out
+        assert kod == 0, wyjscie
+        return wyjscie
+
+    wzorcowy = _wydruk("60000")
+    assert "2465.76" in wzorcowy
+    assert _wydruk("60000,00") == wzorcowy
+    assert _wydruk("60 000 zł") == wzorcowy
+
+
 def test_cli_mzp_podstawa_skladki_w_kup_dodane_do_dochodu(tmp_path: Path, capsys):
     plik_config = _plik_config(tmp_path)
 
@@ -1430,6 +1496,52 @@ def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: 
     assert odliczenie.odliczenie_pit == Decimal("1234.56")
 
 
+def test_reczna_suma_za_miesiac_zamkniecia_dzialalnosci(tmp_path: Path):
+    """Działalność i okres kończą się 15.03.2026, więc marzec ma 15 dni z 31 i program odmawia (pierwszy niepełny
+    miesiąc). Kwotę ręczną wpisuje się z datą końca działalności: bez niej kartoteka ma dziurę po 15.03 i odmawia
+    o braku pokrycia. Odliczenie z tą samą datą zwraca wpisaną kwotę."""
+    conn, uid = _baza(tmp_path)
+    koniec = date(2026, 3, 15)
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=koniec, podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=koniec)
+
+    skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-03", kwota=Decimal("1234.56"), data_zakonczenia=koniec
+    )
+
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-03", data_zakonczenia=koniec)
+    wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
+    conn.close()
+    assert wierszy == 1
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("1234.56")
+
+
+def test_usluga_reczna_suma_za_miesiac_zamkniecia_zapisuje_wiersz(tmp_path: Path):
+    """Usługa (CLI, okno, strona) podaje datę końca z configu. Bez niej zapis za marzec 2026 odmawia
+    o braku pokrycia, bo kartoteka kończy się 15.03, a program nie zna końca działalności. Test woła usługę
+    z configu i sprawdza jeden wiersz w `skladka_reczna_miesiaca`."""
+    conn, uid = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    koniec = date(2026, 3, 15)
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=koniec, podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=koniec)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 1, 1), data_zakonczenia=koniec)
+
+    uslugi_podatki.zapisz_skladke_reczna(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ręczna suma za miesiąc zamknięcia"),
+        miesiac="2026-03",
+        kwota_tekst="1234,56",
+    )
+    wierszy = conn.execute(
+        "SELECT COUNT(*) FROM skladka_reczna_miesiaca WHERE miesiac = ?", ("2026-03",)
+    ).fetchone()[0]
+    conn.close()
+    assert wierszy == 1
+
+
 def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
     """Ręczną sumę przyjmuje tylko miesiąc, za który program odmawia. Za miesiąc,
     który program liczy z kartoteki, wpis byłby drugim rozsądkiem obok wyliczenia,
@@ -1468,6 +1580,44 @@ def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
     wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
     conn.close()
     assert wierszy == 0
+
+
+def test_wylicz_narastajaco_liczy_kazdy_miesiac_najwyzej_raz(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Pełny ZUS z podstawą 5 652,00 zł przez 2026, wpłaty składek za 01–11 w pełnej kwocie (1 926,76 zł: E 1 103,27,
+    R 452,16, W 94,39, chorobowa 138,47, FP+FS 138,47). Każdy miesiąc liczy się raz na przebieg, więc
+    `_okresy_w_miesiacu` idzie najwyżej 12 razy dla 12 miesięcy. Dotychczas każdy miesiąc przeliczał wszystkie
+    wcześniejsze, czyli setki wywołań. Kwoty z jednego przebiegu muszą być takie same jak z osobnych wywołań."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    for numer in range(1, 12):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(2026, numer + 1, 10),
+            okres=f"2026-{numer:02d}",
+            kwota=Decimal("1926.76"),
+        )
+    _profil_skala(conn)
+
+    wywolania: list[date] = []
+    oryginal = skladki_spoleczne._okresy_w_miesiacu
+
+    def licznik(conn_, ubezpieczony_id, poczatek, koniec):
+        wywolania.append(poczatek)
+        return oryginal(conn_, ubezpieczony_id, poczatek, koniec)
+
+    monkeypatch.setattr(skladki_spoleczne, "_okresy_w_miesiacu", licznik)
+    deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-12", od_dzialalnosci=date(2026, 1, 1))
+    assert len(wywolania) <= 12
+
+    monkeypatch.setattr(skladki_spoleczne, "_okresy_w_miesiacu", oryginal)
+    wspolna: dict = {}
+    for numer in range(1, 13):
+        miesiac = f"2026-{numer:02d}"
+        assert skladki_spoleczne.odliczenie_miesiaca(conn, miesiac, pamiec=wspolna) == (
+            skladki_spoleczne.odliczenie_miesiaca(conn, miesiac)
+        )
+    conn.close()
 
 
 def test_pelny_zus_pierwszy_miesiac_z_wyzsza_podstawa_przyjmuje_kwote_reczna(tmp_path: Path):

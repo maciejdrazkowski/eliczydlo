@@ -653,6 +653,9 @@ class OknoGlowne(QMainWindow):
     #: rewizji powłoki, więc odpowiedzi zlecone dla poprzedniej firmy są
     #: już wtedy unieważnione.
     zadano_przelaczenie_podmiotu = Signal(str)
+    #: (cel, komunikat) — ekran zapisał `config.toml` i prosi o przeładowanie: okno wczyta config od nowa,
+    #: zbuduje się na nim od zera i pokaże ekran `cel` z komunikatem. Podpina to `gui.przelaczanie.PrzelacznikPodmiotu`.
+    zadano_przeladowanie_configu = Signal(str, str)
 
     def __init__(
         self,
@@ -799,6 +802,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_ustawienia = EkranUstawienia(cfg, watek, stan)
         self._ekran_centrum_podmioty = EkranCentrumPodmioty(cfg, watek)
         self._ekran_centrum_ustawienia_firmy = EkranCentrumUstawieniaFirmy(cfg, watek)
+        self._ekran_centrum_ustawienia_firmy.przeladowanie_zadane.connect(self.zadano_przeladowanie_configu)
         self._ekran_centrum_backup = EkranCentrumBackup(cfg, watek)
         self._ekran_centrum_diagnostyka = EkranCentrumDiagnostyka(cfg, watek)
         self._ekran_skrzynka = EkranSkrzynka(cfg, watek)
@@ -1300,6 +1304,12 @@ class OknoGlowne(QMainWindow):
         )
 
     # --- nawigacja z wnętrza ekranu ---
+
+    def pokaz_po_przeladowaniu(self, cel: str, komunikat: str) -> None:
+        """Po przeładowaniu configu (`PrzelacznikPodmiotu.przeladuj_config`): otwiera ekran `cel` i pokazuje,
+        co zrobiono, albo że wynik zapisu jest nieznany. Komunikat to okno, a nie cicha zmiana ekranu: właściciel ma go zobaczyć."""
+        self._pokaz_ekran(cel)
+        QMessageBox.information(self, "Dane firmy", komunikat)
 
     def _pokaz_ekran(self, klucz: str) -> None:
         """Przełącza na ekran o danym KLUCZU — dla pasków i kart, które
