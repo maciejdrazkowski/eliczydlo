@@ -87,6 +87,8 @@ def konsekwencje(rodzaj_ksiegi: str, data_wpisu: date, koniec_9: date | None) ->
             "`python -m eliczydlo przeksztalcenie wykaz`.",
             f"Spis z natury na dzień {data_wpisu.isoformat()} ze stawką VAT każdej pozycji "
             "(art. 14 ust. 5 ustawy o VAT): `python -m eliczydlo przeksztalcenie spis`.",
+            f"Zapisz tę samą datę wpisu ({data_wpisu.isoformat()}) w bazie spółki "
+            "(bez niej CIT spółki nie zna przekształcenia).",
         ]
     else:
         if koniec_9 is not None:
@@ -299,12 +301,19 @@ def korekta(
                 dane_przed={"data_wpisu_krs": stara.isoformat()},
                 dane_po={"data_wpisu_krs": data_nowa.isoformat()},
             )
+    # Zmiana daty w bazie JDG zostawia w spółce starą datę, więc przypomnienie idzie na wynik tylko dla tej bazy.
+    przypomnienie = (
+        ("Popraw datę także w drugiej bazie, bo CIT spółki liczy przekształcenie z tej daty.",)
+        if cfg.rodzaj_ksiegi == "kpir"
+        else ()
+    )
     return WynikKorekty(
         data_poprzednia=stara,
         data_wpisu=data_nowa,
         konsekwencje=(
             *_okres_niezgodny_z_wpisem(cfg, conn, data_nowa),
             *konsekwencje(cfg.rodzaj_ksiegi, data_nowa, podatki_cit.koniec_wylaczenia_9_procent(conn, data_nowa)),
+            *przypomnienie,
         ),
         dziennik_id=wpis_id,
     )
