@@ -241,6 +241,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "korekta_kosztu_vat_poza_programem": "Zapisano korektę kosztu VAT poza programem (zamknięty miesiąc KPiR)",
     "korekta_rr": "Zapisano korektę faktury VAT RR",
     "korekta_statusu_vat_spolki": "Skorygowano status VAT spółki",
+    "korekta_vat_bez_zmiany_kosztu": "Zmieniono VAT w koszcie bez zmiany kosztu KPiR (zaokrąglenie po limicie samochodu)",
     "kurs_ebc_waluty_skorygowany": "Skorygowano kurs EBC",
     "kurs_ebc_waluty_zapisany": "Zapisano kurs EBC",
     "kurs_euro_sme_skorygowany": "Skorygowano kurs euro (SME)",
