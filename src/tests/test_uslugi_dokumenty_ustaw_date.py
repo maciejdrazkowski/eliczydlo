@@ -18,14 +18,17 @@ miesiąca jest nieodwracalne (`uslugi.kpir.zamknij_miesiac_i_eksportuj`,
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import DokumentyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from tests.conftest import oznacz_podmiot
 
@@ -225,3 +228,58 @@ def test_zly_zapis_daty_to_odmowa_a_data_w_bazie_bez_zmian(conn, tmp_path, konte
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"
     assert conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0] == zdarzen_przed
+
+
+def test_pusty_numer_dostaje_numer_i_slad_w_dzienniku(conn, tmp_path, kontekst):
+    """Dokument bez numeru dostaje numer z zachowaniem spacji wokół wartości obciętych, a dziennik ma wpis.
+    Ręcznie: numer „ FV 1/2026 ” po obcięciu to „FV 1/2026”, wpis `dokument_numer_uzupelniony` jeden.
+    Na kodzie sprzed poprawki `uzupelnij_numer` nie istnieje, więc test pada już na wywołaniu."""
+    dokument_id = _zarejestruj(conn, tmp_path, kontekst, nazwa_pliku="bez-numeru.pdf", data_dokumentu="2026-03-10")
+    conn.execute("UPDATE dokument SET numer_dokumentu = NULL WHERE id = ?", (dokument_id,))
+    uslugi_dokumenty.uzupelnij_numer(_CFG_JDG, conn, dokument_id, " FV 1/2026 ", kontekst=kontekst)
+    assert conn.execute("SELECT numer_dokumentu FROM dokument WHERE id = ?", (dokument_id,)).fetchone() == ("FV 1/2026",)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_numer_uzupelniony'"
+    ).fetchone()[0] == 1
+
+
+def test_wpisany_numer_nie_jest_nadpisywany(conn, tmp_path, kontekst):
+    """Polecenie uzupełnia pusty numer i nie zmienia wpisanego.
+    Ręcznie: numer „FV 1/2026” zostaje, a odmowa kodem `dokumenty.numer_juz_jest`.
+    Na kodzie sprzed poprawki funkcji nie ma, więc asercja na kod odmowy nie przechodzi."""
+    dokument_id = _zarejestruj(conn, tmp_path, kontekst, nazwa_pliku="z-numerem.pdf", data_dokumentu="2026-03-10")
+    conn.execute("UPDATE dokument SET numer_dokumentu = 'FV 1/2026' WHERE id = ?", (dokument_id,))
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.uzupelnij_numer(_CFG_JDG, conn, dokument_id, "FV 9/2026", kontekst=kontekst)
+    assert blad.value.kod == "dokumenty.numer_juz_jest"
+    assert conn.execute("SELECT numer_dokumentu FROM dokument WHERE id = ?", (dokument_id,)).fetchone() == ("FV 1/2026",)
+
+
+def test_pusty_numer_w_polu_odmawia(conn, tmp_path, kontekst):
+    """Same spacje to nie numer: odmowa przed zapisem, bez wpisu w dzienniku.
+    Ręcznie: „   ” po obcięciu to pusty napis. Na kodzie sprzed poprawki funkcji nie ma, więc test pada."""
+    dokument_id = _zarejestruj(conn, tmp_path, kontekst, nazwa_pliku="puste.pdf", data_dokumentu="2026-03-10")
+    conn.execute("UPDATE dokument SET numer_dokumentu = NULL WHERE id = ?", (dokument_id,))
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.uzupelnij_numer(_CFG_JDG, conn, dokument_id, "   ", kontekst=kontekst)
+    assert blad.value.kod == "dokumenty.numer_pusty"
+    assert conn.execute("SELECT numer_dokumentu FROM dokument WHERE id = ?", (dokument_id,)).fetchone() == (None,)
+
+
+def test_dekret_z_dokumentem_bez_numeru_odmawia_przed_zapisem(conn, tmp_path, kontekst):
+    """Dekret z dokumentem bez numeru odmawia, zanim powstanie wiersz. Storno jest poza tą regułą.
+    Ręcznie: pusty numer dokumentu, pozycji zero; oczekiwany kod `ksiegi.dokument_bez_numeru`.
+    Na kodzie sprzed poprawki kod jest inny (brak okresu albo pusta pozycja), więc asercja pada."""
+    dokument_id = _zarejestruj(conn, tmp_path, kontekst, nazwa_pliku="dekret-bez-numeru.pdf", data_dokumentu="2026-03-10")
+    conn.execute("UPDATE dokument SET numer_dokumentu = NULL WHERE id = ?", (dokument_id,))
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dziennik.utworz_dekret_roboczy(
+            conn,
+            data_operacji=date(2026, 3, 10),
+            data_zaksiegowania=date(2026, 3, 10),
+            opis="Zakup bez numeru",
+            pozycje=[],
+            dokument_id=dokument_id,
+        )
+    assert blad.value.kod == "ksiegi.dokument_bez_numeru"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
