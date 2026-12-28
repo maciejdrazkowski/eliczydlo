@@ -583,20 +583,24 @@ def _op_plik(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         os.close(fd)
 
 
-def stan_polecenia(wpisy: list[dict[str, Any]]) -> str:
-    """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia)
-    albo `zakonczone`. Serwer i udawane łącze w testach liczą go tą funkcją."""
+def stan_polecenia(wpisy: list[dict[str, Any]], *, proces_zyje: bool) -> str:
+    """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia, proces żyje),
+    `przerwane` (rezerwacja bez zakończenia, a proces już nie trzyma blokady) albo `zakonczone`. Serwer i udawane
+    łącze w testach liczą go tą funkcją."""
     if not wpisy:
         return "brak"
     operacje = {w["operacja"] for w in wpisy}
     if OPERACJA_REZERWACJI in operacje and OPERACJA_ZAKONCZENIA not in operacje:
-        return "w_toku"
+        return "w_toku" if proces_zyje else "przerwane"
     return "zakonczone"
 
 
 def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
     cfg = _cfg_podmiotu(cfg_glowny, zadanie)
     command_id = _command_id(zadanie)
+    # Blokadę sprawdza się przed odczytem wpisów: proces zwalnia blokadę dopiero po zapisaniu zakończenia, więc
+    # wolna blokada oznacza, że zakończenie, jeśli było, już jest w dzienniku.
+    proces_zyje = not _blokada_wolna(cfg, command_id)
     conn = _otworz_do_odczytu(cfg.sciezka("baza_danych"))
     try:
         wiersze = conn.execute(
@@ -611,7 +615,13 @@ def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         for w in wiersze
     ]
     wyjscie.naglowek(
-        {"ok": True, "op": "stan", "command_id": command_id, "stan": stan_polecenia(wpisy), "wpisy": wpisy}
+        {
+            "ok": True,
+            "op": "stan",
+            "command_id": command_id,
+            "stan": stan_polecenia(wpisy, proces_zyje=proces_zyje),
+            "wpisy": wpisy,
+        }
     )
 
 
@@ -761,6 +771,9 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
             zasoby.callback(conn.close)
             wiazanie.arguments["conn"] = conn
             if rodzaj == "zapis":
+                # Blokada na całe polecenie: zajęta znaczy, że inny proces je wykonuje, więc odmowa idzie przed adapterem.
+                # Zwalniana po `_zakoncz`, także przy odmowie rezerwacji; żądanie bez blokady jej nie rusza.
+                zasoby.callback(_zwolnij_blokade, _zajmij_blokade(cfg, command_id))
                 _zarezerwuj(conn, kontekst, nazwa, cfg.sciezka("baza_danych"), wersja_kopii)
                 zarezerwowano = True
         wywolanie = dict(wiazanie.kwargs)
@@ -783,6 +796,54 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
             f"„{nazwa}” został wykonany, ale jego wyniku nie da się przesłać ({type(wynik)}). Odśwież kopię.",
         ) from blad
     wyjscie.naglowek({"ok": True, "op": "wykonaj", "command_id": command_id, "wynik": wynik})
+
+
+def _plik_blokady(cfg: Konfiguracja, command_id: str) -> Path:
+    """Plik blokady polecenia obok bazy. `command_id` to kanoniczny UUID, więc nazwa pliku jest bezpieczna."""
+    return cfg.sciezka("baza_danych").parent / f".zdalne-{command_id}.lock"
+
+
+def _zajmij_blokade(cfg: Konfiguracja, command_id: str) -> tuple[int, Path]:
+    """Blokada `flock` na czas całego polecenia. Zajęta znaczy, że inny proces wykonuje to samo `command_id`."""
+    import fcntl
+
+    sciezka = _plik_blokady(cfg, command_id)
+    fd = os.open(sciezka, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise OdmowaWykonawcyError(
+            KOD_COMMAND_ID_ZREALIZOWANY,
+            "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
+        ) from None
+    return fd, sciezka
+
+
+def _zwolnij_blokade(blokada: tuple[int, Path]) -> None:
+    """Usuwa plik, póki blokada jest nasza, potem zamyka deskryptor; zamknięcie zwalnia `flock`."""
+    fd, sciezka = blokada
+    try:
+        sciezka.unlink(missing_ok=True)
+    finally:
+        os.close(fd)
+
+
+def _blokada_wolna(cfg: Konfiguracja, command_id: str) -> bool:
+    """Próba `LOCK_NB` na istniejącym pliku blokady. Brak pliku to wolna blokada."""
+    import fcntl
+
+    try:
+        fd = os.open(_plik_blokady(cfg, command_id), os.O_RDONLY)
+    except FileNotFoundError:
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+    return True
 
 
 def _zarezerwuj(

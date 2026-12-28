@@ -300,7 +300,8 @@ class UdawaneLacze:
             conn.close()
         if self.stan_wymuszony is not None:
             return {"stan": self.stan_wymuszony, "wpisy": wpisy}
-        return {"stan": stan_polecenia(wpisy), "wpisy": wpisy}
+        # Udawane łącze nie trzyma blokady polecenia, więc żyjący proces dotyczy tylko `stan_wymuszony`.
+        return {"stan": stan_polecenia(wpisy, proces_zyje=True), "wpisy": wpisy}
 
     def pobierz_plik(self, podmiot: str, sciezka_serwera: str, katalog: Path) -> Path:
         """Operacja `plik`: bajty pliku z katalogów danych podmiotu do `katalog`."""
