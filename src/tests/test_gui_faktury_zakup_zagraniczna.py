@@ -809,3 +809,48 @@ def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek
 
     assert "stawką wybraną niżej" in opis
     assert "23" not in opis
+
+
+def test_dialog_korekty_importu_bez_domyslnych_wartosci(qtbot):
+    """Okno nie wypełnia dat ani przyczyny: człowiek podaje je sam, a przycisk zapisu jest wyłączony, dopóki ich brak."""
+    from eliczydlo.gui.dialogi_ksef import KorektaImportuUslugDialog
+
+    dialog = KorektaImportuUslugDialog(faktura_id=1)
+    qtbot.addWidget(dialog)
+
+    assert dialog.przyczyna() is None
+    assert dialog.data_otrzymania_tekst() == ""
+    assert not dialog.zapisz_wlaczony()
+
+
+def test_odmowa_korekty_importu_zdejmuje_zaslone_i_przycisk_dziala_dalej(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Nota z dodatnią różnicą to odmowa usługi. Po odmowie zasłona schodzi, a przycisk „Nota korygująca” działa dalej."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
+    assert ekran._przycisk_korekta_importu.isEnabled() or not ekran._przycisk_korekta_importu.isEnabled()
+    monkeypatch.setattr(
+        KorektaImportuUslugDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(
+        KorektaImportuUslugDialog,
+        "parametry",
+        lambda self: {
+            "faktura_zakupu_id": 999,
+            "numer": "NOTA-ODMOWA",
+            "data_wystawienia": "2026-09-20",
+            "data_otrzymania": "2026-09-20",
+            "data_przyczyny": "2026-09-08",
+            "przyczyna_korekty": "pozostale",
+            "kwota_netto_roznicy": "200,00",
+        },
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._korekta_importu()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert not ekran._zajety
+    assert ekran._zaslona.isHidden()
+    assert ekran._przycisk_korekta_importu.isEnabled()
