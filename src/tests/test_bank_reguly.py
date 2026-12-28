@@ -28,6 +28,8 @@ from eliczydlo.bledy import BankError
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_mt940 import PRZYKLAD_PROSTY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
@@ -1672,6 +1674,19 @@ def test_pit28_blokuje_usuniecie_skladki_zdrowotnej_i_spolecznej(cfg, conn):
     assert spoleczne in _id_wplat(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
 
 
+def test_sp_cywilna_nie_ma_zaliczki_cit():
+    """Spółka cywilna nie jest podatnikiem CIT (art. 1 ustawy o CIT), więc z wyciągu nie zapisze
+    zaliczki CIT. Ręcznie: ('vat', 'zaliczka_pit4', 'zaliczka_pit8ar'). Spółka z o.o. zostaje z CIT.
+
+    MUTACJA-DOWOD: powrót do wspólnej listy spółek daje `zaliczka_cit` i czerwieni pierwszy assert."""
+    assert bank_reguly.rodzaje_podatku_dla_formy("sp_cywilna") == (
+        "vat",
+        "zaliczka_pit4",
+        "zaliczka_pit8ar",
+    )
+    assert "zaliczka_cit" in bank_reguly.rodzaje_podatku_dla_formy("sp_zoo")
+
+
 def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
     """Zaliczka CIT liczy się per okres do ewidencji CIT-8 za rok początku okresu obrotowego. CIT-8 za
     poprzedni rok nie blokuje zaliczki bieżącego roku."""
@@ -1748,10 +1763,12 @@ def test_usuniecie_wplaty_za_miesiac_granicy_sprawdza_zeznanie_jej_okresu(cfg, c
     assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [wplata_likwidacji]
 
 
-def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, conn):
-    """Potwierdzenie przelewu jest dowodem zapłaty. Usunięcie odmawia nawet bez złożonego zeznania,
-    a powiązanie dokumentu z wpłatą liczy się tak samo jak plik przy zapisie."""
+def test_wplata_z_dolaczonym_potwierdzeniem_da_sie_usunac_a_plik_zostaje_w_rejestrze(cfg, conn):
+    """Błędną wpłatę z potwierdzeniem przelewu da się usunąć i wpisać od nowa. Potwierdzenie zostaje w rejestrze
+    dokumentów bez powiązania (`encja_typ` NULL), gotowe do przypięcia do poprawnej wpłaty. Liczby: wpłata 1073,00 zł
+    za 2026-11, bez złożonego zeznania i bez wpisu KPiR, więc nic innego jej nie blokuje."""
     from eliczydlo.dokumenty import model as dokumenty_model
+    from eliczydlo.uslugi import podatki as uslugi_podatki
 
     wplata_id = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
@@ -1760,10 +1777,16 @@ def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, 
         conn, rodzaj="inny", sciezka="przelew.pdf", zrodlo="recznie", hash_sha256="h-przelew", rozmiar_bajtow=3
     )
     dokumenty_model.powiaz_z_encja(conn, dokument_id, encja_typ="wplata", encja_id=wplata_id)
-    with pytest.raises(NieprawidloweDaneError) as wyjatek:
-        _usun(cfg, conn, wplata_id)
-    assert wyjatek.value.kod == "podatki.wplata_z_potwierdzeniem"
-    assert wplata_id in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+    zdanie = uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=_kontekst("usunięcie z potwierdzeniem"))
+    conn.commit()
+
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument_id,)).fetchone()) == (
+        None,
+        None,
+    )
+    assert zdanie is not None and "w rejestrze dokumentów" in zdanie
+    assert "--plik" in zdanie
 
 
 def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn):
@@ -2026,3 +2049,56 @@ def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
         uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie bez waluty"))
     assert wyjatek.value.kod == "bank.propozycja_waluta"
     assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+def test_powtorzona_skladka_zdrowotna_z_przelewu_ostrzega_numerem_pierwszej_wplaty(cfg, conn):
+    """Składka zdrowotna 500,00 zł za 2026-03 zatwierdzona z przelewu (wpłata pierwsza). Ta sama wpłata wpisana ręcznie:
+    ten sam rodzaj, okres, data i kwota. Zapis idzie (dwie równe raty są możliwe), a zdanie wskazuje pierwszą wpłatę
+    numerem i datą. Liczby: 500,00 zł, w bazie przed zapisem jedna wpłata, po nim dwie."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-500.00"), opis="ZUS składki za 03.2026", rachunek=NRS_CYFRY, data_waluty="2026-03-10"
+    )
+    zatwierdzona = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zdrowotna z przelewu"),
+        okres="2026-03",
+        podzial={"skladka_zdrowotna": "500,00"},
+    )
+    pierwsza_id = zatwierdzona.wplaty[0].wplata_id
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)) == 1
+
+    wynik = uslugi_podatki.zapisz_wplate_i_tytul(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reczny wpis tej samej wplaty"),
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_tekst="2026-03-10",
+        okres="2026-03",
+        kwota_tekst="500,00",
+    )
+
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)) == 2
+    assert wynik.id != pierwsza_id
+    assert f"Taka sama wpłata jest już wpisana: wpis #{pierwsza_id} z datą 2026-03-10" in wynik.zdanie
+
+
+def test_powtorzona_wplata_skladek_platnika_ostrzega_w_komunikacie(cfg, conn):
+    """Składki płatnika za DRA 2026-12 w JDG bez listy: dwie wpłaty 500,00 zł z tą samą datą (20.01.2027).
+    Pierwsza nie ma ostrzeżenia, druga wskazuje pierwszą wpłatę numerem i datą. Oba zapisy przechodzą."""
+    kontekst = kontekst_testowy("wpłata składek")
+    pierwsza = uslugi_place.zaplac_skladki_platnika(
+        cfg, conn, kontekst=kontekst, okres="2026-12", data_tekst="2027-01-20", kwota_tekst="500,00"
+    )
+    assert "Taka sama wpłata" not in pierwsza.komunikat
+
+    druga = uslugi_place.zaplac_skladki_platnika(
+        cfg, conn, kontekst=kontekst, okres="2026-12", data_tekst="2027-01-20", kwota_tekst="500,00"
+    )
+
+    assert druga.wplata_id != pierwsza.wplata_id
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)) == 2
+    assert (
+        f"Taka sama wpłata jest już wpisana: wpis #{pierwsza.wplata_id} z datą 2027-01-20" in druga.komunikat
+    )

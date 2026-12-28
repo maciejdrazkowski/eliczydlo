@@ -29,7 +29,7 @@ _ZRODLA = {"recznie": "Ręczne", "import_z_banku": "Import z wyciągu", "biala_l
 _STAN_BIALEJ_LISTY = {
     "zweryfikowany": "Zweryfikowany",
     "poza_weryfikacja": "Poza wykazem",
-    "niesprawdzony": "Niesprawdzony (błąd zapytania)",
+    "niesprawdzony": "Niesprawdzony",
 }
 
 KOLUMNY = (
@@ -53,7 +53,8 @@ def rachunki_bankowe(request: Request) -> Response:
         for r in rachunki:
             biala_lista = _STAN_BIALEJ_LISTY.get(r.biala_lista_status, r.biala_lista_status)
             if r.biala_lista_data:
-                biala_lista += f" ({r.biala_lista_data.isoformat()})"
+                dopisek = "błąd zapytania, " if r.biala_lista_status == "niesprawdzony" else ""
+                biala_lista += f" ({dopisek}{r.biala_lista_data.isoformat()})"
             wiersze.append(
                 {
                     "wlasciciel": r.wlasciciel_nazwa,
