@@ -993,11 +993,18 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
     if status in ("zwolniony", "niezarejestrowany"):
         suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + _netto_do_limitu(dane)
         if suma_po > rok.limit:
+            kilka = ""
+            if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) > 1:
+                # Dostawa środka z kilkoma pozycjami wchodzi w sumie w całości, więc odmowa mówi, skąd ta kwota.
+                kilka = (
+                    " Faktura dostawy środka ma kilka pozycji, więc wchodzi do sumy w całości, bo program nie zna "
+                    "kwoty samego składnika. Jeśli składnik jest tylko częścią, rozdziel go na osobną fakturę."
+                )
             return (
                 "Ta sprzedaż przekroczyłaby limit zwolnienia z VAT: suma narastająco po niej "
                 f"{formatuj_kwote(suma_po)} z {formatuj_kwote(rok.limit)} zł. Według rejestru, "
                 "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
-                "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej."
+                "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej." + kilka
             )
     return None
 
