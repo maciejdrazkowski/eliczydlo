@@ -11,6 +11,7 @@ w KPiR zostaje zerem, a koszt idzie odpisami.
 
 from __future__ import annotations
 
+import csv
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import korekty_vat
@@ -27,6 +29,7 @@ from tests.test_zakupy_zagraniczne import (
     _DOSTAWCA_A,
     _IMPORT_10000,
     _dodaj,
+    _dodaj_z_datami,
     _kontekst,
     _koszty_kpir,
     cfg,
@@ -238,6 +241,67 @@ def test_korekta_po_zmianie_na_pelne_zmniejsza_koszt_o_vat_objety_limitem_samoch
     ).fetchall()
     assert [Decimal(k) for (k,) in korekty] == [Decimal("-862.50")]
     assert _koszty_kpir(conn, "2026-12") == Decimal("7500.00")
+
+
+def _usluga_grudzien_faktura_styczen(cfg, conn):
+    """Usługa wykonana 20.12.2026 (obowiązek w 2026), faktura z 5.01.2027, zapisane prawo „brak”. Netto 1000,00 zł w PLN."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    return _dodaj_z_datami(
+        cfg,
+        conn,
+        wystawienia="2027-01-05",
+        wykonania="2026-12-20",
+        zaplaty="2027-01-05",
+        numer="DA-ROK-1",
+        waluta="PLN",
+        netto="1000.00",
+        odliczenie="brak",
+    )
+
+
+def test_zmiana_prawa_odswieza_csv_roku_obowiazku_i_roku_korekty(cfg, conn, monkeypatch):
+    """Zmiana z „brak” na „pelne” (poprawa błędu) zmienia K_43 w rejestrze za 2026, bo tam jest wiersz importu, a korekta
+    kosztu idzie do 2027. Eksport odświeża oba lata, więc plik za 2026 pokazuje VAT 230,00 zł od razu. Ręcznie:
+    1000,00 zł netto, VAT 23 % = 230,00 zł."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
+    wynik = _usluga_grudzien_faktura_styczen(cfg, conn)
+    csv_zakupu = cfg.sciezka("eksport") / "rejestr-vat-zakup-2026.csv"
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+
+    with csv_zakupu.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+    assert [w["k_43"] for w in wiersze] == ["230.00"]
+
+
+def test_zmiana_wycofana_nie_odswieza_csv(cfg, conn, monkeypatch):
+    """Ta sama zmiana w transakcji, która pęka po wywołaniu: nic nie zostało zatwierdzone, więc plik za 2026 i 2027
+    zostaje taki, jaki był przed zmianą. Eksport idzie dopiero po zatwierdzeniu."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
+    wynik = _usluga_grudzien_faktura_styczen(cfg, conn)
+    csv_zakupu = cfg.sciezka("eksport") / "rejestr-vat-zakup-2026.csv"
+    przed = csv_zakupu.read_bytes()
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            zakupy_zagraniczne.ustaw_odliczenie(
+                cfg,
+                conn,
+                kontekst=_kontekst(),
+                faktura_zakupu_id=wynik.faktura_zakupu_id,
+                odliczenie="pelne",
+                rodzaj_zmiany="poprawa_bledu",
+            )
+            raise RuntimeError("wycofanie w teście")
+
+    assert csv_zakupu.read_bytes() == przed
 
 
 def test_powrot_do_pojazd_50_po_limicie_nie_liczy_vat_dwa_razy(cfg, conn, zegar_grudzien, monkeypatch):
