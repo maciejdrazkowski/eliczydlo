@@ -4632,6 +4632,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.ODSETKI_OBNIZONE_ULAMEK,
+        rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK,
         # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
         # PIT-8AR jest zarówno JDG, jak i spółką, więc braki widać tak samo w obu formach.
         rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,

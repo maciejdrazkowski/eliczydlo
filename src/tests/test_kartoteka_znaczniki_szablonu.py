@@ -16,7 +16,7 @@ from eliczydlo.bledy import BladFormularzaFakturyError, NieprawidloweDaneError
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import kontekst_testowy
 
@@ -80,7 +80,7 @@ def _xml_faktury_z_planu(cfg, conn, plan_id: int) -> etree._Element:
     `DaneFaktury`, `buduj_fa3`. Numer jest wymagany przez XML, a nie rezerwowany."""
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
     pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, dict(plan.pola))
-    zbuduj_dane, _pozycje = polecenia._przygotuj_dane_z_formularza(
+    zbuduj_dane, _pozycje = formularze_faktury.przygotuj_dane_z_formularza(
         cfg, nabywca_nip=plan.nabywca_nip, pola=pola, pozycje=list(plan.pozycje), termin=None
     )
     return etree.fromstring(buduj_fa3(zbuduj_dane("FV/2026/1")))
