@@ -4912,9 +4912,10 @@ def zapisz_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None = None,
     tytul_skladek_tekst: str = "",
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: wpis do KRS jedynego wspólnika (`uslugi.podatki.zapisz_okres_wspolnika`), ta sama
-    usługa co CLI `podatki wspolnik-okres`."""
+    usługa co CLI `podatki wspolnik-okres`. Zwraca id okresu i zdania o korekcie DRA do pokazania przy zapisie."""
     return uslugi_podatki.zapisz_okres_wspolnika(
         cfg,
         conn,
@@ -4922,6 +4923,7 @@ def zapisz_okres_wspolnika(
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst or None,
         tytul_skladek_tekst=tytul_skladek_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4936,11 +4938,20 @@ def ustaw_tytul_skladek_wspolnika(
 
 
 def zamknij_okres_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_do_tekst: str
-) -> int:
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_do_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: wykreślenie z KRS w otwartym okresie wspólnika (`uslugi.podatki.zamknij_okres_wspolnika`)."""
     return uslugi_podatki.zamknij_okres_wspolnika(
-        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4952,8 +4963,9 @@ def popraw_okres_wspolnika(
     okres_id: int,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
-) -> int:
-    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usługa co CLI
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
+    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usluga co CLI
     `podatki wspolnik-popraw`."""
     return uslugi_podatki.popraw_okres_wspolnika(
         cfg,
@@ -4962,13 +4974,23 @@ def popraw_okres_wspolnika(
         okres_id=okres_id,
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
-def usun_okres_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int) -> int:
+def usun_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: usunięcie okresu wspólnika wpisanego przez pomyłkę (`uslugi.podatki.usun_okres_wspolnika`),
     ta sama usługa co CLI `podatki wspolnik-usun`."""
-    return uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+    return uslugi_podatki.usun_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+    )
 
 
 def lista_okresow_wspolnika(

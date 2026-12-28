@@ -1182,20 +1182,22 @@ def zapisz_okres_wspolnika_strona(
     request: Request,
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_nowy = polecenia.zapisz_okres_wspolnika(
+            id_nowy, uwagi = polecenia.zapisz_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: wpis wspólnika do KRS"),
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
                 obowiazuje_do_tekst=obowiazuje_do.strip() or None,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
+            return {"tekst": " ".join((f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy}).", *uwagi))}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1212,19 +1214,21 @@ def zapisz_okres_wspolnika_strona(
 def zamknij_okres_wspolnika_strona(
     request: Request,
     obowiazuje_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.zamknij_okres_wspolnika(
+            id_okresu, uwagi = polecenia.zamknij_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: wykreślenie wspólnika z KRS"),
                 obowiazuje_do_tekst=obowiazuje_do.strip(),
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
+            return {"tekst": " ".join((f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu}).", *uwagi))}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1308,6 +1312,7 @@ def popraw_okres_wspolnika_strona(
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
     okres_trwa: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     # Pusta data nie znaczy okresu bez końca: okres trwa tylko przy zaznaczeniu, a data razem z zaznaczeniem to sprzeczność.
@@ -1319,15 +1324,16 @@ def popraw_okres_wspolnika_strona(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.popraw_okres_wspolnika(
+            id_okresu, uwagi = polecenia.popraw_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: poprawa okresu wspólnika"),
                 okres_id=okres_id,
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
                 obowiazuje_do_tekst=wykreslenie,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
+            return {"tekst": " ".join((f"Poprawiono okres wspólnika nr {id_okresu}.", *uwagi))}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1344,18 +1350,20 @@ def popraw_okres_wspolnika_strona(
 def usun_okres_wspolnika_strona(
     request: Request,
     okres_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.usun_okres_wspolnika(
+            id_okresu, uwagi = polecenia.usun_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: usunięcie okresu wspólnika"),
                 okres_id=okres_id,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Usunięto okres wspólnika nr {id_okresu}."}
+            return {"tekst": " ".join((f"Usunięto okres wspólnika nr {id_okresu}.", *uwagi))}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

@@ -3181,6 +3181,74 @@ def zapisz_okres_ubezpieczenia(
         return id_nowy
 
 
+def _pokrycie_miesiaca(miesiac: str, okres: tuple[date | None, date | None]) -> str:
+    """Stan miesiąca `RRRR-MM` wobec okresu wspólnika `(od, do)`: `brak`, `część` albo `cały`. `od` równe `None`
+    to pusty zakres. Miesiąc objęty okresem częściowo zmienia stan, gdy przesuwa się początek albo koniec okresu."""
+    od, do = okres
+    if od is None:
+        return "brak"
+    pierwszy = date.fromisoformat(f"{miesiac}-01")
+    ostatni = pierwszy.replace(day=calendar.monthrange(pierwszy.year, pierwszy.month)[1])
+    if od > ostatni or (do is not None and do < pierwszy):
+        return "brak"
+    if od <= pierwszy and (do is None or do >= ostatni):
+        return "cały"
+    return "część"
+
+
+def _miesiace_zmiany_pokrycia(
+    conn: sqlite3.Connection,
+    *,
+    stary: tuple[date | None, date | None],
+    nowy: tuple[date | None, date | None],
+) -> tuple[str, ...]:
+    """Rozliczone miesiące, których pokrycie okresem wspólnika się zmienia. Zapis ma pusty stary zakres, zamknięcie
+    stary zakres otwarty, usunięcie pusty nowy. Taki miesiąc z wpłatą albo złożoną DRA idzie do korekty."""
+    poczatki = [od for od, _ in (stary, nowy) if od is not None]
+    if not poczatki:
+        return ()
+    rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(conn, od=min(poczatki), do=None)
+    return tuple(
+        miesiac
+        for miesiac in rozliczone
+        if _pokrycie_miesiaca(miesiac, stary) != _pokrycie_miesiaca(miesiac, nowy)
+    )
+
+
+def _odmowa_bez_korekty_wspolnika(miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
+    """Zmiana okresu wspólnika, która przelicza rozliczone miesiące, idzie tylko z potwierdzeniem korekty DRA za nie.
+    Treść jak przy składkach właściciela, z zapisem o okresie wspólnika. Bez potwierdzenia nic w bazie się nie zmienia."""
+    return NieprawidloweDaneError(
+        f"Zmiana okresu wspólnika przelicza rozliczone miesiące {', '.join(miesiace)} (wpłacona składka albo złożona "
+        "DRA), więc wymaga potwierdzenia korekty DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+        "potwierdzenia w oknie i na stronie). Bez potwierdzenia nic się nie zmienia.",
+        kod="podatki.korekta_dra_bez_potwierdzenia",
+    )
+
+
+def _uwagi_zmiany_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: tuple[str, ...]) -> tuple[str, ...]:
+    """Zdania do zapisu po zmianie okresu wspólnika, już po commicie: korekta DRA za przeliczone miesiące oraz
+    ostrzeżenia, gdy DRA niezłożonego miesiąca nie udało się oznaczyć jako nieaktualną. Program korekty nie składa."""
+    if not miesiace:
+        return ()
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` i `rozliczenie` wraca do tego modułu.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    uwagi = [f"Za miesiące {', '.join(miesiace)} trzeba złożyć korektę DRA; program jej nie składa."]
+    for miesiac in miesiace:
+        sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, miesiac)
+        if zlozenia_model.czy_zlozono(
+            conn, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA, okres=miesiac
+        ) or not sciezka.is_file():
+            continue
+        uwagi.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(sciezka))
+    return tuple(uwagi)
+
+
+def _okres_wspolnika_o_id(conn: sqlite3.Connection, okres_id: int) -> podatki_wspolnik.OkresWspolnika | None:
+    return next((o for o in podatki_wspolnik.okresy(conn) if o.id == okres_id), None)
+
+
 def zapisz_okres_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3189,7 +3257,8 @@ def zapisz_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     tytul_skladek_tekst: str = "",
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-okres`, okno i strona: wpis spółki do KRS jedynego wspólnika w kartotece właściciela.
     Data wykreślenia jest pusta, dopóki spółka istnieje. Tytuł składek (`jdg`, `wspolnik`) jest pusty, dopóki
     nie wybrano go przy zbiegu. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
@@ -3203,6 +3272,9 @@ def zapisz_okres_wspolnika(
         else None
     )
     tytul_skladek = tytul_skladek_tekst.strip() or None
+    do_korekty = _miesiace_zmiany_pokrycia(conn, stary=(None, None), nowy=(obowiazuje_od, obowiazuje_do))
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = podatki_wspolnik.zapisz_okres(
             conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do, tytul_skladek=tytul_skladek
@@ -3216,9 +3288,10 @@ def zapisz_okres_wspolnika(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
                 "tytul_skladek": tytul_skladek,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return id_nowy
+    return id_nowy, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def ustaw_tytul_skladek_wspolnika(
@@ -3424,12 +3497,21 @@ def zamknij_okres_wspolnika(
     *,
     kontekst: Kontekst,
     obowiazuje_do_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-zamknij`, okno i strona: wykreślenie z KRS w okresie wspólnika, który trwa."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_do = _parsuj_date_pola(
         obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS"
     )
+    otwarty = next((o for o in podatki_wspolnik.okresy(conn) if o.obowiazuje_do is None), None)
+    do_korekty: tuple[str, ...] = ()
+    if otwarty is not None and obowiazuje_do >= otwarty.obowiazuje_od:
+        do_korekty = _miesiace_zmiany_pokrycia(
+            conn, stary=(otwarty.obowiazuje_od, None), nowy=(otwarty.obowiazuje_od, obowiazuje_do)
+        )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=obowiazuje_do)
         dziennik.zapisz(
@@ -3437,9 +3519,9 @@ def zamknij_okres_wspolnika(
             operacja="okres_wspolnika_zamkniety",
             encja="okres_wspolnika",
             encja_id=id_okresu,
-            dane_po={"obowiazuje_do": obowiazuje_do.isoformat()},
+            dane_po={"obowiazuje_do": obowiazuje_do.isoformat(), "miesiace_do_korekty_dra": list(do_korekty)},
         )
-        return id_okresu
+    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def popraw_okres_wspolnika(
@@ -3450,7 +3532,8 @@ def popraw_okres_wspolnika(
     okres_id: int,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-popraw`, okno i strona: poprawa dat okresu wspólnika po błędnym wpisie. Odmawia, gdy za ten
     okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -3462,6 +3545,14 @@ def popraw_okres_wspolnika(
         if obowiazuje_do_tekst.strip()
         else None
     )
+    przed = _okres_wspolnika_o_id(conn, okres_id)
+    do_korekty: tuple[str, ...] = ()
+    if przed is not None:
+        do_korekty = _miesiace_zmiany_pokrycia(
+            conn, stary=(przed.obowiazuje_od, przed.obowiazuje_do), nowy=(obowiazuje_od, obowiazuje_do)
+        )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.popraw_okres(
             conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
@@ -3474,16 +3565,31 @@ def popraw_okres_wspolnika(
             dane_po={
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return id_okresu
+    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def usun_okres_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
-) -> int:
-    """`podatki wspolnik-usun`, okno i strona: usunięcie okresu wpisanego przez pomyłkę. Te same odmowy co poprawka."""
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
+    """`podatki wspolnik-usun`, okno i strona: usunięcie okresu wpisanego przez pomyłkę. Te same odmowy co poprawka.
+    Usunięcie kasuje pokrycie rozliczonych miesięcy, więc idzie z tą samą bramką korekty DRA co zapis."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    przed = _okres_wspolnika_o_id(conn, okres_id)
+    do_korekty: tuple[str, ...] = ()
+    if przed is not None:
+        do_korekty = _miesiace_zmiany_pokrycia(
+            conn, stary=(przed.obowiazuje_od, przed.obowiazuje_do), nowy=(None, None)
+        )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
         dziennik.zapisz(
@@ -3491,9 +3597,9 @@ def usun_okres_wspolnika(
             operacja="okres_wspolnika_usuniety",
             encja="okres_wspolnika",
             encja_id=id_okresu,
-            dane_po={"okres_id": id_okresu},
+            dane_po={"okres_id": id_okresu, "miesiace_do_korekty_dra": list(do_korekty)},
         )
-        return id_okresu
+    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[podatki_wspolnik.OkresWspolnika, ...]:

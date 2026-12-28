@@ -334,12 +334,13 @@ def test_usluga_zapisu_okresu_wpisuje_dziennik_i_odmawia_bez_kpir(tmp_path, conn
     _wlasciciel(conn)
     cfg = _cfg(tmp_path, forma="jdg")
 
-    id_okresu = uslugi_podatki.zapisz_okres_wspolnika(
+    id_okresu, uwagi = uslugi_podatki.zapisz_okres_wspolnika(
         cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2027-03-01", obowiazuje_do_tekst=None
     )
     conn.commit()
 
     assert id_okresu == 1
+    assert uwagi == ()
     wpisy = conn.execute(
         "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_zapisany'"
     ).fetchall()
