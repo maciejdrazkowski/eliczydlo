@@ -92,6 +92,11 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
         "pobierz_dane_pulpitu_z_kopii",
         "pobierz_zalegle_terminy",
+        # Urząd i sprawy: czyste odczyty z bazy i podglądy bez zapisu (pisma, raty, lista spraw).
+        "pobierz_sprawy_urzedu",
+        "podglad_pisma",
+        "organy_z_pism",
+        "podglad_rat",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -651,6 +656,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zmiane_interpretacji",
     "zmien_dni_wylaczone",
     "zapisz_wydanie_interpretacji",
+    "zapisz_daty_interpretacji",
     "zamknij_wniosek",
     "zapisz_pismo_organu",
     "zapisz_odbior_pisma",

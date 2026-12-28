@@ -59,6 +59,22 @@ def test_zmiana_przed_wydaniem_odmowa(conn):
     ).fetchone()[0] is None
 
 
+def test_daty_interpretacji_doreczenie_przed_wydaniem_odmowa_bez_zapisu_wydania(conn):
+    # Wniosek 15.01.2027. Wydanie 10.04.2027 jest poprawne, ale doręczenie 09.04.2027 jest przed nim: odmowa.
+    # Obie daty idą w jednej transakcji, więc odmowa cofa także wydanie zapisane tuż przed doręczeniem.
+    wpis = uslugi_ordynacja.zapisz_interpretacje(
+        conn, kontekst_testowy(), znak="DKIS-1", zakres="x", data_zlozenia="2027-01-15",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.zapisz_daty_interpretacji(
+            conn, kontekst_testowy(), wpis_id=wpis, data_wydania="2027-04-10", data_doreczenia="2027-04-09",
+        )
+    assert blad.value.kod == "ordynacja.doreczenie_przed_wydaniem"
+    assert conn.execute(
+        "SELECT data_wydania FROM interpretacja_indywidualna WHERE id = ?", (wpis,)
+    ).fetchone()[0] is None
+
+
 def test_doreczenie_po_zmianie_odmowa_zamiast_bledu_bazy(conn):
     # Wydanie 16.04.2027 jest po terminie 15.04.2027, więc milczenie obowiązuje od 16.04 (art. 14o § 1).
     # Zmiana 20.04.2027 bez doręczenia przechodzi, bo jest po dniu milczenia. Doręczenie 05.05.2027 jest po tej
