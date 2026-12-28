@@ -113,9 +113,11 @@ def sprawdz_okres(okres: str) -> None:
 
 
 def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE, także wykluczone bez dowodu wywozu."""
+    """Czy za `okres` jest pozycja VAT-UE: WDT albo usługa art. 28b, która wchodzi do pliku. WDT wypadnięte bez
+    dowodu wywozu nie wymaga informacji, bo `generuj` dla samych takich dostaw odmawia. Brak dowodu przed terminem
+    pokazuje skrzynka jako brak dowodu wywozu, a po dowodzie dostawa wchodzi jako pozycja."""
     jest = vat_dane.zbierz(conn, okres)
-    return bool(jest.pozycje or jest.wykluczone)
+    return bool(jest.pozycje)
 
 
 def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
