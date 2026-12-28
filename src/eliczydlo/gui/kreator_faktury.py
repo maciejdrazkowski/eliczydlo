@@ -306,7 +306,7 @@ class KreatorFakturyDialog(QDialog):
         self._wysylka_w_toku = False
         self._ostatnia_wysylka: _Zlecenie | None = None
 
-        self.setWindowTitle(f"Nowa faktura sprzedaży — rok {rok}")
+        self.setWindowTitle("Nowa faktura sprzedaży")
         self.resize(760, 640)
 
         self._banner_wznowienie = _BannerWznowienia(powloka.STAN_WYMAGA_UWAGI)
@@ -424,6 +424,8 @@ class KreatorFakturyDialog(QDialog):
         # Dzisiejsza data to tylko podpowiedź. Usługa okresowa wymaga, żeby właściciel ją ustawił sam,
         # więc pamiętamy, czy ją ruszył (ręcznie albo przez szkic).
         self._data_sprzedazy_ustawiona = False
+        self._data_wystawienia.userDateChanged.connect(self._data_wystawienia_zmieniona)
+        self._data_wystawienia.calendarWidget().clicked.connect(self._data_wystawienia_zmieniona)
         self._data_sprzedazy.userDateChanged.connect(self._data_sprzedazy_zmieniona)
         # Wybór dzisiejszego dnia nie zmienia daty w polu, więc liczy się samo kliknięcie w kalendarzu.
         self._data_sprzedazy.calendarWidget().clicked.connect(self._data_sprzedazy_zmieniona)
@@ -689,8 +691,12 @@ class KreatorFakturyDialog(QDialog):
         self._dodaj_pozycje()  # pierwsza pozycja od razu, żeby formularz nie był pusty
         self._pole_nip.setFocus()
 
+        self._szukaj_szkicu()
+
+    def _szukaj_szkicu(self) -> None:
+        """Szkic do wznowienia w roku serii z daty wystawienia; zapytanie idzie po każdej zmianie daty."""
         self._kontekst.wyslij(
-            self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok
+            self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok_serii()
         )
 
     # --- pozycje: budowa wiersza tabeli ---
@@ -926,7 +932,7 @@ class KreatorFakturyDialog(QDialog):
             self._watek,
             _POL_ODEPNIJ,
             polecenia.odepnij_zastepowana_od_szkicu,
-            rok=self._rok,
+            rok=self._rok_serii(),
             seria="FV",
         )
 
@@ -1095,6 +1101,14 @@ class KreatorFakturyDialog(QDialog):
             self._etykieta_weryfikacji.text() + f"\nNazwa i adres pochodzą ze szkicu dla NIP {nip}, sprawdź je"
         )
 
+    def _rok_serii(self) -> int:
+        """Rok serii to rok daty wystawienia: numer faktury go niesie, a usługa odmawia innego."""
+        return _data_z_pola(self._data_wystawienia).year
+
+    def _data_wystawienia_zmieniona(self, _nowa: QDate) -> None:
+        """Nowa data w innym roku to inna seria: szkic do wznowienia szukamy w roku tej daty."""
+        self._szukaj_szkicu()
+
     def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
         self._data_sprzedazy_ustawiona = True
 
@@ -1239,7 +1253,7 @@ class KreatorFakturyDialog(QDialog):
             f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
                 "tryb": self._tryb_wystawienia(),
-                "rok": self._rok,
+                "rok": self._rok_serii(),
                 "nabywca_nip": nip,
                 "srodowisko": self._stan.ksef_srodowisko,
                 # Podmiot na księgach rachunkowych dostaje
@@ -1395,7 +1409,7 @@ class KreatorFakturyDialog(QDialog):
             (),
             f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "rok": self._rok,
+                "rok": self._rok_serii(),
                 "nabywca_nip": nip,
                 "srodowisko": self._stan.ksef_srodowisko,
                 "pola": self._pola_naglowka(),
