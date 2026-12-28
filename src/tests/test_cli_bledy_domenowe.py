@@ -45,6 +45,11 @@ def test_blad_programu_nie_bedacy_odmowa_zostaje_wyjatkiem(spolka, capsys, monke
 
 
 _ZLE_WARTOSCI = [
+    (["cit", "zle-dlugi", "ujmij", "--rozrachunek", "7", "--na-dzien", "31.03.2027", "--potwierdzam"], "31.03.2027"),
+    (["cit", "samochod", "nkup", "--okres", "1", "--data", "31.12.2027", "--rodzaj", "leasing", "--kwota", "30000", "--opis", "rata"], "31.12.2027"),
+    (["ksiegi", "podpis", "--okres", "1", "--podpisal", "Jan Testowy", "--dzien", "2027-03-31", "--dzialalnosc-dzien", "31.03.2027"], "31.03.2027"),
+    (["bank", "propozycje", "lista", "--okres", "2026-7"], "2026-7"),
+    (["bank", "propozycje", "lista", "--okres", "abc"], "abc"),
     (["ksef", "pull", "--od-daty", "2026-9-1"], "2026-9-1"),
     (["zdarzenia", "dodaj", "--data", "1.03.2027"], "1.03.2027"),
     (["podatki", "reguly", "--na-dzien", "01.07.2026"], "01.07.2026"),
