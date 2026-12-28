@@ -167,7 +167,9 @@ def test_cli_zbuduj_pit4r_do_nieistniejacego_katalogu_podaje_sciezke(
     Przed poprawką `FileNotFoundError` przechodził przez `main()` i test padał na wyjątku."""
     plik = _config_spolka(tmp_path)
     _zasiej_2026(tmp_path)
-    monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku)
+    # `zbuduj` czyta dzisiejszą datę w `klienci.polecenia` (tam woła usługę), a nie w `__main__`,
+    # więc zegar podstawiamy w tym module; inaczej odmowa „rok się nie skończył” zasłania zapis.
+    monkeypatch.setattr("eliczydlo.klienci.polecenia.date", _DzisiajPoKoncuRoku)
     cel = tmp_path / "nieistniejacy" / "pit4r.xml"
 
     kod = main(["--config", str(plik), "place", "pit4r", "zbuduj", "--rok", "2026", "--plik", str(cel)])
