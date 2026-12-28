@@ -197,6 +197,17 @@ def test_konto_z_zapisami_nie_znika(zasiany: sqlite3.Connection):
     assert "100" in {k.numer for k in plan_kont.konta(zasiany, na_dzien=date(2027, 5, 1))}
 
 
+@pytest.mark.parametrize("pusty", ["", "   "])
+def test_pusty_znacznik_jpk_kr_nie_kasuje_starego(zasiany: sqlite3.Connection, pusty: str):
+    """Pusty napis z CLI nie może po cichu wyzerować znacznika: odmowa zostawia
+    stary znacznik na koncie 100."""
+    plan_kont.ustaw_znacznik_jpk_kr(zasiany, numer="100", znacznik="Kasa")
+    with pytest.raises(NieprawidloweDaneError) as exc:
+        plan_kont.ustaw_znacznik_jpk_kr(zasiany, numer="100", znacznik=pusty)
+    assert exc.value.kod == "ksiegi.znacznik_pusty"
+    assert plan_kont.konto(zasiany, "100").znacznik_jpk_kr == "Kasa"
+
+
 def test_zamkniete_konto_nie_przyjmuje_nowego_zapisu(zasiany: sqlite3.Connection):
     plan_kont.zamknij_konto(zasiany, numer="100", obowiazuje_do=date(2027, 6, 30))
     with pytest.raises(KsiegiError) as exc:
