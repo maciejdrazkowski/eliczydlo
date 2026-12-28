@@ -510,6 +510,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "sprawdz_kontrahenta",
         "pobierz_kurs_nbp",
         "rozstrzygnij_probe_ksef",
+        # Sprawdzenie identyfikatorów zbiorczych tylko odczytuje stan z KSeF, więc bez potwierdzenia jak pobranie.
+        "wykonaj_ksef_zbiorcze",
         # Dopytanie o status wysyłki JPK tylko odczytuje stan z bramki i nic nie składa, więc bez potwierdzenia jak rozstrzyganie próby KSeF.
         "dopytaj_status_jpk",
         # Wniosek o certyfikat KSeF nie wysyła dokumentu; czy ma wymagać potwierdzenia, decyduje właściciel.

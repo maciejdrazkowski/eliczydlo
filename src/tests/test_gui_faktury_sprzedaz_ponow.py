@@ -33,6 +33,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import exec_bez_petli, wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
@@ -143,7 +144,7 @@ def _zasiej_szkic_z_zamknieta_proba(cfg: Konfiguracja, sciezka_bazy, monkeypatch
             status_kod=200, status_opis="OK",
         )
 
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     conn = db.polacz(sciezka_bazy)
     try:
         with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
