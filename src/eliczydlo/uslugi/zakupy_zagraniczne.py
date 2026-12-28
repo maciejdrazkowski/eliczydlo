@@ -36,6 +36,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core import dziennik
 from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
@@ -326,7 +327,7 @@ def _vat_zaksiegowany(
         )
     korekty = conn.execute(
         "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
-        "WHERE operacja = 'korekta_kosztu_vat_po_utracie' AND encja = 'kpir_wpis' "
+        "WHERE operacja IN ('korekta_kosztu_vat_po_utracie', 'korekta_kosztu_vat_poza_programem') "
         "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
         (faktura_zakupu_id,),
     ).fetchall()
@@ -390,7 +391,8 @@ def _korekta_kosztu_po_zmianie(
     *,
     vat_podany: Decimal | None,
     miesiac_zaplaty: str | None = None,
-) -> int | None:
+    koszt_poza_programem: bool = False,
+) -> tuple[int | None, str]:
     """Zmiana prawa do odliczenia zaksięgowanego importu przelicza koszt KPiR jawnym wpisem korygującym
     (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia). Zmniejszenie
     kosztu ponad koszty miesiąca idzie do przychodu (art. 22 ust. 7d ustawy o PIT), tak jak tam.
@@ -399,23 +401,26 @@ def _korekta_kosztu_po_zmianie(
     w miesiącu obowiązku). Gdy zmianę wywoła dopisana zapłata przy metodzie kasowej (`miesiac_zaplaty`, RRRR-MM), a jest
     późniejsza niż miesiąc kosztu, korekta idzie w miesiąc zapłaty: przyczyną nie był błąd, lecz dokument
     potwierdzający zapłatę (art. 22 ust. 7c ustawy o PIT). Rok wpisu KPiR jest rokiem tego miesiąca.
-    Zamknięty miesiąc korekty odmawia z komunikatem, że nic nie zapisano i co rozliczyć poza programem.
+    Zamknięty miesiąc korekty odmawia bez `koszt_poza_programem`, z komunikatem, że nic nie zapisano. Z tą flagą program
+    nie pisze do KPiR: zapisuje w dzienniku operację `korekta_kosztu_vat_poza_programem` (kwota VAT z tym samym znakiem co
+    w KPiR), a zdanie mówi, ile i za który miesiąc rozliczyć poza programem. Miesiąc otwarty idzie do KPiR bez względu na flagę.
     Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować. Ile VAT jest w koszcie, czyta się z zapisu
     księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa.
-    Zwraca rok korekty, gdy wpis KPiR powstał, albo `None`, gdy nic nie trzeba było korygować."""
+    Zwraca parę: rok wpisu KPiR, gdy powstał (inaczej `None`), oraz zdanie o korekcie poza programem (inaczej pusty
+    tekst). Pusta para, gdy nic nie trzeba było korygować."""
     wiersz = conn.execute(
         "SELECT status_ksiegowania, podatek_import_pln, numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[1] is None:
-        return None
+        return None, ""
     podatek = Decimal(wiersz[1])
     v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
     v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
     # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
     zmiana = v_przed - v_po
     if zmiana == 0:
-        return None
+        return None, ""
     # Środek trwały: korekta zmieniłaby jego wartość początkową, więc taką zmianę program odmawia. Zmiana zerowa
     # (np. pierwszy wybór prawa, który niczego w koszcie nie zmienia) przechodzi bez korekty.
     srodek = conn.execute(
@@ -434,12 +439,29 @@ def _korekta_kosztu_po_zmianie(
     if miesiac_zaplaty is not None and miesiac_zaplaty > miesiac:
         rok, miesiac = int(miesiac_zaplaty[:4]), miesiac_zaplaty
     if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
-        raise NieprawidloweDaneError(
-            f"Miesiąc KPiR {miesiac} jest zamknięty, więc korekty kosztu o {kwota} zł (VAT z faktury {wiersz[2]}) "
-            f"program nie wpisze. Nic nie zapisano: prawo do odliczenia się nie zmienia. Korektę rozlicz poza programem "
-            f"w KPiR za {miesiac}.",
-            kod="kpir.miesiac_zamkniety",
+        if not koszt_poza_programem:
+            raise NieprawidloweDaneError(
+                f"Miesiąc KPiR {miesiac} jest zamknięty, więc korekty kosztu o {kwota} zł (VAT z faktury {wiersz[2]}) "
+                f"program nie wpisze. Nic nie zapisano: prawo do odliczenia się nie zmienia. Jeśli korektę rozliczysz "
+                f"poza programem w KPiR za {miesiac}, powtórz polecenie z `--koszt-poza-programem`.",
+                kod="kpir.miesiac_zamkniety",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="korekta_kosztu_vat_poza_programem",
+            encja="faktura_zakupu",
+            encja_id=faktura_zakupu_id,
+            dane_po={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "miesiac": miesiac,
+                "kwota_vat": f"{zmiana:.2f}",
+            },
         )
+        zdanie = (
+            f" Korekta kosztu o {kwota} zł ({kierunek}, VAT z faktury {wiersz[2]}) nie trafiła do KPiR, bo miesiąc "
+            f"{miesiac} jest zamknięty. Rozlicz ją poza programem w KPiR za {miesiac}."
+        )
+        return None, zdanie
     kpir_model.zaksieguj_korekte_kosztu_vat(
         conn,
         rok=rok,
@@ -452,7 +474,7 @@ def _korekta_kosztu_po_zmianie(
             f"{kierunek} o {kwota} zł"
         ),
     )
-    return rok
+    return rok, ""
 
 
 def _polecenie_odliczenia(
@@ -461,6 +483,7 @@ def _polecenie_odliczenia(
     rodzaj_zmiany: str | None,
     proporcja_szacunkowa: str | None,
     vat_zaksiegowany: str | None,
+    koszt_poza_programem: bool,
 ) -> str:
     """Polecenie `rejestr-vat import-uslug-odliczenie`, które odmowa podaje do wpisania dosłownie. Niesie każdy parametr,
     który podał użytkownik, tak jak go wpisał, a datę zapłaty jako miejsce do uzupełnienia."""
@@ -473,6 +496,8 @@ def _polecenie_odliczenia(
         czesci.append(f"--proporcja-szacunkowa {shlex.quote(proporcja_szacunkowa)}")
     if vat_zaksiegowany is not None:
         czesci.append(f"--vat-zaksiegowany {shlex.quote(vat_zaksiegowany)}")
+    if koszt_poza_programem:
+        czesci.append("--koszt-poza-programem")
     czesci.append("--data-zaplaty RRRR-MM-DD")
     return "rejestr-vat import-uslug-odliczenie " + " ".join(czesci)
 
@@ -532,9 +557,14 @@ def ustaw_odliczenie(
     vat_zaksiegowany: str | None = None,
     proporcja_szacunkowa: str | None = None,
     data_zaplaty: str | None = None,
+    koszt_poza_programem: bool = False,
 ) -> str:
     """Prawo do odliczenia importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`).
+
+    `koszt_poza_programem`: potwierdzenie, że korektę kosztu za zamknięty miesiąc KPiR rozliczy się poza programem.
+    Bez niego zmiana w zamkniętym miesiącu to odmowa. Z nim rejestr VAT się zmienia, KPiR nie, a wynik mówi, ile i za który
+    miesiąc rozliczyć. Miesiąc otwarty tej flagi nie dotyczy.
 
     `vat_zaksiegowany`: VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR. Potrzebny tylko,
     gdy wpis KPiR sprzed zapisu tej kwoty nie daje się odtworzyć z wierszy; wtedy odmowa o niego prosi.
@@ -558,7 +588,7 @@ def ustaw_odliczenie(
     nowa_zaplata = prawo_odliczenia.data_zaplaty_nie_z_przyszlosci(import_uslug.zaplata_z_tekstu(data_zaplaty or ""))
     # Odmowa podaje to polecenie do wpisania dosłownie, więc niesie każdy parametr, który podał użytkownik.
     polecenie = _polecenie_odliczenia(
-        faktura_zakupu_id, odliczenie, rodzaj_zmiany, proporcja_szacunkowa, vat_zaksiegowany
+        faktura_zakupu_id, odliczenie, rodzaj_zmiany, proporcja_szacunkowa, vat_zaksiegowany, koszt_poza_programem
     )
     with operacja(conn, kontekst), transakcja(conn):
         faktura = conn.execute(
@@ -644,13 +674,14 @@ def ustaw_odliczenie(
                 data_zaplaty=nowa_zaplata,
                 polecenie_zmiany=polecenie,
             )
-        rok_korekty = _korekta_kosztu_po_zmianie(
+        rok_korekty, zdanie_korekty = _korekta_kosztu_po_zmianie(
             conn,
             faktura_zakupu_id,
             prawo,
             proporcja,
             vat_podany=_opcjonalna_kwota(vat_zaksiegowany),
             miesiac_zaplaty=nowa_zaplata.strftime("%Y-%m") if zaplata_wywoluje_zmiane and nowa_zaplata else None,
+            koszt_poza_programem=koszt_poza_programem,
         )
         przed_kwoty = _kwoty_zakupu_importu(conn, faktura_zakupu_id)
         import_uslug.ustaw_odliczenie(
@@ -663,7 +694,7 @@ def ustaw_odliczenie(
             data_zaplaty=nowa_zaplata,
             polecenie_zmiany=polecenie,
         )
-        uwaga = _zdanie_o_zlozonym_jpk(conn, przed_kwoty, _kwoty_zakupu_importu(conn, faktura_zakupu_id))
+        uwaga = zdanie_korekty + _zdanie_o_zlozonym_jpk(conn, przed_kwoty, _kwoty_zakupu_importu(conn, faktura_zakupu_id))
         if nowa_zaplata is not None and wiersz is not None and wiersz[0] is not None:
             uwaga += _zdanie_o_wyprzedzeniu(conn, date.fromisoformat(wiersz[0]), prawo, nowa_zaplata)
     if rok_korekty is not None:

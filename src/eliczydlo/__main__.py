@@ -12852,6 +12852,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             vat_zaksiegowany=args.vat_zaksiegowany,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             data_zaplaty=args.data_zaplaty,
+            koszt_poza_programem=args.koszt_poza_programem,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.{uwaga}")
     finally:
@@ -26450,6 +26451,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data zapłaty faktury, gdy nie podano jej przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); "
         "zwiększenie odliczenia wymaga jej, gdy zapłata przypada w kwartale dnia obowiązku albo wcześniej. "
         "Inna data zastępuje zapisaną (stara zostaje w dzienniku), chyba że przesuwa dzień obowiązku: wtedy odmawia",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--koszt-poza-programem",
+        action="store_true",
+        help="zamknięty miesiąc KPiR: potwierdzenie, że korektę kosztu rozliczysz poza programem. Rejestr VAT się zmienia, "
+        "KPiR nie; bez tej flagi taka zmiana jest odmawiana",
     )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(

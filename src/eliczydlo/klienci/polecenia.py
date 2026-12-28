@@ -2984,9 +2984,11 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     vat_zaksiegowany: str | None = None,
     proporcja_szacunkowa: str | None = None,
     data_zaplaty: str | None = None,
+    koszt_poza_programem: bool = False,
 ) -> str:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie`, okno i strona.
+    `koszt_poza_programem` potwierdza, że korektę kosztu za zamknięty miesiąc KPiR rozliczy się poza programem.
     `rodzaj_zmiany` (`poprawa_bledu` albo `zmiana_przeznaczenia`) wybiera użytkownik, gdy zmiana jest
     w innym miesiącu niż import; bez niego usługa pyta odmową. `vat_zaksiegowany` to kwota VAT w koszcie
     KPiR przy księgowaniu, o którą usługa prosi, gdy wpis sprzed zapisu tej kwoty nie daje się odtworzyć.
@@ -3001,6 +3003,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
         vat_zaksiegowany=vat_zaksiegowany,
         proporcja_szacunkowa=proporcja_szacunkowa,
         data_zaplaty=data_zaplaty,
+        koszt_poza_programem=koszt_poza_programem,
     )
 
 
