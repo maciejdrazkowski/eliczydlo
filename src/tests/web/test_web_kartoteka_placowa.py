@@ -895,6 +895,40 @@ def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csr
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_zwolnienie_art21") == [(0,)]
 
 
+@pokrywa_mutacje("ustaw_zwolnienie_art21_umowy")
+def test_zwolnienie_art21_a_b_a_z_jednego_ekranu_zostawia_a(klient, konto, csrf_sesji, ustawienia):
+    """Zwolnienie pkt 152 z 2026, potem „brak”, potem znów pkt 152 z tą samą datą. Każda odpowiedź niesie nowy
+    token pola `tok-zwolnienie-art21` (hx-swap-oob), więc kolejne wysłanie to nowa operacja. Zostaje jeden wiersz
+    z pkt 152 i rokiem 2026; ekran po zapisie pokazuje wynik, nie „nic nie zapisano drugi raz”."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    token = TOKEN + "zw-aba-1"
+    kroki = (
+        ("powrot_152", "2026-01-05", "2026", "Zapisano zwolnienie"),
+        ("brak", "", "", "Skasowano zwolnienie"),
+        ("powrot_152", "2026-01-05", "2026", "Zapisano zwolnienie"),
+    )
+    for rodzaj, data, rok_od, oczekiwany in kroki:
+        odp = klient.post(
+            f"{URL}/zwolnienie-art21",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": token,
+                "umowa_id": str(umowa_id),
+                "rodzaj": rodzaj,
+                "data_oswiadczenia": data,
+                "rok_od": rok_od,
+                "dzieci": "",
+            },
+        )
+        assert odp.status_code == 200, odp.text
+        assert oczekiwany in odp.text, odp.text
+        nowy = re.search(r'id="tok-zwolnienie-art21" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+        assert nowy is not None and nowy.group(1) != token
+        token = nowy.group(1)
+    assert wiersze(ustawienia, "SELECT rodzaj, rok_od FROM umowa_zwolnienie_art21") == [("powrot_152", 2026)]
+
+
 @pokrywa_mutacje("zapisz_znacznik_niepelnosprawnosci")
 def test_znacznik_ze_strony_zapisuje_wiersz(klient, konto, csrf_sesji, ustawienia):
     """Znacznik z formularza strony idzie przez tę samą usługę co CLI i okno; puste „Do” to orzeczenie bez terminu."""
