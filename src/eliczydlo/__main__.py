@@ -18623,7 +18623,7 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             obowiazuje_od_tekst=args.od or umowa.obowiazuje_od.isoformat(),
             obowiazuje_do_tekst=data_albo_brak(args.do, umowa.obowiazuje_do, "trwa"),
             wynagradzany=not tak_nie(args.bez_wynagrodzenia, not umowa.wynagradzany),
-            kod_tytulu=args.kod or (umowa.kod_tytulu if ten_sam else None),
+            kod_tytulu=args.kod if args.kod is not None else (umowa.kod_tytulu if ten_sam else None),
             kup=args.kup or umowa.kup,
             pit2=pit2,
             pit2_platnikow=args.pit2_platnikow or (umowa.pit2_platnikow if pit2 else 1),
@@ -27838,7 +27838,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD", help="dzień końca albo `trwa`, gdy umowa nie ma końca"
     )
-    place_umowa_skoryguj.add_argument("--kod", default=None, metavar="RRRRRR")
+    place_umowa_skoryguj.add_argument(
+        "--kod", default=None, metavar="RRRRRR",
+        help="kod tytułu: 011000, 041100 albo 225000; pusty napis (--kod '') czyści kod",
+    )
     place_umowa_skoryguj.add_argument(
         "--kup", default=None, choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"]
     )
