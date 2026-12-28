@@ -403,3 +403,31 @@ def test_migracja_naruszajaca_unique_daje_odmowe_bazy_bez_slowa_uszkodzony(tmp_p
     assert not conn.in_transaction
     assert db.zastosowane_migracje(conn) == set()
     conn.close()
+
+
+def test_migracja_po_czesciowym_zapisie_mowi_ktore_sa_zapisane(tmp_path):
+    """Każda migracja idzie we własnej transakcji. Gdy druga w przebiegu padnie, pierwsza jest już
+    zapisana i zostaje. Odmowa ma to powiedzieć wprost i nie może mówić o wycofaniu całej bazy."""
+    katalog = tmp_path / "czesciowo"
+    katalog.mkdir()
+    (katalog / "0001_a.sql").write_text(
+        "BEGIN;\nCREATE TABLE a (x INTEGER);\nCOMMIT;\n", encoding="utf-8", newline="\n"
+    )
+    (katalog / "0002_b.sql").write_text(
+        "BEGIN;\nCREATE TABLE b (x INTEGER UNIQUE);\n"
+        "INSERT INTO b (x) VALUES (1);\nINSERT INTO b (x) VALUES (1);\nCOMMIT;\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    conn = db.polacz(tmp_path / "czesciowo.db")
+
+    with pytest.raises(BazaError) as odmowa:
+        db.migruj(conn, katalog=katalog)
+
+    assert odmowa.value.kod == "baza.migracja_czesciowa"
+    assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
+    assert "0001_a" in str(odmowa.value)
+    assert "wycofana" not in str(odmowa.value)
+    assert db.zastosowane_migracje(conn) == {"0001_a"}
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'a'").fetchone() is not None
+    conn.close()

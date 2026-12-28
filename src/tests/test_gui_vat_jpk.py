@@ -2273,3 +2273,20 @@ def test_okno_pokazuje_zapisany_kurs_i_brak_kursu(qtbot, tmp_path, watek_gotowy,
     with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_KURS_ODCZYT, timeout=5000):
         ekran._pokaz_kurs()
     assert pokazane[-1] == "Nie ma potwierdzonego kursu euro za 2028 r."
+
+
+def test_zmiana_podmiotu_w_trakcie_kursu_wlacza_przyciski_kursu_i_zerowej(qtbot, watek_gotowy):
+    """Przyciski kursu i zerowej sprzedaży są wyłączone na czas zlecenia. Po zmianie podmiotu zaległa
+    odpowiedź jest odrzucana przez `przyjmij`, więc bez włączenia przyciski zostałyby martwe bez komunikatu.
+    Przed poprawką `_podmiot_zmieniony` ich nie włączał i ten test pada."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._ustaw_zajetosc_kursu(True)
+    assert not any(przycisk.isEnabled() for przycisk in ekran._przyciski_kursu_i_zerowej)
+
+    ekran._podmiot_zmieniony("222")
+
+    assert all(przycisk.isEnabled() for przycisk in ekran._przyciski_kursu_i_zerowej)

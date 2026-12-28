@@ -594,10 +594,29 @@ ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
 ODSETKI_OBNIZONE_ULAMEK = "odsetki_obnizone_ulamek"
 #: Ułamek stawki odsetek za zwłokę w przypadkach z art. 56b OP: 1,5.
 ODSETKI_PODWYZSZONE_ULAMEK = "odsetki_podwyzszone_ulamek"
+#: Przypadki art. 56b Ordynacji, które karta podaje w parametrze `przypadek` liczenia `podwyzszona_stawka`:
+#: pkt 1 (zaniżenie ujawnione przez organ), pkt 2 (korekta po czynnościach, zawiadomieniu albo upoważnieniu),
+#: pkt 3 (niezłożona deklaracja i brak zapłaty).
+PRZYPADKI_ART_56B = frozenset({"ujawnione_przez_organ", "korekta", "niezlozona_deklaracja"})
+#: Przypadki z progiem 25 % i pięciokrotnością minimalnego wynagrodzenia (pkt 2 i pkt 1). Przy pkt 3 progu nie ma.
+PRZYPADKI_Z_PROGIEM_ART_56B = frozenset({"ujawnione_przez_organ", "korekta"})
 #: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
 #: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
 #: trzykrotności. Wartość z cennika usług powszechnych, nie z ustawy.
 OPLATA_ZA_POLECENIE = "oplata_za_polecenie"
+#: Dodatkowe zobowiązanie VAT przy zaniżeniu (art. 112b ust. 1, 2 i 2a ustawy o VAT): najwyżej 30 %, 20 % i 15 %
+#: kwoty zaniżenia. Wariant zależy od tego, czy była kontrola i czy podatnik złożył korektę przed nią.
+SANKCJA_VAT_PELNA = "sankcja_vat_pelna"
+SANKCJA_VAT_PO_KONTROLI = "sankcja_vat_po_kontroli"
+SANKCJA_VAT_CELNO_SKARBOWA = "sankcja_vat_celno_skarbowa"
+#: Koszty egzekucji administracyjnej (art. 64 ustawy o postępowaniu egzekucyjnym w administracji): opłata
+#: manipulacyjna przy wszczęciu egzekucji administracyjnej, opłata egzekucyjna dobrowolna (po wszczęciu, 5 %)
+#: i przymusowa (10 %) oraz ich limity na jeden tytuł wykonawczy.
+EGZEKUCJA_OPLATA_MANIPULACYJNA = "egzekucja_oplata_manipulacyjna"
+EGZEKUCJA_OPLATA_DOBROWOLNA = "egzekucja_oplata_dobrowolna"
+EGZEKUCJA_OPLATA_DOBROWOLNA_MAKS = "egzekucja_oplata_dobrowolna_maks"
+EGZEKUCJA_OPLATA_PRZYMUSOWA = "egzekucja_oplata_przymusowa"
+EGZEKUCJA_OPLATA_PRZYMUSOWA_MAKS = "egzekucja_oplata_przymusowa_maks"
 
 #: Składki społeczne przedsiębiorcy — stawki składek (art. 22 ust. 1
 #: u.s.u.s.), prognozowane przeciętne wynagrodzenie i roczny limit
@@ -5037,6 +5056,110 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1997/926", "art. 56b"),),
     ),
     Regula(
+        klucz=SANKCJA_VAT_PELNA,
+        wartosc=Decimal("0.30"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 112b ust. 1 ustawy o VAT (tekst jednolity DU/2026/1263, sprawdzono 28.12.2026): naczelnik "
+            "ustala dodatkowe zobowiązanie do 30 % kwoty zaniżenia. Od 1.01.2026 to granica sprawdzonego tekstu, "
+            "nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2004/535", "art. 112b ust. 1"),),
+    ),
+    Regula(
+        klucz=SANKCJA_VAT_PO_KONTROLI,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 112b ust. 2 pkt 1 ustawy o VAT (tekst jednolity DU/2026/1263, sprawdzono 28.12.2026): po zakończeniu "
+            "kontroli, przy korekcie i wpłacie w dniu korekty, do 20 % kwoty zaniżenia. Od 1.01.2026 to granica "
+            "sprawdzonego tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2004/535", "art. 112b ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=SANKCJA_VAT_CELNO_SKARBOWA,
+        wartosc=Decimal("0.15"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 112b ust. 2a ustawy o VAT (tekst jednolity DU/2026/1263, sprawdzono 28.12.2026): naczelnik urzędu "
+            "celno-skarbowego, dotyczy deklaracji albo korekty złożonej zgodnie z art. 62 ust. 4 ustawy o KAS, wpłata w dniu złożenia, do 15 % kwoty zaniżenia. Od 1.01.2026 to granica "
+            "sprawdzonego tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2004/535", "art. 112b ust. 2a"),),
+    ),
+    Regula(
+        klucz=EGZEKUCJA_OPLATA_MANIPULACYJNA,
+        wartosc=Decimal("100"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 64 § 1 ustawy o postępowaniu egzekucyjnym w administracji (tekst jednolity DU/2026/1311, sprawdzono "
+            "28.12.2026): opłata manipulacyjna wynosi 40 zł, a przy wszczęciu egzekucji administracyjnej 100 zł. "
+            "Od 1.01.2026 to granica sprawdzonego tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1966/151", "art. 64 § 1"),),
+    ),
+    Regula(
+        klucz=EGZEKUCJA_OPLATA_DOBROWOLNA,
+        wartosc=Decimal("0.05"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 64 § 5 ustawy o postępowaniu egzekucyjnym w administracji (tekst jednolity DU/2026/1311, sprawdzono "
+            "28.12.2026): zapłata po wszczęciu egzekucji, opłata egzekucyjna 5 % uzyskanych środków. Od 1.01.2026 "
+            "to granica sprawdzonego tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1966/151", "art. 64 § 5"),),
+    ),
+    Regula(
+        klucz=EGZEKUCJA_OPLATA_DOBROWOLNA_MAKS,
+        wartosc=Decimal("20000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 64 § 5 ustawy o postępowaniu egzekucyjnym w administracji (tekst jednolity DU/2026/1311, sprawdzono "
+            "28.12.2026): maksymalna wysokość opłaty z § 5 wynosi 20 000 zł odrębnie dla każdego tytułu wykonawczego. "
+            "Od 1.01.2026 to granica sprawdzonego tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1966/151", "art. 64 § 5"),),
+    ),
+    Regula(
+        klucz=EGZEKUCJA_OPLATA_PRZYMUSOWA,
+        wartosc=Decimal("0.10"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 64 § 4 ustawy o postępowaniu egzekucyjnym w administracji (tekst jednolity DU/2026/1311, sprawdzono "
+            "28.12.2026): opłata egzekucyjna 10 % wyegzekwowanych środków. Od 1.01.2026 to granica sprawdzonego "
+            "tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1966/151", "art. 64 § 4"),),
+    ),
+    Regula(
+        klucz=EGZEKUCJA_OPLATA_PRZYMUSOWA_MAKS,
+        wartosc=Decimal("40000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 64 § 4 ustawy o postępowaniu egzekucyjnym w administracji (tekst jednolity DU/2026/1311, sprawdzono "
+            "28.12.2026): maksymalna wysokość opłaty egzekucyjnej wynosi 40 000 zł odrębnie dla każdego tytułu "
+            "wykonawczego. Od 1.01.2026 to granica sprawdzonego tekstu, nie data zmiany przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1966/151", "art. 64 § 4"),),
+    ),
+    Regula(
         klucz=OPLATA_ZA_POLECENIE,
         wartosc=Decimal("2.90"),
         obowiazuje_od=date(2025, 3, 1),
@@ -6455,6 +6578,30 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ODSETKI_PODWYZSZONE_ULAMEK: (
         "ustawa Ordynacja podatkowa, art. 56b (DU/1997/926): podwyższona stawka 150 % dla VAT i akcyzy w przypadkach z tego artykułu"
+    ),
+    SANKCJA_VAT_PELNA: (
+        "art. 112b ust. 1 ustawy o VAT (DU/2004/535, tekst jednolity DU/2026/1263): 30 % kwoty zaniżenia"
+    ),
+    SANKCJA_VAT_PO_KONTROLI: (
+        "art. 112b ust. 2 pkt 1 ustawy o VAT (DU/2004/535, tekst jednolity DU/2026/1263): 20 % kwoty zaniżenia"
+    ),
+    SANKCJA_VAT_CELNO_SKARBOWA: (
+        "art. 112b ust. 2a ustawy o VAT (DU/2004/535, tekst jednolity DU/2026/1263): 15 % kwoty zaniżenia"
+    ),
+    EGZEKUCJA_OPLATA_MANIPULACYJNA: (
+        "art. 64 § 1 ustawy o postępowaniu egzekucyjnym w administracji (DU/1966/151, tekst jednolity DU/2026/1311): 100 zł przy egzekucji administracyjnej"
+    ),
+    EGZEKUCJA_OPLATA_DOBROWOLNA: (
+        "art. 64 § 5 ustawy o postępowaniu egzekucyjnym w administracji (DU/1966/151, tekst jednolity DU/2026/1311): 5 %"
+    ),
+    EGZEKUCJA_OPLATA_DOBROWOLNA_MAKS: (
+        "art. 64 § 5 ustawy o postępowaniu egzekucyjnym w administracji (DU/1966/151, tekst jednolity DU/2026/1311): 20 000 zł na tytuł"
+    ),
+    EGZEKUCJA_OPLATA_PRZYMUSOWA: (
+        "art. 64 § 4 ustawy o postępowaniu egzekucyjnym w administracji (DU/1966/151, tekst jednolity DU/2026/1311): 10 %"
+    ),
+    EGZEKUCJA_OPLATA_PRZYMUSOWA_MAKS: (
+        "art. 64 § 4 ustawy o postępowaniu egzekucyjnym w administracji (DU/1966/151, tekst jednolity DU/2026/1311): 40 000 zł na tytuł"
     ),
     OPLATA_ZA_POLECENIE: (
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "

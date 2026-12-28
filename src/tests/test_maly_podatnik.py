@@ -122,6 +122,8 @@ def test_bez_potwierdzonego_kursu_program_odmawia_i_nie_zgaduje(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO, rok=2027)
     assert blad.value.kod == "podatki.maly_podatnik_brak_kursu"
+    # Kurs wpisuje się też na ekranie VAT i JPK, więc odmowa ma go wskazać obok polecenia CLI.
+    assert "ekranie „VAT i JPK”" in str(blad.value)
 
 
 def test_kurs_z_innego_dnia_nie_zostaje_zapisany(conn):
@@ -285,6 +287,7 @@ def test_v7k_bez_ewidencji_za_rok_poprzedni_odmawia_przy_dzialalnosci_sprzed_rok
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
     assert blad.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+    assert "ekranie „VAT i JPK”" in str(blad.value)
 
 
 def test_v7k_zero_z_ewidencja_przechodzi_przy_dzialalnosci_sprzed_roku(conn):

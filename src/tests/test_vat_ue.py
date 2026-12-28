@@ -258,7 +258,9 @@ def test_wdt_bez_dowodu_bez_innych_pozycji_odmawia(cfg_i_baza):
     assert "FV/2026/1" in stan.wykluczone[0]
     assert "1000" in stan.wykluczone[0]
     assert stan.ostrzezenia == stan.wykluczone
-    assert uslugi_vat_ue.informacja_wymagana(conn, _OKRES) is True
+    # Jedyna pozycja miesiąca to WDT bez dowodu: informacja nie jest wymagana, bo nie ma czego wysłać. Brak dowodu
+    # przed terminem pokazuje skrzynka, a `generuj` nadal ostrzega o wykluczonej dostawie.
+    assert uslugi_vat_ue.informacja_wymagana(conn, _OKRES) is False
 
     with pytest.raises(VatUeError) as blad:
         uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
@@ -1089,6 +1091,90 @@ def test_odnotowanie_wyrownuje_co_w_wczesniejszej_zlozonej_a_odrzucona_vat_uek_n
 
     uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=zlozenie_uek, status="odrzucone")
     assert uslugi_vat_ue.lista_call_off(conn, _OKRES).pozycje == ()
+
+
+def test_odrzucona_przez_urzad_informacja_nie_jest_pokazywana_jako_zlozona(cfg_i_baza):
+    # VAT-UE za wrzesień odnotowana, potem urząd ją odrzucił. `stan` ma pokazać `odrzucone` i `zlozono` = False, a
+    # nie stare True z samego zlozenie_id. Przed poprawką pokazywał `zlozono` = True.
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    id_wpisu = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10"
+    )
+    assert uslugi_vat_ue.stan(conn, _OKRES)[0].zlozono is True
+
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=id_wpisu, status="odrzucone")
+
+    wpis = uslugi_vat_ue.stan(conn, _OKRES)[0]
+    assert wpis.zlozono is False
+    assert wpis.odrzucone is True
+
+
+def test_cli_lista_pokazuje_odrzucona_informacje_slowem_odrzucone(cfg_i_baza, tmp_path, capsys):
+    # Ta sama informacja co w teście usługi: po odrzuceniu `vat-ue lista` ma napisać „odrzucone”, tak jak okno i strona.
+    # Przed poprawką CLI pisał „odrzucona przez urząd”, a okno i strona „odrzucone”.
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    id_wpisu = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10"
+    )
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=id_wpisu, status="odrzucone")
+    capsys.readouterr()
+
+    assert main(["--config", str(tmp_path / "config.toml"), "vat-ue", "lista", "--okres", _OKRES]) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "odrzucone" in wyjscie
+    assert "odrzucona przez urząd" not in wyjscie
+
+
+def test_zlozenie_przed_koncem_okresu_odmawia_i_nie_zapisuje_wpisu(cfg_i_baza):
+    # VAT-UE za marzec 2026 nie może być złożona 20.03.2026: okres kończy się 31.03. Odmowa przed zapisem wpisu
+    # w `zlozenie` i przed zmianą wiersza informacji. Przed poprawką odnotowanie przechodziło.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, data="2026-03-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, "2026-03", "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=datetime(2026, 4, 5, 8, 0, 0)
+    )
+    przed = conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0]
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.odnotuj(
+            conn, kontekst=kontekst_testowy(), okres="2026-03", sha256=wynik.sha256, zlozono="2026-03-20"
+        )
+
+    assert blad.value.kod == "vat_ue.zlozenie_przed_koncem_okresu"
+    assert "2026-03-20" in str(blad.value) and "2026-03-31" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == przed
+    assert conn.execute(
+        "SELECT zlozenie_id FROM vat_ue_informacja WHERE id = ?", (conn.execute("SELECT id FROM vat_ue_informacja").fetchone()[0],)
+    ).fetchone()[0] is None
+
+
+def test_odnotowanie_w_pierwszym_dniu_po_okresie_przechodzi(cfg_i_baza):
+    # Granica: 1.04.2026 to pierwszy dzień po okresie marca, więc odnotowanie idzie normalnie.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, data="2026-03-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, "2026-03", "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=datetime(2026, 4, 5, 8, 0, 0)
+    )
+
+    zlozenie_id = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres="2026-03", sha256=wynik.sha256, zlozono="2026-04-01"
+    )
+
+    assert zlozenie_id is not None
 
 
 def test_odnotowanie_bez_kodu_i_bez_zlozonej_odmawia(cfg_i_baza):

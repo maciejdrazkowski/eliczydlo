@@ -790,11 +790,13 @@ def podstawa_etatu_strona(
     miesiac_do: str = Form(""),
     bez_konca: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
         koniec = koniec_miesiaca_okna(miesiac_do, bez_konca)
-        okno_id = polecenia.zapisz_podstawe_etatu(
+        # Komunikat z usługi podaje miesiące do korekty DRA; zapisany koniec okna widać na liście podstaw.
+        return polecenia.zapisz_podstawe_etatu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
@@ -802,9 +804,8 @@ def podstawa_etatu_strona(
             miesiac_od=miesiac_od.strip(),
             miesiac_do=koniec,
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        # Komunikat podaje zapisany koniec, a nie tylko początek: użytkownik widzi, czy okno trwa.
-        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} do {koniec or 'bez końca'} (okno nr {okno_id})."
 
     return uruchom(
         request,

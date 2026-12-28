@@ -26,7 +26,13 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import (
+    PodstawaEtatuDialog,
+    PoprawOsobeDialog,
+    PoprawPodstaweEtatuDialog,
+    UsunPodstaweEtatuDialog,
+    ZamknijPodstaweEtatuDialog,
+)
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import (
     EkranKartotekaPlacowa,
@@ -35,6 +41,7 @@ from eliczydlo.gui.screens.kartoteka_placowa import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.place import pfron as place_pfron
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
@@ -1678,3 +1685,116 @@ def test_blad_odczytu_danych_osoby_odblokowuje_okno(qtbot, watek_z_umowa, monkey
     assert "cyfrę kontrolną" in str(odmowy[0])
     assert domyslne == []
     assert ekran._przycisk_dane_osoby.isEnabled()
+
+
+def _podstawa_pracownika(sciezka_bazy, *, od: str, do: str | None, kwota: str) -> None:
+    """Okno podstawy z etatu pracownika spółki (PESEL_PRACOWNIKA) zapisane silnikiem, jak robi to kartoteka."""
+    baza = db.polacz(sciezka_bazy)
+    try:
+        osoba = baza.execute("SELECT id FROM ubezpieczony WHERE pesel = ?", (PESEL_PRACOWNIKA,)).fetchone()[0]
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            baza, ubezpieczony_id=osoba, miesiac_od=od, miesiac_do=do, kwota=Decimal(kwota)
+        )
+    finally:
+        baza.close()
+
+
+def _podstawy_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return [
+            tuple(w)
+            for w in baza.execute(
+                "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu ORDER BY miesiac_od"
+            ).fetchall()
+        ]
+    finally:
+        baza.close()
+
+
+def _osoba_w_bazie(sciezka_bazy) -> tuple[object, ...]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return tuple(
+            baza.execute("SELECT nazwisko, pesel FROM ubezpieczony WHERE pesel = ?", (PESEL_PRACOWNIKA,)).fetchone()
+        )
+    finally:
+        baza.close()
+
+
+def test_kartoteka_spolki_popraw_podstawe_wlacza_sie_po_zmianie_zaznaczenia(qtbot, watek_z_umowa, monkeypatch):
+    """Uwaga z recenzji 20: kartoteka spółki ma „Popraw podstawę z etatu…”. Test zmienia zaznaczenie okna: najpierw
+    wiersz 0 (2026-07), potem wiersz 1 (2026-01), i za każdym razem przycisk musi być włączony. Każda zmiana wiersza
+    czyta `self._zajety`; bez przypisania w `_ustaw_zajety` pierwsza zmiana rzucała AttributeError i przycisk zostawał
+    wyszarzony. Rachunek: okno A 2026-01..2026-06 za 4000,00, okno B od 2026-07 bez końca za 4806,00. Poprawka
+    zaznaczonego okna A na 4100,00 zmienia tylko A."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    _podstawa_pracownika(sciezka_bazy, od="2026-01", do="2026-06", kwota="4000.00")
+    _podstawa_pracownika(sciezka_bazy, od="2026-07", do=None, kwota="4806.00")
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_podstaw.rowCount() == 2, timeout=5000)
+
+    ekran._tabela_podstaw.selectRow(0)
+    assert ekran._przycisk_popraw_podstawe.isEnabled()
+    ekran._tabela_podstaw.selectRow(1)
+    assert ekran._zaznaczona_podstawa().miesiac_od == "2026-01"
+    assert ekran._przycisk_popraw_podstawe.isEnabled()
+    assert ekran._przycisk_usun_podstawe.isEnabled()
+
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(PoprawPodstaweEtatuDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(PoprawPodstaweEtatuDialog, "miesiac_od", lambda self: "2026-01")
+    monkeypatch.setattr(PoprawPodstaweEtatuDialog, "miesiac_do", lambda self: "2026-06")
+    monkeypatch.setattr(PoprawPodstaweEtatuDialog, "kwota", lambda self: "4100,00")
+    monkeypatch.setattr(PoprawPodstaweEtatuDialog, "potwierdzam_korekte_dra", lambda self: False)
+    ekran._popraw_podstawe()
+
+    qtbot.waitUntil(
+        lambda: _podstawy_w_bazie(sciezka_bazy)
+        == [("2026-01", "2026-06", "4100.00"), ("2026-07", None, "4806.00")],
+        timeout=5000,
+    )
+
+
+def test_kartoteka_spolki_usun_podstawe_usuwa_zaznaczone_okno(qtbot, watek_z_umowa, monkeypatch):
+    """Uwaga z recenzji 20: „Usuń podstawę z etatu…” w kartotece spółki usuwa zaznaczone okno. Rachunek: jedno okno
+    od 2026-07 bez końca; po zatwierdzeniu w bazie nie ma żadnego okna podstawy."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    _podstawa_pracownika(sciezka_bazy, od="2026-07", do=None, kwota="4806.00")
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_podstaw.rowCount() == 1, timeout=5000)
+    ekran._tabela_podstaw.selectRow(0)
+    assert ekran._przycisk_usun_podstawe.isEnabled()
+
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(UsunPodstaweEtatuDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(UsunPodstaweEtatuDialog, "potwierdzam_korekte_dra", lambda self: False)
+    ekran._usun_podstawe()
+
+    qtbot.waitUntil(lambda: _podstawy_w_bazie(sciezka_bazy) == [], timeout=5000)
+
+
+def test_kartoteka_spolki_popraw_osobe_zmienia_nazwisko_bez_pesel(qtbot, watek_z_umowa, monkeypatch):
+    """Uwaga z recenzji 20: spółka poprawia imię i nazwisko w kartotece przez ten sam adapter co profil. Rachunek:
+    pracownik z PESEL 90010100009 po poprawie ma nazwisko Nowak, a PESEL zostaje."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_popraw_osobe.isEnabled(), timeout=5000)
+
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(PoprawOsobeDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(PoprawOsobeDialog, "imie", lambda self: "Jan")
+    monkeypatch.setattr(PoprawOsobeDialog, "nazwisko", lambda self: "Nowak")
+    ekran._popraw_osobe()
+
+    qtbot.waitUntil(lambda: _osoba_w_bazie(sciezka_bazy) == ("Nowak", PESEL_PRACOWNIKA), timeout=5000)
+
