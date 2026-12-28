@@ -2349,3 +2349,70 @@ def test_bez_awarii_i_dokonczona_zapisuja_te_same_pary_wierszy(spolka, ksef, mon
     assert _wiersz_rejestru_pary(conn, fk_bez, _zamienniki_pary(conn, fv_bez, fk_bez)) == _wiersz_rejestru_pary(
         conn, fk_dok, _zamienniki_pary(conn, fv_dok, fk_dok)
     )
+
+
+def _wystaw_bez_dekretu(cfg, conn, ksef, seria: str) -> int:
+    """Faktura w KSeF bez kroku dekretacji: stan, w którym dokończenie ma coś do zapisania (dekret i rejestr)."""
+    if seria == "FV":
+        wynik = faktury_wystaw.wystaw(cfg, conn, _fv_spolki, rok=2027, nabywca_nip=_NIP_ODBIORCY, http=ksef)
+    else:
+        wynik = faktury_wystaw.wystaw(
+            cfg, conn, lambda numer: _zal(numer, "1230.00"), rok=2027, nabywca_nip=_NIP_ODBIORCY,
+            tryb="online", seria="ZAL", http=ksef,
+        )
+    return wynik.faktura_id
+
+
+def _dokoncz_zwykla(cfg, conn, faktura_id: int, seria: str):
+    """ZAL w księgach spółki wymaga formy zapłaty; FV jej nie ma."""
+    return ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dokończenie zwykłej faktury"),
+        termin=_TERMIN,
+        forma_zaplaty="rachunek" if seria == "ZAL" else None,
+    )
+
+
+@pytest.mark.parametrize("seria", ["FV", "ZAL"])
+def test_przeplot_dokonczen_zwyklej_faktury_drugie_odmawia_bez_zapisu(spolka, ksef, monkeypatch, seria) -> None:
+    """FV 1000,00 zł netto, VAT 230,00 (brutto 1230,00) albo ZAL 1230,00 zł, obie bez dekretu i w KSeF. Dwa dokończenia
+    mijają się: drugie czyta listę przed zapisem pierwszego i dopiero w transakcji widzi, że dekret już jest. Ma
+    odmówić kodem `faktury.brak_niedokonczonej_dekretacji` bez nowego dekretu, zapisu i wpisu `.nieudana`.
+
+    Ręcznie po pierwszym dokończeniu FV: 200.NIP = 1230 Wn, 700 = 1000 Ma, 221 = 230 Ma; stan po drugim jest taki sam.
+    Ręcznie po pierwszym dokończeniu ZAL: 130 = 1230 Wn, 201 = 1230 Ma (zaliczka do rozliczenia); to samo po drugim.
+
+    Stary kod sprawdzał listę tylko przed transakcją: drugie dokończenie szło dalej, a odmowa z zadekretowanego
+    dokumentu padała innym kodem i zostawiała `.nieudana` po sukcesie pierwszego, więc asercja o kodzie padała."""
+    cfg, conn = spolka
+    faktura_id = _wystaw_bez_dekretu(cfg, conn, ksef, seria)
+    przed = _liczniki_ksiag(conn)
+    prawdziwa = ksiegi_dokumenty.niezaksiegowane_w_ksiegach
+    pierwsze_zrobione: list[bool] = []
+    po_pierwszym: list[tuple[int, int, int]] = []
+
+    def lista_sprzed_zapisu_pierwszego(conn_: sqlite3.Connection):
+        wynik = prawdziwa(conn_)
+        if not pierwsze_zrobione:
+            pierwsze_zrobione.append(True)
+            _dokoncz_zwykla(cfg, conn, faktura_id, seria)
+            po_pierwszym.append(_liczniki_ksiag(conn))
+        return wynik
+
+    monkeypatch.setattr(ksiegi_dokumenty, "niezaksiegowane_w_ksiegach", lista_sprzed_zapisu_pierwszego)
+
+    with pytest.raises(FakturyError) as blad:
+        _dokoncz_zwykla(cfg, conn, faktura_id, seria)
+
+    assert blad.value.kod == "faktury.brak_niedokonczonej_dekretacji"
+    assert po_pierwszym and po_pierwszym[0] != przed, "pierwsze dokończenie nic nie zapisało"
+    assert _liczniki_ksiag(conn) == po_pierwszym[0]
+    assert diagnostyka.nieudane_operacje(conn) == ()
+    if seria == "FV":
+        assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
+        assert _saldo(conn, "700") == Decimal("-1000.00")
+        assert _saldo(conn, "221") == Decimal("-230.00")
+    else:
+        assert _saldo(conn, "130") == Decimal("1230.00")

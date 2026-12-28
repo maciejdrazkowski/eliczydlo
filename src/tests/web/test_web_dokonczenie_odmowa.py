@@ -3,6 +3,7 @@ zapisie nie może zaczynać się od sukcesu."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
@@ -58,3 +59,33 @@ def test_opis_dokonczenia_z_dekretem_zostaje_sukcesem() -> None:
 
     assert tekst.startswith("Dokończono księgowanie: dekret 7, rejestr VAT id=3.")
     assert "NIE jest domknięte" not in tekst
+
+
+def test_opis_ponowionego_pdf_nie_mowi_o_niedomknieciu() -> None:
+    """Dekret i rejestr VAT są w księgach od pierwszego dokończenia, a drugi raz padł tylko PDF. Zdanie nie może mówić,
+    że księgowanie nie jest domknięte, ani że nie zapisano dekretu i rejestru, bo oba już są. Stary kod widział pusty
+    `czesci` i pisał „Księgowanie NIE jest domknięte: nie zapisano ani dekretu, ani wiersza rejestru VAT.”"""
+    faktura = replace(_faktura_fk(), brak_kpir=False, brak_rejestru_vat=False)
+    wynik = WynikDokonczeniaDekretacji(
+        faktura=faktura, dekret_id=None, rejestr_vat_id=None, nie_dokonczono="PDF nie powstał (brak certyfikatu)."
+    )
+
+    tekst = _opis_dokonczenia(wynik)
+
+    assert not tekst.startswith("Księgowanie NIE jest domknięte")
+    assert "nie zapisano ani dekretu" not in tekst
+    assert tekst.startswith("Dokończono księgowanie: nic nie wymagało dopisania.")
+    assert "NIE wszystko dokończone: PDF nie powstał" in tekst
+
+
+def test_opis_brakujacego_rejestru_pokazuje_zapisane_i_mowi_o_niedomknieciu() -> None:
+    """Dekret zapisany, rejestr VAT brakuje: księgowanie nie jest domknięte, a zdanie wymienia to, co zapisano.
+    Stary kod, widząc niepusty `czesci`, pisał „Dokończono księgowanie: dekret 7.”, czyli mówił o sukcesie."""
+    faktura = replace(_faktura_fk(), brak_kpir=False, brak_rejestru_vat=True)
+    wynik = WynikDokonczeniaDekretacji(
+        faktura=faktura, dekret_id=7, rejestr_vat_id=None, nie_dokonczono="rejestr VAT nie został zasilony."
+    )
+
+    tekst = _opis_dokonczenia(wynik)
+
+    assert tekst.startswith("Księgowanie NIE jest domknięte. Zapisano: dekret 7.")
