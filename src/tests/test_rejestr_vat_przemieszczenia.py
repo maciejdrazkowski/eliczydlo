@@ -2607,8 +2607,8 @@ def test_zapis_call_off_za_miesiac_ze_zlozonym_vat_ue_niesie_uwage_o_grupie_4(cf
 
     assert id_wysylki > 0
     assert uwaga is not None
-    assert "art. 101" in uwaga
     assert "grupy 4" in uwaga
+    assert "vat-ue odnotuj-call-off --okres 2027-03 --potwierdzam a1b2c3d4e5f6" in uwaga
 
 
 def test_zapis_call_off_za_miesiac_bez_zlozonego_vat_ue_nie_ma_uwagi(cfg_i_baza, monkeypatch):
