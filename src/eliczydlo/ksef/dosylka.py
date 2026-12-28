@@ -149,7 +149,7 @@ def faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     # Faktura zostaje ze statusem 'offline' i bez numeru KSeF i to jest
     # jej stan KOŃCOWY, nie zaległość.
     return conn.execute(
-        "SELECT id, numer, sciezka_xml, nr_ksef, srodowisko_offline, nabywca_nazwa, brutto FROM faktura_sprzedazy "
+        "SELECT id, numer, sciezka_xml, nr_ksef, srodowisko_offline, nabywca_nazwa, brutto, waluta FROM faktura_sprzedazy "
         "WHERE status = 'offline' "
         "AND (offline_przypadek IS NULL OR offline_przypadek <> 'komunikat') "
         "ORDER BY id"

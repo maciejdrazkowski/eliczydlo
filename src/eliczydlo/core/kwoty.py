@@ -100,6 +100,14 @@ def formatuj_kwote(kwota: Decimal) -> str:
 _ODSTEP_TYSIECY = "\u00a0"
 
 
+def formatuj_kwote_z_waluta(kwota: Decimal, waluta: str | None) -> str:
+    """Kwota z oznaczeniem waluty faktury: `zł` dla PLN (także przy pustym kodzie), w innej walucie jej kod ISO.
+    Napis dla człowieka, więc tysiące idą z odstępem jak w `formatuj_kwote_z_odstepem`."""
+    kod = (waluta or "").strip().upper()
+    oznaczenie = "zł" if kod in ("", "PLN") else kod
+    return f"{formatuj_kwote_z_odstepem(kwota)} {oznaczenie}"
+
+
 def formatuj_kwote_z_odstepem(kwota: Decimal) -> str:
     """Jak `formatuj_kwote`, z niełamliwym odstępem między tysiącami: `8 064,00`. Dla napisów dla człowieka,
     w których kwota stoi w zdaniu. Dane do pliku i porównania zostają przy `formatuj_kwote`."""

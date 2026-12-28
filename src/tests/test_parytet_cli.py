@@ -89,8 +89,8 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "spółki wybiera usługa); CLI daje listę faktur, a nie pojedynczy wiersz"
     ),
     ("eliczydlo.uslugi.sprzedaz_widok", "dane_zastepczej"): (
-        "dane odrzuconej faktury do formularza zastępczej w oknie i na stronie; CLI wystawia zastępczą przez "
-        "`faktury wystaw --zastepuje`, który czyta te dane sam, a nie przez ten odczyt"
+        "wypełnienie formularza zastępczej w oknie i na stronie; w CLI dane podaje się flagami "
+        "`faktury wystaw --zastepuje`, a nie tym odczytem"
     ),
     ("eliczydlo.uslugi.kursy", "formularz_kursu_oryginalu"): (
         "odczyt, czy szczegóły korekty w walucie pokazują formularz kursu faktury pierwotnej: tylko odczyt bez zapisu, "

@@ -30,7 +30,7 @@ from eliczydlo.bledy import KsefError, NieprawidloweDaneError, nazwa_bledu
 
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote_z_waluta
 from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
@@ -748,7 +748,7 @@ def faktury_do_doslania(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Faktur
                 faktura_id=faktura_id,
                 numer=str(w["numer"]),
                 nabywca=str(w["nabywca_nazwa"] or ""),
-                kwota_tekst=formatuj_kwote(Decimal(w["brutto"])) if w["brutto"] is not None else "",
+                kwota_tekst=formatuj_kwote_z_waluta(Decimal(w["brutto"]), w["waluta"]) if w["brutto"] is not None else "",
                 termin=termin,
                 po_terminie=termin is not None and termin < dzisiaj,
                 srodowisko=w["srodowisko_offline"],

@@ -8939,7 +8939,7 @@ def _wypisz_do_doslania(pozycje) -> None:
 
 def _polecenie_faktury_miesiac(args: argparse.Namespace) -> int:
     """`faktury miesiac --okres RRRR-MM` — sprzedaż miesiąca: faktury wystawione w okresie (miesiąc wg daty wystawienia)
-    i z innych miesięcy, które czekają na załatwienie albo są po terminie. Ta sama usługa co okno i strona:
+    i z innych miesięcy, które czekają na załatwienie albo są po terminie. Odczyt idzie przez adapter
     `klienci.polecenia.pobierz_sprzedaz_miesiaca`."""
     import re
 
@@ -8963,7 +8963,7 @@ def _polecenie_faktury_miesiac(args: argparse.Namespace) -> int:
         f"do załatwienia {liczniki.do_zalatwienia}, po terminie {liczniki.po_terminie}"
     )
     for w in wynik.wiersze:
-        print(f"  {w.numer}  {w.data}  {w.nabywca}  {w.kwota_tekst}  {w.stan_tekst}")
+        print(f"  id={w.faktura_id}  {w.numer}  {w.data}  {w.nabywca}  {w.kwota_tekst}  {w.stan_tekst}")
         if w.czynnosci:
             print(f"      czynności: {', '.join(w.czynnosci)}")
     return 0
@@ -8971,9 +8971,9 @@ def _polecenie_faktury_miesiac(args: argparse.Namespace) -> int:
 
 def _polecenie_faktury_panel(args: argparse.Namespace) -> int:
     """`faktury panel --id N` — karta faktury sprzedaży: pozycje z XML, zapłaty, historia, próby KSeF, wezwanie i czynności.
-    Ta sama usługa co okno i strona: `klienci.polecenia.pobierz_panel_faktury`."""
+    Odczyt idzie przez adapter `klienci.polecenia.pobierz_panel_faktury`."""
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.core.kwoty import formatuj_kwote_z_waluta
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -8986,9 +8986,10 @@ def _polecenie_faktury_panel(args: argparse.Namespace) -> int:
         print(f"BŁĄD: nie ma faktury sprzedaży o id={args.id}.")
         return 1
     w = panel.wiersz
-    brutto = formatuj_kwote(w.brutto) if w.brutto is not None else "brak"
-    print(f"Faktura {w.numer}, status: {w.status_opis}, brutto: {brutto}")
+    print(f"Faktura {w.numer}, status: {w.status_opis}, brutto: {panel.brutto_tekst or 'brak'}")
     print(f"Nabywca: {w.nabywca_nazwa or 'brak'}, NIP: {w.nabywca_nip or 'brak'}")
+    print(f"Numer KSeF: {w.nr_ksef or 'brak'}")
+    print(f"Księgi: {'BRAK: ' + w.braki_ksiegowania if w.braki_ksiegowania else 'komplet'}")
     termin = panel.termin.isoformat() if panel.termin else "brak"
     print(f"Termin płatności: {termin}, reszta: {panel.reszta_tekst or 'brak'}")
     if panel.termin_dosylki is not None:
@@ -9003,7 +9004,7 @@ def _polecenie_faktury_panel(args: argparse.Namespace) -> int:
         rodzaj = {True: "towar", False: "usługa", None: "nie podano"}[z15.towar_zal15]
         print(f"Załącznik nr 15: poz. {z15.lp} {z15.nazwa}: {rodzaj}")
     for z in panel.zaplaty:
-        print(f"Zapłata kasowa: {z.data_zaplaty}, {formatuj_kwote(z.kwota_brutto)} (id {z.id})")
+        print(f"Zapłata kasowa: {z.data_zaplaty}, {formatuj_kwote_z_waluta(z.kwota_brutto, w.waluta)} (id {z.id})")
     if panel.proba is not None:
         proba = panel.proba
         stan = "otwarta, KSeF nie odpowiedział" if proba.otwarta else f"zamknięta: {proba.wynik or 'brak wyniku'}"

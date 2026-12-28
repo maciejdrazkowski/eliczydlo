@@ -42,6 +42,7 @@ from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wezwanie
+from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -158,7 +159,8 @@ def ostatnie_wezwanie(conn: sqlite3.Connection, faktura_id: int) -> OstatnieWezw
     ).fetchone()
     if wiersz is None:
         return None
-    return OstatnieWezwanie(data=date.fromisoformat(wiersz[0][:10]), sciezka=json.loads(wiersz[1])["sciezka"])
+    # Dzień w czasie polskim: wpis zapisany po północy polskiego czasu ma w UTC jeszcze poprzedni dzień.
+    return OstatnieWezwanie(data=dzien_w_polsce(wiersz[0]), sciezka=json.loads(wiersz[1])["sciezka"])
 
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:

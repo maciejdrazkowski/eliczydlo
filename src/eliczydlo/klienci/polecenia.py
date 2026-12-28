@@ -558,7 +558,7 @@ def pobierz_sprzedaz_miesiaca(
 def pobierz_dane_zastepczej(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
 ) -> uslugi_sprzedaz.DaneZastepczej:
-    """Dane odrzuconej faktury do formularza zastępczej. Ta sama usługa co `faktury wystaw --zastepuje`."""
+    """Dane odrzuconej faktury do formularza zastępczej. Wypełnienie formularza zastępczej; w CLI dane podaje się flagami `faktury wystaw --zastepuje`."""
     return uslugi_sprzedaz.dane_zastepczej(conn, faktura_id)
 
 
