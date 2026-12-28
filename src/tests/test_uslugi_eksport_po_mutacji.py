@@ -877,3 +877,62 @@ def test_blad_eksportu_jednego_roku_nie_blokuje_wyciagow_ani_innego_roku(cfg, co
 
     assert [plik.name for plik in eksport] == ["wyciagi-2026.csv", "kpir-2026.csv"]
     assert ostrzezenie is not None and "2027" in ostrzezenie
+
+
+@pytest.fixture
+def conn_bank(tmp_path):
+    """Baza z rachunkiem własnym w PLN, na którym leży wpłata z wyciągu."""
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    polaczenie = db.polacz(tmp_path / "bank.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    yield polaczenie
+    polaczenie.close()
+
+
+def _wplata_na_fakture_sprzedazy(conn) -> tuple[int, int]:
+    """Faktura sprzedaży brutto 1230,00 zł (1000,00 + 230,00 VAT) i wpłata 1230,00 zł z tą samą kwotą."""
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja = _dodaj_pozycje(conn, data_waluty="2026-09-05", kwota=Decimal("1230.00"), opis="wplata")
+    return faktura, pozycja
+
+
+def test_rozstrzygniecie_bez_eksportu_nie_rusza_plikow_wyciagow(conn_bank, cfg, monkeypatch):
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    wywolania: list[str] = []
+
+    def wyciagi_zablokowane(_cfg, _conn):
+        wywolania.append("wyciagi")
+        raise PermissionError("plik wyciągów jest otwarty")
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", wyciagi_zablokowane)
+    faktura, pozycja = _wplata_na_fakture_sprzedazy(conn_bank)
+
+    uslugi_bank.rozstrzygnij_bez_eksportu(
+        cfg, conn_bank, pozycja, faktura_id=faktura, typ="sprzedaz", kontekst=kontekst_testowy()
+    )
+
+    assert conn_bank.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == faktura
+    assert wywolania == []
+
+
+def test_zatwierdzenie_z_zablokowanym_wyciagiem_zostawia_zapis_i_jedno_ostrzezenie(conn_bank, cfg, monkeypatch):
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    def wyciagi_zablokowane(_cfg, _conn):
+        raise PermissionError("plik wyciągów jest otwarty")
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", wyciagi_zablokowane)
+    faktura, pozycja = _wplata_na_fakture_sprzedazy(conn_bank)
+
+    wynik = uslugi_bank.zatwierdz_dopasowanie(
+        cfg, conn_bank, pozycja, faktura_id=faktura, typ="sprzedaz", kontekst=kontekst_testowy()
+    )
+
+    assert conn_bank.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == faktura
+    assert len([z for z in wynik.ostrzezenia if "bank eksportuj" in z]) == 1

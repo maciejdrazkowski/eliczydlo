@@ -574,7 +574,7 @@ def test_wycofana_dostawa_nie_ksieguje_sie_w_kpir_i_nie_wchodzi_do_listy(cfg, co
 
     with pytest.raises(NieprawidloweDaneError, match="jest wycofana") as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-            cfg, conn, wynik.faktura_zakupu_id, kontekst=_kontekst(), miesiac="2026-11"
+            cfg, conn, wynik.faktura_zakupu_id, kontekst=_kontekst(), miesiac="2026-11", kolumna_kosztu="15"
         )
     assert blad.value.kod == "kpir.faktura_wycofana"
     assert _rzad(conn, "SELECT COUNT(*) FROM kpir_wpis") == wpisy_przed

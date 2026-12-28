@@ -1556,7 +1556,8 @@ def test_zaksiegowana_jedyna_niezaksiegowana_faktura_znika_ze_skrzynki(cfg, conn
     assert any(p.identyfikator.startswith(prefiks) for p in przed.pozycje)
 
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", odliczenie="pelne"
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+        odliczenie="pelne"
     )
 
     po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)

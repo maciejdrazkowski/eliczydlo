@@ -61,7 +61,9 @@ def _wstaw_fakture_zakupu(
     nr_ksef: str,
     sprzedawca_nip: str = NIP_DOSTAWCY,
     sprzedawca_nazwa: str = "Dostawca Testowy",
+    netto: str = "1000.00",
 ) -> int:
+    vat = (Decimal(netto) * Decimal("0.23")).quantize(Decimal("0.01"))
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -69,10 +71,10 @@ def _wstaw_fakture_zakupu(
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, '1122003017', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '2026-08-05', '1000.00', '230.00', '1230.00',
+                  '2026-08-05', '2026-08-05', ?, ?, ?,
                   'PLN', 'zakup.xml', 'ok')
         """,
-        (nr_ksef, f"FV/{nr_ksef}", sprzedawca_nip, sprzedawca_nazwa),
+        (nr_ksef, f"FV/{nr_ksef}", sprzedawca_nip, sprzedawca_nazwa, netto, str(vat), str(Decimal(netto) + vat)),
     )
     # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
     faktura_id = db.wymagany_lastrowid(cur)
@@ -94,11 +96,12 @@ def _zaksieguj(
     proporcja: Decimal | None = None,
     podstawa: str | None = None,
     srodek_trwaly: bool = False,
+    netto: str = "1000.00",
 ) -> int:
     """Jedna decyzja księgowania: ta sama para funkcji co w
     `uslugi.kpir.zaksieguj_zakup_i_eksportuj`, bez eksportu (testy
     licznika nie czytają plików)."""
-    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, sprzedawca_nip=nip)
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, sprzedawca_nip=nip, netto=netto)
     with transakcja(conn):
         wpis_id = kpir_model.zaksieguj_fakture_zakupu(
             conn, faktura_id, miesiac="2026-08", kolumna_kosztu=kolumna
@@ -586,6 +589,19 @@ def test_remis_dwoch_decyzji_nie_daje_propozycji(conn):
         _zaksieguj(conn, nr_ksef=f"A{numer}")
         _zaksieguj(conn, nr_ksef=f"B{numer}", kolumna="12")
     assert kpir_reguly.propozycje(conn, 3) == ()
+
+
+# Ręcznie: trzy zakupy jednego NIP, netto 100,00, 120,00 i 80,00, kolumna 15 i pełne odliczenie.
+# Liczba decyzji 3, największa kwota netto w złotych 120,00, a wszystkie trzy to jedna decyzja.
+def test_historia_sprzedawcow_liczy_decyzje_i_najwyzsza_kwote(conn):
+    for numer, netto in (("H1", "100.00"), ("H2", "120.00"), ("H3", "80.00")):
+        _zaksieguj(conn, nr_ksef=numer, netto=netto)
+    historia = kpir_reguly.historia_sprzedawcow(conn)
+    wpis = historia[NIP_DOSTAWCY]
+    assert wpis.liczba == 3
+    assert wpis.najwyzsza_kwota == Decimal("120.00")
+    assert len(wpis.decyzje) == 1
+    assert wpis.ostatnia in wpis.decyzje
 
 
 # --- źródło proporcji w regule i w decyzjach --------------------------------
