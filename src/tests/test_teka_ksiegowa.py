@@ -264,6 +264,34 @@ def test_faktura_bez_pliku_wpada_do_brakow(
         assert not any("FV_2026_12_2" in n for n in nazwy)
 
 
+def test_faktura_wpada_do_teki_okresu_z_rejestru_a_nie_z_daty_wystawienia(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Sprzedaż z 30.11, wystawiona 05.12, w CSV rejestru jest w okresie 2026-11. Teka listopada ma
+    jej XML i PDF, a grudnia nie: CSV i teka opisują ten sam zbiór. Kod sprzed poprawki: teka 2026-11
+    nie ma pliku (asercja na `faktury/FV_2026_11_9.xml`), a teka 2026-12 go ma."""
+    _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/11/9", rok=2026, nr_w_roku=9, data="2026-12-05"
+    )
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET okres = '2026-11' WHERE dowod_sprzedazy = 'FV/2026/11/9'"
+    )
+    conn.commit()
+
+    listopad = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=11, kontekst=kontekst_testowy()
+    )
+    grudzien_wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    with zipfile.ZipFile(listopad.sciezka_zip) as teka:
+        assert "faktury/FV_2026_11_9.xml" in teka.namelist()
+        assert "faktury/FV_2026_11_9.pdf" in teka.namelist()
+    with zipfile.ZipFile(grudzien_wynik.sciezka_zip) as teka:
+        assert not any("FV_2026_11_9" in n for n in teka.namelist())
+
+
 def test_zly_miesiac_odmawia(conn: sqlite3.Connection, cfg: Konfiguracja) -> None:
     for miesiac in (0, 13):
         with pytest.raises(NieprawidloweDaneError):
