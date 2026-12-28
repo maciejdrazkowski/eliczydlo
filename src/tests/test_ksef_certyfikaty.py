@@ -954,3 +954,31 @@ def test_plik_tymczasowy_klucza_ma_tryb_0600_od_utworzenia(tmp_path, monkeypatch
         os.umask(stary_umask)
     assert tryby_przed_zamiana == [0o600]
     assert stat.S_IMODE(os.stat(tmp_path / "klucz.pem").st_mode) == 0o600
+
+
+def test_podany_numer_inny_niz_zapisany_odmawia_przed_siecia_i_nie_kasuje_pary(cfg, monkeypatch):
+    """Recenzja: klucz i `.ref` wniosku A czekają, a użytkownik podaje numer cudzego, odrzuconego wniosku B. Dotąd
+    program szedł w kontynuację B z kluczem A, dostawał odrzucenie i kasował parę A, więc certyfikatu A nie dało się
+    już użyć. Teraz odmowa przed siecią, a para zostaje na dysku.
+
+    MUTACJA-DOWOD: usunięcie porównania z `.ref` — handler dostaje żądanie i test pada na `AssertionError`.
+    """
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    klucz = certyfikaty.wygeneruj_klucz()
+    sekrety.zapisz_klucz_pem(certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication"), klucz)
+    sciezka_ref = certyfikaty._sciezka_referencji(cfg, "test", "authentication")
+    sciezka_ref.parent.mkdir(parents=True, exist_ok=True)
+    sciezka_ref.write_text(_REF, encoding="utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match=_REF) as wyjatek:
+            certyfikaty.zloz_i_zapisz(
+                cfg, "test", "authentication", "", numer_referencyjny="CUDZY-REF-B", client=client
+            )
+
+    assert wyjatek.value.kod == "ksef.certyfikat_numer_nie_pasuje"
+    assert certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication").is_file()
+    assert sciezka_ref.read_text(encoding="utf-8") == _REF
