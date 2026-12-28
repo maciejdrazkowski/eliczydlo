@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 import sqlite3
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import get_args
@@ -41,6 +42,11 @@ TEKST_NIEAKTUALNA_NAJPIERW = "Karta jest nieaktualna, sprawdź termin."
 
 #: Karta ważna, ale jej podstawa zmieniła się po sprawdzeniu. Bez daty z przyszłości: program nie wie, od kiedy.
 TEKST_ZMIENIONY_PRZEPIS = "Przepis, na którym opiera się ta karta, zmienił się po jej sprawdzeniu. Sprawdź brzmienie przed decyzją."
+
+#: Klucz sytuacji: `KOD:RRRR-MM` z listy (np. `JPK_V7M:2026-10`) albo `zgloszona:RRRR-MM-DD` od człowieka.
+TEKST_ZLY_KLUCZ = "Klucz ma postać KOD:RRRR-MM, np. JPK_V7M:2026-10, albo zgloszona:RRRR-MM-DD."
+_RE_KLUCZ_OKRESU = re.compile(r"[A-Z0-9_]+:\d{4}-\d{2}")
+_RE_KLUCZ_ZGLOSZONEJ = re.compile(r"zgloszona:\d{4}-\d{2}-\d{2}")
 
 _WSZYSTKIE_FORMY = frozenset(get_args(ks.FormaPodmiotu))
 
@@ -74,6 +80,7 @@ class Wykryte:
     na_miesiac: tuple[WierszSytuacji, ...]
     pozostalo: int
     nie_sprawdzono: tuple[tuple[str, str], ...]
+    zastrzezenie: str
     schowane: tuple[WierszSytuacji, ...] = ()
 
 
@@ -116,6 +123,7 @@ class WidokKarty:
     mity: tuple[str, ...]
     kiedy_do_doradcy: str
     wazna: bool
+    sygnal_brak: bool
     komunikat: str
     zastrzezenie: str
     stan_prawny_na: date
@@ -146,6 +154,25 @@ def _tekst_braku(dzien: date, dzisiaj: date) -> str:
     return f"Nie wiemy, jak firma rozliczała się w {dzien:%m.%Y}. Uzupełnij profil podatkowy."
 
 
+def _tekst_braku_vat(dzien: date, dzisiaj: date) -> str:
+    kiedy = "dziś" if dzien == dzisiaj else f"w {dzien:%m.%Y}"
+    return f"Nie wiemy, jaki status VAT ma firma {kiedy}. Uzupełnij profil podatkowy."
+
+
+def _zdanie_odmowy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> str:
+    """Dlaczego karta nie dotyczy firmy, gdy odpada, a nie pasuje na wstępie (profil i forma znane).
+
+    Najpierw forma, potem status VAT. Gdy forma się zgadza, odmowa mówi o VAT, a nie o formie."""
+    forma = stan.forma_na(dzien)
+    if forma is not None and forma not in wpis.formy:
+        formy = ", ".join(NAZWY_FORM[f] for f in wpis.formy)
+        return f"Ta karta dotyczy innych firm: {formy}."
+    status = stan.vat_na(dzien)
+    if wpis.vat == "czynny":
+        return f"Ta karta dotyczy firm czynnych w VAT, a ta firma ma status VAT: {status}."
+    return f"Ta karta nie dotyczy firm z tym statusem VAT, a ta firma ma status VAT: {status}."
+
+
 def pasuje_do_firmy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> tuple[bool, tuple[str, str] | None]:
     """Czy karta dotyczy podmiotu na `dzien` (dzień oceny sytuacji, `dzien_oceny`).
 
@@ -157,7 +184,7 @@ def pasuje_do_firmy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> tuple[bool
     if forma is None and frozenset(wpis.formy) != _WSZYSTKIE_FORMY:
         return False, ("Forma firmy", _tekst_braku(dzien, stan.dzisiaj))
     if vat == "nieustalony" and not kazdy_vat:
-        return False, ("Status VAT", _tekst_braku(dzien, stan.dzisiaj))
+        return False, ("Status VAT", _tekst_braku_vat(dzien, stan.dzisiaj))
     if forma is not None and forma not in wpis.formy:
         return False, None
     if kazdy_vat:
@@ -270,8 +297,11 @@ def wykryj(
     def zglos(kod: str, zdanie: str) -> None:
         powody.setdefault(kod, zdanie)
 
+    brane: set[str] = set()
     for wpis in wpisy.values():
-        _, powod = pasuje_do_firmy(wpis, stan, dzisiaj)
+        pasuje, powod = pasuje_do_firmy(wpis, stan, dzisiaj)
+        if pasuje:
+            brane.add(wpis.kod)
         if powod is not None:
             zglos(wpis.kod, powod[1])
 
@@ -316,8 +346,14 @@ def wykryj(
         na_miesiac=na_miesiac,
         pozostalo=len(wiersze) - len(na_miesiac),
         nie_sprawdzono=tuple(list(powody.items()) + list(jpk_nie) + wyjatki),
+        zastrzezenie=ks.zastrzezenie(_najstarsze_sprawdzenie(brane if brane else set(wpisy))),
         schowane=schowane,
     )
+
+
+def _najstarsze_sprawdzenie(kody: set[str]) -> date:
+    """Najstarsza data `sprawdzono` z podanych kart. Zastrzeżenie listy mówi, jak stare są przepisy, na których stoi."""
+    return min(ks.karta(kod).sprawdzono for kod in kody)
 
 
 def _jpk_nie_sprawdzono(stan: Stan) -> tuple[tuple[str, str], ...]:
@@ -439,6 +475,7 @@ def _widok_nieaktualny(
         mity=(),
         kiedy_do_doradcy=karta.kiedy_do_doradcy,
         wazna=wazna,
+        sygnal_brak=False,
         komunikat=komunikat,
         zastrzezenie=ks.zastrzezenie(karta.sprawdzono),
         stan_prawny_na=karta.sprawdzono,
@@ -471,11 +508,33 @@ def trafienie_reczne(kod: str, klucz: str, dzisiaj: date) -> sy_wykrywacze.Trafi
     )
 
 
+def _sprawdz_klucz(klucz: str) -> None:
+    """Klucz ma jedną z dwóch postaci. Zła postać albo data to odmowa z podanym formatem, nie pusta karta."""
+    if _RE_KLUCZ_ZGLOSZONEJ.fullmatch(klucz):
+        try:
+            date.fromisoformat(klucz.split(":", 1)[1])
+            return
+        except ValueError:
+            pass
+    elif _RE_KLUCZ_OKRESU.fullmatch(klucz):
+        try:
+            date.fromisoformat(klucz.split(":", 1)[1] + "-01")
+            return
+        except ValueError:
+            pass
+    raise BladProgramuError(TEKST_ZLY_KLUCZ, kod="sytuacje.zly_klucz")
+
+
+def _tekst_brak_sygnalu(dzisiaj: date) -> str:
+    return f"Tej sytuacji nie ma na dzień {dzien_tekst(dzisiaj)}. Sprawa mogła już być załatwiona albo dane się zmieniły."
+
+
 def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str, dzisiaj: date) -> WidokKarty:
     """Widok karty dla jednej sytuacji. Bez odpowiedzi człowieka wyjścia, które od nich zależzą, nie są możliwe.
 
     Najpierw szuka się trafienia po kluczu, potem ocenia forma i VAT dnia tego trafienia (`dzien_oceny`): ta sama reguła,
     co w `wykryj`, więc karta z listy i karta otwarta nie rozchodzą się co do dnia."""
+    _sprawdz_klucz(klucz)
     karta = ks.karta(kod)
     stan = Stan(cfg, conn, dzisiaj)
     wpis = next(w for w in ks.indeks() if w.kod == kod)
@@ -483,14 +542,17 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
     if trafienie is None:
         trafienie = trafienie_reczne(kod, klucz, dzisiaj)
     if trafienie is None:
-        return _widok_nieaktualny(karta, klucz, dzisiaj, None, {}, "Tego sygnału program już nie widzi.", ks.karta_wazna(karta, dzisiaj))
+        widok = _widok_nieaktualny(
+            karta, klucz, dzisiaj, None, {}, _tekst_brak_sygnalu(dzisiaj), ks.karta_wazna(karta, dzisiaj)
+        )
+        return replace(widok, sygnal_brak=True)
 
-    pasuje, powod = pasuje_do_firmy(wpis, stan, dzien_oceny(stan, trafienie))
+    dzien = dzien_oceny(stan, trafienie)
+    pasuje, powod = pasuje_do_firmy(wpis, stan, dzien)
     if not pasuje:
         if powod is not None:
             raise BladProgramuError(powod[1], kod="sytuacje.brak_profilu")
-        formy = ", ".join(NAZWY_FORM[f] for f in karta.formy)
-        raise BladProgramuError(f"Ta karta dotyczy innych firm: {formy}.", kod="sytuacje.nie_dla_tej_firmy")
+        raise BladProgramuError(_zdanie_odmowy(wpis, stan, dzien), kod="sytuacje.nie_dla_tej_firmy")
 
     brzmienia = _brzmienia()
     wazna = ks.karta_wazna(karta, dzisiaj)
@@ -552,6 +614,7 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
         mity=karta.mity,
         kiedy_do_doradcy=karta.kiedy_do_doradcy,
         wazna=True,
+        sygnal_brak=False,
         komunikat="",
         zastrzezenie=ks.zastrzezenie(karta.sprawdzono),
         stan_prawny_na=karta.sprawdzono,
