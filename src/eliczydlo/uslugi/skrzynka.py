@@ -6098,14 +6098,14 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok:04d}-{miesiac:02d}"
 
 
-def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str) -> str | None:
+def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str, zerowe: frozenset[int] | None = None) -> str | None:
     """Informacja za `za`, która czeka na złożenie, albo `None`.
 
     VAT-UE, gdy nic nie jest złożone, a są WDT albo usługi art. 28b. VAT-UEK, gdy złożona informacja przestała
     zgadzać się z rejestrem (korekta WDT, spóźniony dowód wywozu, wycofana dostawa)."""
     if uslugi_vat_ue.zlozona(conn, za):
-        return "VAT-UEK" if uslugi_vat_ue.korekta_wymagana(conn, za) else None
-    return "VAT-UE" if uslugi_vat_ue.informacja_wymagana(conn, za) else None
+        return "VAT-UEK" if uslugi_vat_ue.korekta_wymagana(conn, za, zerowe=zerowe) else None
+    return "VAT-UE" if uslugi_vat_ue.informacja_wymagana(conn, za, zerowe=zerowe) else None
 
 
 def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
@@ -6176,8 +6176,9 @@ def _pozycje_vat_ue(
     wynik: list[PozycjaSkrzynki] = []
     start = cfg.data_rozpoczecia.strftime("%Y-%m")
     za = _poprzedni_okres(okres)
+    zerowe = rv_nabycie.czlonkowie_wywozu_zerowe(conn)
     while za >= start:
-        rodzaj = _vat_ue_do_zlozenia(conn, za)
+        rodzaj = _vat_ue_do_zlozenia(conn, za, zerowe)
         if rodzaj is not None:
             wynik.append(_pozycja_vat_ue(za, rodzaj, dzisiaj))
         za = _poprzedni_okres(za)

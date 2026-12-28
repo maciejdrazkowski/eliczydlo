@@ -113,9 +113,9 @@ def sprawdz_okres(okres: str) -> None:
         )
 
 
-def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
+def informacja_wymagana(conn: sqlite3.Connection, okres: str, *, zerowe: frozenset[int] | None = None) -> bool:
     """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE, także wykluczone bez dowodu wywozu."""
-    jest = vat_dane.zbierz(conn, okres)
+    jest = vat_dane.zbierz(conn, okres, zerowe=zerowe, z_uwagami=False)
     return bool(jest.pozycje or jest.wykluczone)
 
 
@@ -123,7 +123,7 @@ def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
     return _ostatnia_zlozona(conn, okres) is not None
 
 
-def korekta_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
+def korekta_wymagana(conn: sqlite3.Connection, okres: str, *, zerowe: frozenset[int] | None = None) -> bool:
     """Czy złożona informacja za `okres` przestała zgadzać się z rejestrem, czyli VAT-UEK do złożenia (art. 101 ustawy o VAT).
 
     Porównanie to samo co w `generuj` dla VAT-UEK (BYŁO ze złożonej, JEST z rejestru), więc skrzynka nie pokazuje
@@ -131,7 +131,7 @@ def korekta_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
     zlozona_id = _ostatnia_zlozona(conn, okres)
     if zlozona_id is None:
         return False
-    jest = vat_dane.zbierz(conn, okres)
+    jest = vat_dane.zbierz(conn, okres, zerowe=zerowe, z_uwagami=False)
     return bool(roznica_stanow(_pozycje_informacji(conn, zlozona_id), jest.pozycje))
 
 
