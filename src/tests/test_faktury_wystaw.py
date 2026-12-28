@@ -1387,3 +1387,31 @@ def test_wysylka_online_wewnatrz_cudzej_transakcji_odmawia_przed_pierwszym_zadan
     assert blad.value.kod == "ksef.wysylka_w_transakcji"
     assert [r for r in zadania if r.method == "POST"] == []
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+
+def _ustaw_walute_rachunku_domyslnego(conn, waluta: str | None) -> None:
+    conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE domyslny = 1", (waluta,))
+    conn.commit()
+
+
+def test_ostrzezenie_waluty_rachunku_pln_przy_fakturze_w_eur_nazywa_obie_waluty(conn):
+    """Rachunek domyślny w PLN, faktura w EUR: wydruk pokaże rachunek w PLN, więc ostrzeżenie nazywa obie waluty."""
+    _ustaw_walute_rachunku_domyslnego(conn, "PLN")
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "EUR")
+    assert ostrzezenie is not None
+    assert "PLN" in ostrzezenie and "EUR" in ostrzezenie
+
+
+def test_ostrzezenie_waluty_rachunku_brak_gdy_waluty_sie_zgadzaja(conn):
+    """Rachunek w PLN przy fakturze w PLN: nic do ostrzegania."""
+    _ustaw_walute_rachunku_domyslnego(conn, "PLN")
+    assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
+
+
+def test_ostrzezenie_waluty_rachunku_bez_waluty_przy_fakturze_obcej_mowi_ze_program_nie_zna_waluty(conn):
+    """Rachunek bez zapisanej waluty (NULL to waluta nieznana, nie PLN): przy fakturze w EUR program nie wie, co wydrukuje."""
+    _ustaw_walute_rachunku_domyslnego(conn, None)
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "EUR")
+    assert ostrzezenie is not None
+    assert "EUR" in ostrzezenie
+    assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
