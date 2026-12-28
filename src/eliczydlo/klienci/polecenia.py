@@ -13153,6 +13153,25 @@ def usun_obnizenie_zobowiazania_vat(
     uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
 
 
+def usun_wniosek_rachunek_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    wniosek_id: int,
+    kontekst: Kontekst,
+    potwierdzam_nie_rachunek_vat: bool = False,
+) -> None:
+    """Usuwa wniosek o przekazanie środków z rachunku VAT. Ta sama usługa co
+    `podatki rachunek-vat wniosek-usun`; dawna treść zostaje w dzienniku."""
+    uslugi_rachunek_vat.usun_wniosek(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wniosek_id=wniosek_id,
+        potwierdzam_nie_rachunek_vat=potwierdzam_nie_rachunek_vat,
+    )
+
+
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:
     try:
         return int(tekst)

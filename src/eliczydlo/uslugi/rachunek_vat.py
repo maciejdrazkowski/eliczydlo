@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bank.rachunki import znormalizuj_rachunek_wlasny
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -39,6 +40,7 @@ __all__ = [
     "obnizenia",
     "opis_udzialu_108c",
     "usun_obnizenie",
+    "usun_wniosek",
     "otwarte_wnioski",
     "procent_tekst",
     "wnioski",
@@ -265,6 +267,57 @@ def otwarte_wnioski(conn: sqlite3.Connection, dzisiaj: date) -> tuple[WniosekRac
     """Wnioski bez postanowienia, których termin z art. 108b ust. 3 już nadszedł (dzień terminu włącznie).
     To są pozycje skrzynki; wniosek przed terminem jest zwykłym zadaniem, nie zaległością."""
     return tuple(w for w in wnioski(conn) if w.wynik is None and w.termin <= dzisiaj)
+
+
+def usun_wniosek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wniosek_id: int,
+    potwierdzam_nie_rachunek_vat: bool = False,
+) -> None:
+    """Usuwa wniosek o przekazanie środków, np. wpisany z pomyłką w rachunku albo na cudzy rachunek. Dawna treść
+    zostaje w dzienniku (`dane_przed`). Wniosek ze zgodą, który jest jedynym wskazującym swój rachunek VAT, zdejmuje
+    ten rachunek z konta 131 na 130, więc bez `potwierdzam_nie_rachunek_vat` odmawia przed zapisem."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, rachunek_vat, rachunek_docelowy, kwota, data_zlozenia, data_postanowienia, wynik, "
+            "kwota_przekazana, uwagi FROM wniosek_rachunek_vat WHERE id = ?",
+            (wniosek_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma wniosku o numerze {wniosek_id}.", kod="rachunek_vat.wniosek")
+        numer = znormalizuj_rachunek_wlasny(str(wiersz[1]))
+        inne = conn.execute(
+            "SELECT rachunek_vat FROM wniosek_rachunek_vat WHERE id <> ?", (wniosek_id,)
+        ).fetchall()
+        jedyny = not any(znormalizuj_rachunek_wlasny(str(r[0])) == numer for r in inne)
+        if wiersz[6] == "zgoda" and jedyny and not potwierdzam_nie_rachunek_vat:
+            raise NieprawidloweDaneError(
+                f"Wniosek {wniosek_id} ma zgodę i jest jedynym wnioskiem dla rachunku {wiersz[1]}. Po usunięciu "
+                "ten rachunek wraca na konto 130, a zapisy już zaksięgowane na 131 się nie zmienią. Jeśli to "
+                "na pewno nie jest rachunek VAT, potwierdź to jawnie.",
+                kod="rachunek_vat.wniosek_ze_zgoda",
+            )
+        conn.execute("DELETE FROM wniosek_rachunek_vat WHERE id = ?", (wniosek_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="wniosek_rachunek_vat_usuniety",
+            encja="wniosek_rachunek_vat",
+            encja_id=wniosek_id,
+            dane_przed={
+                "id": wiersz[0],
+                "rachunek_vat": wiersz[1],
+                "rachunek_docelowy": wiersz[2],
+                "kwota": wiersz[3],
+                "data_zlozenia": wiersz[4],
+                "data_postanowienia": wiersz[5],
+                "wynik": wiersz[6],
+                "kwota_przekazana": wiersz[7],
+                "uwagi": wiersz[8],
+            },
+        )
 
 
 def dodaj_obnizenie(

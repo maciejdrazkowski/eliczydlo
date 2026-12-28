@@ -3868,6 +3868,16 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
             )
             print(f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {args.okres}).")
             return 0
+        if args.rachunek_polecenie == "wniosek-usun":
+            uslugi_rachunek_vat.usun_wniosek(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki rachunek-vat wniosek-usun"),
+                wniosek_id=args.id,
+                potwierdzam_nie_rachunek_vat=args.potwierdzam_nie_rachunek_vat,
+            )
+            print(f"Usunięto wniosek nr {args.id}.")
+            return 0
         if args.rachunek_polecenie == "obnizenie-usun":
             uslugi_rachunek_vat.usun_obnizenie(
                 cfg,
@@ -3877,7 +3887,10 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
             )
             print(f"Usunięto wpis obniżenia nr {args.id}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.")
             return 0
-        print("Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, obnizenie-dodaj, obnizenie-usun albo obnizenie-lista.")
+        print(
+            "Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, wniosek-usun, obnizenie-dodaj, "
+            "obnizenie-usun albo obnizenie-lista."
+        )
         return 1
     except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
@@ -23002,6 +23015,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rachunek_postanowienie.add_argument("--wynik", required=True, choices=("zgoda", "odmowa"))
     rachunek_postanowienie.add_argument("--kwota", default=None, help="kwota z postanowienia, tylko przy zgodzie")
     rachunek_sub.add_parser("wniosek-lista", help="pokaż wnioski i terminy postanowienia")
+    rachunek_wniosek_usun = rachunek_sub.add_parser(
+        "wniosek-usun", help="usuń wniosek o przekazanie środków; zapis idzie do dziennika"
+    )
+    rachunek_wniosek_usun.add_argument("--id", required=True, type=int, help="numer wniosku z wniosek-lista")
+    rachunek_wniosek_usun.add_argument(
+        "--potwierdzam-nie-rachunek-vat",
+        action="store_true",
+        help="potwierdzam, że to nie jest rachunek VAT; bez tego wniosek ze zgodą, jedyny dla rachunku, odmawia",
+    )
     rachunek_obnizenie_dodaj = rachunek_sub.add_parser(
         "obnizenie-dodaj", help="zapisz zapłatę podatku z rachunku VAT przed terminem i policz obniżenie"
     )

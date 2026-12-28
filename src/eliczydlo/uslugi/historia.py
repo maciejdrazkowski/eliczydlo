@@ -500,6 +500,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "weryfikacja_rachunku": "Zapytano wykaz podatników VAT o rachunek",
     "wezwanie_wystawiono": "Wystawiono wezwanie",
     "wniosek_rachunek_vat_dodany": "Dodano wniosek o rachunek VAT",
+    "wniosek_rachunek_vat_usuniety": "Usunięto wniosek o rachunek VAT",
     "wniosek_rachunek_vat_postanowienie": "Zapisano postanowienie w sprawie rachunku VAT",
     "wniosek_wyrownania_macierzynskiego_cofniety": "Cofnięto wniosek o wyrównanie macierzyńskiego",
     "wplata_dowiazana_do_wyciagu": "Powiązano wpłatę z wyciągiem",

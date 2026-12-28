@@ -463,6 +463,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_postanowienie_rachunek_vat",
     "dodaj_obnizenie_zobowiazania_vat",
     "usun_obnizenie_zobowiazania_vat",
+    "usun_wniosek_rachunek_vat",
     "dodaj_zakup_zagraniczny",
     "uzupelnij_adres_dostawcy_zakupu",
     "dodaj_rolnika_rr",

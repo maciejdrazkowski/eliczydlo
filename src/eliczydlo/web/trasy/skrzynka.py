@@ -205,6 +205,7 @@ def _widoki_wnioskow(wnioski: tuple[uslugi_rachunek_vat.WniosekRachunekVat, ...]
             "data_postanowienia": "" if w.data_postanowienia is None else w.data_postanowienia.isoformat(),
             "przekazano": "" if w.kwota_przekazana is None else str(w.kwota_przekazana),
             "token_postanowienie": operacje.nowy_token() if w.wynik is None else None,
+            "token_usun": operacje.nowy_token(),
         }
         for w in wnioski
     ]
@@ -552,6 +553,38 @@ def rachunek_obnizenie_usun(
 
         odpowiedz, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return _przekierowanie_albo_409(odpowiedz)
+
+
+@router.post(f"{EKRAN.sciezka}/rachunek/wniosek/usun")
+def rachunek_wniosek_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    wniosek_id: str = Form(""),
+    potwierdzam_nie_rachunek_vat: str = Form(""),
+) -> Response:
+    """Usuwa wniosek o przekazanie środków z rachunku VAT: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.usun_wniosek_rachunek_vat`). Odmowa usługi to 409 bez zapisu i zwolnienie tokenu."""
+    if not wniosek_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wniosku.")
+    identyfikator = int(wniosek_id)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_wniosek_rachunek_vat(
+                kon.cfg,
+                kon.conn,
+                wniosek_id=identyfikator,
+                potwierdzam_nie_rachunek_vat=potwierdzam_nie_rachunek_vat == "tak",
+                kontekst=kon.kontekst("strona: usunięcie wniosku o rachunek VAT"),
+            )
+            return {"tekst": f"Usunięto wniosek o rachunek VAT nr {identyfikator}."}
+
+        odpowiedz, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_rachunek_wniosek_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(odpowiedz)

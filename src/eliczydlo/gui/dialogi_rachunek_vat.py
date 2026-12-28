@@ -42,6 +42,7 @@ _POL_WNIOSEK = "rachunek_vat_wniosek_dodaj"
 _POL_POSTANOWIENIE = "rachunek_vat_postanowienie"
 _POL_OBNIZENIE = "rachunek_vat_obnizenie_dodaj"
 _POL_USUN_OBNIZENIE = "rachunek_vat_obnizenie_usun"
+_POL_USUN_WNIOSEK = "rachunek_vat_wniosek_usun"
 
 _KOLUMNY_WNIOSKOW = (
     "Wniosek",
@@ -230,6 +231,10 @@ class DialogRachunekVat(QDialog):
         self._przycisk_usun_obnizenie.setObjectName("rachunek_vat_przycisk_usun_obnizenie")
         self._przycisk_usun_obnizenie.setEnabled(False)
         self._przycisk_usun_obnizenie.clicked.connect(self._usun_obnizenie)
+        self._przycisk_usun_wniosek = QPushButton("Usuń wniosek…")
+        self._przycisk_usun_wniosek.setObjectName("rachunek_vat_przycisk_usun_wniosek")
+        self._przycisk_usun_wniosek.setEnabled(False)
+        self._przycisk_usun_wniosek.clicked.connect(self._usun_wniosek)
 
         self._komunikat = QLabel("")
         self._komunikat.setObjectName("rachunek_vat_komunikat")
@@ -240,6 +245,7 @@ class DialogRachunekVat(QDialog):
         przyciski.addWidget(self._przycisk_postanowienie)
         przyciski.addWidget(self._przycisk_obnizenie)
         przyciski.addWidget(self._przycisk_usun_obnizenie)
+        przyciski.addWidget(self._przycisk_usun_wniosek)
         przyciski.addStretch(1)
 
         uklad = QVBoxLayout(self)
@@ -341,6 +347,7 @@ class DialogRachunekVat(QDialog):
     def _zaznaczenie_zmienione(self) -> None:
         zaznaczenie = self._zaznaczenie()
         self._przycisk_postanowienie.setEnabled(zaznaczenie is not None and zaznaczenie[1])
+        self._przycisk_usun_wniosek.setEnabled(zaznaczenie is not None)
 
     def _zaznaczone_obnizenie(self) -> int | None:
         pozycja = self._obnizenia.item(self._obnizenia.currentRow(), 0)
@@ -415,6 +422,33 @@ class DialogRachunekVat(QDialog):
             obnizenie_id=id_wpisu,
         )
 
+    def _usun_wniosek(self) -> None:
+        zaznaczenie = self._zaznaczenie()
+        if zaznaczenie is None:
+            return
+        wniosek_id = zaznaczenie[0]
+        pytanie = QMessageBox(
+            QMessageBox.Icon.Question,
+            "Usunięcie wniosku",
+            f"Usunąć wniosek nr {wniosek_id}? Dawna treść zostaje w dzienniku.",
+            QMessageBox.StandardButton.No,
+            self,
+        )
+        tak = pytanie.addButton("Usuń", QMessageBox.ButtonRole.DestructiveRole)
+        nie_rachunek_vat = QCheckBox("To nie jest rachunek VAT")
+        pytanie.setCheckBox(nie_rachunek_vat)
+        pytanie.exec()
+        if pytanie.clickedButton() is not tak:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_WNIOSEK,
+            polecenia.usun_wniosek_rachunek_vat,
+            opis="Usunięcie wniosku o rachunek VAT",
+            wniosek_id=wniosek_id,
+            potwierdzam_nie_rachunek_vat=nie_rachunek_vat.isChecked(),
+        )
+
     # --- odpowiedzi -----------------------------------------------------
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -425,6 +459,7 @@ class DialogRachunekVat(QDialog):
             _POL_POSTANOWIENIE,
             _POL_OBNIZENIE,
             _POL_USUN_OBNIZENIE,
+            _POL_USUN_WNIOSEK,
         ):
             return
         if not self._kontekst.przyjmij(id_polecenia):
@@ -440,6 +475,7 @@ class DialogRachunekVat(QDialog):
             _POL_POSTANOWIENIE: "Zapisano postanowienie.",
             _POL_OBNIZENIE: f"Zapisano zapłatę z rachunku VAT nr {wynik}.",
             _POL_USUN_OBNIZENIE: "Usunięto wpis obniżenia.",
+            _POL_USUN_WNIOSEK: "Usunięto wniosek o rachunek VAT.",
         }[str(id_polecenia)]
         self._komunikat.setText(komunikat)
         self.odswiez()
