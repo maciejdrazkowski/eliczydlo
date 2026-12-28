@@ -39,6 +39,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy
 
 from eliczydlo import __version__
+from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import okno_glowne, polecenia, powloka
@@ -46,6 +47,8 @@ from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.widok import WierszKpir
+from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_podsumowanie_miesiaca import _wpis
 
 # `_POL_KSIEGA` jest prywatną stałą modułu `okno_glowne` — importujemy ją
 # jawnie, bo test E sprawdza umowę WEWNĘTRZNĄ tego modułu (którym id
@@ -1211,12 +1214,33 @@ def test_panel_szczegolow_pokazuje_dane_z_zewnatrz_jako_zwykly_tekst(qtbot):
     assert wartosc.textFormat() == Qt.TextFormat.PlainText
 
 
+#: Pierwszy miesiąc działalności z `_cfg` (14.07.2026). Okres wcześniejszy to odmowa sprzed działalności.
+OKRES_PODSUMOWANIA = "2026-07"
+
+
+def _zasiej_podsumowanie(sciezka_bazy) -> None:
+    """Wpis KPiR za miesiąc podsumowania, zanim okno wystartuje, jak w teście ekranu Podsumowania."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        _wpis(conn, okres=OKRES_PODSUMOWANIA, przychod="1000.00")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def test_podsumowanie_i_kontrahenci_czytaja_stan_przy_wejsciu(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Wejście na Podsumowanie miesiąca czyta podsumowanie od nowa, gdy coś jest pokazane, a wejście na Kontrahentów
     odświeża listę. Bez tego zapis zrobiony na innym ekranie zostaje niewidoczny do czasu ręcznego odświeżenia.
-    Przed poprawką oba liczniki zostają na 1 i 0: przejście nie zleca żadnego odczytu."""
+    Przed poprawką oba liczniki zostają na 1 i 0: przejście nie zleca żadnego odczytu.
+
+    Okres z pierwszego miesiąca działalności, bo wcześniejszy odrzuca usługa (`KonfiguracjaError`). Odmowa idzie
+    przez `blad`, którego `czekaj_na` nie czeka, więc test wisiałby do limitu czasu."""
+    _zasiej_podsumowanie(tmp_path / "test.db")
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
     ekran = okno._ekran_podsumowanie_miesiaca
     assert ekran is not None, "Podsumowanie istnieje tylko dla JDG, a konfiguracja testowa jest JDG"
@@ -1237,7 +1261,7 @@ def test_podsumowanie_i_kontrahenci_czytaja_stan_przy_wejsciu(
 
     monkeypatch.setattr(okno._ekran_kontrahenci, "odswiez", kontrahenci_liczone)
 
-    ekran._pole_okres.setText("2026-06")
+    ekran._pole_okres.setText(OKRES_PODSUMOWANIA)
     with pomost_zadan.czekaj_na(qtbot, ekran_podsumowania._POL_DANE, timeout=5000):
         ekran._przycisk_pokaz.click()
     assert liczniki["podsumowanie"] == 1
