@@ -107,10 +107,10 @@ def _brak_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> KsefError:
             f"Brak certyfikatu KSeF dla środowiska 'demo' ({plik}). Pierwszy certyfikat logowania wystawia "
             "aplikacja KSeF na demo, nie program. Z aplikacji dostaniesz klucz (.key) i certyfikat (.crt) "
             "w formacie PEM, a program czyta tylko plik .p12. Połącz je poleceniem "
-            f"`openssl pkcs12 -export -inkey KLUCZ.key -in CERTYFIKAT.crt -out {plik}`. "
+            f"`openssl pkcs12 -export -inkey KLUCZ.key -in CERTYFIKAT.crt -out \"{plik}\"`. "
             "Hasło eksportu wpisz w secrets.toml w sekcji [ksef] jako haslo_p12_demo: "
             "`sekrety zaszyfruj-haslo-p12` przyjmuje tylko test i prod, więc na demo hasło zostaje jawne "
-            "i program to ostrzega.", kod="ksef.auth")
+            "i program przed tym ostrzega.", kod="ksef.auth")
     return KsefError(
         f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "
         f"({sekrety.sciezka_sekretu(cfg, f'ksef-{srodowisko}.p12')}) — produkcja "
