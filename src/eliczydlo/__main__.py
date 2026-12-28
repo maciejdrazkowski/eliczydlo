@@ -3864,7 +3864,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                     print(f"  do przeliczenia: P_51 {o.p_51_niezgodny} zł, wpis ma Z {o.zobowiazanie} zł")
             return 0
         if args.rachunek_polecenie == "obnizenie-dodaj":
-            nowy = uslugi_rachunek_vat.dodaj_obnizenie(
+            obnizenie = uslugi_rachunek_vat.dodaj_obnizenie(
                 cfg,
                 conn,
                 kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-dodaj"),
@@ -3875,9 +3875,9 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 zrodlo_stopy=args.zrodlo_stopy,
                 w_calosci_z_rachunku_vat=args.w_calosci_z_rachunku_vat,
             )
-            print(f"Zapisano zapłatę z rachunku VAT nr {nowy.id} (okres {args.okres}).")
-            if nowy.uwaga:
-                print(nowy.uwaga)
+            print(f"Zapisano zapłatę z rachunku VAT nr {obnizenie.id} (okres {args.okres}).")
+            if obnizenie.uwaga:
+                print(obnizenie.uwaga)
             return 0
         if args.rachunek_polecenie == "obnizenie-usun":
             uwaga = uslugi_rachunek_vat.usun_obnizenie(
