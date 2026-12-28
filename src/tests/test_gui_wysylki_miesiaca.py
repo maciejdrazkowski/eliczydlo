@@ -1262,14 +1262,18 @@ def test_spozniona_odpowiedz_starego_miesiaca_nie_zdejmuje_zaslony(qtbot, tmp_pa
         qtbot.addWidget(ekran)
         ekran._pole_okres.setText("2026-09")
         ekran._pokaz()  # piątka za wrzesień w locie
+        czeka_wrzesien = set(ekran._czeka)
         ekran._pole_okres.setText("2026-10")
         ekran._pokaz()  # piątka za październik; _czeka od nowa
 
         czeka_przed = set(ekran._czeka)
-        # spóźniona odpowiedź wrześniowej piątki; odrzucenie idzie przed `_pokaz_stan`, więc `object()` jest bezpieczne
-        ekran._wynik_gotowy(ekran_modul._POL_STAN, object())
+        # Odpowiedź wrześniowej piątki niesie wrzesień, więc nie zdejmuje oczekiwania październikowych zleceń
+        # i nie trafia do `_pokaz_stan` (tam `object()` by się wywrócił).
+        (id_wrzesniowy_stanu,) = {i for i in czeka_wrzesien if i[0] == ekran_modul._POL_STAN}
+        ekran._wynik_gotowy(id_wrzesniowy_stanu, object())
 
         assert ekran._czeka == czeka_przed
+        assert ekran._stan is None
     finally:
         watek.zatrzymaj()
         watek.wait()
