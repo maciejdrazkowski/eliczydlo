@@ -68,6 +68,7 @@ _POL_STAN = "deklaracje_place_stan"
 _POL_ZAPISZ = "deklaracje_place_zapisz_pit4r"
 _POL_ODNOTUJ = "deklaracje_place_odnotuj_pit4r"
 _POL_ADRES = "deklaracje_place_adres_pit11"
+_POL_ADRES_STAN = "deklaracje_place_adres_pit11_stan"
 _POL_WYSTAW = "deklaracje_place_wystaw_pit11"
 _POL_WNIOSEK = "deklaracje_place_wniosek_pit11"
 _POL_DYWIDENDA = "deklaracje_place_dywidenda"
@@ -113,12 +114,25 @@ def _rok_z_pola(tekst: str) -> int | None:
 
 class _AdresDialog(QDialog):
     """„Adres do PIT-11": PESEL, miejscowość, kod pocztowy i kod urzędu są obowiązkowe.
-    Reszta adresu jest opcjonalna; usługa i tak waliduje dane przed zapisem."""
+    Reszta adresu jest opcjonalna; usługa i tak waliduje dane przed zapisem. Dialog pokazuje zapisany adres (`stan`):
+    pole zostawione bez zmian wraca z zapisu, a pole wyczyszczone na pusto idzie jako pusty tekst i kasuje wartość."""
 
     _WYMAGANE = ("PESEL", "miejscowość", "kod pocztowy", "kod urzędu")
     _OPCJONALNE = ("województwo", "powiat", "gmina", "ulica", "nr domu", "nr lokalu")
+    #: Etykieta pola dialogu → klucz adresu z `uslugi.place.adres_podatnika_stan`.
+    _KLUCZE_STANU = {
+        "miejscowość": "miejscowosc",
+        "kod pocztowy": "kod_pocztowy",
+        "kod urzędu": "kod_urzedu",
+        "województwo": "wojewodztwo",
+        "powiat": "powiat",
+        "gmina": "gmina",
+        "ulica": "ulica",
+        "nr domu": "nr_domu",
+        "nr lokalu": "nr_lokalu",
+    }
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, pesel: str = "", stan: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Adres do PIT-11")
         self._pola: dict[str, QLineEdit] = {}
@@ -128,6 +142,13 @@ class _AdresDialog(QDialog):
             self._pola[etykieta] = pole
             napis = etykieta[:1].upper() + etykieta[1:]
             formularz.addRow(napis + ("" if etykieta in self._OPCJONALNE else " *"), pole)
+        if pesel:
+            # PESEL wybrany przed oknem: adres należy do tej osoby, więc pola nie zmienia się w oknie.
+            self._pola["PESEL"].setText(pesel)
+            self._pola["PESEL"].setReadOnly(True)
+        if stan:
+            for etykieta, klucz in self._KLUCZE_STANU.items():
+                self._pola[etykieta].setText(stan.get(klucz, ""))
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -144,18 +165,18 @@ class _AdresDialog(QDialog):
             return
         self.accept()
 
-    def dane(self) -> dict[str, str | None]:
+    def dane(self) -> dict[str, str]:
         return {
             "pesel": self._pola["PESEL"].text().strip(),
             "miejscowosc": self._pola["miejscowość"].text().strip(),
             "kod_pocztowy": self._pola["kod pocztowy"].text().strip(),
             "kod_urzedu": self._pola["kod urzędu"].text().strip(),
-            "wojewodztwo": self._pola["województwo"].text().strip() or None,
-            "powiat": self._pola["powiat"].text().strip() or None,
-            "gmina": self._pola["gmina"].text().strip() or None,
-            "ulica": self._pola["ulica"].text().strip() or None,
-            "nr_domu": self._pola["nr domu"].text().strip() or None,
-            "nr_lokalu": self._pola["nr lokalu"].text().strip() or None,
+            "wojewodztwo": self._pola["województwo"].text().strip(),
+            "powiat": self._pola["powiat"].text().strip(),
+            "gmina": self._pola["gmina"].text().strip(),
+            "ulica": self._pola["ulica"].text().strip(),
+            "nr_domu": self._pola["nr domu"].text().strip(),
+            "nr_lokalu": self._pola["nr lokalu"].text().strip(),
         }
 
 
@@ -174,6 +195,8 @@ class EkranDeklaracjePlace(QWidget):
         self._wpis_pit8ar: dict[str, Any] | None = None
         # Rok, którego dotyczy tabela PIT-8AR i ostatni odczyt; ustawia go odczyt stanu albo wpis.
         self._rok_pit8ar: int | None = None
+        # PESEL osoby, której adres wczytuje się do okna PIT-11.
+        self._pesel_adresu = ""
 
         self._naglowek = naglowek_ekranu("Płace — PIT-4R i PIT-11")
 
@@ -364,6 +387,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_STAN,
             _POL_ZAPISZ,
             _POL_ODNOTUJ,
+            _POL_ADRES_STAN,
             _POL_ADRES,
             _POL_WYSTAW,
             _POL_WNIOSEK,
@@ -462,6 +486,8 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_zapis_pit4r(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODNOTUJ:
             self._werdykt_wyniku.setText(f"Odnotowano złożenie PIT-4R (wpis rejestru nr {wynik}).")
+        elif id_polecenia == _POL_ADRES_STAN:
+            self._pokaz_adres(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ADRES:
             self._werdykt_wyniku.setText("Zapisano adres zamieszkania i kod urzędu skarbowego do PIT-11.")
             self._czytaj_stan()
@@ -829,8 +855,24 @@ class EkranDeklaracjePlace(QWidget):
     def _ustaw_adres(self) -> None:
         if self._rok_albo_komunikat() is None:
             return
-        dialog = _AdresDialog(parent=self)
+        pesel, ok = QInputDialog.getText(self, "Adres do PIT-11", "PESEL osoby w kartotece:")
+        if not ok or not pesel.strip():
+            return
+        # Najpierw odczyt zapisanego adresu: pusty formularz nie może skasować zapisanych pól.
+        self._pesel_adresu = pesel.strip()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ADRES_STAN,
+            polecenia.adres_podatnika_stan,
+            opis="Odczyt zapisanego adresu do PIT-11.",
+            pesel_tekst=self._pesel_adresu,
+        )
+
+    def _pokaz_adres(self, stan: dict[str, str]) -> None:
+        dialog = _AdresDialog(parent=self, pesel=self._pesel_adresu, stan=stan)
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            self._ustaw_zajety(False)
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

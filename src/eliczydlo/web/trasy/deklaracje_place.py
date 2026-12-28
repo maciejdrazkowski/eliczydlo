@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
@@ -115,8 +116,25 @@ def _liczba(tekst: str, nazwa: str) -> int:
 
 @router.get(EKRAN.sciezka)
 def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
+    return _strona_deklaracji(request, rok=rok)
+
+
+def _strona_deklaracji(request: Request, *, rok: str, adres_pesel: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
         rok_ok = rok.strip().isdigit()
+        # Zapisany adres osoby do formularza PIT-11. Pusty PESEL niczego nie czyta; odmowa wraca komunikatem.
+        adres_stan: dict[str, str] = {}
+        adres_blad = ""
+        if adres_pesel.strip():
+            try:
+                adres_stan = polecenia.adres_podatnika_stan(
+                    kon.cfg,
+                    kon.conn,
+                    kontekst=kon.kontekst("strona: odczyt adresu do PIT-11"),
+                    pesel_tekst=adres_pesel.strip(),
+                )
+            except NieprawidloweDaneError as blad:
+                adres_blad = str(blad)
         stan = (
             polecenia.lista_pit11(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("PIT-11: stan roku"), rok=int(rok)
@@ -214,6 +232,9 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_pobierz": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),
             "token_adres": operacje.nowy_token(),
+            "adres_pesel": adres_pesel.strip(),
+            "adres_stan": adres_stan,
+            "adres_blad": adres_blad,
             "token_wystaw": operacje.nowy_token(),
             "token_pobierz_pit11": operacje.nowy_token(),
             "token_wniosek": operacje.nowy_token(),
@@ -488,6 +509,13 @@ async def odnotuj_pit4r(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/pit11/adres/wczytaj")
+def wczytaj_adres_pit11(request: Request, rok: str = Form(""), dane_pesel: str = Form("")) -> Response:
+    """Zapisany adres osoby do formularza PIT-11. PESEL idzie w treści żądania, nie w adresie strony,
+    bo adres trafia do historii przeglądarki i do logów (jak przy wczytaniu danych do zgłoszenia w kartotece)."""
+    return _strona_deklaracji(request, rok=rok, adres_pesel=dane_pesel)
+
+
 @router.post(f"{EKRAN.sciezka}/pit11/adres")
 def ustaw_adres_pit11(
     request: Request,
@@ -496,13 +524,14 @@ def ustaw_adres_pit11(
     miejscowosc: str = Form(""),
     kod_pocztowy: str = Form(""),
     kod_urzedu: str = Form(""),
-    wojewodztwo: str = Form(""),
-    powiat: str = Form(""),
-    gmina: str = Form(""),
-    ulica: str = Form(""),
-    nr_domu: str = Form(""),
-    nr_lokalu: str = Form(""),
+    wojewodztwo: str | None = Form(None),
+    powiat: str | None = Form(None),
+    gmina: str | None = Form(None),
+    ulica: str | None = Form(None),
+    nr_domu: str | None = Form(None),
+    nr_lokalu: str | None = Form(None),
 ) -> Response:
+    # Pole nieobecne w żądaniu (None) zostaje z kartoteki; pole obecne i puste czyści zapisaną wartość.
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
             {

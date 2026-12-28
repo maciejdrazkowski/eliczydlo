@@ -74,17 +74,26 @@
   {{ tabela(kolumny_pit11, wiersze_pit11, "Brak osób z zatwierdzonymi wypłatami w tym roku.") }}
 
   <h3>Adres zamieszkania do PIT-11</h3>
+  <p class="przypis">Adres wczytuje się po PESEL-u osoby; pusty PESEL niczego nie czyta. Pole wyczyszczone na pusto usuwa zapisaną wartość, a pole zostawione wraca z zapisu.</p>
+  {% if adres_blad %}<p class="komunikat komunikat-blad" role="alert">{{ adres_blad }}</p>{% endif %}
+  <form method="post" action="/deklaracje-place/pit11/adres/wczytaj" class="formularz-akcji">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("dane_pesel", "PESEL osoby (wczytuje zapisany adres)", wartosc=adres_pesel, wymagane=False, prefiks="wczytaj-") }}
+    <button type="submit" class="drugorzedny">Wczytaj adres</button>
+  </form>
+  {% set adres = adres_stan or {} %}
   {% call formularz("/deklaracje-place/pit11/adres", "wynik-pit11-adres", token_adres, "Zapisz adres") %}
-    {{ pole("pesel", "PESEL osoby", podpowiedz="11 cyfr", prefiks="adres-") }}
-    {{ pole("miejscowosc", "Miejscowość", prefiks="adres-") }}
-    {{ pole("kod_pocztowy", "Kod pocztowy", podpowiedz="00-000", prefiks="adres-") }}
-    {{ pole("kod_urzedu", "Kod urzędu skarbowego", podpowiedz="z wykazu, nie z adresu", prefiks="adres-") }}
-    {{ pole("wojewodztwo", "Województwo", wymagane=False, prefiks="adres-") }}
-    {{ pole("powiat", "Powiat", wymagane=False, prefiks="adres-") }}
-    {{ pole("gmina", "Gmina", wymagane=False, prefiks="adres-") }}
-    {{ pole("ulica", "Ulica", wymagane=False, prefiks="adres-") }}
-    {{ pole("nr_domu", "Nr domu", wymagane=False, prefiks="adres-") }}
-    {{ pole("nr_lokalu", "Nr lokalu", wymagane=False, prefiks="adres-") }}
+    {{ pole("pesel", "PESEL osoby", podpowiedz="11 cyfr", prefiks="adres-", wartosc=adres_pesel) }}
+    {{ pole("miejscowosc", "Miejscowość", prefiks="adres-", wartosc=adres.get("miejscowosc", "")) }}
+    {{ pole("kod_pocztowy", "Kod pocztowy", podpowiedz="00-000", prefiks="adres-", wartosc=adres.get("kod_pocztowy", "")) }}
+    {{ pole("kod_urzedu", "Kod urzędu skarbowego", podpowiedz="z wykazu, nie z adresu", prefiks="adres-", wartosc=adres.get("kod_urzedu", "")) }}
+    {{ pole("wojewodztwo", "Województwo", wymagane=False, prefiks="adres-", wartosc=adres.get("wojewodztwo", "")) }}
+    {{ pole("powiat", "Powiat", wymagane=False, prefiks="adres-", wartosc=adres.get("powiat", "")) }}
+    {{ pole("gmina", "Gmina", wymagane=False, prefiks="adres-", wartosc=adres.get("gmina", "")) }}
+    {{ pole("ulica", "Ulica", wymagane=False, prefiks="adres-", wartosc=adres.get("ulica", "")) }}
+    {{ pole("nr_domu", "Nr domu", wymagane=False, prefiks="adres-", wartosc=adres.get("nr_domu", "")) }}
+    {{ pole("nr_lokalu", "Nr lokalu", wymagane=False, prefiks="adres-", wartosc=adres.get("nr_lokalu", "")) }}
   {% endcall %}
 
   <h3>Wniosek pracownika o PIT-11</h3>
