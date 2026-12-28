@@ -9283,6 +9283,29 @@ def _polecenie_dokumenty_ustaw_date(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_dokumenty_uzupelnij_numer(args: argparse.Namespace) -> int:
+    """`dokumenty uzupelnij-numer` — uzupełnia pusty numer dokumentu przez usługę `uzupelnij_numer`."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_dokumenty.uzupelnij_numer(
+            cfg,
+            conn,
+            args.id,
+            args.numer,
+            kontekst=_kontekst(cfg, f"dokumenty uzupelnij-numer #{args.id}"),
+        )
+    except (ValueError, DokumentyError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Dokument #{args.id}: numer ustawiony na {args.numer.strip()}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
     """`harmonogram pokaz` — gotowa komenda rejestrująca dzienny pull.
 
@@ -24991,6 +25014,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="YYYY-MM-DD", help="nowa data dokumentu"
     )
 
+    dokumenty_uzupelnij_numer_parser = dokumenty_sub.add_parser(
+        "uzupelnij-numer",
+        help="uzupełnij pusty numer dokumentu (także zaksięgowanego); wpisanego numeru nie zmienia",
+    )
+    dokumenty_uzupelnij_numer_parser.add_argument(
+        "--id", type=int, required=True, help="numer dokumentu w rejestrze"
+    )
+    dokumenty_uzupelnij_numer_parser.add_argument(
+        "--numer", required=True, help="numer dokumentu z faktury albo dowodu"
+    )
+
     dokumenty_powiaz_parser = dokumenty_sub.add_parser(
         "powiaz",
         help="odnotuj, na co dokument leżący bez księgowania został zaksięgowany",
@@ -29828,6 +29862,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_dokumenty_wersje(args)
         if getattr(args, "dokumenty_polecenie", None) == "ustaw-date":
             return _polecenie_dokumenty_ustaw_date(args)
+        if getattr(args, "dokumenty_polecenie", None) == "uzupelnij-numer":
+            return _polecenie_dokumenty_uzupelnij_numer(args)
         if getattr(args, "dokumenty_polecenie", None) == "powiaz":
             return _polecenie_dokumenty_powiaz(args)
         if getattr(args, "dokumenty_polecenie", None) == "odwiaz":

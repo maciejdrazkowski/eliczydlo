@@ -102,6 +102,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QInputDialog,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -146,6 +147,7 @@ _POL_LEZACE = "dokumenty_lezace"
 _POL_DUPLIKATY = "dokumenty_duplikaty"
 _POL_USTAW_DATE = "dokumenty_ustaw_date"
 _POL_POWIAZ = "dokumenty_powiaz"
+_POL_UZUPELNIJ_NUMER = "dokumenty_uzupelnij_numer"
 _POL_ENCJE = "dokumenty_encje_do_powiazania"
 _POL_POROWNAJ = "dokumenty_porownaj"
 _POL_OZNACZ_DUP = "dokumenty_oznacz_duplikat"
@@ -603,6 +605,9 @@ class EkranDokumenty(QWidget):
         self._przycisk_powiaz = QPushButton("Powiąż…")
         self._przycisk_powiaz.setEnabled(False)
         self._przycisk_powiaz.clicked.connect(self._powiaz)
+        self._przycisk_uzupelnij_numer = QPushButton("Uzupełnij numer…")
+        self._przycisk_uzupelnij_numer.setEnabled(False)
+        self._przycisk_uzupelnij_numer.clicked.connect(self._uzupelnij_numer)
         self._etykieta_lezace = QLabel()
         self._etykieta_lezace.setWordWrap(True)
 
@@ -614,6 +619,7 @@ class EkranDokumenty(QWidget):
         pasek_lezace = QHBoxLayout()
         pasek_lezace.addWidget(self._przycisk_ustaw_date)
         pasek_lezace.addWidget(self._przycisk_powiaz)
+        pasek_lezace.addWidget(self._przycisk_uzupelnij_numer)
         pasek_lezace.addStretch()
         pasek_lezace.addWidget(
             QLabel(
@@ -742,6 +748,7 @@ class EkranDokumenty(QWidget):
             _POL_DUPLIKATY,
             _POL_USTAW_DATE,
             _POL_POWIAZ,
+            _POL_UZUPELNIJ_NUMER,
             _POL_ENCJE,
             _POL_POROWNAJ,
             _POL_OZNACZ_DUP,
@@ -844,7 +851,7 @@ class EkranDokumenty(QWidget):
         elif id_polecenia == _POL_ENCJE:
             if self._dialog_powiazania is not None:
                 self._dialog_powiazania.ustaw_encje(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_USTAW_DATE, _POL_POWIAZ):
+        elif id_polecenia in (_POL_USTAW_DATE, _POL_POWIAZ, _POL_UZUPELNIJ_NUMER):
             self._ustaw_zajety(False)
             self._pokaz()
         elif id_polecenia == _POL_POROWNAJ:
@@ -1036,10 +1043,13 @@ class EkranDokumenty(QWidget):
         if dokument is None:
             self._przycisk_ustaw_date.setEnabled(False)
             self._przycisk_powiaz.setEnabled(False)
+            self._przycisk_uzupelnij_numer.setEnabled(False)
             return
         brak_daty = not dokument.data_dokumentu
         self._przycisk_ustaw_date.setEnabled(brak_daty)
         self._przycisk_powiaz.setEnabled(not brak_daty)
+        # Pusty numer uzupełnia się niezależnie od daty i od powiązania: to nie zmienia księgi.
+        self._przycisk_uzupelnij_numer.setEnabled(not dokument.numer_dokumentu)
 
     def _zaznaczony_powiazany(self) -> DokumentPowiazany | None:
         indeksy = self._tabela_powiazane.selectionModel().selectedRows()
@@ -1070,6 +1080,7 @@ class EkranDokumenty(QWidget):
         if zajety:
             self._przycisk_ustaw_date.setEnabled(False)
             self._przycisk_powiaz.setEnabled(False)
+            self._przycisk_uzupelnij_numer.setEnabled(False)
             self._przycisk_porownaj.setEnabled(False)
             self._przycisk_to_duplikat.setEnabled(False)
             self._przycisk_to_rozne.setEnabled(False)
@@ -1108,6 +1119,27 @@ class EkranDokumenty(QWidget):
             opis=f"Ustawienie daty dokumentu #{dokument.id} na {data}.",
         )
 
+    def _uzupelnij_numer(self) -> None:
+        dokument = self._zaznaczony_dokument_lezacy()
+        if dokument is None:
+            return
+        numer, wybrano = QInputDialog.getText(
+            self,
+            f"Uzupełnij numer — {_opis_dokumentu(dokument)}",
+            "Numer dokumentu z faktury albo dowodu:",
+        )
+        if not wybrano or not numer.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_UZUPELNIJ_NUMER,
+            polecenia.uzupelnij_numer_dokumentu,
+            dokument.id,
+            numer.strip(),
+            opis=f"Uzupełnienie numeru dokumentu #{dokument.id}.",
+        )
+
     def _zadaj_encje_do_powiazania(self, encja_typ: str, rodzaj_dokumentu: str) -> None:
         self._kontekst.wyslij(
             self._watek,
@@ -1136,6 +1168,7 @@ class EkranDokumenty(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_POWIAZ,
+            _POL_UZUPELNIJ_NUMER,
             polecenia.powiaz_dokument_z_encja,
             dokument.id,
             opis=(

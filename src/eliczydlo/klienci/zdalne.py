@@ -577,6 +577,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ujmij_zly_dlug",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
+    "uzupelnij_numer_dokumentu",
     "popraw_profil_podatkowy",
     "ustaw_metode_kasowa_profilu",
     "ustaw_rachunek_domyslny",

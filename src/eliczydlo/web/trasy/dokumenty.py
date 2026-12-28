@@ -78,11 +78,13 @@ def widok_lezacego(dokument: Any) -> dict[str, Any]:
         "opis": opis_dokumentu(dokument),
         "stan": stan_dokumentu_lezacego(dokument),
         "brak_daty": brak_daty,
+        "brak_numeru": not dokument.numer_dokumentu,
         "rodzaj": dokument.rodzaj,
         "numer": dokument.numer_dokumentu or "",
         "nip": dokument.kontrahent_nip or "",
         "data": dokument.data_dokumentu or "brak daty",
         "token_daty": operacje.nowy_token(),
+        "token_numeru": operacje.nowy_token(),
         "token_powiazania": operacje.nowy_token(),
     }
 
@@ -250,6 +252,34 @@ def ustaw_date(
             skrot_danych=request.state.skrot_danych, ustawia_stan=True,
         )
     return odpowiedz_operacji(request, "Ustawienie daty", wynik, stan)
+
+
+@router.post("/dokumenty/uzupelnij-numer")
+def uzupelnij_numer(
+    request: Request,
+    token_operacji: str = Form(""),
+    dokument_id: str = Form(""),
+    numer_dokumentu: str = Form(""),
+) -> Response:
+    identyfikator = liczba_calkowita(dokument_id, "dokument")
+    numer = numer_dokumentu.strip()
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.uzupelnij_numer_dokumentu(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                numer,
+                kontekst=kon.kontekst(f"strona: uzupełnienie numeru dokumentu #{identyfikator}"),
+            )
+            return {"wynik": f"Numer dokumentu #{identyfikator}: {numer}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_uzupelnij_numer", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych, ustawia_stan=True,
+        )
+    return odpowiedz_operacji(request, "Uzupełnienie numeru", wynik, stan)
 
 
 @router.post("/dokumenty/powiaz")

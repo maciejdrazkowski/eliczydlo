@@ -6776,6 +6776,18 @@ def ustaw_date_dokumentu(
     )
 
 
+def uzupelnij_numer_dokumentu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    numer_dokumentu: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Uzupełnia pusty numer dokumentu (okno, strona i CLI wołają tę samą usługę)."""
+    uslugi_dokumenty.uzupelnij_numer(cfg, conn, dokument_id, numer_dokumentu, kontekst=kontekst)
+
+
 def pobierz_encje_do_powiazania(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

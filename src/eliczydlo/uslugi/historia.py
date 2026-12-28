@@ -125,6 +125,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "dodanie_konta": "Dodano konto do planu kont",
     "dokumentacja_polityki": "Zapisano dokumentację polityki rachunkowości",
     "dokument_data_zmieniona": "Zmieniono datę dokumentu",
+    "dokument_numer_uzupelniony": "Uzupełniono numer dokumentu",
     "dokument_odwiazany": "Odłączono dokument od encji",
     "dokument_powiazany": "Powiązano dokument z encją",
     "dokument_zarejestrowany": "Zarejestrowano dokument",

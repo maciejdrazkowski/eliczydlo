@@ -927,6 +927,42 @@ def ustaw_date(
         )
 
 
+def uzupelnij_numer(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    numer_dokumentu: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Uzupełnia pusty `numer_dokumentu` dokumentu i zostawia ślad w dzienniku.
+
+    Numer nie zmienia kwot ani dat, więc polecenie działa też dla dokumentu zaksięgowanego i z zamkniętego miesiąca:
+    brakuje numeru, a nie zapisu w księdze. Nie nadpisuje numeru, który już jest, bo zmiana wpisanego to osobna
+    decyzja. Dekret z dokumentem bez numeru program odmawia (`ksiegi.dokument_bez_numeru`), więc ta funkcja jest drogą
+    do jego naprawy."""
+    numer = numer_dokumentu.strip()
+    if not numer:
+        raise DokumentyError("Numer dokumentu nie może być pusty.", kod="dokumenty.numer_pusty")
+    with operacja(conn, kontekst), transakcja(conn):
+        dokument = model.po_id(conn, dokument_id)
+        if dokument is None:
+            raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
+        if dokument.numer_dokumentu:
+            raise DokumentyError(
+                f"Dokument #{dokument_id} ma już numer {dokument.numer_dokumentu!r}. "
+                "Polecenie uzupełnia tylko pusty numer i nie zmienia wpisanego.",
+                kod="dokumenty.numer_juz_jest",
+            )
+        conn.execute("UPDATE dokument SET numer_dokumentu = ? WHERE id = ?", (numer, dokument_id))
+        dziennik.zapisz(
+            conn,
+            operacja="dokument_numer_uzupelniony",
+            encja="dokument",
+            dane_po={"dokument_id": dokument_id, "numer_dokumentu": numer},
+        )
+
+
 #: Rodzaje, które bez wpisu w księdze są brakiem zamknięcia miesiąca i roku. Zestawienie, wyciąg
 #: i UPO są dowodami w rejestrze; księga ich nie zapisuje, więc nie mogą być brakiem.
 RODZAJE_WYMAGAJACE_KSIEGOWANIA = frozenset({"faktura_sprzedazy", "faktura_zakupu"})

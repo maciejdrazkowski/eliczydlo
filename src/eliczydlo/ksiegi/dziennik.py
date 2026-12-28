@@ -211,6 +211,18 @@ def _wymagaj_dekret(conn: sqlite3.Connection, dekret_id: int) -> sqlite3.Row:
     return wiersz
 
 
+def _wymagaj_numeru_dokumentu(conn: sqlite3.Connection, dokument_id: int) -> None:
+    """Dekret z dokumentem bez numeru odmawia, zanim powstanie wiersz: brak numeru wychodzi dopiero przy JPK po
+    zamknięciu roku, a wtedy dekretu nie da się już poprawić bez storna. Storno starego dekretu tej reguły nie dotyczy,
+    bo odtwarza zapis, który już został wpisany."""
+    wiersz = conn.execute("SELECT numer_dokumentu FROM dokument WHERE id = ?", (dokument_id,)).fetchone()
+    if wiersz is not None and not str(wiersz[0] or "").strip():
+        raise KsiegiError(
+            f"Dokument #{dokument_id} nie ma numeru. Uzupełnij numer (dokumenty uzupelnij-numer), zanim zapiszesz dekret.",
+            kod="ksiegi.dokument_bez_numeru",
+        )
+
+
 def utworz_dekret_roboczy(
     conn: sqlite3.Connection,
     *,
@@ -255,6 +267,8 @@ def utworz_dekret_roboczy(
             f"Data zaksięgowania ({data_zaksiegowania.isoformat()}) jest "
             f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
         )
+    if dokument_id is not None and storno_do_dekretu_id is None:
+        _wymagaj_numeru_dokumentu(conn, dokument_id)
     _wymagaj_dowod(typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow)
     numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu, typ_dowodu)
 
