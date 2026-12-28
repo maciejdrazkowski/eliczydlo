@@ -347,7 +347,8 @@ def test_podwyzszona_stawka_odmowa_nazywa_sprawdzone_warunki():
     assert "25 %" in wynik.powod
     assert "pięciokrotn" in wynik.powod
     assert "29.12.2026" in wynik.powod
-    assert "niezłożona deklaracja" in wynik.powod
+    assert "niezłożona" not in wynik.powod
+    assert "pkt 1" not in wynik.powod and "pkt 3" not in wynik.powod
 
 
 def test_podwyzszona_stawka_bez_terminu_to_nie_wiadomo():
