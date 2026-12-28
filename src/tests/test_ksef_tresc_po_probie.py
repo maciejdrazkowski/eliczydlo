@@ -31,6 +31,7 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _RZECZYWISTY_DATETIME = datetime
@@ -126,7 +127,7 @@ def _zainstaluj_wysylke(monkeypatch: pytest.MonkeyPatch, zapisane: list[bytes], 
             status_opis="OK",
         )
 
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
 
 
 @pytest.fixture

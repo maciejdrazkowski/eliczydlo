@@ -11,6 +11,7 @@ import pytest
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy
 from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     _NR_KSEF,
@@ -80,7 +81,7 @@ def test_korekta_z_data_innej_niz_dzis_odmawia_ponowienia_przed_wysylka(cfg, con
             session_ref="SESJA-1", nr_ksef=_NR_KSEF, upo_ref=None, upo_xml=None, status_kod=200, status_opis="OK"
         )
 
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     korygowana_id = _wystaw(cfg, conn, "500.00").faktura_id
     uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, korygowana_id, kontekst=kontekst_testowy())
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", korygowana_id) == 1

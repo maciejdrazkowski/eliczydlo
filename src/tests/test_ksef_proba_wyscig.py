@@ -43,6 +43,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import wyslij as ksef_wyslij
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import wstaw_rachunek_wlasny_domyslny
 
 #: Limit czekania na barierę. Gdyby ułożenie wątków było inne, niż ten
@@ -217,7 +218,7 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
 
     monkeypatch.setattr(ksef_auth, "uwierzytelnij", _uwierzytelnij_z_bariera_zapisu)
     monkeypatch.setattr(faktury_fa3, "datetime", _ZamrozonyCzas)
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _wysylka_pada)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wysylka_pada))
 
     def _wystaw(_indeks: int) -> None:
         conn = db.polacz(sciezka_bazy)
@@ -344,7 +345,7 @@ def test_dwie_rownolegle_dosylki_nie_otwieraja_dwoch_prob(
         raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
 
     monkeypatch.setattr(ksef_auth, "uwierzytelnij", _uwierzytelnij_z_bariera)
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij_pada)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij_pada))
 
     def _dosylka(_indeks: int) -> None:
         conn = db.polacz(sciezka_bazy)
@@ -478,7 +479,7 @@ def test_dosylka_po_przerwanej_dosylce_odmawia_sekwencyjnie(
         raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
 
     monkeypatch.setattr(ksef_auth, "uwierzytelnij", _uwierzytelnij)
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij_pada)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij_pada))
 
     conn = db.polacz(sciezka_bazy)
     try:

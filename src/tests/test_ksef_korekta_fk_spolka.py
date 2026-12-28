@@ -23,6 +23,7 @@ from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
     _NR_KSEF,
@@ -66,7 +67,7 @@ def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
             session_ref="SESJA-1", nr_ksef=_NR_KSEF, upo_ref=None, upo_xml=None, status_kod=200, status_opis="OK"
         )
 
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     korygowana_id = faktury_wystaw.wystaw(
         cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test"
     ).faktura_id

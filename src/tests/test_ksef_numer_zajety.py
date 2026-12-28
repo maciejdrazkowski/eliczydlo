@@ -18,6 +18,7 @@ from eliczydlo.bledy import KsefError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.test_faktury_odrzucenie import (  # noqa: F401  (fixtury conn i cfg oraz dane wystawienia z modułu odrzuceń)
     _NIP_NABYWCY,
     _WynikPrzyjety,
@@ -51,7 +52,7 @@ def _atrapa_uwierzytelnienia(monkeypatch, wyslij) -> None:
     monkeypatch.setattr(
         faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: _sesja_ksef_prawdziwa()
     )
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", wyslij)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(wyslij))
     monkeypatch.setattr(
         faktury_wystaw.bialalista,
         "sprawdz",

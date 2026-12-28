@@ -28,6 +28,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.worker import petla
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tekst_widoczny
@@ -120,7 +121,7 @@ def _podstaw_ksef(monkeypatch) -> None:
         refresh_token=ksef_auth.TokenSesyjny("REFRESH", wazny),
     )
     monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", lambda *a, **k: sesja)
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjety())
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjety()))
 
 
 def _fraza(ustawienia) -> str:
@@ -282,7 +283,7 @@ def test_wyjatek_wysylki_w_srodku_partii_oddaje_zapisane_pozycje(baza_ksiegowa, 
             raise httpx.ConnectError("brak polaczenia")
         return _WynikPrzyjety()
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_druga_pada)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(wyslij_druga_pada))
 
     with pytest.raises(uslugi_ksef.DosylkaPrzerwanaError) as blad:
         uslugi_ksef.dosylka_i_eksportuj(
@@ -326,7 +327,7 @@ def test_blad_na_drugiej_fakturze_podaje_pierwsza_z_numerem_ksef(baza_ksiegowa, 
             raise httpx.ConnectError("brak polaczenia")
         return _WynikPrzyjety()
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_druga_pada)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(wyslij_druga_pada))
     with pytest.raises(uslugi_ksef.DosylkaPrzerwanaError) as blad:
         uslugi_ksef.dosylka_i_eksportuj(
             ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
@@ -708,7 +709,7 @@ def test_odrzucona_przy_dosylce_zdejmuje_ujecie_z_kpir_i_rejestru(baza_ksiegowa,
     assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
     assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
     _podstaw_ksef(monkeypatch)
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzucony()))
 
     pozycje = uslugi_ksef.dosylka_i_eksportuj(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
@@ -739,7 +740,7 @@ def test_zamkniety_miesiac_kpir_nie_zatrzymuje_wysylki(baza_ksiegowa, ustawienia
         wysylki.append(1)
         return _WynikPrzyjety()
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_zliczajac)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(wyslij_zliczajac))
 
     pozycje = uslugi_ksef.dosylka_i_eksportuj(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
@@ -762,7 +763,7 @@ def test_odrzucenie_przy_zamknietym_miesiacu_zostawia_ujecie_i_pozycje_w_skrzync
     baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES ('2026-08', 'test')")
     baza_ksiegowa.commit()
     _podstaw_ksef(monkeypatch)
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzucony()))
 
     pozycje = uslugi_ksef.dosylka_i_eksportuj(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
@@ -804,7 +805,7 @@ def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiego
     )
     baza_ksiegowa.commit()
     _podstaw_ksef(monkeypatch)
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzucony()))
 
     pozycje = uslugi_ksef.dosylka_i_eksportuj(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"

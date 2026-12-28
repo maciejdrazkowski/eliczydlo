@@ -34,6 +34,7 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _START = date(2027, 1, 1)
@@ -130,7 +131,7 @@ def _podstaw_ksef(monkeypatch, wyslij) -> None:
         refresh_token=ksef_auth.TokenSesyjny("REFRESH", wazny),
     )
     monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: sesja)
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(wyslij))
 
 
 def _przyjmuj_kolejno():
