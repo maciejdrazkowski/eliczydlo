@@ -2,13 +2,15 @@
 
 Kwoty oczekiwane liczone ręcznie w komentarzach. Każdy test wchodzi przez usługę `uslugi.paczka` tą samą drogą co okno
 i strona. Id faktur są jawne, bo klucz pozycji to `zakup:<id>`. Liczby wpisów KPiR liczy się różnicą względem stanu
-sprzed wywołania, bo fixtura historii dokłada własny wpis (faktura 900)."""
+sprzed wywołania, bo fixtura historii dokłada własny wpis (faktura 900). Kwoty w KPiR są tekstem w bazie, więc
+porównuje się je przez `Decimal`, a nie przez literał liczbowy."""
 
 from __future__ import annotations
 
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import eliczydlo.core.plik_wyniku as plik_wyniku
 import pytest
@@ -17,9 +19,11 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import pull as ksef_pull
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import paczka as uslugi_paczka
+from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.propozycje import model as propozycje_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_paczka_odczyt import _faktura, _historia, _regula
@@ -28,6 +32,8 @@ NIP_A = "1112223344"
 NIP_B = "2223334455"
 NIP_C = "3334445566"
 OKRES = "2026-11"
+PYTANIE_ZAMKNIETEGO = "Miesiąc faktury jest zamknięty. W którym miesiącu ująć koszt?"
+PYTANIE_KOLUMNY = "W której kolumnie ująć koszt?"
 
 
 @pytest.fixture
@@ -73,6 +79,16 @@ def _liczba_wpisow_kpir(conn: sqlite3.Connection) -> int:
     return int(conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0])
 
 
+def _wpisy_kpir(conn: sqlite3.Connection) -> list[tuple[str, Decimal, Decimal]]:
+    """(miesiąc, kolumna 12, kolumna 15) wpisów KPiR w kolejności zapisu. Pusta kwota w bazie to zero."""
+    return [
+        (str(miesiac), Decimal(k12 or "0"), Decimal(k15 or "0"))
+        for miesiac, k12, k15 in conn.execute(
+            "SELECT miesiac, kol12_zakup_towarow, kol15_pozostale_wydatki FROM kpir_wpis ORDER BY id"
+        ).fetchall()
+    ]
+
+
 def _liczba_wierszy(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...] = ()) -> int:
     return int(conn.execute(sql, parametry).fetchone()[0])
 
@@ -86,6 +102,35 @@ def _eksport_zapamietany(monkeypatch) -> list[tuple[int, ...]]:
 
     monkeypatch.setattr(uslugi_paczka, "eksportuj_po_zmianie", fake)
     return wywolania
+
+
+def _zamknij_pazdziernik(monkeypatch) -> None:
+    """Październik zamknięty atrapą. Prawdziwe zamknięcie wymaga pełnego rozliczenia miesiąca, a tu liczy się wybór miesiąca."""
+    monkeypatch.setattr(
+        zamkniecie_okresu, "czy_miesiac_zamkniety", lambda cfg_, conn_, miesiac: miesiac == "2026-10"
+    )
+
+
+def _reczna_pozycja(klucz: str) -> propozycje_model.PozycjaPaczki:
+    """Pozycja rodzaju, który nie jest w `_RODZAJE` z produkcji: jej moduł podstawiają testy."""
+    return propozycje_model.PozycjaPaczki(
+        klucz=klucz,
+        rodzaj="reczny",
+        grupa="z_reguly",
+        tytul="Pozycja ręczna",
+        podstawa="test",
+        operacja="reczna operacja",
+        argumenty=(("id", "1"),),
+        odcisk_danych="odcisk",
+        zalezy_od=(),
+        skutek=None,
+        pytanie=None,
+        warianty=(),
+        powody=(),
+        uwaga="",
+        regula_id=None,
+        kod="",
+    )
 
 
 def test_przyjecie_zapisuje_zgodne_pozycje_a_zmieniona_zostaje_nieaktualna(conn, cfg, tmp_path, monkeypatch):
@@ -114,8 +159,8 @@ def test_przyjecie_zapisuje_zgodne_pozycje_a_zmieniona_zostaje_nieaktualna(conn,
 
 def test_odpowiedz_kolumna_15_daje_pozycje_do_sprawdzenia_a_przyjecie_zapisuje_koszt(conn, cfg, monkeypatch):
     """Zakup 500,00 bez reguły i historii to pytanie. Odpowiedź „Pozostałe koszty” zmienia pozycję na do sprawdzenia
-    z kosztem 500,00, bez wpisu KPiR. Przyjęcie z nowym kodem zapisuje 1 wpis, kolumna 15 = 500,00, a decyzja
-    przechodzi w stan wykonana. Bez `zapisz_decyzje` test pada na braku atrybutu."""
+    z kosztem 500,00, bez wpisu KPiR. Przyjęcie z nowym kodem zapisuje 1 wpis w listopadzie, kolumna 15 = 500,00,
+    a decyzja przechodzi w stan wykonana. Bez `zapisz_decyzje` test pada na braku atrybutu."""
     oznacz_profil_vat(conn)
     _faktura(conn, id_=43, nr="43", nip=NIP_B, netto="500.00")
     _eksport_zapamietany(monkeypatch)
@@ -148,8 +193,7 @@ def test_odpowiedz_kolumna_15_daje_pozycje_do_sprawdzenia_a_przyjecie_zapisuje_k
     )
 
     assert [w.stan for w in wynik.wyniki] == ["zapisana"]
-    assert _liczba_wpisow_kpir(conn) == 1
-    assert _liczba_wierszy(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol15_pozostale_wydatki = 500.00") == 1
+    assert _wpisy_kpir(conn) == [("2026-11", Decimal("0"), Decimal("500.00"))]
     assert conn.execute("SELECT stan FROM decyzja_paczki WHERE klucz = 'zakup:43'").fetchone()[0] == "wykonana"
 
 
@@ -324,3 +368,140 @@ def test_odpowiedz_reprezentacja_zeruje_koszt_i_zapisuje_znacznik_dopiero_przy_p
 
     assert conn.execute("SELECT reprezentacja FROM faktura_zakupu WHERE id = 43").fetchone()[0] == 1
     assert conn.execute("SELECT COALESCE(SUM(kol15_pozostale_wydatki), 0) FROM kpir_wpis").fetchone()[0] == 0
+
+
+def test_regula_daje_kolumne_wariantom_miesiaca_i_jedna_odpowiedz_zapisuje(conn, cfg, monkeypatch):
+    """Faktura z października, miesiąc zamknięty atrapą, reguła sprzedawcy daje kolumnę 15. Wariant „Ująć w 2026-12”
+    niesie tę kolumnę, więc jedna odpowiedź zmienia pozycję w do sprawdzenia. Przyjęcie zapisuje wpis w grudniu,
+    kolumna 15 = 100,00. Bez kolumny w wariancie usługa odmówiłaby przy przyjęciu z „Wybierz kolumnę kosztu.”,
+    a ten test padłby na tej asercji."""
+    _zamknij_pazdziernik(monkeypatch)
+    oznacz_profil_vat(conn)
+    _regula(conn, NIP_A, "15")
+    _faktura(conn, id_=61, nr="61", nip=NIP_A, netto="100.00", data="2026-10-05")
+    _eksport_zapamietany(monkeypatch)
+
+    pytanie = _paczka(cfg, conn)["zakup:61"]
+    assert pytanie.grupa == "pytanie"
+    assert pytanie.pytanie == PYTANIE_ZAMKNIETEGO
+    warianty = {w.kod: w for w in pytanie.warianty}
+    assert warianty["miesiac_2026-12"].operacja == "kpir zaksieguj zakup"
+    assert dict(warianty["miesiac_2026-12"].argumenty)["kolumna"] == "15"
+    assert dict(warianty["miesiac_2026-12"].argumenty)["miesiac"] == "2026-12"
+
+    odpowiedz = uslugi_paczka.zapisz_decyzje(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        okres=OKRES,
+        klucz="zakup:61",
+        kod=pytanie.kod,
+        powod="odpowiedz",
+        tekst="",
+        wariant="miesiac_2026-12",
+    )
+    pozycja = {p.klucz: p for p in odpowiedz.pozycje}["zakup:61"]
+    assert pozycja.grupa == "do_sprawdzenia"
+
+    wynik = uslugi_paczka.przyjmij(
+        cfg, conn, kontekst=kontekst_testowy(), okres=OKRES, pozycje=(("zakup:61", pozycja.kod),)
+    )
+
+    assert [w.stan for w in wynik.wyniki] == ["zapisana"]
+    assert _wpisy_kpir(conn) == [("2026-12", Decimal("0"), Decimal("100.00"))]
+
+
+def test_bez_propozycji_dwie_odpowiedzi_daja_miesiac_i_kolumne(conn, cfg, monkeypatch):
+    """Faktura z października bez reguły i historii. Pierwsza odpowiedź („Ująć w 2026-12”) zapamiętuje miesiąc
+    i zostawia pytanie o kolumnę z tym miesiącem w wariantach. Druga („Towar lub materiały”) daje pozycję do
+    sprawdzenia. Przyjęcie zapisuje grudzień, kolumna 12 = 100,00. Bez zapamiętanego miesiąca druga odpowiedź nie
+    miałaby dokąd zapisać, a stary kod odmawiał już przy przyjęciu."""
+    _zamknij_pazdziernik(monkeypatch)
+    oznacz_profil_vat(conn)
+    _faktura(conn, id_=62, nr="62", nip=NIP_B, netto="100.00", data="2026-10-05")
+    _eksport_zapamietany(monkeypatch)
+
+    pytanie_o_miesiac = _paczka(cfg, conn)["zakup:62"]
+    assert pytanie_o_miesiac.grupa == "pytanie"
+    assert pytanie_o_miesiac.pytanie == PYTANIE_ZAMKNIETEGO
+    assert {w.kod for w in pytanie_o_miesiac.warianty} == {"miesiac_2026-11", "miesiac_2026-12"}
+
+    po_miesiacu = uslugi_paczka.zapisz_decyzje(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        okres=OKRES,
+        klucz="zakup:62",
+        kod=pytanie_o_miesiac.kod,
+        powod="odpowiedz",
+        tekst="",
+        wariant="miesiac_2026-12",
+    )
+    zapamietana = conn.execute("SELECT operacja, argumenty FROM decyzja_paczki WHERE stan = 'czynna'").fetchone()
+    assert zapamietana[0] == ""
+    pytanie_o_kolumne = {p.klucz: p for p in po_miesiacu.pozycje}["zakup:62"]
+    assert pytanie_o_kolumne.grupa == "pytanie"
+    assert pytanie_o_kolumne.pytanie == PYTANIE_KOLUMNY
+    warianty = {w.kod: w for w in pytanie_o_kolumne.warianty}
+    assert dict(warianty["kolumna_12"].argumenty)["miesiac"] == "2026-12"
+
+    po_kolumnie = uslugi_paczka.zapisz_decyzje(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        okres=OKRES,
+        klucz="zakup:62",
+        kod=pytanie_o_kolumne.kod,
+        powod="odpowiedz",
+        tekst="",
+        wariant="kolumna_12",
+    )
+    gotowa = {p.klucz: p for p in po_kolumnie.pozycje}["zakup:62"]
+    assert gotowa.grupa == "do_sprawdzenia"
+
+    wynik = uslugi_paczka.przyjmij(
+        cfg, conn, kontekst=kontekst_testowy(), okres=OKRES, pozycje=(("zakup:62", gotowa.kod),)
+    )
+
+    assert [w.stan for w in wynik.wyniki] == ["zapisana"]
+    assert _wpisy_kpir(conn) == [("2026-12", Decimal("100.00"), Decimal("0"))]
+
+
+def test_rodzaj_bez_uzycia_wola_po_przyjeciu_i_eksport_wyciagow(conn, cfg, monkeypatch):
+    """Rodzaj zbudowany ręcznie, którego produkcja nie używa: `eksport_wyciagow=True`, `po_przyjeciu` i `eksport_roku`
+    wyłączony. Przyjęcie ma wołać `po_przyjeciu` z kluczami zapisanych pozycji tego rodzaju i potem eksport wyciągów.
+    Eksport roku dla tego rodzaju nie idzie. Pozycja nie ma prawdziwej operacji, więc wykonanie zwraca skutek z atrapy."""
+    skutek = propozycje_model.Skutek(koszt=Decimal("12.00"), vat_odliczony=None, zaplata=None, zdania=("Ręczny",))
+    po_przyjeciu_wywolania: list[tuple[str, ...]] = []
+    wyciagi: list[str] = []
+    eksport_roku: list[tuple[int, ...]] = []
+
+    def po_przyjeciu(cfg_, conn_, kontekst_, klucze):
+        po_przyjeciu_wywolania.append(tuple(klucze))
+        return ()
+
+    modul = SimpleNamespace(
+        zbierz=lambda cfg_, conn_, okres_, decyzje, wczesniejsze: (_reczna_pozycja("reczny:1"),),
+        wykonaj=lambda cfg_, conn_, *, kontekst, operacja, argumenty: skutek,
+    )
+    rodzaj = uslugi_paczka.Rodzaj(
+        modul=modul,
+        kolejnosc=10,
+        eksport_roku=False,
+        eksport_wyciagow=True,
+        po_przyjeciu=po_przyjeciu,
+    )
+    monkeypatch.setattr(uslugi_paczka, "_RODZAJE", {"reczny": rodzaj})
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda cfg_, conn_: wyciagi.append("wyciagi") or [])
+    monkeypatch.setattr(
+        uslugi_paczka, "eksportuj_po_zmianie", lambda cfg_, conn_, *lata: eksport_roku.append(lata) or []
+    )
+    pozycje = tuple((p.klucz, p.kod) for p in _paczka(cfg, conn).values())
+
+    wynik = uslugi_paczka.przyjmij(cfg, conn, kontekst=kontekst_testowy(), okres=OKRES, pozycje=pozycje)
+
+    assert [w.stan for w in wynik.wyniki] == ["zapisana"]
+    assert po_przyjeciu_wywolania == [("reczny:1",)]
+    assert wyciagi == ["wyciagi"]
+    assert eksport_roku == []
+    assert wynik.blad_eksportu is None
