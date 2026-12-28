@@ -3460,7 +3460,12 @@ def _naruszenia_16(korzen: Path) -> list[str]:
     naruszenia = []
     for sciezka in pliki:
         wzgledna = sciezka.relative_to(korzen).as_posix()
-        drzewo = srodowisko.parse(sciezka.read_text(encoding="utf-8"))
+        try:
+            drzewo = srodowisko.parse(sciezka.read_text(encoding="utf-8"))
+        except jinja2.TemplateSyntaxError as blad:
+            # Szablon, którego jinja2 nie parsuje, nie ma drzewa do sprawdzenia: nazwa pliku idzie do asercji.
+            naruszenia.append(f"{wzgledna}:{blad.lineno} błąd składni: {blad.message}")
+            continue
         for wezel in drzewo.find_all(operatory):
             naruszenia.append(f"{wzgledna}:{wezel.lineno} {type(wezel).__name__}")
         for wezel in drzewo.find_all(nodes.Filter):
