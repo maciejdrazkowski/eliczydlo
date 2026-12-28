@@ -39,6 +39,7 @@ def _zasiej_podmiot(
     srodowisko_domyslne: str = "test",
     forma: str = "liniowy",
     data_rozpoczecia: date = date(2026, 7, 14),
+    wplaty_ryczaltu: str = "miesieczna",
 ):
     (tmp_path / "dane").mkdir()
     dzialalnosc_status = (
@@ -73,7 +74,7 @@ def _zasiej_podmiot(
         czestotliwosc_jpk=czestotliwosc_jpk,
         metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
-        **({"wplaty_ryczaltu": "miesieczna"} if forma == "ryczalt" else {}),
+        **({"wplaty_ryczaltu": wplaty_ryczaltu} if forma == "ryczalt" else {}),
         # Nazwa z wykazu urzędów dla kodu 0202: profil ma pierwszeństwo
         # przed wykazem, więc wpis "Urząd Skarbowy Testowy" zmieniłby
         # odbiorcę przelewu, o który pyta test odbiorcy niżej.
@@ -123,6 +124,8 @@ def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
         )
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
         wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-03")
+        # Ewidencja ryczałtu ma przychód w marcu, więc miesiąc nie jest pusty. Ręcznie: 1000 zł w ewidencji marca.
+        pusty = uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, "2026-03").pusty
     finally:
         conn.close()
 
@@ -130,6 +133,7 @@ def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
     assert krok_4.status == "Zakończone", (krok_4.powod_blokady, stan.problemy)
     assert [pozycja.kwota_tekst for pozycja in wyliczenia.pozycje] == ["170,00 zł", "498,35 zł", "0,00 zł"]
     assert wyliczenia.razem_tekst == "668,35 zł"
+    assert pusty is False
 
 
 def test_ryczalt_ma_wlasny_powod_braku_zrodel_bez_slowa_spolka(tmp_path):
@@ -1181,3 +1185,42 @@ def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
 
     assert jpk.mozna_wyslac is True
     assert jpk.powod_odmowy == ""
+
+
+def test_ryczalt_kwartalny_w_miesiacach_1_i_2_nie_pokazuje_karty_zaliczki(tmp_path):
+    """Ryczałt z wpłatami kwartalnymi: w styczniu (1 kwartału) karta zaliczki nie występuje, a zdanie o niej idzie
+    do `nie_dotyczy` z numerem miesiąca 3 (`(1-1)//3*3+3 = 3`). W lutym (2 kwartału) to samo zdanie, także z 3.
+    W marcu (3 kwartału) karta zaliczki za kwartał jest, a zdania o kwartale nie ma.
+    Przed poprawką pola `pusty` i karty nie różnią się od miesięcznego ryczałtu, więc asercje o karcie pasują do
+    kodu po poprawce; przy starym kodzie asercja `pusty` i zdanie o kwartale padają."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    cfg, conn = _zasiej_podmiot(
+        tmp_path,
+        "miesieczna",
+        forma="ryczalt",
+        od=date(2026, 1, 1),
+        data_rozpoczecia=date(2026, 1, 1),
+        wplaty_ryczaltu="kwartalna",
+    )
+    try:
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("przychod ryczaltu"),
+            data_uzyskania=date(2026, 1, 10),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu="FV/STYCZEN",
+            data_wpisu=date(2026, 1, 10),
+            dzisiaj=date(2026, 1, 10),
+        )
+        styczen = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-01")
+        luty = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-02")
+    finally:
+        conn.close()
+
+    zdanie = "Zaliczkę ryczałtu wpłaca się za kwartał: kwotę, termin i tytuł pokazuje pozycja miesiąca 3 (art. 21 ust. 1a)."
+    assert not any("PIT-28" in p.nazwa and "kwartał" in p.nazwa for p in styczen.pozycje)
+    assert any(zdanie.split(":")[0] in z for z in styczen.nie_dotyczy)
+    assert any(zdanie.split(":")[0] in z for z in luty.nie_dotyczy)
