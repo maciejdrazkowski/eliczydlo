@@ -1611,12 +1611,17 @@ class OknoGlowne(QMainWindow):
             )
         elif id_polecenia == _POL_AKTUALIZACJA_KOPIA:
             zrzut = cast(ZrzutLokalny, wynik)
+            dopisek = (
+                " Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
+                if self._watek.tryb_zdalny
+                else ""
+            )
             QMessageBox.information(
                 self,
                 "Kopia przed aktualizacją",
                 f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} "
                 f"(SHA-256 {zrzut.sha256}).\n"
-                "Możesz uruchomić instalator nowej wersji.",
+                f"Możesz uruchomić instalator nowej wersji.{dopisek}",
             )
             self._naglowek.status.gotowe("Kopia przed aktualizacją zrobiona.")
 
