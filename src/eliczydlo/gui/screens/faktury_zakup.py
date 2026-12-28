@@ -983,9 +983,17 @@ class EkranFakturyZakupu(QWidget):
                 QMessageBox.information(self, "Prawo do odliczenia importu", wynik.strip())
             self.odswiez()
         elif id_polecenia == _POL_KOREKTA_IMPORTU:
-            self._ustaw_zajety(False)
-            if isinstance(wynik, str) and wynik.strip():
-                QMessageBox.information(self, "Nota korygująca import usług", wynik.strip())
+            # Ten sam tekst co strona: miesiąc KPiR i okres VAT z wyniku, a na końcu zdanie o JPK.
+            QMessageBox.information(
+                self,
+                "Nota korygująca import usług",
+                (
+                    f"Nota korygująca zapisana: faktura zakupu id={wynik.faktura_zakupu_id} do id="
+                    f"{wynik.pierwotna_faktura_zakupu_id}, KPiR {wynik.miesiac_kpir}, VAT za {wynik.okres_vat}."
+                    f"{wynik.uwaga_jpk}"
+                ),
+            )
+            self.odswiez()
         elif id_polecenia == _POL_PODZIAL_KORYGOWANIA:
             QMessageBox.information(
                 self,
