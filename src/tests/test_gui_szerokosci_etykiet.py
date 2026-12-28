@@ -113,6 +113,20 @@ def _pliki_z_literalowymi_etykietami() -> tuple[str, ...]:
     )
 
 
+#: Pozycje nawigacji, które przy `SZEROKOSC_NAWIGACJI` nie mieszczą się w całości.
+#: Pasek ma stałą szerokość (budżet okna), więc te nazwy kończą się wielokropkiem,
+#: a pełną nazwę daje podpowiedź (`NawigacjaBoczna._podpowiedzi_ucietych`). Ta lista
+#: to decyzja, nie przeoczenie: poszerzenie paska zabrało kolumnie „Nazwa” w księgach
+#: 11 px poniżej minimum (`test_gui_szerokosci_tabel_spolka`). Wszystko poza tą listą
+#: musi się mieścić w całości.
+_ZNANE_SKRACANE_W_NAWIGACJI = frozenset(
+    {
+        "Faktura zaliczkowa i rozliczeniowa",
+        "Czynności cywilnoprawne (PCC)",
+        "Korespondencja z urzędem",
+    }
+)
+
 # --- nawigacja: pozycje bocznego paska, wszystkie rodzaje ksiąg i formy ---
 
 
@@ -138,16 +152,20 @@ def test_etykiety_nawigacji_mieszcza_sie_w_pasku(qtbot, arkusz_realny, rodzaj, f
     nawigacja.show()
     qtbot.waitExposed(nawigacja)
 
-    ucinane = []
+    nieznane = []
     for element in nawigacja._elementy:
         tekst = element.text(0)
         potrzebne = QFontMetrics(element.treeWidget().font()).horizontalAdvance(tekst)
         dostepne = nawigacja._szerokosc_tekstu(element)
-        if potrzebne > dostepne:
-            ucinane.append(f"{tekst!r}: {potrzebne} px, dostępne {dostepne} px")
-    assert not ucinane, (
-        f"nawigacja {rodzaj}/{forma} — etykiety nie mieszczą się w "
-        f"SZEROKOSC_NAWIGACJI={styl.SZEROKOSC_NAWIGACJI} px: " + "; ".join(ucinane)
+        if potrzebne <= dostepne:
+            continue
+        if tekst not in _ZNANE_SKRACANE_W_NAWIGACJI:
+            nieznane.append(f"{tekst!r}: {potrzebne} px, dostępne {dostepne} px")
+        elif element.toolTip(0) != tekst:
+            nieznane.append(f"{tekst!r}: skrócona bez podpowiedzi z pełną nazwą")
+    assert not nieznane, (
+        f"nawigacja {rodzaj}/{forma} przy SZEROKOSC_NAWIGACJI={styl.SZEROKOSC_NAWIGACJI} px: "
+        + "; ".join(nieznane)
     )
 
 

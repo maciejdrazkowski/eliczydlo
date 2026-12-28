@@ -1,5 +1,5 @@
 """Zapadki budżetu okna (wysokość i szerokość): przy oknie
-1180x820 `_stos_ekranow` dostaje ~681 px wysokości i 864 px szerokości —
+1180x820 `_stos_ekranow` dostaje ~681 px wysokości i 928 px szerokości —
 ekrany z tego pliku (`ksiega.py`, `zamkniecia.py`,
 `rozliczenie_roczne.py`, `vat_jpk.py`, `srodki_trwale.py`, `remanenty.py`)
 mają swój `minimumSizeHint` TRZYMAĆ się tego budżetu i mieć ZERO pikseli
@@ -29,7 +29,7 @@ KLUCZOWE (trzy pułapki zmierzone ręcznie przed napisaniem tych testów):
    `QStackedWidget.minimumSizeHint` liczy MAKSIMUM po WSZYSTKICH
    stronach naraz, więc jeden zepsuty ekran fałszuje pomiar wszystkich.
    Testy niżej mierzą więc POJEDYNCZY ekran, wymuszony na realnej
-   szerokości `_stos_ekranow` (864 px, zmierzone `zmierz_powloke.py` na
+   szerokości `_stos_ekranow` (928 px, zmierzone `zmierz_powloke.py` na
    ZDROWYM oknie, ZANIM jakikolwiek ekran zdążył przeliczyć kolumny) —
    nie całe okno.
 """
@@ -81,9 +81,9 @@ _BUDZET_WYSOKOSCI_STOSU = 681
 #: PRAWDZIWYM, zdrowym oknie 1180x820 (zmierzone wprost: `okno.
 #: _stos_ekranow.width` zaraz po `resize(1180, 820)` + `show`,
 #: ZANIM jakikolwiek ekran zdążył przeliczyć własne kolumny — patrz
-#: pułapka 3 wyżej). Zgadza się z rachunkiem: 1180 − 316
-#: (nawigacja) = 864.
-_SZEROKOSC_STOSU_EKRANOW = 864
+#: pułapka 3 wyżej). Zgadza się z rachunkiem: 1180 − 252
+#: (nawigacja) = 928.
+_SZEROKOSC_STOSU_EKRANOW = 928
 
 #: Realna szerokość, jaką tabela środków trwałych dostaje w produkcji od
 #: `_stos_ekranow` przy oknie 1180x820 (zmierzone tym samym skryptem).
@@ -308,13 +308,13 @@ def test_srodki_trwale_nazwa_data_i_stawka_sa_czytelne(qtbot, watek_gotowy, pomo
 #: `okno._stos_ekranow.width` zaraz po `okno.resize(1180, 820)` +
 #: `show`, ZANIM jakikolwiek ekran zdążył przeliczyć własne kolumny
 #: Zgadza
-#: się z rachunkiem: 1180 − 316 (nawigacja) = 864.
-_SZEROKOSC_STOSU_EKRANOW = 864
+#: się z rachunkiem: 1180 − 252 (nawigacja) = 928.
+_SZEROKOSC_STOSU_EKRANOW = 928
 
 
 def test_remanenty_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_zadan, arkusz):
     """Re-weryfikacja: pierwsza wersja tego testu wymuszała na CAŁYM
-    `EkranRemanenty` 908 px — więcej niż realne budżetowe 864 px, jakie
+    `EkranRemanenty` 908 px — trochę mniej niż realne 928 px, jakie
     `_stos_ekranow` daje KAŻDEMU ekranowi (patrz `_SZEROKOSC_STOSU_
     EKRANOW`) — więc `remanenty.py` (dzieli się w środku na `podzial.
     addLayout(kolumna_lewa, 3)` / `addWidget(ramka_panel, 2)`) liczyło
@@ -330,7 +330,7 @@ def test_remanenty_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_zada
     (QStackedWidget liczy `minimumSizeHint` jako MAKSIMUM po WSZYSTKICH
     stronach) i zafałszowuje pomiar TEJ tabeli, mimo że w zdrowym oknie
     (`zmierz_powloke.py`, 0/28 ekranów nad budżetem) real budżet jest
-    solidnie 864 px. Ten test więc, zamiast całego okna, wymusza na
+    solidnie 928 px. Ten test więc, zamiast całego okna, wymusza na
     SAMYM `EkranRemanenty` dokładnie ten realny, zmierzony budżet —
     `setGeometry` wprost, jak robi `QStackedWidget` w produkcji (patrz
     `_zamkniety_w_ramce`).
@@ -442,7 +442,7 @@ def test_vat_jpk_tresc_bez_scrolla_poziomego(qtbot, watek_gotowy, arkusz):
     `minimumSizeHint` ekranu nie mierzy szerokości treści (robi to
     `QScrollArea` wokół niego), więc mierzymy scroll poziomy tej przewijanki
     przy realnym budżecie stosu. Pasek okresu z czterema przyciskami podglądu
-    był szerszy niż 864 px, a przewijanie poziome chowałoby „Wyślij do e-bramki”."""
+    był szerszy niż 928 px, a przewijanie poziome chowałoby „Wyślij do e-bramki”."""
     cfg, watek, _ = watek_gotowy
     ekran = EkranVatJpk(cfg, watek, _stan())
     ramka = _zamkniety_w_ramce(

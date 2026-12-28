@@ -198,9 +198,7 @@ ROZMIAR_KWOTY = 28
 #: okna (1180 px). Ile tekstu pozycji się mieści, liczy
 #: `powloka.NawigacjaBoczna._szerokosc_tekstu`, a nazwa, która się nie mieści,
 #: dostaje pełną podpowiedź.
-#: 316: najdłuższa pozycja („Faktura zaliczkowa i rozliczeniowa”, wcięta w gałęzi) mierzy
-#: 238 px przy piśmie 14 px i mieści się cała z zapasem; przy 252 była ucinana wielokropkiem.
-SZEROKOSC_NAWIGACJI = 316
+SZEROKOSC_NAWIGACJI = 252
 #: Grubość paska przewijania i promień jego uchwytu.
 #:
 #: Bez stylu paski przewijania byłyby jedynym elementem interfejsu
