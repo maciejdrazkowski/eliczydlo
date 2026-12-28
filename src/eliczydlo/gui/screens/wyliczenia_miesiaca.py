@@ -93,9 +93,6 @@ from eliczydlo.uslugi.rozliczenie import PozycjaWyliczenia, StanRozliczenia, Wyl
 _POL_STAN = "wyliczenia_stan"
 _POL_WYLICZENIA = "wyliczenia_dane"
 _POL_ZRODLA = "wyliczenia_zrodla"
-_WSKAZOWKA_DEKRETY = (
-    "Spółka prowadzi księgi handlowe: źródłem wyliczenia są dekrety, których ten ekran nie pokazuje."
-)
 
 
 class _KartaPozycji(QGroupBox):
@@ -467,7 +464,7 @@ class EkranWyliczeniaMiesiaca(QWidget):
         # Ten ekran pokazuje wpisy KPiR. Źródłem spółki z księgami handlowymi są dekrety, więc przycisk wyłączony.
         dekrety = self._wyliczenia is not None and not self._wyliczenia.zrodla_kpir
         self._przycisk_zrodla.setEnabled(mozna_dzialac and not dekrety)
-        self._przycisk_zrodla.setToolTip(_WSKAZOWKA_DEKRETY if dekrety else "")
+        self._przycisk_zrodla.setToolTip(self._wyliczenia.powod_braku_zrodel if dekrety else "")
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)

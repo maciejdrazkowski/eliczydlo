@@ -62,6 +62,7 @@ def wyliczenia(request: Request) -> Response:
             "wersja_regul": "",
             "zrodla": [],
             "zrodla_kpir": True,
+            "powod_braku_zrodel": "",
             "kolumny": KOLUMNY_ZRODEL,
             "pokaz": False,
         }
@@ -104,6 +105,7 @@ def wyliczenia(request: Request) -> Response:
                         ],
                         nie_dotyczy=list(dane.nie_dotyczy),
                         zrodla_kpir=dane.zrodla_kpir,
+                        powod_braku_zrodel=dane.powod_braku_zrodel,
                         razem=formaty.kwota_lub_tekst(dane.razem, dane.razem_tekst),
                         wersja_regul=dane.wersja_regul,
                         zrodla=[

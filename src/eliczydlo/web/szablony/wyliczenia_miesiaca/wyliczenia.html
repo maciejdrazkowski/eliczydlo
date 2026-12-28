@@ -38,7 +38,7 @@
   {% if zrodla_kpir %}
   {{ tabela(kolumny, zrodla, "Brak wpisów księgi w tym okresie.", "zrodla-wyliczenia") }}
   {% else %}
-  <p class="przytlumiony">Spółka prowadzi księgi handlowe: źródłem wyliczenia są dekrety, a ta lista pokazuje tylko wpisy KPiR.</p>
+  <p class="przytlumiony">{{ powod_braku_zrodel }}</p>
   {% endif %}
 </section>
 {% endif %}

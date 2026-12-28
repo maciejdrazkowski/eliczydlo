@@ -569,6 +569,11 @@ def _nalezy_do_okresu(data_tekst: str | None, okres: str) -> bool:
 # ---------------------------------------------------------------------
 
 
+def _powod_braku_zrodel(cfg: Konfiguracja) -> str:
+    """Zdanie o braku źródeł dla toru ksiąg handlowych: pusty napis, gdy źródłem są wpisy KPiR (`zrodla_kpir`)."""
+    return POWOD_BRAKU_ZRODEL_KSIEGI if _prowadzi_ksiegi(cfg) else ""
+
+
 def _prowadzi_ksiegi(cfg: Konfiguracja) -> bool:
     """Czy ten podmiot prowadzi księgi rachunkowe — jedno pytanie o tor.
 
@@ -2679,9 +2684,21 @@ class WyliczeniaMiesiaca:
     #: Tor źródeł kroku 4: `True` to wpisy KPiR (JDG, spółka cywilna), `False` to dekrety księgi handlowej
     #: (spółka z o.o.). Ekran pokazuje tylko wpisy KPiR, więc przy `False` nie włącza „Pokaż źródła”.
     zrodla_kpir: bool
+    #: Zdanie, czemu lista źródeł jest pusta albo niedostępna: dekrety spółki z o.o. albo ewidencja ryczałtu.
+    #: Puste, gdy `zrodla_kpir` jest True. Ekran pokazuje TO zdanie, a nie stały tekst o spółce.
+    powod_braku_zrodel: str = ""
     #: `razem_tekst` jako `Decimal` (`None`, gdy suma jest nieznana).
     razem: Decimal | None = None
 
+
+#: Powód braku źródeł dla spółki z o.o.: źródłem wyliczenia są dekrety księgi handlowej.
+POWOD_BRAKU_ZRODEL_KSIEGI = (
+    "Spółka prowadzi księgi handlowe: źródłem wyliczenia są dekrety, których ten ekran nie pokazuje."
+)
+#: Powód braku źródeł dla ryczałtu: źródłem jest ewidencja przychodów, nie KPiR.
+POWOD_BRAKU_ZRODEL_RYCZALTU = (
+    "Ryczałt nie prowadzi KPiR: źródłem wyliczenia jest ewidencja przychodów (ekran Ryczałt)."
+)
 
 #: Zdania „nie dotyczy" dla spółki z o.o.
 #: Podstawa prawna stoi w zdaniu, bo bez niej „nie dotyczy" jest
@@ -3021,6 +3038,7 @@ def _wyliczenia_miesiaca_ksiegi(
             okres=okres,
             pozycje=(vat,),
             zrodla_kpir=not _prowadzi_ksiegi(cfg),
+            powod_braku_zrodel=_powod_braku_zrodel(cfg),
             nie_dotyczy=NIE_DOTYCZY_SPOLKI + (zdanie_cit,),
             razem_tekst=_KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł",
             razem=kwota_vat,
@@ -3040,6 +3058,7 @@ def _wyliczenia_miesiaca_ksiegi(
         okres=okres,
         pozycje=(cit, vat),
         zrodla_kpir=not _prowadzi_ksiegi(cfg),
+            powod_braku_zrodel=_powod_braku_zrodel(cfg),
         nie_dotyczy=NIE_DOTYCZY_SPOLKI,
         razem_tekst=razem_tekst,
         razem=razem_cit,
@@ -3065,6 +3084,7 @@ def _wyliczenia_miesiaca_spolki_cywilnej(
         okres=okres,
         pozycje=(_vat_wyliczenie(kwoty_vat),),
         zrodla_kpir=not _prowadzi_ksiegi(cfg),
+            powod_braku_zrodel=_powod_braku_zrodel(cfg),
         nie_dotyczy=NIE_DOTYCZY_SPOLKI_CYWILNEJ,
         razem_tekst=razem_tekst,
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
@@ -3190,6 +3210,7 @@ def _wyliczenia_miesiaca_po_zakonczeniu(
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
         policzono_ts="",
         zrodla_kpir=not _prowadzi_ksiegi(cfg),
+            powod_braku_zrodel=_powod_braku_zrodel(cfg),
         razem=razem,
     )
 
@@ -3332,6 +3353,7 @@ def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okr
         okres=okres,
         pozycje=(pit, skladka, vat),
         zrodla_kpir=not _prowadzi_ksiegi(cfg),
+            powod_braku_zrodel=_powod_braku_zrodel(cfg),
         nie_dotyczy=(),
         razem_tekst=razem_tekst,
         wersja_regul=wersja,
@@ -3415,6 +3437,7 @@ def _wyliczenia_miesiaca_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, o
         okres=okres,
         pozycje=tuple(pozycje),
         zrodla_kpir=False,
+        powod_braku_zrodel=POWOD_BRAKU_ZRODEL_RYCZALTU,
         nie_dotyczy=_informacja_ryczaltu_kwartalnej(cfg, conn, okres),
         razem_tekst=razem_tekst,
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
