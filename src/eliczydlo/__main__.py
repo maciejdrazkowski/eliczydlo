@@ -8119,8 +8119,8 @@ def _polecenie_faktury_email(args: argparse.Namespace) -> int:
 
 def _polecenie_faktury_propozycja(args: argparse.Namespace) -> int:
     """`faktury propozycja --nip` — propozycja faktury dla stałego nabywcy z jego ostatniej faktury FV.
-    Pozycje, termin i adres idą z tej faktury; JST, GV, GTU i TP wypisuje się do potwierdzenia, bo formularz
-    ich nie zaznacza. Niczego nie zapisuje."""
+    Pozycje, termin i adres idą z tej faktury; JST, GV, GTU, TP i znaczniki usług wypisuje się do potwierdzenia,
+    bo formularz ich nie zaznacza. Niczego nie zapisuje."""
     from eliczydlo.bledy import FakturyError
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import formularz_faktury as uslugi_formularz
@@ -24263,7 +24263,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "propozycja",
         help=(
             "propozycja faktury dla stałego nabywcy z jego ostatniej faktury FV "
-            "(pozycje, termin, adres); JST, GV, GTU i TP tylko do potwierdzenia; niczego nie zapisuje"
+            "(pozycje, termin, adres); JST, GV, GTU, TP i znaczniki usług tylko do potwierdzenia; niczego nie zapisuje"
         ),
     )
     propozycja_parser.add_argument("--nip", required=True, metavar="NIP", help="NIP nabywcy, np. 1111111111")

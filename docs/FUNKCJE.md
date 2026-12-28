@@ -149,7 +149,7 @@ strona Faktury sprzedaży albo lista planów. Odmowy przed numerem (rachunek wł
 art. 9a, otwarta próba KSeF) nie zużywają numeru, a ta sama logika działa w CLI, oknie i na stronie.
 Stany, daty i odmowy: `src/eliczydlo/faktury/README.md`, sekcja „Plany faktur (kartoteka)”.
 
-Propozycja faktury dla stałego klienta (`faktury propozycja --nip NIP`): program bierze pozycje, termin płatności i adres sprzedawcy z jego ostatniej wystawionej faktury FV, a niczego nie zapisuje. Znaczniki JST, GV, GTU i TP z tej faktury są tylko wypisane do potwierdzenia, bo formularz ich nie zaznacza: odpowiedź podaje się w nowym formularzu od nowa. Przy walucie innej niż PLN i przy sprzedaży OSS propozycja nie niesie pozycji.
+Propozycja faktury dla stałego klienta (`faktury propozycja --nip NIP`): program bierze pozycje, termin płatności i adres sprzedawcy z jego ostatniej wystawionej faktury FV, a niczego nie zapisuje. Znaczniki JST, GV, GTU, TP i znaczniki usług z tej faktury są tylko wypisane do potwierdzenia, bo formularz ich nie zaznacza: odpowiedź podaje się w nowym formularzu od nowa. Przy walucie innej niż PLN i przy sprzedaży OSS propozycja nie niesie pozycji.
 
 ## Czego program nie robi
 

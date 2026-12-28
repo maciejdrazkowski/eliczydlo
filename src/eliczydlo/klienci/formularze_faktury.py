@@ -38,7 +38,13 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from eliczydlo.bledy import BladFormularzaFakturyError, KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import (
+    BladFormularzaFakturyError,
+    BladProgramuError,
+    KonfiguracjaError,
+    NieprawidloweDaneError,
+    PodatkiError,
+)
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
@@ -48,8 +54,8 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.faktury.model import (
     DaneFaktury,
     KursNbp,
-    dzien_kursu_pit,
-    dzien_kursu_vat,
+    dzien_powstania_kursu_pit,
+    dzien_powstania_kursu_vat,
     podsumuj_pozycje,
     ROLA_PODMIOT3_GV,
     ROLA_PODMIOT3_JST,
@@ -957,7 +963,7 @@ def policz_podsumowanie(
     kurs = None if dane_waluty is None else dane_waluty.kurs
     sumy = podsumuj_pozycje(
         pozycje_faktury,
-        date.fromisoformat(str(pola["data_sprzedazy"])),
+        dane_podgladu.data_sprzedazy,
         nabywca_podatnik=dane_podgladu.nabywca.czy_podatnik,
         kurs=None if kurs is None else kurs.kurs,
     )
@@ -986,37 +992,38 @@ def stan_formularza(
     nabywca_nip: str,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
-    dzisiaj: date,
 ) -> StanFormularza:
     """Stan formularza faktury: odmowy przy polach, sumy i ostrzeżenia tak, jak dałby je zapis.
 
-    Termin płatności idzie z pola `termin_platnosci` (napis RRRR-MM-DD, pusty znaczy brak terminu).
-    Zapis bez odpowiedzi JST albo GV odmawia, więc stan pokazuje to jako błąd, a sumy zostają `None`."""
+    Termin płatności idzie z pola `termin_platnosci` (napis RRRR-MM-DD, pusty znaczy brak terminu). Zapis bez
+    odpowiedzi JST albo GV odmawia, więc stan pokazuje to jako błąd, a sumy zostają `None`. Odmowa domenowa
+    i błąd wartości wracają jako wpis w `bledy`, a nie jako wyjątek: formularz pokazuje je przy polu."""
     widoczne = _widoczne(pola)
+    pola_bez_terminu = {k: v for k, v in pola.items() if k != "termin_platnosci"}
     try:
+        termin = data_terminu(str(pola.get("termin_platnosci") or ""))
         zbuduj_dane, pozycje_faktury = przygotuj_dane_z_formularza(
             cfg,
             nabywca_nip=nabywca_nip,
-            pola=pola,
+            pola=pola_bez_terminu,
             pozycje=pozycje,
-            termin=data_terminu(str(pola.get("termin_platnosci") or "")),
+            termin=termin,
         )
         podsumowanie = policz_podsumowanie(
             cfg,
             conn,
             nabywca_nip=nabywca_nip,
-            pola=pola,
+            pola=pola_bez_terminu,
             zbuduj_dane=zbuduj_dane,
             pozycje_faktury=pozycje_faktury,
         )
-    except BladFormularzaFakturyError as blad:
-        pole = blad.pole if blad.pozycja is None else f"{blad.pole} (pozycja {blad.pozycja})"
+    except (BladProgramuError, ValueError) as blad:
         return StanFormularza(
             widoczne=widoczne,
-            bledy=((pole, blad.komunikat),),
+            bledy=(_odmowa(blad),),
             sumy=None,
             mpp_tekst=None,
-            blok_9a=None,
+            blok_9a=ostrzezenie_9a(cfg, nabywca_nip),
             ostrzezenie_oss=None,
             potrzebny_kurs=_potrzebny_kurs(pola, pozycje),
         )
@@ -1035,44 +1042,57 @@ def stan_formularza(
     )
 
 
+def _odmowa(blad: Exception) -> tuple[str, str]:
+    """Pole i komunikat odmowy dla formularza. Odmowa bez pola nazwanego przez program wskazuje „faktura”."""
+    if isinstance(blad, BladFormularzaFakturyError):
+        pole = blad.pole if blad.pozycja is None else f"{blad.pole} (pozycja {blad.pozycja})"
+        return pole, blad.komunikat
+    return "faktura", str(blad)
+
+
 def _widoczne(pola: dict[str, Any]) -> tuple[str, ...]:
     """Pola zależne od trybu VAT i usług. Zwolniony pokazuje podstawę zwolnienia, a nie stawkę pozycji.
-    Termin płatności i okres są tylko przy usługach, które ich wymagają (art. 19a ust. 5 pkt 4, ust. 3 i 4)."""
+    Termin płatności jest widoczny zawsze. Okres idzie tylko przy usługach z art. 19a ust. 5 pkt 4 albo ust. 3 i 4,
+    a nie przy usłudze okresowej z art. 14 ust. 1e PIT, która okresu nie przyjmuje."""
     widoczne: list[str] = ["zwolnienie_sme_kraj"] if pola.get("tryb_vat") == "zwolniony_113" else ["stawka_vat"]
-    if pola.get("usluga_art19a_5pkt4") is True:
-        widoczne.append("termin_platnosci")
-    if pola.get("usluga_art19a_ust3_4") is True or pola.get("usluga_okresowa") is True:
+    widoczne.append("termin_platnosci")
+    if pola.get("usluga_art19a_5pkt4") is True or pola.get("usluga_art19a_ust3_4") is True:
         widoczne.extend(("okres_od", "okres_do"))
     return tuple(widoczne)
 
 
 def _potrzebny_kurs(pola: dict[str, Any], pozycje: list[dict[str, Any]]) -> tuple[str, str] | None:
-    """Kurs NBP, którego brakuje przy walucie obcej: rodzaj i dzień tabeli, z której musi pochodzić.
-    Przy PLN, przy brakujących datach albo przy kompletnych kursach nie ma czego pytać."""
+    """Kurs NBP, którego brakuje przy walucie obcej: rodzaj i dzień powstania kursu, który przyjmuje
+    `kurs_nbp_pobierz`. Ten dzień nie jest dniem tabeli: pobieranie cofa się o dzień roboczy samo.
+    Przy PLN, przy niepełnych danych i przy usłudze z art. 19a ust. 5 pkt 4 bez terminu nie ma czego pytać."""
     if str(pola.get("waluta") or "PLN").strip().upper() == "PLN":
         return None
     try:
-        data_sprzedazy = date.fromisoformat(str(pola["data_sprzedazy"]))
         data_wystawienia = date.fromisoformat(str(pola["data_wystawienia"]))
-    except (KeyError, ValueError):
-        return None
-    try:
+        sprzedaz_tekst = str(pola.get("data_sprzedazy") or "").strip()
+        data_sprzedazy = date.fromisoformat(sprzedaz_tekst) if sprzedaz_tekst else data_wystawienia
         termin = data_terminu(str(pola.get("termin_platnosci") or ""))
-    except BladFormularzaFakturyError:
-        termin = None
+    except (KeyError, ValueError, BladFormularzaFakturyError):
+        return None
+    art19a_5pkt4 = pola.get("usluga_art19a_5pkt4") is True
+    if art19a_5pkt4 and termin is None:
+        # Dzień powstania obowiązku zależy od terminu płatności, którego nie ma, więc nie ma czego podać.
+        return None
     if not (pola.get("kurs_vat") and pola.get("tabela_vat") and pola.get("data_publikacji_vat")):
         wdt = any(str(p.get("stawka_vat", "")).endswith("WDT") for p in pozycje)
-        dzien = dzien_kursu_vat(
+        dzien = dzien_powstania_kursu_vat(
             data_sprzedazy,
             data_wystawienia,
             usluga_budowlana=pola.get("usluga_budowlana") is True,
             nabywca_rodzaj_id=str(pola.get("nabywca_rodzaj_id") or ""),
             wdt=wdt,
-            usluga_art19a_5pkt4=pola.get("usluga_art19a_5pkt4") is True,
+            usluga_art19a_5pkt4=art19a_5pkt4,
             termin_platnosci=termin,
         )
         return ("VAT", dzien.isoformat())
     if not (pola.get("kurs_pit") and pola.get("tabela_pit") and pola.get("data_publikacji_pit")):
-        dzien = dzien_kursu_pit(data_sprzedazy, data_wystawienia, okresowa=pola.get("usluga_okresowa") is True)
+        dzien = dzien_powstania_kursu_pit(
+            data_sprzedazy, data_wystawienia, okresowa=pola.get("usluga_okresowa") is True
+        )
         return ("PIT", dzien.isoformat())
     return None

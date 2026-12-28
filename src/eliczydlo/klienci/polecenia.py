@@ -2230,7 +2230,7 @@ def pobierz_propozycje_faktury(
 ) -> uslugi_formularz.PropozycjaFaktury | None:
     """Propozycja faktury dla nabywcy z jego ostatniej faktury (`faktury propozycja`, okno i strona).
     Czyta XML tej faktury pod ścieżką serwera. `None`, gdy nabywca nie ma wystawionej faktury."""
-    return uslugi_formularz.propozycja_dla_nabywcy(cfg, conn, nip, dzien)
+    return uslugi_formularz.propozycja_dla_nabywcy(conn, nip, dzien)
 
 
 def pobierz_stan_formularza_faktury(
@@ -2241,13 +2241,10 @@ def pobierz_stan_formularza_faktury(
     nabywca_nip: str,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
-    dzisiaj: date,
 ) -> formularze_faktury.StanFormularza:
     """Stan formularza faktury przed zapisem (okno i strona): odmowy, sumy i ostrzeżenia z tej samej
     funkcji co podgląd przed wysyłką."""
-    return formularze_faktury.stan_formularza(
-        cfg, conn, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, dzisiaj=dzisiaj
-    )
+    return formularze_faktury.stan_formularza(cfg, conn, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje)
 
 
 def _znacznik_planu(

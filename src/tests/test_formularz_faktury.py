@@ -40,8 +40,8 @@ POZYCJA_SERWIS = [
 
 
 def _nip(i: int) -> str:
-    """Fikcyjny NIP nabywcy, dziesięć cyfr."""
-    return f"2000000{i:03d}"
+    """Fikcyjny NIP nabywcy, dziesięć cyfr. Drugi znak to 1, więc przechodzi wzorzec XSD `[1-9]((\\d[1-9])|([1-9]\\d))\\d{7}`."""
+    return f"11{i:08d}"
 
 
 def _fv(cfg, conn, *, nip=NIP_NABYWCY, dzien=date(2026, 8, 25), nazwa="Serwis Testowy",

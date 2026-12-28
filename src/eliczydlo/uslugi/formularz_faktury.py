@@ -9,13 +9,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING
-
-from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.odtworz import odtworz_z_bazy
-
-if TYPE_CHECKING:
-    from eliczydlo.core.config import Konfiguracja
 
 #: Statusy faktury, które wyszły z programu albo czekają na dosłanie do KSeF (tak jak w numeracji sprzedaży).
 _STATUSY_WYSTAWIONE = ("wyslana", "przyjeta", "offline")
@@ -43,6 +37,8 @@ class PozycjaPropozycji:
     cena_netto: str
     stawka_vat: str
     zalacznik_15: bool
+    #: Rodzaj z załącznika 15 tak jak w formularzu: „towar”, „usluga” albo „” (pozycja spoza załącznika).
+    towar_zal15: str
 
 
 @dataclass(frozen=True)
@@ -58,17 +54,21 @@ class PropozycjaFaktury:
     dni_terminu: int | None
     #: Pusta krotka, gdy waluta inna niż PLN albo faktura w OSS: taką fakturę wpisuje się od nowa.
     pozycje: tuple[PozycjaPropozycji, ...]
-    #: `(znacznik, odpowiedź)` dla GTU, TP, JST i GV z faktury źródłowej. Formularz ich nie zaznacza.
+    #: `(znacznik, odpowiedź)` dla GTU, TP, JST, GV i znaczników usług z faktury źródłowej. Formularz ich nie zaznacza.
     do_potwierdzenia: tuple[tuple[str, str], ...]
     #: Skąd pochodzi propozycja, np. „jak w FV/2026/3 z 25.08.2026”.
     zrodlo_tekst: str
+    #: Czy faktura źródłowa ma korektę: pozycje i kwoty mogą być wtedy sprzed korekty.
+    ma_korekte: bool
 
 
 def stali_klienci(conn: sqlite3.Connection, *, szukaj: str = "") -> tuple[StalyKlient, ...]:
     """Nabywcy z wystawionymi fakturami FV, najnowsza pierwsza, co najwyżej 20. Jeden wiersz na NIP:
     ostatnia faktura tego nabywcy. `szukaj` dopasowuje się do NIP-u albo nazwy."""
+    # Nabywca bez NIP (`brak_id`) ma pusty NIP i nie jest stałym klientem: wszyscy tacy łączyliby się w jeden wiersz.
     warunki = [
         "seria = 'FV'",
+        "nabywca_nip <> ''",
         f"status IN ({', '.join('?' * len(_STATUSY_WYSTAWIONE))})",
         "data_wystawienia IS NOT NULL",
     ]
@@ -94,13 +94,14 @@ def stali_klienci(conn: sqlite3.Connection, *, szukaj: str = "") -> tuple[StalyK
     return tuple(wynik)
 
 
-def propozycja_dla_nabywcy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, nip: str, dzien: date
-) -> PropozycjaFaktury | None:
-    """Propozycja z ostatniej wystawionej faktury FV tego nabywcy. `None`, gdy nabywca nie ma takiej faktury.
+def propozycja_dla_nabywcy(conn: sqlite3.Connection, nip: str, dzien: date) -> PropozycjaFaktury | None:
+    """Propozycja z ostatniej wystawionej faktury FV tego nabywcy. `None`, gdy nabywca nie ma takiej faktury
+    albo nabywca nie ma NIP (konsument `brak_id`, bo wtedy nie ma czego łączyć z poprzednią fakturą).
 
     Pozycje, termin i adres sprzedawcy biorą się z XML tej faktury (`odtworz_z_bazy`). Brak terminu w niej
     daje `dni_terminu` równe `None`, a nie dzisiejszą datę."""
+    if not nip:
+        return None
     wiersz = conn.execute(
         "SELECT id, numer, data_wystawienia, gtu, tp FROM faktura_sprzedazy "
         f"WHERE nabywca_nip = ? AND seria = 'FV' AND status IN ({', '.join('?' * len(_STATUSY_WYSTAWIONE))}) "
@@ -111,22 +112,31 @@ def propozycja_dla_nabywcy(
         return None
     faktura_id, numer, data_wystawienia, gtu, tp = wiersz[0], wiersz[1], wiersz[2], wiersz[3], wiersz[4]
     dane = odtworz_z_bazy(conn, faktura_id)
+    korekta = conn.execute(
+        f"SELECT 1 FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? AND status IN ({', '.join('?' * len(_STATUSY_WYSTAWIONE))}) LIMIT 1",
+        (faktura_id, *_STATUSY_WYSTAWIONE),
+    ).fetchone()
 
     pozycje: tuple[PozycjaPropozycji, ...] = ()
     if dane.waluta == "PLN" and not any(p.oss is not None for p in dane.pozycje):
+        # Liczby w zapisie formularza: przecinek, pełna precyzja (cena 0,1234 nie może wrócić jako 0,12).
         pozycje = tuple(
             PozycjaPropozycji(
                 nazwa=p.nazwa,
-                ilosc=format(p.ilosc.normalize(), "f"),
+                ilosc=format(p.ilosc.normalize(), "f").replace(".", ","),
                 jm=p.jm,
-                cena_netto=formatuj_kwote(p.cena_netto),
+                cena_netto=format(p.cena_netto, "f").replace(".", ","),
                 stawka_vat=p.stawka_vat,
                 zalacznik_15=p.zalacznik_15,
+                towar_zal15="" if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
             )
             for p in dane.pozycje
         )
 
     kody_gtu = sorted(kod for kod in (gtu or "").split(",") if kod)
+    zrodlo = f"jak w {numer} z {date.fromisoformat(str(data_wystawienia)):%d.%m.%Y}"
+    if korekta is not None:
+        zrodlo += ", ma korektę: pozycje mogą być sprzed korekty"
     return PropozycjaFaktury(
         nabywca_nip=nip,
         data_sprzedazy=dzien,
@@ -138,18 +148,26 @@ def propozycja_dla_nabywcy(
         pozycje=pozycje,
         do_potwierdzenia=(
             ("GTU", ", ".join(kody_gtu) if kody_gtu else "brak"),
-            ("TP", "tak" if tp else "nie"),
+            ("TP", _tak_nie(tp)),
             ("JST", _odpowiedz(dane.jst)),
             ("GV", _odpowiedz(dane.gv)),
+            ("art. 19a ust. 5 pkt 4", _tak_nie(dane.usluga_art19a_5pkt4)),
+            ("art. 19a ust. 3 i 4", _tak_nie(dane.usluga_art19a_ust3_4)),
+            ("okresowa", _tak_nie(dane.usluga_okresowa)),
         ),
-        zrodlo_tekst=f"jak w {numer} z {date.fromisoformat(str(data_wystawienia)):%d.%m.%Y}",
+        zrodlo_tekst=zrodlo,
+        ma_korekte=korekta is not None,
     )
+
+
+def _tak_nie(wartosc: bool | int | None) -> str:
+    return "tak" if wartosc else "nie"
 
 
 def _odpowiedz(znacznik: bool | None) -> str:
     if znacznik is None:
         return "brak odpowiedzi"
-    return "tak" if znacznik else "nie"
+    return _tak_nie(znacznik)
 
 
 def opis_propozycji(propozycja: PropozycjaFaktury) -> str:
@@ -158,7 +176,7 @@ def opis_propozycji(propozycja: PropozycjaFaktury) -> str:
     if propozycja.pozycje:
         linie.extend(
             f"  {p.nazwa}: {p.ilosc} {p.jm} po {p.cena_netto} netto, VAT {p.stawka_vat}"
-            + (" (załącznik 15)" if p.zalacznik_15 else "")
+            + (f" (załącznik 15, {p.towar_zal15 or 'rodzaj nieustalony'})" if p.zalacznik_15 else "")
             for p in propozycja.pozycje
         )
     else:
@@ -169,7 +187,7 @@ def opis_propozycji(propozycja: PropozycjaFaktury) -> str:
         linie.append(f"  Termin płatności: {propozycja.dni_terminu} dni od wystawienia.")
     linie.append(f"  Miejsce wystawienia: {propozycja.miejsce_wystawienia}.")
     linie.append(f"  Sprzedawca: {propozycja.sprzedawca_adres_l1}, {propozycja.sprzedawca_adres_l2}.")
-    linie.append(f"  Usługa budowlana: {'tak' if propozycja.usluga_budowlana else 'nie'}.")
+    linie.append(f"  Usługa budowlana: {_tak_nie(propozycja.usluga_budowlana)}.")
     linie.append("  Do potwierdzenia, nie wpisano do formularza:")
     linie.extend(f"    {znacznik}: {odpowiedz}" for znacznik, odpowiedz in propozycja.do_potwierdzenia)
     return "\n".join(linie)
