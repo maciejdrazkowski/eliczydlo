@@ -187,16 +187,6 @@ def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_bez_zpa(klient, csrf_s
     assert "ZPA (zgłoszenie płatnika spółki)" not in odp.text
 
 
-def test_lista_przyczyn_wyrejestrowania_pokazuje_znaczenie_kodu(klient, csrf_sesji):
-    """Kod 500 to zgon, a 100 to ustanie tytułu: opcja niesie znaczenie, żeby nikt nie wysłał zgonu zamiast
-    ustania tytułu. Przed poprawką opcja miała tylko numer („kod 500”), więc te napisy nie istniały."""
-    odp = klient.get(URL)
-
-    assert odp.status_code == 200
-    assert '<option value="500">kod 500: zgon</option>' in odp.text
-    assert '<option value="100">kod 100: ustanie tytułu</option>' in odp.text
-
-
 def test_podatki_nie_maja_juz_formularza_zgloszen(klient, csrf_sesji):
     """Jedna droga do zgłoszenia ZUS: ekran Podatki nie pokazuje formularza z dawnego adresu."""
     assert 'action="/podatki/zgloszenie-zus"' not in klient.get("/podatki?karta=skladka").text

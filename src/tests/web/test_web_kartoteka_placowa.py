@@ -1430,3 +1430,13 @@ def test_korekta_zlecenia_nowa_kwota_zapisuje_sie(klient, konto, csrf_sesji, ust
     odp = _skoryguj_zlecenie(klient, csrf_sesji, umowa_id, TOKEN + "nowa", naleznosc_umowy="150,00")
     assert "Skorygowano umowę" in odp.text, odp.text
     assert wiersze(ustawienia, _NALEZNOSC_W_BAZIE) == [(150.0, 0)]
+
+
+def test_lista_przyczyn_wyrejestrowania_pokazuje_znaczenie_kodu(klient, csrf_sesji):
+    """Kod 500 to zgon, a 100 to ustanie tytułu: opcja niesie znaczenie, żeby nikt nie wysłał zgonu zamiast
+    ustania tytułu. Przed poprawką opcja miała tylko numer („kod 500”), więc te napisy nie istniały."""
+    odp = klient.get("/kartoteka-placowa")
+
+    assert odp.status_code == 200
+    assert '<option value="500">kod 500: zgon</option>' in odp.text
+    assert '<option value="100">kod 100: ustanie tytułu</option>' in odp.text
