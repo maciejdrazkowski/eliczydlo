@@ -678,6 +678,33 @@
       <button type="submit">Cofnij rozdział zakupu</button>
     </form>
     <div id="wynik-cofniecia-rozdzialu-zakupu" aria-live="polite"></div>
+    <h3>Rozstrzygnięcie zapłaty poza MPP</h3>
+    <p>Zdejmuje kartę zapłaty poza MPP: <strong>koszt skorygowany</strong> dotyczy tej płatności, a <strong>dostawca rozliczył VAT</strong> zdejmuje sankcję za całą fakturę. Znacznik MPP się nie zmienia, a data to dzień, który podajesz.</p>
+    <form method="post" action="/bank/mpp-rozstrzygnij" hx-post="/bank/mpp-rozstrzygnij" hx-target="#wynik-mpp-rozstrzygnij">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_mpp_rozstrzygnij }}">
+      <div class="pole">
+        <label for="mpp-rozstrzygnij-pozycja">Id zapłaty z wyciągu</label>
+        <input type="number" id="mpp-rozstrzygnij-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <div class="pole">
+        <label for="mpp-rozstrzygnij-faktura">Id faktury zakupu</label>
+        <input type="number" id="mpp-rozstrzygnij-faktura" name="faktura_id" min="1" required>
+      </div>
+      <div class="pole">
+        <label for="mpp-rozstrzygnij-rodzaj">Rodzaj</label>
+        <select id="mpp-rozstrzygnij-rodzaj" name="rodzaj" required>
+          <option value="koszt_skorygowany">Koszt skorygowany (ta płatność)</option>
+          <option value="dostawca_rozliczyl_vat">Dostawca rozliczył VAT (cała faktura)</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="mpp-rozstrzygnij-data">Dzień potwierdzenia</label>
+        <input type="date" id="mpp-rozstrzygnij-data" name="data" required>
+      </div>
+      <button type="submit">Zapisz rozstrzygnięcie</button>
+    </form>
+    <div id="wynik-mpp-rozstrzygnij" aria-live="polite"></div>
   </section>
 </div>
 {% endblock %}

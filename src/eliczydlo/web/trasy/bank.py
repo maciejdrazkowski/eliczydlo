@@ -275,6 +275,8 @@ def _strona(
         "token_cofnij_brak": operacje.nowy_token(),
         "token_rozdziel_zakupu": operacje.nowy_token(),
         "token_cofnij_rozdzial_zakupu": operacje.nowy_token(),
+        "token_mpp_rozstrzygnij": operacje.nowy_token(),
+        "token_mpp_cofnij": operacje.nowy_token(),
         "token_rozdziel": operacje.nowy_token(),
         "token_cofnij_przypisanie": operacje.nowy_token(),
         "token_rozlicz": operacje.nowy_token(),
@@ -1353,6 +1355,90 @@ def cofnij_rozdzial_zakupu(
             skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Cofnięcie rozdziału zakupu", wynik, stan)
+
+
+@router.post("/bank/mpp-rozstrzygnij")
+def mpp_rozstrzygnij(
+    request: Request,
+    pozycja_id: str = Form(""),
+    faktura_id: str = Form(""),
+    rodzaj: str = Form(""),
+    data: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zapis rozstrzygnięcia zapłaty poza MPP (jak CLI `bank mpp-rozstrzygnij`): koszt skorygowany albo dostawca
+    rozliczył VAT. Odmowa wraca jako wynik operacji, bez zmiany danych."""
+    from datetime import date
+
+    if not pozycja_id.strip().isdigit() or not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator zapłaty albo faktury.")
+    try:
+        dzien = date.fromisoformat(data.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data w formacie RRRR-MM-DD.") from blad
+    pozycja = int(pozycja_id)
+    faktura = int(faktura_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_rozstrzygniecie_mpp(
+                kon.conn,
+                pozycja,
+                faktura,
+                rodzaj=rodzaj,
+                data=dzien,
+                kontekst=kon.kontekst(f"strona: rozstrzygnięcie zapłaty poza MPP, pozycja #{pozycja}, faktura #{faktura}"),
+            )
+            return _wynik_zapisu(
+                f"Zapłata #{pozycja} za fakturę #{faktura}: zapisano rozstrzygnięcie „{rodzaj}”.", []
+            )
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_mpp_rozstrzygnij:{pozycja}:{faktura}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return _odpowiedz_akcji(request, "Rozstrzygnięcie zapłaty poza MPP", wynik, stan)
+
+
+@router.post("/bank/mpp-cofnij")
+def mpp_cofnij(
+    request: Request,
+    pozycja_id: str = Form(""),
+    faktura_id: str = Form(""),
+    rodzaj: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie rozstrzygnięcia zapłaty poza MPP (jak CLI `bank mpp-cofnij`): karta wraca. Odmowa (brak takiego
+    rozstrzygnięcia) wraca jako wynik operacji."""
+    if not pozycja_id.strip().isdigit() or not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator zapłaty albo faktury.")
+    pozycja = int(pozycja_id)
+    faktura = int(faktura_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_rozstrzygniecie_mpp(
+                kon.conn,
+                pozycja,
+                faktura,
+                rodzaj=rodzaj,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozstrzygnięcia zapłaty poza MPP, pozycja #{pozycja}"),
+            )
+            return _wynik_zapisu(f"Zapłata #{pozycja} za fakturę #{faktura}: cofnięto rozstrzygnięcie „{rodzaj}”.", [])
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_mpp_cofnij:{pozycja}:{faktura}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return _odpowiedz_akcji(request, "Cofnięcie rozstrzygnięcia zapłaty poza MPP", wynik, stan)
 
 
 @router.post("/bank/cofnij-brak")

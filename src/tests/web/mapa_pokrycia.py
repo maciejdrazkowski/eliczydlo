@@ -263,6 +263,8 @@ MAPA: dict[str, Wpis] = {
     "rozdziel_zaplate_zakupu": Wpis("bank", "3"),
     "cofnij_rozdzial_zakupu": Wpis("bank", "3"),
     "cofnij_brak_dopasowania": Wpis("bank", "3"),
+    "zapisz_rozstrzygniecie_mpp": Wpis("bank", "3"),
+    "cofnij_rozstrzygniecie_mpp": Wpis("bank", "3"),
     "ustaw_date_zlecenia": Wpis("bank", "3"),
     # Znacznik MPP i uzupełnienie różnicy kursowej: okno, strona i CLI wołają te same usługi.
     "ustaw_znacznik_mpp": Wpis("bank", "3"),

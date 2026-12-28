@@ -1833,6 +1833,78 @@ def test_cofniecie_rozdzialu_zakupu_na_stronie_zdejmuje_przydzialy(klient, csrf_
     ).fetchone()[0] == 0
 
 
+@pokrywa_mutacje("zapisz_rozstrzygniecie_mpp")
+def test_rozstrzygniecie_mpp_na_stronie_zapisuje_wpis_i_nie_rusza_znacznika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: zapłata 24 600,00 zł poza MPP za fakturę 24 600,00 zł brutto (znacznik 0), potem formularz
+    „Rozstrzygnięcie zapłaty poza MPP” z rodzajem koszt skorygowany. Skutek w bazie: jeden wiersz rozstrzygnięcia
+    z datą z formularza, a znacznik `zaplata_mpp` dalej 0."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura = _zakup(baza_ksiegowa, nr_ksef="KSEF-MPP-S", numer="FZ/MPP-S", nip=NIP_A, brutto="24600.00", vat="4600.00")
+    pozycja = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew za fakturę")
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = 0 WHERE id = ?",
+        (faktura, pozycja),
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/bank/mpp-rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja),
+            "faktura_id": str(faktura),
+            "rodzaj": "koszt_skorygowany",
+            "data": "2027-01-10",
+            "token_operacji": TOKEN + "m",
+        },
+    )
+
+    assert odp.status_code == 200 and "zapisano rozstrzygnięcie" in odp.text
+    assert baza_ksiegowa.execute("SELECT rodzaj, data FROM mpp_rozstrzygniecie").fetchall() == [
+        ("koszt_skorygowany", "2027-01-10")
+    ]
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == 0
+
+
+@pokrywa_mutacje("cofnij_rozstrzygniecie_mpp")
+def test_cofniecie_rozstrzygniecia_mpp_na_stronie_zdejmuje_wpis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: rozstrzygnięcie zapisane tak jak w teście wyżej, potem cofnięcie z tym samym rodzajem. Skutek: zero
+    wierszy, a odpowiedź mówi, że cofnięto."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura = _zakup(baza_ksiegowa, nr_ksef="KSEF-MPP-C", numer="FZ/MPP-C", nip=NIP_A, brutto="24600.00", vat="4600.00")
+    pozycja = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew za fakturę")
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = 0 WHERE id = ?",
+        (faktura, pozycja),
+    )
+    baza_ksiegowa.commit()
+    klient.post(
+        "/bank/mpp-rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja),
+            "faktura_id": str(faktura),
+            "rodzaj": "koszt_skorygowany",
+            "data": "2027-01-10",
+            "token_operacji": TOKEN + "m",
+        },
+    )
+
+    odp = klient.post(
+        "/bank/mpp-cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja),
+            "faktura_id": str(faktura),
+            "rodzaj": "koszt_skorygowany",
+            "token_operacji": TOKEN + "u",
+        },
+    )
+
+    assert odp.status_code == 200 and "cofnięto rozstrzygnięcie" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM mpp_rozstrzygniecie").fetchone()[0] == 0
+
+
 @pokrywa_mutacje("cofnij_brak_dopasowania")
 def test_cofniecie_brak_dopasowania_na_stronie_zdejmuje_wpis_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona: wpłata 1 230,00 zł płacąca FV/2026/1 oznaczona „brak dopasowania” (omyłkowo), potem cofnięcie z sekcji
