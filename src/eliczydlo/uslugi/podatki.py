@@ -3620,6 +3620,8 @@ def usun_okres_ubezpieczenia(
                 "obowiazuje_od": przed.obowiazuje_od.isoformat(),
                 "obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None,
                 "zakres_skladek": list(przed.zakres_skladek),
+                "podstawa_deklarowana": str(przed.podstawa_deklarowana) if przed.podstawa_deklarowana is not None else None,
+                "podstawa_zdrowotnej": przed.podstawa_zdrowotnej,
             },
             dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
         )
