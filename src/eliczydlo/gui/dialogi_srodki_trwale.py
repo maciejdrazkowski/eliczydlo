@@ -822,9 +822,11 @@ class WyposazenieDialog(QDialog):
         self._pozycje = tuple(pozycje)
         self._tabela.setRowCount(len(self._pozycje))
         for wiersz, pozycja in enumerate(self._pozycje):
+            # Pierwsza kolumna to `id`, po którym usługa likwiduje pozycję. Zlikwidowana pozycja ma dopisek w nazwie.
+            nazwa = f"{pozycja.nazwa} (zlikwidowana)" if pozycja.data_likwidacji else pozycja.nazwa
             wartosci = (
-                str(pozycja.lp),
-                pozycja.nazwa,
+                str(pozycja.id),
+                nazwa,
                 pozycja.data_nabycia,
                 pozycja.data_przyjecia,
                 pozycja.numer_dowodu_zakupu,
