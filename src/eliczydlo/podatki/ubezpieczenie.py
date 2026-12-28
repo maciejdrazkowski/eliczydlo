@@ -235,6 +235,12 @@ def zapisz_ubezpieczonego(
             kod="podatki.ubezpieczony",
         )
     with transakcja(conn):
+        # Nowa osoba nie ma jeszcze wiersza, więc porównanie idzie bez `id`. Zdublowany PESEL zostaje odmową
+        # z `_komunikat_zdublowanego_pesel`, a tu sprawdzamy tylko, czy drugi aktywny właściciel nie wejdzie.
+        if rola == "wlasciciel" and conn.execute(
+            "SELECT 1 FROM ubezpieczony WHERE pesel = ?", (pesel_oczyszczony,)
+        ).fetchone() is None:
+            _wymagaj_braku_innego_wlasciciela(conn, None)
         try:
             kursor = conn.execute(
                 "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) "
@@ -549,6 +555,23 @@ def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int, dzis: da
     return przed
 
 
+def _wymagaj_braku_innego_wlasciciela(conn: sqlite3.Connection, poza_id: int | None) -> None:
+    """Odmowa, gdy inna aktywna osoba ma rolę właściciela. Program nie wybiera między dwoma właścicielami, bo
+    zaliczka, DRA i składki czytają jednego. `poza_id` to osoba liczona przy przywracaniu, a `None` przy nowym wpisie."""
+    sql = "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1"
+    parametry: tuple[int, ...] = ()
+    if poza_id is not None:
+        sql += " AND id <> ?"
+        parametry = (poza_id,)
+    inny = conn.execute(sql + " ORDER BY id LIMIT 1", parametry).fetchone()
+    if inny is not None:
+        raise NieprawidloweDaneError(
+            f"Kartoteka ma już aktywnego właściciela nr {inny[0]}. Program nie wybiera między dwoma "
+            "właścicielami: najpierw dezaktywuj tamtego.",
+            kod="podatki.ubezpieczony_wlasciciel_dwoch",
+        )
+
+
 def przywroc_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> Ubezpieczony:
     """Ustawia `aktywny = 1` osobie dezaktywowanej i zwraca ją sprzed zmiany. Okresy, umowy i rozliczenia zostają,
     więc przywrócenie niczego nie przelicza. Odmawia, gdy osoba jest już aktywna, a dla właściciela także wtedy,
@@ -564,16 +587,7 @@ def przywroc_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> Ubezpie
             kod="podatki.ubezpieczony_aktywny",
         )
     if przed.rola == "wlasciciel":
-        inny = conn.execute(
-            "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1 AND id <> ? ORDER BY id LIMIT 1",
-            (ubezpieczony_id,),
-        ).fetchone()
-        if inny is not None:
-            raise NieprawidloweDaneError(
-                f"Kartoteka ma już aktywnego właściciela nr {inny[0]}. Program nie wybiera między dwoma "
-                "właścicielami: najpierw dezaktywuj tamtego.",
-                kod="podatki.ubezpieczony_wlasciciel_dwoch",
-            )
+        _wymagaj_braku_innego_wlasciciela(conn, ubezpieczony_id)
     with transakcja(conn):
         conn.execute("UPDATE ubezpieczony SET aktywny = 1 WHERE id = ?", (ubezpieczony_id,))
     return przed
