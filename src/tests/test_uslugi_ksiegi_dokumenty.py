@@ -3876,6 +3876,7 @@ def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
             termin=_TERMIN,
         )
     assert blad.value.kod == "ksiegi.korekta_bez_storna_w_torze"
+    assert "faktury dokoncz-ksiegowanie" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
@@ -5180,3 +5181,117 @@ def test_zadekretuj_zakup_bez_numeru_dokumentu_odmawia_przed_zapisem(
     assert blad.value.kod == "ksiegi.dokument_bez_numeru"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------------
+# Korekta zakupu w walucie obcej: kurs faktury pierwotnej (art. 31b ust. 1 ustawy o VAT)
+# ---------------------------------------------------------------------
+
+_NR_KSEF_FZ_EUR = "KSEF-FZ-EUR"
+_NR_KSEF_KOR_EUR = "KSEF-KOR-EUR"
+
+
+def _xml_korekty_zakupu_kor(conn: sqlite3.Connection, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """XML korekty FA(3) z `RodzajFaktury` KOR i numerem KSeF korygowanej: tyle, ile czyta `korygowane_zakupu_z_xml`."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"{nazwa}.xml"
+    sciezka.write_text(
+        f'<Faktura xmlns="{_NS["f"]}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _wstaw_korekte_walutowa(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    numer: str,
+    netto: str,
+    vat: str,
+    brutto: str,
+    data: str,
+    korygowana: str,
+    kurs_nbp: str,
+    tabela_nbp: str,
+) -> int:
+    """Korekta KSeF w EUR, wprowadzona jak przez pobranie: rodzaj KOR, XML z numerem oryginału, własny kurs korekty."""
+    faktura_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef=nr_ksef, numer=numer, waluta="EUR", netto=netto, vat=vat, brutto=brutto
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ?, data_wystawienia = ?, "
+        "data_przyjecia_ksef = ?, data_nadania_numeru = ?, data_trwalego_zapisu = ?, kurs_nbp = ?, tabela_nbp = ? "
+        "WHERE id = ?",
+        (
+            _xml_korekty_zakupu_kor(conn, nr_ksef, korygowana),
+            data, data, data, data, kurs_nbp, tabela_nbp, faktura_id,
+        ),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _suma_rejestru_zakupu(conn: sqlite3.Connection, kolumna: str) -> Decimal:
+    return sum((Decimal(str(w[0])) for w in conn.execute(f"SELECT {kolumna} FROM rejestr_vat_zakup")), Decimal("0"))
+
+
+def test_korekta_walutowa_idzie_po_kursie_faktury_pierwotnej(
+    spolka: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Faktura 100 EUR netto i 23 EUR VAT z 10.03.2027, kurs 4,3100. Korekta -100 EUR i -23 EUR z 24.03.2027 ma własny
+    kurs 4,5000, którego przy korekcie nie wolno użyć: rozliczenie idzie po kursie faktury pierwotnej.
+    Ręcznie: 100,00 x 4,3100 = 431,00 zł; 23,00 x 4,3100 = 99,13 zł. Korekta: -431,00 zł netto i -99,13 zł VAT.
+    Po obu dekretach konta 402, 222 i 210 mają saldo 0, a sumy K_42 i K_43 w rejestrze są 0,00. Bez poprawki
+    korekta idzie po 4,5000: -450,00 i -103,50, więc na koncie kosztu zostaje -19,00 zł."""
+    cfg, conn = spolka
+    fz = _wstaw_fakture_zakupu(
+        conn, nr_ksef=_NR_KSEF_FZ_EUR, numer="FZ 9/2027", waluta="EUR", netto="100.00", vat="23.00", brutto="123.00"
+    )
+    _zapisz_kurs_faktury(conn, fz, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    _dekret_zakupu_w_eur(cfg, conn, fz)
+    kor = _wstaw_korekte_walutowa(
+        conn, nr_ksef=_NR_KSEF_KOR_EUR, numer="FK 9/2027", netto="-100.00", vat="-23.00", brutto="-123.00",
+        data="2027-03-24", korygowana=_NR_KSEF_FZ_EUR, kurs_nbp="4,5000", tabela_nbp="062/A/NBP/2027",
+    )
+
+    _dekret_zakupu_w_eur(cfg, conn, kor)
+
+    assert _saldo_konta_grosze(conn, "402") == 0
+    assert _saldo_konta_grosze(conn, "222") == 0
+    assert _saldo_konta_grosze(conn, "210") == 0
+    assert _suma_rejestru_zakupu(conn, "k_42") == Decimal("0")
+    assert _suma_rejestru_zakupu(conn, "k_43") == Decimal("0")
+    k_korekty = conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
+    ).fetchone()
+    assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+
+
+def test_korekta_walutowa_bez_oryginalu_w_programie_odmawia_przed_dekretem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Oryginał 100 EUR + 23 EUR jest w programie, ale bez dekretu, więc kursu nie ma skąd wziąć. Korekta -100 EUR
+    i -23 EUR z własnym kursem 4,5000 nie może wejść po tym kursie. Oczekiwane: odmowa `ksiegi.korekta_waluta_bez_oryginalu`,
+    dekret KOR nie powstaje i liczba dekretów się nie zmienia."""
+    cfg, conn = spolka
+    fz = _wstaw_fakture_zakupu(
+        conn, nr_ksef=_NR_KSEF_FZ_EUR, numer="FZ 9/2027", waluta="EUR", netto="100.00", vat="23.00", brutto="123.00"
+    )
+    _zapisz_kurs_faktury(conn, fz, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    kor = _wstaw_korekte_walutowa(
+        conn, nr_ksef=_NR_KSEF_KOR_EUR, numer="FK 9/2027", netto="-100.00", vat="-23.00", brutto="-123.00",
+        data="2027-03-24", korygowana=_NR_KSEF_FZ_EUR, kurs_nbp="4,5000", tabela_nbp="062/A/NBP/2027",
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        _dekret_zakupu_w_eur(cfg, conn, kor)
+
+    assert blad.value.kod == "ksiegi.korekta_waluta_bez_oryginalu"
+    # Komunikat podaje numer faktury pierwotnej, a nie instrukcję dla programisty ("podaj jej numer").
+    assert "zadekretuj fakturę pierwotną FZ 9/2027" in str(blad.value)
+    assert "podaj jej numer" not in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed

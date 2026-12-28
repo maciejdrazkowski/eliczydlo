@@ -1166,7 +1166,8 @@ def _zapisz_rozstrzygniecie(
             raise ValueError(f"Nie ma dokumentu #{identyfikator} w rejestrze.")
 
     with operacja(conn, kontekst), transakcja(conn):
-        kursor = conn.execute(
+        # `RETURNING id` zwraca wiersz także przy UPDATE z konfliktu; `lastrowid` przy nim zostaje z innego INSERT-u.
+        wiersz_id = conn.execute(
             """
             INSERT INTO rozstrzygniecie_duplikatu
                 (dokument_a_id, dokument_b_id, rozstrzygniecie)
@@ -1175,13 +1176,9 @@ def _zapisz_rozstrzygniecie(
             DO UPDATE SET
                 rozstrzygniecie = excluded.rozstrzygniecie,
                 rozstrzygnieto_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            RETURNING id
             """,
             (para[0], para[1], rozstrzygniecie),
-        )
-        wiersz_id = kursor.lastrowid or conn.execute(
-            "SELECT id FROM rozstrzygniecie_duplikatu "
-            "WHERE dokument_a_id = ? AND dokument_b_id = ?",
-            para,
         ).fetchone()[0]
         dziennik.zapisz(
             conn,
