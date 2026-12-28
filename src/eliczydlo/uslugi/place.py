@@ -3007,6 +3007,12 @@ def utworz_liste_plac(
         raise NieprawidloweDaneError(ODMOWA_NIEOBECNOSCI, kod="place.nieobecnosci")
     pierwszy, _ = kartoteka.granice_miesiaca(miesiac_tekst.strip())
     data_wyplaty = _data(data_wyplaty_tekst, "Data wypłaty")
+    if data_wyplaty < pierwszy:
+        raise NieprawidloweDaneError(
+            f"Data wypłaty {data_wyplaty.isoformat()} jest przed miesiącem należności {pierwszy.strftime('%Y-%m')}. "
+            "Lista nie powstaje: sprawdź rok w dacie wypłaty.",
+            kod="place.lista",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = lista_plac.wstaw_liste(
             conn,
