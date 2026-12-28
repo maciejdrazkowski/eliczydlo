@@ -216,3 +216,40 @@ def test_otworz_nie_zmienia_praw_istniejacego_pliku(tmp_path):
     sciezka.chmod(0o600)
     magazyn.otworz(sciezka).close()
     assert stat.S_IMODE(sciezka.stat().st_mode) == 0o600
+
+
+def test_awaria_po_zmianie_hasla_zostawia_stary_skrot(web, monkeypatch):
+    """Awaria zapisu wpisu dziennika po zmianie hasła cofa też UPDATE skrótu: w tabeli zostaje skrót sprzed wywołania."""
+    from eliczydlo.web.auth import konto as auth_konto
+
+    teraz = datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC)
+    auth_konto.zaloz(web, "wlasciciel", "stare-haslo-testowe-1", teraz=teraz)
+    przed = magazyn.konto_po_loginie(web, "wlasciciel")
+    assert przed is not None
+
+    def awaria(*_args, **_kwargs):
+        raise RuntimeError("awaria dziennika")
+
+    monkeypatch.setattr(auth_konto, "_serwis", awaria)
+    with pytest.raises(RuntimeError, match="awaria dziennika"):
+        auth_konto.zmien_haslo(web, "wlasciciel", "nowe-haslo-testowe-2", teraz=teraz)
+    po = magazyn.konto_po_loginie(web, "wlasciciel")
+    assert po is not None and po.haslo_hash == przed.haslo_hash
+
+
+def test_awaria_po_resecie_2fa_zostawia_skladniki(web, monkeypatch):
+    """Awaria przy wydawaniu nowego linku po resecie cofa usunięcie składników drugiego kroku logowania."""
+    from eliczydlo.web.auth import konto as auth_konto
+
+    teraz = datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC)
+    auth_konto.zaloz(web, "wlasciciel", "stare-haslo-testowe-1", teraz=teraz)
+    konto_id = magazyn.konto_po_loginie(web, "wlasciciel").id
+    magazyn.dodaj_drugi_skladnik(web, konto_id, "totp", {"nonce": "n", "szyfrogram": "s"}, teraz=teraz)
+
+    def awaria(*_args, **_kwargs):
+        raise RuntimeError("awaria linku")
+
+    monkeypatch.setattr(auth_konto, "_nowy_link", awaria)
+    with pytest.raises(RuntimeError, match="awaria linku"):
+        auth_konto.resetuj_2fa(web, "wlasciciel", teraz=teraz)
+    assert len(magazyn.drugie_skladniki(web, konto_id)) == 1

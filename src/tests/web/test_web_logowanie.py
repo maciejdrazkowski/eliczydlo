@@ -21,8 +21,10 @@ dopisano `return` (straż wyłączona) → czerwone
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
+import pyotp
 import pytest
 
 from eliczydlo import __main__ as cli
@@ -37,6 +39,7 @@ from tests.web.pomocnicze import (
     podaj_kod,
     zaloguj,
     zaloguj_haslem,
+    zaloz_konto,
 )
 
 
@@ -418,3 +421,33 @@ def test_zawieszona_proba_przez_http_to_blokada_423_i_potem_logowanie(klient, ko
     zegar.przesun(minutes=15)
     assert zaloguj_haslem(klient).status_code == 303
     assert podaj_kod(klient, kod_totp(zegar)).status_code == 303
+
+
+def test_awaria_zapisu_sesji_po_rejestracji_totp_cofa_skladnik_i_kody(klient, web_db, zegar, monkeypatch):
+    """Pierwszy TOTP rejestrowany poprawnym kodem, potem awaria zapisu sesji po rejestracji.
+    Oczekiwane: konto nie ma składnika ani kodów zapasowych, bo cała rejestracja wycofana."""
+    konto = zaloz_konto(web_db, zegar, z_totp=False)
+    strona = klient.get(f"/logowanie/link/{konto.link}")
+    odp = klient.post(
+        f"/logowanie/link/{konto.link}",
+        data={"login": LOGIN, "haslo": HASLO, "csrf": csrf_z_strony(strona.text)},
+    )
+    assert odp.status_code == 303 and odp.headers["location"] == "/logowanie/rejestracja"
+    strona = klient.get("/logowanie/rejestracja")
+    trafienie = re.search(r"Klucz do wpisania ręcznie: <code>([A-Z2-7]+)</code>", strona.text)
+    assert trafienie is not None
+    oryginalna = magazyn.zmien_dane_sesji
+
+    def zapis_po_rejestracji(conn, skrot_tokenu, dane):
+        if "totp" not in dane:
+            raise RuntimeError("awaria zapisu sesji")
+        oryginalna(conn, skrot_tokenu, dane)
+
+    monkeypatch.setattr(magazyn, "zmien_dane_sesji", zapis_po_rejestracji)
+    with pytest.raises(RuntimeError, match="awaria zapisu sesji"):
+        klient.post(
+            "/logowanie/rejestracja/totp",
+            data={"kod": pyotp.TOTP(trafienie.group(1)).at(zegar()), "csrf": csrf_z_strony(strona.text)},
+        )
+    assert magazyn.drugie_skladniki(web_db, konto.id) == []
+    assert magazyn.niezuzyte_kody_zapasowe(web_db, konto.id) == []
