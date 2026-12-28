@@ -705,6 +705,7 @@ class OknoGlowne(QMainWindow):
         self._naglowek.okres_zmieniony.connect(self._zmien_okres)
         self._naglowek.ustaw_okres(self._okres)
         self.kontekst_powloki.podmiot_zmieniony.connect(self._podmiot_zmieniony)
+        self.kontekst_powloki.dane_zapisane.connect(self.odswiez_po_zapisie)
 
         self._pas_stanu = PasStanu()
         self._tekst_srodowiska = _TEKST_PROBNY if stan.ksef_srodowisko == "test" else ""

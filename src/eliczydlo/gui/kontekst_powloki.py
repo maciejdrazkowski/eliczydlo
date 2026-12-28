@@ -135,6 +135,8 @@ class KontekstPowloki(QObject):
     #: Kopia danych z serwera została zastąpiona bez zmiany podmiotu (`WatekZdalny.kopia_odswiezona`).
     #: Ekrany się nie czyszczą; ekran, który ma co czytać z kopii, czyta od nowa (`PowlokaEkranu`).
     kopia_odswiezona = Signal()
+    #: Ekran zapisał dane (wpis, zapis, usunięcie): okno odświeża Pulpit i widoczny ekran.
+    dane_zapisane = Signal()
 
     def __init__(self, entity_id: str, parent: QObject | None = None) -> None:
         super().__init__(parent)
