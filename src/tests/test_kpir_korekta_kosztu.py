@@ -1965,3 +1965,30 @@ def test_zasilanie_korekty_pojazdu_w_walucie_bierze_kurs_oryginalu(conn_uslugi, 
         "SELECT k_40, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
     ).fetchone()
     assert (Decimal(str(k_40)), Decimal(str(k_41))) == (Decimal("-4300.00"), Decimal("-494.50"))
+
+
+def test_korekta_srodka_bez_czynnego_wiersza_oryginalu_zapisuje_kurs_oryginalu(conn_uslugi, cfg, kontekst, tmp_path):
+    """Środek 5 000 EUR netto z flagą środka w KPiR (koszt 0), ale jego wiersz rejestru VAT anulowany, więc oryginał nie
+    ma VAT do zmiany i korekta nie trafia do rejestru. Korekta -1 000 EUR z własnym kursem 4,5000 dostaje kurs oryginału
+    4,3000 i tabelę 173/A/NBP/2026: netto w złotych -4 300,00 zł (1 000 x 4,30), czyli ta sama kwota, którą liczą różnice
+    kursowe. Przed poprawką zostaje -4 500,00 zł i kurs 4,5000."""
+    zakup = _srodek_eur_z_rejestrem(conn_uslugi, cfg, kontekst, nr_ksef="ZAK-SRODEK-R8")
+    conn_uslugi.execute(
+        "UPDATE rejestr_vat_zakup SET anulowany_powod = 'test: brak czynnego wiersza' WHERE faktura_zakupu_id = ?",
+        (zakup,),
+    )
+    conn_uslugi.commit()
+    korekta = _korekta_srodka_eur(
+        conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-R8", netto="-1000.00", vat="-230.00", brutto="-1230.00",
+        oryginal="ZAK-SRODEK-R8",
+    )
+
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale",
+        kontekst=kontekst,
+    )
+
+    netto_pln, kurs, tabela = conn_uslugi.execute(
+        "SELECT netto_pln, kurs_nbp, tabela_nbp FROM faktura_zakupu WHERE id = ?", (korekta,)
+    ).fetchone()
+    assert (Decimal(str(netto_pln)), kurs, tabela) == (Decimal("-4300.00"), "4.3000", "173/A/NBP/2026")
