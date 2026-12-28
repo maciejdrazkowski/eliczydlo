@@ -650,7 +650,7 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
         WierszKontrahenta(
             nip=k.nip,
             nazwa=k.nazwa,
-            adres=k.adres,
+            adres=k.adres or "",
             status_vat=k.status_vat,
             rachunki=tuple(rachunki_wg_nip.get(k.nip, [])),
         )

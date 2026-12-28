@@ -24,8 +24,10 @@ from eliczydlo.core.transakcja import transakcja
 class KontrahentCache:
     nip: str
     nazwa: str | None
-    adres: str
-    data_zapisu: str
+    #: `None`, gdy NIP jest na liście tylko dlatego, że wykaz go sprawdził bez adresu (wiersza cache brak).
+    adres: str | None
+    #: `None` j.w. dla NIP-u widocznego wyłącznie z historii sprawdzeń.
+    data_zapisu: str | None
     #: Status VAT z białej listy na dzień zapisu (`WynikWeryfikacji.status_vat`,
     #: np. "Czynny", "Zwolniony") — kolumna dodana migracją 0012 (
     #:, ekran Kontrahenci). `None` dla wpisów zapisanych PRZED tą
@@ -141,22 +143,28 @@ def status_na_dzien(conn: sqlite3.Connection, nip: str, dzien: date) -> str | No
 
 
 def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
-    """Wszyscy kontrahenci w cache, posortowani po NIP-ie — ekran
-    Kontrahenci GUI. Ten moduł
-    trzyma jeden wiersz na NIP (najnowszy stan, patrz `zapisz`), więc
-    to jest zarazem pełna lista i pełna historia, jaką program ma."""
+    """Wszyscy kontrahenci znani programowi, posortowani po NIP-ie — ekran Kontrahenci GUI i strona.
+    NIP-y z cache (karta) i z historii sprawdzeń (`status_vat_dostawcy_na_dzien`) w jednej liście; NIP z samej
+    historii ma `adres` i `data_zapisu` równe `None`."""
     conn.row_factory = sqlite3.Row
-    # Status i data sprawdzenia biorą się z historii `status_vat_dostawcy_na_dzien`, nie z wiersza cache: ręczny zapis
-    # karty kontrahenta (`zapisz`) nadpisuje `data_zapisu`, a zapytanie wstecz nie może zastąpić świeższego stanu.
+    # Lista to suma NIP-ów z cache i z historii sprawdzeń: sprawdzenie bez adresu zapisuje tylko historię,
+    # a gubienie go z listy oznaczałoby, że człowiek nie zobaczy wyniku, który program już ma.
+    # Status i data pochodzą z najnowszego sprawdzenia; ręczny zapis karty nie zmienia ich.
     wiersze = conn.execute(
         """
-        SELECT k.nip, k.nazwa, k.adres, k.data_zapisu, h.status_vat, h.dzien AS data_statusu
-          FROM kontrahenci_cache AS k
+        WITH nipy AS (
+            SELECT nip FROM kontrahenci_cache
+            UNION
+            SELECT nip FROM status_vat_dostawcy_na_dzien
+        )
+        SELECT n.nip, k.nazwa, k.adres, k.data_zapisu, h.status_vat, h.dzien AS data_statusu
+          FROM nipy AS n
+          LEFT JOIN kontrahenci_cache AS k ON k.nip = n.nip
           LEFT JOIN status_vat_dostawcy_na_dzien AS h ON h.id = (
               SELECT s.id FROM status_vat_dostawcy_na_dzien AS s
-               WHERE s.nip = k.nip
+               WHERE s.nip = n.nip
                ORDER BY s.dzien DESC, s.id DESC LIMIT 1)
-         ORDER BY k.nip
+         ORDER BY n.nip
         """
     ).fetchall()
     return tuple(

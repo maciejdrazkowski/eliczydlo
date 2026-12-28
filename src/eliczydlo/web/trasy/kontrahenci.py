@@ -177,7 +177,7 @@ def kontrahenci(request: Request) -> Response:
                 {
                     "nip": k.nip,
                     "nazwa": k.nazwa or "",
-                    "adres": k.adres,
+                    "adres": k.adres or "",
                     "status_vat": k.status_vat or "(nieznany)",
                     "status_rodzaj": RODZAJE_STATUSU_VAT.get(k.status_vat or "", "neutralny"),
                     "data": data,

@@ -102,7 +102,7 @@ class ModelKontrahenci(QAbstractTableModel):
         mapowanie = (
             wiersz.nip,
             wiersz.nazwa or "",
-            wiersz.adres,
+            wiersz.adres or "",
             wiersz.status_vat or "(nieznany)",
             self._tekst_daty(wiersz),
         )
