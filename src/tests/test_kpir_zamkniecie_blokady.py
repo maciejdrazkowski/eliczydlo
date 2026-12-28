@@ -585,3 +585,38 @@ def test_brama_odmawia_miesiaca_przed_poczatkiem_ksiegi(cfg, conn, kontekst):
 
     assert odmowa.value.kod == "rozliczenie.miesiac_poza_zakresem"
     assert conn.execute("SELECT COUNT(*) FROM zamkniecie_miesiaca").fetchone()[0] == 0
+
+
+def test_otwarcie_miesiaca_ze_zlozonym_jpk_v7m_ostrzega_o_korekcie(cfg, conn, kontekst):
+    """Uwaga 6 z recenzji 361: otwarcie zamkniętego miesiąca otwiera też rejestr VAT tego miesiąca. Gdy JPK_V7M za
+    okres jest złożony, wynik usługi ma zdanie o korekcie, a bez złożenia zdania nie ma. Ręcznie: jeden wpis kosztowy
+    za lipiec, bez odpisu i bez korekty, więc otwarcie nie zmienia kwot, a zmienia tylko zdanie w `ostrzezenia`."""
+    _wpis_w_ksiedze(conn)
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, MIESIAC, kontekst=kontekst)
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, wynik, numer_referencyjny) "
+        "VALUES (?, 'prod', 'token_eus', 'przetworzone', 'NR-V7M-2026-07')",
+        (MIESIAC,),
+    )
+    conn.commit()
+
+    wynik = uslugi_kpir.otworz_miesiac_i_eksportuj(
+        cfg, conn, MIESIAC, powod="spóźniona faktura", kontekst=kontekst
+    )
+
+    assert wynik.pliki
+    assert len(wynik.ostrzezenia) == 1
+    assert "JPK_V7M za 2026-07 jest już złożony" in wynik.ostrzezenia[0]
+    assert "korektę JPK_V7M" in wynik.ostrzezenia[0]
+
+
+def test_otwarcie_miesiaca_bez_zlozonego_jpk_v7m_nie_ostrzega(cfg, conn, kontekst):
+    """Kontrola negatywna do poprzedniego testu: bez złożenia JPK za okres `ostrzezenia` jest puste."""
+    _wpis_w_ksiedze(conn)
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, MIESIAC, kontekst=kontekst)
+
+    wynik = uslugi_kpir.otworz_miesiac_i_eksportuj(
+        cfg, conn, MIESIAC, powod="spóźniona faktura", kontekst=kontekst
+    )
+
+    assert wynik.ostrzezenia == ()

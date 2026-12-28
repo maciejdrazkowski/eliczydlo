@@ -43,6 +43,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -1736,6 +1737,33 @@ def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zad
         watek.wait()
 
 
+def test_wynik_otwarcia_miesiaca_idzie_przez_obsluge_polecenia(qtbot, monkeypatch, watek_gotowy):
+    """Uwaga 5 z recenzji 361: test wołał `_pokaz_wynik_otwarcia_miesiaca` wprost, więc usunięcie gałęzi
+    `_POL_OTWORZ_MIESIAC` w `_wynik_gotowy` zostawiało go zielonym. Tu wynik idzie przez identyfikator polecenia.
+    Ręcznie: wynik ma jeden plik `kpir-2026-03.xml` i jedno ostrzeżenie, więc komunikat zawiera nazwę pliku oraz tekst
+    ostrzeżenia, a panel eksportu dostaje dokładnie ten plik. Bez gałęzi `_POL_OTWORZ_MIESIAC` lista komunikatów
+    zostaje pusta, a panel nic nie dostaje."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2])
+    )
+    ustawione: list[object] = []
+    monkeypatch.setattr(ekran._panel_eksportu, "ustaw_pliki", lambda sciezki: ustawione.append(sciezki))
+    plik = Path("kpir-2026-03.xml")
+    wynik = uslugi_kpir.WynikOtwarciaMiesiaca(pliki=[plik], ostrzezenia=("JPK_V7M za 2026-03 jest już złożony.",))
+
+    ekran._wynik_gotowy(ekran_modul._POL_OTWORZ_MIESIAC, wynik)
+
+    assert ustawione == [[plik]]
+    assert len(komunikaty) == 1
+    assert "Otwarcie zapisane" in komunikaty[0]
+    assert "kpir-2026-03.xml" in komunikaty[0]
+    assert "JPK_V7M za 2026-03 jest już złożony." in komunikaty[0]
+
+
 def test_otwarcie_miesiaca_pokazuje_komunikat_i_pliki_eksportu(qtbot, monkeypatch, watek_gotowy):
     """N1 z recenzji 169: po sukcesie otwarcia miesiąca okno nie pokazywało komunikatu ani plików eksportu, a CLI i strona
     pokazywały. Ręcznie: eksport po otwarciu to jeden plik, więc komunikat ma zawierać jego nazwę. Bez poprawki
@@ -1751,9 +1779,35 @@ def test_otwarcie_miesiaca_pokazuje_komunikat_i_pliki_eksportu(qtbot, monkeypatc
     monkeypatch.setattr(ekran._panel_eksportu, "ustaw_pliki", lambda sciezki: ustawione.append(sciezki))
     plik = Path("kpir-2026-03.xml")
 
-    ekran._pokaz_wynik_otwarcia_miesiaca([plik])
+    ekran._pokaz_wynik_otwarcia_miesiaca(uslugi_kpir.WynikOtwarciaMiesiaca(pliki=[plik], ostrzezenia=()))
 
     assert ustawione == [[plik]]
     assert len(komunikaty) == 1
     assert "Otwarcie zapisane" in komunikaty[0]
     assert "kpir-2026-03.xml" in komunikaty[0]
+
+
+def test_otwarcie_miesiaca_pustym_powodem_pokazuje_komunikat(qtbot, monkeypatch, watek_gotowy):
+    """Uwaga 4 z recenzji 361: po OK z pustym albo białym powodem okno zamykało się bez słowa. Teraz pokazuje
+    komunikat i nie wysyła polecenia. Anulowanie (Cancel) zostaje ciche. Ręcznie: powód z samych spacji po `strip()`
+    jest pusty, więc to ten sam przypadek co pusty ciąg."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._stan_miesiaca = SimpleNamespace(zamkniety=True, okres="2026-03")
+    monkeypatch.setattr(ekran, "_stan_zgodny_z_selektorem", lambda stan: True)
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a))
+    wyslane: list[object] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("   ", True))
+    ekran._otworz_miesiac()
+    assert len(ostrzezenia) == 1
+    assert "Podaj powód otwarcia miesiąca" in ostrzezenia[0][2]
+    assert wyslane == []
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("", False))
+    ekran._otworz_miesiac()
+    assert len(ostrzezenia) == 1
+    assert wyslane == []

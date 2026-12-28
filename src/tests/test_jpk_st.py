@@ -877,3 +877,52 @@ def test_jpk_st_nie_zada_raty_zbytego_skladnika_z_luki_po_otwarciu_miesiaca(conn
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "400.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "400.00"
+
+
+def test_luka_przy_zbyciu_bez_kosztu_daje_odpis_do_zaksiegowania(conn, cfg):
+    """Uwaga 2 z porcji 4 recenzji 361 i zlecenie: zbycie bez kosztu (cele osobiste) nie zapisuje wartości
+    niezamortyzowanej w KPiR, więc rata do miesiąca zbycia wolno zaksięgować po otwarciu miesiąca. Ręcznie: laptop
+    4 800 zł, stawka 50 %, rata 4 800 × 0,50 / 12 = 200 zł. Wrzesień 2026 zamknięty bez odpisu, zbycie 20.10.2026
+    na cele osobiste (koszt 0, bez wpisu zbycia w KPiR). Po otwarciu września odpis 200,00 zł przechodzi, a
+    `odpis_po_zbyciu_w_koszcie` jest fałszem, bo zbycie nie zaksięgowało kosztu. Bez poprawki zbycie z kosztem 0
+    blokowałoby ten odpis."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(conn, wartosc_poczatkowa=Decimal("4800.00"), stawka_amortyzacji_roczna=Decimal("0.50"))
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+    conn.commit()
+    srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 10, 20), przyczyna="I", dokument="wycofanie",
+        powod_innego="cele_osobiste",
+    )
+
+    assert srodki_trwale.odpis_po_zbyciu_w_koszcie(conn, srodek_id, "2026-09") is False
+
+    kpir_zamkniecie.otworz_miesiac(conn, "2026-09", "odpis po zbyciu bez kosztu")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+
+    odpis = conn.execute(
+        "SELECT kwota FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = '2026-09'", (srodek_id,)
+    ).fetchone()
+    assert odpis is not None
+    assert Decimal(odpis[0]) == Decimal("200.00")
+
+
+def test_jpk_st_ostrzega_o_racie_w_koszcie_zbycia_trzecim_powodem(conn, cfg):
+    """Uwaga 8 z porcji 5: ostrzeżenie mówi o trzech powodach, a trzeci to „rata jest już w koszcie zbycia”. Ręcznie:
+    laptop 4 800 zł, stawka 50 %, rata 200 zł. Wrzesień zamknięty bez odpisu, zbycie 20.10.2026 odpłatne (przychód 0,
+    koszt = wartość niezamortyzowana w KPiR), więc rata za wrzesień leży w koszcie zbycia i nie da się jej wpisać.
+    W ostrzeżeniu ma być trzeci powód i wrześniowa rata nie może wejść do pliku."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(conn, wartosc_poczatkowa=Decimal("4800.00"), stawka_amortyzacji_roczna=Decimal("0.50"))
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+    conn.commit()
+    srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 10, 20), przyczyna="S", dokument="faktura sprzedaży",
+        przychod=Decimal("500.00"),
+    )
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "rata jest już w koszcie zbycia" in wynik.ostrzezenia[0]
+    assert "2026-09" in wynik.ostrzezenia[0]
