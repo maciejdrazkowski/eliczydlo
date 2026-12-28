@@ -535,15 +535,31 @@ def test_spolka_czynna_nie_dostaje_formularza_wysylki_z_danymi_osoby_fizycznej(
     assert 'id="wysylka-bez-danych-autoryzujacych"' in strona.text
 
 
+def _ustaw_srodowisko_jpk_w_pliku(cfg, wartosc: str) -> None:
+    """Zapisuje `[jpk] srodowisko_domyslne` do `config.toml`. Główna firma czyta ten plik przy każdym żądaniu,
+    więc zmiana w pamięci (`dane_surowe`) do trasy nie dociera."""
+    sciezka = cfg.plik_config
+    tekst = sciezka.read_text(encoding="utf-8")
+    poczatek = tekst.index("\n[jpk]\n") + 1
+    koniec = tekst.find("\n[", poczatek + 1)
+    if koniec == -1:
+        koniec = len(tekst)
+    sekcja, n = re.subn(
+        r'(?m)^srodowisko_domyslne = "[^"]*"', f'srodowisko_domyslne = "{wartosc}"', tekst[poczatek:koniec], count=1
+    )
+    assert n == 1, "w [jpk] nie ma srodowisko_domyslne"
+    sciezka.write_text(tekst[:poczatek] + sekcja + tekst[koniec:], encoding="utf-8")
+
+
 @pokrywa_mutacje("wyslij_jpk_v7m")
 def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_jpk(
-    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
 ):
     """Bramka zlecenia to `[jpk] srodowisko_domyslne`, a nie `[ksef]`. Test ustawia je na różne wartości:
     gdyby trasa wzięła środowisko KSeF, zlecenie dostałoby `ksef`, a asercja na `jpk` padnie."""
     ksef = srodowisko_domyslne(ustawienia.cfg)
     jpk = "prod" if ksef == "test" else "test"
-    monkeypatch.setitem(ustawienia.cfg.dane_surowe["jpk"], "srodowisko_domyslne", jpk)
+    _ustaw_srodowisko_jpk_w_pliku(ustawienia.cfg, jpk)
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert f"WYSLIJ JPK {OKRES}" in strona.text and "/vat-jpk/wyslij" in strona.text
@@ -569,10 +585,10 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_jpk(
 
 
 @pokrywa_mutacje("wyslij_jpk_v7k")
-def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawienia, baza_ksiegowa):
     ksef = srodowisko_domyslne(ustawienia.cfg)
     jpk = "prod" if ksef == "test" else "test"
-    monkeypatch.setitem(ustawienia.cfg.dane_surowe["jpk"], "srodowisko_domyslne", jpk)
+    _ustaw_srodowisko_jpk_w_pliku(ustawienia.cfg, jpk)
     csrf = zaloguj(klient, zegar)
     # Kwartalnik czynny — V7K wysyła tylko podatnik na metodzie kwartalnej
     # (art. 99 ust. 3 ustawy o VAT), więc kolejka dostaje realny przypadek.
