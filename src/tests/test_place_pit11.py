@@ -217,6 +217,7 @@ def _adres_pracownika(cfg, conn, kontekst) -> None:
         ulica="Testowa",
         nr_domu="1",
     )
+    return kod
 
 
 def test_przerwane_wystawienie_nie_zostawia_pliku_i_nastepne_przechodzi(tmp_path, conn, kontekst):
@@ -236,6 +237,42 @@ def test_przerwane_wystawienie_nie_zostawia_pliku_i_nastepne_przechodzi(tmp_path
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     assert wyniki[0].sciezka.is_file()
+
+
+def _adres_zapisany_pracownika(conn):
+    return place_pit11.adres_osoby(conn, kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]).adres
+
+
+def test_pole_adresu_pominiete_w_zmianie_zostaje_zapisane(tmp_path, conn, kontekst):
+    # Zmiana samego kodu urzędu nie kasuje ulicy i numeru, a pusty tekst jest jawnym wyczyszczeniem pola.
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    kod = _adres_pracownika(cfg, conn, kontekst)
+    uslugi_place.ustaw_adres_podatnika(
+        cfg, conn, kontekst=kontekst, pesel=PESEL_PRACOWNIK, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu=kod,
+    )
+    adres = _adres_zapisany_pracownika(conn)
+    assert (adres.ulica, adres.nr_domu) == ("Testowa", "1")
+
+    uslugi_place.ustaw_adres_podatnika(
+        cfg, conn, kontekst=kontekst, pesel=PESEL_PRACOWNIK, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu=kod, ulica="",
+    )
+    adres = _adres_zapisany_pracownika(conn)
+    assert (adres.ulica, adres.nr_domu) == (None, "1")
+
+
+def test_adres_podatnika_stan_zwraca_zapisane_teksty(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    kod = _adres_pracownika(cfg, conn, kontekst)
+    stan = uslugi_place.adres_podatnika_stan(conn, pesel_tekst=PESEL_PRACOWNIK)
+    assert (stan["ulica"], stan["nr_domu"], stan["kod_urzedu"]) == ("Testowa", "1", kod)
+    assert (stan["nr_lokalu"], stan["gmina"]) == ("", "")
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma takiej osoby") as blad:
+        uslugi_place.adres_podatnika_stan(conn, pesel_tekst=PESEL_ZLECENIUSZ)
+    assert blad.value.kod == "place.osoba"
 
 
 def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kontekst):
