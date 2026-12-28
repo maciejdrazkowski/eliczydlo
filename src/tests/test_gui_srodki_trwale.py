@@ -41,7 +41,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.conftest import exec_z_potwierdzeniem, kontekst_testowy
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -571,16 +571,15 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zbadz.isEnabled()
 
-    def _exec_wypelniony(self):
-        self._data_zbycia.setDate(QDate(2026, 8, 20))
-        self._przyczyna.setCurrentIndex(self._przyczyna.findData("S"))
-        self._pole_dokument.setText("Faktura sprzedaży nr 1/2026")
-        # Sprzedaż bez faktury z programu musi mieć przychód: 0,00 bez wpisu KPiR
-        # to odmowa `kpir.zbycie_bez_przychodu`, a nie zapis zbycia.
-        self._pole_przychod.setText("3000,00")
-        return QDialog.DialogCode.Accepted
+    # Prawdziwy `exec`: pola wypełnia się przed kliknięciem, a okno czyta je dopiero po `exec`. Sprzedaż bez
+    # faktury z programu musi mieć przychód: 0,00 bez wpisu KPiR to odmowa `kpir.zbycie_bez_przychodu`.
+    def _wypelnij(okno):
+        okno._data_zbycia.setDate(QDate(2026, 8, 20))
+        okno._przyczyna.setCurrentIndex(okno._przyczyna.findData("S"))
+        okno._pole_dokument.setText("Faktura sprzedaży nr 1/2026")
+        okno._pole_przychod.setText("3000,00")
 
-    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", exec_z_potwierdzeniem(_wypelnij))
     monkeypatch.setattr(
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )

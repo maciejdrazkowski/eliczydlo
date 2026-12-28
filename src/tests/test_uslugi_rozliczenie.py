@@ -921,6 +921,45 @@ def _srodek_liniowy(conn: sqlite3.Connection) -> int:
 def _odpisy_w_problemach(stan: rozliczenie.StanRozliczenia) -> list[rozliczenie.Problem]:
     return [p for p in stan.problemy if p.kod == KOD_ODPISU]
 
+KOD_BRAKU_PLACOWKI = "odpis_placowka_bez_potwierdzenia"
+
+def _srodek_kst_110_bez_potwierdzenia(conn: sqlite3.Connection) -> int:
+    """Środek KŚT 110 z potwierdzeniem placówki, które potem znika (stan sprzed migracji 0351: NULL)."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Budynek placówki",
+        kst="110",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_placowke=True,
+    )
+    conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = NULL WHERE id = ?", (srodek_id,))
+    return srodek_id
+
+def test_srodek_kst_110_bez_potwierdzenia_placowki_nie_blokuje_miesiaca(conn):
+    """Bez potwierdzenia placówki program nie zaksięguje odpisu, więc nie może na nim zatrzymywać zamknięcia.
+    Zamiast blokady jest brak danych z drogą do potwierdzenia."""
+    _kpir_z_remanentem(conn)
+    _srodek_kst_110_bez_potwierdzenia(conn)
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+    (brak,) = [p for p in stan.problemy if p.kod == KOD_BRAKU_PLACOWKI]
+    assert brak.blokuje_zamkniecie is False
+    assert brak.blokuje_wysylke is False
+    assert "--potwierdzam-placowke" in brak.rozwiazanie
+    assert _odpisy_w_problemach(stan) == []
+
+def test_po_potwierdzeniu_placowki_odpis_znow_blokuje_miesiac(conn):
+    _kpir_z_remanentem(conn)
+    srodek_id = _srodek_kst_110_bez_potwierdzenia(conn)
+    conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = 1 WHERE id = ?", (srodek_id,))
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+    assert [p for p in stan.problemy if p.kod == KOD_BRAKU_PLACOWKI] == []
+    (problem,) = _odpisy_w_problemach(stan)
+    assert problem.blokuje_zamkniecie is True
+
 def test_odpis_niezaksiegowany_blokuje_zamkniecie_miesiaca_kpir(conn):
     _kpir_z_remanentem(conn)
     _srodek_liniowy(conn)

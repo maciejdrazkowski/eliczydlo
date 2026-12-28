@@ -150,6 +150,13 @@ def test_zamknij_bez_zatwierdzono_odmawia_w_cli(spolka: Path, capsys) -> None:
     assert "--zatwierdzono" in capsys.readouterr().err
 
 
+def test_zamknij_bez_zatwierdzenia_na_zwyklym_okresie_odmawia_w_cli(spolka: Path, capsys) -> None:
+    """Zamknięcie bez daty (`--bez-zatwierdzenia`) dotyczy tylko okresu przed likwidacją albo upadłością.
+    Zwykły okres odmawia kodem 1 z komunikatem i zostaje otwarty."""
+    assert main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1", "--bez-zatwierdzenia"]) == 1
+    assert "zatwierdzenia" in capsys.readouterr().out
+
+
 def test_zamkniecie_roku_z_cli_wypisuje_pieczec(spolka: Path, capsys) -> None:
     """Pieczęć drukuje się zawsze. Suma kontrolna schowana w bazie jest
     pieczęcią, o której właściciel dowiaduje się dopiero przy kontroli."""

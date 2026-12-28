@@ -357,7 +357,7 @@ def test_zamkniecie_okresu_przed_likwidacja_zostaje_na_skrzynce_do_zamkniecia(sp
     assert przed_terminem[0].termin == date(2027, 12, 30)
     assert przed_terminem[0].cel_nawigacji == "Zamknięcia"
     assert przed_terminem[0].naprawa == (
-        f"python -m eliczydlo ksiegi zamknij --okres {wynik.okres_przed_id} --zatwierdzono <data zatwierdzenia>"
+        f"python -m eliczydlo ksiegi zamknij --okres {wynik.okres_przed_id} --zatwierdzono <data zatwierdzenia> albo --bez-zatwierdzenia"
     )
 
     po_terminie = _zamkniecia_przed_likwidacja(cfg, conn, date(2028, 1, 10))

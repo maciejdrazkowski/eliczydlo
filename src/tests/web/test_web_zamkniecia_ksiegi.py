@@ -174,6 +174,9 @@ def test_zamkniecie_okresu_pokazuje_pieczec_i_zapisuje_wiersz(klient, konto, zeg
         },
     )
     assert odp.status_code == 200
+    # Po zamknięciu strona mówi, że data jest w dzienniku jako uchwała, i podaje termin KRS.
+    assert "jest w dzienniku zdarzeń jako uchwała" in odp.text
+    assert "15 dni na złożenie sprawozdania w KRS" in odp.text
     pieczec = baza_ksiegowa.execute(
         "SELECT suma_kontrolna, dekret_wyniku_id FROM zamkniecie_okresu WHERE okres_id = ?", (okres_id,)
     ).fetchone()
@@ -318,6 +321,43 @@ def test_zamkniecie_okresu_bez_daty_zatwierdzenia_odmawia_400_bez_zapisu(
         )
         assert odp.status_code == 400, zatwierdzono
         assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_zamkniecia_okresu_podaje_zdania_o_zatwierdzeniu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Formularz podaje zdanie o zdarzeniach po sprawozdaniu i zapowiada zapis uchwały z terminem KRS. Ma osobne pole
+    zamknięcia bez daty dla okresu przed likwidacją albo upadłością."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}")
+    assert odp.status_code == 200
+    assert "Jeżeli przed zatwierdzeniem, a po sporządzeniu sprawozdania" in odp.text
+    assert "Jeśli w dzienniku nie ma uchwały za ten rok, program zapisze tę datę jako uchwałę" in odp.text
+    assert 'name="zatwierdzono"' in odp.text
+    assert 'name="bez_zatwierdzenia"' in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zamkniecie_zwyklego_okresu_z_zamknieciem_bez_daty_odmawia_400(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zamknięcie bez daty dotyczy tylko okresu przed likwidacją albo upadłością. Zwykły okres z zaznaczeniem
+    dostaje 400 bez zapisu, nawet gdy fraza potwierdzenia jest dobra."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/zamkniecia/okres-zamknij",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-okres-bez-zatwierdzenia-0123456789",
+            "okres_id": str(okres_id),
+            "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}",
+            "bez_zatwierdzenia": "1",
+        },
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
