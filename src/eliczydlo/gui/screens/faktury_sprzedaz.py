@@ -80,6 +80,7 @@ _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_RODZAJ_ZAL15 = "faktury_sprzedazy_rodzaj_zal15"
 _POL_ZAMKNIJ_SZKIC = "faktury_sprzedazy_zamknij_szkic"
+_POL_ZDEJMIJ_UJECIE = "faktury_sprzedazy_zdejmij_ujecie"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 _POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
 _POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
@@ -196,6 +197,12 @@ class EkranFakturySprzedazy(QWidget):
             "tylko przed pierwszą próbą wysyłki, po potwierdzeniu starego i nowego środowiska."
         )
         self._przycisk_przypadek.setEnabled(False)
+        self._przycisk_zdejmij = QPushButton("Zdejmij ujęcie…")
+        self._przycisk_zdejmij.setEnabled(False)
+        self._przycisk_zdejmij.setToolTip(
+            "Dla zaznaczonej faktury odrzuconej przez KSeF, której storno się nie udało: zdejmuje jej ujęcie z KPiR, "
+            "rejestru VAT i dekretów. Sprzedaż się odbyła, więc potem wystaw fakturę zastępczą."
+        )
         self._przycisk_przypadek.setToolTip(
             "Dla zaznaczonej faktury offline: awaria, niedostępność albo komunikat i data zakończenia "
             "przyczyny z komunikatu MF. Od tych danych zależy termin dosyłki (art. 106nha ustawy o VAT)."
@@ -310,6 +317,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_ponow)
         pasek.addWidget(self._przycisk_zamknij_szkic)
         pasek.addWidget(self._przycisk_przypadek)
+        pasek.addWidget(self._przycisk_zdejmij)
         pasek.addWidget(self._przycisk_srodowisko)
         pasek.addWidget(self._przycisk_rodzaj_zal15)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
@@ -374,6 +382,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_ponow.clicked.connect(self._ponow_wysylke)
         self._przycisk_zamknij_szkic.clicked.connect(self._zamknij_szkic)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
+        self._przycisk_zdejmij.clicked.connect(self._zdejmij_ujecie)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
         self._przycisk_rodzaj_zal15.clicked.connect(self._rodzaj_zal15)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
@@ -399,6 +408,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_PODSUMOWANIE_PONOW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ_SZKIC, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZDEJMIJ_UJECIE, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_LISTA_ZAPLAT, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_COFNIJ_ZAPLATE, self._blad)
@@ -528,6 +538,9 @@ class EkranFakturySprzedazy(QWidget):
             self.odswiez()
         if id_polecenia == _POL_PRZYPADEK:
             self._pokaz_wynik_przypadku(wynik)
+            self.odswiez()
+        if id_polecenia == _POL_ZDEJMIJ_UJECIE:
+            self._pokaz_wynik_zdjecia_ujecia(wynik)
             self.odswiez()
         if id_polecenia == _POL_SRODOWISKO:
             QMessageBox.information(
@@ -744,6 +757,40 @@ class EkranFakturySprzedazy(QWidget):
             zakonczono=zakonczono,
             poczatek=poczatek,
         )
+
+    def _zdejmij_ujecie(self) -> None:
+        """Zdjęcie ujęcia zaznaczonej faktury odrzuconej, której storno się nie udało: ta sama funkcja co
+        `ksef zdejmij-ujecie` i strona (`polecenia.zdejmij_ujecie_odrzuconej`). Pytanie przed zleceniem; nic nie
+        zleca, gdy właściciel odpowie nie."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.status != "odrzucona":
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zdjęcie ujęcia",
+            f"Zdjąć ujęcie odrzuconej faktury {wiersz.numer} z ksiąg? Wpisy w KPiR, rejestrze VAT i dekrety zostaną "
+            "wycofane. Sprzedaż się odbyła, więc potem wystaw fakturę zastępczą.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZDEJMIJ_UJECIE,
+            polecenia.zdejmij_ujecie_odrzuconej,
+            faktura_id=wiersz.id,
+            opis=f"Zdjęcie ujęcia faktury {wiersz.numer}",
+        )
+
+    def _pokaz_wynik_zdjecia_ujecia(self, wynik) -> None:
+        """Wynik zdjęcia ujęcia: co zdjęto i czy eksport przeszedł. Sprzedaż zostaje, więc mówi o zastępczej."""
+        zdania = [f"Ujęcie odrzuconej faktury {wynik.numer} zdjęte: wpisy w księgach wycofane."]
+        if wynik.blad_eksportu:
+            zdania.append(f"Eksport nie przeszedł: {wynik.blad_eksportu}")
+        zdania.append("Sprzedaż się odbyła: wystaw fakturę zastępczą.")
+        QMessageBox.information(self, "Zdjęcie ujęcia", "\n".join(zdania))
 
     def _srodowisko_offline(self) -> None:
         """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
@@ -1082,6 +1129,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_wezwanie.setEnabled(not self._zajety and wiersz is not None)
         self._przycisk_przypadek.setEnabled(
             not self._zajety and wiersz is not None and wiersz.status == "offline"
+        )
+        self._przycisk_zdejmij.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.status == "odrzucona"
         )
         self._przycisk_srodowisko.setEnabled(
             not self._zajety and wiersz is not None and wiersz.status == "offline"

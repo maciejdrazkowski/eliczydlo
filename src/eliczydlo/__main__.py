@@ -9847,6 +9847,7 @@ def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_ksef.odrzuc_numer_zajety(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "ksef odrzuc numer zajety"),
             proba_id=args.proba,
@@ -9869,6 +9870,33 @@ def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
         "  W dzienniku zdarzeń zapisane jako faktura_numer_zajety_recznie. Zamiast tej faktury wystaw poleceniem "
         f"`{faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=wynik.numer)}`."
     )
+    if wynik.storno_nieudane:
+        print(f"  NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury: {wynik.storno_nieudane}")
+    if wynik.blad_eksportu:
+        print(f"  BŁĄD: {wynik.blad_eksportu}")
+    return 1 if wynik.storno_nieudane or wynik.blad_eksportu else 0
+
+
+def _polecenie_ksef_zdejmij_ujecie(args: argparse.Namespace) -> int:
+    """`ksef zdejmij-ujecie --faktura N` — zdejmuje ujęcie faktury odrzuconej przez KSeF, której storno się nie udało.
+    Ta sama funkcja co okno i strona: `uslugi.ksef.zdejmij_ujecie_odrzuconej`."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ksef.zdejmij_ujecie_odrzuconej(
+            cfg, conn, kontekst=_kontekst(cfg, "ksef zdejmij-ujecie"), faktura_id=args.faktura
+        )
+    except KsefError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(f"Zdjęto ujęcie odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): wpisy KPiR, wiersz rejestru VAT i dekrety.")
+    if wynik.blad_eksportu:
+        print(f"  BŁĄD: {wynik.blad_eksportu}")
+        return 1
+    _wypisz_eksport(wynik.eksport)
     return 0
 
 
@@ -20110,6 +20138,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="jawne potwierdzenie, że pod numerem jest inny dokument, a nie ta faktura",
     )
 
+    zdejmij_ujecie_parser = ksef_sub.add_parser(
+        "zdejmij-ujecie",
+        help=(
+            "zdejmij ujęcie faktury odrzuconej przez KSeF, której storno się nie udało "
+            "(np. po zamknięciu rozrachunku albo złożonym JPK)"
+        ),
+    )
+    zdejmij_ujecie_parser.add_argument(
+        "--faktura", type=int, required=True, metavar="ID", help="id faktury sprzedaży odrzuconej przez KSeF"
+    )
+
     rozstrzygnij_parser = ksef_sub.add_parser(
         "rozstrzygnij",
         help="zapytaj KSeF, czy faktura z przerwanej wysyłki u niego jest",
@@ -29337,6 +29376,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         and getattr(args, "ksef_polecenie", None) == "odrzuc-numer-zajety"
     ):
         return _polecenie_ksef_odrzuc_numer_zajety(args)
+
+    if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "zdejmij-ujecie":
+        return _polecenie_ksef_zdejmij_ujecie(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "pomin":
         return _polecenie_ksef_pomin(args)

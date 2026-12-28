@@ -129,6 +129,11 @@ class WynikRozstrzygniecia:
     #: Pole ADDYTYWNE, z wartością domyślną — żaden istniejący wołający
     #: ani test nie musi o nim wiedzieć.
     usluga_nieosiagalna: bool = False
+    #: Zdanie o porażce zdjęcia ujęcia po odrzuceniu (`ksef.odrzuc_numer_zajety`). `None`, gdy storno się udało
+    #: albo nie było czego zdejmować. Pole ADDYTYWNE: odrzucenie już zapisane, a porażka nie cofa go.
+    storno_nieudane: str | None = None
+    #: Błąd eksportu po udanym stornie (`ksef.odrzuc_numer_zajety`). `None`, gdy eksport przeszedł.
+    blad_eksportu: str | None = None
 
     @property
     def zamknieta(self) -> bool:

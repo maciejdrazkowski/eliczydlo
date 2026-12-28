@@ -7329,6 +7329,19 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
     )
 
 
+def _storno_sie_nie_udalo(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy w dzienniku jest nieudane storno tej faktury. Bez takiego wpisu zdanie nie może mowić o porażce,
+    bo storna nie było (np. proces przerwany przed nim, a dosyłka je nadrobi)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'faktura_storno_odrzuconej_nieudane' "
+            "AND encja = 'faktura_sprzedazy' AND encja_id = ? LIMIT 1",
+            (faktura_id,),
+        ).fetchone()
+        is not None
+    )
+
+
 def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Faktura sprzedaży odrzucona przez KSeF, której ujęcie nadal stoi w księgach: czynny wpis KPiR
     (suma kolumn 9 i 10 niezerowa), wiersz rejestru VAT albo czynny dekret główny lub pomocniczy. Stan liczy się
@@ -7342,15 +7355,23 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
             tytul="Faktura odrzucona przez KSeF nadal stoi w księgach",
             zdanie=(
                 f"Faktura {faktura.numer} została odrzucona przez KSeF, a jej ujęcie w KPiR, rejestrze VAT albo dekrecie "
-                "nie zostało zdjęte, bo storno się nie udało. Przychód i VAT są w księgach."
+                + (
+                    "nie zostało zdjęte, bo storno się nie udało."
+                    if _storno_sie_nie_udalo(conn, faktura.faktura_id)
+                    else "nie zostało zdjęte."
+                )
+                + " Przychód i VAT są w księgach."
             ),
             termin=None,
             termin_tekst="",
             zrodlo="KSeF",
             cel_nawigacji="Faktury sprzedaży",
             naprawa=(
-                "Usuń przeszkodę z komunikatu dosyłki (zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) "
-                "i uzgodnij z biurem zdjęcie ujęcia. Pozycja zniknie, gdy ujęcia nie będzie w księgach."
+                f"Wystaw fakturę zastępczą z `--zastepuje {faktura.numer}`: zdejmuje ujęcie tej faktury i wpisuje "
+                "sprzedaż ponownie, bo sprzedaż się odbyła. Samo zdjęcie ujęcia (`ksef zdejmij-ujecie --faktura ID`) "
+                "zostawia sprzedaż bez ujęcia, więc po nim też trzeba wystawić zastępczą. Jeśli storno odmówiło, "
+                "usuń przeszkodę z komunikatu (zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) "
+                "i ponów zdjęcie ujęcia."
             ),
         )
         for faktura in uslugi_faktury.odrzucone_z_zywym_ujeciem(conn)

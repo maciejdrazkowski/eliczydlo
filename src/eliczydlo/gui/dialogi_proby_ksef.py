@@ -620,12 +620,15 @@ class PrzerwaneWysylkiDialog(QDialog):
         self.rozstrzygnieto.emit()
 
     def _pokaz_wynik_odrzucenia_zajetego(self, wynik: WynikRozstrzygniecia) -> None:
-        QMessageBox.information(
-            self,
-            "Faktura odrzucona",
-            f"Faktura {wynik.numer} odrzucona: numer jest zajęty przez inny dokument w KSeF.\n\n"
+        uwagi = [
+            f"Faktura {wynik.numer} odrzucona: numer jest zajęty przez inny dokument w KSeF.",
             "Próba zamknięta. Wystaw fakturę zastępczą z nowym numerem (zastępuje tę fakturę).",
-        )
+        ]
+        if wynik.storno_nieudane:
+            uwagi.append(f"NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}")
+        if wynik.blad_eksportu:
+            uwagi.append(f"Eksport nie przeszedł: {wynik.blad_eksportu}")
+        QMessageBox.information(self, "Faktura odrzucona", "\n\n".join(uwagi))
         self.rozstrzygnieto.emit()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -760,6 +760,7 @@ def ustaw_srodowisko_offline(
 
 
 def odrzuc_numer_zajety(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -769,10 +770,68 @@ def odrzuc_numer_zajety(
 ) -> ksef_rozstrzygnij.WynikRozstrzygniecia:
     """Jedno wejście dla CLI, okna i strony: próba odrzucona kodem 440, pod numerem faktury jest inny dokument.
     Faktura staje się 'odrzucona', a fakturę zastępczą wystawia się istniejącą drogą. Zasada w
-    `ksef.rozstrzygnij.odrzuc_numer_zajety`."""
+    `ksef.rozstrzygnij.odrzuc_numer_zajety`.
+
+    Po odrzuceniu ujecie zdejmuje ta sama droga co dosyłka (`_storno_przy_odrzuceniu`), w osobnej transakcji. Po
+    udanym stornie odwieżany jest eksport. Porażka storna i eksportu wraca w wyniku (`storno_nieudane`,
+    `blad_eksportu`), a odrzucenie zostaje zapisane, bo KSeF już odmówił przyjęcia."""
     with operacja(conn, kontekst):
-        return ksef_rozstrzygnij.odrzuc_numer_zajety(
+        wynik = ksef_rozstrzygnij.odrzuc_numer_zajety(
             conn, proba_id, uzasadnienie=uzasadnienie, potwierdzono=potwierdzono
+        )
+        storno_nieudane = ksef_dosylka.storno_odrzuconej(
+            conn, wynik.faktura_id, lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id)
+        )
+        if storno_nieudane is not None:
+            return replace(wynik, storno_nieudane=storno_nieudane)
+        return replace(wynik, blad_eksportu=_eksport_po_odrzuceniu(cfg, conn, wynik.faktura_id).blad_eksportu)
+
+
+@dataclass(frozen=True)
+class WynikZdjeciaUjecia:
+    faktura_id: int
+    numer: str
+    eksport: list[Path]
+    blad_eksportu: str | None
+
+
+def zdejmij_ujecie_odrzuconej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+) -> WynikZdjeciaUjecia:
+    """Zdejmuje ujęcie faktury odrzuconej przez KSeF, którego storno się nie udało (np. po zamknięciu rozrachunku).
+
+    Tylko dla faktury 'odrzucona'. Status jest czytany w tej samej transakcji co storno, więc odmowa nic nie zapisuje.
+    Odmowa storna (zamknięty okres, złożony JPK, rozliczony rozrachunek) wraca wyjątkiem z powodem, a transakcja
+    się wycofuje. Eksport idzie za udanym stornem; jego porażka wraca w `blad_eksportu`."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = conn.execute(
+                "SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            ).fetchone()
+            if wiersz is None:
+                raise KsefError(f"Faktura o id={faktura_id} nie istnieje.", kod="ksef.zdejmij_ujecie")
+            numer, status = str(wiersz[0]), wiersz[1]
+            if status != "odrzucona":
+                raise KsefError(
+                    f"Faktura {numer} ma status {status!r}, a ujęcie zdejmuje się wyłącznie z faktury odrzuconej "
+                    "przez KSeF. Nic nie zapisano.",
+                    kod="ksef.zdejmij_ujecie",
+                )
+            if not any(
+                ujecie.faktura_id == faktura_id for ujecie in uslugi_faktury.odrzucone_z_zywym_ujeciem(conn)
+            ):
+                raise KsefError(
+                    f"Faktura {numer} jest odrzucona, ale jej ujęcia w księgach już nie ma. Nic nie zapisano.",
+                    kod="ksef.zdejmij_ujecie",
+                )
+            _storno_przy_odrzuceniu(cfg, conn, faktura_id)
+        kpir = _eksport_po_odrzuceniu(cfg, conn, faktura_id)
+        return WynikZdjeciaUjecia(
+            faktura_id=faktura_id, numer=numer, eksport=kpir.eksport, blad_eksportu=kpir.blad_eksportu
         )
 
 

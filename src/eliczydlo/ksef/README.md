@@ -126,7 +126,7 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   `odrzucona` z powodem, tak jak odrzucenie przez KSeF. Faktura zastępcza wystawia się wtedy
   zwykłą drogą (`faktury wystaw --zastepuje NUMER`). Droga działa tylko dla próby z zapisaną odpowiedzią
   440 (`ksef.proba.dostala_duplikat`), wymaga `--potwierdzam` i uzasadnienia, a faktura nie może mieć
-  numeru KSeF. Ta sama usługa jest w oknie („Numer zajęty przez inny dokument”) i na stronie.
+  numeru KSeF. Po odrzuceniu ujęcie faktury (KPiR, rejestr VAT, dekrety) zdejmuje się tą samą drogą co przy dosyłce; porażka storna i eksportu wraca w wyniku, a odrzucenie zostaje. Ponowienie zdjęcia: `python -m eliczydlo ksef zdejmij-ujecie --faktura ID`. Ta sama usługa jest w oknie („Numer zajęty przez inny dokument”, „Zdejmij ujęcie…”) i na stronie.
   W dosyłce taka faktura zostaje offline z powodem, a reszta partii idzie dalej.
 
 - **Ponowienie szkicu po próbie zamkniętej jako „nie doszła”** (`faktury.wystaw.ponow_wysylke_zapisanej`):

@@ -2524,8 +2524,20 @@ def odrzuc_numer_zajety(
     `potwierdzono=True` na sztywno z tego samego powodu co `rozstrzygnij_probe_ksef_recznie`: okno i strona
     zbierają potwierdzenie w swoim dialogu, a `zdalne.WYMAGAJA_POTWIERDZENIA` pilnuje go w trybie zdalnym."""
     return uslugi_ksef.odrzuc_numer_zajety(
-        conn, kontekst=kontekst, proba_id=proba_id, uzasadnienie=uzasadnienie, potwierdzono=True
+        cfg, conn, kontekst=kontekst, proba_id=proba_id, uzasadnienie=uzasadnienie, potwierdzono=True
     )
+
+
+def zdejmij_ujecie_odrzuconej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_ksef.WynikZdjeciaUjecia:
+    """Zdjęcie ujęcia faktury odrzuconej przez KSeF, której storno się nie udało: ta sama funkcja co
+    `ksef zdejmij-ujecie`, okno i strona (`uslugi.ksef.zdejmij_ujecie_odrzuconej`)."""
+    return uslugi_ksef.zdejmij_ujecie_odrzuconej(cfg, conn, kontekst=kontekst, faktura_id=faktura_id)
 
 
 def zadeklaruj_przypadek_offline(

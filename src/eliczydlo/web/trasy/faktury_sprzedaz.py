@@ -62,6 +62,7 @@ from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
 from eliczydlo.ksef.proba import dostala_duplikat
 from eliczydlo.oss.sprzedaz import STATUSY_WYSTAWIONE
 from eliczydlo.rejestr_vat.model import OPISY_GTU
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
 from eliczydlo.web import operacje
@@ -698,12 +699,15 @@ def odrzuc_numer_zajety(
                 kontekst=kon.kontekst(f"strona: numer zajęty przez inny dokument, faktura {proba['numer']}"),
                 uzasadnienie=uzasadnienie,
             )
-            return {
-                "wynik": (
-                    f"Zapisano: faktura {wynik.numer} odrzucona, bo numer jest zajęty przez inny dokument w KSeF. "
-                    "Wystaw fakturę zastępczą z nowym numerem."
-                )
-            }
+            zdania = [
+                f"Zapisano: faktura {wynik.numer} odrzucona, bo numer jest zajęty przez inny dokument w KSeF. "
+                "Wystaw fakturę zastępczą z nowym numerem."
+            ]
+            if wynik.storno_nieudane:
+                zdania.append(f"NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}")
+            if wynik.blad_eksportu:
+                zdania.append(f"Eksport nie przeszedł: {wynik.blad_eksportu}")
+            return {"wynik": " ".join(zdania)}
 
         # Zapis jest lokalny i idzie w jednej transakcji, a każda odmowa pada przed jej zatwierdzeniem. Odmowa zależy od
         # stanu próby, który może się zmienić (dosyłka dostaje 440), więc to samo wysłanie ma się wtedy wykonać.
@@ -1646,6 +1650,10 @@ def _strona_szczegolow(
             "token_zadekretuj": operacje.nowy_token(),
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
+            "token_zdejmij": operacje.nowy_token(),
+            "ujecie_stoi": any(
+                odrzucona.faktura_id == faktura_id for odrzucona in uslugi_faktury.odrzucone_z_zywym_ujeciem(kon.conn)
+            ),
             "token_srodowisko": operacje.nowy_token(),
             "token_rodzaj_zal15": operacje.nowy_token(),
             "token_ponow": operacje.nowy_token(),
@@ -1728,6 +1736,35 @@ def przypadek_offline(
         )
         opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/zdejmij-ujecie")
+def zdejmij_ujecie(request: Request, faktura_id: int, token_operacji: str = Form("")) -> Response:
+    """Zdjęcie ujęcia faktury odrzuconej przez KSeF, której storno się nie udało: ta sama funkcja co
+    `ksef zdejmij-ujecie`. Faktura spoza stanu 'odrzucona' dostaje odmowę, która nic nie zapisuje."""
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zdejmij_ujecie_odrzuconej(
+                kon.cfg, kon.conn, faktura_id, kontekst=kon.kontekst(f"strona: zdjęcie ujęcia faktury {w.numer}")
+            )
+            return {"tekst": _opis_zdjecia_ujecia(wynik)}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zdejmij_ujecie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Zdjęcie ujęcia, faktura {w.numer}")
+        return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+def _opis_zdjecia_ujecia(wynik: Any) -> str:
+    czesci = [f"Ujęcie odrzuconej faktury {wynik.numer} zdjęte: wpisy w księgach wycofane."]
+    if wynik.blad_eksportu:
+        czesci.append(f"Eksport nie przeszedł: {wynik.blad_eksportu}")
+    czesci.append("Sprzedaż się odbyła: wystaw fakturę zastępczą.")
+    return " ".join(czesci)
 
 
 def fraza_zmiany_srodowiska(numer: str, stare: str, nowe: str) -> str:

@@ -83,6 +83,17 @@
   <div id="wynik-zamknij" aria-live="polite"></div>
 </section>
 {% endif %}
+{% if ujecie_stoi %}
+<section>
+  <h3>Ujęcie odrzuconej faktury</h3>
+  <p class="przytlumiony">KSeF odrzucił tę fakturę, a jej ujęcie w księgach nadal stoi, bo storno się nie udało. Zdjęcie ujęcia wycofuje wpisy w księgach. Sprzedaż się odbyła, więc po zdjęciu wystaw fakturę zastępczą.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zdejmij-ujecie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zdejmij }}">
+    <button type="submit">Zdejmij ujęcie</button>
+  </form>
+</section>
+{% endif %}
 {% if f.offline %}
 <section>
   <h3>Przypadek trybu offline</h3>
