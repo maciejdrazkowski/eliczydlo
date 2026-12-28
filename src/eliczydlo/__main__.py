@@ -6655,7 +6655,7 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {blad}")
         conn.close()
         return 1
-    print(f"Wpisano: {args.rodzaj}, {czynnosc.data:%d.%m.%Y}, wartość {formatuj_kwote(czynnosc.wartosc)} zł.")
+    print(f"Wpisano: nr {czynnosc.id}, {args.rodzaj}, {czynnosc.data:%d.%m.%Y}, wartość {formatuj_kwote(czynnosc.wartosc)} zł.")
     if czynnosc.termin is not None:
         print(
             f"PCC: {czynnosc.podatek_zl} zł, zapłata do {czynnosc.termin:%d.%m.%Y} "
@@ -6679,7 +6679,7 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
     for czynnosc in czynnosci:
         print(
             f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
-            f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
+            f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł (nr {czynnosc.id})"
         )
     conn.close()
     return 0
