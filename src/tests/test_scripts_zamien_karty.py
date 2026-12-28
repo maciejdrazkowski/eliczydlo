@@ -147,7 +147,7 @@ def test_cytat_w_jednostce_daje_wycinana_stan_do_pokazania_i_zgodny_toml() -> No
     assert podstawa["wycinana"] is True
     assert len(podstawa["skrot"]) == 12
     assert karta["wazna_do"] == date(2027, 12, 28)
-    assert tomllib.loads(_zk().toml_tekst(_zk().do_toml(karta))) == _zk().do_toml(karta)
+    assert tomllib.loads(_zk().toml_tekst(karta)) == karta
 
 
 def test_cytat_spoza_aktu_wstrzymuje_tylko_swoje_wyjscie() -> None:
