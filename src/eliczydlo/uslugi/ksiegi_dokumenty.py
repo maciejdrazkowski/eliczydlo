@@ -865,9 +865,11 @@ def dokoncz_dekretacje(
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
                     conn, faktura_id, gtu=gtu_rejestru, tp=tp_rejestru
                 )
+            # Wpis końcowy powstaje dopiero po eksporcie i PDF. Do tego czasu zostaje ślad „nie dokończono”,
+            # więc przerwanie po zatwierdzeniu nie zamyka sprawy w dzienniku i drugie dokończenie ją domknie.
             core_dziennik.zapisz(
                 conn,
-                operacja="faktura_dokonczenie_dekretacji",
+                operacja="faktura_dokonczenie_dekretacji.nie_dokonczono",
                 encja="faktura_sprzedazy",
                 dane_przed={"faktura_id": faktura.faktura_id},
                 dane_po={
@@ -904,6 +906,19 @@ def dokoncz_dekretacje(
                 if nie_dokonczono is None
                 else f"{nie_dokonczono}\n{wizualizacja.powod_odmowy}"
             )
+        if nie_dokonczono is None:
+            with transakcja(conn):
+                core_dziennik.zapisz(
+                    conn,
+                    operacja="faktura_dokonczenie_dekretacji",
+                    encja="faktura_sprzedazy",
+                    dane_przed={"faktura_id": faktura.faktura_id},
+                    dane_po={
+                        "dekret_id": dekret_id,
+                        "rejestr_vat_id": rejestr_vat_id,
+                    },
+                    encja_id=faktura.faktura_id,
+                )
 
     return WynikDokonczeniaDekretacji(
         faktura=faktura,
