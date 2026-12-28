@@ -714,7 +714,7 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
     def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
         # Nadwyżka z poprzedniego okresu jest jawnym zerem: generator bez P_39 odmawia.
         uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
-        _zasil_fakture_ze_zwrotem(conn)
+        _zasil_fakture_ze_zwrotem(conn, _cfg)
         uslugi_jpk.generuj_v7m(
             cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
         )
