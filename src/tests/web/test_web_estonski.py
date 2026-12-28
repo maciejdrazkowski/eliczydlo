@@ -513,7 +513,7 @@ def test_ekran_daje_pobranie_cit8e_z_polem_nadpisz(klient, csrf_sesji, ustawieni
     strona = klient.get("/estonski")
 
     assert strona.status_code == 200
-    assert 'action="/estonski/cit8e"' in strona.text
+    assert 'action="/estonski/cit8e?okres=' in strona.text
     assert 'name="nadpisz"' in strona.text
     assert "Pobierz XML CIT-8E" in strona.text
 
