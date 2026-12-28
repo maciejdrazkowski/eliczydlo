@@ -8,16 +8,19 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.podatki import egzekucja as podatki_egzekucja
 from eliczydlo.podatki import karty_sytuacji as ks
+from eliczydlo.podatki import kary_skarbowe as podatki_kary
 from eliczydlo.podatki import odsetki as podatki_odsetki
 from eliczydlo.podatki import ordynacja_terminy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz import swieta as terminarz_swieta
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.sytuacje.stan import Stan
 from eliczydlo.uslugi.sytuacje.wykrywacze import Trafienie
@@ -169,6 +172,293 @@ def wzor(
     return _nieznane(f"Program tej kwoty jeszcze nie liczy. Wzór: {parametry['wzor']}. Potrzebne dane: {parametry['dane']}.")
 
 
+_GROSZ = Decimal("0.01")
+_LICZBY_RAT = ("3", "6", "12")
+_JDG = ("jdg_kpir", "jdg_ryczalt")
+_FORMY_SPOLEK = ("sp_cywilna", "sp_zoo")
+_POLA_KARY = frozenset(
+    {"grzywna_od", "mandat_do", "prog_wykroczenia", "dobrowolnie_wykroczenie_od", "dobrowolnie_przestepstwo_od"}
+)
+_WIELE_TERMINOW = "Ta zaległość ma kilka terminów, więc program nie liczy tego jedną datą."
+_POWOD_SANKCJI_JDG = (
+    "Osobie fizycznej, która za ten sam czyn odpowiada z kodeksu karnego skarbowego, urząd nie ustala "
+    "dodatkowego zobowiązania VAT. Możliwe są odsetki 150% i grzywna."
+)
+_POWOD_PODWYZSZONEJ_NIESPELNIONE = "Warunki podwyższonej stawki nie są spełnione."
+_DOPISEK_SPOLKA_PODWYZSZONA = (
+    "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
+)
+
+
+def _wielotranszowa(trafienie: Trafienie) -> bool:
+    """Zaległość z kilkoma terminami: jednej daty nie da się przypisać, więc żadne liczenie z datą nie wchodzi."""
+    return trafienie.zaleglosc is not None and len(trafienie.zaleglosc.transze) > 1
+
+
+def _skladkowa(trafienie: Trafienie) -> bool:
+    return trafienie.zaleglosc is not None and uslugi_zaleglosci.czy_skladkowy(trafienie.zaleglosc.obowiazek)
+
+
+def plan_rat(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Koszt planu rat: opłata za raty z odpowiedzi „Kiedy możesz zapłacić pierwszą ratę?” i „Na ile rat?”.
+
+    Raty dzielą kwotę równo do grosza, ostatnia dostaje resztę, a terminy są od pierwszej raty co miesiąc.
+    Wynik to opłata prolongacyjna, a odsetki do wniosku i bez decyzji idą do dopisku jako szacunek."""
+    if _wielotranszowa(trafienie):
+        return _nieznane(_WIELE_TERMINOW)
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    if trafienie.termin is None:
+        return _nieznane("Program nie zna terminu tej sytuacji.")
+    if trafienie.kwota <= 0:
+        return Wynik(Decimal("0"), None, None, "", dopisek="Nie ma czego rozkładać na raty.")
+    pierwsza_tekst = odpowiedzi.get("pierwsza_rata", "")
+    liczba_tekst = odpowiedzi.get("liczba_rat", "")
+    if not pierwsza_tekst or not liczba_tekst:
+        return _nieznane("Podaj pierwszą ratę i liczbę rat, wtedy policzymy koszt.")
+    pierwsza = _data(pierwsza_tekst)
+    if pierwsza is None:
+        return _nieznane(f"Pierwsza rata „{pierwsza_tekst}” nie jest datą w formacie RRRR-MM-DD.")
+    if liczba_tekst not in _LICZBY_RAT:
+        return _nieznane("Liczba rat to 3, 6 albo 12.")
+    liczba = int(liczba_tekst)
+    kwota = trafienie.kwota
+    kwota_raty = (kwota / liczba).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    raty = tuple(
+        (
+            ordynacja_terminy.dodaj_miesiace(pierwsza, i),
+            kwota_raty if i < liczba - 1 else kwota - kwota_raty * (liczba - 1),
+        )
+        for i in range(liczba)
+    )
+    koszt = podatki_odsetki.koszt_planu(
+        kwota, trafienie.termin, stan.dzisiaj, raty, skladki=_skladkowa(trafienie)
+    )
+    dopisek = (
+        f"Szacunek. Odsetki do wniosku: {formatuj_kwote(koszt.odsetki_do_wniosku)} zł. "
+        f"Odsetki bez decyzji: {formatuj_kwote(koszt.bez_decyzji)} zł."
+    )
+    return Wynik(koszt.oplata, None, None, "", dopisek=dopisek)
+
+
+def bez_odsetek_do(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Ostatni dzień, w którym odsetki od kwoty są jeszcze zerem (próg z rejestru)."""
+    if _wielotranszowa(trafienie):
+        return _nieznane(_WIELE_TERMINOW)
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    if trafienie.termin is None:
+        return _nieznane("Program nie zna terminu tej sytuacji.")
+    if trafienie.kwota <= 0:
+        return _nieznane("Nie ma kwoty, od której liczą się odsetki.")
+    dzien = podatki_odsetki.ostatni_dzien_bez_odsetek(
+        trafienie.kwota, trafienie.termin, skladki=_skladkowa(trafienie)
+    )
+    return Wynik(None, dzien, None, "")
+
+
+def dzienny_koszt(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Koszt jednego dnia zwłoki od kwoty sprawy według stawki z dnia dzisiejszego."""
+    if _wielotranszowa(trafienie):
+        return _nieznane(_WIELE_TERMINOW)
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    return Wynik(podatki_odsetki.dzienny_koszt(trafienie.kwota, stan.dzisiaj), None, None, "")
+
+
+def sankcja_vat(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Dodatkowe zobowiązanie VAT z art. 112b ust. 1. Spółka widzi najwyższą sankcję („najwyżej”).
+
+    JDG nie ma kwoty: za ten sam czyn odpowiada z kodeksu karnego skarbowego, więc urząd nie ustala tej sankcji."""
+    forma = stan.forma_na(stan.dzisiaj)
+    if forma is None:
+        return _nieznane("Program nie zna formy podmiotu, więc nie wie, czy urząd ustala dodatkowe zobowiązanie VAT.")
+    if forma in _JDG:
+        return _nieznane(_POWOD_SANKCJI_JDG)
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    kwota = podatki_kary.najwyzsza_sankcja_vat(trafienie.kwota, "bez_korekty", stan.dzisiaj)
+    return Wynik(kwota, None, None, "", dopisek="najwyżej")
+
+
+def podwyzszona_stawka(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Odsetki z mnożnikiem 1,5 (art. 56b OP), gdy zaniżenie spełnia warunki z art. 112b; tylko dla czynnego VAT.
+
+    Liczy je ten sam rachunek co zaległości, z mnożnikiem z rejestru. Dla spółki dopisek mówi, że 150 % się
+    nie stosuje, gdy urząd ustala dodatkowe zobowiązanie VAT."""
+    if _wielotranszowa(trafienie):
+        return _nieznane(_WIELE_TERMINOW)
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    if stan.vat_na(stan.dzisiaj) != "czynny":
+        return _nieznane("Podwyższona stawka odsetek dotyczy tylko czynnego podatnika VAT.")
+    naleznosc_tekst = odpowiedzi.get(parametry["naleznosc_z"], "")
+    if not naleznosc_tekst:
+        return _nieznane("Podaj należność, wtedy sprawdzimy warunki podwyższonej stawki.")
+    naleznosc = parsuj_kwote(naleznosc_tekst)
+    if not podatki_kary.czy_podwyzszona_stawka_vat(trafienie.kwota, naleznosc, stan.dzisiaj):
+        return _nieznane(_POWOD_PODWYZSZONEJ_NIESPELNIONE)
+    mnoznik = rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK
+    if trafienie.zaleglosc is not None:
+        wynik = odsetki(stan, trafienie, odpowiedzi, {"mnoznik": mnoznik}, wczesniej)
+    else:
+        if trafienie.termin is None:
+            return _nieznane("Program nie zna terminu tej sytuacji.")
+        kwota = podatki_odsetki.odsetki_od_kwoty(
+            trafienie.kwota,
+            trafienie.termin,
+            stan.dzisiaj,
+            mnoznik=rejestr_regul.wartosc(mnoznik, stan.dzisiaj),
+        )
+        wynik = Wynik(kwota, None, None, "")
+    if stan.forma_na(stan.dzisiaj) in _FORMY_SPOLEK and wynik.kwota is not None:
+        wynik = replace(wynik, dopisek=_DOPISEK_SPOLKA_PODWYZSZONA)
+    return wynik
+
+
+def kara(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Jedno widełki kary z minimalnego wynagrodzenia na dzień czynu (`dzien_z`), wybrane parametrem `pole`."""
+    dzien = _data(odpowiedzi.get(parametry["dzien_z"], ""))
+    if dzien is None:
+        return _nieznane("Podaj dzień czynu, wtedy policzymy widełki kary.")
+    pole = parametry["pole"]
+    if pole not in _POLA_KARY:
+        return _nieznane(f"Nie ma widełek kary „{pole}”.")
+    return Wynik(getattr(podatki_kary.widelki_kary(dzien), pole), None, None, "")
+
+
+def koszty_egzekucji(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Opłata manipulacyjna i egzekucyjna dla jednego tytułu wykonawczego (szacunek).
+
+    Odsetki biorą się z wcześniejszego liczenia karty (`odsetki`), upomnienie z odpowiedzi, a `dobrowolnie` z
+    parametru „tak” albo „nie”."""
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    odsetki_wynik = wczesniej[parametry["odsetki"]]
+    if odsetki_wynik.kwota is None:
+        return _nieznane(odsetki_wynik.powod or "Program nie zna odsetek.")
+    upomnienie_tekst = odpowiedzi.get(parametry["upomnienie_z"], "")
+    if not upomnienie_tekst:
+        return _nieznane("Podaj koszt upomnienia (0, gdy go nie było), wtedy policzymy koszt egzekucji.")
+    upomnienie = parsuj_kwote(upomnienie_tekst)
+    dobrowolnie = parametry["dobrowolnie"]
+    if dobrowolnie not in ("tak", "nie"):
+        return _nieznane("Nie wiadomo, czy zapłata jest dobrowolna.")
+    kwota = podatki_egzekucja.koszty_egzekucji(
+        trafienie.kwota,
+        odsetki_wynik.kwota,
+        upomnienie,
+        dobrowolnie=dobrowolnie == "tak",
+        na_dzien=stan.dzisiaj,
+    )
+    return Wynik(kwota, None, None, "", dopisek="szacunek dla jednego tytułu wykonawczego")
+
+
+def dni_robocze(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Dzień po n dniach roboczych od daty z odpowiedzi (`od_z`), bez przesunięcia kalendarzowego."""
+    tekst = odpowiedzi.get(parametry["od_z"], "")
+    if not tekst:
+        return _nieznane("Podaj datę, od której liczymy dni robocze.")
+    od = _data(tekst)
+    if od is None:
+        return _nieznane(f"Data „{tekst}” nie jest datą w formacie RRRR-MM-DD.")
+    dni = int(parametry["dni"])
+    if dni < 0:
+        return _nieznane("Liczba dni roboczych nie może być ujemna.")
+    return Wynik(None, terminarz_swieta.dzien_roboczy_numer(od, dni), None, "")
+
+
+def odsetki_stale(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Odsetki od kwoty sprawy po stałej stopie z karty (`stopa`) między datami z odpowiedzi (`od_z`, `do_z`)."""
+    if _wielotranszowa(trafienie):
+        return _nieznane(_WIELE_TERMINOW)
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    try:
+        stopa = Decimal(parametry["stopa"])
+    except InvalidOperation:
+        return _nieznane(f"Stopa „{parametry['stopa']}” nie jest liczbą.")
+    od_tekst = odpowiedzi.get(parametry["od_z"], "")
+    do_tekst = odpowiedzi.get(parametry["do_z"], "")
+    if not od_tekst or not do_tekst:
+        return _nieznane("Podaj początek i koniec liczenia, wtedy policzymy odsetki.")
+    od = _data(od_tekst)
+    do = _data(do_tekst)
+    if od is None or do is None:
+        return _nieznane("Daty liczenia odsetek muszą być w formacie RRRR-MM-DD.")
+    if do < od:
+        return _nieznane("Koniec liczenia jest przed jego początkiem.")
+    return Wynik(podatki_odsetki.odsetki_stale(trafienie.kwota, stopa, od, do), None, None, "")
+
+
+def udzial(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Kwota sprawy razy ułamek z klucza rejestru (`klucz`), do grosza."""
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    ulamek = rejestr_regul.wartosc(parametry["klucz"], stan.dzisiaj)
+    return Wynik((trafienie.kwota * ulamek).quantize(_GROSZ, rounding=ROUND_HALF_UP), None, None, "")
+
+
 LICZYDLA: Mapping[
     str,
     Callable[[Stan, Trafienie, Mapping[str, str], Mapping[str, str], Mapping[str, Wynik]], Wynik],
@@ -179,6 +469,16 @@ LICZYDLA: Mapping[
     "licznik_jpk": licznik_jpk,
     "termin": termin,
     "wzor": wzor,
+    "plan_rat": plan_rat,
+    "bez_odsetek_do": bez_odsetek_do,
+    "dzienny_koszt": dzienny_koszt,
+    "sankcja_vat": sankcja_vat,
+    "podwyzszona_stawka": podwyzszona_stawka,
+    "kara": kara,
+    "koszty_egzekucji": koszty_egzekucji,
+    "dni_robocze": dni_robocze,
+    "odsetki_stale": odsetki_stale,
+    "udzial": udzial,
 }
 
 

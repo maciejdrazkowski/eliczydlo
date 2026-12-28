@@ -28,7 +28,26 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 KATALOG_KART = Path(__file__).parent / "karty"
 
 FAKTY_PROGRAMU: frozenset[str] = frozenset({"forma_firmy", "vat", "zawieszenie_w_okresie", "kontrola_trwa", "moze_zaplacic"})
-RODZAJE_LICZEN: frozenset[str] = frozenset({"kwota_sprawy", "odsetki", "suma", "licznik_jpk", "termin", "wzor"})
+RODZAJE_LICZEN: frozenset[str] = frozenset(
+    {
+        "kwota_sprawy",
+        "odsetki",
+        "suma",
+        "licznik_jpk",
+        "termin",
+        "wzor",
+        "plan_rat",
+        "bez_odsetek_do",
+        "dzienny_koszt",
+        "kara",
+        "sankcja_vat",
+        "podwyzszona_stawka",
+        "koszty_egzekucji",
+        "dni_robocze",
+        "odsetki_stale",
+        "udzial",
+    }
+)
 
 # Nazwy liczeń, które wolno użyć w tekście bez własnego liczenia.
 NAZWY_STALE_W_TEKSCIE: frozenset[str] = frozenset({"okres", "termin", "dzis"})
