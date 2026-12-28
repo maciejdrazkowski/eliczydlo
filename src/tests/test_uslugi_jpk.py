@@ -23,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
+from eliczydlo.core import zegar
 from eliczydlo.core.config import JPK_BRAMKA_ADRESY, Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
@@ -1665,10 +1666,16 @@ def test_v7k_blad_zapisu_upo_zostawia_bajty_w_kolejce(tmp_path, conn, kontekst, 
     assert bytes(bajty) == b"<UPO>PROD</UPO>"
 
 
-def test_korekta_v7m_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst):
+def _przypnij_zegar(monkeypatch) -> None:
+    """Zegar programu stoi w dniu po zakończeniu IV kwartału 2026: wynik blokady korekty nie zależy od dnia uruchomienia."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 1, 20, 10, 0).astimezone())
+
+
+def test_korekta_v7m_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst, monkeypatch):
     """Korekta (CelZlozenia 2) za 2026-08 wygenerowana po złożeniu pierwotnym. Kontrola VAT za ten okres wszczęta
     później zawiesza prawo do korekty (art. 81b § 1 pkt 1 Ordynacji), więc wysyłka odmawia przed wierszem próby
     i przed bramką. Plik jest zgodny z danymi, więc odmowa nie idzie z kontroli zgodności."""
+    _przypnij_zegar(monkeypatch)
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWOTNE</UPO>"))) as client:
@@ -1689,9 +1696,10 @@ def test_korekta_v7m_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, konte
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == proby_przed
 
 
-def test_korekta_v7k_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst):
+def test_korekta_v7k_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst, monkeypatch):
     """Jak w V7M, dla kwartalnej deklaracji: korekta za IV kwartał 2026 wygenerowana po złożeniu, potem kontrola VAT
     za ten kwartał. Wysyłka odmawia przed wierszem próby i przed bramką."""
+    _przypnij_zegar(monkeypatch)
     cfg = _cfg(tmp_path)
     _profil_v7k(conn, czestotliwosc="kwartalna")
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
