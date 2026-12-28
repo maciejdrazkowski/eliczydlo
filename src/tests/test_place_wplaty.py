@@ -1330,6 +1330,36 @@ def test_ryczaltowiec_zlozenie_dra_z_wynagrodzeniem_zapisuje_przyczyne_bez_wpisu
     assert "ewidencji przychodów" in pozycja.zdanie
 
 
+def test_brutto_z_kropka_tysiecy_odmawia_pozycji_listy(tmp_path: Path):
+    """Brutto „6.000” to 6000 zł, nie 6 zł: zapis z kropką tysięcy jest odmową kodem `place.kwota` i pozycja listy
+    nie powstaje. Dziś `_kwota` czyta „6.000” jako 6,000 i pozycja zapisuje się z brutto 6,00 zł."""
+    cfg = _cfg_dra(tmp_path, forma="jdg")
+    conn = db.polacz(tmp_path / "kropka.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
+    _wlasciciel_jdg(conn)
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst="6.000",
+            godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
+        )
+    assert blad.value.kod == "place.kwota"
+    assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac") == 0
+    conn.close()
+
+
 def test_ryczaltowiec_po_zakonczeniu_dzialalnosci_dostaje_przyczyne_zakonczenia(jdg_z_pracownica):
     """Ryczałt po zakończeniu działalności: przyczyną jest koniec działalności (31.12.2026), a nie polecenie
     wpisu do ewidencji przychodów. Działalność zakończona nie ma już ewidencji do uzupełnienia, więc informacja

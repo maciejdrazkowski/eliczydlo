@@ -644,6 +644,8 @@ class EkranBank(QWidget):
         # Uzupełnienie różnicy, które odmowa `bank.roznica_srodek_trwaly` zatrzymała: ponawiane po zgodzie.
         self._uzupelnienie_czeka: dict[str, object] | None = None
         self._propozycje: tuple[PropozycjaWpisu, ...] = ()
+        # Okresy obrotowe czytane osobno: dialog zatwierdzenia czyta je przy kliknięciu, więc startuje z pustą listą.
+        self._okresy: tuple[polecenia.WierszOkresuObrotowego, ...] = ()
         self._pominiete: tuple[PominietaPozycja, ...] = ()
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
         self._rozjazdy: tuple[RozjazdSalda, ...] = ()
@@ -1169,7 +1171,7 @@ class EkranBank(QWidget):
         self._pozycja_w_trakcie_rozstrzygania = None
         self._rozdzial_czeka = None
         self._propozycje = ()
-        self._okresy: tuple[polecenia.WierszOkresuObrotowego, ...] = ()
+        self._okresy = ()
         self._pominiete = ()
         self._decyzje = ()
         self._rozjazdy = ()

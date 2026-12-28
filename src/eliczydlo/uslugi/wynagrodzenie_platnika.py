@@ -125,12 +125,13 @@ def ujmij_po_zlozeniu_dra(
             )
             dekret_id = wynik.dekret_id
         else:
+            # Koniec działalności ma pierwszeństwo: po nim nie ma już czego wpisywać w ewidencji.
             # Ryczałt nie prowadzi KPiR: przychód zapisuje podatnik w swojej ewidencji, a wpis do KPiR by go zafałszował.
             powod_zakonczenia = powod_po_zakonczeniu(cfg, conn, zlozono)
-            if podatki_profil.forma_ryczalt_dnia(conn, zlozono):
-                przyczyna = f"ryczałt: wpisz wynagrodzenie płatnika za DRA {okres} w ewidencji przychodów"
-            elif powod_zakonczenia is not None:
+            if powod_zakonczenia is not None:
                 przyczyna = f"{powod_zakonczenia}; wynagrodzenie płatnika za DRA {okres} trzeba ująć ręcznie"
+            elif podatki_profil.forma_ryczalt_dnia(conn, zlozono):
+                przyczyna = f"ryczałt: wpisz wynagrodzenie płatnika za DRA {okres} w ewidencji przychodów"
             else:
                 kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
                     conn,

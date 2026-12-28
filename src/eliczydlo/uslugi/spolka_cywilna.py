@@ -303,6 +303,7 @@ def uwaga_zmiany_kpir(conn: sqlite3.Connection, miesiac: str) -> str | None:
     """Uwaga, gdy KPiR zmieniła się po policzeniu zaliczek wspólników za `miesiac`: zapisany dochód udziału
     różni się od dochodu udziału z bieżącej KPiR. Bez zaliczek i bez różnicy uwagi nie ma. Błąd liczenia dochodu
     (`KpirError`) idzie jako powód, bo bez dochodu nie wiadomo, czy zaliczka jest aktualna."""
+    _sprawdz_miesiac(miesiac)
     zaliczki_miesiaca = podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
     if not zaliczki_miesiaca:
         return None

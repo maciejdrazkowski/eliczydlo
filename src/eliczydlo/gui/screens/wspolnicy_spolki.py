@@ -225,6 +225,7 @@ class EkranWspolnicySpolki(QWidget):
     def odswiez_zaliczki(self) -> None:
         self._zaslona.pokaz("Czytanie zaliczek…")
         self._kontekst.wyslij(self._watek, _POL_ZALICZKI, polecenia.zaliczki_wspolnikow, self._miesiac.text().strip())
+        self._uwaga_kpir.clear()
         self._kontekst.wyslij(
             self._watek, _POL_UWAGA_KPIR, polecenia.uwaga_zmiany_kpir_wspolnikow, self._miesiac.text().strip()
         )
@@ -475,4 +476,6 @@ class EkranWspolnicySpolki(QWidget):
         self._komunikat.clear()
         self._lista.setPlainText("")
         self._zaliczki.setPlainText("")
+        # Uwaga dotyczy zaliczek poprzedniej spółki, więc nie może zostać przy nowym podmiocie.
+        self._uwaga_kpir.clear()
         self._zaslona.ukryj()
