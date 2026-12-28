@@ -3404,12 +3404,65 @@ def test_ulga_w_dniu_31_12_roku_wystawienia_plus_3_jeszcze_przysluguje(conn, mon
     # 31.12.2029 to ostatni dzień z ulgą (dzisiaj > 31.12 roku +3 to odmowa). Okres JPK wynika z terminu: 2026-05.
     faktura = _faktura_do_ulgi(conn, monkeypatch)
 
-    okres = korekty_vat.zastosuj_ulge_zle_dlugi(
+    okres, _zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
         conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2029, 12, 31), kontekst=kontekst_testowy()
     )
 
     assert okres == "2026-05"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 1
+
+
+def _zlozony_jpk(conn, okres: str) -> None:
+    """JPK_V7M za `okres` przyjęty przez bramkę: wiersz złożenia, taki jaki zapisuje wysyłka."""
+    zlozenia_model.zapisz(
+        conn, kanal="jpk_v7m", rodzaj="JPK_V7M", okres=okres, zlozono=f"{okres}-25", status="przyjete"
+    )
+
+
+def test_ulga_w_zlozonym_okresie_jpk_zwraca_zdanie_o_korekcie(conn, monkeypatch):
+    # Ulga z 10.05.2026 wchodzi w JPK za 2026-05, który już złożono: wynik niesie zdanie o korekcie tego okresu.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+    _zlozony_jpk(conn, "2026-05")
+
+    okres, zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+
+    assert okres == "2026-05"
+    assert zdanie == "Za 2026-05 JPK jest już złożony, więc trzeba złożyć korektę tego okresu."
+
+
+def test_ulga_bez_zlozonego_jpk_nie_ma_zdania(conn, monkeypatch):
+    # Bez złożenia za 2026-05 nie ma czego korygować w JPK: zdanie pusty napis.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+
+    okres, zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+
+    assert okres == "2026-05"
+    assert zdanie == ""
+
+
+def test_zmiana_pojazdu_w_zlozonym_okresie_jpk_zwraca_zdanie_o_korekcie(conn):
+    # Pojazd 50 % kupiony 10.03.2026. Zmiana na 100 % z 15.05.2026, wpisana w sierpniu z VAT-26 z maja, a JPK za
+    # 2026-05 już złożony: K_44 wchodzi w 2026-05 (dzień skutku to dzień zmiany), więc zdanie dotyczy tego okresu.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zlozony_jpk(conn, "2026-05")
+
+    zmiana, zdanie = _zmien(
+        conn, faktura, data_zmiany=date(2026, 5, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 5, 15),
+    )
+
+    assert zmiana > 0
+    assert list(korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura)) == ["2026-05"]
+    assert zdanie == "Za 2026-05 JPK jest już złożony, więc trzeba złożyć korektę tego okresu."
 
 
 def test_ulga_wobec_nabywcy_nieczynnego_to_odmowa(conn, monkeypatch):
