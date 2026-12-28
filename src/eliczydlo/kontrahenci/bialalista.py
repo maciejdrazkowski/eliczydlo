@@ -349,7 +349,8 @@ def komunikat_kosztu(
     `brutto` (złote) decyduje o progu 15 000 zł. `koszt` (złote) to część faktury, która wchodzi do KPiR: netto
     plus VAT nieodliczony. Wyłączenia i nieustalone liczą się z tej części, proporcjonalnie do zapłaty:
     zapłata razy `koszt` przez `brutto_kosztu`, czyli brutto w złotych po tym samym kursie co koszt i zapłaty
-    (domyślnie `brutto`; różni się od niego tylko przy walucie obcej). `koszt` równy `None` oznacza, że program
+    (domyślnie `brutto`; różni się od niego tylko przy walucie obcej). Łączny udział nie przekracza `koszt`: płatności
+    liczą się od najwcześniejszej, a każda dostaje tylko resztę kosztu. `koszt` równy `None` oznacza, że program
     nie wie, jaki to koszt, więc nie podaje kwot. `koszt` równy zero (np. reprezentacja) nie ma czego zmniejszyć,
     więc nie daje wyłączeń, a ostrzeżenia z art. 117ba OP zostają.
 
@@ -392,17 +393,23 @@ def komunikat_kosztu(
     nieustalone: dict[tuple[int, int], Decimal] = {}
     bez_daty_zlecenia: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
+    # Koszt jest jeden: każdy udział bierze z tego, co zostało, a zapłaty idą od najwcześniejszej, więc suma wyłączeń
+    # nie przekracza kosztu faktury, a kolejność listy nie przesuwa go między miesiącami.
+    pozostaly = koszt if koszt else Decimal(0)
     ostrzezenia: list[str] = []
     nieustalone_kwoty: list[Platnosc] = []
-    for p in platnosci:
+    for p in sorted(platnosci, key=lambda zapl: zapl.data):
         if p.kwota is None:
             nieustalone_kwoty.append(p)
             continue
         if p.bez_rachunku:
             if koszt:
-                wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
-                    _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
-                )
+                udzial = min(_udzial_kosztu(p.kwota, koszt, brutto_kosztu), pozostaly)
+                pozostaly -= udzial
+                if udzial:
+                    wylaczone[(p.data.year, p.data.month)] = (
+                        wylaczone.get((p.data.year, p.data.month), Decimal(0)) + udzial
+                    )
             continue
         if p.w_wykazie or p.zaplata_mpp:
             continue
@@ -432,10 +439,13 @@ def komunikat_kosztu(
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
             if przed_zmiana and koszt:
+                udzial = min(_udzial_kosztu(p.kwota, koszt, brutto_kosztu), pozostaly)
+                pozostaly -= udzial
                 zbior = wylaczone if p.dostawca_czynny else nieustalone
-                zbior[(p.zlecenie.year, p.zlecenie.month)] = zbior.get(
-                    (p.zlecenie.year, p.zlecenie.month), Decimal(0)
-                ) + _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
+                if udzial:
+                    zbior[(p.zlecenie.year, p.zlecenie.month)] = zbior.get(
+                        (p.zlecenie.year, p.zlecenie.month), Decimal(0)
+                    ) + udzial
 
     wylaczenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())
