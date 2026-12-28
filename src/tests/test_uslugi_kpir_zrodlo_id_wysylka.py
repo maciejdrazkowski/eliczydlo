@@ -14,7 +14,7 @@ Test przechodzi CAŁĄ drogę właściciela przez `main`, nie przez funkcję:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -23,6 +23,8 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -31,6 +33,40 @@ from tests.conftest import oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 OKRES = "2026-08"
+
+
+def _zapisz_xml_sprzedazy(conn: sqlite3.Connection, katalog: Path, faktura_id: int) -> None:
+    """Zapisuje XML FA(3) faktury, tak jak zostawia go wysyłka. Bez XML-u odtworzenie wizualizacji po zatwierdzeniu
+    odmawia, a `faktury dokoncz-ksiegowanie` kończy się kodem 1. Dane zgodne z `_dodaj_fakture_sprzedazy`: pozycja
+    23 %, netto 1000,00, VAT 230,00, nabywca 1111111111. Nagłówek dostaje sumy z XML-u, bo wysyłka je zapisuje."""
+    dane = DaneFaktury(
+        jst=False,
+        gv=False,
+        numer="FV/2026/1",
+        data_wystawienia=date(2026, 8, 5),
+        data_sprzedazy=date(2026, 8, 5),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="Test", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa programistyczna",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+    )
+    sciezka = katalog / "FV_2026_1.xml"
+    sciezka.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime(2026, 8, 5, 12, 0, 0)))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ?, netto = '1000.00', vat = '230.00', brutto = '1230.00' "
+        "WHERE id = ?",
+        (str(sciezka), faktura_id),
+    )
+    conn.commit()
 
 @pytest.fixture
 def conn(tmp_path: Path):
@@ -63,6 +99,7 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, tmp
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", status="wyslana", data="2026-08-05"
     )
+    _zapisz_xml_sprzedazy(conn, tmp_path, faktura_id)
     # Rejestr VAT sprzedaży już zasilony — jedyny brak to wpis w KPiR, tak
     # żeby test dowodził DOKŁADNIE drogi z komunikatu, nie mieszał jej z
     # innym brakiem (`czego_brakuje` potrafi zgłosić kilka naraz).
