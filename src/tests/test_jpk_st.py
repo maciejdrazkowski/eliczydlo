@@ -880,7 +880,7 @@ def test_jpk_st_nie_zada_raty_zbytego_skladnika_z_luki_po_otwarciu_miesiaca(conn
 
 
 def test_luka_przy_zbyciu_bez_kosztu_daje_odpis_do_zaksiegowania(conn, cfg):
-    """Uwaga 2 z porcji 4 recenzji 361 i zlecenie: zbycie bez kosztu (cele osobiste) nie zapisuje wartości
+    """Zbycie bez kosztu (cele osobiste) nie zapisuje wartości
     niezamortyzowanej w KPiR, więc rata do miesiąca zbycia wolno zaksięgować po otwarciu miesiąca. Ręcznie: laptop
     4 800 zł, stawka 50 %, rata 4 800 × 0,50 / 12 = 200 zł. Wrzesień 2026 zamknięty bez odpisu, zbycie 20.10.2026
     na cele osobiste (koszt 0, bez wpisu zbycia w KPiR). Po otwarciu września odpis 200,00 zł przechodzi, a
@@ -908,7 +908,7 @@ def test_luka_przy_zbyciu_bez_kosztu_daje_odpis_do_zaksiegowania(conn, cfg):
 
 
 def test_jpk_st_ostrzega_o_racie_w_koszcie_zbycia_trzecim_powodem(conn, cfg):
-    """Uwaga 8 z porcji 5: ostrzeżenie mówi o trzech powodach, a trzeci to „rata jest już w koszcie zbycia”. Ręcznie:
+    """Ostrzeżenie ma trzy powody, a trzeci to „rata jest już w koszcie zbycia”. Ręcznie:
     laptop 4 800 zł, stawka 50 %, rata 200 zł. Wrzesień zamknięty bez odpisu, zbycie 20.10.2026 odpłatne (przychód 0,
     koszt = wartość niezamortyzowana w KPiR), więc rata za wrzesień leży w koszcie zbycia i nie da się jej wpisać.
     W ostrzeżeniu ma być trzeci powód i wrześniowa rata nie może wejść do pliku."""

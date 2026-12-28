@@ -588,7 +588,7 @@ def test_brama_odmawia_miesiaca_przed_poczatkiem_ksiegi(cfg, conn, kontekst):
 
 
 def test_otwarcie_miesiaca_ze_zlozonym_jpk_v7m_ostrzega_o_korekcie(cfg, conn, kontekst):
-    """Uwaga 6 z recenzji 361: otwarcie zamkniętego miesiąca otwiera też rejestr VAT tego miesiąca. Gdy JPK_V7M za
+    """Otwarcie zamkniętego miesiąca otwiera też rejestr VAT tego miesiąca. Gdy JPK_V7M za
     okres jest złożony, wynik usługi ma zdanie o korekcie, a bez złożenia zdania nie ma. Ręcznie: jeden wpis kosztowy
     za lipiec, bez odpisu i bez korekty, więc otwarcie nie zmienia kwot, a zmienia tylko zdanie w `ostrzezenia`."""
     _wpis_w_ksiedze(conn)

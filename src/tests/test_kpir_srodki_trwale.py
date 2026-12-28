@@ -1274,7 +1274,7 @@ def test_zaliczone_wieksze_niz_odpisy_sprzed_programu_odmawia_przed_zapisem(conn
 
 
 def test_wykaz_odmawia_gdy_odpisy_przed_programem_kończą_się_po_dniu_wykazu(conn: sqlite3.Connection):
-    """Uwaga 4 z recenzji 360: odpisy sprzed programu do 2026-09 przy wykazie na 30.06.2026 dawały po cichu 0 w sumie.
+    """Odpisy sprzed programu do 2026-09 przy wykazie na 30.06.2026 dawały po cichu 0 w sumie.
     Ręcznie: odpisy 1 800 zł (9 × 200 zł) do 2026-09, wykaz na 30.06.2026 nie ma ich w sumie ani w koszcie, więc
     wykaz odmawia z nazwą składnika i kodem `kpir.wykaz_odpisy_przed_do_po_dniu`, zamiast podać zaniżoną sumę."""
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(

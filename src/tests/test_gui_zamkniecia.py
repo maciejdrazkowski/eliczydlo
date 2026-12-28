@@ -1738,7 +1738,7 @@ def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zad
 
 
 def test_wynik_otwarcia_miesiaca_idzie_przez_obsluge_polecenia(qtbot, monkeypatch, watek_gotowy):
-    """Uwaga 5 z recenzji 361: test wołał `_pokaz_wynik_otwarcia_miesiaca` wprost, więc usunięcie gałęzi
+    """Test wołał `_pokaz_wynik_otwarcia_miesiaca` wprost, więc usunięcie gałęzi
     `_POL_OTWORZ_MIESIAC` w `_wynik_gotowy` zostawiało go zielonym. Tu wynik idzie przez identyfikator polecenia.
     Ręcznie: wynik ma jeden plik `kpir-2026-03.xml` i jedno ostrzeżenie, więc komunikat zawiera nazwę pliku oraz tekst
     ostrzeżenia, a panel eksportu dostaje dokładnie ten plik. Bez gałęzi `_POL_OTWORZ_MIESIAC` lista komunikatów
@@ -1765,7 +1765,7 @@ def test_wynik_otwarcia_miesiaca_idzie_przez_obsluge_polecenia(qtbot, monkeypatc
 
 
 def test_otwarcie_miesiaca_pokazuje_komunikat_i_pliki_eksportu(qtbot, monkeypatch, watek_gotowy):
-    """N1 z recenzji 169: po sukcesie otwarcia miesiąca okno nie pokazywało komunikatu ani plików eksportu, a CLI i strona
+    """Po sukcesie otwarcia miesiąca okno nie pokazywało komunikatu ani plików eksportu, a CLI i strona
     pokazywały. Ręcznie: eksport po otwarciu to jeden plik, więc komunikat ma zawierać jego nazwę. Bez poprawki
     gałąź `_POL_OTWORZ_MIESIAC` tylko odświeża ekran i lista komunikatów zostaje pusta."""
     cfg, watek, _ = watek_gotowy
@@ -1788,7 +1788,7 @@ def test_otwarcie_miesiaca_pokazuje_komunikat_i_pliki_eksportu(qtbot, monkeypatc
 
 
 def test_otwarcie_miesiaca_pustym_powodem_pokazuje_komunikat(qtbot, monkeypatch, watek_gotowy):
-    """Uwaga 4 z recenzji 361: po OK z pustym albo białym powodem okno zamykało się bez słowa. Teraz pokazuje
+    """Po OK z pustym albo białym powodem okno zamykało się bez słowa. Teraz pokazuje
     komunikat i nie wysyła polecenia. Anulowanie (Cancel) zostaje ciche. Ręcznie: powód z samych spacji po `strip()`
     jest pusty, więc to ten sam przypadek co pusty ciąg."""
     cfg, watek, _ = watek_gotowy

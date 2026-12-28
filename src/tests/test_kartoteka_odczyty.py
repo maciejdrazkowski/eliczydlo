@@ -249,7 +249,7 @@ def test_karta_skladnika_odmawia_dla_nieistniejacego_id(conn):
 
 
 def test_karta_pokazuje_odpisy_sprzed_programu_osobno_od_rat_planu(conn):
-    """Uwaga 5 z recenzji 360: karta nie mówiła o odpisach sprzed programu, a liczba rat wyglądała jak cały okres.
+    """Karta nie mówiła o odpisach sprzed programu, a liczba rat wyglądała jak cały okres.
     Ręcznie: odpisy sprzed programu 1 800 zł (9 × 200 zł) do 2025-12. Karta podaje kwotę 1800.00 i miesiąc 2025-12
     osobno. Liczba rat to tylko plan w programie, więc odpisy sprzed programu w niej nie są, a ich miesiące nie wchodzą
     do planu (plan zaczyna się od 2026-01)."""

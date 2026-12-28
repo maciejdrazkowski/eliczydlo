@@ -191,7 +191,7 @@ def test_zly_okres_albo_token_zamkniecia_to_400(klient, csrf_sesji):
 
 def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_otwarciu_miesiaca(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Furtka w torze KPiR zamyka miesiąc: strona nazywa ją „Zamknij mimo ostrzeżeń” i przed przyciskiem podaje
-    to samo ostrzeżenie co zwykłe zamknięcie. Zdanie o pieczęci i o otwarciu miesiąca (uwaga 5) zastępuje dawne
+    to samo ostrzeżenie co zwykłe zamknięcie. Zdanie o pieczęci i o otwarciu miesiąca zastępuje dawne
     “jest NIEODWRACALNE”, bo miesiąc da się otworzyć z powodem, dopóki rok nie jest zamknięty. Podsumowanie z furtką jest prawdziwym odczytem
     z podmienionymi polami blokad, bo miesiąc z duplikatem dokumentu buduje się w osobnym teście.
 

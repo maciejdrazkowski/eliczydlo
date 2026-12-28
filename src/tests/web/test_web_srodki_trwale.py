@@ -1286,7 +1286,7 @@ def test_jdg_widzi_pola_odpisow_sprzed_programu_na_stronie(klient, konto, zegar,
 
 @pytest.mark.parametrize("forma_prawna", ["jdg"])
 def test_strona_nie_ma_zdublowanych_id_pol_formularzy(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
-    """N2 z recenzji: formularz uzupełnienia i przyjęcia miały te same `id` pól (np. odpisy sprzed programu). Etykieta
+    """Formularz uzupełnienia i przyjęcia miały te same `id` pól (np. odpisy sprzed programu). Etykieta
     przyjęcia ustawiała wtedy kursor w polu uzupełnienia, a przeglądarka i czytniki nie wiedzą, które pole jest które.
     Test renderuje stronę z listą składników i zbiera wszystkie `id="..."`. Bez poprawki znajduje co najmniej dwa
     zdublowane identyfikatory (odpisy sprzed programu, `data_przyjecia`), więc asercja o pustym zbiorze pada.

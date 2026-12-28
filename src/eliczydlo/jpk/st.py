@@ -320,8 +320,8 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
             (Decimal(o["kwota"]) for o in odpisy if o["miesiac"][:4] == str(rok)),
             _ZERO,
         )
-        # Odpisy sprzed programu wchodzą do G_15 narastająco od roku, w którym kończą się ich miesiące. G_14 ich nie ma
-        # (zlecenie: G_14 bez zmian). Gdy ich miesiące kończą się w roku pliku, G_14 jest zaniżony o ich część za ten rok:
+        # Odpisy sprzed programu wchodzą do G_15 narastająco od roku, w którym kończą się ich miesiące. G_14 ich nie ma,
+        # bo nie były w księdze programu. Gdy ich miesiące kończą się w roku pliku, G_14 jest o ich część niższy:
         # taką sytuację zgłasza ostrzeżenie z `_kontroluj_odpisy`.
         przed_programem = (
             _dec(s["odpisy_przed_programem"])
@@ -573,14 +573,15 @@ def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
     ostrzezenia: list[str] = []
     if przed_programem_w_roku:
         ostrzezenia.append(
-            "Odpisy sprzed programu za miesiące " + str(rok) + " wchodzą do G_15, ale nie do G_14 (zlecenie: G_14 bez zmian), "
-            "więc G_14 za " + str(rok) + " jest zaniżony o ich część. Sprawdź przed złożeniem pliku: "
+            "Odpisy sprzed programu za miesiące " + str(rok) + " wchodzą do G_15, ale nie do G_14, bo nie były w księdze programu. "
+            "Przez to G_14 za " + str(rok) + " jest niższy o ich część. Sprawdź przed złożeniem pliku, czy kwota i miesiące tych odpisów "
+            "zgadzają się z kartoteką: "
             + "; ".join(przed_programem_w_roku)
             + "."
         )
     if bez_mozliwosci:
         ostrzezenia.append(
-            f"Odpisów: {len(bez_mozliwosci)}, nie da się już zaksięgujć (miesiąc zamknięty, brak "
+            f"Odpisów: {len(bez_mozliwosci)}, nie da się już zaksięgować (miesiąc zamknięty, brak "
             "remanentu za rok albo rata jest już w koszcie zbycia), więc nie ma ich w pliku. Sumy G_14 i G_15 liczą tylko "
             "zaksięgowane odpisy (G_15 dodatkowo odpisy sprzed programu): "
             + "; ".join(bez_mozliwosci)

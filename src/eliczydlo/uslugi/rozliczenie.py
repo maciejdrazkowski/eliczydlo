@@ -1943,7 +1943,7 @@ def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
 
 def jpk_v7m_zlozony(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za miesiąc `okres` (RRRR-MM) złożono JPK_V7M: nieodrzucone złożenie w rejestrze złożeń. Ten sam warunek
-    co bramka zamknięcia, więc otwarcie miesiąca i przegląd nie rośnią się w ocenie złożenia."""
+    co bramka zamknięcia, więc otwarcie miesiąca i przegląd nie różnią się w ocenie złożenia."""
     return zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_JPK, okres)
 
 
