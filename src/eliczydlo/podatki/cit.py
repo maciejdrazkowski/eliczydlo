@@ -643,6 +643,13 @@ def zapisz_roznice(
             "nie da się tu dopisać. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem.",
             kod="podatki.cit_roznica_okres_zamkniety",
         )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if not okres.data_od <= data_ujecia <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data ujęcia {data_ujecia:%d.%m.%Y} nie leży w okresie obrotowym „{okres.nazwa}” "
+            f"({okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}): korekta nie ma w nim czego ujmować.",
+            kod="podatki.cit_roznica",
+        )
     grosze = na_grosze(kwota)
 
     with transakcja(conn):

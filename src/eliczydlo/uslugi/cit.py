@@ -248,15 +248,7 @@ def zapisz_nkup_bez_dra(
     potwierdzenie_innego_kosztu: bool = False,
 ) -> int:
     """Nkup spółki spoza składek płatnika (np. kara, mandat, reprezentacja zaliczona w koszty w
-    księgach): zwykła korekta dochodu, bez wiązania z DRA. `zapisz_roznice` nie sprawdza daty
-    względem okresu obrotowego, więc sprawdza ją ta funkcja, przed zapisem."""
-    okres = ksiegi_model.okres_po_id(conn, okres_id)
-    if not okres.data_od <= data_ujecia <= okres.data_do:
-        raise NieprawidloweDaneError(
-            f"Data ujęcia {data_ujecia:%d.%m.%Y} nie leży w okresie obrotowym „{okres.nazwa}” "
-            f"({okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}): nkup nie ma tam gdzie wejść.",
-            kod="cit.roznica",
-        )
+    księgach): zwykła korekta dochodu, bez wiązania z DRA."""
     return zapisz_roznice(
         conn,
         kontekst=kontekst,
