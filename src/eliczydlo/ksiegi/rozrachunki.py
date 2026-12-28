@@ -827,6 +827,16 @@ def rozlicz(
                 "niczego z nich zdjąć.", kod="ksiegi.zapis_poza_ksiegami"
             )
 
+        if conn.execute(
+            "SELECT 1 FROM zapis AS z WHERE z.id = ? AND EXISTS ("
+            "SELECT 1 FROM wycena_zobowiazania AS w WHERE z.dekret_id IN (w.dekret_wyceny_id, w.dekret_odwrocenia_id))",
+            (zapis_id,),
+        ).fetchone() is not None:
+            raise KsiegiError(
+                f"Zapis {zapis_id} to ruch wyceny zobowiązania w walucie: różnica kursowa na dzień bilansowy albo "
+                "jej odwrócenie. Wycena przelicza dług, a nie spłaca go, więc tego zapisu nie da się rozliczyć "
+                "z rozrachunku.", kod="ksiegi.zapis_wyceny"
+            )
         wiersz_otwarcia = _zapis(conn, docelowy.zapis_id)
         wklad_otwarcia = _wklad(
             str(wiersz_otwarcia["strona"]), int(wiersz_otwarcia["kwota_grosze"])
@@ -1076,6 +1086,9 @@ def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
            AND d.storno_do_dekretu_id IS NULL
            AND NOT EXISTS (
                 SELECT 1 FROM rozrachunek AS r WHERE r.zapis_id = z.id
+           )
+           AND NOT EXISTS (
+                SELECT 1 FROM wycena_zobowiazania AS w WHERE d.id IN (w.dekret_wyceny_id, w.dekret_odwrocenia_id)
            )
            AND ABS(z.kwota_grosze) > COALESCE(u.suma, 0)
          ORDER BY d.data_operacji, z.id
