@@ -12,6 +12,8 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import re
+
 import httpx
 import pytest
 from cryptography import x509
@@ -738,14 +740,22 @@ def test_dosylka_brak_pliku_xml_pomija_fakture_z_powodem_i_wysyla_reszte(conn, c
     assert po_id[druga.faktura_id].status == "przyjeta"
 
 
+def _zmien_jedna_cyfre_kwoty(bajty: bytes) -> bytes:
+    """Pierwsza kwota w XML z jedną zmienioną cyfrą po zapisie; reszta bajtów bez zmian."""
+    dopasowanie = re.search(rb">(\d+)\.\d{2}<", bajty)
+    assert dopasowanie is not None, "w XML nie ma kwoty do zmiany"
+    calkowita = dopasowanie.group(1)
+    nowa_cyfra = b"1" if calkowita[:1] != b"1" else b"2"
+    return bajty[: dopasowanie.start(1)] + nowa_cyfra + calkowita[1:] + bajty[dopasowanie.end(1):]
+
+
 def test_dosylka_zmieniony_xml_nie_wychodzi_a_nastepna_faktura_tak(conn, cfg):
-    """Plik zmieniony po zapisie (bajt dopisany po zamykającym znaczniku): jego treść nie zgadza się z dziennikiem,
-    więc nie wychodzi do KSeF. Druga faktura z partii wychodzi."""
+    """Jedna cyfra kwoty zmieniona w pliku po zapisie: jego treść nie zgadza się z dziennikiem, więc nie wychodzi
+    do KSeF. Druga faktura z partii wychodzi."""
     zmieniona = _offline_wynik(conn, cfg)
     druga = _offline_wynik(conn, cfg)
     bajty = zmieniona.sciezka_xml.read_bytes()
-    assert bajty.rstrip().endswith(b"</Faktura>")
-    zmieniona.sciezka_xml.write_bytes(bajty + b"\n")
+    zmieniona.sciezka_xml.write_bytes(_zmien_jedna_cyfre_kwoty(bajty))
 
     wysylki: list[str] = []
     with httpx.Client(transport=_zlicz_wysylki_faktur(wysylki)) as client:
