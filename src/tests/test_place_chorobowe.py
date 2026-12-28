@@ -460,6 +460,76 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.03"
 
 
+def test_pozycja_z_samym_ekwiwalentem_przyjmuje_brutto_zero(tmp_path, conn, kontekst):
+    # Osoba, która w miesiącu dostaje tylko ekwiwalent za 5 dni urlopu (podstawa 6000,00): 6000 × 5 / 20,92 = 1434,03.
+    # Pozycja z brutto 0 przyjmuje ekwiwalent jako brutto, a lista się zatwierdza. Przed poprawką brutto 0 odmawiało
+    # przy walidacji, choć zatwierdzenie samo wymaga tej pozycji.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst, nieobecnosci="brak")
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="0",
+    )
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "1434.03"
+
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert lista_plac.odczytaj_liste(conn, lista_id).status == "zatwierdzona"
+
+
+def test_brutto_obejmujace_chorobowe_z_listy_mowi_ile_z_niego_to_chorobowe(tmp_path, conn, kontekst):
+    # Nieobecność z wynagrodzeniem za czas choroby 500,00 na tej liście i pozycja brutto 6000,00. Brutto obejmuje
+    # chorobowe, więc uwaga podaje, ile z niego to chorobowe (500,00) i ile za pracę (5500,00). Brutto nie zmienia się.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
+        okres_od=date(2026, 11, 2), okres_do=date(2026, 11, 3), liczba_dni=2,
+        kwota=D("500.00"), podstawa_wymiaru=D("6000.00"),
+    )
+
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+
+    assert any("500,00" in uwaga and "5500,00" in uwaga for uwaga in wynik.uwagi)
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "6000.00"
+
+
+def test_chorobowe_wieksze_od_wpisanego_brutto_odmawia_mimo_ekwiwalentu(tmp_path, conn, kontekst):
+    # Chorobowe 500,00 na tej liście i brutto wpisane 0 przy ekwiwalencie 1434,03. Ekwiwalent wchodzi do brutto, więc
+    # suma pokryłaby chorobowe, ale wpisane brutto go nie obejmuje: za pracę wyszłoby -500,00. Odmowa bez pozycji.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
+        okres_od=date(2026, 11, 2), okres_do=date(2026, 11, 3), liczba_dni=2,
+        kwota=D("500.00"), podstawa_wymiaru=D("6000.00"),
+    )
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="jest większe od wpisanego brutto") as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="0",
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
 def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kontekst):
     # Ekwiwalent sprzed poprawki (bez podstawy, liczony od sumy 12 miesięcy) z pozycją już na liście: zatwierdzenie
     # odmawia, zanim kwota pójdzie do DRA i PIT. Lista zostaje robocza.
@@ -680,7 +750,7 @@ def test_chorobowe_z_listy_nachodzi_na_zasilek_zus_odmawia(tmp_path, conn, konte
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
-def _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id: int, umowa_id: int, dni_u_innych: str):
+def _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id: int, umowa_id: int, dni_u_innych: str | None):
     return uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg,
         conn,
@@ -711,6 +781,22 @@ def test_oswiadczenie_o_dniach_u_innych_platnikow_zmniejsza_limit(tmp_path, conn
     assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
     assert wynik.kwota == D("480.00")
     assert conn.execute("SELECT dni_u_innych_platnikow FROM oswiadczenie_chorobowe_roku").fetchone() == (30,)
+
+
+def test_brak_wartosci_oswiadczenia_wymienia_okres_przed_wdrozeniem(tmp_path, conn, kontekst):
+    # Pytanie obejmuje dni u innych płatników oraz u tego płatnika przed rozpoczęciem pracy w programie, bo
+    # limit 33 dni w roku liczy też te dni. Brak wartości (None) to odmowa, która mówi o tym okresie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="przed rozpoczęciem pracy w programie") as blad:
+        _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id, umowa_id, None)
+    assert blad.value.kod == "place.oswiadczenie"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
 def test_brak_oswiadczenia_o_dniach_u_innych_platnikow_odmawia(tmp_path, conn, kontekst):

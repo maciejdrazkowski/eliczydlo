@@ -339,6 +339,7 @@ def dodaj_nieobecnosc(
         tekst = f"Dopisano nieobecność nr {wynik.id} do listy nr {lid}: płatnik płaci {wynik.dni_platnika} dni."
         if wynik.dni_zasilku:
             tekst += f" Pozostałe {wynik.dni_zasilku} dni idą na zasiłek ZUS (art. 92 § 4 Kodeksu pracy)."
+        tekst += " Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście."
         return tekst
 
     return uruchom(
