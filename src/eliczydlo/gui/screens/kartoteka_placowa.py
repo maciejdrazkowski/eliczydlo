@@ -100,6 +100,7 @@ _POL_ZAMKNIJ_PODSTAWE_ETATU = "kartoteka_placowa_zamknij_podstawe_etatu"
 _POL_PODSTAWY = "kartoteka_placowa_podstawy"
 _POL_POPRAW_PODSTAWE_ETATU = "kartoteka_placowa_popraw_podstawe_etatu"
 _POL_USUN_PODSTAWE_ETATU = "kartoteka_placowa_usun_podstawe_etatu"
+_POL_POPRAW_OSOBE = "kartoteka_placowa_popraw_osobe"
 _POL_ZNACZNIKI = "kartoteka_placowa_znaczniki"
 
 _KOLUMNY_UMOW = (
@@ -1207,6 +1208,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_usun_podstawe = QPushButton("Usuń podstawę z etatu…")
         self._przycisk_usun_podstawe.setEnabled(False)
         self._przycisk_usun_podstawe.clicked.connect(self._usun_podstawe)
+        self._przycisk_popraw_osobe = QPushButton("Popraw imię i nazwisko…")
+        self._przycisk_popraw_osobe.setEnabled(False)
+        self._przycisk_popraw_osobe.clicked.connect(self._popraw_osobe)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
@@ -1246,6 +1250,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_zamknij_podstawe)
         pasek_umow.addWidget(self._przycisk_popraw_podstawe)
         pasek_umow.addWidget(self._przycisk_usun_podstawe)
+        pasek_umow.addWidget(self._przycisk_popraw_osobe)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
@@ -1322,6 +1327,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_POPRAW_PODSTAWE_ETATU,
             _POL_USUN_PODSTAWE_ETATU,
+            _POL_POPRAW_OSOBE,
             _POL_PODSTAWY,
             _POL_ZNACZNIKI,
             _POL_FEP,
@@ -1414,6 +1420,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_POPRAW_PODSTAWE_ETATU,
             _POL_USUN_PODSTAWE_ETATU,
+            _POL_POPRAW_OSOBE,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
             _POL_ZNACZNIK,
@@ -1432,7 +1439,7 @@ class EkranKartotekaPlacowa(QWidget):
                 )
             if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU, _POL_POPRAW_PODSTAWE_ETATU, _POL_USUN_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
                 self._wczytaj_podstawy(self._osoba_podstaw)
-            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU, _POL_POPRAW_PODSTAWE_ETATU, _POL_USUN_PODSTAWE_ETATU):
+            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU, _POL_POPRAW_PODSTAWE_ETATU, _POL_USUN_PODSTAWE_ETATU, _POL_POPRAW_OSOBE):
                 # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
                 QMessageBox.information(self, "Zapisano", str(wynik))
             return
@@ -1606,6 +1613,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zamknij_podstawe.setEnabled(False)
             self._przycisk_popraw_podstawe.setEnabled(False)
             self._przycisk_usun_podstawe.setEnabled(False)
+            self._przycisk_popraw_osobe.setEnabled(False)
             self._przycisk_fep.setEnabled(False)
             self._przycisk_fep_zakoncz.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
@@ -1755,6 +1763,25 @@ class EkranKartotekaPlacowa(QWidget):
         aktywne = not self._zajety and self._zaznaczona_podstawa() is not None
         self._przycisk_popraw_podstawe.setEnabled(aktywne)
         self._przycisk_usun_podstawe.setEnabled(aktywne)
+        self._przycisk_popraw_osobe.setEnabled(not self._zajety and self._zaznaczona_umowa() is not None)
+
+    def _popraw_osobe(self) -> None:
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = PoprawOsobeDialog(u.imie, u.nazwisko, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW_OSOBE,
+            polecenia.popraw_osobe_ubezpieczenia,
+            opis=f"Poprawka danych osoby nr {u.ubezpieczony_id}.",
+            ubezpieczony_id=u.ubezpieczony_id,
+            imie=dialog.imie(),
+            nazwisko=dialog.nazwisko(),
+        )
 
     def _popraw_podstawe(self) -> None:
         okno = self._zaznaczona_podstawa()
