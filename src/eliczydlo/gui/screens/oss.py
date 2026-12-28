@@ -108,6 +108,7 @@ class EkranOss(QWidget):
         # Dane zlecenia w toku, żeby komunikat po zapisie podał, co naprawdę zapisano.
         self._data_rejestracji_w_toku = ""
         self._zlozenie_w_toku: tuple[int, int] = (0, 0)
+        self._numer_korekty_w_toku = ""
 
         self._naglowek = naglowek_ekranu("OSS")
 
@@ -466,6 +467,7 @@ class EkranOss(QWidget):
             _POL_IOSS_ZESTAWIENIE_USUN,
             _POL_IOSS_BRAK_SPRZEDAZY,
             _POL_IOSS_BRAK_COFNIECIE,
+            _POL_KOREKTA_PROGU,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -812,6 +814,7 @@ class EkranOss(QWidget):
             self._wynik.setPlainText("Podaj numer faktury z listy przesuniętych progiem.")
             return
         self._ustaw_zajety(True)
+        self._numer_korekty_w_toku = numer
         self._kontekst.wyslij(
             self._watek,
             _POL_KOREKTA_PROGU,
@@ -865,6 +868,8 @@ class EkranOss(QWidget):
             self._wynik.setPlainText("Brak sprzedaży IOSS potwierdzony.")
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
             self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
+        elif id_polecenia == _POL_KOREKTA_PROGU:
+            self._wynik.setPlainText(f"Korekta faktury {self._numer_korekty_w_toku} potwierdzona: wpis w dzienniku.")
         elif id_polecenia == _POL_REJESTRACJA:
             # Zgoda na zamknięty okres dotyczy jednego zapisu: po udanym zapisie pole się odznacza, więc następny zapis
             # bez zgody dostaje odmowę z listą wierszy.
