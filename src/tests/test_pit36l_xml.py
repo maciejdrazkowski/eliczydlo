@@ -28,6 +28,7 @@ from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.plik_wyniku import PlikWynikuError, ponow_oczekujace
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, pit36_ulgi, pit36l_roczny, pit36l_xml, stawki, wplaty
@@ -1305,6 +1306,68 @@ def test_ulga_spoza_pit36l_odmawia_zeznania_bez_pliku(jdg, ulga):
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
 
 
+def test_odmowa_ikze_mowi_o_art_30c_i_nie_zaleca_usuniecia_wpisu(jdg):
+    """Liniowiec z wpłatą IKZE 1 000,00 zł. Ustawa pozwala to odliczyć (art. 30c ust. 2), program jeszcze nie, więc
+    odmowa mówi, że ulgę rozlicza się poza programem. Usunięcie wpisu oddałoby zeznanie bez ulgi, czyli wyższy podatek
+    o 190 zł (ręcznie: 19 % × 1 000 zł). Stary komunikat mówił „tej ulgi nie odlicza” i stawiał usunięcie wpisu
+    obok rozliczenia poza programem jako równą drogę."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    pit36_ulgi.dodaj_wplate_ikze(conn, 2026, data_wplaty="2026-06-15", kwota=_D("1000.00"))
+
+    with pytest.raises(PodatkiError) as blad:
+        pit36l_roczny.wymagaj_bez_ulg(conn, 2026)
+
+    tekst = str(blad.value)
+    assert blad.value.kod == "podatki.pit36l_ulgi"
+    assert "art. 30c ust. 2" in tekst
+    assert "poza programem" in tekst
+    assert "Usunięcie wpisu" in tekst and "wyższy podatek" in tekst
+    assert "tej ulgi nie odlicza" not in tekst
+
+
+def test_odmowa_darowizny_mowi_o_art_30c_ust_2(jdg):
+    """Liniowiec z darowizną na kształcenie zawodowe 500,00 zł. Ustawa pozwala to odliczyć (art. 30c ust. 2), więc
+    odmowa mówi to samo co przy IKZE. Ręcznie: 19 % × 500 zł = 95 zł różnicy w podatku bez ulgi."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    pit36_ulgi.dodaj_darowizne(
+        conn,
+        2026,
+        rodzaj="ksztalcenia",
+        nazwa_obdarowanego="Szkoła Testowa",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota=_D("500.00"),
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        pit36l_roczny.wymagaj_bez_ulg(conn, 2026)
+
+    tekst = str(blad.value)
+    assert "art. 30c ust. 2" in tekst
+    assert "poza programem" in tekst
+    assert "Usunięcie wpisu" in tekst and "wyższy podatek" in tekst
+    assert "jej nie odlicza" not in tekst
+
+
+def test_wydruk_i_dane_pit36l_odmawiaja_przy_ikze(jdg):
+    """Ten sam wpis IKZE 1 000,00 zł: odmawiają także dane roczne i wydruk PIT-36L, nie tylko XML. Bez tej odmowy
+    wydruk liniowca z IKZE wyszedłby z podatkiem bez ulgi i bez słowa."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    pit36_ulgi.dodaj_wplate_ikze(conn, 2026, data_wplaty="2026-06-15", kwota=_D("1000.00"))
+    kontekst = kontekst_testowy("PIT-36L odmowa")
+
+    with pytest.raises(PodatkiError) as dane:
+        klienci_polecenia.pobierz_dane_pit36l_roczny(cfg, conn, 2026, kontekst=kontekst)
+    assert dane.value.kod == "podatki.pit36l_ulgi"
+
+    with pytest.raises(PodatkiError) as wydruk:
+        klienci_polecenia.zapisz_wydruk_pit36l(cfg, conn, 2026, kontekst=kontekst)
+    assert wydruk.value.kod == "podatki.pit36l_ulgi"
+
+
 def test_kwartalna_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych_i_zaplaconych(conn):
     """PIT-36L liniowy, zaliczki kwartalne, działalność kończy się 28.02.2026, więc marzec jest miesiącem 3 kwartału
     po końcu (art. 44 ust. 3g i 3h ustawy o PIT). Ręcznie: przychód stycznia 20 000 zł, bez kosztów i bez składek
@@ -1399,6 +1462,55 @@ def test_zeznanie_pit36l_xml_niesie_kwartalna_zaliczke_za_marzec_po_koncu_lutego
 
     marzec = next(z for z in zaliczki if z.miesiac == 3)
     assert marzec.nalezna == Decimal("3800")
+    # Luty to koniec działalności, ale zaliczka kwartalna leży w marcu: w lutym należna jest zero.
+    luty = next(z for z in zaliczki if z.miesiac == 2)
+    assert luty.nalezna == Decimal("0")
     assert marzec.zaplacona == Decimal("3800")
     assert sum((z.nalezna for z in zaliczki), Decimal("0")) == dane.zaliczki_nalezne_rocznie
     assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor_dla_roku(2026).plik_xsd).waliduj(xml).ok
+
+
+def test_zawieszony_kwartal_zaliczka_za_marzec_po_koncu_lutego_jest_zero(conn):
+    """PIT-36L liniowy, zaliczki kwartalne, koniec działalności 28.02.2026, a cały I kwartał zawieszony (art. 44 ust. 10
+ustawy o PIT). Przychód stycznia 20 000 zł, bez kosztów. Zawieszony kwartał nie niesie zaliczki, więc za marzec należne
+0 zł i za rok 0 zł. Ręcznie: 19 % × 20 000 zł = 3 800 zł byłoby zaliczką bez zawieszenia. Zgłoszone w recenzji: przed
+poprawką zaliczka po końcu liczyła się mimo zawieszenia (3 800 zł). Tego nie uruchomiono."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _profil_sposob(conn, "kwartalne", False)
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-01",
+        data_zdarzenia=date(2026, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal("20000"),
+        nip_pracodawcow=[],
+    )
+    for m in (1, 2):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=date(2026, 2, 28),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(2026, 2, 28)}),
+        ze_spisu_zakonczenia=True,
+    )
+
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) "
+        "VALUES ('2026-01-01', '2026-03-31', 'test zawieszenia', 'krs')"
+    )
+    conn.commit()
+    dane = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=date(2026, 1, 1), data_zakonczenia=date(2026, 2, 28))
+
+    assert dane.zaliczki_nalezne_rocznie == Decimal("0")
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, 2026, od_dzialalnosci=date(2026, 1, 1), data_zakonczenia=date(2026, 2, 28)
+    )
+    marzec = next(z for z in zaliczki if z.miesiac == 3)
+    assert marzec.nalezna == Decimal("0")

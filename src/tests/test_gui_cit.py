@@ -1889,6 +1889,8 @@ def test_ustalenie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(
         monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
         ekran._ustal_kartoteke()
         assert wolania == []
+        # Anulowanie nie wyłącza przycisku: wyłączenie idzie dopiero po potwierdzeniu, więc przycisk zostaje aktywny.
+        assert ekran._przycisk_ustal_profil.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -1907,7 +1909,7 @@ def test_usuniecie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(qtbot, dwa_podm
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        ekran._pokaz_profil(
+        ekran._pokaz_otwarta(
             DaneProfiluCit(
                 id=1,
                 obowiazuje_od="2027-01-01",
@@ -1944,7 +1946,7 @@ def test_usuniecie_kartoteki_po_odmowie_przycisk_znow_dziala(qtbot, dwa_podmioty
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        ekran._pokaz_profil(
+        ekran._pokaz_otwarta(
             DaneProfiluCit(
                 id=1,
                 obowiazuje_od="2026-01-01",
@@ -1960,6 +1962,99 @@ def test_usuniecie_kartoteki_po_odmowie_przycisk_znow_dziala(qtbot, dwa_podmioty
             timeout=10000,
         )
         assert "zamkniętego roku" in ekran._etykieta_profil_stan.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _dodaj_kartoteke_cit(sciezka_bazy, *, od: str, status: str) -> None:
+    """Kartoteka wpisana usługą `ustal_profil`, jak w oknie. Usługa zamyka poprzednią dniem przed nową."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_cit.ustal_profil(
+            conn,
+            kontekst=kontekst_testowy("kartoteka CIT okna"),
+            obowiazuje_od=date.fromisoformat(od),
+            status_podatnika=status,
+            czestotliwosc_zaliczek="miesieczna",
+            podstawa="test okna",
+        )
+    finally:
+        conn.close()
+
+
+def test_usuniecie_kartoteki_pyta_o_otwarta_a_nie_o_dzisiejsza(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Dwie kartoteki: od 2026-01-01 (maly), obowiązująca dziś, i od 2062-01-01 (pozostały), otwarta. Usługa kasuje
+    otwartą, więc przycisk jest aktywny, a dialog podaje 2062-01-01 i nie wspomina 2026-01-01. Ręcznie: poprzednia
+    kartoteka kończy się dzień przed 2062-01-01, czyli 2061-12-31, więc dzisiejsza data należy do pierwszej.
+    Przed poprawką okno brało datę z kartoteki obowiązującej dziś, czyli dialog podawałby 2026-01-01."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _dodaj_kartoteke_cit(dwa.spolka.sciezka_bazy, od="2026-01-01", status="maly")
+    _dodaj_kartoteke_cit(dwa.spolka.sciezka_bazy, od="2062-01-01", status="pozostaly")
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    zapytania: list[str] = []
+    monkeypatch.setattr(
+        cit_modul, "potwierdz_nieodwracalne", lambda *a, **k: zapytania.append(" ".join(map(str, a))) or False
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OTWARTA, cit_modul._POL_HISTORIA, timeout=10000
+        ):
+            ekran.odswiez_profil()
+        qtbot.waitUntil(ekran._przycisk_usun_profil.isEnabled, timeout=10000)
+        ekran._usun_kartoteke()
+        assert len(zapytania) == 1
+        assert "2062-01-01" in zapytania[0]
+        assert "2026-01-01" not in zapytania[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_jedyna_kartoteka_z_data_przyszla_daje_przycisk_usuniecia(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Jedyna kartoteka ma przez pomyłkę datę przyszłą (2062-01-01). Nie obowiązuje dziś, więc kartoteka obowiązująca
+    dziś nie istnieje, a przycisk usuwania musi być aktywny, bo usługa tę kartotekę kasuje. Przed poprawką przycisk
+    był wyłączony, choć właśnie po to powstał."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _dodaj_kartoteke_cit(dwa.spolka.sciezka_bazy, od="2062-01-01", status="pozostaly")
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    zapytania: list[str] = []
+    monkeypatch.setattr(
+        cit_modul, "potwierdz_nieodwracalne", lambda *a, **k: zapytania.append(" ".join(map(str, a))) or False
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OTWARTA, cit_modul._POL_HISTORIA, timeout=10000
+        ):
+            ekran.odswiez_profil()
+        qtbot.waitUntil(ekran._przycisk_usun_profil.isEnabled, timeout=10000)
+        ekran._usun_kartoteke()
+        assert len(zapytania) == 1
+        assert "2062-01-01" in zapytania[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_bez_kartoteki_przycisk_usuniecia_jest_wylaczony(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Spółka bez kartotek: przycisk usuwania wyłączony, a ekran pokazuje pusty widok kartoteki."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_PROFIL, cit_modul._POL_OTWARTA, cit_modul._POL_HISTORIA, timeout=10000
+        ):
+            ekran.odswiez_profil()
+        qtbot.waitUntil(lambda: ekran._stos_profil.currentWidget() is ekran._pusty_profil, timeout=10000)
+        assert not ekran._przycisk_usun_profil.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()

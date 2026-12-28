@@ -517,3 +517,40 @@ def test_cit_profil_usun_z_flaga_kasuje_kartoteke_i_zapisuje_dziennik(
         ).fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_cit_profil_usun_bez_reguly_na_dzien_nie_blokuje_usuniecia(spolka, capsys, monkeypatch):
+    """Brak reguły stawki na dzień kartoteki (np. data sprzed zakodowanych przepisów) nie blokuje usunięcia: stawka
+    tylko się wypisuje, a usunięcie idzie dalej z flagą. Przed poprawką wyjątek z rejestru odmawiał nawet z flagą."""
+    from eliczydlo.bledy import PodatkiError
+    from eliczydlo.podatki import rejestr_regul
+
+    def _brak_reguly(klucz, na_dzien):
+        raise PodatkiError("Reguła nie ma zakodowanej wartości na ten dzień.", kod="podatki.regula_brak")
+
+    monkeypatch.setattr(rejestr_regul, "obowiazujaca", _brak_reguly)
+    assert main(["--config", str(spolka), "cit", "profil", "usun", "--potwierdzam-usuniecie"]) == 0
+    assert "ODMOWA" not in capsys.readouterr().out
+    baza = core_config.wczytaj(sciezka_config=spolka).sciezka("baza_danych")
+    conn = db.polacz(baza)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM profil_cit").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cit_profil_usun_ryczaltu_nie_wypisuje_stawki_cit(spolka, capsys):
+    """Kartoteka ryczałtu (estoński CIT) nie ma stawki CIT, więc wypis pokazuje status i nie drukuje stawki 9 %.
+    Przed poprawką wypisywał 0,09 jako stawkę tej spółki."""
+    baza = core_config.wczytaj(sciezka_config=spolka).sciezka("baza_danych")
+    conn = db.polacz(baza)
+    try:
+        conn.execute("UPDATE profil_cit SET status_podatnika = 'ryczalt'")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert main(["--config", str(spolka), "cit", "profil", "usun"]) == 1
+    wyjscie = capsys.readouterr().out
+    assert "status ryczalt" in wyjscie
+    assert "stawka" not in wyjscie

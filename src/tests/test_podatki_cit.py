@@ -1307,6 +1307,9 @@ def test_usuniecie_odmawia_gdy_zawiadomienie_zaw_rd_ma_ten_sam_poczatek(tmp_path
         podatki_cit.usun_ostatni_profil(conn)
 
     assert blad.value.kod == "podatki.cit_profil_zaw_rd"
+    # Nie ma operacji cofnięcia ZAW-RD, więc komunikat ma to powiedzieć wprost, a nie odsyłać do nieistniejącej drogi.
+    assert "Najpierw cofnij" not in str(blad.value)
+    assert "nie cofa" in str(blad.value)
     assert _zakresy(conn) == [("2026-01-01", None)]
 
 
@@ -1365,3 +1368,41 @@ def test_usuniecie_korekty_w_zamknietym_okresie_przechodzi_do_zlozenia_cit8(spol
     assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE id = ?", (roznica_id,)).fetchone()[0] == 1
     with pytest.raises(sqlite3.IntegrityError, match="CIT-8"):
         conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))
+
+
+def test_dziennik_usuniecia_niesie_date_i_status_kartoteki(tmp_path):
+    """Wpis `usuniecie_profilu_cit` ma w `dane_przed` datę początku i status usuniętej kartoteki. To jedyny ślad po
+    usunięciu, którego nie da się cofnąć, więc musi go być widać. Ręcznie: kartoteka od 2027-01-01, status pozostaly."""
+    import json
+
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2027, 1, 1))
+
+    podatki_cit.usun_ostatni_profil(conn)
+
+    (dane,) = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'usuniecie_profilu_cit'"
+    ).fetchone()
+    przed = json.loads(dane)
+    assert przed["obowiazuje_od"] == "2027-01-01"
+    assert przed["status_podatnika"] == "pozostaly"
+
+
+def test_usuniecie_odmawia_gdy_za_rok_kartoteki_zlozono_cit8(tmp_path):
+    """Kartoteka od 2026-01-01 (maly) i okres obrotowy 2026 z już złożonym CIT-8 za 2026. Usunięcie zmieniłoby stawkę
+    roku, który ma zeznanie, więc odmowa `podatki.cit_profil_cit8`, kartoteka zostaje. Przed poprawką usunięcie
+    przechodziło, bo sprawdzano tylko zamknięte okresy i ZAW-RD."""
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2026, 1, 1), status="maly")
+    conn.execute(
+        "INSERT INTO okres_obrotowy (id, nazwa, data_od, data_do, status) "
+        "VALUES (1, '2026', '2026-01-01', '2026-12-31', 'otwarty')"
+    )
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.usun_ostatni_profil(conn)
+
+    assert blad.value.kod == "podatki.cit_profil_cit8"
+    assert _zakresy(conn) == [("2026-01-01", None)]

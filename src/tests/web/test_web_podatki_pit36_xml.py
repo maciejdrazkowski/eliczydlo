@@ -352,3 +352,18 @@ def test_formularz_dziecka_zapisuje_odpowiedz_pelnoletniego(klient, csrf_sesji, 
         "SELECT pelnoletnie_ust6 FROM zeznanie_pit36_dziecko WHERE rok = ?", (int(ROK),)
     ).fetchone()[0]
     assert wartosc == 3
+
+
+def test_pole_pelnoletniego_ma_wlasna_etykiete_poza_orzeczeniem():
+    """Odpowiedź o pełnoletnie dziecko ma własną etykietę. Przed poprawką pole siedziało w `<label>` pytania o
+    orzeczenie, więc drugi wybór „nie wpisano” pod orzeczeniem nie mówił, czego dotyczy. Ręcznie: blok od `<label`
+    do `</label>` wokół `pelnoletnie_ust6` nie zawiera `ma_orzeczenie`, a szablon opisuje pkt 2 jako zasiłek."""
+    from pathlib import Path as _Path
+
+    szablon = (
+        _Path(__file__).resolve().parents[2] / "eliczydlo" / "web" / "szablony" / "podatki" / "pit36_xml.html"
+    ).read_text(encoding="utf-8")
+    i = szablon.index('name="pelnoletnie_ust6"')
+    blok = szablon[szablon.rfind("<label", 0, i) : szablon.index("</label>", i)]
+    assert 'name="ma_orzeczenie"' not in blok
+    assert "zasiłek" in szablon

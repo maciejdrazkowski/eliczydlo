@@ -114,3 +114,41 @@ def test_darowizna_bez_kraju_odmawia_bez_wiersza(repo, capsys):
     ) == 1
     assert "--kraj" in capsys.readouterr().out
     assert [tuple(w) for w in _zapytaj(repo, "SELECT COUNT(*) FROM zeznanie_pit36_darowizna")] == [(0,)]
+
+
+def test_pelnoletnie_odpowiedz_jest_w_tabeli_a_nie_w_dzienniku(repo, capsys):
+    """Odpowiedź o pełnoletnie uczące się dziecko mówi o zasiłku pielęgnacyjnym albo o rencie socjalnej, czyli o
+    niepełnosprawności, więc jak `ma_orzeczenie` idzie tylko do tabeli. Ręcznie: wiersz ma wartość 2 (pkt 2)."""
+    assert _uruchom(
+        repo, "podatki", "pit36-ulgi", "dodaj", "--rok", "2026", "--rodzaj", "dziecko",
+        "--imie", "Jan", "--nazwisko", "Testowy", "--data-urodzenia", "2008-06-10",
+        "--miesiace", "12", "--odlicza", "podatnik", "--pelnoletnie-ust6", "pkt2",
+    ) == 0
+
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT pelnoletnie_ust6 FROM zeznanie_pit36_dziecko")] == [(2,)]
+    dane_po = _dziennik(repo, "ulga_pit36_dodana")[0]["dane_po"]
+    assert "pelnoletnie" not in dane_po
+
+
+def test_pomoc_pelnoletniego_rozroznia_pkt2_i_pkt3(repo, capsys):
+    """Pomoc `--pelnoletnie-ust6` mówi, co znaczy pkt 2 (zasiłek albo renta socjalna) i pkt 3 (nauka do 25. roku
+    życia, z warunkiem z ust. 4e). Przed poprawką pomoc tego nie mówiła."""
+    with pytest.raises(SystemExit):
+        _uruchom(repo, "podatki", "pit36-ulgi", "dodaj", "--help")
+    pomoc = capsys.readouterr().out
+    assert "zasiłek" in pomoc and "renta socjalna" in pomoc
+    assert "ust. 4e" in pomoc
+
+
+def test_pokaz_ulg_wypisuje_odpowiedz_o_pelnoletnim(repo, capsys):
+    """`pit36-ulgi pokaz` wypisuje przy dziecku odpowiedź o pełnoletnim, także gdy to pkt 3, żeby błędnie wybranego
+    wpisu dało się zobaczyć przed złożeniem. Ręcznie: wiersz z pkt 3 ma w wyjściu „pełnoletnie: pkt 3”."""
+    assert _uruchom(
+        repo, "podatki", "pit36-ulgi", "dodaj", "--rok", "2026", "--rodzaj", "dziecko",
+        "--imie", "Jan", "--nazwisko", "Testowy", "--data-urodzenia", "2008-06-10",
+        "--miesiace", "12", "--odlicza", "podatnik", "--pelnoletnie-ust6", "pkt3",
+    ) == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "podatki", "pit36-ulgi", "pokaz", "--rok", "2026") == 0
+    assert "pełnoletnie: pkt 3" in capsys.readouterr().out

@@ -497,3 +497,42 @@ def test_dziecko_pelnoletnie_uczace_sie_zapisuje_odpowiedz_z_okna(
     qtbot.waitUntil(lambda: panel._tabela_ulg.rowCount() == 1, timeout=10000)
 
     assert _zapytaj(cfg, "SELECT pelnoletnie_ust6 FROM zeznanie_pit36_dziecko") == [(3,)]
+
+
+def test_pelnoletnie_pytanie_rozpisuje_pkt2_i_pkt3():
+    """Pytanie o pełnoletnie dziecko (art. 27f ust. 6) opisuje oba przypadki z art. 6 ust. 4c. Pkt 2: zasiłek
+    pielęgnacyjny albo renta socjalna, bez warunku nauki. Pkt 3: nauka do 25. roku życia, a dochody i przychody dziecka
+    nie przekraczają 12-krotności renty socjalnej (art. 6 ust. 4e). Przed poprawką etykieta mówiła „uczące się” także
+    przy pkt 2 i nie wymieniała warunku z ust. 4e."""
+    from eliczydlo.gui.dialogi_pit36_xml import _ETYKIETY_POL_ULGI, _WYBORY_ULGI
+
+    etykieta = _ETYKIETY_POL_ULGI["pelnoletnie_ust6"]
+    wybory = dict(_WYBORY_ULGI["pelnoletnie_ust6"])
+    assert "ust. 4e" in etykieta
+    assert "zasiłek" in wybory["pkt2"] and "renta socjalna" in wybory["pkt2"]
+    assert "uczy się" not in wybory["pkt2"]
+    assert "uczy się do 25" in wybory["pkt3"] and "ust. 4e" in wybory["pkt3"]
+
+
+def test_wiersz_dziecka_pokazuje_odpowiedz_o_pelnoletnim():
+    """Lista ulg w oknie pokazuje odpowiedź o pełnoletnim dziecku, żeby błędnie wybranego pkt 3 było widać.
+    Ręcznie: dziecko z odpowiedzią pkt 3 ma w opisie „pełnoletnie: pkt 3”."""
+    from datetime import date as _data
+
+    from eliczydlo.gui.dialogi_pit36_xml import _wiersze_ulg
+    from eliczydlo.podatki import pit36_ulgi
+
+    dziecko = pit36_ulgi.Dziecko(
+        id=7,
+        imie="Ola",
+        nazwisko="Testowa",
+        data_urodzenia=_data(2008, 6, 10),
+        pesel=None,
+        miesiace=12,
+        odlicza=pit36_ulgi.ODLICZA_PODATNIK,
+        pelnoletnie_ust6=3,
+    )
+    ulgi = pit36_ulgi.UlgiZeznania(dzieci=(dziecko,), ikze=(), darowizny=(), internet=None)
+    ((rodzaj, _id, opis),) = _wiersze_ulg(ulgi)
+    assert rodzaj == "dziecko"
+    assert "pełnoletnie: pkt 3" in opis

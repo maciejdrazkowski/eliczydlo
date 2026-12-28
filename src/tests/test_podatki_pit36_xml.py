@@ -598,6 +598,23 @@ def test_dziecko_u_malzonka_bez_malzonka_w_zeznaniu_odmawia(conn: sqlite3.Connec
         _xml_z_ulgami(conn, None, ulgi)
 
 
+def test_pelnoletnie_bez_odpowiedzi_mowi_usun_wpis_i_dodaj_ponownie():
+    """Wpis pełnoletniego dziecka bez odpowiedzi (`pelnoletnie_ust6` NULL) przy 12 miesiącach odmawia. Odpowiedź siedzi
+    już we wpisie, więc komunikat mówi, żeby usunąć wpis i dodać go ponownie z odpowiedzią. Przed poprawką mówił tylko,
+    żeby wpisać odpowiedź, a nie było jak poprawić wpisu, który już istnieje."""
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(id=1, data_urodzenia=date(2008, 6, 10), miesiace=12),),
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=_D("50000.00"),
+            dochod_malzonka=_D("0"),
+        )
+    tekst = str(blad.value)
+    assert "usuń wpis" in tekst
+    assert "ponownie" in tekst
+
+
 def test_dziecko_pelnoletnie_w_roku_odmawia_za_wiele_miesiecy(conn: sqlite3.Connection):
     # Urodzone 10.06.2008: 18 lat kończy 10.06.2026. Miesiące liczą się, gdy 1. dnia miesiąca
     # dziecko ma mniej niż 18 lat, czyli styczeń–czerwiec, 6 miesięcy. Dwanaście to błąd.
