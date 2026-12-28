@@ -495,6 +495,37 @@ def test_klasy_isinstance_z_wynikami_w_oknie_sa_w_rejestrze():
     brakujace = {kodek.nazwa_typu(k) for k in set(potrzebne.values()) - set(kodek.klasy_danych())}
     assert brakujace == WYNIKI_ODCZYTOW_LOKALNYCH
 
+def test_lista_do_zaplaty_przechodzi_lacze_z_komunikatem_mpp():
+    """Wynik „Do zapłaty” idzie łączem z serwera do okna, więc jego typy muszą być w rejestrze kodeka.
+    Ręcznie: faktura zakupu 123,00 zł w złotych, P_18A = 1 (komunikat MPP, tu tekst), bez tytułu zbiorczego,
+    art. 108g „nie” z powodem.
+    Oczekiwane: `zakoduj` daje klasę `eliczydlo.uslugi.kontrahenci.PlatnoscDoZaplaty`, a `odkoduj` wraca do tej
+    samej wartości.
+    Na kodzie sprzed poprawki `zakoduj` odmawia, bo typ `PlatnoscDoZaplaty` nie jest w `_DANE`, więc test pada."""
+    from eliczydlo.bank.dopasowanie import Obowiazek108g
+    from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia, PlatnoscDoZaplaty
+
+    platnosc = PlatnoscDoZaplaty(
+        faktura=FakturaDoSprawdzenia(
+            faktura_zakupu_id=7,
+            numer_faktury="FZ 1/2026",
+            sprzedawca_nip="1111111111",
+            sprzedawca_nazwa="Dostawca testowy",
+            brutto=Decimal("123.00"),
+            data_wystawienia="2026-12-01",
+            waluta="PLN",
+            brutto_pln=Decimal("123.00"),
+            nr_ksef=None,
+        ),
+        tytul_przelewu=None,
+        komunikat_mpp="Zapłać na rachunek VAT, bo faktura ma P_18A = 1.",
+        obowiazek_108g=Obowiazek108g(stan="nie", powod="faktura spoza KSeF"),
+    )
+    zakodowane = kodek.zakoduj(platnosc)
+    assert zakodowane["k"] == "eliczydlo.uslugi.kontrahenci.PlatnoscDoZaplaty"
+    assert kodek.odkoduj(zakodowane) == platnosc
+
+
 def test_wyjatek_od_wartosci_fikcyjnej_wskazuje_istniejace_pole():
     """Klucz wyjątku musi wskazywać istniejące pole; po zmianie nazwy pola
     stary klucz zostałby po cichu i wyłączyłby inne pole o tej nazwie."""

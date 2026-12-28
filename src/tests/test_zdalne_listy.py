@@ -336,6 +336,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_dane_firmy",
+        # Lista „Do zapłaty” czyta komunikat MPP z P_18A w XML, więc idzie przez serwer.
+        "pobierz_do_zaplaty",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają
         # stan z serwera, nie z kopii okna, tak jak dane firmy.
         "pobierz_stan_przeksztalcenia",
@@ -417,6 +419,13 @@ def test_dane_jpk_z_korekta_art_89b_czytaja_serwer():
 def test_wezwanie_czyta_xml_na_serwerze():
     """Podgląd wezwania odtwarza fakturę z jej XML pod ścieżką serwera. Na ODCZYTY_LOKALNE odmawiałby na kopii."""
     assert rodzaj_wywolania("przygotuj_wezwanie_do_zaplaty") == "odczyt_serwera"
+
+
+def test_lista_do_zaplaty_czyta_p18a_na_serwerze():
+    """Lista „Do zapłaty” ma komunikat MPP z P_18A, a ten jest w XML faktur. Okno liczy na kopii bez plików XML,
+    więc odczyt idzie przez serwer, a nie przez kopię.
+    Na kodzie sprzed poprawki rodzaj to „odczyt_lokalny”, asercja pada."""
+    assert rodzaj_wywolania("pobierz_do_zaplaty") == "odczyt_serwera"
 
 
 def test_plik_pit11_czyta_serwer():
