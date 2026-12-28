@@ -594,6 +594,64 @@ def test_polecenia_vat_ue_posrednik_nie_ma_w_cli():
     assert blad.value.code == 2
 
 
+def _co_w_bazie(conn) -> list[tuple[str, str, int]]:
+    """Pozycje CO w złożonej informacji VAT-UE: kraj, numer VAT UE i flaga."""
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT p.kraj, p.nr_vat, p.flaga FROM vat_ue_informacja_pozycja AS p "
+            "JOIN vat_ue_informacja AS i ON i.id = p.informacja_id "
+            "WHERE i.rodzaj = 'VAT-UE' AND p.grupa = 'CO' ORDER BY p.nr_vat"
+        ).fetchall()
+    ]
+
+
+def _dziennik_call_off(conn) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'"
+    ).fetchone()[0]
+
+
+def test_cli_odnotuj_call_off_pokazuje_liste_i_zapisuje_tylko_z_aktualnym_kodem(cfg_i_baza, capsys):
+    # Wrzesień złożony jako VAT-UE, potem wysyłka do DE987654321. Bez --potwierdzam CLI pokazuje listę i kod, nic nie
+    # zapisuje. Stary kod po zmianie rejestru odmawia. Aktualny kod zapisuje pozycję CO i dziennik. Sprawdzane są wiersze
+    # w bazie, nie tylko tekst wyjścia.
+    from eliczydlo.__main__ import main
+
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+    conn.commit()
+    argumenty = ["--config", str(_zapisz_config(cfg.katalog_glowny)), "vat-ue", "odnotuj-call-off", "--okres", _OKRES]
+
+    assert main(argumenty) == 0
+    wydruk = capsys.readouterr().out
+    assert "DE 987654321 (wysyłka): doszła" in wydruk
+    stary_kod = wydruk.split("Kod listy: ")[1].split()[0]
+    assert _co_w_bazie(conn) == []
+    assert _dziennik_call_off(conn) == 0
+
+    # Po pokazaniu listy wysyłka do drugiego nabywcy zmienia rejestr: stary kod nie odnotowuje już tej listy.
+    _wysylka_call_off(cfg, conn, data="2026-09-25", nr="111222333")
+    conn.commit()
+    assert main(argumenty + ["--potwierdzam", stary_kod]) == 1
+    assert "zmieniły się od listy" in capsys.readouterr().out
+    assert _co_w_bazie(conn) == []
+    assert _dziennik_call_off(conn) == 0
+
+    assert main(argumenty) == 0
+    wydruk = capsys.readouterr().out
+    assert wydruk.index("DE 111222333 (wysyłka): doszła") < wydruk.index("DE 987654321 (wysyłka): doszła")
+    aktualny_kod = wydruk.split("Kod listy: ")[1].split()[0]
+    assert aktualny_kod != stary_kod
+
+    assert main(argumenty + ["--potwierdzam", aktualny_kod]) == 0
+    wydruk = capsys.readouterr().out
+    assert "Zmienione pozycje: 2." in wydruk
+    assert _co_w_bazie(conn) == [("DE", "111222333", 1), ("DE", "987654321", 1)]
+    assert _dziennik_call_off(conn) == 1
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
 # --- terminarz i skrzynka ---
 
 
