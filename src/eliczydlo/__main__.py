@@ -10564,10 +10564,9 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
                 stan = "złożona" if wpis.zlozono else "nie złożona"
                 print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
         elif args.vat_ue_polecenie == "odnotuj-call-off":
-            liczba = polecenia.odnotuj_korekte_call_off_vat_ue(
-                cfg,
+            liczba = uslugi_vat_ue.odnotuj_korekte_call_off(
                 conn,
-                args.okres,
+                okres=args.okres,
                 potwierdzono=args.potwierdzam,
                 kontekst=_kontekst(cfg, f"vat-ue odnotuj-call-off {args.okres}"),
             )
