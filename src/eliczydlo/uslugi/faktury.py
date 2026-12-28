@@ -904,6 +904,14 @@ def dokoncz_ksiegowanie(
                     encja_id=faktura_id,
                 )
 
+            # Brak wpisu KPiR liczy `niezaksiegowane` przed transakcją, więc drugi proces może go już dodać. Wpis
+            # szukamy po typie źródła, bo `zrodlo_id` to też id zakupu. Drugi wpis zdwoiłby przychód.
+            if faktura.brak_kpir and conn.execute(
+                "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? LIMIT 1",
+                (faktura.faktura_id,),
+            ).fetchone():
+                faktura = replace(faktura, brak_kpir=False)
+
             if faktura.brak_kpir or faktura.brak_rejestru_vat:
                 _wycofaj_ujecie_odrzuconej(cfg, conn, faktura.faktura_id)
 
@@ -1239,7 +1247,20 @@ def _zostalo_po_zatwierdzeniu(conn: sqlite3.Connection, faktura_id: int) -> bool
 
     Dowodem jest dziennik, nie stan plików: `nie_dokonczono` powstaje tylko przy błędzie po zatwierdzeniu, a
     udane domknięcie zostawia wpis `faktura_dokonczenie_*` z tym samym `encja_id`. Dziennik jest append-only, więc
-    liczy się kolejność id."""
+    liczy się kolejność id. Zabity proces nie zostawia wpisu `nie_dokonczono`, więc wysłana faktura, której XML jest
+    na dysku, a PDF zapisany w bazie i nieobecny na dysku, też jest do domknięcia. Bez XML nic nie zgadujemy."""
+    wysylka = conn.execute(
+        "SELECT status, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if (
+        wysylka is not None
+        and wysylka[0] in ("wyslana", "przyjeta", "offline")
+        and wysylka[1]
+        and Path(wysylka[1]).is_file()
+        and wysylka[2]
+        and not Path(wysylka[2]).is_file()
+    ):
+        return True
     porazka = conn.execute(
         "SELECT MAX(id) FROM dziennik_zdarzen WHERE encja = 'faktura_sprzedazy' AND encja_id = ? "
         "AND operacja LIKE '%.nie_dokonczono'",
