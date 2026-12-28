@@ -6360,7 +6360,7 @@ def _pozycje_korekt_progu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
             waga="Wysoki",
             tytul="Faktura przesunięta progiem OSS wymaga korekty",
             zdanie=(
-                f"Faktura {numer} była wystawiona krajowo, a dostawa z późniejszą datą przesunęła próg OSS "
+                f"Faktura {numer} była wystawiona krajowo, a dostawa z wcześniejszą datą przesunęła próg OSS "
                 "na kraj konsumenta. Korektę wystawia się poza programem (art. 22a ust. 2 ustawy o VAT). "
                 "Po jej zrobieniu potwierdź to w programie."
             ),
