@@ -75,6 +75,7 @@ from tests.conftest import (
     wstaw_rachunek_wlasny_domyslny,
 )
 from tests.test_rejestr_vat_model import plik_xml_zakupu
+from tests.test_zaliczki_spolka import _zal as _zal_sprzedazy
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -5148,3 +5149,41 @@ def test_dekret_zakupu_w_zlozonym_okresie_vat_niesie_zdanie_i_przechodzi(
     assert wynik.informacja is not None
     assert "2027-03" in wynik.informacja
     assert "jpk v7m --okres 2027-03" in wynik.informacja
+
+
+def test_wplata_zaliczki_z_wyciagu_pomijana_z_numerem_dekretu_bez_drugiego_dekretu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura ZAL na 1230,00 zł zadekretowana przy wystawieniu: wpłata Wn 130 / Ma 201 już stoi w księgach, a faktura
+    nie otwiera rozrachunku. Wpłata z wyciągu przypisana do tej faktury nie może zdjąć długu drugi raz. Domknięcie
+    pomija ją z numerem dekretu wpłaty, bez zdania „zadekretuj ją”, i nie zapisuje żadnego dekretu.
+    Ręcznie: wpłata 1230,00 zł przy wystawieniu to jeden dekret, a po domknięciu liczba dekretów zostaje ta sama.
+    Stary kod: powód „zadekretuj ją, zanim wpłata zdejmie dług” dla faktury bez rozrachunku."""
+    cfg, conn = spolka
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal_sprzedazy(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
+    )
+    dekret_wplaty = wynik.dekrety_dodatkowe[0]
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=wynik.faktura_id, kwota="1230.00")
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    domkniecie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+
+    assert domkniecie.domkniete == ()
+    assert [p.pozycja_id for p in domkniecie.pominiete] == [pozycja_id]
+    powod = domkniecie.pominiete[0].powod
+    assert f"dekretem {dekret_wplaty}" in powod
+    assert "zadekretuj ją" not in powod
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
