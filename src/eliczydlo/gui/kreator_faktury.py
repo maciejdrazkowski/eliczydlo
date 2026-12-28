@@ -574,7 +574,6 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_panstwa_oss = napis_zawijany()
         self._pole_kraj_nabywcy.textChanged.connect(self._odswiez_panstwo_oss)
         self._odswiez_panstwo_oss()
-        self._odswiez_odrzucone()
         self._pole_waluta.textChanged.connect(self._wyczysc_kursy)
         self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
         self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
@@ -703,6 +702,8 @@ class KreatorFakturyDialog(QDialog):
         self._kontekst.wyslij(
             self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok
         )
+        # Dopiero po podłączeniu wyniku i zarejestrowaniu routera: wątek nie zgubi odpowiedzi na listę odrzuconych.
+        self._odswiez_odrzucone()
 
     # --- pozycje: budowa wiersza tabeli ---
 

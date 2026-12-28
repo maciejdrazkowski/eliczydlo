@@ -735,9 +735,7 @@ def test_odczyt_listy_zastepowanych_idzie_dopiero_po_podlaczeniu_wyniku_i_router
         return oryginalny_zarejestruj(self, id_polecenia, obsluga)
 
     monkeypatch.setattr(type(watek.router_bledow), "zarejestruj", zapisz_zarejestruj)
-    oryginalny_polacz = kreator_modul.KreatorFakturyDialog.__init__
 
     _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
 
     assert kolejnosc == ["rejestracja_routera", "odczyt_odrzuconych"], kolejnosc
-    assert oryginalny_polacz is not None
