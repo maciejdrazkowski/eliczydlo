@@ -3609,9 +3609,17 @@ def domknij_rozrachunki_z_wyciagu(
                     )
                 )
                 continue
+            # Środki wychodzą z rachunku, który podał wyciąg: 131 dla rachunku VAT, 130 dla bieżącego. Konto podane
+            # przez wołającego ma pierwszeństwo.
+            rachunek_wlasny = str(
+                conn.execute("SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja.pozycja_id,)).fetchone()[0]
+            )
+            konta_pozycji = {"srodki_pieniezne": _konto_srodkow_wyciagu(conn, rachunek_wlasny), **(konta or {})}
             if pozycja.przydzialy_zakupu:
                 try:
-                    domkniete.extend(_zamknij_rozdzielona_zaplate(conn, pozycja, konta=konta, waluta_pozycji=waluta_pozycji))
+                    domkniete.extend(
+                        _zamknij_rozdzielona_zaplate(conn, pozycja, konta=konta_pozycji, waluta_pozycji=waluta_pozycji)
+                    )
                 except KsiegiError as odmowa:
                     pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
                 continue
@@ -3858,7 +3866,7 @@ def domknij_rozrachunki_z_wyciagu(
                         opis=f"Wyciąg: {pozycja.opis}".strip(),
                         nip=nip,
                         dokument_id=None,
-                        konta=konta,
+                        konta=konta_pozycji,
                         # Wpłata zdejmuje dług z konta, na którym leży rozrachunek faktury (może być założone starym kluczem).
                         konto_rozrachunku=konto_rozrachunku,
                     )
@@ -3888,7 +3896,7 @@ def domknij_rozrachunki_z_wyciagu(
                             opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
                             nip=nip,
                             dokument_id=None,
-                            konta=konta,
+                            konta=konta_pozycji,
                         )
                         roznica_dekret_id = roznica.dekret_id
                         # Storno zapłaty musi znaleźć swoją różnicę bez zgadywania po kwocie (migracja 0437).
