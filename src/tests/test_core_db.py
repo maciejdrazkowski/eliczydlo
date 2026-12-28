@@ -381,6 +381,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0518_indeks_dekret_dokument",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1723,3 +1724,15 @@ def test_migracja_0356_strata_bez_odliczenia_przed_programem_dostaje_zero(tmp_pa
     wynik = dict(conn.execute("SELECT rok_powstania, jednorazowe_przed_programem FROM strata_z_lat").fetchall())
     assert wynik == {2024: 0, 2023: 0, 2022: None}
     assert straty.wczytaj_strate(conn, 1).jednorazowe_przed_programem is False
+
+
+def test_migracja_0518_indeks_dekret_dokument_zawaza_wyszukiwanie_po_dokumencie(conn: sqlite3.Connection):
+    """Wyszukiwanie dekretów po `dokument_id` idzie po indeksie `idx_dekret_dokument`, a nie skanuje tabeli.
+
+    Na starym kodzie indeksu nie ma, więc plan zapytania to `SCAN dekret` i asercja na nazwę indeksu pada."""
+    plan = " | ".join(
+        w[3] for w in conn.execute("EXPLAIN QUERY PLAN SELECT id FROM dekret WHERE dokument_id = 1").fetchall()
+    )
+
+    assert "idx_dekret_dokument" in plan
+    assert "SCAN dekret" not in plan
