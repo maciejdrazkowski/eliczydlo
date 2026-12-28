@@ -1202,3 +1202,26 @@ def test_skrot_rejestru_zmienia_sie_z_sygnatura_adaptera(monkeypatch):
 
     monkeypatch.setattr(polecenia, "pobierz_skrzynke_pracy", pobierz_skrzynke_pracy)
     assert kodek.skrot_rejestru() != skrot
+
+
+def test_pola_sytuacji_przechodza_przez_kodek():
+    """Pola dopisane do wyników sytuacji (`Wykryte.zastrzezenie`, `WidokKarty.sygnal_brak`) jadą łączem jak pozostałe:
+    po zakodowaniu i odtworzeniu są równe oryginałowi, a wartość nie znika po drodze."""
+    from eliczydlo.uslugi.sytuacje import silnik
+
+    wykryte = silnik.Wykryte(
+        na_dzien=date(2026, 12, 23), wiersze=(), na_miesiac=(), pozostalo=0, nie_sprawdzono=(),
+        zastrzezenie="Zastrzeżenie testowe.",
+    )
+    assert _wokol(wykryte) == wykryte
+    assert _wokol(wykryte).zastrzezenie == "Zastrzeżenie testowe."
+
+    widok = silnik.WidokKarty(
+        kod="B01", klucz="zgloszona:2026-12-23", tytul="Test", najpierw="", do_kiedy="", ile="", sytuacja="",
+        pytania=(), do_policzenia=(), do_ustalenia=(), wyjscia=(), wstrzymane=(), liczby=(), poza_skala=(),
+        mity=(), kiedy_do_doradcy="", wazna=True, sygnal_brak=True, komunikat="Brak.", zastrzezenie="Z.",
+        stan_prawny_na=date(2026, 12, 28), kod_stanu="{}", stan_kodu="{}",
+    )
+    odtworzony = _wokol(widok)
+    assert odtworzony == widok
+    assert odtworzony.sygnal_brak is True
