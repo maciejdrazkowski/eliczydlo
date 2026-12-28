@@ -57,6 +57,7 @@ from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
@@ -1308,6 +1309,29 @@ def test_zlozenie_z_godzina_ujmuje_v02_w_dniu_z_daty(jdg_z_pracownica):
     assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (wynik.zlozenie_id,)).fetchone()[0] == 1
     assert conn.execute("SELECT data_zdarzenia FROM wynagrodzenie_platnika_dra").fetchone()[0] == "2027-01-10"
     assert "ujęte w KPiR, kolumna 10" in wynik.zdanie
+
+
+def test_eksport_nie_powstal_po_zapisanym_ujeciu_zdanie_mowi_o_wpisie(jdg_z_pracownica, monkeypatch):
+    """Złożenie i ujęcie V.02 są zapisane, a eksport KPiR pada na `PermissionError`. Odnotowanie nie rzuca wyjątku,
+    w rejestrze złożeń jest jeden wiersz, a zdanie podaje numer wpisu i mówi, że plik eksportu nie powstał, wraz z
+    poleceniem eksportu. Zdanie nie odsyła do ponownego odnotowania. Przed poprawką eksport leciał jako wyjątek
+    już po zapisanym złożeniu."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+
+    def zablokowany(*args, **kwargs):
+        raise PermissionError("plik otwarty w innym programie")
+
+    monkeypatch.setattr(uslugi_eksport, "eksportuj_po_zmianie", zablokowany)
+    wynik = _zloz_dra_wynik(cfg, conn)
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM wynagrodzenie_platnika_dra WHERE kpir_wpis_id IS NOT NULL") == 1
+    assert f"wpis #{wynik.zlozenie_id}" in wynik.zdanie
+    assert "NIE powstał" in wynik.zdanie
+    assert "plik otwarty w innym programie" in wynik.zdanie
+    assert "kpir eksportuj ksiega" in wynik.zdanie
+    assert "odnotuj" not in wynik.zdanie.lower()
 
 
 def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):

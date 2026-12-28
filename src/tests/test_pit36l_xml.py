@@ -37,7 +37,8 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_podatki_pit36_roczny import _dzialalnosc_zakonczona_w_czerwcu
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
@@ -582,6 +583,53 @@ def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch)
     ponow_oczekujace(conn)
 
     assert sciezka.read_bytes() == bytes(bajty_oczekujace)
+
+
+def test_odmowa_po_nieudanym_zapisie_nie_wraca_stara_tresc_z_oczekujacego(jdg, monkeypatch):
+    """Zapis na dysk padł, więc bajty czekają w `plik_oczekujacy`. Kolejne wywołanie odmawia (zbycie). Odmowa porzuca
+    oczekujące bajty, więc `ponow_oczekujace` nic nie zapisuje pod bieżącą nazwą. Przed poprawką `plik ponow`
+    przywróciłby XML sprzed odmowy."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+
+    def nie_zamieniaj(src, dst):
+        raise OSError("plik zajęty")
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", nie_zamieniaj)
+        with pytest.raises(PlikWynikuError):
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    _wymus_zbycie(monkeypatch)
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert ponow_oczekujace(conn) == ([], [])
+    assert not sciezka.exists()
+
+
+def test_zlozone_zeznanie_pit36l_po_odmowie_nie_zmienia_nazwy(jdg, monkeypatch):
+    """Złożony plik zostaje pod swoją nazwą także po odmowie kolejnego wywołania (jak PIT-28). Przed poprawką
+    odmowa zmieniała jego nazwę na `.nieaktualny`, a złożony plik nie jest już tym, który wyjdzie."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test PIT-36L po złożeniu"),
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-03-15",
+        okres="2026",
+        plik_zlozony=wynik.sciezka,
+    )
+    _wymus_zbycie(monkeypatch)
+
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
 
 def test_wycofany_zapis_nie_zostawia_pliku_pit36l(jdg):

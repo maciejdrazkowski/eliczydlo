@@ -65,6 +65,16 @@ def test_ostrzezenie_nie_twierdzi_ze_program_nie_liczy_ryczaltu(tmp_path, conn):
     assert "ekran Ryczałt" in dane.ostrzezenie_silnika
 
 
+def test_ostrzezenie_mowi_ze_ryczalt_czyta_forme_z_profilu(tmp_path, conn):
+    # Ryczałt bierze formę i wpłaty z tego profilu, więc zdanie o nim nie może twierdzić, że profil jest bez związku.
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert "Ryczałt czyta formę i wpłaty z tego profilu" in dane.ostrzezenie_silnika
+    assert "a nie ten profil" not in dane.ostrzezenie_silnika
+
+
 def test_ostrzezenie_silnika_zawsze_obecne_takze_gdy_profil_jest_liniowy(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     uslugi_podatki.zapisz_profil_podatkowy(
