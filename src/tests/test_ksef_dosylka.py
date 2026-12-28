@@ -417,6 +417,45 @@ def test_dosylka_niesie_ostrzezenie_bezpieczenstwa_na_pierwszej_pozycji(conn, tm
     assert "jawnym tekstem" in ostrzezenia[0]
     assert "tajne-haslo" not in ostrzezenia[0]
 
+def _ruch_zakazany(zapytania: list[httpx.Request]):
+    def obsluga(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
+        return httpx.Response(500)
+
+    return obsluga
+
+
+def test_dosylka_wybranych_wysyla_tylko_wskazana_fakture(conn, cfg):
+    """Dwie faktury offline, wybrana jest jedna: wysyłka idzie tylko po niej, druga zostaje offline bez próby.
+    Atrapa KSeF zwraca jeden numer, więc w teście może przejść tylko jedna faktura; dlatego wybrana jest jedna."""
+    pierwsza = _offline_w_srodowisku_test(conn, cfg)
+    druga = _offline_w_srodowisku_test(conn, cfg)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client, faktury=(pierwsza,))
+    assert [w.faktura_id for w in wyniki] == [pierwsza]
+    assert _status_faktury(conn, druga) == "offline"
+    assert _otwarte_proby(conn, druga) == 0
+
+
+def test_dosylka_pusta_krotka_odmawia_bez_polaczenia(conn, cfg):
+    _offline_w_srodowisku_test(conn, cfg)
+    zapytania: list[httpx.Request] = []
+    with httpx.Client(transport=httpx.MockTransport(_ruch_zakazany(zapytania))) as client:
+        with pytest.raises(KsefError, match="Zaznacz co najmniej jedną fakturę"):
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client, faktury=())
+    assert zapytania == []
+
+
+def test_dosylka_obce_id_odmawia_przed_pierwsza_wysylka(conn, cfg):
+    """Id faktury, której nie ma na liście dosyłki, odmawia przed uwierzytelnieniem i przed wysyłką."""
+    _offline_w_srodowisku_test(conn, cfg)
+    zapytania: list[httpx.Request] = []
+    with httpx.Client(transport=httpx.MockTransport(_ruch_zakazany(zapytania))) as client:
+        with pytest.raises(KsefError, match="nie czeka na dosłanie"):
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client, faktury=(999_999,))
+    assert zapytania == []
+
+
 def test_dosylka_bez_wczesniejszego_numeru_dziala_jak_dotad(conn, cfg):
     # Kontrola pozytywna dla testu poniżej: faktura BEZ zapisanego numeru
     # KSeF przechodzi dosyłkę normalnie i dostaje numer z odpowiedzi KSeF.
