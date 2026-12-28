@@ -13768,7 +13768,8 @@ def _polecenie_kpir_srodek_lista(args: argparse.Namespace) -> int:
             f"odpis miesięczny {formatuj_kwote(p.odpis_miesieczny)} zł"
         )
         print(
-            f"      dotychczasowe odpisy {formatuj_kwote(p.dotychczasowe_odpisy)} zł, "
+            f"      umorzenie sprzed ksiąg {formatuj_kwote(p.umorzenie_sprzed_ksiag)} zł, "
+            f"dotychczasowe odpisy {formatuj_kwote(p.dotychczasowe_odpisy)} zł, "
             f"wartość netto {formatuj_kwote(p.wartosc_netto)} zł"
         )
         # Bez tej linii składnik sprzedany wygląda jak składnik nadal w
@@ -21775,7 +21776,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="KWOTA",
         help=(
-            "umorzenie składnika na dzień przejęcia do ksiąg, od 0 do wartości początkowej; wymagane, gdy składnik "
+            "umorzenie składnika na dzień przejęcia do ksiąg, od 0 do wartości początkowej; wymagane, gdy pierwsza rata składnika "
             "wypada przed pierwszym miesiącem ksiąg, także 0, gdy odpisów nie było; bez podania zostaje zapisane"
         ),
     )

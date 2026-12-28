@@ -789,7 +789,8 @@ def _odmow_gdy_wplata_do_usuniecia(conn: sqlite3.Connection, dekret_id: int) -> 
     """Dekret wpłaty da się stornować tylko razem z usunięciem wpłaty, czyli przez jej rejestr.
 
     Gdy wpłatę da się usunąć, storno dekretu odmawia przed zapisem i wskazuje „Usuń wpłatę”. Gdy się nie da
-    (potwierdzenie przelewu, zeznanie, KPiR), storno przechodzi, a wpłata zostaje z opisem w dzienniku.
+    (zeznanie złożone po dacie wpłaty albo wpis KPiR), storno przechodzi, a wpłata zostaje z opisem w dzienniku.
+    Potwierdzenie przelewu nie zalicza się do tych powodów: plik zostaje w rejestrze, a wpłata znika razem z nim.
     """
     wplata = _wplata_dekretu(conn, dekret_id)
     if wplata is None:

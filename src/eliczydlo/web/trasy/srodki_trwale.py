@@ -69,6 +69,7 @@ _KOLUMNY = (
     Kolumna("stawka", "Stawka roczna", liczba=True),
     Kolumna("odpis", "Odpis miesięczny", liczba=True),
     Kolumna("odpisy", "Dotychczasowe odpisy", liczba=True),
+    Kolumna("umorzenie", "Umorzenie sprzed ksiąg", liczba=True),
     Kolumna("netto", "Wartość netto", liczba=True),
     Kolumna("zbycie", "Zbycie"),
 )
@@ -139,6 +140,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "stawka": formatuj_procent(s.stawka_amortyzacji_roczna),
             "odpis": kwota(s.odpis_miesieczny),
             "odpisy": kwota(s.dotychczasowe_odpisy),
+            "umorzenie": kwota(s.umorzenie_sprzed_ksiag),
             "netto": kwota(s.wartosc_netto),
             "zbycie": s.data_zbycia or "",
         }

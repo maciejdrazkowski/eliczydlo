@@ -446,6 +446,7 @@ class EkranDziennik(QWidget):
         for id_zapisu in _ZAPISY_DZIENNIKA:
             self._watek.router_bledow.zarejestruj(id_zapisu, self._blad_akcji)
         self._watek.router_bledow.zarejestruj(_POL_ROZRACHUNKI, self._blad_akcji)
+        self._watek.router_bledow.zarejestruj(_POL_ZDANIE_WPLATY, self._blad_zdania_wplaty)
         self._ustaw_stan_akcji()
 
     def odswiez(self) -> None:
@@ -846,6 +847,20 @@ class EkranDziennik(QWidget):
         self._zaslona.ukryj()
         self._etykieta_stan.setText("Nie udało się wczytać dziennika.")
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _blad_zdania_wplaty(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Storno już zapisane, a odczyt zdania o wpłacie nie wrócił (np. zerwane łącze). Zasłona ma zejść, a użytkownik
+        ma wiedzieć, że storno jest w dzienniku, i nie ma zgadywać, czy wpłata zostaje."""
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._odblokuj_akcje()
+        QMessageBox.information(
+            self,
+            "Dziennik",
+            f"{_KOMUNIKATY_DZIENNIKA[_POL_STORNO]} Nie udało się sprawdzić, czy wpłata zostaje w rejestrze: "
+            "zajrzyj do rejestru wpłat.",
+        )
+        self.odswiez()
 
     def _blad_akcji(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

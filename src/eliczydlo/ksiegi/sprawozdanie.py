@@ -919,8 +919,9 @@ def _kolumna(
         reczne_groszy = na_samym_405_groszy - z_listy_groszy
         if na_samym_405_groszy != 0 and reczne_groszy != 0:
             raise KsiegiError(
-                f"Konto {KONTO_UBEZPIECZEN} bez analityki ma kwotę {z_groszy(reczne_groszy)} spoza listy płac, a wiersz „w tym: "
-                "emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
+                f"Na koncie {KONTO_UBEZPIECZEN} bez analityki jest kwota, której program nie umie rozdzielić: saldo samego "
+                f"405 bez analityki to {z_groszy(na_samym_405_groszy)} zł, a z listy płac pochodzi {z_groszy(z_listy_groszy)} zł. "
+                "Wiersz „w tym: emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
                 f"składkę emerytalną na {polityka_okresu.konto_emerytalne}, resztkę na inną analitykę.",
                 kod="ksiegi.sprawozdanie_niepelne",
             )

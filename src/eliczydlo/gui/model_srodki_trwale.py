@@ -36,6 +36,17 @@ _NAGLOWKI: tuple[str, ...] = (
 
 _INDEKSY_KWOT = frozenset({3, 6, 7, 8})
 _INDEKS_STAWKA = 5
+_INDEKS_NETTO = 8
+
+
+def _podpowiedz_netto(wiersz: WierszSrodkaTrwalego) -> str:
+    """Wyjaśnia różnicę między wartością początkową a netto: umorzenie sprzed ksiąg i odpisy z programu.
+    Podpowiedź zawsze podaje trzy kwoty, nawet gdy umorzenie sprzed ksiąg wynosi zero."""
+    return (
+        f"Wartość początkowa {formatuj_kwote(wiersz.wartosc_poczatkowa)} zł, "
+        f"umorzenie sprzed ksiąg {formatuj_kwote(wiersz.umorzenie_sprzed_ksiag)} zł, "
+        f"odpisy z programu {formatuj_kwote(wiersz.dotychczasowe_odpisy)} zł."
+    )
 
 
 def _zbycie(wiersz: WierszSrodkaTrwalego) -> str:
@@ -112,5 +123,8 @@ class ModelSrodkiTrwale(QAbstractTableModel):
             index.column() in _INDEKSY_KWOT or index.column() == _INDEKS_STAWKA
         ):
             return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+
+        if rola == Qt.ItemDataRole.ToolTipRole and index.column() == _INDEKS_NETTO:
+            return _podpowiedz_netto(wiersz)
 
         return None
