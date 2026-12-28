@@ -49,10 +49,37 @@ class _SesjaMock:
     #: ostrzeżenie o sekrecie ma własne testy w `test_ksef_auth.py`.
     ostrzezenia_bezpieczenstwa: tuple[str, ...] = ()
 
-def _klient_metadanych(faktury: list[dict]) -> httpx.Client:
-    """Mock KSeF, który odpowiada WYŁĄCZNIE na zapytanie o metadane. Każde
-    inne żądanie — a więc każda próba wysyłki — wywala test. To jest
-    właśnie dowód, że rozstrzyganie niczego nie wysyła."""
+def _odpowiedz_sesji(
+    request: httpx.Request,
+    *,
+    faktury_sesji: list[dict],
+    upo_strony: tuple[dict, ...] | list[dict],
+    upo_xml: bytes,
+    blad_upo: Exception | None,
+) -> httpx.Response:
+    """Odczyt sesji wysyłki: lista faktur sesji, strony UPO i plik UPO. Same GET, nic nie wysyła."""
+    sciezka = request.url.path
+    if sciezka.endswith("/invoices"):
+        return httpx.Response(200, json={"invoices": faktury_sesji})
+    if "/upo/" in sciezka:
+        if blad_upo is not None:
+            raise blad_upo
+        return httpx.Response(200, content=upo_xml)
+    return httpx.Response(200, json={"upo": {"pages": list(upo_strony)}})
+
+
+def _klient_metadanych(
+    faktury: list[dict],
+    *,
+    faktury_sesji: list[dict] | None = None,
+    upo_strony: tuple[dict, ...] | list[dict] = (),
+    upo_xml: bytes = b"",
+    blad_upo: Exception | None = None,
+) -> httpx.Client:
+    """Mock KSeF: metadane, odczyt sesji i UPO. Każde inne żądanie, czyli każda próba wysyłki (POST), wywala test.
+    Domyślnie sesja zwraca te same numery KSeF co metadane."""
+    if faktury_sesji is None:
+        faktury_sesji = [{"ksefNumber": m["ksefNumber"]} for m in faktury if "ksefNumber" in m]
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/invoices/query/metadata"):
@@ -62,6 +89,14 @@ def _klient_metadanych(faktury: list[dict]) -> httpx.Client:
                 "znalazłby zakupy."
             )
             return httpx.Response(200, json={"invoices": faktury, "hasMore": False})
+        if request.method == "GET" and "/sessions/" in request.url.path:
+            return _odpowiedz_sesji(
+                request,
+                faktury_sesji=faktury_sesji,
+                upo_strony=upo_strony,
+                upo_xml=upo_xml,
+                blad_upo=blad_upo,
+            )
         raise AssertionError(
             f"Rozstrzyganie nie miało prawa wysłać {request.method} {request.url.path}"
         )
@@ -1493,3 +1528,132 @@ def test_rozstrzygnij_recznie_odmawia_numeru_ze_zla_suma_i_nic_nie_zapisuje(cfg,
     assert conn.execute(
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba,)
     ).fetchone()["zakonczono_ts"] is None
+
+
+def _metadane_fv(conn: sqlite3.Connection) -> dict:
+    """Metadane KSeF faktury FV/2026/1 ze skrótem jej XML, tak jak KSeF je zwraca po przyjęciu."""
+    return {
+        "invoiceNumber": "FV/2026/1",
+        "ksefNumber": _KSEF_NUMBER,
+        "seller": {"nip": _NASZ_NIP},
+        "invoiceHash": _skrot_faktury(conn),
+    }
+
+
+def _faktura_id_z_proby(conn: sqlite3.Connection, proba_id: int) -> int:
+    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+
+
+def _sciezka_xml_faktury(conn: sqlite3.Connection, faktura_id: int) -> Path:
+    return Path(conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+
+
+def test_rozstrzygniecie_zapisuje_upo_obok_xml_faktury(cfg, conn, monkeypatch):
+    """Doszła faktura z otwartej próby: UPO z sesji wysyłki ląduje obok XML jako `-UPO.xml`, a faktura dostaje
+    `upo_ref` i `sciezka_upo`. Dawny kod UPO w ogóle nie pobierał: asercja na plik pada, a `upo_ref` zostaje NULL."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = _faktura_id_z_proby(conn, proba_id)
+    sciezka_xml = _sciezka_xml_faktury(conn, faktura_id)
+
+    with _klient_metadanych(
+        [_metadane_fv(conn)], upo_strony=[{"referenceNumber": "UPO-1"}], upo_xml=b"<UPO/>"
+    ) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    sciezka_upo = sciezka_xml.with_name(sciezka_xml.stem + "-UPO.xml")
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    assert sciezka_upo.read_bytes() == b"<UPO/>"
+    assert "UPO zapisano" in wynik.powod
+    faktura = conn.execute(
+        "SELECT status, upo_ref, sciezka_upo FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    assert tuple(faktura) == ("przyjeta", "UPO-1", str(sciezka_upo))
+
+
+def test_nieudane_pobranie_upo_nie_cofa_rozstrzygniecia(cfg, conn, monkeypatch):
+    """Błąd pobrania UPO nie cofa rozstrzygnięcia: numer KSeF i status `przyjeta` zostają, `upo_ref` i `sciezka_upo`
+    są puste, a powód mówi, że UPO nie zostało pobrane. Dawny kod nie próbował pobrać UPO wcale."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = _faktura_id_z_proby(conn, proba_id)
+    sciezka_xml = _sciezka_xml_faktury(conn, faktura_id)
+
+    with _klient_metadanych(
+        [_metadane_fv(conn)],
+        upo_strony=[{"referenceNumber": "UPO-1"}],
+        blad_upo=httpx.ReadTimeout("KSeF nie odpowiedział"),
+    ) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    assert "UPO nie zostało pobrane" in wynik.powod
+    faktura = conn.execute(
+        "SELECT status, nr_ksef, upo_ref, sciezka_upo FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    assert tuple(faktura) == ("przyjeta", _KSEF_NUMBER, None, None)
+    assert list(sciezka_xml.parent.glob("*-UPO.xml")) == []
+
+
+def test_rozstrzygniecie_bez_argumentu_http_pobiera_upo_wlasnym_klientem(cfg, conn, monkeypatch):
+    """Bez argumentu `http` rozstrzygnięcie otwiera własnego klienta i pobiera nim UPO. Klienta podmieniamy na atrapę,
+    żeby test nie wychodził do sieci."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = _faktura_id_z_proby(conn, proba_id)
+    klient = _klient_metadanych(
+        [_metadane_fv(conn)], upo_strony=[{"referenceNumber": "UPO-1"}], upo_xml=b"<UPO/>"
+    )
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    monkeypatch.setattr(ksef_rozstrzygnij.httpx, "Client", lambda *a, **k: klient)
+
+    wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id)
+
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    upo_ref = conn.execute("SELECT upo_ref FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    assert upo_ref == "UPO-1"
+
+
+def test_przyjecie_numeru_z_sesji_pobiera_upo(cfg, conn, monkeypatch):
+    """`przyjmij_nr_ksef_z_sesji` po zapisie numeru pobiera UPO z tej samej sesji. Dawny kod zwracał sam numer."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = _faktura_id_z_proby(conn, proba_id)
+    sciezka_xml = _sciezka_xml_faktury(conn, faktura_id)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'wyslana' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+
+    with _klient_metadanych(
+        [],
+        faktury_sesji=[{"ksefNumber": _KSEF_NUMBER}],
+        upo_strony=[{"referenceNumber": "UPO-1"}],
+        upo_xml=b"<UPO/>",
+    ) as klient:
+        nr = ksef_rozstrzygnij.przyjmij_nr_ksef_z_sesji(cfg, conn, faktura_id, http=klient)
+
+    sciezka_upo = sciezka_xml.with_name(sciezka_xml.stem + "-UPO.xml")
+    assert nr == _KSEF_NUMBER
+    assert sciezka_upo.read_bytes() == b"<UPO/>"
+    faktura = conn.execute("SELECT status, upo_ref FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    assert tuple(faktura) == ("przyjeta", "UPO-1")
+
+
+def test_przyjecie_numeru_nie_cofa_sie_przy_bledzie_upo(cfg, conn, monkeypatch):
+    """Błąd pobrania UPO po zapisie numeru nie wyrzuca wyjątku i nie cofa numeru: funkcja zwraca numer, faktura jest
+    `przyjeta`, a plik UPO nie powstaje."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = _faktura_id_z_proby(conn, proba_id)
+    sciezka_xml = _sciezka_xml_faktury(conn, faktura_id)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'wyslana' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+
+    with _klient_metadanych(
+        [],
+        faktury_sesji=[{"ksefNumber": _KSEF_NUMBER}],
+        upo_strony=[{"referenceNumber": "UPO-1"}],
+        blad_upo=httpx.ReadTimeout("KSeF nie odpowiedział"),
+    ) as klient:
+        nr = ksef_rozstrzygnij.przyjmij_nr_ksef_z_sesji(cfg, conn, faktura_id, http=klient)
+
+    assert nr == _KSEF_NUMBER
+    faktura = conn.execute("SELECT status, upo_ref FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    assert tuple(faktura) == ("przyjeta", None)
+    assert list(sciezka_xml.parent.glob("*-UPO.xml")) == []
