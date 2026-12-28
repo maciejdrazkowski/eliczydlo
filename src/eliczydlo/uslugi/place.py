@@ -4043,7 +4043,7 @@ def zloz_wniosek_wyrownania_macierzynskiego(
                 "miesiac_naleznosci": miesiac_naleznosci,
                 "data_porodu": porod.isoformat(),
                 "zasilek_id": None,
-                "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _ in kandydaci],
+                "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _, _ in kandydaci],
             },
         )
     ostrzezenia: list[str] = []
