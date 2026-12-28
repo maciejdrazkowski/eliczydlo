@@ -33,7 +33,7 @@ from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.bank.dopasowanie import data_zlecenia_zmienia_ocene, waluta_wyciagu
-from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bank import przelew_zbiorczy as bank_przelew_zbiorczy
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
@@ -1872,12 +1872,16 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
                     data_zlecenia = None
                 elif pierwsza is not None:
                     zaw_nr = min((d for d in zlozenia if d >= pierwsza), default=None)
+            data_waluty = date.fromisoformat(w["data_waluty"])
             platnosci.append(
                 Platnosc(
-                    data=date.fromisoformat(w["data_waluty"]),
+                    data=data_waluty,
                     kwota=kwota_pln,
                     w_wykazie=w_wykazie,
                     zaplata_mpp=bool(w["zaplata_mpp"]),
+                    poza_obowiazkowym_mpp=(
+                        not w["zaplata_mpp"] and obowiazek_mpp(conn, faktura_zakupu_id, data_waluty) is True
+                    ),
                     zaw_nr=zaw_nr,
                     zlecenie_pierwszej=pierwsza,
                     dostawca_czynny=dostawca_czynny,
