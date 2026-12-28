@@ -35,7 +35,7 @@ from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens import vat_jpk as vat_modul
 from eliczydlo.gui.screens.podatki import _POL_EDEKLARACJE_WYSLIJ, EkranPodatki
 from eliczydlo.gui.screens.vat_jpk import (
-    _POL_GENERUJ_V7M,
+    _POL_PODGLAD_ZAPISU,
     _POL_STAN_PROB,
     _POL_STATUS_VAT,
     _POL_WYSLIJ,
@@ -241,7 +241,7 @@ def test_kopia_w_trakcie_wysylki_jpk_nie_kasuje_metody_a_wynik_przychodzi_jak_zw
     zlecone.clear()
     ekran._generuj_v7m()
 
-    assert _POL_GENERUJ_V7M in zlecone, "generowanie po kopii zatrzymało się na sprawdzeniu metody"
+    assert _POL_PODGLAD_ZAPISU in zlecone, "generowanie po kopii zatrzymało się na sprawdzeniu metody"
     assert not any("Metoda JPK nieznana" in tekst for _, tekst in okna), (
         "po odświeżonej kopii ekran zgłasza, że metoda JPK jest nieznana"
     )
