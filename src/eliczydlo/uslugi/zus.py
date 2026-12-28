@@ -1289,18 +1289,31 @@ class _ZbiorOsoby:
     zerowy: bool = False
 
 
-def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
+def _dane_pozycji_w_chwili_liczenia(
+    pozycja: place_lista.PozycjaListy, umowa: place_kartoteka.UmowaPlacowa
+) -> tuple[str, tuple[str, ...], str | None]:
+    """Rodzaj umowy, zakres składek i wymiar etatu, jakie pozycja miała przy liczeniu (migracja 0343, 0517).
+    Wartość NULL w pozycji (wiersz sprzed zapisu albo bez wymiaru przy liczeniu) bierze się z bieżącej karty."""
+    rodzaj = pozycja.rodzaj_umowy or umowa.rodzaj
+    zakres = umowa.zakres if pozycja.zakres is None else pozycja.zakres
+    wymiar = umowa.wymiar_etatu if pozycja.wymiar_etatu is None else pozycja.wymiar_etatu
+    return rodzaj, zakres, wymiar
+
+
+def _wymiar_dra(
+    umowa: place_kartoteka.UmowaPlacowa, rodzaj: str, wymiar_etatu: str | None
+) -> tuple[int, int] | None:
     """Wymiar etatu do III.B p3 (licznik, mianownik). Umowa o pracę bez wymiaru to odmowa: DRA
     nie wpisuje pełnego etatu z góry, bo to byłoby zgadywanie."""
-    if umowa.rodzaj != "umowa_o_prace":
+    if rodzaj != "umowa_o_prace":
         return None
-    if umowa.wymiar_etatu is None:
+    if wymiar_etatu is None:
         raise NieprawidloweDaneError(
-            f"{umowa.imie} {umowa.nazwisko}: umowa o pracę nie ma wymiaru etatu w kartotece, a DRA łączy go "
-            "z III.B p3. Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
+            f"{umowa.imie} {umowa.nazwisko}: umowa o pracę nie ma wymiaru etatu ani przy liczeniu listy, ani w kartotece, "
+            "a DRA łączy go z III.B p3. Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
             kod="zus.dra_wymiar",
         )
-    licznik, mianownik = umowa.wymiar_etatu.split("/")
+    licznik, mianownik = wymiar_etatu.split("/")
     return int(licznik), int(mianownik)
 
 
@@ -1351,7 +1364,8 @@ def _podstawa_chorobowa(
     """
     if pozycja.podstawa_chorobowa is not None:
         return pozycja.podstawa_chorobowa
-    if not place_obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+    rodzaj, zakres, _wymiar = _dane_pozycji_w_chwili_liczenia(pozycja, umowa)
+    if not place_obliczenia.dobrowolne_chorobowe(rodzaj, zakres):
         return pozycja.podstawa_spoeczna
     pierwszy = place_kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0]
     # Limit z miesiąca wypłaty, tak jak przy zapisie (`_limit_chorobowej` w uslugi/place.py), a stawka z miesiąca
@@ -1416,7 +1430,8 @@ def _zbierz_osoby(
     # Limit dobrowolnego chorobowego jest na osobę i miesiąc, więc suma idzie po wszystkich pozycjach osoby z DRA.
     dobrowolne: dict[int, Decimal] = {}
     for _lista, pozycja, umowa, _kod in wejscia:
-        if place_obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+        rodzaj, zakres, _wymiar = _dane_pozycji_w_chwili_liczenia(pozycja, umowa)
+        if place_obliczenia.dobrowolne_chorobowe(rodzaj, zakres):
             dobrowolne[umowa.ubezpieczony_id] = dobrowolne.get(umowa.ubezpieczony_id, _ZERO) + pozycja.podstawa_spoeczna
     bez_podstawy: list[str] = []
     bez_podstawy_ids: list[int] = []
@@ -1427,7 +1442,8 @@ def _zbierz_osoby(
         )
         klucz = (pesel, kod)
         zbior = zbiory.get(klucz)
-        wymiar = _wymiar_dra(umowa)
+        rodzaj, zakres, wymiar_pozycji = _dane_pozycji_w_chwili_liczenia(pozycja, umowa)
+        wymiar = _wymiar_dra(umowa, rodzaj, wymiar_pozycji)
         if zbior is None:
             zbior = zbiory[klucz] = _ZbiorOsoby(
                 nazwisko=umowa.nazwisko,
@@ -1451,7 +1467,7 @@ def _zbierz_osoby(
             )
             bez_podstawy_ids.append(pozycja.id)
             continue
-        _dodaj_pozycje(zbior, pozycja, umowa.zakres, podstawa_chorobowa)
+        _dodaj_pozycje(zbior, pozycja, zakres, podstawa_chorobowa)
         fp_fs += pozycja.fp_fs
         fgsp += pozycja.fgsp
     if bez_podstawy:
@@ -1515,7 +1531,7 @@ def _dodaj_osoby_bez_wyplaty(
             imie=umowa.imie,
             pesel=pesel,
             kod=kod,
-            wymiar=_wymiar_dra(umowa),
+            wymiar=_wymiar_dra(umowa, umowa.rodzaj, umowa.wymiar_etatu),
             zerowy=True,
         )
 

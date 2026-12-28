@@ -197,6 +197,10 @@ class PozycjaListy:
     podstawa_chorobowa: Decimal | None = None
     #: Zwolnienie z FP i FGŚP działało przy liczeniu pozycji (migracja 0482). None: pozycja sprzed tej kolumny.
     zwolniona_fp: bool | None = None
+    #: Zakres składek z chwili liczenia (migracja 0517), posortowany. None: nie zapisano, DRA bierze zakres z karty.
+    zakres: tuple[str, ...] | None = None
+    #: Wymiar etatu z chwili liczenia (migracja 0517), 'licznik/mianownik'. None: nie zapisano albo karta go nie miała.
+    wymiar_etatu: str | None = None
 
 
 def wstaw_liste(
@@ -319,6 +323,8 @@ def wstaw_pozycje(
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
     ryczalt_zlecenia: bool,
+    zakres: tuple[str, ...],
+    wymiar_etatu: str | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
@@ -326,7 +332,8 @@ def wstaw_pozycje(
     Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
     kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”.
     `rodzaj_umowy` (migracja 0343) i `rodzaj_152_154` (migracja 0302) to rodzaj umowy i punkt zwolnienia z chwili
-    naliczenia: deklaracje czytają je z pozycji, a nie z bieżącej karty."""
+    naliczenia: deklaracje czytają je z pozycji, a nie z bieżącej karty. `zakres` i `wymiar_etatu` (migracja 0517)
+    to te same dane z karty: DRA i RCA czytają je z pozycji."""
     nazwy = (*KWOTY_POZYCJI, *KWOTY_MIESIECZNE)
     kolumny = ", ".join(nazwy)
     placeholdery = ", ".join("?" for _ in nazwy)
@@ -334,8 +341,9 @@ def wstaw_pozycje(
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
         f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, rodzaj_umowy, rodzaj_152_154, "
-        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa, zwolniona_fp) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa, zwolniona_fp, "
+        f"zakres, wymiar_etatu) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -351,6 +359,8 @@ def wstaw_pozycje(
             str(naleznosc_od_uczestnika),
             str(podstawa_chorobowa),
             None if zwolniona_fp is None else int(zwolniona_fp),
+            ",".join(sorted(zakres)),
+            wymiar_etatu,
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -383,6 +393,8 @@ _KOLUMNY_ODCZYTU = (
     "naleznosc_od_uczestnika",
     "podstawa_chorobowa",
     "zwolniona_fp",
+    "zakres",
+    "wymiar_etatu",
 )
 
 
@@ -393,8 +405,12 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         if nazwa not in _PODZIAL_ZASILKU
     }
     # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`, `rodzaj_umowy`,
-    # `ryczalt_zlecenia`, `naleznosc_od_uczestnika` i `podstawa_chorobowa` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa, zwolniona = w[-10:]
+    # `ryczalt_zlecenia`, `naleznosc_od_uczestnika`, `podstawa_chorobowa`, `zwolniona_fp`, `zakres` i `wymiar_etatu`
+    # są ostatnimi kolumnami zapytania.
+    (
+        kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa, zwolniona,
+        zakres, wymiar_etatu,
+    ) = w[-12:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -412,6 +428,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
         podstawa_chorobowa=None if chorobowa is None else Decimal(str(chorobowa)),
         zwolniona_fp=None if zwolniona is None else bool(zwolniona),
+        zakres=None if zakres is None else tuple(z for z in str(zakres).split(",") if z),
+        wymiar_etatu=None if wymiar_etatu is None else str(wymiar_etatu),
     )
 
 

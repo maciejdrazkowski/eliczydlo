@@ -3240,6 +3240,9 @@ def _dodaj_pozycje_bez_plikow(
                 ryczalt_zlecenia=wynik.ryczalt_zlecenia,
                 naleznosc_od_uczestnika=naleznosc,
                 zwolniona_fp=wynik.zwolniony_fp_fgsp,
+                # Zakres i wymiar z chwili liczenia: korekta karty po zatwierdzeniu nie zmienia tego, co wykazuje DRA (0517).
+                zakres=umowa.zakres,
+                wymiar_etatu=umowa.wymiar_etatu,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
