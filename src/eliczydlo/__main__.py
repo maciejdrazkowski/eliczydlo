@@ -14726,6 +14726,29 @@ def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_okres_usun(args: argparse.Namespace) -> int:
+    """`podatki okres-usun` — usunięcie okresu wpisanego przez pomyłkę. Okres z ulgami odmawia; rozliczone miesiące,
+    które okres obejmuje, zmienia tylko z `--potwierdzam-korekte-dra`. Okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.usun_okres_ubezpieczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki okres-usun nr {args.okres}"),
+            okres_id=args.okres,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_ulga_usun(args: argparse.Namespace) -> int:
     """`podatki ulga-usun` — usunięcie błędnego wpisu ulgi składkowej. Rozliczone miesiące, które wpis
     pokrywa, zmienia tylko z `--potwierdzam-korekte-dra`; okno i strona wołają tę samą usługę."""
@@ -27044,6 +27067,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam-korekte-dra", action="store_true",
         help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
     )
+    okres_usun_parser = podatki_sub.add_parser(
+        "okres-usun", help="usuń okres ubezpieczenia wpisany przez pomyłkę (bez ulg i bez rozliczonych miesięcy)"
+    )
+    okres_usun_parser.add_argument("--okres", type=int, required=True, metavar="ID")
+    okres_usun_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które usunięcie okresu przelicza; bez flagi taka zmiana odmawia",
+    )
     ulga_usun_parser = podatki_sub.add_parser(
         "ulga-usun", help="usuń błędnie zapisaną ulgę składkową (ID z ekranu Profile ubezpieczeniowe)"
     )
@@ -30012,6 +30043,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_osoba_przywroc(args)
         if args.podatki_polecenie == "okres-podstawa":
             return _polecenie_podatki_okres_podstawa(args)
+        if args.podatki_polecenie == "okres-usun":
+            return _polecenie_podatki_okres_usun(args)
         if args.podatki_polecenie == "ulga-usun":
             return _polecenie_podatki_ulga_usun(args)
         if args.podatki_polecenie == "mzp-zapisz":

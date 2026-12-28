@@ -639,6 +639,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",
     "zamknij_okres_ubezpieczenia",
+    "usun_okres_ubezpieczenia",
     "dezaktywuj_osobe_ubezpieczenia",
     "przywroc_osobe_ubezpieczenia",
     "popraw_podstawe_okresu",

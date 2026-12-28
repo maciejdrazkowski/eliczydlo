@@ -4745,6 +4745,24 @@ def popraw_podstawe_okresu(
     )
 
 
+def usun_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usunięcie okresu ubezpieczenia wpisanego przez pomyłkę (CLI `podatki okres-usun`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
 def usun_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

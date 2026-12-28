@@ -187,6 +187,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_ulga_usun": operacje.nowy_token(),
+            "token_okres_usun": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
             "token_podstawa_etatu_zamknij": operacje.nowy_token(),
@@ -446,6 +447,35 @@ def usun_ulge_skladkowa(
         skrot_danych=True,
         odmowa_zwalnia_token=True,
         tytul="Usunięcie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/okres-usun")
+def usun_okres_ubezpieczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.usun_okres_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie okresu ubezpieczenia nr {okres_id}"),
+            okres_id=okres_id,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="okres_ubezpieczenia_usun",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie okresu ubezpieczenia",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

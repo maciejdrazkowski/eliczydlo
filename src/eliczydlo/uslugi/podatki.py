@@ -3590,6 +3590,42 @@ def zapisz_ulge_skladkowa(
         return _komunikat_korekty(f"Zapisano ulgę składkową nr {id_nowy}.", do_korekty)
 
 
+def usun_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa okres ubezpieczenia wpisany przez pomyłkę (CLI `podatki okres-usun`, okno profilu, strona). Okres z ulgami
+    odmawia, bo ulgi usuwa się osobno; rozliczone miesiące, które okres obejmuje, idą tylko z
+    `potwierdzam_korekte_dra`. Dziennik ma stan sprzed usunięcia i miesiące do korekty DRA."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        do_korekty = podatki_ubezpieczenie.miesiace_rozliczone(
+            conn, okres=podatki_ubezpieczenie.okres_o_id(conn, okres_id)
+        )
+        przed = podatki_ubezpieczenie.usun_okres(
+            conn, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_ubezpieczenia_usuniety",
+            encja="okres_ubezpieczenia",
+            encja_id=okres_id,
+            dane_przed={
+                "ubezpieczony_id": przed.ubezpieczony_id,
+                "kod_tytulu": przed.kod_tytulu,
+                "obowiazuje_od": przed.obowiazuje_od.isoformat(),
+                "obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None,
+                "zakres_skladek": list(przed.zakres_skladek),
+            },
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Usunięto okres ubezpieczenia nr {okres_id}.", do_korekty)
+
+
 def usun_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

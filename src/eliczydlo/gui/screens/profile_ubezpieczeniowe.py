@@ -108,6 +108,7 @@ _POL_SKLADKA_RECZNA = "profile_ubezpieczeniowe_skladka_reczna"
 _POL_ZAMKNIJ_OKRES = "profile_ubezpieczeniowe_zamknij_okres"
 _POL_POPRAW_PODSTAWE = "profile_ubezpieczeniowe_popraw_podstawe_okresu"
 _POL_USUN_ULGE = "profile_ubezpieczeniowe_usun_ulge"
+_POL_USUN_OKRES = "profile_ubezpieczeniowe_usun_okres"
 _POL_MZP = "profile_ubezpieczeniowe_podstawa_mzp"
 _POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
 _POL_ZAMKNIJ_PODSTAWE_ETATU = "profile_ubezpieczeniowe_zamknij_podstawe_etatu"
@@ -624,6 +625,33 @@ class _UsunUlgeDialog(QDialog):
         return self._potwierdzenie_korekty.isChecked()
 
 
+class _UsunOkresDialog(QDialog):
+    """„Usuń okres”: okres wpisany przez pomyłkę. Okres z ulgami odmawia; rozliczone miesiące, które okres obejmuje,
+    zmienia tylko z potwierdzeniem korekty DRA."""
+
+    def __init__(self, opis_okresu: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Usuń okres ubezpieczenia")
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
+
+
 class _PodstawaMzpDialog(QDialog):
     """„Podstawa Małego ZUS Plus na rok”: podstawa wyliczona wzorem art. 18c albo zatwierdzona przez właściciela."""
 
@@ -808,10 +836,14 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_okresy.dodaj(self._werdykt_okresy)
         self._przycisk_zamknij_okres = QPushButton("Zamknij okres…")
         self._przycisk_zamknij_okres.clicked.connect(self._zamknij_okres)
+        self._przycisk_usun_okres = QPushButton("Usuń okres…")
+        self._przycisk_usun_okres.setEnabled(False)
+        self._przycisk_usun_okres.clicked.connect(self._usun_okres)
         self._przycisk_popraw_podstawe = QPushButton("Popraw podstawę okresu…")
         self._przycisk_popraw_podstawe.clicked.connect(self._popraw_podstawe_okresu)
         pasek_okresy = QHBoxLayout()
         pasek_okresy.addWidget(self._przycisk_zamknij_okres)
+        pasek_okresy.addWidget(self._przycisk_usun_okres)
         pasek_okresy.addWidget(self._przycisk_popraw_podstawe)
         pasek_okresy.addWidget(self._przycisk_dodaj_okres)
         pasek_okresy.addWidget(self._przycisk_skladka_reczna)
@@ -888,6 +920,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_POPRAW_PODSTAWE,
             _POL_MZP,
             _POL_USUN_ULGE,
+            _POL_USUN_OKRES,
             _POL_DEZAKTYWUJ_OSOBE,
             _POL_PRZYWROC_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
@@ -969,6 +1002,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_POPRAW_PODSTAWE,
             _POL_MZP,
             _POL_USUN_ULGE,
+            _POL_USUN_OKRES,
             _POL_DEZAKTYWUJ_OSOBE,
             _POL_PRZYWROC_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
@@ -1242,6 +1276,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         # Przebudowa tabeli zdejmuje zaznaczenie ulgi, więc „Usuń ulgę…” gaśnie do kliknięcia wiersza.
         self._przycisk_usun_ulge.setEnabled(False)
         self._przycisk_zamknij_okres.setEnabled(okres is not None)
+        self._przycisk_usun_okres.setEnabled(okres is not None)
         self._przycisk_popraw_podstawe.setEnabled(okres is not None)
         self._tabela_ulgi.setRowCount(0)
         if okres is None:
@@ -1289,6 +1324,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dodaj_podstawe.setEnabled(False)
             self._przycisk_mzp.setEnabled(False)
             self._przycisk_zamknij_okres.setEnabled(False)
+            self._przycisk_usun_okres.setEnabled(False)
             self._przycisk_popraw_podstawe.setEnabled(False)
         else:
             osoba = self._zaznaczona_osoba()
@@ -1300,6 +1336,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
             self._przycisk_mzp.setEnabled(osoba is not None)
             self._przycisk_zamknij_okres.setEnabled(self._zaznaczony_okres() is not None)
+            self._przycisk_usun_okres.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_popraw_podstawe.setEnabled(self._zaznaczony_okres() is not None)
         self._ustaw_przyciski_osoby()
 
@@ -1452,6 +1489,25 @@ class EkranProfileUbezpieczeniowe(QWidget):
     def _stan_usun_ulge(self) -> None:
         """Podpięte pod zmianę zaznaczenia tabeli ulg; w trakcie zlecenia przycisk zostaje wyłączony."""
         self._przycisk_usun_ulge.setEnabled(not self._zajety and self._zaznaczona_ulga() is not None)
+
+    def _usun_okres(self) -> None:
+        okres = self._zaznaczony_okres()
+        if okres is None:
+            return
+        dialog = _UsunOkresDialog(
+            f"nr {okres.id}: {okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", parent=self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_OKRES,
+            polecenia.usun_okres_ubezpieczenia,
+            opis=f"Usunięcie okresu ubezpieczenia nr {okres.id}.",
+            okres_id=okres.id,
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
 
     def _usun_ulge(self) -> None:
         ulga = self._zaznaczona_ulga()

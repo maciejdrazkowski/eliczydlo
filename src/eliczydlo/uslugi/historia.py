@@ -289,6 +289,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "odsetki_wspolnika_wpis": "Dodano wpis odsetek wspólnika",
     "ogloszenie_likwidacji": "Zapisano ogłoszenie o likwidacji",
     "okres_ubezpieczenia_podstawa": "Zmieniono podstawę okresu ubezpieczenia",
+    "okres_ubezpieczenia_usuniety": "Usunięto okres ubezpieczenia",
     "okres_ubezpieczenia_zamkniety": "Zamknięto okres ubezpieczenia",
     "okres_ubezpieczenia_zapisany": "Zapisano okres ubezpieczenia",
     "okres_wspolnika_chorobowa": "Zmieniono chorobowe okresu wspólnika",

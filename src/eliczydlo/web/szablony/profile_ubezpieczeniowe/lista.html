@@ -161,6 +161,14 @@
     {% endcall %}
   </details>
   {% endif %}
+  <details class="sekcja">
+    <summary>Usuń okres wpisany przez pomyłkę</summary>
+    <p class="przytlumiony">Usuwa okres ubezpieczenia razem z jego składkami. Okres z ulgami odmawia: najpierw usuń ulgę poniżej. Okres z rozliczonym miesiącem usuwa się tylko z potwierdzeniem korekty DRA.</p>
+    {% call formularz("/profile-ubezpieczeniowe/okres-usun", "wynik-okres-usun", token_okres_usun, "Usuń okres") %}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="usun-okres-", pusta="wybierz") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które usunięcie okresu przelicza (bez zaznaczenia usunięcie odmawia)</label></p>
+    {% endcall %}
+  </details>
   {% if ulgi_do_usuniecia %}
   <details class="sekcja">
     <summary>Usuń błędnie zapisaną ulgę</summary>
