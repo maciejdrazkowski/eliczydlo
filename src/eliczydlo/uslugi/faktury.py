@@ -2673,7 +2673,11 @@ class ZaliczkaNierozliczona:
 
 
 _ZAPYTANIE_ZALICZKI_NIEROZLICZONE = """
-SELECT f.id AS faktura_id, f.numer AS numer, f.data_wystawienia AS data_wystawienia
+SELECT f.id AS faktura_id, f.numer AS numer, f.data_wystawienia AS data_wystawienia,
+       EXISTS (
+           SELECT 1 FROM faktura_sprzedazy AS kz
+            WHERE kz.koryguje_fakture_id = f.id AND kz.status IN ('wyslana', 'przyjeta', 'offline')
+       ) AS ma_korekte
   FROM faktura_sprzedazy AS f
  WHERE f.seria = 'ZAL'
    AND f.status IN ('wyslana', 'przyjeta', 'offline')
@@ -2702,7 +2706,18 @@ def zaliczki_nierozliczone(conn: sqlite3.Connection) -> list[ZaliczkaNierozliczo
             data_wystawienia=w[2],
         )
         for w in wiersze
+        if not (w[3] and _zaliczka_zwrocona_w_calosci(conn, int(w[0])))
     ]
+
+
+def _zaliczka_zwrocona_w_calosci(conn: sqlite3.Connection, zaliczka_id: int) -> bool:
+    """Korekta ZAL do zera zwraca całą zapłatę, więc zaliczka nie czeka już na przychód. Kwotę bierze z XML po korekcie
+    (`zaliczka_do_rozliczenia`). Gdy XML nie daje się odczytać, zaliczka zostaje na liście: program nie zgaduje zera."""
+    try:
+        zaliczka = faktury_odtworz.zaliczka_do_rozliczenia(conn, zaliczka_id).zaliczka
+    except (FakturyError, ValueError, OSError):
+        return False
+    return zaliczka.kwota_zaplaty == 0
 
 
 @dataclass(frozen=True)
