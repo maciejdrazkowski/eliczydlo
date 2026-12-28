@@ -1574,22 +1574,6 @@ def test_strona_v7k_ma_podglad_upo_z_wysylki_i_z_pliku(klient, konto, zegar, ust
     assert 'id="plik-podglad-upo"' in strona.text
 
 
-def _ustaw_srodowisko_jpk_w_pliku(cfg, wartosc: str) -> None:
-    """Zapisuje `[jpk] srodowisko_domyslne` do `config.toml`. Główna firma czyta ten plik przy każdym żądaniu,
-    więc zmiana w pamięci (`dane_surowe`) do trasy nie dociera."""
-    sciezka = cfg.plik_config
-    tekst = sciezka.read_text(encoding="utf-8")
-    poczatek = tekst.index("\n[jpk]\n") + 1
-    koniec = tekst.find("\n[", poczatek + 1)
-    if koniec == -1:
-        koniec = len(tekst)
-    sekcja, n = re.subn(
-        r'(?m)^srodowisko_domyslne = "[^"]*"', f'srodowisko_domyslne = "{wartosc}"', tekst[poczatek:koniec], count=1
-    )
-    assert n == 1, "w [jpk] nie ma srodowisko_domyslne"
-    sciezka.write_text(tekst[:poczatek] + sekcja + tekst[koniec:], encoding="utf-8")
-
-
 def _formularze_generowania(html_strony: str, trasa: str) -> list[str]:
     return re.findall(rf'<form method="post" action="{re.escape(trasa)}[?"].*?</form>', html_strony, re.S)
 
