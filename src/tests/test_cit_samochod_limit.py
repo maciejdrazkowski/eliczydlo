@@ -27,7 +27,6 @@ from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
-from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, TEKST_POTWIERDZENIA_INNEGO_KOSZTU
 from eliczydlo.klienci import polecenia
@@ -2609,14 +2608,14 @@ def test_dochod_i_zaliczka_odmawiaja_przy_nieaktualnym_nkup_i_po_naprawie_licza(
     assert dochod.dochod == Decimal("-4666.68")
 
 
-def test_zmiana_stawki_odmawia_gdy_odpis_samochodu_jest_w_zamknietym_okresie(tmp_path, spolka, monkeypatch) -> None:
-    # Pieczęć zamknięcia ustawia się tu przez podmianę predykatu: mechanikę zamykania okresu pilnuje
-    # `test_ksiegi_zamkniecie`. Odpis za 2027 na dekrecie zamkniętego okresu niesie nkup, którego nie da się poprawić.
-    conn, _okres_id = spolka
+def test_zmiana_stawki_odmawia_gdy_odpis_samochodu_jest_w_zamknietym_okresie(tmp_path, spolka) -> None:
+    # Odpis lutego 2027 stoi na dekrecie okresu zamkniętego pieczęcią, więc nkup z limitu nie da się poprawić.
+    # Pieczęć idzie tym samym pomocnikiem co w pozostałych testach zamknięcia, a odczyt z bazy decyduje o odmowie.
+    conn, okres_id = spolka
     cfg = _cfg_spolki_samochodu(tmp_path)
     srodek_id = _samochod(conn, wartosc="240000", stawka="0.20", naped="spalinowy", co2=120)
     _odpis_miesiaca(conn, srodek_id)
-    monkeypatch.setattr(ksiegi_zamkniecie, "czy_zamkniety", lambda _conn, _okres_id: True)
+    _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
 
     with pytest.raises(PodatkiError) as blad:
         uslugi_kpir.zmien_stawke_roku(
@@ -2629,6 +2628,10 @@ def test_zmiana_stawki_odmawia_gdy_odpis_samochodu_jest_w_zamknietym_okresie(tmp
             dzis=_DZIEN,
         )
     assert blad.value.kod == "podatki.zmiana_stawki_okres_zamkniety"
+    zapisane = conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = 2027", (srodek_id,)
+    ).fetchone()[0]
+    assert zapisane == 0
 
 
 def test_cli_srodki_trwale_odpis_wypisuje_ostrzezenie_dla_spolki(spolka, tmp_path, capsys) -> None:

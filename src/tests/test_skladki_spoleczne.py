@@ -2583,3 +2583,14 @@ def test_okres_zamkniety_w_dniu_konca_liczy_listopad_za_15_z_30_dni(tmp_path: Pa
     conn.close()
     assert wynik.podstawa == Decimal("2826.00")
     assert wynik.emerytalne == Decimal("551.64")
+
+
+def test_okres_otwarty_koniec_15_11_liczy_listopad_za_15_z_30_dni(tmp_path: Path):
+    """Ten sam listopad co wyżej, ale okres 05 10 00 bez daty końca: program liczy go z dni podlegania tak samo.
+    Suma składek z podstawy 2 826,00 zł: 551,64 + 226,08 + 47,19 + 69,24 + 69,24 = 963,39 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2826.00")
+    assert wynik.emerytalne + wynik.rentowe + wynik.wypadkowe + wynik.chorobowe + wynik.fp_fs == Decimal("963.39")
