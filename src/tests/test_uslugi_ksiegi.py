@@ -31,6 +31,7 @@ from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_place_wplaty import _SKLADKI_IX_02, _zaplac, spolka  # noqa: F401 (fixture spółki)
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -596,3 +597,75 @@ def test_okres_dluzszy_niz_23_miesiace_odmawia_bez_zapisu(conn: sqlite3.Connecti
         )
     assert blad.value.kod == "ksiegi.okres_za_dlugi"
     assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy").fetchone()[0] == 0
+
+
+# =====================================================================
+# Storno dekretu wpłaty: wpłatę zdejmuje się przez jej usunięcie, a storno sam dekret nie zdejmuje wpłaty
+# =====================================================================
+
+
+def _dekret_ostatniej_wplaty(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("SELECT dekret_id FROM wplata ORDER BY id DESC LIMIT 1").fetchone()[0])
+
+
+def test_storno_dekretu_wplaty_skladek_bez_pliku_odmawia_przed_zapisem(spolka):
+    """Wpłata składek 3815,67 zł (15.12.2026) zaksięgowana dekretem, bez pliku. Saldo konta 130 to Ma 3815,67 zł,
+    czyli -381567 gr. Storno tego dekretu odmawia kodem `ksiegi.dekret_wplaty`, bo wpłatę usuwa się przez rejestr
+    wpłat, a storno dekretu zostawiłoby ją z zapisem bez dekretu. Po odmowie saldo i dekret zostają bez zmian."""
+    cfg, conn = spolka
+    _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    dekret_id = _dekret_ostatniej_wplaty(conn)
+    saldo_przed = conn.execute(
+        "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = '130'"
+    ).fetchone()[0]
+    assert saldo_przed == -381567
+
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("storno wpłaty składek"),
+            dekret_id=dekret_id,
+            data_zaksiegowania=date(2026, 12, 16),
+            opis="storno wpłaty składek",
+        )
+    assert exc.value.kod == "ksiegi.dekret_wplaty"
+    assert "Usuń wpłatę" in str(exc.value)
+    assert ksiegi_dziennik.dekret(conn, dekret_id)["status"] == "zatwierdzony"
+    saldo_po = conn.execute(
+        "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = '130'"
+    ).fetchone()[0]
+    assert saldo_po == saldo_przed
+
+
+def test_storno_dekretu_wplaty_z_potwierdzeniem_przechodzi_i_zostawia_wplate(spolka, monkeypatch):
+    """Gdy wpłaty nie da się usunąć (tu: odmowa z `_sprawdz_usuniecie_wplaty`), storno przechodzi, a wpłata zostaje
+    w rejestrze z dekretem stornowanym. Opis storna i dziennik zdarzeń mówią, że zapłatę trzeba zaksięgować ponownie."""
+    cfg, conn = spolka
+    _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    dekret_id = _dekret_ostatniej_wplaty(conn)
+    wplata_id = int(conn.execute("SELECT id FROM wplata WHERE dekret_id = ?", (dekret_id,)).fetchone()[0])
+
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    def _potwierdzenie(conn_, wplata):
+        raise NieprawidloweDaneError("Wpłata ma potwierdzenie przelewu.", kod="podatki.wplata_z_potwierdzeniem")
+
+    monkeypatch.setattr(uslugi_podatki, "_sprawdz_usuniecie_wplaty", _potwierdzenie)
+    storno_id = uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno wpłaty z potwierdzeniem"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 16),
+        opis="storno wpłaty z potwierdzeniem",
+    )
+
+    assert ksiegi_dziennik.dekret(conn, dekret_id)["status"] == "stornowany"
+    assert ksiegi_dziennik.dekret(conn, storno_id)["opis"].endswith(
+        f"Wpłata {wplata_id} zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie."
+    )
+    assert conn.execute("SELECT dekret_id FROM wplata WHERE id = ?", (wplata_id,)).fetchone()[0] == dekret_id
+    zdarzenia = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_zostaje_po_stornie' AND encja_id = ?",
+        (wplata_id,),
+    ).fetchone()[0]
+    assert zdarzenia == 1
