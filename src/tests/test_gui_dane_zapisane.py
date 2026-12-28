@@ -53,7 +53,9 @@ def powloka(qtbot):
     rodzic = QWidget()
     qtbot.addWidget(rodzic)
     kontekst = KontekstPowloki(NIP, rodzic)
-    rodzic.kontekst_powloki = kontekst
+    # Python trzyma rodzica tak długo, jak trzyma kontekst; bez tego Qt kasuje rodzica razem z kontekstem
+    # w chwili wyjścia z fikstury, a `dane_zapisane.emit()` pada na „Signal source has been deleted”.
+    kontekst.rodzic = rodzic
     emisje: list[int] = []
     kontekst.dane_zapisane.connect(lambda: emisje.append(1))
     return kontekst, _Zleceniodawca(), emisje
