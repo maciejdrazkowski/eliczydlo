@@ -200,6 +200,23 @@ def test_data_zlozenia_i_identyfikator_nie_przechodza_do_nowego_pliku(
     assert panel._pole_identyfikator.text() == ""
 
 
+def test_zmiana_pracownika_czysci_odpowiedzi_zasilku_poprzedniej_osoby(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Czas pracy i pozostałe odpowiedzi zasiłku dotyczą jednej osoby, więc po zmianie pracownika nie mogą zostać.
+    # Dziś: po zmianie czyści się tylko podstawa przejęta, a czas pracy pierwszej osoby zostaje na formularzu.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan, platnik_21=True)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 2, timeout=10000)
+
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_czas_pracy.setText("120 dni")
+    panel._zasilek_umowa.setCurrentIndex(2)
+
+    assert panel._zasilek_czas_pracy.text() == ""
+
+
 def test_odnotowanie_zapisuje_wpis_zus_dra_z_sha256_pliku(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
