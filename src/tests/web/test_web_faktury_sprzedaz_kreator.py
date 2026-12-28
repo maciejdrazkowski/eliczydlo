@@ -1234,19 +1234,30 @@ def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
     odrzucona_id = _dodaj_fakture_sprzedazy(
         baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),),
     )
+    # Faktura najpierw wystawiona offline i wpisana do rejestru, dopiero potem odrzucona przez KSeF. Rejestr VAT
+    # nie przyjmuje faktur w stanie odrzuconym, więc odwrotna kolejność zgłasza VatJpkError.
     baza_ksiegowa.execute(
-        "UPDATE faktura_sprzedazy SET status = 'odrzucona', tryb_wystawienia = 'offline', "
-        "offline_przypadek = 'awaria', powod_odrzucenia = 'test' WHERE id = ?",
+        "UPDATE faktura_sprzedazy SET status = 'offline', tryb_wystawienia = 'offline', "
+        "offline_przypadek = 'awaria' WHERE id = ?",
         (odrzucona_id,),
     )
     rv.zasilanie_sprzedaz(baza_ksiegowa, odrzucona_id)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
     baza_ksiegowa.commit()
 
     html = _podsumowanie(klient, csrf_sesji)
     dane = _dane_wystawienia(csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id))
     assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
-    assert zadanie is not None and zadanie.stan in ("gotowe", "oczekuje", "blad"), zadanie
+    # Kolejka kończy zadanie stanem `zakonczone` albo `blad`; przy sukcesie zastępcza ma wiersz z id odrzuconej.
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    zastepcza = baza_ksiegowa.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ?", (odrzucona_id,)
+    ).fetchone()
+    assert zastepcza is not None, "zastępcza nie powstała w kolejce"
     baza_ksiegowa.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE zastepuje_fakture_id = ?", (odrzucona_id,)
     )
