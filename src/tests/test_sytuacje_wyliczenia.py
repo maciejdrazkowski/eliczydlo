@@ -114,3 +114,10 @@ def test_odsetki_z_poprawnej_odpowiedzi_sa_dodatnie():
     assert wynik.kwota is not None
     assert wynik.kwota > Decimal("0")
 
+
+def test_napis_kwoty_ma_odstep_miedzy_tysiacami_a_bez_niego_dla_mniejszych():
+    """Ręcznie: 8064 = „8” + grupa „064”, z niełamliwym odstępem; 999,5 nie ma grupy tysięcy; 1000000 = 1 | 000 | 000."""
+    assert sl.napis(sl.Wynik(Decimal("8064"), None, None, "")) == "8\u00a0064,00 zł"
+    assert sl.napis(sl.Wynik(Decimal("999.5"), None, None, "")) == "999,50 zł"
+    assert sl.napis(sl.Wynik(Decimal("1000000"), None, None, "")) == "1\u00a0000\u00a0000,00 zł"
+    assert sl.napis(sl.Wynik(Decimal("-1234.5"), None, None, "")) == "-1\u00a0234,50 zł"

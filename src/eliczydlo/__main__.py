@@ -61,6 +61,8 @@ if TYPE_CHECKING:
     from decimal import Decimal
     from pathlib import Path
 
+    from eliczydlo.uslugi.sytuacje.silnik import WidokKarty, Wykryte
+
     import httpx
 
     from eliczydlo.core.config import Konfiguracja
@@ -4440,6 +4442,143 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
         return 1
     conn.close()
     return 0
+
+
+def _polecenie_sytuacje(args: argparse.Namespace) -> int:
+    """`sytuacje lista|pokaz`: sytuacje podatkowe podmiotu (silnik sytuacji). Oba to odczyt: program niczego nie zapisuje.
+    Ta sama usługa co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    try:
+        na_dzien = _data_z_argumentu("--na-dzien", args.na_dzien)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.sytuacje_polecenie == "lista":
+            wykryte = klienci_polecenia.pobierz_sytuacje(
+                cfg, conn, kontekst=_kontekst(cfg, "sytuacje lista"), dzisiaj=na_dzien
+            )
+            _drukuj_liste_sytuacji(wykryte)
+        elif args.sytuacje_polecenie == "pokaz":
+            dzien = na_dzien or date.today()
+            klucz = args.klucz or f"zgloszona:{dzien.isoformat()}"
+            karta = args.karta.upper()
+            widok = klienci_polecenia.pobierz_karte_sytuacji(
+                cfg, conn, kod=karta, klucz=klucz,
+                kontekst=_kontekst(cfg, f"sytuacje pokaz {karta}"), dzisiaj=dzien,
+            )
+            if widok.sygnal_brak:
+                print(f"BŁĄD: {widok.komunikat} Klucz weź z: sytuacje lista --na-dzien {dzien.isoformat()}.")
+                return 1
+            _drukuj_karte_sytuacji(widok)
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
+_STAN_WYJSCIA_TEKST = {
+    "mozliwe": "możliwe",
+    "zalezy_od_urzedu": "zależy od urzędu",
+    "sprawdz": "do sprawdzenia",
+    "nie_teraz": "nie teraz",
+}
+_STAN_WARUNKU_TEKST = {"spelniony": "spełniony", "niespelniony": "niespełniony", "nie_wiadomo": "nie wiadomo"}
+_PEWNOSC_TEKST = {"PRZEPIS_WPROST": "wprost z przepisu", "SPORNE": "sporne, zależy od interpretacji"}
+
+
+def _linia(etykieta: str, tekst: str) -> None:
+    """Pole drukuje się tylko wtedy, gdy ma treść: pustego pola nie ma na wydruku."""
+    if tekst:
+        print(f"{etykieta}: {tekst}")
+
+
+def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
+    dzien = wykryte.na_dzien.isoformat()
+    print(f"Sytuacje na {wykryte.na_dzien.strftime('%d.%m.%Y')}:")
+    for wiersz in wykryte.wiersze:
+        print()
+        print(f"{wiersz.tytul} [{wiersz.karta} {wiersz.klucz}]")
+        print(f"  {wiersz.najpierw}")
+        print(f"  Kwota: {wiersz.kwota_tekst}")
+        if wiersz.termin is not None:
+            print(f"  Termin: {wiersz.termin.strftime('%d.%m.%Y')}")
+        print(f"  Szczegóły: sytuacje pokaz --karta {wiersz.karta} --klucz {wiersz.klucz} --na-dzien {dzien}")
+        for inny in wiersz.inne:
+            print(
+                f"  Ten sam rodzaj za {inny.okres}: sytuacje pokaz --karta {wiersz.karta} "
+                f"--klucz {inny.klucz} --na-dzien {dzien}"
+            )
+    if wykryte.nie_sprawdzono:
+        print()
+        print("Czego nie sprawdziliśmy:")
+        for zrodlo, zdanie in wykryte.nie_sprawdzono:
+            print(f"  {zrodlo}: {zdanie}")
+    if not wykryte.wiersze and not wykryte.nie_sprawdzono:
+        print()
+        print("Nie widzimy spraw, które wymagają decyzji.")
+    print()
+    print(wykryte.zastrzezenie)
+
+
+def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
+    print(widok.tytul)
+    print(f"Klucz: {widok.klucz}")
+    if widok.komunikat:
+        print(widok.komunikat)
+    _linia("Sytuacja", widok.sytuacja)
+    _linia("Najpierw", widok.najpierw)
+    _linia("Ile", widok.ile)
+    _linia("Do kiedy", widok.do_kiedy)
+    if widok.liczby:
+        print("Liczby:")
+        for etykieta, wartosc in widok.liczby:
+            print(f"  {etykieta}: {wartosc}")
+    if widok.do_ustalenia:
+        print("Do ustalenia:")
+        for tekst in widok.do_ustalenia:
+            print(f"  {tekst}")
+    for wyjscie in widok.wyjscia:
+        print()
+        print(f"Wyjście {wyjscie.kod}: {wyjscie.nazwa} ({_STAN_WYJSCIA_TEKST.get(wyjscie.stan, wyjscie.stan)})")
+        _linia("  Koszt", wyjscie.koszt)
+        _linia("  Co zamyka", wyjscie.co_zamyka)
+        _linia("  Ryzyko", wyjscie.ryzyko)
+        _linia("  Do kiedy", wyjscie.do_kiedy)
+        for numer, krok in enumerate(wyjscie.kroki, start=1):
+            print(f"  Krok {numer}: {krok}")
+        if wyjscie.warunki:
+            print("  Warunki:")
+            for warunek in wyjscie.warunki:
+                ocenia = ", ocenia urząd" if warunek.ocenia == "urzad" else ""
+                print(f"    - {_STAN_WARUNKU_TEKST.get(warunek.stan, warunek.stan)}{ocenia}: {warunek.tekst}")
+                _linia("      skąd", warunek.skad)
+        _linia("  Pewność", _PEWNOSC_TEKST.get(wyjscie.pewnosc, wyjscie.pewnosc))
+        if wyjscie.podstawy:
+            print("  Podstawy:")
+            for podstawa in wyjscie.podstawy:
+                print(f"    - {podstawa.jednostka}: {podstawa.cytat}")
+        if wyjscie.rozstrzygniecia:
+            print("  Rozstrzygnięcia:")
+            for rozstrzygniecie in wyjscie.rozstrzygniecia:
+                print(f"    - {rozstrzygniecie.strona}: {rozstrzygniecie.sygnatura} ({rozstrzygniecie.data}): {rozstrzygniecie.teza}")
+                _linia("      źródło", rozstrzygniecie.adres)
+    if widok.wstrzymane:
+        print("Wstrzymane:")
+        for kod, powod in widok.wstrzymane:
+            print(f"  {kod}: {powod}")
+    if widok.pytania:
+        print("Pytania:")
+        for pytanie in widok.pytania:
+            print(f"  {pytanie.tresc}")
+    _linia("Kiedy do doradcy", widok.kiedy_do_doradcy)
+    print(f"Kod stanu: {widok.kod_stanu}")
+    print(widok.zastrzezenie)
 
 
 def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
@@ -22456,6 +22595,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sprawy_sub = sprawy_parser.add_subparsers(dest="sprawy_polecenie", required=True)
     sprawy_lista = sprawy_sub.add_parser("lista", help="pokaż sprawy z terminami, otwarte z najbliższym pierwsze")
     sprawy_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień liczenia terminów (domyślnie dziś)")
+    sytuacje_parser = subparsers.add_parser(
+        "sytuacje", help="sytuacje podatkowe podmiotu: co wymaga uwagi dziś i wyjścia z każdej karty"
+    )
+    sytuacje_sub = sytuacje_parser.add_subparsers(dest="sytuacje_polecenie", required=True)
+    sytuacje_lista = sytuacje_sub.add_parser("lista", help="pokaż sprawy na dzień i czego program nie sprawdził")
+    sytuacje_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień oceny (domyślnie dziś)")
+    sytuacje_pokaz = sytuacje_sub.add_parser("pokaz", help="pokaż kartę jednej sytuacji: kwoty, wyjścia i zastrzeżenie")
+    sytuacje_pokaz.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+    sytuacje_pokaz.add_argument(
+        "--klucz", default=None, metavar="KLUCZ",
+        help="klucz sytuacji z listy, np. JPK_V7M:2026-10; bez niego sytuacja zgłoszona na dzień --na-dzien",
+    )
+    sytuacje_pokaz.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień oceny (domyślnie dziś)")
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
@@ -29095,6 +29247,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ordynacja":
         return _polecenie_ordynacja(args)
+    if args.polecenie == "sytuacje":
+        return _polecenie_sytuacje(args)
     if args.polecenie == "sprawy":
         return _polecenie_sprawy(args)
     if args.polecenie == "zdalnie":
