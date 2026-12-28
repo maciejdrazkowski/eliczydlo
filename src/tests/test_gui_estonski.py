@@ -657,8 +657,12 @@ def test_ostrzezenie_zysku_widac_w_oknie_po_dodaniu_podzialu(qtbot, dwa_podmioty
         watek.wait()
 
 
-# Odczyt ostatniego zapisanego okresu odpowiedzi, jak `_POL_OKRES` w ekranie. Test zna tylko identyfikator odczytu.
-_ID_OKRESU = "estonski.okres"
+
+def _rok_inny_niz_startowy() -> int:
+    """Ekran startuje z bieżącym rokiem kalendarzowym (`date.today().year`). Rok testu musi się od niego różnić, bo
+    `setValue` na tej samej wartości nie emituje `valueChanged`, nic nie wysyła i test czeka na odczyt, który nie przyjdzie.
+    Na runnerze z 2026-12-28 startowy rok to 2026, więc stały rok 2026 w teście nic nie zmieniał."""
+    return date.today().year - 1
 
 
 def _zapisz_tak_za(wynik, okres: date, kody: tuple[str, ...]) -> None:
@@ -677,18 +681,19 @@ def _zapisz_tak_za(wynik, okres: date, kody: tuple[str, ...]) -> None:
 
 
 def test_zmiana_roku_ustawia_pole_na_ostatni_zapisany_okres(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
-    """Zapis odpowiedzi za 1.03.2026 wraca na pole „od” po zmianie roku na 2026, a pole ZAW-RD zostaje na 1 stycznia.
-    Ręcznie: „tak” za pierwszy warunek, okres 2026-03-01; za 2026-01-01 nie ma zapisu.
+    """Zapis odpowiedzi za 1.03 roku wraca na pole „od” po zmianie roku, a pole ZAW-RD zostaje na 1 stycznia.
+    Ręcznie: rok = bieżący − 1; „tak” za pierwszy warunek, okres RRRR-03-01; za RRRR-01-01 nie ma zapisu.
     MUTACJA: w `_zastosuj_okres` zamień `ostatni or date(rok, 1, 1)` na `date(rok, 1, 1)` — test czerwienieje."""
     dwa = dwa_podmioty_jdg_i_spolka
-    _zapisz_tak_za(dwa.spolka, date(2026, 3, 1), ("brak_sprawozdan_msr",))
+    rok = _rok_inny_niz_startowy()
+    _zapisz_tak_za(dwa.spolka, date(rok, 3, 1), ("brak_sprawozdan_msr",))
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
         assert ekran is not None
-        ekran._rok.setValue(2026)
-        qtbot.waitUntil(lambda: ekran._od_warunki.text() == "2026-03-01", timeout=10000)
-        assert ekran._od_zaw.text() == "2026-01-01"
+        ekran._rok.setValue(rok)
+        qtbot.waitUntil(lambda: ekran._od_warunki.text() == f"{rok}-03-01", timeout=10000)
+        assert ekran._od_zaw.text() == f"{rok}-01-01"
         qtbot.waitUntil(lambda: ekran._warunki["brak_sprawozdan_msr"].isChecked(), timeout=10000)
     finally:
         watek.zatrzymaj()
@@ -696,19 +701,20 @@ def test_zmiana_roku_ustawia_pole_na_ostatni_zapisany_okres(qtbot, dwa_podmioty_
 
 
 def test_otwarcie_okna_ustawia_pole_na_ostatni_zapisany_okres_roku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
-    """Pierwsze pokazanie ekranu na roku domyślnym 2027 podstawia okres ostatniego zapisu tego roku.
-    Ręcznie: „tak” za 2027-07-01 daje pole „od” 2027-07-01 i zaznaczenie wraca na ekran.
+    """Pierwsze pokazanie ekranu na roku startowym podstawia okres ostatniego zapisu tego roku.
+    Ręcznie: „tak” za 1 lipca bieżącego roku daje pole „od” RRRR-07-01 i zaznaczenie wraca na ekran.
     MUTACJA: usuń wywołanie `_wczytaj_okres()` z `showEvent` — test czerwienieje."""
     from PySide6.QtGui import QShowEvent
 
     dwa = dwa_podmioty_jdg_i_spolka
-    _zapisz_tak_za(dwa.spolka, date(2027, 7, 1), ("brak_sprawozdan_msr",))
+    biezacy = date.today().year
+    _zapisz_tak_za(dwa.spolka, date(biezacy, 7, 1), ("brak_sprawozdan_msr",))
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
         assert ekran is not None
         ekran.showEvent(QShowEvent())
-        qtbot.waitUntil(lambda: ekran._od_warunki.text() == "2027-07-01", timeout=10000)
+        qtbot.waitUntil(lambda: ekran._od_warunki.text() == f"{biezacy}-07-01", timeout=10000)
         qtbot.waitUntil(lambda: ekran._warunki["brak_sprawozdan_msr"].isChecked(), timeout=10000)
     finally:
         watek.zatrzymaj()
@@ -717,19 +723,20 @@ def test_otwarcie_okna_ustawia_pole_na_ostatni_zapisany_okres_roku(qtbot, dwa_po
 
 def test_spozniony_okres_nie_nadpisuje_daty_wpisanej_przez_czlowieka(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     """Człowiek wpisał datę „od” po zmianie roku, zanim przyszedł odczyt ostatniego okresu. Odpowiedź odczytu nie
-    może jej nadpisać. Ręcznie: zapis za 2026-03-01, wpisana data 2026-06-01 zostaje.
+    może jej nadpisać. Ręcznie: zapis za RRRR-03-01, wpisana data RRRR-06-01 zostaje.
     MUTACJA: w `_zastosuj_okres` usuń porównanie `_od_warunki.text() != pole_przed` — test czerwienieje."""
     dwa = dwa_podmioty_jdg_i_spolka
-    _zapisz_tak_za(dwa.spolka, date(2026, 3, 1), ("brak_sprawozdan_msr",))
+    rok = _rok_inny_niz_startowy()
+    _zapisz_tak_za(dwa.spolka, date(rok, 3, 1), ("brak_sprawozdan_msr",))
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
         assert ekran is not None
-        # Między wysłaniem odczytu a jego odpowiedzią nie ma pętli zdarzeń, więc wpisanie daty jest przed odpowiedzią.
-        with pomost_zadan.czekaj_na(qtbot, _ID_OKRESU, timeout=10000):
-            ekran._rok.setValue(2026)
-            ekran._od_warunki.setText("2026-06-01")
-        assert ekran._od_warunki.text() == "2026-06-01"
+        # Wpisanie daty idzie w tym samym kroku co zmiana roku, zanim wątek odda odczyt.
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_OKRES, timeout=10000):
+            ekran._rok.setValue(rok)
+            ekran._od_warunki.setText(f"{rok}-06-01")
+        assert ekran._od_warunki.text() == f"{rok}-06-01"
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -739,11 +746,12 @@ def test_spozniony_okres_nie_zdejmuje_zaznaczen_klik_nietych_przez_czlowieka(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
     """Człowiek zaznaczył warunek po zmianie roku, a odczyt ostatniego okresu przyszedł później. Ani pole „od”, ani
-    zaznaczenie nie mogą się zmienić po tym odczycie. Ręcznie: zapis za 2026-03-01 z „tak” za brak sprawozdań;
-    kliknięte „tak” za zatrudnienie zostaje, a pole „brak sprawozdań” nie dostaje z zapisu zaznaczenia.
+    zaznaczenie nie mogą się zmienić po tym odczycie. Ręcznie: zapis za RRRR-03-01 z „tak” za brak sprawozdań;
+    kliknięte „tak” za zatrudnienie zostaje, a zapisane „tak” nie wraca na ekran.
     MUTACJA: usuń sprawdzenie `_klikniete_od_wczytania` z `_pokaz_odpowiedzi` — test czerwienieje."""
     dwa = dwa_podmioty_jdg_i_spolka
-    _zapisz_tak_za(dwa.spolka, date(2026, 3, 1), ("brak_sprawozdan_msr",))
+    rok = _rok_inny_niz_startowy()
+    _zapisz_tak_za(dwa.spolka, date(rok, 3, 1), ("brak_sprawozdan_msr",))
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
@@ -756,11 +764,11 @@ def test_spozniony_okres_nie_zdejmuje_zaznaczen_klik_nietych_przez_czlowieka(
             oryginal(odpowiedzi)
 
         monkeypatch.setattr(ekran, "_pokaz_odpowiedzi", zapamietaj)
-        with pomost_zadan.czekaj_na(qtbot, _ID_OKRESU, timeout=10000):
-            ekran._rok.setValue(2026)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_OKRES, timeout=10000):
+            ekran._rok.setValue(rok)
         ekran._warunki["zatrudnienie_lub_wydatki"].click()
         qtbot.waitUntil(lambda: any(o.get("brak_sprawozdan_msr") for o in odebrane), timeout=10000)
-        assert ekran._od_warunki.text() == "2026-03-01"
+        assert ekran._od_warunki.text() == f"{rok}-03-01"
         assert ekran._warunki["zatrudnienie_lub_wydatki"].isChecked()
         assert not ekran._warunki["brak_sprawozdan_msr"].isChecked()
     finally:
@@ -770,17 +778,18 @@ def test_spozniony_okres_nie_zdejmuje_zaznaczen_klik_nietych_przez_czlowieka(
 
 def test_bez_zapisu_okres_zostaje_na_pierwszym_stycznia(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     """Rok bez zapisanych odpowiedzi: odczyt nie ma czego podstawić, więc pole „od” zostaje na 1 stycznia.
-    Ręcznie: zapis jest tylko za 2027-07-01, a rok 2026 jest pusty.
+    Ręcznie: zapis jest tylko za 1 lipca bieżącego roku, a testowany rok (bieżący − 1) jest pusty.
     MUTACJA: w `_zastosuj_okres` zamień `ostatni or date(rok, 1, 1)` na `ostatni` — test czerwienieje (brak daty)."""
     dwa = dwa_podmioty_jdg_i_spolka
-    _zapisz_tak_za(dwa.spolka, date(2027, 7, 1), ("brak_sprawozdan_msr",))
+    rok = _rok_inny_niz_startowy()
+    _zapisz_tak_za(dwa.spolka, date(rok + 1, 7, 1), ("brak_sprawozdan_msr",))
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
         assert ekran is not None
-        with pomost_zadan.czekaj_na(qtbot, _ID_OKRESU, timeout=10000):
-            ekran._rok.setValue(2026)
-        assert ekran._od_warunki.text() == "2026-01-01"
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_OKRES, timeout=10000):
+            ekran._rok.setValue(rok)
+        assert ekran._od_warunki.text() == f"{rok}-01-01"
         assert not ekran._warunki["brak_sprawozdan_msr"].isChecked()
     finally:
         watek.zatrzymaj()
