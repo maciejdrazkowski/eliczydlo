@@ -308,6 +308,26 @@ def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient,
     bez_nowego_tokenu(odp.text)
 
 
+def test_integralnosc_uszkodzonej_bazy_to_ostrzezenie_z_osobnymi_wierszami(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    """Uszkodzona baza na Centrum > Backup to ostrzeżenie z każdą usterką w osobnym wierszu i instrukcją odtworzenia.
+
+    Stary kod oddawał wynik jako zwykły udany (`komunikat-ok`), a wszystkie linie zlewały się w jeden ciąg. Oczekiwane:
+    brak `komunikat-ok`, klasa ostrzeżenia albo błędu, usterki oddzielone `<br>`, „Nie zapisuj dalej” w wyniku.
+    """
+    monkeypatch.setattr(
+        polecenia,
+        "sprawdz_integralnosc_bazy",
+        lambda _cfg, _conn, *, kontekst: "row 1 missing from index\nCHECK constraint failed in t",
+    )
+
+    odp = _post(klient, csrf_sesji, "integralnosc")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-ok" not in odp.text
+    assert "row 1 missing from index<br>CHECK constraint failed in t" in odp.text
+    assert "Nie zapisuj dalej" in odp.text
+
+
 def test_nieudane_odtworzenie_bez_przeladowania_zostawia_komunikat_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, "odtworzenie", potwierdzenie="tak")
 
