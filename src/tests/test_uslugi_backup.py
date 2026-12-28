@@ -191,6 +191,50 @@ def test_lista_zrzutow_najnowszy_pierwszy(cfg: Konfiguracja):
     ]
 
 
+def test_lista_zrzutow_nie_liczy_skrotu_od_nowa(
+    cfg: Konfiguracja, monkeypatch: pytest.MonkeyPatch
+):
+    """SHA-256 zrzutu (dziesiątki MB) nie jest liczony przy każdym listowaniu, a zmiana pliku go odwieża.
+
+    Stary kod liczył skrót wszystkich zrzutów przy każdym `lista_zrzutow`, więc dwa listowania trzech zrzutów to 6
+    wywołań `_sha256_pliku`. Oczekiwane: 3 po dwóch listowaniach, 4 po dopisaniu bajtu do jednego pliku i trzecim
+    listowaniu, a skrót tego pliku jest inny niż przed zmianą.
+    """
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True)
+    nazwy = (
+        "eliczydlo-20260101T000000Z.db",
+        "eliczydlo-20260102T000000Z.db",
+        "eliczydlo-20260103T000000Z.db",
+    )
+    for nazwa in nazwy:
+        (katalog / nazwa).write_bytes(b"tresc-" + nazwa.encode())
+
+    wywolania: list[Path] = []
+    prawdziwy_skrot = uslugi_backup._sha256_pliku
+
+    def _licznik(sciezka: Path) -> str:
+        wywolania.append(sciezka)
+        return prawdziwy_skrot(sciezka)
+
+    monkeypatch.setattr(uslugi_backup, "_sha256_pliku", _licznik)
+
+    pierwsze = uslugi_backup.lista_zrzutow(cfg)
+    uslugi_backup.lista_zrzutow(cfg)
+    assert len(wywolania) == 3
+
+    zmieniony = katalog / nazwy[1]
+    with zmieniony.open("ab") as plik:
+        plik.write(b"x")
+    trzecie = uslugi_backup.lista_zrzutow(cfg)
+
+    assert len(wywolania) == 4
+    sha_przed = next(z.sha256 for z in pierwsze if z.nazwa_pliku == zmieniony.name)
+    sha_po = next(z.sha256 for z in trzecie if z.nazwa_pliku == zmieniony.name)
+    assert sha_po != sha_przed
+    assert sha_po == hashlib.sha256(zmieniony.read_bytes()).hexdigest()
+
+
 def test_stan_kopii_bez_celow_wymagajacych_szyfrowania_nie_pyta_o_crypt(
     cfg_bez_celow: Konfiguracja, conn: sqlite3.Connection
 ):
