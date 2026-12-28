@@ -2236,3 +2236,25 @@ def test_csv_zakupu_ma_k42_k43_importu_uslug_jak_jpk(cfg, conn, tmp_path):
 
     assert (k42_csv, k43_csv) == (Decimal("1000.00"), Decimal("230.00"))
     assert (k42_csv, k43_csv) == (k42_jpk, k43_jpk)
+
+
+def test_naglowek_csv_sprzedazy_ma_k25_do_k32_i_import_ue_w_k29_k30(cfg, conn, tmp_path):
+    """Golden naglowka: CSV sprzedazy konczy sie na k_25..k_32 (osiem kolumn ponad poprzedni naglowek). Import usług
+    z Irlandii (kraj UE, `KRAJE_UE`) 1000,00 zł netto, VAT 230,00 zł, idzie do K_29 = 1000.00 i K_30 = 230.00 (ręcznie:
+    23 % z 1000,00 = 230,00), K_27 i K_28 puste."""
+    import csv
+
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, ("2026-09-08", "DA-GOLDEN-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        czytnik = csv.DictReader(f)
+        wiersze = [w for w in czytnik if w["dowod_sprzedazy"] == "DA-GOLDEN-1"]
+
+    assert czytnik.fieldnames[-8:] == [f"k_{n}" for n in range(25, 33)]
+    assert len(wiersze) == 1
+    assert (wiersze[0]["k_27"], wiersze[0]["k_28"]) == ("", "")
+    assert (wiersze[0]["k_29"], wiersze[0]["k_30"]) == ("1000.00", "230.00")
