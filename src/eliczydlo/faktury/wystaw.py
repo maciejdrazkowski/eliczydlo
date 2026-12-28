@@ -172,6 +172,41 @@ POLECENIE_ZASTEPCZEJ: dict[str, str] = {
     "FK": "faktury koryguj ... (ponowna korekta tej samej faktury)",
 }
 
+#: Polecenie nowej faktury bez zastępowania (szkic, który nikogo nie zastępował, nie był w obiegu).
+POLECENIE_NOWEJ: dict[str, str] = {
+    "FV": "faktury wystaw ...",
+    "ZAL": "faktury zaliczka ...",
+    "ROZ": "faktury rozliczenie ...",
+    "FK": "faktury koryguj ...",
+}
+
+
+def polecenie_zamiast_zamknietego_szkicu(conn: sqlite3.Connection, faktura_id: int, *, po_probie: bool) -> str:
+    """Jedno zdanie o tym, czym zastąpić szkic zamknięty poleceniem `zamknij-szkic`. Okno, strona, CLI i wznowienie
+    planu biorą je stąd, więc mówią to samo.
+
+    Po próbie szkic mógł wyjść do KSeF, więc zastępuje go zastępcza z `--zastepuje` za jego numer. Bez próby szkic nie
+    wyszedł: gdy zastępował inną fakturę, zastępcza idzie za nią; w pozostałych przypadkach wystawia się nową fakturę
+    bez zastępowania, bo `--zastepuje` za numer szkicu zablokowałoby numer, którego nikt nie zastępuje."""
+    seria, numer = conn.execute("SELECT seria, numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if po_probie:
+        return f"Zastępczą wystaw poleceniem `python -m eliczydlo {POLECENIE_ZASTEPCZEJ[seria].format(numer=numer)}`."
+    zastepowana = conn.execute(
+        "SELECT z.numer FROM faktura_sprzedazy AS s JOIN faktura_sprzedazy AS z ON z.id = s.zastepuje_fakture_id "
+        "WHERE s.id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if zastepowana is not None:
+        return (
+            f"Szkic zastępował fakturę {zastepowana[0]}: zastępczą wystaw poleceniem "
+            f"`python -m eliczydlo {POLECENIE_ZASTEPCZEJ[seria].format(numer=zastepowana[0])}`."
+        )
+    rodzaj = "korektę" if seria == "FK" else "fakturę"
+    return (
+        "Szkic nie był wysłany do KSeF, więc nic nie zastępuje: wystaw nową "
+        f"{rodzaj} poleceniem `python -m eliczydlo {POLECENIE_NOWEJ[seria]}`."
+    )
+
 
 def _sprawdz_zastepowana(
     conn: sqlite3.Connection, faktura_id: int, seria: numeracja.Seria, *, wznawiany_id: int | None
@@ -802,6 +837,17 @@ def _sprawdz_szkic_innego_nabywcy(
     klucz_nowego = klucz_nabywcy(nabywca.kod_kraju, nabywca.rodzaj_id, nabywca.nip, nabywca.nazwa)
     if klucz_zapisanego == klucz_nowego and zapisane[3] == koryguje_fakture_id:
         return
+    if klucz_zapisanego == klucz_nowego and zapisane[3] is not None:
+        korygowana = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zapisane[3],)).fetchone()[0]
+        raise FakturyError(
+            f"Szkic {szkic.numer} (id={szkic.id}) jest korektą faktury {korygowana}, a nowe wystawienie koryguje inną "
+            "fakturę. Nic nie zapisano. "
+            f"CO ZROBIĆ: dokończ tamtą korektę poleceniem `python -m eliczydlo faktury koryguj --faktura {korygowana} ...` "
+            "z tymi samymi danymi, albo zamknij szkic: "
+            f"`python -m eliczydlo faktury zamknij-szkic --id {szkic.id} --uzasadnienie \"...\" --potwierdzam`, "
+            "a potem wystaw nową korektę.",
+            kod="faktury.szkic_innego_nabywcy",
+        )
     raise FakturyError(
         f"Szkic {szkic.numer} (id={szkic.id}) ma zapisaną sprzedaż dla nabywcy {nazwa} na {zapisane[1]} {zapisane[2]}, "
         "a nowe wystawienie dotyczy innej sprzedaży. Nic nie zapisano. "

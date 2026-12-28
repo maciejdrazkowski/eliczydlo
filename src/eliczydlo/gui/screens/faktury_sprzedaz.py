@@ -636,6 +636,7 @@ class EkranFakturySprzedazy(QWidget):
             "Zamknięcie szkicu",
             f"Szkic {r.numer} zamknięty jako odrzucony z powodem. Faktura nie jest w obrocie.\n"
             f"Powód: {r.powod}\n"
+            f"{wynik.zamiast}\n"
             "Dowód: wpis faktura_szkic_zamkniety w dzienniku zdarzeń.",
         )
 

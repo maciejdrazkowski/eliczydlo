@@ -52,6 +52,7 @@ from eliczydlo.faktury.wystaw import (
 from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.proba import ma_probe, odmow_gdy_otwarta
+from eliczydlo.ksef.rozstrzygnij import warunek_zamkniety_bez_proby
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
@@ -2956,7 +2957,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
     domknięciem jest faktura zastępcza (dla korekty: ponowna korekta tej samej faktury) — i dopóki jej nie ma, ta lista ma
     o tym przypominać."""
     wiersze = conn.execute(
-        """
+        f"""
         SELECT f.id, f.numer, f.rok, f.data_wystawienia, f.nabywca_nip,
                f.nabywca_nazwa, f.brutto, f.powod_odrzucenia,
                COALESCE(z.numer, (
@@ -2967,6 +2968,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
           FROM faktura_sprzedazy AS f
           LEFT JOIN faktura_sprzedazy AS z ON z.zastepuje_fakture_id = f.id
          WHERE f.status = 'odrzucona'
+           AND NOT {warunek_zamkniety_bez_proby('f.id')}
          ORDER BY f.rok, f.nr_w_roku
         """
     ).fetchall()

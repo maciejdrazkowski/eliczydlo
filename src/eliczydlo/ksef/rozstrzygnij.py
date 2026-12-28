@@ -981,11 +981,25 @@ def zamknij_szkic_nie_do_ponowienia(
     )
 
 
-def szkic_zamkniety_po_probie(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura `odrzucona` dostała status po `zamknij_szkic_nie_do_ponowienia`, a nie od KSeF.
+#: Fragment SQL: faktura zamknięta jako szkic bez próby wysyłki. Wpis `faktura_szkic_zamkniety` z `proba_id` null
+#: powstaje tylko przy zamknięciu bez żadnej próby; po próbie `proba_id` jest liczbą. Odczyt idzie z dziennika, nie
+#: z powodu: powód to zdanie programu, a status `odrzucona` ma też faktura odrzucona przez KSeF.
+_SQL_ZAMKNIETY_BEZ_PROBY = (
+    "EXISTS (SELECT 1 FROM dziennik_zdarzen AS d WHERE d.operacja = 'faktura_szkic_zamkniety' "
+    "AND d.encja = 'faktura_sprzedazy' AND d.encja_id = {kolumna} AND json_extract(d.dane_po, '$.proba_id') IS NULL)"
+)
 
-    Rozróżnia po zapisanym fakcie: wpis `faktura_szkic_zamkniety` tej faktury. Treść powodu nie decyduje, bo
-    oba przypadki mają status `odrzucona`, a powód zamknięcia to zdanie programu, nie odpowiedź urzędu."""
+
+def warunek_zamkniety_bez_proby(kolumna_id: str) -> str:
+    """Warunek SQL dla faktury o id z `kolumna_id` (np. `faktura_sprzedazy.id` albo `f.id`): szkic zamknięty bez próby."""
+    return _SQL_ZAMKNIETY_BEZ_PROBY.format(kolumna=kolumna_id)
+
+
+def zamknieto_szkic(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura dostała status `odrzucona` przez `zamknij_szkic_nie_do_ponowienia`, po próbie albo bez niej.
+
+    Rozróżnia po wpisie dziennika `faktura_szkic_zamkniety` tej faktury. Treść powodu nie decyduje: oba przypadki
+    mają status `odrzucona`, a powód zamknięcia to zdanie programu, nie odpowiedź urzędu."""
     return (
         conn.execute(
             "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'faktura_szkic_zamkniety' "

@@ -250,8 +250,8 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             return
         raise FakturyError(
             f"Przyczyna podwyższenia powstała {data_przyczyny.isoformat()}, a faktura korygowana ma obowiązek w okresie "
-            f"{okres_obowiazku}. TypKorekty=1 ujmuje podwyższenie tylko w okresie obowiązku, więc przy późniejszej "
-            "przyczynie. Użyj TypKorekty=2 (podwyższenie w miesiącu korekty). Nic nie zostało wysłane.",
+            f"{okres_obowiazku}. TypKorekty=1 ujmuje podwyższenie tylko w okresie obowiązku, a ta przyczyna powstała "
+            "później. Użyj TypKorekty=2 (podwyższenie w miesiącu korekty). Nic nie zostało wysłane.",
             kod="faktury.korekta_niedozwolona")
     if (data_przyczyny.year, data_przyczyny.month) != (data_korekty.year, data_korekty.month):
         if f"{data_przyczyny:%Y-%m}" == okres_obowiazku:

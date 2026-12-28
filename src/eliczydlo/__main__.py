@@ -7914,7 +7914,6 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
     ponowić, zamyka się jako `odrzucona` po ponownym zapytaniu KSeF. Ta sama usługa co okno i strona
     (`klienci.polecenia.zamknij_szkic_nie_do_ponowienia`). Bramka `prod` jak przy ponowieniu: bez flagi odmowa przed KSeF."""
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -7952,13 +7951,12 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     rozstrzygniecie = wynik.rozstrzygniecie
-    seria = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (rozstrzygniecie.faktura_id,)).fetchone()[0]
     conn.close()
-    print(f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona.")
     print(
-        "  faktura nie jest w obrocie; zamiast niej wystaw poleceniem "
-        f"`python -m eliczydlo {faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=rozstrzygniecie.numer)}`."
+        f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona. "
+        "Faktura nie jest w obrocie."
     )
+    print(f"  {wynik.zamiast}")
     return 0
 
 
@@ -24312,13 +24310,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zamknij_szkic_parser = faktury_sub.add_parser(
         "zamknij-szkic",
         help=(
-            "zamknij szkic po próbie bez wyniku, którego nie da się ponowić (brak albo zmiana XML): "
-            "po ponownym zapytaniu KSeF faktura staje się odrzucona i można wystawić zastępczą"
+            "zamknij szkic, którego nie da się ponowić: po próbie bez wyniku (brak albo zmiana XML) program najpierw "
+            "pyta KSeF, a po zamknięciu faktura staje się odrzucona i można wystawić zastępczą; szkic bez próby "
+            "wysyłki (nie wyszedł do KSeF) zamyka się bez pytania KSeF, także offline, i nic nie zastępuje"
         ),
     )
     zamknij_szkic_parser.add_argument("--id", type=int, required=True, metavar="ID", help="id szkicu faktury sprzedaży")
     zamknij_szkic_parser.add_argument(
-        "--uzasadnienie", required=True, help="co sprawdzono i dlaczego szkicu nie da się ponowić"
+        "--uzasadnienie",
+        required=True,
+        help=(
+            "co sprawdzono i dlaczego szkicu nie da się ponowić; przy szkicu bez próby wysyłki wystarczy powód "
+            "(bez pytania KSeF)"
+        ),
     )
     zamknij_szkic_parser.add_argument(
         "--potwierdzam",

@@ -156,6 +156,7 @@ from eliczydlo.faktury.wystaw import (
     PodsumowaniePonowienia,
     TrybWystawienia,
     WynikPonowienia,
+    polecenie_zamiast_zamknietego_szkicu,
 )
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
@@ -2006,18 +2007,20 @@ def wznow_plan_faktury(
             "do `czeka`; wystawienie weźmie ten sam numer.",
         )
     if status == "odrzucona":
-        zamknieto_szkic = ksef_rozstrzygnij.szkic_zamkniety_po_probie(conn, faktura_id)
+        zamknieto_szkic = ksef_rozstrzygnij.zamknieto_szkic(conn, faktura_id)
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
         if zamknieto_szkic:
             # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
             # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
             # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
-            if ksef_proba.ma_probe(conn, faktura_id):
+            po_probie = ksef_proba.ma_probe(conn, faktura_id)
+            if po_probie:
                 poczatek = (
                     f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`)."
                 )
             else:
                 poczatek = f"Szkic {numer} zamknięto bez wysyłki do KSeF (`faktury zamknij-szkic`)."
+            zastepstwo = polecenie_zamiast_zamknietego_szkicu(conn, faktura_id, po_probie=po_probie)
             return WynikWznowienia(
                 plan_id,
                 "odrzucona",
@@ -2025,8 +2028,7 @@ def wznow_plan_faktury(
                 numer,
                 f"{poczatek} "
                 f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
-                f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
-                f"{numer}` z danymi zastępczej, z nowym numerem.",
+                f"faktury. {zastepstwo}",
             )
         return WynikWznowienia(
             plan_id,
