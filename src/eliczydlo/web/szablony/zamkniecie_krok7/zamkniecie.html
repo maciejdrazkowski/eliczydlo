@@ -109,8 +109,8 @@
           fraza, "Domknij miesiąc", [("okres", okres)]) }}
     {% else %}
       {{ potwierdzenie_nieodwracalne("/zamkniecie/zamknij", token, "Zamknij miesiąc " ~ okres,
-          ["Zamknięcie miesiąca " ~ okres ~ " pieczętuje księgę.",
-           "Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję jego wpisów. Cofnięcie zamknięcia nie jest przewidziane — poprawka po zamknięciu wymaga storna, nie edycji wpisu.",
+          ["Zamknięcie miesiąca " ~ okres ~ " piecze księgę.",
+           "Blokuje dalszą edycję wpisów tego miesiąca. Miesiąc otwiera się z powodem, dopóki rok nie jest zamknięty; bez otwarcia poprawka wymaga storna, nie edycji wpisu.",
            "Suma kontrolna powstanie dopiero przy zapisie i będzie widoczna na tym ekranie po zamknięciu."],
           fraza, "Zamknij miesiąc", [("okres", okres)]) }}
     {% endif %}

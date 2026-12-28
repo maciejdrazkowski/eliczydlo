@@ -180,16 +180,16 @@
       </div>
     </fieldset>
     {{ wybor_pola("kategoria_samochodu", "Odpowiedź o samochód osobowy, gdy składnik przyjęto bez niej (" ~ podstawa_limitu_samochodu ~ "; zapisanej odpowiedzi nie zmienia)", limity_kategorii_samochodu, prefiks="jpk-", wymagane=False, pusta="nie zmieniaj", radio_do=0) }}
-    <p class="pole"><label for="data_nabycia">Data nabycia (opcjonalnie)</label>
-    <input type="date" id="data_nabycia" name="data_nabycia"></p>
-    <p class="pole"><label for="dokument_przyjecia">Dokument przyjęcia (opcjonalnie)</label>
-    <input type="text" id="dokument_przyjecia" name="dokument_przyjecia" autocomplete="off"></p>
-    <p class="pole"><label for="wydatki_nabycia">Wydatki na nabycie, zł (opcjonalnie; 0,00 dla darowizny). Wykaz bez nich odmawia</label>
-    <input type="text" id="wydatki_nabycia" name="wydatki_nabycia" inputmode="decimal" autocomplete="off"></p>
+    <p class="pole"><label for="jpk-data_nabycia">Data nabycia (opcjonalnie)</label>
+    <input type="date" id="jpk-data_nabycia" name="data_nabycia"></p>
+    <p class="pole"><label for="jpk-dokument_przyjecia">Dokument przyjecia (opcjonalnie)</label>
+    <input type="text" id="jpk-dokument_przyjecia" name="dokument_przyjecia" autocomplete="off"></p>
+    <p class="pole"><label for="jpk-wydatki_nabycia">Wydatki na nabycie, zł (opcjonalnie; 0,00 dla darowizny). Wykaz bez nich odmawia</label>
+    <input type="text" id="jpk-wydatki_nabycia" name="wydatki_nabycia" inputmode="decimal" autocomplete="off"></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_placowke" value="1"> KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)</label></p>
     {% if pokaz_odpisy_przed %}
-    {{ pole("odpisy_przed_programem", "Odpisy sprzed programu, zł (opcjonalnie; suma z lat bez KPiR w programie)", wymagane=False, tryb="decimal") }}
-    {{ pole("odpisy_przed_programem_do", "Ostatni miesiąc objęty tymi odpisami (RRRR-MM, opcjonalnie)", wymagane=False, podpowiedz="RRRR-MM") }}
+    {{ pole("odpisy_przed_programem", "Odpisy sprzed programu, zł (opcjonalnie; suma z lat bez KPiR w programie)", wymagane=False, tryb="decimal", prefiks="jpk-") }}
+    {{ pole("odpisy_przed_programem_do", "Ostatni miesiąc objęty tymi odpisami (RRRR-MM, opcjonalnie)", wymagane=False, podpowiedz="RRRR-MM", prefiks="jpk-") }}
     {% endif %}
     <button type="submit">Zapisz</button>
   </form>
@@ -258,12 +258,12 @@
   <form method="post" action="/srodki-trwale/wyposazenie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wyposazenie }}">
-    {{ pole("nazwa", "Nazwa") }}
-    {{ pole("data_nabycia", "Data nabycia (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD") }}
-    {{ pole("data_przyjecia", "Data przyjęcia (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD") }}
-    {{ pole("dowod", "Numer dowodu zakupu") }}
-    {{ pole("cena", "Cena nabycia, zł", tryb="decimal") }}
-    {{ pole("uwagi", "Uwagi", wymagane=False) }}
+    {{ pole("nazwa", "Nazwa", prefiks="wyp-") }}
+    {{ pole("data_nabycia", "Data nabycia (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD", prefiks="wyp-") }}
+    {{ pole("data_przyjecia", "Data przyjęcia (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD", prefiks="wyp-") }}
+    {{ pole("dowod", "Numer dowodu zakupu", prefiks="wyp-") }}
+    {{ pole("cena", "Cena nabycia, zł", tryb="decimal", prefiks="wyp-") }}
+    {{ pole("uwagi", "Uwagi", wymagane=False, prefiks="wyp-") }}
     <button type="submit">Dodaj wyposażenie</button>
   </form>
 </section>

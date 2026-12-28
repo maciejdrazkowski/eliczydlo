@@ -1803,6 +1803,16 @@ def zbadz_skladnik(
                 (srodek_trwaly_id, miesiac),
             ).fetchall()
         ]
+        # Odpisy sprzed programu obejmujące miesiące PO zbyciu odejmują się od wartości niezamortyzowanej, a składnika
+        # już nie ma: koszt zbycia wyszedłby zaniżony. Odmowa przed zapisem, bo tej kwoty po zbyciu nie da się poprawić.
+        przed_do = srodek["odpisy_przed_programem_do"]
+        if srodek["odpisy_przed_programem"] is not None and przed_do is not None and przed_do > miesiac:
+            raise KpirError(
+                f"Odpisy sprzed programu obejmują miesiące do {przed_do}, czyli PO zbyciu ({miesiac}). Ich kwota "
+                "zaniżyłaby koszt zbycia. Popraw kartotekę (`srodki-trwale uzupelnij --id "
+                f"{srodek_trwaly_id} --rok-eksportu RRRR --odpisy-przed-do RRRR-MM`), zanim zapiszesz zbycie.",
+                kod="kpir.zbycie_odpisy_przed_za_miesiac_zbycia",
+            )
         if po_zbyciu:
             raise KpirError(
                 f"W księdze są odpisy tego składnika za miesiące PO zbyciu "
@@ -2256,7 +2266,13 @@ def _sprawdz_odpisy_przed_programem(
             "więc program nie wie, która jego część była już w latach przed programem. Podaj metodę liniową albo degresywną.",
             kod="kpir.odpisy_przed_metoda_jednorazowa",
         )
-    if odpisy.as_tuple().exponent < -2:
+    if not odpisy.is_finite():
+        # NaN i nieskończoność nie mają wykładnika liczbowego; odmawiamy przed jakimkolwiek porównaniem kwot.
+        raise KpirError(
+            f"Odpisy sprzed programu muszą być liczbą skończoną, a podano {odpisy}.",
+            kod="kpir.odpisy_przed_nieskonczone",
+        )
+    if odpisy != odpisy.quantize(Decimal("0.01")):
         raise KpirError(
             f"Odpisy sprzed programu podaje się z dokładnością do grosza, a podano {odpisy}.",
             kod="kpir.odpisy_przed_grosze",
@@ -2491,6 +2507,22 @@ class WierszWykazu:
     suma_odpisow: Decimal
 
 
+def _odmawia_wykazu_samochod_przed(
+    kst: str, kategoria: str | None, data_przyjecia: date, wartosc: Decimal
+) -> bool:
+    """Czy składnik z odpisami sprzed programu blokuje wykaz. Dla samochodu osobowego kwota zaliczona do kosztów zależy
+    od limitu z art. 23 ust. 1 pkt 4, którego program nie zna dla lat sprzed programu. Gdy wartość mieści się w limicie
+    kategorii, koszt jest pełny i znany, więc wykaz nie odmawia. Bez kategorii program przyjmuje najniższy limit (lit. c),
+    więc odmawia tylko przy wartości powyżej niego. Symbol 745 bez kategorii nie jest samochodem osobowym."""
+    if not kst_slownik.jest_samochod_osobowy(kst, kategoria):
+        return False
+    klucz = klucz_limitu_kategorii(kategoria or "c", data_przyjecia)
+    if not rejestr_regul.obowiazuje_klucz(klucz, data_przyjecia):
+        # Brak limitu na datę przyjęcia (np. kat. a–b przed 2026): program nie zgaduje kwoty, więc wykaz odmawia.
+        return True
+    return wartosc > rejestr_regul.wartosc(klucz, data_przyjecia)
+
+
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
     """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
     przyjęte do tego dnia i nie zbyte przed nim ani w tym dniu, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
@@ -2520,9 +2552,10 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     bez_wydatkow: list[str] = []
     # Samochód osobowy z odpisami sprzed programu: kwota zaliczona do kosztów zależy od limitu z tych lat, a program ich nie zna.
     samochody_przed: list[str] = []
-    for srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki, przed_programem, przed_do, kst in conn.execute(
+    for (srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki, przed_programem, przed_do, kst,
+         kategoria, data_przyjecia) in conn.execute(
         "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji, wydatki_nabycia, "
-        "odpisy_przed_programem, odpisy_przed_programem_do, kst "
+        "odpisy_przed_programem, odpisy_przed_programem_do, kst, kategoria_samochodu, data_przyjecia "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
@@ -2534,7 +2567,7 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
             continue
         # Odpisy sprzed programu wchodzą do sumy i do kosztu, gdy ich miesiące są już do dnia wykazu; częściowe nie są znane.
         przed = Decimal(przed_programem) if przed_do is not None and przed_do <= dzien.strftime("%Y-%m") else Decimal("0")
-        if przed != 0 and kst_slownik.jest_samochod_osobowy(kst, None):
+        if przed != 0 and _odmawia_wykazu_samochod_przed(kst, kategoria, date.fromisoformat(data_przyjecia), Decimal(wartosc)):
             samochody_przed.append(nazwa)
         pozycje.append(
             (

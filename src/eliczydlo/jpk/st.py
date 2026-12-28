@@ -547,7 +547,11 @@ def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
             if rata.miesiac <= koniec and not rata.zaksiegowany and rata.kwota != 0:
                 if koniec_ksiegi is not None and date.fromisoformat(f"{rata.miesiac}-01") > koniec_ksiegi:
                     continue
-                if kpir_srodki_trwale.da_sie_zaksiegowac_odpis(conn, rata.miesiac):
+                # Rata z miesięcy do zbycia włącznie nie wraca do księgi po zbyciu (`odpis_po_zbyciu_w_koszcie`),
+                # więc JPK_ST jej nie żąda: polecenie `srodek-trwaly odpis` by ją odmówiło.
+                if kpir_srodki_trwale.odpis_po_zbyciu_w_koszcie(conn, srodek_id, rata.miesiac):
+                    bez_mozliwosci.append(f"{srodek[1]} (id={srodek_id}) {rata.miesiac}")
+                elif kpir_srodki_trwale.da_sie_zaksiegowac_odpis(conn, rata.miesiac):
                     do_zaksiegowania.append(f"{srodek[1]} (id={srodek_id}) za {rata.miesiac}: {rata.kwota} zł")
                 else:
                     bez_mozliwosci.append(f"{srodek[1]} (id={srodek_id}) {rata.miesiac}")

@@ -92,8 +92,8 @@ nazwanie luki.
 
 - **nie zamyka roku** — to `uslugi.kpir.zamknij_rok_i_eksportuj`, osobny
   ekran (`gui/screens/zamkniecia.py`), wymaga obu remanentów;
-- **nie otwiera miesiąca z powrotem** — takiej funkcji nie ma w
-  programie w żadnej postaci;
+- **nie otwiera miesiąca z powrotem** — robi to dopiero `kpir otworz-miesiac`
+  z powodem, dopóki rok nie jest zamknięty, a nie ten ekran;
 - **nie robi kopii zapasowej** i nie pokazuje jej stanu — historii
   backupów schemat nie trzyma (patrz `uslugi.rozliczenie
   .podsumowanie_zamkniecia`, akapit `BRAK W PROGRAMIE:`);
@@ -230,12 +230,11 @@ class _PotwierdzZamkniecieKroku7Dialog(OknoPotwierdzenia):
         super().__init__(
             parent,
             f"Zamknij miesiąc {okres}",
-            f"Zamknięcie miesiąca {okres} ({_nazwa_miesiaca(okres)}) jest NIEODWRACALNE.",
+            f"Zamknięcie miesiąca {okres} ({_nazwa_miesiaca(okres)}) piecze księgę.",
             (
                 "Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję "
-                "jego wpisów. Cofnięcie zamknięcia nie jest przewidziane — "
-                "program nie ma funkcji otwierającej miesiąc z powrotem; "
-                "poprawka po zamknięciu wymaga storna, nie edycji wpisu. Suma "
+                "jego wpisów. Miesiąc otwiera się z powodem, dopóki rok nie jest zamknięty. "
+                "Bez otwarcia poprawka po zamknięciu wymaga storna, nie edycji wpisu. Suma "
                 "kontrolna powstanie dopiero przy zapisie i będzie widoczna na "
                 "tym ekranie po zamknięciu. Program nie zna jej przed operacją "
                 "i nie pokazuje tu wartości zastępczej."
