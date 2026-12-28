@@ -12138,9 +12138,8 @@ def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> i
     return 0
 
 
-def _zakup_poza_ksef_anuluj_parser(rejestr_vat_sub, nazwa: str, pomoc: str) -> None:
-    """Parser wycofania zakupu spoza KSeF (dostawa z art. 17 albo import usług): ten sam zestaw argumentów dla obu."""
-    anuluj_parser = rejestr_vat_sub.add_parser(nazwa, help=pomoc)
+def _zakup_poza_ksef_argumenty(anuluj_parser: argparse.ArgumentParser) -> None:
+    """Argumenty wycofania zakupu spoza KSeF (dostawa z art. 17 albo import usług): ten sam zestaw dla obu podpoleceń."""
     anuluj_parser.add_argument(
         "--id", dest="id", required=True, type=int, metavar="FAKTURA_ID",
         help="id faktury zakupu z zapisu (pokazuje okno Faktury zakupu)",
@@ -25971,11 +25970,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--numer", required=True, metavar="WEW/RRRR/NNNN", help="numer przemieszczenia WDT, np. WEW/2027/0001"
     )
     przemieszczenie_stawka_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
-    for nazwa_anulowania, pomoc_anulowania in (
-        ("dostawa-art17-anuluj", "wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR"),
-        ("import-uslug-anuluj", "wycofanie importu usług spoza KSeF (także od podatnika nieczynnego): wiersz rejestru VAT i storno w KPiR"),
-    ):
-        _zakup_poza_ksef_anuluj_parser(rejestr_vat_sub, nazwa_anulowania, pomoc_anulowania)
+    dostawa_art17_anuluj_parser = rejestr_vat_sub.add_parser(
+        "dostawa-art17-anuluj",
+        help="wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR",
+    )
+    _zakup_poza_ksef_argumenty(dostawa_art17_anuluj_parser)
+    import_uslug_anuluj_parser = rejestr_vat_sub.add_parser(
+        "import-uslug-anuluj",
+        help="wycofanie importu usług spoza KSeF (także od podatnika nieczynnego): wiersz rejestru VAT i storno w KPiR",
+    )
+    _zakup_poza_ksef_argumenty(import_uslug_anuluj_parser)
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
