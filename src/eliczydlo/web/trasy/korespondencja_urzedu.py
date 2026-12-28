@@ -156,7 +156,8 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "znak": w.znak,
                 "sposob": dict(SPOSOBY_OD_ORGANU if w.kierunek == "od_organu" else SPOSOBY_DO_ORGANU)[w.sposob],
                 "zdarzenie": w.data_zdarzenia.isoformat(),
-                "doreczenie": w.doreczenie.isoformat() if w.doreczenie else "—",
+                "doreczenie": (w.doreczenie.isoformat() if w.doreczenie else "—")
+                + (", zastępcze, brak daty odbioru" if w.doreczenie_zastepcze else ""),
                 "termin": w.termin_koniec.isoformat() if w.termin_koniec else "bez terminu",
                 "zachowany": {True: "tak", False: "nie", None: "—"}[w.zachowany],
                 "stan": _stan_pisma(w),

@@ -316,6 +316,12 @@ POWOD_KOREKTA_NIESPRAWDZONA = (
 )
 
 
+#: Dopisek do karty odpowiedzi, gdy doręczenie jest zastępcze: termin liczy się od tej daty, więc prosi o odbiór.
+_DOPISEK_DORECZENIE_ZASTEPCZE = (
+    " Przyjęto doręczenie zastępcze: po wcześniejszym odbiorze termin mija wcześniej, więc wpisz datę odbioru."
+)
+
+
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
     dni = (termin - dzisiaj).days
     if dni < 0:
@@ -7186,6 +7192,7 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
         if any(o.zachowany is True for o in odpowiedzi):
             continue
         niezachowana = any(o.zachowany is False for o in odpowiedzi)
+        dopisek = _DOPISEK_DORECZENIE_ZASTEPCZE if w.doreczenie_zastepcze else ""
         if niezachowana:
             pozycje.append(
                 PozycjaSkrzynki(
@@ -7196,7 +7203,7 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
                     zdanie=(
                         f"Na pismo {w.znak} od {w.organ} wysłano odpowiedź, ale termin do "
                         f"{w.termin_koniec.isoformat()} nie jest zachowany: brak dowodu otrzymania albo nadanie po terminie."
-                    ),
+                    ) + dopisek,
                     termin=w.termin_koniec,
                     termin_tekst=_termin_tekst(w.termin_koniec, dzisiaj),
                     zrodlo="Korespondencja",
@@ -7218,7 +7225,7 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
                 zdanie=(
                     f"Pismo {w.znak} od {w.organ} wymaga odpowiedzi do {w.termin_koniec.isoformat()} "
                     "(art. 12 Ordynacji). Termin przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy."
-                ),
+                ) + dopisek,
                 termin=w.termin_koniec,
                 termin_tekst=_termin_tekst(w.termin_koniec, dzisiaj),
                 zrodlo="Korespondencja",

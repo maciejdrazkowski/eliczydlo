@@ -4366,7 +4366,8 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                         )
                         print(
                             f"{w.id}: od organu {w.organ}, znak {w.znak}, {w.sposob}, zdarzenie "
-                            f"{w.data_zdarzenia.isoformat()}, doręczone {w.doreczenie.isoformat()}, {termin}, "
+                            f"{w.data_zdarzenia.isoformat()}, doręczone {w.doreczenie.isoformat()}"
+                            f"{', zastępcze, brak daty odbioru' if w.doreczenie_zastepcze else ''}, {termin}, "
                             f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}, "
                             f"{_opis_zalatwienia_pisma(w)}"
                         )

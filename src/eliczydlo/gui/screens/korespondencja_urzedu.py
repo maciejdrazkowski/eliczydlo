@@ -354,7 +354,8 @@ class EkranKorespondencjiUrzedu(QWidget):
         return [
             str(w.id), "od organu" if w.kierunek == "od_organu" else "do organu", w.organ, w.znak,
             sposoby[w.sposob], w.data_zdarzenia.isoformat(),
-            w.doreczenie.isoformat() if w.doreczenie else "—",
+            (w.doreczenie.isoformat() if w.doreczenie else "—")
+            + (", zastępcze, brak daty odbioru" if w.doreczenie_zastepcze else ""),
             w.termin_koniec.isoformat() if w.termin_koniec else "bez terminu", zachowany, _stan_pisma(w),
         ]
 

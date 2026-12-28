@@ -123,6 +123,8 @@ class Pismo:
     odpowiedz_na: int | None
     #: Data doręczenia pisma od organu (art. 150 § 4, art. 144a, e-US). `None` dla pisma do organu.
     doreczenie: date | None
+    #: Doręczenie zastępcze (awizo, e-US, e-doręczenia) bez wpisanej daty odbioru: termin liczy się od tej daty.
+    doreczenie_zastepcze: bool
     #: Koniec terminu do wykonania czynności. Dla pisma do organu termin z wezwania, na które odpowiada.
     termin_koniec: date | None
     #: Czy pismo do organu zachowało termin (art. 12 § 6, art. 168 § 1). `None`, gdy nie ma terminu.
@@ -269,6 +271,9 @@ def opis_milczenia(i: Interpretacja) -> str:
     return "nie ustalono" if milczenie_nieustalone(i) else "nie dotyczy"
 
 
+_SPOSOBY_ZASTEPCZE = frozenset({"awizo", "e_us", "e_doreczenie"})
+
+
 def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:
     wiersze = conn.execute(
         "SELECT id, kierunek, organ, znak, sposob, data_zdarzenia, data_odebrania, dowod_otrzymania, "
@@ -297,6 +302,7 @@ def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:
                     id=w[0], kierunek=w[1], organ=w[2], znak=w[3], sposob=w[4], data_zdarzenia=zdarzenie,
                     data_odebrania=_d(w[6]), dowod_otrzymania=None, termin_rodzaj=w[8], termin_liczba=w[9],
                     odpowiedz_na=None, doreczenie=doreczenia[w[0]], termin_koniec=termin, zachowany=None,
+                    doreczenie_zastepcze=w[4] in _SPOSOBY_ZASTEPCZE and _d(w[6]) is None,
                     uniewazniono=uniewazniono, powod_uniewazniania=w[12], zalatwione=zalatwione,
                     powod_zalatwienia=w[14],
                 )
@@ -310,7 +316,8 @@ def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:
             Pismo(
                 id=w[0], kierunek=w[1], organ=w[2], znak=w[3], sposob=w[4], data_zdarzenia=zdarzenie,
                 data_odebrania=None, dowod_otrzymania=_d(w[7]), termin_rodzaj=None, termin_liczba=None,
-                odpowiedz_na=w[10], doreczenie=None, termin_koniec=termin, zachowany=zachowany,
+                odpowiedz_na=w[10], doreczenie=None, doreczenie_zastepcze=False, termin_koniec=termin,
+                zachowany=zachowany,
                 uniewazniono=uniewazniono, powod_uniewazniania=w[12], zalatwione=zalatwione,
                 powod_zalatwienia=w[14],
             )
