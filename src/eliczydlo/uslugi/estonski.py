@@ -430,7 +430,7 @@ def zloz_zawiadomienie(
     if poprzednia is None and okres_od != data_rozpoczecia:
         raise PodatkiError(
             f"Brak kartoteki CIT na {poprzedni_dzien.isoformat()}: forma przed ryczałtem jest w kartotece "
-            "(`cit kartoteka`). Bez niej program nie wie, od czego przejść i nie zapisuje wyboru.",
+            "(ekran CIT, kartoteka podatkowa, albo `cit profil ustal`). Bez niej program nie wie, od czego przejść i nie zapisuje wyboru.",
             kod="podatki.estonski_brak_kartoteki",
         )
     if poprzednia is not None and poprzednia.status_podatnika == "ryczalt":
