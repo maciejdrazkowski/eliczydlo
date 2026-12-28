@@ -14496,6 +14496,14 @@ def opis_wpisu_zestawienia_ioss(
     return uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=id_wpisu)
 
 
+def potwierdz_korekte_progu_oss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, numer: str, kontekst: Kontekst
+) -> None:
+    """Potwierdzenie, że korektę faktury przesuniętej progiem OSS zrobiono poza programem: ta sama usługa co CLI,
+    okno i strona."""
+    uslugi_oss.potwierdz_korekte_progu(conn, numer=numer, kontekst=kontekst)
+
+
 def potwierdz_brak_sprzedazy_ioss(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

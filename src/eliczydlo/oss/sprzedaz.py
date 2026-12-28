@@ -6,6 +6,7 @@ Nic nie zapisuje; zapis (rejestracja, kurs, złożenie) jest w `eliczydlo.uslugi
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -426,11 +427,36 @@ def przesuniete_numery(conn: sqlite3.Connection, dzien: date, wartosc: Decimal) 
     return tuple(numer for numer, _data in przesuniete_faktury(conn, dzien, wartosc))
 
 
-def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzono_przesuniecie: bool = False) -> None:
+def przesuniete_z_dziennika(conn: sqlite3.Connection) -> tuple[str, ...]:
+    """Numery faktur, które próg przesunął i których wystawienie potwierdzono (wpis `faktura_potwierdzenie_prog_oss`).
+    To jedyne źródło listy dla Skrzynki i dla potwierdzenia korekty; bez wpisu numer nie istnieje."""
+    numery: list[str] = []
+    for (dane_po,) in conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_potwierdzenie_prog_oss'"
+    ).fetchall():
+        if dane_po:
+            numery.extend(json.loads(dane_po).get("numery", []))
+    return tuple(dict.fromkeys(numery))
+
+
+def potwierdzone_korekty(conn: sqlite3.Connection) -> frozenset[str]:
+    """Numery, dla których człowiek potwierdził korektę poza programem (`oss.korekta_potwierdzona`)."""
+    return frozenset(
+        json.loads(dane_po)["numer"]
+        for (dane_po,) in conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'oss.korekta_potwierdzona'"
+        ).fetchall()
+        if dane_po
+    )
+
+
+def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzono_przesuniecie: bool = False) -> tuple[str, ...]:
     """Odmowa przed rezerwacją numeru, zanim faktura wyjdzie do KSeF (AGENTS, reguła 8).
 
     Przepisy: art. 22a i 28k (próg i wybór), art. 130a-130b (procedura, rejestracja).
-    Zwykła sprzedaż krajowa i sprzedaż poniżej progu bez rejestracji przechodzą bez zmian."""
+    Zwykła sprzedaż krajowa i sprzedaż poniżej progu bez rejestracji przechodzą bez zmian.
+    Zwraca numery wystawionych wcześniej faktur, które ta dostawa przesuwa (pusta krotka, gdy żadnej); wystawienie
+    zapisuje je w dzienniku po potwierdzeniu."""
     oznaczone = [p for p in dane.pozycje if p.oss is not None]
     nabywca = dane.nabywca
     if dane.korekta is not None and any(
@@ -465,7 +491,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
             kod="oss.nabywca_nie_konsument",
         )
     if not oznaczone:
-        return
+        return ()
     if (dane.zaliczka is not None or dane.rozliczone_zaliczki) and any(
         p.oss is not None and p.oss.stawka_panstwa is not None for p in oznaczone
     ):
@@ -490,17 +516,17 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
     ]
     if ioss:
         _sprawdz_ioss(dane, ioss)
-        return
+        return ()
     progowe: list[tuple[int, PozycjaFaktury, OssPozycja]] = []
     for numer, pozycja in enumerate(dane.pozycje, start=1):
         if pozycja.oss is not None and pozycja.oss.rodzaj in RODZAJE_PROGOWE:
             progowe.append((numer, pozycja, pozycja.oss))
     if not progowe:
-        return
+        return ()
     if dane.korekta is not None:
         # Korekta nie ustala celu sprzedaży od nowa: cel ustalono przy fakturze pierwotnej, a jej wiersze są już
         # w sumie progowej (`_suma_progowa_pln`). Stąd nie ma tu przesunięcia progu ani kontroli stawki państwa.
-        return
+        return ()
     kurs = dane.kurs.kurs if dane.kurs is not None else None
     zaliczkowa = dane.zaliczka is not None or dane.rozliczone_zaliczki
     if zaliczkowa:
@@ -534,6 +560,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
             "Korektę tych faktur wystawia się poza programem.",
             kod="oss.prog_przesuniety",
         )
+    numery = tuple(numer for numer, _data in przesuniete)
     # `rejestracja` niesie też początek wiążesego wyboru po zakończeniu rejestracji (art. 22a ust. 5 ustawy o VAT).
     prog = prog_pln_na_dzien(dzien)
     poprzedni_rok = _suma_progowa_pln(conn, dzien.year - 1)
@@ -563,7 +590,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
                     "stawki państwa nie wpisuje się przy takiej sprzedaży.",
                     kod="oss.stawka_przy_sprzedazy_krajowej",
                 )
-        return
+        return numery
     # Brak zgłoszenia OSS nie blokuje faktury: po przekroczeniu progu sprzedaż i tak idzie w kraju
     # konsumenta (art. 22a ust. 2 ustawy o VAT), a rozliczyć ją można też poza OSS. Odmowa dotyczy
     # tylko tego, czego program nie może policzyć: stawki państwa i jej źródła.
@@ -585,6 +612,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
                 f"{STAWKA_VAT_POZA_KRAJEM!r} (podatek należy się za granicą), nie {pozycja.stawka_vat!r}.",
                 kod="oss.stawka_vat_pl",
             )
+    return numery
 
 
 def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:

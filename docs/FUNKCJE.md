@@ -154,6 +154,8 @@ Kontrole i postępowania podatkowe wpisuje człowiek (`podatki postepowanie doda
 
 - raport dobowy z kasy rejestrującej (`rejestr-vat raport-kasy`, także w oknie i na stronie „Raport kasy (RO)”) dla sprzedaży bez faktury: stawki 23, 8 i 5 % (K_15 do K_20), 0 % (K_13) i zwolniona (`zw`, K_10); przy `zw` i 0 % netto to brutto, bez VAT; `zw` wymaga statusu czynnego VAT na dzień raportu (licznik limitu z art. 113 nie czyta raportów kasy, a zwolniony wystawia fakturę zwolniony_113 ze stawką zw); zwolniona nie ma prawa do odliczenia w proporcji art. 90, a 23, 8, 5 i 0 % ma; zapis i storno idą do rejestru VAT, JPK_V7M i dziennika zdarzeń;
 
+- Próg OSS przesunięty dostawą z wcześniejszą datą: program wymienia wystawione krajowo faktury, które trzeba skorygować poza programem (art. 22a ust. 2 ustawy o VAT). Po zrobieniu korekty `oss potwierdz-korekte --numer N` zdejmuje pozycję ze Skrzynki; sama korekta w programie nie powstaje.
+
 ## Plany faktur
 
 Faktura sprzedaży może najpierw być planem: `faktury podobna` (wzór istniejącej faktury)

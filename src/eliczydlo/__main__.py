@@ -11096,6 +11096,14 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss zloz {args.rok}-K{args.kwartal}"),
             )
             print(f"Złożenie VIU-DO odnotowane za {args.kwartal}. kwartał {args.rok} r.: wpis rejestru złożeń id={id_wpisu}.")
+        elif args.oss_polecenie == "potwierdz-korekte":
+            polecenia.potwierdz_korekte_progu_oss(
+                cfg,
+                conn,
+                numer=args.numer,
+                kontekst=_kontekst(cfg, f"oss potwierdz-korekte {args.numer}"),
+            )
+            print(f"Korekta faktury {args.numer.strip()} potwierdzona: wpis w dzienniku.")
         elif args.oss_polecenie == "ioss-stan":
             na_dzien = args.na_dzien or date.today().isoformat()
             print(polecenia.stan_ioss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss ioss-stan {na_dzien}")))
@@ -11197,7 +11205,7 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, kwota-spoza-faktur, kwota-spoza-faktur-usun, "
                 "deklaracja, zloz, "
                 "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz, ioss-ewidencja, ioss-zestawienie-dodaj, "
-                "ioss-zestawienie-lista, ioss-zestawienie-usun, ioss-brak-sprzedazy albo ioss-brak-sprzedazy-cofnij."
+                "ioss-zestawienie-lista, ioss-zestawienie-usun, ioss-brak-sprzedazy albo ioss-brak-sprzedazy-cofnij, potwierdz-korekte."
             )
             return 2
     except (ValueError, RuntimeError) as e:
@@ -26786,6 +26794,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "program nie wysyła",
     )
     oss_sub = oss_parser.add_subparsers(dest="oss_polecenie")
+    oss_korekta_progu_parser = oss_sub.add_parser(
+        "potwierdz-korekte",
+        help="potwierdź, że korektę faktury przesuniętej progiem zrobiono poza programem (zdejmuje pozycję ze Skrzynki)",
+    )
+    oss_korekta_progu_parser.add_argument("--numer", required=True, help="numer faktury z listy przesuniętych")
     oss_stan_parser = oss_sub.add_parser(
         "stan", help="rejestracja, próg i sumy WSTO/TBE na dzień"
     )

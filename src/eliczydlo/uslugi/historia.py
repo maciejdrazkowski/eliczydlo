@@ -629,6 +629,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "informacja_pit": "Informacja PIT",
     "ioss_brak_sprzedazy": "Brak sprzedaży IOSS",
     "ioss_zestawienie": "Zestawienie IOSS",
+    "oss.korekta_potwierdzona": "Potwierdzono korektę po przesunięciu progu OSS",
     "interpretacja_indywidualna": "Interpretacja indywidualna",
     "iwa_ciaglosc_zgloszenia": "Ciągłość zgłoszenia IWA",
     "jpk_ewp": "JPK EWP",

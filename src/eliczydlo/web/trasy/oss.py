@@ -150,6 +150,7 @@ def oss(
             "token_ioss_usun": operacje.nowy_token(),
             "token_ioss_brak": operacje.nowy_token(),
             "token_ioss_brak_cofnij": operacje.nowy_token(),
+            "token_korekta_progu": operacje.nowy_token(),
         }
         return strona_ekranu(request, kon, "oss/oss.html", kontekst)
 
@@ -328,6 +329,33 @@ def kwota_spoza_faktur_usun(
         EKRAN,
         operacja="oss_kwota_spoza_faktur_usun",
         tytul=f"Cofnięcie kwoty spoza faktur za {do_dnia.strip()}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/potwierdz-korekte")
+def potwierdz_korekte(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        polecenia.potwierdz_korekte_progu_oss(
+            kon.cfg,
+            kon.conn,
+            numer=numer,
+            kontekst=kon.kontekst("oss: potwierdzenie korekty progu"),
+        )
+        return [f"Korekta faktury {numer.strip()} potwierdzona: wpis w dzienniku."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="oss_korekta_progu",
+        tytul=f"Potwierdzenie korekty faktury {numer.strip()} po przesunięciu progu OSS",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

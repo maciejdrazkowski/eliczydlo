@@ -48,6 +48,7 @@ _POL_IOSS_ZESTAWIENIE_USUN = "ioss_zestawienie_usun"
 _POL_IOSS_ZESTAWIENIE_OPIS = "ioss_zestawienie_opis"
 _POL_IOSS_BRAK_SPRZEDAZY = "ioss_brak_sprzedazy"
 _POL_IOSS_BRAK_COFNIECIE = "ioss_brak_sprzedazy_cofnij"
+_POL_KOREKTA_PROGU = "oss_korekta_progu"
 
 
 def _kontener(uklad: QLayout) -> QWidget:
@@ -406,6 +407,21 @@ class EkranOss(QWidget):
         self._karta_ioss.dodaj(_kontener(pasek_ioss_usun))
         self._karta_ioss.dodaj(_kontener(pasek_ioss_brak))
 
+        self._karta_korekta_progu = Karta("Korekta faktury przesuniętej progiem")
+        self._karta_korekta_progu.dodaj(napis_zawijany(
+            "Gdy dostawa przesunęła próg na wcześniejszą fakturę krajową, korektę wystawia się poza programem. "
+            "Potwierdzenie tu zdejmuje pozycję ze Skrzynki; numer musi być z listy przesuniętych faktur."
+        ))
+        self._numer_korekty = QLineEdit()
+        self._numer_korekty.setPlaceholderText("Numer faktury, np. FV/2027/1")
+        self._przycisk_korekty_progu = QPushButton("Potwierdź korektę")
+        self._przycisk_korekty_progu.clicked.connect(self.potwierdz_korekte_progu)
+        pasek_korekty_progu = QHBoxLayout()
+        pasek_korekty_progu.addWidget(QLabel("Numer faktury"))
+        pasek_korekty_progu.addWidget(self._numer_korekty)
+        pasek_korekty_progu.addWidget(self._przycisk_korekty_progu)
+        self._karta_korekta_progu.dodaj(_kontener(pasek_korekty_progu))
+
         # --- wynik ---
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -422,6 +438,7 @@ class EkranOss(QWidget):
         uklad.addWidget(self._karta_deklaracja)
         uklad.addWidget(self._karta_zlozenie)
         uklad.addWidget(self._karta_ioss)
+        uklad.addWidget(self._karta_korekta_progu)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
@@ -789,6 +806,20 @@ class EkranOss(QWidget):
             opis="Potwierdzenie braku sprzedaży IOSS",
         )
 
+    def potwierdz_korekte_progu(self) -> None:
+        numer = self._numer_korekty.text().strip()
+        if not numer:
+            self._wynik.setPlainText("Podaj numer faktury z listy przesuniętych progiem.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOREKTA_PROGU,
+            polecenia.potwierdz_korekte_progu_oss,
+            numer=numer,
+            opis="Potwierdzenie korekty faktury po przesunięciu progu OSS",
+        )
+
     def cofnij_ioss_brak_sprzedazy(self) -> None:
         okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
         if isinstance(okres, str):
@@ -890,6 +921,7 @@ class EkranOss(QWidget):
         self._przycisk_ioss_usun.setEnabled(not zajety)
         self._przycisk_ioss_brak.setEnabled(not zajety)
         self._przycisk_ioss_brak_cofnij.setEnabled(not zajety)
+        self._przycisk_korekty_progu.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:

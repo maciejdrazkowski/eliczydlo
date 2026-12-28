@@ -179,6 +179,11 @@
     <p class="podtytul">Najpierw zobaczysz okres, kraj, stawkę i kwotę wpisu. Usunięcie wymaga potem frazy z tym numerem.</p>
     <button type="submit">Pokaż wpis do usunięcia</button>
   </form>
+  {% call formularz("/oss/potwierdz-korekte", "wynik-oss-korekta-progu", token_korekta_progu, "Potwierdź korektę faktury przesuniętej progiem") %}
+    <p class="podtytul">Korektę wystawia się poza programem. Potwierdzenie tylko zdejmuje pozycję ze Skrzynki; numer musi być z listy przesuniętych faktur.</p>
+    <label for="korekta-progu-numer">Numer faktury</label>
+    <input type="text" id="korekta-progu-numer" name="numer" required>
+  {% endcall %}
   {% call formularz("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy", token_ioss_brak, "Potwierdź brak sprzedaży w miesiącu") %}
     <label for="ioss-brak-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-brak-rok" name="rok" inputmode="numeric" required>

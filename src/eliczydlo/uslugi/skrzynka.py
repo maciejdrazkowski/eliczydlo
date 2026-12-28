@@ -6188,6 +6188,32 @@ def _pozycje_oss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzyn
     return tuple(pozycje)
 
 
+def _pozycje_korekt_progu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura, którą próg OSS przesunął na kraj konsumenta, bez potwierdzonej korekty. Program nie wie, czy korekta
+    jest zrobiona, więc pozycja znika dopiero po wpisie `oss.korekta_potwierdzona` (`oss potwierdz-korekte --numer N`)."""
+    potwierdzone = oss_sprzedaz.potwierdzone_korekty(conn)
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"oss-korekta:{numer}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Faktura przesunięta progiem OSS wymaga korekty",
+            zdanie=(
+                f"Faktura {numer} była wystawiona krajowo, a dostawa z późniejszą datą przesunęła próg OSS "
+                "na kraj konsumenta. Korektę wystawia się poza programem (art. 22a ust. 2 ustawy o VAT). "
+                "Po jej zrobieniu potwierdź to w programie."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="OSS",
+            cel_nawigacji="OSS",
+            naprawa=f"python -m eliczydlo oss potwierdz-korekte --numer {numer}",
+        )
+        for numer in oss_sprzedaz.przesuniete_z_dziennika(conn)
+        if numer not in potwierdzone
+    )
+
+
 def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """VIOSS-DO za zakończone miesiące od zgłoszenia IOSS, których złożenia nie odnotowano. Deklaracja
     zerowa też się składa (art. 138g ust. 1), więc brak sprzedaży nie zdejmuje pozycji. Bez zgłoszenia
@@ -7489,6 +7515,7 @@ def skrzynka_pracy(
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
+        ("Korekta progu OSS", lambda: _pozycje_korekt_progu(conn)),
         *zrodla_korekt_nabywcy,
         ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),

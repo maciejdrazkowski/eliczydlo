@@ -1053,6 +1053,24 @@ def potwierdz_brak_sprzedazy_ioss(
         )
 
 
+def potwierdz_korekte_progu(conn: sqlite3.Connection, *, numer: str, kontekst: Kontekst) -> None:
+    """Potwierdza, że korektę faktury przesuniętej progiem zrobiono poza programem. Program nie sprawdza korekty:
+    wpis `oss.korekta_potwierdzona` zdejmuje pozycję ze Skrzynki. Numer spoza listy przesuniętych to odmowa bez wpisu."""
+    numer = numer.strip()
+    with operacja(conn, kontekst), transakcja(conn):
+        if numer not in sprzedaz.przesuniete_z_dziennika(conn):
+            raise OssError(
+                f"Faktury {numer} nie ma na liście faktur przesuniętych progiem OSS. Potwierdzić można tylko takie.",
+                kod="oss.nie_przesuniety",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="oss.korekta_potwierdzona",
+            encja="faktura_sprzedazy",
+            dane_po={"numer": numer},
+        )
+
+
 def cofnij_brak_sprzedazy_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, miesiac: int) -> None:
     """Cofa potwierdzenie braku sprzedaży za miesiąc, żeby dało się wpisać sprzedaż z tego miesiąca.
     Działa tylko, dopóki VIOSS-DO za miesiąc nie jest odnotowana; po złożeniu to odmowa, a zmiana wymaga

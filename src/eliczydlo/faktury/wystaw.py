@@ -1261,7 +1261,9 @@ def wystaw(
         )
     probe = replace(probe, metoda_kasowa=metoda_kasowa)
     _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy, zbycie_srodka_trwalego)
-    oss_sprzedaz.sprawdz_sprzedaz(conn, probe, potwierdzono_przesuniecie=potwierdzono_przesuniecie_progu_oss)
+    przesuniete = oss_sprzedaz.sprawdz_sprzedaz(
+        conn, probe, potwierdzono_przesuniecie=potwierdzono_przesuniecie_progu_oss
+    )
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)
     )
@@ -1294,7 +1296,7 @@ def wystaw(
                 conn,
                 operacja="faktura_potwierdzenie_prog_oss",
                 encja="faktura_sprzedazy",
-                dane_po={"faktura_id": szkic.id, "nabywca_nip": nabywca_nip},
+                dane_po={"faktura_id": szkic.id, "nabywca_nip": nabywca_nip, "numery": list(przesuniete)},
             )
 
     dane = replace(zbuduj_dane(szkic.numer), metoda_kasowa=metoda_kasowa)
