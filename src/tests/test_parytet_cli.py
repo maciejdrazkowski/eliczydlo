@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kontrahenci", "faktura_do_zaplaty"): (
+        "pozycja jednej faktury z listy „Do zapłaty”, którą okno i strona biorą przy wyborze faktury: tylko odczyt; "
+        "CLI pokazuje całą listę przez `kontrahenci do-zaplaty`"
+    ),
     ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
         "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
     ),
@@ -432,6 +436,9 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.uslugi.rozliczenie", "podsumowanie_zamkniecia"): (
         "podsumowanie przed domknięciem; CLI daje `rozliczenie status`"
+    ),
+    ("eliczydlo.uslugi.rozliczenie", "artefakty_miesiaca"): (
+        "lista artefaktów kroku 7 do pobrania z okna; tylko odczyt, bez zapisu pliku w tej funkcji"
     ),
     ("eliczydlo.uslugi.rozliczenie", "waliduj_gotowosc_roku"): (
         "podgląd gotowości roku; `kpir zamknij-rok` woła tę samą funkcję w "

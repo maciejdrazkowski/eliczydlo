@@ -199,4 +199,4 @@ def podmien_platnosci(monkeypatch: Any, pozycje: tuple[ZobowiazanieDoZaplaty, ..
             powod_blokady="",
         )
 
-    monkeypatch.setattr(rozliczenie, "platnosci_miesiaca", _platnosci)
+    monkeypatch.setattr(rozliczenie, "zobowiazania_miesiaca", _platnosci)

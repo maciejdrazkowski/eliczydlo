@@ -91,9 +91,10 @@ def _zakup(
     vat: str = "4600.00",
     p18a: str | None = "1",
     data: str = "2027-01-04",
+    sciezka_xml: str | None = None,
 ) -> int:
     netto = str(Decimal(brutto) - Decimal(vat))
-    sciezka = _xml(tmp_path, f"{numer}.xml", p18a)
+    sciezka = sciezka_xml or _xml(tmp_path, f"{numer}.xml", p18a)
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -422,15 +423,39 @@ def test_zakup_ponizej_progu_zwyklym_przelewem_nie_daje_pozycji(conn, tmp_path):
     assert skrzynka._pozycje_zaplat_poza_mpp(conn) == ()
 
 
+def _xml_bez_p18a(tmp_path: Path, nazwa: str) -> str:
+    """Czytelny dokument FA(3) bez adnotacji i bez P_18A: plik istnieje i da się go odczytać."""
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE}"><Fa></Fa></Faktura>',
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
 def test_faktura_bez_p18a_nie_daje_pozycji_i_nie_wymaga_odpowiedzi(conn, tmp_path):
-    """Brak pewnego P_18A to brak obowiązku w tym zapisie, a nie obowiązek. Zatwierdzenie przechodzi
-    bez odpowiedzi, a znacznik zostaje pusty."""
-    faktura = _zakup(conn, tmp_path, numer="FZ-6", p18a=None)
+    """Brak pola P_18A w czytelnym XML to brak obowiązku w tym zapisie. Zatwierdzenie przechodzi bez odpowiedzi,
+    a znacznik zostaje pusty."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-6", sciezka_xml=_xml_bez_p18a(tmp_path, "FZ-6.xml"))
     pozycja = _platnosc(conn, data="2027-01-05")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=None)
 
     assert _znacznik(conn, pozycja) is None
     assert skrzynka._pozycje_zaplat_poza_mpp(conn) == ()
+
+
+def test_nieczytelny_xml_ponad_progiem_pyta_o_mpp_i_nie_przypisuje(conn, tmp_path):
+    """Brak pliku XML to nie brak obowiązku. Brutto 24 600,00 zł jest ponad progiem, więc program pyta o MPP
+    z nazwą pliku i odmawia przypisania bez odpowiedzi."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-6", p18a=None)
+    pozycja = _platnosc(conn, data="2027-01-05")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+    assert "FZ-6.xml" in str(blad.value)
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
 
 
 def test_obowiazek_mpp_bez_odpowiedzi_i_bez_vat_w_opisie_odmawia(conn, tmp_path):

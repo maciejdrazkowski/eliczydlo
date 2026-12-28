@@ -241,17 +241,17 @@ def pobierz_artefakt(
     token_operacji: str = Form(""),
 ) -> Response:
     """Plik eksportu z listy artefaktów kroku Ścieżkę podaje adapter
-    (`pobierz_podsumowanie_zamkniecia`), z formularza przychodzi tylko
+    (`pobierz_artefakty_miesiaca`), z formularza przychodzi tylko
     numer pozycji listy."""
     okres = okres_z_napisu(okres or None, "")
     if not okres or not indeks.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły okres albo numer artefaktu.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        pods = polecenia.pobierz_podsumowanie_zamkniecia(
+        artefakty = polecenia.pobierz_artefakty_miesiaca(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("zamknięcie miesiąca: pobranie artefaktu")
         )
         numer = int(indeks)
-        if numer >= len(pods.artefakty) or not pods.artefakty[numer].sciezka:
+        if numer >= len(artefakty) or not artefakty[numer].sciezka:
             raise HTTPException(status_code=404, detail="Nie ma takiego artefaktu.")
-        return odpowiedz_plikiem(Path(pods.artefakty[numer].sciezka), korzenie=dozwolone_korzenie(kon.cfg))
+        return odpowiedz_plikiem(Path(artefakty[numer].sciezka), korzenie=dozwolone_korzenie(kon.cfg))

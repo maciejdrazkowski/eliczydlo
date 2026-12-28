@@ -156,6 +156,7 @@ from eliczydlo.faktury.wystaw import (
     PodsumowaniePonowienia,
     TrybWystawienia,
     WynikPonowienia,
+    polecenie_zamiast_zamknietego_szkicu,
 )
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
@@ -2006,21 +2007,28 @@ def wznow_plan_faktury(
             "do `czeka`; wystawienie weźmie ten sam numer.",
         )
     if status == "odrzucona":
-        zamknieto_szkic = ksef_rozstrzygnij.szkic_zamkniety_po_probie(conn, faktura_id)
+        zamknieto_szkic = ksef_rozstrzygnij.zamknieto_szkic(conn, faktura_id)
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
         if zamknieto_szkic:
             # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
             # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
             # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
+            po_probie = ksef_proba.ma_probe(conn, faktura_id)
+            if po_probie:
+                poczatek = (
+                    f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`)."
+                )
+            else:
+                poczatek = f"Szkic {numer} zamknięto bez wysyłki do KSeF (`faktury zamknij-szkic`)."
+            zastepstwo = polecenie_zamiast_zamknietego_szkicu(conn, faktura_id, po_probie=po_probie)
             return WynikWznowienia(
                 plan_id,
                 "odrzucona",
                 faktura_id,
                 numer,
-                f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`). "
+                f"{poczatek} "
                 f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
-                f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
-                f"{numer}` z danymi zastępczej, z nowym numerem.",
+                f"faktury. {zastepstwo}",
             )
         return WynikWznowienia(
             plan_id,
@@ -2470,9 +2478,11 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
-def fraza_zamkniecia_szkicu(srodowisko: str, numer: str) -> str:
-    """Pisemne potwierdzenie zamknięcia szkicu po próbie: okno, strona i CLI budują ten sam napis. Nazywa
-    środowisko próby, bo dla `prod` to decyzja o produkcyjnym numerze faktury."""
+def fraza_zamkniecia_szkicu(srodowisko: str | None, numer: str) -> str:
+    """Pisemne potwierdzenie zamknięcia szkicu: okno, strona i CLI budują ten sam napis. Nazywa środowisko próby,
+    bo dla `prod` to decyzja o produkcyjnym numerze faktury. Szkic bez próby nie ma środowiska, więc fraza go nie nazywa."""
+    if not srodowisko:
+        return f"ZAMKNIJ SZKIC {numer}"
     return f"ZAMKNIJ SZKIC {srodowisko.upper()} {numer}"
 
 
@@ -3218,6 +3228,18 @@ def pobierz_do_zaplaty(
     return uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
 
 
+def pobierz_faktura_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    data_platnosci: date,
+    kontekst: Kontekst,
+) -> uslugi_kontrahenci.PlatnoscDoZaplaty | None:
+    """Pozycja jednej faktury z listy „Do zapłaty”: ta sama funkcja co `do_zaplaty`, ale bez budowania całej listy."""
+    return uslugi_kontrahenci.faktura_do_zaplaty(conn, faktura_zakupu_id, data_platnosci)
+
+
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
@@ -3282,6 +3304,30 @@ def zapisz_zawiadomienie_zaw_nr(
     )
 
 
+def pobierz_zawiadomienia_zaw_nr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-lista` w wierszu poleceń."""
+    return uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+
+
+def usun_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zawiadomienie_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-usun` w wierszu poleceń. Powód jest obowiązkowy."""
+    uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+        conn,
+        zawiadomienie_id=zawiadomienie_id,
+        powod=powod,
+        kontekst=kontekst,
+    )
+
+
 def zapisz_zaplate_bez_rachunku(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3310,10 +3356,11 @@ def cofnij_zaplate_bez_rachunku(
     powod: str,
     *,
     kontekst: Kontekst,
-) -> Decimal:
+) -> uslugi_kontrahenci.CofnietaZaplata:
     """Cofa zapłatę gotówką `wpis_id` tej faktury, pokazaną użytkownikowi; usługa odmawia, gdy nie jest to ostatni wpis
     faktury. Powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
     return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura_zakupu_id,
         wpis_id=wpis_id,
@@ -6989,12 +7036,12 @@ def rozdziel_zaplate_zakupu(
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
-    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
-    (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_zaplate_zakupu(
+    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`: zwraca pliki eksportu i ostrzeżenia."""
+    return uslugi_bank.rozdziel_zaplate_zakupu(
+        cfg,
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
@@ -7006,10 +7053,10 @@ def rozdziel_zaplate_zakupu(
 
 def cofnij_rozdzial_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> WynikRozstrzygniecia:
     """Cofnięcie rozdziału wydatku na faktury zakupu (`bank cofnij-rozdzial-zakupu`, okno i strona). Cienki wrapper
-    na `uslugi.bank.cofnij_rozdzial_zakupu`; `cfg` nieużywane, jak wyżej."""
-    uslugi_bank.cofnij_rozdzial_zakupu(conn, pozycja_id, kontekst=kontekst)
+    na `uslugi.bank.cofnij_rozdzial_zakupu`."""
+    return uslugi_bank.cofnij_rozdzial_zakupu(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def oznacz_bez_dopasowania(
@@ -7041,9 +7088,9 @@ def cofnij_brak_dopasowania(
 
 def cofnij_przypisanie(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> list[Path]:
+) -> WynikRozstrzygniecia:
     """Cofnięcie przypisania pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona). Cienki wrapper
-    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki wyciągów zregenerowane po cofnięciu."""
+    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki eksportu po cofnięciu i ostrzeżenia, gdy plik się nie zapisał."""
     return uslugi_bank.cofnij_przypisanie(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
@@ -7055,11 +7102,11 @@ def rozdziel_wplate(
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
-    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
-    (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_wplate(
+    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`."""
+    return uslugi_bank.rozdziel_wplate(
+        cfg,
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
@@ -7227,11 +7274,7 @@ def importuj_mt940_z_bajtow(
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
     zostaje wyciąg, którego nie ma w bazie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
-    try:
-        return importuj_mt940_wyciagu(cfg, conn, sciezka, kontekst=kontekst)
-    except BaseException:
-        sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst, kopia=True)
 
 
 def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
@@ -7288,11 +7331,9 @@ def importuj_csv_wyciagu_z_bajtow(
     odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
     Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
-    try:
-        return importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
-    except BaseException:
-        sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny, kopia=True
+    )
 
 
 def ustaw_walute_rachunku(
@@ -10190,6 +10231,14 @@ def pobierz_podsumowanie_zamkniecia(
     return uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, okres)
 
 
+def pobierz_artefakty_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_rozliczenie.Artefakt, ...]:
+    """Czysty odczyt — pliki, które proces miesiąca zostawia, dla pobrania z listy artefaktów. Bez reszty
+    podsumowania, żeby pobranie nie liczyło kroków, których nie potrzebuje."""
+    return uslugi_rozliczenie.artefakty_miesiaca(cfg, conn, okres)
+
+
 # ---: Podatki > Rozliczenie roczne -----------------
 
 
@@ -12370,15 +12419,29 @@ def usun_okres_obrotowy(
 
 
 def zamknij_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    data_zatwierdzenia: date | None,
+    kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`.
     NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
-    Wynik niesie pieczęć, żeby ekran mógł ją pokazać.
+    Wynik niesie pieczęć, żeby ekran mogł ją pokazać. `data_zatwierdzenia` to dzień zatwierdzenia
+    sprawozdania, wymagany przed każdą bramką.
 
     Bramkę i pieczęć składa `uslugi.rozliczenie.zamknij_okres_obrotowy`, więc odmowa jest ta sama
     z każdego klienta. Ten adapter tylko przekazuje wynik dalej."""
-    return uslugi_rozliczenie.zamknij_okres_obrotowy(cfg, conn, okres_id, kontekst=kontekst)
+    return uslugi_rozliczenie.zamknij_okres_obrotowy(
+        cfg,
+        conn,
+        okres_id,
+        data_zatwierdzenia=data_zatwierdzenia,
+        kontekst=kontekst,
+        bez_zatwierdzenia=bez_zatwierdzenia,
+    )
 
 
 def wycen_zobowiazania_walutowe(
@@ -13920,9 +13983,9 @@ def zapisz_call_off(
     adres_magazynu: str,
     opis: str,
     ilosc: str,
-) -> int:
+) -> tuple[int, str | None]:
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
-    i strona."""
+    i strona. Zwraca (id wysyłki, zdanie o korekcie VAT-UE albo None)."""
     return uslugi_rejestr_vat.zapisz_call_off(
         cfg,
         conn,
@@ -13963,9 +14026,9 @@ def powrot_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> int:
+) -> tuple[int, str | None]:
     """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
-    i strona. Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    i strona. Zwraca (numer zdarzenia, po którym idzie anulowanie, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
@@ -13981,9 +14044,9 @@ def ustanie_call_off(
     powod: str,
     wartosc: str = "",
     nr_vat_wlasny: str = "",
-) -> tuple[int, str]:
+) -> tuple[int, str, str | None]:
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
-    `rejestr-vat call-off ustanie`."""
+    `rejestr-vat call-off ustanie`. Zwraca (id przemieszczenia, numer WEW, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.ustanie_call_off(
         cfg,
         conn,
@@ -14030,9 +14093,10 @@ def wycofaj_dostawe_art17(
     faktura_zakupu_id: int,
     data_storna: str,
     powod: str,
+    potwierdzam_inny_rok: bool = False,
 ) -> str:
     """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
-    okno i strona."""
+    okno i strona. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
     return uslugi_rejestr_vat.wycofaj_dostawe_art17(
         cfg,
         conn,
@@ -14040,6 +14104,7 @@ def wycofaj_dostawe_art17(
         faktura_zakupu_id=faktura_zakupu_id,
         data_storna=data_storna,
         powod=powod,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
 
@@ -14114,9 +14179,9 @@ def rozlicz_call_off(
     call_off_id: int,
     na_dzien: str,
     nr_vat_wlasny: str = "",
-) -> tuple[int, str]:
+) -> tuple[int, str, str | None]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
-    funkcja co `rejestr-vat call-off rozlicz` i strona."""
+    funkcja co `rejestr-vat call-off rozlicz` i strona. Zwraca (id przemieszczenia, numer WEW, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
         conn,

@@ -11,7 +11,7 @@ usunięcie raportu mającego storno) i to, że oryginał zostaje w rejestrze.
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,6 +20,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.ksiegi import osoba
 from eliczydlo.rejestr_vat import raport_kasy
@@ -66,6 +67,13 @@ def _zapisz(cfg, conn, **kwargs):
         "stawka": "23",
     }
     return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
+
+
+@pytest.fixture
+def zegar_po_raportach(monkeypatch):
+    """Raport z 3.01.2027 r. jest z przyszłości względem zegara maszyny, a test opisuje rok po nim. Zegar programu
+    stoi w 2027 r. po tej dacie, żeby odmowa daty z przyszłości nie zmieniała tego, co test sprawdza."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 2, 1, 10, 0).astimezone())
 
 
 def _liczba(conn, sql: str, *parametry: object) -> int:
@@ -189,6 +197,7 @@ def test_po_stornie_w_zamknietym_miesiacu_przechodzi_tylko_poprawny_raport_z_teg
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 3
 
 
+@pytest.mark.usefixtures("zegar_po_raportach")
 def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku(spolka) -> None:
     """Storno z 2027 r. raportu z 2026 r. wpisuje się w okresie 2026-12, więc zmniejsza sprzedaż konsumentów 2026 r.
     (próg kas), a nie 2027 r. Ręcznie: 1230,00 zł brutto (1000,00 zł netto) z 2026-12-10 i 1230,00 zł brutto z 2027-01-03;
