@@ -1202,7 +1202,7 @@ def test_tekst_jednolity_z_nowelizacjami_po_nim_idzie_do_recznego_sprawdzenia(re
 
 
 def test_akt_z_tysiacem_jednostek_daje_jeden_zbiorczy_wiersz(
-    rejestr_22p: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    rejestr_22p: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Nowelizacja aktu z 1000 jednostkami w rejestrze: jeden wiersz z liczbą, 20 pierwszymi nazwami i resztą,
     a nie tysiąc wierszy. Jednostki podstawia test, żeby nie zależeć od rejestru ani kart w repozytorium."""
@@ -1218,11 +1218,34 @@ def test_akt_z_tysiacem_jednostek_daje_jeden_zbiorczy_wiersz(
     nazwa = sprawdz_przepisy.AKTY_BAZOWE[ELI_PIT].nazwa
     wiersz = (
         f"- 1000 jednostek w {nazwa} (`{ELI_PIT}`): do ręcznego sprawdzenia, odnośnik nie podaje tekstu jednolitego. "
-        f"Jednostki: {', '.join(jednostki[:20])} i jeszcze 980"
+        f"Jednostki: {', '.join(jednostki[:20])} i jeszcze 980, pełna lista w logu biegu"
     )
     assert wiersz in tresc.splitlines()
     assert tresc.count("jednostek w ") == 1
     assert len(tresc) < 60_000
+    assert ", ".join(jednostki) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("ile", "rzeczownik"),
+    [(1, "jednostka"), (2, "jednostki"), (5, "jednostek"), (22, "jednostki")],
+)
+def test_liczba_jednostek_w_wierszu_zbiorczym_jest_odmieniona(
+    ile: int, rzeczownik: str, rejestr_22p: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Wiersz zbiorczy odmienia rzeczownik według liczby: „1 jednostka”, „2 jednostki”, „5 jednostek”, „22 jednostki”."""
+    jednostki = [f"art. {n}" for n in range(1, ile + 1)]
+    monkeypatch.setattr(sprawdz_przepisy, "pary_jednostek", lambda eli: jednostki if eli == ELI_PIT else [])
+    monkeypatch.setattr(sprawdz_przepisy, "KATALOG_KART", tmp_path)
+    pozycja = _pozycja_zmiany("DU/2026/1371", {"Akty zmienione": [{"id": ELI_PIT, "date": "2026-12-01"}]})
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "")
+
+    tresc = raport.zmiany[0].tresc
+    nazwa = sprawdz_przepisy.AKTY_BAZOWE[ELI_PIT].nazwa
+    assert f"- {ile} {rzeczownik} w {nazwa} (`{ELI_PIT}`): do ręcznego sprawdzenia" in tresc
+    assert ("i jeszcze" in tresc) is (ile > 20)
 
 
 def test_zmiana_brzmienia_w_tekscie_jednolitym_daje_zgloszenie(rejestr_22p: None) -> None:
@@ -1350,12 +1373,16 @@ def _sha_tekstu(brzmienie: str) -> str:
 
 
 def _zapis_skrotow_w_tmp(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stary: dict[str, sprawdz_przepisy.SkrotJednostki]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stary: dict[str, sprawdz_przepisy.SkrotJednostki] | None
 ) -> tuple[Path, Path]:
-    """Jeden akt z dwiema jednostkami, tekst podstawiony bez sieci; zwraca pliki skrótów i brzmień."""
+    """Jeden akt z dwiema jednostkami, tekst podstawiony bez sieci; zwraca pliki skrótów i brzmień.
+
+    `stary=None` zostawia brak pliku skrótów.
+    """
     plik_skrotow = tmp_path / "przepisy_skroty.json"
     plik_brzmien = tmp_path / "brzmienia.json"
-    sprawdz_przepisy.zapisz_skroty(stary, plik_skrotow)
+    if stary is not None:
+        sprawdz_przepisy.zapisz_skroty(stary, plik_skrotow)
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_SKROTOW", plik_skrotow)
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_BRZMIEN", plik_brzmien)
     monkeypatch.setattr(sprawdz_przepisy, "KATALOG_KART", tmp_path)
@@ -1412,6 +1439,41 @@ def test_zapisz_skroty_nieznany_klucz_to_blad_i_nic_sie_nie_zapisuje(tmp_path: P
 
     assert plik_skrotow.read_bytes() == przed
     assert not plik_brzmien.exists()
+
+
+@pytest.mark.parametrize("dodatkowe", [[], [KLUCZ_ZAPIS_1]], ids=["bez_klucza", "z_kluczem"])
+def test_zapisz_skroty_zepsuty_plik_zostaje_bajt_w_bajt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dodatkowe: list[str]
+) -> None:
+    """Plik skrótów, którego nie da się wczytać, nie jest nadpisywany ani bez klucza, ani z kluczem: kod 1 i te same bajty.
+
+    Brzmienia odczytane w biegu idą do brzmienia.json, więc karty nadal widzą bieżące skróty.
+    """
+    plik_skrotow, plik_brzmien = _zapis_skrotow_w_tmp(tmp_path, monkeypatch, None)
+    plik_skrotow.write_text("{to nie jest json", encoding="utf-8", newline="\n")
+    przed = plik_skrotow.read_bytes()
+
+    assert sprawdz_przepisy.main(["--zapisz-skroty", *dodatkowe]) == 1
+
+    assert plik_skrotow.read_bytes() == przed
+    assert "plik skrótów nietknięty" in capsys.readouterr().out
+    assert json.loads(plik_brzmien.read_text(encoding="utf-8")) == {
+        KLUCZ_ZAPIS_1: _sha_tekstu("1. Pierwszy ustęp.")[:12],
+        KLUCZ_ZAPIS_2: _sha_tekstu("2. Drugi ustęp.")[:12],
+    }
+
+
+def test_zapisz_skroty_bez_pliku_to_pierwszy_zapis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Brak pliku skrótów to nie błąd: pierwszy `--zapisz-skroty` tworzy go z obu jednostek i kończy się zielono."""
+    plik_skrotow, _plik_brzmien = _zapis_skrotow_w_tmp(tmp_path, monkeypatch, None)
+    assert not plik_skrotow.exists()
+
+    assert sprawdz_przepisy.main(["--zapisz-skroty"]) == 0
+
+    assert sprawdz_przepisy.wczytaj_skroty(plik_skrotow) == {
+        KLUCZ_ZAPIS_1: sprawdz_przepisy.SkrotJednostki("DU/2026/77", (), _sha_tekstu("1. Pierwszy ustęp.")),
+        KLUCZ_ZAPIS_2: sprawdz_przepisy.SkrotJednostki("DU/2026/77", (), _sha_tekstu("2. Drugi ustęp.")),
+    }
 
 
 def test_skroty_w_pliku_dotycza_tylko_jednostek_z_rejestru() -> None:
