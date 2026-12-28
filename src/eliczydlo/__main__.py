@@ -8042,7 +8042,7 @@ def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
     for pozycja in pozycje:
         print(f"{pozycja.lp}. {pozycja.nazwa} — {pozycja.cena_nabycia} zł")
         print(
-            f"    nabyto {pozycja.data_nabycia}, przyjęto {pozycja.data_przyjecia}, "
+            f"    id {pozycja.id}, nabyto {pozycja.data_nabycia}, przyjęto {pozycja.data_przyjecia}, "
             f"dowód zakupu {pozycja.numer_dowodu_zakupu}"
         )
         if pozycja.data_likwidacji:
