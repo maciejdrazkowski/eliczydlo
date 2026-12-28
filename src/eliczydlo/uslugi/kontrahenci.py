@@ -2309,6 +2309,11 @@ def _stan_zaplat(conn: sqlite3.Connection, data_platnosci: date) -> _StanZaplat:
             "UNION SELECT faktura_zakupu_id FROM vat_kasowy_zaplata_zakup"
         ).fetchall()
     )
+    # Rozliczenie rozrachunku z pozycji bez przypisania do tej faktury też jest zapłatą, w złotych.
+    rozliczone: dict[int, Decimal] = {}
+    for porcja in _po_porcjach([f.faktura_zakupu_id for f in kandydaci if f.waluta == "PLN"]):
+        rozliczone.update(bank_rozrachunki.rozliczone_spoza_przydzialow_zbiorczo(conn, "faktura_zakupu", porcja))
+    z_zaplata = z_zaplata | frozenset(i for i, kwota in rozliczone.items() if kwota != 0)
     sprawdzone = {
         int(w[0]): date.fromisoformat(w[1])
         for w in conn.execute(
