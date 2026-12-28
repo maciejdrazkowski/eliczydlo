@@ -7314,7 +7314,9 @@ def _wpisy_kpir_listy(
     Wynagrodzenie pracownika ma koszt w miesiącu należności, pod warunkiem wypłaty
     w terminie (art. 22 ust. 6ba u.p.d.o.f.; KP art. 85 § 2). Wypłata po terminie nie jest
     kosztem miesiąca należności (art. 23 ust. 1 pkt 55), więc koszt wchodzi w miesiącu wypłaty.
-    Zlecenie i członek zarządu mają koszt w dniu dowodu (art. 22 ust. 6b)."""
+    Zlecenie i członek zarządu mają koszt w dniu dowodu (art. 22 ust. 6b). Gdy wypłata
+    przypada w późniejszym miesiącu niż dowód, koszt wchodzi dopiero w miesiącu wypłaty
+    (art. 23 ust. 1 pkt 55), bo wcześniej nie jest poniesiony."""
     pracownicy: list[PozycjaListy] = []
     zlecenia: list[PozycjaListy] = []
     for pozycja in pozycje:
@@ -7340,7 +7342,10 @@ def _wpisy_kpir_listy(
 
     wpis_zlecen: _WpisKpir | None = None
     if zlecenia:
-        wpis_zlecen = _WpisKpir(dzien=_dowod_zlecenia(lista, zlecenia), pozycje=zlecenia)
+        dzien = _dowod_zlecenia(lista, zlecenia)
+        if (lista.data_wyplaty.year, lista.data_wyplaty.month) > (dzien.year, dzien.month):
+            dzien = lista.data_wyplaty
+        wpis_zlecen = _WpisKpir(dzien=dzien, pozycje=zlecenia)
     return wpis_pracownikow, wpis_zlecen
 
 
