@@ -1788,3 +1788,32 @@ def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn
     assert len(wynik.numery_bledy) == 1
     assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
     assert "certyfikat" in wynik.numery_bledy[0]
+
+
+@pytest.mark.parametrize("pozycja", [
+    {"ksefNumber": _NR_Z_SESJI},
+    {"ksefNumber": _NR_Z_SESJI, "invoiceHash": "SKROT-OBCEJ-FAKTURY"},
+], ids=["bez_invoiceHash", "obcy_invoiceHash"])
+def test_pozycja_bez_dopasowanego_skrotu_zostawia_fakture_z_droga_dalej(cfg, conn, monkeypatch, kontekst, pozycja):
+    """Pozycja sesji bez skrótu albo z obcym skrótem nie potwierdza numeru naszej faktury. Program nie wpisuje numeru
+    i nie zgaduje go z listy. Faktura zostaje `wyslana` bez numeru, a komunikat mówi, co zrobić dalej: ponowić
+    pobranie, a gdy KSeF nadal nie zwraca skrótu, rozstrzygnąć próbę wysyłki ręcznie. Przed poprawką komunikat
+    nie mówił, co dalej."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    with _klient_sesji([pozycja]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == []
+    assert len(wynik.numery_bledy) == 1
+    komunikat = wynik.numery_bledy[0]
+    assert komunikat.startswith("FV/2026/1: ")
+    assert "Numer nie został wpisany" in komunikat
+    assert "ksef pull" in komunikat
+    assert "ksef rozstrzygnij-recznie" in komunikat
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)

@@ -23,3 +23,17 @@ def atrapa_wysylki(atrapa: Callable[..., Any], *, session_ref: str = DOMYSLNA_SE
         return atrapa(*args, **kwargs)
 
     return wyslij
+
+
+def odpowiedz_listy_sesji(sesja: str, numer_ksef: str, skrot_wyslanej: str | None) -> dict[str, Any]:
+    """Odpowiedź `GET /sessions/{ref}/invoices` z jedną pozycją: numer KSeF i skrót wysłanej faktury (`invoiceHash`).
+
+    Skrót pochodzi z POST-u tej faktury (`skrot_wyslanej`), a nie ze stałej, bo program dopasowuje numer po skrócie XML.
+    `None` oznacza pozycję bez skrótu, czyli odpowiedź, której program nie może dopasować i nie zgaduje.
+    `sesja` zostaje w sygnaturze dla czytelności wywołań i sprawdzenia, że atrapa odpowiada na właściwą sesję."""
+    if not sesja:
+        raise ValueError("odpowiedz_listy_sesji wymaga numeru sesji")
+    pozycja: dict[str, Any] = {"ksefNumber": numer_ksef}
+    if skrot_wyslanej is not None:
+        pozycja["invoiceHash"] = skrot_wyslanej
+    return {"invoices": [pozycja], "hasMore": False}
