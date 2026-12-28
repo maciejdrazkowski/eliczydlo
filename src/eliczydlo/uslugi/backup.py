@@ -571,6 +571,11 @@ def usuniete_przez_retencje(conn: sqlite3.Connection, command_id: str) -> list[s
     return [str(nazwa) for nazwa in json.loads(wiersz[0]).get("usuniete", [])]
 
 
+#: Domyślny limit SQLite to 100 usterek. Przy większej liczbie lista była po cichu ucięta, więc limit jest wyższy,
+#: a pełny limit jest wprost sygnalizowany w wyniku.
+_LIMIT_USTEREK = 1000
+
+
 def sprawdz_integralnosc(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> str:
@@ -579,7 +584,14 @@ def sprawdz_integralnosc(
     to lista znalezionych uszkodzeń (SQLite), po wierszu."""
     _ = cfg  # sygnatura jak w pozostałych akcjach ekranu; integrity_check czyta `conn`
     with operacja(conn, kontekst):
-        wynik = "\n".join(str(w[0]) for w in conn.execute("PRAGMA integrity_check").fetchall())
+        try:
+            usterki = [str(w[0]) for w in conn.execute(f"PRAGMA integrity_check({_LIMIT_USTEREK})").fetchall()]
+        except sqlite3.DatabaseError as blad:
+            # SQLite potrafi nie zwrócić listy, tylko rzucić błąd (np. uszkodzony schemat). To też usterka.
+            usterki = [str(blad)]
+        if len(usterki) >= _LIMIT_USTEREK:
+            usterki.append(f"Lista usterek jest ucięta na {_LIMIT_USTEREK} wierszach: są kolejne usterki.")
+        wynik = "\n".join(usterki)
         with transakcja(conn):
             # `wynik` w dzienniku to `ok` albo `blad`; tekst PRAGMA idzie osobnym polem, żeby było widać, co wykazało.
             dziennik.zapisz(
