@@ -72,9 +72,22 @@ def _kontekst() -> Kontekst:
     return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: raport kasy")
 
 
+#: JDG z firmą czynną VAT: tylko taki podmiot zapisuje RO ze stawką zw (`_wymagaj_czynnego_vat_raportu`).
+_CFG_JDG_CZYNNY = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "czynny"}},
+)
+#: JDG bez ustalonego statusu VAT (pusty napis w configu): zw to odmowa, a nie domysł.
+_CFG_JDG_BEZ_STATUSU = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": ""}},
+)
+
+
 def _zapisz(conn, **kwargs):
+    cfg = kwargs.pop("cfg", _CFG_JDG)
     domyslne = {"kontekst": _kontekst(), "data_raportu": _DATA, "brutto": "1230,00", "stawka": "23"}
-    return uslugi_rejestr_vat.zapisz_raport_kasy(_CFG_JDG, conn, **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
 
 
 def test_raport_1230_zl_brutto_23_procent_daje_netto_1000_i_vat_230():
@@ -435,7 +448,7 @@ def repo(tmp_path: Path) -> Path:
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\nstatus_vat = \"czynny\"\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
@@ -535,7 +548,7 @@ def test_inna_kwota_tego_samego_dnia_to_druga_kasa_z_kolejnym_numerem(conn):
     ],
 )
 def test_zw_i_zero_procent_trafiaja_do_k10_i_k13_bez_podatku(conn, stawka, brutto, k_10, k_13):
-    wynik = _zapisz(conn, brutto=brutto, stawka=stawka)
+    wynik = _zapisz(conn, brutto=brutto, stawka=stawka, cfg=_CFG_JDG_CZYNNY)
 
     kwota = k_10 or k_13
     assert (wynik.netto, wynik.podatek) == (Decimal(kwota), Decimal("0"))
@@ -560,7 +573,7 @@ def test_pusta_stawka_w_zapisie_wymienia_pelna_liste(conn):
 def test_raport_zw_i_23_procent_wchodza_do_jpk_w_k10_i_k19_k20(conn):
     # RO zw 1000,00 zł brutto (netto 1000,00) i RO 23 % 1230,00 zł brutto (netto 1000,00, VAT 230,00).
     # Ręcznie: K_10 = 1000,00, K_19 = 1000,00, K_20 = 230,00, K_13 = 0.
-    _zapisz(conn, brutto="1000,00", stawka="zw")
+    _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
     _zapisz(conn, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
 
     okres = dane.zbierz(conn, _OKRES)
@@ -574,7 +587,7 @@ def test_raport_zw_i_23_procent_wchodza_do_jpk_w_k10_i_k19_k20(conn):
 def test_raport_zw_liczy_sie_do_obrotu_bez_prawa_do_odliczenia(conn):
     # Rok 2026: zw 1000,00 zł brutto (netto 1000,00) i 23 % 1230,00 zł brutto (netto 1000,00). Z prawem 1000,00,
     # ogółem 2000,00: proporcja roku 2027 liczy się z tego obrotu, więc 50 %, a zwolniona nie idzie do obrotu z prawem.
-    _zapisz(conn, brutto="1000,00", stawka="zw")
+    _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
     _zapisz(conn, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
 
     proporcja = korekty_vat.proporcja_roku(conn, 2027)
@@ -583,7 +596,7 @@ def test_raport_zw_liczy_sie_do_obrotu_bez_prawa_do_odliczenia(conn):
 
 
 def test_storno_raportu_zw_odwraca_k10(conn):
-    wynik = _zapisz(conn, brutto="1000,00", stawka="zw")
+    wynik = _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
 
     uslugi_rejestr_vat.storno_raportu_kasy(
         _CFG_JDG, conn, kontekst=_kontekst(), dowod=wynik.dowod, data_storna="2026-12-11"
@@ -619,6 +632,67 @@ def test_cli_raport_kasy_zw_zapisuje_k10(repo, capsys):
     finally:
         conn.close()
     assert tuple(wiersz) == ("RO/2026/0001", "1000.00", None)
+
+
+def test_zw_z_firmy_niezarejestrowanej_to_odmowa_z_droga_przez_fakture(conn):
+    """Stawka zw wymaga statusu czynnego VAT na dzień raportu. Licznik limitu z art. 113 nie czyta raportów kasy,
+    więc zwolniony nie zapisuje tu sprzedaży zwolnionej. Odmowa mówi, którą drogą ją wpisać (faktura zwolniony_113)."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, brutto="1000,00", stawka="zw")
+
+    assert "wymaga statusu czynnego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in str(blad.value)
+    assert "Licznik limitu zwolnienia z art. 113 nie liczy raportów kasy" in str(blad.value)
+    assert "zwolniony_113" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
+
+
+def test_zw_bez_ustalonego_statusu_vat_to_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError, match="a firma ma status nieustalony"):
+        _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_BEZ_STATUSU)
+
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
+
+
+def test_stawka_23_nie_wymaga_statusu_czynnego(conn):
+    """Stawki 23, 8 i 5 % zostają jak były: status VAT ich nie ogranicza, odmowa dotyczy tylko zw."""
+    wynik = _zapisz(conn)
+
+    assert wynik.dowod == "RO/2026/0001"
+
+
+def test_powtorka_raportu_zw_nazywa_stawke_bez_znaku_procent(conn):
+    _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+
+    assert "na stawkę zw z kwotą 1000.00 zł" in str(blad.value)
+    assert "zw %" not in str(blad.value)
+
+
+def test_cli_raport_kasy_0_procent_zapisuje_k13(repo, capsys):
+    kod = main(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "rejestr-vat",
+            "raport-kasy",
+            "--data",
+            _DATA,
+            "--brutto",
+            "500,00",
+            "--stawka",
+            "0",
+        ]
+    )
+
+    assert kod == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = conn.execute("SELECT dowod_sprzedazy, k_13, k_19 FROM rejestr_vat_raport_kasy").fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == ("RO/2026/0001", "500.00", None)
 
 
 def _baza_przed_0494(tmp_path):
