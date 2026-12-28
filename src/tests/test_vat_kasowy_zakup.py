@@ -25,7 +25,6 @@ from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwa
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.core import zegar
 from eliczydlo.jpk import v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
@@ -34,6 +33,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
@@ -129,7 +129,7 @@ def test_reczna_zaplata_zakupu_przechodzi_gdy_pozycja_wyciagu_ma_rozstrzygnieta_
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
 
 
-def test_zaplata_zakupu_z_przyszlosci_odmawia_przed_zapisem(conn, cfg):
+def test_zaplata_zakupu_z_przyszlosci_odmawia_przed_zapisem(conn, cfg, monkeypatch):
     """Zakup kasowy z `_zakup_kasowy` (brutto 12 300 zł). Zapłata z 01.01.2072 jest w przyszłości: odmowa
     `rejestr_vat.data_zaplaty_przyszla` przed jakimkolwiek zapisem, więc wiersz zapłaty nie powstaje. Przed poprawką
     zapis przechodził."""
@@ -145,12 +145,14 @@ def test_zaplata_zakupu_z_przyszlosci_odmawia_przed_zapisem(conn, cfg):
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
 
 
-def test_zaplata_sprzedazy_z_przyszlosci_odmawia_przed_zapisem(conn, cfg):
-    """Zapłata sprzedaży na metodzie kasowej jutro (dzień z zegara programu). Odmowa `rejestr_vat.data_zaplaty_przyszla`
+def test_zaplata_sprzedazy_z_przyszlosci_odmawia_przed_zapisem(conn, cfg, monkeypatch):
+    """Zapłata sprzedaży na metodzie kasowej jutro (dzień bramki zamrożony na 31.12.2027). Odmowa `rejestr_vat.data_zaplaty_przyszla`
     idzie przed sprawdzeniem metody kasowej, więc wiersz zapłaty nie powstaje. Faktura jest zwykła, bez wiersza kasowego:
     przed poprawką program odmawiał innym kodem (`podatki.vat_kasowy_nie_kasowa`), a zapłaty nie zapisywał."""
     faktura_id = _dodaj_fakture_sprzedazy(conn)
-    jutro = zegar.teraz().date() + timedelta(days=1)
+    dzis = date(2027, 12, 31)
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: dzis)
+    jutro = dzis + timedelta(days=1)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_vat_kasowy.zaplac_fakture(

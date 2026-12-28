@@ -33,12 +33,18 @@ class Wybor(NamedTuple):
     udzial: Decimal | None
 
 
+def dzisiaj() -> date:
+    """Dzień dla bramki daty zapłaty: dzień z `core.zegar`. Testy zamrażają tę funkcję, a nie cały zegar programu,
+    bo reszta testów zapłat i zapisów liczy daty względem tego samego zegara."""
+    return zegar.teraz().date()
+
+
 def data_zaplaty_nie_z_przyszlosci(dzien: date | None) -> date | None:
     """Data zapłaty nie może być późniejsza niż dziś (dzień z `core.zegar`), ani przy zakupie, ani przy sprzedaży na
     metodzie kasowej. Planowany termin to nie zapłata, więc odmowa: inaczej metoda kasowa odliczyłaby VAT przed zapłatą
     albo zapisała wpływ, którego jeszcze nie ma. WNT, import towarów, import usług, art. 17 i zapłaty z `uslugi.vat_kasowy`
     odmawiają tym samym kodem i tym samym zdaniem, przed zapisem."""
-    if dzien is not None and dzien > zegar.teraz().date():
+    if dzien is not None and dzien > dzisiaj():
         raise NieprawidloweDaneError(
             f"Data zapłaty {dzien.isoformat()} jest późniejsza niż dziś. Podaj dzień, w którym zapłacono, a gdy zapłaty "
             "jeszcze nie ma, zostaw pole puste. Nic nie zapisano.",
