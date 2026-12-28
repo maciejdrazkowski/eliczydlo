@@ -610,6 +610,7 @@ _MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
 #: Id poleceń wysyłanych do `WatekBazy` — routing wyniku w
 #: `_wynik_gotowy`/`_blad`.
 _POL_PULPIT = "pulpit"
+_POL_PULPIT_KOPIA = "pulpit_kopia"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
 _POL_PRZYCHOD = "przychod_ksiega"
@@ -1078,6 +1079,7 @@ class OknoGlowne(QMainWindow):
             self._zegar_kopii.start(60_000)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
+        router.zarejestruj(_POL_PULPIT_KOPIA, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_PRZYCHOD, self._blad)
@@ -1492,14 +1494,16 @@ class OknoGlowne(QMainWindow):
 
     # --- routing wyników ---
 
-    def _chwila_danych_pulpitu(self) -> datetime | None:
-        """Chwila, na którą datuje się dane Pulpitu. `None` znaczy „teraz”: lokalna baza
-        czyta na bieżąco. Okno zdalne czyta Pulpit z kopii ksiąg, więc dane są z chwili
-        pobrania kopii."""
+    def _chwila_danych_pulpitu(self, z_kopii: bool) -> datetime | None:
+        """Chwila, którą stopka podaje jako datę danych Pulpitu. `None` znaczy brak daty: lokalna baza
+        czyta na bieżąco. Odczyt serwera datuje się chwilą odczytu, a odczyt z kopii (bez połączenia)
+        chwilą pobrania kopii."""
         if not isinstance(self._watek, WatekZdalny):
             return None
+        if not z_kopii:
+            return czas_w_polsce(datetime.now(UTC).isoformat())
         pobrano = self._watek.aktualny_stan_kopii.pobrano
-        assert pobrano is not None, "okno zdalne ma kopię z datą, zanim odczyta Pulpit"
+        assert pobrano is not None, "okno zdalne ma kopię z datą, zanim odczyta Pulpit z kopii"
         return czas_w_polsce(pobrano.isoformat())
 
     def _dopisz_chwile_danych(self) -> None:
@@ -1516,10 +1520,10 @@ class OknoGlowne(QMainWindow):
         # pierwszą instrukcją metody, przed jakimkolwiek `setText`.
         if not self.kontekst_powloki.przyjmij(id_polecenia):
             return
-        if id_polecenia == _POL_PULPIT:
+        if id_polecenia in (_POL_PULPIT, _POL_PULPIT_KOPIA):
             self._ekran_pulpit.pokaz_dane(wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Pulpit zaktualizowany.")
-            self._chwila_pulpitu = self._chwila_danych_pulpitu()
+            self._chwila_pulpitu = self._chwila_danych_pulpitu(z_kopii=id_polecenia == _POL_PULPIT_KOPIA)
             self._dopisz_chwile_danych()
             self._tekst_bledu = ""
             self._odswiez_pas_stanu()
@@ -1625,10 +1629,10 @@ class OknoGlowne(QMainWindow):
             # Bez połączenia pulpit liczy się z kopii laptopa: zaległości VAT bez XML zakupu idą do `nie_sprawdzono`.
             # Bez okna błędu i bez stanu 5, bo brak połączenia to nie awaria odczytu.
             self.kontekst_powloki.wyslij(
-                self._watek, _POL_PULPIT, polecenia.pobierz_dane_pulpitu_z_kopii, int(self._okres[:4])
+                self._watek, _POL_PULPIT_KOPIA, polecenia.pobierz_dane_pulpitu_z_kopii, int(self._okres[:4])
             )
             return
-        if id_polecenia == _POL_PULPIT:
+        if id_polecenia in (_POL_PULPIT, _POL_PULPIT_KOPIA):
             # Stan 5: bez
             # tego wywołania Pulpit zostawał z treścią sprzed błędu (albo
             # pusty, przy pierwszym otwarciu okna) po zamknięciu okna
