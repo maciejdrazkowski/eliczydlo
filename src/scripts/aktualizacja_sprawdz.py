@@ -29,6 +29,7 @@ import _aktualizacja_przeniesienia as przeniesienia
 import _aktualizacja_schemat as schemat
 import _aktualizacja_wspolne as wspolne
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 
 #: Różnica: (tabela, kolumna, wartość przed, wartość po). Kolumna `*` oznacza wiersz w całości.
@@ -378,7 +379,7 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         oczekiwane = [p.stem for p in db.dostepne_migracje() if p.stem not in stare]
         try:
             zastosowane = db.migruj(conn)
-        except sqlite3.Error as exc:
+        except (sqlite3.Error, BazaError) as exc:
             oczekujace = db.oczekujace_migracje(conn)
             stanela = oczekujace[0] if oczekujace else "nieustalona (brak oczekujących wg schema_migrations)"
             print(f"BLAD: migracja przerwana na {stanela}: {exc}")
@@ -430,8 +431,8 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
     try:
         db.migruj(conn_swieza)
         swiezy_schemat: dict[str, Any] | None = schemat.zrzut_schematu(conn_swieza)
-    except sqlite3.Error as exc:
-        bledy.append(f"świeża baza nie migruje się od zera nową wersją: {exc}")
+    except (sqlite3.Error, BazaError) as exc:
+        bledy.append(f"świeża baza nie migruje się od zera nowa wersją: {exc}")
         swiezy_schemat = None
     finally:
         conn_swieza.close()
