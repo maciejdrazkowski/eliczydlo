@@ -1202,7 +1202,7 @@ def usun_roznice(
     conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usuwa wpis ewidencji różnic — wolno, bo to rejestr podatkowy
-    pomocniczy, nie księga. Po zamknięciu okresu odmawia schemat."""
+    pomocniczy, nie księga. Po złożeniu CIT-8 za rok okresu odmawia zdaniem."""
     with operacja(conn, kontekst):
         wiersz = conn.execute(
             "SELECT rozrachunek_id, etap FROM zly_dlug_cit WHERE roznica_id = ?", (roznica_id,)

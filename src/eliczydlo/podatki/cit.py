@@ -713,6 +713,20 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
     Brak wiersza o tym `id` jest błędem, nie cichym powodzeniem —
     inaczej literówka w numerze wyglądałaby jak udane usunięcie."""
     with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres_id FROM roznica_podatkowa WHERE id = ?", (roznica_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise PodatkiError(
+                f"Nie ma korekty dochodu o numerze {roznica_id} — nic nie usunięto.", kod="podatki.roznica_nieznana"
+            )
+        okres = ksiegi_model.okres_po_id(conn, int(wiersz[0]))
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(okres.data_od.year)):
+            raise PodatkiError(
+                f"Za {okres.data_od.year} rok złożono CIT-8, więc korekta {roznica_id} weszła do zeznania. "
+                "Program jej nie usuwa; korektę CIT-8 składa się poza programem. Nic nie usunięto.",
+                kod="podatki.cit_roznica_po_cit8",
+            )
         # Nkup z odwróceniem nie usuwa się: klucz obcy `odwrocenie_nkup.nkup_roznica_id` blokuje
         # DELETE. Odmowa wskazuje korektę odwracającą, którą trzeba usunąć najpierw.
         odwrocenie = conn.execute(

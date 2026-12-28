@@ -12271,7 +12271,7 @@ def usun_roznice_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usunięcie wpisu ewidencji różnic: CLI `cit roznica usun`, okno i strona wołają tę samą
-    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po zamknięciu okresu usługa odmawia."""
+    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po złożeniu CIT-8 za rok okresu usługa odmawia."""
     uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=roznica_id)
 
 
