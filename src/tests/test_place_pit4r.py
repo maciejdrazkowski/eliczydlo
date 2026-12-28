@@ -545,7 +545,8 @@ def test_pit4r_nie_potraca_wynagrodzenia_za_miesiac_zaplaconego_po_terminie(tmp_
     niedziela, więc 21.12.2026). Wpłacono go 18.12.2026 w kwocie 290 zł, czyli w terminie: wynagrodzenie płatnika
     291 × 0,003 = 0,873 zł → 1 zł (art. 63 § 1 Ordynacji podatkowej). Podatek z wypłaty 10.12 to grudzień (okres 2026-12,
     termin 20.01.2027). Wpłacono go 05.02.2027 w całości, po terminie, więc wynagrodzenie za grudzień to 0 zł
-    (art. 28 § 1 Ordynacji podatkowej). Przed poprawką program potrąca 1 zł także za grudzień."""
+    (art. 28 § 1 Ordynacji podatkowej). Przed poprawką program potrąca 1 zł także za grudzień.
+    Wiersz 12 grudnia (P_157 i część E, P_182) to podatek 291 zł minus wynagrodzenie 0 zł = 291 zł, a przed poprawką 290 zł."""
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
     podatki_wplaty.zapisz(
         conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 12, 18), okres="2026-11",
@@ -555,13 +556,15 @@ def test_pit4r_nie_potraca_wynagrodzenia_za_miesiac_zaplaconego_po_terminie(tmp_
         conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 2, 5), okres="2026-12",
         kwota=Decimal("291"),
     )
-    # Grudzień wpłacono po terminie, więc odpowiedź o nim to „nie”; „tak” przy tej wpłacie odmawia (Y07-11).
+    # Grudzień wpłacono po terminie, więc odpowiedź o nim to „nie”; „tak” przy tej wpłacie odmawia.
     xml, _wydruk = uslugi_place.zbuduj_pit4r(
         cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="11:tak,12:nie"
     )
     pola = _pola(xml)
     assert pola["P_144"] == "1"
     assert pola["P_145"] == "0"
+    assert pola["P_157"] == "291"
+    assert pola["P_182"] == "291.00"
 
 
 def test_pit4r_odmawia_miesiaca_z_podatkiem_bez_wplaty_i_odpowiedzi(tmp_path, conn, kontekst):

@@ -74,6 +74,7 @@ from tests.conftest import (
     potwierdz_stawke_cit_testowo,
 )
 from tests.test_zus_kedu_platnika import (
+    PESEL_ZARZAD,
     _anna_zatwierdzona,
     _lista,
     _stopa,
@@ -2228,8 +2229,10 @@ def test_wplata_przed_zatwierdzeniem_listy_dostaje_kol15_przy_zatwierdzeniu(jdg_
     assert conn.execute("SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wplata.wplata_id,)).fetchone()[0] == wpis[0]
 
 
-def _lista_jednej_osoby(cfg, conn, umowa_id: int, *, miesiac: str, wyplata: str, numer: str) -> None:
-    """Zatwierdzona lista jednej osoby: umowa o pracę, 6000,00 zł brutto, bez godzin (tylko zlecenie ma godziny)."""
+def _lista_jednej_osoby(
+    cfg, conn, umowa_id: int, *, miesiac: str, wyplata: str, numer: str, brutto: str = "6000.00"
+) -> None:
+    """Zatwierdzona lista jednej osoby, bez godzin (tylko zlecenie ma godziny). Domyślnie 6000,00 zł brutto."""
     kontekst = kontekst_testowy("lista płac")
     lista_id = uslugi_place.utworz_liste_plac(
         cfg, conn, kontekst=kontekst, miesiac_tekst=miesiac, data_wyplaty_tekst=wyplata, numer_tekst=numer
@@ -2240,7 +2243,7 @@ def _lista_jednej_osoby(cfg, conn, umowa_id: int, *, miesiac: str, wyplata: str,
         kontekst=kontekst,
         lista_id=lista_id,
         umowa_id=umowa_id,
-        brutto_tekst="6000.00",
+        brutto_tekst=brutto,
         godziny_tekst=None,
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -2399,4 +2402,244 @@ def test_usuniecie_domykajacej_wplaty_zdejmuje_oba_odwrocenia_nkup(spolka):
     assert _odwrocenia_nkup(conn) == []
     assert _roznice_nkup(conn) == 2
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 2
+
+
+def test_nkup_miesiac_bez_skladek_platnika_nie_blokuje_reszty_dra(spolka, monkeypatch):
+    """Spółka, DRA 2027-01 z dwiema listami: pracownica 6000,00 za 2026-11 (wypłata 05.01.2027) i członek zarządu z
+    powołania 2000,00 za 2026-12 (wypłata 08.01.2027). Składki płatnika pracownicy 1228,80 zł (ręcznie: E 9,76 % = 585,60,
+    R 6,5 % = 390,00, W 1,67 % = 100,20, FP+FS 2,45 % = 147,00, FGŚ 0,1 % = 6,00). Członek zarządu bez zlecenia płaci tylko
+    zdrowotną, więc składki płatnika jego listy wynoszą 0 zł (ta sama reguła, co 1769,70 w `spolka_z_lista`).
+    Nkup ujmuje się 16.02.2027 wyłącznie za 2026-11: jedna różnica 122880 gr z datą 30.11.2026. Przed poprawką grupa
+    2026-12 z kwotą 0 trafiała do zapisu, a zapis odmawiał kwoty 0 i cofał całą transakcję."""
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    _naleznosc_stala(monkeypatch, "2517.37")
+    pracownica = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    zarzad = _umowa(
+        cfg, conn, kontekst, imie="Piotr", nazwisko="Zarzad", pesel=PESEL_ZARZAD, rodzaj="powolanie",
+        zarzad_inny_platnik=False, kod_tytulu="225000", naleznosc_nieokreslona=True,
+    )
+    _lista_jednej_osoby(cfg, conn, pracownica, miesiac="2026-11", wyplata="2027-01-05", numer="11/2026")
+    _lista_jednej_osoby(
+        cfg, conn, zarzad, miesiac="2026-12", wyplata="2027-01-08", numer="12/2026", brutto="2000.00"
+    )
+
+    roznice = uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2027-01", dzisiaj=date(2027, 2, 16)
+    )
+
+    assert len(roznice) == 1
+    assert conn.execute(
+        "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+    ).fetchall() == [("2026-11-30", 122880)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+
+def test_nkup_jedna_wplata_w_terminie_zdejmuje_oba_nkup_dra(spolka, monkeypatch):
+    """Wariant z recenzji: nkup dwóch miesięcy (2026-11 i 2026-12, jak w `test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno`)
+    ujęty 16.02.2027. Wpłata 5034,74 zł z 15.01.2027 (w terminie) wpisana później domyka należne, więc zdejmuje oba nkup:
+    po 122880 gr każdy, razem 245760 gr. Składki w terminie wyłączają nkup (art. 15 ust. 4h CIT)."""
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-11", wyplata="2027-01-05", numer="11/2026")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-12", wyplata="2027-01-08", numer="12/2026")
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2027-01", dzisiaj=date(2027, 2, 16)
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' ORDER BY data_ujecia"
+    ).fetchall()] == [("2026-11-30", 122880), ("2026-12-31", 122880)]
+
+    _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-01-15", kwota_tekst="5034,74")
+
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
+def test_zatwierdzenie_czesciowej_wplaty_do_terminu_zostawia_uwage_bez_wpisu(jdg_bez_zatwierdzonej_listy, monkeypatch):
+    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), lista robocza. Wpłata 900,00 zł z 15.01.2027 zapisana
+    przed zatwierdzeniem. Należne DRA przypięte na 2517,37 zł, więc 900 zł nie domyka ich nawet w terminie. Zatwierdzenie
+    przechodzi, a uwaga mówi, że KPiR nie dostaje wpisu, z kwotą wpłaty. Przed poprawką zatwierdzenie tej gałęzi nie
+    miało zdania o odmowie w ogóle: wynik nie miał tej uwagi."""
+    cfg, conn = jdg_bez_zatwierdzonej_listy
+    _naleznosc_stala(monkeypatch, "2517.37")
+    kontekst = kontekst_testowy("lista płac")
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+    )
+    _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="900,00")
+
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    assert any("nie są ujmowane w KPiR przy zatwierdzeniu" in uwaga and "900" in uwaga for uwaga in wynik.uwagi), wynik.uwagi
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 0
+
+
+def test_wplata_przed_zatwierdzeniem_spolki_cywilnej_dostaje_kol15(spolka_cywilna_bez_zatwierdzonej_listy, monkeypatch):
+    """Spółka cywilna (tor KPiR, bez ksiąg handlowych), pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), lista robocza.
+    Wpłata 5000,00 zł z 15.01.2027 (w terminie) zapisana przed zatwierdzeniem, więc bez wpisu. Należne DRA przypięte na
+    2517,37 zł (rachunek w `test_wplata_jdg_dzien_domkniecia_datuje_kol15_nie_dniem_wpisu`), 5000 pokrywa je w terminie.
+    Kol. 15 to składki płatnika listy, 1228,80 zł, w miesiącu należności 2026-11 z datą 15.01.2027. Przed poprawką
+    predykat zatwierdzenia wyłączał każdą formę inną niż JDG, więc wpis nie powstawał."""
+    cfg, conn = spolka_cywilna_bez_zatwierdzonej_listy
+    _naleznosc_stala(monkeypatch, "2517.37")
+    kontekst = kontekst_testowy("lista płac")
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+    )
+    wplata = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
+    assert wplata.kpir_wpis_id is None
+
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    assert any("ujmowana w KPiR przy zatwierdzeniu" in uwaga for uwaga in wynik.uwagi), wynik.uwagi
+    wpisy = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'"
+    ).fetchall()
+    assert [(w[0], w[1], w[2]) for w in wpisy] == [(2026, "2026-11", "2027-01-15")]
+    assert Decimal(wpisy[0][3]) == Decimal("1228.80")
+
+
+@pytest.fixture
+def spolka_cywilna_bez_zatwierdzonej_listy(tmp_path: Path):
+    """Spółka cywilna: forma `sp_cywilna`, tor KPiR, bez zatwierdzonej listy. Te same ustawienia co JDG."""
+    cfg = _cfg_dra(tmp_path, forma="sp_cywilna")
+    cfg.dane_surowe["zus"]["rachunek_skladkowy"] = _RACHUNEK_ZUS
+    conn = db.polacz(tmp_path / "sc.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
+    _wlasciciel_jdg(conn)
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka_od_2025(tmp_path: Path):
+    """Spółka z o.o. działająca od 1.01.2025, z okresami obrotowymi 2025, 2026 i 2027 oraz planem kont i rachunkiem ZUS.
+    Kopia `spolka` z innym początkiem: lista za grudzień 2025 wymaga działalności i okresu 2025."""
+    start = date(2025, 1, 1)
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka25",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=start,
+        forma_prawna="sp_zoo",
+    )
+    with open(wynik.plik_config, "a", encoding="utf-8") as plik:
+        plik.write(
+            f'\n[zus]\nnazwa_skrocona_platnika = "{_NAZWA_SKROCONA}"\n'
+            f'rachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
+        )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2025", data_od=start, data_do=date(2025, 12, 31)
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=start,
+        uchwala_data=date(2024, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=start,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2025",
+    )
+    potwierdz_stawke_cit_testowo(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu(spolka_od_2025, monkeypatch):
+    """Spółka od 1.01.2025, pracownica 6000,00 (umowa o pracę od 1.01.2025). Lista za 2025-12 (wypłata 08.01.2026) idzie
+    do DRA 2026-01 (termin 15.02.2026), lista za 2026-01 (wypłata 09.02.2026) do DRA 2026-02 (termin 15.03.2026).
+    Składki płatnika każdej listy 1228,80 zł (ręcznie, jak w `test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno`).
+    Nkup ujmuje się po terminie każdej DRA: 16.02.2026 i 16.03.2026. Różnica za 2025-12 ma datę 31.12.2025 i okres
+    obrotowy „2025”, za 2026-01 datę 31.01.2026 i okres „2026”. Przed poprawką każdy nkup dostawał okres wybrany dla
+    całej DRA, więc różnica za 2025-12 trafiałaby do okresu 2026."""
+    cfg, conn = spolka_od_2025
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    _naleznosc_stala(monkeypatch, "2517.37")
+    umowa_id = _umowa(
+        cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01"
+    )
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2025-12", wyplata="2026-01-08", numer="12/2025")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-01", wyplata="2026-02-09", numer="01/2026")
+
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-01", dzisiaj=date(2026, 2, 16)
+    )
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-02", dzisiaj=date(2026, 3, 16)
+    )
+
+    wiersze = conn.execute(
+        "SELECT r.data_ujecia, o.nazwa, r.kwota_grosze FROM roznica_podatkowa AS r "
+        "JOIN okres_obrotowy AS o ON o.id = r.okres_id WHERE r.rodzaj = 'nkup' ORDER BY r.data_ujecia"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("2025-12-31", "2025", 122880), ("2026-01-31", "2026", 122880)]
+
+def test_decyzja_kol15_dla_wplaty_i_zatwierdzenia_dzieli_ta_sama_regule(jdg_bez_zatwierdzonej_listy, monkeypatch):
+    """Jedna reguła ujęcia (`_decyzja_kol15_dra`) dla wpłaty i zatwierdzenia: ta sama lista i te same wpłaty
+    dają ten sam dzień, miesiąc i kwotę. Pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzona. Wpłata
+    5034,74 zł z 16.01.2027 (po terminie 15.01.2027, domyka należne 2517,37 zł przypięte). Dzień domknięcia to 16.01.2027.
+    Wpłata po terminie, więc pracownica idzie do miesiąca wpłaty (`_skladki_do_kpir`, w_terminie=False): kol. 15 za
+    2027-01 = 1228,80 zł z datą 16.01.2027.
+    Przed poprawką wpłata i zatwierdzenie miały dwie osobne kopie reguły i mogły się rozjechać w dacie albo miesiącu."""
+    cfg, conn = jdg_bez_zatwierdzonej_listy
+    _naleznosc_stala(monkeypatch, "2517.37")
+    kontekst = kontekst_testowy("lista płac")
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+    )
+    _zaplac(cfg, conn, data_tekst="2027-01-16", kwota_tekst="5034,74")
+
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    wpisy = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'"
+    ).fetchall()
+    assert [(w[0], w[1], w[2]) for w in wpisy] == [(2027, "2027-01", "2027-01-16")], wynik.uwagi
+    assert Decimal(wpisy[0][3]) == Decimal("1228.80")
 
