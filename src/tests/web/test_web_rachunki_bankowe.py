@@ -35,6 +35,32 @@ def _dodaj(klient, csrf, iban=IBAN_1, token=TOKEN, **zmiany):
     return klient.post(f"{URL}/dodaj", data={**dane, **zmiany})
 
 
+def _zapisz_weryfikacje(ustawienia, *, nip: str, rachunek: str, data_sprawdzenia: str) -> None:
+    """Wiersz weryfikacji po awarii zapytania do białej listy: `przypisany` puste, jak zapisuje usługa."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute(
+            "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany) "
+            "VALUES (?, ?, ?, ?, NULL)",
+            (nip, rachunek, "".join(z for z in rachunek if z.isdigit()), data_sprawdzenia),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_niesprawdzony_z_data_na_stronie_mowi_o_bledzie_zapytania(klient, konto, csrf_sesji, ustawienia):
+    """Awaria zapytania zostawia wiersz weryfikacji bez przypisania z datą 20.08.2026. Strona pokazuje
+    „Niesprawdzony (błąd zapytania, 2026-08-20)”, tak jak okno i CLI. Nic tu nie liczymy, to tylko tekst stanu."""
+    _dodaj(klient, csrf_sesji)
+    _zapisz_weryfikacje(ustawienia, nip=ustawienia.cfg.firma_nip, rachunek=IBAN_1, data_sprawdzenia="2026-08-20")
+
+    odp = klient.get(URL)
+
+    assert odp.status_code == 200, odp.text
+    assert "Niesprawdzony (błąd zapytania, 2026-08-20)" in odp.text
+
+
 @pokrywa_mutacje("dodaj_rachunek")
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_dodaj_rachunek_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_sesji, ustawienia, forma_prawna):
