@@ -373,6 +373,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0484_roznica_uzupelnienie_odpowiedzi",
         "0485_samochod_osobowy_odpowiedz",
         "0486_nabycie_data_zaplaty",
+        "0487_sytuacje",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1386,6 +1387,68 @@ def test_migracja_0486_data_zaplaty_nabycia_zostaje_pusta_i_przyjmuje_tylko_date
     conn.execute("UPDATE rejestr_vat_nabycie_towarow SET data_zaplaty = '2027-03-20'")
     assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()[0] == "2027-03-20"
     conn.close()
+
+
+def test_migracja_0487_sytuacje_tabele_puste_i_wpis_kpir_bez_zmian(tmp_path):
+    """0487 dodaje trzy puste tabele spraw sytuacji podatkowych. Baza z wpisem KPiR sprzed tej migracji dostaje je,
+    a wpis zostaje taki sam: migracja niczego nie przenosi ani nie przelicza."""
+    katalog = tmp_path / "przed0487"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0487":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0487.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol11_razem_przychod, zrodlo_typ) "
+        "VALUES (2026, 1, '2026-10', '2026-10-05', 'Usługa testowa', '1000.00', 'faktura_sprzedazy')"
+    )
+    conn.commit()
+    wpis_przed = conn.execute("SELECT * FROM kpir_wpis").fetchall()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == wpis_przed
+    for tabela in ("sytuacja_odpowiedz", "sytuacja_decyzja", "sytuacja_dowod"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0
+    conn.close()
+
+
+def test_sytuacja_decyzja_jedna_pierwsza_decyzja_na_karte_i_klucz(conn):
+    """Dwie decyzje bez poprzedniej dla tej samej karty i klucza: pierwsza przechodzi, druga odpada na indeksie
+    `sytuacja_decyzja_pierwsza`. Nowa decyzja wskazuje poprzednią przez `poprzednia_id`, nie zastępuje jej."""
+    db.migruj(conn)
+    wstaw = (
+        "INSERT INTO sytuacja_decyzja (karta, klucz, rodzaj, kod_stanu, obraz) "
+        "VALUES ('B01', 'JPK_V7M:2026-10', 'nie_dotyczy', '1a2b3c4d5e6f', '{}')"
+    )
+    conn.execute(wstaw)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(wstaw)
+    assert conn.execute("SELECT COUNT(*) FROM sytuacja_decyzja").fetchone()[0] == 1
+
+
+def test_sytuacja_odpowiedz_nie_zmienia_sie_i_dostaje_nip_podmiotu(conn):
+    """Odpowiedzi nie zmienia się i nie usuwa się, bo zostaje jako ślad; nowa odpowiedź to nowy wiersz. Wiersz zapisany
+    bez `entity_id` dostaje NIP podmiotu z wyzwalacza, tak jak tabele z migracji 0016."""
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.execute(
+        "INSERT INTO sytuacja_odpowiedz (karta, klucz, fakt, wartosc) "
+        "VALUES ('B01', 'JPK_V7M:2026-10', 'zlozono_jpk', 'tak')"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="nie zmienia się"):
+        conn.execute("UPDATE sytuacja_odpowiedz SET wartosc = 'nie'")
+    with pytest.raises(sqlite3.IntegrityError, match="nie usuwa się"):
+        conn.execute("DELETE FROM sytuacja_odpowiedz")
+    conn.execute(
+        "INSERT INTO sytuacja_odpowiedz (karta, klucz, fakt, wartosc) "
+        "VALUES ('B01', 'JPK_V7M:2026-10', 'zlozono_jpk', 'nie')"
+    )
+    assert conn.execute("SELECT wartosc, entity_id FROM sytuacja_odpowiedz ORDER BY id").fetchall() == [
+        ("tak", NIP_TESTOWY),
+        ("nie", NIP_TESTOWY),
+    ]
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):

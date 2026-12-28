@@ -1,5 +1,5 @@
 /* Styl strony księgowości (: szkielet panelu).
-   CSP default-src 'self': zero stylów inline, wszystko tutaj. Font systemowy.
+   CSP default-src 'self': zero stylów inline, wszystko tutaj. Krój IBM Plex Sans z repo (`/czcionki/`).
    Kolejność: 1 tokeny · 2 podstawy · 3 układ aplikacji · 4 komponenty · 5 zgodność klas ekranów · 6 pulpit. */
 
 /* ---------- 1. Tokeny ---------------------------------------------------------------------- */
@@ -9,39 +9,37 @@
   /* odstępy (siatka 4 px) */
   --o1: 4px; --o2: 8px; --o3: 12px; --o4: 16px; --o5: 20px; --o6: 24px; --o8: 32px; --o10: 40px;
   /* promienie */
-  --r1: 6px; --r2: 8px; --r3: 12px; --r-pelny: 999px;
+  --r1: 4px; --r2: 4px; --r3: 4px; --r-pelny: 999px;
   /* typografia */
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
+  --font: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
   --t-xs: 0.75rem; --t-s: 0.8125rem; --t-m: 0.875rem; --t-b: 0.9375rem; --t-l: 1.125rem; --t-xl: 1.5rem;
   /* wymiary układu */
   --menu-szer: 248px; --menu-waskie: 64px; --tresc-max: 1280px; --dolny-pasek: 64px; --gorny-pasek: 56px;
 
   /* jasny motyw: neutralne chłodne szarości + jeden akcent (kobalt) */
-  --tlo: #f4f5f7;
-  --powierzchnia: #ffffff;
-  --powierzchnia-2: #f8f9fb;
-  --powierzchnia-wcisnieta: #eef0f4;
-  --menu-tlo: #fbfbfc;
-  --ramka: #e4e7ec;
-  --ramka-mocna: #cfd4dc;
-  --tekst: #101828;
-  --tekst-2: #475467;
-  --tekst-3: #5d6779;
-  --akcent: #2952cc;
-  --akcent-mocny: #1f42ad;
-  --akcent-tlo: #edf2ff;
-  --akcent-tekst: #1f42ad;
+  --tlo: #FFFFFF;
+  --powierzchnia: #FFFFFF;
+  --powierzchnia-2: #F3F4F6;
+  --powierzchnia-wcisnieta: #F3F4F6;
+  --menu-tlo: #F3F4F6;
+  --ramka: #D9DCE1;
+  --ramka-mocna: #7A8290;
+  --tekst: #1B1F24;
+  --tekst-2: #555B65;
+  --tekst-3: #555B65;
+  --akcent: #1F4FA3;
+  --akcent-mocny: #173D80;
+  --akcent-tlo: #E4EBF7;
+  --akcent-tekst: #173D80;
   --na-akcencie: #ffffff;
-  --sukces: #067647; --sukces-tlo: #ecfdf3; --sukces-ramka: #abefc6;
-  --uwaga: #a84300;  --uwaga-tlo: #fffaeb;  --uwaga-ramka: #fedf89;
-  --blad: #b42318;   --blad-tlo: #fef3f2;   --blad-ramka: #fecdca;
-  --info: #175cd3;   --info-tlo: #eff8ff;   --info-ramka: #b2ddff;
+  --sukces: #1B1F24; --sukces-tlo: #F3F4F6; --sukces-ramka: #D9DCE1;
+  --uwaga: #8F4700;  --uwaga-tlo: #FFF3DC;  --uwaga-ramka: #8F4700;
+  --blad: #B42318;   --blad-tlo: #FDECEA;   --blad-ramka: #B42318;
+  --info: #1F4FA3;   --info-tlo: #E4EBF7;   --info-ramka: #1F4FA3;
   --ksef-test-tlo: #fef0c7; --ksef-test-tekst: #7a2e0e; --ksef-test-kropka: #f79009;
   --ksef-prod-tlo: #b42318; --ksef-prod-tekst: #ffffff; --ksef-prod-kropka: #ffffff;
-  --miernik: #2952cc; --miernik-tlo: #e4e7ec;
-  --cien-1: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --cien-2: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --miernik: #1F4FA3; --miernik-tlo: #D9DCE1;
   --cien-3: 0 16px 40px rgba(16, 24, 40, 0.20);
   --pierscien: 0 0 0 3px rgba(41, 82, 204, 0.22);
 }
@@ -70,12 +68,14 @@
     --ksef-test-tlo: rgba(253, 176, 34, 0.18); --ksef-test-tekst: #fec84b; --ksef-test-kropka: #fdb022;
     --ksef-prod-tlo: #d92d20; --ksef-prod-tekst: #ffffff; --ksef-prod-kropka: #ffffff;
     --miernik: #7c9bff; --miernik-tlo: #2a3240;
-    --cien-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --cien-2: 0 1px 3px rgba(0, 0, 0, 0.5);
     --cien-3: 0 16px 40px rgba(0, 0, 0, 0.6);
     --pierscien: 0 0 0 3px rgba(124, 155, 255, 0.35);
   }
 }
+
+/* IBM Plex Sans z repo: te same pliki co w oknie. Serwuje je `/czcionki/` bez sesji. */
+@font-face { font-family: "IBM Plex Sans"; src: url("/czcionki/IBMPlexSans-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("/czcionki/IBMPlexSans-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
 
 /* ---------- 2. Podstawy ---------------------------------------------------------------------- */
 *, *::before, *::after { box-sizing: border-box; }
@@ -194,7 +194,7 @@ main { max-width: var(--tresc-max); margin: 0 auto; padding: var(--o6) var(--o8)
   border: 1px solid var(--ramka); border-radius: var(--r-pelny);
   background: var(--powierzchnia); color: var(--tekst-2);
   font-size: var(--t-s); font-weight: 500; text-decoration: none; white-space: nowrap;
-  font-variant-numeric: tabular-nums; box-shadow: var(--cien-1);
+  font-variant-numeric: tabular-nums;
 }
 .chip:hover { border-color: var(--ramka-mocna); color: var(--tekst); }
 .chip .ikona { width: 15px; height: 15px; vertical-align: 0; color: var(--tekst-3); }
@@ -304,17 +304,16 @@ main.prosty { max-width: 560px; padding: var(--o6) var(--o4) var(--o10); }
 section, .karta {
   background: var(--powierzchnia);
   border: 1px solid var(--ramka);
-  border-radius: var(--r3);
+  border-radius: 0;
   padding: var(--o5);
   margin: 0 0 var(--o4);
-  box-shadow: var(--cien-1);
   min-width: 0;
 }
 section section { box-shadow: none; background: var(--powierzchnia-2); }
 .karta-naglowek { display: flex; align-items: center; justify-content: space-between; gap: var(--o3); margin-bottom: var(--o3); flex-wrap: wrap; }
 .karta-naglowek h2 { margin: 0; display: flex; align-items: center; gap: var(--o2); }
 .karta-naglowek h2 .ikona { color: var(--tekst-3); }
-@media (max-width: 767.98px) { section, .karta { padding: var(--o4); border-radius: var(--r2); } }
+@media (max-width: 767.98px) { section, .karta { padding: var(--o4); } }
 
 /* Siatki */
 .siatka-2 { display: grid; gap: var(--o4); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--o4); }
@@ -324,16 +323,16 @@ section section { box-shadow: none; background: var(--powierzchnia-2); }
 /* Przyciski: główny (domyślny <button>), drugorzędny, niebezpieczny, duch */
 button, a.przycisk, a.przycisk-glowny {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--o2);
-  min-height: 40px; margin-top: var(--o3); padding: 8px var(--o4);
+  min-height: 32px; margin-top: var(--o3); padding: 6px var(--o4);
   border: 1px solid transparent; border-radius: var(--r2);
   font: 600 var(--t-m)/1.2 var(--font); text-decoration: none; cursor: pointer;
   transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
 }
-button { background: var(--akcent); color: var(--na-akcencie); box-shadow: var(--cien-1); }
+button { background: var(--akcent); color: var(--na-akcencie); }
 button:hover { background: var(--akcent-mocny); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 button.drugorzedny, a.przycisk {
-  background: var(--powierzchnia); color: var(--tekst); border-color: var(--ramka-mocna); box-shadow: var(--cien-1);
+  background: var(--powierzchnia); color: var(--tekst); border-color: var(--ramka-mocna);
 }
 button.drugorzedny:hover, a.przycisk:hover { background: var(--powierzchnia-2); border-color: var(--tekst-3); color: var(--tekst); }
 a.przycisk-glowny { background: var(--akcent); color: var(--na-akcencie); }
@@ -345,6 +344,11 @@ button.nieodwracalny:hover, button.niebezpieczny:hover { filter: brightness(0.92
 @media (prefers-color-scheme: dark) { button.nieodwracalny, button.niebezpieczny { background: #d92d20; } }
 button.duch { background: transparent; color: var(--akcent-tekst); box-shadow: none; }
 button.duch:hover { background: var(--akcent-tlo); }
+/* Na wąskim ekranie przyciski rosną do 44 px, żeby dało się je trafić palcem. */
+@media (max-width: 640px) {
+  button, a.przycisk, a.przycisk-glowny, .kategorie a.przycisk, .usun-pozycje,
+  td form.w-wierszu button, .naglowek-akcje form.w-wierszu button { min-height: 44px; }
+}
 
 /* Pola formularzy */
 label { display: block; margin: var(--o3) 0 6px; font-size: var(--t-m); font-weight: 600; color: var(--tekst); }
@@ -354,7 +358,6 @@ input[type="email"], input[type="search"], input[type="tel"], select, textarea, 
   border: 1px solid var(--ramka-mocna); border-radius: var(--r2);
   background: var(--powierzchnia); color: var(--tekst);
   font: 400 1rem/1.4 var(--font);
-  box-shadow: var(--cien-1);
   transition: border-color 120ms, box-shadow 120ms;
 }
 input[type="file"] { padding: 6px var(--o2); }
@@ -421,7 +424,7 @@ form.w-wierszu button { margin-top: 0; }
   font-size: var(--t-m); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .segmenty a:hover { color: var(--tekst); }
-.segmenty a.aktywna { background: var(--powierzchnia); color: var(--tekst); box-shadow: var(--cien-2); }
+.segmenty a.aktywna { background: var(--powierzchnia); color: var(--tekst); }
 section > .segmenty { margin-bottom: var(--o3); }
 
 /* Przełącznik segmentowy z przycisków radio (zamiast <select> o ≤ 6 opcjach):
@@ -445,7 +448,7 @@ fieldset.wybor-segmenty > legend { padding: 0; margin-bottom: 6px; font-size: va
   font-size: var(--t-m); font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .segmenty-radio label:hover span { color: var(--tekst); }
-.segmenty-radio input:checked + span { background: var(--powierzchnia); color: var(--tekst); box-shadow: var(--cien-2); }
+.segmenty-radio input:checked + span { background: var(--powierzchnia); color: var(--tekst); }
 .segmenty-radio input:focus-visible + span { outline: 2px solid var(--akcent); outline-offset: 1px; }
 
 /* Pusty stan */
@@ -457,7 +460,7 @@ fieldset.wybor-segmenty > legend { padding: 0; margin-bottom: 6px; font-size: va
 .kafelek {
   position: relative; min-width: 0;
   padding: var(--o4); border: 1px solid var(--ramka); border-radius: var(--r3);
-  background: var(--powierzchnia); box-shadow: var(--cien-1);
+  background: var(--powierzchnia);
 }
 .kafelek > .podpis:first-of-type { padding-right: 40px; }
 .kafelek .podpis { color: var(--tekst-2); font-size: var(--t-s); font-weight: 500; }
@@ -487,8 +490,8 @@ table.tabela thead th {
   font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap;
   border-top: 1px solid var(--ramka);
 }
-table.tabela thead th:first-child { border-top-left-radius: var(--r2); border-left: 1px solid var(--ramka); }
-table.tabela thead th:last-child { border-top-right-radius: var(--r2); border-right: 1px solid var(--ramka); }
+table.tabela thead th:first-child { border-top-left-radius: 0; border-left: 1px solid var(--ramka); }
+table.tabela thead th:last-child { border-top-right-radius: 0; border-right: 1px solid var(--ramka); }
 table.tabela tbody tr:hover td { background: var(--powierzchnia-2); }
 table.tabela tbody tr:last-child td { border-bottom: 0; }
 table.tabela .liczba { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -548,7 +551,7 @@ svg.segno { background: #fff; display: block; margin: var(--o2) 0; max-width: 10
 .kafelki-wiersz { margin-bottom: var(--o3); }
 .pasek-stronicowania { display: flex; gap: var(--o3); align-items: center; flex-wrap: wrap; margin-top: var(--o3); }
 .kategorie { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--o3); }
-.kategorie a.przycisk { min-height: 32px; padding: 4px 10px; font-size: var(--t-s); }
+.kategorie a.przycisk { padding: 4px 10px; font-size: var(--t-s); }
 ul.zadania { list-style: none; padding: 0; margin: 0; }
 li.zadanie-pozycja { border: 1px solid var(--ramka); border-radius: var(--r2); padding: 10px var(--o3); margin-bottom: 10px; background: var(--powierzchnia-2); }
 li.zadanie-pozycja p { margin: 6px 0; }
@@ -697,5 +700,5 @@ table.tabela .plakietka::before { margin-top: 7px; flex: none; }
 @media (min-width: 1024px) { .formularz-kolumny { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .formularz-kolumny .pole { margin: 0 0 var(--o2); }
 .formularz-kolumny > fieldset { grid-column: 1 / -1; }
-.usun-pozycje { grid-column: 1 / -1; justify-self: end; margin-top: 0; min-height: 32px; color: var(--tekst-2); }
+.usun-pozycje { grid-column: 1 / -1; justify-self: end; margin-top: 0; color: var(--tekst-2); }
 .usun-pozycje:hover { color: var(--blad); background: var(--blad-tlo); }

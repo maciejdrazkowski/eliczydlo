@@ -4,6 +4,13 @@ Moduł CIT spółki z o.o. to `podatki/cit.py` (ewidencja różnic, dochód poda
 zaliczka) i `uslugi/cit.py` (polecenia dla CLI, okna i strony). Wartości liczbowe
 leżą w `podatki/rejestr_regul.py` z podstawą prawną przy każdej.
 
+## Odsetki za zwłokę (`odsetki.py`)
+
+`podatki/odsetki.py` liczy odsetki dla zaległości (`uslugi/zaleglosci.py`), koszt planu rat (`koszt_planu`)
+i dzień bez odsetek (`ostatni_dzien_bez_odsetek`). Wszystkie wołają te same funkcje. Próg bierze się z rejestru:
+dla podatków trzy opłaty za polecenie, dla składek 1% minimalnego wynagrodzenia. Opłata prolongacyjna w `koszt_planu`
+liczy się jedną stawką z dnia wniosku: to szacunek, bo art. 57 § 3 OP każe brać stawkę z dnia decyzji, a ten dzień funkcja nie zna.
+
 ## Koszt samochodu osobowego (KŚT 741)
 
 Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT:

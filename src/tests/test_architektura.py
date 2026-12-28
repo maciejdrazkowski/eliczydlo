@@ -3236,6 +3236,8 @@ _WEB_POST_BEZ_POLECENIA: dict[str, str] = {
     "web/trasy/logowanie.py:/logowanie/rejestracja/passkey": f"rejestracja passkey — {_POWOD_LOGOWANIE}",
     "web/trasy/logowanie.py:/logowanie/rejestracja/koniec": f"koniec sesji rejestracji — {_POWOD_LOGOWANIE}",
     "web/trasy/logowanie.py:/wyloguj": f"wylogowanie (usunięcie sesji) — {_POWOD_LOGOWANIE}",
+    # podtrzymanie sesji przy pisaniu: trasa nic nie zapisuje, straż sesji odnotowuje aktywność tego żądania
+    "web/trasy/sesja.py:/sesja/aktywna": "podtrzymanie sesji przy pisaniu, bez zapisu (straż sesji odnotowuje aktywność)",
     # podgląd spisu z natury przed zapisem remanentu (nieodwracalnego). Składa spis TĄ SAMĄ funkcją co okno
     # (`klienci.formularze_remanentu.zbierz_spis`) i niczego nie zapisuje; zapis idzie przez `/remanenty/zapisz`,
     # która woła `polecenia.zapisz_remanent_*`.
@@ -4592,7 +4594,7 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
 
 
 # ---------------------------------------------------------------------
-# Reguła 23: moduły rejestru reguł, ryczałtu i błędów, które czyta czujka
+# Reguła 23: moduły rejestru reguł, ryczałtu, kart sytuacji i błędów, które czyta czujka
 # przepisów bez instalacji pakietu, importują tylko bibliotekę standardową
 # i siebie nawzajem; blok `if TYPE_CHECKING` nie liczy się
 # ---------------------------------------------------------------------
@@ -4600,12 +4602,18 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
 _R23_PLIKI = (
     "podatki/rejestr_regul.py",
     "podatki/ryczalt.py",
+    "podatki/karty_sytuacji.py",
     "bledy.py",
     "__init__.py",
     "podatki/__init__.py",
 )
 #: Liście, z których wolno importować nazwy (`from eliczydlo.bledy import PodatkiError`).
-_R23_LISCIE = ("eliczydlo.bledy", "eliczydlo.podatki.rejestr_regul", "eliczydlo.podatki.ryczalt")
+_R23_LISCIE = (
+    "eliczydlo.bledy",
+    "eliczydlo.podatki.rejestr_regul",
+    "eliczydlo.podatki.ryczalt",
+    "eliczydlo.podatki.karty_sytuacji",
+)
 _R23_PAKIETY = ("eliczydlo", "eliczydlo.podatki")
 
 
