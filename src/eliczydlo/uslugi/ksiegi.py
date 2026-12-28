@@ -3352,7 +3352,8 @@ def ustaw_status_roku_poprzedniego(
             "Podaj osobę, która ustaliła status roku poprzedniego.", kod="ksiegi.status_roku_osoba"
         )
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    if okres.status == "zamkniety":
+    przed = _status_roku_poprzedniego(conn, okres.id)
+    if okres.status == "zamkniety" and przed is not None:
         raise KsiegiError(
             f"Okres „{okres.nazwa}” jest zamknięty, a status roku poprzedniego wchodzi do sprawozdania tego "
             "okresu. Zmiana zamkniętego sprawozdania nie jest możliwa.",
@@ -3364,7 +3365,6 @@ def ustaw_status_roku_poprzedniego(
             "Status rozpoczęcia działalności liczy się z roku, w którym spółka zaczynała.",
             kod="ksiegi.status_roku_brak_roku",
         )
-    przed = _status_roku_poprzedniego(conn, okres.id)
     with operacja(conn, kontekst):
         conn.execute(
             "INSERT INTO status_poprzedniego_roku (okres_id, kategoria, osoba, dzien) VALUES (?, ?, ?, ?) "
