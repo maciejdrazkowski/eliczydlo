@@ -194,8 +194,19 @@ def test_formularz_wplaty_cit_pokazuje_okres_tylko_dla_miesiaca_granicy(ekran):
     """Okno CIT dla spółki: w miesiącu, który dzieli granicę okresów, formularz wpłaty pokazuje wybór okresu
     z dwoma okresami; w miesiącu w jednym okresie pola nie ma. Ręcznie: luty 2027 ma 2026/2027 i likwidację.
     Na starym kodzie formularza wpłaty w oknie CIT nie ma, więc atrybut combo nie istnieje i test pada na błędzie."""
+    from eliczydlo.gui.screens.cit import _POL_OKRESY_WPLATY_CIT
+    dwa = (
+        polecenia.WierszOkresuObrotowego(okres_id=7, etykieta="2026/2027", nazwa="2026/2027", data_od=date(2026, 7, 1),
+                                         data_do=date(2027, 2, 14), pierwszy_po_zmianie_roku=False,
+                                         poczatek_roku_obrotowego=None, podstawa_zamkniecia=None),
+        polecenia.WierszOkresuObrotowego(okres_id=8, etykieta="likwidacja", nazwa="likwidacja", data_od=date(2027, 2, 15),
+                                         data_do=date(2027, 6, 30), pierwszy_po_zmianie_roku=False,
+                                         poczatek_roku_obrotowego=None, podstawa_zamkniecia=None),
+    )
     ekran._odswiez_formularz_wplaty_cit("2027-02")
+    ekran._wynik_gotowy(_POL_OKRESY_WPLATY_CIT, dwa)
     assert ekran._pole_okres_obrotowy_wplaty_cit.isHidden() is False
     assert ekran._pole_okres_obrotowy_wplaty_cit.count() == 3  # „— bez wskazania —” plus dwa okresy
     ekran._odswiez_formularz_wplaty_cit("2027-03")
+    ekran._wynik_gotowy(_POL_OKRESY_WPLATY_CIT, ())
     assert ekran._pole_okres_obrotowy_wplaty_cit.isHidden()
