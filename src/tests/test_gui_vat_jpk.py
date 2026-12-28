@@ -2176,3 +2176,35 @@ def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, mon
     assert pokazane == [(ekran, odrzucenie)]
     assert ekran._etykieta_stan_wysylki.isHidden()
     assert ekran._przycisk_wyslij.isEnabled()
+
+
+@pytest.mark.parametrize(
+    ("nr_ksef", "znacznik", "oczekiwany"),
+    [(None, "BFK", "BFK"), (None, "DI", "DI"), (None, None, "brak znacznika"), ("KSEF-TEST-1", None, "KSEF-TEST-1")],
+)
+def test_rejestry_pokazuja_znacznik_dokumentu_spoza_ksef_zamiast_off(qtbot, nr_ksef, znacznik, oczekiwany):
+    """Dokument spoza KSeF pokazuje w kolumnie KSeF swój znacznik BFK albo DI, a nie „(OFF)”. Bez numeru KSeF i bez
+    znacznika widać „brak znacznika”, z numerem KSeF sam numer. Dane fikcyjne, kwoty bez znaczenia dla tej kolumny.
+
+    Przed poprawką kolumna zwraca „(OFF)” dla każdego wiersza bez numeru KSeF, więc przypadki BFK, DI i „brak znacznika”
+    padają na asercji `== oczekiwany` z tekstem „(OFF)”. Przypadek z numerem KSeF przechodzi na starym kodzie.
+    """
+    from eliczydlo.gui.screens.vat_jpk import _ModelRejestruSprzedaz, _ModelRejestruZakup
+    from eliczydlo.jpk import dane as jpk_dane
+
+    sprzedaz = jpk_dane.WierszSprzedazy(
+        lp=1, nr_kontrahenta="BRAK", nazwa_kontrahenta="Nabywca testowy", dowod_sprzedazy="FV/1",
+        data_wystawienia="2026-12-10", data_sprzedazy=None, nr_ksef=nr_ksef, typ_dokumentu=None,
+        gtu=(), tp=False, kwoty={"k_19": Decimal("100.00")}, znacznik=znacznik,
+    )
+    zakup = jpk_dane.WierszZakupu(
+        lp=1, nr_dostawcy="1234567890", nazwa_dostawcy="Dostawca testowy", dowod_zakupu="FZ/1",
+        data_zakupu="2026-12-10", data_wplywu=None, nr_ksef=nr_ksef, dokument_zakupu=None,
+        imp=False, srodek_trwaly=False, kwoty={"k_40": Decimal("0.00")}, znacznik=znacznik,
+    )
+    model_sprzedazy = _ModelRejestruSprzedaz((sprzedaz,))
+    model_zakupu = _ModelRejestruZakup((zakup,))
+    kolumna_ksef = 5
+
+    assert model_sprzedazy.data(model_sprzedazy.index(0, kolumna_ksef)) == oczekiwany
+    assert model_zakupu.data(model_zakupu.index(0, kolumna_ksef)) == oczekiwany

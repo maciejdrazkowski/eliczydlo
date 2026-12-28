@@ -289,7 +289,7 @@ def _widok(
                     "nip": w.nr_kontrahenta or "",
                     "dokument": w.dowod_sprzedazy,
                     "data": w.data_wystawienia,
-                    "ksef": w.nr_ksef or "(OFF)",
+                    "ksef": w.nr_ksef or w.znacznik or "brak znacznika",
                     "kwoty": _kwoty_wg_stawek(w.kwoty),
                 }
                 for w in dane.sprzedaz
@@ -301,7 +301,7 @@ def _widok(
                     "nip": w.nr_dostawcy or "",
                     "dokument": w.dowod_zakupu,
                     "data": w.data_zakupu,
-                    "ksef": w.nr_ksef or "(OFF)",
+                    "ksef": w.nr_ksef or w.znacznik or "brak znacznika",
                     "kwoty": _kwoty_wg_stawek(w.kwoty),
                 }
                 for w in dane.zakup

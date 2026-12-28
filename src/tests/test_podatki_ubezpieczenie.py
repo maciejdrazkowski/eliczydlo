@@ -1287,3 +1287,15 @@ def test_granica_60_miesiecy_preferencje_nadal_pelne_miesiace(tmp_path, conn):
     assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
     assert ub.ulgi_okresu(conn, oid) == ()
 
+
+
+def test_okres_dla_nieistniejacej_osoby_odmawia_czytelnie(conn):
+    """Zły numer osoby przy okresie ubezpieczenia daje odmowę z komunikatem, a nie błąd klucza obcego z bazy.
+
+    Ręcznie: w kartotece nie ma osoby 999, więc `zapisz_okres` odmawia przed zapisem i tabela zostaje pusta.
+    Stary kod wpisuje wiersz do `okres_ubezpieczenia`, baza podnosi `sqlite3.IntegrityError`, więc asercja
+    na `NieprawidloweDaneError` pada na nim."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _okres(conn, 999)
+    assert blad.value.kod == "podatki.okres_ubezpieczenia"
+    assert conn.execute("SELECT COUNT(*) FROM okres_ubezpieczenia").fetchone()[0] == 0
