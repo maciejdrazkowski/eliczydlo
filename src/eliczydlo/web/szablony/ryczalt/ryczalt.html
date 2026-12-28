@@ -51,8 +51,11 @@
   <form method="post" action="/ryczalt/korekta">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
-    <label for="korekta-nr">Nr wpisu korygowanego</label>
-    <input type="text" id="korekta-nr" name="nr" required inputmode="numeric" autocomplete="off">
+    <label for="korekta-nr">Wpis korygowany (wybierz z ewidencji roku)</label>
+    <select id="korekta-nr" name="nr" required>
+      <option value="">— wybierz wpis —</option>
+      {% for w in wiersze %}<option value="{{ w.nr }}">nr {{ w.nr }}: {{ w.data }}, dowód {{ w.dowod }}, kwota {{ w.kwota }} zł, stawka {{ w.stawka }}</option>{% endfor %}
+    </select>
     <label for="korekta-kwota">Kwota korekty (zł, dodatnia; program zapisze ją ze znakiem minus)</label>
     <input type="text" id="korekta-kwota" name="kwota" required inputmode="decimal" autocomplete="off" placeholder="1234,56">
     <label for="korekta-data">Data uzyskania korekty</label>
