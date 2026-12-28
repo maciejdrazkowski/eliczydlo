@@ -1948,6 +1948,11 @@ class OdliczenieImportuDialog(QDialog):
         self._data_zaplaty.setPlaceholderText("RRRR-MM-DD, gdy faktura jest już zapłacona")
         formularz.addRow("Data zapłaty całości (metoda kasowa):", self._data_zaplaty)
         uklad.addLayout(formularz)
+        # Potwierdzenie dla zamkniętego miesiąca KPiR: bez niego program odmawia korekty kosztu, a z nim zmienia tylko rejestr VAT.
+        self._koszt_poza_programem = QCheckBox(
+            "Korektę kosztu za zamknięty miesiąc KPiR rozliczam poza programem (bez tego zmiana w zamkniętym miesiącu jest odmawiana)"
+        )
+        uklad.addWidget(self._koszt_poza_programem)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -1969,6 +1974,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def data_zaplaty(self) -> str | None:
         return self._data_zaplaty.text().strip() or None
+
+    def koszt_poza_programem(self) -> bool:
+        return self._koszt_poza_programem.isChecked()
 
 
 class AdresDostawcyDialog(QDialog):

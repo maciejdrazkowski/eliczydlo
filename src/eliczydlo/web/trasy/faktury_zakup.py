@@ -603,6 +603,7 @@ def odliczenie_importu(
     vat_zaksiegowany: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     data_zaplaty: str = Form(""),
+    koszt_poza_programem: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
@@ -630,6 +631,7 @@ def odliczenie_importu(
                 vat_zaksiegowany=vat_zaksiegowany.strip() or None,
                 proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
                 data_zaplaty=data_zaplaty.strip() or None,
+                koszt_poza_programem=koszt_poza_programem.strip() == "tak",
             )
             return {
                 "wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}.{uwaga}"
