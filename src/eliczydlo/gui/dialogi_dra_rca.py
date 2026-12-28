@@ -510,7 +510,13 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._odswiez_umowy()
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc ekranu wchodzi do pola deklaracji. Nic nie czyta."""
+        """Miesiąc ekranu wchodzi do pola deklaracji i do miesięcy zasiłku i wniosku. Nic nie czyta.
+
+        Zmieniony miesiąc zrzuca wymóg, wynik odnotowania i plik poprzedniego miesiąca."""
+        if okres != self._pole_okres.text().strip():
+            self.wyczysc()
+            self._zasilek_miesiac.setText(polecenia.miesiac_naleznosci_dla_dra(okres))
+            self._wniosek_miesiac.setText(polecenia.miesiac_listy_dla_dra(okres))
         self._pole_okres.setText(okres)
 
     def wyczysc(self) -> None:

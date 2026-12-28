@@ -1051,7 +1051,13 @@ class EkranPodatki(QWidget):
 
     def ustaw_okres(self, okres: str) -> None:
         """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
-        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie.
+
+        Zmieniony miesiąc zrzuca tabele płatności i osi, żeby pod nowym miesiącem nie zostały
+        kwoty starego. Pola zaliczki i składki już pokazują nowy miesiąc."""
+        if okres != self._okres_miesiaca:
+            self._tabela_platnosci.setRowCount(0)
+            self._tabela_os.setRowCount(0)
         self._okres_miesiaca = okres
         self._pole_miesiac.setText(okres)
         self._pole_miesiac_platnosci.setText(okres)

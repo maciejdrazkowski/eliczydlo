@@ -753,7 +753,17 @@ class EkranVatJpk(QWidget):
 
     def ustaw_okres(self, okres: str) -> None:
         """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
-        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie.
+
+        Zmieniony miesiąc zrzuca wynik poprzedniego: rejestry, sumy, wygenerowane pliki i panele,
+        żeby pod nowym miesiącem nie zostały kwoty albo UPO starego."""
+        if okres != self._okres_miesiaca:
+            self._dane_okresu = None
+            self._etykieta_sumy.setText("")
+            self._ostatni_wynik_v7m = None
+            self._ostatni_wynik_v7k = None
+            self._panel_v7m.wyczysc()
+            self._panel_upo.wyczysc()
         self._okres_miesiaca = okres
         self._pole_okres.blockSignals(True)
         self._pole_okres.setText(okres)

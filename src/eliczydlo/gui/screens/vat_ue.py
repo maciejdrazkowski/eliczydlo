@@ -484,7 +484,16 @@ class EkranVatUe(QWidget):
     # --- zlecenia ---
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`.
+
+        Zmieniony miesiąc zrzuca wynik poprzedniego: wydruk, tabelę wpisów i pola odnotowania. Bez tego
+        pod nowym miesiącem zostaje wydruk i SHA starego."""
+        if okres != self._okres.text().strip():
+            self._wynik.setPlainText("")
+            self._tabela.setRowCount(0)
+            self._sha.setText("")
+            self._zlozono.setText("")
+            self._identyfikator.setText("")
         self._okres.setText(okres)
 
     def odswiez(self) -> None:
