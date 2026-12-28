@@ -1064,6 +1064,29 @@ def test_korekta_zal_do_zera_nie_jest_niezaksiegowana_i_nie_blokuje_zamkniecia(s
     assert uslugi_ksiegi.okresy(conn)[0].status == "zamkniety"
 
 
+def test_zaliczka_zwrocona_w_calosci_znika_z_listy_nierozliczonych(spolka, ksef) -> None:
+    """ZAL 1230,00 zł czeka na przychód, dopóki nie ma korekty. Korekta do 0,00 zł (zwrot całości) zdejmuje ją z listy,
+    bo nic już nie czeka na wykonanie ani na ROZ. Przed poprawką zapytanie nie patrzy na korekty KOR_ZAL, więc zaliczka
+    zostaje na liście."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    assert [z.faktura_id for z in uslugi_faktury.zaliczki_nierozliczone(conn)] == [zal.wystawienie.faktura_id]
+
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera na liście"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    assert uslugi_faktury.zaliczki_nierozliczone(conn) == []
+
+
 def test_reczne_dekretowanie_korekty_zaliczki_do_zera_odmawia_bez_zapisu(spolka, ksef) -> None:
     """F1: `ksiegi dekret sprzedaz` na korekcie ZAL do 0,00 to odmowa przed zapisem. Dekret takiej FK
     kwotowałby to samo drugi raz (storno zaliczki i wiersz rejestru już to ujmują)."""
