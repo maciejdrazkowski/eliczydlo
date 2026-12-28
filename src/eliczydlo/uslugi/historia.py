@@ -306,6 +306,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "otwarcie_likwidacji": "Otwarto likwidację",
     "otwarcie_okresu_obrotowego": "Otwarto okres obrotowy",
     "otwarcie_rozrachunku": "Otwarto rozrachunek",
+    "wplata_zostaje_po_stornie": "Wpłata zostaje w rejestrze po stornie jej dekretu",
+    "zmiana_poczatku_konta": "Zmieniono początek obowiązywania konta",
     "pelnomocnictwo_dodane": "Dodano pełnomocnictwo",
     "pelnomocnictwo_odwolane": "Odwołano pełnomocnictwo",
     "pelnomocnictwo_uniewazniono": "Unieważniono wpis pełnomocnictwa",
