@@ -1377,7 +1377,7 @@ def test_cli_import_uslug_anuluj_na_dostawie_odmawia_i_podaje_polecenie_dostawy(
         "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
-        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+        "--kolumna", "15", "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
     ]) == 0
     capsys.readouterr()
 
