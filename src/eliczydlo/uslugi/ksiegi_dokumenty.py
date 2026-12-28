@@ -1727,6 +1727,14 @@ def zadekretuj_fakture_zakupu(
         _wymagaj_braku_otwartych_zaliczek(conn, faktura=faktura)
         # Faktura końcowa bez zaliczki i bez decyzji o nierozliczaniu zostawia koszt niepełny, bo zaliczki tego dostawcy
         # jeszcze nie są zadekretowane i ochrona powyżej ich nie widzi. Program nie zgaduje, więc pyta wprost.
+        if rodzaj == "ROZ" and str(faktura["waluta"]) != "PLN":
+            raise KsiegiError(
+                f"Faktura końcowa {faktura['numer_faktury']} jest w walucie obcej i nie wskazuje zaliczki. Gdy zaliczka "
+                "tego dostawcy też jest w walucie obcej, program jej nie rozlicza (`ksiegi.zaliczka_waluta_obca_nieobslugiwana`), "
+                "więc `--zaliczka` nie zadziała. Po `--nie-rozlicza-zaliczek` zaliczkę trzeba przenieść na koszt ręcznym "
+                "dekretem poza programem. Dekret NIE POWSTAŁ.",
+                kod="ksiegi.roz_bez_decyzji_o_zaliczkach",
+            )
         if rodzaj == "ROZ":
             raise KsiegiError(
                 f"Faktura końcowa {faktura['numer_faktury']} nie wskazuje zaliczki i nie ma decyzji o nierozliczaniu zaliczek. "
@@ -4245,7 +4253,8 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
     if uzyta is not None:
         raise KsiegiError(
             f"Pozycja wyciągu #{pozycja_id} jest już zaksięgowana albo rozstrzygnięta w banku jako inna wpłata "
-            "(zwrot, dopłata, rozliczenie rozrachunku albo zatwierdzona propozycja). Dekret NIE POWSTAŁ.",
+            f"(zwrot, dopłata, rozliczenie rozrachunku albo zatwierdzona propozycja). Dekret NIE POWSTAŁ. Jeśli propozycję "
+            f"zatwierdzono przez pomyłkę, cofnij ją poleceniem `bank propozycje cofnij --pozycja {pozycja_id}`, potem powtórz.",
             kod="ksiegi.pozycja_uzyta",
         )
     kwota = Decimal(str(pozycja[2]))
