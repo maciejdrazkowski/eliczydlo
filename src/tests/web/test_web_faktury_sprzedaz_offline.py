@@ -826,3 +826,30 @@ def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiego
     assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(baza_ksiegowa)] == [
         f"odrzucona-w-ksiegach:{faktura_id}"
     ]
+
+
+def test_odrzucona_z_bledem_eksportu_nie_udaje_bledu_kolumny_3(baza_ksiegowa, ustawienia, monkeypatch):
+    """Y16-07. Faktura offline odrzucona przy dosyłce, a eksport KPiR po odrzuceniu pada (`OSError: zajęty`).
+    Błąd idzie w `blad_eksportu` ze zdaniem, które polecenie uruchomić. `blad_domkniecia` zostaje pusty, bo odrzucona
+    faktura nie ma numeru KSeF i następna dosyłka kolumny 3 nie nadrobi. Przed poprawką błąd szedł w `blad_domkniecia`."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzucony()))
+
+    def eksport_zajety(*args, **kwargs):
+        raise OSError("zajęty")
+
+    monkeypatch.setattr(uslugi_ksef, "eksportuj_po_zmianie", eksport_zajety)
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    assert pozycje[0].blad_domkniecia is None
+    assert pozycje[0].blad_eksportu is not None
+    assert "zajęty" in pozycje[0].blad_eksportu
+    assert "`kpir eksportuj ksiega --rok 2026`" in pozycje[0].blad_eksportu
+    assert "`rejestr-vat eksportuj-sprzedaz`" in pozycje[0].blad_eksportu
+    assert "kolumna 3" not in pozycje[0].blad_eksportu

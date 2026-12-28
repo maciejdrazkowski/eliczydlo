@@ -92,3 +92,35 @@ def test_dosylka_odrzucona_przez_ksef_konczy_sie_kodem_1(repo, capsys, monkeypat
     assert _uruchom(repo, "ksef", "dosylka") == 1
     wydruk = capsys.readouterr().out
     assert "ODRZUCONA przez KSeF: błędny NIP nabywcy" in wydruk
+
+
+def test_odrzucona_z_bledem_eksportu_wypisuje_polecenie_a_nie_kolumne_3(repo, capsys, monkeypatch):
+    """Y16-07. Faktura odrzucona przy dosyłce, której eksport po odrzuceniu padł: kod 1, wydruk podaje przyczynę
+    i polecenia eksportu. Zdania o kolumnie 3 być nie może, bo odrzucona faktura nie ma numeru KSeF do nadrobienia.
+    Przed poprawką błąd idzie w `blad_domkniecia`, a pozycja bez numeru KSeF nie wypisuje nic o eksporcie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    dosylka = SimpleNamespace(
+        numer="FV/2026/10", faktura_id=10, nr_ksef=None, status="odrzucona",
+        powod_odrzucenia="błędny NIP nabywcy", powod_pominiecia=None, ostrzezenia_bezpieczenstwa=(),
+        storno_nieudane=None,
+    )
+    zdanie = (
+        "pliki eksportu po odrzuceniu nie zostały odświeżone (OSError: zajęty). "
+        "Uruchom `kpir eksportuj ksiega --rok 2026` oraz `rejestr-vat eksportuj-sprzedaz`."
+    )
+    pozycja = SimpleNamespace(
+        dosylka=dosylka, nadrobienie=False, wizualizacja=uslugi_ksef.OdswiezenieWizualizacji(),
+        blad_domkniecia=None, blad_eksportu=zdanie, brak_wpisu_kpir=False, brak_dekretu=False,
+        kolumna_juz_wypelniona=None, uzupelniono_teraz=False, kpir_wpis_id=None, eksport=None,
+    )
+    monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [pozycja])
+
+    assert _uruchom(repo, "ksef", "dosylka") == 1
+    wydruk = capsys.readouterr().out
+    assert "kpir eksportuj ksiega --rok 2026" in wydruk
+    assert "rejestr-vat eksportuj-sprzedaz" in wydruk
+    assert "zajęty" in wydruk
+    assert "kolumna 3 KPiR NIE uzupełniona" not in wydruk
