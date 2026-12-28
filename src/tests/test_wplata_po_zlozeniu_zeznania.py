@@ -14,6 +14,7 @@ Liczby policzone ręcznie, liniowy PIT 19 %, bez kosztów i bez składki zdrowot
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from datetime import date
@@ -321,3 +322,47 @@ def test_zaliczka_ryczaltu_przy_zlozonym_pit28_odmawia_przed_zlozeniem_a_po_przy
 
     wplata_id = _zapisz_wplate(cfg, conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, "2027-01-25", "2026-11", "1000,00")
     assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU)] == [wplata_id]
+
+
+def test_wplata_przed_zlozeniem_bez_potwierdzenia_odmawia_bez_rady_zmiany_daty(tmp_path, conn):
+    """PIT-36L za 2026 z podatkiem 9 500 zł (50 000 zł x 19 %) złożony 11.01.2027. Zaliczka za grudzień 9 500,00 zł
+    z datą 10.01.2027 jest przed złożeniem: bez potwierdzenia odmowa z kodem. Komunikat nie radzi zmiany daty wpłaty,
+    tylko podaje flagę potwierdzenia, a wiersz nie powstaje."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_rok(conn, "2026-12", date(2026, 12, 10), "50000")
+    _zeznanie_zlozone(conn, "9500")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        _zapisz_wplate(cfg, conn, wplaty.RODZAJ_ZALICZKA_PIT, "2027-01-10", "2026-12", "9500,00")
+    assert odmowa.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-36L za 2026" in str(odmowa.value)
+    assert "wpisz datę wpłaty" not in str(odmowa.value)
+    assert "--zlozone-bez-tej-wplaty" in str(odmowa.value)
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT) == []
+
+
+def test_wplata_przed_zlozeniem_z_potwierdzeniem_zapisuje_prawdziwa_date_i_ostrzega(tmp_path, conn):
+    """Ta sama wpłata 9 500,00 zł z datą 10.01.2027, tym razem po potwierdzeniu. Zapisuje się jeden wiersz z
+    prawdziwą datą, zdanie przypomina o korekcie i o tym, że wpłaty nie da się potem usunąć, a wpis
+    `wplata_zapisana` ma klucz `zlozone_bez_tej_wplaty`."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_rok(conn, "2026-12", date(2026, 12, 10), "50000")
+    _zeznanie_zlozone(conn, "9500")
+
+    wynik = uslugi_podatki.zapisz_wplate_i_tytul(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wpłata po potwierdzeniu, przed złożeniem"),
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_tekst="2027-01-10",
+        okres="2026-12",
+        kwota_tekst="9500,00",
+        zlozone_bez_tej_wplaty=True,
+    )
+    conn.commit()
+
+    wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)
+    assert [(w.data_wplaty, w.kwota) for w in wiersze] == [(date(2027, 1, 10), Decimal("9500.00"))]
+    assert "korekt" in wynik.zdanie and "Tej wpłaty nie da się potem usunąć" in wynik.zdanie
+    dane_po = conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wplata_zapisana'").fetchone()[0]
+    assert json.loads(dane_po)["zlozone_bez_tej_wplaty"] is True
