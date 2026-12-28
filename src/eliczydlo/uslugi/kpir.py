@@ -1784,26 +1784,15 @@ def zaksieguj_przychod_i_eksportuj(
     nip_pracodawcow: list[str],
     nr_ksef: str | None = None,
     potwierdzono_9a: bool = False,
-    zrodlo_id: int | None = None,
-    nr_dowodu: str | None = None,
+    nr_dowodu: str | None,
 ) -> WynikZaksiegowaniaPrzychodu:
     """Kompozycja polecenia `kpir zaksieguj przychod` — NIE ta sama
     ścieżka co `uslugi.faktury.wystaw_i_zaksieguj` (tam eksport następuje
     RAZ, po zasileniu rejestru VAT sprzedaży, nie zaraz po księgowaniu
     przychodu — patrz docstring tamtego modułu).
 
-    `zrodlo_id` (opcjonalny — `None` dla księgowania bez faktury,
-    np. sprzedaż niedokumentowaną fakturą): przekazany do
-    `kpir.model.zaksieguj_przychod`, wiąże powstały wpis z konkretną
-    `faktura_sprzedazy.id`. Bez tego wpis powstaje OSIEROCONY — JOIN w
-    `uslugi.faktury.niezaksiegowane` (po którym bramka
-    `rozliczenie.waliduj_gotowosc_wysylki` rozpoznaje fakturę bez
-    księgowania) patrzy na `kpir_wpis.zrodlo_typ`/`zrodlo_id`, nie na
-    samo istnienie jakiegoś wpisu w danym miesiącu — więc bramka
-    odmawiałaby dalej tym samym komunikatem, mimo że właściciel zrobił
-    dokładnie to, o co go poproszono. `__main__.py` (`kpir zaksieguj
-    przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
-    bramki."""
+    Przychód z faktury sprzedaży tą drogą nie idzie: wpis dla faktury dopisuje `faktury dokoncz-ksiegowanie`,
+    które wiąże go z `faktura_sprzedazy.id`. Tutaj zostaje przychód bez faktury z numerem dowodu w kolumnie 4."""
     wymagaj_ksiege_podatkowej(cfg)
     # Przychód wpisuje się w roku, w którym zdarzenie nastąpiło: data spoza `rok` to zły wpis, nie kwestia miesiąca.
     if data_zdarzenia.year != rok:
@@ -1822,12 +1811,10 @@ def zaksieguj_przychod_i_eksportuj(
             "(art. 14 ust. 1c ustawy o PIT), a wpisu nie da się przenieść: popraw datę albo miesiąc.",
             kod="kpir.data_poza_miesiacem",
         )
-    # Wpis bez faktury niesie dowód w kolumnie 4 KPiR. Odmowa stoi tutaj, a nie w adapterze,
+    # Wpis niesie dowód w kolumnie 4 KPiR. Odmowa stoi tutaj, a nie w adapterze,
     # żeby każdy wołający (CLI, okno, strona) dostał ją z tą samą treścią.
-    if zrodlo_id is None and not (nr_dowodu or "").strip():
-        raise NieprawidloweDaneError(
-            "Podaj numer dowodu sprzedaży albo fakturę z programu (--faktura-id).", kod="kpir.brak_dowodu"
-        )
+    if not (nr_dowodu or "").strip():
+        raise NieprawidloweDaneError("Podaj numer dowodu sprzedaży.", kod="kpir.brak_dowodu")
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
     # Numer KSeF trafia do K_3B JPK_PKPiR, a walidacja XSD odrzuca wtedy cały plik roczny. Program
     # odmawia przed zapisem, bo wpisu z błędnym numerem nie da się poprawić poleceniem.
@@ -1862,8 +1849,6 @@ def zaksieguj_przychod_i_eksportuj(
             kod="kpir.nip_kontrahenta",
         )
     with operacja(conn, kontekst), transakcja(conn):
-        if zrodlo_id is not None:
-            nr_dowodu = _sprawdz_fakture_przychodu(conn, zrodlo_id, nr_dowodu)
         wpis_id = kpir_model.zaksieguj_przychod(
             conn,
             rok=rok,
@@ -1878,46 +1863,12 @@ def zaksieguj_przychod_i_eksportuj(
             nip_pracodawcow=nip_pracodawcow,
             nr_ksef=nr_ksef,
             potwierdzono_9a=potwierdzono_9a,
-            zrodlo_id=zrodlo_id,
             nr_dowodu=nr_dowodu,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, rok)
     return WynikZaksiegowaniaPrzychodu(
         wpis_id=wpis_id, eksport=eksport, ostrzezenie=_ostrzezenie_terminu_zapisu(miesiac)
     )
-
-
-def _sprawdz_fakture_przychodu(conn: sqlite3.Connection, faktura_id: int, nr_dowodu: str | None) -> str:
-    """Faktura, z którą wiąże się ręczny wpis: istnieje, nie ma jeszcze wpisu przychodu (drugi podwoiłby
-    podatek, a wpisu nie da się usunąć) i jest wysłana albo czeka na numer KSeF w trybie offline. Faktura
-    odrzucona przez KSeF nie istnieje w KSeF, a robocza jeszcze nie została wysłana, więc jej przychód nie wchodzi.
-    Zwraca numer dowodu do kol. 4: podany, a bez niego numer faktury."""
-    faktura = conn.execute("SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-    if faktura is None:
-        raise KpirError(f"Nie ma faktury sprzedaży o id {faktura_id}.", kod="kpir.brak_faktury_sprzedazy")
-    if faktura[1] == "odrzucona":
-        raise KpirError(
-            f"Faktura {faktura[0]} została odrzucona przez KSeF, więc nie istnieje w KSeF i nie wchodzi do KPiR. "
-            "Wystaw fakturę zastępującą (`faktury wystaw --zastepuje-fakture-id`) i zaksięguj jej przychód.",
-            kod="kpir.faktura_sprzedazy_odrzucona",
-        )
-    if faktura[1] == "robocza":
-        raise KpirError(
-            f"Faktura {faktura[0]} jest robocza, jeszcze nie wysłana, więc nie ma numeru KSeF ani przychodu do zaksięgowania. "
-            "Wyślij ją do KSeF albo wystaw w trybie offline, a przychód zaksięguje się z tej faktury.",
-            kod="kpir.faktura_sprzedazy_robocza",
-        )
-    wpis = conn.execute(
-        "SELECT rok, lp FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id LIMIT 1",
-        (faktura_id,),
-    ).fetchone()
-    if wpis is not None:
-        raise KpirError(
-            f"Faktura {faktura[0]} ma już wpis przychodu w KPiR ({wpis[0]}, lp. {wpis[1]}). "
-            "Drugi wpis podwoiłby przychód.",
-            kod="kpir.faktura_sprzedazy_juz_zaksiegowana",
-        )
-    return nr_dowodu or str(faktura[0] or "")
 
 
 def _ostrzezenie_terminu_zapisu(miesiac: str) -> str | None:

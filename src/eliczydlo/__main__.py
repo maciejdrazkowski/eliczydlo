@@ -1042,8 +1042,8 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
     except NieprawidloweDaneError as e:
         print(f"BŁĄD: --kwota: {e}")
         return 1
-    if args.zrodlo_id is None and not (args.nr_dowodu or "").strip():
-        print("BŁĄD: podaj numer dowodu sprzedaży (--dowod) albo fakturę z programu (--faktura-id).")
+    if not (args.nr_dowodu or "").strip():
+        print("BŁĄD: podaj numer dowodu sprzedaży (--dowod).")
         return 1
     try:
         data_zdarzenia = date.fromisoformat(args.data)
@@ -1074,7 +1074,6 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
             nip_pracodawcow=cfg.nip_pracodawcow,
             nr_ksef=args.nr_ksef,
             potwierdzono_9a=args.potwierdz_9a,
-            zrodlo_id=args.zrodlo_id,
             nr_dowodu=args.nr_dowodu,
         )
     except PodatkiError as e:
@@ -20676,19 +20675,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przychod_parser.add_argument("--opis", required=True)
     przychod_parser.add_argument("--kwota", required=True, help="kwota netto w zł")
     przychod_parser.add_argument("--nr-ksef", default=None)
-    przychod_parser.add_argument("--dowod", default=None, dest="nr_dowodu", help="numer dowodu sprzedaży (kolumna 4 KPiR); wymagany, chyba że podasz --faktura-id")
-    przychod_parser.add_argument(
-        "--faktura-id",
-        type=int,
-        default=None,
-        dest="zrodlo_id",
-        metavar="ID",
-        help=(
-            "id faktury sprzedaży (`faktura_sprzedazy.id`), której ten wpis dotyczy — "
-            "bez tego wpis nie wiąże się z fakturą i bramka wysyłki nadal "
-            "widzi fakturę jako niezaksięgowaną"
-        ),
-    )
+    przychod_parser.add_argument("--dowod", default=None, dest="nr_dowodu", help="numer dowodu sprzedaży (kolumna 4 KPiR); wymagany")
     przychod_parser.add_argument(
         "--potwierdz-9a",
         action="store_true",

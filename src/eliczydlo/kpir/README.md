@@ -137,7 +137,7 @@ zapisu. Termin przypadający na sobotę, niedzielę albo święto przechodzi na 
 roboczy (art. 12 § 5 Ordynacji podatkowej): za 11.2026 to 21.12.2026, bo 20.12.2026
 to niedziela.
 
-Ręczny przychód bez faktury (`kpir zaksieguj przychod --opis --kwota --data --rok --miesiac --dowod`; `--dowod` można pominąć tylko przy `--faktura-id`, a `--nip` i `--nazwa` są opcjonalne) to ta sama usługa co okno i strona. Okno i strona wymagają numeru dowodu i nie podpowiadają żadnej wartości. Numer dowodu trafia do kolumny 4 KPiR i do pliku JPK_PKPIR.
+Ręczny przychód bez faktury (`kpir zaksieguj przychod --opis --kwota --data --rok --miesiac --dowod`; `--dowod` jest wymagany, a `--nip` i `--nazwa` są opcjonalne) to ta sama usługa co okno i strona. Okno i strona wymagają numeru dowodu i nie podpowiadają żadnej wartości. Numer dowodu trafia do kolumny 4 KPiR i do pliku JPK_PKPIR. Przychód z faktury sprzedaży tym poleceniem się nie księguje: faktura bez wpisu KPiR dostaje radę `python -m eliczydlo faktury dokoncz-ksiegowanie --faktura N`, które wiąże wpis z fakturą.
 
 Ta sama reguła działa przy wystawieniu faktury (`faktury wystaw`): wpis przychodu dostaje
 ostrzeżenie, gdy dzień zapisu jest po terminie. CLI wypisuje je jako `OSTRZEŻENIE`. Okno
