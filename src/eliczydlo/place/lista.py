@@ -722,6 +722,22 @@ def zatwierdzone_miesiace_osoby_od(
     ]
 
 
+def zatwierdzone_naleznosci_fep_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> list[tuple[str, str]]:
+    """Zatwierdzone listy, na których ta osoba ma pozycję ze składką FEP większą od zera, jako (miesiąc należności,
+    miesiąc wypłaty listy), rosnąco. Odczyt do uwag po zakończeniu znacznika FEP, bez zmiany danych."""
+    return [
+        (str(miesiac), str(wyplata))
+        for miesiac, wyplata in conn.execute(
+            "SELECT DISTINCT l.miesiac_naleznosci, substr(l.data_wyplaty, 1, 7) FROM pozycja_listy_plac AS p "
+            "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+            "WHERE l.status = ? AND u.ubezpieczony_id = ? AND CAST(p.fep AS REAL) > 0 "
+            "ORDER BY l.miesiac_naleznosci, 2",
+            (STATUS_ZATWIERDZONA, ubezpieczony_id),
+        ).fetchall()
+    ]
+
+
 def zasilek_w_zatwierdzonej_liscie(
     conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str, *, lista_id: int
 ) -> int | None:

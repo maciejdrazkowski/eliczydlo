@@ -51,6 +51,7 @@ from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.place import lista as place_lista
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -384,6 +385,38 @@ def test_jdg_zlecenie_z_rachunkiem_dowodem_jest_rachunek(jdg):
         "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id "
         "FROM lista_plac WHERE id = ?", (lista_id,),
     ).fetchone()) == (None, wpis["id"], None)
+
+
+def test_jdg_zlecenie_wyplacone_w_nastepnym_miesiacu_idzie_na_miesiac_wyplaty(jdg):
+    """Zlecenie za grudzień 2026 z rachunkiem 2026-12-29 i wypłatą 2027-01-10. Dowód wypada w
+    grudniu, ale koszt zlecenia nie wchodzi do KPiR przed wypłatą: art. 23 ust. 1 pkt 55 PIT
+    (wypłata po miesiącu dowodu przesuwa koszt na miesiąc wypłaty). Wpis: 2027-01, data
+    2027-01-10, kol. 14 = 3000,00; w 2026-12 nie ma nic. Remanent 2027 ustawiony w teście,
+    bo wpis w roku 2027 go wymaga."""
+    cfg, conn = jdg
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(umowa, "3000,00")], data_wyplaty="2027-01-10", miesiac="2026-12",
+        rachunki={umowa: "2026-12-29"},
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert (wpis["rok"], wpis["miesiac"]) == (2027, "2027-01")
+    assert wpis["data_zdarzenia"] == "2027-01-10"
+    assert Decimal(wpis["kol14_wynagrodzenia"]) == Decimal("3000")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE miesiac = '2026-12' AND zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchone()[0] == 0
 
 
 def test_jdg_lista_mieszana_dwa_wpisy_kpir(jdg):
@@ -1014,3 +1047,51 @@ def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg
         _zaksieguj(cfg, conn, lista_id)
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_zaksiegowanie_listy_odswieza_eksport_kpir(jdg):
+    """Lista za 2026-11 z pracownikiem 6000,00 zł, zatwierdzona i zaksięgowana w JDG. Zaksięgowanie zapisuje wpis
+    KPiR, więc plik `kpir-2026.csv` w `eksport` zostaje odświeżony i zawiera opis listy („Lista płac nr 11/2026”).
+    Przed poprawką po zaksięgowaniu pliku nie ma wcale: funkcja go nie zapisuje."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=False)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000.00")], data_wyplaty="2026-12-10")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    plik = cfg.sciezka("eksport") / "kpir-2026.csv"
+    assert "Lista płac nr 11/2026" in plik.read_bytes().decode("utf-8")
+
+
+def test_spolka_zaksiegowanie_listy_odswieza_dziennik_po_zapisie(spolka):
+    """Lista za 2026-11 z pracownikiem 6000,00 zł, zatwierdzona i zaksięgowana w spółce (dekret Wn = Ma na koniec
+    miesiąca należności). Zaksięgowanie odświeża dziennik `dziennik-2026-01-01_2026-12-31.csv` w `eksport`, a opis
+    dekretu („Lista płac nr 11/2026”) trafia do pliku. Przed poprawką po zaksięgowaniu eksport nie powstawał."""
+    cfg, conn = spolka
+    _stopa(cfg, conn)
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=False)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "6000.00")], data_wyplaty="2026-12-10")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    plik = cfg.sciezka("eksport") / "dziennik-2026-01-01_2026-12-31.csv"
+    assert "Lista płac nr 11/2026" in plik.read_bytes().decode("utf-8")
+
+
+def test_wycofany_blok_nie_zostawia_eksportu_listy_plac(jdg):
+    """Zaksięgowanie listy w zewnętrznym bloku transakcji, który potem się wycofuje. Eksport idzie dopiero po commicie
+    zewnętrznym, więc po wycofaniu plik `kpir-2026.csv` nie powstaje. Uwaga: ten test chroni przed wariantem, w którym
+    eksport idzie wprost w bloku. Na starym kodzie (bez eksportu) też przechodzi, bo pliku nie ma wcale."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=False)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000.00")], data_wyplaty="2026-12-10")
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            _zaksieguj(cfg, conn, lista_id)
+            raise RuntimeError("wycofanie zewnętrznego bloku")
+
+    assert not (cfg.sciezka("eksport") / "kpir-2026.csv").exists()

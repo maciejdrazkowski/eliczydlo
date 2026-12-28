@@ -6227,8 +6227,8 @@ def potwierdz_zera_jpk_kr_pd(
 
 def zapisz_zmiane_danych_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, kontekst: Kontekst
-) -> date:
-    """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni na wniosek w CEIDG."""
+) -> str:
+    """Wpisuje w dzienniku datę zmiany danych (JDG i spółka cywilna) i zwraca zdanie o terminie zgłoszenia."""
     return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
 
 
@@ -7983,10 +7983,10 @@ def ustaw_zwolnienie_art21_umowy(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
-    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
-    uslugi_place.ustaw_zwolnienie_art21(
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa; `uwagi` niesie ostrzeżenia bez odmowy."""
+    return uslugi_place.ustaw_zwolnienie_art21(
         cfg,
         conn,
         kontekst=kontekst,
@@ -13869,10 +13869,10 @@ def zakoncz_znacznik_fep(
     kontekst: Kontekst,
     umowa_id: int,
     do_dnia_tekst: str,
-) -> None:
-    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona
-    przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu."""
-    uslugi_place.zakoncz_znacznik_fep(
+) -> uslugi_place.WynikZmiany:
+    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu.
+    `uwagi` wymieniają zatwierdzone listy, których składka FEP zostaje po tym dniu, z miesiącem wypłaty do korekty DRA."""
+    return uslugi_place.zakoncz_znacznik_fep(
         cfg,
         conn,
         kontekst=kontekst,
