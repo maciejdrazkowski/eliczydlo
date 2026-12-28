@@ -17,6 +17,7 @@ from eliczydlo.klienci import polecenia
 #: rodzaj -> nazwa funkcji w `eliczydlo.klienci.polecenia`.
 ADAPTERY: dict[str, str] = {
     "ksef_pull": "wykonaj_ksef_pull",
+    "ksef_zbiorcze": "wykonaj_ksef_zbiorcze",
     "ksef_dosylka": "wykonaj_ksef_dosylke",
     "ksef_ponow_wysylke": "ponow_wysylke_zapisanej",
     "ksef_zamknij_szkic": "zamknij_szkic_nie_do_ponowienia",
