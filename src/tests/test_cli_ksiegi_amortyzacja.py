@@ -160,3 +160,33 @@ def test_odpis_bez_stawki_bilansowej_zatrzymuje_polecenie(spolka: Path, capsys) 
         assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_stawka_bez_umorzenia_z_cli_zostawia_zapisane_umorzenie(spolka: Path, capsys) -> None:
+    """Zmiana stawki bez `--umorzenie-poczatkowe` nie rusza umorzenia sprzed ksiąg, które już stoi w składniku.
+    Ręcznie: 2400,00 zł zapisane wcześniej zostaje, a stawka 0,25 się zapisuje. Brak flagi to brak informacji, nie zero."""
+    srodek_id = _srodek(spolka)
+    conn = db.polacz(spolka.parent / "dane" / "eliczydlo.db")
+    try:
+        conn.execute(
+            "UPDATE srodek_trwaly SET umorzenie_bilansowe_poczatkowe = '2400.00' WHERE id = ?", (srodek_id,)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "amortyzacja", "stawka",
+        "--srodek", str(srodek_id), "--stawka", "0.25",
+    ]) == 0
+
+    conn = db.polacz(spolka.parent / "dane" / "eliczydlo.db")
+    try:
+        wiersz = conn.execute(
+            "SELECT stawka_amortyzacji_bilansowa, umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?",
+            (srodek_id,),
+        ).fetchone()
+        assert tuple(wiersz) == ("0.25", "2400.00")
+    finally:
+        conn.close()

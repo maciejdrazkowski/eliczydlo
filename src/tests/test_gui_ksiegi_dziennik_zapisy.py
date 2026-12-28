@@ -508,6 +508,39 @@ def test_stawka_bilansowa_zapisuje_sie_w_skladniku(qtbot, przygotuj, pomost_zada
     ]
 
 
+def test_stawka_z_pustym_umorzeniem_zostawia_zapisane_umorzenie(qtbot, przygotuj, pomost_zadan, monkeypatch):
+    """Pole umorzenia sprzed ksiąg puste w oknie to brak informacji, nie zero: stawka 0,25 się zapisuje,
+    a 2400,00 zł zapisane w składniku zostaje. Okno wysyła pusty napis z pola, jak `FormularzZapisu`."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    conn = db.polacz(sciezka_bazy)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
+        "stawka_amortyzacji_roczna, rodzaj_skladnika, umorzenie_bilansowe_poczatkowe) "
+        "VALUES ('Komputer', '491', '2026-02-01', '12000.00', '0.20', 'srodek_trwaly', '2400.00')"
+    )
+    conn.commit()
+    srodek_id = int(conn.execute("SELECT max(id) FROM srodek_trwaly").fetchone()[0])
+    conn.close()
+
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
+    _formularz_zaakceptowany(
+        monkeypatch,
+        {"srodek_trwaly_id_tekst": str(srodek_id), "stawka_tekst": "0,25", "umorzenie_poczatkowe_tekst": ""},
+    )
+    komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+    ekran.stawka()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == ["Stawka amortyzacji bilansowej zapisana."]
+    assert _zapytaj(
+        sciezka_bazy,
+        "SELECT stawka_amortyzacji_bilansowa, umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?",
+        (srodek_id,),
+    ) == [("0.25", "2400.00")]
+
+
 def _otworz_drugi_okres(sciezka_bazy: Path) -> None:
     """Okres 2027 po zasianym 2026: bilans otwarcia wolno wpisać tylko do okresu pierwszego."""
     conn = db.polacz(sciezka_bazy)
