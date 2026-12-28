@@ -182,20 +182,22 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
                 kon.conn,
                 kontekst=kon.kontekst("strona: sprawdź integralność bazy"),
             )
-            return {"wynik": opis_integralnosci(wynik)}
+            return {"wynik": opis_integralnosci(wynik), "uszkodzona": wynik != "ok"}
 
         # Bez zwolnienia tokenu: formularz nie ma pól, więc poprawionych danych z tym tokenem nie ma. Odmowa zostaje
         # wynikiem tokenu, a ponowne sprawdzenie idzie z nowym tokenem strony.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "integralnosc", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
         )
+    uszkodzona = bool(wynik.get("uszkodzona"))
     return SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
         {
             "tytul": "Integralność bazy",
             "tekst": str(wynik.get("wynik", wynik.get("blad", ""))),
-            "blad": "blad" in wynik,
+            "linie": str(wynik.get("wynik", "")).splitlines() if uszkodzona else [],
+            "blad": "blad" in wynik or uszkodzona,
             "powtorka": stan == "powtorka",
         },
         status_code=409 if stan == "w_toku" else 200,
