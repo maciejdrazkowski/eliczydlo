@@ -533,13 +533,15 @@ def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
 def kurs_oryginalu_potrzebny(conn: sqlite3.Connection, faktura_id: int) -> bool:
     """Czy korekta czeka na kurs faktury pierwotnej od człowieka: w walucie, niezaksięgowana, bez wpisu, a oryginału
     nie ma w programie. Tylko odczyt, który formularz strony pokazuje albo chowa."""
-    if rv_model.wpisany_kurs_oryginalu(conn, faktura_id) is not None or _zaksiegowana(conn, faktura_id):
-        return False
+    # Najpierw reguła, bez kolumn `oryginal_*`: szczegóły każdej faktury zakupu przechodzą tędy, a większość to nie korekty.
     try:
         rv_model.oryginal_korekty_waluty(conn, faktura_id)
     except KsiegiError as blad:
-        return blad.kod == rv_model.KOD_KOREKTA_BEZ_ORYGINALU
-    return False
+        if blad.kod != rv_model.KOD_KOREKTA_BEZ_ORYGINALU:
+            return False
+    else:
+        return False
+    return rv_model.wpisany_kurs_oryginalu(conn, faktura_id) is None and not _zaksiegowana(conn, faktura_id)
 
 
 def _wymagaj_niezaksiegowanej_korekty(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
