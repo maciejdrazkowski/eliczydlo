@@ -468,12 +468,12 @@ def test_korekta_zaliczki_spolki_z_ksef_jest_odmowa_bez_zmiany_sald(spolka):
     )
 
 
-def test_rozwiazanie_zaliczki_w_koszcie_zalezy_od_rodzaju_i_waluty():
+def test_rozwiazanie_zaliczki_w_koszcie_zalezy_od_rodzaju_i_waluty(spolka):
     """Tekst rozwiązania dla dekretu zaliczki w kosztach. ZAL: ponowny dekret z `--konto-zaliczek` i odliczeniem częściowym
     z `--proporcja` i `--podstawa-czesciowego`. KOR_ZAL: storno i droga ręczna, bez ponownego dekretu. Zaliczka w walucie
     obcej: program jej nie zadekretuje na konto zaliczek, więc tekst nie każe stornować."""
     tekst_zal = uslugi_rozliczenie._rozwiazanie_zaliczki_w_koszcie(
-        None, faktura_id=5, rodzaj="ZAL", waluta="PLN", dekret_id=7
+        spolka.conn, faktura_id=5, rodzaj="ZAL", waluta="PLN", dekret_id=7
     )
     assert "--konto-zaliczek" in tekst_zal
     assert "--proporcja" in tekst_zal
@@ -481,7 +481,7 @@ def test_rozwiazanie_zaliczki_w_koszcie_zalezy_od_rodzaju_i_waluty():
     assert "--zaliczka 5" in tekst_zal
 
     tekst_kor = uslugi_rozliczenie._rozwiazanie_zaliczki_w_koszcie(
-        None, faktura_id=5, rodzaj="KOR_ZAL", waluta="PLN", dekret_id=7
+        spolka.conn, faktura_id=5, rodzaj="KOR_ZAL", waluta="PLN", dekret_id=7
     )
     assert "Stornuj dekret: `ksiegi dekret storno --dekret 7" in tekst_kor
     assert "--konto-zaliczek" not in tekst_kor
@@ -489,7 +489,7 @@ def test_rozwiazanie_zaliczki_w_koszcie_zalezy_od_rodzaju_i_waluty():
     assert "drugi raz" in tekst_kor
 
     tekst_eur = uslugi_rozliczenie._rozwiazanie_zaliczki_w_koszcie(
-        None, faktura_id=5, rodzaj="ZAL", waluta="EUR", dekret_id=7
+        spolka.conn, faktura_id=5, rodzaj="ZAL", waluta="EUR", dekret_id=7
     )
     assert "Stornuj" not in tekst_eur
     assert "w walucie obcej" in tekst_eur

@@ -830,12 +830,49 @@ def _problemy_dokumenty(
     return problemy
 
 
+def _rozwiazanie_zaliczki_w_koszcie(
+    conn: sqlite3.Connection, *, faktura_id: int, rodzaj: str, waluta: str, dekret_id: int
+) -> str:
+    """Rozwiązanie problemu `zakup_zaliczka_w_koszcie`.
+
+    Zaliczka w PLN dostaje storno i ponowny dekret na konto zaliczek. Korekta zaliczki (KOR_ZAL) nie ma dekretu
+    zaliczkowego, więc dostaje storno i drogę ręczną. Wiersz rejestru VAT zostaje po stornie, więc VAT nie wchodzi drugi
+    raz. Zaliczka w walucie obcej nie ma ścieżki w programie: jej ponowne zadekretowanie odmawia
+    (`ksiegi.zaliczka_waluta_obca_nieobslugiwana`), więc tekst nie każe stornować."""
+    if waluta != "PLN":
+        return (
+            "Zaliczka w walucie obcej: program nie zadekretuje jej ponownie na konto zaliczek "
+            "(`ksiegi.zaliczka_waluta_obca_nieobslugiwana`), więc storno dekretu "
+            f"{dekret_id} nie ma tu ścieżki w programie. Poprawę przygotowuje człowiek poza programem."
+        )
+    storno = (
+        f"Stornuj dekret: `ksiegi dekret storno --dekret {dekret_id} --data-ksiegowania RRRR-MM-DD "
+        "--opis \"zaliczka w koszcie\"`. "
+    )
+    if rodzaj == "KOR_ZAL":
+        return (
+            storno
+            + "Wiersz rejestru VAT zostaje po stornie, więc VAT korekty nie wolno liczyć drugi raz. "
+            + uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura_id)
+        )
+    return (
+        storno
+        + f"Potem zadekretuj fakturę ponownie na konto zaliczek: `ksiegi dekret zakup --faktura-id {faktura_id} "
+        "--konto-zaliczek KONTO --termin RRRR-MM-DD --odliczenie pelne|brak` albo `--odliczenie czesciowe "
+        "--proporcja P --podstawa-czesciowego art90|szacunek_ust8|pojazd_86a|prewspolczynnik_86_2a` "
+        "(z tym samym odliczeniem VAT co przy stornowanym dekrecie), i `--srodek-trwaly tak|nie`. "
+        "Zapłaconą fakturę odblokuje wcześniejsze storno dekretu zapłaty. Jeśli faktura końcowa jest już w księgach, "
+        f"stornuj ją przed zaliczką, a po zaliczce zadekretuj ją z `--zaliczka {faktura_id}`."
+    )
+
+
 def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Korekty i zaliczki zakupu z KSeF zaksięgowane, zanim program poznał ich rodzaj (migracja 0488).
 
     Wiersz dziennika `ksef_rodzaj_poprawiony` wskazuje, gdzie zapis poszedł: wpis KPiR albo dekret. Korekta w KPiR
-    wchodzi jak zwykły zakup, a zaliczka w koszcie to dekret na koszt. Problem zostaje, dopóki ten zapis jest w księdze,
-    i znika sam po stornie dekretu albo po odpięciu wpisu KPiR. Czysty odczyt."""
+    wchodzi jak zwykły zakup w miesiącu swojego wpisu. Zaliczka w kosztach to dekret na koszt. Problem zostaje, dopóki
+    zapis jest w księgach: znika po stornie dekretu. Wpisu KPiR program nie cofa, więc jego poprawa idzie poza programem.
+    Czysty odczyt."""
     problemy: list[Problem] = []
     korekty_kpir = conn.execute(
         """
@@ -867,16 +904,18 @@ def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "Sprawdź przyczynę korekty. Błąd rachunkowy należy do miesiąca faktury pierwotnej. Przy innej "
-                    "przyczynie część korekty ponad koszty miesiąca jest przychodem (art. 22 ust. 7d ustawy o PIT).\n"
-                    "VAT jest poprawny."
+                    f"Wpis jest w miesiącu {okres}. Przy przyczynie `pozostale` koszt korekty należy do miesiąca "
+                    "otrzymania (art. 22 ust. 7c ustawy o PIT), a nadwyżka ponad koszty tego miesiąca jest przychodem "
+                    "(art. 22 ust. 7d). Przy przyczynie `blad_rachunkowy` koszt należy do miesiąca faktury pierwotnej. "
+                    "Wpis w innym miesiącu trzeba poprawić poza programem: program tego wpisu dziś nie cofnie. "
+                    "Sprawdź przyczynę korekty. VAT jest poprawny."
                 ),
             )
         )
 
     zaliczki_w_koszcie = conn.execute(
         """
-        SELECT f.id, f.numer_faktury, f.rodzaj_faktury, d.id
+        SELECT f.id, f.numer_faktury, f.rodzaj_faktury, f.waluta, d.id
           FROM dziennik_zdarzen AS z
           JOIN faktura_zakupu AS f ON f.id = z.encja_id
           JOIN dekret AS d ON d.id = json_extract(z.dane_po, '$.dekret_id')
@@ -887,20 +926,7 @@ def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem
         """,
         (okres,),
     ).fetchall()
-    for faktura_id, numer, rodzaj, dekret_id in zaliczki_w_koszcie:
-        storno = (
-            f"Stornuj dekret: `ksiegi dekret storno --dekret {dekret_id} --data-ksiegowania RRRR-MM-DD "
-            "--opis \"zaliczka w koszcie\"`. Potem zadekretuj fakturę ponownie z tym samym odliczeniem VAT: "
-            f"`ksiegi dekret zakup --faktura-id {faktura_id} --konto-zaliczek KONTO --termin RRRR-MM-DD "
-            "--odliczenie pelne|czesciowe|brak --srodek-trwaly tak|nie`. Zapłaconą fakturę odblokuje wcześniejsze "
-            "storno dekretu zapłaty. Jeśli faktura końcowa jest już w księgach, stornuj ją przed zaliczką, a po "
-            f"zaliczce zadekretuj ją z `--zaliczka {faktura_id}`."
-        )
-        rozwiazanie = (
-            storno
-            if rodzaj == "ZAL"
-            else f"{storno}\n{uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura_id)}"
-        )
+    for faktura_id, numer, rodzaj, waluta, dekret_id in zaliczki_w_koszcie:
         problemy.append(
             Problem(
                 kod="zakup_zaliczka_w_koszcie",
@@ -913,7 +939,9 @@ def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem
                 blokuje_zamkniecie=True,
                 blokuje_wysylke=False,
                 obchodzalna=True,
-                rozwiazanie=rozwiazanie,
+                rozwiazanie=_rozwiazanie_zaliczki_w_koszcie(
+                    conn, faktura_id=faktura_id, rodzaj=rodzaj, waluta=waluta, dekret_id=dekret_id
+                ),
             )
         )
     return problemy

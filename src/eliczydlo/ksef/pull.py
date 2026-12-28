@@ -125,6 +125,10 @@ class WynikPull:
     #: faktura zakupu. Nie są wstawiane (druga kopia w księgach byłaby duplikatem), nie przerywają
     #: pobierania, a punkt ciągłości nie przeskakuje za nie, więc następny pull je znowu zgłosi.
     konflikty_rejestru: list[str] = field(default_factory=list)
+    #: Faktury z rodzajem spoza `_RODZAJ_Z_KSEF`: program jest za stary na tę fakturę. Nie wstawiają się i nie pobiera się
+    #: ich XML, a punkt ciągłości stoi przed ich datą utrwalenia, więc następne pobranie zgłosi je znowu. Osobno od
+    #: konfliktów, bo to nie kolizja w rejestrze dokumentów.
+    nieznany_rodzaj: list[str] = field(default_factory=list)
     #: Błędy sprawdzania identyfikatorów zbiorczych po pobraniu faktur. Nie przerywają
     #: pobierania: faktury są już w bazie, a identyfikator można sprawdzić przy następnym pull.
     zbiorcze_bledy: list[str] = field(default_factory=list)
@@ -137,7 +141,7 @@ class WynikPull:
     @property
     def bez_zmian(self) -> bool:
         return (
-            not self.nowe and not self.kwarantanna and not self.konflikty_rejestru
+            not self.nowe and not self.kwarantanna and not self.konflikty_rejestru and not self.nieznany_rodzaj
             and not self.skrot_niezgodny and not self.naprawione and not self.naprawa_bledy
         )
 
@@ -785,7 +789,7 @@ def pull(
                     if meta.get("invoiceType") not in _RODZAJ_Z_KSEF:
                         # Rodzaju spoza słownika nie da się zapisać w pisowni programu, więc faktura nie wchodzi do bazy
                         # i nie idzie do kwarantanny. XML się nie pobiera, a punkt ciągłości stoi przed jej datą utrwalenia.
-                        wynik.konflikty_rejestru.append(
+                        wynik.nieznany_rodzaj.append(
                             f"{nr_ksef}: KSeF podał nieznany rodzaj faktury {meta.get('invoiceType')!r}; "
                             "faktura nie trafiła do bazy. Zaktualizuj program i pobierz ponownie."
                         )
@@ -888,6 +892,7 @@ def pull(
                     "nowe": len(wynik.nowe),
                     "kwarantanna": len(wynik.kwarantanna),
                     "juz_znane_pominiete": wynik.juz_znane_pominiete,
+                    "nieznany_rodzaj": len(wynik.nieznany_rodzaj),
                     "skrot_niezgodny": len(wynik.skrot_niezgodny),
                     "naprawione": len(wynik.naprawione),
                     "naprawa_bledy": len(wynik.naprawa_bledy),
