@@ -62,10 +62,11 @@ def test_ekran_ma_cale_menu_boczne(klient, csrf_sesji, ustawienia, klucz, forma_
     assert 'class="uklad-aplikacji"' in odp.text
 
     nav = _menu_boczne(odp.text)
-    odnosniki = set(re.findall(r'href="([^"]*)"', nav))
+    # Link niesie miesiąc nagłówka (`?okres=`), więc porównujemy ścieżkę przed znakiem zapytania.
+    odnosniki = {href.split("?", 1)[0] for href in re.findall(r'href="([^"]*)"', nav)}
     brakujace = [f"{p.etykieta} ({p.sciezka})" for p in pozycje if p.sciezka not in odnosniki]
     assert not brakujace, f"{sciezki[klucz]}: menu boczne bez pozycji {brakujace}"
-    assert f'href="{sciezki[klucz]}" aria-current="page"' in nav, "ekran nie jest zaznaczony w menu"
+    assert re.search(rf'href="{re.escape(sciezki[klucz])}\?[^"]*" aria-current="page"', nav), "ekran nie jest zaznaczony w menu"
 
     # „Więcej” na telefonie otwiera to samo menu (#menu) — pasek musi być na stronie.
     assert '<nav class="dolny-pasek"' in odp.text and 'href="#menu"' in odp.text
