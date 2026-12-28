@@ -901,7 +901,9 @@ def zapisz_odnosniki_aktow(
 
     Do pamięci trafiają tylko odnośniki `przyjete`, czyli te, które człowiek obejrzał w zgłoszeniu i podał
     w poleceniu. Nowy odnośnik, którego nie podano, nie trafia do pliku: zapisany wyciszyłby zgłoszenie na zawsze.
-    Wtedy plik zostaje bez zmian, a raport wymienia nieprzyjęte odnośniki.
+    Gdy stare akty mają nieprzyjęte odnośniki, wpisy starych aktów zostają w pliku co do bajtu, a zapisuje się tylko
+    wpis aktu, którego w pliku jeszcze nie było. Bez takiego aktu plik zostaje bez zmian. Raport wymienia nieprzyjęte
+    odnośniki w obu przypadkach.
 
     Akt, którego metadanych nie da się odczytać, zostaje z dotychczasowym wpisem, żeby błąd źródła
     nie wyczyścił pamięci i nie wywołał fali zgłoszeń przy następnym biegu.
@@ -946,11 +948,20 @@ def zapisz_odnosniki_aktow(
         raport.ostrzezenia.append(f"w metadanych aktów bazowych nie ma podanych odnośników: {', '.join(sorted(nieznane))}")
     if nieprzyjete:
         raport.ostrzezenia.append(
-            "nie zapisano odnośników: nowe, a nie podane w poleceniu: "
+            "nie zapisano odnośników starych aktów: nowe, a nie podane w poleceniu: "
             f"{', '.join(sorted(nieprzyjete))}. Obejrzyj ich zgłoszenia i uruchom `--zapisz-odnosniki` "
-            "z tymi, które przyjąłeś; plik zostaje bez zmian."
+            "z tymi, które przyjąłeś."
         )
-    if nieznane or nieprzyjete:
+    if nieznane:
+        return
+    if nieprzyjete:
+        if not zainicjowane:
+            return
+        # Wpisy starych aktów wracają z pliku bez zmian, więc ich nieprzyjęte odnośniki nie trafiają do pamięci.
+        zapisz_odnosniki({**stan, **{eli: nowy[eli] for eli, _ in zainicjowane}}, PLIK_ODNOSNIKOW)
+        for eli, ile in zainicjowane:
+            raport.sprawdzone.append(f"{eli}: zainicjowano wpis aktu w {PLIK_ODNOSNIKOW.name}, odnośników: {ile}")
+        raport.sprawdzone.append(f"zapisano wpis nowego aktu w {PLIK_ODNOSNIKOW.name}, stare akty bez zmian")
         return
     zapisz_odnosniki(nowy, PLIK_ODNOSNIKOW)
     for eli, ile in zainicjowane:
