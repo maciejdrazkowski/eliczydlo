@@ -4453,22 +4453,34 @@ def _sprawdz_wyrownanie_macierzynskiego(
         "AND data_porodu = ? AND okres_od >= ? AND okres_od < ? AND wyrownanie_macierzynskiego IS NULL ORDER BY id",
         (umowa_id, data_porodu.isoformat(), data_porodu.isoformat(), koniec_roku.isoformat()),
     ).fetchall()
+    if not wiersze:
+        raise NieprawidloweDaneError(
+            "Wyrównanie do 100 % (art. 31 ust. 4) nie ma czego wyrównywać: w pierwszym roku życia dziecka nie ma "
+            "zasiłku macierzyńskiego 311 w wariancie 81,5 % tej umowy, który nie był wyrównany.",
+            kod="place.nieobecnosci",
+        )
+    stopa_100 = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, okres_od)
     kandydaci: list[tuple[int, Decimal, int, Decimal]] = []
+    suma_pobrana = Decimal("0")
+    suma_stu_procent = Decimal("0")
     for id_wiersza, podstawa, dni, pobrana in wiersze:
         if podstawa is None or dni is None or pobrana is None:
             raise NieprawidloweDaneError(
                 "Zasiłek 311 z pierwszego roku nie ma zapisanej podstawy, liczby dni ani kwoty, więc wyrównania nie da się policzyć.",
                 kod="place.nieobecnosci",
             )
+        podstawa_d = Decimal(podstawa)
+        dni_i = int(dni)
         kwota_pobrana = Decimal(pobrana)
-        if place_zasilki.kwota_wyrownania_macierzynskiego(
-            Decimal(podstawa), int(dni), kwota_pobrana, na_dzien=okres_od
-        ) > 0:
-            kandydaci.append((int(id_wiersza), Decimal(podstawa), int(dni), kwota_pobrana))
+        suma_pobrana += kwota_pobrana
+        suma_stu_procent += place_zasilki.kwota_zasilku(podstawa_d, dni_i, stopa_100, na_dzien=okres_od)
+        if place_zasilki.kwota_wyrownania_macierzynskiego(podstawa_d, dni_i, kwota_pobrana, na_dzien=okres_od) > 0:
+            kandydaci.append((int(id_wiersza), podstawa_d, dni_i, kwota_pobrana))
     if not kandydaci:
         raise NieprawidloweDaneError(
-            "Wyrównanie do 100 % (art. 31 ust. 4) nie ma czego wyrównywać: w pierwszym roku życia dziecka nie ma "
-            "zasiłku macierzyńskiego 311 w wariancie 81,5 %, który nie był wyrównany i za który pobrano mniej niż 100 % podstawy.",
+            "Nie ma czego wyrównywać: za zasiłki 311 tej umowy z pierwszego roku pobrano "
+            f"{_kwota_tekst(suma_pobrana)} zł, a 100 % podstawy za te dni to {_kwota_tekst(suma_stu_procent)} zł "
+            "(podwyższenie do świadczenia rodzicielskiego, art. 31 ust. 3a).",
             kod="place.nieobecnosci",
         )
     return kandydaci
