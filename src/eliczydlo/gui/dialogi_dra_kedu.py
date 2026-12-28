@@ -283,9 +283,7 @@ class PanelDraKedu(QGroupBox):
             self._pasek_odnotowania.setVisible(False)
             return
         if id_polecenia == _POL_DRA_ODNOTUJ:
-            self._wynik_odnotowania.setText(
-                f"Odnotowano złożenie ZUS DRA za {self._okres_pliku} (wpis #{wynik} w rejestrze złożeń)."
-            )
+            self._wynik_odnotowania.setText(str(wynik))
             return
         assert isinstance(wynik, (PlikDraKedu, PlikDraRcaKedu))
         self._przycisk.setEnabled(True)

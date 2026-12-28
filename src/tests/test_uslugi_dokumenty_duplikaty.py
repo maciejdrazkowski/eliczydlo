@@ -242,6 +242,27 @@ def test_decyzja_da_sie_zmienic_bez_dublowania_wiersza(conn, tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM rozstrzygniecie_duplikatu").fetchone()[0] == 1
 
 
+def test_dziennik_wskazuje_wiersz_rozstrzygniecia_pary_nadpisanej(conn, tmp_path):
+    """Decyzja nadpisująca poprzednią na tej samej parze (UPSERT z UPDATE) zapisuje w dzienniku id WŁAŚCIWEGO
+    wiersza pary. Przed poprawką `lastrowid` zostawał z ostatniego INSERT-u, czyli z innej pary albo wpisu dziennika,
+    i dziennik wskazywał obcy wiersz."""
+    a, b, c, d = (_dokument(conn, tmp_path, nazwa) for nazwa in ("a.pdf", "b.xml", "c.pdf", "d.xml"))
+    kontekst = kontekst_testowy("test-duplikaty")
+    uslugi_dokumenty.oznacz_duplikat(conn, a, b, kontekst=kontekst)
+    uslugi_dokumenty.oznacz_duplikat(conn, c, d, kontekst=kontekst)
+
+    uslugi_dokumenty.oznacz_nie_duplikat(conn, a, b, kontekst=kontekst)
+
+    wiersz_pary = conn.execute(
+        "SELECT id FROM rozstrzygniecie_duplikatu WHERE dokument_a_id = ? AND dokument_b_id = ?",
+        (min(a, b), max(a, b)),
+    ).fetchone()[0]
+    encja_ostatniego = conn.execute(
+        "SELECT encja_id FROM dziennik_zdarzen WHERE encja = 'rozstrzygniecie_duplikatu' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert encja_ostatniego == wiersz_pary
+
+
 # --- sedno zadania: rozstrzygnięcie dotyczy PARY, nie dokumentu -----------
 
 
