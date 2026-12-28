@@ -1753,7 +1753,6 @@ def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn
     from eliczydlo.bledy import SekretyError
 
     _wyslana_bez_numeru(cfg, conn, monkeypatch)
-    skrot_pierwszej = _skrot_faktury(conn)
     conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, sprzedawca_nip, nabywca_nip, nabywca_nazwa, "
         "nabywca_adres, tryb_vat, netto, vat, brutto, status, nr_ksef, seria, data_wystawienia, data_sprzedazy, "
@@ -1774,7 +1773,8 @@ def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn
         return _NR_Z_SESJI
 
     monkeypatch.setattr(uslugi_ksef, "uzupelnij_nr_ksef_z_sesji", uzupelnij)
-    monkeypatch.setattr(uslugi_ksef, "domknij_ksiegi_po_numerze", lambda *a, **k: ksef_pull.WynikPull.__new__(ksef_pull.WynikPull) and None or type("K", (), {"blad_eksportu": None, "blad": None, "brak_wpisu_kpir": False, "brak_dekretu": False})())
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+    monkeypatch.setattr(uslugi_ksef, "domknij_ksiegi_po_numerze", lambda *a, **k: UzupelnienieKolumny3())
 
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))) as klient:
         wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
@@ -1783,4 +1783,3 @@ def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn
     assert len(wynik.numery_bledy) == 1
     assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
     assert "certyfikat" in wynik.numery_bledy[0]
-    assert skrot_pierwszej  # fixtura była poprawna
