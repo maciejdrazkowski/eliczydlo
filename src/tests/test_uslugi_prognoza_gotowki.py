@@ -298,20 +298,17 @@ def test_saldo_bierze_najswiezsze_saldo_po_rachunku(tmp_path, conn):
     assert dane.okno_90.wydatki == Decimal("0.00")
     assert dane.okno_90.prognoza == Decimal("210.00")
     bez_kwoty_wplat = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata"]
-    # Listopad 2026 minął i nadal jest otwarty, więc jego PIT ma kwotę wyliczoną z dokumentów. Szacunku z zamkniętego
-    # miesiąca nie ma, a wyliczona kwota zostaje, więc PIT listopada stoi na liście wpłat, nie bez kwoty.
-    # Grudzień i styczeń nie minęły: ich PIT oraz składka grudnia i stycznia nie mają źródła szacunku, więc stoją bez
-    # kwoty z powodem. Składka listopada jest opłacona (zarejestrowana). Pozycji VAT nie ma: config mówi
-    # „niezarejestrowany", więc VAT nie dotyczy i terminu wpłaty VAT nie ma.
+    # Nic tu nie jest zamknięte, więc stoją wszystkie wpłaty trzech otwartych
+    # miesięcy, których kwota nie jest znana: PIT każdego z nich oraz
+    # składka grudnia i stycznia. Składka listopada jest opłacona
+    # (zarejestrowana). Pozycji VAT nie ma: config mówi „niezarejestrowany",
+    # więc VAT nie dotyczy i terminu wpłaty VAT nie ma.
     oczekiwane = [
         f"PIT-36L za {okres}"
-        for okres in ("2026-12", "2027-01")
+        for okres in ("2026-11", "2026-12", "2027-01")
     ] + ["Składka zdrowotna za 2026-12", "Składka zdrowotna za 2027-01"]
     assert sorted(p.opis.split(" — ")[0] for p in bez_kwoty_wplat) == sorted(oczekiwane)
     assert all("zamknij miesiąc w kroku 7" in p.opis for p in bez_kwoty_wplat)
-    pit_listopad = [w for w in dane.wplaty if w.nazwa == "PIT-36L" and w.okres == "2026-11"]
-    assert len(pit_listopad) == 1
-    assert pit_listopad[0].szacunek is False
     assert {p.termin for p in dane.bez_kwoty if p.rodzaj == "termin"}.isdisjoint(
         {p.termin for p in bez_kwoty_wplat}
     )
@@ -403,11 +400,24 @@ def _wplata_vat(okres: str, kwota: Decimal) -> uslugi_prognoza.WplataPrognozy:
     )
 
 
-def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(tmp_path, conn, monkeypatch):
-    """Listopad 2026 minął i nadal jest otwarty: VAT wyliczony z dokumentów to 12 000,00 zł, a szacunek z października
-    (zamkniętego) to 2 000,00 zł. Większa z obu to wyliczona, więc pozycja listopada ma 12 000,00 zł, nie jest szacunkiem,
-    a prognoza wymienia niezamknięty miesiąc. Przed poprawką szacunek 2 000,00 zł zastępował wyliczoną kwotę."""
-    kwoty = {"2026-11": Decimal("12000.00"), "2026-10": Decimal("2000.00")}
+@pytest.mark.parametrize(
+    ("wyliczona", "szacunek", "oczekiwane"),
+    [
+        # Wyliczona większa od szacunku: idzie wyliczona, pozycja nie jest szacunkiem.
+        (Decimal("12000.00"), Decimal("2000.00"), (Decimal("12000.00"), False)),
+        # Szacunek większy od wyliczonej: idzie szacunek. Zlecenie „zawsze wyliczona” przeszłoby pierwszy przypadek,
+        # a ten by padł.
+        (Decimal("2000.00"), Decimal("12000.00"), (Decimal("12000.00"), True)),
+    ],
+    ids=["wyliczona_wieksza", "szacunek_wiekszy"],
+)
+def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(
+    tmp_path, conn, monkeypatch, wyliczona, szacunek, oczekiwane
+):
+    """Listopad 2026 minął i nadal jest otwarty; zamknięty jest październik, z którego bierze się szacunek. VAT z listopada
+    ma kwotę wyliczoną z dokumentów; prognoza bierze z dwóch kwot większą, a uwagi wymieniają niezamknięty miesiąc.
+    Przed poprawką każdy przypadek dawał szacunek, bo wyliczona kwota była ignorowana."""
+    kwoty = {"2026-11": wyliczona, "2026-10": szacunek}
 
     def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
         if okres not in kwoty:
@@ -422,9 +432,29 @@ def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(tmp_path
     dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
 
     vat_listopad = [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"]
-    assert [(w.kwota, w.szacunek) for w in vat_listopad] == [(Decimal("12000.00"), False)]
+    assert [(w.kwota, w.szacunek) for w in vat_listopad] == [oczekiwane]
     assert "Wpłaty za 2026-11: miesiąc 2026-11 niezamknięty" in dane.uwagi
 
+
+def test_miniony_miesiac_otwarty_z_zerem_bez_zrodla_idzie_bez_kwoty(tmp_path, conn, monkeypatch):
+    """Listopad minął i jest otwarty, wyliczona kwota to 0,00 zł, a w księdze nie ma zamkniętego miesiąca do szacunku.
+    Zero nie jest kwotą: VAT stoi na liście „bez kwoty” z dotychczasowym powodem, a nie jako pewna wpłata 0,00 zł
+    (status „oplacone” w oknie i na stronie). Przed poprawką wyliczone 0,00 zł trafiało do wpłat."""
+
+    def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
+        if okres != "2026-11":
+            return (), (), ""
+        return (_wplata_vat(okres, Decimal("0.00")),), (), ""
+
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_miesiaca", wplaty_miesiaca)
+    monkeypatch.setattr(uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: False)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"] == []
+    bez_kwoty = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata" and "VAT za 2026-11" in p.opis]
+    assert len(bez_kwoty) == 1
+    assert "zamknij miesiąc w kroku 7" in bez_kwoty[0].opis
 
 def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
     """Config „czynny", profilów brak: VAT dotyczy z configu, ale metody z

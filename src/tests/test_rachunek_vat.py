@@ -582,6 +582,25 @@ def test_drugi_zapis_postanowienia_po_sprawdzeniu_nie_nadpisuje_pierwszego(conn,
     assert wniosek.kwota_przekazana is None
 
 
+def test_wniosek_z_data_z_przyszlosci_przyjmuje_postanowienie_z_dzisiejsza_data(conn, cfg, kontekst, monkeypatch):
+    """Wniosek złożony przed poprawką, z literówką w roku (złożenie 2028-01-15), został przyjęty, gdy dzień był 2028-02-01.
+    Dziś jest 2027-03-01. Postanowienie z dzisiejszą datą przechodzi, a wcześniejsze niż dziś odmawia się. Przed poprawką
+    granicą dolną była data złożenia, więc żadne postanowienie nie przechodziło przed 2028-01-15, a wniosek wisiałby do 2028 roku."""
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2028, 2, 1))
+    wid = _wniosek(conn, cfg, kontekst, data="2028-01-15")
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="wcześniejsze niż złożenie"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-02-28", wynik="odmowa",
+        )
+    ur.zapisz_postanowienie(
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01", wynik="odmowa",
+    )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "odmowa"
+
+
 def test_rachunek_w_walucie_obcej_nie_spelnia_art_108e(conn):
     # Art. 108e: rachunek rozliczeniowy prowadzony w walucie polskiej. Rachunek w EUR go nie zastępuje.
     conn.execute(
