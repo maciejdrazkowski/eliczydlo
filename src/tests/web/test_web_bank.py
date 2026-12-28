@@ -217,7 +217,7 @@ def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
 
 
 @pokrywa_mutacje("uzupelnij_roznice_kursowa")
-def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrzezenie(
+def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_koryguje_wartosc_srodka(
     klient, csrf_sesji, baza_ksiegowa
 ):
     """Zapłata z rachunku w złotych 783,00 zł za 180,00 EUR, środek przyjęty 12.10, zapłata też 12.10. Różnica
@@ -249,7 +249,6 @@ def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrz
         "SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()
     assert Decimal(str(korekta[0])) == Decimal("7.20") and korekta[1] is not None
-    assert "HX-Refresh" not in po_zgodzie.headers
     wiersz = baza_ksiegowa.execute(
         "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
         (pozycja_id,),
