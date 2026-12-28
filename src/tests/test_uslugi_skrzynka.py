@@ -1661,6 +1661,65 @@ def test_zakup_z_zamknietego_miesiaca_wraca_jako_pozycja_ze_wskazaniem_otwartego
     assert "(2026-11)" in karty[0].tytul
     assert "--miesiac 2026-12" in karty[0].naprawa
 
+def test_zamkniety_miesiac_po_koncu_dzialalnosci_nie_zbiera_dowodow(cfg, conn, tmp_path):
+    """Działalność kończy się 15.10.2026. Zakup z 30.11.2026 w zamkniętym listopadzie nie wraca jako pozycja, bo po
+    końcu podmiotu nie ma czego naprawiać. Zakup z 5.10.2026 w zamkniętym październiku, czyli przed końcem, wraca."""
+    from eliczydlo.kpir import model as kpir_model  # noqa: PLC0415
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    cfg_koniec = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2026, 10, 15)},
+        },
+    )
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _dodaj_fakture_zakupu(conn, nr_ksef="KSEF-KONIEC-LIS", netto="1000.00", vat="230.00", data="2026-11-30")
+    _dodaj_fakture_zakupu(conn, nr_ksef="KSEF-KONIEC-PAZ", netto="500.00", vat="115.00", data="2026-10-05")
+    _zamknij_miesiac(conn, "2026-11")
+    _zamknij_miesiac(conn, "2026-10")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_koniec, conn, dzisiaj=date(2026, 12, 12))
+
+    identyfikatory = [p.identyfikator for p in wynik.pozycje]
+    assert not [i for i in identyfikatory if i.startswith("problem:2026-11:zakup_niezaksiegowany:")]
+    assert [i for i in identyfikatory if i.startswith("problem:2026-10:zakup_niezaksiegowany:")]
+
+
+def test_zamkniecia_nie_zgladaja_miesiecy_przed_startem_dzialalnosci(cfg, conn, tmp_path, monkeypatch):
+    """Działalność od 1.06.2026. Miesiąc 2026-03 z wpisami i bez zamknięcia, gotowy do zamknięcia według bramki, nie
+    dostaje karty, bo leży przed startem. Miesiąc 2026-07 po starcie dostaje."""
+    cfg_start = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "dzialalnosc": {"data_rozpoczecia": date(2026, 6, 1)}},
+    )
+
+    def wpisy(_conn, rok: int):
+        miesiace = (
+            (
+                StanMiesiaca(miesiac="2026-03", zamkniety=False, przychod=Decimal("0"), koszty=Decimal("0")),
+                StanMiesiaca(miesiac="2026-07", zamkniety=False, przychod=Decimal("0"), koszty=Decimal("0")),
+            )
+            if rok == 2026
+            else ()
+        )
+        return StanKsiegi(rok=rok, remanent_istnieje=False, miesiace=miesiace)
+
+    def stan(_cfg, _conn, okres: str):
+        return SimpleNamespace(poza_zakresem_ksiegi=False, mozna_zamknac=True)
+
+    monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", stan)
+
+    pozycje = skrzynka._pozycje_zamkniec(cfg_start, conn, 2026, "2026-08")
+
+    assert [p.identyfikator for p in pozycje] == ["zamkniecie:2026-07"]
+
+
 def test_dowody_po_zamknieciu_zwraca_pary_miesiac_problem_raz(cfg, conn, monkeypatch):
     """`dowody_po_zamknieciu` dostaje listę zamkniętych miesięcy i zwraca pary (miesiąc, Problem). Zakup z innego
     miesiąca niż zamknięty się nie zgłasza, a odczyt zakupów roku idzie raz na wywołanie, nie raz na miesiąc.

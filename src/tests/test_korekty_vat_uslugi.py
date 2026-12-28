@@ -4318,6 +4318,12 @@ def test_zakup_eur_zaplata_w_zlotych_z_roznica_nie_odmawia_jpk(conn, tmp_path, m
 
     assert wiersze == []
     assert wyjasnienia == []
+    # Miesiąc zapłaty (2027-02) też bez odmowy i bez K_46: zapłata 5300 zł to 1230 EUR według różnicy kursowej.
+    wyjasnienia_zaplaty: list[korekty_vat.WyjasnienieKorekty] = []
+    wiersze_zaplaty = korekty_vat._zakup_zle_dlugi(conn, "2027-02", wyjasnienia_zaplaty)
+
+    assert wiersze_zaplaty == []
+    assert wyjasnienia_zaplaty == []
 
 
 def test_zakup_eur_zaplata_w_zlotych_bez_rozliczenia_daje_jedno_wyjasnienie(conn, tmp_path, monkeypatch):
