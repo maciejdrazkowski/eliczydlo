@@ -2264,6 +2264,30 @@ def test_zaplata_zlotowka_pokrywajaca_brutto_pln_zeruje_saldo_walutowe(
     assert (wynik.saldo, wynik.uwaga) == (Decimal("0"), None)
 
 
+def test_zaplata_zlotowka_nie_pokrywa_naleznosci_po_korekcie_saldo_nieznane(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zakup 1230,00 EUR po kursie 4,31 zł (brutto pierwotnej 5 301,30 zł). Korekta +246,00 EUR (1 060,26 zł) podnosi
+    należność grupy do 1230,00 + 246,00 = 1476,00 EUR, czyli 1476,00 x 4,31 = 6 361,56 zł. Zapłata 5 301,30 zł z rachunku
+    w złotych, przypisana do faktury, bez rozliczenia w księgach: pokrywa pierwotną, ale nie grupę. Saldo jest
+    nieznane (`None`) z uwagą, bo zapłaty w złotych nie da się porównać z należnością po korekcie bez własnego kursu.
+    Przed poprawką porównanie z brutto_pln pierwotnej dawało saldo 0, więc 246,00 EUR znikało z prognozy."""
+    from eliczydlo.bank import rozrachunki as bank_rozrachunki
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR", netto="1000.00", vat="230.00", brutto="1230.00")
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    _dekret_zakupu_w_eur(cfg, conn, faktura_id)
+    _pozycja_wyciagu(
+        conn, kwota="-5301.30", opis="Przelew w złotych", hash_pozycji="hash-zlotowka-bez-korekty",
+        iban="PL61109010140000071219812874", faktura_zakupu_id=faktura_id,
+    )
+
+    wynik = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, Decimal("1476.00"), "EUR")
+    assert wynik.saldo is None
+    assert wynik.uwaga is not None
+
+
 def test_zaplata_zlotowka_niepokrywajaca_brutto_pln_zostaje_z_uwaga(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
