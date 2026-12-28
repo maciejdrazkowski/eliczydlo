@@ -725,11 +725,18 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None and wynik.opis_kosztu is None:
         print(
             "Faktura odfiltrowana — sprzedawca testowy (api-test), "
             "NIE zaksięgowana w KPIR."
         )
+        conn.close()
+        return 0
+
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+        # Korekta środka trwałego: koszt idzie odpisami, a VAT do rejestru nie wszedł, bo oryginał nie ma wiersza rejestru.
+        print("Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT.")
+        print(wynik.opis_kosztu)
         conn.close()
         return 0
 
