@@ -91,6 +91,7 @@ from eliczydlo.kursy.nbp import WynikKursu, przelicz_na_zlote
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.ksiegi.rozrachunki import (
     PozycjaWyciaguDoRozliczenia,
     RodzajRozrachunku,
@@ -739,19 +740,70 @@ def stornuj_dekret(
     # Storno dekretu zaliczki albo jej rozliczenia zdjąłoby dekret bez cofnięcia rozliczenia, więc odmowa wskazuje
     # tę czynność.
     _odmow_gdy_zaliczka_wiaze_dekret(conn, dekret_id)
+    _odmow_gdy_wplata_do_usuniecia(conn, dekret_id)
+    wplata = _wplata_dekretu(conn, dekret_id)
     opis_storna = opis
     if _zaplata_waluty_bez_roznicy(conn, dekret_id):
         opis_storna = f"{opis}. {_OSTRZEZENIE_ZAPLATY_BEZ_ROZNICY}"
+    if wplata is not None:
+        opis_storna = f"{opis_storna}. {_zdanie_wplata_zostaje(wplata.id)}"
     with operacja(conn, kontekst), transakcja(conn):
         _cofnij_rozliczenia_zaliczek(
             conn, koncowa_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
         )
-        return ksiegi_dekretacja.stornuj_dekret(
+        storno_id = ksiegi_dekretacja.stornuj_dekret(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
             opis=opis_storna,
         )
+        conn.execute(
+            "UPDATE wynagrodzenie_platnika_dra SET dekret_id = NULL, przyczyna_braku = ? WHERE dekret_id = ?",
+            (f"dekret {dekret_id} stornowany", dekret_id),
+        )
+        if wplata is not None:
+            core_dziennik.zapisz(
+                conn,
+                operacja="wplata_zostaje_po_stornie",
+                encja="wplata",
+                encja_id=wplata.id,
+                dane_przed={"dekret_id": dekret_id},
+                dane_po={"dekret_id": dekret_id, "storno_id": storno_id},
+            )
+        return storno_id
+
+
+def _wplata_dekretu(conn: sqlite3.Connection, dekret_id: int) -> podatki_wplaty.Wplata | None:
+    """Wpłata, której zapisem jest ten dekret, albo `None`. Wpłata wskazuje dekret przez `dekret_id`."""
+    return next((w for w in podatki_wplaty.lista(conn) if w.dekret_id == dekret_id), None)
+
+
+def _odmow_gdy_wplata_do_usuniecia(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Dekret wpłaty da się stornować tylko razem z usunięciem wpłaty, czyli przez jej rejestr.
+
+    Gdy wpłatę da się usunąć, storno dekretu odmawia przed zapisem i wskazuje „Usuń wpłatę”. Gdy się nie da
+    (potwierdzenie przelewu, zeznanie, KPiR), storno przechodzi, a wpłata zostaje z opisem w dzienniku.
+    """
+    wplata = _wplata_dekretu(conn, dekret_id)
+    if wplata is None:
+        return
+    # Import w ciele funkcji: `uslugi.podatki` wraca do tego modułu.
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    try:
+        uslugi_podatki._sprawdz_usuniecie_wplaty(conn, wplata)
+    except NieprawidloweDaneError:
+        return
+    raise KsiegiError(
+        f"Dekret {dekret_id} jest zapłatą wpłaty {wplata.id}. Usuń wpłatę w rejestrze wpłat: jej storno idzie "
+        "razem z usunięciem. Dekret NIE został stornowany.",
+        kod="ksiegi.dekret_wplaty",
+    )
+
+
+def _zdanie_wplata_zostaje(wplata_id: int) -> str:
+    """Zdanie w opisie storna i w dzienniku, gdy wpłata zostaje w rejestrze po stornie jej dekretu."""
+    return f"Wpłata {wplata_id} zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie."
 
 
 def _odmow_gdy_zaliczka_wiaze_dekret(conn: sqlite3.Connection, dekret_id: int) -> None:
