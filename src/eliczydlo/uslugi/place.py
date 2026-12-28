@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
-from eliczydlo.core import dziennik
+from eliczydlo.core import dziennik, plik_wyniku
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
@@ -9257,8 +9257,8 @@ def wystaw_pit11(
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
-    Pliki powstają przed zapisem rejestru; rejestr i dziennik idą w jednej
-    transakcji, a przy błędzie pliki z tej partii są usuwane."""
+    Rejestr i dziennik idą w jednej transakcji; plik z wpisem dziennika trafia na dysk po jej commicie
+    (`plik_wyniku.zapisz_wpis_z_plikiem`). Gdy zapis na dysk padnie, plik czeka w bazie na ponowienie."""
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
     _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
@@ -9330,6 +9330,12 @@ def wystaw_pit11(
                 "Program nie nadpisuje cudzych plików; usuń go albo przenieś.",
                 kod="place.pit11",
             )
+        if plik_wyniku.zalegly_zapis(conn, sciezka):
+            raise NieprawidloweDaneError(
+                f"Plik {sciezka.name} czeka w bazie na zapis, bo poprzedni zapis na dysk nie wyszedł. "
+                "Uruchom `eliczydlo plik ponow`, zanim wystawisz tę informację ponownie.",
+                kod="place.pit11",
+            )
         planowane.append((osoba_id, sciezka, xml))
 
     if not planowane:
@@ -9342,39 +9348,25 @@ def wystaw_pit11(
             kod=next(iter(blokady.values()))[0] if zablokowane else "place.pit11",
         )
 
-    katalog.mkdir(parents=True, exist_ok=True)
-    zapisane: list[Path] = []
     wyniki: list[WynikPit11] = []
-    try:
+    with operacja(conn, kontekst), transakcja(conn):
         for osoba_id, sciezka, xml in planowane:
-            _zapisz_plik(sciezka, xml)
-            zapisane.append(sciezka)
-            wyniki.append(
-                WynikPit11(
-                    ubezpieczony_id=osoba_id,
-                    sciezka=sciezka,
-                    sha256=hashlib.sha256(xml).hexdigest(),
-                )
+            numer = numery[osoba_id]
+            sha256 = hashlib.sha256(xml).hexdigest()
+            if numer:
+                place_pit11.zapisz_korekte_wydana(conn, rok, osoba_id, numer, sha256)
+            else:
+                place_pit11.zapisz_informacje_wydana(conn, rok, osoba_id, sha256)
+            plik_wyniku.zapisz_wpis_z_plikiem(
+                conn,
+                operacja="pit11_korekta" if numer else "pit11_wydany",
+                encja="ubezpieczony",
+                encja_id=osoba_id,
+                sciezka=sciezka,
+                bajty=xml,
+                dane_po={"rok": rok, "numer_korekty": numer, "sha256": sha256},
             )
-        with operacja(conn, kontekst), transakcja(conn):
-            for wynik in wyniki:
-                numer = numery[wynik.ubezpieczony_id]
-                if numer:
-                    place_pit11.zapisz_korekte_wydana(conn, rok, wynik.ubezpieczony_id, numer, wynik.sha256)
-                else:
-                    place_pit11.zapisz_informacje_wydana(conn, rok, wynik.ubezpieczony_id, wynik.sha256)
-                dziennik.zapisz(
-                    conn,
-                    operacja="pit11_korekta" if numer else "pit11_wydany",
-                    encja="ubezpieczony",
-                    encja_id=wynik.ubezpieczony_id,
-                    dane_po={"rok": rok, "numer_korekty": numer, "sha256": wynik.sha256},
-                )
-    except BaseException:
-        for sciezka in zapisane:
-            with contextlib.suppress(OSError):
-                sciezka.unlink(missing_ok=True)
-        raise
+            wyniki.append(WynikPit11(ubezpieczony_id=osoba_id, sciezka=sciezka, sha256=sha256))
     pominiete = tuple(w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids) if pominiete_ids else ()
     return WynikWystawieniaPit11(wyniki=tuple(wyniki), pominiete=pominiete, zablokowane=zablokowane)
 
