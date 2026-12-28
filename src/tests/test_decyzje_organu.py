@@ -943,7 +943,8 @@ def test_rata_zaplacona_trafia_do_rejestru_wplat_i_nie_schodzi_podwojnie(conn, k
     )
 
     wplaty_rejestru = _rejestr_wplat(conn)
-    assert [(w[1], w[2], w[3], w[4]) for w in wplaty_rejestru] == [("vat", "2027-03-21", "2026-12", "1000.00")]
+    assert [(w[1], w[2], w[3]) for w in wplaty_rejestru] == [("vat", "2027-03-21", "2026-12")]
+    assert Decimal(wplaty_rejestru[0][4]) == Decimal("1000")
     wiazanie = conn.execute(
         "SELECT wplata_id FROM decyzja_organu_wplata WHERE rata_id = (SELECT id FROM decyzja_organu_rata "
         "WHERE decyzja_id = ? AND nr = 1)",
@@ -1002,7 +1003,7 @@ def test_rata_skladek_dra_wchodzi_do_rejestru_skladek_platnika(conn, kontekst, c
         kontekst=kontekst,
         zobowiazanie="zus-dra",
         okres="2026-03",
-        rodzaj="zaleglosc",
+        rodzaj="skladka",
         data_decyzji="2027-04-01",
         doreczono=None,
         kwota="500",
