@@ -11,16 +11,15 @@ wątku roboczego), wynik wraca sygnałem `wynik_gotowy`/`blad`.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, date, datetime
 from typing import Any, NamedTuple, Sequence, cast
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
     QMessageBox,
     QStackedWidget,
-    QStatusBar,
     QVBoxLayout,
     QWidget,
 )
@@ -33,15 +32,9 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.pasek_srodowiska import PasekSrodowiska, tytul_okna
+from eliczydlo.gui.pasek_srodowiska import tytul_okna
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
-from eliczydlo.gui.powloka import (
-    NaglowekAplikacji,
-    NawigacjaBoczna,
-    PasekKopii,
-    StopkaOkna,
-    pokaz_o_programie,
-)
+from eliczydlo.gui.powloka import NawigacjaBoczna, pokaz_o_programie
 from eliczydlo.gui.screens.bank import EkranBank
 from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
 from eliczydlo.gui.screens.centrum_diagnostyka import EkranCentrumDiagnostyka
@@ -100,6 +93,9 @@ from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
+from eliczydlo.gui.szkielet import NaglowekProgramu, PasekPowrotu, PasStanu
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -644,6 +640,12 @@ def _osoba_z_konfiguracji(cfg: Konfiguracja, zapasowo: str) -> str:
     return osoba or zapasowo
 
 
+#: Opis środowiska testowego na pasie stanu (dawniej pasek środowiska, zlecenie E02).
+_TEKST_PROBNY = (
+    "ŚRODOWISKO: TEST (ksef-test.mf.gov.pl) — żadna wysyłka stąd nie trafia do prawdziwego KSeF"
+)
+
+
 class OknoGlowne(QMainWindow):
     #: (entity_id) — właściciel wybrał w nagłówku INNY podmiot niż
     #: otwarty. Okno samo bazy nie przełącza: wymiana kontekstu (config,
@@ -675,7 +677,13 @@ class OknoGlowne(QMainWindow):
         # argumentem, bo sygnatura `OknoGlowne(cfg, watek, stan)` jest
         # używana przez `zrzuty_gui.py` i cztery pliki testów.
         self.kontekst_powloki = KontekstPowloki(cfg.firma_nip, self)
-        self._naglowek = NaglowekAplikacji(
+        self._okres = uslugi_okres.miesiac_startowy(cfg, date.today())
+        self._okres_startowy = self._okres
+        self._do_odswiezenia: set[Any] = set()
+        self._tekst_kopii = ""
+        self._tekst_bledu = ""
+        self._tekst_srodowiska = ""
+        self._naglowek = NaglowekProgramu(
             self._nazwa_firmy,
             # Lista podmiotów pochodzi z rejestru (`uslugi.rejestr_podmiotow`)
             # i wchodzi tu gotowa, bo okno nie ma prawa decydować, jakie
@@ -688,20 +696,19 @@ class OknoGlowne(QMainWindow):
             if podmioty
             else ((cfg.firma_nip, f"NIP {cfg.firma_nip}"),),
             stan.ksef_srodowisko,
-            stan.rok_podatkowy,
-            rok_rozpoczecia=cfg.data_rozpoczecia.year,
         )
-        self._naglowek.podmiot_wybrany.connect(self._podmiot_wybrany_w_naglowku)
-        self._naglowek.rok_zmieniony.connect(self._rok_z_naglowka)
+        self._naglowek.firma_wybrana.connect(self._podmiot_wybrany_w_naglowku)
+        self._naglowek.okres_zmieniony.connect(self._zmien_okres)
         self.kontekst_powloki.podmiot_zmieniony.connect(self._podmiot_zmieniony)
 
-        self._pasek_srodowiska = PasekSrodowiska(stan.ksef_srodowisko)
+        self._pas_stanu = PasStanu()
+        self._tekst_srodowiska = _TEKST_PROBNY if stan.ksef_srodowisko != "prod" else ""
+        self._odswiez_pas_stanu()
+        self._pasek_powrotu = PasekPowrotu()
+        self._pasek_powrotu.powrot.connect(self._zmien_okres)
 
-        # Pasek kopii istnieje tylko w oknie pracującym na kopii z serwera
-        # (`WatekZdalny`); okno z lokalną bazą go ukrywa i jego układ jest
-        # taki jak dawniej.
-        self._pasek_kopii = PasekKopii()
-        self._pasek_kopii.setVisible(isinstance(watek, WatekZdalny))
+        # Odświeżenie kopii w pasie stanu istnieje tylko przy kopii z serwera (`WatekZdalny`).
+        self._pas_stanu.pokaz_odswiez(isinstance(watek, WatekZdalny))
 
         # Rodzaj księgi rozstrzyga, KTÓRE ekrany w ogóle powstają (
         # Odczytany raz i zapamiętany, bo pytany jest
@@ -718,7 +725,7 @@ class OknoGlowne(QMainWindow):
 
         # Forma prawna do paska górnego (brama 6: „JDG i spółka pokazują
         # właściwą nawigację i formę prawną"). Ustawiana TUTAJ, a nie w
-        # konstruktorze `NaglowekAplikacji` kilkanaście linii wyżej,
+        # konstruktorze `NaglowekProgramu` kilkanaście linii wyżej,
         # świadomie: `cfg.forma_prawna` ODMAWIA dla configu bez tego pola,
         # a jedynym miejscem tej odmowy ma zostać `cfg.rodzaj_ksiegi`
         # linijkę wyżej — inaczej ten sam brak dawałby dwa różne
@@ -921,6 +928,10 @@ class OknoGlowne(QMainWindow):
                 opis.append((grupa.etykieta, grupa.ikona, dzieci_opis))
             return opis
 
+        for ekran in self._ekrany_miesieczne():
+            ustaw = getattr(ekran, "ustaw_okres", None)
+            if ustaw is not None:
+                ustaw(self._okres)
         grupy_gorne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna)
         grupy_dolne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna, _GRUPY_DOLNE)
 
@@ -1027,29 +1038,14 @@ class OknoGlowne(QMainWindow):
         uklad.setContentsMargins(0, 0, 0, 0)
         uklad.setSpacing(0)
         uklad.addWidget(self._naglowek)
-        uklad.addWidget(self._pasek_srodowiska)
-        uklad.addWidget(self._pasek_kopii)
+        uklad.addWidget(self._pas_stanu)
+        uklad.addWidget(self._pasek_powrotu)
         uklad.addWidget(srodek, 1)
         self.setCentralWidget(centralny)
 
-        # Pasek stanu: `QStatusBar` jest wyłącznie OPRAWĄ, całą treść
-        # (datę danych) niesie `StopkaOkna`. Pusty pasek zajmowałby
-        # miejsce na dole okna i nie mówił niczego.
-        #
-        # Komunikaty o PRACY nadal idą wyłącznie do `_naglowek.status`
-        # (jeden komponent zamiast wielu wariantów). Stopka mówi co
-        # innego i w innym czasie: nie „co się teraz dzieje", tylko „z
-        # której chwili jest to, co widać". `showMessage` na tym pasku
-        # nadal nie wolno wołać — przykryłby stopkę własnym napisem.
-        self._stopka = StopkaOkna()
-        pasek_stanu = QStatusBar()
-        pasek_stanu.setSizeGripEnabled(False)
-        pasek_stanu.addWidget(self._stopka, 1)
-        self.setStatusBar(pasek_stanu)
 
         self._ekran_pulpit.krok_wybrany.connect(self._pokaz_ekran)
         self._ekran_skrzynka.zadano_ekran.connect(self._pokaz_ekran_z_skrzynki)
-        self._ekran_ustawienia.rok_zmieniony.connect(self._rok_zmieniony)
         self._ekran_ustawienia.srodowisko_zmienione.connect(self._srodowisko_zmienione)
         if self._ekran_ksiega is not None:
             self._ekran_ksiega.przycisk_eksport.clicked.connect(self._eksportuj_ksiege)
@@ -1067,12 +1063,17 @@ class OknoGlowne(QMainWindow):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         if isinstance(self._watek, WatekZdalny):
-            self._pasek_kopii.ustaw_stan(self._watek.aktualny_stan_kopii)
-            self._watek.stan_kopii.connect(self._pasek_kopii.ustaw_stan)
+            self._pokaz_stan_kopii(self._watek.aktualny_stan_kopii)
+            self._watek.stan_kopii.connect(self._pokaz_stan_kopii)
             self._ekran_pulpit.ustaw_stan_kopii(self._watek.aktualny_stan_kopii)
             self._watek.stan_kopii.connect(self._ekran_pulpit.ustaw_stan_kopii)
             self._watek.kopia_odswiezona.connect(self._kopia_odswiezona)
-            self._pasek_kopii.odswiez_zadano.connect(self._watek.odswiez_kopie)
+            self._pas_stanu.odswiez_zadano.connect(self._watek.odswiez_kopie)
+            # Wiek kopii przelicza się co minutę: „5 min temu” starzeje się bez żadnego zdarzenia.
+            zdalny = self._watek
+            self._zegar_kopii = QTimer(self)
+            self._zegar_kopii.timeout.connect(lambda: self._pokaz_stan_kopii(zdalny.aktualny_stan_kopii))
+            self._zegar_kopii.start(60_000)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
@@ -1133,6 +1134,7 @@ class OknoGlowne(QMainWindow):
         # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
         self._stos_ekranow.setCurrentIndex(indeks)
         ekran = self._stos_ekranow.widget(indeks)
+        self._doczytaj(ekran)
         if ekran is self._ekran_sme:
             self._ekran_sme.odswiez()
         elif ekran is self._ekran_korespondencja_urzedu:
@@ -1149,14 +1151,12 @@ class OknoGlowne(QMainWindow):
         self._odswiez_dane()
 
     def _odswiez_dane(self) -> None:
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres[:4])
+        self._naglowek.status.setToolTip("")
+        for ekran in self._ekrany_miesieczne():
+            self._do_odswiezenia.add(ekran)
+        self._doczytaj(self._stos_ekranow.currentWidget())
         self._naglowek.status.pracuje(f"Wczytywanie danych za rok {rok}…")
-        # Stopka wraca do „wczytywanie" przy KAŻDYM odświeżeniu, również
-        # po zmianie roku i po przełączeniu podmiotu: data ostatniego
-        # udanego odczytu opisuje wtedy zestaw danych, którego okno już
-        # nie pokazuje, więc zostawiona na ekranie kłamałaby o tym, co
-        # widać.
-        self._stopka.wczytywanie()
         # `kontekst_powloki.wyslij` zamiast `watek.wykonaj` — zapamiętuje
         # rewizję, w której zlecenie powstało, żeby odpowiedź sprzed
         # przełączenia podmiotu nie wpadła do świeżo przełączonego ekranu
@@ -1174,27 +1174,20 @@ class OknoGlowne(QMainWindow):
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
             )
-        self._ekran_zamkniecia.odswiez()
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
         # To samo odświeżenie wczytuje sekcję zakończenia działalności, która czyta stan z configu i bazy. Bez niego
         # zostaje napis „Wczytywanie stanu…” i wyszarzone przyciski, aż właściciel naciśnie „Pokaż” (C120#3).
         if self._ekran_remanenty is not None:
             self._ekran_remanenty.ustaw_rok(rok)
             self._ekran_remanenty.odswiez()
-        self._ekran_faktury.odswiez()
-        self._ekran_faktury_zakupu.odswiez()
         self._ekran_kontrahenci.odswiez()
         self._ekran_srodki_trwale.odswiez()
+        if self._ekran_pit11_danina is not None:
+            self._ekran_pit11_danina.odswiez()
         # Po zapisie w innym ekranie (faktura SME, kurs) i po pobraniu kopii z serwera te ekrany czytają dane od nowa.
         self._ekran_sme.odswiez()
         self._ekran_korespondencja_urzedu.odswiez()
         self._ekran_postepowania_podatkowe.odswiez()
-        if self._ekran_podatki is not None:
-            self._ekran_podatki.odswiez()
-        if self._ekran_ryczalt is not None:
-            self._ekran_ryczalt.odswiez()
-        if self._ekran_pit11_danina is not None:
-            self._ekran_pit11_danina.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą NIEZWIĄZANYCH
@@ -1274,7 +1267,7 @@ class OknoGlowne(QMainWindow):
         # Warunek jak przy eksporcie: metoda jest publiczną powierzchnią okna dla testów.
         if self._ekran_ksiega is None:
             return
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres[:4])
         self._naglowek.status.pracuje(f"Drukowanie księgi za rok {rok}…")
         self.kontekst_powloki.wyslij(
             self._watek, _POL_WYDRUK, polecenia.drukuj_ksiege, rok=rok, opis=f"Wydruk KPiR za rok {rok}"
@@ -1301,7 +1294,7 @@ class OknoGlowne(QMainWindow):
         # podmiot w ogóle nie prowadzi.
         if self._ekran_ksiega is None:
             return
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres[:4])
         self._naglowek.status.pracuje(f"Eksportowanie księgi za rok {rok}…")
         self.kontekst_powloki.wyslij(
             self._watek, _POL_EKSPORT, polecenia.eksportuj_ksiege, rok
@@ -1366,7 +1359,7 @@ class OknoGlowne(QMainWindow):
         return [
             ("Wersja", __version__),
             ("Podmiot", f"{self._nazwa_firmy} — NIP {self._cfg.firma_nip}"),
-            ("Rok podatkowy", str(self._stan.rok_podatkowy)),
+            ("Rok podatkowy", str(int(self._okres[:4]))),
             ("Środowisko KSeF", self._stan.ksef_srodowisko),
             ("Katalog danych", str(self._cfg.katalog_glowny)),
             (
@@ -1491,11 +1484,9 @@ class OknoGlowne(QMainWindow):
     # --- routing wyników ---
 
     def _chwila_danych_pulpitu(self) -> datetime | None:
-        """Chwila, na którą stopka datuje dane Pulpitu. `None` znaczy „teraz”: lokalna baza
-        czyta na bieżąco. Okno zdalne czyta Pulpit z kopii ksiąg (`odczyt_lokalny`), więc dane
-        są z chwili pobrania kopii, a nie z chwili odczytu. Kopia zawsze ma datę, bo okno zdalne
-        startuje z kopii. Zmiana stanu kopii bez nowego odczytu nie zmienia danych na ekranie,
-        więc stopka nie przelicza się wtedy; nowa kopia i tak wymusza odczyt Pulpitu."""
+        """Chwila, na którą datuje się dane Pulpitu. `None` znaczy „teraz”: lokalna baza
+        czyta na bieżąco. Okno zdalne czyta Pulpit z kopii ksiąg, więc dane są z chwili
+        pobrania kopii."""
         if not isinstance(self._watek, WatekZdalny):
             return None
         pobrano = self._watek.aktualny_stan_kopii.pobrano
@@ -1512,16 +1503,12 @@ class OknoGlowne(QMainWindow):
         if id_polecenia == _POL_PULPIT:
             self._ekran_pulpit.pokaz_dane(wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Pulpit zaktualizowany.")
-            # Stopkę datuje odczyt PULPITU, a nie księgi ani eksportu.
-            # Wybór jest arbitralny tylko z pozoru: Pulpit jest jedynym
-            # zleceniem, które zbiera stan CAŁEGO roku (zaległości,
-            # terminy, kroki procesu), więc jego powrót jest chwilą, o
-            # której najbliżej prawdy da się napisać „dane na dzień".
-            # Eksport (`_POL_EKSPORT`) świadomie stopki nie datuje — to
-            # zapis pliku, nie odczyt danych okna.
-            self._stopka.wczytano(self._chwila_danych_pulpitu())
+            chwila = self._chwila_danych_pulpitu()
+            self._naglowek.status.setToolTip(f"Dane z {chwila:%H:%M}" if chwila else "")
+            self._tekst_bledu = ""
+            self._odswiez_pas_stanu()
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
-            self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
+            self._ekran_ksiega.ustaw_wiersze(int(self._okres[:4]), wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
         elif id_polecenia == _POL_PRZYCHOD:
             if isinstance(wynik, uslugi_kpir.WynikZaksiegowaniaPrzychodu):
@@ -1531,14 +1518,14 @@ class OknoGlowne(QMainWindow):
                 QMessageBox.information(self, "Przychód zaksięgowany", zdanie)
             self._naglowek.status.gotowe("Przychód zaksięgowany w KPiR.")
             self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
             )
         elif id_polecenia == _POL_WYDRUK:
             if wynik is None:
                 QMessageBox.information(
                     self,
                     "Nic do wydruku",
-                    f"Księga za rok {self._stan.rok_podatkowy} nie ma wpisów, więc nie ma czego drukować.",
+                    f"Księga za rok {int(self._okres[:4])} nie ma wpisów, więc nie ma czego drukować.",
                 )
                 self._naglowek.status.gotowe("Brak wpisów do wydruku.")
             else:
@@ -1568,7 +1555,7 @@ class OknoGlowne(QMainWindow):
         elif id_polecenia == _POL_NATURA:
             self._naglowek.status.gotowe("Wynagrodzenie w naturze zapisane.")
             self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
             )
         elif id_polecenia == _POL_KOREKTA_VAT:
             if isinstance(wynik, uslugi_kpir.WynikKorektyVatPoUtracie):
@@ -1583,7 +1570,7 @@ class OknoGlowne(QMainWindow):
                 )
             self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
             )
         elif id_polecenia == _POL_EKSPORT:
             if self._panel_eksportu_ksiegi is not None:
@@ -1621,7 +1608,7 @@ class OknoGlowne(QMainWindow):
             # Bez połączenia pulpit liczy się z kopii laptopa: zaległości VAT bez XML zakupu idą do `nie_sprawdzono`.
             # Bez okna błędu i bez stanu 5, bo brak połączenia to nie awaria odczytu.
             self.kontekst_powloki.wyslij(
-                self._watek, _POL_PULPIT, polecenia.pobierz_dane_pulpitu_z_kopii, self._stan.rok_podatkowy
+                self._watek, _POL_PULPIT, polecenia.pobierz_dane_pulpitu_z_kopii, int(self._okres[:4])
             )
             return
         if id_polecenia == _POL_PULPIT:
@@ -1631,10 +1618,8 @@ class OknoGlowne(QMainWindow):
             # komunikatu — nie do odróżnienia od „sprawdzone, zero
             # zaległości" (patrz `EkranPulpit.pokaz_blad`).
             self._ekran_pulpit.pokaz_blad(wyjatek)
-            # Ta sama luka w stopce co na ekranie: bez tego pasek na dole
-            # zostawałby na „wczytywanie…" w nieskończoność, czyli
-            # obiecywałby odczyt, który już się nie powiedzie.
-            self._stopka.nie_udalo_sie()
+            self._tekst_bledu = "Nie udało się wczytać danych."
+            self._odswiez_pas_stanu()
         elif id_polecenia == _POL_KSIEGA:
             # Stan 5, ta sama luka co wyżej i ten sam wzorzec naprawy
             #: bez tego wywołania
@@ -1659,34 +1644,59 @@ class OknoGlowne(QMainWindow):
 
     # --- reakcja na zmiany w Ustawieniach ---
 
-    def _rok_zmieniony(self, rok: int) -> None:
-        """Rok zmieniony na ekranie `Ustawienia`. Selektor w pasku górnym
-        pokazuje TĘ SAMĄ wartość (`StanAplikacji.rok_podatkowy`), więc
-        musi za nią nadążyć — inaczej program pokazywałby dwa różne lata
-        naraz i nie dałoby się powiedzieć, za który liczy."""
-        self._naglowek.ustaw_rok(rok)
-        self._odswiez_dane()
+    def _zmien_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka obowiązuje cały program. Ekrany miesięczne dostają go
+        przez `ustaw_okres` i czytają dane za niego. Widoczny ekran odczytuje od razu,
+        ukryty dostaje znacznik i czyta dopiero przy wejściu (`_doczytaj`)."""
+        self._okres = okres
+        self._naglowek.ustaw_okres(okres)
+        self._pasek_powrotu.ustaw(okres, self._okres_startowy)
+        for ekran in self._ekrany_miesieczne():
+            ustaw = getattr(ekran, "ustaw_okres", None)
+            if ustaw is not None:
+                ustaw(okres)
+            self._do_odswiezenia.add(ekran)
+        self._doczytaj(self._stos_ekranow.currentWidget())
 
-    def _rok_z_naglowka(self, rok: int) -> None:
-        """Rok zmieniony selektorem w pasku górnym. Lustrzane odbicie
-        `_rok_zmieniony`: zapisuje stan, dosuwa DRUGI selektor (ten na
-        ekranie `Ustawienia`) i odświeża dane.
+    def _ekrany_miesieczne(self) -> tuple[Any, ...]:
+        """Ekrany, które czytają dane za miesiąc z nagłówka."""
+        kandydaci = (
+            self._ekran_bank,
+            self._ekran_podatki,
+            self._ekran_ryczalt,
+            self._ekran_zamkniecia,
+            self._ekran_faktury,
+            self._ekran_faktury_zakupu,
+            self._ekran_vat_jpk,
+            self._ekran_ustawienia,
+        )
+        return tuple(ekran for ekran in kandydaci if ekran is not None)
 
-        `EkranUstawienia._selektor_roku` jest `QSpinBox`-em, którego
-        `valueChanged` wywołałby `_rok_zmieniony`, a ten dosunąłby pasek
-        górny z powrotem — pętla. Stąd blokada sygnałów na czas
-        ustawiania; to ta sama ostrożność, co w `NaglowekAplikacji.ustaw_rok`."""
-        self._stan.rok_podatkowy = rok
-        selektor = self._ekran_ustawienia._selektor_roku
-        poprzednio = selektor.blockSignals(True)
-        try:
-            selektor.setValue(rok)
-        finally:
-            selektor.blockSignals(poprzednio)
-        self._odswiez_dane()
+    def _doczytaj(self, ekran: Any) -> None:
+        """Ekran oznaczony jako nieaktualny czyta dane dopiero, gdy go pokazano."""
+        if ekran in self._do_odswiezenia:
+            self._do_odswiezenia.discard(ekran)
+            odswiez = getattr(ekran, "odswiez", None)
+            if odswiez is not None:
+                odswiez()
+
+    def _pokaz_stan_kopii(self, stan: StanKopii) -> None:
+        """Wiek kopii z serwera w pasie stanu."""
+        _, self._tekst_kopii = napis_pigulki(stan, datetime.now(UTC))
+        self._odswiez_pas_stanu()
+
+    def _odswiez_pas_stanu(self) -> None:
+        """Błąd odczytu idzie jako „blad”; inaczej wiek kopii i KSeF próbny w jednym
+        pasie „uwaga”. Pusty pas się chowa."""
+        if self._tekst_bledu:
+            self._pas_stanu.ustaw(self._tekst_bledu, "blad")
+            return
+        czesci = [czesc for czesc in (self._tekst_kopii, self._tekst_srodowiska) if czesc]
+        self._pas_stanu.ustaw("  ·  ".join(czesci), "uwaga")
 
     def _srodowisko_zmienione(self, srodowisko: str) -> None:
-        self._pasek_srodowiska.ustaw_srodowisko(srodowisko)
+        self._tekst_srodowiska = _TEKST_PROBNY if srodowisko != "prod" else ""
+        self._odswiez_pas_stanu()
         # Plakietka w pasku górnym i pasek na całą szerokość pokazują to
         # samo dwa razy — celowo (patrz docstring `pasek_srodowiska.py`).
         # Skoro tak, to muszą się zmieniać RAZEM: rozjazd, w którym pasek
