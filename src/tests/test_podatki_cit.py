@@ -725,9 +725,10 @@ def test_zaliczka_odejmuje_odliczona_strate_jak_zeznanie(spolka) -> None:
     której zeznanie nie potwierdza.
     Zaliczka za grudzień ma ten sam podatek co zestawienie roczne.
 
-    Dochód 7 400,00 zł to wynik ksiąg 7 200,00 zł (przychód 10 000 − usługa 2 000 − NKUP 500 + przychód niepodatkowy
-    300 − odpisy 900, po korekcie odpisów +300 zrobionej przez program) plus korekty ewidencyjne z `_wpisz_roznice`:
-    NKUP +500 i przychód niepodatkowy −300. Bez tych korekt dochód byłby 7 200 zł, a podstawa 6 700 zł."""
+    Wynik rachunkowy 6 900,00 zł (10 000 − 2 000 − 500 + 300 − 900, `_WYNIK_RACHUNKOWY`). Program dolicza sam korektę
+    amortyzacji +300 zł (odpisy podatkowe 600 zł wobec bilansowych 900 zł), więc bez korekt ewidencyjnych dochód to 7 200 zł.
+    `_wpisz_roznice` dodaje NKUP +500 zł i odejmuje przychód niepodatkowy −300 zł: dochód 7 200 + 500 − 300 = 7 400,00 zł,
+    podstawa po odliczeniu straty 7 400 − 500 = 6 900,00 zł, podatek 6 900 × 9% = 621,00 zł."""
     cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
     kontekst = kontekst_testowy("strata z lat ubiegłych")
