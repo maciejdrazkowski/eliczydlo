@@ -57,9 +57,13 @@ def _odmowa_miesiaca(miesiac: str) -> str:
     return "" if _MIESIAC.fullmatch(miesiac) else f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01."
 
 
-def _odswiez_miesiac(miesiac: str) -> str:
-    """Link po wyniku prowadzi na ekran z tym miesiącem, więc zaliczki za niego są widoczne po odświeżeniu."""
-    return f"{EKRAN.sciezka}?{urlencode({'miesiac': miesiac.strip()})}"
+def _odswiez_miesiac(miesiac: str, wybrany: str = "") -> str:
+    """Link po wyniku prowadzi na ekran z tym miesiącem, a gdy podano wspólnika, z nim wybranym, więc zaliczki
+    i składki za niego są widoczne po odświeżeniu."""
+    parametry = {"miesiac": miesiac.strip()}
+    if wybrany:
+        parametry["wybrany"] = wybrany
+    return f"{EKRAN.sciezka}?{urlencode(parametry)}"
 
 
 @router.get(EKRAN.sciezka)
@@ -310,7 +314,7 @@ def skladki_zapisz(
         wykonaj=wykonaj,
         # Wynik niesie kwoty, więc przeładowanie by je zgubiło: odsyłacz na miesiąc. Skrót danych sprawia, że
         # kolejny zapis z tego formularza (inny miesiąc albo kwota) to nowy zapis, a nie powtórka.
-        odswiez=_odswiez_miesiac(miesiac),
+        odswiez=_odswiez_miesiac(miesiac, wybrany=str(wspolnik_id)),
         odmowa_zwalnia_token=True,
         skrot_danych=True,
         ustawia_stan=True,
