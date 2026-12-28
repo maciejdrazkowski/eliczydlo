@@ -75,7 +75,7 @@ def test_rok_trwajacy_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     """1 czerwca 2027 r. rok 2027 jeszcze trwa, więc jego ciągłości nie da się potwierdzić.
     Oczekiwane: odmowa z kodem place.iwa i zero wierszy."""
     cfg = _cfg(tmp_path)
-    with pytest.raises(NieprawidloweDaneError, match="jeszcze się nie skończył") as blad:
+    with pytest.raises(NieprawidloweDaneError, match="się jeszcze nie skończył") as blad:
         uslugi_place.potwierdz_ciaglosc_zgloszenia_iwa(
             cfg, conn, kontekst=kontekst, rok_tekst="2027", dzisiaj=date(2027, 6, 1)
         )
