@@ -2099,9 +2099,9 @@ def test_wycofanie_uslugi_zwolnionej_w_zamknietym_miesiacu_obowiazku_odmawia(cfg
 
 def test_nota_na_wycofany_import_to_odmowa_bez_zapisu(cfg, conn):
     """Import 10 000,00 zł netto z 8.09.2026 wycofany przez wycofanie importu usług (pomyłka w kwocie), potem nota
-    -200,00 zł na ten sam import. Wycofany wiersz rejestru nie ma aktywnego wpisu, więc nota jest odrzucona przed
-    zapisem: w bazie nie powstaje ani wiersz faktury noty, ani wiersz rejestru, ani wpis KPiR. Ręcznie: nota -200,00
-    zł oznaczałaby koszt 9 800,00 zł na wycofanym imporcie, a wycofany import ma zerowy koszt."""
+    -200,00 zł na ten sam import. Wycofanie zapisuje storno KPiR (`storno_faktury_zakupu_id`), a nie znacznik na wierszu
+    rejestru, więc nota jest odrzucona przed zapisem: w bazie nie powstaje ani wiersz faktury noty, ani wpis KPiR, a storno
+    jest jedynym wpisem KPiR tej faktury. Ręcznie: nota -200,00 zł na wycofany import dawałaby koszt do odkręcenia."""
     oznacz_profil_vat(conn, status_vat="czynny")
     pierwotna = _import_niemiec(cfg, conn, kwota_netto="10000.00")
     uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
@@ -2123,5 +2123,5 @@ def test_nota_na_wycofany_import_to_odmowa_bez_zapisu(cfg, conn):
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == wpisow_przed
     assert conn.execute(
-        "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE anulowany_powod IS NULL"
-    ).fetchone()[0] == 0
+        "SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (pierwotna.faktura_zakupu_id,)
+    ).fetchone()[0] == 1
