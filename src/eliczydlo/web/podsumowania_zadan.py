@@ -111,7 +111,7 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie += [f"NAPRAWA BŁĄD {opis}" for opis in _lista(wynik.get("naprawa_bledy"))]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"NUMER KSeF z sesji (faktura wysłana): {o}" for o in _lista(wynik.get("numery_uzupelnione"))]
-    linie += [f"OSTRZEŻENIE (numer KSeF z sesji, faktura zostaje bez numeru): {o}" for o in _lista(wynik.get("numery_bledy"))]
+    linie += [f"OSTRZEŻENIE (numer KSeF z sesji): {o}" for o in _lista(wynik.get("numery_bledy"))]
     return linie
 
 

@@ -1258,7 +1258,8 @@ def _uzupelnij_numery_z_sesji(
             )
             continue
         wynik.numery_uzupelnione.append(f"{numer}: {nr_ksef}")
+        # Numer jest już zapisany, więc błąd księgi go nie cofa: komunikat mówi tylko o księgach.
         ksiega = domknij_ksiegi_po_numerze(cfg, conn, faktura_id, kontekst=kontekst)
         blad_ksiegi = ksiega.blad_eksportu or ksiega.blad
         if blad_ksiegi is not None:
-            wynik.numery_bledy.append(f"{numer}: {blad_ksiegi}")
+            wynik.numery_bledy.append(f"{numer}: numer KSeF wpisany, ale księgi nie domknięte: {blad_ksiegi}")

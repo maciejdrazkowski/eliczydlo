@@ -261,7 +261,7 @@ class RaportPullDialog(QDialog):
             etykieta_numer.setWordWrap(True)
             uklad.addWidget(etykieta_numer)
         for opis in wynik.numery_bledy:
-            etykieta_numer_bledu = QLabel(f"OSTRZEŻENIE (numer KSeF z sesji, faktura zostaje bez numeru): {opis}")
+            etykieta_numer_bledu = QLabel(f"OSTRZEŻENIE (numer KSeF z sesji): {opis}")
             etykieta_numer_bledu.setWordWrap(True)
             uklad.addWidget(etykieta_numer_bledu)
 
