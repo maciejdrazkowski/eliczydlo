@@ -13,6 +13,7 @@ wchodzą do rejestru VAT przez ten sam kod co produkcja
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -1040,9 +1041,15 @@ def _faktura_do_ostrzezenia(
     dostawa_srodka_trwalego: bool | None = None,
     liczba_pozycji: int = 1,
 ) -> DaneFaktury:
-    """Prawdziwy `DaneFaktury` dla ostrzeżeń i odmowy zw: krajowy nabywca z NIP, bez usługi z art. 19a ust. 5 pkt 4 i bez
-    terminu płatności, tak jak domyślne wartości `DaneFaktury`. Każda pozycja ma tę samą kwotę netto, więc suma pozycji
-    zgadza się z `netto` tylko przy jednej pozycji; testy z kilkoma pozycjami sprawdzają liczbę pozycji, nie kwotę."""
+    """Prawdziwy `DaneFaktury` dla ostrzeżeń i odmowy zw: krajowy nabywca z NIP, bez usługi z art. 19a ust. 5 pkt 4
+    i bez terminu płatności, tak jak domyślne wartości `DaneFaktury`. Kwota `netto` dzieli się równo między
+    `liczba_pozycji` pozycji, więc suma pozycji to zawsze `netto`: 30 000,00 zł na dwie pozycje to 15 000,00 zł na
+    pozycję. Tryb `zwolniony_113` niesie stawkę zw, a tryb `vat` stawkę 23 %, bo tryb `vat` nie niesie zw."""
+    kwota = Decimal(netto)
+    udzial = kwota / liczba_pozycji
+    if udzial * liczba_pozycji != kwota:
+        raise ValueError(f"Kwota {netto} nie dzieli się równo na {liczba_pozycji} pozycje.")
+    stawka = "zw" if tryb == "zwolniony_113" else "23"
     return DaneFaktury(
         numer="FV/2026/ATRAPA",
         data_wystawienia=dzien,
@@ -1061,8 +1068,8 @@ def _faktura_do_ostrzezenia(
                 nazwa="Usługa testowa",
                 ilosc=Decimal("1"),
                 jm="szt",
-                cena_netto=Decimal(netto),
-                stawka_vat="zw",
+                cena_netto=udzial,
+                stawka_vat=stawka,
             )
             for _ in range(liczba_pozycji)
         ),
@@ -1230,8 +1237,7 @@ def test_faktura_sme_nie_podlega_odmowie_z_art_113(conn, tmp_path: Path):
     # 100 000 euro, który pilnuje `uslugi.sme`, więc krajowa odmowa i ostrzeżenia się nie pojawiają.
     _profil_zwolniony(conn)
     _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
-    sme = _faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00")
-    sme.zwolnienie_sme_kraj = "DE"
+    sme = replace(_faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00"), zwolnienie_sme_kraj="DE")
     cfg = _cfg(tmp_path)
 
     assert zwolnienie_vat.odmowa_zw_po_przekroczeniu(cfg, conn, sme) is None
@@ -2065,7 +2071,10 @@ def test_fp_poza_suma_przesuwa_cisze_ponad_prog_ostrzezenia_i_daje_pozycje(conn,
     assert len(pozycje) == 1
     assert f"Faktury do paragonu na {formatuj_kwote(Decimal('50000.00'))} zł" in pozycje[0].zdanie
     assert f"{formatuj_kwote(Decimal('201000.00'))} zł" in pozycje[0].zdanie
-    assert "Próg ostrzeżenia 80%." in pozycje[0].zdanie
+    poziom = f"{formatuj_kwote(Decimal('151000.00'))} zł z {formatuj_kwote(Decimal('240000.00'))} zł, czyli poniżej progu ostrzeżenia 80%."
+    ponad = f"ponad próg ostrzeżenia 80% ({formatuj_kwote(Decimal('192000.00'))} zł)."
+    assert poziom in pozycje[0].zdanie
+    assert ponad in pozycje[0].zdanie
 
 
 def test_fp_poza_suma_pod_progiem_nie_daje_pozycji(conn, tmp_path: Path):
