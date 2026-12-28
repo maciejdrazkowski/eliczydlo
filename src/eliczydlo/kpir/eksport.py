@@ -10,10 +10,11 @@ timestampu GENERACJI w treści pliku."""
 
 from __future__ import annotations
 
+import io
 import sqlite3
 from pathlib import Path
 
-from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
 from eliczydlo.kpir import kolumny
 
 _POLA_KPIR: tuple[str, ...] = (
@@ -71,11 +72,12 @@ def eksportuj_kpir(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
     wiersze = komorki_ksiegi(conn, rok)
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        writer.writerow([k.nazwa for k in kolumny.KOLUMNY])
-        for w in wiersze:
-            writer.writerow(w)
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerow([k.nazwa for k in kolumny.KOLUMNY])
+    for w in wiersze:
+        writer.writerow(w)
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
 
 
@@ -89,13 +91,14 @@ def eksportuj_remanenty(conn: sqlite3.Connection, sciezka: Path) -> Path:
     ).fetchall()
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        writer.writerow(["rok", "typ", "data", "wartosc", "sciezka_dokumentu"])
-        for w in wiersze:
-            writer.writerow(
-                [w["rok"], w["typ"], w["data"], w["wartosc"], _pusty_gdy_none(w["sciezka_dokumentu"])]
-            )
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerow(["rok", "typ", "data", "wartosc", "sciezka_dokumentu"])
+    for w in wiersze:
+        writer.writerow(
+            [w["rok"], w["typ"], w["data"], w["wartosc"], _pusty_gdy_none(w["sciezka_dokumentu"])]
+        )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
 
 
@@ -110,28 +113,29 @@ def eksportuj_srodki_trwale(conn: sqlite3.Connection, sciezka: Path) -> Path:
     ).fetchall()
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        # Trzy kolumny zbycia (migracja 0024) są w eksporcie audytowym, bo
-        # bez nich składnik sprzedany wygląda w CSV dokładnie jak składnik
-        # nadal w firmie — a to CSV jest śladem w historii repozytorium.
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    # Trzy kolumny zbycia (migracja 0024) są w eksporcie audytowym, bo
+    # bez nich składnik sprzedany wygląda w CSV dokładnie jak składnik
+    # nadal w firmie — a to CSV jest śladem w historii repozytorium.
+    writer.writerow(
+        [
+            "id", "nazwa", "kst", "data_przyjecia", "wartosc_poczatkowa",
+            "stawka_amortyzacji_roczna", "data_zbycia", "przyczyna_zbycia",
+            "dokument_zbycia",
+        ]
+    )
+    for w in wiersze:
         writer.writerow(
             [
-                "id", "nazwa", "kst", "data_przyjecia", "wartosc_poczatkowa",
-                "stawka_amortyzacji_roczna", "data_zbycia", "przyczyna_zbycia",
-                "dokument_zbycia",
+                w["id"], w["nazwa"], w["kst"], w["data_przyjecia"],
+                w["wartosc_poczatkowa"], w["stawka_amortyzacji_roczna"],
+                _pusty_gdy_none(w["data_zbycia"]),
+                _pusty_gdy_none(w["przyczyna_zbycia"]),
+                _pusty_gdy_none(w["dokument_zbycia"]),
             ]
         )
-        for w in wiersze:
-            writer.writerow(
-                [
-                    w["id"], w["nazwa"], w["kst"], w["data_przyjecia"],
-                    w["wartosc_poczatkowa"], w["stawka_amortyzacji_roczna"],
-                    _pusty_gdy_none(w["data_zbycia"]),
-                    _pusty_gdy_none(w["przyczyna_zbycia"]),
-                    _pusty_gdy_none(w["dokument_zbycia"]),
-                ]
-            )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
 
 
@@ -145,21 +149,22 @@ def eksportuj_zamkniecia(conn: sqlite3.Connection, sciezka: Path) -> Path:
     ).fetchall()
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerow(
+        ["okres", "zamknieto_ts", "suma_kontrolna_kpir", "zaliczka_pit", "skladka_zdrowotna"]
+    )
+    for w in wiersze:
         writer.writerow(
-            ["okres", "zamknieto_ts", "suma_kontrolna_kpir", "zaliczka_pit", "skladka_zdrowotna"]
+            [
+                w["okres"],
+                w["zamknieto_ts"],
+                _pusty_gdy_none(w["suma_kontrolna_kpir"]),
+                _pusty_gdy_none(w["zaliczka_pit"]),
+                _pusty_gdy_none(w["skladka_zdrowotna"]),
+            ]
         )
-        for w in wiersze:
-            writer.writerow(
-                [
-                    w["okres"],
-                    w["zamknieto_ts"],
-                    _pusty_gdy_none(w["suma_kontrolna_kpir"]),
-                    _pusty_gdy_none(w["zaliczka_pit"]),
-                    _pusty_gdy_none(w["skladka_zdrowotna"]),
-                ]
-            )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
 
 
