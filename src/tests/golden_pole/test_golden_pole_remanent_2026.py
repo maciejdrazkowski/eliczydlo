@@ -34,8 +34,12 @@ _ZAPIS_DZIENNIKA = {
     "dane_po": {"data": "2026-07-14", "kpir_wpis_id": 1, "rok": 2026, "wartosc": "0"},
     "dane_przed": None,
     "encja": "remanent",
+    "encja_id": None,
+    "entity_id": NIP_FIRMY,
     "id": 1,
     "operacja": "remanent_poczatkowy",
+    "reason": "golden z pola",
+    "source": "test",
 }
 
 
@@ -68,9 +72,12 @@ def test_remanent_poczatkowy_2026_0_zl_daje_eksporty_jak_w_polu(
 
     zapis = json.loads((eksport / "dziennik-zdarzen.jsonl").read_text(encoding="utf-8"))
     zapis.pop("ts")
+    # Identyfikator polecenia losowy, więc test sprawdza tylko, że jest, a nie jego wartość.
+    assert zapis.pop("command_id")
     assert zapis == _ZAPIS_DZIENNIKA
 
     # Wzorzec w `dane/` mówi to samo, z własnym znacznikiem czasu.
     zapis_pola = json.loads((DANE / "dziennik-zdarzen.jsonl").read_text(encoding="utf-8"))
     assert zapis_pola.pop("ts") == "2026-08-25T17:12:21.315Z"
+    assert zapis_pola.pop("command_id")
     assert zapis_pola == zapis

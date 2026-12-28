@@ -184,3 +184,18 @@ def test_koszt_planu_rata_ujemna_to_odmowa():
         )
 
     assert blad.value.kod == "odsetki.kwota_raty"
+
+
+def test_odsetki_stale_100000_zl_8_proc_przez_90_dni():
+    # 100 000 × 8 % × 90 dni / 365 = 1 972,6027 zł, po zaokrągleniu do grosza 1 972,60 zł. Dni od 1.01.2027 do 1.04.2027.
+    assert odsetki.odsetki_stale(Decimal("100000"), Decimal("0.08"), date(2027, 1, 1), date(2027, 4, 1)) == Decimal("1972.60")
+
+
+def test_odsetki_stale_nie_maja_progu_i_licza_grosze():
+    # 100 × 8 % × 1 dzień / 365 = 0,0219 zł, czyli 0,02 zł. Próg z zaległości (3 × 2,90 zł) tu nie obowiązuje.
+    assert odsetki.odsetki_stale(Decimal("100"), Decimal("0.08"), date(2027, 1, 1), date(2027, 1, 2)) == Decimal("0.02")
+
+
+def test_dzienny_koszt_8000_zl_przy_stopie_z_rejestru():
+    # Stopa 10,5 % obowiązuje od 5.03.2026. 8 000 × 10,5 % / 365 = 2,3014 zł, czyli 2,30 zł.
+    assert odsetki.dzienny_koszt(Decimal("8000"), date(2026, 12, 28)) == Decimal("2.30")

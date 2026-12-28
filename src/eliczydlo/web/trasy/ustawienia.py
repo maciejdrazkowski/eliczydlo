@@ -124,7 +124,8 @@ def kopia_przed_aktualizacja(
         linie = [f"Kopia przed aktualizacją do {wersja.strip()}: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256})."]
         if usuniete:
             linie.append(f"Retencja usunęła: {', '.join(usuniete)}.")
-        linie.append("Możesz uruchomić instalator nowej wersji.")
+        # Strona działa z serwera, więc mowa o wdrożeniu na serwerze, a nie o instalatorze okna.
+        linie.append("Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md).")
         return linie
 
     return uruchom(

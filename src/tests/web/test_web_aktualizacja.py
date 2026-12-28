@@ -152,6 +152,9 @@ def test_kopia_przed_aktualizacja_wiaze_zrzut_z_wersja_z_formularza(
 
     assert odp.status_code == 200, odp.text
     assert "v9.9.9" in odp.text
+    # Strona działa z serwera: zdanie mówi o wdrożeniu na serwerze, a nie o instalatorze okna.
+    assert "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego" in tekst_widoczny(odp.text)
+    assert "Możesz uruchomić instalator" not in tekst_widoczny(odp.text)
     zrzuty = _zrzuty(ustawienia)
     assert len(zrzuty) == 1 and zrzuty[0] in odp.text
     wpisy = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'aktualizacja_kopia'")

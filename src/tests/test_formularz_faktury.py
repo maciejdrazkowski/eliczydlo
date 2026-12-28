@@ -122,7 +122,7 @@ def test_propozycja_z_ostatniej_fv_podaje_pozycje_i_termin_a_jst_zostaje_do_potw
 
 
 def test_cena_i_ilosc_z_propozycji_zachowuja_pelna_precyzje(cfg, conn):
-    """Uwaga 2: cena 0,1234 i ilość 1,125 nie mogą zostać zaokrąglone ani zapisane z kropką."""
+    """Cena 0,1234 i ilość 1,125 nie mogą zostać zaokrąglone ani zapisane z kropką."""
     _fv(
         cfg,
         conn,
@@ -144,7 +144,7 @@ def test_cena_i_ilosc_z_propozycji_zachowuja_pelna_precyzje(cfg, conn):
 
 
 def test_propozycja_niesie_rodzaj_zal15_i_znaczniki_uslugi_do_potwierdzenia(cfg, conn):
-    """Uwaga 6: rodzaj towar/usługa z załącznika 15 idzie do pozycji, a trzy znaczniki usług do potwierdzenia."""
+    """Rodzaj towar/usługa z załącznika 15 idzie do pozycji, a trzy znaczniki usług do potwierdzenia."""
     _fv(
         cfg,
         conn,
@@ -170,7 +170,7 @@ def test_propozycja_niesie_rodzaj_zal15_i_znaczniki_uslugi_do_potwierdzenia(cfg,
 
 
 def test_termin_w_polu_daje_te_same_sumy_co_podsumowanie_z_terminem(cfg, conn):
-    """Uwaga 1: termin z pola formularza nie może być traktowany jak nieznane pole nagłówka."""
+    """Termin z pola formularza nie może być traktowany jak nieznane pole nagłówka."""
     stan = _stan(cfg, conn, pola={**POLA_VAT, "termin_platnosci": "2026-09-08"})
     podsumowanie = polecenia.podsumuj_fakture_z_formularza(
         cfg,
@@ -208,14 +208,14 @@ def test_art19a_5pkt4_z_terminem_i_okresem_przechodzi_stan(cfg, conn):
 
 @pytest.mark.parametrize("znacznik", ["usluga_art19a_5pkt4", "usluga_art19a_ust3_4"])
 def test_okres_jest_widoczny_przy_uslugach_art19a(cfg, conn, znacznik):
-    """Uwaga 3: okres idzie przy art. 19a ust. 5 pkt 4 i ust. 3 i 4, a termin płatności jest widoczny zawsze."""
+    """Okres idzie przy art. 19a ust. 5 pkt 4 i ust. 3 i 4, a termin płatności jest widoczny zawsze."""
     stan = _stan(cfg, conn, pola={**POLA_VAT, znacznik: True})
 
     assert {"termin_platnosci", "okres_od", "okres_do"} <= set(stan.widoczne)
 
 
 def test_usluga_okresowa_nie_pokazuje_okresu_a_termin_jest_zawsze(cfg, conn):
-    """Uwaga 3: usługa okresowa z art. 14 ust. 1e PIT nie przyjmuje okresu, więc pola okresu są ukryte."""
+    """Usługa okresowa z art. 14 ust. 1e PIT nie przyjmuje okresu, więc pola okresu są ukryte."""
     stan = _stan(cfg, conn, pola={**POLA_VAT, "usluga_okresowa": True})
 
     assert "okres_od" not in stan.widoczne
@@ -228,7 +228,7 @@ def test_usluga_okresowa_nie_pokazuje_okresu_a_termin_jest_zawsze(cfg, conn):
 
 
 def test_pusta_data_sprzedazy_przy_zwyklej_usludze_liczy_sumy_z_wystawienia(cfg, conn):
-    """Uwaga 4a: pusta data sprzedaży to data wystawienia, a nie ValueError z `date.fromisoformat`."""
+    """Pusta data sprzedaży to data wystawienia, a nie ValueError z `date.fromisoformat`."""
     stan = _stan(cfg, conn, pola={**POLA_VAT, "data_sprzedazy": ""})
 
     assert stan.bledy == ()
@@ -236,7 +236,7 @@ def test_pusta_data_sprzedazy_przy_zwyklej_usludze_liczy_sumy_z_wystawienia(cfg,
 
 
 def test_waluta_obca_z_art19a_bez_terminu_to_wpis_w_bledach_bez_kursu(cfg, conn):
-    """Uwaga 4b: bez terminu nie da się wskazać dnia kursu, więc stan odmawia w polu, a nie rzuca wyjątek."""
+    """Bez terminu nie da się wskazać dnia kursu, więc stan odmawia w polu, a nie rzuca wyjątek."""
     pola = {k: v for k, v in POLA_WDT.items() if k not in _KURSY_WDT}
     pola = {**pola, "usluga_art19a_5pkt4": True, "okres_od": "2026-08-01", "okres_do": "2026-08-25", "termin_platnosci": ""}
 
@@ -248,7 +248,7 @@ def test_waluta_obca_z_art19a_bez_terminu_to_wpis_w_bledach_bez_kursu(cfg, conn)
 
 
 def test_odmowa_limitu_sme_w_stanie_to_wpis_w_bledach_a_nie_wyjatek(cfg, conn, monkeypatch):
-    """Uwaga 4c: odmowa domenowa z limitu zwolnienia SME trafia do pola formularza, a nie na stronę jako wyjątek.
+    """Odmowa domenowa z limitu zwolnienia SME trafia do pola formularza, a nie na stronę jako wyjątek.
 
     Limit SME ma własny test w `test_uslugi_sme.py`, więc tu wyjątek jest podmieniony tym samym typem i kodem
     co w produkcji. Sprawdzane jest mapowanie odmowy na `bledy`."""
@@ -268,7 +268,7 @@ def test_odmowa_limitu_sme_w_stanie_to_wpis_w_bledach_a_nie_wyjatek(cfg, conn, m
 
 
 def test_blok_9a_zostaje_takze_przy_brakujacej_odpowiedzi_jst(cfg, conn):
-    """Uwaga 5: ostrzeżenie art. 9a zależy od NIP-u nabywcy i configu, nie od tego, czy formularz przechodzi."""
+    """Ostrzeżenie art. 9a zależy od NIP-u nabywcy i configu, nie od tego, czy formularz przechodzi."""
     cfg.dane_surowe["podatki"]["nip_pracodawcow"] = [NIP_NABYWCY]
     pola = {k: v for k, v in POLA_VAT.items() if k not in ("jst", "gv")}
 
@@ -316,7 +316,7 @@ def test_stan_i_podsumowanie_z_tego_samego_formularza_daja_te_same_sumy_mpp_9a_i
 
 
 def test_potrzebny_kurs_podaje_dzien_powstania_obowiazku_a_nie_dzien_tabeli(cfg, conn):
-    """Uwaga 11: `kurs_nbp_pobierz` przyjmuje dzień powstania kursu i sam cofa się o dzień roboczy."""
+    """`kurs_nbp_pobierz` przyjmuje dzień powstania kursu i sam cofa się o dzień roboczy."""
     pola = {k: v for k, v in POLA_WDT.items() if k not in _KURSY_WDT}
 
     stan = _stan(cfg, conn, pola=pola, pozycje=POZYCJE_WDT)
@@ -350,7 +350,7 @@ def test_stali_klienci_szukaj_po_nip_i_po_nazwie(cfg, conn):
 
 
 def test_konsumenci_bez_nip_nie_sa_stalymi_klientami_ani_nie_maja_propozycji(cfg, conn):
-    """Uwaga 7: `brak_id` ma pusty NIP, więc wszyscy tacy nabywcy nie mogą się łączyć w jeden wiersz."""
+    """`brak_id` ma pusty NIP, więc wszyscy tacy nabywcy nie mogą się łączyć w jeden wiersz."""
     for nazwa, dzien in (("Anna Konsument", date(2026, 8, 10)), ("Piotr Konsument", date(2026, 8, 12))):
         _fv(
             cfg,
@@ -377,7 +377,7 @@ def test_propozycja_z_faktury_w_walucie_obcej_nie_niesie_pozycji(cfg, conn):
 
 
 def test_propozycja_z_faktury_z_korekta_mowi_o_korekcie(cfg, conn):
-    """Uwaga 10: skorygowana faktura nie może wrócić jako czyste źródło, a propozycja ma to powiedzieć."""
+    """Skorygowana faktura nie może wrócić jako czyste źródło, a propozycja ma to powiedzieć."""
     zrodlo = _fv(cfg, conn, nazwa="Serwis Testowy")
     korekta = _fv(cfg, conn, dzien=date(2026, 8, 26), nazwa="Serwis Testowy")
     conn.execute(

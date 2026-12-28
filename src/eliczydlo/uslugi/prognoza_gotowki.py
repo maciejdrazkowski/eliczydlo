@@ -3,7 +3,7 @@ z nieopłaconych faktur sprzedaży, wydatki z faktur zakupu i z wpłat
 podatków oraz ZUS z terminarza.
 
 Funkcja `prognoza_gotowki` jest CZYSTYM ODCZYTEM i nie liczy podatków
-sama. Kwoty wpłat bierze z `uslugi.rozliczenie.platnosci_miesiaca`
+sama. Kwoty wpłat bierze z `uslugi.rozliczenie.zobowiazania_miesiaca`
 (ten sam silnik co krok 6 rozliczenia miesiąca i ekran „Płatności"),
 terminy obowiązków z `uslugi.skrzynka.terminy_podmiotu` (jedno źródło
 terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
@@ -19,7 +19,9 @@ terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
   osobno dla każdego rachunku własnego, w kolejności daty księgowania
   (a gdy bank jej nie poda — daty waluty), przy remisie po numerze
   wiersza. Źródłem liczby jest wyłącznie wyciąg; kartoteka
-  `rachunek_bankowy` saldo nie przechowuje.
+  `rachunek_bankowy` saldo nie przechowuje. Gdy późniejsza operacja rachunku
+  nie niesie `saldo_po`, stan po niej nie widać: saldo jest wtedy nieznane z
+  powodem, a nie starym saldem sprzed tej operacji.
 - Zaległości z `uslugi.zaleglosci` są już po terminie, więc płatne
   natychmiast: ich brakujące kwoty wliczają się do wydatków okna 30
   dni, z jednym wyjątkiem. Zaległa składka zdrowotna stoi POZA sumami
@@ -60,6 +62,11 @@ Gdy takiego miesiąca w księdze nie ma, albo silnik kwot odmówił w
 miesiącu źródłowym, pozycja zostaje bez kwoty z powodem. Program nie
 cofa się wtedy do starszego miesiąca: to byłoby zgadywanie. Kwoty z
 zamkniętych miesięcy są kwotami księgi, nie szacunkiem.
+
+Miesiąc, który już minął, a nadal jest otwarty (przed bieżącym), zachowuje
+kwotę wyliczoną z dokumentów, gdy jest ona większa od szacunku albo gdy
+szacunku nie da się ustalić. Pozostałe pozycje takiego miesiąca dostają
+większą z obu kwot. Prognoza wtedy wpisuje „miesiąc YYYY-MM niezamknięty”.
 """
 
 from __future__ import annotations
@@ -81,8 +88,10 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 
 __all__ = [
@@ -425,11 +434,10 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
         SELECT w.id, w.rachunek_wlasny, w.saldo_po, w.kwota,
                COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort
           FROM wyciag_pozycja AS w
-         WHERE w.saldo_po IS NOT NULL
-         ORDER BY w.rachunek_wlasny, data_sort, w.id
+         ORDER BY data_sort, w.id
         """
     ).fetchall()
-    if not wiersze:
+    if not any(w["saldo_po"] is not None for w in wiersze):
         pozycje = conn.execute("SELECT COUNT(*) AS n FROM wyciag_pozycja").fetchone()
         if pozycje is not None and int(pozycje["n"]) > 0:
             return (
@@ -444,32 +452,45 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     grupy: dict[str, list[sqlite3.Row]] = {}
     for wiersz in wiersze:
         grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
+    # Najnowsza operacja rachunku liczy się ze wszystkich jego wierszy, a saldo tylko z wierszy, które je niosą.
     najnowsze = {
-        str(g[-1]["rachunek_wlasny"]): (g[-1], _ostatnia_operacja(g)) for g in grupy.values()
+        str(g[-1]["rachunek_wlasny"]): (g[-1], [p for p in g if p["saldo_po"] is not None])
+        for g in grupy.values()
     }
     waluty = _waluty_rachunkow_wlasnych(conn)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []
     nieustalone: list[str] = []
-    for rachunek, (ostatni, wiersz) in najnowsze.items():
+    for rachunek, (ostatni, ze_saldem) in najnowsze.items():
         waluta = waluty.get(_klucz_rachunku(rachunek))
         na_dzien = date.fromisoformat(str(ostatni["data_sort"]))
-        if waluta is not None and waluta != "PLN":
-            salda.append(
-                SaldoRachunku(
-                    rachunek=rachunek,
-                    saldo=None,
-                    saldo_tekst="" if wiersz is None else _kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
-                    na_dzien=na_dzien,
-                    powod=(
-                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
-                        "sumy w zł, program nie przelicza go kursem"
-                    ),
+        wiersz = _ostatnia_operacja(ze_saldem)
+        # Saldo nie jest aktualne, gdy rachunek ma operacje bez salda po ostatniej operacji z saldem.
+        if wiersz is None or na_dzien > date.fromisoformat(str(wiersz["data_sort"])):
+            if wiersz is None and not ze_saldem:
+                powod = f"brak salda po operacjach rachunku, ostatnia operacja z {na_dzien.isoformat()}"
+            elif wiersz is None:
+                powod = (
+                    "ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
+                    "poprzedniego nie widać, która była ostatnia"
                 )
-            )
-            continue
-        if wiersz is None:
+            else:
+                powod = (
+                    f"ostatnia operacja z {na_dzien.isoformat()} nie ma salda, a najnowsze saldo jest z "
+                    f"{wiersz['data_sort']}: stanu po tej operacji nie widać"
+                )
+            if waluta is not None and waluta != "PLN":
+                salda.append(
+                    SaldoRachunku(
+                        rachunek=rachunek,
+                        saldo=None,
+                        saldo_tekst="",
+                        na_dzien=na_dzien,
+                        powod=f"{powod}; rachunek w walucie {waluta} — nie wchodzi do sumy w zł",
+                    )
+                )
+                continue
             nieustalone.append(rachunek)
             salda.append(
                 SaldoRachunku(
@@ -477,9 +498,22 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                     saldo=None,
                     saldo_tekst="",
                     na_dzien=na_dzien,
-                    powod="ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
-                    "poprzedniego nie widać, która była ostatnia",
+                    powod=powod,
                     waluta_nieustalona=waluta is None,
+                )
+            )
+            continue
+        if waluta is not None and waluta != "PLN":
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
+                    na_dzien=na_dzien,
+                    powod=(
+                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
+                        "sumy w zł, program nie przelicza go kursem"
+                    ),
                 )
             )
             continue
@@ -535,11 +569,19 @@ def _okresy_do_prognozy(cfg: Konfiguracja, na_dzien: date) -> list[str]:
 def _zamknietosc_okresu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> bool:
-    """Czy miesiąc `okres` jest w księdze zamknięty: pieczęć miesiąca
-    toru KPiR albo ślad miękkiego domknięcia ksiąg spółki — krok 7
-    `uslugi.rozliczenie.stan_miesiaca` rozstrzyga obie formy prawne."""
-    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
-    return stan.kroki[6].status == "Zakończone"
+    """Czy miesiąc `okres` jest w księdze zamknięty, bez pełnego stanu miesiąca.
+
+    Kolejno: pieczęć miesiąca (`uslugi.zamkniecie_okresu`) daje True. JDG na KPiR bez pieczęci to False.
+    Spółka bez śladu miękkiego domknięcia to False. Spółka ze śladem bierze status kroku 7 z
+    `uslugi.rozliczenie.bramka_miesiaca`, tego samego, co `stan_miesiaca`, bez kwot i bez kroków 4 i 6.
+    """
+    if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, okres):
+        return True
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return False
+    if not uslugi_rozliczenie._domkniecie_miekkie_ts(conn, okres):
+        return False
+    return uslugi_rozliczenie.bramka_miesiaca(cfg, conn, okres).krok7.status == "Zakończone"
 
 
 def _zrodlo_szacunku(
@@ -584,7 +626,7 @@ def _wplaty_miesiaca(
     *,
     tryb: Literal["okno", "szacunek"],
 ) -> tuple[tuple[WplataPrognozy, ...], tuple[PozycjaBezKwoty, ...], str]:
-    """Wpłaty miesiąca `okres` z `platnosci_miesiaca` w jednym z dwóch
+    """Wpłaty miesiąca `okres` z `zobowiazania_miesiaca` w jednym z dwóch
     trybów.
 
     `okno` bierze wpłaty z terminem w prognozie, pomija już opłacone i
@@ -594,7 +636,7 @@ def _wplaty_miesiaca(
     bez filtra okien i z pozycjami opłaconymi, bo kwota należna jest
     źródłem szacunku niezależnie od tego, czy ją już wpłacono.
 
-    Odmowa całego wyliczenia `platnosci_miesiaca` (`bledy.PodatkiError`) zwraca
+    Odmowa całego wyliczenia `zobowiazania_miesiaca` (`bledy.PodatkiError`) zwraca
     pusty wynik i `powod`: pozycje tego miesiąca nie idą ani do wpłat, ani do
     „bez kwoty”, a powód trafia do `powody` wołającego. Pozycja z kwotą nieznaną
     (odmowa PIT, składki albo DRA, VAT bez profilu) to nie odmowa miesiąca: idzie dalej,
@@ -724,11 +766,14 @@ def _wplaty_prognozy(
 
     Każdy miesiąc, którego wpłata może wpaść w prognozę, dostaje odczyt
     stanu zamknięcia (`_zamknietosc_okresu`, pamiętany w przebiegu) i
-    wpłat (`platnosci_miesiaca`). Dla miesiąca otwartego kwoty są szacunkiem
+    wpłat (`zobowiazania_miesiaca`). Dla miesiąca otwartego kwoty są szacunkiem
     z ostatniego ZAMKNIĘTEGO miesiąca (`_zrodlo_szacunku`), a brak takiego
     miesiąca albo odmowa silnika w źródle zdejmuje pozycję do „bez kwoty”
     z powodem. Podstawienie kwoty innego miesiąca przy odmowie silnika byłoby
-    zgadywaniem, którego szacunek nie pokrywa."""
+    zgadywaniem, którego szacunek nie pokrywa. Miesiąc, który już minął, a nadal
+    jest otwarty, zachowuje wyliczoną kwotę, gdy jest dodatnia i większa od szacunku
+    albo gdy szacunku nie ma. Wyliczone 0,00 zł bez szacunku nie jest kwotą i idzie
+    do „bez kwoty” z powodem."""
     zamkniete: dict[str, bool] = {}
 
     def zamkniety(okres: str) -> bool:
@@ -760,7 +805,14 @@ def _wplaty_prognozy(
         # miesiąc otwarty nie podmienia ich kwotą z zamkniętego miesiąca.
         wplaty.extend(p for p in wplaty_miesiaca if p.z_listy_plac)
         wplaty_miesiaca = tuple(p for p in wplaty_miesiaca if not p.z_listy_plac)
+        # Miesiąc, który już minął, a nadal jest otwarty: wyliczona kwota z dokumentów idzie przed szacunkiem,
+        # gdy jest od niego większa; bez szacunku zostaje sama wyliczona, jeśli jest dodatnia. Zero nie jest kwotą:
+        # bez szacunku idzie na listę „bez kwoty” z powodem. Powód mówi, że miesiąc nie jest zamknięty.
+        miniony = okres < _miesiac_daty(na_dzien)
+        if miniony and wplaty_miesiaca:
+            powody.append(f"Wpłaty za {okres}: miesiąc {okres} niezamknięty")
         for pozycja in wplaty_miesiaca:
+            wyliczona = pozycja.kwota if miniony else None
             # Zaliczka kwartalna i VAT kwartalny szacuje się z ostatniego zamkniętego końca kwartału, nie z
             # miesiąca środkowego (tam kwoty nie ma). Pozostałe pozycje z ostatniego zamkniętego miesiąca.
             if pozycja.kwartalna:
@@ -772,6 +824,9 @@ def _wplaty_prognozy(
             if zrodlo is None:
                 # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
                 # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
+                if wyliczona is not None and wyliczona > 0:
+                    wplaty.append(pozycja)
+                    continue
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -791,6 +846,9 @@ def _wplaty_prognozy(
             if powod_zrodla:
                 # Odmowa silnika w miesiącu źródłowym: pozycja zostaje bez kwoty
                 # z tym powodem, bez cofania się do starszego miesiąca.
+                if wyliczona is not None and wyliczona > 0:
+                    wplaty.append(pozycja)
+                    continue
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -806,6 +864,9 @@ def _wplaty_prognozy(
                 (w for w in wplaty_zrodla if w.nazwa == pozycja.nazwa.split(" — ")[0]), None
             )
             if wzor is None or wzor.kwota is None:
+                if wyliczona is not None and wyliczona > 0:
+                    wplaty.append(pozycja)
+                    continue
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -816,6 +877,9 @@ def _wplaty_prognozy(
                         termin=pozycja.termin,
                     )
                 )
+                continue
+            if wyliczona is not None and wyliczona > wzor.kwota:
+                wplaty.append(pozycja)
                 continue
             zaplacono = pozycja.zaplacono or Decimal("0")
             pozostalo = max(wzor.kwota - zaplacono, Decimal("0"))
@@ -1318,7 +1382,7 @@ def prognoza_gotowki(
 
     uwagi: list[str] = [
         "Kwoty wpłat pochodzą z rozliczenia miesiąca (`uslugi.rozliczenie"
-        ".platnosci_miesiaca`), terminy obowiązków z tego samego źródła "
+        ".zobowiazania_miesiaca`), terminy obowiązków z tego samego źródła "
         "co Skrzynka i Pulpit; prognoza nie liczy podatku sama.",
     ]
     if saldo_powod:

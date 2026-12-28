@@ -410,6 +410,8 @@ class EkranKontrahenci(QWidget):
         pasek_cofniecia.addStretch()
         self._werdykt_kosztu = QLabel()
         self._werdykt_kosztu.setWordWrap(True)
+        #: Numer faktury, której dotyczy werdykt kosztu: odpowiedź może przyjść po zmianie zaznaczenia.
+        self._numer_kosztu: str = ""
 
         # ---: Rachunki i biała lista VAT ---
         self._etykieta_liczniki = QLabel()
@@ -1045,6 +1047,7 @@ class EkranKontrahenci(QWidget):
 
     def _wyczysc_pola_faktury(self) -> None:
         """Pola zapisów dotyczą jednej faktury: po zapisie albo zmianie zaznaczenia nie mogą przejść na inną."""
+        self._werdykt_kosztu.setText("")
         self._pole_rachunek.clear()
         self._data_zaw_nr.wyczysc_wybor()
         self._pole_kwota_zaplaty.clear()
@@ -1241,6 +1244,7 @@ class EkranKontrahenci(QWidget):
 
     def _pokaz_komunikat_kosztu_faktury(self, faktura_zakupu_id: int, numer: str) -> None:
         """Komunikat kosztu dla faktury z podanym id, nie dla zaznaczenia: po odświeżeniu listy zaznaczenia już nie ma."""
+        self._numer_kosztu = numer
         self._kontekst.wyslij(
             self._watek,
             _POL_KOMUNIKAT_KOSZTU,
@@ -1250,7 +1254,7 @@ class EkranKontrahenci(QWidget):
         )
 
     def _pokaz_komunikat_kosztu(self, wynik: KomunikatKosztu) -> None:
-        self._werdykt_kosztu.setText(wynik.tekst)
+        self._werdykt_kosztu.setText(f"Koszt faktury {self._numer_kosztu}: {wynik.tekst}")
 
     def _pokaz_wynik_rachunku(self, wynik) -> None:
         """Komunikat idzie na ekran W CAŁOŚCI — niesie instrukcję ZAW-NR

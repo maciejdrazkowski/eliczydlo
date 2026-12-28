@@ -676,6 +676,61 @@ def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path)
     assert prod.uwaga is None
 
 
+def _zaleglo_zapis(conn: sqlite3.Connection, sciezka: Path) -> None:
+    """Nowsza treść pliku czeka w `plik_oczekujacy`, bo zapis po commicie nie trafił na dysk. Na dysku zostaje stara."""
+    wpis_id = conn.execute("SELECT MAX(id) FROM dziennik_zdarzen").fetchone()[0]
+    conn.execute(
+        "INSERT INTO plik_oczekujacy (wpis_id, sciezka, bajty) VALUES (?, ?, ?)",
+        (wpis_id, str(sciezka), sqlite3.Binary(b"<JPK>nowsza</JPK>")),
+    )
+    conn.commit()
+
+
+def test_podglad_i_pobranie_v7m_odmawiaja_gdy_nowsza_wersja_czeka_na_zapis(conn, cfg):
+    """Na dysku jest plik z pierwszej generacji, a nowsza treść czeka w `plik_oczekujacy`. Podgląd i ścieżka do
+    pobrania mają odmówić kodem `jpk.plik_zalegly_zapis`, a nie pokazać stary plik. Przed poprawką obie funkcje
+    czytały plik z dysku i nie zgłaszały odmowy. Ścieżka przed zapisem zaległym jest ta sama, co przy generacji."""
+    _zasiej_rejestry(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, _OKRES, Decimal("0"))
+    wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+    assert uslugi_jpk.sciezka_zapisanego_pliku(conn, _OKRES, "JPK_V7M") == wynik.sciezka_xml
+    _zaleglo_zapis(conn, wynik.sciezka_xml)
+
+    with pytest.raises(VatJpkError) as odmowa_podgladu:
+        uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, _OKRES)
+    assert odmowa_podgladu.value.kod == "jpk.plik_zalegly_zapis"
+    assert "plik ponow" in str(odmowa_podgladu.value)
+    assert "Nic nie wysłano" not in str(odmowa_podgladu.value)
+
+    with pytest.raises(VatJpkError) as odmowa_pobrania:
+        uslugi_jpk.sciezka_zapisanego_pliku(conn, _OKRES, "JPK_V7M")
+    assert odmowa_pobrania.value.kod == "jpk.plik_zalegly_zapis"
+
+
+def test_podglad_upo_z_brakujacym_plikiem_odmawia_z_nazwa_i_rada(conn, cfg, tmp_path: Path):
+    """Wysyłka wskazuje UPO, którego nie ma na dysku (katalog przeniesiony albo plik usunięty). Podgląd ma odmówić
+    kodem `jpk.brak_pliku_upo` z nazwą pliku, okresem i radą. Przed poprawką wychodził z niego surowy
+    FileNotFoundError z systemu plików."""
+    _zasiej_rejestry(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, _OKRES, Decimal("0"))
+    v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+    brak = tmp_path / "przeniesiony" / "JPK_V7M_2026-10-UPO.xml"
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+        "upo_ref, sciezka_upo, komunikat_bledu) VALUES (?, 'token_eus', 'prod', 'przetworzone', "
+        "'ABCD1234567890EFGH234567890IJKL', 'UPO-3', ?, NULL)",
+        (_OKRES, str(brak)),
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as odmowa:
+        uslugi_jpk.podglad_upo_wysylki(conn, _OKRES)
+    assert odmowa.value.kod == "jpk.brak_pliku_upo"
+    assert "JPK_V7M_2026-10-UPO.xml" in str(odmowa.value)
+    assert _OKRES in str(odmowa.value)
+    assert "plik ponow" in str(odmowa.value)
+
+
 def test_pole_bez_wzoru_jest_wymienione_zamiast_zgody_z_ewidencja():
     """Plik z P_51 = 0, a podatek 2300 - 230 = 2070 zł (liczone ręcznie). P_51 nie ma wzoru w programie, więc
     kontrola go nie obejmuje: komunikat ma go wymienić, a nie zakończyć samym „zgadzają się”.

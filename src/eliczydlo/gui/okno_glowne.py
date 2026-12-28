@@ -622,6 +622,14 @@ _POL_NATURA = "ksiega_natura"
 _POL_KOREKTA_VAT = "ksiega_korekta_vat"
 _POL_AKTUALIZACJA = "aktualizacja_sprawdz"
 _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
+#: Okno zdalne: nowa wersja najpierw wchodzi na serwer, dopiero potem nowe okno instaluje się obok starego.
+_ZDANIE_SERWER_PRZED_OKNEM = (
+    "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
+)
+#: Okno zdalne przed kopią: kolejność w tekście to kopia, potem serwer, potem nowe okno.
+_ZDANIE_PO_KOPII_SERWER = (
+    "Po zrobieniu kopii wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
+)
 #: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
 #: własne id, bo jego skutek na ekranie jest inny niż ręcznego: pasek
 #: statusu zamiast okna komunikatu.
@@ -1132,9 +1140,10 @@ class OknoGlowne(QMainWindow):
     # --- pobieranie danych (wątek roboczy) ---
 
     def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
-        # Zwolnienie SME, korespondencja i kartoteka płacowa czytają dane wprost z bazy. Zapis w innym ekranie
-        # (np. faktura SME) albo w innym kliencie (kopia z serwera) zmienia ich listy, więc przy wejściu czytają
-        # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
+        # Zwolnienie SME, korespondencja, kartoteka płacowa, Księga, Kontrahenci, Podsumowanie miesiąca i postępowania
+        # czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME) albo w innym kliencie (kopia z serwera)
+        # zmienia ich listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też
+        # do panelu ZUS na tym samym ekranie.
         self._stos_ekranow.setCurrentIndex(indeks)
         ekran = self._stos_ekranow.widget(indeks)
         if ekran is self._ekran_sme:
@@ -1145,12 +1154,25 @@ class OknoGlowne(QMainWindow):
             self._ekran_kartoteka_placowa.odswiez()
         elif ekran is self._ekran_postepowania_podatkowe:
             self._ekran_postepowania_podatkowe.odswiez()
+        elif ekran is self._ekran_kontrahenci:
+            self._ekran_kontrahenci.odswiez()
+        elif ekran is self._ekran_ksiega:
+            self._czytaj_ksiege()
+        elif self._ekran_podsumowanie_miesiaca is not None and ekran is self._ekran_podsumowanie_miesiaca:
+            self._ekran_podsumowanie_miesiaca.odswiez()
 
     def _kopia_odswiezona(self) -> None:
         """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekrany się nie czyścą; każdy, który ma co
         czytać z kopii, robi to przez `PowlokaEkranu` (`na_odswiezenie_kopii`). Sygnał idzie przed odczytem pulpitu."""
         self.kontekst_powloki.kopia_odswiezona.emit()
         self._odswiez_dane()
+
+    def _czytaj_ksiege(self) -> None:
+        """Odczyt wierszy KPiR dla Księgi. Wołany z odświeżenia danych i przy wejściu na ekran Księgi."""
+        if self._ekran_ksiega is not None:
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
 
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
@@ -1174,10 +1196,7 @@ class OknoGlowne(QMainWindow):
         # ale nie
         # ma prawa mieć w niej ani jednego wiersza; zlecenie kosztowałoby
         # turę kolejki, żeby nikomu niczego nie pokazać.
-        if self._ekran_ksiega is not None:
-            self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
-            )
+        self._czytaj_ksiege()
         self._ekran_zamkniecia.odswiez()
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
         # To samo odświeżenie wczytuje sekcję zakończenia działalności, która czyta stan z configu i bazy. Bez niego
@@ -1193,6 +1212,8 @@ class OknoGlowne(QMainWindow):
         self._ekran_sme.odswiez()
         self._ekran_korespondencja_urzedu.odswiez()
         self._ekran_postepowania_podatkowe.odswiez()
+        if self._ekran_podsumowanie_miesiaca is not None:
+            self._ekran_podsumowanie_miesiaca.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:
@@ -1461,16 +1482,18 @@ class OknoGlowne(QMainWindow):
             # Bez okna komunikatu na starcie: program dopiero się otwiera,
             # a modal kazałby go odklikać, zanim cokolwiek widać. Pasek
             # statusu nie wygasa (stan błędu), więc informacja zostaje.
-            self._naglowek.status.blad(
-                f"Dostępna nowa wersja {wynik.najnowsza} — menu użytkownika → "
-                "Sprawdź nową wersję."
-            )
+            tekst = f"Dostępna nowa wersja {wynik.najnowsza} — menu użytkownika → Sprawdź nową wersję."
+            if self._watek.tryb_zdalny:
+                tekst += f" {_ZDANIE_PO_KOPII_SERWER}"
+            self._naglowek.status.blad(tekst)
             return
         okno = QMessageBox(self)
         okno.setWindowTitle("Nowa wersja programu")
+        serwer = f"{_ZDANIE_PO_KOPII_SERWER}\n" if self._watek.tryb_zdalny else ""
         okno.setText(
             f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {self._wersja_do_komunikatu(wynik.lokalna)}).\n\n"
             "Zanim zainstalujesz nową wersję, zrób kopię bazy.\n"
+            f"{serwer}"
             f"{wynik.adres or ''}"
         )
         przycisk_kopii = okno.addButton(
@@ -1596,14 +1619,22 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )
         elif id_polecenia == _POL_EKSPORT:
-            if self._panel_eksportu_ksiegi is not None:
-                self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
-            QMessageBox.information(
-                self,
-                "Eksport zakończony",
-                f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
-            )
-            self._naglowek.status.gotowe("Eksport zakończony.")
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Eksport księgi",
+                    f"Brak wpisów w księdze za rok {self._stan.rok_podatkowy}, plik nie powstał",
+                )
+                self._naglowek.status.gotowe("Brak wpisów w księdze.")
+            else:
+                if self._panel_eksportu_ksiegi is not None:
+                    self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
+                QMessageBox.information(
+                    self,
+                    "Eksport zakończony",
+                    f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
+                )
+                self._naglowek.status.gotowe("Eksport zakończony.")
         elif id_polecenia in (_POL_AKTUALIZACJA, _POL_AKTUALIZACJA_START):
             self._pokaz_wynik_aktualizacji(
                 cast(WynikSprawdzenia, wynik),
@@ -1611,13 +1642,12 @@ class OknoGlowne(QMainWindow):
             )
         elif id_polecenia == _POL_AKTUALIZACJA_KOPIA:
             zrzut, usuniete = cast(tuple[ZrzutLokalny, tuple[str, ...]], wynik)
-            linie = [
-                f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256}).",
-            ]
+            serwer = f"{_ZDANIE_SERWER_PRZED_OKNEM}\n" if self._watek.tryb_zdalny else ""
+            tekst = f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256}).\n"
             if usuniete:
-                linie.append(f"Retencja usunęła: {', '.join(usuniete)}.")
-            linie.append("Możesz uruchomić instalator nowej wersji.")
-            QMessageBox.information(self, "Kopia przed aktualizacją", "\n".join(linie))
+                tekst += f"Retencja usunęła: {', '.join(usuniete)}.\n"
+            tekst += f"{serwer}" "Możesz uruchomić instalator nowej wersji."
+            QMessageBox.information(self, "Kopia przed aktualizacją", tekst)
             self._naglowek.status.gotowe("Kopia przed aktualizacją zrobiona.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

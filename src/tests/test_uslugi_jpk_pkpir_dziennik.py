@@ -20,7 +20,7 @@ from __future__ import annotations
 import ast
 import json
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -33,6 +33,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot
 from tests.test_jpk_pkpir import _zapisz_config_pkpir
 
@@ -125,6 +126,44 @@ def test_generacja_pkpir_w_cudzej_bazie_odmowiona_bez_pliku_i_bez_wpisu(conn, cf
         "Odmowa zadziałała za późno — plik dla urzędu zdążył powstać w bazie "
         "innego podmiotu."
     )
+
+
+def test_ponowna_generacja_pkpir_zachowuje_poprzedni_plik(conn, cfg):
+    """Druga generacja za ten sam rok nadpisuje JPK_PKPiR_2026.xml nową treścią, a bajty
+    pierwszej zostają w `JPK_PKPiR_2026-poprzedni-1.xml`. Treść się różni przez
+    `data_wytworzenia`, która trafia do nagłówka XML. Trzecia generacja z tą samą treścią
+    nie tworzy kolejnej kopii."""
+    _rok_z_samym_remanentem(conn)
+    pierwsza = uslugi_jpk.generuj_pkpir(
+        cfg,
+        conn,
+        _ROK,
+        kontekst=Kontekst.nowy(entity_id=NIP_TESTOWY, source="gui", reason="pierwsza generacja"),
+        data_wytworzenia=datetime(2027, 1, 10, 9, 0, 0),
+    )
+    bajty_pierwszej = pierwsza.sciezka_xml.read_bytes()
+    katalog = pierwsza.sciezka_xml.parent
+
+    druga = uslugi_jpk.generuj_pkpir(
+        cfg,
+        conn,
+        _ROK,
+        kontekst=Kontekst.nowy(entity_id=NIP_TESTOWY, source="gui", reason="druga generacja"),
+        data_wytworzenia=datetime(2027, 1, 11, 9, 0, 0),
+    )
+
+    assert druga.sciezka_xml == pierwsza.sciezka_xml
+    assert druga.sciezka_xml.read_bytes() != bajty_pierwszej
+    assert (katalog / "JPK_PKPiR_2026-poprzedni-1.xml").read_bytes() == bajty_pierwszej
+
+    uslugi_jpk.generuj_pkpir(
+        cfg,
+        conn,
+        _ROK,
+        kontekst=Kontekst.nowy(entity_id=NIP_TESTOWY, source="gui", reason="trzecia generacja"),
+        data_wytworzenia=datetime(2027, 1, 11, 9, 0, 0),
+    )
+    assert not (katalog / "JPK_PKPiR_2026-poprzedni-2.xml").exists()
 
 
 def _wejscia_do_generatora_pkpir(zrodlo: str) -> list[str]:

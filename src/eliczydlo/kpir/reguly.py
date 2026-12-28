@@ -28,7 +28,7 @@ from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.core.kwoty import forma_liczebnika, formatuj_kwote, formatuj_procent
 from eliczydlo.kpir.kolumny import KOLUMNY_KOSZTU
-from eliczydlo.kpir.model import PROG_SRODKA_TRWALEGO
+from eliczydlo.kpir.model import PROG_SRODKA_TRWALEGO, RODZAJE_KOREKTY_ZAKUPU
 from eliczydlo.rejestr_vat.model import (
     OPISY_PODSTAW_CZESCIOWEGO,
     PODSTAWY_CZESCIOWEGO,
@@ -424,7 +424,11 @@ def _wiersze_decyzji(conn: sqlite3.Connection) -> list[sqlite3.Row]:
                    rv.prawo_do_odliczenia AS odliczenie,
                    rv.proporcja_odliczenia AS proporcja,
                    rv.srodek_trwaly AS srodek,
-                   rv.podstawa_czesciowego AS podstawa
+                   rv.podstawa_czesciowego AS podstawa,
+                   k.id AS wpis_id,
+                   CASE WHEN f.waluta = 'PLN' THEN f.netto ELSE f.netto_pln END AS netto_zl,
+                   f.id AS faktura_id,
+                   f.rodzaj_faktury AS rodzaj
             FROM kpir_wpis k
             JOIN faktura_zakupu f ON f.id = k.zrodlo_id
             JOIN rejestr_vat_zakup rv ON rv.faktura_zakupu_id = k.zrodlo_id
@@ -470,6 +474,50 @@ def _decyzja_z_wiersza(wiersz: sqlite3.Row) -> Decyzja | None:
         bool(wiersz["srodek"]),
         cast(PodstawaCzesciowego | None, podstawa) if odliczenie == "czesciowe" else None,
     )
+
+
+@dataclass(frozen=True)
+class HistoriaSprzedawcy:
+    """Decyzje księgowania jednego sprzedawcy: które kombinacje wystąpiły, ostatnia i największa kwota netto w złotych."""
+
+    decyzje: frozenset[Decyzja]
+    #: Decyzja z najwyższym `wpis_id`, czyli ostatnia zaksięgowana.
+    ostatnia: Decyzja
+    #: Największe |netto w złotych| spośród wpisów, które kwotę mają; `None`, gdy żaden jej nie ma.
+    najwyzsza_kwota: Decimal | None
+    liczba: int
+
+
+def historia_sprzedawcow(conn: sqlite3.Connection) -> dict[str, HistoriaSprzedawcy]:
+    """Historia decyzji według NIP sprzedawcy (klucz po `znormalizuj_nip`). Czysty odczyt. Wiersze z NIP, którego
+    nie da się znormalizować, i wiersze bez decyzji pomija; wiersz bez kwoty liczy się do decyzji, ale nie do kwoty.
+    Korekty (`RODZAJE_KOREKTY_ZAKUPU`) pomija w całości, jak `ksiegi.reguly_konta`: korekta nie jest osobną decyzją.
+    Faktura z kilkoma wierszami KPiR liczy się w `liczba` raz."""
+    zebrane: dict[str, list[tuple[int, int, Decyzja, Decimal | None]]] = {}
+    for wiersz in _wiersze_decyzji(conn):
+        if wiersz["rodzaj"] in RODZAJE_KOREKTY_ZAKUPU:
+            continue
+        try:
+            nip = znormalizuj_nip(str(wiersz["nip"]))
+        except KpirError:
+            continue
+        decyzja = _decyzja_z_wiersza(wiersz)
+        if decyzja is None:
+            continue
+        netto = wiersz["netto_zl"]
+        kwota = None if netto is None else abs(Decimal(str(netto)))
+        zebrane.setdefault(nip, []).append((int(wiersz["wpis_id"]), int(wiersz["faktura_id"]), decyzja, kwota))
+    wynik: dict[str, HistoriaSprzedawcy] = {}
+    for nip, wpisy in zebrane.items():
+        wpisy.sort(key=lambda wpis: wpis[0])
+        kwoty = [kwota for _, _, _, kwota in wpisy if kwota is not None]
+        wynik[nip] = HistoriaSprzedawcy(
+            decyzje=frozenset(decyzja for _, _, decyzja, _ in wpisy),
+            ostatnia=wpisy[-1][2],
+            najwyzsza_kwota=max(kwoty) if kwoty else None,
+            liczba=len({faktura for _, faktura, _, _ in wpisy}),
+        )
+    return wynik
 
 
 def _odrzucone(conn: sqlite3.Connection) -> set[tuple[str, Decyzja]]:

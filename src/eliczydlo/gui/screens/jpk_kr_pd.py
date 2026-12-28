@@ -112,10 +112,11 @@ class EkranJpkKrPd(QWidget):
         self._przycisk_potwierdz.setEnabled(False)
         self._przycisk_zakres.setEnabled(okres_id is not None)
         self._wyczysc_plik()
+        # Wynik poprzedniego okresu nie zostaje na ekranie, nawet gdy podgląd nowego okresu odmówi.
+        self._wynik.setPlainText("")
         self._przycisk_generuj.setEnabled(okres_id is not None)
         if okres_id is None:
             self._etykieta_zer.setText("Wybierz zamknięty okres obrotowy.")
-            self._wynik.setPlainText("")
             return
         self._odswiez_stan(okres_id)
 
