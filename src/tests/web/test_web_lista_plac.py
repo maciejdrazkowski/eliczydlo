@@ -1158,3 +1158,16 @@ def test_przelicz_fp_fgsp_na_stronie_dopisuje_skladki_i_zostawia_netto(klient, k
     assert wiersze(
         ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_fp_fgsp_przeliczona'"
     ) == [(1,)]
+
+
+def test_spis_pozycji_w_cli_oznacza_pozycje_bez_skladek(klient, konto, csrf_sesji, ustawienia, podmiot_web, capsys):
+    # `place lista pozycje` ma mówić, że FP, FS i FGŚP nie są policzone, i podać polecenie przeliczenia. Pozycja
+    # bez składek bez tego zdania wygląda jak kompletna, a koszt pracodawcy jest niższy o te składki.
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    _zapisz_pozycje_bez_skladek_fp(ustawienia, lista_id)
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "place", "lista", "pozycje", "--lista", str(lista_id))
+
+    assert kod == 0, wyjscie
+    assert "składki FP, FS i FGŚP nie są policzone" in wyjscie, wyjscie
+    assert f"place lista przelicz-fp-fgsp --lista {lista_id}" in wyjscie, wyjscie
