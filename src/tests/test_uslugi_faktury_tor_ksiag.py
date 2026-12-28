@@ -38,7 +38,7 @@ def _piec_faktur_2027(conn: sqlite3.Connection) -> list[int]:
     conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL' WHERE id = ?", (zaliczka,))
     korekta = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/4", nabywca_nip="4444444444")
     conn.execute(
-        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ? WHERE id = ?",
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
         (korygowana, korekta),
     )
     ostatnia = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/5", nabywca_nip="5555555555")

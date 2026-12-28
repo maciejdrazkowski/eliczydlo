@@ -76,18 +76,8 @@ def _zapisz_naglowek_i_pozycje(
 
 
 def test_faktura_po_id_rowna_sie_wierszowi_z_listy_roku(conn):
-    # Dwie faktury roku: szkic i wysłana. Wiersz po id ma być dokładnie tym wierszem, który zwraca lista roku.
-    # Nieistniejące id daje None, bez wyjątku.
-    szkic = numeracja.zarezerwuj_numer(conn, 2026)
-    _zapisz_naglowek_i_pozycje(
-        conn,
-        szkic.id,
-        nabywca_nip="1111111111",
-        nabywca_nazwa="Gmina Testowa",
-        nabywca_adres_l1="ul. Urzędowa 5",
-        nabywca_adres_l2="00-002 Testowo",
-        brutto="20000.00",
-    )
+    # Dwie faktury roku: wysłana i szkic. Wiersz po id ma być dokładnie tym wierszem, który zwraca lista roku.
+    # Nieistniejące id daje None, bez wyjątku. Najpierw wysłana: otwarty szkic blokuje rezerwację kolejnego numeru.
     wyslana = numeracja.zarezerwuj_numer(conn, 2026)
     _zapisz_naglowek_i_pozycje(
         conn,
@@ -99,6 +89,16 @@ def test_faktura_po_id_rowna_sie_wierszowi_z_listy_roku(conn):
         brutto="1230.00",
         status="wyslana",
         nr_ksef="KSEF-TEST-1",
+    )
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
     )
 
     lista = {w.id: w for w in faktury_roku(conn, 2026)}

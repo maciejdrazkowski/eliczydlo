@@ -84,13 +84,9 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
-    ("eliczydlo.uslugi.faktury", "wiersz_z_brakami"): (
-        "jeden wiersz tabeli faktur z brakami w KPiR po id dla karty faktury w oknie i na stronie; CLI daje "
-        "listę faktur niezaksiegowanych, a nie pojedynczy wiersz"
-    ),
-    ("eliczydlo.uslugi.ksiegi_dokumenty", "wiersz_z_brakami_w_ksiegach"): (
-        "jeden wiersz tabeli faktur z brakami w księgach spółki po id dla karty faktury w oknie i na stronie; CLI daje "
-        "listę faktur niezaksiegowanych, a nie pojedynczy wiersz"
+    ("eliczydlo.uslugi.sprzedaz_widok", "wiersz_faktury"): (
+        "jeden wiersz faktury sprzedaży z brakami po id dla karty faktury w oknie i na stronie (tor KPiR albo księgi "
+        "spółki wybiera usługa); CLI daje listę faktur, a nie pojedynczy wiersz"
     ),
     ("eliczydlo.uslugi.sprzedaz_widok", "dane_zastepczej"): (
         "dane odrzuconej faktury do formularza zastępczej w oknie i na stronie; CLI wystawia zastępczą przez "
@@ -788,6 +784,11 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `faktury miesiac`, `faktury panel`, `ksef dosylka --lista`: CLI woła adaptery wprost, a odczyty nie mają
+        # odmowy przed wywołaniem domenowym.
+        (_MODUL_ADAPTERA, "pobierz_sprzedaz_miesiaca"),
+        (_MODUL_ADAPTERA, "pobierz_panel_faktury"),
+        (_MODUL_ADAPTERA, "pobierz_faktury_do_doslania"),
         # `ryczalt przychod-roku potwierdz`: CLI woła adapter wprost, a potwierdzenie idzie jedną usługą.
         (_MODUL_ADAPTERA, "potwierdz_przychod_roku_ryczalt"),
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
