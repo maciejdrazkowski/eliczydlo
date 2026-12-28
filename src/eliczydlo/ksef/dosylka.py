@@ -349,6 +349,8 @@ def dosylka(
 
     wyniki: list[WynikDosylkiFaktury] = []
     for wiersz in do_wyslania:
+        # Długa partia może przekroczyć ważność tokenu, więc każdy obieg sprawdza go przed sesją.
+        sesja = ksef_auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
         sciezka_xml = Path(wiersz["sciezka_xml"])
         try:
             xml_bytes = zapisany_xml(conn, wiersz["id"])

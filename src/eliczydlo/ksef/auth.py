@@ -338,6 +338,7 @@ def odswiez(
         return SesjaKSeF(
             access_token=_token_info(dane["accessToken"]),
             refresh_token=sesja.refresh_token,
+            ostrzezenia_bezpieczenstwa=sesja.ostrzezenia_bezpieczenstwa,
         )
     finally:
         if wlasny_klient:
