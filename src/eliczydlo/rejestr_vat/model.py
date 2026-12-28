@@ -872,11 +872,56 @@ def oryginal_korekty_waluty(conn: sqlite3.Connection, faktura_id: int) -> int | 
             return int(oryginal[0])
     raise KsiegiError(
         f"Korekta {numer} w walucie {waluta} przelicza się po kursie faktury pierwotnej (art. 31b ust. 1 ustawy o VAT), "
-        "a program jej nie zna. Nic nie zostało zapisane. Pobierz fakturę pierwotną z KSeF i zaksięguj ją przed korektą. "
+        "a program jej nie zna. Nic nie zostało zapisane. Pobierz fakturę pierwotną z KSeF i zaksięguj ją przed korektą, "
+        "albo, gdy jej nie ma w programie, wpisz kurs z tabeli NBP poleceniem `kurs oryginal-korekty`. "
         "Spółka prowadząca księgi może zapisać korektę dekretem ręcznym (`ksiegi dekret ksieguj`), który nie zasila "
         "rejestru VAT.",
         kod="ksiegi.korekta_waluta_bez_oryginalu",
     )
+
+
+#: Kod odmowy, gdy korekta w walucie nie ma faktury pierwotnej w programie. Tylko po nim wpis człowieka zastępuje odmowę.
+KOD_KOREKTA_BEZ_ORYGINALU = "ksiegi.korekta_waluta_bez_oryginalu"
+
+
+@dataclass(frozen=True)
+class KursOryginaluWpisany:
+    """Kurs faktury pierwotnej spoza programu, wpisany przez człowieka z tabeli NBP (`kurs oryginal-korekty`).
+    Wartości są napisami tak jak w `faktura_zakupu`, z kropką jako separatorem."""
+
+    kurs_pit: str
+    tabela_pit: str
+    kurs_vat: str
+    tabela_vat: str
+    data_kursu: str
+
+
+def wpisany_kurs_oryginalu(conn: sqlite3.Connection, faktura_id: int) -> KursOryginaluWpisany | None:
+    """Kurs wpisany przez człowieka dla korekty, `None` gdy wpisu nie ma. Wpis to wszystkie pięć kolumn `oryginal_*`."""
+    wiersz = conn.execute(
+        "SELECT oryginal_kurs_pit, oryginal_tabela_pit, oryginal_kurs_vat, oryginal_tabela_vat, oryginal_data_kursu "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None or any(wartosc is None for wartosc in wiersz):
+        return None
+    kurs_pit, tabela_pit, kurs_vat, tabela_vat, data_kursu = (str(wartosc) for wartosc in wiersz)
+    return KursOryginaluWpisany(
+        kurs_pit=kurs_pit, tabela_pit=tabela_pit, kurs_vat=kurs_vat, tabela_vat=tabela_vat, data_kursu=data_kursu
+    )
+
+
+def wpisany_kurs_oryginalu_lub_odmowa(
+    conn: sqlite3.Connection, faktura_id: int, blad: KsiegiError
+) -> KursOryginaluWpisany:
+    """Kurs wpisany przez człowieka zamiast odmowy `blad`. Każda inna odmowa zostaje odmową, a brak wpisu też:
+    program nie zgaduje kursu."""
+    if blad.kod != KOD_KOREKTA_BEZ_ORYGINALU:
+        raise blad
+    wpisany = wpisany_kurs_oryginalu(conn, faktura_id)
+    if wpisany is None:
+        raise blad
+    return wpisany
 
 
 def kurs_vat_zakupu(conn: sqlite3.Connection, faktura: dict[str, str | None]) -> Decimal:
@@ -888,7 +933,11 @@ def kurs_vat_zakupu(conn: sqlite3.Connection, faktura: dict[str, str | None]) ->
     kurs PIT z `kurs_nbp`. Gdy różni się, potrzebny jest kurs VAT zapisany w `kurs_vat`, a
     jego dzień obowiązku (`data_obowiazku`) musi być ten, który wyliczają daty faktury, bo
     zapłata mogła go przesunąć. Brak takiego kursu to odmowa; program nie zgaduje kursu."""
-    oryginal = oryginal_korekty_waluty(conn, int(str(faktura["id"])))
+    try:
+        oryginal = oryginal_korekty_waluty(conn, int(str(faktura["id"])))
+    except KsiegiError as blad:
+        # Oryginału spoza programu kurs VAT wpisuje człowiek (`kurs oryginal-korekty`); brak wpisu zostaje odmową.
+        return _kurs_z_tekstu(wpisany_kurs_oryginalu_lub_odmowa(conn, int(str(faktura["id"])), blad).kurs_vat)
     if oryginal is not None:
         wiersz_oryginalu = conn.execute(
             f"SELECT {', '.join(_KOLUMNY_KURSU_VAT)} FROM faktura_zakupu WHERE id = ?", (oryginal,)

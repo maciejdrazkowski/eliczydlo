@@ -3400,6 +3400,40 @@ def uzupelnij_kurs_zakupu(
     )
 
 
+def zapisz_kurs_oryginalu_korekty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    kurs_pit: str,
+    tabela_pit: str,
+    kurs_vat: str,
+    tabela_vat: str,
+    data_kursu: str,
+) -> rv_model.KursOryginaluWpisany:
+    """Kurs NBP faktury pierwotnej spoza programu dla korekty w walucie (CLI `kurs oryginal-korekty`; okno i strona
+    wołają tę samą funkcję). Wszystkie pięć pól wpisuje człowiek, bez wartości domyślnych: program nie zgaduje kursu
+    i nie pobiera go z sieci. Kursy przyjmują przecinek albo kropkę."""
+    try:
+        data = date.fromisoformat(data_kursu.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Data kursu {data_kursu!r} nie ma postaci RRRR-MM-DD. Nic nie zostało zapisane.",
+            kod="kurs.data_kursu",
+        ) from blad
+    return uslugi_kursy.zapisz_kurs_oryginalu_korekty(
+        conn,
+        faktura_zakupu_id,
+        kontekst=kontekst,
+        kurs_pit=liczba_dziesietna(kurs_pit, "kurs PIT"),
+        tabela_pit=tabela_pit,
+        kurs_vat=liczba_dziesietna(kurs_vat, "kurs VAT"),
+        tabela_vat=tabela_vat,
+        data_kursu=data,
+    )
+
+
 def uzupelnij_kurs_sprzedazy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

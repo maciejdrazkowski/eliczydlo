@@ -1063,6 +1063,18 @@ def _kurs_zakupu_w_walucie(
     )
 
 
+def _kurs_korekty_z_wpisu(wpisany: rv_model.KursOryginaluWpisany, waluta: str) -> KursDekretu:
+    """Kurs VAT faktury pierwotnej spoza programu, wpisany przez człowieka. Dekret bierze go tak jak kurs z
+    dekretu oryginalnego, a zródłem jest `faktura`, bo `dekret_kurs_waluty` zna tylko `faktura` i `nbp`."""
+    return KursDekretu(
+        waluta=waluta,
+        kurs=Decimal(wpisany.kurs_vat.replace(",", ".")),
+        tabela=wpisany.tabela_vat,
+        data_kursu=date.fromisoformat(wpisany.data_kursu),
+        zrodlo="faktura",
+    )
+
+
 def _kurs_korekty_z_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> KursDekretu:
     """Kurs, którym przeliczono dekret faktury pierwotnej. Korekta w walucie obcej przelicza się po nim (art. 31b ust. 1
     ustawy o VAT), a nie po własnym kursie. Czynny dekret wybiera ten sam warunek co `_CZYNNY_DEKRET_SQL`.
@@ -1603,11 +1615,17 @@ def zadekretuj_fakture_zakupu(
         # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
         # dzień zapisu, a dzień kursu zostaje ten sam.
         dzien_operacji = _dzien_operacji_zakupu(conn, faktura)
-        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
-        if oryginal is not None:
-            kurs = _kurs_korekty_z_oryginalu(conn, oryginal)
+        try:
+            oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+        except KsiegiError as blad:
+            # Oryginał spoza programu: kurs wpisał człowiek z tabeli NBP, program go nie pobiera.
+            wpisany = rv_model.wpisany_kurs_oryginalu_lub_odmowa(conn, faktura_id, blad)
+            kurs = _kurs_korekty_z_wpisu(wpisany, str(faktura["waluta"]))
         else:
-            kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
+            if oryginal is not None:
+                kurs = _kurs_korekty_z_oryginalu(conn, oryginal)
+            else:
+                kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
         netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
         vat = kursy_nbp.przelicz_na_zlote(vat, kurs.kurs)
         brutto = netto + vat
