@@ -2340,3 +2340,22 @@ def test_nota_po_zamknietym_miesiacu_mowi_o_poprawie_w_pit_w_opisie_wpisu(cfg, c
     ).fetchone()[0]
     assert "200,00 zł" in opis
     assert "do poprawy w PIT za 2026-08" in opis
+
+
+def test_wynik_noty_po_zamknietym_miesiacu_niesie_zdanie_o_poprawie_kosztu(cfg, conn):
+    """Ta sama scena co w teście opisu: import PLN 1000,00 zł w sierpniu 2026 (zamknięty), nota −200,00 zł we wrześniu.
+    Wynik noty ma `koszt_opis` ze zdaniem o poprawie kosztu za 2026-08 w rozliczeniu PIT (200,00 zł, ręcznie),
+    bo użytkownik i okno dostają to zdanie z wyniku, nie z opisu w KPiR."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    faktura = _dodaj(cfg, conn, ("2026-08-08", "PL-IMP-09", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+
+    wynik = _korekta_importu(
+        cfg, conn, faktura.faktura_zakupu_id,
+        data_przyczyny=date(2026, 8, 8), data_otrzymania=date(2026, 9, 20), data_wystawienia=date(2026, 9, 20),
+        kwota_netto_roznicy="-200.00",
+    )
+
+    assert "Popraw koszt za 2026-08 w rozliczeniu PIT" in wynik.koszt_opis
+    assert "200,00 zł" in wynik.koszt_opis
