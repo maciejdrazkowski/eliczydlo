@@ -1458,8 +1458,8 @@ def test_email_pdf_w_zalaczniku_i_wpisy_dziennika(cfg_mail):
 
 def test_email_przy_zablokowanym_pliku_wysyla_list_i_zostawia_plik_do_ponowienia(cfg_mail, monkeypatch):
     """PDF nie daje się zapisać na dysku (np. otwarty w innym programie), a jego bajty czekają w `plik_oczekujacy`.
-    List z tym PDF-em wychodzi mimo to, a wynik niesie uwagę o ponowieniu. Przed poprawką `PlikWynikuError`
-    wychodził przed wysyłką: atrapa dostała zero listów i wyjątek zamiast wyniku."""
+    List z tym PDF-em wychodzi mimo to, a wynik niesie uwagę o ponowieniu: atrapa dostaje jeden list,
+    a wynik nie jest wyjątkiem."""
     cfg, conn = cfg_mail
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     atrapa = AtrapaSMTP()
@@ -1519,7 +1519,7 @@ def test_email_zly_adres_nie_zostawia_pdf_ani_wpisu(cfg_mail):
 
 def test_blad_wysylki_po_zablokowanym_pliku_niesie_uwage_o_ponowieniu(cfg_mail, monkeypatch):
     """PDF nie zapisał się na dysku i poczta też zawiodła. Komunikat o błędzie wysyłki ma uwagę o pliku czekającym
-    na `plik ponow`, bo to jedyna informacja, że PDF jest w bazie. Przed poprawką komunikat miał tylko błąd poczty."""
+    na `plik ponow`, bo to jedyna informacja, że PDF jest w bazie. Komunikat zawiera błąd poczty i tę uwagę."""
     cfg, conn = cfg_mail
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
 
@@ -1549,7 +1549,7 @@ def test_blad_wysylki_po_zablokowanym_pliku_niesie_uwage_o_ponowieniu(cfg_mail, 
 
 def test_podsumowanie_email_na_stronie_ma_zdania_jak_okno():
     """Strona układa wynik wysyłki z kolejki w te same zdania co `opis_wysylki` (okno i CLI). Gdy plik PDF nie
-    zapisał się, dochodzi wiersz „Uwaga: …”. Przed poprawką rodzaj `podsumowanie_email` nie miał funkcji i lista była pusta."""
+    zapisał się, dochodzi wiersz „Uwaga: …”."""
     wynik = {
         "temat": "Podsumowanie miesiąca lipiec 2026",
         "odbiorcy": ["wlasciciel@example.test"],

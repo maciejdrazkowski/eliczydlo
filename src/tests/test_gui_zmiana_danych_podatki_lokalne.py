@@ -149,7 +149,7 @@ def _ustania(sciezka) -> list[tuple[str, int]]:
 
 def test_przycisk_ustania_pyta_o_podatek_i_rok_a_po_tak_zapisuje(qtbot, watek, monkeypatch):
     """Zapis ustania w oknie wymaga potwierdzenia z nazwą podatku i rokiem. Po „Tak” wiersz trafia do bazy
-    i okno pokazuje zapisane ustanie. Przed poprawką przycisk zapisywał bez pytania, więc `pytania` było puste."""
+    i okno pokazuje zapisane ustanie. Pytanie zawiera nazwę podatku i rok, a `pytania` ma wtedy jeden wpis."""
     cfg, watek_, sciezka = watek
     pytania: list[str] = []
 
@@ -174,7 +174,7 @@ def test_przycisk_ustania_pyta_o_podatek_i_rok_a_po_tak_zapisuje(qtbot, watek, m
 
 def test_przycisk_ustania_bez_potwierdzenia_nic_nie_wysyla(qtbot, watek, monkeypatch):
     """Odpowiedź „Nie” w potwierdzeniu nie wysyła zlecenia do watku i nie zostawia wiersza w bazie.
-    Przed poprawką zlecenie szło od razu, więc identyfikator zlecenia był na liście."""
+    Bez zgody nie idzie żadne zlecenie `podatki_lokalne.koniec`, a baza nie dostaje wiersza."""
     cfg, watek_, sciezka = watek
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.No)
     ekran = EkranPodatkiLokalne(cfg, watek_)
@@ -190,7 +190,7 @@ def test_przycisk_ustania_bez_potwierdzenia_nic_nie_wysyla(qtbot, watek, monkeyp
 
 def test_okno_pokazuje_zapisane_ustanie_i_cofa_je(qtbot, watek, monkeypatch):
     """Zapisane ustanie widać w oknie („Zapisane ustania obowiązku: …”), a przycisk „Cofnij” kasuje wiersz
-    i wraca do „brak”. Przed poprawką okno nie pokazywało ustania wcale."""
+    i wraca do „brak”."""
     cfg, watek_, sciezka = watek
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.Yes)
     monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: None)

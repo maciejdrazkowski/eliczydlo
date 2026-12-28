@@ -49,8 +49,7 @@ def _liczba_wpisow(repo: Path, operacja: str) -> int:
 
 
 def test_stan_wypisuje_zapisane_ustanie(repo, capsys):
-    """`podatki-lokalne stan` pokazuje zapisane ustanie obowiązku, tak jak okno i strona. Przed poprawką `stan`
-    wypisywał tylko decyzje i ustanie było widoczne wyłącznie w komunikacie po zapisie."""
+    """`podatki-lokalne stan` pokazuje zapisane ustanie obowiązku przed decyzjami, tak jak okno i strona."""
     assert _uruchom(repo, "podatki-lokalne", "koniec", "--podatek", "nieruchomosci", "--od-roku", "2027") == 0
     capsys.readouterr()
 

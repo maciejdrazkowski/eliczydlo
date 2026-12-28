@@ -180,8 +180,8 @@ def test_rozdzial_w_mpp_nie_dostaje_uwagi_105a_a_108g_zostaje(conn):
     """Przelew 5.02.2027 z podpolem /VAT/4600,00 (suma VAT dwóch faktur po 2300,00 zł), tytuł bez numerów KSeF.
     Rozdział jest zapłatą w MPP, więc przydział każdej faktury ma znacznik 1 i uwaga art. 105a nie pada
     (wyłączenie z ust. 3 pkt 6). Art. 108g zostaje, bo w tytule nie ma numeru KSeF. Liczone ręcznie: dwie faktury
-    po 12 300,00 zł brutto, VAT 2 × 2 300,00 zł = 4 600,00 zł = /VAT/. Przed poprawką uwaga zawierała „105a”,
-    bo VAT jednej faktury (2 300,00) różnił się od /VAT/ (4 600,00)."""
+    po 12 300,00 zł brutto, VAT 2 × 2 300,00 zł = 4 600,00 zł = /VAT/. Uwaga o art. 105a dotyczy zapłaty poza MPP,
+    więc przy rozdziale w MPP jej nie ma; VAT jednej faktury (2 300,00) nie jest tu miarą, bo dowodem jest suma (4 600,00)."""
     fa = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", nip=NIP_A, brutto="12300.00", vat="2300.00")
     fb = _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", nip=NIP_A, brutto="12300.00", vat="2300.00")
     oznacz_profil_vat(conn, status_vat="czynny")
@@ -340,7 +340,7 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
 def test_usluga_rozstrzygniecia_zwraca_uwage_108g_dla_recznie_wskazanej_faktury(conn, tmp_path, kontekst, monkeypatch):
     """Okno i strona nie wołały kontroli zakupu (C001#11): jedyne wywołanie było w CLI. Usługa zatwierdzenia ma
     zwracać uwagi, a klienci je pokazują. Płatność 24 600,00 zł w 2027 r. bez numeru KSeF w tytule, faktura od
-    czynnego dostawcy: art. 108g obowiązuje. Przed poprawką usługa zwracała tylko listę plików eksportu."""
+    czynnego dostawcy: art. 108g obowiązuje, więc usługa zwraca uwagę dla tej faktury obok listy plików eksportu."""
     from eliczydlo.core.config import Konfiguracja
     from eliczydlo.uslugi import bank as uslugi_bank
 

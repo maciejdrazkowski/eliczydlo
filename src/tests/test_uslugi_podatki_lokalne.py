@@ -229,9 +229,8 @@ def _liczba_ustan(conn) -> int:
 
 
 def test_sprzedaz_przedmiotu_zdejmuje_brak_od_roku_ustania(jdg):
-    """Decyzja za 2026, obowiązek ustał od 2027, dzisiaj 1.02.2027. Przed poprawką (brak `zapisz_koniec`, a `braki`
-    nie zna końca obowiązku) `braki` zgłasza `Brak('nieruchomosci', 2027)`, więc asercja `== ()` pada. Po poprawce
-    za lata od 2027 podatek nie jest pilnowany."""
+    """Decyzja za 2026, obowiązek ustał od 2027, dzisiaj 1.02.2027. Od roku ustania podatek nie jest pilnowany,
+    więc `braki` jest puste. Bez zapisanego końca obowiązku byłby tu `Brak('nieruchomosci', 2027)`."""
     cfg, conn = jdg
     _zapisz(cfg, conn, RATY_2026, rok=2026)
     _koniec(cfg, conn)
@@ -351,7 +350,7 @@ def test_ustanie_zapisuje_wpis_dziennika(jdg):
 
 def test_zapisane_konce_zwracaja_wpisane_ustania(jdg):
     """Okno, strona i `stan` pokazują zapisane ustanie z usługi. Bez zapisu lista jest pusta; po zapisie od 2027
-    jest jeden wpis. Przed poprawką usługa nie miała tej funkcji."""
+    jest jeden wpis."""
     cfg, conn = jdg
     assert uslugi_pl.zapisane_konce(conn) == ()
 
@@ -363,7 +362,7 @@ def test_zapisane_konce_zwracaja_wpisane_ustania(jdg):
 def test_nowy_przedmiot_po_ustaniu_zastepuje_nieaktualne_ustanie(jdg):
     """Ustanie od 2027, potem nowy pojazd z decyzją za 2029 (ustanie od 2027 jest nieaktualne), sprzedaż w 2030:
     ustanie od 2031 jest przyjęte i zastępuje stare. Dziennik niesie poprzedni stan w `dane_przed`.
-    Przed poprawką `zapisz_koniec` odmawia, bo ustanie od 2027 już istnieje (`koniec_istnieje`)."""
+    Decyzja za 2029 czyni ustanie od 2027 nieaktualnym, więc zapis od 2031 je zastępuje, a `dane_przed` niesie rok 2027."""
     cfg, conn = jdg
     _koniec(cfg, conn, od_roku=2027)
     _zapisz(cfg, conn, "15.05.2029;50,00", rok=2029)
@@ -393,7 +392,8 @@ def test_sprzedaz_w_roku_wymaga_decyzji_za_ten_rok_a_koniec_od_nastepnego(jdg):
 
 
 def test_wskazowka_konca_rozdziela_sprzedaz_przed_rokiem_i_w_roku():
-    """Ta sama treść idzie do karty skrzynki, strony, okna i pomocy CLI. Przed poprawką funkcji nie było."""
+    """Ta sama treść idzie do karty skrzynki, strony, okna i pomocy CLI. Sprzedaż przed 1 stycznia daje koniec od tego
+    roku, a sprzedaż w roku daje decyzję za ten rok i koniec od następnego."""
     tekst = uslugi_pl.wskazowka_konca(2027)
 
     assert uslugi_pl.ZASADA_KONCA in tekst
@@ -404,7 +404,7 @@ def test_wskazowka_konca_rozdziela_sprzedaz_przed_rokiem_i_w_roku():
 
 def test_karta_braku_podaje_cudzyslow_przy_racie_i_polecenie_konca(jdg):
     """Karta braku: argument `--rata` ujęty w cudzysłów, bez średnika przyklejonego do wzoru, a polecenie konca
-    z `--od-roku RRRR` i wskazówką o roku. Przed poprawką wzór kończył się `KWOTA;`, a polecenie podawało rok braku."""
+    z `--od-roku RRRR` i wskazówką o roku. Wzór raty to `RRRR-MM-DD;KWOTA` bez końcowego średnika."""
     cfg, conn = jdg
     _zapisz(cfg, conn, RATY_2026, rok=2026)
 
