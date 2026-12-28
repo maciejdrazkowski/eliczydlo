@@ -301,6 +301,17 @@ def test_plik_klucza_dodaje_tylko_ten_klucz(st: Stanowisko) -> None:
     assert all(isinstance(a, str) for a in argumenty)
 
 
+def test_ssh_ma_kompresje_przed_hostem(st: Stanowisko) -> None:
+    """Kopia bazy idzie po każdym zapisie. Na fikcyjnej bazie zlib zmniejsza ją ponad 17 razy, a bez `Compression=yes`
+    ssh wysyła ją surowo (o ustawieniach z własnego ~/.ssh/config program nie wie). Opcja stoi przed hostem, a host i polecenie zostają na końcu.
+    Dziś takiego argumentu nie ma."""
+    argumenty = st.klient(plik_klucza=None, host="serwer", polecenie="eliczydlo zdalnie").argumenty_ssh()
+    indeks = argumenty.index("Compression=yes")
+    assert argumenty[indeks - 1] == "-o"
+    assert indeks < argumenty.index("serwer")
+    assert argumenty[-2:] == ["serwer", "eliczydlo zdalnie"]
+
+
 def test_wersja_przechodzi_przez_ssh_z_ustawieniami_z_configu(st: Stanowisko) -> None:
     wynik = st.klient(host="alias-z-configu").wersja()
     assert wynik["wersja_programu"] == __version__
@@ -551,6 +562,28 @@ def test_plik_uszkodzony_w_drodze_nie_trafia_do_katalogu(st: Stanowisko, tmp_pat
     with pytest.raises(OknoError, match="SHA-256"):
         st.klient("odpowiedz_uszkodzona").pobierz_plik(NIP_TESTOWY, str(plik), podreczny)
     assert list(podreczny.iterdir()) == []
+
+
+def test_plik_otwarty_w_innym_programie_mowi_ktory_zamknac(st: Stanowisko, tmp_path: Path, monkeypatch) -> None:
+    """Excel trzyma `eksport.csv`, więc podmiana pobranego pliku pod tą nazwą rzuca PermissionError. Ma to
+    dojść do użytkownika jako OknoError z nazwą pliku, a nie surowy [Errno 13]. Katalog tymczasowy ma zostać sprzątnięty.
+    Dziś PermissionError idzie na ekran bez żadnego komunikatu."""
+    plik = st.serwer / "dane" / "eksport" / "eksport.csv"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(b"fikcyjny eksport\n" * 100)
+    oryginalny_replace = Path.replace
+
+    def zablokowany_replace(self: Path, cel: str | Path) -> Path:
+        if self.name == "plik":
+            raise PermissionError(13, "Permission denied")
+        return oryginalny_replace(self, cel)
+
+    monkeypatch.setattr(Path, "replace", zablokowany_replace)
+    podreczny = tmp_path / "podreczny"
+    with pytest.raises(OknoError, match="eksport.csv") as blad:
+        st.klient().pobierz_plik(NIP_TESTOWY, str(plik), podreczny)
+    assert blad.value.kod == "okno.plik_zajety"
+    assert [p.name for p in podreczny.iterdir() if p.name.startswith("pobieranie-")] == []
 
 
 # --- zapisy i odmowy ----------------------------------------------------------
