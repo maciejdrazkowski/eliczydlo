@@ -11,7 +11,7 @@ i dzień bez odsetek (`ostatni_dzien_bez_odsetek`). Wszystkie wołają te same f
 dla podatków trzy opłaty za polecenie, dla składek 1% minimalnego wynagrodzenia. Opłata prolongacyjna w `koszt_planu`
 liczy się jedną stawką z dnia wniosku: to szacunek, bo art. 57 § 3 OP każe brać stawkę z dnia decyzji, a ten dzień funkcja nie zna.
 `odsetki_stale` (stała stopa podana wprost, bez progu, do grosza) i `dzienny_koszt` (stawka dnia z rejestru) to osobne funkcje w tym module; nie zastępują rachunku zaległości.
-`kary_skarbowe.py` (widełki kar z minimalnego wynagrodzenia, sankcje VAT z art. 112b ustawy o VAT) i `egzekucja.py` (koszty egzekucji z art. 64 ustawy o postępowaniu egzekucyjnym w administracji) liczą z reguł w rejestrze, bez wartości wpisanych w kod.
+`kary_skarbowe.py` (widełki kar z minimalnego wynagrodzenia, sankcje VAT z art. 112b ustawy o VAT) i `egzekucja.py` (koszty egzekucji z art. 64 ustawy o postępowaniu egzekucyjnym w administracji) liczą z reguł w rejestrze: minimalne wynagrodzenie, stawki sankcji i opłat. Ułamki kar (1/10, 1/3, 5 ×) i próg 25 % z art. 56b są stałymi przepisu w `kary_skarbowe.py`.
 
 ## Koszt samochodu osobowego (KŚT 741)
 

@@ -5082,7 +5082,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zrodlo=(
             "art. 112b ust. 2a ustawy o VAT (tekst jednolity DU/2026/1263, sprawdzono 28.12.2026): naczelnik urzędu "
-            "celno-skarbowego, wpłata w dniu deklaracji albo korekty, do 15 % kwoty zaniżenia. Od 1.01.2026 to granica "
+            "celno-skarbowego, dotyczy deklaracji albo korekty złożonej zgodnie z art. 62 ust. 4 ustawy o KAS, wpłata w dniu złożenia, do 15 % kwoty zaniżenia. Od 1.01.2026 to granica "
             "sprawdzonego tekstu, nie data zmiany przepisu."
         ),
         zakres=ZAKRES_INFORMACYJNY,

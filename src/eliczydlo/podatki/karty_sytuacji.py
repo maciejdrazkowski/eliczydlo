@@ -374,6 +374,30 @@ def _podstawy_karty(karta: Karta) -> tuple[PodstawaKarty, ...]:
     return karta.najpierw.podstawy + tuple(p for w in karta.wyjscia for p in w.podstawy)
 
 
+def _skladniki_sum(karta: Karta) -> dict[str, tuple[str, ...]]:
+    """Nazwy składników każdej sumy karty (parametr `skladniki`, rozdzielony przecinkami)."""
+    return {
+        liczenie.nazwa: tuple(s.strip() for s in dict(liczenie.parametry).get("skladniki", "").split(",") if s.strip())
+        for liczenie in karta.liczenia
+        if liczenie.rodzaj == "suma"
+    }
+
+
+def _osiagalne_rodzaje(
+    nazwa: str, rodzaje: Mapping[str, str], skladniki: Mapping[str, tuple[str, ...]], odwiedzone: frozenset[str] = frozenset()
+) -> frozenset[str]:
+    """Rodzaje liczeń, do których sięga suma `nazwa` przez składniki, także przez sumy zagnieżdżone."""
+    if nazwa in odwiedzone:
+        return frozenset()
+    wynik: set[str] = set()
+    for skladnik in skladniki.get(nazwa, ()):
+        if skladnik not in rodzaje:
+            continue
+        wynik.add(rodzaje[skladnik])
+        wynik |= _osiagalne_rodzaje(skladnik, rodzaje, skladniki, odwiedzone | {nazwa})
+    return frozenset(wynik)
+
+
 def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozenset[str]) -> tuple[str, ...]:
     """Lista błędów karty. Pusta lista znaczy, że karta przechodzi kontrolę."""
     bledy: list[str] = []
@@ -413,6 +437,21 @@ def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozense
     for liczenie in karta.liczenia:
         if liczenie.rodzaj not in rodzaje_liczen:
             zglos(f"pole liczenia {liczenie.nazwa}", f"nieznany rodzaj liczenia {liczenie.rodzaj}")
+
+    # Art. 56ba Ordynacji: odsetki 150 % nie stosuje się, gdy ustala się dodatkowe zobowiązanie z art. 112b. Suma
+    # nie może więc łączyć sankcji VAT z podwyższoną stawką, ani wprost, ani przez sumy zagnieżdżone.
+    rodzaje = {liczenie.nazwa: liczenie.rodzaj for liczenie in karta.liczenia}
+    skladniki = _skladniki_sum(karta)
+    for liczenie in karta.liczenia:
+        if liczenie.rodzaj != "suma":
+            continue
+        osiagalne = _osiagalne_rodzaje(liczenie.nazwa, rodzaje, skladniki)
+        if {"sankcja_vat", "podwyzszona_stawka"} <= osiagalne:
+            zglos(
+                f"pole liczenia {liczenie.nazwa}",
+                "suma łączy rodzaje sankcja_vat i podwyzszona_stawka; art. 56ba Ordynacji wyklucza odsetki 150 % "
+                "przy dodatkowym zobowiązaniu z art. 112b",
+            )
 
     for podstawa in karta.najpierw.podstawy:
         if not podstawa.cytat.strip():
