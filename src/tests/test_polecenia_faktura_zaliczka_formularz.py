@@ -641,3 +641,46 @@ def test_zastepcza_zaliczka_z_formularza_niesie_id_odrzuconej(cfg, conn):
         "SELECT seria, zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (zastepcza.wystawienie.faktura_id,)
     ).fetchone()
     assert tuple(wiersz) == ("ZAL", odrzucona_id)
+
+
+def _odrzucona_bez_zastepstwa(conn, *, seria: str, numer: str) -> int:
+    """Faktura odrzucona przez KSeF, bez zastępstwa. Ręcznie: netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł."""
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+        ) VALUES (
+            ?, 2026, 1, 'odrzucona', '2026-05-20', '2026-05-20',
+            '1122003017', '1111111111', 'Nabywca Testowy', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', NULL, ?, 'online'
+        )
+        """,
+        (numer, seria),
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+def test_zastepowana_z_innej_serii_odmawia_przed_kolejka(cfg, conn):
+    """ZAL zastępująca odrzuconą ROZ: odmowa z sprawdzenia przed kolejką, nic nie rezerwuje numeru. Ręcznie:
+    zastępowana ROZ/2026/1, rodzaj ZAL, więc zgodny jest tylko zapis z listy ZAL."""
+    zastepowana = _odrzucona_bez_zastepstwa(conn, seria="ROZ", numer="ROZ/2026/1")
+    with pytest.raises(FakturyError) as blad:
+        polecenia.sprawdz_zaliczke_z_formularza(
+            cfg,
+            conn,
+            rok=2026,
+            rodzaj="ZAL",
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola=dict(POLA),
+            pozycje=POZYCJE,
+            kwota_zaplaty="123,00",
+            stawka="23",
+            data_otrzymania="2026-09-01",
+            zastepuje_fakture_id=zastepowana,
+        )
+    assert blad.value.kod == "faktury.zastepcza_innej_serii"
+    assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'ZAL'") == 0

@@ -825,3 +825,33 @@ def test_lista_zastepowanych_zal_czyta_odrzucona_przez_prawdziwy_watek(qtbot, wa
     ekran.show()
     qtbot.waitUntil(lambda: ekran._zastepuje_zal.count() == 2, timeout=5000)
     assert not zapadka_okien_bledu and not zapadka_okien_bledu.statyczne
+
+
+def test_lista_zastepowanych_pokazuje_tylko_serie_zgodna_z_rodzajem(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Przy ZAL widać tylko listę ZAL, przy ROZ tylko listę ROZ. Lista drugiego rodzaju jest ukryta.
+    Ręcznie: rodzaj domyślny to ZAL, więc ukryta jest lista ROZ; po przełączeniu na ROZ ukryta jest lista ZAL."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    assert ekran._rodzaj.currentData() == "ZAL"
+    assert ekran._zastepuje_roz.isHidden() and not ekran._zastepuje_zal.isHidden()
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    assert ekran._zastepuje_zal.isHidden() and not ekran._zastepuje_roz.isHidden()
+
+
+def test_wybor_z_listy_innego_rodzaju_blokuje_wysylke_w_oknie(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Zaznaczona odrzucona ROZ przy rodzaju ZAL: wysyłka nie rusza, okno mówi, dlaczego. Ręcznie: jedna
+    odrzucona ROZ (id 7), rodzaj ZAL, więc zlecenie nie powstaje i żaden zapis nie idzie do KSeF."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_odrzucone(
+        [
+            SimpleNamespace(
+                faktura_id=7, numer="ROZ/2026/1", nabywca_nazwa="Nabywca", brutto="1230.00",
+                seria="ROZ", do_zalatwienia=True,
+            )
+        ]
+    )
+    ekran._zastepuje_roz.setCurrentIndex(ekran._zastepuje_roz.findData(7))
+    ekran._wystaw()
+    assert len(zapadka_okien_bledu.statyczne) == 1
+    assert ekran._zlecenie is None
