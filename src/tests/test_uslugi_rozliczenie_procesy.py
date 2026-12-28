@@ -480,6 +480,38 @@ def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej
     assert wynik.razem == pit.kwota + skladka.kwota
 
 
+def test_kwartalnik_w_miesiacach_1_i_2_nie_liczy_kwartalu(cfg_conn_kwartalny, monkeypatch):
+    """Y12-03: kwartał (`jpk_dane.zbierz_kwartal`) liczy się tylko w miesiącu 3. Lipiec i sierpień nie czytają całego
+    kwartału, którego i tak nie płacą: karta VAT to 0,00 zł z zastrzeżeniem o wpłacie za kwartał. Wrzesień liczy
+    kwartał raz. Przed poprawką każdy miesiąc liczył kwartał."""
+    cfg, conn = cfg_conn_kwartalny
+    wywolania: dict[str, int] = {}
+    oryginal = jpk_dane.zbierz_kwartal
+
+    def licznik(conn_, okres, **kwargs):
+        wywolania[okres] = wywolania.get(okres, 0) + 1
+        return oryginal(conn_, okres, **kwargs)
+
+    monkeypatch.setattr(jpk_dane, "zbierz_kwartal", licznik)
+
+    for okres in ("2026-07", "2026-08"):
+        uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres)
+        uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, okres)
+    assert wywolania == {}
+
+    karta = next(
+        pozycja
+        for pozycja in uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08").pozycje
+        if pozycja.nazwa == "VAT"
+    )
+    assert karta.kwota == Decimal("0")
+    assert "Bez wpłaty VAT" in karta.zastrzezenie
+
+    wywolania.clear()
+    uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-09")
+    assert wywolania == {"2026-09": 1}
+
+
 def test_kwartalnik_w_lipcu_ma_ten_sam_wiersz_informacyjny(cfg_conn_kwartalny):
     cfg, conn = cfg_conn_kwartalny
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-07")
