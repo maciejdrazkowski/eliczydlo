@@ -33,13 +33,13 @@ def zegar_10_stycznia(zegar):
     return zegar
 
 
-def test_bez_okresu_naglowek_pokazuje_ostatni_zakonczony_miesiac(zegar_14_grudnia, klient):
+def test_bez_okresu_naglowek_pokazuje_ostatni_zakonczony_miesiac(zegar_14_grudnia, klient, csrf_sesji):
     odpowiedz = klient.get("/bank")
     assert odpowiedz.status_code == 200
     assert _naglowek(odpowiedz) == "listopad 2026"
 
 
-def test_okres_z_zapytania_zmienia_naglowek_i_odsylacze(zegar_14_grudnia, klient):
+def test_okres_z_zapytania_zmienia_naglowek_i_odsylacze(zegar_14_grudnia, klient, csrf_sesji):
     odpowiedz = klient.get("/bank?okres=2026-10")
     assert odpowiedz.status_code == 200
     assert _naglowek(odpowiedz) == "październik 2026"
@@ -57,7 +57,7 @@ def test_odmowa_zapisu_na_ekranie_banku_zostawia_miesiac_z_formularza(zegar_14_g
     assert "?okres=2026-09" in odpowiedz.text
 
 
-def test_lista_zakupow_bez_parametrow_bierze_rok_z_naglowka(zegar_10_stycznia, klient, baza_ksiegowa):
+def test_lista_zakupow_bez_parametrow_bierze_rok_z_naglowka(zegar_10_stycznia, klient, csrf_sesji, baza_ksiegowa):
     wstaw_fakture_zakupu(baza_ksiegowa, numer="FV/ZAKUP/GRUDZIEN", data_wystawienia="2026-12-03")
     odpowiedz = klient.get("/faktury-zakup")
     assert odpowiedz.status_code == 200
