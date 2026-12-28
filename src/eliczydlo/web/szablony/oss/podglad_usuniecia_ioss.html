@@ -1,0 +1,21 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import formularz with context %}
+{% block tytul %}Usunięcie wpisu zestawienia IOSS{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 1 z 2: sprawdź wpis przed usunięciem. Dopiero formularz niżej usuwa wpis.</p>{% endblock %}
+{% block tresc %}
+{% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+{% if opis %}
+<section aria-labelledby="naglowek-usuniecie-ioss">
+  <div class="karta-naglowek"><h2 id="naglowek-usuniecie-ioss">Wpis nr {{ numer }}</h2></div>
+  <p>Usunięcie zdejmuje z zestawienia: <strong>{{ opis }}</strong>. Ślad po wpisie zostaje w dzienniku zdarzeń. Program nie wysyła korekty; korektę wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).</p>
+  {% call formularz("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun", token, "Usuń wpis") %}
+    <input type="hidden" name="id_wpisu" value="{{ numer }}">
+    <input type="hidden" name="pokazany_opis" value="{{ opis }}">
+    <label for="ioss-usun-potwierdzenie">Aby potwierdzić, wpisz napis <code>USUŃ WPIS IOSS {{ numer }}</code></label>
+    <input type="text" id="ioss-usun-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  {% endcall %}
+</section>
+{% endif %}
+<p><a class="przycisk" href="/oss">Wróć bez usuwania</a></p>
+{% endblock %}
