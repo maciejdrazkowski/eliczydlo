@@ -465,6 +465,7 @@ def zapisz_wplate(
     okres: str = Form(""),
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
+    zlozone_bez_tej_wplaty: bool = Form(False),
 ) -> Response:
     """Zapis wpłaty podatku do ewidencji. Napisy idą PROSTO do usługi
     (parsowanie kwoty i daty siedzi po stronie domeny); odmowa usługi
@@ -484,6 +485,7 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
+                zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
             )
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}

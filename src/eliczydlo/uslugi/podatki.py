@@ -581,6 +581,7 @@ def zapisz_wiersz_wplaty(
     dekret_id: int | None = None,
     kpir_wpis_id: int | None = None,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> int:
     """Jedyna droga zapisu wiersza wpłaty: wiersz `wplata`, wpis `wplata_zapisana`
     w `dziennik_zdarzen` i wiązanie kopii dokumentu. Każda wpłata (zwykła z
@@ -615,6 +616,7 @@ def zapisz_wiersz_wplaty(
             "dokument_id": dokument_id,
             "dokument_ponownie_uzyty": ponownie_uzyty,
             "okres_obrotowy_id": okres_obrotowy_id,
+            **({"zlozone_bez_tej_wplaty": True} if zlozone_bez_tej_wplaty else {}),
         },
     )
     # Kopia przypięta do wpłaty nie jest dokumentem leżącym bez księgowania.
@@ -680,6 +682,7 @@ def zapisz_wplate(
     uwagi: str | None = None,
     plik: Path | None = None,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> int:
     """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu polecenia
 
@@ -716,13 +719,13 @@ def zapisz_wplate(
             okres=okres_oczyszczony,
             okres_obrotowy_id=okres_obrotowy_id,
         )
-        if zeznanie is not None:
+        if zeznanie is not None and not zlozone_bez_tej_wplaty:
             nazwa, rok = zeznanie
             raise NieprawidloweDaneError(
-                f"Nie zapisano wpłaty z datą {data_wplaty:%d.%m.%Y}: jest przed złożeniem zeznania {nazwa} za {rok} "
-                "i zmieniłaby jego kwoty.\n"
-                "CO ZROBIĆ: wpisz datę wpłaty nie wcześniejszą niż dzień złożenia zeznania; zmiana kwot złożonego "
-                "zeznania wymaga korekty poza programem.",
+                f"Nie zapisano wpłaty z datą {data_wplaty:%d.%m.%Y}: tej wpłaty nie ma w złożonym zeznaniu "
+                f"{nazwa} za {rok}.\n"
+                "CO ZROBIĆ: wpisz ją z prawdziwą datą po potwierdzeniu (`--zlozone-bez-tej-wplaty` w CLI; pole "
+                "potwierdzenia w oknie i na stronie) i złóż korektę; daty nie zmieniaj.",
                 kod="podatki.wplata_zlozone_zeznanie",
             )
         dokument_id: int | None = None
@@ -748,6 +751,7 @@ def zapisz_wplate(
             dokument_id=dokument_id,
             ponownie_uzyty=ponownie_uzyty,
             okres_obrotowy_id=okres_obrotowy_id,
+            zlozone_bez_tej_wplaty=zeznanie is not None and zlozone_bez_tej_wplaty,
         )
 
 
@@ -763,6 +767,7 @@ def zapisz_wplate_i_tytul(
     uwagi: str | None = None,
     plik: Path | None = None,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> WynikZapisuWplaty:
     """`zapisz_wplate` i zdanie o tytule przelewu dla klientów: okno, strona i CLI
     pokazują to samo po zapisie (`WynikZapisuWplaty.zdanie`). Wpłata zapisuje się tak
@@ -778,21 +783,41 @@ def zapisz_wplate_i_tytul(
         uwagi=uwagi,
         plik=plik,
         okres_obrotowy_id=okres_obrotowy_id,
+        zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
     )
+    data_wplaty = wplaty.parsuj_date_wplaty(data_tekst)
     wynik = _wynik_zapisu_wplaty(
         cfg,
         conn,
         id_wplaty,
         rodzaj=rodzaj,
         okres=okres.strip(),
-        data_wplaty=wplaty.parsuj_date_wplaty(data_tekst),
+        data_wplaty=data_wplaty,
     )
+    dopiski: list[str] = []
+    zeznanie = (
+        _zeznanie_obejmujace_wplate(
+            conn, rodzaj=rodzaj, data_wplaty=data_wplaty, okres=okres.strip(), okres_obrotowy_id=okres_obrotowy_id
+        )
+        if zlozone_bez_tej_wplaty
+        else None
+    )
+    if zeznanie is not None:
+        nazwa, rok = zeznanie
+        dopiski.append(
+            f"Wpłata wchodzi do złożonego zeznania {nazwa} za {rok}, więc zmienia jego zaliczki: złóż korektę "
+            "zeznania poza programem. Tej wpłaty nie da się potem usunąć."
+        )
     ostrzezenie = ostrzezenie_powtorki_wplaty(
         conn, id_wplaty=id_wplaty, rodzaj=rodzaj, okres=okres.strip(), kwota=parsuj_kwote(kwota_tekst)
     )
-    if ostrzezenie is None:
+    if ostrzezenie is not None:
+        dopiski.append(ostrzezenie)
+    if not dopiski:
         return wynik
-    return WynikZapisuWplaty(id=wynik.id, tytul_przelewu=wynik.tytul_przelewu, zdanie=f"{wynik.zdanie} {ostrzezenie}")
+    return WynikZapisuWplaty(
+        id=wynik.id, tytul_przelewu=wynik.tytul_przelewu, zdanie=" ".join((wynik.zdanie, *dopiski))
+    )
 
 
 def ostrzezenie_powtorki_wplaty(

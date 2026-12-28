@@ -3996,6 +3996,7 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
             uwagi=args.uwagi,
             plik=None if args.plik is None else Path(args.plik),
             okres_obrotowy_id=args.okres_obrotowy,
+            zlozone_bez_tej_wplaty=args.zlozone_bez_tej_wplaty,
         )
     except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
@@ -22745,6 +22746,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--plik",
         default=None,
         help="potwierdzenie przelewu (PDF, skan): kopia trafia do dane/zalaczniki/, nie do gita",
+    )
+    wplata_dodaj.add_argument(
+        "--zlozone-bez-tej-wplaty",
+        action="store_true",
+        help="potwierdzam, że wpłaty nie ma w złożonym zeznaniu, a wpisuję ją z prawdziwą datą (potrzebne po złożeniu "
+        "zeznania); tej wpłaty nie da się potem usunąć",
     )
 
     wplata_uzupelnij = wplata_sub.add_parser(

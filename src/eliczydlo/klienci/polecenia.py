@@ -3851,6 +3851,7 @@ def zapisz_wplate(
     *,
     kontekst: Kontekst,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> uslugi_podatki.WynikZapisuWplaty:
     """Napisy wpisane w oknie idą PROSTO do warstwy usług — parsowanie
     kwoty i daty siedzi tam, po stronie domeny (`uslugi.podatki
@@ -3867,6 +3868,7 @@ def zapisz_wplate(
         kwota_tekst=kwota_tekst,
         uwagi=uwagi,
         okres_obrotowy_id=okres_obrotowy_id,
+        zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
     )
 
 
