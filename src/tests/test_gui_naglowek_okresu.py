@@ -136,3 +136,24 @@ def test_po_zapisie_widoczny_ekran_czyta_a_ukryty_czeka(okno_jdg, qtbot, pomost_
 
     assert okno._ekran_podatki in okno._do_odswiezenia
     assert odczyty == []
+
+
+def test_klik_wstecz_odswieza_widoczny_bank_raz_za_nowy_miesiac(okno_jdg, monkeypatch):
+    """Strzałka przy widocznym ekranie czyta go raz, za nowy miesiąc. Sam oznacz-do-odczytu tego nie dowodzi."""
+    okno = okno_jdg
+    odczyty: list[str] = []
+    odswiez_banku = EkranBank.odswiez
+
+    def odswiez_w_banku(self) -> None:
+        odczyty.append(okno._okres)
+        odswiez_banku(self)
+
+    monkeypatch.setattr(EkranBank, "odswiez", odswiez_w_banku)
+    okno._zmien_okres("2026-11")
+    okno._pokaz_ekran("bank")
+    odczyty.clear()
+
+    okno._naglowek.przycisk_wstecz.click()
+
+    assert okno._okres == "2026-10"
+    assert odczyty == ["2026-10"]

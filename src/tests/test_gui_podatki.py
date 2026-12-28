@@ -830,3 +830,17 @@ def test_platnosci_odmowa_czysci_zobowiazania_poprzedniego_miesiaca(
         ekran._etykieta_uzgodnione_w_banku,
     ):
         assert etykieta.text() == "—"
+
+
+def test_zmiana_roku_w_naglowku_idzie_do_pit36l_i_paneli_xml(qtbot, watek_gotowy):
+    """Rok z nagłówka ustawia selektor PIT-36L i oba panele XML; zmiana na inny rok nie zostaje na roku budowy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    ekran.ustaw_okres("2026-10")
+    ekran.ustaw_okres("2027-01")
+
+    assert ekran._selektor_rok_pit36l.value() == 2027
+    assert ekran.panel_xml_pit36l._selektor_rok.value() == 2027
+    assert ekran.panel_xml_pit36._selektor_rok.value() == 2027
