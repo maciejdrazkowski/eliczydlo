@@ -1773,6 +1773,38 @@ def test_zakup_oplacony_pozycja_wyciagu_zdejmuje_fakture_z_zakupow_i_wydatkow(tm
     assert po.okno_90.wydatki == przed.okno_90.wydatki - Decimal("123.00")
 
 
+def test_zakup_walutowy_czesciowo_oplacony_z_rachunku_eur_zostaje_z_reszta_w_walucie(tmp_path, conn):
+    """Zakup 1000,00 EUR, pozycja -400,00 EUR z rachunku w EUR przypisana do faktury. Reszta w walucie faktury:
+    1000,00 - 400,00 = 600,00 EUR, faktura zostaje w zakupach. Przed poprawką każda zapłata walutowa dawała
+    `None`, więc faktura znikała z prognozy."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "EUR")
+    _faktura_zakupu(conn, numer="FZ/2026/EUR1", data="2026-12-01", brutto="1000.00")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE numer_faktury = 'FZ/2026/EUR1'")
+    conn.commit()
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-03", "-400.00", "600.00")])
+    pozycja_id = conn.execute("SELECT MAX(id) FROM wyciag_pozycja").fetchone()[0]
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/EUR1') WHERE id = ?",
+        (pozycja_id,),
+    )
+    conn.commit()
+
+    zakupy = uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
+
+    assert [(z.numer, z.brutto, z.waluta) for z in zakupy] == [("FZ/2026/EUR1", Decimal("600.00"), "EUR")]
+
+
+def test_korekta_ujemna_bez_zaplaty_zostaje_w_zakupach_z_ujemna_kwota(tmp_path, conn):
+    """Samodzielna korekta -200,00 zł bez zapłaty i bez faktury pierwotnej w grupie: zostaje w zakupach z ujemną kwotą,
+    jak przed poprawką (reszta bez zapłat to brutto, także ujemne)."""
+    _faktura_zakupu(conn, numer="FZ/2026/KOR", data="2026-12-02", brutto="-200.00")
+
+    zakupy = uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
+
+    assert [(z.numer, z.brutto) for z in zakupy] == [("FZ/2026/KOR", Decimal("-200.00"))]
+
+
 def test_zaliczka_cit_powyzej_progu_wchodzi_do_wplat_i_wydatkow_okna_30(tmp_path):
     """C295#6: spółka z przychodem listopada 20 000,00 zł netto. Dochód narastająco 20 000,00 zł, podatek 9 %:
     1 800,00 zł, czyli ponad próg 1000 zł z art. 25 ust. 18 ustawy o CIT, więc zaliczka jest do zapłaty. VAT

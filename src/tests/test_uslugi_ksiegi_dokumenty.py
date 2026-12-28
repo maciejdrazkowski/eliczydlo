@@ -1962,6 +1962,53 @@ def test_rozlicz_ponad_przydzial_zakupu_w_pozycji_odmawia(
     assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
 
 
+def test_zakup_walutowy_zamkniety_w_ksiegach_zlotowka_ma_saldo_zero(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zakup 1230,00 EUR po kursie z faktury 4,3100 zł: dekret 5 301,30 zł (1230,00 x 4,31). Zapłata 5 301,30 zł z
+    rachunku w złotych, przypisana do faktury i rozliczona w księgach w całości: 5 301,30 - 5 301,30 = 0,00 zł. Program
+    nie zna kwoty w EUR tej zapłaty, ale księgi zamknęły rozrachunek, więc saldo w walucie faktury to zero i faktura nie
+    jest w zakupach prognozy. Przed poprawką `saldo_zakupu_do_zaplaty` dawało `(None, uwaga)`."""
+    from eliczydlo.bank import rozrachunki as bank_rozrachunki
+    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR", netto="1000.00", vat="230.00", brutto="1230.00")
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    _dekret_zakupu_w_eur(cfg, conn, faktura_id)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+
+    iban = "PL61109010140000071219812874"
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+            "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa spółka', ?, NULL, 'PLN', 'recznie', 1, 0)",
+            (iban,),
+        )
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania) VALUES (?, ?, '-5301.30', 'Przelew za FZ 7/2027', "
+        "'wyciag.mt940', 'mt940', 'hash-eur-zlotowka', ?, 'pewne')",
+        (iban, _ZAPLATA.isoformat(), faktura_id),
+    )
+    conn.commit()
+    pozycja_id = int(kursor.lastrowid or 0)
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "5301.30"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    assert bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, Decimal("1230.00"), "EUR") == (
+        Decimal("0"),
+        None,
+    )
+    assert "FZ 7/2027" not in [z.numer for z in uslugi_prognoza._zakupy_prognozy(conn, _TERMIN)]
+
+
 def test_zwrot_zaliczki_ta_sama_pozycja_rozdzialu_zakupu_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
