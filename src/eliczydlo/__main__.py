@@ -6487,6 +6487,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
         print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+        print("  Popraw dane i powtórz korektę tej samej faktury: `python -m eliczydlo faktury koryguj ...`.")
         conn.close()
         return 1
     except (
