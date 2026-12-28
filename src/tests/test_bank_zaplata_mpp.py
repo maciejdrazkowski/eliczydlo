@@ -982,7 +982,7 @@ def test_cofniecie_rozdzialu_zdejmuje_rozstrzygniecie_zaplaty(conn, tmp_path):
     """Rozstrzygnięcie zapisane na rozdzieloną zapłatę znika razem z rozdziałem (`cofnij_rozdzial_zakupu` kasuje
     `mpp_rozstrzygniecie` tej pozycji). Inaczej po ponownym rozdziale stary wpis ukryłby kartę. Liczby: faktura 24 600,00 zł,
     rozdział 24 600,00 zł na jedną fakturę, rozstrzygnięcie `koszt_skorygowany`. Po cofnięciu rozdziału zero wierszy.
-    Na starym kodzie, bez tego kasowania, wiersz zostaje, więc asercja pada."""
+    To test strażnika: kasowanie już jest w `cofnij_rozdzial_zakupu`, a test pilnuje, żeby nikt go nie usunął."""
     faktura = _zakup(conn, tmp_path, numer="SP-CR", brutto="24600.00", vat="4600.00")
     pozycja = _platnosc(conn, data="2027-01-05", kwota="-24600.00")
     dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(faktura, Decimal("24600.00"))], zaplata_mpp=False)
