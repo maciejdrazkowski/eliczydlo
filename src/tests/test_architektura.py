@@ -2093,6 +2093,7 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         opis="Usługa",
         kwota_netto=Decimal("100.00"),
         nip_pracodawcow=[],
+        nr_dowodu="PAR/2027/1",
     ),
     "zaksieguj_zakup_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES
