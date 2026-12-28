@@ -343,7 +343,7 @@ def pobierz_z_ksef(
     # Dwa fragmenty w jednej odpowiedzi: przeglądarka odpytuje oba zadania, a ostrzeżenie zbiorczego trafia na stronę.
     pobranie = fragment_zadania(request, zadanie, odnow_token="tok-pull")
     zbiorcze = fragment_zadania(request, zadanie_zbiorcze)
-    return Response(content=pobranie.body + zbiorcze.body, media_type=pobranie.media_type)
+    return Response(content=bytes(pobranie.body) + bytes(zbiorcze.body), media_type=pobranie.media_type)
 
 
 @router.post("/faktury-zakup/kurs-nbp")
