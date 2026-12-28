@@ -566,7 +566,7 @@ def _wymagaj_czynnego_vat_raportu(cfg: Konfiguracja, conn: sqlite3.Connection, d
         raise NieprawidloweDaneError(
             f"Raport kasy na stawkę zw wymaga statusu czynnego VAT na dzień {dzien.isoformat()}, a firma ma status "
             f"{status}. Licznik limitu zwolnienia z art. 113 nie liczy raportów kasy, więc zwolniony nie wpisuje tu "
-            "sprzedaży zwolnionej. Taką sprzedaż wystaw faktę w trybie zwolniony_113 ze stawką zw.",
+            "sprzedaży zwolnionej. Taką sprzedaż udokumentuj fakturą w trybie zwolniony_113 ze stawką zw.",
             kod="rejestr_vat.raport_kasy",
         )
 
