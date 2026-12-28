@@ -17,6 +17,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, koniec_miesiaca_okna, uruchom, uzupelnij
@@ -521,15 +522,27 @@ def popraw_podstawe_okresu(
     token_operacji: str = Form(""),
     okres_id: int = Form(...),
     podstawa_deklarowana: str = Form(""),
+    usun_podstawe: bool = Form(False),
     potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
+        # Puste pole samo nic nie kasuje: usunięcie podstawy wymaga osobnego zaznaczenia.
+        if usun_podstawe and podstawa_deklarowana.strip():
+            raise NieprawidloweDaneError(
+                "Zaznaczono usunięcie podstawy, a pole podstawy nie jest puste. Wyczyść pole albo odznacz usunięcie.",
+                kod="podatki.podstawa_usun_z_kwota",
+            )
+        if not usun_podstawe and not podstawa_deklarowana.strip():
+            raise NieprawidloweDaneError(
+                "Pole podstawy jest puste. Wpisz kwotę albo zaznacz „Usuń zadeklarowaną podstawę”.",
+                kod="podatki.podstawa_pusta",
+            )
         return polecenia.popraw_podstawe_okresu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: poprawa podstawy okresu nr {okres_id}"),
             okres_id=okres_id,
-            podstawa_tekst=podstawa_deklarowana,
+            podstawa_tekst="" if usun_podstawe else podstawa_deklarowana,
             potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
 

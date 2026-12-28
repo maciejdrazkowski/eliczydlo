@@ -125,10 +125,11 @@
   </details>
   <details class="sekcja">
     <summary>Popraw podstawę okresu</summary>
-    <p class="przytlumiony">Zadeklarowana podstawa składek społecznych tego okresu. Puste pole to brak deklaracji. Podstawę Małego ZUS Plus poprawia się na rok, w sekcji niżej.</p>
+    <p class="przytlumiony">Zadeklarowana podstawa składek społecznych tego okresu. Puste pole nic nie zmienia, a podstawę usuwa zaznaczenie niżej. Podstawę Małego ZUS Plus poprawia się na rok, w sekcji niżej.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres-podstawa", "wynik-okres-podstawa", token_okres_podstawa, "Popraw podstawę") %}
       {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="podstawa-okresu-", pusta="wybierz") }}
-      {{ pole("podstawa_deklarowana", "Podstawa deklarowana (zł)", wymagane=False, podpowiedz="np. 5652,00; puste = brak deklaracji") }}
+      {{ pole("podstawa_deklarowana", "Podstawa deklarowana (zł)", wymagane=False, podpowiedz="np. 5652,00") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="usun_podstawe" value="1"> Usuń zadeklarowaną podstawę</label></p>
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące tego okresu, które zmiana przelicza (bez zaznaczenia zmiana odmawia)</label></p>
     {% endcall %}
   </details>
