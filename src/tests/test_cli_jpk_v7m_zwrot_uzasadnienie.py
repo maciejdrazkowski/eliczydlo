@@ -103,7 +103,8 @@ def test_podglad_v7m_z_cli_nic_nie_zapisuje_i_podaje_polecenie_zapisu(jdg, monke
     zapisy: list[dict] = []
     monkeypatch.setattr(polecenia, "generuj_jpk_v7m", lambda *a, **k: zapisy.append(k))
 
-    assert main(["--config", str(jdg), "jpk", "v7m", "--okres", "2026-10", "--podglad"]) == 0
+    assert main(["--config", str(jdg), "jpk", "v7m", "--okres", "2026-10", "--uzasadnienie", uzasadnienie, "--podglad"]
+    ) == 0
 
     wyjscie = capsys.readouterr().out
     assert zapisy == []

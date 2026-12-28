@@ -246,7 +246,8 @@ class OknoPodgladuJpk(QDialog):
         formularz.addRow("Cel złożenia", QLabel("korekta" if podglad.cel_zlozenia == 2 else "pierwsze złożenie"))
         if podglad.zwrot_termin is not None:
             formularz.addRow("Termin zwrotu", QLabel(dict(OPCJE_ZWROTU)[podglad.zwrot_termin]))
-        if podglad.p_38 is None:
+        # Kwoty P_38-P_53 są razem albo wszystkie brak (plik bez deklaracji), więc sprawdzam wszystkie cztery.
+        if podglad.p_38 is None or podglad.p_48 is None or podglad.p_51 is None or podglad.p_53 is None:
             formularz.addRow("Kwoty deklaracji", QLabel("brak, plik za ten miesiąc nie niesie deklaracji kwartalnej"))
         else:
             formularz.addRow("P_38 (podatek należny)", QLabel(f"{formatuj_kwote(podglad.p_38)} zł"))
