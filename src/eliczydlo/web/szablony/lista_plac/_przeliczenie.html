@@ -8,7 +8,7 @@
 {% if odswiez %}<p><a class="przycisk" href="{{ odswiez }}">Odśwież widok</a></p>{% endif %}
 {% if podglad %}
 <pre>{{ podglad.tekst }}</pre>
-<form method="post" action="/lista-plac/przelicz/zatwierdz" hx-post="/lista-plac/przelicz/zatwierdz" hx-target="#wynik-przelicz">
+<form method="post" action="/lista-plac/przelicz/zatwierdz?okres={{ okres_naglowka }}" hx-post="/lista-plac/przelicz/zatwierdz?okres={{ okres_naglowka }}" hx-target="#wynik-przelicz">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token }}">
   <input type="hidden" name="lista_id" value="{{ podglad.lista_id }}">

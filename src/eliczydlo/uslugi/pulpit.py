@@ -37,8 +37,8 @@ _KPIR = RODZAJ_KSIEGI["jdg"]
 
 #: Napisy dla roku innego niż bieżący: luk i kompletności program nie liczy. Okno i strona biorą je stąd,
 #: więc nie rozjadą się w zdaniu, które mówi „nie wiadomo”.
-NAPIS_KOMPLETNOSCI_NIE_LICZONEJ = "Kompletność liczona jest tylko dla roku bieżącego."
-NAPIS_LUK_NIE_LICZONYCH = "NIE WIADOMO — luki liczone są tylko dla roku bieżącego."
+NAPIS_KOMPLETNOSCI_NIE_LICZONEJ = "Kompletność nie jest liczona dla roku, który jeszcze się nie zaczął."
+NAPIS_LUK_NIE_LICZONYCH = "NIE WIADOMO — luki nie są liczone dla roku, który jeszcze się nie zaczął."
 #: Spółka bez okresu obrotowego na bieżący rok: zakres miesięcy jest pusty, więc bez tego napisu wyglądałby jak
 #: „brak luk”. Program nie wie, czy miesiące nie mają dekretów, czy okresu nie założono, i tego nie zgaduje.
 POWOD_BRAK_OKRESU = (
@@ -103,8 +103,8 @@ class DanePulpitu:
     #: `miesiace_bez_wpisow` NIE znaczy „brak luk”, tylko „nie liczono”, więc ekrany pokazują NIE WIADOMO zamiast
     #: „Brak luk do dziś.” i „2 z 2”.
     miesiace_liczone: bool = True
-    #: Powód, dla którego `miesiace_liczone` jest `False` z powodu braku okresu obrotowego na bieżący rok. Okno,
-    #: strona i CLI pokazują ten sam napis. Pusty dla roku innego niż bieżący: wtedy ekrany piszą `NAPIS_*`.
+    #: Powód, dla którego `miesiace_liczone` jest `False` z powodu braku okresu obrotowego w roku. Okno,
+    #: strona i CLI pokazują ten sam napis. Pusty dla roku przyszłego: wtedy ekrany piszą `NAPIS_*`.
     powod_nieliczenia: str = ""
 
     @property
@@ -322,13 +322,14 @@ def dane_pulpitu(
     miesiace_w_zakresie = 0
     miesiace_z_dekretami = 0
     powod_nieliczenia = ""
-    if rok != dzisiaj.year:
+    if rok > dzisiaj.year:
         miesiace_bez: tuple[str, ...] = ()
     else:
         od_miesiaca = cfg.data_rozpoczecia.strftime("%Y-%m")
         if od_miesiaca[:4] != str(rok):
             od_miesiaca = f"{rok}-01"
-        do_miesiaca = dzisiaj.strftime("%Y-%m")
+        # Rok bieżący liczy się do dziś, rok zakończony do grudnia.
+        do_miesiaca = dzisiaj.strftime("%Y-%m") if rok == dzisiaj.year else f"{rok}-12"
         if ksiegi_handlowe:
             # Kandydatami są WYŁĄCZNIE miesiące okresów obrotowych
             # Do zakres szedł od `data_
@@ -369,6 +370,6 @@ def dane_pulpitu(
         nowy_podmiot=_nowy_podmiot(conn),
         miesiace_w_zakresie=miesiace_w_zakresie,
         miesiace_z_dekretami=miesiace_z_dekretami,
-        miesiace_liczone=rok == dzisiaj.year and not powod_nieliczenia,
+        miesiace_liczone=rok <= dzisiaj.year and not powod_nieliczenia,
         powod_nieliczenia=powod_nieliczenia,
     )

@@ -16,7 +16,8 @@ from datetime import date
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.uslugi import ksiegi_dokumenty
 
 _OKRES = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 
@@ -85,18 +86,10 @@ def rok_rozliczany(
 
 
 def _okres_obrotowy(cfg: Konfiguracja, conn: sqlite3.Connection, granica: date) -> RokRozliczany | None:
-    okres = zamkniecie_okresu.okres_obrotowy_miesiaca(conn, f"{granica.year:04d}-{granica.month:02d}")
-    if okres is None:
+    """Ostatni okres obrotowy zakończony do granicy. Okres trwający w miesiącu nie jest rozliczany."""
+    zakonczony = ksiegi_model.ostatni_okres_zakonczony(conn, granica)
+    if zakonczony is None or zakonczony.data_do < cfg.data_rozpoczecia:
         return None
-    if okres.data_do > granica:
-        # Okres wciąż trwa w tym miesiącu: rozliczany jest poprzedni, już zakończony.
-        poprzedni_dzien = okres.data_od.replace(day=1).toordinal() - 1
-        miesiac_przed = date.fromordinal(poprzedni_dzien)
-        okres = zamkniecie_okresu.okres_obrotowy_miesiaca(
-            conn, f"{miesiac_przed.year:04d}-{miesiac_przed.month:02d}"
-        )
-        if okres is None:
-            return None
-    if okres.data_do < cfg.data_rozpoczecia:
-        return None
-    return RokRozliczany(od=okres.data_od, do=okres.data_do, etykieta=okres.nazwa, okres_id=okres.id)
+    return RokRozliczany(od=zakonczony.data_od, do=zakonczony.data_do, etykieta=zakonczony.nazwa, okres_id=zakonczony.id)
+
+

@@ -62,11 +62,11 @@ def test_strona_vat_ue_pokazuje_okres_i_wszystkie_formularze(klient, konto, zega
     odp = klient.get("/vat-ue?okres=2026-09")
     assert odp.status_code == 200
     assert "Informacje za 2026-09" in odp.text
-    assert 'action="/vat-ue/generuj"' in odp.text
-    assert 'action="/vat-ue/odnotuj"' in odp.text
-    assert 'action="/vat-ue/nabycie-wnt"' in odp.text
-    assert 'action="/vat-ue/nabycie-import"' in odp.text
-    assert 'action="/vat-ue/dowod-wdt"' in odp.text
+    assert re.search(r'action="/vat-ue/generuj[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/odnotuj[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/nabycie-wnt[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/nabycie-import[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/dowod-wdt[?"]', odp.text)
 
 
 def test_strona_pokazuje_pozycje_wywozu_faktury_do_wpisu_stawki(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -169,8 +169,8 @@ def test_formularz_generowania_ma_pole_tokenu_i_blokade_dwukliku(klient, konto, 
     `hx-sync="this:drop"`, więc drugie kliknięcie w trakcie pracy się nie wysyła. Odnotowanie tego nie ma."""
     zaloguj(klient, zegar)
     odp = klient.get("/vat-ue?okres=2026-09")
-    (generuj,) = re.findall(r'<form[^>]*action="/vat-ue/generuj"[^>]*>', odp.text)
-    (odnotuj,) = re.findall(r'<form[^>]*action="/vat-ue/odnotuj"[^>]*>', odp.text)
+    (generuj,) = re.findall(r'<form[^>]*action="/vat-ue/generuj[?"][^>]*>', odp.text)
+    (odnotuj,) = re.findall(r'<form[^>]*action="/vat-ue/odnotuj[?"][^>]*>', odp.text)
     assert 'hx-sync="this:drop"' in generuj
     assert 'id="tok-vat-ue-generuj"' in odp.text
     assert "hx-sync" not in odnotuj
@@ -836,10 +836,10 @@ def test_formularze_korekty_usuniecia_i_wycofania_wysylaja_hx_post_z_celem_poza_
         ("/vat-ue/nabycie-wycofaj", "vat-ue-wycofaj-nabycie-wynik"),
         ("/vat-ue/dowod-wycofaj", "vat-ue-wycofaj-dowod-wynik"),
     ):
-        assert f'hx-post="{akcja}"' in html, akcja
+        assert re.search(rf'hx-post="{re.escape(akcja)}[?"]', html), akcja
         assert f'hx-target="#{cel}"' in html, cel
         # div wyniku stoi za zamknięciem formularza, nie w jego środku
-        formularz = html[html.index(f'hx-post="{akcja}"') :]
+        formularz = html[re.search(rf'hx-post="{re.escape(akcja)}[?"]', html).start() :]
         assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
 
 
@@ -860,9 +860,9 @@ def test_formularz_zapisu_wysyla_hx_post_z_celem_poza_formularzem(klient, konto,
     wyniku za `</form>`. Po odmowie HTMX podmienia tylko wynik, a wpisane pola zostają w przeglądarce."""
     zaloguj(klient, zegar)
     html = klient.get("/vat-ue?okres=2026-09").text
-    assert f'hx-post="{akcja}"' in html, akcja
+    assert re.search(rf'hx-post="{re.escape(akcja)}[?"]', html), akcja
     assert f'hx-target="#{cel}"' in html, cel
-    formularz = html[html.index(f'hx-post="{akcja}"') :]
+    formularz = html[re.search(rf'hx-post="{re.escape(akcja)}[?"]', html).start() :]
     assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
 
 

@@ -9,7 +9,7 @@
 {% if sprawozdanie_blad %}{{ komunikat("blad", sprawozdanie_blad) }}{% endif %}
 <section aria-labelledby="naglowek-progi">
   <div class="karta-naglowek"><h2 id="naglowek-progi">Kategoria jednostki</h2></div>
-  <form method="get" action="/sprawozdanie" data-auto>
+  <form method="get" action="/sprawozdanie" data-auto><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {% if okresy %}
     <label for="okres-sprawozdania">Okres obrotowy</label>
     <select id="okres-sprawozdania" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select>
@@ -27,7 +27,7 @@
 <section aria-labelledby="naglowek-zatrudnienie">
   <div class="karta-naglowek"><h2 id="naglowek-zatrudnienie">Zatrudnienie w etatach</h2></div>
   <p class="przytlumiony">Liczone z kartoteki płac, gdy są umowy o pracę w okresie. Bez nich wpisz oświadczenie kierownika.</p>
-  <form method="post" action="/sprawozdanie/zatrudnienie"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form method="post" action="/sprawozdanie/zatrudnienie?okres={{ okres_naglowka }}"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zatrudnienia }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
@@ -43,7 +43,7 @@
 <section aria-labelledby="naglowek-status-roku">
   <div class="karta-naglowek"><h2 id="naglowek-status-roku">Status w roku poprzedzającym okres</h2></div>
   <p class="przytlumiony">Potrzebny tylko wtedy, gdy księgi nie mają wszystkich lat od początku działalności. Program nie zgaduje tego statusu.</p>
-  <form method="post" action="/sprawozdanie/status-roku"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form method="post" action="/sprawozdanie/status-roku?okres={{ okres_naglowka }}"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_statusu }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
@@ -60,7 +60,7 @@
 </section>
 <section aria-labelledby="naglowek-podpis">
   <div class="karta-naglowek"><h2 id="naglowek-podpis">Podpis, sprawozdanie z działalności i badanie</h2></div>
-  <form method="post" action="/sprawozdanie/podpis"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form method="post" action="/sprawozdanie/podpis?okres={{ okres_naglowka }}"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_podpisu }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
@@ -84,7 +84,7 @@
 <section aria-labelledby="naglowek-teksty">
   <div class="karta-naglowek"><h2 id="naglowek-teksty">Teksty e-Sprawozdania</h2></div>
   <p class="przytlumiony">Wpisuje je człowiek raz w roku. Program ich nie wymyśla; pusty tekst to odmowa eksportu XML.</p>
-  <form method="post" action="/sprawozdanie/teksty">
+  <form method="post" action="/sprawozdanie/teksty?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_tekstow }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">

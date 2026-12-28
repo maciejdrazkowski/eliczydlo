@@ -8,7 +8,7 @@
 {% block tresc %}
 {% include "operacje/_wynik_strony.html" %}
 {% if zadanie %}{% with z = zadanie %}{% include "_zadanie.html" %}{% endwith %}{% endif %}
-<form method="post" action="/srodki-trwale/eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><button type="submit">Eksportuj ewidencję do CSV</button></form>
+<form method="post" action="/srodki-trwale/eksport?okres={{ okres_naglowka }}" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><button type="submit">Eksportuj ewidencję do CSV</button></form>
 <section aria-labelledby="naglowek-ewidencja">
   <div class="karta-naglowek"><h2 id="naglowek-ewidencja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Ewidencja</h2></div>
   {{ tabela(kolumny, wiersze, "Brak środków trwałych w ewidencji — użyj „Przyjmij środek trwały”, żeby dodać pierwszy.", "ewidencja") }}
@@ -35,7 +35,7 @@
     {% if wybrany.pokaz_naped_samochodu %}
     <h3>Samochód osobowy: napęd i emisja CO2</h3>
     <p class="przypis">{{ wybrany.przypis_naped_samochodu }}</p>
-    <form method="post" action="/srodki-trwale/samochod">
+    <form method="post" action="/srodki-trwale/samochod?okres={{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_samochodu }}">
       <input type="hidden" name="id" value="{{ wybrany.id }}">
@@ -51,7 +51,7 @@
       <button type="submit">Zapisz dane samochodu</button>
     </form>
     {% endif %}
-    <form method="post" action="/srodki-trwale/odpis" class="nieodwracalne">
+    <form method="post" action="/srodki-trwale/odpis?okres={{ okres_naglowka }}" class="nieodwracalne">
       <h3>Odpis jest wpisem w księdze</h3>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_odpisu }}">
@@ -63,7 +63,7 @@
       <button type="submit" class="nieodwracalny">Zaksięguj odpis</button>
     </form>
     {% if pokaz_storno %}
-    <form method="post" action="/srodki-trwale/odpis-storno" class="nieodwracalne">
+    <form method="post" action="/srodki-trwale/odpis-storno?okres={{ okres_naglowka }}" class="nieodwracalne">
       <h3>Storno odpisu KPiR</h3>
       <p>Ujemny wpis w kolumnie 15 za wskazany miesiąc równoważy wpis odpisu, a odpis znika z planu. Potrzebne np. wtedy, gdy odpis wprowadzono za przyszły miesiąc.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -84,7 +84,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-naprawa">Napraw limit samochodu</h2></div>
   <p class="przypis">Podgląd niczego nie zapisuje. Zatwierdzenie zapisuje ten sam plan, o ile stan składnika nie zmienił się od podglądu.</p>
   <pre>{{ wybrany.naprawa.tekst }}</pre>
-  <form method="post" action="/srodki-trwale/naprawa-limitu">
+  <form method="post" action="/srodki-trwale/naprawa-limitu?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ wybrany.naprawa.token }}">
     <input type="hidden" name="id" value="{{ wybrany.id }}">
@@ -99,7 +99,7 @@
   {% if wybrany.zbyty %}
   {{ komunikat("uwaga", "Składnik jest już zbyty (" ~ wybrany.data_zbycia ~ ").") }}
   {% else %}
-  <form method="post" action="/srodki-trwale/zbycie" class="nieodwracalne">
+  <form method="post" action="/srodki-trwale/zbycie?okres={{ okres_naglowka }}" class="nieodwracalne">
     <h3>Zbycie jest NIEODWRACALNE</h3>
     <p>Amortyzacja kończy się z miesiącem zbycia, a ewidencja nie zna cofania. Jeśli sprzedaż jest już zaksięgowana fakturą z tego programu, wskaż tę fakturę z listy, żeby przychód nie został policzony podwójnie.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -142,7 +142,7 @@
 <section aria-labelledby="naglowek-stawka">
   <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Stawka na rok</h2></div>
   <p>Nowa stawka obowiązuje odpisy całego wskazanego roku (art. 22i ust. 9 ustawy o PIT, art. 16i ust. 9 ustawy o CIT). Termin to zeznanie za ten rok; po nim zmiany nie ma. Podwyższenie wymaga przypadku z art. 22i ust. 2, obniżenie go nie wymaga.</p>
-  <form method="post" action="/srodki-trwale/stawka-roku">
+  <form method="post" action="/srodki-trwale/stawka-roku?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_stawki }}">
     <input type="hidden" name="id" value="{{ wybrany.id }}">
@@ -163,7 +163,7 @@
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Metadane JPK_ST</h2></div>
   <p class="przytlumiony">Puste pole = „nie zmieniaj”.</p>
-  <form method="post" action="/srodki-trwale/jpk-st-dane">
+  <form method="post" action="/srodki-trwale/jpk-st-dane?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_jpk }}">
     <input type="hidden" name="id" value="{{ wybrany.id }}">
@@ -194,7 +194,7 @@
 
 <section aria-labelledby="naglowek-przyjecie">
   <div class="karta-naglowek"><h2 id="naglowek-przyjecie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Przyjmij środek trwały</h2></div>
-  <form method="post" action="/srodki-trwale/przyjmij">
+  <form method="post" action="/srodki-trwale/przyjmij?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_przyjecia }}">
     {{ pole("nazwa", "Nazwa") }}
@@ -219,7 +219,7 @@
 <section aria-labelledby="naglowek-nie-srodek">
   <div class="karta-naglowek"><h2 id="naglowek-nie-srodek">Zakup oznaczony jako środek, a to towar</h2></div>
   <p>Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR zostaje bez zmian.</p>
-  <form method="post" action="/srodki-trwale/nie-srodek">
+  <form method="post" action="/srodki-trwale/nie-srodek?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_nie_srodek }}">
     {{ wybor_faktury("faktura_zakupu", "Zakup", faktury, pusta="— wybierz zakup —", radio_do=0) }}
@@ -247,7 +247,7 @@
   {% else %}
   <p class="pusty-stan">Ewidencja wyposażenia jest pusta.</p>
   {% endif %}
-  <form method="post" action="/srodki-trwale/wyposazenie">
+  <form method="post" action="/srodki-trwale/wyposazenie?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wyposazenie }}">
     {{ pole("nazwa", "Nazwa") }}

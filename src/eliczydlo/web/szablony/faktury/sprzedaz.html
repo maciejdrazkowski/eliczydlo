@@ -4,7 +4,7 @@
 {% block tytul %}Faktury sprzedaży {{ rok }}{% endblock %}
 {% block podtytul %}<p class="podtytul">Faktur w roku: <span id="liczba">{{ liczba }}</span>. Numer faktury prowadzi do szczegółów: PDF, dokończenie księgowania i dekretacja.</p>{% endblock %}
 {% block akcje %}
-<a class="przycisk-glowny" href="/faktury-sprzedaz/nowa?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Nowa faktura</a>
+<a class="przycisk-glowny" href="/faktury-sprzedaz/nowa{% if rok_jawny %}?rok={{ rok_jawny }}{% endif %}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Nowa faktura</a>
 <a class="przycisk" href="/faktury-sprzedaz/proby">Przerwane wysyłki do KSeF ({{ liczba_prob }})</a>
 <a class="przycisk" href="/faktury-sprzedaz/plany">Plany do zatwierdzenia ({{ liczba_planow }})</a>
 {% endblock %}
@@ -20,7 +20,7 @@
 <section>
   <h2>Doślij do KSeF</h2>
   <p>Dosyła do KSeF wszystkie faktury wystawione offline, które czekają na dosyłkę, w środowisku {{ srodowisko }}. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_dosylki }}</strong>.</p>
-  <form method="post" action="/faktury-sprzedaz/dosylka" hx-post="/faktury-sprzedaz/dosylka" hx-target="#wynik-dosylki">
+  <form method="post" action="/faktury-sprzedaz/dosylka?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/dosylka?okres={{ okres_naglowka }}" hx-target="#wynik-dosylki">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" id="tok-dosylka" name="token_operacji" value="{{ token_dosylka }}">
     <label for="potwierdzenie-dosylki">Potwierdzenie</label>
@@ -33,7 +33,7 @@
 <section>
   <h2>Raport kasy (RO)</h2>
   <p>Suma brutto z raportu dobowego kasy rejestrującej dla jednej stawki VAT. Program liczy netto i VAT i wpisuje raport do rejestru VAT jako RO. Żadne pole nie ma wartości domyślnej: brak daty, kwoty albo stawki to odmowa.</p>
-  <form method="post" action="/faktury-sprzedaz/raport-kasy" hx-post="/faktury-sprzedaz/raport-kasy" hx-target="#wynik-raportu-kasy">
+  <form method="post" action="/faktury-sprzedaz/raport-kasy?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/raport-kasy?okres={{ okres_naglowka }}" hx-target="#wynik-raportu-kasy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_raport_kasy }}">
     <label for="rk_data">Dzień, którego dotyczy raport</label>
@@ -54,7 +54,7 @@
 <section>
   <h2>Usunięcie błędnego raportu kasy (RO)</h2>
   <p>Usuwa raport z rejestru VAT. Zamknięty miesiąc odmawia, a ślad zostaje w dzienniku zdarzeń. Numer usuniętego raportu nie wraca do puli.</p>
-  <form method="post" action="/faktury-sprzedaz/raport-kasy/usun" hx-post="/faktury-sprzedaz/raport-kasy/usun" hx-target="#wynik-usuniecia-raportu-kasy">
+  <form method="post" action="/faktury-sprzedaz/raport-kasy/usun?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/raport-kasy/usun?okres={{ okres_naglowka }}" hx-target="#wynik-usuniecia-raportu-kasy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_usun_raport_kasy }}">
     <label for="rk_usun_numer">Numer raportu, np. RO/2026/0003</label>
@@ -69,7 +69,7 @@
 <section>
   <h2>Storno raportu kasy (RO)</h2>
   <p>Dla raportu z zamkniętego miesiąca, którego nie wolno usunąć. Program wpisuje nowy RO z kwotami ze znakiem minus w miesiącu raportu, bo to korekta ewidencji za okres błędu (art. 109 ust. 3e ustawy o VAT). Oryginał zostaje w rejestrze, a storno go równoważy. Dzień storna nie może być wcześniej niż dzień raportu i idzie do dziennika zdarzeń.</p>
-  <form method="post" action="/faktury-sprzedaz/raport-kasy/storno" hx-post="/faktury-sprzedaz/raport-kasy/storno" hx-target="#wynik-storna-raportu-kasy">
+  <form method="post" action="/faktury-sprzedaz/raport-kasy/storno?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/raport-kasy/storno?okres={{ okres_naglowka }}" hx-target="#wynik-storna-raportu-kasy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_storno_raportu_kasy }}">
     <label for="rk_storno_numer">Numer raportu do storna, np. RO/2026/0003</label>
@@ -86,7 +86,7 @@
 <section>
   <h2>Zapłata na metodzie kasowej</h2>
   <p>Zapłata spoza wyciągu bankowego za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Zapłata z dopasowanego wyciągu wchodzi do rozliczenia sama. Żadne pole nie ma wartości domyślnej: brak id, dnia albo kwoty to odmowa.</p>
-  <form method="post" action="/faktury-sprzedaz/zaplata-kasowa" hx-post="/faktury-sprzedaz/zaplata-kasowa" hx-target="#wynik-zaplaty-kasowej">
+  <form method="post" action="/faktury-sprzedaz/zaplata-kasowa?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/zaplata-kasowa?okres={{ okres_naglowka }}" hx-target="#wynik-zaplaty-kasowej">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaplata_kasowa }}">
     <label for="zk_faktura">Id faktury (jak w poleceniu `podatki vat-kasowy zaplata --faktura`)</label>
@@ -117,7 +117,7 @@
         <td>{{ z.kwota }}</td>
         <td>{{ z.faktura }}</td>
         <td>
-          <form method="post" action="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-post="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-target="#wynik-cofniecia-zaplaty">
+          <form method="post" action="/faktury-sprzedaz/zaplata-kasowa/cofnij?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/zaplata-kasowa/cofnij?okres={{ okres_naglowka }}" hx-target="#wynik-cofniecia-zaplaty">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="token_operacji" value="{{ z.token }}">
             <input type="hidden" name="rodzaj" value="{{ z.rodzaj }}">

@@ -6,7 +6,7 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-filtry">
   <div class="karta-naglowek"><h2 id="naglowek-filtry"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#suwaki"/></svg>Filtry</h2></div>
-  <form method="get" id="filtry" class="filtry">
+  <form method="get" id="filtry" class="filtry"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {% for f in filtry %}
     {% if f.opcje|length <= 6 %}
     <fieldset class="pole wybor-segmenty"><legend>{{ f.etykieta }}</legend>

@@ -531,7 +531,7 @@ def test_spolka_czynna_nie_dostaje_formularza_wysylki_z_danymi_osoby_fizycznej(
     assert kartoteka.status_code == 200, kartoteka.text[:300]
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert strona.status_code == 200
-    assert 'action="/vat-jpk/wyslij"' not in strona.text
+    assert not re.search(r'action="/vat-jpk/wyslij[?"]', strona.text)
     assert 'id="wysylka-bez-danych-autoryzujacych"' in strona.text
 
 
@@ -648,8 +648,8 @@ def test_spolka_kwartalna_nie_dostaje_formularza_wysylki_v7k_z_danymi_osoby(
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
 
     assert strona.status_code == 200
-    assert 'action="/vat-jpk/wyslij-v7k"' not in strona.text
-    assert 'action="/vat-jpk/dopytaj-status"' not in strona.text
+    assert not re.search(r'action="/vat-jpk/wyslij-v7k[?"]', strona.text)
+    assert not re.search(r'action="/vat-jpk/dopytaj-status[?"]', strona.text)
     assert 'id="wysylka-v7k-bez-danych-autoryzujacych"' in strona.text
 
 
@@ -994,7 +994,7 @@ def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
     dawała 422 i martwy przycisk, a test z ręcznie podaną nazwą tego nie widział."""
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/vat-jpk?okres={OKRES}").text
-    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik".*?</form>', strona, re.S)
+    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik[?"].*?</form>', strona, re.S)
     jpk = [f for f in formularze if 'value="jpk"' in f]
     assert len(jpk) == 1
     nazwy = re.findall(r'<input type="file" id="[^"]*" name="([^"]+)"', jpk[0])
@@ -1305,7 +1305,7 @@ def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia
     csrf = zaloguj(klient, zegar)
 
     strona = klient.get("/vat-jpk?okres=2026-09")
-    assert 'action="/vat-jpk/zamknij-probe"' in strona.text
+    assert re.search(r'action="/vat-jpk/zamknij-probe[?"]', strona.text)
 
     odp = klient.post(
         "/vat-jpk/zamknij-probe",
@@ -1517,7 +1517,7 @@ def test_strona_v7k_bez_pliku_nie_daje_formularza_wysylki(klient, konto, zegar, 
 
     assert strona.status_code == 200
     assert "Za okres 2026-09 nie ma wygenerowanego JPK_V7K" in strona.text
-    assert 'action="/vat-jpk/wyslij-v7k"' not in strona.text
+    assert not re.search(r'action="/vat-jpk/wyslij-v7k[?"]', strona.text)
 
 
 @pytest.mark.parametrize(
@@ -1575,7 +1575,7 @@ def test_strona_v7k_ma_podglad_upo_z_wysylki_i_z_pliku(klient, konto, zegar, ust
 
 
 def _formularze_generowania(html_strony: str, trasa: str) -> list[str]:
-    return re.findall(rf'<form method="post" action="{re.escape(trasa)}".*?</form>', html_strony, re.S)
+    return re.findall(rf'<form method="post" action="{re.escape(trasa)}[?"].*?</form>', html_strony, re.S)
 
 
 def test_jpk_v7m_ma_jeden_formularz_generowania_z_wyborem_zwrotu(
@@ -1773,7 +1773,7 @@ def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
 
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
 
-    assert 'action="/vat-jpk/dopytaj-status"' in strona.text
+    assert re.search(r'action="/vat-jpk/dopytaj-status[?"]', strona.text)
     assert 'hx-target="#zadanie-wysylki-v7k"' in strona.text
     odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
     assert odp.status_code == 200, odp.text[:300]

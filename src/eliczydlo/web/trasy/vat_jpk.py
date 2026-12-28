@@ -526,7 +526,7 @@ def vat_jpk(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         napis = request.query_params.get("okres")
         okres = okres_z_napisu(napis) if napis and napis.strip() else None
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), ekrany.rok_domyslny_ekranu(request, kon))
         return _strona(request, kon, okres, rok, uzgodnienie=request.query_params.get("uzgodnij") == "1")
 
 
@@ -1157,7 +1157,7 @@ def generuj_pkpir(request: Request, token_operacji: str = Form(""), rok: str = F
     with otworz(request, EKRAN) as kon:
         if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
             raise HTTPException(status_code=404, detail="JPK_PKPiR dotyczy toru KPiR.")
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, ekrany.rok_domyslny_ekranu(request, kon))
         return _plik_albo_blad(
             request,
             kon,
@@ -1173,7 +1173,7 @@ def generuj_pkpir(request: Request, token_operacji: str = Form(""), rok: str = F
 def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, ekrany.rok_domyslny_ekranu(request, kon))
         return _wynik_albo_blad(
             request,
             kon,
@@ -1554,7 +1554,7 @@ def pobierz_zapisany_st(request: Request, rok: str = "") -> Response:
     """Zapisany przez program JPK_ST za rok jako załącznik. JPK_ST nie ma okresu, więc `/vat-jpk/pobierz` go nie
     obsługuje; strona pokazuje ten link przy ostrzeżeniu. Ścieżkę ustala usługa z roku, nie wołający."""
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, ekrany.rok_domyslny_ekranu(request, kon))
         sciezka = wykonaj_lub_409(
             lambda: polecenia.sciezka_zapisanego_jpk_st(
                 kon.cfg,

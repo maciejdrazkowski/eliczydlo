@@ -24,7 +24,7 @@
   {% for uwaga in uwagi %}{{ komunikat("uwaga", uwaga) }}{% endfor %}
   <p class="podtytul">Data wytworzenia: {{ data_wytworzenia }}. SHA-256 pliku: <code>{{ sha256 }}</code></p>
   <div class="wiersz-przyciskow">
-    <form method="post" action="{{ akcja }}">
+    <form method="post" action="{{ akcja }}?okres={{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token }}">
       <input type="hidden" name="okres" value="{{ okres }}">

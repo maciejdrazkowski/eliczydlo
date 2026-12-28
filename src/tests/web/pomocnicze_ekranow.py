@@ -32,7 +32,7 @@ def token_formularza(html: str, akcja: str) -> str:
     """Token operacji z formularza o danym `action`. Szukanie kończy się na jego `</form>`: token
     z następnego formularza na stronie nie należy do tego przycisku, a bez tego domknięcia test
     przechodzi mimo usuniętego pola."""
-    poczatek = html.index(f'action="{akcja}"')
+    poczatek = html.index(f'action="{akcja}"') if f'action="{akcja}"' in html else html.index(f'action="{akcja}?')
     koniec = html.index("</form>", poczatek)
     trafienie = re.search(r'name="token_operacji" value="([^"]+)"', html[poczatek:koniec])
     assert trafienie, f"formularz {akcja} bez token_operacji"

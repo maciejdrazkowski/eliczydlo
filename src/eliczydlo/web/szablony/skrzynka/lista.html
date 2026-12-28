@@ -20,8 +20,8 @@
     <span class="zadanie-meta">{{ p.termin }} · {{ p.zrodlo }} · {{ p.kategoria }}</span>
     <p>{{ p.zdanie }}</p>
     {% if p.naprawa %}<p>Czym to zdjąć: <code class="polecenie">{{ p.naprawa }}</code></p>{% endif %}
-    {% if p.potwierdz_pkd %}<form method="post" action="/skrzynka/pkd" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_pkd }}"><button class="przycisk" type="submit">Potwierdź kod PKD</button></form>{% endif %}
-    {% if p.potwierdz_id %}<form method="post" action="/skrzynka/monitoring" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="identyfikator" value="{{ p.potwierdz_id }}"><button class="przycisk" type="submit">Potwierdź przegląd</button></form>{% endif %}
+    {% if p.potwierdz_pkd %}<form method="post" action="/skrzynka/pkd?okres={{ okres_naglowka }}" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_pkd }}"><button class="przycisk" type="submit">Potwierdź kod PKD</button></form>{% endif %}
+    {% if p.potwierdz_id %}<form method="post" action="/skrzynka/monitoring?okres={{ okres_naglowka }}" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="identyfikator" value="{{ p.potwierdz_id }}"><button class="przycisk" type="submit">Potwierdź przegląd</button></form>{% endif %}
     {% if p.cel_adres %}<a class="przycisk" href="{{ p.cel_adres }}">Przejdź do ekranu: {{ p.cel }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% endif %}
   </li>
   {% endfor %}
@@ -33,7 +33,7 @@
   <h2 id="naglowek-zdarzenia">Zdarzenia podmiotu</h2>
   {% if zdarzenia_do_wycofania %}
   <p>Zapisana data z błędem (np. zły rok) przestaje liczyć terminy po wycofaniu. Wpis zostaje w dzienniku.</p>
-  <form method="post" action="/skrzynka/zdarzenie/wycofanie" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/zdarzenie/wycofanie?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wycofanie }}">
     <label>Zapisana data <select name="wpis" required>{% for z in zdarzenia_do_wycofania %}<option value="{{ z.id }}">{{ z.tekst }}</option>{% endfor %}</select></label>
@@ -41,7 +41,7 @@
   </form>
   {% endif %}
   <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki, uchwałę zatwierdzającą sprawozdanie albo wykreślenie z KRS. Program liczy terminy z tych dat, a od dnia wykreślenia nie rodzi okresów.</p>
-  <form method="post" action="/skrzynka/zdarzenie" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/zdarzenie?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdarzenie }}">
     <label>Rodzaj <select name="rodzaj" required>
@@ -65,7 +65,7 @@
 <section aria-labelledby="naglowek-likwidacja">
   <h2 id="naglowek-likwidacja">Otwarcie likwidacji</h2>
   <p>Okres obrotowy kończy się dniem przed datą otwarcia i zostaje skrócony do tego dnia. Zamknięcie tego okresu (wynik, pieczęć) to osobna czynność. Od tej daty prowadzi się księgi likwidacji. Otwarcia likwidacji nie da się z tego ekranu zmienić ani cofnąć. Podstawą jest uchwała wspólników albo wpis do KRS.</p>
-  <form method="post" action="/skrzynka/likwidacja" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/likwidacja?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
     <label>Dzień otwarcia <input type="date" name="data" required></label>
@@ -78,7 +78,7 @@
 <section aria-labelledby="naglowek-ogloszenie-likwidacji">
   <h2 id="naglowek-ogloszenie-likwidacji">Ogłoszenie o otwarciu likwidacji</h2>
   <p>Data ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (art. 279 KSH), wpisywana raz po otwarciu. Od niej program liczy najwcześniejszy podział majątku (art. 286 § 1 KSH).</p>
-  <form method="post" action="/skrzynka/likwidacja/ogloszenie" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/likwidacja/ogloszenie?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ogloszenie }}">
     <label>Data ogłoszenia <input type="date" name="data" required></label>
@@ -92,7 +92,7 @@
   {% if przeksztalcenie.data %}
   <p>Wpis do KRS: {{ przeksztalcenie.data }}. Z tej daty wynika:</p>
   <ul>{% for zdanie in przeksztalcenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
-  <form method="post" action="/skrzynka/przeksztalcenie/korekta" class="przeksztalcenie-korekta">
+  <form method="post" action="/skrzynka/przeksztalcenie/korekta?okres={{ okres_naglowka }}" class="przeksztalcenie-korekta">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_korekty }}">
     <label>Poprawna data wpisu do KRS (błędny wpis zostaje w dzienniku) <input type="date" name="data" required></label>
@@ -101,7 +101,7 @@
   </form>
   {% else %}
   <p>Brak wpisu przekształcenia w bazie. Zapis daty wpisuje ją do dziennika zdarzeń; od tej daty księgi prowadzi spółka.</p>
-  <form method="post" action="/skrzynka/przeksztalcenie/data" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/przeksztalcenie/data?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token }}">
     <label>Dzień wpisu spółki do KRS <input type="date" name="data" required></label>
@@ -116,7 +116,7 @@
   <p>Spółka wpisuje zawieszenie do KRS z datą końca: od {{ zawieszenie_min_dni }} dni do {{ zawieszenie_maks_miesiecy }} miesięcy od początku. Jednoosobowa działalność wpisuje je do CEIDG, tam koniec może być pusty.</p>
   {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% else %}<p class="przytlumiony">Brak wpisanych zawieszeń działalności.</p>{% endif %}
   {% if opcje_zawieszen %}
-  <form method="post" action="/skrzynka/zawieszenie/usun" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/zawieszenie/usun?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_usun_zawieszenia }}">
     {{ wybor("zawieszenie_id", "Okres do usunięcia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
@@ -125,7 +125,7 @@
   </form>
   {% endif %}
   {% if opcje_zawieszen %}
-  <form method="post" action="/skrzynka/zawieszenie/wznow" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/zawieszenie/wznow?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wznow_zawieszenia }}">
     {{ wybor("zawieszenie_id", "Okres do wznowienia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
@@ -133,7 +133,7 @@
     <button class="przycisk" type="submit">Wznów wybrany okres</button>
   </form>
   {% endif %}
-  <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/zawieszenie?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zawieszenie }}">
     <label>Zawieszenie od <input type="date" name="od" required></label>
@@ -147,7 +147,7 @@
 <section aria-labelledby="naglowek-kalendarz">
   <div class="karta-naglowek"><h2 id="naglowek-kalendarz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Kalendarz terminów (.ics)</h2></div>
   <p class="przytlumiony">Zapisuje plik iCalendar z terminami podmiotu za wybrany okres (dla miesiąca i dalej) w dokumentach bieżącego roku i pobiera go; kolejny eksport tego samego okresu go nadpisze. Ten sam plik co polecenie <code>rozliczenie kalendarz</code> i przycisk w oknie. Program niczego nie wysyła, plik importuje się do kalendarza.</p>
-  <form method="post" action="/skrzynka/kalendarz" class="w-wierszu">
+  <form method="post" action="/skrzynka/kalendarz?okres={{ okres_naglowka }}" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kalendarz }}">
     <p class="pole"><label for="kalendarz-od">Od</label><input type="date" id="kalendarz-od" name="od" value="{{ kalendarz_od }}" required></p>
@@ -168,7 +168,7 @@
       <td>{{ r.rata_nr }}</td><td>{{ r.termin }}</td><td>{{ r.kwota }}</td><td>{{ r.zaplacono }}</td><td>{{ r.pozostalo }}</td>
       <td>
         {% if r.oplacona %}<span>zapłacona</span>{% else %}
-        <form method="post" action="/skrzynka/decyzje/zaplac" class="w-wierszu">
+        <form method="post" action="/skrzynka/decyzje/zaplac?okres={{ okres_naglowka }}" class="w-wierszu">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="token_operacji" value="{{ r.token_zaplac }}">
           <input type="hidden" name="decyzja_id" value="{{ r.decyzja_id }}">
@@ -179,7 +179,7 @@
         </form>
         {% endif %}
         {% if r.token_usun %}
-        <form method="post" action="/skrzynka/decyzje/usun" class="w-wierszu">
+        <form method="post" action="/skrzynka/decyzje/usun?okres={{ okres_naglowka }}" class="w-wierszu">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="token_operacji" value="{{ r.token_usun }}">
           <input type="hidden" name="decyzja_id" value="{{ r.decyzja_id }}">
@@ -194,7 +194,7 @@
   {% else %}
   <p class="przytlumiony">W bazie nie ma decyzji organu o ratach.</p>
   {% endif %}
-  <form method="post" action="/skrzynka/decyzje/dodaj" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/decyzje/dodaj?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_decyzja_dodaj }}">
     <label>Zobowiązanie <select name="zobowiazanie" required>
@@ -228,7 +228,7 @@
       <td>{{ w.data_zlozenia }}</td><td>{{ w.termin }}</td><td>{{ w.wynik }}</td><td>{{ w.data_postanowienia }}</td><td>{{ w.przekazano }}</td>
       <td>
         {% if w.token_postanowienie %}
-        <form method="post" action="/skrzynka/rachunek/wniosek/postanowienie" class="w-wierszu">
+        <form method="post" action="/skrzynka/rachunek/wniosek/postanowienie?okres={{ okres_naglowka }}" class="w-wierszu">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="token_operacji" value="{{ w.token_postanowienie }}">
           <input type="hidden" name="wniosek_id" value="{{ w.id }}">
@@ -246,7 +246,7 @@
   {% else %}
   <p class="przytlumiony">Nie ma wniosków o przekazanie środków z rachunku VAT.</p>
   {% endif %}
-  <form method="post" action="/skrzynka/rachunek/wniosek/dodaj" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/rachunek/wniosek/dodaj?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wniosek_dodaj }}">
     <label>Rachunek VAT, z którego mają być przekazane środki <input type="text" name="rachunek_vat" required></label>
@@ -263,7 +263,7 @@
     <tr><td>{{ o.okres }}{% if o.nieaktualne %} <span class="plakietka plakietka-blad">do przeliczenia: P_51 {{ o.p_51 }} zł, a Z {{ o.zobowiazanie }} zł</span>{% endif %}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
       <td>
         <details><summary>Usuń wpis obniżenia nr {{ o.id }}</summary>
-        <form method="post" action="/skrzynka/rachunek/obnizenie/usun" class="w-wierszu">
+        <form method="post" action="/skrzynka/rachunek/obnizenie/usun?okres={{ okres_naglowka }}" class="w-wierszu">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="token_operacji" value="{{ o.token_usun }}">
           <input type="hidden" name="obnizenie_id" value="{{ o.id }}">
@@ -275,7 +275,7 @@
     </tbody>
   </table>
   {% endif %}
-  <form method="post" action="/skrzynka/rachunek/obnizenie/dodaj" class="formularz-zdarzenia">
+  <form method="post" action="/skrzynka/rachunek/obnizenie/dodaj?okres={{ okres_naglowka }}" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_obnizenie_dodaj }}">
     <label>Okres rozliczeniowy VAT <input type="text" name="okres_vat" placeholder="RRRR-MM" required></label>

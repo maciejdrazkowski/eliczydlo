@@ -7,11 +7,11 @@
 <section>
   {{ dane([("Data wystawienia", f.data), ("Kontrahent", f.kontrahent), ("NIP", f.nip), ("Brutto", f.brutto), ("Status", f.status), ("Nr KSeF", f.nr_ksef), ("Księgi", f.ksiegi)]) }}
   {% if f.ma_pdf %}
-  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/pdf">
+  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/pdf"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <button type="submit" class="drugorzedny">Pobierz PDF</button>
   </form>
   {% endif %}
-  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/wezwanie">
+  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/wezwanie"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <button type="submit" class="drugorzedny">Wezwanie do zapłaty</button>
   </form>
 </section>
@@ -19,7 +19,7 @@
 <section>
   <h3>Wyślij e-mailem</h3>
   <p class="przytlumiony">List z kompletem PDF+XML wysyła się w tle; odmowy (szkic, odrzucona przez KSeF, brak plików lub hasła SMTP) pokażą się tu po sprawdzeniu stanu zadania.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/email" hx-post="/faktury-sprzedaz/{{ f.id }}/email" hx-target="#wynik-email">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/email?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/email?okres={{ okres_naglowka }}" hx-target="#wynik-email">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_email }}">
     <label for="odbiorcy-email">Odbiorcy (adresy rozdzielone przecinkiem)</label>
@@ -41,7 +41,7 @@
   {% endif %}
   {% endif %}
   <p class="przytlumiony">Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-target="#wynik-ponow">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke?okres={{ okres_naglowka }}" hx-target="#wynik-ponow">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ponow }}">
     {% if podsumowanie_ponow and podsumowanie_ponow.forma_zaplaty_wymagana %}
@@ -67,7 +67,7 @@
   <p class="przytlumiony">Faktura {{ f.numer }} nie była wysyłana do KSeF. Zostanie odrzucona z powodem i nie wejdzie do obrotu, a jej numer nie wróci do puli.</p>
   {% endif %}
   <p class="przytlumiony">Potwierdź, wpisując dokładnie: <strong>{{ fraza_zamkniecia }}</strong>.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic" hx-post="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic" hx-target="#wynik-zamknij">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic?okres={{ okres_naglowka }}" hx-target="#wynik-zamknij">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zamknij }}">
     {% if f.srodowisko_proby %}
@@ -87,7 +87,7 @@
 <section>
   <h3>Przypadek trybu offline</h3>
   <p class="przytlumiony">Faktura czeka na dosyłkę. Przypadek i data zakończenia przyczyny z komunikatu MF ustalają termin dosyłki (art. 106nha ustawy o VAT). Pola nie mają wartości domyślnych: program nie zgaduje przypadku ani daty.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/przypadek">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/przypadek?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_przypadek }}">
     <label for="offline_przypadek">Przypadek</label>
@@ -111,7 +111,7 @@
   {% else %}
   <p class="przytlumiony">Dosyłka wysyła fakturę offline tylko do środowiska, w którym ją wystawiono. Faktura sprzed migracji 0277 go nie ma, więc wybierz je tu. Program nie zgaduje. Zapis można poprawić tylko przed pierwszą próbą wysyłki.</p>
   {% endif %}
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_srodowisko }}">
     <label for="srodowisko-offline">Środowisko, w którym wystawiono fakturę</label>
@@ -136,7 +136,7 @@
     <li>Pozycja {{ p.lp }}: {{ p.nazwa }}, obecny rodzaj: {{ p.rodzaj }}</li>
     {% endfor %}
   </ul>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/rodzaj-zal15">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/rodzaj-zal15?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_rodzaj_zal15 }}">
     <label for="rodzaj-zal15-lp">Numer pozycji (lp) na fakturze</label>
@@ -155,7 +155,7 @@
 <section>
   <h3>Uzupełnij kurs</h3>
   <p class="przytlumiony">Usługa okresowa w walucie wystawiona przed końcem okresu nie ma kursu KPiR. Po końcu okresu kurs z NBP pobiera się w tle, a potem „Dokończ księgowanie” dopisuje wpis do KPiR.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/kurs" hx-post="/faktury-sprzedaz/{{ f.id }}/kurs" hx-target="#wynik-kurs">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/kurs?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/kurs?okres={{ okres_naglowka }}" hx-target="#wynik-kurs">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
     <button type="submit">Pobierz kurs z NBP</button>
@@ -167,7 +167,7 @@
 <section>
   <h3>Dokończ księgowanie</h3>
   <p class="przytlumiony">Faktura jest już w KSeF, ale w księgach brakuje: {{ f.ksiegi }}. Dokończenie dopisuje tylko to, czego brakuje.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/dokoncz" hx-post="/faktury-sprzedaz/{{ f.id }}/dokoncz" hx-target="#wynik-dokoncz">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/dokoncz?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/dokoncz?okres={{ okres_naglowka }}" hx-target="#wynik-dokoncz">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_dokoncz }}">
     {% if tor_ksiegi %}
@@ -199,7 +199,7 @@
 {% if tor_ksiegi %}
 <section>
   <h3>Zadekretuj</h3>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zadekretuj" hx-post="/faktury-sprzedaz/{{ f.id }}/zadekretuj" hx-target="#wynik-zadekretuj">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zadekretuj?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/zadekretuj?okres={{ okres_naglowka }}" hx-target="#wynik-zadekretuj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zadekretuj }}">
     <label for="konto_przychodu">Konto przychodu</label>

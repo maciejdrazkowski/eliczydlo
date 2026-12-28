@@ -368,7 +368,9 @@ def _okresy_do_konca(
 #: faktury. Wygrywa też DLATEGO, że działa poza wybranym okresem:
 #: `stan_miesiaca` widzi tylko `okres`, a przerwana wysyłka sprzed
 #: dwóch miesięcy blokuje księgę tak samo.
-_KODY_POKRYTE_INDZIEJ = frozenset({"ksef_otwarta_proba"})
+#: `call_off_zalegly` ma już pozycję „Call-off po terminie” z `rejestr_vat.przemieszczenia.przeterminowane`, która
+#: działa poza wybranym okresem, więc zaległość w `stan_miesiaca` nie może dać drugiej pozycji o tej samej wysyłce.
+_KODY_POKRYTE_INDZIEJ = frozenset({"ksef_otwarta_proba", "call_off_zalegly"})
 
 
 def _pozycje_rozliczenia(

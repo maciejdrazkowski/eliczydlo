@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij, wybor_z
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
     Ekran,
     Kolumna,
@@ -116,7 +117,7 @@ def _widok(kon: KontekstEkranu, rok: int) -> dict[str, object]:
 @router.get(EKRAN.sciezka)
 def pit11_danina(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         return strona_ekranu(request, kon, "pit11_danina/strona.html", _widok(kon, rok))
 
 

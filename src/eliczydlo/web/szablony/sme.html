@@ -5,7 +5,7 @@
 {% block podtytul %}<p class="podtytul">Zwolnienie z VAT w innym państwie UE (procedura SME, art. 113b ustawy o VAT): numer EX, kurs euro EBC roku, obrót UE wobec limitu 100 000 euro i informacja kwartalna.</p>{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block tresc %}
-<form method="get" action="/sme" class="pasek-filtru">
+<form method="get" action="/sme" class="pasek-filtru"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <label for="rok">Rok</label>
   <select id="rok" name="rok">
     {% for wartosc, napis in lata %}<option value="{{ wartosc }}"{% if wartosc == rok %} selected{% endif %}>{{ napis }}</option>{% endfor %}
@@ -138,7 +138,7 @@
 <section aria-labelledby="naglowek-informacja">
   <div class="karta-naglowek"><h2 id="naglowek-informacja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Informacja kwartalna SME</h2></div>
   <p class="przytlumiony">Program przygotowuje treść informacji, a pobrany plik to ta sama treść, którą zapisuje w katalogu eksportu. Składa ją człowiek przez e-Urząd Skarbowy (art. 113b ust. 18); program nie wysyła.</p>
-  <form method="post" action="/sme/informacja" data-nowy-token>
+  <form method="post" action="/sme/informacja?okres={{ okres_naglowka }}" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_informacja }}">
     <input type="hidden" name="rok" value="{{ rok }}">

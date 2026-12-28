@@ -34,6 +34,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
     Ekran,
     Kolumna,
@@ -283,7 +284,7 @@ def _tylko_ksiegi_handlowe(kon: KontekstEkranu) -> None:
 @router.get(EKRAN.sciezka)
 def zamkniecia(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         return _strona(
             request,
             kon,
@@ -307,7 +308,7 @@ def zamknij_miesiac(
     with otworz(request, EKRAN) as kon:
         _tylko_kpir(kon)
         okres = okres_z_napisu(okres)
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ {okres}")
 
         def wykonaj() -> dict[str, Any]:
@@ -340,7 +341,7 @@ def zamknij_miesiac_mimo(
     with otworz(request, EKRAN) as kon:
         _tylko_kpir(kon)
         okres = okres_z_napisu(okres)
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ {okres}")
         powod = uzasadnienie.strip()
         if not powod:
@@ -378,7 +379,7 @@ def zamknij_rok(
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_kpir(kon)
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ ROK {rok_i}")
 
         def wykonaj() -> dict[str, Any]:

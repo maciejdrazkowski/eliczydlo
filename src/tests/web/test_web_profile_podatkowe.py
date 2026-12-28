@@ -542,7 +542,7 @@ def _formularz_powiazania_kontrahenta(klient):
     wybierane przez użytkownika muszą być tymi, które strona faktycznie oferuje."""
     strona = klient.get("/profile-podatkowe").text
     akcja = "/profile-podatkowe/kontrahent-powiazany"
-    poczatek = strona.index(f'action="{akcja}"')
+    poczatek = strona.index(f'action="{akcja}"') if f'action="{akcja}"' in strona else strona.index(f'action="{akcja}?')
     forma = strona[poczatek : strona.index("</form>", poczatek)]
     opcje = [wartosc for wartosc in re.findall(r'<option value="([^"]*)"', forma) if wartosc]
     return token_formularza(strona, akcja), opcje

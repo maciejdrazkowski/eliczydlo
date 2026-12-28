@@ -29,6 +29,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.pulpit import NAPIS_KOMPLETNOSCI_NIE_LICZONEJ, NAPIS_LUK_NIE_LICZONYCH
 from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import Ekran, lata_do_wyboru, otworz, rok_z_napisu, sciezka_ekranu, strona_ekranu
 from eliczydlo.web.formaty import kwota
 from eliczydlo.web.strony import SZABLONY
@@ -147,7 +148,7 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
 @router.get(EKRAN.sciezka)
 def pulpit(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         dane = polecenia.pobierz_dane_pulpitu(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("pulpit"), dzisiaj=kon.teraz.date()
         )

@@ -27,7 +27,7 @@
     </tfoot>
   </table>
   <p>Zaległość główna: {{ zaleglosc }}. Rekompensata za koszty odzyskiwania należności (art. 10): {{ prog }}. Kurs euro do rekompensaty pochodzi z tabeli A NBP z ostatniego dnia roboczego miesiąca poprzedzającego wymagalność (art. 10 ust. 1a) — dzień do pobrania: {{ dzien_kursu }} (`kurs nbp EUR --data {{ dzien_kursu }}`). Tabela, z której pochodzi kurs, ma dzień publikacji {{ dzien_publikacji }}: ten dzień wpisz w polu „Dzień publikacji tabeli” poniżej. Pobranie działa tylko na Twoje polecenie, a kurs wchodzi do dokumentu jako zatwierdzona wartość.</p>
-  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-post="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-target="#wynik-wezwanie">
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw?okres={{ okres_naglowka }}" hx-target="#wynik-wezwanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wystaw }}">
     <label for="na_dzien_wezwanie">Dzień naliczenia odsetek (data wezwania: dzień wystawienia)</label>

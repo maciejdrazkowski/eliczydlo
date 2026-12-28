@@ -239,6 +239,12 @@ class KontekstEkranu:
         return sesja_bazy.nowy_kontekst(self.sesja.entity_id, zrodlo="web", powod=powod)
 
 
+def rok_domyslny_ekranu(request: Request, kon: KontekstEkranu) -> int:
+    """Rok, gdy zapytanie go nie niesie. GET pokazuje rok miesiąca z nagłówka. POST bierze rok z formularza,
+    a pusty rok zostaje rokiem zegara jak dotąd, bo zapis nie może zmienić roku przez nagłówek."""
+    return kon.rok_okresu if request.method == "GET" else kon.rok_biezacy
+
+
 def sprawdz_tor(ekran: Ekran, cfg: Konfiguracja) -> None:
     wpis = ekrany_gui.ekran(ekran.klucz)
     if not dostepny(wpis.tor, cfg):

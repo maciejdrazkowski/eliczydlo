@@ -258,7 +258,7 @@ DANE_ADRESOWE = {
 
 def _formularz(html: str, akcja: str) -> dict[str, str]:
     """Ukryte pola formularza o podanym `action`, tak jak przeglądarka je wysyła."""
-    poczatek = html.index(f'action="{akcja}"')
+    poczatek = html.index(f'action="{akcja}"') if f'action="{akcja}"' in html else html.index(f'action="{akcja}?')
     koniec = html.index("</form>", poczatek)
     return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html[poczatek:koniec]))
 

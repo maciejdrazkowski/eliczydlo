@@ -44,7 +44,7 @@
   {% else %}<p>Brak wpisu.</p>{% endif %}
 
   <h4>Dopisz ulgę</h4>
-  <form method="post" action="/podatki/pit36-xml/ulga">
+  <form method="post" action="/podatki/pit36-xml/ulga?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ulgi }}">
     <input type="hidden" name="rok" value="{{ rok }}">
@@ -97,7 +97,7 @@
   </form>
 
   <h4>Usuń wpis</h4>
-  <form method="post" action="/podatki/pit36-xml/ulga/usun">
+  <form method="post" action="/podatki/pit36-xml/ulga/usun?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ulgi }}">
     <input type="hidden" name="rok" value="{{ rok }}">

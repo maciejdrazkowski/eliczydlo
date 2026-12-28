@@ -84,7 +84,7 @@
   <details class="sekcja"{% if wartosci_umowy %} open{% endif %}>
     <summary>Skoryguj umowę</summary>
     <p class="przytlumiony">Korekta zmienia pola umowy; osoba i PESEL zostają. Zmiana okresu rozliczonego w DRA jest odmowana z nazwanym okresem.</p>
-    <form method="get" action="/kartoteka-placowa" class="formularz-akcji">
+    <form method="get" action="/kartoteka-placowa" class="formularz-akcji"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ wybierz("skoryguj", "Umowa do korekty", do_skorygowania, prefiks="wybor-", biezaca=wartosci_umowy.id if wartosci_umowy else "") }}
       <button type="submit" class="drugorzedny">Pokaż obecne wartości</button>
     </form>
@@ -143,7 +143,7 @@
   <details class="sekcja"{% if wartosci_stopy %} open{% endif %}>
     <summary>Skoryguj stopę wypadkową</summary>
     <p class="przytlumiony">Korekta zmienia okres, stopę albo źródło. Okres rozliczony w DRA jest odmowany z nazwanym okresem.</p>
-    <form method="get" action="/kartoteka-placowa" class="formularz-akcji">
+    <form method="get" action="/kartoteka-placowa" class="formularz-akcji"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ wybierz("skoryguj_stope", "Stopa do korekty", stopy_do_skorygowania, prefiks="wybor-stopa-", biezaca=wartosci_stopy.id if wartosci_stopy else "") }}
       <button type="submit" class="drugorzedny">Pokaż obecne wartości</button>
     </form>
@@ -205,7 +205,7 @@
   <details class="sekcja">
     <summary>Dane do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy</summary>
     <p class="przytlumiony">Art. 36 ust. 10 ustawy o systemie ubezpieczeń społecznych: dane z dokumentów osoby, wpisuje się je raz na osobę. Bez nich zgłoszenie ZUA i ZZA odmawia. Płeć program czyta z PESEL-u.</p>
-    <form method="post" action="/kartoteka-placowa/wczytaj-dane" class="formularz">
+    <form method="post" action="/kartoteka-placowa/wczytaj-dane?okres={{ okres_naglowka }}" class="formularz">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>PESEL osoby do wczytania zapisanych danych <input name="dane_pesel" value="{{ dane_pesel }}" inputmode="numeric" maxlength="11"></label>
       <button type="submit">Wczytaj zapisane dane</button>

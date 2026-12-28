@@ -19,7 +19,15 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom, uzupelnij, wybor_z
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
+from eliczydlo.web.ekrany import (
+    Ekran,
+    KontekstEkranu,
+    lata_do_wyboru,
+    otworz,
+    rok_domyslny_ekranu,
+    rok_z_napisu,
+    strona_ekranu,
+)
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 
 router = APIRouter()
@@ -66,7 +74,7 @@ def _rok(tekst: str) -> int:
 @router.get(EKRAN.sciezka)
 def sme(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.teraz.year)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         zwolnienie = polecenia.pobierz_zwolnienie_sme(
             kon.cfg, kon.conn, kontekst=kon.kontekst("zwolnienie SME")
         )

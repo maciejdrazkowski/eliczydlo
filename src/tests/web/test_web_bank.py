@@ -17,6 +17,7 @@ mutacja (jedna gałąź): usunięty warunek toru w `domknij_rozrachunki`
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -69,7 +70,7 @@ def test_widok_banku_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksi
         assert p.opis in tekst and p.data_waluty.isoformat() in tekst
     assert "500,00 zł" in tekst
     # Tor ksiąg handlowych: dodatkowy przycisk; dla KPiR go nie ma i trasa odmawia 404.
-    assert ('action="/bank/domknij-rozrachunki"' in odp.text) == (forma_prawna == "sp_zoo")
+    assert bool(re.search(r'action="/bank/domknij-rozrachunki[?"]', odp.text)) == (forma_prawna == "sp_zoo")
     odmowa = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert (odmowa.status_code == 404) == (forma_prawna == "jdg")
 
@@ -82,7 +83,7 @@ def test_formularz_zaliczki_z_wyciagu_tylko_dla_ksiag_handlowych(
     spółki, a dla KPiR trasa odmawia 404, tak jak przycisk w oknie."""
     odp = klient.get(f"/bank?okres={OKRES}")
     assert odp.status_code == 200
-    assert ('action="/bank/zaliczka-z-wyciagu"' in odp.text) == (forma_prawna == "sp_zoo")
+    assert bool(re.search(r'action="/bank/zaliczka-z-wyciagu[?"]', odp.text)) == (forma_prawna == "sp_zoo")
     if forma_prawna == "sp_zoo":
         assert 'id="zal-pozycja_id"' in odp.text and 'id="zal-faktura_id"' in odp.text
         assert 'id="wynik-zaliczki"' in odp.text
@@ -835,7 +836,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     assert "Salda wyciągów" in tekst and "1 rozjazdów" in tekst
     assert "4,00" in tekst
     # Pozycja z propozycją nadal jest pozycją bez dopasowania — obie sekcje ją pokazują.
-    assert 'action="/bank/propozycja-zatwierdz"' in odp.text
+    assert re.search(r'action="/bank/propozycja-zatwierdz[?"]', odp.text)
     assert f'value="{pozycja_id}"' in odp.text
 
 
@@ -949,7 +950,7 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
         "SELECT wzorzec, rodzaj, etykieta FROM bank_regula WHERE id = 1"
     ).fetchone()
     assert tuple(wiersz) == ("prowizja za prowadzenie", "prowizja", "prowizja bankowa")
-    assert 'action="/bank/regula-usun"' in klient.get(f"/bank?okres={OKRES}").text
+    assert re.search(r'action="/bank/regula-usun[?"]', klient.get(f"/bank?okres={OKRES}").text)
 
     usuniecie = klient.post(
         "/bank/regula-usun",
@@ -1941,7 +1942,8 @@ class _PolaFormularza(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         atrybuty = dict(attrs)
         if tag == "form":
-            self._w_formularzu = atrybuty.get("action") == self._akcja
+            adres = atrybuty.get("action") or ""
+            self._w_formularzu = adres == self._akcja or adres.startswith(self._akcja + "?")
         elif tag == "input" and self._w_formularzu:
             self.pola.append(atrybuty)
 
@@ -2097,11 +2099,11 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
     """
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert 'action="/bank/rozdziel"' in tekst
+    assert re.search(r'action="/bank/rozdziel[?"]', tekst)
     assert 'name="przydzialy"' in tekst
-    assert 'action="/bank/cofnij-przypisanie"' in tekst
-    assert 'action="/bank/rozlicz-rozrachunek"' in tekst
-    assert 'action="/bank/cofnij-rozliczenie"' in tekst
+    assert re.search(r'action="/bank/cofnij-przypisanie[?"]', tekst)
+    assert re.search(r'action="/bank/rozlicz-rozrachunek[?"]', tekst)
+    assert re.search(r'action="/bank/cofnij-rozliczenie[?"]', tekst)
     assert 'name="rozliczenie_id"' in tekst
 
 

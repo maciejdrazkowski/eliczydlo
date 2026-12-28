@@ -20,7 +20,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, rok_domyslny_ekranu, strona_ekranu
 
 router = APIRouter()
 EKRAN = Ekran(klucz="estonski", sciezka="/estonski")
@@ -53,7 +53,7 @@ def _rok_zysku(napis: str) -> int | None:
 @router.get(EKRAN.sciezka)
 def estonski(request: Request, rok: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_wybrany = int(rok) if rok.strip().isdigit() else kon.teraz.year
+        rok_wybrany = int(rok) if rok.strip().isdigit() else rok_domyslny_ekranu(request, kon)
         zestawienie = polecenia.zestawienie_estonski(
             kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: zestawienie estoński CIT")
         )

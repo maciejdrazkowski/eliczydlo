@@ -51,6 +51,7 @@ from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.vat_rr import etykieta_rolnika, rachunek_do_zapisu
 from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
 
     Ekran,
@@ -217,13 +218,15 @@ def _zdanie_progu_regul(cfg: Konfiguracja) -> str:
 @router.get(EKRAN.sciezka)
 def faktury_zakup(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         miesiac = miesiac_z_zapytania(request.query_params.get("miesiac"))
         wiersze = polecenia.pobierz_faktury_zakupu(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury zakupu")
         )
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
-        zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
+        zakladki = zakladki_miesiecy(
+            [w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac, kon.okres
+        )
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         # Reguły i propozycje to odczyty toru KPiR (reguła kluczem jest NIP
         # sprzedawcy i kolumna KPiR) — spółka ich nie ma.
@@ -850,10 +853,12 @@ def wycofaj_dostawe_art17(
     data_storna: str = Form(""),
     powod: str = Form(""),
     potwierdzenie: str = Form(""),
+    potwierdzam_inny_rok: str = Form(""),
 ) -> Response:
     """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`
     i okno. Storno kosztu w KPiR wchodzi w miesiąc podanej daty. Cofnięcia nie ma, więc wymaga potwierdzenia
-    `ANULUJ DOSTAWĘ ART17 <id>`, które trasa sprawdza przed zapisem."""
+    `ANULUJ DOSTAWĘ ART17 <id>`, które trasa sprawdza przed zapisem. `potwierdzam_inny_rok` to zaznaczenie
+    "storno wpada w inny rok niż zakup"; bez niego usługa odmawia."""
     id_faktury = _id_faktury_zakupu(faktura_id)
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ DOSTAWĘ ART17 {id_faktury}")
@@ -866,6 +871,7 @@ def wycofaj_dostawe_art17(
                 faktura_zakupu_id=id_faktury,
                 data_storna=data_storna,
                 powod=powod,
+                potwierdzam_inny_rok=potwierdzam_inny_rok.strip() == "tak",
             )
             return {"wynik": komunikat}
 
@@ -1076,7 +1082,7 @@ def dodaj_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            id_wysylki = polecenia.zapisz_call_off(
+            id_wysylki, uwaga = polecenia.zapisz_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off dodaj"),
@@ -1090,7 +1096,8 @@ def dodaj_call_off(
                 opis=opis.strip(),
                 ilosc=ilosc.strip(),
             )
-            return {"wynik": f"Zapisano wysyłkę call-off id={id_wysylki}."}
+            tekst = f"Zapisano wysyłkę call-off id={id_wysylki}."
+            return {"wynik": tekst if uwaga is None else f"{tekst} {uwaga}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "call_off_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True, skrot_danych=request.state.skrot_danych
@@ -1143,7 +1150,7 @@ def powrot_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            zdarzenie = polecenia.powrot_call_off(
+            zdarzenie, uwaga = polecenia.powrot_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off powrot"),
@@ -1151,10 +1158,11 @@ def powrot_call_off(
                 data=data.strip(),
                 wartosc=wartosc.strip(),
             )
-            return {
-                "wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT, numer zdarzenia {zdarzenie} "
+            tekst = (
+                f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT, numer zdarzenia {zdarzenie} "
                 "(do anulowania)."
-            }
+            )
+            return {"wynik": tekst if uwaga is None else f"{tekst} {uwaga}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "call_off_powrot", token_operacji, wykonaj, odmowa_zwalnia_token=True, skrot_danych=request.state.skrot_danych
@@ -1178,7 +1186,7 @@ def ustanie_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            _id_przem, dowod = polecenia.ustanie_call_off(
+            _id_przem, dowod, uwaga = polecenia.ustanie_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off ustanie"),
@@ -1188,7 +1196,8 @@ def ustanie_call_off(
                 wartosc=wartosc.strip(),
                 nr_vat_wlasny=nr_vat_wlasny.strip(),
             )
-            return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
+            tekst = f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."
+            return {"wynik": tekst if uwaga is None else f"{tekst} {uwaga}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "call_off_ustanie", token_operacji, wykonaj, odmowa_zwalnia_token=True, skrot_danych=request.state.skrot_danych
@@ -1210,7 +1219,7 @@ def rozlicz_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            id_przem, dowod = polecenia.rozlicz_call_off(
+            _id_przem, dowod, uwaga = polecenia.rozlicz_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off rozlicz"),
@@ -1218,7 +1227,8 @@ def rozlicz_call_off(
                 na_dzien=na_dzien.strip(),
                 nr_vat_wlasny=nr_vat_wlasny.strip(),
             )
-            return {"wynik": f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
+            tekst = f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."
+            return {"wynik": tekst if uwaga is None else f"{tekst} {uwaga}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "call_off_rozlicz", token_operacji, wykonaj, odmowa_zwalnia_token=True, skrot_danych=request.state.skrot_danych
@@ -1250,7 +1260,7 @@ def _id_zdarzenia_call_off(tekst: str) -> int:
 @router.get("/faktury-zakup/{faktura_id}")
 def szczegoly(request: Request, faktura_id: int) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu) if request.query_params.get("rok") else None
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon)) if request.query_params.get("rok") else None
         w = _wiersz_faktury(kon, faktura_id, rok)
         widok = {
             "id": str(w.id),

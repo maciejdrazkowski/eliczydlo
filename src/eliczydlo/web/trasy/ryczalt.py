@@ -107,7 +107,7 @@ def _strona(
 ) -> Response:
     # Bez `?rok=` strona pokazuje bieżący rok podatkowy; `?rok=RRRR` wybiera inny.
     surowy_rok = (request.query_params.get("rok") or "").strip()
-    rok = ekrany.rok_z_napisu(surowy_rok, kon.rok_okresu) if surowy_rok else kon.rok_okresu
+    rok = ekrany.rok_z_napisu(surowy_rok, ekrany.rok_domyslny_ekranu(request, kon)) if surowy_rok else ekrany.rok_domyslny_ekranu(request, kon)
     ewidencja = polecenia.pobierz_ewidencje_ryczalt(
         kon.cfg, kon.conn, rok, kontekst=kon.kontekst("strona: ewidencja ryczałtu")
     )

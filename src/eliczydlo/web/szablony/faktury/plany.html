@@ -9,7 +9,7 @@
   <section id="nowy-plan">
     <h3>Nowy plan z faktury podobnej</h3>
     <p>Szkic: numer nie jest rezerwowany, nic nie idzie do KSeF. Puste daty znaczą dziś.</p>
-    <form method="post" action="/faktury-sprzedaz/plany/podobna">
+    <form method="post" action="/faktury-sprzedaz/plany/podobna?okres={{ okres_naglowka }}">
       <label for="numer-zrodlowy">Numer faktury źródłowej</label>
       <input type="text" id="numer-zrodlowy" name="numer_zrodlowy" required autocomplete="off">
       <label for="podobna-data-wystawienia">Data wystawienia (RRRR-MM-DD)</label>
@@ -58,7 +58,7 @@
       </ul>
     </div>
     {% endif %}
-    <form method="post" action="/faktury-sprzedaz/plany/cykliczne">
+    <form method="post" action="/faktury-sprzedaz/plany/cykliczne?okres={{ okres_naglowka }}">
       <label for="cykliczne-do-dnia">Do dnia (RRRR-MM-DD; puste znaczy dziś)</label>
       <input type="text" id="cykliczne-do-dnia" name="do_dnia" autocomplete="off">
       <label><input type="checkbox" name="potwierdzam_zalegle" value="on"> Potwierdzam zaległe terminy szablonów w wybranym dniu: przygotować plany także na nie. Bez zaznaczenia zapis odmówi, gdy takie terminy są.</label>
@@ -96,7 +96,7 @@
     <p>{{ p.suma }}.</p>
 
     {% if p.status == "wystawiana" %}
-    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wznow" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wznow" hx-target="#wznowienie-{{ p.id }}">
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wznow?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wznow?okres={{ okres_naglowka }}" hx-target="#wznowienie-{{ p.id }}">
       <h4>Wznów przerwane wystawienie</h4>
       <p>Wysyłka została przerwana po otwarciu żądania do KSeF, więc plan jest zablokowany w stanie <strong>wystawiana</strong>. Wznowienie pyta KSeF o numer faktury: jeśli dotarła, domyka księgi; jeśli nie, cofa plan do czekających. Nie wysyła faktury ponownie.</p>
       <label><input type="checkbox" name="potwierdzam_wznow" value="on"> Potwierdzam wznowienie: rozumiem, że faktura nie zostanie wysłana ponownie.</label>
@@ -106,7 +106,7 @@
     </form>
     <div id="wznowienie-{{ p.id }}" aria-live="polite"></div>
     {% else %}
-    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-target="#wystawienie-{{ p.id }}" class="nieodwracalne">
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wystaw?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wystaw?okres={{ okres_naglowka }}" hx-target="#wystawienie-{{ p.id }}" class="nieodwracalne">
       <h4>Wystaw i wyślij</h4>
       <p>Wysyłka idzie do KSeF w środowisku <strong>{{ p.srodowisko }}</strong>
       przez pracę w tle; numer rezerwuje dopiero ta praca.</p>
@@ -133,7 +133,7 @@
     <div id="wystawienie-{{ p.id }}" aria-live="polite"></div>
     {% endif %}
 
-    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/odrzuc">
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/odrzuc?okres={{ okres_naglowka }}">
       <h4>Odrzuć plan</h4>
       <p>Plan traci stan „czeka”; treść zostaje w bazie do wglądu.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -163,7 +163,7 @@
           <td data-label="Nazwa">{{ p.nazwa }}</td>
           <td data-label="JM">{{ p.jm }}</td>
           <td data-label="Cena netto">
-            <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/cena" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/cena" hx-target="#pozycja-wynik-{{ p.id }}" class="w-wierszu">
+            <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/cena?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/cena?okres={{ okres_naglowka }}" hx-target="#pozycja-wynik-{{ p.id }}" class="w-wierszu">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ p.token }}">
               <input type="text" name="cena_netto" value="{{ p.cena }}" inputmode="decimal" autocomplete="off">
@@ -172,7 +172,7 @@
           </td>
           <td data-label="VAT">{{ p.stawka }}</td>
           <td data-label="Stan">
-            <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/stan" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/stan" hx-target="#pozycja-wynik-{{ p.id }}">
+            <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/stan?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/stan?okres={{ okres_naglowka }}" hx-target="#pozycja-wynik-{{ p.id }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ p.token }}">
               {% if p.aktywna %}<input type="hidden" name="aktywna" value="0"><button type="submit" class="drugorzedny">Dezaktywuj</button>{% else %}<input type="hidden" name="aktywna" value="1"><button type="submit">Aktywuj</button>{% endif %}
@@ -187,7 +187,7 @@
   {% else %}
   <p class="pusty-stan">Kartoteka pozycji jest pusta.</p>
   {% endif %}
-  <form method="post" action="/faktury-sprzedaz/pozycje/dodaj" hx-post="/faktury-sprzedaz/pozycje/dodaj" hx-target="#pozycja-dodana">
+  <form method="post" action="/faktury-sprzedaz/pozycje/dodaj?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/pozycje/dodaj?okres={{ okres_naglowka }}" hx-target="#pozycja-dodana">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pozycja_dodaj }}">
     <label for="poz-nazwa">Nazwa</label>
@@ -214,7 +214,7 @@
 <section aria-labelledby="naglowek-szablony">
   <div class="karta-naglowek"><h2 id="naglowek-szablony">Szablony faktur cyklicznych</h2></div>
   <p class="przytlumiony">Zatrzymany szablon zostaje w programie, ale nie tworzy nowych planów. Wznowienie przywraca go do użycia. Ta sama usługa co `faktury cykliczne zatrzymaj|wznow`.</p>
-  <form method="post" action="/faktury-sprzedaz/szablony" hx-post="/faktury-sprzedaz/szablony" hx-target="#szablon-dodany">
+  <form method="post" action="/faktury-sprzedaz/szablony?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/szablony?okres={{ okres_naglowka }}" hx-target="#szablon-dodany">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_szablon_dodaj }}">
     <label for="sz-nazwa">Nazwa szablonu</label>
@@ -334,7 +334,7 @@
           <td data-label="Akcja">
             <details>
               <summary>Znaczniki JST i GV: JST {{ s.jst }}; GV {{ s.gv }}</summary>
-              <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki" hx-target="#szablon-wynik-{{ s.id }}">
+              <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki?okres={{ okres_naglowka }}" hx-target="#szablon-wynik-{{ s.id }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ s.token_znaczniki }}">
                 <label for="zn-jst-{{ s.id }}">JST (wymagane: tak albo nie)</label>
@@ -361,13 +361,13 @@
               </form>
             </details>
             {% if s.stan == "aktywny" %}
-            <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/zatrzymaj" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/zatrzymaj" hx-target="#szablon-wynik-{{ s.id }}">
+            <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/zatrzymaj?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/zatrzymaj?okres={{ okres_naglowka }}" hx-target="#szablon-wynik-{{ s.id }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ s.token }}">
               <button type="submit" class="drugorzedny">Zatrzymaj</button>
             </form>
             {% else %}
-            <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/wznow" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/wznow" hx-target="#szablon-wynik-{{ s.id }}">
+            <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/wznow?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/wznow?okres={{ okres_naglowka }}" hx-target="#szablon-wynik-{{ s.id }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ s.token }}">
               <button type="submit">Wznów</button>

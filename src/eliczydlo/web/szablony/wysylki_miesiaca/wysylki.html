@@ -78,7 +78,7 @@
   {% endif %}
   <details class="sekcja">
     <summary>Odnotuj złożenie</summary>
-    <form method="post" action="/wysylki/odnotuj" hx-post="/wysylki/odnotuj" hx-target="#wynik-odnotowania" class="nieodwracalne formularz-zlozenia">
+    <form method="post" action="/wysylki/odnotuj?okres={{ okres_naglowka }}" hx-post="/wysylki/odnotuj?okres={{ okres_naglowka }}" hx-target="#wynik-odnotowania" class="nieodwracalne formularz-zlozenia">
       <h3>Odnotuj złożenie dokumentu</h3>
       <p>Program tych dokumentów nie wysyła (ZUS nie ma API dla płatnika, e-Deklaracje wymagają podpisu). Wpis oznacza: dokument został złożony poza programem, a pola przepisujesz z potwierdzenia urzędu. Wpisu nie da się cofnąć.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -132,7 +132,7 @@
   {% if zlozenia %}
   <details class="sekcja">
     <summary>Zmień status złożenia</summary>
-    <form method="post" action="/wysylki/status" hx-post="/wysylki/status" hx-target="#wynik-statusu" class="formularz-zlozenia">
+    <form method="post" action="/wysylki/status?okres={{ okres_naglowka }}" hx-post="/wysylki/status?okres={{ okres_naglowka }}" hx-target="#wynik-statusu" class="formularz-zlozenia">
       <h3>Zmień status złożenia</h3>
       <p>Zmienia się tylko stan wpisu (np. odrzucone po decyzji urzędu). Wpis zostaje w rejestrze, a zmiana idzie do dziennika zdarzeń.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
