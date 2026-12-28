@@ -435,6 +435,13 @@ def usun_wspolnika(conn: sqlite3.Connection, *, wspolnik_id: int, kontekst: Kont
     return stary
 
 
+def dochod_udzialu(dochod_spolki: Decimal, udzial: Fraction) -> Decimal:
+    """Dochód udziału wspólnika: dochód spółki razy udział, zaokrąglony do grosza (ROUND_HALF_UP)."""
+    return (dochod_spolki * Decimal(udzial.numerator) / Decimal(udzial.denominator)).quantize(
+        _GROSZ, rounding=ROUND_HALF_UP
+    )
+
+
 def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     """Dochód spółki od stycznia do `miesiac` włącznie z KPiR: przychód (kol. 11) minus
     koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`, plus różnica remanentowa z
@@ -650,13 +657,11 @@ def policz_zaliczki(
         for w in wspolnicy:
             spoleczne, zdrowotna = skladki[w.id]
             odliczona_zdrowotna = min(zdrowotna, limit_zdrowotnej)
-            dochod_udzialu = (dochod_spolki * Decimal(w.udzial.numerator) / Decimal(w.udzial.denominator)).quantize(
-                _GROSZ, rounding=ROUND_HALF_UP
-            )
+            dochod_wspolnika = dochod_udzialu(dochod_spolki, w.udzial)
             # Podstawa to dochód udziału bez składek, w pełnych złotych. Strata daje podstawę zero, nie ujemną: baza nie
             # przyjmuje ujemnej podstawy (CHECK w 0134), a nadpłatę rozlicza PIT-36L (jak w docstringu funkcji).
             podstawa_zl = max(
-                (dochod_udzialu - spoleczne - odliczona_zdrowotna).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
+                (dochod_wspolnika - spoleczne - odliczona_zdrowotna).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
                 _ZERO,
             )
             zaliczka_narast = obliczenia.podatek_liniowy(podstawa_zl, stawka_pit=stawka)
@@ -670,7 +675,7 @@ def policz_zaliczki(
                 (
                     w.id,
                     miesiac,
-                    int(dochod_udzialu * 100),
+                    int(dochod_wspolnika * 100),
                     int(podstawa_zl),
                     int(zaliczka_narast * 100),
                     int(zaliczka * 100),
@@ -699,7 +704,7 @@ def policz_zaliczki(
                     nazwa=w.nazwa,
                     miesiac=miesiac,
                     udzial=w.udzial,
-                    dochod_udzialu=dochod_udzialu,
+                    dochod_udzialu=dochod_wspolnika,
                     podstawa_narastajaco_zl=podstawa_zl,
                     zaliczka_narastajaco=zaliczka_narast,
                     zaliczka=zaliczka,

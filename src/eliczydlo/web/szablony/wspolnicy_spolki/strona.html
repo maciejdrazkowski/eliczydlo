@@ -123,6 +123,7 @@
     <p><button type="submit">Pokaż zaliczki</button></p>
   </form>
   {% if miesiac and not odmowa %}
+    {% if uwaga_kpir %}<p><strong>{{ uwaga_kpir }}</strong></p>{% endif %}
     {% if zaliczki %}
     <table>
       <thead><tr><th>Wspólnik</th><th>Udział</th><th>Dochód udziału</th><th>Podstawa narastająco</th><th>Zaliczka narastająco</th><th>Zaliczka za miesiąc</th></tr></thead>

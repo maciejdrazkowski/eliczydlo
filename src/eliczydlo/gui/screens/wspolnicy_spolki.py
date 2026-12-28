@@ -31,6 +31,7 @@ _POL_POPRAW = "wspolnicy_spolki.popraw"
 _POL_ZAKONCZ = "wspolnicy_spolki.zakoncz"
 _POL_USUN = "wspolnicy_spolki.usun"
 _POL_ZALICZKI = "wspolnicy_spolki.zaliczki"
+_POL_UWAGA_KPIR = "wspolnicy_spolki.uwaga_kpir"
 _POL_POLICZ = "wspolnicy_spolki.policz"
 _POL_COFNIJ = "wspolnicy_spolki.cofnij"
 _POL_SKLADKI_ZAPISZ = "wspolnicy_spolki.skladki_zapisz"
@@ -120,6 +121,8 @@ class EkranWspolnicySpolki(QWidget):
         self._przycisk_skladki_zapisz = QPushButton("Zapisz składki wybranego za miesiąc")
         self._przycisk_skladki_lista = QPushButton("Pokaż składki wybranego za rok")
 
+        self._uwaga_kpir = QLabel("")
+        self._uwaga_kpir.setWordWrap(True)
         self._zaliczki = QPlainTextEdit()
         self._zaliczki.setReadOnly(True)
 
@@ -172,6 +175,7 @@ class EkranWspolnicySpolki(QWidget):
         uklad.addLayout(poprawka)
         uklad.addLayout(miesiac)
         uklad.addWidget(QLabel("Zaliczki wspólników za wybrany miesiąc:"))
+        uklad.addWidget(self._uwaga_kpir)
         uklad.addWidget(self._zaliczki)
 
         self._przycisk_dodaj.clicked.connect(self._dodaj)
@@ -194,6 +198,7 @@ class EkranWspolnicySpolki(QWidget):
             _POL_ZAKONCZ,
             _POL_USUN,
             _POL_ZALICZKI,
+            _POL_UWAGA_KPIR,
             _POL_POLICZ,
             _POL_COFNIJ,
             _POL_SKLADKI_ZAPISZ,
@@ -214,6 +219,9 @@ class EkranWspolnicySpolki(QWidget):
     def odswiez_zaliczki(self) -> None:
         self._zaslona.pokaz("Czytanie zaliczek…")
         self._kontekst.wyslij(self._watek, _POL_ZALICZKI, polecenia.zaliczki_wspolnikow, self._miesiac.text().strip())
+        self._kontekst.wyslij(
+            self._watek, _POL_UWAGA_KPIR, polecenia.uwaga_zmiany_kpir_wspolnikow, self._miesiac.text().strip()
+        )
 
     def _dodaj(self) -> None:
         self._zaslona.pokaz("Dopisywanie wspólnika…")
@@ -353,6 +361,8 @@ class EkranWspolnicySpolki(QWidget):
             self.odswiez_liste()
         elif id_polecenia == _POL_ZALICZKI:
             self._pokaz_zaliczki(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_UWAGA_KPIR:
+            self._uwaga_kpir.setText(wynik if isinstance(wynik, str) else "")
         elif id_polecenia == _POL_SKLADKI_ZAPISZ:
             self._skladki_spoleczne.clear()
             self._skladki_zdrowotna.clear()

@@ -76,6 +76,13 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
             if miesiac_tekst and not odmowa
             else ()
         )
+        uwaga_kpir = (
+            polecenia.uwaga_zmiany_kpir_wspolnikow(
+                kon.cfg, kon.conn, miesiac_tekst, kontekst=kon.kontekst("strona: uwaga zmiany KPiR przy zaliczkach")
+            )
+            if miesiac_tekst and not odmowa
+            else None
+        )
         skladki: tuple[uslugi_spolka.SkladkiWspolnika, ...] = ()
         if pokazany is not None and miesiac_tekst and not odmowa:
             wczytane, odmowa = odczyt_lub_odmowa(
@@ -134,6 +141,7 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
                 }
                 for z in zaliczki
             ],
+            "uwaga_kpir": uwaga_kpir,
             "formy": list(uslugi_spolka.FORMY_OPODATKOWANIA),
             "token_dodaj": operacje.nowy_token(),
             "token_popraw": operacje.nowy_token(),

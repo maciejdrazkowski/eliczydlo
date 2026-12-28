@@ -5991,6 +5991,15 @@ def zaliczki_wspolnikow(
     return uslugi_spolka.zaliczki(cfg, conn, miesiac)
 
 
+def uwaga_zmiany_kpir_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
+) -> str | None:
+    """Uwaga o zaliczkach wspólników za miesiąc, gdy KPiR zmieniła się po ich policzeniu (okno, strona).
+    Odczyt; bez zaliczek i bez różnicy `None`."""
+    uslugi_spolka.wymagaj_spolki_cywilnej(cfg)
+    return uslugi_spolka.uwaga_zmiany_kpir(conn, miesiac)
+
+
 def zapisz_zdarzenie_podmiotu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

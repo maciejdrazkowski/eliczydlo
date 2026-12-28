@@ -206,6 +206,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dziennik",
         "wspolnicy_spolki",
         "zaliczki_wspolnikow",
+        "uwaga_zmiany_kpir_wspolnikow",
         "skladki_wspolnika_spolki",
         "pobierz_ewidencje_roczna_cit",
         "pobierz_ewidencje_ryczalt",

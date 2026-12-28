@@ -12,7 +12,7 @@ import sqlite3
 from datetime import date
 from fractions import Fraction
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
@@ -288,6 +288,22 @@ def zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> tuple
     return podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
 
 
+def uwaga_zmiany_kpir(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Uwaga, gdy KPiR zmieniła się po policzeniu zaliczek wspólników za `miesiac`: zapisany dochód udziału
+    różni się od dochodu udziału z bieżącej KPiR. Bez zaliczek i bez różnicy uwagi nie ma. Błąd liczenia dochodu
+    (`KpirError`) idzie jako powód, bo bez dochodu nie wiadomo, czy zaliczka jest aktualna."""
+    zaliczki_miesiaca = podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
+    if not zaliczki_miesiaca:
+        return None
+    try:
+        dochod = podatki_wspolnicy.dochod_spolki_narastajaco(conn, miesiac)
+    except KpirError as blad:
+        return f"Nie da się sprawdzić, czy KPiR zmieniła się po policzeniu: {blad}"
+    if any(z.dochod_udzialu != podatki_wspolnicy.dochod_udzialu(dochod, z.udzial) for z in zaliczki_miesiaca):
+        return "KPiR zmieniła się po policzeniu, cofnij i policz ponownie."
+    return None
+
+
 def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[str, ...]:
     """Zaliczki PIT wspólników za `miesiac` jako zdania informacyjne ekranu Płatności.
 
@@ -300,9 +316,13 @@ def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[
             f"Zaliczki PIT wspólników za {miesiac} nie są policzone: `spolka zaliczki policz` "
             "liczy je od dochodu spółki z KPiR.",
         )
-    return tuple(
+    zdania = tuple(
         f"Zaliczka PIT wspólnika {z.nazwa} ({z.udzial.numerator}/{z.udzial.denominator}) za {miesiac}: "
         f"{formatuj_kwote(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
         f"kwota nie wchodzi do zobowiązań spółki. {z.opis_odliczen}"
         for z in zaliczki_miesiaca
     )
+    uwaga = uwaga_zmiany_kpir(conn, miesiac)
+    if uwaga is None:
+        return zdania
+    return tuple(f"{zdanie} {uwaga}" for zdanie in zdania)
