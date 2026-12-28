@@ -64,6 +64,25 @@
   {% endcall %}
 </section>
 
+<section aria-labelledby="naglowek-kwota-spoza">
+  <div class="karta-naglowek"><h2 id="naglowek-kwota-spoza">Sprzedaż spoza faktur w progu OSS</h2></div>
+  <p class="podtytul">Roczna kwota sprzedaży WSTO i TBE sprzed programu albo z paragonów, wpisana przez człowieka, bez sprzedaży, na którą wystawiono fakturę w programie (także fakturę do paragonu). Próg dolicza ją od dnia, do którego obejmuje sprzedaż; przed tym dniem nie liczy jej wcale. Zero znaczy, że takiej sprzedaży nie było. Zapis nadpisuje kwotę za ten rok, a poprzednia zostaje w dzienniku.</p>
+  {% call formularz("/oss/kwota-spoza-faktur", "wynik-oss-kwota-spoza", token_kwota, "Zapisz kwotę") %}
+    <label for="rok-kwoty-oss">Rok (RRRR)</label>
+    <input type="text" id="rok-kwoty-oss" name="rok" inputmode="numeric" required>
+    <label for="kwota-spoza-oss">Kwota (zł, za sprzedaż roku do dnia poniżej)</label>
+    <input type="text" id="kwota-spoza-oss" name="kwota" inputmode="decimal" required>
+    <label for="do-dnia-kwoty-oss">Obejmuje sprzedaż do dnia (RRRR-MM-DD)</label>
+    <input type="text" id="do-dnia-kwoty-oss" name="do_dnia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+  {% endcall %}
+  {% call formularz("/oss/kwota-spoza-faktur-usun", "wynik-oss-kwota-usun", token_kwota_usun, "Cofnij wpis za dzień") %}
+    <label for="rok-kwoty-usun-oss">Rok (RRRR)</label>
+    <input type="text" id="rok-kwoty-usun-oss" name="rok" inputmode="numeric" required>
+    <label for="do-dnia-kwoty-usun-oss">Wpis za dzień (RRRR-MM-DD)</label>
+    <input type="text" id="do-dnia-kwoty-usun-oss" name="do_dnia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+  {% endcall %}
+</section>
+
 <section aria-labelledby="naglowek-deklaracja">
   <div class="karta-naglowek"><h2 id="naglowek-deklaracja">Deklaracja VIU-DO za kwartał</h2></div>
   <p class="podtytul">Kwoty w euro do przepisania do e-formularza VIU-DO. Program niczego nie wysyła.</p>

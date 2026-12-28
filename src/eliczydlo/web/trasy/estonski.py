@@ -122,7 +122,7 @@ def oswiadczenia(
     return uruchom(
         request, EKRAN, operacja="estonski_oswiadczenia", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
-        skrot_danych=True,
+        skrot_danych=True, ustawia_stan=True,
     )
 
 

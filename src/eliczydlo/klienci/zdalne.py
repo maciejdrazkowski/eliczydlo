@@ -82,6 +82,8 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
+        "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
         # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
@@ -284,7 +286,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
         "wydruk_kontrolny_zgloszenia_zus",
-        "wydruk_kontrolny_dra_rca_kedu",
         "wydruk_kod_qr_przelewu",
         "wymog_dra_rca_platnika",
         "wydruk_kontrolny_xml_pit36l",
@@ -326,6 +327,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        # Skrót pliku wygenerowanego na serwerze: potwierdzenie wysyłki pokazuje ten sam skrót, który wysyłka sprawdzi.
+        "skrot_jpk_wygenerowanego",
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",
@@ -620,6 +623,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zgloszenie_zus",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
+    # Podgląd płatnika woła `dra_rca_kedu_platnika(zapisz=False)`, a klasyfikator widzi tam zapis (`_zapisz_atomowo`
+    # pod warunkiem), więc idzie na serwer jak zapis.
+    "podglad_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
     "zapisz_ekwiwalent_urlopu_listy",
@@ -728,6 +734,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "korekta_rejestracji_oss",
     "przelicz_wiersze_oss",
     "ustaw_kurs_ebc_oss",
+    "zapisz_kwote_spoza_faktur_oss",
+    "usun_kwote_spoza_faktur_oss",
     "zloz_viu_do",
     "zarejestruj_ioss",
     "zloz_ioss",

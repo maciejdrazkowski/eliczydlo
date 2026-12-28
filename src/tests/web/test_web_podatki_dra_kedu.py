@@ -23,13 +23,15 @@ from lxml import etree
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
-from tests.conftest import oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.test_zus_kedu_platnika import _anna_zatwierdzona
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
 
 PESEL_TESTOWY = "44051401458"
 OKRES = "2026-09"
+OKRES_Z_OSOBA = "2026-12"
 TOKEN_2 = "b" * 32
 
 
@@ -182,10 +184,86 @@ def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, us
     assert f"{OKRES}-dra-01-kedu.xml" in odp.headers["content-disposition"]
     assert odp.content == plik.read_bytes()
 
-    inny = _post(klient, csrf_sesji, "/podatki/dra-kedu/pobierz", okres=OKRES, sha256="0" * 64)
+    _wpis_kpir_sierpien(baza_ksiegowa)
+    bajty = plik.read_bytes()
+    inny = _post(klient, csrf_sesji, "/podatki/dra-kedu/pobierz", okres=OKRES, sha256=sha)
     assert inny.status_code == 409
-    assert "inny SHA-256" in tekst_strony(inny) and sha in tekst_strony(inny)
+    assert "zmieniły się od podglądu" in tekst_strony(inny)
     assert inny.headers["content-type"].startswith("text/html")
+    assert plik.read_bytes() == bajty
+
+
+def _wpis_kpir_sierpien(conn) -> None:
+    """Dochód miesiąca poprzedniego (sierpnia) dla DRA za wrzesień: zmiana danych po zapisie."""
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        " kol11_razem_przychod, kol16_razem_wydatki)"
+        " VALUES (2026, 1, '2026-08', '2026-08-10', 'Wpis testowy', 'faktura_zakupu', '20000.00', '0')"
+    )
+    conn.commit()
+
+
+def test_podglad_dra_ze_strony_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Zapis, potem zmiana dochodu miesiąca poprzedniego: podgląd pokazuje inne kwoty, a katalog zus zostaje bajt
+    # w bajt taki sam, bez pliku .nieaktualny.
+    _platnik(baza_ksiegowa)
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES).status_code == 200
+    _wpis_kpir_sierpien(baza_ksiegowa)
+    katalog = _plik(ustawienia.cfg).parent
+    przed = {p.name: p.read_bytes() for p in katalog.iterdir()}
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu/podglad", okres=OKRES)
+
+    assert odp.status_code == 200, odp.text
+    assert "Podgląd: pliku jeszcze nie zapisano." in tekst_strony(odp)
+    assert {p.name: p.read_bytes() for p in katalog.iterdir()} == przed
+    assert not any(p.name.endswith(".nieaktualny") for p in katalog.iterdir())
+    _bez_danych_osobowych(odp.text)
+
+
+def test_jdg_z_osoba_podglad_i_zapis_ze_skrotem_przez_strone(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
+):
+    """Właściciel z osobą na etacie: podgląd pokazuje DRA płatnika, zapis z jego skrótem zapisuje te same bajty,
+    zapis bez skrótu i zapis ze złym skrótem nie zostawiają pliku."""
+    _platnik(baza_ksiegowa)
+    if not podatki_profil.lista(baza_ksiegowa):
+        podatki_profil.zapisz(
+            baza_ksiegowa,
+            obowiazuje_od=date(2025, 1, 1),
+            obowiazuje_do=None,
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        )
+    _anna_zatwierdzona(ustawienia.cfg, baza_ksiegowa, kontekst_testowy("DRA JDG z osobą: lista płac"))
+    baza_ksiegowa.commit()
+    plik_platnika = ustawienia.cfg.sciezka("biezace") / "2026" / "zus" / "2026-12-dra-platnika-kedu.xml"
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu/podglad", okres=OKRES_Z_OSOBA)
+
+    assert odp.status_code == 200, odp.text
+    assert not plik_platnika.exists()
+    sha = re.search(r"SHA-256 podglądu</dt><dd><code>([0-9a-f]{64})", odp.text).group(1)
+
+    zapis = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES_Z_OSOBA, sha256=sha)
+
+    assert zapis.status_code == 200, zapis.text
+    assert hashlib.sha256(plik_platnika.read_bytes()).hexdigest() == sha
+
+    bez_skrotu = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES_Z_OSOBA)
+    assert bez_skrotu.status_code == 409
+    assert "Plik DRA nie powstał" in tekst_strony(bez_skrotu)
+    assert hashlib.sha256(plik_platnika.read_bytes()).hexdigest() == sha
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES_Z_OSOBA, "--oczekiwany-sha256", "0" * 64
+    )
+    assert kod == 1 and "zmieniły się od podglądu" in wyjscie
+    assert hashlib.sha256(plik_platnika.read_bytes()).hexdigest() == sha
 
 
 def test_odmowa_innego_kodu_tytulu_to_409_bez_pliku_i_bez_danych_osobowych(
@@ -293,8 +371,8 @@ def test_przycisk_jest_na_ekranie_podatki_w_karcie_skladki(klient, csrf_sesji, k
     odp = klient.get(f"/podatki?okres={OKRES}&rok=2026&karta={karta}")
 
     assert odp.status_code == 200
-    assert 'action="/podatki/dra-kedu"' in odp.text
-    assert f"Plik DRA (KEDU) za {OKRES}" in tekst_strony(odp)
+    assert 'action="/podatki/dra-kedu/podglad"' in odp.text
+    assert f"Pokaż DRA za {OKRES}" in tekst_strony(odp)
     assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst_strony(odp)
 
 

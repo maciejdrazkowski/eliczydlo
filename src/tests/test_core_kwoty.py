@@ -160,6 +160,23 @@ def test_parsuj_procent_formatuj_procent_tam_i_z_powrotem():
     assert formatuj_procent(ulamek) == "20,00%"
 
 
+@pytest.mark.parametrize("tekst", ["0,2", "0.2", "0,5"])
+def test_parsuj_procent_odmawia_liczby_ponizej_jednosci_bez_procentu(tekst):
+    """`0,2` w polu stawki amortyzacji nie jest 0,2 procent ani 20 procent: to odmowa, zanim zapisze się 0,002."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        parsuj_procent(tekst)
+    assert blad.value.kod == "kwoty.proporcja_dwuznaczna"
+    assert "20%" in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    "tekst, oczekiwana",
+    [("20", Decimal("0.2")), ("0,5%", Decimal("0.005")), ("1", Decimal("0.01"))],
+)
+def test_parsuj_procent_przyjmuje_procent_ze_znakiem_i_jedynke(tekst, oczekiwana):
+    assert parsuj_procent(tekst) == oczekiwana
+
+
 @pytest.mark.parametrize(
     "tekst, oczekiwany",
     [

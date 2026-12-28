@@ -283,7 +283,7 @@ def zapisz_raport_kasy(
     ksiegowanie = _ksiegowanie_raportu(cfg, conn, dowod, raport)
     uwagi: list[str] = [f"{p.tytul}: {p.zdanie}" for p in pozycje_kas]
     if jpk_zlozony:
-        uwagi.append(_KOREKTA_JPK)
+        uwagi.append(KOREKTA_JPK)
     return WynikRaportuKasy(
         rejestr_id=rejestr_id,
         dowod=dowod,
@@ -297,9 +297,15 @@ def zapisz_raport_kasy(
 
 
 #: Zdanie dla okresu, za który JPK jest już złożony: zmiana ewidencji wymaga korekty (art. 109 ust. 3e).
-_KOREKTA_JPK = (
+KOREKTA_JPK = (
     "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
     " (art. 109 ust. 3e ustawy o VAT)."
+)
+#: Zdanie dla okresu, którego JPK ma wysyłkę bez znanego wyniku: nie wiadomo, czy urząd go przyjął, więc korekta
+#: ewidencji jest warunkowa i zdanie o złożeniu by nie było prawdziwe.
+KOREKTA_JPK_WYSYLKA = (
+    "Wysyłka JPK obejmująca ten okres nie ma wyniku. Jeśli urząd ją przyjął, trzeba wysłać korektę ewidencji"
+    " w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT)."
 )
 
 
@@ -379,7 +385,7 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
             jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
     komunikat = f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń."
     if jpk_zlozony:
-        komunikat += f" {_KOREKTA_JPK}"
+        komunikat += f" {KOREKTA_JPK}"
     return komunikat
 
 
@@ -422,7 +428,7 @@ def storno_raportu_kasy(
             "dnia (`rejestr-vat raport-kasy`, w oknie i na stronie „Raport kasy (RO)”)."
         )
     if jpk_zlozony:
-        komunikat += f" {_KOREKTA_JPK}"
+        komunikat += f" {KOREKTA_JPK}"
     return komunikat
 
 
@@ -765,7 +771,7 @@ def _uwaga_korekt(conn: sqlite3.Connection, okres: str, *, jpk: bool, vat_ue: bo
     czy zmieniony wpis wchodzi do tego pliku: JPK (ewidencja, art. 109 ust. 3e) albo VAT-UE (informacja, art. 101)."""
     zdania: list[str] = []
     if jpk and jpk_zlozony_za_okres(conn, okres):
-        zdania.append(_KOREKTA_JPK)
+        zdania.append(KOREKTA_JPK)
     if vat_ue and uslugi_vat_ue.zlozona(conn, okres):
         zdania.append(_KOREKTA_VAT_UE)
     return " ".join(zdania) or None
