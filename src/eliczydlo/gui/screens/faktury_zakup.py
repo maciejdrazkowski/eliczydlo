@@ -1779,14 +1779,16 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _pokaz_wynik_zaksiegowania(self, wynik) -> None:
-        if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+        if wynik.wpis_id is None and wynik.rejestr_vat_id is None and wynik.opis_kosztu is None:
             QMessageBox.information(
                 self,
                 "Faktura odfiltrowana",
                 "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana.",
             )
             return
-        if wynik.wpis_id is None:
+        if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+            tresc = "Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT."
+        elif wynik.wpis_id is None:
             tresc = "Zaksięgowano korektę tylko w VAT, bez wpisu KPiR."
         else:
             tresc = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."

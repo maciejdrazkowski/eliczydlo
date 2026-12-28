@@ -247,10 +247,13 @@ def zapisz_remanent_i_eksportuj(
 @dataclass(frozen=True)
 class WynikZaksiegowaniaZakupu:
     #: `None`, gdy nie ma wpisu KPiR: faktura odfiltrowana (sprzedawca testowy api-test, wtedy
-    #: `rejestr_vat_id` też pusty) albo korekta, która zmienia tylko VAT, bo jej oryginał nie był kosztem.
+    #: `rejestr_vat_id` też pusty), korekta, która zmienia tylko VAT, bo jej oryginał nie był kosztem, albo korekta
+    #: środka trwałego (`opis_kosztu` = `OPIS_KOREKTY_SRODKA_TRWALEGO`).
     wpis_id: int | None
     #: Id zaksięgowanej faktury zakupu. Napis o środku trwałym odsyła nim do `srodek-trwaly przyjmij`.
     faktura_zakupu_id: int
+    #: `None`, gdy nie ma wiersza rejestru VAT. Przy `wpis_id` `None` i niepustym `opis_kosztu` to korekta środka
+    #: trwałego bez wiersza rejestru; przy `opis_kosztu` `None` to odfiltrowana faktura (sprzedawca testowy).
     rejestr_vat_id: int | None
     eksport: list[Path]
     #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
@@ -616,6 +619,12 @@ def _wymagaj_miesiaca_korekty(
     numer = str(wiersz[3])
     pierwotny: str | None = None
     zwieksza = not _korekta_zmniejsza_koszt(conn, faktura_zakupu_id)
+    # Oryginał środka trwałego ma koszt 0 w KPiR, bo idzie odpisami. Korekta zmienia tylko VAT, dla korekt w obie strony
+    # i dla obu przyczyn. Potwierdzenie oryginału spoza programu zostaje przy dzisiejszych odmowach.
+    if not oryginal_spoza_programu and _oryginal_srodkiem(
+        conn, _numery_korygowanych_bez_odmowy(conn, faktura_zakupu_id)
+    ):
+        return None
     if zwieksza and not blad:
         if oryginal_spoza_programu:
             raise KpirError(
@@ -1226,6 +1235,9 @@ OPIS_KOREKTY_TYLKO_VAT = (
     "Oryginał nie był kosztem w KPiR (pominięty albo reprezentacja), więc korekta zmienia tylko VAT "
     "w rejestrze. Wpisu KPiR nie ma."
 )
+#: Korekta środka trwałego zmienia VAT, a koszt oryginału to odpisy z ewidencji, nie kwota z KPiR (art. 22 ust. 7c
+#: ustawy o PIT). Wartość początkową i odpisy użytkownik poprawia ręcznie, bo program nie ma do tego polecenia.
+OPIS_KOREKTY_SRODKA_TRWALEGO = "Oryginał to środek trwały, wartość początkową i odpisy popraw ręcznie."
 
 
 def _korekta_zmniejsza_koszt(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
@@ -1250,6 +1262,64 @@ def _numery_korygowanych(conn: sqlite3.Connection, faktura_zakupu_id: int, numer
             kod="kpir.korekta_bez_oryginalu",
         )
     return numery
+
+
+def _numery_korygowanych_bez_odmowy(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[str | None]:
+    """Numery faktur korygowanych do sprawdzenia, czy oryginał był środkiem. Brak XML albo `DaneFaKorygowanej`
+    daje pustą listę zamiast odmowy: `_numery_korygowanych` odmawia takich korekt, a tu wystarczy, że to nie
+    jest korekta środka."""
+    try:
+        return nr_ksef_korygowanych_zakupu(conn, faktura_zakupu_id)
+    except ValueError:
+        return []
+
+
+def _oryginal_srodkiem(conn: sqlite3.Connection, numery: list[str | None]) -> bool:
+    """Czy każda faktura korygowana jest środkiem trwałym, którego koszt w KPiR wynosi 0 (powyżej progu, odpisami).
+    Wymaga: niepustej listy bez braków, każdy oryginał w programie i nie pominięty ani reprezentacja, każdy z wpisem
+    KPiR o sumie kol. 12–15 równej 0 i z `czy_zakup_srodkiem`. Korekta do oryginału bez wpisu KPiR idzie dalej
+    starą drogą, bo oryginał nie był kosztem."""
+    if not numery or any(nr is None for nr in numery):
+        return False
+    for nr in numery:
+        oryginal = conn.execute(
+            "SELECT id, reprezentacja FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
+        ).fetchone()
+        if oryginal is None:
+            return False
+        oryginal_id = int(oryginal[0])
+        if bool(oryginal[1]):
+            return False
+        if conn.execute(
+            "SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (oryginal_id,)
+        ).fetchone() is not None:
+            return False
+        wpisy = conn.execute(
+            "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
+            "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+            (oryginal_id,),
+        ).fetchall()
+        if not wpisy:
+            return False
+        suma = sum((Decimal(str(w)) for wiersz in wpisy for w in wiersz if w is not None), Decimal("0"))
+        if suma != 0 or not czy_zakup_srodkiem(conn, oryginal_id):
+            return False
+    return True
+
+
+def _oryginal_ma_czynny_wiersz_rejestru(conn: sqlite3.Connection, numery: list[str | None]) -> bool:
+    """Czy któraś faktura korygowana ma czynny wiersz rejestru VAT zakupu (bez `anulowany_powod`). Bez takiego
+    wiersza korekta nie ma VAT do zmniejszenia, więc nie wchodzi do rejestru."""
+    for nr in numery:
+        if nr is None:
+            continue
+        if conn.execute(
+            "SELECT 1 FROM faktura_zakupu AS f JOIN rejestr_vat_zakup AS r ON r.faktura_zakupu_id = f.id "
+            "WHERE f.nr_ksef = ? AND r.anulowany_powod IS NULL",
+            (nr,),
+        ).fetchone() is not None:
+            return True
+    return False
 
 
 def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[str]) -> str | None:
@@ -1418,21 +1488,29 @@ def zaksieguj_zakup_i_eksportuj(
                 # Oryginał nie był kosztem w KPiR: korekta zmienia tylko VAT w rejestrze, bez wpisu KPiR, więc limit
                 # kosztu samochodu się tu nie liczy. Prawo idzie z oryginału, a nie z domyślnego (art. 86 ust. 19a zd. 2).
                 _wymagaj_niepominietej_korekty(conn, faktura_zakupu_id, miesiac=miesiac)
-                odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
-                    conn,
-                    faktura_zakupu_id,
-                    odliczenie=odliczenie,
-                    proporcja=proporcja,
-                    podstawa_czesciowego=podstawa_czesciowego,
-                )
-                rv_id = _zasil_rejestr_vat(
-                    conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
-                )
+                numery_oryginalow = _numery_korygowanych_bez_odmowy(conn, faktura_zakupu_id)
+                srodkiem = _oryginal_srodkiem(conn, numery_oryginalow)
+                rv_id: int | None = None
+                # Oryginał środka bez czynnego wiersza rejestru nie ma VAT do zmiany, więc rejestru nie ruszamy.
+                if not srodkiem or _oryginal_ma_czynny_wiersz_rejestru(conn, numery_oryginalow):
+                    odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
+                        conn,
+                        faktura_zakupu_id,
+                        odliczenie=odliczenie,
+                        proporcja=proporcja,
+                        podstawa_czesciowego=podstawa_czesciowego,
+                    )
+                    # Korekta środka wpisuje VAT jak środek (K_40/K_41), nawet gdy użytkownik nie podał flagi.
+                    rv_id = _zasil_rejestr_vat(
+                        conn, faktura_zakupu_id, odliczenie, proporcja,
+                        True if srodkiem else srodek_trwaly, podstawa_czesciowego,
+                    )
                 conn.execute(
                     "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
                     (faktura_zakupu_id,),
                 )
                 # Bez wpisu KPiR jedynym śladem jest dziennik: kto i kiedy zmienił VAT naliczony okresu.
+                powod = OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else "oryginal nie byl kosztem w KPiR, wpisu KPiR nie ma"
                 dziennik.zapisz(
                     conn,
                     operacja="ksiegowanie_faktury_zakupu_tylko_vat",
@@ -1441,7 +1519,7 @@ def zaksieguj_zakup_i_eksportuj(
                     dane_po={
                         "miesiac": miesiac,
                         "rejestr_vat_id": rv_id,
-                        "powod": "oryginal nie byl kosztem w KPiR, wpisu KPiR nie ma",
+                        "powod": powod,
                     },
                 )
             else:
@@ -1507,9 +1585,10 @@ def zaksieguj_zakup_i_eksportuj(
                 koszt_w_kpir=None,
                 wartosc_poczatkowa=None,
                 wartosc_powyzej_progu=False,
-                opis_kosztu=OPIS_KOREKTY_TYLKO_VAT,
+                opis_kosztu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
                 # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
-                informacja=rv_model.ostrzezenie_okresu_zakupu(
+                # Bez wiersza rejestru nie ma okresu, którego zdanie dotyczy.
+                informacja=None if rv_id is None else rv_model.ostrzezenie_okresu_zakupu(
                     conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
                 ),
             )
