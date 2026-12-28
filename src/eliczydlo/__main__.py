@@ -18119,7 +18119,7 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
             udzial=args.udzial,
             zysk_spoza_ryczaltu=args.zysk_spoza_ryczaltu,
         )
-    except NieprawidloweDaneError as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -18231,7 +18231,7 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
             data_wyplaty=args.wyplata,
             druga_wyplata=args.druga_wyplata,
         )
-    except NieprawidloweDaneError as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:

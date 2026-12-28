@@ -109,6 +109,32 @@ def _wymagaj_poza_likwidacja(conn: sqlite3.Connection, dzien_wyplaty: date) -> N
         )
 
 
+def _wymagaj_edytowalnej_daty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, wspolnik: str, data_wyplaty: date
+) -> None:
+    """Wypłata, której nie wolno ani dodać, ani cofnąć: przypada w zamkniętym miesiącu albo wchodzi do złożonego
+    PIT-8AR lub IFT-1R za rok wypłaty. Program nie otwiera zamkniętego okresu i nie koryguje deklaracji."""
+    miesiac = data_wyplaty.strftime("%Y-%m")
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+        raise NieprawidloweDaneError(
+            f"Wypłata {wspolnik} z {data_wyplaty:%d.%m.%Y} przypada w zamkniętym miesiącu {miesiac}. "
+            "Zapis albo usunięcie zmieniłoby podatek już rozliczony, więc wpis się nie zmienia.\n"
+            "CO ZROBIĆ: zamkniętego okresu program nie otwiera; błąd poprawia się korektą deklaracji poza programem.",
+            kod="dywidenda.okres_zamkniety",
+        )
+    rok_wyplaty = str(data_wyplaty.year)
+    for warunek, nazwa in (
+        (zlozenia_model.WARUNEK_PIT8AR, "PIT-8AR"),
+        (zlozenia_model.WARUNEK_IFT1R, "IFT-1R"),
+    ):
+        if zlozenia_model.zlozono_warunkiem(conn, warunek, rok_wyplaty):
+            raise PodatkiError(
+                f"Wypłata {wspolnik} z {data_wyplaty:%d.%m.%Y} wchodzi do złożonego {nazwa} za {rok_wyplaty} r. "
+                "Program nie koryguje złożonej deklaracji, więc wpisu nie dopisuje ani nie cofa; korektę złóż poza programem.",
+                kod="dywidenda.zlozona_deklaracja",
+            )
+
+
 def _sprawdz_udzialy_w_podziale(conn: sqlite3.Connection, *, podzial_id: int, wspolnik: str, bps: int) -> None:
     """Udziały wspólników w jednym podziale sumują się co najwyżej do 100 %, a wspólnik ma jeden udział we
     wszystkich swoich ratach z tego podziału (art. 30a ust. 19 pkt 1 ustawy o PIT: udział w zysku podzielonym)."""
@@ -546,6 +572,7 @@ def zapisz_dywidende(
             ostrzezenia = ostrzezenia + (tekst,)
 
     with operacja(conn, kontekst), transakcja(conn):
+        _wymagaj_edytowalnej_daty(cfg, conn, wspolnik=wspolnik_n, data_wyplaty=dzien_wyplaty)
         cur = conn.execute(
             """
             INSERT INTO dywidenda (
@@ -658,6 +685,7 @@ def zapisz_odsetki_wspolnika(
             ostrzezenia = (tekst,)
 
     with operacja(conn, kontekst), transakcja(conn):
+        _wymagaj_edytowalnej_daty(cfg, conn, wspolnik=wspolnik_n, data_wyplaty=data_wyplaty)
         cur = conn.execute(
             """
             INSERT INTO odsetki_wspolnika (
@@ -877,25 +905,7 @@ def usun_wpis(
         )
     with operacja(conn, kontekst), transakcja(conn):
         wpis = _wpis(conn, tabela, wpis_id)
-        miesiac = wpis.data_wyplaty.strftime("%Y-%m")
-        if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
-            raise NieprawidloweDaneError(
-                f"Wypłata {wpis.wspolnik} z {wpis.data_wyplaty:%d.%m.%Y} przypada w zamkniętym miesiącu {miesiac}. "
-                "Usunięcie zmieniłoby podatek już rozliczony, więc wpis zostaje.\n"
-                "CO ZROBIĆ: cofnięcie możliwe po otwarciu okresu.",
-                kod="dywidenda.okres_zamkniety",
-            )
-        rok_wyplaty = str(wpis.data_wyplaty.year)
-        for warunek, nazwa in (
-            (zlozenia_model.WARUNEK_PIT8AR, "PIT-8AR"),
-            (zlozenia_model.WARUNEK_IFT1R, "IFT-1R"),
-        ):
-            if zlozenia_model.zlozono_warunkiem(conn, warunek, rok_wyplaty):
-                raise PodatkiError(
-                    f"Wpis nr {wpis.id} ({wpis.rodzaj}) wszedł do złożonego {nazwa} za {rok_wyplaty} r. "
-                    "Program nie koryguje złożonej deklaracji, więc wpisu nie cofa.",
-                    kod="dywidenda.zlozona_deklaracja",
-                )
+        _wymagaj_edytowalnej_daty(cfg, conn, wspolnik=wpis.wspolnik, data_wyplaty=wpis.data_wyplaty)
         if wpis.podzial_id is not None:
             pozniejsze = [
                 int(r[0])
