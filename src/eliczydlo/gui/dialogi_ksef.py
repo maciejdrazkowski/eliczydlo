@@ -940,7 +940,9 @@ class UzupelnijKursZakupuDialog(QDialog):
             uklad.addWidget(self._nbp)
             uklad.addWidget(self._reczny)
         # Kurs PIT jest już w fakturze, gdy brakuje tylko kursu VAT: wtedy ręcznie wpisuje się tylko VAT.
-        self._pit_do_wpisu = self._poprawa or wiersz.kurs_nbp is None
+        # Ręczny PIT wpisuje się, gdy go brakuje, albo gdy zapisany kurs wymaga poprawy (także przy brakującym VAT).
+        self._pit_brak = wiersz.kurs_nbp is None
+        self._pit_do_wpisu = self._pit_brak or wiersz.kurs_do_poprawy
 
         formularz = QFormLayout()
         self._pole_kurs = QLineEdit()
@@ -960,7 +962,7 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Uzupełnij")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Popraw" if self._poprawa else "Uzupełnij")
         self._przyciski.accepted.connect(self.accept)
         self._przyciski.rejected.connect(self.reject)
         uklad.addWidget(self._przyciski)
@@ -979,11 +981,10 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._pole_tabela.setEnabled(pit)
         self._pole_kurs_vat.setEnabled(reczny)
         self._pole_tabela_vat.setEnabled(reczny)
-        # Gdy kurs PIT brakuje albo jest poprawiany, ręczny wpis musi go podać; gdy jest, wystarczy kurs VAT.
-        if self._pit_do_wpisu:
-            gotowe_reczny = bool(self.kurs() and self.tabela())
-        else:
-            gotowe_reczny = bool(self.kurs_vat() and self.tabela_vat())
+        # Brak kursu PIT: ręczny wpis musi go podać. Zapisany PIT można poprawić kursem i tabelą albo samym VAT-em.
+        pit_pelny = bool(self.kurs() and self.tabela())
+        vat_pelny = bool(self.kurs_vat() and self.tabela_vat())
+        gotowe_reczny = pit_pelny if self._pit_brak else (pit_pelny or vat_pelny)
         gotowe = (not self._poprawa and self.z_nbp()) or (reczny and gotowe_reczny)
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
 
