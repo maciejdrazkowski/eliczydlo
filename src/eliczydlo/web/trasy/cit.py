@@ -14,9 +14,8 @@ straty) to osobna strona `/cit/cit8` poniżej.
 from __future__ import annotations
 
 import re
-import sqlite3
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
@@ -34,6 +33,9 @@ from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku, wykonaj_lub_409
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_strony import widok_wyniku
+
+if TYPE_CHECKING:
+    import sqlite3
 
 router = APIRouter()
 EKRAN = Ekran(klucz="cit", sciezka="/cit", pokrywa=("dialogi_cit8",))
