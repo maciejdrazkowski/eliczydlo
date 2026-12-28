@@ -1078,7 +1078,7 @@ def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int, *, do_okresu: str
         # Kwoty mają dwa miejsca po przecinku, więc suma w REAL zapisana z dwoma miejscami jest dokładna.
         "SELECT n.id, n.okres, n.dowod, printf('%.2f', SUM(CAST(k.netto_pln AS REAL))) AS netto_pln, "
         "printf('%.2f', SUM(CAST(k.podatek_pln AS REAL))) AS podatek_pln, n.prawo_do_odliczenia, n.proporcja_odliczenia, "
-        "n.srodek_trwaly, n.udzial_pojazdu, n.wycofane_dnia, n.koryguje_id "
+        "n.podstawa_proporcji, n.srodek_trwaly, n.udzial_pojazdu, n.wycofane_dnia, n.koryguje_id "
         "FROM rejestr_vat_nabycie_towarow n JOIN rejestr_vat_nabycie_towarow k "
         "ON k.id = n.id OR (k.koryguje_id = n.id AND k.wycofane_dnia IS NULL AND (? IS NULL OR k.okres <= ?)) "
         "WHERE n.id = ? GROUP BY n.id",
@@ -1103,10 +1103,14 @@ def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int, *, do_okresu: str
             "Dane środka wpisuje się dla nabycia środka trwałego. To nabycie nie jest oznaczone jako środek trwały.",
             kod="korekty.nie_srodek_trwaly",
         )
-    if wiersz["prawo_do_odliczenia"] != "czesciowe":
+    # Pełne albo brak prawa z proporcją 100 % albo 0 % (art. 90) też ma korektę z proporcji, o ile zapisano źródło.
+    # Bez źródła program nie wie, skąd wzięła się proporcja, więc odmawia jak dotąd.
+    if wiersz["prawo_do_odliczenia"] != "czesciowe" and not (
+        wiersz["prawo_do_odliczenia"] in ("pelne", "brak") and wiersz["podstawa_proporcji"] is not None
+    ):
         raise NieprawidloweDaneError(
-            "Dane środka do korekty z proporcji dotyczą tylko częściowego odliczenia. Przy pełnym albo braku prawa "
-            "korekty z proporcji nie ma.",
+            "Dane środka do korekty z proporcji dotyczą częściowego odliczenia albo proporcji 100 % lub 0 % z art. 90. "
+            "Przy pełnym albo braku prawa bez źródła proporcji korekty z proporcji nie ma.",
             kod="korekty.nabycie_nie_czesciowe",
         )
     return wiersz
@@ -3602,7 +3606,7 @@ def _roznica_nabycia_za_rok(
 ) -> Decimal | None:
     """Różnica odliczenia za rok `rok` dla środka z nabycia, tym samym wzorem co K_45 (`_roznica_roczna`): udział
     pojazdu mnoży proporcję roku, a proporcja wstępna już go zawiera. None, gdy za ten rok nie ma obrotu."""
-    if wiersz["proporcja_odliczenia"] is None:
+    if wiersz["prawo_do_odliczenia"] == "czesciowe" and wiersz["proporcja_odliczenia"] is None:
         raise NieprawidloweDaneError(
             f"Nabycie #{wiersz['id']} z częściowym prawem nie ma zapisanej proporcji, więc korekty z niej nie policzę.",
             kod="korekty.nabycie_brak_proporcji",
@@ -3611,8 +3615,12 @@ def _roznica_nabycia_za_rok(
     if calkowity <= _ZERO:
         return None
     proporcja_roku = rv_korekty.proporcja_art90(z_prawem, calkowity)
+    # Przy `pelne` i `brak` wstępny udział to 1 albo 0 (`_udzial_prawa`), bo proporcja wstępna nie jest zapisana.
     return _roznica_roczna(
-        _dec(wiersz["podatek_pln"]), _dec(wiersz["proporcja_odliczenia"]), udzial, proporcja_roku
+        _dec(wiersz["podatek_pln"]),
+        _udzial_prawa(wiersz["prawo_do_odliczenia"], wiersz["proporcja_odliczenia"]),
+        udzial,
+        proporcja_roku,
     )
 
 
@@ -3697,7 +3705,8 @@ def _nabycia_srodkow(conn: sqlite3.Connection) -> list[int]:
         int(r[0])
         for r in conn.execute(
             "SELECT id FROM rejestr_vat_nabycie_towarow WHERE srodek_trwaly = 1 AND koryguje_id IS NULL "
-            "AND prawo_do_odliczenia = 'czesciowe' AND wycofane_dnia IS NULL ORDER BY id"
+            "AND (prawo_do_odliczenia = 'czesciowe' OR (prawo_do_odliczenia IN ('pelne', 'brak') "
+            "AND podstawa_proporcji IS NOT NULL)) AND wycofane_dnia IS NULL ORDER BY id"
         ).fetchall()
     ]
 
@@ -3723,7 +3732,8 @@ def _korekty_proporcji_srodkow(
             "LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
             "WHERE r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL AND ("
             "(r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8', 'pojazd_86a')) "
-            "OR (p.faktura_zakupu_id IS NOT NULL AND r.prawo_do_odliczenia IN ('czesciowe', 'pelne', 'brak'))) "
+            "OR (p.faktura_zakupu_id IS NOT NULL AND r.prawo_do_odliczenia IN ('czesciowe', 'pelne', 'brak')) "
+            "OR (r.prawo_do_odliczenia IN ('pelne', 'brak') AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8'))) "
             "ORDER BY r.faktura_zakupu_id"
         ).fetchall()
     ]
