@@ -948,6 +948,17 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     return _dopasuj_zakup(conn, -kwota, opis, data_waluty, waluta)
 
 
+#: Pozycje wyciągu, których kwotę rozliczenia rozrachunków zdjęły w całości (suma `rozliczenie_rozrachunku` po
+#: `wyciag_pozycja_id` dochodzi do kwoty pozycji). Jedno miejsce dla listy nierozliczonych i dla `sprawdz_niezajeta`.
+_SQL_ROZLICZONE_W_KSIEGACH = (
+    "SELECT r.wyciag_pozycja_id FROM rozliczenie_rozrachunku AS r "
+    "JOIN wyciag_pozycja AS p ON p.id = r.wyciag_pozycja_id "
+    "WHERE r.wyciag_pozycja_id IS NOT NULL "
+    "GROUP BY r.wyciag_pozycja_id "
+    "HAVING SUM(r.kwota_grosze) >= ROUND(ABS(CAST(p.kwota AS REAL)) * 100)"
+)
+
+
 def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> list[sqlite3.Row]:
     """Surowe wiersze `wyciag_pozycja` bez przypisanej faktury (obie FK
     `NULL`) I bez ręcznego rozstrzygnięcia „brak dopasowania",
@@ -975,6 +986,7 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
         "id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup)",
+        f"id NOT IN ({_SQL_ROZLICZONE_W_KSIEGACH})",
         # Ruch zaliczki zablokowuje pozycję tylko, dopóki jego dekret jest czynny: storno zwalnia wpłatę.
         "id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
         "WHERE d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL)",
@@ -1183,6 +1195,12 @@ def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} jest rozdzielona na faktury. Najpierw cofnij rozdział poleceniem "
             f"`bank cofnij-przypisanie --pozycja {pozycja_id}`, a potem rozstrzygnij pozycję od nowa.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+    if conn.execute(f"SELECT 1 WHERE ? IN ({_SQL_ROZLICZONE_W_KSIEGACH})", (pozycja_id,)).fetchone() is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozrachunki). Najpierw cofnij rozliczenie "
+            "rozrachunku poleceniem `ksiegi rozrachunki cofnij --rozliczenie`, a dopiero potem rozstrzygaj pozycję.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
     if conn.execute(
