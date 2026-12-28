@@ -628,6 +628,24 @@ def test_zgodny_remanent_nie_ostrzega(qtbot, watek_gotowy, monkeypatch):
 # --- rok ekranu z nagłówka programu ------------------------------------
 
 
+def test_ustaw_okres_ustawia_rok_i_miesiac_a_ukryty_ekran_nie_czyta(qtbot, watek_gotowy, monkeypatch):
+    """Miesiąc z nagłówka: rok ekranu i pole miesięcznego remanentu dostają go od razu; odczyt idzie przy wejściu."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRemanenty(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple[object, ...]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran.ustaw_okres("2025-10")
+
+    assert ekran._rok() == 2025
+    assert ekran._pole_miesiac.text() == "2025-10"
+    assert wyslane == []
+
+    ekran.show()
+    assert wyslane
+
+
 def test_rok_ekranu_idzie_z_naglowka_nie_z_zegara(qtbot, watek_gotowy):
     """Nagłówek programu na 2025, a zegar w chwili budowy okna może być inny. Ekran ma pokazać rok z nagłówka
     (`ustaw_rok`), a pole nie może być zmienione ręcznie, bo wtedy ekran pokazałby inny rok niż reszta okna.
