@@ -1949,4 +1949,5 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_ODEPNIJ)
         router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
         router.wyrejestruj(_POL_WPIS_ODRZUCENIA)
+        router.wyrejestruj(_POL_OSTRZEZENIE_RACHUNKU)
 
