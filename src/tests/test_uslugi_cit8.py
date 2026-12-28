@@ -32,6 +32,14 @@ def _odpowiedzi(**zmiany: str) -> dict[str, str]:
     return dane
 
 
+def test_etykiety_blokow_bez_zdarzen_potwierdzaja_brak():
+    # Przy tych trzech blokach "tak" znaczy, że spółka nie ma zdarzenia, a "nie" że są (program odmawia). Etykieta
+    # ma to mówić wprost, tak jak przy pozostałych pytaniach.
+    for pole in ("blok_wolne", "blok_doliczenia", "blok_1994"):
+        assert "nie = są (program odmawia)" in uslugi_cit8.ETYKIETY_ODPOWIEDZI[pole]
+    assert "tak = tak" not in uslugi_cit8.ETYKIETY_ODPOWIEDZI["P_316"]
+
+
 def test_eksport_jdg_odmowa_bez_zapisu():
     # Podmiot płacący PIT nie ma CIT-8; bramka wyłącznie po formie prawnej przed czymkolwiek innym.
     with pytest.raises(KonfiguracjaError) as blad:
