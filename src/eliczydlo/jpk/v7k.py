@@ -646,16 +646,16 @@ def generuj(
     dla plików z deklaracją). Nadpisywanie i transakcja — patrz
     `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
-    # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
-    # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go przed zbieraniem danych.
-    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
-    # Import z art. 33a z danych programu (art. 99 ust. 3a pkt 3).
-    _wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
-    _wymagaj_sprzedazy_roku_w_limicie(conn, okres)
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
         # Odmowa stawek stoi przed plikiem i przed wierszem, więc nie zostaje ani plik, ani wiersz.
         jpk_dane.wymagaj_stawek_krajowych(dane.odmowy_pliku, okres, skutek="Nic nie zapisano")
+        # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
+        # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go po odmowie stawek, jak w podglądzie.
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
+        # Import z art. 33a z danych programu (art. 99 ust. 3a pkt 3).
+        _wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
+        _wymagaj_sprzedazy_roku_w_limicie(conn, okres)
         # Plik za ostatni miesiąc kwartału niesie deklarację z P_39. Plik za miesiąc 1 albo 2 P_39 nie potrzebuje.
         if dane.z_deklaracja:
             dane.kwartal_dane.wymagaj_p_39()
