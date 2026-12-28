@@ -240,6 +240,13 @@ def zastrzezenie_po_wysylce(wynik: object) -> str | None:
     return "\n\n".join(czesci) or None
 
 
+def tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
+    """Okno, strona i CLI po wystawieniu faktury mówią to samo. Status `wyslana` to tryb online bez numeru
+    jeszcze: sesja przyjęta, numer w drodze. Nie wolno wtedy pisać o trybie offline, bo użytkownik wystawiłby fakturę drugi raz."""
+    brak = "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" if status == "wyslana" else "(brak — tryb offline)"
+    return f"Wystawiono fakturę {numer} — status: {status}.\nNumer KSeF: {nr_ksef or brak}"
+
+
 def nie_dokonczono_po_wysylce(
     conn: sqlite3.Connection,
     *,

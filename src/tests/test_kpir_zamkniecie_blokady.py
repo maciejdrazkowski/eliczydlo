@@ -593,6 +593,13 @@ def test_otwarcie_miesiaca_ze_zlozonym_jpk_v7m_ostrzega_o_korekcie(cfg, conn, ko
     za lipiec, bez odpisu i bez korekty, więc otwarcie nie zmienia kwot, a zmienia tylko zdanie w `ostrzezenia`."""
     _wpis_w_ksiedze(conn)
     uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, MIESIAC, kontekst=kontekst)
+    # `proba_wysylki_jpk.okres` wskazuje deklarację JPK_V7M (klucz obcy), więc deklaracja za miesiąc musi istnieć przed próbą.
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'x.xml', '0', '0', '0', '0', '0', '0')",
+        (MIESIAC,),
+    )
     conn.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, wynik, numer_referencyjny) "
         "VALUES (?, 'prod', 'token_eus', 'przetworzone', 'NR-V7M-2026-07')",

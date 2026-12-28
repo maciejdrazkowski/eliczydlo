@@ -505,6 +505,7 @@ def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_i_nie_rusza_kosztu(
         faktura,
         kontekst=_kontekst(ustawienia),
         miesiac=f"{ROK}-08",
+        kolumna_kosztu="15",
         srodek_trwaly=True,
     )
     koszt_przed = wiersz(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_id = ?", (faktura,))
@@ -545,6 +546,7 @@ def test_strona_podaje_zakup_do_wyboru_i_znika_po_przyjeciu_z_ta_faktura(klient,
         faktura,
         kontekst=_kontekst(ustawienia),
         miesiac=f"{ROK}-08",
+        kolumna_kosztu="15",
         srodek_trwaly=True,
     )
     zaloguj(klient, zegar)
@@ -1220,6 +1222,7 @@ def test_odmowa_nie_srodka_zwalnia_token_i_poprawiony_zakup_sie_zapisuje(klient,
         faktura,
         kontekst=_kontekst(ustawienia),
         miesiac=f"{ROK}-08",
+        kolumna_kosztu="15",
         srodek_trwaly=True,
     )
     csrf = zaloguj(klient, zegar)

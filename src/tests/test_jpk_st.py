@@ -39,8 +39,9 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import REPO_ROOT, kontekst_testowy
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_ST(1)_v1-2.xsd"
@@ -882,12 +883,13 @@ def test_jpk_st_nie_zada_raty_zbytego_skladnika_z_luki_po_otwarciu_miesiaca(conn
 def test_luka_przy_zbyciu_bez_kosztu_daje_odpis_do_zaksiegowania(conn, cfg):
     """Zbycie bez kosztu (cele osobiste) nie zapisuje wartości
     niezamortyzowanej w KPiR, więc rata do miesiąca zbycia wolno zaksięgować po otwarciu miesiąca. Ręcznie: laptop
-    4 800 zł, stawka 50 %, rata 4 800 × 0,50 / 12 = 200 zł. Wrzesień 2026 zamknięty bez odpisu, zbycie 20.10.2026
-    na cele osobiste (koszt 0, bez wpisu zbycia w KPiR). Po otwarciu września odpis 200,00 zł przechodzi, a
+    8 000 zł, stawka 30 % (najwyższa z Wykazu dla KŚT 487), rata 8 000 × 0,30 / 12 = 200 zł. Wrzesień 2026 zamknięty
+    bez odpisu, zbycie 20.10.2026 na cele osobiste (koszt 0, bez wpisu zbycia w KPiR). Po otwarciu września odpis
+    200,00 zł przechodzi, a
     `odpis_po_zbyciu_w_koszcie` jest fałszem, bo zbycie nie zaksięgowało kosztu. Bez poprawki zbycie z kosztem 0
     blokowałoby ten odpis."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
-    srodek_id = _przyjmij_laptop(conn, wartosc_poczatkowa=Decimal("4800.00"), stawka_amortyzacji_roczna=Decimal("0.50"))
+    srodek_id = _przyjmij_laptop(conn, wartosc_poczatkowa=Decimal("8000.00"), stawka_amortyzacji_roczna=Decimal("0.30"))
     conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
     conn.commit()
     srodki_trwale.zbadz_skladnik(
@@ -909,11 +911,11 @@ def test_luka_przy_zbyciu_bez_kosztu_daje_odpis_do_zaksiegowania(conn, cfg):
 
 def test_jpk_st_ostrzega_o_racie_w_koszcie_zbycia_trzecim_powodem(conn, cfg):
     """Ostrzeżenie ma trzy powody, a trzeci to „rata jest już w koszcie zbycia”. Ręcznie:
-    laptop 4 800 zł, stawka 50 %, rata 200 zł. Wrzesień zamknięty bez odpisu, zbycie 20.10.2026 odpłatne (przychód 0,
-    koszt = wartość niezamortyzowana w KPiR), więc rata za wrzesień leży w koszcie zbycia i nie da się jej wpisać.
+    laptop 8 000 zł, stawka 30 %, rata 8 000 × 0,30 / 12 = 200 zł. Wrzesień zamknięty bez odpisu, zbycie 20.10.2026
+    odpłatne (przychód 0, koszt = wartość niezamortyzowana w KPiR), więc rata za wrzesień leży w koszcie zbycia i nie da się jej wpisać.
     W ostrzeżeniu ma być trzeci powód i wrześniowa rata nie może wejść do pliku."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
-    srodek_id = _przyjmij_laptop(conn, wartosc_poczatkowa=Decimal("4800.00"), stawka_amortyzacji_roczna=Decimal("0.50"))
+    srodek_id = _przyjmij_laptop(conn, wartosc_poczatkowa=Decimal("8000.00"), stawka_amortyzacji_roczna=Decimal("0.30"))
     conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
     conn.commit()
     srodki_trwale.zbadz_skladnik(
@@ -926,3 +928,33 @@ def test_jpk_st_ostrzega_o_racie_w_koszcie_zbycia_trzecim_powodem(conn, cfg):
     assert len(wynik.ostrzezenia) == 1
     assert "rata jest już w koszcie zbycia" in wynik.ostrzezenia[0]
     assert "2026-09" in wynik.ostrzezenia[0]
+
+
+def test_ponowna_generacja_st_zachowuje_poprzedni_plik(conn, cfg):
+    """Druga generacja JPK_ST za ten sam rok nadpisuje `JPK_ST_2026.xml` nową treścią, a bajty
+    pierwszej zostają w `JPK_ST_2026-poprzedni-1.xml`. Treść różni się przez `data_wytworzenia`
+    w nagłówku XML."""
+    oznacz_podmiot(conn)
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
+    pierwsza = uslugi_jpk.generuj_st(
+        cfg,
+        conn,
+        2026,
+        kontekst=kontekst_testowy("pierwsza generacja"),
+        data_wytworzenia=_ZNACZNIK,
+    )
+    bajty_pierwszej = pierwsza.sciezka_xml.read_bytes()
+    katalog = pierwsza.sciezka_xml.parent
+
+    druga = uslugi_jpk.generuj_st(
+        cfg,
+        conn,
+        2026,
+        kontekst=kontekst_testowy("druga generacja"),
+        data_wytworzenia=datetime(2027, 4, 21, 8, 0, 0),
+    )
+
+    assert druga.sciezka_xml == pierwsza.sciezka_xml
+    assert druga.sciezka_xml.read_bytes() != bajty_pierwszej
+    assert (katalog / "JPK_ST_2026-poprzedni-1.xml").read_bytes() == bajty_pierwszej
