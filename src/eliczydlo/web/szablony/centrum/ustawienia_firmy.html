@@ -9,7 +9,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-rejestrowe"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#budynek"/></svg>Dane rejestrowe firmy</h2></div>
   {{ komunikat("uwaga", "Zapis zmienia config.toml firmy i zostaje odnotowany w dzienniku zdarzeń. Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji. NIP zmienia się tylko ręcznie w config.toml.") }}
   {% call formularz("/centrum/ustawienia-firmy/zapisz", "wynik-ustawienia-firmy", token_zapisu, "Zapisz zmiany") %}
-    <input type="hidden" name="skrot_configu" value="{{ skrot_configu }}">
+    <input type="hidden" id="skrot_configu" name="skrot_configu" value="{{ skrot_configu }}">
     <p class="pole"><label for="firma_nip">NIP</label>
     <input type="text" id="firma_nip" value="{{ nip }}" readonly></p>
     {% for nazwa, etykieta, wartosc in pola %}

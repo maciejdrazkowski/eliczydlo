@@ -16,9 +16,11 @@ sekrety zostają do ręcznej edycji, a pola firmy zapisuje sam program."""
 from __future__ import annotations
 
 import sqlite3
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from eliczydlo.bledy import UstawieniaError
 from eliczydlo.core import config_zapis, dziennik, zegar
@@ -49,10 +51,7 @@ _SRODOWISKA_KSEF = ("test", "prod")
 
 @dataclass(frozen=True)
 class DaneFirmy:
-    """Dane rejestrowe firmy z `config.toml`, sformatowane w jednym
-    miejscu („Brakujące funkcje warstwy usług": „żeby
-    ekran nie sięgał do `dane_surowe[...]` po kluczach — dziś robią to
-    trzy miejsca w kodzie, każde osobno").
+    """Dane rejestrowe firmy z `config.toml`, sformatowane w jednym miejscu.
 
     Pole puste w `config.toml` wraca jako `""`, NIGDY jako wartość
     zastępcza — ekran ma z tego złożyć „Nie ustawiono w config.toml".
@@ -90,24 +89,22 @@ def klucz_emaila(cfg: Konfiguracja) -> str:
     return "podatnik.email" if cfg.forma_prawna == "jdg" else "spolka.email"
 
 
-def _email_kontaktowy(cfg: Konfiguracja, firma: dict[str, str]) -> object:
-    """E-mail z sekcji zależnej od formy (odczyt, bez odmowy): brak formy albo formy spoza mapy to pusty napis."""
+def _email_kontaktowy(firma: dict[str, Any], dane: dict[str, Any]) -> object:
+    """E-mail z sekcji zależnej od formy. Brak formy albo formy spoza mapy to pusty napis."""
     sekcja = _SEKCJA_EMAILA.get(firma.get("forma_prawna", ""))
-    return "" if sekcja is None else cfg.dane_surowe.get(sekcja, {}).get("email", "")
+    return "" if sekcja is None else dane.get(sekcja, {}).get("email", "")
 
 
 def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
-    """Odczyt `config.toml` i jego skrótu — nie potrzebuje `conn` ani
-    `kontekst`, bo nic nie mutuje i nic nie czyta z bazy. Czyta z
-    `dane_surowe` wprost (nie przez właściwości `Konfiguracja`, które dla
-    pól obowiązkowych w innych miejscach programu — np.
-    `kod_urzedu_skarbowego`, `podatnik_email` — CELOWO rzucają
-    `KonfiguracjaError` na pustej wartości: to zachowanie jest właściwe
-    tam, gdzie brak ma zablokować konkretną operację, a niewłaściwe tu,
-    gdzie ekran ma pokazać pole jako puste, nie wywrócić się)."""
-    firma = cfg.dane_surowe.get("firma", {})
-    dzialalnosc = cfg.dane_surowe.get("dzialalnosc", {})
-    jpk = cfg.dane_surowe.get("jpk", {})
+    """Dane firmy z `config.toml`. Wartości i skrót pochodzą z JEDNEGO odczytu pliku, więc formularz
+    pokazuje to, co jest w pliku, a zapis z tym skrótem odmawia, gdy plik zmienił się potem.
+
+    Pole puste albo nieobecne wraca jako pusty tekst, nigdy jako wartość zastępcza. Funkcja czyta
+    plik, nie bazę. Kod PKD (Skrzynka, potwierdzenie) bierze `zdarzenia_podmiotu.kod_pkd`."""
+    dane, skrot = config_zapis.wczytaj_z_skrotem(cfg.plik_config)
+    firma = dane.get("firma", {})
+    dzialalnosc = dane.get("dzialalnosc", {})
+    jpk = dane.get("jpk", {})
 
     # `Konfiguracja.data_rozpoczecia` przyjmuje też napis RRRR-MM-DD (np. w cudzysłowie w TOML); ekran ma przyjąć tę samą
     # wartość, a nie pokazywać pustego pola. Niepoprawna wartość nadal daje pusty tekst, bo to odczyt, nie odmowa.
@@ -117,26 +114,19 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
             data_rozpoczecia = date.fromisoformat(data_rozpoczecia.strip())
         except ValueError:
             data_rozpoczecia = None
-    data_rozpoczecia_tekst = (
-        data_rozpoczecia.isoformat() if isinstance(data_rozpoczecia, date) else ""
-    )
+    data_rozpoczecia_tekst = data_rozpoczecia.isoformat() if isinstance(data_rozpoczecia, date) else ""
 
     return DaneFirmy(
         nazwa=_tekst(firma.get("nazwa", "")),
         nip=_tekst(firma.get("nip", "")),
         regon=_tekst(firma.get("regon", "")),
         adres=_tekst(firma.get("adres", "")),
-        #: klucz nieobecny w `config.toml` to NIEWIEDZA, nie
-        # "niezarejestrowany" — te dwa fakty są różne (jeden mówi "nie
-        # wiem", drugi mówi "wiem, że nie"), a wartość zastępcza tu
-        # przez rok cicho zamieniała pierwsze w drugie, wbrew
-        # docstringowi tej funkcji ("NIGDY jako wartość zastępcza").
         status_vat=_tekst(dzialalnosc.get("status_vat", "")),
         kod_urzedu_skarbowego=_tekst(jpk.get("kod_urzedu_skarbowego", "")),
-        email=_tekst(_email_kontaktowy(cfg, firma)),
+        email=_tekst(_email_kontaktowy(firma, dane)),
         data_rozpoczecia_tekst=data_rozpoczecia_tekst,
         pkd=_tekst(firma.get("pkd", "")),
-        skrot_configu=config_zapis.skrot_configu(cfg.plik_config),
+        skrot_configu=skrot,
     )
 
 
@@ -240,13 +230,14 @@ def zapisz_pola_configu(
 ) -> str:
     """Zapisuje pola z białej listy do `config.toml` tego procesu i zwraca skrót nowej treści.
 
-    Wołać w bloku transakcji, jako ostatnią czynność: po zapisie pliku nie ma już czego wycofać w bazie.
-    Gdy transakcja się nie uda, stara treść wraca, ale tylko wtedy, gdy plik nadal ma skrót nowej treści
-    (nikt go w międzyczasie nie zmienił)."""
+    Wołać w bloku transakcji, jako ostatnią czynność. Gdy transakcja się nie uda, stara treść wraca
+    z prawami oryginału, ale tylko wtedy, gdy plik nadal ma skrót nowej treści: zmiana zrobiona
+    w międzyczasie przez kogoś innego zostaje."""
     tx.wymagaj_aktywnej(conn, "zapisz_pola_configu")
-    plik = cfg.plik_config
+    plik = cfg.plik_config.resolve()
     try:
         stare_bajty = plik.read_bytes()
+        tryb = stat.S_IMODE(plik.stat().st_mode)
     except OSError as blad:
         raise UstawieniaError(
             f"Nie da się odczytać {plik}: {blad.strerror or blad}.", kod="ustawienia.plik_config"
@@ -255,7 +246,7 @@ def zapisz_pola_configu(
 
     def przywroc_stara_tresc(_blad: BaseException) -> None:
         if config_zapis.skrot_configu(plik) == nowy_skrot:
-            zapisz_atomowo(plik, stare_bajty)
+            zapisz_atomowo(plik, stare_bajty, tryb=tryb)
 
     tx.po_wycofaniu(conn, przywroc_stara_tresc)
     return nowy_skrot
@@ -271,7 +262,7 @@ def zapisz_dane_firmy(
     oczekiwany_skrot: str,
 ) -> WynikZapisu:
     """`Zapisz zmiany`. Odmawia, gdy `obowiazuje_od_tekst` wypada w
-    przyszłości albo w zamkniętym miesiącu (stan 8 ekranu: odmowa z podaniem
+    przyszłości albo w zamkniętym miesiącu (odmowa z podaniem
     miesiąca, nie przemilczenie) oraz gdy kod urzędu skarbowego ma być
     zmieniony na kod spoza wykazu (patrz `_sprawdz_kody_urzedow`). Zapisuje
     pola `config.toml` i wpis w dzienniku zdarzeń w jednej transakcji. Każda

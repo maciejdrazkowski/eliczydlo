@@ -139,13 +139,14 @@ def zapisz(
             obowiazuje_od_tekst=data,
             oczekiwany_skrot=skrot_configu,
         )
-        return Wynik((f"Zapisano: {', '.join(nazwy)}.",))
+        return Wynik((f"Zapisano: {', '.join(nazwy)}.",), skrot=wynik.nowy_skrot)
 
     return uruchom(
         request,
         EKRAN,
         operacja="ustawienia_firmy_zapisz",
         tytul="Zmiana danych firmy",
+        pole_skrotu="skrot_configu",
         odmowa_zwalnia_token=True,
         skrot_danych=True,
         token=token_operacji,
