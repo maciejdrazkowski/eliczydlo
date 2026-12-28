@@ -686,6 +686,7 @@ class OknoGlowne(QMainWindow):
         self._tekst_bledu = ""
         self._tekst_srodowiska = ""
         self._chwila_pulpitu: datetime | None = None
+        self._stan_kopii: StanKopii | None = None
         self._naglowek = NaglowekProgramu(
             self._nazwa_firmy,
             # Lista podmiotów pochodzi z rejestru (`uslugi.rejestr_podmiotow`)
@@ -1737,8 +1738,9 @@ class OknoGlowne(QMainWindow):
         self._pas_stanu.przycisk_odswiez.click()
 
     def _pokaz_stan_kopii(self, stan: StanKopii) -> None:
-        """Wiek kopii z serwera w pasie stanu."""
+        """Wiek kopii z serwera w pasie stanu. Przyczyna i stan pobierania idą do przycisku i podpowiedzi."""
         _, self._tekst_kopii = napis_pigulki(stan, datetime.now(UTC))
+        self._stan_kopii = stan
         self._odswiez_pas_stanu()
 
     def _odswiez_pas_stanu(self) -> None:
@@ -1748,6 +1750,9 @@ class OknoGlowne(QMainWindow):
             self._pas_stanu.ustaw(self._tekst_bledu, "blad")
             return
         czesci = [czesc for czesc in (self._tekst_kopii, self._tekst_srodowiska) if czesc]
+        if self._stan_kopii is not None:
+            self._pas_stanu.ustaw_kopie(self._stan_kopii, "  ·  ".join(czesci))
+            return
         self._pas_stanu.ustaw("  ·  ".join(czesci), "uwaga")
 
     def _srodowisko_zmienione(self, srodowisko: str) -> None:
