@@ -38,7 +38,7 @@ Napęd i emisję CO2 wpisujesz w karcie środka (okno: „Dane samochodu…”) 
 poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...`.
 Odpisy zaksięgowane przed takim wpisem albo po jego zmianie poprawia się poleceniem
 `ksiegi amortyzacja limit-samochodu --srodek ID`: bez `--zatwierdz` pokazuje podgląd, a z kodem z podglądu zapisuje wszystkie
-poprawki naraz. Okres z innym tytułem na dekrecie odpisu i okres zamknięty program zostawia człowiekowi.
+poprawki naraz. Okres z innym tytułem na dekrecie odpisu i odpis za rok ze złożonym CIT-8 program zostawia człowiekowi.
 Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
 nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
 
@@ -83,7 +83,7 @@ kwota kosztowa poza zakresem albo zerowa (`cit.zly_dlug_koszt_zakres`); kwota ko
 podana dla należności albo etapu rozliczenia (`cit.zly_dlug_koszt_nie_dotyczy`); warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
 jeszcze nie minął (`cit.zly_dlug_przed_90`); od wystawienia minęły 2 lata
 licząc od końca roku (`cit.zly_dlug_2_lata`, ust. 10 pkt 2); rozrachunek już
-zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; okres zamknięty
+zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; za rok ze złożonym CIT-8
 (`cit.zly_dlug_okres_zamkniety`), bo korekta wchodzi do zeznania za ten rok.
 
 Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
