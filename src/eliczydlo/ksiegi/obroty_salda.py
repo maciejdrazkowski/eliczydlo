@@ -68,7 +68,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
@@ -238,12 +238,13 @@ def zestawienie(
     """
     koniec = okres.data_do if na_dzien is None else na_dzien
     if koniec < okres.data_od or koniec > okres.data_do:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Dzień {koniec.isoformat()} leży poza okresem obrotowym "
             f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
             f"{okres.data_do.isoformat()}). Zestawienie obrotów i sald "
             "liczone jest zawsze wewnątrz jednego okresu — okres jest tym, "
-            "co rozdziela bilans otwarcia od obrotów."
+            "co rozdziela bilans otwarcia od obrotów.",
+            kod="ksiegi.data_poza_okresem",
         )
 
     od_sprawozdawczy = max(date(koniec.year, koniec.month, 1), okres.data_od)

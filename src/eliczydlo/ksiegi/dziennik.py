@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model, osoba, plan_kont
@@ -246,14 +246,16 @@ def utworz_dekret_roboczy(
     początkowi okresu).
     """
     if not opis.strip():
-        raise ValueError(
+        raise NieprawidloweDaneError(
             "Dekret musi mieć opis. Zapis w księgach bez opisu jest kwotą bez "
-            "odpowiedzi na pytanie, czego dotyczyła."
+            "odpowiedzi na pytanie, czego dotyczyła.",
+            kod="ksiegi.dekret_bez_opisu",
         )
     if data_zaksiegowania < data_operacji:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Data zaksięgowania ({data_zaksiegowania.isoformat()}) jest "
-            f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
+            f"wcześniejsza niż data operacji ({data_operacji.isoformat()}).",
+            kod="ksiegi.daty_dekretu",
         )
     _wymagaj_dowod(typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow)
     numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu, typ_dowodu)

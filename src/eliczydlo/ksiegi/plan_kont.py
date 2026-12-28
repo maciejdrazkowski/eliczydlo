@@ -217,19 +217,24 @@ def dodaj_konto(
     """
     pelny, nadrzedny = _rozbierz_numer(numer)
     if rodzaj not in _RODZAJE:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Rodzaj konta „{rodzaj}” nie jest jednym z: "
             + ", ".join(sorted(_RODZAJE))
-            + "."
+            + ".",
+            kod="ksiegi.rodzaj_konta",
         )
     if typ_salda not in _TYPY_SALDA:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Typ salda „{typ_salda}” nie jest jednym z: "
             + ", ".join(sorted(_TYPY_SALDA))
-            + "."
+            + ".",
+            kod="ksiegi.typ_salda",
         )
     if not nazwa.strip():
-        raise ValueError(f"Konto „{pelny}” musi mieć nazwę — pusta nie opisuje niczego.")
+        raise NieprawidloweDaneError(
+            f"Konto „{pelny}” musi mieć nazwę — pusta nie opisuje niczego.",
+            kod="ksiegi.nazwa_konta",
+        )
 
     with transakcja(conn):
         if nadrzedny is not None and konto(conn, nadrzedny) is None:
@@ -284,10 +289,11 @@ def zamknij_konto(
         if istniejace is None:
             raise KsiegiError(f"W planie kont nie ma konta „{numer}”.", kod="ksiegi.konto_nieznane")
         if obowiazuje_do < istniejace.obowiazuje_od:
-            raise ValueError(
+            raise NieprawidloweDaneError(
                 f"Konto „{numer}” miałoby zostać zamknięte "
                 f"({obowiazuje_do.isoformat()}) przed dniem, od którego "
-                f"obowiązuje ({istniejace.obowiazuje_od.isoformat()})."
+                f"obowiazuje ({istniejace.obowiazuje_od.isoformat()}).",
+                kod="ksiegi.daty_konta",
             )
         conn.execute(
             "UPDATE konto SET obowiazuje_do = ? WHERE numer = ?",
