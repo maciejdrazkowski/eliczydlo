@@ -409,7 +409,7 @@ def zbuduj_raport(
     conn.row_factory = sqlite3.Row
 
     faktury = conn.execute(
-        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia, koryguje_fakture_id "
+        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia, koryguje_fakture_id, termin_platnosci "
         "FROM faktura_sprzedazy "
         "WHERE status IN ('przyjeta', 'wyslana', 'offline') AND data_wystawienia <= ? "
         "ORDER BY data_wystawienia, numer",
@@ -431,7 +431,11 @@ def zbuduj_raport(
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
         try:
-            termin = faktury_odtworz.termin_platnosci_z_xml(conn, f["id"])
+            # Termin z kolumny zapisanej przy wystawieniu; XML tylko dla faktur bez niej (starsze, bez terminu).
+            if f["termin_platnosci"] is not None:
+                termin = date.fromisoformat(f["termin_platnosci"])
+            else:
+                termin = faktury_odtworz.termin_platnosci_z_xml(conn, f["id"])
             powod_bez_terminu = None
         except (ValueError, OSError) as blad:
             # Odmowa czytania terminu (brak pliku, pusta ścieżka, zły XML)
