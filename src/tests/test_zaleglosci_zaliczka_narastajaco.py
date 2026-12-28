@@ -847,6 +847,11 @@ def _ewidencja_cit_stub(monkeypatch, *, podatek: str) -> None:
     monkeypatch.setattr(uslugi_cit, "ewidencja_roczna", ewidencja)
 
 
+def _odsetki_pozycji(pozycja: uslugi_zaleglosci.Zaleglosc, dzisiaj: date) -> Decimal:
+    # Odsetki pozycji tak, jak dopisuje je `zaleglosci`. Pozycja odsetek ma `brakuje` 0, więc kwotę niesie `odsetki`.
+    return uslugi_zaleglosci._z_odsetkami(pozycja, dzisiaj).odsetki or Decimal("0")
+
+
 def test_zaliczki_cit_po_cit8_niosa_odsetki_a_doplata_jest_osobna_pozycja(tmp_path, conn, monkeypatch):
     # Te same zaliczki co wyżej, bez wpłat, dziś 10.05.2027. Podatek z CIT-8 100 000 zł, zaliczki nie wpłacone, więc
     # dopłata to 100 000 zł z terminem 31.03.2027 i osobną pozycją „Dopłata CIT-8”. Po odnotowaniu CIT-8 15.04.2027
@@ -1135,17 +1140,22 @@ def test_odsetki_zaliczek_bez_cit8_do_konca_terminu_roku_obrotowego_nie_do_konca
 
 def test_cit8_zlozony_po_terminie_nie_przesuwa_odsetek_poza_termin_zeznania(tmp_path, conn, monkeypatch):
     # Ten sam okres 01.07.2025-30.06.2026, CIT-8 z okresem '2025' złożony 10.08.2026, dziś 15.10.2026. Złożenie jest
-    # przed terminem 30.09.2026 (czwartek), więc odsetki kończą się w dniu złożenia: 10.08.2026. Bez poprawki złożenia
-    # nie widać, bo szuka się go po roku końca okresu, a odsetki wychodzą None.
+    # przed terminem 30.09.2026 (środa), więc odsetki kończą się w dniu złożenia: 10.08.2026. Podatek z CIT-8 100 000 zł,
+    # bez wpłat, więc dopłata 100 000 zł z terminem 30.09.2026 jest drugą pozycją. Bez poprawki złożenia nie widać, bo
+    # szuka się go po roku końca okresu, a odsetki wychodzą None.
     _spolka_zaliczki_cit_okres(
         monkeypatch, data_od=date(2025, 7, 1), data_do=date(2026, 6, 30), miesiace=_MIESIACE_2025_2026
     )
+    _ewidencja_cit_stub(monkeypatch, podatek="100000.00")
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2026-08-10", okres="2025")
 
     pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 10, 15))
 
-    (pozycja,) = pozycje
-    assert pozycja.odsetki_do == date(2026, 8, 10)
+    odsetki = next(z for z in pozycje if z.czego_brak == "odsetki")
+    assert odsetki.odsetki_do == date(2026, 8, 10)
+    assert odsetki.brakuje == Decimal("0")
+    doplata = next(z for z in pozycje if z.obowiazek == "Dopłata CIT-8")
+    assert (doplata.okres, doplata.termin, doplata.brakuje) == ("2026-06", date(2026, 9, 30), Decimal("100000.00"))
 
 
 def test_daty_zlozen_okresow_parują_złożenia_z_okresami_tego_samego_roku(conn, monkeypatch):
@@ -1192,7 +1202,7 @@ def test_wplata_zaliczki_po_odsetki_do_zdejmuje_dopłatę_i_odsetki_do_grosza(tm
     doplata_po = next(z for z in po if z.obowiazek == "Dopłata CIT-8")
 
     spadek_dopłaty = doplata_przed.brakuje - doplata_po.brakuje
-    spadek_odsetek = (odsetki_przed.brakuje or Decimal("0")) - (odsetki_po.brakuje or Decimal("0"))
+    spadek_odsetek = _odsetki_pozycji(odsetki_przed, dzisiaj) - _odsetki_pozycji(odsetki_po, dzisiaj)
     assert spadek_dopłaty + spadek_odsetek == Decimal("10000.00")
 
 
@@ -1221,4 +1231,32 @@ def test_wplata_odsetek_zaliczek_cit_zmniejsza_tylko_pozycje_odsetek(tmp_path, c
     odsetki_po = next(z for z in po if z.czego_brak == "odsetki")
 
     assert doplata_po.brakuje == doplata_przed.brakuje
-    assert (odsetki_przed.brakuje or Decimal("0")) - (odsetki_po.brakuje or Decimal("0")) == Decimal("2000.00")
+    assert _odsetki_pozycji(odsetki_przed, dzisiaj) - _odsetki_pozycji(odsetki_po, dzisiaj) == Decimal("2000.00")
+
+
+def test_wplata_zaliczki_po_odsetki_do_pokrywajaca_zaliczki_zostawia_pozycje_odsetek(tmp_path, conn, monkeypatch):
+    # Te same dane co w teście wpłaty po odsetkach, ale wpłata zaliczki 60 000 zł z 05.05.2027 pokrywa całą zaległość
+    # zaliczek (60 000 zł) i część odsetek. Pozycja odsetek i tak zostaje, bo na 31.03.2027 zaliczki były niezapłacone.
+    # Wpłata dzieli się na odsetki (`na_odsetki`) i zaległość (art. 55 § 2 OP): odsetki pozycji spadają o `na_odsetki`,
+    # a dopłata wynosi 100 000 zł minus to, co weszło w zaliczki, czyli 60 000 zł minus `na_odsetki`.
+    _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
+    _ewidencja_cit_stub(monkeypatch, podatek="100000.00")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-04-15", okres="2026")
+    cfg = _cfg_spolki(tmp_path)
+    dzisiaj = date(2027, 5, 10)
+
+    przed, _ = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
+    naliczone = _odsetki_pozycji(next(z for z in przed if z.czego_brak == "odsetki"), dzisiaj)
+
+    conn.execute(
+        "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota) VALUES ('zaliczka_cit', '2027-05-05', '2026-12', '60000.00')"
+    )
+    conn.commit()
+
+    po, _ = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
+    odsetki_po = next(z for z in po if z.czego_brak == "odsetki")
+    doplata_po = next(z for z in po if z.obowiazek == "Dopłata CIT-8")
+
+    na_odsetki = naliczone - _odsetki_pozycji(odsetki_po, dzisiaj)
+    assert na_odsetki > 0
+    assert doplata_po.brakuje == Decimal("100000.00") - (Decimal("60000.00") - na_odsetki)
