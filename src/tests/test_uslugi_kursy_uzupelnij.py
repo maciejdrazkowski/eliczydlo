@@ -125,17 +125,13 @@ def test_zle_tryby_i_dane_to_odmowa(conn, argumenty, kod):
     assert blad.value.kod == kod
 
 
-def test_faktura_w_zlotych_i_z_kursem_nie_przyjmuje_uzupelnienia(conn):
+def test_faktura_w_zlotych_nie_przyjmuje_uzupelnienia(conn):
     pln = _faktura_zakupu(conn, nr="PLN-1", waluta="PLN", netto="100.00")
-    z_kursem = _faktura_zakupu(conn, nr="EUR-5", waluta="EUR", netto="100.00", kurs_nbp="4,31", tabela_nbp="T")
 
     with pytest.raises(NieprawidloweDaneError) as blad_pln:
         uslugi_kursy.uzupelnij_kurs_zakupu(None, conn, pln, kontekst=_kontekst(), kurs=Decimal("1"), tabela="T")
-    with pytest.raises(NieprawidloweDaneError) as blad_kurs:
-        uslugi_kursy.uzupelnij_kurs_zakupu(None, conn, z_kursem, kontekst=_kontekst(), kurs=Decimal("4.5"), tabela="T")
 
     assert blad_pln.value.kod == "kurs.faktura_pln"
-    assert blad_kurs.value.kod == "kurs.juz_jest"
 
 
 def test_skrzynka_pokazuje_fakture_bez_kursu_do_chwili_uzupelnienia(conn):
@@ -254,3 +250,111 @@ def test_reczny_kurs_vat_bez_potrzeby_jest_odmowa_bez_zapisu(conn):
     assert blad.value.kod == "kurs.vat_niepotrzebny"
     wiersz = conn.execute("SELECT kurs_nbp, kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
     assert tuple(wiersz) == (None, None)
+
+
+def test_reczny_wpis_poprawia_zapisany_kurs_niezaksiegowanej_faktury(conn):
+    """Faktura 1000,00 EUR netto, niezaksięgowana. Pierwszy wpis kursu 43,1 daje 1000,00 × 43,1 = 43100,00 zł.
+    Poprawka kursem 4,31 daje 1000,00 × 4,31 = 4310,00 zł i zastępuje poprzednią kwotę. Dziennik niesie poprzedni
+    kurs i netto w `dane_przed`, żeby poprawka była śladem, a nie cichą zmianą."""
+    fid = _faktura_zakupu(conn, nr="EUR-P1", waluta="EUR", netto="1000.00", data_wystawienia="2026-09-08")
+    uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("43.1"), tabela="173/A/NBP/2026"
+    )
+
+    wynik = uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="174/A/NBP/2026"
+    )
+
+    assert wynik.zrodlo == "reczny"
+    assert wynik.netto_pln == Decimal("4310.00")
+    wiersz = conn.execute("SELECT kurs_nbp, tabela_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,31", "174/A/NBP/2026", "4310.00")
+    wpis = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_kurs_uzupelniony' "
+        "AND encja_id = ? ORDER BY id DESC LIMIT 1",
+        (fid,),
+    ).fetchone()
+    assert json.loads(wpis[0])["kurs_nbp"] == "43,1"
+    assert json.loads(wpis[0])["netto_pln"] == "43100.00"
+
+
+def test_poprawka_kursu_odmawia_po_zaksiegowaniu_i_nic_nie_zmienia(conn):
+    """Po zaksięgowaniu faktury kurs nie wraca do poprawki: 1000,00 × 4,31 = 4310,00 zł zostaje w bazie."""
+    fid = _faktura_zakupu(conn, nr="EUR-P2", waluta="EUR", netto="1000.00", data_wystawienia="2026-09-08")
+    uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="173/A/NBP/2026"
+    )
+    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?", (fid,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(
+            None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.5"), tabela="174/A/NBP/2026"
+        )
+
+    assert blad.value.kod == "kurs.juz_jest"
+    wiersz = conn.execute("SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,31", "4310.00")
+
+
+def test_poprawka_kursu_odmawia_po_wierszu_rejestru_vat(conn):
+    """Zakup ma już wiersz rejestru VAT, więc zmiana kursu zmieniłaby rozliczony VAT. Kurs PIT 4,31 × 1000,00 = 4310,00 zł zostaje."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-P3", waluta="EUR", netto="1000.00", data_wystawienia="2026-09-08",
+        kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026", netto_pln="4310.00",
+    )
+    rv_model.zasilanie_zakup(conn, fid)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(
+            None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.5"), tabela="174/A/NBP/2026"
+        )
+
+    assert blad.value.kod == "kurs.juz_jest"
+    wiersz = conn.execute("SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,31", "4310.00")
+
+
+def test_reczny_kurs_vat_poprawia_zapisany_kurs_vat(conn):
+    """Wykonanie 7.09.2026 i wystawienie 8.09.2026: dzień tabeli VAT to 4.09, dzień tabeli PIT to 7.09. Wpis VAT 4,30
+    i poprawka 4,25 zastępują kurs VAT; kurs PIT 4,31 i netto 100,00 × 4,31 = 431,00 zł zostają."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-VAT-P", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07"
+    )
+    uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="173/A/NBP/2026",
+        kurs_vat_reczny=Decimal("4.30"), tabela_vat_reczna="173/B/NBP/2026",
+    )
+
+    wynik = uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs_vat_reczny=Decimal("4.25"), tabela_vat_reczna="172/B/NBP/2026"
+    )
+
+    assert wynik.kurs_vat == Decimal("4.25")
+    assert wynik.tabela_vat == "172/B/NBP/2026"
+    wiersz = conn.execute(
+        "SELECT kurs_nbp, netto_pln, kurs_vat, tabela_vat FROM faktura_zakupu WHERE id = ?", (fid,)
+    ).fetchone()
+    assert tuple(wiersz) == ("4,31", "431.00", "4,25", "172/B/NBP/2026")
+
+
+def test_poprawka_kursu_vat_odmawia_po_zaksiegowaniu(conn):
+    """Ten sam zakup co wyżej po zaksięgowaniu: kurs VAT 4,30 zostaje, poprawka 4,25 jest odmową."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-VAT-Z", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07"
+    )
+    uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="173/A/NBP/2026",
+        kurs_vat_reczny=Decimal("4.30"), tabela_vat_reczna="173/B/NBP/2026",
+    )
+    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?", (fid,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(
+            None, conn, fid, kontekst=_kontekst(), kurs_vat_reczny=Decimal("4.25"), tabela_vat_reczna="172/B/NBP/2026"
+        )
+
+    assert blad.value.kod == "kurs.juz_jest"
+    wiersz = conn.execute("SELECT kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,30",)
