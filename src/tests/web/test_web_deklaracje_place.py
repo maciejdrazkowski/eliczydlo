@@ -1010,6 +1010,24 @@ def test_jdg_lista_przed_rezydencja_pokazuje_pytanie_o_wyplate_z_umowy(
 # zostaje przy tym samym tokenie, a kolejne wysłanie z innymi danymi jest nowym zapisem (skrót danych).
 
 
+def test_strona_z_pozycja_bez_rodzaju_umowy_pokazuje_odmowe_zamiast_500(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zatwierdzona pozycja płacy sprzed migracji 0343 (bez rodzaju umowy) nie wywraca strony deklaracji: GET z
+    rokiem odpowiada 200 i pokazuje odmowę IFT z poleceniem naprawy. Dane: zlecenie 200 zł na zatwierdzonej liście
+    za 2026, potem rodzaj pozycji wyzerowany. Ręcznie: w treści jest zdanie o braku rodzaju i polecenie `place lista pozycja-rodzaj`."""
+    _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    baza_ksiegowa.commit()
+
+    strona = klient.get(f"{URL}?rok=2026")
+
+    assert strona.status_code == 200, strona.text
+    widoczny = tekst_widoczny(strona.text)
+    assert "Pozycje zatwierdzonych list bez rodzaju umowy" in widoczny
+    assert "place lista pozycja-rodzaj" in widoczny
+
+
 def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
