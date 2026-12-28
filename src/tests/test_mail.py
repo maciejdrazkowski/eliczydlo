@@ -25,7 +25,8 @@ from eliczydlo.bledy import (
     NieprawidloweDaneError,
     SekretyError,
 )
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.sekrety import wczytaj_haslo_smtp
 from eliczydlo.uslugi import mail as uslugi_mail
@@ -142,6 +143,36 @@ def _wpisy_dziennika(conn: sqlite3.Connection) -> list[str]:
             "SELECT operacja FROM dziennik_zdarzen ORDER BY id"
         ).fetchall()
     ]
+
+
+def test_poprzedni_odbiorcy_bierze_ostatnia_udana_wysylke_nabywcy(conn, tmp_path):
+    """Wysyłka udana do anna@ i późniejsza nieudana do zly@: podpowiedzą jest tylko anna@. Wpisy `.proba` i `.nieudana`
+    się nie liczą, a pusty NIP nie ma nabywcy. Bez poprawki funkcja nie istnieje, więc test pada na imporcie nazwy."""
+    faktura = _dodaj_fakture(conn, tmp_path)
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            "faktura_email_wyslana",
+            encja="faktura_sprzedazy",
+            encja_id=faktura,
+            dane_po={"numer": "FV/2026/2", "odbiorcy": ["anna@fundacja.example"], "odrzuceni": []},
+        )
+        dziennik.zapisz(
+            conn,
+            "faktura_email_wyslana.nieudana",
+            encja="faktura_sprzedazy",
+            encja_id=faktura,
+            dane_po={"odbiorcy": ["zly@fundacja.example"], "blad": "faktury.email_smtp", "komunikat": "odmowa"},
+        )
+        dziennik.zapisz(
+            conn,
+            "faktura_email_wyslana.proba",
+            encja="faktura_sprzedazy",
+            encja_id=faktura,
+            dane_po={"odbiorcy": ["zly@fundacja.example"]},
+        )
+    assert uslugi_mail.poprzedni_odbiorcy(conn, "2222222222") == ("anna@fundacja.example",)
+    assert uslugi_mail.poprzedni_odbiorcy(conn, "") == ()
 
 
 def _zalaczniki(msg: EmailMessage) -> dict[str, bytes]:
