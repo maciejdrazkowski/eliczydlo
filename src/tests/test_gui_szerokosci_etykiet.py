@@ -1,0 +1,243 @@
+"""Etykiety i wartości z realnych list kodu mieszczą się w stałych szerokościach.
+
+Każdy przypadek bierze listę z kodu (funkcja nawigacji, literały `ustaw` w
+ekranach, `czego_brakuje`, stałe kolumn i kafli) i mierzy `QFontMetrics` na
+realnym arkuszu stylów i czcionce, tak jak w programie. Napisów nie przepisuje
+się z pamięci. Jedyny wyjątek to data: format ISO z `isoformat()`, tej samej
+funkcji, której używa ekran.
+"""
+
+from __future__ import annotations
+
+import ast
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QApplication, QGroupBox, QTableWidget
+
+from eliczydlo.core.config import FORMY_PRAWNE
+from eliczydlo.gui import okno_glowne, powloka, styl
+from eliczydlo.gui.powloka import PanelSzczegolow, zastosuj_wyglad_tabeli
+from eliczydlo.gui.screens import cit as modul_cit
+from eliczydlo.gui.screens import ksiegi_dziennik as modul_dziennika
+from eliczydlo.gui.screens import ksiegi_plan_kont as modul_planu_kont
+from eliczydlo.gui.screens import remanenty as modul_remanentow
+from eliczydlo.podatki.cit import RoznicaPodatkowa
+
+_EKRANY = Path(okno_glowne.__file__).parent / "screens"
+
+
+@pytest.fixture
+def arkusz_realny(qapp):
+    """Arkusz stylów nałożony na `QApplication` jak w `gui.aplikacja.uruchom`,
+    przywracany po teście. Czcionka przychodzi z `_kroj_pisma_testow_gui`."""
+    poprzedni = QApplication.instance().styleSheet()
+    qapp.setStyleSheet(styl.arkusz())
+    yield qapp
+    qapp.setStyleSheet(poprzedni)
+
+
+def _miara_tabeli() -> QFontMetrics:
+    """Metryki czcionki komórki tabeli: wygląd wspólny z programem, padding komórki z arkusza."""
+    tabela = QTableWidget(1, 1)
+    zastosuj_wyglad_tabeli(tabela)
+    return tabela.fontMetrics()
+
+
+def _literaly_ustaw(plik: Path) -> tuple[tuple[str, ...], ...]:
+    """Etykiety z literałowych list `.ustaw([(etykieta, wartość), ...])` w module.
+
+    Każda lista to osobny zestaw wierszy panelu szczegółów. Wywołania z listą
+    zmienną albo z innymi kształtami są pomijane — ten test widzi tylko to, co
+    stoi w kodzie jako literał."""
+    drzewo = ast.parse(plik.read_text(encoding="utf-8"))
+    zestawy: list[tuple[str, ...]] = []
+    for wezel in ast.walk(drzewo):
+        if not (
+            isinstance(wezel, ast.Call)
+            and isinstance(wezel.func, ast.Attribute)
+            and wezel.func.attr == "ustaw"
+            and wezel.args
+        ):
+            continue
+        argument = wezel.args[0]
+        if not isinstance(argument, (ast.List, ast.Tuple)) or not argument.elts:
+            continue
+        etykiety = [
+            pozycja.elts[0].value
+            for pozycja in argument.elts
+            if isinstance(pozycja, ast.Tuple)
+            and len(pozycja.elts) == 2
+            and isinstance(pozycja.elts[0], ast.Constant)
+            and isinstance(pozycja.elts[0].value, str)
+        ]
+        if len(etykiety) == len(argument.elts):
+            zestawy.append(tuple(etykiety))
+    return tuple(zestawy)
+
+
+def _argumenty_wywolan(plik: Path, nazwa: str) -> tuple[str, ...]:
+    """Literały pierwszego argumentu każdego wywołania `nazwa("...")` w module."""
+    drzewo = ast.parse(plik.read_text(encoding="utf-8"))
+    return tuple(
+        wezel.args[0].value
+        for wezel in ast.walk(drzewo)
+        if isinstance(wezel, ast.Call)
+        and isinstance(wezel.func, ast.Name)
+        and wezel.func.id == nazwa
+        and wezel.args
+        and isinstance(wezel.args[0], ast.Constant)
+        and isinstance(wezel.args[0].value, str)
+    )
+
+
+def _pliki_z_panelem_szczegolow() -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            plik.name
+            for plik in _EKRANY.glob("*.py")
+            if "PanelSzczegolow(" in plik.read_text(encoding="utf-8")
+        )
+    )
+
+
+# --- nawigacja: pozycje bocznego paska, wszystkie rodzaje ksiąg i formy ---
+
+
+def _opis(grupy) -> list[tuple[str, str, list[tuple[str, str]]]]:
+    """Ten sam kształt, który `OknoGlowne.__init__` podaje do `NawigacjaBoczna`."""
+    return [
+        (grupa.etykieta, grupa.ikona, [(p.etykieta, p.ikona) for p in grupa.dzieci])
+        for grupa in grupy
+    ]
+
+
+@pytest.mark.parametrize("forma", FORMY_PRAWNE)
+@pytest.mark.parametrize("rodzaj", okno_glowne.OBIE_KSIEGI)
+def test_etykiety_nawigacji_mieszcza_sie_w_pasku(qtbot, arkusz_realny, rodzaj, forma):
+    """Każda pozycja i każda grupa pasku bocznego (górnego i dolnego drzewa) mieści
+    się w szerokości, którą daje `NawigacjaBoczna._szerokosc_tekstu`. Zestawy pozycji
+    idą przez `okno_glowne.grupy_nawigacji`, tak jak przy budowie okna."""
+    gorne = okno_glowne.grupy_nawigacji(rodzaj, forma)
+    dolne = okno_glowne.grupy_nawigacji(rodzaj, forma, okno_glowne._GRUPY_DOLNE)
+    nawigacja = powloka.NawigacjaBoczna(_opis(gorne), _opis(dolne))
+    qtbot.addWidget(nawigacja)
+    nawigacja.resize(styl.SZEROKOSC_NAWIGACJI, 820)
+    nawigacja.show()
+    qtbot.waitExposed(nawigacja)
+
+    ucinane = []
+    for element in nawigacja._elementy:
+        tekst = element.text(0)
+        potrzebne = QFontMetrics(element.treeWidget().font()).horizontalAdvance(tekst)
+        dostepne = nawigacja._szerokosc_tekstu(element)
+        if potrzebne > dostepne:
+            ucinane.append(f"{tekst!r}: {potrzebne} px, dostępne {dostepne} px")
+    assert not ucinane, (
+        f"nawigacja {rodzaj}/{forma} — etykiety nie mieszczą się w "
+        f"SZEROKOSC_NAWIGACJI={styl.SZEROKOSC_NAWIGACJI} px: " + "; ".join(ucinane)
+    )
+
+
+# --- panel szczegółów: kolumna etykiet ma stałą szerokość ---
+
+
+@pytest.mark.parametrize("plik", _pliki_z_panelem_szczegolow())
+def test_etykiety_panelu_szczegolow_mieszcza_sie_w_kolumnie(qtbot, arkusz_realny, plik):
+    """Etykieta wiersza panelu szczegółów nie rozpycha stałej kolumny etykiet
+    (`SZEROKOSC_ETYKIETY_SZCZEGOLU`), bo wtedy wartości przesuwają się przy zmianie
+    zaznaczenia. Zestawy są literałami z modułu ekranu."""
+    zestawy = _literaly_ustaw(_EKRANY / plik)
+    assert zestawy, f"{plik}: nie znaleziono literałowych wierszy panelu — test nie ma czego mierzyć"
+
+    ucinane = []
+    for zestaw in zestawy:
+        panel = PanelSzczegolow()
+        panel.ustaw([(etykieta, "—") for etykieta in zestaw])
+        for numer, etykieta in enumerate(zestaw):
+            potrzebne = panel._wiersze[numer][0].fontMetrics().horizontalAdvance(etykieta)
+            if potrzebne > styl.SZEROKOSC_ETYKIETY_SZCZEGOLU:
+                ucinane.append(f"{etykieta!r}: {potrzebne} px")
+    assert not ucinane, (
+        f"{plik}: etykiety szersze niż kolumna {styl.SZEROKOSC_ETYKIETY_SZCZEGOLU} px: "
+        + "; ".join(ucinane)
+    )
+
+
+# --- kafle sumy remanentów: tytuł grupy mieści się w minimum kafla ---
+
+
+def test_tytuly_kafli_remanentow_mieszcza_sie_w_kaflu(qtbot, arkusz_realny):
+    tytuly = _argumenty_wywolan(_EKRANY / "remanenty.py", "QGroupBox")
+    assert tytuly, "remanenty.py: nie znaleziono tytułów kafli"
+    ucinane = []
+    for tytul in tytuly:
+        grupa = QGroupBox(tytul)
+        qtbot.addWidget(grupa)
+        potrzebne = QFontMetrics(grupa.font()).horizontalAdvance(tytul) + 2 * styl.ODSTEP_M
+        if potrzebne > modul_remanentow._SZEROKOSC_KAFLA_MIN:
+            ucinane.append(f"{tytul!r}: {potrzebne} px")
+    assert not ucinane, (
+        f"tytuły kafli szersze niż minimum {modul_remanentow._SZEROKOSC_KAFLA_MIN} px: "
+        + "; ".join(ucinane)
+    )
+
+
+# --- CIT: kolumna „Brakuje” z wartości `czego_brakuje` ---
+
+
+def _wartosci_czego_brakuje() -> tuple[str, ...]:
+    """Wszystkie niepuste wartości `czego_brakuje`, jakie zwraca kod dla pytania
+    o odpowiedź: po jednym wierszu na każdą gałąź warunku w `brak_odpowiedzi`."""
+    wiersze = (
+        RoznicaPodatkowa(
+            id=1, okres_id=1, data_ujecia=date(2026, 12, 31), rodzaj="przychod_niepodatkowy",
+            kwota=Decimal("1"), opis="", podstawa_prawna="", dekret_id=None,
+            wymaga_odpowiedzi=True,
+        ),
+        RoznicaPodatkowa(
+            id=2, okres_id=1, data_ujecia=date(2026, 12, 31), rodzaj="koszt_podatkowy_spoza_ksiag",
+            kwota=Decimal("1"), opis="", podstawa_prawna="", dekret_id=None,
+            wymaga_odpowiedzi=True,
+        ),
+    )
+    wartosci = tuple(w.czego_brakuje for w in wiersze)
+    assert all(wartosci), "obie gałęzie powinny dać niepusty napis"
+    return wartosci
+
+
+@pytest.mark.parametrize("wartosc", _wartosci_czego_brakuje())
+def test_kolumna_brakuje_cit_mieści_wartosc(qtbot, arkusz_realny, wartosc):
+    szerokosc = modul_cit._SZEROKOSC_BRAKUJE_ROZNIC
+    potrzebne = _miara_tabeli().horizontalAdvance(wartosc) + 2 * styl.ODSTEP_M
+    assert szerokosc >= potrzebne, (
+        f"CIT „Brakuje”: kolumna {szerokosc} px, {wartosc!r} potrzebuje {potrzebne} px"
+    )
+
+
+# --- daty w tabelach ksiąg: format ISO z ekranu (RRRR-MM-DD) ---
+
+
+@pytest.mark.parametrize(
+    ("modul", "kolumna"),
+    [
+        (modul_planu_kont, 6),
+        (modul_planu_kont, 7),
+        (modul_dziennika, 1),
+        (modul_dziennika, 2),
+    ],
+    ids=["plan-kont-obowiazuje-od", "plan-kont-zamkniete-od", "dziennik-data-operacji", "dziennik-data-zaksiegowania"],
+)
+def test_kolumna_daty_ksiegi_mieści_pelna_date(qtbot, arkusz_realny, modul, kolumna):
+    szerokosc = modul._SZEROKOSCI_KOLUMN[kolumna]
+    potrzebne = _miara_tabeli().horizontalAdvance(date(2026, 12, 31).isoformat()) + 2 * styl.ODSTEP_M
+    assert szerokosc >= potrzebne, (
+        f"{modul.__name__} kolumna {kolumna}: {szerokosc} px, data potrzebuje {potrzebne} px"
+    )
