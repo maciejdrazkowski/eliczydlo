@@ -358,3 +358,96 @@ def test_poprawka_kursu_vat_odmawia_po_zaksiegowaniu(conn):
     assert blad.value.kod == "kurs.juz_jest"
     wiersz = conn.execute("SELECT kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
     assert tuple(wiersz) == ("4,30",)
+
+
+def test_poprawka_zglasza_poprawiono_a_pierwszy_wpis_nie(conn):
+    """Pierwszy wpis kursu 43,1 nie jest poprawką. Drugi wpis 4,31 zastępuje zapisany kurs, więc wynik to `poprawiono`.
+    100,00 EUR nie jest tu potrzebne: 1000,00 × 4,31 = 4310,00 zł."""
+    fid = _faktura_zakupu(conn, nr="EUR-P4", waluta="EUR", netto="1000.00", data_wystawienia="2026-09-08")
+
+    pierwszy = uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("43.1"), tabela="173/A/NBP/2026"
+    )
+    poprawka = uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="174/A/NBP/2026"
+    )
+
+    assert pierwszy.poprawiono is False
+    assert poprawka.poprawiono is True
+
+
+def test_blokada_poprawki_sprawdzana_ponownie_w_transakcji(conn, monkeypatch):
+    """Między sprawdzeniem przed transakcją a zapisem drugi proces mógł zaksięgować fakturę. Pierwsze sprawdzenie
+    przepuszcza poprawkę, drugie, już w transakcji, odmawia. Kurs 4,31 i netto 4310,00 zł zostają, dziennik bez wpisu.
+    Stary kod sprawdza raz, przed transakcją, więc zapisuje 4,5 i netto 4500,00 zł i ten test pada na asercji o kursie."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-P5", waluta="EUR", netto="1000.00", data_wystawienia="2026-09-08",
+        kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026", netto_pln="4310.00",
+    )
+    odpowiedzi = iter([True, False])
+    monkeypatch.setattr(rv_model, "zakup_kurs_mozna_poprawic", lambda conn_, id_: next(odpowiedzi))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(
+            None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.5"), tabela="174/A/NBP/2026"
+        )
+
+    assert blad.value.kod == "kurs.juz_jest"
+    wiersz = conn.execute("SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,31", "4310.00")
+    zdarzenia = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_kurs_uzupelniony' AND encja_id = ?",
+        (fid,),
+    ).fetchone()[0]
+    assert zdarzenia == 0
+
+
+def test_nadpisany_kurs_vat_zapisuje_poprzedni_w_dzienniku(conn):
+    """Kurs VAT 4,30 z dnia obowiązku 4.09 jest nieaktualny (obowiązek to 7.09), więc wpis ręczny 4,25 go zastępuje.
+    `dane_przed` musi nieść 4,30, żeby zmiana była śladem. Przed poprawką tego wpisu nie było: `dane_przed` puste.
+    Kurs PIT 4,31 (netto 431,00 zł) nie zmienia się."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-VAT-S", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08",
+        data_wykonania="2026-09-07", kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026", netto_pln="431.00",
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET kurs_vat = '4,30', tabela_vat = '173/B/NBP/2026', data_obowiazku = '2026-09-04' "
+        "WHERE id = ?",
+        (fid,),
+    )
+    conn.commit()
+
+    uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs_vat_reczny=Decimal("4.25"), tabela_vat_reczna="172/B/NBP/2026"
+    )
+
+    wpis = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_kurs_vat_uzupelniony' "
+        "AND encja_id = ? ORDER BY id DESC LIMIT 1",
+        (fid,),
+    ).fetchone()
+    assert json.loads(wpis[0])["kurs_vat"] == "4,30"
+    wiersz = conn.execute("SELECT kurs_nbp, kurs_vat, tabela_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,31", "4,25", "172/B/NBP/2026")
+
+
+def test_nbp_nie_nadpisuje_zapisanego_kursu_gdy_nic_nie_brakuje(conn):
+    """Kurs PIT i VAT zapisane, dzień wykonania równy wystawieniu. Tryb z NBP nie pobiera nic i odmawia bez zapytania
+    do NBP, a kurs 4,31 i netto 431,00 zł zostają. Test strażnika: stary kod też tak odmawiał."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-Z1", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-08",
+        kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026", netto_pln="431.00",
+    )
+    zapytania: list[str] = []
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(
+            None, conn, fid, kontekst=_kontekst(), z_nbp=True, client=_nbp(zapytania=zapytania)
+        )
+
+    assert blad.value.kod == "kurs.juz_jest"
+    assert zapytania == []
+    assert tuple(conn.execute("SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()) == (
+        "4,31",
+        "431.00",
+    )
