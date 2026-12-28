@@ -3198,6 +3198,19 @@ def _zamknij_rozdzielona_zaplate(
     return domkniete
 
 
+def _dekret_wplaty_zaliczki(conn: sqlite3.Connection, *, encja_typ: str, faktura_id: int) -> int | None:
+    """Czynny dekret wpłaty przy wystawieniu faktury zaliczkowej sprzedaży (rola `wplata_zaliczki`) albo `None`.
+
+    Schemat zaliczki nie otwiera rozrachunku, więc domknięcie go nie znajduje. Taki dekret już niesie wpłatę na konto,
+    więc wpłata z wyciągu nie może go zaksięgować drugi raz."""
+    if encja_typ != "faktura_sprzedazy":
+        return None
+    wiersz = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or wiersz[0] != "ZAL":
+        return None
+    return ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=faktura_id, rola=_ROLA_POMOCNICZA["ZAL"])
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3290,16 +3303,25 @@ def domknij_rozrachunki_z_wyciagu(
                 conn, encja_typ=encja_typ, faktura_id=faktura_id
             )
             if znaleziony is None:
-                pominiete.append(
-                    PominietaPozycja(
-                        pozycja_id=pozycja.pozycja_id,
-                        powod=(
-                            f"Faktura {encja_typ} #{faktura_id} nie ma "
-                            "zatwierdzonego dekretu z rozrachunkiem — zadekretuj "
-                            "ją, zanim wpłata zdejmie dług, którego księgi "
-                            "jeszcze nie widzą."
-                        ),
+                dekret_zaliczki: int | None = _dekret_wplaty_zaliczki(
+                    conn, encja_typ=encja_typ, faktura_id=faktura_id
+                )
+                powod_pominiecia: str
+                if dekret_zaliczki is not None:
+                    powod_pominiecia = (
+                        f"Wpłata zaliczki na fakturze ZAL #{faktura_id} jest już zaksięgowana dekretem {dekret_zaliczki} "
+                        "przy wystawieniu. Nie księguj jej drugi raz. Jeśli to inne pieniądze, cofnij przypisanie "
+                        "tej pozycji w banku i użyj `ksiegi rozrachunki zaliczka-z-wyciagu`."
                     )
+                else:
+                    powod_pominiecia = (
+                        f"Faktura {encja_typ} #{faktura_id} nie ma "
+                        "zatwierdzonego dekretu z rozrachunkiem — zadekretuj "
+                        "ją, zanim wpłata zdejmie dług, którego księgi "
+                        "jeszcze nie widzą."
+                    )
+                pominiete.append(
+                    PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=powod_pominiecia)
                 )
                 continue
             rozrachunek_id, konto_rozrachunku = znaleziony
