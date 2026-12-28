@@ -79,6 +79,17 @@ def korekta_proporcji_ust10(
     return None
 
 
+def _wymagaj_zmiany_w_okresie(rok_zmiany: int, rok_oddania: int) -> None:
+    """Zmiana przed rokiem oddania nie jest w okresie korekty z ust. 2, bo ten okres dopiero się zaczyna. Taka zmiana
+    to ust. 7d (jednorazowa korekta w deklaracji za okres zmiany), której ta funkcja nie liczy, więc odmawia."""
+    if rok_zmiany < rok_oddania:
+        raise ValueError(
+            f"Zmiana z {rok_zmiany} przed oddaniem do użytkowania ({rok_oddania}) nie jest korektą "
+            "z art. 91 ust. 7a: okres korekty z ust. 2 liczy się od roku oddania. To korekta z "
+            "art. 91 ust. 7d ustawy o VAT, której program nie liczy."
+        )
+
+
 def korekty_art91_ust7a(
     *,
     wartosc_poczatkowa: Decimal,
@@ -90,27 +101,37 @@ def korekty_art91_ust7a(
     """Korekty podatku naliczonego środka trwałego przy zmianie prawa do odliczenia
     z zera na pełne (art. 91 ust. 2, 3 i 7a ustawy o VAT).
 
-    `lata` to okres korekty z rejestru reguł: 5, a 10 dla nieruchomości. Okres liczy się od
-    roku oddania do użytkowania, rok oddania jest pierwszym rokiem. Zmiana koryguje tylko lata
-    okresu, które nie są wcześniejsze niż rok zmiany; po końcu okresu korekty nie ma nic.
-    Roczna korekta to jedna `lata`-ta VAT, a każda rata idzie do deklaracji za pierwszy okres roku
-    następnego, więc kluczem wyniku jest `'RRRR-01'`. Ostatni rok okresu bierze resztę po
-    zaokrągleniu, żeby cały harmonogram sumował się do VAT, a częściowy harmonogram po
-    zmianie jest jego podzbiorem. Wartość początkowa równa progowi albo niższa nie daje korekty.
-
-    Zmiana przed rokiem oddania nie jest w okresie korekty z ust. 2, bo ten okres dopiero się
-    zaczyna. Taka zmiana to ust. 7d (jednorazowa korekta w deklaracji za okres zmiany), której ta
-    funkcja nie liczy, więc odmawia."""
-    if rok_zmiany < rok_oddania:
-        raise ValueError(
-            f"Zmiana z {rok_zmiany} przed oddaniem do użytkowania ({rok_oddania}) nie jest korektą "
-            "z art. 91 ust. 7a: okres korekty z ust. 2 liczy się od roku oddania. To korekta z "
-            "art. 91 ust. 7d ustawy o VAT, której program nie liczy."
-        )
+    Próg z rejestru reguł: wartość początkowa równa progowi albo niższa nie daje korekty (rozstrzyga tu, nie w harmonogramie).
+    Dalej rozkład z `harmonogram_art91_ust7a`. Zmiana przed rokiem oddania to odmowa (ust. 7d)."""
+    _wymagaj_zmiany_w_okresie(rok_zmiany, rok_oddania)
     prog = rejestr_regul.wartosc(
         rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_oddania, 1, 1)
     )
-    if wartosc_poczatkowa <= prog or vat <= _ZERO:
+    if wartosc_poczatkowa <= prog:
+        return {}
+    return harmonogram_art91_ust7a(vat=vat, rok_oddania=rok_oddania, lata=lata, rok_zmiany=rok_zmiany)
+
+
+def harmonogram_art91_ust7a(
+    *,
+    vat: Decimal,
+    rok_oddania: int,
+    lata: int,
+    rok_zmiany: int,
+) -> dict[str, Decimal]:
+    """Harmonogram rat korekty z art. 91 ust. 2 i 3 bez progu: `vat` rozkłada się na `lata` lat od roku oddania,
+    pierwszym rokiem jest rok oddania do użytkowania.
+
+    `lata` to okres korekty z rejestru reguł: 5, a 10 dla nieruchomości. Zmiana koryguje tylko lata okresu, które nie
+    są wcześniejsze niż rok zmiany; po końcu okresu korekty nie ma nic. Roczna korekta to jedna `lata`-ta VAT, a każda
+    rata idzie do deklaracji za pierwszy okres roku następnego, więc kluczem wyniku jest `'RRRR-01'`. Ostatni rok okresu
+    bierze resztę po zaokrągleniu, żeby cały harmonogram sumował się do VAT, a częściowy harmonogram po zmianie jest jego
+    podzbiorem. Vat zero albo niższy daje pusty wynik.
+
+    Próg nie jest tu sprawdzany: wołający, który już rozstrzygnął drogę zmiany (zapisaną decyzją), dostaje raty bez
+    drugiego sprawdzania. Zmiana przed rokiem oddania to odmowa jak w `korekty_art91_ust7a`."""
+    _wymagaj_zmiany_w_okresie(rok_zmiany, rok_oddania)
+    if vat <= _ZERO:
         return {}
     rata = (vat / lata).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     koniec_okresu = rok_oddania + lata

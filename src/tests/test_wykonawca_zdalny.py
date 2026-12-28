@@ -566,7 +566,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "korekta_przeksztalcenia",
         "usun_nabycie_ue",
         "wycofaj_dowod_ue",
-        "wycofaj_dostawe_art17",
+        "wycofaj_zakup_poza_ksef",
         # Odnotowanie korekty call-off zmienia pozycje CO w informacjach VAT-UE, od których liczy się kolejna korekta.
         "odnotuj_korekte_call_off_vat_ue",
     }
@@ -1209,7 +1209,7 @@ _NIEODWRACALNE: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
     "wyslij_jpk_v7m": (("2026-06",), {"srodowisko": "test"}),
     "zamknij_miesiac": (("2026-06",), {}),
     "zamknij_rok": ((2026,), {}),
-    "zamknij_okres": ((1,), {}),
+    "zamknij_okres": ((1,), {"data_zatwierdzenia": date(2026, 3, 31)}),
     "rozstrzygnij_probe_ksef_recznie": ((1,), {"doszla": False, "uzasadnienie": "test"}),
     "odrzuc_numer_zajety": ((1,), {"uzasadnienie": "test"}),
 }

@@ -14,6 +14,7 @@ Liczby policzone ręcznie:
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -25,8 +26,10 @@ from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
@@ -331,12 +334,13 @@ def test_usluga_zapisu_okresu_wpisuje_dziennik_i_odmawia_bez_kpir(tmp_path, conn
     _wlasciciel(conn)
     cfg = _cfg(tmp_path, forma="jdg")
 
-    id_okresu = uslugi_podatki.zapisz_okres_wspolnika(
+    id_okresu, uwagi = uslugi_podatki.zapisz_okres_wspolnika(
         cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2027-03-01", obowiazuje_do_tekst=None
     )
     conn.commit()
 
     assert id_okresu == 1
+    assert uwagi == ()
     wpisy = conn.execute(
         "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_zapisany'"
     ).fetchall()
@@ -450,6 +454,30 @@ def test_poprawka_okresu_po_przygotowaniu_zus_odmawia_bez_zmian(conn):
         podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
     assert odmowa.value.kod == podatki_wspolnik.KOD_OKRES_ZGLOSZONY
     assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2027-03-01"
+
+
+def test_niska_warstwa_poprawki_okresu_pyta_o_potwierdzenie_dra_zamiast_odmawiac_na_stale(conn, kontekst):
+    """Okres od 10.03.2026, DRA za 2026-03 złożona. Niższa warstwa `popraw_okres` ma odmówić bez potwierdzenia
+    korekty DRA (kod `korekta_dra_bez_potwierdzenia`, ten sam co w usługach), a z potwierdzeniem zapisać nowy
+    początek 2026-03-20. Na starym kodzie gałąź DRA odmawia zawsze (`KOD_OKRES_ZGLOSZONY`), więc potwierdzenie
+    nic nie zmienia i asercja na zapis pada."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 10), obowiazuje_do=None)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-04-10 10:00"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2026, 3, 20), obowiazuje_do=None)
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-10"
+
+    podatki_wspolnik.popraw_okres(
+        conn, okres_id=okres_id, obowiazuje_od=date(2026, 3, 20), obowiazuje_do=None, potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-20"
 
 
 def test_poprawka_okresu_bez_zgloszenia_przesuwa_tytul_z_poczatkiem(conn):
@@ -601,3 +629,137 @@ def test_usluga_poprawy_zapisuje_okres_zwiniety_tytul_i_dziennik(tmp_path, conn,
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_poprawiony'"
     ).fetchone()[0]
     assert wpisy == 1
+
+
+def _okres_od_stycznia_z_dra_za_lipiec(conn, kontekst) -> int:
+    """JDG od 14.07.2026 jak w gotowej firmie, okres wspólnika od 1.01.2026 bez końca i złożona DRA za lipiec 2026."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07", zlozono="2026-08-10 10:00"
+    )
+    conn.commit()
+    return okres_id
+
+
+def test_zamkniecie_okresu_wspolnika_bez_potwierdzenia_korekty_dra_odmawia(tmp_path, conn, kontekst):
+    """Zamknięcie 30.06.2026 okresu od 1.01.2026 zmienia pokrycie tylko lipca (cały, potem brak); czerwiec zostaje cały.
+    Lipiec ma złożoną DRA, więc bez potwierdzenia odmowa z kodem i okres zostaje otwarty. Z potwierdzeniem zapis
+    i w dzienniku miesiąc 2026-07."""
+    okres_id = _okres_od_stycznia_z_dra_za_lipiec(conn, kontekst)
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.zamknij_okres_wspolnika(cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30")
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-07" in str(odmowa.value)
+    assert conn.execute("SELECT obowiazuje_do FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] is None
+
+    wynik_id, uwagi = uslugi_podatki.zamknij_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30", potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert wynik_id == okres_id
+    assert uwagi == ("Za miesiące 2026-07 trzeba złożyć korektę DRA; program jej nie składa.",)
+    assert conn.execute("SELECT obowiazuje_do FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-06-30"
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_zamkniety'"
+    ).fetchone()[0]
+    assert json.loads(dane_po)["miesiace_do_korekty_dra"] == ["2026-07"]
+
+
+def test_usuniecie_okresu_wspolnika_z_wplata_w_miesiacu_bez_potwierdzenia_odmawia(tmp_path, conn, kontekst):
+    """Okres od 1.01.2026 bez końca i wpłata składki za lipiec 2026 bez DRA: usunięcie zmienia pokrycie lipca
+    (cały na brak), więc bez potwierdzenia odmowa i okres zostaje. Z potwierdzeniem okres znika."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("400.00"),
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == 1
+
+    uslugi_podatki.usun_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+
+
+def test_przesuniecie_poczatku_w_rozliczonym_miesiacu_odmawia_bez_potwierdzenia(tmp_path, conn, kontekst):
+    """Okres wspólnika od 10.03.2026 bez końca, DRA za marzec 2026 złożona. Przesunięcie początku na 20.03.2026 zmienia
+    dni marca objęte okresem z 22 (10.–31.) na 12 (20.–31.). Miesiąc dalej jest częściowo objęty, więc sam stan
+    miesiąca się nie zmienia, a liczba dni tak. Bez potwierdzenia odmowa z kodem i okres zostaje od 10.03.
+    Z potwierdzeniem zapis i uwaga o korekcie marca."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 10), obowiazuje_do=None)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-04-10 10:00"
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.popraw_okres_wspolnika(
+            cfg, conn, kontekst=kontekst, okres_id=okres_id, obowiazuje_od_tekst="2026-03-20", obowiazuje_do_tekst=""
+        )
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-03" in str(odmowa.value)
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-10"
+
+    wynik_id, uwagi = uslugi_podatki.popraw_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        obowiazuje_od_tekst="2026-03-20",
+        obowiazuje_do_tekst="",
+        potwierdzam_korekte_dra=True,
+    )
+    conn.commit()
+    assert wynik_id == okres_id
+    assert uwagi == ("Za miesiące 2026-03 trzeba złożyć korektę DRA; program jej nie składa.",)
+
+
+def test_zamkniecie_okresu_oznacza_plik_dra_wlasciciela_nieaktualnym(tmp_path, conn, kontekst):
+    """Okres wspólnika od 1.01.2026 bez końca, składka społeczna właściciela wpłacona za lipiec 2026, DRA za lipiec nie
+    złożona, a na dysku leży plik DRA właściciela `2026-07-dra-01-kedu.xml`. Zamknięcie 30.06.2026 przelicza lipiec, więc
+    z potwierdzeniem plik zmienia nazwę na `.nieaktualny`, a pod pierwotną nazwą nie zostaje nic.
+    Bez potwierdzenia odmowa i plik bez zmian."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("100.00"),
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+    plik = cfg.sciezka("biezace") / "2026" / "zus" / "2026-07-dra-01-kedu.xml"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(b"<dra/>")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.zamknij_okres_wspolnika(cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30")
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert plik.is_file()
+
+    wynik_id, uwagi = uslugi_podatki.zamknij_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30", potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert wynik_id == okres_id
+    assert uwagi == ("Za miesiące 2026-07 trzeba złożyć korektę DRA; program jej nie składa.",)
+    assert not plik.exists()
+    assert plik.with_name(plik.name + ".nieaktualny").read_bytes() == b"<dra/>"
