@@ -97,6 +97,15 @@ def baza(tmp_path):
     conn.close()
 
 
+@pytest.fixture
+def baza_od_stycznia(tmp_path):
+    """Ta sama baza co `baza`, ale działalność od 1.01.2026: marzec i luty są po starcie, więc strażnik okresu
+    (`okres_dzialalnosci.sprawdz_okres_w_zakresie_dzialalnosci`) ich nie odrzuca."""
+    cfg, conn = _zbuduj_baze(tmp_path, data_rozpoczecia=date(2026, 1, 1))
+    yield cfg, conn
+    conn.close()
+
+
 def _dodaj(
     cfg,
     conn,
@@ -1241,13 +1250,16 @@ def test_kod_qr_zaliczki_ryczaltu_miesiecznej_niesie_symbol_ppe_i_kwote_kroku_6(
     assert kod.tytul == f"PPE 26M08 / NIP {cfg.firma_nip}"
 
 
-def test_platnosci_ryczaltu_miesiecznego_pokazuja_zaliczke_i_skladke(baza):
-    # Ryczałt miesięczny, przychód 10 000 zł pkt 2b (12 %) w marcu 2026: zaliczka 1 200 zł (art. 21 ust. 1), bez
-    # wpłat. Zakładka Płatności pokazuje tę samą kwotę co krok 6, termin 20.04.2026 i wpłacono 0,00 zł.
+def test_platnosci_ryczaltu_miesiecznego_pokazuja_zaliczke_i_skladke(baza_od_stycznia):
+    # Ryczałt miesięczny, przychód 10 000 zł pkt 2b (12 %) w marcu 2026: zaliczka 10 000 × 12 % = 1 200 zł (art. 21
+    # ust. 1). Składki zdrowotnej zapłaconej nie ma, więc odliczenie wynosi 0. Zakładka Płatności pokazuje tę samą
+    # kwotę co krok 6, termin 20.04.2026 i wpłacono 0,00 zł.
     from eliczydlo.uslugi import rozliczenie
 
-    cfg, conn = baza
+    cfg, conn = baza_od_stycznia
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(3,))
     _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka P_39 marca"))
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
     pit = dane.zobowiazania[0]
@@ -1264,9 +1276,11 @@ def test_platnosci_ryczaltu_miesiecznego_pokazuja_zaliczke_i_skladke(baza):
     assert pit.nazwa == "Zaliczka ryczałtu (PIT-28)"
 
 
-def test_wplata_ryczaltu_za_inny_miesiac_nie_wchodzi_do_platnosci(baza):
+def test_wplata_ryczaltu_za_inny_miesiac_nie_wchodzi_do_platnosci(baza_od_stycznia):
     # Wpłata 1 200 zł za luty 2026 nie jest wpłatą za marzec: wpłacono w zakładce za marzec to 0,00 zł.
-    cfg, conn = baza
+    cfg, conn = baza_od_stycznia
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(3,))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka P_39 marca"))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
