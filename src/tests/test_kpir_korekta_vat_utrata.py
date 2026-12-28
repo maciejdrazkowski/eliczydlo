@@ -27,6 +27,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from tests.conftest import kontekst_testowy
 from tests.test_vat_utrata_cd import _sprzedaz, _scenariusz_utraty, _zakup, cfg_conn  # noqa: F401 (fixture)
@@ -302,6 +303,32 @@ def test_zakup_z_miesiaca_utraty_z_wyborem_pelne_nie_wchodzi_do_p48_po_decyzji(c
     assert korekty.dopisane == frozenset()
     assert uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026) is None
     assert jpk_dane.zbierz(conn, "2026-08", korekty=korekty).p_48_podatek_naliczony == Decimal("1610")
+
+
+def test_nie_odliczam_po_zaksiegowaniu_korekty_przechodzi_i_zdejmuje_karte(scenariusz):
+    """Z0 (VAT 115,00 zł, wpływ 10.03.2026) bez decyzji, korekta kosztu za sierpień (utrata 05.08.2026) zaksięgowana
+    we wrześniu. Decyzja „nie odliczam” nie zmienia P_48 ani korekty kosztu (zwiazany=False wyłącza zakup z wyjątku
+    od odliczenia, a jego VAT nie wchodzi do P_48), więc bramka korekty jej nie blokuje: ustawienie przechodzi, a karta
+    Z0 znika. Ręcznie: P_48 wrześniowa przed decyzją i po niej jest ta sama (zakupy wyłączone ani dopisane się nie
+    zmieniają); jedyny wpis to korekta kosztu o 115,00 zł za sierpień, bez drugiego po decyzji. Na starym kodzie
+    `ustaw_zwiazek_zakupu` odmawia kodem `zwiazek.korekta_juz_zaksiegowana`, więc asercja na przejście pada."""
+    cfg, conn = scenariusz
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
+    )
+    wrzesien_przed = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-09")
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+        cfg, conn, z0, kontekst=kontekst_testowy("nie odliczam"), zwiazany=False
+    )
+
+    assert conn.execute(
+        "SELECT zwiazany FROM zakup_zwiazany_ze_sprzedaza WHERE faktura_zakupu_id = ?", (z0,)
+    ).fetchone()[0] == 0
+    assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-09") == wrzesien_przed
+    assert len(_wpisy_korekty(conn, "2026-09")) == 1
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_naliczonego_przed_utrata(cfg, conn, 2026)] == []
 
 
 def test_decyzja_po_zaksiegowaniu_korekty_odmawia_w_obu_kierunkach(scenariusz):
