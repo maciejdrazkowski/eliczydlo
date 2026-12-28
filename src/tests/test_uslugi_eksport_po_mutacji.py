@@ -1051,3 +1051,29 @@ def test_blad_zapisu_rejestru_po_zaksiegowaniu_zostaje_w_bazie_i_idzie_jako_baza
     assert blad.value.kod == "eksport.po_zapisie"
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == wpisy_przed + 1
     assert rejestr.read_bytes() == b"stary rejestr\n"
+
+
+def test_zakup_z_grudnia_otrzymany_w_styczniu_odswieza_rejestr_roku_otrzymania(cfg, conn, tmp_path, kontekst):
+    """Faktura z 28.12.2026 otrzymana 05.01.2027 księgowana w miesiącu kosztu 2026-12 trafia do rejestru VAT 2027-01.
+    Plik `rejestr-vat-zakup-2027.csv` ma zawierać jej wiersz, więc eksport odświeża też rok otrzymania. Przed poprawką
+    eksport szedł tylko za rok miesiąca kosztu, a plik 2027 zostawał ze starą treścią: asercja na numer faktury pada."""
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    _wstaw_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = '2026-12-28', data_przyjecia_ksef = '2027-01-05T10:00:00+00:00', "
+        "data_nadania_numeru = '2026-12-28T10:00:00+00:00' WHERE id = 1"
+    )
+    conn.commit()
+    plik_2027 = tmp_path / "eksport" / "rejestr-vat-zakup-2027.csv"
+    plik_2027.write_bytes(b"stary rejestr\n")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, 1, miesiac="2026-12", kolumna_kosztu="15", kontekst=kontekst
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    assert conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)).fetchone()[0] == "2027-01"
+    assert plik_2027 in wynik.eksport
+    assert b"FV/ZAKUP/1" in plik_2027.read_bytes()
