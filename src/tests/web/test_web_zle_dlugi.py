@@ -344,5 +344,6 @@ def test_pominiete_zamkniete_okresy_dopisuja_zdanie_na_stronie(
     assert odp.status_code == 200, odp.text
     assert (
         "Ujęto korektę z art. 18f CIT (różnica nr 3). "
-        "Wpłaty z okresu „2027” wymagają korekty zeznania poza programem." in odp.text
+        "Wpłaty z okresu „2027” nie weszły do wpisu, bo za lata tych okresów złożono CIT-8. "
+        "Ich korekta wymaga korekty złożonego zeznania poza programem." in odp.text
     )

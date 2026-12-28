@@ -252,10 +252,12 @@ def test_komunikat_o_pominietych_okresach_odmienia_okres() -> None:
     jeden okres to „okresu”, dwa okresy to „okresów”, a brak okresów to pusty napis."""
     assert uslugi_cit.WynikUjecia(roznica_id=5, pominiete_okresy=()).komunikat_pominietych() == ""
     assert uslugi_cit.WynikUjecia(roznica_id=5, pominiete_okresy=("2027",)).komunikat_pominietych() == (
-        "Wpłaty z okresu „2027” wymagają korekty zeznania poza programem."
+        "Wpłaty z okresu „2027” nie weszły do wpisu, bo za lata tych okresów złożono CIT-8. "
+        "Ich korekta wymaga korekty złożonego zeznania poza programem."
     )
     assert uslugi_cit.WynikUjecia(roznica_id=5, pominiete_okresy=("2027", "2028")).komunikat_pominietych() == (
-        "Wpłaty z okresów „2027”, „2028” wymagają korekty zeznania poza programem."
+        "Wpłaty z okresów „2027”, „2028” nie weszły do wpisu, bo za lata tych okresów złożono CIT-8. "
+        "Ich korekta wymaga korekty złożonego zeznania poza programem."
     )
 
 

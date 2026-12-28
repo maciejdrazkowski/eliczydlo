@@ -902,7 +902,10 @@ class WynikUjecia:
             return ""
         odmiana = "okresu" if len(self.pominiete_okresy) == 1 else "okresów"
         nazwy = ", ".join(f"„{nazwa}”" for nazwa in self.pominiete_okresy)
-        return f"Wpłaty z {odmiana} {nazwy} wymagają korekty zeznania poza programem."
+        return (
+            f"Wpłaty z {odmiana} {nazwy} nie weszły do wpisu, bo za lata tych okresów złożono CIT-8. "
+            "Ich korekta wymaga korekty złożonego zeznania poza programem."
+        )
 
 
 def ujmij_zly_dlug(
@@ -1190,7 +1193,7 @@ def _ujmij_korekty_odwrotne(
                 "VALUES (?, 'rozliczenie', ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''), ?)",
                 (r.id, roznica_id, data.isoformat(), wplata.rozliczenie_id),
             )
-    return WynikUjecia(roznica_id=roznica_id, pominiete_okresy=tuple(zamkniete))
+    return WynikUjecia(roznica_id=roznica_id, pominiete_okresy=tuple(zlozone_cit8))
 
 
 def uzupelnij_roznice(
