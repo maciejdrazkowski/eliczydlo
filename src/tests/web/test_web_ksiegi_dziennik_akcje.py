@@ -246,6 +246,7 @@ def test_data_obowiazywania_spoza_okresu_jest_odmowa_i_nie_zapisuje_wiersza(
         },
     )
 
-    assert odp.status_code == 400, odp.text
+    # Odmowa domeny wraca jak u reszty ekranu: strona 200 z kartą błędu (tak samo jak „musi mieć nazwę" wyżej).
+    assert odp.status_code == 200, odp.text
     assert "poza okresem" in odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM osoba_odpowiedzialna_ksiag") == [(0,)]
