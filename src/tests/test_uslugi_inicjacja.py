@@ -1229,6 +1229,41 @@ def test_dane_logi_po_starcie_okna_bez_configu_nie_blokuja_zalozenia(
     assert (katalog / "dane" / "logi" / "gui.log").is_file()
 
 
+def test_przerwane_zalozenie_da_sie_powtorzyc_w_tym_samym_katalogu(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pierwsza próba pada w migracji (`RuntimeError`), druga w tym samym katalogu ma się udać.
+    Przed poprawką config i baza zostawały w katalogu docelowym, więc ponowienie odmawiało
+    kodem `inicjacja.katalog_niepusty`. Oczekiwane po pierwszej próbie: brak `config.toml`
+    i brak katalogu `.nowa.zakladanie` obok; druga próba: config i baza w katalogu docelowym."""
+    prawdziwe_migruj = inicjacja.db.migruj
+    wywolania: list[object] = []
+
+    def migruj_padajaca_raz(conn):
+        wywolania.append(conn)
+        if len(wywolania) == 1:
+            raise RuntimeError("awaria migracji")
+        return prawdziwe_migruj(conn)
+
+    monkeypatch.setattr(inicjacja.db, "migruj", migruj_padajaca_raz)
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(RuntimeError, match="awaria migracji"):
+        _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert not (katalog / "config.toml").exists()
+    assert not (katalog.parent / ".nowa.zakladanie").exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+    wynik = _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert wynik.plik_config == katalog / "config.toml"
+    assert wynik.plik_config.is_file()
+    assert wynik.sciezka_bazy.is_file()
+    assert wynik.sciezka_bazy.is_relative_to(katalog)
+    assert not (katalog.parent / ".nowa.zakladanie").exists()
+
+
 @pytest.mark.parametrize(
     "plik",
     [
