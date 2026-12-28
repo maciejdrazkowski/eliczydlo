@@ -183,12 +183,12 @@ def test_podwyzszona_stawka_30000_tak_24000_nie():
     # Odsetki od 30 000 zł z 25.11.2026 do 28.12.2026: 33 dni, 30 000 × 10,5 % × 33 × 1,5 / 365 = 427,19 zł, czyli 427 zł.
     # Od 24 000 zł warunek 5 × 4 806 = 24 030 zł nie jest spełniony.
     trafienie = _sprawa(Decimal("30000"), termin=date(2026, 11, 25))
-    wynik = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {})
 
     assert wynik.kwota == Decimal("427")
 
     mniej = _sprawa(Decimal("24000"), termin=date(2026, 11, 25))
-    wynik_mniej = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), mniej, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+    wynik_mniej = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), mniej, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {})
 
     assert wynik_mniej.kwota is None
     assert "25 %" in wynik_mniej.powod and "pięciokrotn" in wynik_mniej.powod
@@ -196,7 +196,7 @@ def test_podwyzszona_stawka_30000_tak_24000_nie():
 
 def test_podwyzszona_stawka_spolka_ma_dopisek_o_dodatkowym_zobowiazaniu():
     trafienie = _sprawa(Decimal("30000"), termin=date(2026, 11, 25))
-    wynik = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("sp_zoo"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("sp_zoo"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {})
 
     assert wynik.kwota == Decimal("427")
     assert wynik.dopisek == "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
@@ -205,7 +205,7 @@ def test_podwyzszona_stawka_spolka_ma_dopisek_o_dodatkowym_zobowiazaniu():
 def test_podwyzszona_stawka_tylko_dla_czynnego_vat():
     trafienie = _sprawa(Decimal("30000"), termin=date(2026, 11, 25))
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_firmy("jdg_kpir", vat="zwolniony"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_firmy("jdg_kpir", vat="zwolniony"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is None
@@ -312,7 +312,7 @@ def test_podwyzszona_stawka_liczy_prog_z_dnia_po_terminie_w_roku_terminu():
     trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("24500"), termin=date(2026, 12, 28))
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2027, 1, 5)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_na(date(2027, 1, 5)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is not None
@@ -326,7 +326,7 @@ def test_podwyzszona_stawka_prog_z_roku_terminu_nie_z_dzisiaj_gdy_termin_w_poprz
     trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("23500"), termin=date(2025, 12, 16), okres="2025-11")
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is not None
@@ -340,7 +340,7 @@ def test_podwyzszona_stawka_odmowa_nazywa_sprawdzone_warunki():
     trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("23500"), termin=date(2026, 12, 28))
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is None
@@ -356,7 +356,7 @@ def test_podwyzszona_stawka_bez_terminu_to_nie_wiadomo():
     )
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is None
@@ -373,7 +373,7 @@ def test_podwyzszona_stawka_zaleglosc_z_powodem_odsetek_daje_nie_wiadomo_z_powod
     )
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is None
@@ -395,7 +395,7 @@ def test_podwyzszona_stawka_tylko_dla_czynnego_vat_z_okresu_zaleglosci():
         okres="2026-11",
     )
 
-    wynik = sl.LICZYDLA["podwyzszona_stawka"](stan, trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](stan, trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {})
 
     assert wynik.kwota is not None
 
@@ -406,7 +406,7 @@ def test_podwyzszona_stawka_naleznosc_zerowa_albo_ujemna_to_nie_wiadomo():
     )
     for naleznosc in ("0", "-90000"):
         wynik = sl.LICZYDLA["podwyzszona_stawka"](
-            _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": naleznosc}, {"naleznosc_z": "naleznosc"}, {}
+            _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": naleznosc}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
         )
         assert wynik.kwota is None, naleznosc
         assert wynik.powod, naleznosc
@@ -419,7 +419,7 @@ def test_podwyzszona_stawka_naleznosc_mniejsza_niz_zanizenie_to_nie_wiadomo():
     )
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "20000"}, {"naleznosc_z": "naleznosc"}, {}
+        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "20000"}, {"naleznosc_z": "naleznosc", "przypadek": "korekta"}, {}
     )
 
     assert wynik.kwota is None
@@ -711,3 +711,79 @@ def test_tekst_karty_bez_dopisku_nie_dostaje_nawiasu():
     wyniki = {"kwota": sl.Wynik(Decimal("24030.00"), None, None, "")}
 
     assert sl.wstaw("Kwota: {kwota}.", wyniki, {}) == "Kwota: 24030,00 zł."
+
+
+def test_podwyzszona_stawka_ujawnione_przez_organ_nie_ma_progu_i_nie_pyta_o_naleznosc():
+    # Art. 56b pkt 1 Ordynacji: zaniżenie ujawnione przez organ w kontroli albo postępowaniu. Progu nie ma.
+    # Rachunek: 3 000 zł × 10,5 % × 1,5 × 26 dni (26.11–21.12.2026) / 365 = 33,66 zł, zaokr. do zł: 34 zł.
+    # Próg podatku 8,70 zł (3 × 2,90 zł) jest przekroczony, więc odsetki są podane. Należność nie jest potrzebna.
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)), trafienie, {}, {"przypadek": "ujawnione_przez_organ"}, {}
+    )
+
+    assert wynik.kwota == Decimal("34")
+    assert wynik.powod == ""
+
+
+def test_podwyzszona_stawka_niezlozona_deklaracja_nie_ma_progu_i_nie_pyta_o_naleznosc():
+    # Art. 56b pkt 3 Ordynacji: deklaracja niezłożona i brak zapłaty. Progu nie ma, tak jak przy pkt 1.
+    # Ta sama kwota co wyżej: 3 000 zł × 10,5 % × 1,5 × 26 / 365 = 33,66 zł → 34 zł.
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)), trafienie, {}, {"przypadek": "niezlozona_deklaracja"}, {}
+    )
+
+    assert wynik.kwota == Decimal("34")
+    assert wynik.powod == ""
+
+
+def test_podwyzszona_stawka_korekta_bez_progu_odmawia_z_oboma_warunkami_i_bez_pkt_1_i_3():
+    # Art. 56b pkt 2 Ordynacji (korekta): 25 % z 90 000 zł to 22 500 zł; 3 000 zł tego nie przekracza.
+    # Próg 5 × minimalnego z dnia po terminie (26.11.2026, rok 2026, 4 806 zł): 24 030 zł; 3 000 zł też nie.
+    # Odmowa mówi o obu warunkach, a komunikat nie odnosi się do pkt 1 ani pkt 3.
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "korekta"},
+        {},
+    )
+
+    assert wynik.kwota is None
+    assert wynik.powod.count("niespełniony") == 2
+    assert "26.11.2026" in wynik.powod
+    assert "pkt 1" not in wynik.powod
+    assert "pkt 3" not in wynik.powod
+
+
+def test_podwyzszona_stawka_bez_przypadku_to_nie_wiadomo_z_powodem():
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+    )
+
+    assert wynik.kwota is None
+    assert "art. 56b" in wynik.powod
+
+
+def test_podwyzszona_stawka_spolka_ujawnione_przez_organ_ma_dopisek_o_art_56ba():
+    # Art. 56ba: przy dodatkowym zobowiązaniu z art. 112b odsetek 150 % się nie stosuje, także przy pkt 1 (bez progu).
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21), forma="sp_zoo"), trafienie, {}, {"przypadek": "ujawnione_przez_organ"}, {}
+    )
+
+    assert wynik.kwota == Decimal("34")
+    assert wynik.dopisek == "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."

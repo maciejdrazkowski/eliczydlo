@@ -418,7 +418,7 @@ dane = ""
 nazwa = "odsetki_150"
 etykieta = "Odsetki 150 %"
 rodzaj = "podwyzszona_stawka"
-parametry = [["naleznosc_z", "naleznosc"]]
+parametry = [["naleznosc_z", "naleznosc"], ["przypadek", "korekta"]]
 wzor = ""
 dane = ""
 
@@ -448,7 +448,7 @@ dane = ""
 nazwa = "odsetki_150"
 etykieta = "Odsetki 150 %"
 rodzaj = "podwyzszona_stawka"
-parametry = [["naleznosc_z", "naleznosc"]]
+parametry = [["naleznosc_z", "naleznosc"], ["przypadek", "korekta"]]
 wzor = ""
 dane = ""
 
@@ -491,3 +491,40 @@ wzor = ""
 dane = ""
 """
     assert _bledy(_karta_z_liczeniami(tmp_path, liczenia)) == ()
+
+
+def _liczenie_podwyzszona(parametry: str) -> str:
+    return f"""
+[[liczenia]]
+nazwa = "odsetki_150"
+etykieta = "Odsetki 150 %"
+rodzaj = "podwyzszona_stawka"
+parametry = [{parametry}]
+wzor = ""
+dane = ""
+"""
+
+
+def test_podwyzszona_stawka_bez_przypadku_jest_bledem(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["naleznosc_z", "naleznosc"]')))
+    assert any("odsetki_150" in b and "przypadek" in b for b in bledy), bledy
+
+
+def test_podwyzszona_stawka_nieznany_przypadek_jest_bledem(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "zlamany"]')))
+    assert any("odsetki_150" in b and "przypadek" in b for b in bledy), bledy
+
+
+def test_podwyzszona_stawka_korekta_bez_naleznosci_jest_bledem(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "korekta"]')))
+    assert any("odsetki_150" in b and "naleznosc_z" in b for b in bledy), bledy
+
+
+def test_podwyzszona_stawka_ujawnione_przez_organ_bez_naleznosci_jest_w_porzadku(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "ujawnione_przez_organ"]')))
+    assert bledy == ()
+
+
+def test_podwyzszona_stawka_niezlozona_deklaracja_bez_naleznosci_jest_w_porzadku(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "niezlozona_deklaracja"]')))
+    assert bledy == ()
