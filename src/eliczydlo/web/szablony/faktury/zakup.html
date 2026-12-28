@@ -369,7 +369,7 @@
 <section>
   <h2>Wycofanie importu usług</h2>
   <p>Import usług spoza KSeF wycofuje się po id faktury zakupu. Wiersz rejestru importu usług, jeśli go jest, dostaje znacznik anulowania z powodem i datą. Przy podatniku nieczynnym wiersza nie ma, a podatek z importu wykazuje się w VAT-9M: jego korektę składa się poza programem, gdy deklaracja jest złożona. KPiR dostaje storno kosztu w miesiącu podanej daty (ten miesiąc musi być otwarty): zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT importu albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tego importu są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty. Zapłaty gotówkowe bez rachunku zostają przy fakturze, a komunikat podaje je z datą i kwotą. Wiersza nie kasuje się; tę samą fakturę da się potem wpisać ponownie. Nie dotyczy faktur VAT RR ani faktur z KSeF.</p>
-  <form method="post" action="/faktury-zakup/import-uslug/wycofaj" hx-post="/faktury-zakup/import-uslug/wycofaj" hx-target="#wynik-wycofaj-import-uslug">
+  <form method="post" action="/faktury-zakup/import-uslug/wycofaj?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/import-uslug/wycofaj?okres={{ okres_naglowka }}" hx-target="#wynik-wycofaj-import-uslug">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wycofaj_import_uslug }}">
     <label for="wu_faktura">Id faktury zakupu</label>
