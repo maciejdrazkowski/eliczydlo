@@ -1575,3 +1575,31 @@ def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn, monk
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ <> 'remanent_poczatkowy'").fetchone()[0] == 0
     for tabela in ("rejestr_vat_import_uslug", "rejestr_vat_zakup"):
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0, tabela
+
+
+def test_import_uslug_w_okresie_ze_zlozonym_jpk_mowi_o_korekcie(cfg, conn):
+    # Faktura usługi z 5.11.2026 (obowiązek w listopadzie), a JPK za 2026-11 już przyjęty. Zakup wpisuje się mimo to
+    # (bez odmowy), a opis VAT mówi, że wpis dotrze do pliku dopiero korektą. Konto jdg w configu: program wysyła korektę
+    # sam, więc zdanie podaje `jpk wyslij`. Ręcznie: 1000,00 zł netto × 23 % = 230,00 zł VAT.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-11', '2026-12-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    wynik = _dodaj(cfg, conn, ("2026-11-05", "DA-KOR-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    assert wynik.okres == "2026-11"
+    assert "JPK za 2026-11 jest już złożony albo wysłany" in wynik.opis_vat
+    assert "korektą ewidencji" in wynik.opis_vat
+    assert "`jpk wyslij --okres 2026-11`" in wynik.opis_vat
+
+
+def test_import_uslug_w_otwartym_okresie_nie_mowi_o_korekcie(cfg, conn):
+    # Ten sam zakup w okresie bez złożonego JPK: opis VAT zostaje bez zdania o korekcie.
+    oznacz_profil_vat(conn, status_vat="czynny")
+
+    wynik = _dodaj(cfg, conn, ("2026-11-05", "DA-OTW-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    assert "korekt" not in wynik.opis_vat

@@ -1290,3 +1290,19 @@ def test_cli_dostawa_art17_w_innym_roku_bez_flagi_podpowiada_flage(cfg, tmp_path
     kod = main(konfig + wycofanie + ["--potwierdzam-inny-rok"])
 
     assert kod == 0, capsys.readouterr().out
+
+
+def test_dostawa_art17_w_zlozonym_kwietniu_mowi_o_korekcie_jpk(cfg, conn):
+    # Dostawa 5.04.2026 (obowiązek w kwietniu), a JPK za 2026-04 już przyjęty. Dostawa wchodzi, a opis VAT mówi o korekcie
+    # JPK za ten okres. Konto jdg w configu, więc zdanie podaje `jpk wyslij`.
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-04', '2026-05-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    wynik = _dodaj(cfg, conn, data_wystawienia="2026-04-05", data_wykonania="2026-04-05", data_zaplaty="2026-04-20")
+
+    assert wynik.okres_vat == "2026-04"
+    assert "JPK za 2026-04 jest już złożony albo wysłany" in wynik.opis_vat
+    assert "`jpk wyslij --okres 2026-04`" in wynik.opis_vat
