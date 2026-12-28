@@ -1511,11 +1511,9 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
                     )
                     if ksiegi_handlowe
                     else (
-                        f"uzupełnij brak przy fakturze {faktura.numer} — "
-                        "`python -m eliczydlo kpir zaksieguj przychod "
-                        f"--faktura-id {faktura.faktura_id} ...` wpisuje ją do "
-                        "księgi POWIĄZANĄ z tą fakturą (bez --faktura-id "
-                        "wpis powstaje osierocony i ten komunikat wraca)"
+                        "Dokończ księgowanie na ekranie Faktury sprzedaży albo "
+                        f"`python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}`; "
+                        "polecenie dopisze tylko brakujące ogniwa."
                     )
                 ),
             )
