@@ -37,6 +37,10 @@ def koszty_egzekucji(
         raise NieprawidloweDaneError(
             "Należność, odsetki i koszty upomnienia nie mogą być ujemne.", kod="egzekucja.ujemna_kwota"
         )
+    if naleznosc == 0 and odsetki == 0 and upomnienie == 0:
+        # Nic do wyegzekwowania: zobowiązanie wygasło albo zostało zapłacone przed wszczęciem egzekucji (art. 64 § 3
+        # pkt 1 UPEA), więc żadna opłata nie powstaje.
+        return Decimal("0")
     suma = naleznosc + odsetki + upomnienie
     manipulacyjna = rejestr_regul.wartosc(rejestr_regul.EGZEKUCJA_OPLATA_MANIPULACYJNA, na_dzien)
     if dobrowolnie:
