@@ -61,6 +61,8 @@ if TYPE_CHECKING:
     from decimal import Decimal
     from pathlib import Path
 
+    from eliczydlo.uslugi.sytuacje.silnik import WidokKarty, Wykryte
+
     import httpx
 
     from eliczydlo.core.config import Konfiguracja
@@ -4430,6 +4432,110 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
         return 1
     conn.close()
     return 0
+
+
+def _polecenie_sytuacje(args: argparse.Namespace) -> int:
+    """`sytuacje lista|pokaz`: sytuacje podatkowe podmiotu (silnik sytuacji). Oba to odczyt: program niczego nie zapisuje.
+    Ta sama usługa co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    try:
+        na_dzien = _data_z_argumentu("--na-dzien", args.na_dzien)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.sytuacje_polecenie == "lista":
+            wykryte = klienci_polecenia.pobierz_sytuacje(
+                cfg, conn, kontekst=_kontekst(cfg, "sytuacje lista"), dzisiaj=na_dzien
+            )
+            _drukuj_liste_sytuacji(wykryte)
+        elif args.sytuacje_polecenie == "pokaz":
+            dzien = na_dzien or date.today()
+            klucz = args.klucz or f"zgloszona:{dzien.isoformat()}"
+            widok = klienci_polecenia.pobierz_karte_sytuacji(
+                cfg, conn, kod=args.karta, klucz=klucz,
+                kontekst=_kontekst(cfg, f"sytuacje pokaz {args.karta}"), dzisiaj=dzien,
+            )
+            _drukuj_karte_sytuacji(widok)
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
+_STAN_WYJSCIA_TEKST = {
+    "mozliwe": "możliwe",
+    "zalezy_od_urzedu": "zależy od urzędu",
+    "sprawdz": "do sprawdzenia",
+    "nie_teraz": "nie teraz",
+}
+
+
+def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
+    print(f"Sytuacje na {wykryte.na_dzien.strftime('%d.%m.%Y')}:")
+    for wiersz in wykryte.wiersze:
+        print()
+        print(f"{wiersz.tytul} [{wiersz.karta} {wiersz.klucz}]")
+        print(f"  {wiersz.najpierw}")
+        print(f"  Kwota: {wiersz.kwota_tekst}")
+        if wiersz.termin is not None:
+            print(f"  Termin: {wiersz.termin.strftime('%d.%m.%Y')}")
+        print(
+            f"  Szczegóły: sytuacje pokaz --karta {wiersz.karta} --klucz {wiersz.klucz} "
+            f"--na-dzien {wykryte.na_dzien.isoformat()}"
+        )
+    if wykryte.nie_sprawdzono:
+        print()
+        print("Czego nie sprawdziliśmy:")
+        for zrodlo, zdanie in wykryte.nie_sprawdzono:
+            print(f"  {zrodlo}: {zdanie}")
+    if not wykryte.wiersze and not wykryte.nie_sprawdzono:
+        print()
+        print("Nie widzimy spraw, które wymagają decyzji.")
+
+
+def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
+    print(widok.tytul)
+    if widok.komunikat:
+        print(widok.komunikat)
+    print(f"Sytuacja: {widok.sytuacja}")
+    print(f"Najpierw: {widok.najpierw}")
+    print(f"Ile: {widok.ile}")
+    print(f"Do kiedy: {widok.do_kiedy}")
+    if widok.liczby:
+        print("Liczby:")
+        for etykieta, wartosc in widok.liczby:
+            print(f"  {etykieta}: {wartosc}")
+    if widok.do_ustalenia:
+        print("Do ustalenia:")
+        for tekst in widok.do_ustalenia:
+            print(f"  {tekst}")
+    for wyjscie in widok.wyjscia:
+        print()
+        print(f"Wyjście {wyjscie.kod}: {wyjscie.nazwa} ({_STAN_WYJSCIA_TEKST.get(wyjscie.stan, wyjscie.stan)})")
+        print(f"  Koszt: {wyjscie.koszt}")
+        print(f"  Co zamyka: {wyjscie.co_zamyka}")
+        print(f"  Ryzyko: {wyjscie.ryzyko}")
+        print(f"  Do kiedy: {wyjscie.do_kiedy}")
+        for numer, krok in enumerate(wyjscie.kroki, start=1):
+            print(f"  Krok {numer}: {krok}")
+    if widok.wstrzymane:
+        print("Wstrzymane:")
+        for kod, powod in widok.wstrzymane:
+            print(f"  {kod}: {powod}")
+    if widok.pytania:
+        print("Pytania:")
+        for pytanie in widok.pytania:
+            print(f"  {pytanie.tresc}")
+    if widok.kiedy_do_doradcy:
+        print(f"Kiedy do doradcy: {widok.kiedy_do_doradcy}")
+    print(f"Kod stanu: {widok.kod_stanu}")
+    print(widok.zastrzezenie)
 
 
 def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
@@ -22405,6 +22511,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sprawy_sub = sprawy_parser.add_subparsers(dest="sprawy_polecenie", required=True)
     sprawy_lista = sprawy_sub.add_parser("lista", help="pokaż sprawy z terminami, otwarte z najbliższym pierwsze")
     sprawy_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień liczenia terminów (domyślnie dziś)")
+    sytuacje_parser = subparsers.add_parser(
+        "sytuacje", help="sytuacje podatkowe podmiotu: co wymaga uwagi dziś i wyjścia z każdej karty"
+    )
+    sytuacje_sub = sytuacje_parser.add_subparsers(dest="sytuacje_polecenie", required=True)
+    sytuacje_lista = sytuacje_sub.add_parser("lista", help="pokaż sprawy na dzień i czego program nie sprawdził")
+    sytuacje_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień oceny (domyślnie dziś)")
+    sytuacje_pokaz = sytuacje_sub.add_parser("pokaz", help="pokaż kartę jednej sytuacji: kwoty, wyjścia i zastrzeżenie")
+    sytuacje_pokaz.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+    sytuacje_pokaz.add_argument(
+        "--klucz", default=None, metavar="KLUCZ",
+        help="klucz sytuacji z listy, np. JPK_V7M:2026-10; bez niego sytuacja zgłoszona na dzień --na-dzien",
+    )
+    sytuacje_pokaz.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień oceny (domyślnie dziś)")
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
@@ -29033,6 +29152,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ordynacja":
         return _polecenie_ordynacja(args)
+    if args.polecenie == "sytuacje":
+        return _polecenie_sytuacje(args)
     if args.polecenie == "sprawy":
         return _polecenie_sprawy(args)
     if args.polecenie == "zdalnie":

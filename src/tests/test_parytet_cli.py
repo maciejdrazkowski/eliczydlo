@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
+        "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
+        "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
+    ),
     ("eliczydlo.uslugi.kontrahenci", "faktura_do_zaplaty"): (
         "pozycja jednej faktury z listy „Do zapłaty”, którą okno i strona biorą przy wyborze faktury: tylko odczyt; "
         "CLI pokazuje całą listę przez `kontrahenci do-zaplaty`"
@@ -764,6 +768,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "potwierdz_przychod_roku_ryczalt"),
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
+        # `sytuacje lista|pokaz`: CLI woła adaptery wprost; odczyt silnika bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_sytuacje"),
+        (_MODUL_ADAPTERA, "pobierz_karte_sytuacji"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
         (_MODUL_ADAPTERA, "rozrachunki_lista"),
         (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
