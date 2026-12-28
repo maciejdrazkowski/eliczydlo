@@ -34,6 +34,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
@@ -188,7 +189,13 @@ def test_formularz_kpir_bez_reguly_nie_zaznacza_zadnego_wyboru(klient, csrf_sesj
     assert re.findall(r'name="(kolumna_kosztu|odliczenie|srodek_trwaly)" value="[^"]*" checked', html) == []
 
 
-@pokrywa_mutacje("wykonaj_ksef_pull")
+@pytest.fixture(autouse=True)
+def bez_sprawdzania_zbiorczych(monkeypatch):
+    """Pobranie ze strony zleca też `ksef_zbiorcze`. Testy nie ruszają KSeF: atrapa zwraca pusty wynik."""
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", lambda *a, **k: WynikZbiorczych())
+
+
+@pokrywa_mutacje("wykonaj_ksef_pull", "wykonaj_ksef_zbiorcze")
 @DWA_TORY
 def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -199,10 +206,12 @@ def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/pobierz", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
-    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
-    assert [(r, s) for r, s, _ in zadania] == [("ksef_pull", "oczekuje")]
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan ORDER BY id")
+    # Sprawdzenie identyfikatorów zbiorczych idzie za pobraniem; ponowne kliknięcie z tym samym tokenem nie dodaje zadania.
+    assert [(r, s) for r, s, _ in zadania] == [("ksef_pull", "oczekuje"), ("ksef_zbiorcze", "oczekuje")]
     parametry = json.loads(zadania[0][2])
     assert parametry["srodowisko"] == inne and parametry["od_daty"] == "2026-09-01"
+    assert json.loads(zadania[1][2]) == {"srodowisko": inne}
 
 
 def test_pobranie_bez_daty_nie_wysyla_daty_a_zla_data_to_400(klient, csrf_sesji, ustawienia):
@@ -3092,7 +3101,7 @@ def test_pobranie_po_zakonczeniu_daje_nowy_token_a_kolejne_pobranie_jest_nowym_z
     assert "?odnow=tok-pull" in pierwszy.text
 
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
-    (token_zadania,) = wiersz(ustawienia, "SELECT token_operacji FROM kolejka_zadan")
+    (token_zadania,) = wiersz(ustawienia, "SELECT token_operacji FROM kolejka_zadan WHERE rodzaj = 'ksef_pull'")
     odp = klient.get(f"/zadania/{token_zadania}?odnow=tok-pull")
     assert odp.status_code == 200, odp.text
     znacznik = 'id="tok-pull" name="token_operacji" value="'
