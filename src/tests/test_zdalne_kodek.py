@@ -665,6 +665,20 @@ def test_wynik_pozycji_listy_z_uwagami_przechodzi_lacze():
     assert _wokol(wynik).uwagi == wynik.uwagi
 
 
+@pytest.mark.parametrize("uwaga", ["", "Zapłata ponad próg ma wpis w KPiR: popraw koszt w KPiR."])
+def test_cofnieta_zaplata_przechodzi_lacze_tam_i_z_powrotem(uwaga):
+    """`cofnij_zaplate_bez_rachunku` oddaje `CofnietaZaplata`. Okno połączone z serwerem czyta z niego kwotę
+    i uwagę o korekcie kosztu, więc typ musi być w `_DANE`, a wartość wraca bez zmiany."""
+    from eliczydlo.uslugi.kontrahenci import CofnietaZaplata
+
+    wynik = CofnietaZaplata(kwota=Decimal("123.45"), uwaga=uwaga)
+    odtworzony = _wokol(wynik)
+    assert _identyczne(wynik, odtworzony)
+    assert type(odtworzony) is CofnietaZaplata
+    assert odtworzony.kwota == Decimal("123.45") and odtworzony.uwaga == uwaga
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.kontrahenci.CofnietaZaplata"
+
+
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     """Pierwszy kształt na drucie jest częścią umowy z serwerem: zmiana
     formatu ma czerwienić test, a nie rozjeżdżać dwie wersje programu."""
