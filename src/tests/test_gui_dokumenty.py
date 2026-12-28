@@ -1237,6 +1237,8 @@ def _numer_dokumentu(sciezka_bazy, sciezka: str):
 def test_uzupelnij_numer_z_lezacego_bez_numeru_zapisuje_przez_watek(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Okno: dokument leżący bez numeru ma włączony „Uzupełnij numer…”, a wpisany numer idzie do bazy przez wątek.
     Ręcznie: wpisane „ FZ 3/2026 ” po obcięciu białych znaków to „FZ 3/2026”.
+    Test przechwytuje wywołanie `wyslij` i sprawdza polecenie oraz argumenty w kolejności (id dokumentu, numer).
+    Gdyby do `wyslij` trafił obcy argument, polecenie i argumenty się rozjadą, a asercja pada.
     Na kodzie sprzed poprawki przycisku nie ma, więc odwołanie do niego pada na AttributeError."""
 
     def _przygotuj(conn: sqlite3.Connection) -> None:
@@ -1254,10 +1256,22 @@ def test_uzupelnij_numer_z_lezacego_bez_numeru_zapisuje_przez_watek(qtbot, tmp_p
         ekran._tabela_lezace.selectRow(0)
         qtbot.waitUntil(lambda: ekran._przycisk_uzupelnij_numer.isEnabled(), timeout=5000)
 
+        dokument_id = ekran._zaznaczony_dokument_lezacy().id
+        zlecone: list[tuple[object, object, tuple]] = []
+        wyslij_oryginalny = ekran._kontekst.wyslij
+
+        def zapamietaj_wyslij(watek_zlecenia, id_polecenia, polecenie, *args, **kwargs):
+            zlecone.append((id_polecenia, polecenie, args))
+            wyslij_oryginalny(watek_zlecenia, id_polecenia, polecenie, *args, **kwargs)
+
+        monkeypatch.setattr(ekran._kontekst, "wyslij", zapamietaj_wyslij)
         monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: (" FZ 3/2026 ", True))
         ekran._przycisk_uzupelnij_numer.click()
 
         qtbot.waitUntil(lambda: _numer_dokumentu(sciezka_bazy, "n.pdf") == "FZ 3/2026", timeout=5000)
+        assert zlecone == [
+            (ekran_modul._POL_UZUPELNIJ_NUMER, polecenia.uzupelnij_numer_dokumentu, (dokument_id, "FZ 3/2026")),
+        ]
     finally:
         watek.zatrzymaj()
         watek.wait()
