@@ -441,6 +441,9 @@ def _faktury_z_wierszy(
     # Import leniwy: `uslugi.ksiegi_dokumenty` (przez predykat) importuje ten moduł.
     from eliczydlo.uslugi import zamkniecie_okresu
 
+    # Jedna odpowiedź na dzień i na miesiąc na całe wywołanie: wiersze tej samej listy dzielą dni i miesiące.
+    forma_po_dniu: dict[date, bool] = {}
+    zamkniety_po_miesiacu: dict[str, bool] = {}
     wynik = []
     for w in wiersze:
         # `faktura_sprzedazy.data_wystawienia` jest NULLowalna (migracja 0004,
@@ -487,7 +490,16 @@ def _faktury_z_wierszy(
             )
         miesiac = okres_miesieczny(dzien_przychodu) if dzien_przychodu is not None else None
         # Podatnik na ryczałcie nie prowadzi KPiR: jego faktura nie ma wpisu do domknięcia, więc to nie jest brak KPiR.
-        ryczalt = dzien_przychodu is not None and podatki_profil.forma_ryczalt_dnia(conn, dzien_przychodu)
+        ryczalt = False
+        if dzien_przychodu is not None:
+            if dzien_przychodu not in forma_po_dniu:
+                forma_po_dniu[dzien_przychodu] = podatki_profil.forma_ryczalt_dnia(conn, dzien_przychodu)
+            ryczalt = forma_po_dniu[dzien_przychodu]
+        miesiac_zamkniety = False
+        if miesiac is not None:
+            if miesiac not in zamkniety_po_miesiacu:
+                zamkniety_po_miesiacu[miesiac] = zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac)
+            miesiac_zamkniety = zamkniety_po_miesiacu[miesiac]
         wynik.append(
             FakturaNiezaksiegowana(
                 faktura_id=w["faktura_id"],
@@ -507,13 +519,9 @@ def _faktury_z_wierszy(
                 brak_rejestru_vat=bool(w["brak_rejestru_vat"]),
                 brak_daty_wystawienia=miesiac is None,
                 # Bez daty nie ma jak orzec, czy miesiac jest zamkniety.
-                # `False` mowi „nie twierdze, ze zamkniety", a nie „otwarty" —
+                # `False` mowi „nie twierdze, ze zamkniety”, a nie „otwarty” —
                 # wlasciwa informacja idzie do uzytkownika przez `czego_brakuje`.
-                miesiac_zamkniety=(
-                    zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac)
-                    if miesiac is not None
-                    else False
-                ),
+                miesiac_zamkniety=miesiac_zamkniety,
             )
         )
     return wynik
