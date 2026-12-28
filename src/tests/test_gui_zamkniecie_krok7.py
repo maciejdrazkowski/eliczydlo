@@ -226,6 +226,30 @@ def test_bramka_przycisku_rowna_sie_dokladnie_mozna_zamknac(
         assert ekran._przycisk_zamknij.toolTip() == powod
         assert "nie można zamknąć" in ekran._karta_werdyktu.text().lower()
 
+def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka na ukrytym ekranie tylko wpisuje się w pole; odczyt idzie przy wejściu."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranZamkniecieKrok7(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple[object, ...]] = []
+    wyslij_oryginalny = ekran._kontekst.wyslij
+
+    def licznik(*a, **k):
+        wyslane.append(a)
+        return wyslij_oryginalny(*a, **k)
+
+    monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
+
+    ekran.ustaw_okres(OKRES)
+
+    assert ekran._pole_okres.text() == OKRES
+    assert wyslane == []
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_PODSUMOWANIE):
+        ekran.show()
+    assert ekran._podsumowanie is not None
+
+
 def test_lista_kontrolna_ma_siedem_wierszy_z_uslugi(qtbot, watek_gotowy, pomost_zadan):
     """Siedem pozycji listy kontrolnej to te same siedem kroków, które
     liczy `stan_miesiaca` — ekran ich nie wymyśla i nie dopisuje."""
