@@ -340,6 +340,7 @@ def stawka_krajowa(
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+        ustawia_stan=True,
     )
 
 
@@ -489,6 +490,7 @@ def nabycie_odliczenie(
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+        ustawia_stan=True,
     )
 
 

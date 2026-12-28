@@ -459,6 +459,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
+    print(f"nieznany rodzaj faktury (nie wstawiono): {len(wynik.nieznany_rodzaj)}")
+    # Zdanie o fakturze, której program nie wstawił, idzie na wyjście zawsze, nie tylko z `--raport`.
+    for opis in wynik.nieznany_rodzaj:
+        print(f"NIEZNANY RODZAJ {opis}")
     print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
     print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
@@ -1386,6 +1390,69 @@ def _polecenie_ksiegi_konto_zasiej(args: argparse.Namespace) -> int:
         "  Znaczniki JPK_KR są puste — przypisuje się je leniwie "
         "(`ksiegi konto znacznik`), a nie przy zakładaniu konta."
     )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_reguly_konta_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    reguly = uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
+    if not reguly:
+        print("Nie ma zapisanych reguł konta kosztu zakupu.")
+    for regula in reguly:
+        czesciowe = (
+            ""
+            if regula.proporcja is None
+            else f"  proporcja {regula.proporcja}, źródło {regula.podstawa}"
+        )
+        print(
+            f"id={regula.id:<4} NIP {regula.sprzedawca_nip}  konto {regula.konto_numer}  "
+            f"odliczenie {regula.prawo}{czesciowe}"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_reguly_konta_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KsiegiError
+    from eliczydlo.core.kwoty import parsuj_proporcje_ulamek
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        regula_id = uslugi_ksiegi.dodaj_regule_konta(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi reguly-konta dodaj {args.nip}"),
+            sprzedawca_nip=args.nip,
+            konto_numer=args.konto,
+            prawo=args.odliczenie,
+            proporcja=parsuj_proporcje_ulamek(args.proporcja) if args.proporcja else None,
+            podstawa=args.podstawa_czesciowego,
+        )
+        print(f"Zapisano regułę konta kosztu zakupu id={regula_id} dla NIP {args.nip}.")
+        conn.close()
+        return 0
+    except (KsiegiError, ValueError) as e:
+        # Nieczytelna proporcja (`NieprawidloweDaneError`, podklasa ValueError) i odmowy reguły (`ksiegi.regula_*`).
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+
+def _polecenie_ksiegi_reguly_konta_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.usun_regule_konta(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi reguly-konta usun {args.id}"),
+        regula_id=args.id,
+    )
+    print(f"Usunięto regułę konta kosztu zakupu id={args.id}.")
     conn.close()
     return 0
 
@@ -4161,6 +4228,15 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     data_zamkniecia=args.data,
                 )
                 print(f"Zamknięto wniosek nr {args.id}: {args.zamkniecie} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "daty":
+                uslugi_ordynacja.zapisz_daty_interpretacji(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja daty {args.id}"),
+                    wpis_id=args.id,
+                    data_wydania=args.wydanie,
+                    data_doreczenia=args.doreczenie,
+                )
+                print(f"Zapisano daty interpretacji nr {args.id}.")
             elif args.interpretacja_polecenie == "uniewaznij":
                 uslugi_ordynacja.uniewaznij_wpis(
                     conn,
@@ -10298,9 +10374,22 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     .dra_kedu`); import do ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.dra_kedu(cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta)
+        if args.podglad:
+            wynik = uslugi_zus.podglad_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+            )
+        else:
+            wynik = uslugi_zus.zapisz_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+                oczekiwany_sha256=args.oczekiwany_sha256,
+            )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -10309,7 +10398,7 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku(wynik))
+    print(uslugi_zus.opis_wyniku(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -10438,10 +10527,19 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
     ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_zus.dra_rca_kedu_platnika(
-            cfg, conn, args.okres, dzis=date.today(), stanowiska_fep_tekst=args.stanowiska_fep or ""
+            cfg,
+            conn,
+            args.okres,
+            dzis=date.today(),
+            stanowiska_fep_tekst=args.stanowiska_fep or "",
+            zapisz=not args.podglad,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -10451,7 +10549,7 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku_platnika(wynik))
+    print(uslugi_zus.opis_wyniku_platnika(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -11051,6 +11149,27 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
             _wypisz_problem(problem)
     conn.close()
     return 0
+
+
+def _polecenie_sprawy(args: argparse.Namespace) -> int:
+    """`sprawy lista`: jedna lista spraw urzędu. Ta sama usługa co ekran „Urząd i sprawy” i strona
+    (`uslugi.sprawy_urzedu.lista`). Nic nie zapisuje."""
+    from eliczydlo.uslugi import sprawy_urzedu as uslugi_sprawy_urzedu
+
+    if args.sprawy_polecenie == "lista":
+        cfg, conn = _otworz_baze(args)
+        dzisiaj = date.today() if args.na_dzien is None else date.fromisoformat(args.na_dzien)
+        sprawy = uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj)
+        conn.close()
+        if not sprawy:
+            print("Brak spraw urzędu.")
+        for s in sprawy:
+            print(f"[{s.waga}] {s.rodzaj} nr {s.wpis_id}: {s.tytul}")
+            termin = "" if s.termin is None else f"; termin {s.termin.isoformat()}"
+            print(f"    {s.opis}; {s.termin_tekst}{termin}")
+            print(f"    czynności: {', '.join(s.czynnosci) if s.czynnosci else 'brak'}")
+        return 0
+    return 1
 
 
 def _polecenie_rozliczenie_skrzynka(args: argparse.Namespace) -> int:
@@ -20446,6 +20565,45 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień ogłoszenia w MSiG"
     )
 
+    ksiegi_reguly_konta_parser = ksiegi_sub.add_parser(
+        "reguly-konta",
+        help="reguły konta kosztu zakupu według NIP sprzedawcy (spółka z o.o.; podpowiedzi, nie księgowanie)",
+    )
+    ksiegi_reguly_konta_sub = ksiegi_reguly_konta_parser.add_subparsers(
+        dest="ksiegi_reguly_konta_polecenie"
+    )
+    ksiegi_reguly_konta_sub.add_parser("lista", help="zapisane reguły konta kosztu zakupu")
+    ksiegi_reguly_konta_dodaj = ksiegi_reguly_konta_sub.add_parser(
+        "dodaj", help="zapisz regułę: konto kosztu i prawo do odliczenia VAT dla NIP sprzedawcy"
+    )
+    ksiegi_reguly_konta_dodaj.add_argument("--nip", required=True, help="NIP sprzedawcy, 10 cyfr")
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--konto", required=True, help="konto kosztu z planu kont, np. 402"
+    )
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "czesciowe", "brak"],
+        help="prawo do odliczenia VAT podpowiadane przy dekretacji",
+    )
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--proporcja",
+        default=None,
+        help="proporcja odliczenia jako ułamek 0<p<1 — tylko z --odliczenie czesciowe",
+    )
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help="skąd wzięła się proporcja — wymagane przy --odliczenie czesciowe",
+    )
+    ksiegi_reguly_konta_usun = ksiegi_reguly_konta_sub.add_parser(
+        "usun", help="usuń regułę konta kosztu zakupu"
+    )
+    ksiegi_reguly_konta_usun.add_argument(
+        "--id", type=int, required=True, help="id reguły z `ksiegi reguly-konta lista`"
+    )
+
     ksiegi_konto_parser = ksiegi_sub.add_parser("konto", help="plan kont")
     ksiegi_konto_sub = ksiegi_konto_parser.add_subparsers(dest="ksiegi_konto_polecenie")
 
@@ -22025,6 +22183,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     spolka_zaliczki_lista_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
 
+    sprawy_parser = subparsers.add_parser(
+        "sprawy", help="jedna lista spraw urzędu: pisma, kontrole, raty, interpretacje, MDR i pełnomocnictwa z terminem"
+    )
+    sprawy_sub = sprawy_parser.add_subparsers(dest="sprawy_polecenie", required=True)
+    sprawy_lista = sprawy_sub.add_parser("lista", help="pokaż sprawy z terminami, otwarte z najbliższym pierwsze")
+    sprawy_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień liczenia terminów (domyślnie dziś)")
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
@@ -22095,6 +22259,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (art. 14m § 2)",
     )
     ord_int_zmiana.add_argument("--rozliczenie", required=True, choices=["roczne", "kwartalne", "miesieczne"])
+    ord_int_daty = ord_int_sub.add_parser(
+        "daty", help="wpisz datę wydania albo doręczenia interpretacji jednym poleceniem (jedna transakcja)"
+    )
+    ord_int_daty.add_argument("--id", required=True, type=int)
+    ord_int_daty.add_argument("--wydanie", metavar="RRRR-MM-DD", help="dzień wydania (art. 14d § 1)")
+    ord_int_daty.add_argument("--doreczenie", metavar="RRRR-MM-DD", help="dzień doręczenia (art. 144a § 2)")
     ord_int_uniewaznij = ord_int_sub.add_parser(
         "uniewaznij", help="unieważnij wniosek z powodem (np. błędna data złożenia; zostaje na liście)"
     )
@@ -26280,6 +26450,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="korekta złożonej DRA: plik z numerem o jeden wyższym (02, 03, ...); bez złożonej deklaracji odmowa",
     )
+    zus_dra_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje kwoty i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--stanowiska-fep",
+        metavar="N",
+        help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP (droga płatnika)",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
+    )
     zus_zgloszenie_parser = zus_sub.add_parser(
         "zgloszenie",
         help="zgłoszenie do ubezpieczeń ZUA albo ZZA z kartoteki jako plik KEDU 5.7; program nie wysyła",
@@ -26342,6 +26528,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stanowiska-fep",
         metavar="N",
         help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje sumy i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
     )
     zus_dra_rca_zlozenie_parser = zus_sub.add_parser(
         "dra-rca-kedu-zlozenie",
@@ -28510,6 +28707,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ordynacja":
         return _polecenie_ordynacja(args)
+    if args.polecenie == "sprawy":
+        return _polecenie_sprawy(args)
     if args.polecenie == "zdalnie":
         from eliczydlo.klienci import wykonawca_zdalny
 
@@ -28677,6 +28876,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_likwidacja_otworz(args)
             if args.ksiegi_likwidacja_polecenie == "ogloszenie":
                 return _polecenie_ksiegi_likwidacja_ogloszenie(args)
+        if args.ksiegi_polecenie == "reguly-konta":
+            if args.ksiegi_reguly_konta_polecenie == "lista":
+                return _polecenie_ksiegi_reguly_konta_lista(args)
+            if args.ksiegi_reguly_konta_polecenie == "dodaj":
+                return _polecenie_ksiegi_reguly_konta_dodaj(args)
+            if args.ksiegi_reguly_konta_polecenie == "usun":
+                return _polecenie_ksiegi_reguly_konta_usun(args)
         if args.ksiegi_polecenie == "konto":
             if args.ksiegi_konto_polecenie == "zasiej":
                 return _polecenie_ksiegi_konto_zasiej(args)

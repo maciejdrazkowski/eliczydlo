@@ -197,6 +197,7 @@ from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi import reguly_konta as ksiegi_reguly_konta
 from eliczydlo.ksiegi.wycena_zobowiazan import Wycena, WynikWyceny
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -293,6 +294,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi import sprawy_urzedu as uslugi_sprawy_urzedu
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
@@ -2788,6 +2790,52 @@ def usun_regule_zakupu(
     """Mutacja — `uslugi.kpir.usun_regule_zakupu`; nieznane id to odmowa
     `kpir.regula_nieznana`, nie ciche nicnierobienie."""
     uslugi_kpir.usun_regule_zakupu(cfg, conn, regula_id, kontekst=kontekst)
+
+
+def dodaj_regule_konta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    konto_numer: str,
+    odliczenie: str,
+    proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
+) -> int:
+    """Mutacja — `uslugi.ksiegi.dodaj_regule_konta`; ten sam zapis co `ksiegi reguly-konta dodaj`.
+
+    Prawo do odliczenia jest wyborem z listy: wartość spoza niej to odmowa przed zapisem.
+    Proporcję i źródło proporcji sprawdza domena, a nie klient."""
+    return uslugi_ksiegi.dodaj_regule_konta(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        sprzedawca_nip=sprzedawca_nip,
+        konto_numer=_wymagany(konto_numer, "konto"),
+        prawo=cast(
+            PrawoDoOdliczenia,
+            _wybor_z_listy("odliczenie", odliczenie, ("pelne", "czesciowe", "brak")),
+        ),
+        proporcja=proporcja,
+        podstawa=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
+    )
+
+
+def usun_regule_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.ksiegi.usun_regule_konta`; nieznane id to odmowa, nie ciche nicnierobienie."""
+    uslugi_ksiegi.usun_regule_konta(cfg, conn, kontekst=kontekst, regula_id=regula_id)
+
+
+def pobierz_reguly_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[ksiegi_reguly_konta.RegulaKonta]:
+    """Czysty odczyt reguł konta kosztu zakupu spółki (`uslugi.ksiegi.pobierz_reguly_konta`);
+    sygnatura jednolita z resztą wątku roboczego, więc `kontekst` jest tu nieużywany."""
+    del kontekst
+    return uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
 
 
 def odrzuc_propozycje_reguly(
@@ -13212,7 +13260,14 @@ ZDANIE_IMPORT_DRA_KEDU = uslugi_zus.ZDANIE_IMPORT_EPLATNIKA
 
 
 def zapisz_dra_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, korekta: bool = False
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+    oczekiwany_sha256: str | None = None,
 ) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
     strony: ta sama funkcja co `eliczydlo.__main__._polecenie_zus_dra_kedu`
@@ -13220,15 +13275,42 @@ def zapisz_dra_kedu(
     waliduje go XSD przed zapisem i niczego nie wysyła. Odmowa (inny kod
     tytułu, okres przed działalnością albo bez reguł, brak danych płatnika)
     wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki. `korekta=True` zapisuje
-    korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole)."""
-    return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today(), korekta=korekta)
+    korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole).
+    `oczekiwany_sha256` to skrót z podglądu: gdy dane się zmieniły, zapis odmawia bez pliku."""
+    return uslugi_zus.zapisz_dra(
+        cfg,
+        conn,
+        okres,
+        dzis=date.today(),
+        korekta=korekta,
+        stanowiska_fep_tekst=stanowiska_fep_tekst,
+        oczekiwany_sha256=oczekiwany_sha256,
+    )
 
 
-def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu) -> str:
-    """Wydruk kontrolny pliku z `zapisz_dra_kedu` (kod tytułu, dochód,
-    podstawa, składka, ścieżka, SHA-256) — ten sam tekst, który wypisuje CLI.
-    Bez PESEL-u i nazwiska: idzie na ekran, do okna i na stronę."""
-    return uslugi_zus.opis_wyniku(wynik)
+def podglad_dra_kedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
+    """Pokazanie DRA za `okres` bez zapisu pliku, dla okna i strony: ta sama funkcja co
+    `zus dra-kedu --podglad` (`uslugi.zus.podglad_dra`). Kwoty i odmowy są jak przy zapisie, a na dysku
+    nic się nie zmienia. Zapis z `oczekiwany_sha256` tego podglądu to osobny krok."""
+    return uslugi_zus.podglad_dra(
+        cfg, conn, okres, dzis=date.today(), korekta=korekta, stanowiska_fep_tekst=stanowiska_fep_tekst
+    )
+
+
+def wydruk_kontrolny_dra_kedu(
+    wynik: uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu, *, zapisano: bool = True
+) -> str:
+    """Wydruk kontrolny DRA (właściciela albo płatnika) z zapisu, albo podglądu z `podglad_dra_kedu`
+    (`zapisano=False`), ten sam tekst co w CLI. Bez PESEL-u i nazwiska: idzie na ekran, do okna i na stronę."""
+    return uslugi_zus.opis_wyniku(wynik, zapisano=zapisano)
 
 
 def odnotuj_zlozenie_dra_kedu(
@@ -13532,14 +13614,36 @@ def zapisz_dra_rca_kedu(
     *,
     kontekst: Kontekst,
     stanowiska_fep_tekst: str = "",
+    oczekiwany_sha256: str | None = None,
 ) -> uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres`: ta sama funkcja co CLI
     `zus dra-rca-kedu --okres`. Zapisuje plik w `20_BIEZACE/<rok>/zus/`, waliduje XSD
     i niczego nie wysyła. Odmowa (brak osób, brak zatwierdzonej listy, zła stopa,
     brak VIII.02 przy pracownikach z FEP) wychodzi wyjątkiem bez pliku. `stanowiska_fep_tekst`
-    to pole VIII.02 z formularza albo okna, pusty tekst to brak wartości."""
+    to pole VIII.02 z formularza albo okna, pusty tekst to brak wartości. `oczekiwany_sha256` działa jak przy DRA właściciela."""
     return uslugi_zus.dra_rca_kedu_platnika(
-        cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst
+        cfg,
+        conn,
+        okres,
+        dzis=date.today(),
+        stanowiska_fep_tekst=stanowiska_fep_tekst,
+        oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+def podglad_dra_rca_kedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    stanowiska_fep_tekst: str = "",
+) -> uslugi_zus.PlikDraRcaKedu:
+    """Pokazanie DRA płatnika z osobami zgłoszonymi bez zapisu pliku, dla panelu „DRA i RCA płatnika” (okno i strona).
+    Odmowa (brak osób, brak listy, VIII.02) jest ta sama co przy zapisie. Zapis z `oczekiwany_sha256` tego podglądu
+    idzie przez `zapisz_dra_rca_kedu`."""
+    return uslugi_zus.dra_rca_kedu_platnika(
+        cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst, zapisz=False
     )
 
 
@@ -13550,12 +13654,6 @@ def potwierdz_brak_wyplat_zus(
     `zus potwierdz-brak-wyplat --okres`. Zapis to wpis w dzienniku zdarzeń; bez niego DRA płatnika z umową
     w tym miesiącu odmawia. Odmowa wychodzi wyjątkiem i nie zostawia wpisu."""
     uslugi_zus.potwierdz_brak_wyplat(cfg, conn, okres, kontekst=kontekst)
-
-
-def wydruk_kontrolny_dra_rca_kedu(wynik: uslugi_zus.PlikDraRcaKedu) -> str:
-    """Wydruk kontrolny pliku z `zapisz_dra_rca_kedu` (sumy IV.37, VI.07, VII.03, IX.02,
-    ścieżka, SHA-256). Bez PESEL-u i nazwisk: idzie na ekran, do okna i na stronę."""
-    return uslugi_zus.opis_wyniku_platnika(wynik)
 
 
 def odnotuj_zlozenie_dra_rca_kedu(
@@ -15571,3 +15669,73 @@ def lista_mdr(
 ) -> tuple[podatki_ordynacja.Mdr, ...]:
     """Rejestr informacji MDR (ekran, strona i CLI): czysty odczyt."""
     return tuple(podatki_ordynacja.lista_mdr(conn))
+
+
+def zapisz_daty_interpretacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_wydania: str | None = None,
+    data_doreczenia: str | None = None,
+) -> None:
+    """„Wpisz daty interpretacji” (trasa w F23): ta sama funkcja co `uslugi.ordynacja.zapisz_daty_interpretacji`."""
+    del cfg
+    uslugi_ordynacja.zapisz_daty_interpretacji(
+        conn, kontekst, wpis_id=wpis_id, data_wydania=data_wydania, data_doreczenia=data_doreczenia
+    )
+
+
+def podglad_pisma(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sposob: str,
+    data_zdarzenia: str,
+    data_odebrania: str | None = None,
+    termin_rodzaj: str | None = None,
+    termin_liczba: int | None = None,
+) -> uslugi_ordynacja.PodgladPisma:
+    """Podgląd pisma od organu przed zapisem: doręczenie i termin, których zapis by użył. Nic nie zapisuje."""
+    del cfg, conn, kontekst
+    return uslugi_ordynacja.podglad_pisma(
+        sposob=sposob,
+        data_zdarzenia=data_zdarzenia,
+        data_odebrania=data_odebrania,
+        termin_rodzaj=termin_rodzaj,
+        termin_liczba=termin_liczba,
+    )
+
+
+def organy_z_pism(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Podpowiedź organów do pola „organ” pisma: różne organy z rejestru pism, najnowszy pierwszy."""
+    del cfg, kontekst
+    return uslugi_ordynacja.organy_z_pism(conn)
+
+
+def podglad_rat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kwota: str,
+    raty: Sequence[tuple[str, str]],
+) -> uslugi_decyzje_organu.PodgladRat:
+    """Podgląd rat dokumentu przed zapisem: suma, różnica do kwoty i terminy po przesunięciu. Nic nie zapisuje."""
+    del cfg, conn, kontekst
+    return uslugi_decyzje_organu.podglad_rat(kwota=kwota, raty=raty)
+
+
+def pobierz_sprawy_urzedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> tuple[uslugi_sprawy_urzedu.Sprawa, ...]:
+    """Jedna lista spraw urzędu (ekran „Urząd i sprawy”, strona i CLI `sprawy lista`): ta sama funkcja co
+    `uslugi.sprawy_urzedu.lista`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    del kontekst
+    return uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj or date.today())

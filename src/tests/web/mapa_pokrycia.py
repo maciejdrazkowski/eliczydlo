@@ -240,6 +240,7 @@ MAPA: dict[str, Wpis] = {
     "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
+    # Przycisk „Pokaż DRA”: ten sam ekran i etap co zapis, bez pliku na dysku.
     # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
@@ -486,6 +487,7 @@ MAPA: dict[str, Wpis] = {
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    "podglad_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     # Potwierdzenie braku wypłat w miesiącu DRA: ten sam panel, co plik DRA płatnika.
     "potwierdz_brak_wyplat_zus": Wpis("dra_rca_platnika", "5c"),
@@ -632,12 +634,18 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
     "drukuj_ksiege": "zapis PDF w 20_BIEZACE przez `kpir_wydruk.zbuduj_pdf`; heurystyka nie widzi zapisu w bibliotece PDF",
     "pdf_faktury_rr": "zapis PDF faktury VAT RR w 20_BIEZACE/<rok>/vat-rr przez bibliotekę PDF; heurystyka nie widzi zapisu",
+    # Zapis DRA idzie zapisz_dra_kedu -> zapisz_dra -> _droga_dra -> dra_kedu -> _zapisz_atomowo: plik jest na czwartym
+    # poziomie, poza zasięgiem heurystyki.
+    "zapisz_dra_kedu": "zapis pliku KEDU DRA w 20_BIEZACE/<rok>/zus przez usługę zapisz_dra (czwarty poziom)",
 }
 
 #: Mutujące adaptery bez ekranu na stronie, z powodem. Strona nie zakłada podmiotów:
 #: centrum pokazuje procedurę CLI, a zakładanie działa przed łączem (okno startu).
 BEZ_STRONY: dict[str, str] = {
+    "zapisz_daty_interpretacji": "trasa w F23",
     "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
+    "dodaj_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
+    "usun_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
 }
 
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest
