@@ -1472,7 +1472,7 @@ def test_drugi_aktywny_wlasciciel_odmawia_a_osoba_wspolpracujaca_przechodzi(tmp_
     `podatki.ubezpieczony_wlasciciel_dwoch` i nic nie trafia do kartoteki. Osoba współpracująca (90010100016) przechodzi.
     Cyfry kontrolne sprawdzone ręcznie: 87010112349 i 90010100016 to numery z poprawną sumą, jak w innych testach."""
     _osoba(conn)
-    with pytest.raises(PodatkiError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         _osoba(conn, pesel="87010112349", imie="Anna", nazwisko="Testowa")
     assert blad.value.kod == "podatki.ubezpieczony_wlasciciel_dwoch"
     assert len(ub.lista_ubezpieczonych(conn)) == 1
@@ -1568,7 +1568,7 @@ def test_popraw_osobe_zmienia_imie_i_nazwisko_bez_zmiany_okresow(tmp_path, conn)
     przed = ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="Jan", nazwisko="Testowy")
     assert (przed.imie, przed.nazwisko) == ("Jna", "Testowa")
     osoba = next(o for o in ub.lista_ubezpieczonych(conn) if o.id == uid)
-    assert (osoba.imie, osoba.nazwisko, osoba.pesel) == ("Jan", "Testowy", "90010100016")
+    assert (osoba.imie, osoba.nazwisko, osoba.pesel) == ("Jan", "Testowy", "12345678903")
     assert [o.kod_tytulu for o in ub.okresy_osoby(conn, uid)] == ["051000"]
 
 

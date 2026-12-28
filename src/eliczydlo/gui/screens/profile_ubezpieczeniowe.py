@@ -489,10 +489,12 @@ class _SkladkaRecznaDialog(QDialog):
         self._miesiac.setPlaceholderText("RRRR-MM, np. 2026-07")
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("suma czterech składników, np. 1234,56")
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Miesiąc:", self._miesiac)
         uklad_formularza.addRow("Suma składek (zł):", self._kwota)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -515,6 +517,9 @@ class _SkladkaRecznaDialog(QDialog):
 
     def kwota(self) -> str:
         return self._kwota.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
 
 
 class _ZamknijOkresDialog(QDialog):

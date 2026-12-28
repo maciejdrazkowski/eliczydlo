@@ -3757,7 +3757,6 @@ def popraw_osobe_ubezpieczenia(
 ) -> str:
     """Poprawia imię i nazwisko osoby w kartotece (CLI `podatki osoba-popraw`, okno, strona). PESEL i okresy zostają,
     więc żadna składka ani DRA się nie zmienia. Dziennik ma dane sprzed i po. Zwraca komunikat dla użytkownika."""
-    uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         przed = podatki_ubezpieczenie.popraw_osobe(
             conn, ubezpieczony_id=ubezpieczony_id, imie=imie, nazwisko=nazwisko
@@ -3989,7 +3988,6 @@ def popraw_podstawe_etatu(
 ) -> str:
     """Poprawia kwotę okna podstawy z etatu (CLI `podatki podstawa-etatu-popraw`, okno, strona). Rozliczone miesiące,
     które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Dziennik ma kwotę przed i po oraz miesiące do korekty."""
-    uslugi_kpir.wymagaj_kpir(cfg)
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
         przed = podatki_ubezpieczenie.popraw_podstawe_etatu(
@@ -4019,7 +4017,6 @@ def usun_podstawe_etatu(
 ) -> str:
     """Usuwa okno podstawy z etatu wpisane przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
     Rozliczone miesiące, które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Dziennik ma stan sprzed."""
-    uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         przed = podatki_ubezpieczenie.usun_podstawe_etatu(
             conn, okno_id=okno_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra

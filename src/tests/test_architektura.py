@@ -1514,6 +1514,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
         byly_pracodawca=False,
     ),
+    "usun_okres_ubezpieczenia": lambda cfg, conn: uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        okres_id=1,
+        potwierdzam_korekte_dra=False,
+    ),
     "usun_ulge_skladkowa": lambda cfg, conn: uslugi_podatki.usun_ulge_skladkowa(
         cfg,
         conn,
@@ -1600,6 +1607,44 @@ def _osoba_r8(conn: sqlite3.Connection) -> int:
     )
 
 
+def _okno_etatu_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> int:
+    """Zakłada okno podstawy z etatu osobie spółki i zwraca jego id, bo poprawka i usunięcie biorą okno po id."""
+    uid = _osoba_r8(conn)
+    uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=uid,
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="4806,00",
+    )
+    return int(conn.execute("SELECT id FROM podstawa_etatu WHERE ubezpieczony_id = ?", (uid,)).fetchone()[0])
+
+
+def _popraw_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
+    """Poprawka kwoty okna bez rozliczonych miesięcy: miesiące zostają, więc usługa idzie bez korekty DRA."""
+    return uslugi_podatki.popraw_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        okno_id=_okno_etatu_r8(cfg, conn),
+        kwota_tekst="5000,00",
+        potwierdzam_korekte_dra=False,
+    )
+
+
+def _usun_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
+    """Usunięcie okna bez rozliczonych miesięcy: nie zmienia składek, więc przechodzi bez korekty DRA."""
+    return uslugi_podatki.usun_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        okno_id=_okno_etatu_r8(cfg, conn),
+        potwierdzam_korekte_dra=False,
+    )
+
+
 def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
     """Usługa zamyka tylko otwarte okno podstawy z etatu, więc najpierw takie okno zakłada osobie spółki."""
     uid = _osoba_r8(conn)
@@ -1682,6 +1727,18 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     ),
     # Zamknięcie otwartego okna: ostatni miesiąc podaje właściciel, program nie zgaduje końca.
     "zamknij_podstawe_etatu": _zamknij_etat_r8,
+    # Poprawka danych osoby zmienia tylko imię i nazwisko: PESEL i okresy zostają, więc bez bramy i bez korekty DRA.
+    "popraw_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=_osoba_r8(conn),
+        imie="Ewa",
+        nazwisko="Nowak",
+    ),
+    # Poprawka i usunięcie okna podstawy z etatu: tak jak zapis okna, bez bramy KPiR (CLI jest poza bramą).
+    "popraw_podstawe_etatu": _popraw_etat_r8,
+    "usun_podstawe_etatu": _usun_etat_r8,
     "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
         cfg, conn, ubezpieczony_id=_osoba_r8(conn)
     ),
