@@ -49,8 +49,10 @@ def test_rachunek_wlasny_domyslny_gdy_brak_kolumny_w_pliku():
 
 
 def test_brak_rachunku_wlasnego_rzuca_blad_jawny():
-    with pytest.raises(NieprawidloweDaneError, match="rachunku własnego"):
+    with pytest.raises(NieprawidloweDaneError, match="rachunku własnego") as exc_info:
         bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv")
+    # Osobny kod, żeby okno i strona mogły wskazać brak rachunku bez czytania treści komunikatu.
+    assert exc_info.value.kod == "bank.csv_brak_rachunku"
 
 
 def test_nieznany_naglowek_rzuca_wyjatek_z_lista_brakujacych_kolumn():
@@ -323,3 +325,42 @@ def test_wyciag_z_profilem_z_konfiguracji_importuje_sie_przez_usluge(tmp_path):
     finally:
         conn.close()
     assert len(wynik.zaimportowane) == 2
+
+
+def test_wynik_importu_niesie_rachunek_i_okresy_mimo_bledu_eksportu(tmp_path, monkeypatch):
+    # Wyciąg z dwoma wierszami za wrzesień. Eksport pada, więc zapis jest w bazie, a wynik ma rachunek i miesiące
+    # z pliku mimo ostrzeżenia. Bez tych pól panel przelewów nie wie, który miesiąc pokazać po imporcie.
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+    def _brak_miejsca(cfg, conn):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", _brak_miejsca)
+    plik = tmp_path / "wyciag.csv"
+    plik.write_text(CSV_DOMYSLNY, encoding="utf-8")
+    try:
+        wynik = uslugi_bank.importuj_csv_i_eksportuj(
+            cfg,
+            conn,
+            plik,
+            kontekst=kontekst_testowy("import wyciągu z rachunkiem i okresami"),
+            rachunek_wlasny="PL61109010140000071219812874",
+        )
+    finally:
+        conn.close()
+    assert wynik.eksport == []
+    assert "brak miejsca na dysku" in wynik.ostrzezenie_eksportu
+    assert wynik.rachunek == "PL61109010140000071219812874"
+    assert wynik.okresy == ("2026-09",)
