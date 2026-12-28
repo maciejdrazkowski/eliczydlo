@@ -1000,21 +1000,23 @@ def _zakupy_prognozy(
         # Saldo liczy się z należności po korekcie, więc zapłata równa należności zeruje całą grupę. Bez zapłat
         # saldo to sama należność, także ujemna, gdy korekta jest większa od faktury.
         saldo = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
-        if saldo.saldo is None:
-            # Zapłaty w walucie obcej nie odejmują się w prognozie: faktura i korekty zostają osobno.
+        kwota = saldo.saldo
+        if kwota is None:
+            # Saldo nieznane („nie wiadomo, ile zostało”): zapłaty w walucie obcej nie odejmują się w prognozie,
+            # więc faktura i korekty zostają osobno, a wiersz pokazuje brutto z uwagą.
             continue
-        if saldo.saldo == 0:
+        if kwota == 0:
             pominiete.add(pierwotna_id)
             # Zero z rozliczenia w księgach faktury walutowej zostawia korekty osobnymi pozycjami, jak przy sprzedaży.
             if not saldo.zamkniete_w_ksiegach:
                 pominiete.update(korekty)
-        elif saldo.saldo > 0 and brutto_po_id[pierwotna_id] > 0:
-            wlaczone[pierwotna_id] = saldo.saldo
+        elif kwota > 0 and brutto_po_id[pierwotna_id] > 0:
+            wlaczone[pierwotna_id] = kwota
             pominiete.update(korekty)
-        elif saldo < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
+        elif kwota < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
             # Nadpłata: zapłaty przekraczają należność po korekcie. Jedna pozycja z ujemną różnicą; sama faktura
             # bez odjęcia zapłat pokazałaby kwotę do zapłaty, której nie ma.
-            wlaczone[pierwotna_id] = saldo
+            wlaczone[pierwotna_id] = kwota
             pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
