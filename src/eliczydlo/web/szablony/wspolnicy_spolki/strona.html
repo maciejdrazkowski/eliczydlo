@@ -101,7 +101,7 @@
   {% elif miesiac and not odmowa %}
   <p>Za rok {{ miesiac[:4] }} nie ma wpisanych składek wybranego wspólnika.</p>
   {% endif %}
-  {% call formularz("/wspolnicy-spolki/skladki", "wynik-wspolnicy-skladki", token_skladki, "Zapisz składki wspólnika za miesiąc") %}
+  {% call formularz("/wspolnicy-spolki/skladki", "wynik-wspolnicy-skladki", token_skladki, "Zapisz składki wspólnika za miesiąc", id_tokenu="tok-skladki") %}
     <p class="pole"><label for="skladki-wspolnik">Wspólnik</label>
     <select id="skladki-wspolnik" name="wspolnik_id" required>
       {% for wspolnik in wspolnicy %}
@@ -139,11 +139,11 @@
     <p>Za {{ miesiac }} nie ma zapisanych zaliczek wspólników.</p>
     {% endif %}
   {% endif %}
-  {% call formularz("/wspolnicy-spolki/policz", "wynik-wspolnicy-policz", token_policz, "Policz zaliczki za miesiąc") %}
+  {% call formularz("/wspolnicy-spolki/policz", "wynik-wspolnicy-policz", token_policz, "Policz zaliczki za miesiąc", id_tokenu="tok-policz") %}
     {{ pole("miesiac", "Miesiąc do policzenia, RRRR-MM", miesiac, typ="text") }}
   {% endcall %}
   <p class="przypis">Cofnięcie usuwa zaliczki ostatniego policzonego miesiąca, na przykład po zmianie w KPiR. Potem policz je jeszcze raz.</p>
-  {% call formularz("/wspolnicy-spolki/cofnij", "wynik-wspolnicy-cofnij", token_cofnij, "Cofnij zaliczki za miesiąc") %}
+  {% call formularz("/wspolnicy-spolki/cofnij", "wynik-wspolnicy-cofnij", token_cofnij, "Cofnij zaliczki za miesiąc", id_tokenu="tok-cofnij") %}
     {{ pole("miesiac", "Miesiąc do cofnięcia, RRRR-MM", miesiac, typ="text", prefiks="cofnij-") }}
   {% endcall %}
 </section>

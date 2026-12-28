@@ -314,6 +314,7 @@ def skladki_zapisz(
         odmowa_zwalnia_token=True,
         skrot_danych=True,
         ustawia_stan=True,
+        id_tokenu="tok-skladki",
     )
 
 
@@ -341,6 +342,7 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         odswiez=_odswiez_miesiac(miesiac),
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+        id_tokenu="tok-policz",
     )
 
 
@@ -365,4 +367,5 @@ def cofnij(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         odswiez=_odswiez_miesiac(miesiac),
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+        id_tokenu="tok-cofnij",
     )

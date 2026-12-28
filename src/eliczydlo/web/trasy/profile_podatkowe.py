@@ -377,7 +377,7 @@ def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) 
                     status_code=409,
                 )
             return fragment_zadania(request, None, blad=str(blad), status=400)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-wynik-kurs")
 
 
 @router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz")

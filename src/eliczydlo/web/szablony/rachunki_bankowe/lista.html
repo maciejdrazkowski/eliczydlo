@@ -35,7 +35,7 @@
   <details class="sekcja">
     <summary>Ustaw jako domyślny</summary>
     <p class="przytlumiony">Zmienia rachunek drukowany na KOLEJNEJ wystawianej fakturze sprzedaży.</p>
-    {% call formularz("/rachunki-bankowe/domyslny", "wynik-domyslny", token_domyslny, "Ustaw jako domyślny") %}
+    {% call formularz("/rachunki-bankowe/domyslny", "wynik-domyslny", token_domyslny, "Ustaw jako domyślny", id_tokenu="tok-domyslny") %}
       {{ wybor("rachunek_id", "Rachunek", do_domyslnego, prefiks="domyslny-") }}
     {% endcall %}
   </details>
@@ -44,7 +44,7 @@
   <details class="sekcja">
     <summary>Ustaw walutę rachunku</summary>
     <p class="przytlumiony">Rachunek bez waluty dostaje ją tutaj (wyciąg CSV jej nie podaje). Znaną walutę zmienia się tylko przy rachunku bez pozycji i wyciągu; kod ISO 4217 wielkimi literami, np. EUR.</p>
-    {% call formularz("/rachunki-bankowe/waluta", "wynik-waluta", token_waluta, "Ustaw walutę") %}
+    {% call formularz("/rachunki-bankowe/waluta", "wynik-waluta", token_waluta, "Ustaw walutę", id_tokenu="tok-waluta") %}
       {{ wybor("rachunek_id", "Rachunek", do_waluty, prefiks="waluta-") }}
       {{ pole("waluta", "Waluta (ISO 4217)", podpowiedz="np. EUR") }}
     {% endcall %}
