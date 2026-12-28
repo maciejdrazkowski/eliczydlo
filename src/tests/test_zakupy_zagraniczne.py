@@ -2155,3 +2155,48 @@ def test_nota_na_import_wycofany_bez_storna_kpir_to_odmowa_bez_zapisu(cfg, conn)
     assert blad.value.kod == "rejestr_vat.korekta_importu_wycofana"
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == wpisow_przed
+
+
+def test_eksport_sprzedaz_ma_import_uslug_ue_jak_jpk(cfg, conn, tmp_path):
+    """Import usług UE 1000,00 zł netto, VAT 230,00 zł (23 %), pełne odliczenie, ten sam miesiąc. Ręcznie: 1000 + 230.
+    Eksport sprzedaży CSV ma wiersz z K_29 = 1000.00 i K_30 = 230.00, tak jak JPK; nagłówek ma K_25–K_32."""
+    import csv
+
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, ("2026-09-08", "DA-CSV-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        czytnik = csv.DictReader(f)
+        wiersze = list(czytnik)
+
+    assert all(f"k_{n}" in czytnik.fieldnames for n in range(25, 33))
+    importy = [w for w in wiersze if w["k_29"]]
+    assert [(w["k_29"], w["k_30"]) for w in importy] == [("1000.00", "230.00")]
+
+
+def test_eksport_sprzedaz_pomija_wycofany_import_uslug(cfg, conn, tmp_path):
+    """Import usług UE wycofany (pomyłka w kwocie): wycofany wiersz rejestru nie wchodzi do CSV sprzedaży, tak jak do JPK."""
+    import csv
+
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, ("2026-09-08", "DA-CSV-2", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        data_storna="2026-09-08",
+        powod="Pomyłka w kwocie netto",
+        rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+    )
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+
+    assert [w for w in wiersze if w["k_29"]] == []
