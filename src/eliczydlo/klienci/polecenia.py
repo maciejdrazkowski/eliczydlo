@@ -7099,6 +7099,7 @@ def oznacz_bez_dopasowania(
 
 
 def zapisz_rozstrzygniecie_mpp(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     pozycja_id: int,
     faktura_id: int,
@@ -7108,17 +7109,17 @@ def zapisz_rozstrzygniecie_mpp(
     kontekst: Kontekst,
 ) -> None:
     """Rozstrzygnięcie zapłaty poza MPP (`bank mpp-rozstrzygnij`, okno i strona). Cienki wrapper na
-    `uslugi.bank.zapisz_rozstrzygniecie_mpp`."""
+    `uslugi.bank.zapisz_rozstrzygniecie_mpp`. `cfg` nieużywane (sygnatura jak przy `cofnij_brak_dopasowania`)."""
     uslugi_bank.zapisz_rozstrzygniecie_mpp(
         conn, pozycja_id, faktura_id, rodzaj=rodzaj, data=data, kontekst=kontekst
     )
 
 
 def cofnij_rozstrzygniecie_mpp(
-    conn: sqlite3.Connection, pozycja_id: int, faktura_id: int, *, rodzaj: str, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, faktura_id: int, *, rodzaj: str, kontekst: Kontekst
 ) -> None:
     """Cofnięcie rozstrzygnięcia zapłaty poza MPP (`bank mpp-cofnij`, okno i strona). Cienki wrapper na
-    `uslugi.bank.cofnij_rozstrzygniecie_mpp`."""
+    `uslugi.bank.cofnij_rozstrzygniecie_mpp`. `cfg` nieużywane."""
     uslugi_bank.cofnij_rozstrzygniecie_mpp(conn, pozycja_id, faktura_id, rodzaj=rodzaj, kontekst=kontekst)
 
 

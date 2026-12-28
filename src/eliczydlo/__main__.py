@@ -11826,6 +11826,7 @@ def _polecenie_bank_mpp_rozstrzygnij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         polecenia.zapisz_rozstrzygniecie_mpp(
+            cfg,
             conn,
             args.pozycja,
             args.faktura,
@@ -11853,6 +11854,7 @@ def _polecenie_bank_mpp_cofnij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         polecenia.cofnij_rozstrzygniecie_mpp(
+            cfg,
             conn,
             args.pozycja,
             args.faktura,

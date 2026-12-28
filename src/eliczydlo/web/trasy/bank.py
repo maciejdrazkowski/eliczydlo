@@ -1382,6 +1382,7 @@ def mpp_rozstrzygnij(
 
         def wykonaj() -> dict[str, str]:
             polecenia.zapisz_rozstrzygniecie_mpp(
+                kon.cfg,
                 kon.conn,
                 pozycja,
                 faktura,
@@ -1422,6 +1423,7 @@ def mpp_cofnij(
 
         def wykonaj() -> dict[str, str]:
             polecenia.cofnij_rozstrzygniecie_mpp(
+                kon.cfg,
                 kon.conn,
                 pozycja,
                 faktura,
