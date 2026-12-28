@@ -8172,7 +8172,8 @@ def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
         return 0
 
     for pozycja in pozycje:
-        print(f"{pozycja.lp}. {pozycja.nazwa} — {pozycja.cena_nabycia} zł")
+        # Numer z listy to `id`, po nim usługa likwiduje pozycję; `lp` to tylko kolejność w ewidencji.
+        print(f"{pozycja.id}. {pozycja.nazwa} — {pozycja.cena_nabycia} zł")
         print(
             f"    nabyto {pozycja.data_nabycia}, przyjęto {pozycja.data_przyjecia}, "
             f"dowód zakupu {pozycja.numer_dowodu_zakupu}"
