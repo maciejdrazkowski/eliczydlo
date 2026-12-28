@@ -613,9 +613,11 @@ def _luki_zaliczek(conn: sqlite3.Connection, miesiac: str, wspolnicy: tuple[Wspo
     for poprzedni in _miesiace_od_stycznia(miesiac)[:-1]:
         if dochod_spolki_narastajaco(conn, poprzedni) <= 0:
             continue
-        pierwszy = date(int(poprzedni[:4]), int(poprzedni[5:7]), 1)
+        # Wspólnik, który wchodzi w połowie miesiąca, ma dochód za ten miesiąc, więc obowiązywanie sprawdza się
+        # na ostatni dzień miesiąca, a nie na pierwszy.
+        ostatni = ostatni_dzien_miesiaca(poprzedni)
         for w in wspolnicy:
-            if not _obowiazuje(w, pierwszy):
+            if not _obowiazuje(w, ostatni):
                 continue
             ma_zaliczke = conn.execute(
                 "SELECT 1 FROM zaliczka_wspolnika WHERE wspolnik_id = ? AND miesiac = ? LIMIT 1",
