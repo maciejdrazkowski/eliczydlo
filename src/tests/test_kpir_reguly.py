@@ -604,6 +604,47 @@ def test_historia_sprzedawcow_liczy_decyzje_i_najwyzsza_kwote(conn):
     assert wpis.ostatnia in wpis.decyzje
 
 
+def _drugi_wiersz_kpir(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Drugi wiersz KPiR tej samej faktury, jaki dopisuje zwrot albo korekta RR: kopia wiersza z nowym `lp`."""
+    kolumny = [r[1] for r in conn.execute("PRAGMA table_info(kpir_wpis)") if r[1] not in ("id", "lp")]
+    lista = ", ".join(kolumny)
+    conn.execute(
+        f"INSERT INTO kpir_wpis (lp, {lista}) SELECT (SELECT MAX(lp) + 1 FROM kpir_wpis), {lista} "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+
+def test_historia_pomija_korekte_w_ostatniej_i_najwyzszej_kwocie(conn):
+    """Korekta KOR zaksięgowana po zwykłych zakupach, z inną kolumną i większą kwotą, nie zmienia ostatniej decyzji
+    ani najwyższej kwoty, bo korekta nie jest osobną decyzją (jak w `ksiegi.reguly_konta`). Ręcznie: zakupy 100,00
+    i 120,00 zł w kolumnie 15; korekta 500,00 zł w kolumnie 12, dopisana później i oznaczona jako KOR."""
+    _zaksieguj(conn, nr_ksef="H1", netto="100.00")
+    _zaksieguj(conn, nr_ksef="H2", netto="120.00")
+    korekta = _zaksieguj(conn, nr_ksef="K1", netto="500.00", kolumna="12")
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR' WHERE id = ?", (korekta,))
+    conn.commit()
+
+    wpis = kpir_reguly.historia_sprzedawcow(conn)[NIP_DOSTAWCY]
+
+    assert wpis.liczba == 2
+    assert wpis.najwyzsza_kwota == Decimal("120.00")
+    assert wpis.decyzje == frozenset({("15", "pelne", None, False, None)})
+    assert wpis.ostatnia == ("15", "pelne", None, False, None)
+
+
+def test_historia_liczy_fakture_raz_przy_dwoch_wierszach_kpir(conn):
+    """Faktura z dwoma wierszami KPiR to jedna faktura: liczba i najwyższa kwota nie rosną."""
+    faktura = _zaksieguj(conn, nr_ksef="D1", netto="100.00")
+    _drugi_wiersz_kpir(conn, faktura)
+
+    wpis = kpir_reguly.historia_sprzedawcow(conn)[NIP_DOSTAWCY]
+
+    assert wpis.liczba == 1
+    assert wpis.najwyzsza_kwota == Decimal("100.00")
+
+
 # --- źródło proporcji w regule i w decyzjach --------------------------------
 
 
