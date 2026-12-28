@@ -40,6 +40,7 @@ from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -2559,6 +2560,17 @@ def test_otwarta_wysylka_nie_wywraca_kalendarza_za_rok(cfg_i_baza):
     terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, date(2027, 1, 1), date(2027, 12, 31))
 
     assert terminy
+
+
+def test_os_podatkow_roku_nie_wywraca_sie_na_otwartej_wysylce_z_konwersja(cfg_i_baza):
+    # Ta sama wysyłka co w kalendarzu: konwersja 11.03.2027, obowiązek 15.04.2027. Oś podatków za 2027 rok czyta
+    # tylko i nie ma wyjątku call_off_zaleglosc za kwiecień, bo ta zaległość nie blokuje odczytu.
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn, data_wysylki="2026-03-10", data_wprowadzenia="2026-03-10")
+
+    os_roku = uslugi_os_podatkow.os_podatkow(cfg, conn, 2027, dzisiaj=date(2027, 1, 5))
+
+    assert os_roku is not None
 
 
 def test_generuj_vat_ue_po_obowiazku_nadal_odmawia_zaleglej_wysylki(cfg_i_baza):
