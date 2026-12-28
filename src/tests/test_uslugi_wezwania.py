@@ -220,7 +220,7 @@ def _zasiej_fakture_eur(
             nabywca_nip, nabywca_nazwa, nabywca_adres, nabywca_kod_kraju, nabywca_rodzaj_id, tryb_vat,
             netto, vat, brutto, status, sciezka_xml, rachunek_bankowy_iban,
             waluta, kurs_nbp, tabela_nbp, data_publikacji_kursu, kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             dane.numer, 2026, nr_w_roku, data_wystawienia.isoformat(), NIP_TESTOWY,
