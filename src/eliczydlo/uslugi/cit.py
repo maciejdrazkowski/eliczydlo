@@ -40,6 +40,7 @@ pozostałe, a robi to samo.
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -100,7 +101,9 @@ __all__ = [
     "ewidencja_roczna",
     "historia_profili",
     "kurs_roku_art38ae",
+    "miesiace_do_zaksiegowania",
     "miesiace_zaliczek",
+    "podatek_do_poprzedniej_zaliczki",
     "PotwierdzenieStawki",
     "potwierdz_stawke",
     "potwierdzenie_stawki",
@@ -245,15 +248,7 @@ def zapisz_nkup_bez_dra(
     potwierdzenie_innego_kosztu: bool = False,
 ) -> int:
     """Nkup spółki spoza składek płatnika (np. kara, mandat, reprezentacja zaliczona w koszty w
-    księgach): zwykła korekta dochodu, bez wiązania z DRA. `zapisz_roznice` nie sprawdza daty
-    względem okresu obrotowego, więc sprawdza ją ta funkcja, przed zapisem."""
-    okres = ksiegi_model.okres_po_id(conn, okres_id)
-    if not okres.data_od <= data_ujecia <= okres.data_do:
-        raise NieprawidloweDaneError(
-            f"Data ujęcia {data_ujecia:%d.%m.%Y} nie leży w okresie obrotowym „{okres.nazwa}” "
-            f"({okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}): nkup nie ma tam gdzie wejść.",
-            kod="cit.roznica",
-        )
+    księgach): zwykła korekta dochodu, bez wiązania z DRA."""
     return zapisz_roznice(
         conn,
         kontekst=kontekst,
@@ -1455,15 +1450,40 @@ def zaliczka(
     """Zaliczka CIT narastająco do wskazanego miesiąca włącznie."""
     wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=miesiac)
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    # Od podatku narastająco odejmuje się podatek do końca poprzedniej zaliczki okresu: poprzedniego miesiąca
-    # przy zaliczkach miesięcznych, a przy kwartalnych końca poprzedniego kwartału (art. 25 ust. 1a i 1c).
-    poprzednie = [m for m in miesiace_zaliczek(cfg, conn, okres_id=okres_id) if m < miesiac]
     return podatki_cit.zaliczka(
         conn,
         okres=okres,
         miesiac=miesiac,
         poczatek_dzialalnosci=zdarzenia_podmiotu.poczatek_spolki(cfg, conn),
-        poprzedni_miesiac=poprzednie[-1] if poprzednie else None,
+    )
+
+
+def _dzien_zaliczki(okres: ksiegi_model.OkresObrotowy, miesiac: str) -> date:
+    """Dzień, na który liczy się zaliczka za `miesiac`: wcześniejsza z dat, koniec miesiąca albo koniec okresu."""
+    rok, nr_miesiaca = int(miesiac[:4]), int(miesiac[5:7])
+    koniec = date(rok, nr_miesiaca, calendar.monthrange(rok, nr_miesiaca)[1])
+    return min(koniec, okres.data_do)
+
+
+def miesiace_do_zaksiegowania(conn: sqlite3.Connection, *, okres_id: int, miesiac: str) -> tuple[str, ...]:
+    """Miesiące okresu do `miesiac` włącznie, w których plan ma ratę bilansową, a księgi jej nie mają.
+    Dzień liczony jak w `zaliczka`, więc lista pasuje do tej samej zaliczki."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.miesiace_do_zaksiegowania(conn, okres=okres, na_dzien=_dzien_zaliczki(okres, miesiac))
+
+
+def podatek_do_poprzedniej_zaliczki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int, miesiac: str, stawka: Decimal
+) -> Decimal:
+    """Podatek narastająco do końca poprzedniej zaliczki okresu, którą odejmuje się od podatku bieżącej.
+
+    Poprzedni miesiąc to ostatni miesiąc zaliczkowy mniejszy od `miesiac`, a przy kwartalnych zaliczkach koniec
+    poprzedniego kwartału (art. 25 ust. 1a i 1c ustawy o CIT). Gdy go nie ma, zero: narastanie zaczyna się od
+    początku okresu. Stawka to stawka bieżącej zaliczki, tak jak przy liczeniu podatku bieżącego."""
+    poprzednie = [m for m in miesiace_zaliczek(cfg, conn, okres_id=okres_id) if m < miesiac]
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.podatek_do_poprzedniej_zaliczki(
+        conn, okres=okres, miesiac=poprzednie[-1] if poprzednie else None, stawka=stawka
     )
 
 
