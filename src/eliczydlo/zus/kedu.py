@@ -1266,8 +1266,10 @@ def buduj_wyrejestrowanie_xml(
     """
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
     if kod_tytulu.startswith(_GRUPA_PRACOWNIKA):
+        termin, _ = termin_wyrejestrowania(ostatni_dzien_tytulu, "")
         raise NieprawidloweDaneError(
-            "Wyrejestrowanie pracownika wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia.",
+            "Wyrejestrowanie pracownika wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia. "
+            f"Złóż ZWUA w ePłatniku albo PUE ZUS do {termin.isoformat()} ({DNI_NA_WYREJESTROWANIE} dni od ostatniego dnia tytułu).",
             kod="zus.zgloszenie_brak_bloku_v",
         )
     if kod_przyczyny not in KODY_PRZYCZYN_WYREJESTROWANIA:
