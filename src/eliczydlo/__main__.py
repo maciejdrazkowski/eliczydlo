@@ -12156,25 +12156,29 @@ def _kwota_argumentu(tekst: str):
 
 
 def _data_argumentu(tekst: str) -> str:
-    """Typ argumentu daty RRRR-MM-DD. Zwraca napis bez zmiany. Odmowa idzie do argparse jako
-    `ArgumentTypeError`: argparse kończy kodem 2 i podaje nazwę argumentu z treścią. `ValueError` gubi treść."""
+    """Typ argumentu daty RRRR-MM-DD. Zwraca napis bez zmiany. Odmowa idzie jako `BladProgramuError`:
+    argparse łapie tylko `ArgumentTypeError`, `TypeError` i `ValueError`, więc odmowa przechodzi do `main`,
+    które wypisuje `BŁĄD:` i kończy kodem 1."""
+    from eliczydlo.bledy import BladProgramuError
+
     try:
         date.fromisoformat(tekst)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"{tekst} nie jest datą w zapisie RRRR-MM-DD.") from None
+        raise BladProgramuError(f"{tekst} nie jest datą w zapisie RRRR-MM-DD.") from None
     return tekst
 
 
 def _miesiac_argumentu(tekst: str) -> str:
     """Typ argumentu miesiąca RRRR-MM. Sprawdza tą samą funkcją co wpłaty podatków, zwraca napis bez zmiany.
-    Odmowa idzie do argparse jako `ArgumentTypeError` z tą samą treścią (kod 2 z nazwą argumentu)."""
-    from eliczydlo.bledy import NieprawidloweDaneError
+    Odmowa idzie jako `BladProgramuError` z tą samą treścią. `NieprawidloweDaneError` dziedziczy po `ValueError`,
+    więc argparse połknąłby go i skończył kodem 2 bez treści; stąd przepakowanie."""
+    from eliczydlo.bledy import BladProgramuError, NieprawidloweDaneError
     from eliczydlo.podatki import wplaty as podatki_wplaty
 
     try:
         podatki_wplaty.sprawdz_okres(tekst)
     except NieprawidloweDaneError as e:
-        raise argparse.ArgumentTypeError(str(e)) from None
+        raise BladProgramuError(str(e), kod=e.kod) from None
     return tekst
 
 
@@ -20551,7 +20555,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "remanent-miesieczny-wycofaj",
         help="wycofaj błędnie zapisany remanent na koniec miesiąca (--miesiac RRRR-MM)",
     )
-    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", type=_miesiac_argumentu, required=True, metavar="RRRR-MM")
+    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
     remanent_miesieczny_wycofaj_parser.add_argument(
         "--potwierdzam",
         action="store_true",
@@ -20562,7 +20566,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     remanent_parser.add_argument("--rok", type=int, required=True)
     remanent_parser.add_argument(
-        "--data", type=_data_argumentu,
+        "--data",
         required=True,
         metavar="YYYY-MM-DD",
         help="data spisu: w roku remanentu albo 31.12 roku poprzedniego (spis na koniec roku poprzedniego)",
@@ -21034,7 +21038,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     remanent_koncowy_parser.add_argument("--rok", type=int, required=True)
     remanent_koncowy_parser.add_argument(
-        "--data", type=_data_argumentu,
+        "--data",
         required=True,
         metavar="YYYY-MM-DD",
         help="data spisu; musi być 31.12 danego roku (§ 20 ust. 1 rozporządzenia DU/2025/1299)",
@@ -21957,7 +21961,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="ID okresu obrotowego do wydruku CSV (bez podkomendy xml i tekst)",
     )
     ksiegi_sprawozdanie.add_argument(
-        "--na-dzien", metavar="YYYY-MM-DD",
+        "--na-dzien", type=_data_argumentu, metavar="YYYY-MM-DD",
         help="bilans próbny w środku okresu; domyślnie ostatni dzień okresu",
     )
     ksiegi_sprawozdanie.add_argument(
@@ -22389,7 +22393,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ujmij", help="wpisz korektę z art. 18f dla rozrachunku (zwiększenie albo zmniejszenie)"
     )
     cit_zle_dlugi_ujmij.add_argument("--rozrachunek", type=int, required=True)
-    cit_zle_dlugi_ujmij.add_argument("--na-dzien", type=_data_argumentu, default=None, metavar="RRRR-MM-DD")
+    cit_zle_dlugi_ujmij.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD")
     cit_zle_dlugi_ujmij.add_argument(
         "--potwierdzam", action="store_true", required=True,
         help="potwierdzam warunki art. 18f ust. 9, 10 i 18 (niewypłacalność, handlowość, brak powiązań)",
@@ -22900,7 +22904,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     sprawy_sub = sprawy_parser.add_subparsers(dest="sprawy_polecenie", required=True)
     sprawy_lista = sprawy_sub.add_parser("lista", help="pokaż sprawy z terminami, otwarte z najbliższym pierwsze")
-    sprawy_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień liczenia terminów (domyślnie dziś)")
+    sprawy_lista.add_argument("--na-dzien", type=_data_argumentu, metavar="RRRR-MM-DD", help="dzień liczenia terminów (domyślnie dziś)")
     sytuacje_parser = subparsers.add_parser(
         "sytuacje", help="sytuacje podatkowe podmiotu: co wymaga uwagi dziś i wyjścia z każdej karty"
     )
@@ -24040,6 +24044,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     rozliczenie_skrzynka_parser.add_argument(
         "--na-dzien",
+        type=_data_argumentu,
         dest="na_dzien",
         default=None,
         metavar="YYYY-MM-DD",
@@ -25301,7 +25306,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--id", type=int, required=True, help="numer dokumentu w rejestrze"
     )
     dokumenty_ustaw_date_parser.add_argument(
-        "--data", type=_data_argumentu, required=True, metavar="YYYY-MM-DD", help="nowa data dokumentu"
+        "--data", required=True, metavar="YYYY-MM-DD", help="nowa data dokumentu"
     )
 
     dokumenty_powiaz_parser = dokumenty_sub.add_parser(
@@ -26901,7 +26906,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaw_nr_parser.add_argument("--nip", required=True, help="NIP dostawcy, do którego zapłacono")
     zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
     zaw_nr_parser.add_argument(
-        "--data", type=_data_argumentu,
+        "--data",
         required=True,
         metavar="YYYY-MM-DD",
         help="dzień złożenia zawiadomienia (wymagany: data złożenia to fakt, program jej nie zgaduje)",
@@ -26925,7 +26930,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaplata_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
     zaplata_parser.add_argument("--kwota", required=True, help="kwota zapłaty, dodatnia")
     zaplata_parser.add_argument(
-        "--data", type=_data_argumentu,
+        "--data",
         required=True,
         metavar="YYYY-MM-DD",
         help="dzień zapłaty gotówką, WYMAGANY: od niego zależy miesiąc wyłączenia kosztu, program nie podstawia dzisiejszej daty",
