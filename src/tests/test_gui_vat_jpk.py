@@ -40,7 +40,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi.jpk import PodgladV7
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import REPO_ROOT, XSD_DIR, exec_z_potwierdzeniem, oznacz_profil_vat
+from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_uslugi_zwolnienie_vat import _sprzedaz_przed_i_po_15_wrzesnia
 from tests.test_jpk_podglad import (
@@ -663,7 +663,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
         assert ekran._ostatni_wynik_v7m.dane.p_51_do_zaplaty == Decimal("2070.00")
         assert ekran._przycisk_wyslij.isEnabled()
 
-        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", exec_z_potwierdzeniem())
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
 
         with pomost_zadan.czekaj_na(qtbot, "vat_jpk_wyslij"):
             ekran._przycisk_wyslij.click()
@@ -772,7 +772,7 @@ def test_okno_wysyla_skrot_pokazanego_pliku(
         plik.write_bytes(do_bajtow(drzewo))
         assert hashlib.sha256(plik.read_bytes()).hexdigest() != skrot_pokazany
 
-        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", exec_z_potwierdzeniem())
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
         with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
             ekran._przycisk_wyslij.click()
         qtbot.waitUntil(lambda: len(zapadka_okien_bledu) > 0, timeout=5000)
@@ -874,7 +874,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
         # przez `setVisible`/`_wyczysc_stan_wysylki`.
         assert ekran._etykieta_stan_wysylki.isHidden()
 
-        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", exec_z_potwierdzeniem())
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
 
         # `pokaz_blad_domenowy` (gui.dialogi) buduje `QMessageBox(rodzic)` i
         # woła `.exec` — gdyby stan 6 PRZEZ POMYŁKĘ spadł na tę ścieżkę

@@ -649,15 +649,14 @@ def test_zbadz_skladnik_likwidacja_zapisuje_przyczyne_i_koszt_z_ekranu(
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zbadz.isEnabled()
 
-    def _exec_wypelniony(self):
-        self._data_zbycia.setDate(QDate(2026, 8, 20))
-        self._przyczyna.setCurrentIndex(self._przyczyna.findData("I"))
-        self._powod_innego.setCurrentIndex(self._powod_innego.findData("likwidacja"))
-        self._pole_dokument.setText("Protokół likwidacji nr 3/2026")
-        self._pole_przychod.setText("0,00")
-        return QDialog.DialogCode.Accepted
+    def _wypelnij(okno):
+        okno._data_zbycia.setDate(QDate(2026, 8, 20))
+        okno._przyczyna.setCurrentIndex(okno._przyczyna.findData("I"))
+        okno._powod_innego.setCurrentIndex(okno._powod_innego.findData("likwidacja"))
+        okno._pole_dokument.setText("Protokół likwidacji nr 3/2026")
+        okno._pole_przychod.setText("0,00")
 
-    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", exec_z_potwierdzeniem(_wypelnij))
     monkeypatch.setattr(
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
@@ -716,16 +715,15 @@ def test_zbadz_skladnik_likwidacja_samochodu_z_ekranu_przekazuje_odpowiedz_o_ube
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zbadz.isEnabled()
 
-    def _exec_wypelniony(self):
-        self._data_zbycia.setDate(QDate(2026, 8, 20))
-        self._przyczyna.setCurrentIndex(self._przyczyna.findData("I"))
-        self._powod_innego.setCurrentIndex(self._powod_innego.findData("likwidacja"))
-        self._ubezpieczony.setCurrentIndex(self._ubezpieczony.findData(True))
-        self._pole_dokument.setText("Protokół likwidacji nr 3/2026")
-        self._pole_przychod.setText("0,00")
-        return QDialog.DialogCode.Accepted
+    def _wypelnij(okno):
+        okno._data_zbycia.setDate(QDate(2026, 8, 20))
+        okno._przyczyna.setCurrentIndex(okno._przyczyna.findData("I"))
+        okno._powod_innego.setCurrentIndex(okno._powod_innego.findData("likwidacja"))
+        okno._ubezpieczony.setCurrentIndex(okno._ubezpieczony.findData(True))
+        okno._pole_dokument.setText("Protokół likwidacji nr 3/2026")
+        okno._pole_przychod.setText("0,00")
 
-    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", exec_z_potwierdzeniem(_wypelnij))
     monkeypatch.setattr(
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
@@ -803,16 +801,15 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
 
     pozycje_listy: list[int] = []
 
-    def _exec_wypelniony(self):
-        pozycje_listy.append(self._wpis_faktury.count())
-        self._wpis_faktury.setCurrentIndex(1)
-        self._data_zbycia.setDate(QDate(2026, 8, 20))
-        self._przyczyna.setCurrentIndex(self._przyczyna.findData("S"))
-        self._pole_dokument.setText("Faktura sprzedaży nr FV/2026/4")
-        self._pole_przychod.setText("3000,00")
-        return QDialog.DialogCode.Accepted
+    def _wypelnij(okno):
+        pozycje_listy.append(okno._wpis_faktury.count())
+        okno._wpis_faktury.setCurrentIndex(1)
+        okno._data_zbycia.setDate(QDate(2026, 8, 20))
+        okno._przyczyna.setCurrentIndex(okno._przyczyna.findData("S"))
+        okno._pole_dokument.setText("Faktura sprzedaży nr FV/2026/4")
+        okno._pole_przychod.setText("3000,00")
 
-    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", exec_z_potwierdzeniem(_wypelnij))
     monkeypatch.setattr(
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
