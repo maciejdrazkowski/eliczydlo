@@ -8297,11 +8297,13 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
-    # Odrzucona przez KSeF, pominięta, bez domknięcia księgi albo z błędem eksportu to nie sukces:
-    # skrypt ma zobaczyć kod 1 jak przy `faktury wystaw`.
+    # Odrzucona przez KSeF, pominięta, bez wpisu w KPiR albo dekretu, bez domknięcia księgi
+    # albo z błędem eksportu to nie sukces: skrypt ma zobaczyć kod 1 jak przy `faktury wystaw`.
     if any(
         pozycja.dosylka.status in ("odrzucona", "pominieta")
         or pozycja.nadrobienie
+        or pozycja.brak_wpisu_kpir
+        or pozycja.brak_dekretu
         or pozycja.blad_domkniecia
         or pozycja.blad_eksportu
         for pozycja in pozycje
