@@ -2305,3 +2305,33 @@ def test_d_1_to_numer_z_dziennika_i_nie_liczy_go_podzapytanie_po_okresie(spolka_
     )
     d_1 = sorted(d.nr_w_dzienniku for d in wynik.dane.dzienniki)
     assert d_1 == z_dziennika == [1, 2, 3]
+
+
+def test_d_1_pomija_dekret_z_data_operacji_spoza_okresu_a_numeracja_idzie_bez_luk(spolka_jpk):
+    """Dekret z okresu, którego data operacji wypada poza zakresem okresu, nie trafia do D_1, ale numeruje się w dzienniku
+    tak jak inne: numeracja liczy okres, a nie datę operacji. Ręcznie: dziennik okresu ma n dekretów z numerem (bilans
+    otwarcia bez numeru). Jednemu z nich zmieniam datę operacji na 20.12.2025, czyli przed początkiem okresu 2026, a datę
+    zaksięgowania zostawiam w okresie. D_1 ma wtedy n − 1 wierszy, a numer tego dekretu nie pojawia się w pliku.
+    Numery z dziennika muszą zostać 1..n bez luk. Gdyby numeracja filtrowała datę operacji, luka wyszłaby w tym miejscu.
+    Test chroni wymóg „nie wstawiaj filtrów konta ani miesiąca do podzapytania numerującego”."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    _dodaj_bilans_otwarcia_testowy(conn, kontekst, okres_id)
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wszystkie = ksiegi_dziennik.dekrety_okresu(conn, okres_id)
+    numerowane = [w for w in wszystkie if w["nr_w_dzienniku"] is not None]
+    poza = numerowane[0]
+    nr_poza = int(poza["nr_w_dzienniku"])
+    conn.execute("UPDATE dekret SET data_operacji = '2025-12-20' WHERE id = ?", (int(poza["id"]),))
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    d_1 = [d.nr_w_dzienniku for d in wynik.dane.dzienniki]
+    assert nr_poza not in d_1
+    assert len(d_1) == len(numerowane) - 1
+    assert sorted(int(w["nr_w_dzienniku"]) for w in numerowane) == list(range(1, len(numerowane) + 1))
