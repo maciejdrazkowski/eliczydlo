@@ -184,11 +184,23 @@ def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
     return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
 
 
+def _status_vat_znany(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy status VAT za okres jest zapisany: w profilu albo jawnie w configu. Bez żadnego z nich
+    `jpk_dotyczy_okresu` daje `False` z wartości domyślnej „niezarejestrowany”, a to nie jest wiedza o zwolnieniu
+    (reguła 5). Wtedy brak JPK zostaje na liście."""
+    if "status_vat" in cfg.dane_surowe.get("dzialalnosc", {}):
+        return True
+    dzien = max(date.fromisoformat(f"{okres}-01"), cfg.data_rozpoczecia)
+    return kartoteka_vat.na_dzien(conn, dzien) is not None
+
+
 def _jpk_nie_dotyczy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
-    """Brak JPK nie jest brakiem, gdy profil mówi, że za okres JPK nie ma, a zwolnienie z VAT nie straciło mocy
-    (ta sama reguła co `uslugi.rozliczenie._informacja_vat`). Zwolniony nie składa JPK_V7, więc teka go nie szuka."""
+    """Brak JPK nie jest brakiem, gdy status VAT za okres jest znany i mówi, że JPK nie ma, a zwolnienie z VAT nie
+    straciło mocy (ta sama reguła co `uslugi.rozliczenie._informacja_vat`). Zwolniony nie składa JPK_V7, więc teka
+    go nie szuka."""
     return (
-        podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
+        _status_vat_znany(cfg, conn, okres)
+        and podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
         and not uslugi_rozliczenie.vat_utracony_w_miesiacu(cfg, conn, okres)
     )
 
