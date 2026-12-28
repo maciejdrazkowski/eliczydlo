@@ -487,12 +487,12 @@ def eksportuj_rejestr_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rodzaj: str, rok: int
 ) -> Path | None:
     """Plik rejestru VAT sprzedaży albo zakupu za `rok` (`rejestr-vat eksportuj-sprzedaz|zakup`).
-    Usługa regeneruje pliki wszystkich lat, więc tu wybieramy plik roku; `None`, gdy rejestr roku jest pusty.
+    Usługa pisze tylko plik tego roku, więc otwarty plik innego roku nie przerywa eksportu; `None`, gdy rejestr roku jest pusty.
     Inny `rodzaj` to odmowa: rejestr nie ma trzeciego rodzaju."""
     if rodzaj == "sprzedaz":
-        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn, rok)
     elif rodzaj == "zakup":
-        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn, rok)
     else:
         raise NieprawidloweDaneError(f"Rejestr VAT {rodzaj!r}: wybierz sprzedaż albo zakup.", kod="rejestr_vat.rodzaj")
     nazwa = f"rejestr-vat-{rodzaj}-{rok}.csv"
@@ -500,10 +500,10 @@ def eksportuj_rejestr_vat(
 
 
 def eksportuj_wyciagi(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
-    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa regeneruje wszystkie lata,
-    więc plik roku wybiera adapter; `None`, gdy wyciągi roku nie mają pozycji."""
+    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa pisze tylko lata podane w zbiorze,
+    więc inny rok nie przerywa eksportu; `None`, gdy wyciągi roku nie mają pozycji."""
     nazwa = f"wyciagi-{rok}.csv"
-    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn) if p.name == nazwa), None)
+    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn, lata={rok}) if p.name == nazwa), None)
 
 
 # --- Faktury sprzedaży ---
@@ -13265,8 +13265,9 @@ def dodaj_obnizenie_zobowiazania_vat(
     zrodlo_stopy: str,
     w_calosci_z_rachunku_vat: bool,
     kontekst: Kontekst,
-) -> int:
-    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
+) -> uslugi_rachunek_vat.WynikObnizenia:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1). Wynik niesie
+    numer wpisu i uwagę o korekcie, gdy JPK za okres jest już przyjęty."""
     return uslugi_rachunek_vat.dodaj_obnizenie(
         cfg,
         conn,
@@ -13286,10 +13287,10 @@ def usun_obnizenie_zobowiazania_vat(
     *,
     obnizenie_id: int,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Usuwa wpis obniżenia z art. 108d (pomyłka w okresie, stopie albo kwocie). Ta sama usługa co
-    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku."""
-    uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
+    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku. Zwraca uwagę o korekcie albo pusty napis."""
+    return uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

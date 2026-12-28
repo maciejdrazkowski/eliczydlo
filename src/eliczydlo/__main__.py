@@ -3878,7 +3878,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                     print(f"  do przeliczenia: P_51 {o.p_51_niezgodny} zł, wpis ma Z {o.zobowiazanie} zł")
             return 0
         if args.rachunek_polecenie == "obnizenie-dodaj":
-            nowy = uslugi_rachunek_vat.dodaj_obnizenie(
+            obnizenie = uslugi_rachunek_vat.dodaj_obnizenie(
                 cfg,
                 conn,
                 kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-dodaj"),
@@ -3889,16 +3889,20 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 zrodlo_stopy=args.zrodlo_stopy,
                 w_calosci_z_rachunku_vat=args.w_calosci_z_rachunku_vat,
             )
-            print(f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {args.okres}).")
+            print(f"Zapisano zapłatę z rachunku VAT nr {obnizenie.id} (okres {args.okres}).")
+            if obnizenie.uwaga:
+                print(obnizenie.uwaga)
             return 0
         if args.rachunek_polecenie == "obnizenie-usun":
-            uslugi_rachunek_vat.usun_obnizenie(
+            uwaga = uslugi_rachunek_vat.usun_obnizenie(
                 cfg,
                 conn,
                 kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-usun"),
                 obnizenie_id=args.id,
             )
             print(f"Usunięto wpis obniżenia nr {args.id}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.")
+            if uwaga:
+                print(uwaga)
             return 0
         print("Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, obnizenie-dodaj, obnizenie-usun albo obnizenie-lista.")
         return 1
