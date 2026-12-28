@@ -1287,3 +1287,79 @@ def test_granica_60_miesiecy_preferencje_nadal_pelne_miesiace(tmp_path, conn):
     assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
     assert ub.ulgi_okresu(conn, oid) == ()
 
+
+
+def test_wakacje_odmawiaja_przy_okresie_bez_pelnych_skladek(tmp_path, conn):
+    """Okres 05 10 00 tylko ze zdrowotną i bez podstawy: wakacje za lipiec 2026 odmawiają przed zapisem ulgi.
+    Ręcznie: 1.07.2026 do 31.07.2026 to pełny miesiąc (lipiec ma 31 dni), więc format wakacji przechodzi
+    i odmowa wynika wyłącznie z braku składek emerytalnej i podstawy."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", zakres_skladek=("zdrowotne",))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert blad.value.kod == "podatki.ulga"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_wakacje_odmawiaja_przy_05_70_z_podstawa_bez_emerytalnej(tmp_path, conn):
+    """Okres 05 70 00 z zapisaną podstawą 5652,00 i zakresem tylko zdrowotnym. Dla kodu preferencyjnego
+    liczy się zakres z emerytalną, więc sama podstawa nie wystarcza: odmowa `podatki.ulga`, bez wiersza."""
+    uid = _osoba(conn)
+    oid = _okres(
+        conn, uid, kod_tytulu="05 70 00", zakres_skladek=("zdrowotne",), podstawa_deklarowana="5652,00"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert blad.value.kod == "podatki.ulga"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+@pytest.mark.parametrize(
+    ("kod", "zakres", "podstawa"),
+    [
+        ("05 10 00", ("zdrowotne", "emerytalne", "rentowe"), None),
+        ("05 10 00", ("zdrowotne",), "5652,00"),
+    ],
+)
+def test_wakacje_przechodza_przy_pelnych_skladkach(tmp_path, conn, kod, zakres, podstawa):
+    """Pełny ZUS zapisuje wakacje: albo zakres z emerytalną, albo zapisana podstawa dla kodu 05 10 (reguła `pelny`
+    z `_wakacje_pelny`). Ręcznie: lipiec 2026 to 31 dni, zapis 1.07–31.07, więc zakres jest pełnym miesiącem."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu=kod, zakres_skladek=zakres, podstawa_deklarowana=podstawa)
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=date(2026, 7, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+
+
+def test_wakacje_przy_nieistniejacym_okresie_zachowuja_kod_ulga(tmp_path, conn):
+    """Okres, którego nie ma, dalej odmawia kodem `podatki.ulga` (nie `podatki.okres_ubezpieczenia`)."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=999999,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert blad.value.kod == "podatki.ulga"
