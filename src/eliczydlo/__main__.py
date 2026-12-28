@@ -6219,6 +6219,25 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     return 1 if zastrzezenie is not None else 0
 
 
+def _wypisz_podglad_jpk(podglad, *, zapis_polecenie: str) -> None:
+    """Podgląd JPK_V7M albo JPK_V7K przed zapisem: kwoty, uwagi, data wytworzenia i SHA-256. Nic nie zapisuje.
+    Ostatni wiersz to polecenie zapisu z tą samą datą i skrótem; zmienione dane odmówią zapisu."""
+    print(f"Podgląd {podglad.rodzaj} za {podglad.okres} (nic nie zapisano)")
+    print(f"  cel złożenia: {podglad.cel_zlozenia}")
+    if podglad.p_38 is None:
+        print("  kwoty deklaracji: brak, plik za ten miesiąc nie niesie deklaracji kwartalnej")
+    else:
+        print(f"  P_38 (podatek należny): {podglad.p_38}")
+        print(f"  P_48 (podatek naliczony): {podglad.p_48}")
+        print(f"  P_51 (do zapłaty): {podglad.p_51}")
+        print(f"  P_53 (nadwyżka naliczonego): {podglad.p_53}")
+    for uwaga in podglad.uwagi:
+        print(f"Uwaga: {uwaga}")
+    print(f"  data wytworzenia: {podglad.data_wytworzenia}")
+    print(f"  SHA-256: {podglad.sha256}")
+    print(f"Zapis tego pliku: {zapis_polecenie} --data-wytworzenia {podglad.data_wytworzenia} --oczekiwany-sha256 {podglad.sha256}")
+
+
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core import config as core_config
@@ -6227,6 +6246,29 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
+    if args.podglad:
+        from eliczydlo.uslugi import jpk as uslugi_jpk
+
+        try:
+            podglad = uslugi_jpk.przygotuj_v7m(
+                cfg,
+                conn,
+                args.okres,
+                zwrot_termin=args.zwrot,
+                uzasadnienie=args.uzasadnienie,
+            )
+        except (KonfiguracjaError, BladProgramuError) as blad:
+            print(f"BŁĄD: {blad}")
+            conn.close()
+            return 1
+        _wypisz_podglad_jpk(
+            podglad,
+            zapis_polecenie=f"jpk v7m --okres {args.okres}"
+            + (f" --zwrot {args.zwrot}" if args.zwrot else "")
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
+        )
+        conn.close()
+        return 0
     try:
         wynik = polecenia.generuj_jpk_v7m(
             cfg,
@@ -6235,6 +6277,8 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7m generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
+            data_wytworzenia=args.data_wytworzenia,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -6542,7 +6586,29 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
+    if args.podglad:
+        try:
+            podglad = uslugi_jpk.przygotuj_v7k(
+                cfg,
+                conn,
+                args.okres,
+                zwrot_termin=args.zwrot,
+                uzasadnienie=args.uzasadnienie,
+            )
+        except (KonfiguracjaError, BladProgramuError) as blad:
+            print(f"BŁĄD: {blad}")
+            conn.close()
+            return 1
+        _wypisz_podglad_jpk(
+            podglad,
+            zapis_polecenie=f"jpk v7k --okres {args.okres}"
+            + (f" --zwrot {args.zwrot}" if args.zwrot else "")
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
+        )
+        conn.close()
+        return 0
     try:
+        data_wytworzenia, skrot = uslugi_jpk.zapis_z_podgladu(args.data_wytworzenia, args.oczekiwany_sha256)
         wynik = uslugi_jpk.generuj_v7k(
             cfg,
             conn,
@@ -6550,6 +6616,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
+            data_wytworzenia=data_wytworzenia,
+            oczekiwany_sha256=skrot,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -24741,6 +24809,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
     )
+    jpk_v7m_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokaż kwoty, datę wytworzenia i SHA-256 pliku, niczego nie zapisując; zapis: --data-wytworzenia i --oczekiwany-sha256",
+    )
+    jpk_v7m_parser.add_argument(
+        "--data-wytworzenia",
+        default=None,
+        metavar="ISO",
+        help="data wytworzenia z podglądu (zapis z podglądu)",
+    )
+    jpk_v7m_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="skrót pliku z podglądu; zapis odmawia, gdy dane zmieniły się od podglądu",
+    )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
@@ -24800,6 +24885,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--uzasadnienie",
         default=None,
         help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
+    jpk_v7k_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokaż kwoty kwartału, datę wytworzenia i SHA-256 pliku, niczego nie zapisując; zapis: --data-wytworzenia i --oczekiwany-sha256",
+    )
+    jpk_v7k_parser.add_argument(
+        "--data-wytworzenia",
+        default=None,
+        metavar="ISO",
+        help="data wytworzenia z podglądu (zapis z podglądu)",
+    )
+    jpk_v7k_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="skrót pliku z podglądu; zapis odmawia, gdy dane zmieniły się od podglądu",
     )
 
     jpk_wyslij_v7k_parser = jpk_sub.add_parser(
