@@ -24,8 +24,9 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bank import dopasowanie as dop
-from eliczydlo.bledy import BankError
-from eliczydlo.faktury.odtworz import ZakupXmlError
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
+from eliczydlo.bledy import BankError, KsiegiError
+from eliczydlo.faktury.odtworz import _NS, ZakupXmlError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -861,3 +862,30 @@ def test_odczyt_zaplat_bez_daty_pomija_zwrot_mpp_i_fakture_do_progu(conn, tmp_pa
 
 def _data_zlecenia_pozycji(conn, pozycja_id: int) -> str | None:
     return conn.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]
+
+
+def test_kor_w_euro_bez_oryginalu_nie_ma_kwoty_w_zlotych(conn, tmp_path):
+    """Korekta -100,00 EUR netto i -23,00 EUR VAT, kurs własny 4,5000, której oryginał `ZAK-NIEMA` nie jest w programie.
+    Korekta w walucie przelicza się po kursie faktury pierwotnej (art. 31b ust. 1 ustawy o VAT), a tego kursu program
+    nie ma, więc kwoty w złotych nie ma. Ręcznie, gdyby kurs był znany: -100 x 4,3100 = -431,00 zł. Program nie zgaduje:
+    `kwoty_pln_zakupu` odmawia kodem `bank.mpp_brak_kursu`, a przyczyna w `__cause__` to `KsiegiError`. Dotyczy każdej
+    firmy, która zapisuje korektę zakupu w walucie: spółki i JDG na KPiR."""
+    korekta = _zakup_w_euro(conn, tmp_path, numer="FK-OBCY", netto="-100.00", vat="-23.00", brutto="-123.00", kurs="4.5000")
+    sciezka = tmp_path / "FK-OBCY-kor.xml"
+    sciezka.write_text(
+        f'<Faktura xmlns="{_NS["f"]}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        "<DaneFaKorygowanej><NrKSeFFaKorygowanej>ZAK-NIEMA</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?", (str(sciezka), korekta)
+    )
+    conn.commit()
+
+    with pytest.raises(BankError) as blad:
+        kwoty_pln_zakupu(conn, korekta)
+
+    assert blad.value.kod == "bank.mpp_brak_kursu"
+    assert isinstance(blad.value.__cause__, KsiegiError)
+    assert blad.value.__cause__.kod == "ksiegi.korekta_waluta_bez_oryginalu"

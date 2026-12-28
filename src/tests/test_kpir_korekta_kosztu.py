@@ -10,10 +10,11 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -773,6 +774,40 @@ def _opis_wpisu(conn: sqlite3.Connection, wpis_id: int) -> str:
     return conn.execute("SELECT kol8_opis FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
 
 
+def _xml_korekty_kor_obok_bazy(conn: sqlite3.Connection, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """XML korekty z `RodzajFaktury` KOR i numerem KSeF korygowanej, zapisany obok bazy testowej."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"{nazwa}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _oryginal_eur_dla_korekty(
+    conn: sqlite3.Connection, korekta: int, *, nr_ksef_oryginalu: str, tabela: str, kurs: str = "4.3000"
+) -> None:
+    """Faktura pierwotna w EUR z kursem NBP, a XML korekty wskazuje jej numer KSeF. Tak korekta w walucie dostaje
+    kurs od oryginału, a nie od siebie."""
+    _wstaw_fakture(
+        conn, nr_ksef=nr_ksef_oryginalu, netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    oryginal = conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = ?", (nr_ksef_oryginalu,)).fetchone()[0]
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = ?, tabela_nbp = ? WHERE id = ?",
+        (kurs, tabela, oryginal),
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_kor_obok_bazy(conn, f"kor-{korekta}", nr_ksef_oryginalu), korekta),
+    )
+    conn.commit()
+
+
 def test_opis_korekty_przy_zamknietym_miesiacu_z_vat_nieodliczonym_miesci_sie_w_limicie(conn_uslugi):
     # Netto -300,00 zł i VAT nieodliczony -69,00 zł, razem -369,00 zł do poprawy w PIT za 2026-12 (miesiąc zamknięty).
     # Dawny opis miał dwa zdania o miesiącu kosztu pierwotnego i przekraczał 256 znaków, limit pola K_6 w JPK_PKPiR.
@@ -797,6 +832,9 @@ def test_opis_korekty_przy_zamknietym_miesiacu_w_walucie_miesci_sie_w_limicie(co
         (korekta,),
     )
     conn_uslugi.commit()
+    _oryginal_eur_dla_korekty(
+        conn_uslugi, korekta, nr_ksef_oryginalu="ZAK-OPIS-EUR", tabela="149/A/NBP/2026"
+    )
 
     wynik = _zaksieguj_korekte_przy_zamknietym(conn_uslugi, korekta)
 
@@ -1132,6 +1170,7 @@ def test_opis_ponad_limit_nawet_bez_nazwy_odmawia_przed_zapisem(conn_uslugi):
         ("T" * 160, korekta),
     )
     conn_uslugi.commit()
+    _oryginal_eur_dla_korekty(conn_uslugi, korekta, nr_ksef_oryginalu="ZAK-OPIS-EUR", tabela="T" * 160)
 
     with pytest.raises(KpirError) as blad:
         _zaksieguj_korekte_przy_zamknietym(conn_uslugi, korekta)
@@ -1185,3 +1224,91 @@ def test_korekta_oryginalu_nieznanego_w_programie_odmowa(conn_uslugi: sqlite3.Co
         )
 
     assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
+
+
+def test_korekta_walutowa_jdg_idzie_po_kursie_oryginalu(conn_uslugi, cfg, kontekst, tmp_path):
+    """JDG na KPiR. Oryginał 100 EUR netto i 23 EUR VAT, wykonanie i obowiązek 3.12.2026, kurs NBP 4,3000 (koszt),
+    kurs VAT 4,3100 (rejestr). Zaksięgowany w 12.2026 z prawem `pelne`: koszt 430,00 zł, K_42 431,00 zł, K_43 99,13 zł.
+    Korekta do zera -100 EUR z 28.12.2026, kurs własny 4,5000, przyczyna `pozostale`, też `pelne`. Ręcznie:
+    koszt korekty = -100,00 x 4,3000 = -430,00 zł (kurs oryginału); przychód korekty 0 (kosztów miesiąca wystarcza);
+    K_42 = -100,00 x 4,3100 = -431,00 zł; K_43 = -23,00 x 4,3100 = -99,13 zł. Opis korekty podaje kurs 4,3000.
+    Bez poprawki korekta idzie po 4,5000: koszt -450,00 zł i kurs 4.5000 w opisie."""
+    _remanenty(conn_uslugi)
+    zakup = _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-EUR-JDG", netto="100.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', vat = '23.00', brutto = '123.00', netto_pln = '430.00', "
+        "kurs_nbp = '4.3000', kurs_vat = '4.3100', tabela_nbp = '173/A/NBP/2026', "
+        "data_wykonania = '2026-12-03', data_obowiazku = '2026-12-03' WHERE id = ?",
+        (zakup,),
+    )
+    conn_uslugi.commit()
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, zakup, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-EUR-JDG", netto="-100.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2026-12-28T10:00:00+00:00",
+        data_nadania="2026-12-28T10:00:00+00:00",
+        sciezka_xml=_xml_korekty_kor_obok_bazy(conn_uslugi, "kor-eur-jdg", "ZAK-EUR-JDG"),
+    )
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', vat = '-23.00', brutto = '-123.00', netto_pln = '-450.00', "
+        "kurs_nbp = '4.5000', tabela_nbp = '062/A/NBP/2026' WHERE id = ?",
+        (korekta,),
+    )
+    conn_uslugi.commit()
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    kolumny = _kolumny(conn_uslugi, wynik.wpis_id)
+    assert Decimal(str(kolumny["kol15_pozostale_wydatki"])) == Decimal("-430.00")
+    assert Decimal(str(kolumny["kol11_razem_przychod"])) == Decimal("0")
+    opis = _opis_wpisu(conn_uslugi, wynik.wpis_id)
+    assert "4.3000" in opis and "4.5000" not in opis
+    rejestr_korekty = conn_uslugi.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
+    ).fetchone()
+    assert (Decimal(str(rejestr_korekty[0])), Decimal(str(rejestr_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+    rejestr_zakupu = conn_uslugi.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zakup,)
+    ).fetchone()
+    assert (Decimal(str(rejestr_zakupu[0])), Decimal(str(rejestr_zakupu[1]))) == (Decimal("431.00"), Decimal("99.13"))
+
+
+def test_korekta_walutowa_z_oryginalem_spoza_programu_odmawia_bez_wpisu(conn_uslugi, cfg, kontekst, tmp_path):
+    """KOR w EUR, którego oryginał (`ZAK-NIEMA`) nie jest w programie, mimo `oryginal_spoza_programu=True`.
+    Kursu korekty nie wolno użyć, a kursu oryginału nie ma. Oczekiwane: `ksiegi.korekta_waluta_bez_oryginalu`,
+    brak wpisu KPiR i brak wiersza rejestru VAT zakupu."""
+    _remanenty(conn_uslugi)
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-OBCY-EUR", netto="-100.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2026-12-28T10:00:00+00:00",
+        data_nadania="2026-12-28T10:00:00+00:00",
+        sciezka_xml=_xml_korekty_kor_obok_bazy(conn_uslugi, "kor-obcy-eur", "ZAK-NIEMA"),
+    )
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto_pln = '-450.00', kurs_nbp = '4.5000', "
+        "tabela_nbp = '062/A/NBP/2026' WHERE id = ?",
+        (korekta,),
+    )
+    conn_uslugi.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="pozostale", oryginal_spoza_programu=True, kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "ksiegi.korekta_waluta_bez_oryginalu"
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0] == 0
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
+    ).fetchone()[0] == 0
