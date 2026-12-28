@@ -213,3 +213,18 @@ def podatek_od_czynnosci(
         return 0
     podatek = _podstawa_zl(wartosc_grosze) * stawka
     return int(podatek.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+#: Kto pożycza, tylko przy pożyczce zaciągniętej. `i_grupa` jest w wyborze, żeby odmowa
+#: mówiła wprost, dlaczego program takiej pożyczki nie liczy. `wspolnik` jest tylko przy spółce
+#: cywilnej: wybór dla JDG daje `pozyczkodawcy_dla`, a usługa odmawia, gdyby wpisano go mimo to.
+POZYCZKODAWCY: dict[str, str] = {
+    "inny": "osoba niebędąca wspólnikiem, spoza I grupy podatkowej",
+    "i_grupa": "osoba niebędąca wspólnikiem, z I grupy podatkowej",
+    POZYCZKODAWCA_WSPOLNIK: "wspólnik spółki cywilnej (zmiana umowy spółki, 0,5 % od całej kwoty)",
+}
+
+#: Kierunki, które wpisuje człowiek. Opis idzie do okna, strony i pomocy CLI.
+KIERUNKI: dict[str, str] = {
+    POZYCZKA_OD_WSPOLNIKA: "wspólnik pożycza spółce (zwolnienie z PCC)",
+    POZYCZKA_DLA_WSPOLNIKA: "spółka pożycza wspólnikowi (PCC zależy od oprocentowania)",
+}
