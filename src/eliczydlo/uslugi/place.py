@@ -29,7 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -75,6 +75,7 @@ from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -7639,6 +7640,7 @@ def zaksieguj_liste_plac(
             _ujmij_pozna_wyplate(
                 conn, kontekst=kontekst, lista=lista, pozycje=pozycje, opis=opis, dekret_id=dekret_id
             )
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, ostatni.year))
         return
 
     wpis_pracownikow, wpis_zlecen = _wpisy_kpir_listy(conn, lista, pozycje)
@@ -7662,6 +7664,8 @@ def zaksieguj_liste_plac(
         lista_plac.ustaw_wpisy_kpir(
             conn, lista_id, pracownikow_id=id_pracownikow, zlecenia_id=id_zlecen
         )
+        lata = sorted({wpis.dzien.year for wpis in (wpis_pracownikow, wpis_zlecen) if wpis is not None})
+        po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, *lata))
 
 
 @dataclass(frozen=True)
