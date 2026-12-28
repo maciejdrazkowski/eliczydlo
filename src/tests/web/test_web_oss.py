@@ -240,7 +240,9 @@ def test_kurs_ebc_zapisuje_kurs_dnia(klient, konto, zegar, ustawienia, baza_ksie
 
 
 @pokrywa_mutacje("zapisz_kwote_spoza_faktur_oss")
-def test_kwota_spoza_faktur_zapisuje_kwote_do_dnia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_kwota_spoza_faktur_zapisuje_kwote_do_dnia(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Dzień z zegara programu 31.03.2027: do_dnia 28.02.2027 już minął.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/kwota-spoza-faktur",
