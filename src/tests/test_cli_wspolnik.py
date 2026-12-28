@@ -118,7 +118,7 @@ def test_tytul_skladek_przez_cli_przy_wpisie_i_bez_wpisu(repo, monkeypatch, caps
 
     assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM wspolnik_tytul_skladek")] == [("wspolnik",)]
     assert len(_dziennik(repo, "okres_wspolnika_tytul_skladek")) == 1
-    assert "Ustawiono tytuł składek wspolnik" in capsys.readouterr().out
+    assert "Zapisano tytuł składek w okresie wspólnika" in capsys.readouterr().out
 
     assert _uruchom(repo, "podatki", "wspolnik-zamknij", "--do", "2027-08-31") == 0
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-09-01", "--tytul-skladek", "jdg") == 0

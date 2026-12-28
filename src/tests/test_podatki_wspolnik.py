@@ -377,7 +377,7 @@ def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
     conn.commit()
     cfg = _cfg(tmp_path, forma="jdg")
 
-    id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+    komunikat = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
         cfg, conn, kontekst=kontekst, tytul_skladek_tekst="wspolnik"
     )
     conn.commit()
@@ -387,7 +387,7 @@ def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
         for o in podatki_wspolnik.okresy(conn)
     }
     assert tytuly == {date(2026, 9, 1): "wspolnik", date(2026, 7, 1): None}
-    assert id_okresu == 2
+    assert komunikat.startswith("Zapisano tytuł składek w okresie wspólnika nr 2 od ")
     wpisy = conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_tytul_skladek'"
     ).fetchone()[0]
@@ -423,6 +423,39 @@ def test_pierwszy_wybor_tytulu_obowiazuje_od_poczatku_okresu(conn):
     conn.commit()
 
     assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "wspolnik"
+
+
+def test_tytul_od_poczatku_okresu_zmienia_miesiac_od_poczatku(conn):
+    """Okres od 1.03.2026, tytuł JDG wybrany 10.07.2026. Wybór wspólnika z 5.08.2026 od początku okresu obowiązuje
+    od marca, a nie od sierpnia jak zwykła zmiana. Przed poprawką funkcja nie przyjmowała `od_poczatku`."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    conn.commit()
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg", dzis=date(2026, 7, 10))
+    conn.commit()
+
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2026, 8, 5), od_poczatku=True)
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2026, 3, 1)) == "wspolnik"
+
+
+def test_zwykla_zmiana_tytulu_w_komunikacie_podaje_miesiac_od_ktorego_dziala(tmp_path, conn, kontekst):
+    """Okres od 1.03.2026, tytuł JDG wybrany 10.07.2026, zwykła zmiana 5.08.2026: zdanie mówi, że działa od 2026-08,
+    a marzec–lipiec zostają przy JDG. Przed poprawką usługa zwracała numer okresu, nie zdanie."""
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    conn.commit()
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg", dzis=date(2026, 7, 10))
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    komunikat = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg, conn, kontekst=kontekst, tytul_skladek_tekst="wspolnik", dzis=date(2026, 8, 5)
+    )
+
+    assert "2026-08" in komunikat
+    assert "wcześniejsze miesiące zostają przy poprzednim" in komunikat
 
 
 def test_zmiana_tytulu_po_wykresleniu_odmawia_bez_zapisu(conn):
