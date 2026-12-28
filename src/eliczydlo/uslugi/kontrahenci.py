@@ -58,6 +58,22 @@ def _dzis() -> date:
     return date.today()
 
 
+def dzien_wykazu(na_dzien: date | None, *, dzis: date) -> date:
+    """Dzień, na który wykaz ma podać stan: brak daty to dziś, a dzień przyszły to odmowa.
+
+    Wykaz nie podaje stanu na przyszłość, więc odmowa idzie przed zleceniem i przed pytaniem do MF.
+    Okno, strona i CLI dostają to samo zdanie, bo składa je ta funkcja."""
+    if na_dzien is None:
+        return dzis
+    if na_dzien > dzis:
+        raise NieprawidloweDaneError(
+            f"Data {na_dzien.isoformat()} jest w przyszłości: wykaz nie podaje stanu na ten dzień, "
+            "więc NIP sprawdź w dniu dostawy.",
+            kod="kontrahenci.data_w_przyszlosci",
+        )
+    return na_dzien
+
+
 def sprawdz_i_zapisz_cache(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -76,8 +92,8 @@ def sprawdz_i_zapisz_cache(
     Nigdy nie blokuje: błąd sieci
     albo kontrahent niezweryfikowany trafiają do `wynik.ostrzezenia`,
     nie do wyjątku."""
+    dzien = dzien_wykazu(na_dzien, dzis=_dzis())
     with operacja(conn, kontekst):
-        dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz(nip, dzien, client=client)
 
         if wynik.znaleziony and wynik.status_vat is not None:

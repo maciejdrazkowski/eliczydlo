@@ -273,22 +273,16 @@ def sprawdz_nip(
         return fragment_zadania(request, None, blad="Podaj NIP przed sprawdzeniem.", status=400)
     with otworz(request, EKRAN) as kon:
         dzis = kon.teraz.date()
-        na_dzien = dzis
+        wybrany: date | None = None
         if data_sprzedazy.strip():
             try:
-                na_dzien = date.fromisoformat(data_sprzedazy.strip())
+                wybrany = date.fromisoformat(data_sprzedazy.strip())
             except ValueError:
                 return fragment_zadania(request, None, blad="Data ma format RRRR-MM-DD.", status=400)
-            if na_dzien > dzis:
-                return fragment_zadania(
-                    request,
-                    None,
-                    blad=(
-                        f"Data sprzedaży {na_dzien.isoformat()} jest w przyszłości: wykaz nie podaje stanu na ten dzień, "
-                        "więc NIP sprawdź w dniu dostawy."
-                    ),
-                    status=400,
-                )
+        try:
+            na_dzien = polecenia.dzien_sprawdzenia_wykazu(wybrany, dzis=dzis)
+        except NieprawidloweDaneError as blad:
+            return fragment_zadania(request, None, blad=str(blad), status=400)
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

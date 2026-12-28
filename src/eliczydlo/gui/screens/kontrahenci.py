@@ -796,14 +796,8 @@ class EkranKontrahenci(QWidget):
         if not nip:
             QMessageBox.warning(self, "Brak danych", "Podaj NIP przed sprawdzeniem.")
             return
-        na_dzien = self._data_sprawdzenia.wartosc() or date.today()
-        if na_dzien > date.today():
-            QMessageBox.warning(
-                self,
-                "Data w przyszłości",
-                f"Wykaz nie podaje stanu na {na_dzien.isoformat()}, bo to dzień przyszły. NIP sprawdź w dniu dostawy.",
-            )
-            return
+        # Dzień przyszły odrzuca usługa, tym samym zdaniem co strona i CLI.
+        na_dzien = self._data_sprawdzenia.wartosc()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -811,7 +805,7 @@ class EkranKontrahenci(QWidget):
             polecenia.sprawdz_kontrahenta,
             nip,
             na_dzien,
-            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT na {na_dzien.isoformat()}",
+            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT na {na_dzien.isoformat() if na_dzien else 'dziś'}",
         )
 
     def _pokaz_wynik_sprawdzenia(self, wynik: WynikWeryfikacji) -> None:

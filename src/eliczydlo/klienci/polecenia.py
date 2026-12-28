@@ -725,11 +725,17 @@ def odepnij_zastepowana_od_szkicu(
     return uslugi_faktury.odepnij_zastepowana_od_szkicu(conn, rok=rok, seria=seria, kontekst=kontekst)
 
 
+def dzien_sprawdzenia_wykazu(na_dzien: date | None, *, dzis: date) -> date:
+    """Dzień, na który strona ma zlecić sprawdzenie NIP: pusty to `dzis`, dzień przyszły to odmowa usługi.
+    Strona woła to przed zleceniem, żeby odmowa nie trafiła do kolejki."""
+    return uslugi_kontrahenci.dzien_wykazu(na_dzien, dzis=dzis)
+
+
 def sprawdz_kontrahenta(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     nip: str,
-    na_dzien: date,
+    na_dzien: date | None,
     *,
     kontekst: Kontekst,
     client: httpx.Client | None = None,
