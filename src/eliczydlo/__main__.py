@@ -28413,8 +28413,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_nieobecnosc.add_argument(
         "--dni-u-innych", required=True, metavar="DNI",
         help=(
-            "ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
-            "kalendarzowym (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
+            "dni wynagrodzenia chorobowego w tym roku kalendarzowym u innych płatników oraz u Ciebie "
+            "przed rozpoczęciem pracy w programie (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
         ),
     )
     place_lista_nieobecnosc.add_argument(

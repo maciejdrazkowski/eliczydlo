@@ -6261,8 +6261,8 @@ def _dni_u_innych_platnikow(tekst: str | None) -> int:
     (art. 92 § 1 pkt 1 Kodeksu pracy). Brak napisu to brak oświadczenia: program nie zakłada zera."""
     if tekst is None or not tekst.strip():
         raise NieprawidloweDaneError(
-            "Podaj, ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
-            "(0, gdy żadnych). Program tej liczby nie zakłada.",
+            "Podaj dni wynagrodzenia chorobowego w tym roku u innych płatników oraz u Ciebie przed rozpoczęciem "
+            "pracy w programie (0, gdy żadnych). Program tej liczby nie zakłada.",
             kod="place.oswiadczenie",
         )
     try:
@@ -6296,8 +6296,8 @@ def dodaj_nieobecnosc_listy_plac(
     Kwotę liczy program (art. 92 § 1 i § 2 Kodeksu pracy): podstawa wymiaru z 12 zatwierdzonych list (jak przy
     zasiłku, `_podstawa_zasilku`) razy dni, stopa 80 % albo 100 % wg przyczyny. Płatnik dostaje tylko dni do limitu
     roku: 33 dni, a 14 dni po roku ukończenia 50 lat (§ 1 pkt 1 i § 5). Limit liczy się na osobę, więc do dni
-    na listach dolicza się oświadczenie o dniach u innych płatników w tym roku, które trzeba wpisać przy każdej
-    nieobecności (0, gdy żadnych). Ostatnia deklaracja zostaje zapisana. Dni ponad limit to zasiłek ZUS, którego
+    na listach dolicza się oświadczenie o dniach u innych płatników w tym roku oraz u tego płatnika przed
+    rozpoczęciem pracy w programie, które trzeba wpisać przy każdej nieobecności (0, gdy żadnych). Ostatnia deklaracja zostaje zapisana. Dni ponad limit to zasiłek ZUS, którego
     program nie wpisuje na listę. Lista bez ewidencji czasu pracy tej umowy to odmowa (art. 149 § 1).
     Odmowy: lista z „brak” albo zatwierdzona, umowa spoza umowy o pracę, nieznany rodzaj, okres poza miesiącem
     albo umową, nakładanie, brak ewidencji, brak przyczyny, brak odpowiedzi o czas pracy, brak oświadczenia o dniach

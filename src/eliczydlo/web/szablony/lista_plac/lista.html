@@ -102,7 +102,7 @@
         {% for klucz, opis in przyczyny %}<option value="{{ klucz }}">{{ opis }}</option>{% endfor %}
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, " ~ miesiecy_podstawy ~ " miesięcy przed należnością") }}
-      {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku, 0 gdy żadnych") }}
+      {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="dni wynagrodzenia chorobowego w tym roku u innych płatników oraz u Ciebie przed rozpoczęciem pracy w programie, 0 gdy żadnych") }}
       {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", wymagane=False, podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>

@@ -311,7 +311,10 @@ class _DodajNieobecnoscDialog(QDialog):
         self._podstawa_przejeta = QLineEdit()
         self._podstawa_przejeta.setPlaceholderText("tylko przy kontynuacji bez zapisanej podstawy: podstawa od płatnika, np. 5500,00")
         self._dni_u_innych = QLineEdit()
-        self._dni_u_innych.setPlaceholderText("ile dni choroby u innych płatników w tym roku, 0 gdy żadnych")
+        self._dni_u_innych.setPlaceholderText(
+            "dni wynagrodzenia chorobowego w tym roku u innych płatników oraz u Ciebie "
+            "przed rozpoczęciem pracy w programie, 0 gdy żadnych"
+        )
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
