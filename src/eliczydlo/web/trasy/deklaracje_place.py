@@ -13,9 +13,10 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
+from starlette.datastructures import FormData
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
@@ -516,22 +517,35 @@ def wczytaj_adres_pit11(request: Request, rok: str = Form(""), dane_pesel: str =
     return _strona_deklaracji(request, rok=rok, adres_pesel=dane_pesel)
 
 
+async def _surowy_formularz(request: Request) -> FormData:
+    """Surowe pola formularza. `Form` w FastAPI zamienia pusty tekst na wartość domyślną, więc pole wyczyszczone
+    na pusto wyglądałoby jak pominięte. Tutaj brak klucza to pominięcie, a pusty tekst to czyszczenie."""
+    return await request.form()
+
+
+def _tekst_pola(formularz: FormData, nazwa: str) -> str | None:
+    wartosc = formularz.get(nazwa)
+    return wartosc if isinstance(wartosc, str) else None
+
+
 @router.post(f"{EKRAN.sciezka}/pit11/adres")
 def ustaw_adres_pit11(
     request: Request,
+    formularz: FormData = Depends(_surowy_formularz),
     token_operacji: str = Form(""),
     pesel: str = Form(""),
     miejscowosc: str = Form(""),
     kod_pocztowy: str = Form(""),
     kod_urzedu: str = Form(""),
-    wojewodztwo: str | None = Form(None),
-    powiat: str | None = Form(None),
-    gmina: str | None = Form(None),
-    ulica: str | None = Form(None),
-    nr_domu: str | None = Form(None),
-    nr_lokalu: str | None = Form(None),
 ) -> Response:
     # Pole nieobecne w żądaniu (None) zostaje z kartoteki; pole obecne i puste czyści zapisaną wartość.
+    wojewodztwo = _tekst_pola(formularz, "wojewodztwo")
+    powiat = _tekst_pola(formularz, "powiat")
+    gmina = _tekst_pola(formularz, "gmina")
+    ulica = _tekst_pola(formularz, "ulica")
+    nr_domu = _tekst_pola(formularz, "nr_domu")
+    nr_lokalu = _tekst_pola(formularz, "nr_lokalu")
+
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
             {
