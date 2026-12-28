@@ -47,7 +47,9 @@ from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 if TYPE_CHECKING:
     from eliczydlo.core.config import Konfiguracja
@@ -1663,6 +1665,9 @@ def zeznanie_pit28_xml(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int,
     try:
         return _zeznanie_pit28_xml_zapisz(cfg, conn, rok=rok, dzis=dzis, sciezka_pliku=sciezka_pliku)
     except BaseException as e:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT28, str(rok)):
+            # Złożony plik zostaje na dysku: nazwa `.nieaktualny` znaczyłaby, że już nie jest tym, który poszedł.
+            raise
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -1762,6 +1767,9 @@ def _zeznanie_pit28_xml_zapisz(
         )
     )
     xml = pit28_xml.buduj_xml(obl, podatnik, rok=rok, katalog_xsd=cfg.sciezka("xsd"))
+    uslugi_zlozenia.sprawdz_ponowne_zlozenie(
+        conn, warunek=zlozenia_model.WARUNEK_PIT28, dokument="PIT-28", rok=rok, xml=xml
+    )
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
     tymczasowy.write_bytes(xml)
