@@ -1975,8 +1975,8 @@ TEKST_VAT_NIE_DOTYCZY = (
 )
 #: Ta sama odmowa dla spółki: nie ma profilu podatkowego, a status VAT bierze się z kartoteki statusu VAT spółki.
 TEKST_VAT_NIE_DOTYCZY_SPOLKI = (
-    "VAT nie dotyczy: kartoteka statusu VAT spółki mówi „zwolniony” albo „niezarejestrowany”, więc nie ma "
-    "wpłaty VAT ani deklaracji JPK."
+    "VAT nie dotyczy: działalność jest zawieszona (KRS) w całym okresie albo kartoteka statusu VAT spółki mówi "
+    "„zwolniony” albo „niezarejestrowany”, więc nie ma wpłaty VAT ani deklaracji JPK."
 )
 
 #: Zdanie doklejane do komunikatów „metoda nieznana” (`None` z
