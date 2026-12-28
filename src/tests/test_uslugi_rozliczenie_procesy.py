@@ -100,11 +100,14 @@ def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
     """Ryczałt JDG, VAT czynny miesięczny, bez DRA. Przychód 1000 zł z punktu 1 w ewidencji w marcu 2026, bez wpłat i faktur.
     Ręcznie: zaliczka 1000 zł × 17 % = 170,00 zł; składka zdrowotna za przychód do 60 000 zł = 498,35 zł; VAT 0,00 zł;
     razem 668,35 zł. Przed poprawką krok 4 to „Oczekuje” z „Brak wpisów KPiR”, a karty PIT i składki to myślniki z odmową
-    formy ryczałt, więc asercja statusu kroku 4 pada na starym kodzie."""
+    formy ryczałt, więc asercja statusu kroku 4 pada na starym kodzie.
+
+    Działalność rusza 1.03.2026, a nie wcześniej: luty jest wtedy cały przed startem, więc P_39 marca wynosi zero bez
+    deklaracji lutowej. Przy starcie w stycznia luty był okresem czynnego VAT bez deklaracji i VAT blokowałby krok 4."""
     from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 
     cfg, conn = _zasiej_podmiot(
-        tmp_path, "miesieczna", forma="ryczalt", od=date(2026, 1, 1), data_rozpoczecia=date(2026, 1, 1)
+        tmp_path, "miesieczna", forma="ryczalt", od=date(2026, 3, 1), data_rozpoczecia=date(2026, 3, 1)
     )
     try:
         uslugi_ryczalt.dodaj_przychod(

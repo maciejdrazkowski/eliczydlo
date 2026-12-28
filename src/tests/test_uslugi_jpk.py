@@ -145,7 +145,7 @@ def test_panel_po_odrzuceniu_pozwala_wyslac_gdy_xml_nowszy(tmp_path, conn):
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     _odrzucenie_w_rejestrze(conn, "2026-08", "2000-01-01T00:00:00.000Z")
 
-    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False, srodowisko_domyslne="prod")
 
     assert pozycja.mozna_wyslac is True
     assert pozycja.powod_odmowy == ""
