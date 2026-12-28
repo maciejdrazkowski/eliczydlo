@@ -173,6 +173,33 @@ def test_wymog_i_plik_z_osobami_pokazuja_sumy_i_sha256_bez_peselu(
     assert panel._przycisk_odnotuj.isEnabled()
 
 
+def test_data_zlozenia_i_identyfikator_nie_przechodza_do_nowego_pliku(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Data złożenia i identyfikator DRA są wpisywane przez człowieka dla konkretnego złożenia. Świeży panel ich nie
+    # podpowiada, a zapisany nowy plik ani wyczyszczenie panelu nie zostawiają poprzednich wartości.
+    # Dziś: pole daty startuje od dzisiejszej daty, a po zapisie nowego pliku zostają stare wartości.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    assert panel._pole_zlozono.text() == ""
+    assert panel._pole_zlozono.placeholderText() == "RRRR-MM-DD, wymagane"
+    assert panel._pole_identyfikator.text() == ""
+
+    panel._pole_zlozono.setText("2026-09-19")
+    panel._pole_identyfikator.setText("A1")
+    _wymog_i_plik(qtbot, panel)
+
+    assert panel._pole_zlozono.text() == ""
+    assert panel._pole_identyfikator.text() == ""
+
+    panel._pole_zlozono.setText("2026-09-19")
+    panel._pole_identyfikator.setText("A1")
+    panel.wyczysc()
+    assert panel._pole_zlozono.text() == ""
+    assert panel._pole_identyfikator.text() == ""
+
+
 def test_odnotowanie_zapisuje_wpis_zus_dra_z_sha256_pliku(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
