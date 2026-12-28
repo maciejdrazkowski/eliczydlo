@@ -1079,6 +1079,7 @@ def test_zapytanie_ksef_pobiera_tylko_faktury_wskazane_w_przelewie(conn):
         _dodaj_fakture_zakupu(conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto="1000.00", vat="230.00")
     konto = f"9999999999-20260905-ABCDEF{3:06d}-A1"
     drugi = f"9999999999-20260905-ABCDEF{7:06d}-A1"
+    conn.row_factory = sqlite3.Row  # jak w `dopasuj_pozycje`: wiersze czyta się po nazwach kolumn
     licznik = _LiczacePolaczenie(conn)
 
     dop._wiele_faktur_ksef_w_przelewie(licznik, Decimal("2460.00"), f"Platnosc {konto} i {drugi}", date(2027, 3, 1))
