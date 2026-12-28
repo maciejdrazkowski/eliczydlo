@@ -1615,10 +1615,14 @@ def test_uprzednie_dla_dezaktywowanego_numeru_zdejmuje_jego_karte(cfg, conn):
     assert "sme-uprzednie-brak:PL123456EX" in karty()
     assert "sme-uprzednie-brak:PL999999EX" in karty()
 
-    uslugi_sme.ustaw_uprzednie_powiadomienie(
+    wynik = uslugi_sme.ustaw_uprzednie_powiadomienie(
         conn, data=date(2025, 12, 15), numer_ex="PL123456EX", kontekst=kontekst_testowy("test")
     )
 
+    # Wynik to numer, który dostał datę, a nie bieżący: CLI i strona podają jego numer i datę. Kod sprzed poprawki
+    # zwracał bieżący numer PL999999EX z datą `None`, więc asercja na numer padała.
+    assert wynik.numer_ex == "PL123456EX"
+    assert wynik.uprzednie_powiadomienie == date(2025, 12, 15)
     assert "sme-uprzednie-brak:PL123456EX" not in karty()
     assert "sme-uprzednie-brak:PL999999EX" in karty()
     assert {n.numer_ex: n.uprzednie_powiadomienie for n in uslugi_sme.numery(conn)} == {
