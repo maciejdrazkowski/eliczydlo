@@ -256,7 +256,7 @@ class WatekZdalny(WatekBazy):
     plik_pobrany = Signal(object, object)
     #: (token, wyjątek) — pobranie pliku się nie udało (nic nie zmieniono).
     plik_blad = Signal(object, object)
-    #: (token, {"stan": "brak" | "w_toku" | "zakonczone", "wpisy": [...]}) —
+    #: (token, {"stan": "brak" | "w_toku" | "przerwane" | "zakonczone", "wpisy": [...]}) —
     #: odpowiedź serwera na pytanie o stan polecenia.
     stan_polecenia = Signal(object, object)
     #: (token, wyjątek) — nie udało się zapytać o stan polecenia.

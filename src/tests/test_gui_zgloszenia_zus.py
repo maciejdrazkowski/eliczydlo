@@ -94,6 +94,21 @@ def _dziennik_zgloszen(sciezka_bazy: Path) -> list[dict]:
         baza.close()
 
 
+def test_lista_przyczyn_w_oknie_pokazuje_znaczenie_kodu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Kod 500 to zgon: w oknie opcja może pokazać znaczenie. Przed poprawką opcja miała tylko numer kodu."""
+    cfg, watek, _podatki, _sciezka_bazy = _ekran(
+        qtbot, tmp_path, pomost_zadan, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+    )
+    zamknij_watek.append(watek)
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    panel = ekran.panel_zgloszenia_zus
+
+    wiersz = panel._wybor_przyczyny.findData("500")
+    assert wiersz != -1
+    assert panel._wybor_przyczyny.itemText(wiersz) == "kod 500: zgon"
+
+
 def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):

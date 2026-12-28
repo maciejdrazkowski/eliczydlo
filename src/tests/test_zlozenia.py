@@ -434,3 +434,35 @@ def test_ift_w_starym_ksztalcie_poprawny_za_inny_rok_nie_zdejmuje_starego(conn: 
     model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2027-06", zlozono="2027-07-01")
 
     assert model.wpisy_ift_zlego_okresu(conn) == 1
+
+
+def test_sha_ostatniego_zlozenia_nie_wybiera_wpisu_z_godzina_gdy_ten_sam_dzien_ma_wpis_bez_godziny(
+    conn: sqlite3.Connection,
+) -> None:
+    """Dwa złożenia PIT-36L za 2026 tego samego dnia: '2027-04-30 10:00' z plikiem A i '2027-04-30' z plikiem B.
+    Nie wiadomo, który był ostatni, więc program nie wskazuje pliku: wynik to None, a nie skrót A."""
+    model.zapisz(
+        conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026", zlozono="2027-04-30 10:00",
+        sha256_pliku="a" * 64,
+    )
+    model.zapisz(
+        conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026", zlozono="2027-04-30",
+        sha256_pliku="b" * 64,
+    )
+    assert model.sha256_ostatniego_zlozenia(conn, model.WARUNEK_PIT36L, "2026") is None
+
+
+def test_sha_ostatniego_zlozenia_wybiera_pozniejszy_wpis_z_godzina_tego_samego_dnia(
+    conn: sqlite3.Connection,
+) -> None:
+    """Dwa złożenia tego samego dnia, oba z godziną: '2027-04-30 10:00' z plikiem A i '2027-04-30 16:00' z plikiem B.
+    Oba mają godzinę, więc wygrywa późniejsze (16:00): wynik to skrót B."""
+    model.zapisz(
+        conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026", zlozono="2027-04-30 10:00",
+        sha256_pliku="a" * 64,
+    )
+    model.zapisz(
+        conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026", zlozono="2027-04-30 16:00",
+        sha256_pliku="b" * 64,
+    )
+    assert model.sha256_ostatniego_zlozenia(conn, model.WARUNEK_PIT36L, "2026") == "b" * 64

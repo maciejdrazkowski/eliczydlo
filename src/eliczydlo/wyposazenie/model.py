@@ -193,3 +193,42 @@ def lista(conn: sqlite3.Connection) -> tuple[Wyposazenie, ...]:
         )
         for r in wiersze
     )
+
+
+def zlikwiduj(
+    conn: sqlite3.Connection,
+    *,
+    id_pozycji: int | None,
+    data_likwidacji: str | None,
+    przyczyna_likwidacji: str | None,
+) -> None:
+    """Zapisuje likwidację na wierszu pozycji: data i przyczyna, bez usuwania i bez zmiany `lp`.
+
+    Odmowy idą PRZED zapisem: brak id, pozycja nieistniejąca albo już zlikwidowana, data przed przyjęciem do
+    ewidencji albo pusta przyczyna. Brak daty i przyczyny to odmowa z nazwą pola, bez wartości domyślnej."""
+    if id_pozycji is None:
+        raise _brak("id", "--id", "numer pozycji z listy wyposażenia")
+    likwidacja = _data(data_likwidacji, "data_likwidacji", "--data", "dzień likwidacji")
+    przyczyna = _tekst(przyczyna_likwidacji, "przyczyna_likwidacji", "--przyczyna", "dlaczego pozycja wychodzi z ewidencji")
+    wiersz = conn.execute(
+        "SELECT data_przyjecia, data_likwidacji FROM wyposazenie WHERE id = ?", (id_pozycji,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma pozycji wyposażenia o numerze {id_pozycji}.", kod="wyposazenie.zle_dane"
+        )
+    if wiersz[1] is not None:
+        raise NieprawidloweDaneError(
+            f"Pozycja {id_pozycji} jest już zlikwidowana z dniem {wiersz[1]}.", kod="wyposazenie.zle_dane"
+        )
+    przyjecie = date.fromisoformat(wiersz[0])
+    if likwidacja < przyjecie:
+        raise NieprawidloweDaneError(
+            f"Data likwidacji {likwidacja.isoformat()} jest przed datą przyjęcia do ewidencji "
+            f"({przyjecie.isoformat()}).\nCO ZROBIĆ: podaj datę likwidacji nie wcześniejszą niż przyjęcie.",
+            kod="wyposazenie.zle_dane",
+        )
+    conn.execute(
+        "UPDATE wyposazenie SET data_likwidacji = ?, przyczyna_likwidacji = ? WHERE id = ? AND data_likwidacji IS NULL",
+        (likwidacja.isoformat(), przyczyna, id_pozycji),
+    )

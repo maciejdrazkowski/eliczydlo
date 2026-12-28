@@ -6032,6 +6032,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
+    # Ostrzeżenie o walucie rachunku domyślnego idzie przed wystawieniem na obu torach, ale niczego nie blokuje.
+    ostrzezenie_rachunku = faktury_wystaw.ostrzezenie_waluty_rachunku(
+        conn, str(args.waluta or "PLN").strip().upper()
+    )
+    if ostrzezenie_rachunku:
+        print(f"OSTRZEŻENIE (rachunek): {ostrzezenie_rachunku}")
+
     if tor_ksiag:
         return _wystaw_fakture_w_ksiegach(
             cfg,
@@ -8193,6 +8200,30 @@ def _polecenie_wyposazenie_dodaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_wyposazenie_zlikwiduj(args: argparse.Namespace) -> int:
+    """`wyposazenie zlikwiduj` — likwidacja pozycji ewidencji przez usługę; odmowa z nazwą pola bez zapisu."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.zlikwiduj_wyposazenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"wyposazenie zlikwiduj #{args.id}"),
+            id_pozycji=args.id,
+            data_likwidacji=args.data_likwidacji,
+            przyczyna_likwidacji=args.przyczyna_likwidacji,
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Zlikwidowano pozycję wyposażenia nr {args.id} z dniem {args.data_likwidacji}.")
+    return 0
+
+
 def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
     """`wyposazenie lista` — ewidencja wyposażenia wg liczby porządkowej."""
     from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
@@ -8208,7 +8239,8 @@ def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
         return 0
 
     for pozycja in pozycje:
-        print(f"{pozycja.lp}. {pozycja.nazwa} — {pozycja.cena_nabycia} zł")
+        # Numer z listy to `id`, po nim usługa likwiduje pozycję; `lp` to tylko kolejność w ewidencji.
+        print(f"{pozycja.id}. {pozycja.nazwa} — {pozycja.cena_nabycia} zł")
         print(
             f"    nabyto {pozycja.data_nabycia}, przyjęto {pozycja.data_przyjecia}, "
             f"dowód zakupu {pozycja.numer_dowodu_zakupu}"
@@ -27388,7 +27420,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--przyczyna",
         required=True,
         metavar="KOD",
-        help="kod przyczyny z załącznika nr 24 (100 ustanie tytułu, 500 zgon, 600, 700, 750, 800)",
+        help="kod przyczyny z załącznika nr 24 (100 ustanie tytułu ubezpieczenia, 500 zgon, 600 inna przyczyna, 700 zawieszenie działalności, 750 zawieszenie statusu marynarza, 800 przejście zakładu pracy lub jego części na innego pracodawcę)",
     )
     zus_wyrejestrowanie_parser.add_argument(
         "--umowa",
@@ -27532,6 +27564,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wyposazenie_sub.add_parser(
         "lista", help="ewidencja wyposażenia wg liczby porządkowej"
     )
+    wyposazenie_zlikwiduj_parser = wyposazenie_sub.add_parser(
+        "zlikwiduj", help="zlikwiduj pozycję ewidencji (wiersz zostaje, wykaz składników pomija ją od dnia likwidacji)"
+    )
+    wyposazenie_zlikwiduj_parser.add_argument("--id", type=int, help="numer pozycji z listy wyposażenia")
+    wyposazenie_zlikwiduj_parser.add_argument("--data", dest="data_likwidacji", metavar="YYYY-MM-DD", help="dzień likwidacji")
+    wyposazenie_zlikwiduj_parser.add_argument("--przyczyna", dest="przyczyna_likwidacji", help="dlaczego pozycja wychodzi z ewidencji")
 
     podmiot_parser = subparsers.add_parser(
         "podmiot",
@@ -30419,6 +30457,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_wyposazenie_dodaj(args)
         if getattr(args, "wyposazenie_polecenie", None) == "lista":
             return _polecenie_wyposazenie_lista(args)
+        if getattr(args, "wyposazenie_polecenie", None) == "zlikwiduj":
+            return _polecenie_wyposazenie_zlikwiduj(args)
 
     if args.polecenie == "podmiot":
         if getattr(args, "podmiot_polecenie", None) == "zaloz":

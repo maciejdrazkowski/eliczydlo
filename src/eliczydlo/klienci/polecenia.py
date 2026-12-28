@@ -9474,10 +9474,13 @@ def pobierz_zlozenia_miesiaca(
 ) -> tuple[uslugi_zlozenia.Zlozenie, ...]:
     """Czysty odczyt rejestru złożeń za okres (ZUS, e-Deklaracje, CEIDG).
 
-    Tor JPK i KSeF ma na tym ekranie własne panele, więc czytamy samą
-    tabelę `zlozenie`, nie widok `v_zlozenie` — inaczej JPK pokazywałby
-    się dwa razy."""
-    return uslugi_zlozenia.lista(conn, okres=okres)
+    Lista miesiąca pokazuje złożenia za ten miesiąc, roczne za rok, który go obejmuje (PIT-36L za 2026 jest na liście
+    każdego miesiąca 2026), i bez okresu (CEIDG-1), bo tych nie wolno ukryć. Tor JPK i KSeF ma na tym ekranie własne
+    panele, więc czytamy samą tabelę `zlozenie`, nie widok `v_zlozenie` — inaczej JPK pokazywałby się dwa razy."""
+    rok = okres[:4]
+    roczne = () if rok == okres else uslugi_zlozenia.lista(conn, okres=rok)
+    bez_okresu = tuple(z for z in uslugi_zlozenia.lista(conn) if z.okres is None)
+    return uslugi_zlozenia.lista(conn, okres=okres) + roczne + bez_okresu
 
 
 def odnotuj_zlozenie(
@@ -10350,10 +10353,8 @@ def pobierz_remanenty_roku(
         if "koncowy" in obecne:
             blokada_koncowy = f"Remanent końcowy dla roku {rok} już istnieje."
         else:
-            # Ta sama odmowa co w domenie, żeby przycisk gasł z powodem przed kliknięciem.
-            blokada_koncowy = kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
-                rok, uslugi_kpir.dni_spisow_zakonczenia(cfg, conn)
-            ) or ""
+            # Ta sama funkcja co ekran Zamknięcia i domena: przed 31.12 zdanie o dacie, potem odmowa z przepisu.
+            blokada_koncowy = uslugi_kpir.blokada_remanentu_koncowego(cfg, conn, rok)
 
     try:
         cfg.sciezka("eksport")
@@ -10800,6 +10801,27 @@ def dodaj_wyposazenie(
         nazwa=nazwa,
         cena_nabycia=cena_nabycia,
         uwagi=uwagi,
+    )
+
+
+def zlikwiduj_wyposazenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    id_pozycji: int | None,
+    data_likwidacji: str | None,
+    przyczyna_likwidacji: str | None,
+) -> None:
+    """`wyposazenie zlikwiduj`: likwidacja pozycji ewidencji. Ta sama usługa co CLI, okno i strona; brak pola
+    to odmowa usługi z nazwą pola, bez wartości domyślnej."""
+    uslugi_wyposazenie.zlikwiduj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        id_pozycji=id_pozycji,
+        data_likwidacji=data_likwidacji,
+        przyczyna_likwidacji=przyczyna_likwidacji,
     )
 
 
