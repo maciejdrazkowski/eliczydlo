@@ -1924,3 +1924,33 @@ def test_pobranie_blad_eksportu_kpir_nie_mowi_o_nie_domknietych_ksiegach(cfg, co
     assert wynik.numery_bledy == [
         "FV/2026/1: numer KSeF wpisany, eksport KPiR nie wyszedł: brak uprawnień do pliku eksportu"
     ]
+
+
+def test_wpis_reczny_zamyka_otwarta_probe_z_zapisem_ze_numer_wpisal_czlowiek(cfg, conn, monkeypatch, kontekst):
+    """Po ręcznym wpisie numeru przerwana próba wysyłki zostaje otwarta i pokazuje się jako „przerwana wysyłka”, a worker
+    może ją ponowić. Numer już jest, więc próba ma się zamknąć tym samym numerem, z zapisem w szczegółach, że numer
+    wpisał człowiek. Przed poprawką próba zostawała otwarta (`zakonczono_ts IS NULL`)."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+
+    uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), _NR_RECZNY, kontekst=kontekst)
+
+    wynik, zakonczono, nr, szczegoly = conn.execute(
+        "SELECT wynik, zakonczono_ts, nr_ksef, szczegoly FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert zakonczono is not None
+    assert (wynik, nr) == ("przyjeta", _NR_RECZNY)
+    assert "wpisany ręcznie" in szczegoly
+
+
+def test_wpis_reczny_nie_zostawia_probe_do_ponowienia_przez_worker(cfg, conn, monkeypatch, kontekst):
+    """Worker i lista przerwanych wysyłek biorą próby z `zakonczono_ts IS NULL`. Po ręcznym wpisie żadna próba faktury
+    nie może zostać na tej liście, bo ponowienie wysyłki odmawia dla faktury z numerem."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+
+    uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), _NR_RECZNY, kontekst=kontekst)
+
+    otwarte = conn.execute(
+        "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL", (_id_fv1(conn),)
+    ).fetchone()[0]
+    assert otwarte == 0

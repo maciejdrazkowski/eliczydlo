@@ -514,3 +514,94 @@ def test_okno_po_zamknieciu_szkicu_pokazuje_zastepstwo_z_uslugi(monkeypatch):
     assert len(pokazane) == 1
     assert "wystaw nową fakturę" in pokazane[0]
     assert "zamknięty jako odrzucony" in pokazane[0]
+
+
+
+def _wyslana_bez_numeru_w_bazie(sciezka_bazy, numer: str = "FV/2026/1") -> int:
+    """Faktura `wyslana` bez numeru KSeF, jaką zostawia wysyłka, której KSeF nie potwierdził numerem. Zapis idzie
+    osobnym połączeniem, bo połączenie wątku roboczego należy do wątku."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = ?", (numer,)).fetchone()[0]
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = NULL WHERE id = ?", (faktura_id,)
+        )
+        conn.commit()
+        return faktura_id
+    finally:
+        conn.close()
+
+
+def test_przycisk_wpisz_numer_czynny_tylko_dla_wyslanej_bez_numeru(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    """Przycisk „Wpisz numer KSeF…” działa wyłącznie dla faktury `wyslana` bez numeru. Dla faktury z numerem i dla
+    faktury w innym stanie nie wolno go włączyć: ręczny wpis tylko uzupełnia brakujący numer."""
+    cfg, watek, sciezka_bazy = watek_ponow
+    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy)
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    wiersz = _wiersz(sciezka_bazy, faktura_id)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+
+    ekran._selekcja_zmieniona()
+    assert ekran._przycisk_wpisz_nr.isEnabled()
+
+    conn = db.polacz(sciezka_bazy)
+    conn.execute("UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?", ("1122003017-20260826-0A1B2C3D4E5F-7B", faktura_id))
+    conn.commit()
+    conn.close()
+    wiersz_z_numerem = _wiersz(sciezka_bazy, faktura_id)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz_z_numerem)
+    ekran._selekcja_zmieniona()
+    assert not ekran._przycisk_wpisz_nr.isEnabled()
+
+
+def test_wpisz_numer_zleca_wpis_przez_watek_z_numerem_z_pola(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    """Zatwierdzony dialog zleca jedno ręczne wpisanie numeru przez wątek: id faktury i przepisany numer, bez zmiany
+    po drodze. Anulowanie dialogu nic nie zleca."""
+    cfg, watek, sciezka_bazy = watek_ponow
+    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy)
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    _wycisz_okna(monkeypatch)
+    wiersz = _wiersz(sciezka_bazy, faktura_id)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+    wyslane = _przechwyc_wyslij(monkeypatch, ekran)
+
+    monkeypatch.setattr(
+        ekran_modul.QInputDialog, "getText",
+        lambda *a, **k: ("  1122003017-20260826-0A1B2C3D4E5F-7B  ", True),
+    )
+    ekran._wpisz_nr_ksef()
+    assert len(wyslane) == 1
+    (a, _k), = wyslane
+    assert a[1] == ekran_modul._POL_WPISZ_NR
+    assert a[2] is polecenia.wpisz_nr_ksef_reczny
+    assert a[3] == faktura_id
+    assert a[4] == "1122003017-20260826-0A1B2C3D4E5F-7B"
+
+    wyslane.clear()
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("", False))
+    ekran._wpisz_nr_ksef()
+    assert wyslane == [], "anulowany dialog nic nie zleca"
+
+
+def test_odmowa_wpisu_numeru_wraca_do_okna_jako_blad(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    """Zły numer nie jest cichym sukcesem: zlecenie idzie do wątku, a odmowę usługi okno dostaje jako błąd domenowy
+    (router błędów z `_POL_WPISZ_NR`). Ten test pilnuje, że identyfikator jest zarejestrowany w routerze."""
+    cfg, watek, sciezka_bazy = watek_ponow
+    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy)
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    wiersz = _wiersz(sciezka_bazy, faktura_id)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("ZLY-NUMER", True))
+    wyslane = _przechwyc_wyslij(monkeypatch, ekran)
+
+    ekran._wpisz_nr_ksef()
+
+    assert len(wyslane) == 1
+    assert wyslane[0][0][1] == ekran_modul._POL_WPISZ_NR
+    assert ekran_modul._POL_WPISZ_NR in ekran._watek.router_bledow._wlasciciele, "identyfikator musi mieć właściciela w routerze"

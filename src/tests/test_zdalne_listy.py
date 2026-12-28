@@ -801,3 +801,19 @@ def test_klasyfikator_przeglada_wezel_ponownie_gdy_osiagalny_plyciej(monkeypatch
         "def zapisz():\n    pass\n"
     )
     assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo_poza_limitem) is False
+
+
+def test_wpis_numeru_ksef_reczny_jest_w_listach_zdalnych_z_potwierdzeniem():
+    """Ręczny wpis numeru zmienia to, co trafia do JPK i KPiR, więc zdalny wykonawca przyjmuje go tylko z jawnym
+    potwierdzeniem. Brak wpisu na liście potwierdzeń pozwoliłby zapisać numer bez zgody człowieka."""
+    assert "wpisz_nr_ksef_reczny" in zdalne.WYMAGAJA_POTWIERDZENIA
+    assert "wpisz_nr_ksef_reczny" in zdalne.ZAPISY
+
+
+def test_kazda_nazwa_zapisu_zdalnego_ma_funkcje_w_polecenia():
+    """Każda nazwa w `ZAPISY` i `WYMAGAJA_POTWIERDZENIA` ma funkcję w `polecenia`. Literówka w nazwie daje
+    `AttributeError` dopiero przy zdalnym zapisie, a okno pokazuje to jako błąd."""
+    from eliczydlo.klienci import polecenia
+
+    brak = sorted(n for n in set(zdalne.ZAPISY) | set(zdalne.WYMAGAJA_POTWIERDZENIA) if not hasattr(polecenia, n))
+    assert brak == [], f"nazwy zapisów zdalnych bez funkcji w polecenia: {brak}"
