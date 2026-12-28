@@ -616,3 +616,43 @@ def test_wynagrodzenie_w_naturze_zmniejsza_dochod_spolki_przed_zaliczka(conn, cf
 
     assert [z.dochod_udzialu for z in wynik] == [Decimal("9700.00"), Decimal("9700.00")]
     assert [z.zaliczka for z in wynik] == [Decimal("1843.00"), Decimal("1843.00")]
+
+
+def test_koniec_udzialu_po_omylce_da_sie_wyczyscic_wyborem_bez_konca(conn, cfg):
+    """Omyłkowo wpisany koniec udziału znika po wyborze „bez końca”: wiersz wraca do okresu otwartego.
+
+    Ręcznie: wspólnik 1 zaczyna się 1.01.2027, koniec 30.06.2027 jest omyłką. Po wyborze „bez końca” kolumna
+    `obowiazuje_do` ma NULL. Stary kod nie przyjmuje takiego wyboru, więc asercja `is None` pada na nim:
+    koniec zostaje 2027-06-30."""
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg, conn, kontekst=kontekst_testowy("koniec"), wspolnik_id=1, obowiazuje_do="2027-06-30"
+    )
+
+    uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg, conn, kontekst=kontekst_testowy("bez konca"), wspolnik_id=1, obowiazuje_do="", bez_konca=True
+    )
+
+    assert conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0] is None
+
+
+def test_pusty_koniec_bez_wyboru_bez_konca_odmawia_i_data_zostaje(conn, cfg):
+    """Pusty tekst bez wyboru „bez końca” nie czyści końca: odmowa, a data zostaje.
+
+    Ręcznie: 2027-06-30 zapisane wcześniej nie zmienia się. Data razem z „bez końca” to odmowa `spolka.okres_zly`."""
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg, conn, kontekst=kontekst_testowy("koniec"), wspolnik_id=1, obowiazuje_do="2027-06-30"
+    )
+
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_spolka.zakoncz_wspolnika_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("pusty"), wspolnik_id=1, obowiazuje_do=""
+        )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.zakoncz_wspolnika_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("oba"), wspolnik_id=1, obowiazuje_do="2027-06-30", bez_konca=True
+        )
+    assert blad.value.kod == "spolka.okres_zly"
+
+    assert conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0] == "2027-06-30"
