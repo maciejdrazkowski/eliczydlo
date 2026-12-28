@@ -199,20 +199,31 @@ def suma_planu(
 
 
 def _wiersze_planu_z_pozycji(pozycje: tuple[PozycjaFaktury, ...]) -> list[dict[str, object]]:
-    """Pozycje faktury źródłowej jako wiersze planu w kształcie formularza. Rodzaj towar/usługa z załącznika
-    nr 15 idzie razem z pozycją, bo bramka V7K liczy próg z towarów; `None` zostaje „nie podano”."""
+    """Pozycje faktury źródłowej jako wiersze planu. Kwoty zostają z kropką, bo to dane. Rodzaj towar/usługa z
+    załącznika nr 15 idzie razem z pozycją, bo bramka V7K liczy próg z towarów; `None` zostaje „nie podano”."""
     return [
         {
             "nazwa": p.nazwa,
-            # Przecinek, jak w formularzu: zapis z kropką (6.459) czyta `parsuj_kwote` jako tysiące.
-            "ilosc": str(p.ilosc).replace(".", ","),
+            "ilosc": str(p.ilosc),
             "jm": p.jm,
-            "cena_netto": str(p.cena_netto).replace(".", ","),
+            "cena_netto": str(p.cena_netto),
             "stawka_vat": p.stawka_vat,
             "zalacznik_15": p.zalacznik_15,
             "towar_zal15": None if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
         }
         for p in pozycje
+    ]
+
+
+def pozycje_planu_jako_tekst_formularza(
+    pozycje: tuple[dict[str, object], ...] | list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Wiersze planu jako tekst formularza: kwoty z przecinkiem, jak wpisuje je człowiek. Plan trzyma kropkę, a
+    czytnik formularza (`parsuj_kwote`) czyta kropkę jako separator tysięcy, więc zamiana idzie tu, na granicy
+    wystawienia, a nie w zapisie. Reszta wiersza zostaje bez zmian."""
+    return [
+        {**w, "ilosc": str(w["ilosc"]).replace(".", ","), "cena_netto": str(w["cena_netto"]).replace(".", ",")}
+        for w in pozycje
     ]
 
 

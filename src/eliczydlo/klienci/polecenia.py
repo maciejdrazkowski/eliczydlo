@@ -1747,7 +1747,7 @@ def wystaw_fakture_z_planu(
         cfg,
         nabywca_nip=plan.nabywca_nip,
         pola=pola,
-        pozycje=list(plan.pozycje),
+        pozycje=uslugi_kartoteka.pozycje_planu_jako_tekst_formularza(plan.pozycje),
         termin=termin,
     )
     # Odmowy przed numerem po torze FAKTURY (siódmy wyjątek z nagłówka):
