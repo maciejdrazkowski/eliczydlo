@@ -2200,3 +2200,14 @@ def test_eksport_sprzedaz_pomija_wycofany_import_uslug(cfg, conn, tmp_path):
         wiersze = list(csv.DictReader(f))
 
     assert [w for w in wiersze if w["k_29"]] == []
+
+
+def test_eksport_roku_bierze_lata_z_importu_usług_bez_wycofanych(cfg, conn):
+    """Import usług UE z 8.09.2026 jest jedynym wpisem rejestru w tym roku. Eksport sprzedaży musi wygenerować plik za
+    2026, bo import idzie do JPK tego roku. Wycofany import w innym roku (2025) nie tworzy pliku za 2025."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, ("2026-09-08", "DA-LATA-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+
+    assert [p.name for p in pliki] == ["rejestr-vat-sprzedaz-2026.csv"]
