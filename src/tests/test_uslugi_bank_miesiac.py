@@ -71,7 +71,7 @@ def test_kandydaci_wplaty_od_najnowszej_faktury_i_zgodna_kwota(cfg, conn):
     assert [k.numer for k in kandydaci] == ["FV/2026/2", "FV/2026/1"]
     assert all(k.zgodna_kwota for k in kandydaci)
     assert not any(k.numer_w_tytule for k in kandydaci)
-    assert kandydaci[0].reszta_tekst == "1 230,00 zł"
+    assert kandydaci[0].reszta_tekst == "1 230,00 zł"
 
 
 def test_numer_faktury_w_tytule_idzie_pierwszy(cfg, conn):
@@ -121,7 +121,7 @@ def test_odrzucona_propozycja_wraca_do_wyjasnienia_i_cofniecie_odblokowuje_przyp
     # Przelew na rachunek ZUS: propozycja, odrzucona przez właściciela. Stan „do wyjaśnienia” z jednym kluczem
     # cofnięcia. Po cofnięciu przelew znów da się przypisać. Przed zmianą odrzucona propozycja nie miała stanu.
     pozycja_id = _pozycja(
-        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+        conn, kwota=Decimal("-1774.00"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
     )
     uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("odrzucenie propozycji"))
 
@@ -131,7 +131,7 @@ def test_odrzucona_propozycja_wraca_do_wyjasnienia_i_cofniecie_odblokowuje_przyp
 
     tekst = bm.cofnij_pozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("cofniecie odrzucenia"))
 
-    assert tekst.startswith("Cofnięto.\nPrzelew wrócił do wyjaśnienia.")
+    assert tekst.startswith("Cofnięto. Przelew wrócił do wyjaśnienia.")
     wiersz = _wiersz(bm.pozycje_miesiaca(cfg, conn, "2026-12"), pozycja_id)
     assert "przypisz" in wiersz.czynnosci
     assert "cofnij" not in wiersz.czynnosci
@@ -141,7 +141,7 @@ def test_propozycja_zus_ma_przyjmij_i_to_nie_to_a_zatwierdzenie_zdejmuje_oba(cfg
     # Przelew 314,96 zł na rachunek składkowy ZUS: propozycja z rodzajem „zus” i rodzajami wpłaty z formy JDG.
     # Zwykły przelew bez propozycji nie dostaje żadnego z tych kluczy. Po zatwierdzeniu stan „wpis” bez obu kluczy.
     zus = _pozycja(
-        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+        conn, kwota=Decimal("-1774.00"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
     )
     zwykly = _pozycja_wyciagu(conn, kwota="-200.00", opis="przelew do kontrahenta", data="2026-12-08")
 
@@ -159,13 +159,37 @@ def test_propozycja_zus_ma_przyjmij_i_to_nie_to_a_zatwierdzenie_zdejmuje_oba(cfg
         zus,
         kontekst=kontekst_testowy("zatwierdzenie zdrowotnej"),
         okres="2026-11",
-        podzial={"skladka_zdrowotna": "314,96"},
+        podzial={"skladka_zdrowotna": "1774,00"},
     )
 
     po = _wiersz(bm.pozycje_miesiaca(cfg, conn, "2026-12"), zus)
     assert po.stan == "wpis"
     assert po.propozycja is None
     assert not {"przyjmij_wpis", "to_nie_to"} & set(po.czynnosci)
+
+
+def test_faktura_korygujaca_i_korekta_zakupu_maja_wartosc_bez_znaku_a_wycofany_zakup_znika(cfg, conn):
+    # FV 738,00 zł i FK do niej na -369,00 zł. Wydatek 369,00 zł daje kandydata FK z 369,00 zł do zwrotu.
+    # Korekta zakupu -123,00 zł daje kandydata przy wpływie 123,00 zł. Wycofany zakup 1 230,00 zł nie wchodzi na listę.
+    # Przed zmianą kandydaci nie brali znaku korekty, więc FK nie pojawiała się przy wydatku.
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/7", pozycje=(("23", "600.00", "138.00"),))
+    fk = _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", pozycje=(("23", "-300.00", "-69.00"),), koryguje=fv
+    )
+    zwrot = _pozycja_wyciagu(conn, kwota="-369.00", opis="zwrot", data="2026-11-10")
+    korekta_zakupu = _zakup(conn, numer="FZK/1", sufiks="K1", netto="-100.00", vat="-23.00")
+    wplyw = _pozycja_wyciagu(conn, kwota="123.00", opis="wplyw", data="2026-11-11")
+    wycofany = _zakup(conn, numer="FZ/W1", sufiks="W1", netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET anulowany_powod = 'wycofana w teście' WHERE id = ?", (wycofany,))
+    conn.commit()
+
+    kandydaci_zwrotu = bm.kandydaci_pozycji(cfg, conn, zwrot)
+    assert [(k.typ, k.numer, k.reszta_tekst) for k in kandydaci_zwrotu] == [
+        ("sprzedaz", "FK/2026/1", "369,00 zł do zwrotu")
+    ]
+
+    zakupy_wplywu = [k for k in bm.kandydaci_pozycji(cfg, conn, wplyw) if k.typ == "zakup"]
+    assert [(k.numer, k.reszta_tekst) for k in zakupy_wplywu] == [("FZK/1", "123,00 zł do zwrotu")]
 
 
 def test_zakup_w_euro_na_rachunku_pln_w_jdg_wymaga_kwoty_w_walucie(cfg, conn):
