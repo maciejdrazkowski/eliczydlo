@@ -28,6 +28,9 @@ class Trafienie:
     powod_kwoty: str = ""
     #: Dlaczego odsetek program nie zna, gdy kwota jest znana (np. wpłata po terminie). Pusty: odsetki liczy się zwykle.
     powod_odsetek: str = ""
+    #: Sprawa, której żaden wykrywacz dziś nie widzi (człowiek w nią wszedł albo zgłosił ją ręcznie). Nie przykrywa innych
+    #: kart i nie jest przykrywana; w wierszu reprezentuje kartę tylko wtedy, gdy nie ma sprawy z sygnałem.
+    bez_sygnalu: bool = False
 
 
 def z_zaleglosci(
