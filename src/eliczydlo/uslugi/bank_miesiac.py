@@ -25,7 +25,6 @@ from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote_z_odstepem
-from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import ksiegi_dokumenty
 
@@ -338,7 +337,7 @@ def _wiersz(
             klucze.add("zapamietaj_tytul")
         if propozycja is not None:
             klucze |= {"przyjmij_wpis", "to_nie_to"}
-        if handlowe and waluta == "PLN":
+        if handlowe:
             klucze.add("zwrot_zaliczki")
     elif stan == "bez_faktury":
         klucze.add("cofnij")
@@ -516,7 +515,7 @@ def _kandydaci_zakupu(
         if korekta and waluta != "PLN" and not handlowe:
             continue
         faktura_id = int(f["id"])
-        brutto = abs(rv_model.kwota_wiersza_zakupu(conn, faktura_id))
+        brutto = abs(_dec(f["brutto"]))
         saldo, _uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, waluta)
         if saldo is not None and saldo <= 0:
             continue  # zapłacona w całości albo nadpłacona
@@ -606,4 +605,4 @@ def cofnij_pozycje(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int,
     else:
         raise BankError("Ten przelew nie ma czego cofnąć.", kod="bank.nie_ma_czego_cofnac")
     dopiski = [*ostrzezenia, *([zdanie] if zdanie else [])]
-    return " ".join(["Cofnięto.\nPrzelew wrócił do wyjaśnienia.", *dopiski])
+    return " ".join(["Cofnięto. Przelew wrócił do wyjaśnienia.", *dopiski])
