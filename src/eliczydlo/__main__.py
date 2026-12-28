@@ -11546,10 +11546,21 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
             print(f"      {krok.powod_blokady}")
     # Wysyłki z tego samego stanu co okno (krok 5): ten sam wynik `stan_i_wysylki_miesiaca`, bez drugiego liczenia.
     print("Wysyłki (krok 5):")
+    # Gotowość tak jak w oknie: przycisk wysyłki działa tylko bez blokad kroku 5 i bez braków konfiguracji.
+    wysylka_mozliwa = not wysylki.zablokowane and not stan.braki_konfiguracji
     for wysylka in wysylki.pozycje:
-        print(f"  {wysylka.nazwa}: {'można wysłać' if wysylka.mozna_wyslac else 'nie można wysłać'}")
-        if not wysylka.mozna_wyslac and wysylka.powod_odmowy:
-            print(f"      {wysylka.powod_odmowy}")
+        gotowa = wysylka_mozliwa and wysylka.mozna_wyslac
+        print(f"  {wysylka.nazwa}: {'można wysłać' if gotowa else 'nie można wysłać'}")
+        if wysylka.nazwa == "KSeF" and gotowa:
+            # KSeF bez otwartych prób to tylko etap stanu faktur: pokazujemy etapy, a nie samo „można wysłać”.
+            for etap in wysylka.etapy:
+                print(f"      {etap.nazwa}: {etap.status}" + (f" — {etap.opis}" if etap.opis else ""))
+        if not gotowa:
+            powod = wysylka.powod_odmowy or (wysylki.powod_blokady if wysylki.zablokowane else "")
+            if not powod and stan.braki_konfiguracji:
+                powod = "brak konfiguracji: " + ", ".join(stan.braki_konfiguracji)
+            if powod:
+                print(f"      {powod}")
 
     # Kwoty kroku 4 liczone WYŁĄCZNIE wtedy, gdy krok 4 nie jest
     # zablokowany: powód blokady wypisał już pasek kroków wyżej, a
