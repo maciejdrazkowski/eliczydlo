@@ -910,10 +910,11 @@ def test_osierocony_ref_bez_klucza_nie_wraca_do_starego_numeru(cfg, monkeypatch)
         return transport.handler(request)
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+        wynik = certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
 
     assert len(zlozenia) == 1, "osierocony .ref musi dać nowy wniosek, a nie kontynuację starego numeru"
-    assert sciezka_ref.read_text(encoding="utf-8") != "STARY-REF-BEZ-KLUCZA"
+    assert wynik.numer_referencyjny == _REF
+    assert not sciezka_ref.exists()
 
 
 def test_kontynuacja_bez_klucza_nazywa_oba_pliki(cfg, monkeypatch):
