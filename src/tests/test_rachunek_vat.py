@@ -29,6 +29,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import rachunek_vat as ur
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
@@ -138,6 +139,50 @@ def _wniosek(conn, cfg, kontekst, *, kwota: str = "5000", data: str = "2027-01-1
         kwota=kwota,
         data_zlozenia=data,
     )
+
+
+def test_usun_wniosek_po_terminie_zdejmuje_pozycje_i_wraca_konto_130(conn, cfg, kontekst):
+    """Wniosek z 15.01.2027 bez postanowienia po terminie (60 dni, art. 108b ust. 3) to pozycja skrzynki. Usunięty
+    (np. z błędnym rachunkiem) znika z listy, a rachunek wraca na konto 130, bo żaden wniosek go już nie wskazuje.
+    Przed zmianą nie było `usun_wniosek`, więc test padłby na wywołaniu."""
+    wniosek_id = _wniosek(conn, cfg, kontekst)
+    assert len(ur.otwarte_wnioski(conn, date(2027, 4, 1))) == 1
+    assert uslugi_ksiegi_dokumenty._konto_srodkow_wyciagu(conn, RACHUNEK_VAT) == "131"
+
+    ur.usun_wniosek(cfg, conn, kontekst=kontekst, wniosek_id=wniosek_id)
+
+    assert ur.otwarte_wnioski(conn, date(2027, 4, 1)) == ()
+    assert uslugi_ksiegi_dokumenty._konto_srodkow_wyciagu(conn, RACHUNEK_VAT) == "130"
+
+
+def test_usun_wniosek_ze_zgoda_wymaga_potwierdzenia_i_zapisuje_dane_przed(conn, cfg, kontekst):
+    """Jedyny wniosek ze zgodą dla rachunku VAT: bez `potwierdzam_nie_rachunek_vat` odmowa przed zapisem, a wiersz
+    zostaje. Z flagą wiersz znika, a dziennik niesie dawną treść w `dane_przed` (kwota 5000 zł z wniosku). Przed zmianą
+    funkcja nie istniała, więc test padłby na wywołaniu."""
+    wniosek_id = _wniosek(conn, cfg, kontekst)
+    ur.zapisz_postanowienie(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wniosek_id=wniosek_id,
+        data_postanowienia="2027-02-10",
+        wynik="zgoda",
+        kwota_przekazana="5000",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ur.usun_wniosek(cfg, conn, kontekst=kontekst, wniosek_id=wniosek_id)
+    assert blad.value.kod == "rachunek_vat.wniosek_ze_zgoda"
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_rachunek_vat").fetchone()[0] == 1
+
+    ur.usun_wniosek(cfg, conn, kontekst=kontekst, wniosek_id=wniosek_id, potwierdzam_nie_rachunek_vat=True)
+
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_rachunek_vat").fetchone()[0] == 0
+    (dane_przed,) = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'wniosek_rachunek_vat_usuniety'"
+    ).fetchone()
+    assert RACHUNEK_VAT in dane_przed
+    assert "5000" in dane_przed
 
 
 def test_wniosek_bez_postanowienia_jest_pozycja_skrzynki_od_dnia_terminu(conn, cfg, kontekst):

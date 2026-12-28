@@ -228,3 +228,29 @@ def test_usuniecie_obnizenia_zlym_id_to_400(klient, csrf_sesji, ustawienia: Any)
     assert odp.status_code == 400
     assert wiersze(ustawienia, "SELECT * FROM obnizenie_zobowiazania_vat") == przed_obnizenia
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen") == przed_dziennik
+
+
+_AKCJA_USUN_WNIOSEK = "/skrzynka/rachunek/wniosek/usun"
+
+
+@pokrywa_mutacje("usun_wniosek_rachunek_vat")
+def test_usuniecie_wniosku_formularzem_zdejmuje_wiersz(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Wniosek usuwa się formularzem z tokenem z listy skrzynki. Pole `potwierdzam_nie_rachunek_vat` zostaje
+    niezaznaczone, a zgody na wniosku nie ma, więc wiersz znika. Przed zmianą trasy nie było, POST dostawał 404."""
+    _dodaj_wniosek(klient, csrf_sesji)
+    [(wniosek_id,)] = wiersze(ustawienia, "SELECT id FROM wniosek_rachunek_vat")
+
+    strona = klient.get("/skrzynka")
+    assert f'name="wniosek_id" value="{wniosek_id}"' in strona.text
+    usun = klient.post(
+        _AKCJA_USUN_WNIOSEK,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token_formularza(strona.text, _AKCJA_USUN_WNIOSEK),
+            "wniosek_id": str(wniosek_id),
+        },
+        follow_redirects=False,
+    )
+
+    assert usun.status_code == 303
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM wniosek_rachunek_vat") == [(0,)]

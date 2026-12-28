@@ -101,6 +101,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_postanowienie_rachunek_vat": Wpis("skrzynka", "2"),
     "dodaj_obnizenie_zobowiazania_vat": Wpis("skrzynka", "2"),
     "usun_obnizenie_zobowiazania_vat": Wpis("skrzynka", "2b"),
+    "usun_wniosek_rachunek_vat": Wpis("skrzynka", "2b"),
     "usun_decyzje_organu": Wpis("skrzynka", "2"),
     "zaplac_rate_decyzji": Wpis("skrzynka", "2"),
     "otworz_likwidacje": Wpis("skrzynka", "2"),

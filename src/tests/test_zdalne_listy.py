@@ -51,6 +51,7 @@ BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 #: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
 ZAPISY_OKNA = frozenset(
     {
+        "usun_wniosek_rachunek_vat",
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "ujmij_koszt_samochodu",
@@ -472,7 +473,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
     # Złoty zbiór ma 137 zapisów (tabela okna); liczba 136 była nieaktualna od dopisania ostatniego zapisu okna.
-    assert len(ZAPISY_OKNA) == 137
+    assert len(ZAPISY_OKNA) == 138
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
