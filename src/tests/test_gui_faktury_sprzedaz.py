@@ -52,6 +52,7 @@ _AUTHREF = "GUI-MOCK-AUTH-1"
 _UPOREF = "GUI-MOCK-UPO-1"
 _KSEF_NUMBER = "GUI-MOCK-KSEF-0000000001"
 _NABYWCA_NIP = "1111111111"
+_NIP_DRUGI = "1234563218"
 
 def _cert_mf_b64der() -> str:
     import base64
@@ -1225,6 +1226,83 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
     assert dialog._siec_niedostepna is False, (
         "Awaria białej listy to INNA usługa niż KSeF — nie wolno jej wpisywać w stan 6 wysyłki."
     )
+
+def _wykaz_z_nazwa_wedlug_nip(monkeypatch) -> None:
+    """Biała lista z nazwą zależną od NIP-u, żeby było widać, którą odpowiedź kreator wstawił."""
+    from eliczydlo.kontrahenci import bialalista as bialalista_modul
+    from eliczydlo.kontrahenci.bialalista import WynikWeryfikacji
+
+    nazwy = {_NABYWCA_NIP: "Alfa sp. z o.o.", _NIP_DRUGI: "Beta sp. z o.o."}
+
+    def _sprawdz(nip, *_args, **_kwargs):
+        return WynikWeryfikacji(
+            nip=nip,
+            data_sprawdzenia=date(2026, 8, 25),
+            znaleziony=True,
+            status_vat="Czynny",
+            nazwa=nazwy[nip],
+            adres=f"ul. {nazwy[nip]}, 00-001 Testowo",
+            rachunki=(),
+            request_id="MOCK-BL-REQUEST",
+            request_datetime="2026-08-25T09:00:00",
+        )
+
+    monkeypatch.setattr(bialalista_modul, "sprawdz", _sprawdz)
+
+def test_zmiana_nip_kasuje_nazwe_i_adres_z_wykazu_i_sprawdzenie_nowego_wstawia_swoje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Nazwa i adres wstawione z wykazu dla poprzedniego NIP-u znikają po zmianie NIP-u, a sprawdzenie
+    nowego NIP-u wstawia dane nowego kontrahenta."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+        assert dialog._pole_nazwa.text() == "Alfa sp. z o.o."
+
+        dialog._pole_nip.setText(_NIP_DRUGI)
+        assert dialog._pole_nazwa.text() == ""
+        assert dialog._pole_adres_l1.text() == ""
+
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+
+    assert dialog._pole_nazwa.text() == "Beta sp. z o.o."
+    assert dialog._pole_adres_l1.text() == "ul. Beta sp. z o.o., 00-001 Testowo"
+
+def test_spozniona_odpowiedz_dla_starego_nip_niczego_nie_wstawia(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Odpowiedź wykazu dla NIP-u, który w polu został już zmieniony, nie wypełnia nazwy, adresu ani etykiety.
+    Zmiana pola następuje, zanim wynik zostanie przetworzony w pętli zdarzeń."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=15000,
+            check_params_cb=lambda id_p, _w: id_p == kreator_modul._POL_SPRAWDZ_NIP,
+        ):
+            dialog._przycisk_sprawdz_nip.click()
+            dialog._pole_nip.setText(_NIP_DRUGI)
+
+    assert dialog._pole_nip.text() == _NIP_DRUGI
+    assert dialog._pole_nazwa.text() == ""
+    assert dialog._pole_adres_l1.text() == ""
+    assert "Alfa" not in dialog._etykieta_weryfikacji.text()
 
 # --- Stan 1 (Ładowanie) na ekranie Faktury sprzedaży ---
 
