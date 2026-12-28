@@ -8791,7 +8791,10 @@ def zapisz_oswiadczenia_estonski(
     uslugi_estonski.zapisz_oswiadczenia(conn, kontekst=kontekst, okres_od=okres_od, odpowiedzi=odpowiedzi)
 
 
-def oswiadczenia_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]:
+def oswiadczenia_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date, kontekst: Kontekst
+) -> dict[str, bool]:
+    """Zapisane odpowiedzi na warunki wejścia za okres: ekran i strona zaznaczają je, a brak odpowiedzi to „nie”."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
 

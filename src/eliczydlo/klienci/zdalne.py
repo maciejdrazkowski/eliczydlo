@@ -315,6 +315,7 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_stan_przeksztalcenia",
         "pobierz_wykaz_przeksztalcenia",
         "zestawienie_estonski",
+        "oswiadczenia_estonski",
         "pobierz_stan_zakonczenia",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",

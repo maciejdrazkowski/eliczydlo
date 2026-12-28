@@ -17,7 +17,7 @@
     {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", podpowiedz="2027-01-01", prefiks="oswiadczenia-") }}
     <p>Zaznacz warunki spełnione. Niezaznaczony warunek to odpowiedź „nie” i blokuje zawiadomienie.</p>
     {% for kod, tekst, podstawa in warunki %}
-    <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"> {{ tekst }} <small>({{ podstawa }})</small></label></p>
+    <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"{% if odpowiedzi.get(kod) %} checked{% endif %}> {{ tekst }} <small>({{ podstawa }})</small></label></p>
     {% endfor %}
   {% endcall %}
 </section>

@@ -57,9 +57,14 @@ def estonski(request: Request, rok: str = "") -> Response:
         zestawienie = polecenia.zestawienie_estonski(
             kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: zestawienie estoński CIT")
         )
+        # Odpowiedzi za 1 stycznia wybranego roku, tak jak pole „od” na stronie; bez zapisu to „nie”.
+        odpowiedzi = polecenia.oswiadczenia_estonski(
+            kon.cfg, kon.conn, okres_od=date(rok_wybrany, 1, 1), kontekst=kon.kontekst("strona: estoński, odpowiedzi")
+        )
         widok = {
             "rok": rok_wybrany,
             "warunki": [(o.kod, o.tekst, o.podstawa) for o in podatki_estonski.OSWIADCZENIA],
+            "odpowiedzi": odpowiedzi,
             "statusy": list(podatki_estonski.ETYKIETY_STATUSU.items()),
             "rodzaje": list(podatki_estonski.ETYKIETY_RODZAJU.items()),
             "zawiadomienia": [
