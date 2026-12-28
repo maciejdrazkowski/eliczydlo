@@ -196,6 +196,29 @@ class DaneRokuPKPIR:
     spisy_miesieczne: tuple[tuple[date, Decimal], ...] = ()
 
 
+class _BrakWpisuKontrahenta(VatJpkError):
+    """NIP kontrahenta, którego nie ma w `kontrahenci.cache` (albo ma pustą nazwę). `zbierz` zbiera
+    te braki ze wszystkich wierszy i zgłasza je jednym błędem, zamiast przerywać na pierwszym NIP-ie."""
+
+    def __init__(self, komunikat: str, *, lp: int, nip: str, kod: str) -> None:
+        super().__init__(komunikat, kod=kod)
+        self.lp = lp
+        self.nip = nip
+
+
+def _komunikat_brakow_kontrahentow(braki: list[_BrakWpisuKontrahenta]) -> str:
+    lp_wg_nip: dict[str, list[int]] = {}
+    for blad in braki:
+        lp_wg_nip.setdefault(blad.nip, []).append(blad.lp)
+    opisy = "; ".join(f"NIP {nip} (lp={', '.join(str(lp) for lp in lps)})" for nip, lps in lp_wg_nip.items())
+    polecenia = ", ".join(f"`kontrahenci sprawdz {nip}`" for nip in lp_wg_nip)
+    return (
+        f"Brak danych kontrahentów w cache modułu kontrahenci dla: {opisy}. "
+        f"Uzupełnij każdego z nich: {polecenia}. "
+        "Generowanie JPK_PKPiR PRZERWANE: program nie wstawia w pola deklaracji żadnej treści zastępczej."
+    )
+
+
 def _ustal_adres(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -228,13 +251,14 @@ def _ustal_adres(
     assert nip is not None
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None:
-        raise VatJpkError(
+        raise _BrakWpisuKontrahenta(
             f"Wiersz lp={lp} (rok {rok}): brak adresu kontrahenta NIP {nip} "
             "(K_5B) w cache modułu kontrahenci (kontrahenci_cache). Schema "
             "JPK_PKPiR(3) wymaga tego pola dla KAŻDEGO wiersza (brak "
             "minOccurs=\"0\", typ TZnakowyJPK ma minLength=1) i program nie "
             "wstawia w nie żadnej treści zastępczej. Uzupełnij dane "
-            f"kontrahenta: `kontrahenci sprawdz {nip}`.", kod="jpk.brak_adresu_kontrahenta"
+            f"kontrahenta: `kontrahenci sprawdz {nip}`.",
+            lp=lp, nip=nip, kod="jpk.brak_adresu_kontrahenta",
         )
     return rekord.adres
 
@@ -256,10 +280,10 @@ def _ustal_nazwe_kontrahenta(
     assert nip is not None
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None or not rekord.nazwa:
-        raise VatJpkError(
+        raise _BrakWpisuKontrahenta(
             f"Wiersz lp={lp} (rok {rok}): brak nazwy kontrahenta NIP {nip} (K_5A) w cache "
             f"modułu kontrahenci. Uzupełnij dane kontrahenta: `kontrahenci sprawdz {nip}`.",
-            kod="jpk.brak_nazwy_kontrahenta",
+            lp=lp, nip=nip, kod="jpk.brak_nazwy_kontrahenta",
         )
     return rekord.nazwa
 
@@ -382,11 +406,20 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
         kol6_nazwa, kol7_adres = rolnik
     elif zakup is not None:
         _, kol6_nazwa, kol7_adres = zakup
-    elif (kraj is not None and (kraj != "PL" or not nr)) or (
-        not kol5 and zrodlo_typ == "faktura_sprzedazy" and zrodlo_id is not None
+    elif (
+        (kraj is not None and (kraj != "PL" or not nr))
+        or (not kol5 and zrodlo_typ == "faktura_sprzedazy" and zrodlo_id is not None)
+        or (
+            kraj == "PL"
+            and nr
+            and zrodlo_typ == "faktura_sprzedazy"
+            and zrodlo_id is not None
+            and kontrahenci_cache.pobierz(conn, nr) is None
+        )
     ):
         # Nabywca bez identyfikatora (BrakID), także krajowy, ma pustą kol. 5 (starsze wpisy: sam kod kraju):
-        # nazwę i adres bierze się z faktury, a nie z danych firmy.
+        # nazwę i adres bierze się z faktury, a nie z danych firmy. Sprzedaż krajowa, której NIP-u nie ma
+        # w cache, idzie tą samą drogą: program nie zgaduje nazwy, a faktura sprzedaży ją niesie.
         kol6_nazwa, kol7_adres = _kontrahent_z_faktury(
             conn,
             lp=w["lp"],
@@ -472,7 +505,16 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
     rows = conn.execute(
         "SELECT * FROM kpir_wpis WHERE rok = ? ORDER BY lp", (rok,)
     ).fetchall()
-    wiersze = tuple(_wiersz_pkpir(conn, cfg, w) for w in rows)
+    wiersze_lista: list[WierszPKPIR] = []
+    braki: list[_BrakWpisuKontrahenta] = []
+    for w in rows:
+        try:
+            wiersze_lista.append(_wiersz_pkpir(conn, cfg, w))
+        except _BrakWpisuKontrahenta as blad:
+            braki.append(blad)
+    if braki:
+        raise VatJpkError(_komunikat_brakow_kontrahentow(braki), kod=braki[0].kod)
+    wiersze = tuple(wiersze_lista)
 
     return DaneRokuPKPIR(
         rok=rok,

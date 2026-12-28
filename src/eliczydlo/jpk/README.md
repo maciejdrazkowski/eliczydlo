@@ -95,13 +95,14 @@ kontrahenta (kolumna 5 = NIP): Z kontrahentem — adres z
 `kontrahenci.cache` (nowa zależność `jpk -> kontrahenci`, wyłącznie do
 odczytu; cache zasilany przez CLI `kontrahenci sprawdz {nip}`), brak
 wpisu w cache = odmowa (`jpk.brak_adresu_kontrahenta`, treść wskazuje
-NIP i komendę do uzupełnienia). BEZ kontrahenta (remanent, odpis
+NIP i komendę do uzupełnienia; braki wszystkich wierszy idą jednym błędem).
+Sprzedaż krajowa, której NIP-u nie ma w cache, bierze nazwę i adres z faktury. BEZ kontrahenta (remanent, odpis
 amortyzacyjny, koszty B+R) — adres własnej firmy z `config.toml [firma]
 adres` (`Konfiguracja.firma_adres`), puste pole = `KonfiguracjaError`.
 Model KPIR (`kpir_wpis`) sam w sobie nie jest zmieniany — adres istnieje
 wyłącznie w pamięci, na poziomie generowania XML.
 
-Dla rolnika RR, zagranicznego dostawcy spoza KSeF i nabywcy bez identyfikatora (BrakID) nazwę i adres (K_5A, K_5B) bierze się z faktury, a nie z danych firmy.
+Dla rolnika RR, zagranicznego dostawcy spoza KSeF, nabywcy bez identyfikatora (BrakID) i krajowej sprzedaży bez wpisu w cache nazwę i adres (K_5A, K_5B) bierze się z faktury, a nie z danych firmy.
 
 ## JPK_ST(1) — `jpk.st`
 
