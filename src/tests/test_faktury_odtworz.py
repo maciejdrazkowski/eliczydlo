@@ -15,15 +15,18 @@ import sqlite3
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from lxml import etree
 
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturyError
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
+    ZaplataXml,
     ZakupXmlError,
     WieleTerminowError,
     dane_z_fa3,
@@ -632,6 +635,68 @@ def _wstaw_zakup(conn: sqlite3.Connection, *, zrodlo: str, sciezka_xml: str) -> 
     )
     conn.commit()
     return db.wymagany_lastrowid(cur)
+
+
+def _xml_zakupu_z_terminem_i_zaplata(termin: date, zaplacono: str | None) -> bytes:
+    """FA(3) zakupu z terminem płatności i, gdy `zaplacono` jest podane, z `Zaplacono`/`DataZaplaty`."""
+    xml = etree.fromstring(buduj_fa3(_dane_do_xml("FZ/1", termin), data_wytworzenia=_WYTWORZENIE))
+    platnosc = next(el for el in xml.iter() if el.tag.endswith("}Platnosc"))
+    if zaplacono is not None:
+        przestrzen = platnosc.tag[: platnosc.tag.index("}") + 1]
+        etree.SubElement(platnosc, przestrzen + "Zaplacono").text = "1"
+        etree.SubElement(platnosc, przestrzen + "DataZaplaty").text = zaplacono
+    return etree.tostring(xml, xml_declaration=True, encoding="UTF-8")
+
+
+def test_xml_zakupu_w_pamieci_czyta_sie_raz_i_po_zmianie_pliku_od_nowa(conn, tmp_path, monkeypatch):
+    """Termin i zapłaty zakupu nie parsują XML przy każdym wywołaniu. Dwa odczyty terminu i jeden zapłat dają jedno
+    parsowanie pliku; zamiana pliku (nowy inode) daje nowe parsowanie i nowy termin. Bez pamięci liczba wynosi 3."""
+    faktury_odtworz._platnosc_z_pliku_pamiec.cache_clear()
+    sciezka = tmp_path / "zakup.xml"
+    sciezka.write_bytes(_xml_zakupu_z_terminem_i_zaplata(date(2026, 10, 1), None))
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(sciezka))
+
+    wywolania: list[Path] = []
+    oryginal = faktury_odtworz._fa_z_pliku
+
+    def licz(sciezka_arg: Path) -> etree._Element:
+        wywolania.append(sciezka_arg)
+        return oryginal(sciezka_arg)
+
+    monkeypatch.setattr(faktury_odtworz, "_fa_z_pliku", licz)
+
+    assert termin_platnosci_zakupu_z_xml(conn, faktura) == date(2026, 10, 1)
+    assert termin_platnosci_zakupu_z_xml(conn, faktura) == date(2026, 10, 1)
+    assert zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")) == []
+    assert len(wywolania) == 1
+
+    nowy = tmp_path / "zakup.tmp"
+    nowy.write_bytes(_xml_zakupu_z_terminem_i_zaplata(date(2026, 11, 15), "2026-11-20"))
+    nowy.replace(sciezka)
+
+    assert termin_platnosci_zakupu_z_xml(conn, faktura) == date(2026, 11, 15)
+    assert zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")) == [
+        ZaplataXml(date(2026, 11, 20), Decimal("1230.00"), True)
+    ]
+    assert len(wywolania) == 2
+
+
+def test_xml_zakupu_z_bledem_nie_zapamietuje_odmowy(conn, tmp_path, monkeypatch):
+    """Odmowa odczytu (plik nieczytelny) nie trafia do pamięci: po naprawie pliku termin wraca bez restartu."""
+    faktury_odtworz._platnosc_z_pliku_pamiec.cache_clear()
+    sciezka = tmp_path / "zakup.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(sciezka))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        termin_platnosci_zakupu_z_xml(conn, faktura)
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+
+    nowy = tmp_path / "zakup.tmp"
+    nowy.write_bytes(_xml_zakupu_z_terminem_i_zaplata(date(2026, 10, 1), None))
+    nowy.replace(sciezka)
+
+    assert termin_platnosci_zakupu_z_xml(conn, faktura) == date(2026, 10, 1)
 
 
 def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_path):
