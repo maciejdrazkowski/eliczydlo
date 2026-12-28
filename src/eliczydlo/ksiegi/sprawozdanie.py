@@ -102,6 +102,7 @@ from typing import Literal
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import art233, plan_kont, polityka, zamkniecie
 from eliczydlo.ksiegi.model import (
@@ -920,7 +921,7 @@ def _kolumna(
         if na_samym_405_groszy != 0 and reczne_groszy != 0:
             raise KsiegiError(
                 f"Na koncie {KONTO_UBEZPIECZEN} bez analityki jest kwota, której program nie umie rozdzielić: saldo samego "
-                f"405 bez analityki to {z_groszy(na_samym_405_groszy)} zł, a z listy płac pochodzi {z_groszy(z_listy_groszy)} zł. "
+                f"405 bez analityki to {formatuj_kwote(z_groszy(na_samym_405_groszy))} zł, a z listy płac pochodzi {formatuj_kwote(z_groszy(z_listy_groszy))} zł. "
                 "Wiersz „w tym: emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
                 f"składkę emerytalną na {polityka_okresu.konto_emerytalne}, resztkę na inną analitykę.",
                 kod="ksiegi.sprawozdanie_niepelne",
