@@ -625,8 +625,11 @@ def _dzien_90(rozrachunek: ksiegi_rozrachunki.Rozrachunek) -> date:
 
 
 def _w_okresie_ulgi(data_faktury: date, na_dzien: date) -> bool:
-    """Art. 18f ust. 10 pkt 2: od wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku."""
-    lat = int(rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY, data_faktury))
+    """Art. 18f ust. 10 pkt 2: od wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku.
+
+    Liczbê lat bierze z rejestru obowiązującego na dzień wpisu (`na_dzien`): to tego dnia sprawdza się warunek,
+    a rejestr nie zna przepisu sprzed swojego początku. Od daty faktury liczy się tylko termin."""
+    lat = int(rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY, na_dzien))
     return na_dzien <= date(data_faktury.year + lat, 12, 31)
 
 
