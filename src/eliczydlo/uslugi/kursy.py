@@ -517,17 +517,34 @@ def _numer_faktury_zakupu(conn: sqlite3.Connection, faktura_id: int) -> str:
     return str(wiersz[0])
 
 
-def _wymagaj_niezaksiegowanej_korekty(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
-    """Wpis KPiR albo dekret żywy (roboczy lub zatwierdzony) znaczy, że korekta weszła już do ksiąg. Kurs zapisany
-    po księgowaniu zmieniłby kwoty, których program nie przelicza na nowo, więc odmowa. Dekret stornowany się nie liczy."""
-    zaksiegowana = conn.execute(
+def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Wpis KPiR albo dekret żywy (roboczy lub zatwierdzony) znaczy, że korekta weszła już do ksiąg. Dekret
+    stornowany się nie liczy."""
+    wiersz = conn.execute(
         "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? "
         "UNION ALL SELECT 1 FROM dekret AS d JOIN dokument AS k ON k.id = d.dokument_id "
         "WHERE k.encja_typ = 'faktura_zakupu' AND k.encja_id = ? AND d.storno_do_dekretu_id IS NULL "
         "AND d.status IN ('roboczy', 'zatwierdzony') LIMIT 1",
         (faktura_id, faktura_id),
     ).fetchone()
-    if zaksiegowana is not None:
+    return wiersz is not None
+
+
+def kurs_oryginalu_potrzebny(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy korekta czeka na kurs faktury pierwotnej od człowieka: w walucie, niezaksięgowana, bez wpisu, a oryginału
+    nie ma w programie. Tylko odczyt, który formularz strony pokazuje albo chowa."""
+    if rv_model.wpisany_kurs_oryginalu(conn, faktura_id) is not None or _zaksiegowana(conn, faktura_id):
+        return False
+    try:
+        rv_model.oryginal_korekty_waluty(conn, faktura_id)
+    except KsiegiError as blad:
+        return blad.kod == rv_model.KOD_KOREKTA_BEZ_ORYGINALU
+    return False
+
+
+def _wymagaj_niezaksiegowanej_korekty(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
+    """Kurs zapisany po księgowaniu zmieniłby kwoty, których program nie przelicza na nowo, więc odmowa."""
+    if _zaksiegowana(conn, faktura_id):
         raise NieprawidloweDaneError(
             f"Korekta {numer} jest już zaksięgowana. Kurs faktury pierwotnej wpisuje się przed księgowaniem. "
             "Nic nie zostało zapisane.",

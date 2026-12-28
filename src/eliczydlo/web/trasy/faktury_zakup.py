@@ -475,6 +475,49 @@ def uzupelnij_kurs(
     return odpowiedz_operacji(request, "Uzupełnienie kursu", wynik, stan)
 
 
+@router.post("/faktury-zakup/{faktura_id}/kurs-oryginalu")
+def zapisz_kurs_oryginalu(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    kurs_pit: str = Form(""),
+    tabela_pit: str = Form(""),
+    kurs_vat: str = Form(""),
+    tabela_vat: str = Form(""),
+    data_kursu: str = Form(""),
+) -> Response:
+    """Kurs NBP faktury pierwotnej spoza programu dla korekty w walucie (ta sama funkcja co CLI
+    `kurs oryginal-korekty`). Wszystkie pola wpisuje człowiek. Pusta wartość to odmowa z powodem, a nie wartość domyślna."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wpis = polecenia.zapisz_kurs_oryginalu_korekty(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: kurs faktury pierwotnej korekty id {faktura_id}"),
+                kurs_pit=kurs_pit,
+                tabela_pit=tabela_pit,
+                kurs_vat=kurs_vat,
+                tabela_vat=tabela_vat,
+                data_kursu=data_kursu,
+            )
+            return {
+                "wynik": f"Zapisano kurs faktury pierwotnej: PIT {wpis.kurs_pit}, VAT {wpis.kurs_vat} "
+                f"(tabela {wpis.tabela_vat}), dzień {wpis.data_kursu}."
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"zakup_kurs_oryginalu:{faktura_id}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Kurs faktury pierwotnej", wynik, stan)
+
+
 @router.post("/faktury-zakup/zagraniczna")
 def dodaj_zagraniczna(
     request: Request,
@@ -1288,6 +1331,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             # Ręczny wpis zapisuje kurs PIT; gdy ten jest, zostaje tylko pobranie z NBP.
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",
+            # Korekta w walucie bez faktury pierwotnej w programie: kurs wpisuje człowiek (`kurs oryginal-korekty`).
+            "kurs_oryginalu_potrzebny": polecenia.kurs_oryginalu_potrzebny(kon.conn, faktura_id),
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
         kpir = dostepny(TOR_KPIR, kon.cfg)
@@ -1332,6 +1377,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_zaplata_kasowa": operacje.nowy_token(),
             "token_podziel_korekte": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
+            "token_kurs_oryginalu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
         },
     )

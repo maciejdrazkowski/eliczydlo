@@ -158,6 +158,7 @@ MAPA: dict[str, Wpis] = {
     "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
+    "zapisz_kurs_oryginalu_korekty": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
     "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
     "zmien_rolnika_rr": Wpis("faktury_zakup", "2"),

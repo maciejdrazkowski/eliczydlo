@@ -3434,6 +3434,11 @@ def zapisz_kurs_oryginalu_korekty(
     )
 
 
+def kurs_oryginalu_potrzebny(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy strona ma pokazać formularz kursu faktury pierwotnej dla tej korekty (odczyt, nic nie zapisuje)."""
+    return uslugi_kursy.kurs_oryginalu_potrzebny(conn, faktura_zakupu_id)
+
+
 def uzupelnij_kurs_sprzedazy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
