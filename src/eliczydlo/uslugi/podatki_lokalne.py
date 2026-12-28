@@ -34,6 +34,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
 
 OPERACJA = "podatek_lokalny.zapisz_decyzje"
+OPERACJA_USUNIECIA = "podatek_lokalny.usun_decyzje"
 ENCJA = "podatek_lokalny"
 
 PODATKI: dict[str, str] = {
@@ -169,6 +170,28 @@ def zapisz_decyzje(
             encja_id=decyzja_id,
         )
     return nowa
+
+
+def usun(cfg: Konfiguracja, conn: sqlite3.Connection, decyzja_id: int, *, kontekst: Kontekst) -> None:
+    """Usuwa wpis decyzji albo deklaracji razem z ratami. Stan przed usunięciem idzie do dziennika jako
+    `dane_przed`. Brak numeru to odmowa, bez zgadywania wpisu."""
+    _wymagaj_kpir(cfg)
+    if conn.execute("SELECT id FROM podatek_lokalny_decyzja WHERE id = ?", (decyzja_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpisu podatku lokalnego nr {decyzja_id}. Numer podaje `podatki-lokalne stan --rok RRRR`.",
+            kod="podatek_lokalny.brak_decyzji",
+        )
+    przed = _decyzja_po_id(conn, decyzja_id)
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute("DELETE FROM podatek_lokalny_rata WHERE decyzja_id = ?", (decyzja_id,))
+        conn.execute("DELETE FROM podatek_lokalny_decyzja WHERE id = ?", (decyzja_id,))
+        dziennik.zapisz(
+            conn,
+            OPERACJA_USUNIECIA,
+            ENCJA,
+            dane_przed=_slownik(przed),
+            encja_id=decyzja_id,
+        )
 
 
 def decyzje(conn: sqlite3.Connection, rok: int) -> tuple[Decyzja, ...]:
