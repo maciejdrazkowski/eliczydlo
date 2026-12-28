@@ -472,10 +472,15 @@ def test_przycisk_call_off_pyta_z_lista_nie_zapisuje_a_tak_zapisuje(
     from tests.test_vat_ue import _zlozona_vat_ue_potem_zmiana_call_off
 
     cfg, watek = watek_gotowy
-    # Generowanie informacji wymaga formy prawnej w configu; fikstura okna jej nie ustawia, więc ustawia ją tylko ten test.
+    # Generowanie informacji wymaga formy prawnej i danych podatnika (JDG) w configu; fikstura okna ich nie ustawia,
+    # więc ustawia je tylko ten test. Dane fikcyjne.
     cfg_z_forma = Konfiguracja(
         katalog_glowny=tmp_path,
-        dane_surowe={**cfg.dane_surowe, "firma": {**cfg.dane_surowe["firma"], "forma_prawna": "jdg"}},
+        dane_surowe={
+            **cfg.dane_surowe,
+            "firma": {**cfg.dane_surowe["firma"], "forma_prawna": "jdg"},
+            "podatnik": {**cfg.dane_surowe["podatnik"], "data_urodzenia": date(1990, 1, 1)},
+        },
     )
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
