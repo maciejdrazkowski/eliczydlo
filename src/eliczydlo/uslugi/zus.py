@@ -1221,7 +1221,10 @@ class PlikDraRcaKedu:
     ix02: Decimal
     #: Składka zdrowotna właściciela JDG, która jest w VI.07 i w IX.02, ale ma własną pozycję i wpłatę.
     zdrowotna_wlasciciela: Decimal
-    #: Kwota do wpłaty z DRA: IX.02 bez `zdrowotna_wlasciciela` (`kwota_dra_do_zaplaty`), ta sama co pozycja DRA.
+    #: Składki społeczne właściciela JDG, które są w IX.02, ale płacone osobnym przelewem (`skladki_spoleczne_wlasciciela_w_dra`).
+    skladki_spoleczne_wlasciciela: Decimal = _ZERO
+    #: Kwota do wpłaty z DRA: IX.02 bez `zdrowotna_wlasciciela` i `skladki_spoleczne_wlasciciela` (`kwota_dra_do_zaplaty`),
+    #: ta sama co pozycja DRA.
     do_zaplaty: Decimal
     #: Dopłata z rocznego rozliczenia właściciela (III.F p19), już zawarta w VI.07 i IX.02; 0 poza kwietniem.
     doplata_roczna: Decimal = _ZERO
@@ -2953,6 +2956,8 @@ def dra_rca_kedu_platnika(
                 "Pokaż podgląd jeszcze raz.",
                 kod=KOD_PODGLAD_NIEAKTUALNY,
             )
+        # Przed zapisem: plik i kwota wpłaty idą z tych samych danych, więc odmowa kwoty nie zostawia pliku bez kwoty.
+        skladki_wlasciciela = _skladki_spoleczne_wlasciciela_w_dra(cfg, conn, okres, dane)
         if zapisz:
             _odloz_odrzucony(conn, okres, sciezka)
             _zapisz_atomowo(sciezka, xml)
@@ -2993,7 +2998,8 @@ def dra_rca_kedu_platnika(
         zasilki_do_potracenia=kedu_platnika.suma_v05(dane),
         ix02=ix02,
         zdrowotna_wlasciciela=zdrowotna_wlasciciela,
-        do_zaplaty=ix02 - zdrowotna_wlasciciela,
+        skladki_spoleczne_wlasciciela=skladki_wlasciciela,
+        do_zaplaty=ix02 - zdrowotna_wlasciciela - skladki_wlasciciela,
         doplata_roczna=sum(
             (o.roczna.doplata for o in dane.osoby if o.roczna is not None), _ZERO
         ),
@@ -3032,9 +3038,9 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu, *, zapisano: bool = True) -> str
             f"IX.02 w pliku KEDU: {wynik.ix02:.2f} zł",
             f"Do zapłaty z DRA: {wynik.do_zaplaty:.2f} zł"
             + (
-                f" (IX.02 bez składki zdrowotnej właściciela {wynik.zdrowotna_wlasciciela:.2f} zł, "
-                "która ma własną pozycję i wpłatę)"
-                if wynik.zdrowotna_wlasciciela
+                f" (IX.02 bez składek właściciela: zdrowotnej {wynik.zdrowotna_wlasciciela:.2f} zł i "
+                f"społecznych {wynik.skladki_spoleczne_wlasciciela:.2f} zł, które mają własne pozycje i wpłaty)"
+                if wynik.zdrowotna_wlasciciela or wynik.skladki_spoleczne_wlasciciela
                 else ""
             ),
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),

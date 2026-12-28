@@ -4665,7 +4665,7 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
 #: wyliczenie narastające buduje `2026-03` i nie znajduje wpisu o takim kluczu.
 _OKRES_PLATNOSCI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
-#: Nazwa pozycji składek społecznych właściciela JDG poza DRA: płatnik na rachunek składkowy ZUS, bez listy płac.
+#: Nazwa pozycji składek społecznych właściciela JDG: płatnik na rachunek składkowy ZUS, osobnym przelewem.
 NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
 
 
@@ -4679,10 +4679,37 @@ def skladki_spoleczne_jdg_poza_dra(cfg: Konfiguracja, conn: sqlite3.Connection, 
     return not okres_wspolnika_w_miesiacu(conn, okres)
 
 
+#: Powód pozycji składek społecznych właściciela, gdy wpłata ZUS płatnika przekracza jego należność z DRA. Program nie wie,
+#: która część wpłaty to które składki, więc nie wykazuje kwoty, tylko prosi o rozdzielenie.
+POWOD_ROZDZIELENIA_WPLATY = (
+    "wpłata ZUS płatnika przekracza jego należność z DRA, a składek społecznych właściciela nie ma wpłaconych: "
+    "rozdziel wpłatę na składki płatnika i składki właściciela"
+)
+
+
+def nadplata_platnika_ponad_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date) -> Decimal:
+    """Wpłaty składek ZUS płatnika za `okres` ponad jego należność z DRA (`uslugi.zus.naleznosc_dra`). Zero poza DRA
+    płatnika z osobami (`uslugi.zus.dra_za_okres`) i bez wpłat. Nadwyżka to zwykle składki właściciela wpłacone
+    jednym rodzajem przed podziałem, ale program nie zna jej części, więc jej nie rozdziela. Ta sama liczba czyta
+    zaległości i płatności, żeby nie rozjechały się."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    if not uslugi_zus.dra_za_okres(cfg, conn, okres):
+        return Decimal("0")
+    wplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    if wplacono == 0:
+        return Decimal("0")
+    nalezne = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzisiaj).kwota
+    return max(Decimal("0"), wplacono - nalezne)
+
+
 def _zobowiazanie_skladek_spolecznych_jdg(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date
 ) -> ZobowiazanieDoZaplaty | None:
-    """Składki społeczne właściciela JDG za `okres` poza DRA (`skladki_spoleczne_jdg_poza_dra`): kwota z trybu składek
+    """Składki społeczne właściciela JDG za `okres` osobnym przelewem (`skladki_spoleczne_jdg_poza_dra`): kwota z trybu składek
     (`uslugi.zus.skladki_spoleczne_jdg_do_zaplaty`), termin jak DRA (20. dnia miesiąca następującego) i wpłata rodzaju
     `skladki_spoleczne_wlasciciela`. Miesiąc bez składek (zbieg, ulga na start) nie ma pozycji: zero nie jest zobowiązaniem.
     Kwoty, której kartoteka nie daje, to pozycja bez kwoty z powodem, a nie zero."""
@@ -4699,12 +4726,18 @@ def _zobowiazanie_skladek_spolecznych_jdg(
     ).get(okres, Decimal("0"))
     try:
         nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
+        nadplata = nadplata_platnika_ponad_dra(cfg, conn, okres, dzisiaj)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA, str(blad), zaplacono
         )
     if nalezne == 0 and zaplacono == 0:
         return None
+    if nalezne > 0 and zaplacono == 0 and nadplata > 0:
+        return _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+            POWOD_ROZDZIELENIA_WPLATY, zaplacono,
+        )
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
         nazwa=NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
@@ -5264,8 +5297,8 @@ def _platnosci_miesiaca_jdg(
     zus = _zobowiazanie_skladek_wspolnika(cfg, conn, okres, dzisiaj)
     kwota_zus = zus.kwota if zus is not None else Decimal("0")
     wplacono_zus = zus.zaplacono if zus is not None and zus.zaplacono is not None else Decimal("0")
-    # Składki społeczne właściciela JDG poza DRA: w DRA ich nie ma, więc nie wchodzą tu podwójnie.
-    spolecznie = _zobowiazanie_skladek_spolecznych_jdg(cfg, conn, okres)
+    # Składki społeczne właściciela JDG płaci się osobnym przelewem, także gdy są w IX.02 DRA z osobami; DRA ich kwoty nie niesie.
+    spolecznie = _zobowiazanie_skladek_spolecznych_jdg(cfg, conn, okres, dzisiaj)
     kwota_spolecznie = spolecznie.kwota if spolecznie is not None else Decimal("0")
     wplacono_spolecznie = (
         spolecznie.zaplacono if spolecznie is not None and spolecznie.zaplacono is not None else Decimal("0")

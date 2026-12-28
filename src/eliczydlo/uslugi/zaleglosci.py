@@ -1890,7 +1890,7 @@ def _zaleglosci(
             )
         )
 
-    # Składki społeczne właściciela JDG poza DRA: stoją na rachunku składkowym, bez listy płac. Ta sama reguła
+    # Składki społeczne właściciela JDG płacone osobnym przelewem, także gdy są w IX.02 DRA z osobami. Ta sama reguła
     # i kwota co w płatnościach miesiąca (`uslugi.rozliczenie._zobowiazanie_skladek_spolecznych_jdg`).
     for okres, termin in _wystapienia_do_zakonczenia(
         start, wczoraj, uslugi_zus.regula_dra_terminu(cfg), koniec
@@ -1905,12 +1905,18 @@ def _zaleglosci(
                 # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
                 continue
             nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
+            nadplata = uslugi_rozliczenie.nadplata_platnika_ponad_dra(cfg, conn, okres, dzisiaj)
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError, KpirError) as blad:
             if isinstance(blad, KpirError) and rozjazd is not None:
                 # Rozjazd daty końca ma jeden powód w `nie_sprawdzono` (`rozjazd_konca_podmiotu`), bez powtórki za każdy miesiąc.
                 continue
             nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
             nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
+            continue
+        if nalezne > 0 and nadplata > 0 and _wplacono(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres) == 0:
+            # Wpłata płatnika ponad jego należność może być składkami właściciela: nie wykazujemy zaległości ani odsetek, tylko prosbę.
+            nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
+            nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {uslugi_rozliczenie.POWOD_ROZDZIELENIA_WPLATY}"))
             continue
         brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres)
         if brakuje <= 0:
