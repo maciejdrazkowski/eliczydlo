@@ -1439,17 +1439,23 @@ def _rozlicz_zaliczki_zakupu(
     zaliczki: list[_ZaliczkaDoRozliczenia],
     faktura: sqlite3.Row,
     faktura_id: int,
-    dekret_faktury_id: int,
+    dekret_faktury_id: int | None,
+    dokument_id: int | None = None,
     konto_kosztu: str,
     data_operacji: date,
     data_zaksiegowania: date,
-) -> None:
+) -> int:
     """Dekret rozliczenia na każdą zaliczkę: koszt dostaje jej netto wraz z VAT nieodliczonym, a konto zaliczek
     się zamyka. Faktura końcowa niesie resztę po zaliczce (art. 106f ust. 3 ustawy o VAT), więc rozrachunku
     dostawcy ten dekret nie rusza: zaliczka zostaje na nim otwarta, dopóki jej nie zapłacono. VAT odliczony
-    z zaliczki zostaje na 222."""
+    z zaliczki zostaje na 222.
+
+    Gdy `dekret_faktury_id` jest `None`, faktura niesie tylko rozliczenie (zerowa faktura końcowa), więc pierwszy
+    dekret rozliczenia dostaje dokument faktury i staje się dekretem faktury dla wszystkich zaliczek. Zwraca id
+    dekretu faktury końcowej."""
     nip = str(faktura["sprzedawca_nip"] or "")
     nazwa = None if faktura["sprzedawca_nazwa"] is None else str(faktura["sprzedawca_nazwa"])
+    faktura_dekret = dekret_faktury_id
     for zal in zaliczki:
         rozliczenie = ksiegi_dekretacja.zadekretuj(
             conn,
@@ -1462,10 +1468,12 @@ def _rozlicz_zaliczki_zakupu(
             opis=f"Rozliczenie zaliczki {zal.numer} fakturą {faktura['numer_faktury']}",
             nip=nip,
             nazwa_kontrahenta=nazwa,
-            dokument_id=None,
+            dokument_id=dokument_id if faktura_dekret is None else None,
             termin=None,
             konta={"koszt": konto_kosztu, "zaliczka": zal.konto_zaliczek},
         )
+        if faktura_dekret is None:
+            faktura_dekret = rozliczenie.dekret_id
         conn.execute(
             """
             UPDATE zaliczka_zakupu
@@ -1474,8 +1482,11 @@ def _rozlicz_zaliczki_zakupu(
                    dekret_rozliczenia_id = ?
              WHERE faktura_zakupu_id = ?
             """,
-            (faktura_id, dekret_faktury_id, rozliczenie.dekret_id, zal.faktura_id),
+            (faktura_id, faktura_dekret, rozliczenie.dekret_id, zal.faktura_id),
         )
+    if faktura_dekret is None:  # pragma: no cover — wołajacy podaje co najmniej jedną zaliczkę
+        raise RuntimeError(f"Rozliczenie faktury {faktura_id} bez zaliczek nie ma dekretu faktury.")
+    return faktura_dekret
 
 
 def droga_korekty_zaliczki(conn: sqlite3.Connection, faktura_id: int) -> str:
@@ -1761,40 +1772,61 @@ def zadekretuj_fakture_zakupu(
             # Data wykonania starego zakupu z KSeF idzie z XML w tej samej transakcji co dekret: odmowa wyżej i odmowa
             # okresu nie zostawiają daty ani wpisu dziennika. Dalsze odczyty czytają ją z tego samego źródła.
             rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id, wymagaj_xml=wymagaj_xml)
-            wynik = ksiegi_dekretacja.zadekretuj(
-                conn,
-                wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),
-                kwoty=KwotyDokumentu(
-                    netto=netto + nieodliczony, vat=vat - nieodliczony, brutto=brutto
-                ),
-                data_operacji=data_operacji,
-                data_zaksiegowania=data_wystawienia,
-                opis=f"Faktura zakupu {faktura['numer_faktury']}",
-                nip=str(faktura["sprzedawca_nip"] or ""),
-                nazwa_kontrahenta=(
-                    None
-                    if faktura["sprzedawca_nazwa"] is None
-                    else str(faktura["sprzedawca_nazwa"])
-                ),
-                dokument_id=dokument_id,
-                termin=termin,
-                konta=podstawienia,
-            )
-            if zal_rozliczane:
-                _rozlicz_zaliczki_zakupu(
+            # Faktura zerowa z zaliczkami niesie tylko rozliczenie. Dekret zakupu bez kwot jest pusty i dziennik go
+            # odrzuca, więc jego miejsce zajmuje pierwszy dekret rozliczenia, z dokumentem tej faktury.
+            zerowa = netto == 0 and vat == 0 and brutto == 0
+            if zerowa and zal_rozliczane:
+                dekret_id = _rozlicz_zaliczki_zakupu(
                     conn,
                     zaliczki=zal_rozliczane,
                     faktura=faktura,
                     faktura_id=faktura_id,
-                    dekret_faktury_id=wynik.dekret_id,
+                    dekret_faktury_id=None,
+                    dokument_id=dokument_id,
                     konto_kosztu=podstawienia["koszt"],
                     data_operacji=data_operacji,
                     data_zaksiegowania=data_wystawienia,
                 )
+                rozrachunek_id: int | None = None
+                konto_rozrachunkowe: str | None = None
+            else:
+                wynik = ksiegi_dekretacja.zadekretuj(
+                    conn,
+                    wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),
+                    kwoty=KwotyDokumentu(
+                        netto=netto + nieodliczony, vat=vat - nieodliczony, brutto=brutto
+                    ),
+                    data_operacji=data_operacji,
+                    data_zaksiegowania=data_wystawienia,
+                    opis=f"Faktura zakupu {faktura['numer_faktury']}",
+                    nip=str(faktura["sprzedawca_nip"] or ""),
+                    nazwa_kontrahenta=(
+                        None
+                        if faktura["sprzedawca_nazwa"] is None
+                        else str(faktura["sprzedawca_nazwa"])
+                    ),
+                    dokument_id=dokument_id,
+                    termin=termin,
+                    konta=podstawienia,
+                )
+                dekret_id = wynik.dekret_id
+                rozrachunek_id = wynik.rozrachunek_id
+                konto_rozrachunkowe = wynik.konto_rozrachunkowe
+                if zal_rozliczane:
+                    _rozlicz_zaliczki_zakupu(
+                        conn,
+                        zaliczki=zal_rozliczane,
+                        faktura=faktura,
+                        faktura_id=faktura_id,
+                        dekret_faktury_id=dekret_id,
+                        konto_kosztu=podstawienia["koszt"],
+                        data_operacji=data_operacji,
+                        data_zaksiegowania=data_wystawienia,
+                    )
             if kurs is not None:
                 _zapisz_kurs_dekretu(
                     conn,
-                    dekret_id=wynik.dekret_id,
+                    dekret_id=dekret_id,
                     kurs=kurs,
                     netto_waluty=_dec(faktura["netto"]),
                     vat_waluty=_dec(faktura["vat"]),
@@ -1827,9 +1859,9 @@ def zadekretuj_fakture_zakupu(
     return WynikDekretacjiZakupu(
         faktura_id=faktura_id,
         dokument_id=dokument_id,
-        dekret_id=wynik.dekret_id,
-        rozrachunek_id=wynik.rozrachunek_id,
-        konto_rozrachunkowe=wynik.konto_rozrachunkowe,
+        dekret_id=dekret_id,
+        rozrachunek_id=rozrachunek_id,
+        konto_rozrachunkowe=konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
         kurs=kurs,
         # Tor ksiąg handlowych: spółka nie ma danych autoryzujących, więc JPK idzie poza program.

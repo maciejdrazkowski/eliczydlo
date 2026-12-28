@@ -759,10 +759,13 @@ def _odmow_gdy_zaliczka_wiaze_dekret(conn: sqlite3.Connection, dekret_id: int) -
 
     Odmowa przed zapisem wskazuje fakturę końcową, bo jej storno cofa rozliczenie zaliczki w tej samej transakcji.
     """
+    # Dekret faktury zerowej jest jednocześnie pierwszym rozliczeniem zaliczki: jego storno to storno faktury końcowej,
+    # które cofa rozliczenie w tej samej transakcji, więc nie jest odmową.
     wiersz = conn.execute(
         "SELECT dekret_faktury_koncowej_id FROM zaliczka_zakupu "
-        "WHERE (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL) OR dekret_rozliczenia_id = ? LIMIT 1",
-        (dekret_id, dekret_id),
+        "WHERE (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL) "
+        "OR (dekret_rozliczenia_id = ? AND dekret_faktury_koncowej_id <> ?) LIMIT 1",
+        (dekret_id, dekret_id, dekret_id),
     ).fetchone()
     if wiersz is None:
         return
@@ -791,12 +794,14 @@ def _cofnij_rozliczenia_zaliczek(
         (koncowa_id,),
     ).fetchall()
     for zaliczka_id, rozliczenie_id in rozliczenia:
-        ksiegi_dekretacja.stornuj_dekret(
-            conn,
-            dekret_id=int(rozliczenie_id),
-            data_zaksiegowania=data_zaksiegowania,
-            opis=f"Cofnięcie rozliczenia zaliczki: {opis}",
-        )
+        # Rozliczenie, które jest samą fakturą końcową (faktura zerowa), stornuje wołający, więc tu zostaje tylko zerowanie.
+        if int(rozliczenie_id) != koncowa_id:
+            ksiegi_dekretacja.stornuj_dekret(
+                conn,
+                dekret_id=int(rozliczenie_id),
+                data_zaksiegowania=data_zaksiegowania,
+                opis=f"Cofnięcie rozliczenia zaliczki: {opis}",
+            )
         conn.execute(
             "UPDATE zaliczka_zakupu SET rozliczona_przez_faktura_id = NULL, "
             "dekret_faktury_koncowej_id = NULL, dekret_rozliczenia_id = NULL WHERE faktura_zakupu_id = ?",
