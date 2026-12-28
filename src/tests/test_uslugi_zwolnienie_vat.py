@@ -24,6 +24,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki
@@ -1781,3 +1782,235 @@ def test_wpis_kpir_z_numerem_raportu_kasy_nie_liczy_sie_drugi_raz(conn, tmp_path
 
     assert dane.suma == Decimal("150000.00")
     assert dane.bez_faktury == Decimal("0")
+
+
+def test_faktura_do_paragonu_bez_raportu_liczy_sie_do_sumy(conn, tmp_path: Path):
+    """Ręcznie: faktura do paragonu zw 100 000,00 zł z 3.09.2026, a w tym miesiącu nie ma raportu RO. Sprzedaż nie jest
+    ujęta w raporcie kasy, więc wchodzi do sumy: 100 000,00 zł, a `fp_poza_suma` to 0. Stary kod wyłączał FP zawsze,
+    więc suma wychodziła 0 zł."""
+    _profil_zwolniony(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", data="2026-09-03", pozycje=(("zw", "100000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("100000.00")
+    assert licznik.fp_poza_suma == Decimal("0")
+
+
+def test_faktura_do_paragonu_nie_wychodzi_z_sumy_przez_raport_z_innego_miesiaca(conn, tmp_path: Path):
+    """Ręcznie: FP zw 50 000,00 zł z 3.09.2026 i raport RO zw 150 000,00 zł z 5.10.2026. We wrześniu nie ma raportu,
+    więc FP wchodzi do sumy: 50 000 + 150 000 = 200 000,00 zł, a `fp_poza_suma` to 0. Raport z października nie obejmuje
+    paragonu z września. Stary kod wyłączał FP i sumował 150 000 zł."""
+    _profil_zwolniony(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", data="2026-09-03", pozycje=(("zw", "50000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 10, 5), stawka="zw", brutto=Decimal("150000.00"))
+    )
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("200000.00")
+    assert licznik.fp_poza_suma == Decimal("0")
+
+
+def test_raport_z_bledem_i_jego_storno_nie_przekraczaja_limitu(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 100 000,00 zł (10.03). Raport RO zw 200 000,00 zł z 10.06 wpisany omyłkowo, jego storno
+    i poprawny raport zw 20 000,00 zł z 10.06. Suma: 100 000 + (200 000 − 200 000) + 20 000 = 120 000,00 zł z limitu
+    240 000,00 zł, bez utraty. Stary kod liczył raport i storno narastająco: 300 000 zł przekracza limit, więc
+    fałszywa utrata."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="100000.00")
+    _, bledny = raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 6, 10), stawka="zw", brutto=Decimal("200000.00"))
+    )
+    raport_kasy.storno(conn, bledny, date(2026, 6, 10))
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 6, 10), stawka="zw", brutto=Decimal("20000.00"))
+    )
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("120000.00")
+    assert licznik.utrata is None
+
+
+def test_korekta_ryczaltu_laczy_sie_z_wpisem_pierwotnym(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 150 000,00 zł (10.03). Wpis ewidencji ryczałtu bez faktury 100 000,00 zł (15.06, PAR/2026/8)
+    i jego korekta −90 000,00 zł z tym samym dowodem. Netto wpisu to 10 000,00 zł, suma 150 000 + 10 000 = 160 000,00 zł,
+    bez utraty (limit 240 000,00 zł). Stary kod odrzucał korektę, więc wpis liczył się w pełnej kwocie: 250 000 zł i utrata."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="150000.00")
+    wpis = conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent) "
+        "VALUES ('2026-06-15', '2026-06-15', 'PAR/2026/8', '100000.00', '2', '17')"
+    )
+    conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id) "
+        "VALUES ('2026-06-20', '2026-06-15', 'PAR/2026/8', '-90000.00', '2', '17', ?)",
+        (wpis.lastrowid,),
+    )
+    conn.commit()
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("160000.00")
+    assert licznik.utrata is None
+    assert licznik.w_tym_bez_faktury == Decimal("10000.00")
+
+
+def test_korekta_ujemna_wpisu_kpir_laczy_sie_z_wpisem_pierwotnym(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 150 000,00 zł (10.03). Przychód KPiR bez faktury 100 000,00 zł (15.06, PAR/2026/9) i jego
+    korekta −90 000,00 zł z tym samym numerem dowodu. Netto to 10 000,00 zł, suma 160 000,00 zł, bez utraty.
+    Stary kod liczył wpis dodatni i pomijał korektę: 250 000 zł, utrata."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="150000.00")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    for kwota in (Decimal("100000.00"), Decimal("-90000.00")):
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=ROK,
+            miesiac="2026-06",
+            data_zdarzenia=date(2026, 6, 15),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta=NIP_TESTOWY,
+            nazwa_kontrahenta="Klient bez faktury",
+            opis="Sprzedaż bez faktury",
+            kwota_netto=kwota,
+            nip_pracodawcow=[],
+            nr_dowodu="PAR/2026/9",
+        )
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("160000.00")
+    assert licznik.utrata is None
+    assert licznik.w_tym_bez_faktury == Decimal("10000.00")
+
+
+def test_zbycie_auta_z_wpisu_kpir_bez_faktury_nie_liczy_sie_do_limitu(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 150 000,00 zł (10.03). Auto sprzedane bez faktury za 30 000,00 zł: wpis KPiR bez faktury
+    (PAR/2026/5, 20.09) zbyty na składniku. Zbycie nie jest obrotem (art. 113 ust. 2 pkt 3), więc suma to 150 000,00 zł.
+    Stary kod liczył wpis i dawał 180 000 zł."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="150000.00")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    wpis = kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac="2026-09",
+        data_zdarzenia=date(2026, 9, 20),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta=NIP_TESTOWY,
+        nazwa_kontrahenta="Kupiec auta",
+        opis="Sprzedaż auta bez faktury",
+        kwota_netto=Decimal("30000.00"),
+        nip_pracodawcow=[],
+        nr_dowodu="PAR/2026/5",
+    )
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Samochód",
+        kst="741",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("30000.00"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    # Zbycie odmawia, dopóki odpisy za otwarte miesiące do miesiąca zbycia włącznie nie są w KPiR.
+    for pozycja in srodki_trwale.plan_odpisow(conn, srodek):
+        if pozycja.miesiac <= "2026-09" and not pozycja.zaksiegowany:
+            srodki_trwale.zaksieguj_odpis(conn, srodek, pozycja.miesiac)
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="PAR/2026/5",
+        przychod_z_kpir_wpisu_id=wpis,
+    )
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("150000.00")
+
+
+def test_ostatni_miesiac_liczy_wpisy_bez_faktury(conn):
+    """Ręcznie: wpis ewidencji ryczałtu bez faktury 30 000,00 zł z 15.09.2026 (PAR/2026/3). To jedyny wiersz roku,
+    więc ostatni miesiąc to 9. Stary kod patrzył tylko na rejestr sprzedaży i raporty i zwracał 0."""
+    conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent) "
+        "VALUES ('2026-09-15', '2026-09-15', 'PAR/2026/3', '30000.00', '2', '17')"
+    )
+    conn.commit()
+
+    assert zwolnienie_vat.ostatni_miesiac_sprzedazy(conn, ROK) == 9
+
+
+def test_wpisy_bez_faktury_maja_rozne_id(conn):
+    """Ręcznie: dwa wpisy ewidencji ryczałtu bez faktury, 10.01 (10 000,00 zł) i 20.06 (30 000,00 zł). Każdy ma własne
+    id, a oba są przed fakturami tego dnia. Stary kod dawał im id 0, a pętla o niepewnej sprzedaży kończyła się na
+    pierwszym z nich, więc pomijała zbycie składnika."""
+    conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent) "
+        "VALUES ('2026-01-10', '2026-01-10', 'PAR/2026/1', '10000.00', '2', '17'), "
+        "('2026-06-20', '2026-06-20', 'PAR/2026/2', '30000.00', '2', '17')"
+    )
+    conn.commit()
+
+    wiersze = zwolnienie_vat._wiersze_bez_faktury(conn, ROK)
+
+    assert len(wiersze) == 2
+    assert wiersze[0].id != wiersze[1].id
+
+
+def test_raport_zw_po_utracie_jest_odmowany_i_trafia_do_listy(conn, tmp_path: Path):
+    """Ręcznie: profil zwolniony od 1.01.2026. Faktury zw 239 000,00 zł (1.09). Raport zw 5 000,00 zł z 10.10 daje
+    244 000,00 zł, więc zwolnienie traci moc od 10.10. Raport zw 3 000,00 zł z 11.10 jest po utracie: odmowa z datą
+    10.10, a raport z 10.10 trafia do listy `zw_po_utracie` z kwotą 5 000,00 zł."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-09-01", netto="239000.00")
+    _, dowod = raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 10, 10), stawka="zw", brutto=Decimal("5000.00"))
+    )
+    cfg = _cfg(tmp_path)
+
+    odmowa = zwolnienie_vat.odmowa_zw_raportu(cfg, conn, date(2026, 10, 11), Decimal("3000.00"))
+    listy = zwolnienie_vat.zw_po_utracie(cfg, conn, ROK)
+
+    assert odmowa is not None and "2026-10-10" in odmowa
+    assert [(z.numer, z.netto) for z in listy] == [(dowod, Decimal("5000.00"))]
+
+
+def test_zdanie_bez_faktury_wymienia_ryczalt(conn):
+    """Ręcznie: 5 000,00 zł przychodu bez faktury, bez FP poza sumą. Zdanie mówi o KPiR albo o ewidencji ryczałtu,
+    bo ryczałtowiec KPiR nie prowadzi. Stary tekst mówił tylko o KPiR."""
+    licznik = zwolnienie_vat.LicznikZwolnienia(
+        rok=ROK, limit=Decimal("240000.00"), uzycie=Decimal("100000.00"), w_tym_bez_faktury=Decimal("5000.00")
+    )
+
+    assert "w KPiR albo w ewidencji ryczałtu bez faktury" in licznik.zdanie_bez_faktury()
+
+
+def test_podatki_profil_licznik_stoi_poza_brama_kpir():
+    """Ręcznie: spółka zwolniona z VAT pyta o `podatki profil licznik`. Limit art. 113 dotyczy też spółek, więc
+    polecenie nie może być odrzucane bramą KPiR. Stary kod przepuszczał z grupy `profil` tylko `status`."""
+    import argparse
+
+    from eliczydlo.__main__ import _podatki_poza_brama
+
+    args = argparse.Namespace(podatki_polecenie="profil", profil_polecenie="licznik")
+
+    assert _podatki_poza_brama(args) is True
