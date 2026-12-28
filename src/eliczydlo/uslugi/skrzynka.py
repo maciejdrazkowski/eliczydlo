@@ -5367,7 +5367,7 @@ def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaS
             waga="Wysoki",
             tytul=f"Magazyn call-off do {w.nr_vat_nabywcy}: termin przejęcia minął",
             zdanie=(
-                f"Nabywca nie przejął towaru z magazynu do {w.termin.isoformat()} (art. 13i ustawy o VAT). "
+                f"Nie ma wpisanego przejęcia towaru z magazynu z datą do {w.termin.isoformat()} (art. 13i ustawy o VAT). "
                 f"Od {w.konwersja.isoformat()} pozostała wartość wysyłki jest WDT z art. 13 ust. 3 (art. 13l): "
                 f"{w.pozostalo} zł."
             ),
@@ -5376,7 +5376,8 @@ def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaS
             zrodlo="VAT",
             cel_nawigacji="VAT i JPK",
             naprawa=(
-                f"Jeśli towar wrócił albo warunki ustąły, wpisz to z datą w terminie: `rejestr-vat call-off powrot` "
+                f"Nabywca przejął towar: `rejestr-vat call-off przejecie` z datą w terminie. Towar wrócił albo "
+                f"warunki ustały: `rejestr-vat call-off powrot` "
                 "albo `rejestr-vat call-off ustanie`, z `--wartosc` przy części towaru. Resztę rozlicz poleceniem "
                 f"`rejestr-vat call-off rozlicz --id {w.id}`: powstanie dokument WEW z WDT. Bez tego JPK i VAT-UE "
                 "za ten okres nie powstaną."

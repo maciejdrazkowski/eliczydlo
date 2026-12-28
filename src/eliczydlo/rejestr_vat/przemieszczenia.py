@@ -928,8 +928,9 @@ def sprawdz_zaleglosci(conn: sqlite3.Connection, okres: str) -> None:
         for w in zalegle
     )
     raise NieprawidloweDaneError(
-        f"Za {okres} nie można złożyć JPK ani VAT-UE: {opis}. Zamknij wysyłkę: `rejestr-vat call-off powrot`, "
-        "`rejestr-vat call-off ustanie` albo `rejestr-vat call-off rozlicz --id N` (po terminie).",
+        f"Za {okres} nie można złożyć JPK ani VAT-UE: {opis}. Zamknij wysyłkę: `rejestr-vat call-off przejecie` "
+        "z datą w terminie, `rejestr-vat call-off powrot`, `rejestr-vat call-off ustanie` albo "
+        "`rejestr-vat call-off rozlicz --id N` (po terminie).",
         kod="rejestr_vat.call_off_zaleglosc",
     )
 
