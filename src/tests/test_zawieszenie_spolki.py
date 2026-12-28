@@ -120,6 +120,26 @@ def test_zawieszenie_spolki_wylacza_dzien_dla_skutkow_w_programie(spolka):
     assert podatki_profil.czy_zawieszona(conn, date(2027, 4, 1)) is False
 
 
+def test_zawieszenie_spolki_cywilnej_mowi_o_wspolnikach_i_dziala_w_okresie(spolka_cywilna):
+    """Zdanie o wszystkich wspólnikach (art. 22 Prawa przedsiębiorców) ma być przy zawieszeniu spółki cywilnej. W jego
+    okresie program liczy działalność jako zawieszoną, a po nim już nie."""
+    cfg, conn = spolka_cywilna
+    uslugi_zawieszenie.dodaj(
+        cfg, conn, kontekst_testowy("zawieszenie spółki cywilnej", nip=NIP_TESTOWY_SPOLKA),
+        od_tekst="2027-02-01", do_tekst="2027-03-31", podstawa="uchwała wspólników 1/2027",
+    )
+
+    assert uslugi_zawieszenie.zdanie_o_wspolnikach(cfg) is not None
+    assert "wszystkich wspólników" in uslugi_zawieszenie.zdanie_o_wspolnikach(cfg)
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 2, 15)) is True
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 4, 1)) is False
+
+
+def test_zdanie_o_wspolnikach_tylko_dla_spolki_cywilnej(spolka_cywilna, jdg):
+    assert uslugi_zawieszenie.zdanie_o_wspolnikach(spolka_cywilna[0]) is not None
+    assert uslugi_zawieszenie.zdanie_o_wspolnikach(jdg[0]) is None
+
+
 def test_zawieszenie_jdg_bez_konca_dalej_dziala(jdg):
     """Jednoosobowa działalność nadal wpisuje zawieszenie bezterminowe do CEIDG (rejestr `ceidg`)."""
     cfg, conn = jdg

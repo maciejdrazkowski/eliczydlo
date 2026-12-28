@@ -1078,6 +1078,43 @@ def test_korekta_bledu_w_otwartym_miesiacu_przy_zlozonym_zeznaniu_mowi_o_korekci
     assert "Popraw koszt" not in wynik.opis_kosztu
 
 
+def test_korekta_bledu_bez_zmiany_kosztu_nie_mowi_o_korekcie_zeznania(
+    conn_uslugi: sqlite3.Connection, cfg_od_stycznia, kontekst, tmp_path
+):
+    # Ten sam układ co wyżej, ale korekta ma kwotę netto zero: koszt w KPiR nie zmienia się, więc zdanie o korekcie
+    # zeznania byłoby nieprawdą. Przed zmianą zdanie padało przy każdej korekcie przy złożonym zeznaniu.
+    cfg = cfg_od_stycznia
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    zakup = _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-ZERO-OTW", netto="2000.00",
+        data_wystawienia="2026-03-10", data_przyjecia_ksef="2026-03-10T09:00:00+00:00",
+    )
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, zakup, miesiac="2026-03", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+    )
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    zlozenia_model.zapisz(
+        conn_uslugi, kanal="inny", rodzaj="PIT36", zlozono="2027-04-30", status="przyjete", zrodlo="recznie",
+        okres="2026",
+    )
+    korekta = _korekta_z_xml(
+        conn_uslugi, tmp_path, nr_ksef="KOR-ZERO-OTW", korygowana="ZAK-ZERO-OTW", netto="0.00", data_nadania="2027-05-12"
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-03", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    assert wynik.opis_kosztu is not None
+    assert "korekta zeznania" not in wynik.opis_kosztu
+    assert "Zeznanie PIT" not in wynik.opis_kosztu
+
+
 @pytest.mark.parametrize(("rodzaj", "ulamek"), [("poza_majatkiem", "200.00"), ("uzywanie_mieszane", "750.00")])
 def test_korekta_zakupu_z_limitem_samochodu_stosuje_ulamek_faktury_pierwotnej(
     conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path, rodzaj, ulamek

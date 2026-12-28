@@ -1476,14 +1476,46 @@ def test_cecha_wpisu_idzie_na_korekte_bez_cechy_gdy_wywolano_z_numerem_wpisu(baz
 
 
 def test_cecha_wpisu_idzie_na_korekte_bez_cechy_gdy_wywolano_z_numerem_korekty(baza):
+    """Wywołanie z numerem pierwszej korekty ustala cechę całej grupy: wpisu i drugiej korekty bez cechy.
+    Przed zmianą ustawiany był tylko wiersz podany w wywołaniu, więc druga korekta zostawała NULL."""
     cfg, conn = baza
     pierwotny = _punkt_4(conn, najem=True)
     korekta = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-2500")
+    korekta_2 = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-1500")
     uslugi_ryczalt.ustaw_najem_prywatny(
         conn, kontekst=kontekst_testowy(), id_wpisu=korekta, najem_prywatny=True
     )
     assert _cecha(conn, korekta) == 1
     assert _cecha(conn, pierwotny) == 1
+    assert _cecha(conn, korekta_2) == 1
+
+
+def test_cecha_zgodna_z_wpisem_uzupelnia_null_mimo_korekty_z_inna_wartoscia(baza):
+    """Wpis ma cechę, pierwsza korekta ma inną (zapisaną wcześniej), druga nie ma cechy. Podana cecha zgodna z wpisem
+    uzupełnia tylko NULL-e i nie odmawia przez korektę z inną wartością. Przed zmianą odmowa padała tu z
+    `ryczalt.najem_ustalony`, więc nie dało się ustalić cechy drugiej korekty żadnym poleceniem."""
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=True)
+    korekta_1 = _punkt_4(conn, najem=False, korygowany_id=pierwotny, kwota="-1000")
+    korekta_2 = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-1500")
+    uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst_testowy(), id_wpisu=pierwotny, najem_prywatny=True
+    )
+    assert _cecha(conn, korekta_1) == 0
+    assert _cecha(conn, korekta_2) == 1
+
+
+def test_cecha_inna_niz_wpisu_pierwotnego_odmawia_mimo_nieustalonej_korekty(baza):
+    """Wpis ma cechę, podano inną. Odmowa nie zależy od tego, czy któraś korekta ma NULL: zmiana cechy idzie przez księgę."""
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=True)
+    korekta = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-2500")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ryczalt.ustaw_najem_prywatny(
+            conn, kontekst=kontekst_testowy(), id_wpisu=pierwotny, najem_prywatny=False
+        )
+    assert blad.value.kod == "ryczalt.najem_ustalony"
+    assert _cecha(conn, korekta) is None
 
 
 def test_cecha_z_numerem_korekty_odmawia_gdy_wpis_pierwotny_nie_ma_cechy(baza):

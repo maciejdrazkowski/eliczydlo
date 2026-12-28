@@ -31,6 +31,7 @@ from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dzienn
 URL = "/deklaracje-place"
 KARTOTEKA = "/kartoteka-placowa"
 PESEL = "90010100009"
+PESEL_B = "44051401458"  # druga osoba w kartotece, z własnym adresem
 XML_PIT4R = b'<?xml version="1.0" encoding="UTF-8"?><Deklaracja KodFormularza="PIT-4R"/>'
 
 
@@ -233,27 +234,106 @@ def test_adres_pit11_zapisuje_adres_osoby(klient, konto, csrf_sesji, ustawienia)
 @pokrywa_mutacje("ustaw_adres_pit11")
 def test_adres_pit11_pominiete_pole_zostaje_a_puste_czysci(klient, konto, csrf_sesji, ustawienia):
     _umowa(klient, csrf_sesji)
-    _post(
-        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
-        kod_urzedu="0202", ulica="Testowa", nr_domu="1",
-    )
+    _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="Testowa", nr_domu="1")
     zapisany = "SELECT adres_ulica, adres_nr_domu FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL"
 
-    # Pole nie przyszło w formularzu: zapisana ulica zostaje, zmienia się tylko numer domu.
-    odp = _post(
-        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
-        kod_urzedu="0202", nr_domu="2",
-    )
+    # Przeglądarka wysyła wszystkie pola formularza. Adres wczytany (`pesel_wczytany`): zmienia się tylko numer domu.
+    odp = _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="Testowa", nr_domu="2", pesel_wczytany=PESEL)
     assert odp.status_code == 200, odp.text
     assert wiersze(ustawienia, zapisany) == [("Testowa", "2")]
 
     # Pole przyszło puste: wyczyszczone na pusto, więc ulica znika z zapisu.
-    odp = _post(
-        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
-        kod_urzedu="0202", ulica="", nr_domu="2",
-    )
+    odp = _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="", nr_domu="2", pesel_wczytany=PESEL)
     assert odp.status_code == 200, odp.text
     assert wiersze(ustawienia, zapisany) == [(None, "2")]
+
+
+def _umowa_osoby_b(ustawienia, klient, csrf) -> None:
+    odp = klient.post(
+        f"{KARTOTEKA}/umowa",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "b",
+            "imie": "Beata",
+            "nazwisko": "Druga",
+            "pesel": PESEL_B,
+            "rodzaj": "umowa_o_prace",
+            "wymiar_etatu": "1/1",
+            "odplatnosc": "tak",
+            "kod_tytulu": "011000",
+            "kup": "podstawowe",
+            "pit2": "tak",
+            "pit2_platnikow": "1",
+            "wniosek_31c": "nie",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+        },
+    )
+    assert "Zapisano umowę" in odp.text, odp.text
+
+
+def _zapisz_adres_z_ulica(klient, csrf_sesji, pesel=PESEL, **pola):
+    return _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=pesel, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", **pola,
+    )
+
+
+@pokrywa_mutacje("ustaw_adres_pit11")
+def test_adres_pit11_zapis_bez_wczytania_odmawia_i_ulica_zostaje(klient, konto, csrf_sesji, ustawienia):
+    """Osoba ma już adres. Zapis bez wczytania (brak ukrytego `pesel_wczytany`) z pustą ulicą to odmowa z
+    kodem `place.adres`, a ulica i numer w bazie zostają."""
+    _umowa(klient, csrf_sesji)
+    _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="Polna", nr_domu="5")
+    zapisany = "SELECT adres_ulica, adres_nr_domu FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL"
+
+    odp = _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="", nr_domu="5")
+
+    assert "Najpierw wczytaj go przyciskiem" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, zapisany) == [("Polna", "5")]
+
+
+@pokrywa_mutacje("ustaw_adres_pit11")
+def test_adres_pit11_wczytany_adres_zmiana_kodu_urzedu_zostawia_ulice(klient, konto, csrf_sesji, ustawienia):
+    """Wczytanie po PESEL-u, zmiana samego kodu urzędu, zapis z tym samym PESEL-em w ukrytym polu: ulica i numer
+    zostają, zmienia się kod urzędu."""
+    _umowa(klient, csrf_sesji)
+    _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="Polna", nr_domu="5")
+    wczytany = klient.post(f"{URL}/pit11/adres/wczytaj", data={"csrf": csrf_sesji, "rok": "2026", "dane_pesel": PESEL})
+    assert 'name="pesel_wczytany" value="' + PESEL + '"' in wczytany.text
+
+    odp = _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", pesel_wczytany=PESEL,
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT adres_ulica, adres_nr_domu, kod_urzedu_skarbowego FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL",
+    ) == [("Polna", "5", "0202")]
+
+
+@pokrywa_mutacje("ustaw_adres_pit11")
+def test_adres_pit11_wczytany_adres_osoby_a_zapis_na_osobe_b_odmawia(klient, konto, csrf_sesji, ustawienia):
+    """Wczytano adres osoby A, a w polu PESEL wpisano osobę B. Ukryte pole niesie PESEL A, więc zapis dla B to
+    odmowa, a B nie dostaje ulicy A. Osoba B ma własny adres, którego nie wolno nadpisać."""
+    _umowa(klient, csrf_sesji)
+    _zapisz_adres_z_ulica(klient, csrf_sesji, ulica="Polna", nr_domu="5")
+    _umowa_osoby_b(ustawienia, klient, csrf_sesji)
+    _zapisz_adres_z_ulica(klient, csrf_sesji, pesel=PESEL_B, ulica="Lipowa", nr_domu="7")
+
+    odp = _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL_B, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", pesel_wczytany=PESEL, ulica="", nr_domu="5",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT pesel, adres_ulica, adres_nr_domu FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL ORDER BY pesel",
+    ) == [(PESEL, "Polna", "5"), (PESEL_B, "Lipowa", "7")]
 
 
 def test_adres_pit11_wczytuje_zapisany_adres_do_formularza(klient, konto, csrf_sesji, ustawienia):

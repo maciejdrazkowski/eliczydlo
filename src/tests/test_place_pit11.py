@@ -241,6 +241,16 @@ def test_pole_adresu_pominiete_w_zmianie_zostaje_zapisane(tmp_path, conn, kontek
     assert (adres.ulica, adres.nr_domu) == (None, "1")
 
 
+def test_adres_zapisuje_sie_dla_pesel_ze_spacja_i_myslnikiem(tmp_path, conn, kontekst):
+    # PESEL z okna albo strony bywa wpisany ze spacją i myślnikiem. Odczyt go czyści, więc zapis też musi znaleźć osobę.
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=" 900101-00009 ")
+
+    stan = uslugi_place.adres_podatnika_stan(conn, pesel_tekst=PESEL_PRACOWNIK)
+    assert (stan["miejscowosc"], stan["ulica"]) == ("Warszawa", "Testowa")
+
+
 def test_adres_podatnika_stan_zwraca_zapisane_teksty(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
