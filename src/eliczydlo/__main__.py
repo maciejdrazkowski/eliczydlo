@@ -810,7 +810,7 @@ def _polecenie_paczka(args: argparse.Namespace) -> int:
         return _polecenie_paczka_odpowiedz(args)
     if args.paczka_polecenie == "przyjmij":
         return _polecenie_paczka_przyjmij(args)
-    print("BŁĄD: podaj polecenie: paczka pokaz --okres RRRR-MM")
+    print("BŁĄD: podaj polecenie: paczka pokaz, odpowiedz albo przyjmij")
     return 2
 
 
