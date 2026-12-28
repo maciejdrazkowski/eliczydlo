@@ -3247,6 +3247,11 @@ def _dodaj_pozycje_bez_plikow(
     podstawa = _podstawa_zaliczki(conn, umowa)
     stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
     uwagi: tuple[str, ...] = () if uwaga_ppk is None else (uwaga_ppk,)
+    if wynik.skladki_fp_fgsp_nieznane:
+        uwagi += (
+            "FP, FS i FGŚP wpisane jako 0, bo ustawa budżetowa nie podaje stawek na ten rok. Po ich ustanowieniu "
+            f"wykonaj `place lista przelicz-fp-fgsp --lista {lista.id}`.",
+        )
     if zasilek_platnika > 0:
         uwagi += uslugi_zus.uwagi_zasilku_przy_pozycji(cfg, conn, umowa_id, lista.miesiac_naleznosci, okres_wyplaty)
     with operacja(conn, kontekst), transakcja(conn):
@@ -5772,7 +5777,7 @@ def przelicz_fp_fgsp_listy(
             raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
         if czy_zaksiegowana(lista):
             raise NieprawidloweDaneError(
-                f"Lista płac nr {lista_id} jest już zaksięgowana. Składki FP, FS i FGŚP przelicza się przed księgowaniem, "
+                f"Lista płac nr {lista.numer or lista.id} jest już zaksięgowana. Składki FP, FS i FGŚP przelicza się przed księgowaniem, "
                 "zaksięgowanej listy nie zmienia się.",
                 kod="place.ksiegowanie",
             )
@@ -5780,7 +5785,7 @@ def przelicz_fp_fgsp_listy(
         flagowane = [p for p in pozycje if p.skladki_fp_fgsp_nieznane]
         if not flagowane:
             raise NieprawidloweDaneError(
-                f"Na liście nr {lista_id} nie ma pozycji bez składek FP, FS i FGŚP: nie ma czego przeliczać.",
+                f"Na liście nr {lista.numer or lista.id} nie ma pozycji bez składek FP, FS i FGŚP: nie ma czego przeliczać.",
                 kod="place.przeliczenie",
             )
         osoby = {umowa_placowa(conn, p.umowa_id).ubezpieczony_id for p in flagowane}
@@ -7829,7 +7834,7 @@ def _sprawdz_skladki_fp_fgsp(lista: ListaPlac, pozycje: list[lista_plac.PozycjaL
     """Pozycja bez składek FP, FS i FGŚP (brak stawki na rok) blokuje sumy, księgowanie i DRA, aż przeliczenie je dopisze."""
     if any(p.skladki_fp_fgsp_nieznane for p in pozycje):
         raise NieprawidloweDaneError(
-            f"Lista płac nr {lista.id} ma pozycje bez składek FP, FS i FGŚP, bo ustawa budżetowa nie podaje na ten rok "
+            f"Lista płac nr {lista.numer or lista.id} ma pozycje bez składek FP, FS i FGŚP, bo ustawa budżetowa nie podaje na ten rok "
             f"stawek. Po ustanowieniu stawek wykonaj `place lista przelicz-fp-fgsp --lista {lista.id}`.",
             kod="place.brak_stawki_budzetowej",
         )
@@ -8511,11 +8516,17 @@ def _komunikat_wplaty_przy_zaksiegowanej_kol15(
     """Kol. 15 za DRA już stoi w KPiR, więc wpłata nie dopisuje drugiego wpisu. Składki z list zatwierdzonych
     później nie wchodzą wtedy do KPiR: komunikat podaje sumę zaksięgowaną, sumę z list i różnicę, żeby nie zgubić kosztu."""
     zaksiegowano = _zaksiegowana_kol15_dra(conn, okres)
-    skladki = _skladki_platnika_listy(conn, listy)
     poczatek = (
         f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres już jest w KPiR "
         f"({formatuj_kwote(zaksiegowano)} zł)"
     )
+    try:
+        skladki = _skladki_platnika_listy(conn, listy)
+    except NieprawidloweDaneError as blad:
+        return (
+            poczatek + f", a sumy z zatwierdzonych list nie da się porównać: {blad} Wpłatę zapisano, nic nie "
+            "zostało zmienione w KPiR."
+        )
     if skladki == zaksiegowano:
         return poczatek + ", drugi wpis nie powstaje, a zgadza się z zatwierdzonymi listami."
     if skladki > zaksiegowano:
@@ -9036,6 +9047,12 @@ def wydruk_listy_plac(
             f"{_kwota_tekst(pozycja.fp_fs)}, FGŚP {_kwota_tekst(pozycja.fgsp)} "
             f"| koszt pracodawcy {_kwota_tekst(pozycja.koszt_pracodawcy)}"
         )
+        if pozycja.skladki_fp_fgsp_nieznane:
+            linie.append(
+                "  UWAGA: składki FP, FS i FGŚP nie są policzone (brak stawek w ustawie budżetowej); koszt pracodawcy "
+                "ich nie obejmuje. Po ustanowieniu stawek: place lista przelicz-fp-fgsp --lista "
+                f"{lista_id}."
+            )
     if pozycje:
         def suma(pole: str) -> str:
             return _kwota_tekst(sum((getattr(p, pole) for p in pozycje), Decimal(0)))
