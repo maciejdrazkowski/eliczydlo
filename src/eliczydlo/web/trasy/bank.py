@@ -192,6 +192,9 @@ def _strona(
     pozycje, odmowa_pozycji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_nierozliczone_pozycje_wyciagu(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
     )
+    okresy_obrotowe, _odmowa_okresow = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kon.kontekst("bank: okresy obrotowe"))
+    )
     propozycje, odmowa_propozycji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_propozycje_bankowe(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: propozycje wpisów")
@@ -269,6 +272,7 @@ def _strona(
         "pary_bez_roznicy": None,
         "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
+        "okresy_obrotowe": [{"id": o.okres_id, "etykieta": o.etykieta} for o in okresy_obrotowe or ()],
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),

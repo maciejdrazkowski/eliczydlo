@@ -333,6 +333,9 @@ def _strona(
     wplaty, odm_wplat = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_ewidencje_wplat(kon.cfg, kon.conn, rok, kontekst=kp)
     )
+    okresy_obrotowe, _odm_okresow = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kp)
+    )
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -369,6 +372,7 @@ def _strona(
         "skladka": _widok_skladki(kon, skladka, miesiac) if skladka is not None else None,
         "odm_skladki": odm_skladki,
         "wplaty": _widok_wplat(wplaty) if wplaty is not None else None,
+        "okresy_obrotowe": [{"id": o.okres_id, "etykieta": o.etykieta} for o in okresy_obrotowe or ()],
         "odm_wplat": odm_wplat,
         "pit36l": _widok_pit36l(pit36l) if pit36l is not None else None,
         "odm_pit36l": odm_pit36l,
