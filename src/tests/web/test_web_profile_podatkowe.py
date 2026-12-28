@@ -488,9 +488,9 @@ def _wpis_kpir_w_bazie(ustawienia, data: str, kwota: str) -> int:
     conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
         kursor = conn.execute(
-            "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+            "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, zrodlo_typ,"
             " kol11_razem_przychod, kol16_razem_wydatki)"
-            " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, '0')",
+            " VALUES (?, 1, ?, ?, 'PL1234567890', 'Wpis testowy', 'faktura_zakupu', ?, '0')",
             (int(data[:4]), data[:7], data, kwota),
         )
         conn.commit()
@@ -518,7 +518,10 @@ def test_wpis_kasowy_ze_strony_zapisuje_odpowiedz_i_dziennik(klient, konto, csrf
         "/profile-podatkowe/wpis-kasowy",
         data={"csrf": csrf_sesji, "token_operacji": token, "kpir_wpis_id": str(wpis), "kasowy": "tak"},
     )
-    assert odp.status_code == 200 and f"Zapisano metodę kasową wpisu KPiR nr {wpis}: tak." in odp.text
+    assert odp.status_code == 200 and (
+        f"Zapisano metodę kasową wpisu KPiR nr {wpis} (Lp. 1, 2027-02-10, kontrahent PL1234567890, "
+        "przychód -500 zł): tak."
+    ) in odp.text
     assert wiersze(ustawienia, "SELECT kpir_wpis_id, kasowy FROM zawieszenie_wpis_kasowy") == [(wpis, 1)]
     assert liczba_dziennika(ustawienia, "zawieszenie_wpis_kasowy") == 1
 

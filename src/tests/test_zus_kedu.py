@@ -2037,3 +2037,26 @@ def test_mzp_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
     conn.close()
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
     assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_kwiecien_jdg_niezaplacona_skladka_jest_w_wydruku_dra(tmp_path, monkeypatch):
+    """Ręcznie: roczne rozliczenie z testu wyżej (składka roczna 3779,46 zł, nadpłata 0,06 zł) z jednym dopiskiem:
+    składka za 2025-12 nie jest zapłacona w całości. Sprawdzam, że zdanie wchodzi do `uwaga_roczna` i do wydruku
+    `opis_wyniku`. Przed poprawką wydruk nie zawierał tego pola, więc asercja na „UWAGA: Składka…” padała."""
+    import dataclasses
+
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2025, 1, 1), forma_profilu=None)
+    zasiej_ksiege_2025_z_nadplata(conn)
+    prawdziwe = uslugi_zus._roczne_rozliczenie_wlasciciela
+    monkeypatch.setattr(
+        uslugi_zus,
+        "_roczne_rozliczenie_wlasciciela",
+        lambda *args, **kwargs: dataclasses.replace(prawdziwe(*args, **kwargs), skladki_niezaplacone=("2025-12",)),
+    )
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-04", dzis=DZIS)
+    conn.close()
+
+    assert wynik.uwaga_roczna.startswith("Składka społeczna właściciela nie jest zapłacona w całości za: 2025-12.")
+    assert "UWAGA: Składka społeczna właściciela nie jest zapłacona w całości za: 2025-12." in uslugi_zus.opis_wyniku(
+        wynik
+    )

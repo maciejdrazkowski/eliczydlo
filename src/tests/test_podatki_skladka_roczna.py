@@ -1185,3 +1185,47 @@ def test_korekta_fk_bez_odpowiedzi_odmawia_z_poleceniem_wpisu(conn: sqlite3.Conn
 
     assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
     assert f"podatki zawieszenie wpis-kasowy --kpir {wpis} --kasowy tak|nie" in str(blad.value)
+
+
+def _dwie_korekty_fk_tego_samego_nabywcy(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Faktura FV/2026/1 z 10.09.2026 i dwie korekty FK tego samego nabywcy z NIP: FK/2026/2 na −500 zł (12.09.2026,
+    wpis Lp. 1) i FK/2026/3 na +3000 zł (20.09.2026, wpis Lp. 2). Każda korekta ma własny wpis KPiR."""
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana) VALUES (1, 'FV/2026/1', 2026, 1, 'FV', '2026-09-10', '2026-09-10', 0)"
+    )
+    wpisy = []
+    for faktura_id, data, lp, kwota in ((2, "2026-09-12", 1, "-500"), (3, "2026-09-20", 2, "3000")):
+        conn.execute(
+            "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+            "data_sprzedazy, usluga_budowlana, koryguje_fakture_id, typ_korekty) "
+            "VALUES (?, ?, 2026, ?, 'FK', ?, '2026-09-10', 0, 1, 1)",
+            (faktura_id, f"FK/2026/{faktura_id}", faktura_id, data),
+        )
+        kursor = conn.execute(
+            "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, "
+            "zrodlo_typ, zrodlo_id, kol11_razem_przychod, kol16_razem_wydatki) "
+            "VALUES (2026, ?, '2026-09', ?, 'PL1234567890', ?, 'faktura_sprzedazy', ?, ?, '0')",
+            (lp, data, f"Korekta FK/2026/{faktura_id}", faktura_id, kwota),
+        )
+        wpisy.append(kursor.lastrowid)
+    return wpisy[0], wpisy[1]
+
+
+def test_odmowa_podaje_numer_lp_i_polecenie_kazdego_wpisu(conn: sqlite3.Connection):
+    """Ręcznie: korekta −500 zł z 12.09.2026 (wpis Lp. 1) i korekta +3000 zł z 20.09.2026 (wpis Lp. 2), obie w
+    zawieszeniu 1–30.09.2026, nabywca z NIP. Każdy wpis ma własny numer, kwotę i polecenie; nic nie łączy ich
+    słowem „albo”. Przed poprawką odmowa podawała wpisy bez numerów i łączyła polecenia „albo”, więc asercja na
+    „wpis KPiR nr … (Lp. 1, …, przychód -500 zł” padała."""
+    _zawieszenie_wrzesien_z_metoda_kasowa(conn)
+    pierwszy, drugi = _dwie_korekty_fk_tego_samego_nabywcy(conn)
+
+    with pytest.raises(PodatkiError) as blad:
+        skladka_roczna._przychod_i_koszt_zawieszony(conn, 2026)
+
+    komunikat = str(blad.value)
+    assert f"wpis KPiR nr {pierwszy} (Lp. 1, 2026-09-12, kontrahent PL1234567890, przychód -500 zł" in komunikat
+    assert f"podatki zawieszenie wpis-kasowy --kpir {pierwszy} --kasowy tak|nie" in komunikat
+    assert f"wpis KPiR nr {drugi} (Lp. 2, 2026-09-20, kontrahent PL1234567890, przychód 3000 zł" in komunikat
+    assert f"podatki zawieszenie wpis-kasowy --kpir {drugi} --kasowy tak|nie" in komunikat
+    assert " albo " not in komunikat

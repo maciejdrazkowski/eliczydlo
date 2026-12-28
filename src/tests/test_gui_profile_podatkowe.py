@@ -876,9 +876,9 @@ def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkey
 
 def _wpis_kpir_wprost(conn: sqlite3.Connection, data: str, kwota: str) -> int:
     kursor = conn.execute(
-        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, zrodlo_typ,"
         " kol11_razem_przychod, kol16_razem_wydatki)"
-        " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, '0')",
+        " VALUES (?, 1, ?, ?, 'PL1234567890', 'Wpis testowy', 'faktura_zakupu', ?, '0')",
         (int(data[:4]), data[:7], data, kwota),
     )
     return kursor.lastrowid
@@ -906,7 +906,20 @@ def test_okno_zapisuje_odpowiedz_o_wpisie_kasowym(qtbot, watek_gotowy, monkeypat
         "clickedButton",
         lambda self: next(b for b in self.buttons() if b.text() == wybrany),
     )
+    wyslano: list[tuple] = []
+    oryginalne_wyslij = ekran._kontekst.wyslij
+
+    def _wyslij(*args, **kwargs):
+        wyslano.append(args)
+        return oryginalne_wyslij(*args, **kwargs)
+
+    monkeypatch.setattr(ekran._kontekst, "wyslij", _wyslij)
+    informacje: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: informacje.append(args[2]))
     ekran._przycisk_wpis_kasowy.click()
+    if oczekiwana is None:
+        assert wyslano == []
+        assert informacje == []
 
     def _odpowiedzi() -> list[tuple[int, int]]:
         czytanie = db.polacz(sciezka_bazy)
@@ -917,6 +930,13 @@ def test_okno_zapisuje_odpowiedz_o_wpisie_kasowym(qtbot, watek_gotowy, monkeypat
 
     oczekiwane = [] if oczekiwana is None else [(wpis, oczekiwana)]
     qtbot.waitUntil(lambda: _odpowiedzi() == oczekiwane, timeout=5000)
+    if oczekiwana is not None:
+        zdanie = "tak" if oczekiwana == 1 else "nie"
+        oczekiwane_zdanie = (
+            f"Zapisano metodę kasową wpisu KPiR nr {wpis} (Lp. 1, 2027-02-10, kontrahent PL1234567890, "
+            f"przychód -500 zł): {zdanie}."
+        )
+        qtbot.waitUntil(lambda: informacje == [oczekiwane_zdanie], timeout=5000)
 
 
 def test_okno_po_odmowie_wpisu_kasowego_odblokowuje_przycisk(qtbot, watek_gotowy, pomost_zadan, monkeypatch):

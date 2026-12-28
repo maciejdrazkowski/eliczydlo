@@ -1280,9 +1280,9 @@ def test_zasilek_319_poza_okresem_zawieszenia_nie_odmawia(miesieczny, monkeypatc
 def _wpis_kpir(conn: sqlite3.Connection, data: str, kwota: str) -> int:
     """Wpis KPiR z datą `data` (RRRR-MM-DD) i kwotą ze znakiem, wpisany wprost jak w testach wyżej."""
     kursor = conn.execute(
-        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, zrodlo_typ,"
         " kol11_razem_przychod, kol16_razem_wydatki)"
-        " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, '0')",
+        " VALUES (?, 1, ?, ?, 'PL1234567890', 'Wpis testowy', 'faktura_zakupu', ?, '0')",
         (int(data[:4]), data[:7], data, kwota),
     )
     return kursor.lastrowid
@@ -1297,7 +1297,10 @@ def test_ustaw_wpis_kasowy_zapisuje_odpowiedz_i_dziennik(miesieczny):
     wpis = _wpis_kpir(conn, "2027-02-10", "-500")
 
     zdanie = uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=True)
-    assert zdanie == f"Zapisano metodę kasową wpisu KPiR nr {wpis}: tak."
+    assert zdanie == (
+        f"Zapisano metodę kasową wpisu KPiR nr {wpis} (Lp. 1, 2027-02-10, kontrahent PL1234567890, "
+        "przychód -500 zł): tak."
+    )
     assert conn.execute("SELECT kpir_wpis_id, kasowy FROM zawieszenie_wpis_kasowy").fetchall() == [(wpis, 1)]
 
     uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=False)
@@ -1338,4 +1341,7 @@ def test_cli_wpis_kasowy_pokazuje_zdanie_z_uslugi(tmp_path, capsys):
     konfiguracja = ["--config", str(tmp_path / "config.toml")]
 
     assert main([*konfiguracja, "podatki", "zawieszenie", "wpis-kasowy", "--kpir", str(wpis), "--kasowy", "tak"]) == 0
-    assert f"Zapisano metodę kasową wpisu KPiR nr {wpis}: tak." in capsys.readouterr().out
+    assert (
+        f"Zapisano metodę kasową wpisu KPiR nr {wpis} (Lp. 1, 2027-02-10, kontrahent PL1234567890, "
+        "przychód -500 zł): tak."
+    ) in capsys.readouterr().out

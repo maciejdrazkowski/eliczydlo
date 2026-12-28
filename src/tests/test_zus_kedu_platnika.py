@@ -4852,3 +4852,31 @@ def test_dra_platnika_bez_zmiany_nazwy_pliku_wlasciciela_zostawia_nowy_plik(tmp_
     nowy = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
     assert nowy.exists()
     assert not nowy.with_name(nowy.name + ".nieaktualny").exists()
+
+
+def test_kwiecien_platnika_niesie_uwage_o_niezaplaconej_skladce(tmp_path, conn, kontekst, monkeypatch):
+    """Scena jak w `test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika`, z jedną zmianą: składka za 2025-12 nie
+    jest zapłacona w całości. Liczby DRA zostają z tamtego testu (IX.02 5656,13 zł, bo uwaga nie zmienia kwot).
+    Sprawdzam, że zdanie wchodzi do `uwaga_roczna` i do wydruku `opis_wyniku_platnika`. Przed poprawką płatnik nie
+    niósł tego pola, więc asercja na „UWAGA: Składka…” padała."""
+    import dataclasses
+
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_jdg(conn, od=date(2025, 1, 1))
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-03", [(umowa_id, "6000.00")])
+    _podstaw_rozliczenie_roczne(monkeypatch)
+    prawdziwe = uslugi_zus._roczne_rozliczenie_wlasciciela
+    monkeypatch.setattr(
+        uslugi_zus,
+        "_roczne_rozliczenie_wlasciciela",
+        lambda *args, **kwargs: dataclasses.replace(prawdziwe(*args, **kwargs), skladki_niezaplacone=("2025-12",)),
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-04", dzis=DZIS)
+
+    assert wynik.uwaga_roczna.startswith("Składka społeczna właściciela nie jest zapłacona w całości za: 2025-12.")
+    assert "UWAGA: Składka społeczna właściciela nie jest zapłacona w całości za: 2025-12." in uslugi_zus.opis_wyniku_platnika(
+        wynik
+    )
