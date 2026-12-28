@@ -151,7 +151,7 @@ def test_zmiana_nip_miedzy_zadaniami_konczy_petle(repo, plik, cfg, conn, widzian
         wywolania["n"] += 1
         if wywolania["n"] == 2:
             plik.write_text(_config("Inna", "x@example.com", nip=NIP_INNEJ_FIRMY), encoding="utf-8", newline="\n")
-        return True
+        return wywolania["n"] <= 3
 
     with pytest.raises(KonfiguracjaError):
         petla.pracuj(cfg, dalej=dalej, spij=lambda s: None)
