@@ -1089,7 +1089,7 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."
@@ -6064,7 +6064,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."
@@ -6376,7 +6376,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print("Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, powtórz polecenie z --potwierdz-9a.")
         conn.close()
         return 1
@@ -6476,6 +6476,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
         print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+        print("  Popraw dane i powtórz korektę tej samej faktury: `python -m eliczydlo faktury koryguj ...`.")
         conn.close()
         return 1
     except (
@@ -10595,11 +10596,11 @@ def _polecenie_plik_ponow(args: argparse.Namespace) -> int:
     """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest
     zapisany, a plik na dysku nie wyszedł (zamknięty w Excelu, brak miejsca).
     Bajty leżą w bazie (`plik_oczekujacy`), więc nic nie jest regenerowane."""
-    from eliczydlo.uslugi import eksport as uslugi_eksport
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
+        zapisane, bledy = polecenia.ponow_zalegle_pliki(cfg, conn, kontekst=_kontekst(cfg, "plik ponow"))
     finally:
         conn.close()
     if not zapisane and not bledy:
@@ -17513,7 +17514,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
             raise
-        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
             "powtórz polecenie z --potwierdz-9a."

@@ -38,8 +38,9 @@ from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import REPO_ROOT, kontekst_testowy
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_ST(1)_v1-2.xsd"
@@ -785,3 +786,33 @@ def test_miesiace_po_zakonczeniu_dzialalnosci_nie_daja_odmowy_ani_ostrzezenia(co
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "300.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "300.00"
+
+
+def test_ponowna_generacja_st_zachowuje_poprzedni_plik(conn, cfg):
+    """Druga generacja JPK_ST za ten sam rok nadpisuje `JPK_ST_2026.xml` nową treścią, a bajty
+    pierwszej zostają w `JPK_ST_2026-poprzedni-1.xml`. Treść różni się przez `data_wytworzenia`
+    w nagłówku XML."""
+    oznacz_podmiot(conn)
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
+    pierwsza = uslugi_jpk.generuj_st(
+        cfg,
+        conn,
+        2026,
+        kontekst=kontekst_testowy("pierwsza generacja"),
+        data_wytworzenia=_ZNACZNIK,
+    )
+    bajty_pierwszej = pierwsza.sciezka_xml.read_bytes()
+    katalog = pierwsza.sciezka_xml.parent
+
+    druga = uslugi_jpk.generuj_st(
+        cfg,
+        conn,
+        2026,
+        kontekst=kontekst_testowy("druga generacja"),
+        data_wytworzenia=datetime(2027, 4, 21, 8, 0, 0),
+    )
+
+    assert druga.sciezka_xml == pierwsza.sciezka_xml
+    assert druga.sciezka_xml.read_bytes() != bajty_pierwszej
+    assert (katalog / "JPK_ST_2026-poprzedni-1.xml").read_bytes() == bajty_pierwszej
