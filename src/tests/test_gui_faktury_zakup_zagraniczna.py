@@ -40,6 +40,7 @@ from tests.test_jpk_v7m import _zapisz_config
 
 _NUMER = "DA-0001"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+_POL_KOREKTA_IMPORTU = "faktury_zakupu_korekta_importu"
 _ADRES_DOSTAWCY = "Ermou 10, 10563 Athens"
 
 
