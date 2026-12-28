@@ -230,6 +230,8 @@ def _domknij_po_numerze_ksef(
     przyjęte przez KSeF bez wyniku w pamięci wołającego."""
     if not nr_ksef:
         return UzupelnienieKolumny3(), OdswiezenieWizualizacji()
+    # Zaległość z wcześniejszego zapisu liczymy PRZED własnym śladem `do_domkniecia`, bo ten ślad sam by ją zamykał.
+    zaleglosc = faktura_id in uslugi_faktury.braki_po_zatwierdzeniu(conn, [faktura_id])
     # Ślad przed domknięciem: proces przerwany po nadaniu numeru KSeF nie zostawia innego śladu, a bez niego
     # `faktury dokoncz-ksiegowanie` nie wie, że PDF i eksport czekają.
     with transakcja(conn):
@@ -246,7 +248,14 @@ def _domknij_po_numerze_ksef(
         kpir = UzupelnienieKolumny3(blad=f"{nazwa_bledu(blad)}: {blad}")
     # PDF idzie niezależnie od kolumny 3: dokument ma pokazywać numer KSeF, nawet gdy księga jeszcze nie.
     wizualizacja = odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id, slad="faktura_dosylka_ksef")
-    if kpir.blad is None and kpir.blad_eksportu is None and wizualizacja.powod_odmowy is None:
+    # Przy wcześniejszej zaległości domknięcie zamyka ją tylko wtedy, gdy ten bieg wykonał eksport. Kolumna 3 albo
+    # PDF bez eksportu zostawiają księgę nieaktualną, więc wpis byłby nieprawdziwy i zaległość musi zostać w braki.
+    if (
+        kpir.blad is None
+        and kpir.blad_eksportu is None
+        and wizualizacja.powod_odmowy is None
+        and (not zaleglosc or bool(kpir.eksport))
+    ):
         with transakcja(conn):
             dziennik.zapisz(
                 conn,
@@ -341,17 +350,19 @@ def _nadrob_kolumne3_przyjetych(
     return bledy
 
 
-def _nadrob_storno_odrzuconych(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[WynikDosylkiPozycji]:
+def _nadrob_storno_odrzuconych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, pominiete: set[int]
+) -> list[WynikDosylkiPozycji]:
     """Zdejmuje ujęcie faktur offline, które KSeF odrzucił przy dosyłce, a których storno przerwano.
 
     `ksef.dosylka` zapisuje odrzucenie, a storno idzie dopiero potem, w osobnej transakcji. Proces przerwany
     między tymi krokami zostawia fakturę 'odrzucona' z ujęciem w księgach. Dosyłka bierze tylko faktury 'offline',
-    więc żaden kolejny bieg by tego nie zdjął. Ten krok odpala się przy każdym biegu, także bez faktur do wysłania,
-    i jest idempotentny: po udanym stornie faktura znika z `odrzucone_z_zywym_ujeciem`. Odrzuconą online domyka
-    zastępcza, więc jej tu nie ruszamy."""
+    więc żaden kolejny bieg by tego nie zdjął. Krok idzie PO dosyłce przy każdym biegu, także bez faktur do wysłania,
+    i jest idempotentny: po udanym stornie faktura znika z `odrzucone_z_zywym_ujeciem`. `pominiete` to faktury tej
+    partii, których wynik już jest w pozycjach. Odrzuconą online domyka zastępcza, więc jej tu nie ruszamy."""
     pozycje: list[WynikDosylkiPozycji] = []
     for odrzucona in uslugi_faktury.odrzucone_z_zywym_ujeciem(conn):
-        if odrzucona.tryb_wystawienia != "offline":
+        if odrzucona.tryb_wystawienia != "offline" or odrzucona.faktura_id in pominiete:
             continue
         storno_nieudane = ksef_dosylka.storno_odrzuconej(
             conn, odrzucona.faktura_id, lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id)
@@ -488,8 +499,6 @@ def dosylka_i_eksportuj(
         # Faktury przyjęte wcześniej, którym księga nie została domknięta, nadrabiamy na starcie; ich błędy
         # idą w wyniku razem z dosyłką, a nie jako wyjątek przed pierwszą wysyłką.
         pozycje: list[WynikDosylkiPozycji] = _nadrob_kolumne3_przyjetych(cfg, conn)
-        # Storno odrzuconej faktury, której przerwano, też nadrabiamy na starcie, także bez faktur do wysłania.
-        pozycje += _nadrob_storno_odrzuconych(cfg, conn)
 
         # Czy partia cokolwiek wysłała (otwarta próba albo przyjęta faktura) i która próba jest otwarta.
         # Odmowa sprzed pierwszej wysyłki nie może dostać opakowania, które mówiłoby, że coś poszło.
@@ -530,6 +539,12 @@ def dosylka_i_eksportuj(
                 )
             )
 
+        def nadrob_storno() -> None:
+            # Storno przerwanej faktury idzie PO dosyłce, nie przed nią: odmowa sprzed pierwszej wysyłki
+            # (uwierzytelnienie, otwarta próba, konfiguracja) zostawia księgi nietknięte, a faktura dalej ma ujęcie.
+            # Faktury z tej partii pomijamy, bo ich wynik już jest w `pozycje`.
+            pozycje.extend(_nadrob_storno_odrzuconych(cfg, conn, pominiete={p.dosylka.faktura_id for p in pozycje}))
+
         try:
             wyniki = ksef_dosylka.dosylka(
                 cfg,
@@ -545,9 +560,11 @@ def dosylka_i_eksportuj(
             # dalej bez zmian: nic nie poszło, więc nie ma czego opakowywać.
             if not wyslano:
                 raise
+            nadrob_storno()
             # Wyjątek z warstwy HTTP zatrzymuje partię (stan wysyłki nieznany), ale faktury już
             # domknięte są w bazie i wracają w wyjątku, żeby wołający miał co wypisać.
             raise DosylkaPrzerwanaError(pozycje, blad, otwarta) from blad
+        nadrob_storno()
         # Faktury pominięte w partii (środowisko nie pasuje albo nie jest zapisane) nie dochodzą do
         # `po_fakturze`, a wołający ma je zobaczyć z powodem: dostają pozycję bez kolumny 3 i eksportu.
         for wynik in wyniki:
