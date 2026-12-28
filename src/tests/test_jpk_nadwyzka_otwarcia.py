@@ -22,6 +22,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -197,12 +198,13 @@ def test_generator_v7m_odmawia_bez_p39_i_nie_zostawia_wiersza(conn, tmp_path):
 # przez ponowne generowanie, więc nie wyznacza P_39, dopóki urząd czegoś nie przyjął.
 
 
-def _plik_deklaracji(katalog: Path, nazwa: str, p_62: str) -> tuple[Path, str]:
-    """Plik JPK z sekcją deklaracji i jego skrót SHA-256, tak jak zapisuje go wysyłka (skrót idzie do próby)."""
+def _plik_deklaracji(katalog: Path, nazwa: str, p_62: str, *, dodatkowe: str = "") -> tuple[Path, str]:
+    """Plik JPK z sekcją deklaracji i jego skrót SHA-256, tak jak zapisuje go wysyłka (skrót idzie do próby).
+    `dodatkowe` to surowe elementy P_* dopisane po P_62, np. uzasadnienie korekty (`P_ORDZU`)."""
     bajty = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<JPK xmlns="http://jpk.mf.gov.pl/wzor/2022/02/17/02171/">'
-        f"<Deklaracja><PozycjeSzczegolowe><P_62>{p_62}</P_62></PozycjeSzczegolowe></Deklaracja>"
+        f"<Deklaracja><PozycjeSzczegolowe><P_62>{p_62}</P_62>{dodatkowe}</PozycjeSzczegolowe></Deklaracja>"
         "</JPK>"
     ).encode("utf-8")
     sciezka = katalog / nazwa
@@ -332,3 +334,136 @@ def test_przeniesiony_plik_przyjety_szukany_w_biezacych_po_skrocie(conn, tmp_pat
     _deklaracja_v7m(conn, "2026-01", "276")
     _przyjeta_proba(conn, r"C:\dane\20_BIEZACE\2026\jpk\JPK_V7M_2026-01.xml", skrot, "2026-01")
     assert jpk_dane.zbierz(conn, "2026-02", cfg=cfg).p_39 == Decimal("230")
+
+
+def _deklaracja_v7k_pelna(conn, okres, p_62):
+    """Wiersz deklaracji kwartalnej za `okres` z kompletą kwotą (przeliczenie porównuje wszystkie pola)."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 1, 'x.xml', '0', '0', '0', '0', '0', ?)",
+        (okres, p_62),
+    )
+
+
+def test_korekta_z_uzasadnieniem_przyjeta_daje_p39_nastepnego_okresu(conn, tmp_path):
+    # Korekta stycznia z P_ORDZU (tekst uzasadnienia) przyjęta przez urząd. P_ORDZU to tekst, nie kwota: P_39 lutego
+    # to P_62 z tego pliku, a nie odmowa.
+    _deklaracja_v7m(conn, "2026-01", "230")
+    sciezka, skrot = _plik_deklaracji(
+        tmp_path, "JPK_V7M_2026-01.xml", "230", dodatkowe="<P_ORDZU>Błąd w fakturze nr 12</P_ORDZU>"
+    )
+    _przyjeta_proba(conn, sciezka, skrot, "2026-01")
+    assert jpk_dane.zbierz(conn, "2026-02").p_39 == Decimal("230")
+
+
+def test_korekta_kwartalna_z_uzasadnieniem_przyjeta_daje_p39_nastepnego_kwartalu(conn, tmp_path):
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
+    sciezka, skrot = _plik_deklaracji(
+        tmp_path, "JPK_V7K_2026-03.xml", "230", dodatkowe="<P_ORDZU>Błąd w fakturze nr 12</P_ORDZU>"
+    )
+    _przyjeta_proba(conn, sciezka, skrot, "2026-03", tabela="proba_wysylki_jpk_v7k")
+    dane = jpk_dane.zbierz_kwartal(conn, "2026-06", cfg=_CfgStartu(date(2026, 1, 1)))
+    assert dane.kwartal_dane.p_39 == Decimal("230")
+
+
+def test_inne_nieczytelne_pole_p_nadal_odmawia_przy_przyjetym_pliku(conn, tmp_path):
+    # Tylko P_ORDZU i P_61 są tekstem. Każde inne pole P_*, które nie jest kwotą, nadal czyni plik nieczytelnym.
+    _deklaracja_v7m(conn, "2026-01", "230")
+    sciezka, skrot = _plik_deklaracji(tmp_path, "JPK_V7M_2026-01.xml", "230", dodatkowe="<P_40>abc</P_40>")
+    _przyjeta_proba(conn, sciezka, skrot, "2026-01")
+    dane = jpk_dane.zbierz(conn, "2026-02")
+    assert dane.p_39_nadwyzka_z_poprzedniej is None
+    assert "nie daje się odczytać" in dane.p_39_powod
+    _odmowa_odczytu(dane, "p_39")
+
+
+def test_zly_okres_odmawia_kodem_przed_liczeniem_poprzedniego(conn):
+    oznacz_podmiot(conn)
+    cfg = _CfgStartu(date(2026, 1, 1))
+    for zly in ("2026-13", "styczen"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, zly, "0", kontekst=kontekst_testowy())
+        assert blad.value.kod == "jpk.nadwyzka_zly_okres"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_nadwyzka_otwarcia").fetchone()[0] == 0
+
+
+def test_korekta_tego_samego_dnia_co_wysylka_wylacza_plik(conn, tmp_path):
+    # Przyjęcie 10 lutego o 9:00, korekta spoza programu tego samego dnia (data bez godziny). Korekta jest późniejsza,
+    # więc plik nie liczy się i wpis za luty (500) przechodzi.
+    oznacz_podmiot(conn)
+    cfg = _CfgStartu(date(2026, 1, 1))
+    _deklaracja_v7m(conn, "2026-01", "230")
+    sciezka, skrot = _plik_deklaracji(tmp_path, "JPK_V7M_2026-01.xml", "230")
+    _przyjeta_proba(conn, sciezka, skrot, "2026-01", rozpoczeto="2026-02-10T09:00:00.000Z")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-02-10", status="przyjete", zrodlo="recznie", okres="2026-01"
+    )
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-02", "500", kontekst=kontekst_testowy())
+    assert jpk_dane.zbierz(conn, "2026-02").p_39 == Decimal("500")
+
+
+def test_korekta_spoza_programu_bez_wpisu_daje_odmowe_a_nie_szkic(conn, tmp_path):
+    # Styczeń przyjęty z P_62 = 230, potem korekta spoza programu. Bez wpisu P_39 lutego nie bierze szkicu (276):
+    # to odmowa z powodem.
+    oznacz_podmiot(conn)
+    _deklaracja_v7m(conn, "2026-01", "276")
+    sciezka, skrot = _plik_deklaracji(tmp_path, "JPK_V7M_2026-01.xml", "230")
+    _przyjeta_proba(conn, sciezka, skrot, "2026-01")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-03-01", status="przyjete", zrodlo="recznie", okres="2026-01"
+    )
+    dane = jpk_dane.zbierz(conn, "2026-02")
+    assert dane.p_39_nadwyzka_z_poprzedniej is None
+    assert "korektę" in dane.p_39_powod
+    _odmowa_odczytu(dane, "p_39")
+
+
+def test_v7m_przyjety_przy_przejsciu_na_kwartaly_daje_p39_v7k(conn, tmp_path):
+    # Za marzec 2027 (ostatni miesiąc kwartału poprzedniego) plik miesięczny V7M przyjęty przez urząd. Pierwsze
+    # kwartalne V7K (czerwiec 2027) bierze z niego P_62.
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
+    _deklaracja_v7m(conn, "2027-03", "230")
+    sciezka, skrot = _plik_deklaracji(tmp_path, "JPK_V7M_2027-03.xml", "230")
+    _przyjeta_proba(conn, sciezka, skrot, "2027-03")
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-06", cfg=_CfgStartu(date(2026, 1, 1)))
+    assert dane.kwartal_dane.p_39 == Decimal("230")
+
+
+def test_ostrzezenie_po_deklaracji_czyta_przeniesiony_plik_poprzedniego_kwartalu(conn, tmp_path):
+    # Deklaracja za czerwiec 2027 złożona, a przyjęty plik za marzec 2027 leży w 20_BIEZACE/2027/jpk, bo zapisana
+    # ścieżka pochodzi z innego komputera. Ostrzeżenie czyta P_39 z tego pliku, nie wyjątek.
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
+    cfg = _konfiguracja(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    _, skrot = _plik_deklaracji(katalog, "JPK_V7K_2027-03.xml", "230")
+    _przyjeta_proba(
+        conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot, "2027-03", tabela="proba_wysylki_jpk_v7k"
+    )
+    _deklaracja_v7k_pelna(conn, "2027-06", "999")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
+    )
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-04", cfg=cfg)
+    tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-04", dane, None, cfg)
+    assert tekst.startswith("UWAGA: deklaracja kwartalna za 2027-06")
+
+
+def test_ostrzezenie_po_deklaracji_bez_pliku_daje_powod_zamiast_wyjatku(conn, tmp_path):
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
+    cfg = _konfiguracja(tmp_path)
+    _przyjeta_proba(
+        conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", "a" * 64, "2027-03", tabela="proba_wysylki_jpk_v7k"
+    )
+    _deklaracja_v7k_pelna(conn, "2027-06", "999")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
+    )
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-04", cfg=cfg)
+    tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-04", dane, None, cfg)
+    assert "JPK_V7K_2027-03.xml" in tekst
