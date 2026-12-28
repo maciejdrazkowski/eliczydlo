@@ -83,6 +83,34 @@ def _literaly_ustaw(plik: Path) -> tuple[tuple[str, ...], ...]:
     return tuple(zestawy)
 
 
+#: Ekrany, których etykiety panelu zwraca funkcja (lista par `(etykieta, wartość)`),
+#: a nie literał w `ustaw(...)`. Nazwa funkcji z modułu ekranu.
+_FUNKCJE_ETYKIET_PANELU: dict[str, str] = {"ksiega.py": "_szczegoly_wiersza"}
+
+
+def _etykiety_zwracane_przez_funkcje(plik: Path, nazwa: str) -> tuple[str, ...]:
+    drzewo = ast.parse(plik.read_text(encoding="utf-8"))
+    for funkcja in ast.walk(drzewo):
+        if isinstance(funkcja, ast.FunctionDef) and funkcja.name == nazwa:
+            for wezel in ast.walk(funkcja):
+                if isinstance(wezel, ast.Return) and isinstance(wezel.value, ast.List):
+                    return tuple(
+                        pozycja.elts[0].value
+                        for pozycja in wezel.value.elts
+                        if isinstance(pozycja, ast.Tuple)
+                        and isinstance(pozycja.elts[0], ast.Constant)
+                        and isinstance(pozycja.elts[0].value, str)
+                    )
+    raise AssertionError(f"{plik.name}: nie znaleziono funkcji {nazwa!r} zwracającej listę par")
+
+
+def _zestawy_etykiet(plik: Path) -> tuple[tuple[str, ...], ...]:
+    zestawy = list(_literaly_ustaw(plik))
+    if plik.name in _FUNKCJE_ETYKIET_PANELU:
+        zestawy.append(_etykiety_zwracane_przez_funkcje(plik, _FUNKCJE_ETYKIET_PANELU[plik.name]))
+    return tuple(zestawy)
+
+
 def _argumenty_wywolan(plik: Path, nazwa: str) -> tuple[str, ...]:
     """Literały pierwszego argumentu każdego wywołania `nazwa("...")` w module."""
     drzewo = ast.parse(plik.read_text(encoding="utf-8"))
@@ -99,16 +127,14 @@ def _argumenty_wywolan(plik: Path, nazwa: str) -> tuple[str, ...]:
 
 
 def _pliki_z_literalowymi_etykietami() -> tuple[str, ...]:
-    """Ekrany z panelem szczegółów, których etykiety są literałami w kodzie.
-
-    Ekrany z etykietami budowanymi w pętli albo z danych (np. `ksiega.py`) nie
-    mają listy do odczytania z kodu i nie trafiają tu; test ich nie pokrywa."""
+    """Ekrany z panelem szczegółów, których etykiety da się odczytać z kodu: literały
+    w `ustaw(...)` albo lista zwracana przez funkcję z `_FUNKCJE_ETYKIET_PANELU`."""
     return tuple(
         sorted(
             plik.name
             for plik in _EKRANY.glob("*.py")
             if "PanelSzczegolow(" in plik.read_text(encoding="utf-8")
-            and _literaly_ustaw(plik)
+            and _zestawy_etykiet(plik)
         )
     )
 
@@ -181,7 +207,7 @@ def test_etykiety_panelu_szczegolow_mieszcza_sie_w_kolumnie(qtbot, arkusz_realny
 
     Pierwsza wersja mierzyła całą etykietę w jednym wierszu. Ta wersja zakładała
     brak zawijania, którego panel nie ma, i sprawdzała coś innego niż program."""
-    zestawy = _literaly_ustaw(_EKRANY / plik)
+    zestawy = _zestawy_etykiet(_EKRANY / plik)
     assert zestawy
 
     ucinane = []
