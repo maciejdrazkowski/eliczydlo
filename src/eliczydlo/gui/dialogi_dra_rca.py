@@ -182,9 +182,10 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wydruk.setReadOnly(True)
         self._wydruk.setMinimumHeight(160)
 
-        self._pole_zlozono = QLineEdit(date.today().isoformat())
+        self._pole_zlozono = QLineEdit()
         self._pole_zlozono.setObjectName("dra_rca_zlozono")
-        self._pole_zlozono.setToolTip("Data złożenia (RRRR-MM-DD).")
+        self._pole_zlozono.setPlaceholderText("RRRR-MM-DD, wymagane")
+        self._pole_zlozono.setToolTip("Data złożenia (RRRR-MM-DD). Wpisuje ją użytkownik, program jej nie podpowiada.")
         self._pole_identyfikator = QLineEdit()
         self._pole_identyfikator.setObjectName("dra_rca_identyfikator")
         self._pole_identyfikator.setPlaceholderText("identyfikator (opcjonalnie)")
@@ -520,6 +521,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wymog.clear()
         self._komunikat.setText(_ZDANIE_PUSTE)
         self._wynik_odnotowania.clear()
+        self._pole_zlozono.clear()
+        self._pole_identyfikator.clear()
         self._wynik_ujeto.clear()
         self._przycisk_ujeto.setEnabled(True)
         self._wynik_brak_wyplat.clear()
@@ -705,6 +708,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._otworz_plik.ustaw_plik(None)
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania.clear()
+        self._pole_zlozono.clear()
+        self._pole_identyfikator.clear()
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_PLIK),

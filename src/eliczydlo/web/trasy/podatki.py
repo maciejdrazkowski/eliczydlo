@@ -1019,7 +1019,6 @@ def _strona_dra(
         "token_pobrania": operacje.nowy_token(),
         "token_zapisu": operacje.nowy_token(),
         "token_odnotowania": operacje.nowy_token(),
-        "dzis": kon.teraz.date().isoformat(),
         "powrot": "/podatki" + _adres(okres, "skladka"),
     }
     return strona_ekranu(request, kon, "podatki/dra_kedu.html", kontekst, status=status)
