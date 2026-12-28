@@ -265,6 +265,15 @@ def test_cofnij_bez_decyzji_konczy_sie_bledem(repo, capsys):
     assert "nie ma decyzji" in capsys.readouterr().out
 
 
+def test_odrzucenie_propozycji_mowi_ze_pozycja_nie_wraca_do_dopasowania(repo, capsys):
+    """Odrzucenie zdejmuje pozycję także z dopasowania do faktur, więc wydruk ma to powiedzieć
+    obok informacji o cofnięciu. Na starym kodzie wydruk mówił tylko o cofnięciu i asercja padała."""
+    pozycja_id = _przygotuj_podatek(repo)
+    capsys.readouterr()
+    assert _uruchom(repo, "bank", "propozycje", "odrzuc", "--pozycja", str(pozycja_id)) == 0
+    assert "dopasowania do faktur" in capsys.readouterr().out
+
+
 def test_bank_dopasuj_podaje_powod_braku_zamiast_ogolnego_brak_propozycji(repo, capsys):
     """C160#2: pozycja z rachunkiem spoza kartoteki dostaje w konsoli powód z usługi, tak jak w oknie i na stronie,
     a nie samo „brak propozycji”. Faktura FV/2026/1 na 1230,00 zł brutto jest, rachunek PL98 nie jest w kartotece."""
