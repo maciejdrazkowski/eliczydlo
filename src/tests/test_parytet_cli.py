@@ -87,6 +87,9 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.oss", "opis_wpisu_zestawienia_ioss"): (
         "odczyt opisu wpisu zestawienia IOSS przed potwierdzeniem usunięcia w oknie i na stronie; CLI usuwa po numerze"
     ),
+    ("eliczydlo.uslugi.zakonczenie", "sumy_spisu"): (
+        "podgląd spisu z natury przed zapisem: wartość i VAT z pozycji, tylko odczyt bez bazy; pokazywany w oknie i na stronie"
+    ),
     ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
         "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
     ),

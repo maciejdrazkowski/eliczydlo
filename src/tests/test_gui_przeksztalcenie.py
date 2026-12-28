@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
+from eliczydlo.gui import polecenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
@@ -241,17 +242,24 @@ def test_po_odmowie_spisu_przeksztalcenia_dialog_wraca_z_pozycjami(
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+    zlecone: list[tuple] = []
+    oryginal = polecenia.zapisz_spis_przeksztalcenia
+    # Spy zapisuje wywołanie i przekazuje je dalej: po przyjęciu spisu test czeka na prawdziwy wynik.
+    monkeypatch.setattr(
+        polecenia, "zapisz_spis_przeksztalcenia", lambda *a, **k: (zlecone.append(a), oryginal(*a, **k))[1]
+    )
 
     sekcja._zapisz_spis()
-    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
     assert sekcja._spis_w_toku == ((wpisane,), False)
+    assert zlecone == []
 
     # Drugie otwarcie ma wpisane wiersze; tym razem usługa przyjmuje poprawioną pozycję.
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: ("Towar:1:szt:4000:23:oba",))
     sekcja._zapisz_spis()
     assert otwarte[1]._pozycje.toPlainText() == wpisane
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert len(zlecone) == 1
     assert komunikaty[0].startswith("Spis z natury na 2027-07-01 zapisany.")
     assert sekcja._spis_w_toku is None
 

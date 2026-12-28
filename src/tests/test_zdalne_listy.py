@@ -717,6 +717,13 @@ def test_pulpit_bez_sieci_ma_wariant_z_kopii():
     assert "pobierz_zalegle_terminy" not in ODCZYTY_SERWERA
 
 
+def test_sumy_spisu_czyta_sie_z_kopii():
+    """Podgląd spisu liczy wartość i VAT z samych wierszy spisu (bez bazy i bez serwera), więc działa na kopii
+    bez połączenia: okno i strona mają go w ODCZYTY_LOKALNE, a nie w odmowie."""
+    assert "sumy_spisu_zakonczenia" in ODCZYTY_LOKALNE
+    assert rodzaj_wywolania("sumy_spisu_zakonczenia") == "odczyt_lokalny"
+
+
 # --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------
 
 
