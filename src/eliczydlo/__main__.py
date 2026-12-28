@@ -14394,8 +14394,21 @@ def _polecenie_podatki_wspolnik_okresy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _okres_do_z_argumentu(napis: str) -> str | None:
+    """`--do` korekty okresu: data RRRR-MM-DD albo słowo `trwa`, czyli okres bez końca (None). Pusty napis to odmowa,
+    bo skrypt z pustą zmienną nie może po cichu otworzyć okresu."""
+    if napis == "trwa":
+        return None
+    if not napis.strip():
+        raise NieprawidloweDaneError(
+            "Podaj datę wykreślenia (RRRR-MM-DD) albo słowo trwa, gdy okres nie jest zakończony.",
+            kod="podatki.okres_do",
+        )
+    return napis
+
+
 def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
-    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD [--do RRRR-MM-DD]`: poprawa dat okresu wspólnika po błędnym wpisie."""
+    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD --do RRRR-MM-DD|trwa`: poprawa dat okresu wspólnika po błędnym wpisie."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -14406,14 +14419,15 @@ def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"podatki wspolnik-popraw {args.id}"),
             okres_id=args.id,
             obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do or "",
+            obowiazuje_do_tekst=_okres_do_z_argumentu(args.do) or "",
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, wykreślenie {args.do or 'brak'}.")
+    koniec = "okres trwa" if args.do == "trwa" else f"wykreślenie {args.do}"
+    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, {koniec}.")
     return 0
 
 
@@ -18279,7 +18293,7 @@ def _polecenie_place_stopa_skoryguj(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place stopa-wypadkowa skoryguj"),
             stopa_id=args.id,
             obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do,
+            obowiazuje_do_tekst=_okres_do_z_argumentu(args.do),
             stopa_tekst=args.stopa,
             podstawa=args.podstawa,
         )
@@ -26856,7 +26870,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_popraw_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
     wspolnik_popraw_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS, włącznie")
-    wspolnik_popraw_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie; brak to okres trwający")
+    wspolnik_popraw_parser.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD|trwa",
+        help="dzień wykreślenia z KRS, włącznie; słowo trwa, gdy okres nie jest zakończony",
+    )
     wspolnik_usun_parser = podatki_sub.add_parser(
         "wspolnik-usun",
         help="usunięcie okresu wspólnika wpisanego przez pomyłkę; odmowa, gdy ZUA/ZZA/ZWUA przygotowano albo DRA złożono",
@@ -27361,7 +27378,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_stopa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place stopa-wypadkowa lista`")
     place_stopa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
-    place_stopa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
+    place_stopa_skoryguj.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD|trwa",
+        help="koniec stopy, włącznie; słowo trwa, gdy stopa nie ma końca",
+    )
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
