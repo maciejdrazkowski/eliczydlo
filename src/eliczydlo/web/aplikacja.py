@@ -58,8 +58,13 @@ NAGLOWKI_BEZPIECZENSTWA = {
     "Referrer-Policy": "same-origin",
 }
 
-#: Odmowa dla formularza z wygasłą sesją. `ui.js` pokazuje ją pod formularzem, więc zdanie mówi, że nic nie zapisano.
-SESJA_WYGASLA = "Sesja wygasła. Nic nie zapisano. Zaloguj się w nowej karcie i wyślij formularz jeszcze raz."
+#: Odmowa dla zapisu (POST) z wygasłą sesją. `ui.js` pokazuje ją pod formularzem, więc zdanie mówi, że nic nie zapisano.
+SESJA_WYGASLA_ZAPIS = (
+    "Sesja wygasła. Nic nie zapisano. Zaloguj się w nowej karcie, skopiuj wpisane dane, odśwież tę stronę "
+    "i wyślij formularz."
+)
+#: Odmowa dla odpytania stanu zadania (GET). Nic tu nie zapisuje się samo, więc zdanie kieruje do sprawdzenia zadania.
+SESJA_WYGASLA_ODPYTANIE = "Sesja wygasła. Zaloguj się w nowej karcie i sprawdź stan zadania, zanim zlecisz je ponownie."
 
 
 def utworz_aplikacje(ustawienia: UstawieniaWeb | None = None) -> FastAPI:
@@ -94,7 +99,8 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
         # Żądanie htmx dostaje 401 z powodem, a nie przekierowanie: htmx wstawiłby wtedy w miejsce wyniku całą stronę
         # logowania. Straż sesji działa przed trasą, więc nic nie zostało zapisane.
         if request.headers.get("HX-Request") == "true":
-            return JSONResponse(status_code=401, content={"detail": SESJA_WYGASLA})
+            tresc = SESJA_WYGASLA_ODPYTANIE if request.method == "GET" else SESJA_WYGASLA_ZAPIS
+            return JSONResponse(status_code=401, content={"detail": tresc})
         # Ciasteczka nie kasujemy: sesja w trakcie logowania (po haśle albo
         # po linku rejestracji) ma przetrwać zajrzenie na stronę chronioną.
         # Nieważna sesja i tak nie istnieje już po stronie serwera.
