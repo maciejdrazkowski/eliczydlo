@@ -881,6 +881,23 @@ def test_platnosci_licza_kwoty_raz_a_bramki_wcale(cfg_conn, monkeypatch):
     assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 0, "pit": 0}
 
 
+def test_stan_i_podsumowanie_licza_kwoty_raz(cfg_conn, monkeypatch):
+    """Y12-02: krok 4 i krok 6 dostają ten sam wynik PIT i VAT z jednego odczytu, więc `stan_miesiaca` liczy je
+    raz. `podsumowanie_zamkniecia` czyta to samo co stan w tym samym odczycie. Dziś stan liczy po dwa razy,
+    podsumowanie po trzy."""
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-2", data="2026-08-10")
+    wywolania = _liczniki_kwot(monkeypatch)
+
+    uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+    for w in wywolania.values():
+        w.clear()
+    uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+
 def test_bramka_i_stan_daja_te_same_problemy_i_kroki(cfg_conn):
     cfg, conn = cfg_conn
     zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-1", data="2026-08-10")

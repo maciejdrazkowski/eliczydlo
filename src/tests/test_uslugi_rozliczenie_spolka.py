@@ -1513,6 +1513,23 @@ def test_vat_nie_dotyczy_spolki_wskazuje_kartoteke_a_nie_profil(spolka, monkeypa
         assert str(odmowa.value).startswith(tekst)
 
 
+def test_podsumowanie_spolki_liczy_zaliczke_cit_raz(spolka, monkeypatch) -> None:
+    """Y12-02: krok 4, krok 6, karta i suma wyliczeń czytają zaliczkę CIT z jednego odczytu, więc `uslugi.cit.zaliczka`
+    idzie raz. Dziś ta sama zaliczka liczy się cztery razy."""
+    wywolania: list[int] = []
+    oryginal = uslugi_cit.zaliczka
+
+    def licznik(*args, **kwargs):
+        wywolania.append(1)
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_cit, "zaliczka", licznik)
+
+    uslugi_rozliczenie.podsumowanie_zamkniecia(spolka.cfg, spolka.conn, "2026-08")
+
+    assert len(wywolania) == 1
+
+
 def test_domkniecie_miesiaca_czyta_dokumenty_raz(spolka, monkeypatch) -> None:
     """Y12-01: `domknij_miesiac` liczy problemy dokumentów jeden raz. Bramka miesiąca i stan z tego samego
     wyniku, więc drugie liczenie (dziś: bramka i stan osobno) nie wchodzi."""
