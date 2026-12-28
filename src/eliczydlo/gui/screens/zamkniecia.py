@@ -70,10 +70,15 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_kwote_z_odstepem, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
-from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import (
+    OknoPotwierdzenia,
+    PowlokaEkranu,
+    pokaz_blad_domenowy,
+    potwierdz_nieodwracalne,
+)
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.polecenia import GotowoscRoku, WierszOkresuObrotowego
@@ -761,6 +766,8 @@ class EkranZamkniecia(QWidget):
         )
         self._stan_miesiaca: StanRozliczenia | None = None
         self._gotowosc_roku: GotowoscRoku | None = None
+        # Wyceny z listy okresu: „Cofnij wycenę” pokazuje numer, datę i kwotę zaznaczonego wiersza.
+        self._wyceny: tuple[Wycena, ...] = ()
 
         # `naglowek_ekranu` zamiast `<h2>`.
         self._naglowek = naglowek_ekranu("Zamknięcia")
@@ -1751,6 +1758,7 @@ class EkranZamkniecia(QWidget):
         )
 
     def _pokaz_wyceny(self, wyceny: tuple[Wycena, ...]) -> None:
+        self._wyceny = wyceny
         self._tabela_wycen.setRowCount(0)
         for w in wyceny:
             wiersz = self._tabela_wycen.rowCount()
@@ -1783,6 +1791,17 @@ class EkranZamkniecia(QWidget):
                 "Cofnij wycenę",
                 "Zaznacz wycenę na liście wycen wybranego okresu.",
             )
+            return
+        wycena = next((w for w in self._wyceny if w.id == wycena_id), None)
+        assert wycena is not None, "zaznaczona wycena spoza listy okresu"
+        if not potwierdz_nieodwracalne(
+            self,
+            "Cofnij wycenę",
+            f"Wycena nr {wycena.id} na dzień bilansowy {wycena.dzien.strftime('%d.%m.%Y')}, "
+            f"{wycena.kierunek_roznicy} {formatuj_kwote_z_odstepem(wycena.kwota_roznicy)} zł.",
+            skutki="Storno wyceny razem z jej odwróceniem i ewidencją CIT. Pozycja wraca do stanu niewycenionej.",
+            napis_potwierdzenia="Cofnij wycenę",
+        ):
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
