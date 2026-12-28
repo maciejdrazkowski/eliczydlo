@@ -381,3 +381,33 @@ def test_ostrzezenie_o_wersji_jest_takze_przy_nieudanym_odtworzeniu(
     assert "PRÓBNE ODTWORZENIE NIEUDANE" in wynik.komunikat
     assert "NOWSZY NIŻ TA INSTALACJA" in wynik.komunikat
     assert "0006_" in wynik.komunikat
+
+
+def test_nieczytelna_baza_zrodlowa_nie_wywraca_sprawdzenia_kopii(cfg, baza_z_ksiega, tmp_path, monkeypatch):
+    """Y14-08: uszkodzona ŻYWA baza nie może wywrócić sprawdzenia zrzutu wyjątkiem. Kopia jest dobra, więc wynik
+    jest udany, a komunikat mówi, że porównania z bazą źródłową nie było.
+
+    MUTACJA-DOWOD: usunięcie `except sqlite3.DatabaseError` wokół porównania — test czerwienieje wyjątkiem z
+    `probne_odtworzenie`.
+    """
+    zrzut = backup.zrob_snapshot(cfg, baza_z_ksiega)
+    prawdziwe = backup._policz_wiersze
+    wywolania: list[int] = []
+
+    def _druga_baza_uszkodzona(conn):
+        wywolania.append(1)
+        if len(wywolania) == 2:
+            raise sqlite3.DatabaseError("database disk image is malformed")
+        return prawdziwe(conn)
+
+    monkeypatch.setattr(backup, "_policz_wiersze", _druga_baza_uszkodzona)
+
+    wynik = backup.probne_odtworzenie(
+        cfg, zrzut, tmp_path / "probne", sciezka_bazy=baza_z_ksiega
+    )
+
+    assert wynik.udane is True
+    assert wynik.zrodlo_nieczytelne != ""
+    assert "malformed" in wynik.zrodlo_nieczytelne
+    assert "porównania" in wynik.komunikat
+    assert "bazy źródłowej nie dało się odczytać" in wynik.komunikat
