@@ -99,13 +99,19 @@ _RODZAJE_PODATKU_JDG = (
     "odsetki_zaliczek_pit",
 )
 _RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4", "zaliczka_pit8ar")
+# Spółka cywilna nie jest podatnikiem CIT (art. 1 ustawy o CIT).
+_RODZAJE_PODATKU_SP_CYWILNA = ("vat", "zaliczka_pit4", "zaliczka_pit8ar")
 _RODZAJE_ZUS_SPOLKA = ("skladki_zus_platnika",)
 
 
 def rodzaje_podatku_dla_formy(forma_prawna: str) -> tuple[str, ...]:
     """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4 i PIT-8AR 
-    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4 oraz PIT-8AR. Rodzaj spoza listy odmawia zatwierdzenia."""
-    return _RODZAJE_PODATKU_JDG if forma_prawna == "jdg" else _RODZAJE_PODATKU_SPOLKA
+    oraz dopłatę z zeznania; spółka z o.o. CIT, VAT i jako płatnik PIT-4 oraz PIT-8AR, spółka cywilna bez CIT. Rodzaj spoza listy odmawia zatwierdzenia."""
+    if forma_prawna == "jdg":
+        return _RODZAJE_PODATKU_JDG
+    if forma_prawna == "sp_cywilna":
+        return _RODZAJE_PODATKU_SP_CYWILNA
+    return _RODZAJE_PODATKU_SPOLKA
 
 
 def rodzaje_zus_dla_formy(forma_prawna: str) -> tuple[str, ...]:

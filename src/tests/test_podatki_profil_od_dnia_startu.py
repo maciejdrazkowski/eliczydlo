@@ -93,6 +93,7 @@ def test_wydruk_zaliczki_za_start_bez_odmowy(conn: sqlite3.Connection):
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-07",
+        dzisiaj=date(2026, 7, 28),
         nip_firmy="1122003017",
         od_dzialalnosci=START,
     )
