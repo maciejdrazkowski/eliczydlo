@@ -2026,7 +2026,9 @@ def test_wycofanie_importu_nieczynnego_mowi_o_vat_9m_bez_wiersza_i_jpk(cfg, conn
 def test_teka_nie_liczy_wycofanego_importu_w_brakach_rejestru(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _import_niemiec(cfg, conn, numer_faktury="DE-TEK-1", kwota_netto="1000.00")
-    assert any("import usług" in b for b in uslugi_teka._braki_rejestru(conn, "2026-09"))
+    # Import usług jest w CSV rejestru (sprzedaż K_27–K_30), więc teka nie wymienia go jako braku, ani przed
+    # wycofaniem, ani po nim. Wycofanie nie może też zostawić wpisu, więc asercja po wycofaniu pozostaje.
+    assert not any("import usług" in b for b in uslugi_teka._braki_rejestru(conn, "2026-09"))
 
     _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
 
