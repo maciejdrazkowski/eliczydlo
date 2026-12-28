@@ -1528,8 +1528,30 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),
             ]
         zastepowana = _numer_zastepowanej(kon, f.zastepuje_fakture_id)
+        # Wiersze potwierdzenia składa trasa, a nie szablon: szablon nie liczy ani nie łączy list.
+        # Brak klucza w widoku daje pusty tekst, tak jak `s.klucz` w Jinja.
+        wiersze = [("Kontrahent", f"{f.pola['nabywca_nazwa'].strip()} (NIP {f.nabywca_nip})")]
+        if zastepowana:
+            wiersze.append(("Zastępuje odrzuconą fakturę", zastepowana))
+        wiersze += [
+            ("Status VAT sprzedawcy", widok.get("status_vat", "")),
+            ("Waluta faktury", widok.get("waluta", "")),
+            ("Kurs VAT", widok.get("kurs", "")),
+            ("Data wystawienia", widok.get("data_wystawienia", "")),
+            ("Data sprzedaży", widok.get("data_sprzedazy", "")),
+            ("Kwota netto", widok.get("netto", "")),
+            ("VAT", widok.get("vat", "")),
+            ("Podatek państwa konsumenta (w kwocie brutto)", widok.get("vat_panstwa") or "brak"),
+            ("Kwota brutto", widok.get("brutto", "")),
+            ("P_18A", widok.get("p18a", "")),
+            ("TP (podmiot powiązany)", widok.get("tp", "")),
+            ("GTU", widok.get("gtu", "")),
+            ("Tryb wysyłki", widok.get("tryb", "")),
+            ("Środowisko", srodowisko.upper()),
+        ]
         kontekst = {
             "s": widok,
+            "wiersze": wiersze,
             "nabywca": f"{f.pola['nabywca_nazwa'].strip()} (NIP {f.nabywca_nip})",
             "zastepuje": zastepowana,
             "srodowisko": srodowisko.upper(),
