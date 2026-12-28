@@ -31,7 +31,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import kwota_slownie
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
@@ -356,6 +356,7 @@ def wystaw_fakture(
     rok = data_wystawienia.year
     wymagaj_przed_zakonczeniem(cfg, conn, data_wystawienia)
     _wymagaj_miesiaca_kpir(conn, data_wystawienia, "wystawienia", wyjscie=_WYJSCIE_ZAMKNIETY_MIESIAC)
+    eksport: list[Path] = []
     with operacja(conn, kontekst), transakcja(conn):
         kolejny = int(
             conn.execute(
@@ -404,7 +405,7 @@ def wystaw_fakture(
             netto=zwrot.netto,
             zwrot=zwrot.kwota,
         )
-        eksport = eksportuj_po_zmianie(cfg, conn, rok)
+        po_zatwierdzeniu(conn, lambda: eksport.extend(eksportuj_po_zmianie(cfg, conn, rok)))
     return WynikRR(
         id=faktura_id,
         numer=numer,
@@ -607,6 +608,7 @@ def zaplac_fakture(
     if not decyzja.ma_prawo:
         # Zwrot bez odliczenia idzie w koszt miesiąca wystawienia, więc ten miesiąc musi być otwarty.
         _wymagaj_miesiaca_kpir(conn, data_wystawienia, "zwrotu", wyjscie=_WYJSCIE_ZWROT_ZAMKNIETY_MIESIAC)
+    eksport: list[Path] = []
     with operacja(conn, kontekst), transakcja(conn):
         wymagaj_przed_zakonczeniem(cfg, conn, data_zaplaty)
         if zakup_wystawienia_id is None:
@@ -698,9 +700,8 @@ def zaplac_fakture(
                 kwota_tekst=str(brutto),
                 kontekst=kontekst,
             )
-        eksport = eksportuj_po_zmianie(cfg, conn, data_zaplaty.year)
-        if zwrot_wpis_id is not None and data_wystawienia.year != data_zaplaty.year:
-            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)]
+        lata = sorted({data_zaplaty.year} | ({data_wystawienia.year} if zwrot_wpis_id is not None else set()))
+        po_zatwierdzeniu(conn, lambda: eksport.extend(eksportuj_po_zmianie(cfg, conn, *lata)))
     return WynikZaplatyRR(
         faktura_rr_id=faktura_rr_id,
         faktura_zakupu_id=fz_id,
@@ -809,6 +810,7 @@ def cofnij_zaplate(
         _wymagaj_miesiaca_kpir(
             conn, data_wystawienia, "zwrotu", wyjscie=_WYJSCIE_COFNIECIE_ZAMKNIETY_MIESIAC
         )
+    eksport: list[Path] = []
     with operacja(conn, kontekst), transakcja(conn):
         rejestr_przed = [
             {"okres": w[1], "prawo_do_odliczenia": w[2], "k_42": w[3], "k_43": w[4]}
@@ -876,9 +878,8 @@ def cofnij_zaplate(
                 "storno_kpir_wpis_id": storno_id,
             },
         )
-        eksport = eksportuj_po_zmianie(cfg, conn, data_zaplaty.year)
-        if storno_id is not None and data_wystawienia.year != data_zaplaty.year:
-            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)]
+        lata = sorted({data_zaplaty.year} | ({data_wystawienia.year} if storno_id is not None else set()))
+        po_zatwierdzeniu(conn, lambda: eksport.extend(eksportuj_po_zmianie(cfg, conn, *lata)))
     return WynikCofnieciaZaplatyRR(
         faktura_rr_id=faktura_rr_id,
         faktura_zakupu_id=int(fz_id),
@@ -1019,6 +1020,7 @@ def skoryguj_fakture(
     kwota_kpir = d_netto + (d_zwrot if zaplacona and not z_odliczeniem else Decimal("0"))
     rok_wystawienia = data_wystawienia_korekty.year
     przyczyna_czysta = przyczyna.strip() if przyczyna is not None and przyczyna.strip() else None
+    eksport: list[Path] = []
     with operacja(conn, kontekst), transakcja(conn):
         wymagaj_przed_zakonczeniem(cfg, conn, data_kpir)
         if fz_wystawienia_id is None:
@@ -1116,9 +1118,8 @@ def skoryguj_fakture(
                 "oczywista_omylka": bool(oczywista_omylka),
             },
         )
-        eksport: list[Path] = []
-        for rok in sorted({rok_wystawienia, data_kpir.year}):
-            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok)]
+        lata = sorted({rok_wystawienia, data_kpir.year})
+        po_zatwierdzeniu(conn, lambda: eksport.extend(eksportuj_po_zmianie(cfg, conn, *lata)))
     return WynikKorektyRR(
         id=korekta_id,
         numer=numer_korekty,
@@ -1254,6 +1255,7 @@ def rozlicz_korekte(
     )
     if zerowa:
         # Korekty się znoszą: zwrot i dopłata nie zmieniają ani rejestru, ani KPiR, więc wiersza nie ma.
+        eksport_roku: list[Path] = []
         with operacja(conn, kontekst), transakcja(conn):
             wymagaj_przed_zakonczeniem(cfg, conn, data_przeplywu)
             for id_korekty in grupa_ids:
@@ -1269,7 +1271,7 @@ def rozlicz_korekte(
                 dane_po={"numer": str(numer_korekty), "rodzaj": "znosza_sie", "grupa": grupa_ids,
                          "data_przeplywu": data_przeplywu.isoformat()},
             )
-            eksport_roku = eksportuj_po_zmianie(cfg, conn, data_przeplywu.year)
+            po_zatwierdzeniu(conn, lambda: eksport_roku.extend(eksportuj_po_zmianie(cfg, conn, data_przeplywu.year)))
         return WynikRozliczeniaKorektyRR(
             korekta_id=korekta_id,
             numer=str(numer_korekty),
@@ -1335,6 +1337,7 @@ def rozlicz_korekte(
         _wymagaj_miesiaca_kpir(conn, data_kpir, "zwrotu", wyjscie=_WYJSCIE_KOREKTA_ZAMKNIETY_MIESIAC)
     if zwrot_wzrasta and (not decyzja.ma_prawo or prawo_pierwotnej == 0):
         _wymagaj_miesiaca_kpir(conn, data_kpir, "dopłaty", wyjscie=_WYJSCIE_DOPLATA_ZAMKNIETY_MIESIAC)
+    eksport: list[Path] = []
     with operacja(conn, kontekst), transakcja(conn):
         wymagaj_przed_zakonczeniem(cfg, conn, data_przeplywu)
         kpir_wpis_id: int | None = None
@@ -1471,10 +1474,8 @@ def rozlicz_korekte(
                 "kpir_wpis_id": kpir_wpis_id,
             },
         )
-        eksport: list[Path] = []
-        lata = {data_przeplywu.year} | ({data_kpir.year} if kpir_wpis_id is not None else set())
-        for rok in sorted(lata):
-            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok)]
+        lata = sorted({data_przeplywu.year} | ({data_kpir.year} if kpir_wpis_id is not None else set()))
+        po_zatwierdzeniu(conn, lambda: eksport.extend(eksportuj_po_zmianie(cfg, conn, *lata)))
     return WynikRozliczeniaKorektyRR(
         korekta_id=korekta_id,
         numer=str(numer_korekty),
