@@ -195,7 +195,11 @@ def test_przejscie_na_rok_bez_szkicu_pokazuje_szkic_poprzedniego_roku_bez_wypeln
 
     assert dialog._banner_wznowienie.isVisible()
     assert numer_2026 in dialog._banner_wznowienie.text()
-    assert "Formularz nie zawiera treści tego szkicu" in dialog._banner_wznowienie.text()
+    # Szkic z innego roku nie zostaje w serii 2027: baner mówi to wprost i nie obiecuje zachowania numeru.
+    tekst = dialog._banner_wznowienie.text()
+    assert "zostaje nietknięta" in tekst
+    assert "nie zastąpi szkicu" in tekst
+    assert "Numer zostanie zachowany" not in tekst
     assert dialog._przycisk_wczytaj_szkic.isVisibleTo(dialog)
     assert dialog._data_wystawienia.date() == QDate(2027, 1, 5)
 

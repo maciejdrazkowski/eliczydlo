@@ -173,10 +173,16 @@ def test_zaleglosci_nie_ustalono_puste_gdy_nie_liczono():
 
 
 def test_dane_pulpitu_rok_sprzed_startu_nie_liczy_luk(conn):
-    """Firma założona 14.07.2026: cofnięcie na 2025 nie daje 12 luk ani zachęty do zakładania okresu wstecz."""
+    """Firma założona 14.07.2026: cofnięcie na 2025 nie daje luk ani zachęty do zakładania okresu wstecz.
+    Porównanie idzie z rokiem 2026 tego samego dnia: różnią się tylko luki i powody roku, reszta zależy od dnia."""
     cfg = _cfg()
-    wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))
+    dzisiaj = date(2026, 8, 26)
+    wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=dzisiaj)
+    biezacy = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2026, dzisiaj=dzisiaj)
     assert wynik.miesiace_bez_wpisow == ()
     assert wynik.miesiace_liczone is False
     assert "2026-07-14" in wynik.powod_nieliczenia
-    assert wynik.do_sprawdzenia == 1
+    # Wspólne składniki (blokady, terminy, zaległości) nie zależą od roku. Rok 2026 dokłada swoje luki i ewentualny
+    # powód, a rok sprzed startu dokłada tylko swój powód.
+    wspolne = biezacy.do_sprawdzenia - len(biezacy.miesiace_bez_wpisow) - (1 if biezacy.powod_nieliczenia else 0)
+    assert wynik.do_sprawdzenia == wspolne + 1
