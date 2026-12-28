@@ -270,7 +270,7 @@ def test_plik_xml_pit36_przechodzi_xsd_i_pokazuje_wydruk(klient, csrf_sesji, ust
 
 def _formularz(html: str, akcja: str) -> dict[str, str]:
     """Ukryte pola formularza o podanym `action`, tak jak przeglądarka je wysyła."""
-    poczatek = html.index(f'action="{akcja}"')
+    poczatek = html.index(f'action="{akcja}"') if f'action="{akcja}"' in html else html.index(f'action="{akcja}?')
     koniec = html.index("</form>", poczatek)
     return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html[poczatek:koniec]))
 
@@ -323,7 +323,7 @@ MALZONEK = {
 def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
     """Pola `input` z wartością w formularzu o podanym `action`, tak jak przeglądarka je wysyła: zaznaczony
     checkbox albo radio, niezaznaczonych nie."""
-    poczatek = html.index(f'action="{akcja}"')
+    poczatek = html.index(f'action="{akcja}"') if f'action="{akcja}"' in html else html.index(f'action="{akcja}?')
     koniec = html.index("</form>", poczatek)
     pola: dict[str, str] = {}
     for znacznik in re.findall(r"<input\b[^>]*>", html[poczatek:koniec]):

@@ -414,8 +414,8 @@ def test_formularze_gus_i_vies_na_stronie(klient, csrf_sesji, baza_ksiegowa):
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200, odp.text
-    assert 'action="/kontrahenci/sprawdz-gus"' in odp.text
-    assert 'action="/kontrahenci/sprawdz-vies"' in odp.text
+    assert re.search(r'action="/kontrahenci/sprawdz-gus["?]', odp.text)
+    assert re.search(r'action="/kontrahenci/sprawdz-vies["?]', odp.text)
     assert 'id="srodowisko-gus"' in odp.text and 'value="test" selected' in odp.text
 
 
@@ -609,7 +609,7 @@ def test_po_zaplacie_odpowiedz_podmienia_liste_i_formularz_cofniecia_z_wpis_id(
     assert 'id="blok-do-zaplaty" hx-swap-oob="true"' in odp.text
     assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
     wpis = _wpis_zaplaty(ustawienia)
-    assert 'action="/kontrahenci/zaplata-bez-rachunku/cofnij"' in odp.text
+    assert re.search(r'action="/kontrahenci/zaplata-bez-rachunku/cofnij["?]', odp.text)
     assert (
         f'<option value="{wpis}">FV/ZAKUP/DUZA, Dostawca Testowy, zapłata 2026-10-05 24\u202f600,00 zł</option>' in odp.text
     )
@@ -821,9 +821,9 @@ def test_strona_ma_formularze_zapisu_zaplaty_z_lista_do_zaplaty(klient, csrf_ses
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200, odp.text
-    assert 'action="/kontrahenci/zaw-nr"' in odp.text
-    assert 'action="/kontrahenci/zaplata-bez-rachunku"' in odp.text
-    assert 'action="/kontrahenci/komunikat-kosztu"' in odp.text
+    assert re.search(r'action="/kontrahenci/zaw-nr["?]', odp.text)
+    assert re.search(r'action="/kontrahenci/zaplata-bez-rachunku["?]', odp.text)
+    assert re.search(r'action="/kontrahenci/komunikat-kosztu["?]', odp.text)
     assert 'name="kwota"' in odp.text
     assert 'value="7">FV/ZAKUP/DUZA, ' in odp.text
 
@@ -837,7 +837,7 @@ def test_strona_ma_formularz_identyfikatora_zbiorczego_z_fraza(klient, csrf_sesj
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200, odp.text
-    assert 'action="/kontrahenci/identyfikator-zbiorczy"' in odp.text
+    assert re.search(r'action="/kontrahenci/identyfikator-zbiorczy["?]', odp.text)
     assert 'name="faktury" value="7"' in odp.text
     assert _fraza_identyfikatora(ustawienia) in odp.text
 

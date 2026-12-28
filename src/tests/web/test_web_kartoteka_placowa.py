@@ -1312,7 +1312,7 @@ def test_usuniecie_blednego_znacznika_ze_strony_zostawia_slad(klient, konto, csr
 def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
     """Pola formularza o tej akcji tak, jak wysłałaby je przeglądarka: pole tekstowe i ukryte z wartością,
     pole wyboru tylko gdy zaznaczone, lista z zaznaczoną opcją, a bez zaznaczenia pierwszą aktywną."""
-    poczatek = html.index(f'action="{akcja}"')
+    poczatek = html.index(f'action="{akcja}"') if f'action="{akcja}"' in html else html.index(f'action="{akcja}?')
     fragment = html[poczatek : html.index("</form>", poczatek)]
     pola: dict[str, str] = {}
     for znacznik in re.findall(r"<input\b[^>]*>", fragment):

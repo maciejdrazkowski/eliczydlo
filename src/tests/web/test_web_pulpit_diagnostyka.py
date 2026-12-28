@@ -212,7 +212,7 @@ def test_pulpit_rok_przyszly_z_wpisami_nie_pokazuje_kompletnosci(klient, csrf_se
 
 def _tag_formularza(html: str, akcja: str) -> str:
     """Otwierający znacznik `<form>` z podaną `action`, bez reszty strony."""
-    poczatek = html.index(f'action="{akcja}"')
+    poczatek = html.index(f'action="{akcja}"') if f'action="{akcja}"' in html else html.index(f'action="{akcja}?')
     return html[html.rfind("<form", 0, poczatek) : html.index(">", poczatek)]
 
 
