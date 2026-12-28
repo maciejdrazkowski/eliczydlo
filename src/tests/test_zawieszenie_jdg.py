@@ -26,12 +26,14 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import zakupy_zagraniczne
@@ -39,8 +41,11 @@ from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_faktury_wystaw import _klient_offline_bez_sesji_ksef, _zbuduj_dane, cfg, conn
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 from tests.test_skladki_spoleczne import _baza, _okres
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
+from tests.test_vat_kasowy_korekta_zakupu import _faktura as _faktura_kasowa
+from tests.test_vat_kasowy_korekta_zakupu import _xml_korekty, _zakup_kasowy
 
 OD_DZIALALNOSCI = date(2026, 7, 14)
 
@@ -995,6 +1000,59 @@ def test_import_towarow_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_5(miesiecz
     assert [(w[0], w[1], Decimal(w[2])) for w in wiersze] == [("IMP", "2026-08", Decimal("230.00"))]
     assert dotyczy("2026-08") is True
     assert dotyczy("2026-09") is False
+
+
+def _termin_zakupu_stub(monkeypatch):
+    monkeypatch.setattr(
+        faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2026, 9, 10)
+    )
+
+
+def test_korekta_zakupu_w_zawieszonym_miesiacu_zdejmuje_zwolnienie_jpk(miesieczny, monkeypatch):
+    """Zawieszenie od 1.08 do 30.09.2026 obejmuje cały sierpień. Korekta zakupu -1000,00 zł netto i -230,00 zł VAT
+    zmniejsza podatek naliczony, więc JPK za sierpień się składa (art. 99 ust. 7b pkt 5). Przed poprawką korekta
+    zakupu nie była zdarzeniem i sierpień dawał False."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _termin_zakupu_stub(monkeypatch)
+    korekta = _dodaj_fakture_zakupu(conn, nr_ksef="KOR-ZAW-1", netto="-1000.00", vat="-230.00", data="2026-08-12")
+    rv_model.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne")
+
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is True
+
+
+def test_zwykly_zakup_w_zawieszonym_miesiacu_nie_zdejmuje_zwolnienia_jpk(miesieczny, monkeypatch):
+    """Ten sam sierpień zawieszenia. Zwykły zakup 1000,00 zł netto i 230,00 zł VAT nie znosi zwolnienia: odliczenie
+    naliczonego nie jest wymienione w art. 99 ust. 7b, więc JPK za sierpień nie powstaje."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _termin_zakupu_stub(monkeypatch)
+    zakup = _dodaj_fakture_zakupu(conn, nr_ksef="ZWYKLY-ZAW-1", netto="1000.00", vat="230.00", data="2026-08-12")
+    rv_model.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="pelne")
+
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
+
+
+def test_niezaplacona_korekta_kasowa_w_zawieszonym_miesiacu_nie_zdejmuje_zwolnienia_jpk(miesieczny, monkeypatch, tmp_path):
+    """Zakup kasowy 1000,00 zł netto i 230,00 zł VAT z 12.08.2026 bez zapłaty oraz jego korekta -100,00 zł netto
+    i -23,00 zł VAT z 20.08.2026, też bez zapłaty. Na metodzie kasowej korekta zmniejsza odliczenie tylko o zapłacone
+    kwoty, więc za sierpień wychodzi 0,00 zł: nic nie wchodzi do JPK i zawieszenie zostaje."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _termin_zakupu_stub(monkeypatch)
+    pierwotna = _faktura_kasowa(
+        conn, nr="ZAW-KAS-1-FV", data="2026-08-12", netto="1000.00", vat="230.00",
+        data_nadania="2026-08-12T10:00:05+00:00",
+    )
+    _zakup_kasowy(conn, pierwotna)
+    korekta = _faktura_kasowa(
+        conn, nr="ZAW-KAS-1", data="2026-08-20", netto="-100.00", vat="-23.00",
+        data_nadania="2026-08-20T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "ZAW-KAS-1.xml", "KSEF-ZAW-KAS-1-FV"),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
 
 
 def test_pracownica_na_urlopie_wychowawczym_nie_blokuje_zawieszenia(miesieczny, monkeypatch):
