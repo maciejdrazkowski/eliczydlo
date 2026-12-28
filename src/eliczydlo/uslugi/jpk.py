@@ -943,6 +943,31 @@ def skrot_wygenerowanego(conn: sqlite3.Connection, okres: str, *, rodzaj: str) -
         raise _odmowa_braku_pliku(rodzaj, okres, wiersz["sciezka_xml"]) from blad
 
 
+def _cel_zlozenia(xml_bytes: bytes) -> int:
+    """Cel złożenia z nagłówka pliku (P_7): 1 to złożenie pierwotne, 2 to korekta."""
+    dopasowanie = re.search(rb"<(?:[A-Za-z_][\w.-]*:)?CelZlozenia\b[^>]*>\s*(\d+)\s*<", xml_bytes)
+    if dopasowanie is None:
+        raise VatJpkError(
+            "Plik JPK nie ma pola CelZlozenia, więc nie wiadomo, czy to korekta.", kod="jpk.cel_zlozenia_brak"
+        )
+    return int(dopasowanie.group(1))
+
+
+def _wymagaj_korekty_nie_zawieszonej(
+    conn: sqlite3.Connection, xml_bytes: bytes, *, deklaracja: str, okres_od: str, okres_do: str
+) -> None:
+    """Korekta nie idzie do urzędu, gdy kontrola albo inne postepowanie zawiesza prawo do korekty na dziś
+    (art. 81b § 1 Ordynacji). Odmowa stoi przed wierszem próby, więc nie zostaje ślad wysyłki."""
+    podatki_postepowania.sprawdz_korekty(
+        conn,
+        deklaracja=deklaracja,
+        okres_od=okres_od,
+        okres_do=okres_do,
+        cel_zlozenia=_cel_zlozenia(xml_bytes),
+        na_dzien=zegar.teraz().date(),
+    )
+
+
 def _wymagaj_nowego_pliku(
     conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
 ) -> None:
@@ -1250,6 +1275,7 @@ def wyslij_v7m_i_zapisz(
                 xml_bytes=xml_bytes,
             )
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            _wymagaj_korekty_nie_zawieszonej(conn, xml_bytes, deklaracja="JPK_V7M", okres_od=okres, okres_do=okres)
             _wymagaj_nowego_pliku(
                 conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=skrot, rodzaj="JPK_V7M"
             )
@@ -1443,6 +1469,8 @@ def wyslij_v7k_i_zapisz(
                 xml_bytes=xml_bytes,
             )
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            kw_od, kw_do = podatki_postepowania.okres_kwartalu(okres)
+            _wymagaj_korekty_nie_zawieszonej(conn, xml_bytes, deklaracja="JPK_V7K", okres_od=kw_od, okres_do=kw_do)
             _wymagaj_nowego_pliku(
                 conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=skrot, rodzaj="JPK_V7K"
             )
