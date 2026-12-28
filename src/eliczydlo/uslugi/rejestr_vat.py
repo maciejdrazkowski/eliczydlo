@@ -1097,18 +1097,22 @@ def wycofaj_dostawe_art17(
             uwaga = _uwaga_korekt(conn, okres_vat, jpk=True, vat_ue=False)
         # Wycofany wiersz znika z eksportu zakupu (`anulowany_powod IS NULL`), więc plik za rok dostawy i za rok
         # storna trzeba zapisać od nowa, zanim wołający dostanie komunikat.
-        for rok in sorted({int(obowiazek[:4]), dzien.year, *(d.year for d in daty_storn)}):
-            eksportuj_po_zmianie(cfg, conn, rok)
-        # Rozpięta pozycja wyciągu ma wyzerowane `faktura_zakupu_id` i `pewnosc_dopasowania`, a obie kolumny są w
-        # `wyciagi-{rok}.csv`. Każda mutacja `wyciag_pozycja` kończy się regeneracją tego pliku.
-        if pozycje:
-            uslugi_bank.eksportuj_wyciagi(cfg, conn)
+        zdanie_eksportu = ""
+        try:
+            for rok in sorted({int(obowiazek[:4]), dzien.year, *(d.year for d in daty_storn)}):
+                eksportuj_po_zmianie(cfg, conn, rok)
+            # Rozpięta pozycja wyciągu ma wyzerowane `faktura_zakupu_id` i `pewnosc_dopasowania`, a obie kolumny są w
+            # `wyciagi-{rok}.csv`. Każda mutacja `wyciag_pozycja` kończy się regeneracją tego pliku.
+            if pozycje:
+                uslugi_bank.eksportuj_wyciagi(cfg, conn)
+        except Exception as blad:  # noqa: BLE001 — wycofanie jest zatwierdzone, błąd pliku idzie do komunikatu
+            zdanie_eksportu = f" Pliki eksportu nie powstały ({blad}): wygeneruj je ponownie."
     zaplaty = _opis_rozpietych_zaplat(pozycje, gotowka)
     if daty_storn:
         zaplaty += f" Różnica kursowa z zapłaty stornowana w KPiR: {len(daty_storn)} wpis(y)."
     return _dopisz_uwage(
         f"Wycofano dostawę z faktury {numer}: wiersze rejestru VAT za {okres_vat} oznaczone, "
-        f"storno kosztu w KPiR w {okres_storna}.{zaplaty}",
+        f"storno kosztu w KPiR w {okres_storna}.{zaplaty}{zdanie_eksportu}",
         uwaga,
     )
 
