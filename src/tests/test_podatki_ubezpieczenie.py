@@ -1644,7 +1644,7 @@ def test_usun_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path
 def test_popraw_podstawe_etatu_przesuwa_miesiac_bez_kolizji_z_samym_soba(tmp_path, conn):
     """Okno od 2026-02 do 2026-12. Poprawa początku na 2026-01 (o jeden miesiąc wcześniej) przechodzi, bo
     poprawiane okno nie liczy się jako kolizja. Poprzednie okno na 2025-01..2025-12 nie nachodzi.
-    Ręcznie: zakres 2026-01..2026-12 nie wspólnie z 2025-01..2025-12, więc bez kolizji."""
+    Rachunek: 2026-01..2026-12 i 2025-01..2025-12 nie mają wspólnego miesiąca, więc nie ma kolizji."""
     uid = _osoba(conn)
     _okres(conn, uid, kod_tytulu="05 11 00", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
     ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do="2025-12", kwota=Decimal("4000.00"))

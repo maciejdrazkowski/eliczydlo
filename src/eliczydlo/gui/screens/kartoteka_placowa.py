@@ -1163,6 +1163,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._werdykt_podstaw.setWordWrap(True)
         self._osoba_podstaw: int | None = None
         self._podstawy: tuple[PodstawaEtatu, ...] = ()
+        self._zajety = False
 
         # Znaczniki z numerem: numer jest tym, którym zamyka się albo usuwa wpis, więc tabela pokazuje go w pierwszej
         # kolumnie i po każdym zapisie czyta listę od nowa.
@@ -1584,6 +1585,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zwolnienie.setEnabled(u is not None)
         self._przycisk_podstawa_etatu.setEnabled(u is not None)
         self._przycisk_zamknij_podstawe.setEnabled(u is not None)
+        self._przycisk_popraw_osobe.setEnabled(u is not None and not self._zajety)
         self._przycisk_fep.setEnabled(u is not None)
         self._przycisk_fep_zakoncz.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
@@ -1594,6 +1596,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._wczytaj_podstawy(u.ubezpieczony_id)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
         self._przycisk_dodaj_umowe.setEnabled(not zajety)
         self._przycisk_dodaj_stope.setEnabled(not zajety)
         self._przycisk_status_osoby.setEnabled(not zajety)
