@@ -2397,6 +2397,20 @@ def test_dowod_z_przyszlosci_i_drugi_dowod_to_odmowa_bez_zapisu(cfg_i_baza):
     ).fetchone() == (1,)
 
 
+def test_dowod_przed_przemieszczeniem_to_odmowa_bez_zapisu(cfg_i_baza):
+    """Literówka w roku: WDT wyjechał 12.04.2027, a dowód ma datę 10.05.2026. Dowód nie może przyjść przed wywozem,
+    więc program odmawia i nie zapisuje wiersza. Data 10.05.2026 nie jest z przyszłości (dziś 1.06.2028), więc to
+    sprawdza tylko porównanie z datą przemieszczenia."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-04-12", wartosc="10000,00")
+    with pytest.raises(NieprawidloweDaneError, match="przed datą przemieszczenia 12.04.2027"):
+        _dowod(conn, "WEW/2027/0001", "2026-05-10")
+    assert _liczba(conn, "dowod_wywozu_przemieszczenia") == 0
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'"
+    ).fetchone() == (0,)
+
+
 def test_dowod_na_wnt_i_wylaczenie_to_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wylaczenie(cfg, conn)
