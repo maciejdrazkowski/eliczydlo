@@ -1910,7 +1910,11 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
         for p in rv_nabycie.brakujace_wywozu_przemieszczen(conn, date(2027, 7, 2))
         if p.numer_przemieszczenia == "WEW/2027/0001" and p.rodzaj_pozycji == "korekta"
     ]
-    assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-03", "złóż korektę JPK za 2027-05"]
+    # Marzec to okres powstania obowiązku: korekta JPK idzie razem z VAT-UE. Maj to okres stawki krajowej, bez VAT-UE.
+    assert [p.naprawa for p in korekty] == [
+        "złóż korektę JPK za 2027-03; złóż VAT-UE za 2027-03, a jeśli była już złożona, korektę VAT-UEK za 2027-03",
+        "złóż korektę JPK za 2027-05",
+    ]
     # Skrzynka rozróżnia obie korekty: wspólny identyfikator zlałby je w jedną pozycję.
     identyfikatory = [
         p.identyfikator

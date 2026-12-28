@@ -3428,3 +3428,70 @@ def test_usuniecie_nabycia_odmawia_gdy_v7k_za_kwartal_zlozony(cfg_i_baza):
         uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id)
     assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
+def _zloz_vat_ue_recznie(conn, okres: str, zlozono: str) -> None:
+    """VAT-UE za `okres` odnotowana ręcznie: złożenie, z którym powiązana jest informacja (jak po wysyłce programu)."""
+    cur = conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'VAT-UE', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256, zlozenie_id) "
+        "VALUES (?, 'VAT-UE', 'reczna.xml', ?, ?)",
+        (okres, "0" * 64, cur.lastrowid),
+    )
+    conn.commit()
+
+
+def _zloz_jpk_v7m_recznie(conn, okres: str, zlozono: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.commit()
+
+
+def _korekty_wdt_w_skrzynce(conn, faktura: int, dzisiaj: date) -> list:
+    return [
+        p
+        for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)
+        if p.identyfikator == f"wywoz:{faktura}:korekta"
+    ]
+
+
+def _wdt_marzec_dowod_po_terminie(conn) -> int:
+    """WDT 1000 zł z 15.03.2027 (okres 2027-03). Dowód 27.04.2027 przyszedł po terminie marca (26.04.2027), więc JPK za
+    marzec wykazuje dostawę 0 % korektą (art. 42 ust. 12a) i VAT-UE za marzec też. Dowód wpisany do dziennika 27.04."""
+    faktura = _faktura(conn, 2, data="2027-03-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 4, 27),
+        dokument="CMR 3/2027", dzisiaj=date(2027, 4, 27),
+    )
+    return faktura
+
+
+def test_korekta_wdt_zostaje_po_zlozeniu_sprzed_wpisu_dowodu(cfg_i_baza):
+    # Złożenia z 10.01.2000 są przed każdym wpisem dowodu (wpis to dziś), więc korekta w skrzynce zostaje.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_marzec_dowod_po_terminie(conn)
+    _zloz_jpk_v7m_recznie(conn, "2027-03", "2000-01-10")
+    _zloz_vat_ue_recznie(conn, "2027-03", "2000-01-10")
+
+    assert len(_korekty_wdt_w_skrzynce(conn, faktura, date(2027, 4, 28))) == 1
+
+
+def test_korekta_wdt_znika_dopiero_po_jpk_i_vat_ue_zlozonych_po_wpisie_dowodu(cfg_i_baza):
+    # Złożenia z datą 2099 są po każdym wpisie dowodu (wpis to dziś), więc liczą się jako późniejsze.
+    # Sam JPK za marzec nie wystarcza: korekta WDT za miesiąc powstania obowiązku wymaga też VAT-UE.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_marzec_dowod_po_terminie(conn)
+    dzisiaj = date(2027, 4, 28)
+    _zloz_jpk_v7m_recznie(conn, "2027-03", "2099-06-10")
+    assert len(_korekty_wdt_w_skrzynce(conn, faktura, dzisiaj)) == 1
+
+    _zloz_vat_ue_recznie(conn, "2027-03", "2099-06-10")
+
+    assert _korekty_wdt_w_skrzynce(conn, faktura, dzisiaj) == []
