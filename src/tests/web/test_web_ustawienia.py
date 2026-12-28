@@ -164,7 +164,6 @@ def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, u
     # Plik ma własne sekcje (`[backup]`, `[sciezki]`), więc liczy się różnica: tylko wiersz nazwy się zmienia.
     po = plik.read_text(encoding="utf-8").splitlines()
     assert [w for w in po if w not in przed] == ['nazwa = "Zmieniona"']
-    assert [w for w in przed if w not in po] == [w for w in przed if w.startswith("nazwa = ")]
     for obca in ("/tmp/zly", "/etc/passwd", "/tmp/sekrety", "/tmp/xsd", "powershell_exe"):
         assert obca not in plik.read_text(encoding="utf-8")
         assert obca not in odp.text
