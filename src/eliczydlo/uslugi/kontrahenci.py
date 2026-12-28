@@ -89,6 +89,16 @@ def sprawdz_i_zapisz_cache(
                 request_id=wynik.request_id,
             )
 
+        # Wykaz odpowiedział, że takiego podmiotu nie ma: to wiedza o dniu zapytania, nie brak odpowiedzi.
+        if wynik.blad is None and wynik.request_id and not wynik.znaleziony:
+            kontrahenci_cache.zapisz_status_na_dzien(
+                conn,
+                nip=nip,
+                dzien=dzien,
+                status_vat="Niezarejestrowany",
+                request_id=wynik.request_id,
+            )
+
         if wynik.znaleziony and wynik.adres:
             kontrahenci_cache.zapisz(
                 conn,
