@@ -262,6 +262,7 @@ class StanAutomatu:
             self.dni_bez_pobrania is not None
             and self.dni_bez_pobrania <= PROG_MILCZENIA_DNI
             and not self.przerwany
+            and self.zadanie_w_systemie is not False
             and self.zadanie_wlaczone is not False
         )
 
@@ -279,6 +280,7 @@ class StanAutomatu:
             and not self.wysylka_kopii_zalegla
             and self.dni_bez_backupu is not None
             and self.dni_bez_backupu <= PROG_MILCZENIA_BACKUPU_DNI
+            and self.zadanie_backupu_w_systemie is not False
             and self.zadanie_backupu_wlaczone is not False
         )
 
@@ -339,6 +341,8 @@ class StanAutomatu:
                 "Zarejestruj zadanie backupu poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
+            if self.dni_bez_backupu is not None and self.dni_bez_backupu <= PROG_MILCZENIA_BACKUPU_DNI:
+                linie.append("Kopie są, ale same się nie powtórzą.")
         elif self.zadanie_backupu_wlaczone is not False and self.ostatni_wynik_backupu not in _KODY_NIE_BLAD:
             linie.append(
                 "Zadanie backupu istnieje, ale kopia się nie robi. To NIE jest "
@@ -397,6 +401,8 @@ class StanAutomatu:
                 "Zarejestruj zadanie poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
+            if self.dni_bez_pobrania is not None and self.dni_bez_pobrania <= PROG_MILCZENIA_DNI:
+                linie.append("Pobrania są, ale same się nie powtórzą.")
         elif (
             not self.przerwany
             and self.zadanie_wlaczone is not False
