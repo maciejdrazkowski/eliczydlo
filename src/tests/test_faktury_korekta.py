@@ -872,7 +872,10 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
         ({"data_wystawienia": date(2026, 10, 9)}, "wcześniejsza"),
         ({"termin_platnosci": date(2026, 10, 18)}, "Termin płatności"),
         (
-            {"data_wystawienia": date(2026, 11, 2), "termin_platnosci": date(2026, 11, 20)},
+            {
+                "data_wystawienia": date(2026, 11, 2), "termin_platnosci": date(2026, 11, 20),
+                "przyczyna_od_wystawienia": True,
+            },
             "z innego miesiąca",
         ),
     ],
