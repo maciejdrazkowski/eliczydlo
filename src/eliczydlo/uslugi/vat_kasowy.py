@@ -65,17 +65,23 @@ def _sprawdz_brak_wplaty_na_wyciagu(
     # Pozycja już przypisana do tej faktury: FK w wierszu wyciągu albo przydział (`wyciag_pozycja_przypisanie` dla
     # sprzedaży, `..._zakup` dla zakupu). Jej kwota złożona do faktury jest już zapłatą, więc ręczna ta sama wpłata
     # liczyłaby ją drugi raz. Przydział znaczy kwotę w groszach, więc porównujemy ją z kwotą zapłaty w groszach."""
+    # `zatwierdz_dopasowanie` ustawia pojedynczą fakturę w `wyciag_pozycja.faktura_*_id`, a rozdział wpłaty zapisuje
+    # przydziały w tabelach `wyciag_pozycja_przypisanie*`. Sprawdzamy oba miejsca.
     if sprzedaz:
         przypisane = conn.execute(
+            "SELECT id, kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? AND data_waluty = ? "
+            "UNION "
             "SELECT w.id, w.kwota FROM wyciag_pozycja w JOIN wyciag_pozycja_przypisanie p ON p.pozycja_id = w.id "
-            "WHERE p.faktura_sprzedazy_id = ? AND w.data_waluty = ? ",
-            (faktura_id, data_zaplaty.isoformat()),
+            "WHERE p.faktura_sprzedazy_id = ? AND w.data_waluty = ?",
+            (faktura_id, data_zaplaty.isoformat(), faktura_id, data_zaplaty.isoformat()),
         ).fetchall()
     else:
         przypisane = conn.execute(
+            "SELECT id, kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ? AND data_waluty = ? "
+            "UNION "
             "SELECT w.id, w.kwota FROM wyciag_pozycja w JOIN wyciag_pozycja_przypisanie_zakup p ON p.pozycja_id = w.id "
-            "WHERE p.faktura_zakupu_id = ? AND w.data_waluty = ? ",
-            (faktura_id, data_zaplaty.isoformat()),
+            "WHERE p.faktura_zakupu_id = ? AND w.data_waluty = ?",
+            (faktura_id, data_zaplaty.isoformat(), faktura_id, data_zaplaty.isoformat()),
         ).fetchall()
     for pozycja_id, kwota_wyciagu in przypisane:
         if abs(Decimal(kwota_wyciagu)) == kwota:
