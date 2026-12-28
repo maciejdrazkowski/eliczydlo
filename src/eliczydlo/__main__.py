@@ -9607,6 +9607,7 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.core import backup
+    from eliczydlo.core import config as core_config
     from eliczydlo.uslugi import backup as uslugi_backup
 
     zrzut = None
