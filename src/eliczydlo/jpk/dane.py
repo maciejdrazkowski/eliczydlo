@@ -654,6 +654,12 @@ def _miesiac_przed(okres: str) -> str:
 _WZOR_OKRESU = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
+def _sprawdz_okres_wpisu(okres: str) -> None:
+    """Okres wpisu nadwyżki to RRRR-MM. Zly okres odmawia, zanim cokolwiek się policzy."""
+    if _WZOR_OKRESU.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(f"Okres {okres!r} musi mieć postać RRRR-MM.", kod="jpk.nadwyzka_zly_okres")
+
+
 def nadwyzka_otwarcia(conn: sqlite3.Connection, okres: str) -> Decimal | None:
     """Kwota P_39 wpisana przez człowieka za `okres` (`zapisz_nadwyzke_otwarcia`), albo None."""
     wiersz = conn.execute("SELECT kwota FROM jpk_nadwyzka_otwarcia WHERE okres = ?", (okres,)).fetchone()
@@ -663,10 +669,7 @@ def nadwyzka_otwarcia(conn: sqlite3.Connection, okres: str) -> Decimal | None:
 def zapisz_nadwyzke_otwarcia(conn: sqlite3.Connection, okres: str, kwota: Decimal) -> None:
     """Zapisuje P_39 za `okres` (miesiąc pliku JPK) z deklaracji złożonej poza programem; zero też jest kwotą.
     Nadpisuje wcześniejszy wpis. Kwota ujemna i zły okres to odmowa przed zapisem."""
-    if _WZOR_OKRESU.fullmatch(okres) is None:
-        raise NieprawidloweDaneError(
-            f"Okres {okres!r} musi mieć postać RRRR-MM.", kod="jpk.nadwyzka_zly_okres"
-        )
+    _sprawdz_okres_wpisu(okres)
     if kwota < _ZERO:
         raise NieprawidloweDaneError(
             f"Nadwyżka z poprzedniej deklaracji nie może być ujemna, jest {kwota} zł.",
@@ -1653,6 +1656,7 @@ def _ostatni_miesiac_poprzedniego_kwartalu(okres: str) -> str:
 def okres_poprzedni_deklaracji(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> str:
     """Okres, którego deklaracja niesie P_39 za `okres`: ostatni miesiąc poprzedniego kwartału przy metodzie
     kwartalnej (JPK_V7K), miesiąc przed `okres` przy miesięcznej (JPK_V7M). Ta sama reguła co w `zbierz` i `zbierz_kwartal`."""
+    _sprawdz_okres_wpisu(okres)
     if podatki_profil.jpk_kwartalny(conn, okres, od_dzialalnosci) is True:
         return _ostatni_miesiac_poprzedniego_kwartalu(okres)
     return _miesiac_przed(okres)
@@ -1825,19 +1829,26 @@ def nadplata_korekty(
     ).fetchone()
     if wyslany is None or wyslany[0] is None:
         return None
-    if _zlozenie_spoza_programu_po(conn, okres, kwartalny=kwartalny, rozpoczeto_ts=wyslany[1]):
+    if _zlozenie_spoza_programu_po(conn, okres, kwartalny=kwartalny, rozpoczeto_ts=wyslany[1], od_dnia=False):
         return None
     return max(_dec(wyslany[0]) - p_51_korekty, _ZERO)
 
 
-def _zlozenie_spoza_programu_po(conn: sqlite3.Connection, okres: str, *, kwartalny: bool, rozpoczeto_ts: str) -> bool:
+def _zlozenie_spoza_programu_po(
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, rozpoczeto_ts: str, od_dnia: bool
+) -> bool:
     """Czy za `okres` złożono poza programem złożenie przyjęte, późniejsze niż wysyłka `rozpoczeto_ts`. Taka korekta
-    przejmuje P_51 i P_62 przyjętego pliku, więc jego kwota nie wchodzi ani do P_39, ani do nadpłaty."""
+    przejmuje P_51 i P_62 przyjętego pliku, więc jego kwota nie wchodzi do P_39.
+
+    `od_dnia=True` porównuje same daty: złożenie tego samego dnia co wysyłka liczy się jako późniejsze. `od_dnia=False`
+    zostaje przy dawnym porównaniu znaczników czasu (`nadplata_korekty`). Tam zmiana zamieniłaby nadpłatę na nieznaną
+    (`None`) i wymusiła uzasadnienie, więc to osobna decyzja prowadzącego."""
     warunek = WARUNEK_JPK_V7K if kwartalny else WARUNEK_JPK
+    porownanie = "substr(zlozono, 1, 10) >= substr(?, 1, 10)" if od_dnia else "zlozono > ?"
     return (
         conn.execute(
             f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND zrodlo_wiersza <> 'jpk' "
-            "AND okres = ? AND status = 'przyjete' AND zlozono > ? LIMIT 1",
+            f"AND okres = ? AND status = 'przyjete' AND {porownanie} LIMIT 1",
             (okres, rozpoczeto_ts),
         ).fetchone()
         is not None
@@ -1865,6 +1876,10 @@ class PolaPrzyjetegoPliku:
         return self.pola is not None and not self.pozniejsze_zlozenie
 
 
+# Pola deklaracji, które są tekstem (uzasadnienie korekty, rodzaj zobowiązania), a nie kwotą. Pomijane przy odczycie.
+POLA_TEKSTOWE_DEKLARACJI = frozenset({"P_61", "P_ORDZU"})
+
+
 def pola_przyjetego_pliku(
     conn: sqlite3.Connection, okres: str, tabela: str, *, cfg: Konfiguracja | None = None
 ) -> PolaPrzyjetegoPliku | None:
@@ -1881,7 +1896,7 @@ def pola_przyjetego_pliku(
     wiersz = wiersze[0]
     kwartalny = tabela == "proba_wysylki_jpk_v7k"
     pozniejsze = _zlozenie_spoza_programu_po(
-        conn, okres, kwartalny=kwartalny, rozpoczeto_ts=wiersz["rozpoczeto_ts"]
+        conn, okres, kwartalny=kwartalny, rozpoczeto_ts=wiersz["rozpoczeto_ts"], od_dnia=True
     )
     zapisana = wiersz["sciezka_xml_wysylki"]
     if not zapisana:
@@ -1939,6 +1954,7 @@ def pola_przyjetego_pliku(
         pola = {
             etree.QName(element).localname: Decimal(element.text or "0")
             for element in deklaracje[0].xpath(".//*[starts-with(local-name(), 'P_')]")
+            if etree.QName(element).localname not in POLA_TEKSTOWE_DEKLARACJI
         }
     except InvalidOperation:
         return nieczytelny
