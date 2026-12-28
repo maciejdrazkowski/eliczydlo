@@ -130,7 +130,7 @@ def test_zawieszenie_spolki_cywilnej_mowi_o_wspolnikach_i_dziala_w_okresie(spolk
     )
 
     assert uslugi_zawieszenie.zdanie_o_wspolnikach(cfg) is not None
-    assert "wszystkich wspólników" in uslugi_zawieszenie.zdanie_o_wspolnikach(cfg)
+    assert "każdy wspólnik" in uslugi_zawieszenie.zdanie_o_wspolnikach(cfg)
     assert podatki_profil.czy_zawieszona(conn, date(2027, 2, 15)) is True
     assert podatki_profil.czy_zawieszona(conn, date(2027, 4, 1)) is False
 
