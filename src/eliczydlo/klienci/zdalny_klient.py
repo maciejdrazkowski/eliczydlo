@@ -218,9 +218,6 @@ class KlientZdalny:
             "ServerAliveInterval=15",
             "-o",
             "ServerAliveCountMax=3",
-            # Kopia bazy idzie łączem po każdym zapisie, więc kompresja zmniejsza ten ruch; SHA-256 liczy się po rozpakowaniu.
-            "-o",
-            "Compression=yes",
             "-o",
             "ClearAllForwardings=yes",
             # Połączenie ma być bezpośrednie: przy masterze z ~/.ssh/config klient
