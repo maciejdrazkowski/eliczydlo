@@ -479,6 +479,7 @@ def test_przycisk_call_off_pyta_z_lista_nie_zapisuje_a_tak_zapisuje(
         dane_surowe={
             **cfg.dane_surowe,
             "firma": {**cfg.dane_surowe["firma"], "forma_prawna": "jdg"},
+            "sciezki": {**cfg.dane_surowe["sciezki"], "biezace": "biezace"},
             "podatnik": {**cfg.dane_surowe["podatnik"], "data_urodzenia": date(1990, 1, 1)},
         },
     )
