@@ -4711,6 +4711,55 @@ def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, 
     assert _zlozenia_dra(cfg) == [(_OKRES_WAKACJI, None)]
 
 
+@pytest.mark.parametrize(
+    ("blad", "kod_odmowy"),
+    [
+        # Brak okresu ubezpieczenia (np. brak właściciela w kartotece) to brak danych: wpis odnotowuje gotową DRA.
+        (
+            PodatkiError(
+                "Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela.",
+                kod="podatki.brak_okresu_ubezpieczenia",
+            ),
+            None,
+        ),
+        # Błąd bez kodu nie jest odmową z powodem, której program mógłby kogoś poprawnie pouczyć, więc też przechodzi.
+        (PodatkiError("Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela."), None),
+        # Odmowa z kodem zostaje odmową: płatnik z osobami nie składa DRA ręcznym wpisem.
+        (
+            NieprawidloweDaneError("Za okres jest okres wspólnika, DRA idzie drogą płatnika.", kod="zus.dra_rca_wspolnik"),
+            "zus.dra_rca_wspolnik",
+        ),
+    ],
+)
+def test_reczny_wpis_rozroznia_brak_danych_od_odmowy_z_powodem(tmp_path, monkeypatch, kontekst, blad, kod_odmowy):
+    """Ten sam ręczny wpis DRA za grudzień 2026, a błąd z `tryb_skladek_w_miesiacu` zmieniany tylko w jednym miejscu.
+    Brak danych o składkach nie blokuje odnotowania DRA, która już jest złożona. Odmowa z kodem zostaje odmową z tym
+    kodem. Na kodzie, w którym każdy błąd spoza listy jest zgłaszany dalej, pierwsze dwa przypadki kończą się wyjątkiem
+    `PodatkiError` z `odnotuj_zlozenie`, a trzeci przechodzi jako odmowa `zus.dra_rca_wspolnik`."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+
+    def _tryb_z_bledem(*_argumenty, **_opcje):
+        raise blad
+
+    monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", _tryb_z_bledem)
+    try:
+        if kod_odmowy is None:
+            polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst, **_reczny_wpis_zus_dra())
+            assert conn.execute(
+                "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'"
+            ).fetchone()[0] == 1
+        else:
+            with pytest.raises(NieprawidloweDaneError) as odmowa:
+                polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst, **_reczny_wpis_zus_dra())
+            assert odmowa.value.kod == kod_odmowy
+            assert conn.execute(
+                "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'"
+            ).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_usuniecie_wakacji_po_komplecie_platnika_chowa_jego_plik(tmp_path):
     """Usunięcie ulgi po komplecie: niezłożony plik płatnika za ten miesiąc dostaje `.nieaktualny` po zapisie
     DRA właściciela. Stary komplet nie może zostać pod swoją nazwą i wyglądać jak bieżący."""
