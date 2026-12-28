@@ -71,6 +71,29 @@ def _dodaj_vat(conn, kontekst: Kontekst, *, doreczono: str | None = None) -> int
     )
 
 
+def test_ta_sama_decyzja_wpisana_drugi_raz_jest_odmowa(conn, kontekst):
+    """Ta sama decyzja (VAT, okres 2027-01, data decyzji 2027-02-10, kwota 4000) wpisana drugi raz daje odmowę
+    `decyzja.duplikat` i w tabeli zostaje jeden wiersz. Bez kontroli drugi INSERT przechodzi: `pytest.raises`
+    nie dostaje wyjątku, a w tabeli są dwa wiersze (stary kod pada na asercji o `pytest.raises`)."""
+    wpis = {
+        "zobowiazanie": "vat",
+        "okres": "2027-01",
+        "rodzaj": "podatek",
+        "data_decyzji": "2027-02-10",
+        "doreczono": None,
+        "kwota": "4000",
+        "raty": [("2027-02-25", "2000"), ("2027-03-25", "2000")],
+    }
+    pierwsza = decyzje_organu.dodaj(_CFG, conn, kontekst=kontekst, **wpis)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        decyzje_organu.dodaj(_CFG, conn, kontekst=kontekst, **wpis)
+
+    assert blad.value.kod == "decyzja.duplikat"
+    assert f"nr {pierwsza}" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM decyzja_organu").fetchone()[0] == 1
+
+
 def test_raty_z_dokumentu_musza_dac_kwote_decyzji(conn, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="Raty dają"):
         decyzje_organu.dodaj(
