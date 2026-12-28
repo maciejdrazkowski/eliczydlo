@@ -160,8 +160,10 @@ def test_rok_bez_modulu_stawek_pokazuje_zdanie_z_nazwanym_rokiem(qtbot, watek_go
     wybrany, bo żaden moduł stawek dziś tak daleko nie sięga."""
     cfg, watek = watek_gotowy
     ekran = EkranUstawienia(cfg, watek, _stan(entity_id="STAWKI-BRAK"))
-    ekran.ustaw_okres("2099-01")
     qtbot.addWidget(ekran)
+    # Okno wpisuje miesiąc i zleca odczyt przez odswiez na widocznym ekranie.
+    ekran.ustaw_okres("2099-01")
+    ekran.odswiez()
 
     tekst = ekran._status_stawek.text()
     assert "BRAK modułu stawek dla 2099" in tekst
