@@ -2558,6 +2558,24 @@ def test_zalegla_wysylka_call_off_blokuje_zamkniecie_miesiaca_za_termin_wdt(cfg_
     assert "rejestr-vat call-off rozlicz --id" in zalegle[0].rozwiazanie
 
 
+def test_wysylka_po_terminie_bez_przejecia_podaje_przejecie_jako_pierwsza_droge(cfg_i_baza):
+    """Wysyłka z 10.01.2027, termin 10.01.2028, bez przejęcia. Odmowa JPK za luty 2028 i pozycja skrzynki
+    (1.02.2028) mają podać przejęcie z datą w terminie jako pierwszą drogę. Treść "Nabywca nie przejął" to
+    błąd: nie wiadomo, czy nabywca przejął towar, tylko czy wpisano przejęcie."""
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="call-off przejecie"):
+        rv_przemieszczenia.sprawdz_zaleglosci(conn, "2028-02")
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2028, 2, 1))
+    pozycje = [p for p in wynik.pozycje if p.identyfikator.startswith("call-off-po-terminie:")]
+    assert len(pozycje) == 1
+    assert "Nie ma wpisanego przejęcia" in pozycje[0].zdanie
+    assert "Nabywca nie przejął" not in pozycje[0].zdanie
+    assert pozycje[0].naprawa.startswith("Nabywca przejął towar: `rejestr-vat call-off przejecie`")
+
+
 def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika(cfg_i_baza):
     # WDT z rozliczenia 11.01.2028 ma obowiązek 15.02.2028, więc wchodzi w luty 2028. Luty jest zamknięty w KPiR: program
     # rozlicza bez odmowy, bez złożonego JPK nie ma uwagi, a zaległość za luty znika.
