@@ -348,3 +348,50 @@ def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
         watek.zatrzymaj()
         watek.wait()
 
+
+
+@pytest.mark.parametrize(
+    ("forma", "oczekiwany_opis"),
+    [
+        ("jdg", "Zmiana danych w CEIDG i NIP-8 z dnia 2027-03-03."),
+        ("sp_cywilna", "Zmiana danych w NIP-2 z dnia 2027-03-03."),
+    ],
+)
+def test_zadanie_zmiany_danych_w_oknie_nazywa_dokument_formy(
+    qtbot, tmp_path, pomost_zadan, _rejestr_podmiotow_pod_tmp, monkeypatch, forma, oczekiwany_opis
+):
+    """Zadanie zmiany danych w oknie nazywa dokument tej formy: JDG CEIDG i NIP-8, spółka cywilna NIP-2.
+    Przed poprawką opis był stały i mówił o CEIDG dla każdej formy."""
+    from datetime import date
+
+    from eliczydlo.core import config as core_config
+    from eliczydlo.gui.kontekst_powloki import KontekstPowloki
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / f"zadanie-{forma}",
+        kontekst=kontekst_testowy(f"zadanie zmiany danych: zalozenie {forma}"),
+        nip=NIP_TESTOWY,
+        nazwa=f"Zadanie {forma}",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna=forma,
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, wynik.sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+        qtbot.addWidget(ekran)
+        wyslane: list[object] = []
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k.get("opis")))
+        ekran._pole_dzien_zmiany.setText("2027-03-03")
+        ekran._przycisk_zmiana.click()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert wyslane == [oczekiwany_opis]

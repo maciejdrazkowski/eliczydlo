@@ -176,3 +176,14 @@ def test_zmiana_danych_termin_w_komunikacie_z_rejestru(repo, capsys, monkeypatch
     assert kod == 0
     assert "Termin 17.03.2027 jest w skrzynce pracy i na pulpicie." in capsys.readouterr().out
 
+
+
+def test_pomoc_zmiany_danych_wymienia_spolke_cywilna_i_nip2(repo, capsys):
+    """Pomoc polecenia mówi o JDG i spółce cywilnej oraz o zgłoszeniu NIP-2 dla spółki. Przed poprawką mówiła tylko o JDG i CEIDG."""
+    with pytest.raises(SystemExit) as koniec:
+        main(["--config", str(repo / "config.toml"), "podmiot", "zmiana-danych", "--help"])
+
+    assert koniec.value.code == 0
+    pomoc = " ".join(capsys.readouterr().out.split())
+    assert "spółki cywilnej" in pomoc
+    assert "NIP-2" in pomoc
