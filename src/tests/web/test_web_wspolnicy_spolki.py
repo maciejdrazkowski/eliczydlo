@@ -264,6 +264,8 @@ def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_s
     assert "HX-Refresh" not in odp.headers
     assert "Policzono zaliczki wspólników za 2027-01: 2." in odp.text
     assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in odp.text
+    # Jeden miesiąc w adresie: odsyłacz niesie miesiąc zapisu, nie miesiąc nagłówka.
+    assert "okres=" not in re.search(r'href="/wspolnicy-spolki\?miesiac=2027-01"', odp.text).group(0)
     assert 'name="token_operacji"' not in odp.text
 
     cofniete = klient.post(
@@ -274,6 +276,7 @@ def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_s
     assert "HX-Refresh" not in cofniete.headers
     assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
     assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in cofniete.text
+    assert "okres=" not in re.search(r'href="/wspolnicy-spolki\?miesiac=2027-01"', cofniete.text).group(0)
     assert 'name="token_operacji"' not in cofniete.text
 
 

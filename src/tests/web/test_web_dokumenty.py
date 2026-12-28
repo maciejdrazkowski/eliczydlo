@@ -365,7 +365,10 @@ def test_lista_encji_z_bazy_i_wybor_zapisuje_powiazanie(klient, csrf_sesji, baza
 
     strona = klient.get(f"/dokumenty?okres={OKRES}")
     assert strona.status_code == 200, strona.text
-    assert f'hx-get="/dokumenty/encje?dokument_id={dokument}&amp;encja_typ=srodek_trwaly"' in strona.text
+    assert re.search(
+        rf'hx-get="/dokumenty/encje\?dokument_id={dokument}&amp;encja_typ=srodek_trwaly(?:&amp;okres=[0-9]{{4}}-[0-9]{{2}})?"',
+        strona.text,
+    )
 
     odp = klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=srodek_trwaly")
     assert odp.status_code == 200, odp.text

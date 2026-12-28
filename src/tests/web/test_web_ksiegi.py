@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 
 import pytest
 
@@ -54,7 +55,7 @@ def test_menu_toru(klient, konto, csrf_sesji, forma_prawna):
     assert strona.status_code == 200
     for adres in STRONY:
         assert f'href="{adres}"' in strona.text
-    assert 'href="/ksiegi/dziennik" aria-current="page"' in strona.text
+    assert re.search(r'href="/ksiegi/dziennik\?okres=[0-9]{4}-[0-9]{2}" aria-current="page"', strona.text)
     assert 'href="/profile-podatkowe"' not in strona.text and 'href="/profile-ubezpieczeniowe"' not in strona.text
 
 

@@ -649,7 +649,10 @@ def _znacznik_przed(strona: str, znacznik: str) -> str:
 
 
 def _formularz_nie_jest_htmx(strona: str, akcja: str) -> None:
-    formularz = _znacznik_przed(strona, f'action="{akcja}"')
+    # Akcja może nieść `?okres=RRRR-MM` z nagłówka; dopasowanie to ścieżka i opcjonalne zapytanie, nie sam początek.
+    trafienie = re.search(rf'action="{re.escape(akcja)}(?:\?okres=[0-9]{{4}}-[0-9]{{2}})?"', strona)
+    assert trafienie is not None, akcja
+    formularz = _znacznik_przed(strona, trafienie.group(0))
     assert formularz.startswith("<form"), formularz
     assert "hx-" not in formularz, formularz
 
@@ -1049,7 +1052,7 @@ def test_linki_wyboru_skladnika_prowadza_na_ewidencje_takze_po_post(klient, kont
     )
     assert odp.status_code == 200, odp.text
     sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
-    assert f'href="/srodki-trwale?id={sid}"' in odp.text
+    assert re.search(rf'href="/srodki-trwale\?id={sid}(?:&amp;okres=[0-9]{{4}}-[0-9]{{2}})?"', odp.text)
     assert 'href="?id=' not in odp.text
 
 

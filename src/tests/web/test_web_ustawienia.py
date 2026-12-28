@@ -373,7 +373,7 @@ def test_ustawienia_pokazuja_srodowisko_z_configu_i_formularz_przelaczenia(klien
     assert f"ZMIEN NA {inne.upper()}" in strona.text
     assert 'name="nowe" value="' + inne + '"' in strona.text
     assert "O programie" in strona.text and "Wersja" in strona.text
-    assert 'href="/ustawienia" aria-current="page"' in strona.text
+    assert re.search(r'href="/ustawienia\?okres=[0-9]{4}-[0-9]{2}" aria-current="page"', strona.text)
 
 
 @pokrywa_mutacje("zmien_srodowisko_ksef")

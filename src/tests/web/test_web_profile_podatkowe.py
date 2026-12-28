@@ -209,7 +209,7 @@ def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):
     strona = klient.get("/profile-podatkowe")
     if forma_prawna == "jdg":
         assert strona.status_code == 200
-        assert 'href="/profile-podatkowe" aria-current="page"' in strona.text
+        assert re.search(r'href="/profile-podatkowe\?okres=[0-9]{4}-[0-9]{2}" aria-current="page"', strona.text)
     else:
         assert strona.status_code == 404
         assert klient.post("/profile-podatkowe/dodaj", data={"csrf": csrf_sesji, "token_operacji": TOKEN, **DANE}).status_code == 404
