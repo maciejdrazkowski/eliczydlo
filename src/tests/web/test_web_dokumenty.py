@@ -716,3 +716,20 @@ def test_oznacz_rozne_po_odmowie_poprawiony_formularz_zapisuje_na_tym_samym_toke
     assert _liczba(
         ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu WHERE rozstrzygniecie = 'nie_duplikat'"
     ) == 1
+
+
+@pokrywa_mutacje("uzupelnij_numer_dokumentu")
+def test_uzupelnij_numer_zapisuje_pusty_numer_przez_te_sama_usluge(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Strona uzupełnia pusty numer tą samą usługą co okno i CLI. Drugie wysłanie z innym numerem nie nadpisuje pierwszego.
+    Ręcznie: pusty numer dostaje „FZ/14”, a próba z „FZ/15” zostaje odrzucona, więc numer nadal „FZ/14”.
+    Na kodzie sprzed poprawki trasy nie ma, więc odpowiedź nie jest 200 i asercja na numer pada."""
+    dokument = _dokument(baza_ksiegowa, numer=None, data="2026-10-08")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}
+    pierwszy = klient.post("/dokumenty/uzupelnij-numer", data={**dane, "numer_dokumentu": "FZ/14"})
+    assert pierwszy.status_code == 200, pierwszy.text
+    drugi = klient.post(
+        "/dokumenty/uzupelnij-numer",
+        data={**dane, "token_operacji": "inny-token", "numer_dokumentu": "FZ/15"},
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert _wiersz(ustawienia, "SELECT numer_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("FZ/14",)
