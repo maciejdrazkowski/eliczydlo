@@ -29,6 +29,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import BankError, KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.bank import zdanie_o_mozliwych_duplikatach
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import (
@@ -145,6 +146,11 @@ def _adres_widoku(request: Request) -> str:
     if adres.path != EKRAN.sciezka or not adres.query:
         return EKRAN.sciezka
     return f"{EKRAN.sciezka}?{adres.query}"
+
+
+def _tekst_ostrzezen(ostrzezenia: list[str] | tuple[str, ...]) -> str:
+    """Ostrzeżenia rozstrzygnięcia dopisane do tekstu odpowiedzi (np. zapłata RR, plik eksportu, który się nie zapisał)."""
+    return "".join(f" OSTRZEŻENIE: {ostrzezenie}" for ostrzezenie in ostrzezenia)
 
 
 def _odpowiedz_akcji(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
@@ -811,7 +817,7 @@ def rozdziel(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.rozdziel_wplate(
+            wynik_rozdzialu = polecenia.rozdziel_wplate(
                 kon.cfg,
                 kon.conn,
                 pozycja,
@@ -819,7 +825,10 @@ def rozdziel(
                 kontekst=kon.kontekst(f"strona: rozdział wpłaty #{pozycja} na faktury sprzedaży"),
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
-            return {"tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."}
+            return {
+                "tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."
+                + _tekst_ostrzezen(wynik_rozdzialu.ostrzezenia)
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -846,13 +855,16 @@ def cofnij_przypisanie(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.cofnij_przypisanie(
+            wynik_cofniecia = polecenia.cofnij_przypisanie(
                 kon.cfg,
                 kon.conn,
                 pozycja,
                 kontekst=kon.kontekst(f"strona: cofnięcie przypisania pozycji wyciągu #{pozycja}"),
             )
-            return {"tekst": f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych."}
+            return {
+                "tekst": f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych."
+                + _tekst_ostrzezen(wynik_cofniecia.ostrzezenia)
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1047,6 +1059,8 @@ async def wgraj_mt940(
                 f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
                 f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
             )
+            if wynik.mozliwe_duplikaty:
+                tekst += f" UWAGA: {zdanie_o_mozliwych_duplikatach(wynik.mozliwe_duplikaty)}"
             if wynik.ostrzezenie_eksportu:
                 tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
             return {"tekst": tekst}
@@ -1092,6 +1106,8 @@ async def wgraj_csv(
                 f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
                 f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
             )
+            if wynik.mozliwe_duplikaty:
+                tekst += f" UWAGA: {zdanie_o_mozliwych_duplikatach(wynik.mozliwe_duplikaty)}"
             if wynik.ostrzezenie_eksportu:
                 tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
             return {"tekst": tekst}
@@ -1277,7 +1293,7 @@ def rozdziel_zakupu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.rozdziel_zaplate_zakupu(
+            wynik_rozdzialu = polecenia.rozdziel_zaplate_zakupu(
                 kon.cfg,
                 kon.conn,
                 pozycja,
@@ -1286,7 +1302,10 @@ def rozdziel_zakupu(
                 zaplata_mpp=zaplata_mpp,
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
-            return {"tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."}
+            return {
+                "tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."
+                + _tekst_ostrzezen(wynik_rozdzialu.ostrzezenia)
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1313,13 +1332,16 @@ def cofnij_rozdzial_zakupu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.cofnij_rozdzial_zakupu(
+            wynik_cofniecia = polecenia.cofnij_rozdzial_zakupu(
                 kon.cfg,
                 kon.conn,
                 pozycja,
                 kontekst=kon.kontekst(f"strona: cofnięcie rozdziału zakupu, pozycja wyciągu #{pozycja}"),
             )
-            return {"tekst": f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia."}
+            return {
+                "tekst": f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia."
+                + _tekst_ostrzezen(wynik_cofniecia.ostrzezenia)
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

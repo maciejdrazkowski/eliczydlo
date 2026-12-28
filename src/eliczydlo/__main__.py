@@ -531,6 +531,13 @@ def _wypisz_eksport(pliki) -> None:
         print(f"  eksport: {p}")
 
 
+def _wypisz_rozstrzygniecie(wynik) -> None:
+    """Ostrzeżenia i pliki eksportu wyniku rozstrzygnięcia bankowego (`uslugi.bank.WynikRozstrzygniecia`)."""
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    _wypisz_eksport(wynik.eksport)
+
+
 def _wypisz_wizualizacje(w) -> None:
     """Co się stało z PDF-em faktury po tym, jak numer KSeF dojechał
     później niż sam dokument (`uslugi.faktury.OdswiezenieWizualizacji`).
@@ -11367,6 +11374,7 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import bank as uslugi_bank
 
     sciezka_pliku = Path(args.plik)
     if not sciezka_pliku.is_file():
@@ -11403,6 +11411,8 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     print(f"Wyciąg {sciezka_pliku.name}: {wynik.liczba_pozycji} pozycji w pliku.")
     print(f"  zaimportowane:        {len(wynik.zaimportowane)}")
     print(f"  pominięte duplikaty:  {wynik.pominiete_duplikaty}")
+    if wynik.mozliwe_duplikaty:
+        print(f"UWAGA: {uslugi_bank.zdanie_o_mozliwych_duplikatach(wynik.mozliwe_duplikaty)}")
     if wynik.ostrzezenie_eksportu:
         print(f"OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}")
     _wypisz_eksport(wynik.eksport)
@@ -11444,7 +11454,7 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        pliki = uslugi_bank.cofnij_przypisanie(
+        wynik = uslugi_bank.cofnij_przypisanie(
             cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
@@ -11452,7 +11462,7 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
-    _wypisz_eksport(pliki)
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -11499,7 +11509,8 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         przydzialy = [
             (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
         ]
-        uslugi_bank.rozdziel_wplate(
+        wynik = uslugi_bank.rozdziel_wplate(
+            cfg,
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -11511,6 +11522,7 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -11584,7 +11596,8 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
         przydzialy.append((int(faktura), parsuj_kwote(kwota.strip())))
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.rozdziel_zaplate_zakupu(
+        wynik = uslugi_bank.rozdziel_zaplate_zakupu(
+            cfg,
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -11598,6 +11611,7 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: zapisano rozdział na {len(przydzialy)} faktur zakupu.")
+    _wypisz_rozstrzygniecie(wynik)
     return 0
 
 
@@ -11608,8 +11622,8 @@ def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.cofnij_rozdzial_zakupu(
-            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
+        wynik = uslugi_bank.cofnij_rozdzial_zakupu(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
         )
     except BankError as e:
         print(f"ODMOWA: {e}")
@@ -11617,6 +11631,7 @@ def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: cofnięto rozdział zapłaty zakupu.")
+    _wypisz_rozstrzygniecie(wynik)
     return 0
 
 
@@ -11689,7 +11704,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_znacznik_mpp(
+        wynik = klienci_polecenia.ustaw_znacznik_mpp(
             cfg,
             conn,
             args.pozycja,
@@ -11703,6 +11718,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: znacznik MPP {'tak' if args.mpp else 'nie'}.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -13009,7 +13025,7 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_date_zlecenia(
+        wynik = klienci_polecenia.ustaw_date_zlecenia(
             cfg,
             conn,
             args.pozycja,
@@ -13022,6 +13038,7 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja wyciągu {args.pozycja}: data zlecenia {args.data}.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 

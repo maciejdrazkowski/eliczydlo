@@ -119,6 +119,7 @@ from eliczydlo.uslugi.bank import (
     WynikPoprawyRoznicy,
     WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
+    zdanie_o_mozliwych_duplikatach,
 )
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia, liczebnik
@@ -141,6 +142,10 @@ _POL_POMINIETE = "bank_pominiete_propozycje"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
 _POL_ROZDZIEL_ZAKUPU = "bank_rozdziel_zakupu"
 _POL_COFNIJ_ROZDZIAL_ZAKUPU = "bank_cofnij_rozdzial_zakupu"
+# Rozstrzygnięcia, których wynik niesie ostrzeżenia (`WynikRozstrzygniecia.ostrzezenia`) i pokazuje je okno.
+_POL_Z_OSTRZEZENIAMI = frozenset(
+    {_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL, _POL_ROZDZIEL_ZAKUPU, _POL_COFNIJ_PRZYPISANIE, _POL_COFNIJ_ROZDZIAL_ZAKUPU}
+)
 _POL_COFNIJ_BRAK = "bank_cofnij_brak"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
@@ -1160,6 +1165,10 @@ class EkranBank(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Ostrzeżenia rozstrzygnięcia (np. zapłata RR bez wpisu zapisu, plik eksportu, który się nie zapisał)
+        # pokazujemy dla każdej z tych operacji zanim widok się odświeży.
+        if id_polecenia in _POL_Z_OSTRZEZENIAMI and isinstance(wynik, WynikRozstrzygniecia) and wynik.ostrzezenia:
+            QMessageBox.warning(self, "Rozstrzygnięcie pozycji", " ".join(wynik.ostrzezenia))
         if id_polecenia == _POL_STAN:
             self._ustaw_zajety(False)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
@@ -1183,8 +1192,6 @@ class EkranBank(QWidget):
             self._pokaz()
         elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL):
             self._ustaw_zajety(False)
-            if isinstance(wynik, WynikRozstrzygniecia) and wynik.ostrzezenia:
-                QMessageBox.warning(self, "Rozstrzygnięcie pozycji", " ".join(wynik.ostrzezenia))
             self._po_rozstrzygnieciu()
             # Zatwierdzenie zwraca wynik z uwagami kontroli zakupu; „brak dopasowania” nie zwraca nic.
             if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi:
@@ -1365,7 +1372,7 @@ class EkranBank(QWidget):
             "— lista niżej, na ekranie.",
         )
         if wynik.ostrzezenia:
-            QMessageBox.warning(self, "Wypłaty z rachunku walutowego", "\n".join(wynik.ostrzezenia))
+            QMessageBox.warning(self, "Dopasowanie: do sprawdzenia", "\n".join(wynik.ostrzezenia))
 
     def _ustaw_do_przejrzenia(self, wiersze: tuple[WierszDoPrzejrzenia, ...]) -> None:
         self._do_przejrzenia = wiersze
@@ -2261,6 +2268,8 @@ class EkranBank(QWidget):
             f"Pozycji w pliku: {wynik.liczba_pozycji}. Zaimportowane: {len(wynik.zaimportowane)}, "
             f"pominięte duplikaty: {wynik.pominiete_duplikaty}."
         )
+        if wynik.mozliwe_duplikaty:
+            tresc += f"\n\nUWAGA: {zdanie_o_mozliwych_duplikatach(wynik.mozliwe_duplikaty)}"
         if wynik.ostrzezenie_eksportu:
             tresc += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
         QMessageBox.information(self, tytul, tresc)
