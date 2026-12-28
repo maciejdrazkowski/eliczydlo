@@ -357,10 +357,10 @@ def test_plan_na_spolce_powstaje_a_zatwierdzenie_odmawia_w_zamknietym_okresie(
         conn.close()
 
 
-def test_ostrzezenie_o_walucie_rachunku_pojawia_sie_takze_na_torze_ksiag(spolka: Path, capsys) -> None:
-    """Rachunek domyślny w EUR przy fakturze w PLN: CLI ostrzega przed wydrukiem tak samo na torze ksiąg rachunkowych
-    jak na torze KPiR. Ostrzeżenie idzie przed rozgałęzieniem, więc spółka nie wysyła bez niego.
-    Na starym kodzie zdanie „OSTRZEŻENIE (rachunek)” nie pada wcale, bo blok stoi za `return` toru ksiąg."""
+def test_rachunek_w_innej_walucie_odmawia_na_torze_ksiag_po_ostrzezeniu(spolka: Path, capsys) -> None:
+    """Rachunek domyślny w EUR przy fakturze w PLN: CLI najpierw pokazuje ostrzeżenie, a potem odmawia wystawienia.
+    Odmowa `faktury.rachunek_w_innej_walucie` stoi przed numerem, więc na torze ksiąg rachunkowych nie powstaje ani
+    faktura, ani dekret. Ostrzeżenie idzie przed rozgałęzieniem na tor KPiR i tor ksiąg, więc oba tory mówią to samo."""
     assert main(["--config", str(spolka), "bank", "rachunek", "dodaj", "--waluta", "EUR",
                  "--nazwa", "Konto walutowe", "--iban", "PL27114020040000300201355387", "--domyslny"]) == 0
     capsys.readouterr()
@@ -369,4 +369,7 @@ def test_ostrzezenie_o_walucie_rachunku_pojawia_sie_takze_na_torze_ksiag(spolka:
 
     wydruk = capsys.readouterr().out
     assert "OSTRZEŻENIE (rachunek): Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN." in wydruk
-    assert kod == 0, wydruk
+    assert "BŁĄD:" in wydruk and "Nic nie zapisano." in wydruk
+    assert kod == 1
+    assert _ile(spolka, "faktura_sprzedazy") == 0
+    assert _ile(spolka, "dekret") == 0
