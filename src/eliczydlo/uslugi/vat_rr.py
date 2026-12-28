@@ -41,6 +41,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
+from eliczydlo.uslugi.prawo_odliczenia import data_zaplaty_nie_z_przyszlosci
 from eliczydlo.uslugi.wejscie import operacja
 
 _DZIESIETNA = re.compile(r"^\d+(?:[.,]\d+)?$")
@@ -527,6 +528,7 @@ def zaplac_fakture(
     Koszt netto już jest w KPiR z dnia wystawienia. Zwrot bez odliczenia wchodzi w koszt w miesiącu
     wystawienia (art. 22 ust. 6b PIT), także gdy zapłata jest w następnym roku."""
     wymagaj_ksiege_podatkowej(cfg)
+    data_zaplaty_nie_z_przyszlosci(data_zaplaty)
     if forma not in dom.FORMY_ZAPLATY:
         raise NieprawidloweDaneError(f"Forma zapłaty {forma!r}: dozwolone przelew albo gotowka.", kod="rr.forma_zaplaty")
     if forma == "przelew":
