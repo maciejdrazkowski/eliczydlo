@@ -141,7 +141,7 @@ def _szkic_z_zamknieta_proba(conn, cfg, wysylki, monkeypatch) -> int:
     return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
 
 
-def test_szkic_bez_proby_nie_ma_akcji_i_nie_zleca_wysylki(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+def test_szkic_bez_proby_nie_ma_ponowienia_i_nie_zleca_wysylki(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     faktura_id = _szkic_bez_proby(baza_ksiegowa, ustawienia.cfg, monkeypatch)
 
     strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
@@ -154,6 +154,38 @@ def test_szkic_bez_proby_nie_ma_akcji_i_nie_zleca_wysylki(klient, csrf_sesji, us
     )
     assert odp.status_code == 400
     assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan") == [(0,)]
+
+
+def test_szkic_bez_proby_pokazuje_zamkniecie_z_fraza_bez_srodowiska(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Szkic bez próby ma formularz zamknięcia z frazą `ZAMKNIJ SZKIC NUMER`: nie ma środowiska, bo do KSeF nic nie
+    wyszło. Zlecenie z tą frazą idzie do kolejki i nie wysyła faktury."""
+    faktura_id = _szkic_bez_proby(baza_ksiegowa, ustawienia.cfg, monkeypatch)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+    tekst = tekst_widoczny(strona.text)
+    assert "Zamknij szkic" in tekst
+    assert "ZAMKNIJ SZKIC FV/2026/1" in tekst
+    assert "ZAMKNIJ SZKIC TEST" not in tekst
+    assert "Środowisko próby" not in tekst
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zamknij-szkic",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ZAMKNIJ_BEZ_PROBY,
+            "uzasadnienie": "nabywca się pomylił",
+            "potwierdzenie": "ZAMKNIJ SZKIC FV/2026/1",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_zamknij_szkic'") == [(1,)]
+    assert len(wysylki) == 0, "zamknięcie szkicu bez próby nie wysyła faktury"
+
+
+TOKEN_ZAMKNIJ_BEZ_PROBY = "token-zamknij-bez-proby-0123456789abcdef"
 
 
 def test_zamknieta_proba_pokazuje_akcje_i_bez_frazy_nic_nie_zleca(
@@ -227,6 +259,18 @@ def test_forma_zaplaty_idzie_do_zadania_a_faktura_bez_zal_w_spolce_jej_nie_zmien
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
+
+
+def test_podsumowanie_zamkniecia_szkicu_nazywa_zastepstwo():
+    """Wynik zamknięcia niesie zdanie o zastępstwie z usługi, a strona pokazuje je obok potwierdzenia zamknięcia."""
+    wynik = {
+        "rozstrzygniecie": {"numer": "FV/2026/1", "powod": "Szkic FV/2026/1 zamknięto bez wysyłki"},
+        "zamiast": "Szkic nie był wysłany do KSeF: wystaw nową fakturę poleceniem `faktury wystaw ...`, nic nie zastępuje.",
+    }
+    linie = " ".join(podsumowania_zadan.podsumuj("ksef_zamknij_szkic", {"wynik": wynik}))
+
+    assert "wystaw nową fakturę" in linie
+    assert "Faktura nie jest w obrocie" in linie
 
 
 def test_podsumowanie_zadania_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal():

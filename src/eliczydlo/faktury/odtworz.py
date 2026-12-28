@@ -53,10 +53,12 @@ zadaniem."""
 
 from __future__ import annotations
 
+import copy
 import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import lru_cache
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -832,7 +834,7 @@ def termin_platnosci_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | 
             "(sciezka_xml jest pusta), więc nie ma z czego przeczytać terminu."
         )
     opis = f"faktury sprzedaży #{faktura_id}"
-    return _termin_z_fa(_fa_z_dokumentu(Path(wiersz["sciezka_xml"]), opis, "terminu"), opis)
+    return _termin_z_fa(_platnosc_z_dokumentu(Path(wiersz["sciezka_xml"]), opis, "terminu"), opis)
 
 
 def termin_platnosci_zakupu_z_xml(
@@ -845,7 +847,7 @@ def termin_platnosci_zakupu_z_xml(
     conn.row_factory = sqlite3.Row
     zakup = _zakup(conn, faktura_zakupu_id)
     return _termin_z_fa(
-        _fa_zakupu(zakup, "jaki jest termin płatności"), f"faktury zakupu #{faktura_zakupu_id}"
+        _platnosc_zakupu(zakup, "jaki jest termin płatności"), f"faktury zakupu #{faktura_zakupu_id}"
     )
 
 
@@ -880,7 +882,7 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
     czytać jako FA(3), to `ZakupXmlError` (`faktury.zakup_xml_nieczytelny`). `Zaplacono` bez daty albo znacznik
     częściowy bez części to zwykły `ValueError`: taki dokument nie dowodzi zapłaty."""
     conn.row_factory = sqlite3.Row
-    fa = _fa_zakupu(_zakup(conn, faktura_zakupu_id), "czy i kiedy zapłacono")
+    fa = _platnosc_zakupu(_zakup(conn, faktura_zakupu_id), "czy i kiedy zapłacono")
     if _tekst_opcjonalny(fa, _SCIEZKA_ZAPLACONO) == "1":
         data = _tekst_opcjonalny(fa, _SCIEZKA_DATA_ZAPLATY)
         if data is None:
@@ -1004,6 +1006,17 @@ def _nieczytelny_xml_zakupu(zakup: ZakupXml, przyczyna: str, cel: str) -> ZakupX
     )
 
 
+def _platnosc_zakupu(zakup: ZakupXml, cel: str) -> etree._Element:
+    """Jak `_fa_zakupu`, ale tylko z `Platnosc` i z pamięcią odczytów. Termin i zapłaty czytają wyłącznie ten element,
+    więc nie parsują całego XML przy każdym wywołaniu. Odmowy są te same co w `_fa_zakupu`."""
+    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
+        raise _brak_xml_zakupu(zakup, cel)
+    try:
+        return _platnosc_z_pliku(Path(zakup.sciezka_xml))
+    except ValueError as blad:
+        raise _nieczytelny_xml_zakupu(zakup, str(blad), cel) from blad
+
+
 def _fa_zakupu(zakup: ZakupXml, cel: str) -> etree._Element:
     """Element `Fa` z XML zakupu. Brak pliku to `ZakupXmlError` z kodem `faktury.zakup_bez_xml`, a plik, który nie
     czyta się jako FA(3), to `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`."""
@@ -1042,15 +1055,33 @@ def odpowiedz_p16_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bo
     return {"1": True, "2": False}.get(_tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) or "")
 
 
-def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
-    """Element `Fa` z pliku FA(3) faktury sprzedaży. Brak pliku albo zły XML to `ValueError` z powodem."""
+@lru_cache(maxsize=20000)
+def _platnosc_z_pliku_pamiec(sciezka: str, st_ino: int, st_mtime_ns: int, st_size: int) -> etree._Element:
+    """Mały element `Fa` z samym `Platnosc` z pliku FA(3). Klucz to ścieżka i metadane pliku: zamiana pliku (zapis
+    atomowy daje nowy inode) trafia do odczytu od nowa. Wyjątek nie jest zapamiętywany, bo `lru_cache` go nie zapisuje."""
+    fa = _fa_z_pliku(Path(sciezka))
+    mala = etree.Element(fa.tag)
+    platnosc = fa.find("f:Platnosc", _NS)
+    if platnosc is not None:
+        mala.append(copy.deepcopy(platnosc))
+    return mala
+
+
+def _platnosc_z_pliku(sciezka: Path) -> etree._Element:
+    """`Platnosc` z pliku FA(3) przez pamięć `_platnosc_z_pliku_pamiec`. Zły XML i brak `Fa` to `ValueError` z przyczyną."""
+    st = sciezka.stat()
+    return _platnosc_z_pliku_pamiec(str(sciezka), st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _platnosc_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
+    """Element `Fa` z samym `Platnosc` z pliku FA(3) faktury sprzedaży. Brak pliku albo zły XML to `ValueError` z powodem."""
     if not sciezka.is_file():
         raise ValueError(
             f"Plik XML {opis} ({sciezka}) nie istnieje, "
             f"więc nie ma z czego przeczytać {cel}."
         )
     try:
-        return _fa_z_pliku(sciezka)
+        return _platnosc_z_pliku(sciezka)
     except ValueError as blad:
         raise ValueError(f"Plik XML {opis} ({sciezka}) {blad}") from blad
 

@@ -17,6 +17,7 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -805,3 +806,33 @@ def test_cli_odrzucone_konczy_sie_jedynka_i_podaje_wyjscie(tmp_path, capsys):
     assert "FV/2026/1" in wyjscie
     assert "P_15" in wyjscie
     assert "--zastepuje FV/2026/1" in wyjscie
+
+
+def test_cli_zamknij_szkic_wypisuje_zastepstwo_z_uslugi(tmp_path, capsys, monkeypatch):
+    """`faktury zamknij-szkic` pokazuje zdanie o zastępstwie z usługi, a nie składa własnego `--zastepuje` za numer
+    szkicu. Usługa ma swój test (`test_faktury_wystaw`); tu sprawdzamy tylko, co drukuje polecenie."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    repo = _repo_z_odrzucona(tmp_path)
+    monkeypatch.setattr(
+        klienci_polecenia, "podsumowanie_ponowienia",
+        lambda cfg, conn, faktura_id, kontekst: SimpleNamespace(numer="FV/2026/1", srodowisko=None),
+    )
+    zastepstwo = "Szkic nie był wysłany do KSeF: wystaw nową fakturę poleceniem `faktury wystaw ...`, nic nie zastępuje."
+    monkeypatch.setattr(
+        klienci_polecenia, "zamknij_szkic_nie_do_ponowienia",
+        lambda cfg, conn, faktura_id, **k: SimpleNamespace(
+            rozstrzygniecie=SimpleNamespace(numer="FV/2026/1", faktura_id=faktura_id), zamiast=zastepstwo,
+        ),
+    )
+
+    kod = main([
+        "--config", str(repo / "config.toml"), "faktury", "zamknij-szkic", "--id", "1",
+        "--uzasadnienie", "nabywca się pomylił", "--potwierdzam",
+    ])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 0
+    assert zastepstwo in wyjscie
+    assert "--zastepuje FV/2026/1" not in wyjscie

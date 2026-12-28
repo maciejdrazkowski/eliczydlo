@@ -147,6 +147,11 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   od pierwszej próby, to odmowa i nic nie zapisane. Zamknięta próba zostaje z historią (wynik i czas bez zmian), zamyka
   się tylko otwarta. Świeży odczyt w transakcji sprawdza, że zestaw prób się nie zmienił. Ta sama usługa jest w oknie
   („Zamknij szkic…”) i na stronie (rodzaj kolejki `ksef_zamknij_szkic`, potwierdzenie frazą `ZAMKNIJ SZKIC ŚRODOWISKO NUMER`).
+  Szkic bez próby wysyłki (`robocza`, bez numeru KSeF, z zapisanym nabywcą) zamyka się bez logowania i bez pytania KSeF,
+  w jednej transakcji, po świeżym sprawdzeniu stanu. Dziennik dostaje `faktura_szkic_zamkniety` z `proba_id` None i pustą listą prób;
+  fraza to wtedy `ZAMKNIJ SZKIC NUMER`. Okno, strona i CLI pokazują to samo zdanie o zastępstwie (`polecenie_zamiast_zamknietego_szkicu`):
+  po próbie za numer szkicu (`--zastepuje`); bez próby za zastępowaną fakturę, jeśli szkic jakąś zastępował, a w pozostałych
+  przypadkach nową fakturę bez zastępowania. Taki szkic nie trafia na listę `faktury odrzucone` i nie blokuje JPK.
 
 - **`rozstrzygnij`** pyta `POST /invoices/query/metadata` z `subjectType=Subject1` (podmiot 1 =
   sprzedawca, czyli my — `pull` używa `Subject2`, bo tam chodzi o zakupy), w oknie ±48 h wokół

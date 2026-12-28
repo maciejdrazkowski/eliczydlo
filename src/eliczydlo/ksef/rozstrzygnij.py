@@ -99,7 +99,7 @@ Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete", "odrzucon
 
 @dataclass(frozen=True)
 class WynikRozstrzygniecia:
-    proba_id: int
+    proba_id: int | None
     faktura_id: int
     numer: str
     wynik: Rozstrzygniecie
@@ -761,6 +761,68 @@ def _wymagaj_zamykalnej_proby(proba: sqlite3.Row, faktura_id: int) -> None:
         kod="ksef.zamknij_szkic")
 
 
+def _zamknij_szkic_bez_proby(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    uzasadnienie: str,
+) -> WynikRozstrzygniecia:
+    """Zamyka szkic, który nie był wysyłany do KSeF: bez logowania i bez pytania KSeF. Stan sprawdzany jest od nowa
+    w tej samej transakcji, co zapis; każdy inny stan to odmowa bez zapisu."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT numer, status, nr_ksef, nabywca_nazwa FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise KsefError(f"Faktura id={faktura_id} nie istnieje. Nic nie zapisano.", kod="ksef.zamknij_szkic")
+        numer, status, nr_ksef, nabywca_nazwa = wiersz
+        if conn.execute("SELECT 1 FROM proba_wysylki_ksef WHERE faktura_id = ? LIMIT 1", (faktura_id,)).fetchone():
+            raise KsefError(
+                f"Faktura {numer} ma próbę wysyłki, więc zamyka się po odpytaniu KSeF, a nie bez niego. Nic nie zapisano.",
+                kod="ksef.zamknij_szkic")
+        if status != "robocza" or nr_ksef is not None or nabywca_nazwa is None:
+            raise KsefError(
+                f"Faktura {numer} nie jest szkicem do zamknięcia bez wysyłki (status {status!r}, numer KSeF "
+                f"{nr_ksef!r}, nabywca {'brak' if nabywca_nazwa is None else 'zapisany'}). Nic nie zapisano.",
+                kod="ksef.zamknij_szkic")
+        powod = f"Szkic {numer} zamknięto bez wysyłki do KSeF. Faktura nie jest w obrocie."
+        cur = conn.execute(
+            "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = ?, "
+            "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE id = ? AND status = 'robocza' AND nr_ksef IS NULL",
+            (powod, faktura_id),
+        )
+        if not cur.rowcount:
+            raise KsefError(f"Faktura {numer} nie jest już szkicem do zamknięcia. Nic nie zapisano.", kod="ksef.zamknij_szkic")
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_szkic_zamkniety",
+            encja="faktura_sprzedazy",
+            dane_przed={"status": "robocza", "proby": []},
+            dane_po={
+                "status": "odrzucona",
+                "faktura_id": faktura_id,
+                "numer": numer,
+                "proba_id": None,
+                "proby": [],
+                "srodowisko": None,
+                "sposob": "reczny",
+                "powod": powod,
+                "uzasadnienie": uzasadnienie.strip(),
+            },
+            encja_id=faktura_id,
+        )
+    return WynikRozstrzygniecia(
+        proba_id=None,
+        faktura_id=faktura_id,
+        numer=numer,
+        wynik="odrzucona",
+        nr_ksef=None,
+        powod=powod,
+        reczne=True,
+    )
+
+
 def zamknij_szkic_nie_do_ponowienia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -771,13 +833,14 @@ def zamknij_szkic_nie_do_ponowienia(
     http: httpx.Client | None = None,
     teraz: datetime | None = None,
 ) -> WynikRozstrzygniecia:
-    """Zamyka szkic po próbie bez wyniku, którego nie da się ponowić, jako `odrzucona` z powodem.
+    """Zamyka szkic jako `odrzucona` z powodem.
 
-    Przyjmuje szkic, którego ostatnia próba jest otwarta albo zamknięta jako „nie doszła” (wynik `blad`). Zamknięta
-    próba zostaje nietknięta (wynik i czas z historii). Zmienia się status faktury i dochodzi wpis w dzienniku.
-    Najpierw zapytanie KSeF o każdą próbę szkicu, bo każda mogła dojść. Znaleziona faktura, błąd albo brak odpowiedzi,
-    a także karencja liczona od najwcześniejszej próby, to odmowa i nic nie zapisane. Świeży odczyt w transakcji
-    sprawdza, że próby się nie zmieniły i nie powstała nowsza.
+    Szkic bez próby wysyłki zamyka się bez pytania KSeF (`_zamknij_szkic_bez_proby`). Szkic po próbie bez wyniku,
+    którego nie da się ponowić: przyjmuje szkic, którego ostatnia próba jest otwarta albo zamknięta jako „nie doszła”
+    (wynik `blad`). Zamknięta próba zostaje nietknięta (wynik i czas z historii). Zmienia się status faktury i dochodzi
+    wpis w dzienniku. Najpierw zapytanie KSeF o każdą próbę szkicu, bo każda mogła dojść. Znaleziona faktura, błąd albo
+    brak odpowiedzi, a także karencja liczona od najwcześniejszej próby, to odmowa i nic nie zapisane. Świeży odczyt
+    w transakcji sprawdza, że próby się nie zmieniły i nie powstała nowsza.
     """
     if not potwierdzono:
         raise KsefError(
@@ -790,9 +853,7 @@ def zamknij_szkic_nie_do_ponowienia(
 
     proby = _proby_szkicu(conn, faktura_id)
     if not proby:
-        raise KsefError(
-            f"Faktura id={faktura_id} nie ma próby wysyłki, więc nie jest szkicem po próbie. Zwykły szkic porzuca się "
-            "tylko bez wysyłki i nie tą drogą.", kod="ksef.zamknij_szkic")
+        return _zamknij_szkic_bez_proby(conn, faktura_id, uzasadnienie=uzasadnienie)
     ostatnia = proby[-1]
     status_przed_pytaniem = ostatnia["status_faktury"]
     if status_przed_pytaniem == "offline":
@@ -941,11 +1002,25 @@ def zamknij_szkic_nie_do_ponowienia(
     )
 
 
-def szkic_zamkniety_po_probie(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura `odrzucona` dostała status po `zamknij_szkic_nie_do_ponowienia`, a nie od KSeF.
+#: Fragment SQL: faktura zamknięta jako szkic bez próby wysyłki. Wpis `faktura_szkic_zamkniety` z `proba_id` null
+#: powstaje tylko przy zamknięciu bez żadnej próby; po próbie `proba_id` jest liczbą. Odczyt idzie z dziennika, nie
+#: z powodu: powód to zdanie programu, a status `odrzucona` ma też faktura odrzucona przez KSeF.
+_SQL_ZAMKNIETY_BEZ_PROBY = (
+    "EXISTS (SELECT 1 FROM dziennik_zdarzen AS d WHERE d.operacja = 'faktura_szkic_zamkniety' "
+    "AND d.encja = 'faktura_sprzedazy' AND d.encja_id = {kolumna} AND json_extract(d.dane_po, '$.proba_id') IS NULL)"
+)
 
-    Rozróżnia po zapisanym fakcie: wpis `faktura_szkic_zamkniety` tej faktury. Treść powodu nie decyduje, bo
-    oba przypadki mają status `odrzucona`, a powód zamknięcia to zdanie programu, nie odpowiedź urzędu."""
+
+def warunek_zamkniety_bez_proby(kolumna_id: str) -> str:
+    """Warunek SQL dla faktury o id z `kolumna_id` (np. `faktura_sprzedazy.id` albo `f.id`): szkic zamknięty bez próby."""
+    return _SQL_ZAMKNIETY_BEZ_PROBY.format(kolumna=kolumna_id)
+
+
+def zamknieto_szkic(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura dostała status `odrzucona` przez `zamknij_szkic_nie_do_ponowienia`, po próbie albo bez niej.
+
+    Rozróżnia po wpisie dziennika `faktura_szkic_zamkniety` tej faktury. Treść powodu nie decyduje: oba przypadki
+    mają status `odrzucona`, a powód zamknięcia to zdanie programu, nie odpowiedź urzędu."""
     return (
         conn.execute(
             "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'faktura_szkic_zamkniety' "

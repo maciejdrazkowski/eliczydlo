@@ -138,11 +138,12 @@ _DOKONCZ_KSIEGOWANIE = (
 
 
 def _ksef_zamknij_szkic(wynik: dict[str, Any]) -> list[str]:
-    """Zamknięty szkic po próbie: faktura odrzucona z powodem, a zastępcza tą samą drogą co w CLI."""
+    """Zamknięty szkic: faktura odrzucona z powodem, a zdanie o zastępstwie z usługi (ta sama treść co w CLI i oknie)."""
     r = wynik.get("rozstrzygniecie") or {}
     numer = tekst(r.get("numer"))
     return [
         f"Szkic {numer} zamknięty jako odrzucony z powodem. Faktura nie jest w obrocie.",
+        tekst(wynik.get("zamiast")),
         "Dowód: wpis faktura_szkic_zamkniety w dzienniku zdarzeń.",
     ]
 
