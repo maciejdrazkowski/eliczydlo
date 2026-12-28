@@ -86,9 +86,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.odtworz import data_wykonania_z_xml
 from eliczydlo.kursy import nbp
 from eliczydlo.ksef import auth, ponawianie
-from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
 from eliczydlo.ksef.auth import SesjaKSeF
-from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.rejestr_vat import model as rv_model
 
 _HTTP_TIMEOUT_S = 60.0
@@ -129,9 +127,6 @@ class WynikPull:
     #: ich XML, a punkt ciągłości stoi przed ich datą utrwalenia, więc następne pobranie zgłosi je znowu. Osobno od
     #: konfliktów, bo to nie kolizja w rejestrze dokumentów.
     nieznany_rodzaj: list[str] = field(default_factory=list)
-    #: Błędy sprawdzania identyfikatorów zbiorczych po pobraniu faktur. Nie przerywają
-    #: pobierania: faktury są już w bazie, a identyfikator można sprawdzić przy następnym pull.
-    zbiorcze_bledy: list[str] = field(default_factory=list)
     #: Ostrzeżenia o stanie sekretu KSeF użytego przy TYM pobraniu 
     #: — np. hasło do `.p12` jawnym tekstem. Puste, gdy `start >= teraz`
     #: (funkcja wraca wcześniej, bez uwierzytelnienia) i w normalnym
@@ -876,12 +871,6 @@ def pull(
                 nowy_punkt = min(nowy_punkt, najwczesniejsza_wstrzymana)
             if przesuwa_punkt:
                 _zapisz_stan(conn, srodowisko, nowy_punkt)
-
-        sesja, zbiorcze = ksef_zbiorcze.uzupelnij(
-            cfg, conn, http=http, base_url=base_url, sesja=sesja,
-            srodowisko=srodowisko, dzisiaj=dzien_w_polsce(teraz.isoformat()),
-        )
-        wynik.zbiorcze_bledy = zbiorcze.bledy
 
         with transakcja(conn):
             zapisz_wpis_z_plikiem(

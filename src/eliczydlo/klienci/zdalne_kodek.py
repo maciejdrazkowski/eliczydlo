@@ -180,6 +180,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.ksef.pull:WynikPull",
     "eliczydlo.ksef.rozstrzygnij:WynikRozstrzygniecia",
     "eliczydlo.ksef.zbiorcze:WygenerowanyIdentyfikator",
+    "eliczydlo.ksef.zbiorcze:WynikZbiorczych",
     "eliczydlo.ksiegi.amortyzacja:WynikOdpisu",
     "eliczydlo.ksiegi.model:OkresObrotowy",
     "eliczydlo.ksiegi.zamkniecie:WynikZamknieciaOkresu",

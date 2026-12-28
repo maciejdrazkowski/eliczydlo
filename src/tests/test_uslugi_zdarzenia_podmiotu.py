@@ -109,6 +109,28 @@ def test_umowa_s24_bez_oplat_odmawia(spolka):
     assert blad.value.kod == "podmiot.umowa_brak_oplat"
 
 
+def test_umowa_s24_z_ujemnymi_oplatami_odmawia_bez_wpisu(spolka):
+    """Ujemne opłaty powiększyłyby podstawę PCC ponad kapitał. Ręcznie: kapitał 5000 zł,
+    opłaty -500 zł dają odmowę z kodem `podmiot.umowa_ujemne_oplaty` i zero nowych wpisów w dzienniku.
+
+    MUTACJA-DOWOD: usunięcie sprawdzenia `oplaty_grosze < 0` przepuszcza zapis, test pada na odmowie."""
+    _, conn = spolka
+    przed = conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="umowa_spolki",
+            data=date(2027, 2, 20),
+            kontekst=_kontekst(),
+            forma="s24",
+            kapital="5000",
+            udzial="50",
+            oplaty="-500",
+        )
+    assert blad.value.kod == "podmiot.umowa_ujemne_oplaty"
+    assert conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
 def test_umowa_s24_daje_pcc_przesuniety_na_dzien_roboczy(spolka):
     """Umowa S24 20.02.2027 (sobota), kapitał 5 000 zł, opłaty 350 zł.
     Podstawa 4 650 zł × 0,5 % = 23,25 zł → 23 zł (OP art. 63 § 1).

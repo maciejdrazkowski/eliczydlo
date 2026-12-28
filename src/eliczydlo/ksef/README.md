@@ -398,7 +398,7 @@ Sprzedawca generuje identyfikator zbiorczy w KSeF dla kilku swoich faktur (`POST
 - `GET /collective-identifiers/ksef/{ksefNumber}`: identyfikatory dla numeru KSeF faktury zakupu,
 - `POST /collective-identifiers/invoices`: członkowie identyfikatora (numery KSeF), po 10 identyfikatorów w zapytaniu, ze stronicowaniem.
 
-Zapisujemy wszystkich członków (`ksef_identyfikator_zbiorczy`), bo tytuł przelewu wolno złożyć z identyfikatora tylko wtedy, gdy obejmuje dokładnie płacone faktury. Faktura bez identyfikatora dostaje dzień sprawdzenia (`faktura_zakupu.zbiorcze_sprawdzono`) i wraca do sprawdzenia następnego dnia, dopóki jest świeża (90 dni od wystawienia). Błąd API trafia do `WynikPull.zbiorcze_bledy` i nie przerywa pobierania. Pierwsza odmowa przerywa krok, więc niesprawdzone faktury zostają na następny `ksef pull`.
+Zapisujemy wszystkich członków (`ksef_identyfikator_zbiorczy`), bo tytuł przelewu wolno złożyć z identyfikatora tylko wtedy, gdy obejmuje dokładnie płacone faktury. Faktura bez identyfikatora dostaje dzień sprawdzenia (`faktura_zakupu.zbiorcze_sprawdzono`) i wraca do sprawdzenia następnego dnia, dopóki jest świeża (90 dni od wystawienia). Sprawdzenie idzie osobnym zadaniem po pobraniu (`uslugi.ksef.uzupelnij_zbiorcze`, zlecenie `ksef_zbiorcze`), a nie w trakcie `ksef pull`: pobranie nie czeka na zapytania o identyfikatory. Błąd jednej faktury (400 albo 404) trafia do `WynikZbiorczych.bledy` i nie przerywa sprawdzania pozostałych. Inny błąd (odmowa KSeF, zerwane połączenie) przerywa krok, więc niesprawdzone faktury zostają na następne sprawdzenie.
 
 Tytuł składa `bank/przelew_zbiorczy.py`, a lista „Do zapłaty” (`uslugi.kontrahenci.do_zaplaty`) dokleja go do faktur jednego dostawcy.
 
