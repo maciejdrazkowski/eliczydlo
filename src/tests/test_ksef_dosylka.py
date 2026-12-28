@@ -34,6 +34,9 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import przeniesienie
 from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
@@ -1246,4 +1249,115 @@ def test_pominieta_faktura_mowi_ze_nie_wyszla_i_ze_termin_biegnie(conn, cfg, mon
     powod = next(w.powod_pominiecia for w in wyniki if w.faktura_id == faktura)
     assert "nie została wysłana do KSeF" in powod
     assert "termin" in powod
+
+
+@pytest.fixture
+def baza_ksiegowa(tmp_path):
+    polaczenie = db.polacz(tmp_path / "ksiegi.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg_ksiegowy(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _zbuduj_dane_1000(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        jst=False, gv=False,
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(nazwa="Usługa offline", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="zw"),
+        ),
+    )
+
+
+def _saldo_kpir_faktury(conn, faktura_id: int) -> Decimal:
+    """Suma kolumn 9 i 10 wszystkich wpisów KPiR tej faktury: przychód stoi w księdze, dopóki nie wynosi zero."""
+    wiersze = conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (faktura_id,),
+    ).fetchall()
+    return sum((Decimal(str(k9)) + Decimal(str(k10)) for k9, k10 in wiersze), Decimal("0"))
+
+
+def test_odrzucona_przy_dosylce_traci_ujecie_po_przerwanym_stornie(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
+    """Faktura offline 1000,00 netto ujęta w KPiR i w rejestrze VAT, odrzucona przez KSeF przy dosyłce. Storno
+    przerwano (KeyboardInterrupt po zapisie odrzucenia), więc ujęcie stoi. Następna dosyłka, bez żadnej faktury
+    offline do wysłania, zdejmuje je: saldo kolumn 9 i 10 wynosi 0,00 i wiersza rejestru VAT nie ma.
+
+    Ręcznie: 1000,00 (przychód) + (-1000,00) (storno) = 0,00. Przed poprawką druga dosyłka kończy się od razu,
+    bo nie ma faktur offline, więc saldo zostaje 1000,00, a wiersz rejestru VAT na miejscu."""
+    kontekst = kontekst_testowy()
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg_ksiegowy, baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg_ksiegowy, baza_ksiegowa, _zbuduj_dane_1000, kontekst=kontekst, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+
+    oryginalny_storno = uslugi_ksef._storno_przy_odrzuceniu
+    przerwij = [True]
+
+    def storno(cfg_, conn_, id_faktury):
+        if przerwij[0]:
+            raise KeyboardInterrupt
+        oryginalny_storno(cfg_, conn_, id_faktury)
+
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzuconyDosylka())
+    )
+    monkeypatch.setattr(uslugi_ksef, "_storno_przy_odrzuceniu", storno)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(KeyboardInterrupt):
+            uslugi_ksef.dosylka_i_eksportuj(
+                cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client, kontekst=kontekst
+            )
+    assert _status_faktury(baza_ksiegowa, faktura_id) == "odrzucona"
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+
+    przerwij[0] = False
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        pozycje = uslugi_ksef.dosylka_i_eksportuj(
+            cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client, kontekst=kontekst
+        )
+
+    assert [(p.dosylka.faktura_id, p.dosylka.status, p.dosylka.storno_nieudane) for p in pozycje] == [
+        (faktura_id, "odrzucona", None)
+    ]
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("0")
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0
 
