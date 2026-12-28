@@ -86,8 +86,11 @@ def odsetki(
         termin = _data(termin_tekst)
         if termin is None:
             return _nieznane(f"Termin „{termin_tekst}” nie jest datą w formacie RRRR-MM-DD.")
-        wynik = podatki_odsetki.odsetki_od_kwoty(parsuj_kwote(kwota_tekst), termin, dzisiaj, mnoznik=mnoznik)
-        return Wynik(wynik, None, None, "")
+        try:
+            kwota = parsuj_kwote(kwota_tekst)
+        except BladProgramuError as blad:
+            return _nieznane(str(blad))
+        return Wynik(podatki_odsetki.odsetki_od_kwoty(kwota, termin, dzisiaj, mnoznik=mnoznik), None, None, "")
     if trafienie.kwota == Decimal("0"):
         return Wynik(Decimal("0"), None, None, "")
     return _nieznane(trafienie.powod_kwoty or "Program nie zna kwoty, od której liczą się odsetki.")

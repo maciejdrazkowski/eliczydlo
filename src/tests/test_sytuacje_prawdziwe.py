@@ -403,21 +403,6 @@ def test_zwolniony_z_vat_nie_dostaje_b01(jdg_goly):
     assert not any(karta == "B01" for karta, _ in wynik.nie_sprawdzono)
 
 
-def test_parsuj_kwote_bledna_odpowiedz_daje_nieznane(jdg):
-    """Uwaga 14: zła kwota i zła data w odpowiedzi nie wywracają karty, tylko dają wynik nieznany z powodem."""
-    from eliczydlo.uslugi.sytuacje import wyliczenia as sl
-
-    cfg, conn = jdg
-    _faktura_vat_pazdziernik(conn)
-    trafienie = silnik._trafienia("B01", silnik.Stan(cfg, conn, DZIS))[0]
-    karta = silnik.ks.karta("B01")
-
-    for odpowiedzi in ({"kwota": "NaN"}, {"kwota": "8 000"}, {"data": "24.12.2026"}):
-        wyniki = sl.policz(karta, silnik.Stan(cfg, conn, DZIS), trafienie, odpowiedzi)
-        for wynik in wyniki.values():
-            assert wynik.kwota is None or isinstance(wynik.kwota, Decimal)
-
-
 def test_pytania_pomijaja_wstrzymane_wyjscia(jdg, monkeypatch):
     """Uwaga 18: pytanie o wyjście wstrzymane przez brzmienie przepisu nie pojawia się w `pytania`."""
     cfg, conn = jdg

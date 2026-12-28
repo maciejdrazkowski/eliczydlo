@@ -6,6 +6,7 @@ z sąsiednimi, a okres ze złożeniem nie liczy się wcale.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -82,3 +83,33 @@ def test_zero_to_zero_zl_a_nieznane_to_kwoty_program_nie_zna():
     assert sl.napis(sl.Wynik(Decimal("0"), None, None, "")) == "0,00 zł"
     assert sl.napis(sl.Wynik(None, None, None, "Powód")) == "kwoty program nie zna"
     assert sl.napis(sl.Wynik(None, None, None, "Powód"), z_powodem=True) == "kwoty program nie zna. Powód"
+
+
+def _odsetki_z_odpowiedziami(odpowiedzi: dict[str, str]) -> sl.Wynik:
+    """Odsetki od kwoty i terminu podanych przez człowieka (parametry `kwota_z` i `termin_z`), bez zaległości w programie."""
+    trafienie = sy_wykrywacze.Trafienie(
+        karta="B01", klucz="X", okres=None, termin=None, kwota=None, pozycja_skrzynki=None
+    )
+    parametry = {"kwota_z": "kwota", "termin_z": "termin"}
+    return sl.odsetki(SimpleNamespace(dzisiaj=date(2026, 12, 23)), trafienie, odpowiedzi, parametry, {})
+
+
+def test_odsetki_zla_kwota_daje_nieznane_z_powodem_a_nie_wyjatek():
+    wynik = _odsetki_z_odpowiedziami({"kwota": "NaN", "termin": "2026-11-25"})
+
+    assert wynik.kwota is None
+    assert "NaN" in wynik.powod
+
+
+def test_odsetki_nie_wiem_jako_termin_daje_nieznane_z_powodem():
+    wynik = _odsetki_z_odpowiedziami({"kwota": "8000", "termin": "nie_wiem"})
+
+    assert wynik.kwota is None
+    assert "nie_wiem" in wynik.powod
+
+
+def test_odsetki_z_poprawnej_odpowiedzi_sa_dodatnie():
+    wynik = _odsetki_z_odpowiedziami({"kwota": "8000", "termin": "2026-11-25"})
+
+    assert wynik.kwota is not None
+    assert wynik.kwota > Decimal("0")
