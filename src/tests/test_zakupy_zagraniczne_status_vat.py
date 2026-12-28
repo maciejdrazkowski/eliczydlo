@@ -21,6 +21,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
@@ -515,3 +516,21 @@ def test_podana_kwota_vat_w_koszcie_sprzeczna_albo_poza_zakresem_odmawia(cfg, co
     assert conn.execute(
         "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
     ).fetchone() == ("pelne",)
+
+
+def test_wycofanie_importu_zwolnionego_nie_ma_wiersza_i_mowi_o_vat_9m(cfg, conn):
+    """Podatnik zwolniony nie ma wiersza rejestru ani JPK: VAT z importu idzie do VAT-9M, a koszt z VAT stornuje się
+    w miesiącu wycofania. Reklama z Irlandii 1000 zł: VAT 230 zł, koszt 1230 zł. Po wycofaniu koszty miesiąca to 0,00 zł,
+    a komunikat wskazuje VAT-9M, nie JPK. Przed poprawką wycofanie nie przyjmuje rodzaju (TypeError)."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie=None)
+    assert _koszty_kpir(conn, "2026-09") == Decimal("1230.00")
+
+    komunikat = uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+        data_storna="2026-09-08", powod="pomyłka", rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+    )
+
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+    assert "VAT-9M" in komunikat and "JPK" not in komunikat
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0

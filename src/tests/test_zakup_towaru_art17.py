@@ -460,9 +460,9 @@ def test_cli_dostawa_art17_bez_kolumny_to_odmowa(cfg, tmp_path, capsys):
 
 
 def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto", potwierdzam_inny_rok=False):
-    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    return uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod,
-        potwierdzam_inny_rok=potwierdzam_inny_rok,
+        rodzaj=uslugi_rejestr_vat.RODZAJ_DOSTAWA_ART17, potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
 
@@ -697,9 +697,10 @@ def test_wycofanie_w_innym_roku_z_potwierdzeniem_mowi_o_miesiacu_zakupu(cfg, con
     wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
 
-    komunikat = uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    komunikat = uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
-        data_storna="2027-01-05", powod="błędna kwota netto", potwierdzam_inny_rok=True,
+        data_storna="2027-01-05", powod="błędna kwota netto", rodzaj=uslugi_rejestr_vat.RODZAJ_DOSTAWA_ART17,
+        potwierdzam_inny_rok=True,
     )
 
     assert "art. 22 ust. 7c" in komunikat
@@ -975,7 +976,8 @@ def test_storno_dzieli_kwote_do_kosztow_miesiaca_a_nadwyzke_daje_do_przychodu(cf
     conn.commit()
 
     storno_id = kpir_model.zaksieguj_storno_zakupu(
-        conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 3)
+        conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 3),
+        opis_wycofania="dostawa wycofana",
     )
 
     assert _rzad(
@@ -990,12 +992,14 @@ def test_drugie_storno_tej_samej_faktury_to_odmowa_bez_wiersza(cfg, conn):
 
     wynik = _dodaj(cfg, conn)
     kpir_model.zaksieguj_storno_zakupu(
-        conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 3)
+        conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 3),
+        opis_wycofania="dostawa wycofana",
     )
 
     with pytest.raises(KpirError, match="już stornowany") as blad:
         kpir_model.zaksieguj_storno_zakupu(
-            conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 4)
+            conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 4),
+            opis_wycofania="dostawa wycofana",
         )
     assert blad.value.kod == "kpir.storno_juz_zaksiegowane"
     assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL") == [(1,)]
@@ -1338,6 +1342,76 @@ def test_cli_dostawa_art17_w_innym_roku_bez_flagi_podpowiada_flage(cfg, tmp_path
     kod = main(konfig + wycofanie + ["--potwierdzam-inny-rok"])
 
     assert kod == 0, capsys.readouterr().out
+
+
+def test_wycofanie_dostawy_z_rodzajem_importu_odmawia_przed_zapisem(cfg, conn):
+    """Pomyłka rodzaju w drugą stronę: dostawa z art. 17 podana jako import usług. Odmowa wskazuje polecenie dostawy,
+    a wiersze rejestru, faktura i KPiR zostają bez zmian. Przed poprawką usługa nie przyjmowała rodzaju (TypeError)."""
+    wynik = _dodaj(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="dostawa-art17-anuluj") as blad:
+        uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+            data_storna="2026-11-03", powod="pomyłka", rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+        )
+
+    assert blad.value.kod == "rejestr_vat.rodzaj_wycofania"
+    # N3: odmowa mówi, którego przycisku i której sekcji użyć, nie tylko podaje polecenie.
+    assert "w oknie przyciskiem „Wycofaj dostawę art. 17…”" in str(blad.value)
+    assert "w sekcji „Wycofanie dostawy z art. 17”" in str(blad.value)
+    assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
+    assert _rzad(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL") == [(0,)]
+
+
+def test_cli_import_uslug_anuluj_na_dostawie_odmawia_i_podaje_polecenie_dostawy(cfg, tmp_path, capsys):
+    """Pomyłka w poleceniu: `import-uslug-anuluj` na fakturze dostawy z art. 17. Wydruk podaje `dostawa-art17-anuluj`,
+    a baza nie dostaje znacznika."""
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    oznacz_profil_vat(baza)
+    baza.close()
+    konfig = ["--config", str(tmp_path / "config.toml")]
+    assert main(konfig + [
+        "kpir", "zaksieguj", "zakup-zagraniczny",
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
+        "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
+        "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
+        "--kolumna", "15", "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+    ]) == 0
+    capsys.readouterr()
+
+    kod = main(konfig + ["rejestr-vat", "import-uslug-anuluj", "--id", "1", "--data", "2026-11-03", "--powod", "pomyłka"])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "dostawa-art17-anuluj" in wydruk
+    assert "Traceback" not in wydruk
+    baza = db.polacz(sciezka_bazy)
+    try:
+        assert baza.execute("SELECT anulowany_powod FROM rejestr_vat_dostawa_art17").fetchone()[0] is None
+    finally:
+        baza.close()
+
+
+def test_odliczenie_wycofanej_dostawy_nazywa_dostawe_i_jej_kod(cfg, conn):
+    """Wycofana dostawa z art. 17 przy zmianie odliczenia: odmowa mówi „Dostawa z art. 17”, nie „Import usług”, i ma kod
+    dostawy. Przed poprawką zdanie i kod były importowe."""
+    wynik = _dodaj(cfg, conn)
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="Dostawa z art. 17 ust. 1 pkt 5 wycofana po zapisie") as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak",
+        )
+
+    assert blad.value.kod == "rejestr_vat.dostawa_art17_anulowanie"
+    assert "Import usług" not in str(blad.value)
 
 
 def test_storno_zakupu_opisuje_lp_i_rok_wpisu_a_nie_numer_wiersza(cfg, conn):
