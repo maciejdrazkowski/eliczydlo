@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtCore import QDate  # noqa: E402
 from PySide6.QtWidgets import QComboBox  # noqa: E402
 
 from eliczydlo.gui import kreator_faktury as kreator_modul  # noqa: E402
@@ -125,3 +126,58 @@ def test_tresc_wystawienia_offline_bez_numeru_zostaje_trybem_offline():
         "Wystawiono fakturę FV/2026/3 — status: offline.\n"
         "Numer KSeF: (brak — tryb offline)"
     )
+
+
+def _szkic_2026(watek) -> int:
+    """Przerwany szkic w roku 2026 z datą wystawienia 2026-08-20 i jedną pozycją za 100,00."""
+    conn = watek.conn
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Kontrahent szkicu",
+        nabywca_adres_l1="ul. Testowa 9",
+        nabywca_adres_l2="00-900 Testowo",
+        brutto="100.00",
+    )
+    conn.commit()
+    return szkic.id
+
+
+def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Szkic 2026 z datą 2026-08-20. Użytkownik zmienia datę wystawienia na 2026-08-25 i wpisuje inną cenę.
+    Odpowiedź wątku na szukanie szkicu (po zmianie daty) nie może ani cofnąć daty, ani nadpisać ceny.
+
+    Test celowo nie podmienia `_szukaj_szkicu`: sprawdza prawdziwą drogę od sygnału daty do odpowiedzi wątku."""
+    cfg, watek = watek_gotowy
+    _szkic_2026(watek)
+    dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    assert dialog._data_wystawienia.date() == QDate(2026, 8, 20)
+
+    dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText("250,00")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog._szukaj_szkicu()
+
+    assert dialog._data_wystawienia.date() == QDate(2026, 8, 25)
+    assert dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).text() == "250,00"
+    assert dialog._banner_wznowienie.isVisible()
+
+
+def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_gotowy, pomost_zadan):
+    """Szkic w 2026, potem data w 2027 bez szkicu: baner znika, numer wznawiany się zeruje,
+    a wpisana data zostaje."""
+    cfg, watek = watek_gotowy
+    _szkic_2026(watek)
+    dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    assert dialog._banner_wznowienie.isVisible()
+    assert dialog._numer_wznawiany is not None
+
+    dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog._szukaj_szkicu()
+
+    assert not dialog._banner_wznowienie.isVisible()
+    assert dialog._numer_wznawiany is None
+    assert dialog._data_wystawienia.date() == QDate(2027, 1, 5)
