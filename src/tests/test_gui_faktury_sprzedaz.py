@@ -1394,7 +1394,8 @@ def test_zmiana_nip_przy_wznowionym_szkicu_ostrzega_ze_nabywca_jest_ze_szkicu(qt
 
     assert ostrzezenie in dialog._etykieta_weryfikacji.text()
     assert dialog._pole_nazwa.text() == "Szkic sp. z o.o."
-    assert dialog._pole_adres_l1.text() == "ul. Szkicowa 3"
+    # Szkic bez pliku XML: cały adres (sklejony w bazie) idzie do linii 1, linia 2 zostaje pusta.
+    assert dialog._pole_adres_l1.text() == "ul. Szkicowa 3, 00-003 Szkicowo"
 
     dialog._pole_nip.setText(_NABYWCA_NIP)
 
