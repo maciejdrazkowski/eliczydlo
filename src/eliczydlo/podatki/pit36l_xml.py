@@ -205,7 +205,9 @@ def zaliczki_miesieczne(
                 miesiac,
                 rok=rok,
                 od_dzialalnosci=od_dzialalnosci,
-                koniec_przebiegu=miesiac == koniec,
+                # Zaliczka za niepełny kwartał wychodzi w miesiącu 3 kwartału (wiersz poniżej), jak w widoku
+                # `wylicz_miesiac_zaliczki`. Flaga zamykająca kwartał w miesiącu końca dałaby ją drugi raz.
+                koniec_przebiegu=False,
                 data_zakonczenia=koniec_dzialalnosci,
                 wplaty_do=(
                     wplaty_do_konca

@@ -304,9 +304,9 @@ def wylicz(
 
     # Suma zaliczek NALEŻNYCH za cały rok (art. 44 ust. 3f ustawy o PIT), nie
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
-    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco + deklaracja.zaliczka_kwartalna_po_koncu(
-        conn, rok, koniec_dzialalnosci=koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci
-    )
+    # Zaliczka za niepełny kwartał kończący się przy końcu działalności (koniec_przebiegu wyżej) już jest w sumie
+    # narastającej; drugie dodanie dublowałoby ją w należnych.
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
     # Od podatku odejmują się zaliczki FAKTYCZNIE wpłacone, nie należne —
     # inaczej zeznanie pokazywałoby zerową dopłatę komuś, kto przez cały
     # rok nie wpłacił ani złotówki. Zaliczki liczą się PER OKRES, nie

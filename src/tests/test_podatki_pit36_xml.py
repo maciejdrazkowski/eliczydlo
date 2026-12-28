@@ -1704,10 +1704,11 @@ def test_sprzeczne_odpowiedzi_pelnoletnie_w_grupie_odmawiaja():
 def test_prog_zerujacy_ulge_dodaje_uwage_o_pelnoletnim_uczacym_sie():
     """Jedno dziecko małoletnie (ur. 1.05.2015), 12 miesięcy, bez małżonka, dochód 60 000,00 zł, podatnik nie wychowuje
     samotnie (`False`). Próg 56 000 zł jest przekroczony, więc ulga na jedno dziecko przepada: zamiast 92,67 zł × 12 =
-    1 112,04 zł wychodzi 0,00 zł. Wynik niesie uwagę o pełnoletnim dziecku (art. 27f ust. 6). Przed poprawką
-    `UlgaNaDzieci` nie miał pola `uwaga`, więc asercja na atrybucie padała na AttributeError."""
+    1 112,04 zł wychodzi 0,00 zł. Wynik niesie uwagę o pełnoletnim dziecku (art. 27f ust. 6). Dziecko ma odpowiedź
+    „nie” o orzeczenie: bez niej program przy dochodzie ponad próg odmawia (test niżej), a nie zgaduje.
+    Przed poprawką `UlgaNaDzieci` nie miał pola `uwaga`, więc asercja na atrybucie padała na AttributeError."""
     ulga = pit36_ulgi.ulga_na_dzieci(
-        (_dziecko(samotnie_wychowuje=False),),
+        (_dziecko(samotnie_wychowuje=False, ma_orzeczenie=False),),
         rok=2026,
         malzonek_wpisany=False,
         dochod_podatnika=Decimal("60000.00"),
@@ -1715,6 +1716,21 @@ def test_prog_zerujacy_ulge_dodaje_uwage_o_pelnoletnim_uczacym_sie():
     )
     assert ulga.przysluguje_podatnik == Decimal("0")
     assert "art. 27f ust. 6" in ulga.uwaga
+
+
+def test_prog_bez_orzeczenia_nad_progiem_odmawia():
+    """Ta sama sytuacja bez odpowiedzi o orzeczenie (art. 27f ust. 2e w związku z art. 26 ust. 7d): dochód 60 000 zł
+    ponad próg 56 000 zł. Program nie zgaduje, czy próg obowiązuje, więc odmawia kodem
+    `podatki.ulga_dziecko_brak_orzeczenia`, a nie zwraca uwagi."""
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(samotnie_wychowuje=False),),
+            rok=2026,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("60000.00"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_brak_orzeczenia"
 
 
 def test_wydruk_zeznania_pokazuje_uwagi_ulgi():
