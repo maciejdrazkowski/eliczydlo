@@ -5067,7 +5067,7 @@ _ZRODLO_STATUSU_SPOLKI = _ZrodloStatusu(
 #: podatnik jest warunkowe.
 _WARUNEK_REJESTRU = (
     "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu. "
-    "Program nie wyłącza sprzedaży zwolnionej z art. 43 ust. 1 ani środki trwałe z art. 113 ust. 2 ustawy o VAT "
+    "Program nie wyłącza sprzedaży zwolnionej z art. 43 ust. 1 ani środków trwałych z art. 113 ust. 2 ustawy o VAT "
     "(poza dostawą z jedną pozycją), więc suma może być zawyżona. Sprzedaż niewpisana do żadnego z tych źródeł nie wchodzi do niej wcale, "
     "więc suma może też być zaniżona. "
 )
