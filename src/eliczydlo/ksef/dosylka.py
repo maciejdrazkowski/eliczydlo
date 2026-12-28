@@ -52,7 +52,7 @@ import httpx
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import aktywna, transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -308,6 +308,13 @@ def dosylka(
     `po_otwarciu_proby(proba_id, faktura_id, numer)` wołane jest zaraz po otwarciu próby wysyłki, PRZED
     żądaniem do KSeF. Wyjątek po tym punkcie zostawia próbę otwartą: wysyłka mogła dojść, więc wołający
     musi odróżnić „nic nie wysłano” od „wysyłka w toku”."""
+    # Zamiar wysyłki trwały tylko przy zewnętrznej transakcji. W cudzej cofnąłby się razem z nią, więc wysyłka
+    # nie rusza się wcale: ani uwierzytelnienie, ani żądanie.
+    if aktywna(conn):
+        raise KsefError(
+            "Dosyłki do KSeF nie wolno wykonać wewnątrz cudzej transakcji: zamiar wysyłki cofnąłby się razem z nią.",
+            kod="ksef.wysylka_w_transakcji",
+        )
     wiersze = _faktury_offline(conn)
     if not wiersze:
         return []

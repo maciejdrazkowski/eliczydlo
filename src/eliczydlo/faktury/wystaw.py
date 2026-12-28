@@ -58,7 +58,7 @@ from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import aktywna, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
@@ -907,6 +907,14 @@ def _wyslij_szkic(
     Kolejność jest wiążąca. Logowanie stoi przed zapisem zamiaru: gdy KSeF nie działa albo certyfikat jest zły,
     nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie. Zamiar zatwierdza się przed żądaniem HTTP, bo
     wysyłki nie da się cofnąć. `ponowienie` dopisuje do dziennika ślad, że poszła zapisana treść bez formularza."""
+    # Zamiar trwały tylko wtedy, gdy blok `transakcja` jest zewnętrzny. W cudzej transakcji wiersz zamiaru
+    # cofnąłby się razem z nią, a POST faktury wyszedłby mimo to, więc wysyłka nie rusza się wcale.
+    if aktywna(conn):
+        raise KsefError(
+            "Wysyłki do KSeF nie wolno wykonać wewnątrz cudzej transakcji: zamiar wysyłki cofnąłby się razem z nią, "
+            "a faktura mogłaby wyjść. Wystaw fakturę poza blokiem transakcji.",
+            kod="ksef.wysylka_w_transakcji",
+        )
     # Logowanie stoi przed zapisem zamiaru, tak jak w dosyłce: gdy KSeF nie działa albo certyfikat jest zły,
     # nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie.
     try:
