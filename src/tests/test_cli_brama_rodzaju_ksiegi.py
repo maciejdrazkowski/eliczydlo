@@ -348,6 +348,17 @@ def test_jpk_uzgodnij_na_spolce_odmawia_zamiast_raportu_z_pusta_ksiega(
     assert "Traceback" not in wydruk
 
 
+def test_vat_kasowy_na_spolce_nie_stoi_za_brama_kpir(
+    spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Odmowa JPK odsyła spółkę do `podatki vat-kasowy`, więc to polecenie nie może stać za bramką KPiR.
+    Przed poprawką brama odmawia kodem 1; po poprawce lista zapłat spółki kończy się kodem 0 i nie wspomina o księdze."""
+    kod = main(["--config", str(spolka.plik_config), "podatki", "vat-kasowy", "lista"])
+
+    assert kod == 0
+    assert "a nie podatkową księgę przychodów i rozchodów" not in capsys.readouterr().out
+
+
 def test_sama_grupa_bez_podpolecenia_konczy_sie_bledem_ze_wskazaniem_pomocy(
     spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
 ) -> None:
