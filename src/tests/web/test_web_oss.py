@@ -634,6 +634,14 @@ def _zgloszenie_ioss_w_bazie(baza_ksiegowa) -> None:
     baza_ksiegowa.commit()
 
 
+def _ustaw_status_vat_podmiotu(plik_config, status: str) -> None:
+    """Status VAT zapisany w `config.toml` podmiotu. Strona czyta config przy każdym żądaniu."""
+    tekst = plik_config.read_text(encoding="utf-8")
+    zmieniony = tekst.replace('status_vat = "niezarejestrowany"', f'status_vat = "{status}"', 1)
+    assert zmieniony != tekst, "w config podmiotu nie ma pola status_vat do ustawienia"
+    plik_config.write_text(zmieniony, encoding="utf-8")
+
+
 def _wpis_zestawienia_w_bazie(baza_ksiegowa) -> None:
     baza_ksiegowa.execute(
         "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta) "
@@ -644,6 +652,8 @@ def _wpis_zestawienia_w_bazie(baza_ksiegowa) -> None:
 
 @pokrywa_mutacje("zapisz_zestawienie_ioss")
 def test_zestawienie_ioss_zapisuje_wpis_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Od 1.01.2027 status VAT z configu decyduje o wpisie: podmiot testowy jest czynnym podatnikiem jawnie.
+    _ustaw_status_vat_podmiotu(ustawienia.cfg.plik_config, "czynny")
     csrf = zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)
     odp = klient.post(
