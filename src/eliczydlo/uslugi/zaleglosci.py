@@ -145,6 +145,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import odsetki as podatki_odsetki
 from eliczydlo.podatki import pit36_dane, pit36_roczny, pit36_ulgi, pit36l_roczny, pit37, zeznanie_plik
@@ -931,13 +932,48 @@ def _kwota_zdjeta(zaleglosc: Zaleglosc, objete: list[uslugi_decyzje.DecyzjaOrgan
     return min(zaliczkowe, zaleglosc.zaliczkowa) + doplaty
 
 
+def _powod_braku_cit(conn: sqlite3.Connection, decyzja: uslugi_decyzje.DecyzjaOrganu) -> str | None:
+    """Dlaczego zaliczka CIT z decyzji nie da się rozstrzygnąć, albo `None`.
+
+    Częstotliwość zaliczek z kartoteki CIT na koniec okresu obrotowego wyznacza termin raty kwartalnej (art. 25 ust. 1c
+    CIT), a okres obrotowy wyznacza, do kiedy liczą się odsetki (art. 53a OP). Bez któregokolwiek z nich program nie
+    zgaduje: decyzja nie jest stosowana, pozycja zostaje w pełnej kwocie, a powód idzie na listę."""
+    if decyzja.zobowiazanie != "zaliczka-cit":
+        return None
+    okres = ksiegi_model.okres_dla_daty(conn, _pierwszy_dzien(decyzja.okres))
+    if okres is None:
+        return (
+            f"Decyzja zaliczki CIT za {decyzja.okres} nie należy do żadnego okresu obrotowego, więc nie wiadomo, "
+            "do kiedy liczyć odsetki od jej rat. Decyzja nie jest stosowana, dopóki okresu nie będzie."
+        )
+    if podatki_cit.profil_lub_brak(conn, okres.data_do) is None:
+        return (
+            f"Decyzja zaliczki CIT za {decyzja.okres}: na koniec okresu obrotowego {okres.data_do.isoformat()} nie ma "
+            "kartoteki CIT spółki, a od niej zależy, czy zaliczki są miesięczne czy kwartalne. Decyzja nie jest "
+            "stosowana, dopóki kartoteki nie będzie. Zapisz ją poleceniem `cit profil ustal`."
+        )
+    return None
+
+
 def _przez_decyzje_organu(
-    conn: sqlite3.Connection, pozycje: list[Zaleglosc], dzisiaj: date
+    conn: sqlite3.Connection,
+    pozycje: list[Zaleglosc],
+    dzisiaj: date,
+    nie_sprawdzono: list[Nieustalone] | None = None,
 ) -> list[Zaleglosc]:
     """Decyzja obowiązująca na `dzisiaj` obejmuje kwotę (sumę rat) z brakującej kwoty pozycji
     tego zobowiązania i okresu. Reszta zostaje pozycją, a rata staje się pozycją rat. Złożenie
-    (np. DRA) to osobny obowiązek i zostaje."""
+    (np. DRA) to osobny obowiązek i zostaje.
+
+    Decyzja zaliczki CIT, której nie da się rozstrzygnąć (`_powod_braku_cit`), nie jest stosowana i trafia do
+    `nie_sprawdzono`, bo lista zaległości nie może przez nią się wywrócić."""
     aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
+    zgloszenia = nie_sprawdzono if nie_sprawdzono is not None else []
+    powody = {d.id: _powod_braku_cit(conn, d) for d in aktywne}
+    for decyzja in aktywne:
+        if powody[decyzja.id] is not None:
+            zgloszenia.append(Nieustalone(decyzja.okres, "zaliczka CIT", powody[decyzja.id]))
+    aktywne = [d for d in aktywne if powody[d.id] is None]
     okresy = ksiegi_model.okresy(conn)
     zostaw: list[Zaleglosc] = []
     # Decyzja odejmuje swoją kwotę tylko raz. Miesiąc dzielący dwa okresy obrotowe pasuje do pozycji obu okresów,
@@ -2281,7 +2317,7 @@ def _zaleglosci(
     pozycje = [_z_odsetkami(z, dzisiaj) for z in pozycje]
     # Pozycja samych odsetek bez kwoty (zaliczki do dnia złożenia) zostaje tylko z odsetkami albo z odmową.
     pozycje = [z for z in pozycje if z.czego_brak != "odsetki" or z.odsetki or z.odsetki_odmowa]
-    pozycje = _przez_decyzje_organu(conn, pozycje, dzisiaj)
+    pozycje = _przez_decyzje_organu(conn, pozycje, dzisiaj, nie_sprawdzono)
     pozycje = [_z_przedawnieniem(z, dzisiaj) for z in pozycje]
     # Zgłoszenia ZUS nie podlegają przedawnieniu z art. 70 OP, więc dokładane są po nim.
     pozycje.extend(

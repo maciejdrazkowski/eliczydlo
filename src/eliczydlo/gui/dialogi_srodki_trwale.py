@@ -834,7 +834,7 @@ class WyposazenieDialog(QDialog):
             )
             for kolumna, tekst in enumerate(wartosci):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
-        self._przycisk_zlikwiduj.setEnabled(bool(self._pozycje) and not self._zajety)
+        self._odswiez_przycisk_likwidacji()
         if self._pozycje:
             self._etykieta.setText(f"Pozycji w ewidencji: {len(self._pozycje)}.")
         else:
@@ -843,7 +843,7 @@ class WyposazenieDialog(QDialog):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
         self._przycisk_dodaj.setEnabled(not zajety)
-        self._przycisk_zlikwiduj.setEnabled(not zajety and bool(self._pozycje))
+        self._odswiez_przycisk_likwidacji()
         self._przycisk_odswiez.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Zapisywanie…")
