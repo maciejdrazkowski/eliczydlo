@@ -8,8 +8,9 @@ w `faktura_zakupu` zostaje z 10 700 zł i nie może być czytany jako należnoś
 
 from __future__ import annotations
 
+import pytest
 import sqlite3
-from datetime import date
+from datetime import UTC, datetime, date
 from decimal import Decimal
 
 from eliczydlo.bank import dopasowanie as dop
@@ -28,6 +29,12 @@ from tests.test_vat_rr_uslugi import (  # noqa: F401 (fixtury RR)
 )
 
 RACHUNEK_WLASNY = "PL0"
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 def _rachunek_wlasny_pln(conn: sqlite3.Connection) -> None:

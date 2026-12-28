@@ -397,6 +397,8 @@ nano /var/lib/eliczydlo/config.toml
 - `[firma] adres` jest wypełniony.
 - `[podatki] brak_pracodawcow`: ustaw `true` tylko wtedy, gdy podatnik nigdy nie miał pracodawcy, a lista `nip_pracodawcow` jest pusta. W przeciwnym razie wpisz NIP-y pracodawców jako listę napisów w cudzysłowie, po 10 cyfr, np. `nip_pracodawcow = ["1234563218"]`; inny zapis program odrzuca komunikatem. Brak klucza znaczy `false`. To decyzja właściciela, program jej nie zgaduje.
 - `[zus] nazwa_skrocona_platnika`: nazwa skrócona z ePłatnika, do 31 znaków. Wymaga jej każda DRA, także właściciela bez pracowników. Bez niej program odmawia.
+
+Prawa do configu: plik `config.toml` ma należeć do `eliczydlo:eliczydlo` z prawami `0660`, a katalog `/var/lib/eliczydlo` do grupy `eliczydlo` z bitem `2770`. Zapis danych firmy z okna i ze strony (Centrum systemu, Ustawienia firmy) zmienia ten plik, więc grupa musi mieć prawo zapisu. Gdy go nie ma, `deploy/instaluj.sh` wypisze ostrzeżenie z poleceniem `chmod`; prawa sam nie zmienia.
 - `[zus] rachunek_skladkowy`: numer rachunku składkowego z decyzji ZUS. Config z 0.1.0 nie ma sekcji `[zus]`, więc ją dopisz. Bez numeru kod QR składki nie powstaje: na stronie przy tym wierszu stoi powód zamiast przycisku, a w oknie komórka pokazuje „Brak kodu” i pełny powód pod tabelą.
 - `[mail]`: potrzebna tylko przy wysyłce faktur e-mailem. Config z 0.1.0 jej nie ma.
 

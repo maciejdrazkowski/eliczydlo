@@ -635,10 +635,10 @@ def _zakup_z_platnoscia(conn, *, nr: int, vat: str, data: str, mpp: int | None) 
     return faktura
 
 
-def _zasiej_p39_zero(conn, kontekst, okres: str) -> None:
+def _zasiej_p39_zero(cfg, conn, kontekst, okres: str) -> None:
     """P_39 za `okres` wpisane przez człowieka jako 0. Firma działa od 2026 r., a deklaracji za poprzedni miesiąc
     (kwartał) w programie nie ma, więc program nie zgaduje nadwyżki i bez tego wpisu udziału ani zaległości VAT nie liczy."""
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, "0", kontekst=kontekst)
 
 
 def _zero_sprzedaz_2026(conn) -> None:
@@ -649,7 +649,7 @@ def _zero_sprzedaz_2026(conn) -> None:
 
 
 def test_udzial_na_bazie_granica_95_procent(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł = 950 zł (MPP, znacznik 1) + 50 zł (zwykły przelew, znacznik 0). 950 zł to dokładnie
     # 95,00 %, a art. 108c ust. 2 wymaga co najmniej 95 %: próg spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -699,7 +699,7 @@ def test_ujemna_korekta_w_p48_nie_daje_orzeczenia_o_progu(conn_czynny, cfg, monk
 
 
 def test_zaplata_bez_znacznika_daje_nie_da_sie_orzec_tylko_gdy_moze_zmienic_wynik(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł: 900 zł oznaczone MPP, 100 zł bez znacznika. Dolnie 90 %, górnie 100 %: wynik zależy
     # od znacznika, więc program nie orzeka.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="900.00", data="2027-01-04", mpp=1)
@@ -715,7 +715,7 @@ def test_zaplata_bez_znacznika_daje_nie_da_sie_orzec_tylko_gdy_moze_zmienic_wyni
 
 
 def test_zaplata_bez_znacznika_nie_psuje_progu_gdy_dolnie_juz_spelniony(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł: 950 zł oznaczone MPP, 50 zł bez znacznika. Dolnie 95,00 % już spełnia próg,
     # więc program podaje wynik mimo zapłaty bez znacznika (decyzja 4).
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -726,7 +726,7 @@ def test_zaplata_bez_znacznika_nie_psuje_progu_gdy_dolnie_juz_spelniony(conn_czy
 
 
 def test_zaplata_bez_znacznika_nie_moze_podniesc_udzialu_ponad_prog(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # 800 zł oznaczone MPP, 100 zł bez znacznika: najwyżej 900 zł (90 %), więc próg na pewno nie spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="800.00", data="2027-01-04", mpp=1)
     _zakup_z_platnoscia(conn_czynny, nr=2, vat="100.00", data="2027-01-05", mpp=None)
@@ -749,7 +749,7 @@ def _deklaracja_v7m(conn, *, p_48: str, p_51: str = "0") -> None:
 
 
 def test_mianownik_to_p48_deklaracji_gdy_zgadza_sie_z_danymi(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł = 950 zł (MPP) + 50 zł (zwykły przelew). Deklaracja za 2027-01 wykazuje P_48 = 1000 zł,
     # czyli tyle co dane: mianownik z deklaracji, licznik z tych samych faktur. 950 / 1000 = 95,00 %, próg spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -807,7 +807,7 @@ def _wyciag_mpp(conn, faktura: int, *, hash_pozycji: str, opis: str, kwota: str,
 
 
 def test_zaplata_mpp_faktury_w_euro_porownuje_vat_w_zlotych(conn_czynny, cfg, tmp_path, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Faktura w EUR: VAT 230 EUR, czyli 920 zł według XML (P_14_1W). Przelew MPP 4920 zł z /VAT/460,00 to połowa VAT
     # faktury: 460 / 920 = 50 %. Druga faktura w PLN, zwykły przelew, VAT 80 zł. Naliczony 920 + 80 = 1000 zł, z MPP
     # 460 zł: 46,00 %, próg niespełniony. Przed poprawką porównanie szło 460 zł z 230 (EUR): 100 % z 920 zł, czyli 92 %.
@@ -824,7 +824,7 @@ def test_zaplata_mpp_faktury_w_euro_porownuje_vat_w_zlotych(conn_czynny, cfg, tm
 
 
 def test_zaplata_mpp_faktury_w_euro_bez_vat_w_zlotych_nie_zgaduje_kursu(conn_czynny, cfg, tmp_path, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Faktura w EUR bez P_14_1W: program nie przelicza kursem (kurs dekretu nie jest kursem VAT z art. 31a). Zapłata MPP
     # nie ma więc z czym się porównać: dolna granica 0 zł, górna 920 zł (cały VAT z rejestru). 920 / 1000 = 92 % < 95 %,
     # więc „nie spełniony” jest pewny nawet przy górnej granicy, a faktura trafia do nierozstrzygniętych.
@@ -841,7 +841,7 @@ def test_zaplata_mpp_faktury_w_euro_bez_vat_w_zlotych_nie_zgaduje_kursu(conn_czy
 
 
 def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Kierunek 1: deklaracja wykazuje P_48 = 1200 zł, a dane dają 1000 zł (950 zł MPP). 950 / 1200 = 79,17 % byłoby
     # z innego zbioru niż licznik, więc program nie orzeka i podaje, co zrobić.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -869,7 +869,7 @@ def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_
 
 
 def test_zaplata_czesciowa_liczy_vat_z_komunikatu_a_nie_kwote_przelewu(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Faktura z VAT 2300 zł. Rata 6150 zł w MPP z /VAT/1150,00 i druga rata 6150 zł zwykłym przelewem. Licznik to
     # VAT z komunikatu: 1150 zł, a nie 6150 zł brutto. 1150 / 2300 = 50,00 %, próg niespełniony (gdyby brutto
     # liczyło się jako VAT, wyszłoby 100 %).
@@ -894,7 +894,7 @@ def test_zaplata_czesciowa_liczy_vat_z_komunikatu_a_nie_kwote_przelewu(conn_czyn
 
 
 def test_zaplata_mpp_bez_kwoty_vat_w_opisie_nie_rozstrzyga_progu(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Naliczony 950 zł, zapłata oznaczona MPP, ale bez podpola /VAT/: nie wiadomo, ile VAT poszło w MPP. Dolna
     # granica to 0 zł (0 %), górna to cały VAT faktury (100 %), więc wynik zależy od kwoty: program nie orzeka.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -939,7 +939,7 @@ def test_adapter_usuwa_wpis_obnizenia_z_bazy(conn, cfg, kontekst):
 
 def test_kwartalnik_udzial_liczy_sie_z_kwartalu_bez_zwrotu(conn_czynny, cfg, kontekst):
     # Kwartał liczy P_39 po kluczu jego ostatniego miesiąca, więc wpis zasiewa się za 2027-03.
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-03")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-03")
     # Kwartalnik: udział za I kwartał (okres 2027-01) liczy się z kwartału, bez zwrotu na rachunek VAT.
     # Zakupy z lutego i marca: 950 zł MPP + 50 zł zwykłym przelewem = 1000 zł naliczonego, 95,00 %.
     conn_czynny.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
@@ -967,7 +967,7 @@ def _utnij_profil(conn, *, do: str) -> None:
 def test_udzial_przy_nieznanej_metodzie_podaje_powod_zamiast_miesiaca(conn_czynny, cfg, kontekst, zmiana_metody):
     # Zakupy stycznia: 950 zł w MPP i 50 zł zwykłym przelewem. Sam styczeń dałby 95,00 % i próg spełniony, ale
     # kwartalnik liczy cały kwartał, więc bez metody udziału nie ma.
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
     _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
     _utnij_profil(conn_czynny, do="2027-01-15")
@@ -991,7 +991,7 @@ def test_udzial_przy_nieznanej_metodzie_podaje_powod_zamiast_miesiaca(conn_czynn
 def test_udzial_bez_dnia_czynnego_nie_dostaje_powodu_o_metodzie(conn, cfg, kontekst):
     # Profil „niezarejestrowany” przez cały okres: metody nie ma, bo nie ma JPK. Udział liczy się jak dotąd z miesiąca,
     # 950 / 1000 = 95,00 %, bez zdania o nieznanej metodzie.
-    _zasiej_p39_zero(conn, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn, kontekst, "2027-01")
     _zakup_z_platnoscia(conn, nr=1, vat="950.00", data="2027-01-04", mpp=1)
     _zakup_z_platnoscia(conn, nr=2, vat="50.00", data="2027-01-05", mpp=0)
 
@@ -1065,7 +1065,7 @@ def test_lista_obnizen_przy_nieznanej_metodzie_porownuje_tylko_z_deklaracja(conn
     # Wpis Z = 10 000 zł powstał przy metodzie miesięcznej, potem profil skrócono. P_51 z ewidencji nie liczy się wcale
     # (pusty styczeń dałby 0 zł i fałszywe „do przeliczenia”). Zapisana deklaracja z P_51 = 12 000 zł dalej mówi, że Z się
     # nie zgadza.
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     _obnizenie(conn_czynny, cfg, kontekst)
     _utnij_profil(conn_czynny, do="2027-01-15")
 
@@ -1097,7 +1097,7 @@ def test_obnizenie_kwartalnika_od_startu_w_srodku_miesiaca_idzie_na_koniec_kwart
 
 
 def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zapłacony zwykłym przelewem.
     # P_51 = 460 - 230 = 230 zł, termin wpłaty 25.02.2027. Brak jakiejkolwiek deklaracji zwrotu.
     sprzedaz = _dodaj_fakture_sprzedazy(
@@ -1118,7 +1118,7 @@ def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czy
 
 
 def test_pozycja_skrzynki_108c_niezgodna_deklaracja_nie_znika_po_cichu(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Zaległość jak w teście wyżej: VAT 460 - 230 = 230 zł za 2027-01. Deklaracja wykazuje P_48 = 230, a potem dopisano
     # zakup 100 zł zwykłym przelewem: dane dają 130 + 230 = 330 zł naliczonego, więc udziału nie ma. Pozycja zostaje.
     sprzedaz = _dodaj_fakture_sprzedazy(
@@ -1138,7 +1138,7 @@ def test_pozycja_skrzynki_108c_niezgodna_deklaracja_nie_znika_po_cichu(conn_czyn
 
 
 def test_pozycja_skrzynki_108c_nie_znika_po_roku(conn_czynny, cfg, kontekst):
-    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zasiej_p39_zero(cfg, conn_czynny, kontekst, "2027-01")
     # Ta sama zaległość za 2027-01 z udziałem poniżej 95 %: dwa lata później (2029) nadal jest w Skrzynce.
     sprzedaz = _dodaj_fakture_sprzedazy(
         conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
@@ -1329,8 +1329,8 @@ def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
     _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
     # Luty i marzec: deklaracji za poprzedni miesiąc w programie nie ma, więc P_39 wpisuje człowiek (zero).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-02", "0", kontekst=kontekst)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-03", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn_czynny, "2027-02", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn_czynny, "2027-03", "0", kontekst=kontekst)
     _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))

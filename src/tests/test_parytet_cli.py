@@ -165,7 +165,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
-    ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
         "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
@@ -757,6 +756,8 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `ryczalt przychod-roku potwierdz`: CLI woła adapter wprost, a potwierdzenie idzie jedną usługą.
+        (_MODUL_ADAPTERA, "potwierdz_przychod_roku_ryczalt"),
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
@@ -771,6 +772,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "korekta_rejestracji_oss"),
         (_MODUL_ADAPTERA, "przelicz_wiersze_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
+        (_MODUL_ADAPTERA, "zapisz_kwote_spoza_faktur_oss"),
+        (_MODUL_ADAPTERA, "usun_kwote_spoza_faktur_oss"),
         (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),
         (_MODUL_ADAPTERA, "wydruk_viu_do"),

@@ -10,8 +10,10 @@
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
 {% if sciezka_zapisu %}
-  {% if uwagi_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Uwagi o pozycjach: " ~ uwagi_pozycji | join(" ")) }}{% endif %}
-  {% if ostrzezenie_pliku %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". OSTRZEŻENIE: " ~ ostrzezenie_pliku) }}{% endif %}
+  {% set tekst_zapisu = "Plik JPK zapisano: " ~ sciezka_zapisu ~ "." %}
+  {% if uwagi_pozycji %}{% set tekst_zapisu = tekst_zapisu ~ " Uwagi o pozycjach: " ~ (uwagi_pozycji | join(" ")) %}{% endif %}
+  {% if ostrzezenie_pliku %}{% set tekst_zapisu = tekst_zapisu ~ " OSTRZEŻENIE: " ~ ostrzezenie_pliku %}{% endif %}
+  {{ komunikat("uwaga", tekst_zapisu) }}
   {# JPK_V7K ma okres, a JPK_ST rok: `/vat-jpk/pobierz` przyjmuje tylko okres, więc ST ma własną trasę po roku. #}
   {% if okres %}<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>{% elif zapisany_rodzaj == "JPK_ST" and ostrzezenie_pliku %}<p><a class="przycisk" href="/vat-jpk/pobierz-st?rok={{ rok }}">Pobierz zapisany plik JPK_ST</a></p>{% endif %}
 {% endif %}
@@ -60,13 +62,13 @@
     {% if ostrzezenie_v7k %}{{ komunikat("uwaga", ostrzezenie_v7k) }}{% endif %}
     {{ komunikat("info", wykluczenia_v7k) }}
     <div class="wiersz-przyciskow">
-      <form method="post" action="/vat-jpk/generuj-v7k">
+      <form method="post" action="/vat-jpk/podglad-v7k">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_v7k }}">
         <input type="hidden" name="okres" value="{{ okres }}">
         {% if ostatni_miesiac_kwartalu %}{{ wybor("zwrot_termin", "Nadwyżka z P_53 (deklaracja kwartalna za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="v7k-zwrot-") }}{% endif %}
         <label>Uzasadnienie korekty (tylko przy nadpłacie ponad {{ prog_uzasadnienia_korekty }}, art. 81 § 2b OP; puste przy pierwszym złożeniu)<input type="text" name="uzasadnienie" autocomplete="off"></label>
-        <button type="submit">Wygeneruj JPK_V7K i pobierz</button>
+        <button type="submit">Podgląd JPK_V7K i zapis</button>
       </form>
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk-v7k">Podgląd JPK_V7K z pliku programu</a>
     </div>
@@ -74,13 +76,13 @@
     {% else %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7M za {{ okres }}</h2></div>
     <div class="wiersz-przyciskow">
-      <form method="post" action="/vat-jpk/generuj-v7m">
+      <form method="post" action="/vat-jpk/podglad-v7m">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_v7m }}">
         <input type="hidden" name="okres" value="{{ okres }}">
         {{ wybor("zwrot_termin", "Nadwyżka z P_53 (JPK_V7M za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="v7m-zwrot-") }}
         <label>Uzasadnienie korekty (tylko przy nadpłacie ponad {{ prog_uzasadnienia_korekty }}, art. 81 § 2b OP; puste przy pierwszym złożeniu)<input type="text" name="uzasadnienie" autocomplete="off"></label>
-        <button type="submit">Wygeneruj JPK_V7M i pobierz</button>
+        <button type="submit">Podgląd JPK_V7M i zapis</button>
       </form>
       {% if pkpir %}<a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>{% endif %}
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
@@ -131,7 +133,7 @@
 
   <section aria-labelledby="naglowek-nadwyzka">
     <div class="karta-naglowek"><h2 id="naglowek-nadwyzka">Nadwyżka z poprzedniej deklaracji (P_39)</h2></div>
-    <p>Program bierze P_39 z deklaracji za poprzedni miesiąc, gdy jest w programie. Gdy jej tam nie ma (nowy podatnik albo miesiąc nie wygenerowany w programie), wpisz nadwyżkę z deklaracji złożonej poza programem za {{ okres }}, także 0. Bez wpisu JPK za {{ okres }} nie powstanie.</p>
+    <p>Program bierze P_39 z pliku, który urząd przyjął za poprzedni okres. Przed przyjęciem pierwszeństwo ma wpis ręczny, a nie szkic z programu, bo bez tego nie byłoby drogi wpisania kwoty złożonej poza programem. Gdy nic nie przyjęto i nie ma szkicu (nowy podatnik albo miesiąc nie wygenerowany w programie), wpisz nadwyżkę z deklaracji złożonej poza programem za {{ okres }}, także 0. Bez wpisu JPK za {{ okres }} nie powstanie. Gdy za poprzedni okres urząd przyjął czytelny plik, wpis nie zostanie zapisany, chyba że po tej wysyłce zarejestrowano przyjętą korektę złożoną poza programem. Wtedy wpis przechodzi i ma pierwszeństwo.</p>
     <form method="post" action="/vat-jpk/nadwyzka-otwarcia">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_nadwyzka }}">

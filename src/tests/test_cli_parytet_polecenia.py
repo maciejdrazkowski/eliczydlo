@@ -181,17 +181,21 @@ def test_wydruk_skladki_zapisuje_plik(repo):
     assert len(pliki) == 1
 
 
-def test_ustawienia_firma_zapisuje_dziennik_i_nie_rusza_configu(repo, capsys):
+def test_ustawienia_firma_zapisuje_config_i_dziennik(repo, capsys):
     przed = (repo / "config.toml").read_bytes()
     assert _uruchom(
         repo, "ustawienia", "firma", "--zmien", "firma.nazwa=Nowa Nazwa", "--od", "2026-02-01"
     ) == 0
-    assert (repo / "config.toml").read_bytes() == przed
+    # Program zapisuje plik sam: zmienia się tylko wiersz nazwy, a poprzednia treść zostaje w `.poprzedni`.
+    po = (repo / "config.toml").read_bytes()
+    assert [w for w in po.splitlines() if w not in przed.splitlines()] == [b'nazwa = "Nowa Nazwa"']
+    assert len(po.splitlines()) == len(przed.splitlines())
+    assert (repo / "config.toml.poprzedni").read_bytes() == przed
     wpisy = _dziennik(repo, "ustawienia_zapisz_dane_firmy")
     assert len(wpisy) == 1
     assert "Nowa Nazwa" in wpisy[0]["dane_po"]
     assert '"z_wartosci": "Testowa"' in wpisy[0]["dane_po"]
-    assert 'nazwa = "Nowa Nazwa"' in capsys.readouterr().out
+    assert 'Zapisano w ' in capsys.readouterr().out
 
 
 def test_ustawienia_firma_nieznany_klucz_odmawia(repo):

@@ -403,13 +403,23 @@ def zatwierdz_dopasowanie(
 
 
 def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[int]:
-    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (rok daty płatności)."""
+    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (`_rok_roznicy`)."""
     return sorted(
         {
-            int(r[0][:4])
-            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+            _rok_roznicy(conn, data_platnosci, wpis_id)
+            for data_platnosci, wpis_id in conn.execute(
+                "SELECT data_platnosci, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+            ).fetchall()
         }
     )
+
+
+def _rok_roznicy(conn: sqlite3.Connection, data_platnosci: str, wpis_id: int | None) -> int:
+    """Rok eksportu KPiR dla wiersza różnicy kursowej: rok jego wpisu, a bez wpisu rok zapłaty. Wpis zapłaty przed
+    fakturą idzie w roku faktury (`kpir.roznice_kursowe._data_wpisu`), więc sam rok zapłaty bywa inny."""
+    if wpis_id is None:
+        return int(data_platnosci[:4])
+    return int(conn.execute("SELECT rok FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0])
 
 
 def cofnij_przypisanie(
@@ -421,7 +431,6 @@ def cofnij_przypisanie(
     `kpir-RRRR.csv` roku płatności, a przy zamkniętym miesiącu cofnięcie odmawia.
     Odmowy i zasady: `bank.dopasowanie.cofnij_przypisanie`."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         # Wiersz różnicy znika przy cofnięciu, więc jego rok czyta się przed nim.
@@ -639,6 +648,14 @@ class WynikPoprawyRoznicy:
     ostrzezenia: tuple[str, ...] = ()  # zapłata za środek przed przyjęciem: kwota do doliczenia do ceny nabycia
 
 
+def _rok_wiersza_roznicy(conn: sqlite3.Connection, roznica_id: int) -> int | None:
+    """Rok eksportu wpisu wiersza różnicy (`_rok_roznicy`); `None`, gdy wiersza nie ma."""
+    wiersz = conn.execute(
+        "SELECT data_platnosci, kpir_wpis_id FROM roznica_kursowa WHERE id = ?", (roznica_id,)
+    ).fetchone()
+    return None if wiersz is None else _rok_roznicy(conn, wiersz[0], wiersz[1])
+
+
 def popraw_kwote_roznicy(
     cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst
 ) -> WynikPoprawyRoznicy:
@@ -647,9 +664,11 @@ def popraw_kwote_roznicy(
     Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
     from eliczydlo.uslugi import kpir as uslugi_kpir
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
+        # Rok starego wpisu bierze się przed poprawką: po niej wiersz wskazuje już nowy wpis (albo żaden), a storno
+        # idzie w roku starego wpisu. Eksportuje się oba lata, także gdy nowej różnicy nie ma.
+        stary_rok = _rok_wiersza_roznicy(conn, roznica_id)
         ostrzezenia = roznice_kursowe.popraw_kwote_waluty(
             conn,
             roznica_id=roznica_id,
@@ -659,10 +678,8 @@ def popraw_kwote_roznicy(
         )
         if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
-        rok = int(
-            conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
-        )
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn, (rok,))
+        lata = sorted({rok for rok in (stary_rok, _rok_wiersza_roznicy(conn, roznica_id)) if rok is not None})
+        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn, tuple(lata))
         return WynikPoprawyRoznicy(zmieniono=True, eksport=eksport, ostrzezenia=(*ostrzezenia, *_dopisz(ostrzezenie)))
 
 

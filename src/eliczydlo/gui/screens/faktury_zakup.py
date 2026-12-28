@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -1019,9 +1019,10 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_RR_ROZLICZ_KOREKTE:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRozliczeniaKorektyRR)
-            QMessageBox.information(
-                self, "Korekta rozliczona", f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
-            )
+            komunikat = f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
+            if wynik.korekta_jpk is not None:
+                komunikat += f" {wynik.korekta_jpk}"
+            QMessageBox.information(self, "Korekta rozliczona", komunikat)
             self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
             self._ustaw_zajety(False)
@@ -1137,6 +1138,10 @@ class EkranFakturyZakupu(QWidget):
             )
             return
         pokaz_blad_domenowy(self, wyjatek)
+        if isinstance(wyjatek, BazaError) and wyjatek.kod == "eksport.po_zapisie":
+            # Zapis jest już w bazie, a odmówił tylko eksport po nim. Lista ma pokazać stan po zapisie, bo inaczej
+            # ponowne wystawienie dałoby drugi numer tej samej faktury.
+            self.odswiez()
 
     def _ustaw_siec_niedostepna(self, powod: str) -> None:
         self._siec_niedostepna = True

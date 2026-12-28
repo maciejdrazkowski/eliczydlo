@@ -29,8 +29,10 @@ _POLA_ZAKUP: tuple[str, ...] = (
     "k_40", "k_41", "k_42", "k_43",
 )
 
-#: Kolumny K_xx, które raport kasy (RO) i dokument WEW wypełniają w rejestrze sprzedaży (jak w `jpk.dane`).
+#: Kolumny K_xx, które dokument WEW wypełnia w rejestrze sprzedaży (jak w `jpk.dane`).
 _KOLUMNY_K_BEZ_FAKTURY: tuple[str, ...] = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+#: Kolumny K_xx raportu kasy (RO): zwolniona (K_10) i 0 % (K_13) jak w `jpk.dane` (migracja 0494).
+_KOLUMNY_RAPORTU_KASY: tuple[str, ...] = ("k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 
 
 def _pusty_gdy_none(wartosc: object) -> object:
@@ -67,7 +69,7 @@ def _sprzedaz_bez_faktury(conn: sqlite3.Connection, warunek_okresu: str, paramet
                 "typ_dokumentu": "RO",
                 "tp": 0,
             }
-            | {k: w[k] for k in _KOLUMNY_K_BEZ_FAKTURY}
+            | {k: w[k] for k in _KOLUMNY_RAPORTU_KASY}
         )
     for w in conn.execute(
         f"SELECT * FROM rejestr_vat_wewnetrzny WHERE okres {warunek_okresu} "

@@ -22,10 +22,12 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from eliczydlo.bledy import KpirError
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.rozstrzygnij import WynikRozstrzygniecia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
@@ -706,6 +708,67 @@ def test_raport_kasy_poprawiony_formularz_tym_samym_tokenem_zapisuje_raport(
     assert "RO/2026/0001" in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 1
     assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy") == ("1000.00", "230.00")
+
+
+def _ustaw_vat_czynny(baza_ksiegowa) -> None:
+    """Profil JDG z czynnym VAT od 1.01.2026: RO zw wymaga statusu czynnego na dzień raportu."""
+    with transakcja(baza_ksiegowa):
+        podatki_profil.zapisz(
+            baza_ksiegowa,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+
+
+@JDG
+def test_raport_kasy_zw_zapisuje_k10_bez_podatku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Stawka zw z formularza idzie do K_10 bez VAT: ta sama usługa co CLI i okno (reguła 4)."""
+    _ustaw_vat_czynny(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1000,00", "stawka": "zw"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "RO/2026/0001" in odp.text
+    assert wiersz(ustawienia, "SELECT stawka, netto, podatek, k_10, k_13 FROM rejestr_vat_raport_kasy") == (
+        "zw",
+        "1000.00",
+        "0.00",
+        "1000.00",
+        None,
+    )
+
+
+@JDG
+def test_raport_kasy_zw_bez_statusu_czynnego_to_odmowa_z_droga_przez_fakture(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Firma ze statusem innym niż czynny nie zapisuje RO zw: licznik art. 113 nie czyta raportów kasy.
+    Odmowa wskazuje fakturę zwolniony_113 jako drogę dla sprzedaży zwolnionej."""
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1000,00", "stawka": "zw"},
+    )
+
+    assert "wymaga statusu czynnego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in odp.text
+    assert "zwolniony_113" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
+
+
+@JDG
+def test_strona_raportu_kasy_oferuje_stawki_0_procent_i_zw(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Lista stawek na stronie ma 0 % (K_13) i zw (K_10); zw bez znaku %."""
+    tekst = klient.get("/faktury-sprzedaz").text
+
+    assert '<option value="0">0%</option>' in tekst
+    assert '<option value="zw">zw</option>' in tekst
 
 
 @pokrywa_mutacje("usun_raport_kasy")

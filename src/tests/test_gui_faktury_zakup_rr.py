@@ -335,6 +335,49 @@ def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
     assert [w.tytul for w in zapadka_okien_bledu.statyczne] == ["Faktura VAT RR wystawiona"]
 
 
+def test_blad_eksportu_po_wystawieniu_odswieza_tabele(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Faktura jest już zapisana, a eksport po zapisie pada (plik otwarty w Excelu). Komunikat każe sprawdzić, czy zapis
+    # jest, więc tabela musi pokazać fakturę. Bez odświeżenia zostaje stara lista i kolejne wystawienie dałoby drugi numer.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    rolnik_id = ekran._rolnicy[0].id
+    monkeypatch.setattr(WystawRRDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        WystawRRDialog,
+        "parametry",
+        lambda self: {
+            "rolnik_id": rolnik_id,
+            "data_nabycia": date(2026, 4, 15),
+            "data_wystawienia": date(2026, 4, 15),
+            "produkt": "Pszenica",
+            "klasa_jakosc": "klasa I",
+            "jednostka": "t",
+            "ilosc": "10",
+            "cena": "1000,00",
+            "zwiazane_z_dostawa": True,
+            "dostawa_ciagla": False,
+        },
+    )
+
+    def eksport_pada(*_args, **_kwargs):
+        raise PermissionError(13, "Brak dostępu", "dane/eksport/kpir-2026.csv")
+
+    monkeypatch.setattr("eliczydlo.uslugi.eksport._eksportuj_pliki", eksport_pada)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._wystaw_rr()
+    qtbot.waitUntil(lambda: ekran._tabela_rr.rowCount() == 2, timeout=5000)
+
+    assert len(zapadka_okien_bledu) == 1
+    assert "sprawdź, czy jest już zapisana" in zapadka_okien_bledu[0].tekst
+    numery = {ekran._tabela_rr.item(indeks, 0).text() for indeks in range(ekran._tabela_rr.rowCount())}
+    assert numery == {"RR/2026/0001", "RR/2026/0002"}
+    assert not ekran._zajety
+
+
 def test_udana_zaplata_rr_prawdziwym_dialogiem_zapisuje_dzien_zaplaty(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):

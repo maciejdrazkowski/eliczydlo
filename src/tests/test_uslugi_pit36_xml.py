@@ -268,6 +268,49 @@ def test_polecenie_pit36_dane_ustaw_i_xml(jdg, tmp_path: Path, capsys):
     assert "Podatek należny (poz. 306): 20400 zł" in wyjscie
 
 
+_CLI_ADRES = [
+    "--wojewodztwo", "mazowieckie", "--powiat", "Testowy", "--gmina", "Testowo",
+    "--miejscowosc", "Testowo", "--kod-pocztowy", "00-001", "--ulica", "Testowa", "--nr-domu", "1",
+]
+_CLI_MALZONEK = [
+    "--malzonek-nip", "80010100109", "--malzonek-imie", "Anna", "--malzonek-nazwisko", "Testowa",
+    "--malzonek-data-urodzenia", "1980-01-01", "--malzonek-przychod", "12000", "--malzonek-koszty", "500",
+    "--malzonek-zaliczka", "1500", "--malzonek-skladki-spoleczne", "1645.20",
+    "--malzonek-sposob-zaliczek", "kwartalne",
+]
+
+
+def test_polecenie_pit36_dane_ponowny_zapis_nie_kasuje_malzonka(jdg, tmp_path: Path, capsys):
+    """Zapis z jedną flagą (`--miejscowosc`) bierze resztę pól z zapisanego zeznania, więc adres i małżonek zostają.
+    Małżonka usuwa dopiero `--usun-malzonka`, a łączenie go z danymi małżonka to odmowa."""
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg
+    conn.close()
+    ustaw = ["--config", str(plik), "podatki", "pit36-dane", "ustaw", "--rok", "2026"]
+    pokaz = ["--config", str(plik), "podatki", "pit36-dane", "pokaz", "--rok", "2026"]
+
+    assert main([*ustaw, *_CLI_ADRES, *_CLI_MALZONEK]) == 0, capsys.readouterr().out
+    capsys.readouterr()
+
+    assert main([*ustaw, "--miejscowosc", "Radom"]) == 0, capsys.readouterr().out
+    capsys.readouterr()
+    assert main(pokaz) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Radom" in wyjscie
+    assert "przychód 12000" in wyjscie
+    assert "Rozliczenie indywidualne." not in wyjscie
+
+    assert main([*ustaw, "--usun-malzonka", "--malzonek-imie", "Ewa"]) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+    assert main([*ustaw, "--usun-malzonka"]) == 0, capsys.readouterr().out
+    capsys.readouterr()
+    assert main(pokaz) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Rozliczenie indywidualne." in wyjscie
+    assert "Radom" in wyjscie
+
+
 def _malzonek_pit36(*, przychod: str, koszty: str, zaliczka: str = "1000", skladki: str = "0.00") -> pit36_xml.DaneMalzonkaP36:
     return pit36_xml.DaneMalzonkaP36(
         identyfikator="1111111111",

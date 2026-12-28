@@ -16,7 +16,7 @@ Skarbowym, a złożenie odnotowuje w programie.
 | `model.py` | Klucz pozycji (grupa, kraj, numer VAT UE, flaga), zaokrąglenie do pełnych złotych, różnica stanów BYŁO/JEST |
 | `xml.py` | Budowa XML VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E; każdy dokument przechodzi `WalidatorXSD` przed zwróceniem bajtów |
 
-Warstwa usług, którą wołają CLI (`vat-ue generuj|zloz|lista`),
+Warstwa usług, którą wołają CLI (`vat-ue generuj|zloz|lista|odnotuj-call-off`),
 ekran w oknie i strona — ta sama funkcja przez `klienci.polecenia` —
 jest w `uslugi/vat_ue.py`. Termin i pozycja skrzynki pracy: `uslugi/skrzynka.py`
 (`_pozycje_vat_ue`) i `terminarz/model.py` (`REGULA_VAT_UE`, `termin_vat_ue`).
@@ -51,7 +51,7 @@ Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
 * korekta bez złożonej informacji za okres pierwotny;
 * odnotowanie złożenia skrótem, którego plik nie wyszedł z programu;
 * korekta, której korzeń nie ma wiersza w rejestrze;
-* korekta VAT-UEK pozycji call-off (grupa 4): program jej nie robi, składa się ją poza programem.
+* korekta VAT-UEK pozycji call-off (grupa 4): program jej nie robi. Sama zmiana call-off to odmowa z listą i kodem; zmiana mieszana to plik bez grupy 4 z ostrzeżeniem. Korektę CO składa się poza programem i odnotowuje `vat-ue odnotuj-call-off --okres RRRR-MM --potwierdzam KOD` (okno i strona: „Odnotuj korektę call-off”); KOD to kod listy z odmowy, ostrzeżenia albo `vat-ue odnotuj-call-off` bez flagi.
 
 ## Termin
 

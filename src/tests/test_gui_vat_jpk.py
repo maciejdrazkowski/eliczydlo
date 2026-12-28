@@ -25,10 +25,12 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QPushBu
 
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
+from PySide6.QtWidgets import QDialog
+
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
-from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
+from eliczydlo.gui.screens.vat_jpk import EkranVatJpk, OknoPodgladuJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
@@ -36,6 +38,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi.jpk import PodgladV7
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -148,8 +151,15 @@ def _nadwyzka_zero(watek, cfg, *okresy: str) -> None:
     a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`) i generacja nie dochodzi do pliku."""
     for okres in okresy:
         uslugi_jpk.ustaw_nadwyzke_otwarcia(
-            watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
+            cfg, watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
         )
+
+
+@pytest.fixture(autouse=True)
+def _potwierdz_podglad_jpk(monkeypatch):
+    """Generowanie JPK otwiera najpierw okno podglądu (modalne). Testy ścieżki zapisu akceptują je od razu,
+    a okno zostaje do własnego testu."""
+    monkeypatch.setattr(OknoPodgladuJpk, "exec", lambda self: QDialog.DialogCode.Accepted)
 
 
 @pytest.fixture
@@ -1306,6 +1316,26 @@ def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
         raise VatJpkError("atrapa adaptera: generowanie zatrzymane")
 
     monkeypatch.setattr(polecenia, "generuj_jpk_v7m", atrapa)
+
+    def podglad_atrapa(cfg_, conn, okres, **kwargs):
+        # Podgląd jest osobnym krokiem przed zapisem. Ten test sprawdza przekazanie uzasadnienia, więc podgląd
+        # zwraca je bez walidacji korekty (scenariusz nie ma złożenia, a przy pierwszym złożeniu uzasadnienie odmawia).
+        return PodgladV7(
+            okres=okres,
+            rodzaj="JPK_V7M",
+            data_wytworzenia="2026-09-05T10:00:00+02:00",
+            sha256="0" * 64,
+            cel_zlozenia=2,
+            p_38=None,
+            p_48=None,
+            p_51=None,
+            p_53=None,
+            zwrot_termin=None,
+            uzasadnienie=kwargs["uzasadnienie"],
+            uwagi=(),
+        )
+
+    monkeypatch.setattr(polecenia, "podglad_przed_jpk_v7m", podglad_atrapa)
     _pokaz_okres(qtbot, ekran, "2026-10")
     ekran._pole_uzasadnienia.setText("  Zawyżony podatek naliczony ")
 
@@ -2003,6 +2033,67 @@ def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
     assert wolania == [{"okres": "2026-08", "numer_referencyjny": "", "rodzaj": "JPK_V7K"}]
+
+
+def test_anuluj_podglad_nie_zapisuje_i_nie_rusza_przycisku_wyslij(
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
+):
+    """„Anuluj” w oknie podglądu nic nie zapisuje (ani pliku, ani wiersza) i zostawia „Wyślij” tak, jak był przed
+    podglądem. Przed poprawką podgląd wyłączał „Wyślij”, a po anulowaniu nic go nie włączało."""
+    cfg, watek = watek_z_profilem
+    _zapisz_nadwyzke_otwarcia_testu(watek.conn, "2026-10", Decimal("0"))
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._przycisk_wyslij.setEnabled(True)
+    monkeypatch.setattr(OknoPodgladuJpk, "exec", lambda self: QDialog.DialogCode.Rejected)
+
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_podglad_zapisu"):
+        ekran._przycisk_generuj_v7m.click()
+
+    qtbot.waitUntil(lambda: ekran._przycisk_generuj_v7m.isEnabled(), timeout=5000)
+    assert ekran._przycisk_wyslij.isEnabled()
+    assert watek.conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(cfg.sciezka("biezace").rglob("*.xml")) == []
+
+
+def test_okno_podgladu_pokazuje_cel_zwrot_i_kwoty_z_zl_raz(qtbot):
+    """Okno podglądu pokazuje cel złożenia (korekta), termin zwrotu z listy usługi i kwoty z jedną jednostką „zł”.
+    Te same wartości co strona i CLI."""
+    from PySide6.QtWidgets import QLabel
+
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
+
+    podglad = PodgladV7(
+        okres="2026-10",
+        rodzaj="JPK_V7M",
+        data_wytworzenia="2026-11-05T10:00:00+01:00",
+        sha256="ab" * 32,
+        cel_zlozenia=2,
+        p_38=Decimal("230"),
+        p_48=Decimal("0"),
+        p_51=Decimal("230"),
+        p_53=Decimal("0"),
+        zwrot_termin="vat-25",
+        uzasadnienie="Zawyżony podatek naliczony",
+        uwagi=(),
+    )
+    okno = OknoPodgladuJpk(None, podglad)
+    qtbot.addWidget(okno)
+
+    teksty = [etykieta.text() for etykieta in okno.findChildren(QLabel)]
+    assert any("korekta" in tekst for tekst in teksty)
+    assert dict(OPCJE_ZWROTU)["vat-25"] in teksty
+    assert f"{formatuj_kwote(Decimal('230'))} zł" in teksty
+    assert not any("zł zł" in tekst for tekst in teksty)
 
 
 def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, monkeypatch):

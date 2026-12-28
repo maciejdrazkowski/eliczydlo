@@ -128,6 +128,7 @@ _POL_ODEPNIJ = "kreator_odepnij_zastepowana"
 _POL_KURS_VAT = "kreator_kurs_vat"
 _POL_KURS_PIT = "kreator_kurs_pit"
 _POL_STAN_POLECENIA = "kreator_stan_polecenia"
+_ZDANIE_NIESPRAWDZONY = "Kontrahent jeszcze niesprawdzony w tej sesji."
 _POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
 _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
 
@@ -279,6 +280,13 @@ class KreatorFakturyDialog(QDialog):
         self._stan = stan
         self._rok = rok
         self._numer_wznawiany: str | None = None
+        # NIP, dla którego poszło ostatnie sprawdzenie, oraz nazwa i adres wstawione z jego wyniku.
+        self._nip_sprawdzany: str | None = None
+        self._nazwa_z_wykazu: str | None = None
+        self._adres_z_wykazu: str | None = None
+        # NIP, nazwa i adres nabywcy ze wznowionego szkicu (dopóki w formularzu są te same) oraz baner bez zdania o zastępowaniu.
+        self._nabywca_szkicu: tuple[str, str, str] | None = None
+        self._baner_bez_zastepowania = ""
         # Punkt wstrzyknięcia klienta HTTP dla testów (`httpx.Client` z
         # mockiem) — ten sam wzorzec co `faktury.wystaw.wystaw(..., http=None)`
         # i `kontrahenci.bialalista.sprawdz(..., client=None)`: `None`
@@ -312,7 +320,7 @@ class KreatorFakturyDialog(QDialog):
             "Sprawdza kontrahenta na białej liście VAT na datę sprzedaży "
             "i zapisuje wynik do cache."
         )
-        self._etykieta_weryfikacji = QLabel("Kontrahent jeszcze niesprawdzony w tej sesji.")
+        self._etykieta_weryfikacji = QLabel(_ZDANIE_NIESPRAWDZONY)
         self._etykieta_weryfikacji.setWordWrap(True)
         self._etykieta_weryfikacji.setObjectName("kreator_wynik_weryfikacji")
         self._pole_nazwa = QLineEdit()
@@ -649,6 +657,7 @@ class KreatorFakturyDialog(QDialog):
         uklad.addLayout(pasek_akcji)
 
         self._przycisk_sprawdz_nip.clicked.connect(self._sprawdz_nip)
+        self._pole_nip.textChanged.connect(self._nip_zmieniony)
         self._przycisk_dodaj_pozycje.clicked.connect(self._dodaj_pozycje)
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -923,22 +932,22 @@ class KreatorFakturyDialog(QDialog):
 
     def _pokaz_odpiecie(self, wynik) -> None:
         self._ustaw_zajety(False)
+        # Szkic nie jest czytany ponownie: wpisane w formularzu pola zostają takie, jakie są.
+        self._przycisk_odepnij.setVisible(False)
+        # Baner zostaje z tym, co wiadomo o szkicu, bez zdania o zastępowaniu: wskazania już nie ma.
+        self._banner_wznowienie.setText(self._baner_bez_zastepowania)
         QMessageBox.information(
             self,
             "Odpięto od szkicu",
             f"Szkic {wynik.szkic_numer} nie zastępuje już faktury {wynik.odpieta_od_numeru}. "
             "Numer zostaje. Wystaw fakturę teraz, a program dokończy szkic.",
         )
-        self._kontekst.wyslij(self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok)
 
     # --- wznowienie szkicu ---
 
-    def _pokaz_wznowienie(self, szkic) -> None:
-        if szkic is None:
-            self._przycisk_odepnij.setVisible(False)
-            return
-        self._numer_wznawiany = szkic.numer
-        self._banner_wznowienie.setText(
+    def _tekst_wznowienia(self, szkic, *, zastepuje: bool) -> str:
+        """Baner wznowienia. Zdanie o zastępowanej fakturze tylko przy `zastepuje`: po odpięciu wskazania już nie ma."""
+        return (
             f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba "
             "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
             "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
@@ -954,14 +963,25 @@ class KreatorFakturyDialog(QDialog):
                 f" Szkic zastępuje fakturę {szkic.zastepuje_numer} (nabywca "
                 f"{szkic.zastepuje_nabywca_nazwa or 'bez nazwy'}). Wystaw dla tego samego nabywcy, a dla innego "
                 "odepnij szkic od tej faktury przyciskiem „Odepnij od zastępowanej faktury”."
-                if szkic.zastepuje_numer is not None
+                if zastepuje and szkic.zastepuje_numer is not None
                 else ""
             )
             + " GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
+
+    def _pokaz_wznowienie(self, szkic) -> None:
+        if szkic is None:
+            self._przycisk_odepnij.setVisible(False)
+            return
+        self._numer_wznawiany = szkic.numer
+        self._baner_bez_zastepowania = self._tekst_wznowienia(szkic, zastepuje=False)
+        self._banner_wznowienie.setText(self._tekst_wznowienia(szkic, zastepuje=True))
         self._banner_wznowienie.setVisible(True)
         self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None)
 
+        # Przed wpisaniem NIP-u: zapis w `_nip_zmieniony` musi widzieć, że NIP jest ze szkicu.
+        if szkic.nabywca_nip and szkic.nabywca_nazwa:
+            self._nabywca_szkicu = (szkic.nabywca_nip, szkic.nabywca_nazwa, szkic.nabywca_adres_l1)
         if szkic.nabywca_nip:
             self._pole_nip.setText(szkic.nabywca_nip)
         if szkic.nabywca_nazwa:
@@ -1035,6 +1055,7 @@ class KreatorFakturyDialog(QDialog):
                 "więc NIP sprawdź w dniu dostawy."
             )
             return
+        self._nip_sprawdzany = nip
         self._ustaw_zajety(True, "Sprawdzanie kontrahenta na białej liście VAT…")
         self._kontekst.wyslij(
             self._watek,
@@ -1047,6 +1068,32 @@ class KreatorFakturyDialog(QDialog):
         )
 
     # --- wystawienie ---
+
+    def _nip_zmieniony(self, _tekst: str) -> None:
+        # Nazwa i adres z wykazu dotyczą poprzedniego NIP-u. Zdejmujemy je tylko wtedy, gdy nadal są takie, jakie
+        # wstawił wykaz, więc dane wpisane przez człowieka zostają.
+        if self._nazwa_z_wykazu is not None and self._pole_nazwa.text() == self._nazwa_z_wykazu:
+            self._pole_nazwa.clear()
+        if self._adres_z_wykazu is not None and self._pole_adres_l1.text() == self._adres_z_wykazu:
+            self._pole_adres_l1.clear()
+        self._nazwa_z_wykazu = None
+        self._adres_z_wykazu = None
+        self._etykieta_weryfikacji.setText(_ZDANIE_NIESPRAWDZONY)
+        self._dopisz_ostrzezenie_nabywcy_szkicu()
+
+    def _dopisz_ostrzezenie_nabywcy_szkicu(self) -> None:
+        """NIP w formularzu jest inny niż NIP szkicu, a nazwa i adres nadal są ze szkicu: etykieta może to
+        powiedzieć. Pol nie rusza, bo to dane, które właściciel wczytał ze szkicu."""
+        if self._nabywca_szkicu is None:
+            return
+        nip, nazwa, adres_l1 = self._nabywca_szkicu
+        if self._pole_nip.text().strip() == nip:
+            return
+        if self._pole_nazwa.text() != nazwa or self._pole_adres_l1.text() != adres_l1:
+            return
+        self._etykieta_weryfikacji.setText(
+            self._etykieta_weryfikacji.text() + f"\nNazwa i adres pochodzą ze szkicu dla NIP {nip}, sprawdź je"
+        )
 
     def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
         self._data_sprzedazy_ustawiona = True
@@ -1217,9 +1264,10 @@ class KreatorFakturyDialog(QDialog):
     def _pola_naglowka(self) -> dict[str, object]:
         """Pola nagłówka jako napisy dla `wystaw_fakture_z_formularza`; NIP
         i nazwa sprzedawcy idą z configu serwera, NIP nabywcy i termin osobno."""
+        sprzedaz = self._data_sprzedazy_zlecenia()
         return {
             "data_wystawienia": _data_z_pola(self._data_wystawienia).isoformat(),
-            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat() if self._data_sprzedazy_ustawiona else "",
+            "data_sprzedazy": "" if sprzedaz is None else sprzedaz.isoformat(),
             "miejsce_wystawienia": self._pole_miejsce.text(),
             "sprzedawca_adres_l1": self._pole_sprzedawca_adres_l1.text(),
             "sprzedawca_adres_l2": self._pole_sprzedawca_adres_l2.text(),
@@ -1460,6 +1508,13 @@ class KreatorFakturyDialog(QDialog):
         self.faktura_wystawiona.emit()
         self.accept()
 
+    def _zdejmij_stan_nierozstrzygniety_po_potwierdzeniu(self) -> None:
+        """Serwer potwierdził wystawienie, więc los faktury jest znany: zamknięcie kreatora nie pyta o niego.
+        Przycisk pytania o stan znika, ale „Wystaw fakturę” zostaje zablokowane, bo faktura jest już w KSeF;
+        dlatego nie wołamy `_zdejmij_nierozstrzygniete`, które przywraca wysyłkę."""
+        self._nierozstrzygniete = None
+        self._przycisk_sprawdz_stan.setVisible(False)
+
     def _zdejmij_nierozstrzygniete(self) -> None:
         """Stan polecenia rozstrzygnięty tak, że ponowne wystawienie jest bezpieczne:
         kreator wraca do stanu sprzed wysyłki, bez blokady „Wystaw fakturę”."""
@@ -1482,6 +1537,7 @@ class KreatorFakturyDialog(QDialog):
         dane = self._dane_wpisu(wpis)
         numer = dane.get("numer")
         if not numer:
+            self._zdejmij_stan_nierozstrzygniety_po_potwierdzeniu()
             self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
             self.faktura_wystawiona.emit()
             return
@@ -1524,6 +1580,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _blad_odczytu_wystawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
         """Faktura powstała (serwer ma wpis o wystawieniu), nie udało się tylko odczytać jej numeru."""
+        self._zdejmij_stan_nierozstrzygniety_po_potwierdzeniu()
         self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
         self.faktura_wystawiona.emit()
 
@@ -1561,6 +1618,19 @@ class KreatorFakturyDialog(QDialog):
                 "numer i ostrzeżenia pokażą się po niej.",
             )
             return
+        # Wynik nierozstrzygnięty: bez zamknięcia kreatora nie da się zapytać o stan polecenia, więc zamknięcie
+        # wymaga potwierdzenia, a domyślna odpowiedź to Nie.
+        if self._nierozstrzygniete is not None:
+            odpowiedz = QMessageBox.question(
+                self,
+                "Nieznany los faktury",
+                "Po zamknięciu nie da się sprawdzić stanu tego polecenia. Zanim wystawisz ponownie, zajrzyj na "
+                "listę faktur. Zamknąć?",
+                buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                defaultButton=QMessageBox.StandardButton.No,
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                return
         super().reject()
 
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
@@ -1606,6 +1676,10 @@ class KreatorFakturyDialog(QDialog):
             self._pokaz_odrzucenie_z_dziennika(wynik)
 
     def _pokaz_wynik_weryfikacji(self, wynik) -> None:
+        # Odpowiedź na sprawdzenie innego NIP-u (pole zmieniono, zanim wykaz odpowiedział): nie wolno jej wpisać
+        # ani do etykiety, ani do pól.
+        if self._pole_nip.text().strip() != self._nip_sprawdzany:
+            return
         # Stan 6 ścieżki pomocniczej. MUSI stać przed gałęzią
         # `znaleziony`, bo przy awarii zapytania `znaleziony` jest
         # `False` — a to jest wtedy brak odpowiedzi, nie odpowiedź
@@ -1626,6 +1700,7 @@ class KreatorFakturyDialog(QDialog):
                 "Fakturę można wystawić mimo to; ponów sprawdzenie przyciskiem "
                 f"„Sprawdź NIP”, gdy połączenie wróci.\n\nSzczegóły: {wynik.blad}"
             )
+            self._dopisz_ostrzezenie_nabywcy_szkicu()
             return
         if wynik.znaleziony:
             self._etykieta_weryfikacji.setText(
@@ -1634,8 +1709,10 @@ class KreatorFakturyDialog(QDialog):
             )
             if wynik.nazwa and not self._pole_nazwa.text().strip():
                 self._pole_nazwa.setText(wynik.nazwa)
+                self._nazwa_z_wykazu = wynik.nazwa
             if wynik.adres and not self._pole_adres_l1.text().strip():
                 self._pole_adres_l1.setText(wynik.adres)
+                self._adres_z_wykazu = wynik.adres
         else:
             self._etykieta_weryfikacji.setText("Kontrahent NIEZNALEZIONY na białej liście VAT.")
 
@@ -1643,6 +1720,7 @@ class KreatorFakturyDialog(QDialog):
             self._etykieta_weryfikacji.setText(
                 self._etykieta_weryfikacji.text() + f"\nOSTRZEŻENIE: {ostrzezenie}"
             )
+        self._dopisz_ostrzezenie_nabywcy_szkicu()
 
     def _pokaz_sukces(self, wynik) -> None:
         wystawienie = wynik.wystawienie

@@ -1236,7 +1236,7 @@ class EkranBank(QWidget):
             elif isinstance(wynik, WynikPoprawyRoznicy):
                 # Ostrzeżenie o kwocie do doliczenia do ceny nabycia z nową kwotą pokazujemy przed odświeżeniem widoku.
                 for ostrzezenie in wynik.ostrzezenia:
-                    QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
+                    QMessageBox.information(self, "Różnica kursowa", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)
@@ -1261,7 +1261,7 @@ class EkranBank(QWidget):
             self._uzupelnienie_czeka = None
             # Ostrzeżenie o kwocie do doliczenia do ceny nabycia pokazujemy, zanim widok się odświeży.
             for ostrzezenie in wynik.ostrzezenia:  # type: ignore[attr-defined]
-                QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
+                QMessageBox.information(self, "Różnica kursowa", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_REGULY:
             self._ustaw_zajety(False)
