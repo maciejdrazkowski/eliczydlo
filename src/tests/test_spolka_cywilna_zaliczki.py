@@ -476,6 +476,25 @@ def test_zdanie_zaliczki_mowi_ze_skladek_nie_odliczono(cfg, conn):
         assert "Od dochodu nie odliczono składek wspólnika." in zdanie
 
 
+def test_zmiana_kpir_po_policzeniu_zaliczki_dostaje_uwage_w_zdaniach(conn, cfg):
+    """Zaliczka za czerwiec 2027 policzona od przychodu 20 000,00 zł: dwóch wspólników po 1/2, dochód udziału
+    10 000,00 zł, zaliczka 19 % = 1 900,00 zł każdemu. Po dopisaniu 5 000,00 zł przychodu z czerwca dochód spółki
+    wynosi 25 000,00 zł, udział 12 500,00 zł, więc zapisana zaliczka jest nieaktualna. Zdania dostają uwagę
+    o zmianie KPiR, a bez dopisu uwagi nie ma. Mutacja pomijająca `uwaga_zmiany_kpir` w `zdania_zaliczek_wspolnikow`
+    zostawia zdania bez uwagi i ten test jest czerwony."""
+    _przychod(conn, "2027-06", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-06")
+    assert all("KPiR zmieniła się" not in z for z in uslugi_spolka.zdania_zaliczek_wspolnikow(conn, "2027-06"))
+
+    _przychod(conn, "2027-06", "5000.00")
+    zdania = uslugi_spolka.zdania_zaliczek_wspolnikow(conn, "2027-06")
+    assert len(zdania) == 2
+    for zdanie in zdania:
+        assert "1 900,00 zł" in zdanie
+        assert "KPiR zmieniła się po policzeniu, cofnij i policz ponownie." in zdanie
+
+
 def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
     """Spółka cywilna nie płaci PIT ani składki (art. 8 ust. 1 ustawy o PIT): krok 4 ma mieć kartę VAT
     i dwa zdania „nie dotyczy”. Przed poprawką tor JDG rzucał `KonfiguracjaError` z `wymagaj_kpir`,
