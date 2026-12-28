@@ -86,6 +86,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.odtworz import data_wykonania_z_xml
 from eliczydlo.kursy import nbp
 from eliczydlo.ksef import auth, ponawianie
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksef.auth import SesjaKSeF
 from eliczydlo.rejestr_vat import model as rv_model
 
@@ -688,6 +689,7 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
         """
     ).fetchall()
 
+    ujete = ksef_widok.ujete_faktury_zakupu(conn)
     with io.StringIO(newline="") as f:
         pisarz = pisarz_csv(f)
         pisarz.writerow(
@@ -702,6 +704,9 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
         for w in wiersze:
             wiersz = dict(w)
             faktura_id = wiersz.pop("faktura_id")
+            # Ta sama reguła co lista zakupów: status z czynnego dekretu, nie z surowej kolumny KPiR.
+            if faktura_id in ujete:
+                wiersz["status_ksiegowania"] = "zaksiegowana"
             # Wycofana dostawa (art. 17) ma znacznik w polu stanu księgowania, bez nowej kolumny; ten sam stan co lista.
             if wiersz.pop("anulowany_powod") is not None:
                 wiersz["status_ksiegowania"] = "wycofana"

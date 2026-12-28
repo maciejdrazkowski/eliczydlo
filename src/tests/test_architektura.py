@@ -2411,7 +2411,11 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     ),
     "certyfikat_kod_ii_przy_wystawieniu": (
         "odczyt certyfikatu KOD II przy wystawieniu; brak certyfikatu nie zatrzymuje faktury, wołają ją oba "
-        "tory ksiąg, JDG i spółka"
+        "tory ksiąg, JDG i spnółka"
+    ),
+    "tresc_wystawienia": (
+        "składa zdanie po wystawieniu (numer, status, numer KSeF albo brak z powodem) dla okna, strony i CLI; "
+        "czysta funkcja bez zapisu i bez bramy, a status `wyslana` nie może być opisany jako tryb offline"
     ),
 }
 

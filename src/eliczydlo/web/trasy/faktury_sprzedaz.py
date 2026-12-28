@@ -1998,12 +1998,15 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
 
 
 def _opis_wezwania(wynik: Any) -> str:
-    return (
+    opis = (
         f"Zapisano {wynik.sciezka} (zaległość {kwota(wynik.zaleglosc)}, "
         f"odsetki {kwota(wynik.odsetki)}, razem {kwota(wynik.razem)}, "
         f"termin zapłaty {wynik.termin_zaplaty.isoformat()}). Dowód: wpis "
         "wezwanie_wystawiono w dzienniku zdarzeń."
     )
+    if wynik.zdanie_o_wczesniejszych is not None:
+        opis = f"{opis} {wynik.zdanie_o_wczesniejszych}"
+    return opis
 
 
 @router.post("/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw")
