@@ -16240,6 +16240,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             dzisiaj=dzisiaj,
             podmiot_powiazany=args.podmiot_powiazany,
             najem_prywatny=None if args.najem_prywatny is None else args.najem_prywatny == "tak",
+            mimo_powtorzenia=args.wpisz_mimo_to,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -16274,6 +16275,27 @@ def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Ustalono cechę najmu wpisu {args.id}: {args.najem}.")
+    return 0
+
+
+def _polecenie_ryczalt_przychod_roku_potwierdz(args: argparse.Namespace) -> int:
+    """`ryczalt przychod-roku potwierdz --rok RRRR`: człowiek potwierdza, że ewidencja roku ma cały przychód z działalności,
+    choć pierwszy wpis jest po stycznii. Ta sama usługa co okno i strona (adapter
+    `klienci.polecenia.potwierdz_przychod_roku_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.potwierdz_przychod_roku_ryczalt(
+            cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"ryczalt: potwierdzenie przychodu roku {args.rok}")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Potwierdzono kompletność ewidencji ryczałtu za {args.rok} r.")
     return 0
 
 
@@ -16460,6 +16482,8 @@ def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
         conn.close()
     print(f"Przychód ewidencji narastająco do {wynik.miesiac}: {formatuj_kwote(wynik.przychod_narastajaco)} zł")
     print(f"Składka zdrowotna za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł")
+    if wynik.powod:
+        print(f"Powód: {wynik.powod}")
     return 0
 
 
@@ -28711,6 +28735,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_sub = ryczalt_parser.add_subparsers(dest="ryczalt_polecenie")
     ryczalt_przychod_parser = ryczalt_sub.add_parser("przychod", help="przychody w ewidencji")
     ryczalt_przychod_sub = ryczalt_przychod_parser.add_subparsers(dest="ryczalt_przychod_polecenie")
+    ryczalt_przychod_roku_parser = ryczalt_sub.add_parser(
+        "przychod-roku", help="kompletność przychodu roku przy wpłatach kwartalnych (art. 21 ust. 1b)"
+    )
+    ryczalt_przychod_roku_sub = ryczalt_przychod_roku_parser.add_subparsers(dest="ryczalt_przychod_roku_polecenie")
+    ryczalt_przychod_roku_potwierdz = ryczalt_przychod_roku_sub.add_parser(
+        "potwierdz", help="potwierdź, że ewidencja roku ma cały przychód, choć pierwszy wpis jest po stycznii"
+    )
+    ryczalt_przychod_roku_potwierdz.add_argument("--rok", type=int, required=True)
     ryczalt_dodaj = ryczalt_przychod_sub.add_parser(
         "dodaj", help="zapisz przychód z punktem art. 12 ust. 1 ustawy o zryczałtowanym podatku dochodowym"
     )
@@ -28733,6 +28765,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
+    )
+    ryczalt_dodaj.add_argument(
+        "--wpisz-mimo-to",
+        action="store_true",
+        help="potwierdza drugi wpis tej samej faktury (ten sam numer, punkt i data uzyskania)",
     )
     ryczalt_kontrahent = ryczalt_przychod_sub.add_parser(
         "kontrahent",
@@ -30248,6 +30285,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_kontrahent(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "najem-ustaw":
             return _polecenie_ryczalt_najem_ustaw(args)
+        if args.ryczalt_polecenie == "przychod-roku" and args.ryczalt_przychod_roku_polecenie == "potwierdz":
+            return _polecenie_ryczalt_przychod_roku_potwierdz(args)
         if args.ryczalt_polecenie == "ewidencja":
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":

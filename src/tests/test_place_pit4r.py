@@ -491,3 +491,24 @@ def test_wiersz_12_to_wiersz_10_minus_wiersz_11_za_kazdy_miesiac():
     assert pola[157] == "296"  # wiersz 12, XII
     assert pola[182] == "296.00"  # część E = wiersz 12 w grudniu: 300 − 4 (C075#1)
 
+
+
+def test_po_zlozeniu_pit4r_ten_sam_plik_przechodzi_a_zmieniona_lista_odmawia(tmp_path, conn, kontekst):
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    pierwszy = uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+    uslugi_place.odnotuj_pit4r(conn, kontekst=kontekst, rok=2026, plik=pierwszy.sciezka, zlozono="2027-01-29 10:00")
+    powtorny = uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+    assert powtorny.sha256 == pierwszy.sha256
+    # Nowa lista za wrzesień (wypłata 10.10.2026) dokłada zaliczkę do roku, więc zbudowany teraz plik ma inne kwoty.
+    umowa_pracownika = conn.execute("SELECT MIN(id) FROM umowa_placowa").fetchone()[0]
+    lista_ix = _lista(cfg, conn, kontekst, miesiac="2026-09", data_wyplaty="2026-10-10", numer="9/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_ix, umowa_id=umowa_pracownika, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ix)
+    _xml, wydruk_nowy = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "podatki.zeznanie_zlozone"
+    assert wydruk_nowy in str(blad.value)
+    assert sorted(p.name for p in (cfg.sciezka("biezace") / "2026" / "pit4r").glob("*.xml")) == [pierwszy.sciezka.name]

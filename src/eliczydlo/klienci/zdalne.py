@@ -427,6 +427,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zloz_wniosek_wyrownania_macierzynskiego",
     "usun_wniosek_wyrownania",
     "dodaj_przychod_ryczalt",
+    "potwierdz_przychod_roku_ryczalt",
     "zaksieguj_przychod",
     "drukuj_ksiege",
     "eksportuj_srodki_trwale",
