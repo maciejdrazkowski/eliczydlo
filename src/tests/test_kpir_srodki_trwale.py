@@ -625,3 +625,32 @@ def test_migracja_0351_zostawia_stare_wiersze_bez_potwierdzenia(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = 2")
     conn.close()
+
+
+def test_wartosc_netto_odejmuje_umorzenie_sprzed_ksiag(conn: sqlite3.Connection):
+    """Składnik 12 000 zł przyjęty 15.01.2025 z umorzeniem sprzed ksiąg 2 400 zł i odpisem z programu za styczeń 2027
+    (stawka bilansowa 0,10, 12 000 × 0,10 / 12 = 100,00 zł). Ręcznie: 12 000 − 2 400 − 100 = 9 500,00 zł netto.
+    Dotychczasowe odpisy z programu to 100,00 zł, a umorzenie sprzed ksiąg jest w osobnym polu.
+    Przed poprawką wartość netto to 11 900,00 zł, bo nowa kolumna nie jest czytana."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Serwer sprzed ksiąg",
+        kst="491",
+        data_przyjecia=date(2025, 1, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.10"),
+    )
+    conn.execute(
+        "UPDATE srodek_trwaly SET umorzenie_bilansowe_poczatkowe = '2400.00' WHERE id = ?", (srodek_id,)
+    )
+    conn.execute(
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) VALUES (?, '2027-01', '100.00')",
+        (srodek_id,),
+    )
+    conn.commit()
+
+    (w,) = srodki_trwale.wszystkie_srodki_trwale(conn)
+
+    assert w.dotychczasowe_odpisy == Decimal("100.00")
+    assert w.umorzenie_sprzed_ksiag == Decimal("2400.00")
+    assert w.wartosc_netto == Decimal("9500.00")
