@@ -71,8 +71,11 @@ def _faktura(
     return faktura_id
 
 
-def _zakup(cfg, conn: sqlite3.Connection, faktura_id: int):
-    """Dekretuje zakup na konto 402 z prawem pełnym; zwraca wynik dekretacji (dekret, rozrachunek)."""
+def _zakup(cfg, conn: sqlite3.Connection, faktura_id: int, *, nie_rozlicza_zaliczek: bool = False):
+    """Dekretuje zakup na konto 402 z prawem pełnym; zwraca wynik dekretacji (dekret, rozrachunek).
+
+    `nie_rozlicza_zaliczek` to decyzja, że faktura nie rozlicza nierozliczonych zaliczek dostawcy. Bez niej
+    program odmawia, gdy taka zaliczka istnieje."""
     wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
         conn,
@@ -84,6 +87,7 @@ def _zakup(cfg, conn: sqlite3.Connection, faktura_id: int):
         proporcja=None,
         srodek_trwaly=False,
         kursy_client=None,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
     )
     return wynik
 
@@ -312,7 +316,7 @@ def test_zaliczka_nie_wchodzi_do_historii(spolka):  # noqa: F811
         (zaliczka.faktura_id, zaliczka.dekret_id, zaliczka.rozrachunek_id),
     )
     conn.commit()
-    _zakup(cfg, conn, _faktura(conn, "FZ-ZAL/2", "400.00"))
+    _zakup(cfg, conn, _faktura(conn, "FZ-ZAL/2", "400.00"), nie_rozlicza_zaliczek=True)
 
     historia = reguly_konta.historia_sprzedawcow(conn)[_NIP_DOSTAWCY]
 
