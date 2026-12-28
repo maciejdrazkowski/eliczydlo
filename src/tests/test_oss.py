@@ -402,17 +402,20 @@ def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_b
     assert stan.przekroczony
 
 
-def test_przesuniecie_progu_zostaje_w_liscie_po_potwierdzeniu(cfg_i_baza):
+def test_przesuniecie_progu_wymaga_potwierdzenia_i_zwraca_numer_faktury(cfg_i_baza):
     """Krajowo 31.03 na 40 000 zł, potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł, więc próg przesuwa
-    fakturę FV/2027/1 z 31.03. Po potwierdzeniu lista przesuniętych numerów zostaje w `sprzedaz.przesuniete_numery`
-    (to pozycja Skrzynki), a nie tylko w treści odmowy. Liczba na liście: jedna faktura. Dziś po potwierdzeniu nie ma żadnej
-    trwałej listy, a `sprzedaz.przesuniete_numery` nie istnieje."""
+    fakturę FV/2027/1 z 31.03. Bez potwierdzenia `sprawdz_sprzedaz` odmawia `oss.prog_przesuniety`. Z potwierdzeniem
+    zwraca krotkę z numerem FV/2027/1 (to ona idzie do dziennika przy wystawieniu). Liczba na liście: jedna faktura.
+    Przed poprawką funkcja nie zwraca numerów, więc asercja na krotkę pada."""
     cfg, conn = cfg_i_baza
     _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
               stawka_panstwa=None, zrodlo=None)
     dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
                     data=date(2027, 3, 1), cena=Decimal("5000"))
-    assert sprzedaz.przesuniete_numery(conn, date(2027, 3, 1), Decimal("5000")) == ("FV/2027/1",)
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert sprzedaz.sprawdz_sprzedaz(conn, dostawa, potwierdzono_przesuniecie=True) == ("FV/2027/1",)
 
 
 def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cfg_i_baza):
@@ -1609,7 +1612,6 @@ def test_sprzedaz_po_wpisie_na_swoj_dzien_jest_krajowa(cfg_i_baza, zegar_2027):
     # Pusta krotka: dostawa nie przesuwa żadnej faktury. Krajowość wynika z tego, że suma 42 000 zł nie przekracza progu
     # (`cel_zagraniczny` daje False), więc `przesuniete_faktury` nie dodaje numeru i odmowy progu nie ma.
     assert sprzedaz.sprawdz_sprzedaz(conn, dane) == ()
-    assert sprzedaz.przesuniete_numery(conn, date(2027, 3, 10), Decimal("1000")) == ()
 
 
 def test_usun_kwote_cofa_wpis_za_dzien(cfg_i_baza, zegar_2027):
