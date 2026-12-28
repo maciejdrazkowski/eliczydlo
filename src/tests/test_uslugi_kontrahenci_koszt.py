@@ -16,11 +16,13 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bledy import BankError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7k import _zapisz_config
 
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK_WYKAZ = "61109010140000071219812874"
@@ -28,6 +30,11 @@ _RACHUNEK_SPOZA = "10203040506070809010111213"
 # Konto własne w kartotece z walutą PLN: pozycje wyciągu w testach idą z niego, a waluta jest znana.
 _RACHUNEK_WLASNY_PLN = "PL27114020040000300201355387"
 _RACHUNEK_WLASNY_EUR = "PL02101000710000000000000099"
+
+
+@pytest.fixture
+def cfg(tmp_path: Path):
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
 
 
 @pytest.fixture
@@ -1095,6 +1102,7 @@ def test_zaw_nr_liczy_sie_od_dnia_zlecenia_nie_od_daty_waluty(conn):
         rachunek="PL 10 2030 4050 6070 8090 1011 1213",
         data_zlozenia=date(2027, 1, 8),
         kontekst=kontekst_testowy("zaw-nr od zlecenia"),
+        dzisiaj=date(2027, 1, 9),
     )
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
@@ -1251,7 +1259,7 @@ def test_zaplata_gotowka_z_przyszlosci_odmowa(conn, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
-def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
+def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn, cfg):
     """Zapłaty gotówką za fakturę 12 000,00 zł: 5 000,00 zł (21.08) i 7 000,00 zł (22.08), suma 12 000,00 zł, bez
     odmowy. Cofnięcie usuwa późniejszą (7 000,00 zł), zostaje 5 000,00 zł, a dziennik niesie jej dawny stan i powód."""
     faktura = _zasiej_fakture(conn, "12000.00", "2026-08-20", "FZ/GOT-3")
@@ -1262,6 +1270,7 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
         "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()[0]
     cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura,
         wpis_id=wpis_id,
@@ -1269,7 +1278,7 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
         kontekst=kontekst_testowy("cofnij gotowke"),
     )
 
-    assert cofnieta == Decimal("7000.00")
+    assert cofnieta.kwota == Decimal("7000.00")
     kwoty = [
         w[0]
         for w in conn.execute(
@@ -1285,12 +1294,62 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
     assert "druga zaplata to pomylka" in slad[0][1]
 
 
-def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
+def _zasiej_wpis_kpir_zakupu(conn, faktura_id: int) -> None:
+    """Wpis KPiR za zakup w grudniu 2026, jak zapisuje go ksiegowanie faktury zakupu (`zrodlo_typ` faktura_zakupu)."""
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, zrodlo_id, miesiac_zamkniety
+        ) VALUES (2026, 1, 12, '2026-12-15', 'FZ/1', 'Dostawca', 'ul. X 1',
+                  'Zakup', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '',
+                  'faktura_zakupu', ?, 0)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+
+
+def test_cofniecie_gotowki_ponad_prog_z_wpisem_kpir_podaje_uwage(conn, cfg):
+    # Gotówka 20 000 zł za zakup ponad próg, a za ten zakup jest wpis w KPiR: program nie cofa korekty kosztu sam
+    # (art. 22p ust. 2 PIT), więc cofnięcie zwraca uwagę z numerem miesiąca. Bez wpisu w KPiR uwagi nie ma.
+    z_kpir = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/UWAGA-KPIR")
+    _zaplac_gotowke(conn, z_kpir, "20000.00", "2026-12-10")
+    _zasiej_wpis_kpir_zakupu(conn, z_kpir)
+    bez_kpir = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/UWAGA-BEZ")
+    _zaplac_gotowke(conn, bez_kpir, "20000.00", "2026-12-10")
+
+    wpis_z_kpir = conn.execute(
+        "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (z_kpir,)
+    ).fetchone()[0]
+    wpis_bez_kpir = conn.execute(
+        "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (bez_kpir,)
+    ).fetchone()[0]
+
+    cofniete = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg, conn, faktura_zakupu_id=z_kpir, wpis_id=wpis_z_kpir, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+    )
+    assert cofniete.kwota == Decimal("20000.00")
+    assert "art. 22p ust. 2" in cofniete.uwaga
+    assert "2026-12" in cofniete.uwaga
+
+    bez = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg, conn, faktura_zakupu_id=bez_kpir, wpis_id=wpis_bez_kpir, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+    )
+    assert bez.uwaga == ""
+
+
+def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn, cfg):
     faktura = _zasiej_fakture(conn, "1000.00", "2026-08-20", "FZ/GOT-4")
 
     with pytest.raises(NieprawidloweDaneError) as bez_zapisu:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
-            conn, faktura_zakupu_id=faktura, wpis_id=1, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+            cfg, conn, faktura_zakupu_id=faktura, wpis_id=1, powod="pomylka", kontekst=kontekst_testowy("cofnij")
         )
     assert bez_zapisu.value.kod == "zaplata.brak_zapisu"
 
@@ -1298,13 +1357,13 @@ def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
     wpis_id = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError) as bez_powodu:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
-            conn, faktura_zakupu_id=faktura, wpis_id=wpis_id, powod="   ", kontekst=kontekst_testowy("cofnij")
+            cfg, conn, faktura_zakupu_id=faktura, wpis_id=wpis_id, powod="   ", kontekst=kontekst_testowy("cofnij")
         )
     assert bez_powodu.value.kod == "zaplata.brak_powodu"
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
-def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn):
+def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn, cfg):
     """Lista pokazała zapłatę 5 000,00 zł (21.08). Potem dopisano 7 000,00 zł (22.08). Cofnięcie starej zapłaty
     odmawia przed zapisem: usunęłoby inną zapłatę, niż użytkownik widział, a obie zostałyby w bazie bez zmian."""
     faktura = _zasiej_fakture(conn, "12000.00", "2026-08-20", "FZ/GOT-5")
@@ -1314,6 +1373,7 @@ def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn):
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn,
             faktura_zakupu_id=faktura,
             wpis_id=pokazany,
@@ -1457,6 +1517,7 @@ def test_zaw_nr_sprzed_zaplaty_nie_zastepuje_pozniejszego_poza_terminem(conn):
             rachunek=_RACHUNEK_SPOZA,
             data_zlozenia=data_zlozenia,
             kontekst=kontekst_testowy("zaw-nr sprzed i poza terminem"),
+            dzisiaj=date(2027, 3, 1),
         )
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
@@ -1545,3 +1606,77 @@ def test_zaw_nr_w_pierwszym_dniu_roboczym_po_terminie_z_zlecenia_w_piatek_obejmu
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
+
+
+def test_zaw_nr_z_data_z_przyszlosci_odmawia_bez_zapisu(conn):
+    # ZAW-NR z 27.12.2027 złożony 20.12.2027 to data z przyszłości. Odmowa przed zapisem: nie ma wiersza, który
+    # zdjąłby koszt z wyłączenia na zawsze.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=_NIP_DOSTAWCY,
+            rachunek=_RACHUNEK_WYKAZ,
+            data_zlozenia=date(2027, 12, 27),
+            kontekst=kontekst_testowy("zaw-nr z przyszlosci"),
+            dzisiaj=date(2027, 12, 20),
+        )
+
+    assert blad.value.kod == "kontrahent.zaw_nr_data_z_przyszlosci"
+    assert conn.execute("SELECT COUNT(*) FROM zawiadomienie_zaw_nr").fetchone()[0] == 0
+
+
+def test_zaw_nr_w_terminie_da_sie_usunac_i_koszt_wraca_do_wylaczenia(conn):
+    # Zapłata 10.12.2026 na rachunek spoza wykazu, termin 7 dni minął 15.12.2026 (dziś 28.12.2026). ZAW-NR 13.12.2026
+    # mieści się w terminie, więc koszt zostaje. Po usunięciu wpisu bez zawiadomienia termin minął, więc koszt wypada,
+    # a w dzienniku zostaje dawny wpis. Dla terminu jeszcze trwającego bez ZAW-NR program nie wyłącza, tylko ostrzega.
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z22")
+    _zasiej_status_vat(conn, "2026-12-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-10", _RACHUNEK_SPOZA, "h-z22")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 12, 13),
+        kontekst=kontekst_testowy("zaw-nr w terminie"),
+        dzisiaj=date(2026, 12, 28),
+    )
+    assert uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir").wylaczenia == ()
+
+    (wpis,) = uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+    uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+        conn, zawiadomienie_id=wpis.id, powod="zly dzien", kontekst=kontekst_testowy("usun zaw-nr")
+    )
+
+    assert uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn) == ()
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+    slad = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr_usuniete'"
+    ).fetchall()
+    assert len(slad) == 1
+    assert "2026-12-13" in slad[0][0]
+
+
+def test_usuniecie_zaw_nr_bez_powodu_albo_bez_wpisu_odmawia(conn):
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_WYKAZ,
+        data_zlozenia=date(2026, 12, 18),
+        kontekst=kontekst_testowy("zaw-nr do usuniecia"),
+        dzisiaj=date(2026, 12, 28),
+    )
+    (wpis,) = uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as bez_powodu:
+        uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+            conn, zawiadomienie_id=wpis.id, powod="   ", kontekst=kontekst_testowy("usun bez powodu")
+        )
+    with pytest.raises(NieprawidloweDaneError) as bez_wpisu:
+        uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+            conn, zawiadomienie_id=wpis.id + 100, powod="pomylka", kontekst=kontekst_testowy("usun nieistniejacy")
+        )
+
+    assert bez_powodu.value.kod == "kontrahent.zaw_nr_brak_powodu"
+    assert bez_wpisu.value.kod == "kontrahent.zaw_nr_brak_wpisu"
+    assert len(uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)) == 1

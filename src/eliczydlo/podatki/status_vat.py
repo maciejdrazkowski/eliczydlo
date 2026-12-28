@@ -126,7 +126,13 @@ def na_dzien(conn: sqlite3.Connection, dzien: date) -> OkresVat | None:
     """Okres statusu VAT obejmujący `dzien`, albo `None`, gdy żadna kartoteka
     go nie obejmuje. `None` jest odpowiedzią prawdziwą: wołający wybiera
     wtedy zapasowy config, nie zgaduje."""
-    for okres in okresy(conn):
+    return na_dzien_z_listy(okresy(conn), dzien)
+
+
+def na_dzien_z_listy(kartoteki: Sequence[OkresVat], dzien: date) -> OkresVat | None:
+    """To samo rozstrzygnięcie co `na_dzien`, na już odczytanej liście okresów (`okresy`). Pozwala czytać kartoteki
+    raz dla wielu dni, zamiast zapytania na każdy dzień."""
+    for okres in kartoteki:
         if okres.obowiazuje(dzien):
             return okres
     return None

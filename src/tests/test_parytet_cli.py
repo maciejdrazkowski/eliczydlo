@@ -90,6 +90,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.zakonczenie", "sumy_spisu"): (
         "podgląd spisu z natury przed zapisem: wartość i VAT z pozycji, tylko odczyt bez bazy; pokazywany w oknie i na stronie"
     ),
+    ("eliczydlo.uslugi.kontrahenci", "faktura_do_zaplaty"): (
+        "pozycja jednej faktury z listy „Do zapłaty”, którą okno i strona biorą przy wyborze faktury: tylko odczyt; "
+        "CLI pokazuje całą listę przez `kontrahenci do-zaplaty`"
+    ),
     ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
         "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
     ),

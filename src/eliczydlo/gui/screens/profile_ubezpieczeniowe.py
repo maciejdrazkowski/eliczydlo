@@ -98,6 +98,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.podatki import OkresUbezpieczenia, ProfilUbezpieczonego, UlgaSkladkowa, WpisHistorii
 
@@ -217,7 +218,7 @@ def _etykieta_roli(rola: str) -> str:
 #: samego usunięcia i uzasadnienia.
 
 
-def _owin(uklad: QHBoxLayout) -> QWidget:
+def _owin(uklad: RzadZawijany) -> QWidget:
     """Owija poziomy pasek kontrolek w `QWidget`, żeby dało się go dodać
     do `Karta.dodaj` — patrz `screens/kontrahenci._owin`, ten sam powód."""
     pojemnik = QWidget()
@@ -761,7 +762,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
 
         karta_osoby = Karta("Ubezpieczeni")
         karta_osoby.dodaj(self._stos_osoby)
-        pasek_osoby = QHBoxLayout()
+        pasek_osoby = RzadZawijany()
         pasek_osoby.addWidget(self._przycisk_dodaj_profil)
         pasek_osoby.addWidget(self._przycisk_historia)
         pasek_osoby.addWidget(self._przycisk_dezaktywuj)
@@ -787,7 +788,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_podstawy.dodaj(self._werdykt_podstawy)
         self._przycisk_mzp = QPushButton("+ Podstawa Małego ZUS Plus na rok…")
         self._przycisk_mzp.clicked.connect(self._zapisz_podstawe_mzp)
-        pasek_podstawy = QHBoxLayout()
+        pasek_podstawy = RzadZawijany()
         pasek_podstawy.addWidget(self._przycisk_mzp)
         pasek_podstawy.addWidget(self._przycisk_dodaj_podstawe)
         pasek_podstawy.addWidget(self._przycisk_zamknij_podstawe)
@@ -817,7 +818,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_zamknij_okres.clicked.connect(self._zamknij_okres)
         self._przycisk_popraw_podstawe = QPushButton("Popraw podstawę okresu…")
         self._przycisk_popraw_podstawe.clicked.connect(self._popraw_podstawe_okresu)
-        pasek_okresy = QHBoxLayout()
+        pasek_okresy = RzadZawijany()
         pasek_okresy.addWidget(self._przycisk_zamknij_okres)
         pasek_okresy.addWidget(self._przycisk_popraw_podstawe)
         pasek_okresy.addWidget(self._przycisk_dodaj_okres)
@@ -843,13 +844,13 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_ulgi = Karta("Ulgi i preferencje (zaznaczonego okresu)")
         karta_ulgi.dodaj(self._tabela_ulgi)
         karta_ulgi.dodaj(self._werdykt_ulgi)
-        pasek_ulgi = QHBoxLayout()
+        pasek_ulgi = RzadZawijany()
         pasek_ulgi.addWidget(self._przycisk_dodaj_ulge)
         pasek_ulgi.addWidget(self._przycisk_usun_ulge)
         pasek_ulgi.addStretch()
         karta_ulgi.dodaj(_owin(pasek_ulgi))
 
-        kafelki = QHBoxLayout()
+        kafelki = RzadZawijany()
         kafelki.setSpacing(styl.ODSTEP_M)
         for kafelek in (
             self._kafelek_osoby,
