@@ -344,8 +344,7 @@ _NR_KSEF_SPRZEDAZY = "1234567890-20260310-ABCDEF123456-A1"
 
 def _rok_z_zakupami_bez_cache_i_sprzedaza_z_faktury(conn: sqlite3.Connection) -> int:
     """Rok 2026: trzy zakupy KSeF od NIP-ów, których nie ma w `kontrahenci_cache`, i sprzedaż krajowa
-    z faktury, której nabywca też nie jest w cache. Wpisy w 2026-03, miesiące 7-12 zamknięte jak
-    w `_zbuduj_rok_syntetyczny`."""
+    z faktury, której nabywca też nie jest w cache. Wpisy w 2026-03, wszystkie miesiące roku zamknięte."""
     rok = 2026
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
@@ -400,7 +399,9 @@ def _rok_z_zakupami_bez_cache_i_sprzedaza_z_faktury(conn: sqlite3.Connection) ->
         zrodlo_id=db.wymagany_lastrowid(cur),
     )
 
-    for miesiac_nr in range(7, 13):
+    # Kompletność roku (`waliduj_kompletnosc_roku`) odmawia przed czytaniem wierszy, więc zamykamy wszystkie
+    # miesiące, a nie tylko drugą połowę roku.
+    for miesiac_nr in range(1, 13):
         zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn, rok=rok, data_spisu=date(2026, 12, 31), wartosc=Decimal("800.00")

@@ -843,6 +843,12 @@ def test_mpp_czytane_raz_na_miesiac_i_raz_na_kwartal(conn, tmp_path, monkeypatch
     a nie osobno dla zapłaty bezpośredniej, przydziału i każdego miesiąca kwartału. Oczekiwane: 1 i 1 wywołanie."""
     f1 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-1", brutto="24600.00", vat="4600.00", p18a="1")
     f2 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-2", brutto="18450.00", vat="3450.00", p18a="1")
+    # Rachunek własny PL0 w PLN musi być w kartotece, inaczej rozdział odmawia (jak w test_bank_rozdzial_zakupu).
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    conn.commit()
     pozycja = _wydatek(conn, kwota="-43050.00", data="2027-01-05", opis="PRZELEW /VAT/8050,00")
     dop.rozdziel_zaplate_zakupu(
         conn, pozycja, przydzialy=[(f1, Decimal("24600.00")), (f2, Decimal("18450.00"))]
