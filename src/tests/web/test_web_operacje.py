@@ -158,6 +158,30 @@ def test_odmowa_bazy_nie_zwalnia_tokenu_nawet_z_fladze(ustawienia):
     assert operacje.jednorazowo(ustawienia, "test_baza", TOKEN, lambda: {"tekst": "x"}, skrot_danych="") == (wynik, "powtorka")
 
 
+def test_ustawia_stan_nowszy_zapis_zastepuje_stary_wynik(ustawienia):
+    """Zapis „pełne”, potem „brak”, potem znów „pełne” kończy się nowym zapisem „pełne”, a nie powtórką
+    wyniku pierwszego zapisu. Powtórka z tymi samymi danymi nadal oddaje wynik i nie wykonuje operacji."""
+    zapisane: list[str] = []
+
+    def zapis(dane: str):
+        def wykonaj() -> dict[str, str]:
+            zapisane.append(dane)
+            return {"tekst": f"stan {dane}"}
+
+        return wykonaj
+
+    def wyslij(dane: str):
+        return operacje.jednorazowo(
+            ustawienia, "x", TOKEN, zapis(dane), skrot_danych=dane * 64, ustawia_stan=True
+        )
+
+    assert wyslij("a") == ({"tekst": "stan a"}, "wykonano")
+    assert wyslij("b") == ({"tekst": "stan b"}, "wykonano")
+    assert wyslij("a") == ({"tekst": "stan a"}, "wykonano")
+    assert wyslij("a") == ({"tekst": "stan a"}, "powtorka")
+    assert zapisane == ["a", "b", "a"]
+
+
 def test_jednorazowo_blad_programu_bez_tresci_wyjatku_i_z_logiem(ustawienia, caplog):
     def zepsuj():
         return {}["brak-klucza-tajny"]
