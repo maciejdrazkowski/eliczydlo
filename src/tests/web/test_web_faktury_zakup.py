@@ -35,6 +35,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.ksiegi import osoba
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
@@ -201,7 +202,13 @@ def test_formularz_kpir_bez_reguly_nie_zaznacza_zadnego_wyboru(klient, csrf_sesj
     assert re.findall(r'name="(kolumna_kosztu|odliczenie|srodek_trwaly)" value="[^"]*" checked', html) == []
 
 
-@pokrywa_mutacje("wykonaj_ksef_pull")
+@pytest.fixture(autouse=True)
+def bez_sprawdzania_zbiorczych(monkeypatch):
+    """Pobranie ze strony zleca też `ksef_zbiorcze`. Testy nie ruszają KSeF: atrapa zwraca pusty wynik."""
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", lambda *a, **k: WynikZbiorczych())
+
+
+@pokrywa_mutacje("wykonaj_ksef_pull", "wykonaj_ksef_zbiorcze")
 @DWA_TORY
 def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -212,10 +219,44 @@ def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/pobierz", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
-    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
-    assert [(r, s) for r, s, _ in zadania] == [("ksef_pull", "oczekuje")]
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan ORDER BY id")
+    # Sprawdzenie identyfikatorów zbiorczych idzie za pobraniem; ponowne kliknięcie z tym samym tokenem nie dodaje zadania.
+    assert [(r, s) for r, s, _ in zadania] == [("ksef_pull", "oczekuje"), ("ksef_zbiorcze", "oczekuje")]
     parametry = json.loads(zadania[0][2])
     assert parametry["srodowisko"] == inne and parametry["od_daty"] == "2026-09-01"
+    assert json.loads(zadania[1][2]) == {"srodowisko": inne}
+
+
+def test_strona_pobrania_dochodzi_do_ostrzezenia_identyfikatorow_zbiorczych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Pobranie ze strony: odpowiedź niesie oba zadania (pobranie i sprawdzenie identyfikatorów zbiorczych), a przeglądarka
+    odpytuje każde z nich osobno. Po obsłużeniu obu zadań ostrzeżenie zbiorczego jest w tym, co dostaje przeglądarka.
+    Test pada, gdy odpowiedź niesie tylko pobranie, bo wynik zadania zbiorczego nie ma jak dotrzeć na stronę."""
+
+    def pobranie(cfg, conn, *, kontekst, srodowisko, od_daty=None, client=None):
+        return WynikPull(
+            srodowisko=srodowisko,
+            okno_od=datetime(2026, 9, 1, tzinfo=timezone.utc),
+            okno_do=datetime(2026, 10, 1, tzinfo=timezone.utc),
+        )
+
+    def zbiorcze(cfg, conn, *, kontekst, srodowisko, client=None):
+        wynik = WynikZbiorczych()
+        wynik.bledy = ["KSeF odrzucił sprawdzenie: HTTP 403"]
+        return wynik
+
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", pobranie)
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", zbiorcze)
+    odp = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": "2026-09-01"})
+
+    assert odp.status_code == 200, odp.text
+    tokeny = list(dict.fromkeys(re.findall(r'/zadania/([^"\'?\s]+)', odp.text)))
+    assert len(tokeny) == 2, odp.text
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    tekst = " ".join(tekst_widoczny(klient.get(f"/zadania/{token}").text) for token in tokeny)
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in tekst
 
 
 def test_pobranie_bez_daty_nie_wysyla_daty_a_zla_data_to_400(klient, csrf_sesji, ustawienia):
@@ -1654,26 +1695,16 @@ def test_kurs_vat_dostawy_art17_bez_zaplaty_liczy_dzien_dostawy(klient, csrf_ses
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-12-03"}
 
 
-def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
-    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
+def test_podsumowanie_zbiorcze_pokazuje_bledy_identyfikatorow_zbiorczych():
+    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych. To osobne zadanie `ksef_zbiorcze`,
+    więc jego podsumowanie niesie błędy, a podsumowanie pobrania ich już nie ma."""
     from eliczydlo.web.podsumowania_zadan import podsumuj
 
-    wynik = {
-        "wynik": {
-            "srodowisko": "test",
-            "okno_od": "2026-08-01",
-            "okno_do": "2026-08-20",
-            "nowe": [],
-            "kwarantanna": [],
-            "juz_znane_pominiete": 0,
-            "bez_zmian": True,
-            "zbiorcze_bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"],
-            "ostrzezenia_bezpieczenstwa": [],
-        }
-    }
+    wynik = {"wynik": {"sprawdzone": 3, "bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"]}}
 
-    linie = podsumuj("ksef_pull", wynik)
+    linie = podsumuj("ksef_zbiorcze", wynik)
 
+    assert "Sprawdzono identyfikatory zbiorcze: 3" in linie
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
 
 
@@ -1697,7 +1728,6 @@ def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
             ],
             "naprawione": ["2222222222-B2"],
             "ostrzezenia_bezpieczenstwa": [],
-            "zbiorcze_bledy": [],
         }
     }
 
@@ -3116,7 +3146,7 @@ def test_pobranie_po_zakonczeniu_daje_nowy_token_a_kolejne_pobranie_jest_nowym_z
     assert "?odnow=tok-pull" in pierwszy.text
 
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
-    (token_zadania,) = wiersz(ustawienia, "SELECT token_operacji FROM kolejka_zadan")
+    (token_zadania,) = wiersz(ustawienia, "SELECT token_operacji FROM kolejka_zadan WHERE rodzaj = 'ksef_pull'")
     odp = klient.get(f"/zadania/{token_zadania}?odnow=tok-pull")
     assert odp.status_code == 200, odp.text
     znacznik = 'id="tok-pull" name="token_operacji" value="'
