@@ -689,11 +689,13 @@ def test_faktura_koncowa_zerowa_rozlicza_zaliczke_a_storno_przywraca_koszt(
     assert conn.execute(
         "SELECT dokument_id FROM dekret WHERE id = ?", (wynik.dekret_id,)
     ).fetchone()[0] == wynik.dokument_id
-    assert conn.execute(
-        "SELECT rozliczona_przez_faktura_id, dekret_faktury_koncowej_id, dekret_rozliczenia_id "
-        "FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
-        (zal_id,),
-    ).fetchone() == (roz_id, wynik.dekret_id, wynik.dekret_id)
+    assert tuple(
+        conn.execute(
+            "SELECT rozliczona_przez_faktura_id, dekret_faktury_koncowej_id, dekret_rozliczenia_id "
+            "FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
+            (zal_id,),
+        ).fetchone()
+    ) == (roz_id, wynik.dekret_id, wynik.dekret_id)
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
     assert _saldo_konta(conn, "402") == 100000
 
