@@ -484,8 +484,11 @@ def _progi_art_56b(
     if warunki.procent_ok and warunki.prog_ok:
         return None
     if przypadek == "korekta":
-        return _nieznane(_powod_warunkow(warunki, dzien_progu))
-    return _nieznane(_powod_sporu_ujawnione(warunki, dzien_progu, _odsetki_podstawowe(parametry, wczesniej)))
+        powod = _powod_warunkow(warunki, dzien_progu)
+    else:
+        powod = _powod_sporu_ujawnione(warunki, dzien_progu, _odsetki_podstawowe(parametry, wczesniej))
+    # Odmowa progu to „nie wiadomo” z powodem, tak jak odmowa odsetek: karta pokazuje ten sam napis.
+    return Wynik(None, None, None, powod, dopisek=NIE_WIADOMO)
 
 
 def _odsetki_podstawowe(parametry: Mapping[str, str], wczesniej: Mapping[str, Wynik]) -> Decimal | None:
