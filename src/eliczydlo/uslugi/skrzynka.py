@@ -5337,8 +5337,8 @@ def _pozycje_naliczonego_przed_utrata(
     """Zakupy z prawem do odliczenia, których VAT przypada na okres przed dniem utraty
     zwolnienia i nie mają jeszcze decyzji właściciela. Nie wchodzą do P_48 ani do JPK
     (ta sama funkcja co P_48), więc decyzja o ich odliczeniu należy do właściciela.
-    Zakup z decyzją zniknie z tej listy: jego VAT wszedł już do P_48 miesiąca utraty.
-    Jedna pozycja na miesiąc."""
+    Zakup z dowolną decyzją („związany” albo „nie odliczam”) znika z tej listy: „związany” przenosi jego VAT do
+    P_48 miesiąca utraty, „nie odliczam” zostawia go poza P_48. Jedna pozycja na miesiąc."""
     wiersze = [
         w
         for w in uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
@@ -5371,8 +5371,9 @@ def _pozycje_naliczonego_przed_utrata(
                     "Program nie wie, z czym związany jest zakup. Jeśli towar był "
                     "niewykorzystany w dniu utraty i nabyty z zamiarem czynności "
                     "opodatkowanych, oznacz zakup na ekranie „VAT i JPK” (art. 91 ust. 7 "
-                    "i 7d ustawy o VAT): jego VAT wejdzie do P_48 miesiąca utraty. Bez "
-                    "decyzji zakup zostaje poza P_48."
+                    "i 7d ustawy o VAT): jego VAT wejdzie do P_48 miesiąca utraty. Jeśli nie, wybierz "
+                    "„Nie odliczam” (`python -m eliczydlo podatki zwiazek-zakupu nie-odliczam --faktura-zakupu ID`): "
+                    "VAT zostaje poza P_48, a pozycja znika. Bez decyzji zakup zostaje poza P_48."
                 ),
             )
         )
