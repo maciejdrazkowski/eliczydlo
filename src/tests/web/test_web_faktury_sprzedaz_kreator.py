@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -1181,3 +1181,25 @@ def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf
 
     assert odp.status_code == 400, odp.text
     assert "wymaga jawnej daty sprzedaży" in odp.text
+
+
+@DWA_TORY
+def test_nowa_faktura_w_styczniu_nie_wypelnia_formularza_szkicem_z_poprzedniego_roku(
+    zegar, klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Przerwany szkic z 2026 przy kreatorze na 2027: formularz startowy zostaje czysty, a odnośnik wiedzie do roku
+    szkicu. Wypełnienie go datą z 2026 przy roku serii 2027 kończyłoby się odmową albo nową fakturą obok starej."""
+    zegar.teraz = datetime(2027, 1, 10, 10, 0, 0, tzinfo=UTC)
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    szkic = polecenia.pobierz_szkic_do_wznowienia(
+        ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
+    )
+    assert szkic is not None and szkic.data_wystawienia is not None
+
+    html = klient.get("/faktury-sprzedaz/nowa").text
+
+    assert f'value="{szkic.nabywca_nip}"' not in html
+    assert f'name="data_wystawienia" value="{szkic.data_wystawienia}"' not in html
+    assert 'name="data_wystawienia" value="2027-01-10"' in html
+    assert szkic.numer in tekst_widoczny(html)
+    assert "/faktury-sprzedaz/nowa?rok=2026" in html
