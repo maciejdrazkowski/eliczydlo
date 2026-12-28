@@ -1764,3 +1764,31 @@ def test_storno_wplaty_z_klienta_cofa_rozliczenie_faktury(conn: sqlite3.Connecti
 
     assert rozr.rozliczenia(conn, rid) == []
     assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("1230.00")
+
+
+def test_otwarcie_rozrachunku_na_zuzytym_zapisie_wplaty_odmawia(conn: sqlite3.Connection):
+    """Wpłata 1500,00 zł zdjęła fakturę 1230,00 zł, więc na zapisie zostało 270,00 zł wolnych. Otwarcie drugiego
+    rozrachunku na tym zapisie wzięłoby 1500,00 zł jako nowy dług, czyli tę samą wpłatę liczyłoby się dwa razy.
+    Ręcznie: został jeden rozrachunek, 1230,00 zł na fakturze, i żadnego drugiego na wpłacie."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    zapis_wplaty = _wplata(conn, kwota="1500.00")
+    rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty)
+
+    with pytest.raises(KsiegiError) as exc:
+        rozr.otworz_rozrachunek(conn, zapis_id=zapis_wplaty, termin=_TERMIN)
+    assert exc.value.kod == "ksiegi.rozrachunek_zapis_zuzyty"
+    assert conn.execute("SELECT COUNT(*) FROM rozrachunek").fetchone()[0] == 1
+
+
+def test_nadwyzka_wplaty_w_odmowie_rozlicz_podaje_droge_do_nadplaty(conn: sqlite3.Connection):
+    """Wpłata 1500,00 zł przy fakturze 1230,00 zł: rozliczenie na 1500,00 zł odmawia, a komunikat mówi, co zrobić,
+    czyli stornować wpłatę i zaksięgować ją dwoma zapisami (faktura i nadwyżka), potem otworzyć rozrachunek na nadwyżce.
+    Ręcznie: 1500,00 - 1230,00 = 270,00 zł nadwyżki, a w komunikacie wraca słowo „stornuj”."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    zapis_wplaty = _wplata(conn, kwota="1500.00")
+
+    with pytest.raises(KsiegiError) as exc:
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty, kwota=Decimal("1500.00"))
+    assert exc.value.kod == "ksiegi.rozliczenie_nadmiarowe"
+    assert "stornuj" in str(exc.value)
+    assert rozr.rozliczenia(conn, rid) == []
