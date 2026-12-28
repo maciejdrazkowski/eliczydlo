@@ -397,7 +397,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
     drukuje eksport zregenerowany). `--kurs` to kurs NBP z ostatniego dnia
     roboczego przed zapłatą, potrzebny tylko przy rachunku w walucie faktury
-    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--kwota-waluty` przy zapłacie z rachunku w złotych za fakturę w walucie obcej to część faktury w jej walucie, którą pokrywa przelew (cała kwota faktury, gdy przelew ją zamyka); bez niej odmowa. `--brak-dopasowania` zapisuje, że żaden
+    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--kwota-waluty` przy zapłacie z rachunku w złotych za fakturę w walucie obcej to część faktury w jej walucie, którą pokrywa przelew (cała kwota faktury, gdy przelew ją zamyka); bez niej odmowa. Przy rachunku w walucie faktury zapłata może pokrywać część faktury: kwota pozycji to część brutto, a jej netto liczy się z kursu dnia zapłaty (art. 24c ust. 4). Zapłata większa niż to, co zostało z faktury, odmawia. Zapłata zaliczki KSeF (ZAL) odmawia do rozliczenia w ZAL-KPIR, a wpis KPiR zakupu zapłaconego przed fakturą idzie z datą faktury. `--brak-dopasowania` zapisuje, że żaden
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
@@ -501,7 +501,7 @@ python -m eliczydlo bank roznica-kursowa pary
 python -m eliczydlo bank roznica-kursowa uzupelnij --pozycja ID [--kurs KURS] [--kwota-waluty KWOTA] [--potwierdz-srodek]
     Księguje różnicę kursową dla pary z automatu tą samą funkcją co `bank rozstrzygnij`. Odmawia, gdy wiersz różnicy już istnieje.
     `--potwierdz-srodek` to zgoda na zapłatę za środek trwały przed jego przyjęciem do używania: różnica koryguje
-    cenę nabycia, wiersz powstaje bez wpisu KPiR, a program wypisuje kwotę do doliczenia (`OSTRZEŻENIE:`). Bez tej
+    wartość początkową środka (art. 22g ust. 5), wiersz powstaje bez wpisu KPiR, a program wypisuje ostrzeżenie (`OSTRZEŻENIE:`) tylko wtedy, gdy korekty nie zrobił (odpisy, wartość różna od faktury, faktura bez oznaczenia środka). Bez tej
     zgody zapłata za taki środek, z niezerową różnicą, odmawia z podaniem flagi.
 
 python -m eliczydlo bank regula lista|dodaj|usun

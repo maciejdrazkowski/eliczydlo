@@ -238,16 +238,27 @@ Okno (Remanenty, sekcja „Zakończenie działalności”) i strona (Remanenty) 
 
 Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, okno, strona)
 liczy różnicę między częścią netto faktury po kursie NBP z dnia powstania a tą samą częścią
-po kursie dnia zapłaty albo wpływu. Różnica wchodzi do KPiR w miesiącu zapłaty jako dowód
-wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol. 10, ujemna
-(koszt) do kol. 15. Wiersz `roznica_kursowa` (migracje 0133 i 0280) wiąże pozycję z wpisem.
+po kursie dnia zapłaty albo wpływu. Różnica wchodzi do KPiR w miesiącu wpisu
+(`kpir.roznice_kursowe._data_wpisu`, jedyne miejsce wyboru daty): dla sprzedaży to dzień wpływu, dla zakupu dzień
+powstania kosztu, czyli wystawienia faktury, gdy zapłata była wcześniej (art. 24c ust. 7 i art. 22 ust. 6b PIT). Kurs
+zawsze z dnia zapłaty. Wpis dowodu wewnętrznego (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol. 10,
+ujemna (koszt) do kol. 15. Wiersz `roznica_kursowa` (migracje 0133, 0280, 0492) wiąże pozycję z wpisem.
 
-Faktura w złotych nie ma różnicy i nic się nie zmienia, a kwota w walucie faktury przy niej
-jest odmową. Zapłata przed wystawieniem faktury, kurs bez którego nie da się policzyć różnicy,
-zapłata częściowa z rachunku w walucie faktury i taka zapłata po zapłatach w złotych są
-odmawiane przed zapisem. Zapłata z rachunku w złotych wymaga kwoty w walucie faktury
-(`kwota_waluty`); różnica liczy się z tej części (netto i netto_pln w tej samej proporcji),
-a bez kwoty program odmawia.
+Zapłata za środek trwały przed jego przyjęciem do używania nie idzie do KPiR. Różnica dolicza się do wartości
+początkowej środka (art. 22g ust. 5 PIT, `kpir.srodki_trwale.koryguj_wartosc_o_roznice_kursowa`), a wiersz zapisuje
+kwotę i id środka (`korekta_srodka`, `korekta_srodka_id`). Cofnięcie, poprawka i wycofanie dostawy zdejmują tę zapisaną
+kwotę. Środek z odpisami albo z wartością różną od faktury zostaje do ręcznej korekty: program tego nie robi sam.
+
+Faktura w złotych nie ma różnicy i nic się nie zmienia, a kwota w walucie faktury przy niej jest odmową. Odmowy (nic nie
+zostaje zapisane): zaliczka KSeF (ZAL) przed rozliczeniem w ZAL-KPIR, wpływ przed dniem przychodu sprzedaży (przy usłudze
+okresowej koniec okresu), kurs bez którego nie da się policzyć różnicy, zapłata większa niż to, co zostało z faktury
+w walucie (`bank.roznica_kwota_waluty_poza_zakresem`), oraz zapłata z rachunku w walucie faktury po zapłatach w złotych
+przekraczających resztę. Zapłata z rachunku w złotych wymaga kwoty w walucie faktury (`kwota_waluty`); różnica liczy się
+z tej części (netto i netto_pln w tej samej proporcji), a bez kwoty program odmawia. Zapłata z rachunku w walucie faktury
+może pokrywać część faktury; brakująca prowizja zostaje niezapłaconą resztą.
+
+VAT obcy wybrany do kosztów (`vat_obcy_do_kosztow`) wchodzi do kwoty netto zakupu, a dla faktury KSeF część VAT
+nieodliczonego wg rejestru VAT. Import usług (odwrotne obciążenie) do tej kwoty nie wchodzi.
 Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta w księgach), nie ma różnicy:
 przypisanie i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym odmawia
 z `bank.roznica_srodek_trwaly` przy zapłacie do dnia jego przyjęcia do używania: różnica naliczona do tego dnia koryguje cenę
