@@ -1497,7 +1497,18 @@ def test_zwua_pracownika_odmowa_podaje_kanal_i_termin():
         _wyrejestrowanie(kod_tytulu="011000", ostatni=date(2027, 3, 31))
     assert blad.value.kod == "zus.zgloszenie_brak_bloku_v"
     assert "ePłatnik" in str(blad.value)
+    assert "eZUS (dawne PUE ZUS)" in str(blad.value)
     assert "2027-04-07" in str(blad.value)
+
+
+def test_zwua_pracownika_odmowa_przesuwa_termin_z_soboty_na_poniedzialek():
+    """Ostatni dzień tytułu 31.07.2027 (sobota). Ustawowy termin 31.07 + 7 dni to 07.08.2027, czyli sobota, więc
+    przesuwa się na poniedziałek 09.08.2027 (art. 57 § 4 KPA przez art. 123 u.s.u.s.). Wyrejestrowanie ma termin na
+    dzień roboczy, więc odmowa podaje 2027-08-09, a nie 2027-08-07. Dziś odmowa podaje 2027-08-07."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wyrejestrowanie(kod_tytulu="011000", ostatni=date(2027, 7, 31))
+    assert "2027-08-09" in str(blad.value)
+    assert "2027-08-07" not in str(blad.value)
 
 
 @pytest.mark.parametrize(
