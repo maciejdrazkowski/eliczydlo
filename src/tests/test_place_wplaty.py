@@ -1298,16 +1298,18 @@ def test_ryczaltowiec_zlozenie_dra_z_wynagrodzeniem_zapisuje_przyczyne_bez_wpisu
     KPiR, więc program nie zapisuje wpisu i nie odmawia złożenia: wiersz nosi przyczynę z podpowiedzią. Dziś gałąź
     KPiR wymaga remanentu za 2027, `KpirError` cofa złożenie."""
     cfg, conn = jdg_z_pracownica
-    podatki_profil.zapisz(
+    # Fixture `oznacz_profil_vat` zakłada już profil od 1.01.2026 (liniowy, bez końca). Zmieniamy jego formę:
+    # drugi profil od tego samego dnia odmówiłby zapisu, bo dwa profile jednego dnia to dwie zaliczki za ten sam miesiąc.
+    (profil,) = podatki_profil.lista(conn)
+    podatki_profil.popraw(
         conn,
-        obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        profil_id=profil.id,
         forma_opodatkowania="ryczalt",
-        status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
+        status_vat=None,
+        czestotliwosc_jpk=None,
+        kod_urzedu_skarbowego=None,
+        nazwa_urzedu=None,
+        adres_urzedu=None,
     )
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
 
