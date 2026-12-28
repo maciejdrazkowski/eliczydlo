@@ -39,6 +39,7 @@ from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -2523,6 +2524,30 @@ def test_zalegla_wysylka_call_off_blokuje_zamkniecie_miesiaca_za_termin_wdt(cfg_
     assert zalegle[0].blokuje_wysylke is False
     assert zalegle[0].obchodzalna is False
     assert "rejestr-vat call-off rozlicz --id" in zalegle[0].rozwiazanie
+
+
+def test_otwarta_wysylka_nie_wywraca_kalendarza_za_rok(cfg_i_baza):
+    # Wysyłka z 10.03.2026 bez konwersji: WDT z art. 13 ust. 3 wypada 11.03.2027, obowiązek 15.04.2027, więc zaległość
+    # przypada na 2027-04. Kalendarz za cały 2027 rok tylko czyta terminy i nie zgłasza tej zaległości jako wyjątku.
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn, data_wysylki="2026-03-10", data_wprowadzenia="2026-03-10")
+
+    terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, date(2027, 1, 1), date(2027, 12, 31))
+
+    assert terminy
+
+
+def test_generuj_vat_ue_po_obowiazku_nadal_odmawia_zaleglej_wysylki(cfg_i_baza):
+    # Odczyt zaległości nie wypuszcza VAT-UE za miesiąc, w którym WDT z konwersji ma obowiązek: informacja nie powstaje,
+    # dopóki wysyłka nie zostanie rozliczona.
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn, data_wysylki="2026-03-10", data_wprowadzenia="2026-03-10")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst())
+
+    assert blad.value.kod == "rejestr_vat.call_off_zaleglosc"
+    assert conn.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0] == 0
 
 
 def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika(cfg_i_baza):
