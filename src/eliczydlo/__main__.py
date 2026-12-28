@@ -8723,6 +8723,27 @@ def _wypisz_zaliczki_nierozliczone(zaliczki) -> None:
     )
 
 
+def _polecenie_faktury_cofnij_wykonanie_lista(args: argparse.Namespace) -> int:
+    """`faktury cofnij-wykonanie-lista` — odczyt: zaliczki z przychodem w KPiR, które można cofnąć. Ta sama usługa co
+    lista na stronie i w oknie (`klienci.polecenia.lista_zaliczek_z_przychodem`)."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        zaliczki = klienci_polecenia.lista_zaliczek_z_przychodem(cfg, conn, kontekst=_kontekst(cfg, "faktury cofnij-wykonanie-lista"))
+    finally:
+        conn.close()
+    if not zaliczki:
+        print("Brak zaliczek z przychodem w KPiR do cofnięcia.")
+        return 0
+    for zaliczka in zaliczki:
+        print(
+            f"id={zaliczka.faktura_id} {zaliczka.numer}: przychód {zaliczka.netto} zł netto, "
+            f"KPiR {zaliczka.miesiac}, dzień {zaliczka.data_zdarzenia.isoformat()}"
+        )
+    return 0
+
+
 def _polecenie_faktury_cofnij_wykonanie(args: argparse.Namespace) -> int:
     """`faktury cofnij-wykonanie` — storno przychodu zaliczki po pomyłkowym wykonaniu. Bez `--potwierdzam`
     program tylko pokazuje pytanie z kwotą, dniem i miesiącem KPiR, bez zapisu."""
@@ -24794,6 +24815,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="potwierdzenie zapisu: bez tej flagi program tylko pokazuje, co storno zrobi",
     )
     cofnij_wykonanie_parser.set_defaults(faktury_polecenie="cofnij-wykonanie")
+    cofnij_lista_parser = faktury_sub.add_parser(
+        "cofnij-wykonanie-lista",
+        help="zaliczki z przychodem w KPiR, które można cofnąć (id, numer, kwota netto, miesiąc storna)",
+    )
+    cofnij_lista_parser.set_defaults(faktury_polecenie="cofnij-wykonanie-lista")
 
     rodzaj_zal15_parser = faktury_sub.add_parser(
         "rodzaj-zal15",
@@ -29987,6 +30013,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_faktury_wykonanie_zaliczki(args)
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "cofnij-wykonanie":
         return _polecenie_faktury_cofnij_wykonanie(args)
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "cofnij-wykonanie-lista":
+        return _polecenie_faktury_cofnij_wykonanie_lista(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "odepnij-zastepowana":
         return _polecenie_faktury_odepnij_zastepowana(args)
