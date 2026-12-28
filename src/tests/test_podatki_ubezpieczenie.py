@@ -1733,7 +1733,7 @@ def test_zdublowany_pesel_nieaktywnej_osoby_wskazuje_przywrocenie_i_poprawe_nazw
 
 
 def test_popraw_nazwisko_zmienia_dane_pit11_a_przed_zwraca_stare(tmp_path, conn):
-    """Test zmiany nazwiska: osoba Jan Kowalski (PESEL 12345678903, fikcyjny z helpera) poprawiona na Nowak. Odczyt danych
+    """Osoba Jan Kowalski (PESEL 12345678903, fikcyjny z helpera) poprawiona na Nowak. Odczyt danych
     PIT-11 (`pit11.dane_osoby`) daje Nowak i ten sam PESEL. Stan sprzed zmiany, który usługa wpisuje do dziennika
     jako `dane_przed`, zwraca silnik: Kowalski. Rachunek: jeden wiersz, nazwisko zmienione, PESEL bez zmian."""
     uid = _osoba(conn)
@@ -1745,7 +1745,7 @@ def test_popraw_nazwisko_zmienia_dane_pit11_a_przed_zwraca_stare(tmp_path, conn)
 
 
 def test_usun_podstawe_etatu_przywraca_pelne_skladki_za_wrzesien(tmp_path, conn):
-    """Test składek po usunięciu etatu: właściciel od 2026-01 bez końca, zakres pełny, podstawa 5652,00 zł, etat 4806,00 zł od 2026-01.
+    """Właściciel od 2026-01 bez końca, zakres pełny, podstawa 5652,00 zł, etat 4806,00 zł od 2026-01.
     Za 2026-09 etat od minimum i zakres z chorobowym odmawia („nie są obowiązkowe”). Po usunięciu okna za wrzesień
     liczą się pełne składki. Rachunek (podstawa 5652,00): emerytalna 19,52 % = 1103,27; rentowa 8 % = 452,16;
     chorobowa 2,45 % = 138,474 → 138,47; wypadkowa 1,67 % = 94,3884 → 94,39."""

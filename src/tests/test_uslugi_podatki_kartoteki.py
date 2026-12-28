@@ -734,7 +734,7 @@ def test_zmiana_skladki_recznej_za_rozliczony_miesiac_zapisuje_korekte_w_dzienni
 
 
 def test_popraw_osobe_nazwisko_w_dziennik_przed_i_po_pesel_bez_zmian(tmp_path, conn, kontekst):
-    """Test zmiany nazwiska: zmiana nazwiska Testowy na Nowak. PESEL 90010100016 (fikcyjny) zostaje; dziennik ma stare
+    """Zmiana nazwiska Testowy na Nowak. PESEL 90010100016 (fikcyjny) zostaje; dziennik ma stare
     nazwisko w `dane_przed` i nowe w `dane_po` (operacja `ubezpieczony_poprawiony`). Rachunek: jeden wiersz
     dziennika, odczyt z bazy zwraca `Nowak` i ten sam PESEL."""
     cfg = _cfg(tmp_path)
