@@ -60,6 +60,15 @@ _KOD_WALUTY = re.compile(r"[A-Z]{3}")
 NR_KONTRAHENTA_IMPORTU = "BRAK"
 
 
+def zdanie_o_korekcie_jpk(okres: str, *, wysylka_z_programu: bool) -> str:
+    """Zdanie o korekcie JPK za `okres`: jedno dla odmowy i dla uwagi. Reguła jak w `rv._polecenia_okresu`: `jpk wyslij`
+    tylko tam, gdzie program wysyła sam, bo bramka przyjmuje dane autoryzujące tylko od osoby fizycznej."""
+    polecenia = rv._polecenia_okresu(okres, wysylka_z_programu=wysylka_z_programu)
+    if wysylka_z_programu:
+        return f"Za {okres} wygeneruj JPK jeszcze raz i wyślij go: {polecenia}."
+    return f"Za {okres} wygeneruj JPK jeszcze raz: {polecenia}. Plik korekty podpisuje się i wysyła poza programem."
+
+
 @dataclass(frozen=True)
 class WynikNabycia:
     id: int
@@ -70,6 +79,8 @@ class WynikNabycia:
     srodek_trwaly: bool | None = None
     #: Okres wiersza ma złożony JPK: wpis dotrze do pliku dopiero korektą ewidencji.
     zlozony_okres: bool = False
+    #: Program wysyła korektę JPK sam, więc zdanie podaje `jpk wyslij`.
+    wysylka_z_programu: bool = False
 
     @property
     def uwaga_jpk(self) -> str:
@@ -77,8 +88,9 @@ class WynikNabycia:
         if not self.zlozony_okres:
             return ""
         return (
-            f" Za {self.okres} złożono JPK: wpis dotrze do pliku dopiero korektą ewidencji, którą składa się poza "
-            "programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT); program jej nie wysyła."
+            f" Za {self.okres} złożono JPK: wpis dotrze do pliku dopiero korektą ewidencji w ciągu 14 dni "
+            "(art. 109 ust. 3e ustawy o VAT). "
+            + zdanie_o_korekcie_jpk(self.okres, wysylka_z_programu=self.wysylka_z_programu)
         )
 
     @property
@@ -379,6 +391,7 @@ def _zapisz(
     potwierdzono_korekte_jpk: bool = False,
     zamyka_korekte: tuple[Decimal, Decimal] | None = None,
     data_zaplaty: date | None = None,
+    wysylka_z_programu: bool = False,
 ) -> WynikNabycia:
     """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
     kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne.
@@ -451,7 +464,8 @@ def _zapisz(
                 f"Za okres {okres} złożono JPK (albo wysłano go bez wyniku), a nowy wiersz nabycia nie wejdzie do złożonego "
                 "pliku. Nic nie zapisano. CO ZROBIĆ: potwierdź korektę ewidencji (`--potwierdzam-korekte-jpk` w wierszu "
                 "poleceń, pole w oknie i na stronie) albo, jeśli nabycie jest błędne, wycofaj wpis i wpisz poprawnie. "
-                "Korektę JPK za ten okres składa się poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).",
+                "Korektę JPK za ten okres składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
+                + zdanie_o_korekcie_jpk(okres, wysylka_z_programu=wysylka_z_programu),
                 kod="rejestr_vat.nabycie_okres_zlozony",
             )
         try:
@@ -517,6 +531,7 @@ def _zapisz(
         vat_do_odliczenia_pln=vat_do_odliczenia,
         srodek_trwaly=srodek_trwaly,
         zlozony_okres=zamkniety,
+        wysylka_z_programu=wysylka_z_programu,
     )
 
 
@@ -549,6 +564,7 @@ def zapisz_wnt(
     udzial_pojazdu: Decimal | None = None,
     potwierdzono_korekte_jpk: bool = False,
     data_zaplaty: date | None = None,
+    wysylka_z_programu: bool = False,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -590,6 +606,7 @@ def zapisz_wnt(
         udzial_pojazdu=udzial_pojazdu,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         data_zaplaty=data_zaplaty,
+        wysylka_z_programu=wysylka_z_programu,
     )
 
 
@@ -607,6 +624,7 @@ def zapisz_import(
     udzial_pojazdu: Decimal | None = None,
     potwierdzono_korekte_jpk: bool = False,
     data_zaplaty: date | None = None,
+    wysylka_z_programu: bool = False,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -634,6 +652,7 @@ def zapisz_import(
         udzial_pojazdu=udzial_pojazdu,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         data_zaplaty=data_zaplaty,
+        wysylka_z_programu=wysylka_z_programu,
     )
 
 
@@ -1248,6 +1267,7 @@ def zapisz_korekte(
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    wysylka_z_programu: bool = False,
     dzisiaj: date | None = None,
 ) -> WynikNabycia:
     """Korekta nabycia (zmniejszenie podstawy, np. zwrot towaru): wiersz z kwotami ujemnymi tej samej
@@ -1351,6 +1371,7 @@ def zapisz_korekte(
             udzial_pojazdu=pierwotne["udzial_pojazdu"],
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
             zamyka_korekte=zamyka_korekte,
+            wysylka_z_programu=wysylka_z_programu,
         )
 
 
