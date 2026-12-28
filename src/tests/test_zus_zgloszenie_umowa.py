@@ -1058,6 +1058,38 @@ def test_po_zakonczeniu_jdg_zza_bez_etatu_odmawia_ze_wskazaniem_zua(tmp_path, co
 PESEL_WLASCICIELA_KONCOWKA = "75031500005"
 
 
+def test_przerwane_zgloszenie_umowy_nie_zostawia_pliku_ani_wpisu(tmp_path, conn, kontekst):
+    """Plik i wpis dziennika idą po commicie zgłoszenia. Przerwanie w transakcji nie zostawia ani pliku, ani wpisu."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst)
+    zapisane = []
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            zapisane.append(
+                uslugi_zus.zgloszenie_zus(
+                    cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
+                )
+            )
+            raise RuntimeError("przerwanie")
+    assert not zapisane[0].sciezka.exists()
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zgloszenie_zus_zapisane'").fetchone()[0] == 0
+
+
+def test_przerwane_zgloszenie_wspolnika_nie_zostawia_pliku_ani_wpisu(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=False)
+    zapisane = []
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            zapisane.append(
+                uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+            )
+            raise RuntimeError("przerwanie")
+    assert not zapisane[0].sciezka.exists()
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zgloszenie_zus_zapisane'").fetchone()[0] == 0
+
+
 def _wlasciciel_z_kodem_okresu(
     conn: sqlite3.Connection,
     kod: str,
