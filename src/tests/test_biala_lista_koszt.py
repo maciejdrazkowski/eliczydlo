@@ -210,7 +210,7 @@ def test_suma_wylaczen_nie_przekracza_kosztu_faktury():
 def test_przydzial_kosztu_idzie_od_wczesniejszej_zaplaty():
     """Te same 20 000 zł kosztu i dwie zapłaty po 24 600 zł, ale podane w odwrotnej kolejności. Koszt dostaje
     wcześniejsza zapłata (listopad, 20 000 zł), a późniejsza w grudniu nie wyłącza nic i nie pojawia się
-    dla niej wiersz z zerem. Dziś kolejność listy decyduje o miesiącu i wychodzą dwa wyłączenia po 20 000 zł."""
+    dla niej wiersz z zerem. Dziś każda zapłata dostaje cały udział 20 000 zł, więc wychodzą dwa wyłączenia, razem 40 000 zł."""
     wynik = komunikat_kosztu(
         brutto=Decimal("24600"),
         koszt=Decimal("20000"),
