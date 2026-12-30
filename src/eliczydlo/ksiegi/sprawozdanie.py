@@ -134,6 +134,10 @@ KONTO_NALEZNOSCI_DOSTAWY = "200"
 KONTO_ZOBOWIAZANIA_DOSTAWY = "210"
 #: Kasa, rachunki i środki w drodze (B.III aktywów): to, co zał. 5 nazywa środkami pieniężnymi.
 KONTA_SRODKI_PIENIEZNE = ("100", "130", "131", "149")
+#: Pożyczki udzielone ze spłatą w ciągu 12 miesięcy od dnia bilansowego. To aktywa finansowe (B.III.A), ale nie
+#: środki pieniężne (B.III.A.1). Konto jest w zespole 2, bo rozrachunek z pożyczkobiorcą otwiera się tylko tam.
+KONTO_POZYCZKI_UDZIELONE_KROTKOTERMINOWE = "250"
+KONTA_KROTKOTERMINOWE_AKTYWA_FINANSOWE = (*KONTA_SRODKI_PIENIEZNE, KONTO_POZYCZKI_UDZIELONE_KROTKOTERMINOWE)
 
 #: Oznaczenie i tytuł pozycji wyniku netto w pasywach. Jedyna pozycja
 #: bilansu spoza pliku mapowania — uzasadnienie w nagłówku modułu.
@@ -410,15 +414,16 @@ def _nazwy_wzorcowe() -> dict[str, str]:
 
 #: Numery, przy których nazwa konta rozstrzyga, czy jest wzorcowe: jednostka zakłada własne konta pod tymi
 #: numerami (np. 246 „Pożyczki dla pracowników”, 821 „Zaliczka własna”), a plan mapuje je na inne pozycje.
-#: Konto 138 i 802 ma w planie wzorcowym i w migracji 0434 tę samą nazwę co w programie, więc wzorcowe konto
+#: Konto 138 i 802 (migracja 0434) oraz 250 (migracja 0487) ma w planie wzorcowym
+#: i w migracji tę samą nazwę co w programie, więc wzorcowe konto
 #: nie wymaga wskazania, a konto o innej nazwie wymaga. Pozostałe numery mapuje się po samym numerze, tak jak
 #: na scal-08, więc zmiana nazwy w planie wzorcowym (np. 139) nie odbiera pozycji sprawozdania.
-_NUMERY_Z_NAZWA: frozenset[str] = frozenset({"138", "246", "802", "821"})
+_NUMERY_Z_NAZWA: frozenset[str] = frozenset({"138", "246", "250", "802", "821"})
 
 
 def _jest_wzorcowe(konto: plan_kont.Konto) -> bool:
     """Czy konto jest wzorcowe, czyli wiąże je plik mapowania. Dla numerów spoza `_NUMERY_Z_NAZWA` liczy się sam
-    numer. Dla 138, 246, 802 i 821 liczy się też nazwa: konto własne o tym numerze nie idzie tam po numerze."""
+    numer. Dla 138, 246, 250, 802 i 821 liczy się też nazwa: konto własne o tym numerze nie idzie tam po numerze."""
     if konto.numer not in _NUMERY_Z_NAZWA:
         return True
     return _nazwy_wzorcowe().get(konto.numer) == konto.nazwa
@@ -713,7 +718,7 @@ def _wtym_dla(polityka_okresu: polityka.PolitykaRachunkowosci) -> tuple[_WTym, .
             pozycja="B.III",
             oznaczenie="B.III.A w tym",
             tytul="a) krótkoterminowe aktywa finansowe",
-            konta=KONTA_SRODKI_PIENIEZNE,
+            konta=KONTA_KROTKOTERMINOWE_AKTYWA_FINANSOWE,
         ),
         _WTym(
             czesc="aktywa",
