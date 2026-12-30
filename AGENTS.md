@@ -4,6 +4,28 @@ Program księgowy dla jednoosobowej działalności gospodarczej (KPiR, PIT linio
 
 Humanizer stosujesz na prozie zapisywanej dla człowieka albo innej sesji, w tym przy `memory_write`. Przed zadaniem wołasz `memory_recall`.
 
+## Znaczniki
+- `Powód`: powód reguły.
+- Data: decyzja albo zdarzenie z tą datą.
+
+## Spis treści
+- [Reguły twarde][twarde]
+- [Układ repozytorium](docs/reguly/uklad-repozytorium.md)
+- [Testy i kontrola jakości](docs/reguly/testy-i-kontrola-jakosci.md)
+- [Konwencje](docs/reguly/konwencje.md)
+- [Dokumentacja](docs/reguly/dokumentacja.md)
+
+## Zmieniasz → Najpierw przeczytaj
+
+| Zmieniasz | Najpierw przeczytaj |
+|---|---|
+| układ repozytorium | `docs/reguly/uklad-repozytorium.md` |
+| testy, kontrolę jakości | `docs/reguly/testy-i-kontrola-jakosci.md` |
+| konwencje | `docs/reguly/konwencje.md` |
+| dokumentację | `docs/reguly/dokumentacja.md` |
+| reguły twarde | ten plik, [twarde] |
+
+<a id="twarde"></a>
 ## Reguły twarde
 
 1. **Żadne dane prawdziwe nie wchodzą do repozytorium.** Dotyczy to skanów, PDF, obrazów, dokumentów biurowych, baz, certyfikatów, tokenów, haseł, a także NIP, REGON, PESEL, numerów rachunków, numerów KSeF, adresów i nazwisk prawdziwych osób i firm. Dane testowe są fikcyjne. NIP, REGON, PESEL i IBAN mają poprawną sumę kontrolną tam, gdzie program ją sprawdza. `.gitignore` jest umową bezpieczeństwa, każdy nowy wyjątek ma komentarz z uzasadnieniem.
