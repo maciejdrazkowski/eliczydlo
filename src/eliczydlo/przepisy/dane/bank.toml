@@ -4,13 +4,27 @@ nazwa = "Termin zgłoszenia ZAW-NR po zleceniu przelewu"
 gdzie_szukac = "art. 117ba § 3 pkt 2 Ordynacji podatkowej (ZAW-NR w terminie 7 dni od zlecenia przelewu)"
 
 # Stary rejestr: od 2018-04-30 do bez końca.
+# Do 31.12.2026 zwolnienie z art. 22p ust. 4 PIT i art. 15d ust. 4 CIT dotyczy zawiadomienia ZAW-NR w 7 dni od zlecenia przelewu.
 [[termin.wersja]]
 od = 2026-03-18
+do = 2026-12-31
+koniec = "nastepna_wartosc"
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }]
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 15d ust. 4 pkt 1" }]
+
+# Od 1.01.2027 ust. 4 w art. 22p PIT i w art. 15d CIT jest uchylony (DU/2026/1371, art. 1 pkt 2 lit. c i art. 2 pkt 4 lit. c).
+# Data 1.01.2027 jest w tekście DU/2026/554 przy art. 15d ust. 4 (margines). Zawiadomienie ZAW-NR zostaje w Ordynacji podatkowej.
+# Dla faktur sprzed 2027 r. dawne brzmienie zostaje (art. 3 ust. 2 DU/2026/1371), ale wersja nie rozróżnia daty faktury.
+[[termin.wersja]]
+od = 2027-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[okres]]
 klucz = "bank.zaplata_spoza_wykazu_wyklucza_koszt"

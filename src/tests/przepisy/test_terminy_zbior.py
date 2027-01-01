@@ -135,3 +135,23 @@ def test_informacja_sme_po_15_dniach_roboczych_a_nie_kalendarzowych() -> None:
 def test_limit_sme_jest_w_euro() -> None:
     # Art. 113a ust. 1 pkt 1 i art. 113b ust. 1 VAT: 100 000 euro, nie złote.
     assert wczytaj().wartosc("vat.sme_limit_obrotu_ue", date(2027, 1, 1)).jednostka is Jednostka.EUR
+
+
+def test_zaw_nr_do_konca_2026_opiera_sie_na_zwolnieniu_pit_i_cit() -> None:
+    # Ostatni dzień 2026 r.: ust. 4 pkt 1 w art. 22p PIT i art. 15d CIT jeszcze obowiązuje, więc oba są podstawą.
+    termin = wczytaj().termin("bank.biala_lista_dni_zaw_nr", date(2026, 12, 31))
+    assert termin.podstawy == (
+        Podstawa(eli="DU/1997/926", jednostka="art. 117ba § 3 pkt 2"),
+        Podstawa(eli="DU/1997/926", jednostka="art. 12 § 5"),
+        Podstawa(eli="DU/1991/350", jednostka="art. 22p ust. 4 pkt 1"),
+        Podstawa(eli="DU/1992/86", jednostka="art. 15d ust. 4 pkt 1"),
+    )
+
+
+def test_zaw_nr_od_1_01_2027_zostaje_tylko_ordynacja() -> None:
+    # Od 1.01.2027 ust. 4 w art. 22p PIT i art. 15d CIT jest uchylony (DU/2026/1371: art. 1 pkt 2 lit. c, art. 2 pkt 4 lit. c).
+    termin = wczytaj().termin("bank.biala_lista_dni_zaw_nr", date(2027, 1, 1))
+    assert termin.podstawy == (
+        Podstawa(eli="DU/1997/926", jednostka="art. 117ba § 3 pkt 2"),
+        Podstawa(eli="DU/1997/926", jednostka="art. 12 § 5"),
+    )
