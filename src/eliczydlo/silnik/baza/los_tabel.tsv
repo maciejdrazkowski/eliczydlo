@@ -1,0 +1,208 @@
+stara|los|nowa|modul|powod
+bank_propozycja_decyzja|scala|wyciag_pozycja_decyzja|bank|rodzaj decyzji o pozycji
+bank_propozycja_wplata|zostaje|wyciag_pozycja_wplata|bank|kilka wpłat z jednej pozycji
+bank_regula|zostaje|bank_regula|bank|wzorzec tekstu przelewu
+bank_rozjazd_decyzja|zostaje|wyciag_rozjazd_decyzja|bank|dotyczy całego wyciągu
+bank_wyciag|zostaje|wyciag|bank|dokument źródłowy
+cit8_odpowiedz|scala|oswiadczenie|cit|klucz rok i pole
+cit_odliczenie_straty|scala|strata_odliczenie|cit|klucz strata i rok
+cit_strata|scala|strata|cit|kolumny podatek i zrodlo
+czynnosc_cywilnoprawna|zostaje|czynnosc_cywilnoprawna|pcc|osobny podatek
+decyzja_organu|zostaje|decyzja_organu|ordynacja|własny obieg
+decyzja_organu_rata|scala|rata|ordynacja|nosiciel: decyzja organu
+decyzja_organu_wplata|zostaje|decyzja_organu_wplata|ordynacja|nie wchodzi do stanu zaliczek i VAT
+dekret|zostaje|dekret|ksiegi|nagłówek księgi handlowej
+dekret_kurs_waluty|zostaje|dekret_kurs_waluty|ksiegi|kwoty walutowe dekretu
+dekret_pomocniczy_faktury|zostaje|dekret_pomocniczy_faktury|ksiegi|powiązanie z rolą
+dekret_roznicy_zaplaty|zostaje|dekret_roznicy_zaplaty|ksiegi|dwa klucze, storno szuka po zapłacie
+dekret_uzupelnienie_dowodu|zostaje|dekret_uzupelnienie_dowodu|ksiegi|dopisek bez naruszania dekretu
+dokument|zostaje|dokument,plik|rdzen|kartoteka dokumentów, treść w plik
+dowod_wdt_eksportu|scala|dowod_wywozu|vat|obiekt: faktura
+dowod_wywozu_przemieszczenia|scala|dowod_wywozu|vat|obiekt: wpis VAT
+dywidenda|zostaje|dywidenda|cit|uchwała, zaliczka i podatek
+dziennik_zdarzen|zostaje|dziennik_zdarzen,zdarzenie_podmiotu|rdzen|ślad każdej zmiany
+ekwiwalent_urlopu_listy|zostaje|lista_plac_ekwiwalent|place|kwota jest już w brutto
+estonski_oswiadczenie|scala|oswiadczenie|cit|klucz okres i kod
+estonski_podstawa|zostaje|cit_estonski_podstawa|cit|pozycje podstawy
+estonski_status_roku|scala|oswiadczenie|cit|odpowiedź za rok, brak to odmowa
+estonski_zawiadomienie|scala|oswiadczenie|cit|data złożenia dla początku okresu
+ewidencja_czasu_pracy_listy|zostaje|lista_plac_ewidencja|place|może istnieć bez pozycji
+faktura_import|zostaje|faktura_historyczna|faktury|historia bez obiegu
+faktura_rr|zostaje|faktura_rr|vat|wystawia nabywca
+faktura_sprzedazy|zostaje|faktura_sprzedazy|faktury|dokument własny
+faktura_zakupu|zostaje|faktura_zakupu|faktury|dokument obcy
+informacja_pit|zostaje|informacja_pit|pit|dokument od płatnika
+informacja_pit11_wydana|scala|deklaracja,plik|place|plik ze skrótem
+interpretacja_indywidualna|zostaje|interpretacja_indywidualna|ordynacja|własny obieg dat
+ioss_brak_sprzedazy|scala|oswiadczenie|vat|potwierdzenie za miesiąc
+ioss_rejestracja|scala|vat_procedura|vat|numer i okno
+ioss_zestawienie|zostaje|vat_ioss_pozycja|vat|kwoty według kraju i stawki
+iwa_ciaglosc_zgloszenia|scala|oswiadczenie|place|potwierdzenie za rok
+jpk_nadwyzka_otwarcia|scala|kwota_wpisana|vat|kwota za okres
+jpk_v7k_deklaracja|scala|deklaracja,plik,obliczenie_zapisane,obliczenie_kwota|vat|pola P do kwot
+jpk_v7k_wysylka|scala|wysylka,plik|vat|łączona z próbą
+jpk_v7m_deklaracja|scala|deklaracja,plik,obliczenie_zapisane,obliczenie_kwota|vat|pola P do kwot
+jpk_v7m_wysylka|scala|wysylka,plik|vat|łączona z próbą
+kolejka_zadan|scala|wykonanie_operacji|rdzen|jedna tabela wykonań i zadań
+konto|zostaje|konto|ksiegi|plan kont
+kontrahenci_cache|scala|kontrahent,kontrahent_sprawdzenie|bank|dane i ostatni status
+kontrahent_powiazany|scala|kontrahent|rdzen|cecha kontrahenta
+kopia_zapasowa|zostaje|kopia_zapasowa|rdzen|dowód kopii
+korekta_pit11_wydana|scala|deklaracja,plik|place|koryguje_id i numer
+kpir_wpis|zostaje|kpir_wpis,kpir_wpis_kwota|kpir|kolumny księgi jako wiersze
+ksef_identyfikator_zbiorczy|zostaje|ksef_identyfikator_zbiorczy|faktury|jeden identyfikator, wiele faktur
+ksef_stan_pobierania|zostaje|ksef_stan_pobierania|faktury|punkt wznowienia
+kurs_ebc_waluty|scala|kurs_waluty|vat|cel sme_waluta
+kurs_euro_sme|scala|kurs_waluty|vat|cel sme_euro
+likwidacja|zostaje|likwidacja|rdzen|zdarzenie z dwoma okresami
+lista_plac|zostaje|lista_plac|place|dokument miesiąca
+maly_podatnik_kurs|scala|kurs_waluty|vat|cel maly_podatnik
+maly_podatnik_przychod|scala|kwota_wpisana|vat|kwota za rok
+mdr_informacja|zostaje|mdr_informacja|ordynacja|własny obieg
+monitoring_potwierdzenia|scala|oswiadczenie|ordynacja|kod to pełny identyfikator
+nieobecnosc_listy_plac|zostaje|lista_plac_nieobecnosc|place|pozycja listy
+nieobecnosc_zus_rsa|zostaje|zasilek_nieobecnosc|place|zasiłek bez listy
+nkup_dra|scala|roznica_podatkowa|cit|kolumna okres_dra
+obnizenie_zobowiazania_vat|scala|kwota_wpisana|vat|dwie kwoty, dwa wiersze
+odpis_amortyzacyjny|zostaje|odpis_amortyzacyjny|kpir|zapis miesiąca
+odrzucona_propozycja_reguly|zostaje|regula_zakupu_odrzucona|kpir|klucz z całego układu
+odsetki_wspolnika|zostaje|odsetki_wspolnika|cit|inny tytuł niż dywidenda
+odwrocenie_nkup|scala|roznica_podatkowa|cit|kolumna odwraca_id
+okres_obrotowy|zostaje|okres_obrotowy|ksiegi|okno zawsze z końcem
+okres_ubezpieczenia|zostaje|okres_ubezpieczenia|zus|okno z kodem tytułu
+okres_wspolnika|zostaje|okres_wspolnika|zus|daty z KRS
+okres_wspolnika_chorobowa|zostaje|okres_wspolnika_chorobowa|zus|zmiana nie dzieli okresu
+okres_zawieszenia|zostaje|okres_zawieszenia|rdzen|okno firmy
+osoba_odpowiedzialna_ksiag|scala|ustawienie|ksiegi|wartość od dnia
+oss_kurs_ebc|scala|kurs_waluty|vat|cel oss
+oss_rejestracja|scala|vat_procedura|vat|okno rejestracji
+oswiadczenie_chorobowe_roku|scala|oswiadczenie|place|odpowiedź osoby za rok
+pelnomocnictwo|zostaje|pelnomocnictwo|ordynacja|zakres i odwołanie
+pismo_organu|zostaje|pismo_organu|ordynacja|terminy doręczenia
+pit8ar_przychod|scala|kwota_wpisana|place|kod to wiersz
+plan_faktury|zostaje|plan_faktury|faktury|szkic
+plik_oczekujacy|zostaje|plik_oczekujacy|rdzen|zapis po zatwierdzeniu
+podatek_lokalny_decyzja|zostaje|podatek_lokalny|rdzen|decyzja albo deklaracja
+podatek_lokalny_rata|scala|rata|ordynacja|nosiciel: podatek lokalny
+podmiot|zostaje|podmiot|rdzen|jeden wiersz firmy
+podstawa_etatu|zostaje|podstawa_etatu|zus|okno miesięcy
+podstawa_mzp_roku|scala|kwota_wpisana|zus|osoba i rok
+podzial_korekty_zakupu|zostaje|faktura_zakupu_korekta_podzial|faktury|jedna korekta, wiele faktur
+polityka_rachunkowosci|zostaje|polityka_rachunkowosci|ksiegi|okno wyborów
+pominiecie_faktury_zakupu|scala|faktura_zakupu_decyzja|faktury|rodzaj pominieta
+poprawa_kosztu_zakupu|scala|kpir_wpis,kpir_wpis_kwota|kpir|osobny wpis w miesiącu kwoty
+postepowanie_podatkowe|zostaje|postepowanie_podatkowe|ordynacja|własny obieg
+pozycja_faktury_sprzedazy|zostaje|faktura_sprzedazy_pozycja|faktury|pozycje dokumentu
+pozycja_kartoteki|zostaje|towar_usluga|faktury|kartoteka pozycji
+pozycja_listy_plac|zostaje|lista_plac_pozycja,lista_plac_skladnik|place|kwoty jako składniki
+pozycja_remanentu|zostaje|remanent_pozycja|kpir|pozycje spisu
+pozyczka_wspolnika|zostaje|pozyczka_wspolnika|cit|kapitał
+proba_wysylki_jpk|scala|wysylka,plik|vat|wiersz na próbę
+proba_wysylki_jpk_v7k|scala|wysylka,plik|vat|wiersz na próbę
+proba_wysylki_ksef|scala|wysylka|faktury|wiersz na próbę
+profil_cit|zostaje|profil_cit|cit|okno ustawień CIT
+profil_podatkowy|scala|profil_pit,profil_vat,profil_urzad,oswiadczenie|rdzen|sprawy zmieniane niezależnie
+profil_vat_spolki|scala|profil_vat|rdzen|status VAT każdej formy
+przeksztalcenie|scala|forma_prawna|rdzen|początek nowego okna
+rachunek_bankowy|zostaje|rachunek_bankowy|bank|kartoteka rachunków
+regula_zakupu|zostaje|regula_zakupu|kpir|klucz NIP sprzedawcy
+rejestr_vat_call_off|zostaje|vat_call_off|vat|wysyłka z terminem
+rejestr_vat_call_off_zdarzenie|zostaje|vat_call_off_zdarzenie|vat|wiele zdarzeń
+rejestr_vat_dostawa_art17|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_import_uslug|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_nabycie_towarow|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_pojazd|zostaje|vat_pojazd,vat_pojazd_faktura|vat|jeden wiersz na pojazd, faktury osobno
+rejestr_vat_przemieszczenie|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_raport_kasy|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_sprzedaz|scala|vat_wpis,vat_wpis_kwota,vat_wpis_oznaczenie|vat|rodzaj transakcji
+rejestr_vat_srodek_korekty|scala|vat_srodek_korekty|vat|wskazuje fakturę
+rejestr_vat_srodek_nabycia|scala|vat_srodek_korekty|vat|wskazuje wpis VAT
+rejestr_vat_wewnetrzny|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_zakup|scala|vat_wpis,vat_wpis_kwota|vat|rodzaj transakcji
+rejestr_vat_zle_dlugi|zostaje|vat_zle_dlugi|vat|ulga według faktury
+rejestr_vat_zmiana_przeznaczenia|zostaje|vat_zmiana_przeznaczenia|vat|zdarzenie z datą
+remanent|zostaje|remanent|kpir|spis z rodzajem
+remanent_miesieczny|scala|remanent|kpir|rodzaj miesieczny
+rezydencja_odbiorcy|zostaje|rezydencja_odbiorcy|cit|certyfikat z datami
+rolnik_ryczaltowy|zostaje|rolnik_ryczaltowy|vat|PESEL i oświadczenie
+rozliczenie_rozrachunku|zostaje|rozliczenie_rozrachunku|ksiegi|kwota zdjęta z rozrachunku
+rozliczenie_zaliczki|zostaje|faktura_zaliczka_rozliczenie|faktury|wiele zaliczek na fakturę
+roznica_kursowa|zostaje|roznica_kursowa|kpir|różnica jednej zapłaty
+roznica_podatkowa|zostaje|roznica_podatkowa|cit|różnica okresu
+rozrachunek|zostaje|rozrachunek|ksiegi|otwarta należność
+rozstrzygniecie_duplikatu|zostaje|rozstrzygniecie_duplikatu|rdzen|decyzja o parze
+ryczalt_przychod|zostaje|ryczalt_przychod|ryczalt|odrębna ewidencja
+skladka_reczna_miesiaca|scala|skladka_reczna|zus|rodzaj spoleczne
+skladki_wspolnika_spolki|scala|skladka_reczna|zus|dwa rodzaje, dwa wiersze
+sme_informacja_zlozona|scala|oswiadczenie|vat|oświadczenie o złożeniu za kwartał
+sprawozdanie_czlonek_zarzadu|zostaje|sprawozdanie_czlonek_zarzadu|ksiegi|wiele osób
+sprawozdanie_podpis|scala|sprawozdanie_dane|ksiegi|wiersz na okres
+sprawozdanie_teksty|zostaje|sprawozdanie_teksty|ksiegi|klucz to rok
+sprawozdanie_zatrudnienie|scala|sprawozdanie_dane|ksiegi|wiersz na okres
+srodek_stawka_roku|zostaje|srodek_trwaly_stawka|kpir|wiele lat
+srodek_trwaly|zostaje|srodek_trwaly|kpir|kartoteka składników
+status_poprzedniego_roku|scala|sprawozdanie_dane|ksiegi|wiersz na okres
+status_vat_dostawcy_na_dzien|scala|kontrahent_sprawdzenie|bank|wynik zapytania
+stawka_krajowa_pozycji|zostaje|vat_stawka_krajowa_pozycji|vat|decyzja po wystawieniu
+stopa_wypadkowa_platnika|zostaje|stopa_wypadkowa_platnika|place|okno płatnika
+strata_odliczenie|zostaje|strata_odliczenie|pit|odliczenie w roku
+strata_z_lat|scala|strata|pit|kolumny podatek i zrodlo
+szablon_cykliczny|zostaje|szablon_cykliczny|faktury|rytm i treść
+ubezpieczony|zostaje|osoba|rdzen|jedna kartoteka osób
+ubezpieczony_fep|scala|osoba_status|place|rodzaj fep
+ubezpieczony_status_historia|scala|osoba_status|place|dwa rodzaje
+ulga_skladkowa|zostaje|ulga_skladkowa|zus|okno ulgi
+umowa|zostaje|umowa|rdzen|umowy i polisy
+umowa_placowa|zostaje|umowa_placowa|place|podstawa listy
+umowa_zwolnienie_art21|zostaje|umowa_zwolnienie_art21|place|dane zwolnienia
+uzasadnienie_korekty|zostaje|deklaracja_uzasadnienie|pit|wiele na okres
+vat_kasowy_zaplata|scala|zaplata|vat|sposób wpis_reczny
+vat_kasowy_zaplata_zakup|scala|zaplata|vat|sposób wpis_reczny
+vat_ue_informacja|scala|deklaracja,plik|vat|plik i korekta
+vat_ue_informacja_pozycja|zostaje|deklaracja_vat_ue_pozycja|vat|kraj i numer przy kwocie
+weryfikacja_rachunku|scala|kontrahent_sprawdzenie|bank|wynik zapytania
+wniosek_pit11|scala|oswiadczenie|place|data wniosku osoby
+wniosek_rachunek_vat|zostaje|vat_wniosek_rachunek|vat|wniosek z postanowieniem
+wniosek_wyrownania_macierzynskiego|zostaje|wniosek_wyrownania_macierzynskiego|place|umowa i zasiłek
+wplata|zostaje|wplata|rdzen|wpłaty do urzędów
+wspolnik_spolki|zostaje|wspolnik|rdzen|udział i okno
+wspolnik_tytul_skladek|zostaje|okres_wspolnika_tytul|zus|zmiana nie dzieli okresu
+wspolnik_zgloszenie|zostaje|okres_wspolnika_zgloszenie|zus|blokuje konkretny okres
+wycena_zobowiazania|zostaje|wycena_zobowiazania|ksiegi|wycena z dekretami
+wyciag_pozycja|zostaje|wyciag_pozycja,zaplata|bank|dopasowanie wprost daje zapłatę
+wyciag_pozycja_bez_dopasowania|scala|wyciag_pozycja_decyzja|bank|rodzaj decyzji
+wyciag_pozycja_cofnieta_para|scala|wyciag_pozycja_decyzja|bank|rodzaj decyzji z fakturą
+wyciag_pozycja_dekret_wplaty|zostaje|wyciag_pozycja_dekret|ksiegi|ślad, nie kwota do sumy
+wyciag_pozycja_przypisanie|scala|zaplata|bank|sposób wyciag
+wyciag_pozycja_przypisanie_zakup|scala|zaplata|bank|sposób wyciag
+wylaczenie_ze_skladki|scala|kpir_wpis,kwota_wpisana|kpir|oznaczenie zbycie_skladnika; część bez pełnego wpisu do kwota_wpisana, rodzaje zus.zbycie_przychod_wylaczony i zus.zbycie_koszt_wylaczony
+wynagrodzenie_natura|scala|kpir_wpis|kpir|kolumna w_tym_natura_gr
+wynagrodzenie_platnika_dra|zostaje|wynagrodzenie_platnika_dra|place|ujęcie albo przyczyna
+wyposazenie|zostaje|wyposazenie|kpir|osobna ewidencja
+zakres_skladek_okresu|scala|zakres_skladek|zus|nosiciel: okres
+zakres_skladek_umowy|scala|zakres_skladek|place|nosiciel: umowa
+zakup_zwiazany_ze_sprzedaza|scala|faktura_zakupu_decyzja|faktury|rodzaj zwiazana_ze_sprzedaza
+zaliczka_ruch_wyciagu|zostaje|zaliczka_ruch_wyciagu|ksiegi|zwrot albo dopłata z dekretem
+zaliczka_uproszczona_podstawa|scala|kwota_wpisana|pit|dwie kwoty, dwa wiersze
+zaliczka_wspolnika|zostaje|wspolnik_zaliczka,obliczenie_zapisane,obliczenie_kwota|pit|jedna na wspólnika i miesiąc
+zaliczka_zakupu|zostaje|zaliczka_zakupu|ksiegi|wskazuje dekret i rozrachunek
+zamkniecie_miesiaca|scala|zamkniecie,obliczenie_zapisane,obliczenie_kwota|kpir|pieczęć miesiąca
+zamkniecie_okresu|scala|zamkniecie,obliczenie_zapisane,obliczenie_kwota|ksiegi|pieczęć okresu
+zamkniecie_roku|scala|zamkniecie,obliczenie_zapisane,obliczenie_kwota|kpir|pieczęć roku
+zapis|zostaje|zapis|ksiegi|pozycje dekretu
+zaplata_bez_rachunku|scala|zaplata|bank|sposób poza_rachunkiem
+zawiadomienie_zaw_nr|zostaje|zawiadomienie_zaw_nr|bank|rachunek i NIP
+zerowa_sprzedaz_vat|scala|oswiadczenie|vat|potwierdzenie za rok
+zeznanie_pit36_dane|zostaje|zeznanie_dane|pit|podatnik i małżonek
+zeznanie_pit36_darowizna|scala|zeznanie_odliczenie|pit|rodzaj darowizna
+zeznanie_pit36_dziecko|zostaje|zeznanie_dziecko|pit|osoba i miesiące
+zeznanie_pit36_ikze_wplata|scala|zeznanie_odliczenie|pit|rodzaj ikze
+zeznanie_pit36_internet|scala|zeznanie_odliczenie|pit|rodzaj internet
+zeznanie_pit_plik|scala|deklaracja,plik,obliczenie_zapisane,obliczenie_kwota|pit|plik ze skrótem i kwotami
+zfss_fundusz|scala|ustawienie|place|wybór firmy, datę podaje użytkownik
+zlozenie|zostaje|zlozenie|rdzen|rejestr złożeń
+zly_dlug_cit|zostaje|cit_zly_dlug|cit|etapy ulgi
+zmiana_ustawienia|scala|ustawienie,profil_vat|rdzen|okna wartości
+znacznik_niepelnosprawnosci|scala|osoba_status|place|rodzaj niepelnosprawnosc_orzeczenie
+zwolnienie_sme|scala|vat_procedura|vat|numer i okno
+zwolnienie_sme_panstwo|zostaje|vat_procedura_panstwo|vat|wiele państw na numer

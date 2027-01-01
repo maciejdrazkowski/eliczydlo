@@ -1,0 +1,102 @@
+"""Jednostka pracy: jedna transakcja na jedną operację biznesową.
+
+Blok zewnętrzny otwiera `BEGIN IMMEDIATE`, więc blokada pisarza jest od razu, a nie
+przy pierwszym zapisie. Bloki zagnieżdżone idą przez `SAVEPOINT`, bo SQLite nie
+zagnieżdża `BEGIN`. Commit następuje tylko na wyjściu z bloku zewnętrznego.
+
+`conn.commit()` w środku bloku kasuje savepointy SQLite, więc wycofanie nie ma dokąd
+wrócić. Taki stan zgłasza `BladTransakcji` zamiast po cichu zostawiać część zapisów.
+
+Operacje nieodwracalne poza bazą (plik na dysku) rejestruje się przez
+`po_zatwierdzeniu`. Wykonują się dopiero po udanym commicie.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+
+class BladTransakcji(Exception):
+    """Błąd programu: blok transakcji jest zepsuty albo brakuje bloku. Użytkownik go nie naprawi."""
+
+
+# Każde połączenie ma stos poziomów. Poziom to lista akcji po zatwierdzeniu tego poziomu.
+# Wpis znika razem z blokiem zewnętrznym, więc słownik nie rośnie.
+_STOS: dict[sqlite3.Connection, list[list[Callable[[], None]]]] = {}
+
+
+def wymagaj_aktywnej(conn: sqlite3.Connection, operacja: str) -> None:
+    """Straż dla operacji, które wolno wykonać tylko wewnątrz `transakcja(conn)`."""
+    if conn not in _STOS:
+        raise BladTransakcji(f"{operacja} wymaga bloku `transakcja(conn)`, bez niego zapis nie jest atomowy")
+
+
+def po_zatwierdzeniu(conn: sqlite3.Connection, akcja: Callable[[], None]) -> None:
+    """Rejestruje akcję na po udanym commicie bloku zewnętrznego."""
+    wymagaj_aktywnej(conn, "po_zatwierdzeniu")
+    _STOS[conn][-1].append(akcja)
+
+
+@contextmanager
+def transakcja(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    zewnetrzny = conn not in _STOS
+    if zewnetrzny:
+        _STOS[conn] = []
+    stos = _STOS[conn]
+    nazwa = f"silnik_sp_{len(stos)}"
+    try:
+        conn.execute("BEGIN IMMEDIATE" if zewnetrzny else f"SAVEPOINT {nazwa}")
+    except BaseException:
+        if zewnetrzny:
+            del _STOS[conn]
+        raise
+    stos.append([])
+    try:
+        yield conn
+    except BaseException:
+        _wycofaj(conn, stos, nazwa, zewnetrzny)
+        raise
+    _zatwierdz(conn, stos, nazwa, zewnetrzny)
+
+
+def _wycofaj(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
+    try:
+        if zewnetrzny:
+            conn.rollback()
+        else:
+            conn.execute(f"ROLLBACK TO {nazwa}")
+            conn.execute(f"RELEASE {nazwa}")
+    except sqlite3.Error as blad:
+        raise BladTransakcji(
+            f"Nie da się wycofać bloku transakcji ({nazwa}): {blad}. "
+            "Prawdopodobnie wywołano `commit` w środku bloku, kasując savepointy."
+        ) from blad
+    finally:
+        _zdejmij(conn, stos, zewnetrzny)
+
+
+def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
+    try:
+        if zewnetrzny:
+            conn.commit()
+        else:
+            conn.execute(f"RELEASE {nazwa}")
+    except sqlite3.Error as blad:
+        _wycofaj(conn, stos, nazwa, zewnetrzny)
+        raise BladTransakcji(f"Nie udało się zatwierdzić bloku transakcji: {blad}") from blad
+    akcje = _zdejmij(conn, stos, zewnetrzny)
+    if zewnetrzny:
+        for akcja in akcje:
+            akcja()
+    else:
+        # Akcje wewnętrznego bloku czekają na zatwierdzenie bloku zewnętrznego.
+        stos[-1].extend(akcje)
+
+
+def _zdejmij(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], zewnetrzny: bool) -> list[Callable[[], None]]:
+    akcje = stos.pop()
+    if zewnetrzny:
+        del _STOS[conn]
+    return akcje
