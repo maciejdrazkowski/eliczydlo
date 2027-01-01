@@ -610,7 +610,8 @@ def _wykonaj[D: DataclassInstance, W, R, P](sr: Srodowisko, p: _Proba[D, W, R, P
         try:
             uchwyt = blokada.zajmij(sr.baza(p.config), p.id_polecenia)
         except OSError as blad:
-            # Katalog firmy bez zapisu: blokada jeszcze niczego nie zapisała, więc odmowa idzie przed skutkiem
+            # Brak prawa zapisu do katalogu `zajmij` zgłasza jako `Odmowę`, a ta nie jest `OSError` i idzie wyżej.
+            # Tu trafiają pozostałe błędy zapisu, np. pełny dysk. Blokada jeszcze niczego nie zapisała, więc odmowa idzie przed skutkiem.
             opis = _opis_bazy(blad)
             if opis is None:
                 raise

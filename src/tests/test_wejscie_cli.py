@@ -17,6 +17,7 @@ import pytest
 from eliczydlo import wejscie_cli
 from eliczydlo.operacje.cli import zbuduj_parser
 from eliczydlo.operacje.rejestr import REJESTR
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_nowej, sciezka_znacznika, zapisz_znacznik
 from eliczydlo.wejscie_cli import main, znajdz_config
 
@@ -220,6 +221,17 @@ def test_blad_zapisu_znacznika_to_ostrzezenie_a_polecenie_idzie_dalej(
     assert wynik == KOD_NOWEGO
     assert programy == [("nowy", argv)]
     assert "Znacznik firmy nie został uzupełniony: brak miejsca na dysku." in capsys.readouterr().err
+
+
+def test_ostrzezenie_z_odmowa_konczaca_sie_kropka_ma_jedna_kropke(capsys: pytest.CaptureFixture[str]) -> None:
+    # Komunikat odmowy ma kropkę na końcu, a ostrzeżenie dokłada własną. Kropka nie może się podwoić.
+    blad = Odmowa("operacje.tylko_do_odczytu", "Brak prawa zapisu do katalogu firmy.", "Nadaj prawo.")
+    wejscie_cli._ostrzez_znacznik(blad)
+
+    assert capsys.readouterr().err == (
+        "Znacznik firmy nie został uzupełniony: Brak prawa zapisu do katalogu firmy. "
+        "Polecenie wykonuje się dalej, a uzupełnienie powtórzy się przy następnym starcie.\n"
+    )
 
 
 def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(

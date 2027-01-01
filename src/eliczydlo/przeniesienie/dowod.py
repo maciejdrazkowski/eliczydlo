@@ -159,13 +159,14 @@ def _dowod_tabeli(
     for sid, nowa_tabela in podwojone:
         roznice.append(RoznicaKomorki(t.stara, sid, "*", "wiersz", f"podwojony w {nowa_tabela}"))
 
-    # Wiersz z wpisem w przeniesienie_id, którego stary numer nie ma w kopii, jest przypięty do nieistniejącego wiersza.
-    # Wiersz bez wpisu zgłasza pochodzenie, a podwojony zgłasza podwojenie, więc jedna przyczyna nie liczy się dwa razy.
+    # Każdy wpis przeniesienie_id dla tej tabeli musi wskazywać wiersz kopii. Klucze odtworzenia bywają danymi nowego
+    # wiersza, więc o istnieniu starego numeru decyduje wpis, a nie klucz. Podwojony numer ma już swoją niezgodność.
     podwojone_sid = {sid for sid, _ in podwojone}
-    for klucz in sorted(mapa_nowa.keys() - mapa_stara.keys(), key=_stare_id):
-        sid = _stare_id(klucz)
-        if sid in mapowane and sid not in podwojone_sid:
-            roznice.append(RoznicaKomorki(t.stara, sid, "*", "brak w starej tabeli", "wiersz w odtworzeniu"))
+    stare_sid = {_stare_id(k) for k in mapa_stara} | _wycofane_w_dzienniku(stara, t.stara)
+    sidy_odtworzenia = {_stare_id(k) for k in mapa_nowa}
+    for sid in sorted(mapowane - stare_sid - podwojone_sid):
+        po = "wiersz w odtworzeniu" if sid in sidy_odtworzenia else "wpis w przeniesienie_id"
+        roznice.append(RoznicaKomorki(t.stara, sid, "*", "brak w starej tabeli", po))
 
     for nazwa in t.nowe:
         if nazwa in widziane:
@@ -261,6 +262,18 @@ def _do_porownania(typ: TypKolumny, wartosc: object) -> object:
 
 def _mapowane(nowa: sqlite3.Connection, stara: str) -> set[str]:
     return {str(r[0]) for r in nowa.execute("SELECT stare_id FROM przeniesienie_id WHERE stara_tabela = ?", (stara,))}
+
+
+def _wycofane_w_dzienniku(stara: sqlite3.Connection, tabela: str) -> set[str]:
+    """Numery wierszy `tabela` wycofanych przez DELETE, których treść zostaje w dzienniku.
+
+    Wpis `<tabela>.wycofaj` niesie numer wycofanego wiersza w `encja_id`. Loader przenosi takie wiersze z wpisem
+    przeniesienie_id, więc ich numer ma wpis, choć wiersza nie ma w kopii tabeli.
+    """
+    if stara.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'dziennik_zdarzen'").fetchone() is None:
+        return set()
+    sql = "SELECT encja_id FROM dziennik_zdarzen WHERE operacja = ? AND encja_id IS NOT NULL"
+    return {str(r[0]) for r in stara.execute(sql, (f"{tabela}.wycofaj",))}
 
 
 def _bez_wpisu(nowa: sqlite3.Connection, tabela: str) -> list[int]:

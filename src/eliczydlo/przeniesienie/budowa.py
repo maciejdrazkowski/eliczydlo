@@ -119,6 +119,7 @@ def zbuduj(
     niepewna = bool(wynik.sprawy or wynik.odmowy)
     # Bez `rdzen` w budowie cechy firmy czyta się z osobnego przebiegu tego modułu. Jego odmowy i sprawy idą do raportu,
     # bo dane zepsute w `rdzen` są błędem starej bazy, nawet gdy moduł nie jest w budowie.
+    nieuzyte = wynik.nieuzyte_wybory
     if "rdzen" in moduly:
         cechowe = _brakujace_cech(nowa, niepuste, moduly, niepewna)
         sprawy_cech: tuple[SprawaPrzeniesienia, ...] = ()
@@ -126,6 +127,9 @@ def zbuduj(
     else:
         cechowe, rdzen = _brakujace_z_rdzenia(kopia, config, nowa, niepuste, wybory, zegar)
         sprawy_cech, odmowy_cech = rdzen.sprawy, rdzen.odmowy
+        # Odpowiedź na sprawę `rdzen` zużywa przebieg do pliku `.cechy`, którego główny przebieg nie zna.
+        # Wybór jest nieużyty dopiero wtedy, gdy nie zużył go żaden przebieg.
+        nieuzyte = tuple(sprawa for sprawa in wynik.nieuzyte_wybory if sprawa in rdzen.nieuzyte_wybory)
     sprawy = (*wynik.sprawy, *sprawy_cech)
     odmowy = _bez_powtorek((*wynik.odmowy, *odmowy_cech), przeglad.obce, przeglad.nieczytelne)
     brakujace = tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe), *cechowe}))
@@ -161,7 +165,7 @@ def zbuduj(
             )
             + tuple(
                 f"Odpowiedź na sprawę {sprawa}, której nie ma w tym przeniesieniu, nie została użyta."
-                for sprawa in wynik.nieuzyte_wybory
+                for sprawa in nieuzyte
             )
         ),
         odmowy=odmowy,

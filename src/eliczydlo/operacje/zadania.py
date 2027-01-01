@@ -155,12 +155,15 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
     stan = _stan_wiersza(sr, config, zadanie.id_polecenia)
     if stan in _KONCOWE_W_WIERSZU:
         return True
-    # W toku u innego wykonawcy, albo bez odmowy: wiersz zostaje w kolejce bez komunikatu.
-    if wynik.odmowa is None or stan == "w_toku":
+    if wynik.odmowa is None:
         return False
-    # Zapisany wiersz z innymi danymi nie wróci do wykonania, więc zamyka się odmową i kolejka idzie dalej.
+    # Zapisany wiersz z innymi danymi nie wróci do wykonania. Dotyczy też wiersza w toku po procesie, który zginął,
+    # bo inaczej wiersz blokowałby resztę grupy na zawsze. Zamknięcie bierze blokadę polecenia, więc żywy wykonawca go nie ruszy.
     if wynik.odmowa.kod == INNE_DANE.kod:
         return _zamknij_niewykonalne(sr, config, zadanie, _POWOD_INNE_DANE)
+    # W toku u innego wykonawcy: wiersz zostaje w kolejce bez komunikatu.
+    if stan == "w_toku":
+        return False
     # Odmowa bez zapisu: nic nie wykonano, więc firma czeka z komunikatem, a wiersz zostaje w kolejce.
     raise _jako_odmowa(wynik.odmowa)
 

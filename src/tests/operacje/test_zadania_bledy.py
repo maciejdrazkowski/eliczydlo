@@ -294,6 +294,79 @@ def test_niewykonalny_wiersz_zamyka_sie_wedlug_tego_czy_skutek_mogl_zajsc(
         assert "nic nie zmieniło" not in wyjscie
 
 
+def test_porzucony_wiersz_w_toku_z_innymi_danymi_zamyka_sie_jako_niepewne(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _firma(tmp_path / "a")
+    stop = threading.Event()
+    op = _atrapa(tmp_path)
+    sr = _srodowisko(tmp_path, op)
+    _zlec(sr, config, op, Dane(numer="1", zdarzenie="wynik", z_zamiarem=False), 1)
+    # Operacja zostaje znana, więc odmowę daje porównanie danych w wykonaniu, a nie brak operacji
+    _zmien_wiersz(config, 1, "skrot_danych", "0" * 64)
+    _ustaw_w_toku(config, 1)
+
+    wykonuj_zadania(_przejscia((config,), stop, 2), stop, sr)
+
+    assert _stan(config, 1) == "niepewne"
+    assert _kolumna(config, 1, "odmowa_json") is None
+    assert "skutek nieznany" in capsys.readouterr().err
+    assert _wywolania(tmp_path) == []
+
+
+def test_porzucony_wiersz_w_toku_z_innymi_danymi_nie_blokuje_grupy(tmp_path: Path) -> None:
+    config = _firma(tmp_path / "a")
+    stop = threading.Event()
+    op = _atrapa(tmp_path)
+    sr = _srodowisko(tmp_path, op)
+    for n in (1, 2):
+        zlec(
+            sr,
+            Zlecenie(
+                config=config,
+                wykonawca=WYKONAWCA,
+                op=op,
+                dane=Dane(numer=str(n), zdarzenie="wynik", z_zamiarem=False),
+                id_polecenia=_id(n),
+                id_grupy="grupa",
+            ),
+        )
+    _zmien_wiersz(config, 1, "skrot_danych", "0" * 64)
+    _ustaw_w_toku(config, 1)
+
+    wykonuj_zadania(_przejscia((config,), stop, 3), stop, sr)
+
+    # Dopóki porzucony dokument jest w toku, kolejka nie bierze drugiego dokumentu grupy
+    assert _stan(config, 1) == "niepewne"
+    assert _stan(config, 2) == "wykonane"
+    assert _wywolania(tmp_path) == ["2"]
+
+
+def test_porzucony_wiersz_w_toku_z_innymi_danymi_pod_zajeta_blokada_zostaje_bez_zmian(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _firma(tmp_path / "a")
+    op = _atrapa(tmp_path)
+    sr = _srodowisko(tmp_path, op)
+    _zlec(sr, config, op, Dane(numer="1", zdarzenie="wynik", z_zamiarem=False), 1)
+    _zmien_wiersz(config, 1, "skrot_danych", "0" * 64)
+    _ustaw_w_toku(config, 1)
+    # Blokada polecenia trzyma żywy wykonawca, więc zamknięcie nie może przejść wiersza w niepewny
+    uchwyt = blokada.zajmij(baza_firmy(config), _id(1))
+    assert uchwyt is not None
+    stop = threading.Event()
+    try:
+        wykonuj_zadania(_przejscia((config,), stop, 2), stop, sr)
+    finally:
+        blokada.zwolnij(uchwyt)
+
+    assert _stan(config, 1) == "w_toku"
+    assert _kolumna(config, 1, "skrot_danych") == "0" * 64
+    assert _kolumna(config, 1, "odmowa_json") is None
+    assert "skutek nieznany" not in capsys.readouterr().err
+    assert _wywolania(tmp_path) == []
+
+
 def test_niepewny_wiersz_blokuje_ponowne_wpisanie_tych_samych_danych(tmp_path: Path) -> None:
     config = _firma(tmp_path / "a")
     stop = threading.Event()

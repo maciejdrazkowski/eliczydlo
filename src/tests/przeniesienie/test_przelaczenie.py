@@ -20,7 +20,7 @@ from typing import cast
 import pytest
 
 from eliczydlo.operacje import cli
-from eliczydlo.operacje.blokada import zajmij, zwolnij
+from eliczydlo.operacje.blokada import brak_prawa_zapisu, zajmij, zwolnij
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko
 from eliczydlo.operacje.wykonanie import odczytaj
@@ -1253,7 +1253,12 @@ def test_katalog_bez_prawa_zapisu_odmawia_sprawdz_i_wykonaj_ze_sciezka(
             raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(self))
         oryginalny(self, *args, **kwargs)
 
+    def zablokuj_bez_prawa(plik: Path) -> None:
+        raise brak_prawa_zapisu(plik.parent)
+
     monkeypatch.setattr(Path, "mkdir", mkdir)
+    # `sprawdz` zajmuje blokadę w katalogu firmy, a `wykonaj` zaczyna od zablokowania starej bazy.
+    monkeypatch.setattr(przelaczenie, "zablokuj", zablokuj_bez_prawa)
 
     for wywolanie in (lambda: przelaczenie.sprawdz(_kontekst(swiat), ()), lambda: _wykonaj(swiat, skrot)):
         with pytest.raises(Odmowa) as blad:
@@ -1261,3 +1266,4 @@ def test_katalog_bez_prawa_zapisu_odmawia_sprawdz_i_wykonaj_ze_sciezka(
         assert blad.value.kod == "operacje.tylko_do_odczytu"
         assert str(swiat) in blad.value.komunikat
     assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA
+    assert _pliki_ksiag(swiat) == []

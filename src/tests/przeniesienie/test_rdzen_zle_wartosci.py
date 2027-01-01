@@ -84,7 +84,8 @@ def test_zla_data_zmiany_ustawienia_daje_odmowe_wiersza(tmp_path: Path) -> None:
 
 
 def test_dziennik_z_danymi_spoza_utf8_daje_odmowe_wpisu(tmp_path: Path) -> None:
-    # Tekst spoza UTF-8 to ten sam zepsuty zapis co zły JSON: zatrzymuje tylko ten wpis.
+    # Bajt spoza UTF-8 w wartości JSON daje UnicodeDecodeError. Bajty ff fe to znacznik UTF-16, który daje
+    # JSONDecodeError, więc ten wariant nie sprawdzałby dekodowania UTF-8.
     c = _nowa(tmp_path)
     wpis = {
         "id": 5,
@@ -92,7 +93,7 @@ def test_dziennik_z_danymi_spoza_utf8_daje_odmowe_wpisu(tmp_path: Path) -> None:
         "operacja": "kopia.zrobiona",
         "ts": "2027-01-01T10:00:00.000Z",
         "dane_przed": None,
-        "dane_po": b"\xff\xfe",
+        "dane_po": b'{"a": "\xff"}',
         "entity_id": None,
         "encja_id": None,
         "command_id": None,
