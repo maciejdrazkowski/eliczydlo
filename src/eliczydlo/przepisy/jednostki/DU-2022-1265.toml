@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 18 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-06-15
+eli_tekstu = "DU/2022/1265"
+stan_prawny = 2022-06-15
+sha256 = "b165427660f5428b3ec7d9b8d79f239dcbdb7b7b35649773564566a31efebd3e"
+tresc = "1. Przepisy art. 6 ust. 4c–4h, 8 i 11–13, art. 6a ust. 2 pkt 4, art. 7 ust. 1, art. 9 ust. 3a pkt 4, art. 21 ust. 1 pkt 38,\npkt 148 lit. e, pkt 152 lit. d, pkt 153 i 154, ust. 46 i 48, art. 23 ust. 1 pkt 58 i ust. 3g, art. 24 ust. 8dd, art. 26 ust. 1 pkt 2c,\nust. 7 pkt 5, ust. 7e, art. 27 ust. 1, art. 27f ust. 2 pkt 1 lit. b, ust. 2a, 6 i ust. 9 pkt 2 i 3, art. 30c ust. 2, 2a i 3, art. 30h ust. 2\npkt 1, art. 34 ust. 8, art. 44 ust. 6j oraz art. 45 ust. 7a ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą,\noraz przepisy art. 11 ust. 1a, 1b i 4, art. 21 ust. 2 pkt 2, art. 31 oraz art. 52 ust. 1 pkt 3 ustawy zmienianej w art. 5, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2022 r."

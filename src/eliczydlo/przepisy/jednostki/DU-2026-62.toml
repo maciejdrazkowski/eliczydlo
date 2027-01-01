@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 24"
+
+[[jednostka.wersja]]
+od = 2026-01-20
+eli_tekstu = "DU/2026/62"
+stan_prawny = 2026-01-20
+sha256 = "5dd6f6c6e24bc614e80947c1e6a103a1ba73484ac073297934b19d6844a257a5"
+tresc = "Art. 24. Prognozowane przeciętne miesięczne wynagrodzenie brutto w gospodarce narodowej wynosi 9 420 zł."
+
+[[jednostka]]
 jednostka = "art. 25"
 
 [[jednostka.wersja]]

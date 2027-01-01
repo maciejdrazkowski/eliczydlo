@@ -15,6 +15,21 @@ wartosc = "0.5"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 1a" }]
 
 [[fakt]]
+klucz = "ryczalt.skladka_zdrowotna_udzial"
+nazwa = "Udział składki zdrowotnej odliczany od przychodu ryczałtowca"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 1a ustawy o zryczałtowanym podatku dochodowym (50 % składek zdrowotnych zapłaconych w roku)"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 1a" }]
+
+[[fakt]]
 klucz = "ryczalt.zdrowotna_prog_niski"
 nazwa = "Niski próg przychodu dla składki zdrowotnej ryczałtowca"
 jednostka = "ZL"
@@ -444,3 +459,181 @@ od_podstawa = { eli = "DU/2025/1829", jednostka = "§ 2 pkt 2" }
 koniec = "uchylony"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 4 ust. 1 pkt 1" }, { eli = "DU/2025/1829", jednostka = "§ 2 pkt 2" }]
 
+[[fakt]]
+klucz = "ryczalt.tolerancja_ewidencji"
+nazwa = "Dopuszczalny udział błędnych wpisów w ewidencji przychodów"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "§ 3 ust. 4 pkt 1 rozporządzenia o prowadzeniu ewidencji przychodów (DU/2025/1294): błędne lub niewpisane przychody łącznie nie przekraczają 0,5 % przychodu wykazanego w ewidencji za rok podatkowy; w latach 2022 do 2025 § 11 ust. 3 pkt 1 rozporządzenia z DU/2021/2414"
+
+# Rozporządzenie z 2021 r. obowiązywało od 1.01.2022 do 31.12.2025, a jego wejście w życie wskazuje § 16.
+[[fakt.wersja]]
+od = 2022-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2414", jednostka = "§ 16" }
+wartosc = "0.005"
+podstawy = [{ eli = "DU/2021/2414", jednostka = "§ 11 ust. 3 pkt 1" }]
+
+# Rozporządzenie z 2025 r. wchodzi w życie 1.01.2026 r. (§ 12), a próg 0,5 % zostaje bez zmian.
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1294", jednostka = "§ 12" }
+odczytano_z = "DU/2025/1294"
+wartosc = "0.005"
+podstawy = [{ eli = "DU/2025/1294", jednostka = "§ 3 ust. 4 pkt 1" }]
+
+[[termin]]
+klucz = "ryczalt.wpis_ewidencji"
+nazwa = "Termin wpisu przychodu do ewidencji ryczałtu"
+gdzie_szukac = "§ 6 rozporządzenia o prowadzeniu ewidencji przychodów (zapisy najpóźniej do 20. dnia każdego miesiąca za miesiąc poprzedni) i art. 12 § 5 ordynacji podatkowej (DU/1997/926): termin przypadający w sobotę albo dzień wolny przesuwa się na następny dzień roboczy"
+
+# Stan od 5.10.2023 pochodzi z tekstu ordynacji, a treść terminu z rozporządzenia z 2021 r. (§ 6).
+[[termin.wersja]]
+od = 2023-10-05
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2383"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2021/2414", jednostka = "§ 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1294", jednostka = "§ 12" }
+odczytano_z = "DU/2025/1294"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2025/1294", jednostka = "§ 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Oświadczenie o ryczałcie, rezygnacja z niego i oświadczenie małżonków liczą termin od pierwszego przychodu.
+[[termin]]
+klucz = "ryczalt.oswiadczenie"
+nazwa = "Oświadczenie o ryczałcie"
+gdzie_szukac = "art. 9 ust. 1 i 1a ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): do 20. dnia miesiąca następującego po miesiącu pierwszego przychodu w roku; termin w sobotę albo dzień wolny przesuwa się wg art. 12 § 5 ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 9 ust. 1" }, { eli = "DU/1998/930", jednostka = "art. 9 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ryczalt.oswiadczenie_grudzien"
+nazwa = "Oświadczenie o ryczałcie, pierwszy przychód w grudniu"
+gdzie_szukac = "art. 9 ust. 1 i 1a ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): gdy pierwszy przychód jest w grudniu, termin to koniec roku podatkowego; przesunięcie wg art. 12 § 5 ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 12, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 9 ust. 1" }, { eli = "DU/1998/930", jednostka = "art. 9 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ryczalt.oswiadczenie_malzonkow"
+nazwa = "Oświadczenie małżonków o najmie"
+gdzie_szukac = "art. 12 ust. 7 i 8a ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): do 20. dnia miesiąca następującego po miesiącu pierwszego przychodu z najmu w roku; przesunięcie wg art. 12 § 5 ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 7" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 8a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ryczalt.oswiadczenie_malzonkow_grudzien"
+nazwa = "Oświadczenie małżonków o najmie, pierwszy przychód w grudniu"
+gdzie_szukac = "art. 12 ust. 7 i 8a ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): gdy pierwszy przychód jest w grudniu, termin to koniec roku podatkowego; przesunięcie wg art. 12 § 5 ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 12, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 7" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 8a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "ryczalt.zbycie_niskocenny_prog"
+nazwa = "Próg wartości początkowej składnika niskocennego przy zbyciu"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 1 pkt 7 lit. f i ust. 10 pkt 2 ustawy o zryczałtowanym podatku dochodowym: składnik o wartości początkowej do 1500 zł"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "1500"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 7 lit. f" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 10 pkt 2" }]
+
+[[fakt]]
+klucz = "ryczalt.zbycie_wycofanego_lata"
+nazwa = "Liczba lat od wycofania składnika, w których zbycie jest objęte ryczałtem"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 1 pkt 7 lit. f ustawy o zryczałtowanym podatku dochodowym: nie upłynęło sześć lat od wycofania z działalności"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "6"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 7 lit. f" }]
+
+[[fakt]]
+klucz = "ryczalt.zbycie_mieszkalnej_lata"
+nazwa = "Liczba lat od końca roku nabycia lokalu lub budynku mieszkalnego przy zbyciu"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 10a ustawy o zryczałtowanym podatku dochodowym: zbycie przed upływem pięciu lat od końca roku nabycia lub wybudowania"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "5"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 10a" }]
+
+
+[[fakt]]
+klucz = "ryczalt.limit_przychodu_eur"
+nazwa = "Limit przychodu dla ryczałtu"
+jednostka = "EUR"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 4 pkt 1 lit. a i b, ust. 6 ustawy o zryczałtowanym podatku dochodowym: przychody w roku poprzedzającym rok podatkowy nieprzekraczające 2 000 000 euro"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 6 ust. 4 pkt 1 lit. a" }, { eli = "DU/1998/930", jednostka = "art. 6 ust. 4 pkt 1 lit. b" }, { eli = "DU/1998/930", jednostka = "art. 6 ust. 6" }]
+
+[[termin]]
+klucz = "ryczalt.dzien_kursu_limitu"
+nazwa = "Dzień kursu euro do limitu przychodu dla ryczałtu"
+gdzie_szukac = "art. 4 ust. 2 ustawy o zryczałtowanym podatku dochodowym: średni kurs euro NBP z pierwszego dnia roboczego października roku poprzedzającego rok podatkowy"
+
+[[termin.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wzor = { typ = "data_roku", lat_po = -1, miesiac = 10, dzien = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 4 ust. 2" }]

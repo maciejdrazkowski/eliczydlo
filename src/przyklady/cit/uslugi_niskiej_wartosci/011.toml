@@ -1,0 +1,42 @@
+opis = "Usługodawca nie wiadomo, czy jest z kraju stosującego szkodliwą konkurencję: odmowa, bo pole jest bez wartości."
+na_dzien = 2026-12-31
+brak = ["uslugodawca_z_raju"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+nabycie = true
+narzut = "0.05"
+metoda_dopuszczalna = true
+kalkulacja = true
+z_zalacznika_6 = true
+wspomagajace = true
+glowna_dzialalnosc_grupy = false
+odsprzedaz = false
+wartosc_dla_obcych = "1000"
+wartosc_lacznie = "100000"
+
+[[pominiete]]
+pole = "rok"
+powod = "progi czyta się na 31.12 roku podatkowego, czyli na na_dzien; rok nie wchodzi do rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1 pkt 2"
+cytat = "usługodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową;"
+
+[odmowa]
+kod = "cit.tp_brak_kraju"
+pole = "uslugodawca_z_raju"
+z = ["dane.uslugodawca_z_raju"]
+podstawy = [1]
+
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

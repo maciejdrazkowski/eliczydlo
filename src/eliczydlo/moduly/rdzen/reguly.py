@@ -1,0 +1,28 @@
+"""Wybory i kody odmów modułu rdzen: składa wybory z plików tematycznych, a ten plik tylko je zbiera."""
+
+from __future__ import annotations
+
+from typing import Never
+
+from eliczydlo.moduly.rdzen import reguly_likwidacja, reguly_regon, reguly_reorganizacja, reguly_udzialy_podatek
+from eliczydlo.moduly.rdzen import reguly_wycena, reguly_wystapienie
+from eliczydlo.silnik.wybor import Wybor
+
+WYBORY: tuple[Wybor[Never], ...] = (
+    *reguly_likwidacja.WYBORY,
+    *reguly_regon.WYBORY,
+    *reguly_reorganizacja.WYBORY_REORGANIZACJI,
+    reguly_udzialy_podatek.APORT_DOCHOD,
+    reguly_udzialy_podatek.APORT_WYROWNANIE,
+    reguly_udzialy_podatek.ZBYCIE_PO_PRZEKSZTALCENIU,
+    *reguly_wycena.WYBORY,
+    *reguly_wystapienie.WYBORY,
+)
+
+KODY_ODMOW: tuple[str, ...] = (
+    *reguly_likwidacja.KODY_ODMOW,
+    *reguly_regon.KODY_ODMOW,
+    *reguly_reorganizacja.KODY_ODMOW_REORGANIZACJI,
+    *reguly_udzialy_podatek.KODY_ODMOW,
+    *reguly_wycena.KODY_ODMOW,
+)

@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 2 ust. 1"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "526a464145fdebd846ef0fef1a0784809f5b22fb312a05bbdea55747969fa509"
+tresc = "1.\n\nOdsetki za zwłokę są naliczane według wzoru:\n\n\\(\n{{Kz \\times L \\times O} \\over {365}} = On = Opz\n\\)\n\ngdzie poszczególne symbole i liczby oznaczają:\n\nKz - kwotę zaległości,\n\nL - liczbę dni zwłoki,\n\nO - stawkę odsetek za zwłokę w stosunku rocznym,\n\n365 - liczbę dni w roku,\n\nOn - kwotę odsetek,\n\nOpz - kwotę odsetek po zaokrągleniu."
+
+[[jednostka]]
+jednostka = "§ 2a ust. 1"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "973a7f6e8dd0defb104e8eae22362219c1bf0624ed319909ccc4553886711497"
+tresc = "1.\n\nOdsetki za zwłokę z zastosowaniem obniżonej stawki odsetek za zwłokę są naliczane\nwedług wzoru:\n\n\\(\n{{Kz \\times L \\times O_1 } \\over {365}} = On = Opz\n\\)\n\ngdzie poszczególne symbole i liczby oznaczają:\n\nKz - kwotę zaległości,\n\nL - liczbę dni zwłoki,\n\nO1- obniżoną stawkę odsetek za zwłokę w stosunku rocznym,\n\n365 - liczbę dni w roku,\n\nOn - kwotę odsetek,\n\nOpz - kwotę odsetek po zaokrągleniu."
+
+[[jednostka]]
+jednostka = "§ 2b ust. 1"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "1d7c766cd9169e475acd5e2d638787a3c85dbf446f03f177831dc47c78aa02f9"
+tresc = "1.\n\nOdsetki za zwłokę z zastosowaniem podwyższonej stawki odsetek za zwłokę są naliczane\nwedług wzoru:\n\n\\(\n{{Kz \\times L \\times O_2 } \\over {365}} = On = Opz\n\\)\n\ngdzie poszczególne symbole i liczby oznaczają:\n\nKz - kwotę zaległości,\n\nL - liczbę dni zwłoki,\n\nO2- podwyższoną stawkę odsetek za zwłokę w stosunku rocznym,\n\n365 - liczbę dni w roku,\n\nOn - kwotę odsetek,\n\nOpz - kwotę odsetek po zaokrągleniu."

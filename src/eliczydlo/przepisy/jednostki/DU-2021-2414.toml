@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 11 ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "3c1a59a5125b986dc481ee0a9e415224147b6f22fa28743bc7d7ce32dd93a0b7"
+tresc = "1)\n\nniewpisane lub błędnie wpisane kwoty przychodów łącznie nie przekraczają 0,5% przychodu wykazanego w ewidencji za dany rok podatkowy lub przychodu wykazanego w roku podatkowym do dnia, w którym organ podatkowy\nstwierdził te błędy, lub"
+
+[[jednostka]]
+jednostka = "§ 16"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "9c62cc2af4a300319550c6f26d1c37a15392123ea5a00e800292d6b888215287"
+tresc = "§ 16. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2022 r.\nMinister Finansów: T. Kościński\n\n\n\n2\n\n1\n\n3\n\n4\n\nNumer\ndowodu,\nna\npodstawie\nktórego\ndokonano\nwpisu\n\n15%\nzł gr\n6\n\n14%\nzł gr\n7\n\n12,5%\nzł gr\n8\n\n12%\nzł gr\n9\n\n10%\nzł gr\n10\n\n8,5%\nzł gr\n11\n\n5,5%\nzł gr\n12\nzł\n\n3%\ngr\n13\n\n14\n\nOgółem\nprzychody\n(5+6+7+8\n+9+10+11\n+12+13)\n\n15\n\nUwagi\n\nPodatnicy, którzy zamierzają skorzystać z przewidzianej w art. 21 ust. 1a ustawy możliwości kwartalnego wpłacania ryczałtu od przychodów ewidencjonowanych,\nw kolumnie „Uwagi” mogą wpisywać datę otrzymania przychodu. Podatnicy, którzy na podstawie art. 15 ust. 1a ustawy są obowiązani w prowadzonej ewidencji wyodrębnić\nprzychody objęte odpowiednio podatkiem tonażowym albo zryczałtowanym podatkiem od wartości sprzedanej produkcji i ryczałtem od przychodów ewidencjonowanych,\nprzychody objęte odpowiednio podatkiem tonażowym albo zryczałtowanym podatkiem od wartości sprzedanej produkcji wykazują wyłącznie w kolumnie „Uwagi”.\n\n17%\nzł gr\n5\n\nPrzychody objęte ryczałtem od przychodów ewidencjonowanych według stawki\n\nDziennik Ustaw\n\nPodsumowanie strony\nPrzeniesienie z poprzedniej strony\nSuma przychodów od początku\nmiesiąca ………\n\nData\nwpisu\n\nLp.\n\nData\nuzyskania\nprzychodu\n\nEWIDENCJA PRZYCHODÓW\nPRZYCHODÓW\nEWIDENCJA\n\nWZÓR\nWZÓR"
+
+[[jednostka]]
+jednostka = "§ 6"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "09b1e46d8349d7db8ed324e6d3597c1534678d6b41c0c9793fd0a1d729a68e7b"
+tresc = "§ 6. Zapisy w ewidencji są dokonywane w porządku chronologicznym na podstawie dowodów, o których mowa w § 3–5,\nnie później niż do dnia 20 każdego miesiąca za miesiąc poprzedni."

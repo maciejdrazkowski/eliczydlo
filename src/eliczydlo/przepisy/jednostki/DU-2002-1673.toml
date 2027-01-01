@@ -5,6 +5,14 @@
 jednostka = "art. 28 ust. 1"
 
 [[jednostka.wersja]]
+od = 2022-10-26
+do = 2025-11-05
+eli_tekstu = "DU/2022/2189"
+stan_prawny = 2022-10-26
+sha256 = "db606d363799a4ac82b678f16ee50232704b8547066036a0c926853f7c5cb77d"
+tresc = "1. Stopa procentowa składki na ubezpieczenie wypadkowe dla płatnika\nskładek\n\nzgłaszającego\n\ndo\n\nubezpieczenia\n\nwypadkowego\n\nnie\n\nwięcej\n\nniż\n\n9 ubezpieczonych wynosi 50% najwyższej stopy procentowej ustalonej na dany rok\nskładkowy dla grup działalności, zgodnie z zasadami określonymi w art. 30."
+
+[[jednostka.wersja]]
 od = 2025-11-06
 eli_tekstu = "DU/2025/1644"
 stan_prawny = 2025-11-06
@@ -23,6 +31,14 @@ tresc = "2. Stopę procentową składki na ubezpieczenie wypadkowe dla płatnika
 
 [[jednostka]]
 jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-10-26
+do = 2025-11-05
+eli_tekstu = "DU/2022/2189"
+stan_prawny = 2022-10-26
+sha256 = "5b530fe76ef0079dce1d9e8d6a6d3e84f4e168516c5922361251ba7653661667"
+tresc = "1. Zasiłek chorobowy i świadczenie rehabilitacyjne z ubezpieczenia\nwypadkowego przysługują w wysokości 100% podstawy wymiaru."
 
 [[jednostka.wersja]]
 od = 2025-11-06

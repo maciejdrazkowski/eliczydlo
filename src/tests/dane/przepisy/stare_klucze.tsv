@@ -10,7 +10,7 @@ skladka_zdrowotna_minimum	zus.skladka_zdrowotna_minimum	przeniesiony_z_roznica	D
 podstawa_minimalna_skladki_zdrowotnej	zus.podstawa_minimalna_skladki_zdrowotnej	przeniesiony_z_roznica	DU/2004/2135 art. 81: od 2025-02-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
 minimalne_wynagrodzenie	rdzen.minimalne_wynagrodzenie	juz_w_dane	
 minimalna_stawka_godzinowa	rdzen.minimalna_stawka_godzinowa	przeniesiony	
-skladka_zdrowotna_limit_odliczenia_roczny	pit.skladka_zdrowotna_limit_odliczenia	przeniesiony	
+skladka_zdrowotna_limit_odliczenia_roczny	pit.zdrowotna_limit_odliczenia	przeniesiony	
 zus_prognozowane_wynagrodzenie	zus.prognozowane_wynagrodzenie	przeniesiony	
 zus_kwota_ograniczenia_rocznej	zus.kwota_ograniczenia_rocznej	przeniesiony	
 zus_stawka_emerytalna	zus.stawka_emerytalna	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2016-12-30
+eli_tekstu = "DU/2016/2255"
+stan_prawny = 2016-12-30
+sha256 = "998b7f9f2206cfb19c4d299e710b7603715a609faf54facb63baf7e0b19056a4"
+tresc = "3)\n\nart. 115 otrzymuje brzmienie:\n„Art. 115. Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy\nlub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą.”."

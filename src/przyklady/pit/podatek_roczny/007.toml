@@ -1,0 +1,28 @@
+opis = "Podatek liniowy 19 % z innymi dochodami na skali: dochód liniowy się z nimi nie łączy, program odmawia z polem inne_dochody."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod = "50000.00"
+inne_dochody = "1.00"
+odliczenia = "0.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 1a"
+cytat = "nie łączy się z pozostałymi przychodami ze źródeł"
+
+[odmowa]
+kod = "pit.liniowy_nie_laczy"
+pole = "inne_dochody"
+z = ["dane.inne_dochody"]
+podstawy = [1]
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

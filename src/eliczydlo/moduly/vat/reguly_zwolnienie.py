@@ -13,13 +13,17 @@ from eliczydlo.moduly.vat.dane import (
     Czynnosc,
     DaneDrugiegoRoku,
     DaneLimitu,
+    DanePowrotu,
     DaneRozpoczecia,
     DaneWartosci,
+    DaneWylaczen,
+    Przyczyna,
     RodzajCzynnosci,
 )
 from eliczydlo.moduly.vat.podstawy import (
     OD,
     OD_2027,
+    OD_T,
     P_2_1,
     P_2_2,
     VAT_113_1,
@@ -27,10 +31,12 @@ from eliczydlo.moduly.vat.podstawy import (
     VAT_113_9,
     VAT_113_10,
     VAT_113_11,
+    VAT_113_11A,
     VAT_113_12,
+    VAT_113_13,
     Z_5,
 )
-from eliczydlo.silnik.firma import StatusVat
+from eliczydlo.silnik.firma import Forma, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
@@ -44,6 +50,9 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.rozpoczecie_inny_rok",
     "vat.czynnosc_przed_pierwsza",
     "vat.brak_wartosci_rynkowej",
+    "vat.brak_odpowiedzi_o_wylaczeniach",
+    "vat.brak_sprzedazy_2025",
+    "vat.powrot_po_rezygnacji_2025",
 )
 
 # Wspólny wiersz dla wszystkich reguł limitu: czynny podatnik VAT nie ma limitu zwolnienia.
@@ -320,6 +329,156 @@ def wartosc_do_limitu(r: Rachunek, d: DaneWartosci) -> Obliczenie:
     return r.wynik(r.wieksza("wartosc_do_limitu", "Wartość liczona do limitu", wartosc, rynkowa, przepisy=(VAT_113_12,)))
 
 
+# Wyłączenia ze zwolnienia (art. 113 ust. 13). Czynność bez końca trwa do 31.12 swojego roku.
+def wylaczenie_ze_zwolnienia(r: Rachunek, d: DaneWylaczen) -> Obliczenie:
+    if d.sprawdzono is None:
+        raise Odmowa(
+            kod="vat.brak_odpowiedzi_o_wylaczeniach",
+            komunikat="Nie wiadomo, czy firma sprzedaje towary lub usługi wyłączone ze zwolnienia.",
+            co_dalej="Zaznacz je na liście albo potwierdź, że ich nie ma.",
+            pole="sprawdzono",
+            przepisy=(VAT_113_13,),
+        )
+    # Czynność z poprzedniego roku nie wyłącza zwolnienia, bo tę sprawę zamyka reguła powrotu.
+    poczatek_roku = date(r.dzien.year, 1, 1)
+    aktualne = tuple(
+        czynnosc for czynnosc in d.czynnosci if czynnosc.dzien <= r.dzien and czynnosc.do >= poczatek_roku
+    )
+    if not aktualne:
+        r.ustal(
+            "zwolnienie_dostepne", "Sprzedaż pozwala na zwolnienie", True,
+            "Nie ma wyłączonych czynności.", (VAT_113_13,),
+        )
+        return r.wynik()
+    # `min` zwraca pierwszą czynność o najmniejszym dniu, więc przy równych dniach wygrywa kolejność na liście.
+    pierwsza = min(aktualne, key=lambda czynnosc: czynnosc.dzien)
+    wiersz = r.wiersz_tabeli("vat.wylaczenia_zwolnienia", kod=pierwsza.kod.name)
+    r.ustal(
+        "zwolnienie_dostepne", "Sprzedaż pozwala na zwolnienie", False,
+        "Sprzedaż jest wyłączona ze zwolnienia.", (VAT_113_13,),
+    )
+    r.ustal(
+        "pierwszy_dzien_bez_zwolnienia", "Pierwszy dzień bez zwolnienia", pierwsza.dzien,
+        "Pierwsza czynność wyłączona ze zwolnienia.", (VAT_113_13,),
+    )
+    r.ustal(
+        "powod_wylaczenia", "Co wyłącza zwolnienie", wiersz.nazwa, "Nazwa kodu z tabeli wyłączeń.", (VAT_113_13,),
+    )
+    return r.wynik()
+
+
+# Powrót do zwolnienia: osoba fizyczna, która wznowiła działalność, czeka tak samo (ust. 11a).
+def _podstawy_czekania(r: Rachunek) -> tuple[Podstawa, ...]:
+    if r.cechy.forma is Forma.JDG:
+        return (VAT_113_11, VAT_113_11A)
+    return (VAT_113_11,)
+
+
+def _najwczesniej_po_czekaniu(r: Rachunek, utrata: date) -> date:
+    podstawy = _podstawy_czekania(r)
+    koniec = r.koniec_roku("koniec_roku_utraty", "Koniec roku utraty", utrata, podstawy)
+    lata = r.przepis("vat.powrot_do_zwolnienia_lata")
+    koniec_czekania = r.przesun("koniec_czekania", "Koniec czekania na powrót", koniec, lata, podstawy)
+    return r.poczatek_nastepnego_miesiaca(
+        "najwczesniej", "Najwcześniejszy powrót do zwolnienia", koniec_czekania, podstawy
+    )
+
+
+def _najwczesniej_z_2025(r: Rachunek, d: DanePowrotu) -> date | None:
+    # Przepis przejściowy (DU/2025/896 art. 2) ocenia sprzedaż z 2025 r. progami na 1.01.2026, a nie czekaniem.
+    # Zwraca `None`, gdy przepis nie daje powrotu od razu i obowiązuje czekanie.
+    if d.sprzedaz_roku_utraty is None:
+        raise Odmowa(
+            kod="vat.brak_sprzedazy_2025",
+            komunikat="Brakuje sprzedaży za 2025 r.",
+            co_dalej="Wpisz sprzedaż bez VAT za 2025 r., od niej zależy powrót w 2026 r.",
+            pole="sprzedaz_roku_utraty",
+            przepisy=(P_2_1,),
+        )
+    sprzedaz = r.dana("sprzedaz_roku_utraty", "Sprzedaż w roku utraty", d.sprzedaz_roku_utraty, Jednostka.ZL)
+    gorny = r.przepis("vat.limit_zwolnienia", date(2026, 1, 1))
+    dolny = r.przepis("vat.limit_zwolnienia_przejscie")
+    podstawa = P_2_1
+    if d.pierwsza_czynnosc is not None:
+        # Gdy firma działała tylko część 2025 r., oba progi są proporcjonalne do dni działalności.
+        podstawa = P_2_2
+        dni_dzialalnosci = r.dni(
+            "dni_dzialalnosci_2025", "Dni działalności w 2025 r.",
+            Okres(d.pierwsza_czynnosc, date(2025, 12, 31)), (podstawa,),
+        )
+        dni_roku = r.dni("dni_roku_2025", "Dni w 2025 r.", Okres.rok(2025), (podstawa,))
+        gorny = r.proporcja(
+            "limit_gorny", "Limit za okres działalności w 2025 r.", gorny, dni_dzialalnosci, dni_roku, (podstawa,)
+        )
+        dolny = r.proporcja(
+            "limit_dolny", "Próg dolny za okres działalności w 2025 r.", dolny, dni_dzialalnosci, dni_roku,
+            (podstawa,),
+        )
+    miesci = r.porownaj(
+        "miesci_sie_w_limicie", "Sprzedaż mieści się w limicie", sprzedaz, Relacja.NIE_WIEKSZE, gorny, (podstawa,)
+    )
+    ponad = r.porownaj(
+        "ponad_dawny_limit", "Sprzedaż ponad dawny limit", sprzedaz, Relacja.WIEKSZE, dolny, (podstawa,)
+    )
+    if d.przyczyna is Przyczyna.LIMIT and miesci:
+        r.ustal(
+            "najwczesniej", "Najwcześniejszy powrót do zwolnienia", date(2026, 1, 1),
+            "Przepis przejściowy: sprzedaż z 2025 r. mieści się w limicie, więc powrót od 1.01.2026.",
+            (podstawa,),
+        )
+        return date(2026, 1, 1)
+    if d.przyczyna is Przyczyna.REZYGNACJA and miesci and ponad:
+        raise Odmowa(
+            kod="vat.powrot_po_rezygnacji_2025",
+            komunikat=(
+                "Program nie rozstrzyga powrotu w 2026 r. po rezygnacji w 2025 r. "
+                "przy sprzedaży między dawnym a nowym limitem."
+            ),
+            co_dalej="Zapytaj urząd albo księgową, od kiedy możesz wrócić do zwolnienia.",
+            pole="przyczyna",
+            przepisy=(P_2_1,),
+        )
+    return None
+
+
+def powrot_do_zwolnienia(r: Rachunek, d: DanePowrotu) -> Obliczenie:
+    najwczesniej: date | None = None
+    if d.dzien_utraty.year == 2025 and d.przyczyna is not Przyczyna.WYLACZENIE:
+        najwczesniej = _najwczesniej_z_2025(r, d)
+    if najwczesniej is None:
+        najwczesniej = _najwczesniej_po_czekaniu(r, d.dzien_utraty)
+    r.porownaj_dni(
+        "moze_wrocic", "Powrót jest już możliwy", r.dzien, Relacja.NIE_MNIEJSZE, najwczesniej, _podstawy_czekania(r)
+    )
+    return r.wynik()
+
+
+# Firma zwolniona nie wraca do zwolnienia, bo już je ma.
+BRAK_POWROT_ZWOLNIONY = Brak(
+    gdy=Gdy(vat=(StatusVat.ZWOLNIONY,)),
+    stan=Stan.NIE_DOTYCZY,
+    kod="vat.powrot_zwolniony",
+    komunikat="Firma już korzysta ze zwolnienia z VAT.",
+    co_dalej="Sprawdź wykorzystanie limitu zwolnienia.",
+    okno=Okno(OD_T, None),
+    przepisy=(VAT_113_11,),
+)
+
+WYBOR_WYLACZENIE_ZE_ZWOLNIENIA = Wybor(
+    klucz="vat.wylaczenie_ze_zwolnienia",
+    od=OD_T,
+    wiersze=(Wiersz(gdy=Gdy(), regula=wylaczenie_ze_zwolnienia, okno=Okno(OD_T, None)),),
+)
+
+WYBOR_POWROT_DO_ZWOLNIENIA = Wybor(
+    klucz="vat.powrot_do_zwolnienia",
+    od=OD_T,
+    wiersze=(
+        Wiersz(gdy=Gdy(vat=(StatusVat.CZYNNY,)), regula=powrot_do_zwolnienia, okno=Okno(OD_T, None)),
+        BRAK_POWROT_ZWOLNIONY,
+    ),
+)
+
 WYBOR_ZWOLNIENIE_LIMIT = Wybor(
     klucz="vat.zwolnienie_limit",
     od=OD,
@@ -358,9 +517,19 @@ WYBOR_WARTOSC_DO_LIMITU = Wybor(
     wiersze=(Wiersz(gdy=Gdy(), regula=wartosc_do_limitu, okno=Okno(OD, None)),),
 )
 
-WYBORY: tuple[Wybor[DaneLimitu] | Wybor[DaneRozpoczecia] | Wybor[DaneDrugiegoRoku] | Wybor[DaneWartosci], ...] = (
+WYBORY: tuple[
+    Wybor[DaneLimitu]
+    | Wybor[DaneRozpoczecia]
+    | Wybor[DaneDrugiegoRoku]
+    | Wybor[DaneWartosci]
+    | Wybor[DaneWylaczen]
+    | Wybor[DanePowrotu],
+    ...,
+] = (
     WYBOR_ZWOLNIENIE_LIMIT,
     WYBOR_ZWOLNIENIE_ROZPOCZECIE,
     WYBOR_ZWOLNIENIE_DRUGI_ROK,
     WYBOR_WARTOSC_DO_LIMITU,
+    WYBOR_WYLACZENIE_ZE_ZWOLNIENIA,
+    WYBOR_POWROT_DO_ZWOLNIENIA,
 )

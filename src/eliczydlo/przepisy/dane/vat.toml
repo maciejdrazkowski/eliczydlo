@@ -589,6 +589,84 @@ odczytano_z = "DU/2026/1263"
 wartosc = "15000.00"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108a ust. 1a" }, { eli = "DU/2004/535", jednostka = "zał. 15" }]
 
+[[fakt]]
+klucz = "vat.proporcja_gorny"
+nazwa = "Próg proporcji, powyżej którego podatnik może przyjąć 100 %"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (proporcja przekroczyła 98 %)"
+
+# Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.98"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+[[fakt]]
+klucz = "vat.proporcja_dolny"
+nazwa = "Próg proporcji, poniżej którego podatnik może przyjąć 0 %"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 10 pkt 2 ustawy o VAT (proporcja nie przekroczyła 2 %)"
+
+# Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 2" }]
+
+[[fakt]]
+klucz = "vat.proporcja_kwota"
+nazwa = "Kwota podatku nieodliczonego w roku, poniżej której przyjmuje się 100 % proporcji"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (nieodliczony VAT w skali roku poniżej 10 000 zł)"
+
+# Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+[[fakt]]
+klucz = "vat.proporcja_obrot"
+nazwa = "Obrót poprzedniego roku, poniżej którego przyjmuje się proporcję szacunkową"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 8 ustawy o VAT (obrót poprzedniego roku niższy niż 30 000 zł)"
+
+# Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "30000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
+
+[[termin]]
+klucz = "vat.proporcja_zawiadomienie"
+nazwa = "Termin zawiadomienia urzędu o przyjętej proporcji szacunkowej"
+gdzie_szukac = "art. 90 ust. 8 ustawy o VAT (25. dzień miesiąca następującego po miesiącu pierwszego zastosowania)"
+
+# Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[okres]]
 klucz = "vat.mpp_numer_ksef_w_komunikacie"
 nazwa = "Obowiązek podania numeru KSeF w komunikacie MPP"
@@ -746,3 +824,103 @@ odczytano_z = "DU/2026/1263"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "vat.kurs_nbp_dzien"
+nazwa = "Dzień kursu NBP przy przeliczeniu kwoty z waluty obcej"
+gdzie_szukac = "art. 31a ust. 1 ustawy o VAT (ostatni dzień roboczy przed dniem powstania obowiązku)"
+
+# Kurs z ostatniego dnia roboczego przed dniem powstania obowiązku, tak jak w tekście DU/2026/1263.
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "przed_dniach_roboczych", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 31a ust. 1" }]
+
+[[termin]]
+klucz = "vat.wdt_najpozniej"
+nazwa = "Najpóźniejszy dzień obowiązku przy wewnątrzwspólnotowej dostawie towarów"
+gdzie_szukac = "art. 20 ust. 1 ustawy o VAT (15. dzień miesiąca następującego po miesiącu dostawy)"
+
+# Termin 15. dnia miesiąca następującego po miesiącu dostawy. Dane od 1.02.2026, wcześniejszy stan nie jest przeczytany.
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 20 ust. 1" }]
+
+[[fakt]]
+klucz = "vat.limit_zwolnienia_przejscie"
+nazwa = "Limit sprzedaży z 2025 r. dla przepisu przejściowego przy utracie zwolnienia"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/896", jednostka = "art. 3" }
+wartosc = "200000"
+podstawy = [{ eli = "DU/2025/896", jednostka = "art. 2 ust. 1" }]
+zbior = ["V1-018"]
+
+[[fakt]]
+klucz = "vat.powrot_do_zwolnienia_lata"
+nazwa = "Lata czekania po utracie zwolnienia, zanim można do niego wrócić"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113 ust. 11" }]
+zbior = ["V1-030"]
+
+[[tabela]]
+klucz = "vat.wylaczenia_zwolnienia"
+nazwa = "Towary i usługi wyłączone ze zwolnienia z VAT"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+podstawy = [
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. a" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. b" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. c" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. d" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. e" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. f" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. g" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. a" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. b" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. c" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. d" },
+]
+zbior = ["V1-033", "V1-034", "V1-035", "V1-036"]
+wiersze = [
+  { kod = "ZAL_12", nazwa = "Metale szlachetne i inne towary z załącznika nr 12" },
+  { kod = "AKCYZA", nazwa = "Towary akcyzowe, oprócz energii elektrycznej, wyrobów tytoniowych i samochodów osobowych będących środkami trwałymi" },
+  { kod = "BUDYNKI", nazwa = "Budynki i budowle w przypadkach z art. 43 ust. 1 pkt 10 lit. a i b" },
+  { kod = "TERENY_BUDOWLANE", nazwa = "Tereny budowlane" },
+  { kod = "NOWE_SRODKI_TRANSPORTU", nazwa = "Nowe środki transportu" },
+  { kod = "ODLEGLOSC_20_42", nazwa = "Kosmetyki sprzedawane na odległość" },
+  { kod = "ODLEGLOSC_26", nazwa = "Komputery, wyroby elektroniczne i optyczne sprzedawane na odległość" },
+  { kod = "ODLEGLOSC_27", nazwa = "Urządzenia elektryczne sprzedawane na odległość" },
+  { kod = "ODLEGLOSC_28", nazwa = "Maszyny i urządzenia sprzedawane na odległość" },
+  { kod = "CZESCI_45", nazwa = "Części i akcesoria do samochodów i motocykli, przy każdej sprzedaży" },
+  { kod = "PRAWNICZE", nazwa = "Usługi prawnicze" },
+  { kod = "DORADZTWO", nazwa = "Usługi doradztwa, oprócz rolniczego" },
+  { kod = "JUBILERSKIE", nazwa = "Usługi jubilerskie" },
+  { kod = "SCIAGANIE_DLUGOW", nazwa = "Ściąganie długów, w tym factoring" },
+]

@@ -1,0 +1,22 @@
+opis = "Spółka z o.o. w księgach rachunkowych: podatek dochodowy od osób fizycznych nie dotyczy spółki, program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+dochod = "30000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

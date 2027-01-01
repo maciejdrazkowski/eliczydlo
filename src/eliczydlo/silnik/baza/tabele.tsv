@@ -224,6 +224,10 @@ br_utrata|DECYZJA|pit
 ip_prawo|KARTOTEKA|pit
 ip_zapis|ZAPIS|pit
 ip_odpowiedz|DECYZJA|pit
+inwestycja_zwolniona|KARTOTEKA|pit
+inwestycja_kwota|DECYZJA|pit
+inwestycja_pomoc|DECYZJA|pit
+inwestycja_utrata|DECYZJA|pit
 ip_rok|DECYZJA|pit
 ip_odliczenie|DECYZJA|pit
 inwestycja_zwolniona|KARTOTEKA|pit

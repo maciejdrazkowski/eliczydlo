@@ -1,0 +1,24 @@
+pytanie = "Ile wynosi podatek roczny od dochodu od początku roku, na skali albo liniowo, i kiedy program odmawia liczenia? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień okresu."
+dzien = "koniec_okresu"
+
+[pola]
+dochod = "dochód z działalności od 1 stycznia, nie mniejszy od 0"
+inne_dochody = "dochody z innych źródeł na skali, bez strat; w zeznaniu podaje N01-2-7, w zaliczce 0"
+odliczenia = "suma odliczeń po limitach"
+
+[kwoty]
+suma_dochodow = "Suma dochodów"
+po_odliczeniach = "Dochód po odliczeniach"
+dochod_do_opodatkowania = "Dochód do opodatkowania"
+podstawa = "Podstawa obliczenia podatku"
+podatek_przed_zaokragleniem = "Podatek przed zaokrągleniem"
+podatek = "Podatek"
+
+[ustalenia]
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
+"pit.liniowy_nie_laczy" = "dochód liniowy nie łączy się z dochodami na skali, a inne dochody są większe od zera"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., podatku dochodowego od osób fizycznych nie liczy się"
+"pit.przy_ryczalcie" = "JDG na ryczałcie, ten podatek się tu nie liczy"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu w tabeli skali, bo dzień jest przed 1.01.2026"

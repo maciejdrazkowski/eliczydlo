@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 pkt 41"
+
+[[jednostka.wersja]]
+od = 2021-10-29
+eli_tekstu = "DU/2021/2105"
+stan_prawny = 2021-10-29
+sha256 = "75007ff11339df035d0b5e417b054342b2d7ea07a7129a9f2144d3d5d93925e0"
+tresc = "41)\n\nw art. 26e:\n\na)\n\nw ust. 3d wprowadzenie do wyliczenia otrzymuje brzmienie:\n\n„\n\nW przypadku podatników, o których mowa w ust. 3a, będących mikroprzedsiębiorcą, małym\nlub średnim przedsiębiorcą w rozumieniu przepisów ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców, odliczenie kosztów kwalifikowanych wskazanych w ust. 3a oraz 100% kosztów wskazanych\nw ust. 2 pkt 2-5, ust. 2a i 3, natomiast w przypadku pozostałych podatników, o których\nmowa w ust. 3a, odliczenie kosztów kwalifikowanych wskazanych w ust. 3a oraz 100%\nkosztów wskazanych w ust. 2 pkt 2-4a, ust. 2a i 3:\n\n”\n\n,\n\nb)\n\nw ust. 3e pkt 1 i 2 otrzymują brzmienie:\n\n„\n\n1)\n\nkosztów wskazanych w ust. 3a oraz 100% kosztów wskazanych w ust. 2 pkt 2-4a i ust.\n2a i 3 w przypadku, o którym mowa w art. 4 ust. 1 lit. i rozporządzenia nr 651/2014,\n\n2)\n\n100% kosztów wskazanych w ust. 2 pkt 5, dokonane przez podatnika będącego mikroprzedsiębiorcą,\nmałym lub średnim przedsiębiorcą, w rozumieniu przepisów ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców, w przypadku, o którym mowa w art. 4 ust. 1 lit. I rozporządzenia nr 651/2014\n\n”\n\n,\n\nc)\n\nw ust. 3f pkt 1 i 2 otrzymują brzmienie:\n\n„\n\n1)\n\nkosztów wskazanych w ust. 3a oraz 100% kosztów wskazanych w ust. 2 pkt 2-4a, ust.\n2a i 3, nie może przekroczyć dwukrotności kwot wymienionych w art. 4 ust. 1 lit. i\nrozporządzenia nr 651/2014;\n\n2)\n\n100% kosztów wskazanych w ust. 2 pkt 5, nie może przekroczyć dwukrotności kwoty wymienionej\nw art. 4 ust. 1 lit. I rozporządzenia nr 651/2014.\n\n”\n\n,\n\nd)\n\nust. 7-9 otrzymują brzmienie:\n\n„\n\n7.\n\nKwota kosztów kwalifikowanych nie może przekroczyć:\n\n1)\n\nw przypadku gdy podatnik, o którym mowa w ust. 3a, jest mikroprzedsiębiorcą, małym\nlub średnim przedsiębiorcą, w rozumieniu przepisów ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców - 200% kosztów, o których mowa w ust. 2-3a;\n\n2)\n\nw przypadku pozostałych podatników, o których mowa w ust. 3a - 200% kosztów, o których\nmowa w ust. 2 pkt 1-4a i ust. 2a-3a, oraz 100% kosztów, o których mowa w ust. 2 pkt\n5;\n\n3)\n\nw przypadku pozostałych podatników - 100% kosztów, o których mowa w ust. 2 pkt 2-5,\nust. 2a i 3, oraz 200% kosztów, o których mowa w ust. 2 pkt 1 i 1a.\n\n8.\n\nOdliczenia dokonuje się w zeznaniu za rok podatkowy, w którym poniesiono koszty kwalifikowane.\nW przypadku gdy podatnik poniósł za rok podatkowy stratę albo wielkość dochodu podatnika\njest niższa od kwoty przysługujących mu odliczeń, odliczenia - odpowiednio w całej\nkwocie lub w pozostałej części - dokonuje się w zeznaniach za kolejno następujące\npo sobie sześć lat podatkowych następujących bezpośrednio po roku, w którym podatnik\nskorzystał lub miał prawo skorzystać z odliczenia. Dokonując odliczenia, o którym\nmowa w zdaniu drugim, uwzględnia się kwoty pomniejszeń, o których mowa w art. 26eb\nust. 1.\n\n9.\n\nPrzepisu ust. 8 zdanie drugie i trzecie nie stosuje się, jeżeli podatnik wykaże w\nzeznaniu kwotę przysługującą mu zgodnie z art. 26ea.\n\n”\n\n;"
+
+[[jednostka]]
+jednostka = "art. 51"
+
+[[jednostka.wersja]]
+od = 2021-10-29
+eli_tekstu = "DU/2021/2105"
+stan_prawny = 2021-10-29
+sha256 = "e294b6277dbe7f01df06b40dbeddce74503744fade408a64316d0b8582032fb2"
+tresc = "Art. 51.\n\nPrzepisy art. 10 ust. 2 pkt 4 i art. 14 ust. 2 pkt 19 ustawy zmienianej w art. 1 mają\nzastosowanie do składników nabytych po dniu 31 grudnia 2021 r."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-12-19
+eli_tekstu = "DU/2025/1829"
+stan_prawny = 2025-12-19
+sha256 = "7ae6c2a73a5667454591b995a851ff43b1ccd8d17bc5d751ccb92caef988a6d2"
+tresc = "2) opodatkowania podatkiem dochodowym od osób prawnych, podatkiem dochodowym od osób fizycznych oraz zryczałtowanym podatkiem dochodowym w formie ryczałtu od przychodów ewidencjonowanych oraz karty podatkowej – do dnia 31 grudnia 2028 r.\n– stosuje się Polską Klasyfikację Wyrobów i Usług (PKWiU) wprowadzoną rozporządzeniem Rady Ministrów z dnia 4 września 2015 r. w sprawie Polskiej Klasyfikacji Wyrobów i Usług (PKWiU) (Dz. U. poz. 1676, z 2017 r. poz. 2453, z 2018 r. poz. 2440, z 2019 r. poz. 2554 oraz z 2020 r. poz. 556)."

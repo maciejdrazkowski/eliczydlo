@@ -1,0 +1,27 @@
+pytanie = "Czy pożyczka od podmiotu powiązanego spełnia warunki uproszczenia z art. 11g: oprocentowanie, okres, poziom, brak innych opłat, pożyczkodawca spoza kraju szkodliwej konkurencji i od 2027 stopa zmienna? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+poczatek_roku = "pierwszy dzień roku podatkowego, od którego sprawdza się obowiązek stopy zmiennej"
+dzien_umowy = "dzień zawarcia pożyczki, od którego liczy się okres i limit"
+dzien_splaty = "dzień, w którym pożyczka ma być spłacona"
+oprocentowanie_z_obwieszczenia = "czy oprocentowanie ustalono z obwieszczenia ministra finansów"
+stopa_zmienna_co_3_miesiace = "czy stopa jest aktualizowana co najmniej co 3 miesiące, brak gdy nie wiadomo"
+inne_oplaty = "czy przewidziano opłaty inne niż odsetki, na przykład prowizję"
+najwyzszy_poziom_w_roku = "najwyższy łączny poziom pożyczek z podmiotami powiązanymi w roku w złotych"
+pozyczkodawca_z_raju = "czy pożyczkodawca jest z kraju stosującego szkodliwą konkurencję podatkową, brak gdy nie wiadomo"
+
+[kwoty]
+
+[ustalenia]
+uproszczenie = "czy pożyczka spełnia warunki uproszczenia"
+okres_w_granicy = "czy spłata przypada najpóźniej w końcu pięcioletniego okresu pożyczki"
+poziom_w_granicy = "czy poziom pożyczek nie przekracza limitu"
+bez_innych_oplat = "czy nie przewidziano innych opłat niż odsetki"
+oprocentowanie_z_obwieszczenia = "czy oprocentowanie ustalono z obwieszczenia"
+pozyczkodawca_spoza_raju = "czy pożyczkodawca nie jest z kraju stosującego szkodliwą konkurencję"
+stopa_zmienna = "czy stopa jest zmienna, gdy rok zaczyna się od 2027"
+
+[odmowy]
+"cit.tp_brak_kraju" = "nie wiadomo, czy pożyczkodawca jest z kraju stosującego szkodliwą konkurencję podatkową"
+"cit.tp_pozyczka_brak_stopy" = "od roku 2027 nie wiadomo, czy stopa jest zmienna"

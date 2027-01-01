@@ -1,0 +1,26 @@
+opis = "Na 31 grudnia 2027 r. sprzedaż z 2 stycznia 2028 r. leży poza sprawdzanymi latami: program odmawia wskazując datę czynności."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+czynnosci = [{ id = "C1", dzien = 2028-01-02, rodzaj = "SPRZEDAZ_KRAJOWA", wartosc_bez_podatku = "100.00" }]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[odmowa]
+kod = "vat.czynnosc_poza_latami"
+pole = "czynnosci.0.dzien"
+z = ["dane.czynnosci.0.dzien"]
+podstawy = [1]
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

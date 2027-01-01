@@ -1,0 +1,255 @@
+"""Złe długi w PIT: prawo do zmniejszenia podstawy przy jednej pozycji i kwota ulgi w roku (art. 26i ustawy o PIT)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, Strona
+from eliczydlo.moduly.pit.podstawy import (
+    PIT_26I_1,
+    PIT_26I_9,
+    PIT_26I_10_1,
+    PIT_26I_10_2,
+    PIT_26I_10_3,
+    PIT_26I_11,
+    PIT_26I_13,
+    PIT_26I_14,
+    PIT_26I_17,
+    PIT_26I_18,
+    PIT_26I_20_1,
+    PIT_26I_20_2,
+    PIT_26I_21,
+)
+from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_spolka
+from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Podstawa
+from eliczydlo.silnik.rachunek import Relacja, Rachunek
+from eliczydlo.silnik.slad import Kwota, Obliczenie
+from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
+
+# Przepisy o złych długach działają od 1 stycznia 2026 r., bo zaliczki za styczeń do marzec też ich potrzebują.
+OD = date(2026, 1, 1)
+
+KODY_ODMOW: tuple[str, ...] = (
+    "pit.zle_dlugi_ryczalt",
+    "pit.zly_dlug_brak_odpowiedzi",
+    "pit.zly_dlug_brak_daty",
+    "pit.zly_dlug_bledna_kwota",
+)
+
+
+def _brak_ryczalt() -> Brak:
+    # Przy ryczałcie złe długi rozlicza ustawa o ryczałcie, więc podatek od dochodu ich nie obejmuje.
+    return Brak(
+        gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)),
+        stan=Stan.NIE_DOTYCZY,
+        kod="pit.zle_dlugi_ryczalt",
+        komunikat="Przy ryczałcie złe długi rozlicza ustawa o ryczałcie.",
+        co_dalej="Rozlicz je w PIT-28.",
+        okno=Okno(OD, None),
+    )
+
+
+def zly_dlug_warunki(r: Rachunek, d: DaneWarunkow) -> Obliczenie:
+    _sprawdz_odpowiedzi(d)
+    _sprawdz_kwote(d)
+    _dzien_prawa(r, d)
+    powod = _powod_braku_prawa(d)
+    # Przy ustalonym przychodzie metody kasowej dwuletni warunek nie obowiązuje (art. 26i ust. 21).
+    if powod is None and d.przychod_kasowy_ustalony is None and not _dwa_lata(r, d):
+        powod = ("dwa_lata", PIT_26I_10_2)
+    if powod is None:
+        r.ustal("spelnione", "Prawo do zmniejszenia podstawy", True, "Warunki art. 26i są spełnione.", (PIT_26I_1,))
+        czesc = _czesc_dlugu(r, d)
+    else:
+        klucz_powodu, podstawa = powod
+        r.ustal("spelnione", "Prawo do zmniejszenia podstawy", False, "Brak prawa do zmniejszenia podstawy.", (podstawa,))
+        r.ustal("powod", "Powód braku prawa", klucz_powodu, "Jeden z warunków art. 26i nie jest spełniony.", (podstawa,))
+        czesc = r.zero("czesc_dlugu", "Część długu objęta ulgą", "brak prawa do ulgi", (podstawa,))
+    return r.wynik(czesc)
+
+
+def zly_dlug_pozycja(r: Rachunek, d: DanePozycjiDlugu) -> Obliczenie:
+    w = r.policz(ZLY_DLUG_WARUNKI, d.warunki)
+    dzien_prawa = _data_ustalenia(w, "dzien_prawa")
+    if not r.porownaj_dni(
+        "uplynelo_od_poczatku_roku",
+        "Dzień prawa nie wcześniej niż 1 stycznia roku",
+        dzien_prawa,
+        Relacja.NIE_MNIEJSZE,
+        date(r.dzien.year, 1, 1),
+        (PIT_26I_1,),
+    ):
+        # Prawo powstało w roku wcześniejszym, więc ulgę poprawia korekta tamtego zeznania.
+        return _brak_ulgi(r, "wczesniejszy_rok", PIT_26I_1)
+    # Przy ostatnim roku formy ust. 14 przenosi do tego roku prawa powstałe do dnia zeznania, a nie później.
+    granica = d.dzien_zeznania if d.ostatni_rok_formy else r.dzien
+    if not r.porownaj_dni(
+        "uplynelo_do_granicy",
+        "Dzień prawa nie później niż granica roku",
+        dzien_prawa,
+        Relacja.NIE_WIEKSZE,
+        granica,
+        (PIT_26I_14,),
+    ):
+        return _brak_ulgi(r, "pozniejszy_rok", PIT_26I_14)
+    kwota_ulgi = r.z_obliczenia("kwota_ulgi", "Kwota ulgi", w, "czesc_dlugu")
+    return r.wynik(kwota_ulgi)
+
+
+def _sprawdz_odpowiedzi(d: DaneWarunkow) -> None:
+    odpowiedzi = (
+        ("transakcja_handlowa", d.transakcja_handlowa),
+        ("powiazany", d.powiazany),
+        ("dluznik_w_postepowaniu", d.dluznik_w_postepowaniu),
+        ("opodatkowane_w_polsce", d.opodatkowane_w_polsce),
+    )
+    for pole, odpowiedz in odpowiedzi:
+        if odpowiedz is None:
+            # Brak odpowiedzi nie jest „nie”, bo od niej zależy, czy prawo w ogóle istnieje.
+            raise Odmowa(
+                kod="pit.zly_dlug_brak_odpowiedzi",
+                komunikat="Brakuje odpowiedzi, od której zależy rozliczenie długu.",
+                co_dalej="Uzupełnij wskazane pole przy tej fakturze.",
+                pole=pole,
+            )
+
+
+def _sprawdz_kwote(d: DaneWarunkow) -> None:
+    # Dzielenie przez brutto wymaga dodatniej faktury, a kwota spoza przedziału to błąd danych, nie zero.
+    if d.brutto <= 0 or not Decimal("0") <= d.nieuregulowane <= d.brutto:
+        raise Odmowa(
+            kod="pit.zly_dlug_bledna_kwota",
+            komunikat="Kwota nieuregulowana musi być od zera do wartości faktury.",
+            co_dalej="Popraw kwotę faktury albo zapłaty.",
+            pole="nieuregulowane",
+        )
+
+
+def _dzien_prawa(r: Rachunek, d: DaneWarunkow) -> None:
+    if d.strona is Strona.WIERZYCIEL and d.metoda_kasowa and d.przychod_kasowy_ustalony is not None:
+        # Przy metodzie kasowej prawo przypada w roku ustalenia przychodu, a nie po 90 dniach od terminu (art. 26i ust. 21).
+        r.ustal(
+            "dzien_prawa",
+            "Dzień prawa",
+            d.przychod_kasowy_ustalony,
+            "Dzień ustalenia przychodu przy metodzie kasowej.",
+            (PIT_26I_21,),
+        )
+    else:
+        ile = r.przepis("pit.zly_dlug_dni")
+        # Pierwszy dzień biegu to dzień po terminie, więc dzień 90. wypada w termin plus 90 dni (art. 26i ust. 11).
+        r.przesun("dzien_prawa", "Dzień prawa", d.termin_zaplaty, ile, (PIT_26I_1, PIT_26I_11))
+
+
+def _powod_braku_prawa(d: DaneWarunkow) -> tuple[str, Podstawa] | None:
+    # Kolejność jak w przepisie. Każdy powód sam wyklucza prawo, więc pierwszy trafiony wystarcza.
+    if d.powiazany:
+        return ("powiazany", PIT_26I_18)
+    if d.transakcja_handlowa is False:
+        return ("nie_handlowa", PIT_26I_9)
+    if d.dluznik_w_postepowaniu:
+        return ("dluznik_w_postepowaniu", PIT_26I_10_1)
+    if d.opodatkowane_w_polsce is False:
+        return ("poza_polska", PIT_26I_10_3)
+    if d.strona is Strona.WIERZYCIEL:
+        if d.w_kosztach_inaczej:
+            return ("w_kosztach_inaczej", PIT_26I_13)
+        if d.metoda_kasowa and d.przychod_kasowy_ustalony is None:
+            return ("metoda_kasowa", PIT_26I_20_1)
+    elif d.metoda_kasowa:
+        # Dłużnik na metodzie kasowej rozlicza koszt, a nie przychód, więc prawa nie ma nigdy (art. 26i ust. 20 pkt 2).
+        return ("metoda_kasowa", PIT_26I_20_2)
+    return None
+
+
+def _dwa_lata(r: Rachunek, d: DaneWarunkow) -> bool:
+    daty = tuple(dzien for dzien in (d.data_faktury, d.data_umowy) if dzien is not None)
+    if not daty:
+        raise Odmowa(
+            kod="pit.zly_dlug_brak_daty",
+            komunikat="Brak daty faktury i umowy.",
+            co_dalej="Podaj co najmniej jedną z nich.",
+            pole="data_faktury",
+        )
+    # Liczy się późniejsza czynność, bo od jej końca roku biegną dwa lata (art. 26i ust. 10 pkt 2).
+    koniec_roku = r.koniec_roku("koniec_roku_pozniejszej", "Koniec roku późniejszej czynności", max(daty), (PIT_26I_10_2,))
+    lata = r.przepis("pit.zly_dlug_lata_od_faktury")
+    koniec = r.przesun("koniec_dwoch_lat", "Koniec dwóch lat", koniec_roku, lata, (PIT_26I_10_2,))
+    return r.porownaj_dni(
+        "dwa_lata",
+        "Dzień badania nie później niż koniec dwóch lat",
+        d.dzien_badania,
+        Relacja.NIE_WIEKSZE,
+        koniec,
+        (PIT_26I_10_2,),
+    )
+
+
+def _czesc_dlugu(r: Rachunek, d: DaneWarunkow) -> Kwota:
+    wartosc = r.dana("wartosc_w_ksiedze", "Wartość w księdze", d.wartosc_w_ksiedze, Jednostka.ZL)
+    brutto = r.dana("brutto", "Wartość faktury brutto", d.brutto, Jednostka.ZL)
+    nieuregulowane = r.dana("nieuregulowane", "Kwota nieuregulowana", d.nieuregulowane, Jednostka.ZL)
+    licznik = r.dana("udzial_licznik", "Udział, licznik", Decimal(d.udzial_licznik), Jednostka.SZTUKI)
+    mianownik = r.dana("udzial_mianownik", "Udział, mianownik", Decimal(d.udzial_mianownik), Jednostka.SZTUKI)
+    # Udział wchodzi w iloczyny przed dzieleniem, a dzieli się raz, więc zaokrąglenie do groszy nie zależy od kolejności.
+    wartosc_udzialu = r.iloczyn(
+        "wartosc_razy_licznik", "Wartość razy udział, licznik", wartosc, licznik, przepisy=(PIT_26I_17,)
+    )
+    brutto_udzialu = r.iloczyn(
+        "brutto_razy_mianownik", "Brutto razy udział, mianownik", brutto, mianownik, przepisy=(PIT_26I_17,)
+    )
+    surowa = r.proporcja(
+        "czesc_przed_zaokragleniem",
+        "Część długu przed zaokrągleniem",
+        wartosc_udzialu,
+        nieuregulowane,
+        brutto_udzialu,
+        (PIT_26I_1, PIT_26I_17),
+    )
+    return r.zaokraglij(
+        "czesc_dlugu", "Część długu objęta ulgą", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (PIT_26I_1, PIT_26I_17)
+    )
+
+
+def _brak_ulgi(r: Rachunek, powod: str, podstawa: Podstawa) -> Obliczenie:
+    r.ustal("powod", "Powód braku ulgi w tym roku", powod, "Prawo do ulgi przypada na inny rok.", (podstawa,))
+    return r.wynik(r.zero("kwota_ulgi", "Kwota ulgi", "prawo do ulgi przypada na inny rok", (podstawa,)))
+
+
+def _data_ustalenia(o: Obliczenie, klucz: str) -> date:
+    wartosc = o.ustalenie(klucz).wartosc
+    if not isinstance(wartosc, date):
+        raise ValueError(f"Ustalenie {klucz} nie ma daty.")
+    return wartosc
+
+
+ZLY_DLUG_WARUNKI = Wybor[DaneWarunkow](
+    klucz="pit.zly_dlug_warunki",
+    od=OD,
+    wiersze=(
+        Wiersz(Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)), zly_dlug_warunki, Okno(OD, None)),
+        _brak_ryczalt(),
+        brak_spolka(OD),
+        brak_nie_osoba(OD),
+    ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+ZLY_DLUG_POZYCJA = Wybor[DanePozycjiDlugu](
+    klucz="pit.zly_dlug_pozycja",
+    od=OD,
+    wiersze=(
+        Wiersz(Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)), zly_dlug_pozycja, Okno(OD, None)),
+        _brak_ryczalt(),
+        brak_spolka(OD),
+        brak_nie_osoba(OD),
+    ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+WYBORY: tuple[Wybor[DaneWarunkow] | Wybor[DanePozycjiDlugu], ...] = (ZLY_DLUG_WARUNKI, ZLY_DLUG_POZYCJA)

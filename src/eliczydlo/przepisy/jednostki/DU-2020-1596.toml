@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2020-09-16
+eli_tekstu = "DU/2020/1596"
+stan_prawny = 2020-09-16
+sha256 = "0b477550a704e88c121dfd6fe68d324a9620f9d51d698a3bdb62c981ef51459d"
+tresc = "§ 1. Od dnia 1 stycznia 2021 r. ustala się minimalne wynagrodzenie za pracę w wysokości 2800 zł."

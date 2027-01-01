@@ -1,0 +1,15 @@
+pytanie = "Ile odsetek według stałej stopy rocznej należy się za podany okres opóźnienia? Stan liczy się na koniec okresu z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+kwota = "należność, od której liczą się odsetki, w złotych"
+stopa = "stopa roczna jako ułamek, 0.10 to 10 %"
+okres = "dni opóźnienia, oba końce włącznie"
+
+[kwoty]
+odsetki = "odsetki stałe do zapłaty, zaokrąglone do grosza od połowy"
+
+[ustalenia]
+"uwaga.stopa" = "uwaga o tym, czy stopa mieści się w odsetkach maksymalnych"
+
+[odmowy]

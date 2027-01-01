@@ -1,0 +1,41 @@
+opis = "Rok od 1.01.2027 i stopa nieznana: odmowa, bo bez odpowiedzi nie wiadomo, czy stopa jest zmienna."
+na_dzien = 2027-12-31
+brak = ["stopa_zmienna_co_3_miesiace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+poczatek_roku = 2027-01-01
+dzien_umowy = 2026-06-01
+dzien_splaty = 2031-06-01
+oprocentowanie_z_obwieszczenia = true
+inne_oplaty = false
+najwyzszy_poziom_w_roku = "20000000"
+pozyczkodawca_z_raju = false
+
+[[fakt]]
+id = "stopa_od_2027"
+klucz = "cit.tp_pozyczka_stopa_zmienna"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2 pkt 1"
+cytat = "1) art. 11g ust. 1 pkt 1 ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się do transakcji kontrolowanych dokonywanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r.;"
+
+[odmowa]
+kod = "cit.tp_pozyczka_brak_stopy"
+pole = "stopa_zmienna_co_3_miesiace"
+z = ["dane.stopa_zmienna_co_3_miesiace"]
+podstawy = [1]
+
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

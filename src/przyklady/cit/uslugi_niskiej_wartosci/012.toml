@@ -1,0 +1,42 @@
+opis = "Łączna wartość usług wynosi 0: odmowa, bo nie ma czego szacować."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+nabycie = true
+narzut = "0.05"
+metoda_dopuszczalna = true
+uslugodawca_z_raju = false
+kalkulacja = true
+z_zalacznika_6 = true
+wspomagajace = true
+glowna_dzialalnosc_grupy = false
+wartosc_dla_obcych = "0"
+wartosc_lacznie = "0"
+odsprzedaz = false
+
+[[pominiete]]
+pole = "rok"
+powod = "progi czyta się na 31.12 roku podatkowego, czyli na na_dzien; rok nie wchodzi do rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 2 pkt 3"
+cytat = "wartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2 % wartości tych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;"
+
+[odmowa]
+kod = "cit.tp_uslugi_brak_wartosci"
+pole = "wartosc_lacznie"
+z = ["dane.wartosc_lacznie"]
+podstawy = [1]
+
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

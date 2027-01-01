@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 8"
+
+[[jednostka.wersja]]
+od = 2026-04-15
+eli_tekstu = "DU/2026/518"
+stan_prawny = 2026-04-15
+sha256 = "100d777af7edd1e9462610f11e0eddd5c8765e4ebe2415a922d803ae5bedc943"
+tresc = "§ 8. Rozporządzenie wchodzi w życie po upływie 14 dni od dnia ogłoszenia, z wyjątkiem § 1 ust. 1 pkt 12 i 16 oraz ust. 3 i § 3 ust. 2, które wchodzą w życie z dniem 1 maja 2026 r.\n\nMinister Rodziny, Pracy i Polityki Społecznej: wz. S. Gajewski\nDziennik Ustaw –4– Poz. 518"

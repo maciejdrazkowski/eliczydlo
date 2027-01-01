@@ -1,0 +1,12 @@
+pytanie = "Ile odsetek ustawowych za opóźnienie należy się od należności niezapłaconej w podanych dniach, gdy stopa zmienia się w czasie? Stan liczy się na koniec okresu z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+odcinki = "odcinki długu: okres dni opóźnienia, oba końce włącznie, i kwota należności niezapłaconej w tym okresie"
+
+[kwoty]
+odsetki = "odsetki ustawowe do zapłaty, zaokrąglone do grosza od połowy"
+
+[ustalenia]
+
+[odmowy]

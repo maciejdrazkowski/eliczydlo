@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-11-18
+eli_tekstu = "MP/2025/1156"
+stan_prawny = 2025-11-18
+sha256 = "fa39f6dd4476e29753fc528ffa64750bf753ff53bb1079ff6a0043408ae1ecb8"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 18 listopada 2025 r.\n\nPoz. 1156\n\nOBWIESZCZENIE\n\nM INI S TR A R O D ZI N Y, PR A CY I PO L I TYK I SPO Ł E C ZN E J 1)\n\nz dnia 10 listopada 2025 r.\nw sprawie wysokości kwoty wpłat na indywidualne konto zabezpieczenia emerytalnego w roku 2026 Na podstawie art. 13a ust. 8 ustawy z dnia 20 kwietnia 2004 r. o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego (Dz. U. z 2024 r. poz. 707 oraz z 2025 r. poz. 1216) ogłasza się, że:\n1) wysokość kwoty wpłat na indywidualne konto zabezpieczenia emerytalnego, o której mowa w art. 13a ust. 1 wymienionej ustawy, w roku 2026 wynosi 11 304 zł;\n2) wysokość kwoty wpłat na indywidualne konto zabezpieczenia emerytalnego, o której mowa w art. 13a ust. 1a wymienionej ustawy, w roku 2026 wynosi 16 956 zł.\n\nMinister Rodziny, Pracy i Polityki Społecznej: A. Dziemianowicz-Bąk"
+
+[[jednostka]]
 jednostka = "pkt 2"
 
 [[jednostka.wersja]]

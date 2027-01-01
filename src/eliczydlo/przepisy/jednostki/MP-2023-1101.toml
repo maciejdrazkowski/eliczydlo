@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-10-12
+eli_tekstu = "MP/2023/1101"
+stan_prawny = 2023-10-12
+sha256 = "bc320cf0b1109816e7e55ae01444f5143616efabb9535be39aa3b2cc4fff5bc8"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 12 października 2023 r.\nPoz. 1101\n\nO B W IE S Z CZ E N I E\nM IN I S TR A F IN AN SÓ W 1)\nz dnia 10 października 2023 r.\nw sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości\npodatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych\nNa podstawie art. 56d ustawy z dnia 29 sierpnia 1997 r. – Ordynacja podatkowa (Dz. U. z 2022 r. poz. 2651, z późn. zm.2))\nogłasza się, że:\n1)\n\nstawka odsetek za zwłokę od zaległości podatkowych wynosi 14,50% kwoty zaległości w stosunku rocznym;\n\n2)\n\nobniżona stawka odsetek za zwłokę od zaległości podatkowych wynosi 7,25% kwoty zaległości w stosunku rocznym;\n\n3)\n\npodwyższona stawka odsetek za zwłokę od zaległości podatkowych wynosi 21,75% kwoty zaległości w stosunku rocznym.\nMinister Finansów: wz. P. Patkowski\n\n1)\n\n2)\n\nMinister Finansów kieruje działem administracji rządowej – finanse publiczne, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa\nRady Ministrów z dnia 29 kwietnia 2022 r. w sprawie szczegółowego zakresu działania Ministra Finansów (Dz. U. poz. 939).\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2022 r. poz. 2707 oraz z 2023 r. poz. 180, 326, 511,\n556, 614, 1059, 1193, 1234, 1450, 1598, 1705, 1723 i 1785."

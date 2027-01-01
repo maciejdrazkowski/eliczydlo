@@ -34,6 +34,18 @@ plik = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt"
 uwzglednione = ["DU/2026/1270", "DU/2026/1446", "DU/2026/1509"]
 
 [[akt]]
+eli = "DU/2023/1598"
+tytul = "Ustawa z dnia 16 czerwca 2023 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw."
+skrot = "ustawa nowelizująca KSeF"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2023/1598"
+rodzaj = "U"
+stan_prawny = 2023-06-16
+plik = "akty/DU-2023-1598/DU-2023-1598-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
 eli = "DU/2025/1740"
 tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 7 grudnia 2025 r. w sprawie przypadków, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych."
 skrot = "rozporządzenie o wyłączeniach z KSeF"
@@ -93,6 +105,13 @@ stan_prawny = 2026-10-04
 plik = "akty/DU-1998-887/DU-2026-1474-T/tekst.txt"
 uwzglednione = ["DU/2026/507"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2024/497"
+rodzaj = "U"
+stan_prawny = 2024-04-03
+plik = "akty/DU-1998-887/DU-2024-497-U/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/2018/646"
 tytul = "Ustawa z dnia 6 marca 2018 r. - Prawo przedsiębiorców"
@@ -103,6 +122,13 @@ eli_tekstu = "DU/2026/1484"
 rodzaj = "T"
 stan_prawny = 2026-10-28
 plik = "akty/DU-2018-646/DU-2026-1484-T/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
+eli_tekstu = "DU/2024/236"
+rodzaj = "U"
+stan_prawny = 2024-02-21
+plik = "akty/DU-2018-646/DU-2024-236-U/tekst.txt"
 uwzglednione = []
 
 [[akt]]
@@ -134,6 +160,13 @@ eli_tekstu = "DU/2025/111"
 rodzaj = "U"
 stan_prawny = 2024-12-17
 plik = "akty/DU-1997-926/DU-2025-111-U/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
+eli_tekstu = "DU/2023/2383"
+rodzaj = "U"
+stan_prawny = 2023-11-06
+plik = "akty/DU-1997-926/DU-2023-2383-U/tekst.txt"
 uwzglednione = []
 
 [[akt]]
@@ -362,6 +395,13 @@ rodzaj = "U"
 stan_prawny = 2025-11-06
 plik = "akty/DU-2002-1673/DU-2025-1644-U/tekst.txt"
 uwzglednione = ["DU/2026/26"]
+
+[[akt.tekst]]
+eli_tekstu = "DU/2022/2189"
+rodzaj = "U"
+stan_prawny = 2022-10-26
+plik = "akty/DU-2002-1673/DU-2022-2189-U/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/2002/1679"
@@ -1437,4 +1477,365 @@ rodzaj = "U"
 stan_prawny = 2021-04-15
 plik = "akty/DU-2005-1373/DU-2021-703-U/tekst.txt"
 sha256_txt = "a4063f4a38344a683bbad25cc42596a7d3d295def0ba259f92697ba2f35bf79a"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2016/2255"
+tytul = "Ustawa z dnia 16 grudnia 2016 r. o zmianie niektórych ustaw w celu poprawy otoczenia prawnego przedsiębiorców"
+skrot = "ustawa nowelizująca: otoczenie prawne przedsiębiorców 2016"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2016/2255"
+rodzaj = "T"
+stan_prawny = 2016-12-30
+plik = "akty/DU-2016-2255/DU-2016-2255-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2017/2201"
+tytul = "Ustawa z dnia 9 listopada 2017 r. o zmianie niektórych ustaw w celu poprawy otoczenia prawnego działalności innowacyjnej"
+skrot = "ustawa nowelizująca: otoczenie prawne przedsiębiorców 2017"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2017/2201"
+rodzaj = "T"
+stan_prawny = 2017-11-29
+plik = "akty/DU-2017-2201/DU-2017-2201-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2019/1649"
+tytul = "Ustawa z dnia 19 lipca 2019 r. o zmianie niektórych ustaw w celu ograniczenia zatorów płatniczych"
+skrot = "ustawa nowelizująca: zatory płatnicze"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2019/1649"
+rodzaj = "T"
+stan_prawny = 2019-08-30
+plik = "akty/DU-2019-1649/DU-2019-1649-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2023/1101"
+tytul = "Obwieszczenie Ministra Finansów z dnia 10 października 2023 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+skrot = "obwieszczenie MF: stawka odsetek za zwłokę 2023"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2023/1101"
+rodzaj = "T"
+stan_prawny = 2023-10-12
+plik = "akty/MP-2023-1101/MP-2023-1101-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2023/1123"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 16 października 2023 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2023"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2023/1123"
+rodzaj = "T"
+stan_prawny = 2023-10-18
+plik = "akty/MP-2023-1123/MP-2023-1123-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/540"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 30 maja 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/540"
+rodzaj = "T"
+stan_prawny = 2025-06-04
+plik = "akty/MP-2025-540/MP-2025-540-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/685"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 22 lipca 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/685"
+rodzaj = "T"
+stan_prawny = 2025-07-23
+plik = "akty/MP-2025-685/MP-2025-685-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1015"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 24 września 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1015"
+rodzaj = "T"
+stan_prawny = 2025-09-26
+plik = "akty/MP-2025-1015/MP-2025-1015-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1136"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 30 października 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1136"
+rodzaj = "T"
+stan_prawny = 2025-11-03
+plik = "akty/MP-2025-1136/MP-2025-1136-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1192"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 18 listopada 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1192"
+rodzaj = "T"
+stan_prawny = 2025-11-21
+plik = "akty/MP-2025-1192/MP-2025-1192-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1308"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 23 grudnia 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1308"
+rodzaj = "T"
+stan_prawny = 2025-12-30
+plik = "akty/MP-2025-1308/MP-2025-1308-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/367"
+tytul = "Obwieszczenie Ministra Sprawiedliwości z dnia 8 kwietnia 2026 r. w sprawie wysokości odsetek ustawowych za opóźnienie"
+skrot = "obwieszczenie MS: odsetki za opóźnienie 2026"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2026/367"
+rodzaj = "T"
+stan_prawny = 2026-04-10
+plik = "akty/MP-2026-367/MP-2026-367-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1964/93"
+tytul = "Ustawa z dnia 23 kwietnia 1964 r. - Kodeks cywilny."
+skrot = "Kodeks cywilny"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/795"
+rodzaj = "T"
+stan_prawny = 2026-05-19
+plik = "akty/DU-1964-93/DU-2026-795-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1966/151"
+tytul = "Ustawa z dnia 17 czerwca 1966 r. o postępowaniu egzekucyjnym w administracji."
+skrot = "ustawa o postępowaniu egzekucyjnym w administracji"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1311"
+rodzaj = "T"
+stan_prawny = 2026-08-31
+plik = "akty/DU-1966-151/DU-2026-1311-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2015/2009"
+tytul = "Rozporządzenie Rady Ministrów z dnia 30 listopada 2015 r. w sprawie sposobu i metodologii prowadzenia i aktualizacji krajowego rejestru urzędowego podmiotów gospodarki narodowej, wzorów wniosków, ankiet i zaświadczeń"
+skrot = "rozporządzenie o krajowym rejestrze urzędowym podmiotów"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2015/2009"
+rodzaj = "T"
+stan_prawny = 2015-12-01
+plik = "akty/DU-2015-2009/DU-2015-2009-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2016/1933"
+tytul = "Ustawa z dnia 4 listopada 2016 r. o zmianie niektórych ustaw określających warunki prowadzenia działalności innowacyjnej"
+skrot = "ustawa o działalności innowacyjnej (nowelizacja 2016)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2016/1933"
+rodzaj = "T"
+stan_prawny = 2016-11-30
+plik = "akty/DU-2016-1933/DU-2016-1933-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2020/1596"
+tytul = "Rozporządzenie Rady Ministrów z dnia 15 września 2020 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2021 r."
+skrot = "rozporządzenie o minimalnym wynagrodzeniu (2021)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2020/1596"
+rodzaj = "T"
+stan_prawny = 2020-09-16
+plik = "akty/DU-2020-1596/DU-2020-1596-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2021/1690"
+tytul = "Rozporządzenie Rady Ministrów z dnia 14 września 2021 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2022 r."
+skrot = "rozporządzenie o minimalnym wynagrodzeniu (2022)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/1690"
+rodzaj = "T"
+stan_prawny = 2021-09-15
+plik = "akty/DU-2021-1690/DU-2021-1690-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2021/2414"
+tytul = "Rozporządzenie Ministra Finansów z dnia 17 grudnia 2021 r. w sprawie prowadzenia ewidencji przychodów i wykazu środków trwałych oraz wartości niematerialnych i prawnych"
+skrot = "rozporządzenie o ewidencji przychodów"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/2414"
+rodzaj = "T"
+stan_prawny = 2021-12-27
+plik = "akty/DU-2021-2414/DU-2021-2414-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2022/1952"
+tytul = "Rozporządzenie Rady Ministrów z dnia 13 września 2022 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2023 r."
+skrot = "rozporządzenie o minimalnym wynagrodzeniu (2023)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2022/1952"
+rodzaj = "T"
+stan_prawny = 2022-09-15
+plik = "akty/DU-2022-1952/DU-2022-1952-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2023/1893"
+tytul = "Rozporządzenie Rady Ministrów z dnia 14 września 2023 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2024 r."
+skrot = "rozporządzenie o minimalnym wynagrodzeniu (2024)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2023/1893"
+rodzaj = "T"
+stan_prawny = 2023-09-15
+plik = "akty/DU-2023-1893/DU-2023-1893-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2018/1162"
+tytul = "Ustawa z dnia 10 maja 2018 r. o wspieraniu nowych inwestycji"
+skrot = "ustawa o wspieraniu nowych inwestycji"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/469"
+rodzaj = "T"
+stan_prawny = 2025-03-19
+plik = "akty/DU-2018-1162/DU-2025-469-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1542"
+tytul = "Ustawa z dnia 22 października 2026 r. o zmianie ustawy o wspieraniu nowych inwestycji oraz niektórych innych ustaw"
+skrot = "ustawa nowelizująca o wspieraniu nowych inwestycji"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1542"
+rodzaj = "T"
+stan_prawny = 2026-11-23
+plik = "akty/DU-2026-1542/DU-2026-1542-T-2026-12-14/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/769"
+tytul = "Ustawa z dnia 21 maja 2025 r. o zmianie niektórych ustaw w celu deregulacji prawa gospodarczego i administracyjnego oraz doskonalenia zasad opracowywania prawa gospodarczego"
+skrot = "ustawa deregulacyjna (2025)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/769"
+rodzaj = "T"
+stan_prawny = 2025-06-12
+plik = "akty/DU-2025-769/DU-2025-769-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/469"
+tytul = "Obwieszczenie Marszałka Sejmu Rzeczypospolitej Polskiej z dnia 24 marca 2025 r. w sprawie ogłoszenia jednolitego tekstu ustawy o wspieraniu nowych inwestycji"
+skrot = "ustawa o wspieraniu nowych inwestycji (tekst jednolity 2025)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/469"
+rodzaj = "T"
+stan_prawny = 2025-03-19
+plik = "akty/DU-2018-1162/DU-2025-469-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2022/1265"
+tytul = "Ustawa z dnia 9 czerwca 2022 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz niektórych innych ustaw"
+skrot = "ustawa o zmianie PIT (2022)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2022/1265"
+rodzaj = "T"
+stan_prawny = 2022-06-15
+plik = "akty/DU-2022-1265/DU-2022-1265-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2003/1956"
+tytul = "Ustawa z dnia 12 listopada 2003 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz niektórych innych ustaw"
+skrot = "ustawa o zmianie PIT (2003)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2003/1956"
+rodzaj = "T"
+stan_prawny = 2003-11-28
+plik = "akty/DU-2003-1956/DU-2003-1956-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/518"
+tytul = "Rozporządzenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 9 kwietnia 2026 r. w sprawie określenia wzorów zgłoszeń do ubezpieczeń społecznych i ubezpieczenia zdrowotnego, imiennych raportów miesięcznych i imiennych raportów miesięcznych korygujących, zgłoszeń płatnika składek, deklaracji rozliczeniowych i deklaracji rozliczeniowych korygujących, zgłoszeń danych o pracy w szczególnych warunkach lub o szczególnym charakterze, raportów informacyjnych, oświadczeń o zamiarze przekazania raportów informacyjnych, informacji o zawartych umowach o dzieło oraz innych dokumentów"
+skrot = "rozporządzenie o wzorach zgłoszeń ZUS (2026)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/518"
+rodzaj = "T"
+stan_prawny = 2026-04-15
+plik = "akty/DU-2026-518/DU-2026-518-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2020/2366"
+tytul = "Rozporządzenie Ministra Rodziny i Polityki Społecznej z dnia 20 grudnia 2020 r. w sprawie określenia wzorów zgłoszeń do ubezpieczeń społecznych i ubezpieczenia zdrowotnego, imiennych raportów miesięcznych i imiennych raportów miesięcznych korygujących, zgłoszeń płatnika składek, deklaracji rozliczeniowych i deklaracji rozliczeniowych korygujących, zgłoszeń danych o pracy w szczególnych warunkach lub o szczególnym charakterze, raportów informacyjnych, oświadczeń o zamiarze przekazania raportów informacyjnych, informacji o zawartych umowach o dzieło oraz innych dokumentów"
+skrot = "rozporządzenie o wzorach zgłoszeń ZUS (tekst jednolity 2025)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1036"
+rodzaj = "T"
+stan_prawny = 2025-07-30
+plik = "akty/DU-2020-2366/DU-2025-1036-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2021/2076"
+tytul = "Ustawa z dnia 29 października 2021 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw"
+skrot = "ustawa nowelizująca VAT (2021)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/2076"
+rodzaj = "T"
+stan_prawny = 2021-11-18
+plik = "akty/DU-2021-2076/DU-2021-2076-T/tekst.txt"
 uwzglednione = []

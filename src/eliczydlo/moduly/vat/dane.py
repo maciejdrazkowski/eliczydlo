@@ -51,3 +51,166 @@ class DaneWartosci:
     wartosc: Decimal
     powiazany_zaniza: bool
     wartosc_rynkowa: Decimal | None
+
+
+class Wylaczenie(Enum):
+    # Nazwy są kodami tabeli `vat.wylaczenia_zwolnienia`, bo reguła szuka wiersza po nazwie kodu.
+    ZAL_12 = auto()
+    AKCYZA = auto()
+    BUDYNKI = auto()
+    TERENY_BUDOWLANE = auto()
+    NOWE_SRODKI_TRANSPORTU = auto()
+    ODLEGLOSC_20_42 = auto()
+    ODLEGLOSC_26 = auto()
+    ODLEGLOSC_27 = auto()
+    ODLEGLOSC_28 = auto()
+    CZESCI_45 = auto()
+    PRAWNICZE = auto()
+    DORADZTWO = auto()
+    JUBILERSKIE = auto()
+    SCIAGANIE_DLUGOW = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class CzynnoscWylaczona:
+    id: str
+    dzien: date
+    do: date
+    kod: Wylaczenie
+
+
+@dataclass(frozen=True, slots=True)
+class DaneWylaczen:
+    # `None` znaczy, że na ten rok nie ma żadnej odpowiedzi o wyłączeniach.
+    sprawdzono: bool | None
+    czynnosci: tuple[CzynnoscWylaczona, ...]
+
+
+class Przyczyna(Enum):
+    LIMIT = auto()
+    REZYGNACJA = auto()
+    WYLACZENIE = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DanePowrotu:
+    dzien_utraty: date
+    przyczyna: Przyczyna
+    # Suma sprzedaży roku utraty jest potrzebna tylko dla utraty w 2025 r.
+    sprzedaz_roku_utraty: Decimal | None
+    # `None` znaczy, że firma działała przed rokiem utraty.
+    pierwsza_czynnosc: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszWylaczenie:
+    kod: Wylaczenie | None
+    od: date
+    do: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszPrzyczyne:
+    dzien: date
+    przyczyna: Przyczyna
+
+
+@dataclass(frozen=True, slots=True)
+class Zapisane:
+    id: int
+
+
+class RodzajSprzedazy(Enum):
+    OGOLNA = auto()
+    BUDOWLANA_DLA_PODATNIKA = auto()
+    INNY_MOMENT = auto()
+
+
+class PodstawaZwolnienia(Enum):
+    ART_113 = auto()
+    ART_43 = auto()
+    ROZPORZADZENIE = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneMomentu:
+    rodzaj: RodzajSprzedazy
+    wykonanie: date | None
+    faktura: date | None
+    zaliczka: Decimal | None
+    dzien_zaliczki: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneAdnotacji:
+    metoda_kasowa: bool
+    zwolnienie: PodstawaZwolnienia | None
+    przepis: str | None
+    nabywca_z_numerem_ex: bool
+    numer_ex: str | None
+
+
+class RodzajZakupu(Enum):
+    SRODEK_RUCHOMY = auto()
+    NIERUCHOMOSC = auto()
+    POZOSTALE_UZYWANE = auto()
+    TOWAR_LUB_MATERIAL = auto()
+
+
+class Kierunek(Enum):
+    NABYCIE_PRAWA = auto()
+    UTRATA_PRAWA = auto()
+
+
+class KierunekZmianyVat(Enum):
+    ZMNIEJSZENIE = auto()
+    ZWIEKSZENIE = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneOdliczenia:
+    obowiazek_u_sprzedawcy: date
+    otrzymanie: date
+    zaplata_kasowa: date | None
+    zwiazek_z_opodatkowana: bool
+    odliczenie_dozwolone: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneKorekty:
+    rodzaj: RodzajZakupu
+    kierunek: Kierunek
+    podatek: Decimal
+    odliczono_przy_zakupie: bool | None
+    wartosc_poczatkowa: Decimal | None
+    rok_oddania: Decimal | None
+    rok_pierwszej_korekty: Decimal
+    proporcja_roku_zmiany: Decimal | None
+    koniec_okresu_oddania: date | None
+    niewykorzystany: bool | None
+    jednorazowo: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FakturaPoUtracie:
+    id: str
+    kolejnosc: Decimal
+    zwolniona: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DaneFaktur:
+    kolejnosc_utraty: Decimal
+    faktury: tuple[FakturaPoUtracie, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DaneKorektyZakupu:
+    kierunek: KierunekZmianyVat
+    wystawiono: date
+    otrzymano: date
+    warunki_uzgodniono: date | None
+    warunki_spelniono: date | None
+    dzien_przyczyny: date | None
+    prawo_do_odliczenia: bool | None
+    odliczono_oryginal: bool | None

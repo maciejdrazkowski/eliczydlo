@@ -9,6 +9,15 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
+od = 2024-02-22
+do = 2026-10-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18a ust. 1" }]
+
+[[fakt.wersja]]
 od = 2026-10-04
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
@@ -24,6 +33,15 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
+od = 2024-02-22
+do = 2026-10-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "24"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18a ust. 1" }]
+
+[[fakt.wersja]]
 od = 2026-10-04
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
@@ -37,6 +55,15 @@ nazwa = "Okres ulgi na start bez obowiązkowych ubezpieczeń społecznych"
 jednostka = "MIESIACE"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-22
+do = 2026-10-27
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/236"
+wartosc = "6"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 18 ust. 1" }]
 
 [[fakt.wersja]]
 od = 2026-10-28
@@ -451,6 +478,268 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wartosc = "26"
 podstawy = [{ eli = "DU/1998/887", jednostka = "art. 6 ust. 4" }]
+
+# Przepisy bez odnawiania: znane od stanu tekstu z 22.02.2024. Wersja ma koniec tylko wtedy, gdy przepis przestał obowiązywać.
+[[fakt]]
+klucz = "zus.ulga_na_start_przerwa"
+nazwa = "Przerwa, po której można ponownie skorzystać z ulgi na start"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 1 ustawy z 2018 r. Prawo przedsiębiorców (60 miesięcy od zawieszenia lub zakończenia)"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/236"
+wartosc = "60"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 18 ust. 1" }]
+
+[[fakt]]
+klucz = "zus.preferencyjna_przerwa"
+nazwa = "Przerwa, po której składki preferencyjne wracają w ciągu 60 miesięcy kalendarzowych"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18a ust. 2 pkt 1 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "60"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18a ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "zus.wypadkowa_stopa_min"
+nazwa = "Najniższa stopa składki wypadkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (od 0,40 %)"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.0040"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "zus.wypadkowa_stopa_max"
+nazwa = "Najwyższa stopa składki wypadkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (do 8,12 %)"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.0812"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "zus.pelna_podstawa_udzial"
+nazwa = "Udział minimalnego wynagrodzenia w pełnej podstawie chorobowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 8 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.60"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18 ust. 8" }]
+
+# Mały ZUS Plus z ustawy o systemie ubezpieczeń społecznych, art. 18c. Limit przychodu i udziały nie mają dołączonego końca.
+[[fakt]]
+klucz = "zus.mzp_limit_przychodu"
+nazwa = "Limit przychodu uprawniający do Małego ZUS Plus"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "120000"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 1" }]
+
+[[fakt]]
+klucz = "zus.mzp_gorna_udzial"
+nazwa = "Górna granica podstawy Małego ZUS Plus jako udział prognozowanego wynagrodzenia"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 2 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.60"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 2" }]
+
+[[fakt]]
+klucz = "zus.mzp_dolna_udzial"
+nazwa = "Dolna granica podstawy Małego ZUS Plus jako udział płacy minimalnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 2 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 2" }]
+
+[[fakt]]
+klucz = "zus.mzp_wspolczynnik"
+nazwa = "Współczynnik podstawy Małego ZUS Plus"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 3 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 3" }]
+
+[[fakt]]
+klucz = "zus.mzp_wspolczynnik_ryczaltu"
+nazwa = "Współczynnik podstawy Małego ZUS Plus przy ryczałcie"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 12 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 12" }]
+
+[[fakt]]
+klucz = "zus.mzp_dni_wzoru"
+nazwa = "Liczba dni, przez które liczy się część miesiąca w podstawie Małego ZUS Plus"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 4 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "30"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 4" }]
+
+[[fakt]]
+klucz = "zus.mzp_minimum_dni"
+nazwa = "Najmniej dni działalności w miesiącu, by liczyć go do Małego ZUS Plus"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 11 pkt 3 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "60"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 11 pkt 3" }]
+
+# Od 1.01.2026 okres liczy ust. 11a. Wcześniejsza wersja ust. 11 pkt 6 jest w osobnych kluczach „do 2025”.
+[[fakt]]
+klucz = "zus.mzp_limit_miesiecy"
+nazwa = "Liczba miesięcy, w których przychody mieszczą się w limicie Małego ZUS Plus"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 11a ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/769", jednostka = "art. 48 pkt 1" }
+wartosc = "36"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 11a" }, { eli = "DU/2025/769", jednostka = "art. 48 pkt 1" }]
+
+[[fakt]]
+klucz = "zus.mzp_okres_miesiecy"
+nazwa = "Liczba miesięcy działalności, w których przysługuje Mały ZUS Plus"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 11a ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/769", jednostka = "art. 48 pkt 1" }
+wartosc = "60"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 11a" }, { eli = "DU/2025/769", jednostka = "art. 48 pkt 1" }]
+
+# Do 31.12.2025 ten sam okres dawał ust. 11 pkt 6, który uchylono. Dla roku 2025 czytamy klucze z dopiskiem „do_2025”, a od 2026 roku obowiązuje ust. 11a.
+[[fakt]]
+klucz = "zus.mzp_limit_miesiecy_do_2025"
+nazwa = "Liczba miesięcy przychodów w limicie Małego ZUS Plus do 31.12.2025"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 11 pkt 6 ustawy o systemie ubezpieczeń społecznych w brzmieniu z DU/2024/497"
+
+[[fakt.wersja]]
+od = 2024-02-22
+do = 2025-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "36"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 11 pkt 6" }, { eli = "DU/2025/769", jednostka = "art. 11 pkt 1" }]
+
+[[fakt]]
+klucz = "zus.mzp_okres_miesiecy_do_2025"
+nazwa = "Liczba miesięcy działalności, w których przysługuje Mały ZUS Plus do 31.12.2025"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 11 pkt 6 ustawy o systemie ubezpieczeń społecznych w brzmieniu z DU/2024/497"
+
+[[fakt.wersja]]
+od = 2024-02-22
+do = 2025-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "60"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 11 pkt 6" }, { eli = "DU/2025/769", jednostka = "art. 11 pkt 1" }]
+
+# Wniosek o wypłatę zasiłku z dobrowolnego chorobowego: 90 dni od dnia objęcia, wynik to dzień z prawem do zasiłku.
+[[termin]]
+klucz = "zus.wniosek_dziewiecdziesiat"
+nazwa = "Termin wniosku o zasiłek chorobowy z dobrowolnego ubezpieczenia, 90 dni od objęcia"
+gdzie_szukac = "ustawa zasiłkowa (DU/1999/636) art. 4 ust. 1 pkt 2: 90 dni od dnia objęcia dobrowolnym ubezpieczeniem chorobowym"
+
+[[termin.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wzor = { typ = "po_dniach", liczba = 90 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 4 ust. 1 pkt 2" }]
 
 [[termin]]
 klucz = "zus.dra_dzien_pozostali"

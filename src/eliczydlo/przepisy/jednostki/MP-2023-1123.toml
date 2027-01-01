@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-10-18
+eli_tekstu = "MP/2023/1123"
+stan_prawny = 2023-10-18
+sha256 = "c656f2cac038f5cb30e432d766b5c64d574f7d558f1fe442d00c4c5b8678cf83"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 18 października 2023 r.\nPoz. 1123\n\nO BW I ES ZC ZENI E\nMI NIS TRA SPRA WI ED LI W OŚC I\nz dnia 16 października 2023 r.\nw sprawie wysokości odsetek ustawowych za opóźnienie\nNa podstawie art. 481 § 24 ustawy z dnia 23 kwietnia 1964 r. – Kodeks cywilny (Dz. U. z 2023 r. poz. 1610, 1615, 1890\ni 1933) ogłasza się, że od dnia 5 października 2023 r. wysokość odsetek ustawowych za opóźnienie wynosi 11,25% w stosunku rocznym.\nMinister Sprawiedliwości: Z. Ziobro"

@@ -1,0 +1,15 @@
+pytanie = "Jaką wartość sprzedaży wlicza się do limitu, gdy powiązany kontrahent zaniża cenę: wartość faktyczną czy rynkową? Stan liczy się na dzień sprzedaży z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wartosc = "wartość sprzedaży bez podatku, ujemna przy korekcie zmniejszającej"
+powiazany_zaniza = "czy powiązanie z kontrahentem zaniża wartość sprzedaży"
+wartosc_rynkowa = "wartość rynkowa transakcji, potrzebna tylko gdy powiązanie zaniża cenę"
+
+[kwoty]
+wartosc_do_limitu = "Wartość liczona do limitu"
+
+[ustalenia]
+
+[odmowy]
+"vat.brak_wartosci_rynkowej" = "powiązanie zaniża cenę, a wartość rynkowa nie jest podana"

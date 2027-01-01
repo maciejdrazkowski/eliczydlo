@@ -2,7 +2,25 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 11 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "e5e8139e400b9f3aa57b58f5e3659cedb4df117aaa144fd304a407d97b1bfbaf"
+tresc = "1. Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, 1a i 1d,\nopłacający ryczałt od przychodów ewidencjonowanych, może odliczyć od\nprzychodów stratę, o której mowa w art. 9 ust. 3–3b ustawy o podatku dochodowym,\noraz wydatki określone w art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5–6a i 9, art. 26h ust. 1 oraz\nart. 26hb ust. 1 ustawy o podatku dochodowym, jeżeli nie zostały odliczone od\ndochodu lub nie zostały zaliczone do kosztów uzyskania przychodów na podstawie\nprzepisów ustawy o podatku dochodowym."
+
+[[jednostka]]
 jednostka = "art. 11 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "19eaf94379a3bee6e131264ab6ca5a3b6e94b59cf57c1e9f305580636a663375"
+tresc = "1a. Przychody, o których mowa w art. 6 ust. 1, mogą być pomniejszone o 50 %\nskładek na ubezpieczenie zdrowotne zapłaconych w roku podatkowym na podstawie\nustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych\nze środków publicznych (Dz. U. z 2024 r. poz. 146):\n1)\n\nz tytułu pozarolniczej działalności gospodarczej opodatkowanej w formie\nryczałtu od przychodów ewidencjonowanych,\n\n2)\n\nza osoby współpracujące z podatnikiem opodatkowanym w formie ryczałtu od\nprzychodów ewidencjonowanych\n\n– jeżeli nie zostały zwrócone podatnikowi w jakiejkolwiek formie."
 
 [[jednostka.wersja]]
 od = 2025-06-12
@@ -10,6 +28,26 @@ eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
 sha256 = "b8c5552f13ad459993a750411a9d3287f4f802030252dfa9485c969e001ca19f"
 tresc = "1a. Przychody, o których mowa w art. 6 ust. 1, mogą być pomniejszone o 50 % składek na ubezpieczenie zdrowotne zapłaconych w roku podatkowym na podstawie ustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (Dz. U. z 2024 r. poz. 146, z późn. zm.):\n1) z tytułu pozarolniczej działalności gospodarczej opodatkowanej w formie ryczałtu od przychodów ewidencjonowanych,\n2) za osoby współpracujące z podatnikiem opodatkowanym w formie ryczałtu od przychodów ewidencjonowanych\n– jeżeli nie zostały zwrócone podatnikowi w jakiejkolwiek formie."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a1e63e6f04ff2d76178e67f975fc1ecbf608a1b6d66decb64978d11bb078766e"
+tresc = "3. Jeżeli podatnik uzyskuje przychody wymienione w art. 6 ust. 1, 1a lub 1d,\nw tym opodatkowane różnymi stawkami, i dokonuje odliczeń od tych przychodów,\nodliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym pozostają\nposzczególne przychody wymienione w art. 6 ust. 1, 1a lub 1d, w tym opodatkowane\nróżnymi stawkami, w ogólnej kwocie przychodów."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 3a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "44ce910b535cad3c61b1833c0f1bdc3367493f608ebbef04ae8996833e9b559b"
+tresc = "3a. Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający\nryczałt od przychodów ewidencjonowanych, może odliczyć od tych przychodów\nwydatki określone w art. 26hd ust. 1 i 2 ustawy o podatku dochodowym, jeżeli nie\nzostały odliczone od dochodu na podstawie ustawy o podatku dochodowym.\n\nW przypadku dokonywania odliczeń, o których mowa w zdaniu pierwszym, przepisy\nust. 3 i art. 26hd ustawy o podatku dochodowym stosuje się odpowiednio."
 
 [[jednostka]]
 jednostka = "art. 12 ust. 1 pkt 1"
@@ -25,6 +63,14 @@ tresc = "1) 17 % przychodów osiąganych w zakresie wolnych zawodów;"
 jednostka = "art. 12 ust. 1 pkt 2"
 
 [[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "008380fa4c311af63c25ebc0699762f527b7edb740e6f000d1cd03c913274286"
+tresc = "2)\n\n15 % przychodów ze świadczenia usług:\na)\n\nreprodukcji komputerowych nośników informacji (PKWiU 18.20.30.0),\n\nb)\n\npośrednictwa w sprzedaży motocykli oraz części i akcesoriów do nich\n(PKWiU 45.40.40.0),\n\nc)\n\npośrednictwa w sprzedaży hurtowej (PKWiU grupa 46.1),\n\nd)\n\nmagazynowania i przechowywania cieczy i gazów (PKWiU 52.10.12.0),\nmagazynowania i przechowywania towarów w strefach wolnocłowych\n(PKWiU ex 52.10.19.0), parkingowych (PKWiU 52.21.24.0), obsługi\ncentrali wzywania radio-taxi (PKWiU ex 52.21.29.0), pilotowania na\nwodach morskich i przybrzeżnych (PKWiU ex 52.22.13.0), pilotowania na\nwodach śródlądowych (PKWiU ex 52.22.14.0),\n\ne)\n\nlicencyjnych związanych z:\n–\n\nnabywaniem praw do książek, broszur, ulotek, map itp. (PKWiU\n58.11.60.0),\n\n–\n\nnabywaniem praw do korzystania z wykazów i list (np. adresowych,\ntelefonicznych) (PKWiU 58.12.30.0),\n\n–\n\nnabywaniem praw do czasopism i pozostałych periodyków (PKWiU\n58.14.40.0),\n\n–\n\nnabywaniem praw do pozostałych wyrobów drukowanych (PKWiU\n58.19.30.0),\n\n–\n\nnabywaniem praw do korzystania z gier komputerowych (PKWiU\n58.21.40.0),\n\n–\n\nnabywaniem praw do korzystania z programów komputerowych\n(PKWiU 58.29.50.0),\n\nf)\n\nzwiązanych ze sprzedażą miejsca reklamowego w wykazach i listach (np.\nadresowych, telefonicznych) (PKWiU 58.12.40.0),\n\ng)\n\n(uchylona)\n\nh)\n\nzwiązanych\n\nz nadawaniem\n\nprogramów\n\nogólnodostępnych\n\ni abonamentowych (PKWiU dział 60),\ni)\n\nprzetwarzania danych (PKWiU ex 63.11.1), przesyłania strumieni wideo\nprzez Internet (PKWiU 59.11.25.0), przesyłania strumieni audio przez\nInternet (PKWiU 59.20.36.0), agencji informacyjnych (PKWiU 63.91.1)\noraz pozostałych w zakresie informacji, gdzie indziej niesklasyfikowanych\n(PKWiU 63.99),\n2025-06-02\n\n©Kancelaria Sejmu\n\nj)\n\ns. 17/112\n\nfinansowych i ubezpieczeniowych (PKWiU sekcja K), innych niż\nświadczone w ramach wolnych zawodów,\n\nk)\n\nzwiązanych z obsługą nieruchomości, świadczonych na zlecenie (PKWiU\n68.3),\n\nl)\n\nprawnych, rachunkowo-księgowych i doradztwa podatkowego (PKWiU\ndział 69), innych niż świadczone w ramach wolnych zawodów,\n\nm) firm centralnych (head office); usług doradztwa związanych z zarządzaniem\n(PKWiU ex dział 70), z wyjątkiem usług doradztwa związanych\nz zarządzaniem rynkiem rybnym (PKWiU 70.22.16.), innych niż\nświadczone w ramach wolnych zawodów,\nn)\n\n(uchylona)\n\no)\n\nreklamowych; usług badania rynku i opinii publicznej (PKWiU dział 73),\n\np)\n\n(uchylona)\n\nq)\n\nfotograficznych (PKWiU 74.2),\n\nr)\n\ntłumaczeń pisemnych i ustnych (PKWiU 74.3), innych niż świadczone\nw ramach wolnych zawodów,\n\ns)\n\nzwiązanych z zatrudnieniem (PKWiU dział 78),\n\nt)\n\nprzez organizatorów turystyki, pośredników i agentów turystycznych oraz\npozostałych usług rezerwacji i usług z nią związanych (PKWiU dział 79),\n\nu)\n\ndetektywistycznych i ochroniarskich (PKWiU dział 80), z wyjątkiem robót\nzwiązanych\n\nz\n\ninstalowaniem\n\nsystemów\n\nprzeciwpożarowych\n\ni przeciwwłamaniowych z późniejszym monitoringiem,\nv)\n\nobsługi nieruchomości wykonywanych na zlecenie, polegających m.in. na\nutrzymaniu porządku w budynkach, kontroli systemów ogrzewania,\nwentylacji, klimatyzacji, wykonywaniu drobnych napraw (PKWiU\n81.10.10.0), dezynfekcji i tępienia szkodników (PKWiU 81.29.11.0),\nzwiązanych ze wspomaganiem prowadzenia działalności gospodarczej,\ngdzie indziej niesklasyfikowane (PKWiU 82.9), centrów telefonicznych\n(call center) (PKWiU 82.20.10.0), powielania (PKWiU 82.19.11.0),\nzwiązanych z organizowaniem kongresów, targów i wystaw (PKWiU\n82.30),\n\nw) (uchylona)\n\n2025-06-02\n\n©Kancelaria Sejmu\n\nx)\n\ns. 18/112\n\nw zakresie pomocy społecznej bez zakwaterowania (PKWiU ex dział 88),\nz wyłączeniem usług pomocy społecznej bez zakwaterowania w zakresie\nodwiedzania i pomocy domowej świadczonych osobom niepełnosprawnym\n(PKWiU 88.10.14), usług pomocy społecznej bez zakwaterowania\nw zakresie\n\nopieki\n\ndziennej\n\nświadczonych\n\nosobom\n\ndorosłym\n\nniepełnosprawnym (PKWiU 88.10.15), usług pomocy społecznej bez\nzakwaterowania w zakresie opieki dziennej nad dziećmi, z wyłączeniem\nopieki nad dziećmi niepełnosprawnymi (PKWiU 88.91.11), usług pomocy\nspołecznej bez zakwaterowania w zakresie opieki dziennej nad dziećmi\ni młodzieżą niepełnosprawną (PKWiU 88.91.12), usług pomocy społecznej\nbez zakwaterowania świadczonych przez opiekunki do dzieci (PKWiU\n88.91.13), pozostałych usług pomocy społecznej bez zakwaterowania, gdzie\nindziej niesklasyfikowane (PKWiU 88.99.19),\ny)\n\nkulturalnych i rozrywkowych (PKWiU dział 90),\n\nz)\n\nzwiązanych ze sportem, rozrywką i rekreacją (PKWiU dział 93);"
+
+[[jednostka.wersja]]
 od = 2025-06-12
 eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
@@ -33,6 +79,14 @@ tresc = "2) 15 % przychodów ze świadczenia usług:\na) reprodukcji komputerowy
 
 [[jednostka]]
 jednostka = "art. 12 ust. 1 pkt 2a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "1c2b1ca51120d3880f3ab1a050f95bfa55758f636c47253092a99575949db1ae"
+tresc = "2a) 14 % przychodów ze świadczenia usług:\na)\n\nw zakresie opieki zdrowotnej (PKWiU dział 86),\n\nb)\n\narchitektonicznych i inżynierskich; usług badań i analiz technicznych\n(PKWiU dział 71),\n\nc)\n\nw zakresie specjalistycznego projektowania (PKWiU 74.1);"
 
 [[jednostka.wersja]]
 od = 2025-06-12
@@ -45,6 +99,14 @@ tresc = "2a) 14 % przychodów ze świadczenia usług:\na) w zakresie opieki zdro
 jednostka = "art. 12 ust. 1 pkt 2b"
 
 [[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "3b993ce116ca478fb00f229d71c04b5b87c11f963766830c13def3d43402c568"
+tresc = "2b) 12 % przychodów ze świadczenia usług:\na)\n\nzwiązanych z wydawaniem:\n–\n\npakietów gier komputerowych (PKWiU ex 58.21.10.0), z wyłączeniem\npublikowania gier komputerowych w trybie on-line,\n\n–\n\npakietów oprogramowania systemowego (PKWiU 58.29.1),\n\n–\n\npakietów oprogramowania użytkowego (PKWiU 58.29.2),\n\n–\n\noprogramowania komputerowego pobieranego z Internetu (PKWiU ex\n58.29.3), z wyłączeniem pobierania oprogramowania w trybie on-line,\n\nb)\n\nzwiązanych z doradztwem w zakresie sprzętu komputerowego (PKWiU\n62.02.10.0), związanych z oprogramowaniem (PKWiU ex 62.01.1),\nobjętych grupowaniem „Oryginały oprogramowania komputerowego”\n(PKWiU 62.01.2), związanych z doradztwem w zakresie oprogramowania\n(PKWiU ex 62.02), w zakresie instalowania oprogramowania (PKWiU ex\n2025-06-02\n\n©Kancelaria Sejmu\n\n62.09.20.0),\n\ns. 19/112\n\nzwiązanych\n\nz zarządzaniem\n\nsiecią\n\ni systemami\n\ninformatycznymi (PKWiU 62.03.1);"
+
+[[jednostka.wersja]]
 od = 2025-06-12
 eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
@@ -53,6 +115,14 @@ tresc = "2b) 12 % przychodów ze świadczenia usług:\na) związanych z wydawani
 
 [[jednostka]]
 jednostka = "art. 12 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "9eceaaf66ee046367db412b3a7856d8c22b7d35a0eb4a8e225abbb737b09fd8c"
+tresc = "3)\n\n10 % przychodów ze świadczenia usług w zakresie kupna i sprzedaży\nnieruchomości na własny rachunek (PKWiU 68.10.1);"
 
 [[jednostka.wersja]]
 od = 2025-06-12
@@ -65,6 +135,14 @@ tresc = "3) 10 % przychodów ze świadczenia usług w zakresie kupna i sprzedaż
 jednostka = "art. 12 ust. 1 pkt 4"
 
 [[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "e91bfd7532dba905eb3d4db4bdbf1c29d97e6172f302d01597f41a59d840836f"
+tresc = "4)\n\n8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki\nponad kwotę 100 000 zł z tytułu:\na)\n\nprzychodów, o których mowa w art. 6 ust. 1a,\n\nb)\n\nprzychodów, o których mowa w art. 14 ust. 2 pkt 11 ustawy o podatku\ndochodowym,\n\nc)\n\nświadczenia usług związanych z zakwaterowaniem (PKWiU dział 55),\n\nd)\n\nświadczenia usług wynajmu i obsługi nieruchomości własnych lub\ndzierżawionych (PKWiU 68.20.1),\n\ne)\n\nwykonywania usług w zakresie badań naukowych i prac rozwojowych\n(PKWiU dział 72),\n\nf)\n\nwynajmu i dzierżawy:\n–\n\nsamochodów osobowych i furgonetek, bez kierowcy (PKWiU\n77.11.10.0),\n\n–\n\npozostałych pojazdów samochodowych (z wyłączeniem motocykli),\nbez kierowcy (PKWiU 77.12.1),\n\n–\n\nśrodków transportu wodnego bez załogi (PKWiU 77.34.10.0),\n\n–\n\nśrodków transportu lotniczego bez załogi (PKWiU 77.35.10.0),\n\n–\n\npojazdów szynowych (bez obsługi) (PKWiU 77.39.11.0),\n\n–\n\nkontenerów (PKWiU 77.39.12.0),\n\n–\n\nmotocykli,\n\nprzyczep\n\nkempingowych\n\ni samochodów\n\nz częścią\n\nmieszkalną, bez kierowcy (PKWiU 77.39.13.0),\n–\n\nwłasności intelektualnej i podobnych produktów z wyłączeniem prac\nchronionych prawem autorskim (PKWiU 77.40),\n\ng)\n\nświadczenia usług pomocy społecznej z zakwaterowaniem (PKWiU dział\n87);"
+
+[[jednostka.wersja]]
 od = 2025-06-12
 eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
@@ -73,6 +151,14 @@ tresc = "4) 8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od na
 
 [[jednostka]]
 jednostka = "art. 12 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "58e431798ebbb7aef862ca502583308f70dc52476d5adced5b761787f404edac"
+tresc = "5)\n\n8,5 %:\na)\n\nprzychodów z działalności usługowej, w tym przychodów z działalności\ngastronomicznej w zakresie sprzedaży napojów o zawartości alkoholu\npowyżej 1,5 %, z zastrzeżeniem pkt 1–4 oraz 6–8,\n2025-06-02\n\n©Kancelaria Sejmu\n\nb)\n\ns. 20/112\n\nprzychodów ze świadczenia usług związanych ze zwalczaniem pożarów\ni zapobieganiem pożarom (PKWiU 84.25.11.0),\n\nc)\n\nprzychodów ze świadczenia usług w zakresie edukacji (PKWiU dział 85),\n\nd)\n\nprzychodów ze świadczenia usług związanych z działalnością bibliotek,\narchiwów, muzeów oraz pozostałych usług w zakresie kultury (PKWiU\ndział 91),\n\ne)\n\nprzychodów z działalności polegającej na wytwarzaniu przedmiotów\n(wyrobów) z materiału powierzonego przez zamawiającego,\n\nf)\n\nprowizji uzyskanej przez komisanta ze sprzedaży na podstawie umowy\nkomisu,\n\ng)\n\nprowizji uzyskanej przez kolportera prasy na podstawie umowy o kolportaż\nprasy,\n\nh)\n\nprzychodów, o których mowa w art. 14 ust. 2 pkt 12 ustawy o podatku\ndochodowym;"
 
 [[jednostka.wersja]]
 od = 2025-06-12
@@ -95,11 +181,107 @@ tresc = "6) 5,5 %:\na) przychodów z działalności wytwórczej, robót budowlan
 jednostka = "art. 12 ust. 1 pkt 7"
 
 [[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "88b6b67512edc589c0eb70601fac37cce0e888bccd4a9c25aae59d060469f3a9"
+tresc = "7)\n\n3,0 % przychodów:\na)\n\nz działalności gastronomicznej, z wyjątkiem przychodów ze sprzedaży\nnapojów o zawartości alkoholu powyżej 1,5 %,\n\nb)\n\nz działalności usługowej w zakresie handlu, z zastrzeżeniem pkt 2 i 3,\n\nc)\n\nze świadczenia usług związanych z produkcją zwierzęcą (PKWiU\n01.62.10.0),\n\nd)\n\nz działalności rybaków morskich i zalewowych w zakresie sprzedaży ryb\ni innych surowców pochodzących z własnych połowów, z wyjątkiem\nsprzedaży konserw oraz prezerw z ryb i innych surowców z połowów,\n2025-06-02\n\n©Kancelaria Sejmu\n\ne)\n\ns. 21/112\n\no których mowa w art. 14 ust. 2 pkt 2, 5–10 i 19–21 ustawy o podatku\ndochodowym,\n\nf)\n\nz odpłatnego zbycia ruchomych składników majątku wykorzystywanych\nw pozarolniczej działalności gospodarczej, nawet jeżeli przed zbyciem\nzostały wycofane z tej działalności gospodarczej, a pomiędzy pierwszym\ndniem miesiąca następującego po miesiącu, w którym składnik majątku\nzostał wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat,\nbędących:\n–\n\nśrodkami trwałymi podlegającymi ujęciu w wykazie środków trwałych\noraz wartości niematerialnych i prawnych,\n\n–\n\nskładnikami majątku, o których mowa w art. 22d ust. 1 ustawy\no podatku dochodowym, z wyłączeniem składników, których wartość\npoczątkowa,\n\nustalona\n\nzgodnie\n\nz art. 22g\n\nustawy\n\no\n\npodatku\n\ndochodowym, nie przekracza 1500 zł,\n–\n\nskładnikami majątku, które ze względu na przewidywany okres\nużywania równy rokowi lub krótszy niż rok nie zostały zaliczone do\nśrodków trwałych albo wartości niematerialnych i prawnych,\n\ng)\n\nz odpłatnego zbycia ruchomych składników majątku przedsiębiorstwa\nw spadku;"
+
+[[jednostka.wersja]]
 od = 2025-06-12
 eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
 sha256 = "2fc526615c626698a7fd18e262660ae06bc7e51be7b810c7251e1c52e733078b"
 tresc = "7) 3,0 % przychodów:\na) z działalności gastronomicznej, z wyjątkiem przychodów ze sprzedaży napojów o zawartości alkoholu powyżej 1,5 %,\nb) z działalności usługowej w zakresie handlu, z zastrzeżeniem pkt 2 i 3,\nc) ze świadczenia usług związanych z produkcją zwierzęcą (PKWiU 01.62.10.,\nd) z działalności rybaków morskich i zalewowych w zakresie sprzedaży ryb i innych surowców pochodzących z własnych połowów, z wyjątkiem sprzedaży konserw oraz prezerw z ryb i innych surowców z połowów,\ne) o których mowa w art. 14 ust. 2 pkt 2, 5–10 i 19–21 ustawy o podatku dochodowym,\nf) z odpłatnego zbycia ruchomych składników majątku wykorzystywanych w pozarolniczej działalności gospodarczej, nawet jeżeli przed zbyciem zostały wycofane z tej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat, będących:\n– środkami trwałymi podlegającymi ujęciu w wykazie środków trwałych\n\noraz wartości niematerialnych i prawnych,\n– składnikami majątku, o których mowa w art. 22d ust. 1 ustawy\n\no podatku dochodowym, z wyłączeniem składników, których wartość\n\npoczątkowa, ustalona zgodnie z art. 22g ustawy o podatku\n\ndochodowym, nie przekracza 1500 zł,\n– składnikami majątku, które ze względu na przewidywany okres\n\nużywania równy rokowi lub krótszy niż rok nie zostały zaliczone do\n\nśrodków trwałych albo wartości niematerialnych i prawnych,\ng) z odpłatnego zbycia ruchomych składników majątku przedsiębiorstwa w spadku;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 8"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "e523c543f9bf670279eab93412f87f5dde51186531dc3fa086dd91835b564e18"
+tresc = "8)\n\n2 % przychodów, o których mowa w art. 6 ust. 1d."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 10"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "2bc96d8b52b22fe517bfdc2a1467b0bb02feb9ea08805b33c5de2899e5d3cc63"
+tresc = "10. W przypadku odpłatnego zbycia praw majątkowych lub nieruchomości\nbędących:\n1)\n\nśrodkami\n\ntrwałymi\n\npodlegającymi\n\nujęciu\n\nalbo\n\nwartościami\n\nw wykazie\n\nniematerialnymi\n\nśrodków\n\ntrwałych\n\ni prawnymi,\n\noraz\n\nwartości\n\nniematerialnych i prawnych,\n2)\n\nskładnikami majątku, o których mowa w art. 22d ust. 1 ustawy o podatku\ndochodowym, z wyłączeniem składników, których wartość początkowa,\nustalona zgodnie z art. 22g ustawy o podatku dochodowym, nie przekracza\n1500 zł,\n\n3)\n\nskładnikami majątku, które ze względu na przewidywany okres używania równy\nlub krótszy niż rok nie zostały zaliczone do środków trwałych albo wartości\nniematerialnych i prawnych,\n\n4)\n\nskładnikami majątku stanowiącymi spółdzielcze prawo do lokalu użytkowego\nlub udział w takim prawie, które nie podlegają ujęciu w wykazie środków\ntrwałych oraz wartości niematerialnych i prawnych,\n\n5)\n\nskładnikami majątku przedsiębiorstwa w spadku\n\n– bez względu na okres ich nabycia – ryczałt od przychodów ewidencjonowanych\nwynosi 10 % uzyskanego przychodu, nawet jeżeli przed zbyciem zostały wycofane\nz pozarolniczej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca\nnastępującego\n\npo\n\nmiesiącu,\n\nw którym\n\nskładnik\n\nmajątku\n\nzostał\n\nwycofany\n\nz działalności, i dniem jego zbycia nie upłynęło sześć lat."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "7d7feebfac614dc0c1a21c23c0ea8ca6fc6491317a199ff2b9e48eb487a07c2d"
+tresc = "10. W przypadku odpłatnego zbycia praw majątkowych lub nieruchomości będących:\n1) środkami trwałymi albo wartościami niematerialnymi i prawnymi, podlegającymi ujęciu w wykazie środków trwałych oraz wartości niematerialnych i prawnych,\n2) składnikami majątku, o których mowa w art. 22d ust. 1 ustawy o podatku dochodowym, z wyłączeniem składników, których wartość początkowa, ustalona zgodnie z art. 22g ustawy o podatku dochodowym, nie przekracza 1500 zł,\n3) składnikami majątku, które ze względu na przewidywany okres używania równy lub krótszy niż rok nie zostały zaliczone do środków trwałych albo wartości niematerialnych i prawnych,\n4) składnikami majątku stanowiącymi spółdzielcze prawo do lokalu użytkowego lub udział w takim prawie, które nie podlegają ujęciu w wykazie środków trwałych oraz wartości niematerialnych i prawnych,\n5) składnikami majątku przedsiębiorstwa w spadku\n– bez względu na okres ich nabycia – ryczałt od przychodów ewidencjonowanych wynosi 10 % uzyskanego przychodu, nawet jeżeli przed zbyciem zostały wycofane z pozarolniczej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 10 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "1f1bc1af3e8a2321114110de9fbf985c04fe2f7a6b41f2490584cadba47855f7"
+tresc = "2)\n\nskładnikami majątku, o których mowa w art. 22d ust. 1 ustawy o podatku\ndochodowym, z wyłączeniem składników, których wartość początkowa,\nustalona zgodnie z art. 22g ustawy o podatku dochodowym, nie przekracza\n1500 zł,"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 10a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "6103af8333904d4f8ef3e65e8d56df3845b87467674920fcb43952836a9e4b0e"
+tresc = "10a. W przypadku odpłatnego zbycia budynku mieszkalnego, jego części lub\nudziału w takim budynku, lokalu mieszkalnego stanowiącego odrębną nieruchomość\nlub udziału w takim lokalu, gruntu lub udziału w gruncie albo prawa użytkowania\nwieczystego gruntu lub udziału w takim prawie, związanych z tym budynkiem lub\nlokalem, spółdzielczego własnościowego prawa do lokalu mieszkalnego lub udziału\nw takim prawie oraz prawa do domu jednorodzinnego w spółdzielni mieszkaniowej\nlub udziału w takim prawie wykorzystywanych w pozarolniczej działalności\ngospodarczej – jeżeli odpłatne zbycie zostało dokonane przed upływem pięciu lat,\nlicząc od końca roku kalendarzowego, w którym nastąpiło nabycie lub wybudowanie\n– stosuje się art. 21 ust. 1 pkt 131 i art. 30e ustawy o podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 13"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "6182199a2e2f8a487e7b0a221d76ac0b6a6d8dc5ce404cd7a40ca50794efe3fd"
+tresc = "13. W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6,\nkwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "01b2fdc2102e889cbcfbc36fc6b3a57403058cdd8829c9e73ab36a852015f791"
+tresc = "5. Przychody z udziału w spółce w odniesieniu do każdego podatnika określa się\n\nproporcjonalnie do jego prawa do udziału w zysku. W razie braku przeciwnego\ndowodu przyjmuje się, że prawa do udziału w zysku są równe."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "9cd782662a74d0d71ea27d93ba3335b5be08315a2a449f7fd2c77dd4da0dae14"
+tresc = "7. Oświadczenie, o którym mowa w ust. 6, składa się właściwemu naczelnikowi\nurzędu skarbowego do 20. dnia miesiąca następującego po miesiącu, w którym\notrzymany został pierwszy przychód z tego tytułu w roku podatkowym, albo do końca\nroku podatkowego, jeżeli pierwszy taki przychód osiągnięty został w grudniu roku\npodatkowego."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 8a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "1762e77f3ecdbdd74fb1a674214c2565398f82cda7eef0f0723fc091bdd9bf47"
+tresc = "8a. Wybór zasady opodatkowania całości przychodu przez jednego z\nmałżonków, wyrażony w oświadczeniu, o którym mowa w ust. 6, dotyczy również lat\nnastępnych, chyba że w terminie do 20. dnia miesiąca następującego po miesiącu,\nw którym został otrzymany pierwszy w roku podatkowym przychód, albo do końca\nroku podatkowego, jeżeli pierwszy taki przychód otrzymany został w grudniu roku\npodatkowego, małżonkowie zawiadomią na piśmie właściwego naczelnika urzędu\nskarbowego o rezygnacji z opodatkowania całości przychodu przez jednego z\nmałżonków."
 
 [[jednostka]]
 jednostka = "art. 15 ust. 12"
@@ -110,3 +292,143 @@ eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
 sha256 = "e014219dd0ab22896135d1fe3b5e7c86c7023ed04432a6ce71bf11c8df7b8d80"
 tresc = "12. Podmioty, o których mowa w ust. 1, prowadzące ewidencję lub wykaz środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić tę ewidencję i wykaz przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego tę ewidencję i wykaz po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym mowa w art. 21 ust. 2 pkt 2, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 ustawy – Ordynacja podatkowa, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 ustawy – Ordynacja podatkowa."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "d42d8cf440b389ffbac6b3d3340803b819ba850d8007d5f320126134b8593b1f"
+tresc = "3. Przy obliczaniu ryczałtu od przychodów ewidencjonowanych za poszczególne\nmiesiące albo kwartały podatnicy mogą uwzględniać odliczenia i obniżki, o których\nmowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7\ni art. 26hd ust. 12 ustawy o podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 4 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "eea833161af9be4ddf2e7163208fe8cd949e76b54a667bda26e9e927c85a384b"
+tresc = "1)\n\ndziałalność\n\nusługowa\n\n–\n\npozarolniczą\n\ndziałalność\n\ngospodarczą,\n\nktórej\n\nprzedmiotem są czynności zaliczone do usług zgodnie z Polską Klasyfikacją\nWyrobów i Usług (PKWiU) wprowadzoną rozporządzeniem Rady Ministrów\nz dnia 4 września 2015 r. w sprawie Polskiej Klasyfikacji Wyrobów i Usług\n(PKWiU) (Dz. U. poz. 1676, z 2017 r. poz. 2453, z 2018 r. poz. 2440, z 2019 r.\npoz. 2554 oraz z 2020 r. poz. 556), z zastrzeżeniem pkt 2 i 3;"
+
+[[jednostka]]
+jednostka = "art. 4 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "984d846faaeac3685387ca72a86fb9c259798afc8a5b4a4c5daaf381af5aa8cc"
+tresc = "2. Kwoty wyrażone w euro przelicza się na walutę polską według średniego\nkursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy\npaździernika roku poprzedzającego rok podatkowy."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1c"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "3104d17c596580c8400e94e2e8074bfba5261330e414536728ef9c5faee8dfa2"
+tresc = "1c. Do przychodów, o których mowa w ust. 1, z tytułu różnic kursowych stosuje\nsię odpowiednio art. 24c ustawy o podatku dochodowym, z tym że ujemne różnice\nkursowe, o których mowa w art. 24c ustawy o podatku dochodowym, zmniejszają\nprzychody uzyskane w roku podatkowym, w którym powstały te różnice."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1e"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b6092d5b6963c917745db2f744f336d79ec2cad7a6aeacad9da8d9f4ee2d999d"
+tresc = "1e. Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać\nzmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku\ndochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe\nod kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach\nrozliczeniowych."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "705691a12866974ec9b5d6a2b76d53d18aef37f4f775640637b458c8c395b4ce"
+tresc = "1)\n\nw roku poprzedzającym rok podatkowy:\na)\n\nuzyskali przychody z tej działalności, prowadzonej wyłącznie samodzielnie,\nw wysokości nieprzekraczającej 2 000 000 euro, lub\n\nb)\n\nuzyskali przychody wyłącznie z działalności prowadzonej w formie spółki,\na suma przychodów wspólników spółki z tej działalności nie przekroczyła\nkwoty 2 000 000 euro;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "5ac8701188e1ec98b5ef894f9bcbc83a8996b3cdf80f163701fc1085a64a7190"
+tresc = "2)\n\nrozpoczną wykonywanie działalności w roku podatkowym i nie korzystają\nz opodatkowania w formie karty podatkowej – bez względu na wysokość\nprzychodów."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "dd1138c45f0057a2b50c2b55f07111cdd0723e2880e7857439f1b8bb50582886"
+tresc = "5. Jeżeli podatnik w roku poprzedzającym rok podatkowy prowadził działalność\nsamodzielnie, a także w formie spółki, opłaca w roku podatkowym ryczałt od\nprzychodów ewidencjonowanych:\n1)\n\nodrębnie z działalności wykonywanej samodzielnie i odrębnie z działalności\nwykonywanej w formie spółki, gdy spełnia warunki określone w ust. 4 pkt 1,\nalbo\n\n2)\n\nz działalności wykonywanej samodzielnie, gdy spełnia warunek określony\nw ust. 4 pkt 1 lit. a, a z działalności wykonywanej w formie spółki – gdy spełnia\nwarunek określony w ust. 4 pkt 1 lit. b."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 6"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "40fbf92e5e33d654d461d759a2494b82c7689417b6cf0f61eb2c4af65e2de6f5"
+tresc = "6. Ryczałt od przychodów ewidencjonowanych opłacają również podatnicy,\n\nktórzy w roku poprzedzającym rok podatkowy prowadzili działalność samodzielnie\nlub w formie spółki, z której przychody były opodatkowane wyłącznie w formie karty\npodatkowej, lub za część roku były opodatkowane w formie karty podatkowej i za\nczęść roku na ogólnych zasadach, a łączne przychody w roku poprzedzającym rok\npodatkowy nie przekroczyły kwoty 2 000 000 euro; w tych przypadkach przychody\nopodatkowane w formie karty podatkowej oblicza się wyłącznie na podstawie\nwystawionych faktur lub rachunków. Do podatników tych stosuje się odpowiednio\nprzepisy ust. 4 i 5."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "bbc04f1b3f1962595d1eb18cea9a22c31cc109ca62bcaff30e2b49e431e1f6dc"
+tresc = "1. Do podatników rozpoczynających działalność w roku podatkowym,\nktórzy w poprzednim roku podatkowym nie prowadzili działalności, opodatkowanie\nryczałtem od przychodów ewidencjonowanych stosuje się od dnia uzyskania\npierwszego przychodu. W przypadku nowo utworzonej spółki za rozpoczęcie\ndziałalności uważa się datę uzyskania pierwszego przychodu przez tę spółkę."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "cffa4e250b2cf92e08fc275c143e0ee0da7ed3cb740266acfdfacd5cc8c067c1"
+tresc = "1) opłacających podatek w formie karty podatkowej na zasadach określonych w rozdziale 3;"
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "d9abfd7a52b888012b2cb659d26bf7604f45b5be0db1d14f5de62199ab9a3fc1"
+tresc = "1. Sporządzone na piśmie oświadczenie o wyborze opodatkowania\nprzychodów z pozarolniczej działalności gospodarczej w formie ryczałtu od\nprzychodów ewidencjonowanych na dany rok podatkowy podatnik składa\nnaczelnikowi urzędu skarbowego właściwemu według miejsca zamieszkania\npodatnika, a w przypadku przedsiębiorstwa w spadku – według ostatniego miejsca\nzamieszkania zmarłego przedsiębiorcy, do 20. dnia miesiąca następującego po\nmiesiącu, w którym osiągnął pierwszy przychód z tego tytułu w roku podatkowym,\nalbo do końca roku podatkowego, jeżeli pierwszy taki przychód osiągnął w grudniu\nroku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a8cff103eea4e6ffb92ec16814ddd942e99bacc7486e68dea69727050a80a445"
+tresc = "1a. Podatnik może złożyć oświadczenie, na piśmie, właściwemu naczelnikowi\nurzędu skarbowego o rezygnacji z opodatkowania ryczałtem od przychodów\newidencjonowanych lub złożyć oświadczenie o wyborze opodatkowania na zasadach\nokreślonych w art. 30c ustawy o podatku dochodowym, przed upływem terminu,\no którym mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "9aa7f4ab727c7bcdc23ea2a6e5ccc670f2c876b2cf60c3704541fc328b1c2e1b"
+tresc = "3. W przypadku\n\nrozpoczęcia\n\ndziałalności\n\ngospodarczej\n\nw trakcie\n\nroku\n\npodatkowego i niezłożenia w określonym terminie oświadczenia, o którym mowa\nw ust. 1, podatnik jest obowiązany do założenia właściwych ksiąg i opłacania podatku\nna zasadach określonych w ustawie o podatku dochodowym."

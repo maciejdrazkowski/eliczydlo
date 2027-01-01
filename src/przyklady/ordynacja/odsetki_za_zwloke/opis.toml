@@ -1,0 +1,20 @@
+pytanie = "Ile odsetek za zwłokę od zaległości podatkowej należy się za dni zwłoki, po uwzględnieniu stawki, progu trzykrotności opłaty i wcześniejszych wpłat? Stan liczy się na dzień zapłaty z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kwota = "zaległość bez odsetek w złotych"
+okresy = "dni zwłoki, za które nalicza się odsetki, rozłączne"
+rodzaj = "rodzaj stawki: podstawowa, obniżona albo podwyższona"
+surowe_wczesniej = "odsetki z wcześniejszych wpłat przed zaokrągleniem, w złotych"
+odsetki_wczesniej = "odsetki pokryte wcześniejszymi wpłatami, w złotych"
+
+[kwoty]
+odsetki_surowe = "odsetki za dni przed zaokrągleniem i progiem"
+odsetki_naliczone = "odsetki zaokrąglone do złotych od 50 groszy"
+odsetki = "odsetki do zapłaty, nie mniej niż zero"
+
+[ustalenia]
+w_progu = "czy odsetki nie przekraczają progu trzykrotności opłaty za polecenie"
+
+[odmowy]
+"ordynacja.kwota_ujemna" = "kwota zaległości, surowe odsetki wcześniej albo odsetki wcześniej są ujemne"

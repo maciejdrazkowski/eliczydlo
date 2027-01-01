@@ -1,5 +1,4 @@
-# Tekst jednolity z 1.04.2026 nie podaje, od kiedy działa stawka 19 %,
-# więc wartość znamy od stanu tego tekstu (od_rodzaj = "znany_od").
+# Stawka 19 % obowiązuje od 1.01.2004 z ustawy z 2003 r. (art. 24 i 25 tej ustawy), a nie od stanu późniejszego tekstu.
 [[fakt]]
 klucz = "pit.liniowy_stawka"
 nazwa = "Stawka podatku liniowego od dochodu z działalności"
@@ -8,11 +7,11 @@ czytaj_na = "koniec_okresu"
 odnawiane = "nie"
 
 [[fakt.wersja]]
-od = 2026-04-01
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/592"
+od = 2004-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2003/1956", jednostka = "art. 24" }
 wartosc = "0.19"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 1" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 1" }, { eli = "DU/2003/1956", jednostka = "art. 25" }]
 zbior = ["R1-002"]
 
 # Drugi przedział nie ma kwoty zmniejszającej, więc w wierszu 2 wpisano 0, żeby kolumna była w każdym wierszu.
@@ -25,9 +24,9 @@ czytaj_na = "koniec_okresu"
 odnawiane = "nie"
 
 [[tabela.wersja]]
-od = 2026-04-01
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/592"
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 18 ust. 1" }
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27 ust. 1" }]
 wiersze = [
   { kod = "1", nazwa = "do 120 000 zł", do = "120000", stala = "0", stawka = "0.12", zmniejszenie = "3600" },
@@ -35,14 +34,14 @@ wiersze = [
 ]
 
 [[fakt]]
-klucz = "pit.skladka_zdrowotna_limit_odliczenia"
+klucz = "pit.zdrowotna_limit_odliczenia"
 nazwa = "Roczny limit odliczenia składki zdrowotnej"
 jednostka = "ZL"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej odliczanej od dochodu na dany rok (Monitor Polski); art. 30c ust. 2c ustawy o PIT"
+czytaj_na = "koniec_okresu"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Finansów z art. 30c ust. 2c ustawy o PIT, Monitor Polski, do końca roku poprzedniego"
 
-# Stary rejestr: od 2026-01-01 do 2026-12-31.
+# Limit ustala obwieszczenie na dany rok, więc każdy rok ma osobną wersję.
 [[fakt.wersja]]
 od = 2026-01-01
 do = 2026-12-31
@@ -50,9 +49,8 @@ koniec = "nastepna_wartosc"
 od_rodzaj = "przepis"
 od_podstawa = { eli = "MP/2025/1274", jednostka = "poz. 1274" }
 wartosc = "14100.00"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 2b" }, { eli = "DU/1991/350", jednostka = "art. 30c ust. 2c" }, { eli = "MP/2025/1274", jednostka = "poz. 1274" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 2 pkt 2" }, { eli = "MP/2025/1274", jednostka = "poz. 1274" }]
 
-# Stary rejestr: od 2027-01-01 do 2027-12-31.
 [[fakt.wersja]]
 od = 2027-01-01
 do = 2027-12-31
@@ -60,7 +58,7 @@ koniec = "nastepna_wartosc"
 od_rodzaj = "przepis"
 od_podstawa = { eli = "MP/2026/1163", jednostka = "poz. 1163" }
 wartosc = "15100.00"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 2b" }, { eli = "DU/1991/350", jednostka = "art. 30c ust. 2c" }, { eli = "MP/2026/1163", jednostka = "poz. 1163" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 2 pkt 2" }, { eli = "MP/2026/1163", jednostka = "poz. 1163" }]
 
 [[fakt]]
 klucz = "pit.skala_stawka_i"
@@ -154,6 +152,60 @@ od_podstawa = { eli = "MP/2026/1062", jednostka = "pkt 2" }
 wartosc = "18059.40"
 podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1a" }, { eli = "MP/2026/1062", jednostka = "pkt 2" }]
 
+# Limit wpłat na IKZE osoby bez działalności. Kwota z pkt 1 obwieszczenia, art. 13a ust. 1 ustawy o IKE i IKZE.
+[[fakt]]
+klucz = "pit.ikze_limit_ogolny"
+nazwa = "Roczny limit wpłat na IKZE, osoba bez działalności"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o kwocie wpłat na IKZE w roku (M.P.); art. 13a ust. 1 ustawy o IKE i IKZE"
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1156", jednostka = "pkt 1" }
+wartosc = "11304"
+podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1" }, { eli = "MP/2025/1156", jednostka = "pkt 1" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1062", jednostka = "pkt 1" }
+wartosc = "12039.60"
+podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1" }, { eli = "MP/2026/1062", jednostka = "pkt 1" }]
+
+# Limit wpłat na IKZE osoby prowadzącej pozarolniczą działalność. Kwota z pkt 2 obwieszczenia, art. 13a ust. 1a.
+[[fakt]]
+klucz = "pit.ikze_limit_dzialalnosc"
+nazwa = "Roczny limit wpłat na IKZE, osoba prowadząca działalność"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o kwocie wpłat na IKZE w roku (M.P.); art. 13a ust. 1a ustawy o IKE i IKZE"
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1156", jednostka = "pkt 2" }
+wartosc = "16956"
+podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1a" }, { eli = "MP/2025/1156", jednostka = "pkt 2" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1062", jednostka = "pkt 2" }
+wartosc = "18059.40"
+podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1a" }, { eli = "MP/2026/1062", jednostka = "pkt 2" }]
+
 [[fakt]]
 klucz = "pit.ulga_dziecko_kwota_1_2"
 nazwa = "Miesięczna ulga na dziecko, pierwsze i drugie dziecko"
@@ -234,6 +286,73 @@ odczytano_z = "DU/2026/592"
 wartosc = "56000"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1" }]
 
+# Kwota za miesiąc zależy od kolejności dziecka wśród dzieci z prawem w tym miesiącu (art. 27f ust. 2 i 3).
+# Kod wiersza to ta kolejność, najwyżej 4, bo od czwartego dziecka kwota się nie zmienia.
+[[tabela]]
+klucz = "pit.ulga_dziecko"
+nazwa = "Miesięczna ulga na dziecko według kolejności w miesiącu"
+kolumny = { miesiecznie = "ZL" }
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 1 i 3 ustawy o PIT"
+
+[[tabela.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 3" }]
+wiersze = [
+  { kod = "1", nazwa = "pierwsze dziecko", miesiecznie = "92.67" },
+  { kod = "2", nazwa = "drugie dziecko", miesiecznie = "92.67" },
+  { kod = "3", nazwa = "trzecie dziecko", miesiecznie = "166.67" },
+  { kod = "4", nazwa = "czwarte i kolejne dziecko", miesiecznie = "225" },
+]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_prog_malzenstwo"
+nazwa = "Próg dochodu dla ulgi na dziecko z lit. a (małżonkowie i samotny rodzic)"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "112000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1 lit. a" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_prog_inni"
+nazwa = "Próg dochodu dla ulgi na dziecko z lit. b (pozostali podatnicy)"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "56000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1 lit. b" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_dni_miesiaca"
+nazwa = "Liczba dni w miesiącu przy podziale pieczy między rodziców"
+jednostka = "DNI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 3 ustawy o PIT"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "30"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 3" }]
+
 [[fakt]]
 klucz = "pit.internet_limit"
 nazwa = "Limit ulgi internetowej"
@@ -296,6 +415,51 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2017/2201", jednostka = "art. 1 pkt 2 lit. d" }
 wartosc = "0.10"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26e ust. 3c" }]
+
+# Odliczenie reszty ulgi B+R wygasa po sześciu latach od roku, w którym powstała.
+[[fakt]]
+klucz = "pit.br_lata_odliczenia"
+nazwa = "Liczba lat, w których można odliczyć resztę ulgi B+R"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2017-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2016/1933", jednostka = "art. 1 pkt 3 lit. b" }
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26e ust. 8" }]
+
+# Zwrot ulgi B+R na podatku liniowym to 19 % nieodliczonej części.
+[[fakt]]
+klucz = "pit.br_zwrot_stawka_liniowy"
+nazwa = "Stawka zwrotu ulgi B+R na podatku liniowym"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2017-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2016/1933", jednostka = "art. 1 pkt 4" }
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ea ust. 1 pkt 2" }]
+
+# Zwrot ulgi B+R podlega oddaniu, jeśli przed upływem trzech lat podatkowych działalność się zakończy.
+[[fakt]]
+klucz = "pit.br_zwrot_lata"
+nazwa = "Liczba lat, w których zwrot ulgi B+R podlega oddaniu"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2018-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2017/2201", jednostka = "art. 1 pkt 3 lit. a" }
+wartosc = "3"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ea ust. 5" }]
 
 [[fakt]]
 klucz = "pit.darowizna_procent"
@@ -1129,6 +1293,35 @@ odczytano_z = "DU/2026/592"
 wartosc = "60"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 4" }]
 
+# Kurs średni NBP z ostatniego dnia roboczego przed zdarzeniem. Od 9.01.2025 (DU/2025/163), bo od tego stanu znamy art. 11a i 24c.
+[[termin]]
+klucz = "pit.kurs_dzien_przed"
+nazwa = "Dzień kursu średniego NBP, ostatni dzień roboczy przed zdarzeniem"
+gdzie_szukac = "art. 11a ust. 1, 2 i 3 ustawy o PIT (DU/1991/350) oraz art. 24c ust. 4 i 6: kurs z ostatniego dnia roboczego poprzedzającego dzień uzyskania przychodu, poniesienia kosztu albo wydatku"
+
+[[termin.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wzor = { typ = "przed_dniach_roboczych", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 11a ust. 1" }, { eli = "DU/1991/350", jednostka = "art. 11a ust. 2" }, { eli = "DU/1991/350", jednostka = "art. 11a ust. 3" }, { eli = "DU/1991/350", jednostka = "art. 24c ust. 4" }, { eli = "DU/1991/350", jednostka = "art. 24c ust. 6" }]
+
+[[fakt]]
+klucz = "pit.kurs_odchylenie_prog"
+nazwa = "Dopuszczalne odchylenie kursu faktycznego od kursu średniego NBP"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24c ust. 5 ustawy o PIT (DU/1991/350): organ może wezwać strony, gdy kurs faktyczny jest wyższy lub niższy o więcej niż 5 % od kursu średniego NBP"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 24c ust. 5" }]
+
 [[termin]]
 klucz = "pit.zaliczka_dzien"
 nazwa = "Termin zaliczki PIT"
@@ -1156,6 +1349,34 @@ odczytano_z = "DU/2026/592"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 38 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Dotacja wyłączona z przychodu staje się przychodem po oświadczeniu złożonym do terminu zeznania za rok otrzymania.
+[[termin]]
+klucz = "pit.dotacja_oswiadczenie"
+nazwa = "Termin oświadczenia o zaliczeniu dotacji do przychodów"
+gdzie_szukac = "art. 14 ust. 9 ustawy o PIT (DU/1991/350) oraz art. 45 ust. 1 tej ustawy: zeznanie do 30 kwietnia roku po roku podatkowym"
+
+# Stan prawny z DU/2025/163: art. 14 ust. 9 obowiązuje od 9.01.2025.
+[[termin.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14 ust. 9" }, { eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "pit.koszt_po_roku"
+nazwa = "Koniec roku podatkowego dla kosztu bezpośredniego: zeznanie za rok, w którym osiągnięto przychody"
+gdzie_szukac = "art. 22 ust. 5a ustawy o PIT (DU/1991/350) oraz art. 45 ust. 1 tej ustawy: zeznanie do 30 kwietnia roku po roku podatkowym"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 5a" }, { eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[tabela]]
 klucz = "pit.wykaz_stawek_amortyzacyjnych"
@@ -1316,3 +1537,90 @@ wiersze = [
   { kod = "142", nazwa = "Aparaty i sprzęt do hydro- i mechanoterapii", stawka = "0.25", symbol = "802", wezszy_niz_rodzaj = true },
   { kod = "143", nazwa = "Wyposażenie cyrkowe", stawka = "0.25", symbol = "804", wezszy_niz_rodzaj = true },
 ]
+
+# Od 2027 decyzja wydana po 31.12.2026 zwalnia dochód od miesiąca startu pomocy, a nie od dnia wydania.
+[[okres]]
+klucz = "pit.psi_nowe_zasady"
+nazwa = "Zwolnienie z decyzji o wsparciu liczy się od miesiąca startu pomocy"
+gdzie_szukac = "art. 21 ust. 5aa ustawy o PIT w brzmieniu z DU/2026/1542 art. 4 pkt 5 lit. c; art. 26 ust. 1 DU/2026/1542"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1542", jednostka = "art. 26 ust. 1" }
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 5aa" }, { eli = "DU/2026/1542", jednostka = "art. 26 ust. 1" }]
+
+# Zwolnienie SSE w PIT uchylono od 1.01.2027. Przepisu przejściowego dla pkt 63a nie ma.
+[[okres]]
+klucz = "pit.sse_okres"
+nazwa = "Zwolnienie dochodu ze strefy (SSE) w PIT"
+gdzie_szukac = "DU/2026/1542 art. 4 pkt 1 lit. a (uchylenie art. 21 ust. 1 pkt 63a)"
+
+[[okres.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1542"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 63a" }, { eli = "DU/2026/1542", jednostka = "art. 4 pkt 1 lit. a" }]
+
+# Próg, od którego przelew i płatność gotówkowa idą przez rachunek; poniżej reguła płatności nie dotyczy.
+[[fakt]]
+klucz = "pit.platnosc_prog_rachunku"
+nazwa = "Próg jednorazowej wartości transakcji, od którego płatność idzie przez rachunek"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 19 pkt 2 ustawy Prawo przedsiębiorców (DU/2018/646): wartość transakcji przekracza 15 000 zł"
+
+# Reguła płatności działa od 6.02.2024, a próg z tekstu Prawa przedsiębiorców obowiązuje od tej daty w art. 22p.
+[[fakt.wersja]]
+od = 2024-02-06
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 22p ust. 1" }
+wartosc = "15000"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 19 pkt 2" }]
+
+# Od 1.01.2027 płatność przelewem ani podzielona nie są już osobną przesłanką, zostaje tylko płatność bez rachunku.
+[[okres]]
+klucz = "pit.platnosci_brzmienie_2027"
+nazwa = "Brzmienie art. 22p od 1 stycznia 2027 r.: tylko płatność bez rachunku"
+gdzie_szukac = "art. 22p ust. 1 ustawy o PIT w brzmieniu z DU/2026/1371 art. 1 pkt 2 i art. 3 ust. 2"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 22p ust. 1" }
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22p ust. 1" }]
+
+# Złe długi w PIT: 90 dni od terminu płatności, dzień prawa z art. 26i ust. 1 pkt 1 i 2 oraz art. 44 ust. 17 pkt 1 i 2.
+[[fakt]]
+klucz = "pit.zly_dlug_dni"
+nazwa = "Liczba dni od terminu płatności dla złego długu, PIT"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26i ust. 1 pkt 1 i 2 ustawy o PIT (90 dni od terminu płatności); art. 44 ust. 17 pkt 1 i 2 ustawy o PIT"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "90"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26i ust. 1 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 26i ust. 1 pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 44 ust. 17 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 44 ust. 17 pkt 2" }]
+
+# Złe długi w PIT: 2 lata od końca roku wystawienia faktury albo zawarcia umowy, art. 26i ust. 10 pkt 2.
+[[fakt]]
+klucz = "pit.zly_dlug_lata_od_faktury"
+nazwa = "Liczba lat od końca roku wystawienia faktury dla złego długu, PIT"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26i ust. 10 pkt 2 ustawy o PIT (2 lata od końca roku wystawienia faktury albo umowy)"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26i ust. 10 pkt 2" }]

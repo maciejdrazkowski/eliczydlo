@@ -1,0 +1,22 @@
+pytanie = "Czy podatnik, który rozpoczął działalność w poprzednim roku, może korzystać ze zwolnienia z art. 113 ust. 11 w roku badania, czyli czy sprzedaż poprzedniego roku mieści się w limicie proporcjonalnym, a sprzedaż bieżącego w limicie 240 000 zł? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
+dzien = "koniec_okresu"
+
+[pola]
+pierwsza_czynnosc = "dzień pierwszej czynności z art. 5, nie dzień wpisu do CEIDG albo KRS"
+czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku"
+
+[kwoty]
+limit_proporcjonalny_grosze = "Limit za okres działalności"
+wartosc_poprzedniego_roku = "Sprzedaż w poprzednim roku"
+wartosc_sprzedazy = "Sprzedaż w tym roku do limitu"
+nadwyzka = "Kwota ponad limit"
+
+[ustalenia]
+zwolnienie = "Zwolnienie z VAT przysługuje"
+poprzedni_rok_ponad_limit = "Poprzedni rok przekroczył limit"
+czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit"
+
+[odmowy]
+"vat.czynnosc_przed_pierwsza" = "jest sprzedaż wcześniejsza niż podany dzień pierwszej sprzedaży"
+"vat.limit_czynny" = "podatnik jest czynny, zwolnienie z limitu nie dotyczy"
+"vat.rozpoczecie_inny_rok" = "pierwsza sprzedaż nie przypada w roku poprzednim względem roku badania"

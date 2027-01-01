@@ -7,6 +7,22 @@ from eliczydlo.silnik.podstawa import Podstawa
 # Art. 63 § 1 zaokrągla podstawy i kwoty podatków do pełnych złotych od 50 groszy w górę.
 OP_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
 
+# Art. 63 § 3 wyłącza zaokrąglenie do złotych przy zaliczaniu wpłaty, która nie pokrywa długu z odsetkami.
+OP_63_3 = Podstawa("DU/1997/926", "art. 63 § 3")
+
+# Art. 55 § 2: wpłata nie pokrywająca długu z odsetkami dzieli się proporcjonalnie na należność i odsetki.
+OP_55_2 = Podstawa("DU/1997/926", "art. 55 § 2")
+
+# Art. 61 § 1 i 1a-1b, § 3 pkt 1: forma zapłaty podatku zależy od księgi, opłaty skarbowej i mikroprzedsiębiorcy.
+OP_61_1 = Podstawa("DU/1997/926", "art. 61 § 1")
+OP_61_1A = Podstawa("DU/1997/926", "art. 61 § 1a")
+OP_61_1B = Podstawa("DU/1997/926", "art. 61 § 1b")
+OP_61_3_1 = Podstawa("DU/1997/926", "art. 61 § 3 pkt 1")
+
+# Art. 62 § 1a: wpłatę zalicza się najpierw na koszty doręczonego upomnienia. § 6 wyłącza wpłaty na import z innych długów.
+OP_62_1A = Podstawa("DU/1997/926", "art. 62 § 1a")
+OP_62_6 = Podstawa("DU/1997/926", "art. 62 § 6")
+
 # Art. 53 § 1 i 2 określa, od czego liczą się odsetki, a § 4 wyjaśnia, kiedy ich nie ma.
 OP_53_1 = Podstawa("DU/1997/926", "art. 53 § 1")
 OP_53_2 = Podstawa("DU/1997/926", "art. 53 § 2")

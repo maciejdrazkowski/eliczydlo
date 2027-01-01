@@ -22,7 +22,33 @@ sha256 = "cd9550b59ff5b84831263b0e8c11b6b19fd1c8587bf5233dd1e821627e53cfa2"
 tresc = "1b. Składki na ubezpieczenia rentowe osób, o których mowa w ust. 1 i 1a, finansują z własnych środków, w wysokości 1,5 % podstawy wymiaru ubezpieczeni i w wysokości 6,5 % podstawy wymiaru płatnicy składek."
 
 [[jednostka]]
+jednostka = "art. 18 ust. 8"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "13001a117586f085b7fa913f30ccea2157131fcb442ed97924e5e7c1be449a1d"
+tresc = "8. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe\nubezpieczonych, o których mowa w art. 6 ust. 1 pkt 5 i 5a, stanowi zadeklarowana\nkwota, nie niższa jednak niż 60 % prognozowanego przeciętnego wynagrodzenia\nmiesięcznego przyjętego do ustalenia kwoty ograniczenia rocznej podstawy wymiaru\nskładek, ogłoszonego w trybie art. 19 ust. 10 na dany rok kalendarzowy. Składka\nw nowej wysokości obowiązuje od dnia 1 stycznia do dnia 31 grudnia danego roku."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "1d35b940a536b874a4f4b1e42c275e7fe5894c43dfd32027759bd8a14649ad7f"
+tresc = "8. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa w art. 6 ust. 1 pkt 5 i 5a, stanowi zadeklarowana kwota, nieniższa jednak niż 60 % prognozowanego przeciętnego wynagrodzenia miesięcznego przyjętego do ustalenia kwoty ograniczenia rocznej podstawy wymiaru składek, ogłoszonego w trybie art. 19 ust. 10 na dany rok kalendarzowy. Składka w nowej wysokości obowiązuje od dnia 1 stycznia do dnia 31 grudnia danego roku."
+
+[[jednostka]]
 jednostka = "art. 18a ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "ac6632580891dfdac5fb92e21a2d6c90f053002bf09e8203a62e2e5cd6412146"
+tresc = "1. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe\nubezpieczonych, o których mowa w art. 8 ust. 6 pkt 1, w okresie pierwszych\n24 miesięcy kalendarzowych od dnia rozpoczęcia wykonywania działalności\ngospodarczej stanowi zadeklarowana kwota, nie niższa jednak niż 30 % kwoty\nminimalnego wynagrodzenia."
 
 [[jednostka.wersja]]
 od = 2026-10-04
@@ -30,6 +56,16 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "674660aefbeabe83e1cfe44b1631632580ed4c8218acc6372aaffc511514b1ef"
 tresc = "1. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa w art. 8 ust. 6 pkt 1, w okresie pierwszych 24 miesięcy kalendarzowych od dnia rozpoczęcia wykonywania działalności gospodarczej stanowi zadeklarowana kwota, nieniższa jednak niż 30 % kwoty minimalnego wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 18a ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "9d76c7d847836c77fddc717f2d1c315a98c19cae85c5d090135c0bbd4fc444af"
+tresc = "1)\n\nprowadzą lub w okresie ostatnich 60 miesięcy kalendarzowych przed dniem\nrozpoczęcia wykonywania działalności gospodarczej prowadziły pozarolniczą\ndziałalność;"
 
 [[jednostka]]
 jednostka = "art. 18c ust. 1"
@@ -42,7 +78,101 @@ sha256 = "17607e3442283f00252fd886255f13da78a5aca62fa67e158c26eb683fefbeab"
 tresc = "1. Podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonego, o którym mowa w art. 8 ust. 6 pkt 1, którego roczny przychód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym nie przekroczył kwoty 120 000 złotych, uzależniona jest od dochodu z pozarolniczej działalności gospodarczej w rozumieniu przepisów o podatku dochodowym od osób fizycznych, zwanego dalej „dochodem z pozarolniczej działalności gospodarczej”, uzyskanego w poprzednim roku kalendarzowym."
 
 [[jednostka]]
+jednostka = "art. 18c ust. 11 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "7abaff0854ab2236731ab35d3725db6cb4334c3600366ea7f82e0e8d34b55ae9"
+tresc = "3) w poprzednim roku kalendarzowym prowadziły pozarolniczą działalność gospodarczą przez mniej niż 60 dni kalendarzowych;"
+
+[[jednostka]]
+jednostka = "art. 18c ust. 11 pkt 6"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "52ce6f8cc51ceec3655c0a889436f0645d52bfb16ccac316896bbe2190bd40f3"
+tresc = "6)\n\nustalały podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe\nzgodnie z niniejszym artykułem przez 36 miesięcy kalendarzowych w ciągu\nostatnich 60 miesięcy kalendarzowych prowadzenia pozarolniczej działalności\ngospodarczej. Do powyższych limitów wlicza się, jako pełny miesiąc, każdy\nmiesiąc kalendarzowy, w którym osoba odpowiednio ustalała podstawę składek\nna ubezpieczenia emerytalne i rentowe zgodnie z niniejszym artykułem lub\nprowadziła pozarolniczą działalność gospodarczą przez co najmniej jeden dzień\nkalendarzowy."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "289bfb5ee9050344bffe32dc5468c67287d2f0694cb70519a7dd02e4c83a6df4"
+tresc = "6) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 18c ust. 11a"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "7d289db17965301a4c113fc826022749bb2c8c61c41c5c6989d8e837958288aa"
+tresc = "11a. Ubezpieczony, o którym mowa w ust. 1, może korzystać z uprawnienia do ustalania podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe zgodnie z niniejszym artykułem maksymalnie przez 36 miesięcy kalendarzowych w każdym okresie 60 miesięcy kalendarzowych prowadzenia pozarolniczej działalności gospodarczej."
+
+[[jednostka]]
+jednostka = "art. 18c ust. 12"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "7152614837893a6ae8fda3afdbdc7499b11ab9ef2fb0cdd2960928235fee90e1"
+tresc = "12. W przypadku osób, do których w poprzednim roku kalendarzowym miały\n\nzastosowanie przepisy dotyczące zryczałtowanego podatku dochodowego w formie:\n1)\n\nkarty podatkowej, i które nie korzystały ze zwolnienia sprzedaży od podatku od\ntowarów i usług na podstawie art. 113 ust. 1 i 9 ustawy z dnia 11 marca 2004 r.\no podatku od towarów i usług, przez:\na)\n\nroczny przychód z pozarolniczej działalności gospodarczej uzyskany\nw poprzednim roku kalendarzowym, o którym mowa w ust. 1, należy\nrozumieć wartość sprzedaży, o której mowa w art. 2 pkt 22 ustawy z dnia\n11 marca\n\n2004 r.\n\no podatku\n\nod\n\ntowarów\n\ni usług,\n\npodlegającej\n\nopodatkowaniu tym podatkiem, bez kwoty tego podatku,\nb)\n\nroczny dochód z pozarolniczej działalności gospodarczej uzyskany\nw poprzednim roku kalendarzowym, o którym mowa w ust. 4, należy\nrozumieć roczny przychód z pozarolniczej działalności gospodarczej,\nw rozumieniu lit. a, pomnożony przez współczynnik 0,5;\n\n2)\n\nryczałtu\n\nod\n\nprzychodów\n\newidencjonowanych,\n\nprzez\n\nroczny\n\ndochód\n\nz pozarolniczej działalności gospodarczej uzyskany w poprzednim roku\nkalendarzowym, o którym mowa w ust. 4, należy rozumieć roczny przychód\nz pozarolniczej działalności gospodarczej, o którym mowa w ust. 1, pomnożony\nprzez współczynnik 0,5."
+
+[[jednostka]]
+jednostka = "art. 18c ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "f315340bbfecb5af600ac517af2b549a7a90041a6cd8724c3aa9e5f7d9879809"
+tresc = "2. Podstawa wymiaru składek, o której mowa w ust. 1, nie może przekroczyć\n60 % prognozowanego przeciętnego wynagrodzenia ogłoszonego w trybie art. 19\nust. 10 na dany rok kalendarzowy i nie może być niższa niż 30 % kwoty minimalnego\nwynagrodzenia obowiązującego w styczniu danego roku."
+
+[[jednostka]]
+jednostka = "art. 18c ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "c8b3a73e3471c34c989b6f2540ec3fb3cd2e82a39d06f9837af2ccf7b5582769"
+tresc = "3. Podstawę wymiaru składek, o której mowa w ust. 1, ubezpieczony ustala na\ndany rok kalendarzowy, mnożąc przeciętny miesięczny dochód z pozarolniczej\ndziałalności gospodarczej uzyskany w poprzednim roku kalendarzowym, obliczony\nzgodnie z ust. 4, przez współczynnik 0,5. Otrzymany wynik jest zaokrąglany do\npełnych groszy w górę, jeśli końcówka jest równa lub wyższa niż 0,5 grosza, lub\nw dół, jeśli jest niższa."
+
+[[jednostka]]
+jednostka = "art. 18c ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "eef709897f8b8359a515a947b1cc37cdb7c0187036dda1b461ffc8829278401d"
+tresc = "4. Przeciętny miesięczny dochód z pozarolniczej działalności gospodarczej\nuzyskany w poprzednim roku kalendarzowym jest obliczany według następującego\nwzoru:\nroczny dochód z pozarolniczej działalności gospodarczej uzyskany\nw poprzednim roku kalendarzowym\nliczba dni kalendarzowych prowadzenia pozarolniczej działalności\n\n× 30\n\ngospodarczej w poprzednim roku kalendarzowym\ni jest zaokrąglany do pełnych groszy w górę, jeśli końcówka jest równa lub wyższa niż\n0,5 grosza, lub w dół, jeśli jest niższa."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "98bac11e397e9bf17cb94319dfc26a26633dd27e6565563671250d5eff06dffe"
+tresc = "4. Przeciętny miesięczny dochód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym jest obliczany według następującego wzoru:\n\nroczny dochód z pozarolniczej działalności gospodarczej uzyskany\n\nw poprzednim roku kalendarzowym\n\n× 30\nliczba dni kalendarzowych prowadzenia pozarolniczej działalności gospodarczej\n\nw poprzednim roku kalendarzowym\ni jest zaokrąglany do pełnych groszy w górę, jeśli końcówka jest równa lub wyższa niż 0,5 grosza, lub w dół, jeśli jest niższa."
+
+[[jednostka]]
 jednostka = "art. 18c ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "dff8541ed0b84138c110b4d46e26a845b0c847f69a2cc61f5ad271f807b56fbb"
+tresc = "7. Roczny limit przychodu z pozarolniczej działalności gospodarczej, o którym\nmowa w ust. 1, w przypadku rozpoczęcia, zakończenia lub zawieszenia prowadzenia\ndziałalności\n\nw ciągu\n\npoprzedniego\n\nroku\n\nkalendarzowego\n\nzmniejsza\n\nsię\n\nproporcjonalnie, dzieląc kwotę 120 000 złotych przez liczbę dni kalendarzowych\nw poprzednim roku kalendarzowym i mnożąc przez liczbę dni kalendarzowych\n2025-01-21\n\n©Kancelaria Sejmu\n\nprowadzenia\n\ns. 40/173\n\npozarolniczej\n\ndziałalności\n\ngospodarczej\n\nw poprzednim\n\nroku\n\nkalendarzowym. Otrzymany wynik jest zaokrąglany do pełnych groszy w górę, jeśli\nkońcówka jest równa lub wyższa niż 0,5 grosza, lub w dół, jeśli jest niższa."
 
 [[jednostka.wersja]]
 od = 2026-10-04
@@ -70,6 +200,16 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "c60d920ebd711a3e0b7aeb14c7299e825382d64c53d41acb067e166069823d97"
 tresc = "10. Minister właściwy do spraw zabezpieczenia społecznego ogłasza w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski” do końca poprzedniego roku kalendarzowego, w drodze obwieszczenia, kwotę ograniczenia rocznej podstawy wymiaru składki, o której mowa w ust. 1, oraz przyjętą do jej ustalenia kwotę prognozowanego przeciętnego wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 20 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "8f917de14a15e44fd55980feeca415b1c6fbfdda7ec46a2eaad4076a9c25914f"
+tresc = "3. Podstawa wymiaru składek na ubezpieczenie chorobowe osób, które\nubezpieczeniu chorobowemu podlegają dobrowolnie, nie może przekraczać\nmiesięcznie 250 % prognozowanego przeciętnego wynagrodzenia, o którym mowa\nw art. 19 ust. 10."
 
 [[jednostka]]
 jednostka = "art. 22 ust. 1 pkt 1"
@@ -123,6 +263,14 @@ tresc = "4. Należności z tytułu składek ulegają przedawnieniu po upływie 5
 
 [[jednostka]]
 jednostka = "art. 47 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b77ea335b112501c6e33a109267ff9633e051b5367ee658cbbca36ea16a7c0de"
+tresc = "1. Płatnik składek przesyła w tym samym terminie deklarację\nrozliczeniową, imienne raporty miesięczne oraz opłaca składki za dany miesiąc,\nz zastrzeżeniem ust. 1a, nie później niż:\n1)\n\n(uchylony)\n\n2)\n\ndo 5 dnia następnego miesiąca – dla jednostek budżetowych i samorządowych\nzakładów budżetowych;\n\n3)\n\ndo 15 dnia następnego miesiąca – dla płatników składek posiadających\nosobowość prawną;\n\n4)\n\ndo 20 dnia następnego miesiąca – dla pozostałych płatników składek."
 
 [[jednostka.wersja]]
 od = 2026-10-04

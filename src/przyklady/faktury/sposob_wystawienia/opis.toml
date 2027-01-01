@@ -1,4 +1,4 @@
-pytanie = "Czy faktura sprzedaży musi iść do KSeF i czy wolno ją wystawić offline albo poza KSeF? Stan liczy się na na_dzien przykładu."
+pytanie = "Czy faktura sprzedaży musi iść do KSeF i czy wolno ją wystawić offline albo poza KSeF? Stan liczy się na dzień wystawienia."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -34,7 +34,6 @@ limit_miesiaca = "faktury poza KSeF mieszczą się w limicie miesiąca"
 
 [odmowy]
 "faktury.brak_sprzedazy_2024" = "sprzedaż z 2024 r. nie została podana, a dzień jest w okresie odroczenia z art. 145l"
-"przepisy.brak_reguly" = "dzień jest przed 1.02.2026, więc przepisu o KSeF jeszcze nie ma"
 
 [[watpliwosc]]
 pole = "utracone_prawo"

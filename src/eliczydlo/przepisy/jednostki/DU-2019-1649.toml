@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 10 pkt 7"
+
+[[jednostka.wersja]]
+od = 2019-08-30
+eli_tekstu = "DU/2019/1649"
+stan_prawny = 2019-08-30
+sha256 = "3b2e8568e571d09c892c94cd025c5091acd57f2d3100018083a85c8470604aa4"
+tresc = "7)\n\nw art. 8:\na)\n\nust. 2 otrzymuje brzmienie:\n„2. Termin zapłaty określony w umowie nie może przekraczać 30 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, a w transakcjach handlowych, w których dłużnikiem jest podmiot publiczny będący podmiotem leczniczym, termin ten nie może przekraczać 60 dni. W przypadku gdy strony ustalą harmonogram spełnienia świadczenia pieniężnego w częściach, termin ten stosuje się do zapłaty każdej części świadczenia pieniężnego.”,\n\nb) uchyla się ust. 3,\nc)\n\nust. 4 otrzymuje brzmienie:\n„4. Jeżeli ustalony w umowie termin zapłaty jest dłuższy niż 30 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, wierzycielowi, który spełnił\nswoje świadczenie, po upływie 30 dni przysługują odsetki, o których mowa w ust. 1.”,\n\nd) po ust. 4 dodaje się ust. 4a w brzmieniu:\n„4a. Jeżeli w transakcji handlowej, w której dłużnikiem jest podmiot publiczny będący podmiotem leczniczym, ustalony w umowie termin zapłaty jest dłuższy niż 60 dni, liczonych od dnia doręczenia dłużnikowi faktu03.09.2019\n\n©Kancelaria Sejmu\n\ns. 12/21\n\nry lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, wierzycielowi, który spełnił swoje\nświadczenie, po upływie 60 dni przysługują odsetki, o których mowa w ust. 1.”,\ne)\n\nust. 5 otrzymuje brzmienie:\n„5. W przypadku gdy nie jest możliwe ustalenie dnia doręczenia faktury lub rachunku potwierdzających\ndostawę towaru lub wykonanie usługi albo gdy faktura lub rachunek zostały doręczone przed dostawą towaru lub\nwykonaniem usługi, termin zapłaty, o którym mowa w ust. 2 albo art. 13 ust. 2 pkt 3 lub 4, jest liczony od dnia\notrzymania przez dłużnika towaru lub usługi.”;"

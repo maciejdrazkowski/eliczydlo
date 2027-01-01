@@ -41,6 +41,22 @@ from eliczydlo.moduly.rdzen.dane import (
     ZalozonaFirma,
     ZrobKopie,
 )
+from eliczydlo.moduly.rdzen import (
+    przepisy,
+    usluga_kody,
+    usluga_kontrahent,
+    usluga_kurs,
+    usluga_osoby,
+    usluga_qr,
+    usluga_udzialy_podatek,
+    usluga_wersja,
+    usluga_wycena,
+    usluga_wystapienie,
+    usluga_zamkniecie,
+    usluga_zapisy,
+    usluga_zlozenia,
+)
+from eliczydlo.moduly.rdzen.usluga_zobowiazania import zobowiazania as zobowiazania
 from eliczydlo.moduly.rdzen.usluga_kurs import (
     cofnij_kurs as cofnij_kurs,
     cofnij_kurs_nbp as cofnij_kurs_nbp,
@@ -81,7 +97,7 @@ from eliczydlo.silnik.transakcja import BladTransakcji, transakcja, zajeta
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, napraw_znacznik, sciezka_nowej, sciezka_starej
 
-KODY_ODMOW: tuple[str, ...] = (
+_KODY_USLUGI: tuple[str, ...] = (
     "rdzen.karta_podatkowa",
     "rdzen.nazwa_pusta",
     "rdzen.nazwa_zla",
@@ -107,6 +123,24 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.cel_brak",
     "rdzen.cel_bez_szyfrowania",
     "rdzen.kopia_brak",
+)
+
+# Kody odmów modułu rdzen, także z części tematycznych. Spis czyta tylko tę listę.
+KODY_ODMOW: tuple[str, ...] = (
+    *_KODY_USLUGI,
+    *przepisy.KODY_ODMOW,
+    *usluga_kody.KODY_ODMOW,
+    *usluga_kontrahent.KODY_ODMOW,
+    *usluga_kurs.KODY_ODMOW,
+    *usluga_osoby.KODY_ODMOW,
+    *usluga_qr.KODY_ODMOW,
+    *usluga_udzialy_podatek.KODY_ODMOW,
+    *usluga_wersja.KODY_ODMOW,
+    *usluga_wycena.KODY_ODMOW,
+    *usluga_zamkniecie.KODY_ODMOW,
+    *usluga_wystapienie.KODY_ODMOW,
+    *usluga_zapisy.KODY_ODMOW,
+    *usluga_zlozenia.KODY_ODMOW,
 )
 
 NAZWA_CONFIGU = "config.toml"

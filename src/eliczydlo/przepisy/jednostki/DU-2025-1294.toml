@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 12"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "a4707b3aac6b32c620a72531be215e51e788862bd1c7761691d4b5024e5c3a63"
+tresc = "§ 12. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2026 r.\n\nMinister Finansów i Gospodarki: A. Domański"
+
+[[jednostka]]
+jednostka = "§ 3 ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "ede5a3a61cd840d30e6623843f8364ec541a337e1bbf11205788a7b2da074482"
+tresc = "1) niewpisane lub błędnie wpisane przychody łącznie nie przekraczają 0,5 % przychodu wykazanego w ewidencji za dany rok podatkowy lub przychodu wykazanego w roku podatkowym do dnia, w którym organ podatkowy stwierdził te błędy, lub"
+
+[[jednostka]]
+jednostka = "§ 6"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "733edbffb4825be01bc0be1bc7034dc82fa6a563fdb0aa9ec618c7685983cbca"
+tresc = "§ 6. Zapisy w ewidencji są dokonywane na podstawie dowodów, o których mowa w § 4 i § 5, najpóźniej do 20. dnia każdego miesiąca za miesiąc poprzedni."

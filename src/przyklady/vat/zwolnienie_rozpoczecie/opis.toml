@@ -1,0 +1,20 @@
+pytanie = "Czy sprzedaż w roku rozpoczęcia działalności mieści się w limicie 240 000 zł proporcjonalnym do okresu działalności z art. 113 ust. 9, i od której czynności zwolnienie traci moc? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
+dzien = "koniec_okresu"
+
+[pola]
+pierwsza_czynnosc = "dzień pierwszej czynności z art. 5, nie dzień wpisu do CEIDG albo KRS"
+czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku"
+
+[kwoty]
+limit_proporcjonalny_grosze = "Limit za okres działalności"
+wartosc_sprzedazy = "Sprzedaż w tym roku do limitu"
+nadwyzka = "Kwota ponad limit"
+
+[ustalenia]
+zwolnienie = "Zwolnienie z VAT przysługuje"
+czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit"
+
+[odmowy]
+"vat.czynnosc_przed_pierwsza" = "jest sprzedaż wcześniejsza niż podany dzień pierwszej sprzedaży"
+"vat.limit_czynny" = "podatnik jest czynny, zwolnienie z limitu nie dotyczy"
+"vat.rozpoczecie_inny_rok" = "dzień pierwszej sprzedaży nie przypada w sprawdzanym roku"

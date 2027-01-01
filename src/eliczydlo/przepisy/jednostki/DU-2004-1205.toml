@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 13a ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-01-16
+eli_tekstu = "DU/2026/91"
+stan_prawny = 2026-01-16
+sha256 = "25a3341427180a9c8b28cff35929f19955c354e454cb66882ffa535c09143a8a"
+tresc = "1. Wpłaty dokonywane na IKZE w roku kalendarzowym nie mogą przekroczyć kwoty odpowiadającej 1,2-krotności przeciętnego prognozowanego wynagrodzenia miesięcznego w gospodarce narodowej na dany rok określonego w ustawie budżetowej lub ustawie o prowizorium budżetowym lub w ich projektach, jeżeli odpowiednie ustawy nie zostały uchwalone, z zastrzeżeniem ust. 1a."
+
+[[jednostka]]
 jednostka = "art. 13a ust. 1a"
 
 [[jednostka.wersja]]

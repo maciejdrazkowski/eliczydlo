@@ -1,0 +1,142 @@
+opis = "Rok podatkowy od 1.01.2027 z oprocentowaniem o stopie stałej: uproszczenie nie."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+poczatek_roku = 2027-01-01
+dzien_umowy = 2026-06-01
+dzien_splaty = 2031-06-01
+oprocentowanie_z_obwieszczenia = true
+stopa_zmienna_co_3_miesiace = false
+inne_oplaty = false
+najwyzszy_poziom_w_roku = "20000000"
+pozyczkodawca_z_raju = false
+
+[[fakt]]
+id = "lata"
+klucz = "cit.tp_pozyczka_lata"
+wartosc = "5"
+dzien = 2025-01-17
+podstawy = [3]
+
+[[fakt]]
+id = "limit_poziomu"
+klucz = "cit.tp_pozyczka_limit"
+wartosc = "20000000"
+dzien = 2025-01-17
+podstawy = [4]
+
+[[fakt]]
+id = "stopa_od_2027"
+klucz = "cit.tp_pozyczka_stopa_zmienna"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11g ust. 1 pkt 1"
+cytat = "oprocentowanie pożyczki w ujęciu rocznym na dzień zawarcia umowy jest ustalane w oparciu o rodzaj bazowej stopy procentowej i marżę, określone w obwieszczeniu ministra właściwego do spraw finansów publicznych aktualnym na dzień zawarcia tej umowy;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11g ust. 1 pkt 2"
+cytat = "nie przewidziano wypłaty innych niż odsetki opłat związanych z udzieleniem lub obsługą pożyczki, w tym prowizji lub premii;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11g ust. 1 pkt 3"
+cytat = "pożyczka została udzielona na okres niedłuższy niż 5 lat;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11g ust. 1 pkt 4"
+cytat = "w trakcie roku podatkowego łączny poziom zobowiązań albo należności podmiotu powiązanego z tytułu kapitału pożyczek z podmiotami powiązanymi liczony odrębnie dla udzielonych oraz zaciągniętych pożyczek wynosi niewięcej niż 20 000 000 zł lub równowartość tej kwoty;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11g ust. 1 pkt 5"
+cytat = "pożyczkodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2 pkt 1"
+cytat = "1) art. 11g ust. 1 pkt 1 ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się do transakcji kontrolowanych dokonywanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r.;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11n pkt 12"
+cytat = "12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 11g."
+
+[[rachunek]]
+krok = "stopa_wymagana"
+dzialanie = "ustal"
+z = ["dane.poczatek_roku", "fakt.stopa_od_2027"]
+wynik = true
+podstawy = [6]
+[[rachunek]]
+krok = "koniec_okresu_pozyczki"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_umowy", "fakt.lata"]
+wynik = 2031-06-01
+podstawy = [3]
+[[rachunek]]
+krok = "okres_w_granicy"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_splaty", "krok.koniec_okresu_pozyczki"]
+wynik = true
+podstawy = [3]
+[[rachunek]]
+krok = "poziom_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.najwyzszy_poziom_w_roku", "fakt.limit_poziomu"]
+wynik = true
+podstawy = [4]
+[[rachunek]]
+krok = "bez_innych_oplat"
+dzialanie = "ustal"
+z = ["dane.inne_oplaty"]
+wynik = true
+podstawy = [2]
+[[rachunek]]
+krok = "oprocentowanie_z_obwieszczenia"
+dzialanie = "ustal"
+z = ["dane.oprocentowanie_z_obwieszczenia"]
+wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "pozyczkodawca_spoza_raju"
+dzialanie = "ustal"
+z = ["dane.pozyczkodawca_z_raju"]
+wynik = true
+podstawy = [5]
+[[rachunek]]
+krok = "stopa_zmienna"
+dzialanie = "ustal"
+z = ["krok.stopa_wymagana", "dane.stopa_zmienna_co_3_miesiace"]
+wynik = false
+podstawy = [1, 6]
+[[rachunek]]
+krok = "uproszczenie"
+dzialanie = "ustal"
+z = ["krok.okres_w_granicy", "krok.poziom_w_granicy", "krok.bez_innych_oplat", "krok.oprocentowanie_z_obwieszczenia", "krok.pozyczkodawca_spoza_raju", "krok.stopa_zmienna"]
+wynik = false
+podstawy = [1, 7]
+
+[ustalenia]
+okres_w_granicy = true
+poziom_w_granicy = true
+bez_innych_oplat = true
+oprocentowanie_z_obwieszczenia = true
+pozyczkodawca_spoza_raju = true
+stopa_zmienna = false
+uproszczenie = false
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

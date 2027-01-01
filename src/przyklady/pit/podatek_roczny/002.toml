@@ -1,0 +1,126 @@
+opis = "Skala, dochód 120 000 zł, równo z granicą pierwszego wiersza: podatek liczy się jeszcze z pierwszego wiersza, 10 800 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod = "120000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[[fakt]]
+id = "stawka1"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [1]
+
+[[fakt]]
+id = "zmniejszenie1"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [1]
+
+[[fakt]]
+id = "granica"
+klucz = "pit.skala/2/ponad"
+wartosc = "120000"
+podstawy = [2]
+
+[[fakt]]
+id = "stala2"
+klucz = "pit.skala/2/stala"
+wartosc = "10800"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka2"
+klucz = "pit.skala/2/stawka"
+wartosc = "0.32"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "10 800 zł + 32 % nadwyżki ponad 120 000 zł"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.inne_dochody"]
+wynik = "120000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.suma_dochodow", "dane.odliczenia"]
+wynik = "120000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_do_opodatkowania"
+dzialanie = "przyjmij"
+z = ["krok.po_odliczeniach"]
+wynik = "120000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.dochod_do_opodatkowania"]
+wynik = "120000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_przekroczony"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.podstawa", "fakt.granica"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "iloczyn_stawki"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka1"]
+wynik = "14400.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "roznica"
+z = ["krok.iloczyn_stawki", "fakt.zmniejszenie1"]
+wynik = "10800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "10800"
+podstawy = [3]
+
+[wynik]
+suma_dochodow = "120000.00"
+po_odliczeniach = "120000.00"
+dochod_do_opodatkowania = "120000.00"
+podstawa = "120000"
+podatek_przed_zaokragleniem = "10800.00"
+podatek = "10800"
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

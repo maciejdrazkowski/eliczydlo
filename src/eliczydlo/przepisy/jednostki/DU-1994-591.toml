@@ -2,6 +2,36 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 29 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "0655988c9c1de5bcaf171723c77d09cbc0632119127f6c91b2d80e742dc2713b"
+tresc = "1. Jeżeli założenie kontynuacji działalności, o którym mowa w art. 5 ust. 2, nie jest zasadne, to wycena aktywów jednostki następuje po cenach sprzedaży netto możliwych do uzyskania, niewyższych od cen ich nabycia albo kosztów wytworzenia, pomniejszonych o dotychczasowe odpisy amortyzacyjne lub umorzeniowe, a także odpisy z tytułu trwałej utraty wartości. W takim przypadku jednostka jest również obowiązana utworzyć rezerwę na przewidywane dodatkowe koszty i straty spowodowane zaniechaniem lub utratą zdolności do kontynuowania działalności."
+
+[[jednostka]]
+jednostka = "art. 29 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "a0456037d2331f33bd819e5efdc1550bb2b42d426c1190ecdcc8bd98e667fd29"
+tresc = "2. Wycena po cenach sprzedaży netto i utworzenie rezerwy następują w szczególności w przeddzień postawienia jednostki w stan likwidacji lub ogłoszenia upadłości, na koniec roku obrotowego, jeżeli na dzień zatwierdzenia sprawozdania finansowego za dany rok obrotowy jednostka nie będzie kontynuowała działalności, na koniec roku obrotowego przypadającego w czasie trwania postępowania likwidacyjnego lub upadłościowego, a także w przeddzień przekazania, podziału lub sprzedaży jednostki, jeżeli odpowiednia umowa nie przewiduje przyjęcia za podstawę rozliczeń wartości majątku ustalonej przy założeniu, że działalność gospodarcza będzie przez jednostkę kontynuowana."
+
+[[jednostka]]
+jednostka = "art. 29 ust. 2a"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "b061473c86333feb2d7c83db4cf0f5ca7b87ab810a0ac88c3194b32f506467b7"
+tresc = "2a. Różnica powstała w wyniku wyceny oraz utworzenia rezerwy, o których mowa w ust. 1, wpływa na kapitał (fundusz) z aktualizacji wyceny."
+
+[[jednostka]]
 jednostka = "art. 3 ust. 1 pkt 1a"
 
 [[jednostka.wersja]]
@@ -20,6 +50,16 @@ eli_tekstu = "DU/2026/522"
 stan_prawny = 2026-03-26
 sha256 = "6252f927400d78ff13b16068131a1f4b6ae29d8257e927b838754db32a0538ff"
 tresc = "1b) jednostce małej – rozumie się przez to jednostkę niebędącą jednostką mikro, która w roku obrotowym, za który sporządza sprawozdanie finansowe, oraz w roku poprzedzającym ten rok obrotowy, a w przypadku jednostki rozpoczynającej działalność albo prowadzenie ksiąg rachunkowych w sposób określony ustawą – w roku obrotowym, w którym rozpoczęła działalność albo prowadzenie ksiąg rachunkowych w sposób określony ustawą, nie przekroczyła co najmniej dwóch z następujących trzech wielkości:\na) 33 000 000 zł – w przypadku sumy aktywów bilansu na koniec roku obrotowego,\nb) 66 000 000 zł – w przypadku przychodów netto ze sprzedaży towarów i produktów za rok obrotowy,\nc) 50 osób – w przypadku średniorocznego zatrudnienia w przeliczeniu na pełne etaty\n– przy czym jednostka traci status jednostki małej, jeżeli w roku obrotowym, za który sporządza sprawozdanie finansowe, oraz w roku poprzedzającym ten rok obrotowy przekroczyła co najmniej dwie z trzech tych wielkości;"
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1 pkt 9"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "486fe5d8ea8299a0d0f591dc7f385eb9cd040ddc8614c42ea57257e5560afd76"
+tresc = "9) roku obrotowym – rozumie się przez to rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych, stosowany również do celów podatkowych. Rok obrotowy lub jego zmiany określa statut lub umowa, na podstawie której utworzono jednostkę. Jeżeli jednostka rozpoczęła działalność w drugiej połowie przyjętego roku obrotowego, to można księgi rachunkowe i sprawozdanie finansowe za ten okres połączyć z księgami rachunkowymi i sprawozdaniem finansowym za rok następny. W przypadku zmiany roku obrotowego pierwszy po zmianie rok obrotowy powinien być dłuższy niż 12 kolejnych miesięcy;"
 
 [[jednostka]]
 jednostka = "art. 64 ust. 1 pkt 4"

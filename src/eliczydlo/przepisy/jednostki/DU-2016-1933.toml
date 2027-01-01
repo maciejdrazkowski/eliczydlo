@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2016-11-30
+eli_tekstu = "DU/2016/1933"
+stan_prawny = 2016-11-30
+sha256 = "60938e18dee4349f1c0b7f84bd82aba0b9bc085cb24fef3764053dd40c6c4ad1"
+tresc = "3)\n\nw art. 26e:\na)\n\nw ust. 2 w pkt 4 kropkę zastępuje się średnikiem i dodaje się pkt 5 w brzmieniu:\n„5)\n\nkoszty uzyskania i utrzymania patentu, prawa ochronnego na wzór użytkowy, prawa z rejestracji wzoru przemysłowego, poniesione przez podatnika będącego mikroprzedsiębiorcą, małym lub średnim przedsiębiorcą\nw rozumieniu przepisów o swobodzie działalności gospodarczej, na:\na)\n\nprzygotowanie dokumentacji zgłoszeniowej i dokonanie zgłoszenia do Urzędu Patentowego Rzeczypospolitej Polskiej lub odpowiedniego zagranicznego organu, łącznie z kosztami wymaganych tłumaczeń\nna język obcy,\n\nb) prowadzenie postępowania przez Urząd Patentowy Rzeczypospolitej Polskiej lub odpowiedni zagraniczny organ, poniesione od momentu zgłoszenia do tych organów, w szczególności opłaty urzędowe\ni koszty zastępstwa prawnego i procesowego,\nc)\n\nodparcie zarzutów niespełnienia warunków wymaganych do uzyskania patentu, prawa ochronnego\nna wzór użytkowy lub prawa z rejestracji wzoru przemysłowego zarówno w postępowaniu zgłoszeniowym, jak i po jego zakończeniu, w szczególności koszty zastępstwa prawnego i procesowego, zarówno\nw Urzędzie Patentowym Rzeczypospolitej Polskiej, jak i w odpowiednim zagranicznym organie,\n\nd) opłaty okresowe, opłaty za odnowienie, tłumaczenia oraz dokonywanie innych czynności koniecznych\ndla nadania lub utrzymania ważności patentu, prawa ochronnego na wzór użytkowy oraz prawa z rejestracji wzoru przemysłowego, w szczególności koszty walidacji patentu europejskiego.”,"
+
+[[jednostka]]
+jednostka = "art. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2016-11-30
+eli_tekstu = "DU/2016/1933"
+stan_prawny = 2016-11-30
+sha256 = "f18302c8e7598a90308e4fd3ce237074351f62a535bf6bdea85226132fb14b13"
+tresc = "4)\n\npo art. 26e dodaje się art. 26ea w brzmieniu:\n„Art. 26ea. 1. Podatnikowi, który w roku rozpoczęcia prowadzenia działalności gospodarczej poniósł stratę\nalbo osiągnął dochód niższy od kwoty przysługującego za ten rok odliczenia określonego w art. 26e ust. 1, przysługuje\nkwota stanowiąca:\n1)\n\n18% nieodliczonego na podstawie art. 26e ust. 1 odliczenia – w przypadku podatnika opodatkowanego według\nzasad określonych w art. 27 ust. 1 albo\n\n2)\n\n19% nieodliczonego na podstawie art. 26e ust. 1 odliczenia – w przypadku podatnika opodatkowanego według\nzasad określonych w art. 30c.\n\n2. Przepis ust. 1 stosuje się również w roku następującym bezpośrednio po roku rozpoczęcia działalności gospodarczej, jeżeli w tym roku podatnik, o którym mowa w ust. 1, jest mikroprzedsiębiorcą, małym lub średnim przedsiębiorcą w rozumieniu przepisów o swobodzie działalności gospodarczej.\n3. Kwota wykazana przez podatnika w zeznaniu, przysługująca na podstawie ust. 1 lub 2, stanowi pomoc\nde minimis udzielaną w zakresie i na zasadach określonych w bezpośrednio obowiązujących aktach prawa wspólnotowego dotyczących pomocy w ramach zasady de minimis.\n4. Przepisu ust. 1 nie stosuje się do podatnika rozpoczynającego prowadzenie działalności gospodarczej, który\nw roku rozpoczęcia tej działalności, a także w okresie dwóch lat, licząc od końca roku poprzedzającego rok jej rozpoczęcia, prowadził działalność gospodarczą samodzielnie lub jako wspólnik spółki niebędącej osobą prawną lub działalność taką prowadził małżonek tej osoby, jeżeli między małżonkami istniała w tym czasie wspólność majątkowa.\n5. Podatnik jest obowiązany do zwrotu wykazanej w zeznaniu kwoty, przysługującej mu na podstawie ust. 1 lub 2,\njeżeli przed upływem trzech lat podatkowych, licząc od końca roku podatkowego, za który złożył to zeznanie, zostanie\npostawiony w stan upadłości lub likwidacji.\n6. Kwoty, o których mowa w ust. 1 i 2, podatnik wykazuje w zeznaniu, o którym mowa w art. 45.”;"

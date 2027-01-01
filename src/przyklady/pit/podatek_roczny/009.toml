@@ -1,0 +1,22 @@
+opis = "JDG na ryczałcie: podatek od dochodu z działalności na skali albo liniowo się tu nie liczy, program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+dochod = "30000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[odmowa]
+kod = "pit.przy_ryczalcie"
+z = []
+podstawy = []
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

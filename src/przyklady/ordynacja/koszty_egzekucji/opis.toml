@@ -1,0 +1,20 @@
+pytanie = "Ile wynosi opłata manipulacyjna i opłata egzekucyjna od należności, gdy egzekucja dotyczy dłużnika? Stan liczy się na dzień wyegzekwowania albo zapłaty z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+naleznosc = "należność główna w złotych"
+odsetki = "odsetki na dzień wyegzekwowania albo zapłaty w złotych"
+upomnienie = "koszty upomnienia w złotych"
+dobrowolnie = "czy dłużnik zapłacił sam po wszczęciu egzekucji"
+dzien = "dzień wyegzekwowania albo zapłaty"
+
+[kwoty]
+oplata_manipulacyjna = "opłata manipulacyjna w złotych, 100 zł po wszczęciu egzekucji"
+oplata_egzekucyjna = "opłata egzekucyjna zaokrąglona do grosza od połowy, po limicie"
+razem = "opłata manipulacyjna i egzekucyjna razem"
+
+[ustalenia]
+"uwaga.wydatki" = "uwaga, że wydatków egzekucyjnych i opłat za protokoły nie doliczono"
+"uwaga.czesciowa" = "uwaga, że przy egzekucji częściowej limit liczy się według art. 64 § 5a, czego nie policzono"
+
+[odmowy]

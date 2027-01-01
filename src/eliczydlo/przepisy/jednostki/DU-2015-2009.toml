@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 12 ust. 3"
+
+[[jednostka.wersja]]
+od = 2015-12-01
+eli_tekstu = "DU/2015/2009"
+stan_prawny = 2015-12-01
+sha256 = "519fe78a3e5ff4c9a66f8f93c6f5fa86e995ed5c2489b22198107a47e5ed78e3"
+tresc = "3.\n\nNumer identyfikacyjny REGON podmiotu gospodarki narodowej składa się z dziewięciu\ncyfr, które nie mogą mieć ukrytego lub jawnego charakteru znaczącego, określającego\npewne cechy podmiotu, przy czym osiem pierwszych cyfr stanowi liczbę porządkową, a\ndziewiąta - cyfrę kontrolną."
+
+[[jednostka]]
+jednostka = "§ 12 ust. 8"
+
+[[jednostka.wersja]]
+od = 2015-12-01
+eli_tekstu = "DU/2015/2009"
+stan_prawny = 2015-12-01
+sha256 = "d78f92da9caae52f2920ef63034c62a95de9251be1c5900cfd8496e9a2488254"
+tresc = "8.\n\nNumer identyfikacyjny REGON jednostki lokalnej składa się z czternastu cyfr, przy\nczym dziewięć pierwszych cyfr jest tożsame z numerem identyfikacyjnym REGON osoby\nprawnej, jednostki organizacyjnej niemającej osobowości prawnej lub osoby fizycznej\nprowadzącej działalność gospodarczą, cztery kolejne cyfry są liczbą porządkową przypisaną\njednostce lokalnej, a czternasta cyfra - cyfrą kontrolną."

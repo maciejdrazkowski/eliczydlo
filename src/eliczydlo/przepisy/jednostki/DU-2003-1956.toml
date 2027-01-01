@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 24"
+
+[[jednostka.wersja]]
+od = 2003-11-28
+eli_tekstu = "DU/2003/1956"
+stan_prawny = 2003-11-28
+sha256 = "59ae0e3882dae4eaefec1e282cad98442575aea4225e9e18fccf9522fbc6b4b2"
+tresc = "Art. 24.\nPrzepisy ustawy mają zastosowanie do dochodów (poniesionych strat) uzyskanych\npocząwszy od dnia 1 stycznia 2004 r."
+
+[[jednostka]]
+jednostka = "art. 25"
+
+[[jednostka.wersja]]
+od = 2003-11-28
+eli_tekstu = "DU/2003/1956"
+stan_prawny = 2003-11-28
+sha256 = "76a85723725fd518dbfa9fd3528281577990ff26a3651d3c33afbc174a0ae3ea"
+tresc = "Art. 25.\nUstawa wchodzi w życie z dniem 1 stycznia 2004 r., z wyjątkiem:\n1) art. 1 pkt 20 lit. d w części dotyczącej ust. 11, art. 4, art. 5, art. 7, art. 8, art.\n13 ust. 5-7, art. 22 oraz art. 23 - które wchodzą w życie z dniem ogłoszenia,\n2) art. 1 pkt 10 lit. a w części dotyczącej pkt 47c - który wchodzi w życie z\ndniem\n1 stycznia 2005 r.\n\n03-12-15"

@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.pit.dane_br import KosztBr, KosztyBr, RodzajKosztuBr
+from eliczydlo.moduly.pit.dane_br import KosztBr, KosztyBr, OddanieZwrotu, RodzajKosztuBr, UlgaBr, ZwrotBr
 from eliczydlo.moduly.pit.podstawy import (
     PIT_8_2_2,
     PIT_26E_1,
@@ -20,12 +20,21 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_26E_5,
     PIT_26E_6,
     PIT_26E_7,
+    PIT_26E_8,
+    PIT_26EA_1,
+    PIT_26EA_1_1,
+    PIT_26EA_1_2,
+    PIT_26EA_2,
+    PIT_26EA_4,
+    PIT_26EA_5,
+    PIT_26EA_5A,
 )
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
-from eliczydlo.silnik.rachunek import Rachunek
+from eliczydlo.silnik.podstawa import Podstawa
+from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
 
@@ -289,6 +298,109 @@ def _dodatkowe(
     return r.zaokraglij("dodatkowe", "Odliczenie dodatkowe centrum", surowe, Zaokraglenie.GROSZ_OD_POLOWY, ())
 
 
+def odlicz_br(r: Rachunek, d: UlgaBr) -> Obliczenie:
+    dochod = r.dana("dochod_dzialalnosci", "Dochód ze źródła", d.dochod_dzialalnosci, Jednostka.ZL)
+    dostepny = r.dana("dochod_dostepny", "Dochód dostępny po stratach i składkach", d.dochod_dostepny, Jednostka.ZL)
+    przyslugujace = r.dana("przyslugujace", "Ulga przysługująca za ten rok", d.przyslugujace, Jednostka.ZL)
+    # Odliczenie nie przekracza dochodu ze źródła, więc limit to mniejszy z dwóch dochodów.
+    mniejszy = r.mniejsza("dochod_mniejszy", "Mniejszy z dochodów", dochod, dostepny, przepisy=(PIT_26E_1,))
+    zero = r.zero("zero_limitu", "Zero", "Limit nie może być ujemny.", (PIT_26E_1,))
+    limit_surowy = r.wieksza("limit_surowy", "Limit przed zaokrągleniem", mniejszy, zero, przepisy=(PIT_26E_1,))
+    limit = r.zaokraglij("limit", "Dochód do odliczenia", limit_surowy, Zaokraglenie.GROSZ_OD_POLOWY, (PIT_26E_1,))
+    wolny = limit
+    uzyte: list[Kwota] = []
+    for reszta in d.reszty:
+        lata = r.przepis("pit.br_lata_odliczenia", jako=f"lata.{reszta.id}")
+        koniec = r.przesun(
+            f"koniec.{reszta.id}", "Koniec ważności reszty", date(reszta.rok, 12, 31), lata, (PIT_26E_8,)
+        )
+        wazna = r.porownaj_dni(
+            f"wazna.{reszta.id}", "Reszta jeszcze ważna", r.dzien, Relacja.NIE_WIEKSZE, koniec, (PIT_26E_8,)
+        )
+        if not wazna:
+            uzyte.append(r.zero(f"uzyto.{reszta.id}", "Użyto z reszty", "minęło sześć lat", (PIT_26E_8,)))
+            continue
+        kwota = r.dana(f"reszta.{reszta.id}", "Reszta ulgi", reszta.kwota, Jednostka.ZL)
+        uzyto = r.mniejsza(f"uzyto.{reszta.id}", "Użyto z reszty", kwota, wolny, przepisy=(PIT_26E_8,))
+        uzyte.append(uzyto)
+        wolny = r.roznica(f"wolne.{reszta.id}", "Wolny limit po resztach", wolny, uzyto, przepisy=(PIT_26E_8,))
+    uzyto_biezace = r.mniejsza(
+        "uzyto_biezace", "Odliczenie z roku bieżącego", przyslugujace, wolny, przepisy=(PIT_26E_1,)
+    )
+    nieodliczone = r.roznica("nieodliczone", "Ulga nieodliczona", przyslugujace, uzyto_biezace, przepisy=(PIT_26E_8,))
+    odliczenie = r.suma("odliczenie", "Odliczenie w roku", *uzyte, uzyto_biezace, przepisy=(PIT_26E_8,))
+    return r.wynik(odliczenie, uzyto_biezace, nieodliczone)
+
+
+def zwrot_br(r: Rachunek, d: ZwrotBr) -> Obliczenie:
+    nieodliczone = r.dana("nieodliczone", "Nieodliczona część ulgi", d.nieodliczone, Jednostka.ZL)
+    if not _przysluguje_zwrot(r, d):
+        return r.wynik(r.zero("zwrot", "Zwrot ulgi", "Zwrot nie przysługuje za ten rok.", (PIT_26EA_1,)))
+    stawka, przepisy = _stawka_zwrotu(r)
+    surowy = r.iloczyn("zwrot_surowy", "Zwrot przed zaokrągleniem", nieodliczone, stawka, przepisy=przepisy)
+    zwrot = r.zaokraglij("zwrot", "Zwrot ulgi", surowy, Zaokraglenie.GROSZ_OD_POLOWY, przepisy)
+    return r.wynik(zwrot)
+
+
+def _przysluguje_zwrot(r: Rachunek, d: ZwrotBr) -> bool:
+    # Zwrot przysługuje w roku rozpoczęcia, w następnym tylko małej albo średniej firmie, a później wcale.
+    roznica = r.dzien.year - d.rok_rozpoczecia
+    if d.wczesniejsza_dzialalnosc:
+        przysluguje = False
+        opis = "Przy wcześniejszej działalności zwrotu nie ma."
+        podstawa = PIT_26EA_4
+    elif roznica == 0:
+        przysluguje = True
+        opis = "W roku rozpoczęcia działalności zwrot przysługuje."
+        podstawa = PIT_26EA_1
+    elif roznica == 1:
+        if d.msp is None:
+            raise Odmowa(
+                "pit.br_brak_msp",
+                "Nie wiadomo, czy firma jest mała lub średnia.",
+                "Uzupełnij odpowiedzi do ulgi B+R za ten rok.",
+                pole="msp",
+                przepisy=(PIT_26EA_2,),
+            )
+        przysluguje = d.msp
+        opis = "W roku następnym zwrot przysługuje tylko małej albo średniej firmie."
+        podstawa = PIT_26EA_2
+    else:
+        przysluguje = False
+        opis = "Zwrot przysługuje tylko w roku rozpoczęcia i w roku następnym."
+        podstawa = PIT_26EA_1
+    r.ustal("przysluguje", "Zwrot przysługuje", przysluguje, opis, (podstawa,))
+    return przysluguje
+
+
+def _stawka_zwrotu(r: Rachunek) -> tuple[Kwota, tuple[Podstawa, ...]]:
+    match r.cechy.opodatkowanie:
+        case Opodatkowanie.SKALA:
+            # Zwrot liczy się od najniższej stawki skali, art. 26ea ust. 1 pkt 1.
+            najnizsza = r.wiersz_tabeli("pit.skala", kod="1")
+            return najnizsza.kwota("stawka"), (PIT_26EA_1_1,)
+        case Opodatkowanie.LINIOWY:
+            return r.przepis("pit.br_zwrot_stawka_liniowy"), (PIT_26EA_1_2,)
+        case _:
+            raise ValueError("Zwrot ulgi B+R liczy się na skali albo na podatku liniowym.")
+
+
+def oddaj_zwrot(r: Rachunek, d: OddanieZwrotu) -> Obliczenie:
+    koniec_zeznania = r.koniec_roku(
+        "koniec_roku_zeznania", "Ostatni dzień roku zeznania", date(d.rok_zeznania, 1, 1), (PIT_26EA_5,)
+    )
+    lata = r.przepis("pit.br_zwrot_lata")
+    granica = r.przesun("granica", "Koniec okresu na oddanie zwrotu", koniec_zeznania, lata, (PIT_26EA_5,))
+    w_okresie = r.porownaj_dni(
+        "w_okresie", "Zdarzenie przed upływem okresu", d.dzien_zdarzenia, Relacja.NIE_WIEKSZE, granica, (PIT_26EA_5,)
+    )
+    if w_okresie:
+        do_oddania = r.dana("do_oddania", "Zwrot ulgi do oddania", d.kwota, Jednostka.ZL)
+    else:
+        do_oddania = r.zero("do_oddania", "Zwrot ulgi do oddania", "Okres na oddanie zwrotu upłynął.", (PIT_26EA_5A,))
+    return r.wynik(do_oddania)
+
+
 def br_wybor[D](klucz: str, regula: Callable[[Rachunek, D], Obliczenie]) -> Wybor[D]:
     # Ten sam układ dla każdej reguły B+R: liczy się na skali i liniowym, a inne formy dostają odmowę z powodem.
     return Wybor(
@@ -332,5 +444,27 @@ def br_wybor[D](klucz: str, regula: Callable[[Rachunek, D], Obliczenie]) -> Wybo
 
 
 KOSZTY_BR: Wybor[KosztyBr] = br_wybor("pit.br_koszty", koszty_kwalifikowane)
+ULGA_BR: Wybor[UlgaBr] = br_wybor("pit.ulga_br", odlicz_br)
+ZWROT_BR: Wybor[ZwrotBr] = br_wybor("pit.br_zwrot", zwrot_br)
+# Zwrot do oddania liczy się też na ryczałcie: obowiązek wynika z wcześniejszego zeznania, a nie z formy teraz.
+ZWROT_ODDANIE: Wybor[OddanieZwrotu] = Wybor(
+    klucz="pit.br_zwrot_oddanie",
+    od=OD,
+    wiersze=(
+        Wiersz(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY, Opodatkowanie.RYCZALT)),
+            regula=oddaj_zwrot,
+            okno=Okno(OD, None),
+        ),
+        # Spółka cywilna i spółka z o.o. dostają te same odmowy co pozostałe ulgi B+R.
+        *br_wybor("pit.br_zwrot_oddanie", oddaj_zwrot).wiersze[-2:],
+    ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
 
-WYBORY: tuple[Wybor[KosztyBr], ...] = (KOSZTY_BR,)
+WYBORY: tuple[Wybor[KosztyBr] | Wybor[UlgaBr] | Wybor[ZwrotBr] | Wybor[OddanieZwrotu], ...] = (
+    KOSZTY_BR,
+    ULGA_BR,
+    ZWROT_BR,
+    ZWROT_ODDANIE,
+)

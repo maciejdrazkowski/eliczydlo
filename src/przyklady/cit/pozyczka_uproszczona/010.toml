@@ -1,0 +1,34 @@
+opis = "Pożyczkodawca nieznany co do kraju: odmowa, bo nie wiadomo, czy jest z kraju stosującego szkodliwą konkurencję."
+na_dzien = 2026-12-31
+brak = ["pozyczkodawca_z_raju"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+poczatek_roku = 2026-01-01
+dzien_umowy = 2026-06-01
+dzien_splaty = 2031-06-01
+oprocentowanie_z_obwieszczenia = true
+stopa_zmienna_co_3_miesiace = false
+inne_oplaty = false
+najwyzszy_poziom_w_roku = "20000000"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11g ust. 1 pkt 5"
+cytat = "pożyczkodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową."
+
+[odmowa]
+kod = "cit.tp_brak_kraju"
+pole = "pozyczkodawca_z_raju"
+z = ["dane.pozyczkodawca_z_raju"]
+podstawy = [1]
+
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

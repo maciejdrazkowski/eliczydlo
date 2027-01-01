@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-12-30
+eli_tekstu = "MP/2025/1308"
+stan_prawny = 2025-12-30
+sha256 = "156246f9dad61967d68a22c0bd6bb2d7583d2382112c8d8aab85df6aa11d9c23"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 30 grudnia 2025 r.\nPoz. 1308\n\nO B W IE S Z CZ E N I E\nM IN I S TR A SPR AW I E DL I WO ŚC I\nz dnia 23 grudnia 2025 r.\nw sprawie wysokości odsetek ustawowych za opóźnienie\nNa podstawie art. 481 § 24 ustawy z dnia 23 kwietnia 1964 r. – Kodeks cywilny (Dz. U. z 2025 r. poz. 1071, 1172 i 1508)\nogłasza się, że od dnia 4 grudnia 2025 r. wysokość odsetek ustawowych za opóźnienie wynosi 9,50 % w stosunku rocznym.\nMinister Sprawiedliwości: W. Żurek"

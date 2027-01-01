@@ -121,10 +121,9 @@ nazwa = "Obowiązek wystawiania faktur ustrukturyzowanych"
 
 [[okres.wersja]]
 od = 2026-02-01
-od_rodzaj = "wprowadzony"
+od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ga ust. 1" }]
-zbior = ["K1-001", "K1-004"]
 
 # Próg sprzedaży z 2024 r. dla podatników, którzy mogli wystawiać faktury poza KSeF do 31.03.2026.
 [[fakt]]
@@ -139,11 +138,10 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-02-01
 do = 2026-03-31
 koniec = "uchylony"
-od_rodzaj = "wprowadzony"
+od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145l" }
 wartosc = "200000000"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145l" }]
-zbior = ["K1-002"]
 
 [[okres]]
 klucz = "faktury.poza_ksef_145l"
@@ -154,10 +152,9 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-02-01
 do = 2026-03-31
 koniec = "uchylony"
-od_rodzaj = "wprowadzony"
+od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145l" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145l" }]
-zbior = ["K1-003"]
 
 # Miesięczny limit wartości sprzedaży z fakturami poza KSeF od 1.04.2026 do 31.12.2026.
 [[fakt]]
@@ -172,11 +169,10 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-04-01
 do = 2026-12-31
 koniec = "uchylony"
-od_rodzaj = "wprowadzony"
+od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }
 wartosc = "10000"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }]
-zbior = ["K1-005"]
 
 [[okres]]
 klucz = "faktury.poza_ksef_145m"
@@ -187,10 +183,9 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-04-01
 do = 2026-12-31
 koniec = "uchylony"
-od_rodzaj = "wprowadzony"
+od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 145m ust. 2" }]
-zbior = ["K1-006", "K1-007"]
 
 # Wyjątek dla faktur z kas rejestrujących i paragonów uznanych za faktury (art. 145n), do 31.12.2026.
 [[okres]]
@@ -202,7 +197,6 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-02-01
 do = 2026-12-31
 koniec = "uchylony"
-od_rodzaj = "wprowadzony"
+od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145n ust. 1" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 1" }, { eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 2" }]
-zbior = ["K1-008", "K1-009", "K1-010"]

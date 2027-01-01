@@ -1,0 +1,22 @@
+opis = "Skala na 31 grudnia 2025: na ten dzień nie ma przepisu w tabeli skali, program odmawia bez wyniku."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod = "30000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

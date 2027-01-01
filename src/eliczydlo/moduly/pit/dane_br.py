@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
@@ -59,3 +60,44 @@ class KosztyBr:
     przychod_dzialalnosci: Decimal
     # Koszty z ust. 3a przyjęte wcześniej w tym roku; 0 na początku.
     limit_cbr_zuzyty: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ResztaRoku:
+    # Wiersz ulga_kwota, z którego pochodzi reszta.
+    id: int
+    # Rok, w którym reszta powstała.
+    rok: int
+    # Część ulgi jeszcze nieodliczona; zawsze większa od zera.
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class UlgaBr:
+    # Cały dochód ze źródła; ujemny znaczy stratę.
+    dochod_dzialalnosci: Decimal
+    # Dochód po stracie, składkach i wcześniejszych ulgach. Od niego liczy się limit.
+    dochod_dostepny: Decimal
+    # Wynik `pit.br_koszty`, czyli ulga przysługująca za ten rok przed limitem dochodu.
+    przyslugujace: Decimal
+    # Od najstarszej. Przepis nie ustala kolejności, a starsza wygasa wcześniej.
+    reszty: tuple[ResztaRoku, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ZwrotBr:
+    # Ulga nieodliczona w roku rozpoczęcia, od której liczy się zwrot.
+    nieodliczone: Decimal
+    rok_rozpoczecia: int
+    # Odpowiedź o małej albo średniej firmie; None znaczy brak odpowiedzi.
+    msp: bool | None
+    wczesniejsza_dzialalnosc: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OddanieZwrotu:
+    # Zwrot wykazany w zeznaniu, który może trzeba oddać.
+    kwota: Decimal
+    # Rok zeznania, w którym wykazano zwrot.
+    rok_zeznania: int
+    dzien_zdarzenia: date

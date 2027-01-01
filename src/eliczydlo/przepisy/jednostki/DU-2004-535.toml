@@ -56,6 +56,106 @@ sha256 = "99d29eded43e4351eae4b8b084c4e6e1cfa2f811a450544252a3f068e3410724"
 tresc = "2. Podatnicy, o których mowa w art. 99 ust. 2 i 3, są obowiązani, bez wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania podatku za okresy kwartalne w terminie do 25. dnia miesiąca następującego po kwartale, w którym powstał obowiązek podatkowy, na rachunek urzędu skarbowego,  z zastrzeżeniem ust. 3 oraz art. 33."
 
 [[jednostka]]
+jednostka = "art. 106e ust. 1 pkt 16"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "29d0675e03cfacbdf37455a1f87e0dd381c719831094868802bec6eed091487c"
+tresc = "16) w przypadku dostawy towarów lub świadczenia usług, w odniesieniu do których:\na) obowiązek podatkowy powstaje zgodnie z art. 19a ust. 5 pkt 1 lub art. 21 ust. 1, lub\nb) w przepisach wydanych na podstawie art. 19a ust. 12 określono termin powstania obowiązku podatkowego z chwilą otrzymania całości lub części zapłaty\n– wyrazy „metoda kasowa”;"
+
+[[jednostka]]
+jednostka = "art. 106e ust. 1 pkt 19"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2313bc968a87a8fce977673f518f2a17b50c9d763c1fa23153feeba513a8c1b7"
+tresc = "19) w przypadku dostawy towarów lub świadczenia usług zwolnionych od podatku na podstawie art. 43 ust. 1, art. 113 ust. 1 i 9, art. 113a ust. 1 albo przepisów wydanych na podstawie art. 82 ust. 3 – wskazanie:\na) przepisu ustawy albo aktu wydanego na podstawie ustawy, na podstawie którego podatnik stosuje zwolnienie od podatku,\nb) przepisu dyrektywy 2006/112/WE, który zwalnia od podatku taką dostawę towarów lub takie świadczenie usług, lub\nc) innej podstawy prawnej wskazującej na to, że dostawa towarów lub świadczenie usług korzysta ze zwolnienia;"
+
+[[jednostka]]
+jednostka = "art. 106e ust. 1 pkt 27"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "57d7242100c0096d9585fbb5face603cfa33fe0c7a83f94f05fc590c5ec0d414"
+tresc = "27) w przypadku gdy nabywca towarów lub usług jest podatnikiem, u którego sprzedaż jest zwolniona od podatku na podstawie art. 113a ust. 1 – indywidualny numer identyfikacyjny, o którym mowa w art. 113a ust. 2 pkt 2."
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9939fb4748f2eaf5153807e6eb1edcbdefce135e9d9ed8613e0b895ab0c993c8"
+tresc = "1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy użyciu Krajowego Systemu e-Faktur."
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ad5ea5347257c952c317ca16e983f1353747ee0df231433f84e2bbe67950afa3"
+tresc = "1) przez podatnika nieposiadającego siedziby działalności gospodarczej ani stałego miejsca prowadzenia działalności gospodarczej na terytorium kraju;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "5977cc70a93c852edb09b49942cfbfbbc3010eaa354edb65306a90309cd9ed74"
+tresc = "2) przez podatnika nieposiadającego siedziby działalności gospodarczej na terytorium kraju, który posiada stałe miejsce prowadzenia działalności gospodarczej na terytorium kraju, przy czym to stałe miejsce prowadzenia działalności nie uczestniczy w dostawie towarów lub świadczeniu usług, dla których wystawiono fakturę;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "d79cc76fadd10fa912e590c8987fdb6b245103ef1fb50fb6eceba45d6d14d882"
+tresc = "3) przez podatnika korzystającego z procedur szczególnych, o których mowa w dziale XII w rozdziałach 7, 7a i 9, dokumentujących czynności rozliczane w tych procedurach;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2251323b9fdd0c3444c04c74e7abbedf3076940ec801f059067a044ce6b3de66"
+tresc = "4) na rzecz nabywcy towarów lub usług będącego osobą fizyczną nieprowadzącą działalności gospodarczej;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 6"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "b49778257b6479b73665de57cb77eb1f727b09ebe8e0682fe294b1dc59e71933"
+tresc = "6) przez podatnika korzystającego ze zwolnienia, o którym mowa w art. 113a ust. 1."
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "fcefafa5d6666ae450c806bc7fd2cca03760e1c7ca0a2f7442494e2be8f45dba"
+tresc = "4. W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
+
+[[jednostka]]
 jednostka = "art. 106i ust. 3 pkt 1"
 
 [[jednostka.wersja]]
@@ -64,6 +164,56 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "f295212057c32e2d0d72cf3197edb3461584ecb5232aed6d1d7cdc03d43222ad"
 tresc = "1) 30. dnia od dnia wykonania usług – w przypadku, o którym mowa w art. 19a ust. 5 pkt 3 lit. a;"
+
+[[jednostka]]
+jednostka = "art. 106j ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2b43b9568b9598dcf5a4a750b02f62f4c7e80bbe17251f03ee28e8665d6b73e0"
+tresc = "1) podstawa opodatkowania lub kwota podatku wskazana w fakturze uległa zmianie,"
+
+[[jednostka]]
+jednostka = "art. 106nda ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9c9258e4ca5722d6c81a319ea27cde65890996b2949037a97e6f487caf02dee2"
+tresc = "1. Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wystawiać faktury w postaci elektronicznej, zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka]]
+jednostka = "art. 106nf ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "a062e7330d08457716875b92ba18b777985591d6dd778e448f2be98a839f0839"
+tresc = "1. W okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, podatnik wystawia faktury w postaci elektronicznej zgodnie z wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka]]
+jednostka = "art. 106ng"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "48300c5e4e80574e044f1dd4387e86b200cfbfb23484b583124d738b08ab451b"
+tresc = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
+
+[[jednostka]]
+jednostka = "art. 106nh ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8ad39708f23439fc53ba5035ec8dcb406d6b907ee794d2c16f8d311724248fd1"
+tresc = "1. W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
 
 [[jednostka]]
 jednostka = "art. 108a ust. 1a"
@@ -166,6 +316,76 @@ sha256 = "205f64967182d52c0aa9188ae37a9e17d448218b274b10a4555233cdb4eb9243"
 tresc = "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł."
 
 [[jednostka]]
+jednostka = "art. 113 ust. 10"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2494e80126503f2d1960604e6dbe8aeb6d9a257a7fe728f8056ddcaf8728d40f"
+tresc = "10. Jeżeli faktyczna wartość sprzedaży zwolnionej od podatku na podstawie ust. 9, w proporcji do okresu prowadzonej działalności gospodarczej, przekroczy w trakcie roku podatkowego kwotę określoną w ust. 1, zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 11"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "46c0b4bf75d80b549c2a8ba03683aac6ec96a6a0da4a3c1f401bd0193768a9df"
+tresc = "11. Podatnik, który utracił prawo do zwolnienia sprzedaży od podatku lub zrezygnował z tego zwolnienia, może, niewcześniej niż po upływie roku, licząc od końca roku, w którym utracił prawo do zwolnienia lub zrezygnował z tego zwolnienia, ponownie skorzystać ze zwolnienia określonego w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 11a"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "6ed6be07ab248ccd7e0f9cbb34546f61bcbccbb669cb3d00ec117dc0e4b04316"
+tresc = "11a. Przepis ust. 11 stosuje się odpowiednio do podatnika będącego osobą fizyczną, który przed zakończeniem działalności gospodarczej utracił prawo do zwolnienia od podatku lub zrezygnował z tego zwolnienia, a następnie rozpoczął ponownie wykonywanie czynności, o których mowa w art. 5."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 12"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "061406d8f9ca3bcbdc757f7b20903d7ba29d1be2f83604c5712decc498350366"
+tresc = "12. W przypadku gdy między podatnikiem, o którym mowa w ust. 1 lub 9, a kontrahentem istnieje związek, o którym mowa w art. 32 ust. 2, który wpływa na wykazywaną przez podatnika w transakcjach z tym kontrahentem wartość sprzedaży w ten sposób, że jest ona niższa niż wartość rynkowa, dla określenia momentu utraty mocy zwolnienia od podatku, o którym mowa w ust. 5 i 10, uwzględnia się wartość rynkową tych transakcji."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 13"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7dab7826b0ea7e94a22de8c16830a8d5cd10768a3138606720d5888eec1f8a43"
+tresc = "13. Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatników:\n1) dokonujących dostaw:\na) towarów wymienionych w załączniku nr 12 do ustawy,\nb) towarów opodatkowanych podatkiem akcyzowym, w rozumieniu przepisów o podatku akcyzowym, z wyjątkiem:\n– energii elektrycznej (CN 2716 00 00),\n– wyrobów tytoniowych,\n– samochodów osobowych, innych niż wymienione w lit. e, zaliczanych\n\nprzez podatnika, na podstawie przepisów o podatku dochodowym, do\n\nśrodków trwałych podlegających amortyzacji,\nc) budynków, budowli lub ich części, w przypadkach, o których mowa w art. 43 ust. 1 pkt 10 lit. a i b,\nd) terenów budowlanych,\ne) nowych środków transportu,\nf) następujących towarów, w związku z zawarciem umowy w ramach zorganizowanego systemu zawierania umów na odległość, bez jednoczesnej fizycznej obecności stron, z wyłącznym wykorzystaniem jednego lub większej liczby środków porozumiewania się na odległość do chwili zawarcia umowy włącznie:\n– preparatów kosmetycznych i toaletowych (PKWiU 20.42.,\n– komputerów, wyrobów elektronicznych i optycznych (PKWiU 26),\n– urządzeń elektrycznych (PKWiU 27),\n– maszyn i urządzeń, gdzie indziej niesklasyfikowanych (PKWiU 28),\ng) hurtowych i detalicznych części i akcesoriów do:\n– pojazdów samochodowych, z wyłączeniem motocykli (PKWiU 45.,\n– motocykli (PKWiU ex 45.;\n2) świadczących usługi:\na) prawnicze,\nb) w zakresie doradztwa, z wyjątkiem doradztwa rolniczego związanego z uprawą i hodowlą roślin oraz chowem i hodowlą zwierząt, a także związanego ze sporządzaniem planu zagospodarowania i modernizacji gospodarstwa rolnego,\nc) jubilerskie,\nd) ściągania długów, w tym factoringu.\n3) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 113 ust. 13 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "06c4e2f0857ec11ea46012b1699dd239828945217f1ac9f8d1fa3566ce7415c3"
+tresc = "1) dokonujących dostaw:\na) towarów wymienionych w załączniku nr 12 do ustawy,\nb) towarów opodatkowanych podatkiem akcyzowym, w rozumieniu przepisów o podatku akcyzowym, z wyjątkiem:\n– energii elektrycznej (CN 2716 00 00),\n– wyrobów tytoniowych,\n– samochodów osobowych, innych niż wymienione w lit. e, zaliczanych\n\nprzez podatnika, na podstawie przepisów o podatku dochodowym, do\n\nśrodków trwałych podlegających amortyzacji,\nc) budynków, budowli lub ich części, w przypadkach, o których mowa w art. 43 ust. 1 pkt 10 lit. a i b,\nd) terenów budowlanych,\ne) nowych środków transportu,\nf) następujących towarów, w związku z zawarciem umowy w ramach zorganizowanego systemu zawierania umów na odległość, bez jednoczesnej fizycznej obecności stron, z wyłącznym wykorzystaniem jednego lub większej liczby środków porozumiewania się na odległość do chwili zawarcia umowy włącznie:\n– preparatów kosmetycznych i toaletowych (PKWiU 20.42.,\n– komputerów, wyrobów elektronicznych i optycznych (PKWiU 26),\n– urządzeń elektrycznych (PKWiU 27),\n– maszyn i urządzeń, gdzie indziej niesklasyfikowanych (PKWiU 28),\ng) hurtowych i detalicznych części i akcesoriów do:\n– pojazdów samochodowych, z wyłączeniem motocykli (PKWiU 45.,\n– motocykli (PKWiU ex 45.;"
+
+[[jednostka]]
+jednostka = "art. 113 ust. 13 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "10fe696c5905fe058078885d992e4eb602ec5bb5e63f2c4e612a448861fba4a9"
+tresc = "2) świadczących usługi:\na) prawnicze,\nb) w zakresie doradztwa, z wyjątkiem doradztwa rolniczego związanego z uprawą i hodowlą roślin oraz chowem i hodowlą zwierząt, a także związanego ze sporządzaniem planu zagospodarowania i modernizacji gospodarstwa rolnego,\nc) jubilerskie,\nd) ściągania długów, w tym factoringu."
+
+[[jednostka]]
 jednostka = "art. 113 ust. 1a"
 
 [[jednostka.wersja]]
@@ -174,6 +394,26 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "7b62bea263feb8e993fa00cf1b72d7f0b2362a61185a7ec13e71b98ab98421e4"
 tresc = "1a. Do wartości sprzedaży, o której mowa w ust. 1, wlicza się również czynności, o których mowa w art. 13 ust. 3, dokonywane przez podatnika, u którego sprzedaż jest zwolniona od podatku na podstawie ust. 1 lub 9."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 5"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "949bb08171a694c3eebad5f93d4976cd523d6f61f43574820e84810c7ebb0ab8"
+tresc = "5. Jeżeli wartość sprzedaży zwolnionej od podatku na podstawie ust. 1 przekroczy kwotę, o której mowa w ust. 1, zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 9"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "fd124aabafcfcb42512bdffaeda0a411236b16b03738d152719f208049e2e333"
+tresc = "9. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, rozpoczynającego w trakcie roku podatkowego wykonywanie czynności określonych w art. 5, jeżeli przewidywana przez niego wartość sprzedaży nie przekroczy, w proporcji do okresu prowadzonej działalności gospodarczej w roku podatkowym, kwoty określonej w ust. 1."
 
 [[jednostka]]
 jednostka = "art. 113a ust. 1 pkt 1"
@@ -204,6 +444,66 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "e8ac620454cecca4dc6c20c6cb469ae62280a0882531edd54188017758e85834"
 tresc = "17. W przypadku gdy roczny obrót na terytorium Unii Europejskiej podatnika przekroczy kwotę 100 000 euro, podatnik, w terminie 15 dni roboczych, licząc od dnia, w którym nastąpiło przekroczenie tej kwoty, składa informację kwartalną za okres od początku kwartału do dnia, w którym ta kwota została przekroczona."
+
+[[jednostka]]
+jednostka = "art. 145l"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7166517d82ad465d27ff91ee9ce34bae7e5a9aa0aac3700d07a470ec6b59b58b"
+tresc = "W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników nie przekroczyła w 2024 r. kwoty 200 000 000 zł."
+
+[[jednostka]]
+jednostka = "art. 145m ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "5c6fc4852378efbab686008ad2d12fd7c44de9f3004b0915ebafbdf01b48027a"
+tresc = "1. W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników udokumentowana tymi fakturami wystawionymi w danym miesiącu jest mniejsza lub równa 10 000 zł."
+
+[[jednostka]]
+jednostka = "art. 145m ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "97a5a4d770bf5c52bb907f9780c46545ed126e654c705b157df8c1cf71590a31"
+tresc = "2. Podatnik, o którym mowa w ust. 1, traci prawo do wystawiania faktur elektronicznych oraz faktur w postaci papierowej począwszy od faktury, którą przekroczono wartość, o której mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 145n ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "e72e4a622277987bfd3672a4bcc6bdacbd31e2a1e006b3007d57e41448bf4d58"
+tresc = "1. W okresie od dnia 1 lutego 2026 r. do dnia 31 grudnia 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać:\n1) faktury elektroniczne lub faktury w postaci papierowej przy zastosowaniu kas rejestrujących;\n2) paragony fiskalne uznane za faktury wystawione zgodnie z art. 106e ust. 5 pkt 3."
+
+[[jednostka]]
+jednostka = "art. 145n ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "69cde0281b8a82ed8c083609b1035dd524ac73b6a491997e054423fee879b74a"
+tresc = "1) faktury elektroniczne lub faktury w postaci papierowej przy zastosowaniu kas rejestrujących;"
+
+[[jednostka]]
+jednostka = "art. 145n ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "bd7a83960624cc1f22bb96895c98480c552806a549acbb197941f6fccc21e2b5"
+tresc = "2) paragony fiskalne uznane za faktury wystawione zgodnie z art. 106e ust. 5 pkt 3."
 
 [[jednostka]]
 jednostka = "art. 146a pkt 1"
@@ -306,6 +606,72 @@ sha256 = "77ae9ebc24e276cd7886f21dc74a5ab43b40b521973bd78f1b1390bbdfdc8851"
 tresc = "3) stawka zryczałtowanego zwrotu podatku, o której mowa w art. 115 ust. 2, wynosi 7 %;"
 
 [[jednostka]]
+jednostka = "art. 19a ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "b84baec31c322df451e567d9b9f20fd2784d88b97580c5c33102f55343c64e15"
+tresc = "1. Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi, z zastrzeżeniem ust. 1a, 1b, 5 i 7–11, art. 14 ust. 6, art. 20, art. 21 ust. 1 i art. 138f ."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "800df0660af8f48f912f8f0d83fa004bb16198c9d9bf9505c8812c914eec86d0"
+tresc = "1. Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi, z zastrzeżeniem ust. 1a, 1b, 5 i 7–11, art. 14 ust. 6, art. 20, art. 21 ust. 1  , art. 138f i art. 138x ust. 2."
+
+[[jednostka]]
+jednostka = "art. 19a ust. 5"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "bad7c731a23252100ec966dbdd37f2a5fb7f891179774c1953ba3c67a87201c7"
+tresc = "5. Obowiązek podatkowy powstaje z chwilą:\n1) otrzymania całości lub części zapłaty z tytułu:\na) wydania towarów przez komitenta komisantowi na podstawie umowy komisu,\nb) przeniesienia z nakazu organu władzy publicznej lub podmiotu działającego w imieniu takiego organu lub przeniesienia z mocy prawa prawa własności towarów w zamian za odszkodowanie, \nc) dokonywanej w trybie egzekucji dostawy towarów, o której mowa w art. 18,\nd) świadczenia, na podstawie odrębnych przepisów, na zlecenie sądów powszechnych, administracyjnych, wojskowych lub prokuratury usług związanych z postępowaniem sądowym lub przygotowawczym, z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług,\ne) świadczenia usług zwolnionych od podatku zgodnie z art. 43 ust. 1 pkt 37– 41;\n2) otrzymania całości lub części dotacji, subwencji i innych dopłat o podobnym charakterze, o których mowa w art. 29a ust. 1;\n3) wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 1, z tytułu:\na) świadczenia usług budowlanych lub budowlano-montażowych,\nb) dostawy książek drukowanych (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów, drukowanych (CN 4902), z wyjątkiem dostaw towarów, o których mowa w art. 7a ust. 1 i 2, dokonywanych na rzecz podatnika ułatwiającego dostawy towarów oraz przez tego podatnika,\nc) czynności polegających na drukowaniu książek (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów (CN 4902), z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług;\n4) wystawienia faktury z tytułu:\na) dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu\nprzewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "64542be175250b61abf1185ac8a59ad7638043f61ea83b71c0d94d4205c01b16"
+tresc = "5. Obowiązek podatkowy powstaje z chwilą:\n1) otrzymania całości lub części zapłaty z tytułu:\na) wydania towarów przez komitenta komisantowi na podstawie umowy komisu,\nb) przeniesienia z nakazu organu władzy publicznej lub podmiotu działającego w imieniu takiego organu lub przeniesienia z mocy prawa prawa własności towarów w zamian za odszkodowanie,  ba) świadczenia usług z nakazu organu władzy publicznej lub podmiotu działającego w jego imieniu lub świadczenia usług z mocy prawa w zamian za odszkodowanie,\nc) dokonywanej w trybie egzekucji dostawy towarów, o której mowa w art. 18,\nd) świadczenia, na podstawie odrębnych przepisów, na zlecenie sądów powszechnych, administracyjnych, wojskowych lub prokuratury usług związanych z postępowaniem sądowym lub przygotowawczym, z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług,\ne) świadczenia usług zwolnionych od podatku zgodnie z art. 43 ust. 1 pkt 37– 41;\n2) otrzymania całości lub części dotacji, subwencji i innych dopłat o podobnym charakterze, o których mowa w art. 29a ust. 1;\n3) wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 1, z tytułu:\na) świadczenia usług budowlanych lub budowlano-montażowych,\nb) dostawy książek drukowanych (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów, drukowanych (CN 4902), z wyjątkiem dostaw towarów, o których mowa w art. 7a ust. 1 i 2, dokonywanych na rzecz podatnika ułatwiającego dostawy towarów oraz przez tego podatnika,\nc) czynności polegających na drukowaniu książek (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów (CN 4902), z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług;\n4) wystawienia faktury z tytułu:\na) dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu\nprzewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług."
+
+[[jednostka]]
+jednostka = "art. 19a ust. 5 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "bfdb06fb6ede45a3cf9d62919a17b153cc18576dc3c8f18ed759e65feae2df6f"
+tresc = "3) wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 1, z tytułu:\na) świadczenia usług budowlanych lub budowlano-montażowych,\nb) dostawy książek drukowanych (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów, drukowanych (CN 4902), z wyjątkiem dostaw towarów, o których mowa w art. 7a ust. 1 i 2, dokonywanych na rzecz podatnika ułatwiającego dostawy towarów oraz przez tego podatnika,\nc) czynności polegających na drukowaniu książek (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów (CN 4902), z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług;"
+
+[[jednostka]]
+jednostka = "art. 19a ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "39b6bf3c3722ced681b89547ba17800350cf059e35454f4d073c5c3dc86d7587"
+tresc = "7. W przypadkach, o których mowa w ust. 5 pkt 3 i 4, gdy podatnik nie wystawił faktury lub wystawił ją z opóźnieniem, obowiązek podatkowy powstaje z chwilą upływu terminów wystawienia faktury określonych w art. 106i ust. 3 i 4, a w przypadku gdy nie określono takiego terminu – z chwilą upływu terminu płatności."
+
+[[jednostka]]
+jednostka = "art. 19a ust. 8"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "6d755dbe7e528b3d382b15c4a8169224a85f52f993fff0cb9dbb5a9bb14d7297"
+tresc = "8. Jeżeli przed dokonaniem dostawy towaru lub wykonaniem usługi otrzymano całość lub część zapłaty, w szczególności przedpłatę, zaliczkę, zadatek, ratę, wkład budowlany lub mieszkaniowy przed ustanowieniem spółdzielczego prawa do lokalu mieszkalnego lub lokalu o innym przeznaczeniu, obowiązek podatkowy powstaje z chwilą jej otrzymania w odniesieniu do otrzymanej kwoty, z wyjątkiem:\n1) dostaw towarów, w stosunku do których obowiązek podatkowy powstaje w sposób, o którym mowa w ust. 1b;\n2) dostaw towarów i świadczenia usług, w stosunku do których obowiązek podatkowy powstaje w sposób, o którym mowa w ust. 5 pkt 4."
+
+[[jednostka]]
 jednostka = "art. 2 pkt 25"
 
 [[jednostka.wersja]]
@@ -314,6 +680,16 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "95fa49d0792da2c61c693286620b940ad26a13b3b6e58e5b6cb332f6f7f75983"
 tresc = "25) małym podatniku – rozumie się przez to podatnika podatku od towarów i usług:\na) u którego wartość sprzedaży (wraz z kwotą podatku) nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 2 000 000 euro,\nb) prowadzącego przedsiębiorstwo maklerskie, zarządzającego funduszami inwestycyjnymi, zarządzającego alternatywnymi funduszami inwestycyjnymi, będącego agentem, zleceniobiorcą lub inną osobą świadczącą usługi o podobnym charakterze, z wyjątkiem komisu – jeżeli kwota prowizji lub innych postaci wynagrodzenia za wykonane usługi (wraz z kwotą podatku) nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 45 000 euro\n– przy czym przeliczenia kwot wyrażonych w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł;"
+
+[[jednostka]]
+jednostka = "art. 20 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "d01ddacd8619ac10a5f7f73f796ae6476ec9381043c1f7157d33877562c6524b"
+tresc = "1. W wewnątrzwspólnotowej dostawie towarów obowiązek podatkowy powstaje z chwilą wystawienia faktury przez podatnika, niepóźniej jednak niż 15. dnia miesiąca następującego po miesiącu, w którym dokonano tej dostawy, z zastrzeżeniem ust. 4."
 
 [[jednostka]]
 jednostka = "art. 21 ust. 1 pkt 2"
@@ -362,6 +738,26 @@ sha256 = "5beaa2b0cabd2fed7ffe6c5d0fa2da910a30dda6ff1125971f317c0e8499e85a"
 tresc = "3) suma całkowitej wartości usług, o których mowa w ust. 1, świadczonych na rzecz podmiotów, o których mowa w pkt 2, oraz całkowitej wartości dostaw towarów, o których mowa w art. 22a ust. 1 pkt 3, pomniejszona o kwotę podatku lub podatku od wartości dodanej, nie przekroczyła w trakcie roku podatkowego ani w poprzednim roku podatkowym kwoty 10 000 euro lub jej równowartości wyrażonej w walucie krajowej państwa członkowskiego, o którym mowa w pkt 1, przy czym w przypadku usługodawcy posiadającego siedzibę działalności gospodarczej, a w razie braku takiej siedziby – stałe miejsce zamieszkania lub zwykłe miejsce pobytu,  na terytorium kraju, wyrażona w złotych równowartość kwoty w euro wynosi 42 000 zł."
 
 [[jednostka]]
+jednostka = "art. 29a ust. 17"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7f3e92cb0e9464d74fea514dfb4517d22397e26216f281f68cbb2f069acc9dc1"
+tresc = "17. W przypadku gdy podstawa opodatkowania uległa zwiększeniu, korekty tej podstawy dokonuje się w rozliczeniu za okres rozliczeniowy, w którym zaistniała przyczyna zwiększenia podstawy opodatkowania."
+
+[[jednostka]]
+jednostka = "art. 31a ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "30d4d37b91a1c7e1a3c55244e01f7bcd98ccf1c92fff261e32a6be0968756f0d"
+tresc = "1. W przypadku gdy kwoty stosowane do określenia podstawy opodatkowania są określone w walucie obcej, przeliczenia na złote dokonuje się według kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego. Podatnik może wybrać sposób przeliczania tych kwot na złote według ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień powstania obowiązku podatkowego; w takim przypadku waluty inne niż euro przelicza się z zastosowaniem kursu wymiany każdej z nich względem euro."
+
+[[jednostka]]
 jednostka = "art. 41 ust. 2a"
 
 [[jednostka.wersja]]
@@ -402,6 +798,76 @@ sha256 = "8480e8c950e78f8ae1c502bc1b86d3fb2345a4ee4c0d2a1cfe0af80862db21a6"
 tresc = "2) których przekazania nie ujęto w ewidencji, o której mowa w pkt 1, jeżeli jednostkowa cena nabycia towaru (bez podatku), a gdy nie ma ceny nabycia, jednostkowy koszt wytworzenia, określone w momencie przekazywania towaru, nie przekraczają 20 zł."
 
 [[jednostka]]
+jednostka = "art. 86 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "a4e4b3d593c9d4fbfc561038b7ed0312c2b9c344ef6d6ade86619b14feb4625b"
+tresc = "1. W zakresie, w jakim towary i usługi są wykorzystywane do wykonywania czynności opodatkowanych, podatnikowi, o którym mowa w art. 15, przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego, z zastrzeżeniem art. 114, art. 119 ust. 4, art. 120 ust. 17 i 19 oraz art. 124."
+
+[[jednostka]]
+jednostka = "art. 86 ust. 10"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "30bdca31c35c68e0b570e5f869dcbf88efbbe37f8ddc31bdd8553132943ab1ee"
+tresc = "10. Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego powstaje w rozliczeniu za okres, w którym w odniesieniu do nabytych lub importowanych przez podatnika towarów i usług powstał obowiązek podatkowy."
+
+[[jednostka]]
+jednostka = "art. 86 ust. 10b pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8acec18ebd3a5f2b4a0ff60df00f61fd55943f36a6c46aed3872c56a04bc923c"
+tresc = "1) ust. 2 pkt 1 oraz pkt 2 lit. a – powstaje niewcześniej niż w rozliczeniu za okres, w którym podatnik otrzymał fakturę lub dokument celny;"
+
+[[jednostka]]
+jednostka = "art. 86 ust. 10e"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "6f9f8ed46464789160b9d323fdcd0854279e3d60b0a364ee3a2b6815fca95ee4"
+tresc = "10e. Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego w odniesieniu do nabytych przez małego podatnika towarów i usług, w okresie stosowania przez niego metody kasowej, powstaje niewcześniej niż w rozliczeniu za okres, w którym podatnik dokonał zapłaty za te towary i usługi."
+
+[[jednostka]]
+jednostka = "art. 86 ust. 19a"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "c233ba29dba904abcb549354354aefd6265fa237e0d04c684235b2775d2e7364"
+tresc = "19a. W przypadku obniżenia podstawy opodatkowania, o którym mowa w art. 29a ust. 13–13c, lub stwierdzenia pomyłki w kwocie podatku na fakturze, o którym mowa w art. 29a ust. 14, nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą. Jeżeli podatnik nie obniżył kwoty podatku należnego o kwotę podatku naliczonego określonego na fakturze, której korekta dotyczy, a prawo do takiego obniżenia mu przysługuje, zmniejszenie kwoty podatku naliczonego uwzględnia się w rozliczeniu za okres, w którym podatnik dokonuje tego obniżenia."
+
+[[jednostka]]
+jednostka = "art. 86 ust. 2e"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "3d04679118906edb8d8d0d09fb2afbdb1cfd4bec54e07fd6f05f635caba8274b"
+tresc = "2e. Podatnik rozpoczynający w danym roku podatkowym wykonywanie działalności gospodarczej i działalności innej niż działalność gospodarcza w celu obliczenia kwoty podatku naliczonego w przypadku, o którym mowa w ust. 2a, przyjmuje dane wyliczone szacunkowo. Podatnik jest obowiązany zawiadomić naczelnika urzędu skarbowego o przyjętych danych wyliczonych szacunkowo w terminie do 25. dnia miesiąca następującego po miesiącu, w którym ten sposób określenia proporcji został zastosowany po raz pierwszy, niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
+
+[[jednostka]]
+jednostka = "art. 86 ust. 2g"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "73dcafa3a41ec16db4180587182a0d8aea4e47785ac5169e1a2856c9e1394fe2"
+tresc = "2g. Proporcję określa się procentowo w stosunku rocznym. Proporcję tę zaokrągla się w górę do najbliższej liczby całkowitej. Przepisy art. 90 ust. 5, 6, 9a, 10 i 10c–10g stosuje się odpowiednio."
+
+[[jednostka]]
 jednostka = "art. 86a ust. 1"
 
 [[jednostka.wersja]]
@@ -410,6 +876,26 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "7ea8ea09fd2e5954a66be0b72852bee8eb909ee275ebaeb58c86928af25d61ef"
 tresc = "1. W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:\n1) wynikającej z faktury otrzymanej przez podatnika;\n2) należnego z tytułu:\na) świadczenia usług, dla którego zgodnie z art. 17 ust. 1 pkt 4 podatnikiem jest ich usługobiorca,\nb) dostawy towarów, dla której zgodnie z art. 17 ust. 1 pkt 5 podatnikiem jest ich nabywca,\nc) wewnątrzwspólnotowego nabycia towarów;\n3) należnego, w przypadku, o którym mowa w art. 33a;\n4) wynikającej z otrzymanego dokumentu celnego, deklaracji importowej w przypadku, o którym mowa w art. 33b, oraz z decyzji, o których mowa w art. 33 ust. 2–3 oraz art. 34."
+
+[[jednostka]]
+jednostka = "art. 88 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "472a8b1d3891a45f37bb2d02ebec41f23433ff02dd949ba9cf16d3352ce24eaf"
+tresc = "1. Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika:\n1) (uchylony)\n2) (uchylony)\n3) (uchylony)\n4) usług noclegowych i gastronomicznych, z wyjątkiem:\na) (uchylona)\nb) nabycia gotowych posiłków przeznaczonych dla pasażerów przez podatników świadczących usługi przewozu osób,\nc) usług noclegowych nabywanych w celu ich odprzedaży, opodatkowanych u tego podatnika na podstawie art. 8 ust. 2a.\n5) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 88 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9acd0994fe200bd82df2789d29851893e40536e9aa568f2cd01e934bac28cdc0"
+tresc = "4. Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się również do podatników, którzy nie są zarejestrowani jako podatnicy VAT czynni, zgodnie z art. 96, z wyłączeniem przypadków, o których mowa w art. 86 ust. 2 pkt 7."
 
 [[jednostka]]
 jednostka = "art. 89a ust. 1a"
@@ -442,6 +928,16 @@ sha256 = "7ed61ba10caa03353011722fd7b281f751cbe7e916f3e3101ee19b97cc914b4e"
 tresc = "2) nie przekroczyła 2 % – podatnik ma prawo uznać, że proporcja ta wynosi 0 %."
 
 [[jednostka]]
+jednostka = "art. 90 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "01c0696be315d5da6941ab0f5fd101b83841a0a1ae7ed749260489b19f30e64e"
+tresc = "4. Proporcję, o której mowa w ust. 3, określa się procentowo w stosunku rocznym na podstawie obrotu osiągniętego w roku poprzedzającym rok podatkowy, w odniesieniu do którego jest ustalana proporcja. Proporcję tę zaokrągla się w górę do najbliższej liczby całkowitej."
+
+[[jednostka]]
 jednostka = "art. 90 ust. 8"
 
 [[jednostka.wersja]]
@@ -450,6 +946,16 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "ba446ccddd539235b7cf38e1a2ede8f51be4af0980fb2fb1c7106fed8f201143"
 tresc = "8. Podatnicy, którzy w poprzednim roku podatkowym nie osiągnęli obrotu, o którym mowa w ust. 3, lub u których obrót ten w poprzednim roku podatkowym był niższy niż 30 000 zł, do obliczenia kwoty podatku naliczonego podlegającej odliczeniu od kwoty podatku należnego przyjmują proporcję wyliczoną szacunkowo. Podatnicy są obowiązani zawiadomić naczelnika urzędu skarbowego o przyjętej proporcji w terminie do 25. dnia miesiąca następującego po miesiącu, w którym ta proporcja została zastosowana po raz pierwszy, niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
+
+[[jednostka]]
+jednostka = "art. 90 ust. 9"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "374d7b8ac2fa64029cc082f842b5fef4800a92aeeedaf12148f091b380a51bd8"
+tresc = "9. Przepis ust. 8 stosuje się również, gdy podatnik uzna, że w odniesieniu do niego kwota obrotu, o której mowa w tym przepisie, byłaby niereprezentatywna."
 
 [[jednostka]]
 jednostka = "art. 90b ust. 1"
@@ -492,6 +998,16 @@ sha256 = "3c5450c6e8d09bd783331cd41784b392b2edb3b3d774edf042d6d61622f9d96b"
 tresc = "2. W przypadku towarów i usług, które na podstawie przepisów o podatku dochodowym są zaliczane przez podatnika do środków trwałych oraz wartości niematerialnych i prawnych podlegających amortyzacji, a także gruntów i praw wieczystego użytkowania gruntów, jeżeli zostały zaliczone do środków trwałych lub wartości niematerialnych i prawnych nabywcy, z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł, korekty, o której mowa w ust. 1, podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania. Roczna korekta w przypadku, o którym mowa w zdaniu pierwszym, dotyczy jednej piątej, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – jednej dziesiątej kwoty podatku naliczonego przy ich nabyciu lub wytworzeniu. W przypadku środków trwałych oraz wartości niematerialnych i prawnych, których wartość początkowa nie przekracza 15 000 zł, przepis ust. 1 stosuje się odpowiednio, z tym że korekty dokonuje się po zakończeniu roku, w którym zostały oddane do użytkowania."
 
 [[jednostka]]
+jednostka = "art. 91 ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "f99603233b7a1cf85ee2fd810b8da2e8d88bbde0eda53720cdad935260f2d2f7"
+tresc = "7. Przepisy ust. 1–6 stosuje się odpowiednio w przypadku, gdy podatnik miał prawo do obniżenia kwot podatku należnego o całą kwotę podatku naliczonego od wykorzystywanego przez siebie towaru lub usługi i dokonał takiego obniżenia, albo nie miał takiego prawa, a następnie zmieniło się prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego od tego towaru lub usługi."
+
+[[jednostka]]
 jednostka = "art. 91 ust. 7a"
 
 [[jednostka.wersja]]
@@ -502,166 +1018,6 @@ sha256 = "789a22277e2fde8d00dc3b44468d304f33ed14afa4e79c63f99aba17f2ed849c"
 tresc = "7a. W przypadku towarów i usług, które na podstawie przepisów o podatku dochodowym są zaliczane przez podatnika do środków trwałych oraz wartości niematerialnych i prawnych podlegających amortyzacji, a także gruntów i praw wieczystego użytkowania gruntów, jeżeli zostały zaliczone do środków trwałych lub wartości niematerialnych i prawnych nabywcy, z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł, korekty, o której mowa w ust. 7, dokonuje się na zasadach określonych w ust. 2 zdanie pierwsze i drugie oraz ust. 3. Korekty tej dokonuje się przy każdej kolejnej zmianie prawa do odliczeń, jeżeli zmiana ta następuje w okresie korekty."
 
 [[jednostka]]
-jednostka = "art. 106ga ust. 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "9939fb4748f2eaf5153807e6eb1edcbdefce135e9d9ed8613e0b895ab0c993c8"
-tresc = "1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy użyciu Krajowego Systemu e-Faktur."
-
-[[jednostka]]
-jednostka = "art. 106ga ust. 2 pkt 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "ad5ea5347257c952c317ca16e983f1353747ee0df231433f84e2bbe67950afa3"
-tresc = "1) przez podatnika nieposiadającego siedziby działalności gospodarczej ani stałego miejsca prowadzenia działalności gospodarczej na terytorium kraju;"
-
-[[jednostka]]
-jednostka = "art. 106ga ust. 2 pkt 2"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "5977cc70a93c852edb09b49942cfbfbbc3010eaa354edb65306a90309cd9ed74"
-tresc = "2) przez podatnika nieposiadającego siedziby działalności gospodarczej na terytorium kraju, który posiada stałe miejsce prowadzenia działalności gospodarczej na terytorium kraju, przy czym to stałe miejsce prowadzenia działalności nie uczestniczy w dostawie towarów lub świadczeniu usług, dla których wystawiono fakturę;"
-
-[[jednostka]]
-jednostka = "art. 106ga ust. 2 pkt 3"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "d79cc76fadd10fa912e590c8987fdb6b245103ef1fb50fb6eceba45d6d14d882"
-tresc = "3) przez podatnika korzystającego z procedur szczególnych, o których mowa w dziale XII w rozdziałach 7, 7a i 9, dokumentujących czynności rozliczane w tych procedurach;"
-
-[[jednostka]]
-jednostka = "art. 106ga ust. 2 pkt 4"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "2251323b9fdd0c3444c04c74e7abbedf3076940ec801f059067a044ce6b3de66"
-tresc = "4) na rzecz nabywcy towarów lub usług będącego osobą fizyczną nieprowadzącą działalności gospodarczej;"
-
-[[jednostka]]
-jednostka = "art. 106ga ust. 2 pkt 6"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "b49778257b6479b73665de57cb77eb1f727b09ebe8e0682fe294b1dc59e71933"
-tresc = "6) przez podatnika korzystającego ze zwolnienia, o którym mowa w art. 113a ust. 1."
-
-[[jednostka]]
-jednostka = "art. 106ga ust. 4"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "fcefafa5d6666ae450c806bc7fd2cca03760e1c7ca0a2f7442494e2be8f45dba"
-tresc = "4. W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
-
-[[jednostka]]
-jednostka = "art. 106ng"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "48300c5e4e80574e044f1dd4387e86b200cfbfb23484b583124d738b08ab451b"
-tresc = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
-
-[[jednostka]]
-jednostka = "art. 106nda ust. 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "9c9258e4ca5722d6c81a319ea27cde65890996b2949037a97e6f487caf02dee2"
-tresc = "1. Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wystawiać faktury w postaci elektronicznej, zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
-
-[[jednostka]]
-jednostka = "art. 106nf ust. 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "a062e7330d08457716875b92ba18b777985591d6dd778e448f2be98a839f0839"
-tresc = "1. W okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, podatnik wystawia faktury w postaci elektronicznej zgodnie z wzorem udostępnionym na podstawie art. 106gb ust. 8."
-
-[[jednostka]]
-jednostka = "art. 106nh ust. 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "8ad39708f23439fc53ba5035ec8dcb406d6b907ee794d2c16f8d311724248fd1"
-tresc = "1. W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
-
-[[jednostka]]
-jednostka = "art. 145l"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "7166517d82ad465d27ff91ee9ce34bae7e5a9aa0aac3700d07a470ec6b59b58b"
-tresc = "W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników nie przekroczyła w 2024 r. kwoty 200 000 000 zł."
-
-[[jednostka]]
-jednostka = "art. 145m ust. 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "5c6fc4852378efbab686008ad2d12fd7c44de9f3004b0915ebafbdf01b48027a"
-tresc = "1. W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników udokumentowana tymi fakturami wystawionymi w danym miesiącu jest mniejsza lub równa 10 000 zł."
-
-[[jednostka]]
-jednostka = "art. 145m ust. 2"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "97a5a4d770bf5c52bb907f9780c46545ed126e654c705b157df8c1cf71590a31"
-tresc = "2. Podatnik, o którym mowa w ust. 1, traci prawo do wystawiania faktur elektronicznych oraz faktur w postaci papierowej począwszy od faktury, którą przekroczono wartość, o której mowa w ust. 1."
-
-[[jednostka]]
-jednostka = "art. 145n ust. 1 pkt 1"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "69cde0281b8a82ed8c083609b1035dd524ac73b6a491997e054423fee879b74a"
-tresc = "1) faktury elektroniczne lub faktury w postaci papierowej przy zastosowaniu kas rejestrujących;"
-
-[[jednostka]]
-jednostka = "art. 145n ust. 1 pkt 2"
-
-[[jednostka.wersja]]
-od = 2026-08-26
-eli_tekstu = "DU/2026/1263"
-stan_prawny = 2026-08-26
-sha256 = "bd7a83960624cc1f22bb96895c98480c552806a549acbb197941f6fccc21e2b5"
-tresc = "2) paragony fiskalne uznane za faktury wystawione zgodnie z art. 106e ust. 5 pkt 3."
-
-[[jednostka]]
 jednostka = "art. 91 ust. 7c"
 
 [[jednostka.wersja]]
@@ -670,6 +1026,26 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "ad05d7ad767d087c644bca33e658ded3fd13208ce4bd95e66c5981913c274067"
 tresc = "7c. Jeżeli zmiana prawa do obniżenia podatku należnego wynika z przeznaczenia towarów lub usług, o których mowa w ust. 7b, wyłącznie do wykonywania czynności, w stosunku do których nie przysługuje prawo do obniżenia podatku należnego, lub wyłącznie do czynności, w stosunku do których takie prawo przysługuje – korekty, o której mowa w ust. 7, dokonuje się w deklaracji podatkowej składanej za okres rozliczeniowy, w którym wystąpiła ta zmiana. Korekty tej nie dokonuje się, jeżeli od końca okresu rozliczeniowego, w którym wydano towary lub usługi do użytkowania, upłynęło 12 miesięcy."
+
+[[jednostka]]
+jednostka = "art. 91 ust. 7d"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "22001ded6b2e2033dc64a9568e20ce4235ffc2c466715a32f39facef4e4f0c33"
+tresc = "7d. W przypadku zmiany prawa do obniżenia podatku należnego o podatek naliczony od towarów i usług, innych niż wymienione w ust. 7a i 7b, w szczególności towarów handlowych lub surowców i materiałów, nabytych z zamiarem wykorzystania ich do czynności, w stosunku do których przysługuje pełne prawo do obniżenia podatku należnego lub do czynności, w stosunku do których prawo do obniżenia podatku należnego nie przysługuje, i niewykorzystanych zgodnie z takim zamiarem do dnia tej zmiany, korekty podatku naliczonego dokonuje się w deklaracji podatkowej składanej za okresy rozliczeniowe, w których wystąpiła ta zmiana."
+
+[[jednostka]]
+jednostka = "art. 91 ust. 7e"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "0180237da322a94d18cc33860773086fbad289062f730bc481f375f9dabf561a"
+tresc = "7e. Podatnik, który skorzysta ze zwolnień, o których mowa w art. 43 ust. 1 pkt 3, art. 113 ust. 1 albo art. 113a ust. 1, może dokonać korekty podatku naliczonego za pozostający okres korekty w deklaracji podatkowej składanej za ostatni okres rozliczeniowy, w którym podatnik był podatnikiem VAT czynnym."
 
 [[jednostka]]
 jednostka = "art. 99 ust. 1"

@@ -2,6 +2,26 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 11"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "6c645064da6c5bd367cb0df078f5a343b0595168f07e2c233f7b36533e932607"
+tresc = "Art. 11. Rokiem podatkowym jest rok kalendarzowy, chyba że ustawa\npodatkowa stanowi inaczej."
+
+[[jednostka]]
+jednostka = "art. 116b § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "f8388a1ca8f273b210e34850fe10f63090ac092c5f739c53e72925c2aa6b6cab"
+tresc = "§ 1.\n\nLikwidatorzy\n\nspółki,\n\nz wyjątkiem\n\nlikwidatorów\n\nustanowionych przez sąd, odpowiadają za zaległości podatkowe spółki powstałe\nw czasie likwidacji."
+
+[[jednostka]]
 jednostka = "art. 117ba § 3 pkt 2"
 
 [[jednostka.wersja]]
@@ -22,6 +42,26 @@ sha256 = "86bf22c8bbb998fbd8a3b6078e0b80b8ad1d41e754ba976a4ee2d139c4746280"
 tresc = "§ 1. Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
 
 [[jednostka]]
+jednostka = "art. 12 § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "21f9f05e11dc11d4bffd86ba1b0e860fd667713f8addfbd897a1541499d6c271"
+tresc = "§ 3. Terminy określone w miesiącach kończą się z upływem tego dnia\nw ostatnim miesiącu, który odpowiada początkowemu dniowi terminu, a gdyby\ntakiego dnia w ostatnim miesiącu nie było – w ostatnim dniu tego miesiąca."
+
+[[jednostka]]
+jednostka = "art. 12 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "ab5a096c17ed5d95835d7a2f152f4f94275b9c366850a86ad9af8f0a680b6629"
+tresc = "§ 4. Terminy określone w latach kończą się z upływem tego dnia w ostatnim\nroku, który odpowiada początkowemu dniowi terminu, a gdyby takiego dnia\nw ostatnim roku nie było – w dniu, który poprzedzałby bezpośrednio ten dzień."
+
+[[jednostka]]
 jednostka = "art. 12 § 5"
 
 [[jednostka.wersja]]
@@ -40,6 +80,52 @@ sha256 = "20130d80a4542a2c098e2ed9b8169b2ff8966c8387a017ccbbbf70c5f314de04"
 tresc = "§ 5. Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
 
 [[jednostka]]
+jednostka = "art. 165b § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c8d552d1b5a8190b85ae91d06172b4c6b4c057e2325c4d3b080557ab1ced869f"
+tresc = "§ 1. W przypadku ujawnienia przez kontrolę podatkową\nnieprawidłowości co do wywiązywania się przez kontrolowanego z obowiązków\nwynikających z przepisów prawa podatkowego oraz niezłożenia przez podatnika\ndeklaracji\n\nlub\n\nniedokonania\n\nprzez\n\nniego\n\nkorekty\n\ndeklaracji\n\nw całości\n\nuwzględniającej ujawnione nieprawidłowości, organ podatkowy wszczyna\npostępowanie podatkowe w sprawie, która była przedmiotem kontroli podatkowej,\nnie później niż w terminie 6 miesięcy od zakończenia kontroli."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "f8ad6a146dd7e91321c0e8637408c48d9050d04164371f3e150ee91792e82452"
+tresc = "§ 1. W przypadku ujawnienia przez kontrolę podatkową nieprawidłowości co do wywiązywania się przez kontrolowanego z obowiązków wynikających z przepisów prawa podatkowego oraz niezłożenia przez podatnika deklaracji lub niedokonania przez niego korekty deklaracji w całości uwzględniającej ujawnione nieprawidłowości, organ podatkowy wszczyna postępowanie podatkowe w sprawie, która była przedmiotem kontroli podatkowej, niepóźniej niż w terminie 6 miesięcy od zakończenia kontroli."
+
+[[jednostka]]
+jednostka = "art. 282b § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "8ebdeb25b0d5867a92b92a9014b35a48fb5c00e2584d8b766e4972692a74daa7"
+tresc = "§ 2. Kontrolę wszczyna się nie wcześniej niż po upływie 7 dni i nie później\nniż przed upływem 30 dni od dnia doręczenia zawiadomienia o zamiarze wszczęcia\nkontroli. Jeżeli kontrola nie zostanie wszczęta w terminie 30 dni od dnia doręczenia\nzawiadomienia, wszczęcie kontroli wymaga ponownego zawiadomienia."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "954fc18fbc8e46f7bdeec9a08b7753bea5553676ca3d137241736f3a34687bae"
+tresc = "§ 2. Kontrolę wszczyna się niewcześniej niż po upływie 7 dni i niepóźniej niż przed upływem 30 dni od dnia doręczenia zawiadomienia o zamiarze wszczęcia kontroli. Jeżeli kontrola nie zostanie wszczęta w terminie 30 dni od dnia doręczenia zawiadomienia, wszczęcie kontroli wymaga ponownego zawiadomienia."
+
+[[jednostka]]
+jednostka = "art. 291 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "88d0cfdaae46952c16d6be0f2af45c6302bffe01f4c428bb40d6d4885436705f"
+tresc = "§ 1. Kontrolowany, który nie zgadza się z ustaleniami protokołu,\nmoże w terminie 14 dni od dnia jego doręczenia przedstawić zastrzeżenia lub\nwyjaśnienia, wskazując równocześnie stosowne wnioski dowodowe."
+
+[[jednostka]]
 jednostka = "art. 47 § 1"
 
 [[jednostka.wersja]]
@@ -48,6 +134,36 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "f6b21b813c69311ba1d93c0ec7c1e9d268fe1bcb66b8476f8f65515dec1793bc"
 tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji\n\nustalającej wysokość zobowiązania podatkowego."
+
+[[jednostka]]
+jednostka = "art. 53 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d9d09f3493eef3d6fd0635c2f4b4b54d2cde6050b1ad68f41065a6c56cccb293"
+tresc = "§ 1. Od zaległości podatkowych, z zastrzeżeniem art. 52 § 1 pkt 2\ni art. 54, naliczane są odsetki za zwłokę."
+
+[[jednostka]]
+jednostka = "art. 53 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "225d59ea984af0b3965e58272204bf70aace230438195ef31adf8371ddfdc49f"
+tresc = "§ 2. Przepis § 1 stosuje się również do nieuregulowanych w terminie zaliczek\nna podatek w części przekraczającej wysokość podatku należnego za okres\nrozliczeniowy."
+
+[[jednostka]]
+jednostka = "art. 53 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c5aacb122d718ec833b7b0b9b7857495a3df9ed47aea470067e7441580d45139"
+tresc = "§ 4. Odsetki za zwłokę naliczane są od dnia następującego po dniu upływu\nterminu płatności podatku lub terminu, w którym płatnik lub inkasent był\nobowiązany dokonać wpłaty podatku na rachunek organu podatkowego."
 
 [[jednostka]]
 jednostka = "art. 54 § 1 pkt 5"
@@ -60,7 +176,25 @@ sha256 = "acbbad7131f7c95f5e59fe48a4343fa749115ad88b0ac3e9c489bac1364805e1"
 tresc = "5)\n\njeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego w rozumieniu ustawy z dnia\n23 listopada 2012 r. – Prawo pocztowe za traktowanie przesyłki listowej jako przesyłki poleconej;"
 
 [[jednostka]]
+jednostka = "art. 55 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "3ccef594ae7d7506fe5f7b3e6ce8d008641872589e1c2db07e7e6739fedf3dcb"
+tresc = "§ 2. Jeżeli dokonana wpłata nie pokrywa kwoty zaległości podatkowej wraz\nz odsetkami za zwłokę, wpłatę tę zalicza się proporcjonalnie na poczet kwoty\nzaległości podatkowej oraz kwoty odsetek za zwłokę w stosunku, w jakim, w dniu\nwpłaty, pozostaje kwota zaległości podatkowej do kwoty odsetek za zwłokę."
+
+[[jednostka]]
 jednostka = "art. 56 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "0834a85c3fbc22cd5d06955de52b05c0466494304a6c9214006d97d6583cf30b"
+tresc = "§ 1. Stawka odsetek za zwłokę jest równa sumie 200% podstawowej\nstopy oprocentowania kredytu lombardowego, ustalanej zgodnie z przepisami\no Narodowym Banku Polskim, i 2%, z tym że stawka ta nie może być niższa niż\n8%."
 
 [[jednostka.wersja]]
 od = 2024-12-17
@@ -68,6 +202,50 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "0f72496bc1b274dc74bfc502106865978dbd019f0b98142b56d051ac52a86dca"
 tresc = "§ 1. Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego, ustalanej zgodnie z przepisami o Narodowym Banku Polskim, i 2 %, z tym że stawka ta nie może być niższa niż 8 %."
+
+[[jednostka]]
+jednostka = "art. 56a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "5173b44c0fd424de3db16f728e63d778d6813ee27b01185195598833554d4f5a"
+tresc = "§ 1. Obniżoną stawkę odsetek za zwłokę w wysokości 50% stawki\nodsetek za zwłokę stosuje się w przypadku spełnienia łącznie następujących\nwarunków:\n1)\n\nzłożenia prawnie skutecznej korekty deklaracji, nie później niż w terminie\n6 miesięcy od dnia upływu terminu do złożenia deklaracji;\n\n2)\n\nzapłaty zaległości podatkowej w ciągu 7 dni od dnia złożenia korekty."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "ef42e99677884b0012ccce7ec4d08a9029daeb9c55dba8d6f2686eb2aafc4743"
+tresc = "§ 1. Obniżoną stawkę odsetek za zwłokę w wysokości 50 % stawki odsetek za zwłokę stosuje się w przypadku spełnienia łącznie następujących warunków:\n1)\n\nzłożenia prawnie skutecznej korekty deklaracji, nie później niż w terminie\n6 miesięcy od dnia upływu terminu do złożenia deklaracji;\n\n2)\n\nzapłaty zaległości podatkowej w ciągu 7 dni od dnia złożenia korekty."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "b7ee7914107d5c26d624407b4d164127d733d242dde4f96611ddacbce3450837"
+tresc = "§ 1. Obniżoną stawkę odsetek za zwłokę w wysokości 50 % stawki odsetek za zwłokę stosuje się w przypadku spełnienia łącznie następujących warunków:\n1) złożenia prawnie skutecznej korekty deklaracji, niepóźniej niż w terminie 6 miesięcy od dnia upływu terminu do złożenia deklaracji;\n2) zapłaty zaległości podatkowej w ciągu 7 dni od dnia złożenia korekty."
+
+[[jednostka]]
+jednostka = "art. 56b"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "87c7240c529a922bc01730792fb3deb4fc95043c4d0a768960542d2f4f326778"
+tresc = "Art. 56b. Podwyższoną stawkę odsetek za zwłokę w wysokości 150% stawki\n\nodsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz\nw podatku akcyzowym w przypadku:\n1)\n\nzaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu\npodatku ujawnionych przez organ podatkowy w toku kontroli podatkowej,\nkontroli celno-skarbowej lub postępowania podatkowego,\n\n2)\n\nkorekty deklaracji:\na)\n\nzłożonej po doręczeniu zawiadomienia o zamiarze wszczęcia kontroli\npodatkowej, a w przypadkach gdy nie stosuje się zawiadomienia – po\nzakończeniu kontroli podatkowej,\n\nb)\n\ndokonanej w wyniku czynności sprawdzających,\n\nc)\n\nzłożonej po doręczeniu upoważnienia do przeprowadzenia kontroli\ncelno-skarbowej\n\n– jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty\nlub zwrotu podatku przekracza 25% kwoty należnej i jest wyższa niż pięciokrotna\nwysokość minimalnego wynagrodzenia w rozumieniu ustawy z dnia 10\npaździernika 2002 r. o minimalnym wynagrodzeniu za pracę (Dz. U. z 2020 r. poz.\n2207 oraz z 2023 r. poz. 1667), obowiązującego w dniu następującym po dniu\nupływu terminu płatności zobowiązania lub terminu zwrotu;\n3)\n\nujawnienia przez organ podatkowy w toku czynności sprawdzających,\nkontroli\n\npodatkowej,\n\nkontroli\n\ncelno-skarbowej\n\nlub\n\npostępowania\n\npodatkowego niezłożenia deklaracji, mimo ciążącego obowiązku oraz braku\nzapłaty podatku."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "d469dfc5aed5c1175e508a527295a19161d522bbaa63f04841637dc739c151bc"
+tresc = "Art. 56b. Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki\n\nodsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:\n1)\n\nzaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego,\n\n2)\n\nkorekty deklaracji:\na)\n\nzłożonej po doręczeniu zawiadomienia o zamiarze wszczęcia kontroli podatkowej, a w przypadkach gdy nie stosuje się zawiadomienia – po zakończeniu kontroli podatkowej,\n\nb)\n\ndokonanej w wyniku czynności sprawdzających,\n\nc)\n\nzłożonej po doręczeniu upoważnienia do przeprowadzenia kontroli celno-skarbowej\n\n– jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia w rozumieniu ustawy z dnia 10 października\n2002 r. o minimalnym wynagrodzeniu za pracę (Dz. U. z 2024 r. poz. 1773), obowiązującego w dniu następującym po dniu upływu terminu płatności zobowiązania lub terminu zwrotu;\n3)\n\nujawnienia przez organ podatkowy w toku czynności sprawdzających, kontroli podatkowej,\n\nkontroli\n\ncelno-skarbowej\n\nlub\n\npostępowania\n\npodatkowego\n\nniezłożenia deklaracji, mimo ciążącego obowiązku oraz braku zapłaty podatku."
 
 [[jednostka]]
 jednostka = "art. 56c"
@@ -80,7 +258,75 @@ sha256 = "9266b445d1b2996d26cd374cf3101db6029d5aaa2eb72bbe6905425ebf93c6e2"
 tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu\n\npodstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
 
 [[jednostka]]
+jednostka = "art. 61 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "97f336ab67761761e537744721f3c8246fad2a632621fc4c007ef448a8adfe9b"
+tresc = "§ 1. Zapłata podatków przez podatników prowadzących działalność\ngospodarczą i obowiązanych do prowadzenia księgi rachunkowej lub podatkowej\nksięgi przychodów i rozchodów następuje:\n1)\n\nw formie polecenia przelewu lub\n\n2)\n\nza pomocą innego instrumentu płatniczego – w przypadku gdy zapłata jest\ndokonywana za pośrednictwem konta w e-Urzędzie Skarbowym."
+
+[[jednostka]]
+jednostka = "art. 61 § 1a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "63600875f3e1d40b0362c5cb5fc199b4b76122d80d085b6f301fbbad9abc7101"
+tresc = "§ 1a. Zapłata opłaty skarbowej przez podatników, o których mowa w § 1,\n\nmoże nastąpić w gotówce."
+
+[[jednostka]]
+jednostka = "art. 61 § 1b"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "a884dae95340b6ae92c99a6eb26777fee6e02c667478de5a1b81b6cdd8b1c0d5"
+tresc = "§ 1b. Zapłata podatków przez mikroprzedsiębiorców w rozumieniu ustawy z\ndnia 6 marca 2018 r. – Prawo przedsiębiorców może nastąpić również w gotówce."
+
+[[jednostka]]
+jednostka = "art. 61 § 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "6613b2deb6dd04e41fad79e62c1f69e617758e444ba03410ac1251b0e43a6c88"
+tresc = "1)\n\ndo\n\nzapłaty\n\npodatków\n\nniezwiązanych\n\nz prowadzoną\n\ndziałalnością\n\ngospodarczą;"
+
+[[jednostka]]
+jednostka = "art. 62 § 1a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "4b7da956ec188dfb598f8c04dccb28ef6e9e5cdfc1d39efe4bf6b62c407a52b9"
+tresc = "§ 1a. Jeżeli na podatniku ciążą koszty doręczonego upomnienia, dokonaną\nwpłatę zalicza się w pierwszej kolejności na poczet tych kosztów."
+
+[[jednostka]]
+jednostka = "art. 62 § 6"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "320f271da6226d7834cc585fbfa05ddce377a536df48023b7551f8207aaa87cc"
+tresc = "§ 6. Zaliczeniu na poczet zaległości podatkowej, o którym mowa w § 1 zdanie\ndrugie, nie podlegają wpłaty dokonane na poczet ryczałtu od przychodów\nzagranicznych osób przenoszących miejsce zamieszkania na terytorium\nRzeczypospolitej Polskiej, podatku od towarów i usług z tytułu importu towarów\noraz podatku akcyzowego z tytułu importu towarów."
+
+[[jednostka]]
 jednostka = "art. 63 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "8860ff0781fdee2841949ef5bfb6fd9583e483f55dcf49077f47850e35b65e44"
+tresc = "§ 1. Podstawy opodatkowania, kwoty podatków, odsetki za zwłokę,\nopłaty prolongacyjne, oprocentowanie nadpłat oraz wynagrodzenia przysługujące\npłatnikom i inkasentom zaokrągla się do pełnych złotych w ten sposób, że\nkońcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot\nwynoszące 50 i więcej groszy podwyższa się do pełnych złotych, z zastrzeżeniem"
 
 [[jednostka.wersja]]
 od = 2024-12-17
@@ -88,6 +334,24 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "111a5970571d0721e4caf1dbdfa58903b1bc0f3771519e47f14bfe7f69cf324f"
 tresc = "§ 1. Podstawy opodatkowania, kwoty podatków, odsetki za zwłokę, opłaty prolongacyjne, oprocentowanie nadpłat oraz wynagrodzenia przysługujące płatnikom i inkasentom zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych, z zastrzeżeniem § 1a i 2."
+
+[[jednostka]]
+jednostka = "art. 63 § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "90323c5af768032481d7865284ee16e0483e3367727335b83de57b854d239d88"
+tresc = "§ 3. Przepisu § 1 nie stosuje się do zaliczenia wpłaty, zaliczenia nadpłaty lub\nzaliczenia zwrotu podatku."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "c083381f360cfebcc85416b9fab084c9e7bb2eb43815d404f34f0d842ba8df6b"
+tresc = "§ 3. W przypadku zaliczenia wpłaty, zaliczenia nadpłaty lub zaliczenia zwrotu podatku na poczet zaległości podatkowej, niepokrywających w całości zaległości podatkowej wraz z odsetkami za zwłokę, przepisu § 1 nie stosuje się do części podatku i odsetek za zwłokę, pokrywanych zgodnie z art. 55 § 2 z zaliczanej wpłaty, zaliczanej nadpłaty lub zaliczanego zwrotu podatku."
 
 [[jednostka]]
 jednostka = "art. 70 § 1"
@@ -101,6 +365,14 @@ tresc = "§ 1. Zobowiązanie podatkowe przedawnia się z upływem 5 lat, licząc
 
 [[jednostka]]
 jednostka = "art. 77 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "db0f6fb7a9d025ebd0ecaf18a1c2f2519710a3195b144aff2dd6a06f9df09542"
+tresc = "§ 1. Nadpłata podlega zwrotowi w terminie:\n1)\n\n30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku\nz uchyleniem albo stwierdzeniem nieważności decyzji;\n\n2)\n\n30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej\nwysokość nadpłaty;\n\n30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu\nnieważności decyzji – jeżeli w związku z uchyleniem albo stwierdzeniem\nnieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;\n\n4)\n\n30 dni od dnia złożenia wniosku, o którym mowa w art. 74;\n\n4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub\npublikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej\nw Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono\nlub zmieniono w całości lub w części akt normatywny, jeżeli wniosek,\no którym mowa w art. 74, został złożony przed terminem wejścia w życie\norzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia\nTrybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii\nEuropejskiej;\n5)\n\n3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73"
 
 [[jednostka.wersja]]
 od = 2024-12-17
@@ -119,6 +391,14 @@ tresc = "§ 1. Nadpłata podlega zwrotowi w terminie:\n1) 30 dni od dnia wydania
 
 [[jednostka]]
 jednostka = "art. 77 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "e57d3e296e64db609f0863c55e30a63c42d7bb3aa56ded17705f2f3731d9082e"
+tresc = "§ 2. Nadpłata wynikająca ze skorygowanej deklaracji podlega zwrotowi w\n\nterminie:\n1)\n\n45 dni od dnia jej skorygowania – w przypadku skorygowania za pomocą\nśrodków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2\npkt 1, przez podatnika podatku dochodowego od osób fizycznych;\n\n3 miesięcy od dnia upływu terminu do wniesienia sprzeciwu, o którym mowa\nw art. 274 § 3 – w przypadku skorygowania zeznania w trybie określonym w\nart. 274 § 1 pkt 1;\n\n3)\n\n3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w\npkt 1 i 2."
 
 [[jednostka.wersja]]
 od = 2024-12-17

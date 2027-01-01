@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 5"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1270"
+stan_prawny = 2026-09-29
+sha256 = "d2013eda84149cb86e792ef6de69a3d7a2992e2e9bfd9d1b31f587adbae9afdb"
+tresc = "Art. 5. Na potrzeby stosowania zwolnień, o których mowa w art. 113 oraz art. 113a ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, do określenia wartości sprzedaży za rok 2026 stosuje się przepisy art. 113 oraz art. 113a ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."

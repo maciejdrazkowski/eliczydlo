@@ -155,3 +155,48 @@ koniec = "uchylony"
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 podstawy = [{ eli = "DU/2026/1444", jednostka = "§ 1" }, { eli = "DU/1992/86", jednostka = "art. 9 ust. 1c" }]
+
+[[fakt]]
+klucz = "ksiegi.rok_obrotowy_miesiace"
+nazwa = "Długość roku obrotowego w miesiącach"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 9 ustawy o rachunkowości (rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy)"
+
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "12"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 9" }]
+
+[[fakt]]
+klucz = "ksiegi.polowa_roku_miesiace"
+nazwa = "Długość połowy roku obrotowego w miesiącach"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 9 ustawy o rachunkowości (rok połączony z następnym, gdy jednostka rozpoczęła działalność w drugiej połowie roku)"
+
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "6"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 9" }]
+
+[[fakt]]
+klucz = "ksiegi.rok_po_zmianie_najwyzej"
+nazwa = "Najdłuższy rok obrotowy po zmianie w miesiącach"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 8 ust. 3 ustawy o CIT (pierwszy rok po zmianie roku podatkowego nie dłuższy niż 23 kolejne miesiące)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "23"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 8 ust. 3" }]

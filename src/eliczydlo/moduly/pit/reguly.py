@@ -4,9 +4,31 @@ from __future__ import annotations
 
 from datetime import date
 
-from eliczydlo.moduly.pit import reguly_br
+from eliczydlo.moduly.pit import (
+    reguly_br,
+    reguly_dzieci,
+    reguly_informacje,
+    reguly_inwestycje,
+    reguly_koszt,
+    reguly_odliczenia,
+    reguly_platnosci,
+    reguly_przychod,
+    reguly_waluty,
+    reguly_wydatki,
+    reguly_zle_dlugi,
+)
 from eliczydlo.moduly.pit.dane import DanePodatku
-from eliczydlo.moduly.pit.dane_br import KosztyBr
+from eliczydlo.moduly.pit.dane_br import KosztyBr, OddanieZwrotu, UlgaBr, ZwrotBr
+from eliczydlo.moduly.pit.dane_przychod import DanePrzychoduInnego
+from eliczydlo.moduly.pit.dane_dzieci import DaneUlgiNaDzieci
+from eliczydlo.moduly.pit.dane_informacje import DaneDochoduZInformacji
+from eliczydlo.moduly.pit.dane_inwestycje import DaneZwolnieniaInwestycji
+from eliczydlo.moduly.pit.dane_koszt import DaneKosztu
+from eliczydlo.moduly.pit.dane_odliczenia import DaneIkze
+from eliczydlo.moduly.pit.dane_platnosci import DanePlatnosci
+from eliczydlo.moduly.pit.dane_waluty import DanePrzeliczenia, DaneRoznicyKursowej
+from eliczydlo.moduly.pit.dane_wydatki import DaneWydatku
+from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow
 from eliczydlo.moduly.pit.reguly_podatek import podatek_liniowy, podatek_skala
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_ryczalt, brak_spolka
 from eliczydlo.silnik.firma import Opodatkowanie
@@ -16,7 +38,20 @@ from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 # Stan prawny, od którego działają jednostki tej reguły; rok 2025 i wcześniej zostaje bez reguły.
 OD = date(2026, 1, 1)
 
-KODY_ODMOW: tuple[str, ...] = ("pit.liniowy_nie_laczy", *reguly_br.KODY_ODMOW)
+KODY_ODMOW: tuple[str, ...] = (
+    "pit.liniowy_nie_laczy",
+    *reguly_br.KODY_ODMOW,
+    *reguly_dzieci.KODY_ODMOW,
+    *reguly_odliczenia.KODY_ODMOW,
+    *reguly_platnosci.KODY_ODMOW,
+    *reguly_informacje.KODY_ODMOW,
+    *reguly_wydatki.KODY_ODMOW,
+    *reguly_waluty.KODY_ODMOW,
+    *reguly_przychod.KODY_ODMOW,
+    *reguly_zle_dlugi.KODY_ODMOW,
+    *reguly_inwestycje.KODY_ODMOW,
+    *reguly_koszt.KODY_ODMOW,
+)
 
 PODATEK_ROCZNY = Wybor[DanePodatku](
     klucz="pit.podatek_roczny",
@@ -31,4 +66,36 @@ PODATEK_ROCZNY = Wybor[DanePodatku](
     dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
 )
 
-WYBORY: tuple[Wybor[DanePodatku] | Wybor[KosztyBr], ...] = (PODATEK_ROCZNY, *reguly_br.WYBORY)
+WYBORY: tuple[
+    Wybor[DanePodatku]
+    | Wybor[KosztyBr]
+    | Wybor[DaneUlgiNaDzieci]
+    | Wybor[UlgaBr]
+    | Wybor[ZwrotBr]
+    | Wybor[OddanieZwrotu]
+    | Wybor[DaneIkze]
+    | Wybor[DanePlatnosci]
+    | Wybor[DaneDochoduZInformacji]
+    | Wybor[DaneWydatku]
+    | Wybor[DanePrzeliczenia]
+    | Wybor[DaneRoznicyKursowej]
+    | Wybor[DanePrzychoduInnego]
+    | Wybor[DaneWarunkow]
+    | Wybor[DanePozycjiDlugu]
+    | Wybor[DaneZwolnieniaInwestycji]
+    | Wybor[DaneKosztu],
+    ...,
+] = (
+    PODATEK_ROCZNY,
+    *reguly_br.WYBORY,
+    *reguly_dzieci.WYBORY,
+    *reguly_odliczenia.WYBORY,
+    *reguly_platnosci.WYBORY,
+    reguly_informacje.DOCHOD_Z_INFORMACJI,
+    *reguly_wydatki.WYBORY,
+    *reguly_waluty.WYBORY,
+    *reguly_przychod.WYBORY,
+    *reguly_zle_dlugi.WYBORY,
+    *reguly_inwestycje.WYBORY,
+    *reguly_koszt.WYBORY,
+)

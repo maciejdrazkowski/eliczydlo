@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 175 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "6d353c33479a6ad2d303d408b101ac621fee437fa08215c0e8ecb7bf7008767c"
+tresc = "§ 1.\n\nJeżeli wartość wkładów niepieniężnych została znacznie zawyżona w stosunku do ich\nwartości zbywczej w dniu zawarcia umowy spółki, wspólnik, który wniósł taki wkład,\noraz członkowie zarządu, którzy, wiedząc o tym, zgłosili spółkę do rejestru, obowiązani\nsą solidarnie wyrównać spółce brakującą wartość."
+
+[[jednostka]]
 jednostka = "art. 257 § 1"
 
 [[jednostka.wersja]]
@@ -20,3 +30,223 @@ eli_tekstu = "DU/2024/18"
 stan_prawny = 2023-12-05
 sha256 = "afa02beadd708d739a07814d5995c61a3c537951f112a1abf64adf8c5cd3b6ad"
 tresc = "Jeżeli podwyższenie kapitału zakładowego następuje na podstawie dotychczasowych postanowień umowy spółki, przy zachowaniu wymagań określonych w § 1, oświadczenia dotychczasowych wspólników o objęciu nowych udziałów wymagają formy pisemnej pod rygorem nieważności."
+
+[[jednostka]]
+jednostka = "art. 270 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "a7a63289a1798da88b930f5824d61410be813e3d8410b0fa9884cceba5683adf"
+tresc = "2)\n\n\nuchwała wspólników o rozwiązaniu spółki albo o przeniesieniu siedziby spółki za granicę,\nstwierdzona protokołem sporządzonym przez notariusza, chyba że przeniesienie siedziby\nma nastąpić do innego państwa członkowskiego Unii Europejskiej lub państwa-strony\numowy o Europejskim Obszarze Gospodarczym, a prawo tego państwa to dopuszcza;\n\n2 1)\n\nw przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy,\nrównież uchwała wspólników o rozwiązaniu spółki opatrzona przez wszystkich wspólników\nkwalifikowanym podpisem elektronicznym, podpisem zaufanym lub podpisem osobistym;"
+
+[[jednostka]]
+jednostka = "art. 274 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "13d60eae438b38f1c49268127f8d01a11e153cb0248ef8a92d08f2f4f3f7757c"
+tresc = "§ 2.\n\nLikwidację prowadzi się pod firmą spółki z dodaniem oznaczenia „w likwidacji”."
+
+[[jednostka]]
+jednostka = "art. 275 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e036b0b227ac165382630b9bc27d33e87f5dedde7c6d2a573daa51028d2e9d2f"
+tresc = "§ 2.\n\nW okresie likwidacji nie można, nawet częściowo, wypłacać wspólnikom zysków ani dokonywać\npodziału majątku spółki przed spłaceniem wszystkich zobowiązań."
+
+[[jednostka]]
+jednostka = "art. 279"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "251640f1debd85108d386124fbb53f2c9a09a9d38d761d23ef27a0e9d46a5f52"
+tresc = "Art. 279.\n\nLikwidatorzy powinni ogłosić o rozwiązaniu spółki i otwarciu likwidacji, wzywając\nwierzycieli do zgłoszenia ich wierzytelności w terminie trzech miesięcy od dnia tego\nogłoszenia."
+
+[[jednostka]]
+jednostka = "art. 281 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5fbad768781940d9c471b5a4b8406b3e8217ee3874a452d021d043bfacb83015"
+tresc = "§ 3.\n\nDo bilansu likwidacyjnego należy przyjąć wszystkie składniki aktywów według ich wartości\nzbywczej."
+
+[[jednostka]]
+jednostka = "art. 286 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5e3bbf834b6fc846b6f863685e5b02fb740c3cbddd4205e2108367541cbed82f"
+tresc = "§ 1.\n\nPodział między wspólników majątku pozostałego po zaspokojeniu lub zabezpieczeniu wierzycieli\nnie może nastąpić przed upływem sześciu miesięcy od daty ogłoszenia o otwarciu likwidacji\ni wezwaniu wierzycieli."
+
+[[jednostka]]
+jednostka = "art. 289 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8668f58440ce5e9c20adadbea707e6fb0a1c1f1cb92144db85f72a3113d3406f"
+tresc = "§ 1.\n\nW przypadku upadłości spółki jej rozwiązanie następuje po zakończeniu postępowania\nupadłościowego, z chwilą wykreślenia z rejestru. Wniosek o wykreślenie z rejestru\nskłada syndyk."
+
+[[jednostka]]
+jednostka = "art. 289 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "00896aed59ea6667c64507078c1cb0aa6bf6eb40dd8039b76441cf82abf60d41"
+tresc = "§ 2.\n\nSpółka nie ulega rozwiązaniu, w przypadku gdy postępowanie upadłościowe zostało zakończone\nw wyniku zaspokojenia wszystkich wierzycieli w całości lub zatwierdzenia układu albo\ngdy postępowanie upadłościowe zostało uchylone lub umorzone."
+
+[[jednostka]]
+jednostka = "art. 500 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "adff3c7661fd18329dcfac3accf7b197ea6e6726c8fc0dd3779edf8d9550a2a4"
+tresc = "§ 2.\n\nPlan połączenia powinien być ogłoszony nie później niż na miesiąc przed datą zgromadzenia\nwspólników lub walnego zgromadzenia, na którym ma być podjęta uchwała o połączeniu."
+
+[[jednostka]]
+jednostka = "art. 504 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "09245ee25569c1c32f8cbed72ac4f3352b139e63a4ffe9caab00419c006b2171"
+tresc = "§ 1.\n\nZarządy łączących się spółek powinny zawiadomić wspólników dwukrotnie, w sposób przewidziany\ndla zwoływania zgromadzeń wspólników lub walnych zgromadzeń, o zamiarze połączenia\nsię z inną spółką. Pierwsze zawiadomienie powinno być dokonane nie później niż na\nmiesiąc przed planowanym dniem powzięcia uchwały o połączeniu, a drugie w odstępie\nnie krótszym niż dwa tygodnie od daty pierwszego zawiadomienia."
+
+[[jednostka]]
+jednostka = "art. 516 § 7"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "981ee5383b810767912ab1dd13e1a9b3e856ec14c1dffa2db7b53984d80d755a"
+tresc = "§ 7.\n\nDo łączenia się spółek z ograniczoną odpowiedzialnością, których wspólnikami są wyłącznie\nosoby fizyczne w liczbie nieprzekraczającej we wszystkich łączących się spółkach dziesięciu\nosób, nie stosuje się przepisów art. 500 § 2 i art. 502-504, chyba że przynajmniej\njeden wspólnik zgłosi sprzeciw spółce, nie później niż w terminie miesiąca od dnia\nzgłoszenia planu połączenia do sądu rejestrowego."
+
+[[jednostka]]
+jednostka = "art. 529 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "325260731958459106ef66f387fd1a6f96aead97e3685a787a0545935432e1a5"
+tresc = "§ 1.\n\n\nPodział może być dokonany:\n\n1)\n\nprzez przeniesienie całego majątku spółki dzielonej na inne spółki za udziały albo\nakcje spółki przejmującej, które obejmują wspólnicy spółki dzielonej (podział przez\nprzejęcie);\n\n2)\n\nprzez zawiązanie nowych spółek, na które przechodzi cały majątek spółki dzielonej\nza udziały lub akcje nowych spółek, które obejmują wspólnicy spółki dzielonej (podział\nprzez zawiązanie nowych spółek);\n\n3)\n\nprzez przeniesienie całego majątku spółki dzielonej na istniejącą i na nowo zawiązaną\nspółkę albo spółki za udziały lub akcje spółki albo spółek przejmujących i nowo zawiązanych,\nktóre obejmują wspólnicy spółki dzielonej (podział przez przejęcie i zawiązanie nowej\nspółki);\n\n4)\n\nprzez przeniesienie części majątku spółki dzielonej na istniejącą lub nowo zawiązaną\nspółkę albo spółki za udziały lub akcje spółki albo spółek przejmujących, nowo zawiązanych\nlub spółki dzielonej, które obejmują wspólnicy spółki dzielonej (podział przez wydzielenie);\n\n5)\n\nprzez przeniesienie części majątku spółki dzielonej na istniejącą lub nowo zawiązaną\nspółkę albo spółki za udziały lub akcje spółki albo spółek przejmujących lub nowo\nzawiązanych, które obejmuje spółka dzielona (podział przez wyodrębnienie)."
+
+[[jednostka]]
+jednostka = "art. 530"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e97074fb9f7a6dc326af5979bae1fdab2ea6df993183239c0e30adf550430be2"
+tresc = "Art. 530.\n\n§ 1.\n\nSpółka dzielona zostaje rozwiązana bez przeprowadzenia postępowania likwidacyjnego\nw dniu wykreślenia jej z rejestru (dzień podziału).\n\n§ 2.\n\n\nPrzepis § 1 nie dotyczy podziału przez wydzielenie oraz podziału przez wyodrębnienie.\nWydzielenie albo wyodrębnienie nowej spółki następuje w dniu jej wpisu do rejestru.\nW przypadku przeniesienia części majątku spółki dzielonej na spółkę istniejącą wydzielenie\nalbo wyodrębnienie następuje w dniu wpisu do rejestru podwyższenia kapitału zakładowego\nspółki przejmującej lub emisji przez spółkę przejmującą nowych akcji bez wartości\nnominalnej (dzień wydzielenia albo dzień wyodrębnienia)."
+
+[[jednostka]]
+jednostka = "art. 535 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "3d8b02715aa571ca88467244c0cd8bce5bb6417bc37ee553937f39a803562e78"
+tresc = "§ 3.\n\nPlan podziału należy ogłosić nie później niż na sześć tygodni przed dniem powzięcia\npierwszej uchwały w sprawie podziału, o której mowa w art. 541. Spółka dzielona albo\nspółka przejmująca nie jest obowiązana do ogłoszenia planu podziału, gdy nie później\nniż na sześć tygodni przed dniem rozpoczęcia zgromadzenia wspólników albo walnego\nzgromadzenia, na którym ma być powzięta pierwsza uchwała w sprawie podziału, o której\nmowa w art. 541, nieprzerwanie do dnia zakończenia zgromadzenia podejmującego uchwałę\nw sprawie podziału, bezpłatnie udostępni do publicznej wiadomości plan podziału na\nswojej stronie internetowej."
+
+[[jednostka]]
+jednostka = "art. 539 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5cbc77a84945c26bfc11f60e61131f3d9d80866e749dfaff2a55dcac3c9a2b6b"
+tresc = "§ 1.\n\n\nZarządy spółek uczestniczących w podziale zawiadamiają wspólników o zamiarze podziału\nspółki dzielonej i przeniesienia jej majątku na spółki przejmujące lub spółki nowo\nzawiązane dwukrotnie, w sposób przewidziany dla zwoływania zgromadzeń wspólników albo\nwalnych zgromadzeń. Pierwszego zawiadomienia dokonuje się nie później niż na sześć\ntygodni przed datą zgromadzenia wspólników albo walnego zgromadzenia, na którym ma\nbyć powzięta uchwała o podziale, a drugiego w odstępie nie krótszym niż dwa tygodnie\nod daty pierwszego zawiadomienia."
+
+[[jednostka]]
+jednostka = "art. 551 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5fafa4b11dc3e469a7fd09e50e2d52174f19896431a211973772e254b4b8ddb8"
+tresc = "§ 3.\n\nDo przekształcenia, o którym mowa w § 2 zdanie pierwsze, stosuje się odpowiednio przepisy\ndotyczące przekształcenia spółki jawnej w inną spółkę handlową, z tym że do skutków\nprzekształcenia stosuje się art. 26 § 5."
+
+[[jednostka]]
+jednostka = "art. 551 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "1de28b8d865c5582e12b11a735cefa9181e119cf3b1029bce9e7d9bc703ca202"
+tresc = "§ 4.\n\nNie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku,\nani spółka w upadłości."
+
+[[jednostka]]
+jednostka = "art. 551 § 5"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b38309154ea446c8f6dcad7f6198725aacb3a089c2ee9c489d28dc637d01e904"
+tresc = "§ 5.\n\nPrzedsiębiorca będący osobą fizyczną wykonującą we własnym imieniu działalność gospodarczą\nw rozumieniu ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców\n(Dz. U. z 2023 r. poz. 221, 641, 803, 1414 i 2029) - (przedsiębiorca przekształcany) może przekształcić formę prowadzonej działalności\nw jednoosobową spółkę kapitałową (spółkę przekształconą) (przekształcenie przedsiębiorcy\nw spółkę kapitałową)."
+
+[[jednostka]]
+jednostka = "art. 560 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "913368a0ac2cd6bc3d76976e1aa6ede5096beac44082a9511fd6cc365cfe6049"
+tresc = "§ 1.\n\nSpółka zawiadamia wspólników o zamiarze podjęcia uchwały o przekształceniu spółki\ndwukrotnie, w sposób przewidziany dla zawiadamiania wspólników spółki przekształcanej.\nPierwsze zawiadomienie powinno być dokonane nie później niż na miesiąc przed planowanym\ndniem podjęcia tej uchwały, a drugie w odstępie nie krótszym niż dwa tygodnie od daty\npierwszego zawiadomienia."
+
+[[jednostka]]
+jednostka = "art. 572"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e83eed971de3bb3ea94948942b1170e9e61fa18b016dacba46483172fe301fa3"
+tresc = "Art. 572.\n\nW przypadku przekształcenia spółki jawnej, w której wszyscy wspólnicy prowadzili sprawy\nspółki, nie stosuje się przepisów art. 557-561. Nie dotyczy to obowiązku przygotowania\ndokumentów, o których mowa w art. 558 § 2, oraz poddania wyceny aktywów i pasywów\nspółki badaniu biegłego rewidenta."
+
+[[jednostka]]
+jednostka = "art. 574"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e3a97f1b894985a000bf1b3d2fd27861d1f8f7c3b0c59545224760f61c8273d4"
+tresc = "Art. 574.\n\nWspólnicy przekształcanej spółki osobowej odpowiadają na dotychczasowych zasadach\nsolidarnie ze spółką przekształconą za zobowiązania spółki powstałe przed dniem przekształcenia\nprzez okres trzech lat, licząc od tego dnia."
+
+[[jednostka]]
+jednostka = "art. 584"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e7e00c0279ef60cd3fdb9f8e0df6c50f0edf2fc1918f1a3b6b9d8b8411b380bd"
+tresc = "Art. 584.\n\nWspólnicy spółki przekształcanej odpowiadają za zobowiązania spółki powstałe przed\ndniem przekształcenia na dotychczasowych zasadach przez okres trzech lat, licząc od\ntego dnia."

@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 64 § 1"
+
+[[jednostka.wersja]]
+od = 2026-08-31
+eli_tekstu = "DU/2026/1311"
+stan_prawny = 2026-08-31
+sha256 = "8ec9e754481cdbbe1ca2e8fda4877ca351992e8605f3feead3c2f704829c82d2"
+tresc = "§ 1. Organ egzekucyjny pobiera opłatę manipulacyjną za wszczęcie postępowania egzekucyjnego dotyczącego należności pieniężnej. Opłata manipulacyjna wynosi 40 zł, a w przypadku wszczęcia egzekucji administracyjnej opłata ulega podwyższeniu i wynosi 100 zł."
+
+[[jednostka]]
+jednostka = "art. 64 § 4"
+
+[[jednostka.wersja]]
+od = 2026-08-31
+eli_tekstu = "DU/2026/1311"
+stan_prawny = 2026-08-31
+sha256 = "03e454c5ed72d6bc8f8717f2e9dd5611d62daaf30968b125c839da364156822d"
+tresc = "§ 4. Organ egzekucyjny pobiera w egzekucji należności pieniężnej opłatę egzekucyjną w wysokości 10 % środków pieniężnych wyegzekwowanych na należność pieniężną, odsetki na dzień wyegzekwowania i koszty upomnienia. Maksymalna wysokość opłaty egzekucyjnej wynosi 40 000 zł odrębnie dla każdego tytułu wykonawczego."
+
+[[jednostka]]
+jednostka = "art. 64 § 5"
+
+[[jednostka.wersja]]
+od = 2026-08-31
+eli_tekstu = "DU/2026/1311"
+stan_prawny = 2026-08-31
+sha256 = "0097c87e3b6e974c328667ad5d6154373276ca3ce4dc315564942bbea2844784"
+tresc = "§ 5. W przypadku zapłaty należności pieniężnej, odsetek z tytułu niezapłacenia jej w terminie lub kosztów upomnienia organowi egzekucyjnemu lub wierzycielowi przez zobowiązanego lub przez podmiot wymieniony w art. 71ca § 1 pkt 3 i 5, po wszczęciu egzekucji administracyjnej, organ egzekucyjny pobiera opłatę egzekucyjną w wysokości 5 % uzyskanych w ten sposób środków pieniężnych na należność pieniężną, odsetki na dzień zapłaty i koszty upomnienia. Maksymalna wysokość opłaty egzekucyjnej wynosi 20 000 zł odrębnie dla każdego tytułu wykonawczego."

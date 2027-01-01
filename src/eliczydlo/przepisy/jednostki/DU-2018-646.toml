@@ -12,6 +12,16 @@ sha256 = "db2f2e3128223b998ba8b0bbe5febee74c71b6097534a786a98fa40ec8ecc330"
 tresc = "1. Przedsiębiorca będący osobą fizyczną, który podejmuje działalność gospodarczą po raz pierwszy albo podejmuje ją ponownie po upływie co najmniej 60 miesięcy od dnia jej ostatniego zawieszenia lub zakończenia i nie wykonuje jej na rzecz byłego pracodawcy, na rzecz którego przed dniem rozpoczęcia działalności gospodarczej w bieżącym lub w poprzednim roku kalendarzowym wykonywał w ramach stosunku pracy lub spółdzielczego stosunku pracy czynności wchodzące w zakres wykonywanej działalności gospodarczej, nie podlega obowiązkowym ubezpieczeniom społecznym przez okres 6 miesięcy od dnia podjęcia działalności gospodarczej."
 
 [[jednostka]]
+jednostka = "art. 19 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "f16acce8c595ba1f23205c42e356c2efed003b1d1575efb2d31b52bc6384f9c1"
+tresc = "1)\n\nstroną transakcji, z której wynika płatność, jest inny przedsiębiorca oraz"
+
+[[jednostka]]
 jednostka = "art. 19 pkt 2"
 
 [[jednostka.wersja]]
@@ -23,6 +33,14 @@ tresc = "2) jednorazowa wartość transakcji, bez względu na liczbę wynikając
 
 [[jednostka]]
 jednostka = "art. 23 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+do = 2026-10-27
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "9db65adc7c0d64967f5c988ff89c6eb6e8bd802ed065cac106e1f246331d617b"
+tresc = "1. Przedsiębiorca wpisany do Centralnej Ewidencji i Informacji\no Działalności Gospodarczej może zawiesić wykonywanie działalności gospodarczej\nna czas nieokreślony albo określony, nie krótszy jednak niż 30 dni."
 
 [[jednostka.wersja]]
 od = 2026-10-28
@@ -50,3 +68,13 @@ eli_tekstu = "DU/2026/1484"
 stan_prawny = 2026-10-28
 sha256 = "4398478b7d432f9da0c3365701de40f458b6fe8c8df167680894cfdc702a596c"
 tresc = "3. Jeżeli okres zawieszenia wykonywania działalności gospodarczej obejmuje wyłącznie pełny miesiąc luty danego roku kalendarzowego, za minimalny okres zawieszenia wykonywania działalności gospodarczej przyjmuje się liczbę dni miesiąca lutego przypadającą w danym roku kalendarzowym."
+
+[[jednostka]]
+jednostka = "art. 59 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "c63ef3b75177b7705230f209c41481d0aa96b6e00a84c4137049cc0fda566b58"
+tresc = "4. Sprzeciw wnosi się w terminie 3 dni roboczych od dnia wszczęcia kontroli\nprzez organ kontroli lub wystąpienia przesłanki do wniesienia sprzeciwu."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2021-11-18
+eli_tekstu = "DU/2021/2076"
+stan_prawny = 2021-11-18
+sha256 = "97b6cc01af10954aa76568ac16b4d35eb26cd0974e593b0428e47f953ada2dfc"
+tresc = "4)\n\nw art. 86:\na) w ust. 19a zdania pierwsze i drugie otrzymują brzmienie:\n„W przypadku obniżenia podstawy opodatkowania, o którym mowa w art. 29a ust. 13, lub stwierdzenia\npomyłki w kwocie podatku na fakturze, o którym mowa w art. 29a ust. 14, nabywca towaru lub usługi\njest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym warunki\nobniżenia podstawy opodatkowania dla dostawy towarów lub świadczenia usług lub kwoty podatku\nwykazanego na fakturze zostały uzgodnione z dostawcą towarów lub usługodawcą, jeżeli przed upływem\ntego okresu rozliczeniowego te warunki zostały spełnione. W przypadku gdy warunki obniżenia podstawy opodatkowania dla dostawy towarów lub świadczenia usług lub kwoty podatku wykazanego na\nfakturze zostały spełnione po upływie okresu rozliczeniowego, w którym te warunki zostały uzgodnione, nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym te warunki zostały spełnione.”,\nb) po ust. 19c dodaje się ust. 19d w brzmieniu:\n„19d. W przypadku, o którym mowa w art. 29a ust. 15 pkt 5, nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał przy\nużyciu Krajowego Systemu e-Faktur fakturę korygującą w postaci faktury ustrukturyzowanej. Przepis\nust. 19a zdanie trzecie stosuje się odpowiednio.”;"

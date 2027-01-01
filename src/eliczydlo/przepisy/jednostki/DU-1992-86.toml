@@ -2,6 +2,198 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 11f ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "78f129f20921e125d75125637e974f7cfee8978624d1567f278848642af20c0a"
+tresc = "1. W przypadku transakcji kontrolowanych stanowiących usługi o niskiej wartości dodanej organ podatkowy\nodstępuje od określenia dochodu (straty) podatnika w zakresie wysokości narzutu na kosztach tych usług, jeżeli łącznie są spełnione następujące warunki:\n1)   narzut na kosztach tych usług został ustalony przy wykorzystaniu metody, o której mowa w art. 11d ust. 1 pkt 3 albo 4,\ni wynosi:\na)   nie więcej niż 5 % kosztów – w przypadku nabycia usług,\nb) nie mniej niż 5 % kosztów – w przypadku świadczenia usług;\n2)   usługodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową;\n3)   usługobiorca posiada kalkulację obejmującą następujące informacje:\na)   rodzaj i wysokość kosztów uwzględnionych w kalkulacji,\nb) sposób zastosowania i uzasadnienie wyboru kluczy alokacji dla wszystkich podmiotów powiązanych korzystających z usług,\nc)   opis transakcji, w tym analizę funkcji, ryzyk i aktywów."
+
+[[jednostka]]
+jednostka = "art. 11f ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "6df3e7eb07866aa6c4b52f58177bec550c7a3b22efa16c3102e0942d6021bf9d"
+tresc = "1)   narzut na kosztach tych usług został ustalony przy wykorzystaniu metody, o której mowa w art. 11d ust. 1 pkt 3 albo 4,\ni wynosi:\na)   nie więcej niż 5 % kosztów – w przypadku nabycia usług,\nb) nie mniej niż 5 % kosztów – w przypadku świadczenia usług;"
+
+[[jednostka]]
+jednostka = "art. 11f ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "b280f707d4c5598577e3d0b8bc8490c9ecb48f59a7215418d829cdddd0a42095"
+tresc = "2)   usługodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową;"
+
+[[jednostka]]
+jednostka = "art. 11f ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "72dd876f249dd2fb57cd5ad0e7ce8769c3bb77d7b0c8887377b948d5fc1e38a2"
+tresc = "3)   usługobiorca posiada kalkulację obejmującą następujące informacje:\na)   rodzaj i wysokość kosztów uwzględnionych w kalkulacji,\nb) sposób zastosowania i uzasadnienie wyboru kluczy alokacji dla wszystkich podmiotów powiązanych korzystających z usług,\nc)   opis transakcji, w tym analizę funkcji, ryzyk i aktywów."
+
+[[jednostka]]
+jednostka = "art. 11f ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "02ec3ea0da1dd88a1b3c39a249484eb8e5a7c3ce8bd448c164f2211adc0e3e26"
+tresc = "2. Przepis ust. 1 ma zastosowanie do usług wymienionych w załączniku nr 6 do ustawy, które spełniają łącznie następujące warunki:\n1)   mają charakter usług wspomagających działalność gospodarczą usługobiorcy;\n2)   nie stanowią głównego przedmiotu działalności grupy podmiotów powiązanych;\n3)   wartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2 % wartości\ntych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;\n4)   nie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n\npkt 10.\nDziennik Ustaw                                                – 27 –                                                    Poz. 278"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "a2bb6871e34398d0af669df2bb8626afe52c55b8a8e07a5790e31bea8666d017"
+tresc = "2. Przepis ust. 1 ma zastosowanie do usług wymienionych w załączniku nr 6 do ustawy, które spełniają łącznie następujące warunki:\n1) mają charakter usług wspomagających działalność gospodarczą usługobiorcy;\n2) nie stanowią głównego przedmiotu działalności grupy podmiotów powiązanych;\n3) wartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2 % wartości tych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;\n4) nie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n pkt 10."
+
+[[jednostka]]
+jednostka = "art. 11f ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "006300428bbc3b7c5e83ba7940c1ea4a04f05992ad124afe65efd11fc41315a6"
+tresc = "1)   mają charakter usług wspomagających działalność gospodarczą usługobiorcy;"
+
+[[jednostka]]
+jednostka = "art. 11f ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "8c42f0231e722df2bf7088c22c6696d1ac70d972afa80fb0438aedd1b4583034"
+tresc = "2)   nie stanowią głównego przedmiotu działalności grupy podmiotów powiązanych;"
+
+[[jednostka]]
+jednostka = "art. 11f ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "de5c8f71d6e878bd4bd42f9cc42bd17406495392b6fde4abdef6040842b3116c"
+tresc = "3)   wartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2 % wartości\ntych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;"
+
+[[jednostka]]
+jednostka = "art. 11f ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "25bf748d2ce29c02adab6ada97ff6d10d51bc99d0daf5adcc8c6fe20161abf7f"
+tresc = "4)   nie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n\npkt 10.\nDziennik Ustaw                                                – 27 –                                                    Poz. 278"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "9f7e8f053d64c88f8554f8e988185a348778d53ae2450b7f3edd2bf3b81a5ee6"
+tresc = "4) nie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n pkt 10."
+
+[[jednostka]]
+jednostka = "art. 11g ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "5d40d8a26ca8e0bf27a4ab736e697fc2428db4b1375d72380b605e603eb7152a"
+tresc = "1)   oprocentowanie pożyczki w ujęciu rocznym na dzień zawarcia umowy jest ustalane w oparciu o rodzaj bazowej stopy\nprocentowej i marżę, określone w obwieszczeniu ministra właściwego do spraw finansów publicznych aktualnym na\ndzień zawarcia tej umowy;"
+
+[[jednostka]]
+jednostka = "art. 11g ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "b583523208e65ca3c3d435f3bc69a81761c8d24bcde8af534b8a17964ff9cb5f"
+tresc = "2)   nie przewidziano wypłaty innych niż odsetki opłat związanych z udzieleniem lub obsługą pożyczki, w tym prowizji\nlub premii;"
+
+[[jednostka]]
+jednostka = "art. 11g ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "77b845ff834a354aecd8fc99fc24ade741f5240626ddf2f9e74c2b1d4699328c"
+tresc = "3)   pożyczka została udzielona na okres nie dłuższy niż 5 lat;"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "b6861239ec34babfa9a7afd3dc5a523cfe06da088cd1f06545b090882caf23e8"
+tresc = "3) pożyczka została udzielona na okres niedłuższy niż 5 lat;"
+
+[[jednostka]]
+jednostka = "art. 11g ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "03df263a29bb1abfa53e5960c32e18449e952975bb34539f9e3052f9a9e2ffdc"
+tresc = "4)   w trakcie roku podatkowego łączny poziom zobowiązań albo należności podmiotu powiązanego z tytułu kapitału pożyczek z podmiotami powiązanymi liczony odrębnie dla udzielonych oraz zaciągniętych pożyczek wynosi nie więcej\nniż 20 000 000 zł lub równowartość tej kwoty;"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "948444dc40d37d81f0f666fc681443e9f43a460b5745d1f71678129a67236933"
+tresc = "4) w trakcie roku podatkowego łączny poziom zobowiązań albo należności podmiotu powiązanego z tytułu kapitału pożyczek z podmiotami powiązanymi liczony odrębnie dla udzielonych oraz zaciągniętych pożyczek wynosi niewięcej niż 20 000 000 zł lub równowartość tej kwoty;"
+
+[[jednostka]]
+jednostka = "art. 11g ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "8e5ed43680ee7de57fd1ac31bac12e7a8afc01258654a1bd9b1055e51feac478"
+tresc = "5)   pożyczkodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju\nstosującym szkodliwą konkurencję podatkową."
+
+[[jednostka]]
+jednostka = "art. 11n pkt 11"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "f1fa6f32901eb5e2b4198417f84d208dd163dad46f7a7046cd7428116c8e74ac"
+tresc = "11) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 11f;"
+
+[[jednostka]]
+jednostka = "art. 11n pkt 12"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "378541490b181894bae7826ca84b1658fbd9be5b1df2ce1728c536e8ec747b39"
+tresc = "12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 11g."
+
+[[jednostka]]
 jednostka = "art. 15d ust. 1"
 
 [[jednostka.wersja]]
@@ -315,6 +507,26 @@ eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
 sha256 = "4914971c8c19c38d6d11d608d79e2a93bb02c2dd08f3ab922d26dcc9c7cce1c7"
 tresc = "2)   obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości\ntej straty."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "161872a6ddc23de82eaf217e2103229c93101dea3c748157aea6a9f669ffaec9"
+tresc = "3. W razie zmiany roku podatkowego, za pierwszy po zmianie rok podatkowy uważa się okres od pierwszego miesiąca\nnastępującego po zakończeniu poprzedniego roku podatkowego do końca roku podatkowego nowo przyjętego. Okres ten\nnie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 6"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "1ae4b729a9ce89d31c274c3a3d94a1e14e9a783615ec67772469bc4db977603a"
+tresc = "6. Jeżeli z odrębnych przepisów wynika obowiązek zamknięcia ksiąg rachunkowych (sporządzenia bilansu) przed\nupływem przyjętego przez podatnika roku podatkowego, za rok podatkowy uważa się okres od pierwszego dnia miesiąca\nnastępującego po zakończeniu poprzedniego roku podatkowego do dnia zamknięcia ksiąg rachunkowych. W tym przypadku\nza następny rok podatkowy uważa się okres od dnia otwarcia ksiąg rachunkowych do końca przyjętego przez podatnika roku\npodatkowego."
 
 [[jednostka]]
 jednostka = "art. 9 ust. 1c"

@@ -22,6 +22,26 @@ sha256 = "6fe5c4063a9ad216c6e6e8eb4f432fc8ea2ad8cc144bacede90f96c0ba5d48bc"
 tresc = "Art. 11c.\n\nMinister właściwy do spraw gospodarki ogłasza, w drodze obwieszczenia, w Dzienniku\nUrzędowym Rzeczypospolitej Polskiej „Monitor Polski”, wysokość odsetek ustawowych\nza opóźnienie w transakcjach handlowych."
 
 [[jednostka]]
+jednostka = "art. 13 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "febcaee3e8fba83dec83fe72c80be0b6df440f3222b3994f9853e2d9abed6140"
+tresc = "2.\n\nZamiast postanowień umowy ustalających termin zapłaty z naruszeniem:\n\n1)\n\nart. 7 ust. 2 - stosuje się termin zapłaty 60 dni,\n\n2)\n\nart. 7 ust. 2a - stosuje się termin zapłaty 60 dni,\n\n3)\n\nart. 8 ust. 2 - gdy dłużnikiem jest podmiot publiczny niebędący podmiotem leczniczym,\nstosuje się termin zapłaty 30 dni,\n\n4)\n\nart. 8 ust. 2 - gdy dłużnikiem jest podmiot publiczny będący podmiotem leczniczym,\nstosuje się termin zapłaty 60 dni\n\n- liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę\ntowaru lub wykonanie usługi, albo liczonych zgodnie z art. 7 ust. 4 albo art. 8 ust.\n5 lub art. 9 ust. 2."
+
+[[jednostka]]
+jednostka = "art. 13a ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "2aea6f20d1e555d78c06c81a617088f9dff4a5fd5fed2bb904a607eea4e8ce9a"
+tresc = "1.\n\nPodmioty, o których mowa w art. 27b ust. 2 pkt 2 ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób\nprawnych\n(Dz. U. z 2022 r. poz. 2587, z późn. zm.), których indywidualne dane zostały podane do publicznej wiadomości w terminie wskazanym\nw art. 27b ust. 1 tej ustawy, z wyłączeniem podmiotów publicznych będących podmiotami\nleczniczymi oraz podmiotów, o których mowa w art. 6 ust. 1 pkt 1 i ust. 2 pkt 1 ustawy z dnia 15 kwietnia 2011 r. o działalności\nleczniczej, przekazują ministrowi właściwemu do spraw gospodarki drogą elektroniczną w terminie\ndo dnia 30 kwietnia roku bezpośrednio następującego po roku, w którym ich indywidualne\ndane zostały podane do publicznej wiadomości, sprawozdanie o stosowanych przez te\npodmioty w poprzednim roku kalendarzowym terminach zapłaty w transakcjach handlowych."
+
+[[jednostka]]
 jednostka = "art. 17"
 
 [[jednostka.wersja]]
@@ -30,3 +50,113 @@ eli_tekstu = "DU/2023/1790"
 stan_prawny = 2023-07-12
 sha256 = "388a71910d375fb9071218781c8f3bfda3820d8450931d906e9479818b539b1a"
 tresc = "Art. 17.\n\nUstawa wchodzi w życie po upływie 30 dni od dnia ogłoszenia."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "8dfa349135f9b5ac98628aeb434bd9d793caf8c0d2264e254e8e7a22c26a3e43"
+tresc = "2.\n\nTermin zapłaty określony w umowie nie może przekraczać 60 dni, liczonych od dnia doręczenia\ndłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi,\nchyba że strony w umowie wyraźnie ustalą inaczej i pod warunkiem że ustalenie to nie\njest rażąco nieuczciwe wobec wierzyciela, z wyłączeniem ust. 2a."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 2a"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "4041462d819e54308416dc763463751e0f6be4aef89965dca942c9f85728b156"
+tresc = "2a.\n\nTermin zapłaty określony w umowie nie może przekraczać 60 dni, liczonych od dnia doręczenia\ndłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi,\njeżeli dłużnikiem zobowiązanym do zapłaty za towary lub usługi jest duży przedsiębiorca,\na wierzycielem jest mikroprzedsiębiorca, mały przedsiębiorca albo średni przedsiębiorca.\nW przypadku gdy strony ustalą harmonogram spełnienia świadczenia pieniężnego w częściach,\ntermin ten stosuje się do zapłaty każdej części świadczenia pieniężnego."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "bc7f9d1b0f877213211dfecaefec0073ed4b2aa5dbf93d80501caed675483b4c"
+tresc = "3.\n\nJeżeli termin zapłaty został określony w umowie niezgodnie z ust. 2 albo ust. 2a,\nwierzycielowi, który spełnił swoje świadczenie, po upływie 60 dni, liczonych od dnia\ndoręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie\nusługi, przysługują odsetki, o których mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 3a"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "d874d06330a571812545b55c8ccc5c989fa7f9b8e450e24a49c69426291245c4"
+tresc = "3a.\n\nWierzyciel może odstąpić od umowy albo wypowiedzieć umowę, jeżeli termin zapłaty określony\nw umowie przekracza 120 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku,\npotwierdzających dostawę towaru lub wykonanie usługi, i został ustalony z naruszeniem\nprzepisu ust. 2."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 4"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "c1c36d9cb6c0ef51bc77ea3072a774bfe83d041664c0bb9f48ebffaaf9b6bca1"
+tresc = "4.\n\nW przypadku gdy nie jest możliwe ustalenie dnia doręczenia faktury lub rachunku potwierdzających\ndostawę towaru lub wykonanie usługi albo gdy faktura lub rachunek zostały doręczone\nprzed dostawą towaru lub wykonaniem usługi, termin zapłaty, o którym mowa w ust. 2,\n2a lub 3a albo art. 13 ust. 2 pkt 1 lub 2, jest liczony od dnia otrzymania przez dłużnika\ntowaru lub usługi."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "3bc11a0c90420bd36cd76ad88a7eb71f1a4f51cdfc9772c9cee8523bb2bf4d05"
+tresc = "2.\n\nTermin zapłaty określony w umowie nie może przekraczać 30 dni, liczonych od dnia doręczenia\ndłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi,\na w transakcjach handlowych, w których dłużnikiem jest podmiot publiczny będący podmiotem\nleczniczym, termin ten nie może przekraczać 60 dni. W przypadku gdy strony ustalą\nharmonogram spełnienia świadczenia pieniężnego w częściach, termin ten stosuje się\ndo zapłaty każdej części świadczenia pieniężnego."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 4"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "8058391f3e60162254ec9e795fa42e70a431bb18d3f678eac56d0cc6bb4cb6b4"
+tresc = "4.\n\nJeżeli ustalony w umowie termin zapłaty jest dłuższy niż 30 dni, liczonych od dnia\ndoręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie\nusługi, wierzycielowi, który spełnił swoje świadczenie, po upływie 30 dni przysługują\nodsetki, o których mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 4a"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "3b67ca2a98b9cf571c70092b4870a90a4726bca7a59183c87b926e4b8e5d7c23"
+tresc = "4a.\n\nJeżeli w transakcji handlowej, w której dłużnikiem jest podmiot publiczny będący podmiotem\nleczniczym, ustalony w umowie termin zapłaty jest dłuższy niż 60 dni, liczonych od\ndnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub\nwykonanie usługi, wierzycielowi, który spełnił swoje świadczenie, po upływie 60 dni\nprzysługują odsetki, o których mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 5"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "91016535e8318a664f12b827cb542542d0c5e295e0cd21975dd48ba1792a0530"
+tresc = "5.\n\nW przypadku gdy nie jest możliwe ustalenie dnia doręczenia faktury lub rachunku potwierdzających\ndostawę towaru lub wykonanie usługi albo gdy faktura lub rachunek zostały doręczone\nprzed dostawą towaru lub wykonaniem usługi, termin zapłaty, o którym mowa w ust. 2\nalbo art. 13 ust. 2 pkt 3 lub 4, jest liczony od dnia otrzymania przez dłużnika towaru\nlub usługi."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "54e2b527ec9859d5dc55f3169958cf46f5e9a2a66ae7c2f5337ef7dcff7d7359"
+tresc = "1.\n\nJeżeli strony transakcji handlowej przewidziały w umowie zbadanie towaru lub usługi\ncelem potwierdzenia zgodności towaru lub usługi z umową, ustalony w umowie termin\ntego badania nie może być rażąco nieuczciwy wobec wierzyciela i nie może przekraczać\n30 dni, licząc od dnia otrzymania towaru lub usługi."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "ad6a91f94e4a616e86beb7b0a1c6f488eb19300f894ede8d4c1f91c93135b24c"
+tresc = "2.\n\nW przypadku, o którym mowa w ust. 1, jeżeli dłużnik otrzymał fakturę lub rachunek,\npotwierdzające dostawę towaru lub wykonanie usługi, przed dniem rozpoczęcia badania\ntowaru lub usługi lub w trakcie tego badania, termin zapłaty jest liczony od dnia\nzakończenia badania towaru lub usługi."

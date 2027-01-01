@@ -1,0 +1,181 @@
+opis = "Usługi dla podmiotów niepowiązanych równo 2 % wartości: granica spełniona, uproszczenie tak."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+nabycie = true
+narzut = "0.05"
+metoda_dopuszczalna = true
+uslugodawca_z_raju = false
+kalkulacja = true
+z_zalacznika_6 = true
+wspomagajace = true
+glowna_dzialalnosc_grupy = false
+wartosc_dla_obcych = "2000"
+wartosc_lacznie = "100000"
+odsprzedaz = false
+
+[[pominiete]]
+pole = "rok"
+powod = "progi czyta się na 31.12 roku podatkowego, czyli na na_dzien; rok nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "prog_narzutu"
+klucz = "cit.tp_uslugi_narzut"
+wartosc = "0.05"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "prog_udzialu"
+klucz = "cit.tp_uslugi_udzial_obcych"
+wartosc = "0.02"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1 pkt 1 lit. a"
+cytat = "a) nie więcej niż 5 % kosztów – w przypadku nabycia usług,"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1 pkt 1 lit. b"
+cytat = "b) nie mniej niż 5 % kosztów – w przypadku świadczenia usług;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 2 pkt 3"
+cytat = "wartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2 % wartości tych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1 pkt 2"
+cytat = "usługodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1 pkt 3"
+cytat = "usługobiorca posiada kalkulację obejmującą następujące informacje:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1 pkt 1"
+cytat = "narzut na kosztach tych usług został ustalony przy wykorzystaniu metody, o której mowa w art. 11d ust. 1 pkt 3 albo 4, i wynosi:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 2"
+cytat = "Przepis ust. 1 ma zastosowanie do usług wymienionych w załączniku nr 6 do ustawy, które spełniają łącznie następujące warunki:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 2 pkt 1"
+cytat = "mają charakter usług wspomagających działalność gospodarczą usługobiorcy;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 2 pkt 2"
+cytat = "nie stanowią głównego przedmiotu działalności grupy podmiotów powiązanych;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 2 pkt 4"
+cytat = "nie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n pkt 10."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11f ust. 1"
+cytat = "W przypadku transakcji kontrolowanych stanowiących usługi o niskiej wartości dodanej organ podatkowy odstępuje od określenia dochodu (straty) podatnika w zakresie wysokości narzutu na kosztach tych usług, jeżeli łącznie są spełnione następujące warunki:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11n pkt 11"
+cytat = "11) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 11f;"
+
+[[rachunek]]
+krok = "narzut_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.narzut", "fakt.prog_narzutu"]
+wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "udzial_obcych"
+dzialanie = "iloraz"
+z = ["dane.wartosc_dla_obcych", "dane.wartosc_lacznie"]
+wynik = "0.02"
+podstawy = []
+[[rachunek]]
+krok = "udzial_obcych_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.udzial_obcych", "fakt.prog_udzialu"]
+wynik = true
+podstawy = [3]
+[[rachunek]]
+krok = "metoda_dopuszczalna"
+dzialanie = "ustal"
+z = ["dane.metoda_dopuszczalna"]
+wynik = true
+podstawy = [6]
+[[rachunek]]
+krok = "usluga_spoza_raju"
+dzialanie = "ustal"
+z = ["dane.uslugodawca_z_raju"]
+wynik = true
+podstawy = [4]
+[[rachunek]]
+krok = "kalkulacja"
+dzialanie = "ustal"
+z = ["dane.kalkulacja"]
+wynik = true
+podstawy = [5]
+[[rachunek]]
+krok = "z_zalacznika_6"
+dzialanie = "ustal"
+z = ["dane.z_zalacznika_6"]
+wynik = true
+podstawy = [7]
+[[rachunek]]
+krok = "wspomagajace"
+dzialanie = "ustal"
+z = ["dane.wspomagajace"]
+wynik = true
+podstawy = [8]
+[[rachunek]]
+krok = "nie_glowna_dzialalnosc_grupy"
+dzialanie = "ustal"
+z = ["dane.glowna_dzialalnosc_grupy"]
+wynik = true
+podstawy = [9]
+[[rachunek]]
+krok = "nie_odsprzedaz"
+dzialanie = "ustal"
+z = ["dane.odsprzedaz"]
+wynik = true
+podstawy = [10]
+[[rachunek]]
+krok = "uproszczenie"
+dzialanie = "ustal"
+z = ["krok.narzut_w_granicy", "krok.udzial_obcych_w_granicy", "krok.metoda_dopuszczalna", "krok.usluga_spoza_raju", "krok.kalkulacja", "krok.z_zalacznika_6", "krok.wspomagajace", "krok.nie_glowna_dzialalnosc_grupy", "krok.nie_odsprzedaz"]
+wynik = true
+podstawy = [11, 12]
+
+[ustalenia]
+uproszczenie = true
+narzut_w_granicy = true
+udzial_obcych_w_granicy = true
+metoda_dopuszczalna = true
+usluga_spoza_raju = true
+kalkulacja = true
+z_zalacznika_6 = true
+wspomagajace = true
+nie_glowna_dzialalnosc_grupy = true
+nie_odsprzedaz = true
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

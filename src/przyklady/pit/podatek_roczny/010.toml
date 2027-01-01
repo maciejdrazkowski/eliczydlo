@@ -1,0 +1,22 @@
+opis = "Spółka cywilna bez wspólnika: program nie liczy podatku, bo podatek płaci wspólnik, a nie spółka."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod = "30000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

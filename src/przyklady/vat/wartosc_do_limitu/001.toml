@@ -1,0 +1,32 @@
+opis = "Sprzedaż 800 zł zaniżona przez powiązanie, wartość rynkowa 1 000 zł: do limitu wchodzi 1 000 zł."
+na_dzien = 2027-06-14
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+wartosc = "800.00"
+powiazany_zaniza = true
+wartosc_rynkowa = "1000.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 12"
+cytat = "uwzględnia się wartość rynkową tych transakcji"
+
+[wynik]
+wartosc_do_limitu = "1000.00"
+
+[[rachunek]]
+krok = "wartosc_do_limitu"
+dzialanie = "wieksza"
+z = ["dane.wartosc", "dane.wartosc_rynkowa"]
+wynik = "1000.00"
+podstawy = [1]
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

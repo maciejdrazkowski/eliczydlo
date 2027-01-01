@@ -52,6 +52,16 @@ sha256 = "918a24e36e945aa92b352187c61b988471d2e1fdb57a2a828a3a6abb467ca078"
 tresc = "3) w art. 12:\na) w ust. 1:\n– pkt 1 otrzymuje brzmienie:\n\n„1) 17 % przychodów:\n\na) osiąganych w zakresie wolnych zawodów,\nb) z tytułu umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i podobnych produktów, z wyłączeniem prac chronionych prawem autorskim, zawartej z podmiotem powiązanym, niezależnie od tego, czy przychody te są kwalifikowane do przychodów, o których mowa w art. 6 ust. 1a, czy przychodów, o których mowa w pkt 4 lit. f tiret ósme;”,\n– w pkt 4 wprowadzenie do wyliczenia otrzymuje brzmienie: „8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł albo 15 % przychodów od nadwyżki ponad kwotę 100 000 zł w przypadku przychodów uzyskanych przez podat-\n\nnika od podmiotu powiązanego, z tytułu:”,\nb) w ust. 3 pkt 4 otrzymuje brzmienie:\n„4) ust. 1 pkt 4, ryczałt wynosi 15 %.”."
 
 [[jednostka]]
+jednostka = "art. 4 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "30148f5c4a8a8c1609dbfffb5818d5d27f653ea13adb628aceb78380ba1074a3"
+tresc = "1. Przepisy ustaw zmienianych w art. 1 i art. 3, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r., z wyjątkiem:\n1) art. 17 ust. 1 pkt 3a, art. 21 ust. 1 pkt 130, 130b–130d, art. 41 ust. 24 i 24b oraz art. 52a ust. 1 pkt 1 i ust. 4 ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się do przychodów (dochodów) uzyskanych od dnia 1 stycznia 2024 r.;\n2) art. 23 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;\n3) art. 23s ust. 1 pkt 1 ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, który stosuje się do transakcji kontrolowanych dokonywanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r.;\n4) art. 30h ust. 2 i 2a ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się po raz pierwszy do daniny solidarnościowej, której termin zapłaty upływa z dniem 2 maja 2028 r."
+
+[[jednostka]]
 jednostka = "art. 4 ust. 1 pkt 2"
 
 [[jednostka.wersja]]
@@ -60,6 +70,16 @@ eli_tekstu = "DU/2026/1585"
 stan_prawny = 2026-11-30
 sha256 = "f4316fd28f5dd97213884bf0ff81369a4d9c0e59ce831060b4daf009be688dec"
 tresc = "2) art. 23 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;"
+
+[[jednostka]]
+jednostka = "art. 4 ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "4a0342fcaa5d8fed307595eb3adb7c6f561563f819f93ad77f507d372692ccb2"
+tresc = "1) art. 11g ust. 1 pkt 1 ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się do transakcji kontrolowanych dokonywanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r.;"
 
 [[jednostka]]
 jednostka = "art. 4 ust. 2 pkt 2"

@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 115"
+
+[[jednostka.wersja]]
+od = 2026-05-19
+eli_tekstu = "DU/2026/795"
+stan_prawny = 2026-05-19
+sha256 = "5fd897796d4437fbddedec2757ff0550c8b065ef091925f9c082f4bb58972749"
+tresc = "Art. 115. Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[jednostka]]
+jednostka = "art. 481 § 1"
+
+[[jednostka.wersja]]
+od = 2026-05-19
+eli_tekstu = "DU/2026/795"
+stan_prawny = 2026-05-19
+sha256 = "80d66f3dff9d7bd83480d16be3890948b99f6a4825bf786f557856071a5d3157"
+tresc = "§ 1. Jeżeli dłużnik opóźnia się ze spełnieniem świadczenia pieniężnego, wierzyciel może żądać odsetek za czas opóźnienia, chociażby nie poniósł żadnej szkody i chociażby opóźnienie było następstwem okoliczności, za które dłużnik odpowiedzialności nie ponosi."
+
+[[jednostka]]
+jednostka = "art. 481 § 2"
+
+[[jednostka.wersja]]
+od = 2026-05-19
+eli_tekstu = "DU/2026/795"
+stan_prawny = 2026-05-19
+sha256 = "4e3aa5edc845e91eca0c5ec0d9ef71827a6ad55f634dbf55d3ff3edf626478bf"
+tresc = "§ 2. Jeżeli stopa odsetek za opóźnienie nie była oznaczona, należą się odsetki ustawowe za opóźnienie w wysokości równej sumie stopy referencyjnej Narodowego Banku Polskiego i 5,5 punktów procentowych. Jednakże gdy wierzytelność jest oprocentowana według stopy wyższej, wierzyciel może żądać odsetek za opóźnienie według tej wyższej stopy."

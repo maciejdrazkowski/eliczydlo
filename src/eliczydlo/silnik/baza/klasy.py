@@ -249,6 +249,16 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "czynnosc_cywilnoprawna": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
     "pcc_deklaracja_zbiorcza": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
+    "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),
+    "inwestycja_kwota": OpisTabeli(
+        Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "miesiac"), klucze=(Klucz(("cofa_id",)),)
+    ),
+    "inwestycja_pomoc": OpisTabeli(
+        Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "rok"), klucze=(Klucz(("cofa_id",)),)
+    ),
+    "inwestycja_utrata": OpisTabeli(
+        Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "osoba_id"), klucze=(Klucz(("cofa_id",)),)
+    ),
     "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
     "doradca_wersja": OpisTabeli(
         Klasa.DZIENNIK, "doradca", klucze=(Klucz(("miesiac", "numer")),)
@@ -288,4 +298,18 @@ TABELE: dict[str, OpisTabeli] = {
     "vat_wpis_kwota": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "pole")),)),
     "vat_wpis_oznaczenie": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "kod")),)),
     "vat_srodek_korekty": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
+    "osoba_status": OpisTabeli(
+        Klasa.OKNO, "place", klucz_okna=("osoba_id", "rodzaj", "wycofany_nr")
+    ),
+    "stopa_wypadkowa_platnika": OpisTabeli(Klasa.OKNO, "place"),
+    # Klasa STAN, a nie OKNO: OKNO zakazuje usuwania, a usunięcie pustego ostatniego roku jest celem.
+    # Nakładanie lat pisze migracja ręcznie, jak w `okres_zawieszenia`.
+    "okres_obrotowy": OpisTabeli(
+        Klasa.STAN,
+        "ksiegi",
+        klucze=(Klucz(("nazwa",)),),
+        ksiegi=("handlowe",),
+        data_okresu="od",
+        wlasne=("trg_okres_obrotowy_nakladanie_wstaw", "trg_okres_obrotowy_nakladanie_zmiana"),
+    ),
 }

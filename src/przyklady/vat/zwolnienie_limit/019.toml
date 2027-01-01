@@ -1,0 +1,20 @@
+opis = "Podatnik czynny z VAT: limit zwolnienia z art. 113 nie dotyczy, program odmawia, bo nie ma zwolnienia do policzenia."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+czynnosci = []
+
+[odmowa]
+kod = "vat.limit_czynny"
+z = []
+podstawy = []
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

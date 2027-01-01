@@ -7,6 +7,71 @@ odnawiane = "rok_kalendarzowy"
 gdzie_szukac = "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany rok"
 
 [[fakt.wersja]]
+od = 2021-01-01
+do = 2021-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2020/1596", jednostka = "§ 1" }
+wartosc = "2800"
+podstawy = [{ eli = "DU/2020/1596", jednostka = "§ 1" }]
+
+[[fakt.wersja]]
+od = 2022-01-01
+do = 2022-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/1690", jednostka = "§ 1" }
+wartosc = "3010"
+podstawy = [{ eli = "DU/2021/1690", jednostka = "§ 1" }]
+
+# Płaca roku 2023 zmieniła się od 1 lipca, więc każda połowa roku ma osobną wersję.
+[[fakt.wersja]]
+od = 2023-01-01
+do = 2023-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1952", jednostka = "§ 1" }
+wartosc = "3490"
+podstawy = [{ eli = "DU/2022/1952", jednostka = "§ 1" }]
+
+[[fakt.wersja]]
+od = 2023-07-01
+do = 2023-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1952", jednostka = "§ 3" }
+wartosc = "3600"
+podstawy = [{ eli = "DU/2022/1952", jednostka = "§ 3" }]
+
+# Płaca roku 2024 też zmieniła się od 1 lipca.
+[[fakt.wersja]]
+od = 2024-01-01
+do = 2024-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2023/1893", jednostka = "§ 1" }
+wartosc = "4242"
+podstawy = [{ eli = "DU/2023/1893", jednostka = "§ 1" }]
+
+[[fakt.wersja]]
+od = 2024-07-01
+do = 2024-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2023/1893", jednostka = "§ 3" }
+wartosc = "4300"
+podstawy = [{ eli = "DU/2023/1893", jednostka = "§ 3" }]
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1362", jednostka = "§ 1" }
+wartosc = "4666"
+podstawy = [{ eli = "DU/2024/1362", jednostka = "§ 1" }]
+
+[[fakt.wersja]]
 od = 2026-01-01
 do = 2026-12-31
 od_rodzaj = "przepis"
@@ -126,14 +191,7 @@ od_podstawa = { eli = "DU/2026/1773", jednostka = "§ 2" }
 wartosc = "0.0333"
 podstawy = [{ eli = "DU/2026/1773", jednostka = "§ 1 pkt 1" }]
 
-# Od 1.04.2027 wraca zał. 2, bo zmiana z DU/2026/1773 obejmuje tylko okres do 31.03.2027.
-[[fakt.wersja]]
-od = 2027-04-01
-od_rodzaj = "przepis"
-odczytano_z = "DU/2025/1874"
-od_podstawa = { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }
-wartosc = "0.0333"
-podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }, { eli = "DU/2002/1692", jednostka = "zał. 2" }, { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }]
+# Od 1.04.2027 brak wersji: zał. 2 obowiązuje od 1.04.2024, a WYP art. 30 ust. 5 pozwala ustalić kategorie ryzyka najwyżej na 3 lata, więc od tej daty program odmawia do wpisania nowej stopy.
 
 [[fakt]]
 klucz = "rdzen.fp_stawka"
@@ -236,6 +294,16 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 28 ust. 1 ustawy wypadkowej (50 % najwyższej stopy, do 9 ubezpieczonych)"
+
+# Od 1.01.2024 do 5.11.2025 udział ustala t.j. DU/2022/2189; wersja od 6.11.2025 zostaje bez zmian.
+[[fakt.wersja]]
+od = 2024-01-01
+do = 2025-11-05
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2022/2189"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }]
 
 # Stary rejestr: od 1999-01-01 do bez końca.
 [[fakt.wersja]]
@@ -418,6 +486,186 @@ wartosc = "0.105"
 podstawy = [{ eli = "MP/2026/269", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
 koniec_zalezy_od = { opis = "zmiana stopy lombardowej NBP", fraza = "stawki odsetek za zwłokę od zaległości podatkowych" }
 
+# Prognoza i limit z obwieszczeń na dany rok. Rok bez wartości to odmowa, nigdy wartość z poprzedniego roku.
+[[fakt]]
+klucz = "rdzen.prognozowane_wynagrodzenie"
+nazwa = "Prognozowane przeciętne wynagrodzenie miesięczne na rok"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o kwocie ograniczenia podstawy wymiaru składek na dany rok (Monitor Polski); art. 19 ust. 10 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1051", jednostka = "poz. 1051" }
+wartosc = "8673"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2024/1051", jednostka = "poz. 1051" }]
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1206", jednostka = "poz. 1206" }
+wartosc = "9420"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2025/1206", jednostka = "poz. 1206" }, { eli = "DU/2026/62", jednostka = "art. 24" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+koniec_zalezy_od = { opis = "ustawa budżetowa na 2027 r. może zmienić prognozę (art. 19 ust. 1), więc wartość trzeba odczytać ponownie przed wydaniem", fraza = "prognozowane przeciętne wynagrodzenie na 2027 rok" }
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1098", jednostka = "poz. 1098" }
+wartosc = "10033"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2026/1098", jednostka = "poz. 1098" }]
+
+[[fakt]]
+klucz = "rdzen.roczny_limit_podstawy"
+nazwa = "Roczny limit podstawy wymiaru składek emerytalnej i rentowych"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o kwocie ograniczenia rocznej podstawy wymiaru składek na dany rok (Monitor Polski); art. 19 ust. 1 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1051", jednostka = "poz. 1051" }
+wartosc = "260190"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 1" }, { eli = "MP/2024/1051", jednostka = "poz. 1051" }]
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1206", jednostka = "poz. 1206" }
+wartosc = "282600"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 1" }, { eli = "MP/2025/1206", jednostka = "poz. 1206" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+koniec_zalezy_od = { opis = "ustawa budżetowa na 2027 r. może zmienić prognozę, od której limit liczy się jako 30-krotność (art. 19 ust. 1)", fraza = "kwota ograniczenia rocznej podstawy wymiaru składek na 2027 rok" }
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1098", jednostka = "poz. 1098" }
+wartosc = "300990"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 1" }, { eli = "MP/2026/1098", jednostka = "poz. 1098" }]
+
+# Mnożnik limitu chorobowej z art. 20 ust. 3, tak jak w tekście ustawy: 250 % pełnej podstawy.
+[[fakt]]
+klucz = "rdzen.krotnosc_limitu_chorobowej"
+nazwa = "Krotność limitu podstawy chorobowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 20 ust. 3 ustawy o systemie ubezpieczeń społecznych"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "2.5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 20 ust. 3" }]
+
+[[fakt]]
+klucz = "rdzen.stawka_emerytalna"
+nazwa = "Stawka składki emerytalnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 1 ustawy o systemie ubezpieczeń społecznych (19,52 %)"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.1952"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "rdzen.stawka_rentowa"
+nazwa = "Stawka składki rentowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 2 ustawy o systemie ubezpieczeń społecznych (8 %)"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.08"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "rdzen.stawka_chorobowa"
+nazwa = "Stawka składki chorobowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (2,45 %)"
+
+[[fakt.wersja]]
+od = 2024-02-22
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.0245"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 3" }]
+
+# Zdrowotna z ustawy o świadczeniach: stan tekstu, który go zawiera, to 25.09.2025.
+[[fakt]]
+klucz = "rdzen.zdrowotna_stawka"
+nazwa = "Ogólna stawka składki zdrowotnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (9 %)"
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.09"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
+
+[[fakt]]
+klucz = "rdzen.swiadczenie_rodzicielskie"
+nazwa = "Kwota świadczenia rodzicielskiego"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 17c ust. 5 ustawy z 2003 r. o świadczeniach rodzinnych"
+
+[[fakt.wersja]]
+od = 2026-08-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1240"
+wartosc = "1000"
+podstawy = [{ eli = "DU/2003/2255", jednostka = "art. 17c ust. 5" }]
+
+[[fakt]]
+klucz = "rdzen.wypadkowa_limit_ubezpieczonych"
+nazwa = "Liczba ubezpieczonych, do której płatnik liczy stopę z udziałem 50 %"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28 ust. 1 ustawy wypadkowej (do 9 ubezpieczonych)"
+
+[[fakt.wersja]]
+od = 2024-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2022/2189"
+wartosc = "9"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }]
+
 [[fakt]]
 klucz = "rdzen.dni_roku_odsetek"
 nazwa = "Liczba dni w roku przy odsetkach za zwłokę"
@@ -459,3 +707,197 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2015/2009", jednostka = "§ 12 ust. 8" }
 wartosc = "14"
 podstawy = [{ eli = "DU/2015/2009", jednostka = "§ 12 ust. 8" }]
+
+# Czas decyzji o wsparciu (PSI) liczy się od dnia wszczęcia postępowania. Wersja 1 to DU/2018/1162, wersja 2 to DU/2026/1542.
+[[fakt]]
+klucz = "rdzen.psi_czas_min"
+nazwa = "Najkrótszy czas decyzji o wsparciu, lata"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 13 ust. 3 ustawy o wspieraniu nowych inwestycji w brzmieniu z DU/2025/469; od 2027 art. 1 pkt 5 lit. b ustawy DU/2026/1542"
+
+[[fakt.wersja]]
+od = 2018-06-30
+do = 2026-12-31
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2018/1162", jednostka = "art. 13 ust. 3" }
+koniec = "nastepna_wartosc"
+wartosc = "10"
+podstawy = [{ eli = "DU/2018/1162", jednostka = "art. 13 ust. 3" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1542", jednostka = "art. 1 pkt 5 lit. b" }
+wartosc = "15"
+podstawy = [{ eli = "DU/2026/1542", jednostka = "art. 1 pkt 5 lit. b" }]
+
+[[fakt]]
+klucz = "rdzen.psi_czas_max"
+nazwa = "Najdłuższy czas decyzji o wsparciu, lata"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 13 ust. 3 ustawy o wspieraniu nowych inwestycji w brzmieniu z DU/2025/469; od 2027 art. 1 pkt 5 lit. b ustawy DU/2026/1542"
+
+[[fakt.wersja]]
+od = 2018-06-30
+do = 2026-12-31
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2018/1162", jednostka = "art. 13 ust. 3" }
+koniec = "nastepna_wartosc"
+wartosc = "15"
+podstawy = [{ eli = "DU/2018/1162", jednostka = "art. 13 ust. 3" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1542", jednostka = "art. 1 pkt 5 lit. b" }
+wartosc = "20"
+podstawy = [{ eli = "DU/2026/1542", jednostka = "art. 1 pkt 5 lit. b" }]
+
+# Księgi przy pomocy publicznej trzyma się do 10 lat po roku, w którym powstał dochód.
+[[termin]]
+klucz = "rdzen.psi_przechowanie_ksiag"
+nazwa = "Koniec przechowywania ksiąg przy pomocy publicznej"
+
+[[termin.wersja]]
+od = 2025-03-19
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/469"
+wzor = { typ = "data_roku", lat_po = 10, miesiac = 12, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2025/469", jednostka = "art. 19 w zw. z art. 18 ust. 5" }]
+
+# Zawiadomienie o rachunku spoza wykazu składa się w 7 dni od zlecenia pierwszego przelewu. Okres liczony od zdarzenia nie przesuwa się na dzień roboczy.
+[[termin]]
+klucz = "rdzen.termin_zawiadomienia_o_rachunku"
+nazwa = "Zawiadomienie o rachunku spoza wykazu przy pierwszej zapłacie"
+gdzie_szukac = "art. 22p ust. 4 pkt 1 ustawy o PIT (DU/1991/350) i art. 117ba § 3 pkt 2 Ordynacji podatkowej (DU/1997/926): 7 dni od zlecenia przelewu"
+
+[[termin.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }]
+
+# Kody tytułu ubezpieczenia: do 29.04.2026 wykaz z załącznika nr 25 do DU/2020/2366 (tekst jednolity DU/2025/1036), od 30.04.2026 załącznik nr 24 do DU/2026/518.
+[[tabela]]
+klucz = "rdzen.kody_tytulu"
+nazwa = "Kody tytułu ubezpieczenia"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "załącznik nr 25 do DU/2020/2366 albo załącznik nr 24 do DU/2026/518, według dnia okresu"
+
+[[tabela.wersja]]
+od = 2025-01-09
+do = 2026-04-29
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1036"
+podstawy = [{ eli = "DU/2020/2366", jednostka = "zał. 25" }]
+wiersze = [
+  { kod = "0110", nazwa = "pracownik" },
+  { kod = "0411", nazwa = "umowa agencyjna, zlecenia lub o świadczenie usług" },
+  { kod = "0510", nazwa = "działalność, podstawa od 60 % przeciętnego wynagrodzenia, bez prawa do renty" },
+  { kod = "0511", nazwa = "osoba współpracująca z prowadzącym działalność" },
+  { kod = "0512", nazwa = "jak 0510, z prawem do renty" },
+  { kod = "0540", nazwa = "działalność, tylko zdrowotne (ulga na start)" },
+  { kod = "0570", nazwa = "działalność, podstawa preferencyjna, bez prawa do renty" },
+  { kod = "0572", nazwa = "działalność, podstawa preferencyjna, z prawem do renty" },
+  { kod = "0590", nazwa = "działalność, podstawa zależna od dochodu, bez prawa do renty" },
+  { kod = "0592", nazwa = "działalność, podstawa zależna od dochodu, z prawem do renty" },
+  { kod = "2250", nazwa = "osoba powołana aktem powołania oraz prokurent" },
+]
+
+[[tabela.wersja]]
+od = 2026-04-30
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/518", jednostka = "§ 8" }
+podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24" }]
+wiersze = [
+  { kod = "0110", nazwa = "pracownik" },
+  { kod = "0411", nazwa = "umowa agencyjna, zlecenia lub o świadczenie usług" },
+  { kod = "0510", nazwa = "działalność, podstawa od 60 % przeciętnego wynagrodzenia, bez prawa do renty" },
+  { kod = "0511", nazwa = "osoba współpracująca z prowadzącym działalność" },
+  { kod = "0512", nazwa = "jak 0510, z prawem do renty" },
+  { kod = "0540", nazwa = "działalność, tylko zdrowotne (ulga na start)" },
+  { kod = "0570", nazwa = "działalność, podstawa preferencyjna, bez prawa do renty" },
+  { kod = "0572", nazwa = "działalność, podstawa preferencyjna, z prawem do renty" },
+  { kod = "0590", nazwa = "działalność, podstawa zależna od dochodu, bez prawa do renty" },
+  { kod = "0592", nazwa = "działalność, podstawa zależna od dochodu, z prawem do renty" },
+  { kod = "2250", nazwa = "osoba powołana aktem powołania oraz prokurent" },
+]
+
+# Prawo do emerytury lub renty i stopień niepełnosprawności to osobne cyfry kodu tytułu; wykaz jest ten sam w obu wersjach.
+[[tabela]]
+klucz = "rdzen.kody_tytulu_prawo"
+nazwa = "Cyfra prawa do emerytury lub renty w kodzie tytułu"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "załącznik nr 25 do DU/2020/2366 albo załącznik nr 24 do DU/2026/518, według dnia okresu"
+
+[[tabela.wersja]]
+od = 2025-01-09
+do = 2026-04-29
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1036"
+podstawy = [{ eli = "DU/2020/2366", jednostka = "zał. 25" }]
+wiersze = [
+  { kod = "0", nazwa = "brak prawa do emerytury lub renty" },
+  { kod = "1", nazwa = "ustalone prawo do emerytury" },
+  { kod = "2", nazwa = "ustalone prawo do renty" },
+]
+
+[[tabela.wersja]]
+od = 2026-04-30
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/518", jednostka = "§ 8" }
+podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24" }]
+wiersze = [
+  { kod = "0", nazwa = "brak prawa do emerytury lub renty" },
+  { kod = "1", nazwa = "ustalone prawo do emerytury" },
+  { kod = "2", nazwa = "ustalone prawo do renty" },
+]
+
+[[tabela]]
+klucz = "rdzen.kody_tytulu_niepelnosprawnosc"
+nazwa = "Cyfra stopnia niepełnosprawności w kodzie tytułu"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "załącznik nr 25 do DU/2020/2366 albo załącznik nr 24 do DU/2026/518, według dnia okresu"
+
+[[tabela.wersja]]
+od = 2025-01-09
+do = 2026-04-29
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1036"
+podstawy = [{ eli = "DU/2020/2366", jednostka = "zał. 25" }]
+wiersze = [
+  { kod = "0", nazwa = "brak orzeczenia albo nieprzedłożone" },
+  { kod = "1", nazwa = "lekki" },
+  { kod = "2", nazwa = "umiarkowany" },
+  { kod = "3", nazwa = "znaczny" },
+  { kod = "4", nazwa = "orzeczenie do 16. roku życia" },
+]
+
+[[tabela.wersja]]
+od = 2026-04-30
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/518", jednostka = "§ 8" }
+podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24" }]
+wiersze = [
+  { kod = "0", nazwa = "brak orzeczenia albo nieprzedłożone" },
+  { kod = "1", nazwa = "lekki" },
+  { kod = "2", nazwa = "umiarkowany" },
+  { kod = "3", nazwa = "znaczny" },
+  { kod = "4", nazwa = "orzeczenie do 16. roku życia" },
+]

@@ -1,0 +1,29 @@
+pytanie = "Czy termin zapłaty w umowie między firmami mieści się w limicie, od kiedy liczy się termin, kiedy zamiast niego obowiązuje termin ustawowy i czy wierzyciel może odstąpić od umowy? Stan liczy się na dzień zawarcia umowy z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dluznik = "rodzaj dłużnika: niepubliczny, publiczny albo publiczny leczniczy"
+duzy_wobec_mniejszego = "czy dłużnik jest dużym przedsiębiorcą wobec wierzyciela mikro, małego albo średniego"
+otrzymanie = "dzień otrzymania towaru lub usługi"
+doreczenie = "dzień doręczenia faktury, brak gdy nie da się ustalić"
+badanie_zakonczone = "koniec badania towaru z umowy, brak gdy umowa go nie przewiduje"
+termin_umowny = "ostatni dzień zapłaty według umowy"
+dluzszy_uzgodniony = "czy dłuższy termin został wyraźnie uzgodniony i nie jest rażąco krzywdzący, brak gdy nie oceniono"
+
+[kwoty]
+
+[ustalenia]
+poczatek = "dzień, od którego liczy się termin"
+faktura_przed_dostawa = "czy faktura doręczona przed dostawą"
+faktura_przed_koncem_badania = "czy faktura doręczona najpóźniej w dniu końca badania"
+badanie_za_dlugie = "czy badanie trwało dłużej niż 30 dni"
+przekracza_limit = "czy termin z umowy jest dłuższy niż dopuszczalny"
+termin_ustawowy = "czy zamiast terminu z umowy obowiązuje termin ustawowy"
+ponad_120_dni = "czy termin z umowy jest dłuższy niż 120 dni"
+mozna_odstapic = "czy wierzyciel może odstąpić od umowy"
+
+[odmowy]
+"ordynacja.badanie_przed_otrzymaniem" = "badanie towaru kończy się przed otrzymaniem towaru"
+"ordynacja.badanie_za_dlugie" = "badanie towaru trwa dłużej niż 30 dni"
+"ordynacja.sprzeczny_dluznik" = "podmiot publiczny jest oznaczony jako duży wobec mniejszego"
+"ordynacja.termin_bez_oceny" = "termin z umowy jest dłuższy niż 60 dni, a nie wiadomo, czy dłuższy termin uzgodniono"

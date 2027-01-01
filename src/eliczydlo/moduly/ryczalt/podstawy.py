@@ -1,11 +1,13 @@
-"""Wspólne odmowy ryczałtu: kod, komunikat i zdanie „co dalej”.
+"""Wspólne odmowy ryczałtu: kod, komunikat i zdanie „co dalej”, oraz podstawy prawne reguł ryczałtu.
 
 Paczka 2z4 importuje te obiekty zamiast pisać własne odpowiedniki. Kod spółki z o.o. jest jeden, także w JPK_EWP.
 """
 
 from __future__ import annotations
 
-from eliczydlo.silnik.odmowa import OpisOdmowy
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.podstawa import Podstawa
+from eliczydlo.silnik.okres import Okres
 
 U_WSPOLNIKA = OpisOdmowy(
     kod="ryczalt.u_wspolnika",
@@ -38,3 +40,71 @@ BRAK_KURSU = OpisOdmowy(
     pole=None,
     przepisy=(),
 )
+
+INNA_KSIEGA = OpisOdmowy(
+    kod="ryczalt.inna_ksiega",
+    komunikat="Ta firma nie prowadzi ewidencji przychodów ryczałtu.",
+    co_dalej="Zapisz przychód w księdze prowadzonej przez firmę.",
+    pole=None,
+    przepisy=(),
+)
+
+# Zmniejszenie przychodu wynika z art. 14 ust. 1m PIT. Art. 6 ust. 1c i 1e ustawy o ryczałcie mówi o ujemnych różnicach kursowych i o przechodzeniu reszty na kolejne okresy.
+U_6_1C = Podstawa("DU/1998/930", "art. 6 ust. 1c")
+U_6_1E = Podstawa("DU/1998/930", "art. 6 ust. 1e")
+PIT_14_1M = Podstawa("DU/1991/350", "art. 14 ust. 1m")
+
+# Podstawy prawa do ryczałtu: dzień kursu euro, limit przychodu, rozpoczęcie działalności i karta podatkowa.
+U_4_2 = Podstawa("DU/1998/930", "art. 4 ust. 2")
+U_6_4_1A = Podstawa("DU/1998/930", "art. 6 ust. 4 pkt 1 lit. a")
+U_6_4_1B = Podstawa("DU/1998/930", "art. 6 ust. 4 pkt 1 lit. b")
+U_6_4_2 = Podstawa("DU/1998/930", "art. 6 ust. 4 pkt 2")
+U_6_5 = Podstawa("DU/1998/930", "art. 6 ust. 5")
+U_6_6 = Podstawa("DU/1998/930", "art. 6 ust. 6")
+U_7_1 = Podstawa("DU/1998/930", "art. 7 ust. 1")
+U_8_1_1 = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 1")
+
+# Przychód wpisu z art. 14 ust. 1 PIT i udział wspólnika z art. 12 ust. 5 ustawy o ryczałcie.
+PIT_14_1 = Podstawa("DU/1991/350", "art. 14 ust. 1")
+U_12_5 = Podstawa("DU/1998/930", "art. 12 ust. 5")
+
+# Zbycie składnika majątku. Lit. e dotyczy rzeczy po leasingu, a lit. f pozostałych ruchomych składników.
+U_12_1_7_E = Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 7 lit. e")
+U_12_1_7_F = Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 7 lit. f")
+U_12_10 = Podstawa("DU/1998/930", "art. 12 ust. 10")
+U_12_10_2 = Podstawa("DU/1998/930", "art. 12 ust. 10 pkt 2")
+U_12_10A = Podstawa("DU/1998/930", "art. 12 ust. 10a")
+
+# Art. 12 ust. 1 pkt 4 ustala limit przychodu i stawki punktu 4, a przychód porównuje się z tym limitem.
+U_12_1_4 = Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4")
+OP_12_4 = Podstawa("DU/1997/926", "art. 12 § 4")
+PIT_10_2_4 = Podstawa("DU/1991/350", "art. 10 ust. 2 pkt 4")
+PIT_14_2_19 = Podstawa("DU/1991/350", "art. 14 ust. 2 pkt 19")
+PIT_21_1_131 = Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 131")
+PIT_30E = Podstawa("DU/1991/350", "art. 30e")
+DU_2021_2105_51 = Podstawa("DU/2021/2105", "art. 51")
+
+# Rozporządzenie o ewidencji z 2025 r.: termin zapisu (§ 6) i dopuszczalny udział błędów (§ 3 ust. 4 pkt 1).
+R_6 = Podstawa("DU/2025/1294", "§ 6")
+R_3_4_1 = Podstawa("DU/2025/1294", "§ 3 ust. 4 pkt 1")
+# Rozporządzenie z 2021 r. obowiązywało do 31.12.2025, więc te podstawy dotyczą lat 2022 do 2025.
+S21_6 = Podstawa("DU/2021/2414", "§ 6")
+S21_11_3_1 = Podstawa("DU/2021/2414", "§ 11 ust. 3 pkt 1")
+# Termin przypadający w sobotę albo dzień wolny przesuwa się na następny dzień roboczy.
+OP_12_5 = Podstawa("DU/1997/926", "art. 12 § 5")
+
+# Rozpoczęcie działalności w roku bez oświadczenia w terminie oznacza zasady ogólne, a nie ryczałt.
+U_9_3 = Podstawa("DU/1998/930", "art. 9 ust. 3")
+
+# Odliczenia od przychodu z art. 11 ustawy o ryczałcie i strata z art. 9 ust. 3 PIT. Ust. 3a to wydatki z art. 26hd PIT.
+RYCZ_11_1 = Podstawa("DU/1998/930", "art. 11 ust. 1")
+RYCZ_11_1A = Podstawa("DU/1998/930", "art. 11 ust. 1a")
+RYCZ_11_3 = Podstawa("DU/1998/930", "art. 11 ust. 3")
+RYCZ_11_3A = Podstawa("DU/1998/930", "art. 11 ust. 3a")
+RYCZ_21_3 = Podstawa("DU/1998/930", "art. 21 ust. 3")
+PIT_9_3 = Podstawa("DU/1991/350", "art. 9 ust. 3")
+
+
+def odmowa_miesiace_otwarte(miesiace: tuple[Okres, ...]) -> Odmowa:
+    lista = ", ".join(f"{miesiac.od.month:02d}.{miesiac.od.year}" for miesiac in miesiace)
+    return Odmowa("ryczalt.miesiace_otwarte", f"Otwarte miesiące: {lista}.", "Zamknij je po kolei.", pole="rok")

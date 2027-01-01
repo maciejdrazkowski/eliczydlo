@@ -13,6 +13,11 @@ from eliczydlo.moduly.ordynacja.usluga_postepowania import lista_postepowan as l
 from eliczydlo.moduly.ordynacja.usluga_postepowania import postepowania as postepowania
 from eliczydlo.moduly.ordynacja.usluga_sprawozdanie import KODY_ODMOW as KODY_ODMOW_SPRAWOZDANIA
 from eliczydlo.moduly.ordynacja.usluga_sprawozdanie import zobowiazania_sprawozdania as zobowiazania_sprawozdania
+from eliczydlo.moduly.ordynacja.usluga_terminy import KODY_ODMOW as KODY_ODMOW_TERMINY
+from eliczydlo.moduly.ordynacja.usluga_zaliczenie import KODY_ODMOW as KODY_ODMOW_ZALICZENIA
+from eliczydlo.moduly.ordynacja.usluga_zaliczenie import forma_zaplaty as forma_zaplaty
+from eliczydlo.moduly.ordynacja.usluga_zaliczenie import stan_dlugu as stan_dlugu
+from eliczydlo.moduly.ordynacja.usluga_zaliczenie import zalicz_wplate as zalicz_wplate
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
@@ -22,6 +27,8 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ODSETKI,
     *KODY_ODMOW_POSTEPOWANIA,
     *KODY_ODMOW_SPRAWOZDANIA,
+    *KODY_ODMOW_TERMINY,
+    *KODY_ODMOW_ZALICZENIA,
 )
 
 

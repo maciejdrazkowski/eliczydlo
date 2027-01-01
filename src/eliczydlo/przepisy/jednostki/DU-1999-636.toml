@@ -172,6 +172,16 @@ sha256 = "2b1ae99b37868131f048ce22d2f1dfe8f701ad5684b35bcf77ee2589d22640d2"
 tresc = "3. Podstawę wymiaru zasiłku chorobowego za jeden dzień niezdolności do pracy stanowi jedna trzydziesta część wynagrodzenia stanowiącego podstawę wymiaru zasiłku."
 
 [[jednostka]]
+jednostka = "art. 4 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "3aff9a0059d92171dcf1a50c9ce74526962cbe6d30be04c712f43b852a3b6075"
+tresc = "2) po upływie 90 dni nieprzerwanego ubezpieczenia chorobowego – jeżeli jest ubezpieczony dobrowolnie."
+
+[[jednostka]]
 jednostka = "art. 45 ust. 1"
 
 [[jednostka.wersja]]

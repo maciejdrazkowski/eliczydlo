@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 13 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-03-19
+eli_tekstu = "DU/2025/469"
+stan_prawny = 2025-03-19
+sha256 = "869eb61b8b2540a6697450290671169d97199e3bfa651dad2c86102a91996f71"
+tresc = "3. Decyzję o wsparciu wydaje się na czas oznaczony, nie krótszy niż 10 lat i nie dłuższy niż 15."

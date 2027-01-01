@@ -6,9 +6,11 @@ Punkt 4 ma trzy klucze: limit, stawkę do limitu i stawkę nadwyżki. Nie ma wi�
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal
 from types import MappingProxyType
 
-from eliczydlo.moduly.ryczalt.dane import Punkt
+from eliczydlo.moduly.ryczalt.dane import Punkt, ZrodloPrzychodu
 
 KLUCZE_STAWEK: Mapping[Punkt, str] = MappingProxyType(
     {
@@ -25,3 +27,20 @@ KLUCZE_STAWEK: Mapping[Punkt, str] = MappingProxyType(
         Punkt.ZBYCIE_PRAW: "ryczalt.stawka_zbycia_praw",
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class DaneStawki:
+    """Dane stawki przychodu jednego wpisu.
+
+    `wczesniej_punkt4` to przychód punktu 4 od 1 stycznia, sprzed tego wpisu, razem z kwotami spoza firmy.
+    Dla innych punktów jest `None`.
+    """
+
+    punkt: Punkt
+    zrodlo: ZrodloPrzychodu
+    przychod: Decimal
+    wczesniej_punkt4: Decimal | None
+    powiazany: bool | None
+    limit_malzonkow: bool
+

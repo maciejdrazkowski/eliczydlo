@@ -1,0 +1,19 @@
+pytanie = "Czy sprzedaż podatnika z siedzibą w kraju w roku badania i w poprzednim roku mieści się w limicie 240 000 zł z art. 113 ust. 1, a jeśli nie, od której czynności zwolnienie traci moc? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
+dzien = "koniec_okresu"
+
+[pola]
+czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku; korekta zmniejszająca ma wartość ujemną"
+
+[kwoty]
+wartosc_poprzedniego_roku = "Sprzedaż w poprzednim roku"
+wartosc_sprzedazy = "Sprzedaż w tym roku do limitu"
+nadwyzka = "Kwota ponad limit"
+
+[ustalenia]
+zwolnienie = "Zwolnienie z VAT przysługuje"
+poprzedni_rok_ponad_limit = "Poprzedni rok przekroczył limit"
+czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit"
+
+[odmowy]
+"vat.czynnosc_poza_latami" = "sprzedaż ma datę po dniu badania albo przed rokiem poprzednim"
+"vat.limit_czynny" = "podatnik jest czynny, zwolnienie z limitu nie dotyczy"

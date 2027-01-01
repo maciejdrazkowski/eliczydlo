@@ -1,0 +1,34 @@
+pytanie = "Czy transakcja z podmiotem powiązanym to usługa o niskiej wartości dodanej, przy której organ podatkowy nie określa dochodu, i czy narzut oraz udział usług dla podmiotów niepowiązanych mieszczą się w progach? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+nabycie = "czy spółka nabywa usługę (tak) czy ją świadczy (nie)"
+narzut = "narzut na kosztach usług jako ułamek, 0.05 to 5 %"
+metoda_dopuszczalna = "czy narzut ustalono metodą z art. 11d ust. 1 pkt 3 albo 4"
+uslugodawca_z_raju = "czy usługodawca jest z kraju stosującego szkodliwą konkurencję podatkową, brak gdy nie wiadomo"
+kalkulacja = "czy usługobiorca ma kalkulację kosztów"
+z_zalacznika_6 = "czy usługa jest z załącznika nr 6 do ustawy"
+wspomagajace = "czy usługa wspomaga działalność gospodarczą usługobiorcy"
+glowna_dzialalnosc_grupy = "czy usługa jest głównym przedmiotem działalności grupy"
+wartosc_dla_obcych = "wartość usług świadczonych na rzecz podmiotów niepowiązanych w złotych"
+wartosc_lacznie = "łączna wartość usług dla podmiotów powiązanych i niepowiązanych w złotych, 0 daje odmowę"
+odsprzedaz = "czy usługobiorca odsprzedaje usługę dalej"
+rok = "rok podatkowy, którego dotyczy transakcja, progi czyta się na 31.12 tego roku; do rachunku nie wchodzi"
+
+[kwoty]
+
+[ustalenia]
+uproszczenie = "czy usługa spełnia warunki uproszczenia"
+narzut_w_granicy = "czy narzut mieści się w granicy z art. 11f ust. 1 pkt 1"
+udzial_obcych_w_granicy = "czy udział usług dla podmiotów niepowiązanych nie przekracza 2 %"
+metoda_dopuszczalna = "czy narzut ustalono metodą z art. 11d ust. 1 pkt 3 albo 4"
+usluga_spoza_raju = "czy usługodawca nie jest z kraju stosującego szkodliwą konkurencję"
+kalkulacja = "czy usługobiorca ma kalkulację kosztów"
+z_zalacznika_6 = "czy usługa jest z załącznika nr 6"
+wspomagajace = "czy usługa wspomaga działalność usługobiorcy"
+nie_glowna_dzialalnosc_grupy = "czy usługa nie jest głównym przedmiotem działalności grupy"
+nie_odsprzedaz = "czy usługa nie jest odsprzedawana dalej"
+
+[odmowy]
+"cit.tp_brak_kraju" = "nie wiadomo, czy usługodawca jest z kraju stosującego szkodliwą konkurencję podatkową"
+"cit.tp_uslugi_brak_wartosci" = "łączna wartość usług wynosi 0"

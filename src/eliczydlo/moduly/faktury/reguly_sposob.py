@@ -40,6 +40,9 @@ MOZNA_W_KSEF_NAZWA = "Można wystawić w KSeF"
 MOZNA_OFFLINE_NAZWA = "Można wystawić offline i dosłać"
 MOZNA_POZA_KSEF_NAZWA = "Można wystawić poza KSeF"
 
+# Tryb offline ma trzy przepisy, bo każdy dotyczy innego stanu systemu: działania, niedostępności i awarii.
+PODSTAWY_OFFLINE = (VAT_106NDA_1, VAT_106NF_1, VAT_106NH_1)
+
 
 def sposob_wystawienia(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:
     ksef_dostepny = d.stan_ksef is StanKsef.DZIALA or d.ostatni_dzien
@@ -61,10 +64,8 @@ def sposob_wystawienia(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:
         r.ustal("mozna_poza_ksef", MOZNA_POZA_KSEF_NAZWA, True, "Wyjątek przejściowy pozwala wystawić poza KSeF.", wyjatek)
     # Wystawienie w KSeF wymaga działającego systemu albo dnia, w którym komunikat się kończy.
     r.ustal("mozna_w_ksef", MOZNA_W_KSEF_NAZWA, ksef_dostepny, "Stan KSeF dopuszcza wystawienie w systemie.", (VAT_106GA_1,))
-    # Tryb offline dotyczy podatnika obowiązanego, więc przepis zależy od stanu KSeF, a nie od wyjątku.
-    r.ustal(
-        "mozna_offline", MOZNA_OFFLINE_NAZWA, True, "Podatnik obowiązany może wystawić offline.", _podstawy_offline(d.stan_ksef)
-    )
+    # Tryb offline dotyczy podatnika obowiązanego, niezależnie od tego, który wyjątek zadziałał.
+    r.ustal("mozna_offline", MOZNA_OFFLINE_NAZWA, True, "Podatnik obowiązany może wystawić offline.", PODSTAWY_OFFLINE)
     return r.wynik()
 
 
@@ -136,21 +137,6 @@ def _podstawa_kasowa(dokument: DokumentKasowy) -> Podstawa:
             raise ValueError("Dokument kasowy NIE nie daje wyjątku z art. 145n.")
         case _:
             assert_never(dokument)
-
-
-def _podstawy_offline(stan: StanKsef) -> tuple[Podstawa, ...]:
-    match stan:
-        case StanKsef.DZIALA:
-            return (VAT_106NDA_1,)
-        case StanKsef.NIEDOSTEPNOSC:
-            return (VAT_106NH_1,)
-        case StanKsef.AWARIA:
-            return (VAT_106NF_1,)
-        case StanKsef.AWARIA_CALKOWITA:
-            # Ten stan ma własną gałąź w `_awaria_calkowita`, więc tu trafić nie może.
-            raise ValueError("Awaria całkowita nie wchodzi do gałęzi trybu offline.")
-        case _:
-            assert_never(stan)
 
 
 def _podstawy_wylaczenia(d: DaneSposobuWystawienia) -> tuple[Podstawa, ...]:
