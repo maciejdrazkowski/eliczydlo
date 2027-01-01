@@ -405,6 +405,28 @@ def test_cli_brzmienia_kod_2_gdy_zgoda_spoza_podstaw(
     assert "nie jest podstawą przepisów" in capsys.readouterr().err
 
 
+def test_cli_litera_uchylona_przy_zapisanym_rodzicu_to_kod_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Litera czytana z rodzica: gdy zniknie z tekstu, zapis rodzica jest nieaktualny i polecenie ma to zgłosić kodem 1.
+    pakiet, korzen = _swiat(
+        tmp_path,
+        wykaz=_wykaz(ELI, TEKST, PLIK),
+        teksty={PLIK: TEKST_LITER},
+        dane=_dane_z_podstawa("art. 113 ust. 1 pkt 2 lit. z"),
+    )
+    _cli_brzmienia(monkeypatch, pakiet, korzen)
+    assert "zapisano DU/2004/535#art. 113 ust. 1 pkt 2" in capsys.readouterr().out
+
+    _zapisz_tekst(korzen, PLIK, TEKST_LITER.replace("z) fikcyjna litera zeta;\n", ""))
+
+    assert _cli_brzmienia(monkeypatch, pakiet, korzen) == 1
+    assert (
+        f"sprawa z zapisem, zapis jest nieaktualny: {ELI}#art. 113 ust. 1 pkt 2 lit. z: brak litery z w brzmieniu rodzica"
+        in capsys.readouterr().out
+    )
+
+
 def test_cli_przepisz_sciezki_wypisuje_plik_wynikowy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

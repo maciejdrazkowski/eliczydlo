@@ -550,6 +550,20 @@ def test_artykul_cytowany_w_przytoczeniu_nie_konczy_artykulu_nowelizacji() -> No
     assert wytnij_jednostke(NOWELIZACJA_Z_PRZYTOCZONYM_ARTYKULEM, "art. 1 pkt 2") == "2) w art. 6 uchyla się ust. 2;"
 
 
+# Para `[1)` i `<1)` rozdzielona ustępem to dwa różne miejsca. Wskazanie bez ustępu nie może wyciąć pierwszego z nich.
+PARA_PKT_ROZDZIELONA_USTEPEM = (
+    "Art. 5. 1. Tekst:\n"
+    "[1) stare;]\n"
+    "2. Drugi:\n"
+    "<1) nowe;>\n"
+    "Art. 6. Dalej.\n"
+)
+
+
+def test_para_pkt_rozdzielona_ustepem_bez_ustepu_to_none() -> None:
+    assert wytnij_jednostke(PARA_PKT_ROZDZIELONA_USTEPEM, "art. 5 pkt 1") is None
+
+
 # Ustęp 1 otwiera `[` w nagłówku, a zamyka go dopiero punkt 3. Nowe brzmienie ustępu 1 stoi pod nim z `<` i marginesem z datą.
 ART_15D_Z_NAWIASEM = (
     "Art. 15d. [1. Podatnicy nie zaliczają do kosztów kosztu w tej części, w jakiej:\n"

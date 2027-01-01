@@ -798,6 +798,12 @@ def test_uchylenie_zakresu_ustepow() -> None:
     assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 1") is None
 
 
+def test_zakres_ustepow_odwrocony_to_blad() -> None:
+    nowelizacja = _nowelizacja_z("10) w art. 60 uchyla się ust. 3–2;")
+    with pytest.raises(ValueError, match="zakres ustępów odwrócony"):
+        akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 2")
+
+
 def test_uchylenie_ustepu_obejmuje_jego_jednostki_podrzedne() -> None:
     assert akty_eli.dzien_uchylenia_z_nowelizacji(NOWELIZACJA, "art. 60 ust. 2 pkt 1") == date(2027, 10, 1)
 
@@ -916,6 +922,20 @@ def test_ponowne_przyjecie_tego_samego_wycinka_nie_zmienia_sum(tmp_path: Path) -
     assert (s.korzen / "wycinki/SHA256SUMS").read_bytes() == sumy
 
 
+def test_utracony_wycinek_z_suma_blokuje_przyjecie(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Pierwotny.\n")
+    _przyjmij(s)
+    sumy = (s.korzen / "wycinki/SHA256SUMS").read_bytes()
+    (s.korzen / "wycinki/DU-2024-7.fragment-art99.txt").unlink()
+
+    # Bez tej kontroli przeliczenie sum po cichu zgubiłoby wpis skasowanego wycinka.
+    with pytest.raises(ValueError, match="brak pliku"):
+        _przyjmij(s)
+    assert (s.korzen / "wycinki/SHA256SUMS").read_bytes() == sumy
+    assert not (s.korzen / "wycinki/DU-2024-7.fragment-art99.txt").exists()
+
+
 # --- Pominięcia przy przyjęciu są wypisane z powodem i dają kod 1 ---
 
 
@@ -983,6 +1003,23 @@ def test_sprawdz_zglasza_tekst_o_poziom_za_plytko(tmp_path: Path) -> None:
     _zapisz_z_meta(korzen / "akty" / "DU-2026-9-U", "Art. 1.\n")
 
     assert "akty/DU-2026-9-U: tekst poza katalogiem tekstu" in akty_eli.sprawdz(korzen).roznice
+
+
+def test_sprawdz_zglasza_katalog_tekstu_bez_meta(tmp_path: Path) -> None:
+    korzen = tmp_path / "akty-eli"
+    katalog = korzen / "akty" / "DU-2000-5" / "DU-2026-9-U"
+    katalog.mkdir(parents=True)
+    (katalog / "tekst.txt").write_text("Art. 1.\n", encoding="utf-8")
+
+    assert "akty/DU-2000-5/DU-2026-9-U: katalog tekstu bez meta.json" in akty_eli.sprawdz(korzen).roznice
+
+
+def test_sprawdz_zglasza_plik_poza_katalogiem_aktu(tmp_path: Path) -> None:
+    korzen = tmp_path / "akty-eli"
+    (korzen / "akty").mkdir(parents=True)
+    (korzen / "akty" / "notatka.txt").write_text("fikcyjna notatka\n", encoding="utf-8")
+
+    assert "akty/notatka.txt: plik poza katalogiem aktu" in akty_eli.sprawdz(korzen).roznice
 
 
 # --- Tekst bez typu adresu dostaje rodzaj T tylko jako HTML samodzielnego aktu z tabeli ---

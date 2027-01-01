@@ -955,7 +955,9 @@ def brzmienia(
     def zglos(eli: str, jednostka: str, powod: str) -> None:
         sprawa = f"{eli}#{jednostka}: {powod}"
         sprawy.append(sprawa)
-        if jednostka in zapisy[eli]:
+        # Litera i tiret nie mają własnego zapisu, czyta się je z rodzica, więc zapis rodzica też jest zapisem tej sprawy.
+        rodzic = _rodzic_jednostki(jednostka)
+        if jednostka in zapisy[eli] or (rodzic is not None and rodzic in zapisy[eli]):
             sprawy_z_zapisem.append(sprawa)
 
     nowe: dict[str, dict[str, tuple[Wersja, ...]]] = {}
