@@ -63,6 +63,8 @@ KODY_ODMOW: tuple[str, ...] = (
 _TABELA = "czynnosc_cywilnoprawna"
 _TABELA_ZBIORCZA = "pcc_deklaracja_zbiorcza"
 _KLUCZ_PODATKU = "podatek"
+_KLUCZ_PODATKU_BIORACEGO = "podatek_bioracego"
+_KLUCZ_DRUGIEGO_ODCZYTANIA = "drugie_odczytanie"
 _KLUCZ_TERMINU = "pcc.termin_zaplaty"
 TEKST_PLATNIK_NOTARIUSZ = "pobiera notariusz"
 TEKST_TERMIN_MINAL = "termin minął"
@@ -645,17 +647,36 @@ def _platnik_notariusz(obliczenie: Obliczenie) -> bool:
     return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == PLATNIK_NOTARIUSZ for ustalenie in obliczenie.ustalenia)
 
 
+def _wartosc_kwoty(obliczenie: Obliczenie, klucz: str) -> Decimal | None:
+    # Reguła nie liczy każdej kwoty, np. podatku biorącego poza pożyczką spółki z o.o., więc brak klucza to None.
+    return next((kwota.wartosc for kwota in obliczenie.kwoty if kwota.klucz == klucz), None)
+
+
+def _opis_ustalenia(obliczenie: Obliczenie, klucz: str) -> str | None:
+    return next((ustalenie.opis for ustalenie in obliczenie.ustalenia if ustalenie.klucz == klucz), None)
+
+
 def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc, dzis: date) -> str:
     # Zdanie wyniku zapisu idzie tak samo do strony i do wiersza poleceń. Kwota podatku jest zawsze, także 0 zł i przy notariuszu.
-    if czynnosc.podatek is None:
+    obliczenie = czynnosc.obliczenie
+    if czynnosc.podatek is None or obliczenie is None:
         raise ValueError(f"Czynność {czynnosc.id} zapisana bez podatku nie ma zdania zapisu.")
     zdanie = f"Zapisano czynność z {_data(dzien)}. Podatek: {kwota_tekst(czynnosc.podatek)} zł."
+    # Spółka z o.o. nie płaci podatku od udzielonej pożyczki, ale biorący płaci go w kwocie z obliczenia.
+    bioracego = _wartosc_kwoty(obliczenie, _KLUCZ_PODATKU_BIORACEGO)
+    if bioracego is not None and bioracego > 0:
+        zdanie = f"{zdanie} Podatek w kwocie {kwota_tekst(bioracego)} zł płaci biorący pożyczkę."
     if czynnosc.termin is not None:
         if _termin_minal(czynnosc.termin, dzis):
-            return f"{zdanie} Termin zapłaty minął {_data(czynnosc.termin.dzien)}; program nie wie, czy podatek zapłacono."
-        return f"{zdanie} Termin zapłaty: {_data(czynnosc.termin.dzien)}."
-    if czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
-        return f"{zdanie} Podatek pobiera notariusz."
+            zdanie = f"{zdanie} Termin zapłaty minął {_data(czynnosc.termin.dzien)}; program nie wie, czy podatek zapłacono."
+        else:
+            zdanie = f"{zdanie} Termin zapłaty: {_data(czynnosc.termin.dzien)}."
+    elif czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
+        zdanie = f"{zdanie} Podatek pobiera notariusz."
+    # Drugie odczytanie zmienia kwotę, więc zdanie podaje jego opis z obliczenia, a nie tekst na nowo.
+    drugie_odczytanie = _opis_ustalenia(obliczenie, _KLUCZ_DRUGIEGO_ODCZYTANIA)
+    if drugie_odczytanie is not None:
+        zdanie = f"{zdanie} {drugie_odczytanie}"
     return zdanie
 
 
