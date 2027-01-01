@@ -147,6 +147,18 @@ def test_wariant_z_odmowa_nie_ma_pola_wyboru() -> None:
     assert "Ryczałt nie dotyczy tej firmy." in html
 
 
+def test_zapis_wariantow_jest_jedynym_glownym_przyciskiem() -> None:
+    html = _makro(
+        "warianty",
+        "w",
+        w=_warianty(
+            WariantWidoku(kod="skala", nazwa="Skala", skutki=()),
+            WariantWidoku(kod="liniowy", nazwa="Liniowy", skutki=()),
+        ),
+    )
+    assert html.count("przycisk-glowny") == 1
+
+
 def test_warianty_zapisuja_formularzem_o_id_pytania() -> None:
     html = _makro(
         "warianty",

@@ -1,12 +1,15 @@
-{# Pierwszy krok logowania: login i hasło. Formularz to zwykły POST z polem csrf, bez HTMX. #}
+{# Pierwszy krok logowania: login i hasło w jednym wąskim arkuszu. Formularz to zwykły POST z polem csrf, bez HTMX. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, formularz_prosty, pole_tekstu with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, formularz_prosty, pole_tekstu with context %}
 {% block tytul %}Logowanie{% endblock %}
 {% block sesja %}{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Logowanie", "Najpierw login i hasło, potem drugi składnik.") }}
-{% call formularz_prosty("/logowanie", "Dalej") %}
+{% call karta("logowanie-dane", "Login i hasło") %}
+{% call formularz_prosty("/logowanie", "Dalej", glowna=true) %}
 {{ pole_tekstu("login", "login", "Login", e.login, autouzupelnianie="username", wymagane=true) }}
 {{ pole_tekstu("haslo", "haslo", "Hasło", typ="password", autouzupelnianie="current-password", wymagane=true) }}
+{% endcall %}
 {% endcall %}
 {% endblock %}

@@ -124,6 +124,16 @@ def test_nowa_firma_nie_ma_wartosci_domyslnych_poza_katalogiem(
     assert f'name="katalog" value="{tmp_path}"' in sekcja
 
 
+def test_nowa_firma_nie_podpowiada_formy_podatku_ani_vat(tmp_path: Path, klient: TestClient, gotowe: None) -> None:
+    odpowiedz = klient.get("/pierwsze-uruchomienie")
+    assert odpowiedz.status_code == 200
+    sekcja = odpowiedz.text.split('id="droga-nowa"', 1)[1]
+    # Zdanie mówi, że wybór należy do człowieka, a żadna opcja formy, opodatkowania ani VAT nie jest zaznaczona z góry
+    assert "Program nie podpowiada formy, opodatkowania ani statusu VAT. Wybierz je sam." in sekcja
+    assert "checked" not in sekcja
+    assert "selected" not in sekcja
+
+
 def test_start_bez_configu_zamkniecie_i_ponowny_start_zakladaja_w_domyslnym_katalogu(
     tmp_path: Path, ust: UstawieniaStrony, gotowe: None, otwarte: list[str], zakonczenia: list[int]
 ) -> None:

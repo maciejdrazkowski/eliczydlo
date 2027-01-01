@@ -8,16 +8,19 @@ from eliczydlo.moduly.rdzen import usluga
 from eliczydlo.moduly.rdzen.dane import (
     NAZWY_OPODATKOWANIA,
     AktualizujBaze,
+    Motyw,
     OpodatkowanieNowejFirmy,
     StatusCit,
     WpisKopii,
     ZaliczkiCit,
     WyslijKopie,
+    UstawMotyw,
     UstawSkroty,
     ZalozFirme,
     ZalozonaFirma,
     ZrobKopie,
     WynikAktualizacji,
+    WynikMotywu,
     WynikSkrotow,
     WynikWysylkiKopii,
 )
@@ -61,6 +64,17 @@ from eliczydlo.silnik.podstawa import Wartosc
 
 # Cała kopia trzyma się w pamięci przy wysyłaniu, więc większej nie wydaje się zdalnie.
 LIMIT_KOPII_BAJTOW = 256 * 1024 * 1024
+
+NAZWY_MOTYWU: Nazwy = (
+    (Motyw.SYSTEMOWY, "Według systemu"),
+    (Motyw.JASNY, "Jasny"),
+    (Motyw.CIEMNY, "Ciemny"),
+)
+_ZDANIE_MOTYWU = {
+    Motyw.SYSTEMOWY: "Motyw idzie za ustawieniem systemu.",
+    Motyw.JASNY: "Motyw jest jasny.",
+    Motyw.CIEMNY: "Motyw jest ciemny.",
+}
 
 NAZWY_FORMY: Nazwy = (
     (Forma.JDG, "Jednoosobowa działalność"),
@@ -144,6 +158,7 @@ type OperacjaRdzenia = (
     | Operacja[ZrobKopie, WpisKopii, Never, Never]
     | Operacja[WyslijKopie, WynikWysylkiKopii, Never, Never]
     | Operacja[UstawSkroty, WynikSkrotow, Never, Never]
+    | Operacja[UstawMotyw, WynikMotywu, Never, Never]
     | Operacja[PokazPrzepis, WynikPrzepisu, Never, Never]
     | Operacja[BrakiRoku, WynikBrakow, Never, Never]
 )
@@ -275,6 +290,26 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
         menu=Menu("Ustawienia", 30),
     ),
     Operacja(
+        klucz="rdzen.motyw_ustaw",
+        nazwa="Motyw",
+        opis="Wygląd strony: według systemu, jasny albo ciemny. Ustawienie dotyczy tego komputera.",
+        skutek=Skutek.ZAPIS,
+        polecenie=UstawMotyw,
+        wykonaj=usluga.motyw_ustaw,
+        zakres=Zakres.PROGRAM,
+        pola=(
+            PoleWejscia(
+                "motyw",
+                "Motyw",
+                "Według systemu: tak jak ustawienie komputera. Jasny albo ciemny: zawsze ten sam.",
+                nazwy=NAZWY_MOTYWU,
+            ),
+        ),
+        wynik=WynikKarta(lambda w: _ZDANIE_MOTYWU[w.motyw]),
+        cofniecie="Motyw zmienisz tą samą operacją.",
+        menu=Menu("Ustawienia", 40),
+    ),
+    Operacja(
         klucz="rdzen.przepis_pokaz",
         nazwa="Pokaż przepis",
         opis="Pokazuje wartość i brzmienie przepisu na dzień. Podaje się klucz albo ELI i jednostkę, nie oba naraz.",
@@ -288,7 +323,7 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
             PoleWejscia("dzien", "Dzień"),
         ),
         wynik=WynikKarta(_zdanie_przepisu, pola=(KolumnaWyniku("brzmienie", "Brzmienie"),)),
-        menu=Menu("Doradca", 10),
+        menu=Menu("Doradca", 95),
     ),
     Operacja(
         klucz="rdzen.przepisy_braki",
@@ -299,7 +334,7 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
         wykonaj=braki_przepisow,
         pola=(PoleWejscia("rok", "Rok"),),
         wynik=WynikKarta(_zdanie_brakow),
-        menu=Menu("Doradca", 20),
+        menu=Menu("Doradca", 96),
     ),
 )
 

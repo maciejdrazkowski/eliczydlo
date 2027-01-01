@@ -113,6 +113,26 @@ class WynikSkrotow:
     wlaczone: bool
 
 
+class Motyw(Enum):
+    """Wygląd strony. `SYSTEMOWY` idzie za ustawieniem komputera. Brak klucza w `okno.toml` znaczy to samo."""
+
+    SYSTEMOWY = "systemowy"
+    JASNY = "jasny"
+    CIEMNY = "ciemny"
+
+
+@dataclass(frozen=True, slots=True)
+class UstawMotyw:
+    """Wybiera wygląd strony. Wybór trzyma się w `okno.toml` tego komputera."""
+
+    motyw: Motyw
+
+
+@dataclass(frozen=True, slots=True)
+class WynikMotywu:
+    motyw: Motyw
+
+
 class RodzajKopii(StrEnum):
     # Wartości są równe ograniczeniom CHECK w tabeli kopia_zapasowa.
     ZRZUT = "zrzut"

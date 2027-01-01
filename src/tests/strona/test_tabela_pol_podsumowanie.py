@@ -162,6 +162,12 @@ def test_sasiednie_pole_odswieza_tylko_podsumowanie() -> None:
     assert cel is None or cel.group(1) == "#podsumowanie"
 
 
+def test_blad_tabeli_ma_slowo_blad() -> None:
+    tabela = TabelaPol("pozycje", "Pozycje", (), "Dodaj pozycję", blad="Dodaj co najmniej jedną pozycję.")
+    html = _makro("tabela_pol", "t, p", t=tabela, p=PRZELICZ)
+    assert '<span class="slowo-tonu">Błąd:</span> Dodaj co najmniej jedną pozycję.' in html
+
+
 def test_blad_tabeli_stoi_nad_wierszami() -> None:
     tabela = TabelaPol(
         "pozycje",

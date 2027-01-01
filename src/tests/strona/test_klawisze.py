@@ -13,6 +13,7 @@ from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.widok import Rama
 
 KLAWISZE = Path(strona.__file__).parent / "statyczne" / "klawisze.js"
+OKNA = Path(strona.__file__).parent / "statyczne" / "okna.js"
 
 
 def _baza(rama: Rama) -> str:
@@ -21,6 +22,10 @@ def _baza(rama: Rama) -> str:
 
 def _klawisze() -> str:
     return KLAWISZE.read_text(encoding="utf-8")
+
+
+def _okna() -> str:
+    return OKNA.read_text(encoding="utf-8")
 
 
 def test_baza_laduje_klawisze_przez_script_defer_z_adresem() -> None:
@@ -117,6 +122,61 @@ def test_fokus_na_panelu_po_enter_czeka_na_podmiane_panelu() -> None:
 
 def test_skrypt_nie_zostawia_znacznikow_do_zrobienia() -> None:
     js = _klawisze()
+    assert "TODO" not in js
+    assert "FIXME" not in js
+    assert "innerHTML" not in js
+
+
+def test_skróty_nie_działają_pod_otwartym_oknem() -> None:
+    # Okno firm i Więcej przejmuje klawisze, więc Ctrl+K i / nie zaglądają w listę pod spodem
+    js = _klawisze()
+    assert 'document.getElementById("okno")' in js
+    assert "okno.open" in js
+    assert js.index("okno.open") < js.index('e.key.toLowerCase() === "k"')
+
+
+def test_okna_laduje_sie_przez_script_defer_z_adresem() -> None:
+    html = _baza(Rama())
+    assert '<script src="/statyczne/okna.js" defer></script>' in html
+
+
+def test_okno_jest_jedno_i_nie_powtarza_id_tresc() -> None:
+    html = _baza(Rama())
+    assert html.count('<dialog id="okno"') == 1
+    okno = html[html.index('<dialog id="okno"') : html.index("</dialog>")]
+    assert 'id="okno-tresc"' in okno
+    assert 'id="tresc"' not in okno
+    assert html.count('id="tresc"') == 1
+
+
+def test_okna_biorą_tresc_strony_i_zwykle_odsylacze() -> None:
+    js = _okna()
+    assert "a[data-okno]" in js
+    assert 'strona.getElementById("tresc")' in js
+    assert "tresc.children" in js
+    assert 'fetch(adres, { credentials: "same-origin" })' in js
+    assert 'document.getElementById(TRESC)' in js
+
+
+def test_okno_ma_pulapke_tab_i_shift_tab() -> None:
+    js = _okna()
+    assert 'e.key === "Tab"' in js
+    assert "e.shiftKey" in js
+    assert "pierwszy.focus()" in js
+    assert "ostatni.focus()" in js
+
+
+def test_okno_esc_zamyka_i_oddaje_fokus_odsylaczowi() -> None:
+    js = _okna()
+    assert 'e.key === "Escape"' in js
+    assert 'd.addEventListener("cancel"' in js
+    assert 'd.addEventListener("close"' in js
+    assert "wracam.focus()" in js
+    assert "wracam.isConnected" in js
+
+
+def test_okno_bez_zadnego_znacznika_do_zrobienia_i_bez_innerhtml() -> None:
+    js = _okna()
     assert "TODO" not in js
     assert "FIXME" not in js
     assert "innerHTML" not in js

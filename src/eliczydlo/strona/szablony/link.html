@@ -1,12 +1,15 @@
-{# Link rejestracji drugiego składnika: hasło konta i adres z jednorazowego linku. #}
+{# Link rejestracji drugiego składnika: hasło konta i adres z jednorazowego linku, w jednym wąskim arkuszu. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, formularz_prosty, pole_tekstu with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, formularz_prosty, pole_tekstu with context %}
 {% block tytul %}Rejestracja drugiego składnika{% endblock %}
 {% block sesja %}{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Rejestracja drugiego składnika", "Link jest jednorazowy i ważny 15 minut. Zaloguj się hasłem konta, a potem dodasz składnik.") }}
-{% call formularz_prosty("/logowanie/link/" ~ e.link, "Dalej") %}
+{% call karta("link-dane", "Login i hasło") %}
+{% call formularz_prosty("/logowanie/link/" ~ e.link, "Dalej", glowna=true) %}
 {{ pole_tekstu("login", "login", "Login", e.login, autouzupelnianie="username", wymagane=true) }}
 {{ pole_tekstu("haslo", "haslo", "Hasło", typ="password", autouzupelnianie="current-password", wymagane=true) }}
+{% endcall %}
 {% endcall %}
 {% endblock %}

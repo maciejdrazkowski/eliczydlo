@@ -71,6 +71,26 @@ def test_pytanie_jest_naglowkiem_h1_z_fokusem() -> None:
     assert '<h1 tabindex="-1">Wysłać fakturę FV/2026/17 do KSeF?</h1>' in html
 
 
+def test_wykonanie_jest_jedynym_glownym_przyciskiem_i_siedzi_w_oknie() -> None:
+    html = _strona("potwierdzenie.html", _Ekran(potwierdzenie=_potwierdzenie()))
+    assert html.count("przycisk-glowny") == 1
+    assert '<section class="okno-strona">' in html
+
+
+def test_potwierdzenie_nie_ma_skrotu_wiec_ctrl_enter_nic_nie_wysyla() -> None:
+    html = _strona("potwierdzenie.html", _Ekran(potwierdzenie=_potwierdzenie()))
+    assert "aria-keyshortcuts" not in html
+    assert "accesskey" not in html
+
+
+def test_zablokowane_wykonanie_nie_jest_glowne() -> None:
+    zablokowane = replace(_potwierdzenie().wykonaj, powod="Brak połączenia z KSeF.")
+    potwierdzenie = replace(_potwierdzenie(), wykonaj=zablokowane)
+    html = _strona("potwierdzenie.html", _Ekran(potwierdzenie=potwierdzenie))
+    assert "przycisk-glowny" not in html
+    assert "Brak połączenia z KSeF." in html
+
+
 def test_skutki_wroc_i_wykonanie_stoja_w_tej_kolejnosci() -> None:
     html = _strona("potwierdzenie.html", _Ekran(potwierdzenie=_potwierdzenie()))
     skutki = html.index("Co się stanie")
@@ -149,6 +169,15 @@ def test_nieznany_wynik_nie_ma_ponownej_wysylki() -> None:
     assert "KSeF nie odpowiedział i nie wiadomo, czy przyjął fakturę FV/2026/17. Nie wysyłaj drugi raz." in html
     assert "Sprawdź stan" in html
     assert 'name="id_polecenia"' not in html
+
+
+def test_nieznany_ma_slowo_uwaga_a_odrzucony_slowo_blad() -> None:
+    nieznane = WynikWysylki(stan=StanWysylki.NIEZNANE, odbiorca=Odbiorca.KSEF, co="fakturę FV/2026/17")
+    html = _strona("wynik_wysylki.html", _Ekran(tytul="Wynik wysyłki", wynik=nieznane))
+    assert '<p class="slowo-tonu">Uwaga</p>' in html
+    odrzucone = WynikWysylki(stan=StanWysylki.ODRZUCONE, odbiorca=Odbiorca.KSEF, co="fakturę FV/2026/17")
+    html = _strona("wynik_wysylki.html", _Ekran(tytul="Wynik wysyłki", wynik=odrzucone))
+    assert '<p class="slowo-tonu">Błąd</p>' in html
 
 
 def test_niewyslane_z_powodem_pokazuje_przepis_i_popraw() -> None:

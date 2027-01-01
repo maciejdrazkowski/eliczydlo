@@ -22,6 +22,9 @@ from eliczydlo.silnik.odmowa import Odmowa
 # Tabele STRICT działają od SQLite 3.37. Starsza biblioteka nie odczyta schematu.
 NAJNIZSZA_WERSJA_SQLITE: tuple[int, int, int] = (3, 37, 0)
 
+# Błąd otwarcia albo odczytu bazy. Warstwa strony łapie go przez tę nazwę, bo sama nie importuje sqlite3.
+BladBazy = sqlite3.Error
+
 MIGRACJE_DIR = Path(__file__).parent / "migracje"
 
 # Pierwsza linia pliku oznacza przebudowę tabeli: wyłączone klucze obce i zdjęte wyzwalacze.

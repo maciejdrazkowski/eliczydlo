@@ -36,7 +36,7 @@ from eliczydlo.moduly.rdzen.operacje import (
     NAZWY_VAT,
     NAZWY_ZALICZKI_CIT,
 )
-from eliczydlo.okno_plik import BladOkna, wczytaj_skroty
+from eliczydlo.okno_plik import BladOkna, motyw_zapisany, wczytaj_skroty
 from eliczydlo.operacje.wejscie_danych import FormyDaty, co_dalej_daty, data_z_tekstu
 from eliczydlo.przepisy import zbior
 from eliczydlo.silnik.firma import DOPUSZCZALNE, Forma, Ksiega, StatusVat
@@ -449,11 +449,13 @@ def wczytaj_okno(plik: Path) -> OknoPliku:
 def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
     """Zapis przez plik tymczasowy i `os.replace`: przerwany zapis nie zostawia pliku ucietego w połowie.
 
-    Formularz ustawień nie zna skrótów, więc klucz `skroty` bierze się z pliku i zostaje po zapisie.
-    Nieczytelny plik albo zła wartość `skroty` to odmowa `okno.nieczytelny`, a plik zostaje bez zmian.
+    Formularz ustawień nie zna skrótów ani motywu, więc klucze `skroty` i `motyw` biorą się z pliku i zostają
+    po zapisie. Motywu, którego w pliku nie było, nie dopisuje się. Nieczytelny plik albo nieznana wartość to odmowa
+    `okno.nieczytelny`, a plik zostaje bez zmian.
     """
     try:
         skroty = wczytaj_skroty(plik)
+        motyw = motyw_zapisany(plik)
     except BladOkna as blad:
         raise _blad_okna(plik, str(blad)) from blad
     linie = [
@@ -463,6 +465,8 @@ def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
         f"widok = {_tekst_toml(okno.widok)}",
         f"skroty = {'true' if skroty else 'false'}",
     ]
+    if motyw is not None:
+        linie.append(f"motyw = {_tekst_toml(motyw)}")
     if okno.adres:
         linie.append(f"adres = {_tekst_toml(okno.adres)}")
     if okno.ostatnia:

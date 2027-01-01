@@ -1,0 +1,13 @@
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, czynnosci, formularz_prosty, zdanie_tekstu, wiecej_grupa, motyw with context %}
+{% block tytul %}Więcej{% endblock %}
+{% block tresc %}
+{{ naglowek("Więcej", "Rzadsze ekrany, ustawienia programu i zamknięcie.") }}
+{% if rama.stan_danych %}{{ zdanie_tekstu(rama.stan_danych) }}{% endif %}
+{% for grupa in rama.wiecej %}{{ wiecej_grupa(grupa) }}{% endfor %}
+{% if e.wybor_motywu %}{{ motyw(e.wybor_motywu, "/wiecej/motyw", e.id_polecenia) }}{% endif %}
+{{ zdanie_tekstu("Wersja " ~ e.wersja) }}
+{% if rama.zakoncz %}
+{% call formularz_prosty(rama.zakoncz.adres, rama.zakoncz.etykieta) %}{% endcall %}
+{% endif %}
+{% endblock %}

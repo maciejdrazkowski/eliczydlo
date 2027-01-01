@@ -1,7 +1,7 @@
-"""Działy menu: do którego działu i na którym miejscu trafia każda pozycja oraz które grupy menu nie mają miejsca.
+"""Działy na pasku i miejsce każdej grupy menu: dział, sekcja otwartego działu albo strona Więcej.
 
-`GRUPY` mówi, w jakim dziale albo w której sekcji strony Więcej stoi każda `Menu.grupa`. Bank ma drugie wejście
-przez `DODATKOWE_WIECEJ`. Moduł niczego nie liczy poza stanem pozycji, który bierze z operacji i ekranów.
+Każda nazwa `Menu.grupa` ma dokładnie jedno miejsce w `GRUPY`. Jedno dodatkowe wejście daje `DODATKOWE_WIECEJ`.
+Moduł niczego nie porównuje po formie firmy: forma wchodzi do menu tylko przez `dostepnosc` i `widoczne`.
 """
 
 from __future__ import annotations
@@ -18,53 +18,77 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import date
 
-    from eliczydlo.operacje.deklaracja import Menu
-    from eliczydlo.operacje.rejestr import OperacjaRejestru, Rejestr
+    from eliczydlo.operacje.deklaracja import Menu, Operacja
+    from eliczydlo.operacje.rejestr import Rejestr
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.silnik.wybor import Dostepnosc
     from eliczydlo.strona.ekrany import Ekran
 
 
 class Dzial(Enum):
+    # Kolejność członków to kolejność działów na pasku
     DZIS = "Dziś"
     SPRZEDAZ = "Sprzedaż"
     ZAKUPY = "Zakupy"
     ROZLICZENIE = "Rozliczenie"
     DORADCA = "Doradca"
 
+    @property
+    def ikona(self) -> str:
+        return _IKONY[self]
+
+
+_IKONY: dict[Dzial, str] = {
+    Dzial.DZIS: "dzis",
+    Dzial.SPRZEDAZ: "sprzedaz",
+    Dzial.ZAKUPY: "zakupy",
+    Dzial.ROZLICZENIE: "rozliczenie",
+    Dzial.DORADCA: "doradca",
+}
+
+# Rzadsze pozycje działu Rozliczenie stoją zwinięte na dole ekranu, pod główną listą
+_WIECEJ_W_ROZLICZENIU = "Więcej w dziale Rozliczenie"
+
 
 @dataclass(frozen=True, slots=True)
 class Miejsce:
-    dzial: Dzial | None  # None = strona Więcej
-    tytul: str  # nagłówek sekcji; pusty napis = główna lista działu
+    # Dział, w którym stoi grupa, albo None, gdy grupa stoi na stronie Więcej
+    dzial: Dzial | None
+    # Nagłówek sekcji; pusty napis to główna lista działu
+    tytul: str
+    # Ikona pozycji na tym miejscu; pusta, gdy pozycja nie ma ikony
     ikona: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class PozycjaDzialu:
-    dzial: Dzial | None  # None = strona Więcej, bo sekcje Więcej nie należą do działu
+    # Dział None oznacza stronę Więcej, bo jej sekcje nie należą do żadnego działu
+    dzial: Dzial | None
     grupa: str
     kolejnosc: int
-    nazwa: str  # Operacja.nazwa albo Ekran.nazwa
-    adres: str  # /op/<modul>/<nazwa> albo Ekran.adres
-    stan: Stan  # silnik.wybor.Stan
-    powod: str  # komunikat odmowy, pusty przy LICZY
+    # Nazwa operacji albo ekranu, którą pokazuje menu
+    nazwa: str
+    # Adres bez parametru miesiąca: `/op/<modul>/<nazwa>` albo adres ekranu
+    adres: str
+    stan: Stan
+    # Komunikat odmowy, pusty przy LICZY
+    powod: str
 
 
-# Kolejność słownika to kolejność grup w menu, więc przy równej kolejności wygrywa grupa, która stoi wcześniej.
+# Każda grupa menu z rejestru i z ekranów ma tu dokładnie jedno miejsce
 GRUPY: dict[str, Miejsce] = {
     "Dziś": Miejsce(Dzial.DZIS, ""),
     "Sprzedaż": Miejsce(Dzial.SPRZEDAZ, ""),
     "Zakupy": Miejsce(Dzial.ZAKUPY, ""),
     "Miesiąc": Miejsce(Dzial.ROZLICZENIE, ""),
-    "Podatki": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "PIT": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "CIT": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "Podatki spółki": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "VAT i JPK": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "ZUS": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "Bank": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
-    "Rozrachunki": Miejsce(Dzial.ROZLICZENIE, "Więcej w dziale Rozliczenie"),
+    "Podatki": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "PIT": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "CIT": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "Podatki spółki": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "VAT i JPK": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "ZUS": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "Bank": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
+    "Rozrachunki": Miejsce(Dzial.ROZLICZENIE, _WIECEJ_W_ROZLICZENIU),
     "Doradca": Miejsce(Dzial.DORADCA, ""),
     "Księga": Miejsce(None, "Księga"),
     "Ryczałt": Miejsce(None, "Księga"),
@@ -75,16 +99,17 @@ GRUPY: dict[str, Miejsce] = {
     "Kontrahenci": Miejsce(None, "Klienci i sprzedawcy"),
     "Urząd": Miejsce(None, "Rok i urzędy"),
     "Rok i urzędy": Miejsce(None, "Rok i urzędy"),
-    "Firma": Miejsce(None, "Firma"),
     "Ustawienia": Miejsce(None, "Firma"),
+    "Firma": Miejsce(None, "Firma"),
 }
 
-# Bank ma drugie wejście na stronie Więcej, obok działu Rozliczenie, bo tak pokazuje makieta
+# Makieta pokazuje Bank także na stronie Więcej, więc ta grupa ma drugie, dodatkowe wejście
 DODATKOWE_WIECEJ: dict[str, Miejsce] = {
-    "Bank": Miejsce(None, "Bank"),
+    "Bank": Miejsce(None, "Bank", "bank"),
 }
 
 _KOLEJNOSC_DZIALOW: dict[Dzial, int] = {dzial: indeks for indeks, dzial in enumerate(Dzial)}
+# Kolejność słownika to kolejność grup w menu, więc przy równej kolejności wygrywa grupa, która stoi wcześniej
 _KOLEJNOSC_GRUP: dict[str, int] = {nazwa: indeks for indeks, nazwa in enumerate(GRUPY)}
 
 
@@ -94,29 +119,27 @@ def adres_operacji(klucz: str) -> str:
     return f"/op/{modul}/{nazwa}"
 
 
+def miejsce(grupa: str) -> Miejsce:
+    try:
+        return GRUPY[grupa]
+    except KeyError:
+        raise ValueError(f"Grupa menu „{grupa}” nie ma miejsca w działach ani na stronie Więcej.") from None
+
+
+def miejsce_pozycji(pozycja: PozycjaDzialu) -> Miejsce:
+    # Pozycja na stronie Więcej z drugim wejściem (Bank) ma miejsce z `DODATKOWE_WIECEJ`, a nie z `GRUPY`
+    if pozycja.dzial is None and pozycja.grupa in DODATKOWE_WIECEJ:
+        return DODATKOWE_WIECEJ[pozycja.grupa]
+    return GRUPY[pozycja.grupa]
+
+
 def indeks_grupy(grupa: str) -> int:
     # Miejsce grupy w krotce rozstrzyga remis kolejności, bo `GRUPY` stoi w kolejności menu
     return _KOLEJNOSC_GRUP[grupa]
 
 
-def _klucz_z_adresu(adres: str) -> str | None:
-    # Odwrotność `adres_operacji`: adres spoza `/op/` nie jest operacją
-    prefiks = "/op/"
-    if not adres.startswith(prefiks):
-        return None
-    modul, kreska, nazwa = adres[len(prefiks) :].partition("/")
-    return f"{modul}.{nazwa}" if kreska and nazwa else None
-
-
-def _miejsce_grupy(grupa: str) -> Miejsce:
-    # Grupa bez miejsca to błąd programu, a nie pozycja do ukrycia
-    try:
-        return GRUPY[grupa]
-    except KeyError:
-        raise ValueError(f"Grupa menu „{grupa}” nie ma miejsca w GRUPY.") from None
-
-
 def _stan(k: Kontekst, dzien: date, dostepnosc: Callable[[Kontekst, date], Dostepnosc] | None) -> tuple[Stan, str]:
+    # Operacja bez warunku jest zawsze do policzenia
     if dostepnosc is None:
         return Stan.LICZY, ""
     try:
@@ -143,12 +166,12 @@ def _miejsca(
     stan, powod = _stan(k, dzien, dostepnosc)
     if stan is Stan.NIE_DOTYCZY:
         return []
-    miejsca = [_miejsce_grupy(menu.grupa)]
+    miejsca = [miejsce(menu.grupa)]
     if menu.grupa in DODATKOWE_WIECEJ:
         miejsca.append(DODATKOWE_WIECEJ[menu.grupa])
     return [
         PozycjaDzialu(
-            dzial=miejsce.dzial,
+            dzial=m.dzial,
             grupa=menu.grupa,
             kolejnosc=menu.kolejnosc,
             nazwa=nazwa,
@@ -156,7 +179,7 @@ def _miejsca(
             stan=stan,
             powod=powod,
         )
-        for miejsce in miejsca
+        for m in miejsca
     ]
 
 
@@ -181,38 +204,37 @@ def pozycje(k: Kontekst, dzien: date, rejestr: Rejestr, ekrany: tuple[Ekran, ...
     return tuple(sorted(wynik, key=_klucz_sortowania))
 
 
-def _wymienia(op: OperacjaRejestru, klucz: str) -> bool:
-    # Operacja, którą lista albo jej czynność otwiera, jest osiągalna z tej pozycji menu (jeden poziom)
-    if klucz in op.po_niepewnym:
-        return True
-    wynik = op.wynik
-    if isinstance(wynik, WynikLista):
-        return wynik.dodaj == klucz or any(czynnosc.operacja == klucz for czynnosc in wynik.czynnosci)
-    return False
+def _wymienione(op: Operacja) -> set[str]:
+    # Operacje, do których prowadzi pozycja menu jeden poziom niżej: dodaj, czynność wiersza i po niepewnym
+    wynik = set(op.po_niepewnym)
+    if isinstance(op.wynik, WynikLista):
+        if op.wynik.dodaj:
+            wynik.add(op.wynik.dodaj)
+        wynik.update(czynnosc.operacja for czynnosc in op.wynik.czynnosci)
+    return wynik
 
 
 def dzial_adresu(adres: str, rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> Dzial | None:
-    # Najpierw pozycja o tym adresie, bo ona mówi, gdzie stoi
+    # Najpierw pozycja o tym adresie, potem operacja bez menu, którą wymienia pozycja menu, i na końcu ekran z nią
     for op in rejestr.wszystkie():
         if op.menu is not None and adres_operacji(op.klucz) == adres:
-            return _miejsce_grupy(op.menu.grupa).dzial
+            return miejsce(op.menu.grupa).dzial
     for ekran in ekrany:
         if ekran.menu is not None and ekran.adres == adres:
-            return _miejsce_grupy(ekran.menu.grupa).dzial
-    klucz = _klucz_z_adresu(adres)
-    if klucz is None:
-        return None
-    # Operacja bez menu otwiera się z pierwszej pozycji menu, która ją wymienia
+            return miejsce(ekran.menu.grupa).dzial
+    # Operacja z ekranem jest pod tym adresem też wtedy, gdy formularz pokazuje ekran, np. `/pcc/czynnosc`
+    bez_menu = {op.klucz for op in rejestr.wszystkie() if adres_operacji(op.klucz) == adres or op.ekran == adres}
     for op in rejestr.wszystkie():
-        if op.menu is not None and _wymienia(op, klucz):
-            return _miejsce_grupy(op.menu.grupa).dzial
+        if op.menu is not None and bez_menu & _wymienione(op):
+            return miejsce(op.menu.grupa).dzial
     for ekran in ekrany:
-        if ekran.menu is not None and klucz in ekran.operacje:
-            return _miejsce_grupy(ekran.menu.grupa).dzial
+        if ekran.menu is not None and bez_menu & set(ekran.operacje):
+            return miejsce(ekran.menu.grupa).dzial
     return None
 
 
 def nieznane_grupy(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ...]:
-    grupy = [op.menu.grupa for op in rejestr.wszystkie() if op.menu is not None]
-    grupy.extend(ekran.menu.grupa for ekran in ekrany if ekran.menu is not None)
-    return tuple(dict.fromkeys(grupa for grupa in grupy if grupa not in GRUPY))
+    # Nazwa spoza GRUPY nie ma miejsca, więc menu nie może jej pokazać
+    grupy = {op.menu.grupa for op in rejestr.wszystkie() if op.menu is not None}
+    grupy |= {ekran.menu.grupa for ekran in ekrany if ekran.menu is not None}
+    return tuple(sorted(grupy - GRUPY.keys()))

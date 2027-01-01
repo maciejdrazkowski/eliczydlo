@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from eliczydlo.moduly.pcc.dane import FormaUmowy, Rodzaj, RodzajZmiany
 from eliczydlo.moduly.pcc.usluga import pola_pytane
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
-from eliczydlo.strona.widok import Formularz, Sekcja
+from eliczydlo.strona.widok import Formularz, Pole, Sekcja
 
 if TYPE_CHECKING:
     from enum import Enum
@@ -25,6 +25,27 @@ if TYPE_CHECKING:
 OPERACJA = "pcc.czynnosc_zapisz"
 # Pola, po których zmiana odwieża formularz. Stoją przed podmienianym fragmentem, więc nie giną przy zmianie.
 POLA_ODSWIEZAJACE = frozenset({"rodzaj", "forma_umowy", "rodzaj_zmiany"})
+# Bloki formularza w kolejności na ekranie. Blok bez widocznego pola znika. Pole operacji spoza mapy to błąd,
+# bo cicho zgubiłoby pole na ekranie.
+BLOKI: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Czynność", ("rodzaj", "dzien", "wartosc")),
+    (
+        "Kto pożycza",
+        (
+            "pozyczkodawca",
+            "oprocentowana",
+            "dzien_umowy",
+            "wczesniej_od_tej_osoby",
+            "akt_notarialny",
+            "osoba_z_art_4a",
+            "pieniadze_na_rachunek",
+            "deklaracja",
+            "podatek_zaplacony",
+        ),
+    ),
+    ("Umowa spółki", ("forma_umowy", "oplaty", "rodzaj_zmiany", "czesc_zwolniona", "przewidziane_w_umowie")),
+    ("Używanie rzeczy", ("czas_uzywania",)),
+)
 
 
 def _wybor[T: Enum](typ: type[T], tekst: str) -> T | None:
@@ -32,19 +53,22 @@ def _wybor[T: Enum](typ: type[T], tekst: str) -> T | None:
 
 
 def przytnij(formularz: Formularz, widoczne: frozenset[str]) -> Formularz:
-    # Zmiana rodzaju, formy umowy albo rodzaju zmiany odwieża formularz, więc od razu pokazuje pola, które z niej wynikają
-    czesci: list[Sekcja] = []
+    # Zmiana rodzaju, formy umowy albo rodzaju zmiany odwieża formularz, więc od razu pokazuje pola z niej wynikające.
+    # Pola idą do bloków w kolejności z operacji, a odwieżające dostają znacznik bez zmiany ich zestawu.
+    blok_pola = {klucz: tytul for tytul, klucze in BLOKI for klucz in klucze}
+    wedlug_bloku: dict[str, list[Pole]] = {tytul: [] for tytul, _ in BLOKI}
     for czesc in formularz.czesci:
         if not isinstance(czesc, Sekcja):
             raise ValueError("Ekran czynności PCC nie ma tabel pól, więc nie wie, jak je przyciąć.")
-        pola = tuple(
-            dataclasses.replace(pole, odswieza=True) if pole.klucz in POLA_ODSWIEZAJACE else pole
-            for pole in czesc.pola
-            if pole.klucz in widoczne
-        )
-        if pola:
-            czesci.append(dataclasses.replace(czesc, pola=pola))
-    return dataclasses.replace(formularz, czesci=tuple(czesci))
+        for pole in czesc.pola:
+            if pole.klucz not in widoczne:
+                continue
+            if pole.klucz not in blok_pola:
+                raise ValueError(f"Pole {pole.klucz} nie ma bloku na ekranie czynności PCC.")
+            wynik = dataclasses.replace(pole, odswieza=True) if pole.klucz in POLA_ODSWIEZAJACE else pole
+            wedlug_bloku[blok_pola[pole.klucz]].append(wynik)
+    czesci = tuple(Sekcja(tytul=tytul, pola=tuple(wedlug_bloku[tytul])) for tytul, _ in BLOKI if wedlug_bloku[tytul])
+    return dataclasses.replace(formularz, czesci=czesci)
 
 
 def widok(k: Kontekst, stan: StanEkranu) -> WidokEkranu:

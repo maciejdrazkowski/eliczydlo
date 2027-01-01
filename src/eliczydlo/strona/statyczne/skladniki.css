@@ -47,6 +47,10 @@
   display: grid;
   gap: var(--o3);
   align-content: start;
+  padding: var(--o4);
+  border: 1px solid var(--linia-tlo);
+  border-radius: var(--promien);
+  background: var(--karta);
 }
 
 .podsumowanie .zdanie {
@@ -59,6 +63,10 @@
   display: grid;
   gap: var(--o4);
   align-content: start;
+  padding: var(--o4);
+  border: 1px solid var(--linia-tlo);
+  border-radius: var(--promien);
+  background: var(--karta);
 }
 
 .panel-naglowek {
@@ -90,6 +98,26 @@
   font-weight: 600;
 }
 
+/* Więcej: pozycje jako wiersze z linią nad każdą, bez punktorów, jak lista w makiecie */
+.czesc > ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.czesc > ul > li {
+  min-height: var(--kontrolka);
+  padding-block: var(--o2);
+  border-top: 1px solid var(--linia);
+}
+
+/* Gołe zdanie pod nagłówkiem strony, np. stan danych i wersja */
+.zdanie {
+  margin: 0;
+  color: var(--tekst-2);
+}
+
 .kwota-glowna {
   display: grid;
   gap: var(--o2);
@@ -97,8 +125,8 @@
 
 .kwota-liczba {
   margin: 0;
-  font-size: var(--rozmiar-5);
-  line-height: var(--wysokosc-5);
+  font-size: var(--rozmiar-6);
+  line-height: var(--wysokosc-6);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -287,13 +315,51 @@
   display: grid;
   gap: var(--o1);
   justify-items: start;
-  padding-bottom: var(--o2);
+  padding: 0 var(--o3) var(--o2);
   border-bottom: 1px solid var(--linia);
+}
+
+/* Firma otwarta w programie: wiersz w kolorze akcentu, bez cienia */
+.lista-przyciskow li[aria-current="true"] {
+  background: var(--akcent-tlo);
 }
 
 .lista-przyciskow .formularz {
   max-width: none;
   gap: 0;
+}
+
+.otwarta {
+  color: var(--akcent);
+  font-weight: 600;
+}
+
+/* Szukanie firm: jak .szukanie, z odstępem do listy */
+.szukaj-firm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o2);
+  margin: 0 0 var(--o4);
+}
+
+.szukaj-firm label {
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.szukaj-firm input[type="search"] {
+  width: 100%;
+  max-width: 360px;
+  min-height: var(--kontrolka);
+  min-width: 0;
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien-pole);
+  background: var(--pole-tlo);
+  color: var(--tekst);
+  font: inherit;
 }
 
 .ukryte {
@@ -373,8 +439,8 @@
   min-height: var(--kontrolka);
   padding: 0 var(--o3);
   border: 1px solid var(--linia-pola);
-  border-radius: var(--promien);
-  background: var(--tlo);
+  border-radius: var(--promien-pole);
+  background: var(--pole-tlo);
   color: var(--tekst);
   font: inherit;
 }
@@ -391,6 +457,41 @@
 .pole.pole-blad select,
 .pole.pole-blad textarea {
   border-color: var(--blad);
+}
+
+/* Pole wymagane bez wartości z listy braków: żółte, a słowo „Brakuje” stoi w etykiecie, więc kolor nie jest jedynym znakiem.
+   Tekst zostaje ciemny w obu motywach, bo żółte tło się nie zmienia. Błąd pod polem też ciemny, bo czerwony na żółtym czytałby się źle. */
+.pole.pole-brak {
+  padding: var(--o2);
+  border-radius: var(--promien-pole);
+  background: var(--zolty);
+  color: var(--zolty-n);
+}
+
+.pole.pole-brak input[type="text"],
+.pole.pole-brak select,
+.pole.pole-brak textarea {
+  background: var(--zolty);
+  border-color: var(--zolty-n);
+  color: var(--zolty-n);
+}
+
+.pole.pole-brak .brakuje {
+  font-weight: 600;
+}
+
+.pole.pole-brak .blad {
+  color: var(--zolty-n);
+}
+
+/* Fokus i podpowiedź na żółtym polu oraz w bloku „Brakuje” biorą kolor żółtego tła, bo akcent i tekst drugi są na żółtym za słabe */
+.pole.pole-brak :focus-visible,
+.braki :focus-visible {
+  outline-color: var(--zolty-n);
+}
+
+.pole.pole-brak .podpowiedz {
+  color: var(--zolty-n);
 }
 
 .data-pole,
@@ -418,8 +519,8 @@
   min-height: var(--kontrolka);
   padding: 0 var(--o2);
   border: 1px solid var(--linia-pola);
-  border-radius: var(--promien);
-  background: var(--tlo);
+  border-radius: var(--promien-pole);
+  background: var(--pole-tlo);
   color: var(--akcent);
 }
 
@@ -495,15 +596,23 @@
   line-height: var(--wysokosc-1);
 }
 
+/* Brakujące dane żółte, a słowo „Brakuje” stoi w tytule, więc sam kolor niczego nie przekazuje */
 .braki {
   display: grid;
   gap: var(--o1);
+  padding: var(--o2) var(--o3);
+  border-radius: var(--promien-pole);
+  background: var(--zolty);
+  color: var(--zolty-n);
 }
 
 .braki-tytul {
   margin: 0;
-  color: var(--tekst-2);
   font-weight: 600;
+}
+
+.braki a {
+  color: var(--zolty-n);
 }
 
 .braki ul {
@@ -545,15 +654,18 @@
 .przycisk {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--o1);
   min-height: var(--kontrolka);
   margin: 0;
-  padding: 0 var(--o3);
+  padding: 0 var(--o4);
   border: 1px solid var(--linia-pola);
   border-radius: var(--promien);
-  background: var(--tlo);
+  background: transparent;
   color: var(--tekst);
   font: inherit;
+  font-weight: 600;
+  text-align: center;
   text-decoration: none;
   cursor: pointer;
 }
@@ -564,9 +676,13 @@
   cursor: default;
 }
 
-/* Ukryty przycisk ma zniknąć mimo `display` z `.przycisk`, inaczej pokaże się bez obsługi w przeglądarce */
-.przycisk[hidden] {
-  display: none;
+/* Główny przycisk ekranu: zielony, 48 px, na sobie. Klasa stoi na elemencie, nie na opakowaniu, żeby straż liczyła go raz. */
+.przycisk-glowny {
+  min-height: var(--kontrolka-glowna);
+  padding: 0 var(--o5);
+  border-color: var(--akcent-pelny);
+  background: var(--akcent-pelny);
+  color: var(--na-akcencie);
 }
 
 .skrot {
@@ -608,12 +724,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--o2) var(--o3);
-}
-
-.pasek-glowna .przycisk {
-  border-color: var(--akcent-pelny);
-  background: var(--akcent-pelny);
-  color: var(--na-akcencie);
 }
 
 .powod-blokady {
@@ -767,6 +877,10 @@
   display: grid;
   gap: var(--o3);
   min-width: 0;
+  border: 1px solid var(--linia-tlo);
+  border-radius: var(--promien);
+  background: var(--karta);
+  overflow: hidden;
 }
 
 .tabela {
@@ -832,8 +946,8 @@
   min-width: 0;
   padding: 0 var(--o3);
   border: 1px solid var(--linia-pola);
-  border-radius: var(--promien);
-  background: var(--tlo);
+  border-radius: var(--promien-pole);
+  background: var(--pole-tlo);
   color: var(--tekst);
   font: inherit;
 }
@@ -878,6 +992,11 @@
 .przewijanie {
   overflow-x: auto;
   min-width: 0;
+}
+
+.tabela tbody tr,
+.zestawienie tbody tr {
+  height: var(--wiersz);
 }
 
 .tabela tbody tr:hover,
@@ -944,6 +1063,7 @@
 }
 
 .grupa summary {
+  padding-inline: var(--o4);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -966,13 +1086,80 @@
   color: var(--akcent);
 }
 
-/* Kalendarz z pola daty: okno w kolorach karty, siedem kolumn od poniedziałku */
+/* Tekst pod nagłówkiem tabeli i pod listą ma ten sam margines co wiersze */
+.tabela > .filtry,
+.tabela > .szukanie,
+.tabela > .podpis,
+.tabela > .pusto,
+.tabela > .nastepne,
+.zestawienie > .podpis,
+.zestawienie > .pusto,
+.zestawienie > .nastepne {
+  padding-inline: var(--o4);
+}
+
+.tabela > .filtry {
+  padding-top: var(--o3);
+}
+
+/* Karta logowania: ta sama karta co arkusz, bez cienia. Wąska i na środku, jak karta w makiecie (680 px) */
+.karta-auth {
+  display: grid;
+  gap: var(--o3);
+  max-width: 680px;
+  margin-inline: auto;
+  padding: var(--o5);
+  border: 1px solid var(--linia-tlo);
+  border-radius: var(--promien);
+  background: var(--karta);
+}
+
+.karta-auth h2 {
+  margin: 0;
+  font-size: var(--rozmiar-4);
+  line-height: var(--wysokosc-4);
+  font-weight: 600;
+}
+
+/* Pierwsza droga stoi pod nagłówkiem karty: odstęp daje już gap karty, więc bez marginesu, linii i wypełnienia */
+.karta-auth > .droga:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Znak programu na ekranach logowania, stojący wprost w treści: 28 px jak w makiecie */
+#tresc > svg.ikona[role="img"] {
+  width: 28px;
+  height: 28px;
+}
+
+/* Potwierdzenie to osobna strona narysowana jak okno: węższa karta, bez tła strony pod spodem */
+.okno-strona {
+  display: grid;
+  gap: var(--o4);
+  max-width: 600px;
+  margin-inline: auto;
+  padding: 30px;
+  border-radius: var(--promien);
+  background: var(--karta);
+  color: var(--tekst);
+}
+
+.slowo-tonu {
+  margin: 0;
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  font-weight: 600;
+}
+
+/* Kalendarz z pola daty: okno w kolorach karty, dni na kontrolkach 44 px */
 dialog.kalendarz {
   width: min(360px, calc(100vw - 32px));
   padding: var(--o4);
   border: 0;
   border-radius: var(--promien);
-  background: var(--tlo);
+  background: var(--karta);
   color: var(--tekst);
 }
 
@@ -995,7 +1182,7 @@ dialog.kalendarz {
 .kalendarz-gora button {
   min-height: var(--kontrolka);
   border: 1px solid var(--linia-pola);
-  border-radius: var(--promien);
+  border-radius: var(--promien-pole);
   background: transparent;
   color: var(--tekst);
   font: inherit;
@@ -1018,7 +1205,7 @@ dialog.kalendarz {
 .kalendarz-dzien {
   min-height: var(--kontrolka);
   border: 1px solid transparent;
-  border-radius: var(--promien);
+  border-radius: var(--promien-pole);
   background: transparent;
   color: var(--tekst);
   font: inherit;

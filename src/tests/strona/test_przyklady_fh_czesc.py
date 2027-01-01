@@ -226,3 +226,29 @@ def test_fokus_ma_zapas_na_rame_w_css() -> None:
     css = _czytaj(STATYCZNE / "uklad.css")
     assert re.search(r":focus \{\s*scroll-margin-top: calc\(var\(--o7\) \+ var\(--o1\)\);", css) is not None
 
+
+def test_telefon_zaczyna_sie_ponizej_900_px() -> None:
+    css = _czytaj(STATYCZNE / "uklad.css")
+    assert "@media (max-width: 899px)" in css
+    assert "@media (min-width: 900px)" in css
+
+
+def test_dolny_pasek_telefonu_nie_zaslania_tresci_ani_paska_dzialan() -> None:
+    css = _czytaj(STATYCZNE / "uklad.css")
+    telefon = css[css.index("@media (max-width: 899px)") :]
+    # Menu przyklejone do dołu, treść kończy się nad nim, a pasek czynności stoi nad menu
+    assert re.search(r"\.menu \{\s*position: fixed;\s*left: 0;\s*right: 0;\s*bottom: 0;", telefon) is not None
+    assert re.search(r"body \{\s*padding-bottom: calc\(62px \+ env\(safe-area-inset-bottom\)\);", telefon) is not None
+    assert re.search(r"#pasek \{\s*bottom: calc\(62px \+ env\(safe-area-inset-bottom\)\);", telefon) is not None
+    assert re.search(r"html \{\s*scroll-padding-bottom: 118px;", telefon) is not None
+
+
+def test_wyglad_uklad_bez_koloru_na_sztywno_i_z_jednym_cieniem() -> None:
+    css = _czytaj(STATYCZNE / "uklad.css")
+    assert re.search(r"#[0-9a-fA-F]{3}\b|#[0-9a-fA-F]{6}\b", css) is None
+    assert "rgb" not in css
+    assert "gradient(" not in css
+    sceny = [m.group(1).strip() for m in re.finditer(r"box-shadow:\s*([^;]+);", css)]
+    assert sceny == ["var(--cien-papieru)"] * len(sceny)
+    assert sceny, "okno musi mieć swój cień papieru"
+

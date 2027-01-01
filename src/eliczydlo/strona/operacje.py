@@ -49,7 +49,7 @@ from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.strona import dodatki_potwierdzenia
 from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
 from eliczydlo.strona.firmy import dostep, firmy
-from eliczydlo.strona.menu import adres_operacji
+from eliczydlo.strona.menu import PROGRAM_TYLKO_LOKALNIE, adres_operacji
 from eliczydlo.strona.odmowy import status_formularza
 from eliczydlo.strona.pliki import nazwa_archiwum, odpowiedz_wyniku, wczytaj_plik
 from eliczydlo.strona.przeklad import formularz_z_odmowa, komunikat_z_odmowy
@@ -659,18 +659,16 @@ def komunikat_wykonania(k: Kontekst, rejestr: Rejestr, id_polecenia: str) -> Kom
     raise KeyError(id_polecenia)
 
 
-# Operacje zakresu PROGRAM, które strona prowadzi: założenie firmy i skróty mają miejsce na stronie, a aktualizacja
+# Operacje zakresu PROGRAM, które strona prowadzi: założenie firmy, skróty i motyw mają miejsce na stronie, a aktualizacja
 # bazy działa na otwartej firmie, bo jej config jest tym samym, którego używa wiersz poleceń z `--config`.
-_PROGRAM_NA_STRONIE = frozenset({"rdzen.baza_aktualizuj", "rdzen.firma_zaloz", "rdzen.skroty_ustaw"})
-# Zakładanie firmy i skróty dotyczą komputera, na którym działa program, więc serwer ich nie prowadzi
-_PROGRAM_TYLKO_LOKALNIE = frozenset({"rdzen.firma_zaloz", "rdzen.skroty_ustaw"})
+_PROGRAM_NA_STRONIE = frozenset({"rdzen.baza_aktualizuj", "rdzen.firma_zaloz", "rdzen.skroty_ustaw", "rdzen.motyw_ustaw"})
 
 
 def _sprawdz_trybu(tryb: Tryb, op: OperacjaRejestru) -> None:
-    if tryb is Tryb.SERWER and op.klucz in _PROGRAM_TYLKO_LOKALNIE:
+    if tryb is Tryb.SERWER and op.klucz in PROGRAM_TYLKO_LOKALNIE:
         raise Odmowa(
             kod="strona.operacja_programu",
-            komunikat="Na serwerze nie zakłada się firmy i nie ustawia skrótów.",
+            komunikat="Na serwerze nie zakłada się firmy, nie ustawia skrótów ani motywu.",
             co_dalej="Wykonaj tę operację w programie na komputerze, na którym pracujesz.",
         )
 
