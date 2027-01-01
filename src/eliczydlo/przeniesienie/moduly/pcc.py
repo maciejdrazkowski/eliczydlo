@@ -16,6 +16,7 @@ from datetime import date
 
 from eliczydlo.moduly.pcc.usluga import ZDANIE_PRZENIESIONEJ
 from eliczydlo.przeniesienie import wartosci as odczyt
+from eliczydlo.przeniesienie.budowa import CO_DALEJ_OBCY_PODMIOT
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
@@ -137,7 +138,7 @@ def _wiersz(
             "przeniesienie.obcy_podmiot",
             zrodla,
             "Czynność należy do innego podmiotu niż ten przenoszony.",
-            "Usuń wpis obcego podmiotu ze starej bazy przed przeniesieniem.",
+            CO_DALEJ_OBCY_PODMIOT,
         )
         return None
     rodzaj = dane.get("rodzaj")

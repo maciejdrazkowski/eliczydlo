@@ -17,6 +17,7 @@ from pathlib import Path
 
 from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie import wartosci as odczyt
+from eliczydlo.przeniesienie.budowa import CO_DALEJ_OBCY_PODMIOT
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
@@ -129,7 +130,7 @@ def _wpis(w: Mapping[str, int | float | str | bytes | None], podmiot: str | None
             "przeniesienie.obcy_podmiot",
             zrodla,
             "Wpis dziennika należy do innego podmiotu niż ten przenoszony.",
-            "Usuń wpis obcego podmiotu ze starej bazy przed przeniesieniem.",
+            CO_DALEJ_OBCY_PODMIOT,
         )
         return None
 

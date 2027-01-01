@@ -20,6 +20,7 @@ from typing import TypeVar
 
 from eliczydlo.moduly.rdzen.dane_zapisy import RODZAJE_WPLAT
 from eliczydlo.przeniesienie import wartosci as odczyt
+from eliczydlo.przeniesienie.budowa import CO_DALEJ_OBCY_PODMIOT
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, id_sprawy
 from eliczydlo.przeniesienie.chwila import na_utc
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
@@ -1538,7 +1539,7 @@ def _wplaty(z: Zrodlo, c: Cel) -> None:
                     "przeniesienie.obcy_podmiot",
                     zrodla,
                     "Wpłata należy do innego podmiotu niż ten przenoszony.",
-                    "Usuń wpłatę obcego podmiotu ze starej bazy przed przeniesieniem.",
+                    CO_DALEJ_OBCY_PODMIOT,
                 )
                 continue
             stary = _napis(w["rodzaj"])

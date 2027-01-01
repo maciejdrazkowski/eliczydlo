@@ -42,7 +42,7 @@ from eliczydlo.silnik.podstawa import Przepisy
 from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.silnik.zegar import Zegar
-from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, sciezka_starej, stan_firmy
+from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, sciezka_starej, sciezka_znacznika, stan_firmy
 
 WZORZEC = """tabela|kolumna|typ
 kontrahent|id|INTEGER
@@ -722,6 +722,46 @@ def test_przerwanie_w_kazdym_kroku_i_powtorzenie_z_tym_samym_id(
     assert _pliki_ksiag(swiat) == ["eliczydlo.ksiegi.sqlite", "eliczydlo.ksiegi.znacznik.json"]
     assert not (swiat / "eliczydlo.ksiegi.robocza").exists()
     assert _skroty_plikow(stara) == przed
+
+
+@pytest.mark.parametrize(
+    ("zepsuj", "ostrzezenie"),
+    [
+        ("znacznik", "Znacznik przełączenia nie jest uzupełniony."),
+        ("kopia", "Nowe księgi nie mają kopii od przełączenia."),
+    ],
+)
+def test_powtorka_wykonaj_po_zepsuciu_przelaczenia_daje_ostrzezenie_w_wyniku(
+    swiat: Path, zepsuj: str, ostrzezenie: str
+) -> None:
+    # Powtórka to zwykłe `wykonaj` z tym samym id. Ostrzeżenia muszą wrócić w jej wyniku, bo tak widzi je użytkownik.
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    _wykonaj(swiat, skrot)
+    stara = swiat / "eliczydlo.db"
+
+    # Bez zepsucia powtórka nie ostrzega, więc ostrzeżenie bierze się z zepsucia, a nie z samej powtórki.
+    bez_zepsucia = przelaczenie.wykonaj(_kontekst(swiat), PolecenieWykonaj(skrot_raportu=skrot))
+    assert bez_zepsucia.powtorzone is True
+    assert bez_zepsucia.ostrzezenia == ()
+
+    polaczenie: sqlite3.Connection | None = None
+    if zepsuj == "znacznik":
+        sciezka_znacznika(stara).unlink()
+        # Zajęta stara baza nie pozwala dopisać znacznika, więc powtórka nie może go naprawić po cichu.
+        polaczenie = zablokuj(stara)
+    else:
+        for plik in (swiat / "kopie-ksiag").glob("ksiegi-kopia-*.sqlite"):
+            plik.unlink()
+    try:
+        wynik = przelaczenie.wykonaj(_kontekst(swiat), PolecenieWykonaj(skrot_raportu=skrot))
+    finally:
+        if polaczenie is not None:
+            polaczenie.close()
+
+    assert wynik.stan_firmy is StanFirmy.NOWA
+    assert wynik.powtorzone is True
+    assert len(wynik.ostrzezenia) == 1
+    assert wynik.ostrzezenia[0].startswith(ostrzezenie)
 
 
 def test_wpis_tylko_w_wal_po_przelaczeniu_wywoluje_alarm_z_nazwa_tabeli(swiat: Path) -> None:

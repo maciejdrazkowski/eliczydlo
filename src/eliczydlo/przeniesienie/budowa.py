@@ -92,7 +92,11 @@ def zbuduj(
             raise Odmowa(
                 kod="firma.brak",
                 komunikat="Stara baza nie ma wiersza podmiot, czyli nie wiadomo, której firmy jest. Nic nie zostało usunięte ani przeniesione.",
-                co_dalej="Sprawdź, czy wskazano właściwą starą bazę tej firmy. Jeśli tak, odtwórz stary plik z kopii i ponów przeniesienie.",
+                co_dalej=(
+                    "Sprawdź, czy wskazano właściwą starą bazę tej firmy. Jeśli tak, najpierw zachowaj kopię obecnego pliku, "
+                    "bo odtworzenie z kopii cofnie wpisy dopisane po jej wykonaniu. Potem odtwórz stary plik z kopii "
+                    "i ponów przeniesienie."
+                ),
             )
         nazwy = tuple(sorted({k.tabela for k in schemat(z.polaczenie).kolumny}))
         plan = _plan(z, nazwy, moduly, opisy, czesciowo=czesciowo)
@@ -390,6 +394,13 @@ def _ladowanie(
 
 
 _KOD_OBCY_PODMIOT = "przeniesienie.obcy_podmiot"
+# Jedna rada dla każdej odmowy obcego podmiotu. Zapis może być własny z błędnym oznaczeniem firmy,
+# więc rada nie każe go usuwać. Moduły importują ją stąd, a budowa nie importuje modułów, więc nie ma cyklu.
+CO_DALEJ_OBCY_PODMIOT = (
+    "Najpierw zrób kopię starej bazy. Sprawdź, czy wskazany zapis jest Twój, czy cudzy. "
+    "Jeśli jest Twój, popraw w nim oznaczenie firmy. Jeśli jest cudzy, przenieś go do bazy tamtej firmy. "
+    "Potem ponów przeniesienie."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -508,7 +519,7 @@ def _bez_powtorek(
                     kod=_KOD_OBCY_PODMIOT,
                     zrodla=reszta,
                     opis=f"Tabela {tabela} ma zapisy innego podmiotu niż przenoszony, liczba wierszy: {len(reszta)}.",
-                    co_dalej="Usuń wiersze obcego podmiotu ze starej bazy przed przeniesieniem.",
+                    co_dalej=CO_DALEJ_OBCY_PODMIOT,
                 )
             )
     odmowane = {(z.stara_tabela, z.stare_id) for o in odmowy for z in o.zrodla}

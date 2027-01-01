@@ -27,6 +27,11 @@ def test_zly_ksztalt_odpada(nip: str) -> None:
     assert not suma_kontrolna_ok(nip)
 
 
+def test_samo_zero_odpada_mimo_zgodnej_sumy() -> None:
+    # Suma zer daje resztę 0 i cyfrę kontrolną 0, więc bez tej reguły numer przeszedłby sumę kontrolną
+    assert not suma_kontrolna_ok("0000000000")
+
+
 def test_cyfry_spoza_ascii_odpadaja_mimo_isdigit() -> None:
     # Arabsko-indyjskie cyfry przechodzą `isdigit`, więc sprawdzam je osobno przez `isascii`
     assert not suma_kontrolna_ok("١١٢٢٠٠٤٠٠٥")

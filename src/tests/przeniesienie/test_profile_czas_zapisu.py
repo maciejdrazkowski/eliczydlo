@@ -1,4 +1,6 @@
-"""Profil JDG i profil VAT spółki z domyślnym czasem zapisu ze starej bazy przechodzą bez odmowy, a dowód porównuje ten czas.
+"""Domyślny czas zapisu profili ze starej bazy przechodzi bez odmowy, a dowód porównuje ten czas.
+
+Zły czas zapisu w każdej z czterech tabel, które go czytają, daje odmowę wskazującą wiersz.
 
 Stara baza powstaje w katalogu tymczasowym z danymi fikcyjnymi. Stare migracje 0026 i 0093 zapisują czas w UTC z sufiksem `Z`.
 """
@@ -6,11 +8,14 @@ Stara baza powstaje w katalogu tymczasowym z danymi fikcyjnymi. Stare migracje 0
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from eliczydlo.przeniesienie import budowa
-from eliczydlo.przeniesienie.cel import Cel
+from eliczydlo.przeniesienie.cel import Cel, OdmowaPrzeniesienia, Pochodzenie
 from eliczydlo.przeniesienie.dowod import dowod
 from eliczydlo.przeniesienie.moduly import rdzen
 from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
@@ -35,10 +40,17 @@ CREATE TABLE profil_vat_spolki (
   czestotliwosc_jpk TEXT, metoda_kasowa INTEGER, utworzono TEXT, entity_id TEXT);
 CREATE TABLE zmiana_ustawienia (id INTEGER PRIMARY KEY, klucz TEXT, z_wartosci TEXT, na_wartosc TEXT,
   obowiazuje_od TEXT, zastosowano_ts TEXT, dziennik_wpis_id INTEGER, entity_id TEXT);
+CREATE TABLE maly_podatnik_kurs (id INTEGER PRIMARY KEY, rok INTEGER, dzien_kursu TEXT, kurs TEXT, tabela TEXT,
+  data_publikacji TEXT, wpisano_ts TEXT, entity_id TEXT);
+CREATE TABLE kurs_ebc_waluty (rok TEXT, dzien_kursu TEXT, waluta TEXT, kurs TEXT, zrodlo TEXT, entity_id TEXT);
+CREATE TABLE kurs_euro_sme (rok INTEGER, dzien_kursu TEXT, kurs TEXT, zrodlo TEXT, entity_id TEXT);
+CREATE TABLE oss_kurs_ebc (dzien TEXT, kurs_pln TEXT, zrodlo TEXT, entity_id TEXT);
 INSERT INTO profil_podatkowy VALUES (1, '2026-01-01', '2026-06-30', 'liniowy', 'czynny', 'miesieczna',
   '1471', 'Urzad', 'Ulica 1', NULL, '{czas_jdg}', 'ENT-FIK-1', 'miesieczna', 'miesieczne', NULL, NULL, 0, NULL);
 INSERT INTO profil_vat_spolki VALUES (1, '2026-07-01', NULL, 'czynny', 'ustawa', 'kwartalna', 1,
   '{czas_spolki}', 'ENT-FIK-1');
+INSERT INTO maly_podatnik_kurs VALUES (1, 2026, '2026-01-02', '4.2600', 'NBP', '2026-01-02', '{czas_jdg}', 'ENT-FIK-1');
+INSERT INTO zmiana_ustawienia VALUES (1, 'firma.nazwa', 'stara', 'nowa', '2026-01-01', '{czas_jdg}', NULL, 'ENT-FIK-1');
 """.format(czas_jdg=CZAS_JDG, czas_spolki=CZAS_SPOLKI)
 
 
@@ -60,6 +72,71 @@ def _przenies(tmp_path: Path) -> tuple[Path, Path]:
     nowa.close()
     z.zamknij()
     return kopia, nowa_plik
+
+
+Wywolanie = Callable[[Zrodlo, Cel], None]
+
+
+def _profil_bez_wpisu(z: Zrodlo, c: Cel) -> None:
+    rdzen._profile(z, c, None)
+
+
+def _odmowy_czasu(
+    tmp_path: Path, tabela: str, kolumna: str, czas: str, wywolanie: Wywolanie
+) -> tuple[OdmowaPrzeniesienia, ...]:
+    # Jedna wartość czasu w wierszu próbnej bazy, a reszta bez zmian, żeby odmowę dawał tylko ten czas.
+    kopia = tmp_path / "stara.sqlite"
+    stara = sqlite3.connect(kopia)
+    stara.executescript(STARE_TABELE)
+    stara.execute(f"UPDATE {tabela} SET {kolumna} = ?", (czas,))
+    stara.commit()
+    stara.close()
+
+    nowa = otworz(tmp_path / "nowa.sqlite")
+    migruj(nowa, teraz=ZEGAR.teraz())
+    z = Zrodlo(polaczenie=sqlite3.connect(kopia), konfiguracja={})
+    c = Cel(nowa, (), ZEGAR)
+    wywolanie(z, c)
+    nowa.close()
+    z.zamknij()
+    return c.odmowy
+
+
+@pytest.mark.parametrize(
+    ("tabela", "kolumna", "wywolanie"),
+    [
+        pytest.param("maly_podatnik_kurs", "wpisano_ts", rdzen._kursy, id="maly_podatnik_kurs"),
+        pytest.param("profil_podatkowy", "utworzono_ts", _profil_bez_wpisu, id="profil_podatkowy"),
+        pytest.param("profil_vat_spolki", "utworzono", _profil_bez_wpisu, id="profil_vat_spolki"),
+        pytest.param("zmiana_ustawienia", "zastosowano_ts", rdzen._zmiany_ustawien, id="zmiana_ustawienia"),
+    ],
+)
+def test_dobry_czas_zapisu_nie_daje_odmowy_w_zadnej_z_czterech_tabel(
+    tmp_path: Path, tabela: str, kolumna: str, wywolanie: Wywolanie
+) -> None:
+    # Kontrola dla testu odmowy: ten sam przebieg z poprawnym czasem nie zgłasza nic.
+    assert _odmowy_czasu(tmp_path, tabela, kolumna, CZAS_JDG, wywolanie) == ()
+
+
+@pytest.mark.parametrize("czas", ["2026-01-01 10:00:00", "2026-01-01T09:00:00Z"])
+@pytest.mark.parametrize(
+    ("tabela", "kolumna", "wywolanie"),
+    [
+        pytest.param("maly_podatnik_kurs", "wpisano_ts", rdzen._kursy, id="maly_podatnik_kurs"),
+        pytest.param("profil_podatkowy", "utworzono_ts", _profil_bez_wpisu, id="profil_podatkowy"),
+        pytest.param("profil_vat_spolki", "utworzono", _profil_bez_wpisu, id="profil_vat_spolki"),
+        pytest.param("zmiana_ustawienia", "zastosowano_ts", rdzen._zmiany_ustawien, id="zmiana_ustawienia"),
+    ],
+)
+def test_zly_czas_zapisu_odmawia_wskazujac_wiersz_w_kazdej_z_czterech_tabel(
+    tmp_path: Path, tabela: str, kolumna: str, wywolanie: Wywolanie, czas: str
+) -> None:
+    # Odmowa ma kod zapisu, numer wiersza i treść o UTC z milisekundami. Brak odmowy zapisałby czas po cichu.
+    (odmowa,) = _odmowy_czasu(tmp_path, tabela, kolumna, czas, wywolanie)
+
+    assert odmowa.kod == "przeniesienie.zapis_odrzucony"
+    assert odmowa.zrodla == (Pochodzenie(tabela, "1"),)
+    assert odmowa.opis == f"Czas zapisu {czas!r} nie jest w UTC z milisekundami."
 
 
 def _opis_profili() -> tuple[OpisModulu, ...]:

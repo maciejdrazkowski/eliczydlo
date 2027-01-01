@@ -14,7 +14,7 @@ import pytest
 from eliczydlo.przeniesienie import budowa, zrodlo
 from eliczydlo.przeniesienie.cel import Cel, OdmowaPrzeniesienia, Pochodzenie, WyborSprawy
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania
-from eliczydlo.przeniesienie.moduly import rdzen
+from eliczydlo.przeniesienie.moduly import pcc, rdzen, rdzen_dziennik
 from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza import migruj, otworz
@@ -323,3 +323,93 @@ def test_zbuduj_z_nieczytelnym_entity_id_odmawia_wiersza_i_nie_zatrzymuje_reszty
         ("przeniesienie.zapis_odrzucony", ["3"]),
     ]
     assert raport.zgodny is False
+
+
+def _sprawdz_rade_obcego(co_dalej: str) -> None:
+    # Zapis może być własny z błędnym oznaczeniem, więc rada zaczyna się od kopii i nie zachęca do usuwania.
+    assert co_dalej.startswith("Najpierw zrób kopię starej bazy.")
+    assert "usuń" not in co_dalej.lower()
+    assert co_dalej.endswith("Potem ponów przeniesienie.")
+
+
+def test_obcy_podmiot_w_tabeli_bez_kontroli_radzi_najpierw_kopie() -> None:
+    obce = {"umowa": (Pochodzenie("umowa", "3"),)}
+
+    [odmowa] = budowa._bez_powtorek((), obce)
+
+    assert odmowa.kod == "przeniesienie.obcy_podmiot"
+    _sprawdz_rade_obcego(odmowa.co_dalej)
+
+
+def test_obcy_podmiot_w_pcc_radzi_najpierw_kopie() -> None:
+    c = Cel(sqlite3.connect(":memory:"), (), ZEGAR)
+
+    wynik = pcc._wiersz(c, (Pochodzenie("czynnosc_cywilnoprawna", "5"),), "ENT-1", "ENT-OBCY", {}, None)
+
+    assert wynik is None
+    [odmowa] = c.odmowy
+    assert odmowa.kod == "przeniesienie.obcy_podmiot"
+    _sprawdz_rade_obcego(odmowa.co_dalej)
+
+
+def test_obcy_podmiot_we_wplacie_radzi_najpierw_kopie() -> None:
+    stara = sqlite3.connect(":memory:")
+    stara.executescript(
+        """
+        CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT);
+        CREATE TABLE wplata (id INTEGER PRIMARY KEY, entity_id TEXT);
+        """
+    )
+    stara.execute("INSERT INTO podmiot VALUES (1, 'ENT-1')")
+    stara.execute("INSERT INTO wplata VALUES (7, 'ENT-OBCY')")
+    c = Cel(stara, (), ZEGAR)
+
+    rdzen._wplaty(Zrodlo(polaczenie=stara, konfiguracja={}), c)
+
+    [odmowa] = c.odmowy
+    assert odmowa.kod == "przeniesienie.obcy_podmiot"
+    assert odmowa.zrodla == (Pochodzenie("wplata", "7"),)
+    _sprawdz_rade_obcego(odmowa.co_dalej)
+
+
+def test_obcy_podmiot_w_dzienniku_radzi_najpierw_kopie() -> None:
+    c = Cel(sqlite3.connect(":memory:"), (), ZEGAR)
+    wpis: dict[str, int | str | None] = {
+        "id": 4,
+        "encja": "wplata",
+        "operacja": "wplata.zapisz",
+        "ts": "2027-01-02T08:00:00.000Z",
+        "dane_przed": None,
+        "dane_po": None,
+        "entity_id": "ENT-OBCY",
+    }
+
+    assert rdzen_dziennik._wpis(wpis, "ENT-1", c) is None
+
+    [odmowa] = c.odmowy
+    assert odmowa.kod == "przeniesienie.obcy_podmiot"
+    assert odmowa.zrodla == (Pochodzenie("dziennik_zdarzen", "4"),)
+    _sprawdz_rade_obcego(odmowa.co_dalej)
+
+
+def test_firma_brak_radzi_zachowac_kopie_obecnego_pliku(swiat_zbuduj: Path) -> None:
+    stara = sqlite3.connect(swiat_zbuduj / "stara.sqlite")
+    stara.execute("DELETE FROM podmiot")
+    stara.commit()
+    stara.close()
+
+    with pytest.raises(Odmowa) as blad:
+        budowa.zbuduj(
+            swiat_zbuduj / "stara.sqlite",
+            swiat_zbuduj / "config.toml",
+            swiat_zbuduj / "nowa.sqlite",
+            ("rdzen",),
+            (),
+            ZEGAR,
+            czesciowo=True,
+        )
+
+    # Odtworzenie starego pliku cofa wpisy po kopii, więc rada każe najpierw zachować obecny plik.
+    assert blad.value.kod == "firma.brak"
+    co_dalej = blad.value.co_dalej
+    assert co_dalej.index("kopię obecnego pliku") < co_dalej.index("odtwórz stary plik z kopii")
