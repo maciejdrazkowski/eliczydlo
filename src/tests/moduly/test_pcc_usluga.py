@@ -751,6 +751,41 @@ def test_zdanie_pozyczki_zaciagnietej_od_innej_osoby_nie_mowi_o_drugim_odczytani
     assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 50,00 zł. Termin zapłaty: 24.11.2026."
 
 
+# Kwota wolna daje 0 zł, więc drugie odczytanie, które też jest w obliczeniu, nie wchodzi do zdania.
+def test_zdanie_pozyczki_zaciagnietej_od_podatnika_vat_w_kwocie_wolnej_nie_mowi_o_drugim_odczytaniu(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_ZACIAGNIETA,
+            date(2026, 11, 10),
+            Decimal("1000.00"),
+            pozyczkodawca=Pozyczkodawca.PODATNIK_VAT,
+            oprocentowana=False,
+            akt_notarialny=False,
+        ),
+    )
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 0,00 zł."
+
+
+# Zapłacony podatek daje 0 zł, a drugie odczytanie nie może tego przeczyć.
+def test_zdanie_pozyczki_ujawnionej_od_podatnika_vat_z_zaplaconym_podatkiem_nie_mowi_o_drugim_odczytaniu(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_UJAWNIONA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.PODATNIK_VAT,
+            oprocentowana=False,
+            dzien_umowy=date(2026, 10, 1),
+            podatek_zaplacony=True,
+        ),
+    )
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 0,00 zł."
+
+
 # Spółka z o.o. nie płaci podatku od pożyczki, a biorący płaci kwotę z obliczenia, więc zdanie ją podaje.
 def test_zdanie_pozyczki_udzielonej_przez_spolke_zoo_podaje_podatek_bioracego(k: Kontekst) -> None:
     kk = _spolka_z_przepisami(k, SPOLKA_ZOO)

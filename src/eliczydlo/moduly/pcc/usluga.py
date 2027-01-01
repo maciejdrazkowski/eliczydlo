@@ -674,8 +674,9 @@ def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc, dzis: date) -> str:
     elif czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
         zdanie = f"{zdanie} Podatek pobiera notariusz."
     # Drugie odczytanie zmienia kwotę, więc zdanie podaje jego opis z obliczenia, a nie tekst na nowo.
+    # Przy 0 zł kwota nie zależy od tego odczytania (kwota wolna albo podatek już zapłacony), a jego opis by jej przeczył.
     drugie_odczytanie = _opis_ustalenia(obliczenie, _KLUCZ_DRUGIEGO_ODCZYTANIA)
-    if drugie_odczytanie is not None:
+    if drugie_odczytanie is not None and czynnosc.podatek > 0:
         zdanie = f"{zdanie} {drugie_odczytanie}"
     return zdanie
 
