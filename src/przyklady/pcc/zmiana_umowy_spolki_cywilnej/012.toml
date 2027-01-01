@@ -1,0 +1,58 @@
+opis = "Oddanie spółce przez wspólnika rzeczy wartej 50 000 zł do nieodpłatnego używania na czas określony, bez podanej formy umowy: nie wiadomo, czy podatek pobiera notariusz, więc program odmawia."
+na_dzien = 2027-03-03
+brak = ["forma_umowy", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "50000.00"
+oplaty = "0.00"
+rodzaj_zmiany = "UZYWANIE_NIEODPLATNE"
+czas_uzywania = "OKRESLONY"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "oddanie przez wspólnika spółce rzeczy lub praw majątkowych do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:41"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:313"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.brak_formy_umowy"
+pole = "forma_umowy"
+z = ["dane.forma_umowy"]
+podstawy = [2]
+
+[autor]
+sesja = "978-980-PlatnikPcc"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "1017-RachunekB11b"
+dzien = 2027-01-01
+skrot = "f8c876a904bce078046347476d218e1024f4548f63453f13ab908ab4e808ea51"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/2000/959 art. 10 ust. 1"]
+rachunek = "Oddanie rzeczy spółce do nieodpłatnego używania na czas określony to zmiana umowy spółki (art. 1 ust. 3 pkt 1 PCC). Podstawą jest roczna wartość używania, 4 % z 50000 zł = 2000 zł (art. 6 ust. 1 pkt 8 lit. e); przy czasie OKRESLONY jedna wartość roczna (wydruk). Stawka 0,5 % z art. 7 ust. 1 pkt 9 daje 10 zł. Oplaty są 0, więc odliczenia z art. 6 ust. 9 pkt 1 nie ma. Zmiana nie jest podwyższeniem kapitału, więc pole rodzaj_zmiany nie wymaga odmowy. Forma zmiany nie jest podana, a od niej zależy płatnik: przy akcie płaci notariusz (art. 10 ust. 2), przy formie pisemnej wspólnicy solidarnie. Przepis nie daje wyniku bez formy, więc odmowa pcc.brak_formy_umowy, pole forma_umowy. Obliczona wartość 10 zł nie jest wynikiem; termin też nie jest podany, bo zależy od płatnika."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_formy_umowy"
+pole = "forma_umowy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 1 pkt 8 lit. e; DU/2000/959 art. 7 ust. 1 pkt 9."

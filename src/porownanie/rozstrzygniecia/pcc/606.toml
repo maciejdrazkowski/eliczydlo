@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/012"
+opis = "Nieodpłatne używanie rzeczy wspólnika bez podanej formy umowy: stary program nie prowadzi zmiany umowy spółki, a nowy odmawia pcc.brak_formy_umowy, bo od formy zależy płatnik i termin. Przepis: DU/2000/959 art. 10 ust. 2: „Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/012"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_formy_umowy" }

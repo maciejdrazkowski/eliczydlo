@@ -1,6 +1,6 @@
-opis = "Oddanie spółce przez wspólnika rzeczy wartej 50 000 zł do nieodpłatnego używania na czas określony, bez opłat: 4 % to 2000 zł, podatek 10 zł płacą wspólnicy solidarnie do 17.03.2027."
+opis = "Oddanie spółce przez wspólnika rzeczy wartej 50 000 zł do nieodpłatnego używania na czas określony, pisemnie, bez opłat: 4 % to 2000 zł, podatek 10 zł płacą wspólnicy solidarnie do 17.03.2027."
 na_dzien = 2027-03-03
-brak = ["forma_umowy", "czesc_zwolniona"]
+brak = ["czesc_zwolniona"]
 
 [cechy]
 forma = "SPOLKA_CYWILNA"
@@ -11,6 +11,7 @@ vat = "CZYNNY"
 [dane]
 rodzaj = "ZMIANA_UMOWY_SPOLKI"
 wartosc = "50000.00"
+forma_umowy = "PISEMNA"
 oplaty = "0.00"
 rodzaj_zmiany = "UZYWANIE_NIEODPLATNE"
 czas_uzywania = "OKRESLONY"
@@ -88,6 +89,12 @@ jednostka = "art. 63 § 1"
 cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
 tekst = "DU-1997-926.tj-2026-622.txt:1478"
 
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:313"
+
 [[pominiete]]
 pole = "rodzaj"
 powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
@@ -99,6 +106,13 @@ dzialanie = "przyjmij"
 z = ["dane.rodzaj_zmiany"]
 wynik = "UZYWANIE_NIEODPLATNE"
 podstawy = [2]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "PISEMNA"
+podstawy = [10]
 
 [[rachunek]]
 krok = "czas"
@@ -173,7 +187,7 @@ podstawy = [7]
 [[rachunek]]
 krok = "platnik"
 dzialanie = "ustal"
-z = ["krok.rodzaj_zmiany"]
+z = ["krok.forma"]
 wynik = "wspólnicy solidarnie"
 podstawy = [8]
 
@@ -191,11 +205,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "662-RachunekF"
+sesja = "1016-RachunekB11a"
 dzien = 2027-01-01
-skrot = "5146447b1007472cf13abedb2d95e3fea86583a0efd935a9786506ffb23aee0f"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
-rachunek = "Nieodpłatne używanie, czas określony: roczna wartość 4% × 50 000 zł = 2000 zł (art. 6 ust. 1 pkt 8 lit. e); 0,5% × 2000 zł = 10 zł (art. 7 ust. 1 pkt 9). Oplaty 0 zł, więc aktu notarialnego nie ma; płatnik: wspólnicy solidarnie (art. 5 ust. 2). Termin: 2027-03-17 (art. 10 ust. 1, art. 12 § 1)."
+skrot = "b48f4f534ef173b6b403519a866d0ae735a57a7076f0ac26810afc1ec97f65e7"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 1a pkt 1", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 9 pkt 11", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 63 § 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "Oddanie rzeczy do nieodpłatnego używania, wartość rynkowa 50000 zł, czas określony (art. 1 ust. 3 pkt 1; art. 6 ust. 1 pkt 8 lit. e). Podstawa to roczna wartość używania: 4% × 50000 zł = 2000 zł, bez zaokrągleń. Stawka 0,5% (art. 7 ust. 1 pkt 9): 2000 × 0,5% = 10 zł. Opłata 0 zł, forma pisemna, nic nie odlicza się (art. 6 ust. 9 pkt 1). Płacą wspólnicy solidarnie (art. 4 pkt 9, art. 5 ust. 2). Termin: 14 dni od 2027-03-03 (art. 3 ust. 1 pkt 1, art. 10 ust. 1, art. 12 § 1); ostatni dzień 2027-03-17 (środa, art. 12 § 5), więc termin 2027-03-17."
 
 [sprawdzenie.wynik]
 "podstawa" = "2000"
@@ -208,4 +222,4 @@ rachunek = "Nieodpłatne używanie, czas określony: roczna wartość 4% × 50 0
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 5 ust. 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. k; DU/2000/959 art. 1a pkt 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 5 ust. 2; DU/2000/959 art. 9 pkt 11."

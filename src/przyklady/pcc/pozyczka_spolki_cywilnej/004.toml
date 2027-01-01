@@ -169,11 +169,11 @@ sesja = "468-P5-PccPrzyklady"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "602-RachunekB9x3"
+sesja = "1017-RachunekB11b"
 dzien = 2027-01-01
-skrot = "0675c27e61101cbcf70b4fb4375939549446ea68d24d1af52262ecfbf4ca8edd"
-podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
-rachunek = "Pożyczka od innej osoby (nie wspólnika, nie z I grupy) 10000 zł; art. 9 pkt 10 lit. d zwalnia tylko do 1000 zł, więc nie działa; zwolnienie: false. Akt nie notarialny, więc płatnicy to wspólnicy solidarnie. Podstawa 10000 zł, podatek 0,5% x 10000 = 50 zł. Termin 2026-11-24."
+skrot = "0c1fbe7a32518f7c902f7c39d65c166868bf49a7d19095a37d93cd597b4b129c"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
+rachunek = "Pożyczka od osoby spoza I grupy i spoza wspólników (przyjęte z wydruku: INNY) to umowa pożyczki z art. 1 ust. 1 pkt 1 lit. b; podstawa 10000 zł (art. 6 ust. 1 pkt 7), stawka 0,5 % (art. 7 ust. 1 pkt 4). Podatek: 10000 × 0,5 % = 50 zł. Zwolnienie z art. 9 pkt 10 lit. d (do 1000 zł) nie zachodzi, lit. c dotyczy osób z I grupy, a lit. b nie dotyczy pożyczkodawcy spoza art. 4a ustawy o SiD; brak zwolnienia. Płatnicy wg wydruku: wspólnicy solidarnie (art. 4 pkt 7 i art. 5 ust. 2), bo akt nie był notarialny. Termin: art. 10 ust. 1, 14 dni od 2026-11-10 → 2026-11-24 (art. 12 § 1 i 5 OP)."
 
 [sprawdzenie.wynik]
 "podstawa" = "10000"
@@ -186,4 +186,4 @@ rachunek = "Pożyczka od innej osoby (nie wspólnika, nie z I grupy) 10000 zł; 
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 10 ust. 2. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 7; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 5 ust. 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 10 ust. 2. Tylko drugi rachunek podaje: DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 4 pkt 7; DU/2000/959 art. 5 ust. 2."

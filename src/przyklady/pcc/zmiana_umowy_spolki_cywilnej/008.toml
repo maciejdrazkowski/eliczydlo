@@ -137,11 +137,11 @@ sesja = "571-PccPrzyklady"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "662-RachunekF"
+sesja = "1016-RachunekB11a"
 dzien = 2027-01-01
-skrot = "95c01ce5c82d7a19123c134546c0e9e4e3227e6cf33e884c33734d3358da4320"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 10 ust. 3a pkt 2", "DU/1997/926 art. 63 § 1"]
-rachunek = "Wkład 10 000 zł przy akcie notarialnym; odliczenie wynagrodzenia notariusza z VAT 500 zł (art. 6 ust. 9 pkt 1): podstawa 10 000 − 500 = 9500 zł. 0,5% × 9500 = 47,50 zł → 48 zł (art. 7 ust. 1 pkt 9, art. 63 § 1). Płatnik: notariusz (art. 10 ust. 2); termin 14 dni z art. 10 ust. 1 nie dotyczy pobierania przez płatnika; wpłata do 7. dnia miesiąca po pobraniu w marcu 2027 = 2027-04-07 (środa, art. 10 ust. 3a pkt 2)."
+skrot = "ac18ee0cdb6317b545bb2c611a37dc9cd9ecfee1cedc2cab637f913d23327c4d"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 1a pkt 1", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 9 pkt 11", "DU/2000/959 art. 10 ust. 2", "DU/1997/926 art. 63 § 1", "DU/2000/959 art. 10 ust. 1", "DU/2000/959 art. 10 ust. 3a pkt 2", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "Wkład 10000 zł do spółki osobowej (art. 6 ust. 1 pkt 8 lit. b). Wynagrodzenie notariusza 500 zł (z VAT) za akt zwiększający majątek spółki odlicza się (art. 6 ust. 9 pkt 1): podstawa 10000 − 500 = 9500 zł, bez zaokrągleń. Stawka 0,5% (art. 7 ust. 1 pkt 9): 9500 × 0,5% = 47,50 zł, zaokrąglone do 48 zł (art. 63 § 1, 50 gr podwyższa). Notariusz jest płatnikiem przy akcie notarialnym (art. 10 ust. 2), więc podatku nie płaci wspólnik w deklaracji. Zwolnienie z art. 9 pkt 11 nie dotyczy tej zmiany. Termin: notariusz jest płatnikiem, więc 14-dniowy termin z art. 10 ust. 1 (wyłączony, gdy podatek pobiera płatnik) nie ma zastosowania; płatnik wpłaca pobrany podatek do 7. dnia miesiąca następującego po miesiącu pobrania (art. 10 ust. 3a pkt 2). Pobrano w marcu 2027 (akt z 2027-03-03), więc termin 2027-04-07 (środa, art. 12 § 5 nie przesuwa)."
 
 [sprawdzenie.wynik]
 "podstawa" = "9500"
@@ -152,4 +152,4 @@ rachunek = "Wkład 10 000 zł przy akcie notarialnym; odliczenie wynagrodzenia n
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 3a pkt 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/2000/959 art. 1 ust. 1 pkt 1 lit. k; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 3a pkt 2; DU/2000/959 art. 1a pkt 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 9 pkt 11."

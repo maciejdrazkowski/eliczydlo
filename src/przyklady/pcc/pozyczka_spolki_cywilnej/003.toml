@@ -1,6 +1,6 @@
-opis = "Pożyczka od wspólnika w spółce cywilnej na 50 zł: podatek 0,25 zł zaokrąglony do 0 zł, deklaracja nadal do 24.11.2026."
+opis = "Pożyczka od wspólnika w spółce cywilnej na 50 zł, bez aktu notarialnego: podatek 0,25 zł zaokrąglony do 0 zł, deklaracja nadal do 24.11.2026."
 na_dzien = 2026-11-10
-brak = ["oprocentowana", "forma_umowy", "oplaty", "akt_notarialny"]
+brak = ["oprocentowana", "forma_umowy", "oplaty"]
 
 [cechy]
 forma = "SPOLKA_CYWILNA"
@@ -12,6 +12,7 @@ vat = "CZYNNY"
 rodzaj = "POZYCZKA_ZACIAGNIETA"
 wartosc = "50.00"
 pozyczkodawca = "WSPOLNIK"
+akt_notarialny = false
 
 [[fakt]]
 id = "stawka"
@@ -86,6 +87,12 @@ jednostka = "art. 63 § 1"
 cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
 tekst = "DU-1997-926.tj-2026-622.txt:1478"
 
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:313"
+
 [[pominiete]]
 pole = "rodzaj"
 powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
@@ -106,6 +113,13 @@ wynik = "WSPOLNIK"
 podstawy = [3]
 
 [[rachunek]]
+krok = "akt"
+dzialanie = "ustal"
+z = ["dane.akt_notarialny"]
+wynik = false
+podstawy = [11]
+
+[[rachunek]]
 krok = "podstawa"
 dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
 z = ["krok.wartosc"]
@@ -122,9 +136,9 @@ podstawy = [4]
 [[rachunek]]
 krok = "platnik"
 dzialanie = "ustal"
-z = ["krok.pozyczkodawca"]
+z = ["krok.akt"]
 wynik = "wspólnicy solidarnie"
-podstawy = [5, 6]
+podstawy = [5, 6, 11]
 
 [[rachunek]]
 krok = "pcc.termin_zaplaty.ustawowy"
@@ -161,11 +175,11 @@ sesja = "468-P5-PccPrzyklady"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "602-RachunekB9x3"
+sesja = "1017-RachunekB11b"
 dzien = 2027-01-01
-skrot = "9b394ad13c26ee1974894e8efa26a07800569bf46d2c9b271f3d191394062b26"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. d", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
-rachunek = "Pożyczka wspólnika spółce cywilnej (zmiana umowy, art. 1 ust. 3 pkt 1). Podstawa 50 zł. Podatek 0,5% x 50 = 0,25 zł, po zaokrągleniu 0 zł (końcówka poniżej 50 gr pomijana, Ord. art. 63 § 1). Czynność jest niezwolniona, więc termin płatności istnieje mimo podatku 0 zł (wydruk: termin jest także wtedy). Termin 2026-11-24. Płatnicy: wspólnicy solidarnie."
+skrot = "999115f818b35a6283a963045e6b1cd2d8a9178fd6e9833836bfed4b8e0486c9"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 1 ust. 1 pkt 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. d", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/1997/926 art. 63 § 1", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/2000/959 art. 9 pkt 10 lit. i"]
+rachunek = "Zmiana umowy spółki przez pożyczkę wspólnika (art. 1 ust. 3 pkt 1 PCC), podstawa 50 zł (art. 6 ust. 1 pkt 8 lit. d), stawka 0,5 % (art. 7 ust. 1 pkt 9). Podatek: 50 × 0,5 % = 0,25 zł; art. 63 § 1 OP pomija końcówkę poniżej 50 gr, więc podatek wynosi 0 zł. Obowiązek złożenia deklaracji i termin z art. 10 ust. 1 PCC trwają mimo podatku 0 zł: 14 dni od 2026-11-10, czyli do 2026-11-24 (art. 12 § 1 i 5 OP). Płatnicy: wspólnicy solidarnie (art. 4 pkt 9, art. 5 ust. 2). Brak zwolnienia z art. 9 pkt 10 lit. i dla spółki cywilnej."
 
 [sprawdzenie.wynik]
 "podstawa" = "50"
@@ -178,4 +192,4 @@ rachunek = "Pożyczka wspólnika spółce cywilnej (zmiana umowy, art. 1 ust. 3 
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 1 pkt 2; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 9 pkt 10 lit. i."

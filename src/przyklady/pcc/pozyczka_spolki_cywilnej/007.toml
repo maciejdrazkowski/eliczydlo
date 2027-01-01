@@ -156,11 +156,11 @@ sesja = "599-PccAktRozbieznosci"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "602-RachunekB9x3"
+sesja = "1017-RachunekB11b"
 dzien = 2027-01-01
-skrot = "3500a7bf39409833ca03ced84c928c7114f311b8095dc71e853073ba2fd30f0b"
-podstawy = ["DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 2"]
-rachunek = "Pożyczka od innej osoby 10000 zł w formie aktu notarialnego, ponad 1000 zł, więc opodatkowana. Podatek 0,5% x 10000 = 50 zł, pobiera i wpłaca notariusz (art. 10 ust. 2). Ponieważ podatek pobiera notariusz, termin płatności nie występuje (pole pominięte)."
+skrot = "eaa3ea35b8cfe358a997b60d508b8658fbacce289a804a25d23072ee16bdc470"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 10 ust. 1"]
+rachunek = "Pożyczka od pożyczkodawcy INNY, 10000 zł, zawarta w formie aktu notarialnego: podstawa 10000 zł (art. 6 ust. 1 pkt 7), stawka 0,5 % (art. 7 ust. 1 pkt 4), podatek 50 zł. Kwota przekracza 1000 zł, więc art. 9 pkt 10 lit. d nie zwalnia. Notariusz jest płatnikiem przy akcie notarialnym (art. 10 ust. 2), więc deklaracja i termin z art. 10 ust. 1 nie dotyczą spółki (wyłączenie w zdaniu pierwszym art. 10 ust. 1). Brak terminu w ustaleniach."
 
 [sprawdzenie.wynik]
 "podstawa" = "10000"
@@ -172,4 +172,4 @@ rachunek = "Pożyczka od innej osoby 10000 zł w formie aktu notarialnego, ponad
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 7."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/2000/959 art. 3 ust. 1 pkt 1."
