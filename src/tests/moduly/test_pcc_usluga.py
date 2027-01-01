@@ -32,6 +32,7 @@ from eliczydlo.moduly.pcc.reguly import wybor_dla
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.wejscie_danych import z_tekstow
 from eliczydlo.przepisy.zbior import wczytaj as wczytaj_przepisy
+from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.dziennik import wpisy_polecenia
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -113,6 +114,52 @@ def test_zobowiazanie_za_listopad_dla_przykladu_3_to_jedna_pozycja_60_zl(k: Kont
 def test_zobowiazanie_nie_pojawia_sie_poza_okresem(k: Kontekst) -> None:
     _zapis(k, date(2026, 11, 10), "3000.50")
     assert usluga.zobowiazania(k, Okres.miesiac(2026, 12)) == ()
+
+
+def test_zakup_z_25_03_jest_w_kwietniu_a_nie_w_marcu(k: Kontekst) -> None:
+    kk = replace(k, zegar=Zegar(datetime(2027, 4, 30, 12, 0, tzinfo=WARSZAWA)))
+    wynik = _zapis(kk, date(2027, 3, 25), "3000.00")
+    assert wynik.czynnosc.podatek == Decimal("60")
+    assert usluga.zobowiazania(kk, Okres.miesiac(2027, 3)) == ()
+    [zobowiazanie] = usluga.zobowiazania(kk, Okres.miesiac(2027, 4))
+    assert zobowiazanie.kwota == Decimal("60")
+    assert zobowiazanie.termin.dzien == date(2027, 4, 8)
+    assert zobowiazanie.encja_id == str(wynik.czynnosc.id)
+
+
+def test_termin_przesuniety_z_konca_miesiaca_wchodzi_do_nastepnego(k: Kontekst) -> None:
+    # Termin 31.01.2027 wypada w niedzielę, więc przechodzi na 1.02.2027 i pozycja jest w lutym.
+    kk = replace(k, zegar=Zegar(datetime(2027, 1, 17, 12, 0, tzinfo=WARSZAWA)))
+    _zapis(kk, date(2027, 1, 17), "3000.00")
+    assert usluga.zobowiazania(kk, Okres.miesiac(2027, 1)) == ()
+    [zobowiazanie] = usluga.zobowiazania(kk, Okres.miesiac(2027, 2))
+    assert zobowiazanie.termin.dzien == date(2027, 2, 1)
+
+
+def test_przeniesiona_czynnosc_bez_obliczenia_nie_idzie_na_liste(k: Kontekst, conn: sqlite3.Connection) -> None:
+    # Czynność przeniesiona ze starego programu ma wiersz bez obliczenia, więc nie ma ani podatku, ani terminu.
+    conn.execute(
+        "INSERT INTO czynnosc_cywilnoprawna (rodzaj, dzien, wartosc_gr, obliczenie_id, utworzono) VALUES (?, ?, ?, NULL, ?)",
+        ("ZAKUP_OD_OSOBY_PRYWATNEJ", "2026-11-10", 300000, chwila_utc(datetime(2026, 11, 10, 12, 0, tzinfo=WARSZAWA))),
+    )
+    assert usluga.zobowiazania(k, Okres.miesiac(2026, 11)) == ()
+
+
+def test_umowa_spolki_w_akcie_notarialnym_nie_ma_terminu_ani_zobowiazania(k: Kontekst) -> None:
+    # Przy akcie płaci podatek notariusz, więc firma nie ma terminu i pozycji na liście.
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.UMOWA_SPOLKI,
+            date(2026, 11, 10),
+            Decimal("5000.00"),
+            forma_umowy=FormaUmowy.AKT_NOTARIALNY,
+            oplaty=Decimal("100.00"),
+        ),
+    )
+    assert wynik.czynnosc.termin is None
+    assert usluga.zobowiazania(kk, Okres.miesiac(2026, 11)) == ()
 
 
 def test_wycofanie_zdejmuje_z_listy_i_zobowiazan_a_drugie_daje_odmowe(k: Kontekst) -> None:
@@ -215,6 +262,24 @@ def test_zmiana_umowy_spolki_zapisuje_i_odczytuje_pola_uzywania(k: Kontekst) -> 
     assert wiersz.dane.rodzaj_zmiany is RodzajZmiany.UZYWANIE_NIEODPLATNE
     assert wiersz.dane.czas_uzywania is CzasUzywania.OKRESLONY
     assert [czynnosc.id for czynnosc in usluga.lista_czynnosci(kk).wiersze] == [wynik.id]
+
+
+def test_uzywanie_bez_pola_oplat_zapisuje_sie_na_10_zl(k: Kontekst) -> None:
+    # Formularz nie pyta o opłaty przy nieodpłatnym używaniu, więc zapis bez nich musi przejść
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.ZMIANA_UMOWY_SPOLKI,
+            date(2026, 11, 10),
+            Decimal("50000.00"),
+            rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+            czas_uzywania=CzasUzywania.OKRESLONY,
+        ),
+    )
+    assert wynik.czynnosc.podatek == Decimal("10")
+    assert wynik.czynnosc.termin is not None
+    assert wynik.czynnosc.termin.dzien == date(2026, 11, 24)
 
 
 def test_uzywanie_z_oplatami_wiekszymi_od_zera_jest_odmowa(k: Kontekst) -> None:

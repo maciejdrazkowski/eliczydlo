@@ -13,6 +13,7 @@ from types import ModuleType
 import pytest
 
 import eliczydlo.przeniesienie.gotowosc as gotowosc
+from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.wybor import Gdy
 
 SCIEZKA_SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -33,6 +34,10 @@ def czytaj(conn):
 def sklejany(conn, nazwa):
     return conn.execute(f"SELECT id FROM pcc_czynnosc WHERE nazwa = {nazwa}")
 """
+JDG_KPIR_SKALA = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
+JDG_RYCZALT = Cechy(Forma.JDG, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.RYCZALT, StatusVat.CZYNNY)
+SPOLKA_U_WSPOLNIKOW = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.KPIR, Opodatkowanie.U_WSPOLNIKOW, StatusVat.CZYNNY)
+WSPOLNIK_KPIR_SKALA = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
 
 
 def _zaladuj(nazwa: str) -> ModuleType:
@@ -59,6 +64,12 @@ def _drzewo(tmp_path: Path, pliki: dict[str, str], los_testow: str = LOS_TESTOW)
         plik.parent.mkdir(parents=True, exist_ok=True)
         plik.write_text(tresc, encoding="utf-8")
     return drzewo
+
+
+def _k1_spelnione(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Moduł pcc jest gotowy w każdej dopuszczalnej formie, więc K1 nie blokuje."""
+    monkeypatch.setattr(gotowosc, "WYMAGANIA", ((Gdy(), ("pcc",)),))
+    monkeypatch.setattr(gotowosc, "GOTOWE", (gotowosc.Gotowosc("pcc", Gdy()),))
 
 
 def test_drzewo_z_importem_selectem_i_sklejanym_daje_trzy_pozycje(tmp_path: Path) -> None:
@@ -96,50 +107,231 @@ def test_import_wedlug_skladnika_nie_podciagu(tmp_path: Path) -> None:
     assert uzycie_starego.uzycia("pcc", drzewo) == ()
 
 
-def test_k1_forma_bez_gotowego_modulu_blokuje_usuniecie(
+def test_k1_modul_w_wierszu_stalym_blokuje_forme_bez_swoich_modulow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(gotowosc, "WYMAGANIA", ((Gdy(), ("pcc",)),))
-    monkeypatch.setattr(gotowosc, "GOTOWE", ())
-    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"}, los_testow="plik\ttesty\ttestow\tlos\n")
+    # pcc jest w wierszu stałym, więc dotyczy też JDG na KPiR, która potrzebuje kpir, pit i zus.
+    monkeypatch.setattr(
+        gotowosc,
+        "WYMAGANIA",
+        (
+            (Gdy(), ("rdzen", "pcc")),
+            (
+                Gdy(forma=(Forma.JDG,), ksiega=(Ksiega.KPIR,), opodatkowanie=(Opodatkowanie.SKALA,)),
+                ("kpir", "pit", "zus"),
+            ),
+        ),
+    )
+    monkeypatch.setattr(gotowosc, "GOTOWE", (gotowosc.Gotowosc("rdzen", Gdy()), gotowosc.Gotowosc("pcc", Gdy())))
+    monkeypatch.setattr(uzycie_starego, "DOPUSZCZALNE", (JDG_KPIR_SKALA,))
+    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"})
 
-    assert uzycie_starego.usuniecie("pcc", drzewo) == (f"K1: forma {Gdy()} bez gotowego modułu pcc",)
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == (
+        "K1: forma JDG, KPIR, SKALA, CZYNNY bez gotowego modułu kpir",
+        "K1: forma JDG, KPIR, SKALA, CZYNNY bez gotowego modułu pit",
+        "K1: forma JDG, KPIR, SKALA, CZYNNY bez gotowego modułu zus",
+    )
     assert uzycie_starego.main(["--modul", "pcc", "--drzewo", str(drzewo), "--tryb", "usuniecie"]) == 1
-    assert "K1: forma" in capsys.readouterr().out
+    assert "K1: forma JDG, KPIR, SKALA, CZYNNY bez gotowego modułu kpir" in capsys.readouterr().out
+
+
+def test_k1_modul_spoza_wymagan_musi_byc_gotowy_w_kazdej_formie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `place` nie ma wiersza w WYMAGANIA, więc dokłada go dane firmy. Blokuje formę, której nie ma gotowej.
+    monkeypatch.setattr(
+        gotowosc,
+        "WYMAGANIA",
+        (
+            (Gdy(), ("rdzen",)),
+            (Gdy(forma=(Forma.SPOLKA_CYWILNA,), ksiega=(Ksiega.KPIR,)), ("kpir", "pit", "zus")),
+        ),
+    )
+    monkeypatch.setattr(
+        gotowosc,
+        "GOTOWE",
+        (
+            gotowosc.Gotowosc("rdzen", Gdy()),
+            gotowosc.Gotowosc("place", Gdy(forma=(Forma.JDG,), ksiega=(Ksiega.KPIR,))),
+        ),
+    )
+    monkeypatch.setattr(uzycie_starego, "DOPUSZCZALNE", (JDG_KPIR_SKALA, JDG_RYCZALT))
+    monkeypatch.setattr(uzycie_starego, "DOPUSZCZALNE_WSPOLNIKA", ())
+    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"})
+
+    assert uzycie_starego.usuniecie("place", drzewo).braki == (
+        "K1: forma JDG, EWIDENCJA_RYCZALTU, RYCZALT, CZYNNY bez gotowego modułu place",
+    )
+
+
+def test_k1_wpis_szerszy_od_wiersza_wymagania_jest_uznany(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Wpis `kpir` obejmuje wszystkie formy JDG, więc węższy wiersz wymagania też ma go gotowego.
+    monkeypatch.setattr(
+        gotowosc,
+        "WYMAGANIA",
+        (
+            (Gdy(), ("rdzen",)),
+            (Gdy(forma=(Forma.JDG,), ksiega=(Ksiega.KPIR,), opodatkowanie=(Opodatkowanie.SKALA,)), ("kpir",)),
+        ),
+    )
+    monkeypatch.setattr(
+        gotowosc,
+        "GOTOWE",
+        (gotowosc.Gotowosc("rdzen", Gdy()), gotowosc.Gotowosc("kpir", Gdy(forma=(Forma.JDG,)))),
+    )
+    monkeypatch.setattr(uzycie_starego, "DOPUSZCZALNE", (JDG_KPIR_SKALA, JDG_RYCZALT))
+    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"})
+
+    assert uzycie_starego.usuniecie("kpir", drzewo).braki == ()
+
+
+def _spolka_z_wspolnikiem(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Spółka s.c. potrzebuje tylko rdzenia, a jej wspólnik z opodatkowaniem skalowym dodatkowo pit.
+    monkeypatch.setattr(
+        gotowosc,
+        "WYMAGANIA",
+        (
+            (Gdy(), ("rdzen",)),
+            (
+                Gdy(forma=(Forma.SPOLKA_CYWILNA,), ksiega=(Ksiega.KPIR,), opodatkowanie=(Opodatkowanie.SKALA,)),
+                ("pit",),
+            ),
+        ),
+    )
+    monkeypatch.setattr(uzycie_starego, "DOPUSZCZALNE", (SPOLKA_U_WSPOLNIKOW,))
+    monkeypatch.setattr(uzycie_starego, "DOPUSZCZALNE_WSPOLNIKA", (WSPOLNIK_KPIR_SKALA,))
+
+
+def test_k1_brak_modulu_wspolnika_blokuje_mimo_gotowej_spolki(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _spolka_z_wspolnikiem(monkeypatch)
+    monkeypatch.setattr(gotowosc, "GOTOWE", (gotowosc.Gotowosc("rdzen", Gdy()),))
+    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"})
+
+    assert uzycie_starego.usuniecie("pit", drzewo).braki == (
+        "K1: wspólnik SPOLKA_CYWILNA, KPIR, SKALA, CZYNNY bez gotowego modułu pit",
+    )
+
+
+def test_k1_modul_wspolnika_dopisany_znosi_brak(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _spolka_z_wspolnikiem(monkeypatch)
+    monkeypatch.setattr(
+        gotowosc,
+        "GOTOWE",
+        (
+            gotowosc.Gotowosc("rdzen", Gdy()),
+            gotowosc.Gotowosc(
+                "pit",
+                Gdy(forma=(Forma.SPOLKA_CYWILNA,), ksiega=(Ksiega.KPIR,), opodatkowanie=(Opodatkowanie.SKALA,)),
+            ),
+        ),
+    )
+    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"})
+
+    assert uzycie_starego.usuniecie("pit", drzewo).braki == ()
 
 
 def test_uzycie_w_starym_kodzie_blokuje_usuniecie_jako_k4(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gotowosc, "WYMAGANIA", ())
-    monkeypatch.setattr(gotowosc, "GOTOWE", ())
+    _k1_spelnione(monkeypatch)
     drzewo = _drzewo(
         tmp_path,
         {"eliczydlo/podatki/stary.py": "from eliczydlo.podatki.pcc import oblicz\n"},
         los_testow="plik\ttesty\ttestow\tlos\n",
     )
 
-    braki = uzycie_starego.usuniecie("pcc", drzewo)
+    braki = uzycie_starego.usuniecie("pcc", drzewo).braki
 
     assert [b.split(" ")[0] for b in braki] == ["K4:"]
     assert "eliczydlo/podatki/stary.py:1" in braki[0]
 
 
+def test_prawdziwy_import_starego_modulu_nadal_blokuje_k4(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _k1_spelnione(monkeypatch)
+    drzewo = _drzewo(tmp_path, {"eliczydlo/strona/ekrany/stary.py": "from eliczydlo.podatki.pcc import oblicz\n"})
+
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == (
+        "K4: eliczydlo/strona/ekrany/stary.py:1 import eliczydlo.podatki.pcc",
+    )
+    assert uzycie_starego.main(["--modul", "pcc", "--drzewo", str(drzewo), "--tryb", "usuniecie"]) == 1
+    assert "usunięcie modułu pcc zablokowane" in capsys.readouterr().out
+
+
+def test_import_nowego_modulu_ze_strony_nie_blokuje_k4(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _k1_spelnione(monkeypatch)
+    kod = "from eliczydlo.moduly.pcc.usluga import oblicz\nfrom moduly.pcc import dane\n"
+    drzewo = _drzewo(tmp_path, {"eliczydlo/strona/ekrany/pcc_czynnosc.py": kod})
+
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == ()
+    # Tryb użycia nadal pokazuje te importy, pomijanie dotyczy tylko K4 i K5.
+    assert [(p.linia, p.opis) for p in uzycie_starego.uzycia("pcc", drzewo)] == [
+        (1, "import eliczydlo.moduly.pcc.usluga"),
+        (2, "import moduly.pcc"),
+    ]
+
+
+def test_obcy_sklejany_sql_nie_blokuje_i_jest_wypisany(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _k1_spelnione(monkeypatch)
+    kod = 'def czytaj(conn, nazwa):\n    return conn.execute(f"SELECT id FROM pcc_czynnosc WHERE nazwa = {nazwa}")\n'
+    drzewo = _drzewo(tmp_path, {"eliczydlo/core/backup.py": kod})
+
+    wynik = uzycie_starego.usuniecie("pcc", drzewo)
+
+    assert wynik.braki == ()
+    assert [(u.plik, u.linia) for u in wynik.reczne] == [(Path("eliczydlo/core/backup.py"), 2)]
+    assert uzycie_starego.main(["--modul", "pcc", "--drzewo", str(drzewo), "--tryb", "usuniecie"]) == 0
+    wyjscie = capsys.readouterr().out.splitlines()
+    assert "sprawdź ręcznie (1)" in wyjscie
+    assert "eliczydlo/core/backup.py:2" in wyjscie
+    assert not any("zablokowane" in w for w in wyjscie)
+
+
 def test_test_importujacy_modul_bez_losu_blokuje_usuniecie_jako_k5(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(gotowosc, "WYMAGANIA", ())
-    monkeypatch.setattr(gotowosc, "GOTOWE", ())
+    _k1_spelnione(monkeypatch)
     drzewo = _drzewo(
         tmp_path,
         {"tests/test_nowy.py": "from eliczydlo.podatki.pcc import oblicz\n"},
         los_testow="plik\ttesty\ttestow\tlos\n",
     )
 
-    assert uzycie_starego.usuniecie("pcc", drzewo) == ("K5: test tests/test_nowy.py bez wiersza w LOS.tsv",)
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == ("K5: test tests/test_nowy.py bez wiersza w LOS.tsv",)
 
 
-def test_tryb_uzycie_wypisuje_sprawdz_recznie(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_test_importujacy_nowy_modul_nie_wymaga_losu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _k1_spelnione(monkeypatch)
+    drzewo = _drzewo(
+        tmp_path,
+        {"tests/test_nowy.py": "from eliczydlo.moduly.pcc import oblicz\n"},
+        los_testow="plik\ttesty\ttestow\tlos\n",
+    )
+
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == ()
+
+
+def test_test_importujacy_przyklady_z_tests_moduly_nie_wymaga_losu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Testy wejść biorą przykłady nowych modułów z `tests.moduly`, więc ich import nie wymaga losu.
+    _k1_spelnione(monkeypatch)
+    drzewo = _drzewo(
+        tmp_path,
+        {"tests/operacje/test_wejscia.py": "from tests.moduly.pcc.przyklady_operacji import PRZYKLADY\n"},
+        los_testow="plik\ttesty\ttestow\tlos\n",
+    )
+
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == ()
+    assert [(p.linia, p.opis) for p in uzycie_starego.uzycia("pcc", drzewo)] == [
+        (1, "import tests.moduly.pcc.przyklady_operacji"),
+    ]
+
+
+def test_tryb_uzycie_wypisuje_sprawdz_recznie(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/rejestr.py": KOD_Z_TRZEMA_POZYCJAMI})
 
     assert uzycie_starego.main(["--modul", "pcc", "--drzewo", str(drzewo)]) == 0
@@ -153,8 +345,7 @@ def test_tryb_usuniecie_wypisuje_k2_k3_k6_do_potwierdzenia(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # K1, K4 i K5 są spełnione, więc kod 0. K2, K3 i K6 zależą od wydań i czasu, więc idą do potwierdzenia.
-    monkeypatch.setattr(gotowosc, "WYMAGANIA", ())
-    monkeypatch.setattr(gotowosc, "GOTOWE", ())
+    _k1_spelnione(monkeypatch)
     drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"}, los_testow="plik\ttesty\ttestow\tlos\n")
 
     assert uzycie_starego.main(["--modul", "pcc", "--drzewo", str(drzewo), "--tryb", "usuniecie"]) == 0

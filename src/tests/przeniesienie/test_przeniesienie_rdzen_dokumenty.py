@@ -195,6 +195,32 @@ def test_zlozenie_z_wysylki_nie_wchodzi_do_odtworzenia_starego_zlozenia(nowa_baz
     assert _wiersze(nowa_baza, _odtworzenie("zlozenie")) == []
 
 
+def _kontrola(nazwa: str) -> dict[str, object]:
+    dane = tomllib.loads(OPIS_RDZEN.read_text(encoding="utf-8"))
+    return next(k for k in dane["kontrola"] if k["nazwa"] == nazwa)
+
+
+def test_kontrola_zlozen_nie_liczy_zlozen_z_wysylek(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+    _zlozenie(stara, 1, kwota="1230.00")
+    _przenies_zlozenia(stara, nowa_baza)
+    # Złożenie z wysyłki leży w tej samej tabeli, ale wskazuje wysyłkę, więc kontrola go pomija.
+    nowa_baza.execute(
+        "INSERT INTO zlozenie (id, kanal, rodzaj, okres, identyfikator, zlozono, status, zrodlo, utworzono, kwota_gr) "
+        "VALUES (2, 'urzad', 'JPK_V7M', '2026-09', 'UPO-2', '2027-01-02 09:00:00', 'przyjete', 'program', "
+        "'2027-01-02 09:00:00', 5000)"
+    )
+    nowa_baza.execute(
+        "INSERT INTO przeniesienie_id (stara_tabela, stare_id, nowa_tabela, nowe_id) "
+        "VALUES ('jpk_v7m_wysylka', '1', 'zlozenie', 2)"
+    )
+
+    for nazwa in ("złożenia, liczba", "złożenia, suma kwot w groszach"):
+        kontrola = _kontrola(nazwa)
+        przed = stara.execute(str(kontrola["stary"])).fetchone()[0]
+        po = nowa_baza.execute(str(kontrola["nowy"])).fetchone()[0]
+        assert przed == po
+
+
 def test_kopia_przenosi_rodzaj_i_udane(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _kopia(stara, 1, "wysylka", udane=1, rozmiar=2048)
 

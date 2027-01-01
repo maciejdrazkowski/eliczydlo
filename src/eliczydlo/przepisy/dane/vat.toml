@@ -198,7 +198,7 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3 pkt 2" }]
 [[fakt]]
 klucz = "vat.sme_limit_obrotu_ue"
 nazwa = "Limit obrotu w procedurze SME"
-jednostka = "ZL"
+jednostka = "EUR"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity Dz.U. 2026 poz. 1263; od 1.01.2027 zmienia się tylko pkt 2, DU/2026/1270)"
@@ -221,7 +221,7 @@ gdzie_szukac = "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 
 od = 2025-01-01
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2024/1721", jednostka = "art. 10" }
-wzor = { typ = "po_dniach", liczba = 15 }
+wzor = { typ = "po_dniach_roboczych", liczba = 15 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113b ust. 17" }, { eli = "DU/2024/1721", jednostka = "art. 10" }]
 
@@ -570,8 +570,8 @@ od = 2026-08-26
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1263"
 wzor = { typ = "po_dniach", liczba = 30 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
 klucz = "vat.prog_mpp_brutto"
@@ -642,7 +642,7 @@ od = 2026-04-21
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/622"
 wzor = { typ = "po_dniach", liczba = 60 }
-przesuniecie = "BRAK"
+przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108b ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]

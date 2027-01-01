@@ -181,11 +181,25 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
             PoleWejscia(
                 nazwa="osoba_z_art_4a",
                 etykieta="Czy ta osoba to członek najbliższej rodziny z art. 4a, tylko przy pożyczce od osoby z I grupy",
+                podpowiedz=(
+                    "Pożycza małżonek, dziecko, wnuk i dalsi zstępni, rodzic, dziadek i dalsi wstępni, pasierb, brat, "
+                    "siostra, ojczym albo macocha. Za dziecko liczy się też przysposobione oraz osoba, która przebywa "
+                    "lub przebywała w rodzinie zastępczej, rodzinnym domu dziecka albo placówce opiekuńczo-wychowawczej "
+                    "lub regionalnej placówce opiekuńczo-terapeutycznej. Za rodzica liczy się też przysposabiający oraz "
+                    "osoba tworząca rodzinę zastępczą, prowadząca rodzinny dom dziecka albo pracująca z dziećmi w "
+                    "placówce opiekuńczo-wychowawczej albo regionalnej placówce opiekuńczo-terapeutycznej. Ty masz "
+                    "obywatelstwo polskie albo państwa UE lub EFTA, albo masz miejsce zamieszkania w Polsce lub w takim "
+                    "państwie, w chwili nabycia, czyli w dniu umowy. Zięć, synowa i teściowie to „nie”."
+                ),
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="pieniadze_na_rachunek",
                 etykieta="Czy pieniądze wpłynęły na twój rachunek albo przekazem pocztowym, z dowodem",
+                podpowiedz=(
+                    "Tak, gdy pożyczka jest w pieniądzu i masz dowód, że pieniądze wpłynęły na twój rachunek w banku "
+                    "albo w SKOK, albo przyszły przekazem pocztowym. Gotówka do ręki to „nie”."
+                ),
                 nieobowiazkowe=True,
             ),
             PoleWejscia(

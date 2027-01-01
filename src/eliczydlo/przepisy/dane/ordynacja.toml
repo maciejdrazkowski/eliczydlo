@@ -73,8 +73,8 @@ od = 2026-04-21
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/622"
 wzor = { typ = "po_dniach", liczba = 14 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 47 § 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 47 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
 klucz = "ordynacja.odsetki_za_zwloke_stawka"
@@ -225,5 +225,5 @@ od = 2026-04-21
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/622"
 wzor = { typ = "po_dniach", liczba = 14 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 81b § 1a" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 81b § 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

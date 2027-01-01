@@ -13,6 +13,7 @@ import errno
 import functools
 import getpass
 import hmac
+import html
 import json
 import os
 import secrets
@@ -33,15 +34,23 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from eliczydlo.operacje.srodowisko import Srodowisko, srodowisko_programu
 from eliczydlo.operacje.zadania import wykonuj_zadania
-from eliczydlo.silnik.odmowa import OpisOdmowy
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme, wczytaj_rejestr
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.strona.dziennik import serwer_uvicorn
 from eliczydlo.strona.ekrany import EKRANY, Ekran
-from eliczydlo.strona.firmy import configi_do_zadan, srodowisko_strony
+from eliczydlo.strona.firmy import (
+    POWOD_CONFIG_NIECZYTELNY,
+    POWOD_CONFIG_POZA_REJESTREM,
+    POWOD_NIP_W_INNYM_CONFIGU,
+    configi_do_zadan,
+    przekierowanie_firmy,
+    srodowisko_strony,
+)
 from eliczydlo.strona.odmowy import strona_odmowy
 from eliczydlo.strona.operacje import podlacz_operacje
-from eliczydlo.strona.start import podlacz_start
+from eliczydlo.strona.start import podlacz_start, wpis_z_configu
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 
@@ -74,20 +83,23 @@ ODMOWA_ZLY_BILET = OpisOdmowy(
     przepisy=(),
 )
 
-# Strona bez skryptu: przejście na `/` robi znacznik meta, bo CSP nie wpuszcza skryptu inline.
-_STRONA_STARTU = (
-    "<!doctype html>\n"
-    '<html lang="pl">\n'
-    "<head>\n"
-    '<meta charset="utf-8">\n'
-    '<meta http-equiv="refresh" content="0; url=/">\n'
-    "<title>eLiczydło</title>\n"
-    "</head>\n"
-    "<body>\n"
-    '<p><a href="/">Otwórz program</a></p>\n'
-    "</body>\n"
-    "</html>\n"
-)
+
+def _strona_startu(adres: str) -> str:
+    # Strona bez skryptu: przejście robi znacznik meta, bo CSP nie wpuszcza skryptu inline.
+    cel = html.escape(adres, quote=True)
+    return (
+        "<!doctype html>\n"
+        '<html lang="pl">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        f'<meta http-equiv="refresh" content="0; url={cel}">\n'
+        "<title>eLiczydło</title>\n"
+        "</head>\n"
+        "<body>\n"
+        f'<p><a href="{cel}">Otwórz program</a></p>\n'
+        "</body>\n"
+        "</html>\n"
+    )
 
 
 class Bilety:
@@ -141,12 +153,53 @@ class SesjeLokalne:
     def __init__(self, magazyn: dict[str, Tozsamosc]) -> None:
         self._magazyn = magazyn
 
-    def otworz(self, osoba: str) -> str:
+    def otworz(self, osoba: str, firma_id: str) -> str:
         # Klucz sesji trafia do ciasteczka, a token CSRF jest osobny i związany z tą sesją.
-        # Firmę wybiera się na stronie, więc przy starcie jej jeszcze nie ma.
+        # Pusty `firma_id` znaczy, że start nie wskazał firmy, więc wybiera się ją na liście.
         klucz = secrets.token_urlsafe(32)
-        self._magazyn[klucz] = Tozsamosc(osoba=osoba, firma_id="", csrf=secrets.token_urlsafe(32))
+        self._magazyn[klucz] = Tozsamosc(osoba=osoba, firma_id=firma_id, csrf=secrets.token_urlsafe(32))
         return klucz
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FirmaStartowa:
+    """Firma z `--config` albo kod powodu, dla którego lista firm pokazuje komunikat."""
+
+    wpis: WpisFirmy | None
+    powod: str
+
+
+BRAK_FIRMY = FirmaStartowa(wpis=None, powod="")
+
+
+def _firma_startowa(ust: UstawieniaStrony) -> FirmaStartowa:
+    """Firma z `--config`: wpis rejestru z tą samą ścieżką, a gdy go nie ma, dopisanie w trybie lokalnym.
+
+    Nieczytelny config nie zatrzymuje startu, tylko listę firm z powodem. Uszkodzony rejestr też nie, bo lista
+    firm pokazuje jego odmowę.
+    """
+    if ust.config is None:
+        return BRAK_FIRMY
+    try:
+        wpis = wpis_z_configu(ust.config.resolve())
+    except Odmowa:
+        return FirmaStartowa(wpis=None, powod=POWOD_CONFIG_NIECZYTELNY)
+    try:
+        rejestr = wczytaj_rejestr(ust.rejestr)
+    except Odmowa:
+        return BRAK_FIRMY
+    # Porównanie po rozwiązaniu ścieżki, bo rejestr może wskazywać config przez dowiązanie.
+    for znany in rejestr:
+        if znany.config.resolve() == wpis.config:
+            return FirmaStartowa(wpis=znany, powod="")
+    # Ten sam NIP pod innym configiem to błąd do poprawienia, a nie drugi wpis tej samej firmy.
+    if any(znany.id == wpis.id for znany in rejestr):
+        return FirmaStartowa(wpis=None, powod=POWOD_NIP_W_INNYM_CONFIGU)
+    # Kopia jest tylko do odczytu, więc rejestru nie rusza.
+    if ust.tryb is not Tryb.LOKALNY:
+        return FirmaStartowa(wpis=None, powod=POWOD_CONFIG_POZA_REJESTREM)
+    dopisz_firme(ust.rejestr, wpis)
+    return FirmaStartowa(wpis=wpis, powod="")
 
 
 def uruchom_lokalna(
@@ -205,6 +258,8 @@ def main(argv: list[str]) -> int:
 
 
 def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Path) -> int:
+    # Firmę z configu ustala się przed startem serwera, żeby zadania w tle już widziały rejestr po dopisaniu.
+    firma = _firma_startowa(ust)
     try:
         gniazdo = _gniazdo_petli_zwrotnej()
     except OSError:
@@ -216,7 +271,7 @@ def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Pa
     bilety = Bilety()
     klucz = secrets.token_urlsafe(32)
     koniec = Koniec()
-    app = zbuduj_lokalna(ust, sr, bilety, klucz, koniec)
+    app = zbuduj_lokalna(ust, sr, bilety, klucz, koniec, firma=firma)
     # Bilet jest w adresie żądania, więc serwer i dziennik dostępu ustawia wspólny moduł dziennika.
     serwer = serwer_uvicorn(app)
     watek_serwera = threading.Thread(
@@ -269,6 +324,7 @@ def zbuduj_lokalna(
     koniec: Koniec,
     *,
     ekrany: tuple[Ekran, ...] = EKRANY,
+    firma: FirmaStartowa = BRAK_FIRMY,
 ) -> FastAPI:
     """Aplikacja strony lokalnej. Program i testy przepływu składają ją tą samą drogą.
 
@@ -278,7 +334,7 @@ def zbuduj_lokalna(
     sesje = SesjeLokalne(app.state.sesje)
     podlacz_operacje(app, ust, sr)
     podlacz_start(app, ust, koniec.zakoncz)
-    _podlacz_trasy(app, ust, bilety, sesje, klucz, koniec.zakoncz)
+    _podlacz_trasy(app, ust, bilety, sesje, klucz, koniec.zakoncz, firma)
     return app
 
 
@@ -333,6 +389,7 @@ def _podlacz_trasy(
     sesje: SesjeLokalne,
     klucz: str,
     zamknij: Callable[[], None],
+    firma: FirmaStartowa = BRAK_FIRMY,
 ) -> None:
     # Wiersz poleceń zamyka program i pyta o bilet z kluczem w nagłówku, bez ciasteczka. Musi to być przed strazami sesji.
     app.add_middleware(_WejsciaZKluczem, klucz=klucz, origin=ust.origin, bilety=bilety, zamknij=zamknij)
@@ -341,11 +398,13 @@ def _podlacz_trasy(
     def start(request: Request) -> Response:
         if not bilety.zuzyj(request.query_params.get("bilet", "")):
             return strona_odmowy(request, ODMOWA_ZLY_BILET, 403)
-        odpowiedz = HTMLResponse(_STRONA_STARTU, headers={"Referrer-Policy": "no-referrer"})
+        odpowiedz = HTMLResponse(
+            _strona_startu(_adres_po_starcie(ust, firma)), headers={"Referrer-Policy": "no-referrer"}
+        )
         # Ciasteczko bez `Secure`: strona lokalna działa po zwykłym http na pętli zwrotnej.
         odpowiedz.set_cookie(
             nazwa_ciastka(ust.tryb),
-            sesje.otworz(_osoba_systemu()),
+            sesje.otworz(_osoba_systemu(), "" if firma.wpis is None else firma.wpis.id),
             httponly=True,
             samesite="strict",
             path="/",
@@ -357,6 +416,15 @@ def _podlacz_trasy(
         # Tu trafia przycisk z nagłówka. Straże już sprawdziły sesję i token CSRF, a wiersz poleceń idzie wcześniej.
         zamknij()
         return HTMLResponse("<!doctype html><meta charset=\"utf-8\"><p>Program został zakończony. Kartę można zamknąć.</p>")
+
+
+def _adres_po_starcie(ust: UstawieniaStrony, firma: FirmaStartowa) -> str:
+    # Kopia nie czyta stanu bazy z configu, więc przekierowanie firmy jej nie dotyczy i wraca na `/`.
+    if firma.powod:
+        return f"/firmy?powod={firma.powod}"
+    if firma.wpis is None or ust.tryb is Tryb.KOPIA:
+        return "/"
+    return przekierowanie_firmy(firma.wpis) or "/"
 
 
 def _osoba_systemu() -> str:

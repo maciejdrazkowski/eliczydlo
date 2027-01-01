@@ -39,7 +39,7 @@ def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(tmp_path / "stara.sqlite")
     conn.execute(
         "CREATE TABLE wplata (id INTEGER PRIMARY KEY, rodzaj TEXT, data_wplaty TEXT, okres TEXT, kwota TEXT, "
-        "uwagi TEXT, utworzono TEXT, entity_id TEXT)"
+        "uwagi TEXT, utworzono TEXT, entity_id TEXT, dokument_id INTEGER)"
     )
     conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL, nazwa TEXT, utworzono_ts TEXT)")
     yield conn

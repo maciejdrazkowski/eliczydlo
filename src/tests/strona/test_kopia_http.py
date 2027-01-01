@@ -62,7 +62,7 @@ def _firma(ust: UstawieniaStrony, dane: Path, nip: str) -> None:
     dom = dane / "firmy" / nip
     dom.mkdir(parents=True)
     config = dom / "config.toml"
-    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    config.write_text(f'[firma]\nnip = "{nip}"\n[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
     dopisz_firme(ust.rejestr, WpisFirmy(id=nip, nazwa=f"Firma {nip}", config=config.resolve()))
 
 

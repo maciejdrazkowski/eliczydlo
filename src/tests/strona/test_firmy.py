@@ -7,6 +7,8 @@ prawdziwy spis firm właściciela, którego testy nie mogą dotykać.
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import re
 import sqlite3
 from datetime import UTC, datetime
@@ -82,7 +84,7 @@ def _dodaj_firme(ust: UstawieniaStrony, katalog: Path, nip: str, stan: str) -> W
     dom = katalog / nip
     dom.mkdir(parents=True)
     config = dom / "config.toml"
-    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    config.write_text(f'[firma]\nnip = "{nip}"\n[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
     stara = dom / "eliczydlo.db"
     nowa = dom / NAZWA_NOWEJ_BAZY
     if stan == "STARA":
@@ -470,7 +472,7 @@ def _klient_lokalny(ust: UstawieniaStrony) -> TestClient:
     app.add_api_route("/op/test/zapis", _zapis, methods=["POST"])
     app.add_api_route("/op/przeniesienie/test", _ok, methods=["POST"])
     app.add_api_route("/op/rdzen/kopia_sprawdz_plik", _ok, methods=["POST"])
-    klucz = SesjeLokalne(cast("dict[str, Tozsamosc]", app.state.sesje)).otworz("Anna Testowa")
+    klucz = SesjeLokalne(cast("dict[str, Tozsamosc]", app.state.sesje)).otworz("Anna Testowa", "")
     klient = TestClient(app, base_url=ADRES, follow_redirects=False)
     klient.cookies.set(nazwa_ciastka(Tryb.LOKALNY), klucz, domain="127.0.0.1")
     return klient
@@ -547,3 +549,63 @@ def test_firma_zagubiona_odsyla_operacje_na_awarie_a_kopia_sprawdz_przechodzi(tm
 
     odpowiedz = klient.post("/op/rdzen/kopia_sprawdz_plik", data={"csrf": _token_strony(klient)})
     assert odpowiedz.status_code == 200
+
+
+def _otworz_firme(ust: UstawieniaStrony, firma_id: str, monkeypatch: pytest.MonkeyPatch) -> Response:
+    # Zmiana firmy w sesji ma własne testy, a tu sprawdzamy tylko to, co dzieje się przy otwarciu firmy
+    monkeypatch.setattr(firmy, "zmien_firme", lambda _request, _firma_id: None)
+    return asyncio.run(firmy.wybierz_firme(_zapytanie(ust, None), id=firma_id))
+
+
+def test_otwarcie_firmy_w_nowych_ksiegach_dopisuje_brakujacy_znacznik(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    znacznik = tmp_path / NIP_A / NAZWA_ZNACZNIKA
+    assert not znacznik.exists()
+
+    odpowiedz = _otworz_firme(ust, NIP_A, monkeypatch)
+
+    assert odpowiedz.status_code == 303
+    assert json.loads(znacznik.read_text(encoding="utf-8"))["stan"] == "przelaczono"
+
+
+def test_otwarcie_firmy_nie_przepisuje_znacznika_przelaczono(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    znacznik = tmp_path / NIP_A / NAZWA_ZNACZNIKA
+    # Zapis w innym formacie niż ten, który program pisze, zdradziłby przepisanie pliku.
+    znacznik.write_text('{"stan": "przelaczono"}', encoding="utf-8")
+    przed = znacznik.read_bytes()
+
+    _otworz_firme(ust, NIP_A, monkeypatch)
+
+    assert znacznik.read_bytes() == przed
+
+
+def test_otwarcie_firmy_w_trybie_kopia_nie_zapisuje_znacznika(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Kopia jest tylko do odczytu, a config w niej może wskazywać cudzy dysk
+    ust = _ustawienia(tmp_path, Tryb.KOPIA)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+
+    odpowiedz = _otworz_firme(ust, NIP_A, monkeypatch)
+
+    assert odpowiedz.status_code == 303
+    assert not (tmp_path / NIP_A / NAZWA_ZNACZNIKA).exists()
+
+
+def test_blad_zapisu_znacznika_nie_przerywa_otwarcia_firmy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+
+    def zepsuty(_stara: Path) -> None:
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(firmy, "uzupelnij_znacznik", zepsuty)
+
+    with caplog.at_level(logging.WARNING):
+        odpowiedz = _otworz_firme(ust, NIP_A, monkeypatch)
+
+    assert odpowiedz.status_code == 303
+    assert "brak miejsca na dysku" in caplog.text

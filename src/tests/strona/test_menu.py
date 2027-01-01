@@ -154,7 +154,11 @@ def _firma(forma: Forma) -> Firma:
 
 def _kontekst(forma: Forma = Forma.JDG) -> Kontekst:
     zegar = Zegar(staly=datetime(2026, 12, 15, 12, 0, tzinfo=UTC))
-    return cast("Kontekst", SimpleNamespace(firma=_firma(forma), zegar=zegar))
+    # Config bez pliku oznacza brak starej bazy, więc pasek alarmu nie otwiera żadnej bazy
+    return cast(
+        "Kontekst",
+        SimpleNamespace(firma=_firma(forma), zegar=zegar, config=Path("brak-configu.toml"), conn=None),
+    )
 
 
 def _nie_dotyczy(komunikat: str) -> OpisOdmowy:

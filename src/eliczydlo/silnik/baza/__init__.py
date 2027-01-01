@@ -7,8 +7,10 @@ w `schemat_migracja` w jednej transakcji, a wydanego pliku nie wolno zmienić.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sqlite3
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -36,6 +38,23 @@ class _Migracja:
     tresc: str
 
 
+def utworz_plik_wedlug_umaski(sciezka: Path) -> None:
+    """Zakłada brakujący plik bazy z trybem 0666 minus umaska procesu. Istniejącego pliku nie rusza.
+
+    SQLite zakłada nowy plik z trybem 0644, a przy umasce 0007 grupa nie dostaje wtedy zapisu: na serwerze
+    baza wychodziła 0640 i proces z tej grupy nie mógł w niej pisać. Na Windows prawa plików działają inaczej,
+    więc tam zostaje zwykłe zakładanie przez SQLite.
+    """
+    if sys.platform == "win32":
+        return
+    try:
+        deskryptor = os.open(sciezka, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+    except OSError:
+        # Brak katalogu albo praw zgłosi SQLite własnym błędem przy otwarciu, więc tu nic nie zakładamy.
+        return
+    os.close(deskryptor)
+
+
 def otworz(sciezka: Path, *, tylko_odczyt: bool = False) -> sqlite3.Connection:
     """Otwiera połączenie z kluczami obcymi. Tylko odczyt wymusza tryb `ro` na poziomie SQLite."""
     if sqlite3.sqlite_version_info < NAJNIZSZA_WERSJA_SQLITE:
@@ -54,6 +73,8 @@ def otworz(sciezka: Path, *, tylko_odczyt: bool = False) -> sqlite3.Connection:
             f"{sciezka.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None
         )
     else:
+        # Tylko zapis zakłada plik. Odczyt niczego nie tworzy, więc brak pliku zostaje błędem SQLite.
+        utworz_plik_wedlug_umaski(sciezka)
         conn = sqlite3.connect(sciezka, isolation_level=None)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -63,6 +84,15 @@ def otworz_wylacznie(sciezka: Path) -> sqlite3.Connection:
     """Otwiera istniejący plik bez tworzenia i bez czekania: zajęta baza zgłasza `sqlite3.OperationalError` od razu."""
     # Tryb `rw` nie tworzy pliku, którego brak, więc literówka w ścieżce nie zakłada pustej bazy.
     return sqlite3.connect(f"{sciezka.resolve().as_uri()}?mode=rw", uri=True, timeout=0, isolation_level=None)
+
+
+def czy_uszkodzenie(blad: sqlite3.DatabaseError) -> bool:
+    """Czy błąd SQLite mówi, że plik bazy jest uszkodzony. Zajęta albo nieczytelna baza to inny błąd."""
+    # Maska zdejmuje rozszerzenie kodu, np. SQLITE_CORRUPT_INDEX, bo dotyczy tej samej przyczyny.
+    return blad.sqlite_errorcode & 0xFF in _KODY_USZKODZENIA
+
+
+_KODY_USZKODZENIA = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
 
 
 def migruj(conn: sqlite3.Connection, *, teraz: datetime) -> tuple[str, ...]:

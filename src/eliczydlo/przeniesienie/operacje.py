@@ -38,7 +38,7 @@ from eliczydlo.silnik.baza.kopia import (
     kopie,
     odtworz_kopie,
     ostatni_wpis,
-    sprawdz_kopie,
+    sprawdz_odtworzenie,
 )
 from eliczydlo.silnik.kontekst import KontekstProgramu
 from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
@@ -147,25 +147,16 @@ def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia
     stara = sciezka_starej(config_firmy(k))
     kopia = _wybrana_kopia(config_firmy(k), d.kopia)
     # Odmowy wychodzą już w podglądzie, zanim użytkownik potwierdzi. Warunki są te same co w `odtworz_kopie`.
-    sprawdz_kopie(kopia.plik)
+    # Sprawdzenie bieżącej bazy otwiera ją do zapisu. Jedyną zmianą w danych jest wtedy cofnięcie gorącego
+    # dziennika, które SQLite i tak wykona przy najbliższym otwarciu firmy.
+    sprawdz_odtworzenie(stara, kopia.plik)
     nowa = sciezka_nowej(stara)
-    if nowa.exists():
-        try:
-            sprawdz_kopie(nowa)
-        except Odmowa:
-            pass
-        else:
-            raise Odmowa(
-                kod="baza.nowa_baza_sprawna",
-                komunikat=f"Nowa baza {nowa.name} jest sprawna, więc kopia jej nie zastąpi.",
-                co_dalej="Odtworzenie działa tylko przy braku albo uszkodzeniu nowej bazy.",
-            )
     wpis = ostatni_wpis(kopia.plik)
     # Odtworzenie cofa dane do chwili kopii, więc ostatni wpis trzeba pokazać przed potwierdzeniem.
     return PodgladOdtworzenia(
         skutki=(
             f"Nowa baza {nowa.name} powstanie z kopii {kopia.nazwa}.",
-            "Uszkodzona nowa baza zostanie odsunięta pod nową nazwę, nie skasowana.",
+            "Uszkodzona nowa baza razem z dziennikiem zostanie odsunięta pod nową nazwę, nie skasowana.",
         ),
         kopia=kopia.nazwa,
         utworzono=kopia.utworzono.isoformat(),

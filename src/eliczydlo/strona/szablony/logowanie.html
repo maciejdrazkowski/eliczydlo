@@ -2,6 +2,7 @@
 {% extends "baza.html" %}
 {% from "skladniki.html" import naglowek, formularz_prosty, pole_tekstu with context %}
 {% block tytul %}Logowanie{% endblock %}
+{% block sesja %}{% endblock %}
 {% block tresc %}
 {{ naglowek("Logowanie", "Najpierw login i hasło, potem drugi składnik.") }}
 {% call formularz_prosty("/logowanie", "Dalej") %}

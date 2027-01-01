@@ -12,6 +12,16 @@ sha256 = "88b1c3c72dcb5ea3c9ac412b819375a606402bab21cfe62ba03b31defdc06a2e"
 tresc = "§ 2. Wynagrodzenie za pracę płatne raz w miesiącu wypłaca się z dołu, niezwłocznie po ustaleniu jego pełnej wysokości, niepóźniej jednak niż w ciągu pierwszych 10 dni następnego miesiąca kalendarzowego."
 
 [[jednostka]]
+jednostka = "art. 85 § 3"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "24d00e3421d6d584eb6dcc366fed189922d2159da64df8ed42fbd2b6e0bed335"
+tresc = "§ 3. Jeżeli ustalony dzień wypłaty wynagrodzenia za pracę jest dniem wolnym od pracy, wynagrodzenie wypłaca się w dniu poprzedzającym."
+
+[[jednostka]]
 jednostka = "art. 92 § 1 pkt 1"
 
 [[jednostka.wersja]]

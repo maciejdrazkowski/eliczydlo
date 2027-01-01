@@ -275,3 +275,88 @@ def test_zatwierdzona_deklaracja_nie_przechodzi_przez_or_replace(
     )
     with pytest.raises(sqlite3.IntegrityError, match="baza.podmiana"):
         conn.execute(zamien)
+
+
+def _pelne_migracje(tmp_path: Path) -> sqlite3.Connection:
+    # Prawdziwe migracje z pakietu. 0003 przebudowuje wpłatę i zapłatę, więc dopiero
+    # ten zestaw pokazuje wyzwalacze, które działają w programie.
+    conn = baza.otworz(tmp_path / "firma.db")
+    baza.migruj(conn, teraz=TERAZ)
+    return conn
+
+
+def _deklaracja(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO deklaracja (rodzaj, od, \"do\", numer_korekty, utworzono) "
+        "VALUES ('JPK', '2027-01-01', '2027-01-31', 0, 'T')"
+    )
+
+
+def _wysylka(conn: sqlite3.Connection, polecenie: str) -> None:
+    conn.execute(
+        "INSERT INTO wysylka (id_polecenia, kanal, srodowisko, deklaracja_id, rozpoczeto, "
+        "utworzono) VALUES (?, 'JPK', 'testowe', 1, '2027-01-02T10:00:00.000Z', 'T')",
+        (polecenie,),
+    )
+
+
+def test_druga_proba_po_zakonczonej_przechodzi_a_druga_otwarta_odrzucona(
+    tmp_path: Path,
+) -> None:
+    conn = _pelne_migracje(tmp_path)
+    _deklaracja(conn)
+    _wysylka(conn, "a" * 32)
+    conn.execute(
+        "UPDATE wysylka SET zakonczono = '2027-01-02T11:00:00.000Z', wynik = 'odrzucone' "
+        "WHERE id_polecenia = ?",
+        ("a" * 32,),
+    )
+
+    _wysylka(conn, "b" * 32)
+    with pytest.raises(sqlite3.IntegrityError, match="baza.podmiana"):
+        _wysylka(conn, "c" * 32)
+
+
+# Kolejność parametrów jest ta sama dla obu tabel: id, kwota_gr, rodzaj_zapisu, koryguje_id,
+# powod_korekty. `id` NULL daje wiersz z numerem z bazy, a podany id zastępuje wiersz.
+_ZAPIS_SQL: dict[str, str] = {
+    "wplata": (
+        "INSERT INTO wplata (id, rodzaj, data, okres, kwota_gr, rodzaj_zapisu, koryguje_id, "
+        "powod_korekty, utworzono) VALUES (?, 'podatek', '2027-01-10', '2027-01', ?, ?, ?, ?, 'T')"
+    ),
+    "zaplata": (
+        "INSERT INTO zaplata (id, data, kwota_gr, waluta, sposob, rodzaj_zapisu, koryguje_id, "
+        "powod_korekty, utworzono) VALUES (?, '2027-01-10', ?, 'PLN', 'wyciag', ?, ?, ?, 'T')"
+    ),
+}
+
+
+def _zapis(
+    conn: sqlite3.Connection,
+    tabela: str,
+    id_: int | None,
+    kwota_gr: int,
+    rodzaj_zapisu: str,
+    koryguje_id: int | None = None,
+    powod: str | None = None,
+    zastap: bool = False,
+) -> None:
+    sql = _ZAPIS_SQL[tabela]
+    if zastap:
+        sql = sql.replace("INSERT INTO", "INSERT OR REPLACE INTO", 1)
+    conn.execute(sql, (id_, kwota_gr, rodzaj_zapisu, koryguje_id, powod))
+
+
+@pytest.mark.parametrize("tabela", ["wplata", "zaplata"])
+def test_poprawka_po_stornie_przechodzi_a_drugie_storno_i_zamiana_odrzucone(
+    tmp_path: Path, tabela: str
+) -> None:
+    conn = _pelne_migracje(tmp_path)
+    _zapis(conn, tabela, None, 100000, "pierwotny")
+    _zapis(conn, tabela, None, -100000, "storno", 1, "Pomyłka")
+    _zapis(conn, tabela, None, 120000, "poprawka", 1, "Poprawiona kwota")
+
+    with pytest.raises(sqlite3.IntegrityError, match="baza.podmiana"):
+        _zapis(conn, tabela, None, -100000, "storno", 1, "Pomyłka")
+    with pytest.raises(sqlite3.IntegrityError, match="baza.podmiana"):
+        _zapis(conn, tabela, 2, -100000, "storno", 1, "Pomyłka", zastap=True)

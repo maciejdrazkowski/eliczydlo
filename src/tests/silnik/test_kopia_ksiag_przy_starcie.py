@@ -131,8 +131,11 @@ def test_pierwsza_kopia_po_przelaczeniu_idzie_do_katalogu_z_configu(tmp_path: Pa
         encoding="utf-8",
     )
     nowa = _nowa(tmp_path)
+    # Kopia bierze prawa ze starej bazy, więc jej plik musi istnieć, tak jak przy przełączeniu.
+    stara = tmp_path / "eliczydlo.db"
+    stara.touch()
 
-    ostrzezenia = _pierwsza_kopia(nowa, config, Zegar(staly=PORANEK))
+    ostrzezenia = _pierwsza_kopia(nowa, stara, config, Zegar(staly=PORANEK))
 
     assert ostrzezenia == ()
     (kopia,) = kopie(zrzuty)

@@ -65,3 +65,30 @@ spolka.kapital_zakladowy	firma	ustawienie	spolka.kapital_zakladowy
 rok_obrotowy.poczatek	modul:ksiegi	okres_obrotowy	data_od	Początek roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
 rok_obrotowy.koniec	modul:ksiegi	okres_obrotowy	data_do	Koniec roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
 spolka.organ_zatwierdzajacy	modul:ksiegi			Plan nie ma tabeli dla uchwały organu zatwierdzającego sprawozdanie. Sprawozdanie i jego zatwierdzenie należą do modułu ksiegi, więc wartość czeka na ten moduł i nie ginie po cichu.
+zus.nazwa_skrocona_platnika	firma	ustawienie	zus.nazwa_skrocona_platnika	
+zus.platnik_pobiera_wynagrodzenie	firma	ustawienie	zus.platnik_pobiera_wynagrodzenie	
+zus.producent_programu	komputer			
+zdalny.ssh	komputer			
+zdalny.host	komputer			
+zdalny.polecenie	komputer			
+zdalny.katalog_kopii	komputer			
+web.baza_kont	komputer			
+web.rp_id	komputer			
+web.origin	komputer			
+kolejka.limit_porzucenia_s	komputer			
+kolejka.odstep_s	komputer			
+bank_csv.kolumna_data_waluty	komputer			
+bank_csv.kolumna_opis	komputer			
+bank_csv.separator	komputer			
+bank_csv.kolumna_kwota	komputer			
+bank_csv.kolumna_kwota_wplyw	komputer			
+bank_csv.kolumna_kwota_wyplyw	komputer			
+bank_csv.kolumna_data_ksiegowania	komputer			
+bank_csv.kolumna_saldo_po	komputer			
+bank_csv.kolumna_kontrahent_nazwa	komputer			
+bank_csv.kolumna_kontrahent_rachunek	komputer			
+bank_csv.kolumna_referencja	komputer			
+bank_csv.kolumna_rachunek_wlasny	komputer			
+bank_csv.format_daty	komputer			
+bank_csv.format_kwoty_przecinek	komputer			
+tryb.przeniesiono_na	znika			Stary program wskazuje, dokąd przeniesiono dane. Nowy program tego nie czyta, bo stary układ przestaje działać.

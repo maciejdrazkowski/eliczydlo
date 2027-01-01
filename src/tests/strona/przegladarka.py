@@ -58,8 +58,11 @@ class Serwer:
     def __init__(self, katalog: Path) -> None:
         self.katalog = katalog
         self.zapytania: list[Zapytanie] = []
+        # Ścieżki wszystkich żądań GET, także tych z pliku, więc widać przejście na inną stronę
+        self.odwiedzone: list[str] = []
         self._odpowiedzi: dict[str, Odpowiedz] = {}
         zapytania = self.zapytania
+        odwiedzone = self.odwiedzone
         odpowiedzi = self._odpowiedzi
 
         class Obsluga(SimpleHTTPRequestHandler):
@@ -70,7 +73,17 @@ class Serwer:
                 dlugosc = int(self.headers.get("Content-Length", "0"))
                 cialo = self.rfile.read(dlugosc).decode("utf-8", "replace")
                 zapytania.append(Zapytanie(self.path, self.headers.get("HX-Request") == "true", cialo))
-                odpowiedz = odpowiedzi.get(self.path, Odpowiedz(204, b"", ()))
+                self._odeslij(odpowiedzi.get(self.path, Odpowiedz(204, b"", ())))
+
+            def do_GET(self) -> None:  # noqa: N802 - nazwa z biblioteki standardowej
+                odwiedzone.append(self.path)
+                odpowiedz = odpowiedzi.get(self.path)
+                if odpowiedz is None:
+                    super().do_GET()
+                else:
+                    self._odeslij(odpowiedz)
+
+            def _odeslij(self, odpowiedz: Odpowiedz) -> None:
                 self.send_response(odpowiedz.status)
                 for nazwa, wartosc in odpowiedz.naglowki:
                     self.send_header(nazwa, wartosc)

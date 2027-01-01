@@ -143,6 +143,16 @@ def _wersja_z_koncem(do: str, koniec: str, zalezy: str = "") -> str:
     )
 
 
+def _wersja_bez_konca(zalezy: str) -> str:
+    """Wersja bez `do`, od 2024-01-01, z `koniec_zalezy_od` jak fakt vat.stawka_podstawowa w danych."""
+    return (
+        f'\n[[fakt.wersja]]\nod = 2024-01-01\nod_rodzaj = "przepis"\n'
+        f'od_podstawa = {{ eli = "{ELI_PIT}", jednostka = "art. 30c ust. 1" }}\n'
+        f'podstawy = [{{ eli = "{ELI_PIT}", jednostka = "art. 30c ust. 1" }}]\n'
+        f'wartosc = "0.23"\n{zalezy}'
+    )
+
+
 def _zapisz_dane(kat: Path, nazwa: str, tekst: str) -> None:
     (kat / "przepisy" / "dane" / nazwa).write_text(tekst, encoding="utf-8")
 
@@ -343,14 +353,55 @@ def test_nastepna_wartosc_z_nastepczynia_nie_daje_zgloszenia(katalog: Path) -> N
     ("vat.stawka_testowa", date(2027, 11, 1), 1),
     ("pit.testowa_stawka", date(2027, 11, 1), 1),
 ])
-def test_koniec_zalezy_od_daje_zgloszenie_od_1_listopada(katalog: Path, klucz: str, dzisiaj: date, oczekiwano: int) -> None:
-    """Fakt kończący się 31.12.2027 z osobnym aktem o końcu: zgłoszenie od 1.11.2027, a 23 % VAT tak samo."""
+def test_koniec_zalezy_od_z_do_daje_zgloszenie_od_1_listopada(katalog: Path, klucz: str, dzisiaj: date, oczekiwano: int) -> None:
+    """Wersja z `do` 31.12.2027 i osobnym aktem o końcu: zgłoszenie od 1.11.2027 z datą `do` w tytule."""
     zalezy = 'koniec_zalezy_od = { opis = "obwieszczenie z art. 146ef ust. 2, do 31 października", fraza = "końca okresu obowiązywania stawek podatku" }\n'
     _zapisz_dane(katalog, "vat.toml", _dane_faktu(klucz, "art. 30c ust. 1", _wersja_z_koncem("2027-12-31", "uchylony", zalezy)))
     zgloszenia = sprawdz_przepisy.zgloszenia_danych(dzisiaj, katalog)
     assert len(zgloszenia) == oczekiwano
     if oczekiwano:
         assert zgloszenia[0].tytul == f"Przepisy: koniec {klucz} (2027-12-31) nieogłoszony, minął 31 października"
+
+
+@pytest.mark.parametrize(("dzisiaj", "oczekiwano"), [
+    (date(2027, 10, 31), 0),
+    (date(2027, 11, 1), 1),
+])
+def test_koniec_zalezy_od_bez_do_na_prawdziwych_danych(dzisiaj: date, oczekiwano: int) -> None:
+    """vat.stawka_podstawowa w danych nie ma `do`: zgłoszenie od 1.11.2027 z rokiem w tytule, bez testowych danych."""
+    tytul = "Przepisy: koniec vat.stawka_podstawowa (rok 2027) nieogłoszony, minął 31 października"
+    zgloszenia = [z for z in sprawdz_przepisy.zgloszenia_danych(dzisiaj) if z.tytul == tytul]
+    assert len(zgloszenia) == oczekiwano
+
+
+def test_koniec_zalezy_od_bez_do_ma_rok_w_tytule(katalog: Path) -> None:
+    zalezy = 'koniec_zalezy_od = { opis = "obwieszczenie z art. 146ef ust. 2, do 31 października", fraza = "końca okresu obowiązywania stawek podatku" }\n'
+    _zapisz_dane(katalog, "vat.toml", _dane_faktu("vat.stawka_testowa", "art. 30c ust. 1", _wersja_bez_konca(zalezy)))
+    tytuly = [z.tytul for z in sprawdz_przepisy.zgloszenia_danych(date(2028, 11, 1), katalog)]
+    assert tytuly == ["Przepisy: koniec vat.stawka_testowa (rok 2028) nieogłoszony, minął 31 października"]
+
+
+def test_koniec_zalezy_od_bez_do_z_nastepczynia_nie_daje_zgloszenia(katalog: Path) -> None:
+    zalezy = 'koniec_zalezy_od = { opis = "obwieszczenie z art. 146ef ust. 2, do 31 października", fraza = "końca okresu obowiązywania stawek podatku" }\n'
+    wersje = _wersja_bez_konca(zalezy) + (
+        '\n[[fakt.wersja]]\nod = 2027-01-01\nod_rodzaj = "przepis"\n'
+        f'od_podstawa = {{ eli = "{ELI_PIT}", jednostka = "art. 30c ust. 1" }}\n'
+        f'podstawy = [{{ eli = "{ELI_PIT}", jednostka = "art. 30c ust. 1" }}]\nwartosc = "0.20"\n'
+    )
+    _zapisz_dane(katalog, "vat.toml", _dane_faktu("vat.stawka_testowa", "art. 30c ust. 1", wersje))
+    assert sprawdz_przepisy.zgloszenia_danych(date(2028, 11, 1), katalog) == []
+
+
+def test_koniec_zalezy_od_bez_do_zgloszenie_zeszlego_roku_nie_blokuje(katalog: Path) -> None:
+    """Otwarte zgłoszenie z zeszłego roku nie blokuje zgłoszenia na nowy rok: tytuł niesie rok, a duplikat jest po tytule."""
+    zalezy = 'koniec_zalezy_od = { opis = "obwieszczenie z art. 146ef ust. 2, do 31 października", fraza = "końca okresu obowiązywania stawek podatku" }\n'
+    _zapisz_dane(katalog, "vat.toml", _dane_faktu("vat.stawka_testowa", "art. 30c ust. 1", _wersja_bez_konca(zalezy)))
+    zeszly = sprawdz_przepisy.zgloszenia_danych(date(2027, 11, 1), katalog)
+    biezacy = sprawdz_przepisy.zgloszenia_danych(date(2028, 11, 1), katalog)
+    assert [z.tytul for z in zeszly] != [z.tytul for z in biezacy]
+    gh = FikcyjnyGh(otwarte=[z.tytul for z in zeszly])
+    utworzone = _czujka.zglos(_czujka.Raport(zmiany=biezacy), wykonaj=gh, etykieta="przepisy")
+    assert utworzone == [z.tytul for z in biezacy]
 
 
 def test_frazy_z_danych_biorą_fraze_koniec_zalezy_od(katalog: Path) -> None:
@@ -794,7 +845,7 @@ PROBKI_FRAZ = (
     ("odsetek ustawowych za opóźnienie w transakcjach handlowych", "eli-search-title-odsetki-handlowe.json"),
     ("przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw", "eli-search-title-wynagrodzenie-gus.json"),
     ("kwoty ograniczenia rocznej podstawy wymiaru składek", "eli-search-title-kwoty-ograniczenia.json"),
-    # Odpowiedź bez pozycji, pobrana z API 2027-01-01: fraza jest w FRAZY_TYTULOW i bez próbki bieg dostaje ostrzeżenie.
+    # Odpowiedź bez pozycji, pobrana z API 2027-01-01. Fraza pochodzi z danych przepisów (`koniec_zalezy_od`), nie z FRAZY_TYTULOW.
     ("końca okresu obowiązywania stawek podatku", "eli-search-title-koniec-okresu-stawek.json"),
     ("stawek podatku od towarów i usług", "eli-search-title-stawki-vat.json"),
     ("zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych", "eli-search-title-zwolnienia-jpk.json"),
@@ -866,7 +917,8 @@ def _akt_nie_jest_obwieszczeniem(wpis: dict) -> bool:
     return not wpis["tytul"].startswith("Obwieszczenie") and wpis["ma_tekst_jednolity"] is False
 
 def _frazy(fraza: str) -> list:
-    return [f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza == fraza]
+    """Frazy, z którymi biegnie czujka: stała lista i frazy z `koniec_zalezy_od` danych (ich nie ma w FRAZY_TYTULOW)."""
+    return [f for f in (*sprawdz_przepisy.FRAZY_TYTULOW, *sprawdz_przepisy.frazy_z_danych()) if f.fraza == fraza]
 
 def _ordynacja_art81() -> str:
     return _zloty_tekst("ordynacja-art81-fragment.txt")
@@ -902,12 +954,15 @@ def _probka_z_pozycja(plik: str) -> dict:
     return {"count": 1, "totalCount": 1, "items": [_zloty_json(SZABLON_POZYCJI)["items"][0]]}
 
 
-def _pozycja_fikcyjna(plik: str, eli: str) -> bytes:
-    """Prawdziwa próbka wyszukiwania z pierwszą pozycją przepisaną na identyfikator spoza `znane`.
+def _wzor_fikcyjny(pozycja: dict, eli: str) -> dict:
+    """Pozycja z próbki z identyfikatorem `eli` spoza `znane`; podstawa i daty zostają z próbki."""
+    return {**pozycja, "ELI": eli, "displayAddress": "Dz.U. 2099 poz. 1"}
 
-    Reszta odpowiedzi zostaje, więc podstawa prawna i data wejścia w życie pochodzą z próbki."""
+
+def _pozycja_fikcyjna(plik: str, eli: str) -> bytes:
+    """Odpowiedź wyszukiwania z pierwszą pozycją przepisaną na `eli`; licznik zgadza się z listą (`_probka_z_pozycja`)."""
     dane = _probka_z_pozycja(plik)
-    dane["items"][0] = {**dane["items"][0], "ELI": eli, "displayAddress": "Dz.U. 2099 poz. 1"}
+    dane["items"][0] = _wzor_fikcyjny(dane["items"][0], eli)
     return json.dumps(dane).encode()
 
 def _pozycja_zmiany(eli: str, referencje: dict) -> dict:
@@ -921,7 +976,8 @@ def _pozycja_zmiany(eli: str, referencje: dict) -> dict:
     }
 
 def _szczegoly_fikcyjne(plik: str, eli: str) -> bytes:
-    return json.dumps({"ELI": eli, "references": _probka_z_pozycja(plik)["items"][0]["references"]}).encode()
+    """Szczegóły tego samego aktu: cała pozycja z próbki, a nie sam wycinek `references`."""
+    return json.dumps(_wzor_fikcyjny(_probka_z_pozycja(plik)["items"][0], eli)).encode()
 
 def _tj_pozycja(*, nowelizacje_po: list[str] | None = None) -> dict:
     referencje: dict = {"Tekst jednolity dla aktu": [{"id": ELI_PIT, "date": "2026-12-01"}]}

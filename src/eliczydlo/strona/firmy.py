@@ -7,6 +7,8 @@ ten w każdej bazie jest równy 1.
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -15,6 +17,7 @@ from fastapi import FastAPI, Request
 from starlette.responses import RedirectResponse, Response
 
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_ostatnia
+from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, wczytaj_rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, stara_baza_firmy
 from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
@@ -26,7 +29,9 @@ from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import csrf_tokenu, tozsamosc, zmien_firme
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
-from eliczydlo.strona.widok import Czynnosc, Komunikat, PozycjaWyboru, Pusto
+from eliczydlo.strona.widok import Czynnosc, Komunikat, PozycjaWyboru, Pusto, Ton
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +68,7 @@ def dostep(request: Request) -> Dostep:
     if _ustawienia(request).tryb is Tryb.KOPIA:
         return Dostep(
             config=wpis.config,
-            baza=_kopia_do_odczytu(request),
+            baza=_kopia_do_odczytu(request, wpis.config),
             tylko_odczyt=True,
             powod="Kopia jest tylko do odczytu.",
         )
@@ -77,12 +82,12 @@ def srodowisko_strony(ust: UstawieniaStrony, sr: Srodowisko) -> Srodowisko:
     if ust.tryb is not Tryb.KOPIA:
         return sr
     plik_okna = ust.rejestr.parent / PLIK_OKNA
-    return replace(sr, baza=lambda _config: plik_ostatniej_kopii(plik_okna))
+    return replace(sr, baza=lambda config: plik_ostatniej_kopii(plik_okna, config))
 
 
-def _kopia_do_odczytu(request: Request) -> Path:
-    """Plik ostatniej kopii z katalogu `[okno.kopia]`. Brak kopii to odmowa, nie pusta baza."""
-    return plik_ostatniej_kopii(_ustawienia(request).rejestr.parent / PLIK_OKNA)
+def _kopia_do_odczytu(request: Request, config: Path) -> Path:
+    """Plik ostatniej kopii tej firmy z katalogu `[okno.kopia]`. Brak kopii to odmowa, nie pusta baza."""
+    return plik_ostatniej_kopii(_ustawienia(request).rejestr.parent / PLIK_OKNA, config)
 
 
 def configi_do_zadan(ust: UstawieniaStrony) -> tuple[Path, ...]:
@@ -161,6 +166,29 @@ _OPIS_STANU: Mapping[StanFirmy, str] = {
 _OPIS_BEZ_CONFIGU = "Nie udało się odczytać configu firmy."
 _OPIS_BRAK_CONFIGU = "Ta firma jest w rejestrze, ale jej configu nie znaleziono."
 
+# Powód z `/firmy?powod=...`, który strona lokalna daje przy starcie z `--config`. Adres niesie tylko kod z tej listy,
+# bo tekst z adresu pokazałby cudzy komunikat. Nieznany kod nie pokazuje nic.
+POWOD_CONFIG_NIECZYTELNY = "config_nieczytelny"
+POWOD_NIP_W_INNYM_CONFIGU = "nip_w_innym_configu"
+POWOD_CONFIG_POZA_REJESTREM = "config_poza_rejestrem"
+_KOMUNIKATY_POWODU: Mapping[str, Komunikat] = {
+    POWOD_CONFIG_NIECZYTELNY: Komunikat(
+        ton=Ton.UWAGA,
+        co_sie_stalo="Config wskazany przy uruchomieniu nie da się odczytać jako config firmy.",
+        co_dalej="Wskaż config.toml z sekcją [firma], z NIP-em i nazwą. Firmy z listy nie zmieniły się.",
+    ),
+    POWOD_NIP_W_INNYM_CONFIGU: Komunikat(
+        ton=Ton.UWAGA,
+        co_sie_stalo="Firma o tym NIP jest już w rejestrze, ale z innym configiem.",
+        co_dalej="Otwórz firmę z listy. Drugi wpis dla tego samego NIP nie powstaje.",
+    ),
+    POWOD_CONFIG_POZA_REJESTREM: Komunikat(
+        ton=Ton.UWAGA,
+        co_sie_stalo="Tego configu nie ma w rejestrze firm, a w tym trybie programu firm do rejestru się nie dopisuje.",
+        co_dalej="Otwórz firmę z listy albo uruchom program w trybie lokalnym.",
+    ),
+}
+
 
 def podlacz_firmy(aplikacja: FastAPI) -> None:
     aplikacja.add_api_route("/firmy", _lista_firm, methods=["GET"], name="firmy")
@@ -198,7 +226,7 @@ def _lista_firm(request: Request) -> Response:
         for w in wczytaj_rejestr(ust.rejestr)
     )
     ekran = EkranFirm(
-        komunikat=None,
+        komunikat=_KOMUNIKATY_POWODU.get(request.query_params.get("powod", "")),
         wiersze=wiersze,
         pusto=Pusto("Brak firm w rejestrze."),
         nowa=_czynnosc_nowej_firmy(ust),
@@ -246,7 +274,19 @@ async def wybierz_firme(request: Request, id: str) -> Response:
     zmien_firme(request, wpis.id)
     if _ustawienia(request).tryb is Tryb.KOPIA:
         return RedirectResponse("/", status_code=303)
+    _uzupelnij_znacznik(wpis)
     return RedirectResponse(przekierowanie_firmy(wpis) or "/", status_code=303)
+
+
+def _uzupelnij_znacznik(wpis: WpisFirmy) -> None:
+    # Otwarcie firmy dopisuje znacznik, którego brakuje, ale błąd zapisu to tylko ostrzeżenie w logu.
+    # Tryb KOPIA tego nie robi, bo jego config może wskazywać cudzy dysk, a kopia jest tylko do odczytu.
+    try:
+        stara = stara_baza_firmy(wpis.config)
+        if stan_firmy(stara) is StanFirmy.NOWA:
+            uzupelnij_znacznik(stara)
+    except (OSError, sqlite3.Error, Odmowa) as blad:
+        _LOG.warning("Nie udało się uzupełnić znacznika firmy %s: %s", wpis.id, blad)
 
 
 def _ustawienia(request: Request) -> UstawieniaStrony:

@@ -328,3 +328,27 @@ def test_blad_programu_bez_odmowy_pokazuje_kod(
     assert ramka.wykonaj_zlecenie((sys.executable, str(program)), zlecenie) == 3
     assert komunikaty == ["Zlecenia ksiąg nie udało się wykonać (kod 3)."]
     assert zlecenie.exists()
+
+
+def test_tryb_pytania_bez_gi_zglasza_kod_na_stderr_i_w_logu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    # `None` w sys.modules sprawia, że `import gi` zgłasza ImportError, tak jak w środowisku bez PyGObject.
+    monkeypatch.setitem(sys.modules, "gi", None)
+
+    assert ramka.main(["--pytanie", "Kopia", "Otworzyć?"]) == ramka.KOD_BRAK_OKNA
+    blad = capsys.readouterr().err
+    assert "Otworzyć?" in blad
+    assert f"(kod {ramka.KOD_BRAK_OKNA})" in blad
+    assert "Traceback" not in blad
+    assert f"(kod {ramka.KOD_BRAK_OKNA})" in (tmp_path / "eliczydlo" / "okno.log").read_text(encoding="utf-8")
+
+
+def test_tryb_pytania_pisze_odpowiedz_na_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ramka, "_gtk_pytanie", lambda _tytul, _tresc: False)
+
+    assert ramka.main(["--pytanie", "Kopia", "Otworzyć?"]) == 0
+    assert capsys.readouterr().out == "nie\n"

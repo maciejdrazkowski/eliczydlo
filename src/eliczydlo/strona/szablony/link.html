@@ -2,6 +2,7 @@
 {% extends "baza.html" %}
 {% from "skladniki.html" import naglowek, formularz_prosty, pole_tekstu with context %}
 {% block tytul %}Rejestracja drugiego składnika{% endblock %}
+{% block sesja %}{% endblock %}
 {% block tresc %}
 {{ naglowek("Rejestracja drugiego składnika", "Link jest jednorazowy i ważny 15 minut. Zaloguj się hasłem konta, a potem dodasz składnik.") }}
 {% call formularz_prosty("/logowanie/link/" ~ e.link, "Dalej") %}

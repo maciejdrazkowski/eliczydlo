@@ -8,33 +8,37 @@ from dataclasses import replace
 
 import pytest
 
-from eliczydlo.silnik.baza.klasy import Klasa, OpisTabeli
+from eliczydlo.silnik.baza.klasy import Klasa, Klucz, OpisTabeli
 from eliczydlo.silnik.baza.kontrola_schematu import sprawdz
 from eliczydlo.silnik.baza.wzorce import wyzwalacze
 from tabele_probne import DDL, OPISY
 
 # Tabele pozycji dostają własne opisy, bo `sprawdz` zgłasza tabelę bez opisu. Mają klasę
-# rodzica, a ich wyzwalacze generuje opis rodzica, nie one same. Klucze wymieniają
-# każdy UNIQUE, także częściowy i `cofa_id`.
+# rodzica, a ich wyzwłacze generuje opis rodzica, nie one same. Klucze wymieniają
+# każdy UNIQUE, także częściowy z warunkiem i `cofa_id`.
+STORNO = ("rodzaj_zapisu", "= 'storno'")
 PELNE: dict[str, OpisTabeli] = {
     **OPISY,
     "probny_zapis": replace(
-        OPISY["probny_zapis"], klucze=(("rok", "lp"), ("koryguje_id",))
+        OPISY["probny_zapis"],
+        klucze=(Klucz(("rok", "lp")), Klucz(("koryguje_id",), gdy=(STORNO,))),
     ),
-    "probny_przychod": replace(OPISY["probny_przychod"], klucze=(("koryguje_id",),)),
-    "probny_decyzja": replace(OPISY["probny_decyzja"], klucze=(("cofa_id",),)),
-    "zamkniecie": replace(OPISY["zamkniecie"], klucze=(("cofa_id",),)),
+    "probny_przychod": replace(
+        OPISY["probny_przychod"], klucze=(Klucz(("koryguje_id",), gdy=(STORNO,)),)
+    ),
+    "probny_decyzja": replace(OPISY["probny_decyzja"], klucze=(Klucz(("cofa_id",)),)),
+    "zamkniecie": replace(OPISY["zamkniecie"], klucze=(Klucz(("cofa_id",)),)),
     "probny_zapis_kwota": OpisTabeli(
-        klasa=Klasa.ZAPIS, tworzy="rdzen", klucze=(("zapis_id", "kolumna"),)
+        klasa=Klasa.ZAPIS, tworzy="rdzen", klucze=(Klucz(("zapis_id", "kolumna")),)
     ),
     "probny_decyzja_punkt": OpisTabeli(
-        klasa=Klasa.DECYZJA, tworzy="rdzen", klucze=(("decyzja_id", "lp"),)
+        klasa=Klasa.DECYZJA, tworzy="rdzen", klucze=(Klucz(("decyzja_id", "lp")),)
     ),
     "probny_dokument_pozycja": OpisTabeli(
-        klasa=Klasa.DOKUMENT, tworzy="rdzen", klucze=(("dokument_id", "lp"),)
+        klasa=Klasa.DOKUMENT, tworzy="rdzen", klucze=(Klucz(("dokument_id", "lp")),)
     ),
     "probny_dokument_kwota": OpisTabeli(
-        klasa=Klasa.DOKUMENT, tworzy="rdzen", klucze=(("pozycja_id", "kolumna"),)
+        klasa=Klasa.DOKUMENT, tworzy="rdzen", klucze=(Klucz(("pozycja_id", "kolumna")),)
     ),
 }
 
@@ -191,12 +195,23 @@ def test_tabele_techniczne_sa_pomijane() -> None:
 @pytest.mark.parametrize(
     "klucze",
     [
-        pytest.param((("rok", "lp"),), id="brak-czesciowego-indeksu"),
-        pytest.param((("rok", "lp"), ("koryguje_id",), ("zatwierdzono",)), id="nadmiar"),
+        pytest.param((Klucz(("rok", "lp")),), id="brak-czesciowego-indeksu"),
+        pytest.param(
+            (
+                Klucz(("rok", "lp")),
+                Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),
+                Klucz(("zatwierdzono",)),
+            ),
+            id="nadmiar",
+        ),
+        pytest.param(
+            (Klucz(("rok", "lp")), Klucz(("koryguje_id",))),
+            id="warunek-czesciowego-indeksu-pominiety",
+        ),
     ],
 )
-def test_klucze_rozne_od_indeksow_daja_jeden_brak(klucze: tuple[tuple[str, ...], ...]) -> None:
-    # Wyzwalacze podmiany zależą od `klucze`, więc baza i opis muszą mieć ten sam zestaw.
+def test_klucze_rozne_od_indeksow_daja_jeden_brak(klucze: tuple[Klucz, ...]) -> None:
+    # Wyzwalacze podmiany zależą od `klucze` i ich warunku, więc baza i opis muszą mieć to samo.
     tabele = {**PELNE, "probny_zapis": replace(PELNE["probny_zapis"], klucze=klucze)}
     uwagi = sprawdz(_baza(tabele=tabele), tabele)
     assert len(uwagi) == 1
@@ -215,7 +230,7 @@ def test_klucz_z_wyrazeniem_czytany_z_definicji_indeksu() -> None:
     tabele = {
         **PELNE,
         "probny_kod": OpisTabeli(
-            klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("kod", "ifnull(nazwa, 0)"),)
+            klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(Klucz(("kod", "ifnull(nazwa, 0)")),)
         ),
     }
     assert sprawdz(_baza(DDL + EXPR_DDL, tabele), tabele) == ()
@@ -225,7 +240,7 @@ def test_klucz_wyrazenia_zapisany_jak_kolumna_daje_jeden_brak() -> None:
     tabele = {
         **PELNE,
         "probny_kod": OpisTabeli(
-            klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("kod", "nazwa"),)
+            klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(Klucz(("kod", "nazwa")),)
         ),
     }
     uwagi = sprawdz(_baza(DDL + EXPR_DDL, tabele), tabele)

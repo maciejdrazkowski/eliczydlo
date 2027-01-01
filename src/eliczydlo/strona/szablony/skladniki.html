@@ -182,10 +182,10 @@
 {% set nazwy = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"] %}
 <span class="miesiac-pole">
 <select id="{{ id }}" name="{{ p.klucz }}.miesiac"{{ aria }}{{ wymiana }}>
-{% for nazwa_miesiaca in nazwy %}<option value="{{ "%02d"|format(loop.index) }}"{% if p.wartosc[5:7] == "%02d"|format(loop.index) %} selected{% endif %}>{{ nazwa_miesiaca }}</option>{% endfor %}
+{% for nazwa_miesiaca in nazwy %}<option value="{{ "%02d"|format(loop.index) }}"{% if p.miesiac == "%02d"|format(loop.index) %} selected{% endif %}>{{ nazwa_miesiaca }}</option>{% endfor %}
 </select>
 <label for="{{ id }}-rok">Rok</label>
-<input type="text" id="{{ id }}-rok" name="{{ p.klucz }}.rok" value="{{ p.wartosc[:4] }}" inputmode="numeric">
+<input type="text" id="{{ id }}-rok" name="{{ p.klucz }}.rok" value="{{ p.rok }}" inputmode="numeric">
 </span>
 {% elif rodzaj in ("KWOTA", "LICZBA") %}
 <input type="text" inputmode="decimal" class="do-prawej" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{{ aria }}{{ wymiana }}>
@@ -517,14 +517,14 @@
   {% for g in t.grupy %}
   <details class="grupa"{% if not g.zwinieta %} open{% endif %}>
     <summary>{{ g.nazwa }} <span class="liczba">{{ g.liczba }}</span>{% if g.opis %} <span class="opis">{{ g.opis }}</span>{% endif %}</summary>
-    {{ _tabela_czesc(t.kolumny, g.nazwa, t.wiersze|selectattr("grupa", "equalto", g.klucz)|list, (), t.zgody) }}
+    {{ _tabela_czesc(t.kolumny, g.nazwa, t.wiersze|selectattr("grupa", "equalto", g.klucz)|list, (), t.zgody, t.panel) }}
   </details>
   {% endfor %}
   {% set bez_grupy = t.wiersze|rejectattr("grupa", "in", klucze)|list %}
-  {% if bez_grupy %}{{ _tabela_czesc(t.kolumny, t.podpis, bez_grupy, (), t.zgody) }}{% endif %}
-  {% if t.suma %}{{ _tabela_czesc(t.kolumny, t.podpis, (), t.suma, t.zgody) }}{% endif %}
+  {% if bez_grupy %}{{ _tabela_czesc(t.kolumny, t.podpis, bez_grupy, (), t.zgody, t.panel) }}{% endif %}
+  {% if t.suma %}{{ _tabela_czesc(t.kolumny, t.podpis, (), t.suma, t.zgody, t.panel) }}{% endif %}
   {% else %}
-  {{ _tabela_czesc(t.kolumny, t.podpis, t.wiersze, t.suma, t.zgody) }}
+  {{ _tabela_czesc(t.kolumny, t.podpis, t.wiersze, t.suma, t.zgody, t.panel) }}
   {% endif %}
   {% if t.zgody and t.wiersze %}{{ _zgody_formularz(t.zgody) }}{% endif %}
   {% if t.nastepne %}<p class="nastepne"><a href="{{ t.nastepne }}">Pokaż następne wiersze</a></p>{% endif %}
@@ -532,14 +532,14 @@
 {%- endmacro %}
 
 {# Jedna tabela z nagłówkiem, wierszami i sumą. Każda grupa i lista bez grupy idzie do własnej tabeli. #}
-{% macro _tabela_czesc(kolumny, podpis, wiersze, suma, zgody) -%}
+{% macro _tabela_czesc(kolumny, podpis, wiersze, suma, zgody, panel=false) -%}
 <table aria-label="{{ podpis }}">
   <thead>
     <tr>{% for k in kolumny %}<th scope="col" class="kol-{{ k.rodzaj.name.lower() }}{% if k.drugorzedna %} drugorzedna{% endif %}">{{ k.naglowek }}</th>{% endfor %}</tr>
   </thead>
   {% if wiersze %}
   <tbody>
-    {% for w in wiersze %}{{ _wiersz_tabeli(kolumny, w, zgody) }}{% endfor %}
+    {% for w in wiersze %}{{ _wiersz_tabeli(kolumny, w, zgody, panel) }}{% endfor %}
   </tbody>
   {% endif %}
   {% if suma %}
@@ -551,11 +551,12 @@
 {%- endmacro %}
 
 {# Wiersz: zgoda stoi w pierwszej komórce, a adres wiersza robi z niej odsyłacz, jeśli komórka nie ma własnego. #}
-{% macro _wiersz_tabeli(kolumny, w, zgody) -%}
+{# Z panelem odsyłacz wiersza ma hx-get, więc strzałka klika go i panel idzie za wierszem. Bez panelu strzałka tylko przenosi fokus. #}
+{% macro _wiersz_tabeli(kolumny, w, zgody, panel=false) -%}
 <tr{% if w.wybrany %} class="wybrany" aria-current="true"{% endif %}>
   {% for k in w.komorki %}
   {% if loop.first %}
-  {{ _komorka(k, kolumny[0], k.adres or w.adres, _zgoda(zgody, w) if zgody and w.zgoda.name != "BRAK" else "", w.poziom) }}
+  {{ _komorka(k, kolumny[0], k.adres or w.adres, _zgoda(zgody, w) if zgody and w.zgoda.name != "BRAK" else "", w.poziom, panel and not k.adres) }}
   {% else %}
   {{ _komorka(k, kolumny[loop.index0], k.adres) }}
   {% endif %}
@@ -564,8 +565,8 @@
 {%- endmacro %}
 
 {# Komórka: tekst jest zawsze escapowany, więc znacznik w nazwie wychodzi jako encje. #}
-{% macro _komorka(k, kolumna, adres="", przed="", poziom=0) -%}
-<td class="kol-{{ kolumna.rodzaj.name.lower() }}{% if kolumna.drugorzedna %} drugorzedna{% endif %} ton-{{ k.ton.name.lower() }}{% if poziom %} poziom-{{ poziom }}{% endif %}">{{ przed }}{% if adres %}<a href="{{ adres }}"{% if adres.startswith("/pliki/") and not adres.endswith(("/otworz", "/pokaz")) %} data-pobranie{% endif %}>{{ k.tekst }}</a>{% else %}{{ k.tekst }}{% endif %}{% if k.podtekst %}<span class="podtekst">{{ k.podtekst }}</span>{% endif %}</td>
+{% macro _komorka(k, kolumna, adres="", przed="", poziom=0, panel=false) -%}
+<td class="kol-{{ kolumna.rodzaj.name.lower() }}{% if kolumna.drugorzedna %} drugorzedna{% endif %} ton-{{ k.ton.name.lower() }}{% if poziom %} poziom-{{ poziom }}{% endif %}">{{ przed }}{% if adres %}<a href="{{ adres }}"{% if adres.startswith("/pliki/") and not adres.endswith(("/otworz", "/pokaz")) %} data-pobranie{% endif %}{% if panel %} hx-get="{{ adres }}" hx-target="#panel" hx-select="#panel" hx-swap="outerHTML" hx-sync="#panel:replace" hx-replace-url="true"{% endif %}>{{ k.tekst }}</a>{% else %}{{ k.tekst }}{% endif %}{% if k.podtekst %}<span class="podtekst">{{ k.podtekst }}</span>{% endif %}</td>
 {%- endmacro %}
 
 {# Pole zgody: wartość to id i kod wiersza, a przy nazwie „wybrane” samo id. Pole należy do formularza po atrybucie form, więc przycisk z paska wysyła je bez JavaScriptu. Przelicz dodaje żądanie po zmianie, a kolejna zmiana zastępuje oczekującą. #}

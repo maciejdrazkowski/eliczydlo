@@ -138,3 +138,28 @@ def test_przyjeta_roznica_w_nieznanej_tabeli_to_blad_programu(tmp_path: Path) ->
 
     with pytest.raises(ValueError, match="nie ma w opisach"):
         dowod(kopia, nowa, (OPIS,), przyjete=(przyjeta,))
+
+
+def test_podzial_okna_vat_przez_zmiane_nie_jest_podwojeniem(tmp_path: Path) -> None:
+    # Zmiana statusu VAT dzieli profil na dwa wiersze profilu VAT. Drugi ma pochodzenie zmiana_ustawienia.
+    # Prawdziwe podwojenie (dwa wiersze bez zmiany) zostaje zgłoszone.
+    from eliczydlo.przeniesienie.dowod import _podwojone
+
+    nowa = sqlite3.connect(tmp_path / "nowa_podzial.sqlite")
+    nowa.executescript(
+        "CREATE TABLE przeniesienie_id (stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER);"
+    )
+    nowa.executemany(
+        "INSERT INTO przeniesienie_id VALUES (?, ?, ?, ?)",
+        [
+            ("profil_podatkowy", "1", "profil_vat", 10),
+            ("profil_podatkowy", "1", "profil_vat", 11),
+            ("zmiana_ustawienia", "5", "profil_vat", 11),
+            ("profil_podatkowy", "2", "profil_vat", 20),
+            ("profil_podatkowy", "2", "profil_vat", 21),
+        ],
+    )
+    try:
+        assert _podwojone(nowa, "profil_podatkowy", ("profil_vat",)) == [("2", "profil_vat")]
+    finally:
+        nowa.close()

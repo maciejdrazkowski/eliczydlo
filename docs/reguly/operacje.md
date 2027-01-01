@@ -52,6 +52,7 @@ Operacja to jedna deklaracja, z której program robi polecenie CLI, trasę stron
 - Wysyłka `SIEC` z potwierdzeniem ma `stan_wyniku`, `odczytaj_wynik` i `po_niepewnym`.
 - `stan_wyniku` oddaje `WYKONANE` (przyjęte), `NIEPEWNE` (nieznane) albo `OpisOdmowy` (odrzucone).
 - Po `NIEPEWNE` ta sama wysyłka z tymi samymi danymi daje `operacje.wynik_nieznany`, dopóki `odczytaj_wynik` nie pokaże przyjęcia, odrzucenia albo niedojścia.
+- Gdy `odczytaj_wynik` pokaże przyjęcie, ta sama wysyłka z tymi samymi danymi daje `operacje.juz_wyslane`: drugiej wysyłki nie ma, a wynik jest we wpisach firmy.
 - `wiele` wolno dać tylko operacji `SIEC` z jednym polem `int`. Każdy dokument to osobne wykonanie. Dokumenty idą po kolei, w kolejności listy, nigdy równolegle.
 - Pole poufne przy `SIEC` wymaga `tylko_lokalnie=True` i nie łączy się z `wiele`.
 

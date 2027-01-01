@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from eliczydlo.silnik.baza.klasy import Klasa, OpisTabeli, Pozycje
+from eliczydlo.silnik.baza.klasy import Klasa, OpisTabeli, Pozycje, Relacja
 
 _NAZWA = re.compile(r"[a-z][a-z0-9_]*")
 # Element `klucze` to kolumna albo `ifnull(kolumna, stała)`, jak w indeksie `strata_rok`.
@@ -62,6 +62,7 @@ def wyzwalacze(tabela: str, opis: OpisTabeli, kolumny: tuple[str, ...]) -> str:
 def _sprawdz(tabela: str, opis: OpisTabeli, kolumny: tuple[str, ...]) -> None:
     nazwy = [tabela, *kolumny, *opis.dopinane, *opis.klucz_okna, *opis.klucz_czynny]
     nazwy += [*opis.ksiegi, *opis.wlasne]
+    nazwy += [kolumna for klucz in opis.klucze for kolumna, _ in klucz.gdy]
     if opis.klucz_gdy is not None:
         nazwy.append(opis.klucz_gdy)
     if opis.data_okresu is not None:
@@ -427,14 +428,23 @@ def _zrodlo(element: str, alias: str) -> str:
     return f"{alias}.{_kol(element)}"
 
 
+def _gdy(warunek: tuple[str, Relacja], alias: str) -> str:
+    kolumna, relacja = warunek
+    return f"{alias}.{_kol(kolumna)} {relacja}"
+
+
 def _konflikt(
     tabela: str, opis: OpisTabeli, nowy: str, stary: str | None, chroniony: str | None
 ) -> str:
     # `OR REPLACE` usuwa wiersz z tym samym id albo kluczem, więc szuka go przed zapisem.
+    # Częściowy indeks nie obejmuje wierszy spoza swojego warunku, więc istniejący wiersz
+    # i NEW muszą ten warunek spełniać, inaczej odrzucałby zwykłe ponowne próby.
     dopasowanie = [f"p.id = {nowy}.id"]
     for klucz in opis.klucze:
-        pary = " AND ".join(f"{_zrodlo(k, 'p')} = {_zrodlo(k, nowy)}" for k in klucz)
-        dopasowanie.append(f"({pary})")
+        pary = [f"{_zrodlo(k, 'p')} = {_zrodlo(k, nowy)}" for k in klucz.kolumny]
+        pary += [_gdy(w, "p") for w in klucz.gdy]
+        pary += [_gdy(w, nowy) for w in klucz.gdy]
+        dopasowanie.append(f"({' AND '.join(pary)})")
     warunki = [f"({' OR '.join(dopasowanie)})"]
     if stary is not None:
         warunki.insert(0, f"p.id <> {stary}.id")

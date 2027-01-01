@@ -28,6 +28,8 @@ from dataclasses import replace
 
 CONFIG_TEKST = "ZYWA"
 KOPIA_TEKST = "KOPIA"
+NIP_A = "1122004005"
+NIP_B = "1234563218"
 
 
 def _ustawienia(katalog: Path, tryb: Tryb) -> UstawieniaStrony:
@@ -42,10 +44,18 @@ def _ustawienia(katalog: Path, tryb: Tryb) -> UstawieniaStrony:
 
 
 def _config_z_baza(katalog: Path) -> Path:
-    # Config firmy wskazuje bazę w tym samym katalogu, tak jak w prawdziwej firmie
+    # Config firmy A wskazuje bazę w tym samym katalogu, tak jak w prawdziwej firmie
     config = katalog / "firma" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    config.write_text(f'[firma]\nnip = "{NIP_A}"\n[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    return config
+
+
+def _config_innej_firmy(katalog: Path) -> Path:
+    # Druga firma z własnym NIP-em: jej config nie może otworzyć kopii firmy A
+    config = katalog / "firma-b" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(f'[firma]\nnip = "{NIP_B}"\n[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
     return config
 
 
@@ -57,22 +67,20 @@ def _baza_z_trescia(plik: Path, tekst: str) -> None:
     conn.close()
 
 
-def _zapisz_kopie(katalog: Path) -> Path:
-    """Kopia z poprawnymi metadanymi i sekcją `[okno.kopia]` w okno.toml."""
+def _zapisz_kopie(katalog: Path, nip: str | None = NIP_A) -> Path:
+    """Kopia z metadanymi i sekcją `[okno.kopia]` w okno.toml. Bez `nip` metadane nie mają NIP-u."""
     kopia_dir = katalog / "kopia"
     plik = kopia_dir / "kopia.sqlite"
     _baza_z_trescia(plik, KOPIA_TEKST)
     tresc = plik.read_bytes()
-    (kopia_dir / "kopia.json").write_text(
-        json.dumps(
-            {
-                "pobrano": "2026-12-31T10:00:00",
-                "sha256": hashlib.sha256(tresc).hexdigest(),
-                "rozmiar": len(tresc),
-            }
-        ),
-        encoding="utf-8",
-    )
+    dane: dict[str, object] = {
+        "pobrano": "2026-12-31T10:00:00",
+        "sha256": hashlib.sha256(tresc).hexdigest(),
+        "rozmiar": len(tresc),
+    }
+    if nip is not None:
+        dane["nip"] = nip
+    (kopia_dir / "kopia.json").write_text(json.dumps(dane), encoding="utf-8")
     (katalog / "okno.toml").write_text(
         f'[okno.kopia]\nssh = "/usr/bin/ssh"\nhost = "h"\npolecenie = "p"\nkatalog = "{kopia_dir}"\n',
         encoding="utf-8",
@@ -135,6 +143,35 @@ def test_okno_bez_sekcji_kopii_to_odmowa(tmp_path: Path) -> None:
     assert blad.value.kod == "strona.brak_kopii"
 
 
+def test_kopia_firmy_a_nie_otwiera_sie_dla_wyboru_b(tmp_path: Path) -> None:
+    # Kopia leży po firmie A, a strona ma wybraną firmę B: odmowa zamiast otwarcia ksiąg A jako B
+    _zapisz_kopie(tmp_path)
+    config_b = _config_innej_firmy(tmp_path)
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    with pytest.raises(Odmowa) as blad:
+        sr.baza(config_b)
+    assert blad.value.kod == "strona.brak_kopii"
+
+
+def test_kopia_firmy_a_otwiera_sie_dla_zgodnego_nip(tmp_path: Path) -> None:
+    config = _config_z_baza(tmp_path)
+    kopia = _zapisz_kopie(tmp_path)
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    assert sr.baza(config) == kopia
+
+
+def test_kopia_bez_nip_w_metadanych_to_brak_kopii(tmp_path: Path) -> None:
+    config = _config_z_baza(tmp_path)
+    _zapisz_kopie(tmp_path, nip=None)
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    with pytest.raises(Odmowa) as blad:
+        sr.baza(config)
+    assert blad.value.kod == "strona.brak_kopii"
+
+
 def test_tryb_lokalny_zostawia_baze_z_configu(tmp_path: Path) -> None:
     sr = srodowisko_programu()
     assert srodowisko_strony(_ustawienia(tmp_path, Tryb.LOKALNY), sr) is sr
@@ -179,10 +216,10 @@ def test_kopia_odrzuca_zapis_przez_strone_i_nie_rusza_pliku(tmp_path: Path) -> N
     plik = _zapisz_kopie(tmp_path)
     przed = hashlib.sha256(plik.read_bytes()).hexdigest()
     # Firma z sesji musi być w rejestrze, inaczej 409 pochodzi z braku firmy, a nie z trybu KOPIA
-    dopisz_firme(ustawienia.rejestr, WpisFirmy(id="1122004005", nazwa="Fikcyjna", config=tmp_path / "firma" / "config.toml"))
+    dopisz_firme(ustawienia.rejestr, WpisFirmy(id=NIP_A, nazwa="Fikcyjna", config=_config_z_baza(tmp_path)))
     sr = srodowisko_strony(ustawienia, srodowisko_programu())
     sr = replace(sr, rejestr=Rejestr(moduly=(pcc_operacje,)))
-    app = aplikacja.utworz(ustawienia, sr, ekrany=())
+    app = aplikacja.utworz(ustawienia, sr)
     podlacz_operacje(app, ustawienia, sr)
     klucz = "klucz-sesji-kopia-zapis"
     cast("dict[str, Tozsamosc]", app.state.sesje)[klucz] = Tozsamosc(

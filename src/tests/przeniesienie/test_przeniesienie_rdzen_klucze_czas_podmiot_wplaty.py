@@ -71,7 +71,7 @@ def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     )
     conn.execute(
         "CREATE TABLE wplata (id INTEGER PRIMARY KEY, rodzaj TEXT, data_wplaty TEXT, okres TEXT, kwota TEXT, "
-        "uwagi TEXT, utworzono TEXT, entity_id TEXT)"
+        "uwagi TEXT, utworzono TEXT, entity_id TEXT, dokument_id INTEGER)"
     )
     yield conn
     conn.close()
@@ -130,3 +130,17 @@ def test_forma_z_configu_jest_mapowana_na_kod_tabeli() -> None:
     tekst_migracji = "".join(p.read_text(encoding="utf-8") for p in sorted(migracje.glob("*.sql")))
     for kod in rdzen_modul._FORMY_PRAWNE.values():
         assert f"'{kod}'" in tekst_migracji, kod
+
+
+@pytest.mark.parametrize("plik", ("config.toml", "deploy/config-serwer.toml"))
+def test_wzorzec_configu_nie_daje_nieznanego_klucza(plik: str) -> None:
+    # Wzorce w repo pokazują klucze, które właściciel ma w configu. Każdy musi mieć los, inaczej przeniesienie odmawia.
+    korzen = Path(rdzen_modul.__file__).resolve().parents[4]
+    konfiguracja = tomllib.loads((korzen / plik).read_text(encoding="utf-8"))
+    nowa = sqlite3.connect(":memory:")
+    nowa.executescript(NOWA_BAZA)
+    cel = Cel(nowa, (), ZEGAR)
+
+    rdzen_modul._ustawienia(Zrodlo(polaczenie=sqlite3.connect(":memory:"), konfiguracja=konfiguracja), cel)
+
+    assert "przeniesienie.nieznany_klucz" not in [o.kod for o in cel.odmowy]

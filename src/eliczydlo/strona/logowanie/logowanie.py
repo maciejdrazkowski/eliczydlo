@@ -1,13 +1,19 @@
 """Logowanie hasłem i drugim składnikiem (TOTP, kod zapasowy, passkey), z dławieniem i blokadą konta.
 
-Każda próba zostawia ślad w dzienniku. Dławienie liczy błędne hasła z klucza adresu, a blokada
-konta zapada dopiero po poprawnym haśle i kilku złych drugich składnikach, bo wtedy hasło mogło wyciec.
+Każda próba zostawia ślad w dzienniku. Próba hasła i próba drugiego składnika są pobierane z licznika
+PRZED sprawdzeniem (`silnik.baza.konta`), więc równoległe żądania nie sprawdzą więcej, niż pozwala
+dławienie i blokada. Blokada konta zapada dopiero po poprawnym haśle i kilku złych drugich składnikach,
+bo wtedy hasło mogło wyciec.
+
+Powody wyniku: pusty (sukces), `zle_dane`, `dlawienie`, `blokada`, `zle_drugi`, `brak_skladnika`
+i `wstrzymane` (limit prób pobrały równoległe żądania, które jeszcze trwają; ta próba nie została sprawdzona).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -30,10 +36,12 @@ class Klient:
 
 @dataclass(frozen=True, slots=True)
 class Wynik:
-    """`powod` pusty oznacza sukces; wtedy `konto_id` jest ustawiony."""
+    """`powod` pusty oznacza sukces; wtedy `konto_id` jest ustawiony. `pozostalo` to ile złych drugich
+    składników zostało do blokady, gdy powód to `zle_drugi`."""
 
     konto_id: int | None
     powod: str
+    pozostalo: int = 0
 
 
 def klient(request: Request) -> Klient | None:
@@ -74,6 +82,15 @@ def _zablokowane(konto: konta.Konto, teraz: datetime) -> bool:
     return konto.zablokowane_do is not None and konto.zablokowane_do > chwila_utc(teraz)
 
 
+def _zablokowane_do(conn: konta.Polaczenie, konto_id: int, teraz: datetime) -> str | None:
+    """Do kiedy trwa blokada konta (`None`: nie trwa). Czytane od nowa, bo blokada mogła zapaść
+    przed chwilą w równoległym żądaniu."""
+    konto = konta.konto_po_id(conn, konto_id)
+    if konto is None or not _zablokowane(konto, teraz):
+        return None
+    return konto.zablokowane_do
+
+
 def sprawdz_haslo(
     conn: konta.Polaczenie,
     *,
@@ -81,58 +98,128 @@ def sprawdz_haslo(
     haslo_podane: str,
     klient: Klient,
     teraz: datetime,
+    etap: str = "haslo",
 ) -> Wynik:
-    od = teraz - polityka.OKNO_DLAWIENIA
-    bledy = [datetime.fromisoformat(t) for t in konta.bledy_hasla_adresu(conn, klient.klucz, od=od)]
-    dozwolona = polityka.dozwolona_od(bledy)
-    if dozwolona is not None and teraz < dozwolona:
-        _wpis(conn, teraz=teraz, login=login, klient=klient, etap="haslo", wynik="odmowa", powod="dlawienie")
+    """Hasło konta. Próba liczy się jak błąd, zanim hasło zostanie sprawdzone (atomowo z decyzją
+    o dławieniu), więc równoległa seria nie ominie dławienia. Link rejestracji drugiego składnika
+    przekazuje `etap="rejestracja"`, bo jego próby liczą się do dławienia tak samo."""
+
+    def dlawiony_do(bledy: list[datetime]) -> datetime | None:
+        dozwolona = polityka.dozwolona_od(bledy)
+        return dozwolona if dozwolona is not None and teraz < dozwolona else None
+
+    wpis, do = konta.zarezerwuj_probe_hasla(
+        conn,
+        teraz=teraz,
+        okno_od=teraz - polityka.OKNO_DLAWIENIA,
+        login=login,
+        adres=klient.adres,
+        klucz_adresu=klient.klucz,
+        etap=etap,
+        dlawiony_do=dlawiony_do,
+    )
+    if do is not None:
         return Wynik(None, "dlawienie")
+
+    def koniec(wynik: str, powod: str) -> None:
+        konta.zakoncz_probe_hasla(conn, wpis, wynik=wynik, powod=powod)
+
     konto = konta.konto_po_loginie(conn, login)
     if konto is None or not haslo.zgodne(konto.haslo_hash, haslo_podane):
-        _wpis(conn, teraz=teraz, login=login, klient=klient, etap="haslo", wynik="odmowa", powod="zle_haslo")
+        koniec("odmowa", "zle_haslo")
         return Wynik(None, "zle_dane")
     if _zablokowane(konto, teraz):
-        _wpis(conn, teraz=teraz, login=login, klient=klient, etap="haslo", wynik="blokada", powod="blokada")
+        koniec("blokada", "blokada")
         return Wynik(None, "blokada")
+    koniec("sukces", "haslo_poprawne")
     return Wynik(konto.id, "")
 
 
-def _zly_drugi(
+def _rozstrzygnij(
+    conn: konta.Polaczenie,
+    *,
+    konto_id: int,
+    k: Klient,
+    teraz: datetime,
+    weryfikacja: Callable[[konta.Konto], str | None],
+) -> Wynik:
+    """`weryfikacja` zwraca powód sukcesu (`totp`, `kod_zapasowy`, `passkey`) albo `None` przy złym składniku.
+
+    Próba jest pobierana z licznika konta PRZED weryfikacją, atomowo (`konta.pobierz_probe_drugiego`):
+    na okres blokady zweryfikuje się najwyżej `BLEDY_DRUGIEGO_DO_BLOKADY` składników, ile by równoległych
+    żądań nie przyszło. Sukces po zapadnięciu blokady nie jest uznawany (`konta.potwierdz_drugi_skladnik`)."""
+    konto = konta.konto_po_id(conn, konto_id)
+    if konto is None:
+        raise ValueError(f"Nie ma konta nr {konto_id}.")
+    nr_proby = konta.pobierz_probe_drugiego(
+        conn,
+        konto.id,
+        teraz=teraz,
+        limit=polityka.BLEDY_DRUGIEGO_DO_BLOKADY,
+        czas_blokady=polityka.CZAS_BLOKADY,
+        zawieszona_po=polityka.CZAS_ZAWIESZENIA_PROBY,
+    )
+    if nr_proby is None:
+        if _zablokowane_do(conn, konto.id, teraz) is None:
+            _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod="limit_prob_w_toku")
+            return Wynik(None, "wstrzymane")
+        _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod="konto_zablokowane")
+        return Wynik(None, "blokada")
+    try:
+        return _po_pobraniu(conn, konto=konto, nr_proby=nr_proby, k=k, teraz=teraz, weryfikacja=weryfikacja)
+    except BaseException:
+        _rozlicz_przerwana(conn, konto, k, teraz)
+        raise
+
+
+def _rozlicz_przerwana(conn: konta.Polaczenie, konto: konta.Konto, k: Klient, teraz: datetime) -> None:
+    """Wyjątek między pobraniem próby a jej rozstrzygnięciem: pobrana próba liczy się jak błąd, a gdy to był
+    ostatni błąd z limitu, konto dostaje zwykłą blokadę. Bez tego taki wyjątek zostawiłby licznik na limicie
+    bez blokady i każde następne żądanie dostawałoby `wstrzymane`. Błąd samego rozliczenia nie przesłania
+    pierwotnego wyjątku: wtedy próbę rozliczy pobranie po `CZAS_ZAWIESZENIA_PROBY`."""
+    with contextlib.suppress(Exception):
+        konta.zablokuj_po_bledach(
+            conn,
+            konto.id,
+            do=teraz + polityka.CZAS_BLOKADY,
+            limit=polityka.BLEDY_DRUGIEGO_DO_BLOKADY,
+        )
+    with contextlib.suppress(Exception):
+        _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod="blad_weryfikacji")
+
+
+def _po_pobraniu(
     conn: konta.Polaczenie,
     *,
     konto: konta.Konto,
-    klient: Klient,
+    nr_proby: int,
+    k: Klient,
     teraz: datetime,
+    weryfikacja: Callable[[konta.Konto], str | None],
 ) -> Wynik:
-    """Zły drugi składnik po poprawnym haśle: liczy się do blokady, a blokada zapada po kilku złych."""
-    bledy = konto.bledy_drugiego + 1
-    zablokowane_do: str | None = None
-    wynik = "odmowa"
-    powod = "zle_drugi_skladnik"
-    if bledy >= polityka.BLEDY_DRUGIEGO_DO_BLOKADY:
-        zablokowane_do = chwila_utc(teraz + polityka.CZAS_BLOKADY)
-        bledy = 0
-        wynik = "blokada"
-        powod = "blokada"
-    konta.ustaw_blokade(conn, konto.id, zablokowane_do=zablokowane_do, bledy=bledy)
-    _wpis(conn, teraz=teraz, login=konto.login, klient=klient, etap="drugi_skladnik", wynik=wynik, powod=powod)
-    return Wynik(None, "blokada" if wynik == "blokada" else "zle_drugi")
-
-
-def _sukces(conn: konta.Polaczenie, *, konto: konta.Konto, klient: Klient, teraz: datetime, powod: str) -> Wynik:
-    konta.ustaw_blokade(conn, konto.id, zablokowane_do=None, bledy=0)
-    _wpis(conn, teraz=teraz, login=konto.login, klient=klient, etap="drugi_skladnik", wynik="sukces", powod=powod)
-    return Wynik(konto.id, "")
-
-
-def _blokada_trwa(
-    conn: konta.Polaczenie, *, konto: konta.Konto, klient: Klient, teraz: datetime
-) -> Wynik | None:
-    if not _zablokowane(konto, teraz):
-        return None
-    _wpis(conn, teraz=teraz, login=konto.login, klient=klient, etap="drugi_skladnik", wynik="blokada", powod="blokada")
-    return Wynik(None, "blokada")
+    limit = polityka.BLEDY_DRUGIEGO_DO_BLOKADY
+    powod = weryfikacja(konto)
+    if powod is not None:
+        if not konta.potwierdz_drugi_skladnik(conn, konto.id, teraz=teraz):
+            # Dobry składnik, ale blokada zapadła w trakcie weryfikacji: sukcesu nie uznajemy.
+            if _zablokowane_do(conn, konto.id, teraz) is None:
+                # Blokady już nie ma (np. `konto-odblokuj` w trakcie), więc nie raportujemy blokady, której nie ma.
+                _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod=f"{powod}_po_blokadzie")
+                return Wynik(None, "wstrzymane")
+            _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod=f"{powod}_po_blokadzie")
+            return Wynik(None, "blokada")
+        _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="sukces", powod=powod)
+        return Wynik(konto.id, "")
+    if konta.zablokuj_po_bledach(conn, konto.id, do=teraz + polityka.CZAS_BLOKADY, limit=limit):
+        _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod="blokada")
+        return Wynik(None, "blokada")
+    # Nie doszło do blokady z tego żądania, ale równoległe mogło ją właśnie założyć: wtedy „zostało prób”
+    # byłoby nieprawdą.
+    if _zablokowane_do(conn, konto.id, teraz) is not None:
+        _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod="konto_zablokowane")
+        return Wynik(None, "blokada")
+    _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod="zle_drugi_skladnik")
+    return Wynik(None, "zle_drugi", pozostalo=max(0, limit - nr_proby))
 
 
 def sprawdz_drugi(
@@ -145,22 +232,27 @@ def sprawdz_drugi(
     teraz: datetime,
 ) -> Wynik:
     """Kod z aplikacji TOTP. `brak_skladnika`, gdy konto nie ma TOTP (nie liczy się do blokady)."""
-    blokada = _blokada_trwa(conn, konto=konto, klient=klient, teraz=teraz)
-    if blokada is not None:
-        return blokada
-    skladnik = konta.drugi_skladnik_totp(conn, konto.id)
-    if skladnik is None:
+    if konta.drugi_skladnik_totp(conn, konto.id) is None and not _zablokowane(konto, teraz):
         return Wynik(None, "brak_skladnika")
-    dane = _dane_skladnika(skladnik.dane)
-    sekret = totp.odszyfruj(klucz_totp, konto.id, dane)
-    ostatni_krok = dane.get("ostatni_krok")
-    if not isinstance(ostatni_krok, int):
-        raise ValueError("Składnik TOTP nie ma numeru ostatniego kroku.")
-    nowy_krok = totp.krok(sekret, kod, teraz, ostatni_krok=ostatni_krok)
-    if nowy_krok is None:
-        return _zly_drugi(conn, konto=konto, klient=klient, teraz=teraz)
-    konta.ustaw_dane_skladnika(conn, skladnik.id, {**dane, "ostatni_krok": nowy_krok})
-    return _sukces(conn, konto=konto, klient=klient, teraz=teraz, powod="")
+
+    def weryfikacja(_konto: konta.Konto) -> str | None:
+        skladnik = konta.drugi_skladnik_totp(conn, konto.id)
+        if skladnik is None:
+            return None
+        dane = _dane_skladnika(skladnik.dane)
+        ostatni_krok = dane.get("ostatni_krok")
+        if not isinstance(ostatni_krok, int):
+            raise ValueError("Składnik TOTP nie ma numeru ostatniego kroku.")
+        sekret = totp.odszyfruj(klucz_totp, konto.id, dane)
+        nowy_krok = totp.krok(sekret, kod, teraz, ostatni_krok=ostatni_krok)
+        if nowy_krok is None:
+            return None
+        # Przegrany wyścig (ktoś zapisał krok pierwszy) to odrzucona próba, nie błąd.
+        if konta.zmien_dane_skladnika(conn, skladnik.id, {**dane, "ostatni_krok": nowy_krok}, poprzednie=skladnik.dane):
+            return "totp"
+        return None
+
+    return _rozstrzygnij(conn, konto_id=konto.id, k=klient, teraz=teraz, weryfikacja=weryfikacja)
 
 
 def sprawdz_kod_zapasowy(
@@ -172,12 +264,11 @@ def sprawdz_kod_zapasowy(
     teraz: datetime,
 ) -> Wynik:
     """Kod zapasowy działa raz. Zużycie jest atomowe (`kody.zuzyj_kod`), więc drugie użycie się nie uda."""
-    blokada = _blokada_trwa(conn, konto=konto, klient=klient, teraz=teraz)
-    if blokada is not None:
-        return blokada
-    if kody.zuzyj_kod(conn, konto.id, kod, teraz=teraz):
-        return _sukces(conn, konto=konto, klient=klient, teraz=teraz, powod="kod_zapasowy")
-    return _zly_drugi(conn, konto=konto, klient=klient, teraz=teraz)
+
+    def weryfikacja(_konto: konta.Konto) -> str | None:
+        return "kod_zapasowy" if kody.zuzyj_kod(conn, konto.id, kod, teraz=teraz) else None
+
+    return _rozstrzygnij(conn, konto_id=konto.id, k=klient, teraz=teraz, weryfikacja=weryfikacja)
 
 
 def sprawdz_passkey(
@@ -191,23 +282,31 @@ def sprawdz_passkey(
     klient: Klient,
     teraz: datetime,
 ) -> Wynik:
-    """Podpis passkey. Składnik wskazuje identyfikator z odpowiedzi; nowy licznik zapisuje się od razu."""
-    blokada = _blokada_trwa(conn, konto=konto, klient=klient, teraz=teraz)
-    if blokada is not None:
-        return blokada
-    wiersze = [w for w in konta.drugie_skladniki(conn, konto.id) if w.rodzaj == passkey.RODZAJ]
-    try:
-        identyfikator = passkey.identyfikator_odpowiedzi(odpowiedz)
-        wybrany = next(w for w in wiersze if passkey.z_danych(_dane_skladnika(w.dane)).identyfikator == identyfikator)
-        skladnik = passkey.z_danych(_dane_skladnika(wybrany.dane))
-        licznik = passkey.zweryfikuj_logowanie(
-            odpowiedz, wyzwanie=wyzwanie, rp_id=rp_id, origin=origin, skladnik=skladnik
-        )
-    except (Odmowa, StopIteration):
-        return _zly_drugi(conn, konto=konto, klient=klient, teraz=teraz)
-    nowy = passkey.SkladnikPasskey(identyfikator=skladnik.identyfikator, klucz=skladnik.klucz, licznik=licznik)
-    konta.ustaw_dane_skladnika(conn, wybrany.id, nowy.dane())
-    return _sukces(conn, konto=konto, klient=klient, teraz=teraz, powod="")
+    """Podpis passkey. Składnik wskazuje identyfikator z odpowiedzi; nowy licznik zapisuje się od razu,
+    pod warunkiem że składnik nie zmienił się w międzyczasie."""
+
+    def weryfikacja(_konto: konta.Konto) -> str | None:
+        try:
+            identyfikator = passkey.identyfikator_odpowiedzi(odpowiedz)
+            wybrany = next(
+                w
+                for w in konta.drugie_skladniki(conn, konto.id)
+                if w.rodzaj == passkey.RODZAJ
+                and passkey.z_danych(_dane_skladnika(w.dane)).identyfikator == identyfikator
+            )
+            skladnik = passkey.z_danych(_dane_skladnika(wybrany.dane))
+            licznik = passkey.zweryfikuj_logowanie(
+                odpowiedz, wyzwanie=wyzwanie, rp_id=rp_id, origin=origin, skladnik=skladnik
+            )
+        except (Odmowa, StopIteration):
+            return None
+        nowy = passkey.SkladnikPasskey(identyfikator=skladnik.identyfikator, klucz=skladnik.klucz, licznik=licznik)
+        # Przegrany wyścig to odrzucona próba, nie błąd.
+        if konta.zmien_dane_skladnika(conn, wybrany.id, nowy.dane(), poprzednie=wybrany.dane):
+            return "passkey"
+        return None
+
+    return _rozstrzygnij(conn, konto_id=konto.id, k=klient, teraz=teraz, weryfikacja=weryfikacja)
 
 
 def skladniki_passkey(conn: konta.Polaczenie, konto_id: int) -> tuple[passkey.SkladnikPasskey, ...]:

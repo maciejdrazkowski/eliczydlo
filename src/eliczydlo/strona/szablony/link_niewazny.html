@@ -2,6 +2,7 @@
 {% extends "baza.html" %}
 {% from "skladniki.html" import naglowek, akapit, odsylacz with context %}
 {% block tytul %}Link nieważny{% endblock %}
+{% block sesja %}{% endblock %}
 {% block tresc %}
 {{ naglowek("Link nieważny", "Link rejestracji wygasł, został już użyty albo nie istnieje.") }}
 {{ akapit("Poproś o nowy link: administrator wydaje go poleceniem `eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK` na serwerze.") }}

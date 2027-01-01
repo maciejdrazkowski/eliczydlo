@@ -22,7 +22,8 @@ def zmienione_tabele(conn: sqlite3.Connection, stara: Path) -> tuple[str, ...]:
     """Tabele starej bazy różniące się od skrótów zapisanych przy przełączeniu.
 
     `conn` to połączenie z nowym plikiem, w którym leży `przeniesienie_ksiag`. Pusty wynik
-    znaczy, że stara baza nie zmieniła się od przełączenia.
+    znaczy, że stara baza nie zmieniła się od przełączenia albo że jej plik już nie istnieje:
+    firma założona w nowym programie nie ma starego pliku i nie ma czego porównywać.
     """
     wiersz = conn.execute(
         "SELECT stare_skroty_json FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1"
@@ -30,7 +31,7 @@ def zmienione_tabele(conn: sqlite3.Connection, stara: Path) -> tuple[str, ...]:
     if wiersz is None:
         return ()
     zapisane: dict[str, str] = json.loads(wiersz[0])
-    if not _zmieniony_plik(stara):
+    if not stara.is_file() or not _zmieniony_plik(stara):
         return ()
     with closing(baza.otworz(stara, tylko_odczyt=True)) as biezaca:
         biezace = skroty_starej(biezaca)

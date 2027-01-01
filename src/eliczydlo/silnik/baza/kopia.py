@@ -17,13 +17,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from eliczydlo.silnik.baza import otworz
+from eliczydlo.silnik.baza import czy_uszkodzenie, otworz, otworz_wylacznie, utworz_plik_wedlug_umaski
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.baza.okno import zmien_od
 from eliczydlo.silnik.kodek import do_json
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.transakcja import transakcja
-from eliczydlo.stan_firmy import sciezka_nowej
+from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, stan_firmy
 
 if TYPE_CHECKING:
     from eliczydlo.silnik.zegar import Zegar
@@ -47,6 +47,9 @@ ROBOCZA_NOWEJ = ".robocza"
 # Drugi rodzaj pliku roboczego, sprzątany tak samo jak pierwszy.
 ROBOCZA_B = ".robocza-b"
 KONCOWKI_ROBOCZYCH = (ROBOCZA_KOPII, ROBOCZA_B)
+# Pliki, które SQLite trzyma obok bazy. Gorący dziennik cofa się przy każdym otwarciu, więc dziennik
+# zostawiony przy odtworzonej bazie zmieniłby ją po cichu. Dlatego idzie razem z bazą albo wcale.
+KONCOWKI_DZIENNIKA = ("-journal", "-wal", "-shm")
 # Plik roboczy młodszy niż doba może być jeszcze zapisywany, więc zostaje.
 WIEK_ROBOCZEGO = timedelta(hours=24)
 KLUCZ_NUMERACJI = "faktury.numeracja_do_potwierdzenia"
@@ -77,6 +80,8 @@ def zrob_kopie(conn: sqlite3.Connection, katalog: Path, zegar: Zegar) -> Path:
     robocza = plik.with_name(plik.name + ROBOCZA_KOPII)
     robocza.unlink(missing_ok=True)
     try:
+        # VACUUM INTO przyjmuje istniejący pusty plik, więc plik roboczy dostaje prawa jak baza firmy.
+        utworz_plik_wedlug_umaski(robocza)
         conn.execute("VACUUM INTO ?", (str(robocza),))
         sprawdz_kopie(robocza)
         os.replace(robocza, plik)
@@ -89,22 +94,90 @@ def zrob_kopie(conn: sqlite3.Connection, katalog: Path, zegar: Zegar) -> Path:
 def sprawdz_kopie(plik: Path) -> None:
     """Odmawia, gdy plik nie otwiera się jako baza albo nie przechodzi `PRAGMA integrity_check`.
 
-    Plik otwiera tylko do odczytu, więc sprawdzenie go nie zmienia.
+    Plik otwiera tylko do odczytu, więc sprawdzenie go nie zmienia. Uszkodzeniem jest tylko błąd
+    `SQLITE_CORRUPT` albo `SQLITE_NOTADB`. Brak pliku, brak praw czy zajęcie mówią co innego niż o kopii.
     """
     wynik: list[tuple[str]] = []
     try:
         with closing(otworz(plik, tylko_odczyt=True)) as conn:
             # Czytamy wszystkie wiersze, bo uszkodzenie zwykle zgłasza dopiero drugi wiersz.
             wynik = conn.execute("PRAGMA integrity_check").fetchall()
-    except sqlite3.DatabaseError:
-        # Brak pliku, zły nagłówek i uszkodzone strony kończą się tym samym błędem.
-        wynik = []
+    except sqlite3.DatabaseError as blad:
+        if czy_uszkodzenie(blad):
+            raise _kopia_uszkodzona(plik) from blad
+        raise _kopia_nieczytelna(plik) from blad
     if wynik != [("ok",)]:
+        raise _kopia_uszkodzona(plik)
+
+
+def _kopia_uszkodzona(plik: Path) -> Odmowa:
+    return Odmowa(
+        kod="baza.kopia_uszkodzona",
+        komunikat=f"Kopia {plik.name} nie przechodzi sprawdzenia spójności.",
+        co_dalej="Wybierz inną kopię. Bieżące księgi się nie zmieniły.",
+    )
+
+
+def _kopia_nieczytelna(plik: Path) -> Odmowa:
+    # Plik może być zdrowy, a program tylko nie ma do niego praw, więc nie mówi się o uszkodzeniu.
+    return Odmowa(
+        kod="baza.kopia_nieczytelna",
+        komunikat=f"Nie da się otworzyć kopii {plik.name} do sprawdzenia.",
+        co_dalej="Sprawdź, czy plik istnieje i czy program ma do niego prawa, albo wybierz inną kopię. Bieżące księgi się nie zmieniły.",
+    )
+
+
+def sprawdz_odtworzenie(stara: Path, kopia: Path) -> None:
+    """Odmawia, zanim cokolwiek się zmieni. Podgląd i odtworzenie wołają to samo, więc warunki się nie rozjeżdżają.
+
+    Firma cofnięta do starego programu ma nowe księgi odsunięte do innego pliku. Kopia sprzed cofnięcia
+    stałaby się nowymi księgami, a wpisy zrobione w starym programie zniknęłyby z widoku. Stan BRAK,
+    czyli firma założona w nowym programie, odtwarza się normalnie.
+
+    Sprawdzenie bieżącej bazy otwiera ją do zapisu, więc jedyną zmianą w danych jest cofnięcie gorącego
+    dziennika. SQLite i tak cofnąłby go przy najbliższym otwarciu firmy.
+    """
+    if stan_firmy(stara) is StanFirmy.STARA:
         raise Odmowa(
-            kod="baza.kopia_uszkodzona",
-            komunikat=f"Kopia {plik.name} nie przechodzi sprawdzenia spójności.",
-            co_dalej="Wybierz inną kopię. Bieżące księgi się nie zmieniły.",
+            kod="firma.w_starym_programie",
+            komunikat="Firma prowadzi księgi w starym programie. Kopia sprzed cofnięcia zastąpiłaby nowe księgi.",
+            co_dalej="Odtworzenie dotyczy tylko firmy, która prowadzi księgi w nowym programie.",
         )
+    sprawdz_kopie(kopia)
+    nowa = sciezka_nowej(stara)
+    if nowa.exists() and _biezaca_sprawna(nowa):
+        raise Odmowa(
+            kod="baza.nowa_baza_sprawna",
+            komunikat=f"Nowa baza {nowa.name} jest sprawna, więc kopia jej nie zastąpi.",
+            co_dalej="Odtworzenie działa tylko przy braku albo uszkodzeniu nowej bazy.",
+        )
+
+
+def _biezaca_sprawna(plik: Path) -> bool:
+    """Czy bieżąca baza przechodzi `PRAGMA integrity_check`. Zajęta albo nieczytelna to odmowa, nie `False`.
+
+    Plik otwiera się do zapisu, bo tylko zapis cofa gorący dziennik. Odczyt zgłasza wtedy
+    `SQLITE_READONLY_ROLLBACK`, a zdrowa baza wyglądałaby na uszkodzoną.
+    """
+    try:
+        with closing(otworz_wylacznie(plik)) as conn:
+            wynik = conn.execute("PRAGMA integrity_check").fetchall()
+    except sqlite3.DatabaseError as blad:
+        if blad.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY:
+            # Zajęcie nie mówi nic o stanie bazy, więc odmowa zamiast uznania jej za uszkodzoną.
+            raise Odmowa(
+                kod="baza.zajeta",
+                komunikat=f"Baza {plik.name} jest w użyciu, więc nie da się sprawdzić, czy jest sprawna. Nic nie zmieniono.",
+                co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem ponów odtworzenie.",
+            ) from blad
+        if czy_uszkodzenie(blad):
+            return False
+        raise Odmowa(
+            kod="baza.nieczytelna",
+            komunikat=f"Nie da się otworzyć bazy {plik.name} do sprawdzenia. Nic nie zmieniono.",
+            co_dalej="Sprawdź prawa do pliku i katalogu firmy, a potem ponów odtworzenie.",
+        ) from blad
+    return wynik == [("ok",)]
 
 
 def katalog_kopii_firmy(config: Path) -> Path:
@@ -192,22 +265,17 @@ def odtworz_kopie(
     zostawia firmę bez nowej bazy, a stara baza nie jest dotykana.
     Wiersze w toku z chwili kopii zamyka jako błąd i wpisuje to do dziennika przy `id_polecenia`.
     """
-    sprawdz_kopie(kopia)
+    sprawdz_odtworzenie(stara, kopia)
     nowa = sciezka_nowej(stara)
-    if nowa.exists():
-        try:
-            sprawdz_kopie(nowa)
-        except Odmowa:
-            # Uszkodzony plik nie jest kasowany, bo może mieć dane, których kopia nie ma.
-            os.replace(nowa, _wolna_sciezka(nowa.parent, PREFIKS_USZKODZONEJ, zegar.teraz()))
-        else:
-            raise Odmowa(
-                kod="baza.nowa_baza_sprawna",
-                komunikat=f"Nowa baza {nowa.name} jest sprawna, więc kopia jej nie zastąpi.",
-                co_dalej="Odtworzenie działa tylko przy braku albo uszkodzeniu nowej bazy.",
-            )
+    # Prawa odtworzonej bazy idą ze starej bazy, a gdy jej nie ma, z odsuwanej nowej. Trzeba je odczytać przed odsunięciem.
+    tryb = _tryb_bazy(stara, nowa)
+    if any(czesc.exists() for czesc in _grupa(nowa)):
+        _odsun_grupe(nowa, zegar.teraz())
     robocza = nowa.with_suffix(ROBOCZA_NOWEJ)
     try:
+        # Dziennik po przerwanym odtworzeniu siedzi przy pliku roboczym. Zostawiony, zastosowałby się
+        # do świeżo skopiowanej kopii, więc idzie przed kopiowaniem.
+        _usun_dziennik(robocza)
         shutil.copyfile(kopia, robocza)
         sprawdz_kopie(robocza)
         # Po kopii mogły powstać faktury, których w niej nie ma, więc numeru nie wolno wydać
@@ -224,9 +292,12 @@ def odtworz_kopie(
             _zamknij_wiersze_w_toku(
                 conn, teraz=zegar.teraz(), id_polecenia=id_polecenia, osoba=osoba, wejscie=wejscie
             )
+        _usun_dziennik(robocza)
+        if tryb is not None:
+            os.chmod(robocza, tryb)
         os.replace(robocza, nowa)
     except BaseException:
-        robocza.unlink(missing_ok=True)
+        _usun_grupe(robocza)
         raise
 
 
@@ -283,15 +354,55 @@ def sprzatnij_robocze(katalog: Path, zegar: Zegar) -> tuple[str, ...]:
     return tuple(skasowane)
 
 
+def _grupa(plik: Path) -> tuple[Path, ...]:
+    """Plik bazy i jego pliki dziennika, w tej kolejności."""
+    return (plik, *(plik.with_name(plik.name + koncowka) for koncowka in KONCOWKI_DZIENNIKA))
+
+
+def _usun_dziennik(plik: Path) -> None:
+    for dziennik in _grupa(plik)[1:]:
+        dziennik.unlink(missing_ok=True)
+
+
+def _usun_grupe(plik: Path) -> None:
+    for czesc in _grupa(plik):
+        czesc.unlink(missing_ok=True)
+
+
+def _odsun_grupe(plik: Path, teraz: datetime) -> None:
+    """Przenosi bazę razem z dziennikiem pod wspólną, wolną nazwę. Bez bazy idzie sam dziennik.
+
+    Uszkodzony plik nie jest kasowany, bo może mieć dane, których kopia nie ma. Dziennik bez bazy
+    też jest odsuwany, bo przy odtworzonej bazie SQLite zastosowałby go do kopii.
+    """
+    cel = _wolna_sciezka(plik.parent, PREFIKS_USZKODZONEJ, teraz)
+    # Najpierw baza, potem dziennik. Przerwanie między krokami zostawia dziennik bez bazy, a ten przypadek
+    # obsługuje to samo odsunięcie przy następnym odtworzeniu.
+    for zrodlo, odsuniety in zip(_grupa(plik), _grupa(cel), strict=True):
+        if zrodlo.exists():
+            os.replace(zrodlo, odsuniety)
+
+
+def _tryb_bazy(stara: Path, nowa: Path) -> int | None:
+    """Prawa starej bazy, a gdy jej nie ma, prawa nowej bazy. `None`, gdy żadnej nie ma."""
+    for plik in (stara, nowa):
+        try:
+            return plik.stat().st_mode & 0o7777
+        except FileNotFoundError:
+            continue
+    return None
+
+
 def _znacznik(chwila: datetime) -> str:
     return chwila.astimezone(UTC).strftime(_FORMAT_ZNACZNIKA)
 
 
 def _wolna_sciezka(katalog: Path, prefiks: str, chwila: datetime) -> Path:
     # Ta sama chwila daje tę samą nazwę. Zamiast nadpisać istniejący plik, przesuwa znacznik
-    # o mikrosekundę, bo nadpisanie kopii albo uszkodzonej bazy kasuje dane.
+    # o mikrosekundę, bo nadpisanie kopii albo uszkodzonej bazy kasuje dane. Wolna musi być cała grupa
+    # plików, bo osierocony dziennik pod daną nazwą zostałby przypisany nowemu plikowi.
     while True:
         plik = katalog / f"{prefiks}{_znacznik(chwila)}.sqlite"
-        if not plik.exists():
+        if not any(czesc.exists() for czesc in _grupa(plik)):
             return plik
         chwila += timedelta(microseconds=1)

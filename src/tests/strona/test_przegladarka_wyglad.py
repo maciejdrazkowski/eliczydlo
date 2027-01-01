@@ -104,6 +104,18 @@ REJESTR_WYSYLEK = """(() => {
 })();"""
 
 
+# Atrapa mostu pywebview: zapis zostaje w sessionStorage, bo przejście na inną stronę go nie kasuje
+ATRAPA_MOSTU = """(() => {
+    window.pywebview = {
+        _returnValuesCallbacks: {},
+        _jsApiCallback: (funkcja) => sessionStorage.setItem('most', funkcja),
+    };
+})();"""
+
+# Znacznik znika przy każdym przejściu na inny adres, więc jego obecność dowodzi, że strona nie nawigowała
+ZNACZNIK = "window.__znacznik = 'ta-strona';"
+
+
 @pytest.fixture
 def serwer(tmp_path: Path) -> Iterator[Serwer]:
     katalog = tmp_path / "www"
@@ -135,7 +147,7 @@ def _renderuj(tresc: str, *, panel: str = "", dolny: str = "", rama: Rama = RAMA
     return zbuduj_srodowisko(lambda: "token-testowy").from_string(szablon).render(rama=rama, **kontekst)
 
 
-def _lista(liczba: int) -> Tabela:
+def _lista(liczba: int, panel: bool = False) -> Tabela:
     return Tabela(
         id="lista",
         podpis="Lista pozycji",
@@ -152,6 +164,7 @@ def _lista(liczba: int) -> Tabela:
             for nr in range(1, liczba + 1)
         ),
         pusto=Pusto(zdanie="Brak pozycji."),
+        panel=panel,
     )
 
 
@@ -221,17 +234,35 @@ def test_przy_1280_na_860_widac_co_najmniej_pietnascie_wierszy(
     assert widoczne >= 15
 
 
-def test_trzy_strzalki_w_dol_daja_fokus_na_wierszu_i_klikniecie_jego_odsylacza(
-    przegladarka: Przegladarka, serwer: Serwer
-) -> None:
+def test_strzalki_na_liscie_bez_panelu_tylko_przenosza_fokus(przegladarka: Przegladarka, serwer: Serwer) -> None:
     przegladarka.ustaw_widok(1280, 860)
     przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ tabela(t) }}", t=_lista(8))))
-    przegladarka.js(REJESTR_KLIKNIEC)
+    przegladarka.js(ZNACZNIK)
     przegladarka.js("document.querySelector('#tresc tbody tr a').focus()")
+    adres = przegladarka.js("location.href")
     for _ in range(3):
         przegladarka.klawisz("ArrowDown", 40)
     assert przegladarka.js("document.activeElement.getAttribute('href')") == "/pozycja/4"
-    assert przegladarka.js("window.__klikniete.at(-1)") == "/pozycja/4"
+    assert przegladarka.js("location.href") == adres
+    assert przegladarka.js("window.__znacznik") == "ta-strona"
+    assert [z for z in serwer.odwiedzone if z.startswith("/pozycja")] == []
+    assert serwer.zapytania == []
+
+
+def test_strzalki_na_liscie_z_panelem_pokazuja_wiersz_w_panelu(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    lista = _lista(8, panel=True)
+    for nr in range(1, 9):
+        szczegoly = f'<p class="szczegoly">Pozycja {nr}</p>'
+        serwer.odpowiedz(f"/pozycja/{nr}", 200, _renderuj("{{ tabela(t) }}", t=lista, panel=szczegoly))
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ tabela(t) }}", t=lista)))
+    przegladarka.js(ZNACZNIK)
+    przegladarka.js("document.querySelector('#tresc tbody tr a').focus()")
+    for _ in range(3):
+        przegladarka.klawisz("ArrowDown", 40)
+    przegladarka.czekaj_js("document.querySelector('#panel .szczegoly')?.textContent === 'Pozycja 4'")
+    assert przegladarka.js("location.pathname") == "/pozycja/4"
+    assert przegladarka.js("window.__znacznik") == "ta-strona"
 
 
 def test_fokus_na_wierszu_nie_chowa_sie_pod_rama(przegladarka: Przegladarka, serwer: Serwer) -> None:
@@ -592,6 +623,47 @@ def test_pobranie_wysyla_zwykly_post_bez_htmx(przegladarka: Przegladarka, serwer
     wysylka = [z for z in serwer.zapytania if z.sciezka == "/pobierz"]
     assert len(wysylka) == 1
     assert wysylka[0].htmx is False
+
+
+def test_przekierowanie_na_logowanie_nie_zapisuje_pliku(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    serwer.odpowiedz("/pliki/okres/plik.pdf", 303, b"", naglowki=(("Location", "/logowanie"),))
+    serwer.odpowiedz("/logowanie", 200, "<p>Zaloguj się.</p>", naglowki=(("Content-Type", "text/html; charset=utf-8"),))
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj('<a href="/pliki/okres/plik.pdf" data-pobranie>Pobierz plik</a>')))
+    przegladarka.js(ATRAPA_MOSTU)
+    przegladarka.js("document.querySelector('a[data-pobranie]').click()")
+    # Nieudane pobranie kończy się nawigacją na logowanie, a do mostu nic nie trafia
+    czekaj(lambda: "/logowanie" in serwer.odwiedzone)
+    przegladarka.czekaj_js("location.pathname === '/logowanie' && document.readyState === 'complete'")
+    assert przegladarka.js("sessionStorage.getItem('most')") is None
+
+
+def test_strona_html_zamiast_pliku_nie_zapisuje_pliku(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    serwer.odpowiedz("/pliki/okres/plik.pdf", 200, "<p>Zaloguj się.</p>", naglowki=(("Content-Type", "text/html; charset=utf-8"),))
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj('<a href="/pliki/okres/plik.pdf" data-pobranie>Pobierz plik</a>')))
+    przegladarka.js(ATRAPA_MOSTU)
+    przegladarka.js("document.querySelector('a[data-pobranie]').click()")
+    # Pobranie i nawigacja to dwa żądania tego samego adresu, więc drugie dowodzi, że strona wróciła do zwykłego odsyłacza
+    czekaj(lambda: serwer.odwiedzone.count("/pliki/okres/plik.pdf") >= 2)
+    przegladarka.czekaj_js("document.readyState === 'complete'")
+    assert przegladarka.js("sessionStorage.getItem('most')") is None
+
+
+def test_plik_z_odpowiedzi_200_idzie_do_mostu(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    serwer.odpowiedz(
+        "/pliki/okres/plik.pdf",
+        200,
+        b"%PDF-1.4",
+        naglowki=(("Content-Type", "application/octet-stream"), ("Content-Disposition", 'attachment; filename="plik.pdf"')),
+    )
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj('<a href="/pliki/okres/plik.pdf" data-pobranie>Pobierz plik</a>')))
+    przegladarka.js(ATRAPA_MOSTU)
+    przegladarka.js("document.querySelector('a[data-pobranie]').click()")
+    przegladarka.czekaj_js("sessionStorage.getItem('most') === 'zapisz_pobranie'")
+    assert serwer.odwiedzone.count("/pliki/okres/plik.pdf") == 1
+    assert przegladarka.js("location.pathname") == "/strona.html"
 
 
 def test_druk_wywoluje_drukowanie_bez_wysylki(przegladarka: Przegladarka, serwer: Serwer) -> None:

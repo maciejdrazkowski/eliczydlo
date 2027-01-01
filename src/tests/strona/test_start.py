@@ -175,6 +175,13 @@ def test_ustawienia_okna_zapisuja_sie_i_koncza_strone_kodem_21(
     assert zakonczenia == [21]
 
 
+@pytest.mark.parametrize("wpisany", ["https://ksiegi.example/", "https://ksiegi.example/logowanie?dalej=1"])
+def test_adres_skopiowany_z_przegladarki_zapisuje_sie_bez_sciezki(klient: TestClient, tmp_path: Path, wpisany: str) -> None:
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data={**FORMULARZ_SERWER, "adres": wpisany})
+    assert odpowiedz.status_code == 200
+    assert wczytaj_okno(tmp_path / "okno.toml").adres == "https://ksiegi.example"
+
+
 def test_adres_bez_https_daje_422_i_nie_zapisuje_okna(
     klient: TestClient, tmp_path: Path, zakonczenia: list[int]
 ) -> None:

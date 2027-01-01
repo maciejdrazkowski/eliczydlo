@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import json
+import sqlite3
 import subprocess
 import sys
 import types
@@ -11,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo import wejscie_cli
-from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_nowej, zapisz_znacznik
+from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_nowej, sciezka_znacznika, zapisz_znacznik
 from eliczydlo.wejscie_cli import main, znajdz_config
 
 KOD_STAREGO = 3
@@ -103,6 +105,117 @@ def test_stan_firmy_wybiera_program(
     assert programy == [(program, argv)]
     # Kopię na starcie dostaje tylko firma na nowych księgach, dokładnie jedną.
     assert [k[k.index("--config") + 1] for k in kopie_startowe] == ([str(config)] if stan == "NOWA" else [])
+
+
+def _firma_w_nowych_ksiegach_z_baza(tmp_path: Path) -> Path:
+    # Prawdziwe pliki SQLite, bo uzupełnienie znacznika otwiera starą bazę pod blokadą. Bez znacznika.
+    config = _config(tmp_path)
+    stara = tmp_path / "eliczydlo.db"
+    sqlite3.connect(stara).execute("CREATE TABLE t (x INTEGER)").connection.close()
+    sqlite3.connect(sciezka_nowej(stara)).execute("CREATE TABLE t (x INTEGER)").connection.close()
+    return config
+
+
+def _stan_znacznika(tmp_path: Path) -> str:
+    return json.loads(sciezka_znacznika(tmp_path / "eliczydlo.db").read_text(encoding="utf-8"))["stan"]
+
+
+def test_przerwanie_przed_znacznikiem_uzupelnia_go_przy_starcie(
+    tmp_path: Path, programy: list[tuple[str, list[str]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _firma_w_nowych_ksiegach_z_baza(tmp_path)
+    argv = ["kpir", "status", "--config", str(config)]
+
+    wynik = main(argv)
+
+    assert wynik == KOD_NOWEGO
+    assert programy == [("nowy", argv)]
+    assert _stan_znacznika(tmp_path) == "przelaczono"
+    assert capsys.readouterr().err == ""
+
+
+def test_usuniecie_nowego_pliku_po_uzupelnieniu_daje_zagubiona(
+    tmp_path: Path, programy: list[tuple[str, list[str]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _firma_w_nowych_ksiegach_z_baza(tmp_path)
+    argv = ["kpir", "status", "--config", str(config)]
+    main(argv)
+    sciezka_nowej(tmp_path / "eliczydlo.db").unlink()
+    programy.clear()
+
+    wynik = main(argv)
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+    assert "Odtwórz kopię nowych księgach" in capsys.readouterr().out
+
+
+def test_cofniete_przed_przelaczeniem_dostaje_przelaczono_przy_starcie(
+    tmp_path: Path, programy: list[tuple[str, list[str]]]
+) -> None:
+    config = _firma_w_nowych_ksiegach_z_baza(tmp_path)
+    zapisz_znacznik(tmp_path / "eliczydlo.db", Znacznik(StanZnacznika.COFNIETO, None, None, None, None, None, None))
+
+    main(["kpir", "status", "--config", str(config)])
+
+    assert _stan_znacznika(tmp_path) == "przelaczono"
+
+
+def test_zwykly_start_nie_przepisuje_znacznika_przelaczono(
+    tmp_path: Path, programy: list[tuple[str, list[str]]]
+) -> None:
+    config = _firma_w_nowych_ksiegach_z_baza(tmp_path)
+    znacznik = sciezka_znacznika(tmp_path / "eliczydlo.db")
+    znacznik.write_text('{"stan": "przelaczono"}', encoding="utf-8")
+    przed = znacznik.read_bytes()
+
+    main(["kpir", "status", "--config", str(config)])
+
+    assert znacznik.read_bytes() == przed
+
+
+def test_polecenie_zawsze_nowe_przy_firmie_w_nowych_ksiegach_uzupelnia_znacznik(
+    tmp_path: Path, programy: list[tuple[str, list[str]]]
+) -> None:
+    config = _firma_w_nowych_ksiegach_z_baza(tmp_path)
+    argv = ["rdzen", "baza-aktualizuj", "--config", str(config)]
+
+    assert main(argv) == KOD_NOWEGO
+    assert programy == [("nowy", argv)]
+    assert _stan_znacznika(tmp_path) == "przelaczono"
+
+
+def test_polecenie_zawsze_nowe_z_zlym_configiem_idzie_dalej(
+    tmp_path: Path, programy: list[tuple[str, list[str]]]
+) -> None:
+    # Polecenie zawsze nowe wcześniej nie czytało configu, więc zły plik nie może go zatrzymać
+    config = tmp_path / "config.toml"
+    config.write_text("[sciezki\n", encoding="utf-8")
+    argv = ["okno", "--config", str(config)]
+
+    assert main(argv) == KOD_NOWEGO
+    assert programy == [("nowy", argv)]
+
+
+def test_blad_zapisu_znacznika_to_ostrzezenie_a_polecenie_idzie_dalej(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = _firma_w_nowych_ksiegach_z_baza(tmp_path)
+
+    def zepsuty_zapis(_stara: Path, _znacznik: Znacznik) -> None:
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr("eliczydlo.stan_firmy.zapisz_znacznik", zepsuty_zapis)
+    argv = ["kpir", "status", "--config", str(config)]
+
+    wynik = main(argv)
+
+    assert wynik == KOD_NOWEGO
+    assert programy == [("nowy", argv)]
+    assert "Znacznik firmy nie został uzupełniony: brak miejsca na dysku." in capsys.readouterr().err
 
 
 def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(

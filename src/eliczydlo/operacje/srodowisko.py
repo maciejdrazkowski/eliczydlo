@@ -18,7 +18,7 @@ from pathlib import Path
 from eliczydlo.moduly import spis
 from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.przepisy import zbior
-from eliczydlo.silnik.baza import otworz, oczekujace_migracje
+from eliczydlo.silnik.baza import czy_uszkodzenie, otworz, oczekujace_migracje
 from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
 from eliczydlo.silnik.baza.firma import wczytaj_firme
 from eliczydlo.silnik.firma import Firma
@@ -67,9 +67,6 @@ def _ma_cele_kopii(config: Path) -> bool:
         dane = tomllib.load(plik)
     backup = dane.get("backup", {})
     return isinstance(backup, dict) and bool(backup.get("cele"))
-
-
-_USZKODZONA = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
 
 
 # Kod odmowy, gdy config firmy nie istnieje. Ten sam kod daje wiersz poleceń i strona.
@@ -157,7 +154,14 @@ def _wczytaj_sprawdzona(conn: sqlite3.Connection, baza: Path, config: Path) -> F
         oczekujace_migracje(conn)
         return wczytaj_firme(conn)
     except sqlite3.DatabaseError as blad:
-        if blad.sqlite_errorcode & 0xFF in _USZKODZONA:
+        # Odczyt bez prawa zapisu nie cofnie gorącego dziennika, więc SQLite zgłasza ten kod zamiast uszkodzenia.
+        if blad.sqlite_errorcode == sqlite3.SQLITE_READONLY_ROLLBACK:
+            raise Odmowa(
+                kod="baza.goracy_dziennik",
+                komunikat=f"Baza firmy ma niedokończony zapis: {baza}. Nic nie wykonano.",
+                co_dalej="Otwórz firmę do zapisu, żeby SQLite cofnął niedokończony zapis, a potem ponów odczyt.",
+            ) from blad
+        if czy_uszkodzenie(blad):
             raise Odmowa(
                 kod="baza.uszkodzona",
                 komunikat=f"Baza firmy jest uszkodzona: {baza}. Nic nie wykonano.",

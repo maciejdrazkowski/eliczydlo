@@ -516,6 +516,18 @@ def test_pomoc_wyboru_pisze_nazwy_czlonkow_jak_przyjmuje_program(capsys: pytest.
     assert "jdg" not in out
 
 
+def test_pomoc_pola_osoby_z_art_4a_wymienia_wyjatki_i_warunek_obywatelstwa(capsys: pytest.CaptureFixture[str]) -> None:
+    # Pomoc konsoli pokazuje podpowiedź pola, w której stoją teściowie, zięć i synowa jako „nie” oraz warunek obywatelstwa
+    parser = cli.zbuduj_parser(REJESTR)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["pcc", "czynnosc-zapisz", "--help"])
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Zięć, synowa i teściowie to „nie”." in out
+    assert "obywatelstwo polskie albo państwa UE lub EFTA" in out
+    assert "miejsce zamieszkania w Polsce lub w takim państwie" in out
+
+
 def test_brak_config_to_kod_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     kod = cli.main(["bank", "rachunek-dodaj", "--iban", IBAN], _sr(tmp_path))
 

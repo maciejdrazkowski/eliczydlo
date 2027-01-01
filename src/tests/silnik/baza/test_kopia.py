@@ -3,7 +3,9 @@
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
@@ -12,10 +14,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from eliczydlo.operacje.rejestr import REJESTR
+from eliczydlo.operacje.srodowisko import Srodowisko, otworz_sprawdzona
 from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.baza.kopia import (
     KATALOG_KOPII,
     POWOD_WIERSZA_Z_KOPII,
+    ROBOCZA_NOWEJ,
     Kopia,
     katalog_kopii_firmy,
     kopie,
@@ -25,6 +30,7 @@ from eliczydlo.silnik.baza.kopia import (
     zrob_kopie,
 )
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import (
     StanFirmy,
@@ -158,10 +164,10 @@ def test_sprawdz_odrzuca_plik_ktory_nie_jest_baza(tmp_path: Path) -> None:
     assert blad.value.kod == "baza.kopia_uszkodzona"
 
 
-def test_sprawdz_odrzuca_brakujacy_plik(tmp_path: Path) -> None:
+def test_sprawdz_odrzuca_brakujacy_plik_bez_mowienia_o_uszkodzeniu(tmp_path: Path) -> None:
     with pytest.raises(Odmowa) as blad:
         sprawdz_kopie(tmp_path / "nie-ma.sqlite")
-    assert blad.value.kod == "baza.kopia_uszkodzona"
+    assert blad.value.kod == "baza.kopia_nieczytelna"
 
 
 def test_sprawdz_nie_zmienia_pliku(tmp_path: Path) -> None:
@@ -374,3 +380,271 @@ def test_odtworzenie_zamyka_wiersz_w_toku_z_kopii_jako_blad(firma: tuple[Path, P
     assert powod == f"Wiersz rdzen.kopia_wyslij ({'a' * 32}) był w toku w chwili kopii. {POWOD_WIERSZA_Z_KOPII}"
     # Kopia na dysku zostaje taka, jaka była.
     assert kopia.read_bytes() == przed
+
+
+def _kwoty(sciezka: Path) -> list[tuple[int]]:
+    with closing(otworz(sciezka, tylko_odczyt=True)) as conn:
+        return conn.execute("SELECT kwota_gr FROM zapis ORDER BY id").fetchall()
+
+
+def _zawartosc(katalog: Path) -> dict[str, bytes]:
+    return {p.relative_to(katalog).as_posix(): p.read_bytes() for p in katalog.rglob("*") if p.is_file()}
+
+
+def _znacznik_stanu(stan: StanZnacznika) -> Znacznik:
+    return Znacznik(
+        stan=stan,
+        czas=None,
+        id_polecenia=None,
+        stary_rozmiar=None,
+        stary_zmieniono_ns=None,
+        wal_rozmiar=None,
+        wal_zmieniono_ns=None,
+    )
+
+
+def _przerwany_zapis(zrodlo: Path, cel: Path) -> None:
+    """Zostawia w `cel` bazę i dziennik jak po przerwanym zapisie: transakcja otwarta, strony zrzucone na dysk.
+
+    Mała pamięć podręczna wymusza zrzut brudnych stron w trakcie transakcji. Dziennik dostaje wtedy
+    oryginalne strony, a baza zawiera zmiany, których nikt nie zatwierdził. Pliki kopiuje się przed wycofaniem,
+    a źródło wraca do stanu sprzed zapisu.
+    """
+    dziennik = zrodlo.with_name(zrodlo.name + "-journal")
+    conn = otworz(zrodlo)
+    try:
+        conn.execute("PRAGMA cache_size = 10")
+        conn.execute("BEGIN IMMEDIATE")
+        for kwota in range(20000):
+            conn.execute("INSERT INTO zapis (kwota_gr) VALUES (?)", (kwota,))
+        # Sam nagłówek dziennika ma 512 bajtów. Większy plik znaczy, że strony już trafiły do dziennika.
+        assert dziennik.stat().st_size > 512
+        shutil.copyfile(zrodlo, cel)
+        shutil.copyfile(dziennik, cel.with_name(cel.name + "-journal"))
+        conn.execute("ROLLBACK")
+    finally:
+        conn.close()
+
+
+def test_goracy_dziennik_nowej_bazy_daje_nowa_baza_sprawna_i_zachowuje_zatwierdzony_wpis(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _przerwany_zapis(zywa, nowa)
+    dziennik = nowa.with_name(nowa.name + "-journal")
+    assert dziennik.exists()
+
+    with pytest.raises(Odmowa) as blad:
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == "baza.nowa_baza_sprawna"
+    # Cofnięcie dziennika przywraca zatwierdzony stan. Niezatwierdzone wiersze znikają.
+    assert _kwoty(nowa) == [(123000,)]
+    assert not dziennik.exists()
+
+
+def test_goracy_dziennik_przy_otwarciu_tylko_do_odczytu_to_zrozumiala_odmowa(tmp_path: Path) -> None:
+    zywa = tmp_path / "zywa.sqlite"
+    baza = tmp_path / "firma.sqlite"
+    _baza_firmy(zywa).close()
+    _przerwany_zapis(zywa, baza)
+    dziennik = baza.with_name(baza.name + "-journal")
+    przed = dziennik.read_bytes()
+    sr = Srodowisko(
+        rejestr=REJESTR,
+        zegar=ZEGAR,
+        porty=lambda _config: Porty.zabronione(),
+        nowe_id=lambda: "0" * 32,
+        katalog_danych=tmp_path,
+        baza=lambda _config: baza,
+    )
+
+    with pytest.raises(Odmowa) as blad:
+        otworz_sprawdzona(sr, tmp_path / "config.toml", tylko_odczyt=True)
+
+    assert blad.value.kod == "baza.goracy_dziennik"
+    # Odczyt tylko do odczytu niczego nie cofa, więc dziennik zostaje taki, jaki był.
+    assert dziennik.read_bytes() == przed
+
+
+def test_uszkodzona_nowa_baza_odsuwa_sie_razem_z_dziennikiem(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    koncowki = ("", "-journal", "-wal", "-shm")
+    for koncowka in koncowki:
+        nowa.with_name(nowa.name + koncowka).write_bytes(b"uszkodzona " * 200 + koncowka.encode())
+    przed = {koncowka: nowa.with_name(nowa.name + koncowka).read_bytes() for koncowka in koncowki}
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    odsuniete = list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*.sqlite"))
+    assert len(odsuniete) == 1
+    for koncowka in koncowki:
+        assert odsuniete[0].with_name(odsuniete[0].name + koncowka).read_bytes() == przed[koncowka]
+    for koncowka in koncowki[1:]:
+        assert not nowa.with_name(nowa.name + koncowka).exists()
+    assert _kwoty(nowa) == [(123000,)]
+
+
+def test_osierocony_dziennik_nowej_bazy_nie_trafia_do_odtworzonej(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    dziennik = nowa.with_name(nowa.name + "-journal")
+    dziennik.write_bytes(b"resztka dziennika" * 40)
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    # Dziennik bez bazy odsuwa się sam, bo odtworzona baza nie może go dostać.
+    assert not dziennik.exists()
+    odsuniete = list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*.sqlite-journal"))
+    assert [p.read_bytes() for p in odsuniete] == [b"resztka dziennika" * 40]
+    assert _kwoty(nowa) == [(123000,)]
+
+
+def test_zajeta_nowa_baza_to_odmowa_bez_zmian_plikow(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _baza_firmy(nowa).close()
+    przed = _zawartosc(katalog.parent)
+    blokada = otworz(nowa)
+    blokada.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(Odmowa) as blad:
+            odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+    finally:
+        blokada.execute("ROLLBACK")
+        blokada.close()
+
+    assert blad.value.kod == "baza.zajeta"
+    assert _zawartosc(katalog.parent) == przed
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Bity uprawnień nie blokują odczytu na Windows ani u roota",
+)
+def test_brak_praw_do_nowej_bazy_to_odmowa_a_nie_uszkodzenie(firma: tuple[Path, Path, Path, Path]) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _baza_firmy(nowa).close()
+    przed = nowa.read_bytes()
+    nowa.chmod(0o000)
+    try:
+        with pytest.raises(Odmowa) as blad:
+            odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+    finally:
+        nowa.chmod(0o600)
+
+    # Baza, do której program nie ma praw, nie jest uszkodzona, więc nie zostaje odsunięta.
+    assert blad.value.kod == "baza.nieczytelna"
+    assert nowa.read_bytes() == przed
+    assert not list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*.sqlite"))
+
+
+def test_odtworzenie_po_cofnieciu_odmawia_bez_zmian_plikow(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    stara.write_bytes(b"stara baza")
+    zapisz_znacznik(stara, _znacznik_stanu(StanZnacznika.COFNIETO))
+    przed = _zawartosc(stara.parent)
+
+    with pytest.raises(Odmowa) as blad:
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == "firma.w_starym_programie"
+    assert not nowa.exists()
+    assert _zawartosc(stara.parent) == przed
+
+
+def test_osierocony_dziennik_pliku_roboczego_nie_przeszkadza_odtworzeniu(
+    firma: tuple[Path, Path, Path, Path], tmp_path: Path
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    # Przerwane wcześniej odtworzenie zostawiło plik roboczy z gorącym dziennikiem.
+    robocza = nowa.with_suffix(ROBOCZA_NOWEJ)
+    roboczy_zrodlo = tmp_path / "zrodlo-roboczej.sqlite"
+    shutil.copyfile(kopia, roboczy_zrodlo)
+    _przerwany_zapis(roboczy_zrodlo, robocza)
+    dziennik = robocza.with_name(robocza.name + "-journal")
+    assert dziennik.exists()
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert _kwoty(nowa) == [(123000,)]
+    assert _numeracja(nowa)[-1] == ("tak", "2027-01-02", None)
+    assert not robocza.exists()
+    assert not dziennik.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Tryb pliku z chmod istnieje tylko poza Windows")
+def test_odtworzona_baza_ma_prawa_starej_bazy(firma: tuple[Path, Path, Path, Path]) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    stara.write_bytes(b"stara baza")
+    stara.chmod(0o600)
+    zapisz_znacznik(stara, _znacznik_stanu(StanZnacznika.PRZELACZONO))
+    nowa.write_bytes(b"uszkodzona " * 200)
+    nowa.chmod(0o644)
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert nowa.stat().st_mode & 0o7777 == 0o600
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Prawa pliku po umasce istnieją tylko poza Windows")
+def test_nowa_baza_i_kopia_maja_prawa_pod_umaska(tmp_path: Path) -> None:
+    przed = os.umask(0o007)
+    try:
+        nowa = tmp_path / "nowa.sqlite"
+        otworz(nowa).close()
+        zywa = _baza_firmy(tmp_path / "zywa.sqlite")
+        try:
+            kopia = zrob_kopie(zywa, tmp_path / "kopie", ZEGAR)
+        finally:
+            zywa.close()
+    finally:
+        os.umask(przed)
+
+    assert nowa.stat().st_mode & 0o777 == 0o660
+    assert kopia.stat().st_mode & 0o777 == 0o660
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Prawa pliku po umasce istnieją tylko poza Windows")
+def test_otwarcie_do_zapisu_nie_rusza_istniejacego_pliku(tmp_path: Path) -> None:
+    plik = tmp_path / "istnieje.sqlite"
+    plik.write_bytes(b"")
+    plik.chmod(0o600)
+
+    otworz(plik).close()
+
+    assert plik.stat().st_mode & 0o777 == 0o600
+
+
+def test_otwarcie_tylko_do_odczytu_niczego_nie_zaklada(tmp_path: Path) -> None:
+    brakujacy = tmp_path / "brak.sqlite"
+
+    with pytest.raises(sqlite3.OperationalError):
+        otworz(brakujacy, tylko_odczyt=True)
+    assert not brakujacy.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Tryb pliku z chmod istnieje tylko poza Windows")
+def test_odtworzona_baza_bez_starej_ma_prawa_odsunietej(firma: tuple[Path, Path, Path, Path]) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    nowa.write_bytes(b"uszkodzona " * 200)
+    nowa.chmod(0o640)
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert nowa.stat().st_mode & 0o7777 == 0o640

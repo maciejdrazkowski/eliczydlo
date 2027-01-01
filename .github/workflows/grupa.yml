@@ -717,6 +717,8 @@ jobs:
           czas = time.monotonic() - start
           if raport.sprawy:
               bledy.append("sprawy bez wyboru: " + ", ".join(s.sprawa for s in raport.sprawy))
+          # Odmowa bez różnicy w tabelach też zatrzymuje użytkownika przed przejściem, więc bieg musi ją pokazać.
+          bledy.extend(f"odmowa {o.kod}: {o.opis}" for o in raport.odmowy)
           if not raport.zgodny:
               bledy.append("dowód niezgodny z kopią")
               for tabela in raport.tabele:

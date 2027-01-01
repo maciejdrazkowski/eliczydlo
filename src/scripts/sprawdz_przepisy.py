@@ -442,26 +442,28 @@ def _do_porownania(tekst_jednostki: str) -> str:
 # --- Dane przepisów: zgłoszenia o końcu wartości ---
 
 
-def _wersja_nastepna(wersje: Sequence[dict], do: date) -> bool:
-    """Czy po wersji kończącej się `do` jest następna: wersja, która zaczyna się później."""
-    return any(isinstance(w.get("od"), date) and w["od"] > do for w in wersje)
+def _wersja_nastepna(wersje: Sequence[dict], koniec: date) -> bool:
+    """Czy po wersji kończącej się `koniec` jest następna: wersja, która zaczyna się później."""
+    return any(isinstance(w.get("od"), date) and w["od"] > koniec for w in wersje)
 
 
 def zgloszenia_danych(dzisiaj: date, katalog: Path | None = None) -> list[Zmiana]:
     """Zgłoszenia o wartościach, których koniec się zbliża albo jest niepewny.
 
     `nastepna_wartosc` w ciągu `DNI_NA_NASTEPNA_WARTOSC` dni bez następczyni to zgłoszenie. Fakt z
-    `koniec_zalezy_od`, gdy minął 31 października roku, w którym wersja się kończy, też. Wersja z
-    następczynią nie daje zgłoszenia, bo jej koniec jest już znany.
+    `koniec_zalezy_od`, gdy minął 31 października roku, w którym wersja się kończy (bez `do` to rok
+    dzisiejszy), też. Wersja z następczynią nie daje zgłoszenia, bo jej koniec jest już znany.
     """
     zgloszenia: list[Zmiana] = []
     for klucz, wersje in _wersje_danych(katalog or KATALOG_ELICZYDLO):
         for wersja in wersje:
             do = wersja.get("do")
-            if not isinstance(do, date) or _wersja_nastepna(wersje, do):
+            # Koniec znany z `do`, a bez niego z `od`: wersja z następczynią nie ma końca do zgłoszenia.
+            koniec_znany = do if isinstance(do, date) else wersja.get("od")
+            if not isinstance(koniec_znany, date) or _wersja_nastepna(wersje, koniec_znany):
                 continue
             koniec = wersja.get("koniec")
-            if koniec == "nastepna_wartosc" and 0 <= (do - dzisiaj).days <= DNI_NA_NASTEPNA_WARTOSC:
+            if koniec == "nastepna_wartosc" and isinstance(do, date) and 0 <= (do - dzisiaj).days <= DNI_NA_NASTEPNA_WARTOSC:
                 zgloszenia.append(
                     Zmiana(
                         zrodlo="Dane przepisów: koniec wartości",
@@ -475,14 +477,17 @@ def zgloszenia_danych(dzisiaj: date, katalog: Path | None = None) -> list[Zmiana
                     )
                 )
             zalezy = wersja.get("koniec_zalezy_od")
-            if isinstance(zalezy, dict) and dzisiaj > date(do.year, *DZIEN_OGLOSZENIA_KONCA):
+            # Bez `do` rok bierze się z dnia dzisiejszego: zgłoszenie wypada raz w roku, a zeszłoroczne go nie blokuje.
+            rok = do.year if isinstance(do, date) else dzisiaj.year
+            etykieta = do.isoformat() if isinstance(do, date) else f"rok {rok}"
+            if isinstance(zalezy, dict) and dzisiaj > date(rok, *DZIEN_OGLOSZENIA_KONCA):
                 opis = str(zalezy.get("opis", ""))
                 zgloszenia.append(
                     Zmiana(
                         zrodlo="Dane przepisów: koniec zależy od osobnego aktu",
-                        tytul=f"Przepisy: koniec {klucz} ({do.isoformat()}) nieogłoszony, minął 31 października",
+                        tytul=f"Przepisy: koniec {klucz} ({etykieta}) nieogłoszony, minął 31 października",
                         tresc=(
-                            f"Koniec wartości `{klucz}` ({do.isoformat()}) zależy od aktu, który jeszcze nie wyszedł: {opis}. "
+                            f"Koniec wartości `{klucz}` ({etykieta}) zależy od aktu, który jeszcze nie wyszedł: {opis}. "
                             "Do 31 października nie ogłoszono go, więc wartość nadal wygląda na obowiązującą.\n\n"
                             "Co zrobić: sprawdzić, czy akt wyszedł, i uaktualnić wersję w `src/eliczydlo/przepisy/dane/`, "
                             "a po przeglądzie zamknąć zgłoszenie."

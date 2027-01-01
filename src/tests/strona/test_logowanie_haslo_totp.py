@@ -5,11 +5,13 @@ Konta, hasła i sekrety są fikcyjne. Bazę tworzy `tmp_path`, a nie prawdziwy `
 
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pyotp
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from starlette.requests import Request
 
 from eliczydlo.silnik.baza import konta
@@ -25,6 +27,13 @@ if TYPE_CHECKING:
 
 KLUCZ_TOTP = b"t" * 32
 KLUCZ_SESJI = b"s" * 32
+# Wpis składnika zapisany tak, jak stara strona: AES-256-GCM z `KLUCZ_TOTP`, AAD `eliczydlo-totp:7`, base64
+SEKRET_STAREGO_WPISU = "JBSWY3DPEHPK3PXP"
+STARY_WPIS = {
+    "nonce": "AAECAwQFBgcICQoL",
+    "szyfrogram": "+nU4xthRxKOxHpaVc6x09bSE0atjhUnEe6A2WnGJ0l0=",
+    "ostatni_krok": 0,
+}
 LOGIN = "konto.fikcyjne"
 HASLO = "haslo-fikcyjne-1"
 ADRES = "203.0.113.7"
@@ -97,10 +106,47 @@ def test_sekret_totp_wraca_tylko_dla_wlasnego_konta() -> None:
     sekret = totp.nowy_sekret()
     dane = totp.zaszyfruj(KLUCZ_TOTP, 7, sekret)
     assert totp.odszyfruj(KLUCZ_TOTP, 7, dane) == sekret
-    with pytest.raises(ValueError):
+    with pytest.raises(Odmowa) as przepisany:
         totp.odszyfruj(KLUCZ_TOTP, 8, dane)  # przepisany wiersz innego konta
-    with pytest.raises(ValueError):
+    assert przepisany.value.kod == "strona.totp_uszkodzony"
+    with pytest.raises(Odmowa):
         totp.odszyfruj(b"x" * 32, 7, dane)  # zły klucz
+
+
+def test_wpis_starej_strony_odszyfrowuje_sie_bez_zmian() -> None:
+    assert totp.odszyfruj(KLUCZ_TOTP, 7, STARY_WPIS) == SEKRET_STAREGO_WPISU
+
+
+def test_nowy_wpis_ma_format_starej_strony() -> None:
+    dane = totp.zaszyfruj(KLUCZ_TOTP, 7, SEKRET_STAREGO_WPISU)
+    assert set(dane) == {"nonce", "szyfrogram", "ostatni_krok"}
+    assert dane["ostatni_krok"] == 0
+    nonce = base64.b64decode(dane["nonce"], validate=True)
+    assert len(nonce) == 12
+    # Stara strona odszyfrowuje tym samym przepisem: AES-GCM, AAD `eliczydlo-totp:<id>`, base64
+    jawny = AESGCM(KLUCZ_TOTP).decrypt(
+        nonce, base64.b64decode(dane["szyfrogram"], validate=True), b"eliczydlo-totp:7"
+    )
+    assert jawny.decode("ascii") == SEKRET_STAREGO_WPISU
+
+
+@pytest.mark.parametrize(
+    "uszkodzony",
+    [
+        {"nonce": "nie-base64!", "szyfrogram": STARY_WPIS["szyfrogram"]},
+        {"nonce": STARY_WPIS["nonce"], "szyfrogram": "@@@"},
+        # Zapis szesnastkowy z poprzedniej wersji nowej strony: poprawny base64, zły szyfrogram
+        {"nonce": bytes(range(12)).hex(), "szyfrogram": bytes(range(32)).hex()},
+        {"nonce": 12, "szyfrogram": STARY_WPIS["szyfrogram"]},
+        {"nonce": STARY_WPIS["nonce"]},
+        {},
+    ],
+)
+def test_uszkodzony_wpis_totp_to_odmowa_z_rada(uszkodzony: dict[str, object]) -> None:
+    with pytest.raises(Odmowa) as blad:
+        totp.odszyfruj(KLUCZ_TOTP, 7, uszkodzony)
+    assert blad.value.kod == "strona.totp_uszkodzony"
+    assert "konto-resetuj-2fa LOGIN --config PLIK" in blad.value.co_dalej
 
 
 def test_krok_przyjmuje_kod_z_okna_i_odrzuca_powtorke() -> None:
@@ -110,6 +156,15 @@ def test_krok_przyjmuje_kod_z_okna_i_odrzuca_powtorke() -> None:
     assert totp.krok(sekret, _kod(sekret, T0), T0, ostatni_krok=numer) is None
     assert totp.krok(sekret, _kod(sekret, T0 - timedelta(seconds=30)), T0, ostatni_krok=0) == numer - 1
     assert totp.krok(sekret, _kod(sekret, T0 - timedelta(seconds=90)), T0, ostatni_krok=0) is None
+
+
+def test_krok_przyjmuje_kod_ze_spacja_jak_stara_strona() -> None:
+    sekret = totp.nowy_sekret()
+    kod = _kod(sekret, T0)
+    numer = int(T0.timestamp()) // 30
+    assert totp.krok(sekret, f"{kod[:3]} {kod[3:]}", T0, ostatni_krok=0) == numer
+    assert totp.krok(sekret, f"{kod[:2]} {kod[2:5]}", T0, ostatni_krok=0) is None  # 5 cyfr
+    assert totp.krok(sekret, "12345a", T0, ostatni_krok=0) is None
 
 
 def test_opoznienie_po_trzecim_bledzie_i_podwajanie() -> None:

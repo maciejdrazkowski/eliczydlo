@@ -5,7 +5,7 @@
 stara = "kurs_ebc_waluty"
 nowe = ["kurs_waluty"]
 klucz = ["rok", "waluta", "dzien_kursu"]
-odtworzenie = """SELECT CAST(k.na AS INTEGER) AS rok, k.waluta, k.kurs, k.data_kursu AS dzien_kursu, k.zrodlo
+odtworzenie = """SELECT CAST(k.na AS INTEGER) AS rok, k.w_walucie AS waluta, k.kurs, k.data_kursu AS dzien_kursu, k.zrodlo
   FROM kurs_waluty k
   JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'kurs_ebc_waluty'
   WHERE k.cel = 'sme_waluta'"""
@@ -36,7 +36,7 @@ entity_id = "ENTITY_ID"
 stara = "maly_podatnik_kurs"
 nowe = ["kurs_waluty"]
 klucz = ["id"]
-odtworzenie = """SELECT p.stare_id AS id, CAST(k.na AS INTEGER) AS rok, k.data_kursu AS dzien_kursu, k.kurs,
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, CAST(k.na AS INTEGER) AS rok, k.data_kursu AS dzien_kursu, k.kurs,
   k.tabela, k.data_publikacji
   FROM kurs_waluty k
   JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'maly_podatnik_kurs'
@@ -66,28 +66,29 @@ kurs_pln = "KWOTA_WAL"
 zrodlo = "TEKST"
 entity_id = "ENTITY_ID"
 
+# Loader scala jednakowe kursy tego samego dnia w jeden wiersz, więc stara strona liczy każdy kurs raz.
 [[kontrola]]
 nazwa = "kursy EBC waluty"
 kolumny = ["kurs_ebc_waluty.kurs"]
-stary = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_ebc_waluty ORDER BY dzien_kursu, waluta)"
-nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_waluta' ORDER BY data_kursu, waluta)"
+stary = "SELECT group_concat(kurs, ';') FROM (SELECT DISTINCT dzien_kursu, waluta, kurs FROM kurs_ebc_waluty ORDER BY dzien_kursu, waluta)"
+nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_waluta' ORDER BY data_kursu, w_walucie)"
 
 [[kontrola]]
 nazwa = "kursy EURO SME"
 kolumny = ["kurs_euro_sme.kurs"]
-stary = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_euro_sme ORDER BY dzien_kursu)"
+stary = "SELECT group_concat(kurs, ';') FROM (SELECT DISTINCT dzien_kursu, kurs FROM kurs_euro_sme ORDER BY dzien_kursu)"
 nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_euro' ORDER BY data_kursu)"
 
 [[kontrola]]
 nazwa = "kursy małego podatnika"
 kolumny = ["maly_podatnik_kurs.kurs"]
-stary = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM maly_podatnik_kurs ORDER BY dzien_kursu)"
+stary = "SELECT group_concat(kurs, ';') FROM (SELECT DISTINCT dzien_kursu, kurs FROM maly_podatnik_kurs ORDER BY dzien_kursu)"
 nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'maly_podatnik' ORDER BY data_kursu)"
 
 [[kontrola]]
 nazwa = "kursy OSS"
 kolumny = ["oss_kurs_ebc.kurs_pln"]
-stary = "SELECT group_concat(kurs_pln, ';') FROM (SELECT kurs_pln FROM oss_kurs_ebc ORDER BY dzien)"
+stary = "SELECT group_concat(kurs_pln, ';') FROM (SELECT DISTINCT dzien, kurs_pln FROM oss_kurs_ebc ORDER BY dzien)"
 nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'oss' ORDER BY data_kursu)"
 
 # Profile podatkowe: okna z obu starych tabel. Odpowiedzi bez pola w profilu i karta daje odmowę w kodzie modułu.
@@ -98,7 +99,9 @@ nowe = ["profil_pit", "profil_vat", "profil_urzad", "oswiadczenie"]
 klucz = ["id"]
 # Stary program zapisuje `zaliczki_sposob` zawsze jako NULL dla ryczałtu (profil.py, _pola_zalezne_od_formy), a wpłaty
 # kwartalne ryczałtu trzyma w `zaliczki` jako `kwartalne`. Odwrócenie idzie tylko w tę stronę, więc każda zmiana wartości wychodzi w dowodzie.
-odtworzenie = """SELECT CAST(pp.stare_id AS INTEGER) AS id, pit.od AS obowiazuje_od, pit."do" AS obowiazuje_do,
+odtworzenie = """SELECT CAST(pp.stare_id AS INTEGER) AS id, pit.od AS obowiazuje_od,
+  CASE WHEN pit."do" IS NOT NULL AND EXISTS (SELECT 1 FROM forma_prawna f WHERE f.forma <> 'JDG' AND f.od = date(pit."do", '+1 day'))
+    THEN NULL ELSE pit."do" END AS obowiazuje_do,
   CASE pit.forma WHEN 'LINIOWY' THEN 'liniowy' WHEN 'SKALA' THEN 'skala' WHEN 'RYCZALT' THEN 'ryczalt' END AS forma_opodatkowania,
   CASE WHEN pit.forma = 'RYCZALT' AND pit.zaliczki = 'kwartalne' THEN NULL ELSE pit.zaliczki END AS zaliczki_sposob,
   CASE WHEN pit.forma = 'RYCZALT' AND pit.zaliczki = 'kwartalne' THEN 'kwartalna' ELSE 'miesieczna' END AS wplaty_ryczaltu,
@@ -108,7 +111,7 @@ odtworzenie = """SELECT CAST(pp.stare_id AS INTEGER) AS id, pit.od AS obowiazuje
   JOIN przeniesienie_id pv ON pv.stara_tabela = pp.stara_tabela AND pv.stare_id = pp.stare_id AND pv.nowa_tabela = 'profil_vat'
   JOIN przeniesienie_id pu ON pu.stara_tabela = pp.stara_tabela AND pu.stare_id = pp.stare_id AND pu.nowa_tabela = 'profil_urzad'
   JOIN profil_pit pit ON pit.id = pp.nowe_id
-  JOIN profil_vat vat ON vat.id = pv.nowe_id
+  JOIN profil_vat vat ON vat.id = pv.nowe_id AND vat.od = pit.od
   JOIN profil_urzad urz ON urz.id = pu.nowe_id
   WHERE pp.stara_tabela = 'profil_podatkowy' AND pp.nowa_tabela = 'profil_pit'"""
 [tabela.kolumny]
@@ -190,12 +193,13 @@ entity_id = "ENTITY_ID"
 stara = "ubezpieczony"
 nowe = ["osoba"]
 klucz = ["id"]
-# Aktywny 0 daje `wycofano` z dnia podanego przez użytkownika. Prawo do emerytury i stopień niepełnosprawności nie mają kolumny.
+# Aktywny 0 daje `wycofano` z dnia podanego przez użytkownika. Nowa baza nie ma kolumn prawa do emerytury i stopnia
+# niepełnosprawności, więc odtworzenie zwraca domyślne '0'. Inna stara wartość to różnica w dowodzie, a nie cicha utrata.
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.imie, o.nazwisko, o.pesel, o.rola,
-  CASE WHEN o.wycofano IS NULL THEN 1 ELSE 0 END AS aktywny, NULL AS utworzono_ts,
+  CASE WHEN o.wycofano IS NULL THEN 1 ELSE 0 END AS aktywny, o.utworzono AS utworzono_ts,
   o.adres_wojewodztwo, o.adres_powiat, o.adres_gmina, o.adres_miejscowosc, o.adres_ulica, o.adres_nr_domu,
-  o.adres_nr_lokalu, o.adres_kod_pocztowy, o.kod_urzedu_skarbowego, NULL AS prawo_emerytury_renty,
-  NULL AS stopien_niepelnosprawnosci, o.nazwisko_rodowe, o.obywatelstwo, o.kod_zawodu,
+  o.adres_nr_lokalu, o.adres_kod_pocztowy, o.kod_urzedu_skarbowego, '0' AS prawo_emerytury_renty,
+  '0' AS stopien_niepelnosprawnosci, o.nazwisko_rodowe, o.obywatelstwo, o.kod_zawodu,
   o.zameldowanie_kod, o.zameldowanie_miejscowosc, o.zameldowanie_gmina, o.zameldowanie_ulica,
   o.zameldowanie_dom, o.zameldowanie_lokal, o.zameldowanie_telefon,
   o.zamieszkanie_kod, o.zamieszkanie_miejscowosc, o.zamieszkanie_gmina, o.zamieszkanie_ulica,
@@ -253,9 +257,10 @@ kod_oddzialu_nfz = "TEKST"
 stara = "umowa"
 nowe = ["umowa"]
 klucz = ["id"]
-# Dokument przenosi osobny moduł, więc `dokument_id` nie jest w odtworzeniu (los KLUCZ_NIEGOTOWY).
+# `dokument_id` zachowuje numer starej bazy, bo dokument dostaje ten sam numer. Gdy dokumentu nie ma w nowej bazie,
+# dowód zgłasza brak w tabeli dokument.
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.rodzaj, u.nazwa, u.kontrahent, u.numer,
-  u.data_wygasniecia, u.bezterminowa, u.uwagi, NULL AS utworzono, u.zamknieta_dnia
+  u.data_wygasniecia, u.bezterminowa, u.uwagi, u.utworzono, u.zamknieta_dnia, u.dokument_id
   FROM umowa u
   JOIN przeniesienie_id m ON m.nowa_tabela = 'umowa' AND m.nowe_id = u.id AND m.stara_tabela = 'umowa'"""
 [tabela.kolumny]
@@ -266,11 +271,13 @@ kontrahent = "TEKST"
 numer = "TEKST"
 data_wygasniecia = "DATA"
 bezterminowa = "CALKOWITA"
-dokument_id = "KLUCZ_NIEGOTOWY"
+dokument_id = "CALKOWITA"
 uwagi = "TEKST"
 utworzono = "CHWILA"
 entity_id = "ENTITY_ID"
 zamknieta_dnia = "DATA"
+[tabela.chwile]
+utworzono = "0044"
 
 [[tabela]]
 stara = "wspolnik_spolki"
@@ -297,7 +304,7 @@ stara = "okres_zawieszenia"
 nowe = ["okres_zawieszenia"]
 klucz = ["id"]
 # `przychody_kasowe` nie ma kolumny w okres_zawieszenia.
-odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.od, o."do" AS "do", o.podstawa, NULL AS utworzono,
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.od, o."do" AS "do", o.podstawa, o.utworzono,
   o.rejestr, NULL AS przychody_kasowe
   FROM okres_zawieszenia o
   JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_zawieszenia' AND m.nowe_id = o.id AND m.stara_tabela = 'okres_zawieszenia'"""
@@ -333,7 +340,7 @@ stara = "kontrahent_powiazany"
 nowe = ["kontrahent"]
 klucz = ["identyfikator"]
 # Identyfikator z samym NIP dostaje prefiks PL, więc odtworzenie pokaże tę różnicę.
-odtworzenie = """SELECT k.identyfikator, k.powiazany AS podmiot_powiazany, NULL AS utworzono_ts
+odtworzenie = """SELECT k.identyfikator, k.powiazany AS podmiot_powiazany, k.utworzono AS utworzono_ts
   FROM kontrahent k
   JOIN przeniesienie_id m ON m.nowa_tabela = 'kontrahent' AND m.nowe_id = k.id AND m.stara_tabela = 'kontrahent_powiazany'"""
 [tabela.kolumny]
@@ -342,15 +349,19 @@ podmiot_powiazany = "CALKOWITA"
 utworzono_ts = "CHWILA"
 entity_id = "ENTITY_ID"
 
-# Zmiana daje okno wartości. Zmiana statusu VAT nie ma jeszcze przeniesienia i daje odmowę w kodzie modułu.
+# Zmiana daje okno wartości w `ustawienie`. Zmiana statusu VAT ma okno w `profil_vat`, więc odtworzenie czyta je stamtąd.
+# Kolumny historii (`z_wartosci`, `zastosowano_ts`, `dziennik_wpis_id`) nowa baza nie przechowuje, więc odtworzenie ich nie zwraca.
 [[tabela]]
 stara = "zmiana_ustawienia"
 nowe = ["ustawienie", "profil_vat"]
 klucz = ["id"]
-odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.klucz, NULL AS z_wartosci, u.wartosc AS na_wartosc,
-  u.od AS obowiazuje_od, NULL AS zastosowano_ts, NULL AS dziennik_wpis_id
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.klucz, u.wartosc AS na_wartosc, u.od AS obowiazuje_od
   FROM ustawienie u
-  JOIN przeniesienie_id m ON m.nowa_tabela = 'ustawienie' AND m.nowe_id = u.id AND m.stara_tabela = 'zmiana_ustawienia'"""
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'ustawienie' AND m.nowe_id = u.id AND m.stara_tabela = 'zmiana_ustawienia'
+  UNION ALL
+  SELECT CAST(m.stare_id AS INTEGER), 'dzialalnosc.status_vat', v.status, v.od
+  FROM profil_vat v
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'profil_vat' AND m.nowe_id = v.id AND m.stara_tabela = 'zmiana_ustawienia'"""
 [tabela.kolumny]
 id = "CALKOWITA"
 klucz = "TEKST"
@@ -361,8 +372,8 @@ zastosowano_ts = "CHWILA"
 dziennik_wpis_id = "CALKOWITA"
 entity_id = "ENTITY_ID"
 
-# Wpłaty do urzędów. Rodzaje wracają z nowych nazw na stare przez odwrócenie tabeli. Dokument i pola
-# wskazujące na inne moduły to KLUCZ_NIEGOTOWY: ich stare wartości zatrzymują przeniesienie, aż przeniesie je właściciel.
+# Wpłaty do urzędów. Rodzaje wracają z nowych nazw na stare przez odwrócenie tabeli. Dokument zachowuje numer starej
+# bazy. Pola wskazujące na inne moduły to KLUCZ_NIEGOTOWY: ich stare wartości zatrzymują przeniesienie, aż przeniesie je właściciel.
 [[tabela]]
 stara = "wplata"
 nowe = ["wplata"]
@@ -389,7 +400,7 @@ utworzono = "CHWILA"
 entity_id = "ENTITY_ID"
 wyciag_pozycja_id = "KLUCZ_NIEGOTOWY"
 pewnosc_uzgodnienia = "TEKST"
-dokument_id = "KLUCZ_NIEGOTOWY"
+dokument_id = "CALKOWITA"
 dekret_id = "KLUCZ_NIEGOTOWY"
 kpir_wpis_id = "KLUCZ_NIEGOTOWY"
 okres_obrotowy_id = "KLUCZ_NIEGOTOWY"
@@ -409,7 +420,7 @@ nowe = ["zlozenie"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.kanal, z.rodzaj, z.okres, z.identyfikator, z.numer_dokumentu,
   CASE WHEN z.kwota_gr IS NULL THEN NULL ELSE printf('%s%d.%02d', CASE WHEN z.kwota_gr < 0 THEN '-' ELSE '' END, ABS(z.kwota_gr) / 100, ABS(z.kwota_gr) % 100) END AS kwota,
-  z.zlozono, z.status, z.zrodlo, z.sciezka_potwierdzenia, z.uwagi, z.utworzono, NULL AS entity_id, z.sha256_pliku
+  z.zlozono, z.status, z.zrodlo, z.sciezka_potwierdzenia, z.uwagi, z.utworzono, z.sha256_pliku
   FROM zlozenie z
   JOIN przeniesienie_id m ON m.nowa_tabela = 'zlozenie' AND m.nowe_id = z.id AND m.stara_tabela = 'zlozenie'"""
 [tabela.kolumny]
@@ -429,17 +440,18 @@ utworzono = "CHWILA"
 entity_id = "ENTITY_ID"
 sha256_pliku = "TEKST"
 
+# Złożenia z wysyłek idą do tej samej tabeli, ale wskazują wysyłkę, więc kontrola liczy tylko złożenia starej tabeli.
 [[kontrola]]
 nazwa = "złożenia, liczba"
 kolumny = ["zlozenie.id"]
 stary = "SELECT COUNT(*) FROM zlozenie"
-nowy = "SELECT COUNT(*) FROM zlozenie"
+nowy = "SELECT COUNT(*) FROM zlozenie z JOIN przeniesienie_id p ON p.nowa_tabela = 'zlozenie' AND p.nowe_id = z.id AND p.stara_tabela = 'zlozenie'"
 
 [[kontrola]]
 nazwa = "złożenia, suma kwot w groszach"
 kolumny = ["zlozenie.kwota"]
 stary = "SELECT SUM(CAST(ROUND(CAST(kwota AS REAL) * 100) AS INTEGER)) FROM zlozenie"
-nowy = "SELECT SUM(kwota_gr) FROM zlozenie"
+nowy = "SELECT SUM(z.kwota_gr) FROM zlozenie z JOIN przeniesienie_id p ON p.nowa_tabela = 'zlozenie' AND p.nowe_id = z.id AND p.stara_tabela = 'zlozenie'"
 
 # Kopie zapasowe. Rodzaj ma ten sam zbiór wartości w starym CHECK i w nowej tabeli.
 [[tabela]]
@@ -447,7 +459,7 @@ stara = "kopia_zapasowa"
 nowe = ["kopia_zapasowa"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, k.rodzaj, k.udane, k.nazwa_pliku, k.sha256,
-  k.rozmiar AS rozmiar_bajtow, k.lokalizacja, k.szczegoly, k.wykonano AS wykonano_ts, NULL AS entity_id
+  k.rozmiar AS rozmiar_bajtow, k.lokalizacja, k.szczegoly, k.wykonano AS wykonano_ts
   FROM kopia_zapasowa k
   JOIN przeniesienie_id m ON m.nowa_tabela = 'kopia_zapasowa' AND m.nowe_id = k.id AND m.stara_tabela = 'kopia_zapasowa'"""
 [tabela.kolumny]
@@ -469,12 +481,12 @@ stara = "dokument"
 nowe = ["dokument", "plik"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.rodzaj, d.numer_dokumentu, d.nr_ksef, d.kontrahent_nip,
-  d.data_dokumentu, kwota_tekst(d.kwota_brutto_gr) AS kwota_brutto, p.sha256 AS hash_sha256, p.rozmiar AS rozmiar_bajtow,
+  d.data_dokumentu, kwota_tekst(d.kwota_brutto_gr) AS kwota_brutto, skrot_base64(p.sha256) AS hash_sha256, p.rozmiar AS rozmiar_bajtow,
   p.sciezka, d.zrodlo, d.wersja,
   (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2 WHERE m2.stara_tabela = 'dokument' AND m2.nowa_tabela = 'dokument' AND m2.nowe_id = d.poprzednia_wersja_id) AS poprzednia_wersja_id,
-  (SELECT m3.stara_tabela FROM przeniesienie_id m3 WHERE m3.nowa_tabela = d.tabela AND m3.nowe_id = d.wiersz_id LIMIT 1) AS encja_typ,
+  (SELECT CASE m3.stara_tabela WHEN 'wyciag_pozycja' THEN 'wyciag_bankowy' ELSE m3.stara_tabela END FROM przeniesienie_id m3 WHERE m3.nowa_tabela = d.tabela AND m3.nowe_id = d.wiersz_id LIMIT 1) AS encja_typ,
   (SELECT CAST(m3.stare_id AS INTEGER) FROM przeniesienie_id m3 WHERE m3.nowa_tabela = d.tabela AND m3.nowe_id = d.wiersz_id LIMIT 1) AS encja_id,
-  d.utworzono AS dodano_ts, NULL AS entity_id
+  d.utworzono AS dodano_ts
   FROM dokument d
   JOIN przeniesienie_id m ON m.nowa_tabela = 'dokument' AND m.nowe_id = d.id AND m.stara_tabela = 'dokument'
   JOIN plik p ON p.id = d.plik_id"""
@@ -509,7 +521,7 @@ stara = "rozstrzygniecie_duplikatu"
 nowe = ["rozstrzygniecie_duplikatu"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, r.dokument_a_id, r.dokument_b_id, r.rozstrzygniecie,
-  r.utworzono AS rozstrzygnieto_ts, NULL AS entity_id
+  r.utworzono AS rozstrzygnieto_ts
   FROM rozstrzygniecie_duplikatu r
   JOIN przeniesienie_id m ON m.nowa_tabela = 'rozstrzygniecie_duplikatu' AND m.nowe_id = r.id AND m.stara_tabela = 'rozstrzygniecie_duplikatu'"""
 [tabela.kolumny]
@@ -526,7 +538,7 @@ stara = "plik_oczekujacy"
 nowe = ["plik_oczekujacy"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, po.dziennik_id AS wpis_id, po.sciezka, po.bajty,
-  po.utworzono AS utworzono_ts, NULL AS entity_id
+  po.utworzono AS utworzono_ts
   FROM plik_oczekujacy po
   JOIN przeniesienie_id m ON m.nowa_tabela = 'plik_oczekujacy' AND m.nowe_id = po.id AND m.stara_tabela = 'plik_oczekujacy'"""
 [tabela.kolumny]

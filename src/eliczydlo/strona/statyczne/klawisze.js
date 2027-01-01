@@ -84,8 +84,8 @@
       if (j < 0 || j >= wiersze.length) return;
       var nowy = odsylaczWiersza(wiersze[j]);
       nowy.focus();
-      // Panel idzie za wierszem: klik uruchamia to samo żądanie, co kliknięcie myszą
-      nowy.click();
+      // Klik bez hx-get otworzyłby adres albo rozpoczął pobranie, więc strzałka klika tylko odsyłacz z panelem
+      if (nowy.hasAttribute("hx-get")) nowy.click();
     } else if (e.key === " ") {
       // Spacja na samym polu zgody należy do przeglądarki, tu obsługujemy tylko odsyłacz wiersza
       var zgoda = wiersz.querySelector("input[type='checkbox']");

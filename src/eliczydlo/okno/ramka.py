@@ -30,7 +30,7 @@ import webbrowser
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, TextIO
+from typing import TYPE_CHECKING, Any, Final, TextIO
 
 if TYPE_CHECKING:
     from webview import Window
@@ -40,6 +40,8 @@ BILET_ZYCIE_S: Final = 60
 # Ile najwyżej czekamy na pokazanie okna przed zamknięciem go przez koniec strony.
 LIMIT_POKAZANIA_OKNA_S: Final = 15
 NAZWA: Final = "eLiczydło"
+# Kod wyjścia, gdy okna systemowego nie da się pokazać (brak GTK albo pywebview). Wybór go rozpoznaje.
+KOD_BRAK_OKNA: Final = 3
 SILNIK_WINDOWS: Final = "edgechromium"
 SILNIK_LINUX: Final = "gtk"
 _MB_INFORMACJA: Final = 0x40
@@ -346,58 +348,91 @@ def komunikat_systemowy(tytul: str, tresc: str) -> None:
     if sys.platform == "win32":
         ctypes.windll.user32.MessageBoxW(None, tresc, tytul, _MB_INFORMACJA)
         return
-    if _gtk_komunikat(tytul, tresc):
-        return
-    linia = f"{tytul}: {tresc}"
-    print(linia, file=sys.stderr)
-    _zapisz_prywatnie(_katalog_stanu() / "okno.log", linia + "\n", dopisz=True)
+    try:
+        _gtk_komunikat(tytul, tresc)
+    except _BrakOkna as blad:
+        zglos_blad_okna(KOD_BRAK_OKNA, f"{tytul}: {tresc} {blad}")
 
 
 def zapytaj_systemowo(tytul: str, tresc: str) -> bool:
     if sys.platform == "win32":
         return ctypes.windll.user32.MessageBoxW(None, tresc, tytul, _MB_TAK_NIE) == _IDYES
-    return _gtk_pytanie(tytul, tresc)
+    try:
+        return _gtk_pytanie(tytul, tresc)
+    except _BrakOkna as blad:
+        zglos_blad_okna(KOD_BRAK_OKNA, f"{tytul}: {tresc} {blad}")
+        return False
 
 
-def _gtk_komunikat(tytul: str, tresc: str) -> bool:
+def zglos_blad_okna(kod: int, tresc: str) -> None:
+    # Bez okna komunikat idzie na stderr i do okno.log z kodem. Brak zapisu logu nie zamienia go w ślad wyjątku.
+    linia = f"{NAZWA}: {tresc} (kod {kod})"
+    print(linia, file=sys.stderr)
+    try:
+        _zapisz_prywatnie(_katalog_stanu() / "okno.log", linia + "\n", dopisz=True)
+    except OSError:
+        pass
+
+
+class _BrakOkna(Exception):
+    """Okna systemowego nie da się pokazać w tym procesie. Tekst mówi dlaczego."""
+
+
+def _gtk() -> Any:
+    # Import dopiero przy oknie: bez PyGObject ramka nadal działa w przeglądarce.
     try:
         import gi
 
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk
     except (ImportError, ValueError):
-        return False
-    okno = Gtk.MessageDialog(
-        text=tresc, buttons=Gtk.ButtonsType.OK, message_type=Gtk.MessageType.INFO
-    )
+        raise _BrakOkna("Brak PyGObject albo GTK 3.") from None
+    return Gtk
+
+
+def _webview() -> Any:
+    try:
+        import webview
+    except ImportError:
+        raise _BrakOkna("Brak pywebview w środowisku okna.") from None
+    return webview
+
+
+def _gtk_komunikat(tytul: str, tresc: str) -> None:
+    gtk = _gtk()
+    okno = gtk.MessageDialog(text=tresc, buttons=gtk.ButtonsType.OK, message_type=gtk.MessageType.INFO)
     okno.set_title(tytul)
     okno.run()
     okno.destroy()
-    return True
 
 
 def _gtk_pytanie(tytul: str, tresc: str) -> bool:
+    gtk = _gtk()
+    if threading.current_thread() is threading.main_thread():
+        # W tym procesie nie działa pętla GTK, więc okno otwieramy od razu. GLib.idle_add nikt by nie obsłużył.
+        return _okno_pytania(gtk, tytul, tresc)
     # Pytanie zadajemy z wątku pywebview, a pętla GTK działa w wątku głównym.
     # Dlatego okno tworzymy przez GLib.idle_add i czekamy na odpowiedź.
-    import gi
-
-    gi.require_version("Gtk", "3.0")
-    from gi.repository import GLib, Gtk
+    from gi.repository import GLib
 
     odpowiedz: queue.Queue[bool] = queue.Queue(maxsize=1)
 
     def pokaz() -> bool:
-        okno = Gtk.MessageDialog(
-            text=tresc, buttons=Gtk.ButtonsType.YES_NO, message_type=Gtk.MessageType.QUESTION
-        )
-        okno.set_title(tytul)
-        wybor = okno.run()
-        okno.destroy()
-        odpowiedz.put(wybor == Gtk.ResponseType.YES)
+        odpowiedz.put(_okno_pytania(gtk, tytul, tresc))
         return False
 
     GLib.idle_add(pokaz)
     return odpowiedz.get()
+
+
+def _okno_pytania(gtk: Any, tytul: str, tresc: str) -> bool:
+    okno = gtk.MessageDialog(
+        text=tresc, buttons=gtk.ButtonsType.YES_NO, message_type=gtk.MessageType.QUESTION
+    )
+    okno.set_title(tytul)
+    wybor = okno.run()
+    okno.destroy()
+    return wybor == gtk.ResponseType.YES
 
 
 def brak_skladnikow(platforma: str) -> str | None:
@@ -701,9 +736,7 @@ def _pokaz_okno(adres: str, wejscie: str, proces: Proces | None, pytac: bool) ->
 
 def wybierz_config_systemowo() -> Path | None:
     """Systemowe okno wyboru pliku configu, gdy nie ma jeszcze żadnej firmy. `None`, gdy użytkownik nic nie wybrał."""
-    # Import tutaj: pywebview potrzebny jest tylko przy oknie.
-    import webview
-
+    webview = _webview()
     wybrane: list[Path] = []
 
     def wybierz(okno_: Window) -> None:
@@ -795,7 +828,48 @@ def _uruchom(argv: list[str]) -> int:
     return _okno(u, adres, wejscie, proces, pierwszy)
 
 
+# Tryby, które wybór programu wywołuje osobnym poleceniem na Linuksie. Wynik idzie na standardowe wyjście,
+# a kod wyjścia mówi, czy okno się pokazało.
+_TRYBY_SYSTEMOWE: Final = frozenset({"--komunikat", "--pytanie", "--wybierz-config"})
+
+
+def _tryb_systemowy(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="ramka.py")
+    grupa = parser.add_mutually_exclusive_group(required=True)
+    grupa.add_argument("--komunikat", nargs=2, metavar=("TYTUL", "TRESC"))
+    grupa.add_argument("--pytanie", nargs=2, metavar=("TYTUL", "TRESC"))
+    grupa.add_argument("--wybierz-config", action="store_true")
+    args = parser.parse_args(argv)
+    tekst = args.komunikat or args.pytanie
+    opis = f"{tekst[0]}: {tekst[1]}" if tekst else "Wybór configu firmy."
+    try:
+        if args.komunikat is not None:
+            _gtk_komunikat(*args.komunikat)
+            return 0
+        if args.pytanie is not None:
+            _na_wyjscie("tak" if _gtk_pytanie(*args.pytanie) else "nie")
+            return 0
+        brak = brak_skladnikow(sys.platform)
+        if brak is not None:
+            raise _BrakOkna(brak)
+        wybrany = wybierz_config_systemowo()
+    except _BrakOkna as blad:
+        zglos_blad_okna(KOD_BRAK_OKNA, f"{opis} {blad}")
+        return KOD_BRAK_OKNA
+    if wybrany is not None:
+        _na_wyjscie(str(wybrany))
+    return 0
+
+
+def _na_wyjscie(tekst: str) -> None:
+    # UTF-8 niezależnie od ustawień systemu, bo wybór czyta wynik jako UTF-8.
+    sys.stdout.buffer.write((tekst + "\n").encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+
 def main(argv: list[str]) -> int:
+    if argv and argv[0] in _TRYBY_SYSTEMOWE:
+        return _tryb_systemowy(argv)
     try:
         return _uruchom(argv)
     except Odmowa as odmowa:

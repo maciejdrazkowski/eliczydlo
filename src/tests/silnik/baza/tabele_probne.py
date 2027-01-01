@@ -7,7 +7,7 @@ nie istnieją w tym schemacie.
 
 from __future__ import annotations
 
-from eliczydlo.silnik.baza.klasy import Klasa, OpisTabeli, Pozycje
+from eliczydlo.silnik.baza.klasy import Klasa, Klucz, OpisTabeli, Pozycje
 
 DDL = """
 CREATE TABLE probny_zapis (
@@ -132,7 +132,7 @@ OPISY: dict[str, OpisTabeli] = {
         klasa=Klasa.ZAPIS,
         tworzy="rdzen",
         pozycje=(Pozycje(tabela="probny_zapis_kwota", klucz="zapis_id", grupa_storna=("kolumna",)),),
-        klucze=(("rok", "lp"),),
+        klucze=(Klucz(("rok", "lp")),),
     ),
     # Wzorzec 2: zapis bez pozycji, z zamknięciem księgi.
     "probny_przychod": OpisTabeli(

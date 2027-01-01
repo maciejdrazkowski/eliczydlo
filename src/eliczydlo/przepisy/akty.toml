@@ -1344,6 +1344,18 @@ plik = "akty/DU-2021-1979/DU-2021-1979-U/tekst.txt"
 uwzglednione = []
 
 [[akt]]
+eli = "DU/2021/2105"
+skrot = "ustawa zmieniająca PIT i CIT (2021)"
+tytul = "Ustawa z dnia 29 października 2021 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz niektórych innych ustaw."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2021/2105"
+rodzaj = "U"
+stan_prawny = 2021-10-29
+plik = "akty/DU-2021-2105/DU-2021-2105-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
 eli = "DU/2025/1294"
 skrot = "rozporządzenie o ewidencji przychodów"
 tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie prowadzenia ewidencji przychodów i wykazu środków trwałych oraz wartości niematerialnych i prawnych."

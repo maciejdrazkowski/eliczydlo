@@ -11,6 +11,7 @@ from pathlib import Path
 
 from eliczydlo.silnik import baza
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.stan_firmy import napraw_znacznik, sciezka_nowej
 
 
 def zablokuj(plik: Path) -> sqlite3.Connection:
@@ -28,3 +29,27 @@ def zablokuj(plik: Path) -> sqlite3.Connection:
             co_dalej="Zamknij stary program i pozostałe połączenia do tej firmy, a potem uruchom przełączenie ponownie.",
         ) from blad
     return conn
+
+
+def uzupelnij_znacznik(stara: Path) -> None:
+    """Dopisuje znacznik `przelaczono`, gdy firma jest w nowych księgach, ale znacznika brakuje albo mówi `cofnieto`.
+
+    Bez nowego pliku nic nie robi, bo wtedy firma jest w starym programie albo przejście jest w toku, a znacznik
+    `przelaczono` zamieniłby ją w ZAGUBIONA. Przejście i cofnięcie trzymają blokadę starej bazy od jej
+    zablokowania do zwolnienia, a zmiana nazwy nowego pliku dzieje się pod tą blokadą. Stan pliku sprawdza się
+    więc dopiero pod blokadą: wtedy nie może się zmienić w trakcie zapisu.
+    """
+    if not stara.exists():
+        # Bez starej bazy żadne przejście nie może ruszyć, bo każde zaczyna się od jej zablokowania.
+        if sciezka_nowej(stara).exists():
+            napraw_znacznik(stara)
+        return
+    try:
+        polaczenie = zablokuj(stara)
+    except Odmowa:
+        return
+    try:
+        if sciezka_nowej(stara).exists():
+            napraw_znacznik(stara)
+    finally:
+        polaczenie.close()

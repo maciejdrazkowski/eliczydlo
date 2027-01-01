@@ -88,8 +88,14 @@
     </section>
   </div>
 </template>
+{# Przedłużenie sesji wysyła POST przy pierwszym wpisanym znaku.
+   Bez sesji taki POST dostaje 401 i zabiera fokus z pola, więc formularz jest tylko przy sesji,
+   czyli gdy token CSRF jest niepusty. Strony logowania nadpisują blok pustym, bo ich token
+   pochodzi z formularza logowania, a nie z sesji. #}
+{% block sesja %}{% if csrf() %}
 <form id="sesja-aktywna" method="post" action="/sesja/aktywna" hx-post="/sesja/aktywna" hx-trigger="input from:body throttle:5m" hx-swap="none" hidden>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
 </form>
+{% endif %}{% endblock %}
 </body>
 </html>

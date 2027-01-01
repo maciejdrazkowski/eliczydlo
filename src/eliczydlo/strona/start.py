@@ -486,7 +486,7 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
         droga = _pole(formularz, "droga")
         try:
             if droga == "istniejacy":
-                wpis = _wpis_z_configu(Path(_pole(formularz, "config")))
+                wpis = wpis_z_configu(Path(_pole(formularz, "config")))
                 dopisz_firme(ust.rejestr, wpis)
                 return _przekierowanie(request, "/firmy")
             if droga == "serwer":
@@ -658,7 +658,7 @@ def _okno_z_formularza(formularz: FormData, teraz: OknoPliku) -> OknoPliku:
     )
 
 
-def _wpis_z_configu(config: Path) -> WpisFirmy:
+def wpis_z_configu(config: Path) -> WpisFirmy:
     """NIP i nazwa firmy z `[firma]`. Ścieżka zapisana w rejestrze jest bezwzględna, bo rejestr nie zna katalogu roboczego."""
     dane = _czytaj_config(config)
     firma = dane.get("firma")
@@ -736,7 +736,8 @@ def _adres(formularz: FormData) -> str:
             co_dalej="Wpisz adres strony na serwerze, np. https://ksiegi.example.",
             pole="adres",
         )
-    return adres
+    # Okno dokleja do adresu własną ścieżkę, więc końcowy ukośnik albo ścieżka z przeglądarki dałyby 404.
+    return f"https://{czesci.netloc}"
 
 
 def _pole(formularz: FormData, klucz: str) -> str:

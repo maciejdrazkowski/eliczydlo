@@ -25,13 +25,18 @@ from eliczydlo.strona.kopia import StanKopii, UstawieniaKopii
 class _Procesy:
     """Atrapa `subprocess.run`: oddaje kolejne kody wyjścia i pamięta polecenia."""
 
-    def __init__(self, kody: list[int]) -> None:
+    def __init__(self, kody: list[int], wyjscia: list[bytes] | None = None) -> None:
         self._kody = kody
+        self._wyjscia = list(wyjscia or [])
         self.polecenia: list[tuple[str, ...]] = []
 
-    def __call__(self, polecenie: Sequence[str], check: bool = False) -> subprocess.CompletedProcess[bytes]:
+    def __call__(
+        self, polecenie: Sequence[str], check: bool = False, stdout: int | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
         self.polecenia.append(tuple(polecenie))
-        return subprocess.CompletedProcess(args=list(polecenie), returncode=self._kody.pop(0))
+        # Bez przechwycenia wyjścia atrapa zwraca `None`, jak prawdziwe `subprocess.run`.
+        wyjscie = (self._wyjscia.pop(0) if self._wyjscia else b"") if stdout is not None else None
+        return subprocess.CompletedProcess(args=list(polecenie), returncode=self._kody.pop(0), stdout=wyjscie)
 
 
 @pytest.fixture
@@ -57,21 +62,25 @@ def stan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def komunikaty(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     zebrane: list[str] = []
-    monkeypatch.setattr(wybor.ramka, "komunikat_systemowy", lambda _tytul, tresc: zebrane.append(tresc))
+    monkeypatch.setattr(wybor, "_komunikat", lambda _tytul, tresc: zebrane.append(tresc))
     return zebrane
 
 
-def _procesy(monkeypatch: pytest.MonkeyPatch, kody: list[int]) -> _Procesy:
-    atrapa = _Procesy(kody)
+def _procesy(monkeypatch: pytest.MonkeyPatch, kody: list[int], wyjscia: list[bytes] | None = None) -> _Procesy:
+    atrapa = _Procesy(kody, wyjscia)
     monkeypatch.setattr(wybor.subprocess, "run", atrapa)
     return atrapa
 
 
 @pytest.fixture(autouse=True)
 def interpreter_okna(monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
-    """Interpreter okna jako atrapa: test nie zależy od tego, czy na maszynie jest `<W>/okno`."""
+    """Interpreter okna jako atrapa: test nie zależy od tego, czy na maszynie jest `<W>/okno`.
+
+    Okno idzie osobnym procesem (jak na Linuksie), więc test nie zależy też od tego, na jakim systemie biegnie.
+    """
     polecenie = ("OKNO-PYTHON", "RAMKA.py")
     monkeypatch.setattr(wybor, "_polecenie_ramki", lambda: polecenie)
+    monkeypatch.setattr(wybor, "_okno_osobne", lambda: True)
     # Program bazowy zależy od systemu (na Windows `eliczydlo.exe`), więc test ustala go jawnie.
     monkeypatch.setattr(wybor, "_program_strony", lambda: (sys.executable, "-m", "eliczydlo.wejscie_cli"))
     return polecenie
@@ -329,7 +338,7 @@ def test_odmowa_kopii_zatrzymuje_start_i_mowi_co_dalej(
         raise Odmowa("strona.kopia_nieudana", "Kopii nie udało się pobrać.", "Spróbuj ponownie.")
 
     monkeypatch.setattr("eliczydlo.strona.kopia.pobierz_kopie", nieudane)
-    monkeypatch.setattr("eliczydlo.strona.kopia.ostatnia_kopia", lambda _katalog: None)
+    monkeypatch.setattr("eliczydlo.strona.kopia.ostatnia_kopia_firmy", lambda _ustawienia: None)
     procesy = _procesy(monkeypatch, [0])
     assert wybor.main([]) == 1
     assert procesy.polecenia == []
@@ -363,8 +372,8 @@ def test_odmowa_kopii_pyta_o_ostatnia_kopie_z_data_i_nie_otwiera_jej_po_nie(
         return False
 
     monkeypatch.setattr("eliczydlo.strona.kopia.pobierz_kopie", nieudane)
-    monkeypatch.setattr("eliczydlo.strona.kopia.ostatnia_kopia", lambda k: _ostatnia_kopia(k))
-    monkeypatch.setattr(wybor.ramka, "zapytaj_systemowo", nie)
+    monkeypatch.setattr("eliczydlo.strona.kopia.ostatnia_kopia_firmy", lambda u: _ostatnia_kopia(u.katalog))
+    monkeypatch.setattr(wybor, "_pytaj", nie)
     procesy = _procesy(monkeypatch, [0])
     assert wybor.main([]) == 1
     assert procesy.polecenia == []
@@ -386,8 +395,8 @@ def test_odmowa_kopii_tak_otwiera_ostatnia_kopie_w_trybie_kopia(
         raise Odmowa("strona.kopia_nieudana", "Serwer nie odpowiada.", "Sprawdź połączenie.")
 
     monkeypatch.setattr("eliczydlo.strona.kopia.pobierz_kopie", nieudane)
-    monkeypatch.setattr("eliczydlo.strona.kopia.ostatnia_kopia", lambda k: _ostatnia_kopia(k))
-    monkeypatch.setattr(wybor.ramka, "zapytaj_systemowo", lambda _tytul, _tresc: True)
+    monkeypatch.setattr("eliczydlo.strona.kopia.ostatnia_kopia_firmy", lambda u: _ostatnia_kopia(u.katalog))
+    monkeypatch.setattr(wybor, "_pytaj", lambda _tytul, _tresc: True)
     procesy = _procesy(monkeypatch, [0])
     assert wybor.main([]) == 0
     assert procesy.polecenia[0][-1] == "--kopia"
@@ -408,3 +417,121 @@ def test_kopia_z_pustym_polem_to_blad_programu(
     assert wybor.main([]) == 1
     assert len(komunikaty) == 1
     assert "host" in komunikaty[0]
+
+
+def test_tryb_serwera_bez_rejestru_nie_pyta_o_config(
+    stan: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, komunikaty: list[str]
+) -> None:
+    # Anulowanie okna wyboru kończy start kodem 0, zanim strona serwera się pokaże, więc w tym trybie okna nie ma.
+    (tmp_path / "dane" / "eliczydlo" / "podmioty.toml").unlink()
+    _zapisz_okno(tmp_path, '[okno]\ntryb = "serwer"\nadres = "https://ksiegi.example"\n')
+
+    # Bez okna wyboru jedyne wywołanie to ramka; okno wyboru byłoby drugim wpisem w `polecenia`.
+    procesy = _procesy(monkeypatch, [0])
+    assert wybor.main([]) == 0
+    assert procesy.polecenia == [
+        (
+            "OKNO-PYTHON",
+            "RAMKA.py",
+            "--",
+            sys.executable,
+            "-m",
+            "eliczydlo.wejscie_cli",
+            "--",
+            "strona-lokalna",
+        )
+    ]
+    assert komunikaty == []
+
+
+def test_pytanie_idzie_osobnym_poleceniem_i_czyta_odpowiedz(
+    monkeypatch: pytest.MonkeyPatch, interpreter_okna: tuple[str, ...]
+) -> None:
+    procesy = _procesy(monkeypatch, [0], [b"tak\n"])
+    assert wybor._pytaj("Kopia", "Otworzyć?") is True
+    assert procesy.polecenia == [(*interpreter_okna, "--pytanie", "Kopia", "Otworzyć?")]
+
+
+def test_odpowiedz_inna_niz_tak_to_nie(monkeypatch: pytest.MonkeyPatch) -> None:
+    _procesy(monkeypatch, [0], [b"nie\n"])
+    assert wybor._pytaj("Kopia", "Otworzyć?") is False
+
+
+def test_wybor_configu_idzie_osobnym_poleceniem_i_czyta_sciezke(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, interpreter_okna: tuple[str, ...]
+) -> None:
+    config = tmp_path / "firma-ąę" / "config.toml"
+    procesy = _procesy(monkeypatch, [0], [f"{config}\n".encode("utf-8")])
+    assert wybor._wybierz_config() == config
+    assert procesy.polecenia == [(*interpreter_okna, "--wybierz-config")]
+
+
+def test_anulowany_wybor_configu_to_brak_wskazania(monkeypatch: pytest.MonkeyPatch) -> None:
+    _procesy(monkeypatch, [0], [b""])
+    assert wybor._wybierz_config() is None
+
+
+def test_komunikat_idzie_osobnym_poleceniem(
+    monkeypatch: pytest.MonkeyPatch, interpreter_okna: tuple[str, ...]
+) -> None:
+    procesy = _procesy(monkeypatch, [0])
+    wybor._komunikat("eLiczydło", "Plik nie istnieje.")
+    assert procesy.polecenia == [(*interpreter_okna, "--komunikat", "eLiczydło", "Plik nie istnieje.")]
+
+
+def test_brak_programu_okna_daje_komunikat_i_nie_uruchamia_procesu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wybor, "_polecenie_ramki", lambda: None)
+    zgloszone: list[tuple[int, str]] = []
+    monkeypatch.setattr(wybor.ramka, "zglos_blad_okna", lambda kod, tresc: zgloszone.append((kod, tresc)))
+    procesy = _procesy(monkeypatch, [])
+    assert wybor._pytaj("Kopia", "Otworzyć?") is False
+    assert wybor._wybierz_config() is None
+    wybor._komunikat("eLiczydło", "Plik nie istnieje.")
+    assert procesy.polecenia == []
+    assert [kod for kod, _tresc in zgloszone] == [wybor.ramka.KOD_BRAK_OKNA] * 3
+    assert "Kopia: Otworzyć?" in zgloszone[0][1]
+    assert "Plik nie istnieje." in zgloszone[2][1]
+
+
+def test_kod_braku_okna_z_ramki_nie_zglasza_drugi_raz(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    zgloszone: list[tuple[int, str]] = []
+    monkeypatch.setattr(wybor.ramka, "zglos_blad_okna", lambda kod, tresc: zgloszone.append((kod, tresc)))
+    _procesy(monkeypatch, [wybor.ramka.KOD_BRAK_OKNA], [b""])
+    assert wybor._pytaj("Kopia", "Otworzyć?") is False
+    assert zgloszone == []
+
+
+def test_nieoczekiwany_kod_okna_zglasza_kod_programu(monkeypatch: pytest.MonkeyPatch) -> None:
+    zgloszone: list[tuple[int, str]] = []
+    monkeypatch.setattr(wybor.ramka, "zglos_blad_okna", lambda kod, tresc: zgloszone.append((kod, tresc)))
+    _procesy(monkeypatch, [7], [b""])
+    assert wybor._pytaj("Kopia", "Otworzyć?") is False
+    assert [kod for kod, _tresc in zgloszone] == [7]
+
+
+def test_dotychczasowe_spakowane_na_windows_to_plik_obok_programu(tmp_path: Path) -> None:
+    config = tmp_path / "firma" / "config.toml"
+    program = str(tmp_path / "eliczydlo-okno.exe")
+    assert wybor._polecenie_dotychczasowego(config, "win32", True, program) == [
+        str(tmp_path / "eliczydlo-okno-dotychczasowe.exe"),
+        "--config",
+        str(config),
+    ]
+
+
+def test_dotychczasowe_ze_zrodel_zostaje_modulem(tmp_path: Path) -> None:
+    config = tmp_path / "firma" / "config.toml"
+    assert wybor._polecenie_dotychczasowego(config, "win32", False, "python.exe") == [
+        "python.exe",
+        "-m",
+        "eliczydlo.gui",
+        "--config",
+        str(config),
+    ]
+    assert wybor._polecenie_dotychczasowego(None, "linux", False, "/v/python") == [
+        "/v/python",
+        "-m",
+        "eliczydlo.gui",
+    ]

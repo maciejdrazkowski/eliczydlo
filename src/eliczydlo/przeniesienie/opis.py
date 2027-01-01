@@ -6,6 +6,7 @@ wiersze w kształcie starej tabeli, więc dowód porównuje je z wierszami z kop
 
 from __future__ import annotations
 
+import base64
 import sqlite3
 import tomllib
 from collections import Counter
@@ -187,9 +188,10 @@ def sprawdz_kompletnosc(
 
 
 def zarejestruj(conn: sqlite3.Connection) -> None:
-    """Rejestruje `grosze` i `kwota_tekst` na połączeniu. Wołający robi to na obu bazach przed odtworzeniem."""
+    """Rejestruje `grosze`, `kwota_tekst` i `skrot_base64` na połączeniu. Wołający robi to na obu bazach przed odtworzeniem."""
     conn.create_function("grosze", 1, _grosze_sql, deterministic=True)
     conn.create_function("kwota_tekst", 1, _kwota_tekst_sql, deterministic=True)
+    conn.create_function("skrot_base64", 1, _skrot_base64_sql, deterministic=True)
 
 
 def _grosze_sql(kwota: str | int | float | None) -> int | None:
@@ -204,6 +206,14 @@ def _kwota_tekst_sql(grosze: int | None) -> str | None:
     if grosze is None:
         return None
     return format(z_groszy(grosze), "f")
+
+
+def _skrot_base64_sql(skrot_hex: str | None) -> str | None:
+    # Nowa baza trzyma sumę w zapisie szesnastkowym, a stara trzymała base64. Odtworzenie wraca do zapisu starej bazy,
+    # więc dowód porównuje napisy jeden do jednego. Zły zapis zgłasza błąd, bo cicha zmiana skrótu zamaskowałaby różnicę.
+    if skrot_hex is None:
+        return None
+    return base64.b64encode(bytes.fromhex(skrot_hex)).decode("ascii")
 
 
 def _brak(kod: str, opis: str) -> str:

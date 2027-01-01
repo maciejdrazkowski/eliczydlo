@@ -6,18 +6,24 @@ kwotą mogą być jedną wpłatą zapisaną dwa razy, więc łączy je program a
 """
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
-from eliczydlo.przeniesienie.cel import Pochodzenie
+from eliczydlo.przeniesienie import wartosci as odczyt
+from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.kwoty import na_gr
+from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 
 _WALUTA = "PLN"
 _PREFIKS_WYBORU = "zaplat_"
+# Rachunek bez waluty w kartotece to zła wartość wiersza, bo bez niej nie wiadomo, czy kwota jest w złotych.
+KOD_BRAK_WALUTY = "przeniesienie.rachunek_bez_waluty"
+# Zapłata w walucie obcej nie ma złotych w starej bazie, więc zostaje bez kwoty w złotych.
+KOD_BEZ_ZLOTYCH = "przeniesienie.zaplata_bez_zlotych"
 
 
 class Strona(Enum):
@@ -32,6 +38,15 @@ class ZrodloZaplaty(Enum):
     PRZYDZIAL = auto()
     BEZ_RACHUNKU = auto()
     VAT_KASOWY = auto()
+
+
+# Kolejność, w jakiej wiersze zakładają i dopinają zapłaty. Wpis ręczny idzie ostatni, bo niesie samą kwotę.
+_KOLEJNOSC_ZRODEL = (
+    ZrodloZaplaty.WYCIAG,
+    ZrodloZaplaty.PRZYDZIAL,
+    ZrodloZaplaty.BEZ_RACHUNKU,
+    ZrodloZaplaty.VAT_KASOWY,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,12 +65,15 @@ class Polaczenie:
     niejasne: tuple[tuple[StaraZaplata, ...], ...]
 
 
-def zbierz(z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZaplata, ...]:
+def zbierz(c: Cel, z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZaplata, ...]:
     """Zapłaty brutto faktury z czterech źródeł, w kolejności tabel.
 
     Kwota jest wyrażona jako skutek dla faktury: przy sprzedaży wpływ jest dodatni, a przy zakupie
     wydatek jest dodatni, więc zwrot od dostawcy daje kwotę ujemną. Sprzedaż nie ma zapłat bez
     rachunku, bo stary program nie zapisywał ich dla tej strony.
+
+    Zła wartość wiersza to odmowa tego wiersza w `c`, a zapłata w walucie obcej bez złotych to
+    ostrzeżenie w `c`. Wiersz z odmową nie trafia do wyniku.
     """
     sprzedaz = strona is Strona.SPRZEDAZ
     klucz = "faktura_sprzedazy_id" if sprzedaz else "faktura_zakupu_id"
@@ -65,15 +83,18 @@ def zbierz(z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZaplata, ..
 
     for p in pozycje:
         if p[klucz] == faktura_id:
-            kwota = _skutek(_grosze(p["kwota"]), sprzedaz)
-            zaplaty.append(
-                _zaplata(
-                    Pochodzenie("wyciag_pozycja", str(p["id"])),
-                    ZrodloZaplaty.WYCIAG,
-                    _data(p["data_waluty"]),
-                    kwota,
+            with wiersz_starej(c, "wyciag_pozycja", p["id"]):
+                zaplaty.append(
+                    _z_wyciagu(
+                        c,
+                        z,
+                        p,
+                        Pochodzenie("wyciag_pozycja", str(p["id"])),
+                        ZrodloZaplaty.WYCIAG,
+                        _grosze(p["kwota"]),
+                        sprzedaz,
+                    )
                 )
-            )
 
     # Przydział to część pozycji wyciągu. Jego znak bierze się ze znaku pozycji, bo przydział
     # sam nie ma znaku, a kwota w tabeli jest zawsze dodatnia.
@@ -82,40 +103,45 @@ def zbierz(z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZaplata, ..
         if a[klucz] == faktura_id:
             pozycja = po_id[str(a["pozycja_id"])]
             znak = 1 if _grosze(pozycja["kwota"]) >= 0 else -1
-            kwota = _skutek(znak * _liczba(a["kwota_grosze"]), sprzedaz)
-            zaplaty.append(
-                _zaplata(
-                    Pochodzenie(przypisanie, str(a["id"])),
-                    ZrodloZaplaty.PRZYDZIAL,
-                    _data(pozycja["data_waluty"]),
-                    kwota,
+            with wiersz_starej(c, "wyciag_pozycja", pozycja["id"]):
+                zaplaty.append(
+                    _z_wyciagu(
+                        c,
+                        z,
+                        pozycja,
+                        Pochodzenie(przypisanie, str(a["id"])),
+                        ZrodloZaplaty.PRZYDZIAL,
+                        znak * _liczba(a["kwota_grosze"]),
+                        sprzedaz,
+                    )
                 )
-            )
 
     if not sprzedaz:
         for b in z.wiersze("zaplata_bez_rachunku"):
             if b["faktura_zakupu_id"] == faktura_id:
-                zaplaty.append(
-                    _zaplata(
-                        Pochodzenie("zaplata_bez_rachunku", str(b["id"])),
-                        ZrodloZaplaty.BEZ_RACHUNKU,
-                        _data(b["data"]),
-                        _grosze(b["kwota"]),
+                with wiersz_starej(c, "zaplata_bez_rachunku", b["id"]):
+                    zaplaty.append(
+                        _zlotowa(
+                            Pochodzenie("zaplata_bez_rachunku", str(b["id"])),
+                            ZrodloZaplaty.BEZ_RACHUNKU,
+                            odczyt.data("data", b["data"]),
+                            _grosze(b["kwota"]),
+                        )
                     )
-                )
 
     # Wpis ręczny jest dodatni niezależnie od strony, bo zapisuje samą kwotę zapłaty.
     vat = "vat_kasowy_zaplata" if sprzedaz else "vat_kasowy_zaplata_zakup"
     for v in z.wiersze(vat):
         if v[klucz] == faktura_id:
-            zaplaty.append(
-                _zaplata(
-                    Pochodzenie(vat, str(v["id"])),
-                    ZrodloZaplaty.VAT_KASOWY,
-                    _data(v["data_zaplaty"]),
-                    _grosze(v["kwota_brutto"]),
+            with wiersz_starej(c, vat, v["id"]):
+                zaplaty.append(
+                    _zlotowa(
+                        Pochodzenie(vat, str(v["id"])),
+                        ZrodloZaplaty.VAT_KASOWY,
+                        odczyt.data("data_zaplaty", v["data_zaplaty"]),
+                        _grosze(v["kwota_brutto"]),
+                    )
                 )
-            )
 
     return tuple(zaplaty)
 
@@ -125,53 +151,94 @@ def polacz(
     brutto_gr: int,
     pytaj: Callable[[tuple[StaraZaplata, ...], tuple[str, ...]], str | None],
 ) -> Polaczenie:
-    """Grupuje wiersze jednej faktury w zapłaty. Jedna grupa to jedna wpłata, także gdy ma kilka wierszy.
+    """Grupuje wiersze jednej faktury w zapłaty.
 
-    Wiersze łączy się tylko w obrębie klastra: ten sam dzień, ta sama kwota i różne źródła. Dwa wiersze
-    tego samego źródła to dwie różne operacje, więc się nie łączą. Gdy suma zapłat przekracza brutto,
-    jednoznaczny podział łączy program sam. W pozostałych przypadkach pyta `pytaj` o liczbę zapłat, a
-    odpowiedź `None` albo podział, którego nie da się wskazać jednoznacznie, trafia do `niejasne`.
-    Brak odpowiedzi nie jest zerem, więc takie wiersze nie wchodzą do `zaplaty`.
+    Grupa to wiersze z tą samą datą i kwotą pochodzące z co najmniej dwóch źródeł. Wiersze jednego
+    źródła nigdy się nie łączą, więc poza grupą każdy wiersz to osobna zapłata. Jedyną grupę z dwóch
+    wierszy program łączy sam, gdy suma zapłat przekracza brutto co do wartości bezwzględnej, a po
+    odjęciu jednego z dubli mieści się w nim. We wszystkich innych przypadkach grupę pyta `pytaj`
+    o liczbę zapłat. Odpowiedź `None` trafia do `niejasne`. Zapłaty bez kwoty w złotych nie biorą
+    udziału w łączeniu, bo nie mają z czym ich porównać.
     """
-    suma = _suma(zaplaty)
-    przekracza = suma is not None and suma > brutto_gr
+    ze_kwota = tuple(z for z in zaplaty if z.kwota_gr is not None)
+    klastry = _klastry(ze_kwota)
+    grupy = [k for k in klastry if len({w.rodzaj for w in k}) > 1]
+    laczenie_samo = len(grupy) == 1 and len(grupy[0]) == 2 and _miesci_sie_po_polaczeniu(ze_kwota, grupy[0], brutto_gr)
+
     wynik: list[tuple[StaraZaplata, ...]] = []
     niejasne: list[tuple[StaraZaplata, ...]] = []
-
-    for klaster in _klastry(zaplaty):
-        najwiecej_z_zrodla = max(Counter(w.rodzaj for w in klaster).values())
-        if najwiecej_z_zrodla == len(klaster):
+    for klaster in klastry:
+        if len({w.rodzaj for w in klaster}) == 1:
             wynik.extend((w,) for w in klaster)
-            continue
-
-        najmniej_zaplat = najwiecej_z_zrodla
-        if przekracza:
-            podzialy = _podzialy(klaster, najmniej_zaplat)
-            if len(podzialy) == 1:
-                wynik.extend(podzialy[0])
-                continue
-
-        opcje = tuple(f"{_PREFIKS_WYBORU}{n}" for n in range(najmniej_zaplat, len(klaster) + 1))
-        odpowiedz = pytaj(tuple(klaster), opcje)
-        if odpowiedz is None:
-            niejasne.append(tuple(klaster))
-            continue
-        podzialy = _podzialy(klaster, _liczba_zaplat(odpowiedz, opcje))
-        if len(podzialy) == 1:
-            wynik.extend(podzialy[0])
+        elif laczenie_samo and klaster is grupy[0]:
+            wynik.extend(_podzial(klaster, 1))
         else:
-            niejasne.append(tuple(klaster))
+            najmniej_zaplat = max(Counter(w.rodzaj for w in klaster).values())
+            opcje = tuple(f"{_PREFIKS_WYBORU}{n}" for n in range(najmniej_zaplat, len(klaster) + 1))
+            odpowiedz = pytaj(tuple(klaster), opcje)
+            if odpowiedz is None:
+                niejasne.append(tuple(klaster))
+            else:
+                wynik.extend(_podzial(klaster, _liczba_zaplat(odpowiedz, opcje)))
 
     return Polaczenie(zaplaty=tuple(wynik), niejasne=tuple(niejasne))
 
 
-def _zaplata(zrodlo: Pochodzenie, rodzaj: ZrodloZaplaty, data: date, kwota_gr: int) -> StaraZaplata:
+def _z_wyciagu(
+    c: Cel,
+    z: Zrodlo,
+    pozycja: Mapping[str, object],
+    zrodlo: Pochodzenie,
+    rodzaj: ZrodloZaplaty,
+    kwota_grosze: int,
+    sprzedaz: bool,
+) -> StaraZaplata:
+    """Zapłata z pozycji wyciągu. Kwota jest w walucie rachunku, więc złote są tylko dla rachunku w PLN."""
+    data = odczyt.data("data_waluty", pozycja["data_waluty"])
+    waluta = _waluta_rachunku(z, pozycja["rachunek_wlasny"])
+    skutek = _skutek(kwota_grosze, sprzedaz)
+    if waluta == _WALUTA:
+        return _zlotowa(zrodlo, rodzaj, data, skutek)
+
+    kwota_wal = Decimal(skutek).scaleb(-2)
+    # Stara baza nie trzyma złotych brutto dla płatności w walucie, więc kwota w złotych zostaje pusta.
+    c.ostrzezenie(
+        kod=KOD_BEZ_ZLOTYCH,
+        tabela=zrodlo.stara_tabela,
+        liczba=1,
+        opis=(
+            f"Wiersz {zrodlo.stara_tabela} nr {zrodlo.stare_id}: zapłata {kwota_wal} {waluta} z rachunku "
+            "w walucie obcej. W starej bazie nie ma złotych, więc zapłata nie łączy się sama."
+        ),
+    )
+    return StaraZaplata(zrodlo=zrodlo, rodzaj=rodzaj, data=data, kwota_gr=None, waluta=waluta, kwota_wal=kwota_wal)
+
+
+def _waluta_rachunku(z: Zrodlo, rachunek: object) -> str:
+    """Waluta rachunku własnego z kartoteki. Program nie zgaduje złotych, więc brak waluty to zła wartość."""
+    klucz = _klucz_iban(odczyt.tekst(rachunek) or "")
+    for r in z.wiersze("rachunek_bankowy"):
+        if klucz and _klucz_iban(odczyt.tekst(r["iban"]) or "") == klucz:
+            waluta = odczyt.tekst(r["waluta"])
+            if waluta:
+                return waluta
+            break
+    raise odczyt.ZlaWartosc("rachunek_wlasny", rachunek, "rachunek z walutą w kartotece", kod=KOD_BRAK_WALUTY)
+
+
+def _klucz_iban(rachunek: str) -> str:
+    """Numer z wyciągu bywa zapisany ze spacjami, myślnikami i prefiksem PL, a kartoteka trzyma wersję bez tego."""
+    bez_znakow = rachunek.replace(" ", "").replace("-", "").replace(".", "").upper()
+    return bez_znakow.removeprefix("PL")
+
+
+def _zlotowa(zrodlo: Pochodzenie, rodzaj: ZrodloZaplaty, data: date, kwota_gr: int) -> StaraZaplata:
     return StaraZaplata(zrodlo=zrodlo, rodzaj=rodzaj, data=data, kwota_gr=kwota_gr, waluta=_WALUTA, kwota_wal=None)
 
 
-def _skutek(kwota_wyciagu_gr: int, sprzedaz: bool) -> int:
+def _skutek(kwota_wyciagu: int, sprzedaz: bool) -> int:
     """Przy zakupie wypływ z wyciągu jest wydatkiem, więc znak się odwraca."""
-    return kwota_wyciagu_gr if sprzedaz else -kwota_wyciagu_gr
+    return kwota_wyciagu if sprzedaz else -kwota_wyciagu
 
 
 def _grosze(wartosc: object) -> int:
@@ -179,10 +246,6 @@ def _grosze(wartosc: object) -> int:
     if grosze is None:
         raise ValueError("Kwota zapłaty jest pusta, a kolumna jest NOT NULL.")
     return grosze
-
-
-def _data(wartosc: object) -> date:
-    return date.fromisoformat(_tekst(wartosc))
 
 
 def _tekst(wartosc: object) -> str:
@@ -197,52 +260,47 @@ def _liczba(wartosc: object) -> int:
     return wartosc
 
 
-def _suma(zaplaty: tuple[StaraZaplata, ...]) -> int | None:
-    """Suma kwot w groszach albo `None`, gdy któraś kwota jest nieznana."""
-    if any(z.kwota_gr is None for z in zaplaty):
-        return None
-    return sum(z.kwota_gr for z in zaplaty if z.kwota_gr is not None)
-
-
 def _klastry(zaplaty: tuple[StaraZaplata, ...]) -> list[list[StaraZaplata]]:
-    """Wiersze o tym samym dniu i tej samej kwocie. Wiersz bez kwoty stoi sam."""
+    """Wiersze o tym samym dniu i tej samej kwocie. Wiersze bez kwoty w złotych nie trafiają tu wcale."""
     klastry: list[list[StaraZaplata]] = []
     for z in zaplaty:
-        if z.kwota_gr is not None:
-            for k in klastry:
-                if k[0].data == z.data and k[0].kwota_gr == z.kwota_gr:
-                    k.append(z)
-                    break
-            else:
-                klastry.append([z])
+        for k in klastry:
+            if k[0].data == z.data and k[0].kwota_gr == z.kwota_gr:
+                k.append(z)
+                break
         else:
             klastry.append([z])
     return klastry
 
 
-def _podzialy(wiersze: list[StaraZaplata], n: int) -> list[tuple[tuple[StaraZaplata, ...], ...]]:
-    """Podziały wierszy na `n` zapłat. Żadna zapłata nie ma dwóch wierszy tego samego źródła."""
-    wynik: list[tuple[tuple[StaraZaplata, ...], ...]] = []
-    grupy: list[list[StaraZaplata]] = []
+def _miesci_sie_po_polaczeniu(zaplaty: tuple[StaraZaplata, ...], para: list[StaraZaplata], brutto_gr: int) -> bool:
+    """Suma zapłat przekracza brutto co do wartości bezwzględnej, a bez jednego z dubli już się w nim mieści.
 
-    def idz(i: int) -> None:
-        if i == len(wiersze):
-            if len(grupy) == n:
-                wynik.append(tuple(tuple(g) for g in grupy))
-            return
-        w = wiersze[i]
-        for g in grupy:
-            if all(x.rodzaj is not w.rodzaj for x in g):
-                g.append(w)
-                idz(i + 1)
-                g.pop()
-        if len(grupy) < n:
-            grupy.append([w])
-            idz(i + 1)
-            grupy.pop()
+    Brutto korekty jest ujemne, więc porównuje się wartości bezwzględne. Oba wiersze pary mają tę samą kwotę.
+    """
+    suma = sum(z.kwota_gr or 0 for z in zaplaty)
+    jeden = para[0].kwota_gr or 0
+    return abs(suma) > abs(brutto_gr) and abs(suma - jeden) <= abs(brutto_gr)
 
-    idz(0)
-    return wynik
+
+def _podzial(wiersze: list[StaraZaplata], n: int) -> tuple[tuple[StaraZaplata, ...], ...]:
+    """Dzieli wiersze grupy na `n` zapłat.
+
+    Pierwsze `n` wierszy zakłada zapłaty, a każdy następny dopina się do pierwszej zapłaty bez wiersza
+    z jego źródła. Kolejność jest stała, więc każdy wybór `n` daje dokładnie jeden podział.
+    """
+    kolejne = sorted(wiersze, key=_klucz_kolejnosci)
+    zaplaty: list[list[StaraZaplata]] = [[w] for w in kolejne[:n]]
+    for w in kolejne[n:]:
+        przyjmujaca = next((g for g in zaplaty if all(x.rodzaj is not w.rodzaj for x in g)), None)
+        if przyjmujaca is None:
+            raise ValueError("Za mało zapłat na wiersze jednego źródła.")
+        przyjmujaca.append(w)
+    return tuple(tuple(g) for g in zaplaty)
+
+
+def _klucz_kolejnosci(w: StaraZaplata) -> tuple[int, int]:
+    return _KOLEJNOSC_ZRODEL.index(w.rodzaj), int(w.zrodlo.stare_id)
 
 
 def _liczba_zaplat(odpowiedz: str, opcje: tuple[str, ...]) -> int:

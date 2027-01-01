@@ -40,6 +40,7 @@ KOD_ZLECENIA = 20
 KOD_USTAWIEN = 21
 KOD_DALEJ = 22
 LINII_LOGU = 20
+NAZWA_DOTYCHCZASOWEGO = "eliczydlo-okno-dotychczasowe.exe"
 _RAMKA = Path(__file__).resolve().parent / "ramka.py"
 
 
@@ -195,7 +196,7 @@ def main(argv: list[str]) -> int:
     try:
         return _petla(tuple(argv))
     except ValueError as blad:
-        ramka.komunikat_systemowy(ramka.NAZWA, str(blad))
+        _komunikat(ramka.NAZWA, str(blad))
         return 1
 
 
@@ -204,7 +205,7 @@ def _petla(argumenty: tuple[str, ...]) -> int:
     while True:
         wybor = wybierz(argumenty, os.environ, stan)
         if _trzeba_wskazac_config(wybor, argumenty):
-            wskazany = ramka.wybierz_config_systemowo()
+            wskazany = _wybierz_config()
             if wskazany is None:
                 return 0
             # Wskazany config wchodzi jak `--config` z wiersza poleceń, więc wybór idzie od nowa tą samą drogą
@@ -229,6 +230,8 @@ def _trzeba_wskazac_config(wybor: WyborProgramu, argumenty: tuple[str, ...]) -> 
     """Okno pyta o config tylko wtedy, gdy nie ma ani firmy w rejestrze, ani configu z wiersza poleceń lub zmiennej.
 
     Przy zniknięciu configu ostatniej firmy rejestr nie jest pusty, więc strona pokaże listę zamiast okna wyboru.
+    W trybie serwera firmy nie wybiera się z komputera, a anulowanie okna zamknęłoby start kodem 0 przed stroną.
+    Tryb kopii jest tylko odmianą trybu serwera, więc tu też wystarcza ten warunek.
     """
     if wybor.program is not Program.NOWY or wybor.config is not None or "--config" in argumenty:
         return False
@@ -236,7 +239,11 @@ def _trzeba_wskazac_config(wybor: WyborProgramu, argumenty: tuple[str, ...]) -> 
         return False
     if _polecenie_ramki() is None:
         return False
-    return not _wpisy_rejestru(_katalog_danych(os.environ) / NAZWA_REJESTRU)
+    katalog = _katalog_danych(os.environ)
+    tryb, _ostatnia = _czytaj_okno(katalog / NAZWA_PLIKU_OKNA)
+    if tryb == TRYB_SERWER:
+        return False
+    return not _wpisy_rejestru(katalog / NAZWA_REJESTRU)
 
 
 def _uruchom_ramke(wybor: WyborProgramu, argumenty: tuple[str, ...], *, kopia: bool) -> int:
@@ -285,11 +292,64 @@ def _argumenty_strony(wybor: WyborProgramu, kopia: bool) -> tuple[str, ...]:
 
 
 def _uruchom_dotychczasowy(config: Path | None) -> int:
-    polecenie = [sys.executable, "-m", "eliczydlo.gui"]
-    if config is not None:
-        polecenie += ["--config", str(config)]
+    polecenie = _polecenie_dotychczasowego(config, sys.platform, getattr(sys, "frozen", False), sys.executable)
     wynik = subprocess.run(polecenie, check=False)
     return wynik.returncode
+
+
+def _polecenie_dotychczasowego(
+    config: Path | None, platforma: str, spakowany: bool, interpreter: str
+) -> list[str]:
+    # Spakowany program na Windows ma dotychczasowe okno jako osobny plik obok siebie. Ze źródeł działa moduł.
+    if platforma == "win32" and spakowany:
+        polecenie = [str(Path(interpreter).with_name(NAZWA_DOTYCHCZASOWEGO))]
+    else:
+        polecenie = [interpreter, "-m", "eliczydlo.gui"]
+    if config is not None:
+        polecenie += ["--config", str(config)]
+    return polecenie
+
+
+def _okno_osobne() -> bool:
+    # Na Windows okno systemowe to MessageBox i WebView2 w tym procesie. Na Linuksie potrzebuje interpretera z GTK.
+    return sys.platform != "win32"
+
+
+def _okno_w_osobnym_procesie(argumenty: tuple[str, ...], opis: str) -> str | None:
+    """Wynik trybu ramki z wyjścia standardowego. Bez limitu czasu, bo użytkownik może jeszcze odpowiadać.
+
+    `None`, gdy okna nie da się pokazać. Komunikat o tym wypisuje ramka albo ta funkcja.
+    """
+    polecenie = _polecenie_ramki()
+    if polecenie is None:
+        ramka.zglos_blad_okna(ramka.KOD_BRAK_OKNA, f"{opis} Brak programu okna, bo nie ma środowiska <W>/okno.")
+        return None
+    wynik = subprocess.run((*polecenie, *argumenty), stdout=subprocess.PIPE, check=False)
+    if wynik.returncode == 0:
+        return wynik.stdout.decode("utf-8").removesuffix("\n")
+    if wynik.returncode != ramka.KOD_BRAK_OKNA:
+        ramka.zglos_blad_okna(wynik.returncode, f"{opis} Program okna zakończył się błędem.")
+    return None
+
+
+def _pytaj(tytul: str, tresc: str) -> bool:
+    if not _okno_osobne():
+        return ramka.zapytaj_systemowo(tytul, tresc)
+    return _okno_w_osobnym_procesie(("--pytanie", tytul, tresc), f"{tytul}: {tresc}") == "tak"
+
+
+def _komunikat(tytul: str, tresc: str) -> None:
+    if not _okno_osobne():
+        ramka.komunikat_systemowy(tytul, tresc)
+        return
+    _okno_w_osobnym_procesie(("--komunikat", tytul, tresc), f"{tytul}: {tresc}")
+
+
+def _wybierz_config() -> Path | None:
+    if not _okno_osobne():
+        return ramka.wybierz_config_systemowo()
+    wynik = _okno_w_osobnym_procesie(("--wybierz-config",), "Wybór configu firmy.")
+    return Path(wynik) if wynik else None
 
 
 def _cel_dalej(stan: Path) -> Path | None:
@@ -322,7 +382,7 @@ def _pokaz_blad_strony(stan: Path, kod: int) -> None:
     except (OSError, UnicodeDecodeError):
         ogon = ["Log strony nie da się odczytać."]
     tekst = f"Strona lokalna zakończyła się kodem {kod}.\nLog: {log}\n" + "\n".join(ogon)
-    ramka.komunikat_systemowy(ramka.NAZWA, tekst)
+    _komunikat(ramka.NAZWA, tekst)
 
 
 def _kopia_przy_starcie(wybor: WyborProgramu, katalog: Path) -> _Start:
@@ -335,21 +395,21 @@ def _kopia_przy_starcie(wybor: WyborProgramu, katalog: Path) -> _Start:
         return _Start.ZWYKLY
     # Import dopiero tutaj: bez serwera wybór nie ładuje kodu programu.
     from eliczydlo.silnik.odmowa import Odmowa
-    from eliczydlo.strona.kopia import ostatnia_kopia, pobierz_kopie
+    from eliczydlo.strona.kopia import ostatnia_kopia_firmy, pobierz_kopie
 
     try:
         pobierz_kopie(ustawienia)
     except Odmowa as odmowa:
         tekst = f"{odmowa.komunikat} {odmowa.co_dalej}"
-        ostatnia = ostatnia_kopia(ustawienia.katalog)
+        ostatnia = ostatnia_kopia_firmy(ustawienia)
         if ostatnia is None:
-            ramka.komunikat_systemowy(ramka.NAZWA, f"{tekst}\nNie ma kopii do odczytu.")
+            _komunikat(ramka.NAZWA, f"{tekst}\nNie ma kopii do odczytu.")
             return _Start.ZAKONCZ
         pytanie = (
             f"{tekst}\nOstatnia kopia jest z {ostatnia.pobrano:%d.%m.%Y %H:%M}. "
             "Otworzyć ją tylko do odczytu?"
         )
-        if ramka.zapytaj_systemowo(ramka.NAZWA, pytanie):
+        if _pytaj(ramka.NAZWA, pytanie):
             return _Start.KOPIA
         return _Start.ZAKONCZ
     return _Start.ZWYKLY

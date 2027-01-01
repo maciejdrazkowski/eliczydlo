@@ -367,10 +367,12 @@ def test_usluga_zwolnienie_z_deklaracja_nie_wchodzi_do_zbiorczej(conn: sqlite3.C
         )
     usluga.zapisz_czynnosc(k, _pozyczka_zapis(deklaracja=DeklaracjaRodziny.DO_ZLOZENIA))
     usluga.wybierz_zbiorcza(k, WybierzZbiorcza(2026, 11))
-    zobowiazania = usluga.zobowiazania(k, Okres(date(2026, 11, 1), date(2026, 11, 30)))
-    kwoty = sorted(z.kwota for z in zobowiazania if z.kwota is not None)
-    assert kwoty == [Decimal("300")]
-    assert [z.kwota for z in zobowiazania].count(None) == 1
+    # Termin zbiorczej za listopad wypada 7.12, więc w listopadzie zostaje tylko zwolnienie, a czynności zbiorczej nie ma osobno.
+    listopad = usluga.zobowiazania(k, Okres(date(2026, 11, 1), date(2026, 11, 30)))
+    assert [z.kwota for z in listopad] == [None]
+    [grudniowa] = usluga.zobowiazania(k, Okres(date(2026, 12, 1), date(2026, 12, 31)))
+    assert grudniowa.kwota == Decimal("300")
+    assert grudniowa.termin.dzien == date(2026, 12, 7)
 
 
 def test_i_grupa_brat_z_aktem_i_przelewem_zwolniona_bez_terminu() -> None:

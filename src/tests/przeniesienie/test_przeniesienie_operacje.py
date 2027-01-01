@@ -6,6 +6,7 @@ podmieniane tam, gdzie test sprawdza przekazanie danych, a nie przebieg przełą
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -275,6 +276,69 @@ def test_podglad_odmawia_gdy_nowa_baza_jest_sprawna(tmp_path: Path) -> None:
         _podglad_odtworzenia(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
 
     assert blad.value.kod == "baza.nowa_baza_sprawna"
+
+
+def _zawartosc(katalog: Path) -> dict[str, bytes]:
+    return {p.relative_to(katalog).as_posix(): p.read_bytes() for p in katalog.rglob("*") if p.is_file()}
+
+
+def test_podglad_odmawia_firmy_cofnietej_do_starego_programu_bez_zmian(tmp_path: Path) -> None:
+    firma = _firma(tmp_path)
+    stara = firma / "eliczydlo.db"
+    stara.write_bytes(b"stara baza")
+    zapisz_znacznik(
+        stara,
+        Znacznik(
+            stan=StanZnacznika.COFNIETO,
+            czas=None,
+            id_polecenia=None,
+            stary_rozmiar=None,
+            stary_zmieniono_ns=None,
+            wal_rozmiar=None,
+            wal_zmieniono_ns=None,
+        ),
+    )
+    przed = _zawartosc(firma)
+
+    with pytest.raises(Odmowa) as blad:
+        _podglad_odtworzenia(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
+
+    assert blad.value.kod == "firma.w_starym_programie"
+    assert _zawartosc(firma) == przed
+
+
+def test_podglad_z_goracym_dziennikiem_nowej_bazy_odmawia_i_zostawia_zatwierdzony_wpis(tmp_path: Path) -> None:
+    firma = _firma(tmp_path)
+    nowa = firma / "eliczydlo.ksiegi.sqlite"
+    dziennik = nowa.with_name(nowa.name + "-journal")
+    zywa = firma / "zywa.sqlite"
+    conn = sqlite3.connect(zywa, isolation_level=None)
+    try:
+        conn.execute("CREATE TABLE zapis (id INTEGER PRIMARY KEY, kwota_gr INTEGER NOT NULL)")
+        conn.execute("INSERT INTO zapis (kwota_gr) VALUES (123000)")
+        conn.execute("PRAGMA cache_size = 10")
+        conn.execute("BEGIN IMMEDIATE")
+        for kwota in range(20000):
+            conn.execute("INSERT INTO zapis (kwota_gr) VALUES (?)", (kwota,))
+        # Kopia plików w otwartej transakcji po zrzuceniu stron to przerwany zapis: dziennik jest gorący.
+        shutil.copyfile(zywa, nowa)
+        shutil.copyfile(zywa.with_name(zywa.name + "-journal"), dziennik)
+        conn.execute("ROLLBACK")
+    finally:
+        conn.close()
+    assert dziennik.exists()
+
+    with pytest.raises(Odmowa) as blad:
+        _podglad_odtworzenia(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
+
+    assert blad.value.kod == "baza.nowa_baza_sprawna"
+    assert not dziennik.exists()
+    polaczenie = sqlite3.connect(nowa)
+    try:
+        wiersze = polaczenie.execute("SELECT kwota_gr FROM zapis").fetchall()
+    finally:
+        polaczenie.close()
+    assert wiersze == [(123000,)]
 
 
 def test_bez_configu_kazda_operacja_przeniesienia_daje_odmowe(tmp_path: Path) -> None:

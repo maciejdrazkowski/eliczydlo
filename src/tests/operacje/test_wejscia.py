@@ -1,7 +1,8 @@
 """Jeden test wszystkich wejść i kontrola ekranów.
 
 Każdy przykład operacji idzie przez CLI, stronę, zdalnie i, dla operacji SIEC, przez zadanie w tle. Wszystkie wejścia
-zaczynają od tej samej kopii firmy po przygotowaniu przykładu. Wynik i zmiany w tabelach muszą być takie same.
+zaczynają od tej samej kopii firmy po przygotowaniu przykładu. Wynik, kod i pole odmowy zdalnie muszą być takie jak
+w konsoli, a odczyt na stronie musi pokazywać wartość z oczekiwanego wyniku. Zmiany w tabelach muszą być takie same.
 Różnić się mogą tylko pola `wejscie`, `osoba` i `zrodlo`.
 """
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import html
 from collections.abc import Callable
 import importlib
 import io
@@ -33,7 +35,7 @@ from eliczydlo.przeniesienie import operacje as przeniesienie_operacje
 from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, ZalozFirme
 from eliczydlo.moduly.rdzen.usluga import firma_zaloz
 from eliczydlo.operacje import cli, zdalne
-from eliczydlo.operacje.deklaracja import Operacja, Skutek, WynikPlik, Zakres
+from eliczydlo.operacje.deklaracja import Operacja, Skutek, WynikKarta, WynikLista, WynikPlik, Zakres
 from eliczydlo.operacje.rejestr import REJESTR as REJESTR_PROGRAMU
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy, sesja
@@ -54,7 +56,7 @@ from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import srodowisko_strony
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
-from eliczydlo.strona.operacje import podlacz_operacje
+from eliczydlo.strona.operacje import _tekst_komorki, podlacz_operacje
 from eliczydlo.strona.menu import adres_operacji, sprawdz_ekrany
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -125,6 +127,11 @@ class SkutekWejscia:
     kod: str | None
     wynik: object
     tabele: dict[str, tuple[dict[str, object], ...]]
+    # Pole odmowy z koperty; strona nie ma koperty, więc zostaje puste
+    pole: str | None = None
+    # Odpowiedź strony: kod HTTP i treść, w której szuka się tekstu odczytu
+    status: int | None = None
+    html_strony: str | None = None
 
 
 def _identyfikatory(przyklady: tuple[PrzykladOperacji, ...]) -> list[str]:
@@ -291,12 +298,32 @@ def _skrot(sr: Srodowisko, przyklad: PrzykladOperacji, config: Path) -> str | No
         return None
 
 
-def _kod_z_koperty(koperta: dict[str, object]) -> str | None:
-    odmowa = koperta.get("odmowa", koperta.get("odmowy"))
-    if not odmowa:
+def _dokument_z_koperty(koperta: dict[str, object]) -> dict[str, object]:
+    # Operacja z wieloma dokumentami niesie wynik i odmowę w pierwszym dokumencie, a reszta koperty jest pusta
+    dokumenty = koperta.get("dokumenty")
+    if isinstance(dokumenty, list) and dokumenty:
+        return cast("dict[str, object]", dokumenty[0])
+    return koperta
+
+
+def _odmowa_z_koperty(koperta: dict[str, object]) -> dict[str, object] | None:
+    # Odmowa idzie listą, więc pusta lista to brak odmowy
+    odmowy = _dokument_z_koperty(koperta).get("odmowa")
+    if not isinstance(odmowy, list) or not odmowy:
         return None
-    pierwsza = odmowa[0] if isinstance(odmowa, list) else odmowa
-    return str(cast("dict[str, object]", pierwsza)["kod"])
+    return cast("dict[str, object]", odmowy[0])
+
+
+def _skutek_z_koperty(koperta: dict[str, object], tabele: dict[str, tuple[dict[str, object], ...]]) -> SkutekWejscia:
+    odmowa = _odmowa_z_koperty(koperta)
+    pole = None if odmowa is None else odmowa.get("pole")
+    return SkutekWejscia(
+        stan=str(koperta["stan"]),
+        kod=None if odmowa is None else str(odmowa["kod"]),
+        wynik=_wynik(_dokument_z_koperty(koperta)),
+        tabele=tabele,
+        pole=None if pole is None else str(pole),
+    )
 
 
 def _wynik(koperta: dict[str, object]) -> object:
@@ -348,12 +375,7 @@ def _cli(
     cli.main(argv, sr)
     linia = capsys.readouterr().out.strip().splitlines()[-1]
     koperta = cast("dict[str, object]", json.loads(linia))
-    return SkutekWejscia(
-        stan=str(koperta["stan"]),
-        kod=_kod_z_koperty(koperta),
-        wynik=_wynik(koperta),
-        tabele=_tabele(config),
-    )
+    return _skutek_z_koperty(koperta, _tabele(config))
 
 
 def _wiele_dokumentow(op: Operacja[object, object, object, object]) -> bool:
@@ -387,12 +409,7 @@ def _zdalnie(
     wyjscie = io.BytesIO()
     zdalne.obsluz(wejscie, wyjscie, config=config, zakres=zakres, osoba="Test", sr=sr)
     koperta = cast("dict[str, object]", json.loads(wyjscie.getvalue().partition(b"\n")[0]))
-    return SkutekWejscia(
-        stan=str(koperta["stan"]),
-        kod=_kod_z_koperty(koperta),
-        wynik=_wynik(koperta),
-        tabele=_tabele(config),
-    )
+    return _skutek_z_koperty(koperta, _tabele(config))
 
 
 def _strona(
@@ -461,6 +478,8 @@ def _strona(
         kod=None,
         wynik=None,
         tabele=_tabele(config),
+        status=odpowiedz.status_code,
+        html_strony=odpowiedz.text,
     )
 
 
@@ -602,7 +621,59 @@ def _porownaj_plik(przyklad: PrzykladOperacji, cli_skutek: SkutekWejscia, oczeki
         raise AssertionError(f"{przyklad.klucz}: plik CLI jest pusty")
 
 
-def _porownaj(przyklad: PrzykladOperacji, skutki: dict[str, SkutekWejscia]) -> None:
+def _porownaj_zdalnie(przyklad: PrzykladOperacji, cli_skutek: SkutekWejscia, zdalnie: SkutekWejscia) -> None:
+    # Zdalnie idzie tym samym programem i tymi samymi tekstami, więc kod, pole odmowy i wynik muszą być jak w konsoli
+    if zdalnie.kod != cli_skutek.kod:
+        raise AssertionError(f"{przyklad.klucz}: zdalnie kod {zdalnie.kod!r} zamiast konsoli {cli_skutek.kod!r}")
+    if zdalnie.pole != cli_skutek.pole:
+        raise AssertionError(
+            f"{przyklad.klucz}: zdalnie pole odmowy {zdalnie.pole!r} zamiast konsoli {cli_skutek.pole!r}"
+        )
+    if zdalnie.wynik != cli_skutek.wynik:
+        raise AssertionError(
+            f"{przyklad.klucz}: zdalnie wynik {zdalnie.wynik!r} zamiast konsoli {cli_skutek.wynik!r}"
+        )
+
+
+def _teksty_strony(op: Operacja[object, object, object, object], wynik: object) -> tuple[str, ...]:
+    # Strona składa tekst odczytu funkcjami programu (`_tekst_komorki`, `WynikKarta.zdanie`), więc oczekiwany tekst
+    # bierze się z tych samych funkcji, a nie z formatowania w teście
+    match op.wynik:
+        case WynikLista():
+            lista = cast("WynikLista[object]", op.wynik)
+            wiersze = cast("tuple[object, ...]", getattr(wynik, "wiersze"))
+            # Pusta lista pokazuje zdanie stanu pustego zamiast komórek
+            if not wiersze:
+                return (lista.pusto,)
+            return tuple(
+                _tekst_komorki(kolumna, getattr(wiersz, kolumna.nazwa))
+                for wiersz in wiersze
+                for kolumna in lista.kolumny
+            )
+        case WynikKarta():
+            karta = cast("WynikKarta[object]", op.wynik)
+            return (karta.zdanie(wynik),) + tuple(
+                _tekst_komorki(kolumna, getattr(wynik, kolumna.nazwa)) for kolumna in karta.pola
+            )
+        case _:
+            raise AssertionError(f"{op.klucz}: odczyt bez listy ani karty, nie ma czego sprawdzić na stronie")
+
+
+def _porownaj_odczyt_strony(
+    przyklad: PrzykladOperacji, op: Operacja[object, object, object, object], strona: SkutekWejscia
+) -> None:
+    if strona.status != 200:
+        raise AssertionError(f"{przyklad.klucz}: odczyt na stronie daje kod {strona.status}, a oczekiwano 200")
+    # Strona escapuje HTML, więc porównuje się tekst po odkodowaniu encji
+    tresc = html.unescape(strona.html_strony or "")
+    for tekst in _teksty_strony(op, przyklad.wynik):
+        # Tekst wielowierszowy strona pokazuje w kilku wierszach, a pusty napis nic nie dowodzi
+        for wiersz in tekst.split("\n"):
+            if wiersz and wiersz not in tresc:
+                raise AssertionError(f"{przyklad.klucz}: strona nie pokazuje {wiersz!r} z wyniku odczytu")
+
+
+def _porownaj(przyklad: PrzykladOperacji, skutki: dict[str, SkutekWejscia], rejestr: Rejestr) -> None:
     cli_skutek = skutki["CLI"]
     for nazwa, skutek in skutki.items():
         if skutek.stan != cli_skutek.stan:
@@ -614,6 +685,13 @@ def _porownaj(przyklad: PrzykladOperacji, skutki: dict[str, SkutekWejscia]) -> N
                 f"{przyklad.klucz}: wejście {nazwa} zmienia tabele inaczej niż CLI: "
                 f"{_roznica(cli_skutek.tabele, skutek.tabele)}"
             )
+    if "ZDALNIE" in skutki:
+        _porownaj_zdalnie(przyklad, cli_skutek, skutki["ZDALNIE"])
+    if "STRONA" in skutki and przyklad.wynik is not None:
+        # Odczyt z listą albo kartą pokazuje wynik na stronie; zapis i plik nie mają tu takiej kontroli
+        op = rejestr.operacja(przyklad.klucz)
+        if op.skutek is Skutek.ODCZYT and isinstance(op.wynik, WynikLista | WynikKarta):
+            _porownaj_odczyt_strony(przyklad, op, skutki["STRONA"])
     if isinstance(przyklad.wynik, Plik):
         _porownaj_plik(przyklad, cli_skutek, przyklad.wynik)
     elif przyklad.wynik is not None:
@@ -684,7 +762,7 @@ def _sprawdz_przyklad(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     skutki = _zbierz_skutki(przyklad, zestaw, tmp_path, monkeypatch, capsys)
-    _porownaj(przyklad, skutki)
+    _porownaj(przyklad, skutki, zestaw.rejestr)
 
 
 @pytest.mark.parametrize("przyklad", ZESTAW_PROBNY.przyklady, ids=_identyfikatory(ZESTAW_PROBNY.przyklady))
@@ -728,7 +806,7 @@ def test_zepsuta_droga_strony_nazywa_pole_i_wejscie(
     # Strona gubi pole `bank`, więc zapis różni się od CLI w kolumnie bank
     skutki = _zbierz_skutki(przyklad, ZESTAW_PROBNY, tmp_path, monkeypatch, capsys, pomin_strona=frozenset({"bank"}))
     with pytest.raises(AssertionError, match="STRONA") as blad:
-        _porownaj(przyklad, skutki)
+        _porownaj(przyklad, skutki, ZESTAW_PROBNY.rejestr)
     assert "bank" in str(blad.value)
 
 
@@ -1006,7 +1084,7 @@ def test_brak_pliku_configu_daje_odmowe_a_nie_wyjatek_systemu(tmp_path: Path) ->
     assert blad.value.kod == "operacje.brak_configu"
 
 
-def _kopia_firmy(katalog: Path, baza: Path) -> None:
+def _kopia_firmy(katalog: Path, baza: Path, nip: str) -> None:
     # Kopia opisana tak jak zapis kopii: plik, metadane i sekcja [okno.kopia] w okno.toml
     kopia_dir = katalog / "kopia"
     kopia_dir.mkdir()
@@ -1014,7 +1092,7 @@ def _kopia_firmy(katalog: Path, baza: Path) -> None:
     shutil.copy(baza, plik)
     tresc = plik.read_bytes()
     (kopia_dir / "kopia.json").write_text(
-        json.dumps({"pobrano": "2026-12-31T10:00:00", "sha256": hashlib.sha256(tresc).hexdigest(), "rozmiar": len(tresc)}),
+        json.dumps({"pobrano": "2026-12-31T10:00:00", "nip": nip, "sha256": hashlib.sha256(tresc).hexdigest(), "rozmiar": len(tresc)}),
         encoding="utf-8",
     )
     (katalog / "okno.toml").write_text(
@@ -1029,7 +1107,7 @@ def test_tryb_kopia_na_stronie_odczyt_przechodzi_a_zapis_i_wgranie_daja_409(tmp_
     katalog = tmp_path / "kopia-strona"
     katalog.mkdir()
     config = _kopia(wzorzec, katalog, "firma")
-    _kopia_firmy(katalog, baza_firmy(config))
+    _kopia_firmy(katalog, baza_firmy(config), NIP)
     ust = UstawieniaStrony(
         tryb=Tryb.KOPIA,
         rejestr=katalog / "podmioty.toml",

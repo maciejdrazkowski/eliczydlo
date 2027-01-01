@@ -120,7 +120,9 @@ def test_usluga_trzy_zakupy_daja_jedna_pozycje_300_zl_do_7_kwietnia(k: Kontekst)
     _trzy_zakupy(k)
     wynik = usluga.wybierz_zbiorcza(k, WybierzZbiorcza(2027, 3))
     assert wynik.obliczenie.kwota("podatek_razem").wartosc == Decimal("300.00")
-    zobowiazania = usluga.zobowiazania(k, Okres.miesiac(2027, 3))
+    # Termin 7.04 wypada w kwietniu, więc w marcu pozycji nie ma.
+    assert usluga.zobowiazania(k, Okres.miesiac(2027, 3)) == ()
+    zobowiazania = usluga.zobowiazania(k, Okres.miesiac(2027, 4))
     assert len(zobowiazania) == 1
     zobowiazanie = zobowiazania[0]
     assert zobowiazanie.kwota == Decimal("300")
@@ -129,6 +131,18 @@ def test_usluga_trzy_zakupy_daja_jedna_pozycje_300_zl_do_7_kwietnia(k: Kontekst)
     assert zobowiazanie.encja_id == "2027-03"
     assert zobowiazanie.zostalo is None
     assert zobowiazanie.zalatwiono is None
+
+
+def test_grudniowa_zbiorcza_ma_termin_w_styczniu(k: Kontekst) -> None:
+    _zapis(k, date(2026, 12, 1), "4000.00")
+    _zapis(k, date(2026, 12, 5), "5000.00")
+    _zapis(k, date(2026, 12, 10), "6000.00")
+    usluga.wybierz_zbiorcza(k, WybierzZbiorcza(2026, 12))
+    assert usluga.zobowiazania(k, Okres.miesiac(2026, 12)) == ()
+    [zobowiazanie] = usluga.zobowiazania(k, Okres.miesiac(2027, 1))
+    assert zobowiazanie.kwota == Decimal("300")
+    assert zobowiazanie.termin.dzien == date(2027, 1, 7)
+    assert zobowiazanie.encja_id == "2026-12"
 
 
 def test_wycofana_srodkowa_daje_dwie_pozycje_w_dwoch_terminach(k: Kontekst) -> None:

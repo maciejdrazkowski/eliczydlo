@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -41,6 +42,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["strona"]:
         return _strona_konta(argv[1:])
     if _zawsze_nowe(_polecenie(argv)):
+        _uzupelnij_znacznik_przy_poleceniu(argv)
         return _nowy(argv)
     config = znajdz_config(argv)
     # Bez pliku configu nie ma firmy do wyboru, więc działa stary program. Moduły nowe go nie znają, więc idą do nowego.
@@ -55,6 +57,7 @@ def main(argv: list[str]) -> int:
         return _odmow_konfiguracji(config)
     stan = stan_firmy(stara)
     if stan is StanFirmy.NOWA:
+        _uzupelnij_znacznik(stara)
         _kopia_dzienna_przy_starcie(config)
         return _nowy(argv)
     if stan is StanFirmy.ZAGUBIONA:
@@ -130,6 +133,38 @@ def _zawsze_nowe(polecenie: tuple[str, ...]) -> bool:
     if polecenie[0] in _ZAWSZE_NOWE_MODUL:
         return True
     return polecenie in _ZAWSZE_NOWE_PARY
+
+
+def _uzupelnij_znacznik_przy_poleceniu(argv: list[str]) -> None:
+    # Polecenie zawsze nowe nie czyta stanu, ale gdy config wskazuje firmę w nowych księgach, jej znacznik trzeba uzupełnić.
+    config = znajdz_config(argv)
+    if config is None or not config.is_file():
+        return
+    # Zepsuty albo nieczytelny config nie może zatrzymać polecenia, które wcześniej go nie czytało.
+    try:
+        stara = sciezka_starej(config)
+        stan = stan_firmy(stara)
+    except (OSError, ValueError):
+        return
+    if stan is StanFirmy.NOWA:
+        _uzupelnij_znacznik(stara)
+
+
+def _uzupelnij_znacznik(stara: Path) -> None:
+    # Błąd zapisu to ostrzeżenie: firma dalej pracuje. Bez znacznika zniknięcie nowego pliku dałoby stan STARA albo
+    # BRAK zamiast ZAGUBIONA, czyli stary program otworzyłby stare księgi. Przy następnym starcie próba powtórzy się sama.
+    # Import w funkcji, bo blokada należy do nowego programu, a ten moduł importuje program dopiero po wyborze.
+    from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik
+    from eliczydlo.silnik.odmowa import Odmowa
+
+    try:
+        uzupelnij_znacznik(stara)
+    except (OSError, sqlite3.Error, Odmowa) as blad:
+        print(
+            f"Znacznik firmy nie został uzupełniony: {blad}. "
+            "Polecenie wykonuje się dalej, a uzupełnienie powtórzy się przy następnym starcie.",
+            file=sys.stderr,
+        )
 
 
 def _nowy(argv: list[str]) -> int:

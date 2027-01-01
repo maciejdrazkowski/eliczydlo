@@ -720,7 +720,7 @@ src/tests/test_scripts_sprawdz_przepisy.py	test_akty_z_pliku_daja_skrot_kazdego_
 src/tests/test_scripts_sprawdz_przepisy.py	test_zapisz_odnosniki_nowy_nieprzyjety_nie_rusza_pliku,test_zgloszenie_z_dluga_trescia_mieści_sie_w_limicie,test_nieudana_etykieta_nadal_tworzy_zgloszenie_z_glowna	3	MODUL	sprawdz_przepisy		NOWY test w pliku po 9adab2a54, wlasny wiersz	506-P4-LosTestow		CZEKA	5a9950667
 src/tests/test_scripts_sprawdz_przepisy.py	test_nowelizacja_ustawy_o_pit_wymienia_klucz_z_podstawy,test_zmiana_jednostki_uzytej_tylko_w_regule_wymienia_regule,test_stary_klucz_z_zestawienia_dopisany_do_zgloszenia,test_brak_zestawienia_nie_psuje_opisu_klucza	4	PRZYKLAD	sprawdz_przepisy		NOWY test w pliku po 9adab2a54, wlasny wiersz	506-P4-LosTestow		CZEKA	5a9950667
 src/tests/test_scripts_sprawdz_przepisy.py	test_numer_przypisu_nie_daje_zgloszenia,test_zmiana_slowa_w_ustepie_daje_zgloszenie_z_obu_brzmien,test_wczytaj_brzmienia_bierze_najnowsza_wersje,test_tysiac_jednostek_bez_porownania_to_jeden_wiersz	4	PRZYKLAD	sprawdz_przepisy		NOWY test w pliku po 9adab2a54, wlasny wiersz	506-P4-LosTestow		CZEKA	5a9950667
-src/tests/test_scripts_sprawdz_przepisy.py	test_nastepna_wartosc_w_60_dniach_bez_nastepczyni_daje_zgloszenie,test_nastepna_wartosc_poza_60_dniami_nie_daje_zgloszenia,test_nastepna_wartosc_z_nastepczynia_nie_daje_zgloszenia,test_koniec_zalezy_od_daje_zgloszenie_od_1_listopada	4	PRZYKLAD	sprawdz_przepisy		NOWY test w pliku po 9adab2a54, wlasny wiersz	506-P4-LosTestow		CZEKA	5a9950667
+src/tests/test_scripts_sprawdz_przepisy.py	test_nastepna_wartosc_w_60_dniach_bez_nastepczyni_daje_zgloszenie,test_nastepna_wartosc_poza_60_dniami_nie_daje_zgloszenia,test_nastepna_wartosc_z_nastepczynia_nie_daje_zgloszenia,test_koniec_zalezy_od_z_do_daje_zgloszenie_od_1_listopada,test_koniec_zalezy_od_bez_do_na_prawdziwych_danych,test_koniec_zalezy_od_bez_do_ma_rok_w_tytule,test_koniec_zalezy_od_bez_do_z_nastepczynia_nie_daje_zgloszenia,test_koniec_zalezy_od_bez_do_zgloszenie_zeszlego_roku_nie_blokuje	8	PRZYKLAD	sprawdz_przepisy		NOWY test w pliku po 9adab2a54, wlasny wiersz	506-P4-LosTestow		CZEKA	5a9950667
 src/tests/test_scripts_sprawdz_przepisy.py	test_frazy_z_danych_biorą_fraze_koniec_zalezy_od,test_skroc_tresc_ciecie_na_koncu_wiersza_i_dopisek,test_skroc_tresc_krotka_zostaje_bez_zmian	3	PRZYKLAD	sprawdz_przepisy		NOWY test w pliku po 9adab2a54, wlasny wiersz	506-P4-LosTestow		CZEKA	5a9950667
 src/tests/test_scripts_sprawdz_przepisy.py	test_zmiany_eli_czytane_po_stronach_az_do_totalcount,test_niedostepna_druga_strona_ostrzezenie_a_pierwsza_dzieje,test_granica_stron_zmian_daje_ostrzezenie,test_niedostepny_rejestr_zmian_daje_ostrzezenie	4	PRZYKLAD	sprawdz_przepisy			506-P4-LosTestow		CZEKA	
 src/tests/test_scripts_sprawdz_przepisy.py	test_zmiany_w_zlym_jsonie_daja_ostrzezenie,test_akt_zmieniajacy_vat_daje_klucz_rejestru_w_tresci,test_akt_zmieniajacy_ryczalt_wymienia_klucze_z_jednostkami,test_odsetki_bez_falszywych_trafien	4	PRZYKLAD	sprawdz_przepisy			506-P4-LosTestow		CZEKA	
@@ -776,7 +776,7 @@ src/tests/test_spolka_cywilna_jpk.py	*	3	DO_DECYZJI						CZEKA
 src/tests/test_spolka_cywilna_okresy.py	*	21	DO_DECYZJI						CZEKA	
 src/tests/test_spolka_cywilna_platnosci.py	*	5	DO_DECYZJI						CZEKA	
 src/tests/test_spolka_cywilna_zaliczki.py	*	31	DO_DECYZJI						CZEKA	
-src/tests/test_stan_firmy.py	*	11	MODUL	stan_firmy		zapis i cofnięcie stanu przeniesienia firmy; ładuje stary core	572-LosyNowychTestow		CZEKA	
+src/tests/test_stan_firmy.py	*	17	MODUL	stan_firmy		zapis i cofnięcie stanu przeniesienia firmy; ładuje stary core	572-LosyNowychTestow		CZEKA	
 src/tests/test_stawka_roku_amortyzacji.py	*	35	DO_DECYZJI						CZEKA	
 src/tests/test_stempel_regul_niepelna_wiedza.py	*	8	DO_DECYZJI						CZEKA	
 src/tests/test_storno_nieudane_klienci.py	*	2	DO_DECYZJI						CZEKA	
@@ -898,7 +898,7 @@ src/tests/test_vat_ue.py	*	39	DO_DECYZJI						CZEKA
 src/tests/test_vat_ue_wydruk_call_off.py	*	3	DO_DECYZJI						CZEKA	
 src/tests/test_vat_utrata_cd.py	*	16	DO_DECYZJI						CZEKA	
 src/tests/test_watek_bazy_kolejnosc_odpowiedzi.py	*	2	DO_DECYZJI						CZEKA	
-src/tests/test_wejscie_cli.py	*	26	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
+src/tests/test_wejscie_cli.py	*	33	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
 src/tests/test_wplata_plik_potwierdzenia.py	*	10	DO_DECYZJI						CZEKA	
 src/tests/test_wplata_po_zlozeniu_zeznania.py	*	8	DO_DECYZJI						CZEKA	
 src/tests/test_wycena_zobowiazan.py	*	17	DO_DECYZJI						CZEKA	

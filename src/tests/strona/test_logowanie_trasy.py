@@ -6,8 +6,10 @@ Dane są fikcyjne. Klucze trafiają do katalogu poświadczeń z testu, a baza ko
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import os
 import re
 import sqlite3
 import types
@@ -17,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 import pyotp
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -156,13 +159,24 @@ def _baza(tmp_path: Path) -> Path:
     return tmp_path / "web.db"
 
 
+def _wpis_starej_strony(konto_id: int, sekret: str) -> dict[str, object]:
+    """Składnik TOTP tak, jak zapisuje go stara strona: AES-256-GCM, AAD `eliczydlo-totp:<id>`, base64."""
+    nonce = os.urandom(12)
+    aad = f"eliczydlo-totp:{konto_id}".encode("ascii")
+    szyfrogram = AESGCM(KLUCZ_TOTP).encrypt(nonce, sekret.encode("ascii"), aad)
+    return {
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "szyfrogram": base64.b64encode(szyfrogram).decode("ascii"),
+        "ostatni_krok": 0,
+    }
+
+
 def _konto_z_totp(tmp_path: Path, sekret: str, login: str = LOGIN) -> int:
-    """Konto z aplikacją TOTP w tym samym układzie wierszy, co zapis starej strony: bez linku rejestracji."""
+    """Konto z aplikacją TOTP zapisane starym sposobem, bez linku rejestracji."""
     conn = konta.otworz(_baza(tmp_path))
     try:
         konto_id = konta.zaloz_konto(conn, login, hasla.skrot(HASLO), teraz=T0)
-        dane = {**totp.zaszyfruj(KLUCZ_TOTP, konto_id, sekret), "ostatni_krok": 0}
-        konta.dodaj_drugi_skladnik(conn, konto_id, "totp", dane, teraz=T0)
+        konta.dodaj_drugi_skladnik(conn, konto_id, "totp", _wpis_starej_strony(konto_id, sekret), teraz=T0)
         return konto_id
     finally:
         conn.close()
@@ -671,6 +685,55 @@ def test_strona_ma_formularz_przedluzenia_sesji_przy_pisaniu(serwer: FastAPI, tm
     assert 'action="/sesja/aktywna"' in odp.text
 
 
+# Przedłużenie sesji wysyła POST przy pierwszym wpisanym znaku, więc na stronie bez sesji taki POST dostaje 401
+FORMULARZ_SESJI = 'id="sesja-aktywna"'
+
+
+def test_logowanie_bez_zalogowania_nie_ma_formularza_przedluzenia(serwer: FastAPI, tmp_path: Path) -> None:
+    _konto_z_totp(tmp_path, totp.nowy_sekret())
+    klient = _klient(serwer)
+    odp = klient.get("/logowanie")
+    assert odp.status_code == 200
+    assert FORMULARZ_SESJI not in odp.text
+    # Drugi składnik też jest bez zalogowania: stoi na tokenie etapu po haśle, sesji zalogowanej jeszcze nie ma
+    _haslo(klient, klient.cookies["__Host-csrf"])
+    odp = klient.get("/logowanie/drugi-skladnik")
+    assert odp.status_code == 200
+    assert FORMULARZ_SESJI not in odp.text
+
+
+def test_rejestracja_bez_zalogowania_nie_ma_formularza_przedluzenia(serwer: FastAPI, tmp_path: Path) -> None:
+    konto_id = _konto_bez_skladnika(tmp_path)
+    klient = _klient(serwer)
+    _ustaw_sesje(klient, _sesja_rejestracji(tmp_path, konto_id))
+    odp = klient.get("/logowanie/rejestracja")
+    assert odp.status_code == 200
+    assert "Rejestracja drugiego składnika" in odp.text
+    assert FORMULARZ_SESJI not in odp.text
+
+
+def test_odmowa_bez_zalogowania_nie_ma_formularza_przedluzenia(serwer: FastAPI) -> None:
+    # Żądanie HTMX bez sesji dostaje stronę odmowy z 401, a jej formularz przedłużenia wysłałby kolejne 401
+    odp = _klient(serwer).get("/probe", headers={"HX-Request": "true"})
+    assert odp.status_code == 401
+    assert "Sesja wygasła. Nic nie zapisano." in odp.text
+    assert FORMULARZ_SESJI not in odp.text
+
+
+def test_po_zalogowaniu_strona_ma_formularz_a_logowanie_nie(serwer: FastAPI, tmp_path: Path) -> None:
+    konto_id = _konto_z_totp(tmp_path, totp.nowy_sekret())
+    token = _sesja(tmp_path, konto_id, ostatnia=T0, wygasa=T0 + timedelta(hours=12), firma="firma-1")
+    klient = _klient(serwer)
+    _ustaw_sesje(klient, token)
+    odp = klient.get("/firmy")
+    assert odp.status_code == 200
+    assert FORMULARZ_SESJI in odp.text
+    # Logowanie z żywą sesją ma token formularza logowania, nie sesji, więc przedłużenia tam nie ma
+    odp = klient.get("/logowanie")
+    assert odp.status_code == 200
+    assert FORMULARZ_SESJI not in odp.text
+
+
 def test_zapisz_jako_plik_odsyla_kody_i_nic_nie_zapisuje_na_serwerze(serwer: FastAPI, tmp_path: Path) -> None:
     konto_id = _konto_bez_skladnika(tmp_path)
     token = _sesja_rejestracji(tmp_path, konto_id)
@@ -773,6 +836,7 @@ def test_wygasly_link_rejestracji_nie_otwiera_formularza(serwer: FastAPI, tmp_pa
     odp = _klient(serwer).get(f"/logowanie/link/{link.token}")
     assert odp.status_code == 404
     assert "Link nieważny" in odp.text
+    assert FORMULARZ_SESJI not in odp.text
 
 
 def test_wazny_link_rejestracji_otwiera_formularz(serwer: FastAPI, tmp_path: Path) -> None:
@@ -784,6 +848,7 @@ def test_wazny_link_rejestracji_otwiera_formularz(serwer: FastAPI, tmp_path: Pat
     odp = _klient(serwer).get(f"/logowanie/link/{link.token}")
     assert odp.status_code == 200
     assert "Rejestracja drugiego składnika" in odp.text
+    assert FORMULARZ_SESJI not in odp.text
 
 
 def test_konto_zalozone_starym_schematem_loguje_sie_bez_rejestracji(serwer: FastAPI, tmp_path: Path) -> None:
@@ -800,3 +865,33 @@ def test_konto_zalozone_starym_schematem_loguje_sie_bez_rejestracji(serwer: Fast
     odp = klient.get("/logowanie/rejestracja")
     assert odp.status_code == 303
     assert odp.headers["location"] == "/logowanie"
+
+
+def test_kod_ze_spacja_loguje_konto_starego_schematu(serwer: FastAPI, tmp_path: Path) -> None:
+    sekret = totp.nowy_sekret()
+    _konto_z_totp(tmp_path, sekret)
+    klient = _klient(serwer)
+    csrf = _start(klient)
+    _haslo(klient, csrf)
+    kod = pyotp.TOTP(sekret).at(int(T0.timestamp()))
+    odp = klient.post(
+        "/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": f"{kod[:3]} {kod[3:]}"}, headers=NAGLOWKI
+    )
+    assert odp.status_code == 303
+    assert odp.headers["location"] == "/firmy"
+
+
+def test_uszkodzony_wpis_totp_daje_odmowe_z_rada_zamiast_bledu_serwera(serwer: FastAPI, tmp_path: Path) -> None:
+    conn = konta.otworz(_baza(tmp_path))
+    try:
+        konto_id = konta.zaloz_konto(conn, LOGIN, hasla.skrot(HASLO), teraz=T0)
+        uszkodzone = {"nonce": "nie-base64!", "szyfrogram": "@@@", "ostatni_krok": 0}
+        konta.dodaj_drugi_skladnik(conn, konto_id, "totp", uszkodzone, teraz=T0)
+    finally:
+        conn.close()
+    klient = _klient(serwer)
+    csrf = _start(klient)
+    _haslo(klient, csrf)
+    odp = klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": "123456"}, headers=NAGLOWKI)
+    assert odp.status_code == 409
+    assert "konto-resetuj-2fa LOGIN --config PLIK" in odp.text

@@ -7,6 +7,7 @@ import pytest
 
 from eliczydlo.przepisy.terminy import JednostkaOdstepu, Odstep, policz
 from eliczydlo.przepisy.zbior import wczytaj
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.podstawa import Podstawa
 
@@ -103,3 +104,34 @@ def test_5_dni_od_5_01_2027_i_dzien_roboczy_daja_11_01_2027() -> None:
     dzien = policz(Odstep(JednostkaOdstepu.DNI, 5, False), date(2027, 1, 5))
     assert dzien == date(2027, 1, 10)
     assert wczytaj().termin("rdzen.dzien_roboczy", dzien).dzien == date(2027, 1, 11)
+
+
+def test_wynagrodzenie_z_31_12_2026_wypada_w_niedziele_i_wyplaca_sie_w_piatek() -> None:
+    # Termin do 10. dnia stycznia to niedziela, a art. 85 § 3 KP cofa wypłatę na dzień poprzedzający. Sobota 9.01
+    # nie jest ustawowo dniem wolnym (art. 151 9 § 1 KP), więc wynik 8.01 zakłada rozkład bez pracy w sobotę.
+    termin = wczytaj().termin("place.wynagrodzenie_termin_wyplaty_dnia", date(2026, 12, 31))
+    assert termin.dzien_ustawowy == date(2027, 1, 10)
+    assert termin.dzien == date(2027, 1, 8)
+    assert termin.podstawy == (
+        Podstawa(eli="DU/1974/141", jednostka="art. 85 § 2"),
+        Podstawa(eli="DU/1974/141", jednostka="art. 85 § 3"),
+    )
+
+
+def test_zaw_nr_po_zleceniu_w_sobote_przesuwa_sie_na_poniedzialek() -> None:
+    # 7 dni od 2.01.2027 (sobota) to sobota 9.01; art. 12 § 5 Ordynacji przenosi koniec na następny dzień: 11.01.
+    termin = wczytaj().termin("bank.biala_lista_dni_zaw_nr", date(2027, 1, 2))
+    assert termin.dzien_ustawowy == date(2027, 1, 9)
+    assert termin.dzien == date(2027, 1, 11)
+
+
+def test_informacja_sme_po_15_dniach_roboczych_a_nie_kalendarzowych() -> None:
+    # Art. 113b ust. 17 VAT: 15 dni roboczych od przekroczenia 1.03.2027. Bez marca świąt: 22.03.2027.
+    termin = wczytaj().termin("vat.sme_dni_informacji_po_przekroczeniu", date(2027, 3, 1))
+    assert termin.dzien_ustawowy == date(2027, 3, 22)
+    assert termin.dzien == date(2027, 3, 22)
+
+
+def test_limit_sme_jest_w_euro() -> None:
+    # Art. 113a ust. 1 pkt 1 i art. 113b ust. 1 VAT: 100 000 euro, nie złote.
+    assert wczytaj().wartosc("vat.sme_limit_obrotu_ue", date(2027, 1, 1)).jednostka is Jednostka.EUR

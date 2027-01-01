@@ -2,6 +2,7 @@
 {% extends "baza.html" %}
 {% from "skladniki.html" import naglowek, formularz_prosty, pole_tekstu, przycisk_passkey, odsylacz with context %}
 {% block tytul %}Drugi składnik{% endblock %}
+{% block sesja %}{% endblock %}
 {% block tresc %}
 {{ naglowek("Drugi składnik", "Krok 2 z 2. Podaj kod z aplikacji, kod zapasowy albo potwierdź kluczem dostępu.") }}
 {% call formularz_prosty("/logowanie/drugi-skladnik", "Zaloguj") %}

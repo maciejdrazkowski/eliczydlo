@@ -761,8 +761,8 @@ def _podatek_zmiany(
     return _podatek_od_kwoty(r, podstawa_po_odliczeniach, "pcc.umowa_spolki_stawka", "podatek")
 
 
-def _oplaty_pisemnej(d: DanePcc) -> Decimal:
-    # Umowa pisemna w spółce cywilnej nie ma opłat do odliczenia, więc pytanie o nie nie jest potrzebne. Brak pola to zero.
+def _oplaty_bez_pytania(d: DanePcc) -> Decimal:
+    # Umowa pisemna w spółce cywilnej i nieodpłatne używanie nie mają opłat do odliczenia, więc formularz o nie nie pyta. Brak pola to zero.
     # Opłaty ponad zero dalej odmawiają w `_oplaty_bez_odliczenia`.
     return Decimal("0") if d.oplaty is None else d.oplaty
 
@@ -784,7 +784,7 @@ def umowa_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
     forma = _forma(d)
     if forma is FormaUmowy.S24:
         raise _s24_nie_dotyczy_spolki_cywilnej()
-    oplaty = _oplaty_pisemnej(d) if forma is FormaUmowy.PISEMNA else _oplaty(d)
+    oplaty = _oplaty_bez_pytania(d) if forma is FormaUmowy.PISEMNA else _oplaty(d)
     _oplaty_bez_odliczenia(oplaty, forma, uzywanie=False)
     r.ustal("przedmiot", "Umowa spółki cywilnej", True, "Umowa spółki podlega PCC.", (PCC_1_1_1_K,))
     wartosc = r.dana("wartosc", "Wartość wkładów", d.wartosc, Jednostka.ZL)
@@ -814,8 +814,9 @@ def zmiana_umowy_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
     forma = d.forma_umowy
     if forma is FormaUmowy.S24:
         raise _s24_nie_dotyczy_spolki_cywilnej()
-    oplaty = _oplaty_pisemnej(d) if forma is FormaUmowy.PISEMNA else _oplaty(d)
-    _oplaty_bez_odliczenia(oplaty, forma, uzywanie=rodzaj is RodzajZmiany.UZYWANIE_NIEODPLATNE)
+    uzywanie = rodzaj is RodzajZmiany.UZYWANIE_NIEODPLATNE
+    oplaty = _oplaty_bez_pytania(d) if forma is FormaUmowy.PISEMNA or uzywanie else _oplaty(d)
+    _oplaty_bez_odliczenia(oplaty, forma, uzywanie=uzywanie)
     r.ustal("zmiana_umowy", "Zmiana umowy spółki osobowej", True, "Za zmianę umowy spółki osobowej uważa się wkład, pożyczkę wspólnika, dopłaty i nieodpłatne używanie.", (PCC_1_3_1,))
     podatek = _podatek_zmiany(r, d, Decimal("0"), oplaty, czas, _lit_zmiany(rodzaj))
     _platnik_zmiany(r, forma, "wspólnicy solidarnie", (PCC_4_9, PCC_5_2))

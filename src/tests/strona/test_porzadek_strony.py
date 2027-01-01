@@ -194,7 +194,11 @@ def test_rama_bierze_rejestr_i_ekrany_z_app_state(tmp_path: Path, monkeypatch: p
         "scheme": "http",
         "server": ("testserver", 80),
     }
-    k = cast(Kontekst, SimpleNamespace(zegar=ZEGAR, firma=SimpleNamespace(nazwa="Probna firma")))
+    # Brak configu znaczy brak starej bazy, więc pasek alarmu nie czyta konta ani bazy tej atrapy
+    k = cast(
+        Kontekst,
+        SimpleNamespace(zegar=ZEGAR, firma=SimpleNamespace(nazwa="Probna firma"), config=tmp_path / "brak.toml"),
+    )
     rama.zbuduj_rame(Request(scope), _ustawienia(tmp_path), k)
     assert len(wywolania) == 1
     _k, _miesiac, adres, rejestr, ekrany = wywolania[0]

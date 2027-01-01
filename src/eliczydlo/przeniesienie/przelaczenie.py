@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,7 +23,7 @@ from eliczydlo import __version__
 from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie.alarm import plik_wal, rozmiar_i_zmiana, skroty_starej
-from eliczydlo.przeniesienie.blokada import zablokuj
+from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik, zablokuj
 from eliczydlo.przeniesienie.budowa import OPISY_DIR, odmowa_niegotowych, zbuduj
 from eliczydlo.przeniesienie.cel import WyborSprawy
 from eliczydlo.przeniesienie.dowod import skrot_tabeli
@@ -41,7 +42,6 @@ from eliczydlo.stan_firmy import (
     StanFirmy,
     StanZnacznika,
     Znacznik,
-    napraw_znacznik,
     sciezka_nowej,
     sciezka_starej,
     stan_firmy,
@@ -259,7 +259,7 @@ def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) ->
         # Blokada jest nasza, więc plik roboczy po przerwanym procesie nikt nie czyta i można go usunąć.
         _usun_robocza(robocza)
         _krok(3)
-        kopia, kopia_sha256 = _kopia_starej(polaczenie, katalog, k.zegar)
+        kopia, kopia_sha256 = _kopia_starej(polaczenie, katalog, stara, k.zegar)
         kopia_dir = kopia.parent
         _krok(4)
         _kontrola_przed_budowa(kopia, config)
@@ -282,6 +282,7 @@ def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) ->
                 komunikat="Nowy plik ksiąg już istnieje.",
                 co_dalej="Pracuj w nowym programie.",
             )
+        _nadaj_tryb_starej(robocza, stara)
         os.replace(robocza, nowa)
         przeniesiono = True
         fsync_katalogu(stara.parent)
@@ -297,7 +298,7 @@ def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) ->
         raise
     finally:
         polaczenie.close()
-    ostrzezenia = _pierwsza_kopia(nowa, config, k.zegar)
+    ostrzezenia = _pierwsza_kopia(nowa, stara, config, k.zegar)
     return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=False, ostrzezenia=ostrzezenia)
 
 
@@ -312,8 +313,9 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikPrzelaczenia:
             komunikat="Firma jest już w nowych księgach po innym przełączeniu.",
             co_dalej="Pracuj w nowym programie. Cofnięcie jest w ekranie Nowe księgi.",
         )
-    # Przerwanie po zmianie nazwy mogło zostawić stary znacznik, więc dokańczamy go tak samo jak przy starcie.
-    napraw_znacznik(stara)
+    # Przerwanie po zmianie nazwy mogło zostawić stary znacznik, więc dokańczamy go tak samo jak przy starcie:
+    # pod blokadą starej bazy, żeby nie nadpisać znacznika cofnięcia, które trwa w innym procesie.
+    uzupelnij_znacznik(stara)
     return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=True, ostrzezenia=())
 
 
@@ -347,7 +349,7 @@ def _kopia_do_odczytu(stara: Path, kopia: Path) -> None:
         zrodlo.backup(cel)
 
 
-def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, zegar: Zegar) -> tuple[Path, str]:
+def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, stara: Path, zegar: Zegar) -> tuple[Path, str]:
     _usun_niepelne(katalog)
     chwila = zegar.teraz()
     nazwa = chwila.strftime("%Y%m%dT%H%M%S") + f"{chwila.microsecond:06d}"
@@ -362,6 +364,7 @@ def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, zegar: Zegar) -
             stan = sprawdzana.execute("PRAGMA quick_check").fetchone()[0]
         if stan != "ok":
             raise ValueError(f"Kopia starej bazy nie przeszła sprawdzenia: {stan}")
+        _nadaj_tryb_starej(plik, stara)
     except BaseException:
         _usun_katalog(niepelna)
         raise
@@ -509,12 +512,13 @@ def _zapisz_przelaczenie(stara: Path, id_polecenia: str, czas: datetime) -> None
     )
 
 
-def _pierwsza_kopia(nowa: Path, config: Path, zegar: Zegar) -> tuple[str, ...]:
+def _pierwsza_kopia(nowa: Path, stara: Path, config: Path, zegar: Zegar) -> tuple[str, ...]:
     # Katalog z configu, bo kopie firmy czyta retencja, wysyłka i odtworzenie. Stare zrzuty w tym katalogu są obce.
     try:
         katalog = katalog_kopii_firmy(config)
         with closing(baza.otworz(nowa)) as conn:
-            zrob_kopie(conn, katalog, zegar)
+            plik = zrob_kopie(conn, katalog, zegar)
+        _nadaj_tryb_starej(plik, stara)
     except (OSError, sqlite3.Error, Odmowa) as blad:
         return (f"Pierwsza kopia nowych ksiąg się nie udała: {blad}. Kopia powstanie przy następnym starcie.",)
     return ()
@@ -621,6 +625,15 @@ def zapisz_plik(plik: Path, tekst: str) -> None:
         wyjscie.flush()
         os.fsync(wyjscie.fileno())
     os.replace(tymczasowy, plik)
+
+
+def _nadaj_tryb_starej(plik: Path, stara: Path) -> None:
+    # Program i strona pracują na bazie przez jedną grupę, więc prawa nowego pliku mają być takie jak starej bazy.
+    # Umaska dałaby ogólną regułę, która nie musi pasować do tej konkretnej firmy.
+    # Na Windows nie ma trybów POSIX, a chmod ustawiłby tam tylko flagę „tylko do odczytu”, więc tam nic nie robimy.
+    if os.name != "posix":
+        return
+    os.chmod(plik, stat.S_IMODE(stara.stat().st_mode))
 
 
 def _sha256(plik: Path) -> str:

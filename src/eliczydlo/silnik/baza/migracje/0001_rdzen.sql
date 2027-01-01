@@ -294,10 +294,10 @@ BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Tego wpisu nie zmienia się. Do
 CREATE TRIGGER trg_plik_usun BEFORE DELETE ON plik
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;
 CREATE TRIGGER trg_plik_podmiana_wstaw BEFORE INSERT ON plik
-WHEN EXISTS (SELECT 1 FROM plik p WHERE (p.id = NEW.id OR (p.klucz = NEW.klucz) OR (p.sha256 = NEW.sha256)))
+WHEN EXISTS (SELECT 1 FROM plik p WHERE (p.id = NEW.id OR (p.klucz = NEW.klucz) OR (p.sha256 = NEW.sha256 AND p.sha256 IS NOT NULL AND NEW.sha256 IS NOT NULL)))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_plik_podmiana_zmiana BEFORE UPDATE ON plik
-WHEN EXISTS (SELECT 1 FROM plik p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.klucz = NEW.klucz) OR (p.sha256 = NEW.sha256)))
+WHEN EXISTS (SELECT 1 FROM plik p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.klucz = NEW.klucz) OR (p.sha256 = NEW.sha256 AND p.sha256 IS NOT NULL AND NEW.sha256 IS NOT NULL)))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_podmiot_usun BEFORE DELETE ON podmiot
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;
@@ -453,10 +453,10 @@ CREATE TRIGGER trg_deklaracja_wstaw BEFORE INSERT ON deklaracja
 WHEN NEW.zatwierdzono IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'baza.wstaw_roboczy|Nowy zapis powstaje roboczy. Zatwierdza się go osobno.'); END;
 CREATE TRIGGER trg_deklaracja_podmiana_wstaw BEFORE INSERT ON deklaracja
-WHEN EXISTS (SELECT 1 FROM deklaracja p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id)) AND p.zatwierdzono IS NOT NULL)
+WHEN EXISTS (SELECT 1 FROM deklaracja p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.koryguje_id IS NOT NULL AND p.zatwierdzono IS NOT NULL AND NEW.koryguje_id IS NOT NULL AND NEW.zatwierdzono IS NOT NULL)) AND p.zatwierdzono IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_deklaracja_podmiana_zmiana BEFORE UPDATE ON deklaracja
-WHEN EXISTS (SELECT 1 FROM deklaracja p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id)) AND p.zatwierdzono IS NOT NULL)
+WHEN EXISTS (SELECT 1 FROM deklaracja p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.koryguje_id IS NOT NULL AND p.zatwierdzono IS NOT NULL AND NEW.koryguje_id IS NOT NULL AND NEW.zatwierdzono IS NOT NULL)) AND p.zatwierdzono IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_deklaracja_uzasadnienie_zmiana BEFORE UPDATE ON deklaracja_uzasadnienie
 WHEN NEW.id IS NOT OLD.id OR NEW.rodzaj IS NOT OLD.rodzaj OR NEW.okres IS NOT OLD.okres OR NEW.deklaracja_id IS NOT OLD.deklaracja_id OR NEW.nadplata_gr IS NOT OLD.nadplata_gr OR NEW.uzasadnienie IS NOT OLD.uzasadnienie OR NEW.utworzono IS NOT OLD.utworzono
@@ -496,10 +496,10 @@ BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Tego wpisu nie zmienia się. Do
 CREATE TRIGGER trg_wysylka_usun BEFORE DELETE ON wysylka
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;
 CREATE TRIGGER trg_wysylka_podmiana_wstaw BEFORE INSERT ON wysylka
-WHEN EXISTS (SELECT 1 FROM wysylka p WHERE (p.id = NEW.id OR (p.id_polecenia = NEW.id_polecenia) OR (p.deklaracja_id = NEW.deklaracja_id)))
+WHEN EXISTS (SELECT 1 FROM wysylka p WHERE (p.id = NEW.id OR (p.id_polecenia = NEW.id_polecenia) OR (p.deklaracja_id = NEW.deklaracja_id AND p.deklaracja_id IS NOT NULL AND p.zakonczono IS NULL AND NEW.deklaracja_id IS NOT NULL AND NEW.zakonczono IS NULL)))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_wysylka_podmiana_zmiana BEFORE UPDATE ON wysylka
-WHEN EXISTS (SELECT 1 FROM wysylka p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.id_polecenia = NEW.id_polecenia) OR (p.deklaracja_id = NEW.deklaracja_id)))
+WHEN EXISTS (SELECT 1 FROM wysylka p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.id_polecenia = NEW.id_polecenia) OR (p.deklaracja_id = NEW.deklaracja_id AND p.deklaracja_id IS NOT NULL AND p.zakonczono IS NULL AND NEW.deklaracja_id IS NOT NULL AND NEW.zakonczono IS NULL)))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_zlozenie_zmiana BEFORE UPDATE ON zlozenie
 WHEN NEW.id IS NOT OLD.id OR NEW.kanal IS NOT OLD.kanal OR NEW.rodzaj IS NOT OLD.rodzaj OR NEW.okres IS NOT OLD.okres OR NEW.identyfikator IS NOT OLD.identyfikator OR NEW.numer_dokumentu IS NOT OLD.numer_dokumentu OR NEW.kwota_gr IS NOT OLD.kwota_gr OR NEW.zlozono IS NOT OLD.zlozono OR NEW.status IS NOT OLD.status OR NEW.zrodlo IS NOT OLD.zrodlo OR NEW.deklaracja_id IS NOT OLD.deklaracja_id OR NEW.sciezka_potwierdzenia IS NOT OLD.sciezka_potwierdzenia OR NEW.sha256_pliku IS NOT OLD.sha256_pliku OR NEW.uwagi IS NOT OLD.uwagi OR NEW.cofa_id IS NOT OLD.cofa_id OR NEW.powod_cofniecia IS NOT OLD.powod_cofniecia OR NEW.utworzono IS NOT OLD.utworzono
@@ -641,10 +641,10 @@ CREATE TRIGGER trg_wplata_storno BEFORE INSERT ON wplata
 WHEN NEW.rodzaj_zapisu = 'storno' AND NOT EXISTS (SELECT 1 FROM wplata o WHERE o.id = NEW.koryguje_id AND o.rodzaj_zapisu <> 'storno' AND NEW.kwota_gr IS -o.kwota_gr)
 BEGIN SELECT RAISE(ABORT, 'baza.storno_niezgodne|Storno nie znosi zapisu do zera.'); END;
 CREATE TRIGGER trg_wplata_podmiana_wstaw BEFORE INSERT ON wplata
-WHEN EXISTS (SELECT 1 FROM wplata p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id)))
+WHEN EXISTS (SELECT 1 FROM wplata p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.rodzaj_zapisu = 'storno' AND NEW.rodzaj_zapisu = 'storno')))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_wplata_podmiana_zmiana BEFORE UPDATE ON wplata
-WHEN EXISTS (SELECT 1 FROM wplata p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id)))
+WHEN EXISTS (SELECT 1 FROM wplata p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.rodzaj_zapisu = 'storno' AND NEW.rodzaj_zapisu = 'storno')))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_zaplata_dopinane_podzielona BEFORE UPDATE OF podzielona ON zaplata
 WHEN OLD.podzielona IS NOT NULL AND NEW.podzielona IS NOT OLD.podzielona
@@ -658,8 +658,8 @@ CREATE TRIGGER trg_zaplata_storno BEFORE INSERT ON zaplata
 WHEN NEW.rodzaj_zapisu = 'storno' AND NOT EXISTS (SELECT 1 FROM zaplata o WHERE o.id = NEW.koryguje_id AND o.rodzaj_zapisu <> 'storno' AND NEW.kwota_gr IS -o.kwota_gr)
 BEGIN SELECT RAISE(ABORT, 'baza.storno_niezgodne|Storno nie znosi zapisu do zera.'); END;
 CREATE TRIGGER trg_zaplata_podmiana_wstaw BEFORE INSERT ON zaplata
-WHEN EXISTS (SELECT 1 FROM zaplata p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id)))
+WHEN EXISTS (SELECT 1 FROM zaplata p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.rodzaj_zapisu = 'storno' AND NEW.rodzaj_zapisu = 'storno')))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_zaplata_podmiana_zmiana BEFORE UPDATE ON zaplata
-WHEN EXISTS (SELECT 1 FROM zaplata p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id)))
+WHEN EXISTS (SELECT 1 FROM zaplata p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.rodzaj_zapisu = 'storno' AND NEW.rodzaj_zapisu = 'storno')))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;

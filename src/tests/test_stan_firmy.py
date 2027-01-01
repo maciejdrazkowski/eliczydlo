@@ -14,6 +14,7 @@ from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.core.backup import zrob_snapshot
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik, zablokuj
 from eliczydlo.stan_firmy import (
     StanFirmy,
     StanZnacznika,
@@ -227,3 +228,92 @@ def test_zapis_znacznika_zapisuje_wszystkie_pola(tmp_path: Path) -> None:
         "wal_zmieniono_ns": 2,
     }
     assert not sciezka_znacznika(stara).with_name(sciezka_znacznika(stara).name + ".tmp").exists()
+
+
+def _baza_sqlite(sciezka: Path) -> None:
+    # Prawdziwa baza, bo uzupełnienie znacznika otwiera starą bazę pod blokadą, a pusty plik jej nie wystarcza.
+    sqlite3.connect(sciezka).execute("CREATE TABLE t (x INTEGER)").connection.close()
+
+
+def _firma_w_nowych_ksiegach_bez_znacznika(tmp_path: Path) -> Path:
+    # Stan jak po przełączeniu przerwanym po zmianie nazwy: nowy plik jest, znacznika nie ma.
+    stara = tmp_path / "eliczydlo.db"
+    _baza_sqlite(stara)
+    _baza_sqlite(sciezka_nowej(stara))
+    return stara
+
+
+def test_przerwanie_przed_znacznikiem_uzupelnia_sie_przy_starcie(tmp_path: Path) -> None:
+    stara = _firma_w_nowych_ksiegach_bez_znacznika(tmp_path)
+
+    uzupelnij_znacznik(stara)
+
+    znacznik = json.loads(sciezka_znacznika(stara).read_text(encoding="utf-8"))
+    assert znacznik["stan"] == "przelaczono"
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    sciezka_nowej(stara).unlink()
+    assert stan_firmy(stara) is StanFirmy.ZAGUBIONA
+
+
+def test_zwykly_start_nie_przepisuje_znacznika_przelaczono(tmp_path: Path) -> None:
+    stara = _firma_w_nowych_ksiegach_bez_znacznika(tmp_path)
+    # Zapis w innym formacie niż ten, który program pisze, zdradziłby przepisanie pliku.
+    sciezka_znacznika(stara).write_text('{"stan": "przelaczono"}', encoding="utf-8")
+    przed = sciezka_znacznika(stara).read_bytes()
+
+    uzupelnij_znacznik(stara)
+    napraw_znacznik(stara)
+
+    assert sciezka_znacznika(stara).read_bytes() == przed
+
+
+def test_przerwanie_po_cofnieciu_ustawia_przelaczono_bo_nowy_plik_istnieje(tmp_path: Path) -> None:
+    # Po cofnięciu znacznik mówi `cofnieto`, a ponowne przełączenie przerwało się przed jego zapisem.
+    stara = _firma_w_nowych_ksiegach_bez_znacznika(tmp_path)
+    zapisz_znacznik(stara, Znacznik(StanZnacznika.COFNIETO, None, None, None, None, None, None))
+
+    uzupelnij_znacznik(stara)
+
+    assert json.loads(sciezka_znacznika(stara).read_text(encoding="utf-8"))["stan"] == "przelaczono"
+    sciezka_nowej(stara).unlink()
+    assert stan_firmy(stara) is StanFirmy.ZAGUBIONA
+
+
+def test_firma_bez_starej_bazy_dostaje_znacznik_i_po_zniknieciu_nowego_pliku_jest_zagubiona(tmp_path: Path) -> None:
+    # Firma założona w nowym programie nie ma starego pliku, więc bez znacznika zniknięcie nowego dawało BRAK.
+    stara = tmp_path / "eliczydlo.db"
+    _baza_sqlite(sciezka_nowej(stara))
+
+    uzupelnij_znacznik(stara)
+
+    assert sciezka_znacznika(stara).is_file()
+    sciezka_nowej(stara).unlink()
+    assert stan_firmy(stara) is StanFirmy.ZAGUBIONA
+
+
+def test_uzupelnienie_nie_rusza_cofniecia_w_toku(tmp_path: Path) -> None:
+    # Cofnięcie trzyma blokadę od zablokowania starej bazy do zmiany nazwy. Między zapisem `cofnieto` a zmianą nazwy
+    # naprawa przepisałaby znacznik na `przelaczono`, a po zmianie nazwy firma wyszłaby jako ZAGUBIONA.
+    stara = _firma_w_nowych_ksiegach_bez_znacznika(tmp_path)
+    zapisz_znacznik(stara, Znacznik(StanZnacznika.COFNIETO, None, None, None, None, None, None))
+    przed = sciezka_znacznika(stara).read_bytes()
+    trzymajacy = zablokuj(stara)
+    try:
+        uzupelnij_znacznik(stara)
+        assert sciezka_znacznika(stara).read_bytes() == przed
+        sciezka_nowej(stara).rename(tmp_path / "eliczydlo.ksiegi-cofnieta.sqlite")
+    finally:
+        trzymajacy.close()
+
+    assert stan_firmy(stara) is StanFirmy.STARA
+
+
+def test_uzupelnienie_nie_tworzy_znacznika_firmy_w_starym_programie(tmp_path: Path) -> None:
+    # Bez nowego pliku firma jest w starym programie. Znacznik `przelaczono` zamieniłby ją w ZAGUBIONA.
+    stara = tmp_path / "eliczydlo.db"
+    _baza_sqlite(stara)
+
+    uzupelnij_znacznik(stara)
+
+    assert not sciezka_znacznika(stara).exists()
+    assert stan_firmy(stara) is StanFirmy.STARA

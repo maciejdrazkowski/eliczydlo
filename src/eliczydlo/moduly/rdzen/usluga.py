@@ -60,7 +60,7 @@ from eliczydlo.silnik.porty import BladKopii, CelKopii
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
-from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, sciezka_nowej, sciezka_starej
+from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, napraw_znacznik, sciezka_nowej, sciezka_starej
 
 KODY_ODMOW: tuple[str, ...] = (
     "rdzen.karta_podatkowa",
@@ -88,6 +88,7 @@ KODY_ODMOW: tuple[str, ...] = (
 )
 
 NAZWA_CONFIGU = "config.toml"
+NAZWA_STAREJ_BAZY = "eliczydlo.db"
 # Program zapisuje w profilach tylko to, co użytkownik wpisał w formularzu, więc tak je opisuje.
 ZRODLO_PROFILU = "Wpisane przy zakładaniu firmy."
 _CO_DALEJ_KOPII = "Sprawdź wolne miejsce i uprawnienia katalogu kopii, potem spróbuj ponownie."
@@ -102,7 +103,7 @@ _NAJNOWSZYCH_DNI = 10
 # Config zostaje ze starą nazwą bazy: stan firmy rozstrzyga nowy plik leżący obok, więc nazwa z configu nie wskazuje nowej bazy wprost.
 _TEKST_CONFIGU = (
     "[sciezki]\n"
-    f'baza_danych = "eliczydlo.db"\n'
+    f'baza_danych = "{NAZWA_STAREJ_BAZY}"\n'
     "\n"
     "[backup]\n"
     f'zrzuty_katalog_lokalny = "{KATALOG_KOPII}"\n'
@@ -169,13 +170,16 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
     try:
         katalog.mkdir(parents=True, exist_ok=True)
         _utworz_baze(katalog / NAZWA_NOWEJ_BAZY, p, nip, ksiega, opodatkowanie, k.zegar.teraz(), profil)
+        # Firma z nowego programu jest w nowych księgach od razu. Bez znacznika zniknięcie nowego pliku
+        # wyglądałoby jak brak firmy, a nie jak firma zagubiona.
+        napraw_znacznik(katalog / NAZWA_STAREJ_BAZY)
         zapisz_config_firmy(katalog / NAZWA_CONFIGU)
     except BaseException:
         # Firma nie jest założona, więc nie zostawiamy po sobie połowy katalogu.
         if utworzono_katalog:
             shutil.rmtree(katalog, ignore_errors=True)
         else:
-            for nazwa in (NAZWA_NOWEJ_BAZY, NAZWA_CONFIGU):
+            for nazwa in (NAZWA_NOWEJ_BAZY, NAZWA_CONFIGU, NAZWA_ZNACZNIKA, NAZWA_ZNACZNIKA + ".tmp"):
                 (katalog / nazwa).unlink(missing_ok=True)
         raise
     return ZalozonaFirma(nip=nip, config=str(katalog / NAZWA_CONFIGU))

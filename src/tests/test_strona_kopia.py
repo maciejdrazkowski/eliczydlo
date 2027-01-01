@@ -7,6 +7,7 @@ prawdziwe typy `OdpowiedzZdalna` i `Plik`. Dane są fikcyjne.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 from collections.abc import Callable
@@ -22,7 +23,7 @@ from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.strona import kopia
-from eliczydlo.strona.kopia import UstawieniaKopii, ostatnia_kopia, pobierz_kopie
+from eliczydlo.strona.kopia import UstawieniaKopii, ostatnia_kopia, ostatnia_kopia_firmy, pobierz_kopie
 
 NIP = "1234563218"
 SSH = "/usr/bin/ssh"
@@ -174,7 +175,7 @@ def test_pobrana_kopia_jest_zapisana_i_oddawana_przez_ostatnia_kopia(
     u = _ustawienia(tmp_path)
 
     stan = pobierz_kopie(u)
-    ostatnia = ostatnia_kopia(u.katalog)
+    ostatnia = ostatnia_kopia(u.katalog, NIP)
 
     assert stan.plik.read_bytes() == bajty
     assert stan.sha256 == hashlib.sha256(bajty).hexdigest()
@@ -193,7 +194,7 @@ def test_nip_firmy_bierze_sie_z_configu(tmp_path: Path, monkeypatch: pytest.Monk
         pobierz_kopie(u)
 
     assert blad.value.kod == "strona.kopia_nieudana"
-    assert ostatnia_kopia(u.katalog) is None
+    assert ostatnia_kopia(u.katalog, NIP) is None
 
 
 def test_config_bez_nip_daje_odmowe_bez_wywolania_serwera(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -253,7 +254,7 @@ def test_suma_pliku_kopii_nie_zmienia_sie_przy_odczycie(tmp_path: Path, monkeypa
     bajty, plik = _pobierz_dobra(tmp_path, monkeypatch)
     przed = hashlib.sha256(bajty).hexdigest()
 
-    ostatnia = ostatnia_kopia(plik.parent)
+    ostatnia = ostatnia_kopia(plik.parent, NIP)
     assert ostatnia is not None
     with closing(otworz(ostatnia.plik, tylko_odczyt=True)) as conn:
         conn.execute("SELECT kwota_gr FROM zapis").fetchall()
@@ -293,8 +294,42 @@ def test_obciety_plik_z_transportu_nie_zastepuje_poprzedniej(tmp_path: Path, mon
     assert plik.read_bytes() == bajty
 
 
+def test_kopia_firmy_b_nie_kasuje_kopii_firmy_a(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bajty, plik = _pobierz_dobra(tmp_path, monkeypatch)
+    u_a = _ustawienia(tmp_path)
+    config_b = tmp_path / "firma-b" / "config.toml"
+    config_b.parent.mkdir()
+    config_b.write_text('[firma]\nnip = "1122004005"\n', encoding="utf-8")
+    u_b = UstawieniaKopii(ssh=SSH, host=HOST, polecenie=POLECENIE, katalog=u_a.katalog, config=config_b)
+    _podmien_transport(monkeypatch, _serwer_pada)
+
+    with pytest.raises(Odmowa) as blad:
+        pobierz_kopie(u_b)
+
+    assert blad.value.kod == "strona.kopia_nieudana"
+    assert plik.read_bytes() == bajty
+    assert ostatnia_kopia(u_a.katalog, NIP) is not None
+    assert ostatnia_kopia_firmy(u_b) is None
+
+
+def test_kopia_bez_nip_w_metadanych_nie_jest_oddawana(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _bajty, plik = _pobierz_dobra(tmp_path, monkeypatch)
+    metadane = plik.parent / "kopia.json"
+    dane = json.loads(metadane.read_text(encoding="utf-8"))
+    del dane["nip"]
+    metadane.write_text(json.dumps(dane), encoding="utf-8")
+
+    assert ostatnia_kopia(plik.parent, NIP) is None
+
+
+def test_kopia_cudzego_nip_nie_jest_oddawana(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _bajty, plik = _pobierz_dobra(tmp_path, monkeypatch)
+
+    assert ostatnia_kopia(plik.parent, "1122004005") is None
+
+
 def test_brak_kopii_daje_brak_a_nie_pusta_kopie(tmp_path: Path) -> None:
-    assert ostatnia_kopia(tmp_path / "kopie") is None
+    assert ostatnia_kopia(tmp_path / "kopie", NIP) is None
 
 
 def test_brak_kopii_i_brak_serwera_daje_odmowe_z_komunikatem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,7 +342,7 @@ def test_brak_kopii_i_brak_serwera_daje_odmowe_z_komunikatem(tmp_path: Path, mon
     assert blad.value.kod == "strona.kopia_nieudana"
     assert blad.value.komunikat
     assert blad.value.co_dalej
-    assert ostatnia_kopia(u.katalog) is None
+    assert ostatnia_kopia(u.katalog, NIP) is None
 
 
 def test_kopia_starego_ukladu_daje_odmowe_i_nie_zastepuje_dobrej(
@@ -361,4 +396,4 @@ def test_kopia_zmieniona_na_dysku_nie_jest_oddawana(tmp_path: Path, monkeypatch:
     _bajty, plik = _pobierz_dobra(tmp_path, monkeypatch)
     plik.write_bytes(b"ktos podmienil plik")
 
-    assert ostatnia_kopia(plik.parent) is None
+    assert ostatnia_kopia(plik.parent, NIP) is None

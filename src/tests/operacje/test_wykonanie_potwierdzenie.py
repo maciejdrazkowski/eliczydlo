@@ -130,6 +130,8 @@ class _Atrapa:
         self.waluty: dict[int, str] = {}
         self.odmowa_podsumowania: Odmowa | None = None
         self.zniknij: bool = False
+        # Numery dokumentów, przy których proces ginie po zamiarze, zanim usługa odpowie
+        self.zniknij_dla: frozenset[int] = frozenset()
         # Odpowiedź usługi trzymana pod id_polecenia, tak jak wiersz zapisu w tabeli usługi
         self.odpowiedz_serwisu: dict[str, str] = {}
         # Kwota w źródle zmienia się po podanej liczbie podglądów: (ile podglądów zostaje, nowa kwota)
@@ -169,7 +171,7 @@ def _wyslij_dokument(k: Kontekst, numer: int, poufna: Decimal | None) -> Wynik:
     odpowiedz = ATRAPA.odpowiedzi.get(numer, "przyjeta")
     wynik = Wynik(tekst=odpowiedz)
     ATRAPA.odpowiedz_serwisu[k.id_polecenia] = odpowiedz
-    if ATRAPA.zniknij:
+    if ATRAPA.zniknij or numer in ATRAPA.zniknij_dla:
         # Usługa zapisuje wpis dziennika w swojej transakcji, a proces ginie zaraz po niej
         with transakcja(k.conn):
             zapisz(k, "faktura.wyslij", "faktura", numer, None, wynik)
@@ -587,6 +589,62 @@ def test_trzy_dokumenty_grupy_trafiaja_do_bramki_po_kolei(sr: Srodowisko, config
     assert ATRAPA.stany_przed == [0, 1, 2]
 
 
+def _grupa_przerwana(sr: Srodowisko, config: Path, przerwany: int) -> ZlecenieGrupy[Faktura, Wynik, object, Podglad]:
+    # Grupa trzech dokumentów, w której proces ginie po zamiarze dokumentu `przerwany`, zanim usługa odpowie
+    op = _operacja_grupy()
+    dokumenty = (Faktura(numer=1), Faktura(numer=2), Faktura(numer=3))
+    for n in (1, 2, 3):
+        ATRAPA.zrodlo[n] = Decimal("100.00")
+    grupa = przygotuj_wiele(sr, config, WYKONAWCA, op, dokumenty)
+    zlecenie = ZlecenieGrupy(
+        config=config,
+        wykonawca=WYKONAWCA,
+        op=op,
+        dane=dokumenty,
+        id_polecenia=ID,
+        id_grupy=ID,
+        skrot=grupa.skrot,
+        przepisane=grupa.przepisz,
+    )
+    ATRAPA.zniknij_dla = frozenset({przerwany})
+    with pytest.raises(_Zniknal):
+        wykonaj_wiele(sr, zlecenie)
+    ATRAPA.zniknij_dla = frozenset()
+    assert ATRAPA.wyslane == list(range(1, przerwany + 1))
+    return zlecenie
+
+
+@pytest.mark.parametrize("przerwany", [1, 2])
+def test_przerwana_grupa_ponowiona_z_tym_samym_id_nie_wysyla_pierwszego_drugi_raz(
+    sr: Srodowisko, config: Path, przerwany: int
+) -> None:
+    zlecenie = _grupa_przerwana(sr, config, przerwany)
+    ids_przed = {wiersz[0] for wiersz in _zapytaj(config, "SELECT id_polecenia FROM wykonanie_operacji")}
+    assert len(ids_przed) == 3
+
+    wyniki = wykonaj_wiele(sr, zlecenie)
+
+    # Ponowienie oddaje te same id wierszy, a pierwszy dokument nie idzie do bramki drugi raz
+    assert [w.stan for w in wyniki] == [StanWykonania.WYKONANE] * 3
+    assert {w.id_polecenia for w in wyniki} == ids_przed
+    assert wyniki[0].powtorka is True
+    assert _liczba_wierszy(config) == 3
+    assert ATRAPA.wyslane == [1, 2, 3]
+
+
+@pytest.mark.parametrize("przerwany", [1, 2])
+def test_przerwana_grupa_ze_zmienionymi_danymi_odmawia(sr: Srodowisko, config: Path, przerwany: int) -> None:
+    zlecenie = _grupa_przerwana(sr, config, przerwany)
+    # Kwota trzeciego dokumentu zmieni się po podglądzie, więc jego ponowienie ma odmówić przed wysyłką
+    ATRAPA.zrodlo[3] = Decimal("999.00")
+
+    wyniki = wykonaj_wiele(sr, zlecenie)
+
+    assert wyniki[2].stan is StanWykonania.ODMOWA
+    assert wyniki[2].odmowa is not None and wyniki[2].odmowa.kod == "potwierdzenie.nieaktualne"
+    assert ATRAPA.wyslane == [1, 2]
+
+
 def test_siec_z_polem_poufnym_nie_zostawia_wartosci_w_bazie(sr: Srodowisko, config: Path) -> None:
     op = _operacja_poufna()
     ATRAPA.zrodlo[1] = Decimal("123456.78")
@@ -901,6 +959,59 @@ def test_proces_zniknal_po_zamiarze_daje_niepewne_bez_wysylki(sr: Srodowisko, co
     assert wynik.stan is StanWykonania.NIEPEWNE
     assert _liczba_wpisow(config) == 1
     assert ATRAPA.wyslane == []
+
+
+def _ponowienie_nowym_id(
+    op: Operacja[Faktura, Wynik, object, Podglad], config: Path, skrot: str
+) -> Zlecenie[Faktura, Wynik, object, Podglad]:
+    return Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=Faktura(numer=1), id_polecenia=ID_PONOWIENIA, skrot=skrot)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Proces potomny z fork działa tylko na Linuksie.")
+def test_zabicie_po_zamiarze_i_nowe_id_daje_wynik_nieznany(sr: Srodowisko, config: Path, tmp_path: Path) -> None:
+    ATRAPA.dojscie = tmp_path / "dojscie"
+    op = _operacja_scenariusza(_czekaj_z_zamiarem)
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    _zabij_w_trakcie(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+
+    # Zamiar jest w dzienniku, a odpowiedzi usługi nie ma, więc nowe id nie wysyła drugi raz
+    ponowienie = wykonaj(sr, _ponowienie_nowym_id(_operacja_pojedyncza(), config, p.skrot))
+    assert ponowienie.odmowa is not None and ponowienie.odmowa.kod == "operacje.wynik_nieznany"
+    assert ATRAPA.wyslane == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Proces potomny z fork działa tylko na Linuksie.")
+def test_zabicie_po_zamiarze_z_potwierdzonym_odczytem_i_nowe_id_daje_juz_wyslane(
+    sr: Srodowisko, config: Path, tmp_path: Path
+) -> None:
+    ATRAPA.dojscie = tmp_path / "dojscie"
+    op = _operacja_scenariusza(_czekaj_z_zamiarem)
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    _zabij_w_trakcie(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+
+    # Odczyt potwierdza przyjęcie, więc nowe id nie wysyła drugi raz i dostaje kod już wysłane, nie wynik nieznany
+    ATRAPA.odpowiedz_serwisu[ID] = "przyjeta"
+    ponowienie = wykonaj(sr, _ponowienie_nowym_id(_operacja_pojedyncza(), config, p.skrot))
+    assert ponowienie.stan is StanWykonania.ODMOWA
+    assert ponowienie.odmowa is not None and ponowienie.odmowa.kod == "operacje.juz_wyslane"
+    assert ATRAPA.wyslane == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Proces potomny z fork działa tylko na Linuksie.")
+def test_wiersz_bez_wpisow_nie_blokuje_nowego_id(sr: Srodowisko, config: Path, tmp_path: Path) -> None:
+    ATRAPA.dojscie = tmp_path / "dojscie"
+    op = _operacja_scenariusza(_czekaj_bez_zamiaru)
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    _zabij_w_trakcie(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+
+    # Bez wpisu w dzienniku zniknięcie przed zamiarem nic nie wysłało, więc nowe id wysyła
+    assert _liczba_wpisow(config) == 0
+    ponowienie = wykonaj(sr, _ponowienie_nowym_id(_operacja_pojedyncza(), config, p.skrot))
+    assert ponowienie.stan is StanWykonania.WYKONANE
+    assert ATRAPA.wyslane == [1]
 
 
 def test_podglad_pliku_dostaje_bajty_pliku(sr: Srodowisko, config: Path) -> None:

@@ -58,7 +58,7 @@ def pobierz_kopie(u: UstawieniaKopii) -> StanKopii:
 
     Każdy błąd przed podmianą zostawia poprzednią kopię nietkniętą.
     """
-    nip = _nip_z_configu(u.config)
+    nip = nip_z_configu(u.config)
     u.katalog.mkdir(parents=True, exist_ok=True)
     zadanie = ZadanieZdalne(
         operacja=OPERACJA_KOPII,
@@ -96,12 +96,15 @@ def pobierz_kopie(u: UstawieniaKopii) -> StanKopii:
         rozmiar=len(bajty),
     )
     # Plik i metadane zmieniają się osobno. Niezgodna para to brak kopii, nie zgadywanie.
-    _zapisz_metadane(u.katalog, stan)
+    _zapisz_metadane(u.katalog, stan, nip)
     return stan
 
 
-def ostatnia_kopia(katalog: Path) -> StanKopii | None:
-    """Ostatnia zapisana kopia z katalogu albo `None`, gdy nie ma czytelnej pary plików."""
+def ostatnia_kopia(katalog: Path, nip: str) -> StanKopii | None:
+    """Ostatnia zapisana kopia firmy o tym NIP-ie albo `None`.
+
+    Brak czytelnej pary plików, brak NIP-u w `kopia.json` i inny NIP to brak kopii.
+    """
     plik = katalog / NAZWA_KOPII
     metadane = katalog / NAZWA_METADANYCH
     if not plik.is_file() or not metadane.is_file():
@@ -110,7 +113,8 @@ def ostatnia_kopia(katalog: Path) -> StanKopii | None:
         dane: object = json.loads(metadane.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(dane, dict):
+    # Kopia innej firmy, a także kopia zapisana bez NIP-u, nie jest kopią tej firmy.
+    if not isinstance(dane, dict) or dane.get("nip") != nip:
         return None
     try:
         pobrano = datetime.fromisoformat(str(dane["pobrano"]))
@@ -121,6 +125,15 @@ def ostatnia_kopia(katalog: Path) -> StanKopii | None:
     if _rozmiar_i_skrot(plik) != (rozmiar, sha256):
         return None
     return StanKopii(plik=plik, pobrano=pobrano, sha256=sha256, rozmiar=rozmiar)
+
+
+def ostatnia_kopia_firmy(u: UstawieniaKopii) -> StanKopii | None:
+    """Ostatnia kopia firmy z configu z ustawień okna. Config bez NIP-u nie ma kopii."""
+    try:
+        nip = nip_z_configu(u.config)
+    except Odmowa:
+        return None
+    return ostatnia_kopia(u.katalog, nip)
 
 
 def katalog_kopii(plik_okna: Path) -> Path:
@@ -153,16 +166,20 @@ def brak_kopii() -> Odmowa:
     )
 
 
-def plik_ostatniej_kopii(plik_okna: Path) -> Path:
-    """Plik ostatniej kopii z tego komputera. W trybie KOPIA to jedyna baza, jaką strona czyta."""
-    ostatnia = ostatnia_kopia(katalog_kopii(plik_okna))
+def plik_ostatniej_kopii(plik_okna: Path, config: Path) -> Path:
+    """Plik ostatniej kopii firmy z tego komputera. W trybie KOPIA to jedyna baza, jaką strona czyta.
+
+    Kopia innej firmy albo bez NIP-u to brak kopii, a nie baza z configu.
+    """
+    katalog = katalog_kopii(plik_okna)
+    ostatnia = ostatnia_kopia(katalog, nip_z_configu(config))
     if ostatnia is None:
         raise brak_kopii()
     return ostatnia.plik
 
 
 
-def _nip_z_configu(config: Path) -> str:
+def nip_z_configu(config: Path) -> str:
     """NIP z `[firma]` configu firmy. Bez NIP-u kopia nie ma właściciela, więc to odmowa."""
     try:
         with config.open("rb") as plik:
@@ -220,11 +237,12 @@ def _nieudana(powod: str) -> Odmowa:
     )
 
 
-def _zapisz_metadane(katalog: Path, stan: StanKopii) -> None:
+def _zapisz_metadane(katalog: Path, stan: StanKopii, nip: str) -> None:
     dane = {
         "pobrano": stan.pobrano.isoformat(timespec="seconds"),
         "sha256": stan.sha256,
         "rozmiar": stan.rozmiar,
+        "nip": nip,
     }
     robocza = katalog / (NAZWA_METADANYCH + PRZYROSTEK_ROBOCZEGO)
     _zapisz_plik(robocza, json.dumps(dane).encode("utf-8"))

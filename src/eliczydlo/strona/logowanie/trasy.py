@@ -360,13 +360,16 @@ def _po_wyniku(
             odpowiedz = _strona(request, "logowanie.html", EkranLogowania(komunikat=komunikat, login=konto.login), 423)
         _usun_ciastko_sesji(odpowiedz)
         return odpowiedz
-    if wynik.powod == "brak_skladnika":
+    if wynik.powod == "wstrzymane":
+        # Limit prób pobrały równoległe żądania, które jeszcze trwają: ta próba nie została sprawdzona.
+        komunikat = _blad("Poprzednie próby jeszcze trwają.", "Poczekaj chwilę i wpisz kod jeszcze raz.")
+        status = 429
+    elif wynik.powod == "brak_skladnika":
         komunikat = _blad("Konto nie ma aplikacji ani klucza do potwierdzenia.", "Zarejestruj drugi składnik linkiem.")
         status = 403
     else:
-        pozostalo = max(0, polityka.BLEDY_DRUGIEGO_DO_BLOKADY - (konto.bledy_drugiego + 1))
         komunikat = _blad(
-            f"Zły drugi składnik. Do blokady konta zostało prób: {pozostalo}.",
+            f"Zły drugi składnik. Do blokady konta zostało prób: {wynik.pozostalo}.",
             "Wpisz kod jeszcze raz.",
         )
         status = 401
@@ -498,7 +501,9 @@ def uzyj_linku(request: Request, token: str, login: str = Form(""), haslo: str =
         return _bez_adresu(request, "link.html", e)
     teraz = ust.zegar.teraz()
     with otwarta_baza(ust) as conn:
-        wynik = logowanie.sprawdz_haslo(conn, login=login, haslo_podane=haslo, klient=k, teraz=teraz)
+        wynik = logowanie.sprawdz_haslo(
+            conn, login=login, haslo_podane=haslo, klient=k, teraz=teraz, etap="rejestracja"
+        )
         konto_id = wynik.konto_id
         if konto_id is None:
             return _blad_hasla(request, "link.html", e, wynik.powod)

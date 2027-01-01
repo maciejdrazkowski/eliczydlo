@@ -479,7 +479,7 @@ podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 2" }]
 [[termin]]
 klucz = "place.wynagrodzenie_termin_wyplaty_dnia"
 nazwa = "Termin wypłaty wynagrodzenia"
-gdzie_szukac = "art. 85 § 2 Kodeksu pracy (do 10. dnia następnego miesiąca)"
+gdzie_szukac = "art. 85 § 2 i § 3 Kodeksu pracy (do 10. dnia następnego miesiąca; gdy ten dzień jest dniem wolnym od pracy, wynagrodzenie wypłaca się w dniu poprzedzającym)"
 
 # Stary rejestr: od 1999-01-01 do bez końca.
 [[termin.wersja]]
@@ -487,8 +487,8 @@ od = 2026-08-27
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1245"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 10 }
-przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1974/141", jednostka = "art. 85 § 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+przesuniecie = "POPRZEDNI_ROBOCZY"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 85 § 2" }, { eli = "DU/1974/141", jednostka = "art. 85 § 3" }]
 
 [[fakt]]
 klucz = "place.pfron_stawka_wplaty"

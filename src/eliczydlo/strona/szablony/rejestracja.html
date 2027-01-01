@@ -2,6 +2,7 @@
 {% extends "baza.html" %}
 {% from "skladniki.html" import naglowek, czynnosci, akapit, karta, pole_tekstu, formularz_prosty, kod_qr, klucz_reczny, przycisk_passkey, kody_zapasowe with context %}
 {% block tytul %}Rejestracja drugiego składnika{% endblock %}
+{% block sesja %}{% endblock %}
 {% block tresc %}
 {{ naglowek("Drugi składnik", "Dodaj aplikację uwierzytelniającą albo klucz dostępu, potem zakończ rejestrację.") }}
 {% call karta("naglowek-totp", "Aplikacja uwierzytelniająca") %}

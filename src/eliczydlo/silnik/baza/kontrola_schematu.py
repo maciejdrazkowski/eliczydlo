@@ -62,7 +62,7 @@ def sprawdz(conn: sqlite3.Connection, tabele: Mapping[str, OpisTabeli] = TABELE)
             uwagi.append(f"tabela {tabela} nie ma kolumny utworzono")
         if opis is not None:
             klucze_bazy = sorted(_klucze(conn, tabela))
-            klucze_opisu = sorted(opis.klucze)
+            klucze_opisu = sorted((k.kolumny, _tekst_gdy(k.gdy)) for k in opis.klucze)
             if klucze_bazy != klucze_opisu:
                 uwagi.append(
                     f"tabela {tabela}: klucze w bazie {klucze_bazy} "
@@ -157,10 +157,11 @@ def _wyzwalacze_tabeli(
     return uwagi
 
 
-def _klucze(conn: sqlite3.Connection, tabela: str) -> list[tuple[str, ...]]:
+def _klucze(conn: sqlite3.Connection, tabela: str) -> list[tuple[tuple[str, ...], str]]:
     # Każdy UNIQUE, także częściowy, bo opis ma wymieniać wszystkie. Warunek WHERE
-    # częściowego indeksu nie wchodzi do porównania.
-    wynik: list[tuple[str, ...]] = []
+    # częściowego indeksu idzie do porównania razem z kolumnami, bo bez niego
+    # wyzwalacze podmiany działałyby na innym zbiorze wierszy niż indeks.
+    wynik: list[tuple[tuple[str, ...], str]] = []
     indeksy = conn.execute(f"PRAGMA index_list({_cytuj(tabela)})").fetchall()
     for indeks in indeksy:
         if not int(indeks[2]):
@@ -174,13 +175,24 @@ def _klucze(conn: sqlite3.Connection, tabela: str) -> list[tuple[str, ...]]:
         wyrazenia = (
             _elementy_indeksu(conn, nazwa) if any(kol is None for _, kol in czesci) else []
         )
-        wynik.append(
-            tuple(
-                wyrazenia[pozycja] if kol is None else str(kol)
-                for pozycja, kol in czesci
-            )
+        kolumny = tuple(
+            wyrazenia[pozycja] if kol is None else str(kol) for pozycja, kol in czesci
         )
+        wynik.append((kolumny, _warunek_indeksu(conn, nazwa)))
     return wynik
+
+
+def _warunek_indeksu(conn: sqlite3.Connection, nazwa: str) -> str:
+    # Częściowy indeks ma WHERE w swojej definicji, zwykły nie ma. Pusty tekst znaczy zwykły.
+    wiersz = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", (nazwa,)
+    ).fetchone()
+    czesci = re.split(r"\sWHERE\s", str(wiersz[0] or ""), maxsplit=1, flags=re.IGNORECASE)
+    return _norm(czesci[1]) if len(czesci) == 2 else ""
+
+
+def _tekst_gdy(gdy: tuple[tuple[str, str], ...]) -> str:
+    return " AND ".join(f"{kolumna} {relacja}" for kolumna, relacja in gdy)
 
 
 def _elementy_indeksu(conn: sqlite3.Connection, nazwa: str) -> list[str]:

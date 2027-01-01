@@ -13,16 +13,34 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
-from eliczydlo.moduly.pcc.dane import FormaUmowy, Rodzaj, RodzajZmiany
+from eliczydlo.moduly.pcc.dane import (
+    CzasUzywania,
+    DanePcc,
+    DeklaracjaRodziny,
+    FormaUmowy,
+    Pozyczkodawca,
+    Rodzaj,
+    RodzajZmiany,
+)
+from eliczydlo.moduly.pcc.reguly import wybor_dla
 from eliczydlo.moduly.pcc.usluga import pola_przyjmowane, pola_pytane
-from eliczydlo.silnik.firma import Forma
+from eliczydlo.przepisy.zbior import wczytaj
+from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.licz import policz
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.strona import menu
-from eliczydlo.strona.ekrany import EKRANY
-from eliczydlo.strona.ekrany.pcc_czynnosc import przytnij
+from eliczydlo.strona.ekrany import EKRANY, StanEkranu
+from eliczydlo.strona.ekrany.pcc_czynnosc import _forma_na_dzien, przytnij
+from eliczydlo.strona.operacje import formularz_operacji
 from eliczydlo.strona.widok import Czynnosc, Formularz, Pole, RodzajPola, Sekcja
 from tests.operacje import modul_probny
 
@@ -173,22 +191,120 @@ def _formularz_pcc(nazwy: tuple[str, ...]) -> Formularz:
 def test_formularz_ekranu_pokazuje_dokladnie_pola_pytane_i_zapis_je_przyjmuje() -> None:
     nazwy = tuple(pole.nazwa for pole in REJESTR.operacja("pcc.czynnosc_zapisz").pola)
     formularz = _formularz_pcc(nazwy)
-    for rodzaj in Rodzaj:
-        for forma in (None, *FormaUmowy):
-            for zmiana in (None, *RodzajZmiany):
-                pytane = pola_pytane(Forma.SPOLKA_ZOO, rodzaj, forma, zmiana)
-                przyjmowane = pola_przyjmowane(Forma.SPOLKA_ZOO, rodzaj, forma, zmiana)
-                pokazane = {pole.klucz for czesc in przytnij(formularz, pytane).czesci for pole in czesc.pola}
-                # Formularz pokazuje dokładnie pytane pola, a każde z nich zapis przyjmuje
-                assert pokazane == set(nazwy) & pytane, (rodzaj.name, forma, zmiana)
-                assert pytane <= przyjmowane, (rodzaj.name, forma, zmiana)
+    for forma_firmy in FORMY_FIRM:
+        for rodzaj in Rodzaj:
+            for forma in (None, *FormaUmowy):
+                for zmiana in (None, *RodzajZmiany):
+                    pytane = pola_pytane(forma_firmy, rodzaj, forma, zmiana)
+                    przyjmowane = pola_przyjmowane(forma_firmy, rodzaj, forma, zmiana)
+                    pokazane = {pole.klucz for czesc in przytnij(formularz, pytane).czesci for pole in czesc.pola}
+                    # Formularz pokazuje dokładnie pytane pola, a każde z nich zapis przyjmuje
+                    assert pokazane == set(nazwy) & pytane, (forma_firmy.name, rodzaj.name, forma, zmiana)
+                    assert pytane <= przyjmowane, (forma_firmy.name, rodzaj.name, forma, zmiana)
 
 
 def test_zmiana_rodzaju_zmiany_umowy_pokazuje_forme_i_rodzaj_zmiany() -> None:
     # Odświeżenie po samym rodzaju zmiany umowy spółki: zestaw pól liczy się z nowego rodzaju,
     # więc pola wyboru formy i rodzaju zmiany muszą być w odpowiedzi, choć żadnej ich wartości nie ma w zapytaniu
-    pytane = pola_pytane(Forma.SPOLKA_ZOO, Rodzaj.ZMIANA_UMOWY_SPOLKI, None, None)
-    assert {"forma_umowy", "rodzaj_zmiany"} <= pytane
     formularz = _formularz_pcc(tuple(pole.nazwa for pole in REJESTR.operacja("pcc.czynnosc_zapisz").pola))
-    pokazane = {pole.klucz for czesc in przytnij(formularz, pytane).czesci for pole in czesc.pola}
-    assert {"forma_umowy", "rodzaj_zmiany"} <= pokazane
+    for forma_firmy in FORMY_FIRM:
+        pytane = pola_pytane(forma_firmy, Rodzaj.ZMIANA_UMOWY_SPOLKI, None, None)
+        assert {"forma_umowy", "rodzaj_zmiany"} <= pytane, forma_firmy.name
+        pokazane = {pole.klucz for czesc in przytnij(formularz, pytane).czesci for pole in czesc.pola}
+        assert {"forma_umowy", "rodzaj_zmiany"} <= pokazane, forma_firmy.name
+
+
+# Wszystkie typy firm, dla których formularz czynności PCC pokazuje inne pola
+FORMY_FIRM = (Forma.JDG, Forma.SPOLKA_CYWILNA, Forma.SPOLKA_ZOO)
+CECHY_FIRM = (
+    Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.SKALA, vat=StatusVat.CZYNNY),
+    Cechy(
+        forma=Forma.SPOLKA_CYWILNA,
+        ksiega=Ksiega.KPIR,
+        opodatkowanie=Opodatkowanie.U_WSPOLNIKOW,
+        vat=StatusVat.CZYNNY,
+    ),
+    Cechy(
+        forma=Forma.SPOLKA_ZOO,
+        ksiega=Ksiega.KSIEGI_RACHUNKOWE,
+        opodatkowanie=Opodatkowanie.CIT,
+        vat=StatusVat.CZYNNY,
+    ),
+)
+DZIEN_CZYNNOSCI = date(2027, 3, 3)
+PRZEPISY = wczytaj()
+# Wartości wpisane w pola formularza poza wyborami (rodzaj, forma, zmiana, czas), które podaje sam test.
+# Brak wartości przy polu widocznym byłby odmową o braku pola, więc każde widoczne pole dostaje wartość.
+WPISANE_W_FORMULARZU: dict[str, object] = {
+    "wartosc": Decimal("50000.00"),
+    "pozyczkodawca": Pozyczkodawca.INNY,
+    "oprocentowana": False,
+    "oplaty": Decimal("0.00"),
+    "czesc_zwolniona": Decimal("0"),
+    "dzien_umowy": date(2026, 10, 1),
+    "wczesniej_od_tej_osoby": Decimal("0"),
+    "akt_notarialny": False,
+    "osoba_z_art_4a": False,
+    "pieniadze_na_rachunek": False,
+    "deklaracja": DeklaracjaRodziny.ZLOZONA_W_TERMINIE,
+    "podatek_zaplacony": False,
+    "przewidziane_w_umowie": True,
+}
+
+
+def test_odmowa_o_braku_pola_wskazuje_pole_widoczne_na_ekranie_w_kazdej_kombinacji() -> None:
+    # Kombinacje: typ firmy, rodzaj czynności, forma umowy, rodzaj zmiany i czas używania. Pole spoza zestawu formularza
+    # zostaje puste, jak przy zwykłym wpisywaniu, więc reguła nie może o nie prosić z powodu braku.
+    for cechy in CECHY_FIRM:
+        for rodzaj in Rodzaj:
+            for forma in (None, *FormaUmowy):
+                for zmiana in (None, *RodzajZmiany):
+                    for czas in (None, *CzasUzywania):
+                        widoczne = pola_pytane(cechy.forma, rodzaj, forma, zmiana)
+                        pola: dict[str, object] = {
+                            klucz: wartosc for klucz, wartosc in WPISANE_W_FORMULARZU.items() if klucz in widoczne
+                        }
+                        wybrane: dict[str, object] = {"forma_umowy": forma, "rodzaj_zmiany": zmiana, "czas_uzywania": czas}
+                        pola.update({klucz: wartosc for klucz, wartosc in wybrane.items() if klucz in widoczne})
+                        try:
+                            policz(
+                                wybor_dla(rodzaj),
+                                DanePcc(rodzaj, **pola),  # type: ignore[arg-type]
+                                cechy=cechy,
+                                na_dzien=DZIEN_CZYNNOSCI,
+                                przepisy=PRZEPISY,
+                            )
+                        except Odmowa as odmowa:
+                            assert odmowa.pole is None or odmowa.pole in widoczne, (
+                                f"{cechy.forma.name} {rodzaj.name} forma={forma} zmiana={zmiana} czas={czas}: "
+                                f"odmowa {odmowa.kod} wskazuje pole {odmowa.pole}, którego formularz nie pokazuje"
+                            )
+
+
+def test_forma_do_pol_czynnosci_idzie_z_dnia_wpisanego_w_formularzu() -> None:
+    # Zapis bierze formę firmy z dnia czynności, więc formularz pokazuje pola tej samej formy. Bez poprawnej daty jest dziś.
+    def na_dzien(dzien: date) -> SimpleNamespace:
+        return SimpleNamespace(forma=Forma.JDG if dzien < date(2027, 1, 1) else Forma.SPOLKA_ZOO)
+
+    k = cast(
+        Kontekst,
+        SimpleNamespace(firma=SimpleNamespace(na_dzien=na_dzien), zegar=SimpleNamespace(dzis=lambda: date(2027, 3, 3))),
+    )
+    assert _forma_na_dzien(k, {"dzien": "10.12.2026"}) is Forma.JDG
+    assert _forma_na_dzien(k, {"dzien": "2026-12-10"}) is Forma.JDG
+    assert _forma_na_dzien(k, {"dzien": "05.01.2027"}) is Forma.SPOLKA_ZOO
+    assert _forma_na_dzien(k, {}) is Forma.SPOLKA_ZOO
+    assert _forma_na_dzien(k, {"dzien": "31.02.2027"}) is Forma.SPOLKA_ZOO
+
+
+def test_formularz_strony_pyta_o_krag_art_4a_z_wyjatkami_i_warunkiem() -> None:
+    # Strona i konsola biorą podpowiedź z tego samego pola, więc sprawdzam pole formularza zbudowanego jak przy pierwszym wejściu na ekran
+    k = cast(Kontekst, SimpleNamespace(zegar=SimpleNamespace(dzis=lambda: date(2026, 11, 10))))
+    stan = cast(StanEkranu, SimpleNamespace(parametry=(), wartosci=(), id_polecenia="0" * 32, odmowy=(), komunikat=None))
+    formularz = formularz_operacji(k, REJESTR.operacja("pcc.czynnosc_zapisz"), stan)
+    pola = {pole.klucz: pole for czesc in formularz.czesci if isinstance(czesc, Sekcja) for pole in czesc.pola}
+    osoba = pola["osoba_z_art_4a"].podpowiedz
+    assert "Zięć, synowa i teściowie to „nie”." in osoba
+    assert "obywatelstwo polskie albo państwa UE lub EFTA" in osoba
+    assert "miejsce zamieszkania w Polsce lub w takim państwie" in osoba
+    assert "Gotówka do ręki to „nie”." in pola["pieniadze_na_rachunek"].podpowiedz

@@ -43,7 +43,7 @@ ZYWA = b"ZYWA-TRESC-BIEZACYCH-KSIAG"
 KOPIA = b"KOPIA-TRESC-Z-KOPII"
 NAZWA = "Faktura.pdf"
 CONFIG_TEKST = (
-    '[sciezki]\nbaza_danych = "eliczydlo.db"\nbiezace = "20_BIEZACE"\neksport = "eksport"\n'
+    '[firma]\nnip = "1122004005"\n[sciezki]\nbaza_danych = "eliczydlo.db"\nbiezace = "20_BIEZACE"\neksport = "eksport"\n'
 )
 
 

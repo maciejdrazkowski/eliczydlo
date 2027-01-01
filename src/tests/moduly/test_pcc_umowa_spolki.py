@@ -187,6 +187,18 @@ def test_uzywanie_w_spolce_cywilnej_bez_oplat_daje_10_zl() -> None:
     _sprawdz(_licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane), "2000", "10", TERMIN_14_DNI, "wspólnicy solidarnie")
 
 
+# Formularz nieodpłatnego używania nie pyta o opłaty, więc czynność bez tego pola też musi dać 10 zł.
+def test_uzywanie_w_spolce_cywilnej_bez_pola_oplat_daje_10_zl() -> None:
+    dane = _zmiana(
+        SPOLKA_CYWILNA,
+        wartosc=Decimal("50000.00"),
+        rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+        czas_uzywania=CzasUzywania.OKRESLONY,
+    )
+    assert dane.oplaty is None
+    _sprawdz(_licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane), "2000", "10", TERMIN_14_DNI, "wspólnicy solidarnie")
+
+
 def test_przyklad_8_zmiana_spolki_cywilnej_uzywanie_10_lat() -> None:
     dane = _zmiana(
         SPOLKA_CYWILNA,

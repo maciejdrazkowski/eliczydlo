@@ -105,8 +105,8 @@ od = 2026-02-16
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/191"
 wzor = { typ = "po_dniach", liczba = 14 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
 klucz = "pcc.ruchomosci_zwolnienie"

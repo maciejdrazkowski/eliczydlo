@@ -37,7 +37,7 @@ from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, S
 from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import Zegar
-from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY
+from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, StanFirmy, stan_firmy
 from tests.atrapy.gotowosc import podmien_gotowe
 from tests.atrapy.kontekst import ID_POLECENIA_TESTOWY, kontekst_testowy
 from tests.atrapy.porty import atrapy_portow
@@ -608,3 +608,29 @@ def test_usluga_kopia_oddaje_plik_sqlite_z_nip_i_ta_sama_baza(firma: Kontekst) -
         kopia.close()
     tabele_bazy = firma.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall()
     assert tabele_kopii == tabele_bazy
+
+
+def test_nowa_firma_ma_znacznik_i_po_zniknieciu_nowego_pliku_jest_zagubiona(tmp_path: Path, gotowe: None) -> None:
+    katalog = tmp_path / "firma"
+    _zaloz(katalog)
+    assert (katalog / NAZWA_ZNACZNIKA).is_file()
+
+    (katalog / NAZWA_NOWEJ_BAZY).unlink()
+
+    assert stan_firmy(katalog / "eliczydlo.db") is StanFirmy.ZAGUBIONA
+
+
+def test_blad_zapisu_configu_sprzata_takze_znacznik(tmp_path: Path, gotowe: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Katalog istnieje i jest pusty, więc sprzątanie nie może go skasować, tylko usunąć pliki firmy
+    katalog = tmp_path / "firma"
+    katalog.mkdir()
+
+    def zepsuty_config(_config: Path) -> None:
+        raise OSError(errno.EIO, "błąd wejścia-wyjścia")
+
+    monkeypatch.setattr(usluga, "zapisz_config_firmy", zepsuty_config)
+
+    with pytest.raises(OSError):
+        _zaloz(katalog)
+
+    assert list(katalog.iterdir()) == []

@@ -32,11 +32,14 @@
     const odp = await fetch(adres, {
       method: "POST",
       credentials: "same-origin",
+      redirect: "manual",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: dane,
     });
-    const json = await odp.json().catch(function () { return {}; });
-    if (!odp.ok) throw new Error(json.blad || "HTTP " + odp.status);
+    // Przekierowanie na logowanie to wygasła sesja, a strona HTML zamiast JSON to błąd, nie pusty wynik
+    if (odp.type === "opaqueredirect") throw new Error("sesja wygasła, zaloguj się ponownie");
+    const json = await odp.json().catch(function () { return null; });
+    if (!odp.ok || json === null) throw new Error((json && json.blad) || "HTTP " + odp.status);
     return json;
   }
 

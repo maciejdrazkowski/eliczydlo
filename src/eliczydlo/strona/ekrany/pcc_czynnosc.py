@@ -13,12 +13,14 @@ from typing import TYPE_CHECKING
 
 from eliczydlo.moduly.pcc.dane import FormaUmowy, Rodzaj, RodzajZmiany
 from eliczydlo.moduly.pcc.usluga import pola_pytane
+from eliczydlo.operacje.wejscie_danych import FormyDaty, data_z_tekstu
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
 from eliczydlo.strona.widok import Formularz, Sekcja
 
 if TYPE_CHECKING:
     from enum import Enum
 
+    from eliczydlo.silnik.firma import Forma
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.strona.ekrany import StanEkranu
 
@@ -29,6 +31,12 @@ POLA_ODSWIEZAJACE = frozenset({"rodzaj", "forma_umowy", "rodzaj_zmiany"})
 
 def _wybor[T: Enum](typ: type[T], tekst: str) -> T | None:
     return typ[tekst] if tekst in typ.__members__ else None
+
+
+def _forma_na_dzien(k: Kontekst, wartosci: dict[str, str]) -> Forma:
+    # Zapis czyta formę firmy z dnia czynności, więc ekran zestawia pola z tego samego dnia. Bez poprawnej daty w formularzu jest dziś.
+    dzien = data_z_tekstu(wartosci.get("dzien", ""), FormyDaty.KALENDARZ)
+    return k.firma.na_dzien(k.zegar.dzis() if dzien is None else dzien).forma
 
 
 def przytnij(formularz: Formularz, widoczne: frozenset[str]) -> Formularz:
@@ -58,10 +66,9 @@ def widok(k: Kontekst, stan: StanEkranu) -> WidokEkranu:
     if stan.odmowy:
         formularz, komunikat = formularz_z_odmowa(formularz, stan.odmowy)
     wartosci = dict(stan.wartosci)
-    # Zestaw pól liczy ta sama funkcja, co zapis, z formy firmy na dziś (formularz nie zna dnia czynności przed wyborem)
-    forma_firmy = k.firma.na_dzien(k.zegar.dzis()).forma
+    # Zestaw pól liczy ta sama funkcja, co zapis, a forma firmy pochodzi z dnia wpisanego w formularzu
     widoczne = pola_pytane(
-        forma_firmy,
+        _forma_na_dzien(k, wartosci),
         _wybor(Rodzaj, wartosci.get("rodzaj", "")),
         _wybor(FormaUmowy, wartosci.get("forma_umowy", "")),
         _wybor(RodzajZmiany, wartosci.get("rodzaj_zmiany", "")),

@@ -90,10 +90,17 @@ def zapisz_znacznik(stara: Path, znacznik: Znacznik) -> None:
 
 
 def napraw_znacznik(stara: Path) -> None:
+    """Ustawia znacznik na `przelaczono`, gdy nie mówi tego sam, i zostawia go bez zapisu, gdy już mówi.
+
+    Sprawdzenia, czy trwa przejście, tu nie ma. Wołający, który nie trzyma blokady starej bazy, musi je zrobić sam.
+    """
     try:
         znacznik = _czytaj_znacznik(stara)
     except ValueError:
         znacznik = None
+    if znacznik is not None and znacznik.stan is StanZnacznika.PRZELACZONO:
+        # Znacznik już jest poprawny, więc przepisanie go przy każdym starcie tylko zmieniałoby plik bez powodu.
+        return
     if znacznik is None:
         # Brak albo zepsuty znacznik: nowy zapisuje stan starego pliku, który program właśnie widzi.
         rozmiar, zmieniono = _rozmiar_i_zmiana(stara)

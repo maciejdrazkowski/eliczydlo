@@ -7,6 +7,7 @@ wiążą szyfrogram z kontem, więc przepisany wiersz innego konta się nie odsz
 
 from __future__ import annotations
 
+import base64
 import hmac
 import secrets
 from collections.abc import Mapping
@@ -16,6 +17,8 @@ import pyotp
 import segno
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from eliczydlo.silnik.odmowa import Odmowa
 
 WYSTAWCA = "eLiczydło"
 #: Dopuszczalne przesunięcie zegara telefonu: krok wcześniej i krok później.
@@ -31,22 +34,38 @@ def _ad(konto_id: int) -> bytes:
     return f"eliczydlo-totp:{konto_id}".encode("ascii")
 
 
-def zaszyfruj(klucz: bytes, konto_id: int, sekret: str) -> dict[str, str]:
-    """Dane składnika bez jawnego sekretu, gotowe do zapisu w `drugi_skladnik.dane`."""
+def zaszyfruj(klucz: bytes, konto_id: int, sekret: str) -> dict[str, str | int]:
+    """Dane składnika bez jawnego sekretu, gotowe do zapisu w `drugi_skladnik.dane`.
+
+    Nonce i szyfrogram są w base64, bo tak zapisuje je też stara strona we wspólnym `web.db`.
+    """
     nonce = secrets.token_bytes(_DLUGOSC_NONCE)
     szyfrogram = AESGCM(klucz).encrypt(nonce, sekret.encode("ascii"), _ad(konto_id))
-    return {"nonce": nonce.hex(), "szyfrogram": szyfrogram.hex()}
+    return {
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "szyfrogram": base64.b64encode(szyfrogram).decode("ascii"),
+        "ostatni_krok": 0,
+    }
+
+
+def _z_base64(wartosc: object) -> bytes:
+    if not isinstance(wartosc, str):
+        raise ValueError("Pole składnika TOTP nie jest tekstem.")
+    return base64.b64decode(wartosc, validate=True)
 
 
 def odszyfruj(klucz: bytes, konto_id: int, dane: Mapping[str, object]) -> str:
-    nonce = dane.get("nonce")
-    szyfrogram = dane.get("szyfrogram")
-    if not isinstance(nonce, str) or not isinstance(szyfrogram, str):
-        raise ValueError("Dane składnika TOTP nie mają szyfrogramu.")
+    """Sekret TOTP albo odmowa z radą, gdy wpis jest uszkodzony lub zaszyfrowany innym kluczem."""
     try:
-        jawny = AESGCM(klucz).decrypt(bytes.fromhex(nonce), bytes.fromhex(szyfrogram), _ad(konto_id))
+        jawny = AESGCM(klucz).decrypt(
+            _z_base64(dane.get("nonce")), _z_base64(dane.get("szyfrogram")), _ad(konto_id)
+        )
     except (InvalidTag, ValueError) as blad:
-        raise ValueError("Sekret TOTP nie odszyfrowuje się: klucz albo dane konta są inne.") from blad
+        raise Odmowa(
+            kod="strona.totp_uszkodzony",
+            komunikat="Sekretu TOTP nie da się odszyfrować: inny klucz totp_klucz albo uszkodzony wpis.",
+            co_dalej="Poproś administratora o nowy link rejestracji: `eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK`.",
+        ) from blad
     return jawny.decode("ascii")
 
 
@@ -64,9 +83,13 @@ def krok(sekret: str, kod: str, teraz: datetime, *, ostatni_krok: int) -> int | 
 
     Kroki nie większe niż `ostatni_krok` są odrzucane: ten sam kod drugi raz nie przechodzi.
     """
+    # Kod przepisany ze spacją („123 456”) przechodzi, jak na starej stronie
+    kod = "".join(z for z in kod if not z.isspace())
+    if len(kod) != 6 or not kod.isascii() or not kod.isdigit():
+        return None
     totp = pyotp.TOTP(sekret)
     biezacy = int(teraz.timestamp()) // totp.interval
-    podany = kod.encode("utf-8")
+    podany = kod.encode("ascii")
     for numer in range(biezacy - OKNO_KROKOW, biezacy + OKNO_KROKOW + 1):
         if numer <= ostatni_krok:
             continue

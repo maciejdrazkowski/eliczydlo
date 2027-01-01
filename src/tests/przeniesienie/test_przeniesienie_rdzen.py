@@ -6,7 +6,9 @@ Tabele nowej bazy są uproszczone do kolumn, których używa moduł.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import tomllib
 from collections.abc import Iterator, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,9 +18,11 @@ import pytest
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, RodzajOdpowiedzi, WyborSprawy, id_sprawy
 from eliczydlo.przeniesienie.moduly.rdzen import _kursy, kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
+OPIS_RDZEN = Path(__file__).resolve().parents[2] / "eliczydlo" / "przeniesienie" / "opisy" / "rdzen.toml"
 
 STARE_TABELE = """
 CREATE TABLE kurs_ebc_waluty (rok INTEGER, waluta TEXT, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
@@ -110,6 +114,15 @@ def nowa(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     conn.close()
 
 
+@pytest.fixture
+def nowa_na_migracjach(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    # Prawdziwy schemat z migracji, bo CHECK i wyzwalacze kursu (czynny, niezmienny) działają tylko tutaj.
+    conn = otworz(tmp_path / "nowa_migracje.sqlite")
+    migruj(conn, teraz=datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
+    yield conn
+    conn.close()
+
+
 def _przenies(
     stara: sqlite3.Connection,
     nowa: sqlite3.Connection,
@@ -160,16 +173,43 @@ def test_kursy_o_roznym_cel_daja_dwa_wiersze(stara: sqlite3.Connection, nowa: sq
 def test_kod_waluty_zapisany_jako_bajty_przenosi_sie_jako_tekst(
     stara: sqlite3.Connection, nowa: sqlite3.Connection
 ) -> None:
-    # BLOB w kolumnie tekstowej wraca z bazy jako bajty, a przeniesienie ma dać `EUR`, nie `b'EUR'`.
+    # BLOB w kolumnie tekstowej wraca z bazy jako bajty. Stara waluta trafia do `w_walucie` jako `CZK`, nie `b'CZK'`.
     stara.execute(
-        "INSERT INTO kurs_ebc_waluty (rok, waluta, kurs, dzien_kursu) VALUES (2026, ?, '4.2500', '2026-03-31')",
-        (b"EUR",),
+        "INSERT INTO kurs_ebc_waluty (rok, waluta, kurs, dzien_kursu) VALUES (2026, ?, '24.2000', '2026-03-31')",
+        (b"CZK",),
     )
 
     # Same kursy, bez reszty kartotek, bo ta fixture nie ma ich tabel.
     _kursy(Zrodlo(polaczenie=stara, konfiguracja={}), Cel(nowa, (), ZEGAR))
 
-    assert nowa.execute("SELECT cel, waluta FROM kurs_waluty").fetchall() == [("sme_waluta", "EUR")]
+    assert nowa.execute("SELECT cel, waluta, w_walucie FROM kurs_waluty").fetchall() == [("sme_waluta", "EUR", "CZK")]
+
+
+def test_kursy_ebc_czk_i_sek_z_jednego_dnia_daja_dwa_wiersze_eur_na_walute(
+    stara: sqlite3.Connection, nowa_na_migracjach: sqlite3.Connection
+) -> None:
+    # Stary kurs to jednostki waluty za 1 euro, więc wiersz to 1 EUR = kurs w tej walucie. CZK i SEK to dwa wiersze.
+    stara.executemany(
+        "INSERT INTO kurs_ebc_waluty (rok, waluta, kurs, dzien_kursu) VALUES (?, ?, ?, ?)",
+        [(2026, "CZK", "24.2000", "2026-03-31"), (2026, "SEK", "11.2345", "2026-03-31")],
+    )
+    cel = Cel(nowa_na_migracjach, (), ZEGAR)
+
+    _kursy(Zrodlo(polaczenie=stara, konfiguracja={}), cel)
+
+    assert cel.odmowy == ()
+    assert cel.sprawy == ()
+    assert nowa_na_migracjach.execute(
+        "SELECT cel, waluta, w_walucie, kurs FROM kurs_waluty ORDER BY w_walucie"
+    ).fetchall() == [("sme_waluta", "EUR", "CZK", "24.2000"), ("sme_waluta", "EUR", "SEK", "11.2345")]
+    # Klucz dowodu to (rok, waluta, dzień) starej tabeli, zapisany jako lista JSON, jak w `dowod._stare_id`.
+    stare_id = sorted(
+        json.loads(wiersz[0])
+        for wiersz in nowa_na_migracjach.execute(
+            "SELECT stare_id FROM przeniesienie_id WHERE stara_tabela = 'kurs_ebc_waluty'"
+        ).fetchall()
+    )
+    assert stare_id == [["2026", "CZK", "2026-03-31"], ["2026", "SEK", "2026-03-31"]]
 
 
 def test_kursy_4_2500_i_4_2501_na_ten_sam_klucz_to_sprawa(
@@ -190,6 +230,47 @@ def test_kursy_4_2500_i_4_2501_na_ten_sam_klucz_to_sprawa(
     _przenies(stara, nowa, wybory=(wybor,))
 
     assert nowa.execute("SELECT kurs FROM kurs_waluty").fetchall() == [("4.2501",)]
+
+
+def _kontrola(nazwa: str) -> dict[str, object]:
+    dane = tomllib.loads(OPIS_RDZEN.read_text(encoding="utf-8"))
+    return next(k for k in dane["kontrola"] if k["nazwa"] == nazwa)
+
+
+def test_kontrole_kursow_zgadzaja_sie_przy_jednakowych_kursach_tego_dnia(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500"), (2, 2026, "2026-03-31", "4.2500")])
+    stara.executemany(
+        "INSERT INTO oss_kurs_ebc (dzien, kurs_pln) VALUES (?, ?)",
+        [("2026-03-31", "4.1000"), ("2026-03-31", "4.1000")],
+    )
+
+    cel = _przenies(stara, nowa, {"dzialalnosc": {"status_vat": "czynny"}})
+
+    assert [s for s in cel.sprawy if s.kod.startswith("rdzen.kurs")] == []
+    for nazwa in ("kursy małego podatnika", "kursy OSS"):
+        kontrola = _kontrola(nazwa)
+        przed = stara.execute(str(kontrola["stary"])).fetchone()[0]
+        po = nowa.execute(str(kontrola["nowy"])).fetchone()[0]
+        assert przed == po
+
+
+def test_brak_daty_rozpoczecia_zostawia_sprawe_bez_podmiotu(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    stara.execute(
+        "INSERT INTO podmiot (id, entity_id, nazwa, utworzono_ts) "
+        "VALUES (1, 'e1', 'Firma Próbna', '2019-01-01T10:00:00.000Z')"
+    )
+
+    cel = _przenies(
+        stara,
+        nowa,
+        {"firma": {"nip": "1122003017", "forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "niezarejestrowany"}},
+    )
+
+    assert [s.kod for s in cel.sprawy if s.kod == "rdzen.podmiot_data_rozpoczecia"] == [
+        "rdzen.podmiot_data_rozpoczecia"
+    ]
 
 
 def test_oss_na_koniec_kwartalu_gdy_pierwsza_publikacja_najwyzej_7_dni_po_nim(

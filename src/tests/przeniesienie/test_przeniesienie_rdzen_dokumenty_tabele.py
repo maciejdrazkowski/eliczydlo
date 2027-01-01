@@ -5,6 +5,8 @@ Testy idą na bazie tymczasowej z prawdziwymi migracjami, więc CHECK-i i klucze
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import sqlite3
 import tomllib
 from collections.abc import Iterator
@@ -15,10 +17,12 @@ from types import SimpleNamespace
 import pytest
 
 import eliczydlo.przeniesienie.moduly.rdzen as rdzen_modul
+from eliczydlo.dokumenty.model import skrot as skrot_starego_programu
 from eliczydlo.przeniesienie import ladowanie
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.moduly import rdzen_dokumenty
+from eliczydlo.przeniesienie.moduly.rdzen_dziennik import ENCJE
 from eliczydlo.przeniesienie.opis import zarejestruj
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik import baza
@@ -26,8 +30,10 @@ from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2027, 1, 2, 8, 0, tzinfo=timezone.utc))
 OPIS_RDZEN = Path(rdzen_modul.__file__).resolve().parents[1] / "opisy" / "rdzen.toml"
-SHA_A = "a" * 64
-SHA_B = "b" * 64
+# Stara baza trzyma sumę jako base64 z surowego SHA-256, w takiej postaci podaje ją KSeF. Nowa trzyma ją jako hex.
+SHA_A = skrot_starego_programu(b"faktura A")
+SHA_B = skrot_starego_programu(b"faktura B")
+SHA_A_HEX = hashlib.sha256(b"faktura A").hexdigest()
 KOD_ODRZUCONO = "przeniesienie.zapis_odrzucony"
 
 
@@ -393,3 +399,103 @@ def test_zus_bez_podzialu_daje_ostrzezenie_z_liczba_i_suma(
         20000,
     )
     assert "200.00" in ostrzezenie.opis
+
+
+def test_skrot_base64_zapisuje_sie_w_pliku_jako_hex(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+    _dokument(stara, 1, sha=SHA_A, sciezka="skany/a.pdf")
+    cel = _cel(nowa_baza)
+
+    rdzen_dokumenty.dokumenty(_zrodlo(stara), cel)
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa_baza, "SELECT sha256 FROM plik") == [(SHA_A_HEX,)]
+
+
+def test_ten_sam_plik_po_przelaczeniu_zostaje_rozpoznany(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+    # Plik jest już w nowej bazie z sumą w zapisie hex, a stary dokument wskazuje tę samą treść w base64.
+    nowa_baza.execute(
+        "INSERT INTO plik (klucz, nazwa, typ_mime, sciezka, sha256, rozmiar, utworzono) "
+        "VALUES (?, 'a.pdf', 'application/pdf', 'skany/a.pdf', ?, 2048, '2027-01-02T08:00:00.000Z')",
+        ("1" * 32, SHA_A_HEX),
+    )
+    _dokument(stara, 1, sha=SHA_A, sciezka="skany/a.pdf")
+    cel = _cel(nowa_baza)
+
+    rdzen_dokumenty.dokumenty(_zrodlo(stara), cel)
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa_baza, "SELECT plik_id FROM dokument") == [(1,)]
+    assert _wiersze(nowa_baza, "SELECT COUNT(*) FROM plik") == [(1,)]
+
+
+@pytest.mark.parametrize("zly_skrot", ["nie-base64!", "YWJj"])
+def test_skrot_spoza_base64_albo_innej_dlugosci_to_odmowa_z_nazwa_pola(
+    stara: sqlite3.Connection, nowa_baza: sqlite3.Connection, zly_skrot: str
+) -> None:
+    _dokument(stara, 1, sha=zly_skrot, sciezka="skany/a.pdf")
+    cel = _cel(nowa_baza)
+
+    rdzen_dokumenty.dokumenty(_zrodlo(stara), cel)
+
+    assert [o.kod for o in cel.odmowy] == [KOD_ODRZUCONO]
+    assert "hash_sha256" in cel.odmowy[0].opis
+    assert [z.stare_id for z in cel.odmowy[0].zrodla] == ["1"]
+    assert _wiersze(nowa_baza, "SELECT COUNT(*) FROM dokument") == [(0,)]
+    assert _wiersze(nowa_baza, "SELECT COUNT(*) FROM plik") == [(0,)]
+
+
+@pytest.mark.parametrize(
+    "encja", ("faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly", "wplata", "umowa")
+)
+def test_kazda_encja_dokumentu_ze_starego_programu_ma_cel(encja: str) -> None:
+    # Tyle wartości `encja_typ` zapisuje stary program: CHECK migracji 0019, 0026 i 0047 oraz usługa dokumentów.
+    assert ENCJE[encja].ma_cel
+
+
+def test_pozycja_wyciagu_wraca_z_encja_wyciag_bankowy(
+    stara: sqlite3.Connection, nowa_baza: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Stary program wiąże dokument z pozycją wyciągu jako `wyciag_bankowy`, a nowa tabela nazywa się `wyciag_pozycja`.
+    _dokument(stara, 1, sha=SHA_A, sciezka="skany/wyciag.pdf", rodzaj="wyciag_bankowy", encja_typ="wyciag_bankowy", encja_id=5)
+    nowa_baza.execute("CREATE TABLE wyciag_pozycja (id INTEGER PRIMARY KEY, kwota_gr INTEGER)")
+
+    def dodaj_pozycje(_z: Zrodlo, c: Cel) -> None:
+        c.wstaw(
+            "wyciag_pozycja",
+            {"kwota_gr": 123000},
+            zrodla=(Pochodzenie("wyciag_pozycja", "5"),),
+            id=5,
+        )
+
+    modul = SimpleNamespace(
+        LADOWANIE=(*rdzen_dokumenty.LADOWANIE, Ladowanie(faza=Faza.ZAMKNIECIA, funkcja=dodaj_pozycje))
+    )
+    monkeypatch.setattr(ladowanie, "_modul", lambda _nazwa: modul)
+    monkeypatch.setattr(ladowanie, "_zlozenia_z_wysylek", lambda *_: None)
+
+    wynik = ladowanie.zaladuj(_zrodlo(stara), nowa_baza, ("falszywy",), (), ZEGAR)
+
+    assert wynik.odmowy == ()
+    assert _wiersze(nowa_baza, "SELECT tabela, wiersz_id FROM dokument WHERE id = 1") == [("wyciag_pozycja", 5)]
+    # Odtworzenie zwraca ten sam wiersz co w starej bazie, łącznie z `encja_typ` i skrótem w base64.
+    assert _wiersze(nowa_baza, "SELECT * FROM (" + _odtworzenie("dokument") + ") WHERE id = 1") == [
+        (
+            1,
+            "wyciag_bankowy",
+            "FV/1/2026",
+            None,
+            "1122003017",
+            "2026-10-20",
+            "1230.00",
+            SHA_A,
+            2048,
+            "skany/wyciag.pdf",
+            "import",
+            1,
+            None,
+            "wyciag_bankowy",
+            5,
+            "2027-01-02T09:00:00.000Z",
+            None,
+        )
+    ]

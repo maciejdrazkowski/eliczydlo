@@ -82,6 +82,13 @@ _WYNIK_NIEZNANY = OpisOdmowy(
     pole=None,
     przepisy=(),
 )
+_JUZ_WYSLANE = OpisOdmowy(
+    kod="operacje.juz_wyslane",
+    komunikat="Ten dokument został już wysłany i przyjęty. Drugiej wysyłki nie ma.",
+    co_dalej="Wynik sprawdzisz we wpisach firmy. Ponowienie z tym samym identyfikatorem polecenia pokaże zapisany wynik.",
+    pole=None,
+    przepisy=(),
+)
 _BAZA_ZAJETA = OpisOdmowy(
     kod="operacje.baza_zajeta",
     komunikat="Baza jest zajęta przez inny proces. Nic nie zapisano.",
@@ -296,9 +303,10 @@ def wykonaj[D: DataclassInstance, W, R, P](sr: Srodowisko, z: Zlecenie[D, W, R, 
 
 def _zapisane_dokumenty[D: DataclassInstance, W, R, P](
     sr: Srodowisko, config: Path, z: ZlecenieGrupy[D, W, R, P]
-) -> tuple[tuple[D, str, str, str], ...] | None:
+) -> tuple[tuple[D, str, str, str, str], ...] | None:
     # Ponowienie z tym samym id grupy i tymi samymi danymi oddaje zapisane wyniki. Nie wolno go zatrzymać podglądem,
-    # bo dokumenty już wysłane podgląd odrzuca. Zwraca (dane, id, dane_json, skrot_danych), gdy każdy dokument ma wiersz.
+    # bo dokumenty już wysłane podgląd odrzuca. Zwraca (dane, id, dane_json, skrot_danych, skrot_podgladu), gdy każdy
+    # dokument ma wiersz. Skrót podglądu bierze się z wiersza, bo skrót grupy nie pasuje do podglądu jednego dokumentu.
     dokumenty: list[tuple[D, str, str, str]] = []
     for dane in z.dane:
         dane_json = _dane_json(z.op, dane)
@@ -306,10 +314,14 @@ def _zapisane_dokumenty[D: DataclassInstance, W, R, P](
         dokumenty.append((dane, _id_dokumentu(z.id_grupy, skrot_danych), dane_json, skrot_danych))
     with sesja(sr, config, z.wykonawca, tylko_odczyt=True) as k:
         wiersze = [tabela.czytaj(k.conn, id_polecenia) for _, id_polecenia, _, _ in dokumenty]
-    for wiersz, (_, _, _, skrot_danych) in zip(wiersze, dokumenty, strict=True):
+    zapisane: list[tuple[D, str, str, str, str]] = []
+    for wiersz, (dane, id_polecenia, dane_json, skrot_danych) in zip(wiersze, dokumenty, strict=True):
         if wiersz is None or wiersz.skrot_danych != skrot_danych:
             return None
-    return tuple(dokumenty)
+        if wiersz.skrot_podgladu is None:
+            raise ValueError(f"Wiersz {id_polecenia} grupy nie ma skrótu podglądu: błąd programu.")
+        zapisane.append((dane, id_polecenia, dane_json, skrot_danych, wiersz.skrot_podgladu))
+    return tuple(zapisane)
 
 
 def wykonaj_wiele[D: DataclassInstance, W, R, P](
@@ -330,14 +342,14 @@ def wykonaj_wiele[D: DataclassInstance, W, R, P](
                     id_polecenia=id_polecenia,
                     dane_json=dane_json,
                     skrot_danych=skrot_danych,
-                    skrot=z.skrot,
+                    skrot=skrot_podgladu,
                     przepisane=z.przepisane,
                     id_grupy=z.id_grupy,
                     config=config,
                     wykonawca=z.wykonawca,
                 ),
             )
-            for dane, id_polecenia, dane_json, skrot_danych in zapisane
+            for dane, id_polecenia, dane_json, skrot_danych, skrot_podgladu in zapisane
         )
     dokumenty = _zatwierdzone_dokumenty(sr, config, z)
     if isinstance(dokumenty, OpisOdmowy):
@@ -378,7 +390,7 @@ def zlec_wiele[D: DataclassInstance, W, R, P](
         # Ponowienie zlecenia tej samej grupy oddaje stan zapisanych wierszy, bez nowego podglądu
         try:
             with sesja(sr, config, z.wykonawca, tylko_odczyt=False) as k:
-                return tuple(_stan_zleconego(k, z.op, id_polecenia, True) for _, id_polecenia, _, _ in zapisane)
+                return tuple(_stan_zleconego(k, z.op, id_polecenia, True) for _, id_polecenia, _, _, _ in zapisane)
         except Odmowa as blad:
             return _odmowy_grupy(z, blad.opis(), powtorka=False)
     dokumenty = _zatwierdzone_dokumenty(sr, config, z)
@@ -843,7 +855,8 @@ def _zapisany[D: DataclassInstance, W, R, P](
 def _blokada_innych[D: DataclassInstance, W, R, P](
     k: Kontekst, baza: Path, op: Operacja[D, W, R, P], id_polecenia: str, skrot_danych: str
 ) -> OpisOdmowy | None:
-    # Ta sama wysyłka z innego wiersza: trwająca blokuje, a nierozstrzygnięta czeka na wynik usługi.
+    # Ta sama wysyłka z innego wiersza: trwająca blokuje. Zamiar z wynikiem nieznanym blokuje jako wynik nieznany,
+    # a zamiar z przyjęciem jako już wysłany. Odrzucenie i wiersz bez wpisów w dzienniku nie blokują.
     # Blokada leży obok bazy z sesji, więc w trybie KOPIA nie wchodzi w żywą bazę.
     for id_innego, stan_innego in tabela.czytaj_otwarte(k.conn, op.klucz, skrot_danych, id_polecenia):
         if stan_innego in ("zlecone", "w_toku"):
@@ -851,10 +864,15 @@ def _blokada_innych[D: DataclassInstance, W, R, P](
             if uchwyt is None:
                 return _W_TOKU
             blokada.zwolnij(uchwyt)
-        else:
-            stan, _, _ = _stan_wysylki(k, op, id_innego, _Zdarzenie.BEZ_ZDARZENIA, None)
-            if stan is StanWykonania.NIEPEWNE:
-                return _WYNIK_NIEZNANY
+            # Wolna blokada znaczy tylko, że proces zniknął. Bez wpisów w dzienniku wysyłka nie mogła dojść.
+            if not _ma_wpisy(k.conn, id_innego):
+                continue
+        stan, _, _ = _stan_wysylki(k, op, id_innego, _Zdarzenie.BEZ_ZDARZENIA, None)
+        # Zamiar w dzienniku: przyjęcie znaczy, że wysyłka doposzła, a nieznany wynik, że nie wiadomo, czy poszła
+        if stan is StanWykonania.NIEPEWNE:
+            return _WYNIK_NIEZNANY
+        if stan is StanWykonania.WYKONANE:
+            return _JUZ_WYSLANE
     return None
 
 

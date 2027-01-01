@@ -6,7 +6,9 @@ który przesłania globalną funkcję `csrf()` z tej instancji.
 
 from __future__ import annotations
 
+import logging
 import re
+import sqlite3
 from typing import TYPE_CHECKING, cast
 
 from fastapi import Request
@@ -14,9 +16,13 @@ from starlette.responses import HTMLResponse
 
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, wczytaj_skroty
 from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.srodowisko import stara_baza_firmy
+from eliczydlo.przeniesienie.alarm import zmienione_tabele
+from eliczydlo.silnik.baza import czy_uszkodzenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
-from eliczydlo.strona.kopia import katalog_kopii, ostatnia_kopia
+from eliczydlo.stan_firmy import StanFirmy, stan_firmy
+from eliczydlo.strona.kopia import katalog_kopii, nip_z_configu, ostatnia_kopia
 from eliczydlo.strona.menu import menu
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -24,11 +30,16 @@ from eliczydlo.strona.widok import Czynnosc, Rama
 
 if TYPE_CHECKING:
     from datetime import date
+    from pathlib import Path
 
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.strona.ekrany import Ekran
 
+_LOG = logging.getLogger(__name__)
 _SRODOWISKO = zbuduj_srodowisko(lambda: "")
+# Zdania i rady jak na ekranie awaryjnym, żeby ta sama przyczyna miała ten sam tekst w obu miejscach
+_TEKST_ZAJETEJ = "Bazę trzyma inny program. Dane są całe. Zamknij drugie okno programu."
+_TEKST_USZKODZONEJ = "Plik bazy jest uszkodzony. Odtwórz kopię."
 _MIESIAC = re.compile(r"(\d{4})-(\d{2})")
 _NAZWY_MIESIECY = (
     "Styczeń",
@@ -48,7 +59,7 @@ _NAZWY_MIESIECY = (
 
 def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> Rama:
     # Rama tylko pokazuje to, co już wiadomo: nazwę firmy z kontekstu i tryb kopii
-    tylko_odczyt = _napis_kopii(ust)
+    tylko_odczyt = _napis_kopii(ust, k.config if k is not None else None)
     zakoncz = _zakoncz(ust)
     if k is None:
         return Rama(tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust))
@@ -63,20 +74,61 @@ def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> 
         tylko_odczyt=tylko_odczyt,
         zakoncz=zakoncz,
         skroty=skroty_strony(ust),
+        alarm=_alarm_starej(ust, k),
     )
 
 
-def _napis_kopii(ust: UstawieniaStrony) -> str:
-    """Pasek kopii: tryb tylko do odczytu z datą kopii, którą otwarto."""
+def _napis_kopii(ust: UstawieniaStrony, config: Path | None) -> str:
+    """Pasek kopii: tryb tylko do odczytu z datą kopii tej firmy. Bez firmy w sesji data się nie pokazuje."""
     if ust.tryb is not Tryb.KOPIA:
         return ""
     try:
-        ostatnia = ostatnia_kopia(katalog_kopii(ust.rejestr.parent / PLIK_OKNA))
+        ostatnia = None
+        if config is not None:
+            ostatnia = ostatnia_kopia(katalog_kopii(ust.rejestr.parent / PLIK_OKNA), nip_z_configu(config))
     except Odmowa:
         ostatnia = None
     if ostatnia is None:
         return "Tylko do odczytu."
     return f"Tylko do odczytu. Kopia z {ostatnia.pobrano:%d.%m.%Y %H:%M}."
+
+
+def _alarm_starej(ust: UstawieniaStrony, k: Kontekst) -> str:
+    """Pasek o zmianie starego pliku firmy NOWA. Błąd starej bazy nie może przewrócić strony."""
+    # Kopia nie czyta starej bazy firmy, bo jej plik leży w katalogu kopii
+    if ust.tryb is Tryb.KOPIA:
+        return ""
+    try:
+        stara = stara_baza_firmy(k.config)
+    except Odmowa:
+        return ""
+    if stan_firmy(stara) is not StanFirmy.NOWA:
+        return ""
+    try:
+        tabele = zmienione_tabele(k.conn, stara)
+    except sqlite3.Error as blad:
+        return _alarm_bazy(blad)
+    except (OSError, ValueError):
+        # Odczyt pliku albo zapisanych skrótów nie wyszedł: strona działa dalej bez paska, a przyczyna idzie do dziennika
+        _LOG.warning("Nie udało się sprawdzić starego pliku firmy", exc_info=True)
+        return ""
+    if not tabele:
+        return ""
+    return (
+        f"Stary program dopisał zmiany w tabelach: {', '.join(tabele)}. "
+        "Tych zmian nie ma w nowych księgach, a cofnięcie przeniesienia jest zablokowane. "
+        "Odinstaluj stary program."
+    )
+
+
+def _alarm_bazy(blad: sqlite3.Error) -> str:
+    # Zajęta baza zgłasza BUSY albo LOCKED. Maska zdejmuje rozszerzenie kodu, tak jak w `czy_uszkodzenie`
+    if getattr(blad, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return _TEKST_ZAJETEJ
+    if isinstance(blad, sqlite3.DatabaseError) and czy_uszkodzenie(blad):
+        return _TEKST_USZKODZONEJ
+    _LOG.warning("Nie udało się sprawdzić starego pliku firmy", exc_info=blad)
+    return ""
 
 
 def _zakoncz(ust: UstawieniaStrony) -> Czynnosc | None:

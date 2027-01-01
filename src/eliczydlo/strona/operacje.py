@@ -108,6 +108,9 @@ _ID_POLECENIA = re.compile(r"[0-9a-f]{32}")
 _ADRES_PLIKU = re.compile(r"/pliki/([^/?#]+)")
 # Przedrostek pola z zaznaczoną podpowiedzią; wartość zastępuje tekst pola o tej samej nazwie
 _PODPOWIEDZ = "podpowiedz."
+# Szablon rysuje pole miesiąca jako wybór `<pole>.miesiac` i wpis roku `<pole>.rok`
+_KONCOWKA_MIESIAC = ".miesiac"
+_KONCOWKA_ROK = ".rok"
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,7 +285,7 @@ def _dzien_formularza(k: Kontekst, op: OperacjaRejestru, teksty: Mapping[str, st
     # Dzień formularza to dzień z pola daty, a dopóki go nie ma, dzisiejszy
     if op.dzien is None:
         return k.zegar.dzis()
-    wynik = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
+    wynik = z_tekstow(op, _wejscie(op, teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wynik, tuple):
         return k.zegar.dzis()
     dzien = cast("Callable[[object], date]", op.dzien)
@@ -324,6 +327,10 @@ def _pole_formularza(
     rodzaj = pole.rodzaj if pole.rodzaj is not None else _rodzaj_pola(base)
     if wybory and rodzaj is RodzajPola.TEKST:
         rodzaj = RodzajPola.WYBOR
+    czesci_miesiaca = (klucz + _KONCOWKA_ROK, klucz + _KONCOWKA_MIESIAC)
+    if rodzaj is RodzajPola.MIESIAC and any(czesc in wartosci for czesc in czesci_miesiaca):
+        # Pole miesiąca wpisane przez użytkownika wraca z dwóch części, które formularz rysuje osobno
+        wartosc = "-".join(wartosci.get(czesc, "") for czesc in czesci_miesiaca)
     return Pole(
         klucz=klucz,
         etykieta=pole.etykieta,
@@ -407,6 +414,42 @@ def _dane_formularza(form: FormData) -> dict[str, str]:
         if klucz.startswith(_PODPOWIEDZ) and isinstance(wartosc, str):
             teksty[klucz.removeprefix(_PODPOWIEDZ)] = wartosc
     return teksty
+
+
+def _sciezki_miesiecy(op: OperacjaRejestru) -> frozenset[str]:
+    # Wiersz pozycji ma numer, który przesuwa się przy dodaniu i usunięciu, więc w ścieżce stoi `*` zamiast numeru
+    wynik: set[str] = set()
+    _zbierz_miesiace(op.pola, typy_pol(op.polecenie), "", wynik)
+    return frozenset(wynik)
+
+
+def _zbierz_miesiace(pola: tuple[PoleWejscia, ...], typy: Mapping[str, object], prefiks: str, wynik: set[str]) -> None:
+    for pole in pola:
+        nazwa = prefiks + pole.nazwa
+        if pole.pozycje:
+            element, _ = _rozpakuj(typy[pole.nazwa])
+            _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", typing.get_args(element)[0])), nazwa + ".*.", wynik)
+        elif _rozpakuj(typy[pole.nazwa])[0] is Okres:
+            wynik.add(nazwa)
+
+
+def _wzorzec(nazwa: str) -> str:
+    return ".".join("*" if czesc.isdigit() else czesc for czesc in nazwa.split("."))
+
+
+def _zloz_miesiace(teksty: Mapping[str, str], sciezki: frozenset[str]) -> dict[str, str]:
+    # Miesiąc wchodzi do `z_tekstow` jako jeden napis RRRR-MM, więc para kluczy się składa. Pusty rok albo miesiąc
+    # daje pusty napis, czyli brak pola, a zły rok zostaje w napisie, więc odmowa wraca przy polu miesiąca.
+    wynik = dict(teksty)
+    nazwy = {klucz.removesuffix(_KONCOWKA_MIESIAC) for klucz in teksty if klucz.endswith(_KONCOWKA_MIESIAC)}
+    nazwy |= {klucz.removesuffix(_KONCOWKA_ROK) for klucz in teksty if klucz.endswith(_KONCOWKA_ROK)}
+    for nazwa in nazwy:
+        if _wzorzec(nazwa) not in sciezki:
+            continue
+        rok = wynik.pop(nazwa + _KONCOWKA_ROK, "").strip()
+        miesiac = wynik.pop(nazwa + _KONCOWKA_MIESIAC, "")
+        wynik[nazwa] = f"{rok}-{miesiac}" if rok and miesiac else ""
+    return wynik
 
 
 def _numer_strony(tekst: str) -> int:
@@ -545,6 +588,7 @@ def tabela_operacji(
         ),
         nastepne=nastepne,
         suma=tuple(Komorka(tekst=suma.get(kolumna.nazwa, "")) for kolumna in lista.kolumny) if lista.suma else (),
+        panel=bool(lista.panel),
     )
 
 
@@ -699,18 +743,31 @@ def _stan(
     )
 
 
-def _wejscie(teksty: Mapping[str, str]) -> dict[str, str]:
-    # Pusty tekst z formularza to brak pola, a nie zła wartość
-    return {klucz: wartosc for klucz, wartosc in teksty.items() if wartosc != "" and klucz not in _RESERWACJA}
+def _wejscie(op: OperacjaRejestru, teksty: Mapping[str, str]) -> dict[str, str]:
+    # Pusty tekst z formularza to brak pola, a nie zła wartość. Para miesiąca składa się tutaj,
+    # a nie przy wczytaniu, bo formularz po odmowie ma pokazać to, co wpisał użytkownik
+    zlozone = _zloz_miesiace(teksty, _sciezki_miesiecy(op))
+    return {klucz: wartosc for klucz, wartosc in zlozone.items() if wartosc != "" and klucz not in _RESERWACJA}
 
 
-def _uzupelnij_miesiac(op: OperacjaRejestru, teksty: Mapping[str, str], miesiac: Okres) -> dict[str, str]:
-    # Puste pole miesiąca przejmuje miesiąc z adresu albo z ramy
+def _uzupelnij_miesiac(
+    op: OperacjaRejestru, teksty: Mapping[str, str], miesiac: Okres, *, puste_tez: bool
+) -> dict[str, str]:
+    # Brak pola miesiąca przejmuje miesiąc z adresu albo z ramy. Pusta para przejmuje go tylko przy odczycie,
+    # bo formularz po odmowie ma pokazywać to, co użytkownik wpisał
     typy = typy_pol(op.polecenie)
     wynik = dict(teksty)
     for pole in op.pola:
-        if not wynik.get(pole.nazwa) and _rozpakuj(typy[pole.nazwa])[0] is Okres:
-            wynik[pole.nazwa] = _tekst(miesiac)
+        nazwa = pole.nazwa
+        if _rozpakuj(typy[nazwa])[0] is not Okres:
+            continue
+        czesci = (nazwa + _KONCOWKA_ROK, nazwa + _KONCOWKA_MIESIAC)
+        ma_wpis = any(klucz in wynik for klucz in (nazwa, *czesci))
+        pusty = not any(wynik.get(klucz, "") for klucz in (nazwa, *czesci))
+        if not ma_wpis or (puste_tez and pusty):
+            for klucz in czesci:
+                wynik.pop(klucz, None)
+            wynik[nazwa] = _tekst(miesiac)
     return wynik
 
 
@@ -723,7 +780,7 @@ def _formularz(
     *,
     id_polecenia: str,
 ) -> Formularz:
-    wartosci = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, s.sr.zegar.dzis()))
+    wartosci = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, s.sr.zegar.dzis()), puste_tez=False)
     return formularz_operacji(k, op, _stan(s, parametry, wartosci, id_polecenia=id_polecenia))
 
 
@@ -922,8 +979,8 @@ async def _odczyt(
     pliki: Mapping[str, Plik],
 ) -> Response:
     # Brak wymaganego pola daje formularz bez błędów, zła wartość formularz z błędem
-    teksty = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, k.zegar.dzis()))
-    wejscie = z_tekstow(op, _wejscie(teksty), pliki, FormyDaty.KALENDARZ)
+    teksty = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, k.zegar.dzis()), puste_tez=True)
+    wejscie = z_tekstow(op, _wejscie(op, teksty), pliki, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         zle = tuple(opis for opis in wejscie if opis.kod != _KOD_BRAK_POLA)
         formularz = _formularz(s, parametry, op, k, teksty, id_polecenia="")
@@ -957,7 +1014,7 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
         return await _podglad_zapisu(s, op, request, parametry, teksty, identyfikator, d.config, wykonawca)
     # Bez potwierdzenia plik z formularza wchodzi do zapisu tak jak w wierszu poleceń; bez niego brakuje pola
     pliki = await _pliki_formularza(op, form)
-    wejscie = z_tekstow(op, _wejscie(teksty), pliki, FormyDaty.KALENDARZ)
+    wejscie = z_tekstow(op, _wejscie(op, teksty), pliki, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, teksty, wejscie, d.config, wykonawca)
     wyk = wykonaj(s.sr, Zlecenie(config=d.config, wykonawca=wykonawca, op=op, dane=wejscie, id_polecenia=identyfikator))
@@ -1292,7 +1349,7 @@ async def _podglad_zapisu(
             komunikat="Dokumenty wysyła się razem, a nie z jednego formularza.",
             co_dalej="Zaznacz dokumenty i wybierz wysyłkę zbiorczą.",
         )
-    wejscie = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
+    wejscie = z_tekstow(op, _wejscie(op, teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, teksty, wejscie, config, wykonawca)
     przyg = przygotuj(s.sr, config, wykonawca, op, wejscie)
@@ -1331,7 +1388,7 @@ async def _wykonaj_jeden(
     for pole in op.pola:
         if pole.poufne:
             teksty[pole.nazwa] = _tekst_formularza(form, pole.nazwa)
-    wejscie = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
+    wejscie = z_tekstow(op, _wejscie(op, teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, jawne, wejscie, config, wykonawca)
     skrot = _tekst_formularza(form, "skrot_podgladu")

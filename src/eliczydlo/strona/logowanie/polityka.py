@@ -20,6 +20,9 @@ OKNO_DLAWIENIA = timedelta(hours=24)
 #: Złe drugie składniki po poprawnym haśle, po których konto się blokuje.
 BLEDY_DRUGIEGO_DO_BLOKADY = 5
 CZAS_BLOKADY = timedelta(minutes=15)
+#: Po jakim czasie pobrana próba drugiego składnika bez rozstrzygnięcia (padł proces) liczy się jak błąd
+#: i rozlicza się blokadą. Krótszy czas zostawiłby próby trwające naprawdę jako zawieszone.
+CZAS_ZAWIESZENIA_PROBY = timedelta(seconds=60)
 
 #: Bezczynność i czas bezwzględny sesji zalogowanej.
 BEZCZYNNOSC = timedelta(minutes=30)

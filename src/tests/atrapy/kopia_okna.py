@@ -15,12 +15,15 @@ from pathlib import Path
 from tests.atrapy.kontekst import baza_testowa
 
 POBRANO = "2026-12-31T10:00:00"
+# NIP firmy, której config w testach wskazuje tę kopię
+NIP_FIKCYJNY = "1122004005"
 
 
 def zapisz_kopie(
     dane: Path,
     wiersze: tuple[tuple[str, str, str | None], ...] = (),
     przygotuj: Callable[[sqlite3.Connection], None] | None = None,
+    nip: str = NIP_FIKCYJNY,
 ) -> Path:
     """Kopia w `dane/kopia` z wierszami plików `(klucz, nazwa, sciezka)` i `okno.toml` wskazującym na nią.
 
@@ -45,7 +48,7 @@ def zapisz_kopie(
         conn.close()
     tresc = plik.read_bytes()
     (katalog / "kopia.json").write_text(
-        json.dumps({"pobrano": POBRANO, "sha256": hashlib.sha256(tresc).hexdigest(), "rozmiar": len(tresc)}),
+        json.dumps({"pobrano": POBRANO, "nip": nip, "sha256": hashlib.sha256(tresc).hexdigest(), "rozmiar": len(tresc)}),
         encoding="utf-8",
     )
     (dane / "okno.toml").write_text(

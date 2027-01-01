@@ -18,6 +18,8 @@ import pytest
 
 from eliczydlo.podatki import rejestr_regul as stary
 from eliczydlo.przepisy import zbior
+from eliczydlo.przepisy.kalendarz import czy_roboczy
+from eliczydlo.przepisy.terminy import przesun, przesuniecie_z_tekstu
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 
@@ -150,12 +152,25 @@ def test_wartosc_zgodna_na_wspolnym_oknie(stary_klucz: str, nowy: str, dzien: da
     assert _wartosc_nowego(nowy, dzien) == oczekiwana, (stary_klucz, nowy, dzien)
 
 
+def _n_dzien_roboczy(zdarzenie: date, liczba: int) -> date:
+    # Dzień zdarzenia się nie liczy, a dzień roboczy to dzień z kalendarza (bez sobót, niedziel i świąt).
+    dzien = zdarzenie
+    pozostalo = liczba
+    while pozostalo:
+        dzien += timedelta(days=1)
+        if czy_roboczy(dzien):
+            pozostalo -= 1
+    return dzien
+
+
 def _oczekiwany_termin(typ: str, zdarzenie: date, liczba: int) -> date | None:
     if typ == "dzien":
         return _dzien_nastepnego_miesiaca(zdarzenie, liczba)
     if typ == "dni":
         return zdarzenie + timedelta(days=liczba)
-    return None  # dni robocze zależą od kalendarza świąt, więc tu się ich nie liczy
+    if typ == "dni_roboczych":
+        return _n_dzien_roboczy(zdarzenie, liczba)
+    return None
 
 
 def test_termin_zgodny_z_rejestrem() -> None:
@@ -163,13 +178,16 @@ def test_termin_zgodny_z_rejestrem() -> None:
         if w.kod not in PRZENIESIONE or w.stary not in TERMINY:
             continue
         typ = TERMINY[w.stary][1]
+        przesuniecie = przesuniecie_z_tekstu(TERMINY[w.stary][2])
         for g in OKNA_STAREGO[w.stary]:
             for nowe in _okna_nowego(w.nowy):
                 for dzien in _wspolne_dni((g.obowiazuje_od, g.obowiazuje_do), nowe):
                     oczekiwany = _oczekiwany_termin(typ, dzien, int(g.wartosc))
                     if oczekiwany is None:
                         continue
-                    assert ZBIOR.termin(w.nowy, dzien).dzien_ustawowy == oczekiwany, (w.stary, dzien)
+                    termin = ZBIOR.termin(w.nowy, dzien)
+                    assert termin.dzien_ustawowy == oczekiwany, (w.stary, dzien)
+                    assert termin.dzien == przesun(oczekiwany, przesuniecie), (w.stary, dzien, przesuniecie)
 
 
 def test_odsetki_handlowe_dwa_okna_z_dwoma_obwieszczeniami() -> None:

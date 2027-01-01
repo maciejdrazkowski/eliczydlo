@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy, id_sprawy
 from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
@@ -131,6 +132,15 @@ def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 def nowa(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(tmp_path / "nowa.sqlite")
     conn.executescript(NOWE_TABELE)
+    yield conn
+    conn.close()
+
+
+@pytest.fixture
+def nowa_na_migracjach(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    # Prawdziwy schemat z migracji: wyzwalacze okien i CHECK-i odrzucają to, co uproszczone tabele przepuszczają.
+    conn = otworz(tmp_path / "nowa_migracje.sqlite")
+    migruj(conn, teraz=datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
     yield conn
     conn.close()
 
@@ -723,3 +733,121 @@ def test_profil_jdg_od_dnia_wpisu_przeksztalcenia_daje_odmowe(
 
     assert [o.kod for o in cel.odmowy] == ["rdzen.profil_po_przeksztalceniu"]
     assert _wiersze(nowa, "SELECT COUNT(*) FROM profil_pit") == [(0,)]
+
+
+_KONFIG_SPOLKI: dict[str, object] = {"firma": {"forma_prawna": "sp_zoo"}}
+
+
+def _odpowiedzi_cit() -> tuple[WyborSprawy, ...]:
+    return (
+        WyborSprawy(id_sprawy("rdzen.cit_status_przeksztalcenie", _ZRODLO_PRZEKSZTALCENIA), "pozostaly", "test"),
+        WyborSprawy(id_sprawy("rdzen.cit_zaliczki_przeksztalcenie", _ZRODLO_PRZEKSZTALCENIA), "miesieczna", "test"),
+    )
+
+
+def _odpowiedz(kod: str, wybor: str) -> WyborSprawy:
+    return WyborSprawy(id_sprawy(kod, _ZRODLO_PRZEKSZTALCENIA), wybor, "test")
+
+
+def test_spolka_z_kartoteka_vat_nie_pyta_o_vat_i_ma_jedno_okno_vat(
+    stara: sqlite3.Connection, nowa_na_migracjach: sqlite3.Connection
+) -> None:
+    # Kartoteka VAT spółki ma już status od dnia wpisu, więc pytanie i drugie okno od wpisu by się nakładały.
+    _dodaj_spolke(
+        stara, obowiazuje_od="2026-06-15", status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa=1
+    )
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+
+    cel = _przenies(stara, nowa_na_migracjach, _KONFIG_SPOLKI, wybory=_odpowiedzi_cit())
+
+    assert cel.odmowy == ()
+    assert cel.sprawy == ()
+    assert _wiersze(nowa_na_migracjach, 'SELECT status, czestotliwosc_jpk, metoda_kasowa, od, "do" FROM profil_vat') == [
+        ("czynny", "kwartalna", 1, "2026-06-15", None)
+    ]
+    assert _wiersze(nowa_na_migracjach, "SELECT COUNT(*) FROM profil_cit") == [(1,)]
+
+
+@pytest.mark.parametrize(("status", "czestotliwosc"), [("czynny", "miesieczna"), ("zwolniony", None)])
+def test_spolka_tylko_ze_statusem_w_configu_ma_jedno_okno_od_wpisu(
+    stara: sqlite3.Connection,
+    nowa_na_migracjach: sqlite3.Connection,
+    status: str,
+    czestotliwosc: str | None,
+) -> None:
+    # Config rozstrzyga status VAT jedną drogą: bez drugiego okna z configu i bez pytania o datę.
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+    wybory = _odpowiedzi_cit()
+    if status == "czynny":
+        wybory = (*wybory, _odpowiedz("rdzen.vat_czestotliwosc_przeksztalcenie", "miesieczna"))
+
+    cel = _przenies(stara, nowa_na_migracjach, {**_KONFIG_SPOLKI, "dzialalnosc": {"status_vat": status}}, wybory=wybory)
+
+    assert cel.odmowy == ()
+    assert cel.sprawy == ()
+    assert _wiersze(nowa_na_migracjach, 'SELECT status, czestotliwosc_jpk, od, "do" FROM profil_vat') == [
+        (status, czestotliwosc, "2026-06-15", None)
+    ]
+
+
+def test_spolka_bez_statusu_w_configu_pyta_o_vat_raz(
+    stara: sqlite3.Connection, nowa_na_migracjach: sqlite3.Connection
+) -> None:
+    # Bez kartoteki i bez configu jest jedno pytanie o status VAT, nie dwa (config i wpis).
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+
+    cel = _przenies(stara, nowa_na_migracjach, _KONFIG_SPOLKI, wybory=_odpowiedzi_cit())
+
+    assert [s.kod for s in cel.sprawy] == ["rdzen.vat_status_przeksztalcenie"]
+    assert _wiersze(nowa_na_migracjach, "SELECT COUNT(*) FROM profil_vat") == [(0,)]
+
+
+def test_spolka_z_wyborem_vat_zapisuje_jedno_okno_od_wpisu(
+    stara: sqlite3.Connection, nowa_na_migracjach: sqlite3.Connection
+) -> None:
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+    wybory = (*_odpowiedzi_cit(), _odpowiedz("rdzen.vat_status_przeksztalcenie", "zwolniony"))
+
+    cel = _przenies(stara, nowa_na_migracjach, _KONFIG_SPOLKI, wybory=wybory)
+
+    assert cel.sprawy == ()
+    assert _wiersze(nowa_na_migracjach, 'SELECT status, czestotliwosc_jpk, od, "do" FROM profil_vat') == [
+        ("zwolniony", None, "2026-06-15", None)
+    ]
+
+
+def test_spolka_z_nieznanym_statusem_w_configu_daje_odmowe_bez_okna(
+    stara: sqlite3.Connection, nowa_na_migracjach: sqlite3.Connection
+) -> None:
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+    konfiguracja = {**_KONFIG_SPOLKI, "dzialalnosc": {"status_vat": "nieznany"}}
+
+    cel = _przenies(stara, nowa_na_migracjach, konfiguracja, wybory=_odpowiedzi_cit())
+
+    assert [o.kod for o in cel.odmowy] == ["rdzen.wartosc_nieznana"]
+    assert _wiersze(nowa_na_migracjach, "SELECT COUNT(*) FROM profil_vat") == [(0,)]
+
+
+def test_wspolnik_bez_poczatku_okresu_daje_odmowe_z_wierszem(
+    stara: sqlite3.Connection, nowa_na_migracjach: sqlite3.Connection
+) -> None:
+    # Wspólnik zapisany przed migracją 0281 ma obowiazuje_od = NULL. Ma być odmowa wiersza, a nie błąd bazy ani data "None".
+    stara.execute(
+        "INSERT INTO wspolnik_spolki (id, nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania, wpisano_ts, "
+        "entity_id, obowiazuje_od, obowiazuje_do) VALUES (1, 'Wspólnik Próbny', 1, 2, 'liniowy', "
+        "'2026-01-01T00:00:00.000Z', '', NULL, NULL)"
+    )
+
+    cel = _przenies(
+        stara,
+        nowa_na_migracjach,
+        {"firma": {"forma_prawna": "sp_cywilna"}},
+        wybory=(_od_firmy("2026-01-01"),),
+    )
+
+    odmowy = [o for o in cel.odmowy if o.kod == "przeniesienie.zapis_odrzucony"]
+    assert odmowy
+    assert all(o.zrodla == (Pochodzenie("wspolnik_spolki", "1"),) for o in odmowy)
+    assert "Wiersz wspolnik_spolki nr 1" in odmowy[0].opis
+    assert "obowiazuje_od" in odmowy[0].opis
+    assert _wiersze(nowa_na_migracjach, "SELECT COUNT(*) FROM wspolnik") == [(0,)]

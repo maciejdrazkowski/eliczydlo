@@ -102,7 +102,9 @@ def zbuduj(
     finally:
         z.zamknij()
     # Cechy firmy biorą się z nowej bazy, tak samo jak przy przełączeniu, a nie z samych niepustych tabel.
-    cechowe = _brakujace_cech(nowa, niepuste, moduly)
+    # Odmowa albo sprawa zostawia firmę bez podmiotu w nowej bazie, więc odczyt firmy może dać `firma.brak`.
+    niepewna = bool(wynik.sprawy or wynik.odmowy)
+    cechowe = _brakujace_cech(nowa, niepuste, moduly, niepewna)
     brakujace = tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe), *cechowe}))
     if not czesciowo and brakujace:
         nowa.unlink(missing_ok=True)
@@ -110,7 +112,7 @@ def zbuduj(
     tabele = dowod(kopia, nowa, opisy, przyjete=wynik.przyjete)
     return Raport(
         skrot=skrot,
-        zgodny=not wynik.odmowy and not any(t.roznice for t in tabele),
+        zgodny=not wynik.odmowy and all(t.zgodna for t in tabele),
         # Bez odpowiedzi na sprawy firma nie ma jeszcze okresów, więc jej moduly nie są znane i raport nie jest pełny.
         pelny=plan.pelny and not niegotowe and not cechowe and not wynik.sprawy,
         brakujace_moduly=brakujace,
@@ -119,7 +121,7 @@ def zbuduj(
         sprawy=wynik.sprawy,
         przyjete=wynik.przyjete,
         pominiete=(*plan.pominiete, *znikajace, *(klucz for klucz, _ in niegotowe)),
-        zmiany=_zmiany_liczenia(nowa, config, moduly, zegar),
+        zmiany=_zmiany_liczenia(nowa, config, moduly, zegar, niepewna=niepewna),
         ostrzezenia=(
             plan.ostrzezenia
             + tuple(
@@ -127,6 +129,12 @@ def zbuduj(
                 for klucz, modul in niegotowe
             )
             + tuple(o.opis for o in wynik.ostrzezenia)
+            + tuple(
+                f"Suma {s.nazwa} nie zgadza się: przed {s.przed}, po {s.po}."
+                for t in tabele
+                for s in t.sumy
+                if not s.zgodna
+            )
             + tuple(
                 f"Odpowiedź na sprawę {sprawa}, której nie ma w tym przeniesieniu, nie została użyta."
                 for sprawa in wynik.nieuzyte_wybory
@@ -377,12 +385,15 @@ def _stale_brakujace() -> tuple[str, ...]:
     return tuple(modul for modul in _STALE_MODULY if modul not in gotowe)
 
 
-def _brakujace_cech(nowa: Path, niepuste: frozenset[str], moduly: tuple[str, ...]) -> tuple[str, ...]:
+def _brakujace_cech(
+    nowa: Path, niepuste: frozenset[str], moduly: tuple[str, ...], niepewna: bool
+) -> tuple[str, ...]:
     try:
         firma: Firma | None = _firma_nowej(nowa)
     except Odmowa as blad:
         # Podmiot zapisuje moduł rdzen. Bez rdzen w budowie firmy nie ma, więc firma jest nieznana.
-        if blad.kod != "firma.brak" or "rdzen" in moduly:
+        # Przy sprawie albo odmowie brak podmiotu to skutek tej sprawy albo odmowy, a nie błąd budowy.
+        if blad.kod != "firma.brak" or ("rdzen" in moduly and not niepewna):
             raise
         firma = None
     if firma is None or not firma.okresy:
@@ -392,7 +403,7 @@ def _brakujace_cech(nowa: Path, niepuste: frozenset[str], moduly: tuple[str, ...
 
 
 def _zmiany_liczenia(
-    nowa: Path, config: Path, moduly: tuple[str, ...], zegar: Zegar
+    nowa: Path, config: Path, moduly: tuple[str, ...], zegar: Zegar, *, niepewna: bool
 ) -> tuple[ZmianaLiczenia, ...]:
     kontrole = {modul: _kontrole_modulu(modul) for modul in moduly}
     # Bez żadnej kontroli nie trzeba otwierać nowej bazy ani budować kontekstu.
@@ -402,7 +413,13 @@ def _zmiany_liczenia(
     from eliczydlo.moduly import spis
 
     with closing(baza.otworz(nowa, tylko_odczyt=True)) as conn:
-        firma = wczytaj_firme(conn)
+        try:
+            firma = wczytaj_firme(conn)
+        except Odmowa as blad:
+            # Przy sprawie albo odmowie firma bez podmiotu jest nieznana, więc zmian liczenia nie ma jak policzyć.
+            if blad.kod != "firma.brak" or not niepewna:
+                raise
+            return ()
         kontekst = Kontekst(
             conn=conn,
             zegar=zegar,

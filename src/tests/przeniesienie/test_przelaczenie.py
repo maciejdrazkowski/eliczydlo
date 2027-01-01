@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -365,6 +366,27 @@ def test_wykonaj_przelacza_firme_i_nie_rusza_starej_bazy(swiat: Path) -> None:
     assert stan_firmy(stara) is StanFirmy.NOWA
     assert _pliki_ksiag(swiat) == ["eliczydlo.ksiegi.sqlite", "eliczydlo.ksiegi.znacznik.json"]
     assert not sciezka_nowej(stara).with_name(sciezka_nowej(stara).name + "-wal").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Tryb pliku i umaska istnieją tylko na POSIX.")
+def test_wykonaj_daje_nowym_plikom_tryb_starej_bazy_przy_umasce_serwera(swiat: Path) -> None:
+    # Stara baza z fixture powstaje pod domyślną umaską środowiska, więc jej tryb nie jest znany z góry.
+    # Ustawiam 0660 jawnie, żeby test sprawdzał przenoszenie trybu starej bazy, a nie to, co dała umaska.
+    stara = swiat / "eliczydlo.db"
+    os.chmod(stara, 0o660)
+    poprzednia = os.umask(0o007)
+    try:
+        skrot = _sprawdz_i_zatwierdz(swiat)
+        _wykonaj(swiat, skrot)
+    finally:
+        os.umask(poprzednia)
+
+    (kopia_starej,) = (swiat / "przeniesienie").glob("*/stara.db")
+    (kopia_ksiag,) = (swiat / "kopie-ksiag").glob("ksiegi-kopia-*.sqlite")
+    assert stat.S_IMODE(stara.stat().st_mode) == 0o660
+    assert stat.S_IMODE(sciezka_nowej(stara).stat().st_mode) == 0o660
+    assert stat.S_IMODE(kopia_starej.stat().st_mode) == 0o660
+    assert stat.S_IMODE(kopia_ksiag.stat().st_mode) == 0o660
 
 
 def test_karta_w_configu_odmawia_wykonaj_przed_plikiem_ksiag(swiat: Path) -> None:

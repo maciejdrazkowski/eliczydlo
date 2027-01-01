@@ -32,7 +32,7 @@ from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
 from eliczydlo.strona import lokalna as modul_lokalnej
-from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme, wczytaj_rejestr
 from eliczydlo.strona import dziennik
 from eliczydlo.strona.dziennik import zamaskuj
 from eliczydlo.strona.lokalna import (
@@ -54,11 +54,11 @@ KLUCZ_TESTOWY = "klucz-testowy"
 NIP = "1122004005"
 
 
-def _ustawienia(stan: Path, tmp_path: Path) -> UstawieniaStrony:
+def _ustawienia(stan: Path, tmp_path: Path, config: Path | None = None) -> UstawieniaStrony:
     return UstawieniaStrony(
         tryb=Tryb.LOKALNY,
         rejestr=tmp_path / "podmioty.toml",
-        config=None,
+        config=config,
         origin="",
         stan=stan,
         zegar=Zegar(),
@@ -95,7 +95,7 @@ class _Serwer:
     wynik: list[int]
 
 
-def _uruchom(tmp_path: Path) -> _Serwer:
+def _uruchom(tmp_path: Path, config: Path | None = None) -> _Serwer:
     stan = tmp_path / "stan"
     odczyt, zapis_fd = os.pipe()
     wejscie = os.fdopen(odczyt, "rb")
@@ -104,7 +104,7 @@ def _uruchom(tmp_path: Path) -> _Serwer:
     wynik: list[int] = []
     watek = threading.Thread(
         target=lambda: wynik.append(
-            uruchom_lokalna(_ustawienia(stan, tmp_path), False, wejscie, wyjscie)
+            uruchom_lokalna(_ustawienia(stan, tmp_path, config), False, wejscie, wyjscie)
         ),
         daemon=True,
     )
@@ -270,12 +270,15 @@ def test_post_bilet_z_kluczem_wydaje_nowy_bilet() -> None:
     assert str(odpowiedz.json()["wejscie"]).startswith("/start?bilet=")
 
 
-def _firma_w_rejestrze(tmp_path: Path, stan: str) -> None:
-    """Firma NIP w rejestrze w stanie STARA, ZAGUBIONA albo NOWA. Baza NOWA jest migrowana, bo zadania w tle ją otwierają."""
+def _config_firmy(tmp_path: Path, stan: str) -> Path:
+    """config.toml firmy NIP w stanie STARA, ZAGUBIONA albo NOWA. Baza NOWA jest migrowana, bo zadania w tle ją otwierają."""
     dom = tmp_path / NIP
     dom.mkdir()
     config = dom / "config.toml"
-    config.write_text('[sciezki]\nbaza_danych = "stara.sqlite"\n', encoding="utf-8")
+    config.write_text(
+        f'[firma]\nnip = "{NIP}"\nnazwa = "Firma {NIP}"\n\n[sciezki]\nbaza_danych = "stara.sqlite"\n',
+        encoding="utf-8",
+    )
     if stan == "STARA":
         (dom / "stara.sqlite").write_bytes(b"stara")
     elif stan == "ZAGUBIONA":
@@ -286,7 +289,13 @@ def _firma_w_rejestrze(tmp_path: Path, stan: str) -> None:
             migruj(conn, teraz=datetime(2027, 1, 10, 12, 0, tzinfo=UTC))
         finally:
             conn.close()
-    dopisz_firme(tmp_path / "podmioty.toml", WpisFirmy(id=NIP, nazwa=f"Firma {NIP}", config=config.resolve()))
+    return config.resolve()
+
+
+def _firma_w_rejestrze(tmp_path: Path, stan: str) -> None:
+    """Firma NIP w rejestrze w stanie STARA, ZAGUBIONA albo NOWA."""
+    config = _config_firmy(tmp_path, stan)
+    dopisz_firme(tmp_path / "podmioty.toml", WpisFirmy(id=NIP, nazwa=f"Firma {NIP}", config=config))
 
 
 def _token(klient: httpx.Client) -> str:
@@ -452,3 +461,110 @@ def test_bez_firmy_serwer_wstaje_i_pokazuje_liste(serwer: _Serwer) -> None:
     odpowiedz = klient.get("/firmy")
     assert odpowiedz.status_code == 200
     klient.close()
+
+
+def test_nieznany_powod_na_liscie_nie_pokazuje_komunikatu(serwer: _Serwer) -> None:
+    klient = _klient_sesji(serwer)
+    odpowiedz = klient.get("/firmy?powod=cos-innego")
+    assert odpowiedz.status_code == 200
+    assert "nie da się odczytać jako config firmy" not in odpowiedz.text
+    klient.close()
+
+
+def _start_z_biletem(serwer: _Serwer) -> tuple[httpx.Client, str]:
+    """Klient z ciasteczkiem sesji i treść strony startu, która przekierowuje dalej."""
+    klient = httpx.Client(base_url=serwer.adres, follow_redirects=False)
+    odpowiedz = klient.get(serwer.wejscie)
+    assert odpowiedz.status_code == 200
+    return klient, odpowiedz.text
+
+
+def test_config_przy_pustym_rejestrze_dopisuje_firme_i_otwiera_ja(tmp_path: Path) -> None:
+    config = _config_firmy(tmp_path, "NOWA")
+    serwer = _uruchom(tmp_path, config)
+    try:
+        klient, strona = _start_z_biletem(serwer)
+        assert 'content="0; url=/"' in strona
+        # Sesja ma firmę, więc `/` nie odsyła na listę firm
+        assert klient.get("/").headers["location"] != "/firmy"
+        wpisy = wczytaj_rejestr(tmp_path / "podmioty.toml")
+        assert [(w.id, w.config) for w in wpisy] == [(NIP, config)]
+        klient.close()
+    finally:
+        _zakoncz(serwer)
+
+
+def test_drugi_start_z_tym_samym_configiem_nie_dopisuje_ponownie(tmp_path: Path) -> None:
+    config = _config_firmy(tmp_path, "NOWA")
+    pierwszy = _uruchom(tmp_path, config)
+    _zakoncz(pierwszy)
+    drugi = _uruchom(tmp_path, config)
+    try:
+        klient, strona = _start_z_biletem(drugi)
+        assert 'content="0; url=/"' in strona
+        klient.close()
+    finally:
+        _zakoncz(drugi)
+    assert [w.config for w in wczytaj_rejestr(tmp_path / "podmioty.toml")] == [config]
+
+
+def test_config_firmy_z_rejestru_wchodzi_bez_dopisywania(tmp_path: Path) -> None:
+    _firma_w_rejestrze(tmp_path, "STARA")
+    config = (tmp_path / NIP / "config.toml").resolve()
+    serwer = _uruchom(tmp_path, config)
+    try:
+        klient, strona = _start_z_biletem(serwer)
+        assert f'content="0; url=/firmy/{NIP}/nowe-ksiegi"' in strona
+        klient.close()
+    finally:
+        _zakoncz(serwer)
+    assert [w.config for w in wczytaj_rejestr(tmp_path / "podmioty.toml")] == [config]
+
+
+def test_config_firmy_zagubionej_pokazuje_ekran_zniknietego_pliku(tmp_path: Path) -> None:
+    config = _config_firmy(tmp_path, "ZAGUBIONA")
+    serwer = _uruchom(tmp_path, config)
+    try:
+        klient, strona = _start_z_biletem(serwer)
+        assert f'content="0; url=/firmy/{NIP}/awaria"' in strona
+        ekran = klient.get(f"/firmy/{NIP}/awaria")
+        assert "zniknął" in ekran.text
+        klient.close()
+    finally:
+        _zakoncz(serwer)
+
+
+def test_nieczytelny_config_pokazuje_liste_z_komunikatem(tmp_path: Path) -> None:
+    config = tmp_path / "zepsuty" / "config.toml"
+    config.parent.mkdir()
+    config.write_text("[firma\nnip =", encoding="utf-8")
+    serwer = _uruchom(tmp_path, config)
+    try:
+        klient, strona = _start_z_biletem(serwer)
+        assert 'content="0; url=/firmy?powod=config_nieczytelny"' in strona
+        lista = klient.get("/firmy?powod=config_nieczytelny")
+        assert lista.status_code == 200
+        assert "nie da się odczytać jako config firmy" in lista.text
+        klient.close()
+    finally:
+        _zakoncz(serwer)
+    assert wczytaj_rejestr(tmp_path / "podmioty.toml") == ()
+
+
+def test_ten_sam_nip_pod_innym_configiem_to_komunikat(tmp_path: Path) -> None:
+    config_a = _config_firmy(tmp_path, "NOWA")
+    pierwszy = _uruchom(tmp_path, config_a)
+    _zakoncz(pierwszy)
+    inny = tmp_path / "inny" / "config.toml"
+    inny.parent.mkdir()
+    inny.write_text(f'[firma]\nnip = "{NIP}"\nnazwa = "Ta sama firma"\n', encoding="utf-8")
+    drugi = _uruchom(tmp_path, inny)
+    try:
+        klient, strona = _start_z_biletem(drugi)
+        assert 'content="0; url=/firmy?powod=nip_w_innym_configu"' in strona
+        lista = klient.get("/firmy?powod=nip_w_innym_configu")
+        assert "z innym configiem" in lista.text
+        klient.close()
+    finally:
+        _zakoncz(drugi)
+    assert [w.config for w in wczytaj_rejestr(tmp_path / "podmioty.toml")] == [config_a]

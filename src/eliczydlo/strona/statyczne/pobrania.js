@@ -50,10 +50,18 @@
 
   // Pobiera przez fetch z ciasteczkiem sesji tej strony i oddaje plik mostowi. `awaria` wywołuje zwykła nawigacja,
   // więc odmowa albo błąd pokażą się jak wszędzie.
+  // Przekierowanie na logowanie przychodzi jako nieprzezroczysta odpowiedź bez treści, a strona HTML to nie plik.
+  // Zapis takiej odpowiedzi dałby archiwum z logowaniem albo kody zapasowe w postaci strony.
+  function jestPlikiem(odpowiedz) {
+    var typ = (odpowiedz.headers.get("Content-Type") || "").toLowerCase();
+    return odpowiedz.ok && typ.indexOf("text/html") !== 0;
+  }
+
   function pobierzPrzezMost(adres, opcje, nazwaReczna, awaria) {
+    opcje.redirect = "manual";
     fetch(adres, opcje)
       .then(function (odpowiedz) {
-        if (!odpowiedz.ok) {
+        if (!jestPlikiem(odpowiedz)) {
           awaria();
           return null;
         }

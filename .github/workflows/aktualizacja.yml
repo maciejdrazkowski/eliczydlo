@@ -121,6 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/venv-ostatnia/bin/python" - "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT" <<'PY'
+          import json
           import sys
           from pathlib import Path
 
@@ -137,6 +138,13 @@ jobs:
               zastosowane = db.migruj(conn)
           finally:
               conn.close()
+          # Sprawdzenie nową wersją liczy oczekiwane migracje od stanu w przed.json, więc plik musi znać te z tego kroku.
+          # Dane do porównania zostają ze zrzutu wersji zasiewu.
+          zasiew = json.loads((katalog / "zasiew.json").read_text(encoding="utf-8"))
+          plik = Path(zasiew["przed"])
+          przed = json.loads(plik.read_text(encoding="utf-8"))
+          przed["zastosowane"] = sorted({*przed["zastosowane"], *zastosowane})
+          plik.write_text(json.dumps(przed, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
           print(f"ostatnia stara wersja zastosowała migracje: {zastosowane}")
           PY
 

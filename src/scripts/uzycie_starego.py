@@ -1,8 +1,9 @@
 """Użycie starego modułu w drzewie: kto go importuje i kto wymienia jego tabele w SQL.
 
 SQL sklejany w kodzie (łączenie, f-string, `format`) nie daje się rozstrzygnąć statycznie,
-więc każde takie zapytanie trafia na listę „sprawdź ręcznie”. Tryb `usuniecie` sprawdza
-K1, K4 i K5. K2, K3 i K6 zależą od wydań i czasu, więc wypisuje je do potwierdzenia.
+więc każde takie zapytanie trafia na listę „sprawdź ręcznie” i nie liczy się do braków.
+Tryb `usuniecie` sprawdza K1, K4 i K5. Importy nowych modułów (`moduly`) nie liczą się do K4 i K5.
+K2, K3 i K6 zależą od wydań i czasu, więc wypisuje je do potwierdzenia.
 
 Uruchomienie z katalogu `src/`:
     python scripts/uzycie_starego.py --modul pcc --drzewo .
@@ -25,6 +26,7 @@ SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC))
 
 from eliczydlo.przeniesienie import gotowosc  # noqa: E402
+from eliczydlo.silnik.firma import DOPUSZCZALNE, DOPUSZCZALNE_WSPOLNIKA, Cechy  # noqa: E402
 
 LOS_TABEL = Path("eliczydlo") / "silnik" / "baza" / "los_tabel.tsv"
 LOS_TESTOW = Path("tests") / "LOS.tsv"
@@ -59,21 +61,38 @@ class Uzycie:
     opis: str
 
 
+@dataclass(frozen=True, slots=True)
+class Wynik:
+    braki: tuple[str, ...]
+    reczne: tuple[Uzycie, ...]
+
+
 def uzycia(modul: str, drzewo: Path) -> tuple[Uzycie, ...]:
     """Importy modułu i zapytania SQL z tabelami modułu w całym drzewie, posortowane po pliku i linii."""
+    return _przeglad(modul, drzewo, pomin_nowe=False)
+
+
+def usuniecie(modul: str, drzewo: Path) -> Wynik:
+    """Braki K1, K4 i K5 oraz sklejany SQL do ręcznego sprawdzenia. Pusty `braki` znaczy, że warunki są spełnione."""
+    przeglad = [u for u in _przeglad(modul, drzewo, pomin_nowe=True) if not _w_pomijanych(u.plik)]
+    reczne = tuple(u for u in przeglad if u.rodzaj is RodzajUzycia.SQL_SKLEJANY)
+    braki = (*_k1(modul), *_k4(przeglad), *_k5(modul, drzewo))
+    return Wynik(braki, reczne)
+
+
+def _przeglad(modul: str, drzewo: Path, *, pomin_nowe: bool) -> tuple[Uzycie, ...]:
     tabele = _tabele_modulu(modul, drzewo)
     wynik: list[Uzycie] = []
     for plik in _pliki_python(drzewo):
         wzgledny = plik.relative_to(drzewo)
         drzewo_skladni = _drzewo_skladni(plik)
-        wynik.extend(_importy(drzewo_skladni, modul, wzgledny))
+        wynik.extend(_importy(drzewo_skladni, modul, wzgledny, pomin_nowe=pomin_nowe))
         wynik.extend(_sql(drzewo_skladni, tabele, wzgledny))
     return tuple(sorted(wynik, key=lambda u: (u.plik, u.linia, u.rodzaj.value)))
 
 
-def usuniecie(modul: str, drzewo: Path) -> tuple[str, ...]:
-    """Braki K1, K4 i K5. Pusta krotka znaczy, że te warunki są spełnione."""
-    return (*_k1(modul), *_k4(modul, drzewo), *_k5(modul, drzewo))
+def _w_pomijanych(plik: Path) -> bool:
+    return any(plik.is_relative_to(pomijany) for pomijany in POMIJANE_W_K4)
 
 
 def _pliki_python(drzewo: Path) -> Iterator[Path]:
@@ -89,7 +108,7 @@ def _drzewo_skladni(plik: Path) -> ast.Module:
         raise ValueError(f"{plik}: nie da się przeczytać: {blad}") from blad
 
 
-def _importy(drzewo_skladni: ast.Module, modul: str, plik: Path) -> Iterator[Uzycie]:
+def _importy(drzewo_skladni: ast.Module, modul: str, plik: Path, *, pomin_nowe: bool) -> Iterator[Uzycie]:
     for wezel in ast.walk(drzewo_skladni):
         if isinstance(wezel, ast.Import):
             kandydaci = [alias.name for alias in wezel.names]
@@ -99,9 +118,18 @@ def _importy(drzewo_skladni: ast.Module, modul: str, plik: Path) -> Iterator[Uzy
         else:
             continue
         # Składnik ścieżki, a nie podciąg: `pcc` trafia w `podatki.pcc`, ale nie w `pcc_stary`.
-        trafione = [k for k in kandydaci if k and modul in k.split(".")]
+        trafione = [k for k in kandydaci if k and modul in k.split(".") and not (pomin_nowe and _nowy_modul(k))]
         if trafione:
             yield Uzycie(plik, wezel.lineno, RodzajUzycia.IMPORT, f"import {trafione[0]}")
+
+
+def _nowy_modul(import_: str) -> bool:
+    # Nowe moduły leżą w pakiecie `moduly`. Strona i porównanie importują je z prefiksem `eliczydlo` albo bez niego,
+    # a testy wejść biorą przykłady nowych modułów z `tests.moduly`.
+    skladniki = import_.split(".")
+    if skladniki[:1] in (["eliczydlo"], ["tests"]):
+        skladniki = skladniki[1:]
+    return skladniki[:1] == ["moduly"]
 
 
 def _sql(drzewo_skladni: ast.Module, tabele: tuple[str, ...], plik: Path) -> Iterator[Uzycie]:
@@ -158,23 +186,36 @@ def _tabele_modulu(modul: str, drzewo: Path) -> tuple[str, ...]:
 
 
 def _k1(modul: str) -> tuple[str, ...]:
-    """Każda forma, która używa modułu, ma komplet gotowych modułów. Brak wymienia formę i moduł."""
+    """Każda dopuszczalna forma i każdy dopuszczalny wspólnik, którzy używają modułu, mają gotowe moduły.
+
+    Cechy liczy `gotowosc._moduly_cech`, tak jak `gotowosc.brakujace`. Moduł spoza `WYMAGANIA` dokładają dane firmy,
+    więc musi być gotowy w każdej dopuszczalnej formie i u każdego dopuszczalnego wspólnika.
+    """
+    poza_wymaganiami = not any(modul in moduly for _, moduly in gotowosc.WYMAGANIA)
     braki: list[str] = []
-    for gdy, moduly in gotowosc.WYMAGANIA:
-        if modul not in moduly:
-            continue
-        for wymagany in moduly:
-            if not any(g.modul == wymagany and g.gdy == gdy for g in gotowosc.GOTOWE):
-                braki.append(f"K1: forma {gdy} bez gotowego modułu {wymagany}")
+    for kto, zbior in (("forma", DOPUSZCZALNE), ("wspólnik", DOPUSZCZALNE_WSPOLNIKA)):
+        for cechy in zbior:
+            wymagane = gotowosc._moduly_cech(cechy)
+            if modul in wymagane:
+                potrzebne: frozenset[str] = wymagane
+            elif poza_wymaganiami:
+                potrzebne = frozenset({modul})
+            else:
+                continue
+            for wymagany in sorted(potrzebne):
+                if not gotowosc._gotowy(wymagany, cechy):
+                    braki.append(f"K1: {kto} {_opis(cechy)} bez gotowego modułu {wymagany}")
     return tuple(braki)
 
 
-def _k4(modul: str, drzewo: Path) -> tuple[str, ...]:
-    """Żaden stary kod nie importuje modułu ani nie czyta jego tabel."""
+def _opis(cechy: Cechy) -> str:
+    return f"{cechy.forma.name}, {cechy.ksiega.name}, {cechy.opodatkowanie.name}, {cechy.vat.name}"
+
+
+def _k4(przeglad: Sequence[Uzycie]) -> tuple[str, ...]:
+    """Żaden stary kod nie importuje modułu ani nie czyta jego tabel. Sklejany SQL idzie na listę ręczną."""
     return tuple(
-        f"K4: {u.plik}:{u.linia} {u.opis}"
-        for u in uzycia(modul, drzewo)
-        if not any(u.plik.is_relative_to(pomijany) for pomijany in POMIJANE_W_K4)
+        f"K4: {u.plik}:{u.linia} {u.opis}" for u in przeglad if u.rodzaj is not RodzajUzycia.SQL_SKLEJANY
     )
 
 
@@ -184,7 +225,8 @@ def _k5(modul: str, drzewo: Path) -> tuple[str, ...]:
     braki: list[str] = []
     for plik in _pliki_python(drzewo / "tests"):
         wzgledny = plik.relative_to(drzewo)
-        if not any(u.rodzaj is RodzajUzycia.IMPORT for u in _importy(_drzewo_skladni(plik), modul, wzgledny)):
+        importy = _importy(_drzewo_skladni(plik), modul, wzgledny, pomin_nowe=True)
+        if not any(u.rodzaj is RodzajUzycia.IMPORT for u in importy):
             continue
         los = _los_pliku(wzgledny, losy)
         if los is None:
@@ -229,23 +271,27 @@ def _wypisz_uzycia(modul: str, drzewo: Path) -> int:
     for u in wszystkie:
         if u.rodzaj is not RodzajUzycia.SQL_SKLEJANY:
             print(f"{u.plik}:{u.linia} {u.rodzaj.value} {u.opis}")
-    reczne = [u for u in wszystkie if u.rodzaj is RodzajUzycia.SQL_SKLEJANY]
-    print(f"sprawdź ręcznie ({len(reczne)})")
-    for u in reczne:
-        print(f"{u.plik}:{u.linia}")
+    _wypisz_reczne([u for u in wszystkie if u.rodzaj is RodzajUzycia.SQL_SKLEJANY])
     return 0
 
 
 def _wypisz_usuniecie(modul: str, drzewo: Path) -> int:
-    braki = usuniecie(modul, drzewo)
-    for brak in braki:
+    wynik = usuniecie(modul, drzewo)
+    for brak in wynik.braki:
         print(brak)
+    _wypisz_reczne(wynik.reczne)
     for linia in DO_POTWIERDZENIA:
         print(f"do potwierdzenia: {linia}")
-    if braki:
+    if wynik.braki:
         print(f"usunięcie modułu {modul} zablokowane")
         return 1
     return 0
+
+
+def _wypisz_reczne(reczne: Sequence[Uzycie]) -> None:
+    print(f"sprawdź ręcznie ({len(reczne)})")
+    for u in reczne:
+        print(f"{u.plik}:{u.linia}")
 
 
 if __name__ == "__main__":

@@ -217,6 +217,9 @@ ODPOWIEDZI_DOMYSLNE: Mapping[str, str] = {
     "rdzen.osoba_wycofano": "2024-06-30",
 }
 
+# Testy bez żadnej otwartej sprawy odpowiadają też, od kiedy obowiązuje status VAT z configu.
+ODPOWIEDZI_ZE_STATUSEM_VAT: Mapping[str, str] = {**ODPOWIEDZI_DOMYSLNE, "rdzen.profil_vat_od": "2019-04-01"}
+
 ODPOWIEDZI_LIMIT = 5
 
 
@@ -294,15 +297,16 @@ def test_podmiot_bierze_nip_regon_i_daty_z_configu(
 ) -> None:
     _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01T10:00:00.000Z"})
 
-    cel, nowa = _przenies_do_konca(nowa_baza, stara)
+    cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=ODPOWIEDZI_ZE_STATUSEM_VAT)
 
     assert cel.sprawy == ()
     assert cel.odmowy == ()
     assert _wiersze(nowa, "SELECT id, nip, regon, krs, data_rozpoczecia, data_zakonczenia FROM podmiot") == [
         (1, "1122003017", "123456785", None, "2019-04-01", None)
     ]
-    # Forma idzie z configu, więc jej wiersz ma pochodzenie `config` obok podmiotu.
-    assert _wiersze(nowa, "SELECT stara_tabela, stare_id, nowa_tabela, nowe_id FROM przeniesienie_id ORDER BY stara_tabela") == [
+    # Forma i status VAT idą z configu, więc ich wiersze mają pochodzenie `config` obok podmiotu.
+    assert _wiersze(nowa, "SELECT stara_tabela, stare_id, nowa_tabela, nowe_id FROM przeniesienie_id ORDER BY stara_tabela, stare_id") == [
+        ("config", "dzialalnosc.status_vat", "profil_vat", 1),
         ("config", "firma.forma_prawna", "forma_prawna", 1),
         ("podmiot", "1", "podmiot", 1),
     ]
@@ -328,7 +332,7 @@ def test_podmiot_bez_daty_rozpoczecia_pyta_uzytkownika(
         "firma": {"nip": "1122003017", "forma_prawna": "jdg"},
         "dzialalnosc": {"status_vat": "niezarejestrowany"},
     }
-    odpowiedzi = {**ODPOWIEDZI_DOMYSLNE, "rdzen.podmiot_data_rozpoczecia": "2019-04-01"}
+    odpowiedzi = {**ODPOWIEDZI_ZE_STATUSEM_VAT, "rdzen.podmiot_data_rozpoczecia": "2019-04-01"}
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=odpowiedzi, konfiguracja=konfiguracja)
 
@@ -340,7 +344,7 @@ def test_przeksztalcenie_daje_forma_prawna_od_wpisu_krs(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
     _wstaw(stara, "przeksztalcenie", {"id": 1, "data_wpisu_krs": "2026-03-15", "entity_id": "e1"})
-    odpowiedzi = {**ODPOWIEDZI_DOMYSLNE, "rdzen.forma_prawna_ksiega": "KSIEGI_RACHUNKOWE"}
+    odpowiedzi = {**ODPOWIEDZI_ZE_STATUSEM_VAT, "rdzen.forma_prawna_ksiega": "KSIEGI_RACHUNKOWE"}
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=odpowiedzi)
 
@@ -353,7 +357,11 @@ def test_przeksztalcenie_daje_forma_prawna_od_wpisu_krs(
 def test_przeksztalcenie_bez_wiersza_pyta_o_dzien_formy(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
-    odpowiedzi = {"rdzen.forma_prawna_od": "2019-04-01", "rdzen.forma_prawna_ksiega": "KPIR"}
+    odpowiedzi = {
+        "rdzen.forma_prawna_od": "2019-04-01",
+        "rdzen.forma_prawna_ksiega": "KPIR",
+        "rdzen.profil_vat_od": "2019-04-01",
+    }
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=odpowiedzi)
 
@@ -417,17 +425,25 @@ def test_ubezpieczony_przenosi_osoby_z_flaga_aktywny(
             "rola": "wlasciciel",
             "aktywny": 1,
             "adres_miejscowosc": "Testowo",
-            "utworzono_ts": "2019-01-01 10:00:00",
+            "utworzono_ts": "2019-01-01T10:00:00.000Z",
             "prawo_emerytury_renty": "brak",
         },
     )
     _wstaw(
         stara,
         "ubezpieczony",
-        {"id": 2, "imie": "Jan", "nazwisko": "Nowak", "pesel": "85050554321", "rola": "pracownik", "aktywny": 0},
+        {
+            "id": 2,
+            "imie": "Jan",
+            "nazwisko": "Nowak",
+            "pesel": "85050554321",
+            "rola": "pracownik",
+            "aktywny": 0,
+            "utworzono_ts": "2019-01-01T10:00:00.000Z",
+        },
     )
 
-    cel, nowa = _przenies_do_konca(nowa_baza, stara)
+    cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=ODPOWIEDZI_ZE_STATUSEM_VAT)
 
     assert cel.sprawy == ()
     assert _wiersze(nowa, "SELECT id, imie, nazwisko, pesel, rola, adres_miejscowosc, wycofano FROM osoba ORDER BY id") == [
@@ -442,7 +458,15 @@ def test_osoba_nieaktywna_bez_daty_zostaje_sprawa(
     _wstaw(
         stara,
         "ubezpieczony",
-        {"id": 2, "imie": "Jan", "nazwisko": "Nowak", "pesel": "85050554321", "rola": "pracownik", "aktywny": 0},
+        {
+            "id": 2,
+            "imie": "Jan",
+            "nazwisko": "Nowak",
+            "pesel": "85050554321",
+            "rola": "pracownik",
+            "aktywny": 0,
+            "utworzono_ts": "2019-01-01T10:00:00.000Z",
+        },
     )
     nowa = nowa_baza("bez_daty.sqlite")
 
@@ -453,7 +477,7 @@ def test_osoba_nieaktywna_bez_daty_zostaje_sprawa(
     assert _wiersze(nowa, "SELECT COUNT(*) FROM osoba") == [(0,)]
 
 
-def test_umowa_przenosi_kolumny_i_zostawia_dokument_pusty(
+def test_umowa_przenosi_kolumny_dokument_i_czas_zapisu(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
     _wstaw(
@@ -479,7 +503,7 @@ def test_umowa_przenosi_kolumny_i_zostawia_dokument_pusty(
     assert _wiersze(
         nowa,
         "SELECT id, rodzaj, nazwa, kontrahent, numer, data_wygasniecia, bezterminowa, dokument_id, uwagi FROM umowa",
-    ) == [(3, "umowa", "Najem lokalu", "Testowy Sp.", "U/1", "2028-12-31", 0, None, "uwaga")]
+    ) == [(3, "umowa", "Najem lokalu", "Testowy Sp.", "U/1", "2028-12-31", 0, 7, "uwaga")]
 
 
 def test_wspolnik_spolki_przenosi_okno_i_odmawia_nieznanej_formy(
@@ -592,8 +616,8 @@ def test_ten_sam_nip_z_dwoma_flagami_powiazania_to_odmowa_bez_wiersza(
 ) -> None:
     # `kontrahent_powiazany` ma klucz identyfikator, więc `1122004005` i `PL1122004005` to dwa wiersze tego
     # samego NIP. Flagi `podmiot_powiazany` różne (0 i 1) to sprzeczne dane: kontrahent nie wchodzi.
-    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "1122004005", "podmiot_powiazany": 0})
-    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "PL1122004005", "podmiot_powiazany": 1})
+    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "1122004005", "podmiot_powiazany": 0, "utworzono_ts": "2026-01-01T10:00:00.000Z"})
+    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "PL1122004005", "podmiot_powiazany": 1, "utworzono_ts": "2026-01-01T10:00:00.000Z"})
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara)
 
@@ -631,8 +655,8 @@ def test_zly_dzien_kursu_malego_podatnika_nie_bierze_dnia_z_poprzedniego_wiersza
 def test_kontrahent_powiazany_z_identyfikatorem_zagranicznym_i_samym_nip(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
-    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "DE123456789", "podmiot_powiazany": 0})
-    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "1122003025", "podmiot_powiazany": 1})
+    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "DE123456789", "podmiot_powiazany": 0, "utworzono_ts": "2026-01-01T10:00:00.000Z"})
+    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "1122003025", "podmiot_powiazany": 1, "utworzono_ts": "2026-01-01T10:00:00.000Z"})
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara)
 
@@ -768,3 +792,125 @@ def test_zmiana_statusu_vat_w_kartotece_dzieli_okno_profilu_vat(
         ("czynny", "kwartalna", 1, "2026-01-01", "2026-02-28"),
         ("zwolniony", "kwartalna", 1, "2026-03-01", None),
     ]
+
+
+def _stara_z_tsv(plik: Path) -> sqlite3.Connection:
+    """Stara baza o wszystkich kolumnach z `stary_schemat.tsv`, bo dowód czyta po nazwie każdą kolumnę opisu.
+
+    Bez ograniczeń CHECK, bo testy wstawiają tylko kolumny, których potrzebują.
+    """
+    from eliczydlo.przeniesienie.zrodlo import STARY_SCHEMAT, ZNACZNIK_MIGRACJI
+
+    tabele: dict[str, list[str]] = {}
+    for linia in STARY_SCHEMAT.read_text(encoding="utf-8").splitlines()[1:]:
+        tabela, kolumna, typ = linia.split("|")
+        if tabela != ZNACZNIK_MIGRACJI:
+            tabele.setdefault(tabela, []).append(f'"{kolumna}" {typ}')
+    conn = sqlite3.connect(plik)
+    for tabela, kolumny in tabele.items():
+        conn.execute(f'CREATE TABLE "{tabela}" ({", ".join(kolumny)})')
+    return conn
+
+
+def test_osoba_umowa_okres_kontrahent_odtwarzaja_sie_bez_roznic(tmp_path: Path) -> None:
+    # Osoba bez emerytury i niepełnosprawności, umowa z dokumentem i czasem z migracji 0044, okres i powiązany kontrahent.
+    from dataclasses import replace
+
+    from eliczydlo.przeniesienie import opis as opis_modulu
+    from eliczydlo.przeniesienie.dowod import dowod
+    from eliczydlo.przeniesienie.moduly import rdzen as rdzen_modul
+    from eliczydlo.silnik import baza
+
+    stara = _stara_z_tsv(tmp_path / "stara.sqlite")
+    _wstaw(
+        stara,
+        "ubezpieczony",
+        {
+            "id": 1,
+            "imie": "Anna",
+            "nazwisko": "Kowalska",
+            "pesel": "90010112345",
+            "rola": "wlasciciel",
+            "aktywny": 1,
+            "utworzono_ts": "2019-01-01T10:00:00.000Z",
+            "prawo_emerytury_renty": "0",
+            "stopien_niepelnosprawnosci": "0",
+        },
+    )
+    _wstaw(
+        stara,
+        "umowa",
+        {
+            "id": 3,
+            "rodzaj": "umowa",
+            "nazwa": "Najem lokalu",
+            "kontrahent": "Testowy Sp.",
+            "numer": "U/1",
+            "data_wygasniecia": "2028-12-31",
+            "bezterminowa": 0,
+            "dokument_id": 7,
+            "uwagi": "uwaga",
+            "utworzono": "2026-01-02 09:00:00",
+        },
+    )
+    _wstaw(
+        stara,
+        "okres_zawieszenia",
+        {
+            "id": 1,
+            "rejestr": "ceidg",
+            "podstawa": "choroba",
+            "od": "2026-01-01",
+            "do": "2026-01-31",
+            "utworzono": "2026-01-01T10:00:00.000Z",
+        },
+    )
+    _wstaw(
+        stara,
+        "kontrahent_powiazany",
+        {
+            "identyfikator": "PL1122004005",
+            "podmiot_powiazany": 1,
+            "utworzono_ts": "2026-01-01T10:00:00.000Z",
+        },
+    )
+    stara.commit()
+    stara.close()
+
+    nowa = baza.otworz(tmp_path / "nowa.sqlite")
+    baza.migruj(nowa, teraz=ZEGAR.teraz())
+    stara_do_przeniesienia = sqlite3.connect(tmp_path / "stara.sqlite")
+    _przenies(stara_do_przeniesienia, nowa, KONFIG_FIRMY)
+    stara_do_przeniesienia.close()
+    nowa.commit()
+    nowa.close()
+
+    pelny = opis_modulu.wczytaj(Path(rdzen_modul.__file__).resolve().parents[1] / "opisy" / "rdzen.toml")
+    wybrany = replace(
+        pelny,
+        tabele=tuple(t for t in pelny.tabele if t.stara in {"ubezpieczony", "umowa", "okres_zawieszenia", "kontrahent_powiazany"}),
+        kontrole=(),
+    )
+    wyniki = {w.tabela: w for w in dowod(tmp_path / "stara.sqlite", tmp_path / "nowa.sqlite", (wybrany,))}
+
+    assert {t: (w.wierszy_przed, w.wierszy_po) for t, w in wyniki.items()} == {
+        "ubezpieczony": (1, 1),
+        "umowa": (1, 1),
+        "okres_zawieszenia": (1, 1),
+        "kontrahent_powiazany": (1, 1),
+    }
+    assert [r for w in wyniki.values() for r in w.roznice] == []
+
+
+def test_odtworzenie_nie_zwraca_null_jako_entity_id() -> None:
+    # Stara kolumna entity_id jest NOT NULL, więc NULL w odtworzeniu to różnica przy każdym wierszu.
+    import tomllib
+    from pathlib import Path as SciezkaPliku
+
+    from eliczydlo.przeniesienie.moduly import rdzen as rdzen_modul
+
+    opis = tomllib.loads(
+        (SciezkaPliku(rdzen_modul.__file__).resolve().parents[1] / "opisy" / "rdzen.toml").read_text(encoding="utf-8")
+    )
+    for tabela in opis["tabela"]:
+        assert "NULL AS entity_id" not in tabela["odtworzenie"], tabela["stara"]

@@ -273,26 +273,27 @@ def cofnij_zbiorcza(k: Kontekst, p: CofnijZbiorcza) -> None:
 
 
 def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+    # Pozycja wchodzi do okresu według terminu, bo termin może wypaść w innym miesiącu niż czynność.
     wynik: list[Zobowiazanie] = []
     dzis = k.zegar.dzis()
     zbiorcze: set[str] = set()
     for klucz in baza.wybrane_miesiace(k.conn):
-        miesiac = _okres_klucza(klucz)
-        # Zbiorcza pozycja wchodzi do okresu, który obejmuje ostatni dzień miesiąca, bo na ten dzień reguła ją liczy.
-        if not okres.od <= miesiac.do <= okres.do:
+        # Zbiorcza liczy się za miesiąc czynności. Jej czynności nie pokazuje się osobno także wtedy, gdy termin leży poza okresem zapytania.
+        zobowiazanie = _zobowiazanie_zbiorcze(k, _okres_klucza(klucz))
+        if zobowiazanie is None:
             continue
-        zobowiazanie = _zobowiazanie_zbiorcze(k, miesiac)
-        if zobowiazanie is not None:
+        zbiorcze.add(klucz)
+        if okres.od <= zobowiazanie.termin.dzien <= okres.do:
             wynik.append(zobowiazanie)
-            zbiorcze.add(klucz)
     for wiersz in baza.lista(k.conn):
-        if not okres.od <= wiersz.dzien <= okres.do:
-            continue
         czynnosc = _czynnosc(k, wiersz, dzis)
+        # Przeniesiona czynność i czynność bez terminu albo bez podatku nie mają pozycji.
+        if czynnosc.podatek is None or czynnosc.termin is None:
+            continue
         # Czynność zbiorczej deklaracji jest już w pozycji miesiąca, a pożyczka wspólnika zostaje osobno.
         if _klucz_dnia(wiersz.dzien) in zbiorcze and _wchodzi_do_zbiorczej(czynnosc):
             continue
-        if czynnosc.podatek is None or czynnosc.termin is None:
+        if not okres.od <= czynnosc.termin.dzien <= okres.do:
             continue
         # Zwolnienie z warunkiem PCC-3 nie ma kwoty, bo podatek wynosi 0, a obowiązek złożenia deklaracji zostaje.
         if _deklaracja_dla_zwolnienia(czynnosc.obliczenie):

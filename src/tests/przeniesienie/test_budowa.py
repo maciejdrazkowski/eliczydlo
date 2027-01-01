@@ -5,6 +5,7 @@ Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 """
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -13,8 +14,9 @@ import pytest
 
 from eliczydlo.przeniesienie import budowa, gotowosc, zrodlo
 from eliczydlo.przeniesienie.budowa import zbuduj
-from eliczydlo.przeniesienie.cel import RodzajOdpowiedzi, SprawaPrzeniesienia, WyborSprawy
+from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, RodzajOdpowiedzi, SprawaPrzeniesienia, WyborSprawy
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania
+from eliczydlo.przeniesienie.liczenie import KontrolaLiczenia
 from eliczydlo.przeniesienie.opis import wczytaj
 from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
@@ -403,6 +405,97 @@ def test_moduly_cech_firmy_przy_czesciowo_false_daja_odmowe_z_pelna_lista_i_bez_
     assert info.value.kod == "przeniesienie.modul_niegotowy"
     assert info.value.komunikat == "Niegotowe moduły: " + ", ".join(BRAKI_JDG_KPIR) + "."
     assert not (swiat / "nowa.db").exists()
+
+
+def _opis_z_kontrola_kwot(nowy: str) -> str:
+    return OPIS_RDZEN + (
+        "\n[[kontrola]]\n"
+        'nazwa = "kwoty kontrahentów"\n'
+        'kolumny = ["kontrahent.id"]\n'
+        'stary = "SELECT SUM(id) * 100 FROM kontrahent"\n'
+        f'nowy = "{nowy}"\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("nowy", "zgodny"),
+    [
+        pytest.param("SELECT SUM(id) * 100 FROM kontrahent_nowy", True, id="jednakowe-sumy"),
+        pytest.param("SELECT (SUM(id) + 5) * 100 FROM kontrahent_nowy", False, id="zamienione-kwoty"),
+    ],
+)
+def test_niezgodna_suma_kontrolna_odbiera_zgodnosc_i_pokazuje_ostrzezenie(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch, nowy: str, zgodny: bool
+) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    (swiat / "opisy" / "rdzen.toml").write_text(_opis_z_kontrola_kwot(nowy), encoding="utf-8")
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.zgodny is zgodny
+    niezgodne = [o for o in raport.ostrzezenia if o.startswith("Suma kwoty kontrahentów")]
+    assert niezgodne == ([] if zgodny else ["Suma kwoty kontrahentów nie zgadza się: przed 1.00, po 6.00."])
+
+
+def _zaladuj_bez_podmiotu(
+    sprawy: tuple[SprawaPrzeniesienia, ...] = (), odmowy: tuple[OdmowaPrzeniesienia, ...] = ()
+) -> Callable[..., WynikLadowania]:
+    # Prawdziwy `rdzen` nie wstawia podmiotu, gdy brakuje daty albo NIP. Nowa baza ma tylko pustą tabelę podmiot.
+    def zaladuj(
+        _z: zrodlo.Zrodlo, conn: sqlite3.Connection, _moduly: tuple[str, ...], _wybory: object, _zegar: Zegar
+    ) -> WynikLadowania:
+        conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nip TEXT)")
+        return WynikLadowania(sprawy=sprawy, odmowy=odmowy, przyjete=(), ostrzezenia=(), nieuzyte_wybory=())
+
+    return zaladuj
+
+
+def _nie_wolana(_kontekst: object) -> tuple[()]:
+    raise AssertionError("Bez firmy kontrola liczenia nie może być wołana.")
+
+
+def test_brak_daty_rozpoczecia_daje_raport_ze_sprawa_zamiast_bledu_firmy(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    monkeypatch.setattr(budowa, "_kontrole_modulu", lambda _modul: (KontrolaLiczenia(pole="pit", funkcja=_nie_wolana),))
+    sprawa = SprawaPrzeniesienia(
+        sprawa="rdzen.podmiot_data_rozpoczecia:0",
+        kod="rdzen.podmiot_data_rozpoczecia",
+        opis="Od kiedy firma prowadzi działalność?",
+        rodzaj=RodzajOdpowiedzi.DATA,
+        wybory=(),
+    )
+    monkeypatch.setattr(budowa, "zaladuj", _zaladuj_bez_podmiotu(sprawy=(sprawa,)))
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.sprawy == (sprawa,)
+    assert raport.zmiany == ()
+    assert raport.pelny is False
+    assert raport.brakujace_moduly == ("bank", "faktury", "ordynacja", "vat")
+
+
+def test_odmowa_podmiotu_bez_nip_daje_raport_z_odmowa_zamiast_bledu_firmy(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    odmowa = OdmowaPrzeniesienia(
+        kod="rdzen.podmiot_bez_nip",
+        zrodla=(),
+        opis="Config nie podaje NIP firmy, a podmiot bez NIP nie powstaje.",
+        co_dalej="Dopisz firma.nip do config.toml i uruchom przeniesienie od nowa.",
+    )
+    monkeypatch.setattr(budowa, "zaladuj", _zaladuj_bez_podmiotu(odmowy=(odmowa,)))
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert [o.kod for o in raport.odmowy] == ["rdzen.podmiot_bez_nip"]
+    assert raport.sprawy == ()
+    assert raport.zgodny is False
 
 
 def test_firma_zmieniona_w_trakcie_wymaga_modulow_obu_okresow(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:

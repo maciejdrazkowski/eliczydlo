@@ -6,6 +6,7 @@ Wartość spoza słownika daje odmowę przeniesienia, a wiersz nie wchodzi do no
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from collections.abc import Mapping
@@ -147,9 +148,9 @@ def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None
     if rodzaj is None or zrodlo is None:
         return
     sciezka = odczyt.tekst(w["sciezka"]) or None
-    sha = odczyt.tekst(w["hash_sha256"]) or None
+    sha_stary = odczyt.tekst(w["hash_sha256"]) or None
     wersja = odczyt.calkowita_lub_brak("wersja", w["wersja"])
-    if (sciezka is None and sha is None) or wersja is None:
+    if (sciezka is None and sha_stary is None) or wersja is None:
         c.odmowa(
             _ODRZUCONO,
             zrodla,
@@ -157,6 +158,18 @@ def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None
             "Popraw dokument w starym programie.",
         )
         return
+    sha: str | None = None
+    if sha_stary is not None:
+        try:
+            sha = skrot_hex(sha_stary)
+        except ValueError:
+            c.odmowa(
+                _ODRZUCONO,
+                zrodla,
+                f"Pole hash_sha256 dokumentu nie jest skrótem SHA-256 w base64: „{sha_stary}”.",
+                "Popraw skrót dokumentu w starym programie.",
+            )
+            return
     try:
         kwota = _kwota_brutto(w["kwota_brutto"])
     except Odmowa as odmowa:
@@ -281,6 +294,16 @@ def _plik_dokumentu(
     if utworzono is not None:
         plik["utworzono"] = utworzono
     return c.wstaw("plik", plik, zrodla=zrodla)
+
+
+def skrot_hex(skrot_base64: str) -> str:
+    """Skrót ze starej bazy (base64 z surowego SHA-256, jak podaje go KSeF) w zapisie szesnastkowym, jak w `plik.sha256`.
+
+    Zły zapis albo długość inna niż 32 bajty to `ValueError`, bo wtedy nie wiadomo, który plik to jest."""
+    bajty = base64.b64decode(skrot_base64, validate=True)
+    if len(bajty) != 32:
+        raise ValueError(f"skrót ma {len(bajty)} bajtów zamiast 32")
+    return bajty.hex()
 
 
 def _typ_mime(sciezka: str | None) -> str:

@@ -46,6 +46,10 @@ class Suma:
     przed: str
     po: str
 
+    @property
+    def zgodna(self) -> bool:
+        return self.przed == self.po
+
 
 @dataclass(frozen=True, slots=True)
 class DowodTabeli:
@@ -54,6 +58,10 @@ class DowodTabeli:
     wierszy_po: int
     sumy: tuple[Suma, ...]
     roznice: tuple[RoznicaKomorki, ...]
+
+    @property
+    def zgodna(self) -> bool:
+        return not self.roznice and all(s.zgodna for s in self.sumy)
 
 
 def skrot_tabeli(conn: sqlite3.Connection, tabela: str) -> str:
@@ -169,15 +177,21 @@ def _przyjete_dla(t: OpisTabeli, przyjete: tuple[PrzyjetaRoznica, ...]) -> froze
 
 
 def _podwojone(nowa: sqlite3.Connection, stara: str, nowe: tuple[str, ...]) -> list[tuple[str, str]]:
-    """Pary (stare id, nowa tabela), z których powstało co najmniej dwa nowe wiersze tej tabeli."""
+    """Pary (stare id, nowa tabela), z których powstało co najmniej dwa nowe wiersze tej tabeli.
+
+    Zmiana statusu VAT dzieli okno profilu na dwa wiersze profilu VAT. Drugi z nich ma pochodzenie
+    `zmiana_ustawienia`, więc nie liczy się jako podwojenie profilu.
+    """
     if not nowe:
         return []
     znaki = ", ".join("?" for _ in nowe)
     sql = (
-        "SELECT stare_id, nowa_tabela FROM przeniesienie_id "
-        f"WHERE stara_tabela = ? AND nowa_tabela IN ({znaki}) "
-        "GROUP BY stare_id, nowa_tabela HAVING COUNT(DISTINCT nowe_id) > 1 "
-        "ORDER BY stare_id, nowa_tabela"
+        "SELECT p.stare_id, p.nowa_tabela FROM przeniesienie_id p "
+        f"WHERE p.stara_tabela = ? AND p.nowa_tabela IN ({znaki}) "
+        "AND NOT EXISTS (SELECT 1 FROM przeniesienie_id z "
+        "WHERE z.stara_tabela = 'zmiana_ustawienia' AND z.nowa_tabela = p.nowa_tabela AND z.nowe_id = p.nowe_id) "
+        "GROUP BY p.stare_id, p.nowa_tabela HAVING COUNT(DISTINCT p.nowe_id) > 1 "
+        "ORDER BY p.stare_id, p.nowa_tabela"
     )
     return [(str(r[0]), str(r[1])) for r in nowa.execute(sql, (stara, *nowe))]
 

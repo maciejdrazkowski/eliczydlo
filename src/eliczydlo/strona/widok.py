@@ -278,6 +278,8 @@ class Tabela:
     zgody: ZgodyTabeli | None = None
     nastepne: str = ""
     suma: tuple[Komorka, ...] = ()
+    # Z panelem odsyłacz wiersza ładuje panel, więc strzałki mogą iść za wierszem; bez panelu odsyłacz to zwykły adres
+    panel: bool = False
 
     def __post_init__(self) -> None:
         if len(self.kolumny) > _MAX_KOLUMN_TABELI:
@@ -309,6 +311,14 @@ class Zestawienie:
             raise ValueError(f"Zestawienie {self.id} nie ma zgód w wierszach.")
 
 
+def rozbij_miesiac(tekst: str) -> tuple[str, str]:
+    # Zapis RRRR-MM dzieli się na rok i miesiąc po ostatnim myślniku, a rok zostaje taki, jaki był, także zły
+    if "-" not in tekst:
+        return tekst, ""
+    rok, _, miesiac = tekst.rpartition("-")
+    return rok, miesiac
+
+
 @dataclass(frozen=True, slots=True)
 class Pole:
     klucz: str
@@ -321,6 +331,9 @@ class Pole:
     wybory: tuple[tuple[str, str], ...] = ()
     klucz_wyboru: str = ""
     wybrane: str = ""
+    # Pole miesiąca: rok i miesiąc wypełnia `__post_init__` z wartości, więc każde takie pole ma je tak samo
+    rok: str = ""
+    miesiac: str = ""
     szerokosc: Szerokosc = Szerokosc.M
     odswieza: bool = False
     # Klucz kotwicy i błędu, gdy ta sama nazwa pola stoi na stronie drugi raz; pusty znaczy klucz
@@ -335,6 +348,10 @@ class Pole:
     def __post_init__(self) -> None:
         if self.rodzaj is RodzajPola.PODPOWIEDZ and not self.klucz_wyboru:
             raise ValueError(f"Podpowiedź {self.klucz} nie ma klucz_wyboru.")
+        if self.rodzaj is RodzajPola.MIESIAC and not (self.rok or self.miesiac):
+            rok, miesiac = rozbij_miesiac(self.wartosc)
+            object.__setattr__(self, "rok", rok)
+            object.__setattr__(self, "miesiac", miesiac)
 
 
 @dataclass(frozen=True, slots=True)

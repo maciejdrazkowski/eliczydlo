@@ -34,6 +34,19 @@ class Pozycje:
     grupa_storna: tuple[str, ...] = ()
 
 
+# Relacja w warunku częściowego indeksu. Generator zna tylko te trzy.
+Relacja: TypeAlias = Literal["IS NULL", "IS NOT NULL", "= 'storno'"]
+
+
+@dataclass(frozen=True, slots=True)
+class Klucz:
+    # Kolumna albo `ifnull(kolumna, stała)`, jak w indeksie `strata_rok`.
+    kolumny: tuple[str, ...]
+    # Warunek WHERE częściowego indeksu, w kolejności z migracji. Pusty przy zwykłym UNIQUE.
+    # Podmiana stosuje go do wiersza istniejącego i do NEW, bo indeks nie widzi innych wierszy.
+    gdy: tuple[tuple[str, Relacja], ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class OpisTabeli:
     klasa: Klasa
@@ -46,7 +59,7 @@ class OpisTabeli:
     # Klucz czynny działa tylko, gdy ta kolumna nie jest NULL.
     klucz_gdy: str | None = None
     # Wszystkie UNIQUE poza `id`. Kontrola schematu je czyta, a `podmiana` szuka nimi konfliktu.
-    klucze: tuple[tuple[str, ...], ...] = ()
+    klucze: tuple[Klucz, ...] = ()
     # Wolno zmienić raz, z NULL na wartość.
     dopinane: tuple[str, ...] = ()
     # Wartości kolumny `zamkniecie.ksiega`.
@@ -66,12 +79,15 @@ class OpisTabeli:
 # Tabele rdzenia w kolejności migracji 0001_rdzen.sql. Moduły dopisują swoje tabele.
 TABELE: dict[str, OpisTabeli] = {
     "dziennik_zdarzen": OpisTabeli(Klasa.DZIENNIK, "rdzen"),
-    "wykonanie_operacji": OpisTabeli(Klasa.STAN, "rdzen", klucze=(("id_polecenia",),)),
+    "wykonanie_operacji": OpisTabeli(Klasa.STAN, "rdzen", klucze=(Klucz(("id_polecenia",)),)),
     "plik": OpisTabeli(
         Klasa.DZIENNIK,
         "rdzen",
         dopinane=("sha256", "rozmiar"),
-        klucze=(("klucz",), ("sha256",)),
+        klucze=(
+            Klucz(("klucz",)),
+            Klucz(("sha256",), gdy=(("sha256", "IS NOT NULL"),)),
+        ),
     ),
     "plik_oczekujacy": OpisTabeli(Klasa.STAN, "rdzen"),
     "podmiot": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
@@ -105,28 +121,33 @@ TABELE: dict[str, OpisTabeli] = {
             "trg_okres_zawieszenia_nakladanie_zmiana",
         ),
     ),
-    "zdarzenie_podmiotu": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(("cofa_id",),)),
-    "osoba": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(("pesel",),)),
+    "zdarzenie_podmiotu": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),)),
+    "osoba": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("pesel",)),)),
     "podatek_lokalny": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
     "kontrahent": OpisTabeli(
-        Klasa.KARTOTEKA, "rdzen", klucze=(("nip",), ("identyfikator",))
+        Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("nip",)), Klucz(("identyfikator",)))
     ),
     "obliczenie_zapisane": OpisTabeli(Klasa.OBLICZENIE, "rdzen"),
     "obliczenie_kwota": OpisTabeli(
-        Klasa.OBLICZENIE, "rdzen", klucze=(("obliczenie_id", "klucz"),)
+        Klasa.OBLICZENIE, "rdzen", klucze=(Klucz(("obliczenie_id", "klucz")),)
     ),
     "zamkniecie": OpisTabeli(
         Klasa.DECYZJA,
         "rdzen",
         klucz_czynny=("ksiega", "od", "do"),
-        klucze=(("cofa_id",),),
+        klucze=(Klucz(("cofa_id",)),),
         wlasne=("trg_zamkniecie_handlowe",),
     ),
     "deklaracja": OpisTabeli(
         Klasa.DOKUMENT,
         "rdzen",
         korekta="calosc",
-        klucze=(("koryguje_id",),),
+        klucze=(
+            Klucz(
+                ("koryguje_id",),
+                gdy=(("koryguje_id", "IS NOT NULL"), ("zatwierdzono", "IS NOT NULL")),
+            ),
+        ),
     ),
     "deklaracja_uzasadnienie": OpisTabeli(Klasa.DZIENNIK, "rdzen"),
     "wysylka": OpisTabeli(
@@ -141,45 +162,56 @@ TABELE: dict[str, OpisTabeli] = {
             "upo_numer",
             "upo_plik_id",
         ),
-        klucze=(("id_polecenia",), ("deklaracja_id",)),
+        klucze=(
+            Klucz(("id_polecenia",)),
+            Klucz(
+                ("deklaracja_id",),
+                gdy=(("deklaracja_id", "IS NOT NULL"), ("zakonczono", "IS NULL")),
+            ),
+        ),
     ),
-    "zlozenie": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(("cofa_id",),)),
+    "zlozenie": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),)),
     "oswiadczenie": OpisTabeli(
         Klasa.DECYZJA,
         "rdzen",
         klucz_czynny=("rodzaj", "kod", "od", "do", "osoba_id"),
-        klucze=(("cofa_id",),),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "kwota_wpisana": OpisTabeli(
         Klasa.DECYZJA,
         "rdzen",
         klucz_czynny=("rodzaj", "kod", "od", "do", "osoba_id"),
-        klucze=(("cofa_id",),),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "kurs_waluty": OpisTabeli(
         Klasa.DECYZJA,
         "rdzen",
         klucz_czynny=("cel", "waluta", "w_walucie", "na"),
-        klucze=(("cofa_id",),),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "strata": OpisTabeli(
         Klasa.KARTOTEKA,
         "rdzen",
-        klucze=(("podatek", "rok", "zrodlo", "ifnull(osoba_id, 0)"),),
+        klucze=(
+            Klucz(
+                ("podatek", "rok", "zrodlo", "ifnull(osoba_id, 0)"),
+                gdy=(("wycofano", "IS NULL"),),
+            ),
+        ),
     ),
     "strata_odliczenie": OpisTabeli(
         Klasa.DECYZJA,
         "rdzen",
         klucz_czynny=("strata_id", "rok"),
-        klucze=(("cofa_id",),),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "zakres_skladek": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
-    "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(("plik_id",),)),
+    "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
         "rdzen",
         klucz_czynny=("dokument_a_id", "dokument_b_id"),
-        klucze=(("cofa_id",),),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "umowa": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
     "kopia_zapasowa": OpisTabeli(Klasa.DZIENNIK, "rdzen"),
@@ -195,7 +227,12 @@ TABELE: dict[str, OpisTabeli] = {
             "dekret_id",
             "kpir_wpis_id",
         ),
-        klucze=(("koryguje_id",),),
+        klucze=(
+            Klucz(
+                ("koryguje_id",),
+                gdy=(("rodzaj_zapisu", "= 'storno'"),),
+            ),
+        ),
     ),
     "zaplata": OpisTabeli(
         Klasa.ZAPIS,
@@ -203,8 +240,13 @@ TABELE: dict[str, OpisTabeli] = {
         klucz_czynny=("wyciag_pozycja_id", "faktura_sprzedazy_id", "faktura_zakupu_id"),
         klucz_gdy="wyciag_pozycja_id",
         dopinane=("podzielona",),
-        klucze=(("koryguje_id",),),
+        klucze=(
+            Klucz(
+                ("koryguje_id",),
+                gdy=(("rodzaj_zapisu", "= 'storno'"),),
+            ),
+        ),
     ),
-    "czynnosc_cywilnoprawna": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(("cofa_id",),)),
-    "pcc_deklaracja_zbiorcza": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(("cofa_id",),)),
+    "czynnosc_cywilnoprawna": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
+    "pcc_deklaracja_zbiorcza": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
 }

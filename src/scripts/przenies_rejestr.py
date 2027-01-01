@@ -143,7 +143,7 @@ maly_podatnik_pit_euro|pit.maly_podatnik_euro|EUR|Próg małego podatnika PIT
 maly_podatnik_vat_euro|vat.maly_podatnik_euro|EUR|Próg małego podatnika VAT
 maly_podatnik_vat_posrednik_euro|vat.maly_podatnik_posrednik_euro|EUR|Próg małego podatnika VAT przy pośrednictwie
 vat_kwartalny_ryczalt_spolki_euro|vat.kwartalny_ryczalt_spolki_euro|EUR|Próg rozliczania VAT kwartalnie dla spółki
-sme_limit_obrotu_ue|vat.sme_limit_obrotu_ue|ZL|Limit obrotu w procedurze SME
+sme_limit_obrotu_ue|vat.sme_limit_obrotu_ue|EUR|Limit obrotu w procedurze SME
 oss_prog_sprzedazy_eur|vat.oss_prog_sprzedazy_eur|EUR|Próg sprzedaży wysyłkowej dla OSS w euro
 oss_prog_sprzedazy_pln|vat.oss_prog_sprzedazy_pln|ZL|Próg sprzedaży wysyłkowej dla OSS w złotych
 vat_stawka_obnizona_8|vat.stawka_obnizona_8|ULAMEK|Stawka obniżona 8 procent
@@ -272,19 +272,19 @@ zapis_przychodu_kpir_dzien|kpir.zapis_przychodu_dzien|dzien|NASTEPNY_ROBOCZY|Ter
 wycena_spisu_dni|kpir.wycena_spisu_dni|dni|BRAK|Termin wyceny spisu z natury
 pfron_dzien_wplaty|place.pfron_dzien_wplaty|dzien|NASTEPNY_ROBOCZY|Termin wpłaty na PFRON
 ppk_wplaty_dzien|place.ppk_wplaty_dzien|dzien|NASTEPNY_ROBOCZY|Termin wpłaty PPK
-wynagrodzenie_termin_wyplaty_dnia|place.wynagrodzenie_termin_wyplaty_dnia|dzien|NASTEPNY_ROBOCZY|Termin wypłaty wynagrodzenia
-korekta_119g_termin_dni|ordynacja.korekta_119g_termin_dni|dni|BRAK|Termin korekty po zawiadomieniu z art. 200
+wynagrodzenie_termin_wyplaty_dnia|place.wynagrodzenie_termin_wyplaty_dnia|dzien|POPRZEDNI_ROBOCZY|Termin wypłaty wynagrodzenia
+korekta_119g_termin_dni|ordynacja.korekta_119g_termin_dni|dni|NASTEPNY_ROBOCZY|Termin korekty po zawiadomieniu z art. 200
 vat_dni_ulgi_zle_dlugi|vat.ulga_zle_dlugi_dni|dni|BRAK|Liczba dni od terminu płatności dla ulgi na złe długi
 vat_dni_kasowa_nabywca_nieczynny|vat.kasowa_nabywca_nieczynny_dni|dni|BRAK|Liczba dni dla kasowego rozliczenia z nabywcą nieczynnym
-vat_dni_faktury_budowlanej|vat.faktura_budowlana_dni|dni|BRAK|Liczba dni od wykonania usługi budowlanej na fakturze
-vat_rachunek_termin_postanowienia_dni|vat.rachunek_termin_postanowienia_dni|dni|BRAK|Termin wydania postanowienia przy rachunku
-sme_dni_informacji_po_przekroczeniu|vat.sme_dni_informacji_po_przekroczeniu|dni|BRAK|Termin informacji po przekroczeniu limitu SME
-biala_lista_dni_zaw_nr|bank.biala_lista_dni_zaw_nr|dni|BRAK|Termin zgłoszenia ZAW-NR po zleceniu przelewu
+vat_dni_faktury_budowlanej|vat.faktura_budowlana_dni|dni|NASTEPNY_ROBOCZY|Liczba dni od wykonania usługi budowlanej na fakturze
+vat_rachunek_termin_postanowienia_dni|vat.rachunek_termin_postanowienia_dni|dni|NASTEPNY_ROBOCZY|Termin wydania postanowienia przy rachunku
+sme_dni_informacji_po_przekroczeniu|vat.sme_dni_informacji_po_przekroczeniu|dni_roboczych|BRAK|Termin informacji po przekroczeniu limitu SME
+biala_lista_dni_zaw_nr|bank.biala_lista_dni_zaw_nr|dni|NASTEPNY_ROBOCZY|Termin zgłoszenia ZAW-NR po zleceniu przelewu
 zmiana_danych_ceidg_termin_dni|ordynacja.zmiana_danych_ceidg_dni|dni|BRAK|Termin zgłoszenia zmiany danych w CEIDG
 crbr_termin_dni_roboczych|bank.crbr_termin_dni_roboczych|dni_roboczych|BRAK|Termin zgłoszenia do rejestru beneficjentów
-pcc_zgloszenie_termin_dni|pcc.zgloszenie_termin_dni|dni|BRAK|Termin zgłoszenia czynności PCC
+pcc_zgloszenie_termin_dni|pcc.zgloszenie_termin_dni|dni|NASTEPNY_ROBOCZY|Termin zgłoszenia czynności PCC
 cit_zle_dlugi_dni|cit.zle_dlugi_dni|dni|BRAK|Liczba dni od terminu płatności dla złych długów CIT
-zaplata_dni_od_doreczenia|ordynacja.zaplata_dni_od_doreczenia|dni|BRAK|Termin płatności od doręczenia decyzji
+zaplata_dni_od_doreczenia|ordynacja.zaplata_dni_od_doreczenia|dni|NASTEPNY_ROBOCZY|Termin płatności od doręczenia decyzji
 zasilek_termin_wniosku_30a_dni|place.zasilek_termin_wniosku_30a_dni|dni|BRAK|Termin wniosku o zasiłek po porodzie
 """
 
@@ -498,19 +498,21 @@ def _blok_okres(p: Pozycja, wersje: list[Wersja], gdzie: str) -> list[str]:
     return linie
 
 
-def _wzor(typ: str, liczba: int) -> tuple[str, str]:
-    """Wzór terminu i przesunięcie. `dzien` to dzień miesiąca następnego po zdarzeniu."""
+def _wzor(typ: str, liczba: int) -> str:
+    """Wzór terminu z typu z tabeli `TERMINY`. `dzien` to dzień miesiąca następnego po zdarzeniu. Przesunięcie
+    bierze się z tabeli, a nie z typu."""
     if typ == "dzien":
-        return f'{{ typ = "dzien_miesiaca", miesiecy_po = 1, dzien = {liczba} }}', "NASTEPNY_ROBOCZY"
+        return f'{{ typ = "dzien_miesiaca", miesiecy_po = 1, dzien = {liczba} }}'
     if typ == "dni_roboczych":
-        return f'{{ typ = "po_dniach_roboczych", liczba = {liczba} }}', "BRAK"
-    return f'{{ typ = "po_dniach", liczba = {liczba} }}', "BRAK"
+        return f'{{ typ = "po_dniach_roboczych", liczba = {liczba} }}'
+    return f'{{ typ = "po_dniach", liczba = {liczba} }}'
 
 
 def _blok_termin(p: Pozycja, wersje: list[Wersja], gdzie: str) -> list[str]:
     linie = ["[[termin]]", f"klucz = {_str(p.nowy)}", f"nazwa = {_str(p.nazwa)}", f"gdzie_szukac = {_str(gdzie)}"]
     for w in wersje:
-        wzor, przesuniecie = _wzor(p.typ, int(w.wartosc))
+        wzor = _wzor(p.typ, int(w.wartosc))
+        przesuniecie = p.przesuniecie
         ps = w.podstawy
         if przesuniecie == "NASTEPNY_ROBOCZY":
             # Przesunięcie na następny dzień roboczy stoi na podstawie z art. 12 § 5 Ordynacji.
