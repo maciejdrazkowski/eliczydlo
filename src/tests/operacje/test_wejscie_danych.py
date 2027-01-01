@@ -11,7 +11,7 @@ from enum import Enum, auto
 import pytest
 
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
-from eliczydlo.operacje.wejscie_danych import FormyDaty, na_teksty, sprawdz_pola, teksty_z_json, z_tekstow
+from eliczydlo.operacje.wejscie_danych import FormyDaty, _klasa, na_teksty, sprawdz_pola, teksty_z_json, z_tekstow
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -281,6 +281,14 @@ def test_niemozliwa_data_strony_to_odmowa_z_forma_kalendarza() -> None:
     assert isinstance(wynik, tuple)
     assert [(odmowa.kod, odmowa.pole) for odmowa in wynik] == [("operacje.zla_wartosc", "dzien")]
     assert "DD.MM.RRRR" in wynik[0].co_dalej
+
+
+def test_pozycja_bez_dataklasy_to_blad_programu() -> None:
+    class Zwykla:
+        pass
+
+    with pytest.raises(ValueError, match="dataklasą"):
+        _klasa(Zwykla)
 
 
 def test_zly_json_to_odmowa() -> None:

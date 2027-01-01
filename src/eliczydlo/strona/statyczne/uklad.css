@@ -39,6 +39,9 @@ html:has(.pas ~ .pas) {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   margin: 0;
   background: var(--tlo);
   color: var(--tekst);
@@ -190,6 +193,7 @@ img {
 .obszar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  flex: 1 0 auto;
 }
 
 .menu {
@@ -246,6 +250,7 @@ img {
 
 .ekran {
   display: grid;
+  align-content: start;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "komunikat"
@@ -294,6 +299,11 @@ img {
 @media (min-width: 1160px) {
   .obszar {
     grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  /* Bez otwartej firmy menu jest puste i ukryte, więc treść zajmuje jego kolumnę */
+  .obszar:has(> #menu[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .menu {

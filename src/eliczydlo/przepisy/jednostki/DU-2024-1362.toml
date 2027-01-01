@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2024-09-13
+eli_tekstu = "DU/2024/1362"
+stan_prawny = 2024-09-13
+sha256 = "f66550e272be3955ff85e85002889b333b2616d0dca86011b0da4ee90bd92d29"
+tresc = "§ 1.\n\nOd dnia 1 stycznia 2025 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4666 zł."
+
+[[jednostka]]
 jednostka = "§ 2"
 
 [[jednostka.wersja]]

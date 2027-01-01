@@ -16,8 +16,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
+from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
 
@@ -65,8 +67,10 @@ ENCJE: Mapping[str, Encja] = _wczytaj_encje(ENCJE_PLIK)
 def dziennik(z: Zrodlo, c: Cel) -> None:
     podmiot = _entity_id_podmiotu(z)
     brakujace: dict[str, int] = {}
-    for w in sorted(z.wiersze(TABELA_DZIENNIKA), key=lambda r: _calkowita(r["id"]) or 0):
-        brakujaca = _wpis(w, podmiot, c)
+    for w in sorted(z.wiersze(TABELA_DZIENNIKA), key=lambda r: odczyt.calkowita_lub_brak("id", r["id"]) or 0):
+        brakujaca = None
+        with wiersz_starej(c, TABELA_DZIENNIKA, w["id"]):
+            brakujaca = _wpis(w, podmiot, c)
         if brakujaca is not None:
             brakujace[brakujaca] = brakujace.get(brakujaca, 0) + 1
     # Jedno ostrzeżenie na tabelę, żeby raport pokazał tabelę i liczbę wpisów.
@@ -84,13 +88,13 @@ def dziennik(z: Zrodlo, c: Cel) -> None:
 
 def _wpis(w: Mapping[str, int | float | str | bytes | None], podmiot: str | None, c: Cel) -> str | None:
     """Przenosi jeden wpis. Zwraca nową tabelę, gdy wpis wskazuje wiersz, którego w nowej bazie nie ma."""
-    nr = _calkowita(w["id"])
+    nr = odczyt.calkowita_lub_brak("id", w["id"])
     if nr is None:
         raise ValueError("Wpis dziennika bez id.")
     zrodla = (Pochodzenie(TABELA_DZIENNIKA, str(nr)),)
-    encja = _tekst(w["encja"])
-    operacja = _tekst(w["operacja"])
-    czas = _tekst(w["ts"])
+    encja = odczyt.tekst(w["encja"])
+    operacja = odczyt.tekst(w["operacja"])
+    czas = odczyt.tekst(w["ts"])
     if encja is None or encja not in ENCJE:
         c.odmowa(
             "przeniesienie.nieznana_encja",
@@ -119,7 +123,7 @@ def _wpis(w: Mapping[str, int | float | str | bytes | None], podmiot: str | None
             "Popraw wpis w starym programie.",
         )
         return None
-    entity = _tekst(w["entity_id"])
+    entity = odczyt.tekst(w["entity_id"])
     if entity and entity != podmiot:
         c.odmowa(
             "przeniesienie.obcy_podmiot",
@@ -132,15 +136,15 @@ def _wpis(w: Mapping[str, int | float | str | bytes | None], podmiot: str | None
     ustalenie = _encja_wiersza(w, c)
     wiersz: dict[str, SqlWartosc] = {
         "czas": czas,
-        "id_polecenia": _id_polecenia(_tekst(w["command_id"]), nr),
+        "id_polecenia": _id_polecenia(odczyt.tekst(w["command_id"]), nr),
         "operacja": operacja,
         "tabela": ustalenie.tabela,
         "wiersz_id": ustalenie.wiersz_id,
-        "przed_json": _tekst(w["dane_przed"]),
-        "po_json": _tekst(w["dane_po"]),
+        "przed_json": odczyt.tekst(w["dane_przed"]),
+        "po_json": odczyt.tekst(w["dane_po"]),
         "osoba": None,
-        "wejscie": _tekst(w["source"]) or WEJSCIE_BEZ_ZRODLA,
-        "powod": _tekst(w["reason"]),
+        "wejscie": odczyt.tekst(w["source"]) or WEJSCIE_BEZ_ZRODLA,
+        "powod": odczyt.tekst(w["reason"]),
         "utworzono": czas,
     }
     c.wstaw("dziennik_zdarzen", wiersz, zrodla=zrodla, id=nr)
@@ -164,10 +168,10 @@ def _encja_wiersza(w: Mapping[str, int | float | str | bytes | None], c: Cel) ->
     """Nowa tabela i numer wiersza, na który wskazuje wpis, oraz pierwotne wskazanie do zapisu."""
     encja = str(w["encja"])
     ent = ENCJE[encja]
-    wskazany = _calkowita(w["encja_id"])
+    wskazany = odczyt.calkowita_lub_brak("encja_id", w["encja_id"])
     if wskazany is None:
         return _Ustalenie(tabela=f"stara:{encja}", wiersz_id=None, wskazanie=None)
-    if _tekst(w["operacja"]) == OPERACJA_WYCOFANIA:
+    if odczyt.tekst(w["operacja"]) == OPERACJA_WYCOFANIA:
         # Wycofanie wskazuje wpis dziennika, a nie wiersz tabeli.
         return _Ustalenie(
             tabela=f"stara:{encja}", wiersz_id=None, wskazanie=(TABELA_DZIENNIKA, str(wskazany))
@@ -203,14 +207,8 @@ def _zdarzenie_podmiotu(
     if operacja == OPERACJA_WYCOFANIA:
         _wycofanie(przed, po, czas, zrodla, c)
         return
-    wiersz = _wiersz_zdarzenia(po, czas)
+    wiersz = _wiersz_zdarzenia(po, czas, zrodla, c)
     if wiersz is None:
-        c.odmowa(
-            "przeniesienie.zapis_odrzucony",
-            zrodla,
-            "Zdarzenie podmiotu nie ma rodzaju albo daty.",
-            "Popraw wpis w starym programie.",
-        )
         return
     c.wstaw("zdarzenie_podmiotu", wiersz, zrodla=zrodla)
 
@@ -222,11 +220,11 @@ def _wycofanie(
     zrodla: tuple[Pochodzenie, ...],
     c: Cel,
 ) -> None:
-    wycofany = _calkowita(po.get("wycofuje"))
+    wycofany = odczyt.calkowita_lub_brak("wycofuje", po.get("wycofuje"))
     cofniete = None if wycofany is None else c.nowe_id(
         Pochodzenie(TABELA_DZIENNIKA, str(wycofany)), "zdarzenie_podmiotu"
     )
-    wiersz = None if przed is None else _wiersz_zdarzenia(przed, czas)
+    wiersz = None if przed is None else _wiersz_zdarzenia(przed, czas, zrodla, c)
     if cofniete is None or wiersz is None:
         c.odmowa(
             "przeniesienie.wiszace_wskazanie",
@@ -241,23 +239,68 @@ def _wycofanie(
     c.wstaw("zdarzenie_podmiotu", wiersz, zrodla=zrodla)
 
 
-def _wiersz_zdarzenia(po: Mapping[str, object], czas: str) -> dict[str, SqlWartosc] | None:
+# Rodzaje i formy jak w CHECK tabeli zdarzenie_podmiotu. Wartość spoza nich to odmowa, bo wstawienie by się nie udało.
+_RODZAJE_ZDARZENIA = frozenset(
+    (
+        "wpis_krs",
+        "zbycie_udzialow",
+        "zmiana_krs",
+        "umowa_spolki",
+        "uchwala_zatwierdzenia",
+        "wykreslenie",
+        "otwarcie_likwidacji",
+        "ogloszenie_likwidacji",
+        "zatwierdzenie_likwidacji",
+        "ogloszenie_upadlosci",
+        "przeksztalcenie",
+    )
+)
+_FORMY_ZDARZENIA = frozenset(("s24", "notarialna"))
+
+
+def _wiersz_zdarzenia(
+    po: Mapping[str, object], czas: str, zrodla: tuple[Pochodzenie, ...], c: Cel
+) -> dict[str, SqlWartosc] | None:
     rodzaj = po.get("rodzaj")
-    data = po.get("data")
-    if not isinstance(rodzaj, str) or not isinstance(data, str):
+    if not isinstance(rodzaj, str):
+        c.odmowa(
+            "przeniesienie.zapis_odrzucony",
+            zrodla,
+            "Zdarzenie podmiotu nie ma rodzaju albo daty.",
+            "Popraw wpis w starym programie.",
+        )
+        return None
+    if rodzaj not in _RODZAJE_ZDARZENIA:
+        _odmowa_zdarzenia(c, zrodla, "rodzaj", rodzaj)
+        return None
+    forma = _tekst_lub_brak(po.get("forma"))
+    if forma is not None and forma not in _FORMY_ZDARZENIA:
+        _odmowa_zdarzenia(c, zrodla, "forma", forma)
         return None
     return {
         "rodzaj": rodzaj,
-        "data": data,
-        "forma": _tekst_lub_brak(po.get("forma")),
-        "kapital_gr": _calkowita(po.get("kapital_grosze")),
-        "udzial_gr": _calkowita(po.get("udzial_grosze")),
-        "oplaty_gr": _calkowita(po.get("oplaty_grosze")),
+        # Data z JSON-a wchodzi do kolumny z CHECK `date(data) IS data` (migracja 0003), więc zlą wartą zgłasza czytnik.
+        "data": odczyt.data("data", po.get("data")).isoformat(),
+        "forma": forma,
+        "kapital_gr": odczyt.calkowita_lub_brak("kapital_grosze", po.get("kapital_grosze")),
+        "udzial_gr": odczyt.calkowita_lub_brak("udzial_grosze", po.get("udzial_grosze")),
+        "oplaty_gr": odczyt.calkowita_lub_brak("oplaty_grosze", po.get("oplaty_grosze")),
         "bilans": _tekst_lub_brak(po.get("bilans")),
         "cofa_id": None,
         "powod_cofniecia": None,
         "utworzono": czas,
     }
+
+
+def _odmowa_zdarzenia(c: Cel, zrodla: tuple[Pochodzenie, ...], pole: str, wartosc: str) -> None:
+    wpis = zrodla[0]
+    c.odmowa(
+        "przeniesienie.zapis_odrzucony",
+        zrodla,
+        f"Wiersz {wpis.stara_tabela} nr {wpis.stare_id} ma w danych zdarzenia {pole} {wartosc!r}, "
+        "którego nowy układ nie zna. Zdarzenie podmiotu nie trafia do nowej bazy.",
+        "Popraw zdarzenie w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+    )
 
 
 def _zapisz_wskazanie(c: Cel, nr: int, wskazanie: tuple[str, str]) -> None:
@@ -267,7 +310,7 @@ def _zapisz_wskazanie(c: Cel, nr: int, wskazanie: tuple[str, str]) -> None:
 
 def _entity_id_podmiotu(z: Zrodlo) -> str | None:
     wiersz = next(iter(z.wiersze("podmiot")), None)
-    return None if wiersz is None else _tekst(wiersz["entity_id"])
+    return None if wiersz is None else odczyt.tekst(wiersz["entity_id"])
 
 
 def _id_polecenia(command_id: str | None, nr: int) -> str:
@@ -284,24 +327,9 @@ def _slownik(wartosc: object) -> dict[str, object] | None:
     return dane if isinstance(dane, dict) else None
 
 
-def _tekst(wartosc: object) -> str | None:
-    if isinstance(wartosc, bytes):
-        # Tekst zapisany jako BLOB wraca jako bajty, a `str` pokazałby go jako `b'...'`.
-        return wartosc.decode("utf-8")
-    return None if wartosc is None else str(wartosc)
-
-
 def _tekst_lub_brak(wartosc: object) -> str | None:
-    tekst = _tekst(wartosc)
+    tekst = odczyt.tekst(wartosc)
     return tekst if tekst else None
-
-
-def _calkowita(wartosc: object) -> int | None:
-    if wartosc is None:
-        return None
-    if isinstance(wartosc, bool) or not isinstance(wartosc, int):
-        raise ValueError(f"Wartość {wartosc!r} powinna być liczbą całkowitą.")
-    return wartosc
 
 
 LADOWANIE: tuple[Ladowanie, ...] = (Ladowanie(faza=Faza.DZIENNIK, funkcja=dziennik),)

@@ -20,6 +20,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.web.formaty import kwota, kwota_do_przelewu, kwota_lub_tekst
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -200,10 +201,17 @@ def test_karta_progi_skala_pokazuje_dolne_oszacowanie_w_kolumnie_powodu(
 
 
 def test_karta_progi_liniowy_pokazuje_limit_zdrowotnej_i_dolne_oszacowanie(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
     """Profil liniowy: limit składki zdrowotnej 14 100 zł z rejestru jest w tabeli progi
     (zapas i „z 14 100,00 zł”), a danina z dochodem z księgi ma zastrzeżenie."""
+    # Prognoza istnieje tylko w trakcie roku, a strona bierze dzień z systemu, więc dzień jest stały.
+    os_na_dzien = uslugi_os_podatkow.os_podatkow
+    monkeypatch.setattr(
+        uslugi_os_podatkow,
+        "os_podatkow",
+        lambda cfg, conn, rok, *, dzisiaj: os_na_dzien(cfg, conn, rok, dzisiaj=date(2026, 9, 15)),
+    )
     _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, "liniowy")
     odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
     assert odp.status_code == 200

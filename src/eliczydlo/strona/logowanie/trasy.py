@@ -571,6 +571,7 @@ def _ekran_rejestracji(
                 etykieta="Zapisz jako plik",
                 adres=_ADRES_KODOW,
                 rodzaj=RodzajCzynnosci.POBRANIE,
+                nazwa_pobrania="kody-zapasowe.txt",
                 pola=tuple(("kod", kod) for kod in kody_do_pokazania),
             ),
             Czynnosc(etykieta="Drukuj", adres="", rodzaj=RodzajCzynnosci.DRUK),

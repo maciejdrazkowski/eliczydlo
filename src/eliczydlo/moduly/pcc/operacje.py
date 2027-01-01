@@ -107,7 +107,7 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
     Operacja(
         klucz="pcc.czynnosc_zapisz",
         nazwa="Zapisz czynność",
-        opis="Zakup rzeczy od osoby, która nie rozlicza tej sprzedaży w VAT",
+        opis="Zakup rzeczy bez VAT, pożyczka albo umowa spółki. Program liczy podatek i termin",
         skutek=Skutek.ZAPIS,
         polecenie=ZapiszCzynnosc,
         wykonaj=usluga.zapisz_czynnosc,

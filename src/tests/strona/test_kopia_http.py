@@ -72,8 +72,27 @@ def _sesja(app: FastAPI, firma_id: str) -> None:
     )
 
 
+def _config_serwera(dane: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Config z sekcją [strona] i poświadczenia logowania. Tryb SERWER bez nich nie buduje aplikacji."""
+    dane.mkdir(parents=True, exist_ok=True)
+    config = dane / "config-serwera.toml"
+    config.write_text(
+        f'[strona]\norigin = "{ADRES_SERWERA}"\nbaza_kont = "konta.db"\nrp_id = "ksiegi.example"\n',
+        encoding="utf-8",
+    )
+    poswiadczenia = dane / "poswiadczenia"
+    poswiadczenia.mkdir(parents=True)
+    (poswiadczenia / "totp_klucz").write_text("ab" * 32, encoding="ascii")
+    (poswiadczenia / "sesja_klucz").write_text("cd" * 32, encoding="ascii")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(poswiadczenia))
+    return config
+
+
 def _klient(ust: UstawieniaStrony, firma_id: str) -> tuple[TestClient, FastAPI]:
     app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)), ekrany=())
+    if ust.tryb is Tryb.SERWER:
+        # Serwer czyta sesje z bazy kont, więc test podmienia magazyn na słownik jak `test_szkielet_strony`
+        app.state.sesje = {}
     _sesja(app, firma_id)
     klient = TestClient(app, base_url=ust.origin, follow_redirects=False)
     klient.cookies.set(nazwa_ciastka(ust.tryb), KLUCZ_SESJI, domain=urlsplit(ust.origin).hostname or "")
@@ -94,6 +113,7 @@ class _WierszKontrahenta:
 @dataclass(frozen=True, slots=True)
 class _ListaKontrahentow:
     wiersze: tuple[_WierszKontrahenta, ...]
+    uwagi: tuple[str, ...] = ()
 
 
 def _czytaj_kontrahentow(k: Kontekst, _d: _Pusto) -> _ListaKontrahentow:
@@ -105,7 +125,7 @@ def _czytaj_kontrahentow(k: Kontekst, _d: _Pusto) -> _ListaKontrahentow:
 
 
 _KONTRAHENCI = Operacja(
-    klucz="kontrahent.lista",
+    klucz="rdzen.kontrahenci",
     nazwa="Kontrahenci",
     skutek=Skutek.ODCZYT,
     opis="Kontrahenci z bazy, z której odczyt przyszedł.",
@@ -169,6 +189,31 @@ def _wstaw_kontrahenta(conn: sqlite3.Connection, nazwa: str) -> None:
     )
 
 
+def _zaloz_firme_w_kopii(conn: sqlite3.Connection) -> None:
+    # Kopia zapisana przez program ma podmiot i cechy z założenia firmy. Bez nich odczyt odmawia
+    # "Firma nie ma danych podmiotu.", a test sprawdza dane kontrahentów, nie brak firmy.
+    utworzono = "2026-01-01T00:00:00.000Z"
+    conn.execute(
+        "INSERT INTO podmiot (id, nip, data_rozpoczecia, utworzono) VALUES (1, ?, ?, ?)",
+        (NIP_A, "2026-01-01", utworzono),
+    )
+    conn.execute(
+        "INSERT INTO ustawienie (klucz, wartosc, od, utworzono) VALUES ('firma.nazwa', ?, ?, ?)",
+        (f"Firma {NIP_A}", "2026-01-01", utworzono),
+    )
+    conn.execute(
+        "INSERT INTO forma_prawna (forma, ksiega, od, utworzono) VALUES ('JDG', 'KPIR', ?, ?)",
+        ("2026-01-01", utworzono),
+    )
+    conn.execute("INSERT INTO profil_vat (status, od, utworzono) VALUES ('zwolniony', ?, ?)", ("2026-01-01", utworzono))
+    conn.execute("INSERT INTO profil_pit (forma, od, utworzono) VALUES ('SKALA', ?, ?)", ("2026-01-01", utworzono))
+
+
+def _przygotuj_kopie_z_kontrahentem(conn: sqlite3.Connection) -> None:
+    _zaloz_firme_w_kopii(conn)
+    _wstaw_kontrahenta(conn, "KOPIA")
+
+
 def _wiersz_biezacej_bazy(plik: Path, nazwa: str) -> None:
     conn = otworz(plik)
     try:
@@ -188,10 +233,10 @@ def test_odczyt_w_kopii_pokazuje_dane_z_kopii_a_nie_z_biezacej_bazy(
     biezaca = baza_firmy(dane / "firmy" / NIP_A / "config.toml")
     baza_testowa(biezaca).close()
     _wiersz_biezacej_bazy(biezaca, "ZYWA")
-    zapisz_kopie(dane, przygotuj=lambda conn: _wstaw_kontrahenta(conn, "KOPIA"))
+    zapisz_kopie(dane, przygotuj=_przygotuj_kopie_z_kontrahentem)
     klient, _app = _klient_zapisu(ust, monkeypatch)
 
-    odpowiedz = klient.get("/op/kontrahent/lista")
+    odpowiedz = klient.get("/op/rdzen/kontrahenci")
 
     assert odpowiedz.status_code == 200
     assert "KOPIA" in odpowiedz.text
@@ -207,7 +252,7 @@ def test_przygotowanie_zapisu_w_kopii_czyta_kopie_i_daje_409(
     biezaca = baza_firmy(dane / "firmy" / NIP_A / "config.toml")
     baza_testowa(biezaca).close()
     _wiersz_biezacej_bazy(biezaca, "ZYWA")
-    zapisz_kopie(dane, przygotuj=lambda conn: _wstaw_kontrahenta(conn, "KOPIA"))
+    zapisz_kopie(dane, przygotuj=_przygotuj_kopie_z_kontrahentem)
     klient, _app = _klient_zapisu(ust, monkeypatch)
 
     odpowiedz = klient.post(
@@ -280,10 +325,11 @@ def test_przycisk_zakoncz_jest_w_lokalnej_i_kopii(tmp_path: Path, tryb: Tryb) ->
     assert "Zakończ program" in odpowiedz.text
 
 
-def test_przycisku_zakoncz_nie_ma_na_serwerze(tmp_path: Path) -> None:
+def test_przycisku_zakoncz_nie_ma_na_serwerze(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Serwer działa bez komputera użytkownika, więc przycisk zamykający program go nie dotyczy
     dane = tmp_path / "appdata" / "eliczydlo"
-    ust = _ustawienia(dane, Tryb.SERWER, origin=ADRES_SERWERA)
+    config = _config_serwera(dane, monkeypatch)
+    ust = replace(_ustawienia(dane, Tryb.SERWER, origin=ADRES_SERWERA), config=config)
     klient, _app = _klient(ust, NIP_A)
 
     odpowiedz = klient.get("/firmy")

@@ -453,7 +453,8 @@ def test_brzmienie_z_blednej_czcionki_pdf_nie_trafia_do_zapisu(tmp_path: Path) -
     (katalog / "tekst.txt").write_text(
         "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n", encoding="utf-8"
     )
-    teksty = (akty_eli.TekstWykazu("DU/2002/1692", date(2002, 11, 30), "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"),)
+    # Wydanie bez mapy poprawek (DU/2025/1874 nie jest w POPRAWKI_MAGAZYNU): zepsuty znak musi dać sprawę.
+    teksty = (akty_eli.TekstWykazu("DU/2025/1874", date(2025, 12, 30), "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"),)
     wynik = akty_eli._wersje_jednostki("§ 6 ust. 2", teksty, tmp_path)
     assert isinstance(wynik, str)
     assert "błędnego kodowania PDF" in wynik
@@ -468,3 +469,162 @@ def test_zapisane_brzmienia_w_repo_nie_maja_artefaktow_pdf() -> None:
             for wersja in wersje:
                 assert zepsute_kodowanie(wersja.tresc) is None, f"{plik.name} {jednostka}"
                 assert normalizuj_zrodlo(wersja.tresc).strip() == wersja.tresc, f"{plik.name} {jednostka}"
+
+
+def test_blad_kodowania_magazynu_dla_dU_2002_1692_jest_poprawiany() -> None:
+    assert akty_eli.popraw_magazyn("DU/2002/1692", "2. WartoÊci stóp") == "2. Wartości stóp"
+    assert akty_eli.popraw_magazyn("DU/2025/1874", "2. WartoÊci stóp") == "2. WartoÊci stóp"
+
+
+def test_jednostka_dodana_nowelizacja_nie_ma_wersji_sprzed_niej(tmp_path: Path) -> None:
+    """Starsze wydanie nie ma § 2b, bo nowelizacja go dodała. Wersja zaczyna się od nowszego wydania, nie od sprawy."""
+    for nazwa, tekst in [
+        ("stary.txt", "Art. 81. § 1. Tekst.\n§ 2. Inny.\nArt. 82. Dalej.\n"),
+        ("nowy.txt", "Art. 81. § 1. Tekst.\n§ 2b. Nowy paragraf.\n§ 2. Inny.\nArt. 82. Dalej.\n"),
+    ]:
+        (tmp_path / nazwa).write_text(tekst, encoding="utf-8")
+    teksty = (
+        akty_eli.TekstWykazu("DU/1", date(2025, 1, 1), "stary.txt"),
+        akty_eli.TekstWykazu("DU/2", date(2026, 4, 21), "nowy.txt"),
+    )
+    wynik = akty_eli._wersje_jednostki("art. 81 § 2b", teksty, tmp_path)
+    assert not isinstance(wynik, str)
+    assert [(w.od, w.eli_tekstu) for w in wynik] == [(date(2026, 4, 21), "DU/2")]
+    assert wynik[0].tresc == "§ 2b. Nowy paragraf."
+
+
+def test_jednostka_znikajaca_w_nowszym_wydaniu_to_sprawa(tmp_path: Path) -> None:
+    """Jednostka była, a w nowszym wydaniu jej nie ma: nie wolno po cichu zostawić wersji otwartej."""
+    (tmp_path / "stary.txt").write_text("Art. 81. § 1. Tekst.\n§ 2b. Był.\nArt. 82. Dalej.\n", encoding="utf-8")
+    (tmp_path / "nowy.txt").write_text("Art. 81. § 1. Tekst.\nArt. 82. Dalej.\n", encoding="utf-8")
+    teksty = (
+        akty_eli.TekstWykazu("DU/1", date(2025, 1, 1), "stary.txt"),
+        akty_eli.TekstWykazu("DU/2", date(2026, 4, 21), "nowy.txt"),
+    )
+    wynik = akty_eli._wersje_jednostki("art. 81 § 2b", teksty, tmp_path)
+    assert isinstance(wynik, str)
+    assert "jednostki nie wycięto" in wynik
+
+
+def test_magazyn_2002_1692_z_bledem_kodowania_daje_wersje_po_poprawce(tmp_path: Path) -> None:
+    """Droga `popraw_magazyn`: ten sam zepsuty tekst DU/2002/1692 po mapie poprawek daje wersję bez sprawy."""
+    katalog = tmp_path / "akty" / "DU-2002-1692" / "DU-2002-1692-T"
+    katalog.mkdir(parents=True)
+    (katalog / "tekst.txt").write_text(
+        "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n", encoding="utf-8"
+    )
+    teksty = (akty_eli.TekstWykazu("DU/2002/1692", date(2002, 11, 30), "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"),)
+    wynik = akty_eli._wersje_jednostki("\u00a7 6 ust. 2", teksty, tmp_path)
+    assert not isinstance(wynik, str)
+    assert wynik[0].tresc == "2. Wartości stóp procentowych."
+
+
+
+# Fragment DU/2026/1801: art. 1 pkt 10 uchyla art. 60 ust. 2 i 3, art. 14 pkt 2 daje 1.10.2027 dla pkt 9–13 i 15–20.
+NOWELIZACJA = (
+    "Art. 1. W ustawie z dnia 1 marca 2018 r. wprowadza się zmiany:\n"
+    "9) w art. 59 ust. 1 pkt 2 otrzymuje brzmienie:\n"
+    "10) w art. 60 uchyla się ust. 2 i 3;\n"
+    "Art. 2. Wykonanie ustawy powierza się ministrowi.\n"
+    "Art. 14. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r., z wyjątkiem:\n"
+    "1)   art. 1 pkt 21 w zakresie art. 71g ust. 1 pkt 1–5, 8 i 11, pkt 22–25, które wchodzą w życie z dniem 1 kwietnia 2027 r.;\n"
+    "2)   art. 1 pkt 9–13, 15–20, 46 i pkt 47 w zakresie art. 180b, art. 3, art. 6, art. 7 oraz art. 13, które wchodzą w życie z dniem\n"
+    "     1 października 2027 r.;\n"
+    "3)   art. 1 pkt 21 w zakresie art. 71b pkt 2, które wchodzą w życie z dniem 1 stycznia 2028 r.\n"
+)
+
+
+def _art_60_z_uchyleniem(tmp_path: Path, nowelizacja: str = NOWELIZACJA) -> tuple[akty_eli.TekstWykazu, ...]:
+    katalog = tmp_path / "akty" / "DU-2018-723" / "DU-2025-644-U"
+    katalog.mkdir(parents=True)
+    (katalog / "tekst.txt").write_text(
+        "Art. 60. 1. Pierwszy ustęp.\n2. Do biegu terminów nie wlicza się sobót.\n3. Trzeci ustęp.\n", encoding="utf-8"
+    )
+    katalog_nowelizacji = tmp_path / "akty" / "DU-2026-1801" / "DU-2026-1801-T"
+    katalog_nowelizacji.mkdir(parents=True)
+    (katalog_nowelizacji / "tekst.txt").write_text(nowelizacja, encoding="utf-8")
+    return (
+        akty_eli.TekstWykazu("DU/2025/644", date(2025, 4, 25), "akty/DU-2018-723/DU-2025-644-U/tekst.txt"),
+        akty_eli.TekstWykazu(
+            "DU/2026/1801", date(2026, 12, 29), "akty/DU-2026-1801/DU-2026-1801-T/tekst.txt", nowelizacja=True
+        ),
+    )
+
+
+def test_uchylenie_z_nowelizacji_konczy_wersje_od_dnia_wejscia(tmp_path: Path) -> None:
+    # DU/2026/1801 art. 1 pkt 10 i art. 14 pkt 2: uchylenie art. 60 ust. 2 od 1.10.2027 kończy wersję, nie tworzy nowej.
+    wynik = akty_eli._wersje_jednostki("art. 60 ust. 2", _art_60_z_uchyleniem(tmp_path), tmp_path)
+    assert not isinstance(wynik, str)
+    assert len(wynik) == 1
+    assert (wynik[0].od, wynik[0].do, wynik[0].eli_tekstu) == (date(2025, 4, 25), date(2027, 9, 30), "DU/2025/644")
+    assert wynik[0].tresc == "2. Do biegu terminów nie wlicza się sobót."
+
+
+def test_uchylenie_ust_3_z_tego_samego_punktu(tmp_path: Path) -> None:
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(NOWELIZACJA, "art. 60 ust. 3") == date(2027, 10, 1)
+
+
+def test_nieuchylona_jednostka_nie_zmienia_wersji(tmp_path: Path) -> None:
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(NOWELIZACJA, "art. 60 ust. 1") is None
+    wynik = akty_eli._wersje_jednostki("art. 60 ust. 1", _art_60_z_uchyleniem(tmp_path), tmp_path)
+    assert not isinstance(wynik, str)
+    assert (len(wynik), wynik[0].do) == (1, None)
+
+
+def test_uchylenie_bez_daty_w_art_14_to_sprawa(tmp_path: Path) -> None:
+    bez_daty = NOWELIZACJA.replace("2)   art. 1 pkt 9–13, 15–20", "2)   art. 1 pkt 30")
+    wynik = akty_eli._wersje_jednostki("art. 60 ust. 2", _art_60_z_uchyleniem(tmp_path, bez_daty), tmp_path)
+    assert isinstance(wynik, str)
+    assert "brak daty wejścia w życie pkt 10" in wynik
+
+
+def test_wykaz_czyta_flage_nowelizacji(tmp_path: Path) -> None:
+    (tmp_path / "akty.toml").write_text(
+        "[[akt]]\n"
+        'eli = "DU/2018/723"\n'
+        "[[akt.tekst]]\n"
+        'eli_tekstu = "DU/2026/1801"\n'
+        'rodzaj = "T"\n'
+        "stan_prawny = 2026-12-29\n"
+        'plik = "akty/DU-2026-1801/DU-2026-1801-T/tekst.txt"\n'
+        "nowelizacja = true\n",
+        encoding="utf-8",
+    )
+    (tekst,) = akty_eli._wykaz_tekstow(tmp_path / "akty.toml")["DU/2018/723"]
+    assert tekst.nowelizacja is True
+
+
+def test_naglowek_paragrafu_i_lamanie_wiersza_nie_sa_zmiana_tresci() -> None:
+    # Zapis trzyma nagłówek `§ 1.` w części wersji, wycięcie z PDF nie. To nie jest zmiana brzmienia.
+    zapisana = akty_eli.Wersja(date(2023, 12, 5), None, date(2024, 1, 1), "DU/2024/18", "Jeżeli podwyższenie\nkapitału.")
+    odczytana = akty_eli.Wersja(
+        date(2023, 12, 5), None, date(2024, 1, 1), "DU/2024/18", "§ 1. Jeżeli podwyższenie kapitału."
+    )
+    assert akty_eli._ta_sama_wersja((zapisana,), (odczytana,))
+    assert not akty_eli._zmieniona_tresc((zapisana,), (odczytana,))
+
+
+def test_dwie_wersje_zapisane_i_jedna_odczytana_to_nie_ta_sama_wersja() -> None:
+    # Duplikat z zapisu (ta sama treść w dwóch wersjach) znika przy zapisie: wersje różnią się liczbą.
+    a = akty_eli.Wersja(date(2024, 12, 4), None, date(2024, 12, 4), "DU/2024/1837", "Tekst.")
+    b = akty_eli.Wersja(date(2026, 3, 19), None, date(2026, 3, 19), "DU/2026/478", "Tekst.")
+    assert not akty_eli._ta_sama_wersja((a, b), (a,))
+
+
+def test_wiersz_z_pdf_w_zdaniu_nie_tworzy_drugiej_wersji(tmp_path: Path) -> None:
+    # Ta sama treść z innym łamaniem wiersza w PDF to jedna wersja, nie zmiana brzmienia.
+    for nazwa, tekst in (
+        ("1", "Art. 60. 1. Pierwszy.\n2. Do biegu terminów\nnie wlicza się sobót.\n3. Trzeci.\n"),
+        ("2", "Art. 60. 1. Pierwszy.\n2. Do biegu terminów nie wlicza się sobót.\n3. Trzeci.\n"),
+    ):
+        katalog = tmp_path / "akty" / "X" / nazwa
+        katalog.mkdir(parents=True)
+        (katalog / "tekst.txt").write_text(tekst, encoding="utf-8")
+    teksty = (
+        akty_eli.TekstWykazu("DU/2019/1", date(2019, 1, 1), "akty/X/1/tekst.txt"),
+        akty_eli.TekstWykazu("DU/2020/1", date(2020, 1, 1), "akty/X/2/tekst.txt"),
+    )
+    wynik = akty_eli._wersje_jednostki("art. 60 ust. 2", teksty, tmp_path)
+    assert not isinstance(wynik, str)
+    assert len(wynik) == 1
+    assert (wynik[0].od, wynik[0].do) == (date(2019, 1, 1), None)

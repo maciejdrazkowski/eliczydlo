@@ -15,7 +15,13 @@ import pytest
 SCIEZKA_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCIEZKA_SCRIPTS))
 
-from _jednostki import normalizuj_zrodlo, rozdziel_brzmienia, wytnij_jednostke, zepsute_kodowanie  # noqa: E402
+from _jednostki import (  # noqa: E402
+    data_zmiany_z_artykulu,
+    normalizuj_zrodlo,
+    rozdziel_brzmienia,
+    wytnij_jednostke,
+    zepsute_kodowanie,
+)
 
 AKT = """Rozdział 1
 Szczególne procedury
@@ -247,3 +253,140 @@ def test_wyraz_dzielony_na_koncu_wiersza_z_pdf_sie_scala() -> None:
 def test_myslnik_z_zakresu_i_wielka_litera_po_myslniku_nie_sa_scalane() -> None:
     assert normalizuj_zrodlo("załącznikach nr 1—3 do rozporządzenia") == "załącznikach nr 1—3 do rozporządzenia"
     assert normalizuj_zrodlo("wzór A-\nB") == "wzór A-\nB"
+
+
+def test_nowe_brzmienie_ustepu_pod_starym_nalezy_do_tego_ustepu() -> None:
+    # Tekst jednolity pokazuje nowe brzmienie ust. 1e pod starym, z tym samym numerem; nie zaczyna ust. 1f.
+    akt = (
+        "Art. 24a. 1. Wstęp.\n"
+        "[1e. Stare zdanie.]\n"
+        "[margines: Nowe brzmienie ust. 1e wejdzie w życie z dn. 1.07.2026 r. (Dz. U. z 2026 r. poz. 779).]\n"
+        "<1e. Nowe zdanie:\n1) punkt;\n2) drugi.>\n"
+        "1f. Dalej.\n"
+        "Art. 24b. Następny artykuł."
+    )
+    przed, po, dzien = rozdziel_brzmienia(wytnij_jednostke(akt, "art. 24a ust. 1e") or "")
+    assert przed == "1e. Stare zdanie."
+    assert po == "1e. Nowe zdanie:\n1) punkt;\n2) drugi."
+    assert dzien == date(2026, 7, 1)
+
+
+def test_wciecia_z_pdf_layout_nie_psuja_wyciecia() -> None:
+    # `pdftotext -layout` wcina paragrafy i punkty spacjami; wycięcie dopasowuje je bez wcięcia.
+    tekst = "     § 1. Tekst paragrafu.\n     1)    punkt pierwszy;\n     § 2. Dalej."
+    assert wytnij_jednostke(tekst, "§ 1") == "§ 1. Tekst paragrafu.\n1)    punkt pierwszy;"
+
+
+def test_data_w_marginesie_z_lamaniem_spacji_sie_odczytuje() -> None:
+    tekst = "<1a. Nowy ustęp.>\n[margines: Dodany ust. 1a wejdzie w życie z dn. 1.07. 2028 r. (Dz. U. z 2026 r. poz. 1).]"
+    assert rozdziel_brzmienia(tekst)[2] == date(2028, 7, 1)
+
+
+def test_nowe_brzmienie_punktu_pod_starym_nalezy_do_tego_punktu() -> None:
+    # Nowe brzmienie pkt 3 pod starym, z tym samym numerem, nie zaczyna pkt 4 i nie przepada.
+    akt = (
+        "Art. 22a. 1. Tekst:\n"
+        "[3) stare zdanie.]\n"
+        "[margines: Zmiana w pkt 3 w ust. 1 w art. 22a wejdzie w życie z dn. 1.01.2027 r. (Dz. U. z 2026 r. poz. 1509).]\n"
+        "<3) nowe zdanie.>\n"
+        "4) dalej.\n"
+        "Art. 22b. Następny."
+    )
+    przed, po, dzien = rozdziel_brzmienia(wytnij_jednostke(akt, "art. 22a ust. 1 pkt 3") or "")
+    assert przed == "3) stare zdanie."
+    assert po == "3) nowe zdanie."
+    assert dzien == date(2027, 1, 1)
+
+
+def test_data_zmiany_ustepu_z_marginesu_przed_wycinkiem() -> None:
+    # Margines stoi nad ust. 1a i 2 i wymienia je z artykułem; ust. 3 nie jest wymieniony.
+    akt = (
+        "Art. 103. 1. Tekst.\n"
+        "[margines: Zmiany w ust. 1, 1a i 2 w art. 103 wejdą w życie z dn. 1.01.2027 r. (Dz. U. z 2026 r. poz. 1270).]\n"
+        "1a. Inny ustęp.\n"
+        "2. Podatnicy [stare]<nowe>.\n"
+        "2a. (uchylony)\n"
+        "3. Trzeci.\n"
+        "Art. 104. Dalej."
+    )
+    assert data_zmiany_z_artykulu(akt, "art. 103 ust. 2") == date(2027, 1, 1)
+    assert data_zmiany_z_artykulu(akt, "art. 103 ust. 3") is None
+    przed, po, dzien = rozdziel_brzmienia(wytnij_jednostke(akt, "art. 103 ust. 2") or "", data_z_artykulu=date(2027, 1, 1))
+    assert (przed, po, dzien) == ("2. Podatnicy stare.", "2. Podatnicy nowe.", date(2027, 1, 1))
+
+
+# Fragment DU/2025/1461 (art. 81 ust. 2z–2zb) po złożeniu PDF: ustępy 2za i 2zb stoją po zdaniach poprzedniego ustępu.
+ART_81_PDF = (
+    "Art. 81. 2z. Podstawę wymiaru składki na ubezpieczenie zdrowotne osób prowadzących działalność stanowi kwota "
+    "minimalnego wynagrodzenia obowiązującego w dniu 1 stycznia danego roku. 2za. Podstawę wymiaru składki na "
+    "ubezpieczenie zdrowotne pozostałych osób prowadzących działalność. 2zb. W przypadku gdy Zakład po upływie "
+    "terminu powstałą różnicę przypisuje się do miesiąca, o którym mowa w ust. 2k.\n"
+    "3. Podstawę wymiaru składek dla osób, o których mowa w art. 66.\n"
+)
+
+
+def test_ustep_w_srodku_wiersza_konczy_poprzedni_ustep() -> None:
+    brzmienie = wytnij_jednostke(ART_81_PDF, "art. 81 ust. 2z")
+    assert brzmienie is not None
+    assert brzmienie.endswith("danego roku.")
+    assert "2za." not in brzmienie
+
+
+def test_ustep_w_srodku_wiersza_wycina_sie_od_swojego_numeru() -> None:
+    assert wytnij_jednostke(ART_81_PDF, "art. 81 ust. 2za") == (
+        "2za. Podstawę wymiaru składki na ubezpieczenie zdrowotne pozostałych osób prowadzących działalność."
+    )
+    brzmienie_2zb = wytnij_jednostke(ART_81_PDF, "art. 81 ust. 2zb")
+    assert brzmienie_2zb is not None
+    assert brzmienie_2zb.startswith("2zb. W przypadku")
+    assert brzmienie_2zb.endswith("o którym mowa w ust. 2k.")
+
+
+def test_odwolanie_w_zdaniu_nie_zaczyna_ustepu() -> None:
+    # „lub 2za.” to odwołanie w zdaniu, nie ustęp: nie stoi po kropce.
+    tekst = "Art. 81. 2z. Osoba, o której mowa w ust. 2z lub 2za. Dalej.\n3. Trzeci.\n"
+    assert wytnij_jednostke(tekst, "art. 81 ust. 2za") is None
+    brzmienie_2z = wytnij_jednostke(tekst, "art. 81 ust. 2z")
+    assert brzmienie_2z is not None and brzmienie_2z.endswith("lub 2za. Dalej.")
+
+
+def test_skrot_z_kropka_przed_liczba_nie_zaczyna_ustepu() -> None:
+    # „50 zł. 2.” to kwota, a nie ustęp 2 po kropce; bez ustępu 2 wycięcie nie istnieje.
+    tekst = "Art. 5. 1. Kwota wynosi 50 zł. 2. Tekst drugi.\n3. Trzeci.\n"
+    assert wytnij_jednostke(tekst, "art. 5 ust. 2") is None
+
+
+def test_numer_cofniety_wzgledem_poprzedniego_nie_zaczyna_ustepu() -> None:
+    # Po 2zb numer „2k.” cofa się w kolejności, więc to odwołanie w zdaniu, nie ustęp.
+    tekst = "Art. 81. 2zb. Zdanie pierwsze. 2k. Przypis do kwoty.\n3. Trzeci.\n"
+    brzmienie = wytnij_jednostke(tekst, "art. 81 ust. 2zb")
+    assert brzmienie is not None
+    assert brzmienie.endswith("Zdanie pierwsze. 2k. Przypis do kwoty.")
+    assert wytnij_jednostke(tekst, "art. 81 ust. 2k") is None
+
+
+def test_odwolanie_ust_po_skrocie_ust_nie_zaczyna_ustepu() -> None:
+    tekst = "Art. 1. 1. Tekst zgodnie z ust. 2c. Dalej.\n2. Drugi ustęp.\n"
+    assert wytnij_jednostke(tekst, "art. 1 ust. 1") == "1. Tekst zgodnie z ust. 2c. Dalej."
+    assert wytnij_jednostke(tekst, "art. 1 ust. 2c") is None
+
+
+def test_wyraz_dzielony_z_wcieciem_layoutu_sie_scala() -> None:
+    # `pdftotext -layout`: po łamaniu kolejny wiersz zaczyna się spacjami, a wyraz dalej jest jednym słowem.
+    assert normalizuj_zrodlo("dla grup działal-\n      ności dla płatników") == "dla grup działalności dla płatników"
+
+
+def test_naglowek_narzedzia_nie_wchodzi_do_brzmienia_poz() -> None:
+    # Pobieranie dopisuje na początku tekstu tytuł, adres PDF i uwagę; to nie jest tekst obwieszczenia.
+    tekst = (
+        "# MP 2026 poz. 1098 — tekst (z urzędowego PDF przez pdftotext -layout)\n\n"
+        "ELI_TEXT_SOURCE_PDF=https://api.sejm.gov.pl/eli/acts/MP/2026/1098/text/O/M20261098.pdf\n"
+        "UWAGA: text.html dla MP 2026 poz. 1098 jest PUSTE w API\n\n"
+        "MONITOR POLSKI\n\nOgłasza się, co następuje:\n"
+    )
+    assert wytnij_jednostke(tekst, "poz. 1098") == "MONITOR POLSKI\n\nOgłasza się, co następuje:"
+
+
+def test_naglowek_w_srodku_tekstu_zostaje() -> None:
+    # Na początku nagłówka nie ma: linia „# …” w środku to treść, nie blok narzędzia.
+    assert normalizuj_zrodlo("Art. 1.\n# MP 2026 poz. 5 — tekst\nDalej.") == "Art. 1.\n# MP 2026 poz. 5 — tekst\nDalej."

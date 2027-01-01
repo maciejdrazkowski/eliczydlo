@@ -122,6 +122,16 @@ sha256 = "745ebd506328cdc2d4260efa24af760a361a2dea38300b0752576ec8430b0b0c"
 tresc = "4. Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne, z zastrzeżeniem ust. 5–6."
 
 [[jednostka]]
+jednostka = "art. 47 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "6a5b5365219ed0e80e93aa386e4e98832aa3bdefba884bef64ed2a3f26f77b2e"
+tresc = "1. Płatnik składek przesyła w tym samym terminie deklarację rozliczeniową, imienne raporty miesięczne oraz opłaca składki za dany miesiąc, z zastrzeżeniem ust. 1a, niepóźniej niż:\n1) (uchylony)\n2) do 5 dnia następnego miesiąca – dla jednostek budżetowych i samorządowych zakładów budżetowych;\n3) do 15 dnia następnego miesiąca – dla płatników składek posiadających osobowość prawną;\n4) do 20 dnia następnego miesiąca – dla pozostałych płatników składek."
+
+[[jednostka]]
 jednostka = "art. 47 ust. 1 pkt 3"
 
 [[jednostka.wersja]]

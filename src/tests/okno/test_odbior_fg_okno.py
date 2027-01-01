@@ -6,13 +6,11 @@ więc test nie czyta ani nie zmienia prawdziwego rejestru.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
@@ -24,29 +22,19 @@ FIRMA_B = "1234563218"
 FLAGA_BEZ_KONSOLI = 0x08000000
 
 
-def _ramka_na_platformie(platforma: str, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    # Flagi strony liczy się przy imporcie, więc ramkę ładuje się ponownie jako osobny moduł z udawaną platformą.
-    monkeypatch.setattr(sys, "platform", platforma)
-    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", FLAGA_BEZ_KONSOLI, raising=False)
-    spec = importlib.util.spec_from_file_location(f"ramka_{platforma}", ramka.__file__)
-    assert spec is not None and spec.loader is not None
-    modul = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(modul)
-    return modul
+# Punkt 5a: na Windows strona działa bez okna konsoli. Flagę liczy funkcja z parametrem platformy, więc test
+# nie podmienia `sys.platform` ani nie ładuje modułu ponownie: import ramki tworzy kontekst SSL, a ten czyta platformę.
+def test_flagi_strony_na_windows_ukrywaja_konsole() -> None:
+    assert ramka._flagi_strony("win32") == FLAGA_BEZ_KONSOLI
 
 
-# Punkt 5a: na Windows strona działa bez okna konsoli.
-def test_flagi_strony_na_windows_ukrywaja_konsole(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _ramka_na_platformie("win32", monkeypatch)._FLAGI_STRONY == FLAGA_BEZ_KONSOLI
-
-
-def test_flagi_strony_na_linuksie_sa_zerowe(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _ramka_na_platformie("linux", monkeypatch)._FLAGI_STRONY == 0
+def test_flagi_strony_na_linuksie_sa_zerowe() -> None:
+    assert ramka._flagi_strony("linux") == 0
 
 
 # Punkt 5a: flaga trafia do procesu strony, a nie tylko do stałej w module.
 def test_strona_idzie_z_flaga_bez_konsoli_na_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    modul = _ramka_na_platformie("win32", monkeypatch)
+    monkeypatch.setattr(ramka, "_FLAGI_STRONY", FLAGA_BEZ_KONSOLI)
     wywolania: list[dict[str, object]] = []
 
     class _FalszywyProces:
@@ -57,7 +45,7 @@ def test_strona_idzie_z_flaga_bez_konsoli_na_windows(monkeypatch: pytest.MonkeyP
             wywolania.append(opcje)
 
     monkeypatch.setattr(subprocess, "Popen", _FalszywyProces)
-    u = modul.UstawieniaOkna(
+    u = ramka.UstawieniaOkna(
         tryb="lokalny",
         adres="",
         widok="okno",
@@ -66,7 +54,7 @@ def test_strona_idzie_z_flaga_bez_konsoli_na_windows(monkeypatch: pytest.MonkeyP
         argumenty=("strona-lokalna",),
     )
     with pytest.raises(ValueError):
-        modul.uruchom_strone(u)
+        ramka.uruchom_strone(u)
     assert wywolania[0]["creationflags"] == FLAGA_BEZ_KONSOLI
 
 

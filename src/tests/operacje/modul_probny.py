@@ -511,7 +511,8 @@ def _sprawdz_stan_jpk(k: Kontekst, d: SprawdzStanJpk) -> WynikWysylkiJpk:
 class ZamknijProbe:
     okres: Okres
     przyjeta: bool
-    numer: str
+    # Puste pole numeru nie jest brakiem pola: odmawia podgląd, bo wymaga go dopiero przyjęta próba (FB, `X | None`)
+    numer: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -529,7 +530,8 @@ class WynikZamkniecia:
 
 
 def _podglad_zamkniecia(d: ZamknijProbe) -> PodgladZamkniecia:
-    if d.przyjeta and not d.numer.strip():
+    numer = d.numer or ""
+    if d.przyjeta and not numer.strip():
         raise Odmowa(
             kod="vat.brak_numeru",
             komunikat="Przyjęty plik ma numer referencyjny z potwierdzenia urzędu.",
@@ -540,7 +542,7 @@ def _podglad_zamkniecia(d: ZamknijProbe) -> PodgladZamkniecia:
         skutki=("Zapis wyniku próby wysyłki",),
         okres=_okres_tekst(d.okres),
         przyjeta=d.przyjeta,
-        numer=d.numer,
+        numer=numer,
     )
 
 
@@ -629,7 +631,7 @@ ZAMKNIJ_PROBE = Operacja(
     pola=(
         PoleWejscia("okres", "Miesiąc"),
         PoleWejscia("przyjeta", "Przyjęta przez urząd?"),
-        PoleWejscia("numer", "Numer referencyjny"),
+        PoleWejscia("numer", "Numer referencyjny", nieobowiazkowe=True),
     ),
     potwierdzenie=KrokPotwierdzenia(
         podglad=lambda _k, d: _podglad_zamkniecia(d),

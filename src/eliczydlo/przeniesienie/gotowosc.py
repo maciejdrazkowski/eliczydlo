@@ -129,6 +129,11 @@ def modul_tabeli(tabela: str) -> str | None:
     return _modul_tabeli().get(tabela)
 
 
+def ma_stara_historie(modul: str) -> bool:
+    """Czy los przypisuje modułowi jakiś tabelę starego programu, czyli czy ma on dane do przeniesienia."""
+    return modul in _modul_tabeli().values()
+
+
 def _gotowy(modul: str, cechy: Cechy) -> bool:
     return any(wpis.modul == modul and wpis.gdy.pasuje(cechy) for wpis in GOTOWE)
 

@@ -28,6 +28,7 @@ from eliczydlo.przeniesienie.przelaczenie import (
     PodgladWykonania,
     PolecenieWykonaj,
     WynikPrzelaczenia,
+    config_firmy,
 )
 from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.silnik import potwierdzenie
@@ -40,7 +41,7 @@ from eliczydlo.silnik.baza.kopia import (
     sprawdz_kopie,
 )
 from eliczydlo.silnik.kontekst import KontekstProgramu
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
 from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
 
 
@@ -89,17 +90,6 @@ _POLA_WYBORU = (
 )
 
 
-def _config(k: KontekstProgramu) -> Path:
-    # Bez configu nie wiadomo, która firma ma się przenieść, więc to odmowa dla użytkownika
-    if k.config is None:
-        raise Odmowa(
-            kod="operacje.bez_firmy",
-            komunikat="Ta operacja działa na firmie, a nie wskazano jej configu.",
-            co_dalej="Wskaż firmę, z którą ma działać ta operacja.",
-        )
-    return k.config
-
-
 def _wybrana_kopia(config: Path, nazwa: str) -> Kopia:
     katalog = katalog_kopii_firmy(config)
     for kopia in kopie(katalog):
@@ -113,39 +103,49 @@ def _wybrana_kopia(config: Path, nazwa: str) -> Kopia:
 
 
 def _sprawdz(k: KontekstProgramu, d: Sprawdz) -> Raport:
-    _config(k)
+    config_firmy(k)
     return przelaczenie.sprawdz(k, d.wybory or (), podglad=d.podglad is True)
 
 
 def _zatwierdz(k: KontekstProgramu, d: Zatwierdz) -> ZatwierdzonyRaport:
-    _config(k)
+    config_firmy(k)
     przelaczenie.zatwierdz(k, d.skrot, d.wybory or ())
     return ZatwierdzonyRaport(skrot=d.skrot)
 
 
 def _podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonania:
-    _config(k)
+    config_firmy(k)
     return przelaczenie.podglad_wykonaj(k, p)
 
 
 def _wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia:
-    _config(k)
+    config_firmy(k)
     return przelaczenie.wykonaj(k, p)
 
 
+def _zapisany_przelaczenia(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia | OpisOdmowy | None:
+    # Po przełączeniu podgląd odmawia, więc powtórka z tym samym id oddaje zapisany wynik przed podglądem
+    zapisany = przelaczenie.zapisany_przelaczenie(k)
+    if zapisany is None or zapisany[0] != k.id_polecenia:
+        return None
+    if zapisany[1] != p.skrot_raportu:
+        return INNE_DANE
+    return przelaczenie.powtorka(k)
+
+
 def _podglad_cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> PodgladCofniecia:
-    _config(k)
+    config_firmy(k)
     return cofniecie.podglad_cofnij(k, p)
 
 
 def _cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
-    _config(k)
+    config_firmy(k)
     return cofniecie.cofnij(k, p)
 
 
 def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia:
-    stara = sciezka_starej(_config(k))
-    kopia = _wybrana_kopia(_config(k), d.kopia)
+    stara = sciezka_starej(config_firmy(k))
+    kopia = _wybrana_kopia(config_firmy(k), d.kopia)
     # Odmowy wychodzą już w podglądzie, zanim użytkownik potwierdzi. Warunki są te same co w `odtworz_kopie`.
     sprawdz_kopie(kopia.plik)
     nowa = sciezka_nowej(stara)
@@ -175,8 +175,8 @@ def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia
 
 def _odtworz(k: KontekstProgramu, d: OdtworzKopie) -> OdtworzonaKopia:
     potwierdzenie.sprawdz(k, _odtworz_podglad(k, d))
-    stara = sciezka_starej(_config(k))
-    kopia = _wybrana_kopia(_config(k), d.kopia)
+    stara = sciezka_starej(config_firmy(k))
+    kopia = _wybrana_kopia(config_firmy(k), d.kopia)
     if k.id_polecenia is None:
         raise ValueError("Odtworzenie bez id_polecenia to błąd programu: wpis dziennika nie ma numeru polecenia.")
     odtworz_kopie(
@@ -298,6 +298,7 @@ WYKONAJ: Operacja[PolecenieWykonaj, WynikPrzelaczenia, Never, PodgladWykonania] 
     ),
     zakres=Zakres.PROGRAM,
     osobny_proces=True,
+    zapisany_wynik=_zapisany_przelaczenia,
 )
 
 COFNIJ: Operacja[PolecenieCofnij, WynikCofniecia, Never, PodgladCofniecia] = Operacja(

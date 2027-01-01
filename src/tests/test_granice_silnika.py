@@ -93,7 +93,7 @@ def test_nowy_zakres_nie_laduje_starego_pakietu(tmp_path: Path) -> None:
 #: Pakiety nowego silnika. Wszystko inne pod `eliczydlo` to stary kod, którego nowy nie importuje.
 _NOWE_PAKIETY = frozenset({"silnik", "przepisy", "moduly", "operacje", "przeniesienie", "strona", "okno", "sekrety"})
 #: Moduły używane przez stary i nowy program. Ich import nie łamie granicy starego i nowego kodu.
-#: `okno_plik` to jawny wyjątek z decyzji 97: sam pilnuje, że importuje tylko bibliotekę standardową.
+#: `okno_plik` to jawny wyjątek, bo działa przed startem pakietu: sam pilnuje, że importuje tylko bibliotekę standardową.
 _WSPOLNE_MODULY = frozenset({"stan_firmy", "wejscie_cli", "okno_plik"})
 #: Zamknięta lista modułów. Katalog spoza listy albo bez wpisu w spisie to naruszenie.
 _MODULY_ZAMKNIETE = frozenset(
@@ -713,7 +713,7 @@ def test_okno_plik_dobre_importy(tmp_path: Path) -> None:
 
 
 def test_okno_plik_nie_importuje_eliczydlo() -> None:
-    """Jawny wyjątek z decyzji 97 obowiązuje tylko, gdy sam plik nie importuje niczego z pakietu."""
+    """Wyjątek dla `okno_plik` obowiązuje tylko, gdy sam plik nie importuje niczego z pakietu."""
     drzewo = ast.parse((_KORZEN_PAKIETU / "okno_plik.py").read_text(encoding="utf-8"))
     cele: list[str] = []
     for wezel in ast.walk(drzewo):
@@ -1044,3 +1044,32 @@ def test_zamkniete_listy_modulow_sa_zgodne() -> None:
     from przyklady.kontrola import MODULY as PRZYKLADY
 
     assert PRZEDROSTKI - {"przeniesienie"} == PRZEPISY == PRZYKLADY == frozenset(POROWNANIE) == _MODULY_ZAMKNIETE
+
+
+def test_autouse_fixtury_starego_zakresu_koncza_sie_dla_nowego_testu() -> None:
+    """Każda automatyczna fixtura `stare_fikstury` zaczyna się od `if czy_nowy(request.path): return`, więc dla nowego testu kończy się od razu."""
+
+    def automatyczna(dekorator: ast.expr) -> bool:
+        return isinstance(dekorator, ast.Call) and any(
+            slowo.arg == "autouse" and isinstance(slowo.value, ast.Constant) and slowo.value.value is True
+            for slowo in dekorator.keywords
+        )
+
+    def straznik(instrukcja: ast.stmt) -> bool:
+        return (
+            isinstance(instrukcja, ast.If)
+            and isinstance(instrukcja.test, ast.Call)
+            and isinstance(instrukcja.test.func, ast.Name)
+            and instrukcja.test.func.id == "czy_nowy"
+            and len(instrukcja.body) == 1
+            and isinstance(instrukcja.body[0], ast.Return)
+        )
+
+    drzewo = ast.parse((_KATALOG_TESTOW / "stare_fikstury.py").read_text(encoding="utf-8"))
+    fixtury = [
+        funkcja
+        for funkcja in drzewo.body
+        if isinstance(funkcja, ast.FunctionDef) and any(automatyczna(d) for d in funkcja.decorator_list)
+    ]
+    assert fixtury, "stare_fikstury.py nie ma automatycznych fixtur, test nie ma czego sprawdzić"
+    assert [f.name for f in fixtury if not any(straznik(s) for s in f.body)] == []

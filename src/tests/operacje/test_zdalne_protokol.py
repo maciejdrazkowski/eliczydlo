@@ -203,6 +203,12 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     conn = otworz(baza_firmy(plik))
     try:
         migruj(conn, teraz=CHWILA)
+        # Otwarta firma ma podmiot z NIP-em, bo kopia nazywa plik po NIP-ie (rdzen.baza_wysylki)
+        conn.execute(
+            "INSERT INTO podmiot (id, nip, data_rozpoczecia, utworzono) VALUES (1, ?, '2026-01-01', '2026-01-01T00:00:00.000Z')",
+            (FIRMA.id,),
+        )
+        conn.commit()
     finally:
         conn.close()
     return plik

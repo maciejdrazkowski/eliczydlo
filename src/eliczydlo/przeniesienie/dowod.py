@@ -19,6 +19,7 @@ from pathlib import Path
 from eliczydlo.przeniesienie.cel import PrzyjetaRoznica
 from eliczydlo.przeniesienie.chwila import na_utc
 from eliczydlo.przeniesienie.opis import Kontrola, OpisModulu, OpisTabeli, TypKolumny, zarejestruj
+from eliczydlo.silnik import baza
 
 # Kwoty i liczby porównuje się jako `Decimal`, więc `500` jest równe `500.00`.
 _LICZBOWE = frozenset({TypKolumny.KWOTA, TypKolumny.KWOTA_GR, TypKolumny.KWOTA_WAL, TypKolumny.LICZBA})
@@ -183,7 +184,7 @@ def _podwojone(nowa: sqlite3.Connection, stara: str, nowe: tuple[str, ...]) -> l
 
 def _polacz(plik: Path) -> sqlite3.Connection:
     """Otwiera bazę tylko do odczytu i rejestruje funkcje SQL, których używają odtworzenie i kontrole."""
-    conn = sqlite3.connect(f"{plik.resolve().as_uri()}?mode=ro", uri=True)
+    conn = baza.otworz(plik, tylko_odczyt=True)
     zarejestruj(conn)
     return conn
 

@@ -19,6 +19,7 @@ from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import start
 from eliczydlo.strona.firmy import firmy
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
+from eliczydlo.strona.odmowy import status_formularza, status_odmowy
 from eliczydlo.strona.start import KopiaPliku, OknoPliku, kopia_z_configu, podlacz_start, wczytaj_okno, zapisz_okno
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Rama
@@ -284,3 +285,14 @@ def test_ustawienia_okna_renderuja_zapisany_wybor(klient: TestClient, tmp_path: 
     assert 'value="serwer" checked' in odpowiedz.text
     assert 'value="przegladarka" checked' in odpowiedz.text
     assert 'value="https://ksiegi.example"' in odpowiedz.text
+
+
+def test_odmowa_bez_pola_daje_409_a_z_polem_422() -> None:
+    # Jedna reguła dla odmów z formularza: bez pola 409 (komunikat, pola zostają), z polem 422 (podmiana #ekran)
+    bez_pola = Odmowa(kod="operacje.test", komunikat="Nic nie pasuje.", co_dalej="Zmień wejście.")
+    z_polem = Odmowa(kod="operacje.test", komunikat="Zła data.", co_dalej="Popraw.", pole="dzien")
+
+    assert status_formularza((bez_pola.opis(),)) == 409
+    assert status_formularza((bez_pola.opis(), z_polem.opis())) == 422
+    assert status_odmowy(bez_pola.opis()) == 409
+    assert status_odmowy(z_polem.opis()) == 422

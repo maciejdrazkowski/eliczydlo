@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 
-class BladTransakcji(Exception):
+class BladTransakcji(ValueError):
     """Błąd programu: blok transakcji jest zepsuty albo brakuje bloku. Użytkownik go nie naprawi."""
 
 

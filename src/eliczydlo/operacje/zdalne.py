@@ -13,11 +13,29 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, BinaryIO
 
-from eliczydlo.operacje.cli import KOD_BRAK_CONFIGU, KOD_ODMOWA, KOD_OK, KOD_SKLADNIA, WZOR_ID, _kod, _koperta, _pliki
+from eliczydlo.operacje.cli import (
+    KOD_ODMOWA,
+    KOD_OK,
+    KOD_SKLADNIA,
+    WZOR_ID,
+    _kod,
+    _koperta,
+    _najgorszy,
+    _pliki,
+)
 from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikPlik, Zakres
+from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU
 from eliczydlo.operacje.wejscie_danych import teksty_z_json, z_tekstow
-from eliczydlo.operacje.wykonanie import Zlecenie, odczytaj, przygotuj, wykonaj
-from eliczydlo.operacje.zdalny_klient import LIMIT_NAGLOWKA, WERSJA_ZDALNE, ZadanieZdalne
+from eliczydlo.operacje.wykonanie import (
+    Zlecenie,
+    ZlecenieGrupy,
+    odczytaj,
+    przygotuj,
+    przygotuj_wiele,
+    wykonaj,
+    wykonaj_wiele,
+)
+from eliczydlo.operacje.zdalny_klient import LIMIT_NAGLOWKA, WERSJA_ZDALNE, OdpowiedzDokumentu, ZadanieZdalne
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.pliki import Plik
@@ -51,6 +69,8 @@ class _Odpowiedz:
     podglad: object = None
     skrot: str | None = None
     uwagi: tuple[str, ...] = ()
+    # Operacje z wieloma dokumentami: wynik każdego dokumentu, w kolejności listy z `dane`
+    dokumenty: tuple[OdpowiedzDokumentu, ...] = ()
 
 
 def obsluz(
@@ -90,6 +110,8 @@ def _wykonaj(
     op = _operacja(sr, zadanie.operacja)
     _sprawdz_zakres(op, zakres)
     _sprawdz_potwierdzenie(op, zadanie)
+    if _wiele(op):
+        return _wykonaj_wiele(sr, config, wykonawca, op, zadanie)
     teksty = teksty_z_json(op, zadanie.dane)
     dane = z_tekstow(op, teksty, dict(zadanie.pliki))
     if isinstance(dane, tuple):
@@ -138,6 +160,87 @@ def _z_wykonania(wynik: Wykonanie[object]) -> _Odpowiedz:
     )
 
 
+def _wiele(op: OperacjaRejestru) -> bool:
+    return op.potwierdzenie is not None and op.potwierdzenie.wiele is not None
+
+
+def _wykonaj_wiele(
+    sr: Srodowisko, config: Path, wykonawca: Wykonawca, op: OperacjaRejestru, zadanie: ZadanieZdalne
+) -> _Odpowiedz:
+    # Dokumenty idą listą obiektów w `dane`, a każdy obiekt to jeden dokument, jak powtórzona opcja w CLI
+    pliki = dict(zadanie.pliki)
+    dokumenty: list[DataclassInstance] = []
+    odmowy: list[OpisOdmowy] = []
+    for teksty_dokumentu in _lista_dokumentow(zadanie.dane):
+        teksty = teksty_z_json(op, json.dumps(teksty_dokumentu, ensure_ascii=False))
+        wynik = z_tekstow(op, teksty, pliki)
+        if isinstance(wynik, tuple):
+            odmowy.extend(wynik)
+        else:
+            dokumenty.append(wynik)
+    if odmowy:
+        # Odmowa jednego dokumentu zatrzymuje całość, więc nic nie zostaje zlecone
+        return _Odpowiedz(KOD_ODMOWA, "odmowa", zadanie.id_polecenia, odmowy=tuple(odmowy))
+    if zadanie.potwierdzam is None:
+        try:
+            grupa = przygotuj_wiele(sr, config, wykonawca, op, tuple(dokumenty))
+        except Odmowa as blad:
+            return _Odpowiedz(KOD_ODMOWA, "odmowa", zadanie.id_polecenia, odmowy=(blad.opis(),))
+        return _Odpowiedz(KOD_OK, None, zadanie.id_polecenia, podglad=grupa, skrot=grupa.skrot)
+    wyniki = wykonaj_wiele(
+        sr,
+        ZlecenieGrupy(
+            config=config,
+            wykonawca=wykonawca,
+            op=op,
+            dane=tuple(dokumenty),
+            id_polecenia=zadanie.id_polecenia,
+            # Wspólne id grupy jest też id polecenia, tak jak w CLI
+            id_grupy=zadanie.id_polecenia,
+            skrot=zadanie.potwierdzam,
+            przepisane=zadanie.przepisz,
+        ),
+    )
+    return _z_wynikow_grupy(zadanie.id_polecenia, wyniki)
+
+
+def _lista_dokumentow(dane: str) -> list[object]:
+    try:
+        wartosc: object = json.loads(dane)
+    except json.JSONDecodeError:
+        wartosc = None
+    if not isinstance(wartosc, list) or not wartosc:
+        raise Odmowa(
+            kod="zdalne.zla_skladnia",
+            komunikat="Wiele dokumentów podaje się jako niepustą listę obiektów w polu dane.",
+            co_dalej="Wyślij jeden obiekt z polami na każdy dokument.",
+            pole="dane",
+        )
+    return wartosc
+
+
+def _z_wynikow_grupy(id_grupy: str, wyniki: tuple[Wykonanie[object], ...]) -> _Odpowiedz:
+    # Kod grupy to kod najgorszego dokumentu, tak jak w CLI; stan grupy to stan tego dokumentu
+    kod = _najgorszy([_kod(wynik.stan) for wynik in wyniki])
+    najgorszy = next(wynik for wynik in wyniki if _kod(wynik.stan) == kod)
+    return _Odpowiedz(
+        kod=kod,
+        stan=najgorszy.stan.name.lower(),
+        id_polecenia=id_grupy,
+        dokumenty=tuple(_dokument(wynik) for wynik in wyniki),
+    )
+
+
+def _dokument(wynik: Wykonanie[object]) -> OdpowiedzDokumentu:
+    return OdpowiedzDokumentu(
+        id_polecenia=wynik.id_polecenia,
+        stan=wynik.stan.name.lower(),
+        wynik=wynik.wynik,
+        odmowa=() if wynik.odmowa is None else (wynik.odmowa,),
+        uwagi=wynik.uwagi,
+    )
+
+
 def _operacja(sr: Srodowisko, klucz: str) -> OperacjaRejestru:
     try:
         return sr.rejestr.operacja(klucz)
@@ -165,12 +268,6 @@ def _sprawdz_zakres(op: OperacjaRejestru, zakres: ZakresZdalny) -> None:
 
 
 def _sprawdz_potwierdzenie(op: OperacjaRejestru, zadanie: ZadanieZdalne) -> None:
-    if op.potwierdzenie is not None and op.potwierdzenie.wiele is not None:
-        raise Odmowa(
-            kod="zdalne.wiele_dokumentow",
-            komunikat="Zdalnie nie wysyła się wielu dokumentów naraz.",
-            co_dalej="Wyślij dokumenty osobnymi poleceniami albo z tego komputera.",
-        )
     if op.potwierdzenie is None:
         for pole, wartosc in (("potwierdzam", zadanie.potwierdzam), ("przepisz", zadanie.przepisz)):
             if wartosc is not None:
@@ -313,6 +410,7 @@ def _wyslij(wyjscie: BinaryIO, odpowiedz: _Odpowiedz) -> int:
         skrot=odpowiedz.skrot,
         uwagi=odpowiedz.uwagi,
         pliki=_pliki(odpowiedz.wynik),
+        dokumenty=odpowiedz.dokumenty or None,
     )
     wyjscie.write(linia.encode("utf-8") + b"\n")
     if isinstance(odpowiedz.wynik, Plik):

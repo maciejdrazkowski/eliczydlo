@@ -1,4 +1,4 @@
-"""Trwałe miejsce tekstów aktów (FC-1): przyjęcie źródeł, kontrola i przepisanie ścieżek ZBIOR.
+"""Trwałe miejsce tekstów aktów: przyjęcie źródeł, kontrola i przepisanie ścieżek ZBIOR.
 
 Katalog tekstów aktów podaje zmienna środowiskowa `ELICZYDLO_AKTY_ELI`. Ma układ:
 
@@ -34,7 +34,16 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from _jednostki import podstawy_danych, podstawy_regul, rozdziel_brzmienia, wytnij_jednostke, zepsute_kodowanie
+from _jednostki import (
+    data_zmiany_z_artykulu,
+    jednostka_nieobecna,
+    podstawy_danych,
+    podstawy_regul,
+    popraw_magazyn,
+    rozdziel_brzmienia,
+    wytnij_jednostke,
+    zepsute_kodowanie,
+)
 
 #: Zmienna z katalogiem tekstów aktów. Brak wartości kończy polecenia, które czytają lub piszą teksty.
 ZMIENNA_KATALOGU = "ELICZYDLO_AKTY_ELI"
@@ -54,7 +63,7 @@ POZYCJA = re.compile(r"(?:z (\d{4}) r\. poz\. )?(\d+)")
 ZMIANA = re.compile(r"^\s*- Dz\. ?U\. (\d{4}) poz\. (\d+)")
 ZNACZNIK_ZMIAN = "odnotowano zmiany"
 
-#: Pola `meta.json` w kolejności z FC-1. `null` wolno tylko w trzech z nich.
+#: Pola `meta.json` w stałej kolejności. `null` wolno tylko w trzech z nich.
 POLA_META = (
     "eli",
     "eli_tekstu",
@@ -679,7 +688,7 @@ def _kontroluj_tekst(korzen: Path, meta_plik: Path, roznice: list[str]) -> None:
         roznice.append(f"{rel}: meta.json nieczytelny: {e}")
         return
     if tuple(meta.keys()) != POLA_META:
-        roznice.append(f"{rel}: pola meta.json inne niż FC-1 (kolejność albo brak pola)")
+        roznice.append(f"{rel}: pola meta.json inne niż w układzie magazynu (kolejność albo brak pola)")
         return
     for pole in POLA_META:
         if meta[pole] is None and pole not in POLA_NULLOWALNE:
@@ -806,11 +815,15 @@ def sprawdz(korzen: Path) -> Raport:
 
 @dataclass(frozen=True, slots=True)
 class TekstWykazu:
-    """Tekst aktu z `akty.toml`: ELI tekstu, jego stan prawny i plik względem katalogu tekstów."""
+    """Tekst aktu z `akty.toml`: ELI tekstu, jego stan prawny i plik względem katalogu tekstów.
+
+    `nowelizacja` oznacza ustawę zmieniającą jeszcze nieujednoliconą: z jej tekstu czyta się tylko uchylenia jednostek.
+    """
 
     eli_tekstu: str
     stan_prawny: date
     plik: str
+    nowelizacja: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -905,7 +918,7 @@ def brzmienia(
                     zapisane.append(klucz)
                 else:
                     do_przyjecia.append(klucz)
-            elif stare != wersje:
+            elif not _ta_sama_wersja(stare, wersje):
                 zapis[jednostka] = wersje
                 zapisane.append(klucz)
         tekst = _zapis_jednostek(zapis).encode("utf-8")
@@ -934,6 +947,7 @@ def _wykaz_tekstow(akty: Path) -> dict[str, tuple[TekstWykazu, ...]]:
                 eli_tekstu=_napis_pola(tekst, "eli_tekstu"),
                 stan_prawny=_data_pola(tekst, "stan_prawny"),
                 plik=_napis_pola(tekst, "plik"),
+                nowelizacja=_logiczne_pole(tekst, "nowelizacja"),
             )
             for tekst in _tabele(akt, "tekst")
         )
@@ -949,6 +963,67 @@ def _rodzic_jednostki(jednostka: str) -> str | None:
     return None if ogon is None else jednostka[: ogon.start()]
 
 
+_MIESIACE = {
+    "stycznia": 1, "lutego": 2, "marca": 3, "kwietnia": 4, "maja": 5, "czerwca": 6,
+    "lipca": 7, "sierpnia": 8, "września": 9, "października": 10, "listopada": 11, "grudnia": 12,
+}
+_ARTYKUL_1 = re.compile(r"^\s*Art\. 1\. ", re.MULTILINE)
+_ARTYKUL_2 = re.compile(r"^\s*Art\. 2\. ", re.MULTILINE)
+_ARTYKUL_14 = re.compile(r"^\s*Art\. 14\. ", re.MULTILINE)
+# Punkt zmiany: `10) w art. 60 uchyla się ust. 2 i 3;`. Grupy: numer punktu, artykuł, lista ustępów.
+_UCHYLENIE = re.compile(r"(\d+)\) w art\. (\d+[a-z]*) uchyla się (ust\. \d+[a-z]*(?:(?:, | i )\d+[a-z]*)*);")
+_ZAKRES_PKT = re.compile(r"(\d+)(?:–(\d+))?")
+_DATA_WEJSCIA = re.compile(r"które wchodzą w życie z dniem (\d{1,2}) (\S+) (\d{4}) r\.")
+
+
+def _blok(tekst: str, poczatek: re.Pattern[str], koniec: re.Pattern[str] | None) -> str:
+    start = poczatek.search(tekst)
+    if start is None:
+        return ""
+    kon = koniec.search(tekst, start.end()) if koniec is not None else None
+    return tekst[start.start() : len(tekst) if kon is None else kon.start()]
+
+
+def _dzien_wejscia_punktu(art_14: str, numer: str) -> date:
+    """Dzień wejścia w życie punktu `numer` artykułu 1 z punktu artykułu 14 nowelizacji.
+
+    Punkt artykułu 14 ma postać `2) art. 1 pkt 9–13, 15–20 …, które wchodzą w życie z dniem 1 października 2027 r.`.
+    Zakres pkt bierze się do pierwszego `w zakresie`, bo dalsze pkt odnoszą się już do innych artykułów.
+    """
+    for punkt in re.split(r"(?<=[;.:]) (?=\d+\) )", art_14):
+        if "art. 1 pkt " not in punkt or "które wchodzą w życie" not in punkt:
+            continue
+        zakres = re.search(r"art\. 1 pkt (.+?)(?= w zakresie | które wchodzą)", punkt)
+        data = _DATA_WEJSCIA.search(punkt)
+        if zakres is None or data is None:
+            continue
+        n = int(numer)
+        for lo, hi in _ZAKRES_PKT.findall(zakres.group(1)):
+            if int(lo) <= n <= int(hi or lo):
+                miesiac = _MIESIACE.get(data.group(2))
+                if miesiac is None:
+                    raise ValueError(f"nieznany miesiąc w dacie wejścia w życie: {data.group(2)}")
+                return date(int(data.group(3)), miesiac, int(data.group(1)))
+    raise ValueError(f"brak daty wejścia w życie pkt {numer} art. 1 w art. 14")
+
+
+def dzien_uchylenia_z_nowelizacji(tekst: str, jednostka: str) -> date | None:
+    """Dzień wejścia w życie uchylenia `jednostka` z tekstu nowelizacji; `None`, gdy go nie uchyla.
+
+    Uchylenie to punkt artykułu 1 (`10) w art. 60 uchyla się ust. 2 i 3;`), a dzień bierze się z artykułu 14.
+    Uchylenie bez daty to `ValueError`: bez daty nie ma podstawy zapisu.
+    """
+    art_1 = " ".join(_blok(tekst, _ARTYKUL_1, _ARTYKUL_2).split())
+    if not art_1:
+        raise ValueError("brak art. 1 w nowelizacji")
+    art_14 = " ".join(_blok(tekst, _ARTYKUL_14, None).split())
+    for uchylenie in _UCHYLENIE.finditer(art_1):
+        klucze = {f"art. {uchylenie.group(2)} ust. {ust}" for ust in re.findall(r"\d+[a-z]*", uchylenie.group(3))}
+        if jednostka in klucze:
+            return _dzien_wejscia_punktu(art_14, uchylenie.group(1))
+    return None
+
+
 def _wersje_podstawy(
     eli: str, jednostka: str, wykaz: dict[str, tuple[TekstWykazu, ...]], korzen: Path
 ) -> tuple[Wersja, ...] | str:
@@ -958,24 +1033,52 @@ def _wersje_podstawy(
     return _wersje_jednostki(jednostka, teksty, korzen)
 
 
+_NAGLOWEK_PARAGRAFU = re.compile(r"^\s*§ \d+[a-z]*\.\s+")
+
+
+def _tresc_bez_bialych(tresc: str | None) -> str | None:
+    """Treść do porównania: nagłówek `§ N.` i łamanie wiersza z PDF nie są zmianą brzmienia.
+
+    Zapis części wersji trzyma nagłówek `§ N.`, części nie, a wycinanie z PDF daje nowe linie w zdaniu.
+    """
+    if tresc is None:
+        return None
+    return " ".join(_NAGLOWEK_PARAGRAFU.sub("", tresc, count=1).split())
+
+
 def _wersje_jednostki(
     jednostka: str, teksty: tuple[TekstWykazu, ...], korzen: Path
 ) -> tuple[Wersja, ...] | str:
     """Wersje jednostki z tekstów aktu albo powód sprawy, gdy któryś tekst nie daje jednoznacznej treści."""
     odcinki: list[_Odcinek] = []
+    widziana = False
     for tekst in sorted(teksty, key=lambda t: (t.stan_prawny, t.eli_tekstu)):
         sciezka = korzen / tekst.plik
         if not sciezka.is_file():
             return f"brak pliku tekstu {tekst.plik}"
-        wycieta = wytnij_jednostke(sciezka.read_bytes().decode("utf-8"), jednostka)
+        if tekst.nowelizacja:
+            # Nowelizacja nieujednolicona nie jest tekstem jednolitym: z niej czyta się tylko uchylenie tej jednostki.
+            try:
+                dzien_uchylenia = dzien_uchylenia_z_nowelizacji(sciezka.read_text(encoding="utf-8"), jednostka)
+            except ValueError as blad:
+                return f"{blad}: {tekst.eli_tekstu}"
+            if dzien_uchylenia is not None:
+                odcinki.append(_Odcinek(dzien_uchylenia, tekst.stan_prawny, tekst.eli_tekstu, None))
+            continue
+        surowy = popraw_magazyn(tekst.eli_tekstu, sciezka.read_bytes().decode("utf-8"))
+        wycieta = wytnij_jednostke(surowy, jednostka)
         if wycieta is None:
+            # Starsze wydanie sprzed dodania jednostki: jej wtedy nie było. Jednostka, która zniknęła, to sprawa.
+            if not widziana and jednostka_nieobecna(surowy, jednostka):
+                continue
             return f"jednostki nie wycięto jednoznacznie z {tekst.eli_tekstu}"
+        widziana = True
         # Błędnie odczytana czcionka PDF daje znaki, których nie ma w przepisie. Taki tekst nie trafia do zapisu.
         zly_znak = zepsute_kodowanie(wycieta)
         if zly_znak is not None:
             return f"brzmienie z {tekst.eli_tekstu} ma znak {zly_znak} z błędnego kodowania PDF, poprawia się je ręcznie"
         try:
-            przed, po, dzien = rozdziel_brzmienia(wycieta)
+            przed, po, dzien = rozdziel_brzmienia(wycieta, data_z_artykulu=data_zmiany_z_artykulu(surowy, jednostka))
         except ValueError as blad:
             return f"{blad}: {tekst.eli_tekstu}"
         if dzien is None:
@@ -999,11 +1102,11 @@ def _sklej(odcinki: list[_Odcinek]) -> list[Wersja] | str:
     for odcinek in sorted(odcinki, key=lambda o: (o.od, o.stan_prawny)):
         ostatnia = wynik[-1] if wynik else None
         if ostatnia is not None and odcinek.od <= ostatnia.od:
-            if odcinek.tresc == ostatnia.tresc:
+            if _tresc_bez_bialych(odcinek.tresc) == _tresc_bez_bialych(ostatnia.tresc):
                 continue
             return f"sprzeczne brzmienia od {odcinek.od.isoformat()}"
         if ostatnia is not None and ostatnia.do is None:
-            if odcinek.tresc == ostatnia.tresc:
+            if _tresc_bez_bialych(odcinek.tresc) == _tresc_bez_bialych(ostatnia.tresc):
                 continue
             wynik[-1] = replace(ostatnia, do=odcinek.od - timedelta(days=1))
         if odcinek.tresc:
@@ -1019,13 +1122,25 @@ def _sklej(odcinki: list[_Odcinek]) -> list[Wersja] | str:
     return wynik
 
 
+def _ta_sama_wersja(stare: tuple[Wersja, ...], nowe: tuple[Wersja, ...]) -> bool:
+    """Czy zapisane wersje i odczytane są te same: daty, ELI i treść bez białych znaków i nagłówka `§`."""
+    return len(stare) == len(nowe) and all(
+        a.od == b.od
+        and a.do == b.do
+        and a.stan_prawny == b.stan_prawny
+        and a.eli_tekstu == b.eli_tekstu
+        and _tresc_bez_bialych(a.tresc) == _tresc_bez_bialych(b.tresc)
+        for a, b in zip(stare, nowe)
+    )
+
+
 def _zmieniona_tresc(stare: tuple[Wersja, ...], nowe: tuple[Wersja, ...]) -> bool:
     """Czy treść zapisanej wersji zniknęła z brzmienia odczytanego z tekstów.
 
     Samo przesunięcie `do` albo nowa wersja tej treści nie zmienia, więc nie wymaga zgody.
     """
-    obecne = {w.tresc for w in nowe}
-    return any(w.tresc not in obecne for w in stare)
+    obecne = {_tresc_bez_bialych(w.tresc) for w in nowe}
+    return any(_tresc_bez_bialych(w.tresc) not in obecne for w in stare)
 
 
 def _czytaj_zapis(sciezka: Path) -> dict[str, tuple[Wersja, ...]]:
@@ -1081,6 +1196,13 @@ def _tabele(dane: Mapping[str, object], pole: str) -> list[Mapping[str, object]]
     return wynik
 
 
+def _logiczne_pole(dane: Mapping[str, object], pole: str) -> bool:
+    wartosc = dane.get(pole, False)
+    if not isinstance(wartosc, bool):
+        raise ValueError(f"pole {pole} nie jest wartocią logiczną")
+    return wartosc
+
+
 def _napis_pola(dane: Mapping[str, object], pole: str) -> str:
     wartosc = dane.get(pole)
     if not isinstance(wartosc, str):
@@ -1099,7 +1221,7 @@ def _data_opcjonalna(dane: Mapping[str, object], pole: str) -> date | None:
     return None if pole not in dane else _data_pola(dane, pole)
 
 
-# --- Zmiany od dnia ogłoszenia (FC-8) ---
+# --- Zmiany od dnia ogłoszenia ---
 
 ADRES_API_ELI = "https://api.sejm.gov.pl/eli/acts"
 #: Odstęp przed każdym zapytaniem do API ELI. Źródło nie ma limitu do odczytu, a szybkie serie zapytań
@@ -1294,7 +1416,7 @@ def wiersze_zmian(raport: RaportZmian) -> list[tuple[str, ...]]:
 
 
 def _czytaj_argumenty(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Trwałe miejsce tekstów aktów (FC-1).")
+    parser = argparse.ArgumentParser(description="Trwałe miejsce tekstów aktów.")
     podpolecenia = parser.add_subparsers(dest="polecenie", required=True)
     p_przyjmij = podpolecenia.add_parser("przyjmij", help="przyjmij teksty z katalogu research (research58, research59)")
     p_przyjmij.add_argument("katalog", type=Path, help="katalog z podkatalogami research58 i research59")
@@ -1351,9 +1473,18 @@ def podnies_sprawdzono(akty: Path, eli: Sequence[str], dzien: date) -> tuple[str
         # Pola na poziomie aktu to linie od nagłówka do pierwszego `[[...]]` (np. `[[akt.tekst]]`).
         koniec = next((i for i in range(poczatek + 1, len(linie)) if linie[i].lstrip().startswith("[[")), len(linie))
         pola = range(poczatek + 1, koniec)
-        eli_linia = next((i for i in pola if (m := _ELI_W_LINII.fullmatch(linie[i].strip())) and m.group(1) in wybrane), None)
-        if eli_linia is None:
+        # Dopasowanie zostaje z przebiegu, który wybiera wiersz, więc wiersz nie jest dopasowywany drugi raz.
+        trafienie = next(
+            (
+                (i, m)
+                for i in pola
+                if (m := _ELI_W_LINII.fullmatch(linie[i].strip())) is not None and m.group(1) in wybrane
+            ),
+            None,
+        )
+        if trafienie is None:
             continue
+        eli_linia, dopasowanie = trafienie
         wpis = next((i for i in pola if linie[i].lstrip().startswith("sprawdzono")), None)
         if wpis is None:
             linie.insert(eli_linia + 1, f"sprawdzono = {dzien.isoformat()}\n")
@@ -1361,7 +1492,7 @@ def podnies_sprawdzono(akty: Path, eli: Sequence[str], dzien: date) -> tuple[str
             linie[wpis] = f"sprawdzono = {dzien.isoformat()}\n"
         else:
             continue
-        zmienione.append(_ELI_W_LINII.fullmatch(linie[eli_linia].strip()).group(1))
+        zmienione.append(dopasowanie.group(1))
     if zmienione:
         akty.write_text("".join(linie), encoding="utf-8")
     return tuple(zmienione)
@@ -1377,7 +1508,7 @@ def _zmiany(od: date, *, akty: Path = AKTY_TOML, dzisiaj: date | None = None, po
     for a in raport.akty:
         if a.wynik == "nie odczytano":
             print(f"nie odczytano {a.eli}: {a.powod}", file=sys.stderr)
-    # Akt bez zmian dostaje dzień sprawdzenia (FC-8 krok 3). „zmieniony” i „nie odczytano” zostają bez zmian.
+    # Akt bez zmian dostaje dzień sprawdzenia. „zmieniony” i „nie odczytano” zostają bez zmian.
     podnies_sprawdzono(akty, [a.eli for a in raport.akty if a.wynik == "bez zmian"], raport.dzisiaj)
     return kod_wyjscia(raport)
 

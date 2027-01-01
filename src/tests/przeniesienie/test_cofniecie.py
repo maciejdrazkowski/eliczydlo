@@ -19,9 +19,11 @@ from typing import cast
 
 import pytest
 
-from eliczydlo.przeniesienie import alarm, cofniecie, gotowosc, przelaczenie
+from eliczydlo.przeniesienie import alarm, budowa, cofniecie, gotowosc, przelaczenie, zrodlo
 from eliczydlo.przeniesienie.cofniecie import PolecenieCofnij, WynikCofniecia
 from eliczydlo.przeniesienie.gotowosc import Gotowosc
+from eliczydlo.przeniesienie.cel import WyborSprawy
+from eliczydlo.przeniesienie.ladowanie import WynikLadowania
 from eliczydlo.przeniesienie.opis import wczytaj
 from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
@@ -37,6 +39,30 @@ KOD_ZABICIA = 77
 
 CONFIG = """[sciezki]
 baza_danych = "eliczydlo.db"
+"""
+
+# Schemat starej bazy z `_stara_baza`: kontrahenci i tabele, które przeniesienie czyta przed budową.
+WZORZEC_STARY = """tabela|kolumna|typ
+kontrahent|id|INTEGER
+kontrahent|nazwa|TEXT
+kolejka_zadan|id|INTEGER
+kolejka_zadan|stan|TEXT
+plik_oczekujacy|id|INTEGER
+proba_wysylki_jpk|id|INTEGER
+proba_wysylki_jpk|wynik|TEXT
+proba_wysylki_jpk_v7k|id|INTEGER
+proba_wysylki_jpk_v7k|wynik|TEXT
+proba_wysylki_ksef|id|INTEGER
+proba_wysylki_ksef|wynik|TEXT
+"""
+
+LOS_DROGI = """stara|los|nowa|modul|powod
+kontrahent|scala|kontrahent_nowy|rdzen|test
+kolejka_zadan|znika|-|rdzen|test
+plik_oczekujacy|znika|-|rdzen|test
+proba_wysylki_jpk|znika|-|rdzen|test
+proba_wysylki_jpk_v7k|znika|-|rdzen|test
+proba_wysylki_ksef|znika|-|rdzen|test
 """
 
 # Opis modułu z blokadami, które zna przeniesienie: wystawiona faktura, wysyłka i deklaracja z plikiem.
@@ -65,18 +91,49 @@ KOSZT_600 = '{"kwota_gr":60000}'
 
 
 @pytest.fixture
-def swiat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def stara_firma(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     opisy = tmp_path / "opisy"
     opisy.mkdir()
     (opisy / "rdzen.toml").write_text(OPIS_RDZEN, encoding="utf-8")
+    monkeypatch.setattr(budowa, "OPISY_DIR", opisy)
     monkeypatch.setattr(cofniecie, "OPISY_DIR", opisy)
     monkeypatch.setattr(przelaczenie, "OPISY_DIR", opisy)
     monkeypatch.setattr(gotowosc, "GOTOWE", (Gotowosc(modul="rdzen", gdy=Gdy()),))
     (tmp_path / "config.toml").write_text(CONFIG, encoding="utf-8")
-    stara = tmp_path / "eliczydlo.db"
-    _stara_baza(stara)
-    _nowe_ksiegi(stara)
+    _stara_baza(tmp_path / "eliczydlo.db")
     return tmp_path
+
+
+@pytest.fixture
+def swiat(stara_firma: Path) -> Path:
+    _nowe_ksiegi(stara_firma / "eliczydlo.db")
+    return stara_firma
+
+
+@pytest.fixture
+def droga(stara_firma: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stara firma bez nowych ksiąg i atrapy ładowania, żeby przejść sprawdzenie, zgodę, wykonanie i cofnięcie.
+
+    Nowe księgi powstają dopiero w wykonaniu. Atrapa migracji zakłada tabele ksiąg, a cechy firmy nie dokładają
+    braków: ich liczenie testują testy budowy. Gotowy jest tylko rdzen, jak w reszcie pliku.
+    """
+    wzorzec = stara_firma / "stary_schemat.tsv"
+    wzorzec.write_text(WZORZEC_STARY, encoding="utf-8")
+    monkeypatch.setattr(zrodlo, "STARY_SCHEMAT", wzorzec)
+    los = stara_firma / "los_tabel.tsv"
+    los.write_text(LOS_DROGI, encoding="utf-8")
+    monkeypatch.setattr(budowa, "LOS_TABEL", los)
+    monkeypatch.setattr(budowa.baza, "migruj", _migruj_ksiegi)
+    monkeypatch.setattr(budowa, "zaladuj", _zaladuj_atrapa)
+    monkeypatch.setattr(budowa, "_brakujace_cech", lambda nowa, niepuste, moduly: ())
+    # Kontrahent z danymi wymagałby opisu tabeli, którego ta droga nie ma, więc firma przechodzi bez kontrahentów.
+    polaczenie = sqlite3.connect(stara_firma / "eliczydlo.db")
+    try:
+        polaczenie.execute("DELETE FROM kontrahent")
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    return stara_firma
 
 
 def _stara_baza(stara: Path) -> None:
@@ -84,6 +141,12 @@ def _stara_baza(stara: Path) -> None:
     try:
         conn.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY, nazwa TEXT)")
         conn.execute("INSERT INTO kontrahent (id, nazwa) VALUES (1, 'Kontrahent Próbny 1')")
+        # Przed przeniesieniem czytane są kolejka i wysyłki; prawdziwa stara baza zawsze je ma.
+        conn.execute("CREATE TABLE kolejka_zadan (id INTEGER PRIMARY KEY, stan TEXT)")
+        conn.execute("CREATE TABLE plik_oczekujacy (id INTEGER PRIMARY KEY)")
+        conn.execute("CREATE TABLE proba_wysylki_jpk (id INTEGER PRIMARY KEY, wynik TEXT)")
+        conn.execute("CREATE TABLE proba_wysylki_jpk_v7k (id INTEGER PRIMARY KEY, wynik TEXT)")
+        conn.execute("CREATE TABLE proba_wysylki_ksef (id INTEGER PRIMARY KEY, wynik TEXT)")
     finally:
         conn.close()
 
@@ -98,11 +161,7 @@ def _nowe_ksiegi(stara: Path) -> None:
     nowa = sciezka_nowej(stara)
     conn = sqlite3.connect(nowa, isolation_level=None)
     try:
-        conn.execute(DZIENNIK_SQL)
-        conn.executescript(MIGRACJA_KSIEG.read_text(encoding="utf-8"))
-        conn.execute("CREATE TABLE faktura_sprzedazy (id INTEGER PRIMARY KEY, numer TEXT, zatwierdzono TEXT)")
-        conn.execute("CREATE TABLE proba_wysylki_ksef (id INTEGER PRIMARY KEY, wynik TEXT)")
-        conn.execute("CREATE TABLE deklaracja (id INTEGER PRIMARY KEY, zatwierdzono TEXT)")
+        _tabele_ksiag(conn)
         for nr in range(1, 11):
             conn.execute(
                 "INSERT INTO faktura_sprzedazy (id, numer, zatwierdzono) VALUES (?, ?, ?)",
@@ -120,6 +179,32 @@ def _nowe_ksiegi(stara: Path) -> None:
         )
     finally:
         conn.close()
+
+
+def _tabele_ksiag(conn: sqlite3.Connection) -> None:
+    # Tabele nowych ksiąg: dziennik, migracja przeniesienia i tabele, których blokady z opisu rdzen czytają.
+    conn.execute(DZIENNIK_SQL)
+    conn.executescript(MIGRACJA_KSIEG.read_text(encoding="utf-8"))
+    conn.execute("CREATE TABLE faktura_sprzedazy (id INTEGER PRIMARY KEY, numer TEXT, zatwierdzono TEXT)")
+    conn.execute("CREATE TABLE proba_wysylki_ksef (id INTEGER PRIMARY KEY, wynik TEXT)")
+    conn.execute("CREATE TABLE deklaracja (id INTEGER PRIMARY KEY, zatwierdzono TEXT)")
+
+
+def _migruj_ksiegi(conn: sqlite3.Connection, *, teraz: datetime) -> tuple[str, ...]:
+    # Atrapa migracji zakłada same tabele nowych ksiąg, bez schematu starej bazy.
+    _tabele_ksiag(conn)
+    return ()
+
+
+def _zaladuj_atrapa(
+    z: zrodlo.Zrodlo,
+    conn: sqlite3.Connection,
+    moduly: tuple[str, ...],
+    wybory: tuple[WyborSprawy, ...],
+    zegar: Zegar,
+) -> WynikLadowania:
+    # Droga nie ma danych do przeniesienia, więc atrapa niczego nie kopiuje.
+    return WynikLadowania(sprawy=(), odmowy=(), przyjete=(), ostrzezenia=(), nieuzyte_wybory=())
 
 
 def _json(dane: object) -> str:
@@ -463,21 +548,21 @@ def _skroty_starej(stara: Path) -> tuple[str, ...]:
     )
 
 
-def test_cala_droga_przelacz_i_cofnij_zostawia_stara_baze_bez_zmian(swiat: Path) -> None:
-    # Droga jak w jobie `przeniesienie`: sprawdzenie, zgoda, podgląd, wykonanie, cofnięcie. Gotowość rdzen z fixture.
-    stara = swiat / "eliczydlo.db"
+def test_cala_droga_przelacz_i_cofnij_zostawia_stara_baze_bez_zmian(droga: Path) -> None:
+    # Droga jak w jobie `przeniesienie`: sprawdzenie, zgoda, podgląd, wykonanie, cofnięcie. Gotowość z atrap drogi.
+    stara = droga / "eliczydlo.db"
     przed = _skroty_starej(stara)
-    skrot = przelaczenie.sprawdz(_kontekst(swiat), ()).skrot
-    przelaczenie.zatwierdz(_kontekst(swiat), skrot, ())
-    podglad = przelaczenie.podglad_wykonaj(_kontekst(swiat), przelaczenie.PolecenieWykonaj(skrot_raportu=skrot))
+    skrot = przelaczenie.sprawdz(_kontekst(droga), ()).skrot
+    przelaczenie.zatwierdz(_kontekst(droga), skrot, ())
+    podglad = przelaczenie.podglad_wykonaj(_kontekst(droga), przelaczenie.PolecenieWykonaj(skrot_raportu=skrot))
     przelaczenie.wykonaj(
-        _kontekst(swiat, potwierdzony=potwierdzenie.skrot(podglad), id_polecenia="wykonaj-1"),
+        _kontekst(droga, potwierdzony=potwierdzenie.skrot(podglad), id_polecenia="wykonaj-1"),
         przelaczenie.PolecenieWykonaj(skrot_raportu=skrot),
     )
     assert stan_firmy(stara) is StanFirmy.NOWA
     assert _skroty_starej(stara) == przed
 
-    _cofnij(swiat)
+    _cofnij(droga)
 
     assert stan_firmy(stara) is StanFirmy.STARA
     assert not sciezka_nowej(stara).exists()

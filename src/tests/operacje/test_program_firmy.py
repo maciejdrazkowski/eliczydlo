@@ -7,7 +7,7 @@ Operacje są próbne i zapisują wywołania w `_SLAD`. Baza firmy nie powstaje, 
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,6 +22,7 @@ from eliczydlo.operacje.wykonanie import przygotuj, wykonaj, zlec
 from eliczydlo.operacje.wykonanie import Zlecenie
 from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu, Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import sciezka_starej
@@ -189,6 +190,39 @@ def test_program_z_nieaktualnym_skrotem_to_odmowa_bez_wykonania(tmp_path: Path) 
     assert wynik.stan is StanWykonania.ODMOWA
     assert wynik.odmowa is not None
     assert wynik.odmowa.kod == "potwierdzenie.nieaktualne"
+    assert _SLAD == []
+
+
+def _podglad_z_odmowa(k: KontekstProgramu, d: Zaloz) -> str:
+    raise Odmowa(kod="test.podglad_odmowa", komunikat="Nie da się.", co_dalej="Popraw dane.")
+
+
+PROGRAM_Z_ODMOWA_PODGLADU = replace(
+    PROGRAM_Z_POTWIERDZENIEM,
+    klucz="rdzen.zaloz_odmowa",
+    potwierdzenie=KrokPotwierdzenia(
+        podglad=_podglad_z_odmowa, pytanie=lambda p: "Potwierdzić?", dane=(), przycisk="Załóż"
+    ),
+)
+
+
+def test_program_z_odmowa_podgladu_nie_wykonuje_sie(tmp_path: Path) -> None:
+    # Bez podglądu nie ma czego potwierdzić, więc odmowa podglądu idzie przed funkcją operacji
+    wynik = wykonaj(
+        _sr(tmp_path),
+        Zlecenie(
+            config=None,
+            wykonawca=WYKONAWCA,
+            op=PROGRAM_Z_ODMOWA_PODGLADU,
+            dane=Zaloz(nazwa="Firma testowa"),
+            id_polecenia=ID,
+            skrot="0000000000000000",
+        ),
+    )
+
+    assert wynik.stan is StanWykonania.ODMOWA
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "test.podglad_odmowa"
     assert _SLAD == []
 
 

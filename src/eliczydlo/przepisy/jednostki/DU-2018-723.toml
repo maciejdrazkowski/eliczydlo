@@ -2,10 +2,31 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 60 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-04-25
+eli_tekstu = "DU/2025/644"
+stan_prawny = 2025-04-25
+sha256 = "8b21ab6d22e0468dd5e3a0ada4f8232f177d571db56c2cf2137e19a024f8fbf0"
+tresc = "1) art. 58 pkt 1–5 i 7–13, w terminie 14 dni od dnia wpisu tych podmiotów do Krajowego Rejestru Sądowego;"
+
+[[jednostka]]
+jednostka = "art. 60 ust. 1a pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-04-25
+eli_tekstu = "DU/2025/644"
+stan_prawny = 2025-04-25
+sha256 = "26b16d6adaa35fdadd349f3cb09dfa8918006453832e88cbb4bee36871bb8eff"
+tresc = "1) art. 58 pkt 1–5 i 7–13, w terminie 14 dni od ich zmiany w Krajowym Rejestrze Sądowym, a w przypadku zmian, dla których skuteczności nie jest wymagany wpis do Krajowego Rejestru Sądowego, w terminie 14 dni od dnia ich dokonania;"
+
+[[jednostka]]
 jednostka = "art. 60 ust. 2"
 
 [[jednostka.wersja]]
 od = 2025-04-25
+do = 2027-09-30
 eli_tekstu = "DU/2025/644"
 stan_prawny = 2025-04-25
 sha256 = "b610a544d3fb5d7d44f0541d9d6e05ed57281efaeca56ee644b6abb286a80e6e"

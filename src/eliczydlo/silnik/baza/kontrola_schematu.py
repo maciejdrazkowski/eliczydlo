@@ -111,8 +111,11 @@ def _wyzwalacze_bazy(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
 def _wzorcowe(
     conn: sqlite3.Connection, tabele: Mapping[str, OpisTabeli], nazwy: set[str]
 ) -> tuple[dict[str, dict[str, str]], dict[str, tuple[str, ...]]]:
-    # Wyzwalacze tabeli pochodzą też z opisu tabeli nadrzędnej (pozycje), więc zbieramy
-    # je po miejscu, na którym stoją, a nie po opisie, który je wygenerował.
+    # Wyzwalacze tabeli pozycji generuje opis rodzica, więc własny opis pozycji
+    # nie wnosi wzorców. Inaczej ten sam wyzwalacz powstałby dwa razy z różnym tekstem.
+    # Wyzwalacze tabeli pochodzą też z opisu tabeli nadrzędnej, więc zbieramy je po miejscu,
+    # na którym stoją, a nie po opisie, który je wygenerował.
+    pozycje = {poz.tabela for opis in tabele.values() for poz in opis.pozycje}
     wzorcowe: dict[str, dict[str, str]] = {}
     wlasne: dict[str, tuple[str, ...]] = {}
     for tabela, opis in tabele.items():
@@ -120,6 +123,8 @@ def _wzorcowe(
             continue
         kolumny = tuple(k for k, _ in _kolumny(conn, tabela))
         wlasne[tabela] = opis.wlasne
+        if tabela in pozycje:
+            continue
         for dopasowanie in _WYZWALACZ.finditer(wyzwalacze(tabela, opis, kolumny)):
             sql = dopasowanie.group(0)
             naglowek = _NAGLOWEK.search(sql)

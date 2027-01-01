@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterator
-from types import SimpleNamespace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,7 +16,7 @@ import pytest
 
 import eliczydlo
 from eliczydlo.moduly.pcc.operacje import OPERACJE, Czynnosci
-from eliczydlo.moduly.pcc import baza, usluga
+from eliczydlo.moduly.pcc import usluga
 from eliczydlo.przeniesienie.dowod import dowod
 from eliczydlo.przeniesienie.ladowanie import zaladuj
 from eliczydlo.przeniesienie.opis import sprawdz_kompletnosc, wczytaj
@@ -172,7 +171,7 @@ def test_ostrzezenie_w_raporcie_i_zdanie_w_liscie(pary: tuple[Path, Path]) -> No
     assert usluga.ZDANIE_PRZENIESIONEJ in ostrzezenia[0].opis
     conn = sqlite3.connect(nowa)
     try:
-        czynnosci = [usluga._czynnosc(_Kontekst(conn), w) for w in baza.lista(conn)]  # type: ignore[arg-type]
+        czynnosci = usluga.lista_czynnosci(_Kontekst(conn)).wiersze  # type: ignore[arg-type]
     finally:
         conn.close()
     assert len(czynnosci) == 4
@@ -265,7 +264,7 @@ def test_lista_operacji_pokazuje_uwage_przy_czynnosci_przeniesionej(pary: tuple[
     _przenies(kopia, nowa)
     conn = sqlite3.connect(nowa)
     try:
-        kontekst = SimpleNamespace(conn=conn)
+        kontekst = _Kontekst(conn)
         op = next(o for o in OPERACJE if o.klucz == "pcc.czynnosci")
         # Kolumna istnieje w opisie wyniku operacji, z nagłówkiem „Uwaga”, a pusta wartość nie pokazuje „brak”.
         kolumny = {k.nazwa: k for k in op.wynik.kolumny}
@@ -274,15 +273,16 @@ def test_lista_operacji_pokazuje_uwage_przy_czynnosci_przeniesionej(pary: tuple[
         wynik = op.wykonaj(kontekst, Czynnosci())
     finally:
         conn.close()
-    assert len(wynik.czynnosci) == 4
-    for czynnosc in wynik.czynnosci:
+    assert len(wynik.wiersze) == 4
+    for czynnosc in wynik.wiersze:
         # Wiersz wyniku operacji niesie to samo zdanie, które zobaczy strona i CLI.
         assert getattr(czynnosc, kolumny["zdanie_o_podatku"].nazwa) == usluga.ZDANIE_PRZENIESIONEJ
         assert czynnosc.podatek is None
 
 
 class _Kontekst:
-    """Usługa czyta z kontekstu tylko połączenie, gdy czynność ma obliczenie. Przeniesiona go nie ma."""
+    """Usługa czyta połączenie, gdy czynność ma obliczenie, i zegar do terminów. Przeniesiona nie ma obliczenia."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        self.zegar = ZEGAR

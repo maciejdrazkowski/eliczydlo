@@ -27,6 +27,7 @@ import tomllib
 import urllib.parse
 import urllib.request
 import webbrowser
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TextIO
@@ -81,24 +82,44 @@ _WYKONYWALNE: Final = frozenset(
 )
 
 
-class MostPobran:
-    """Most `js_api` okna: strona oddaje pobrany plik, a zapis i pytanie o otwarcie robi program.
+def katalog_pobran(dom: Path, srodowisko: Mapping[str, str]) -> Path:
+    # Okno zapisu startuje w katalogu pobrań: najpierw ustawionym w systemie, potem ~/Pobrane i ~/Downloads,
+    # a na końcu w katalogu domowym. Zawsze zwraca istniejący katalog, bo okno bez katalogu startowego nie działa.
+    for kandydat in (_pobrane_z_user_dirs(dom, srodowisko), dom / "Pobrane", dom / "Downloads"):
+        if kandydat is not None and kandydat.is_dir():
+            return kandydat
+    return dom
 
-    Tylko program zna koniec pobrania i ścieżkę pliku, więc dopiero tu można zapytać „Otworzyć plik?”.
-    Pole okna jest prywatne, bo pywebview przegląda publiczne pola `js_api` i wystawiłby metody okna.
+
+def _pobrane_z_user_dirs(dom: Path, srodowisko: Mapping[str, str]) -> Path | None:
+    # Plik `user-dirs.dirs` zapisuje wiersz `XDG_DOWNLOAD_DIR="$HOME/..."` w katalogu konfiguracji.
+    konfiguracja = Path(srodowisko.get("XDG_CONFIG_HOME") or dom / ".config")
+    try:
+        tekst = (konfiguracja / "user-dirs.dirs").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for linia in tekst.splitlines():
+        klucz, _, wartosc = linia.partition("=")
+        if klucz.strip() == "XDG_DOWNLOAD_DIR":
+            wartosc = wartosc.strip().strip('"').replace("$HOME", str(dom))
+            return Path(wartosc) if wartosc else None
+    return None
+
+
+def zbuduj_most() -> tuple[object, Callable[[Window], None]]:
+    """Obiekt `js_api` okna i funkcja, która podpina do niego okno.
+
+    Strona oddaje pobrany plik, a zapis i pytanie o otwarcie robi program. Tylko program zna koniec pobrania
+    i ścieżkę pliku, więc dopiero tu można zapytać „Otworzyć plik?”.
+
+    Okno trzyma domknięcie, a nie atrybut obiektu, bo pywebview wykonuje po nazwie dowolny atrybut `js_api`,
+    także z dunderów. Na stronę wchodzi tylko nasz kod, a CSP `default-src 'self'` blokuje obcy.
+    także prywatny, o który poprosi strona. Obiekt ma więc tylko metodę `zapisz_pobranie`.
     """
+    okno: list[Window] = []
 
-    def __init__(self) -> None:
-        self._okno: Window | None = None
-
-    def _przypnij(self, okno: Window) -> None:
-        # Prywatne, bo pywebview wystawia wszystkie publiczne metody `js_api` stronie.
-        self._okno = okno
-
-    def zapisz_pobranie(self, nazwa: str, dane: str) -> bool:
-        """Zapisuje plik wskazany w oknie zapisu. `False`, gdy użytkownik anulował albo dane są popsute."""
-        okno = self._okno
-        if okno is None:
+    def zapisz(nazwa: str, dane: str) -> bool:
+        if not okno:
             raise RuntimeError("Okno nie jest jeszcze gotowe do zapisu pliku.")
         try:
             bajty = base64.b64decode(dane, validate=True)
@@ -106,8 +127,10 @@ class MostPobran:
             return False
         import webview
 
-        wybrane = okno.create_file_dialog(
-            webview.FileDialog.SAVE, save_filename=Path(nazwa).name
+        wybrane = okno[0].create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(katalog_pobran(Path.home(), os.environ)),
+            save_filename=Path(nazwa).name,
         )
         if not wybrane:
             return False
@@ -116,6 +139,15 @@ class MostPobran:
         if sciezka.suffix.lower() not in _WYKONYWALNE and zapytaj_systemowo(NAZWA, "Otworzyć plik?"):
             otworz_plik(sciezka)
         return True
+
+    class _Most:
+        def zapisz_pobranie(self, nazwa: str, dane: str) -> bool:
+            return zapisz(nazwa, dane)
+
+    # pywebview generuje funkcje `js_api` przez `new Function` w `_createApi`, a CSP strony tego zabrania. Metoda zostaje
+    # dostępna z Pythona przez `_js_api`, a strona woła ją przez `_jsApiCallback`, więc z listy funkcji wypada.
+    setattr(_Most.zapisz_pobranie, "_serializable", False)
+    return _Most(), okno.append
 
 
 def otworz_plik(sciezka: Path) -> None:
@@ -155,12 +187,16 @@ def sprawdz_adres(adres: str) -> None:
         )
 
 
-# Na Windows strona działa bez okna konsoli, bo użytkownik widzi tylko okno programu.
-# `CREATE_NO_WINDOW` istnieje tylko w stubach Windows, więc gałąź musi być instrukcją `if`, którą mypy pomija poza Windows.
-if sys.platform == "win32":
-    _FLAGI_STRONY = subprocess.CREATE_NO_WINDOW
-else:
-    _FLAGI_STRONY = 0
+# Stała z Win32 API. `subprocess.CREATE_NO_WINDOW` istnieje tylko na Windows, więc wartość wpisujemy wprost.
+_CREATE_NO_WINDOW: Final = 0x08000000
+
+
+def _flagi_strony(platforma: str) -> int:
+    # Na Windows strona działa bez okna konsoli, bo użytkownik widzi tylko okno programu.
+    return _CREATE_NO_WINDOW if platforma == "win32" else 0
+
+
+_FLAGI_STRONY: Final = _flagi_strony(sys.platform)
 
 
 def uruchom_strone(u: UstawieniaOkna, limit_s: int = LIMIT_STRONY_S) -> Proces:
@@ -251,6 +287,7 @@ def wykonaj_zlecenie(program: tuple[str, ...], zlecenie: Path) -> int:
     if wynik.stderr:
         _zapisz_prywatnie(stan / "okno.log", wynik.stderr, dopisz=True)
     if wynik.returncode != 0:
+        _pokaz_odmowe_programu(wynik.stdout)
         # Zlecenie zostaje na dysku, żeby nie przepadło po awarii.
         return wynik.returncode
     # Wyjście, które nie jest JSON-em, to błąd programu, nie odmowa dla użytkownika.
@@ -258,6 +295,21 @@ def wykonaj_zlecenie(program: tuple[str, ...], zlecenie: Path) -> int:
     _zapisz_prywatnie(stan / "wynik-ksiag.json", wynik.stdout)
     zlecenie.unlink()
     return 0
+
+
+def _pokaz_odmowe_programu(wyjscie: str) -> None:
+    # Odmowa z operacji to koperta JSON z listą `odmowa` (kontrakt FB). Bez tego użytkownik nie widzi przyczyny.
+    try:
+        dane: object = json.loads(wyjscie)
+    except ValueError:
+        return
+    if not isinstance(dane, dict):
+        return
+    odmowy = dane.get("odmowa")
+    if not isinstance(odmowy, list) or not odmowy or not isinstance(odmowy[0], dict):
+        return
+    pierwsza: dict[str, object] = odmowy[0]
+    komunikat_systemowy(NAZWA, f"{pierwsza.get('komunikat', '')} {pierwsza.get('co_dalej', '')}".strip())
 
 
 def komunikat_systemowy(tytul: str, tresc: str) -> None:
@@ -472,7 +524,7 @@ def zapisz_widok(plik: Path, widok: str) -> None:
         odstep = "\n" if tekst and not tekst.endswith("\n") else ""
         tekst = f"{tekst}{odstep}[okno]\n{linia}\n"
     plik.parent.mkdir(parents=True, exist_ok=True)
-    plik.write_text(tekst, encoding="utf-8")
+    plik.write_text(tekst, encoding="utf-8", newline="\n")
 
 
 def _zapisz_prywatnie(sciezka: Path, tekst: str, *, dopisz: bool = False) -> None:
@@ -571,7 +623,7 @@ def _pokaz_okno(adres: str, wejscie: str, proces: Proces | None, pytac: bool) ->
     # pywebview domyślnie anuluje pobieranie, a strona oddaje pliki jako załączniki.
     # pywebview 6.2.1 nie zgłasza końca pobierania ani ścieżki pliku, więc ramka tego nie wie.
     webview.settings["ALLOW_DOWNLOADS"] = True
-    most = MostPobran()
+    most, przypnij_okno = zbuduj_most()
     okno = webview.create_window(
         NAZWA,
         adres + wejscie,
@@ -581,7 +633,7 @@ def _pokaz_okno(adres: str, wejscie: str, proces: Proces | None, pytac: bool) ->
         zoomable=True,
         js_api=most,
     )
-    most._przypnij(okno)
+    przypnij_okno(okno)
     zamkniete = threading.Event()
     na_przegladarke = threading.Event()
 
@@ -641,11 +693,13 @@ def wybierz_config_systemowo() -> Path | None:
     return wybrane[0] if wybrane else None
 
 
-def _pilnuj_strony(uchwyt: subprocess.Popen[str], okno: Window, zamkniete: threading.Event) -> None:
+def _pilnuj_strony(uchwyt: subprocess.Popen[str], okno: "Window", zamkniete: threading.Event) -> None:
     # Strona, która się skończyła, zamyka okno. Gdy okno zamknął użytkownik,
-    # robi to już `okno_zamkniete`.
+    # robi to już `okno_zamkniete`. Zamknięcie przed pokazaniem okna nie zadziała (pywebview nie zna
+    # jeszcze okna), więc czekamy na `shown`, ale nie dłużej niż 15 s, żeby wątek zawsze doszedł do końca.
     uchwyt.wait()
     if not zamkniete.is_set():
+        okno.events.shown.wait(15)
         okno.destroy()
 
 

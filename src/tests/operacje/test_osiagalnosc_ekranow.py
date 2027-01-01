@@ -15,13 +15,14 @@ import dataclasses
 import re
 from pathlib import Path
 
-from eliczydlo.moduly.pcc.dane import Rodzaj
-from eliczydlo.moduly.pcc.usluga import pola_rodzaju
+from eliczydlo.moduly.pcc.dane import FormaUmowy, Rodzaj, RodzajZmiany
+from eliczydlo.moduly.pcc.usluga import pola_przyjmowane, pola_pytane
+from eliczydlo.silnik.firma import Forma
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.strona import menu
 from eliczydlo.strona.ekrany import EKRANY
-from eliczydlo.strona.ekrany.pcc_czynnosc import POLA_WSPOLNE, pola_widoczne, przytnij
+from eliczydlo.strona.ekrany.pcc_czynnosc import przytnij
 from eliczydlo.strona.widok import Czynnosc, Formularz, Pole, RodzajPola, Sekcja
 from tests.operacje import modul_probny
 
@@ -135,7 +136,8 @@ def test_droga_poza_rejestrem_istnieje_w_kodzie() -> None:
 
 
 def test_kazdy_wymagajacy_ekranu_program_ma_ekran_albo_krok() -> None:
-    assert set(menu.bez_ekranu(REJESTR)) == set(BEZ_EKRANU)
+    # Operacja z drogi poza rejestrem ma własny ekran w swoim pliku, więc na żaden krok nie czeka
+    assert set(menu.bez_ekranu(REJESTR)) - set(DROGA_POZA_REJESTREM) == set(BEZ_EKRANU)
     assert all(re.search(_WZOR_KROKU, krok) for krok in BEZ_EKRANU.values())
 
 
@@ -168,11 +170,25 @@ def _formularz_pcc(nazwy: tuple[str, ...]) -> Formularz:
     )
 
 
-def test_formularz_ekranu_pokazuje_dokladnie_pola_zapisu_dla_kazdego_rodzaju() -> None:
+def test_formularz_ekranu_pokazuje_dokladnie_pola_pytane_i_zapis_je_przyjmuje() -> None:
     nazwy = tuple(pole.nazwa for pole in REJESTR.operacja("pcc.czynnosc_zapisz").pola)
     formularz = _formularz_pcc(nazwy)
     for rodzaj in Rodzaj:
-        pokazane = {pole.klucz for czesc in przytnij(formularz, pola_widoczne(rodzaj)).czesci for pole in czesc.pola}
-        # Zapis przyjmuje pola wspólne i te z `pola_rodzaju`, a formularz nie może pokazać nic więcej
-        assert pokazane == set(nazwy) & (POLA_WSPOLNE | pola_rodzaju(rodzaj)), rodzaj.name
+        for forma in (None, *FormaUmowy):
+            for zmiana in (None, *RodzajZmiany):
+                pytane = pola_pytane(Forma.SPOLKA_ZOO, rodzaj, forma, zmiana)
+                przyjmowane = pola_przyjmowane(Forma.SPOLKA_ZOO, rodzaj, forma, zmiana)
+                pokazane = {pole.klucz for czesc in przytnij(formularz, pytane).czesci for pole in czesc.pola}
+                # Formularz pokazuje dokładnie pytane pola, a każde z nich zapis przyjmuje
+                assert pokazane == set(nazwy) & pytane, (rodzaj.name, forma, zmiana)
+                assert pytane <= przyjmowane, (rodzaj.name, forma, zmiana)
 
+
+def test_zmiana_rodzaju_zmiany_umowy_pokazuje_forme_i_rodzaj_zmiany() -> None:
+    # Odświeżenie po samym rodzaju zmiany umowy spółki: zestaw pól liczy się z nowego rodzaju,
+    # więc pola wyboru formy i rodzaju zmiany muszą być w odpowiedzi, choć żadnej ich wartości nie ma w zapytaniu
+    pytane = pola_pytane(Forma.SPOLKA_ZOO, Rodzaj.ZMIANA_UMOWY_SPOLKI, None, None)
+    assert {"forma_umowy", "rodzaj_zmiany"} <= pytane
+    formularz = _formularz_pcc(tuple(pole.nazwa for pole in REJESTR.operacja("pcc.czynnosc_zapisz").pola))
+    pokazane = {pole.klucz for czesc in przytnij(formularz, pytane).czesci for pole in czesc.pola}
+    assert {"forma_umowy", "rodzaj_zmiany"} <= pokazane

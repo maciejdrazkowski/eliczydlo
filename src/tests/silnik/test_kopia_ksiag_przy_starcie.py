@@ -47,25 +47,48 @@ def test_start_wola_kopie_zrob_raz_dziennie_z_configu(tmp_path: Path, monkeypatc
 
     wejscie_cli._kopia_dzienna_przy_starcie(config)
 
-    assert wywolania == [["rdzen", "kopia-zrob", "--config", str(config), "--raz-dziennie", "TAK"]]
+    assert wywolania == [["rdzen", "kopia-zrob", "--config", str(config), "--raz-dziennie", "TAK", "--json"]]
 
 
 def test_start_nieudana_kopia_tylko_ostrzega(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def nieudana(_argv: list[str]) -> int:
-        print("Kopia nie powstała: brak miejsca.")
+        print(
+            '{"stan": "odmowa", "odmowa": [{"kod": "rdzen.kopia_nieudana", '
+            '"komunikat": "Kopia nie powstała: brak miejsca.", "co_dalej": "Sprawdź wolne miejsce."}]}'
+        )
         return 1
 
     monkeypatch.setattr(wejscie_cli, "_nowy", nieudana)
+    config = _konfiguracja(tmp_path)
 
     # Start nie przerywa: firma ma dalej działać, a wynik operacji nie idzie na stdout.
-    wejscie_cli._kopia_dzienna_przy_starcie(_konfiguracja(tmp_path))
+    wejscie_cli._kopia_dzienna_przy_starcie(config)
 
     wyjscie = capsys.readouterr()
     assert wyjscie.out == ""
-    assert wyjscie.err == "Kopia nowych ksiąg się nie udała. Kopia powstanie przy następnym starcie.\n"
-    # Tekst odmowy operacji zawiera szczegóły bazy, więc nie trafia na ekran.
+    # Komunikat niesie przyczynę z odmowy i katalog kopii z configu.
+    assert wyjscie.err == (
+        "Kopia nowych ksiąg się nie udała: Kopia nie powstała: brak miejsca. "
+        f"Katalog kopii: {tmp_path / 'kopie-ksiag'}. "
+        "Polecenie wykonuje się dalej, a kopia powstanie przy następnym starcie.\n"
+    )
+
+
+def test_start_nieudana_kopia_z_zla_wartoscia_configu_pokazuje_odmowe_o_katalogu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Zła nazwa katalogu w configu nie może zgubić komunikatu: zamiast katalogu wypisujemy odmowę o configu.
+    monkeypatch.setattr(wejscie_cli, "_nowy", lambda _argv: 1)
+    config = _konfiguracja(tmp_path, 'zrzuty_katalog_lokalny = ""\n')
+
+    wejscie_cli._kopia_dzienna_przy_starcie(config)
+
+    wyjscie = capsys.readouterr()
+    assert wyjscie.out == ""
+    assert "Kopia nowych ksiąg się nie udała: operacja nie zwróciła wyniku." in wyjscie.err
+    assert f"Katalog kopii: W {config.name} [backup] zrzuty_katalog_lokalny nie jest nazwą katalogu" in wyjscie.err
 
 
 def test_aktualizacja_kopiuje_do_kopii_ksiag_przed_migracja(tmp_path: Path) -> None:
@@ -134,3 +157,30 @@ def test_aktualizacja_bez_kopii_nie_rusza_migracji(tmp_path: Path) -> None:
         assert oczekujace_migracje(conn) != ()
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize(
+    ("blad", "fragment"),
+    [
+        (PermissionError(13, "Odmowa dostępu", "/x/kopie"), "brak praw do zapisu w katalogu kopii"),
+        (FileExistsError(17, "File exists", "/x/kopie"), "w miejscu katalogu kopii jest plik"),
+        (NotADirectoryError(20, "Not a directory", "/x/kopie"), "w miejscu katalogu kopii jest plik"),
+        (OSError(28, "No space left on device"), "na dysku zabrakło miejsca"),
+    ],
+)
+def test_powod_kopii_mowi_co_poprawic_bez_surowego_errno(blad: OSError, fragment: str) -> None:
+    # Użytkownik dostaje przyczynę po polsku; surowy tekst błędu systemu (errno, ścieżka) nie trafia do komunikatu
+    powod = usluga._powod_kopii(blad)
+    assert fragment in powod
+    assert "Errno" not in powod
+    assert "/x/kopie" not in powod
+
+
+def test_powod_kopii_dla_innego_bledu_nie_pokazuje_surowego_tekstu() -> None:
+    powod = usluga._powod_kopii(OSError(5, "Input/output error", "/x/kopie"))
+    assert powod == "nie udało się zapisać kopii, szczegóły są w logu programu"
+    assert "Input/output" not in powod
+
+
+def test_powod_kopii_bierze_komunikat_odmowy() -> None:
+    assert usluga._powod_kopii(Odmowa(kod="rdzen.x", komunikat="Zły wybór.", co_dalej="Popraw.")) == "Zły wybór"

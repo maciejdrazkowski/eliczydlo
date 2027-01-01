@@ -367,9 +367,9 @@ def test_odtworzenie_zamyka_wiersz_w_toku_z_kopii_jako_blad(firma: tuple[Path, P
         ).fetchall()
     assert wiersze == [("a" * 32, "blad", 1), ("b" * 32, "wykonane", 1)]
     assert len(dziennik) == 1
-    id_polecenia, operacja, tabela, wiersz_id, przed, po, osoba, wejscie, powod = dziennik[0]
+    id_polecenia, operacja, tabela, wiersz_id, przed_json, po_json, osoba, wejscie, powod = dziennik[0]
     assert (id_polecenia, operacja, tabela, wiersz_id) == ("f" * 32, "przeniesienie.odtworz_kopie", "wykonanie_operacji", 1)
-    assert (json.loads(przed), json.loads(po)) == ("w_toku", "blad")
+    assert (json.loads(przed_json), json.loads(po_json)) == ("w_toku", "blad")
     assert (osoba, wejscie) == ("test", "CLI")
     assert powod == f"Wiersz rdzen.kopia_wyslij ({'a' * 32}) był w toku w chwili kopii. {POWOD_WIERSZA_Z_KOPII}"
     # Kopia na dysku zostaje taka, jaka była.

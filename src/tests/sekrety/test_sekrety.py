@@ -379,3 +379,25 @@ def test_haslo_nie_trafia_do_komunikatow_ani_logu(
     for blad in odmowy:
         assert HASLO not in blad.komunikat
         assert HASLO not in blad.co_dalej
+
+
+def test_dpapi_odszyfrowuje_prawdziwy_szyfrogram_na_windows() -> None:
+    if sys.platform != "win32":
+        pytest.skip("prawdziwe DPAPI działa tylko na Windows")
+    # Szyfrogram robi CryptProtectData konta, które uruchomiło test, a odszyfrowuje go dpapi.odszyfruj bez atrapy.
+    import ctypes
+    from ctypes import wintypes
+
+    class _Bufor(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    jawny = ctypes.create_string_buffer(HASLO_BAJTY, len(HASLO_BAJTY))
+    wejscie = _Bufor(len(HASLO_BAJTY), ctypes.cast(jawny, ctypes.POINTER(ctypes.c_char)))
+    wyjscie = _Bufor()
+    ok = ctypes.windll.crypt32.CryptProtectData(
+        ctypes.byref(wejscie), None, None, None, None, 0, ctypes.byref(wyjscie)
+    )
+    assert ok
+    szyfrogram = ctypes.string_at(wyjscie.pbData, wyjscie.cbData)
+    ctypes.windll.kernel32.LocalFree(wyjscie.pbData)
+    assert dpapi.odszyfruj(base64.b64encode(szyfrogram).decode("ascii")) == HASLO_BAJTY

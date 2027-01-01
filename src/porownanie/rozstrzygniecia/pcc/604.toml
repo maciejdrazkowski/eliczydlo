@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/014"
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w formie pisemnej, bez odpowiedzi, czy dotychczasowa umowa je przewiduje: stary program nie liczy zmiany umowy spółki, a nowy odmawia pcc.brak_przewidzenia_w_umowie, bo od tej odpowiedzi zależy, czy podwyższenie idzie drogą zmiany umowy. Przepis: DU/2000/1037 art. 257 § 1: „Jeżeli podwyższenie kapitału zakładowego następuje nie na mocy dotychczasowych postanowień umowy spółki przewidujących maksymalną wysokość podwyższenia kapitału zakładowego i termin podwyższenia, może ono nastąpić jedynie przez zmianę umowy spółki.”"
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/014"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_przewidzenia_w_umowie" }

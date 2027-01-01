@@ -36,6 +36,9 @@ _ZAGNIEZDZENIA = (
     ("art.", "§", "ust.", "pkt"),
 )
 _UST = re.compile(_PREFIKS + r"\d+[a-z]*\.(?:\s|$)")
+# Nowe brzmienie ustępu i punktu stoi obok starego z tym samym numerem: `<1e.` i `[1e.`, `<3)` i `[3)`.
+_NUMER_ZMIANY_UST = re.compile(r"[<\[](\d+[a-z]*)\.")
+_NUMER_ZMIANY_PKT = re.compile(r"[<\[](\d+[a-z]*)\)")
 _PUNKT = re.compile(_PREFIKS + r"\d+[a-z]*\)(?:\s|$)")
 _WIERSZ_ZALACZNIKA = re.compile(_PREFIKS + r"\d+[a-z]*\s")
 _KONIEC_ARTYKULU = re.compile(_PREFIKS + r"(?:Art\. |Rozdział |Dział |Oddział |Tytuł |Załącznik)")
@@ -47,7 +50,8 @@ _ZALACZNIK = re.compile(_PREFIKS + r"\s*Załącznik(?:\s+nr\s+(\d+[a-z]*)(?=\s|$
 _MARGINES = re.compile(r"\[margines:[^\]]*\]")
 # Przypisy i margines mają nawiasy kwadratowe, ale nie są zmianą treści.
 _ZNACZNIK = re.compile(r"<[^<>]*>|\[(?!margines:|przypis)[^\[\]]*\]")
-_DATA_WEJSCIA = re.compile(r"z dn\. (\d{1,2})\.(\d{1,2})\.(\d{4}) r\.")
+# Data w marginesie bywa łamana przez PDF: „1.07. 2028 r.” albo z końcem wiersza po kropce.
+_DATA_WEJSCIA = re.compile(r"z dn\.\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s*r\.")
 # Przypisy i nagłówki stron są w tekście PDF osobnymi wierszami, a nie częścią treści jednostki.
 _PRZYPIS = re.compile(r"\[przypis\b")
 _NAGLOWEK_STRONY = re.compile(r"Dz\. U\. \d{4} poz\. \d+$")
@@ -56,16 +60,36 @@ _STOPKA_PDF = re.compile(r"\d{4}-\d{2}-\d{2}\s+©Kancelaria Sejmu\s+(?:\d{1,3}\)
 # Litery wzoru z czcionki matematycznej z PDF, np. 𝑆 zamiast S. Po normalizacji to zwykłe litery.
 _LITERY_WZORU = re.compile(r"[\U0001D400-\U0001D7FF]+")
 # Wyraz dzielony przy końcu wiersza w PDF: „mate-\nmatyczną”. Dzielone są tylko małe litery po obu stronach.
-_ROZDZIELONY_WYRAZ = re.compile(r"(?<=[a-ząćęłńóśźż])-\n(?=[a-ząćęłńóśźż])")
+# `pdftotext -layout` wcina kolejny wiersz spacjami, więc po nowej linii mogą być spacje przed resztą wyrazu.
+_ROZDZIELONY_WYRAZ = re.compile(r"(?<=[a-ząćęłńóśźż])-\n[ \t]*(?=[a-ząćęłńóśźż])")
 # Znaki, których nie ma w polskim tekście przepisu, a które powstają z błędnie odczytanej czcionki PDF, np. Ê zamiast ś.
 ZNAKI_BLEDNEGO_KODOWANIA = frozenset("Êê∏à´")
 
 
 def normalizuj_zrodlo(tekst: str) -> str:
-    """Tekst aktu bez śmieci z PDF: stopek wydawcy, znaku kolejności bajtów i liter wzoru z czcionki matematycznej."""
-    bez_stopek = _STOPKA_PDF.sub("", tekst).replace("\ufeff", "")
+    """Tekst aktu bez śmieci z PDF: stopek wydawcy, znaku kolejności bajtów i liter wzoru z czcionki matematycznej.
+
+    `pdftotext -layout` wcina paragrafy, punkty i artykuły spacjami, a wzory dopasowania zaczynają się od początku
+    wiersza. Spacje na brzegach wiersza więc znikają; w zapisanych brzmieniach ich nie ma.
+    """
+    bez_stopek = _STOPKA_PDF.sub("", _bez_naglowka_narzedzia(tekst.replace("\ufeff", "")))
     scalone = _ROZDZIELONY_WYRAZ.sub("", bez_stopek)
-    return _LITERY_WZORU.sub(lambda litery: unicodedata.normalize("NFKC", litery.group()), scalone)
+    litery = _LITERY_WZORU.sub(lambda litery: unicodedata.normalize("NFKC", litery.group()), scalone)
+    return "\n".join(wiersz.strip() for wiersz in litery.split("\n"))
+
+
+# Blok z początku tekstu w magazynie, który dopisuje pobieranie: tytuł, adres PDF i uwaga o źródle.
+# To nie jest tekst aktu, więc nie wchodzi do brzmienia jednostki (`poz. N` to cały tekst obwieszczenia).
+_NAGLOWEK_NARZEDZIA = re.compile(r"^(# (DU|MP) \d+ poz\. \d+ — tekst.*|ELI_TEXT_SOURCE_PDF=.*|UWAGA: text\.html .*|\s*)$")
+
+
+def _bez_naglowka_narzedzia(tekst: str) -> str:
+    """Usuwa blok nagłówka z początku tekstu; pierwsza linia, która nim nie jest, zaczyna tekst aktu."""
+    linie = tekst.split("\n")
+    poczatek = 0
+    while poczatek < len(linie) and _NAGLOWEK_NARZEDZIA.match(linie[poczatek]):
+        poczatek += 1
+    return "\n".join(linie[poczatek:])
 
 
 def zepsute_kodowanie(tekst: str) -> str | None:
@@ -85,11 +109,7 @@ def wytnij_jednostke(tekst: str, jednostka: str) -> str | None:
     czesci = _czesci(jednostka)
     rodzaje = tuple(rodzaj for rodzaj, _ in czesci)
     wartosci = dict(czesci)
-    linie = [
-        wiersz
-        for wiersz in normalizuj_zrodlo(tekst).splitlines()
-        if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None
-    ]
+    linie = _linie_aktu(tekst)
     if rodzaje in (("pkt",), ("poz.",)):
         return _calosc(linie)
     if rodzaje == ("zał.",):
@@ -104,24 +124,162 @@ def wytnij_jednostke(tekst: str, jednostka: str) -> str | None:
     return None
 
 
-def rozdziel_brzmienia(tekst: str) -> tuple[str, str | None, date | None]:
+def rozdziel_brzmienia(tekst: str, *, data_z_artykulu: date | None = None) -> tuple[str, str | None, date | None]:
     """Brzmienie przed datą, brzmienie po dacie i data wejścia w życie zaznaczonej zmiany.
 
     Tekst bez `<...>`, `[...]` i marginesu wraca bez zmian jako `(tekst, None, None)`.
     Automat rozdziela zmiany tylko wtedy, gdy wszystkie marginesy podają tę samą datę.
     Inaczej rzuca `ValueError`, a o treści decyduje agent. Pusta część przed datą znaczy, że
     jednostki wcześniej nie było.
+
+    Gdy wycinek ma zmiany, a żadnego marginesu w nim nie ma, data z `data_z_artykulu` (z `data_zmiany_z_artykulu`)
+    zastępuje brakujący margines. Margines w wycinku ma pierwszeństwo.
     """
     marginesy = _MARGINES.findall(tekst)
     znaczniki = _ZNACZNIK.findall(tekst)
     if not marginesy and not znaczniki:
         return tekst, None, None
     daty = {_data_marginesu(margines) for margines in marginesy}
+    if not marginesy and data_z_artykulu is not None:
+        daty = {data_z_artykulu}
     if not znaczniki or len(daty) != 1:
         raise ValueError("zmiany w tekście nie mają jednej daty w marginesie, rozdziela agent")
     (data,) = daty
     bez_marginesow = _MARGINES.sub("", tekst)
     return _brzmienie(bez_marginesow, po_dacie=False), _brzmienie(bez_marginesow, po_dacie=True), data
+
+
+def _linie_aktu(tekst: str) -> list[str]:
+    """Wiersze tekstu aktu bez przypisów i nagłówków stron; wzory dopasowania działają na tych wierszach."""
+    wiersze = [
+        wiersz
+        for wiersz in normalizuj_zrodlo(tekst).splitlines()
+        if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None
+    ]
+    return _rozbij_ustepy(wiersze)
+
+
+# Ustęp na początku wiersza: `2z.`, `<1e.`, `Art. 81. 1.` (nagłówek artykułu i pierwszy ustęp w jednym wierszu).
+_UST_NA_POCZATKU = re.compile(_PREFIKS + r"(?:Art\. \d+[a-z]*\.\s+)?(\d+[a-z]*)\.(?:\s|$)")
+# Ustęp w środku wiersza: odstęp po końcu zdania, potem numer.
+_UST_W_SRODKU = re.compile(r"(?<=[.;:])(\s+)(?=([<\[]?)(\d+[a-z]*)\.\s)")
+# Skróty z kropką przed liczbą: „10 zł. 2. …” to kwota, nie ustęp. Jednoliterowe nazwy też, np. „A. 2.”.
+_SKROTY_PRZED_KROPKA = frozenset({"zł", "r", "tj", "np", "pkt", "ust", "art", "poz", "nr", "ww", "tzn", "itd", "itp", "lit", "gr", "dz", "m"})
+
+
+def _klucz_ustepu(numer: str) -> tuple[int, str]:
+    """Porządek ustępów: liczba, potem litery. `2z` < `2za` < `2zb` < `3`."""
+    dopasowanie = re.fullmatch(r"(\d+)([a-z]*)", numer)
+    if dopasowanie is None:
+        raise ValueError(f"numer ustępu nie ma postaci cyfr i liter: {numer}")
+    return int(dopasowanie.group(1)), dopasowanie.group(2)
+
+
+def _skrot_przed_kropka(przed: str) -> bool:
+    slowo = re.search(r"(\S+)\.$", przed)
+    if slowo is None:
+        return False
+    token = slowo.group(1).lstrip("(\"„")
+    return len(token) <= 1 or token.lower() in _SKROTY_PRZED_KROPKA
+
+
+def _rozbij_ustepy(wiersze: list[str]) -> list[str]:
+    """Ustęp zaczynający się w środku wiersza dostaje własny wiersz, żeby wycinanie go widziało.
+
+    PDF składa ustęp po zdaniu poprzedniego: „… kalendarzowy. 2za. Podstawę …”. Taki znacznik przyjmuje się
+    tylko po końcu zdania, gdy jest większy od poprzedniego ustępu i mniejszy od następnego ustępu zaczynającego
+    wiersz. Odwołanie w zdaniu („ust. 2za”, „lub 2za”) nie stoi po kropce, a liczba po skrócie („zł.”) odpada
+    osobno. Kolejność numerów odrzuca resztę, np. „2k” po „2zb”.
+    """
+    nastepny: list[tuple[int, str] | None] = [None] * len(wiersze)
+    kolejny: tuple[int, str] | None = None
+    for i in range(len(wiersze) - 1, -1, -1):
+        nastepny[i] = kolejny
+        poczatek = _UST_NA_POCZATKU.match(wiersze[i])
+        if poczatek is not None:
+            kolejny = _klucz_ustepu(poczatek.group(1))
+    wynik: list[str] = []
+    poprzedni: tuple[int, str] | None = None
+    for i, wiersz in enumerate(wiersze):
+        poczatek = _UST_NA_POCZATKU.match(wiersz)
+        if poczatek is not None:
+            poprzedni = _klucz_ustepu(poczatek.group(1))
+        czesci: list[str] = []
+        od = 0
+        for srodek in _UST_W_SRODKU.finditer(wiersz):
+            klucz = _klucz_ustepu(srodek.group(3))
+            granica = nastepny[i]
+            if poprzedni is None or klucz <= poprzedni:
+                continue
+            if granica is not None and klucz >= granica:
+                continue
+            if _skrot_przed_kropka(wiersz[: srodek.start()]):
+                continue
+            czesci.append(wiersz[od : srodek.start()])
+            od = srodek.end()
+            poprzedni = klucz
+        czesci.append(wiersz[od:])
+        wynik.extend(czesci)
+    return wynik
+
+
+def jednostka_nieobecna(tekst: str, jednostka: str) -> bool:
+    """Czy w tekście jest przepis nadrzędny (artykuł albo paragraf), a tej jednostki w nim nie ma.
+
+    Starsze wydanie nie ma przepisu dodanego nowelizacją, więc tekst to rozstrzyga. Brak samego nadrzędnego
+    przepisu to co innego i wtedy wycięcia nie uznaje się za nieobecne.
+    """
+    czesci = _czesci(jednostka)
+    rodzaje = tuple(rodzaj for rodzaj, _ in czesci)
+    if len(czesci) < 2 or rodzaje not in _ZAGNIEZDZENIA:
+        return False
+    linie = _linie_aktu(tekst)
+    if _przepis(linie, czesci[:-1]) is None:
+        return False
+    return _przepis(linie, czesci) is None
+
+
+# Błędne kodowanie czcionki w magazynie tekstu, znane z porównania z późniejszymi wydaniami tego samego przepisu.
+# Mapa działa tylko dla wskazanego tekstu jednolitego, bo te same znaki w innym akcie mogą być poprawne.
+POPRAWKI_MAGAZYNU: dict[str, dict[int, str]] = {
+    "DU/2002/1692": str.maketrans({"\u00e0": "\u0105", "\u00ca": "\u015b", "\u00ea": "\u017a", "\u220f": "\u0142", "\u00b4": "\u0119"}),
+}
+
+
+def popraw_magazyn(eli_tekstu: str, tekst: str) -> str:
+    """Tekst z magazynu z poprawionym błędnym kodowaniem znanym dla tego wydania, bez zmian dla pozostałych."""
+    mapa = POPRAWKI_MAGAZYNU.get(eli_tekstu)
+    return tekst if mapa is None else tekst.translate(mapa)
+
+
+# Margines zmiany, który wymienia ustępy i artykuł: „Zmiany w ust. 1, 1a i 2 w art. 103”, „nowe brzmienie pkt 2 i 3 w ust. 1 w art. 22a”.
+_LISTA_USTEPOW = re.compile(r"ust\.\s*((?:\d+[a-z]*(?:,\s*|\s+i\s+|\s+oraz\s+)?)+)\s*w\s+art\.\s*(\d+[a-z]*)")
+
+
+def data_zmiany_z_artykulu(tekst: str, jednostka: str) -> date | None:
+    """Data zmiany ustępu, gdy jej margines stoi w artykule przed wycinkiem, a nie w nim.
+
+    Bierze margines, który wymienia ten ustęp i artykuł. Gdy takich marginesów jest kilka z różnymi datami,
+    albo wcale, wynik to `None`: o dacie rozstrzyga agent.
+    """
+    czesci = dict(_czesci(jednostka))
+    artykul, ustep = czesci.get("art."), czesci.get("ust.")
+    if artykul is None or ustep is None or tuple(rodzaj for rodzaj, _ in _czesci(jednostka))[:2] != ("art.", "ust."):
+        return None
+    linie = _linie_aktu(tekst)
+    zakres = _zakres_przepisu(linie, _NAGLOWEK["art."], artykul, _KONIEC_ARTYKULU)
+    if zakres is None:
+        return None
+    i, j, _ = zakres
+    daty: set[date] = set()
+    for margines in _MARGINES.findall("\n".join(linie[i:j])):
+        for lista in _LISTA_USTEPOW.finditer(margines):
+            if lista.group(2) == artykul and ustep in re.findall(r"\d+[a-z]*", lista.group(1)):
+                try:
+                    daty.add(_data_marginesu(margines))
+                except ValueError:
+                    return None
+    return daty.pop() if len(daty) == 1 else None
 
 
 def _czesci(jednostka: str) -> tuple[tuple[str, str], ...]:
@@ -203,8 +361,21 @@ def _ustep(cialo: list[str], numer: str) -> list[str] | None:
     start = _pierwszy(cialo, 0, re.compile(_PREFIKS + re.escape(numer) + r"\.(?:\s|$)"))
     if start is None:
         return None
-    koniec = _pierwszy(cialo, start + 1, _UST)
+    koniec = next(
+        (i for i in range(start + 1, len(cialo)) if _UST.match(cialo[i]) and not _zmienia_ta_jednostke(cialo[i], numer, _NUMER_ZMIANY_UST)),
+        None,
+    )
     return cialo[start : len(cialo) if koniec is None else koniec]
+
+
+def _zmienia_ta_jednostke(wiersz: str, numer: str, wzor: re.Pattern[str]) -> bool:
+    """Wiersz `<1e. ...>` albo `[1e. ...]` to zmiana tego samego ustępu, a nie początek następnego.
+
+    Tekst jednolity pokazuje nowe brzmienie ustępu tuż pod starym, z tym samym numerem. Bez tego wycięcie
+    kończyłoby ustęp przed nowym brzmieniem i nowa treść przepadała.
+    """
+    dopasowanie = wzor.match(wiersz)
+    return dopasowanie is not None and dopasowanie.group(1) == numer
 
 
 def _punkt(cialo: list[str], numer: str) -> list[str] | None:
@@ -212,12 +383,15 @@ def _punkt(cialo: list[str], numer: str) -> list[str] | None:
     if start is None:
         return None
     # Punkt kończy się przed następnym punktem albo ustępem. Litery i tiret są częścią punktu.
+    # Nowe brzmienie tego punktu pod starym nie zaczyna następnego.
     glebie = _glebie(cialo)
     koniec = next(
         (
             i
             for i in range(start + 1, len(cialo))
-            if glebie[i] == 0 and (_PUNKT.match(cialo[i]) or _UST.match(cialo[i]))
+            if glebie[i] == 0
+            and (_PUNKT.match(cialo[i]) or _UST.match(cialo[i]))
+            and not _zmienia_ta_jednostke(cialo[i], numer, _NUMER_ZMIANY_PKT)
         ),
         None,
     )
@@ -286,7 +460,8 @@ _RODZAJE_DANYCH = ("fakt", "okres", "tabela", "termin")
 def podstawy_regul(katalog: Path) -> tuple[tuple[str, Podstawa], ...]:
     """Stałe `Podstawa(...)` z `moduly/*/reguly*.py` i `moduly/*/podstawy*.py` pod `katalog`.
 
-    Klucz to ścieżka pliku względem `katalog` i nazwa stałej. `ast` nie liczy wartości, więc każdy
+    Klucz to ścieżka pliku względem `katalog` i nazwa stałej; reguły starego rejestru idą z kluczem bez przedrostka
+    (`podstawy_starego_rejestru`). `ast` nie liczy wartości, więc każdy
     argument musi być napisem w kodzie. Inny argument to błąd, a nie cicho pominięta podstawa.
     """
     pliki = sorted({*katalog.glob("moduly/*/reguly*.py"), *katalog.glob("moduly/*/podstawy*.py")})
@@ -299,6 +474,50 @@ def podstawy_regul(katalog: Path) -> tuple[tuple[str, Podstawa], ...]:
                 continue
             nazwa, wywolanie = stala
             wynik.append((f"{plik.relative_to(katalog).as_posix()}:{nazwa}", _podstawa_z_wywolania(wywolanie, plik)))
+    return (*wynik, *podstawy_starego_rejestru(katalog))
+
+
+def podstawy_starego_rejestru(katalog: Path) -> tuple[tuple[str, Podstawa], ...]:
+    """Klucz i podstawa każdej reguły `Regula(...)` w `podatki/rejestr_regul.py`, póki ten plik istnieje.
+
+    Stary program liczy podatki prawdziwych firm z tego rejestru, więc jego podstawy idą do czujki obok
+    `moduly`. Klucz to wartość stałej użytej w `klucz=`, bez przedrostka pliku. Brak pliku to brak wpisów.
+    """
+    plik = katalog / "podatki" / "rejestr_regul.py"
+    if not plik.is_file():
+        return ()
+    drzewo = ast.parse(plik.read_text(encoding="utf-8"), filename=str(plik))
+    stale: dict[str, str] = {}
+    for wezel in drzewo.body:
+        if (
+            isinstance(wezel, ast.Assign)
+            and len(wezel.targets) == 1
+            and isinstance(wezel.targets[0], ast.Name)
+            and isinstance(wezel.value, ast.Constant)
+            and isinstance(wezel.value.value, str)
+        ):
+            stale[wezel.targets[0].id] = wezel.value.value
+    wynik: list[tuple[str, Podstawa]] = []
+    for wezel in ast.walk(drzewo):
+        if not (isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name) and wezel.func.id == "Regula"):
+            continue
+        argumenty = {slowo.arg: slowo.value for slowo in wezel.keywords}
+        klucz_wezel = argumenty.get("klucz")
+        if isinstance(klucz_wezel, ast.Name) and klucz_wezel.id in stale:
+            klucz = stale[klucz_wezel.id]
+        elif isinstance(klucz_wezel, ast.Constant) and isinstance(klucz_wezel.value, str):
+            klucz = klucz_wezel.value
+        else:
+            raise ValueError(f"{plik.name}:{wezel.lineno}: klucz Regula nie jest stałą napisową")
+        podstawy = argumenty.get("podstawy")
+        if podstawy is None:
+            continue
+        if not isinstance(podstawy, (ast.Tuple, ast.List)):
+            raise ValueError(f"{plik.name}:{wezel.lineno}: podstawy Regula nie są listą ani krotką")
+        for element in podstawy.elts:
+            if not (isinstance(element, ast.Call) and isinstance(element.func, ast.Name) and element.func.id == "Podstawa"):
+                raise ValueError(f"{plik.name}:{element.lineno}: element podstaw Regula nie jest wywołaniem Podstawa")
+            wynik.append((klucz, _podstawa_z_wywolania(element, plik)))
     return tuple(wynik)
 
 

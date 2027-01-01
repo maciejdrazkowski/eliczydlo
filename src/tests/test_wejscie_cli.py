@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 import types
@@ -28,7 +29,13 @@ def _bez_srodowiska_i_szukania(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def programy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
+def kopie_startowe() -> list[list[str]]:
+    return []
+
+
+@pytest.fixture
+def programy(monkeypatch: pytest.MonkeyPatch, kopie_startowe: list[list[str]]) -> list[tuple[str, list[str]]]:
+    # Kopia raz dziennie idzie tym samym wejściem co polecenie, ale nie jest wyborem programu, więc ma osobną listę.
     wywolania: list[tuple[str, list[str]]] = []
 
     def stary(argv: list[str]) -> int:
@@ -36,6 +43,9 @@ def programy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
         return KOD_STAREGO
 
     def nowy(argv: list[str]) -> int:
+        if argv[:2] == ["rdzen", "kopia-zrob"] and "--raz-dziennie" in argv:
+            kopie_startowe.append(argv)
+            return 0
         wywolania.append(("nowy", argv))
         return KOD_NOWEGO
 
@@ -79,6 +89,7 @@ def _firma(tmp_path: Path, stan: str) -> Path:
 def test_stan_firmy_wybiera_program(
     tmp_path: Path,
     programy: list[tuple[str, list[str]]],
+    kopie_startowe: list[list[str]],
     stan: str,
     program: str,
     kod: int,
@@ -90,6 +101,8 @@ def test_stan_firmy_wybiera_program(
 
     assert wynik == kod
     assert programy == [(program, argv)]
+    # Kopię na starcie dostaje tylko firma na nowych księgach, dokładnie jedną.
+    assert [k[k.index("--config") + 1] for k in kopie_startowe] == ([str(config)] if stan == "NOWA" else [])
 
 
 def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(
@@ -330,6 +343,20 @@ def test_zdalnie_i_mcp_wybieraja_wedlug_stanu(
     assert programy == [(program, argv)]
 
 
+@pytest.mark.parametrize("polecenie", [["pcc", "czynnosci"], ["rdzen", "firma-zaloz"]])
+def test_modul_nowy_bez_pliku_configu_idzie_do_nowego_programu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    polecenie: list[str],
+) -> None:
+    # Brak pliku configu nie wyłącza modułów nowych: stary program nie zna pcc ani rdzen (kod 2 zamiast odmowy).
+    argv = [*polecenie, "--config", str(tmp_path / "brak" / "config.toml")]
+
+    main(argv)
+
+    assert programy == [("nowy", argv)]
+
+
 @pytest.mark.parametrize(
     "szablon",
     [
@@ -431,3 +458,13 @@ def test_import_wyboru_nie_laduje_zadnego_programu() -> None:
     wynik = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True, check=True)
 
     assert wynik.stdout.strip() == "False False"
+
+
+def test_wyjscie_utf8_przestawia_tekstowy_strumien_a_brak_strumienia_nie_przerywa(monkeypatch: pytest.MonkeyPatch) -> None:
+    tekstowy = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", tekstowy)
+    monkeypatch.setattr(sys, "stderr", None)
+
+    wejscie_cli.wyjscie_utf8()
+
+    assert tekstowy.encoding == "utf-8"

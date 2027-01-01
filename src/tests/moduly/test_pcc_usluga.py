@@ -30,6 +30,7 @@ from eliczydlo.moduly.pcc.dane import (
 )
 from eliczydlo.moduly.pcc.reguly import wybor_dla
 from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.wejscie_danych import z_tekstow
 from eliczydlo.przepisy.zbior import wczytaj as wczytaj_przepisy
 from eliczydlo.silnik.dziennik import wpisy_polecenia
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
@@ -124,11 +125,13 @@ def test_wycofanie_zdejmuje_z_listy_i_zobowiazan_a_drugie_daje_odmowe(k: Konteks
     assert blad.value.kod == "pcc.juz_wycofana"
 
 
-def test_wycofanie_bez_powodu_jest_odmowa(k: Kontekst) -> None:
+def test_wycofanie_bez_powodu_odmawia_w_warstwie_operacji(k: Kontekst) -> None:
+    # Pusty powód to pole obowiązkowe (FB), więc zatrzymuje je warstwa operacji, zanim dojdzie do usługi.
     wynik = _zapis(k, date(2026, 11, 10), "3000.50")
-    with pytest.raises(Odmowa) as blad:
-        usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "   "))
-    assert blad.value.kod == "pcc.brak_powodu_wycofania"
+    wycofaj = Rejestr(moduly=(pcc_operacje,)).operacja("pcc.czynnosc_wycofaj")
+    bledy = z_tekstow(wycofaj, {"czynnosc_id": str(wynik.czynnosc.id), "powod": "   "}, {})
+    assert isinstance(bledy, tuple)
+    assert [(odmowa.kod, odmowa.pole) for odmowa in bledy] == [("operacje.brak_pola", "powod")]
 
 
 def test_wycofanie_nieznanego_numeru_jest_odmowa(k: Kontekst) -> None:
@@ -204,7 +207,7 @@ def test_zmiana_umowy_spolki_zapisuje_i_odczytuje_pola_uzywania(k: Kontekst) -> 
     assert wynik.czynnosc.termin is not None
     assert wynik.czynnosc.termin.dzien == date(2026, 11, 24)
     # Wynik zapisu niesie termin tak jak kolumna listy, bo strona i wiersz poleceń biorą to samo zdanie
-    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Termin zapłaty: 24.11.2026."
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 10,00 zł. Termin zapłaty: 24.11.2026."
     wiersz = baza.wczytaj(kk.conn, wynik.id)
     assert wiersz is not None
     assert wiersz.dane.rodzaj is Rodzaj.ZMIANA_UMOWY_SPOLKI
@@ -478,3 +481,51 @@ def test_zobowiazanie_umowy_spolki_cywilnej_ma_dopisek_wspolnicy_solidarnie(k: K
     assert [zobowiazanie.nazwa for zobowiazanie in zobowiazania] == [
         "PCC-3 i zapłata: umowa spółki z 10.11.2026 (płacą wspólnicy solidarnie)"
     ]
+
+
+# Zdanie zapisu niesie kwotę podatku zawsze, także 0 zł; termin, jeśli jest, idzie tak samo jak kolumna listy.
+def test_zdanie_zapisu_zakupu_podaje_kwote_i_termin(k: Kontekst) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "4000.00")
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 80,00 zł. Termin zapłaty: 24.11.2026."
+
+
+def test_zdanie_zapisu_z_zerem_podaje_kwote_bez_terminu(k: Kontekst) -> None:
+    # Zakup w kwocie wolnej daje 0 zł i nie ma terminu, a zdanie i tak pokazuje kwotę.
+    wynik = _zapis(k, date(2026, 11, 10), "2999.00")
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 0,00 zł."
+
+
+def test_zdanie_zapisu_umowy_przy_notariuszu_podaje_kwote_i_platnika(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.UMOWA_SPOLKI,
+            date(2026, 11, 10),
+            Decimal("5000.00"),
+            forma_umowy=FormaUmowy.AKT_NOTARIALNY,
+            oplaty=Decimal("100.00"),
+        ),
+    )
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 25,00 zł. Podatek pobiera notariusz."
+
+
+# Termin, który minął względem zegara programu, jest oznaczony, ale bez twierdzenia o zaległości.
+def test_zdanie_i_lista_oznaczaja_termin_ktory_minal(k: Kontekst) -> None:
+    po_terminie = replace(k, zegar=Zegar(datetime(2026, 12, 1, 12, 0, tzinfo=WARSZAWA)))
+    wynik = _zapis(po_terminie, date(2026, 11, 10), "4000.00")
+    assert wynik.zdanie == (
+        "Zapisano czynność z 10.11.2026. Podatek: 80,00 zł. "
+        "Termin zapłaty minął 24.11.2026; program nie wie, czy podatek zapłacono."
+    )
+    [czynnosc] = usluga.lista_czynnosci(po_terminie).wiersze
+    assert czynnosc.termin_tekst == "24.11.2026, termin minął"
+
+
+# Ostatni dzień na zapłatę jeszcze nie minął, więc nie ma oznaczenia.
+def test_termin_w_dniu_zapłaty_nie_jest_oznaczony_jako_minely(k: Kontekst) -> None:
+    w_dniu_terminu = replace(k, zegar=Zegar(datetime(2026, 11, 24, 12, 0, tzinfo=WARSZAWA)))
+    wynik = _zapis(w_dniu_terminu, date(2026, 11, 10), "4000.00")
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 80,00 zł. Termin zapłaty: 24.11.2026."
+    [czynnosc] = usluga.lista_czynnosci(w_dniu_terminu).wiersze
+    assert czynnosc.termin_tekst == "24.11.2026"

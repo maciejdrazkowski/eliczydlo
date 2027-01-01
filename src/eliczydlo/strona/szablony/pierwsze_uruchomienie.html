@@ -1,6 +1,6 @@
 {# Pierwsze uruchomienie: dwie drogi, istniejący config albo praca z serwerem. Każda to osobny formularz POST z csrf. HTMX podmienia #ekran, także przy 422. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, droga, formularz_prosty, pole, czesc with context %}
+{% from "skladniki.html" import naglowek, droga, formularz_prosty, pole, czesc, czesci_formularza with context %}
 {% block tytul %}Pierwsze uruchomienie{% endblock %}
 {% block tresc %}
 {{ naglowek("Pierwsze uruchomienie", "Program nie ma jeszcze firmy do otwarcia. Wybierz, skąd ją wziąć.", e.powrot) }}
@@ -27,7 +27,8 @@
 {% else %}
 {% call droga("droga-nowa", "Nowa firma", "Program nie podpowiada formy, opodatkowania ani statusu VAT. Wybierz je sam. Katalog firmy musi być pusty albo jeszcze nie istnieć.") %}
   {% call formularz_prosty("/pierwsze-uruchomienie", "Załóż firmę", hx=true, ukryte=(("droga", "nowa"),)) %}
-    {% for p in e.pola_nowej %}{{ pole(p) }}{% endfor %}
+    {% for p in e.pola_nowej_przed %}{{ pole(p, e.przelicz_nowej if p.odswieza else "") }}{% endfor %}
+    {% call czesci_formularza() %}{% for p in e.pola_nowej_po %}{{ pole(p) }}{% endfor %}{% endcall %}
   {% endcall %}
 {% endcall %}
 {% endif %}

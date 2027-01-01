@@ -1,7 +1,7 @@
 """Wezwanie do zapłaty na stronie faktur sprzedaży: propozycja (GET)
 niczego nie zapisuje, wystawienie (POST) woła TEN SAM adapter co okno
 (`klienci.polecenia.wystaw_wezwanie_do_zaplaty`) i zostawia dwa dowody:
-plik PDF w `20_BIEZACE/2026/wezwania/` oraz wpis `wezwanie_wystawiono`
+plik PDF w `20_BIEZACE/<rok dzisiejszy>/wezwania/` oraz wpis `wezwanie_wystawiono`
 w dzienniku zdarzeń. Odmowa domeny (faktura przed terminem) to 400 bez
 pliku i bez wpisu. Kurs rekompensaty przychodzi z formularza jako
 zatwierdzony; trasa niczego nie pobiera z sieci."""
@@ -129,7 +129,7 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
     # (dziś), a dzień naliczenia odsetek (NA_DZIEN) jest tylko w treści.
     cel = (
         ustawienia.cfg.sciezka("biezace")
-        / "2026"
+        / str(date.today().year)
         / "wezwania"
         / f"FV_2026_1-wezwanie-{date.today().isoformat()}.pdf"
     )
@@ -203,9 +203,8 @@ def test_odmowa_przed_terminem_to_400_bez_pliku_i_bez_dziennika(
 
     assert odp.status_code == 400
     assert "nie jest jeszcze po terminie" in odp.text
-    assert not (
-        ustawienia.cfg.sciezka("biezace") / "2026" / "wezwania"
-    ).exists() or not any((ustawienia.cfg.sciezka("biezace") / "2026" / "wezwania").iterdir())
+    katalog = ustawienia.cfg.sciezka("biezace") / str(date.today().year) / "wezwania"
+    assert not katalog.exists() or not any(katalog.iterdir())
     assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed
 
 
@@ -245,7 +244,7 @@ def test_wystawienie_bez_potwierdzenia_zalozen_to_400_bez_pliku_i_dziennika(
 
     assert odp.status_code == 400
     assert "potwierdzenia założeń" in odp.text
-    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "wezwania"
+    katalog = ustawienia.cfg.sciezka("biezace") / str(date.today().year) / "wezwania"
     assert not katalog.exists() or not any(katalog.iterdir())
     assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed
 

@@ -3,6 +3,9 @@
 (function () {
   "use strict";
 
+  // Skrypt działa, więc style mogą schować przyciski, które są tylko dla drogi bez skryptu
+  document.documentElement.classList.add("js");
+
   // Szybka odpowiedź nie pokazuje tekstu ładowania, żeby ekran nie mrugał
   var OPOZNIENIE_LADOWANIA_MS = 300;
   var zegary = new WeakMap();

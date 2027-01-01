@@ -804,11 +804,11 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (samochód elektryczny lub wodorowy)"
 
-# Stary rejestr: od 2026-01-01 do bez końca.
+# Od 1.01.2026 wg tekstu jednolitego DU/2025/163; lit. a bez zmiany w nowelizacjach do 31.03.2026.
 [[fakt.wersja]]
-od = 2026-04-01
+od = 2026-01-01
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/592"
+odczytano_z = "DU/2025/163"
 wartosc = "225000"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. a" }]
 
@@ -820,7 +820,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km z dowodem z tej litery, Dz.U. 2026 poz. 1585)"
 
-# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT), decyzja 176.
+# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT).
 [[fakt.wersja]]
 od = 2026-01-01
 od_rodzaj = "przepis"
@@ -837,7 +837,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (samochód osobowy inny niż z lit. a i b, Dz.U. 2026 poz. 1585)"
 
-# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT), decyzja 176.
+# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT).
 [[fakt.wersja]]
 od = 2026-01-01
 od_rodzaj = "przepis"
@@ -852,15 +852,15 @@ nazwa = "Limit kosztów samochodu osobowego według brzmienia sprzed 2026 r."
 jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
-gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)"
+gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)"
 
-# Stary rejestr: od 2026-01-01 do bez końca.
+# Od 1.01.2026: DU/2021/2269 art. 41 pkt 4 (wejście w życie nowej lit. b) i art. 30 (dotychczasowe brzmienie dla pojazdów wprowadzonych wcześniej).
 [[fakt.wersja]]
-od = 2026-04-01
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/592"
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2269", jednostka = "art. 41 pkt 4" }
 wartosc = "150000"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. c" }]
+podstawy = [{ eli = "DU/2021/2269", jednostka = "art. 30" }, { eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. b" }]
 
 [[fakt]]
 klucz = "pit.samochod_limit_ubezpieczenie"
@@ -1009,7 +1009,7 @@ podstawy = [{ eli = "DU/2022/1377", jednostka = "§ 1" }]
 [[okres]]
 klucz = "pit.jpk_st_zwolnienie"
 nazwa = "Zwolnienie z obowiązku JPK_ST dla PIT"
-gdzie_szukac = "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 2 dla ksiąg i Dz.U. 2026 poz. 1697 § 1 dla ryczałtu (zwolnienie za lata 2026–2028), art. 24a ust. 1e ustawy o PIT"
+gdzie_szukac = "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 1 dla ksiąg i pkt 2 dla ewidencji środków trwałych oraz Dz.U. 2026 poz. 1697 § 1 dla ryczałtu (zwolnienie za lata 2026–2028), art. 24a ust. 1e ustawy o PIT"
 
 # Stary rejestr: od 2026-01-01 do 2028-12-31.
 [[okres.wersja]]

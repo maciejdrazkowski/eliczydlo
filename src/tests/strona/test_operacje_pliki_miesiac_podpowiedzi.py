@@ -351,6 +351,8 @@ def test_podpowiedzi_to_nazwy_z_wpisanym_tekstem_bez_wzgledu_na_wielkosc_liter(f
 
 def test_plik_przy_odczycie_daje_wynik_i_nie_zmienia_tabel_ani_katalogu(fasada: Fasada, tmp_path: Path) -> None:
     przed = sorted(p.name for p in tmp_path.iterdir())
+    # Tyle zwraca `_przeczytaj` dla wgranego pliku, a atrapa oddaje wynik za operację
+    fasada.wynik_odczytu = Przeczytany(nazwa="dane.csv", bajty=5)
     odpowiedz = _klient(tmp_path).post(
         "/op/bank/plik_odczyt",
         data=_dane(),
@@ -384,6 +386,7 @@ def test_plik_wiekszy_od_limitu_o_jeden_bajt_daje_413(fasada: Fasada, tmp_path: 
 
 
 def test_plik_dokladnie_w_limicie_przechodzi(fasada: Fasada, tmp_path: Path) -> None:
+    fasada.wynik_odczytu = Przeczytany(nazwa="dane.csv", bajty=LIMIT_PLIKU)
     odpowiedz = _klient(tmp_path).post(
         "/op/bank/plik_odczyt",
         data=_dane(),

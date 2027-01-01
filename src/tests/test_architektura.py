@@ -107,6 +107,7 @@ KONTA_ROOT = PACKAGE_ROOT / "konta"
 KSEF_ROOT = PACKAGE_ROOT / "ksef"
 BANK_ROOT = PACKAGE_ROOT / "bank"
 CORE_ROOT = PACKAGE_ROOT / "core"
+SILNIK_BAZA_ROOT = PACKAGE_ROOT / "silnik" / "baza"
 
 _WZORZEC_ZAPISU_KPIR = re.compile(r"^(zaksieguj_|zapisz_)")
 #: Zapis do `kpir_wpis` w literale SQL: `INSERT [OR ...] INTO`, `REPLACE INTO`, `UPDATE [OR ...]`,
@@ -3024,6 +3025,10 @@ _OTWARCIA_BAZY = frozenset(
     {"eliczydlo.core.db.polacz", "eliczydlo.core.db.migruj", "sqlite3.connect"}
 )
 
+#: Warstwy, które same otwierają bazę: `core/` (stara warstwa) i `silnik/baza` (nowa,
+#: z `otworz` i `migruj`). Nowe pakiety mają korzystać z `silnik.baza.otworz`, a nie z `sqlite3`.
+_WARSTWY_OTWIERANIA_BAZY = (CORE_ROOT, SILNIK_BAZA_ROOT)
+
 #: Pliki spoza `core/` i `klienci/sesja.py`, którym WOLNO otworzyć bazę
 #: samodzielnie — każdy z powodem (wzór `_CLI_BEZ_GALEZI`).
 _OTWARCIE_BAZY_POZA_SESJA: dict[str, str] = {
@@ -3074,7 +3079,7 @@ def test_regula_17_baze_otwiera_wylacznie_sesja_klienta():
     sesja = KLIENCI_ROOT / "sesja.py"
     naruszenia = []
     for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT):
-        if CORE_ROOT in sciezka.parents or sciezka == sesja:
+        if sciezka == sesja or any(warstwa in sciezka.parents for warstwa in _WARSTWY_OTWIERANIA_BAZY):
             continue
         if sciezka.relative_to(PACKAGE_ROOT).as_posix() in _OTWARCIE_BAZY_POZA_SESJA:
             continue
@@ -3857,9 +3862,6 @@ _POZA = frozenset(
         "WymaganeLogowanie",
         "_TrescZaDuza",
         "Odmowa",
-        # Podklasa `VatJpkError` z kodem dziedziny. Drugi korzeń `ValueError` trzyma działanie miejsc, które łapią odczyt
-        # XML zakupu przez `except ValueError`, więc łapacza po nazwie nie ma i nie jest potrzebny.
-        "ZakupXmlError",
     }
 )
 
@@ -3907,6 +3909,20 @@ def _klasy_wyjatkow_z_ast(korzen: Path) -> list[tuple[str, int, str]]:
     return wynik
 
 
+def _programowe_z_ast(korzen: Path) -> frozenset[tuple[str, str]]:
+    """Klasy dziedziczące wprost po `ValueError`: błąd programu według DECYZJE pkt 2 (plik rel., nazwa).
+
+    Taka klasa nie jest odmową dla użytkownika, więc nie musi mieć miejsca w taksonomii ani łapacza.
+    `RuntimeError` nie jest tu znakiem: to korzeń `BladProgramuError`, czyli odmowy dla człowieka."""
+    wynik = set()
+    for sciezka in _wszystkie_pliki_py(korzen):
+        wzgledna = sciezka.relative_to(korzen).as_posix()
+        for wezel in ast.walk(_parsuj(sciezka)):
+            if isinstance(wezel, ast.ClassDef) and any(_ostatni_czlon(baza) == "ValueError" for baza in wezel.bases):
+                wynik.add((wzgledna, wezel.name))
+    return frozenset(wynik)
+
+
 def _lapane_nazwy(drzewo: ast.Module) -> set[str]:
     """Nazwy klas łapanych po nazwie: `except` (też krotki) oraz
     `isinstance`/`issubclass` na drugim argumencie."""
@@ -3938,12 +3954,14 @@ def _naruszenia_20(korzen: Path) -> list[str]:
     """Klasy błędów poza porządkiem: w `bledy.py` tylko lista dziedzin,
     klas z polami i baza. Poza `bledy.py` nazwa z tej listy to naruszenie
     zawsze, nawet z łapaczem, bo łapacz liczy się po nazwie i nie odróżni
-    drugiej klasy o tej samej nazwie. Pozostałe klasy: lista poza
-    taksonomią albo łapacz w tym samym drzewie."""
+    drugiej klasy o tej samej nazwie. Klasy dziedziczące po `ValueError`
+    to błędy programu (DECYZJE pkt 2) i są poza zakresem. Pozostałe klasy:
+    lista poza taksonomią albo łapacz w tym samym drzewie."""
     dziedziny = _DZIEDZINY | _Z_POLAMI | {"BladProgramuError"}
     lapacze: set[str] = set()
     for sciezka in _wszystkie_pliki_py(korzen):
         lapacze |= _lapane_nazwy(_parsuj(sciezka))
+    programowe = _programowe_z_ast(korzen)
     naruszenia = []
     for wzgledna, linia, nazwa in _klasy_wyjatkow_z_ast(korzen):
         pelna = f"{wzgledna}:{linia}"
@@ -3955,6 +3973,8 @@ def _naruszenia_20(korzen: Path) -> list[str]:
             continue
         if nazwa in dziedziny:
             naruszenia.append(f"{pelna}: nazwa dziedziny błędu poza `bledy.py`")
+            continue
+        if (wzgledna, nazwa) in programowe:
             continue
         if nazwa in _POZA:
             continue
@@ -3990,6 +4010,13 @@ def test_regula_20_klasy_bledow_sa_na_liscie_albo_maja_lapacza():
 def test_regula_20_mutacja_czerwieni(tmp_path, plik, tresc):
     korzen = _drzewo_tymczasowe(tmp_path, {plik: tresc})
     assert len(_naruszenia_20(korzen)) == 1, _naruszenia_20(korzen)
+
+
+def test_regula_20_przepuszcza_blad_programu_z_valueerror(tmp_path):
+    """Przypadek `BladTransakcji`: błąd programu bez odmowy dla użytkownika, bez łapacza i bez nazwy na liście,
+    dziedziczy po `ValueError` i przechodzi. Ten sam kształt z `Exception` nadal czerwieni (mutacja wyżej)."""
+    korzen = _drzewo_tymczasowe(tmp_path, {"silnik/proba.py": "class BladProbnyProgramu(ValueError):\n    pass\n"})
+    assert _naruszenia_20(korzen) == []
 
 
 def test_regula_20_przepuszcza_liste_i_lapacza(tmp_path):

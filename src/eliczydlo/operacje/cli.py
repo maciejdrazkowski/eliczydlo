@@ -37,7 +37,7 @@ from eliczydlo.operacje.deklaracja import (
     Zakres,
     typy_pol,
 )
-from eliczydlo.operacje.srodowisko import srodowisko_programu
+from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU, srodowisko_programu
 from eliczydlo.operacje.wejscie_danych import teksty_z_json, z_tekstow
 from eliczydlo.operacje.wykonanie import (
     Wykonanie,
@@ -49,6 +49,7 @@ from eliczydlo.operacje.wykonanie import (
     wykonaj,
     wykonaj_wiele,
 )
+from eliczydlo.operacje.zdalny_klient import OdpowiedzDokumentu, koduj_dokument
 from eliczydlo.silnik.kodek import do_json
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.kwoty import kwota_tekst, wartosc_tekst
@@ -77,7 +78,8 @@ KOD_W_TOKU = 5
 # Wynik grupy dostaje kod najgorszego dokumentu, więc kody sprawdza się od najgorszego
 KOLEJNOSC_GORSZYCH = (KOD_BLAD, KOD_NIEPEWNE, KOD_W_TOKU, KOD_ODMOWA, KOD_OK)
 KOD_POUFNE_W_ARGUMENCIE = "operacje.pole_poufne_w_argumencie"
-KOD_BRAK_CONFIGU = "operacje.brak_configu"
+# Operacje, które nie czytają configu firmy. Ich `--config` może wskazywać plik, którego jeszcze nie ma.
+_BEZ_CZYTANIA_CONFIGU = frozenset({"rdzen.firma_zaloz"})
 KOD_BRAK_ZAPISZ_DO = "operacje.brak_zapisz_do"
 KOD_BLAD_PROGRAMU = "operacje.blad_programu"
 WZOR_ID = re.compile(r"[0-9a-f]{32}")
@@ -290,7 +292,8 @@ def _uruchom[D: DataclassInstance, W, R, P](
     if config is None and op.zakres is Zakres.FIRMA:
         return _skladnia("brak --config")
     # Brak pliku configu to odmowa z krokiem dalej, a nie wyjątek z odczytu, bo wskaże go użytkownik.
-    if config is not None and not config.is_file():
+    # Zakładanie firmy configu nie czyta: jego config powstaje w --katalog (RDZEN-1), więc brak pliku nie jest tu odmową.
+    if config is not None and not config.is_file() and op.klucz not in _BEZ_CZYTANIA_CONFIGU:
         return _odmowa_wejscia(
             (
                 _odmowa(
@@ -381,17 +384,19 @@ def _pojedynczo[D: DataclassInstance, W, R, P](
     wynik = z_tekstow(op, dict(podane.teksty), dict(podane.pliki))
     if isinstance(wynik, tuple):
         return _odmowa_wejscia(wynik, opcje.json)
-    try:
-        przyg = przygotuj(sr, opcje.config, wykonawca, op, wynik)
-    except Odmowa as odmowa:
-        return _odmowa_wejscia((odmowa.opis(),), opcje.json)
     if opcje.potwierdzam is None:
+        try:
+            przyg = przygotuj(sr, opcje.config, wykonawca, op, wynik)
+        except Odmowa as odmowa:
+            return _odmowa_wejscia((odmowa.opis(),), opcje.json)
         _wypisz_podglad(op, przyg, opcje)
         zgoda = _zgoda(opcje, przyg.skrot, przyg.przepisz)
         if zgoda is None:
             return KOD_ODMOWA
         skrot, przepisane = zgoda
     else:
+        # Podgląd z potwierdzonym skrótem sprawdza wykonawca w sesji skutku. Powtórka zapisanego wyniku nie może
+        # zależeć od podglądu liczonego po skutku, bo np. rachunek już ustawiony jako domyślny nie ma podglądu.
         skrot, przepisane = opcje.potwierdzam, opcje.przepisz
     dane = z_tekstow(op, _z_poufnymi(op, dict(podane.teksty)), dict(podane.pliki))
     if isinstance(dane, tuple):
@@ -636,6 +641,7 @@ def _koperta(
     skrot: str | None = None,
     uwagi: Iterable[str] = (),
     pliki: Iterable[dict[str, object]] = (),
+    dokumenty: Iterable[OdpowiedzDokumentu] | None = None,
 ) -> str:
     dane: dict[str, object] = {
         "wersja": WERSJA_JSON,
@@ -648,6 +654,9 @@ def _koperta(
         "pliki": list(pliki),
         "uwagi": list(uwagi),
     }
+    # Pole dokumentów jest tylko przy wielu dokumentach, więc zwykłe wyjście zostaje takie samo
+    if dokumenty is not None:
+        dane["dokumenty"] = [koduj_dokument(dokument) for dokument in dokumenty]
     return json.dumps(dane, ensure_ascii=False)
 
 

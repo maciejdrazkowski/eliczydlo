@@ -31,8 +31,10 @@ from eliczydlo.moduly.pcc.dane import (
 )
 from eliczydlo.moduly.pcc.reguly import ZAKUP_OD_FIRMY, ZBIORCZA, wybor_dla
 from eliczydlo.silnik import dziennik
+from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.baza.obliczenie import wczytaj_obliczenie, zapisz_obliczenie
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import kwota_tekst
 from eliczydlo.silnik.licz import policz as policz_regule
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -61,6 +63,7 @@ _TABELA_ZBIORCZA = "pcc_deklaracja_zbiorcza"
 _KLUCZ_PODATKU = "podatek"
 _KLUCZ_TERMINU = "pcc.termin_zaplaty"
 TEKST_PLATNIK_NOTARIUSZ = "pobiera notariusz"
+TEKST_TERMIN_MINAL = "termin minął"
 _KLUCZ_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 _KLUCZ_TERMINU_ZBIORCZEGO = "pcc.termin_zbiorczy"
 _KLUCZ_SUMY_ZBIORCZEJ = "podatek_razem"
@@ -97,9 +100,39 @@ _POLA_OSOBY = frozenset(
 )
 
 
-def pola_rodzaju(rodzaj: Rodzaj) -> frozenset[str]:
-    # Pola wspólne (rodzaj, dzien, wartosc) są zawsze. Pole innego rodzaju czynności nie wchodzi do rachunku,
-    # więc usługa odmawia zamiast je pominąć. Formularz pokazuje dokładnie te pola i zapis je przyjmuje.
+_POLA_WSPOLNE = frozenset({"rodzaj", "dzien", "wartosc"})
+
+
+def pola_pytane(
+    forma_firmy: Forma, rodzaj: Rodzaj | None, forma: FormaUmowy | None, zmiana: RodzajZmiany | None
+) -> frozenset[str]:
+    """Pola, o które pyta formularz czynności. To jedyne miejsce, z którego bierze się zestaw pól.
+
+    Zależy od formy firmy (spółka z o.o. i cywilna mają inne pytania przy zmianie umowy), formy umowy i rodzaju zmiany.
+    Pole, którego reguła nie czyta, nie wchodzi do zestawu, więc formularz go nie pokazuje.
+    """
+    if rodzaj is None:
+        return _POLA_WSPOLNE
+    return _POLA_WSPOLNE | _pola_rodzaju(forma_firmy, rodzaj, forma, zmiana)
+
+
+def pola_przyjmowane(
+    forma_firmy: Forma, rodzaj: Rodzaj | None, forma: FormaUmowy | None, zmiana: RodzajZmiany | None
+) -> frozenset[str]:
+    """Pola, które zapis przyjmuje. Pole spoza zestawu to odmowa `pcc.pole_nie_dotyczy`.
+
+    Opłaty reguła czyta zawsze, także gdy formularz ich nie pyta (np. spółka cywilna w formie pisemnej),
+    więc zapis je przyjmuje i odmawia przy wartości dodatniej (`pcc.oplaty_bez_odliczenia`).
+    """
+    pytane = pola_pytane(forma_firmy, rodzaj, forma, zmiana)
+    if rodzaj in (Rodzaj.UMOWA_SPOLKI, Rodzaj.ZMIANA_UMOWY_SPOLKI):
+        return pytane | {"oplaty"}
+    return pytane
+
+
+def _pola_rodzaju(
+    forma_firmy: Forma, rodzaj: Rodzaj, forma: FormaUmowy | None, zmiana: RodzajZmiany | None
+) -> frozenset[str]:
     match rodzaj:
         case Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ:
             return frozenset()
@@ -109,14 +142,35 @@ def pola_rodzaju(rodzaj: Rodzaj) -> frozenset[str]:
         case Rodzaj.POZYCZKA_UDZIELONA:
             return frozenset({"oprocentowana"})
         case Rodzaj.UMOWA_SPOLKI:
-            return frozenset({"forma_umowy", "oplaty"})
+            # Spółka z o.o. liczy opłaty zawsze. Cywilna pyta o nie tylko przy akcie notarialnym (w pisemnej nie odliczają się).
+            if forma_firmy is Forma.SPOLKA_ZOO:
+                return frozenset({"forma_umowy", "oplaty"})
+            return frozenset({"forma_umowy"}) | (frozenset({"oplaty"}) if forma is FormaUmowy.AKT_NOTARIALNY else frozenset())
         case Rodzaj.ZMIANA_UMOWY_SPOLKI:
-            return frozenset({"forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "przewidziane_w_umowie"})
+            return _pola_zmiany(forma_firmy, forma, zmiana)
         case Rodzaj.POZYCZKA_UJAWNIONA:
             # Odsetki decydują, czy pożyczka od podatnika VAT leży w VAT, a zapłacony podatek zmienia stawkę z art. 7 ust. 5 pkt 1.
             return frozenset({"pozyczkodawca", "dzien_umowy", "oprocentowana", "podatek_zaplacony"}) | _POLA_OSOBY
         case _:
             assert_never(rodzaj)
+
+
+def _pola_zmiany(forma_firmy: Forma, forma: FormaUmowy | None, zmiana: RodzajZmiany | None) -> frozenset[str]:
+    if forma_firmy is Forma.SPOLKA_ZOO:
+        pola = {"forma_umowy", "rodzaj_zmiany", "oplaty"}
+        if zmiana is RodzajZmiany.PODWYZSZENIE_KAPITALU:
+            # Część zwolniona dotyczy każdego podwyższenia, a przewidziane w umowie tylko podwyższenia w formie pisemnej.
+            pola.add("czesc_zwolniona")
+            if forma is FormaUmowy.PISEMNA:
+                pola.add("przewidziane_w_umowie")
+        return frozenset(pola)
+    # Spółka cywilna: przy nieodpłatnym używaniu pyta o czas, bez formy umowy i bez opłat, bo nic się wtedy nie odlicza
+    if zmiana is RodzajZmiany.UZYWANIE_NIEODPLATNE:
+        return frozenset({"rodzaj_zmiany", "czas_uzywania"})
+    pola = {"forma_umowy", "rodzaj_zmiany"}
+    if forma is FormaUmowy.AKT_NOTARIALNY:
+        pola.add("oplaty")
+    return frozenset(pola)
 
 
 def zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> WynikCzynnosci:
@@ -137,8 +191,9 @@ def zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> WynikCzynnosci:
     wiersz = baza.wczytaj(k.conn, czynnosc_id)
     if wiersz is None:
         raise ValueError(f"Czynność {czynnosc_id} zapisana w tej transakcji nie jest odczytywalna.")
-    czynnosc = _czynnosc(k, wiersz)
-    return WynikCzynnosci(czynnosc_id, czynnosc, _zdanie_zapisu(p.dzien, czynnosc))
+    dzis = teraz.date()
+    czynnosc = _czynnosc(k, wiersz, dzis)
+    return WynikCzynnosci(czynnosc_id, czynnosc, _zdanie_zapisu(p.dzien, czynnosc, dzis))
 
 
 def podglad_zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> PodgladCzynnosci:
@@ -154,16 +209,17 @@ def wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> WynikCzynnosci:
     with transakcja(k.conn):
         nowy_id = baza.dodaj_cofniecie(k.conn, wiersz.id, p.powod, teraz)
         dziennik.zapisz(k, "pcc.czynnosc_wycofaj", _TABELA, nowy_id, wiersz.dane, None, powod=p.powod)
-    return WynikCzynnosci(wiersz.id, _czynnosc(k, wiersz), f"Wycofano czynność z {_data(wiersz.dzien)}.")
+    return WynikCzynnosci(wiersz.id, _czynnosc(k, wiersz, k.zegar.dzis()), f"Wycofano czynność z {_data(wiersz.dzien)}.")
 
 
 def podglad_wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> PodgladWycofania:
     wiersz = _sprawdz_wycofanie(k, p)
-    return PodgladWycofania(_czynnosc(k, wiersz), p.powod)
+    return PodgladWycofania(_czynnosc(k, wiersz, k.zegar.dzis()), p.powod)
 
 
 def lista_czynnosci(k: Kontekst) -> ListaCzynnosci:
-    return ListaCzynnosci(tuple(_czynnosc(k, wiersz) for wiersz in baza.lista(k.conn)))
+    dzis = k.zegar.dzis()
+    return ListaCzynnosci(tuple(_czynnosc(k, wiersz, dzis) for wiersz in baza.lista(k.conn)))
 
 
 def rodzaje(k: Kontekst, dzien: date) -> tuple[RodzajDostepny, ...]:
@@ -218,6 +274,7 @@ def cofnij_zbiorcza(k: Kontekst, p: CofnijZbiorcza) -> None:
 
 def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
     wynik: list[Zobowiazanie] = []
+    dzis = k.zegar.dzis()
     zbiorcze: set[str] = set()
     for klucz in baza.wybrane_miesiace(k.conn):
         miesiac = _okres_klucza(klucz)
@@ -231,7 +288,7 @@ def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
     for wiersz in baza.lista(k.conn):
         if not okres.od <= wiersz.dzien <= okres.do:
             continue
-        czynnosc = _czynnosc(k, wiersz)
+        czynnosc = _czynnosc(k, wiersz, dzis)
         # Czynność zbiorczej deklaracji jest już w pozycji miesiąca, a pożyczka wspólnika zostaje osobno.
         if _klucz_dnia(wiersz.dzien) in zbiorcze and _wchodzi_do_zbiorczej(czynnosc):
             continue
@@ -308,9 +365,10 @@ def _sprawdz_niewybrana(k: Kontekst, klucz: str) -> None:
 def _czynnosci_zbiorczej(k: Kontekst, okres: Okres) -> tuple[Czynnosc, ...]:
     # Czynności idą w kolejności dnia i numeru, jak w liście czynności.
     wynik: list[Czynnosc] = []
+    dzis = k.zegar.dzis()
     for wiersz in baza.lista(k.conn):
         if okres.od <= wiersz.dzien <= okres.do:
-            czynnosc = _czynnosc(k, wiersz)
+            czynnosc = _czynnosc(k, wiersz, dzis)
             if _wchodzi_do_zbiorczej(czynnosc):
                 wynik.append(czynnosc)
     return tuple(wynik)
@@ -480,7 +538,7 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszCzynnosc) -> None:
             "Popraw kwotę.",
             pole="wartosc",
         )
-    dozwolone = pola_rodzaju(p.rodzaj)
+    dozwolone = pola_przyjmowane(k.firma.na_dzien(p.dzien).forma, p.rodzaj, p.forma_umowy, p.rodzaj_zmiany)
     for pole, wypelnione in (
         ("pozyczkodawca", p.pozyczkodawca is not None),
         ("oprocentowana", p.oprocentowana is not None),
@@ -496,11 +554,6 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszCzynnosc) -> None:
         if wypelnione and pole not in dozwolone:
             raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole=pole)
     _sprawdz_pola_osoby(p)
-    # Pytanie o przewidziane podwyższenie dotyczy tylko podwyższenia w formie pisemnej, inaczej pole nie wchodzi do rachunku.
-    if p.przewidziane_w_umowie is not None and not (
-        p.forma_umowy is FormaUmowy.PISEMNA and p.rodzaj_zmiany is RodzajZmiany.PODWYZSZENIE_KAPITALU
-    ):
-        raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole="przewidziane_w_umowie")
     if p.oplaty is not None and (p.oplaty < 0 or p.oplaty != p.oplaty.quantize(_GROSZ)):
         raise Odmowa(
             "pcc.oplaty_ujemne",
@@ -523,8 +576,6 @@ def _sprawdz_wycofanie(k: Kontekst, p: WycofajCzynnosc) -> baza.WierszCzynnosci:
         )
     if wiersz.cofnieta:
         raise Odmowa("pcc.juz_wycofana", "Ta czynność jest już wycofana.", "Nic nie trzeba robić.", pole="czynnosc_id")
-    if not p.powod.strip():
-        raise Odmowa("pcc.brak_powodu_wycofania", "Podaj powód wycofania.", "Wpisz jedno zdanie.", pole="powod")
     return wiersz
 
 
@@ -538,7 +589,7 @@ def _policz(k: Kontekst, p: ZapiszCzynnosc) -> Obliczenie:
     )
 
 
-def _czynnosc(k: Kontekst, wiersz: baza.WierszCzynnosci) -> Czynnosc:
+def _czynnosc(k: Kontekst, wiersz: baza.WierszCzynnosci, dzis: date) -> Czynnosc:
     obliczenie = None if wiersz.obliczenie_id is None else wczytaj_obliczenie(k.conn, wiersz.obliczenie_id)
     if obliczenie is None:
         # Czynność przeniesiona ze starego programu nie ma śladu, więc nie ma podatku ani terminu.
@@ -556,13 +607,21 @@ def _czynnosc(k: Kontekst, wiersz: baza.WierszCzynnosci) -> Czynnosc:
         obliczenie.kwota(_KLUCZ_PODATKU).wartosc,
         termin,
         obliczenie,
-        termin_tekst=_termin_tekst(termin, obliczenie),
+        termin_tekst=_termin_tekst(termin, obliczenie, dzis),
     )
 
 
-def _termin_tekst(termin: Termin | None, obliczenie: Obliczenie) -> str:
+def _termin_minal(termin: Termin, dzis: date) -> bool:
+    # Dzień terminu jest ostatnim dniem na zapłatę, więc minął dopiero dzień po nim. Liczy się względem zegara programu.
+    return termin.dzien < dzis
+
+
+def _termin_tekst(termin: Termin | None, obliczenie: Obliczenie, dzis: date) -> str:
     # Termin liczy się dla płatnika będącego biorącym albo wspólnikami. Przy akcie płaci notariusz, więc terminu nie ma.
+    # Program nie wie, czy podatek zapłacono, więc minięty termin tylko oznacza się, bez twierdzenia o zaległości.
     if termin is not None:
+        if _termin_minal(termin, dzis):
+            return f"{_data(termin.dzien)}, {TEKST_TERMIN_MINAL}"
         return _data(termin.dzien)
     if _platnik_notariusz(obliczenie):
         return TEKST_PLATNIK_NOTARIUSZ
@@ -573,10 +632,14 @@ def _platnik_notariusz(obliczenie: Obliczenie) -> bool:
     return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == "notariusz" for ustalenie in obliczenie.ustalenia)
 
 
-def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc) -> str:
-    # Zdanie wyniku zapisu idzie tak samo do strony i do wiersza poleceń, więc termin z listy pojawia się i tu.
-    zdanie = f"Zapisano czynność z {_data(dzien)}."
+def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc, dzis: date) -> str:
+    # Zdanie wyniku zapisu idzie tak samo do strony i do wiersza poleceń. Kwota podatku jest zawsze, także 0 zł i przy notariuszu.
+    if czynnosc.podatek is None:
+        raise ValueError(f"Czynność {czynnosc.id} zapisana bez podatku nie ma zdania zapisu.")
+    zdanie = f"Zapisano czynność z {_data(dzien)}. Podatek: {kwota_tekst(czynnosc.podatek)} zł."
     if czynnosc.termin is not None:
+        if _termin_minal(czynnosc.termin, dzis):
+            return f"{zdanie} Termin zapłaty minął {_data(czynnosc.termin.dzien)}; program nie wie, czy podatek zapłacono."
         return f"{zdanie} Termin zapłaty: {_data(czynnosc.termin.dzien)}."
     if czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
         return f"{zdanie} Podatek pobiera notariusz."

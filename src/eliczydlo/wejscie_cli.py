@@ -6,6 +6,9 @@ nie importują się nawzajem, więc każdy z nich jest importowany dopiero po wy
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -40,8 +43,11 @@ def main(argv: list[str]) -> int:
     if _zawsze_nowe(_polecenie(argv)):
         return _nowy(argv)
     config = znajdz_config(argv)
-    # Bez pliku configu nie ma firmy do wyboru, więc działa stary program.
+    # Bez pliku configu nie ma firmy do wyboru, więc działa stary program. Moduły nowe go nie znają, więc idą do nowego.
     if config is None or not config.is_file():
+        modul = _polecenie(argv)[:1]
+        if modul and modul[0] in _NOWE_TYLKO_MODUL:
+            return _nowy(argv)
         return _stary(argv)
     try:
         stara = sciezka_starej(config)
@@ -157,19 +163,41 @@ def _stary(argv: list[str]) -> int:
 def _kopia_dzienna_przy_starcie(config: Path) -> None:
     # Kopia raz dziennie idzie tą samą operacją co `rdzen kopia-zrob`, więc ma wpis w `kopia_zapasowa`
     # i dzisiejsza kopia jest ta sama dla wysyłki. Start ma być cichy, więc wynik operacji przechwytujemy.
-    # Błąd to ostrzeżenie: firma dalej działa, a kopia powstanie przy następnym starcie.
-    import contextlib
-    import io
-
+    # Błąd to ostrzeżenie: firma dalej działa, a kopia powstanie przy następnym starcie. Komunikat niesie
+    # przyczynę z odmowy operacji i katalog kopii, bo bez nich nie wiadomo, czego poprawić.
     wynik = io.StringIO()
     with contextlib.redirect_stdout(wynik):
-        kod = _nowy(["rdzen", "kopia-zrob", "--config", str(config), "--raz-dziennie", "TAK"])
+        kod = _nowy(["rdzen", "kopia-zrob", "--config", str(config), "--raz-dziennie", "TAK", "--json"])
     if kod != 0:
-        # Tekst odmowy operacji zawiera szczegóły bazy, więc użytkownik dostaje zdanie bez surowego komunikatu
         print(
-            "Kopia nowych ksiąg się nie udała. Kopia powstanie przy następnym starcie.",
+            f"Kopia nowych ksiąg się nie udała: {_powod_kopii(wynik.getvalue())}. "
+            f"Katalog kopii: {_katalog_kopii_tekst(config)}. "
+            "Polecenie wykonuje się dalej, a kopia powstanie przy następnym starcie.",
             file=sys.stderr,
         )
+
+
+def _powod_kopii(wyjscie: str) -> str:
+    # Wynik `--json` ma odmowę z komunikatem dla człowieka; bez niej zostaje ogólne zdanie.
+    try:
+        odpowiedz = json.loads(wyjscie)
+    except json.JSONDecodeError:
+        return "operacja nie zwróciła wyniku"
+    odmowy = odpowiedz.get("odmowa") or []
+    if not odmowy:
+        return "operacja nie zwróciła odmowy"
+    return str(odmowy[0]["komunikat"]).rstrip(".")
+
+
+def _katalog_kopii_tekst(config: Path) -> str:
+    # Zła wartość w configu nie zmienia tego, że kopia się nie udała, więc zamiast katalogu pokazujemy odmowę.
+    from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
+    from eliczydlo.silnik.odmowa import Odmowa
+
+    try:
+        return str(katalog_kopii_firmy(config))
+    except Odmowa as blad:
+        return blad.komunikat.rstrip(".")
 
 
 def _odmow_konfiguracji(config: Path) -> int:
@@ -218,7 +246,7 @@ def wyjscie_utf8() -> None:
     # Na Windows potok ma kodowanie cp1252, które nie zna polskich liter. Strumień bywa None pod pythonw,
     # a wtedy `print` nic nie robi i nie ma czego przestawiać.
     for strumien in (sys.stdout, sys.stderr):
-        if strumien is not None:
+        if isinstance(strumien, io.TextIOWrapper):
             strumien.reconfigure(encoding="utf-8")
 
 

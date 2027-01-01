@@ -133,8 +133,10 @@ def test_klucz_publiczny_odmawia_certyfikatu_nie_rsa():
 
 
 def test_certyfikat_mf_test_i_prod_istnieja_i_niosa_klucz_rsa():
+    # Oba certyfikaty z pakietu wygasają 7.07.2027. Bez jawnej daty test padałby po tym dniu, a nie z powodu kodu,
+    # więc sprawdzamy istnienie i klucz na dacie właściwości certyfikatu (2026-09-01).
     for srodowisko in ("test", "prod"):
-        certyfikat = szyfrowanie.certyfikat_mf(srodowisko)
+        certyfikat = szyfrowanie.certyfikat_mf(srodowisko, dzisiaj=datetime.date(2026, 9, 1))
         klucz = szyfrowanie.klucz_publiczny(certyfikat)
         assert klucz.key_size >= 2048
         assert b"BEGIN CERTIFICATE" in certyfikat

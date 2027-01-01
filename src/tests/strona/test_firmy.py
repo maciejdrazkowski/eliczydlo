@@ -216,6 +216,27 @@ def test_firma_spoza_rejestru_daje_409_przy_wyborze(
     assert zapisane == [("strona.firma_spoza_rejestru", 409)]
 
 
+def test_sesja_bez_firmy_mowi_ze_zadna_nie_jest_otwarta(tmp_path: Path) -> None:
+    # Sesja bez firmy to nie jest firma spoza rejestru: komunikat wskazuje otwarcie firmy z listy
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    with pytest.raises(Odmowa) as blad:
+        firmy._wpis_z_sesji(_zapytanie(ust, ""))
+    assert blad.value.kod == "strona.firma_nieotwarta"
+    assert "nie jest otwarta" in blad.value.komunikat
+    assert "Otwórz firmę" in blad.value.co_dalej
+
+
+def test_firma_spoza_rejestru_ma_komunikat_o_braku_w_rejestrze(tmp_path: Path) -> None:
+    # Numer, którego nie ma w rejestrze, nie jest tym samym co firma nieotwarta
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    with pytest.raises(Odmowa) as blad:
+        firmy._wpis_z_sesji(_zapytanie(ust, NIP_SPOZA_REJESTRU))
+    assert blad.value.kod == "strona.firma_spoza_rejestru"
+    assert "nie jest w rejestrze firm" in blad.value.komunikat
+
+
 def _zalogowany(ust: UstawieniaStrony, firma_id: str) -> tuple[TestClient, FastAPI]:
     # Sesja w magazynie aplikacji, tak jak ją zakłada logowanie; klient ma ciasteczko i adres programu
     app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent), ekrany=())

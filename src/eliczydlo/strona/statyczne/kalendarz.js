@@ -76,11 +76,17 @@
     ustaw(d.getFullYear(), d.getMonth(), stan.dzien);
   }
 
+  // Fokus wraca do pola zaraz po zamknięciu, w tym samym zadaniu, w którym dialog się zamyka
+  function zamknij() {
+    dialog.close();
+    if (wejscie) wejscie.focus();
+  }
+
   function wybierz(d) {
     wejscie.value = formatuj(d);
     // Zmiana dochodzi do pól z przelicz, tak jak przy ręcznym wpisaniu
     wejscie.dispatchEvent(new Event("change", { bubbles: true }));
-    dialog.close();
+    zamknij();
   }
 
   function zbuduj() {
@@ -125,9 +131,11 @@
       }
     });
 
-    // Esc zamyka dialog bez zmiany wartości, a fokus wraca do pola
-    dialog.addEventListener("close", function () {
-      if (wejscie) wejscie.focus();
+    // Esc zamyka dialog bez zmiany wartości. Zamykamy go sami: przeglądarka oddaje fokus przyciskowi
+    // otwierającemu, a zdarzenie close przychodzi później, więc odczyt tuż po Esc zastałby ten przycisk.
+    dialog.addEventListener("cancel", function (e) {
+      e.preventDefault();
+      zamknij();
     });
 
     document.body.appendChild(dialog);

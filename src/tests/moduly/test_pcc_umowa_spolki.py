@@ -130,6 +130,36 @@ def test_przyklad_7_zmiana_spolki_cywilnej_uzywanie_okreslone() -> None:
     _sprawdz(_licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane), "2000", "10", TERMIN_14_DNI, "wspólnicy solidarnie")
 
 
+# Umowa w formie pisemnej nie ma opłat do odliczenia, więc brak pytania o opłaty to zero, a nie odmowa.
+def test_umowa_spolki_cywilnej_pisemnej_bez_oplat_liczy_sie_bez_pytania() -> None:
+    dane = DanePcc(Rodzaj.UMOWA_SPOLKI, Decimal("5000.00"), forma_umowy=FormaUmowy.PISEMNA)
+    _sprawdz(_licz(Rodzaj.UMOWA_SPOLKI, SPOLKA_CYWILNA, dane), "5000", "25", TERMIN_14_DNI, "wspólnicy solidarnie")
+
+
+# Opłaty ponad zero przy umowie pisemnej dalej odmawiają, bo nie ma czego odliczyć.
+def test_umowa_spolki_cywilnej_pisemnej_z_oplatami_odmowa() -> None:
+    dane = DanePcc(Rodzaj.UMOWA_SPOLKI, Decimal("5000.00"), forma_umowy=FormaUmowy.PISEMNA, oplaty=Decimal("200.00"))
+    with pytest.raises(Odmowa) as blad:
+        _licz(Rodzaj.UMOWA_SPOLKI, SPOLKA_CYWILNA, dane)
+    assert blad.value.kod == "pcc.oplaty_bez_odliczenia"
+    assert blad.value.pole == "oplaty"
+
+
+# Przy akcie notarialnym opłaty odlicza się, więc brak ich podania dalej pyta.
+def test_umowa_spolki_cywilnej_w_akcie_bez_oplat_pyta() -> None:
+    dane = DanePcc(Rodzaj.UMOWA_SPOLKI, Decimal("5000.00"), forma_umowy=FormaUmowy.AKT_NOTARIALNY)
+    with pytest.raises(Odmowa) as blad:
+        _licz(Rodzaj.UMOWA_SPOLKI, SPOLKA_CYWILNA, dane)
+    assert blad.value.kod == "pcc.brak_oplat"
+    assert blad.value.pole == "oplaty"
+
+
+# Wkład w formie pisemnej bez opłat też liczy się bez pytania: 1300,40 zł daje podstawę 1300 i 7 zł.
+def test_zmiana_spolki_cywilnej_pisemnej_wklad_bez_oplat_liczy_sie_bez_pytania() -> None:
+    dane = _zmiana(SPOLKA_CYWILNA, wartosc=Decimal("1300.40"), forma_umowy=FormaUmowy.PISEMNA, rodzaj_zmiany=RodzajZmiany.WKLAD)
+    _sprawdz(_licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane), "1300", "7", TERMIN_14_DNI, "wspólnicy solidarnie")
+
+
 # Używanie w spółce cywilnej nie odlicza opłat, więc z opłatami 500 zł program odmawia.
 def test_uzywanie_w_spolce_cywilnej_z_oplatami_odmowa() -> None:
     dane = _zmiana(

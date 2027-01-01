@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Final
 
-from eliczydlo.silnik.kodek import z_json
+from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.odmowa import OpisOdmowy
 from eliczydlo.silnik.pliki import Plik
 
@@ -34,11 +34,42 @@ class BladZdalny(Exception):
 class ZadanieZdalne:
     operacja: str
     id_polecenia: str
-    # Tekst JSON z polami tekstowymi, taki sam jak w `--dane`
+    # Tekst JSON z polami tekstowymi, taki sam jak w `--dane`. Operacja z wieloma dokumentami
+    # przyjmuje listę obiektów, po jednym na dokument, a przepisz to liczba dokumentów
     dane: str = "{}"
     potwierdzam: str | None = None
     przepisz: str | None = None
     pliki: tuple[tuple[str, Plik], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class OdpowiedzDokumentu:
+    """Wynik jednego dokumentu operacji z wieloma dokumentami. Serwer go pisze, klient czyta, kształt jest ten sam."""
+
+    id_polecenia: str | None
+    stan: str | None
+    wynik: object
+    odmowa: tuple[OpisOdmowy, ...]
+    uwagi: tuple[str, ...]
+
+
+def koduj_dokument(dokument: OdpowiedzDokumentu) -> dict[str, object]:
+    # Słownik powstaje dopiero tu, przy kodowaniu JSON; czyta go `_czytaj_dokument`
+    return {
+        "id_polecenia": dokument.id_polecenia,
+        "stan": dokument.stan,
+        "wynik": _na_json(dokument.wynik),
+        "odmowa": [_na_json(opis) for opis in dokument.odmowa],
+        "uwagi": list(dokument.uwagi),
+    }
+
+
+def _na_json(obiekt: object) -> object:
+    # Plik ma bajty, których JSON nie zapisze, więc jego treść idzie osobno, jak w odpowiedzi programu
+    if obiekt is None or isinstance(obiekt, Plik):
+        return None
+    zakodowany: object = json.loads(do_json(obiekt))
+    return zakodowany
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +82,8 @@ class OdpowiedzZdalna:
     skrot: str | None
     uwagi: tuple[str, ...]
     plik: Plik | None
+    # Wynik każdego dokumentu operacji z wieloma dokumentami, w kolejności listy z żądania
+    dokumenty: tuple[OdpowiedzDokumentu, ...] = ()
 
 
 def z_kompresja(polecenie_ssh: tuple[str, ...]) -> tuple[str, ...]:
@@ -119,6 +152,17 @@ def _czytaj_odpowiedz(wyjscie: bytes, bledy: bytes) -> OdpowiedzZdalna:
         skrot=_napis(koperta, "skrot"),
         uwagi=tuple(_tekst(uwaga) for uwaga in _lista(koperta, "uwagi")),
         plik=plik,
+        dokumenty=tuple(_czytaj_dokument(_slownik(dokument)) for dokument in _lista(koperta, "dokumenty")),
+    )
+
+
+def _czytaj_dokument(koperta: dict[str, object]) -> OdpowiedzDokumentu:
+    return OdpowiedzDokumentu(
+        id_polecenia=_napis(koperta, "id_polecenia"),
+        stan=_napis(koperta, "stan"),
+        wynik=koperta.get("wynik"),
+        odmowa=_odmowy(_lista(koperta, "odmowa")),
+        uwagi=tuple(_tekst(uwaga) for uwaga in _lista(koperta, "uwagi")),
     )
 
 

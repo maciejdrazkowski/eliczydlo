@@ -9,18 +9,22 @@ starego programu. Czego stary program nie ma (zmiana umowy, pożyczka ujawniona,
 zgłasza `BRAK_FUNKCJI`.
 """
 
+from __future__ import annotations
+
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
-from eliczydlo.core import podmiot
-from eliczydlo.core.config import wczytaj as wczytaj_config
-from eliczydlo.core.db import polacz
-from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.podatki import pcc
-from eliczydlo.uslugi import czynnosci_cywilnoprawne as czynnosci
 from porownanie.adaptery.bledy import POLA_STAREGO_PROGRAMU, BrakFunkcji
 from porownanie.model import Obserwacja, Pytanie, Rodzaj, Srodowisko, Zdarzenie
+
+if TYPE_CHECKING:
+    from eliczydlo.core.kontekst import Kontekst
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as czynnosci
+
+# Stary pakiet `eliczydlo.core`, `podatki` i `uslugi` ładuje się dopiero, gdy adapter wywołuje stary program.
+# Import na górze wciągałby go do każdego procesu, który czyta ten moduł, także do biegu nowego zakresu.
 
 OPERACJA_ZAPISU = "pcc.czynnosc_zapisz"
 OPERACJA_WYCOFANIA = "pcc.czynnosc_wycofaj"
@@ -31,19 +35,31 @@ POLE_TERMINU = "pcc.termin_zaplaty"
 POLE_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 # Brak terminu przy zerowym podatku jest jawną wartością, a nie pominiętym polem (patrz rozstrzygniecia.BRAK_POLA_WYNIKU).
 BRAK_TERMINU = "nie ma"
-# Nazwy rodzajów z planu na rodzaje starego programu. Brak wpisu to `BrakFunkcji`, nie zgadywanie.
-RODZAJE_STARE: dict[str, str] = {
-    "ZAKUP_OD_OSOBY_PRYWATNEJ": pcc.ZAKUP_RUCHOMOSCI,
-    "POZYCZKA_ZACIAGNIETA": pcc.POZYCZKA_ZACIAGNIETA,
-    "POZYCZKA_UDZIELONA": pcc.POZYCZKA_UDZIELONA,
-}
+# Nazwy rodzajów z planu. Brak wpisu to `BrakFunkcji`, nie zgadywanie. Wartości są w `_rodzaje_stare`.
+_RODZAJE_PLANU = frozenset({"ZAKUP_OD_OSOBY_PRYWATNEJ", "POZYCZKA_ZACIAGNIETA", "POZYCZKA_UDZIELONA"})
 # Stary program zna trzy osoby pożyczkujące. Podatnika VAT nie zna, więc liczy pożyczkę jak od osoby spoza wspólników.
-POZYCZKODAWCY_STARE: dict[str, str] = {
-    "INNY": "inny",
-    "I_GRUPA": "i_grupa",
-    "WSPOLNIK": pcc.POZYCZKODAWCA_WSPOLNIK,
-    "PODATNIK_VAT": "inny",
-}
+_POZYCZKODAWCY_PLANU = frozenset({"INNY", "I_GRUPA", "WSPOLNIK", "PODATNIK_VAT"})
+
+
+def _rodzaje_stare() -> dict[str, str]:
+    from eliczydlo.podatki import pcc
+
+    return {
+        "ZAKUP_OD_OSOBY_PRYWATNEJ": pcc.ZAKUP_RUCHOMOSCI,
+        "POZYCZKA_ZACIAGNIETA": pcc.POZYCZKA_ZACIAGNIETA,
+        "POZYCZKA_UDZIELONA": pcc.POZYCZKA_UDZIELONA,
+    }
+
+
+def _pozyczkodawcy_stare() -> dict[str, str]:
+    from eliczydlo.podatki import pcc
+
+    return {
+        "INNY": "inny",
+        "I_GRUPA": "i_grupa",
+        "WSPOLNIK": pcc.POZYCZKODAWCA_WSPOLNIK,
+        "PODATNIK_VAT": "inny",
+    }
 # Odmowa starego programu, że spółka z o.o. nie jest w KPiR: stary program nie prowadzi dla niej tej czynności.
 ODMOWA_TYLKO_KPIR = "czynnosc.tylko_kpir"
 _GROSZE = Decimal("0.01")
@@ -113,6 +129,10 @@ def _obserwacje(pola: tuple[str, ...], podatek: Decimal, termin: date | None) ->
 
 
 def _zapisz_czynnosc(s: Srodowisko, dzien: date, rodzaj: str, wartosc: str, pozyczkodawca: str | None) -> None:
+    from eliczydlo.core.config import wczytaj as wczytaj_config
+    from eliczydlo.core.db import polacz
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as czynnosci
+
     cfg = wczytaj_config(sciezka_config=s.config)
     conn = polacz(s.baza)
     try:
@@ -133,6 +153,9 @@ def _zapisz_czynnosc(s: Srodowisko, dzien: date, rodzaj: str, wartosc: str, pozy
 
 def _zapisane_z_bazy(s: Srodowisko, dzien: date, dane: dict[str, str]) -> czynnosci.Czynnosc | None:
     """Zapisana czynność tego zdarzenia albo None. Więcej niż jedna pasująca to błąd przebiegu."""
+    from eliczydlo.core.db import polacz
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as czynnosci
+
     conn = polacz(s.baza)
     try:
         pasujace = _dopasowane(czynnosci.czynnosci(conn), dzien, dane)
@@ -151,6 +174,8 @@ def _podatek_umowy_sprawdz(dane: dict[str, str]) -> None:
 
 def _podatek_umowy(dane: dict[str, str], dzien: date) -> tuple[Decimal, date | None]:
     """Ta sama funkcja, którą skrzynka wywołuje dla S24 (`uslugi.skrzynka`). Brak opłat liczy jak skrzynka: 0."""
+    from eliczydlo.podatki import pcc
+
     _podatek_umowy_sprawdz(dane)
     kapital = Decimal(dane["wartosc"])
     oplaty = Decimal(dane.get("oplaty", "0"))
@@ -165,6 +190,11 @@ def _podatek_umowy(dane: dict[str, str], dzien: date) -> tuple[Decimal, date | N
 
 
 def _wycofaj(s: Srodowisko, z: Zdarzenie) -> None:
+    from eliczydlo.core import podmiot
+    from eliczydlo.core.config import wczytaj as wczytaj_config
+    from eliczydlo.core.db import polacz
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as czynnosci
+
     dane = _dane(z.dane)
     cfg = wczytaj_config(sciezka_config=s.config)
     conn = polacz(s.baza)
@@ -199,21 +229,23 @@ def _klucz(dzien: date, dane: dict[str, str]) -> tuple[date, str, Decimal, str |
 
 
 def _kontekst(entity_id: str, powod: str = "") -> Kontekst:
+    from eliczydlo.core.kontekst import Kontekst
+
     return Kontekst.nowy(entity_id=entity_id, source="test", reason=powod or "porownanie PCC")
 
 
 def _rodzaj_stary(rodzaj: str) -> str:
-    if rodzaj not in RODZAJE_STARE:
+    if rodzaj not in _RODZAJE_PLANU:
         raise BrakFunkcji(rodzaj)
-    return RODZAJE_STARE[rodzaj]
+    return _rodzaje_stare()[rodzaj]
 
 
 def _pozyczkodawca_stary(pozyczkodawca: str | None) -> str | None:
     if pozyczkodawca is None:
         return None
-    if pozyczkodawca not in POZYCZKODAWCY_STARE:
+    if pozyczkodawca not in _POZYCZKODAWCY_PLANU:
         raise ValueError(f"pcc: stary program nie zna pożyczkodawcy {pozyczkodawca}")
-    return POZYCZKODAWCY_STARE[pozyczkodawca]
+    return _pozyczkodawcy_stare()[pozyczkodawca]
 
 
 def _dane(pary: tuple[tuple[str, str], ...]) -> dict[str, str]:

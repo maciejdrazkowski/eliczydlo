@@ -85,7 +85,7 @@ NAZWY_VAT: Nazwy = (
 
 
 def _zdanie_przepisu(w: WynikPrzepisu) -> str:
-    # Wynik pokazuje wartość z podstawą (FC-10), termin wzorem słowami i odmowę z podstawą
+    # Wynik pokazuje wartość z podstawą, termin wzorem słowami i odmowę z podstawą
     # ostatniej znanej wersji oraz tym, co dalej. Brzmienie tekstu ustawy nie wchodzi w jedno zdanie. Stan prawny dzień-miesiąc-rok jak w reszcie programu.
     czesci = [_zdanie_wartosci(wartosc) for wartosc in w.wartosci]
     if w.termin_opis:

@@ -33,6 +33,7 @@ from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
 from eliczydlo.strona import lokalna as modul_lokalnej
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
+from eliczydlo.strona.dziennik import zamaskuj
 from eliczydlo.strona.lokalna import (
     NAGLOWEK_KLUCZA,
     NAZWA_BLOKADY,
@@ -316,13 +317,49 @@ def test_start_wypisuje_jedna_linie_json_i_zapisuje_strona_json(serwer: _Serwer)
     assert stan == {"pid": os.getpid(), "adres": serwer.adres, "klucz": serwer.klucz}
 
 
-def test_dziennik_nie_zapisuje_biletu(serwer: _Serwer, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG)
+class _ZbierajRekordy(logging.Handler):
+    def __init__(self, rekordy: list[logging.LogRecord]) -> None:
+        super().__init__(logging.DEBUG)
+        self._rekordy = rekordy
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self._rekordy.append(record)
+
+
+_LOGGERY_PROGRAMU = ("", "eliczydlo", "uvicorn", "uvicorn.error", "uvicorn.access")
+
+
+def test_dziennik_nie_zapisuje_biletu(serwer: _Serwer) -> None:
     bilet = serwer.wejscie.removeprefix("/start?bilet=")
-    assert httpx.get(serwer.adres + serwer.wejscie).status_code == 200
-    assert httpx.get(serwer.adres + "/start?bilet=" + bilet).status_code == 403
-    assert httpx.get(serwer.adres + "/zdrowie").status_code == 200
-    assert bilet not in caplog.text
+    rekordy: list[logging.LogRecord] = []
+    zbieracz = _ZbierajRekordy(rekordy)
+    loggery = [logging.getLogger(nazwa) for nazwa in _LOGGERY_PROGRAMU]
+    poziomy = [lg.level for lg in loggery]
+    for lg in loggery:
+        lg.addHandler(zbieracz)
+        lg.setLevel(logging.DEBUG)
+    try:
+        assert httpx.get(serwer.adres + serwer.wejscie).status_code == 200
+        assert httpx.get(serwer.adres + "/start?bilet=" + bilet).status_code == 403
+        assert httpx.get(serwer.adres + "/zdrowie").status_code == 200
+    finally:
+        for lg, poziom in zip(loggery, poziomy, strict=True):
+            lg.removeHandler(zbieracz)
+            lg.setLevel(poziom)
+    # Klient httpx działa w tym samym procesie i loguje własny adres, więc jego rekordy pomijam
+    programu = [r for r in rekordy if not r.name.startswith(("httpx", "httpcore"))]
+    assert not any(r.name == "uvicorn.access" for r in programu)
+    assert not any(bilet in logging.Formatter().format(r) for r in programu)
+
+
+def test_zamaskuj_usuwa_wartosci_biletu_linku_i_csrf() -> None:
+    tekst = 'GET /start?bilet=AbC-_1 HTTP/1.1 200, /logowanie/link/TOK_9x, csrf=Z9f'
+    wynik = zamaskuj(tekst)
+    assert "AbC-_1" not in wynik
+    assert "TOK_9x" not in wynik
+    assert "Z9f" not in wynik
+    assert "bilet=***" in wynik
+    assert "/logowanie/link/***" in wynik
 
 
 def test_start_i_lista_firm_nie_otwieraja_bazy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

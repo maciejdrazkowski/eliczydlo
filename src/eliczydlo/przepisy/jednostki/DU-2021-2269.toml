@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 30"
+
+[[jednostka.wersja]]
+od = 2021-12-09
+eli_tekstu = "DU/2021/2269"
+stan_prawny = 2021-12-09
+sha256 = "bbf795c5620b9e8b0bdfba994d4143124de4bb33e78c40f97deb1052f7b9c809"
+tresc = "Art. 30. Do pojazdów wprowadzonych do ewidencji środków trwałych i wartości niematerialnych i prawnych podatnika przed dniem wejścia w życie art. 23 ust. 1 pkt 4 i 47a oraz ust. 5e ustawy zmienianej w art. 3, w brzmieniu nadanym niniejszą ustawą, i art. 16 ust. 1 pkt 4 i 49a oraz ust. 5e ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą\nustawą, stosuje się przepisy ustaw zmienianych w art. 3 i art. 4, w brzmieniu dotychczasowym."
+
+[[jednostka]]
+jednostka = "art. 41 pkt 4"
+
+[[jednostka.wersja]]
+od = 2021-12-09
+eli_tekstu = "DU/2021/2269"
+stan_prawny = 2021-12-09
+sha256 = "0437c8fb7e688cfa69b81c56289b6a96dd8293183cd96c4af9ef10271afc6d27"
+tresc = "4)   art. 3 pkt 1 lit. a tiret pierwsze w zakresie lit. b oraz tiret drugie i lit. b oraz art. 4 pkt 1 lit. a tiret pierwsze w zakresie\nlit. b oraz tiret drugie i lit. b, które wchodzą w życie z dniem 1 stycznia 2026 r.;"

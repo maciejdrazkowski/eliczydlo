@@ -166,11 +166,11 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (samochód elektryczny lub wodorowy)"
 
-# Stary rejestr: od 2026-01-01 do bez końca.
+# Od 1.01.2026 wg tekstu jednolitego DU/2025/278; lit. a bez zmiany w nowelizacjach do 31.03.2026.
 [[fakt.wersja]]
-od = 2026-03-18
+od = 2026-01-01
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/554"
+odczytano_z = "DU/2025/278"
 wartosc = "225000"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. a" }]
 
@@ -182,7 +182,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (samochód o emisji CO2 poniżej 50 g/km)"
 
-# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT), decyzja 176.
+# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT).
 [[fakt.wersja]]
 od = 2026-01-01
 od_rodzaj = "przepis"
@@ -199,7 +199,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (samochód o emisji CO2 od 50 g/km)"
 
-# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT), decyzja 176.
+# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT).
 [[fakt.wersja]]
 od = 2026-01-01
 od_rodzaj = "przepis"
@@ -214,15 +214,15 @@ nazwa = "Limit kosztów samochodu osobowego według brzmienia sprzed 2026 r., CI
 jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
-gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)"
+gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)"
 
-# Stary rejestr: od 2026-01-01 do bez końca.
+# Od 1.01.2026: DU/2021/2269 art. 41 pkt 4 (wejście w życie nowej lit. b) i art. 30 (dotychczasowe brzmienie dla pojazdów wprowadzonych wcześniej).
 [[fakt.wersja]]
-od = 2026-03-18
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/554"
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2269", jednostka = "art. 41 pkt 4" }
 wartosc = "150000"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. c" }]
+podstawy = [{ eli = "DU/2021/2269", jednostka = "art. 30" }, { eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. b" }]
 
 [[fakt]]
 klucz = "cit.samochod_udzial_wylaczony_51"

@@ -7,7 +7,6 @@ ten w każdej bazie jest równy 1.
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -18,9 +17,8 @@ from starlette.responses import RedirectResponse, Response
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_ostatnia
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, wczytaj_rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, stara_baza_firmy
-from eliczydlo.silnik.baza import oczekujace_migracje, otworz
 from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
-from eliczydlo.silnik.baza.stan_pliku import StanBazy, stan_bazy
+from eliczydlo.silnik.baza.stan_pliku import StanBazy, powod_bazy, stan_bazy
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, stan_firmy
 from eliczydlo.strona.kopia import plik_ostatniej_kopii
@@ -173,12 +171,12 @@ def podlacz_firmy(aplikacja: FastAPI) -> None:
 
 
 def _ekran_awarii(request: Request, id: str) -> Response:
-    # Ekran awarii firmy: porcja 16 (FG-21) zastąpi to ciało, adres zostaje.
+    # Ekran awarii firmy: na razie sam komunikat, adres zostaje.
     return _stan_firmy_strona(request, id)
 
 
 def _ekran_nowych_ksiag(request: Request, id: str) -> Response:
-    # Ekran przełączenia na nowe księgi: porcja 16 (FG-10a, FG-10b) zastąpi to ciało, adres zostaje.
+    # Ekran przełączenia na nowe księgi: na razie sam komunikat, adres zostaje.
     return _stan_firmy_strona(request, id)
 
 
@@ -260,6 +258,8 @@ def _ustawienia(request: Request) -> UstawieniaStrony:
 
 def _wpis_z_sesji(request: Request) -> WpisFirmy:
     firma_id = tozsamosc(request).firma_id
+    if not firma_id:
+        raise _odmowa_nieotwartej()
     for wpis in wczytaj_rejestr(_ustawienia(request).rejestr):
         if wpis.id == firma_id:
             return wpis
@@ -278,9 +278,6 @@ def _przekierowanie_bazy(firma_id: str, baza: Path) -> str | None:
     if stan is StanBazy.AWARIA:
         return awaria
     return f"/firmy/{firma_id}/nowe-ksiegi" if stan is StanBazy.DO_AKTUALIZACJI else None
-
-
-_USZKODZONA_SQLITE = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
 
 
 def _powod_zatrzymania(wpis: WpisFirmy) -> OpisOdmowy | None:
@@ -312,63 +309,26 @@ def _powod_zatrzymania(wpis: WpisFirmy) -> OpisOdmowy | None:
                 komunikat="Firma nie ma pliku ksiąg.",
                 co_dalej="Sprawdź, czy katalog firmy jest na miejscu, albo załóż firmę od nowa.",
             ).opis()
-        return _powod_bazy(sciezka_nowej(stara), wpis.config)
+        return powod_bazy(sciezka_nowej(stara), wpis.config)
     except Odmowa as blad:
         return blad.opis()
 
 
-def _powod_bazy(baza: Path, config: Path) -> OpisOdmowy | None:
-    """Stan pliku nowych księg: `None`, gdy można pracować, inaczej przyczyna i rada."""
-    if not baza.is_file():
-        return Odmowa(
-            kod="firma.brak_pliku",
-            komunikat="Firma nie ma pliku ksiąg.",
-            co_dalej="Sprawdź, czy katalog firmy jest na miejscu, albo załóż firmę od nowa.",
-        ).opis()
-    try:
-        conn = otworz(baza, tylko_odczyt=True)
-    except sqlite3.Error as blad:
-        return _opis_nieotwieralnej(blad, config)
-    try:
-        oczekuje = oczekujace_migracje(conn)
-    except Odmowa as blad:
-        # Nowsza baza albo za stara biblioteka SQLite: program nie może jej dotykać
-        return blad.opis()
-    except sqlite3.Error as blad:
-        return _opis_nieotwieralnej(blad, config)
-    finally:
-        conn.close()
-    if oczekuje:
-        return Odmowa(
-            kod="baza.do_aktualizacji",
-            komunikat="Księgi czekają na aktualizację bazy. Nic nie wykonano.",
-            co_dalej=f"Zrób kopię i zaktualizuj bazę poleceniem `eliczydlo --config {config} rdzen baza-aktualizuj`.",
-        ).opis()
-    return None
-
-
-def _opis_nieotwieralnej(blad: sqlite3.Error, config: Path) -> OpisOdmowy:
-    if blad.sqlite_errorcode & 0xFF in _USZKODZONA_SQLITE:
-        return Odmowa(
-            kod="baza.uszkodzona",
-            komunikat="Baza firmy jest uszkodzona. Nic nie wykonano.",
-            co_dalej=(
-                f"Przywróć bazę z najnowszej kopii z katalogu {katalog_kopii_firmy(config)}. "
-                "Uszkodzony plik zostaw do wglądu."
-            ),
-        ).opis()
+def _odmowa_nieotwartej() -> Odmowa:
+    # Sesja nie wskazuje żadnej firmy: firmy mogą być w rejestrze, ale żadna nie jest otwarta
     return Odmowa(
-        kod="baza.nieotwieralna",
-        komunikat="Nie da się otworzyć bazy firmy. Nic nie wykonano.",
-        co_dalej="Poczekaj, aż inny proces skończy, i odśwież stronę. Jeśli problem wraca, sprawdź prawa do pliku firmy.",
-    ).opis()
+        kod="strona.firma_nieotwarta",
+        komunikat="Żadna firma nie jest otwarta w tej sesji.",
+        co_dalej="Otwórz firmę z listy firm.",
+    )
 
 
 def _odmowa_spoza_rejestru() -> Odmowa:
+    # Numer, którego nie ma w rejestrze firm: firmy takiej programowi nie ma
     return Odmowa(
         kod="strona.firma_spoza_rejestru",
-        komunikat="Firma z sesji nie jest w rejestrze firm.",
-        co_dalej="Wybierz firmę z listy firm.",
+        komunikat="Firma o tym numerze nie jest w rejestrze firm.",
+        co_dalej="Wybierz firmę z listy firm albo dodaj ją do rejestru.",
     )
 
 

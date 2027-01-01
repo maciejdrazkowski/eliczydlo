@@ -1,0 +1,52 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 14 ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-12-04
+eli_tekstu = "DU/2024/1837"
+stan_prawny = 2024-12-04
+sha256 = "20ec611b271e2c3a84956159579514afaf17e25b76f21e0428ba0ede37f72dc0"
+tresc = "1)\n\ndo grupy I – małżonka, zstępnych, wstępnych, pasierba, zięcia, synową,\nrodzeństwo, ojczyma, macochę i teściów;"
+
+[[jednostka]]
+jednostka = "art. 4 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-12-04
+eli_tekstu = "DU/2024/1837"
+stan_prawny = 2024-12-04
+sha256 = "a91c8a432fc754d944e6bb80e173b1e0a643320d5778e31eb6addb265d9bd17a"
+tresc = "4. Zwolnienia określone w ust. 1 oraz art. 4a i art. 4b stosuje się, jeżeli w\nchwili nabycia nabywca posiadał obywatelstwo polskie lub obywatelstwo jednego\nz państw członkowskich Unii Europejskiej lub państw członkowskich\nEuropejskiego Porozumienia o Wolnym Handlu (EFTA) – stron umowy o\nEuropejskim Obszarze Gospodarczym lub miał miejsce zamieszkania na terytorium\nRzeczypospolitej Polskiej lub terytorium takiego państwa."
+
+[[jednostka]]
+jednostka = "art. 4a ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-12-04
+eli_tekstu = "DU/2024/1837"
+stan_prawny = 2024-12-04
+sha256 = "a8cc36e1ed17eae0a4cfe1acda44dd0fe42e5c34728edd48bd6e8d1ee16d114b"
+tresc = "1. Zwalnia się od podatku nabycie własności rzeczy lub praw\nmajątkowych przez małżonka, zstępnych, wstępnych, pasierba, rodzeństwo,\nojczyma i macochę, jeżeli:\n1)\n\nzgłoszą nabycie własności rzeczy lub praw majątkowych właściwemu\nnaczelnikowi urzędu skarbowego w terminie 6 miesięcy od dnia powstania\nobowiązku podatkowego powstałego na podstawie art. 6 ust. 1 pkt 2–5, 7 i 8\noraz ust. 1a–2, a w przypadku nabycia w drodze dziedziczenia – w terminie 6\n\nmiesięcy od dnia uprawomocnienia się orzeczenia sądu stwierdzającego\nnabycie spadku, z zastrzeżeniem ust. 2 i 4, oraz\n2)\n\nw przypadku gdy przedmiotem nabycia tytułem darowizny lub polecenia\ndarczyńcy są środki pieniężne, a ich wartość doliczona do wartości majątku\nnabytego dotychczas od tej samej osoby w roku, w którym nastąpiło ostatnie\nnabycie, i w okresie 5 lat poprzedzających ten rok przekracza kwotę określoną\nw art. 9 ust. 1 pkt 1 – udokumentują ich otrzymanie dowodem przekazania na\nrachunek płatniczy nabywcy, na jego rachunek, inny niż płatniczy, w banku\nlub spółdzielczej kasie oszczędnościowo-kredytowej lub przekazem\npocztowym."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-12-04
+eli_tekstu = "DU/2024/1837"
+stan_prawny = 2024-12-04
+sha256 = "88c6d0266305aa788dedb9e0fc0a8941ac717d5fc1ef4f07dee84c1459a4fdb5"
+tresc = "1)\n\n36 120 zł 1) – jeżeli nabywcą jest osoba zaliczona do I grupy podatkowej;"
+
+[[jednostka]]
+jednostka = "art. 9 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-12-04
+eli_tekstu = "DU/2024/1837"
+stan_prawny = 2024-12-04
+sha256 = "256e91a21ebd0b4894d4c1edcc81ab9466886277d0a696b5660f79d88cab62bf"
+tresc = "2. Jeżeli nabycie własności rzeczy lub praw majątkowych od tego samego\n\nzbywcy następuje więcej niż jeden raz, do czystej wartości rzeczy i praw\nmajątkowych ostatnio nabytych dolicza się czystą wartość rzeczy i praw\nmajątkowych nabytych dotychczas od tego samego zbywcy w roku, w którym\nnastąpiło ostatnie nabycie, i w okresie 5 lat poprzedzających ten rok. Od podatku\nobliczonego od łącznej wartości nabytych rzeczy i praw majątkowych potrąca się\n\npodatek przypadający od opodatkowanych poprzednio nabytych rzeczy i praw\nmajątkowych. Wynikająca z obliczenia nadwyżka podatku nie podlega ani\nzaliczeniu na poczet innych podatków, ani zwrotowi. Nabywcy obowiązani są\nw zeznaniu podatkowym wymienić rzeczy i prawa majątkowe nabyte w podanym\nwyżej okresie."

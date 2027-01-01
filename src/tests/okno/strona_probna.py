@@ -6,12 +6,14 @@ prawdziwą stronę: podpolecenie, potem opcje. Proces wypisuje linię
 JSON z adresem, obsługuje stronę w oknie, zapisuje wyniki do PLIK i kończy się.
 Koniec procesu zamyka okno. Zamknięte wejście też kończy proces. Tylko biblioteka
 standardowa.
+
+Stan zapisuje po każdym kroku (`/postep`), więc gdy próba przekroczy czas, PLIK pokazuje,
+na którym kroku stanęła.
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import email.policy
 import json
 import sys
@@ -28,16 +30,6 @@ CSP = (
     "default-src 'self'; base-uri 'none'; form-action 'self'; "
     "frame-ancestors 'none'; object-src 'none'"
 )
-
-# Bajty z plików wypisanych w teście. Dane są fikcyjne.
-PLIKI: dict[str, bytes] = {
-    "pdf": b"%PDF-1.4\n% fikcyjny plik probny\n%%EOF\n",
-    "xml": b'<?xml version="1.0" encoding="UTF-8"?>\n<probka>fikcyjna</probka>\n',
-    "txt": b"tekst probny bez danych\n",
-    "png": base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-    ),
-}
 
 HTML = """<!doctype html>
 <html lang="pl">
@@ -63,7 +55,10 @@ HTML = """<!doctype html>
 class _Serwer(ThreadingHTTPServer):
     wyniki_plik: Path
     wyniki: dict[str, Any]
-    pobrano: dict[str, int]
+
+    def zapisz(self) -> None:
+        self.wyniki["csp"] = CSP
+        self.wyniki_plik.write_text(json.dumps(self.wyniki, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 class _Obsluga(BaseHTTPRequestHandler):
@@ -100,19 +95,6 @@ class _Obsluga(BaseHTTPRequestHandler):
             self._odpowiedz(200, "application/javascript; charset=utf-8", HTMX.read_bytes())
         elif self.path == "/statyczne/probna.js":
             self._odpowiedz(200, "application/javascript; charset=utf-8", JS.read_bytes())
-        elif self.path.startswith("/pobranie/"):
-            nazwa = self.path.removeprefix("/pobranie/")
-            ext = nazwa.rsplit(".", 1)[-1]
-            if ext not in PLIKI:
-                self._odpowiedz(404, "text/plain; charset=utf-8", b"brak")
-                return
-            self.server.pobrano[ext] = self.server.pobrano.get(ext, 0) + len(PLIKI[ext])
-            self._odpowiedz(
-                200,
-                "application/octet-stream",
-                PLIKI[ext],
-                (("Content-Disposition", f'attachment; filename="{nazwa}"'),),
-            )
         else:
             self._odpowiedz(404, "text/plain; charset=utf-8", b"brak")
 
@@ -127,13 +109,14 @@ class _Obsluga(BaseHTTPRequestHandler):
                 self.headers.get("Content-Type", ""), cialo
             )
             self._odpowiedz(200, "text/plain; charset=utf-8", b"ok")
+        elif self.path == "/postep":
+            # Stan po każdym kroku, żeby przekroczenie czasu pokazało, na którym kroku próba stanęła.
+            self.server.wyniki.update(json.loads(cialo.decode("utf-8")))
+            self.server.zapisz()
+            self._odpowiedz(204, "text/plain; charset=utf-8", b"")
         elif self.path == "/koniec":
             self.server.wyniki.update(json.loads(cialo.decode("utf-8")))
-            self.server.wyniki["pobrano"] = dict(self.server.pobrano)
-            self.server.wyniki["csp"] = CSP
-            self.server.wyniki_plik.write_text(
-                json.dumps(self.server.wyniki, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+            self.server.zapisz()
             self._odpowiedz(204, "text/plain; charset=utf-8", b"")
             threading.Thread(target=self.server.shutdown, daemon=True).start()
         else:
@@ -168,7 +151,6 @@ def main(argv: list[str]) -> int:
     serwer = _Serwer(("127.0.0.1", 0), _Obsluga)
     serwer.wyniki_plik = args.wyniki
     serwer.wyniki = {"wersja_probki": 1}
-    serwer.pobrano = {}
     port = serwer.server_address[1]
     print(json.dumps({"wersja": 1, "adres": f"http://127.0.0.1:{port}", "wejscie": "/"}), flush=True)
     threading.Thread(target=_czekaj_na_zamkniecie, args=(serwer,), daemon=True).start()

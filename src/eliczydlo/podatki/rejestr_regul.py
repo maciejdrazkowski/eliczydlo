@@ -4459,7 +4459,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zrodlo="art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód elektryczny lub wodorowy; ten sam limit dla pkt 49a (ust. 5e).",
         zakres=ZAKRES_CIT,
-        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. a"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a ust. 5e")),
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. a"), Podstawa("DU/1992/86", "art. 16 ust. 5e")),
     ),
     Regula(
         klucz=CIT_SAMOCHOD_LIMIT_KAT_B,

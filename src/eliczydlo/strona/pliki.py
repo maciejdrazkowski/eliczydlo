@@ -20,8 +20,9 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+from starlette.datastructures import UploadFile
 
 from eliczydlo.operacje.srodowisko import Srodowisko, sesja
 from eliczydlo.silnik.baza.plik import plik_po_kluczu

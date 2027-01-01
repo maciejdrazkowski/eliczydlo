@@ -32,6 +32,16 @@ class OpisOdmowy:
     przepisy: tuple[Podstawa, ...]
 
 
+# Ten sam identyfikator z innymi danymi: wspólna odmowa zapisów operacji i powtórek przełączenia
+INNE_DANE = OpisOdmowy(
+    kod="operacje.inne_dane",
+    komunikat="Ten identyfikator był użyty z innymi danymi.",
+    co_dalej="Wykonaj polecenie z nowym identyfikatorem.",
+    pole=None,
+    przepisy=(),
+)
+
+
 # Bez `frozen`: menedżer kontekstu (`contextlib`) przypisuje `__traceback__`, a zamrożona dataklasa z slotami tego
 # nie przyjmuje (jej `__setattr__` woła `super()` ze starej klasy). Tożsamość zamiast równości, jak u wyjątku.
 @dataclass(eq=False, slots=True)
@@ -46,7 +56,9 @@ class Odmowa(Exception):
 
     def __post_init__(self) -> None:
         # Bez tego `str(odmowa)` pokazałby krotkę pól zamiast komunikatu.
-        super().__init__(self.komunikat)
+        # `super()` bez argumentów nie działa przed Pythonem 3.14: dataclass z `slots=True` tworzy nową klasę,
+        # a `super()` wskazuje starą. Bazę wołamy wprost.
+        Exception.__init__(self, self.komunikat)
 
     def z_polem(self, pole: str) -> Odmowa:
         # Reguła nie importuje dataclasses, więc zmianę pola formularza robi silnik.

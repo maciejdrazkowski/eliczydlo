@@ -68,6 +68,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksef.numer import suma_kontrolna_ksef
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.amortyzacja import WynikOdpisu
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -880,6 +881,10 @@ _NADWYZKA_OTWARCIA_CLI = Decimal("0.00") if _DZIS_CLI.month == 1 else Decimal("2
 _NIP_SPOLKI_CLI = "1122003075"
 _NIP_DOSTAWCY_CLI = "1111111111"
 _NIP_ODBIORCY_CLI = "2222222222"
+#: Numer KSeF faktury zakupu w postaci z XSD (35 znaków) i z sumą kontrolną CRC-8 z `ksef.numer`.
+#: Data to `_ZAKUP_CLI`, więc numer zgadza się z fakturą w każdym roku, a nie tylko w roku, na który go wyliczono.
+_CZESC_NR_KSEF_ZAKUP_CLI = f"{_NIP_DOSTAWCY_CLI}-{_ZAKUP_CLI:%Y%m%d}-A1B2C3D4E5F6"
+_NR_KSEF_ZAKUP_CLI = f"{_CZESC_NR_KSEF_ZAKUP_CLI}-{suma_kontrolna_ksef(_CZESC_NR_KSEF_ZAKUP_CLI)}"
 _IBAN_CLI = "PL27114020040000300201355387"
 
 #: Cztery nazwy, których katalog eksportu spółki nie ma prawa dostać.
@@ -1277,11 +1282,12 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef, status_walidacji_xsd
-        ) VALUES ('KSEF-ODB-CLI-1', 'FZ 1/CLI', ?, 'Dostawca Serwerów sp. j.', ?,
+        ) VALUES (?, 'FZ 1/CLI', ?, 'Dostawca Serwerów sp. j.', ?,
                   ?, ?, ?, ?, '12000.00', '2760.00', '14760.00', 'PLN',
                   ?, 'hash-odbior-cli', 'ok')
         """,
         (
+            _NR_KSEF_ZAKUP_CLI,
             _NIP_DOSTAWCY_CLI,
             _NIP_SPOLKI_CLI,
             _ZAKUP_CLI.isoformat(),

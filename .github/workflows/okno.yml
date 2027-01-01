@@ -95,6 +95,11 @@ jobs:
         if: ${{ runner.os == 'Windows' }}
         run: python -m pytest -q -p no:cacheprovider -rs tests/okno
 
+      # Hasła na Windows szyfruje system, więc atrapa z Linuksa nie pokaże, czy prawdziwe odszyfrowanie działa
+      - name: Odszyfrowanie hasła przez Windows (DPAPI)
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        run: python -m pytest -q -p no:cacheprovider -rs tests/sekrety/test_sekrety.py
+
       - name: Próba okna i testy okna (Linux, Xvfb)
         if: ${{ runner.os == 'Linux' }}
         run: xvfb-run -a ../.venv-okno/bin/python -m pytest -q -p no:cacheprovider -rs tests/okno

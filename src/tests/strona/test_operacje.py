@@ -33,7 +33,7 @@ from eliczydlo.operacje.deklaracja import (
     WynikLista,
     WynikPlik,
 )
-from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.operacje.wykonanie import Wykonanie, Zlecenie
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -480,6 +480,16 @@ def test_wynik_plikowy_ponad_limit_operacji_to_odmowa(fasada: Fasada) -> None:
     odpowiedz = _klient_z_operacja(PLIK_ODCZYTU).post("/op/bank/pobierz_plik", data=_post_dane())
     assert odpowiedz.status_code == 400
     assert "Wynik ma 2048 bajtów, a limit tej operacji to 1024." in odpowiedz.text
+
+
+def test_firma_i_skroty_programu_nie_dzialaja_na_serwerze() -> None:
+    # Zakładanie firmy i skróty dotyczą komputera z programem, więc serwer ich nie prowadzi
+    zalozenie = REJESTR.operacja("rdzen.firma_zaloz")
+    with pytest.raises(Odmowa) as blad:
+        operacje._sprawdz_trybu(Tryb.SERWER, zalozenie)
+    assert blad.value.kod == "strona.operacja_programu"
+    operacje._sprawdz_trybu(Tryb.LOKALNY, zalozenie)
+    operacje._sprawdz_trybu(Tryb.SERWER, REJESTR.operacja("rdzen.baza_aktualizuj"))
 
 
 def test_kopia_zapis_i_wysylka_daja_odmowe_bramki() -> None:

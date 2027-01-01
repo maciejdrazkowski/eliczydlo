@@ -51,7 +51,7 @@
   {% if rama.alarm %}<p class="pas pas-blad">{{ rama.alarm }}</p>{% endif %}
 </header>
 <div class="obszar">
-  <nav id="menu" class="menu" aria-label="Ekrany">
+  <nav id="menu" class="menu" aria-label="Ekrany"{% if not rama.menu %} hidden{% endif %}>
     {% for grupa in rama.menu %}
     <p class="menu-grupa">{{ grupa.nazwa }}</p>
     <ul>

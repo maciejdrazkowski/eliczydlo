@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 1998-12-14
+eli_tekstu = "DU/1998/1005"
+stan_prawny = 1998-12-14
+sha256 = "ad1362a54f743226f7a6101f066fa46d817e34cab0033c909d5046c8e6d234c3"
+tresc = "§ 1. Wynagrodzenie przysługujące płatnikowi skła dek z tytułu w ykonywania zadań związanych z ustalaniem prawa i wysoko ści świadczeń z ubezpieczenia społeczneg o w razie choroby i macierzyństwa oraz ich wypłatą wynosi 0,1% kwoty prawidłowo wypłaconych świadczeń ."

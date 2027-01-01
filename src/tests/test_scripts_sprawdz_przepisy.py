@@ -267,6 +267,7 @@ def _porownaj_tj(katalog: Path, tekst_nowy: str) -> tuple[list[str], _czujka.Rap
         lambda eli: tekst_nowy,
         raport,
         sprawdz_przepisy.wczytaj_brzmienia(katalog),
+        DZIEN_BIEGU,
     )
     return wiersze, raport
 
@@ -791,6 +792,8 @@ PROBKI_FRAZ = (
     ("odsetek ustawowych za opóźnienie w transakcjach handlowych", "eli-search-title-odsetki-handlowe.json"),
     ("przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw", "eli-search-title-wynagrodzenie-gus.json"),
     ("kwoty ograniczenia rocznej podstawy wymiaru składek", "eli-search-title-kwoty-ograniczenia.json"),
+    # Odpowiedź bez pozycji, pobrana z API 2027-01-01: fraza jest w FRAZY_TYTULOW i bez próbki bieg dostaje ostrzeżenie.
+    ("końca okresu obowiązywania stawek podatku", "eli-search-title-koniec-okresu-stawek.json"),
     ("stawek podatku od towarów i usług", "eli-search-title-stawki-vat.json"),
     ("zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych", "eli-search-title-zwolnienia-jpk.json"),
     ("w sprawie przeciętnego wynagrodzenia w", "eli-search-title-przecietne-kwartalne-pfron.json"),
@@ -976,6 +979,23 @@ def pamiec_z_zasiewu(pamiec_odnosnikow: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(sprawdz_przepisy, "sprawdz_certyfikat_mf", lambda *_a, **_k: None)
 
 
+@pytest.fixture
+def rejestr_22p(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Klucz `pit_koszty_bez_rachunku` z jednostką art. 22p ust. 1 PIT, którego nie ma w `przepisy/dane`.
+
+    Testy nowego tekstu jednolitego i nowelizacji potrzebują klucza z tym miejscem w akcie, żeby zgłoszenie
+    go wymieniło. Atrapa dotyczy tylko DU/1991/350; pozostałe akty czytają prawdziwe dane.
+    """
+    oryginalne = sprawdz_przepisy._podstawy_aktu
+
+    def podstawy(eli: str, katalog: Path):
+        if eli == ELI_PIT:
+            return {"pit_koszty_bez_rachunku": [ART_22P]}, {}
+        return oryginalne(eli, katalog)
+
+    monkeypatch.setattr(sprawdz_przepisy, "_podstawy_aktu", podstawy)
+
+
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
 def test_zmiany_eli_czytane_po_stronach_az_do_totalcount() -> None:
     """Próbka to pełna pierwsza strona (200 pozycji) i resztka (5): obie muszą zostać pobrane."""
@@ -988,7 +1008,7 @@ def test_zmiany_eli_czytane_po_stronach_az_do_totalcount() -> None:
     # Dwie nowelizacje leżą na drugiej stronie: bez czytania do końca ich nie ma.
     assert any("(DU/2026/1605)" in z.tresc for z in raport.zmiany)
     assert any("(DU/2026/1609)" in z.tresc for z in raport.zmiany)
-    assert raport.sprawdzone[-1] == f"zmiany ELI od {OD}: 205 zmian, 7 dotyka aktów bazowych"
+    assert raport.sprawdzone[-1] == f"zmiany ELI od {OD}: 205 zmian, 7 dotyka aktów z listy"
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1351,7 +1371,7 @@ def test_main_zwraca_jeden_gdy_zrodla_niedostepne(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
 def test_pelny_bieg_odpytuje_kazde_zrodlo_i_zapisuje_wynik_kazdej_kontroli() -> None:
     """Pełny bieg czyta każde źródło (ELI, frazy tytułów, trzy kanały ZUS, GUS, KSeF) i zostawia wpis
-    o rejestrze reguł i certyfikacie. Liczba zgłoszeń tego nie pokaże: zera z kontroli też dają zero."""
+    o certyfikacie. Liczba zgłoszeń tego nie pokaże: zera z kontroli też dają zero."""
     zrodla = zrodla_zlote()
     raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
     wymagane = {
@@ -1362,8 +1382,6 @@ def test_pelny_bieg_odpytuje_kazde_zrodlo_i_zapisuje_wynik_kazdej_kontroli() -> 
         *(sprawdz_przepisy.adres_szukania(fraza.fraza) for fraza in sprawdz_przepisy.FRAZY_TYTULOW),
     }
     assert wymagane <= set(zrodla.odebrane)
-    # Na 15.06.2026 w rejestrze nie ma braków, więc kontrola zapisuje zero zgłoszeń.
-    assert "rejestr reguł na 2026-06-15: braki zgłoszone 0" in raport.sprawdzone
     assert any(wpis.startswith("certyfikat MF mf-prod.pem:") for wpis in raport.sprawdzone)
 
 
@@ -1421,6 +1439,32 @@ def test_pozycja_spoza_znane_daje_zgloszenie_w_kazdej_frazie(fraza: str, plik: s
     sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy(fraza))
     assert len(raport.zmiany) == 1 and raport.zmiany[0].tytul.endswith("(DU/2099/1)")
     assert raport.ostrzezenia == []
+
+
+@pytest.mark.usefixtures("pamiec_z_zasiewu")
+def test_pusta_odpowiedz_wyszukiwarki_nie_jest_ostrzezeniem() -> None:
+    """Licznik 0 i pusta lista to poprawna odpowiedź: fraza nie ma nowych aktów, więc bez ostrzeżenia."""
+    fraza = "końca okresu obowiązywania stawek podatku"
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), _zloty("eli-search-title-koniec-okresu-stawek.json"))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=[sprawdz_przepisy.FrazaTytulow(fraza, "test", frozenset())])
+    assert raport.ostrzezenia == []
+    assert raport.zmiany == []
+    assert any("nie zwróciła pozycji" in wpis for wpis in raport.sprawdzone)
+
+
+@pytest.mark.usefixtures("pamiec_z_zasiewu")
+def test_licznik_niezgodny_z_lista_daje_ostrzezenie() -> None:
+    """Licznik 3 przy dwóch pozycjach (albo bez pola count) to odpowiedź z błędem: ostrzeżenie i brak zgłoszeń."""
+    fraza = "kwoty ograniczenia rocznej podstawy wymiaru składek"
+    pozycja = {"ELI": "DU/2099/1", "displayAddress": "Dz.U. 2099 poz. 1"}
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), json.dumps({"count": 3, "items": [pozycja, pozycja]}).encode())
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=[sprawdz_przepisy.FrazaTytulow(fraza, "test", frozenset())])
+    assert len(raport.ostrzezenia) == 1 and "nie zgadza się z listą" in raport.ostrzezenia[0]
+    assert raport.zmiany == []
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1688,16 +1732,21 @@ def test_akt_bez_wpisu_w_pamieci_to_ostrzezenie() -> None:
     assert any(f"brak zapamiętanych odnośników {ELI_PIT}" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
 
 
+def _pliki_katalogu(katalog: Path) -> dict[str, bytes]:
+    """Zawartość wszystkich plików pod katalogiem, po ścieżce względnej; katalogi pomijane."""
+    return {p.relative_to(katalog).as_posix(): p.read_bytes() for p in sorted(katalog.rglob("*")) if p.is_file()}
+
+
 def test_czujka_danych_niczego_nie_zapisuje(katalog: Path) -> None:
     _zapisz_dane(
         katalog,
         "pit.toml",
         _dane_faktu("pit.testowa_stawka", "art. 30c ust. 1", _wersja_z_koncem("2026-12-31", "nastepna_wartosc")),
     )
-    przed = {p.name: p.read_bytes() for p in sorted(katalog.iterdir())}
+    przed = _pliki_katalogu(katalog)
     zgloszenia = sprawdz_przepisy.zgloszenia_danych(date(2026, 12, 1), katalog)
     assert len(zgloszenia) == 1
-    assert {p.name: p.read_bytes() for p in sorted(katalog.iterdir())} == przed
+    assert _pliki_katalogu(katalog) == przed
 
 
 def test_akty_toml_z_repo_czyta_sie_i_ma_skrot_kazdego_aktu() -> None:
@@ -1790,3 +1839,26 @@ def test_porownanie_brzmienia_nie_widzi_roznicy_miedzy_myslnikami() -> None:
     """Ten sam przepis w dwóch wydaniach różni się tylko znakiem myślnika w zakresie, więc to nie zmiana."""
     assert sprawdz_przepisy._do_porownania("nr 1—3 do") == sprawdz_przepisy._do_porownania("nr 1–3 do")
     assert sprawdz_przepisy._do_porownania("nr 1—3 do") != sprawdz_przepisy._do_porownania("nr 1–4 do")
+
+
+def test_porownanie_brzmienia_nie_widzi_lamania_wiersza_w_zdaniu() -> None:
+    """Łamanie wiersza z PDF w środku zdania nie jest zmianą przepisu, bo zapis trzyma tekst w jednej linii."""
+    assert sprawdz_przepisy._do_porownania("nieprowadzących\ndziałalności") == sprawdz_przepisy._do_porownania(
+        "nieprowadzących działalności"
+    )
+
+
+def test_porownanie_brzmienia_pomija_naglowek_paragrafu() -> None:
+    """Zapis niektórych wersji trzyma nagłówek `§ N.`, wycięcie zawsze go ma; to nie jest zmiana treści."""
+    assert sprawdz_przepisy._do_porownania("§ 1. Jeżeli coś.") == sprawdz_przepisy._do_porownania("Jeżeli coś.")
+
+
+def test_czujka_nie_przyjmuje_zmienionego_brzmienia(katalog: Path) -> None:
+    """Zmiana brzmienia idzie do wiersza do sprawdzenia, a zapisany plik brzmienia zostaje bez zmian."""
+    _zapisz_brzmienie(katalog, "DU-1991-350", "pkt 1", "Podatek wynosi 19 procent dochodu.", ELI_TJ_PIT)
+    plik = katalog / "przepisy" / "jednostki" / "DU-1991-350.toml"
+    przed = plik.read_bytes()
+    wiersze, _raport = _porownaj_tj(katalog, "Podatek wynosi 20 procent dochodu.1)")
+    assert len(wiersze) == 1
+    assert "ZMIANA BRZMIENIA" in wiersze[0]
+    assert plik.read_bytes() == przed

@@ -220,6 +220,14 @@ def _bez_terminala(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "_terminal", lambda: False)
 
 
+@pytest.fixture(autouse=True)
+def _firma_w_katalogu_testu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Argumenty podają `firma.toml` względem katalogu pracy. Program odmawia, gdy pliku nie ma, więc firma ma config
+    # i migrowaną bazę. Odmowę przy braku pliku pilnuje osobny test.
+    (tmp_path / "firma.toml").write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+
 def test_bez_skrotu_podglad_daje_kod_1_i_nic_nie_zapisuje(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -463,7 +471,8 @@ def test_wynik_plik_zapisuje_bajty_do_wskazanego_pliku(
 ) -> None:
     cel = tmp_path / "wyciag.csv"
     plik = Plik(nazwa="maj.csv", typ_mime="text/csv", tresc=b"data;kwota\n")
-    _podmien_wykonaj(monkeypatch, lambda z: _wykonanie(StanWykonania.WYKONANE, wynik=plik))
+    # Odczyt idzie przez `odczytaj`, a nie przez `wykonaj`
+    monkeypatch.setattr(cli, "odczytaj", lambda sr, config, wykonawca, op, dane: plik)
 
     kod = cli.main(
         ["bank", "wyciag", "--config", "firma.toml", "--nazwa", "maj", "--zapisz-do", str(cel)], _sr(tmp_path)
@@ -734,7 +743,7 @@ def test_zapisz_do_nie_psuje_poprzedniej_kopii_gdy_zapis_sie_nie_uda(
     cel = tmp_path / "kopia.csv"
     cel.write_bytes(b"stara kopia")
     plik = Plik(nazwa="maj.csv", typ_mime="text/csv", tresc=b"nowa kopia")
-    _podmien_wykonaj(monkeypatch, lambda z: _wykonanie(StanWykonania.WYKONANE, wynik=plik))
+    monkeypatch.setattr(cli, "odczytaj", lambda sr, config, wykonawca, op, dane: plik)
 
     def zamiana_przerwana(zrodlo: object, cel_: object) -> None:
         raise OSError("przerwano przed podmianą")

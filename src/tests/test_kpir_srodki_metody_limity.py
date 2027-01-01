@@ -1077,11 +1077,14 @@ def test_grunt_nie_przyjmuje_sie_z_odpisami_nawet_ze_stawka(conn: sqlite3.Connec
     ) > 0
 
 
-def test_karta_liniowej_pokazuje_plan_ze_zmiana_stawki_na_rok(conn: sqlite3.Connection):
+def test_karta_liniowej_pokazuje_plan_ze_zmiana_stawki_na_rok(conn: sqlite3.Connection, monkeypatch):
     # Ręcznie: 120 000 zł × 20 % / 12 = 2 000 zł miesięcznie; przyjęcie 15.07.2026, pierwszy odpis w sierpniu.
     # 2026 (sierpień–grudzień): 5 × 2 000 = 10 000 zł. Zmiana na rok 2027 to 10 %: 120 000 × 10 % = 12 000 zł
     # za rok, czyli 12 rat po 1 000 zł. Od 2028 wraca stawka bazowa 20 % (zmiana obowiązuje tylko w swoim roku):
     # 120 000 − 10 000 − 12 000 = 98 000 zł, czyli 49 rat po 2 000 zł. Razem 5 + 12 + 49 = 66 rat, ostatnia w styczniu 2032.
+    # Karta pokazuje ratę bieżącego miesiąca z zegara programu. Dzień ustalony w 2026 r. (rata 2000 zł), bo
+    # w 2027 r. bieżąca rata to 1000 zł ze zmiany stawki i asercja nie byłaby o stawce 20 %.
+    monkeypatch.setattr(srodki_trwale, "_dzis", lambda: date(2026, 9, 1))
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn, "Maszyna", "491", date(2026, 7, 15), Decimal("120000"), Decimal("0.20")
     )

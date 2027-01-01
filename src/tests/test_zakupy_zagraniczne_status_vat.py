@@ -11,7 +11,7 @@ Liczby policzone ręcznie: reklama z Irlandii 1000,00 zł netto, VAT 23 % = 230,
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -43,6 +43,8 @@ class _DzisZamrozone(date):
 @pytest.fixture(autouse=True)
 def _dzis_zamrozone(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(zakupy_zagraniczne, "date", _DzisZamrozone)
+    # Bieżący miesiąc program bierze z `zegar.teraz`, więc oba źródła dnia muszą stać w tym samym miejscu.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 20, 10, 0, tzinfo=UTC))
 
 
 def _krotki(conn) -> None:

@@ -22,6 +22,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY
 from eliczydlo.strona import start
+from eliczydlo.strona.aplikacja import NaglowkiIBledy
 from eliczydlo.strona.firmy import firmy
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.start import podlacz_start
@@ -61,6 +62,9 @@ def _ustawienia(tmp_path: Path) -> UstawieniaStrony:
 
 def _klient(ust: UstawieniaStrony, zakonczenia: list[int]) -> TestClient:
     aplikacja = FastAPI()
+    # Jak w programie: wyjątek trasy zamienia na stronę „Błąd programu” przez NaglowkiIBledy, a odmowa czyta ustawienia z app.state
+    aplikacja.state.ustawienia = ust
+    aplikacja.add_middleware(NaglowkiIBledy)
     podlacz_start(aplikacja, ust, zakonczenia.append)
     return TestClient(aplikacja)
 
@@ -293,7 +297,6 @@ def test_dopuszczalna_forma_zaklada_firme_i_otwiera_pulpit(
 NIEDOPUSZCZALNE_FORMY = [
     ("JDG", "CIT", "CZYNNY"),
     ("JDG", "CIT_ESTONSKI", "ZWOLNIONY"),
-    ("SPOLKA_CYWILNA", "U_WSPOLNIKOW", "CZYNNY"),
     ("SPOLKA_ZOO", "SKALA", "ZWOLNIONY"),
     ("JDG", "KARTA", "CZYNNY"),
 ]
@@ -320,6 +323,23 @@ def test_niedopuszczalna_forma_odmawia_i_nic_nie_powstaje(
     assert otwarte == []
 
 
+def test_spolka_cywilna_bez_ksiegi_odmawia_przy_polu_ksiega(
+    tmp_path: Path, ust: UstawieniaStrony, klient: TestClient, gotowe: None, otwarte: list[str]
+) -> None:
+    # Spółka cywilna musi mieć księgę: bez niej odmowa nazywa pole Księga, a nic nie powstaje
+    katalog = tmp_path / "firma"
+    odpowiedz = klient.post(
+        "/pierwsze-uruchomienie",
+        data=_dane(katalog, forma="SPOLKA_CYWILNA", opodatkowanie="U_WSPOLNIKOW", vat="CZYNNY"),
+    )
+    assert odpowiedz.status_code == 422
+    assert "Nie wybrano księgi spółki cywilnej" in odpowiedz.text
+    assert "rdzen.ksiega_brak" in odpowiedz.text
+    assert not katalog.exists()
+    assert _wpisy(ust) == []
+    assert otwarte == []
+
+
 def test_karta_podatkowa_odmawia_z_komunikatem_uslugi(
     tmp_path: Path, klient: TestClient, gotowe: None
 ) -> None:
@@ -328,6 +348,26 @@ def test_karta_podatkowa_odmawia_z_komunikatem_uslugi(
     assert odpowiedz.status_code == 422
     assert "Program nie prowadzi karty podatkowej." in odpowiedz.text
     assert not katalog.exists()
+
+
+def test_zalozenie_z_htmx_przekierowuje_przez_hx_redirect(
+    tmp_path: Path,
+    ust: UstawieniaStrony,
+    klient: TestClient,
+    gotowe: None,
+    otwarte: list[str],
+) -> None:
+    # htmx zostawia w adresie nagłówek ekranu, więc po założeniu przejście na pulpit idzie nagłówkiem HX-Redirect
+    katalog = tmp_path / "firma"
+    odpowiedz = klient.post(
+        "/pierwsze-uruchomienie",
+        data=_dane(katalog),
+        headers={"HX-Request": "true"},
+        follow_redirects=False,
+    )
+    assert odpowiedz.status_code == 204
+    assert odpowiedz.headers["HX-Redirect"] == "/"
+    assert _wpisy(ust) == [NIP]
 
 
 def test_brak_modulow_wymienia_braki_i_nie_zaklada_firmy(

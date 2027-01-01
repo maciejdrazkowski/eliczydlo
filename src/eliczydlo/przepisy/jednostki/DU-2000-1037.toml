@@ -1,4 +1,5 @@
-# Brzmienia jednostek podstaw przepisów. Suma sha256 jest z treści w UTF-8.
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
 jednostka = "art. 257 § 1"

@@ -164,7 +164,11 @@ def test_pusty_rejestr_daje_pusty_spis(tmp_path: Path, capsys: pytest.CaptureFix
     ("zepsuty", "naruszenie"),
     [
         pytest.param(lambda w: w[:-1], "liczba wierszy 11", id="brak-wiersza"),
-        pytest.param(lambda w: [*w, w[0]], "powtórzony klucz: bank.rachunki", id="powtorka"),
+        pytest.param(
+            lambda w: [*w, next(wiersz for wiersz in w if wiersz.startswith("bank.rachunki\t"))],
+            "powtórzony klucz: bank.rachunki",
+            id="powtorka",
+        ),
         pytest.param(lambda w: [*w[:-1], "obce.klucz\tNazwa\todczyt\tfirma"], "klucz spoza rejestru", id="obcy-klucz"),
         pytest.param(lambda w: [*w[:-1], w[-1] + "\tjeszcze"], "czterech pól", id="pole-za-duzo"),
         pytest.param(lambda w: list(reversed(w)), "kolejność inna niż po kluczu", id="kolejnosc"),

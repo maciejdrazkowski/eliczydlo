@@ -189,4 +189,9 @@ sprawa = "rdzen.forma_prawna_ksiega:a3165042ab05aec3"
 klucz = "firma.forma_prawna"
 wybor = "KPIR"
 komentarz = "księga z pierwszego okresu firmy"
+[[wybor]]
+sprawa = "rdzen.forma_prawna_ksiega:d32ffdd62f782a0d"
+klucz = "firma.forma_prawna"
+wybor = "KPIR"
+komentarz = "KPiR zgodnie z opisem firmy: JDG, KPIR, LINIOWY, ZWOLNIONY; zakupy z VAT w koszcie"
 

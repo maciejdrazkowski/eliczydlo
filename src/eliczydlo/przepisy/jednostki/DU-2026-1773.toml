@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-12-23
+eli_tekstu = "DU/2026/1773"
+stan_prawny = 2026-12-23
+sha256 = "3db75a61cc085e581cb83dcbed263ee61521ce420f2341eb96f470ca3615bac6"
+tresc = "1)    w § 3 dotychczasową treść oznacza się jako ust. 1 i dodaje się ust. 2 w brzmieniu:\n„2. Grupy działalności, kategorie ryzyka i stopy procentowe składki na ubezpieczenie wypadkowe dla grup działalności dla płatników składek zgłaszanych w Zakładzie Ubezpieczeń Społecznych w okresie od dnia 31 grudnia 2026 r.\ndo dnia 31 marca 2027 r. określa załącznik nr 2b do rozporządzenia.”;"
+
+[[jednostka]]
+jednostka = "§ 2"
+
+[[jednostka.wersja]]
+od = 2026-12-23
+eli_tekstu = "DU/2026/1773"
+stan_prawny = 2026-12-23
+sha256 = "02c5d86cd397397207786a9a008b8d735a225582d06dd4522435b864694acbf1"
+tresc = "§ 2. Rozporządzenie wchodzi w życie z dniem 31 grudnia 2026 r.\n\n\nMinister Rodziny, Pracy i Polityki Społecznej: A. Dziemianowicz-Bąk\n\n\n\n\n1)   Minister Rodziny, Pracy i Polityki Społecznej kieruje działem administracji rządowej – zabezpieczenie społeczne, na podstawie § 1\nust. 2 pkt 3 rozporządzenia Prezesa Rady Ministrów z dnia 18 grudnia 2023 r. w sprawie szczegółowego zakresu działania Ministra\nRodziny, Pracy i Polityki Społecznej (Dz. U. poz. 2715).\nDziennik Ustaw                                    –2–                                                         Poz. 1773"

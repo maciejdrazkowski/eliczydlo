@@ -10,7 +10,8 @@ from enum import Enum, auto
 from pathlib import Path
 
 from eliczydlo.silnik.baza import oczekujace_migracje, otworz
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 # Kody SQLite z `sqlite3.Error.sqlite_errorcode & 0xFF`: zajęta, uszkodzona.
 _SQLITE_ZAJETA = frozenset({5, 6})
@@ -44,3 +45,53 @@ def stan_bazy(plik: Path) -> StanBazy:
     finally:
         conn.close()
     return StanBazy.DO_AKTUALIZACJI if oczekuje else StanBazy.AKTUALNA
+
+
+def powod_bazy(baza: Path, config: Path) -> OpisOdmowy | None:
+    """Stan pliku nowych ksiąg dla strony: `None`, gdy można pracować, inaczej przyczyna i rada.
+
+    Błędy SQLite kończą się tutaj, bo strona nie zna ich kodów. Nie wychodzą jako wyjątek.
+    """
+    if not baza.is_file():
+        return Odmowa(
+            kod="firma.brak_pliku",
+            komunikat="Firma nie ma pliku ksiąg.",
+            co_dalej="Sprawdź, czy katalog firmy jest na miejscu, albo załóż firmę od nowa.",
+        ).opis()
+    try:
+        conn = otworz(baza, tylko_odczyt=True)
+    except sqlite3.Error as blad:
+        return _opis_nieotwieralnej(blad, config)
+    try:
+        oczekuje = oczekujace_migracje(conn)
+    except Odmowa as blad:
+        # Nowsza baza albo za stara biblioteka SQLite: program nie może jej dotykać
+        return blad.opis()
+    except sqlite3.Error as blad:
+        return _opis_nieotwieralnej(blad, config)
+    finally:
+        conn.close()
+    if oczekuje:
+        return Odmowa(
+            kod="baza.do_aktualizacji",
+            komunikat="Księgi czekają na aktualizację bazy. Nic nie wykonano.",
+            co_dalej=f"Zrób kopię i zaktualizuj bazę poleceniem `eliczydlo --config {config} rdzen baza-aktualizuj`.",
+        ).opis()
+    return None
+
+
+def _opis_nieotwieralnej(blad: sqlite3.Error, config: Path) -> OpisOdmowy:
+    if blad.sqlite_errorcode & 0xFF in _SQLITE_USZKODZONA:
+        return Odmowa(
+            kod="baza.uszkodzona",
+            komunikat="Baza firmy jest uszkodzona. Nic nie wykonano.",
+            co_dalej=(
+                f"Przywróć bazę z najnowszej kopii z katalogu {katalog_kopii_firmy(config)}. "
+                "Uszkodzony plik zostaw do wglądu."
+            ),
+        ).opis()
+    return Odmowa(
+        kod="baza.nieotwieralna",
+        komunikat="Nie da się otworzyć bazy firmy. Nic nie wykonano.",
+        co_dalej="Poczekaj, aż inny proces skończy, i odśwież stronę. Jeśli problem wraca, sprawdź prawa do pliku firmy.",
+    ).opis()

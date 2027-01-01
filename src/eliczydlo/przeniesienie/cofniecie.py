@@ -20,9 +20,9 @@ from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie.alarm import plik_wal, rozmiar_i_zmiana, skroty_starej
 from eliczydlo.przeniesienie.blokada import zablokuj
 from eliczydlo.przeniesienie.budowa import OPISY_DIR
-from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
+from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj_gotowe
 from eliczydlo.przeniesienie.przelaczenie import (
-    _config,
+    config_firmy,
     fsync_katalogu,
     id_polecenia_programu,
     katalog_przeniesienia,
@@ -238,7 +238,7 @@ def _wymagaj_nowej(k: KontekstProgramu, stan: StanFirmy) -> None:
     if stan is StanFirmy.NOWA:
         return
     if stan is StanFirmy.ZAGUBIONA:
-        katalog = katalog_kopii_firmy(_config(k))
+        katalog = katalog_kopii_firmy(config_firmy(k))
         raise Odmowa(
             kod="przeniesienie.zagubiona",
             komunikat="Nowy plik ksiąg po przełączeniu zniknął.",
@@ -399,7 +399,7 @@ def _nazwa_odsunietej(czas: datetime) -> str:
 
 def _opisy_modulow() -> tuple[OpisModulu, ...]:
     moduly = tuple(sorted({wpis.modul for wpis in gotowosc.GOTOWE}))
-    return tuple(wczytaj(OPISY_DIR / f"{modul}.toml") for modul in moduly)
+    return wczytaj_gotowe(OPISY_DIR, moduly)
 
 
 def _krok(numer: int) -> None:

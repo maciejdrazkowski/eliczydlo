@@ -1,4 +1,4 @@
-"""Adapter kopii zdalnej przez zewnętrzny program rclone (decyzja 153).
+"""Adapter kopii zdalnej przez zewnętrzny program rclone.
 
 Program uruchamiamy bez powłoki, z listą argumentów. Wysyłka to `rclone copy`, a dopiero po niej
 sprawdzenie: `rclone cryptcheck` dla remote typu crypt, `rclone check` dla zwykłego remote.

@@ -1,6 +1,6 @@
 // Pobranie pliku z okna idzie przez most pywebview. Strona oddaje plik, a okno pyta o miejsce zapisu
 // i o otwarcie, bo tylko program zna koniec pobrania i ścieżkę pliku. Bez mostu, w przeglądarce,
-// link działa jak zwykle.
+// odnośnik i formularz działają jak zwykle.
 (function () {
   "use strict";
 
@@ -18,6 +18,27 @@
     });
   }
 
+  // Most pywebview nie wystawia funkcji przez `window.pywebview.api`, bo pywebview tworzy je przez `new Function`,
+  // a CSP strony tego zabrania. Wołamy więc to samo wejście, którego używa pywebview: `_jsApiCallback` z odpowiedzią
+  // przez `_returnValuesCallbacks`. Bez generowanej funkcji.
+  function zapiszPobranie(nazwa, dane) {
+    var most = window.pywebview;
+    var funkcja = "zapisz_pobranie";
+    var id = (Math.random() + "").substring(2);
+    if (!most._returnValuesCallbacks[funkcja]) most._returnValuesCallbacks[funkcja] = {};
+    return new Promise(function (ok, bad) {
+      most._returnValuesCallbacks[funkcja][id] = function (zwrot) {
+        delete most._returnValuesCallbacks[funkcja][id];
+        if (zwrot.isError) {
+          bad(new Error(JSON.parse(zwrot.value).message));
+        } else {
+          ok(JSON.parse(zwrot.value));
+        }
+      };
+      most._jsApiCallback(funkcja, [nazwa, dane], id);
+    });
+  }
+
   // Nazwa z datą idzie od serwera w Content-Disposition. Odnośnik z atrybutem download podaje nazwę ręcznie.
   function nazwaZNaglowka(odpowiedz) {
     var naglowek = odpowiedz.headers.get("Content-Disposition") || "";
@@ -27,28 +48,52 @@
     return zwykla ? zwykla[1] : "";
   }
 
-  document.body.addEventListener("click", function (e) {
-    var link = e.target.closest ? e.target.closest("a[data-pobranie]") : null;
-    if (!link || !window.pywebview || !window.pywebview.api) return;
-    e.preventDefault();
-    // Pobranie idzie z ciasteczkiem sesji tej strony, więc zwykły fetch zna sesję, a most już nie.
-    fetch(link.href, { credentials: "same-origin" })
+  function mostGotowy() {
+    return !!window.pywebview && typeof window.pywebview._jsApiCallback === "function";
+  }
+
+  // Pobiera przez fetch z ciasteczkiem sesji tej strony i oddaje plik mostowi. `awaria` wywołuje zwykła nawigacja,
+  // więc odmowa albo błąd pokażą się jak wszędzie.
+  function pobierzPrzezMost(adres, opcje, nazwaReczna, awaria) {
+    fetch(adres, opcje)
       .then(function (odpowiedz) {
         if (!odpowiedz.ok) {
-          // Odmowa ma własną stronę, więc zwykła nawigacja pokaże ją tak jak wszędzie.
-          window.location.assign(link.href);
+          awaria();
           return null;
         }
         return odpowiedz
           .blob()
           .then(naBase64)
           .then(function (dane) {
-            var nazwa = link.getAttribute("download") || nazwaZNaglowka(odpowiedz) || "plik";
-            return window.pywebview.api.zapisz_pobranie(nazwa, dane);
+            return zapiszPobranie(nazwaReczna || nazwaZNaglowka(odpowiedz) || "plik", dane);
           });
       })
-      .catch(function () {
-        window.location.assign(link.href);
-      });
+      .catch(awaria);
+  }
+
+  document.body.addEventListener("click", function (e) {
+    var link = e.target.closest ? e.target.closest("a[data-pobranie]") : null;
+    if (!link || !mostGotowy()) return;
+    e.preventDefault();
+    pobierzPrzezMost(link.href, { credentials: "same-origin" }, link.getAttribute("download"), function () {
+      window.location.assign(link.href);
+    });
+  });
+
+  // Formularz POST z polami (np. kody zapasowe) idzie tą samą drogą, z wysyłką i polami w treści.
+  document.body.addEventListener("submit", function (e) {
+    var formularz = e.target;
+    if (!formularz.matches || !formularz.matches("form[data-pobranie]") || !mostGotowy()) return;
+    e.preventDefault();
+    pobierzPrzezMost(
+      formularz.action,
+      { method: "POST", body: new FormData(formularz), credentials: "same-origin" },
+      "",
+      function () {
+        // Bez mostu formularz idzie zwykłym wysłaniem. Atrybut znika, więc drugi obieg nie wraca tutaj.
+        formularz.removeAttribute("data-pobranie");
+        formularz.submit();
+      }
+    );
   });
 })();

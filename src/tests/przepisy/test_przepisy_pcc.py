@@ -15,6 +15,8 @@ KATALOG_PCC = Path(eliczydlo.__file__).resolve().parent / "moduly" / "pcc"
 
 # Metody, których pierwszym argumentem jest klucz danych przepisów.
 METODY_ODCZYTU = frozenset({"przepis", "termin", "obowiazuje", "odcinki", "wiersz_tabeli", "wartosc", "wartosci", "tabela"})
+# Funkcje pomocnicze, których klucz stawki jest trzecim argumentem (`stawka` w `_podatek_od_kwoty`).
+FUNKCJE_ODCZYTU = frozenset({"_podatek_od_kwoty"})
 
 # Stary rejestr zostaje w danych, dopóki działa stary program. Nowy kod tych kluczy nie czyta.
 STARY_REJESTR_PCC = frozenset({"pcc.ruchomosci_prog_zwolnienia", "pcc.pozyczka_prog_zwolnienia", "pcc.zgloszenie_termin_dni"})
@@ -25,11 +27,14 @@ def _klucze_odczytu_w_kodzie() -> set[str]:
     for plik in KATALOG_PCC.glob("*.py"):
         drzewo = ast.parse(plik.read_text(encoding="utf-8"), filename=str(plik))
         for wezel in ast.walk(drzewo):
-            if not isinstance(wezel, ast.Call) or not isinstance(wezel.func, ast.Attribute):
+            if not isinstance(wezel, ast.Call):
                 continue
-            if wezel.func.attr not in METODY_ODCZYTU or not wezel.args:
+            if isinstance(wezel.func, ast.Name) and wezel.func.id in FUNKCJE_ODCZYTU and len(wezel.args) > 2:
+                pierwszy = wezel.args[2]
+            elif isinstance(wezel.func, ast.Attribute) and wezel.func.attr in METODY_ODCZYTU and wezel.args:
+                pierwszy = wezel.args[0]
+            else:
                 continue
-            pierwszy = wezel.args[0]
             if isinstance(pierwszy, ast.Constant) and isinstance(pierwszy.value, str) and pierwszy.value.startswith("pcc."):
                 klucze.add(pierwszy.value)
     return klucze

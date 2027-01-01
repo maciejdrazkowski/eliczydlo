@@ -28,6 +28,9 @@ CREATE TABLE przeniesienie_id (
   PRIMARY KEY (stara_tabela, stare_id, nowa_tabela, nowe_id)) STRICT;
 CREATE TABLE kpir_wpis (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kwota_gr INTEGER, utworzono TEXT NOT NULL) STRICT;
+-- Ostrzeżenie o ZUS bez podziału czyta tę tabelę po każdym załadowaniu, także gdy nie ma żadnej wpłaty.
+CREATE TABLE wplata (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, rodzaj TEXT NOT NULL, kwota_gr INTEGER NOT NULL) STRICT;
 CREATE TABLE wysylka (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kanal TEXT NOT NULL, srodowisko TEXT NOT NULL,
   deklaracja_id INTEGER, numer_referencyjny TEXT, zakonczono TEXT, wynik TEXT, utworzono TEXT NOT NULL) STRICT;

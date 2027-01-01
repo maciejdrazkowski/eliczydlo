@@ -36,6 +36,7 @@ from eliczydlo.operacje.zadania import wykonuj_zadania
 from eliczydlo.silnik.odmowa import OpisOdmowy
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona.aplikacja import utworz
+from eliczydlo.strona.dziennik import serwer_uvicorn
 from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import configi_do_zadan, srodowisko_strony
 from eliczydlo.strona.odmowy import strona_odmowy
@@ -69,13 +70,6 @@ ODMOWA_ZLY_BILET = OpisOdmowy(
     kod="strona.zly_bilet",
     komunikat="Bilet jest już użyty albo stracił ważność.",
     co_dalej="Otwórz program ponownie, żeby dostać nowy bilet.",
-    pole=None,
-    przepisy=(),
-)
-ODMOWA_ZLY_KLUCZ = OpisOdmowy(
-    kod="strona.zly_klucz",
-    komunikat="Brak albo zły klucz działającej strony.",
-    co_dalej="Otwórz program ponownie.",
     pole=None,
     przepisy=(),
 )
@@ -223,8 +217,8 @@ def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Pa
     klucz = secrets.token_urlsafe(32)
     koniec = Koniec()
     app = zbuduj_lokalna(ust, sr, bilety, klucz, koniec)
-    serwer = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
-    # Bilet nie może trafić do logu dostępu, dlatego log dostępu jest wyłączony.
+    # Bilet jest w adresie żądania, więc serwer i dziennik dostępu ustawia wspólny moduł dziennika.
+    serwer = serwer_uvicorn(app)
     watek_serwera = threading.Thread(
         target=functools.partial(serwer.run, sockets=[gniazdo]),
         name="strona-lokalna-serwer",
@@ -288,26 +282,44 @@ def zbuduj_lokalna(
     return app
 
 
-class _ZakonczZKluczem:
-    """Zamknięcie z wiersza poleceń: klucz w nagłówku zamiast sesji.
+class _WejsciaZKluczem:
+    """Wejścia z kluczem w nagłówku zamiast sesji: zamknięcie i nowy bilet dla wiersza poleceń.
 
-    Działa przed strazami, bo te wymagają ciasteczka sesji, a `--zakoncz-dzialajaca` go nie ma. Adres sprawdza się
-    tak jak w `straz_hosta`. Bez zgodnego klucza żądanie idzie dalej i dostaje zwykłą odpowiedź.
+    Działają przed strazami, bo te wymagają ciasteczka sesji, a wiersz poleceń go nie ma. Obcy `Origin` odpada
+    tak jak w `straz_origin`, a adres Host sprawdza `straz_hosta`. Bilet wydaje się tylko z kluczem. `/zakoncz` bez
+    klucza idzie dalej: przycisk z ramki kończy program przez sesję i token CSRF.
     """
 
-    def __init__(self, app: ASGIApp, *, klucz: str, netloc: str, zamknij: Callable[[], None]) -> None:
+    def __init__(self, app: ASGIApp, *, klucz: str, origin: str, bilety: Bilety, zamknij: Callable[[], None]) -> None:
         self.app = app
         self.klucz = klucz.encode("ascii")
-        self.netloc = netloc.encode("ascii")
+        self.netloc = urlsplit(origin).netloc.encode("ascii")
+        self.origin = origin.encode("ascii")
+        self.bilety = bilety
         self.zamknij = zamknij
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/zakoncz":
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] not in ("/zakoncz", "/bilet"):
             await self.app(scope, receive, send)
             return
         naglowki: dict[bytes, bytes] = dict(scope["headers"])
+        if naglowki.get(b"host") != self.netloc:
+            await self.app(scope, receive, send)
+            return
+        pochodzenie = naglowki.get(b"origin")
+        if pochodzenie is not None and pochodzenie != self.origin:
+            await Response(status_code=403)(scope, receive, send)
+            return
         podany = naglowki.get(NAGLOWEK_KLUCZA.lower().encode("ascii"), b"")
-        if naglowki.get(b"host") != self.netloc or not hmac.compare_digest(podany, self.klucz):
+        # Porównanie w stałym czasie, żeby czas odpowiedzi nie zdradzał prefiksu klucza.
+        klucz_zgodny = hmac.compare_digest(podany, self.klucz)
+        if scope["path"] == "/bilet":
+            if not klucz_zgodny:
+                await Response(status_code=403)(scope, receive, send)
+                return
+            await JSONResponse({"wejscie": f"/start?bilet={self.bilety.wydaj()}"})(scope, receive, send)
+            return
+        if not klucz_zgodny:
             await self.app(scope, receive, send)
             return
         self.zamknij()
@@ -322,8 +334,8 @@ def _podlacz_trasy(
     klucz: str,
     zamknij: Callable[[], None],
 ) -> None:
-    # Wiersz poleceń zamyka program z kluczem w nagłówku, bez ciasteczka. Musi to być przed strazami sesji.
-    app.add_middleware(_ZakonczZKluczem, klucz=klucz, netloc=urlsplit(ust.origin).netloc, zamknij=zamknij)
+    # Wiersz poleceń zamyka program i pyta o bilet z kluczem w nagłówku, bez ciasteczka. Musi to być przed strazami sesji.
+    app.add_middleware(_WejsciaZKluczem, klucz=klucz, origin=ust.origin, bilety=bilety, zamknij=zamknij)
 
     @app.get("/start")
     def start(request: Request) -> Response:
@@ -340,12 +352,6 @@ def _podlacz_trasy(
         )
         return odpowiedz
 
-    @app.post("/bilet")
-    def nowy_bilet(request: Request) -> Response:
-        if not _klucz_zgodny(request, klucz):
-            return strona_odmowy(request, ODMOWA_ZLY_KLUCZ, 403)
-        return JSONResponse({"wejscie": f"/start?bilet={bilety.wydaj()}"})
-
     @app.post("/zakoncz")
     def zakoncz() -> Response:
         # Tu trafia przycisk z nagłówka. Straże już sprawdziły sesję i token CSRF, a wiersz poleceń idzie wcześniej.
@@ -356,12 +362,6 @@ def _podlacz_trasy(
 def _osoba_systemu() -> str:
     # Strona lokalna działa na koncie użytkownika systemu, więc tożsamością jest on.
     return getpass.getuser()
-
-
-def _klucz_zgodny(request: Request, klucz: str) -> bool:
-    podany = request.headers.get(NAGLOWEK_KLUCZA, "")
-    # Porównanie w stałym czasie, żeby czas odpowiedzi nie zdradzał prefiksu klucza.
-    return hmac.compare_digest(podany.encode("utf-8"), klucz.encode("ascii"))
 
 
 def _czekaj_na_start(serwer: uvicorn.Server, watek: threading.Thread) -> bool:

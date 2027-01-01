@@ -2,17 +2,43 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 15d ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-12-31
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "49800fdb4387735b5e957704721213667809303ac0ec07349110d8d8f2b79146"
+tresc = "1. Podatnicy nie zaliczają do kosztów uzyskania przychodów kosztu w tej części, w jakiej płatność dotycząca\ntransakcji określonej w art. 19 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców:\n1)   została dokonana bez pośrednictwa rachunku płatniczego lub\n2)   została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym\nmowa w art. 96b ust. 1 ustawy o podatku od towarów i usług – w przypadku dostawy towarów lub świadczenia usług,\npotwierdzonych fakturą, dokonanych przez dostawcę towarów lub usługodawcę zarejestrowanego na potrzeby podatku\nod towarów i usług jako podatnik VAT czynny, lub\n3)   pomimo zawarcia na fakturze wyrazów „mechanizm podzielonej płatności” zgodnie z art. 106e ust. 1 pkt 18a ustawy\no podatku od towarów i usług, została dokonana z pominięciem mechanizmu podzielonej płatności określonego w art. 108a\nust. 1a tej ustawy."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "0e6dee3b3bd9664955a1d9f157c177fc1c6f02ded26095c672c388e20a418069"
+tresc = "1. Podatnicy nie zaliczają do kosztów uzyskania przychodów kosztu w tej części, w jakiej płatność dotycząca transakcji określonej w art. 19 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców została dokonana bez pośrednictwa rachunku płatniczego."
+
+[[jednostka]]
 jednostka = "art. 15d ust. 1 pkt 2"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "0f12638ecfd86818d974886a37c219c2ef076a1af7c033deeafefc648b48a870"
-tresc = "2) została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy o podatku od towarów i usług – w przypadku dostawy towarów lub świadczenia usług, potwierdzonych fakturą, dokonanych przez dostawcę towarów lub usługodawcę zarejestrowanego na potrzeby podatku od towarów i usług jako podatnik VAT czynny, lub"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "fb288b5750b7077b0cdc25221712bb469bddfc64e2ff649209faec9e801ba54d"
+tresc = "2)   została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym\nmowa w art. 96b ust. 1 ustawy o podatku od towarów i usług – w przypadku dostawy towarów lub świadczenia usług,\npotwierdzonych fakturą, dokonanych przez dostawcę towarów lub usługodawcę zarejestrowanego na potrzeby podatku\nod towarów i usług jako podatnik VAT czynny, lub"
 
 [[jednostka]]
 jednostka = "art. 15d ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "1e979c6b6cd966201f815b2d782f4fbf6dd000b0161f617298234bd99a281ad0"
+tresc = "3)   pomimo zawarcia na fakturze wyrazów „mechanizm podzielonej płatności” zgodnie z art. 106e ust. 1 pkt 18a ustawy\no podatku od towarów i usług, została dokonana z pominięciem mechanizmu podzielonej płatności określonego w art. 108a\nust. 1a tej ustawy."
 
 [[jednostka.wersja]]
 od = 2026-03-18
@@ -25,14 +51,22 @@ tresc = "3) pomimo zawarcia na fakturze wyrazów „mechanizm podzielonej płatn
 jednostka = "art. 15d ust. 4 pkt 1"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "aa9087c090bbb00fc8331abe8aed9efdc624ab3c5fb259375e4bf821cdbfc195"
-tresc = "1) została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie, o którym mowa w art. 117ba § 3 pkt 2 Ordynacji podatkowej, do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu lub"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "f912ccf7557fe9c712a56e3f095fb2eb6fed2bf365e9ee2b91e1e63cadc04058"
+tresc = "1)   została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym\nmowa w art. 96b ust. 1 ustawy o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności\nprzelewem na ten rachunek zawiadomienie, o którym mowa w art. 117ba § 3 pkt 2 Ordynacji podatkowej, do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia\nprzelewu lub"
 
 [[jednostka]]
 jednostka = "art. 16 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "02be03e29d158de9b3681369237a5c0c6429f8cc732a813469c35213bde1a230"
+tresc = "4)   odpisów z tytułu zużycia samochodu osobowego, dokonywanych według zasad określonych w art. 16a–16m, w części\nustalonej od wartości samochodu przewyższającej kwotę:\na)   225 000 zł – w przypadku samochodu osobowego będącego pojazdem elektrycznym w rozumieniu art. 2 pkt 12\nustawy z dnia 11 stycznia 2018 r. o elektromobilności i paliwach alternatywnych (Dz. U. z 2024 r. poz. 1289, 1853\ni 1881) oraz w przypadku samochodu osobowego będącego pojazdem napędzanym wodorem w rozumieniu art. 2\npkt 15 tej ustawy,\nb)8) 150 000 zł – w przypadku pozostałych samochodów osobowych;\nb)9) 150 000 zł – jeśli emisja CO2 silnika spalinowego samochodu osobowego, określona na podstawie danych\nzawartych w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. –\nPrawo o ruchu drogowym (Dz. U. z 2024 r. poz. 1251), wynosi mniej niż 50 g na kilometr,\nc)10) 100 000 zł – jeśli emisja CO2 silnika spalinowego samochodu osobowego, określona na podstawie danych\nzawartych w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. –\nPrawo o ruchu drogowym, jest równa lub wyższa niż 50 g na kilometr;"
 
 [[jednostka.wersja]]
 od = 2026-03-18
@@ -55,14 +89,32 @@ tresc = "49a) dotyczących samochodu osobowego opłat wynikających z umowy leas
 jednostka = "art. 16 ust. 1 pkt 51"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "049d9ff3bb0236d922c0cb3928c5c4b0a23f8ffb75c10a0b968be2666508155a"
-tresc = "51) 25 % poniesionych wydatków, z zastrzeżeniem pkt 30, z tytułu kosztów używania samochodu osobowego na potrzeby działalności gospodarczej – jeżeli samochód osobowy jest wykorzystywany również do celów niezwiązanych z działalnością gospodarczą prowadzoną przez podatnika;"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "a203aeb481c36b7d608f4053984d5cceaf2760a0d63796c15ae7599fab0f2a18"
+tresc = "51) 25 % poniesionych wydatków, z zastrzeżeniem pkt 30, z tytułu kosztów używania samochodu osobowego na potrzeby\ndziałalności gospodarczej – jeżeli samochód osobowy jest wykorzystywany również do celów niezwiązanych z działalnością gospodarczą prowadzoną przez podatnika;"
+
+[[jednostka]]
+jednostka = "art. 16 ust. 5e"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "891938a5a80cebeaba1fb45bf7caef2f55cd1377167d46c0c518b0ee90b02086"
+tresc = "5e. W przypadku samochodu osobowego będącego pojazdem elektrycznym w rozumieniu art. 2 pkt 12 ustawy z dnia\n11 stycznia 2018 r. o elektromobilności i paliwach alternatywnych oraz w przypadku samochodu osobowego będącego pojazdem napędzanym wodorem w rozumieniu art. 2 pkt 15 tej ustawy kwota limitu, o którym mowa w ust. 1 pkt 49a, wynosi\n225 000 zł."
 
 [[jednostka]]
 jednostka = "art. 16i ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "28cf411b5121b8c16d191e28700190b9ff20f9865999c755f4e6092c681b56f6"
+tresc = "1)   dla budynków i budowli używanych w warunkach:\na)   pogorszonych – przy zastosowaniu współczynników nie wyższych niż 1,2,\nb) złych – przy zastosowaniu współczynników nie wyższych niż 1,4;"
 
 [[jednostka.wersja]]
 od = 2026-03-18
@@ -75,6 +127,14 @@ tresc = "1) dla budynków i budowli używanych w warunkach:\na) pogorszonych –
 jednostka = "art. 16i ust. 2 pkt 2"
 
 [[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "d481edf389ef85276c94928824cdb2b9bd2e86748f176bf6f550bf782195b56b"
+tresc = "2)   dla maszyn, urządzeń i środków transportu, z wyjątkiem morskiego taboru pływającego, używanych bardziej intensywnie w stosunku do warunków przeciętnych albo wymagających szczególnej sprawności technicznej, przy zastosowaniu w tym okresie współczynników nie wyższych niż 1,4;"
+
+[[jednostka.wersja]]
 od = 2026-03-18
 eli_tekstu = "DU/2026/554"
 stan_prawny = 2026-03-18
@@ -83,6 +143,14 @@ tresc = "2) dla maszyn, urządzeń i środków transportu, z wyjątkiem morskieg
 
 [[jednostka]]
 jednostka = "art. 16i ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "c8f8b0d6c845808b62da336b3a58fe16ea7ed61071d02b743efca54018b2a571"
+tresc = "3)   dla maszyn i urządzeń zaliczonych do grupy 4–6 i 8 Klasyfikacji, poddanych szybkiemu postępowi technicznemu, przy\nzastosowaniu współczynników nie wyższych niż 2,0."
 
 [[jednostka.wersja]]
 od = 2026-03-18
@@ -95,6 +163,14 @@ tresc = "3) dla maszyn i urządzeń zaliczonych do grupy 4–6 i 8 Klasyfikacji,
 jednostka = "art. 16k ust. 1"
 
 [[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "7b462f1c3264f037cf94649a27942f9c42b466775054730296677d94b9270e63"
+tresc = "1. Odpisów amortyzacyjnych można dokonywać od wartości początkowej maszyn i urządzeń zaliczonych\ndo grupy 3–6 i 8 Klasyfikacji oraz środków transportu, z wyłączeniem samochodów osobowych, w pierwszym podatkowym\nroku ich używania przy zastosowaniu stawek podanych w Wykazie stawek amortyzacyjnych podwyższonych, z zastrzeżeniem ust. 2, o współczynnik nie wyższy niż 2,0, a w następnych latach podatkowych od ich wartości początkowej pomniejszonej o dotychczasowe odpisy amortyzacyjne, ustalonej na początek kolejnych lat ich używania. Począwszy od roku podatkowego, w którym tak określona roczna kwota amortyzacji miałaby być niższa od rocznej kwoty amortyzacji obliczonej\nprzy zastosowaniu metody określonej w art. 16i ust. 1, podatnicy dokonują dalszych odpisów amortyzacyjnych zgodnie\nz art. 16i."
+
+[[jednostka.wersja]]
 od = 2026-03-18
 eli_tekstu = "DU/2026/554"
 stan_prawny = 2026-03-18
@@ -105,54 +181,62 @@ tresc = "1. Odpisów amortyzacyjnych można dokonywać od wartości początkowej
 jednostka = "art. 18f ust. 1 pkt 1"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "71851fd075408d8c13c33a1cd902ae08cd3ee98a02de6a853afb364f49643bad"
-tresc = "1) może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego w rozumieniu art. 4 pkt 1a ustawy o przeciwdziałaniu nadmiernym opóźnieniom, która nie została uregulowana lub zbyta, przy czym zmniejszenia dokonuje się w zeznaniu podatkowym składanym za rok podatkowy, w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze (rachunku) lub w umowie;"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "9f7dfc05dbcc2ef4fa5c22d2b71d84cf78ccd256885c0a28bfef9feb1271a500"
+tresc = "1)     może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego w rozumieniu art. 4 pkt 1a ustawy o przeciwdziałaniu nadmiernym opóźnieniom, która nie została uregulowana\nlub zbyta, przy czym zmniejszenia dokonuje się w zeznaniu podatkowym składanym za rok podatkowy, w którym\nupłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze (rachunku) lub w umowie;"
 
 [[jednostka]]
 jednostka = "art. 18f ust. 1 pkt 2"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "41b7c7dea4163dd54d66b2e318bd7426e29997b842181c36c4aa5232a1816dbd"
-tresc = "2) podlega zwiększeniu o zaliczaną do kosztów uzyskania przychodów wartość zobowiązania do zapłaty świadczenia pieniężnego w rozumieniu art. 4 pkt 1a ustawy o przeciwdziałaniu nadmiernym opóźnieniom, które nie zostało uregulowane, przy czym zwiększenia dokonuje się w zeznaniu podatkowym składanym za rok podatkowy, w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze (rachunku) lub w umowie."
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "cf36b49879a92b48a4781ce049b24ddb9c650af60074dc62356489b2e7a676a4"
+tresc = "2)     podlega zwiększeniu o zaliczaną do kosztów uzyskania przychodów wartość zobowiązania do zapłaty świadczenia\npieniężnego w rozumieniu art. 4 pkt 1a ustawy o przeciwdziałaniu nadmiernym opóźnieniom, które nie zostało uregulowane, przy czym zwiększenia dokonuje się w zeznaniu podatkowym składanym za rok podatkowy, w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze (rachunku) lub w umowie."
 
 [[jednostka]]
 jednostka = "art. 18f ust. 10 pkt 2"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "a5e8c39477158e382406312a47e5a231aa9fe9c7874879019a2f64ea7e3ea0a6"
-tresc = "2) od daty wystawienia faktury (rachunku) lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym została wystawiona faktura (rachunek) lub została zawarta umowa, a w przypadku gdy rok kalendarzowy, w którym wystawiono fakturę (rachunek), jest inny niż rok kalendarzowy, w którym zawarto umowę – gdy nie upłynęły 2 lata, licząc od końca roku kalendarzowego późniejszej z tych czynności;"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "02a42f21c139c19688c5c73520043dfca65bc45aa189aebccb79031565a150b9"
+tresc = "2)   od daty wystawienia faktury (rachunku) lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc\nod końca roku kalendarzowego, w którym została wystawiona faktura (rachunek) lub została zawarta umowa, a w przypadku gdy rok kalendarzowy, w którym wystawiono fakturę (rachunek), jest inny niż rok kalendarzowy, w którym\nzawarto umowę – gdy nie upłynęły 2 lata, licząc od końca roku kalendarzowego późniejszej z tych czynności;"
 
 [[jednostka]]
 jednostka = "art. 18f ust. 11"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "284de0906a7f0c6072c43937ffe55930bcf9cc09e1df5c81b692c297dff882ff"
-tresc = "11. Okres 90 dni, o którym mowa w ust. 1 i 2, liczy się począwszy od pierwszego dnia następującego po określonym na fakturze (rachunku) lub w umowie upływie terminu do uregulowania zobowiązania."
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "8d6854599f8402dfa1c0ae70e5509432513cc39406dad2d2204655bbacffdd05"
+tresc = "11. Okres 90 dni, o którym mowa w ust. 1 i 2, liczy się począwszy od pierwszego dnia następującego po określonym\nna fakturze (rachunku) lub w umowie upływie terminu do uregulowania zobowiązania."
 
 [[jednostka]]
 jednostka = "art. 19 ust. 1 pkt 1"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "8e698ff306850ae1d0720618f9ddc9a6a5892f7298702ad56198966cf988770a"
-tresc = "1) 19 % podstawy opodatkowania;"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "813783ac0a634d6415c7020ad8818bdf9c6f3bc3b28d0faec54bafdfc1aa26e5"
+tresc = "1)   19 % podstawy opodatkowania;"
 
 [[jednostka]]
 jednostka = "art. 19 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "2ee4bb13ae05c77c1b2acfadb97dd4ad36f862a9603fa69315903517bdf12748"
+tresc = "2)   9 % podstawy opodatkowania od przychodów (dochodów) innych niż z zysków kapitałowych – w przypadku podatników,\nu których przychody osiągnięte w roku podatkowym nie przekroczyły wyrażonej w złotych kwoty odpowiadającej\nrównowartości 2 000 000 euro przeliczonej według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na\npierwszy dzień roboczy roku podatkowego, w zaokrągleniu do 1000 zł."
 
 [[jednostka.wersja]]
 od = 2026-03-18
@@ -165,14 +249,22 @@ tresc = "2) 9 % podstawy opodatkowania od przychodów (dochodów) innych niż z 
 jednostka = "art. 25 ust. 18"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "191cbc342b0ee8dd20ab01b947b277aaf2cc810989d15f81c65ac1aae1e90efd"
-tresc = "18. Podatnicy mogą nie wpłacać zaliczki obliczonej według zasad określonych w ust. 1 i 1b, jeżeli podatek należny od dochodu osiągniętego od początku roku pomniejszony o sumę zaliczek wpłaconych od początku roku nie przekracza 1000 zł. Jeżeli podatek należny od dochodu osiągniętego od początku roku pomniejszony o sumę zaliczek wpłaconych od początku roku przekracza 1000 zł, wpłacie podlega różnica pomiędzy podatkiem należnym od dochodu osiągniętego od początku roku a sumą zaliczek wpłaconych od początku roku."
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "549562a5d325f293a0ee11eefce2dcfdfeb7382a0865603013adbdcfed8b7948"
+tresc = "18. Podatnicy mogą nie wpłacać zaliczki obliczonej według zasad określonych w ust. 1 i 1b, jeżeli podatek należny od\ndochodu osiągniętego od początku roku pomniejszony o sumę zaliczek wpłaconych od początku roku nie przekracza 1000 zł.\nJeżeli podatek należny od dochodu osiągniętego od początku roku pomniejszony o sumę zaliczek wpłaconych od początku\nroku przekracza 1000 zł, wpłacie podlega różnica pomiędzy podatkiem należnym od dochodu osiągniętego od początku\nroku a sumą zaliczek wpłaconych od początku roku."
 
 [[jednostka]]
 jednostka = "art. 25 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "8796d8a89aa9a4fdff22b78d58093f58fd76fa0fef6d5e4ddbfdc2108ce0f73e"
+tresc = "1a. Zaliczki miesięczne, o których mowa w ust. 1, podatnik wpłaca w terminie do 20 dnia każdego miesiąca za miesiąc\npoprzedni, z zastrzeżeniem ust. 2a. Zaliczkę za ostatni miesiąc roku podatkowego podatnik wpłaca w terminie do 20 dnia\npierwszego miesiąca następnego roku podatkowego. Podatnik nie wpłaca zaliczki za ostatni miesiąc, jeżeli przed upływem\nterminu do jej wpłaty złoży zeznanie i dokona zapłaty podatku na zasadach określonych w art. 27 ust. 1.\nDziennik Ustaw                                             – 141 –                                                   Poz. 278"
 
 [[jednostka.wersja]]
 od = 2026-03-18
@@ -185,54 +277,62 @@ tresc = "1a. Zaliczki miesięczne, o których mowa w ust. 1, podatnik wpłaca w 
 jednostka = "art. 28o ust. 1 pkt 1"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "c9a80d32694f25ed6ecf7365a5c48210d5b158f9b3bea0ef821c317b3fe38d82"
-tresc = "1) 10 % podstawy opodatkowania – w przypadku małego podatnika oraz podatnika rozpoczynającego prowadzenie działalności;"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "6358f31776960cda143f70289858bc14103338de7a58d28da11507a9e6214257"
+tresc = "1)   10 % podstawy opodatkowania – w przypadku małego podatnika oraz podatnika rozpoczynającego prowadzenie działalności;"
 
 [[jednostka]]
 jednostka = "art. 28o ust. 1 pkt 2"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "1dcba935fc8410e0c42ea615d9af2b3ea32a188801e6aef3b7e91216348b8245"
-tresc = "2) 20 % podstawy opodatkowania – w przypadku podatnika innego niż wskazany w pkt 1."
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "8f1ecc6928c1557c8bd866719074bfb83ba5ecd38e81a6fbbfaea79877385c6b"
+tresc = "2)   20 % podstawy opodatkowania – w przypadku podatnika innego niż wskazany w pkt 1."
 
 [[jednostka]]
 jednostka = "art. 7 ust. 5"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "f3c50c95b1fdd98bc5f8b5ea2d55326cf7d59ac613aa707387a66c57926ea2b7"
-tresc = "5. O wysokość straty ze źródła przychodów, poniesionej w roku podatkowym, podatnik może:\n1) obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty, albo\n2) obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat podatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach tego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty."
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "b4088c37f7bfa335e7cc767170bb336bd87908a78e474e8a7c5edf40a7077c9c"
+tresc = "5. O wysokość straty ze źródła przychodów, poniesionej w roku podatkowym, podatnik może:\n1)   obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych,\nz tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty, albo\n2)   obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości\ntej straty."
 
 [[jednostka]]
 jednostka = "art. 7 ust. 5 pkt 1"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "e25a6647fd3c8006dbfb52b5bb92a2d4a1768b953efca275505c0edfa014db63"
-tresc = "1) obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty, albo"
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "90f3f0feab29292541b633d2606a4339154d3d96a4b3e29a596c1efbb84c95a6"
+tresc = "1)   obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych,\nz tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty, albo"
 
 [[jednostka]]
 jednostka = "art. 7 ust. 5 pkt 2"
 
 [[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "bb66c6899ede089a3dbc3014325c62b74d64e7ed3eb79207b5d073ab32b41060"
-tresc = "2) obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat podatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach tego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty."
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "4914971c8c19c38d6d11d608d79e2a93bb02c2dd08f3ab922d26dcc9c7cce1c7"
+tresc = "2)   obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości\ntej straty."
 
 [[jednostka]]
 jednostka = "art. 9 ust. 1c"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "5b15311fbac0fc8bb90e137a2805e78183a46a523a72bad47b22fc3ffcd72094"
+tresc = "1c. Podatnicy prowadzący księgi rachunkowe są obowiązani prowadzić te księgi przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego te księgi po zakończeniu roku podatkowego, w terminie\ndo dnia upływu terminu złożenia zeznania, o którym mowa w art. 27 ust. 1, albo deklaracji, o której mowa w art. 28r ust. 1,\nza pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której\nmowa w art. 193a § 2 Ordynacji podatkowej, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 Ordynacji podatkowej."
 
 [[jednostka.wersja]]
 od = 2026-03-18

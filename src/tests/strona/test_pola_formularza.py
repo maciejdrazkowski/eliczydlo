@@ -302,6 +302,26 @@ def test_pole_odswieza_podmienia_czesci_formularza() -> None:
     assert 'hx-sync="this:replace"' in html
 
 
+def test_wybor_odswieza_ma_przelicz_takze_w_formularzu_bez_podsumowania() -> None:
+    # Formularz czynności renderuje się z `podsumowanie=false`, a radio odświeżające musi mimo to wysyłać zmianę
+    pole = Pole(
+        "rodzaj_zmiany",
+        "Co zmieniono",
+        RodzajPola.WYBOR,
+        wybory=(("WKLAD", "Wkład"), ("PODWYZSZENIE_KAPITALU", "Podwyższenie")),
+        odswieza=True,
+    )
+    f = Formularz(
+        id="faktura",
+        zapis=_zapis(),
+        czesci=(Sekcja(tytul="Czynność", pola=(pole,)),),
+        przelicz=PRZELICZ,
+    )
+    html = _makro("formularz", "f, podsumowanie=false", f=f)
+    assert f'hx-post="{PRZELICZ}"' in html
+    assert 'hx-select=".formularz-czesci"' in html
+
+
 def test_pole_bez_przelicz_nie_ma_atrybutow_htmx() -> None:
     html = _makro("pole", "p", p=Pole("cena", "Cena netto", RodzajPola.KWOTA))
     assert "hx-" not in html

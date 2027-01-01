@@ -422,7 +422,8 @@ def test_uszkodzona_baza_wstrzymuje_tylko_swoja_firme(
     wyjscie = capsys.readouterr().err
     # Jedna linia o przyczynie, bez tracebacku i bez powtórek przy kolejnych przejściach
     assert "Traceback" not in wyjscie
-    assert wyjscie.count("uszkodzona") == 1
+    # Liczy się komunikat, nie słowo: ścieżki firmy w nazwie tmp_path też zawierają „uszkodzona”
+    assert wyjscie.count("Baza firmy jest uszkodzona") == 1
     assert str(zepsuta) in wyjscie
 
 

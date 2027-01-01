@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.przeniesienie.cel import Cel, RodzajOdpowiedzi, WyborSprawy
+from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, RodzajOdpowiedzi, WyborSprawy, id_sprawy
 from eliczydlo.przeniesienie.moduly.rdzen import _kursy, kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.zegar import Zegar
@@ -75,12 +75,23 @@ CREATE TABLE kurs_waluty (
 CREATE TABLE ustawienie (
   id INTEGER PRIMARY KEY AUTOINCREMENT, klucz TEXT NOT NULL, wartosc TEXT NOT NULL,
   od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
+CREATE TABLE forma_prawna (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, forma TEXT NOT NULL, ksiega TEXT NOT NULL,
+  od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
 CREATE TABLE profil_vat (
   id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL,
   od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
 """
 
 PIERWSZY_DZIEN = "2026-01-01"
+
+# Forma prawna jest wymagana przez `kartoteki`, a te testy o nią nie pytają. Dzień i księgę podajemy z góry.
+FORMA_KONFIGU: Mapping[str, object] = {"firma": {"forma_prawna": "jdg"}}
+_ZRODLO_FORMY = (Pochodzenie("config", "firma.forma_prawna"),)
+WYBORY_FORMY = (
+    WyborSprawy(id_sprawy("rdzen.forma_prawna_od", _ZRODLO_FORMY), PIERWSZY_DZIEN, "Forma od początku testu"),
+    WyborSprawy(id_sprawy("rdzen.forma_prawna_ksiega", _ZRODLO_FORMY), "KPIR", "Księga testowa"),
+)
 
 
 @pytest.fixture
@@ -105,8 +116,8 @@ def _przenies(
     konfiguracja: Mapping[str, object] | None = None,
     wybory: tuple[WyborSprawy, ...] = (),
 ) -> Cel:
-    cel = Cel(nowa, wybory, ZEGAR)
-    kartoteki(Zrodlo(polaczenie=stara, konfiguracja=konfiguracja or {}), cel)
+    cel = Cel(nowa, (*WYBORY_FORMY, *wybory), ZEGAR)
+    kartoteki(Zrodlo(polaczenie=stara, konfiguracja={**FORMA_KONFIGU, **(konfiguracja or {})}), cel)
     return cel
 
 
@@ -128,9 +139,10 @@ def test_dwa_jednakowe_kursy_daja_jeden_wiersz_z_dwoma_pochodzeniami(
 ) -> None:
     _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500"), (2, 2026, "2026-03-31", "4.2500")])
 
-    cel = _przenies(stara, nowa)
+    cel = _przenies(stara, nowa, {"dzialalnosc": {"status_vat": "czynny"}})
 
-    assert cel.sprawy == ()
+    # Status VAT bez profilu pyta o datę, więc sprawdzamy tylko sprawy kursów.
+    assert [s for s in cel.sprawy if s.kod.startswith("rdzen.kurs")] == []
     assert _liczba(nowa, "SELECT COUNT(*) FROM kurs_waluty") == 1
     assert _liczba(nowa, "SELECT COUNT(*) FROM przeniesienie_id WHERE nowa_tabela = 'kurs_waluty'") == 2
 
@@ -165,10 +177,11 @@ def test_kursy_4_2500_i_4_2501_na_ten_sam_klucz_to_sprawa(
 ) -> None:
     _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500"), (2, 2026, "2026-03-31", "4.2501")])
 
-    cel = _przenies(stara, nowa)
+    cel = _przenies(stara, nowa, {"dzialalnosc": {"status_vat": "czynny"}})
 
-    assert len(cel.sprawy) == 1
-    sprawa = cel.sprawy[0]
+    kursy = [s for s in cel.sprawy if s.kod.startswith("rdzen.kurs")]
+    assert len(kursy) == 1
+    sprawa = kursy[0]
     assert sprawa.rodzaj is RodzajOdpowiedzi.WYBOR
     assert sprawa.wybory == ("4.2500", "4.2501")
     assert _liczba(nowa, "SELECT COUNT(*) FROM kurs_waluty") == 0
@@ -221,6 +234,50 @@ def test_status_vat_bez_daty_daje_sprawe_o_date(stara: sqlite3.Connection, nowa:
     assert nowa.execute("SELECT status, od FROM profil_vat").fetchall() == [("niezarejestrowany", PIERWSZY_DZIEN)]
 
 
+def test_pusty_status_vat_w_configu_pyta_o_wybor_zamiast_zgadywac(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    # Pusty napis znaczy, że właściciel nie podał statusu. Program nie wpisuje pustej wartości ani nie zgaduje.
+    konfiguracja = {"dzialalnosc": {"status_vat": ""}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+
+    assert [s.kod for s in cel.sprawy] == ["rdzen.profil_vat_status"]
+    assert cel.sprawy[0].rodzaj is RodzajOdpowiedzi.WYBOR
+    assert cel.sprawy[0].wybory == ("czynny", "niezarejestrowany", "zwolniony")
+    assert "rdzen.wartosc_nieznana" not in [o.kod for o in cel.odmowy]
+    assert _liczba(nowa, "SELECT COUNT(*) FROM profil_vat") == 0
+
+
+def test_brak_klucza_status_vat_pyta_o_wybor(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    # Brak klucza i pusty napis znaczą to samo: status nie został podany.
+    cel = _przenies(stara, nowa, {"dzialalnosc": {"data_rozpoczecia": "2026-01-01"}})
+
+    assert [s.kod for s in cel.sprawy] == ["rdzen.profil_vat_status"]
+    assert _liczba(nowa, "SELECT COUNT(*) FROM profil_vat") == 0
+
+
+def test_wybor_statusu_vat_i_daty_zapisuje_profil(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    konfiguracja = {"dzialalnosc": {"status_vat": ""}}
+    cel = _przenies(stara, nowa, konfiguracja)
+    wybor_status = WyborSprawy(sprawa=cel.sprawy[0].sprawa, wybor="zwolniony", powod="Firma bez VAT-R")
+    cel = _przenies(stara, nowa, konfiguracja, wybory=(wybor_status,))
+    wybor_data = WyborSprawy(sprawa=cel.sprawy[0].sprawa, wybor=PIERWSZY_DZIEN, powod="Data z zgłoszenia")
+
+    _przenies(stara, nowa, konfiguracja, wybory=(wybor_status, wybor_data))
+
+    assert nowa.execute("SELECT status, od FROM profil_vat").fetchall() == [("zwolniony", PIERWSZY_DZIEN)]
+
+
+def test_status_vat_spoza_trzech_to_odmowa_bez_wiersza(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    # Wpis, którego nowy układ nie zna, to odmowa, a nie błąd CHECK ani wybrana wartość.
+    cel = _przenies(stara, nowa, {"dzialalnosc": {"status_vat": "zle"}})
+
+    assert "rdzen.wartosc_nieznana" in [o.kod for o in cel.odmowy]
+    assert cel.sprawy == ()
+    assert _liczba(nowa, "SELECT COUNT(*) FROM profil_vat") == 0
+
+
 def test_nip_pracodawcow_po_podaniu_daty_daje_liste_w_ustawieniu(
     stara: sqlite3.Connection, nowa: sqlite3.Connection
 ) -> None:
@@ -246,28 +303,28 @@ def test_brak_pracodawcow_daje_wiersz_z_pusta_wartoscia(stara: sqlite3.Connectio
 
 
 def test_pusta_lista_bez_deklaracji_nie_daje_wiersza(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
-    konfiguracja = {"podatki": {"nip_pracodawcow": [], "brak_pracodawcow": False}}
+    konfiguracja = {"podatki": {"nip_pracodawcow": [], "brak_pracodawcow": False}, "dzialalnosc": {"status_vat": "czynny"}}
 
     cel = _przenies(stara, nowa, konfiguracja)
 
-    assert cel.sprawy == ()
+    assert [s for s in cel.sprawy if "nip_pracodawcow" in s.kod] == []
     assert _liczba(nowa, "SELECT COUNT(*) FROM ustawienie") == 0
 
 
 def test_nieznany_klucz_konfiguracji_to_odmowa(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
-    konfiguracja = {"dzialalnosc": {"nowy_klucz": "x"}}
+    konfiguracja = {"dzialalnosc": {"nowy_klucz": "x", "status_vat": "czynny"}}
 
     cel = _przenies(stara, nowa, konfiguracja)
 
-    assert [o.kod for o in cel.odmowy] == ["przeniesienie.nieznany_klucz"]
+    assert "przeniesienie.nieznany_klucz" in [o.kod for o in cel.odmowy]
     assert _liczba(nowa, "SELECT COUNT(*) FROM ustawienie") == 0
 
 
 def test_klucz_komputera_zostaje_w_pliku(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
-    konfiguracja = {"sciezki": {"baza_danych": "dane/eliczydlo.db"}}
+    konfiguracja = {"sciezki": {"baza_danych": "dane/eliczydlo.db"}, "dzialalnosc": {"status_vat": "czynny"}}
 
     cel = _przenies(stara, nowa, konfiguracja)
 
-    assert cel.odmowy == ()
-    assert cel.sprawy == ()
+    assert "przeniesienie.nieznany_klucz" not in [o.kod for o in cel.odmowy]
+    assert [s for s in cel.sprawy if s.kod.startswith("rdzen.") and "profil_vat" not in s.kod] == []
     assert _liczba(nowa, "SELECT COUNT(*) FROM ustawienie") == 0

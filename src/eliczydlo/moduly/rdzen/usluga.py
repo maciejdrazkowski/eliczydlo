@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import logging
 import shutil
 import sqlite3
 import tempfile
@@ -54,7 +56,7 @@ from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
-from eliczydlo.silnik.porty import CelKopii
+from eliczydlo.silnik.porty import BladKopii, CelKopii
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
@@ -77,7 +79,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.cit_pole_zbedne",
     "rdzen.skroty_zapis",
     "rdzen.brak_firmy",
-    "rdzen.brak_configu",
+    "operacje.brak_configu",
     "rdzen.wysylka_nieudana",
     "rdzen.cel_zly",
     "rdzen.cel_brak",
@@ -89,6 +91,7 @@ NAZWA_CONFIGU = "config.toml"
 # Program zapisuje w profilach tylko to, co użytkownik wpisał w formularzu, więc tak je opisuje.
 ZRODLO_PROFILU = "Wpisane przy zakładaniu firmy."
 _CO_DALEJ_KOPII = "Sprawdź wolne miejsce i uprawnienia katalogu kopii, potem spróbuj ponownie."
+_LOG = logging.getLogger(__name__)
 _TABELA_KOPII = "kopia_zapasowa"
 # Wysyłka idzie poza komputer, więc limit czasu jak dawny rclone: zawieszony cel nie blokuje programu.
 LIMIT_WYSYLKI_S = 300
@@ -115,7 +118,7 @@ def kopia(k: Kontekst, polecenie: Kopia) -> Plik:
     # Kopię robi API kopii SQLite, a nie przepisanie pliku: zapis w toku nie trafia do połowy kopii.
     with tempfile.TemporaryDirectory() as katalog:
         sciezka = Path(katalog) / "kopia.sqlite"
-        cel = sqlite3.connect(sciezka)
+        cel = otworz(sciezka)
         try:
             k.conn.backup(cel)
         finally:
@@ -227,7 +230,7 @@ def _sprawdz_karte(p: ZalozFirme) -> None:
 
 def zapisz_config_firmy(config: Path) -> None:
     """Zapisuje config nowej firmy: nazwę bazy i katalog kopii, obie względne wobec configu."""
-    config.write_text(_TEKST_CONFIGU, encoding="utf-8")
+    config.write_text(_TEKST_CONFIGU, encoding="utf-8", newline="\n")
 
 
 def baza_aktualizuj(k: KontekstProgramu | Kontekst, _p: AktualizujBaze) -> WynikAktualizacji:
@@ -285,7 +288,7 @@ def zrob_kopie_teraz(k: Kontekst) -> WpisKopii:
         plik = zrob_kopie(k.conn, katalog, k.zegar)
         sprawdz_kopie(plik)
     except (OSError, sqlite3.Error, Odmowa) as blad:
-        powod = _powod(blad)
+        powod = _powod_kopii(blad)
         with transakcja(k.conn):
             zapisz_wpis_kopii_w_transakcji(
                 k,
@@ -324,7 +327,7 @@ def _kopia_przed_aktualizacja(conn: sqlite3.Connection, katalog: Path, zegar: Ze
     except (OSError, sqlite3.Error, Odmowa) as blad:
         raise Odmowa(
             kod="rdzen.kopia_nieudana",
-            komunikat=f"Kopia nie powstała: {_powod(blad)}.",
+            komunikat=f"Kopia nie powstała: {_powod_kopii(blad)}.",
             co_dalej=_CO_DALEJ_KOPII,
         ) from blad
 
@@ -530,7 +533,8 @@ def _config_firmy(config: Path | None) -> Path:
         )
     if not config.is_file():
         raise Odmowa(
-            kod="rdzen.brak_configu",
+            # Ten sam kod co w operacje/srodowisko.py (KOD_BRAK_CONFIGU). Usługa nie importuje warstwy operacji.
+            kod="operacje.brak_configu",
             komunikat=f"Nie ma configu firmy: {config}.",
             co_dalej="Wskaż config istniejącej firmy.",
         )
@@ -544,6 +548,20 @@ def _katalog_kopii(config: Path) -> Path:
 def _powod(blad: BaseException) -> str:
     tekst = blad.komunikat if isinstance(blad, Odmowa) else str(blad)
     return tekst.rstrip(".") or type(blad).__name__
+
+
+def _powod_kopii(blad: BaseException) -> str:
+    # Zdanie dla użytkownika: co jest nie tak z katalogiem kopii i co poprawić. Surowy błąd systemu idzie do logu.
+    if isinstance(blad, Odmowa):
+        return blad.komunikat.rstrip(".") or type(blad).__name__
+    _LOG.warning("Kopia nie powstała: %r", blad, exc_info=blad)
+    if isinstance(blad, PermissionError):
+        return "brak praw do zapisu w katalogu kopii, popraw uprawnienia tego katalogu"
+    if isinstance(blad, (FileExistsError, NotADirectoryError)):
+        return "w miejscu katalogu kopii jest plik, a nie katalog; usuń albo przenieś ten plik"
+    if isinstance(blad, OSError) and blad.errno == errno.ENOSPC:
+        return "na dysku zabrakło miejsca, zwolnij je"
+    return "nie udało się zapisać kopii, szczegóły są w logu programu"
 
 
 def _sha256(plik: Path) -> str:
@@ -593,7 +611,7 @@ def wyslij_kopie(
                 cel, katalog, f"{nip}/db", limit_s=LIMIT_WYSYLKI_S, tylko=nazwa
             )
             wyslane.append(cel.nazwa)
-    except OSError as blad:
+    except (BladKopii, OSError) as blad:
         powod = _powod(blad)
         _zapisz_wysylke(
             k,

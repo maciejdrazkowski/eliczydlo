@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.przeniesienie.cel import Cel, WyborSprawy
+from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy
 from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.zegar import Zegar
@@ -300,8 +300,10 @@ def test_podmiot_bierze_nip_regon_i_daty_z_configu(
     assert _wiersze(nowa, "SELECT id, nip, regon, krs, data_rozpoczecia, data_zakonczenia FROM podmiot") == [
         (1, "1122003017", "123456785", None, "2019-04-01", None)
     ]
-    assert _wiersze(nowa, "SELECT stara_tabela, stare_id, nowa_tabela, nowe_id FROM przeniesienie_id") == [
-        ("podmiot", "1", "podmiot", 1)
+    # Forma idzie z configu, więc jej wiersz ma pochodzenie `config` obok podmiotu.
+    assert _wiersze(nowa, "SELECT stara_tabela, stare_id, nowa_tabela, nowe_id FROM przeniesienie_id ORDER BY stara_tabela") == [
+        ("config", "firma.forma_prawna", "forma_prawna", 1),
+        ("podmiot", "1", "podmiot", 1),
     ]
     # Klucze firmy idą do podmiot, a nie do ustawienia.
     assert _wiersze(nowa, "SELECT COUNT(*) FROM ustawienie") == [(0,)]
@@ -519,10 +521,65 @@ def test_kontrahenci_cache_i_powiazany_daja_jeden_wiersz(
     assert _wiersze(nowa, "SELECT nip, identyfikator, nazwa, adres, powiazany FROM kontrahent") == [
         ("1122003017", "PL1122003017", "Dostawca Testowy", "ul. Przykładowa 1", 1)
     ]
+    # Forma z configu ma pochodzenie `config`, a kontrahenci dwa wiersze ze starej bazy.
     assert _wiersze(nowa, "SELECT stara_tabela, stare_id FROM przeniesienie_id ORDER BY stara_tabela") == [
+        ("config", "firma.forma_prawna"),
         ("kontrahenci_cache", "1122003017"),
         ("kontrahent_powiazany", "PL1122003017"),
     ]
+
+
+def test_nip_kontrahenta_zlego_ksztaltu_daje_odmowe_bez_wiersza(
+    stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
+) -> None:
+    _wstaw(stara, "kontrahenci_cache", {"nip": "12345", "nazwa": "Dostawca Testowy", "adres": "ul. Przykładowa 1"})
+
+    cel, nowa = _przenies_do_konca(nowa_baza, stara)
+
+    assert [o.kod for o in cel.odmowy] == ["rdzen.nip_zly"]
+    assert cel.odmowy[0].zrodla == (Pochodzenie("kontrahenci_cache", "12345"),)
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM kontrahent") == [(0,)]
+
+
+def test_ten_sam_nip_z_dwoma_flagami_powiazania_to_odmowa_bez_wiersza(
+    stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
+) -> None:
+    # `kontrahent_powiazany` ma klucz identyfikator, więc `1122004005` i `PL1122004005` to dwa wiersze tego
+    # samego NIP. Flagi `podmiot_powiazany` różne (0 i 1) to sprzeczne dane: kontrahent nie wchodzi.
+    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "1122004005", "podmiot_powiazany": 0})
+    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "PL1122004005", "podmiot_powiazany": 1})
+
+    cel, nowa = _przenies_do_konca(nowa_baza, stara)
+
+    assert [o.kod for o in cel.odmowy] == ["rdzen.kontrahent_sprzeczny"]
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM kontrahent") == [(0,)]
+
+
+def test_data_wpisu_krs_spoza_kalendarza_to_odmowa_bez_przeksztalcenia(
+    stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
+) -> None:
+    # CHECK GLOB w starej bazie przepuszcza 2026-13-45, więc data nie jest pewna i czytnik ją odrzuca.
+    _wstaw(stara, "przeksztalcenie", {"id": 1, "data_wpisu_krs": "2026-13-45"})
+
+    cel, nowa = _przenies_do_konca(nowa_baza, stara)
+
+    assert [o.kod for o in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
+    assert "pole data_wpisu_krs ma wartość '2026-13-45'" in cel.odmowy[0].opis
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM forma_prawna WHERE id = 1") == [(0,)]
+
+
+def test_zly_dzien_kursu_malego_podatnika_nie_bierze_dnia_z_poprzedniego_wiersza(
+    stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
+) -> None:
+    _wstaw(stara, "maly_podatnik_kurs", {"id": 1, "rok": 2025, "dzien_kursu": "2025-10-01", "kurs": "4.2600"})
+    _wstaw(stara, "maly_podatnik_kurs", {"id": 2, "rok": 2026, "dzien_kursu": "2026-13-45", "kurs": "4.2700"})
+
+    cel, nowa = _przenies_do_konca(nowa_baza, stara)
+
+    assert [(o.kod, o.zrodla) for o in cel.odmowy] == [
+        ("przeniesienie.zapis_odrzucony", (Pochodzenie("maly_podatnik_kurs", "2"),))
+    ]
+    assert _wiersze(nowa, "SELECT data_kursu, kurs FROM kurs_waluty") == [("2025-10-01", "4.2600")]
 
 
 def test_kontrahent_powiazany_z_identyfikatorem_zagranicznym_i_samym_nip(

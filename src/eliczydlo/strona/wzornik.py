@@ -1035,7 +1035,7 @@ def zapisz(katalog: Path) -> tuple[Path, ...]:
     for nazwa, szablon, dane in strony():
         html = srodowisko.get_template(szablon).render(rama=dane.rama, e=dane)
         plik = katalog / f"{nazwa}.html"
-        plik.write_text(html, encoding="utf-8")
+        plik.write_text(html, encoding="utf-8", newline="\n")
         pliki.append(plik)
     return tuple(pliki)
 

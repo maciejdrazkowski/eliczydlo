@@ -64,6 +64,7 @@ jobs:
         run: python -m przyklady.kontrola sprawdz
 
       - name: Pokrycie zmienionych modułów
+        if: ${{ !cancelled() }}
         env:
           MODULY: ${{ steps.zakres.outputs.moduly }}
         run: |
@@ -72,6 +73,7 @@ jobs:
           done
 
       - name: Kolejność commitów na gałęzi
+        if: ${{ !cancelled() }}
         run: python scripts/kolejnosc_galezi.py --baza origin/main
 
   testy:
@@ -276,6 +278,7 @@ jobs:
 
       # Następca z kluczem spoza rejestru operacji jest błędem tej kontroli.
       - name: Los testów wobec rejestru operacji
+        if: ${{ !cancelled() }}
         run: python scripts/los_testow.py sprawdz
 
   okno:
@@ -388,6 +391,7 @@ jobs:
       # Testy zasiewu starym programem: interpreter starej wersji, kopia pakietu `porownanie` i sam plik testu bez
       # `conftest.py`, bo conftest dokłada `src/` na początek ścieżki importu i przesłoniłby stary pakiet.
       - name: Testy zasiewu starym programem
+        if: ${{ !cancelled() }}
         id: zasiew_testy
         run: |
           set -euo pipefail
@@ -402,6 +406,7 @@ jobs:
 
       # Zbudowanie nowej bazy z zasiewu F02: zasiew idzie osobnym procesem starego programu pod PY_STARA.
       - name: Test zbudowania nowej bazy F02 po zasiewie
+        if: ${{ !cancelled() }}
         id: zbuduj_testy
         run: |
           set -euo pipefail
@@ -414,6 +419,7 @@ jobs:
       # PCC: przykłady z FE przez oba adaptery. Strona stara dostaje kopię `porownanie` i `przyklady`, bo przebieg
       # importuje `przyklady.format` z drzewa nowego, a drzewo starego programu go nie ma.
       - name: PCC, przykłady, strona stara
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/pcc-przyklady"
@@ -425,6 +431,7 @@ jobs:
 
       # Nierozstrzygnięte różnice PCC zostawiają ten krok czerwonym, aż każda dostanie rozstrzygnięcie albo naprawę nowego kodu.
       - name: PCC, przykłady, strona nowa i porównanie
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/pcc-przyklady"
@@ -435,6 +442,7 @@ jobs:
       # Firmy ze starym programem dla PCC: zasiew, strona stara, strona nowa i porównanie modułu. Stan czekania
       # na moduł cit (F07) jest wypisany osobno przez porównanie, a nie liczy się jako zgodność.
       - name: PCC, firmy ze starym programem
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           for FIRMA in F01 F05 F07; do
@@ -450,6 +458,7 @@ jobs:
 
       # Kontrola negatywna firmy: psuta kwota w kopii nowej odpowiedzi F01 musi dać kod 1, nie 0.
       - name: Kontrola negatywna PCC firmy F01 (psuta kwota)
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/pcc-firma-F01"
@@ -766,6 +775,7 @@ jobs:
       # Częściowa budowa z modułami już napisanymi (rdzen i pcc), dowód zgodny w każdej firmie i kontrola
       # negatywna na prawdziwych kwotach. Obecne budowanie z `moduly=()` zostaje jako osobny krok.
       - name: Częściowa budowa rdzen i pcc, dowód i kontrola negatywna
+        if: ${{ !cancelled() }}
         id: czesciowa
         env:
           FIRMA: ${{ matrix.firma }}

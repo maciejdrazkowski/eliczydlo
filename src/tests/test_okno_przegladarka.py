@@ -386,6 +386,8 @@ def test_import_ramki_nie_ciagnie_pakietu_eliczydlo(tmp_path: Path) -> None:
         "import importlib.util, sys\n"
         f"spec = importlib.util.spec_from_file_location('ramka', r'{sciezka}')\n"
         "modul = importlib.util.module_from_spec(spec)\n"
+        # Dataclass z `slots=True` szuka modułu klasy w `sys.modules`, więc moduł trzeba tam wpisać przed wykonaniem.
+        "sys.modules['ramka'] = modul\n"
         "spec.loader.exec_module(modul)\n"
         "assert not any(n == 'eliczydlo' or n.startswith('eliczydlo.') for n in sys.modules)\n"
         "assert 'webview' not in sys.modules\n"

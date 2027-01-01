@@ -371,3 +371,45 @@ def test_usluga_zwolnienie_z_deklaracja_nie_wchodzi_do_zbiorczej(conn: sqlite3.C
     kwoty = sorted(z.kwota for z in zobowiazania if z.kwota is not None)
     assert kwoty == [Decimal("300")]
     assert [z.kwota for z in zobowiazania].count(None) == 1
+
+
+def test_i_grupa_brat_z_aktem_i_przelewem_zwolniona_bez_terminu() -> None:
+    # Przykład 12 z planu M2d: brat, 50 000 zł, przelew tak, akt notarialny: lit. b, 0 zł bez terminu.
+    ob = _zwykla("50000.00", osoba=True, akt=True, pieniadze=True)
+    assert _podatek(ob) == Decimal("0")
+    assert ob.termin("pcc.termin_zaplaty") is None
+
+
+def test_i_grupa_w_spolce_zoo_odmawia_kodem_nie_dotyczy_spolki() -> None:
+    # Przykład 15 z planu M2d: pożyczka od osoby z I grupy w spółce z o.o. nie jest tą regułą.
+    dane = DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal("50000.00"), Pozyczkodawca.I_GRUPA)
+    blad = _odmowa(lambda: _licz(dane, DZIEN, SPOLKA_ZOO))
+    assert blad.kod == "pcc.i_grupa_nie_dotyczy_spolki"
+
+
+def test_i_grupa_przed_16_02_2026_brak_reguly() -> None:
+    # Przykład 16 z planu M2d: dzień 15.02.2026 jest przed pierwszym dniem obowiązywania reguły.
+    dane = DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal("50000.00"), Pozyczkodawca.I_GRUPA)
+    blad = _odmowa(lambda: _licz(dane, date(2026, 2, 15)))
+    assert blad.kod == "przepisy.brak_reguly"
+
+
+def test_i_grupa_brat_bez_przelewu_placi_69_zl() -> None:
+    # Przykład 7 z planu M2d: brat, 50 000 zł bez przelewu i bez aktu: nadwyżka 13 880 zł, 0,5 % to 69,40 zł.
+    ob = _zwykla("50000.00", osoba=True, akt=False, pieniadze=False)
+    assert _podatek(ob) == Decimal("69")
+    assert ob.termin("pcc.termin_zaplaty").dzien == TERMIN_ZWYKLY
+
+
+def test_ujawniona_k2_brat_36125_zl_placi_1_zl() -> None:
+    # Przykład K2 z planu M2d: brat, 36 125 zł bez przelewu: 5 zł ponad kwotę wolną razy 20 % to 1 zł.
+    ob = _ujawniona("36125.00", osoba=True, akt=False, pieniadze=False)
+    assert _podatek(ob) == Decimal("1")
+
+
+def test_ujawniona_k4_zlozona_w_terminie_bez_przelewu_nadal_placi_2776_zl() -> None:
+    # Przykład K4 z planu M2d: deklaracja z terminem nie ma znaczenia, gdy nie ma dowodu przelewu.
+    ob = _ujawniona(
+        "50000.00", osoba=True, akt=False, pieniadze=False, deklaracja=DeklaracjaRodziny.ZLOZONA_W_TERMINIE
+    )
+    assert _podatek(ob) == Decimal("2776")

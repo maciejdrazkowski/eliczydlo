@@ -84,15 +84,28 @@ def _tabele_modulu(modul: str) -> set[str]:
     return {tabela.stara for tabela in wczytaj(zamkniecie.OPISY / f"{modul}.toml").tabele}
 
 
+def _dodaj_dane_poza_rdzeniem(baza: Path) -> None:
+    # Zasiew F02 ma dane tylko w rdzeniu. Fikcyjny wiersz w tabeli modułu vat daje tabelę,
+    # którą raport musi wymienić przy brakującym module.
+    with closing(sqlite3.connect(baza)) as conn:
+        conn.execute("INSERT INTO zerowa_sprzedaz_vat (rok) VALUES (2026)")
+        conn.commit()
+
+
 def test_zbuduj_f02_samym_rdzeniem_pomija_reszte_niepustych_tabel(tmp_path: Path) -> None:
     config, stara = _zasiej_starym_programem(tmp_path)
+    _dodaj_dane_poza_rdzeniem(stara)
     niepuste = _niepuste_tabele(stara)
     rdzen = _tabele_modulu("rdzen")
+    # Bez danych poza rdzeniem sprawdzenie pominiętych tabel byłoby puste i nic by nie dowodziło.
+    assert niepuste - rdzen
 
     raport = zbuduj(stara, config, tmp_path / "nowa.sqlite", ("rdzen",), (), ZEGAR, czesciowo=True)
 
     # Niepusta tabela rdzenia zostaje przeniesiona, a każda inna niepusta trafia do pominiete.
     assert not set(raport.pominiete) & (niepuste & rdzen)
     assert (niepuste - rdzen) <= set(raport.pominiete)
-    # Gdy F02 ma dane poza rdzeniem, budowa jest częściowa i nie jest pełna.
-    assert raport.pelny is (not niepuste - rdzen)
+    # Żaden moduł nie jest jeszcze gotowy (`gotowosc.GOTOWE` jest puste), więc budowa samym rdzeniem nie jest pełna.
+    # Moduł tabeli z danymi musi być w brakach.
+    assert "vat" in raport.brakujace_moduly
+    assert raport.pelny is False

@@ -12,6 +12,16 @@ sha256 = "3ead4dab124dbbb8eea8b6bb9470dd795a4b871420fbd5de384c3cef41315ede"
 tresc = "1) następujące czynności cywilnoprawne:\na) umowy sprzedaży oraz zamiany rzeczy i praw majątkowych,\nb) umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku,\nc) (uchylona)\nd) umowy darowizny – w części dotyczącej przejęcia przez obdarowanego długów i ciężarów albo zobowiązań darczyńcy,\ne) umowy dożywocia,\nf) umowy o dział spadku oraz umowy o zniesienie współwłasności – w części dotyczącej spłat lub dopłat,\ng) (uchylona)\nh) ustanowienie hipoteki,\ni) ustanowienie odpłatnego użytkowania, w tym nieprawidłowego, oraz odpłatnej służebności,\nj) umowy depozytu nieprawidłowego,\nk) umowy spółki;"
 
 [[jednostka]]
+jednostka = "art. 1 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "6786bec373301e10637cdb5cafba14e88659f5f47d4439820191a8552db9c67f"
+tresc = "2) zmiany umów wymienionych w pkt 1, jeżeli powodują one podwyższenie podstawy opodatkowania podatkiem od czynności cywilnoprawnych, z zastrzeżeniem ust. 3 pkt 4;"
+
+[[jednostka]]
 jednostka = "art. 1 ust. 3 pkt 1"
 
 [[jednostka.wersja]]
@@ -62,6 +72,26 @@ sha256 = "b267a794f42e71c347d25b5252b38e4528c0b8849d0a910092eabe019056c823"
 tresc = "2. Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
 
 [[jednostka]]
+jednostka = "art. 10 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "4b314bb5d07bb794de799b232d95460beee4f1d7e6daa832782c89dd1accb8d0"
+tresc = "3. Płatnicy obowiązani są uzależnić dokonanie czynności cywilnoprawnej od uprzedniego zapłacenia podatku."
+
+[[jednostka]]
+jednostka = "art. 1a pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "f86db46f75f96c1f6e981557b0312548d323ee18af3662d380f4741eb88be5fc"
+tresc = "1) spółka osobowa – spółkę: cywilną, jawną, partnerską, komandytową lub komandytowo-akcyjną;"
+
+[[jednostka]]
 jednostka = "art. 2 pkt 4"
 
 [[jednostka.wersja]]
@@ -70,6 +100,16 @@ eli_tekstu = "DU/2026/191"
 stan_prawny = 2026-02-16
 sha256 = "100dfa93f543ce2eb73bcb1cae01608b433af4cfb223da3167314457febace5d"
 tresc = "4) czynności cywilnoprawne, inne niż umowa spółki i jej zmiany:\na) w zakresie, w jakim są opodatkowane podatkiem od towarów i usług, z wyjątkiem umów sprzedaży, których przedmiotem jest lokal mieszkalny stanowiący odrębną nieruchomość, opodatkowanych zgodnie z art. 7a,\nb) jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności, z wyjątkiem:\n– umów sprzedaży i zamiany, których przedmiotem jest nieruchomość\n\nlub jej część, albo prawo użytkowania wieczystego, spółdzielcze\n\nwłasnościowe prawo do lokalu, prawo do domu jednorodzinnego\n\nw spółdzielni mieszkaniowej lub prawo do miejsca postojowego\n\nw garażu wielostanowiskowym lub udział w tych prawach,\n– umów sprzedaży udziałów i akcji w spółkach handlowych,\nc) niepodlegające podatkowi od towarów i usług na podstawie art. 8c ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, z wyjątkiem:\n– umów sprzedaży i zamiany, których przedmiotem jest nieruchomość\n\nlub jej część, albo prawo użytkowania wieczystego, spółdzielcze\n\nwłasnościowe prawo do lokalu, prawo do domu jednorodzinnego w\n\nspółdzielni mieszkaniowej lub prawo do miejsca postojowego w garażu\n\nwielostanowiskowym lub udział w tych prawach,\n– umów sprzedaży udziałów i akcji w spółkach handlowych;"
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "3566a2ee25f2481f82fc8473dba154eb794fc364b924bea2e7e350e4677161e5"
+tresc = "1) z chwilą dokonania czynności cywilnoprawnej;"
 
 [[jednostka]]
 jednostka = "art. 3 ust. 1 pkt 2"
@@ -172,6 +212,16 @@ sha256 = "ae06416cc37a047f085508605b5de3dad4a1462725b2cd32b0887691bf9c98d1"
 tresc = "1) wartość świadczeń za lat 10 albo"
 
 [[jednostka]]
+jednostka = "art. 6 ust. 6 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "5ceada925cf1bc8c90554323ada53953be0ec3252e6d1a56eaab21427b95c215"
+tresc = "2) wartość świadczeń należnych w miarę wykonywania umowy."
+
+[[jednostka]]
 jednostka = "art. 6 ust. 7"
 
 [[jednostka.wersja]]
@@ -190,6 +240,26 @@ eli_tekstu = "DU/2026/191"
 stan_prawny = 2026-02-16
 sha256 = "759f486552807ce046bf9a33fbf26fe4ffcd8f5c5b8b74b1078d0331e45ae5e5"
 tresc = "9. Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się:\n1) kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany, jeżeli powoduje ona zwiększenie majątku spółki albo podwyższenie kapitału zakładowego;\n2) opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego.\n3) (uchylony)\n4) (uchylony)\n5) (uchylony)\n6) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 9 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "26e5cd79165e7d9750335ebb68d4c3b8411ac7dea0feaa7b913432cc6ef1236b"
+tresc = "1) kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany, jeżeli powoduje ona zwiększenie majątku spółki albo podwyższenie kapitału zakładowego;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 9 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "5c6143be27163282d17ef0f931b181a35da6e7ae1e0e9891c52cea74b33d574f"
+tresc = "2) opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego."
 
 [[jednostka]]
 jednostka = "art. 7 ust. 1 pkt 1"
@@ -230,6 +300,16 @@ eli_tekstu = "DU/2026/191"
 stan_prawny = 2026-02-16
 sha256 = "ebca7af40a938a4be4f0e9c058c258e9aa1225daa4a5ad6947b33c26f3dba5c4"
 tresc = "1) podatnik powołuje się na fakt zawarcia umowy pożyczki, depozytu nieprawidłowego lub ustanowienia użytkowania nieprawidłowego albo ich zmiany, a należny podatek od tych czynności nie został zapłacony;"
+
+[[jednostka]]
+jednostka = "art. 7 ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "c8af1ad287bda323f770556f44ccda2f1e794941e7f92da7f23629444e8c960a"
+tresc = "2) biorący pożyczkę, o którym mowa w art. 9 pkt 10 lit. b, powołuje się na fakt zawarcia umowy pożyczki, a nie spełnił warunku udokumentowania otrzymania pieniędzy na rachunek bankowy, albo jego rachunek prowadzony przez spółdzielczą kasę oszczędnościowo-kredytową lub przekazem pocztowym."
 
 [[jednostka]]
 jednostka = "art. 9 pkt 10"

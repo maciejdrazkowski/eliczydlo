@@ -83,7 +83,13 @@ from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, pobierz, tekst, wypis
 
 SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC))
-from _jednostki import podstawy_danych, podstawy_regul, rozdziel_brzmienia, wytnij_jednostke  # noqa: E402
+from _jednostki import (  # noqa: E402
+    data_zmiany_z_artykulu,
+    podstawy_danych,
+    podstawy_regul,
+    rozdziel_brzmienia,
+    wytnij_jednostke,
+)
 
 #: Katalog pakietu z `przepisy/` i `moduly/`, z którego czytają się dane, reguły i brzmienia.
 KATALOG_ELICZYDLO = SRC / "eliczydlo"
@@ -352,7 +358,7 @@ def klucze_aktu(eli: str, katalog: Path | None = None) -> str:
     """
     dane, reguly = _podstawy_aktu(eli, katalog or KATALOG_ELICZYDLO)
     if not dane and not reguly:
-        return "klucze nieprzypisane w danych i regułach"
+        return "klucze nieprzypisane, sprawdź `podatki gotowosc`"
     stare = wczytaj_stare_klucze()
     opisy_danych = [
         f"`{klucz}` ({'; '.join(jednostki)})" + (f", stary klucz `{stare[klucz]}`" if klucz in stare else "")
@@ -382,8 +388,13 @@ def _eli_z_nazwy_pliku(nazwa: str) -> str:
     return f"{rodzaj}/{rok}/{pozycja}"
 
 
-def wczytaj_brzmienia(katalog: Path | None = None) -> dict[str, dict[str, ZapisaneBrzmienie]]:
-    """ELI aktu, jednostka i zapisane brzmienie w najnowszej wersji jednostki."""
+def wczytaj_brzmienia(katalog: Path | None = None, dzien: date | None = None) -> dict[str, dict[str, ZapisaneBrzmienie]]:
+    """ELI aktu, jednostka i zapisane brzmienie wersji obowiązującej w `dzien`.
+
+    Wersja, która dopiero wejdzie w życie po `dzien`, nie jest jeszcze tekstem do porównania. Gdy żadna nie
+    obowiązuje jeszcze w `dzien`, bierze się najstarszą, bo ona jest najbliższa.
+    """
+    dzien = dzien or datetime.now(timezone.utc).date()
     wynik: dict[str, dict[str, ZapisaneBrzmienie]] = {}
     for plik in sorted(((katalog or KATALOG_ELICZYDLO) / "przepisy" / "jednostki").glob("*.toml")):
         with plik.open("rb") as otwarty:
@@ -393,7 +404,8 @@ def wczytaj_brzmienia(katalog: Path | None = None) -> dict[str, dict[str, Zapisa
             wersje = wpis.get("wersja", [])
             if not wersje:
                 continue
-            aktualna = max(wersje, key=lambda wersja: wersja["od"])
+            obowiazujace = [wersja for wersja in wersje if date.fromisoformat(str(wersja["od"])) <= dzien]
+            aktualna = max(obowiazujace or wersje, key=lambda wersja: wersja["od"])
             jednostki[str(wpis["jednostka"])] = ZapisaneBrzmienie(
                 str(aktualna["eli_tekstu"]), str(aktualna["tresc"]), str(aktualna["sha256"])
             )
@@ -419,8 +431,12 @@ def _do_porownania(tekst_jednostki: str) -> str:
     """Tekst do porównania z zapisanym brzmieniem: bez przypisów i z jednym znakiem dla obu myślników.
 
     Myślnik `—` i `–` różnią się tylko składem między wydaniami tekstu, więc zmiana jednego na drugi nie jest zmianą przepisu.
+    Białe znaki zostają zredukowane do pojedynczych spacji: łamanie wiersza w zdaniu robi PDF, a zapis trzyma tekst w jednej linii.
     """
-    return _bez_przypisow(tekst_jednostki).replace("\u2014", "\u2013")
+    bez_przypisow = _bez_przypisow(tekst_jednostki).replace("\u2014", "\u2013")
+    # Zapis części wersji trzyma nagłówek `§ N.`, części nie; porównanie go pomija, bo nie jest treścią zdania.
+    bez_naglowka = re.sub(r"^§ \d+[a-z]*\.\s+", "", bez_przypisow.lstrip())
+    return " ".join(bez_naglowka.split())
 
 
 # --- Dane przepisów: zgłoszenia o końcu wartości ---
@@ -609,18 +625,21 @@ def _wiersz_bez_porownania(nazwa: str, powod: str, jednostki: Sequence[str]) -> 
     return f"- {len(jednostki)} jednostek w {nazwa}: do ręcznego sprawdzenia, {powod}. Jednostki: {lista}"
 
 
-def _czesc_na_dzien(fragment: str, dzien: date) -> tuple[str, str, date | None] | None:
+def _czesc_na_dzien(fragment: str, dzien: date, data_z_artykulu: date | None = None) -> tuple[str, str, date | None] | None:
     """Część brzmienia obowiązująca na `dzien`, część przed zmianą i data zmiany, tak jak dzieli je `akty_eli.py`.
 
     Zmiana z marginesu obowiązuje od swojego dnia włącznie, więc tego dnia jest już część po dacie. Tekst,
     którego znaczników nie da się rozdzielić, daje `None`: o treści rozstrzyga człowiek.
     """
     try:
-        przed, po, zmiana = rozdziel_brzmienia(fragment)
+        przed, po, zmiana = rozdziel_brzmienia(fragment, data_z_artykulu=data_z_artykulu)
     except ValueError:
         return None
     if zmiana is None:
         return przed, przed, None
+    if po is None:
+        # `rozdziel_brzmienia` podaje brzmienie po dacie razem z datą, więc brak go to błąd programu, nie tekst do sprawdzenia.
+        raise ValueError(f"zmiana z {zmiana} bez brzmienia po dacie")
     return (po if dzien >= zmiana else przed), przed, zmiana
 
 
@@ -669,7 +688,7 @@ def jednostki_zmiany(
             if zapisane is None or fragment is None:
                 bez_porownania.append(jednostka)
                 continue
-            czesc = _czesc_na_dzien(fragment, dzisiaj)
+            czesc = _czesc_na_dzien(fragment, dzisiaj, data_zmiany_z_artykulu(tekst_nowy, jednostka))
             if czesc is None:
                 bez_porownania.append(jednostka)
                 continue
@@ -745,7 +764,7 @@ def sprawdz_zmiany_eli(
     if akty is None:
         akty = wczytaj_akty()
     if brzmienia is None:
-        brzmienia = wczytaj_brzmienia()
+        brzmienia = wczytaj_brzmienia(dzien=dzisiaj)
     if czytaj is None:
         czytaj = partial(tekst_aktu, pobierz)
     if dzisiaj is None:
@@ -1051,10 +1070,20 @@ def sprawdz_tytuly_eli(
             raport.ostrzezenia.append(f"pominięto tytuły „{fraza.fraza}”: odpowiedź nie jest dokumentem JSON ({blad})")
             continue
         pozycje = odpowiedz.get("items") if isinstance(odpowiedz, dict) else None
-        if not isinstance(pozycje, list) or not pozycje:
+        licznik = odpowiedz.get("count") if isinstance(odpowiedz, dict) else None
+        if not isinstance(pozycje, list) or not isinstance(licznik, int):
             raport.ostrzezenia.append(
-                f"pominięto tytuły „{fraza.fraza}”: wyszukiwarka nie zwróciła pozycji (fraza albo układ odpowiedzi mógł się zmienić)"
+                f"pominięto tytuły „{fraza.fraza}”: odpowiedź bez pól items i count (układ odpowiedzi mógł się zmienić)"
             )
+            continue
+        if licznik != len(pozycje):
+            raport.ostrzezenia.append(
+                f"pominięto tytuły „{fraza.fraza}”: licznik {licznik} nie zgadza się z listą ({len(pozycje)} pozycji)"
+            )
+            continue
+        if not pozycje:
+            # Poprawna odpowiedź bez trafień (licznik 0) nie jest ostrzeżeniem: fraza po prostu nie ma nowych aktów.
+            raport.sprawdzone.append(f"tytuły „{fraza.fraza}”: wyszukiwarka nie zwróciła pozycji")
             continue
         nowe = [pozycja for pozycja in pozycje if isinstance(pozycja, dict) and pozycja.get("ELI") not in fraza.znane]
         if od is not None:

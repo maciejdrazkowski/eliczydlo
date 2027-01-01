@@ -212,11 +212,18 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
         assert ekran is not None
 
         wolania_adaptera: list[str] = []
+        # Okno liczy zaliczkę też w tle: ekran skrzynki pracy bierze bieżący miesiąc, a od 1 stycznia 2027 to
+        # 2027-01, czyli miesiąc okresu. Dlatego liczy się tylko usługa wołana z adaptera przycisku.
+        w_adapterze: list[None] = []
         oryginalny_adapter = polecenia.policz_zaliczke_cit
 
         def _spy_adapter(cfg, conn, *, kontekst, miesiac):
             wolania_adaptera.append(miesiac)
-            return oryginalny_adapter(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+            w_adapterze.append(None)
+            try:
+                return oryginalny_adapter(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+            finally:
+                w_adapterze.pop()
 
         monkeypatch.setattr(polecenia, "policz_zaliczke_cit", _spy_adapter)
 
@@ -240,7 +247,8 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
         )
 
         def _spy_usluga(cfg, conn, *, okres_id, miesiac):
-            wolania_uslugi.append((okres_id, miesiac))
+            if w_adapterze:
+                wolania_uslugi.append((okres_id, miesiac))
             return falszywa_zaliczka
 
         monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)

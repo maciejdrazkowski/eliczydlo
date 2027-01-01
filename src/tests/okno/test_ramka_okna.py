@@ -246,3 +246,24 @@ def test_serwer_na_http_daje_zly_adres() -> None:
         ramka.sprawdz_adres("http://ksiegi.example")
     assert blad.value.kod == "okno.zly_adres"
     ramka.sprawdz_adres("https://ksiegi.example")
+
+
+def test_zlecenie_z_odmowa_na_liscie_pokazuje_przyczyne(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, komunikaty: list[str]
+) -> None:
+    # Odpowiedź budowana przez prawdziwy serializer operacji: odmowa to lista obiektów (kontrakt FB).
+    from eliczydlo.operacje.cli import _koperta, _odmowa
+
+    odpowiedz = _koperta(
+        stan="odmowa",
+        id_polecenia=None,
+        odmowa=(_odmowa("zlecenie.zle", "Zlecenia nie da się wykonać.", "Sprawdź plik zlecenia."),),
+    )
+    program = tmp_path / "program.py"
+    program.write_text(f"import sys\nprint({odpowiedz!r})\nsys.exit(1)\n", encoding="utf-8")
+    zlecenie = tmp_path / "zlecenie-ksiag.json"
+    zlecenie.write_text("{}", encoding="utf-8")
+
+    assert ramka.wykonaj_zlecenie((sys.executable, str(program)), zlecenie) == 1
+    assert komunikaty == ["Zlecenia nie da się wykonać. Sprawdź plik zlecenia."]
+    assert zlecenie.exists()

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 19 ust. 2"
+
+[[jednostka.wersja]]
+od = 1997-01-08
+eli_tekstu = "DU/1997/14"
+stan_prawny = 1997-01-08
+sha256 = "d4348e6aafbad4d7673a2ba1413d4bb4224b73d5acf9a66d606d39dbf11d9d2b"
+tresc = "2. Współc z y n nik usta la się odejmując od liczby dni\nw danym roku kalendarzowym łączną liczbę przypada·\njącyc h w tym roku niedziel i świąt oraz dodatkowych\n\nPoz. 14 i 15\n\ndni wolnych od pracy, o których mowa wart. 129 1 § 1\ni art. 129 2 Kodeksu pracy, a otrzymany wynik dzieli się\nprzez 12."

@@ -7,11 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.przeniesienie import budowa, gotowosc
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.przeniesienie.opis import (
     OpisModulu,
     TypKolumny,
     sprawdz_kompletnosc,
     wczytaj,
+    wczytaj_gotowe,
     zarejestruj,
 )
 
@@ -92,6 +95,34 @@ def test_wczytaj_typy_kolumn_i_chwile(tmp_path: Path) -> None:
     assert tabela.chwile == {"utworzono": "0267"}
     assert [kontrola.nazwa for kontrola in opis.kontrole] == ["ekwiwalent razem", "podstawa miesieczna"]
     assert opis.blokady_cofniecia[0].tabela == "faktura_sprzedazy"
+
+
+def test_wczytaj_gotowe_modul_z_historia_bez_opisu_daje_odmowe(tmp_path: Path) -> None:
+    # bank ma tabele w starym programie, więc bez opisu nie wolno go przenieść. Zamiast wyjątku systemu plików jest odmowa.
+    with pytest.raises(Odmowa) as blad:
+        wczytaj_gotowe(tmp_path, ("bank",))
+
+    assert blad.value.kod == "przeniesienie.opis_brak"
+
+
+def test_wczytaj_gotowe_modul_bez_historii_przechodzi_bez_opisu(tmp_path: Path) -> None:
+    # Nowy moduł bez odpowiednika w starym programie nie ma opisu przeniesienia i nie jest to błąd.
+    assert not gotowosc.ma_stara_historie("modul_nowy")
+    assert wczytaj_gotowe(tmp_path, ("modul_nowy",)) == ()
+
+
+def test_wczytaj_gotowe_czyta_opis_gotowego_modulu() -> None:
+    opisy = wczytaj_gotowe(budowa.OPISY_DIR, ("rdzen",))
+
+    assert len(opisy) == 1
+    assert opisy[0].tabele
+
+
+def test_kazdy_gotowy_modul_z_historia_ma_opis_w_repozytorium() -> None:
+    # Komplet opisów dla GOTOWE: każdy gotowy moduł z tabelami w starym programie ma plik w przeniesienie/opisy.
+    for wpis in gotowosc.GOTOWE:
+        if gotowosc.ma_stara_historie(wpis.modul):
+            assert (budowa.OPISY_DIR / f"{wpis.modul}.toml").is_file(), wpis.modul
 
 
 def test_wczytaj_odrzuca_nieznany_typ_kolumny(tmp_path: Path) -> None:

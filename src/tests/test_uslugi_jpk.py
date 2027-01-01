@@ -38,7 +38,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import klucz_kwoty_autoryzujacej, oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
@@ -78,7 +78,7 @@ def _cfg(
             # pliku kończyłaby się `KeyError`, nie tylko testy V-9.
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": status_vat or "niezarejestrowany"},
             "jpk": {
-                "kwota_przychodu_2024": "50000.00",
+                klucz_kwoty_autoryzujacej(): "50000.00",
                 "srodowisko_domyslne": "test",
                 # `base_url_demo` obecny ŚWIADOMIE: bez niego odmowę
                 # nieznanego środowiska dałby już odczyt adresu, a test
@@ -1729,7 +1729,7 @@ def test_brak_kwoty_przychodu_odmawia_przed_wierszem_proby(tmp_path, conn, konte
     cfg = _cfg(tmp_path)
     # Konfiguracja bez kwoty z roku N-2 (2024 w `_cfg`): program ma odmówić, nie zgadywać.
     cfg_bez_kwoty = _cfg(tmp_path)
-    del cfg_bez_kwoty.dane_surowe["jpk"]["kwota_przychodu_2024"]
+    del cfg_bez_kwoty.dane_surowe["jpk"][klucz_kwoty_autoryzujacej()]
     if rodzaj == "v7m":
         _wstaw_deklaracje(conn, tmp_path, "2026-08")
 

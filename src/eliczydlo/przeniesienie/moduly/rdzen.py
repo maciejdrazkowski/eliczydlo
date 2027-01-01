@@ -18,13 +18,14 @@ from pathlib import Path
 from typing import TypeVar
 
 from eliczydlo.moduly.rdzen.dane_zapisy import RODZAJE_WPLAT
+from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
-from eliczydlo.przeniesienie.kwoty import na_gr
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.moduly import rdzen_dokumenty, rdzen_dziennik
+from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.firma import DOPUSZCZALNE, DOPUSZCZALNE_WSPOLNIKA, Cechy, Forma, Ksiega, Opodatkowanie
 
 LOS_KONFIGURACJI = Path(__file__).resolve().parents[1] / "los_konfiguracji.tsv"
 
@@ -151,9 +152,11 @@ def kartoteki(z: Zrodlo, c: Cel) -> None:
     _kursy(z, c)
     _ustawienia(z, c)
     _forma_w_configu(z, c)
-    _profile(z, c)
+    wpis = _wpis_przeksztalcenia(z, c)
+    _profile(z, c, wpis)
+    _status_vat_z_configu(z, c)
     _podmiot(z, c)
-    _forma_prawna(z, c)
+    _forma_prawna(z, c, wpis)
     _osoby(z, c)
     _umowy(z, c)
     _wspolnicy(z, c)
@@ -176,8 +179,10 @@ LADOWANIE: tuple[Ladowanie, ...] = (
 
 def _kursy(z: Zrodlo, c: Cel) -> None:
     grupy: dict[tuple[str, str, str], list[_Kurs]] = {}
-    for kurs in _kursy_ze_starych_tabel(z):
-        grupy.setdefault((kurs.cel, kurs.waluta, kurs.data_kursu), []).append(kurs)
+    for kurs in _kursy_ze_starych_tabel(z, c):
+        with wiersz_starej(c, kurs.z.stara_tabela, kurs.z.stare_id):
+            odczyt.kurs("kurs", kurs.kurs)
+            grupy.setdefault((kurs.cel, kurs.waluta, kurs.data_kursu), []).append(kurs)
     for (_, waluta, dzien), wiersze in grupy.items():
         zrodla = tuple(w.z for w in wiersze)
         wybrany = _wybrany_kurs(c, zrodla, waluta, dzien, wiersze)
@@ -224,7 +229,7 @@ def _wybrany_kurs(
     )
 
 
-def _kursy_ze_starych_tabel(z: Zrodlo) -> Iterator[_Kurs]:
+def _kursy_ze_starych_tabel(z: Zrodlo, c: Cel) -> Iterator[_Kurs]:
     for w in z.wiersze("kurs_ebc_waluty"):
         rok, dzien = _napis(w["rok"]), _napis(w["dzien_kursu"])
         yield _Kurs(
@@ -236,7 +241,7 @@ def _kursy_ze_starych_tabel(z: Zrodlo) -> Iterator[_Kurs]:
             kurs=_napis(w["kurs"]),
             tabela=None,
             data_publikacji=None,
-            zrodlo=_tekst(w["zrodlo"]),
+            zrodlo=odczyt.tekst(w["zrodlo"]),
         )
     for w in z.wiersze("kurs_euro_sme"):
         rok, dzien = _napis(w["rok"]), _napis(w["dzien_kursu"])
@@ -249,21 +254,27 @@ def _kursy_ze_starych_tabel(z: Zrodlo) -> Iterator[_Kurs]:
             kurs=_napis(w["kurs"]),
             tabela=None,
             data_publikacji=None,
-            zrodlo=_tekst(w["zrodlo"]),
+            zrodlo=odczyt.tekst(w["zrodlo"]),
         )
     for w in z.wiersze("maly_podatnik_kurs"):
+        dzien_kursu: date | None = None
+        with wiersz_starej(c, "maly_podatnik_kurs", w["id"]):
+            dzien_kursu = odczyt.data("dzien_kursu", w["dzien_kursu"])
+        if dzien_kursu is None:
+            # Zły dzień jest już odmową wiersza; kurs bez własnego dnia nie może dostać dnia z poprzedniego.
+            continue
         yield _Kurs(
             z=Pochodzenie("maly_podatnik_kurs", _napis(w["id"])),
             cel=CEL_MALY_PODATNIK,
             waluta="EUR",
             na=_napis(w["rok"]),
-            data_kursu=_napis(w["dzien_kursu"]),
+            data_kursu=dzien_kursu.isoformat(),
             kurs=_napis(w["kurs"]),
-            tabela=_tekst(w["tabela"]),
-            data_publikacji=_tekst(w["data_publikacji"]),
+            tabela=odczyt.tekst(w["tabela"]),
+            data_publikacji=odczyt.tekst(w["data_publikacji"]),
             zrodlo=None,
         )
-    oss = [(_napis(w["dzien"]), _napis(w["kurs_pln"]), _tekst(w["zrodlo"])) for w in z.wiersze("oss_kurs_ebc")]
+    oss = [(_napis(w["dzien"]), _napis(w["kurs_pln"]), odczyt.tekst(w["zrodlo"])) for w in z.wiersze("oss_kurs_ebc")]
     dni = frozenset(date.fromisoformat(dzien) for dzien, _, _ in oss)
     for dzien, kurs_pln, zrodlo in oss:
         yield _Kurs(
@@ -329,13 +340,52 @@ def _ustawienia(z: Zrodlo, c: Cel) -> None:
         # Klucze `komputer` zostają w pliku, a `znika` nie wchodzą do bazy.
 
 
+def _status_vat_z_configu(z: Zrodlo, c: Cel) -> None:
+    """Status VAT z configu, gdy stara baza nie ma profilu VAT, bo wtedy config jest jedynym źródłem.
+
+    Brak klucza i pusty napis znaczą to samo: właściciel nie podał statusu. Program nie zgaduje, więc pyta
+    o wybór, a po nim status ma dzień z `rdzen.profil_vat_od`. Wartość spoza trzech statusów to odmowa,
+    bo wpis w starym programie jest błędny i nowy układ go nie zna.
+    """
+    if _ma_profil_vat(z):
+        # Gdy stara baza ma profil VAT, jego okna już są w nowej bazie, a config to źródło zapasowe.
+        return
+    zrodlo = (Pochodzenie("config", _KLUCZ_STATUS_VAT),)
+    liczba = c.liczba_odmow()
+    wartosc: str | None = None
+    with odczyt.konfiguracja(c, _KLUCZ_STATUS_VAT):
+        wartosc = odczyt.tekst_konfiguracji(_KLUCZ_STATUS_VAT, _wartosc_konfiguracji(z, _KLUCZ_STATUS_VAT))
+    if c.liczba_odmow() > liczba:
+        # Zły typ statusu (lista, tabela, logiczna) to odmowa, a nie pytanie o pusty status.
+        return
+    if wartosc is not None and wartosc in _STATUSY_VAT:
+        dzien = c.data("rdzen.profil_vat_od", zrodlo, "Od kiedy obowiązuje status VAT firmy?")
+        if dzien is not None:
+            c.wstaw("profil_vat", {"status": wartosc, "od": dzien.isoformat()}, zrodla=zrodlo)
+        return
+    if wartosc is None or wartosc == "":
+        wybor = c.sprawa(
+            "rdzen.profil_vat_status",
+            zrodlo,
+            "Jaki status VAT ma firma? Config nie podaje statusu.",
+            tuple(sorted(_STATUSY_VAT)),
+        )
+        if wybor is None:
+            return
+        dzien = c.data("rdzen.profil_vat_od", zrodlo, "Od kiedy obowiązuje status VAT firmy?")
+        if dzien is not None:
+            c.wstaw("profil_vat", {"status": wybor, "od": dzien.isoformat()}, zrodla=zrodlo)
+        return
+    _odmowa_wartosci(c, zrodlo, _KLUCZ_STATUS_VAT, wartosc)
+
+
 def _firmowy(
     z: Zrodlo, c: Cel, klucz: str, wpis: _Los, wartosc: object, zrodlo: tuple[Pochodzenie, ...]
 ) -> None:
     if wpis.tabela not in ("profil_vat", "ustawienie"):
         raise ValueError(f"Los {klucz} wskazuje tabelę {wpis.tabela}, której moduł rdzen nie zapisuje.")
-    if klucz == _KLUCZ_STATUS_VAT and _ma_profil_vat(z):
-        # Status VAT z configu to źródło zapasowe: gdy stara baza ma profil VAT, jego okna już są w nowej bazie.
+    if klucz == _KLUCZ_STATUS_VAT:
+        # Status VAT obsługuje `_status_vat_z_configu`, bo ma wybór, a nie tylko wartość.
         return
     if klucz == _KLUCZ_NAZWY_FIRMY:
         # Nazwa firmy nie ma w starej bazie daty, a `ustawienie` czyta ją bez sprawy. Dzień to
@@ -368,10 +418,15 @@ def _ma_profil_vat(z: Zrodlo) -> bool:
 
 
 def _pracodawcy(dane: Mapping[str, object], c: Cel) -> None:
-    lista = dane.get(_NIP_PRACODAWCOW, [])
-    brak = dane.get(_BRAK_PRACODAWCOW, False)
-    if not isinstance(lista, list) or not isinstance(brak, bool):
-        raise ValueError("podatki.nip_pracodawcow musi być listą, a brak_pracodawcow wartością logiczną.")
+    lista: list[str] | None = None
+    with odczyt.konfiguracja(c, _NIP_PRACODAWCOW):
+        lista = odczyt.lista_nip_konfiguracji(_NIP_PRACODAWCOW, dane.get(_NIP_PRACODAWCOW, []))
+    brak: bool | None = None
+    with odczyt.konfiguracja(c, _BRAK_PRACODAWCOW):
+        brak = odczyt.bool_konfiguracji(_BRAK_PRACODAWCOW, dane.get(_BRAK_PRACODAWCOW, False))
+    if lista is None or brak is None:
+        # Zły typ jest już odmową z nazwą pola, więc nic nie zapisujemy.
+        return
     # Pusta lista bez deklaracji brak_pracodawcow to brak danych, a nie deklaracja, więc nie daje wiersza.
     if not lista and not brak:
         return
@@ -383,7 +438,7 @@ def _pracodawcy(dane: Mapping[str, object], c: Cel) -> None:
         "ustawienie",
         {
             "klucz": "kpir.nip_pracodawcow",
-            "wartosc": ",".join(str(nip) for nip in lista),
+            "wartosc": ",".join(lista),
             "od": dzien.isoformat(),
         },
         zrodla=zrodla,
@@ -406,7 +461,31 @@ def _forma_w_configu(z: Zrodlo, c: Cel) -> None:
         )
 
 
-def _profile(z: Zrodlo, c: Cel) -> None:
+def _wpis_przeksztalcenia(z: Zrodlo, c: Cel) -> date | None:
+    """Dzień wpisu przekształcenia do KRS. `None`, gdy firma się nie przekształcała albo data jest zła (wtedy odmowa wiersza)."""
+    wiersze = list(z.wiersze("przeksztalcenie"))
+    if len(wiersze) > 1:
+        raise ValueError("Stara tabela przeksztalcenie ma więcej niż jeden wiersz.")
+    if not wiersze:
+        return None
+    wpis: date | None = None
+    with wiersz_starej(c, "przeksztalcenie", wiersze[0]["id"]):
+        wpis = odczyt.data("data_wpisu_krs", wiersze[0]["data_wpisu_krs"])
+    return wpis
+
+
+def _przytnij_do_wpisu(od: date, do: date | None, wpis: date | None) -> tuple[date, date | None] | None:
+    """Okno JDG kończy się dzień przed wpisem KRS. `None`, gdy okno zaczyna się w dniu wpisu albo później."""
+    if wpis is None:
+        return od, do
+    if od >= wpis:
+        return None
+    if do is None or do >= wpis:
+        return od, wpis - timedelta(days=1)
+    return od, do
+
+
+def _profile(z: Zrodlo, c: Cel, wpis: date | None) -> None:
     podatkowe = tuple(z.wiersze("profil_podatkowy"))
     spolki = tuple(z.wiersze("profil_vat_spolki"))
     okna = [_okno(w) for w in (*podatkowe, *spolki)]
@@ -422,34 +501,58 @@ def _profile(z: Zrodlo, c: Cel) -> None:
         )
         return
     zmiany = _zmiany_statusu(z, c)
+    przyciete = _przyciete_profile(c, podatkowe, wpis)
+    okna_vat = [okno for _, okno in przyciete] + [_okno(w) for w in spolki]
     # Zmiana statusu poza każdym oknem nie ma gdzie wejść, więc nie wolno jej po cichu zgubić.
     for zmiana in zmiany:
-        if not any(od <= zmiana.dzien and (do is None or zmiana.dzien <= do) for od, do in okna):
+        if not any(od <= zmiana.dzien and (do is None or zmiana.dzien <= do) for od, do in okna_vat):
             c.odmowa(
                 "rdzen.status_vat_zmiana",
                 (zmiana.z,),
                 f"Zmiana statusu VAT od {zmiana.dzien.isoformat()} nie trafia w żadne okno profilu VAT.",
                 "Popraw datę zmiany albo okno profilu w starym programie i ponów przeniesienie.",
             )
-    for w in podatkowe:
-        if not _profil_podatkowy(c, w, zmiany):
+    for w, okno in przyciete:
+        if not _profil_podatkowy(c, w, zmiany, okno):
             return
     for w in spolki:
         _profil_vat_spolki(c, w, zmiany)
 
 
-def _profil_podatkowy(c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...]) -> bool:
-    """Przenosi jeden stary profil. Zwraca `False`, gdy to karta, bo wtedy przenoszenie się zatrzymuje."""
+def _przyciete_profile(
+    c: Cel, podatkowe: tuple[_Wiersz, ...], wpis: date | None
+) -> list[tuple[_Wiersz, tuple[date, date | None]]]:
+    """Okna profili JDG przycięte do wpisu KRS. Profil od dnia wpisu nie należy już do JDG, więc dostaje odmowę."""
+    wynik: list[tuple[_Wiersz, tuple[date, date | None]]] = []
+    for w in podatkowe:
+        od, do = _okno(w)
+        okno = _przytnij_do_wpisu(od, do, wpis)
+        if okno is None:
+            c.odmowa(
+                "rdzen.profil_po_przeksztalceniu",
+                (Pochodzenie("profil_podatkowy", _napis(w["id"])),),
+                f"Profil JDG od {od.isoformat()} zaczyna się po wpisie przekształcenia.",
+                "Popraw datę profilu albo wpis przekształcenia w starym programie i ponów przeniesienie.",
+            )
+            continue
+        wynik.append((w, okno))
+    return wynik
+
+
+def _profil_podatkowy(
+    c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...], okno: tuple[date, date | None]
+) -> bool:
+    """Przenosi jeden stary profil w oknie `okno` (już przyciętym do wpisu). Zwraca `False`, gdy to karta."""
     z = (Pochodzenie("profil_podatkowy", _napis(w["id"])),)
     forma = _napis(w["forma_opodatkowania"])
     if forma == _FORMA_KARTA:
         _odmowa_karty(c, z)
         return False
-    od, do = _od(w), _do(w)
+    od, do = okno
     for pole, modul in _ODPOWIEDZI_MODULU:
         if not _pusta(w[pole]):
             _odmowa_modulu(c, z, pole, w[pole], modul)
-    zaliczki = _tekst(w["zaliczki_sposob"])
+    zaliczki = odczyt.tekst(w["zaliczki_sposob"])
     wplaty = _napis(w["wplaty_ryczaltu"])
     if forma not in _FORMY_PIT:
         _odmowa_wartosci(c, z, "forma_opodatkowania", forma)
@@ -467,14 +570,19 @@ def _profil_podatkowy(c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...]) ->
     else:
         c.wstaw(
             "profil_pit",
-            {"forma": _FORMY_PIT[forma], "zaliczki": _zaliczki_profilu(wplaty, zaliczki), "od": od, "do": do},
+            {
+                "forma": _FORMY_PIT[forma],
+                "zaliczki": _zaliczki_profilu(wplaty, zaliczki),
+                "od": od.isoformat(),
+                "do": None if do is None else do.isoformat(),
+            },
             zrodla=z,
         )
-    for okno in _rozetnij_status(*_okno(w), _napis(w["status_vat"]), z, zmiany):
+    for pasmo in _rozetnij_status(od, do, _napis(w["status_vat"]), z, zmiany):
         _wstaw_vat(
             c,
-            okno,
-            czestotliwosc=_tekst(w["czestotliwosc_jpk"]),
+            pasmo,
+            czestotliwosc=odczyt.tekst(w["czestotliwosc_jpk"]),
             metoda=_flaga("metoda_kasowa", w["metoda_kasowa"]),
             podstawa=None,
         )
@@ -482,11 +590,11 @@ def _profil_podatkowy(c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...]) ->
         "profil_urzad",
         {
             "kod": _napis(w["kod_urzedu_skarbowego"]),
-            "nazwa": _tekst(w["nazwa_urzedu"]),
-            "adres": _tekst(w["adres_urzedu"]),
-            "nip": _tekst(w["nip_urzedu"]),
-            "od": od,
-            "do": do,
+            "nazwa": odczyt.tekst(w["nazwa_urzedu"]),
+            "adres": odczyt.tekst(w["adres_urzedu"]),
+            "nip": odczyt.tekst(w["nip_urzedu"]),
+            "od": od.isoformat(),
+            "do": None if do is None else do.isoformat(),
         },
         zrodla=z,
     )
@@ -499,9 +607,9 @@ def _profil_vat_spolki(c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...]) -
         _wstaw_vat(
             c,
             okno,
-            czestotliwosc=_tekst(w["czestotliwosc_jpk"]),
+            czestotliwosc=odczyt.tekst(w["czestotliwosc_jpk"]),
             metoda=_flaga("metoda_kasowa", w["metoda_kasowa"]),
-            podstawa=_tekst(w["podstawa"]),
+            podstawa=odczyt.tekst(w["podstawa"]),
         )
 
 
@@ -569,7 +677,7 @@ def _od(w: _Wiersz) -> str:
 
 
 def _do(w: _Wiersz) -> str | None:
-    return _tekst(w["obowiazuje_do"]) or None
+    return odczyt.tekst(w["obowiazuje_do"]) or None
 
 
 def _okno(w: _Wiersz) -> tuple[date, date | None]:
@@ -586,6 +694,7 @@ def _nakladaja_sie(okna: list[tuple[date, date | None]]) -> bool:
 
 
 def _flaga(pole: str, wartosc: int | float | str | bytes | None) -> int | None:
+    # Stara baza ma CHECK IN (0, 1) na tych flagach (migracje 0163, 0362, 0480), więc inna wartość tu nie dojdzie.
     if wartosc is None:
         return None
     if isinstance(wartosc, int | float) and wartosc in (0, 1):
@@ -656,10 +765,6 @@ def _tekst_wartosci(wartosc: object) -> str:
     return str(wartosc)
 
 
-def _tekst(wartosc: object) -> str | None:
-    return None if wartosc is None else _napis(wartosc)
-
-
 def _napis(wartosc: object) -> str:
     # Tekst zapisany jako BLOB wraca z bazy jako bajty, a `str` pokazałby go jako `b'...'`.
     if isinstance(wartosc, bytes):
@@ -683,35 +788,46 @@ def _tekst_konfiguracji(z: Zrodlo, klucz: str) -> str | None:
     return None
 
 
+def _wartosc_konfiguracji(z: Zrodlo, klucz: str) -> object:
+    """Surowa wartość klucza configu (po kropkach) bez konwersji, albo `None`, gdy klucza nie ma."""
+    wartosc: object = z.konfiguracja
+    for czesc in klucz.split("."):
+        if not isinstance(wartosc, Mapping) or czesc not in wartosc:
+            return None
+        wartosc = wartosc[czesc]
+    return wartosc
+
+
 def _data_konfiguracji(
     z: Zrodlo, c: Cel, klucz: str, zrodla: tuple[Pochodzenie, ...], kod: str, opis: str
 ) -> date | None:
     # Brak daty w configu to pytanie do użytkownika, bo program nie zgaduje dnia początku.
-    tekst = _tekst_konfiguracji(z, klucz)
-    if tekst is None:
+    surowa = _wartosc_konfiguracji(z, klucz)
+    if surowa is None:
         return c.data(kod, zrodla, opis)
-    return date.fromisoformat(tekst)
+    with odczyt.konfiguracja(c, klucz):
+        return odczyt.data_konfiguracji(klucz, surowa)
+    return None
 
 
-def _calkowita(wartosc: object) -> int | None:
-    if wartosc is None:
-        return None
-    if isinstance(wartosc, bool) or not isinstance(wartosc, int):
-        raise ValueError(f"Oczekiwano liczby całkowitej, a jest {wartosc!r}.")
-    return wartosc
-
-
-def _jedna(klucz: str, pole: str, wartosci: Iterable[_T | None]) -> _T | None:
-    # Jeden kontrahent ma jedną wartość pola. Różne wartości znaczyłyby sprzeczne stare dane.
+def _jedna(c: Cel, zrodla: tuple[Pochodzenie, ...], klucz: str, pole: str, wartosci: Iterable[_T | None]) -> _T | None:
+    # Jeden kontrahent ma jedną wartość pola. Stara baza nie wymusza jednego wiersza na identyfikator,
+    # więc różne wartości to sprzeczne dane: odmowa z wierszami, a kontrahent nie wchodzi.
     rozne = {wartosc for wartosc in wartosci if wartosc is not None}
     if len(rozne) > 1:
-        raise ValueError(f"Kontrahent {klucz} ma różne wartości pola {pole} w starych tabelach.")
+        c.odmowa(
+            "rdzen.kontrahent_sprzeczny",
+            zrodla,
+            f"Kontrahent {klucz} ma różne wartości pola {pole} w starych tabelach: {', '.join(sorted(map(str, rozne)))}. Nie wiadomo, która jest prawdziwa.",
+            "Popraw kontrahenta w starym programie, tak by jeden wpis miał jedną wartość, i ponów przeniesienie. Stary plik zostaje bez zmian.",
+        )
+        return None
     return next(iter(rozne), None)
 
 
 def _czas_zapisu(c: Cel, zrodla: tuple[Pochodzenie, ...], wartosc: object) -> str | None:
     """Czas zapisu bez przeliczenia, bo stara baza zapisuje go już w UTC. Inny kształt to odmowa, nie zgadywanie."""
-    tekst = _tekst(wartosc)
+    tekst = odczyt.tekst(wartosc)
     if tekst is not None and _CZAS_UTC.fullmatch(tekst):
         return tekst
     c.odmowa(
@@ -732,7 +848,13 @@ def _podmiot(z: Zrodlo, c: Cel) -> None:
         raise ValueError("Stara tabela podmiot ma więcej niż jeden wiersz.")
     w = wiersze[0]
     zrodla = (Pochodzenie("podmiot", _napis(w["id"])),)
-    nip = _tekst_konfiguracji(z, "firma.nip")
+    nip_surowy = _wartosc_konfiguracji(z, "firma.nip")
+    nip: str | None = None
+    with odczyt.konfiguracja(c, "firma.nip"):
+        nip = odczyt.nip_konfiguracji("firma.nip", nip_surowy)
+    if nip_surowy is not None and nip is None:
+        # Zły NIP jest już odmową w `konfiguracja`, więc podmiot nie powstaje.
+        return
     if nip is None:
         c.odmowa(
             "rdzen.podmiot_bez_nip",
@@ -751,33 +873,193 @@ def _podmiot(z: Zrodlo, c: Cel) -> None:
     )
     if dzien is None:
         return
+    zakonczenie_surowe = _wartosc_konfiguracji(z, "dzialalnosc.data_zakonczenia")
+    data_zakonczenia: date | None = None
+    with odczyt.konfiguracja(c, "dzialalnosc.data_zakonczenia"):
+        data_zakonczenia = odczyt.data_konfiguracji("dzialalnosc.data_zakonczenia", zakonczenie_surowe)
+    if zakonczenie_surowe is not None and data_zakonczenia is None:
+        # Zła data zakończenia jest już odmową, więc podmiot nie powstaje.
+        return
     utworzono = _czas_zapisu(c, zrodla, w["utworzono_ts"])
     if utworzono is None:
+        return
+    liczba = c.liczba_odmow()
+    regon: str | None = None
+    with odczyt.konfiguracja(c, "firma.regon"):
+        regon = odczyt.tekst_konfiguracji("firma.regon", _wartosc_konfiguracji(z, "firma.regon"))
+    krs: str | None = None
+    with odczyt.konfiguracja(c, "spolka.krs"):
+        krs = odczyt.tekst_konfiguracji("spolka.krs", _wartosc_konfiguracji(z, "spolka.krs"))
+    if c.liczba_odmow() > liczba:
+        # Zły typ regonu albo KRS jest już odmową, więc podmiot nie powstaje.
         return
     # Nazwa z dawnego podmiotu nie ma kolumny w podmiot; firma.nazwa idzie do ustawienia.
     c.wstaw(
         "podmiot",
         {
             "nip": nip,
-            "regon": _tekst_konfiguracji(z, "firma.regon"),
-            "krs": _tekst_konfiguracji(z, "spolka.krs"),
+            "regon": regon,
+            "krs": krs,
             "data_rozpoczecia": dzien.isoformat(),
-            "data_zakonczenia": _tekst_konfiguracji(z, "dzialalnosc.data_zakonczenia"),
+            "data_zakonczenia": None if data_zakonczenia is None else data_zakonczenia.isoformat(),
             "utworzono": utworzono,
         },
         zrodla=zrodla,
-        id=_calkowita(w["id"]),
+        id=odczyt.calkowita("id", w["id"]),
     )
     # Odpowiedź o wcześniejszej działalności dotyczy roku rozpoczęcia, więc bierze go z tej samej daty firmy.
     _wczesniejsza_dzialalnosc(z, c, dzien.year)
 
 
-_FORMY_KSIEG = ("KPIR", "EWIDENCJA_RYCZALTU", "KSIEGI_RACHUNKOWE")
 # Forma z configu (jak w `FORMY_PRAWNE`) na kod tabeli `forma_prawna`. Inna wartość to odmowa, nie błąd CHECK.
 _FORMY_PRAWNE: dict[str, str] = {"jdg": "JDG", "sp_cywilna": "SPOLKA_CYWILNA", "sp_zoo": "SPOLKA_ZOO"}
 
 
-def _forma_prawna(z: Zrodlo, c: Cel) -> None:
+@dataclass(frozen=True, slots=True)
+class _OknoFormy:
+    """Okno jednej formy prawnej. Z niego powstaje wiersz `forma_prawna`, gdy księga jest ustalona."""
+
+    forma: Forma
+    opodatkowanie: Opodatkowanie | None
+    od: date
+    do: date | None
+    zrodla: tuple[Pochodzenie, ...]
+    id_nowe: int | None
+
+
+def _ksiegi_z(zbior: tuple[Cechy, ...], forma: Forma, opodatkowanie: Opodatkowanie | None) -> set[Ksiega]:
+    return {c.ksiega for c in zbior if c.forma is forma and (opodatkowanie is None or c.opodatkowanie is opodatkowanie)}
+
+
+def _zachodzi(od: date, do: date | None, od_okna: date, do_okna: date | None) -> bool:
+    return od <= (do_okna or date.max) and od_okna <= (do or date.max)
+
+
+def _opodatkowanie_spolki(forma: Forma) -> Opodatkowanie | None:
+    # Spółka cywilna nie płaci podatku sama, więc jej opodatkowanie to wspólnicy. Spółka z o.o. ma CIT z profilu CIT.
+    return Opodatkowanie.U_WSPOLNIKOW if forma is Forma.SPOLKA_CYWILNA else None
+
+
+def _ksiegi_okna(okno: _OknoFormy, z: Zrodlo) -> tuple[Ksiega, ...]:
+    """Księgi, które dopuszcza `DOPUSZCZALNE` dla formy i opodatkowania okna.
+
+    Spółka cywilna zawęża je do ksiąg, które dopuszczają wszyscy wspólnicy żyjący w oknie (`DOPUSZCZALNE_WSPOLNIKA`).
+    """
+    dozwolone = _ksiegi_z(DOPUSZCZALNE, okno.forma, okno.opodatkowanie)
+    if okno.forma is Forma.SPOLKA_CYWILNA:
+        for w in z.wiersze("wspolnik_spolki"):
+            od, do = _okno(w)
+            if not _zachodzi(od, do, okno.od, okno.do):
+                continue
+            opodatkowanie = _FORMY_PIT.get(_napis(w["forma_opodatkowania"]))
+            if opodatkowanie is None:
+                # Nieznaną formę wspólnika odmawia `_wspolnicy`, więc tu nie zawęża się niczym.
+                continue
+            dozwolone &= _ksiegi_z(DOPUSZCZALNE_WSPOLNIKA, Forma.SPOLKA_CYWILNA, Opodatkowanie[opodatkowanie])
+    return tuple(k for k in Ksiega if k in dozwolone)
+
+
+def _okna_jdg(z: Zrodlo, c: Cel, wpis: date | None) -> list[_OknoFormy]:
+    """Okna JDG z profili podatkowych. Okno formy nie dzieli się na zmianę VAT, bo `DOPUSZCZALNE` od VAT nie zależy.
+    Dzieli się na zmianę opodatkowania, bo od niego zależy księga.
+
+    JDG nie prowadzi ksiąg od dnia przed wpisem przekształcenia, więc jej okno kończy się tam.
+    """
+    okna: list[_OknoFormy] = []
+    for w in sorted(z.wiersze("profil_podatkowy"), key=_od):
+        with wiersz_starej(c, "profil_podatkowy", w["id"]):
+            opodatkowanie = _FORMY_PIT.get(_napis(w["forma_opodatkowania"]))
+            if opodatkowanie is None:
+                # Kartę i obce formy odmawia `_profil_podatkowy`, więc okna z nich nie ma.
+                continue
+            przyciete = _przytnij_do_wpisu(*_okno(w), wpis)
+            if przyciete is None:
+                # Odmowa profilu po wpisie jest w `_przyciete_profile`, tu okna po prostu nie ma.
+                continue
+            od, do = przyciete
+            zrodlo = Pochodzenie("profil_podatkowy", _napis(w["id"]))
+            poprzednie = okna[-1] if okna else None
+            if poprzednie is not None and poprzednie.opodatkowanie is Opodatkowanie[opodatkowanie] and poprzednie.do == od - timedelta(days=1):
+                # Zmiana VAT albo metody w tym samym opodatkowaniu nie dzieli okna formy.
+                okna[-1] = replace(poprzednie, do=do, zrodla=(*poprzednie.zrodla, zrodlo))
+            else:
+                okna.append(_OknoFormy(Forma.JDG, Opodatkowanie[opodatkowanie], od, do, (zrodlo,), None))
+    return okna
+
+
+def _spolka_po_przeksztalceniu(c: Cel, zrodla: tuple[Pochodzenie, ...], wpis: date) -> None:
+    """Cechy spółki z o.o., których stara JDG nie ma: status CIT, zaliczki CIT, status VAT i JPK.
+
+    Każda to sprawa z wyborem, a nie domysł. Dopóki użytkownik nie wybierze, przeniesienie się nie ukończy.
+    Status CIT ryczałtu nie ma zaliczek, a pozostałe statusy mają zaliczki miesięczne albo kwartalne.
+    """
+    cit = c.sprawa(
+        "rdzen.cit_status_przeksztalcenie",
+        zrodla,
+        "Jaki status CIT ma spółka od wpisu do KRS? Bez wyboru przeniesienie nie zapisze profilu CIT spółki.",
+        _STATUSY_CIT,
+    )
+    if cit is not None:
+        zaliczki: str | None = None
+        if cit != "ryczalt":
+            zaliczki = c.sprawa(
+                "rdzen.cit_zaliczki_przeksztalcenie",
+                zrodla,
+                "Jak spółka płaci zaliczki CIT? Bez wyboru przeniesienie nie zapisze profilu CIT spółki.",
+                _ZALICZKI_CIT,
+            )
+        if zaliczki is not None or cit == "ryczalt":
+            c.wstaw(
+                "profil_cit",
+                {
+                    "status": cit,
+                    "zaliczki": zaliczki,
+                    # Źródłem jest odpowiedź użytkownika, bo stara JDG nie ma profilu CIT spółki.
+                    "podstawa": "wybór przy przeniesieniu: rdzen.cit_status_przeksztalcenie",
+                    "od": wpis.isoformat(),
+                    "do": None,
+                },
+                zrodla=zrodla,
+            )
+    vat = c.sprawa(
+        "rdzen.vat_status_przeksztalcenie",
+        zrodla,
+        "Jaki status VAT ma spółka od wpisu do KRS? Bez wyboru przeniesienie nie zapisze profilu VAT spółki.",
+        _STATUSY_VAT_SPOLKI,
+    )
+    if vat is None:
+        return
+    czestotliwosc: str | None = None
+    if vat == "czynny":
+        czestotliwosc = c.sprawa(
+            "rdzen.vat_czestotliwosc_przeksztalcenie",
+            zrodla,
+            "Jak często spółka składa JPK_VAT? Bez wyboru przeniesienie nie zapisze profilu VAT spółki.",
+            _CZESTOTLIWOSCI_JPK_WYBOR,
+        )
+        if czestotliwosc is None:
+            return
+    c.wstaw(
+        "profil_vat",
+        {
+            "status": vat,
+            "czestotliwosc_jpk": czestotliwosc,
+            "metoda_kasowa": None,
+            "podstawa": None,
+            "od": wpis.isoformat(),
+            "do": None,
+        },
+        zrodla=zrodla,
+    )
+
+
+_STATUSY_CIT = ("maly", "rozpoczynajacy", "pozostaly", "ryczalt")
+_ZALICZKI_CIT = ("miesieczna", "kwartalna")
+_STATUSY_VAT_SPOLKI = ("czynny", "zwolniony", "niezarejestrowany")
+_CZESTOTLIWOSCI_JPK_WYBOR = ("miesieczna", "kwartalna")
+
+
+def _forma_prawna(z: Zrodlo, c: Cel, wpis: date | None) -> None:
     forma_konfiguracji = _tekst_konfiguracji(z, "firma.forma_prawna")
     konfiguracja = (Pochodzenie("config", "firma.forma_prawna"),)
     if forma_konfiguracji is None:
@@ -788,8 +1070,8 @@ def _forma_prawna(z: Zrodlo, c: Cel) -> None:
             "Dopisz firma.forma_prawna do config.toml i uruchom przeniesienie od nowa.",
         )
         return
-    forma = _FORMY_PRAWNE.get(forma_konfiguracji)
-    if forma is None:
+    nazwa = _FORMY_PRAWNE.get(forma_konfiguracji)
+    if nazwa is None:
         c.odmowa(
             "rdzen.forma_prawna_nieznana",
             konfiguracja,
@@ -797,120 +1079,168 @@ def _forma_prawna(z: Zrodlo, c: Cel) -> None:
             "Popraw firma.forma_prawna w config.toml.",
         )
         return
+    forma = Forma[nazwa]
     wiersze = list(z.wiersze("przeksztalcenie"))
-    if len(wiersze) > 1:
-        raise ValueError("Stara tabela przeksztalcenie ma więcej niż jeden wiersz.")
-    od: date | None
-    zrodla: tuple[Pochodzenie, ...]
-    id_nowe: int | None
+    okna: list[_OknoFormy] = []
     if wiersze:
-        # Dzień wpisu do KRS zaczyna nowe okno formy, a stara baza nie ma innej daty.
+        if wpis is None:
+            # Zła data wpisu KRS jest już odmową wiersza, więc przekształcenie nie wchodzi, a okna spółki nie ma.
+            return
+        if forma is Forma.JDG:
+            c.odmowa(
+                "rdzen.przeksztalcenie_forma_jdg",
+                konfiguracja,
+                "Stara baza ma wpis przekształcenia, a config nadal podaje formę jdg.",
+                "Wpisz w config.toml spółkę, na którą przekształcono JDG, i uruchom przeniesienie od nowa.",
+            )
+            return
         w = wiersze[0]
-        zrodla = (Pochodzenie("przeksztalcenie", _napis(w["id"])),)
-        tekst_od = _tekst(w["data_wpisu_krs"])
-        if tekst_od is None:
-            raise ValueError("Przeksztalcenie bez daty wpisu do KRS.")
-        od = date.fromisoformat(tekst_od)
-        id_nowe = _calkowita(w["id"])
-    else:
-        zrodla = konfiguracja
-        od = c.data("rdzen.forma_prawna_od", zrodla, "Od kiedy obowiązuje forma prawna firmy?")
-        id_nowe = None
-    if od is None:
-        return
-    # Księgę wybiera użytkownik, bo stara baza nie zapisała, którą prowadziła firma.
-    ksiega = c.sprawa("rdzen.forma_prawna_ksiega", zrodla, "Która księga prowadzi firmę?", _FORMY_KSIEG)
-    if ksiega is None:
-        return
-    c.wstaw(
-        "forma_prawna",
-        {"forma": forma, "ksiega": ksiega, "od": od.isoformat()},
-        zrodla=zrodla,
-        id=id_nowe,
-    )
+        zrodlo_wpisu = (Pochodzenie("przeksztalcenie", _napis(w["id"])),)
+        # Dzień wpisu do KRS zaczyna okno spółki, a stara baza nie ma innej daty.
+        okna.append(
+            _OknoFormy(
+                forma,
+                _opodatkowanie_spolki(forma),
+                wpis,
+                None,
+                zrodlo_wpisu,
+                odczyt.calkowita("id", w["id"]),
+            )
+        )
+        if forma is Forma.SPOLKA_ZOO:
+            _spolka_po_przeksztalceniu(c, zrodlo_wpisu, wpis)
+    okna_jdg = _okna_jdg(z, c, wpis) if forma is Forma.JDG or wpis is not None else []
+    if not wiersze:
+        # Start firmy pyta użytkownik jak dotychczas. Pierwsze okno profili dostaje pochodzenie z configu, więc odpowiedzi zostają.
+        od = c.data("rdzen.forma_prawna_od", konfiguracja, "Od kiedy obowiązuje forma prawna firmy?")
+        if od is None:
+            return
+        if okna_jdg:
+            okna_jdg[0] = replace(okna_jdg[0], od=od, zrodla=konfiguracja)
+        else:
+            okna_jdg = [_OknoFormy(forma, _opodatkowanie_spolki(forma), od, None, konfiguracja, None)]
+    okna.extend(okna_jdg)
+    for okno in okna:
+        ksiegi = _ksiegi_okna(okno, z)
+        if not ksiegi:
+            c.odmowa(
+                "rdzen.forma_ksiega_brak",
+                okno.zrodla,
+                f"Żadna księga nie pasuje do formy {okno.forma.name} od {okno.od.isoformat()} i do wspólników w tym okresie.",
+                "Popraw opodatkowanie albo wspólników w starym programie i ponów przeniesienie.",
+            )
+            continue
+        if len(ksiegi) == 1:
+            ksiega = ksiegi[0]
+        else:
+            # Księgę wybiera użytkownik, bo stara baza nie zapisała, którą prowadziła firma. Pytanie jest raz na okno.
+            wybor = c.sprawa(
+                "rdzen.forma_prawna_ksiega",
+                okno.zrodla,
+                f"Która księga prowadzi firmę od {okno.od.isoformat()}?",
+                tuple(k.name for k in ksiegi),
+            )
+            if wybor is None:
+                continue
+            ksiega = Ksiega[wybor]
+        c.wstaw(
+            "forma_prawna",
+            {
+                "forma": okno.forma.name,
+                "ksiega": ksiega.name,
+                "od": okno.od.isoformat(),
+                "do": None if okno.do is None else okno.do.isoformat(),
+            },
+            zrodla=okno.zrodla,
+            id=okno.id_nowe,
+        )
 
 
 def _osoby(z: Zrodlo, c: Cel) -> None:
     for w in z.wiersze("ubezpieczony"):
-        zrodla = (Pochodzenie("ubezpieczony", _napis(w["id"])),)
-        aktywny = _calkowita(w["aktywny"])
-        wycofano: str | None
-        if aktywny == 1:
-            wycofano = None
-        elif aktywny == 0:
-            # Stara baza zapisała tylko flagę, więc dzień wycofania podaje użytkownik.
-            dzien = c.data("rdzen.osoba_wycofano", zrodla, "Od kiedy osoba nie jest w kartotece aktywna?")
-            if dzien is None:
-                continue
-            wycofano = dzien.isoformat()
-        else:
-            raise ValueError(f"Pole aktywny w ubezpieczony ma wartość {aktywny!r}.")
-        wiersz: dict[str, SqlWartosc] = {pole: _tekst(w[pole]) for pole in _OSOBA_TAKIE_SAME}
-        # Stare `prawo_emerytury_renty` i `stopien_niepelnosprawnosci` nie mają kolumny w osoba, więc nie wchodzą do bazy.
-        wiersz["wycofano"] = wycofano
-        c.wstaw("osoba", wiersz, zrodla=zrodla, id=_calkowita(w["id"]))
+        with wiersz_starej(c, "ubezpieczony", w["id"]):
+            zrodla = (Pochodzenie("ubezpieczony", _napis(w["id"])),)
+            aktywny = odczyt.calkowita("aktywny", w["aktywny"])
+            wycofano: str | None
+            if aktywny == 1:
+                wycofano = None
+            elif aktywny == 0:
+                # Stara baza zapisała tylko flagę, więc dzień wycofania podaje użytkownik.
+                dzien = c.data("rdzen.osoba_wycofano", zrodla, "Od kiedy osoba nie jest w kartotece aktywna?")
+                if dzien is None:
+                    continue
+                wycofano = dzien.isoformat()
+            else:
+                raise ValueError(f"Pole aktywny w ubezpieczony ma wartość {aktywny!r}.")
+            wiersz: dict[str, SqlWartosc] = {pole: odczyt.tekst(w[pole]) for pole in _OSOBA_TAKIE_SAME}
+            # Stare `prawo_emerytury_renty` i `stopien_niepelnosprawnosci` nie mają kolumny w osoba, więc nie wchodzą do bazy.
+            wiersz["wycofano"] = wycofano
+            c.wstaw("osoba", wiersz, zrodla=zrodla, id=odczyt.calkowita("id", w["id"]))
 
 
 def _umowy(z: Zrodlo, c: Cel) -> None:
     for w in z.wiersze("umowa"):
-        # `dokument_id` zostaje pusty, bo dokumenty przenosi osobny moduł (los KLUCZ_NIEGOTOWY).
-        c.wstaw(
-            "umowa",
-            {
-                "rodzaj": _tekst(w["rodzaj"]),
-                "nazwa": _tekst(w["nazwa"]),
-                "kontrahent": _tekst(w["kontrahent"]),
-                "numer": _tekst(w["numer"]),
-                "data_wygasniecia": _tekst(w["data_wygasniecia"]),
-                "bezterminowa": _calkowita(w["bezterminowa"]),
-                "zamknieta_dnia": _tekst(w["zamknieta_dnia"]),
-                "uwagi": _tekst(w["uwagi"]),
-            },
-            zrodla=(Pochodzenie("umowa", _napis(w["id"])),),
-            id=_calkowita(w["id"]),
-        )
+        with wiersz_starej(c, "umowa", w["id"]):
+            # `dokument_id` zostaje pusty, bo dokumenty przenosi osobny moduł (los KLUCZ_NIEGOTOWY).
+            c.wstaw(
+                "umowa",
+                {
+                    "rodzaj": odczyt.tekst(w["rodzaj"]),
+                    "nazwa": odczyt.tekst(w["nazwa"]),
+                    "kontrahent": odczyt.tekst(w["kontrahent"]),
+                    "numer": odczyt.tekst(w["numer"]),
+                    "data_wygasniecia": odczyt.tekst(w["data_wygasniecia"]),
+                    "bezterminowa": odczyt.calkowita("bezterminowa", w["bezterminowa"]),
+                    "zamknieta_dnia": odczyt.tekst(w["zamknieta_dnia"]),
+                    "uwagi": odczyt.tekst(w["uwagi"]),
+                },
+                zrodla=(Pochodzenie("umowa", _napis(w["id"])),),
+                id=odczyt.calkowita("id", w["id"]),
+            )
 
 
 def _wspolnicy(z: Zrodlo, c: Cel) -> None:
     for w in z.wiersze("wspolnik_spolki"):
-        zrodla = (Pochodzenie("wspolnik_spolki", _napis(w["id"])),)
-        forma = _FORMY_PIT.get(_napis(w["forma_opodatkowania"]))
-        if forma is None:
-            _odmowa_wartosci(c, zrodla, "forma_opodatkowania", w["forma_opodatkowania"])
-            continue
-        utworzono = _czas_zapisu(c, zrodla, w["wpisano_ts"])
-        if utworzono is None:
-            continue
-        c.wstaw(
-            "wspolnik",
-            {
-                "nazwa": _tekst(w["nazwa"]),
-                "udzial_licznik": _calkowita(w["udzial_licznik"]),
-                "udzial_mianownik": _calkowita(w["udzial_mianownik"]),
-                "forma": forma,
-                "od": _tekst(w["obowiazuje_od"]),
-                "do": _tekst(w["obowiazuje_do"]),
-                "utworzono": utworzono,
-            },
-            zrodla=zrodla,
-            id=_calkowita(w["id"]),
-        )
+        with wiersz_starej(c, "wspolnik_spolki", w["id"]):
+            zrodla = (Pochodzenie("wspolnik_spolki", _napis(w["id"])),)
+            forma = _FORMY_PIT.get(_napis(w["forma_opodatkowania"]))
+            if forma is None:
+                _odmowa_wartosci(c, zrodla, "forma_opodatkowania", w["forma_opodatkowania"])
+                continue
+            utworzono = _czas_zapisu(c, zrodla, w["wpisano_ts"])
+            if utworzono is None:
+                continue
+            c.wstaw(
+                "wspolnik",
+                {
+                    "nazwa": odczyt.tekst(w["nazwa"]),
+                    "udzial_licznik": odczyt.calkowita("udzial_licznik", w["udzial_licznik"]),
+                    "udzial_mianownik": odczyt.calkowita("udzial_mianownik", w["udzial_mianownik"]),
+                    "forma": forma,
+                    "od": odczyt.tekst(w["obowiazuje_od"]),
+                    "do": odczyt.tekst(w["obowiazuje_do"]),
+                    "utworzono": utworzono,
+                },
+                zrodla=zrodla,
+                id=odczyt.calkowita("id", w["id"]),
+            )
 
 
 def _okresy_zawieszenia(z: Zrodlo, c: Cel) -> None:
     for w in z.wiersze("okres_zawieszenia"):
-        # `przychody_kasowe` nie ma kolumny w okres_zawieszenia, więc nie wchodzi do bazy.
-        c.wstaw(
-            "okres_zawieszenia",
-            {
-                "rejestr": _tekst(w["rejestr"]),
-                "podstawa": _tekst(w["podstawa"]),
-                "od": _tekst(w["od"]),
-                "do": _tekst(w["do"]),
-            },
-            zrodla=(Pochodzenie("okres_zawieszenia", _napis(w["id"])),),
-            id=_calkowita(w["id"]),
-        )
+        with wiersz_starej(c, "okres_zawieszenia", w["id"]):
+            # `przychody_kasowe` nie ma kolumny w okres_zawieszenia, więc nie wchodzi do bazy.
+            c.wstaw(
+                "okres_zawieszenia",
+                {
+                    "rejestr": odczyt.tekst(w["rejestr"]),
+                    "podstawa": odczyt.tekst(w["podstawa"]),
+                    "od": odczyt.tekst(w["od"]),
+                    "do": odczyt.tekst(w["do"]),
+                },
+                zrodla=(Pochodzenie("okres_zawieszenia", _napis(w["id"])),),
+                id=odczyt.calkowita("id", w["id"]),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -926,15 +1256,22 @@ def _kontrahenci(z: Zrodlo, c: Cel) -> None:
     """Jeden kontrahent na identyfikator. Wiersze z kontrahenci_cache i kontrahent_powiazany zlewają się w jeden."""
     grupy: dict[str, list[_KontrahentStary]] = {}
     for w in z.wiersze("kontrahenci_cache"):
-        nip = _tekst(w["nip"])
+        nip = odczyt.tekst(w["nip"])
         if nip is None or not _NIP.fullmatch(nip):
-            raise ValueError(f"NIP w kontrahenci_cache ma zły kształt: {nip!r}.")
+            # NIP jest kluczem wiersza kontrahenci_cache, więc on wskazuje wiersz w starej bazie.
+            c.odmowa(
+                "rdzen.nip_zly",
+                (Pochodzenie("kontrahenci_cache", "" if nip is None else nip),),
+                f"Wiersz kontrahenci_cache z kluczem nip {nip!r} ma NIP zły kształt. Kontrahent nie trafia do nowej bazy.",
+                "Popraw NIP kontrahenta w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+            )
+            continue
         grupy.setdefault(f"PL{nip}", []).append(
             _KontrahentStary(
                 z=Pochodzenie("kontrahenci_cache", nip),
                 nip=nip,
-                nazwa=_tekst(w["nazwa"]),
-                adres=_tekst(w["adres"]),
+                nazwa=odczyt.tekst(w["nazwa"]),
+                adres=odczyt.tekst(w["adres"]),
                 powiazany=None,
             )
         )
@@ -947,21 +1284,20 @@ def _kontrahenci(z: Zrodlo, c: Cel) -> None:
                 nip=nip_powiazany,
                 nazwa=None,
                 adres=None,
-                powiazany=_calkowita(w["podmiot_powiazany"]),
+                powiazany=odczyt.calkowita_lub_brak("podmiot_powiazany", w["podmiot_powiazany"]),
             )
         )
     for klucz, grupa in grupy.items():
-        c.wstaw(
-            "kontrahent",
-            {
-                "nip": _jedna(klucz, "nip", [s.nip for s in grupa]),
-                "identyfikator": klucz,
-                "nazwa": _jedna(klucz, "nazwa", [s.nazwa for s in grupa]),
-                "adres": _jedna(klucz, "adres", [s.adres for s in grupa]),
-                "powiazany": _jedna(klucz, "powiazany", [s.powiazany for s in grupa]),
-            },
-            zrodla=tuple(s.z for s in grupa),
-        )
+        zrodla = tuple(s.z for s in grupa)
+        liczba_odmow = c.liczba_odmow()
+        pola = {
+            pole: _jedna(c, zrodla, klucz, pole, [getattr(s, pole) for s in grupa])
+            for pole in ("nip", "nazwa", "adres", "powiazany")
+        }
+        if c.liczba_odmow() > liczba_odmow:
+            # Sprzeczne dane tego kontrahenta są już odmową, więc jego wiersz nie powstaje.
+            continue
+        c.wstaw("kontrahent", {"identyfikator": klucz, **pola}, zrodla=zrodla)
 
 
 def _klucz_kontrahenta(tekst: str) -> tuple[str | None, str]:
@@ -995,60 +1331,57 @@ def _wplaty(z: Zrodlo, c: Cel) -> None:
     forma = None if forma_konfiguracji is None else _FORMY_PRAWNE.get(forma_konfiguracji)
     podmiot = _entity_podmiotu(z)
     for w in z.wiersze("wplata"):
-        zrodla = (Pochodzenie("wplata", _napis(w["id"])),)
-        # ENTITY_ID musi być równy podmiotowi, a nowa baza go nie przechowuje. Pusty nie niesie informacji.
-        entity = _tekst(w["entity_id"])
-        if entity and entity != podmiot:
-            c.odmowa(
-                "przeniesienie.obcy_podmiot",
-                zrodla,
-                "Wpłata należy do innego podmiotu niż ten przenoszony.",
-                "Usuń wpłatę obcego podmiotu ze starej bazy przed przeniesieniem.",
-            )
-            continue
-        stary = _napis(w["rodzaj"])
-        rodzaj = _rodzaj_wplaty(stary, forma)
-        if rodzaj is None:
-            c.odmowa(
-                "przeniesienie.zapis_odrzucony",
-                zrodla,
-                f"Program nie zna rodzaju wpłaty „{stary}” dla tej formy firmy.",
-                "Popraw rodzaj wpłaty w starym programie albo ustaw formę firmy w konfiguracji.",
-            )
-            continue
-        try:
-            kwota_gr = na_gr(_tekst(w["kwota"]))
-        except Odmowa as odmowa:
-            c.odmowa(odmowa.kod, zrodla, odmowa.komunikat, odmowa.co_dalej)
-            continue
-        data = _tekst(w["data_wplaty"])
-        okres = _tekst(w["okres"])
-        if kwota_gr is None or data is None or okres is None:
-            c.odmowa(
-                "przeniesienie.zapis_odrzucony",
-                zrodla,
-                "Wpłata nie ma kwoty, daty albo okresu.",
-                "Uzupełnij wpłatę w starym programie.",
-            )
-            continue
-        wiersz: dict[str, SqlWartosc] = {
-            "rodzaj": rodzaj,
-            "data": data,
-            "okres": okres,
-            "kwota_gr": kwota_gr,
-            "uwagi": _tekst(w["uwagi"]),
-            # Stara tabela nie ma kolumny storna, więc każda wpłata jest zapisem pierwotnym.
-            "rodzaj_zapisu": "pierwotny",
-        }
-        utworzono = _tekst(w["utworzono"])
-        if utworzono is not None:
-            wiersz["utworzono"] = utworzono
-        c.wstaw("wplata", wiersz, zrodla=zrodla, id=_calkowita(w["id"]))
+        with wiersz_starej(c, "wplata", w["id"]):
+            zrodla = (Pochodzenie("wplata", _napis(w["id"])),)
+            # ENTITY_ID musi być równy podmiotowi, a nowa baza go nie przechowuje. Pusty nie niesie informacji.
+            entity = odczyt.tekst(w["entity_id"])
+            if entity and entity != podmiot:
+                c.odmowa(
+                    "przeniesienie.obcy_podmiot",
+                    zrodla,
+                    "Wpłata należy do innego podmiotu niż ten przenoszony.",
+                    "Usuń wpłatę obcego podmiotu ze starej bazy przed przeniesieniem.",
+                )
+                continue
+            stary = _napis(w["rodzaj"])
+            rodzaj = _rodzaj_wplaty(stary, forma)
+            if rodzaj is None:
+                c.odmowa(
+                    "przeniesienie.zapis_odrzucony",
+                    zrodla,
+                    f"Program nie zna rodzaju wpłaty „{stary}” dla tej formy firmy.",
+                    "Popraw rodzaj wpłaty w starym programie albo ustaw formę firmy w konfiguracji.",
+                )
+                continue
+            kwota_gr = odczyt.kwota_gr_lub_brak("kwota", w["kwota"])
+            data = odczyt.tekst(w["data_wplaty"])
+            okres = odczyt.tekst(w["okres"])
+            if kwota_gr is None or data is None or okres is None:
+                c.odmowa(
+                    "przeniesienie.zapis_odrzucony",
+                    zrodla,
+                    "Wpłata nie ma kwoty, daty albo okresu.",
+                    "Uzupełnij wpłatę w starym programie.",
+                )
+                continue
+            wiersz: dict[str, SqlWartosc] = {
+                "rodzaj": rodzaj,
+                "data": data,
+                "okres": okres,
+                "kwota_gr": kwota_gr,
+                "uwagi": odczyt.tekst(w["uwagi"]),
+                # Stara tabela nie ma kolumny storna, więc każda wpłata jest zapisem pierwotnym.
+                "rodzaj_zapisu": "pierwotny",
+            }
+            utworzono = odczyt.tekst(w["utworzono"])
+            if utworzono is not None:
+                wiersz["utworzono"] = utworzono
+            c.wstaw("wplata", wiersz, zrodla=zrodla, id=odczyt.calkowita("id", w["id"]))
 
 
 def _entity_podmiotu(z: Zrodlo) -> str | None:
     wiersz = next(iter(z.wiersze("podmiot")), None)
-    return None if wiersz is None else _tekst(wiersz["entity_id"])
+    return None if wiersz is None else odczyt.tekst(wiersz["entity_id"])
 
 
 def _rodzaj_wplaty(stary: str, forma: str | None) -> str | None:
@@ -1069,21 +1402,29 @@ def _zmiany_statusu(z: Zrodlo, c: Cel) -> tuple[_ZmianaStatusu, ...]:
     """
     zmiany: list[_ZmianaStatusu] = []
     for w in z.wiersze("zmiana_ustawienia"):
-        if _napis(w["klucz"]) != _KLUCZ_STATUS_VAT:
-            continue
-        if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
-            raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
-        zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
-        status = _napis(w["na_wartosc"])
-        if status not in _STATUSY_VAT:
-            _odmowa_wartosci(c, (zrodlo,), "status_vat", status)
-            continue
-        zmiany.append(_ZmianaStatusu(zrodlo, date.fromisoformat(_napis(w["obowiazuje_od"])), status))
+        with wiersz_starej(c, "zmiana_ustawienia", w["id"]):
+            if _napis(w["klucz"]) != _KLUCZ_STATUS_VAT:
+                continue
+            if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
+                raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
+            zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
+            status = _napis(w["na_wartosc"])
+            if status not in _STATUSY_VAT:
+                _odmowa_wartosci(c, (zrodlo,), "status_vat", status)
+                continue
+            zmiany.append(_ZmianaStatusu(zrodlo, date.fromisoformat(_napis(w["obowiazuje_od"])), status))
     zmiany.sort(key=lambda zmiana: zmiana.dzien)
     for poprzednia, nastepna in zip(zmiany, zmiany[1:], strict=False):
         if poprzednia.dzien == nastepna.dzien:
-            raise ValueError(f"Dwie zmiany statusu VAT w jednym dniu {poprzednia.dzien.isoformat()}.")
-    return tuple(zmiany)
+            c.odmowa(
+                "rdzen.zmiany_w_jednym_dniu",
+                (poprzednia.z, nastepna.z),
+                f"Dwie zmiany statusu VAT w jednym dniu {poprzednia.dzien.isoformat()}. Nie wiadomo, który status obowiązywał.",
+                "Popraw jedną z dat zmiany w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+            )
+    dni = [zmiana.dzien for zmiana in zmiany]
+    # Przy konflikcie dnia obie zmiany odpadają z okien, a odmowa i tak blokuje przełączenie.
+    return tuple(zmiana for zmiana in zmiany if dni.count(zmiana.dzien) == 1)
 
 
 def _wczesniejsza_dzialalnosc(z: Zrodlo, c: Cel, rok: int) -> None:
@@ -1093,9 +1434,10 @@ def _wczesniejsza_dzialalnosc(z: Zrodlo, c: Cel, rok: int) -> None:
     """
     odpowiedzi: dict[str, list[Pochodzenie]] = {}
     for w in z.wiersze("profil_podatkowy"):
-        flaga = _flaga("wczesniejsza_dzialalnosc", w["wczesniejsza_dzialalnosc"])
-        if flaga is not None:
-            odpowiedzi.setdefault(str(flaga), []).append(Pochodzenie("profil_podatkowy", _napis(w["id"])))
+        with wiersz_starej(c, "profil_podatkowy", w["id"]):
+            flaga = _flaga("wczesniejsza_dzialalnosc", w["wczesniejsza_dzialalnosc"])
+            if flaga is not None:
+                odpowiedzi.setdefault(str(flaga), []).append(Pochodzenie("profil_podatkowy", _napis(w["id"])))
     if len(odpowiedzi) > 1:
         c.odmowa(
             "rdzen.wczesniejsza_sprzeczna",
@@ -1125,20 +1467,29 @@ def _zmiany_ustawien(z: Zrodlo, c: Cel) -> None:
     """
     zmiany: dict[str, list[tuple[date, Pochodzenie, str]]] = {}
     for w in z.wiersze("zmiana_ustawienia"):
-        klucz = _napis(w["klucz"])
-        if klucz == _KLUCZ_STATUS_VAT:
-            # Status VAT ma okna w profilu VAT, zapisuje je `_profile`.
-            continue
-        zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
-        if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
-            raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
-        dzien = date.fromisoformat(_napis(w["obowiazuje_od"]))
-        zmiany.setdefault(klucz, []).append((dzien, zrodlo, _napis(w["na_wartosc"])))
+        with wiersz_starej(c, "zmiana_ustawienia", w["id"]):
+            klucz = _napis(w["klucz"])
+            if klucz == _KLUCZ_STATUS_VAT:
+                # Status VAT ma okna w profilu VAT, zapisuje je `_profile`.
+                continue
+            zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
+            if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
+                raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
+            dzien = date.fromisoformat(_napis(w["obowiazuje_od"]))
+            zmiany.setdefault(klucz, []).append((dzien, zrodlo, _napis(w["na_wartosc"])))
     for klucz, lista in zmiany.items():
         lista.sort(key=lambda pozycja: pozycja[0])
-        for (od, _, _), (nastepny, _, _) in zip(lista, lista[1:], strict=False):
-            if od == nastepny:
-                raise ValueError(f"Dwie zmiany klucza {klucz} w jednym dniu {od.isoformat()}.")
+        dni = [od for od, _, _ in lista]
+        if len(set(dni)) < len(dni):
+            for (od, zrodlo_a, _), (nastepny, zrodlo_b, _) in zip(lista, lista[1:], strict=False):
+                if od == nastepny:
+                    c.odmowa(
+                        "rdzen.zmiany_w_jednym_dniu",
+                        (zrodlo_a, zrodlo_b),
+                        f"Dwie zmiany klucza {klucz} w jednym dniu {od.isoformat()}. Nie wiadomo, która wartość obowiązywała.",
+                        "Popraw jedną z dat zmiany w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+                    )
+            continue
         for i, (od, zrodlo, wartosc) in enumerate(lista):
             do = lista[i + 1][0] - timedelta(days=1) if i + 1 < len(lista) else None
             c.wstaw(

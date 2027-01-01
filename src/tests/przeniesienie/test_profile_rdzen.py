@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.przeniesienie.cel import Cel
+from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy, id_sprawy
 from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.zegar import Zegar
@@ -47,7 +47,9 @@ CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT, nazwa TEXT, utworz
 CREATE TABLE przeksztalcenie (id INTEGER PRIMARY KEY, data_wpisu_krs TEXT, entity_id TEXT);
 CREATE TABLE ubezpieczony (id INTEGER PRIMARY KEY, aktywny INTEGER, utworzono_ts TEXT, entity_id TEXT);
 CREATE TABLE umowa (id INTEGER PRIMARY KEY, utworzono TEXT, entity_id TEXT);
-CREATE TABLE wspolnik_spolki (id INTEGER PRIMARY KEY, nazwa TEXT, obowiazuje_od TEXT, obowiazuje_do TEXT);
+CREATE TABLE wspolnik_spolki (
+  id INTEGER PRIMARY KEY, nazwa TEXT, udzial_licznik INTEGER, udzial_mianownik INTEGER, forma_opodatkowania TEXT,
+  wpisano_ts TEXT, entity_id TEXT, obowiazuje_od TEXT, obowiazuje_do TEXT);
 CREATE TABLE okres_zawieszenia (id INTEGER PRIMARY KEY, od TEXT, "do" TEXT, podstawa TEXT, utworzono TEXT);
 CREATE TABLE kontrahenci_cache (nip TEXT, nazwa TEXT, adres TEXT, data_zapisu TEXT, status_vat TEXT, entity_id TEXT);
 CREATE TABLE kontrahent_powiazany (identyfikator TEXT, podmiot_powiazany INTEGER, utworzono_ts TEXT, entity_id TEXT);
@@ -74,6 +76,15 @@ CREATE TABLE profil_vat (
 CREATE TABLE profil_urzad (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kod TEXT NOT NULL, nazwa TEXT, adres TEXT, nip TEXT,
   od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
+CREATE TABLE forma_prawna (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, forma TEXT NOT NULL, ksiega TEXT NOT NULL,
+  od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
+CREATE TABLE profil_cit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, zaliczki TEXT, podstawa TEXT NOT NULL,
+  od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
+CREATE TABLE wspolnik (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nazwa TEXT NOT NULL, udzial_licznik INTEGER NOT NULL,
+  udzial_mianownik INTEGER NOT NULL, forma TEXT NOT NULL, od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
 """
 
 PROFIL_DOMYSLNY: dict[str, str | int | None] = {
@@ -148,11 +159,14 @@ def _dodaj_zmiane(stara: sqlite3.Connection, id_: int, klucz: str, na: str, od: 
 
 
 def _przenies(
-    stara: sqlite3.Connection, nowa: sqlite3.Connection, konfiguracja: dict[str, object] | None = None
+    stara: sqlite3.Connection,
+    nowa: sqlite3.Connection,
+    konfiguracja: dict[str, object] | None = None,
+    wybory: tuple[WyborSprawy, ...] = (),
 ) -> Cel:
-    # Forma prawna jest wymagana przez `kartoteki`, a test profilu o nią nie pyta.
+    # Forma prawna jest wymagana przez `kartoteki`, a test profilu o nią nie pyta, chyba że podaje `wybory`.
     cfg: dict[str, object] = {"firma": {"forma_prawna": "jdg"}, **(konfiguracja or {})}
-    cel = Cel(nowa, (), ZEGAR)
+    cel = Cel(nowa, wybory, ZEGAR)
     kartoteki(Zrodlo(polaczenie=stara, konfiguracja=cfg), cel)
     return cel
 
@@ -483,3 +497,229 @@ def test_opis_toml_ma_kazda_stara_kolumne_obu_profili() -> None:
 
     assert set(tabele["profil_podatkowy"]["kolumny"]) == kolumny_w_schemacie["profil_podatkowy"]
     assert set(tabele["profil_vat_spolki"]["kolumny"]) == kolumny_w_schemacie["profil_vat_spolki"]
+
+
+# Okna formy prawnej. Księgę wybiera użytkownik tylko tam, gdzie `DOPUSZCZALNE` daje więcej niż jedną.
+# Pierwsze okno profili dostaje pochodzenie z configu, więc jego odpowiedzi trzymają się `firma.forma_prawna`.
+_KONFIG_FORMY = (Pochodzenie("config", "firma.forma_prawna"),)
+_ZRODLO_PRZEKSZTALCENIA = (Pochodzenie("przeksztalcenie", "1"),)
+
+
+def _od_firmy(dzien: str) -> WyborSprawy:
+    return WyborSprawy(id_sprawy("rdzen.forma_prawna_od", _KONFIG_FORMY), dzien, "początek firmy w teście")
+
+
+def _ksiega(zrodla: tuple[Pochodzenie, ...], ksiega: str) -> WyborSprawy:
+    return WyborSprawy(id_sprawy("rdzen.forma_prawna_ksiega", zrodla), ksiega, "księga w teście")
+
+
+def _z_profilu(id_: int) -> tuple[Pochodzenie, ...]:
+    return (Pochodzenie("profil_podatkowy", str(id_)),)
+
+
+def _przeksztalcenie_jdg(stara: sqlite3.Connection, data: str) -> None:
+    stara.execute(
+        "INSERT INTO przeksztalcenie (id, data_wpisu_krs, entity_id) VALUES (1, ?, '1122003052')", (data,)
+    )
+
+
+@pytest.mark.parametrize(("opodatkowanie", "ksiega"), [("skala", "KPIR"), ("skala", "KSIEGI_RACHUNKOWE"), ("liniowy", "KPIR"), ("liniowy", "KSIEGI_RACHUNKOWE")])
+def test_skala_i_liniowy_zapisuja_wybrana_ksiege(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection, opodatkowanie: str, ksiega: str
+) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-01-01", forma_opodatkowania=opodatkowanie)
+
+    cel = _przenies(stara, nowa, wybory=(_od_firmy("2026-01-01"), _ksiega(_KONFIG_FORMY, ksiega)))
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna') == [("JDG", ksiega, "2026-01-01", None)]
+
+
+def test_skala_bez_wyboru_ksiegi_pyta_o_dopuszczalne_i_nic_nie_zapisuje(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-01-01", forma_opodatkowania="skala")
+
+    cel = _przenies(stara, nowa, wybory=(_od_firmy("2026-01-01"),))
+
+    pytania = [s for s in cel.sprawy if s.kod == "rdzen.forma_prawna_ksiega"]
+    assert [p.wybory for p in pytania] == [("KPIR", "KSIEGI_RACHUNKOWE")]
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM forma_prawna") == [(0,)]
+
+
+def test_ryczalt_nie_pyta_o_ksiege_i_dostaje_ewidencje(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-01-01", forma_opodatkowania="ryczalt")
+
+    cel = _przenies(stara, nowa, wybory=(_od_firmy("2026-01-01"),))
+
+    assert [s for s in cel.sprawy if s.kod == "rdzen.forma_prawna_ksiega"] == []
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna') == [
+        ("JDG", "EWIDENCJA_RYCZALTU", "2026-01-01", None)
+    ]
+
+
+def test_skala_na_ryczalt_od_pierwszego_dnia_roku_dzieli_okno_formy(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-01-01", obowiazuje_do="2026-12-31", forma_opodatkowania="skala")
+    _dodaj_profil(stara, obowiazuje_od="2027-01-01", forma_opodatkowania="ryczalt")
+
+    cel = _przenies(stara, nowa, wybory=(_od_firmy("2026-01-01"), _ksiega(_KONFIG_FORMY, "KPIR")))
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna ORDER BY od') == [
+        ("JDG", "KPIR", "2026-01-01", "2026-12-31"),
+        ("JDG", "EWIDENCJA_RYCZALTU", "2027-01-01", None),
+    ]
+
+
+def test_ryczalt_na_liniowy_od_pierwszego_dnia_roku_pyta_o_ksiege_nowego_okna(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-01-01", obowiazuje_do="2026-12-31", forma_opodatkowania="ryczalt")
+    id_liniowy = _dodaj_profil(stara, obowiazuje_od="2027-01-01", forma_opodatkowania="liniowy")
+
+    cel = _przenies(
+        stara,
+        nowa,
+        wybory=(_od_firmy("2026-01-01"), _ksiega(_z_profilu(id_liniowy), "KSIEGI_RACHUNKOWE")),
+    )
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna ORDER BY od') == [
+        ("JDG", "EWIDENCJA_RYCZALTU", "2026-01-01", "2026-12-31"),
+        ("JDG", "KSIEGI_RACHUNKOWE", "2027-01-01", None),
+    ]
+
+
+def test_ryczalt_na_kpir_w_srodku_roku_dzieli_okno_formy(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-01-01", obowiazuje_do="2026-06-30", forma_opodatkowania="ryczalt")
+    id_liniowy = _dodaj_profil(stara, obowiazuje_od="2026-07-01", forma_opodatkowania="liniowy")
+
+    cel = _przenies(stara, nowa, wybory=(_od_firmy("2026-01-01"), _ksiega(_z_profilu(id_liniowy), "KPIR")))
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna ORDER BY od') == [
+        ("JDG", "EWIDENCJA_RYCZALTU", "2026-01-01", "2026-06-30"),
+        ("JDG", "KPIR", "2026-07-01", None),
+    ]
+
+
+def _wspolnik_liniowy(stara: sqlite3.Connection) -> None:
+    stara.execute(
+        "INSERT INTO wspolnik_spolki (id, nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania, wpisano_ts, "
+        "entity_id, obowiazuje_od, obowiazuje_do) VALUES (1, 'Wspolnik', 1, 1, 'liniowy', "
+        "'2026-01-01T10:00:00.000Z', '1122003052', '2026-01-01', NULL)"
+    )
+
+
+def test_spolka_cywilna_z_liniowym_wspolnikiem_pyta_o_ksiege_zawezona(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _wspolnik_liniowy(stara)
+    konfiguracja = {"firma": {"forma_prawna": "sp_cywilna"}}
+
+    cel = _przenies(stara, nowa, konfiguracja, wybory=(_od_firmy("2026-01-01"),))
+
+    pytania = [s for s in cel.sprawy if s.kod == "rdzen.forma_prawna_ksiega"]
+    assert [p.wybory for p in pytania] == [("KPIR", "KSIEGI_RACHUNKOWE")]
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM forma_prawna") == [(0,)]
+
+
+def test_spolka_cywilna_z_liniowym_wspolnikiem_zapisuje_wybrana_ksiege(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _wspolnik_liniowy(stara)
+    konfiguracja = {"firma": {"forma_prawna": "sp_cywilna"}}
+
+    cel = _przenies(stara, nowa, konfiguracja, wybory=(_od_firmy("2026-01-01"), _ksiega(_KONFIG_FORMY, "KPIR")))
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna') == [
+        ("SPOLKA_CYWILNA", "KPIR", "2026-01-01", None)
+    ]
+
+
+def test_spolka_cywilna_ryczalt_i_liniowy_wspolnik_nie_maja_wspolnej_ksiegi(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    stara.executemany(
+        "INSERT INTO wspolnik_spolki (id, nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania, wpisano_ts, "
+        "entity_id, obowiazuje_od, obowiazuje_do) VALUES (?, ?, 1, 2, ?, '2026-01-01T10:00:00.000Z', "
+        "'1122003052', '2026-01-01', NULL)",
+        [(1, "Ryczaltowy", "ryczalt"), (2, "Liniowy", "liniowy")],
+    )
+    konfiguracja = {"firma": {"forma_prawna": "sp_cywilna"}}
+
+    cel = _przenies(stara, nowa, konfiguracja, wybory=(_od_firmy("2026-01-01"),))
+
+    assert [o.kod for o in cel.odmowy] == ["rdzen.forma_ksiega_brak"]
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM forma_prawna") == [(0,)]
+
+
+def test_przeksztalcenie_jdg_w_spolke_zo_zamyka_okno_jdg_i_pyta_o_cechy_spolki(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    id_profilu = _dodaj_profil(stara, obowiazuje_od="2026-01-01", forma_opodatkowania="skala")
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+    konfiguracja = {"firma": {"forma_prawna": "sp_zoo"}}
+
+    cel = _przenies(stara, nowa, konfiguracja, wybory=(_ksiega(_z_profilu(id_profilu), "KPIR"),))
+
+    # Decyzja 229: cechy spółki, których stara JDG nie ma, to pytania, a nie odmowa po przeniesieniu.
+    assert cel.odmowy == ()
+    kody = {s.kod for s in cel.sprawy}
+    assert {"rdzen.cit_status_przeksztalcenie", "rdzen.vat_status_przeksztalcenie"} <= kody
+    assert _wiersze(nowa, 'SELECT forma, ksiega, od, "do" FROM forma_prawna ORDER BY od') == [
+        ("JDG", "KPIR", "2026-01-01", "2026-06-14"),
+        ("SPOLKA_ZOO", "KSIEGI_RACHUNKOWE", "2026-06-15", None),
+    ]
+    assert _wiersze(nowa, 'SELECT forma, od, "do" FROM profil_pit') == [("SKALA", "2026-01-01", "2026-06-14")]
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM profil_cit") == [(0,)]
+
+
+def test_przeksztalcenie_z_wyborami_zapisuje_cit_i_vat_spolki_od_dnia_wpisu(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    id_profilu = _dodaj_profil(
+        stara,
+        obowiazuje_od="2026-01-01",
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+    )
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+    konfiguracja = {"firma": {"forma_prawna": "sp_zoo"}}
+    wybory = (
+        _ksiega(_z_profilu(id_profilu), "KPIR"),
+        WyborSprawy(id_sprawy("rdzen.cit_status_przeksztalcenie", _ZRODLO_PRZEKSZTALCENIA), "pozostaly", "test"),
+        WyborSprawy(id_sprawy("rdzen.cit_zaliczki_przeksztalcenie", _ZRODLO_PRZEKSZTALCENIA), "miesieczna", "test"),
+        WyborSprawy(id_sprawy("rdzen.vat_status_przeksztalcenie", _ZRODLO_PRZEKSZTALCENIA), "czynny", "test"),
+        WyborSprawy(
+            id_sprawy("rdzen.vat_czestotliwosc_przeksztalcenie", _ZRODLO_PRZEKSZTALCENIA), "kwartalna", "test"
+        ),
+    )
+
+    cel = _przenies(stara, nowa, konfiguracja, wybory=wybory)
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT status, zaliczki, od, "do" FROM profil_cit') == [
+        ("pozostaly", "miesieczna", "2026-06-15", None)
+    ]
+    assert _wiersze(nowa, 'SELECT status, czestotliwosc_jpk, od, "do" FROM profil_vat ORDER BY od') == [
+        ("czynny", "miesieczna", "2026-01-01", "2026-06-14"),
+        ("czynny", "kwartalna", "2026-06-15", None),
+    ]
+
+
+def test_profil_jdg_od_dnia_wpisu_przeksztalcenia_daje_odmowe(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_profil(stara, obowiazuje_od="2026-07-01", forma_opodatkowania="skala")
+    _przeksztalcenie_jdg(stara, "2026-06-15")
+    konfiguracja = {"firma": {"forma_prawna": "sp_zoo"}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+
+    assert [o.kod for o in cel.odmowy] == ["rdzen.profil_po_przeksztalceniu"]
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM profil_pit") == [(0,)]

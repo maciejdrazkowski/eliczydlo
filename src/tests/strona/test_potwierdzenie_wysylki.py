@@ -50,6 +50,7 @@ def _potwierdzenie() -> Potwierdzenie:
             rodzaj=RodzajCzynnosci.ZAPIS,
             id_polecenia="pol-17",
             pola=(("dane", "{}"), ("skrot_podgladu", "a1b2")),
+            formularz="potwierdzenie-faktura-wyslij",
             skrot="a1b2",
         ),
         wroc=Czynnosc(etykieta="Wróć", adres="/faktury/17", rodzaj=RodzajCzynnosci.ODCZYT),

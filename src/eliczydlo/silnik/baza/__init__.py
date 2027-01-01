@@ -59,6 +59,12 @@ def otworz(sciezka: Path, *, tylko_odczyt: bool = False) -> sqlite3.Connection:
     return conn
 
 
+def otworz_wylacznie(sciezka: Path) -> sqlite3.Connection:
+    """Otwiera istniejący plik bez tworzenia i bez czekania: zajęta baza zgłasza `sqlite3.OperationalError` od razu."""
+    # Tryb `rw` nie tworzy pliku, którego brak, więc literówka w ścieżce nie zakłada pustej bazy.
+    return sqlite3.connect(f"{sciezka.resolve().as_uri()}?mode=rw", uri=True, timeout=0, isolation_level=None)
+
+
 def migruj(conn: sqlite3.Connection, *, teraz: datetime) -> tuple[str, ...]:
     """Stosuje po kolei migracje, których jeszcze nie ma w bazie. Zwraca ich nazwy."""
     pliki = _pliki_migracji()

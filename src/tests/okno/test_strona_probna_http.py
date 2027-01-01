@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,8 +14,6 @@ from typing import Any
 import pytest
 
 PROBA = Path(__file__).resolve().parent / "strona_probna.py"
-sys.path.insert(0, str(PROBA.parent))
-from strona_probna import PLIKI  # noqa: E402
 HTMX = Path(__file__).resolve().parents[2] / "eliczydlo" / "web" / "static" / "htmx.min.js"
 CSP = (
     "default-src 'self'; base-uri 'none'; form-action 'self'; "
@@ -117,21 +116,26 @@ def test_wgrany_plik_abc_dochodzi_jako_3_bajty(
     assert dane["wgrano_bajtow"] == 3
 
 
-# Punkt: pobrane .pdf, .xml, .txt i .png mają te same bajty co w `PLIKI`. Odpowiedź ma nagłówki,
-# które nie pozwalają przeglądarce uruchomić pliku jako strony.
-def test_pobranie_ma_bajty_z_plikow_i_naglowki_bezpieczenstwa(
-    probna: tuple[str, Path, subprocess.Popen[str]],
-) -> None:
+# Punkt: pobrania idą przez most okna, a natywnego endpointu próba już nie ma.
+def test_pobranie_bez_endpointu_natywnego(probna: tuple[str, Path, subprocess.Popen[str]]) -> None:
     adres, wyniki, proces = probna
-    assert set(PLIKI) == {"pdf", "xml", "txt", "png"}
-    for ext, bajty in PLIKI.items():
-        with urllib.request.urlopen(f"{adres}/pobranie/probka.{ext}") as odpowiedz:
-            assert odpowiedz.read() == bajty
-            assert odpowiedz.headers["Content-Type"] == "application/octet-stream"
-            assert odpowiedz.headers["X-Content-Type-Options"] == "nosniff"
-            assert odpowiedz.headers["Content-Disposition"].startswith("attachment")
+    with pytest.raises(urllib.error.HTTPError) as blad:
+        urllib.request.urlopen(f"{adres}/pobranie/probka.pdf")
+    assert blad.value.code == 404
     dane = _koniec(adres, wyniki, proces, {})
-    assert set(dane["pobrano"]) == set(PLIKI)
+    assert "pobrano" not in dane
+
+
+# Punkt: po każdym kroku stan trafia do pliku, więc przekroczenie czasu pokazuje, na którym kroku próba stanęła.
+def test_postep_zapisuje_krok_do_pliku(probna: tuple[str, Path, subprocess.Popen[str]]) -> None:
+    adres, wyniki, proces = probna
+    with _zadanie(
+        adres, "/postep", json.dumps({"krok": "most"}).encode("utf-8"), {"Content-Type": "application/json"}
+    ):
+        pass
+    stan = json.loads(wyniki.read_text(encoding="utf-8"))
+    assert stan["krok"] == "most"
+    _koniec(adres, wyniki, proces, {})
 
 
 def test_zamkniete_wejscie_konczy_strone(probna: tuple[str, Path, subprocess.Popen[str]]) -> None:

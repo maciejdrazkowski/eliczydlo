@@ -170,9 +170,4 @@ sprawa = "rdzen.forma_prawna_od:a3165042ab05aec3"
 klucz = "firma.forma_prawna"
 wybor = "2025-01-01"
 komentarz = "pierwszy okres firmy"
-[[wybor]]
-sprawa = "rdzen.forma_prawna_ksiega:a3165042ab05aec3"
-klucz = "firma.forma_prawna"
-wybor = "KSIEGI_RACHUNKOWE"
-komentarz = "księga z pierwszego okresu firmy"
 

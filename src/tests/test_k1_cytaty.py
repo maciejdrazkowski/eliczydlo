@@ -67,9 +67,15 @@ def _pomoc(capsys, *argv: str) -> str:
 
 
 def _pliki_tekstowe_pakietu():
-    """Pliki, w których może stać tekst dla człowieka. Schematy XSD są wydane przez organ i nie są edytowane."""
+    """Pliki, w których może stać tekst dla człowieka. Schematy XSD są wydane przez organ i nie są edytowane.
+
+    `przepisy/jednostki` pomijamy: to dosłowne brzmienie aktu, tak jak opublikowano, razem z cytatami innych aktów
+    (np. „z 2026 r. poz. 199” w obwieszczeniu). Program tego tekstu nie pisze, więc nie jest to tekst programu.
+    """
     for sciezka in sorted(KATALOG_PAKIETU.rglob("*")):
         if not sciezka.is_file() or "schematy_xsd" in sciezka.parts:
+            continue
+        if sciezka.relative_to(KATALOG_PAKIETU).parts[:2] == ("przepisy", "jednostki"):
             continue
         if sciezka.suffix not in {".py", ".md", ".html", ".js", ".css", ".sql", ".txt", ".toml", ".json"}:
             continue

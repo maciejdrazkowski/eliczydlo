@@ -11,10 +11,12 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
+from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.kwoty import na_gr
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.moduly.rdzen_dziennik import ENCJE
+from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
 from eliczydlo.silnik.odmowa import Odmowa
@@ -32,45 +34,46 @@ _ODRZUCONO = "przeniesienie.zapis_odrzucony"
 def zlozenia(z: Zrodlo, c: Cel) -> None:
     for w in z.wiersze("zlozenie"):
         zrodla = (Pochodzenie("zlozenie", str(w["id"])),)
-        wiersz = _wiersz_zlozenia(w, zrodla, c)
-        if wiersz is None:
-            continue
-        c.wstaw("zlozenie", wiersz, zrodla=zrodla, id=_calkowita(w["id"]))
+        with wiersz_starej(c, "zlozenie", w["id"]):
+            wiersz = _wiersz_zlozenia(w, zrodla, c)
+            if wiersz is None:
+                continue
+            c.wstaw("zlozenie", wiersz, zrodla=zrodla, id=odczyt.calkowita_lub_brak("id", w["id"]))
 
 
 def _wiersz_zlozenia(
     w: Mapping[str, int | float | str | bytes | None], zrodla: tuple[Pochodzenie, ...], c: Cel
 ) -> dict[str, SqlWartosc] | None:
-    kanal = _dozwolona(c, zrodla, "kanal", _tekst(w["kanal"]), KANALY_ZLOZENIA)
-    status = _dozwolona(c, zrodla, "status", _tekst(w["status"]), STATUSY_ZLOZENIA)
-    zrodlo = _dozwolona(c, zrodla, "zrodlo", _tekst(w["zrodlo"]), ZRODLA_ZLOZENIA)
-    rodzaj = _tekst(w["rodzaj"])
-    zlozono = _tekst(w["zlozono"])
+    kanal = _dozwolona(c, zrodla, "kanal", odczyt.tekst(w["kanal"]), KANALY_ZLOZENIA)
+    status = _dozwolona(c, zrodla, "status", odczyt.tekst(w["status"]), STATUSY_ZLOZENIA)
+    zrodlo = _dozwolona(c, zrodla, "zrodlo", odczyt.tekst(w["zrodlo"]), ZRODLA_ZLOZENIA)
+    rodzaj = odczyt.tekst(w["rodzaj"])
+    zlozono = odczyt.tekst(w["zlozono"])
     if kanal is None or status is None or zrodlo is None:
         return None
     if rodzaj is None or zlozono is None:
         c.odmowa(_ODRZUCONO, zrodla, "Złożenie nie ma rodzaju albo czasu złożenia.", "Uzupełnij złożenie w starym programie.")
         return None
     try:
-        kwota_gr = na_gr(_tekst(w["kwota"]))
+        kwota_gr = na_gr(odczyt.tekst(w["kwota"]))
     except Odmowa as odmowa:
         c.odmowa(odmowa.kod, zrodla, odmowa.komunikat, odmowa.co_dalej)
         return None
     wiersz: dict[str, SqlWartosc] = {
         "kanal": kanal,
         "rodzaj": rodzaj,
-        "okres": _tekst(w["okres"]),
-        "identyfikator": _tekst(w["identyfikator"]),
-        "numer_dokumentu": _calkowita(w["numer_dokumentu"]),
+        "okres": odczyt.tekst(w["okres"]),
+        "identyfikator": odczyt.tekst(w["identyfikator"]),
+        "numer_dokumentu": odczyt.numer_1_99("numer_dokumentu", w["numer_dokumentu"]),
         "kwota_gr": kwota_gr,
         "zlozono": zlozono,
         "status": status,
         "zrodlo": zrodlo,
-        "sciezka_potwierdzenia": _tekst(w["sciezka_potwierdzenia"]),
-        "sha256_pliku": _tekst(w["sha256_pliku"]),
-        "uwagi": _tekst(w["uwagi"]),
+        "sciezka_potwierdzenia": odczyt.tekst(w["sciezka_potwierdzenia"]),
+        "sha256_pliku": odczyt.tekst(w["sha256_pliku"]),
+        "uwagi": odczyt.tekst(w["uwagi"]),
     }
-    utworzono = _tekst(w["utworzono"])
+    utworzono = odczyt.tekst(w["utworzono"])
     if utworzono is not None:
         wiersz["utworzono"] = utworzono
     return wiersz
@@ -78,31 +81,32 @@ def _wiersz_zlozenia(
 
 def kopie(z: Zrodlo, c: Cel) -> None:
     for w in z.wiersze("kopia_zapasowa"):
-        zrodla = (Pochodzenie("kopia_zapasowa", str(w["id"])),)
-        rodzaj = _dozwolona(c, zrodla, "rodzaj", _tekst(w["rodzaj"]), RODZAJE_KOPII)
-        udane = _calkowita(w["udane"])
-        wykonano = _tekst(w["wykonano_ts"])
-        if rodzaj is None:
-            continue
-        if udane not in (0, 1) or wykonano is None:
-            c.odmowa(
-                _ODRZUCONO,
-                zrodla,
-                "Kopia nie ma znacznika udane równego 0 albo 1 albo czasu wykonania.",
-                "Popraw wpis kopii w starym programie.",
-            )
-            continue
-        wiersz: dict[str, SqlWartosc] = {
-            "rodzaj": rodzaj,
-            "udane": udane,
-            "nazwa_pliku": _tekst(w["nazwa_pliku"]),
-            "sha256": _tekst(w["sha256"]),
-            "rozmiar": _calkowita(w["rozmiar_bajtow"]),
-            "lokalizacja": _tekst(w["lokalizacja"]),
-            "szczegoly": _tekst(w["szczegoly"]),
-            "wykonano": wykonano,
-        }
-        c.wstaw("kopia_zapasowa", wiersz, zrodla=zrodla, id=_calkowita(w["id"]))
+        with wiersz_starej(c, "kopia_zapasowa", w["id"]):
+            zrodla = (Pochodzenie("kopia_zapasowa", str(w["id"])),)
+            rodzaj = _dozwolona(c, zrodla, "rodzaj", odczyt.tekst(w["rodzaj"]), RODZAJE_KOPII)
+            udane = odczyt.calkowita_lub_brak("udane", w["udane"])
+            wykonano = odczyt.tekst(w["wykonano_ts"])
+            if rodzaj is None:
+                continue
+            if udane not in (0, 1) or wykonano is None:
+                c.odmowa(
+                    _ODRZUCONO,
+                    zrodla,
+                    "Kopia nie ma znacznika udane równego 0 albo 1 albo czasu wykonania.",
+                    "Popraw wpis kopii w starym programie.",
+                )
+                continue
+            wiersz: dict[str, SqlWartosc] = {
+                "rodzaj": rodzaj,
+                "udane": udane,
+                "nazwa_pliku": odczyt.tekst(w["nazwa_pliku"]),
+                "sha256": odczyt.tekst(w["sha256"]),
+                "rozmiar": odczyt.calkowita_lub_brak("rozmiar_bajtow", w["rozmiar_bajtow"]),
+                "lokalizacja": odczyt.tekst(w["lokalizacja"]),
+                "szczegoly": odczyt.tekst(w["szczegoly"]),
+                "wykonano": wykonano,
+            }
+            c.wstaw("kopia_zapasowa", wiersz, zrodla=zrodla, id=odczyt.calkowita_lub_brak("id", w["id"]))
 
 
 # Rozszerzenie mówi typ treści. Nieznane rozszerzenie nie zgaduje typu, tylko dostaje typ ogólny.
@@ -129,21 +133,22 @@ OSOBA_HISTORYCZNA = "przeniesienie"
 
 def dokumenty(z: Zrodlo, c: Cel) -> None:
     for w in sorted(z.wiersze("dokument"), key=_id_wiersza):
-        _dokument(w, c)
+        with wiersz_starej(c, "dokument", w["id"]):
+            _dokument(w, c)
 
 
 def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
-    nr = _calkowita(w["id"])
+    nr = odczyt.calkowita_lub_brak("id", w["id"])
     if nr is None:
         raise ValueError("Dokument bez id.")
     zrodla = (Pochodzenie("dokument", str(nr)),)
-    rodzaj = _dozwolona(c, zrodla, "rodzaj", _tekst(w["rodzaj"]), RODZAJE_DOKUMENTU)
-    zrodlo = _dozwolona(c, zrodla, "zrodlo", _tekst(w["zrodlo"]), ZRODLA_DOKUMENTU)
+    rodzaj = _dozwolona(c, zrodla, "rodzaj", odczyt.tekst(w["rodzaj"]), RODZAJE_DOKUMENTU)
+    zrodlo = _dozwolona(c, zrodla, "zrodlo", odczyt.tekst(w["zrodlo"]), ZRODLA_DOKUMENTU)
     if rodzaj is None or zrodlo is None:
         return
-    sciezka = _tekst(w["sciezka"]) or None
-    sha = _tekst(w["hash_sha256"]) or None
-    wersja = _calkowita(w["wersja"])
+    sciezka = odczyt.tekst(w["sciezka"]) or None
+    sha = odczyt.tekst(w["hash_sha256"]) or None
+    wersja = odczyt.calkowita_lub_brak("wersja", w["wersja"])
     if (sciezka is None and sha is None) or wersja is None:
         c.odmowa(
             _ODRZUCONO,
@@ -157,7 +162,7 @@ def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None
     except Odmowa as odmowa:
         c.odmowa(odmowa.kod, zrodla, odmowa.komunikat, odmowa.co_dalej)
         return
-    poprzednia_stara = _calkowita(w["poprzednia_wersja_id"])
+    poprzednia_stara = odczyt.calkowita_lub_brak("poprzednia_wersja_id", w["poprzednia_wersja_id"])
     poprzednia = None
     if poprzednia_stara is not None:
         poprzednia = c.nowe_id(Pochodzenie("dokument", str(poprzednia_stara)), "dokument")
@@ -178,10 +183,10 @@ def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None
     wiersz: dict[str, SqlWartosc] = {
         "rodzaj": rodzaj,
         "plik_id": plik_id,
-        "numer_dokumentu": _tekst(w["numer_dokumentu"]),
-        "nr_ksef": _tekst(w["nr_ksef"]),
-        "kontrahent_nip": _tekst(w["kontrahent_nip"]),
-        "data_dokumentu": _tekst(w["data_dokumentu"]),
+        "numer_dokumentu": odczyt.tekst(w["numer_dokumentu"]),
+        "nr_ksef": odczyt.tekst(w["nr_ksef"]),
+        "kontrahent_nip": odczyt.tekst(w["kontrahent_nip"]),
+        "data_dokumentu": odczyt.tekst(w["data_dokumentu"]),
         "kwota_brutto_gr": kwota,
         "zrodlo": zrodlo,
         "wersja": wersja,
@@ -189,7 +194,7 @@ def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None
         "tabela": wskazanie[0],
         "wiersz_id": wskazanie[1],
     }
-    utworzono = _tekst(w["dodano_ts"])
+    utworzono = odczyt.tekst(w["dodano_ts"])
     if utworzono is not None:
         wiersz["utworzono"] = utworzono
     c.wstaw("dokument", wiersz, zrodla=zrodla, id=nr)
@@ -199,8 +204,8 @@ def _wskazanie_dokumentu(
     w: Mapping[str, int | float | str | bytes | None], zrodla: tuple[Pochodzenie, ...], c: Cel
 ) -> tuple[str | None, int | None] | None:
     """Tabela i nowy numer wiersza, do którego należy dokument. `None` oznacza odmowę, a dokument nie wchodzi."""
-    encja = _tekst(w["encja_typ"])
-    wskazany = _calkowita(w["encja_id"])
+    encja = odczyt.tekst(w["encja_typ"])
+    wskazany = odczyt.calkowita_lub_brak("encja_id", w["encja_id"])
     if encja is None and wskazany is None:
         return (None, None)
     if encja is None or wskazany is None:
@@ -264,14 +269,14 @@ def _plik_dokumentu(
                 )
                 return None
             return istniejacy
-    utworzono = _tekst(w["dodano_ts"])
+    utworzono = odczyt.tekst(w["dodano_ts"])
     plik: dict[str, SqlWartosc] = {
         "klucz": hashlib.sha256(f"dokument:{nr}".encode("utf-8")).hexdigest()[:32],
         "nazwa": Path(sciezka).name if sciezka is not None else f"dokument-{nr}",
         "typ_mime": _typ_mime(sciezka),
         "sciezka": sciezka,
         "sha256": sha,
-        "rozmiar": _calkowita(w["rozmiar_bajtow"]),
+        "rozmiar": odczyt.calkowita_lub_brak("rozmiar_bajtow", w["rozmiar_bajtow"]),
     }
     if utworzono is not None:
         plik["utworzono"] = utworzono
@@ -286,16 +291,17 @@ def _typ_mime(sciezka: str | None) -> str:
 
 def rozstrzygniecia(z: Zrodlo, c: Cel) -> None:
     for w in sorted(z.wiersze("rozstrzygniecie_duplikatu"), key=_id_wiersza):
-        _rozstrzygniecie(w, c)
+        with wiersz_starej(c, "rozstrzygniecie_duplikatu", w["id"]):
+            _rozstrzygniecie(w, c)
 
 
 def _rozstrzygniecie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
-    nr = _calkowita(w["id"])
+    nr = odczyt.calkowita_lub_brak("id", w["id"])
     if nr is None:
         raise ValueError("Rozstrzygnięcie bez id.")
     zrodla = (Pochodzenie("rozstrzygniecie_duplikatu", str(nr)),)
-    stara_a = _calkowita(w["dokument_a_id"])
-    stara_b = _calkowita(w["dokument_b_id"])
+    stara_a = odczyt.calkowita_lub_brak("dokument_a_id", w["dokument_a_id"])
+    stara_b = odczyt.calkowita_lub_brak("dokument_b_id", w["dokument_b_id"])
     if stara_a is None or stara_b is None or stara_a >= stara_b:
         # Nowa tabela wymaga, żeby pierwszy numer był mniejszy. Zamiana kolejności zmieniłaby odtworzenie.
         c.odmowa(
@@ -305,7 +311,7 @@ def _rozstrzygniecie(w: Mapping[str, int | float | str | bytes | None], c: Cel) 
             "Popraw rozstrzygnięcie w starym programie.",
         )
         return
-    rozstrzygniecie = _dozwolona(c, zrodla, "rozstrzygniecie", _tekst(w["rozstrzygniecie"]), ROZSTRZYGNIECIA)
+    rozstrzygniecie = _dozwolona(c, zrodla, "rozstrzygniecie", odczyt.tekst(w["rozstrzygniecie"]), ROZSTRZYGNIECIA)
     if rozstrzygniecie is None:
         return
     nowa_a = c.nowe_id(Pochodzenie("dokument", str(stara_a)), "dokument")
@@ -318,7 +324,7 @@ def _rozstrzygniecie(w: Mapping[str, int | float | str | bytes | None], c: Cel) 
         "dokument_b_id": nowa_b,
         "rozstrzygniecie": rozstrzygniecie,
     }
-    utworzono = _tekst(w["rozstrzygnieto_ts"])
+    utworzono = odczyt.tekst(w["rozstrzygnieto_ts"])
     if utworzono is not None:
         wiersz["utworzono"] = utworzono
     c.wstaw("rozstrzygniecie_duplikatu", wiersz, zrodla=zrodla, id=nr)
@@ -326,7 +332,8 @@ def _rozstrzygniecie(w: Mapping[str, int | float | str | bytes | None], c: Cel) 
 
 def kolejka(z: Zrodlo, c: Cel) -> None:
     for w in sorted(z.wiersze("kolejka_zadan"), key=_id_wiersza):
-        _zadanie(w, c)
+        with wiersz_starej(c, "kolejka_zadan", w["id"]):
+            _zadanie(w, c)
 
 
 def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
@@ -334,14 +341,14 @@ def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
 
     Nowa tabela nie ma miejsca na token, parametry ani stare znaczniki czasu, więc trafiają do `dane_json`,
     skąd odtworzenie je odczyta."""
-    nr = _calkowita(w["id"])
+    nr = odczyt.calkowita_lub_brak("id", w["id"])
     if nr is None:
         raise ValueError("Zadanie kolejki bez id.")
     zrodla = (Pochodzenie("kolejka_zadan", str(nr)),)
-    stan_stary = _tekst(w["stan"])
+    stan_stary = odczyt.tekst(w["stan"])
     stan = STANY_KOLEJKI.get(stan_stary) if stan_stary is not None else None
-    rodzaj = _tekst(w["rodzaj"])
-    zlecono = _tekst(w["zlecono_ts"])
+    rodzaj = odczyt.tekst(w["rodzaj"])
+    zlecono = odczyt.tekst(w["zlecono_ts"])
     if stan is None or rodzaj is None or zlecono is None:
         c.odmowa(
             _ODRZUCONO,
@@ -350,15 +357,15 @@ def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
             "Popraw zadanie w starym programie przed przeniesieniem.",
         )
         return
-    zakonczono_stare = _tekst(w["zakonczono_ts"])
-    rozpoczeto = _tekst(w["rozpoczeto_ts"])
+    zakonczono_stare = odczyt.tekst(w["zakonczono_ts"])
+    rozpoczeto = odczyt.tekst(w["rozpoczeto_ts"])
     dane = json.dumps(
         {
-            "token_operacji": _tekst(w["token_operacji"]),
-            "parametry": _tekst(w["parametry"]),
+            "token_operacji": odczyt.tekst(w["token_operacji"]),
+            "parametry": odczyt.tekst(w["parametry"]),
             "zakonczono_ts": zakonczono_stare,
-            "command_id": _tekst(w["command_id"]),
-            "entity_id": _tekst(w["entity_id"]),
+            "command_id": odczyt.tekst(w["command_id"]),
+            "entity_id": odczyt.tekst(w["entity_id"]),
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -390,7 +397,7 @@ def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
         "dane_json": dane,
         "skrot_danych": hashlib.sha256(dane.encode("utf-8")).hexdigest(),
         "stan": stan,
-        "wynik_json": _tekst(w["wynik"]),
+        "wynik_json": odczyt.tekst(w["wynik"]),
         "odmowa_json": odmowa_json,
         "zlecono": zlecono,
         "rozpoczeto": rozpoczeto,
@@ -401,18 +408,19 @@ def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
 
 def plik_oczekujacy(z: Zrodlo, c: Cel) -> None:
     for w in sorted(z.wiersze("plik_oczekujacy"), key=_id_wiersza):
-        _oczekujacy(w, c)
+        with wiersz_starej(c, "plik_oczekujacy", w["id"]):
+            _oczekujacy(w, c)
 
 
 def _oczekujacy(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
-    nr = _calkowita(w["id"])
+    nr = odczyt.calkowita_lub_brak("id", w["id"])
     if nr is None:
         raise ValueError("Plik oczekujący bez id.")
     zrodla = (Pochodzenie("plik_oczekujacy", str(nr)),)
-    wpis = _calkowita(w["wpis_id"])
-    sciezka = _tekst(w["sciezka"])
+    wpis = odczyt.calkowita_lub_brak("wpis_id", w["wpis_id"])
+    sciezka = odczyt.tekst(w["sciezka"])
     bajty = w["bajty"]
-    czas = _tekst(w["utworzono_ts"])
+    czas = odczyt.tekst(w["utworzono_ts"])
     if wpis is None or sciezka is None or not isinstance(bajty, bytes) or czas is None:
         c.odmowa(
             _ODRZUCONO,
@@ -465,24 +473,10 @@ def _dozwolona(
     return None
 
 
-def _tekst(wartosc: object) -> str | None:
-    if isinstance(wartosc, bytes):
-        # Tekst zapisany jako BLOB wraca jako bajty, a `str` pokazałby go jako `b'...'`.
-        return wartosc.decode("utf-8")
-    return None if wartosc is None else str(wartosc)
-
-
 def _id_wiersza(w: Mapping[str, int | float | str | bytes | None]) -> int:
-    return _calkowita(w["id"]) or 0
+    return odczyt.calkowita_lub_brak("id", w["id"]) or 0
 
 
 def _kwota_brutto(wartosc: int | float | str | bytes | None) -> int | None:
     return None if wartosc is None else na_gr(str(wartosc))
 
-
-def _calkowita(wartosc: object) -> int | None:
-    if wartosc is None:
-        return None
-    if isinstance(wartosc, bool) or not isinstance(wartosc, int):
-        raise ValueError(f"Wartość {wartosc!r} powinna być liczbą całkowitą.")
-    return wartosc

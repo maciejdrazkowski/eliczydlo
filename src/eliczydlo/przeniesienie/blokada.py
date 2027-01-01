@@ -9,13 +9,13 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from eliczydlo.silnik import baza
 from eliczydlo.silnik.odmowa import Odmowa
 
 
 def zablokuj(plik: Path) -> sqlite3.Connection:
     """Otwiera istniejący plik z wyłącznym dostępem. Inne połączenie dostaje `baza_w_uzyciu`."""
-    # Tryb `rw` nie tworzy pliku, którego brak, więc literówka w ścieżce nie zakłada pustej bazy.
-    conn = sqlite3.connect(f"{plik.resolve().as_uri()}?mode=rw", uri=True, timeout=0, isolation_level=None)
+    conn = baza.otworz_wylacznie(plik)
     try:
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
         conn.execute("PRAGMA locking_mode = EXCLUSIVE")

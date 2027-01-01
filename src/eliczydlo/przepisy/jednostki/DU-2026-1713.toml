@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 11 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-12-16
+eli_tekstu = "DU/2026/1713"
+stan_prawny = 2026-12-16
+sha256 = "14523f47998b36df3de7798ae5de1afbb825c6d959b63283290e6b193f335bac"
+tresc = "2)   art. 1 pkt 25 oraz art. 3, które wchodzą w życie po upływie 9 miesięcy od dnia ogłoszenia.\n\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki\n\n\n\n\n2026-12-18"

@@ -5,6 +5,7 @@ Wartości oczekiwane są przepisane z opisu kroku FF-6b.
 """
 
 import sqlite3
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -354,6 +355,30 @@ def test_raport_nie_zmienia_skrotu_gdy_inna_sciezka_bazy_na_komputerze(swiat: Pa
     drugi = zbuduj(swiat / "stara.db", drugi_config, swiat / "nowa-2.db", ("rdzen",), (), ZEGAR, czesciowo=False)
 
     assert drugi.skrot == pierwszy.skrot
+
+
+def test_odmowa_bez_losu_ma_liste_modulow_przed_soba(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Lista niegotowych modułów idzie pierwsza, a odmowa bez losu za nią, w jednej odmowie. Przed zapisem.
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    plan_oryginalny = budowa._plan
+    bez_losu = Odmowa(
+        kod="przeniesienie.kolumna_bez_losu",
+        komunikat="Tabela x nie ma właściciela w pliku losów.",
+        co_dalej="Dopisz los.",
+    )
+    monkeypatch.setattr(
+        budowa, "_plan", lambda *a, **k: replace(plan_oryginalny(*a, **k), bez_losu=bez_losu)
+    )
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    with pytest.raises(Odmowa) as info:
+        _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert info.value.kod == "przeniesienie.kolumna_bez_losu"
+    assert info.value.komunikat.startswith("Niegotowe moduły: ")
+    assert "faktury" in info.value.komunikat
+    assert info.value.komunikat.endswith("Tabela x nie ma właściciela w pliku losów.")
+    assert not (swiat / "nowa.db").exists()
 
 
 def test_moduly_cech_firmy_ida_do_brakow_i_daja_pelny_false(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:

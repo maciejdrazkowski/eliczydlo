@@ -13,9 +13,9 @@ from eliczydlo.silnik.baza.kontrola_schematu import sprawdz
 from eliczydlo.silnik.baza.wzorce import wyzwalacze
 from tabele_probne import DDL, OPISY
 
-# Tabele pozycji dostają własne opisy, bo `sprawdz` zgłasza tabelę bez opisu. Klasa
-# pozycji to DZIENNIK albo DECYZJA: klasa ZAPIS wymaga kolumny `rodzaj_zapisu`,
-# której pozycja nie ma. Klucze wymieniają każdy UNIQUE, także częściowy i `cofa_id`.
+# Tabele pozycji dostają własne opisy, bo `sprawdz` zgłasza tabelę bez opisu. Mają klasę
+# rodzica, a ich wyzwalacze generuje opis rodzica, nie one same. Klucze wymieniają
+# każdy UNIQUE, także częściowy i `cofa_id`.
 PELNE: dict[str, OpisTabeli] = {
     **OPISY,
     "probny_zapis": replace(
@@ -25,16 +25,16 @@ PELNE: dict[str, OpisTabeli] = {
     "probny_decyzja": replace(OPISY["probny_decyzja"], klucze=(("cofa_id",),)),
     "zamkniecie": replace(OPISY["zamkniecie"], klucze=(("cofa_id",),)),
     "probny_zapis_kwota": OpisTabeli(
-        klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("zapis_id", "kolumna"),)
+        klasa=Klasa.ZAPIS, tworzy="rdzen", klucze=(("zapis_id", "kolumna"),)
     ),
     "probny_decyzja_punkt": OpisTabeli(
         klasa=Klasa.DECYZJA, tworzy="rdzen", klucze=(("decyzja_id", "lp"),)
     ),
     "probny_dokument_pozycja": OpisTabeli(
-        klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("dokument_id", "lp"),)
+        klasa=Klasa.DOKUMENT, tworzy="rdzen", klucze=(("dokument_id", "lp"),)
     ),
     "probny_dokument_kwota": OpisTabeli(
-        klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("pozycja_id", "kolumna"),)
+        klasa=Klasa.DOKUMENT, tworzy="rdzen", klucze=(("pozycja_id", "kolumna"),)
     ),
 }
 
@@ -43,7 +43,11 @@ def _baza(ddl: str = DDL, tabele: Mapping[str, OpisTabeli] = PELNE) -> sqlite3.C
     # Tak samo jak migracja: najpierw tabele, potem wyzwalacze z opisu.
     conn = sqlite3.connect(":memory:")
     conn.executescript(ddl)
+    pozycje = {poz.tabela for opis in tabele.values() for poz in opis.pozycje}
     for tabela, opis in tabele.items():
+        if tabela in pozycje:
+            # Wyzwalacze pozycji generuje opis rodzica.
+            continue
         kolumny = tuple(str(w[1]) for w in conn.execute(f"PRAGMA table_info({tabela})"))
         conn.executescript(wyzwalacze(tabela, opis, kolumny))
     return conn

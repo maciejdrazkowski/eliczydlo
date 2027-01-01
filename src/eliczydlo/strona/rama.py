@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, cast
 from fastapi import Request
 from starlette.responses import HTMLResponse
 
-from eliczydlo.okno_plik import PLIK_OKNA, wczytaj_skroty
+from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, wczytaj_skroty
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -88,7 +88,12 @@ def _zakoncz(ust: UstawieniaStrony) -> Czynnosc | None:
 
 def skroty_strony(ust: UstawieniaStrony) -> bool:
     # Skróty czyta się z tego samego pliku, do którego zapisuje `rdzen.skroty_ustaw`: obok danych programu
-    return wczytaj_skroty(ust.rejestr.parent / PLIK_OKNA)
+    try:
+        return wczytaj_skroty(ust.rejestr.parent / PLIK_OKNA)
+    except BladOkna:
+        # Ramka występuje też na stronie odmowy, więc uszkodzony plik nie może jej przewrócić. Zapis czyta
+        # plik ponownie i zgłasza swój błąd. Tu przyjmujemy to samo co przy braku klucza: skróty włączone.
+        return True
 
 
 def _rejestr_i_ekrany(request: Request) -> tuple[Rejestr, tuple[Ekran, ...]]:

@@ -260,6 +260,52 @@ def test_zalozona_firma_wczytuje_forme_i_profile(tmp_path: Path, gotowe: None) -
     assert not (tmp_path / "sc").exists()
 
 
+def test_konsola_zaklada_firme_z_configiem_ktorego_jeszcze_nie_ma(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], gotowe: None
+) -> None:
+    # Config nowej firmy powstaje w --katalog, więc --config wskazujący brakujący plik nie jest odmową brakiem configu
+    katalog = tmp_path / "firma"
+    config = tmp_path / "brak" / "config.toml"
+    sr = Srodowisko(
+        rejestr=Rejestr(moduly=(rdzen_operacje,)),
+        zegar=ZEGAR,
+        porty=lambda _config: atrapy_portow(),
+        nowe_id=lambda: ID_POLECENIA_TESTOWY,
+        katalog_danych=tmp_path,
+        baza=baza_firmy,
+    )
+
+    kod = main(
+        [
+            "rdzen",
+            "firma-zaloz",
+            "--config",
+            str(config),
+            "--nip",
+            NIP,
+            "--nazwa",
+            "Firma przykładowa",
+            "--forma",
+            "JDG",
+            "--opodatkowanie",
+            "SKALA",
+            "--vat",
+            "ZWOLNIONY",
+            "--data-rozpoczecia",
+            "2027-01-01",
+            "--katalog",
+            str(katalog),
+            "--json",
+        ],
+        sr,
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == KOD_OK, wyjscie
+    assert "operacje.brak_configu" not in wyjscie
+    assert (katalog / NAZWA_CONFIGU).is_file()
+
+
 def test_spolka_zoo_na_cit_estonskim_ma_ksiegi_rachunkowe(tmp_path: Path, gotowe: None) -> None:
     katalog = tmp_path / "spolka"
 

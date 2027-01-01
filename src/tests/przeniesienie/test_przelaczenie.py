@@ -19,10 +19,9 @@ import pytest
 
 from eliczydlo.operacje import cli
 from eliczydlo.operacje.blokada import zajmij, zwolnij
-from eliczydlo.operacje.deklaracja import StanWykonania
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko
-from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
+from eliczydlo.operacje.wykonanie import odczytaj
 from eliczydlo.przeniesienie import alarm, budowa, gotowosc, przelaczenie, zrodlo
 from eliczydlo.przeniesienie.operacje import SPRAWDZ, Sprawdz
 from eliczydlo.przeniesienie.blokada import zablokuj
@@ -32,6 +31,7 @@ from eliczydlo.przeniesienie.gotowosc import Gotowosc
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania
 from eliczydlo.przeniesienie.przelaczenie import PolecenieWykonaj, Zatwierdzenie
 from eliczydlo.silnik import potwierdzenie
+from eliczydlo.silnik.firma import Firma
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
@@ -57,6 +57,8 @@ proba_wysylki_jpk_v7k|id|INTEGER
 proba_wysylki_jpk_v7k|wynik|TEXT
 proba_wysylki_ksef|id|INTEGER
 proba_wysylki_ksef|wynik|TEXT
+profil_podatkowy|id|INTEGER
+profil_podatkowy|forma_opodatkowania|TEXT
 migracja|0001_start|
 migracja|0267_utc|
 """
@@ -65,6 +67,7 @@ LOS = """stara|los|nowa|modul|powod
 kontrahent|scala|kontrahent_nowy|rdzen|test
 kopia_zapasowa|scala|kopia_zapasowa_nowa|rdzen|test
 lista_plac|scala|lista_plac_nowa|place|test
+profil_podatkowy|scala|profil_podatkowy_nowa|rdzen|test
 kolejka_zadan|znika|-|rdzen|test
 plik_oczekujacy|znika|-|rdzen|test
 proba_wysylki_jpk|znika|-|rdzen|test
@@ -92,6 +95,15 @@ odtworzenie = "SELECT id FROM kopia_zapasowa_nowa"
 [tabela.kolumny]
 id = "CALKOWITA"
 
+[[tabela]]
+stara = "profil_podatkowy"
+nowe = ["profil_podatkowy_nowa"]
+klucz = ["id"]
+odtworzenie = "SELECT id FROM profil_podatkowy_nowa"
+
+[tabela.kolumny]
+id = "CALKOWITA"
+
 [[blokada_cofniecia]]
 tabela = "kontrahent_nowy"
 warunek = "nazwa IS NOT NULL"
@@ -103,6 +115,7 @@ baza_danych = "eliczydlo.db"
 """
 
 ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
+POZNIEJ = Zegar(staly=datetime(2026, 12, 31, 12, 0, 1, tzinfo=timezone.utc))
 MIGRACJA_KSIEG = Path(budowa.__file__).resolve().parents[1] / "silnik" / "baza" / "migracje" / "0002_przeniesienie.sql"
 KOD_ZABICIA = 77
 # Zmieniane przez testy: `psuj` daje niezgodny dowód, `sprawa` daje otwartą sprawę w raporcie.
@@ -126,14 +139,14 @@ def _zaladuj(
     # Odmowa karty podatkowej idzie z prawdziwej funkcji rdzen, która czyta tylko config.
     cel_karty = Cel(conn, wybory, zegar)
     rdzen._forma_w_configu(z, cel_karty)
-    # Karta w profilu idzie tą samą prawdziwą odmową co w configu, gdy stara baza ma tabelę profilu.
-    if z.polaczenie.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profil_podatkowy'").fetchone():
-        for wiersz in z.wiersze("profil_podatkowy"):
-            if wiersz["forma_opodatkowania"] == "karta":
-                rdzen._odmowa_karty(cel_karty, (Pochodzenie("profil_podatkowy", str(wiersz["id"])),))
+    # Karta w profilu idzie tą samą prawdziwą odmową co w configu.
+    for wiersz in z.wiersze("profil_podatkowy"):
+        if wiersz["forma_opodatkowania"] == "karta":
+            rdzen._odmowa_karty(cel_karty, (Pochodzenie("profil_podatkowy", str(wiersz["id"])),))
     conn.execute("CREATE TABLE dziennik_zdarzen (id INTEGER PRIMARY KEY)")
     conn.execute("CREATE TABLE kontrahent_nowy (id INTEGER PRIMARY KEY, nazwa TEXT)")
     conn.execute("CREATE TABLE kopia_zapasowa_nowa (id INTEGER PRIMARY KEY)")
+    conn.execute("CREATE TABLE profil_podatkowy_nowa (id INTEGER PRIMARY KEY)")
     conn.execute("CREATE TABLE przeniesienie_id (stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER)")
     for wiersz in z.wiersze("kontrahent"):
         nazwa = wiersz["nazwa"]
@@ -161,8 +174,11 @@ def _zaladuj(
                 wybory=("stara", "nowa"),
             ),
         )
+    # Wybór dotyczy sprawy kontrahenta, którego nie ma w starej bazie, więc nie zostaje użyty.
+    znane = {f"kontrahent:{wiersz['id']}" for wiersz in z.wiersze("kontrahent")}
+    nieuzyte = tuple(wybor.sprawa for wybor in wybory if wybor.sprawa not in znane)
     return WynikLadowania(
-        sprawy=sprawy, odmowy=cel_karty.odmowy, przyjete=(), ostrzezenia=(), nieuzyte_wybory=()
+        sprawy=sprawy, odmowy=cel_karty.odmowy, przyjete=(), ostrzezenia=(), nieuzyte_wybory=nieuzyte
     )
 
 
@@ -180,9 +196,16 @@ def swiat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     opisy.mkdir()
     (opisy / "rdzen.toml").write_text(OPIS_RDZEN, encoding="utf-8")
     monkeypatch.setattr(budowa, "OPISY_DIR", opisy)
+    monkeypatch.setattr(przelaczenie, "OPISY_DIR", opisy)
     monkeypatch.setattr(budowa, "zaladuj", _zaladuj)
     monkeypatch.setattr(budowa.baza, "migruj", _migruj)
-    monkeypatch.setattr(gotowosc, "GOTOWE", (Gotowosc(modul="rdzen", gdy=Gdy()),))
+    # Atrapa migracji nie zakłada podmiotu, a prawdziwa zawsze go zakłada, więc firmę czyta atrapa, jak w test_budowa.
+    monkeypatch.setattr(budowa, "_firma_nowej", lambda nowa: Firma(id="1", nazwa="Firma Próbna", okresy=()))
+    # Firma bez okresów wymaga modułów stałych z P1, więc są one gotowe; budowa obejmuje tylko rdzen, jak w test_budowa.
+    monkeypatch.setattr(
+        gotowosc, "GOTOWE", tuple(Gotowosc(modul=m, gdy=Gdy()) for m in gotowosc.WYMAGANIA[0][1])
+    )
+    monkeypatch.setattr(przelaczenie, "_moduly", lambda: ("rdzen",))
     (tmp_path / "config.toml").write_text(CONFIG, encoding="utf-8")
     _stara_baza(tmp_path / "eliczydlo.db")
     return tmp_path
@@ -196,6 +219,7 @@ def _stara_baza(plik: Path) -> None:
         conn.execute("PRAGMA wal_autocheckpoint = 0")
         conn.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY, nazwa TEXT, dekret_id INTEGER)")
         conn.execute("CREATE TABLE kopia_zapasowa (id INTEGER PRIMARY KEY)")
+        conn.execute("CREATE TABLE profil_podatkowy (id INTEGER PRIMARY KEY, forma_opodatkowania TEXT)")
         conn.execute("CREATE TABLE lista_plac (id INTEGER PRIMARY KEY, kwota TEXT)")
         conn.execute("CREATE TABLE kolejka_zadan (id INTEGER PRIMARY KEY, stan TEXT)")
         conn.execute("CREATE TABLE plik_oczekujacy (id INTEGER PRIMARY KEY)")
@@ -210,11 +234,11 @@ def _stara_baza(plik: Path) -> None:
         conn.close()
 
 
-def _kontekst(katalog: Path, *, potwierdzony: str | None = None) -> KontekstProgramu:
+def _kontekst(katalog: Path, *, potwierdzony: str | None = None, zegar: Zegar = ZEGAR) -> KontekstProgramu:
     return KontekstProgramu(
         katalog_danych=katalog,
         config=katalog / "config.toml",
-        zegar=ZEGAR,
+        zegar=zegar,
         przepisy=cast(Przepisy, object()),
         wykonawca=Wykonawca(osoba="Osoba Próbna", wejscie=Wejscie.CLI),
         id_polecenia="polecenie-1",
@@ -237,17 +261,37 @@ def _sprawdz_i_zatwierdz(katalog: Path) -> str:
     return raport.skrot
 
 
-def _potwierdzony_kontekst(katalog: Path, skrot: str) -> KontekstProgramu:
-    pod = przelaczenie.podglad_wykonaj(_kontekst(katalog), PolecenieWykonaj(skrot_raportu=skrot))
-    return _kontekst(katalog, potwierdzony=potwierdzenie.skrot(pod))
+def _potwierdzony_kontekst(katalog: Path, skrot: str, zegar: Zegar = ZEGAR) -> KontekstProgramu:
+    pod = przelaczenie.podglad_wykonaj(_kontekst(katalog, zegar=zegar), PolecenieWykonaj(skrot_raportu=skrot))
+    return _kontekst(katalog, potwierdzony=potwierdzenie.skrot(pod), zegar=zegar)
 
 
-def _wykonaj(katalog: Path, skrot: str) -> przelaczenie.WynikPrzelaczenia:
-    return przelaczenie.wykonaj(_potwierdzony_kontekst(katalog, skrot), PolecenieWykonaj(skrot_raportu=skrot))
+def _wykonaj(katalog: Path, skrot: str, zegar: Zegar = ZEGAR) -> przelaczenie.WynikPrzelaczenia:
+    return przelaczenie.wykonaj(
+        _potwierdzony_kontekst(katalog, skrot, zegar), PolecenieWykonaj(skrot_raportu=skrot)
+    )
 
 
 def _pliki_ksiag(katalog: Path) -> list[str]:
     return sorted(p.name for p in katalog.glob("eliczydlo.ksiegi*"))
+
+
+def test_config_firmy_bez_configu_daje_odmowe_operacji() -> None:
+    # Jedna funkcja dla operacji, cofnięcia i przelaczenia. Brak configu to odmowa dla użytkownika.
+    k = KontekstProgramu(
+        katalog_danych=Path("/nie-ma"),
+        config=None,
+        zegar=Zegar(staly=datetime(2027, 1, 1, 9, 0, tzinfo=timezone.utc)),
+        przepisy=cast(Przepisy, object()),
+        wykonawca=Wykonawca(osoba="Test", wejscie=Wejscie.CLI),
+        id_polecenia="0" * 32,
+    )
+
+    with pytest.raises(Odmowa) as blad:
+        przelaczenie.config_firmy(k)
+
+    assert blad.value.kod == "operacje.bez_firmy"
+    assert not hasattr(przelaczenie, "_config")
 
 
 def test_sprawdz_nie_zmienia_starej_bazy_i_zapisuje_raport(swiat: Path) -> None:
@@ -349,7 +393,6 @@ def test_karta_w_configu_odmawia_wykonaj_przed_plikiem_ksiag(swiat: Path) -> Non
 
 def test_karta_w_profilu_odmawia_wykonaj_i_nie_tworzy_plikow_ksiag(swiat: Path) -> None:
     stara = swiat / "eliczydlo.db"
-    _dopisz_do_starej(stara, "CREATE TABLE profil_podatkowy (id INTEGER PRIMARY KEY, forma_opodatkowania TEXT)")
     _dopisz_do_starej(stara, "INSERT INTO profil_podatkowy (id, forma_opodatkowania) VALUES (1, 'karta')")
     przed = _skroty_plikow(stara)
 
@@ -535,8 +578,11 @@ class _Miejsce:
 
 
 def _dopisz_do_starej(stara: Path, sql: str) -> None:
+    # Jak u starego programu: zapis zostaje w `-wal`, a jego sprzątanie przy zamknięciu nie kasuje pliku.
     conn = sqlite3.connect(stara, isolation_level=None)
     try:
+        conn.execute("PRAGMA wal_autocheckpoint = 0")
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
         conn.execute(sql)
     finally:
         conn.close()
@@ -591,7 +637,8 @@ def test_przerwanie_w_kazdym_kroku_i_powtorzenie_z_tym_samym_id(
     if oczekiwany is StanFirmy.NOWA:
         wynik = przelaczenie.wykonaj(_kontekst(swiat), PolecenieWykonaj(skrot_raportu=skrot))
     else:
-        wynik = _wykonaj(swiat, skrot)
+        # Przerwany przebieg zostawi katalog kopii o nazwie z chwili, więc powtórka idzie w późniejszej chwili.
+        wynik = _wykonaj(swiat, skrot, POZNIEJ)
 
     assert wynik.stan_firmy is StanFirmy.NOWA
     assert wynik.powtorzone is (krok >= 9)
@@ -627,13 +674,12 @@ def _dopisz_tylko_do_wal(stara: Path, sql: str) -> None:
 
 
 ID_CLI = "0123456789abcdef0123456789abcdef"
-ID_STRONY = "fedcba9876543210fedcba9876543210"
 
 
-def _srodowisko_operacji(katalog: Path) -> Srodowisko:
+def _srodowisko_operacji(katalog: Path, zegar: Zegar = ZEGAR) -> Srodowisko:
     return Srodowisko(
         rejestr=REJESTR,
-        zegar=ZEGAR,
+        zegar=zegar,
         porty=lambda _config: Porty.zabronione(),
         nowe_id=lambda: ID_CLI,
         katalog_danych=katalog,
@@ -642,10 +688,11 @@ def _srodowisko_operacji(katalog: Path) -> Srodowisko:
 
 
 def _skrot_podgladu_cli(argv: list[str], sr: Srodowisko, capsys: pytest.CaptureFixture[str]) -> str:
-    # Podgląd nic nie zmienia, a jego skrót użytkownik przepisuje do `--potwierdzam`.
+    # Podgląd bez zgody w terminalu kończy się odmową, ale nic nie zmienia i niesie skrót do `--potwierdzam`.
     capsys.readouterr()
-    assert cli.main([*argv, "--json"], sr) == 0
+    assert cli.main([*argv, "--json"], sr) == cli.KOD_ODMOWA
     dane = json.loads(capsys.readouterr().out)
+    assert dane["stan"] is None
     skrot = dane["skrot"]
     assert isinstance(skrot, str)
     return skrot
@@ -662,20 +709,16 @@ def test_sprawdz_z_cli_i_ze_strony_daje_ten_sam_raport(swiat: Path, capsys: pyte
     assert koperta["stan"] == "wykonane"
     cli_wynik = koperta["wynik"]
 
-    # Strona woła tę samą operację, więc dane widoku muszą być takie jak w wierszu poleceń.
-    strona = wykonaj(
+    # Strona czyta odczyt przez `odczytaj`, tak jak CLI, więc dane widoku muszą być takie jak w wierszu poleceń.
+    strona = odczytaj(
         sr,
-        Zlecenie(
-            config=config,
-            wykonawca=Wykonawca(osoba="Osoba Próbna", wejscie=Wejscie.STRONA),
-            op=SPRAWDZ,
-            dane=Sprawdz(wybory=(), podglad=False),
-            id_polecenia=ID_STRONY,
-        ),
+        config,
+        Wykonawca(osoba="Osoba Próbna", wejscie=Wejscie.STRONA),
+        SPRAWDZ,
+        Sprawdz(wybory=(), podglad=False),
     )
 
-    assert strona.stan is StanWykonania.WYKONANE
-    assert json.loads(do_json(strona.wynik)) == cli_wynik
+    assert json.loads(do_json(strona)) == cli_wynik
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Przerwanie w procesie potomnym wymaga fork.")
@@ -706,11 +749,63 @@ def test_powtorzenie_w_cli_po_przerwaniu_daje_kod_0(
     assert stan_firmy(stara) is oczekiwany
     assert _skroty_plikow(stara) == przed
 
-    # Powtórzenie z tym samym id kończy się kodem 0 i zostawia tylko pliki księg.
+    # Powtórzenie z tym samym id kończy się kodem 0 i zostawia tylko pliki księg. Jak w przypadku bezpośrednim, chwila jest późniejsza.
     capsys.readouterr()
-    assert cli.main(argv_potwierdzony, sr) == 0
+    assert cli.main(argv_potwierdzony, _srodowisko_operacji(swiat, POZNIEJ)) == 0
     assert _pliki_ksiag(swiat) == ["eliczydlo.ksiegi.sqlite", "eliczydlo.ksiegi.znacznik.json"]
     assert not (swiat / "eliczydlo.ksiegi.robocza").exists()
+    assert _skroty_plikow(stara) == przed
+
+
+def test_powtorka_po_przelaczeniu_z_tym_samym_id_oddaje_zapisany_wynik(
+    swiat: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Po przełączeniu podgląd odmawia, więc powtórka z tym samym id i raportem idzie przez zapisany wynik
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    sr = _srodowisko_operacji(swiat)
+    argv = _argv_wykonaj(swiat, skrot)
+    argv_potwierdzony = [*argv, "--potwierdzam", _skrot_podgladu_cli(argv, sr, capsys)]
+    assert cli.main(argv_potwierdzony, sr) == 0
+    stara = swiat / "eliczydlo.db"
+    przed = _skroty_plikow(stara)
+    capsys.readouterr()
+
+    assert cli.main(argv_potwierdzony, _srodowisko_operacji(swiat, POZNIEJ)) == 0
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert _skroty_plikow(stara) == przed
+
+
+def test_powtorka_po_przelaczeniu_z_innym_raportem_daje_inne_dane(
+    swiat: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    sr = _srodowisko_operacji(swiat)
+    argv = _argv_wykonaj(swiat, skrot)
+    assert cli.main([*argv, "--potwierdzam", _skrot_podgladu_cli(argv, sr, capsys)], sr) == 0
+    capsys.readouterr()
+
+    inny = [*argv[:-1], ID_CLI]
+    inny[inny.index("--skrot-raportu") + 1] = "inny-raport"
+    kod = cli.main([*inny, "--potwierdzam", "zly-podglad"], _srodowisko_operacji(swiat, POZNIEJ))
+
+    assert kod != 0
+    assert "operacje.inne_dane" in capsys.readouterr().out
+
+
+def test_nowy_id_po_przelaczeniu_nie_wykonuje_sie(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    sr = _srodowisko_operacji(swiat)
+    argv = _argv_wykonaj(swiat, skrot)
+    assert cli.main([*argv, "--potwierdzam", _skrot_podgladu_cli(argv, sr, capsys)], sr) == 0
+    stara = swiat / "eliczydlo.db"
+    przed = _skroty_plikow(stara)
+    capsys.readouterr()
+
+    nowy = [*argv[:-1], "f" * 32]
+    kod = cli.main([*nowy, "--potwierdzam", "zly-podglad"], _srodowisko_operacji(swiat, POZNIEJ))
+
+    assert kod != 0
+    assert "przeniesienie.juz_przelaczona" in capsys.readouterr().out
     assert _skroty_plikow(stara) == przed
 
 
@@ -758,3 +853,77 @@ def test_plik_roboczy_po_zabitym_procesie_znika_takze_przy_odmowie_wykonaj(swiat
 
     assert not (swiat / "eliczydlo.ksiegi.robocza").exists()
     assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA
+
+
+def _argv_wykonaj(swiat: Path, skrot: str) -> list[str]:
+    return [
+        "przeniesienie",
+        "wykonaj",
+        "--config",
+        str(swiat / "config.toml"),
+        "--skrot-raportu",
+        skrot,
+        "--id-polecenia",
+        ID_CLI,
+    ]
+
+
+def test_json_wykonaj_ma_pola_z_rozdzialu_5(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    sr = _srodowisko_operacji(swiat)
+    argv = _argv_wykonaj(swiat, skrot)
+    argv_potwierdzony = [*argv, "--potwierdzam", _skrot_podgladu_cli(argv, sr, capsys)]
+
+    capsys.readouterr()
+    assert cli.main([*argv_potwierdzony, "--json"], sr) == cli.KOD_OK
+    koperta = json.loads(capsys.readouterr().out)
+
+    # Kształt koperty z `operacje/cli.py`: ta sama dla każdej operacji programu.
+    assert set(koperta) == {"wersja", "stan", "id_polecenia", "wynik", "odmowa", "podglad", "skrot", "pliki", "uwagi"}
+    assert koperta["wersja"] == 1
+    assert koperta["stan"] == "wykonane"
+    # Przy sukcesie `odmowa` to pusta lista, nie null.
+    assert koperta["odmowa"] == []
+    # Wynik to `WynikPrzelaczenia`, bez pola `czynnosc`, którego nikt nie czyta.
+    assert koperta["wynik"] == {
+        "stan_firmy": "NOWA",
+        "powtorzone": False,
+        "ostrzezenia": koperta["wynik"]["ostrzezenia"],
+    }
+    assert isinstance(koperta["wynik"]["ostrzezenia"], list)
+    assert koperta["pliki"] == []
+
+
+def test_json_odmowy_ma_liste_z_jednym_obiektem_fb(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    sr = _srodowisko_operacji(swiat)
+    # Zły potwierdzony skrót odrzuca wykonanie w sesji skutku, więc odmowa wraca z wyniku operacji.
+    argv = [*_argv_wykonaj(swiat, skrot), "--potwierdzam", "zly-potwierdzenie"]
+
+    capsys.readouterr()
+    assert cli.main([*argv, "--json"], sr) == cli.KOD_ODMOWA
+    koperta = json.loads(capsys.readouterr().out)
+
+    assert koperta["stan"] == "odmowa"
+    # Kontrakt FB: `odmowa` to lista obiektów, a przyczyna jest w `kod` i `komunikat`.
+    odmowy = koperta["odmowa"]
+    assert isinstance(odmowy, list)
+    assert len(odmowy) == 1
+    assert {"kod", "komunikat", "co_dalej", "pole"} <= set(odmowy[0])
+    assert isinstance(odmowy[0]["kod"], str) and odmowy[0]["kod"]
+    assert isinstance(odmowy[0]["komunikat"], str) and odmowy[0]["komunikat"]
+
+
+def _firmy_ze_starym_programem() -> list[str]:
+    from porownanie.firmy import wczytaj_wszystkie
+
+    katalog = Path(__file__).resolve().parents[2] / "porownanie" / "firmy"
+    return [f.firma.id for f in wczytaj_wszystkie(katalog) if f.stary_program]
+
+
+@pytest.mark.parametrize("firma", _firmy_ze_starym_programem())
+def test_firma_ze_starym_programem_zaczyna_w_stanie_stara(firma: str, tmp_path: Path) -> None:
+    # Sam stary plik, bez nowego pliku i znacznika, to stan STARA. Parametr wybiera firmę z porownanie/firmy.
+    stara = tmp_path / "eliczydlo.db"
+    stara.write_bytes(b"")
+    assert stan_firmy(stara) is StanFirmy.STARA, firma

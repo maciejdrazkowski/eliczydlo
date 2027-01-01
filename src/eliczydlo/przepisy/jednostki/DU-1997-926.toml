@@ -6,18 +6,10 @@ jednostka = "art. 117ba § 3 pkt 2"
 
 [[jednostka.wersja]]
 od = 2024-12-17
-do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "551e6598b5c842b21f6794a423aa151ff09584a2dcf8aa64857717fd931fe2c5"
 tresc = "2)\n\nzostała dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy z dnia\n11 marca 2004 r. o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie o zapłacie należności na ten rachunek do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu, lub"
-
-[[jednostka.wersja]]
-od = 2026-04-21
-eli_tekstu = "DU/2026/622"
-stan_prawny = 2026-04-21
-sha256 = "f453f32fe736d89622f73f6820241059410e9f32b99b2dc5f513ad7a6a8840a0"
-tresc = "2) została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie o zapłacie należności na ten rachunek do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu, lub"
 
 [[jednostka]]
 jednostka = "art. 12 § 1"
@@ -52,36 +44,20 @@ jednostka = "art. 47 § 1"
 
 [[jednostka.wersja]]
 od = 2024-12-17
-do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "f6b21b813c69311ba1d93c0ec7c1e9d268fe1bcb66b8476f8f65515dec1793bc"
 tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji\n\nustalającej wysokość zobowiązania podatkowego."
-
-[[jednostka.wersja]]
-od = 2026-04-21
-eli_tekstu = "DU/2026/622"
-stan_prawny = 2026-04-21
-sha256 = "6a238dfe932dfaf1b20d87968e0717ca9c9b53fe7a96c89dedd1b19e8c83bd0c"
-tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania podatkowego."
 
 [[jednostka]]
 jednostka = "art. 54 § 1 pkt 5"
 
 [[jednostka.wersja]]
 od = 2024-12-17
-do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "acbbad7131f7c95f5e59fe48a4343fa749115ad88b0ac3e9c489bac1364805e1"
 tresc = "5)\n\njeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego w rozumieniu ustawy z dnia\n23 listopada 2012 r. – Prawo pocztowe za traktowanie przesyłki listowej jako przesyłki poleconej;"
-
-[[jednostka.wersja]]
-od = 2026-04-21
-eli_tekstu = "DU/2026/622"
-stan_prawny = 2026-04-21
-sha256 = "92e0f3e70c25442f5683e358d1eb4af4e9538fe51ab0d71a67ed1152f4f8ca41"
-tresc = "5) jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe za traktowanie przesyłki listowej jako przesyłki poleconej;"
 
 [[jednostka]]
 jednostka = "art. 56 § 1"
@@ -98,18 +74,10 @@ jednostka = "art. 56c"
 
 [[jednostka.wersja]]
 od = 2024-12-17
-do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "9266b445d1b2996d26cd374cf3101db6029d5aaa2eb72bbe6905425ebf93c6e2"
 tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu\n\npodstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
-
-[[jednostka.wersja]]
-od = 2026-04-21
-eli_tekstu = "DU/2026/622"
-stan_prawny = 2026-04-21
-sha256 = "0dda93786f08cb135d9c6641bdcd1770140ecd990b6219c3ede778cf46626125"
-tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
 
 [[jednostka]]
 jednostka = "art. 63 § 1"
@@ -182,15 +150,7 @@ jednostka = "art. 81b § 1a"
 
 [[jednostka.wersja]]
 od = 2024-12-17
-do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "b7daeb4914f4670fc720a5c9d1c5c2ae09f19b038c755254f60d920180941f87"
 tresc = "§ 1a. Prawo do skorygowania deklaracji oraz cofnięcia skutków unikania opodatkowania przysługuje podatnikowi lub płatnikowi jednokrotnie, z zastrzeżeniem art. 200 § 4, w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3, na zasadach określonych\n\nw tym\n\nzawiadomieniu.\n\nPonowne\n\nskorygowanie\n\ndeklaracji\n\npo\n\nzakończeniu postępowania podatkowego nie wywołuje skutków prawnych w zakresie, w jakim wcześniej dokonana korekta przewidywała cofnięcie skutków unikania opodatkowania."
-
-[[jednostka.wersja]]
-od = 2026-04-21
-eli_tekstu = "DU/2026/622"
-stan_prawny = 2026-04-21
-sha256 = "cf25bc7ff52f76f60aaded867f2046e079a9eb9e46ce60dfda7040e404d20577"
-tresc = "§ 1a. Prawo do skorygowania deklaracji oraz cofnięcia skutków unikania opodatkowania przysługuje podatnikowi lub płatnikowi jednokrotnie, z zastrzeżeniem art. 200 § 4, w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3, na zasadach określonych w tym zawiadomieniu. Ponowne skorygowanie deklaracji po zakończeniu postępowania podatkowego nie wywołuje skutków prawnych w zakresie, w jakim wcześniej dokonana korekta przewidywała cofnięcie skutków unikania opodatkowania."

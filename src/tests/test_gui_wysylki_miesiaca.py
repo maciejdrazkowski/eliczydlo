@@ -31,9 +31,10 @@ import pytest
 from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.bledy import VatJpkError
-from eliczydlo.core import db
+from eliczydlo.core import db, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens import wysylki_miesiaca as ekran_wysylek
@@ -95,7 +96,9 @@ def _cfg(
             "podatki": podatki,
             "jpk": {
                 "kod_urzedu_skarbowego": "0202",
-                "kwota_przychodu_2024": "50000.00",
+                # Rok kwoty idzie z tej samej reguły co w programie (rok składania minus 2), a program składa
+                # z zegara systemu. Stały rok klucza zacząłby się mylić po przełomie roku.
+                f"kwota_przychodu_{rok_kwoty_autoryzujacej(zegar.teraz().year)}": "50000.00",
                 "srodowisko_domyslne": srodowisko_jpk,
             },
         },

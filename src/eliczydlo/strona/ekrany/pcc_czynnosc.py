@@ -1,7 +1,8 @@
-"""Ekran czynności PCC: formularz `pcc.czynnosc_zapisz` z polami wybranego rodzaju.
+"""Ekran czynności PCC: formularz `pcc.czynnosc_zapisz` z polami wybranej czynności.
 
-Zestaw pól bierze się z `pola_rodzaju`, czyli z tej samej funkcji, którą sprawdza zapis, więc formularz i zapis
-nie mogą się rozjechać. Strona tylko odkłada pola spoza zestawu. Zmiana rodzaju bez JavaScriptu idzie przyciskiem
+Zestaw pól bierze się z `pola_pytane`, czyli z tej samej funkcji co zapis (`pola_przyjmowane`), więc formularz i zapis
+nie mogą się rozjechać. Strona tylko odkłada pola spoza zestawu. Rodzaj, forma umowy i rodzaj zmiany odwieżają
+formularz przy zmianie, a pola wybórów nie są w podmienianym fragmencie. Bez JavaScriptu zmiana idzie przyciskiem
 „Pokaż pola tej czynności”, który wysyła formularz na przeliczenie bez zapisu.
 """
 
@@ -10,39 +11,34 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING
 
-from eliczydlo.moduly.pcc.dane import Rodzaj
-from eliczydlo.moduly.pcc.usluga import pola_rodzaju
+from eliczydlo.moduly.pcc.dane import FormaUmowy, Rodzaj, RodzajZmiany
+from eliczydlo.moduly.pcc.usluga import pola_pytane
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
 from eliczydlo.strona.widok import Formularz, Sekcja
 
 if TYPE_CHECKING:
+    from enum import Enum
+
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.strona.ekrany import StanEkranu
 
 OPERACJA = "pcc.czynnosc_zapisz"
-# Dzień i kwota są przy każdym rodzaju, a rodzaj wybiera resztę
-POLA_WSPOLNE = frozenset({"rodzaj", "dzien", "wartosc"})
+# Pola, po których zmiana odwieża formularz. Stoją przed podmienianym fragmentem, więc nie giną przy zmianie.
+POLA_ODSWIEZAJACE = frozenset({"rodzaj", "forma_umowy", "rodzaj_zmiany"})
 
 
-def pola_widoczne(rodzaj: Rodzaj | None) -> frozenset[str]:
-    # Przed wyborem rodzaju widać tylko pola wspólne, bo żaden rodzaj jeszcze nie dotyczy pozostałych
-    if rodzaj is None:
-        return POLA_WSPOLNE
-    return POLA_WSPOLNE | pola_rodzaju(rodzaj)
-
-
-def _rodzaj(tekst: str) -> Rodzaj | None:
-    return Rodzaj[tekst] if tekst in Rodzaj.__members__ else None
+def _wybor[T: Enum](typ: type[T], tekst: str) -> T | None:
+    return typ[tekst] if tekst in typ.__members__ else None
 
 
 def przytnij(formularz: Formularz, widoczne: frozenset[str]) -> Formularz:
-    # Pole rodzaju odświeża formularz przy zmianie, więc zmiana rodzaju od razu pokazuje jego pola
+    # Zmiana rodzaju, formy umowy albo rodzaju zmiany odwieża formularz, więc od razu pokazuje pola, które z niej wynikają
     czesci: list[Sekcja] = []
     for czesc in formularz.czesci:
         if not isinstance(czesc, Sekcja):
             raise ValueError("Ekran czynności PCC nie ma tabel pól, więc nie wie, jak je przyciąć.")
         pola = tuple(
-            dataclasses.replace(pole, odswieza=True) if pole.klucz == "rodzaj" else pole
+            dataclasses.replace(pole, odswieza=True) if pole.klucz in POLA_ODSWIEZAJACE else pole
             for pole in czesc.pola
             if pole.klucz in widoczne
         )
@@ -61,8 +57,16 @@ def widok(k: Kontekst, stan: StanEkranu) -> WidokEkranu:
     komunikat = stan.komunikat
     if stan.odmowy:
         formularz, komunikat = formularz_z_odmowa(formularz, stan.odmowy)
-    rodzaj = _rodzaj(dict(stan.wartosci).get("rodzaj", ""))
-    formularz = przytnij(formularz, pola_widoczne(rodzaj))
+    wartosci = dict(stan.wartosci)
+    # Zestaw pól liczy ta sama funkcja, co zapis, z formy firmy na dziś (formularz nie zna dnia czynności przed wyborem)
+    forma_firmy = k.firma.na_dzien(k.zegar.dzis()).forma
+    widoczne = pola_pytane(
+        forma_firmy,
+        _wybor(Rodzaj, wartosci.get("rodzaj", "")),
+        _wybor(FormaUmowy, wartosci.get("forma_umowy", "")),
+        _wybor(RodzajZmiany, wartosci.get("rodzaj_zmiany", "")),
+    )
+    formularz = przytnij(formularz, widoczne)
     formularz = dataclasses.replace(formularz, przelicz_etykieta="Pokaż pola tej czynności")
     return WidokEkranu(
         szablon="operacja.html",

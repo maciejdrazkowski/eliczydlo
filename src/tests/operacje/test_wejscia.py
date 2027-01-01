@@ -38,14 +38,14 @@ from eliczydlo.operacje.rejestr import REJESTR as REJESTR_PROGRAMU
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy, sesja
 from eliczydlo.operacje.wejscie_danych import z_tekstow
-from eliczydlo.operacje.wykonanie import Zlecenie, przygotuj, zlec
+from eliczydlo.operacje.wykonanie import Zlecenie, ZlecenieGrupy, przygotuj, przygotuj_wiele, zlec, zlec_wiele
 from eliczydlo.operacje.zadania import wykonuj_zadania
 from eliczydlo.operacje.zdalny_klient import ZadanieZdalne, koduj_zadanie
 from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.firma import Forma, StatusVat
 from eliczydlo.silnik.kodek import do_json
-from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
+from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.porty import Porty
@@ -86,8 +86,6 @@ class Zestaw:
     # None: firma z migracjami programu, bez dodatkowego schematu testowego
     schemat: str | None
     przyklady: tuple[PrzykladOperacji, ...]
-    # Bez nowej bazy firma jest w stanie „brak”: nie ma ani starej, ani nowej bazy
-    bez_nowej_bazy: bool = False
     # Ekrany strony dla tego rejestru; rejestr bez własnych ekranów zostaje przy pustej krotce
     ekrany: tuple[Ekran, ...] = ()
 
@@ -103,7 +101,6 @@ ZESTAW_PRZENIESIENIA = Zestaw(
     rejestr=Rejestr(moduly=(przeniesienie_operacje,)),
     schemat=None,
     przyklady=PRZYKLADY_PRZENIESIENIA,
-    bez_nowej_bazy=True,
 )
 # Rejestr programu: przykłady wszystkich modułów, które do niego należą
 ZESTAW_PROGRAMU = Zestaw(
@@ -183,13 +180,17 @@ def _zaloz_firme(dom: Path, schemat: str | None) -> Path:
     return config
 
 
+# Operacje przeniesienia zaczynają w stanie „brak”: nie ma ani starej, ani nowej bazy
+_BEZ_NOWEJ_BAZY = frozenset(op.klucz for op in przeniesienie_operacje.OPERACJE)
+
+
 def _wzorzec(przyklad: PrzykladOperacji, zestaw: Zestaw, katalog: Path) -> Path:
     config = _zaloz_firme(katalog / "wzorzec" / "firma", zestaw.schemat)
     sr = _srodowisko(przyklad, katalog / "wzorzec", zestaw.rejestr)
     with sesja(sr, config, WYKONAWCA, tylko_odczyt=False, id_polecenia=ID) as k:
         przyklad.przygotuj(k)
         k.conn.commit()
-    if zestaw.bez_nowej_bazy:
+    if przyklad.klucz in _BEZ_NOWEJ_BAZY:
         _usun_nowa_baze(config)
     return config
 
@@ -236,7 +237,10 @@ def _tabele(config: Path) -> dict[str, tuple[dict[str, object], ...]]:
 def _stan_wykonania(config: Path, id_polecenia: str) -> str:
     conn = otworz(baza_firmy(config), tylko_odczyt=True)
     try:
-        wiersz = conn.execute("SELECT stan FROM wykonanie_operacji WHERE id_polecenia = ?", (id_polecenia,)).fetchone()
+        # Wysyłka wielu dokumentów ma wiersz pod id dokumentu, a grupę pod id_grupy, więc szukam po obu
+        wiersz = conn.execute(
+            "SELECT stan FROM wykonanie_operacji WHERE id_polecenia = ? OR id_grupy = ?", (id_polecenia, id_polecenia)
+        ).fetchone()
     finally:
         conn.close()
     if wiersz is None:
@@ -245,11 +249,16 @@ def _stan_wykonania(config: Path, id_polecenia: str) -> str:
 
 
 def _stan_strony(config: Path, status: int) -> str:
-    conn = otworz(baza_firmy(config), tylko_odczyt=True)
-    try:
-        wiersz = conn.execute("SELECT stan FROM wykonanie_operacji WHERE id_polecenia = ?", (ID,)).fetchone()
-    finally:
-        conn.close()
+    # Bez configu albo bez nowej bazy nie ma wiersza wykonania, więc stan bierze się z kodu HTTP
+    wiersz = None
+    if config.is_file() and baza_firmy(config).exists():
+        conn = otworz(baza_firmy(config), tylko_odczyt=True)
+        try:
+            wiersz = conn.execute(
+                "SELECT stan FROM wykonanie_operacji WHERE id_polecenia = ? OR id_grupy = ?", (ID, ID)
+            ).fetchone()
+        finally:
+            conn.close()
     if wiersz is not None:
         return str(wiersz[0])
     return "wykonane" if status in (200, 303) else "odmowa"
@@ -274,10 +283,12 @@ def _skrot(sr: Srodowisko, przyklad: PrzykladOperacji, config: Path) -> str | No
     if isinstance(dane, tuple):
         return None
     try:
-        przyg = przygotuj(sr, config, WYKONAWCA, op, dane)
+        if op.potwierdzenie.wiele is not None:
+            # Skrót grupy liczy się z jednego dokumentu, tak jak w CLI i na stronie
+            return przygotuj_wiele(sr, config, WYKONAWCA, op, (dane,)).skrot
+        return przygotuj(sr, config, WYKONAWCA, op, dane).skrot
     except Odmowa:
         return None
-    return przyg.skrot
 
 
 def _kod_z_koperty(koperta: dict[str, object]) -> str | None:
@@ -308,16 +319,25 @@ def _cli(
     modul, _, polecenie = przyklad.klucz.partition(".")
     # Pola poufne nie trafiają do pliku z danymi, tylko na wejście standardowe
     poufne = _poufne(przyklad, sr.rejestr)
-    jawne = {nazwa: wartosc for nazwa, wartosc in _teksty(przyklad).items() if nazwa not in poufne}
+    op = sr.rejestr.operacja(przyklad.klucz)
+    # Wiele dokumentów idzie powtarzaną opcją, a nie przez --dane, jak w CLI
+    pole_wiele = op.pola[0].nazwa if op.potwierdzenie is not None and op.potwierdzenie.wiele is not None else None
+    jawne = {
+        nazwa: wartosc
+        for nazwa, wartosc in _teksty(przyklad).items()
+        if nazwa not in poufne and nazwa != pole_wiele
+    }
     dane = katalog / "dane-cli.json"
     dane.write_text(json.dumps(jawne, ensure_ascii=False), encoding="utf-8")
     argv = [modul, polecenie.replace("_", "-"), "--config", str(config), "--json", "--id-polecenia", ID]
     argv += ["--dane", str(dane)]
+    if pole_wiele is not None:
+        # Liczba dokumentów to przepisanie z podglądu grupy, więc przy jednym dokumencie jest "1"
+        argv += [f"--{pole_wiele.replace('_', '-')}", dict(_teksty(przyklad))[pole_wiele], "--przepisz", "1"]
     for nazwa, plik in przyklad.pliki:
         sciezka = katalog / plik.nazwa
         sciezka.write_bytes(plik.tresc)
         argv += [f"--{nazwa}", str(sciezka)]
-    op = sr.rejestr.operacja(przyklad.klucz)
     if isinstance(op.wynik, WynikPlik):
         argv += ["--zapisz-do", str(katalog / "wynik.plik")]
     if skrot is not None:
@@ -336,6 +356,10 @@ def _cli(
     )
 
 
+def _wiele_dokumentow(op: Operacja[object, object, object, object]) -> bool:
+    return op.potwierdzenie is not None and op.potwierdzenie.wiele is not None
+
+
 def _zdalnie(
     przyklad: PrzykladOperacji,
     sr: Srodowisko,
@@ -343,11 +367,20 @@ def _zdalnie(
     skrot: str | None,
     zakres: zdalne.ZakresZdalny = zdalne.ZakresZdalny.PELNY,
 ) -> SkutekWejscia:
+    op = sr.rejestr.operacja(przyklad.klucz)
+    # Wiele dokumentów idzie listą obiektów w `dane`, a przepisanie to ich liczba, jak w CLI
+    if _wiele_dokumentow(op):
+        dane = json.dumps([_teksty(przyklad)], ensure_ascii=False)
+        przepisz = None if skrot is None else "1"
+    else:
+        dane = json.dumps(_teksty(przyklad), ensure_ascii=False)
+        przepisz = None
     zadanie = ZadanieZdalne(
         operacja=przyklad.klucz,
         id_polecenia=ID,
-        dane=json.dumps(_teksty(przyklad), ensure_ascii=False),
+        dane=dane,
         potwierdzam=skrot,
+        przepisz=przepisz,
         pliki=przyklad.pliki,
     )
     wejscie = io.BytesIO(koduj_zadanie(zadanie))
@@ -394,6 +427,15 @@ def _strona(
     naglowki = {"Origin": ORIGIN}
     if op.skutek is Skutek.ODCZYT:
         odpowiedz = klient.get(adres, params=teksty)
+    elif skrot is not None and op.potwierdzenie is not None and op.potwierdzenie.wiele is not None:
+        # Wiele dokumentów wysyła się polami `wybrane` z formularza zbiorczego, jak na stronie
+        pole = op.pola[0].nazwa
+        odpowiedz = klient.post(
+            adres + "/wykonaj",
+            data={"wybrane": teksty[pole], "skrot_podgladu": skrot, "przepisz": "1",
+                  "id_polecenia": ID, "csrf": CSRF},
+            headers=naglowki,
+        )
     elif skrot is not None:
         odpowiedz = klient.post(
             adres + "/wykonaj",
@@ -409,6 +451,9 @@ def _strona(
             files=pliki or None,
             headers=naglowki,
         )
+    # Wysyłka z potwierdzeniem idzie do kolejki, a wykonawca w tle dopiero wykonuje wiersz, jak proces `zadania`
+    if op.skutek is Skutek.SIEC and op.potwierdzenie is not None and odpowiedz.status_code == 303:
+        _przetworz_kolejke(sr, config)
     # Po zapisie strona odsyła 303 niezależnie od wyniku, więc stan bierze się z wiersza wykonania.
     # Bez wiersza (odmowa przed skutkiem) zostaje kod HTTP: odmowa to 4xx.
     return SkutekWejscia(
@@ -419,12 +464,22 @@ def _strona(
     )
 
 
-def _zadanie_w_tle(przyklad: PrzykladOperacji, sr: Srodowisko, config: Path, skrot: str | None) -> SkutekWejscia:
+def _odmawia_podglad(sr: Srodowisko, przyklad: PrzykladOperacji, config: Path) -> None:
+    # Bez skrótu podglądu nic nie trafia do kolejki, więc podgląd musi odmowić, tak jak przy CLI
     op = sr.rejestr.operacja(przyklad.klucz)
     dane = z_tekstow(op, _teksty(przyklad), dict(przyklad.pliki))
     if isinstance(dane, tuple):
-        raise AssertionError(f"{przyklad.klucz}: zadanie w tle dostało złe wejście od wykonawcy testu")
-    zlec(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=dane, id_polecenia=ID, skrot=skrot))
+        return
+    if op.potwierdzenie is not None and op.potwierdzenie.wiele is not None:
+        with pytest.raises(Odmowa):
+            przygotuj_wiele(sr, config, WYKONAWCA, op, (dane,))
+    else:
+        with pytest.raises(Odmowa):
+            przygotuj(sr, config, WYKONAWCA, op, dane)
+
+
+def _przetworz_kolejke(sr: Srodowisko, config: Path) -> None:
+    # Jedno przejście wykonawcy: bierze zadania firmy z kolejki, tak jak proces `zadania` po zleceniu
     stop = threading.Event()
     przejscia = 0
 
@@ -436,6 +491,34 @@ def _zadanie_w_tle(przyklad: PrzykladOperacji, sr: Srodowisko, config: Path, skr
         return (config,)
 
     wykonuj_zadania(configi, stop, sr)
+
+
+def _zadanie_w_tle(przyklad: PrzykladOperacji, sr: Srodowisko, config: Path, skrot: str | None) -> SkutekWejscia:
+    op = sr.rejestr.operacja(przyklad.klucz)
+    dane = z_tekstow(op, _teksty(przyklad), dict(przyklad.pliki))
+    if isinstance(dane, tuple):
+        raise AssertionError(f"{przyklad.klucz}: zadanie w tle dostało złe wejście od wykonawcy testu")
+    if skrot is None:
+        _odmawia_podglad(sr, przyklad, config)
+        return SkutekWejscia(stan="odmowa", kod=None, wynik=None, tabele=_tabele(config))
+    if op.potwierdzenie is not None and op.potwierdzenie.wiele is not None:
+        # Wiele dokumentów idzie jako grupa, tak jak w CLI i na stronie; jeden dokument to grupa z jednym wierszem
+        zlec_wiele(
+            sr,
+            ZlecenieGrupy(
+                config=config,
+                wykonawca=WYKONAWCA,
+                op=op,
+                dane=(dane,),
+                id_polecenia=ID,
+                id_grupy=ID,
+                skrot=skrot,
+                przepisane="1",
+            ),
+        )
+    else:
+        zlec(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=dane, id_polecenia=ID, skrot=skrot))
+    _przetworz_kolejke(sr, config)
     return SkutekWejscia(stan=_stan_wykonania(config, ID), kod=None, wynik=None, tabele=_tabele(config))
 
 
@@ -664,7 +747,9 @@ def test_usluga_z_potwierdzeniem_wola_sprawdz(
     wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
     config = _kopia(wzorzec, tmp_path, "cli")
     sr = _srodowisko(przyklad, tmp_path / "cli" / "dane", ZESTAW_PROBNY.rejestr)
-    _cli(przyklad, sr, config, tmp_path / "cli", None, monkeypatch, capsys)
+    # Bez --potwierdzam CLI pokazuje podgląd i bez terminala kończy się odmową, zanim dojdzie do usługi
+    skrot = _skrot(sr, przyklad, config)
+    _cli(przyklad, sr, config, tmp_path / "cli", skrot, monkeypatch, capsys)
     assert wywolania, f"{klucz}: usługa nie wywołała silnik.potwierdzenie.sprawdz"
 
 
@@ -719,8 +804,13 @@ def test_powtorzone_id_z_tymi_samymi_danymi_oddaje_zapisany_wynik(
     pierwszy = _cli(przyklad, sr, config, katalog, skrot, monkeypatch, capsys)
     przed = _tabele(config)
     drugi = _cli(przyklad, sr, config, katalog, skrot, monkeypatch, capsys)
-    assert drugi.stan == pierwszy.stan, f"{przyklad.klucz}: powtórka daje stan {drugi.stan}"
-    assert drugi.wynik == pierwszy.wynik, f"{przyklad.klucz}: powtórka zmienia wynik"
+    if _poufne(przyklad, ZESTAW_PROBNY.rejestr):
+        # Pola poufnego nie zapisuje się ani nie porównuje, więc powtórka takiej operacji to odmowa, a nie zapisany wynik
+        assert drugi.stan == "odmowa", f"{przyklad.klucz}: powtórka daje stan {drugi.stan}"
+        assert drugi.kod == "operacje.juz_wykonane", f"{przyklad.klucz}: powtórka kod {drugi.kod!r}"
+    else:
+        assert drugi.stan == pierwszy.stan, f"{przyklad.klucz}: powtórka daje stan {drugi.stan}"
+        assert drugi.wynik == pierwszy.wynik, f"{przyklad.klucz}: powtórka zmienia wynik"
     assert _tabele(config) == przed, f"{przyklad.klucz}: powtórka zmieniła bazę"
 
 
@@ -913,7 +1003,7 @@ def test_brak_pliku_configu_daje_odmowe_a_nie_wyjatek_systemu(tmp_path: Path) ->
     with pytest.raises(Odmowa) as blad:
         with sesja(sr, tmp_path / "brak" / "config.toml", WYKONAWCA, tylko_odczyt=True):
             pass
-    assert blad.value.kod == "rdzen.brak_configu"
+    assert blad.value.kod == "operacje.brak_configu"
 
 
 def _kopia_firmy(katalog: Path, baza: Path) -> None:
@@ -981,8 +1071,8 @@ def test_tryb_kopia_na_stronie_odczyt_przechodzi_a_zapis_i_wgranie_daja_409(tmp_
     assert wgranie.status_code == 409, f"wgranie w kopii daje {wgranie.status_code}"
 
 
-def test_operacja_z_wynikiem_pliku_na_stronie_daje_odmowe(tmp_path: Path) -> None:
-    # Strona nie przyjmuje wyniku pliku, więc odmowa przychodzi przed dostępem do bazy
+def test_operacja_z_wynikiem_pliku_na_stronie_to_formularz_i_pobranie(tmp_path: Path) -> None:
+    # Odczyt z wynikiem pliku na stronie: GET rysuje formularz bez uruchomienia operacji, a POST z tokenem oddaje plik
     przyklad = next(p for p in ZESTAW_RDZENU.przyklady if p.klucz == "rdzen.kopia")
     wzorzec = _wzorzec(przyklad, ZESTAW_RDZENU, tmp_path)
     config = _kopia(wzorzec, tmp_path, "plik")
@@ -1002,9 +1092,18 @@ def test_operacja_z_wynikiem_pliku_na_stronie_daje_odmowe(tmp_path: Path) -> Non
     cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)
     klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)
     klient.cookies.set(nazwa_ciastka(Tryb.LOKALNY), KLUCZ_SESJI, domain="127.0.0.1")
-    odpowiedz = klient.get(adres_operacji(przyklad.klucz))
-    assert odpowiedz.status_code == 409, f"rdzen.kopia na stronie daje {odpowiedz.status_code}"
-    assert "strona jeszcze nie przyjmuje" in odpowiedz.text
+    formularz = klient.get(adres_operacji(przyklad.klucz))
+    assert formularz.status_code == 200, f"rdzen.kopia na stronie: GET daje {formularz.status_code}"
+    assert "attachment" not in formularz.headers.get("content-disposition", "")
+    pobranie = klient.post(
+        adres_operacji(przyklad.klucz),
+        data={"id_polecenia": ID, "csrf": CSRF},
+        headers={"Origin": ORIGIN},
+    )
+    assert pobranie.status_code == 200, f"rdzen.kopia na stronie: POST daje {pobranie.status_code}"
+    assert pobranie.headers["content-disposition"].startswith("attachment; filename*=UTF-8''eliczydlo-kopia-")
+    assert pobranie.headers["content-type"] == "application/octet-stream"
+    assert pobranie.content.startswith(b"SQLite format 3\x00")
 
 
 # --- Program i spis modułów (FB-7) ---
@@ -1101,3 +1200,117 @@ def test_zdalny_zakres_odrzuca_operacje_zakresu_program(przyklad: PrzykladOperac
     with pytest.raises(Odmowa) as blad:
         zdalne._sprawdz_zakres(op, zdalne.ZakresZdalny.PELNY)
     assert blad.value.kod == "zdalne.zakres_programu"
+
+
+# --- Zdalnie: wiele dokumentów (FB, Wiele dokumentów: zdalne daje listę w dane) ---
+
+
+def _trzy_faktury(k: Kontekst) -> None:
+    # Dwie faktury jak w przykładzie i trzecia, nieprzysłana, żeby grupa miała dwa dokumenty do wysłania
+    modul_probny._dwie_faktury(k)
+    modul_probny._wstaw_przykladowy(
+        k,
+        modul_probny._Wiersz(rodzaj="faktura", nazwa="FV/3/12/2026", okres="2026-12", kwota="99.00", stan="brak"),
+    )
+
+
+def _firma_z_trzema_fakturami(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Srodowisko, Path]:
+    przyklad = dataclasses.replace(_z_wynikiem("faktury.ksef_wyslij"), przygotuj=_trzy_faktury)
+    monkeypatch.chdir(tmp_path)
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "grupa")
+    return _srodowisko(przyklad, tmp_path / "grupa" / "dane", ZESTAW_PROBNY.rejestr), config
+
+
+def _grupa_zdalnie(
+    sr: Srodowisko, config: Path, dokumenty: list[dict[str, str]], potwierdzam: str | None = None, przepisz: str | None = None
+) -> dict[str, object]:
+    zadanie = ZadanieZdalne(
+        operacja="faktury.ksef_wyslij",
+        id_polecenia=ID,
+        dane=json.dumps(dokumenty, ensure_ascii=False),
+        potwierdzam=potwierdzam,
+        przepisz=przepisz,
+    )
+    wyjscie = io.BytesIO()
+    zdalne.obsluz(io.BytesIO(koduj_zadanie(zadanie)), wyjscie, config=config, zakres=zdalne.ZakresZdalny.PELNY, osoba="Test", sr=sr)
+    return cast("dict[str, object]", json.loads(wyjscie.getvalue().partition(b"\n")[0]))
+
+
+def _wiersze_grupy(config: Path) -> list[tuple[object, ...]]:
+    conn = otworz(baza_firmy(config), tylko_odczyt=True)
+    try:
+        return conn.execute("SELECT id_polecenia, id_grupy, stan FROM wykonanie_operacji ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def _odmowy_dokumentow(koperta: dict[str, object]) -> list[str]:
+    # Kod odmowy każdego dokumentu, a gdy grupa odmawia przed dokumentami, kod z góry
+    dokumenty = cast("list[dict[str, object]]", koperta["dokumenty"])
+    return [cast("list[dict[str, object]]", d["odmowa"])[0]["kod"] for d in dokumenty if d["odmowa"]]
+
+
+def test_zdalnie_dwa_dokumenty_podglad_a_potem_wykonanie_daje_wpis_na_kazdy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sr, config = _firma_z_trzema_fakturami(tmp_path, monkeypatch)
+    dokumenty = [{"faktura_id": "1"}, {"faktura_id": "3"}]
+    podglad = _grupa_zdalnie(sr, config, dokumenty)
+    assert podglad["stan"] is None
+    skrot = podglad["skrot"]
+    assert isinstance(skrot, str) and len(skrot) == 16
+    assert cast("dict[str, object]", podglad["podglad"])["przepisz"] == "2"
+
+    wykonanie = _grupa_zdalnie(sr, config, dokumenty, potwierdzam=skrot, przepisz="2")
+    assert wykonanie["stan"] == "wykonane"
+    assert [d["stan"] for d in cast("list[dict[str, object]]", wykonanie["dokumenty"])] == ["wykonane", "wykonane"]
+    assert len(_wiersze_grupy(config)) == 2
+    assert {grupa for _, grupa, _ in _wiersze_grupy(config)} == {ID}
+
+
+def test_zdalnie_zla_liczba_w_przepisz_nic_nie_zleca(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sr, config = _firma_z_trzema_fakturami(tmp_path, monkeypatch)
+    dokumenty = [{"faktura_id": "1"}, {"faktura_id": "3"}]
+    skrot = str(_grupa_zdalnie(sr, config, dokumenty)["skrot"])
+    wynik = _grupa_zdalnie(sr, config, dokumenty, potwierdzam=skrot, przepisz="1")
+    assert wynik["stan"] == "odmowa"
+    assert _odmowy_dokumentow(wynik) == ["potwierdzenie.przepisz_niezgodne"] * 2
+    assert _wiersze_grupy(config) == []
+
+
+def test_zdalnie_powtorzony_dokument_to_odmowa_przed_podgladem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sr, config = _firma_z_trzema_fakturami(tmp_path, monkeypatch)
+    wynik = _grupa_zdalnie(sr, config, [{"faktura_id": "1"}, {"faktura_id": "1"}])
+    assert wynik["stan"] == "odmowa"
+    assert [o["kod"] for o in cast("list[dict[str, object]]", wynik["odmowa"])] == ["operacje.powtorzony_dokument"]
+    assert _wiersze_grupy(config) == []
+
+
+def test_zdalnie_jeden_dokument_z_odmowa_zatrzymuje_cala_grupe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Faktura 2 jest już w KSeF, więc odmawia podgląd i nie idzie nic, także faktura 1 i 3 zostają bez wpisu
+    sr, config = _firma_z_trzema_fakturami(tmp_path, monkeypatch)
+    dokumenty = [{"faktura_id": "1"}, {"faktura_id": "2"}, {"faktura_id": "3"}]
+    podglad = _grupa_zdalnie(sr, config, dokumenty)
+    assert podglad["stan"] == "odmowa"
+    assert [o["kod"] for o in cast("list[dict[str, object]]", podglad["odmowa"])] == ["faktury.juz_w_ksef"]
+    wykonanie = _grupa_zdalnie(sr, config, dokumenty, potwierdzam="0" * 16, przepisz="3")
+    assert wykonanie["stan"] == "odmowa"
+    assert _odmowy_dokumentow(wykonanie) == ["faktury.juz_w_ksef"] * 3
+    assert _wiersze_grupy(config) == []
+
+
+def test_zdalnie_ponowienie_tego_samego_id_grupy_oddaje_zapisany_wynik(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sr, config = _firma_z_trzema_fakturami(tmp_path, monkeypatch)
+    dokumenty = [{"faktura_id": "1"}, {"faktura_id": "3"}]
+    skrot = str(_grupa_zdalnie(sr, config, dokumenty)["skrot"])
+    pierwsze = _grupa_zdalnie(sr, config, dokumenty, potwierdzam=skrot, przepisz="2")
+    wiersze = _wiersze_grupy(config)
+    ponowienie = _grupa_zdalnie(sr, config, dokumenty, potwierdzam=skrot, przepisz="2")
+    assert pierwsze["stan"] == ponowienie["stan"] == "wykonane"
+    assert _wiersze_grupy(config) == wiersze
+    assert [d["id_polecenia"] for d in cast("list[dict[str, object]]", ponowienie["dokumenty"])] == [
+        d["id_polecenia"] for d in cast("list[dict[str, object]]", pierwsze["dokumenty"])
+    ]

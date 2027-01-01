@@ -15,7 +15,9 @@ from dataclasses import dataclass
 from datetime import date
 
 from eliczydlo.moduly.pcc.usluga import ZDANIE_PRZENIESIONEJ
+from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
+from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
@@ -61,7 +63,7 @@ def czynnosci(z: Zrodlo, c: Cel) -> None:
         nr = _nr(w["id"])
         zrodla = (Pochodzenie(TABELA, str(nr)),)
         wiersz = _wiersz(
-            c, zrodla, podmiot, _tekst(w["entity_id"]), dict(w), _tekst(w["wpisano_ts"])
+            c, zrodla, podmiot, odczyt.tekst(w["entity_id"]), dict(w), odczyt.tekst(w["wpisano_ts"])
         )
         if wiersz is not None:
             c.wstaw(TABELA, wiersz, zrodla=zrodla, id=nr)
@@ -177,38 +179,39 @@ def _wiersz(
 def _wycofania(z: Zrodlo, c: Cel) -> list[_Wycofanie]:
     wynik: list[_Wycofanie] = []
     for w in sorted(z.wiersze(TABELA_DZIENNIKA), key=lambda r: _nr(r["id"])):
-        if _tekst(w["operacja"]) != OPERACJA_WYCOFANIA:
-            continue
-        nr = _nr(w["id"])
-        zrodla = (Pochodzenie(TABELA_DZIENNIKA, str(nr)),)
-        czynnosc = w["encja_id"]
-        if not isinstance(czynnosc, int) or isinstance(czynnosc, bool):
-            c.odmowa(
-                "przeniesienie.zapis_odrzucony",
-                zrodla,
-                "Wycofanie czynności nie wskazuje jej numeru.",
-                "Popraw wpis wycofania w starym programie.",
-            )
-            continue
-        przed = _slownik(w["dane_przed"])
-        if przed is None:
-            c.odmowa(
-                "przeniesienie.zapis_odrzucony",
-                zrodla,
-                "Wycofanie czynności nie ma danych z chwili cofnięcia.",
-                "Popraw wpis wycofania w starym programie.",
-            )
-            continue
-        utworzono = _tekst(w["ts"])
-        if utworzono is None or not _CZAS.fullmatch(utworzono):
-            c.odmowa(
-                "przeniesienie.zapis_odrzucony",
-                zrodla,
-                "Wycofanie czynności nie ma czasu w UTC z milisekundami.",
-                "Popraw wpis wycofania w starym programie.",
-            )
-            continue
-        wynik.append(_Wycofanie(nr, czynnosc, przed, _tekst(w["entity_id"]), utworzono))
+        with wiersz_starej(c, "dziennik_zdarzen", w["id"]):
+            if odczyt.tekst(w["operacja"]) != OPERACJA_WYCOFANIA:
+                continue
+            nr = _nr(w["id"])
+            zrodla = (Pochodzenie(TABELA_DZIENNIKA, str(nr)),)
+            czynnosc = w["encja_id"]
+            if not isinstance(czynnosc, int) or isinstance(czynnosc, bool):
+                c.odmowa(
+                    "przeniesienie.zapis_odrzucony",
+                    zrodla,
+                    "Wycofanie czynności nie wskazuje jej numeru.",
+                    "Popraw wpis wycofania w starym programie.",
+                )
+                continue
+            przed = _slownik(w["dane_przed"])
+            if przed is None:
+                c.odmowa(
+                    "przeniesienie.zapis_odrzucony",
+                    zrodla,
+                    "Wycofanie czynności nie ma danych z chwili cofnięcia.",
+                    "Popraw wpis wycofania w starym programie.",
+                )
+                continue
+            utworzono = odczyt.tekst(w["ts"])
+            if utworzono is None or not _CZAS.fullmatch(utworzono):
+                c.odmowa(
+                    "przeniesienie.zapis_odrzucony",
+                    zrodla,
+                    "Wycofanie czynności nie ma czasu w UTC z milisekundami.",
+                    "Popraw wpis wycofania w starym programie.",
+                )
+                continue
+            wynik.append(_Wycofanie(nr, czynnosc, przed, odczyt.tekst(w["entity_id"]), utworzono))
     return wynik
 
 
@@ -216,9 +219,9 @@ def _czasy_zapisow(z: Zrodlo) -> dict[int, tuple[str, ...]]:
     """Czasy wpisów zapisu według numeru czynności. Zapis jest jeden, więc więcej czasów to niezgodność."""
     wynik: dict[int, list[str]] = {}
     for w in z.wiersze(TABELA_DZIENNIKA):
-        if _tekst(w["operacja"]) != OPERACJA_ZAPISU or not isinstance(w["encja_id"], int):
+        if odczyt.tekst(w["operacja"]) != OPERACJA_ZAPISU or not isinstance(w["encja_id"], int):
             continue
-        czas = _tekst(w["ts"])
+        czas = odczyt.tekst(w["ts"])
         if czas is not None and _CZAS.fullmatch(czas):
             wynik.setdefault(w["encja_id"], []).append(czas)
     return {nr: tuple(czasy) for nr, czasy in wynik.items()}
@@ -255,22 +258,13 @@ def _slownik(wartosc: object) -> Mapping[str, object] | None:
 
 def _entity_id_podmiotu(z: Zrodlo) -> str | None:
     wiersz = next(iter(z.wiersze("podmiot")), None)
-    return None if wiersz is None else _tekst(wiersz["entity_id"])
+    return None if wiersz is None else odczyt.tekst(wiersz["entity_id"])
 
 
 def _nr(wartosc: object) -> int:
     if isinstance(wartosc, bool) or not isinstance(wartosc, int):
         raise ValueError(f"Numer {wartosc!r} powinien być liczbą całkowitą.")
     return wartosc
-
-
-def _tekst(wartosc: object) -> str | None:
-    if wartosc is None:
-        return None
-    if isinstance(wartosc, bytes):
-        # Tekst zapisany jako BLOB wraca jako bajty, a `str` pokazałby go jako `b'...'`.
-        return wartosc.decode("utf-8")
-    return wartosc if isinstance(wartosc, str) else str(wartosc)
 
 
 LADOWANIE: tuple[Ladowanie, ...] = (Ladowanie(faza=Faza.DECYZJE_I_OBLICZENIA, funkcja=czynnosci),)

@@ -166,6 +166,16 @@ sha256 = "205f64967182d52c0aa9188ae37a9e17d448218b274b10a4555233cdb4eb9243"
 tresc = "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł."
 
 [[jednostka]]
+jednostka = "art. 113 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7b62bea263feb8e993fa00cf1b72d7f0b2362a61185a7ec13e71b98ab98421e4"
+tresc = "1a. Do wartości sprzedaży, o której mowa w ust. 1, wlicza się również czynności, o których mowa w art. 13 ust. 3, dokonywane przez podatnika, u którego sprzedaż jest zwolniona od podatku na podstawie ust. 1 lub 9."
+
+[[jednostka]]
 jednostka = "art. 113a ust. 1 pkt 1"
 
 [[jednostka.wersja]]
@@ -194,6 +204,66 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "e8ac620454cecca4dc6c20c6cb469ae62280a0882531edd54188017758e85834"
 tresc = "17. W przypadku gdy roczny obrót na terytorium Unii Europejskiej podatnika przekroczy kwotę 100 000 euro, podatnik, w terminie 15 dni roboczych, licząc od dnia, w którym nastąpiło przekroczenie tej kwoty, składa informację kwartalną za okres od początku kwartału do dnia, w którym ta kwota została przekroczona."
+
+[[jednostka]]
+jednostka = "art. 146a pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "be71c00b7aec3ad8c5b71c3a5f904c9e4a51c4e1b7b112bad391a036f5b3cdb1"
+tresc = "1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2 i art. 110, wynosi 23 %;"
+
+[[jednostka]]
+jednostka = "art. 146a pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "67da155f8d0f6e3e3f340e93b5bc259917e75121436421e6f62df3d74657c336"
+tresc = "2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz w tytule załącznika nr 3 do ustawy, wynosi 8 %;"
+
+[[jednostka]]
+jednostka = "art. 146aa ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "75fef2c77dd69a992f3b7d7f655939e383a24f0c6bcc04f34ff3668f70d3784a"
+tresc = "1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110 i art. 138i ust. 4, wynosi 23 %;"
+
+[[jednostka]]
+jednostka = "art. 146aa ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "4462a805c32db2a9341f1de9f3018281355889f370b895b33f7b5039c66224de"
+tresc = "2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3 do ustawy, wynosi 8 %;"
+
+[[jednostka]]
+jednostka = "art. 146ea pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "75fef2c77dd69a992f3b7d7f655939e383a24f0c6bcc04f34ff3668f70d3784a"
+tresc = "1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110 i art. 138i ust. 4, wynosi 23 %;"
+
+[[jednostka]]
+jednostka = "art. 146ea pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "cdd4d6629c44c91e4f2fff35b99b10273bc7ec273c8c60db1c913ebb1c0f1ce3"
+tresc = "2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3, wynosi 8 %;"
 
 [[jednostka]]
 jednostka = "art. 146ef ust. 1"

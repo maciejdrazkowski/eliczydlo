@@ -87,7 +87,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         przygotuj=_bez_stanu,
         teksty=(),
         wynik=None,
-        kod_odmowy="rdzen.brak_configu",
+        kod_odmowy="operacje.brak_configu",
         bez_firmy=True,
     ),
     PrzykladOperacji(
@@ -96,7 +96,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         przygotuj=_bez_stanu,
         teksty=(("raz_dziennie", "tak"),),
         wynik=None,
-        kod_odmowy="rdzen.brak_configu",
+        kod_odmowy="operacje.brak_configu",
         bez_firmy=True,
     ),
     PrzykladOperacji(
@@ -105,7 +105,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         przygotuj=_bez_stanu,
         teksty=(("raz_dziennie", "tak"),),
         wynik=None,
-        kod_odmowy="rdzen.brak_configu",
+        kod_odmowy="operacje.brak_configu",
         bez_firmy=True,
     ),
     PrzykladOperacji(

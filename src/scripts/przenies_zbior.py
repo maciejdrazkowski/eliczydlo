@@ -1,4 +1,4 @@
-"""Zamiana wierszy zbioru przepisów na tabelę pokrycia programu (krok FC-7).
+"""Zamiana wierszy zbioru przepisów na tabelę pokrycia programu.
 
 Polecenia (wszystkie biorą `--zbior PLIK` i `--tory DIR`):
 
@@ -1036,7 +1036,7 @@ def _katalog_aktow() -> Path | None:
 
 
 def _czytaj_argumenty(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Zamiana wierszy zbioru przepisów (FC-7).")
+    parser = argparse.ArgumentParser(description="Zamiana wierszy zbioru przepisów.")
     polecenia = parser.add_subparsers(dest="polecenie", required=True)
     wspolne = argparse.ArgumentParser(add_help=False)
     wspolne.add_argument("--zbior", type=Path, required=True, help="plik ZBIOR.tsv")

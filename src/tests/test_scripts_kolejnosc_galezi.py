@@ -106,3 +106,12 @@ def test_kod_i_przyklad_w_jednym_commicie_jest_czerwony(kg: ModuleType, repo: Pa
 
 def test_galaz_bez_commitow_jest_zgodna(kg: ModuleType, repo: Path) -> None:
     assert kg.bledy("HEAD") == ()
+
+
+def test_repozytorium_bez_modulow_zielone_z_komunikatem(
+    kg: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Bez katalogu `eliczydlo/moduly` nie ma kodu do pilnowania: bieg jest zielony i mówi to wprost
+    _commit(repo, {"przyklady/pit/prog/002.toml": SPRAWDZONY}, "Dodaje przykład")
+    assert kg.main(["--baza", "main"]) == 0
+    assert "Kolejność commitów zgodna z regułami." in capsys.readouterr().out

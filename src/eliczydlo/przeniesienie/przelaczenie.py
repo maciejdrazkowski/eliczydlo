@@ -26,7 +26,7 @@ from eliczydlo.przeniesienie.blokada import zablokuj
 from eliczydlo.przeniesienie.budowa import OPISY_DIR, odmowa_niegotowych, zbuduj
 from eliczydlo.przeniesienie.cel import WyborSprawy
 from eliczydlo.przeniesienie.dowod import skrot_tabeli
-from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
+from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj_gotowe
 from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.przeniesienie.zrodlo import otworz_kopie, schemat
 from eliczydlo.silnik import baza, potwierdzenie
@@ -134,7 +134,7 @@ def _sprawdz_pod_blokada(
         kopia = pracy / NAZWA_KOPII_STAREJ
         _kopia_do_odczytu(stara, kopia)
         nowa = pracy / NAZWA_NOWEJ_SPRAWDZENIA
-        raport = zbuduj(kopia, _config(k), nowa, _moduly(), wybory, k.zegar, czesciowo=True)
+        raport = zbuduj(kopia, config_firmy(k), nowa, _moduly(), wybory, k.zegar, czesciowo=True)
         zapisz_plik(katalog / NAZWA_RAPORTU, do_json(raport))
         if podglad and nowa.exists():
             os.replace(nowa, stara.parent / NAZWA_PODGLADU)
@@ -243,7 +243,7 @@ def wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia:
 
 def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) -> WynikPrzelaczenia:
     id_polecenia = id_polecenia_programu(k)
-    config = _config(k)
+    config = config_firmy(k)
     katalog = katalog_przeniesienia(stara)
     robocza = stara.parent / NAZWA_ROBOCZEJ
     nowa = sciezka_nowej(stara)
@@ -317,6 +317,25 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikPrzelaczenia:
     return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=True, ostrzezenia=())
 
 
+def zapisany_przelaczenie(k: KontekstProgramu) -> tuple[str, str] | None:
+    """Id i skrót raportu ostatniego przełączenia, gdy firma jest już w nowych księgach. Tylko odczyt."""
+    stara = stara_firmy(k)
+    if stan_firmy(stara) is not StanFirmy.NOWA:
+        return None
+    with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as nowa:
+        wiersz = nowa.execute(
+            "SELECT id_polecenia, raport_json FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    if wiersz is None:
+        return None
+    return wiersz[0], z_json(Raport, wiersz[1]).skrot
+
+
+def powtorka(k: KontekstProgramu) -> WynikPrzelaczenia:
+    """Powtórka przerwanego przełączenia z tym samym id. Firma już jest w nowych księgach, więc oddaje wynik bez zmian."""
+    return _powtorzenie(k, stara_firmy(k))
+
+
 def _krok(numer: int) -> None:
     """Punkt przed krokiem W`numer`. Zwykły przebieg nic nie robi, a test przerwania go podmienia i zabija proces."""
     return None
@@ -324,7 +343,7 @@ def _krok(numer: int) -> None:
 
 def _kopia_do_odczytu(stara: Path, kopia: Path) -> None:
     # Stara baza jest tylko czytana, więc sprawdzenie nie zmienia ani pliku, ani `-wal`.
-    with closing(baza.otworz(stara, tylko_odczyt=True)) as zrodlo, closing(sqlite3.connect(kopia)) as cel:
+    with closing(baza.otworz(stara, tylko_odczyt=True)) as zrodlo, closing(baza.otworz(kopia)) as cel:
         zrodlo.backup(cel)
 
 
@@ -337,7 +356,7 @@ def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, zegar: Zegar) -
     plik = niepelna / NAZWA_KOPII_STAREJ
     try:
         # Kopia z tego samego połączenia, które trzyma blokadę, więc odpowiada stanie starej bazy z chwili W2.
-        with closing(sqlite3.connect(plik)) as cel:
+        with closing(baza.otworz(plik)) as cel:
             polaczenie.backup(cel)
         with closing(baza.otworz(plik, tylko_odczyt=True)) as sprawdzana:
             stan = sprawdzana.execute("PRAGMA quick_check").fetchone()[0]
@@ -470,7 +489,7 @@ def _blokady(conn: sqlite3.Connection, moduly: tuple[str, ...]) -> str:
 
 
 def _opisy(moduly: tuple[str, ...]) -> tuple[OpisModulu, ...]:
-    return tuple(wczytaj(OPISY_DIR / f"{modul}.toml") for modul in moduly)
+    return wczytaj_gotowe(OPISY_DIR, moduly)
 
 
 def _zapisz_przelaczenie(stara: Path, id_polecenia: str, czas: datetime) -> None:
@@ -512,7 +531,7 @@ def _wymagaj_starej(k: KontekstProgramu, stara: Path) -> None:
             co_dalej="Pracuj w nowym programie. Cofnięcie jest w ekranie Nowe księgi.",
         )
     if stan is StanFirmy.ZAGUBIONA:
-        katalog = katalog_kopii_firmy(_config(k))
+        katalog = katalog_kopii_firmy(config_firmy(k))
         raise Odmowa(
             kod="przeniesienie.zagubiona",
             komunikat="Nowy plik ksiąg po przełączeniu zniknął.",
@@ -570,12 +589,17 @@ def _moduly() -> tuple[str, ...]:
 
 
 def stara_firmy(k: KontekstProgramu) -> Path:
-    return sciezka_starej(_config(k))
+    return sciezka_starej(config_firmy(k))
 
 
-def _config(k: KontekstProgramu) -> Path:
+def config_firmy(k: KontekstProgramu) -> Path:
+    # Jedna funkcja dla operacji, CLI, strony i cofnięcia. Bez configu nie wiadomo, która firma, więc to odmowa.
     if k.config is None:
-        raise ValueError("Przeniesienie firmy wymaga configu firmy.")
+        raise Odmowa(
+            kod="operacje.bez_firmy",
+            komunikat="Ta operacja działa na firmie, a nie wskazano jej configu.",
+            co_dalej="Wskaż firmę, z którą ma działać ta operacja.",
+        )
     return k.config
 
 

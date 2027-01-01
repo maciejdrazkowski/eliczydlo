@@ -36,10 +36,15 @@ STATUSY: Mapping[str, int] = {
 }
 
 
+def status_formularza(odmowy: tuple[OpisOdmowy, ...]) -> int:
+    """Jeden status dla odmów wykonanych na formularzu: z polem 422 (podmiana #ekran), bez pola 409 (komunikat, pola zostają)."""
+    return 422 if any(opis.pole is not None for opis in odmowy) else 409
+
+
 def status_odmowy(opis: OpisOdmowy) -> int:
     if opis.kod in STATUSY:
         return STATUSY[opis.kod]
-    return 422 if opis.pole is not None else 409
+    return status_formularza((opis,))
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 104 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-01-31
+eli_tekstu = "DU/2025/214"
+stan_prawny = 2025-01-31
+sha256 = "1a99bf36774298fbd66da7696d675d24d2042bd4f511c1749363f4b211aaf626"
+tresc = "2. Wysokość składki na Fundusz Pracy określa ustawa budżetowa."

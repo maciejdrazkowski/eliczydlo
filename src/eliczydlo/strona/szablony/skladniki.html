@@ -29,10 +29,11 @@
   {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
 </form>
-{% elif k.rodzaj.name == "POBRANIE" and k.nazwa_pobrania %}
+{# Pobranie z nazwą idzie przez most okna: odnośnik GET, a przy polach formularz POST z `data-pobranie`. Bez nazwy to czynność lokalna, zwykły formularz. #}
+{% elif k.rodzaj.name == "POBRANIE" and k.nazwa_pobrania and not k.pola %}
 <a class="przycisk" href="{{ k.adres }}" data-pobranie download="{{ k.nazwa_pobrania }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
 {% elif k.rodzaj.name == "POBRANIE" %}
-<form class="czynnosc" method="post" action="{{ k.adres }}">
+<form class="czynnosc" method="post" action="{{ k.adres }}"{% if k.nazwa_pobrania %} data-pobranie{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
@@ -160,7 +161,7 @@
 {% set opis = ((id ~ "-podpowiedz") if p.podpowiedz else "") ~ " " ~ ((id ~ "-blad") if p.blad else "") %}
 {% set opis = opis|trim %}
 {# Pole z odswieza stoi przed .formularz-czesci (patrz formularz), więc jego cel to część za nim. Sync zostawia tylko ostatnią odpowiedź, bo wpis litery w select wysyła kilka zmian. #}
-{% if p.odswieza %}{% set cel = "next .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% else %}{% set cel = "#podsumowanie" %}{% set wybor = "#podsumowanie" %}{% endif %}
+{% if p.odswieza and p.rodzaj.name == "LISTA" %}{% set cel = "next .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% elif p.odswieza %}{% set cel = "closest .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% else %}{% set cel = "#podsumowanie" %}{% set wybor = "#podsumowanie" %}{% endif %}
 {% set wymiana %}{% if przelicz %} hx-post="{{ przelicz }}" hx-trigger="change" hx-target="{{ cel }}" hx-select="{{ wybor }}" hx-swap="outerHTML"{% if p.odswieza %} hx-sync="this:replace"{% endif %}{% endif %}{% endset %}
 {% set aria %}{% if opis %} aria-describedby="{{ opis }}"{% endif %}{% if p.blad %} aria-invalid="true"{% endif %}{% endset %}
 <div class="pole pole-{{ rodzaj|lower }} szer-{{ p.szerokosc.name|lower }}{% if p.blad %} pole-blad{% endif %}">
@@ -234,12 +235,14 @@
   {% for nazwa, wartosc in f.zapis.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   {% if zablokowany %}<button type="button" hidden></button>{% else %}<button type="submit" hidden></button>{% endif %}
   {# Pole z odswieza stoi przed kontenerem, który podmiana wymienia: przeglądarka gubi wpis litery w select, gdy element znika. #}
-  {% for c in f.czesci if c.wiersze is not defined %}{% for p in c.pola if p.odswieza %}<div class="formularz-kierunek">{{ pole(p, f.przelicz) }}</div>{% endfor %}{% endfor %}
+  {% for c in f.czesci if c.wiersze is not defined %}{% for p in c.pola if p.odswieza and p.rodzaj.name == "LISTA" %}<div class="formularz-kierunek">{{ pole(p, f.przelicz) }}</div>{% endfor %}{% endfor %}
+  {# Bez skryptu przycisk stoi przy rodzaju i przelicza pola; ze skryptem zmiana rodzaju odświeża pola sama, więc przycisk się chowa #}
+  {% if f.przelicz and f.przelicz_etykieta %}<button type="submit" class="przycisk przelicz-bez-js" formaction="{{ f.przelicz }}" hx-post="{{ f.przelicz }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">{{ f.przelicz_etykieta }}</button>{% endif %}
   <div class="formularz-czesci" id="{{ f.id }}-czesci">
   {% for c in f.czesci %}
     {% if c.wiersze is defined %}{{ tabela_pol(c, przelicz=f.przelicz if podsumowanie else "") }}
-    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola if not p.odswieza %}{{ pole(p, f.przelicz if podsumowanie else "") }}{% endfor %}</details>
-    {% else %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola if not p.odswieza %}{{ pole(p, f.przelicz if podsumowanie else "") }}{% endfor %}</section>
+    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "") }}{% endfor %}</details>
+    {% elif c.pola|list|length > c.pola|selectattr("odswieza")|selectattr("rodzaj.name", "equalto", "LISTA")|list|length %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "") }}{% endfor %}</section>
     {% endif %}
   {% endfor %}
   </div>
@@ -258,7 +261,6 @@
   <p class="szkic" id="{{ f.id }}-szkic" hx-post="{{ f.szkic.adres }}" hx-trigger="change from:#{{ f.id }} delay:2s" hx-target="this" hx-select="#{{ f.id }}-szkic" hx-swap="outerHTML" hx-vals='{{ wartosci|tojson }}'>{{ f.szkic.zdanie }}</p>
   {% endif %}
   {% if f.przycisk %}{{ czynnosci((f.zapis,)) }}{% endif %}
-  {% if f.przelicz and f.przelicz_etykieta %}<button type="submit" class="przycisk" formaction="{{ f.przelicz }}" hx-post="{{ f.przelicz }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">{{ f.przelicz_etykieta }}</button>{% endif %}
 </form>
 {%- endmacro %}
 
@@ -305,6 +307,13 @@
 {%- endmacro %}
 
 {# Część panelu: nagłówek i treść pod nim. Części dzielą panel liniami, żeby ich granice były widoczne bez kolorów. #}
+{# Kontener części formularza, którą podmienia odświeżenie po zmianie pola (`przelicz`). Bez nagłówka, w przeciwieństwie do `czesc`. #}
+{% macro czesci_formularza(id="") -%}
+<div class="formularz-czesci"{% if id %} id="{{ id }}"{% endif %}>
+  {{ caller() }}
+</div>
+{%- endmacro %}
+
 {% macro czesc(tytul) -%}
 <section class="czesc">
   <h3>{{ tytul }}</h3>
@@ -499,9 +508,10 @@
     <input id="szukaj-{{ t.id|id_pola }}" type="search" name="szukaj" value="{{ t.szukanie.wartosc }}">
   </form>
   {% endif %}
-  <p class="podpis">{{ t.podpis }}</p>
+  {# Pusta lista ma tytuł w nagłówku ekranu, a czynność dodania też, więc zostaje samo zdanie #}
+  {% if t.wiersze %}<p class="podpis">{{ t.podpis }}</p>{% endif %}
   {% if not t.wiersze %}
-  {{ pusto(t.pusto) }}
+  <section class="pusto"><p>{{ t.pusto.zdanie }}</p></section>
   {% elif t.grupy %}
   {% set klucze = t.grupy|map(attribute="klucz")|list %}
   {% for g in t.grupy %}
@@ -575,10 +585,11 @@
 {# Zestawienie: szeroka lista bez grup i zgód. Przewija się we własnym obszarze, a strona zostaje na miejscu. #}
 {% macro zestawienie(z) -%}
 <section class="zestawienie">
-  <p class="podpis">{{ z.podpis }}</p>
   {% if not z.wiersze %}
-  {{ pusto(z.pusto) }}
+  {# Pusta lista: tytuł jest już w nagłówku ekranu, a czynność dodania też, więc zostaje samo zdanie #}
+  <section class="pusto"><p>{{ z.pusto.zdanie }}</p></section>
   {% else %}
+  <p class="podpis">{{ z.podpis }}</p>
   <div class="przewijanie" role="region" aria-label="{{ z.podpis }}" tabindex="0">
     {{ _tabela_czesc(z.kolumny, z.podpis, z.wiersze, z.suma, none) }}
   </div>

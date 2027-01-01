@@ -208,3 +208,12 @@ def _kontrola_wplat() -> Mapping[str, object]:
 
 def _opis_rdzen() -> Mapping[str, object]:
     return tomllib.loads(OPIS_RDZEN.read_text(encoding="utf-8"))
+
+
+def test_zaliczka_ryczaltu_przechodzi_na_ryczalt(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+    _wplata(stara, 1, "zaliczka_ryczaltu", "120.00")
+
+    cel = _przenies(stara, nowa_baza, "jdg")
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa_baza, "SELECT id, rodzaj, kwota_gr FROM wplata ORDER BY id") == [(1, "ryczalt", 12000)]

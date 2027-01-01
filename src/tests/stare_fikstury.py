@@ -19,7 +19,9 @@ import pytest
 #: trzydzieści trzy kopie trzeba było naprawiać naraz. Jedna nazwana stała
 #: tutaj ma sprawić, że kolejna przeprowadzka jest jedną linijką, nie
 #: trzydziestoma trzema. `core.config` nie zależy od Qt.
+from eliczydlo.core import zegar
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR
+from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.podatki import rejestr_regul, stawki
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
@@ -35,6 +37,16 @@ PYSIDE6_DOSTEPNY = importlib.util.find_spec("PySide6") is not None
 #: wiersz `podmiot` muszą się zgadzać, inaczej `uslugi.wejscie.operacja`
 #: słusznie odmówi.
 NIP_TESTOWY = "1122003017"
+
+
+def klucz_kwoty_autoryzujacej() -> str:
+    """Klucz `[jpk] kwota_przychodu_<rok>` dla dzisiejszego zegara.
+
+    Program bierze rok kwoty z roku składania minus 2 (`uslugi.rozliczenie`), więc stały rok w fiksturze
+    przestaje pasować po przełomie roku. Bierze ten sam zegar (`zegar.teraz()`), co czyta program.
+    """
+    return f"kwota_przychodu_{rok_kwoty_autoryzujacej(zegar.teraz().year)}"
+
 
 def oznacz_profil_vat(
     conn,

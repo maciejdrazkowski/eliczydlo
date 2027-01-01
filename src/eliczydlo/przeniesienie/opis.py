@@ -14,8 +14,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie.kwoty import na_gr
 from eliczydlo.silnik.kwoty import z_groszy
+from eliczydlo.silnik.odmowa import Odmowa
 
 
 class TypKolumny(StrEnum):
@@ -98,6 +100,25 @@ def wczytaj(plik: Path) -> OpisModulu:
             for i, pozycja in enumerate(_tablice(dane, "blokada_cofniecia", nazwa))
         ),
     )
+
+
+def wczytaj_gotowe(katalog: Path, moduly: tuple[str, ...]) -> tuple[OpisModulu, ...]:
+    """Opisy gotowych modułów z `katalog`. Moduł ze starą historią bez opisu daje odmowę, a nie wyjątek systemu plików.
+
+    Moduł bez tabel w starym programie nie ma czego opisywać, więc jego brak opisu jest w porządku.
+    """
+    opisy: list[OpisModulu] = []
+    for modul in moduly:
+        plik = katalog / f"{modul}.toml"
+        if plik.is_file():
+            opisy.append(wczytaj(plik))
+        elif gotowosc.ma_stara_historie(modul):
+            raise Odmowa(
+                kod="przeniesienie.opis_brak",
+                komunikat=f"Moduł {modul} jest gotowy, ma tabele w starym programie, a nie ma opisu przeniesienia.",
+                co_dalej="Dopisz opis modułu w przeniesienie/opisy, zanim przeniesiesz firmę.",
+            )
+    return tuple(opisy)
 
 
 def sprawdz_kompletnosc(

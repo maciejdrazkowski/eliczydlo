@@ -26,6 +26,8 @@ from eliczydlo.silnik.wybor import Gdy
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from _typeshed import DataclassInstance
+
     from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia
     from eliczydlo.silnik.firma import Cechy
 
@@ -53,7 +55,7 @@ class FormyDaty(Enum):
     KALENDARZ = auto()
 
 
-def z_tekstow[D, W, R, P](
+def z_tekstow[D: DataclassInstance, W, R, P](
     op: Operacja[D, W, R, P],
     teksty: Mapping[str, str],
     pliki: Mapping[str, Plik],
@@ -112,7 +114,7 @@ def sprawdz_pola[D, W, R, P](
     return tuple(bledy)
 
 
-def _wypelnij[T](
+def _wypelnij[T: DataclassInstance](
     klasa: type[T],
     pola: tuple[PoleWejscia, ...],
     teksty: Mapping[str, str],
@@ -357,9 +359,10 @@ def _element_krotki(typ: object) -> object:
     return argumenty[0]
 
 
-def _klasa(obj: object) -> type[object]:
-    if not isinstance(obj, type):
-        raise ValueError(f"Pozycja musi być klasą, nie {obj!r}.")
+def _klasa(obj: object) -> type[DataclassInstance]:
+    # Pozycja jest dataklasą, bo `_wypelnij` czyta jej pola przez `dataclasses.fields`
+    if not isinstance(obj, type) or not dataclasses.is_dataclass(obj):
+        raise ValueError(f"Pozycja musi być dataklasą, nie {obj!r}.")
     return obj
 
 

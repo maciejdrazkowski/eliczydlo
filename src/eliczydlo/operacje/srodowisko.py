@@ -20,7 +20,8 @@ from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.przepisy import zbior
 from eliczydlo.silnik.baza import otworz, oczekujace_migracje
 from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
-from eliczydlo.silnik.baza.firma import Firma, wczytaj_firme
+from eliczydlo.silnik.baza.firma import wczytaj_firme
+from eliczydlo.silnik.firma import Firma
 from eliczydlo.silnik.kontekst import Kontekst, Wykonawca
 from eliczydlo.silnik.kopia_rclone import KopiaRclone
 from eliczydlo.silnik.odmowa import Odmowa
@@ -52,7 +53,7 @@ def srodowisko_programu() -> Srodowisko:
 
 
 def porty_z_configu(config: Path) -> Porty:
-    # Adapter kopii zdalnej (decyzja 153) dostaje tylko config z celami kopii. Bez celów port zostaje
+    # Adapter kopii zdalnej dostaje tylko config z celami kopii. Bez celów port zostaje
     # zabroniony, więc każde jego użycie to błąd programu.
     if not _ma_cele_kopii(config):
         return Porty.zabronione()
@@ -71,8 +72,19 @@ def _ma_cele_kopii(config: Path) -> bool:
 _USZKODZONA = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
 
 
+# Kod odmowy, gdy config firmy nie istnieje. Ten sam kod daje wiersz poleceń i strona.
+KOD_BRAK_CONFIGU = "operacje.brak_configu"
+
+
 def stara_baza_firmy(config: Path) -> Path:
-    """Plik bazy ze starego programu z configu. Brak `baza_danych` albo nieczytelny TOML to odmowa, nie wyjątek."""
+    """Plik bazy ze starego programu z configu. Brak configu, `baza_danych` albo TOML to odmowa, nie wyjątek."""
+    # Brak configu to odmowa dla użytkownika, a nie wyjątek systemu plików. Tak samo odpowiadają strona i straż firmy.
+    if not config.is_file():
+        raise Odmowa(
+            kod=KOD_BRAK_CONFIGU,
+            komunikat=f"Nie ma configu firmy: {config}.",
+            co_dalej="Wskaż config istniejącej firmy.",
+        )
     try:
         return sciezka_starej(config)
     except ValueError as blad:
@@ -85,13 +97,6 @@ def stara_baza_firmy(config: Path) -> Path:
 
 
 def baza_firmy(config: Path) -> Path:
-    # Brak configu to odmowa dla użytkownika, tak samo jak w usłudze rdzen, a nie wyjątek systemu plików
-    if not config.is_file():
-        raise Odmowa(
-            kod="rdzen.brak_configu",
-            komunikat=f"Nie ma configu firmy: {config}.",
-            co_dalej="Wskaż config istniejącej firmy.",
-        )
     return sciezka_nowej(stara_baza_firmy(config))
 
 

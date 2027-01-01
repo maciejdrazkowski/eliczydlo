@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from eliczydlo.operacje.srodowisko import srodowisko_programu
@@ -135,6 +135,22 @@ class NaglowkiIBledy:
             await strona_odmowy(Request(scope, receive), opis, 500)(scope, receive, wysylaj)
 
 
+class IkonaStrony:
+    """Ikona karty pod /favicon.ico, ta sama co w <link rel=icon>.
+
+    Przeglądarka pyta o nią sama, bez sesji, więc obsługa stoi przed zależnościami trasy (straż sesji).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] == "/favicon.ico" and scope["method"] in ("GET", "HEAD"):
+            await FileResponse(KATALOG_STATYCZNY / "favicon.svg", media_type="image/svg+xml")(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
 def _odmowa(request: Request, wyjatek: Exception) -> Response:
     assert isinstance(wyjatek, Odmowa)
     opis = wyjatek.opis()
@@ -183,6 +199,7 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
     app.add_exception_handler(WymaganeLogowanie, _brak_sesji)
     app.add_exception_handler(PrzekierowanieFirmy, _przekierowanie_firmy)
     # Middleware dodany ostatni jest zewnętrzny: CSP dostaje też odpowiedź 413 z OgraniczTresc
+    app.add_middleware(IkonaStrony)
     app.add_middleware(OgraniczTresc)
     app.add_middleware(NaglowkiIBledy)
     app.mount("/statyczne", StaticFiles(directory=KATALOG_STATYCZNY), name="statyczne")

@@ -207,6 +207,15 @@
   gap: var(--o5);
 }
 
+/* Przelicz bez skryptu stoi przy rodzaju w zwykłej szerokości; ze skryptem zmiana rodzaju odświeża pola sama */
+.przelicz-bez-js {
+  justify-self: start;
+}
+
+.js .przelicz-bez-js {
+  display: none;
+}
+
 /* Blok za formularzem, np. drugi formularz albo przycisk: formularz nie ma własnego marginesu, więc odstęp daje ten, kto stoi za nim */
 .formularz + * {
   margin-top: var(--o5);
@@ -307,6 +316,25 @@
 .pole.szer-m { width: 240px; }
 .pole.szer-l { width: 100%; }
 
+/* Na telefonie pole stałej szerokości ucinałoby dłuższą formę albo ścieżkę, więc zajmuje kolumnę */
+@media (max-width: 767.98px) {
+  .pole.szer-m { width: 100%; }
+}
+
+/* Na szerokim ekranie lista i tekst mają szerokość na swoją najdłuższą pozycję albo treść, najmniej 240 px */
+@media (min-width: 768px) {
+  .pole.szer-m.pole-lista,
+  .pole.szer-m.pole-tekst {
+    width: auto;
+    min-width: 15rem;
+    justify-self: start;
+  }
+
+  .pole.szer-m.pole-tekst input[type="text"] {
+    field-sizing: content;
+  }
+}
+
 .pole label,
 .pole legend {
   padding: 0;
@@ -371,6 +399,17 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--o2);
+}
+
+/* Przycisk kalendarza zostaje przy polu; pole zwęża się, zamiast spadać pod spód */
+.data-pole {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.data-pole input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .kalendarz-przycisk {

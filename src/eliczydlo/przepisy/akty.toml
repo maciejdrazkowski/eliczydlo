@@ -14,6 +14,13 @@ stan_prawny = 2026-04-01
 plik = "akty/DU-1991-350/DU-2026-592-U/tekst.txt"
 uwzglednione = ["DU/2026/779", "DU/2026/846", "DU/2026/1079", "DU/2026/1098", "DU/2026/1123"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2025/163"
+rodzaj = "U"
+stan_prawny = 2025-01-09
+plik = "akty/DU-1991-350/DU-2025-163-U/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/2004/535"
 tytul = "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług"
@@ -168,6 +175,13 @@ stan_prawny = 2026-03-18
 plik = "akty/DU-1992-86/DU-2026-554-U/tekst.txt"
 uwzglednione = ["DU/2026/779", "DU/2026/846", "DU/2026/912", "DU/2026/1123", "DU/2026/1287", "DU/2026/1371"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2025/278"
+rodzaj = "U"
+stan_prawny = 2025-01-17
+plik = "akty/DU-1992-86/DU-2025-278-U/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/1994/163"
 skrot = "ustawa o ZFŚS"
@@ -238,6 +252,7 @@ tytul = "Rozporządzenie Ministra Pracy i Polityki Socjalnej z dnia 14 grudnia 1
 [[akt.tekst]]
 eli_tekstu = "DU/1998/1005"
 rodzaj = "T"
+stan_prawny = 1998-12-14
 plik = "akty/DU-1998-1005/DU-1998-1005-T/tekst.txt"
 uwzglednione = []
 
@@ -510,6 +525,12 @@ rodzaj = "U"
 stan_prawny = 2025-04-25
 plik = "akty/DU-2018-723/DU-2025-644-U/tekst.txt"
 uwzglednione = ["DU/2025/1669", "DU/2026/875", "DU/2026/1206"]
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1801"
+rodzaj = "T"
+stan_prawny = 2026-12-29
+plik = "akty/DU-2026-1801/DU-2026-1801-T/tekst.txt"
+nowelizacja = true
 
 [[akt]]
 eli = "DU/2019/1751"
@@ -1283,6 +1304,7 @@ sprawdzono = 2027-01-01
 [[akt.tekst]]
 eli_tekstu = "DU/2023/2190"
 rodzaj = "U"
+stan_prawny = 2022-11-14
 plik = "akty/DU-2013-167/DU-2023-2190-U/tekst.txt"
 uwzglednione = []
 
@@ -1317,6 +1339,7 @@ sprawdzono = 2027-01-01
 [[akt.tekst]]
 eli_tekstu = "DU/2021/1979"
 rodzaj = "U"
+stan_prawny = 2021-10-29
 plik = "akty/DU-2021-1979/DU-2021-1979-U/tekst.txt"
 uwzglednione = []
 
@@ -1359,4 +1382,15 @@ eli_tekstu = "DU/2025/1829"
 rodzaj = "T"
 stan_prawny = 2025-12-19
 plik = "akty/DU-2025-1829/DU-2025-1829-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2021/2269"
+tytul = "Ustawa z dnia 2 grudnia 2021 r. o zmianie ustawy o elektromobilności i paliwach alternatywnych oraz niektórych innych ustaw."
+skrot = "ustawa o zmianie ustawy o elektromobilności (limity samochodów od 2026)"
+[[akt.tekst]]
+eli_tekstu = "DU/2021/2269"
+rodzaj = "T"
+stan_prawny = 2021-12-09
+plik = "akty/DU-2021-2269/DU-2021-2269-T/tekst.txt"
 uwzglednione = []

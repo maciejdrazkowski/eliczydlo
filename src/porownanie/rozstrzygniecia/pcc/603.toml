@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/013"
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w formie pisemnej, gdy dotychczasowa umowa przewiduje tę wysokość i termin: stary program nie liczy zmiany umowy spółki, a nowy liczy podatek 50 zł i termin 17.03.2027 tak jak przy S24. Przepis: DU/2000/959 art. 1 ust. 3 pkt 2: „przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/013"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "50" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/013"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-17" }

@@ -24,6 +24,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona.firmy import srodowisko_strony
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from dataclasses import replace
 
 CONFIG_TEKST = "ZYWA"
 KOPIA_TEKST = "KOPIA"
@@ -161,3 +162,39 @@ def test_sesja_w_kopii_czyta_tresc_kopii(tmp_path: Path, monkeypatch: pytest.Mon
         pass
 
     assert czytane == [KOPIA_TEKST]
+
+
+def test_kopia_odrzuca_zapis_przez_strone_i_nie_rusza_pliku(tmp_path: Path) -> None:
+    # Prawdziwa aplikacja w trybie KOPIA: zapis operacji idzie przez `_sprawdz_zapisu` i daje 409 przed uruchomieniem
+    from fastapi.testclient import TestClient
+
+    from eliczydlo.moduly.pcc import operacje as pcc_operacje
+    from eliczydlo.operacje.rejestr import Rejestr
+    from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
+    from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
+    from eliczydlo.strona.operacje import podlacz_operacje
+
+    ustawienia = _ustawienia(tmp_path, Tryb.KOPIA)
+    plik = _zapisz_kopie(tmp_path)
+    przed = hashlib.sha256(plik.read_bytes()).hexdigest()
+    # Firma z sesji musi być w rejestrze, inaczej 409 pochodzi z braku firmy, a nie z trybu KOPIA
+    dopisz_firme(ustawienia.rejestr, WpisFirmy(id="1122004005", nazwa="Fikcyjna", config=tmp_path / "firma" / "config.toml"))
+    sr = srodowisko_strony(ustawienia, srodowisko_programu())
+    sr = replace(sr, rejestr=Rejestr(moduly=(pcc_operacje,)))
+    app = aplikacja.utworz(ustawienia, sr, ekrany=())
+    podlacz_operacje(app, ustawienia, sr)
+    klucz = "klucz-sesji-kopia-zapis"
+    cast("dict[str, Tozsamosc]", app.state.sesje)[klucz] = Tozsamosc(
+        osoba="Anna Testowa", firma_id="1122004005", csrf="csrf-testowy"
+    )
+    klient = TestClient(app, base_url=ustawienia.origin, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(ustawienia.tryb), klucz, domain="127.0.0.1")
+
+    odpowiedz = klient.post(
+        "/op/pcc/czynnosc_zapisz",
+        data={"csrf": "csrf-testowy", "rodzaj": "ZAKUP_OD_OSOBY_PRYWATNEJ", "dzien": "2027-01-01", "wartosc": "3000,50"},
+    )
+
+    assert odpowiedz.status_code == 409
+    assert "Ta firma jest tylko do odczytu" in odpowiedz.text
+    assert hashlib.sha256(plik.read_bytes()).hexdigest() == przed

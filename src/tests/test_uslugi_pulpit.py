@@ -14,6 +14,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import pulpit as uslugi_pulpit
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from tests.stare_fikstury import klucz_kwoty_autoryzujacej
 
 
 @pytest.fixture
@@ -86,7 +87,7 @@ def test_dane_pulpitu_wszystko_uzupelnione_brak_blokad(conn):
     cfg = _cfg(
         podatnik={"data_urodzenia": date(1990, 1, 1), "email": "a@b.pl"},
         podatki={"nip_pracodawcow": ["2222222222"]},
-        jpk={"kod_urzedu_skarbowego": "2207", "kwota_przychodu_2024": "50000"},
+        jpk={"kod_urzedu_skarbowego": "2207", klucz_kwoty_autoryzujacej(): "50000"},
     )
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")

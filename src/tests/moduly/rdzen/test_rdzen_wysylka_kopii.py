@@ -359,6 +359,8 @@ def test_retencja_nie_kasuje_ostatniej_kopii(k: Kontekst) -> None:
 def test_retencja_nie_rusza_starych_zrzutow_w_tym_samym_katalogu(k: Kontekst) -> None:
     # Firma przeniesiona ze starego programu ma w configu katalog zrzutów starego programu. Zrzut z dawnej daty
     # nie jest kopią nowych ksiąg, więc retencja go nie kasuje i nie liczy jako kopii.
+    # Katalog powstaje przy pierwszej kopii, a tu zrzut jest pierwszy, więc tworzy się go z góry.
+    _katalog(k).mkdir(parents=True, exist_ok=True)
     stary = _katalog(k) / f"eliczydlo-{NIP}-20260101T100000Z.db"
     stary.write_bytes(b"zrzut starego programu")
     stara = _zestaw_marcowy(k)

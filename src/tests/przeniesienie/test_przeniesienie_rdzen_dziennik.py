@@ -377,6 +377,82 @@ def test_obcy_podmiot_zatrzymuje_wpis(stara: sqlite3.Connection, nowa: sqlite3.C
     assert nowa.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == 0
 
 
+def test_zdarzenie_z_nieznanym_rodzajem_daje_odmowe_bez_wiersza(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _wpis(stara, 1, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "rodzaj": "zle"}))
+    cel = _przenies(stara, nowa)
+
+    assert [odmowa.kod for odmowa in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
+    assert cel.odmowy[0].zrodla == (Pochodzenie("dziennik_zdarzen", "1"),)
+    assert cel.odmowy[0].opis.startswith("Wiersz dziennik_zdarzen nr 1 ma w danych zdarzenia rodzaj 'zle'")
+    assert nowa.execute("SELECT COUNT(*) FROM zdarzenie_podmiotu").fetchone() == (0,)
+    # Wpis dziennika zostaje, tylko wiersz zdarzenia nie powstaje.
+    assert nowa.execute("SELECT id FROM dziennik_zdarzen").fetchall() == [(1,)]
+
+
+def test_zdarzenie_z_nieznana_forma_daje_odmowe_bez_wiersza(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _wpis(stara, 1, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "forma": "ustna"}))
+    cel = _przenies(stara, nowa)
+
+    assert [odmowa.kod for odmowa in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
+    assert cel.odmowy[0].opis.startswith("Wiersz dziennik_zdarzen nr 1 ma w danych zdarzenia forma 'ustna'")
+    assert nowa.execute("SELECT COUNT(*) FROM zdarzenie_podmiotu").fetchone() == (0,)
+
+
+def test_zla_data_zdarzenia_daje_odmowe_wiersza_z_polem_i_wartoscia(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    # CHECK `date(data) IS data` odrzuciłby to dopiero przy INSERT, więc czytnik łapie to wcześniej.
+    _wpis(stara, 1, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "data": "2026-13-45"}))
+    cel = _przenies(stara, nowa)
+
+    assert [odmowa.kod for odmowa in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
+    assert "pole data ma wartość '2026-13-45'" in cel.odmowy[0].opis
+    assert "Wiersz dziennik_zdarzen nr 1" in cel.odmowy[0].opis
+    assert nowa.execute("SELECT COUNT(*) FROM zdarzenie_podmiotu").fetchone() == (0,)
+
+
+def test_zla_liczba_w_kapitale_zdarzenia_daje_odmowe_wiersza(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _wpis(stara, 1, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "kapital_grosze": "500000"}))
+    cel = _przenies(stara, nowa)
+
+    assert [odmowa.kod for odmowa in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
+    assert "pole kapital_grosze ma wartość '500000'" in cel.odmowy[0].opis
+    assert nowa.execute("SELECT COUNT(*) FROM zdarzenie_podmiotu").fetchone() == (0,)
+
+
+def test_trzy_zle_wiersze_naraz_sa_wymienione_w_raporcie(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    # Zła data, zły rodzaj i zły kapitał w trzech wpisach. Raport ma wymienić wszystkie trzy, a dobry wpis przejdzie.
+    _wpis(stara, 1, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "data": "2026-02-30"}))
+    _wpis(stara, 2, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "rodzaj": "zle"}))
+    _wpis(stara, 3, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps({**ZDARZENIE_UMOWA, "kapital_grosze": "x"}))
+    _wpis(stara, 4, "zdarzenie_podmiotu", "podmiot.zdarzenie.umowa_spolki",
+          dane_po=json.dumps(ZDARZENIE_UMOWA))
+    cel = _przenies(stara, nowa)
+
+    opisy = "\n".join(odmowa.opis for odmowa in cel.odmowy)
+    assert len(cel.odmowy) == 3
+    assert "nr 1" in opisy and "'2026-02-30'" in opisy
+    assert "nr 2" in opisy and "'zle'" in opisy
+    assert "nr 3" in opisy and "'x'" in opisy
+    # Dobry wpis zostaje, bo zła wartość zatrzymuje tylko swój wiersz.
+    assert nowa.execute("SELECT id FROM zdarzenie_podmiotu").fetchall() == [(4,)]
+
+
 def test_zepsuty_json_odmawia_wpis_ze_wskazaniem_a_reszta_idzie_dalej(
     stara: sqlite3.Connection, nowa: sqlite3.Connection
 ) -> None:

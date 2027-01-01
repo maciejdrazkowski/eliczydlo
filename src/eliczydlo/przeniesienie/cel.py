@@ -95,6 +95,10 @@ class Cel:
         # Klucz to (stara tabela, stare id, nowa tabela).
         self._rezerwacje: dict[tuple[str, str, str], int] = {}
         self._wstawione: dict[tuple[str, str, str], int] = {}
+        # Pochodzenia, które po podziale na okna mają więcej niż jeden wiersz. `nowe_id` o nie odmawia.
+        self._wiele_wierszy: set[tuple[str, str, str]] = set()
+        # Zestawy pochodzeń wstawionych wierszy. Ten sam zestaw drugi raz to zdublowany wiersz.
+        self._zestawy: set[frozenset[tuple[str, str, str]]] = set()
         self._otwarte: dict[str, SprawaPrzeniesienia] = {}
         self._odpowiedziane: set[str] = set()
         # Każda sprawa, o którą zapytał moduł, z odpowiedzią albo bez niej
@@ -153,8 +157,9 @@ class Cel:
         if "zatwierdzono" in wiersz:
             raise ValueError("Zatwierdzenie podaje się argumentem `zatwierdzono`, nie w wierszu.")
         klucze = [_klucz(z, tabela) for z in zrodla]
-        if any(klucz in self._wstawione for klucz in klucze):
-            # Pochodzenie, które już ma wiersz w tej tabeli, nie może dać drugiego wiersza.
+        zestaw = frozenset(klucze)
+        if zestaw in self._zestawy:
+            # Ten sam zestaw pochodzeń drugi raz to zdublowany wiersz. Podział okna dokłada zmianę, więc zestaw inny.
             raise ValueError(f"Kilka nowych wierszy tabeli {tabela} z tego samego pochodzenia.")
         zarezerwowane = {self._rezerwacje[klucz] for klucz in klucze if klucz in self._rezerwacje}
         if len(zarezerwowane) > 1:
@@ -185,18 +190,26 @@ class Cel:
             wartosci.append(zatwierdzono)
         znaki = ", ".join("?" for _ in kolumny)
         self._conn.execute(f"INSERT INTO {tabela} ({', '.join(kolumny)}) VALUES ({znaki})", wartosci)
+        self._zestawy.add(zestaw)
         for z in zrodla:
             self._conn.execute(
                 "INSERT INTO przeniesienie_id (stara_tabela, stare_id, nowa_tabela, nowe_id) VALUES (?, ?, ?, ?)",
                 (z.stara_tabela, z.stare_id, tabela, nowe),
             )
-            self._wstawione[_klucz(z, tabela)] = nowe
+            klucz = _klucz(z, tabela)
+            if klucz in self._wstawione:
+                self._wiele_wierszy.add(klucz)
+            else:
+                self._wstawione[klucz] = nowe
         return nowe
 
     def nowe_id(self, z: Pochodzenie, nowa_tabela: str) -> int | None:
         """Numer nowego wiersza tego pochodzenia albo `None`, gdy wiersz pominięto."""
         _nazwa(nowa_tabela)
         klucz = _klucz(z, nowa_tabela)
+        if klucz in self._wiele_wierszy:
+            # Wskazanie ma jeden wiersz. Kilka wierszy po podziale to błąd programu, a nie brak wiersza.
+            raise ValueError(f"Pochodzenie {z.stara_tabela}:{z.stare_id} ma kilka nowych wierszy tabeli {nowa_tabela}.")
         if klucz in self._wstawione:
             return self._wstawione[klucz]
         if klucz in self._rezerwacje:
@@ -252,6 +265,10 @@ class Cel:
 
     def odmowa(self, kod: str, zrodla: tuple[Pochodzenie, ...], opis: str, co_dalej: str) -> None:
         self._odmowy.append(OdmowaPrzeniesienia(kod, zrodla, opis, co_dalej))
+
+    def liczba_odmow(self) -> int:
+        # Moduł, który chce wiedzieć, czy jego wiersz już odmówił, porównuje liczbę przed i po.
+        return len(self._odmowy)
 
     def wiersz_po_wartosci(self, tabela: str, kolumna: str, wartosc: SqlWartosc) -> int | None:
         """Numer wiersza z tą wartością w kolumnie albo `None`. Dwa wiersze to błąd: kolumna ma być klucz unikalny.

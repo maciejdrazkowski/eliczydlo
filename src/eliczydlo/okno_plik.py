@@ -67,7 +67,7 @@ def _zapisz_klucz(plik: Path, klucz: str, linia: str) -> None:
     nowy = _ustaw_klucz(tekst, klucz, linia)
     plik.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = plik.with_name(plik.name + ".tmp")
-    tymczasowy.write_text(nowy, encoding="utf-8")
+    tymczasowy.write_text(nowy, encoding="utf-8", newline="\n")
     os.replace(tymczasowy, plik)
 
 

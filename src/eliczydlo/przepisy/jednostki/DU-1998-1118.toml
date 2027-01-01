@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 20 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-12-10
+eli_tekstu = "DU/2025/1749"
+stan_prawny = 2025-12-10
+sha256 = "eee0d53d7d5de80618ab47f8596ede8559a5e01fa0986c94726f8efed85be6ce"
+tresc = "2)    do 7 roboczego dnia drugiego miesiąca każdego kwartału kwotę przeciętnego wynagrodzenia w poprzednim kwartale."

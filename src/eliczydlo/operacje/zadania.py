@@ -121,6 +121,8 @@ def _wykonaj_zadanie(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
 def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
     op = sr.rejestr.operacja(zadanie.operacja)
     dane = z_json(op.polecenie, zadanie.dane_json)
+    # Wykonawca sprawdza zgodność z podglądem, który człowiek widział przy zleceniu, więc skrót bierze z wiersza
+    skrot = _skrot_podgladu(sr, config, zadanie.id_polecenia) if op.potwierdzenie is not None else None
     wynik = wykonaj(
         sr,
         Zlecenie(
@@ -129,9 +131,22 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
             op=op,
             dane=dane,
             id_polecenia=zadanie.id_polecenia,
+            skrot=skrot,
+            id_grupy=zadanie.id_grupy,
         ),
     )
     return wynik.stan in _KONCOWE
+
+
+def _skrot_podgladu(sr: Srodowisko, config: Path, id_polecenia: str) -> str | None:
+    conn = otworz_sprawdzona(sr, config, tylko_odczyt=True)
+    try:
+        wiersz = tabela.czytaj(conn, id_polecenia)
+    finally:
+        conn.close()
+    if wiersz is None:
+        raise ValueError(f"Zadanie {id_polecenia} nie ma wiersza wykonania: błąd programu.")
+    return wiersz.skrot_podgladu
 
 
 def _grupa_zajeta(sr: Srodowisko, config: Path, id_grupy: str, id_polecenia: str) -> bool:

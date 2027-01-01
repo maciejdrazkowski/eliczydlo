@@ -194,14 +194,14 @@ def test_zbior_z_dwoma_wierszami_o_tym_samym_id_nie_wczytuje_sie(tmp_path: Path)
 # Okno toru, losy i nazwy kluczy.
 
 
-def test_dzien_tekstu_z_okna_toru() -> None:
+def test_dzien_z_okna_toru() -> None:
     okno = "t.j. DU/2026/1484 (stan prawny 2026-10-28); w tekście brak daty końca"
-    assert pz.dzien_tekstu(okno) == date(2026, 10, 28)
+    assert pz.dzien_z_okna(okno) == date(2026, 10, 28)
 
 
-def test_dzien_tekstu_bez_dnia_stanu_to_blad() -> None:
-    with pytest.raises(ValueError, match="bez dnia stanu prawnego"):
-        pz.dzien_tekstu("t.j. DU/2026/1484 bez daty")
+def test_dzien_z_okna_bez_dnia_to_brak() -> None:
+    # Brak dnia w oknie to `None`, a dzień szuka się w akty.toml. Brak go i w tym pliku to błąd w `zapisz_kandydatow`.
+    assert pz.dzien_z_okna("t.j. DU/2026/1484 bez daty") is None
 
 
 def test_cel_dopisuje_modul_do_kluczy_bez_przedrostka() -> None:
@@ -337,7 +337,7 @@ def test_kandydaci_tylko_z_klas_h_i_j(tmp_path: Path) -> None:
         "W1-003": pz.WierszToru("Tekst.", "DU/2026/1484", okno),
     }
     klasy = {"W1-001": "H", "W1-002": "J", "W1-003": "A"}
-    (plik,) = pz.zapisz_kandydatow(zbior, tory, klasy, tmp_path)
+    (plik,) = pz.zapisz_kandydatow(zbior, tory, klasy, tmp_path, {})
     assert plik.name == "N06-place.toml"
     tekst = plik.read_text(encoding="utf-8")
     assert tekst.count("[[kandydat]]") == 2

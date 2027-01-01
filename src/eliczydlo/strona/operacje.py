@@ -18,8 +18,9 @@ from types import UnionType
 from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qsl, urlencode
 
-from fastapi import FastAPI, Request, Response, UploadFile
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import RedirectResponse
+from starlette.datastructures import UploadFile
 
 from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikKarta, WynikLista, WynikPlik, Zakres, typy_pol
 from eliczydlo.operacje.srodowisko import sesja
@@ -49,6 +50,7 @@ from eliczydlo.strona import dodatki_potwierdzenia
 from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
 from eliczydlo.strona.firmy import dostep, firmy
 from eliczydlo.strona.menu import adres_operacji
+from eliczydlo.strona.odmowy import status_formularza
 from eliczydlo.strona.pliki import nazwa_archiwum, odpowiedz_wyniku, wczytaj_plik
 from eliczydlo.strona.przeklad import formularz_z_odmowa, komunikat_z_odmowy
 from eliczydlo.strona.rama import miesiac_adresu, miesiac_z_tekstu, renderuj, zbuduj_rame
@@ -595,9 +597,20 @@ def komunikat_wykonania(k: Kontekst, rejestr: Rejestr, id_polecenia: str) -> Kom
     raise KeyError(id_polecenia)
 
 
-# Operacje zakresu PROGRAM, które strona prowadzi. Aktualizacja bazy działa na otwartej firmie, bo jej config
-# (`config_zadania`) jest tym samym, którego używa wiersz poleceń z `--config` (FB, RDZEN-1).
-_PROGRAM_NA_STRONIE = frozenset({"rdzen.baza_aktualizuj"})
+# Operacje zakresu PROGRAM, które strona prowadzi: założenie firmy i skróty mają miejsce na stronie, a aktualizacja
+# bazy działa na otwartej firmie, bo jej config jest tym samym, którego używa wiersz poleceń z `--config`.
+_PROGRAM_NA_STRONIE = frozenset({"rdzen.baza_aktualizuj", "rdzen.firma_zaloz", "rdzen.skroty_ustaw"})
+# Zakładanie firmy i skróty dotyczą komputera, na którym działa program, więc serwer ich nie prowadzi
+_PROGRAM_TYLKO_LOKALNIE = frozenset({"rdzen.firma_zaloz", "rdzen.skroty_ustaw"})
+
+
+def _sprawdz_trybu(tryb: Tryb, op: OperacjaRejestru) -> None:
+    if tryb is Tryb.SERWER and op.klucz in _PROGRAM_TYLKO_LOKALNIE:
+        raise Odmowa(
+            kod="strona.operacja_programu",
+            komunikat="Na serwerze nie zakłada się firmy i nie ustawia skrótów.",
+            co_dalej="Wykonaj tę operację w programie na komputerze, na którym pracujesz.",
+        )
 
 
 def _sprawdz_obslugi(op: OperacjaRejestru) -> None:
@@ -609,9 +622,9 @@ def _sprawdz_obslugi(op: OperacjaRejestru) -> None:
             co_dalej="Uruchom ją w wierszu poleceń.",
         )
     typy = typy_pol(op.polecenie)
-    # Plik na stronie przyjmuje tylko odczyt, bo zapis z plikiem idzie przez wiersz poleceń
+    # Plik wgrywa się na stronie bez potwierdzenia. Z potwierdzeniem bajty nie mają jeszcze drogi przez formularz
     plik = any(_rozpakuj(typy[pole.nazwa])[0] is Plik for pole in op.pola if not pole.pozycje)
-    if plik and op.skutek is not Skutek.ODCZYT:
+    if plik and op.skutek is not Skutek.ODCZYT and op.potwierdzenie is not None:
         raise Odmowa(
             kod="strona.plik_w_konsoli",
             komunikat="Ta operacja pracuje z plikiem, a strona go jeszcze nie przyjmuje.",
@@ -847,6 +860,7 @@ async def _pliki_formularza(op: OperacjaRejestru, form: FormData) -> dict[str, P
         if _rozpakuj(typy[pole.nazwa])[0] is not Plik:
             continue
         wartosc = form.get(pole.nazwa)
+        # `request.form()` oddaje klasę starlette; `fastapi.UploadFile` jest jej podklasą, więc tu nie pasuje
         if isinstance(wartosc, UploadFile) and wartosc.filename:
             if pole.limit_bajtow is None:
                 raise ValueError(f"Operacja {op.klucz}: pole pliku {pole.nazwa} nie ma limit_bajtow.")
@@ -916,12 +930,12 @@ async def _odczyt(
         if not zle:
             return _odpowiedz(s, request, _widok_formularza(op, formularz), k)
         formularz, komunikat = formularz_z_odmowa(formularz, zle)
-        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, 422)
+        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, status_formularza(tuple(zle)))
     try:
         wynik = odczytaj(s.sr, config, wykonawca, op, wejscie)
     except Odmowa as odmowa:
         formularz, komunikat = formularz_z_odmowa(_formularz(s, parametry, op, k, teksty, id_polecenia=""), (odmowa.opis(),))
-        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, 422)
+        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, status_formularza((odmowa.opis(),)))
     if isinstance(op.wynik, WynikPlik):
         return odpowiedz_wyniku(cast("Plik", wynik), op.wynik.limit_bajtow, k.zegar.teraz())
     return _odpowiedz(s, request, _widok_wyniku(s, op, k, wynik, parametry), k)
@@ -941,7 +955,9 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
     teksty = _dane_formularza(form)
     if op.potwierdzenie is not None:
         return await _podglad_zapisu(s, op, request, parametry, teksty, identyfikator, d.config, wykonawca)
-    wejscie = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
+    # Bez potwierdzenia plik z formularza wchodzi do zapisu tak jak w wierszu poleceń; bez niego brakuje pola
+    pliki = await _pliki_formularza(op, form)
+    wejscie = z_tekstow(op, _wejscie(teksty), pliki, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, teksty, wejscie, d.config, wykonawca)
     wyk = wykonaj(s.sr, Zlecenie(config=d.config, wykonawca=wykonawca, op=op, dane=wejscie, id_polecenia=identyfikator))
@@ -978,7 +994,7 @@ async def _formularz_z_bledami(
 ) -> Response:
     with sesja(s.sr, config, wykonawca, tylko_odczyt=True) as k:
         widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=s.sr.nowe_id(), odmowy=odmowy)
-        return _odpowiedz(s, request, widok, k, 422)
+        return _odpowiedz(s, request, widok, k, status_formularza(odmowy))
 
 
 def _ekran_operacji(s: _Strona, op: OperacjaRejestru) -> Ekran | None:
@@ -1320,16 +1336,20 @@ async def _wykonaj_jeden(
         return await _formularz_z_bledami(s, request, op, parametry, jawne, wejscie, config, wykonawca)
     skrot = _tekst_formularza(form, "skrot_podgladu")
     przepisane = _tekst_formularza(form, "przepisz")
-    przyg = przygotuj(s.sr, config, wykonawca, op, wejscie)
-    # Szybka odmowa przed zapisem: inny podgląd albo inne przepisanie niż pokazane
-    if przyg.skrot != skrot:
-        raise _nieaktualne()
-    if przyg.przepisz and przepisane != przyg.przepisz:
-        raise Odmowa(
-            kod="potwierdzenie.przepisz_niezgodne",
-            komunikat="Przepisana wartość nie zgadza się z podglądem.",
-            co_dalej="Przepisz dokładnie to, co pokazał podgląd.",
-        )
+    with sesja(s.sr, config, wykonawca, tylko_odczyt=True) as k:
+        zapisany = stan(k, op, identyfikator)
+    # Zapisany wynik oddaje się bez podglądu, bo po skutku podgląd może już nie przejść (np. rachunek jest domyślny)
+    if zapisany is None:
+        przyg = przygotuj(s.sr, config, wykonawca, op, wejscie)
+        # Szybka odmowa przed zapisem: inny podgląd albo inne przepisanie niż pokazane
+        if przyg.skrot != skrot:
+            raise _nieaktualne()
+        if przyg.przepisz and przepisane != przyg.przepisz:
+            raise Odmowa(
+                kod="potwierdzenie.przepisz_niezgodne",
+                komunikat="Przepisana wartość nie zgadza się z podglądem.",
+                co_dalej="Przepisz dokładnie to, co pokazał podgląd.",
+            )
     zlecenie = Zlecenie(
         config=config,
         wykonawca=wykonawca,
@@ -1341,7 +1361,12 @@ async def _wykonaj_jeden(
     )
     # Wysyłka bez pola poufnego idzie w tło, a reszta wykonuje się w tym żądaniu
     poufne = any(pole.poufne for pole in op.pola)
-    wyk = zlec(s.sr, zlecenie) if _wysylka_z_potwierdzeniem(op) and not poufne else wykonaj(s.sr, zlecenie)
+    # Operacja tylko lokalnie nie idzie w tło, a pole poufne wykonuje się w tym samym procesie
+    wyk = (
+        zlec(s.sr, zlecenie)
+        if _wysylka_z_potwierdzeniem(op) and not poufne and not op.tylko_lokalnie
+        else wykonaj(s.sr, zlecenie)
+    )
     if (blad := _odmowa_wykonania(wyk)) is not None:
         raise blad
     return RedirectResponse(_adres_wykonania(identyfikator), status_code=303)
@@ -1552,12 +1577,15 @@ def _trasy_operacji(app: FastAPI, s: _Strona, op: OperacjaRejestru) -> None:
     adres = adres_operacji(op.klucz)
 
     async def pokaz(request: Request) -> Response:
+        _sprawdz_trybu(s.ust.tryb, op)
         return await _obsluz_get(s, op, request)
 
     async def zapisz(request: Request) -> Response:
+        _sprawdz_trybu(s.ust.tryb, op)
         return await _zapis(s, op, request)
 
     async def przelicz(request: Request) -> Response:
+        _sprawdz_trybu(s.ust.tryb, op)
         return await _przelicz(s, op, request)
 
     app.add_api_route(adres, pokaz, methods=["GET"], name=f"op-{op.klucz}-pokaz")
@@ -1566,6 +1594,7 @@ def _trasy_operacji(app: FastAPI, s: _Strona, op: OperacjaRejestru) -> None:
     if op.potwierdzenie is not None:
         # Wykonanie idzie osobnym adresem, żeby podgląd i wykonanie nie dzieliły jednego żądania
         async def wykonaj_potwierdzona(request: Request) -> Response:
+            _sprawdz_trybu(s.ust.tryb, op)
             return await _wykonaj_potwierdzenie(s, op, request)
 
         app.add_api_route(adres + "/wykonaj", wykonaj_potwierdzona, methods=["POST"], name=f"op-{op.klucz}-wykonaj")

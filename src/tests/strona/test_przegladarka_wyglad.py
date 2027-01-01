@@ -266,6 +266,47 @@ def test_esc_zamyka_kalendarz_bez_zmiany_daty_a_fokus_wraca_do_pola(
     assert przegladarka.js("document.getElementById('p-data').value") == "15.01.2027"
 
 
+def test_esc_w_pustym_polu_zostawia_pole_puste(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    pole = Pole(klucz="data", etykieta="Data sprzedaży", rodzaj=RodzajPola.DATA, wartosc="")
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ formularz(f) }}", f=_formularz_z_polem(pole))))
+    przegladarka.js("document.querySelector('[data-kalendarz-otworz]').click()")
+    przegladarka.klawisz("Escape", 27)
+    assert przegladarka.js("document.getElementById('p-data').value") == ""
+    assert przegladarka.js("document.activeElement.id") == "p-data"
+
+
+def test_kalendarz_bez_daty_otwiera_miesiac_z_adresu_okresu(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    # Miesiąc z adresu okresu idzie w meta; pusty dzień to pierwszy dzień tego miesiąca
+    rama = Rama(
+        firma="Firma testowa",
+        adres_firm="/firmy",
+        okres="Listopad 2026",
+        adres_okresow="/okres?miesiac=2026-11",
+        znajdz="/znajdz",
+    )
+    pole = Pole(klucz="data", etykieta="Data sprzedaży", rodzaj=RodzajPola.DATA, wartosc="")
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ formularz(f) }}", rama=rama, f=_formularz_z_polem(pole))))
+    przegladarka.js("document.querySelector('[data-kalendarz-otworz]').click()")
+    assert przegladarka.js("document.activeElement.getAttribute('aria-label')") == "01.11.2026"
+    assert przegladarka.js("document.getElementById('p-data').value") == ""
+
+
+def test_kalendarz_bez_miesiaca_w_adresie_otwiera_biezacy(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    # Bez miesiąca w adresie kalendarz pokazuje dzień bieżący z zegara przeglądarki
+    rama = Rama(firma="Firma testowa", adres_firm="/firmy", okres="Bieżący", adres_okresow="", znajdz="/znajdz")
+    pole = Pole(klucz="data", etykieta="Data sprzedaży", rodzaj=RodzajPola.DATA, wartosc="")
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ formularz(f) }}", rama=rama, f=_formularz_z_polem(pole))))
+    dzis = przegladarka.js(
+        "(() => { const t = new Date(); const d = (n) => String(n).padStart(2, '0'); "
+        "return d(t.getDate()) + '.' + d(t.getMonth() + 1) + '.' + t.getFullYear(); })()"
+    )
+    przegladarka.js("document.querySelector('[data-kalendarz-otworz]').click()")
+    assert przegladarka.js("document.activeElement.getAttribute('aria-label')") == dzis
+
+
 def test_ctrl_enter_w_notatce_wysyla_formularz_panelu_nie_pasek(
     przegladarka: Przegladarka, serwer: Serwer
 ) -> None:
@@ -513,6 +554,27 @@ def test_502_bez_komunikatu_pokazuje_tekst_z_szablonu(przegladarka: Przegladarka
     assert przegladarka.js("document.getElementById('p-nazwa').value") == "Ala"
 
 
+def test_zerwane_polaczenie_przy_zapisie_pokazuje_brak_polaczenia_i_zostawia_pola(
+    przegladarka: Przegladarka, serwer: Serwer
+) -> None:
+    # Offline w DevTools zrywa żądanie przed odpowiedzią, więc htmx idzie w sendError, a nie w 502
+    pole = Pole(klucz="nazwa", etykieta="Nazwa", rodzaj=RodzajPola.TEKST)
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ formularz(f) }}", f=_formularz_z_polem(pole))))
+    przegladarka.js("document.getElementById('p-nazwa').value = 'Ala'")
+    przegladarka.strona("Network.enable")
+    przegladarka.strona(
+        "Network.emulateNetworkConditions",
+        {"offline": True, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1},
+    )
+    przegladarka.js("document.getElementById('p-nazwa').form.requestSubmit()")
+    przegladarka.czekaj_js("document.querySelector('#komunikat .co-sie-stalo') !== null")
+    assert przegladarka.js("document.querySelector('#komunikat .co-sie-stalo').textContent") == (
+        "Brak połączenia z programem. Wpisane dane zostały w formularzu."
+    )
+    assert przegladarka.js("document.getElementById('p-nazwa').value") == "Ala"
+
+
 def test_pobranie_wysyla_zwykly_post_bez_htmx(przegladarka: Przegladarka, serwer: Serwer) -> None:
     pobranie = Czynnosc(
         etykieta="Pobierz XML", adres="/pobierz", rodzaj=RodzajCzynnosci.POBRANIE, pola=(("format", "xml"),)
@@ -540,3 +602,31 @@ def test_druk_wywoluje_drukowanie_bez_wysylki(przegladarka: Przegladarka, serwer
     przegladarka.js("document.querySelector('[data-drukuj]').click()")
     assert przegladarka.js("window.__druk") == 1
     assert serwer.zapytania == []
+
+
+def test_bez_klucza_dostepu_przycisk_zostaje_ukryty_a_pole_kodu_przyjmuje_kod(
+    przegladarka: Przegladarka, serwer: Serwer
+) -> None:
+    # Bez PublicKeyCredential passkey.js nie odkrywa przycisku, a pole kodu z aplikacji przyjmuje wpisany kod.
+    ukryty = "document.querySelector('[data-passkey]').hidden"
+    tresc = (
+        '{% from "skladniki.html" import przycisk_passkey, pole_tekstu with context %}'
+        '{{ przycisk_passkey("Dodaj klucz dostępu", "rejestracja", "/opcje", "/weryfikuj") }}'
+        '{{ pole_tekstu("kod", "kod", "Kod z aplikacji", tryb="numeric", autouzupelnianie="one-time-code", wymagane=true) }}'
+        '<script src="/statyczne/passkey.js"></script>'
+    )
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("rejestracja.html", _renderuj(tresc)))
+    # Kontrola: z kluczami dostępu przycisk się pokazuje, więc jego ukrycie niżej coś dowodzi.
+    assert przegladarka.js(ukryty) is False
+
+    przegladarka.dodaj_skrypt_przed_strona("delete window.PublicKeyCredential;")
+    przegladarka.idz(serwer.adres("/rejestracja.html"))
+    assert przegladarka.js(ukryty) is True
+    assert (
+        przegladarka.js(
+            "(() => { const p = document.getElementById('kod'); p.value = '123456';"
+            " return p.value === '123456' && p.checkValidity() && p.offsetParent !== null; })()"
+        )
+        is True
+    )

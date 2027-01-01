@@ -12,6 +12,7 @@ import multiprocessing
 import sys
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -31,6 +32,7 @@ from eliczydlo.operacje.deklaracja import (
     WieleDokumentow,
     WynikKarta,
 )
+from eliczydlo.operacje import wykonanie as wykonanie_modul
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.operacje.wykonanie import (
@@ -935,6 +937,135 @@ def test_podglad_poufnego_pola_dostaje_none(sr: Srodowisko, config: Path) -> Non
     przygotuj(sr, config, WYKONAWCA, op, FakturaPoufna(numer=1, kwota=Decimal("123456.78")))
 
     assert widziane and all(kwota is None for kwota in widziane)
+
+
+def _operacja_zapisu_poufnego() -> Operacja[FakturaPoufna, Wynik, object, Podglad]:
+    return Operacja(
+        klucz="test.zapis_poufny",
+        nazwa="Zapis z polem poufnym",
+        opis="Zapisuje kwotę poufną bez potwierdzenia.",
+        skutek=Skutek.ZAPIS,
+        polecenie=FakturaPoufna,
+        wykonaj=lambda k, d: Wynik(tekst="zapisano"),
+        pola=(PoleWejscia("numer", "Numer"), PoleWejscia("kwota", "Kwota", poufne=True)),
+        wynik=WynikKarta(zdanie=lambda w: w.tekst),
+        cofniecie="Cofnięcie testowe.",
+    )
+
+
+def test_zapis_z_polem_poufnym_nie_idzie_do_kolejki(sr: Srodowisko, config: Path) -> None:
+    # Kolejka nie niesie wartości poufnej, więc zlecenie takiego zapisu to błąd programu
+    with pytest.raises(ValueError, match="nie idzie do kolejki"):
+        zlec(
+            sr,
+            Zlecenie(
+                config=config,
+                wykonawca=WYKONAWCA,
+                op=_operacja_zapisu_poufnego(),
+                dane=FakturaPoufna(numer=1, kwota=Decimal("1.00")),
+                id_polecenia=ID,
+            ),
+        )
+    assert _liczba_wierszy(config) == 0
+
+
+def test_operacja_tylko_lokalnie_nie_idzie_do_kolejki(sr: Srodowisko, config: Path) -> None:
+    # Operacja tylko lokalnie nie wykonuje się w tle, więc kolejka ją odrzuca zanim powstanie wiersz
+    op = replace(_operacja_pojedyncza(), tylko_lokalnie=True)
+    with pytest.raises(ValueError, match="nie idzie do kolejki"):
+        zlec(
+            sr,
+            Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=Faktura(numer=1), id_polecenia=ID, skrot="a" * 16),
+        )
+    assert _liczba_wierszy(config) == 0
+
+
+def test_podglad_w_kolejce_nie_siega_sieci(sr: Srodowisko, config: Path) -> None:
+    # Podgląd zlecenia idzie z portami zabronionymi jak przy `przygotuj`, więc użycie sieci w podglądzie to błąd programu
+    with pytest.raises(ValueError):
+        zlec(
+            sr,
+            Zlecenie(
+                config=config,
+                wykonawca=WYKONAWCA,
+                op=_operacja_podglad_siec(),
+                dane=Faktura(numer=1),
+                id_polecenia=ID,
+                skrot="a" * 16,
+            ),
+        )
+    assert _liczba_wierszy(config) == 0
+
+
+_ZAPIS_ODMAWIA_RAZ = [True]
+
+
+def _zapis_odmawia_raz(k: Kontekst, dane: FakturaPoufna) -> Wynik:
+    # Pierwsze wykonanie odmawia przed skutkiem, więc wiersz zostaje w stanie odmowa bez wpisów w dzienniku
+    if _ZAPIS_ODMAWIA_RAZ[0]:
+        _ZAPIS_ODMAWIA_RAZ[0] = False
+        raise Odmowa(kod="test.odmowa_przed_skutkiem", komunikat="Nie.", co_dalej="Popraw dane.")
+    return Wynik(tekst="zapisano")
+
+
+def test_powtorka_z_polem_poufnym_przy_innych_danych_to_inne_dane(sr: Srodowisko, config: Path) -> None:
+    op = replace(_operacja_zapisu_poufnego(), wykonaj=_zapis_odmawia_raz)
+    _ZAPIS_ODMAWIA_RAZ[0] = True
+    pierwsza = wykonaj(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=FakturaPoufna(numer=1, kwota=Decimal("4321.09")), id_polecenia=ID))
+    assert pierwsza.stan is StanWykonania.ODMOWA
+    skrot_przed = _zapytaj(config, "SELECT skrot_danych FROM wykonanie_operacji")
+
+    # Inne dane jawne przy tym samym id: odmowa bez wykonania, a wiersz zostaje taki sam
+    inne = wykonaj(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=FakturaPoufna(numer=2, kwota=Decimal("4321.09")), id_polecenia=ID))
+    assert inne.stan is StanWykonania.ODMOWA
+    assert inne.odmowa is not None and inne.odmowa.kod == "operacje.inne_dane"
+    assert _zapytaj(config, "SELECT stan FROM wykonanie_operacji") == [("odmowa",)]
+    assert _zapytaj(config, "SELECT skrot_danych FROM wykonanie_operacji") == skrot_przed
+
+    # Ta sama dana jawna, inna kwota poufna: skrót jej nie zawiera, więc ponowienie wolno i wykonuje się
+    ponowienie = wykonaj(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=FakturaPoufna(numer=1, kwota=Decimal("8765.43")), id_polecenia=ID))
+    assert ponowienie.stan is StanWykonania.WYKONANE
+    assert _zapytaj(config, "SELECT skrot_danych FROM wykonanie_operacji") == skrot_przed
+
+    # Żadna z wartości poufnych nie trafiła do bajtów bazy ani do -wal
+    bajty = _bajty_bazy(config)
+    assert b"4321.09" not in bajty
+    assert b"8765.43" not in bajty
+
+
+def test_podglad_zlecenia_idzie_na_odczycie_przed_zapisem(
+    sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    op = _operacja_pojedyncza()
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+
+    tryby: list[bool] = []
+    oryginalna = wykonanie_modul.sesja
+
+    @contextmanager
+    def sesja_sledzona(
+        sr_: Srodowisko,
+        config_: Path,
+        wykonawca: object,
+        *,
+        tylko_odczyt: bool,
+        id_polecenia: str | None = None,
+        potwierdzony_podglad: str | None = None,
+    ) -> Iterator[Kontekst]:
+        tryby.append(tylko_odczyt)
+        with oryginalna(
+            sr_, config_, wykonawca, tylko_odczyt=tylko_odczyt, id_polecenia=id_polecenia, potwierdzony_podglad=potwierdzony_podglad
+        ) as k:
+            yield k
+
+    monkeypatch.setattr(wykonanie_modul, "sesja", sesja_sledzona)
+    wynik = zlec(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+
+    # Podgląd na połączeniu tylko do odczytu, dopiero potem transakcja zapisu
+    assert wynik.stan is StanWykonania.ZLECONE
+    assert tryby == [True, False]
+    assert _zapytaj(config, "SELECT skrot_podgladu, stan FROM wykonanie_operacji") == [(p.skrot, "zlecone")]
 
 
 def test_siec_z_polem_poufnym_zlec_to_blad_programu(sr: Srodowisko, config: Path) -> None:

@@ -444,6 +444,7 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
         )
         qtbot.addWidget(dialog)
 
+    _ustaw_daty_roku_serii_2026(dialog)
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Gmina Testowa")
     dialog._pole_adres_l1.setText("ul. Urzędowa 5")
@@ -545,6 +546,7 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
         )
         qtbot.addWidget(dialog)
 
+    _ustaw_daty_roku_serii_2026(dialog)
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Gmina Testowa")
     dialog._pole_adres_l1.setText("ul. Urzędowa 5")
@@ -616,6 +618,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
         )
         qtbot.addWidget(dialog)
 
+    _ustaw_daty_roku_serii_2026(dialog)
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Gmina Testowa")
     dialog._pole_adres_l1.setText("ul. Urzędowa 5")
@@ -694,6 +697,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
         )
         qtbot.addWidget(dialog)
 
+    _ustaw_daty_roku_serii_2026(dialog)
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Pracodawca Testowy")
     dialog._pole_adres_l1.setText("ul. Etatowa 1")
@@ -1037,7 +1041,15 @@ def _lacze_pada_po_zalogowaniu(monkeypatch) -> None:
     monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _zerwane)
 
 
+def _ustaw_daty_roku_serii_2026(dialog: KreatorFakturyDialog) -> None:
+    # Rok serii w tych testach to 2026, a data domyślna kreatora to dzisiejsza data zegara. Bez ustawienia daty
+    # 1 stycznia 2027 program odmawia roku serii przed KSeF, więc test czeka na sygnał, który nie przyjdzie.
+    dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._data_sprzedazy.setDate(QDate(2026, 8, 25))
+
+
 def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
+    _ustaw_daty_roku_serii_2026(dialog)
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Gmina Testowa")
     dialog._pole_adres_l1.setText("ul. Urzędowa 5")
@@ -1578,9 +1590,11 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
         ) from blad
     assert zaznaczenie_przy_exec[0] is not None
 
-    katalog = cfg.sciezka("biezace") / "2026" / "wezwania"
-    # Dokument nosi dzień wystawienia (dziś), nie dzień naliczenia odsetek.
-    pliki = list(katalog.glob(f"*wezwanie-{date.today().isoformat()}.pdf"))
+    # Dokument nosi dzień wystawienia (dziś), nie dzień naliczenia odsetek. Katalog roku też idzie z dziś,
+    # więc 1 stycznia 2027 wezwanie ląduje w katalogu 2027, a nie w roku rozliczanym.
+    dzis = date.today()
+    katalog = cfg.sciezka("biezace") / str(dzis.year) / "wezwania"
+    pliki = list(katalog.glob(f"*wezwanie-{dzis.isoformat()}.pdf"))
     assert len(pliki) == 1
     assert pliki[0].read_bytes().startswith(b"%PDF-")
     assert len(komunikaty) == 1

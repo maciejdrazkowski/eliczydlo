@@ -39,7 +39,7 @@ from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.firmy import firmy
-from eliczydlo.strona.odmowy import strona_odmowy
+from eliczydlo.strona.odmowy import status_formularza, strona_odmowy
 from eliczydlo.strona.przeklad import komunikat_z_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import csrf_tokenu, tozsamosc, zmien_firme
@@ -74,6 +74,8 @@ _WYBORY_OPODATKOWANIA: tuple[tuple[str, str], ...] = tuple(
 )
 _WYBORY_VAT: tuple[tuple[str, str], ...] = tuple((vat.name, etykieta) for vat, etykieta in NAZWY_VAT)
 _WYBORY_KSIEG: tuple[tuple[str, str], ...] = tuple((ksiega.name, etykieta) for ksiega, etykieta in NAZWY_KSIEG)
+# Adres, pod który zmiana formy albo opodatkowania odświeża pola zależne od wyboru (mechanizm odswieza + przelicz)
+PRZELICZ_NOWEJ = "/pierwsze-uruchomienie/nowa/przelicz"
 _KSIEGI: Mapping[str, Ksiega] = {ksiega.name: ksiega for ksiega in Ksiega}
 _WYBORY_STATUS_CIT: tuple[tuple[str, str], ...] = tuple((s.name, e) for s, e in NAZWY_STATUS_CIT)
 _STATUSY_CIT: Mapping[str, StatusCit] = {s.name: s for s in StatusCit}
@@ -126,7 +128,6 @@ class NowaFirma:
     opodatkowania: tuple[tuple[str, str], ...] = _WYBORY_OPODATKOWANIA
     statusy_vat: tuple[tuple[str, str], ...] = _WYBORY_VAT
     ksiega: str = ""
-    ksiegi: tuple[tuple[str, str], ...] = _WYBORY_KSIEG
     status_cit: str = ""
     statusy_cit: tuple[tuple[str, str], ...] = _WYBORY_STATUS_CIT
     zaliczki_cit: str = ""
@@ -162,8 +163,20 @@ class EkranStartu:
         return tuple(_z_bledem(pole, self.bledy) for pole in _pola_kopii(self.kopia))
 
     @property
+    def pola_nowej_przed(self) -> tuple[Pole, ...]:
+        return tuple(_z_bledem(pole, self.bledy) for pole in _pola_nowej(self.nowa)[0])
+
+    @property
+    def pola_nowej_po(self) -> tuple[Pole, ...]:
+        return tuple(_z_bledem(pole, self.bledy) for pole in _pola_nowej(self.nowa)[1])
+
+    @property
     def pola_nowej(self) -> tuple[Pole, ...]:
-        return tuple(_z_bledem(pole, self.bledy) for pole in _pola_nowej(self.nowa))
+        return self.pola_nowej_przed + self.pola_nowej_po
+
+    @property
+    def przelicz_nowej(self) -> str:
+        return PRZELICZ_NOWEJ
 
     def wszystkie_pola(self) -> tuple[Pole, ...]:
         return (self.pole_config, self.pole_adres, *self.pola_kopii, *self.pola_nowej)
@@ -254,11 +267,37 @@ def _pola_kopii(kopia: KopiaPliku) -> tuple[Pole, ...]:
     )
 
 
-def _pola_nowej(nowa: NowaFirma) -> tuple[Pole, ...]:
-    return (
+def _ksiegi_do_wyboru(forma: str, opodatkowanie: str) -> tuple[tuple[str, str], ...]:
+    """Księgi, które formularz pokazuje dla tej formy. Pusty wynik znaczy, że pole Księga się nie pokazuje.
+
+    Zgodne z DOPUSZCZALNE: spółka cywilna ma każdą księgę, JDG na skali i liniowym KPiR albo księgi rachunkowe,
+    a JDG ryczałt i spółka z o.o. mają jedną księgę, którą program ustala sam.
+    """
+    if forma == Forma.SPOLKA_CYWILNA.name:
+        return _WYBORY_KSIEG
+    if forma == Forma.JDG.name and opodatkowanie in (
+        OpodatkowanieNowejFirmy.SKALA.name,
+        OpodatkowanieNowejFirmy.LINIOWY.name,
+    ):
+        return tuple(wybor for wybor in _WYBORY_KSIEG if wybor[0] != Ksiega.EWIDENCJA_RYCZALTU.name)
+    return ()
+
+
+def _pola_nowej(nowa: NowaFirma) -> tuple[tuple[Pole, ...], tuple[Pole, ...]]:
+    """Pola nowej firmy w dwóch częściach. Forma i opodatkowanie odświeżają część po nich, więc pola zależne
+    od wyboru pojawiają się i znikają przy zmianie, bez odmowy po wysłaniu formularza."""
+    przed = (
         Pole("nip", "NIP firmy", RodzajPola.TEKST, nowa.nip, autouzupelnianie="off", tryb_wpisu="numeric"),
         Pole("nazwa", "Nazwa firmy", RodzajPola.TEKST, nowa.nazwa, autouzupelnianie="off"),
-        Pole("forma", "Forma", RodzajPola.LISTA, wybory=nowa.formy, wybrane=nowa.forma, pusty="Wybierz formę"),
+        Pole(
+            "forma",
+            "Forma",
+            RodzajPola.LISTA,
+            wybory=nowa.formy,
+            wybrane=nowa.forma,
+            pusty="Wybierz formę",
+            odswieza=True,
+        ),
         Pole(
             "opodatkowanie",
             "Opodatkowanie",
@@ -266,39 +305,57 @@ def _pola_nowej(nowa: NowaFirma) -> tuple[Pole, ...]:
             wybory=nowa.opodatkowania,
             wybrane=nowa.opodatkowanie,
             pusty="Wybierz opodatkowanie",
-        ),
-        Pole(
-            "ksiega",
-            "Księga",
-            RodzajPola.LISTA,
-            wybory=nowa.ksiegi,
-            wybrane=nowa.ksiega,
-            pusty="Wybierz księgę, gdy wymaga jej forma",
-        ),
-        Pole(
-            "status_cit",
-            "Status CIT",
-            RodzajPola.LISTA,
-            wybory=nowa.statusy_cit,
-            wybrane=nowa.status_cit,
-            pusty="Tylko przy zwykłym CIT: wybierz status",
-        ),
-        Pole(
-            "zaliczki_cit",
-            "Zaliczki CIT",
-            RodzajPola.LISTA,
-            wybory=nowa.zaliczki_wybory_cit,
-            wybrane=nowa.zaliczki_cit,
-            pusty="Tylko przy zwykłym CIT: wybierz sposób zaliczek",
-        ),
-        Pole(
-            "vat", "Status VAT", RodzajPola.LISTA, wybory=nowa.statusy_vat, wybrane=nowa.vat, pusty="Wybierz status VAT"
-        ),
-        Pole("data_rozpoczecia", "Dzień rozpoczęcia", RodzajPola.DATA, nowa.data_rozpoczecia),
-        Pole(
-            "katalog", "Katalog firmy, ścieżka bezwzględna", RodzajPola.TEKST, nowa.katalog, autouzupelnianie="off"
+            odswieza=True,
         ),
     )
+    po: list[Pole] = []
+    ksiegi = _ksiegi_do_wyboru(nowa.forma, nowa.opodatkowanie)
+    if ksiegi:
+        po.append(
+            Pole("ksiega", "Księga", RodzajPola.LISTA, wybory=ksiegi, wybrane=nowa.ksiega, pusty="Wybierz księgę")
+        )
+    if nowa.opodatkowanie == OpodatkowanieNowejFirmy.CIT.name:
+        po.append(
+            Pole(
+                "status_cit",
+                "Status CIT",
+                RodzajPola.LISTA,
+                wybory=nowa.statusy_cit,
+                wybrane=nowa.status_cit,
+                pusty="Wybierz status podatnika CIT",
+            )
+        )
+        po.append(
+            Pole(
+                "zaliczki_cit",
+                "Zaliczki CIT",
+                RodzajPola.LISTA,
+                wybory=nowa.zaliczki_wybory_cit,
+                wybrane=nowa.zaliczki_cit,
+                pusty="Wybierz sposób wpłacania zaliczek",
+            )
+        )
+    po.extend(
+        (
+            Pole(
+                "vat",
+                "Status VAT",
+                RodzajPola.LISTA,
+                wybory=nowa.statusy_vat,
+                wybrane=nowa.vat,
+                pusty="Wybierz status VAT",
+            ),
+            Pole("data_rozpoczecia", "Dzień rozpoczęcia", RodzajPola.DATA, nowa.data_rozpoczecia),
+            Pole(
+                "katalog",
+                "Katalog firmy, ścieżka bezwzględna",
+                RodzajPola.TEKST,
+                nowa.katalog,
+                autouzupelnianie="off",
+            ),
+        )
+    )
+    return przed, tuple(po)
 
 
 def plik_okna(ust: UstawieniaStrony) -> Path:
@@ -383,7 +440,7 @@ def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
         ]
     plik.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = plik.with_name(plik.name + ".tmp")
-    tymczasowy.write_text("\n".join(linie) + "\n", encoding="utf-8")
+    tymczasowy.write_text("\n".join(linie) + "\n", encoding="utf-8", newline="\n")
     os.replace(tymczasowy, plik)
 
 
@@ -420,7 +477,7 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
             blad = EkranStartu(
                 komunikat=komunikat_z_odmowy(o.opis()), droga=droga, config=config, adres="", kopia=PUSTA_KOPIA
             )
-            return _odpowiedz(request, ust, SZABLON_START, blad, status=422)
+            return _odpowiedz(request, ust, SZABLON_START, blad, status=status_formularza((o.opis(),)))
         return _odpowiedz(request, ust, SZABLON_START, ekran)
 
     @app.post("/pierwsze-uruchomienie")
@@ -431,7 +488,7 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
             if droga == "istniejacy":
                 wpis = _wpis_z_configu(Path(_pole(formularz, "config")))
                 dopisz_firme(ust.rejestr, wpis)
-                return RedirectResponse("/firmy", status_code=303)
+                return _przekierowanie(request, "/firmy")
             if droga == "serwer":
                 teraz = wczytaj_okno(plik)
                 okno = OknoPliku(
@@ -473,7 +530,13 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
         except Odmowa as o:
             ekran = _ekran_startu_z_formularza(formularz, komunikat_z_odmowy(o.opis()))
             ekran = _z_odmowy(ekran, ekran.wszystkie_pola(), o)
-            return _odpowiedz(request, ust, SZABLON_START, ekran, status=422, post=True)
+            return _odpowiedz(request, ust, SZABLON_START, ekran, status=status_formularza((o.opis(),)), post=True)
+
+    @app.post(PRZELICZ_NOWEJ)
+    async def pierwsze_nowa_przelicz(request: Request) -> Response:
+        # Zmiana formy albo opodatkowania tylko pokazuje pola zależne od wyboru. Nic nie zakłada ani nie sprawdza.
+        formularz = await request.form()
+        return _odpowiedz(request, ust, SZABLON_START, _ekran_startu_z_formularza(formularz, None), post=True)
 
     @app.get("/ustawienia-okna")
     def ustawienia_get(request: Request) -> Response:
@@ -491,7 +554,7 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
         except Odmowa as o:
             ekran = _ekran_ustawien_z_formularza(formularz, komunikat_z_odmowy(o.opis()))
             ekran = _z_odmowy(ekran, ekran.wszystkie_pola(), o)
-            return _odpowiedz(request, ust, SZABLON_USTAWIEN, ekran, status=422, post=True)
+            return _odpowiedz(request, ust, SZABLON_USTAWIEN, ekran, status=status_formularza((o.opis(),)), post=True)
         zapisz_okno(plik, okno)
         return _odpowiedz(
             request,
@@ -745,7 +808,16 @@ def _zaloz_nowa(request: Request, ust: UstawieniaStrony, formularz: FormData) ->
     zalozona = usluga.zaloz_w_rejestrze(kontekst, polecenie)
     # Sesja wiąże się z nową firmą od razu, więc pulpit otwiera się bez ponownego startu
     zmien_firme(request, zalozona.nip)
-    return RedirectResponse("/", status_code=303)
+    return _przekierowanie(request, "/")
+
+
+def _przekierowanie(request: Request, adres: str) -> Response:
+    # htmx zostawia w adresie nagłówek HX-Push-Url z ekranu, więc po zmianie firmy przechodzi na adres pełnym przekierowaniem
+    if request.headers.get("HX-Request") == "true":
+        odpowiedz = Response(status_code=204)
+        odpowiedz.headers["HX-Redirect"] = adres
+        return odpowiedz
+    return RedirectResponse(adres, status_code=303)
 
 
 def _polecenie_nowej(formularz: FormData) -> ZalozFirme:
@@ -764,9 +836,11 @@ def _polecenie_nowej(formularz: FormData) -> ZalozFirme:
             pole="katalog",
         )
     # Księgi nie ma w formularzu zwykłej firmy, więc brak pola albo pusty wybór to brak wyboru, a resztę ocenia usluga
-    ksiega = _KSIEGI.get(_pole(formularz, "ksiega"))
-    status_cit = _STATUSY_CIT.get(_pole(formularz, "status_cit"))
-    zaliczki_cit = _ZALICZKI_CIT.get(_pole(formularz, "zaliczki_cit"))
+    # Pola, których formularz nie pokazuje przy tym wyborze, nie trafiają do usługi: zostałyby po zmianie formy
+    ksiega = _KSIEGI.get(_pole(formularz, "ksiega")) if _ksiegi_do_wyboru(forma.name, opodatkowanie.name) else None
+    cit = opodatkowanie is OpodatkowanieNowejFirmy.CIT
+    status_cit = _STATUSY_CIT.get(_pole(formularz, "status_cit")) if cit else None
+    zaliczki_cit = _ZALICZKI_CIT.get(_pole(formularz, "zaliczki_cit")) if cit else None
     return ZalozFirme(
         nip=_pole(formularz, "nip"),
         nazwa=_pole(formularz, "nazwa"),

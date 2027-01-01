@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import io
+import sqlite3
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -300,15 +301,30 @@ def _kontekst_firmy(tmp_path: Path, nip: str) -> Kontekst:
     return dataclasses.replace(kontekst_testowy(conn), katalog_plikow=katalog)
 
 
+def _plik_bazy(conn: sqlite3.Connection) -> str:
+    # Główna baza połączenia, żeby atrapa otworzyła tę samą bazę w innym wątku
+    return str(conn.execute("PRAGMA database_list").fetchone()[2])
+
+
 def _klient(
     ust: UstawieniaStrony,
     firma_id: str,
     konteksty: dict[str, Kontekst],
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestClient:
+    # Ścieżki baz bierze się w wątku testu, bo połączenia tam stoją
+    sciezki = {nip: _plik_bazy(k.conn) for nip, k in konteksty.items()}
+
     @contextmanager
     def sesja_testowa(_sr: object, config: Path, _wykonawca: object, *, tylko_odczyt: bool) -> Iterator[Kontekst]:
-        yield konteksty[config.parent.name]
+        # Prawdziwe `sesja` otwiera bazę w wątku, który obsługuje żądanie. Trasy sync idą do puli wątków,
+        # więc połączenie z wątku testu tam nie działa i atrapa otwiera własne połączenie do tej samej bazy.
+        k = konteksty[config.parent.name]
+        conn = sqlite3.connect(sciezki[config.parent.name])
+        try:
+            yield dataclasses.replace(k, conn=conn)
+        finally:
+            conn.close()
 
     monkeypatch.setattr(pliki, "sesja", sesja_testowa)
     app = utworz(ust, srodowisko_programu())

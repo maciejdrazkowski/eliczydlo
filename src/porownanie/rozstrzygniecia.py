@@ -67,10 +67,20 @@ def zastosuj(
     po_id = {p.id: p for p in przyklady}
     braki: list[str] = []
     for wpis in rozstrzygniecia:
-        if any(m.przypadek in przypadki for m in wpis.miejsca):
+        if _sprawdzany(wpis, przypadki, po_id):
             braki.extend(_braki_wpisu(wpis, roznice, po_id))
     return tuple(braki)
 
+
+def _sprawdzany(wpis: Rozstrzygniecie, przypadki: frozenset[str], przyklady: Mapping[str, Przyklad]) -> bool:
+    if any(m.przypadek in przypadki for m in wpis.miejsca):
+        return True
+    # Przykład bez [sprawdzenie] albo bez istnienia nie trafia do przebiegu, więc jego wpis sprawdza się tu,
+    # a błąd nazywa przykład. Bez tego wpis znikałby po cichu. Wpis firmowy (bez przykładu) sprawdza bieg firmy.
+    if not wpis.przyklad:
+        return False
+    przyklad = przyklady.get(wpis.przyklad)
+    return przyklad is None or przyklad.sprawdzenie is None
 
 def _braki_wpisu(
     wpis: Rozstrzygniecie,
