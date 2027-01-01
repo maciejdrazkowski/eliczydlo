@@ -6,16 +6,18 @@ Odtworzenie nie czyta starego pliku. Pracuje tylko na kopii i na nowej bazie.
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import tomllib
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from eliczydlo.silnik.baza import czy_uszkodzenie, otworz, otworz_wylacznie, utworz_plik_wedlug_umaski
@@ -47,22 +49,22 @@ ROBOCZA_KOPII = ".robocza-a"
 ROBOCZA_NOWEJ = ".robocza"
 # Drugi rodzaj pliku roboczego, sprzątany tak samo jak pierwszy.
 ROBOCZA_B = ".robocza-b"
-# Pliki kopiowane do sprawdzenia. Plik -shm nie idzie do kopii, bo SQLite odtwarza go sam.
-KONCOWKI_KOPIOWANE = ("", "-journal", "-wal")
-# Katalog tymczasowy z kopiami grupy bazy. Leży poza katalogiem firmy, więc nic z niego nie zostaje przy firmie.
-PREFIKS_ZAPASU = "eliczydlo-zapas-"
-_ZACHOWANA = "zachowana"
-_SPRAWDZANA = "sprawdzana"
-# Wyniki sprawdzenia bazy tylko do odczytu.
-_SPRAWNA = "sprawna"
-_NIE_ODCZYTANO = "nie_odczytano"
 KONCOWKI_ROBOCZYCH = (ROBOCZA_KOPII, ROBOCZA_B)
 # Pliki, które SQLite trzyma obok bazy. Gorący dziennik cofa się przy każdym otwarciu, więc dziennik
 # zostawiony przy odtworzonej bazie zmieniłby ją po cichu. Dlatego idzie razem z bazą albo wcale.
 KONCOWKI_DZIENNIKA = ("-journal", "-wal", "-shm")
+# Pliki, które sprawdzenie kopiuje i porównuje przed odsunięciem. Plik -shm nie jest porównywany, bo to indeks
+# WAL bez własnych danych. Przy odsuwaniu idzie jednak razem z resztą grupy.
+KONCOWKI_ZACHOWYWANE = ("", "-journal", "-wal")
 # Plik roboczy młodszy niż doba może być jeszcze zapisywany, więc zostaje.
 WIEK_ROBOCZEGO = timedelta(hours=24)
 KLUCZ_NUMERACJI = "faktury.numeracja_do_potwierdzenia"
+# Katalog tymczasowy z kopiami do sprawdzenia. Leży poza katalogiem firmy, więc przy firmie nic nie zostaje.
+PREFIKS_ZAPASU = "eliczydlo-zapas-"
+_PIERWOTNA = "pierwotna"
+_SPRAWDZANA = "sprawdzana"
+# `EDQUOT` nie istnieje na każdej platformie, więc bierze się go tylko tam, gdzie jest.
+_BRAK_MIEJSCA = frozenset({errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)})
 # Dwukropek zabroniony w nazwach plików na Windows, więc czas zapisuje się z myślnikami.
 _FORMAT_ZNACZNIKA = "%Y-%m-%dT%H-%M-%S-%fZ"
 _NAZWA_KOPII = re.compile(
@@ -144,14 +146,14 @@ def sprawdz_odtworzenie(stara: Path, kopia: Path) -> None:
     stałaby się nowymi księgami, a wpisy zrobione w starym programie zniknęłyby z widoku. Stan BRAK,
     czyli firma założona w nowym programie, odtwarza się normalnie.
 
-    Sprawdzenie nic nie zmienia na dysku. Bieżącej bazy nie otwiera się do zapisu, bo zapis cofa gorący
-    dziennik, a dziennik uszkodzonej bazy może mieć dane, których kopia nie ma.
+    Podgląd niczego nie zapisuje na dysku. Bieżąca baza jest czytana tylko do odczytu, a gdy to nie wystarcza,
+    sprawdza się kopię w katalogu tymczasowym poza katalogiem firmy.
     """
     _sprawdz_firme_i_kopie(stara, kopia)
     nowa = sciezka_nowej(stara)
     if nowa.exists():
-        with TemporaryDirectory(prefix=PREFIKS_ZAPASU) as zapas:
-            _odmow_gdy_sprawna(nowa, Path(zapas))
+        with _zapas() as zapas:
+            _migawka_uszkodzonej(nowa, zapas)
 
 
 def _sprawdz_firme_i_kopie(stara: Path, kopia: Path) -> None:
@@ -164,42 +166,26 @@ def _sprawdz_firme_i_kopie(stara: Path, kopia: Path) -> None:
     sprawdz_kopie(kopia)
 
 
-def _odmow_gdy_sprawna(nowa: Path, zapas: Path) -> None:
-    if _nowa_sprawna(nowa, zapas):
-        raise _nowa_sprawna_odmowa(nowa)
+def _migawka_uszkodzonej(nowa: Path, zapas: Path) -> Path:
+    """Sprawdza nową bazę i zwraca ścieżkę jej migawki w zapasie. Sprawna baza to odmowa.
 
-
-def _nowa_sprawna_odmowa(nowa: Path) -> Odmowa:
-    return Odmowa(
-        kod="baza.nowa_baza_sprawna",
-        komunikat=f"Nowa baza {nowa.name} jest sprawna, więc kopia jej nie zastąpi.",
-        co_dalej="Odtworzenie działa tylko przy braku albo uszkodzeniu nowej bazy.",
-    )
-
-
-def _nowa_sprawna(nowa: Path, zapas: Path) -> bool:
-    """Czy nowa baza jest sprawna. Bazy nie zapisuje, więc jej pliki zostają bajt w bajt.
-
-    Gdy odczyt bez zapisu się udaje, wystarcza. Inaczej sprawdza się kopię grupy z `zapas`. Kopia cofa
-    gorący dziennik tylko u siebie, więc oryginał z dziennikiem zostaje nietknięty.
+    Odczyt bez zapisu nic nie zmienia, więc gdy się udaje, sprawdzenie się kończy. Gdy nie, kopiuje się grupę
+    do zapasu, a sprawdza się drugą kopię. Zapis cofa gorący dziennik tylko w tej kopii, nie w oryginale.
+    Migawka zostaje nietknięta i służy do porównania tuż przed odsunięciem.
     """
-    if _przeglad_do_odczytu(nowa) == _SPRAWNA:
-        return True
-    zachowana = zapas / _ZACHOWANA
-    sprawdzana = zapas / _SPRAWDZANA
-    zachowana.mkdir()
-    sprawdzana.mkdir()
-    _kopiuj_grupe(nowa, zachowana)
-    _kopiuj_grupe(zachowana / nowa.name, sprawdzana)
-    return _przeglad_kopii(sprawdzana / nowa.name)
+    if _sprawna_bez_zapisu(nowa):
+        raise _nowa_sprawna_odmowa(nowa)
+    migawka = _kopiuj_grupe(nowa, zapas / _PIERWOTNA)
+    if _sprawna_kopia(migawka, zapas):
+        raise _nowa_sprawna_odmowa(nowa)
+    return migawka
 
 
-def _przeglad_do_odczytu(plik: Path) -> str:
-    """Sprawdza bazę tylko do odczytu, więc na dysku nic się nie zmienia. Zwraca `_SPRAWNA` albo `_NIE_ODCZYTANO`.
+def _sprawna_bez_zapisu(plik: Path) -> bool:
+    """Czy baza przechodzi `PRAGMA integrity_check`, czytana tylko do odczytu. Zajęta baza to odmowa.
 
-    Odczyt nie cofa gorącego dziennika, więc zgłasza `SQLITE_READONLY_ROLLBACK`. Uszkodzenie też nie daje
-    wyniku. Każdy inny błąd otwarcia idzie kopią, a jeśli i ona się nie czyta, wychodzi odmowa nieczytelności.
-    Zajęta baza to odmowa, bo o jej stanie nic nie wiadomo.
+    Odczyt nie cofa gorącego dziennika, więc przy nim błąd to `SQLITE_READONLY_ROLLBACK` i wynik to `False`.
+    Uszkodzenie też daje `False`. Zajęta baza to odmowa, bo o jej stanie nic nie wiadomo.
     """
     try:
         with closing(
@@ -209,12 +195,17 @@ def _przeglad_do_odczytu(plik: Path) -> str:
     except sqlite3.DatabaseError as blad:
         if blad.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY:
             raise _zajeta(plik) from blad
-        return _NIE_ODCZYTANO
-    return _SPRAWNA if wynik == [("ok",)] else _NIE_ODCZYTANO
+        return False
+    return wynik == [("ok",)]
+
+
+def _sprawna_kopia(migawka: Path, zapas: Path) -> bool:
+    """Sprawdza kopię migawki w trybie zapisu, w osobnym katalogu. Migawka zostaje bez zmian."""
+    return _przeglad_kopii(_kopiuj_grupe(migawka, zapas / _SPRAWDZANA))
 
 
 def _przeglad_kopii(plik: Path) -> bool:
-    """Sprawdza kopię w zapasie w trybie zapisu, bo dopiero zapis cofa gorący dziennik kopii. Zwraca, czy sprawna.
+    """Sprawdza kopię w trybie zapisu, bo dopiero zapis cofa gorący dziennik kopii. Zwraca, czy baza jest sprawna.
 
     Kopia jest prywatna, więc jej zajęcie nie wchodzi w grę. Błąd, który nie jest uszkodzeniem, to nieczytelność.
     """
@@ -228,43 +219,107 @@ def _przeglad_kopii(plik: Path) -> bool:
     return wynik == [("ok",)]
 
 
-def _kopiuj_grupe(baza: Path, katalog: Path) -> None:
-    """Kopiuje bazę i jej dziennik do `katalog` pod tymi samymi nazwami."""
+def _kopiuj_grupe(baza: Path, katalog: Path) -> Path:
+    """Kopiuje bazę z dziennikami do `katalog` pod tymi samymi nazwami. Zwraca ścieżkę kopii bazy."""
     try:
-        for koncowka in KONCOWKI_KOPIOWANE:
-            zrodlo = baza.with_name(baza.name + koncowka)
-            if zrodlo.exists():
-                shutil.copyfile(zrodlo, katalog / zrodlo.name)
+        katalog.mkdir(parents=True, exist_ok=True)
     except OSError as blad:
-        raise _nieczytelna(baza) from blad
+        raise _blad_pliku(blad, baza) from blad
+    cel = katalog / baza.name
+    _kopiuj_pliki(baza, cel)
+    return cel
 
 
-def _potwierdz_uszkodzona(nowa: Path) -> None:
-    """Sprawdza oryginał tuż przed odsunięciem. Kopia mogła powstać w trakcie cudzego zapisu, więc sama nie wystarcza.
-
-    Najpierw odczyt bez zapisu, więc sprawna baza bez gorącego dziennika się nie zmienia. Zapis idzie dopiero,
-    gdy odczyt się nie udaje. SQLite może wtedy cofnąć gorący dziennik albo skasować uszkodzony, więc
-    odsunięcie przywraca dziennik z zachowanej kopii.
-    """
-    if _przeglad_do_odczytu(nowa) == _SPRAWNA:
-        raise _nowa_sprawna_odmowa(nowa)
+def _kopiuj_pliki(zrodlo: Path, cel: Path) -> None:
+    """Kopiuje bazę i jej dzienniki z `zrodlo` pod nazwy zaczynające się od `cel`. Brakujących plików nie tworzy."""
     try:
-        with closing(otworz_wylacznie(nowa)) as conn:
-            wynik = conn.execute("PRAGMA integrity_check").fetchall()
-    except sqlite3.DatabaseError as blad:
-        if blad.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY:
-            raise _zajeta(nowa) from blad
-        if czy_uszkodzenie(blad):
-            return
-        raise _nieczytelna(nowa) from blad
-    if wynik == [("ok",)]:
-        raise _nowa_sprawna_odmowa(nowa)
+        for koncowka in KONCOWKI_ZACHOWYWANE:
+            plik = zrodlo.with_name(zrodlo.name + koncowka)
+            if plik.exists():
+                shutil.copyfile(plik, cel.with_name(cel.name + koncowka))
+    except OSError as blad:
+        raise _blad_pliku(blad, zrodlo) from blad
+
+
+def _bez_zmian(nowa: Path, migawka: Path) -> bool:
+    """Czy baza i jej dzienniki są nadal bajt w bajt takie jak w migawce.
+
+    Plik, który pojawił się albo zniknął po sprawdzeniu, też jest zmianą. Porównanie idzie blokami, bo baza
+    firmy może być duża.
+    """
+    try:
+        for koncowka in KONCOWKI_ZACHOWYWANE:
+            plik = nowa.with_name(nowa.name + koncowka)
+            kopia = migawka.with_name(migawka.name + koncowka)
+            if plik.exists() != kopia.exists():
+                return False
+            if plik.exists() and not _taki_sam(plik, kopia):
+                return False
+    except OSError as blad:
+        raise _blad_pliku(blad, nowa) from blad
+    return True
+
+
+def _taki_sam(a: Path, b: Path) -> bool:
+    with a.open("rb") as strumien_a, b.open("rb") as strumien_b:
+        while True:
+            blok_a = strumien_a.read(1 << 20)
+            if blok_a != strumien_b.read(1 << 20):
+                return False
+            if not blok_a:
+                return True
+
+
+def _blad_pliku(blad: OSError, plik: Path) -> Odmowa:
+    """Zamienia błąd systemu na odmowę z prawdziwą przyczyną. Brak miejsca, nośnik i prawa to inne komunikaty."""
+    if blad.errno in _BRAK_MIEJSCA:
+        return Odmowa(
+            kod="baza.brak_miejsca",
+            komunikat=f"Na dysku brakuje miejsca, żeby sprawdzić bazę {plik.name}. Nic nie zmieniono.",
+            co_dalej="Zwolnij miejsce na dysku, na którym leży firma, i ponów odtworzenie.",
+        )
+    if blad.errno == errno.EIO:
+        return Odmowa(
+            kod="baza.blad_nosnika",
+            komunikat=f"Nośnik nie daje się odczytać przy bazie {plik.name}. Nic nie zmieniono.",
+            co_dalej="Sprawdź nośnik narzędziem systemu do kontroli dysku, a potem ponów odtworzenie.",
+        )
+    if blad.errno in (errno.EACCES, errno.EPERM):
+        return _nieczytelna(plik)
+    return Odmowa(
+        kod="baza.nieczytelna",
+        komunikat=f"Operacja na bazie {plik.name} przerwał błąd systemu: {blad.strerror or blad}. Nic nie zmieniono.",
+        co_dalej="Sprawdź plik i nośnik, a potem ponów odtworzenie.",
+    )
+
+
+@contextmanager
+def _zapas() -> Iterator[Path]:
+    """Katalog tymczasowy na kopie do sprawdzenia, poza katalogiem firmy. Znika przy wyjściu, także przy wyjątku."""
+    try:
+        katalog = tempfile.mkdtemp(prefix=PREFIKS_ZAPASU)
+    except OSError as blad:
+        if blad.errno in _BRAK_MIEJSCA:
+            raise Odmowa(
+                kod="baza.brak_miejsca",
+                komunikat="Na dysku brakuje miejsca na katalog roboczy do sprawdzenia bazy. Nic nie zmieniono.",
+                co_dalej="Zwolnij miejsce na dysku systemowym i ponów odtworzenie.",
+            ) from blad
+        raise Odmowa(
+            kod="baza.zapas_nieutworzony",
+            komunikat=f"Nie da się utworzyć katalogu roboczego do sprawdzenia bazy: {blad.strerror or blad}. Nic nie zmieniono.",
+            co_dalej="Sprawdź prawa do katalogu tymczasowego systemu, a potem ponów odtworzenie.",
+        ) from blad
+    try:
+        yield Path(katalog)
+    finally:
+        shutil.rmtree(katalog, ignore_errors=True)
 
 
 def _zajeta(plik: Path) -> Odmowa:
     return Odmowa(
         kod="baza.zajeta",
-        komunikat=f"Baza {plik.name} jest w użyciu, więc nie da się sprawdzić, czy jest sprawna. Nic nie zmieniono.",
+        komunikat=f"Baza {plik.name} jest w użyciu albo zmieniła się w trakcie sprawdzania. Nic nie zmieniono.",
         co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem ponów odtworzenie.",
     )
 
@@ -277,27 +332,53 @@ def _nieczytelna(plik: Path) -> Odmowa:
     )
 
 
+def _nowa_sprawna_odmowa(nowa: Path) -> Odmowa:
+    return Odmowa(
+        kod="baza.nowa_baza_sprawna",
+        komunikat=f"Nowa baza {nowa.name} jest sprawna, więc kopia jej nie zastąpi.",
+        co_dalej="Odtworzenie działa tylko przy braku albo uszkodzeniu nowej bazy.",
+    )
+
+
 def _odsun_uszkodzona(nowa: Path, teraz: datetime) -> None:
-    """Odsuwa nową bazę razem z dziennikiem. Sprawna albo zajęta baza kończy się odmową, zanim cokolwiek ruszy."""
-    with TemporaryDirectory(prefix=PREFIKS_ZAPASU) as tekst:
-        zapas = Path(tekst)
-        if nowa.exists():
-            _odmow_gdy_sprawna(nowa, zapas)
-            _potwierdz_uszkodzona(nowa)
-        cel = _odsun_grupe(nowa, teraz)
-        _przywroc_dziennik(nowa, zapas, cel)
+    """Odsuwa uszkodzoną nową bazę razem z dziennikiem. Oryginał tylko przenosi się przez zmianę nazwy.
 
-
-def _przywroc_dziennik(nowa: Path, zapas: Path, cel: Path) -> None:
-    """Dokłada do odsuniętej grupy dziennik z zachowanej kopii, gdy SQLite go przy sprawdzaniu skasował.
-
-    Dziennik odsuniętej bazy ma być taki, jaki był przed sprawdzeniem, więc bierze się go z kopii, a nie z oryginału.
+    Tuż przed zmianą nazwy baza i dzienniki muszą być bajt w bajt takie jak w migawce. Inaczej ktoś nadal pisze
+    i nic się nie rusza.
     """
-    for koncowka in KONCOWKI_KOPIOWANE[1:]:
-        zachowany = zapas / _ZACHOWANA / (nowa.name + koncowka)
-        odsuniety = cel.with_name(cel.name + koncowka)
-        if zachowany.exists() and not odsuniety.exists():
-            shutil.copyfile(zachowany, odsuniety)
+    with _zapas() as zapas:
+        migawka = _migawka_uszkodzonej(nowa, zapas)
+        if not _bez_zmian(nowa, migawka):
+            raise _zajeta(nowa)
+        _przenies_grupe(nowa, teraz)
+
+
+def _przenies_grupe(plik: Path, teraz: datetime) -> None:
+    """Przenosi bazę z dziennikami pod wspólną, wolną nazwę zmianą nazwy. Nic nie kasuje i nie otwiera plików.
+
+    Kolejność to baza, potem dzienniki. Gdy któraś zmiana nazwy się nie uda, te, które już przeszły, wracają
+    na miejsce, więc grupa zostaje w całości tam, gdzie była. Wyjątek i tak idzie dalej.
+    """
+    cel = _wolna_sciezka(plik.parent, PREFIKS_USZKODZONEJ, teraz)
+    przeniesione: list[tuple[Path, Path]] = []
+    try:
+        for zrodlo, odsuniety in zip(_grupa(plik), _grupa(cel), strict=True):
+            if zrodlo.exists():
+                os.replace(zrodlo, odsuniety)
+                przeniesione.append((zrodlo, odsuniety))
+    except BaseException as blad:
+        for zrodlo, odsuniety in reversed(przeniesione):
+            os.replace(odsuniety, zrodlo)
+        if isinstance(blad, OSError):
+            raise _blad_zmiany_nazwy(blad, plik) from blad
+        raise
+
+
+def _blad_zmiany_nazwy(blad: OSError, plik: Path) -> Odmowa:
+    # Na Windows otwartego pliku nie przenosi się, więc odmowa zmiany nazwy to zajęta baza.
+    if isinstance(blad, PermissionError):
+        return _zajeta(plik)
+    return _blad_pliku(blad, plik)
 
 
 def katalog_kopii_firmy(config: Path) -> Path:
@@ -389,8 +470,10 @@ def odtworz_kopie(
     nowa = sciezka_nowej(stara)
     # Prawa odtworzonej bazy idą ze starej bazy, a gdy jej nie ma, z odsuwanej nowej. Trzeba je odczytać przed odsunięciem.
     tryb = _tryb_bazy(stara, nowa)
-    if any(czesc.exists() for czesc in _grupa(nowa)):
+    if nowa.exists():
         _odsun_uszkodzona(nowa, zegar.teraz())
+    elif any(czesc.exists() for czesc in _grupa(nowa)):
+        _przenies_grupe(nowa, zegar.teraz())
     robocza = nowa.with_suffix(ROBOCZA_NOWEJ)
     try:
         # Dziennik po przerwanym odtworzeniu siedzi przy pliku roboczym. Zostawiony, zastosowałby się
@@ -487,21 +570,6 @@ def _usun_dziennik(plik: Path) -> None:
 def _usun_grupe(plik: Path) -> None:
     for czesc in _grupa(plik):
         czesc.unlink(missing_ok=True)
-
-
-def _odsun_grupe(plik: Path, teraz: datetime) -> Path:
-    """Przenosi bazę razem z dziennikiem pod wspólną, wolną nazwę. Bez bazy idzie sam dziennik.
-
-    Uszkodzony plik nie jest kasowany, bo może mieć dane, których kopia nie ma. Dziennik bez bazy
-    też jest odsuwany, bo przy odtworzonej bazie SQLite zastosowałby go do kopii.
-    """
-    cel = _wolna_sciezka(plik.parent, PREFIKS_USZKODZONEJ, teraz)
-    # Najpierw baza, potem dziennik. Przerwanie między krokami zostawia dziennik bez bazy, a ten przypadek
-    # obsługuje to samo odsunięcie przy następnym odtworzeniu.
-    for zrodlo, odsuniety in zip(_grupa(plik), _grupa(cel), strict=True):
-        if zrodlo.exists():
-            os.replace(zrodlo, odsuniety)
-    return cel
 
 
 def _tryb_bazy(stara: Path, nowa: Path) -> int | None:

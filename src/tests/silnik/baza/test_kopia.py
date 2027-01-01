@@ -1,11 +1,13 @@
 """Kopia ksiąg i odtworzenie nowej bazy na bazach tymczasowych, także z uszkodzoną kopią."""
 
+import errno
 import hashlib
 import json
 import os
 import shutil
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
@@ -541,8 +543,8 @@ def test_odtworzenie_uszkodzonej_nie_zostawia_zapasow_w_katalogu_firmy(
     # Jedyne nowe pliki to odsunięta grupa. Zapasy sprawdzania leżą poza katalogiem firmy.
     nowe = _nazwy(nowa.parent) - przed
     assert nowe == {n for n in _nazwy(nowa.parent) if n.startswith("eliczydlo.ksiegi-uszkodzona-")}
-    # Baza, -journal i -wal. Plik -shm nie ma własnych danych i SQLite kasuje go przy sprawdzaniu.
-    assert len(nowe) == 3
+    # Baza, -journal, -wal i -shm przechodzą zmianą nazwy razem, więc żaden z nich nie zostaje przy nowej bazie.
+    assert len(nowe) == 4
 
 
 def test_goracy_dziennik_przy_otwarciu_tylko_do_odczytu_to_zrozumiala_odmowa(tmp_path: Path) -> None:
@@ -569,26 +571,188 @@ def test_goracy_dziennik_przy_otwarciu_tylko_do_odczytu_to_zrozumiala_odmowa(tmp
     assert dziennik.read_bytes() == przed
 
 
-def test_uszkodzona_nowa_baza_odsuwa_sie_razem_z_dziennikiem(
+def _uszkodz_strone(plik: Path, tabela: str) -> None:
+    """Psuje stronę tabeli, której zapis w teście nie dotyka. Nagłówek zostaje, więc plik dalej jest bazą."""
+    with closing(sqlite3.connect(plik)) as conn:
+        (korzen,) = conn.execute(
+            "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = ?", (tabela,)
+        ).fetchone()
+        (rozmiar,) = conn.execute("PRAGMA page_size").fetchone()
+    with plik.open("r+b") as strumien:
+        strumien.seek((korzen - 1) * rozmiar)
+        strumien.write(b"\xff" * rozmiar)
+
+
+def _dodaj_i_uszkodz_tabele(plik: Path) -> None:
+    with closing(sqlite3.connect(plik)) as conn:
+        conn.execute("CREATE TABLE inna (x INTEGER NOT NULL) STRICT")
+        conn.executemany("INSERT INTO inna (x) VALUES (?)", [(i,) for i in range(200)])
+        conn.commit()
+    _uszkodz_strone(plik, "inna")
+
+
+def _zapis_z_gorakim_dziennikiem_uszkodzonej(katalog: Path, zywa: Path, nowa: Path) -> tuple[Path, dict[str, bytes]]:
+    """Uszkodzona nowa baza z prawdziwym gorącym dziennikiem i plikiem -wal. Zwraca kopię i bajty grupy."""
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _dodaj_i_uszkodz_tabele(zywa)
+    _przerwany_zapis(zywa, nowa)
+    nowa.with_name(nowa.name + "-wal").write_bytes(b"wal-bajty" * 50)
+    przed = {koncowka: nowa.with_name(nowa.name + koncowka).read_bytes() for koncowka in ("", "-journal", "-wal")}
+    return kopia, przed
+
+
+def test_uszkodzona_nowa_baza_z_goracym_dziennikiem_odsuwa_sie_bajt_w_bajt(
     firma: tuple[Path, Path, Path, Path],
 ) -> None:
     stara, nowa, katalog, zywa = firma
-    kopia = _kopia_zywej_bazy(katalog, zywa)
-    koncowki = ("", "-journal", "-wal", "-shm")
-    for koncowka in koncowki:
-        nowa.with_name(nowa.name + koncowka).write_bytes(b"uszkodzona " * 200 + koncowka.encode())
-    przed = {koncowka: nowa.with_name(nowa.name + koncowka).read_bytes() for koncowka in koncowki}
+    kopia, przed = _zapis_z_gorakim_dziennikiem_uszkodzonej(katalog, zywa, nowa)
+    assert nowa.with_name(nowa.name + "-journal").exists()
 
     odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
 
     odsuniete = list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*.sqlite"))
     assert len(odsuniete) == 1
-    # Plik -shm to indeks dziennika WAL bez własnych danych. SQLite kasuje go przy sprawdzaniu i odbuduje z -wal.
-    for koncowka in ("", "-journal", "-wal"):
-        assert odsuniete[0].with_name(odsuniete[0].name + koncowka).read_bytes() == przed[koncowka]
-    for koncowka in koncowki[1:]:
-        assert not nowa.with_name(nowa.name + koncowka).exists()
+    # Odsunięta grupa ma bazę, -journal i -wal dokładnie takie, jak przed sprawdzeniem.
+    for koncowka, bajty in przed.items():
+        assert odsuniete[0].with_name(odsuniete[0].name + koncowka).read_bytes() == bajty
     assert _kwoty(nowa) == [(123000,)]
+
+
+def test_zmiana_miedzy_sprawdzeniem_a_odsunieciem_daje_zajeta_i_nic_nie_znika(
+    firma: tuple[Path, Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia, przed = _zapis_z_gorakim_dziennikiem_uszkodzonej(katalog, zywa, nowa)
+    prawdziwe = kopia_modul._bez_zmian
+
+    def zmien_i_porownaj(plik: Path, migawka: Path) -> bool:
+        # Inny proces dopisuje do bazy po sprawdzeniu, zanim odsunięcie ją porówna.
+        plik.write_bytes(plik.read_bytes() + b"zmiana")
+        return prawdziwe(plik, migawka)
+
+    monkeypatch.setattr(kopia_modul, "_bez_zmian", zmien_i_porownaj)
+
+    with pytest.raises(Odmowa) as blad:
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == "baza.zajeta"
+    assert nowa.read_bytes() == przed[""] + b"zmiana"
+    for koncowka in ("-journal", "-wal"):
+        assert nowa.with_name(nowa.name + koncowka).read_bytes() == przed[koncowka]
+    assert not list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*"))
+
+
+def _osobny_katalog_tymczasowy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    systemowy = tmp_path / "systmp"
+    systemowy.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(systemowy))
+    return systemowy
+
+
+def _przerwij_druga_zmiane_nazwy(nowa: Path, wyjatek: BaseException, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pierwsza zmiana nazwy w grupie przechodzi, druga rzuca `wyjatek`. Inne `os.replace` działają normalnie.
+    wywolania: list[Path] = []
+    prawdziwa = os.replace
+
+    def zmiana(zrodlo: str | os.PathLike[str], cel: str | os.PathLike[str]) -> None:
+        zrodlo_sciezka = Path(zrodlo)
+        if zrodlo_sciezka.parent == nowa.parent and zrodlo_sciezka.name.startswith(nowa.name):
+            wywolania.append(zrodlo_sciezka)
+            if len(wywolania) == 2:
+                raise wyjatek
+        prawdziwa(zrodlo, cel)
+
+    monkeypatch.setattr(os, "replace", zmiana)
+
+
+def test_blad_drugiej_zmiany_nazwy_zostawia_cala_grupe_na_miejscu(
+    firma: tuple[Path, Path, Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia, przed = _zapis_z_gorakim_dziennikiem_uszkodzonej(katalog, zywa, nowa)
+    systemowy = _osobny_katalog_tymczasowy(tmp_path, monkeypatch)
+    _przerwij_druga_zmiane_nazwy(nowa, OSError(errno.EIO, "błąd nośnika"), monkeypatch)
+
+    with pytest.raises(Odmowa) as blad:
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == "baza.blad_nosnika"
+    assert {koncowka: nowa.with_name(nowa.name + koncowka).read_bytes() for koncowka in przed} == przed
+    assert not list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*"))
+    assert list(systemowy.iterdir()) == []
+
+
+def test_wyjatek_w_drugiej_zmianie_nazwy_zostawia_cala_grupe_i_sprzata_zapas(
+    firma: tuple[Path, Path, Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia, przed = _zapis_z_gorakim_dziennikiem_uszkodzonej(katalog, zywa, nowa)
+    systemowy = _osobny_katalog_tymczasowy(tmp_path, monkeypatch)
+    _przerwij_druga_zmiane_nazwy(nowa, RuntimeError("przerwanie"), monkeypatch)
+
+    with pytest.raises(RuntimeError):
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert {koncowka: nowa.with_name(nowa.name + koncowka).read_bytes() for koncowka in przed} == przed
+    assert not list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*"))
+    assert list(systemowy.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("numer", "kod"),
+    [(errno.ENOSPC, "baza.brak_miejsca"), (errno.EIO, "baza.blad_nosnika")],
+)
+def test_brak_miejsca_i_blad_nosnika_maja_wlasne_komunikaty(
+    firma: tuple[Path, Path, Path, Path], monkeypatch: pytest.MonkeyPatch, numer: int, kod: str
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    nowa.write_bytes(b"uszkodzona " * 200)
+
+    def kopiuj(_zrodlo: object, _cel: object, *, follow_symlinks: bool = True) -> None:
+        raise OSError(numer, os.strerror(numer))
+
+    monkeypatch.setattr(shutil, "copyfile", kopiuj)
+    with pytest.raises(Odmowa) as blad:
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == kod
+    assert nowa.read_bytes() == b"uszkodzona " * 200
+
+
+def test_brak_katalogu_roboczego_to_odmowa_z_wlasnym_kodem(
+    firma: tuple[Path, Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    nowa.write_bytes(b"uszkodzona " * 200)
+
+    def nie_utworzy(*_args: object, **_kwargs: object) -> str:
+        raise PermissionError(errno.EACCES, "brak praw")
+
+    monkeypatch.setattr(kopia_modul.tempfile, "mkdtemp", nie_utworzy)
+    with pytest.raises(Odmowa) as blad:
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == "baza.zapas_nieutworzony"
+    assert nowa.read_bytes() == b"uszkodzona " * 200
+
+
+def test_katalog_roboczy_znika_po_podgladzie_i_odtworzeniu(
+    firma: tuple[Path, Path, Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    nowa.write_bytes(b"uszkodzona " * 200)
+    systemowy = tmp_path / "systmp"
+    systemowy.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(systemowy))
+
+    sprawdz_odtworzenie(stara, kopia)
+    assert list(systemowy.iterdir()) == []
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+    assert list(systemowy.iterdir()) == []
 
 
 def test_osierocony_dziennik_nowej_bazy_nie_trafia_do_odtworzonej(

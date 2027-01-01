@@ -327,12 +327,14 @@ def test_podglad_z_goracym_dziennikiem_nowej_bazy_odmawia_i_zostawia_zatwierdzon
     finally:
         conn.close()
     assert dziennik.exists()
+    przed = _zawartosc(firma)
 
     with pytest.raises(Odmowa) as blad:
         _podglad_odtworzenia(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
 
     assert blad.value.kod == "baza.nowa_baza_sprawna"
-    assert not dziennik.exists()
+    # Podgląd nic nie zmienia na dysku. Dziennik cofa się dopiero przy zwykłym otwarciu bazy poniżej.
+    assert _zawartosc(firma) == przed
     polaczenie = sqlite3.connect(nowa)
     try:
         wiersze = polaczenie.execute("SELECT kwota_gr FROM zapis").fetchall()
