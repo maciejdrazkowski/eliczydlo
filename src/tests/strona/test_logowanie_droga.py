@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NoReturn
 
 import pyotp
 import pytest
@@ -498,6 +500,9 @@ def test_uszkodzony_klucz_passkey_daje_blad_bez_zlej_proby_a_kod_z_aplikacji_dzi
     assert odp.status_code == 409
     assert odp.json() == {"blad": blad}
     assert "ma zły zapis" in caplog.text
+    zapisy = [r for r in caplog.records if "ma zły zapis" in r.getMessage()]
+    assert zapisy
+    assert all(r.exc_info is not None for r in zapisy)
     conn = konta.otworz(_baza(tmp_path))
     try:
         konto = konta.konto_po_id(conn, konto_id)
@@ -512,6 +517,25 @@ def test_uszkodzony_klucz_passkey_daje_blad_bez_zlej_proby_a_kod_z_aplikacji_dzi
     odp = klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": kod}, headers=NAGLOWKI)
     assert odp.status_code == 303
     assert odp.headers["location"] == "/firmy"
+
+
+def test_blad_bazy_przy_passkey_nie_udaje_uszkodzonego_klucza(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    _konto_z_totp(tmp_path, pyotp.random_base32())
+    klient = _klient(_aplikacja(tmp_path, monkeypatch))
+    csrf = _start(klient)
+    _haslo(klient, csrf)
+
+    def baza_zajeta(*_args: object, **_kwargs: object) -> NoReturn:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(konta, "drugie_skladniki", baza_zajeta)
+    # Błąd bazy idzie dalej jak w pozostałych trasach logowania, bez komunikatu o uszkodzonym kluczu
+    with pytest.raises(sqlite3.OperationalError):
+        klient.post("/logowanie/passkey/opcje", data={"csrf": csrf}, headers=NAGLOWKI)
+    assert "ma zły zapis" not in caplog.text
 
 
 def test_zly_kod_z_aplikacji_przy_logowaniu_daje_401_z_liczba_prob(

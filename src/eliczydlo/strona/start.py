@@ -63,6 +63,14 @@ ZAPISANO = Komunikat(
     co_sie_stalo="Ustawienia zapisane.",
     co_dalej="Program wraca do wyboru programu i otwiera się z nowymi ustawieniami.",
 )
+# Pola kopii z configu tylko się wypełniają. Zapis czeka na „Zapisz ustawienia”, więc komunikat mówi, że nic nie zapisano
+WYPELNIONO_Z_CONFIGU = Komunikat(
+    ton=Ton.ZWYKLY,
+    co_sie_stalo="Pola kopii wypełniono z configu. Nic nie zapisano.",
+    co_dalej="Sprawdź pola kopii i wybierz „Zapisz ustawienia”, żeby zapisać pracę z serwerem.",
+)
+# Formularz pracy z serwerem wysyła na ten adres przyciskiem wypełnienia kopii z configu; tak samo jak przelicz nowej firmy
+PO_KONFIGU_SERWERA = "/pierwsze-uruchomienie/serwer/z-configu"
 # Gdy nowa firma ma moduły, których program jeszcze nie prowadzi, firmę zakłada dotychczasowy program, więc ramka dostaje kod 22
 KOD_DOTYCHCZASOWEGO = 22
 NAZWA_DALEJ = "dalej.json"
@@ -149,6 +157,7 @@ class EkranStartu:
     config: str
     adres: str
     kopia: KopiaPliku
+    config_kopii: str = ""
     nowa: NowaFirma = NowaFirma()
     bledy: tuple[tuple[str, str], ...] = ()
 
@@ -160,6 +169,19 @@ class EkranStartu:
     @property
     def pole_config(self) -> Pole:
         pole = Pole("config", "Ścieżka do config.toml", RodzajPola.TEKST, self.config, autouzupelnianie="off")
+        return _z_bledem(pole, self.bledy)
+
+    @property
+    def pole_config_kopii(self) -> Pole:
+        pole = Pole(
+            "config_kopii",
+            "Config z sekcją [zdalny]",
+            RodzajPola.TEKST,
+            self.config_kopii,
+            podpowiedz="Ścieżka bezwzględna. Z tego configu wypełnią się pola kopii poniżej, a nic nie zostanie zapisane.",
+            autouzupelnianie="off",
+            identyfikator="config-kopii",
+        )
         return _z_bledem(pole, self.bledy)
 
     @property
@@ -186,8 +208,12 @@ class EkranStartu:
     def przelicz_nowej(self) -> str:
         return PRZELICZ_NOWEJ
 
+    @property
+    def po_konfigu_serwera(self) -> str:
+        return PO_KONFIGU_SERWERA
+
     def wszystkie_pola(self) -> tuple[Pole, ...]:
-        return (self.pole_config, self.pole_adres, *self.pola_kopii, *self.pola_nowej)
+        return (self.pole_config, self.pole_config_kopii, self.pole_adres, *self.pola_kopii, *self.pola_nowej)
 
 
 @dataclass(frozen=True, slots=True)
@@ -456,11 +482,12 @@ def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
     os.replace(tymczasowy, plik)
 
 
-# Przejście ze starego okna wypełnia kopię z configu z sekcją [zdalny]. Żadne pole nie buduje tego adresu,
-# więc trasa działa dla adresu GET z parametrem config, a nie z formularza.
-def kopia_z_configu(config: Path) -> KopiaPliku | None:
-    """Pola kopii z sekcji `[zdalny]` configu. `katalog_kopii` jest względny wobec katalogu configu, więc staje się ścieżką bezwzględną."""
-    dane = _czytaj_config(config)
+def kopia_z_configu(config: Path, pole: str = "config") -> KopiaPliku | None:
+    """Pola kopii z sekcji `[zdalny]` configu. `katalog_kopii` jest względny wobec katalogu configu, więc staje się ścieżką bezwzględną.
+
+    `pole` to pole formularza, przy którym stoi odmowa, gdy config nie da się odczytać.
+    """
+    dane = _czytaj_config(config, pole)
     zdalny = dane.get("zdalny")
     if not isinstance(zdalny, dict):
         return None
@@ -484,15 +511,8 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
     plik = plik_okna(ust)
 
     @app.get("/pierwsze-uruchomienie")
-    def pierwsze_get(request: Request, droga: str = "", config: str = "") -> Response:
-        try:
-            ekran = _ekran_startu_get(ust, droga, config)
-        except Odmowa as o:
-            blad = EkranStartu(
-                komunikat=komunikat_z_odmowy(o.opis()), droga=droga, config=config, adres="", kopia=PUSTA_KOPIA
-            )
-            return _odpowiedz(request, ust, SZABLON_START, blad, status=status_formularza((o.opis(),)))
-        return _odpowiedz(request, ust, SZABLON_START, ekran)
+    def pierwsze_get(request: Request) -> Response:
+        return _odpowiedz(request, ust, SZABLON_START, _ekran_startu_get(ust))
 
     @app.post("/pierwsze-uruchomienie")
     async def pierwsze_post(request: Request) -> Response:
@@ -552,6 +572,19 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
         formularz = await request.form()
         return _odpowiedz(request, ust, SZABLON_START, _ekran_startu_z_formularza(formularz, None), post=True)
 
+    @app.post(PO_KONFIGU_SERWERA)
+    async def pierwsze_serwer_z_configu(request: Request) -> Response:
+        # Kopia z configu tylko wypełnia pola na ekranie. Zapis czeka na „Zapisz ustawienia”.
+        formularz = await request.form()
+        try:
+            kopia = _kopia_z_configu_formularza(formularz)
+        except Odmowa as o:
+            ekran = _ekran_startu_z_formularza(formularz, komunikat_z_odmowy(o.opis()))
+            ekran = _z_odmowy(ekran, ekran.wszystkie_pola(), o)
+            return _odpowiedz(request, ust, SZABLON_START, ekran, status=status_formularza((o.opis(),)), post=True)
+        ekran = replace(_ekran_startu_z_formularza(formularz, WYPELNIONO_Z_CONFIGU), kopia=kopia)
+        return _odpowiedz(request, ust, SZABLON_START, ekran, post=True)
+
     @app.get("/ustawienia-okna")
     def ustawienia_get(request: Request) -> Response:
         try:
@@ -602,13 +635,10 @@ def _odpowiedz(
     return odpowiedz
 
 
-def _ekran_startu_get(ust: UstawieniaStrony, droga: str, config: str) -> EkranStartu:
-    kopia = PUSTA_KOPIA
-    if droga == "serwer" and config:
-        kopia = kopia_z_configu(Path(config)) or PUSTA_KOPIA
+def _ekran_startu_get(ust: UstawieniaStrony) -> EkranStartu:
     # Domyślny katalog nowej firmy to katalog danych programu, obok którego leży podmioty.toml
     nowa = NowaFirma(katalog=str(ust.rejestr.parent))
-    return EkranStartu(komunikat=None, droga=droga, config=config, adres="", kopia=kopia, nowa=nowa)
+    return EkranStartu(komunikat=None, droga="", config="", adres="", kopia=PUSTA_KOPIA, nowa=nowa)
 
 
 def _ekran_startu_z_formularza(
@@ -620,6 +650,7 @@ def _ekran_startu_z_formularza(
         config=_pole(formularz, "config"),
         adres=_pole(formularz, "adres"),
         kopia=_kopia_surowa(formularz),
+        config_kopii=_pole(formularz, "config_kopii"),
         nowa=_nowa_z_formularza(formularz, braki),
     )
 
@@ -688,13 +719,13 @@ def wpis_z_configu(config: Path) -> WpisFirmy:
     return WpisFirmy(id=nip, nazwa=nazwa, config=config.resolve())
 
 
-def _czytaj_config(config: Path) -> dict[str, object]:
+def _czytaj_config(config: Path, pole: str = "config") -> dict[str, object]:
     if not config.is_absolute() or not config.is_file():
         raise Odmowa(
             kod="strona.config_brak",
             komunikat=f"Nie ma pliku config.toml pod ścieżką {config}.",
             co_dalej="Wpisz pełną ścieżkę do config.toml firmy, która istnieje na tym komputerze.",
-            pole="config",
+            pole=pole,
         )
     dane = _czytaj_toml(config)
     if dane is None:
@@ -702,7 +733,7 @@ def _czytaj_config(config: Path) -> dict[str, object]:
             kod="strona.config_nieczytelny",
             komunikat=f"Plik {config} nie jest poprawnym config.toml.",
             co_dalej="Wskaż config.toml firmy, który da się odczytać.",
-            pole="config",
+            pole=pole,
         )
     return dane
 
@@ -736,6 +767,36 @@ def _kopia_z_formularza(formularz: FormData) -> KopiaPliku | None:
             komunikat="Katalog kopii musi być ścieżką bezwzględną.",
             co_dalej="Wpisz pełną ścieżkę, np. /home/jan/kopie-serwera.",
             pole="kopia-katalog",
+        )
+    return kopia
+
+
+def _kopia_z_configu_formularza(formularz: FormData) -> KopiaPliku:
+    """Kopia z configu wpisanego w formularzu. Każdy brak to odmowa przy polu, bo pusta kopia nie mówi, czemu jest pusta."""
+    config = _pole(formularz, "config_kopii")
+    if not config:
+        raise Odmowa(
+            kod="strona.config_kopii_brak_sciezki",
+            komunikat="Nie wpisano ścieżki do configu z sekcją [zdalny].",
+            co_dalej="Wpisz pełną ścieżkę do config.toml firmy, np. /home/jan/firma/config.toml.",
+            pole="config-kopii",
+        )
+    kopia = kopia_z_configu(Path(config), "config-kopii")
+    if kopia is None:
+        raise Odmowa(
+            kod="strona.config_bez_kopii",
+            komunikat=f"W pliku {config} nie ma sekcji [zdalny], więc pól kopii nie ma skąd wziąć.",
+            co_dalej="Wskaż config.toml firmy, który ma sekcję [zdalny], albo wpisz kopię ręcznie.",
+            pole="config-kopii",
+        )
+    brakujace = kopia.brakujace()
+    if brakujace:
+        nazwy = ", ".join("katalog_kopii" if nazwa == "katalog" else nazwa for nazwa in brakujace)
+        raise Odmowa(
+            kod="strona.config_kopia_niepelna",
+            komunikat=f"Sekcja [zdalny] w pliku {config} nie ma pól: {nazwy}.",
+            co_dalej="Uzupełnij sekcję [zdalny] w configu albo wpisz kopię ręcznie.",
+            pole="config-kopii",
         )
     return kopia
 

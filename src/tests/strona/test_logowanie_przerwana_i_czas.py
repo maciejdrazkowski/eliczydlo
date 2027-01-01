@@ -123,9 +123,38 @@ def test_przerwana_proba_przy_limicie_blokuje_konto(baza: sqlite3.Connection) ->
         with pytest.raises(RuntimeError):
             logowanie._rozstrzygnij(baza, konto_id=kid, k=KLIENT, teraz=TERAZ, weryfikacja=weryfikacja)
 
+    # Każda przerwana próba zostawia wpis w dzienniku, także ta, która zablokowała konto
+    wpisy = baza.execute(
+        "SELECT etap, wynik, powod FROM dziennik_logowan WHERE login = ? ORDER BY id", (LOGIN,)
+    ).fetchall()
+    assert wpisy == [("drugi_skladnik", "odmowa", "blad_weryfikacji")] * polityka.BLEDY_DRUGIEGO_DO_BLOKADY
+
     konto_obj = konta.konto_po_id(baza, kid)
     assert konto_obj is not None
     assert konto_obj.zablokowane_do is not None
+
+
+def test_blad_zapisu_do_dziennika_nie_przesla_przerwania(
+    baza: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    kid = _konto_id(baza)
+
+    def zapis_nie_wychodzi(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("zapis do web.db zablokowany")
+
+    def weryfikacja() -> logowanie._Zgodny | None:
+        raise RuntimeError("weryfikacja przerwana")
+
+    monkeypatch.setattr(konta, "zapisz_logowanie", zapis_nie_wychodzi)
+    with caplog.at_level(logging.ERROR, logger=LOGGER):
+        # Na zewnątrz wychodzi pierwotny wyjątek, a błąd dziennika idzie do logu z przyczyną
+        with pytest.raises(RuntimeError, match="weryfikacja przerwana"):
+            logowanie._rozstrzygnij(baza, konto_id=kid, k=KLIENT, teraz=TERAZ, weryfikacja=weryfikacja)
+
+    bledy = [r for r in _komunikaty(caplog) if "Nie udało się zapisać w dzienniku" in r.getMessage()]
+    assert len(bledy) == 1
+    assert bledy[0].exc_info is not None
+    assert bledy[0].exc_info[0] is sqlite3.OperationalError
 
 
 # B5: odrzucony passkey ma przyczynę w logu

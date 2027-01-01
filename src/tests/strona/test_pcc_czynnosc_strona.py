@@ -64,13 +64,13 @@ OSOBA_Z_ART_4A = frozenset(
 )
 
 
-def _kontekst(katalog: Path, cechy: Cechy) -> Kontekst:
+def _jeden_okres(cechy: Cechy) -> tuple[OkresCech, ...]:
+    return (OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=cechy),)
+
+
+def _kontekst(katalog: Path, okresy: tuple[OkresCech, ...]) -> Kontekst:
     conn = baza_testowa(katalog / "pcc.sqlite")
-    firma = Firma(
-        id="firma-pcc",
-        nazwa="Firma PCC",
-        okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=cechy),),
-    )
+    firma = Firma(id="firma-pcc", nazwa="Firma PCC", okresy=okresy)
     return dataclasses.replace(kontekst_testowy(conn), firma=firma, przepisy=PrzepisyPcc(), zegar=ZEGAR)
 
 
@@ -87,10 +87,10 @@ class Strona:
 
 
 @pytest.fixture
-def strona(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[Cechy], Strona]:
-    # Każdy test wybiera firmę; zapis idzie przez prawdziwą usługę, a odmowa wraca jak z prawdziwego wykonania
-    def zbuduj(cechy: Cechy) -> Strona:
-        k = _kontekst(tmp_path, cechy)
+def strona(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[tuple[OkresCech, ...]], Strona]:
+    # Każdy test podaje okresy cech firmy; zapis idzie przez prawdziwą usługę, odmowa wraca jak z wykonania
+    def zbuduj(okresy: tuple[OkresCech, ...]) -> Strona:
+        k = _kontekst(tmp_path, okresy)
         widoki: list[tuple[object, int]] = []
         wykonane: list[object] = []
         oryginal = operacje._odpowiedz
@@ -194,9 +194,9 @@ def _dane(**pola: str) -> dict[str, str]:
     ],
 )
 def test_ekran_pokazuje_pola_wybranego_rodzaju_dla_formy(
-    strona: Callable[[Cechy], Strona], cechy: Cechy, wybor: dict[str, str], oczekiwane: frozenset[str]
+    strona: Callable[[tuple[OkresCech, ...]], Strona], cechy: Cechy, wybor: dict[str, str], oczekiwane: frozenset[str]
 ) -> None:
-    s = strona(cechy)
+    s = strona(_jeden_okres(cechy))
     odpowiedz = s.klient.get(f"{ADRES_EKRANU}?{urlencode(wybor)}")
     assert odpowiedz.status_code == 200
     widok, status = s.widoki[-1]
@@ -205,8 +205,8 @@ def test_ekran_pokazuje_pola_wybranego_rodzaju_dla_formy(
     assert _pole(widok.dane.formularz, "rodzaj").wybrane == wybor["rodzaj"]
 
 
-def test_przeliczenie_pokazuje_pola_nowego_rodzaju_i_nic_nie_zapisuje(strona: Callable[[Cechy], Strona]) -> None:
-    s = strona(JDG)
+def test_przeliczenie_pokazuje_pola_nowego_rodzaju_i_nic_nie_zapisuje(strona: Callable[[tuple[OkresCech, ...]], Strona]) -> None:
+    s = strona(_jeden_okres(JDG))
     odpowiedz = s.klient.post(ADRES_PRZELICZ, data=_dane(rodzaj="POZYCZKA_UDZIELONA", dzien="01.01.2027", wartosc="5000.00"))
     assert odpowiedz.status_code == 200
     widok, _status = s.widoki[-1]
@@ -226,9 +226,9 @@ def test_przeliczenie_pokazuje_pola_nowego_rodzaju_i_nic_nie_zapisuje(strona: Ca
     ],
 )
 def test_odmowa_zapisu_zachowuje_wartosci_i_zestaw_pol(
-    strona: Callable[[Cechy], Strona], cechy: Cechy, wybor: dict[str, str], oczekiwane: frozenset[str]
+    strona: Callable[[tuple[OkresCech, ...]], Strona], cechy: Cechy, wybor: dict[str, str], oczekiwane: frozenset[str]
 ) -> None:
-    s = strona(cechy)
+    s = strona(_jeden_okres(cechy))
     # Zero nie przechodzi walidacji wartości, więc usługa odmawia, a formularz ma zostać taki, jak go wypełniono
     odpowiedz = s.klient.post(ADRES_ZAPISU, data=_dane(**wybor, dzien="01.01.2027", wartosc="0.00"))
     widok, status = s.widoki[-1]
@@ -251,8 +251,10 @@ def test_odmowa_zapisu_zachowuje_wartosci_i_zestaw_pol(
         ("02.01.2027", 1),
     ],
 )
-def test_zla_data_daje_formularz_z_bledem_przy_polu(strona: Callable[[Cechy], Strona], dzien: str, wykonane: int) -> None:
-    s = strona(JDG)
+def test_zla_data_daje_formularz_z_bledem_przy_polu(
+    strona: Callable[[tuple[OkresCech, ...]], Strona], dzien: str, wykonane: int
+) -> None:
+    s = strona(_jeden_okres(JDG))
     odpowiedz = s.klient.post(ADRES_ZAPISU, data=_dane(rodzaj="POZYCZKA_UDZIELONA", dzien=dzien, wartosc="5000.00"))
     widok, status = s.widoki[-1]
     assert odpowiedz.status_code == status != 200
@@ -261,3 +263,35 @@ def test_zla_data_daje_formularz_z_bledem_przy_polu(strona: Callable[[Cechy], St
     assert pole.blad != ""
     assert pole.wartosc == dzien
     assert _pole(widok.dane.formularz, "rodzaj").wybrane == "POZYCZKA_UDZIELONA"
+
+
+# Spółka cywilna do końca 2026, od 2027 spółka z o.o. Dzisiaj (1.01.2027) firma jest już spółką z o.o.
+DWIE_FORMY = (
+    OkresCech(okno=Okno(od=date(2026, 1, 1), do=date(2026, 12, 31)), cechy=SPOLKA_CYWILNA),
+    OkresCech(okno=Okno(od=date(2027, 1, 1), do=None), cechy=SPOLKA_ZOO),
+)
+
+
+@pytest.mark.parametrize(
+    ("dzien", "oczekiwane"),
+    [
+        # Pola idą za formą z dnia czynności (cywilna), a nie za dzisiejszą formą (z o.o.)
+        ("10.12.2026", BAZA | {"forma_umowy"}),
+        ("2026-12-10", BAZA | {"forma_umowy"}),
+        ("31.12.2026", BAZA | {"forma_umowy"}),
+        ("01.01.2027", BAZA | {"forma_umowy", "oplaty"}),
+        # Brak daty to dziś, a zła data wraca błędem przy polu i też liczy się na dziś
+        ("", BAZA | {"forma_umowy", "oplaty"}),
+        ("31.02.2027", BAZA | {"forma_umowy", "oplaty"}),
+    ],
+)
+def test_pola_czynnosci_ida_za_forma_z_dnia_czynnosci_nie_z_dzisiaj(
+    strona: Callable[[tuple[OkresCech, ...]], Strona], dzien: str, oczekiwane: frozenset[str]
+) -> None:
+    s = strona(DWIE_FORMY)
+    zapytanie = urlencode({"rodzaj": "UMOWA_SPOLKI", "dzien": dzien})
+    odpowiedz = s.klient.get(f"{ADRES_EKRANU}?{zapytanie}")
+    assert odpowiedz.status_code == 200
+    widok, status = s.widoki[-1]
+    assert status == 200
+    assert _klucze(widok.dane.formularz) == oczekiwane

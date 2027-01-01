@@ -22,6 +22,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from markupsafe import Markup
 from webauthn.helpers import base64url_to_bytes, decode_credential_public_key
+from webauthn.helpers.exceptions import WebAuthnException
 
 from eliczydlo.silnik.baza import konta
 from eliczydlo.silnik.odmowa import Odmowa
@@ -220,13 +221,20 @@ def _json_slownik(tekst: str) -> dict[str, object]:
 
 def _uszkodzony_klucz_passkey(conn: konta.Polaczenie, konto_id: int) -> bool:
     """Czy któryś klucz passkey konta ma zły zapis. Sprawdza się go przed próbą, bo próba podnosi licznik
-    błędów konta jeszcze przed weryfikacją, a zły zapis to błąd danych, nie zła próba osoby."""
-    try:
-        for skladnik in logowanie.skladniki_passkey(conn, konto_id):
+    błędów konta jeszcze przed weryfikacją, a zły zapis to błąd danych, nie zła próba osoby.
+    Odczyt z bazy stoi poza `try`: zajęta baza kont nie znaczy, że klucz jest zły."""
+    wiersze = [wiersz for wiersz in konta.drugie_skladniki(conn, konto_id) if wiersz.rodzaj == passkey.RODZAJ]
+    for wiersz in wiersze:
+        try:
+            dane = json.loads(wiersz.dane)
+            if not isinstance(dane, dict):
+                raise ValueError("Dane składnika nie są obiektem.")
+            skladnik = passkey.z_danych(dane)
             decode_credential_public_key(base64url_to_bytes(skladnik.klucz))
-    except Exception as blad:  # noqa: BLE001 - odczyt i biblioteka zgłaszają różne wyjątki, każdy znaczy zły zapis
-        _LOG.warning("Passkey konta nr %s ma zły zapis: %s", konto_id, blad)
-        return True
+        except (ValueError, TypeError, KeyError, WebAuthnException):
+            # W logu jest ślad błędu, bez treści klucza
+            _LOG.warning("Passkey konta nr %s ma zły zapis", konto_id, exc_info=True)
+            return True
     return False
 
 

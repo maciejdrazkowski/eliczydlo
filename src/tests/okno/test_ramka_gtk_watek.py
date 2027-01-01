@@ -89,6 +89,29 @@ def test_komunikat_z_watku_pobocznego_tworzy_okno_w_watku_glownym(
     assert zdarzenia == [("okno", True)]
 
 
+def test_wyjatek_dialogu_wraca_do_wolajacego_z_watku_pobocznego(
+    gtk: tuple[list[tuple[str, bool]], list[Callable[[], bool]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    zdarzenia, kolejka = gtk
+    wyjatek = RuntimeError("okno GTK nie działa")
+    gtk_ns: Any = ramka._gtk()
+
+    def run_z_bledem(_okno: object) -> int:
+        raise wyjatek
+
+    monkeypatch.setattr(gtk_ns.MessageDialog, "run", run_z_bledem)
+    # Bez przekazania wyjątku wołający czekałby na odpowiedź bez końca.
+    # Helper `_z_watku_pobocznego` ma limit czasu, więc wtedy test pada zamiast wisieć.
+    wyniki, bledy = _z_watku_pobocznego(
+        lambda: ramka._gtk_komunikat("eLiczydło", "Plik został zapisany."), kolejka
+    )
+    assert wyniki == []
+    assert len(bledy) == 1
+    assert bledy[0] is wyjatek
+    assert zdarzenia == [("okno", True)]
+
+
 def test_pytanie_z_watku_pobocznego_czeka_na_odpowiedz_z_watku_glownego(
     gtk: tuple[list[tuple[str, bool]], list[Callable[[], bool]]],
 ) -> None:

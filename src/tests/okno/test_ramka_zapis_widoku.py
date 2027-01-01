@@ -56,6 +56,26 @@ def test_zapis_nie_zostawia_pliku_tymczasowego(tmp_path: Path) -> None:
     assert not plik.with_name("okno.toml.tmp").exists()
 
 
+def test_blad_os_replace_zostawia_stary_okno_toml_bajt_w_bajt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plik = tmp_path / "okno.toml"
+    pierwotny = (
+        '# Ustawienia tego komputera.\n[okno]\ntryb = "serwer"  # adres z ręki\nwidok = "okno"\n'
+        '[okno.kopia]\nkatalog = "Kopie"\n'
+    ).encode("utf-8")
+    plik.write_bytes(pierwotny)
+
+    def zepsuty_replace(_zrodlo: object, _cel: object) -> None:
+        raise OSError("dysk pełny")
+
+    monkeypatch.setattr(ramka.os, "replace", zepsuty_replace)
+    # Zapis ma przejść przez os.replace. Gdyby go nie było, wyjątek by nie wystąpił i test padnie.
+    with pytest.raises(OSError, match="dysk pełny"):
+        ramka.zapisz_widok(plik, "przegladarka")
+    assert plik.read_bytes() == pierwotny
+
+
 @pytest.mark.parametrize(
     "tekst",
     ['[okno]  # ustawienia\ntryb = "lokalny"\n', '  [okno]\n', "[okno]\ntryb = \"lokalny\""],

@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 from datetime import datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,34 @@ FORMULARZ_SERWER = {
 
 def _sha(plik: Path) -> str:
     return hashlib.sha256(plik.read_bytes()).hexdigest()
+
+
+class _PolaSerwera(HTMLParser):
+    """Pola sekcji „Praca z serwerem” tak, jak przeglądarka wysłałaby je z formularza."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pola: dict[str, str] = {}
+        self._w_sekcji = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        dane = dict(attrs)
+        if tag == "section" and (dane.get("id") == "droga-serwer" or self._w_sekcji):
+            self._w_sekcji += 1
+        elif tag == "input" and self._w_sekcji:
+            nazwa = dane.get("name")
+            if nazwa:
+                self.pola[nazwa] = dane.get("value") or ""
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "section" and self._w_sekcji:
+            self._w_sekcji -= 1
+
+
+def _pola_serwera(tekst: str) -> dict[str, str]:
+    parser = _PolaSerwera()
+    parser.feed(tekst)
+    return parser.pola
 
 
 def _config(tmp_path: Path, tekst: str = CONFIG_Z_ZDALNYM) -> Path:
@@ -272,12 +301,83 @@ def test_pierwsze_uruchomienie_renderuje_obie_drogi(klient: TestClient) -> None:
     assert 'name="adres"' in odpowiedz.text
 
 
-def test_pierwsze_uruchomienie_wypelnia_kopie_z_configu_zdalnego(klient: TestClient, tmp_path: Path) -> None:
+def test_wypelnienie_kopii_z_configu_idzie_z_formularza_i_zapisuje_dopiero_zatwierdzenie(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
     config = _config(tmp_path)
-    odpowiedz = klient.get("/pierwsze-uruchomienie", params={"droga": "serwer", "config": str(config)})
-    assert odpowiedz.status_code == 200
-    assert 'value="eliczydlo-okno"' in odpowiedz.text
-    assert f'value="{os.path.normpath(config.resolve().parent / "kopie")}"' in odpowiedz.text
+    przed = _sha(config)
+    strona = klient.get("/pierwsze-uruchomienie")
+    assert f'formaction="{start.PO_KONFIGU_SERWERA}"' in strona.text
+    formularz = _pola_serwera(strona.text)
+    assert formularz["config_kopii"] == ""
+
+    wypelnione = klient.post(
+        start.PO_KONFIGU_SERWERA, data={**formularz, "adres": "https://ksiegi.example", "config_kopii": str(config)}
+    )
+    assert wypelnione.status_code == 200
+    assert "Pola kopii wypełniono z configu. Nic nie zapisano." in wypelnione.text
+    assert not (tmp_path / "okno.toml").exists()
+    assert zakonczenia == []
+    assert _sha(config) == przed
+
+    pola = _pola_serwera(wypelnione.text)
+    katalog = os.path.normpath(config.resolve().parent / "kopie")
+    assert (pola["ssh"], pola["host"], pola["polecenie"], pola["katalog_kopii"]) == (
+        "/usr/bin/ssh",
+        "eliczydlo-okno",
+        "eliczydlo zdalnie",
+        katalog,
+    )
+    assert pola["adres"] == "https://ksiegi.example"
+
+    zapis = klient.post("/pierwsze-uruchomienie", data=pola)
+    assert zapis.status_code == 200
+    assert zakonczenia == [21]
+    assert wczytaj_okno(tmp_path / "okno.toml").kopia == KopiaPliku(
+        ssh="/usr/bin/ssh", host="eliczydlo-okno", polecenie="eliczydlo zdalnie", katalog=katalog
+    )
+
+
+@pytest.mark.parametrize(
+    ("tekst", "komunikat"),
+    [
+        ('[firma]\nnip = "1234563218"\n', "nie ma sekcji [zdalny]"),
+        ('[zdalny]\nssh = "/usr/bin/ssh"\n', "nie ma pól: host, polecenie, katalog_kopii"),
+        ("[zdalny\n", "nie jest poprawnym config.toml"),
+    ],
+)
+def test_zly_config_kopii_daje_422_przy_polu_i_nie_wypelnia_pol(
+    klient: TestClient, tmp_path: Path, tekst: str, komunikat: str
+) -> None:
+    config = _config(tmp_path, tekst)
+    dane = {"droga": "serwer", "adres": "https://ksiegi.example", "config_kopii": str(config)}
+    odpowiedz = klient.post(start.PO_KONFIGU_SERWERA, data=dane)
+    assert odpowiedz.status_code == 422
+    assert komunikat in odpowiedz.text
+    assert 'id="config-kopii-blad"' in odpowiedz.text
+    assert 'value="eliczydlo-okno"' not in odpowiedz.text
+    assert 'value="/usr/bin/ssh"' not in odpowiedz.text
+    assert not (tmp_path / "okno.toml").exists()
+
+
+@pytest.mark.parametrize(
+    ("nazwa_pliku", "komunikat"),
+    [
+        (None, "Nie wpisano ścieżki"),
+        ("nie-ma.toml", "Nie ma pliku config.toml pod ścieżką"),
+    ],
+)
+def test_brak_sciezki_albo_pliku_configu_daje_422_przy_polu(
+    klient: TestClient, tmp_path: Path, nazwa_pliku: str | None, komunikat: str
+) -> None:
+    sciezka = str(tmp_path / nazwa_pliku) if nazwa_pliku else ""
+    dane = {"droga": "serwer", "adres": "https://ksiegi.example", "config_kopii": sciezka}
+    odpowiedz = klient.post(start.PO_KONFIGU_SERWERA, data=dane)
+    assert odpowiedz.status_code == 422
+    assert komunikat in odpowiedz.text
+    assert 'id="config-kopii-blad"' in odpowiedz.text
+    assert 'value="eliczydlo-okno"' not in odpowiedz.text
+    assert not (tmp_path / "okno.toml").exists()
 
 
 def test_blad_na_pierwszym_uruchomieniu_zostawia_wpisany_adres(klient: TestClient) -> None:
