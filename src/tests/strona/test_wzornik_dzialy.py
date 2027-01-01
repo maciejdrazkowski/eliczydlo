@@ -43,7 +43,7 @@ def test_dluga_nazwa_firmy_stoi_na_stronie() -> None:
 def test_rodzaje_firm_zwolnienie_ryczalt_i_spolka_maja_stan() -> None:
     html = _renderuj()["makro-lista_przyciskow-rodzaje-firm"]
     assert "Zwolnienie z VAT." in html
-    assert "ryczałt" in html
+    assert "Ryczałt od przychodów ewidencjonowanych." in html
     assert "Spółka z o.o." in html
 
 

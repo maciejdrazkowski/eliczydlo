@@ -121,6 +121,12 @@
     zamknijOkno(d);
   });
 
+  // Formularz z data-pelna-strona (wybór motywu) wysyła się całym dokumentem, a nie treścią okna: okno zamyka się przed wysyłką,
+  // bo po zapisie cała strona musi się przeładować, żeby `data-motyw` na <html> był nowy
+  d.addEventListener("submit", function (e) {
+    if (e.target instanceof Element && e.target.hasAttribute("data-pelna-strona")) zamknijOkno(d);
+  });
+
   document.addEventListener("click", function (e) {
     if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (!(e.target instanceof Element)) return;

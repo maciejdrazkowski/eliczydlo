@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -177,6 +178,24 @@ def straz_firmy(request: Request) -> None:
     raise PrzekierowanieFirmy(adres)
 
 
+def firma_otwieralna(request: Request) -> bool:
+    """Czy firma z sesji ma bazę, którą wolno otworzyć. Ta sama zgoda co straż, ale bez wyjątku na aktualizację.
+
+    Strona Więcej pyta o to przed liczeniem ramy, więc firma STARA, ZAGUBIONA, BRAK, uszkodzona albo bez kopii
+    daje stronę bez grup firmy, a nie błąd.
+    """
+    if not tozsamosc(request).firma_id:
+        return False
+    try:
+        wpis = _wpis_z_sesji(request)
+        if _ustawienia(request).tryb is Tryb.KOPIA:
+            dostep(request)
+            return True
+        return przekierowanie_firmy(wpis) is None
+    except (Odmowa, OSError, sqlite3.Error):
+        return False
+
+
 def _aktualizacja_bazy(sciezka: str, wpis: WpisFirmy, adres: str) -> bool:
     # Adres „nowe księgi” wraca też dla firmy STARA, więc o wyjątku decyduje stan NOWA, czyli baza do migracji.
     return sciezka == _BAZA_AKTUALIZUJ and adres == f"/firmy/{wpis.id}/nowe-ksiegi" and _stan(wpis) is StanFirmy.NOWA
@@ -290,12 +309,13 @@ def _lista_firm(request: Request) -> Response:
 
 
 def _pasujace(wpisy: tuple[WpisFirmy, ...], szukane: str) -> tuple[WpisFirmy, ...]:
-    # Nazwa bez wielkości liter, a NIP po cyfrach, bo ludzie wpisują go z myślnikami albo spacjami
+    # Nazwa bez wielkości liter. NIP dopasowuje się tylko wtedy, gdy wpisano same cyfry, spacje i myślniki,
+    # bo ludzie wpisują go z odstępami; inny tekst (np. „abc 12”) szuka tylko po nazwie
     if not szukane:
         return wpisy
     tekst = szukane.casefold()
-    cyfry = re.sub(r"\D", "", szukane)
-    return tuple(w for w in wpisy if tekst in w.nazwa.casefold() or (cyfry and cyfry in w.id))
+    nip = re.sub(r"[ -]", "", szukane) if re.fullmatch(r"[0-9 -]+", szukane) else ""
+    return tuple(w for w in wpisy if tekst in w.nazwa.casefold() or (nip and nip in w.id))
 
 
 def _wiersz(wpis: WpisFirmy, otwarta: str) -> WierszFirmy:

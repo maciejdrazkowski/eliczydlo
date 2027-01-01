@@ -22,7 +22,7 @@ from starlette.requests import Request
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
 from eliczydlo.okno_plik import PLIK_OKNA
 from eliczydlo.operacje.deklaracja import CzynnoscWiersza, KolumnaWyniku, Menu, Operacja, PoleWejscia, Skutek, WynikLista
-from eliczydlo.operacje.rejestr import OperacjaRejestru, Rejestr
+from eliczydlo.operacje.rejestr import REJESTR, OperacjaRejestru, Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -31,8 +31,9 @@ from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.wybor import Dostepnosc, Stan
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona import operacje
-from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
-from eliczydlo.strona.menu import Nawigacja, adres_operacji, menu, sprawdz_ekrany
+from eliczydlo.strona.dzialy import Dzial
+from eliczydlo.strona.ekrany import EKRANY, Ekran, StanEkranu, WidokEkranu
+from eliczydlo.strona.menu import Nawigacja, adres_operacji, dzial_adresu, menu, sprawdz_ekrany
 from eliczydlo.strona.operacje import podlacz_operacje, tabela_operacji
 from eliczydlo.strona.rama import miesiac_adresu, zbuduj_rame
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -479,6 +480,24 @@ def test_miesiac_z_adresu_wygrywa_z_zegara() -> None:
 def test_zly_miesiac_w_adresie_to_odmowa() -> None:
     with pytest.raises(Odmowa):
         miesiac_adresu((("miesiac", "2026-13"),), date(2026, 12, 31))
+
+
+def test_adres_ekranu_operacji_zaznacza_dzial_z_menu() -> None:
+    # `/pcc/czynnosc` to ekran operacji pcc.czynnosc, a nie jej adres /op/, więc dział bierze się z ekranu
+    assert dzial_adresu("/pcc/czynnosc", REJESTR, EKRANY) is Dzial.ROZLICZENIE
+
+
+def test_serwer_nie_pokazuje_operacji_dostepnych_tylko_lokalnie() -> None:
+    rejestr = _rejestr(
+        _op("rdzen.motyw_ustaw", Pusto, pozycja=Menu("Ustawienia", 40)),
+        _op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1)),
+    )
+    lokalnie = menu(_kontekst(), MIESIAC, "/", rejestr, ())
+    serwer = menu(_kontekst(), MIESIAC, "/", rejestr, (), tylko_lokalnie=True)
+
+    assert adres_operacji("rdzen.motyw_ustaw") in [p.adres for g in lokalnie.wiecej for p in g.pozycje]
+    assert adres_operacji("rdzen.motyw_ustaw") not in [p.adres for g in serwer.wiecej for p in g.pozycje]
+    assert adres_operacji("bank.rachunki") in [p.adres for g in serwer.wiecej for p in g.pozycje]
 
 
 # Trasy pozycji menu, dojście z wiersza listy i grupa Doradca

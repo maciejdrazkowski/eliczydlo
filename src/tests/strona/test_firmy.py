@@ -866,6 +866,35 @@ def test_szukanie_po_nazwie_i_nip_z_myslnikami_filtruje_liste(tmp_path: Path) ->
     assert 'href="/firmy"' in brak
 
 
+def test_formularz_szukania_wysyla_na_liste_firm(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    nipy = _szesc_nipow()
+    for nip in nipy:
+        _dodaj_firme(ust, tmp_path, nip, "NOWA_AKTUALNA")
+    klient, _app = _zalogowany(ust, nipy[0])
+
+    tekst = klient.get("/firmy").text
+
+    # Bez action przeglądarka wysłałaby GET na stronę, z której formularz otwarto, a nie na listę firm
+    assert 'action="/firmy" role="search"' in tekst
+
+
+def test_nip_dopasowuje_sie_tylko_przy_samych_cyfrach_spacjach_i_myslnikach(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    nipy = _szesc_nipow()
+    for nip in nipy:
+        _dodaj_firme(ust, tmp_path, nip, "NOWA_AKTUALNA")
+    klient, _app = _zalogowany(ust, nipy[0])
+
+    # Litery razem z cyframi to tekst szukany w nazwie, a nie NIP, więc cyfry z niego nie wskazują firmy
+    z_litera = klient.get("/firmy", params={"szukaj": f"abc {nipy[2][:6]}"}).text
+    assert "nie pasuje" in z_litera
+    assert f"NIP {nipy[2]}." not in z_litera
+    # Same cyfry ze spacją to NIP, który dopasowuje się po cyfrach
+    ze_spacja = klient.get("/firmy", params={"szukaj": f"{nipy[2][:3]} {nipy[2][3:]}"}).text
+    assert f"NIP {nipy[2]}." in ze_spacja
+
+
 def test_wybor_firmy_z_listy_dziala_bez_javascriptu(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
     _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")

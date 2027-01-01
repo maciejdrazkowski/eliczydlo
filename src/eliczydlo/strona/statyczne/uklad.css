@@ -264,7 +264,9 @@ img {
 .rama-wiecej {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--o1);
+  min-width: var(--kontrolka);
   min-height: var(--kontrolka);
   padding: 0 var(--o3);
   border: 1px solid var(--glowa-n);
@@ -310,6 +312,7 @@ img {
     "tresc"
     "panel"
     "pasek";
+  width: 100%;
   max-width: 1184px;
   margin: 0 auto;
   padding: var(--o5);

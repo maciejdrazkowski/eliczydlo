@@ -963,6 +963,32 @@ def _strony_makr() -> tuple[tuple[str, str, Strona], ...]:
             "pusta",
             Zestawienie(id="pusty", podpis="Pusty rejestr", kolumny=_ZESTAWIENIE.kolumny, wiersze=(), pusto=Pusto("Rejestr jest pusty.")),
         ),
+        _makro("szukanie_firm", "z-wartoscia", "Alfa"),
+        _makro(
+            "lista_firm",
+            "otwarta",
+            (
+                {"adres": "/firmy/1", "etykieta": "Alfa sp. z o.o.", "nip": "1234567890", "stan": "w programie", "otwarta": True},
+                {"adres": "/firmy/2", "etykieta": "Beta", "nip": "0987654321", "stan": "zamknięta", "otwarta": False},
+            ),
+        ),
+        _makro("zdanie_tekstu", "zwykly", "Wersja 2.0.0"),
+        _makro(
+            "wiecej_grupa",
+            "z-powodem",
+            GrupaMenu("Dane", (PozycjaMenu("Firmy", "/firmy", czeka="2"), PozycjaMenu("Kopia", "", powod="Tylko do odczytu."))),
+        ),
+        _makro(
+            "motyw",
+            "zmiana",
+            (
+                {"kod": "SYSTEMOWY", "nazwa": "Według systemu", "zaznaczony": True},
+                {"kod": "JASNY", "nazwa": "Jasny", "zaznaczony": False},
+                {"kod": "CIEMNY", "nazwa": "Ciemny", "zaznaczony": False},
+            ),
+            "/wiecej/motyw",
+            "0123456789abcdef0123456789abcdef",
+        ),
     )
 
 

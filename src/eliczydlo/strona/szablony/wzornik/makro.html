@@ -1,6 +1,6 @@
 {# Jedna strona wzornika: jedno makro w jednym stanie. Argumenty leżą w `a` w kolejności parametrów makra. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import ikona, czynnosci, naglowek, pasek, komunikat, pusto, laduje, pary, tabela_pol, podsumowanie, pole, braki, formularz, formularz_prosty, droga, lista_przyciskow, panel, czesc, czesci_formularza, kwota_glowna, slad, warianty, zastrzezenie, potwierdzenie, wynik_wysylki, tabela, zestawienie, wyniki, akapit, odsylacz, pole_tekstu, karta, przycisk_passkey, kod_qr, kody_zapasowe, klucz_reczny with context %}
+{% from "skladniki.html" import ikona, czynnosci, naglowek, pasek, komunikat, pusto, laduje, pary, tabela_pol, podsumowanie, pole, braki, formularz, formularz_prosty, droga, lista_przyciskow, panel, czesc, czesci_formularza, kwota_glowna, slad, warianty, zastrzezenie, potwierdzenie, wynik_wysylki, tabela, zestawienie, wyniki, akapit, odsylacz, pole_tekstu, karta, przycisk_passkey, kod_qr, kody_zapasowe, klucz_reczny, szukanie_firm, lista_firm, zdanie_tekstu, wiecej_grupa, motyw with context %}
 {% block tytul %}Wzornik: {{ e.makro }}{% endblock %}
 {% block tresc %}
 {% set a = e.argumenty %}
@@ -40,6 +40,11 @@
 {% elif e.makro == "kod_qr" %}{{ kod_qr(a[0]) }}
 {% elif e.makro == "kody_zapasowe" %}{{ kody_zapasowe(a[0]) }}
 {% elif e.makro == "klucz_reczny" %}{{ klucz_reczny(a[0]) }}
+{% elif e.makro == "szukanie_firm" %}{{ szukanie_firm(a[0]) }}
+{% elif e.makro == "lista_firm" %}{{ lista_firm(a[0]) }}
+{% elif e.makro == "zdanie_tekstu" %}{{ zdanie_tekstu(a[0]) }}
+{% elif e.makro == "wiecej_grupa" %}{{ wiecej_grupa(a[0]) }}
+{% elif e.makro == "motyw" %}{{ motyw(a[0], a[1], a[2]) }}
 {# Makro bez gałęzi nie może dać pustej strony. Nazwa bez definicji przerywa rysowanie, bo środowisko ma StrictUndefined. #}
 {% else %}{{ brak_galezi_wzornika(e.makro) }}
 {% endif %}

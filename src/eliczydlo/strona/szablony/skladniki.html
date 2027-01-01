@@ -137,7 +137,7 @@
   <div class="wiersz-pol" id="{{ nr|id_pola }}">
     <div class="pola-wiersza">{% for p in w.pola %}{{ pole(p, "" if bez_wymiany else przelicz, brakujace) }}{% endfor %}</div>
     {% if w.druga_linia %}<div class="pola-wiersza druga-linia">{% for p in w.druga_linia %}{{ pole(p, "" if bez_wymiany else przelicz, brakujace) }}{% endfor %}</div>{% endif %}
-    <button type="submit" name="czynnosc" value="usun:{{ nr }}" formaction="{{ przelicz }}" formnovalidate class="duch usun-pozycje" aria-label="Usuń pozycję {{ loop.index }}">{{ ikona("usun") }}Usuń</button>
+    <button type="submit" name="czynnosc" value="usun:{{ nr }}" formaction="{{ przelicz }}" formnovalidate class="przycisk usun-pozycje" aria-label="Usuń pozycję {{ loop.index }}">{{ ikona("usun") }}Usuń</button>
   </div>
   {% endfor %}
   <button type="submit" name="czynnosc" value="dodaj:{{ t.klucz }}" formaction="{{ przelicz }}" formnovalidate class="przycisk">{{ t.dodaj }}</button>
@@ -667,4 +667,69 @@
 {# Klucz do ręcznego wpisania w aplikacji uwierzytelniającej. #}
 {% macro klucz_reczny(wartosc) -%}
 <p>Klucz ręczny: <code>{{ wartosc }}</code></p>
+{%- endmacro %}
+
+{# Szukanie firm: zwykły GET bez skryptu na adres listy firm. Bez `action` przeglądarka wysłałaby GET na stronę, z której formularz otwarto. #}
+{% macro szukanie_firm(szukane) -%}
+<form class="szukaj-firm" method="get" action="/firmy" role="search">
+  <label for="szukaj-firm">Szukaj firmy po nazwie albo NIP</label>
+  <input id="szukaj-firm" type="search" name="szukaj" value="{{ szukane }}">
+  <div class="czynnosci"><button type="submit" class="przycisk">Szukaj</button></div>
+</form>
+{%- endmacro %}
+
+{# Lista firm: jeden wiersz na firmę z przyciskiem wyboru. Firma otwarta w programie ma aria-current i słowo „otwarta”. #}
+{% macro lista_firm(wiersze) -%}
+<ul class="lista-przyciskow">
+  {% for w in wiersze %}
+  <li{% if w.otwarta %} aria-current="true"{% endif %}>
+    {% call formularz_prosty(w.adres, w.etykieta) %}{% endcall %}
+    <span class="podtekst">NIP {{ w.nip }}. {{ w.stan }}</span>
+    {% if w.otwarta %}<strong class="otwarta">otwarta</strong>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{# Zdanie pod nagłówkiem ekranu, bez czynności. #}
+{% macro zdanie_tekstu(tekst) -%}
+<p class="zdanie">{{ tekst }}</p>
+{%- endmacro %}
+
+{# Sekcja strony Więcej: pozycje jako wiersze z linią nad każdą, bez punktorów. Pozycja z powodem stoi jako zwykły tekst. #}
+{% macro wiecej_grupa(g) -%}
+<section class="czesc">
+  {% if g.nazwa %}<h3>{{ g.nazwa }}</h3>{% endif %}
+  <ul>
+    {% for p in g.pozycje %}
+    <li>
+      {% if p.powod %}
+      <span aria-disabled="true">{{ p.etykieta }}</span> <span class="powod">{{ p.powod }}</span>
+      {% else %}
+      <a href="{{ p.adres }}"{% if p.aktywna %} aria-current="page"{% endif %}>{{ p.etykieta }}</a>{% if p.czeka %} <span class="menu-czeka">{{ p.czeka }}</span>{% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{%- endmacro %}
+
+{# Wybór motywu na stronie Więcej: zwykły formularz POST z tokenem CSRF i id zapisu, bez skryptu. Pole przyjmuje nazwy
+   członków motywu, a zaznaczony jest bieżący motyw. Formularz ma `data-pelna-strona`, więc okno go nie przechwytuje. #}
+{% macro motyw(wybor, adres, id_polecenia) -%}
+<section class="czesc">
+  <h3>Motyw</h3>
+  {% for w in wybor if w.zaznaczony %}<p>Teraz: {{ w.nazwa }}</p>{% endfor %}
+  <form class="formularz" method="post" action="{{ adres }}" data-pelna-strona>
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="id_polecenia" value="{{ id_polecenia }}">
+    <fieldset>
+      <legend>Wygląd strony</legend>
+      {% for w in wybor %}
+      <label><input type="radio" name="motyw" value="{{ w.kod }}"{% if w.zaznaczony %} checked{% endif %}> {{ w.nazwa }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="czynnosci"><button type="submit" class="przycisk">Zapisz motyw</button></div>
+  </form>
+</section>
 {%- endmacro %}

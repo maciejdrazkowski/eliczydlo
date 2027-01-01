@@ -484,6 +484,16 @@
   color: var(--zolty-n);
 }
 
+/* Fokus i podpowiedź na żółtym polu oraz w bloku „Brakuje” biorą kolor żółtego tła, bo akcent i tekst drugi są na żółtym za słabe */
+.pole.pole-brak :focus-visible,
+.braki :focus-visible {
+  outline-color: var(--zolty-n);
+}
+
+.pole.pole-brak .podpowiedz {
+  color: var(--zolty-n);
+}
+
 .data-pole,
 .miesiac-pole {
   display: flex;
@@ -664,11 +674,6 @@
   color: var(--tekst-2);
   border-color: var(--linia);
   cursor: default;
-}
-
-/* Ukryty przycisk ma zniknąć mimo `display` z `.przycisk`, inaczej pokaże się bez obsługi w przeglądarce */
-.przycisk[hidden] {
-  display: none;
 }
 
 /* Główny przycisk ekranu: zielony, 48 px, na sobie. Klasa stoi na elemencie, nie na opakowaniu, żeby straż liczyła go raz. */

@@ -80,7 +80,7 @@
         <button type="submit" aria-label="Znajdź">{{ ikona("szukaj") }}<span class="napis">Znajdź</span></button>
       </form>
       {% endif %}
-      <a class="rama-wiecej" href="/wiecej" data-okno aria-label="Więcej">{{ ikona("menu") }}<span class="napis">Więcej</span></a>
+      {% if rama.zalogowana %}<a class="rama-wiecej" href="/wiecej" data-okno aria-label="Więcej">{{ ikona("menu") }}<span class="napis">Więcej</span></a>{% endif %}
     </div>
   </div>
   {% if rama.srodowisko_testowe %}<p class="pas pas-uwaga">Środowisko testowe. Wysyłka nie trafia do prawdziwego KSeF.</p>{% endif %}

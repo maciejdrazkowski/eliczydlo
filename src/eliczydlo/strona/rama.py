@@ -64,12 +64,17 @@ def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> 
     tylko_odczyt = _napis_kopii(ust, k.config if k is not None else _config_z_sesji(request, ust))
     zakoncz = _zakoncz(ust)
     motyw = _motyw(ust)
+    # Odsyłacz Więcej jest tylko przy pełnej sesji, więc strony logowania go nie rysują
+    zalogowana = tozsamosc_lub_brak(request) is not None
     if k is None:
-        return Rama(tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust), motyw=motyw)
+        return Rama(
+            tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust), motyw=motyw, zalogowana=zalogowana
+        )
     # Miesiąc ramy to ten sam, który dostają operacje na tej stronie, więc menu liczy się za ten okres
     miesiac = miesiac_adresu(tuple(request.query_params.multi_items()), k.zegar.dzis())
     rejestr, ekrany = _rejestr_i_ekrany(request)
-    nawigacja = menu(k, miesiac, request.url.path, rejestr, ekrany)
+    # Na serwerze menu nie pokazuje operacji, które da się wykonać tylko na komputerze z programem
+    nawigacja = menu(k, miesiac, request.url.path, rejestr, ekrany, tylko_lokalnie=ust.tryb is Tryb.SERWER)
     return Rama(
         firma=k.firma.nazwa,
         nip=_nip(k),
@@ -83,6 +88,7 @@ def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> 
         zakoncz=zakoncz,
         skroty=skroty_strony(ust),
         alarm=_alarm_starej(ust, k),
+        zalogowana=zalogowana,
     )
 
 

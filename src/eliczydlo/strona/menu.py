@@ -45,14 +45,26 @@ def adres_operacji(klucz: str) -> str:
     return f"/op/{modul}/{nazwa}"
 
 
+# Operacje zakresu PROGRAM, których serwer nie prowadzi: zakładanie firmy, skróty i motyw dotyczą komputera,
+# na którym działa program
+PROGRAM_TYLKO_LOKALNIE = frozenset({"rdzen.firma_zaloz", "rdzen.skroty_ustaw", "rdzen.motyw_ustaw"})
+
+
 def menu(
-    k: Kontekst, miesiac: Okres, adres: str, rejestr: Rejestr, ekrany: tuple[Ekran, ...]
+    k: Kontekst,
+    miesiac: Okres,
+    adres: str,
+    rejestr: Rejestr,
+    ekrany: tuple[Ekran, ...],
+    *,
+    tylko_lokalnie: bool = False,
 ) -> Nawigacja:
     # Stan pozycji liczy się na ostatni dzień miesiąca z ramy, bo tak liczy się wykonanie tego miesiąca
+    # `tylko_lokalnie` wycina operacje, których serwer nie wykona, więc ich pozycji nie ma na serwerze
     dzien = miesiac.do
     wpisy: list[tuple[str, Menu, PozycjaMenu]] = []
     for op in rejestr.wszystkie():
-        if op.menu is None:
+        if op.menu is None or (tylko_lokalnie and op.klucz in PROGRAM_TYLKO_LOKALNIE):
             continue
         pozycja = _pozycja(k, dzien, adres, op.menu, op.nazwa, adres_operacji(op.klucz), op.dostepnosc)
         if pozycja is not None:
@@ -82,7 +94,8 @@ def dzial_adresu(adres: str, rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> Dzi
     for ekran in ekrany:
         if ekran.menu is not None and ekran.adres == adres:
             return miejsce(ekran.menu.grupa).dzial
-    bez_menu = {op.klucz for op in rejestr.wszystkie() if adres_operacji(op.klucz) == adres}
+    # Operacja z ekranem jest pod tym adresem też wtedy, gdy formularz pokazuje ekran, np. `/pcc/czynnosc`
+    bez_menu = {op.klucz for op in rejestr.wszystkie() if adres_operacji(op.klucz) == adres or op.ekran == adres}
     for op in rejestr.wszystkie():
         if op.menu is not None and bez_menu & _wymienione(op):
             return miejsce(op.menu.grupa).dzial
