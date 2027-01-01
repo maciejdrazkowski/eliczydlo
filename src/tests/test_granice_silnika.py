@@ -259,7 +259,7 @@ def _importy(wezel: ast.AST, w_funkcji: bool = False) -> Iterator[tuple[ast.Impo
 
 
 def _wyjatek_importu(plik: _Plik, cel: str, przeglad: _Przeglad) -> bool:
-    """Kopia bazy ustala firmę z `stan_firmy` (kontrakt FF). Tylko ten jeden import z tego pliku jest dozwolony."""
+    """Kopia bazy ustala firmę z `stan_firmy`. Tylko ten jeden import z tego pliku jest dozwolony."""
     return plik.nazwa == f"{przeglad.pakiet}.silnik.baza.kopia" and cel == f"{przeglad.pakiet}.stan_firmy"
 
 
@@ -745,7 +745,7 @@ def test_silnik_dobre_importy(tmp_path: Path) -> None:
 
 
 def test_kopia_bierze_stan_firmy(tmp_path: Path) -> None:
-    """Dobry fragment: `silnik/baza/kopia.py` importuje `stan_firmy`, bo kontrakt FF tak ustala."""
+    """Dobry fragment: `silnik/baza/kopia.py` importuje `stan_firmy`, bo tylko ten import przechodzi przez `_wyjatek_importu`."""
     zrodlo = "from eliczydlo.stan_firmy import Stan\n"
     assert "1.silnik" not in _reguly(_bieg(tmp_path, {"silnik/baza/kopia.py": zrodlo}))
 

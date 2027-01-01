@@ -1,4 +1,4 @@
-"""Polecenie `los_testow.py modul` i stan początkowy `LOS.tsv` (kontrakt FE, krok FE-4).
+"""Polecenie `los_testow.py modul` i stan początkowy `LOS.tsv`.
 
 Czerwone kontrole `sprawdz` są w `src/tests/test_scripts_los_testow.py`. Tu jest wypisywanie wierszy modułu
 i to, że spis początkowy daje same wiersze `DO_DECYZJI` i `CZEKA`.

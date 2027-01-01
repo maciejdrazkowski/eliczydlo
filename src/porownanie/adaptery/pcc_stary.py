@@ -35,7 +35,7 @@ POLE_TERMINU = "pcc.termin_zaplaty"
 POLE_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 # Brak terminu przy zerowym podatku jest jawną wartością, a nie pominiętym polem (patrz rozstrzygniecia.BRAK_POLA_WYNIKU).
 BRAK_TERMINU = "nie ma"
-# Nazwy rodzajów z planu. Brak wpisu to `BrakFunkcji`, nie zgadywanie. Wartości są w `_rodzaje_stare`.
+# Nazwy rodzajów. Brak wpisu to `BrakFunkcji`, nie zgadywanie. Wartości są w `_rodzaje_stare`.
 _RODZAJE_PLANU = frozenset({"ZAKUP_OD_OSOBY_PRYWATNEJ", "POZYCZKA_ZACIAGNIETA", "POZYCZKA_UDZIELONA"})
 # Stary program zna trzy osoby pożyczkujące. Podatnika VAT nie zna, więc liczy pożyczkę jak od osoby spoza wspólników.
 _POZYCZKODAWCY_PLANU = frozenset({"INNY", "I_GRUPA", "WSPOLNIK", "PODATNIK_VAT"})

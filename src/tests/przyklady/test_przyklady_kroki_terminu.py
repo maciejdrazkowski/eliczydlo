@@ -1,4 +1,4 @@
-"""Kroki terminu i dni wolne przykładu PIT są porównywane ze śladem i z kalendarzem (kontrakt FE, krok FE-2a).
+"""Kroki terminu i dni wolne przykładu PIT są porównywane ze śladem i z kalendarzem.
 
 Przykład jest z wzorców w katalogu testów. Zmiana wyniku kroku albo dnia wolnego jest robiona na kopii
 w pamięci, a oczekiwany komunikat jest pisany ręcznie.

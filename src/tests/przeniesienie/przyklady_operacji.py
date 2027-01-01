@@ -1,4 +1,4 @@
-"""Przykłady operacji przeniesienia dla wspólnego testu wejść (FB-7).
+"""Przykłady operacji przeniesienia dla wspólnego testu wejść.
 
 Harness zdejmuje nową bazę firmy po przygotowaniu, więc firma jest w stanie „brak” i każda operacja
 odmawia przed zmianą czegokolwiek. Udany przebieg przełączenia, cofnięcia i odtworzenia sprawdzają testy

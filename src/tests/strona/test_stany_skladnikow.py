@@ -1,4 +1,4 @@
-"""Pasek, komunikat i stany: przykłady z opisu FH-06a sprawdzone na wyrenderowanym HTML."""
+"""Pasek, komunikat i stany: przykłady sprawdzone na wyrenderowanym HTML."""
 
 from __future__ import annotations
 

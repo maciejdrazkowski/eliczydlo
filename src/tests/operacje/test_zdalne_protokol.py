@@ -1,4 +1,4 @@
-"""Przyjęcia FB-6: dostęp zdalny przez jedno żądanie i jedną odpowiedź.
+"""Przyjęcia: dostęp zdalny przez jedno żądanie i jedną odpowiedź.
 
 Baza jest prawdziwa, w katalogu tymczasowym, z fikcyjną firmą. Połączenia ssh nie ma:
 klient dostaje atrapę procesu, która wykonuje `obsluz` w tym samym procesie.

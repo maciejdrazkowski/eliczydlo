@@ -1,6 +1,6 @@
-"""Testy `scripts/przenies_zbior.py` (FC-7) na fikcyjnych wierszach.
+"""Testy `scripts/przenies_zbior.py` na fikcyjnych wierszach.
 
-Prawdziwy zbiór leży poza repozytorium, więc testy na nim nie biegną. Wartości z opisu kroku
+Prawdziwy zbiór leży poza repozytorium, więc testy na nim nie biegną. Wartości oczekiwane
 sprawdzają testy tabeli `tests/dane/przepisy/pokrycie.tsv`, którą generuje skrypt z tego zbioru.
 """
 
@@ -473,7 +473,7 @@ def test_pokrycie_d1_004_nie_trafia_do_e() -> None:
     assert w["klasa"] != "E"
 
 
-# --- kandydaci (FC-8 zależność): dzień z okna toru, potem stan_prawny z akty.toml ---
+# --- kandydaci: dzień z okna toru, potem stan_prawny z akty.toml ---
 
 def _kandydat(id_: str, tekst: str, okno: str, akt: str = "DU/2000/100") -> tuple[pz.WierszZbioru, pz.WierszToru]:
     w = wiersz(id=id_, tor="C1", akt_eli=akt, rodzaj="LICZBA")

@@ -173,7 +173,7 @@ def test_wysylka_ze_strony_kwota_z_configu_nie_trafia_do_kolejki_dziennika_ani_o
 def test_worker_wysyla_bajty_o_skrocie_z_parametrow_a_przy_innym_odmawia_bez_polaczenia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
 ):
-    """FC-1: `sha256` w parametrach zadania to `oczekiwany_sha256` usługi. Plik
+    """`sha256` w parametrach zadania to `oczekiwany_sha256` usługi. Plik
     nadpisany po zleceniu nie jest wysyłany: odmowa tym samym zdaniem co 409,
     bez połączenia i bez śladu w dzienniku wysyłki."""
     _kwota_w_configu(ustawienia)

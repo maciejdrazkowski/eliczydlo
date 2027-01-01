@@ -334,9 +334,10 @@ def test_zly_miesiac_w_adresie_to_odmowa(fasada: Fasada) -> None:
     assert _klient().get("/op/bank/rachunki?miesiac=2026-13&bank=PKO").status_code == 400
 
 
-def test_pusta_lista_ma_dodaj_w_naglowku_i_w_pustym_stanie(fasada: Fasada) -> None:
+def test_pusta_lista_ma_jeden_dodaj_rachunek(fasada: Fasada) -> None:
+    # Jedyny przycisk dodawania jest w nagłówku ekranu; pusty stan listy zostawia samo zdanie
     html = _klient().get("/op/bank/rachunki?bank=PKO").text
-    assert html.count("Dodaj rachunek") >= 2
+    assert html.count("Dodaj rachunek") == 1
     assert "/op/bank/rachunek_dodaj" in html
 
 

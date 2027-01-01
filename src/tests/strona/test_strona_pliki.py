@@ -218,6 +218,19 @@ def test_archiwum_z_dwoma_plikami_to_jeden_zip_z_oboma(k: Kontekst) -> None:
         assert archiwum.read("Spis.csv") == b"CSV-B"
 
 
+def test_archiwum_z_ta_sama_nazwa_zachowuje_oba_pliki(k: Kontekst) -> None:
+    # Na Windows `A.pdf` i `a.pdf` to jeden plik, więc po rozpakowaniu drugi zastąpiłby pierwszy.
+    _dodaj_wiersz(k, KLUCZ_A, "Faktura.pdf", str(_plik_na_dysku(k, "a", b"PDF-A")))
+    _dodaj_wiersz(k, KLUCZ_B, "faktura.pdf", str(_plik_na_dysku(k, "b", b"PDF-B")))
+    pliki = (znajdz_plik(k, KLUCZ_A, kopia=False), znajdz_plik(k, KLUCZ_B, kopia=False))
+
+    odpowiedz = odpowiedz_archiwum(pliki, (k.katalog_plikow,), POBRANIE)
+
+    with zipfile.ZipFile(io.BytesIO(odpowiedz.body)) as archiwum:
+        assert archiwum.namelist() == ["Faktura.pdf", "faktura (2).pdf"]
+        assert archiwum.read("faktura (2).pdf") == b"PDF-B"
+
+
 def test_archiwum_z_brakiem_jednego_pliku_nazywa_go(k: Kontekst) -> None:
     p_pierwszy = PlikDoPobrania(
         klucz=KLUCZ_A, nazwa="Faktura.pdf", typ_mime="application/pdf", sciezka=_plik_na_dysku(k, "a")

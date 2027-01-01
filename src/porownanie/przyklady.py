@@ -1,4 +1,4 @@
-"""Przykłady FE jako przypadki porównania. Nie liczy niczego, tylko przekłada kształt."""
+"""Przykłady jako przypadki porównania. Nie liczy niczego, tylko przekłada kształt."""
 
 from collections.abc import Iterator
 from datetime import date

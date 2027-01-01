@@ -33,6 +33,7 @@ from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
 from eliczydlo.strona import lokalna as modul_lokalnej
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
+from eliczydlo.strona import dziennik
 from eliczydlo.strona.dziennik import zamaskuj
 from eliczydlo.strona.lokalna import (
     NAGLOWEK_KLUCZA,
@@ -360,6 +361,18 @@ def test_zamaskuj_usuwa_wartosci_biletu_linku_i_csrf() -> None:
     assert "Z9f" not in wynik
     assert "bilet=***" in wynik
     assert "/logowanie/link/***" in wynik
+
+
+def test_rekord_z_adresem_jako_obiektem_tez_jest_maskowany(caplog: pytest.LogCaptureFixture) -> None:
+    class _Adres:
+        def __str__(self) -> str:
+            return "http://127.0.0.1:8000/start?bilet=abc_DEF-123"
+
+    dziennik.zabezpiecz_dziennik()
+    with caplog.at_level(logging.INFO, logger="proba.adresu"):
+        logging.getLogger("proba.adresu").info("Żądanie: %s %d", _Adres(), 200)
+
+    assert caplog.messages == ["Żądanie: http://127.0.0.1:8000/start?bilet=*** 200"]
 
 
 def test_start_i_lista_firm_nie_otwieraja_bazy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

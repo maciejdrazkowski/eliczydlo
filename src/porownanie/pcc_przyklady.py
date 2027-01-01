@@ -1,4 +1,4 @@
-"""Przykłady PCC z FE przez oba adaptery: każda strona w osobnym procesie, potem porównanie z liczbami.
+"""Przykłady PCC przez oba adaptery: każda strona w osobnym procesie, potem porównanie z liczbami.
 
 Z katalogu `src/`:
     python3 -B -m porownanie.pcc_przyklady stary --katalog K

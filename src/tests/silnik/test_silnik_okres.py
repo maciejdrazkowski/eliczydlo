@@ -1,4 +1,4 @@
-"""Okresy dat silnika. Oczekiwane przedziały są przepisane z opisu kroku FA-1a."""
+"""Okresy dat silnika. Oczekiwane przedziały są wpisane ręcznie, nie liczone kodem."""
 
 from datetime import date
 

@@ -1,7 +1,7 @@
 """Dowód przy przyjętej różnicy i przy podwojonym wierszu.
 
 Przyjęta różnica zwalnia tylko swoją komórkę, a podwojony wiersz zawsze zostaje niezgodnością.
-Wartości oczekiwane są przepisane z opisu kroku FF-6a i FF-6b.
+Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 """
 
 import sqlite3

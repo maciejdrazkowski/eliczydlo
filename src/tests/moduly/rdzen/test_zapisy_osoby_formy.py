@@ -1,4 +1,4 @@
-"""Zapisy rdzenia przy każdej formie i statusie VAT: `osoba_id` rozdziela oświadczenie, kwotę i wpłatę (N10-1-1, punkt 10)."""
+"""Zapisy rdzenia przy każdej formie i statusie VAT: `osoba_id` rozdziela oświadczenie, kwotę i wpłatę."""
 
 from __future__ import annotations
 

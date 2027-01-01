@@ -41,6 +41,8 @@ def _zaladuj(nazwa: str) -> ModuleType:
 
 
 sprawdz_przepisy = _zaladuj("sprawdz_przepisy")
+# Kontrola certyfikatu MF z programu, zanim fixtura zasiewu ją wyłączy; pełny bieg ją przywraca.
+SPRAWDZ_CERTYFIKAT_MF = sprawdz_przepisy.sprawdz_certyfikat_mf
 
 KATALOG_DANYCH = Path(__file__).resolve().parent / "dane" / "czujka_przepisy"
 #: Okno delty w testach: `since` otwiera okno, w którym próbki mają swoje wpisy.
@@ -888,11 +890,23 @@ def _pamiec_jak_w_rejestrze() -> dict:
                         pamiec[akt] = sprawdz_przepisy.StanAktu(stan.z_dnia, stan.w_zyciu_od, stan.odnosniki | {zmiana})
     return pamiec
 
+SZABLON_POZYCJI = "eli-search-title-min-wyn.json"
+
+
+def _probka_z_pozycja(plik: str) -> dict:
+    """Odpowiedź z pierwszą pozycją. Próbka bez pozycji (pusta odpowiedź wyszukiwarki) nie ma czego przepisać,
+    więc dostaje jedną pozycję z `SZABLON_POZYCJI` i licznik 1."""
+    dane = _zloty_json(plik)
+    if dane["items"]:
+        return dane
+    return {"count": 1, "totalCount": 1, "items": [_zloty_json(SZABLON_POZYCJI)["items"][0]]}
+
+
 def _pozycja_fikcyjna(plik: str, eli: str) -> bytes:
     """Prawdziwa próbka wyszukiwania z pierwszą pozycją przepisaną na identyfikator spoza `znane`.
 
     Reszta odpowiedzi zostaje, więc podstawa prawna i data wejścia w życie pochodzą z próbki."""
-    dane = _zloty_json(plik)
+    dane = _probka_z_pozycja(plik)
     dane["items"][0] = {**dane["items"][0], "ELI": eli, "displayAddress": "Dz.U. 2099 poz. 1"}
     return json.dumps(dane).encode()
 
@@ -907,7 +921,7 @@ def _pozycja_zmiany(eli: str, referencje: dict) -> dict:
     }
 
 def _szczegoly_fikcyjne(plik: str, eli: str) -> bytes:
-    return json.dumps({"ELI": eli, "references": _zloty_json(plik)["items"][0]["references"]}).encode()
+    return json.dumps({"ELI": eli, "references": _probka_z_pozycja(plik)["items"][0]["references"]}).encode()
 
 def _tj_pozycja(*, nowelizacje_po: list[str] | None = None) -> dict:
     referencje: dict = {"Tekst jednolity dla aktu": [{"id": ELI_PIT, "date": "2026-12-01"}]}
@@ -1179,7 +1193,7 @@ def test_metadane_aktu_bazowego_bez_nowego_odnosnika_nie_daja_zgloszenia() -> No
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert not any("(DU/1991/350)" in z.tresc for z in raport.zmiany)
-    assert any("metadane aktu bazowego DU/1991/350 w rejestrze zmian" in s and "bez zgłoszenia z tej pozycji" in s for s in raport.sprawdzone)
+    assert any("metadane aktu DU/1991/350 w rejestrze zmian" in s and "bez zgłoszenia z tej pozycji" in s for s in raport.sprawdzone)
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1369,10 +1383,12 @@ def test_main_zwraca_jeden_gdy_zrodla_niedostepne(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
-def test_pelny_bieg_odpytuje_kazde_zrodlo_i_zapisuje_wynik_kazdej_kontroli() -> None:
+def test_pelny_bieg_odpytuje_kazde_zrodlo_i_zapisuje_wynik_kazdej_kontroli(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pełny bieg czyta każde źródło (ELI, frazy tytułów, trzy kanały ZUS, GUS, KSeF) i zostawia wpis
     o certyfikacie. Liczba zgłoszeń tego nie pokaże: zera z kontroli też dają zero."""
     zrodla = zrodla_zlote()
+    # Fixtura zasiewu wyłącza kontrolę certyfikatu; ten test ma zapisać jej wpis, więc przywraca prawdziwą.
+    monkeypatch.setattr(sprawdz_przepisy, "sprawdz_certyfikat_mf", SPRAWDZ_CERTYFIKAT_MF)
     raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
     wymagane = {
         sprawdz_przepisy.adres_zmian(OD),
@@ -1539,7 +1555,7 @@ def test_brzmienie_skladane_z_wierszy_i_przypisow_jest_stale() -> None:
     """Podział wiersza, dzielony wyraz i przypis doklejony do numeru ustępu nie zmieniają tekstu."""
     z_podzialem = "Art. 113. 1.29) Zwalnia się od podatku sprzedaż\ndokonywaną przez podatnika, z „przedsię-\nbiorstwa”.\n2. Drugi ustęp.\n"
     ustep = sprawdz_przepisy.wytnij_jednostke(z_podzialem, "art. 113 ust. 1")
-    assert ustep == "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika, z „przedsiębiorstwa”."
+    assert ustep == "1. Zwalnia się od podatku sprzedaż\ndokonywaną przez podatnika, z „przedsiębiorstwa”."
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1556,7 +1572,7 @@ def test_jednostka_bez_jednoznacznego_wyciecia_to_none() -> None:
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
 def test_artykul_bez_ustepu_to_caly_artykul() -> None:
     tekst = "Art. 81.\n1. A.\n2. B.\nArt. 82.\n1. C.\n"
-    assert sprawdz_przepisy.wytnij_jednostke(tekst, "art. 81") == "1. A. 2. B."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "art. 81") == "Art. 81.\n1. A.\n2. B."
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1564,7 +1580,7 @@ def test_paragraf_2b_art81_ordynacji_to_sam_paragraf() -> None:
     """Art. 81 § 2b (Dz.U. 2026 poz. 622) to jedno zdanie; §2a i §3 sąsiednie nie wchodzą, a cały artykuł to co innego."""
     paragraf = sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81 § 2b")
     assert paragraf == (
-        "Korektę deklaracji, z której wynika nadpłata w wysokości większej niż 10 000 zł, "
+        "§ 2b. Korektę deklaracji, z której wynika nadpłata w wysokości większej niż 10 000 zł, "
         "składa się wraz z pisemnym uzasadnieniem przyczyn korekty."
     )
     assert paragraf != sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81")
@@ -1574,10 +1590,10 @@ def test_paragraf_2b_art81_ordynacji_to_sam_paragraf() -> None:
 def test_paragraf_art81_nie_wchodzi_w_sasiednie_paragrafy() -> None:
     """Paragraf 1 kończy się przed § 1a, a § 2 ma tylko własne zdanie, bez § 2a."""
     par_1 = sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81 § 1")
-    assert par_1 is not None and par_1.startswith("Jeżeli odrębne przepisy")
+    assert par_1 is not None and par_1.startswith("§ 1. Jeżeli odrębne przepisy")
     assert "Osoba, która" not in par_1
     assert sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81 § 2") == (
-        "Skorygowanie deklaracji następuje przez złożenie korygującej deklaracji."
+        "§ 2. Skorygowanie deklaracji następuje przez złożenie korygującej deklaracji."
     )
 
 
@@ -1585,10 +1601,10 @@ def test_paragraf_art81_nie_wchodzi_w_sasiednie_paragrafy() -> None:
 def test_paragraf_bez_artykulu_i_z_ustepem_rozporzadzenia() -> None:
     """Rozporządzenie bez artykułów: § 6 ma dwa ustępy, § 7 jest następny; rachunek ręczny po tekście."""
     tekst = "§ 6. 1. Pierwszy ustęp.\n2. Drugi\nustęp.\n§ 7. Siódmy.\n"
-    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6 ust. 2") == "2. Drugi ustęp."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6 ust. 2") == "2. Drugi\nustęp."
     assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6 ust. 1") == "1. Pierwszy ustęp."
-    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6") == "1. Pierwszy ustęp. 2. Drugi ustęp."
-    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 7") == "Siódmy."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6") == "§ 6. 1. Pierwszy ustęp.\n2. Drugi\nustęp."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 7") == "§ 7. Siódmy."
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1600,7 +1616,7 @@ def test_paragraf_rozporzadzenia_2027_minimalne_wynagrodzenie() -> None:
         "§ 3. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2027 r.\n"
     )
     assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 1") == (
-        "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+        "§ 1. Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
     )
 
 
@@ -1622,13 +1638,15 @@ def test_ustep_1a_art113_w_nawiasie_ostrym_jest_wycinany() -> None:
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
-def test_brak_zapisanego_skrotu_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:
+def test_brak_zapisanego_skrotu_idzie_do_recznego_sprawdzenia(rejestr_22p: None, katalog: Path) -> None:
+    """Jednostka bez zapisanego brzmienia idzie do ręcznego sprawdzenia. `katalog` ma pusty `jednostki/`,
+    bo prawdziwe dane mają już brzmienie art. 22p ust. 1 PIT i wtedy doszłoby do porównania."""
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(
         raport, _zmiana_w_oknie(_tj_pozycja()), od=OD,
         czytaj=lambda eli: _zloty_tekst("art22p-przed-DU2026-1371.txt"),
     )
-    assert "brak zapisanego skrótu" in raport.zmiany[0].tresc
+    assert "brak zapisanego brzmienia" in raport.zmiany[0].tresc
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1665,9 +1683,9 @@ def test_nowy_tekst_jednolity_daje_zgloszenie_z_eli_datami_i_kluczami(rejestr_22
     tresc = raport.zmiany[0].tresc
     assert f"Adres: Dz.U. 2026 poz. 592 ({TJ_FIKCYJNY})" in tresc
     assert "Ogłoszenie tego aktu: 2026-12-01. Wejście w życie tego aktu: 2026-12-01." in tresc
-    assert "akt bazowy z dnia 1991-07-26, w życiu od 1992-01-01: ogłasza tekst jednolity, data odnośnika 2026-12-01" in tresc
+    assert "akt z dnia 1991-07-26, w życiu od 1992-01-01: ogłasza tekst jednolity, data odnośnika 2026-12-01" in tresc
     assert f"`pit_koszty_bez_rachunku` ({ART_22P})" in tresc
-    assert "wszystkie klucze tego aktu, bo API nie podaje zmienionych jednostek" in tresc
+    assert "API nie podaje zmienionych jednostek, więc sprawdź wszystkie wymienione" in tresc
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1688,7 +1706,7 @@ def test_nowelizacja_niesie_wejscie_w_zycie_zmiany_a_nie_aktu_bazowego(rejestr_2
         "Przepisy: ustawa o podatku dochodowym od osób fizycznych, zmiana Dz.U. 2026 poz. 1800, wejście w życie 2027-03-01"
     ]
     assert "1992" not in raport.zmiany[0].tytul
-    assert "akt bazowy z dnia 1991-07-26, w życiu od 1992-01-01: zmienia, data odnośnika 2027-03-01" in raport.zmiany[0].tresc
+    assert "akt z dnia 1991-07-26, w życiu od 1992-01-01: zmienia, data odnośnika 2027-03-01" in raport.zmiany[0].tresc
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
@@ -1707,7 +1725,7 @@ def test_akt_wykonawczy_daje_zgloszenie_nowy_akt_wykonawczy(rejestr_22p: None) -
     assert [z.tytul for z in raport.zmiany] == [
         "Przepisy: ustawa o podatku dochodowym od osób fizycznych, nowy akt wykonawczy Dz.U. 2026 poz. 1695, wejście w życie 2026-12-16"
     ]
-    assert "wydany na podstawie; klucze rejestru:" in raport.zmiany[0].tresc
+    assert "wydany na podstawie; klucze:" in raport.zmiany[0].tresc
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")

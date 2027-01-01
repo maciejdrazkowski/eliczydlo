@@ -1,4 +1,4 @@
-"""Przykłady operacji PCC dla wspólnego testu wejść (FB-7).
+"""Przykłady operacji PCC dla wspólnego testu wejść.
 
 Każdy przykład ma wynik albo kod odmowy. Operacje PCC nie czytają configu firmy, więc przykłady nie oznaczają `bez_firmy`.
 Zapis czynności z wynikiem zawiera cały ślad obliczenia, dlatego wynik sprawdzają testy usługi, a tu są odmowy i lista.

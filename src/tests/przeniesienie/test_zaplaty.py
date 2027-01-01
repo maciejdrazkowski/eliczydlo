@@ -1,4 +1,4 @@
-"""Zapłaty z czterech starych źródeł i pytanie przy nadwyżce: wartości z opisu FF-8.
+"""Zapłaty z czterech starych źródeł i pytanie przy nadwyżce: wartości wpisane ręcznie.
 
 Dane są fikcyjne. Wiersze tabel podaje zwykły słownik zamiast pliku starej bazy, a `cast` mówi mypy,
 że taki słownik czyta się jak `Zrodlo`. Oczekiwane kwoty są przepisane z opisu, nie liczone funkcją.

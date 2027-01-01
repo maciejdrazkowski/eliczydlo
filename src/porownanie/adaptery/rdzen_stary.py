@@ -13,7 +13,7 @@ from porownanie.model import Obserwacja, Pytanie, Rodzaj, Srodowisko, Zdarzenie
 
 OPERACJA_ZAPISU = "rdzen.wplata_zapisz"
 PYTANIE_SUMY = "rdzen.wplaty_suma"
-# Nazwy rodzajów z planu na rodzaje starej bazy. Brak wpisu to błąd danych, nie zgadywanie.
+# Nazwy rodzajów na rodzaje starej bazy. Brak wpisu to błąd danych, nie zgadywanie.
 RODZAJE_STARE: dict[str, str] = {
     "PIT_ZALICZKA": "zaliczka_pit",
     "RYCZALT": "zaliczka_ryczaltu",

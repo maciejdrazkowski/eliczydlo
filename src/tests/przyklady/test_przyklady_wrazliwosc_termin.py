@@ -1,4 +1,4 @@
-"""Wrażliwość terminu zaliczki PIT i przechodzenie przykładów po obu zbiorach dopuszczalnych cech (kontrakt FE, pkt 4 i 5)."""
+"""Wrażliwość terminu zaliczki PIT i przechodzenie przykładów po obu zbiorach dopuszczalnych cech."""
 
 from __future__ import annotations
 

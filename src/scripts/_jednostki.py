@@ -54,6 +54,9 @@ _ZNACZNIK = re.compile(r"<[^<>]*>|\[(?!margines:|przypis)[^\[\]]*\]")
 _DATA_WEJSCIA = re.compile(r"z dn\.\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s*r\.")
 # Przypisy i nagłówki stron są w tekście PDF osobnymi wierszami, a nie częścią treści jednostki.
 _PRZYPIS = re.compile(r"\[przypis\b")
+# Przypis doklejony do numeru ustępu, np. „1.29) Zwalnia”. Usuwany tylko przy numerze wiersza, bo przypisy
+# w środku zdania (`zm.3))`) zostają w zapisanych brzmieniach.
+_PRZYPIS_PRZY_NUMERZE = re.compile(r"^((?:(?:Art\.|§) \d+[a-z]*\.\s+)?[<\[]?\d+[a-z]*\.)\d{1,3}\)(?=\s|$)")
 _NAGLOWEK_STRONY = re.compile(r"Dz\. U\. \d{4} poz\. \d+$")
 # Stopka wydawcy: data druku, ©Kancelaria Sejmu, numer przypisu na dole strony i numer strony. Nie jest treścią przepisu.
 _STOPKA_PDF = re.compile(r"\d{4}-\d{2}-\d{2}\s+©Kancelaria Sejmu\s+(?:\d{1,3}\)\s+)?s\. \d+/\d+\s*")
@@ -152,7 +155,7 @@ def rozdziel_brzmienia(tekst: str, *, data_z_artykulu: date | None = None) -> tu
 def _linie_aktu(tekst: str) -> list[str]:
     """Wiersze tekstu aktu bez przypisów i nagłówków stron; wzory dopasowania działają na tych wierszach."""
     wiersze = [
-        wiersz
+        _PRZYPIS_PRZY_NUMERZE.sub(r"\1", wiersz)
         for wiersz in normalizuj_zrodlo(tekst).splitlines()
         if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None
     ]
@@ -313,8 +316,16 @@ def _pierwszy(linie: list[str], od: int, wzor: re.Pattern[str]) -> int | None:
 def _zakres_przepisu(
     linie: list[str], naglowek: str, numer: str, koniec: re.Pattern[str]
 ) -> tuple[int, int, str] | None:
-    """Pierwszy wiersz przepisu, indeks za jego końcem i reszta wiersza po nagłówku."""
+    """Wiersz przepisu, indeks za jego końcem i reszta wiersza po nagłówku; `None`, gdy przepisu nie ma albo jest więcej niż jeden.
+
+    Nagłówek bez treści to wpis spisu treści i się nie liczy. Obwieszczenie o tekście jednolitym przytacza przed ustawą
+    przepisy innych ustaw z własnymi numerami, więc przepis spoza przytoczenia ma pierwszeństwo. Gdy i tak zostaje
+    więcej niż jeden, tekst nie mówi, który jest właściwy, i wynik to `None`.
+    """
     wzor = re.compile(_PREFIKS + re.escape(naglowek) + " " + re.escape(numer) + r"\.")
+    glebie = _glebie(linie)
+    wlasne: list[tuple[int, int, str]] = []
+    przytoczone: list[tuple[int, int, str]] = []
     for i, wiersz in enumerate(linie):
         dopasowanie = wzor.match(wiersz)
         if dopasowanie is None:
@@ -322,11 +333,12 @@ def _zakres_przepisu(
         koniec_zakresu = _pierwszy(linie, i + 1, koniec)
         j = len(linie) if koniec_zakresu is None else koniec_zakresu
         reszta = wiersz[dopasowanie.end() :].strip()
-        # Spis treści ma nagłówki przepisów bez treści, po nich od razu idzie następny przepis.
         if not reszta and not any(w.strip() for w in linie[i + 1 : j]):
             continue
-        return i, j, reszta
-    return None
+        (przytoczone if glebie[i] else wlasne).append((i, j, reszta))
+    # Niedomknięty cudzysłów w tekście aktu też daje głębokość, dlatego jedyny przepis „przytoczony” zostaje przyjęty.
+    znalezione = wlasne or przytoczone
+    return znalezione[0] if len(znalezione) == 1 else None
 
 
 def _przepis(linie: list[str], poziomy: tuple[tuple[str, str], ...]) -> str | None:
@@ -498,22 +510,22 @@ def podstawy_starego_rejestru(katalog: Path) -> tuple[tuple[str, Podstawa], ...]
         ):
             stale[wezel.targets[0].id] = wezel.value.value
     wynik: list[tuple[str, Podstawa]] = []
-    for wezel in ast.walk(drzewo):
-        if not (isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name) and wezel.func.id == "Regula"):
+    for wywolanie in ast.walk(drzewo):
+        if not (isinstance(wywolanie, ast.Call) and isinstance(wywolanie.func, ast.Name) and wywolanie.func.id == "Regula"):
             continue
-        argumenty = {slowo.arg: slowo.value for slowo in wezel.keywords}
+        argumenty = {slowo.arg: slowo.value for slowo in wywolanie.keywords}
         klucz_wezel = argumenty.get("klucz")
         if isinstance(klucz_wezel, ast.Name) and klucz_wezel.id in stale:
             klucz = stale[klucz_wezel.id]
         elif isinstance(klucz_wezel, ast.Constant) and isinstance(klucz_wezel.value, str):
             klucz = klucz_wezel.value
         else:
-            raise ValueError(f"{plik.name}:{wezel.lineno}: klucz Regula nie jest stałą napisową")
+            raise ValueError(f"{plik.name}:{wywolanie.lineno}: klucz Regula nie jest stałą napisową")
         podstawy = argumenty.get("podstawy")
         if podstawy is None:
             continue
         if not isinstance(podstawy, (ast.Tuple, ast.List)):
-            raise ValueError(f"{plik.name}:{wezel.lineno}: podstawy Regula nie są listą ani krotką")
+            raise ValueError(f"{plik.name}:{wywolanie.lineno}: podstawy Regula nie są listą ani krotką")
         for element in podstawy.elts:
             if not (isinstance(element, ast.Call) and isinstance(element.func, ast.Name) and element.func.id == "Podstawa"):
                 raise ValueError(f"{plik.name}:{element.lineno}: element podstaw Regula nie jest wywołaniem Podstawa")

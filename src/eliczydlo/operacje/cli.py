@@ -215,7 +215,7 @@ def _dodaj_pola(parser: argparse.ArgumentParser, op: OperacjaRejestru) -> None:
             continue
         pomoc = pole.etykieta + (f" ({pole.podpowiedz})" if pole.podpowiedz else "")
         if isinstance(typ, type) and issubclass(typ, Enum):
-            # Wybór przyjmuje nazwę członka, więc pomoc podaje tę samą pisownię (kontrakt FB: wartości Enum)
+            # Wybór przyjmuje nazwę członka, więc pomoc podaje tę samą pisownię
             pomoc += ": " + ", ".join(wartosc.name for wartosc in typ)
         if pole.poufne:
             # Pole poufne nie ma opcji w pomocy: wartość wolno podać tylko przez pytanie bez echa
@@ -431,21 +431,22 @@ def _grupa[D: DataclassInstance, W, R, P](
             dokumenty.append(wynik)
     if odmowy:
         return _odmowa_wejscia(odmowy, opcje.json)
-    try:
-        grupa = przygotuj_wiele(sr, opcje.config, wykonawca, op, tuple(dokumenty))
-    except Odmowa as odmowa:
-        return _odmowa_wejscia((odmowa.opis(),), opcje.json)
-    if not dokumenty:
-        _wypisz_zdania(grupa.zdania)
-        return _skladnia("podaj co najmniej jeden dokument")
-    if opcje.potwierdzam is None:
+    if opcje.potwierdzam is not None and dokumenty:
+        # Z potwierdzeniem podgląd liczy samo wykonanie. Tutaj odmówiłby powtórce, bo wysłany dokument nie ma już podglądu.
+        skrot, przepisane = opcje.potwierdzam, opcje.przepisz
+    else:
+        try:
+            grupa = przygotuj_wiele(sr, opcje.config, wykonawca, op, tuple(dokumenty))
+        except Odmowa as odmowa:
+            return _odmowa_wejscia((odmowa.opis(),), opcje.json)
+        if not dokumenty:
+            _wypisz_zdania(grupa.zdania)
+            return _skladnia("podaj co najmniej jeden dokument")
         _wypisz_grupe(op, grupa, opcje)
         zgoda = _zgoda(opcje, grupa.skrot, grupa.przepisz)
         if zgoda is None:
             return KOD_ODMOWA
         skrot, przepisane = zgoda
-    else:
-        skrot, przepisane = opcje.potwierdzam, opcje.przepisz
     wyniki = wykonaj_wiele(
         sr,
         ZlecenieGrupy(

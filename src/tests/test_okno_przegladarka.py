@@ -1,4 +1,4 @@
-"""Ramka okna: tryb przeglądarki i zlecenie ksiąg (FG 5a), potem pełne okno (FG 5b).
+"""Ramka okna: tryb przeglądarki i zlecenie ksiąg, potem pełne okno.
 
 Strona jest atrapą: zwykły proces Pythona, który drukuje linię JSON. Okno pywebview
 zastępuje atrapa modułu `webview`, więc testy nie potrzebują ekranu. Prawdziwe okno
@@ -90,7 +90,7 @@ class _Zdarzenie:
 
 class _Okno:
     def __init__(self) -> None:
-        self.events = SimpleNamespace(closed=_Zdarzenie())
+        self.events = SimpleNamespace(closed=_Zdarzenie(), shown=threading.Event())
         self.zamkniete = False
 
     def destroy(self) -> None:

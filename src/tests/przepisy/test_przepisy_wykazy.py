@@ -1,4 +1,4 @@
-"""Punkty „Przyjęcie” kroku FC-12: wykazy kodów dla przeniesienia ksiąg.
+"""Punkty „Przyjęcie”: wykazy kodów dla przeniesienia ksiąg.
 
 Wykazy czytane są z prawdziwych plików w `dane/`. Nazwy i kody są przepisane z rozporządzeń
 i ze schematu JPK_V7M(3), a nie wyliczane przez testowany kod.
@@ -12,7 +12,7 @@ from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.odmowa import Odmowa
 
 DZIEN_KONCA_2026 = date(2026, 12, 31)
-# Najstarszy okres, który przenosi FF. Kody muszą istnieć już od tego dnia.
+# Najstarszy okres objęty przeniesieniem ksiąg. Kody muszą istnieć już od tego dnia.
 NAJSTARSZY_OKRES_FF = date(2025, 1, 1)
 # Kaucja (K_360) ma pole w schemacie, ale jej przepisu nie ma w akty.toml, więc nie wchodzi do wykazu.
 KOD_KAUCJI = "K_360"

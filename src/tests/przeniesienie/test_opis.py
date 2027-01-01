@@ -18,7 +18,7 @@ from eliczydlo.przeniesienie.opis import (
     zarejestruj,
 )
 
-# Wzór z kontraktu FF, §7, z drugą kontrolą dla podstawy: dziewięć kolumn, dane fikcyjne.
+# Wzór z drugą kontrolą dla podstawy: dziewięć kolumn, dane fikcyjne.
 OPIS = """
 [[tabela]]
 stara = "ekwiwalent_urlopu_listy"

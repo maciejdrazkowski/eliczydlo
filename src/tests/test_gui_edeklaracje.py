@@ -187,7 +187,7 @@ def test_przycisk_przy_pliku_xml_otwiera_ten_sam_dialog_z_plikiem_i_wysyla_tak_s
 def test_plik_zmieniony_po_wygenerowaniu_blokuje_wysylke_z_przycisku_przy_pliku_xml(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, plik_xml
 ):
-    """FC-2: skrót z panelu idzie do polecenia; plik wygenerowany ponownie poza
+    """Skrót z panelu idzie do polecenia; plik wygenerowany ponownie poza
     panelem (inny skrót) nie jest wysyłany, a okno pokazuje powód i oddaje przyciski."""
     cfg, watek = watek_gotowy
     _formularz(monkeypatch, plik_xml)
@@ -213,7 +213,7 @@ def test_plik_zmieniony_po_wygenerowaniu_blokuje_wysylke_z_przycisku_przy_pliku_
 def test_zmiana_sciezki_w_dialogu_wylacza_sprawdzenie_skrotu_z_panelu(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, plik_xml, tmp_path
 ):
-    """FC-2: skrót dotyczy pliku z panelu; inny plik wybrany w dialogu idzie bez niego."""
+    """Skrót dotyczy pliku z panelu; inny plik wybrany w dialogu idzie bez niego."""
     cfg, watek = watek_gotowy
     inny = tmp_path / "inny.xml"
     inny.write_bytes(plik_xml.read_bytes())
@@ -229,7 +229,7 @@ def test_zmiana_sciezki_w_dialogu_wylacza_sprawdzenie_skrotu_z_panelu(
 
 
 def test_wlaczenie_wysylki_nie_czyta_isenabled_przy_wylaczonym_przodku(qtbot, watek_gotowy, plik_xml):
-    """FC-6: stan „wysyłka wolna” to flaga, nie `isEnabled` (fałsz też, gdy ekran jest wyłączony)."""
+    """Stan „wysyłka wolna” to flaga, nie `isEnabled` (fałsz też, gdy ekran jest wyłączony)."""
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
     ekran.setEnabled(False)

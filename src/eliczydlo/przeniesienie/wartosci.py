@@ -73,10 +73,10 @@ def nip_konfiguracji(pole: str, wartosc: object) -> str | None:
     """NIP z configu: dziesięć cyfr, jak CHECK w `podmiot` (migracja 0001). Inny kształt to zła wartość pola."""
     if wartosc is None:
         return None
-    napis = tekst(wartosc)
-    if napis is None or len(napis) != 10 or not napis.isdigit() or not napis.isascii():
-        raise ZlaWartosc(pole, wartosc, "dziesięć cyfr NIP", kod=KOD_ZLA_KONFIGURACJI)
-    return napis
+    # NIP w configu to tekst. Liczba zabrałaby zera wiodące, a lista NIP też wymaga tekstu.
+    if not isinstance(wartosc, str) or len(wartosc) != 10 or not wartosc.isdigit() or not wartosc.isascii():
+        raise ZlaWartosc(pole, wartosc, "dziesięć cyfr NIP w cudzysłowie", kod=KOD_ZLA_KONFIGURACJI)
+    return wartosc
 
 
 def data_konfiguracji(pole: str, wartosc: object) -> date | None:

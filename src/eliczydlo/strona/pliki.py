@@ -128,6 +128,24 @@ def odpowiedz_wyniku(plik: Plik, limit_bajtow: int, teraz: datetime) -> Response
     )
 
 
+def _rozne_nazwy(nazwy: list[str]) -> list[str]:
+    """Nazwy w archiwum bez powtórzeń. Dwa wpisy o jednej nazwie po rozpakowaniu dają jeden plik, więc drugi dostaje numer.
+
+    Wielkość liter się nie liczy, bo na Windows `A.pdf` i `a.pdf` to ten sam plik.
+    """
+    zajete: set[str] = set()
+    wynik: list[str] = []
+    for nazwa in nazwy:
+        sciezka = PurePosixPath(nazwa)
+        kandydat, numer = nazwa, 2
+        while kandydat.casefold() in zajete:
+            kandydat = f"{sciezka.stem} ({numer}){sciezka.suffix}"
+            numer += 1
+        zajete.add(kandydat.casefold())
+        wynik.append(kandydat)
+    return wynik
+
+
 def odpowiedz_archiwum(
     pliki: tuple[PlikDoPobrania, ...], korzenie: tuple[Path, ...], teraz: datetime
 ) -> Response:
@@ -135,8 +153,8 @@ def odpowiedz_archiwum(
     _sprawdz_limit(sum(plik.stat().st_size for plik in sprawdzone))
     bufor = io.BytesIO()
     with zipfile.ZipFile(bufor, "w", compression=zipfile.ZIP_DEFLATED) as archiwum:
-        for p, plik in zip(pliki, sprawdzone, strict=True):
-            archiwum.write(plik, arcname=p.nazwa)
+        for nazwa, plik in zip(_rozne_nazwy([p.nazwa for p in pliki]), sprawdzone, strict=True):
+            archiwum.write(plik, arcname=nazwa)
     # Nazwa archiwum składa się wyłącznie z cyfr i liter ASCII, więc nie trzeba jej kodować.
     return Response(
         content=bufor.getvalue(),

@@ -1,6 +1,6 @@
 """Dowód przeniesienia na fikcyjnych bazach.
 
-Każdy punkt „Przyjęcie” z kroku FF-6a ma osobny test, a wartości oczekiwane są przepisane z opisu.
+Każdy punkt „Przyjęcie” ma osobny test, a wartości oczekiwane są wpisane ręcznie.
 Zepsute przeniesienie każdego rodzaju daje dokładnie jedną niezgodność tego rodzaju.
 """
 
@@ -146,7 +146,7 @@ def test_ekwiwalent_zgodny_ma_sumy_36000_i_1384_62_po_obu_stronach(tmp_path: Pat
 
 
 def test_rachunek_ekwiwalentu_36000_razy_stawka_zaokragla_do_1384_62() -> None:
-    # Rachunek z opisu FF: 36000 × 0,0384615385 = 1384,615386 zł, od połowy do grosza. Dowód dostaje wartość zapisaną.
+    # Rachunek: 36000 × 0,0384615385 = 1384,615386 zł, od połowy do grosza. Dowód dostaje wartość zapisaną.
     assert zaokraglij(Decimal("36000") * Decimal("0.0384615385"), Zaokraglenie.GROSZ_OD_POLOWY) == Decimal("1384.62")
 
 

@@ -1116,7 +1116,18 @@ def _forma_prawna(z: Zrodlo, c: Cel, wpis: date | None) -> None:
         if od is None:
             return
         if okna_jdg:
-            okna_jdg[0] = replace(okna_jdg[0], od=od, zrodla=konfiguracja)
+            pierwsze = okna_jdg[0]
+            if pierwsze.do is not None and od > pierwsze.do:
+                # Okno od dnia po jego końcu dałoby od > do, a CHECK `"do" >= od` w forma_prawna odrzuciłby wstawienie.
+                c.odmowa(
+                    "rdzen.forma_prawna_od_po_oknie",
+                    (*konfiguracja, *pierwsze.zrodla),
+                    f"Forma prawna od {od.isoformat()} jest późniejsza niż koniec pierwszego okna JDG {pierwsze.do.isoformat()}. "
+                    "Okno formy nie może zaczynać się po swoim końcu.",
+                    "Popraw datę początku formy prawnej albo datę końca profilu podatkowego w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+                )
+                return
+            okna_jdg[0] = replace(pierwsze, od=od, zrodla=konfiguracja)
         else:
             okna_jdg = [_OknoFormy(forma, _opodatkowanie_spolki(forma), od, None, konfiguracja, None)]
     okna.extend(okna_jdg)

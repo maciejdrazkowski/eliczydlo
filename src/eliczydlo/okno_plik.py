@@ -14,7 +14,7 @@ from pathlib import Path
 PLIK_OKNA = "okno.toml"
 KLUCZ_SKROTOW = "skroty"
 _SEKCJA = "okno"
-# Brak pliku albo klucza oznacza włączone skróty, jak w opisie FH
+# Brak pliku albo klucza oznacza włączone skróty.
 _DOMYSLNE_SKROTY = True
 
 # Nagłówek tabeli `[sekcja]` albo tablicy `[[sekcja]]`; klucz w tablicy nie należy do `[okno]`

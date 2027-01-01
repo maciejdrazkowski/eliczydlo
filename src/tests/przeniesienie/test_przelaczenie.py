@@ -1,7 +1,7 @@
 """Przełączenie firmy: sprawdzenie, zgoda, wykonanie i przerwanie w każdym kroku W1 do W10.
 
 Stara baza jest mała, działa w trybie WAL i ma wpis zostawiony w `-wal`. Nowy plik buduje
-atrapa ładowania. Wartości oczekiwane są przepisane z opisów kroków FF-10a i FF-10b.
+atrapa ładowania. Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 """
 
 from __future__ import annotations
@@ -905,7 +905,7 @@ def test_json_odmowy_ma_liste_z_jednym_obiektem_fb(swiat: Path, capsys: pytest.C
     koperta = json.loads(capsys.readouterr().out)
 
     assert koperta["stan"] == "odmowa"
-    # Kontrakt FB: `odmowa` to lista obiektów, a przyczyna jest w `kod` i `komunikat`.
+    # `odmowa` to lista obiektów, a przyczyna jest w `kod` i `komunikat`.
     odmowy = koperta["odmowa"]
     assert isinstance(odmowy, list)
     assert len(odmowy) == 1

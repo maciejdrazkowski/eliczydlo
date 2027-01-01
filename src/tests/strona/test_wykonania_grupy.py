@@ -1,4 +1,4 @@
-"""Lista wykonań jednej grupy i przekierowanie po wysłaniu wielu dokumentów (FB-4b).
+"""Lista wykonań jednej grupy i przekierowanie po wysłaniu wielu dokumentów.
 
 Lista czyta bazę otwartej firmy w katalogu tymczasowym, więc pokazuje tylko wykonania tej firmy. Przekierowanie
 sprawdza sama funkcja wysyłki z atrapą usługi, bo prawdziwa operacja z polem liczbowym wiele leży w innym module testów.

@@ -1,4 +1,4 @@
-"""Walidacja zapisu danych przed odczytem: kroki FC-2b i FC-2a.
+"""Walidacja zapisu danych przed odczytem.
 
 Błąd w pliku to błąd programu, więc każdy przypadek sprawdza wyjątek `ValueError`, a nie `Odmowa`.
 """

@@ -1,4 +1,4 @@
-"""Przyjęcia FB-2a: odczyt, zapis i jedno wykonanie bez potwierdzenia.
+"""Przyjęcia: odczyt, zapis i jedno wykonanie bez potwierdzenia.
 
 Testy idą przez prawdziwą bazę w katalogu tymczasowym. Firmę i spis źródeł podstawiam,
 bo ich moduły powstają w innych krokach. Sesja, blokada i wykonawca są prawdziwe.

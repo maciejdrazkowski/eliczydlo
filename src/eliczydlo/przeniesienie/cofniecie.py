@@ -104,7 +104,7 @@ def podglad_cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> PodgladCofniecia:
 
 
 def cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
-    """Cofa przełączenie. Każdy krok zostawia stan, który opisuje tabela `cofnij` w planie FF.
+    """Cofa przełączenie. Każdy krok zostawia stan, który opisuje tabela `cofnij`.
 
     Wymaga potwierdzonego podglądu z tym samym skrótem. Powtórzenie z tym samym `id_polecenia`
     po zmianie nazwy zwraca zapisany wynik, a inne `id_polecenia` daje odmowę.

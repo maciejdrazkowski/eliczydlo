@@ -15,7 +15,7 @@ from eliczydlo.strona.straze import csrf_tokenu
 from eliczydlo.strona.ustawienia import ustawienia_z_zadania
 from eliczydlo.strona.widok import Komunikat
 
-# Statusy odmów strony z kontraktu FG. Odmowa bez wpisu to 409, a odmowa z polem formularza to 422.
+# Statusy odmów strony. Odmowa bez wpisu to 409, a odmowa z polem formularza to 422.
 STATUSY: Mapping[str, int] = {
     "strona.zly_bilet": 403,
     "strona.zly_klucz": 403,

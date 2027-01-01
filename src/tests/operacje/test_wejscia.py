@@ -1,4 +1,4 @@
-"""Jeden test wszystkich wejść (FB-7) i kontrola ekranów (FB-8).
+"""Jeden test wszystkich wejść i kontrola ekranów.
 
 Każdy przykład operacji idzie przez CLI, stronę, zdalnie i, dla operacji SIEC, przez zadanie w tle. Wszystkie wejścia
 zaczynają od tej samej kopii firmy po przygotowaniu przykładu. Wynik i zmiany w tabelach muszą być takie same.
@@ -498,7 +498,7 @@ def _zadanie_w_tle(przyklad: PrzykladOperacji, sr: Srodowisko, config: Path, skr
     dane = z_tekstow(op, _teksty(przyklad), dict(przyklad.pliki))
     if isinstance(dane, tuple):
         raise AssertionError(f"{przyklad.klucz}: zadanie w tle dostało złe wejście od wykonawcy testu")
-    if skrot is None:
+    if skrot is None and op.potwierdzenie is not None:
         _odmawia_podglad(sr, przyklad, config)
         return SkutekWejscia(stan="odmowa", kod=None, wynik=None, tabele=_tabele(config))
     if op.potwierdzenie is not None and op.potwierdzenie.wiele is not None:
@@ -753,7 +753,7 @@ def test_usluga_z_potwierdzeniem_wola_sprawdz(
     assert wywolania, f"{klucz}: usługa nie wywołała silnik.potwierdzenie.sprawdz"
 
 
-# --- Dokłada sam: błędy wejścia, które wykonuje test, a nie przykład (FB-7) ---
+# --- Dokłada sam: błędy wejścia, które wykonuje test, a nie przykład ---
 
 
 def _z_potwierdzeniem_i_wynikiem(zestaw: Zestaw) -> tuple[PrzykladOperacji, ...]:
@@ -868,7 +868,7 @@ def test_zdalny_zakres_odczyt_odrzuca_zapis(tmp_path: Path) -> None:
     assert _suma_bazy(config) == przed_suma
 
 
-# --- Zakres PROGRAM: jeden test na rejestrze programu, potem pokrycie (FB-7) ---
+# --- Zakres PROGRAM: jeden test na rejestrze programu, potem pokrycie ---
 
 
 @pytest.mark.parametrize("przyklad", ZESTAW_PROGRAMU.przyklady, ids=_identyfikatory(ZESTAW_PROGRAMU.przyklady))
@@ -885,7 +885,7 @@ def test_przyklady_programu_pokrywaja_caly_rejestr() -> None:
     assert _brakujace_przyklady(REJESTR_PROGRAMU, ZESTAW_PROGRAMU.przyklady) == ()
 
 
-# --- Ekrany (FB-8) ---
+# --- Ekrany ---
 
 
 def test_modul_probny_przechodzi_kontrole_ekranow() -> None:
@@ -933,7 +933,7 @@ def test_operacja_z_ekranem_spoza_krotki_ekranow_czerwieni() -> None:
     assert any("faktury.zakup_zapisz" in uwaga for uwaga in uwagi)
 
 
-# --- Dokłada sam i SIEC z potwierdzeniem (FB-7) ---
+# --- Dokłada sam i SIEC z potwierdzeniem ---
 
 
 class _ZabityProces(BaseException):
@@ -1106,7 +1106,7 @@ def test_operacja_z_wynikiem_pliku_na_stronie_to_formularz_i_pobranie(tmp_path: 
     assert pobranie.content.startswith(b"SQLite format 3\x00")
 
 
-# --- Program i spis modułów (FB-7) ---
+# --- Program i spis modułów ---
 
 
 def test_zakres_program_idzie_tylko_przez_cli_i_strone(
@@ -1131,7 +1131,7 @@ def test_kazdy_modul_spisu_ma_plik_przykladow(modul: types.ModuleType) -> None:
     assert brakujace == (), f"Moduł {modul.__name__}: brak przykładów dla {brakujace}"
 
 
-# --- SIEC z potwierdzeniem: przyjęcie i odrzucenie na wszystkich wejściach (FB-7) ---
+# --- SIEC z potwierdzeniem: przyjęcie i odrzucenie na wszystkich wejściach ---
 
 
 SIEC_ODPOWIEDZI: tuple[tuple[str, str, str], ...] = (
@@ -1169,7 +1169,7 @@ def test_siec_z_odpowiedzia_daje_ten_sam_stan_i_tabele_na_wejsciach(
         assert skutek.tabele == skutki["CLI"].tabele, f"{klucz}/{odpowiedz}: {nazwa} zmienia tabele inaczej niż CLI"
 
 
-# --- Zakres PROGRAM: każda operacja zakresu PROGRAM idzie tylko przez CLI i stronę lokalną (FB-7) ---
+# --- Zakres PROGRAM: każda operacja zakresu PROGRAM idzie tylko przez CLI i stronę lokalną ---
 
 
 PROGRAM_PRZYKLADY: tuple[PrzykladOperacji, ...] = tuple(
@@ -1202,7 +1202,7 @@ def test_zdalny_zakres_odrzuca_operacje_zakresu_program(przyklad: PrzykladOperac
     assert blad.value.kod == "zdalne.zakres_programu"
 
 
-# --- Zdalnie: wiele dokumentów (FB, Wiele dokumentów: zdalne daje listę w dane) ---
+# --- Zdalnie: wiele dokumentów (zdalne daje listę w dane) ---
 
 
 def _trzy_faktury(k: Kontekst) -> None:

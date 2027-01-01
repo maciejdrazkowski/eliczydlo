@@ -1,4 +1,4 @@
-"""Kontrola schematu: czy baza zgadza się z opisami `TABELE` i konwencjami FD.
+"""Kontrola schematu: czy baza zgadza się z opisami `TABELE`.
 
 `sprawdz` tylko czyta bazę. Zwraca po jednym komunikacie na każde naruszenie,
 a pusta krotka znaczy zgodność. Tabele techniczne migratora i przeniesienia nie

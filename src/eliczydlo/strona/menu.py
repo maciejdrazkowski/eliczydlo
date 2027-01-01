@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from eliczydlo.strona.ekrany import Ekran
 
 
-# Działy, w które wpada pozycja menu (N12-1-1, kontrakt FB, `Menu.grupa`). Nowy dział to zmiana planu, nie kodu.
+# Działy, w które wpada pozycja menu (`Menu.grupa`). Moduł nie dodaje własnego działu.
 DZIALY: tuple[str, ...] = (
     "Miesiąc",
     "Sprzedaż",
@@ -100,7 +100,7 @@ def sprawdz_ekrany(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ..
     return tuple(uwagi)
 
 
-# Ponad tyle widocznych pól operacja potrzebuje ekranu ręcznego (FB, rozdz. 5)
+# Ponad tyle widocznych pól operacja potrzebuje ekranu ręcznego
 NAJWYZEJ_WIDOCZNYCH_POL_BEZ_EKRANU = 8
 
 

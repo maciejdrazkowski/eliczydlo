@@ -449,8 +449,12 @@ def test_trzy_zle_wiersze_naraz_sa_wymienione_w_raporcie(
     assert "nr 1" in opisy and "'2026-02-30'" in opisy
     assert "nr 2" in opisy and "'zle'" in opisy
     assert "nr 3" in opisy and "'x'" in opisy
-    # Dobry wpis zostaje, bo zła wartość zatrzymuje tylko swój wiersz.
-    assert nowa.execute("SELECT id FROM zdarzenie_podmiotu").fetchall() == [(4,)]
+    # Dobry wpis zostaje, bo zła wartość zatrzymuje tylko swój wiersz. `zdarzenie_podmiotu.id` nadaje baza w kolejności
+    # zapisu, więc wpis 4 to jedyny wiersz, a jego pochodzenie (stare id 4) jest w `przeniesienie_id`.
+    assert nowa.execute("SELECT id FROM zdarzenie_podmiotu").fetchall() == [(1,)]
+    assert nowa.execute(
+        "SELECT stare_id, nowe_id FROM przeniesienie_id WHERE stara_tabela = 'dziennik_zdarzen' AND nowa_tabela = 'zdarzenie_podmiotu'"
+    ).fetchall() == [("4", 1)]
 
 
 def test_zepsuty_json_odmawia_wpis_ze_wskazaniem_a_reszta_idzie_dalej(

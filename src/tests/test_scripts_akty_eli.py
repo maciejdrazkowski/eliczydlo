@@ -339,7 +339,7 @@ def test_rodzaj_w_nazwie_katalogu_musi_byc_u_lub_t(tmp_path: Path, wartosc: str)
     assert any("spoza U i T" in r or "nazwa katalogu" in r for r in roznice)
 
 
-# --- FC-8: wynik „nie odczytano” bez sieci ---
+# --- wynik „nie odczytano” bez sieci ---
 
 def _atrapa_api(zepsute: tuple[str, ...]):
     """Dla zepsutych aktów API nie odpowiada, dla reszty daje pusty wynik bez zmieniających."""

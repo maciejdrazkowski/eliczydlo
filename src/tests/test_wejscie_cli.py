@@ -318,7 +318,7 @@ def test_kopia_startowa_nie_pokazuje_surowego_tekstu_bazy(
     assert main(["kpir", "status", "--config", str(config)]) == 0
     blad = capsys.readouterr().err
     assert "database or disk is full" not in blad
-    assert "Kopia nowych ksiąg się nie udała." in blad
+    assert "Kopia nowych ksiąg się nie udała: operacja nie zwróciła wyniku." in blad
 
 
 @pytest.mark.parametrize(

@@ -1,28 +1,31 @@
 """Plik `stary_schemat.tsv` jest zgodny ze świeżą bazą starego programu."""
 
-import importlib.util
+import subprocess
+import sys
 from pathlib import Path
-from types import ModuleType
 
 from eliczydlo.przeniesienie.zrodlo import STARY_SCHEMAT
 
-SCIEZKA_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+SRC = Path(__file__).resolve().parents[2]
 
+# Skrypt ładuje stary program, a testy nowego zakresu nie mogą go mieć w swoim procesie.
+KOD_PROCESU = """
+import runpy
+import sys
 
-def _zaladuj_skrypt() -> ModuleType:
-    """`scripts/` nie jest pakietem, więc skrypt ładujemy po ścieżce."""
-    specyfikacja = importlib.util.spec_from_file_location(
-        "stary_schemat_skrypt", SCIEZKA_SCRIPTS / "stary_schemat.py"
-    )
-    assert specyfikacja is not None and specyfikacja.loader is not None
-    modul = importlib.util.module_from_spec(specyfikacja)
-    specyfikacja.loader.exec_module(modul)
-    return modul
+skrypt = runpy.run_path(sys.argv[1])
+sys.stdout.buffer.write(skrypt["tekst_wzorca"](skrypt["swiezy_schemat"]()).encode("utf-8"))
+"""
 
 
 def test_stary_schemat_tsv_jest_aktualny() -> None:
-    skrypt = _zaladuj_skrypt()
+    wynik = subprocess.run(
+        [sys.executable, "-c", KOD_PROCESU, str(SRC / "scripts" / "stary_schemat.py")],
+        cwd=SRC,
+        capture_output=True,
+        check=False,
+        timeout=300,
+    )
 
-    tekst = skrypt.tekst_wzorca(skrypt.swiezy_schemat())
-
-    assert STARY_SCHEMAT.read_text(encoding="utf-8") == tekst
+    assert wynik.returncode == 0, wynik.stderr.decode("utf-8", errors="replace")
+    assert STARY_SCHEMAT.read_text(encoding="utf-8") == wynik.stdout.decode("utf-8")

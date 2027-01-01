@@ -1,4 +1,4 @@
-"""Tabela, zestawienie i zgody: przykłady z opisu FH-03a sprawdzone na wyrenderowanym HTML.
+"""Tabela, zestawienie i zgody: przykłady sprawdzone na wyrenderowanym HTML.
 
 Nie sprawdzają się tu przykłady, które zależą od przeglądarki: liczba widocznych wierszy przy
 1280 × 860, przewijanie zestawienia bez przesuwania strony, szybkie zmiany zgody i kolejność

@@ -1,4 +1,4 @@
-"""Przykłady operacji modułu rdzen dla wspólnego testu wejść (FB-7).
+"""Przykłady operacji modułu rdzen dla wspólnego testu wejść.
 
 Przykład z wynikiem albo z odmową, której kod test sprawdza. Operacje kopii i aktualizacji
 czytają config firmy, więc ich przykłady oznaczają `bez_firmy`, a wejścia dostają config, którego nie ma,

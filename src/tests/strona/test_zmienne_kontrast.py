@@ -1,4 +1,4 @@
-"""Kontrast par z tabeli w rozdziale Kontrast (FH) w obu motywach i próba kontrolna.
+"""Kontrast par z tabeli w rozdziale Kontrast w obu motywach i próba kontrolna.
 
 Wartości z tabeli są przepisane z opisu. Współczynnik liczy ta sama formuła WCAG z kolorów w zmienne.css.
 Para w tabeli ma wartość tylko wtedy, gdy opis ją podaje, a „liczy test” to None.

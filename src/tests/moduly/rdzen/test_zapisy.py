@@ -350,7 +350,7 @@ FORMY_I_VAT = (
     ),
 )
 
-# Wartości z opisu rodzajów wpłat, w kolejności z planu N10-1-1
+# Wartości rodzajów wpłat zapisane ręcznie; test wymaga tej samej kolejności co enum RodzajWplaty
 PLAN_RODZAJE_WPLAT: tuple[tuple[str, str], ...] = (
     ("PIT_ZALICZKA", "pit_zaliczka"),
     ("PIT_ROCZNY", "pit_roczny"),

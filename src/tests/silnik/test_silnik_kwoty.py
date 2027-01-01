@@ -1,4 +1,4 @@
-"""Kwoty i zaokrąglenia silnika. Oczekiwane wartości są przepisane z opisu kroku FA-1a, nie liczone kodem."""
+"""Kwoty i zaokrąglenia silnika. Oczekiwane wartości są wpisane ręcznie, nie liczone kodem."""
 
 from decimal import Decimal
 
@@ -34,7 +34,7 @@ def test_zloty_od_50_gr_dla_kwot_ujemnych_jest_symetryczny() -> None:
 
 
 def test_grosz_od_polowy_zaokragla_do_grosza_od_polowy() -> None:
-    # Regułę „do 0,01 od połowy” opisuje krok FA-1a. Wartości wyprowadzono z niej ręcznie.
+    # Wartości wyprowadzono ręcznie z reguły „do 0,01 od połowy”.
     assert zaokraglij(Decimal("1.234"), Zaokraglenie.GROSZ_OD_POLOWY) == Decimal("1.23")
     assert zaokraglij(Decimal("1.235"), Zaokraglenie.GROSZ_OD_POLOWY) == Decimal("1.24")
 

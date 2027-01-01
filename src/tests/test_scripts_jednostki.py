@@ -199,7 +199,7 @@ def test_ustep_5_artykulu_zawiera_zdanie_o_roku_2027() -> None:
 
 
 def test_brzmienie_trzech_jednostek_du_2026_1541_jest_w_danych() -> None:
-    # FC-5a: `akty_eli.py brzmienia` nie może zgubić tych trzech jednostek przy następnym zapisie.
+    # `akty_eli.py brzmienia` nie może zgubić tych trzech jednostek przy następnym zapisie.
     from eliczydlo.przepisy.zbior import wczytaj
     from eliczydlo.silnik.podstawa import Podstawa
 
@@ -390,3 +390,15 @@ def test_naglowek_narzedzia_nie_wchodzi_do_brzmienia_poz() -> None:
 def test_naglowek_w_srodku_tekstu_zostaje() -> None:
     # Na początku nagłówka nie ma: linia „# …” w środku to treść, nie blok narzędzia.
     assert normalizuj_zrodlo("Art. 1.\n# MP 2026 poz. 5 — tekst\nDalej.") == "Art. 1.\n# MP 2026 poz. 5 — tekst\nDalej."
+
+
+def test_przepis_innej_ustawy_przytoczony_w_obwieszczeniu_nie_zastepuje_wlasnego() -> None:
+    # Obwieszczenie o tekście jednolitym przytacza przed ustawą przepisy przejściowe z własnym art. 113.
+    obwieszczenie = (
+        "2. Podany tekst nie obejmuje art. 112 i art. 113 ustawy zmieniającej, które stanowią:\n"
+        "„Art. 112. Do spraw wszczętych stosuje się przepisy dotychczasowe.\n"
+        "Art. 113. Ustawa zmieniająca wchodzi w życie po 14 dniach.”.\n"
+    )
+    wycinek = wytnij_jednostke(obwieszczenie + AKT, "art. 113 ust. 1")
+    assert wycinek is not None
+    assert wycinek.startswith("1. Zwalnia się")

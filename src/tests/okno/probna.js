@@ -39,32 +39,27 @@ function krok(nazwa) {
 const TEKST_PROBNY = "tekst probny bez danych\n";
 
 // Wywołuje most tak, jak robi to pobrania.js (`_jsApiCallback` i `_returnValuesCallbacks`), z danymi w base64.
-// Zwraca wartość odpowiedzi mostu, a gdy jej brak, tekst z powodem: `brak mostu`, `brak odpowiedzi` albo `blad`.
-function wywolajMost(nazwa, dane, limitMs) {
+// Zwraca odpowiedź mostu, gdy przyjdzie, a `null`, gdy nie przyszła w `czasMs`. WebKitGTK przy CSP bez
+// `unsafe-eval` odrzuca zwrot, więc na Linuksie `null` jest zwykłym wynikiem. Prawdziwy skutek sprawdza test
+// po stronie programu: liczbę pytań o zapis i bajty pliku.
+function wywolajMost(nazwa, dane, czasMs) {
   return new Promise((ok) => {
     const most = window.pywebview;
     if (!most || typeof most._jsApiCallback !== "function") return ok("brak mostu");
     const funkcja = "zapisz_pobranie";
     const id = (Math.random() + "").substring(2);
-    const limitMostu = setTimeout(() => ok("brak odpowiedzi"), limitMs);
     most._returnValuesCallbacks[funkcja] = most._returnValuesCallbacks[funkcja] || {};
+    const limit = setTimeout(() => {
+      delete most._returnValuesCallbacks[funkcja][id];
+      ok(null);
+    }, czasMs);
     most._returnValuesCallbacks[funkcja][id] = function (zwrot) {
-      clearTimeout(limitMostu);
+      clearTimeout(limit);
       delete most._returnValuesCallbacks[funkcja][id];
       ok(zwrot.isError ? "blad" : JSON.parse(zwrot.value));
     };
     most._jsApiCallback(funkcja, [nazwa, dane], id);
   });
-}
-
-// Nieprawidłowe base64: most odpowiada `false` i nie pyta o miejsce zapisu.
-function mostBezOkna() {
-  return wywolajMost("probka.txt", "!!!", 5000);
-}
-
-// Prawidłowe base64: most zapisuje plik w miejscu, które podaje okno zapisu, i odpowiada `true`.
-function zapiszMostem() {
-  return wywolajMost("probka.txt", btoa(TEKST_PROBNY), 20000);
 }
 
 async function scenariusz() {
@@ -97,17 +92,18 @@ async function scenariusz() {
   wyniki.wyslano_status = odpowiedz.status;
 
   // Droga pobrań programu idzie przez most okna, a nie przez natywne `<a download>`. Okno zapisu otwiera się
-  // modalnie (WebView2 i GTK), a na CI nikt go nie zamknie. Próba wywołuje więc most z nieprawidłowym base64:
-  // most musi odpowiedzieć `false` bez pytania o miejsce zapisu. To sprawdza całą drogę: stronę, most i odpowiedź.
-  await krok("most");
-  wyniki.most_odpowiedz = await mostBezOkna();
+  // modalnie (WebView2 i GTK), a na CI nikt go nie zamknie. Próba wysyła więc przez most prawidłowy zapis
+  // (test sprawdza plik na dysku i liczbę pytań o miejsce zapisu), a potem nieprawidłowe base64, które nie może
+  // otworzyć okna zapisu.
   await krok("zapis");
-  wyniki.zapisano_mostem = await zapiszMostem();
+  wyniki.zapis_odpowiedz = await wywolajMost("probka.txt", btoa(TEKST_PROBNY), 2500);
+  await krok("nieprawidlowe");
+  wyniki.nieprawidlowe_odpowiedz = await wywolajMost("probka.txt", "!!!", 2500);
   await krok("strona");
   wyniki.strona_zostaje =
     location.pathname === "/" && document.getElementById("tekst") !== null;
 
-  // Powiększanie (FG krok 1): skróty Ctrl+plus, Ctrl+minus, Ctrl+0 i kółko z Ctrl nie mogą być
+  // Powiększanie: skróty Ctrl+plus, Ctrl+minus, Ctrl+0 i kółko z Ctrl nie mogą być
   // odwołane przez skrypt strony. Zdarzenia syntetyczne niczego nie powiększają, więc to sprawdza
   // tylko blokady w stronie; samo powiększenie okna przyjmuje ręcznie próba w prawdziwym oknie.
   const powiekszanie = [

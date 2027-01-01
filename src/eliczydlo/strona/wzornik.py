@@ -895,6 +895,7 @@ def _strony_makr() -> tuple[tuple[str, str, Strona], ...]:
         _makro("panel", "z-zamknieciem", "Sklep Testowy", "/zakupy", (Para("Data", "14.11.2026"),)),
         _makro("panel", "bez-zamkniecia", "Sklep Testowy", "", (Para("Data", "14.11.2026"),)),
         _makro("czesc", "ujecie", "Ujęcie w księdze", (Para("Konto", "401"),)),
+        _makro("czesci_formularza", "z-czescia", "", "Ujęcie w księdze", (Para("Konto", "401"),)),
         _makro("formularz_prosty", "zwykly", "/op/przyklad", "Zapisz", False, (), Pole("nazwa", "Nazwa", RodzajPola.TEKST, "Projekt")),
         _makro("formularz_prosty", "hx-ukryte", "/pierwsze-uruchomienie", "Dodaj firmę", True, (("droga", "istniejacy"),), Pole("config", "Ścieżka do config.toml", RodzajPola.TEKST, "")),
         _makro("droga", "zwykla", "droga-przyklad", "Przykładowa droga", "Jedno zdanie o drodze.", Pole("nazwa", "Nazwa", RodzajPola.TEKST, "Projekt")),

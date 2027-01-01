@@ -451,8 +451,10 @@ def test_odmowa_roku_niekompletnego_liczona_z_kopii_pokazuje_sie_pod_danina_bez_
     okno = serwer.okno(watek)
     okno.show()
     assert list(zapadka_okien_bledu) == []
-    okno._pokaz_ekran("pit11_danina")
     ekran = okno._ekran_pit11_danina
+    # Ekran zaczyna od roku bieżącego, a baza testu ma rok `ROK`.
+    ekran._rok.setValue(ROK)
+    okno._pokaz_ekran("pit11_danina")
     serwer.qtbot.waitUntil(lambda: "Danina nie została policzona" in ekran._danina_tresc.text(), timeout=60000)
     assert f"Brak remanentu początkowego dla roku {ROK}." in ekran._danina_tresc.text()
     assert list(zapadka_okien_bledu) == []

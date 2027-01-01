@@ -1,7 +1,7 @@
 """Przeniesienie kursów, profilu VAT i ustawień z modułu rdzen.
 
 Każdy test działa na małej starej bazie w katalogu tymczasowym. Dane są fikcyjne.
-Tabele nowej bazy są uproszczone do kolumn, których używa moduł, zgodnie z kontraktem FF.
+Tabele nowej bazy są uproszczone do kolumn, których używa moduł.
 """
 
 from __future__ import annotations

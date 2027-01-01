@@ -1,4 +1,4 @@
-"""Punkty „Przyjęcie” kroku FC-4: skala, rekompensata i walidacja tabel.
+"""Punkty „Przyjęcie”: skala, rekompensata i walidacja tabel.
 
 Skala i rekompensata czytają prawdziwe tabele z `dane/`. Walidacja używa małych plików TOML
 z fikcyjnymi danymi, żeby błąd zapisu był jedyną różnicą między przypadkami.

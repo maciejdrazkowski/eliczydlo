@@ -1,4 +1,4 @@
-"""Pokrycie i wrażliwość przykładów (kontrakt FE, pkt 4 i 5)."""
+"""Pokrycie i wrażliwość przykładów."""
 
 from __future__ import annotations
 

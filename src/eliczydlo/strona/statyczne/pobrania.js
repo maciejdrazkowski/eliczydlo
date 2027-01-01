@@ -26,17 +26,13 @@
     var funkcja = "zapisz_pobranie";
     var id = (Math.random() + "").substring(2);
     if (!most._returnValuesCallbacks[funkcja]) most._returnValuesCallbacks[funkcja] = {};
-    return new Promise(function (ok, bad) {
-      most._returnValuesCallbacks[funkcja][id] = function (zwrot) {
-        delete most._returnValuesCallbacks[funkcja][id];
-        if (zwrot.isError) {
-          bad(new Error(JSON.parse(zwrot.value).message));
-        } else {
-          ok(JSON.parse(zwrot.value));
-        }
-      };
-      most._jsApiCallback(funkcja, [nazwa, dane], id);
-    });
+    // Odpowiedź może nie wrócić: WebKitGTK przy CSP bez `unsafe-eval` odrzuca zwrot z programu. Zapis i pytanie
+    // odbywają się po stronie programu, więc strona nie czeka. Wpis zwrotu zdejmujemy, gdy przyjdzie.
+    most._returnValuesCallbacks[funkcja][id] = function () {
+      delete most._returnValuesCallbacks[funkcja][id];
+    };
+    most._jsApiCallback(funkcja, [nazwa, dane], id);
+    return Promise.resolve();
   }
 
   // Nazwa z datą idzie od serwera w Content-Disposition. Odnośnik z atrybutem download podaje nazwę ręcznie.

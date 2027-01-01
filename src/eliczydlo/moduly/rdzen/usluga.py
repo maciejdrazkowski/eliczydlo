@@ -370,7 +370,7 @@ def _utworz_baze(
         conn.close()
 
 
-# Status i zaliczki zwykłego CIT (FD: profil_cit) i kod bazy każdej wartości. Program ich nie zgaduje.
+# Status i zaliczki zwykłego CIT (profil_cit) i kod bazy każdej wartości. Program ich nie zgaduje.
 _STATUS_CIT_BAZA: dict[StatusCit, str] = {
     StatusCit.MALY: "maly",
     StatusCit.ROZPOCZYNAJACY: "rozpoczynajacy",
@@ -559,7 +559,11 @@ def _powod_kopii(blad: BaseException) -> str:
         return "brak praw do zapisu w katalogu kopii, popraw uprawnienia tego katalogu"
     if isinstance(blad, (FileExistsError, NotADirectoryError)):
         return "w miejscu katalogu kopii jest plik, a nie katalog; usuń albo przenieś ten plik"
-    if isinstance(blad, OSError) and blad.errno == errno.ENOSPC:
+    # Pełny dysk to ENOSPC systemu albo SQLITE_FULL, gdy SQLite nie ma już miejsca na zapis.
+    pelny_dysk = (isinstance(blad, OSError) and blad.errno == errno.ENOSPC) or (
+        isinstance(blad, sqlite3.Error) and blad.sqlite_errorcode == sqlite3.SQLITE_FULL
+    )
+    if pelny_dysk:
         return "na dysku zabrakło miejsca, zwolnij je"
     return "nie udało się zapisać kopii, szczegóły są w logu programu"
 

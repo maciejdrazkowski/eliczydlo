@@ -1,6 +1,6 @@
-"""Asercje dla przykładów FH, które dotąd sprawdzał tylko kod bez przeglądarki.
+"""Asercje dla przykładów, które dotąd sprawdzał tylko kod bez przeglądarki.
 
-Każdy test to jeden punkt „Przykłady” z planu, przy którym brakowało asercji na HTML, CSS albo JS.
+Każdy test to jeden punkt „Przykłady”, przy którym brakowało asercji na HTML, CSS albo JS.
 Zachowań wymagających przeglądarki (fokus, zegar, klawisze) pilnuje `test_przegladarka_wyglad.py`.
 """
 

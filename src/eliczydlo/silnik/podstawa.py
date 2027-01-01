@@ -1,6 +1,6 @@
 """Typy odczytu przepisów: podstawa, wartość, termin, tabela i protokół `Przepisy`.
 
-Treść przepisów przychodzi z danych (FC). Silnik czyta ją tylko przez te typy i przez `Przepisy`.
+Treść przepisów przychodzi z danych. Silnik czyta ją tylko przez te typy i przez `Przepisy`.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Interpreter ramki, tryb `--ramka` i kolejność argumentów strony (kontrakt FG, rozdz. 7 i 8).
+"""Interpreter ramki, tryb `--ramka` i kolejność argumentów strony.
 
 Test nie uruchamia procesów. Ścieżki instalacji są w katalogu tymczasowym, a `sys.executable` jest podmieniony.
 """

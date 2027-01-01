@@ -1,4 +1,4 @@
-/* FH-04b: tabela pól i podsumowanie */
+/* tabela pól i podsumowanie */
 .tabela-pol {
   display: grid;
   gap: var(--o3);
@@ -54,7 +54,7 @@
   color: var(--tekst-2);
 }
 
-/* FH-05. Panel, ślad kwoty i warianty */
+/* Panel, ślad kwoty i warianty */
 .panel {
   display: grid;
   gap: var(--o4);
@@ -195,7 +195,7 @@
   }
 }
 
-/* FH-04a: pole, formularz, braki */
+/* pole, formularz, braki */
 .formularz {
   display: grid;
   gap: var(--o4);
@@ -511,7 +511,7 @@
   padding-left: var(--o4);
 }
 
-/* FH-06a: pasek, komunikat i stany */
+/* pasek, komunikat i stany */
 .naglowek {
   display: grid;
   gap: var(--o2);
@@ -756,7 +756,7 @@
   }
 }
 
-/* FH-03a: tabela, zestawienie i zgody */
+/* tabela, zestawienie i zgody */
 .tabela,
 .zestawienie {
   display: grid;

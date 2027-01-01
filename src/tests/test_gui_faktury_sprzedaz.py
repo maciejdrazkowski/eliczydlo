@@ -580,8 +580,9 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
 
     # Twierdzenie 2: ostrzeżenie NAPRAWDĘ dotarło do odbiorcy (okna), nie
     # tylko istnieje gdzieś w wyniku warstwy usług.
-    assert len(wywolania_warning) == 1
-    tytul, tekst = wywolania_warning[0]
+    ostrzezenia = _bez_terminu_kpir(wywolania_warning)
+    assert len(ostrzezenia) == 1
+    tytul, tekst = ostrzezenia[0]
     assert "biał" in tytul.lower()
     assert "Zwolniony" in tekst
 
@@ -648,7 +649,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
         "SELECT * FROM faktura_sprzedazy WHERE nabywca_nip = ?", (_NABYWCA_NIP,)
     ).fetchone()
     assert wiersz["status"] == "przyjeta"
-    assert wywolania_warning == []
+    assert _bez_terminu_kpir(wywolania_warning) == []
 
 @pytest.mark.parametrize("watek_gotowy", [[_NABYWCA_NIP]], indirect=True)
 def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
@@ -1046,6 +1047,12 @@ def _ustaw_daty_roku_serii_2026(dialog: KreatorFakturyDialog) -> None:
     # 1 stycznia 2027 program odmawia roku serii przed KSeF, więc test czeka na sygnał, który nie przyjdzie.
     dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
     dialog._data_sprzedazy.setDate(QDate(2026, 8, 25))
+
+
+def _bez_terminu_kpir(ostrzezenia: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    # Faktura z sierpnia 2026 wpisana dziś jest po terminie KPiR i program słusznie o tym mówi.
+    # Testy białej listy sprawdzają tylko ostrzeżenia o kontrahencie.
+    return [(tytul, tekst) for tytul, tekst in ostrzezenia if "termin zapisu w KPiR" not in tytul]
 
 
 def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:

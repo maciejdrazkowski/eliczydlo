@@ -9,10 +9,11 @@ from __future__ import annotations
 import inspect
 import subprocess
 import sys
+import threading
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -26,7 +27,7 @@ class _Zdarzenie:
 
 class _Okno:
     def __init__(self) -> None:
-        self.events = types.SimpleNamespace(closed=_Zdarzenie())
+        self.events = types.SimpleNamespace(closed=_Zdarzenie(), shown=threading.Event())
         self.zniszczone = False
 
     def destroy(self) -> None:
@@ -50,6 +51,9 @@ class _Webview(types.ModuleType):
 
     def start(self, func: Callable[[_Okno], None] | None, args: tuple[_Okno], **kwargs: object) -> None:
         self.kwargs_start = kwargs
+        # Pywebview ustawia `shown`, gdy okno się pokazało, zanim pętla GUI wywoła funkcję startową.
+        for okno in args:
+            okno.events.shown.set()
         if func is not None:
             func(*args)
 
@@ -251,7 +255,7 @@ def test_serwer_na_http_daje_zly_adres() -> None:
 def test_zlecenie_z_odmowa_na_liscie_pokazuje_przyczyne(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, komunikaty: list[str]
 ) -> None:
-    # Odpowiedź budowana przez prawdziwy serializer operacji: odmowa to lista obiektów (kontrakt FB).
+    # Odpowiedź budowana przez prawdziwy serializer operacji: odmowa to lista obiektów.
     from eliczydlo.operacje.cli import _koperta, _odmowa
 
     odpowiedz = _koperta(
@@ -266,4 +270,61 @@ def test_zlecenie_z_odmowa_na_liscie_pokazuje_przyczyne(
 
     assert ramka.wykonaj_zlecenie((sys.executable, str(program)), zlecenie) == 1
     assert komunikaty == ["Zlecenia nie da się wykonać. Sprawdź plik zlecenia."]
+    assert zlecenie.exists()
+
+
+def _program_piszacy(tmp_path: Path, tresc: str, kod: int) -> Path:
+    program = tmp_path / "program.py"
+    program.write_text(f"import sys\nsys.stdout.write({tresc!r})\nsys.exit({kod})\n", encoding="utf-8")
+    return program
+
+
+def test_program_dostaje_wyjscie_utf8_niezaleznie_od_systemu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, komunikaty: list[str]
+) -> None:
+    # Na Windows potok ma kodowanie ANSI (cp1252), więc ramka każe programowi pisać UTF-8 przez zmienną środowiska.
+    # Sprawdzamy tę zmienną, a wynik z polskimi znakami musi trafić do pliku jako UTF-8.
+    wywolania: list[dict[str, str]] = []
+    prawdziwe: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+
+    def przechwyc(polecenie: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        wywolania.append(dict(kwargs["env"]))
+        return prawdziwe(polecenie, **kwargs)
+
+    monkeypatch.setattr(ramka.subprocess, "run", przechwyc)
+    wynik = '{"napis": "ęćłśż"}'
+    program = _program_piszacy(tmp_path, wynik, 0)
+    zlecenie = tmp_path / "zlecenie-ksiag.json"
+    zlecenie.write_text("{}", encoding="utf-8")
+
+    assert ramka.wykonaj_zlecenie((sys.executable, str(program)), zlecenie) == 0
+    assert wywolania[0]["PYTHONIOENCODING"] == "utf-8"
+    assert (tmp_path / "wynik-ksiag.json").read_text(encoding="utf-8") == wynik
+    assert not zlecenie.exists()
+    assert komunikaty == []
+
+
+def test_kod_0_bez_json_pokazuje_komunikat_i_zostawia_zlecenie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, komunikaty: list[str]
+) -> None:
+    # Wyjście, którego ramka nie umie odczytać, nie może zginąć po cichu: użytkownik dostaje znak.
+    program = _program_piszacy(tmp_path, "to nie jest json", 0)
+    zlecenie = tmp_path / "zlecenie-ksiag.json"
+    zlecenie.write_text("{}", encoding="utf-8")
+
+    assert ramka.wykonaj_zlecenie((sys.executable, str(program)), zlecenie) == 1
+    assert komunikaty == ["Program nie zwrócił wyniku zlecenia. Szczegóły w okno.log."]
+    assert zlecenie.exists()
+    assert "nie jest JSON-em" in (tmp_path / "okno.log").read_text(encoding="utf-8")
+
+
+def test_blad_programu_bez_odmowy_pokazuje_kod(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, komunikaty: list[str]
+) -> None:
+    program = _program_piszacy(tmp_path, "", 3)
+    zlecenie = tmp_path / "zlecenie-ksiag.json"
+    zlecenie.write_text("{}", encoding="utf-8")
+
+    assert ramka.wykonaj_zlecenie((sys.executable, str(program)), zlecenie) == 3
+    assert komunikaty == ["Zlecenia ksiąg nie udało się wykonać (kod 3)."]
     assert zlecenie.exists()

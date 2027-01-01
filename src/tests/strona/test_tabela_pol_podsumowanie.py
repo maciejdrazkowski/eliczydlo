@@ -1,4 +1,4 @@
-"""Tabela pól i podsumowanie: przykłady z opisu FH-04b sprawdzone na wyrenderowanym HTML."""
+"""Tabela pól i podsumowanie: przykłady sprawdzone na wyrenderowanym HTML."""
 
 from __future__ import annotations
 

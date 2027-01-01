@@ -1,7 +1,7 @@
 """Przeniesienie wpłat do urzędów z modułu rdzen: rodzaje, kwoty w groszach, odmowy i kontrola sum.
 
 Każdy test działa na małej starej bazie w katalogu tymczasowym. Dane są fikcyjne.
-Wartości oczekiwane są przepisane z opisu FF, a nie wyliczone funkcjami z kodu.
+Wartości oczekiwane są wpisane ręcznie, a nie wyliczone funkcjami z kodu.
 """
 
 from __future__ import annotations

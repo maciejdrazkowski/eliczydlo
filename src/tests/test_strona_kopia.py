@@ -1,6 +1,6 @@
 """Kopia do odczytu bez sieci: pobranie, ostatnia kopia i ochrona przed zapisem.
 
-Transport z FB-6 (`operacje.zdalny_klient.wywolaj`) jest zastąpiony atrapą, która oddaje
+Transport (`operacje.zdalny_klient.wywolaj`) jest zastąpiony atrapą, która oddaje
 prawdziwe typy `OdpowiedzZdalna` i `Plik`. Dane są fikcyjne.
 """
 

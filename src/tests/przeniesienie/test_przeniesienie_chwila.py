@@ -1,4 +1,4 @@
-"""Chwila starej bazy w zapisie UTC: wartości z opisu FF-3."""
+"""Chwila starej bazy w zapisie UTC: wartości wpisane ręcznie, nie liczone kodem."""
 
 import pytest
 

@@ -1,4 +1,4 @@
-"""Przyjęcia FB-2b: potwierdzenie, wysyłka z wynikiem i wiele dokumentów.
+"""Przyjęcia: potwierdzenie, wysyłka z wynikiem i wiele dokumentów.
 
 Testy idą przez prawdziwą bazę w katalogu tymczasowym. Bramka jest atrapą, która zapisuje
 wysłane numery i odpowiada według słownika w teście. Firmę i spis źródeł podstawiam, bo ich

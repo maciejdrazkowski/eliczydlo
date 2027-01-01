@@ -1,4 +1,4 @@
-"""Pola, formularz i braki: przykłady z opisu FH-04a sprawdzone na wyrenderowanym HTML."""
+"""Pola, formularz i braki: przykłady sprawdzone na wyrenderowanym HTML."""
 
 from __future__ import annotations
 
@@ -291,15 +291,27 @@ def test_zwykle_pole_z_przelicz_celuje_w_podsumowanie() -> None:
     assert 'hx-swap="outerHTML"' in html
 
 
-def test_pole_odswieza_podmienia_czesci_formularza() -> None:
+def test_pole_odswieza_w_czesciach_celuje_w_najblizszy_kontener() -> None:
+    # Pole TEKST stoi wewnątrz .formularz-czesci, więc podmiana wymienia najbliższy kontener
     html = _makro(
         "pole",
         f'p, przelicz="{PRZELICZ}"',
         p=Pole("rodzaj", "Rodzaj", RodzajPola.TEKST, odswieza=True),
     )
-    assert 'hx-target="next .formularz-czesci"' in html
+    assert 'hx-target="closest .formularz-czesci"' in html
     assert 'hx-select=".formularz-czesci"' in html
     assert 'hx-sync="this:replace"' in html
+
+
+def test_pole_listy_odswieza_celuje_w_kontener_za_nim() -> None:
+    # Lista stoi przed .formularz-czesci (patrz formularz), więc cel to kontener za nią
+    html = _makro(
+        "pole",
+        f'p, przelicz="{PRZELICZ}"',
+        p=Pole("rodzaj", "Rodzaj", RodzajPola.LISTA, wybory=(("1", "Jeden"),), odswieza=True),
+    )
+    assert 'hx-target="next .formularz-czesci"' in html
+    assert 'hx-select=".formularz-czesci"' in html
 
 
 def test_wybor_odswieza_ma_przelicz_takze_w_formularzu_bez_podsumowania() -> None:

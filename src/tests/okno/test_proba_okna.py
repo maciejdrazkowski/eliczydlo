@@ -6,8 +6,9 @@ i wtedy ramka wychodzi z kodem 0. Zamknięcie okna przez użytkownika tu nie jes
 sprawdzane: to ręczne przyjęcie.
 
 Ramka działa przez `ramka_z_atrapa_zapisu.py`, który podmienia tylko okno zapisu pywebview
-na ścieżkę w katalogu tymczasowym. Pobranie idzie prawdziwym mostem okna, a test porównuje
-bajty zapisanego pliku. Nieprawidłowe base64 sprawdza, że most nie pyta o miejsce zapisu.
+na ścieżkę w katalogu tymczasowym. Pobranie idzie prawdziwym mostem okna. Skutek sprawdzamy
+po stronie Pythona: dziennik wywołań okna zapisu i bajty pliku na dysku. Odpowiedź do strony
+może nie wrócić (WebKitGTK przy CSP bez `unsafe-eval`), więc jej brak nie jest błędem.
 Przekroczenie czasu nie kończy się samym `TimeoutExpired`: raport podaje krok, na którym próba stanęła.
 """
 
@@ -64,13 +65,26 @@ def test_okno_pokazuje_strone_probna_i_konczy_oba_procesy(tmp_path: Path) -> Non
     assert dane["powiekszanie_nieblokowane"] is True
     assert dane["wgrano_bajtow"] == 3
     assert dane["strona_zostaje"] is True
-    # Nieprawidłowe base64: most odpowiada `false` bez okna zapisu.
-    assert dane["most_odpowiedz"] is False, f"most odpowiedział: {dane.get('most_odpowiedz')!r}"
-    # Prawidłowe base64: most zapisuje plik w miejscu z atrapy okna i odpowiada `true`.
-    assert dane["zapisano_mostem"] is True, f"most zapisu odpowiedział: {dane.get('zapisano_mostem')!r}"
+
+    # Skutek po stronie Pythona: jedno pytanie o miejsce zapisu (od prawidłowego base64), plik z bajtami.
+    zapisy = [wpis for wpis in _dziennik(tmp_path) if wpis["okno"] == "zapis"]
+    assert len(zapisy) == 1, f"okno zapisu otwarte {len(zapisy)} razy, oczekiwano 1; {_ostatni_krok(wyniki)}"
+    assert zapisy[0]["nazwa"] == "probka.txt"
     assert cel.read_bytes() == PLIK_PROBNY
+    # Uszkodzone dane: użytkownik dowiaduje się od programu, bo strona nie dostaje odpowiedzi.
+    komunikaty = [wpis["tresc"] for wpis in _dziennik(tmp_path) if wpis["okno"] == "komunikat"]
+    assert len(komunikaty) == 1 and "uszkodzone dane" in str(komunikaty[0]), komunikaty
+
+    # Odpowiedź do strony: na WebView2 wraca, na WebKitGTK nie wraca. Jeśli wróciła, musi być zgodna.
+    assert dane["zapis_odpowiedz"] in (None, True), f"most zapisu: {dane['zapis_odpowiedz']!r}"
+    assert dane["nieprawidlowe_odpowiedz"] in (None, False), f"most nieprawidłowy: {dane['nieprawidlowe_odpowiedz']!r}"
     if sys.platform == "win32":
         assert "Edg/" in dane["agent"]
+
+
+def _dziennik(katalog: Path) -> list[dict[str, object]]:
+    plik = katalog / "dziennik-okna.json"
+    return json.loads(plik.read_text(encoding="utf-8")) if plik.exists() else []
 
 
 def _ostatni_krok(wyniki: Path) -> str:

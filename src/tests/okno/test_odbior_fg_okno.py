@@ -1,4 +1,4 @@
-"""Odbiór FG, kroki 5a, 5b i 8a po stronie okna: flagi strony na Windows, otwarcie pliku i wybór firmy.
+"""Odbiór po stronie okna: flagi strony na Windows, otwarcie pliku i wybór firmy.
 
 Dane są fikcyjne. Rejestr i `okno.toml` leżą w katalogu tymczasowym, a środowisko podaje się jawnie,
 więc test nie czyta ani nie zmienia prawdziwego rejestru.

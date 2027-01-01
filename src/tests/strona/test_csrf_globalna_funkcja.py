@@ -1,4 +1,4 @@
-"""Funkcja `csrf()` jest globalna w szablonach Jinja (kontrakt FG, krok 2a).
+"""Funkcja `csrf()` jest globalna w szablonach Jinja.
 
 Szablony dostają ją z globalnego środowiska. Renderowanie strony nadpisuje ją tym samym tokenem z kontekstu,
 więc dwie drogi dają ten sam wynik.

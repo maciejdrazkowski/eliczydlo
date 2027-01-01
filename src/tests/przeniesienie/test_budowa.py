@@ -1,7 +1,7 @@
 """Budowa nowej bazy: tabele niegotowych modułów, odmowa i przeniesienie częściowe.
 
 Stara baza jest mała, a ładowanie to atrapa, która kopiuje tylko tabelę `kontrahent`.
-Wartości oczekiwane są przepisane z opisu kroku FF-6b.
+Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 """
 
 import sqlite3

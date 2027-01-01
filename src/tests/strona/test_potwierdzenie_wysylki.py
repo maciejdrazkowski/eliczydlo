@@ -1,4 +1,4 @@
-"""Potwierdzenie i wynik wysyłki: przykłady z opisu FH-06b sprawdzone na wyrenderowanym HTML."""
+"""Potwierdzenie i wynik wysyłki: przykłady sprawdzone na wyrenderowanym HTML."""
 
 from __future__ import annotations
 

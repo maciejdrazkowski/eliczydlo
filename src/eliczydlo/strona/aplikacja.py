@@ -167,7 +167,7 @@ def _przekierowanie_firmy(_request: Request, wyjatek: Exception) -> Response:
 
 
 def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] = EKRANY) -> FastAPI:
-    """Aplikacja strony. `sr` zapisuje w stanie aplikacji dla tras operacji z FB.
+    """Aplikacja strony. `sr` zapisuje w stanie aplikacji dla tras operacji.
 
     `ekrany` domyślnie są programowe; rejestr bez modułów, które je zasilają, podaje `ekrany=()`.
     """

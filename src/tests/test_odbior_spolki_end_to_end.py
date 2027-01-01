@@ -1573,7 +1573,7 @@ def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     jako „co najmniej jeden", a nie „co najmniej dwa": na TEJ bazie
     otwarty jest jeden okres obrotowy i żaden się jeszcze nie skończył,
     a terminy roczne (CIT-8, sprawozdanie) liczą się po fixie 
-    pkt 4 z ostatniego ZAKOŃCZONEGO okresu. Termin JPK_KR_PD za 2026 ma datę z okresu.
+    pkt 4 z ostatniego ZAKOŃCZONEGO okresu. Termin JPK_KR_PD ma datę z okresu.
     Liczba 2 z listy wymagałaby
     zamkniętego roku poprzedniego, czyli innego przebiegu."""
     wyjscie = przebieg_cli.ogniwo("rozliczenie skrzynka").wyjscie
@@ -1581,8 +1581,8 @@ def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     assert "ZUS" not in wyjscie
     assert "JPK_PKPiR" not in wyjscie
     assert "Zaliczka CIT" in wyjscie
-    # Profil VAT tej bazy to miesięczny (JPK_V7M), więc JPK_KR_PD za 2026 ma termin z datą.
-    assert "JPK_KR_PD za okres obrotowy „2026”" in wyjscie
+    # Przebieg zakłada rok z zegara. Profil VAT to miesięczny (JPK_V7M), więc JPK_KR_PD ma termin z datą.
+    assert f"JPK_KR_PD za okres obrotowy „{_ROK_CLI}”" in wyjscie
 
 @pytest.mark.parametrize(
     ("dzis", "oczekiwane"),

@@ -1,4 +1,4 @@
-"""Przyjęcia FB-5: zadania w tle.
+"""Przyjęcia: zadania w tle.
 
 Testy idą przez prawdziwą bazę w katalogu tymczasowym. Firmę i spis źródeł podstawiam,
 bo ich moduły powstają w innych krokach. Kolejka, blokady i wykonawca są prawdziwe.

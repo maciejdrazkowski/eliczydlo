@@ -429,12 +429,12 @@ tresc = "47) składek na ubezpieczenie samochodu osobowego, innego niż określo
 jednostka = "art. 24a ust. 1e"
 
 [[jednostka.wersja]]
-od = 2026-04-01
+od = 2025-01-09
 do = 2026-06-30
-eli_tekstu = "DU/2026/592"
-stan_prawny = 2026-04-01
-sha256 = "c134a7f5add5453e906c01a910bd3cea0d1291129b71e6f71463fc35ca8c9370"
-tresc = "1e. Podmioty, o których mowa w ust. 1 i ust. 2 pkt 2 oraz art. 15 ust. 2, prowadzące księgę, księgi rachunkowe lub ewidencję środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić te księgi i ewidencję przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego te księgi i ewidencję po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym mowa w art. 45 ust. 1, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 Ordynacji podatkowej, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 Ordynacji podatkowej."
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "b3570b6e4bbea5d78d652c12456df8218c7db5a43fd29363236ca0fec7d49abc"
+tresc = "1e. Podmioty, o których mowa w ust. 1 i ust. 2 pkt 2 oraz art. 15 ust. 2, prowadzące księgę, księgi rachunkowe\nlub ewidencję środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić te księgi i ewidencję przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego te\nksięgi i ewidencję po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym\nmowa w art. 45 ust. 1, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej\nstrukturze logicznej, o której mowa w art. 193a § 2 Ordynacji podatkowej, na zasadach dotyczących przesyłania ksiąg\npodatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 Ordynacji podatkowej."
 
 [[jednostka.wersja]]
 od = 2026-07-01
@@ -447,24 +447,32 @@ tresc = "1e. Podmioty, o których mowa w ust. 1 i ust. 2 pkt 2 oraz art. 15 ust.
 jednostka = "art. 26 ust. 1 pkt 6a"
 
 [[jednostka.wersja]]
-od = 2026-04-01
-eli_tekstu = "DU/2026/592"
-stan_prawny = 2026-04-01
-sha256 = "20b56ee05330e00738231a9679f96c215c59373590a44dae2ced0048e5a0664a"
-tresc = "6a) wydatków ponoszonych przez podatnika z tytułu użytkowania sieci Internet, w wysokości nieprzekraczającej w roku podatkowym kwoty 760 zł;"
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "436958cd07463d67ea3136b8208a2ed901d015239edaddf58467016409eddf47"
+tresc = "6a) wydatków ponoszonych przez podatnika z tytułu użytkowania sieci Internet, w wysokości nieprzekraczającej w roku\npodatkowym kwoty 760 zł;"
 
 [[jednostka]]
 jednostka = "art. 26 ust. 5"
 
 [[jednostka.wersja]]
-od = 2026-04-01
-eli_tekstu = "DU/2026/592"
-stan_prawny = 2026-04-01
-sha256 = "cc4a5e50f78ea20b6ecc5850816a96ef9340de0abcdeeb9293833b0f88e9174b"
-tresc = "5. Łączna kwota odliczeń z tytułów określonych w ust. 1 pkt 9 nie może przekroczyć w roku podatkowym kwoty stanowiącej 6 % dochodu, z tym że odliczeniu nie podlegają darowizny poniesione na rzecz:\n1) osób fizycznych;\n2) osób prawnych oraz jednostek organizacyjnych niemających osobowości prawnej, prowadzących działalność gospodarczą polegającą na wytwarzaniu wyrobów przemysłu elektronicznego, paliwowego, tytoniowego, spirytusowego, winiarskiego, piwowarskiego, a także pozostałych wyrobów alkoholowych o zawartości alkoholu powyżej 1,5 %, oraz wyrobów z metali szlachetnych albo z udziałem tych metali, lub handlu tymi wyrobami."
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "6f73dc97e93812d16534f515c89719e38af50471a35ba7f4e03fa73df84c5ff1"
+tresc = "5. Łączna kwota odliczeń z tytułów określonych w ust. 1 pkt 9 nie może przekroczyć w roku podatkowym kwoty\nstanowiącej 6 % dochodu, z tym że odliczeniu nie podlegają darowizny poniesione na rzecz:\n1)   osób fizycznych;\n2)   osób prawnych oraz jednostek organizacyjnych niemających osobowości prawnej, prowadzących działalność gospodarczą polegającą na wytwarzaniu wyrobów przemysłu elektronicznego, paliwowego, tytoniowego, spirytusowego,\nwiniarskiego, piwowarskiego, a także pozostałych wyrobów alkoholowych o zawartości alkoholu powyżej 1,5 %, oraz\nwyrobów z metali szlachetnych albo z udziałem tych metali, lub handlu tymi wyrobami."
 
 [[jednostka]]
 jednostka = "art. 27 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "c6285810f90be612c4a2c2602df8f1c98fd5346cedd238cf23ce5ff870f3dd60"
+tresc = "1. Podatek dochodowy, z zastrzeżeniem art. 29–30f, pobiera się od podstawy jego obliczenia według następującej\nskali podatkowej:\nPodstawa obliczenia podatku w złotych            Podatek wynosi\n\nponad                  do\n\n120 000                   12 % minus kwota zmniejszająca podatek 3600 zł\n\n120 000                                          10 800 zł + 32 % nadwyżki ponad 120 000 zł"
 
 [[jednostka.wersja]]
 od = 2026-04-01

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sqlite3
@@ -130,8 +131,22 @@ def _migruj_z_bledem(conn: sqlite3.Connection, *, teraz: datetime) -> tuple[str,
     raise sqlite3.OperationalError("table przeniesienie_ksiag already exists")
 
 
+# System zgłasza brak miejsca kodem ENOSPC, a nie samym tekstem, więc atrapa ustawia kod.
 def _zrob_kopie_bez_miejsca(conn: sqlite3.Connection, katalog: Path, zegar: Zegar) -> Path:
-    raise OSError("brak miejsca na dysku")
+    raise OSError(errno.ENOSPC, "brak miejsca na dysku")
+
+
+def _zrob_kopie_z_innym_bledem_dysku(conn: sqlite3.Connection, katalog: Path, zegar: Zegar) -> Path:
+    raise OSError(errno.EIO, "błąd wejścia-wyjścia")
+
+
+# SQLite bez miejsca zgłasza SQLITE_FULL: limit stron wyczerpuje się przy zapisie dużego bloba.
+def _zrob_kopie_sqlite_bez_miejsca(conn: sqlite3.Connection, katalog: Path, zegar: Zegar) -> Path:
+    baza = sqlite3.connect(":memory:")
+    baza.execute("PRAGMA max_page_count = 2")
+    baza.execute("CREATE TABLE t (dane BLOB)")
+    baza.execute("INSERT INTO t VALUES (zeroblob(100000))")
+    raise AssertionError("SQLite nie zgłosił pełnej bazy")
 
 
 def _ustaw_mtime(plik: Path, chwila: datetime) -> None:
@@ -453,11 +468,39 @@ def test_nieudana_kopia_zatrzymuje_aktualizacje_i_baza_sie_nie_zmienia(
         _aktualizuj(katalog)
 
     assert blad.value.kod == "rdzen.kopia_nieudana"
-    assert blad.value.komunikat == "Kopia nie powstała: brak miejsca na dysku."
+    assert blad.value.komunikat == "Kopia nie powstała: na dysku zabrakło miejsca, zwolnij je."
     assert blad.value.co_dalej == (
         "Sprawdź wolne miejsce i uprawnienia katalogu kopii, potem spróbuj ponownie."
     )
     assert baza.read_bytes() == przed
+
+
+def test_inny_blad_dysku_przy_kopii_odsyla_do_logu(
+    firma: Kontekst, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usluga, "zrob_kopie", _zrob_kopie_z_innym_bledem_dysku)
+
+    with pytest.raises(Odmowa) as blad:
+        usluga.zrob_kopie_teraz(firma)
+
+    assert blad.value.komunikat == (
+        "Kopia nie powstała: nie udało się zapisać kopii, szczegóły są w logu programu."
+    )
+    nieudany = firma.conn.execute(
+        "SELECT szczegoly FROM kopia_zapasowa ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert nieudany == ("nie udało się zapisać kopii, szczegóły są w logu programu",)
+
+
+def test_pelny_sqlite_przy_kopii_daje_rade_o_miejscu(
+    firma: Kontekst, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usluga, "zrob_kopie", _zrob_kopie_sqlite_bez_miejsca)
+
+    with pytest.raises(Odmowa) as blad:
+        usluga.zrob_kopie_teraz(firma)
+
+    assert blad.value.komunikat == "Kopia nie powstała: na dysku zabrakło miejsca, zwolnij je."
 
 
 def test_dwie_kopie_tego_samego_dnia_maja_rozne_nazwy_i_dwa_wpisy(firma: Kontekst) -> None:
@@ -510,11 +553,11 @@ def test_ostatnia_kopia_oddaje_udana_gdy_nowsza_nieudana(
         usluga.zrob_kopie_teraz(firma)
 
     assert blad.value.kod == "rdzen.kopia_nieudana"
-    assert blad.value.komunikat == "Kopia nie powstała: brak miejsca na dysku."
+    assert blad.value.komunikat == "Kopia nie powstała: na dysku zabrakło miejsca, zwolnij je."
     nieudany = firma.conn.execute(
         "SELECT udane, szczegoly FROM kopia_zapasowa ORDER BY id DESC LIMIT 1"
     ).fetchone()
-    assert nieudany == (0, "brak miejsca na dysku")
+    assert nieudany == (0, "na dysku zabrakło miejsca, zwolnij je")
     ostatnia = ostatnia_kopia(firma, RodzajKopii.ZRZUT)
     assert ostatnia is not None
     assert ostatnia.id == udana.id
@@ -550,7 +593,7 @@ def test_sprzatnij_robocze_kasuje_tylko_plik_starszy_niz_doba(tmp_path: Path) ->
 
 
 def test_usluga_kopia_oddaje_plik_sqlite_z_nip_i_ta_sama_baza(firma: Kontekst) -> None:
-    # Kopia poza komputer (FB-6): jeden plik SQLite z NIP-em w nazwie, z tymi samymi tabelami co otwarta baza
+    # Kopia poza komputer: jeden plik SQLite z NIP-em w nazwie, z tymi samymi tabelami co otwarta baza
     plik = usluga.kopia(firma, usluga.Kopia())
     nip = firma.conn.execute("SELECT nip FROM podmiot WHERE id = 1").fetchone()[0]
     assert plik.nazwa == f"eliczydlo-kopia-{nip}.sqlite"

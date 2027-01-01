@@ -1,7 +1,7 @@
 """Cofnięcie przełączenia: blokady, wpisy po przełączeniu, nieaktualne potwierdzenie i przerwanie w C1 do C9.
 
 Stara firma i nowe księgi są fikcyjne i powstają w katalogu tymczasowym. Blokady w nowych księgach zapisuje
-ta sama funkcja, którą woła przełączenie. Wartości oczekiwane są przepisane z opisu kroku FF-11.
+ta sama funkcja, którą woła przełączenie. Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 """
 
 from __future__ import annotations

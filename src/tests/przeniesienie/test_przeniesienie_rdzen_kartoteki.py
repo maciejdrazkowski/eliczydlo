@@ -1,7 +1,7 @@
 """Przeniesienie kartotek firmy z modułu rdzen: podmiot, forma, osoby, umowy, wspólnicy, okresy, kontrahenci, zmiany.
 
 Każdy test działa na małej starej bazie w katalogu tymczasowym. Dane są fikcyjne.
-Nowa baza ma tylko kolumny, których zapisuje moduł, zgodnie z kontraktem FF.
+Nowa baza ma tylko kolumny, których zapisuje moduł.
 """
 
 from __future__ import annotations
@@ -204,9 +204,10 @@ CREATE TABLE oswiadczenie (
 """
 
 # Config firmy w starej bazie: NIP, regon, forma i początek działalności. Dzień jako data TOML.
+# Status VAT jest w configu, bo baza testu nie ma profilu VAT. Bez niego program pytałby o status, a test bada co innego.
 KONFIG_FIRMY: Mapping[str, object] = {
     "firma": {"nip": "1122003017", "regon": "123456785", "forma_prawna": "sp_cywilna"},
-    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1)},
+    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1), "status_vat": "niezarejestrowany"},
 }
 
 # Odpowiedzi użytkownika na sprawy, które program zadaje, gdy stara baza ich nie zna.
@@ -323,7 +324,10 @@ def test_podmiot_bez_daty_rozpoczecia_pyta_uzytkownika(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
     _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01T10:00:00.000Z"})
-    konfiguracja: Mapping[str, object] = {"firma": {"nip": "1122003017", "forma_prawna": "jdg"}}
+    konfiguracja: Mapping[str, object] = {
+        "firma": {"nip": "1122003017", "forma_prawna": "jdg"},
+        "dzialalnosc": {"status_vat": "niezarejestrowany"},
+    }
     odpowiedzi = {**ODPOWIEDZI_DOMYSLNE, "rdzen.podmiot_data_rozpoczecia": "2019-04-01"}
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=odpowiedzi, konfiguracja=konfiguracja)
@@ -355,6 +359,48 @@ def test_przeksztalcenie_bez_wiersza_pyta_o_dzien_formy(
 
     assert cel.sprawy == ()
     assert _wiersze(nowa, "SELECT forma, ksiega, od FROM forma_prawna") == [("SPOLKA_CYWILNA", "KPIR", "2019-04-01")]
+
+
+KONFIG_JDG: Mapping[str, object] = {
+    "firma": {"nip": "1122003017", "forma_prawna": "jdg"},
+    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1), "status_vat": "niezarejestrowany"},
+}
+
+
+def test_forma_od_po_koncu_pierwszego_okna_jdg_to_odmowa_z_obiema_datami(
+    stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
+) -> None:
+    # Profil JDG kończy się 2019-06-30, a odpowiedź daje początek formy 2019-07-01. Okno od > do nie przejdzie CHECK.
+    _podmiot_firmy(stara)
+    _profil_podatkowy(stara, 1, obowiazuje_do="2019-06-30")
+
+    cel, nowa = _przenies_do_konca(
+        nowa_baza, stara, odpowiedzi={"rdzen.forma_prawna_od": "2019-07-01"}, konfiguracja=KONFIG_JDG
+    )
+
+    assert [o.kod for o in cel.odmowy] == ["rdzen.forma_prawna_od_po_oknie"]
+    odmowa = cel.odmowy[0]
+    assert "od 2019-07-01" in odmowa.opis
+    assert "koniec pierwszego okna JDG 2019-06-30" in odmowa.opis
+    assert odmowa.co_dalej.startswith("Popraw datę początku formy prawnej")
+    assert Pochodzenie("config", "firma.forma_prawna") in odmowa.zrodla
+    assert Pochodzenie("profil_podatkowy", "1") in odmowa.zrodla
+    assert _wiersze(nowa, "SELECT COUNT(*) FROM forma_prawna") == [(0,)]
+
+
+def test_forma_od_rowny_koncowi_okna_jdg_przechodzi(
+    stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
+) -> None:
+    # od == do to jeszcze poprawne okno, bo CHECK wymaga tylko do >= od.
+    _podmiot_firmy(stara)
+    _profil_podatkowy(stara, 1, obowiazuje_do="2019-06-30")
+
+    cel, nowa = _przenies_do_konca(
+        nowa_baza, stara, odpowiedzi={**ODPOWIEDZI_DOMYSLNE, "rdzen.forma_prawna_od": "2019-06-30"}, konfiguracja=KONFIG_JDG
+    )
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa, 'SELECT forma, od, "do" FROM forma_prawna') == [("JDG", "2019-06-30", "2019-06-30")]
 
 
 def test_ubezpieczony_przenosi_osoby_z_flaga_aktywny(

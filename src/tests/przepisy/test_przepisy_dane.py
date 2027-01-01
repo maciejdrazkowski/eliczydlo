@@ -1,4 +1,4 @@
-"""Punkty „Przyjęcie” kroku FC-2 na prawdziwych danych z `dane/` i na małym katalogu TOML."""
+"""Punkty „Przyjęcie” na prawdziwych danych z `dane/` i na małym katalogu TOML."""
 
 import tomllib
 from datetime import date

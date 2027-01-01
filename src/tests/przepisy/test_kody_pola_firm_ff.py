@@ -1,4 +1,4 @@
-"""Kody pola ewidencji używane w fikcyjnych firmach FF istnieją na dzień początku każdego okresu firmy (FC-12).
+"""Kody pola ewidencji używane w fikcyjnych firmach istnieją na dzień początku każdego okresu firmy.
 
 Firmy leżą w `src/porownanie/firmy/<id>/`. Każdy `<modul>.toml` tej firmy, który wymienia kod `K_<n>`, musi mieć ten kod
 w tabeli `vat.pola_ewidencji` na dzień `od` każdego okresu. Dziś firmy niosą tylko `firma.toml` i `rdzen.toml`, więc

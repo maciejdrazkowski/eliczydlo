@@ -1,4 +1,4 @@
-"""Punkty FH, których HTML sam nie pokaże: szerokość, przewijanie, fokus, klawisze, zegar htmx i odpowiedzi.
+"""Punkty, których HTML sam nie pokaże: szerokość, przewijanie, fokus, klawisze, zegar htmx i odpowiedzi.
 
 Biegną w prawdziwym Chromium wskazanym zmienną `CHROMIUM`. Bez niej pomijają się z powodem,
 więc bieg bez przeglądarki tych punktów nie dowodzi. Każdy test składa własną stronę z makr

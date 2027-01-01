@@ -90,7 +90,7 @@ _WIERSZE_TABELI: tuple[tuple[Wzor, date, Przesuniecie, date, date], ...] = (
     (Odstep(_TYGODNIE, 2, True), date(2027, 6, 30), _BRAK, date(2027, 6, 16), date(2027, 6, 16)),
     # miesiące przed, S5b-107 plan połączenia
     (Odstep(_MIESIACE, 1, True), date(2027, 6, 15), _BRAK, date(2027, 5, 15), date(2027, 5, 15)),
-    # dni powszednie po zdarzeniu, N10-2 wydanie dokumentów
+    # dni powszednie po zdarzeniu, wydanie dokumentów
     (Odstep(_DNI_POWSZEDNIE, 2, False), date(2027, 1, 15), _BRAK, date(2027, 1, 18), date(2027, 1, 18)),
     # dzień roboczy od daty z pisma, N11 termin z liczbą dni od użytkownika
     (TegoDnia(), date(2027, 1, 10), _NASTEPNY, date(2027, 1, 10), date(2027, 1, 11)),

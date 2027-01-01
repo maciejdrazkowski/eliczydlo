@@ -150,7 +150,7 @@ def _para_zgodna(para: str, wartosci: Mapping[str, WartoscOczekiwana]) -> bool:
 
 
 # Wartość „nie ma” mówi wprost, że wynik nie ma tego pola. Zgadza się tylko wtedy, gdy przykład tego pola nie wymienia,
-# bo klucze `[sprawdzenie]` są równe kluczom wyniku (kontrakt FE, punkt 4). Pominięte pole (brak w obserwacji) to dalej błąd.
+# bo klucze `[sprawdzenie]` są równe kluczom wyniku. Pominięte pole (brak w obserwacji) to dalej błąd.
 BRAK_POLA_WYNIKU = "nie ma"
 
 

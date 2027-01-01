@@ -7,16 +7,31 @@ Ramka nie ma trybu testowego, więc ten skrypt podmienia dwie rzeczy przed `main
   więc plik nie jest otwierany.
 
 Wywołanie: `ramka_z_atrapa_zapisu.py CEL -- PROGRAM... -- ARGUMENTY...`, czyli argumenty ramki po CEL.
+
+Każde wywołanie okna zapisu i pytania trafia do `dziennik-okna.json` obok CEL. Odpowiedź do strony może nie
+wrócić (WebKitGTK), więc to dziennik po stronie Pythona mówi, co program faktycznie zrobił.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType
 
 RAMKA = Path(__file__).resolve().parents[2] / "eliczydlo" / "okno" / "ramka.py"
+NAZWA_DZIENNIKA = "dziennik-okna.json"
+_blokada = threading.Lock()
+
+
+def _zapisz_w_dzienniku(katalog: Path, wpis: dict[str, object]) -> None:
+    with _blokada:
+        plik = katalog / NAZWA_DZIENNIKA
+        wpisy: list[object] = json.loads(plik.read_text(encoding="utf-8")) if plik.exists() else []
+        wpisy.append(wpis)
+        plik.write_text(json.dumps(wpisy, ensure_ascii=False), encoding="utf-8")
 
 
 def zainstaluj(cel: Path) -> ModuleType:
@@ -36,13 +51,21 @@ def zainstaluj(cel: Path) -> ModuleType:
         # Inne okna (otwarcie pliku, wybór configu) tej próby nie używa.
         if dialog_type != webview.FileDialog.SAVE:
             return None
+        _zapisz_w_dzienniku(cel.parent, {"okno": "zapis", "nazwa": save_filename})
         return (str(cel),)
 
     def pytanie(_tytul: str, tresc: str) -> bool:
-        return "Otworzyć" not in tresc
+        odpowiedz = "Otworzyć" not in tresc
+        _zapisz_w_dzienniku(cel.parent, {"okno": "pytanie", "tresc": tresc, "odpowiedz": odpowiedz})
+        return odpowiedz
+
+    def komunikat(_tytul: str, tresc: str) -> None:
+        # Prawdziwe okno systemowe czekałoby na kliknięcie i zatrzymało próbę.
+        _zapisz_w_dzienniku(cel.parent, {"okno": "komunikat", "tresc": tresc})
 
     webview.Window.create_file_dialog = zapis
     ramka.zapytaj_systemowo = pytanie
+    ramka.komunikat_systemowy = komunikat
     return ramka
 
 

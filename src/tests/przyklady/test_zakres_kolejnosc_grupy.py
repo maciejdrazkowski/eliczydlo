@@ -1,4 +1,4 @@
-"""Zakres grupowego biegu i kolejność commitów na gałęzi (kontrakt FE, krok FE-3).
+"""Zakres grupowego biegu i kolejność commitów na gałęzi.
 
 Drzewa są fikcyjne: zakres dostaje listę ścieżek, a kolejność działa na tymczasowym repozytorium git.
 """

@@ -1,6 +1,6 @@
 """Operacje przeniesienia: rejestr, osobny proces, raport bez zmian i odtworzenie kopii.
 
-Wartości oczekiwane są przepisane z opisu kroku FF-16. Funkcje przelaczenia i odtworzenia są
+Wartości oczekiwane są wpisane ręcznie, nie liczone kodem. Funkcje przelaczenia i odtworzenia są
 podmieniane tam, gdzie test sprawdza przekazanie danych, a nie przebieg przełączenia.
 """
 

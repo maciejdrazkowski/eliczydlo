@@ -67,4 +67,12 @@ def _zamaskuj_rekord(rekord: logging.LogRecord) -> None:
 
 
 def _zamaskuj_wartosc(wartosc: object) -> object:
-    return zamaskuj(wartosc) if isinstance(wartosc, str) else wartosc
+    if isinstance(wartosc, str):
+        return zamaskuj(wartosc)
+    if wartosc is None or isinstance(wartosc, int | float):
+        return wartosc
+    # Adres bywa obiektem (np. `httpx.URL`), a jego tekst powstaje dopiero przy zapisie, więc sprawdza się go tutaj.
+    # Obiekt bez sekretu zostaje sobą, bo formatery czytają jego typ.
+    tekst = str(wartosc)
+    zamaskowany = zamaskuj(tekst)
+    return wartosc if zamaskowany == tekst else zamaskowany

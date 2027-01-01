@@ -233,6 +233,9 @@ def _wczytaj_rok(qtbot, ekran, *, wierszy: int) -> None:
     (wynik albo odmowa) wrócą z wątku. `setValue` odpala `_pokaz` tylko przy
     zmianie wartości, więc wywołanie `._pokaz()` jest jawne; podwójne zlecenie
     tego samego odczytu jest nieszkodliwe."""
+    # Pokazany ekran czyta już rok bieżący. Jego spóźniona odpowiedź spełniłaby warunek niżej zamiast wyniku za `ROK`.
+    qtbot.waitUntil(lambda: not ekran._w_toku, timeout=5000)
+    ekran._danina_tresc.setText("")
     ekran._rok.setValue(ROK)
     ekran._pokaz()
     qtbot.waitUntil(

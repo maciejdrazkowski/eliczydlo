@@ -51,6 +51,10 @@ if TYPE_CHECKING:
 
 # Pola żądania. Inny klucz to odmowa, bo program nie zgaduje, dokąd miał trafić.
 _POLA_ZADANIA = frozenset({"wersja", "operacja", "id_polecenia", "dane", "potwierdzam", "przepisz", "pliki"})
+# Żądanie bez właściciela (pusty `--osoba`): odmowa zanim cokolwiek się wykona.
+KOD_BRAK_WLASCICIELA = "zdalne.brak_wlasciciela"
+# Firma ma config, ale nie ma pliku bazy: nie ma z czego czytać ani zapisywać.
+KOD_BAZA_BRAK = "zdalne.baza_brak"
 
 
 class ZakresZdalny(Enum):
@@ -83,6 +87,16 @@ def obsluz(
     sr: Srodowisko,
 ) -> int:
     """Czyta jedno żądanie z `wejscie`, wykonuje je i zapisuje jedną odpowiedź na `wyjscie`. Zwraca kod wyjścia."""
+    # Bez właściciela nie wiadomo, czyj to zapis, więc odmowa przed czytaniem żądania i przed dotknięciem bazy
+    if not osoba.strip():
+        odmowa = OpisOdmowy(
+            kod=KOD_BRAK_WLASCICIELA,
+            komunikat="Żądanie nie podaje właściciela (osoby), więc nie wiadomo, czyje to polecenie.",
+            co_dalej="Podaj właściciela w opcji --osoba.",
+            pole="osoba",
+            przepisy=(),
+        )
+        return _wyslij(wyjscie, _Odpowiedz(KOD_SKLADNIA, "odmowa", None, odmowy=(odmowa,)))
     try:
         zadanie = _czytaj_zadanie(wejscie)
     except Odmowa as blad:
@@ -110,6 +124,17 @@ def _wykonaj(
     op = _operacja(sr, zadanie.operacja)
     _sprawdz_zakres(op, zakres)
     _sprawdz_potwierdzenie(op, zadanie)
+    # Config bez pliku bazy to firma niezałożona albo z przeniesioną bazą. Nieznana operacja i zły zakres mają
+    # pierwszeństwo, bo ich przywrócenie bazy nie naprawi.
+    if not sr.baza(config).is_file():
+        odmowa = OpisOdmowy(
+            kod=KOD_BAZA_BRAK,
+            komunikat="Firma ma config, ale nie ma pliku jej bazy, więc nie ma z czego czytać ani zapisywać.",
+            co_dalej="Załóż firmę albo przywróć bazę z kopii, potem ponów żądanie.",
+            pole=None,
+            przepisy=(),
+        )
+        return _Odpowiedz(KOD_ODMOWA, "odmowa", zadanie.id_polecenia, odmowy=(odmowa,))
     if _wiele(op):
         return _wykonaj_wiele(sr, config, wykonawca, op, zadanie)
     teksty = teksty_z_json(op, zadanie.dane)

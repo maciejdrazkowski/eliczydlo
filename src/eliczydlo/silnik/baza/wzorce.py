@@ -1,4 +1,4 @@
-"""Wyzwalacze tabeli z jej opisu: wzorce z rozdziału 3 kontraktu FD i reguły klas.
+"""Wyzwalacze tabeli z jej opisu: wzorce i reguły klas.
 
 `wyzwalacze` zwraca tekst SQL, który migracja wkleja po `CREATE TABLE`. Nazwy to
 `trg_<tabela>_<rola>`, a dla tabeli pozycji `trg_<pozycje>_<wstaw|zmiana|usun>`.

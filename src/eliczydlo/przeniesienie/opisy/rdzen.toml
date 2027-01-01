@@ -361,7 +361,7 @@ zastosowano_ts = "CHWILA"
 dziennik_wpis_id = "CALKOWITA"
 entity_id = "ENTITY_ID"
 
-# Wpłaty do urzędów. Rodzaje wracają z nowych nazw na stare przez odwrócenie tabeli z FF. Dokument i pola
+# Wpłaty do urzędów. Rodzaje wracają z nowych nazw na stare przez odwrócenie tabeli. Dokument i pola
 # wskazujące na inne moduły to KLUCZ_NIEGOTOWY: ich stare wartości zatrzymują przeniesienie, aż przeniesie je właściciel.
 [[tabela]]
 stara = "wplata"

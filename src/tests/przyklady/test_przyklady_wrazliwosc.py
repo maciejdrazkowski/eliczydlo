@@ -1,4 +1,4 @@
-"""Wrażliwość progu zaliczki PIT i przechodzenie przykładów progu po obu zbiorach dopuszczalnych cech (kontrakt FE, pkt 4 i 5).
+"""Wrażliwość progu zaliczki PIT i przechodzenie przykładów progu po obu zbiorach dopuszczalnych cech.
 
 Dane są fikcyjne, wzorce leżą w katalogu testów. Wartości oczekiwane wpisano z opisu przykładów, nie z kodu.
 """

@@ -1,4 +1,4 @@
-"""Zapis jednostki prawa wg `gramatyka.JEDNOSTKA` (kroki FC-2b i FC-2a).
+"""Zapis jednostki prawa wg `gramatyka.JEDNOSTKA`.
 
 Każdy zapis z opisu kroku ma osobny przypadek, a zapis odrzucony nie może przejść przez gramatykę.
 """

@@ -1,4 +1,4 @@
-"""Przyjęcia FB-6 dla klienta: `ssh -C`, linia JSON przy logach i odrzucenie przerwanej odpowiedzi.
+"""Przyjęcia dla klienta: `ssh -C`, linia JSON przy logach i odrzucenie przerwanej odpowiedzi.
 
 Połączenia nie ma. `subprocess.Popen` jest podmieniony na atrapę, która zapamiętuje
 polecenie i wejście, a zwraca gotowe wyjście.

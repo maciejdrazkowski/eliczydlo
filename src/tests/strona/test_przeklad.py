@@ -1,4 +1,4 @@
-"""Zamiana typów silnika na typy widoku. Wartości oczekiwane są przepisane z opisu kroku FH-02."""
+"""Zamiana typów silnika na typy widoku. Wartości oczekiwane są wpisane ręcznie, nie liczone kodem."""
 
 from __future__ import annotations
 

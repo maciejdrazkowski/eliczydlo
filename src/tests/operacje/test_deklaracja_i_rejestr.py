@@ -1,4 +1,4 @@
-"""Deklaracja operacji i rejestr: każdy przypadek ValueError z opisu FB-1a ma osobny test."""
+"""Deklaracja operacji i rejestr: każdy przypadek ValueError ma osobny test."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def _cofajaca_i_wplata(cofa: CofaOperacja) -> tuple[Operacja[Dane, Wynik, Wynik,
     return wplata, wpis_cofnij
 
 
-# --- przypadki ValueError z opisu FB-1a -----------------------------------------------------------
+# --- przypadki ValueError -----------------------------------------------------------
 
 
 def test_pole_bez_pole_wejscia_daje_valueerror():
@@ -277,7 +277,7 @@ def test_plik_przy_odczycie_przechodzi():
     assert op.skutek is Skutek.ODCZYT
 
 
-# --- pozostałe przypadki konstruktora z kontraktu FB ----------------------------------------------
+# --- pozostałe przypadki konstruktora ----------------------------------------------
 
 
 def test_potwierdzenie_wysylki_bez_stan_wyniku_daje_valueerror():
@@ -429,7 +429,7 @@ def test_pusty_rejestr_jest_pusty():
 
 
 def test_rejestr_programu_ma_operacje_rdzenu():
-    # Moduł rdzen dopisany do spisu daje operacje do CLI, zdalnie i strony (FB-6)
+    # Moduł rdzen dopisany do spisu daje operacje do CLI, zdalnie i strony
     from eliczydlo.operacje.rejestr import REJESTR
 
     assert any(op.klucz.startswith("rdzen.") for op in REJESTR.wszystkie())

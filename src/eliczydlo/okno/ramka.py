@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 LIMIT_STRONY_S: Final = 90
 BILET_ZYCIE_S: Final = 60
+# Ile najwyżej czekamy na pokazanie okna przed zamknięciem go przez koniec strony.
+LIMIT_POKAZANIA_OKNA_S: Final = 15
 NAZWA: Final = "eLiczydło"
 SILNIK_WINDOWS: Final = "edgechromium"
 SILNIK_LINUX: Final = "gtk"
@@ -113,8 +115,12 @@ def zbuduj_most() -> tuple[object, Callable[[Window], None]]:
     i ścieżkę pliku, więc dopiero tu można zapytać „Otworzyć plik?”.
 
     Okno trzyma domknięcie, a nie atrybut obiektu, bo pywebview wykonuje po nazwie dowolny atrybut `js_api`,
-    także z dunderów. Na stronę wchodzi tylko nasz kod, a CSP `default-src 'self'` blokuje obcy.
-    także prywatny, o który poprosi strona. Obiekt ma więc tylko metodę `zapisz_pobranie`.
+    także prywatny. Obiekt ma więc tylko metodę `zapisz_pobranie`. Na stronę wchodzi tylko nasz kod, a CSP
+    `default-src 'self'` blokuje obcy.
+
+    Odpowiedź do strony nie zawsze wraca. pywebview oddaje wynik przez `evaluate_js`, a WebKitGTK odrzuca go przy CSP
+    bez `unsafe-eval`. Funkcja wykonuje się przed zwrotem, więc zapis i pytanie działają tak samo. Strona nie może
+    więc na odpowiedź czekać, a o nieudanym zapisie mówi program.
     """
     okno: list[Window] = []
 
@@ -124,6 +130,7 @@ def zbuduj_most() -> tuple[object, Callable[[Window], None]]:
         try:
             bajty = base64.b64decode(dane, validate=True)
         except ValueError:
+            komunikat_systemowy(NAZWA, "Plik nie został zapisany, bo strona oddała uszkodzone dane. Pobierz go jeszcze raz.")
             return False
         import webview
 
@@ -135,7 +142,11 @@ def zbuduj_most() -> tuple[object, Callable[[Window], None]]:
         if not wybrane:
             return False
         sciezka = Path(wybrane[0])
-        sciezka.write_bytes(bajty)
+        try:
+            sciezka.write_bytes(bajty)
+        except OSError as blad:
+            komunikat_systemowy(NAZWA, f"Plik {sciezka} nie został zapisany: {blad.strerror or blad}. Wybierz inne miejsce.")
+            return False
         if sciezka.suffix.lower() not in _WYKONYWALNE and zapytaj_systemowo(NAZWA, "Otworzyć plik?"):
             otworz_plik(sciezka)
         return True
@@ -276,40 +287,59 @@ def _zamknij_wejscie(uchwyt: subprocess.Popen[str]) -> None:
 
 def wykonaj_zlecenie(program: tuple[str, ...], zlecenie: Path) -> int:
     stan = zlecenie.parent
+    # Wynik programu czytamy jako UTF-8, więc program ma go tak pisać niezależnie od ustawień systemu. Na Windows
+    # potok ma kodowanie ANSI (cp1252), które nie zna „ę” ani „ć”, więc bez tego wynik z polskim tekstem nie wychodzi.
+    srodowisko = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     wynik = subprocess.run(
         (*program, "zlecenie-ksiag", "--plik", str(zlecenie)),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
+        errors="replace",
+        env=srodowisko,
         check=False,
     )
     if wynik.stderr:
         _zapisz_prywatnie(stan / "okno.log", wynik.stderr, dopisz=True)
     if wynik.returncode != 0:
-        _pokaz_odmowe_programu(wynik.stdout)
+        # Program, który nie oddaje odmowy, też musi dać użytkownikowi znak. Inaczej awaria jest niewidoczna.
+        if not _pokaz_odmowe_programu(wynik.stdout):
+            komunikat_systemowy(NAZWA, f"Zlecenia ksiąg nie udało się wykonać (kod {wynik.returncode}).")
         # Zlecenie zostaje na dysku, żeby nie przepadło po awarii.
         return wynik.returncode
-    # Wyjście, które nie jest JSON-em, to błąd programu, nie odmowa dla użytkownika.
-    json.loads(wynik.stdout)
+    try:
+        json.loads(wynik.stdout)
+    except ValueError:
+        # Kod 0 bez JSON-u to błąd programu, nie odmowa dla użytkownika. Zapisujemy tylko długość wyjścia, bo
+        # wynik niesie dane ksiąg, a okno.log nie ma ich przechowywać.
+        _zapisz_prywatnie(
+            stan / "okno.log",
+            f"Program zakończył się kodem 0, ale wynik nie jest JSON-em ({len(wynik.stdout)} znaków).\n",
+            dopisz=True,
+        )
+        komunikat_systemowy(NAZWA, "Program nie zwrócił wyniku zlecenia. Szczegóły w okno.log.")
+        return 1
     _zapisz_prywatnie(stan / "wynik-ksiag.json", wynik.stdout)
     zlecenie.unlink()
     return 0
 
 
-def _pokaz_odmowe_programu(wyjscie: str) -> None:
-    # Odmowa z operacji to koperta JSON z listą `odmowa` (kontrakt FB). Bez tego użytkownik nie widzi przyczyny.
+def _pokaz_odmowe_programu(wyjscie: str) -> bool:
+    # Odmowa z operacji to koperta JSON z listą `odmowa`. Bez tego użytkownik nie widzi przyczyny.
+    # Zwraca True, gdy odmowa została pokazana.
     try:
         dane: object = json.loads(wyjscie)
     except ValueError:
-        return
+        return False
     if not isinstance(dane, dict):
-        return
+        return False
     odmowy = dane.get("odmowa")
     if not isinstance(odmowy, list) or not odmowy or not isinstance(odmowy[0], dict):
-        return
+        return False
     pierwsza: dict[str, object] = odmowy[0]
     komunikat_systemowy(NAZWA, f"{pierwsza.get('komunikat', '')} {pierwsza.get('co_dalej', '')}".strip())
+    return True
 
 
 def komunikat_systemowy(tytul: str, tresc: str) -> None:
@@ -696,10 +726,10 @@ def wybierz_config_systemowo() -> Path | None:
 def _pilnuj_strony(uchwyt: subprocess.Popen[str], okno: "Window", zamkniete: threading.Event) -> None:
     # Strona, która się skończyła, zamyka okno. Gdy okno zamknął użytkownik,
     # robi to już `okno_zamkniete`. Zamknięcie przed pokazaniem okna nie zadziała (pywebview nie zna
-    # jeszcze okna), więc czekamy na `shown`, ale nie dłużej niż 15 s, żeby wątek zawsze doszedł do końca.
+    # jeszcze okna), więc czekamy na `shown`, ale co najwyżej `LIMIT_POKAZANIA_OKNA_S`, żeby wątek zawsze doszedł do końca.
     uchwyt.wait()
     if not zamkniete.is_set():
-        okno.events.shown.wait(15)
+        okno.events.shown.wait(LIMIT_POKAZANIA_OKNA_S)
         okno.destroy()
 
 

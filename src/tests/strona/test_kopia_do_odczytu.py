@@ -170,6 +170,7 @@ def test_kopia_odrzuca_zapis_przez_strone_i_nie_rusza_pliku(tmp_path: Path) -> N
 
     from eliczydlo.moduly.pcc import operacje as pcc_operacje
     from eliczydlo.operacje.rejestr import Rejestr
+    from eliczydlo.strona import aplikacja
     from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
     from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
     from eliczydlo.strona.operacje import podlacz_operacje

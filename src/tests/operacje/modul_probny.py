@@ -1,6 +1,6 @@
-"""Moduł próbny wspólnego testu wejść (FB-7).
+"""Moduł próbny wspólnego testu wejść.
 
-Moduł nie należy do programu. Ma jedną tabelę testową `probna`, usługi na niej, dwanaście operacji z kontraktu FB,
+Moduł nie należy do programu. Ma jedną tabelę testową `probna`, usługi na niej, dwanaście operacji,
 ekran ręczny i przykłady z wynikiem albo odmową. Test wejść wykonuje każdy przykład przez CLI, stronę, zdalnie
 i zadanie w tle.
 
@@ -511,7 +511,7 @@ def _sprawdz_stan_jpk(k: Kontekst, d: SprawdzStanJpk) -> WynikWysylkiJpk:
 class ZamknijProbe:
     okres: Okres
     przyjeta: bool
-    # Puste pole numeru nie jest brakiem pola: odmawia podgląd, bo wymaga go dopiero przyjęta próba (FB, `X | None`)
+    # Puste pole numeru nie jest brakiem pola: odmawia podgląd, bo wymaga go dopiero przyjęta próba (`X | None`)
     numer: str | None
 
 

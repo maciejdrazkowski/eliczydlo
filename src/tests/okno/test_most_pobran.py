@@ -91,6 +91,25 @@ def test_pobranie_zapisuje_plik_w_wybranym_miejscu_i_pyta_o_otwarcie(
     assert otwarte == [("xdg-open", str(cel))]
 
 
+@pytest.mark.parametrize(
+    ("nazwa", "bajty"),
+    [
+        ("faktura.pdf", b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"),
+        ("jpk.xml", b"\xef\xbb\xbf<a>\r\n  <b/>\r\n</a>"),
+        ("upo.txt", "zażółć\r\nkoniec\n".encode("cp1250")),
+        ("zrzut.png", b"\x89PNG\r\n\x1a\n" + bytes(range(256))),
+    ],
+)
+def test_pobrany_plik_ma_te_same_bajty_bez_wzgledu_na_typ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pytania: list[str], otwarte: list[tuple[str, ...]], nazwa: str, bajty: bytes
+) -> None:
+    # Końce linii i kodowanie muszą przejść bez zmian, bo suma pliku JPK albo PDF służy za dowód.
+    monkeypatch.setattr(sys, "platform", "linux")
+    cel = tmp_path / nazwa
+    assert _most(_OknoZapisu(cel)).zapisz_pobranie(nazwa, _base64(bajty)) is True
+    assert cel.read_bytes() == bajty
+
+
 def test_pobranie_bez_wyboru_miejsca_nic_nie_zapisuje(
     tmp_path: Path, pytania: list[str], otwarte: list[tuple[str, ...]]
 ) -> None:
@@ -111,10 +130,32 @@ def test_plik_wykonywalny_zapisuje_sie_ale_nie_jest_otwierany(
     assert otwarte == []
 
 
-def test_zepsute_base64_nie_zapisuje_pliku(tmp_path: Path, pytania: list[str]) -> None:
+@pytest.fixture
+def komunikaty(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    pokazane: list[str] = []
+    monkeypatch.setattr(ramka, "komunikat_systemowy", lambda _tytul, tresc: pokazane.append(tresc))
+    return pokazane
+
+
+def test_zepsute_base64_nie_zapisuje_pliku_i_mowi_o_tym(
+    tmp_path: Path, pytania: list[str], komunikaty: list[str]
+) -> None:
     cel = tmp_path / "dane.pdf"
     assert _most(_OknoZapisu(cel)).zapisz_pobranie("dane.pdf", "to nie jest base64!!") is False
     assert not cel.exists()
+    assert len(komunikaty) == 1
+    assert "nie został zapisany" in komunikaty[0]
+
+
+def test_nieudany_zapis_na_dysku_daje_komunikat_zamiast_ciszy(
+    tmp_path: Path, pytania: list[str], komunikaty: list[str]
+) -> None:
+    # Strona nie czeka na odpowiedź, więc o braku pliku może powiedzieć tylko program.
+    cel = tmp_path / "nie-ma-katalogu" / "dane.pdf"
+    assert _most(_OknoZapisu(cel)).zapisz_pobranie("dane.pdf", _base64(b"x")) is False
+    assert pytania == []
+    assert len(komunikaty) == 1
+    assert str(cel) in komunikaty[0]
 
 
 def test_nazwa_proponowana_w_oknie_zapisu_nie_wychodzi_poza_katalog(

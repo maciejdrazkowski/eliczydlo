@@ -414,7 +414,7 @@ def zlec[D: DataclassInstance, W, R, P](sr: Srodowisko, z: Zlecenie[D, W, R, P])
 def _podglad_przed_zapisem[D: DataclassInstance, W, R, P](
     sr: Srodowisko, z: Zlecenie[D, W, R, P], config: Path
 ) -> Przygotowane[P] | OpisOdmowy | None:
-    # Podgląd idzie przed zapisem, na połączeniu tylko do odczytu (FB, punkty 3 i 6). Gdy wiersz już jest, podglądu
+    # Podgląd idzie przed zapisem, na połączeniu tylko do odczytu. Gdy wiersz już jest, podglądu
     # nie liczy się: powtórka oddaje zapisany stan albo odmowę o innych danych.
     if z.op.potwierdzenie is None:
         return None
@@ -675,7 +675,7 @@ def _uruchom[D: DataclassInstance, W, R, P](
         logger.exception("Operacja %s zgłosiła błąd programu.", op.klucz)
         zdarzenie = _Zdarzenie.BLAD
     try:
-        wyjscie: _Stan[W] = _stan_po_zdarzeniu(k, op, id_polecenia, zdarzenie, wynik, odmowa)
+        wyjscie = _stan_po_zdarzeniu(k, op, id_polecenia, zdarzenie, wynik, odmowa)
         stan, wynik_zapisany, odmowa = wyjscie
         teraz = k.zegar.teraz()
         with transakcja(k.conn):
@@ -781,7 +781,7 @@ def _koniec_po_zniknieciu[D: DataclassInstance, W, R, P](
 ) -> None:
     # Zniknięcie procesu z wpisami w dzienniku: ZAPIS zostaje wykonany bez wyniku, SIEC idzie w błąd, a wysyłka pyta usługę.
     if _wysylka(op):
-        wyjscie: _Stan[W] = _stan_wysylki(k, op, id_polecenia, _Zdarzenie.BEZ_ZDARZENIA)
+        wyjscie = _stan_wysylki(k, op, id_polecenia, _Zdarzenie.BEZ_ZDARZENIA)
         stan, wynik, odmowa = wyjscie
         _zapisz_koniec(k.conn, id_polecenia, stan, wynik, odmowa, teraz)
         return
@@ -812,7 +812,7 @@ def _pokaz[D: DataclassInstance, W, R, P](
 ) -> Wykonanie[W]:
     if _wysylka(op) and wiersz.stan == "niepewne":
         # Niepewny wiersz nikt nie nadpisuje, a jego stan usługa liczy przy każdym pokazaniu
-        wyjscie: _Stan[W] = _stan_wysylki(k, op, id_polecenia, _Zdarzenie.BEZ_ZDARZENIA)
+        wyjscie = _stan_wysylki(k, op, id_polecenia, _Zdarzenie.BEZ_ZDARZENIA)
         stan, wynik, odmowa = wyjscie
         return Wykonanie(id_polecenia, op.klucz, stan, wynik, odmowa, powtorka=powtorka, uwagi=_uwagi(k.conn, id_polecenia, stan))
     return _zapisany(k.conn, op, id_polecenia, wiersz, powtorka=powtorka)

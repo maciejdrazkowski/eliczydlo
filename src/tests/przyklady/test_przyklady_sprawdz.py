@@ -372,10 +372,11 @@ def test_cytat_nieobecny_w_tekscie_bez_daty_mowi_ze_stan_nieznany(tmp_path: Path
     ), bledy
 
 
-def test_prawdziwy_wykaz_ma_tekst_bez_daty_dla_du_1998_1005() -> None:
-    # Tekst DU/1998/1005 nie ma `stan_prawny` w akty.toml, a sprawdzenie `--teksty` nie może się przez to wywracać.
+def test_prawdziwy_wykaz_ma_date_tekstu_du_1998_1005() -> None:
+    # Bez daty tekstu nie da się zapisać brzmienia § 1, na którym stoi stopa wynagrodzenia płatnika.
     wykaz = czytaj_wykaz_aktow(AKTY_TOML)
-    assert wykaz[_ELI_BEZ_DATY] == ((None, "akty/DU-1998-1005/DU-1998-1005-T/tekst.txt"),), wykaz[_ELI_BEZ_DATY]
+    oczekiwane = ((date(1998, 12, 14), "akty/DU-1998-1005/DU-1998-1005-T/tekst.txt"),)
+    assert wykaz["DU/1998/1005"] == oczekiwane, wykaz["DU/1998/1005"]
 
 
 _DZIEN_PRZED_TEKSTEM = date(1999, 6, 1)
@@ -389,7 +390,7 @@ def _przyklad_z_odmowa_na_tekst(baza: Path, kod: str, cytat: str, dzien: date) -
 
 
 def test_odmowa_brak_reguly_bez_tekstu_na_dzien_sprawdza_cytat_w_najblizszym_pozniejszym(tmp_path: Path) -> None:
-    # Decyzja: odmowa braku reguły nie wymaga tekstu na dzień, cytat sprawdza się w najbliższym późniejszym.
+    # Odmowa braku reguły nie wymaga tekstu na dzień; cytat sprawdza się w najbliższym późniejszym.
     akty = _akty_z_tekstami(tmp_path, [(date(2000, 1, 1), "pozniej.txt")])
     teksty = _teksty_aktow(tmp_path, {"pozniej.txt": _CYTAT_NOWY})
     wykaz = czytaj_wykaz_aktow(akty)

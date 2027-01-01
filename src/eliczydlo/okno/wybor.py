@@ -255,7 +255,7 @@ def _uruchom_ramke(wybor: WyborProgramu, argumenty: tuple[str, ...], *, kopia: b
 
 
 def _polecenie_ramki() -> tuple[str, ...] | None:
-    """Interpreter ramki zgodnie z kontraktem FG, rozdz. 8. `None`, gdy na Linuksie nie ma środowiska okna."""
+    """Interpreter ramki. `None`, gdy na Linuksie nie ma środowiska okna."""
     if sys.platform == "win32":
         return (sys.executable, "--ramka")
     # Wybór działa w `<W>/venv/bin/python`, więc `<W>` to dwa poziomy wyżej niż `bin`.
@@ -273,7 +273,7 @@ def _program_strony() -> tuple[str, ...]:
 
 
 def _argumenty_strony(wybor: WyborProgramu, kopia: bool) -> tuple[str, ...]:
-    # Kontrakt FG, rozdz. 7: podpolecenie na początku, opcje po nim.
+    # Podpolecenie na początku, opcje po nim.
     argumenty = ["strona-lokalna"]
     if wybor.config is not None:
         argumenty += ["--config", str(wybor.config)]

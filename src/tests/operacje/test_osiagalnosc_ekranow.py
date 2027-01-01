@@ -1,6 +1,6 @@
-"""Kryterium ekranu ręcznego, osiągalność każdej operacji i usunięcie `dodaj` z RACHUNKI (FB-8).
+"""Kryterium ekranu ręcznego, osiągalność każdej operacji i usunięcie `dodaj` z RACHUNKI.
 
-Kryterium liczy się z kontraktu FB, rozdział 5: ekran ręczny jest potrzebny, gdy operacja ma więcej niż 8
+Ekran ręczny jest potrzebny, gdy operacja ma więcej niż 8
 widocznych pól albo pole jest listą pozycji. Osiągalność: operacja wchodzi z menu, z `dodaj` innej operacji,
 z czynności wiersza listy, z ekranu ręcznego, z `po_niepewnym` innej operacji albo z czynności Cofnij po zapisie.
 
@@ -146,7 +146,7 @@ def test_ekrany_programu_zgadzaja_sie_z_rejestrem() -> None:
 
 
 def test_grupy_menu_programu_sa_z_dzialow_kontraktu() -> None:
-    # Nazwa spoza DZIAŁÓW nie ma miejsca w kontrakcie FB/FH, a `menu()` wypisze ją jako osobny dział w ramie
+    # Nazwa spoza DZIAŁÓW nie ma miejsca w spisie działów, a `menu()` wypisze ją jako osobny dział w ramie
     grupy = {op.menu.grupa for op in REJESTR.wszystkie() if op.menu is not None}
     grupy |= {ekran.menu.grupa for ekran in EKRANY if ekran.menu is not None}
     assert grupy <= set(menu.DZIALY), sorted(grupy - set(menu.DZIALY))

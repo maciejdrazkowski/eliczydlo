@@ -1,4 +1,4 @@
-"""Porównanie obserwacji: każdy punkt przyjęcia FF-1a ma osobny test."""
+"""Porównanie obserwacji: każdy punkt przyjęcia ma osobny test."""
 
 from porownanie.model import Obserwacja, Rodzaj
 from porownanie.porownaj import porownaj

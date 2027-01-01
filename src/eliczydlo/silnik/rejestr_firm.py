@@ -56,10 +56,12 @@ def sprawdz_nowy_nip(rejestr: Path, nip: str) -> None:
 
 
 def _odmowa_juz_w_rejestrze(komunikat: str) -> Odmowa:
+    # Duplikat przychodzi z pola config formularza pierwszego uruchomienia, więc odmowa ma pole jak pozostałe z configu (422)
     return Odmowa(
         kod="strona.firma_juz_w_rejestrze",
         komunikat=komunikat,
         co_dalej="Zostaw jeden wpis na firmę albo popraw istniejący.",
+        pole="config",
     )
 
 

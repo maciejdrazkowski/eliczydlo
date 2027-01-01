@@ -1,4 +1,4 @@
-"""Punkty „Przyjęcie” kroku FC-5 dla `ZbiorPrzepisow.brzmienie` na małym katalogu fikcyjnych plików.
+"""Punkty „Przyjęcie” dla `ZbiorPrzepisow.brzmienie` na małym katalogu fikcyjnych plików.
 
 Katalog `dane/` jest pusty, bo brzmienia czytane są z `jednostki/` obok niego. Treści są zmyślone,
 suma SHA-256 liczona jest z treści w UTF-8, tak jak przy zapisie.

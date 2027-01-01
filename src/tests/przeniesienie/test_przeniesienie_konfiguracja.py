@@ -116,11 +116,12 @@ def test_regon_i_krs_zlego_typu_to_odmowa_bez_podmiotu(
     baza.migruj(nowa, teraz=datetime(2026, 1, 1, tzinfo=timezone.utc))
     klucz = "firma.regon" if zly == "regon" else "spolka.krs"
     sekcja, pole = klucz.split(".")
-    konfiguracja: dict[str, object] = {
+    # Klucz dokłada się do sekcji. Podstawienie całej sekcji `firma` usunęłoby z niej `nip`.
+    konfiguracja: dict[str, dict[str, object]] = {
         "firma": {"nip": "1122003017"},
-        "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
-        sekcja: {pole: wartosc},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"},
     }
+    konfiguracja.setdefault(sekcja, {})[pole] = wartosc
     cel = Cel(nowa, (), ZEGAR)
 
     rdzen_modul._podmiot(Zrodlo(polaczenie=stara, konfiguracja=konfiguracja), cel)

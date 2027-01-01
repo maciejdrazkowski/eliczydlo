@@ -1,7 +1,7 @@
 """Rozdziały o wzorze kroku nowego modułu i usunięciu starego modułu w `docs/reguly/testy-i-kontrola-jakosci.md`.
 
 Test sprawdza treść dokumentu, którą wykonawca kroku przepisuje do pracy: kolejność
-sesji, wzór `opis.toml` i zlecenia ról. Zielony przykład PCC i porównanie z FF
+sesji, wzór `opis.toml` i zlecenia ról. Zielony przykład PCC i porównanie z liczbami
 sprawdza się osobno, na uruchomionym module.
 """
 

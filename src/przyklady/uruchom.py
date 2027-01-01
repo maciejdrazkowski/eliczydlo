@@ -420,7 +420,7 @@ def _przesun_komorke(wiersz: WierszTabeli, kolumna: str, kierunek: int) -> Wiers
 
 
 def krok_zmiany(jednostka: Jednostka) -> Decimal:
-    # Ułamek zmienia się o setną, a każda inna wielkość o jeden, jak w kontrakcie FE, pkt 5.
+    # Ułamek zmienia się o setną, a każda inna wielkość o jeden.
     return Decimal("0.01") if jednostka is Jednostka.ULAMEK else Decimal(1)
 
 

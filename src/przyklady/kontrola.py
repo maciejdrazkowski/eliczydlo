@@ -327,7 +327,7 @@ def _normalizuj(tekst: str) -> str:
     return " ".join(tekst.split())
 
 
-# Kody odmów, które znaczą, że na dzień przykładu nie ma przeczytanego tekstu (kontrakt FA, linia 131).
+# Kody odmów, które znaczą, że na dzień przykładu nie ma przeczytanego tekstu.
 _KODY_BRAKU_TEKSTU = frozenset({"przepisy.brak_wartosci", "przepisy.brak_reguly"})
 
 
@@ -464,7 +464,7 @@ _KIERUNEK_NAZWA = {1: "w górę", -1: "w dół"}
 def braki_pokrycia[D: DataclassInstance](
     wybor: Wybor[D], opis: OpisReguly, przyklady: tuple[Przyklad, ...], przepisy: Przepisy
 ) -> tuple[str, ...]:
-    """Czego brakuje przykładom reguły według kontraktu FE, pkt 4.
+    """Czego brakuje przykładom reguły.
 
     Wszystko wylicza maszyna z przebiegu, autor niczego nie wpisuje. Wersje przepisów
     czyta się z `ZbiorPrzepisow`, bo tylko on zna następne okna wartości.
@@ -607,7 +607,7 @@ def _strona[T: (Decimal, date)](lewa: T, prawa: T) -> str:
 def _brak_stron_porownan[D](
     wybor: Wybor[D], opis: OpisReguly, biegi: tuple[tuple[Przyklad, Przebieg], ...]
 ) -> list[str]:
-    # Klucz porównania to część klucza przed pierwszą kropką, tak jak w kontrakcie FE, pkt 4.
+    # Klucz porównania to część klucza przed pierwszą kropką, .
     pokryte: set[tuple[str, str]] = set()
     grupy: list[str] = []
     for _, wynik in biegi:

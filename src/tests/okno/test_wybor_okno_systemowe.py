@@ -1,4 +1,4 @@
-"""Wybór istniejącego configu systemowym oknem przy pierwszym starcie (kontrakt FG, krok 8a).
+"""Wybór istniejącego configu systemowym oknem przy pierwszym starcie.
 
 Okno pywebview i wybór pliku są atrapami. Dane są fikcyjne, pliki leżą w katalogu tymczasowym.
 """

@@ -126,7 +126,7 @@ def test_wycofanie_zdejmuje_z_listy_i_zobowiazan_a_drugie_daje_odmowe(k: Konteks
 
 
 def test_wycofanie_bez_powodu_odmawia_w_warstwie_operacji(k: Kontekst) -> None:
-    # Pusty powód to pole obowiązkowe (FB), więc zatrzymuje je warstwa operacji, zanim dojdzie do usługi.
+    # Pusty powód to pole obowiązkowe, więc zatrzymuje je warstwa operacji, zanim dojdzie do usługi.
     wynik = _zapis(k, date(2026, 11, 10), "3000.50")
     wycofaj = Rejestr(moduly=(pcc_operacje,)).operacja("pcc.czynnosc_wycofaj")
     bledy = z_tekstow(wycofaj, {"czynnosc_id": str(wynik.czynnosc.id), "powod": "   "}, {})
@@ -388,8 +388,12 @@ def test_przewidziane_w_umowie_poza_podwyzszeniem_pisemnym_jest_odmowa_pola(
     k: Kontekst, forma: FormaUmowy, rodzaj_zmiany: RodzajZmiany
 ) -> None:
     kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    # Przy wkładzie i dopłacie część zwolniona też nie dotyczy, więc bez niej odmowa wskazuje badane pole.
+    dane = _podwyzszenie_zoo(forma, rodzaj_zmiany, przewidziane_w_umowie=True)
+    if rodzaj_zmiany is not RodzajZmiany.PODWYZSZENIE_KAPITALU:
+        dane = replace(dane, czesc_zwolniona=None)
     with pytest.raises(Odmowa) as blad:
-        usluga.zapisz_czynnosc(kk, _podwyzszenie_zoo(forma, rodzaj_zmiany, przewidziane_w_umowie=True))
+        usluga.zapisz_czynnosc(kk, dane)
     assert (blad.value.kod, blad.value.pole) == ("pcc.pole_nie_dotyczy", "przewidziane_w_umowie")
 
 

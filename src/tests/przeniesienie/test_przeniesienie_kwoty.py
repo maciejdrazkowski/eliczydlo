@@ -1,4 +1,4 @@
-"""Kwoty starej bazy na grosze: wartości z opisu FF-3."""
+"""Kwoty starej bazy na grosze: wartości wpisane ręcznie."""
 
 import pytest
 
