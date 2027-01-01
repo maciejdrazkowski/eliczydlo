@@ -20,7 +20,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 NOWA = "0227_podstawa_etatu_z_pozycji"
 

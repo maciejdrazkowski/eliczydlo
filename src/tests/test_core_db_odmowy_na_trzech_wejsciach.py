@@ -45,7 +45,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 #: Wersja migracji, której NIE MA wśród plików `core/migrations/` tej
 #: instalacji — sprawdzone przez sam fakt, że `db.migruj` (wołany na tej

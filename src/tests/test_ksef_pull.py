@@ -20,7 +20,7 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import harmonogram
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 def _eksportuj_csv(cfg, conn):

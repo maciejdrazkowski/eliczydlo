@@ -16,7 +16,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_place_pit11 import (
     _adres_pracownika,
     _cfg_jdg,

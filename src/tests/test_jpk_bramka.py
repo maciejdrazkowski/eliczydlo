@@ -22,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka, metadane, szyfrowanie
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"

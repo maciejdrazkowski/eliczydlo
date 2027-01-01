@@ -19,7 +19,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.rejestr_vat import nabycie
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 from tests.test_rejestr_vat_nabycie_towarow import (  # noqa: F401 (fikstury bazy: `cfg_i_baza` bierze drugą)
     _faktura,
     cfg_i_baza,

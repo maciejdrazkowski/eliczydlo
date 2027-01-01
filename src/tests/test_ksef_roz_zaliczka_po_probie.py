@@ -19,7 +19,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     _ProcesZabityWTrakcieZadania,
     _biala_lista_bez_sieci,

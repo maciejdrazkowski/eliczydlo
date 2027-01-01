@@ -24,7 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja, wczytaj, wczytaj_config_serwera_do_odczytu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia, sesja
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 NIP = "1122003135"
 INNY_NIP = "1122003141"

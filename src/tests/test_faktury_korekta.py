@@ -40,7 +40,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests import test_integracja_faktury_kpir as integracja
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_faktury_wizualizacja import _przechwyc_teksty
 from tests.test_cli_faktury_offline24 import jdg  # noqa: F401  (fixture JDG na KPiR z remanentem i rachunkiem)
 

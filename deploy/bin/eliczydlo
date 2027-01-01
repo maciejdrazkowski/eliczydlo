@@ -122,5 +122,5 @@ fi
 # shellcheck disable=SC2016  # $0 i $@ rozwija /bin/sh W jednostce, nie ta powłoka
 exec systemd-run --quiet --wait --collect --service-type=exec --expand-environment=no "$TRYB" \
 	"${ZALEZNOSCI[@]}" "${WLASCIWOSCI[@]}" "${LIMITY_ZDALNE[@]}" \
-	/bin/sh -c 'if [ -r /etc/eliczydlo/rclone.conf ]; then install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf; fi; exec "$0" -m eliczydlo "$@"' \
+	/bin/sh -c 'if [ -r /etc/eliczydlo/rclone.conf ]; then install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf; fi; exec "$0" -m eliczydlo.wejscie_cli "$@"' \
 	"$PYTHON" "$@"

@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.test_faktury_korekta import _KSeF
 from tests.test_korekty_spolka import _saldo
 from tests.test_zaliczki_spolka import _KONIEC, _NIP_ODBIORCY, _START, _zal

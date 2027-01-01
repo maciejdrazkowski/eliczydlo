@@ -41,7 +41,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -1077,7 +1077,7 @@ def test_adapter_odpisu_na_spolce_daje_dekret_i_zero_wpisow_kpir(tmp_path) -> No
     from eliczydlo.core import config as core_config
     from eliczydlo.gui import polecenia
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+    from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
@@ -1184,7 +1184,7 @@ def test_storno_odpisu_nie_wisi_na_ksiegach_handlowych(qtbot, tmp_path):
     przycisk widoczny i asercja o `isHidden` czerwieni się."""
     from eliczydlo.core import config as core_config
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+    from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
@@ -1213,7 +1213,7 @@ def _spolka_watek(qtbot, tmp_path):
     """Spółka z księgami handlowymi i działający wątek bazy, do testów przycisków tylko spółki."""
     from eliczydlo.core import config as core_config
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+    from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
@@ -1474,7 +1474,7 @@ def _zakup_w_skrzynce_srodka(conn, cfg) -> int:
     # Faktura zakupu netto 12 000,00 zł i VAT 2 760,00 zł, zaksięgowana z flagą środka i prawem „brak”. Powyżej progu
     # koszt w KPiR jest zerowy, więc zakup czeka w skrzynce przyjęcia. Wartość minimalna środka to
     # 12 000,00 + 2 760,00 = 14 760,00 zł (cały VAT nieodliczony, brak prawa).
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     conn.execute(

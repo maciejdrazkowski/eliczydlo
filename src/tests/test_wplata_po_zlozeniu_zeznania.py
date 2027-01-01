@@ -30,7 +30,7 @@ from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 
 @pytest.fixture

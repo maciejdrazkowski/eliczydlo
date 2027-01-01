@@ -15,7 +15,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_spolka_cywilna_zaliczki import _przychod, cfg, conn  # noqa: F401  (fixtury)
 
 

@@ -39,7 +39,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 DZISIAJ = date(2026, 8, 29)
 OKRES = "2026-08"

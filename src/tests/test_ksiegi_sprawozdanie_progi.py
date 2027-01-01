@@ -31,7 +31,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki, spolka  # noqa: F401  (fixture)
 
 #: Mikro: 2 000 000 zł aktywa, 4 000 000 zł przychody, 10 etatów.

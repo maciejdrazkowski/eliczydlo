@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 import pytest
 
 from eliczydlo.klienci import polecenia
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 from tests.pomocnicze_ile_odlozyc import wplata_klienta, zapisz_profil, zaksieguj_marzec
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, uruchom_cli
 

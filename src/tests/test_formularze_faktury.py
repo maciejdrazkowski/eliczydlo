@@ -35,7 +35,7 @@ from eliczydlo.klienci.formularze_faktury import (
 )
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja, ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _WIERSZ = WierszPozycji(nazwa="Usługa", ilosc="1", jm="szt", cena_netto="1 000,00", stawka_vat="23")
 

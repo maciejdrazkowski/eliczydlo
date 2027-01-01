@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.podatki import pcc
 from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
 def _otworz(wynik):

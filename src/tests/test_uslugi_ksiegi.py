@@ -30,7 +30,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)

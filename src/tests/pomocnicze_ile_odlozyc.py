@@ -24,7 +24,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 START_SPOLKI = date(2027, 1, 1)
 KONIEC_SPOLKI = date(2027, 12, 31)

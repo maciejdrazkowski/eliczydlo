@@ -28,7 +28,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
-from tests.conftest import kontekst_testowy, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path):

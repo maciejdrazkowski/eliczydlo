@@ -31,7 +31,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
-from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import kontekst_testowy, potwierdz_stawke_cit_testowo
 from tests.test_podatki_cit import spolka  # noqa: F401  (fixtura spółki 2027)
 
 _DZIEN_PIERWSZY_2027 = date(2027, 1, 4)

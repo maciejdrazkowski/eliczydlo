@@ -33,7 +33,7 @@ import pytest
 
 from eliczydlo.terminarz import ics
 from eliczydlo.terminarz.model import Termin
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden" / "terminy_syntetyczne.ics"
 

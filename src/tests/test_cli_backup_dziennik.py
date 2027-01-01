@@ -28,7 +28,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import backup as uslugi_backup
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture

@@ -16,7 +16,7 @@ import pytest
 
 from eliczydlo.core import config as core_config, db
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture
@@ -173,7 +173,7 @@ def test_dane_zamkniec_zamkniety_miesiac_ma_zamknieto_ts_i_wersje_regul(cfg_conn
     from datetime import date as _date
     from decimal import Decimal
 
-    from tests.conftest import kontekst_testowy, oznacz_podmiot
+    from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
     cfg, conn = cfg_conn
     oznacz_podmiot(conn)

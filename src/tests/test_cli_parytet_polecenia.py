@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
 @pytest.fixture
@@ -341,7 +341,7 @@ def test_potwierdzenie_z_cli_i_z_polecenia_zapisuje_ten_sam_slad(
     from eliczydlo.core import config as core_config
     from eliczydlo.core import db
     from eliczydlo.klienci import polecenia
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     rejestr_do_konca_2027()
     monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))

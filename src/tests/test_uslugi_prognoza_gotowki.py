@@ -51,7 +51,7 @@ from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
     kontekst_testowy,

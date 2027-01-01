@@ -31,7 +31,7 @@ from eliczydlo.web import operacje
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import potwierdz_stawke_cit_testowo
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj

@@ -24,7 +24,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia  # noqa: E402
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN  # noqa: E402
-from tests.conftest import oznacz_podmiot, oznacz_profil_vat  # noqa: E402
+from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat  # noqa: E402
 from tests.test_jpk_v7m import _zapisz_config  # noqa: E402
 
 

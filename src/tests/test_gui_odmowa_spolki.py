@@ -64,7 +64,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     kontekst_testowy,
     potwierdz_stawke_cit_testowo,

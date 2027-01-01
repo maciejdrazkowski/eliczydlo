@@ -17,7 +17,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.mcp import serwer
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

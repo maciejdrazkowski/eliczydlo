@@ -19,7 +19,7 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.pulpit import NAPIS_LUK_NIE_LICZONYCH
 from eliczydlo.uslugi.zaleglosci import Nieustalone, Zaleglosc, Zaleglosci
 from eliczydlo.web.trasy import centrum_diagnostyka, pulpit
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 from tests.web import dane_testowe
 from tests.web.narzedzia_html import tabele, tekst_widoczny

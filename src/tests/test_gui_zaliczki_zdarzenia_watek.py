@@ -23,7 +23,7 @@ from eliczydlo.gui.screens.skrzynka import _POL_ZDARZENIA_WPISANE, EkranSkrzynka
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:

@@ -64,7 +64,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import zdarzenia_podmiotu
 from tests import test_ksiegi_sprawozdanie_xml as sprawozdanie_xml_testy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 NIP_SPOLKA = "1132986010"
 ROK = 2027

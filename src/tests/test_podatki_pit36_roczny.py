@@ -27,7 +27,7 @@ from eliczydlo.podatki import (
     ubezpieczenie,
     wplaty,
 )
-from tests.conftest import (
+from tests.stare_fikstury import (
     PESEL_WLASCICIELA_TESTOWY,
     SKLADKA_SPOLECZNA_MIESIECZNA,
     zasiej_pit11_bez_wyplat,

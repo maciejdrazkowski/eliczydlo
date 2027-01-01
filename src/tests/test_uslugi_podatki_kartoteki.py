@@ -16,7 +16,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 
 def _cfg(tmp_path) -> Konfiguracja:

@@ -21,7 +21,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 

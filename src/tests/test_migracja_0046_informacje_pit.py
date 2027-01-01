@@ -13,7 +13,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 BADANA = "0046_informacje_pit"
 

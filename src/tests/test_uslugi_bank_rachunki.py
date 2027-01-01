@@ -19,7 +19,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 _IBAN_A = "PL61109010140000071219812874"
 _IBAN_B = "PL51101000710000000000000077"

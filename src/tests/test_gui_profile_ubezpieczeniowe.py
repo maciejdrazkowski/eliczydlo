@@ -47,7 +47,7 @@ from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026

@@ -41,7 +41,7 @@ from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.stare_fikstury import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
 from tests.test_gui_pliki_zdalne import _plik_serwera, okno, otwarte  # noqa: F401 — fikstury okna zdalnego
 from tests.test_uslugi_ryczalt_pit28_xml import _ADRES

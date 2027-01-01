@@ -38,7 +38,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2026, 1, 1)

@@ -34,7 +34,7 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import ponawianie
-from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NASZ_NIP = "1122003017"
 _KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-A1"

@@ -10,6 +10,7 @@ eksportów.
 from __future__ import annotations
 
 from eliczydlo.bledy import BackupError, BazaError
+from eliczydlo.stan_firmy import StanFirmy, stan_firmy
 
 import os
 import re
@@ -69,6 +70,29 @@ def _utworz_plik_wedlug_umaski(sciezka_bazy: Path) -> None:
     os.close(deskryptor)
 
 
+def odmow_przy_przeniesieniu(sciezka_bazy: Path, polaczenie: sqlite3.Connection | None = None) -> None:
+    """Stary program nie otwiera firmy przeniesionej do nowych ksiąg.
+
+    W stanach `NOWA` i `ZAGUBIONA` odmawia i zamyka `polaczenie`, jeśli je podano.
+    W stanach `STARA` i `BRAK` nic nie robi."""
+    stan = stan_firmy(sciezka_bazy)
+    if stan is StanFirmy.STARA or stan is StanFirmy.BRAK:
+        return
+    if polaczenie is not None:
+        polaczenie.close()
+    if stan is StanFirmy.ZAGUBIONA:
+        raise BazaError(
+            "Firma przeszła do nowych ksiąg, a plik tych ksiąg zniknął. Stary program nie otworzy starego pliku.\n"
+            "CO ZROBIĆ: odtwórz kopię nowych ksiąg z katalogu kopie-ksiag albo zwróć plik na miejsce.",
+            kod="przeniesienie.zagubiona",
+        )
+    raise BazaError(
+        "Firma przeszła do nowych ksiąg, więc stary program jej nie otworzy.\n"
+        "CO ZROBIĆ: otwórz firmę w nowym programie.",
+        kod="przeniesienie.juz_przelaczona",
+    )
+
+
 def polacz(
     sciezka_bazy: Path,
     *,
@@ -101,6 +125,7 @@ def polacz(
             "ustaw jawnie zmienną środowiskową "
             f"{ZMIENNA_DOPUSC_PRODUKCJE_W_TESTACH}=1 dla tego uruchomienia.", kod="baza.zapis_do_produkcji_w_testach"
         )
+    odmow_przy_przeniesieniu(sciezka_bazy)
     sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
     _utworz_plik_wedlug_umaski(sciezka_bazy)
     # `isolation_level=None` wyłącza niejawne transakcje modułu `sqlite3`.
@@ -116,6 +141,8 @@ def polacz(
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute(f"PRAGMA busy_timeout = {int(busy_timeout_ms)}")
     conn.execute("PRAGMA journal_mode = WAL")
+    # Drugie pytanie po połączeniu: przełączenie mogło skończyć się, gdy to połączenie czekało na blokadę.
+    odmow_przy_przeniesieniu(sciezka_bazy, conn)
     return conn
 
 

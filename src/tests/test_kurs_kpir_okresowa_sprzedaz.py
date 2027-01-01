@@ -22,7 +22,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_faktury_sprzedaz_zagraniczna import _KURS_VAT, _NABYWCA_UE, _SPRZEDAWCA, _poz
 
 

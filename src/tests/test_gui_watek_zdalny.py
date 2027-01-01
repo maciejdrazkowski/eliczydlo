@@ -41,7 +41,7 @@ from eliczydlo.klienci.wykonawca_zdalny import (
 from eliczydlo.klienci.zdalne_kodek import OdmowaZdalnaError
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from tests.udawane_lacze_zdalne import UdawaneLacze, config_laptopa
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 ROK = 2027
 

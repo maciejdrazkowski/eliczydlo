@@ -37,7 +37,7 @@ from eliczydlo.uslugi.place import WierszPit11, WynikPit11, WynikWystawieniaPit1
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
 from tests.test_place_lista import _umowa as _umowa_placowa

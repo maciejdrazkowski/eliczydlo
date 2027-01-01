@@ -16,7 +16,7 @@ from eliczydlo.bledy import DokumentyError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_dokumenty import _wstaw_fakture_zakupu
 
 def _cfg(tmp_path: Path) -> Konfiguracja:

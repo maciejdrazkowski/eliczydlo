@@ -26,9 +26,9 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu, zasiej_obrot_roku_poprzedniego
 from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 

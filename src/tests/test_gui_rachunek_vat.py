@@ -31,7 +31,7 @@ from eliczydlo.gui.dialogi_rachunek_vat import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 _RACHUNEK_VAT = "PL61109010140000071219812874"
 _RACHUNEK_ROZLICZENIOWY = "PL27114020040000300201355387"

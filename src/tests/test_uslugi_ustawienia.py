@@ -40,7 +40,7 @@ from eliczydlo.uslugi.ustawienia import (
     zapisz_srodowisko_jednorazowe,
     zmien_srodowisko_ksef,
 )
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

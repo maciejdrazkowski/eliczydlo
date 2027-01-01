@@ -34,7 +34,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.golden_pole.przypadki_pola import (
     NIP_FIRMY,
     NIP_POWIAZANY,

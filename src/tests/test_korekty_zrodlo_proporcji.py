@@ -21,7 +21,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla adaptera okna)
 

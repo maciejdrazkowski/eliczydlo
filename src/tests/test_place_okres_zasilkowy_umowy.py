@@ -20,7 +20,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_place_lista import BRUTTO_PODSTAWA_6000, _cfg, _historia_12, _stopa, _umowa
 from tests.test_zus_kedu_platnika import _zasilek
 

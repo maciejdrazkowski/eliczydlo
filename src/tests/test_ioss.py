@@ -32,7 +32,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_oss import _dane, _pozycja, _sprzedaz
 from tests.test_uslugi_zwolnienie_vat import _profil_zwolniony

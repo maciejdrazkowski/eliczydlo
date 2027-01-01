@@ -72,7 +72,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 ROK = 2026
 NIP_SPOLKA = "1132986010"

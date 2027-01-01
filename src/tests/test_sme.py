@@ -32,7 +32,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_faktury_rozliczenie import _wystawiona_zaliczka, _zapisz_xml
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 

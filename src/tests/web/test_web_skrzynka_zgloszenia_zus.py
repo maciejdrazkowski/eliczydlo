@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import pytest
 
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 PESEL_PRACOWNIK = "90010100009"
 

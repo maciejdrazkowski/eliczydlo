@@ -22,7 +22,7 @@ from eliczydlo.gui.screens import czynnosci_cywilnoprawne as ekran_modul
 from eliczydlo.gui.screens.czynnosci_cywilnoprawne import EkranCzynnosciCywilnoprawne
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path, forma: str = "jdg") -> Konfiguracja:

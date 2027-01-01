@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 _NIP_DOSTAWCY = "1111111111"
 

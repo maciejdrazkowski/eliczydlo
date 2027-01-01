@@ -18,7 +18,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import ksiegi_obroty_salda as obroty_modul
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db, dziennik
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture

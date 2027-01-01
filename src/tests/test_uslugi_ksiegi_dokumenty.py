@@ -68,7 +68,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
-from tests.conftest import (
+from tests.stare_fikstury import (
 
     NIP_TESTOWY,
     kontekst_testowy,

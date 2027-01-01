@@ -39,7 +39,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 # Podmiot JDG: lista bierze gałąź KPiR. Krok 6 miesiąca (`stan_miesiaca`) liczy płatności JDG, a te czytają NIP
 # firmy (mikrorachunek) i dane podatnika, więc konfiguracja ma je jak każdy wczytany config.

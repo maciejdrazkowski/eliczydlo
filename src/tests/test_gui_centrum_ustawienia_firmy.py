@@ -18,7 +18,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import urzedy as podatki_urzedy
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path) -> Konfiguracja:

@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 from tests.test_kpir_vat_koszt import cfg, conn  # noqa: F401 (fixtury)
 

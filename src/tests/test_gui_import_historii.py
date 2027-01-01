@@ -28,7 +28,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens.import_historii import EkranImportHistorii
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.import_historii import zatwierdz_faktury_fa3
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
 
 POL_PODGLAD = "import_historii_podglad"

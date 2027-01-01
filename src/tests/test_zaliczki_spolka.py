@@ -32,7 +32,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)

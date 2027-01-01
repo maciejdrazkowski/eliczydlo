@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksef.pull import _sciezka_wzgledna
 from eliczydlo.uslugi import przeniesienie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 MIGRACJE = Path(przeniesienie.__file__).resolve().parents[1] / "core" / "migrations"
 

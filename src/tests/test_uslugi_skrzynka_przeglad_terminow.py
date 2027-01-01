@@ -17,7 +17,7 @@ from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_skrzynka_spolka import (
     _skrzynka_w_dniu,
     _spolka_po_pierwszym_roku,

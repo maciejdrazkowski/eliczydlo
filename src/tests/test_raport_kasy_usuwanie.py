@@ -23,7 +23,7 @@ from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)

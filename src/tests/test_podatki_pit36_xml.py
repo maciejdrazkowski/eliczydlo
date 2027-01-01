@@ -33,7 +33,7 @@ from eliczydlo.podatki import (
     zaliczki_sposob,
 )
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
 
 NIP_PODATNIKA = "1122003017"

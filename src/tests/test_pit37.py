@@ -21,7 +21,7 @@ from eliczydlo.podatki import pit37
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _NIP_PRACODAWCY = "1111111111"
 _NIP_ZUS = "5210000001"

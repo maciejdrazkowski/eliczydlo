@@ -19,7 +19,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.bledy import KsefError
 
 from eliczydlo.uslugi import ksef as uslugi_ksef
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:

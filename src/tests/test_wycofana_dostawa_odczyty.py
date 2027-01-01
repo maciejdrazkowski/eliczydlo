@@ -13,7 +13,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.uslugi import kontrahenci
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_vat_utrata_cd import (  # noqa: F401 (fixtury i pomocnicze)
     _dostawa_art17,
     _sprzedaz_utraty,

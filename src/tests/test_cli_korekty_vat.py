@@ -18,7 +18,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
 _START = date(2027, 1, 1)

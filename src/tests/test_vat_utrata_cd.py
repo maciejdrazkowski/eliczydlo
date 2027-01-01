@@ -41,7 +41,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rachunek_vat import RACHUNEK_VAT
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, plik_xml_zakupu
 from tests.test_zakup_towaru_art17 import _dodaj

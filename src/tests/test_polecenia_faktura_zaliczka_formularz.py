@@ -32,7 +32,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_faktury import BladFormularzaFakturyError
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 NIP_NABYWCY = "1111111111"
 

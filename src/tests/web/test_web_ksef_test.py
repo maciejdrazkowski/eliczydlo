@@ -35,7 +35,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.worker import petla
-from tests.conftest import REPO_ROOT, XSD_DIR, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import REPO_ROOT, XSD_DIR, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersz
 from tests.web.narzedzia_html import tekst_widoczny
 

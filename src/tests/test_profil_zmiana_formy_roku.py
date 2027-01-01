@@ -13,7 +13,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 URZAD_STARY = ("1435", "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE")
 URZAD_INNY = ("0202", "URZĄD SKARBOWY W BOLESŁAWCU")

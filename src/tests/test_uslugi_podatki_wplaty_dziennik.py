@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 
 def _cfg(tmp_path) -> Konfiguracja:

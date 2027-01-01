@@ -31,7 +31,7 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _RZECZYWISTY_DATETIME = datetime
 _NR_KSEF = "1122003017-260825-ABCDEF123456-01"

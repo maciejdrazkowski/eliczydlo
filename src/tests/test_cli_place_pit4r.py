@@ -24,7 +24,7 @@ from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import pit4r
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_cli_place_pit8ar import _config_spolka
 from tests.test_place_pit4r import _pola, _rok_2026
 

@@ -16,7 +16,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _OKRES = "2026-08"
 

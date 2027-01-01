@@ -23,7 +23,7 @@ from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _zapisz_config
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 

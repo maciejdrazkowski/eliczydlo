@@ -39,7 +39,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, wplaty
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _dane
 
 

@@ -14,7 +14,7 @@ from typing import Any
 
 from eliczydlo.faktury import numeracja
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 ROK = 2026
 

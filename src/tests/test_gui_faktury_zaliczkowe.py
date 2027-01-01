@@ -32,7 +32,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 # Suma kontrolna NIP-u jest poprawna (wagi 6,5,7,2,3,4,5,6,7: suma 45, reszta 1).
 _NABYWCA_NIP = "1111111111"

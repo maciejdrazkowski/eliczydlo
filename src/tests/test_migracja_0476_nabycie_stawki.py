@@ -12,7 +12,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 _WIERSZ = {
     "okres": "2026-09",

@@ -30,7 +30,7 @@ from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 DZISIAJ = date(2026, 8, 29)

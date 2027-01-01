@@ -30,7 +30,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
 @pytest.fixture

@@ -24,7 +24,7 @@ from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import vat_rr
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
 RACHUNEK_ROLNIKA = "10203040506070809010111213"

@@ -24,7 +24,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
-from tests.conftest import kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _GOLDEN_2026, _config, _zbuduj_rok_2026
 
 

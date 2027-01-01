@@ -1,0 +1,342 @@
+"""Wybór starego albo nowego programu przy starcie: stan firmy, brak configu i polecenia zawsze nowe."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+from eliczydlo import wejscie_cli
+from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_nowej, zapisz_znacznik
+from eliczydlo.wejscie_cli import main, znajdz_config
+
+KOD_STAREGO = 3
+KOD_NOWEGO = 4
+KOD_STRONY = 5
+
+
+@pytest.fixture(autouse=True)
+def _bez_srodowiska_i_szukania(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Wynik nie może zależeć od zmiennej w środowisku CI ani od config.toml wyżej w drzewie.
+    monkeypatch.delenv("ELICZYDLO_CONFIG", raising=False)
+    monkeypatch.setattr(wejscie_cli, "_szukaj_w_gore", lambda _start: None)
+
+
+@pytest.fixture
+def programy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
+    wywolania: list[tuple[str, list[str]]] = []
+
+    def stary(argv: list[str]) -> int:
+        wywolania.append(("stary", argv))
+        return KOD_STAREGO
+
+    def nowy(argv: list[str]) -> int:
+        wywolania.append(("nowy", argv))
+        return KOD_NOWEGO
+
+    modul_stary = types.ModuleType("eliczydlo.__main__")
+    setattr(modul_stary, "main", stary)
+    modul_nowy = types.ModuleType("eliczydlo.operacje.cli")
+    setattr(modul_nowy, "main", nowy)
+    monkeypatch.setitem(sys.modules, "eliczydlo.__main__", modul_stary)
+    monkeypatch.setitem(sys.modules, "eliczydlo.operacje.cli", modul_nowy)
+    return wywolania
+
+
+def _config(tmp_path: Path) -> Path:
+    config = tmp_path / "config.toml"
+    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    return config
+
+
+def _firma(tmp_path: Path, stan: str) -> Path:
+    """Config i pliki firmy w wybranym stanie: BRAK, STARA, NOWA albo ZAGUBIONA."""
+    config = _config(tmp_path)
+    stara = tmp_path / "eliczydlo.db"
+    if stan == "STARA":
+        stara.write_bytes(b"stary plik")
+    elif stan == "NOWA":
+        stara.write_bytes(b"stary plik")
+        sciezka_nowej(stara).write_bytes(b"nowy plik")
+    elif stan == "ZAGUBIONA":
+        zapisz_znacznik(stara, Znacznik(StanZnacznika.PRZELACZONO, None, None, None, None, None, None))
+    return config
+
+
+@pytest.mark.parametrize(
+    ("stan", "program", "kod"),
+    [
+        ("BRAK", "stary", KOD_STAREGO),
+        ("STARA", "stary", KOD_STAREGO),
+        ("NOWA", "nowy", KOD_NOWEGO),
+    ],
+)
+def test_stan_firmy_wybiera_program(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    stan: str,
+    program: str,
+    kod: int,
+) -> None:
+    config = _firma(tmp_path, stan)
+    argv = ["kpir", "status", "--config", str(config)]
+
+    wynik = main(argv)
+
+    assert wynik == kod
+    assert programy == [(program, argv)]
+
+
+def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = _firma(tmp_path, "ZAGUBIONA")
+    stara = tmp_path / "eliczydlo.db"
+    stara.write_bytes(b"stary plik")
+    kopie = tmp_path / "kopie-ksiag"
+    kopie.mkdir()
+    (kopie / "eliczydlo.ksiegi-2026-12-30.sqlite").write_bytes(b"kopia")
+
+    wynik = main(["kpir", "status", "--config", str(config)])
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+    assert stara.read_bytes() == b"stary plik"
+    wyjscie = capsys.readouterr().out
+    assert "Odtwórz kopię nowych ksiąg" in wyjscie
+    assert "eliczydlo.ksiegi-2026-12-30.sqlite" in wyjscie
+
+
+def test_zagubiona_bez_kopii_mowi_o_pustym_katalogu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = _firma(tmp_path, "ZAGUBIONA")
+
+    wynik = main(["kpir", "status", "--config", str(config)])
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+    assert f"Brak kopii w {tmp_path / 'kopie-ksiag'}." in capsys.readouterr().out
+
+
+def test_brak_pliku_configu_wybiera_stary(programy: list[tuple[str, list[str]]], tmp_path: Path) -> None:
+    argv = ["kpir", "status", "--config", str(tmp_path / "nie-ma.toml")]
+
+    main(argv)
+
+    assert programy == [("stary", argv)]
+
+
+def test_brak_configu_bez_zmiennej_i_bez_pliku_wyzej_wybiera_stary(programy: list[tuple[str, list[str]]]) -> None:
+    argv = ["kpir", "status"]
+
+    main(argv)
+
+    assert programy == [("stary", argv)]
+
+
+def test_zmienna_srodowiskowa_bez_pliku_wybiera_stary(
+    programy: list[tuple[str, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("ELICZYDLO_CONFIG", str(tmp_path / "nie-ma.toml"))
+    argv = ["kpir", "status"]
+
+    main(argv)
+
+    assert programy == [("stary", argv)]
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        ["okno"],
+        ["zadania"],
+        ["operacje", "lista"],
+        ["przeniesienie", "podglad"],
+        ["zlecenie-ksiag", "--plik", "zlecenie.json"],
+        ["rdzen", "kopia-sprawdz-plik"],
+        ["rdzen", "firma-zaloz"],
+        ["rdzen", "baza-aktualizuj"],
+    ],
+)
+@pytest.mark.parametrize("stan", ["BRAK", "STARA", "NOWA", "ZAGUBIONA", "bez_configu"])
+def test_polecenia_zawsze_nowe_nie_patrza_na_stan(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    polecenie: list[str],
+    stan: str,
+) -> None:
+    if stan == "bez_configu":
+        argv = list(polecenie)
+    else:
+        argv = [*polecenie, "--config", str(_firma(tmp_path, stan))]
+
+    wynik = main(argv)
+
+    assert wynik == KOD_NOWEGO
+    assert programy == [("nowy", argv)]
+
+
+def test_strona_lokalna_dostaje_opcje_po_podpolecaniu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wywolania: list[list[str]] = []
+
+    def strona(argv: list[str]) -> int:
+        wywolania.append(argv)
+        return KOD_STRONY
+
+    modul_strony = types.ModuleType("eliczydlo.strona.lokalna")
+    setattr(modul_strony, "main", strona)
+    monkeypatch.setitem(sys.modules, "eliczydlo.strona.lokalna", modul_strony)
+    config = _firma(tmp_path, "STARA")
+
+    wynik = main(["strona-lokalna", "--config", str(config), "--kopia"])
+
+    assert wynik == KOD_STRONY
+    assert wywolania == [["--config", str(config), "--kopia"]]
+    assert programy == []
+
+
+def test_rdzen_inne_polecenie_idzie_wedlug_stanu(tmp_path: Path, programy: list[tuple[str, list[str]]]) -> None:
+    argv = ["rdzen", "kopia-wyslij", "--config", str(_firma(tmp_path, "STARA"))]
+
+    main(argv)
+
+    assert programy == [("stary", argv)]
+
+
+@pytest.mark.parametrize(
+    ("polecenie", "stan", "program"),
+    [
+        (["zdalnie", "--zakres", "odczyt"], "STARA", "stary"),
+        (["mcp"], "STARA", "stary"),
+        (["mcp"], "NOWA", "nowy"),
+    ],
+)
+def test_zdalnie_i_mcp_wybieraja_wedlug_stanu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    polecenie: list[str],
+    stan: str,
+    program: str,
+) -> None:
+    argv = [*polecenie, "--config", str(_firma(tmp_path, stan))]
+
+    main(argv)
+
+    assert programy == [(program, argv)]
+
+
+@pytest.mark.parametrize(
+    "szablon",
+    [
+        ["kpir", "status", "--config", "@CONFIG@"],
+        ["kpir", "status", "--config=@CONFIG@"],
+        ["--config", "@CONFIG@", "kpir", "status"],
+        ["--config=@CONFIG@", "kpir", "status"],
+    ],
+)
+def test_config_w_kazdym_zapisie_daje_ten_sam_wybor(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    szablon: list[str],
+) -> None:
+    config = str(_firma(tmp_path, "NOWA"))
+    argv = [czesc.replace("@CONFIG@", config) for czesc in szablon]
+
+    main(argv)
+
+    assert programy == [("nowy", argv)]
+
+
+def test_znajdz_config_jawny_przebija_zmienna_i_obie_zapisy_daja_ten_sam_plik(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jawny = tmp_path / "a" / "config.toml"
+    monkeypatch.setenv("ELICZYDLO_CONFIG", str(tmp_path / "b" / "config.toml"))
+
+    assert znajdz_config(["--config", str(jawny), "kpir"]) == jawny
+    assert znajdz_config(["kpir", f"--config={jawny}"]) == jawny
+
+
+def test_znajdz_config_bierze_zmienna_bez_jawnego_configu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wskazany = tmp_path / "config.toml"
+    monkeypatch.setenv("ELICZYDLO_CONFIG", str(wskazany))
+
+    assert znajdz_config(["kpir", "status"]) == wskazany
+
+
+def test_znajdz_config_zwraca_ostatnia_wartosc_jak_argparse(tmp_path: Path) -> None:
+    ostatni = tmp_path / "ostatni.toml"
+
+    assert znajdz_config(["--config", "pierwszy.toml", "kpir", f"--config={ostatni}"]) == ostatni
+
+
+def test_znajdz_config_bez_zrodel_daje_none() -> None:
+    assert znajdz_config(["kpir", "status"]) is None
+
+
+def test_szukanie_w_gore_znajduje_najblizszy_config(tmp_path: Path) -> None:
+    (tmp_path / "config.toml").write_text("", encoding="utf-8")
+    glebiej = tmp_path / "src" / "eliczydlo"
+    glebiej.mkdir(parents=True)
+
+    assert wejscie_cli._szukaj_w_gore(glebiej / "wejscie_cli.py") == tmp_path / "config.toml"
+
+
+def test_szukanie_w_gore_bez_configu_w_drzewie_daje_none(tmp_path: Path) -> None:
+    glebiej = tmp_path / "a" / "b"
+    glebiej.mkdir(parents=True)
+
+    wynik = wejscie_cli._szukaj_w_gore(glebiej / "x.py")
+
+    # Katalogi nad tmp_path mogą mieć własny config.toml, więc liczy się tylko to drzewo.
+    assert wynik is None or not wynik.is_relative_to(tmp_path)
+
+
+def test_znajdz_config_jak_stary_katalog_i_plik_configu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from eliczydlo.core.config import katalog_i_plik_configu
+
+    wskazany = _config(tmp_path)
+    assert znajdz_config(["--config", str(wskazany)]) == katalog_i_plik_configu(sciezka_config=str(wskazany))[1]
+
+    monkeypatch.setenv("ELICZYDLO_CONFIG", str(wskazany))
+    assert znajdz_config(["kpir"]) == katalog_i_plik_configu()[1]
+
+
+def test_pliki_uruchamiajace_wolaja_wybor_programu() -> None:
+    # Wrapper, instalator Linux i launcher Windows wołają wybór programu, a nie stary `__main__`
+    repo = Path(__file__).resolve().parents[2]
+    wrapper = (repo / "deploy" / "bin" / "eliczydlo").read_text(encoding="utf-8")
+    instalator = (repo / "src" / "packaging" / "linux" / "instaluj.sh").read_text(encoding="utf-8")
+    windows = (repo / "src" / "packaging" / "windows" / "cli.py").read_text(encoding="utf-8")
+
+    assert 'exec "$0" -m eliczydlo.wejscie_cli "$@"' in wrapper
+    assert 'napisz_polecenie "$POLECENIE_CLI" eliczydlo.wejscie_cli' in instalator
+    assert "from eliczydlo.wejscie_cli import main" in windows
+    assert "sys.exit(main(sys.argv[1:]))" in windows
+
+
+def test_import_wyboru_nie_laduje_zadnego_programu() -> None:
+    kod = (
+        "import sys\n"
+        "import eliczydlo.wejscie_cli\n"
+        "print('eliczydlo.__main__' in sys.modules, 'eliczydlo.operacje.cli' in sys.modules)\n"
+    )
+
+    wynik = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True, check=True)
+
+    assert wynik.stdout.strip() == "False False"

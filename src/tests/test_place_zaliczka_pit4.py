@@ -46,7 +46,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)

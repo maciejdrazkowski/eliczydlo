@@ -34,7 +34,7 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.stare_fikstury import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_podatki_pit36_roczny import _dzialalnosc_zakonczona_w_czerwcu
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"

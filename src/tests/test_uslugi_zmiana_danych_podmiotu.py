@@ -17,7 +17,7 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
 

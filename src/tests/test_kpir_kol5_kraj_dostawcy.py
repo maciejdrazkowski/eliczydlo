@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from eliczydlo.uslugi import zakupy_zagraniczne
-from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import cfg, conn  # noqa: F401 (fixtury tego modułu)
 
 

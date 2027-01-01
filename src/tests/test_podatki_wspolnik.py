@@ -28,7 +28,7 @@ from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
 

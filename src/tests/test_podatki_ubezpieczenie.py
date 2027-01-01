@@ -756,7 +756,7 @@ def test_dezaktywacja_odmawia_przy_trwajacym_okresie_wspolnika(conn):
 def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path):
     """Uwaga 3: listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
     dezaktywacja odmawia i wskazuje zakończenie umowy. Umowę zakłada ten sam zasiew co w test_zus_kedu_platnika."""
-    from tests.conftest import kontekst_testowy, oznacz_podmiot
+    from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
 
     oznacz_podmiot(conn)
@@ -772,7 +772,7 @@ def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path
 def test_dezaktywacja_pracownika_z_umowa_z_data_konca_mowi_do_kiedy_trwa(conn, tmp_path):
     """Uwaga 4: umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
     Komunikat podaje więc dzień, do którego umowa trwa, i nie każe jej zamykać. Umowa do 2027-06-30 trwa dziś."""
-    from tests.conftest import kontekst_testowy, oznacz_podmiot
+    from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
 
     oznacz_podmiot(conn)

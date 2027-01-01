@@ -28,7 +28,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 OKRES = "2026-08"

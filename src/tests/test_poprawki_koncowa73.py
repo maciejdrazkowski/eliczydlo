@@ -15,7 +15,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
 @pytest.fixture

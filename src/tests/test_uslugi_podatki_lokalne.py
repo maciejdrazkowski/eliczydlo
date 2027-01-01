@@ -17,7 +17,7 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import podatki_lokalne as uslugi_pl
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
 RATY_2027 = "15.03.2027;100,00\n15.05.2027;200,50\n15.09.2027;200,50\n15.11.2027;200,50"

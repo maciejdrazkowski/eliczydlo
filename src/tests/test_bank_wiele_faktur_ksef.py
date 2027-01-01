@@ -21,7 +21,7 @@ from eliczydlo.bank import dopasowanie
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as cache_kontrahentow
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat
 
 OPIS = "Przelew za FV KSEF-ALFA-1 i KSEF-BETA-2"
 DZIEN_PLATNOSCI = date(2027, 1, 4)

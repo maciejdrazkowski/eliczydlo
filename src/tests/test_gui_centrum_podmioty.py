@@ -17,7 +17,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import centrum_podmioty as podmioty_modul
 from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 #: Realna szerokość, jaką `_stos_ekranow` (`okno_glowne.py`) daje KAŻDEMU
 #: ekranowi przy oknie 1180x820 (1180 − 252 `SZEROKOSC_NAWIGACJI` =

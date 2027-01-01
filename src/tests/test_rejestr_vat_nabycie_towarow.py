@@ -37,7 +37,7 @@ from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
-from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd"

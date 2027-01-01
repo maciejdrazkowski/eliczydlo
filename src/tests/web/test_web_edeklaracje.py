@@ -26,7 +26,7 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
 from eliczydlo.web.trasy.podatki import KWOTA_Z_KONFIGURACJI
 from eliczydlo.worker import petla
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_edeklaracje_bramka import _KWOTA, Atrapa
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tekst_widoczny

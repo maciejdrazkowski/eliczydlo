@@ -29,7 +29,7 @@ from eliczydlo.gui.dialogi_cit8 import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi.cit8 import Cit8Wynik
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 pytestmark = pytest.mark.gui
 

@@ -37,7 +37,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna

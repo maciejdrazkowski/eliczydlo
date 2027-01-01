@@ -18,7 +18,7 @@ from eliczydlo.web.formaty import kwota_do_przelewu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import czas_pracy_tak, kontekst_testowy
+from tests.stare_fikstury import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _lista_z_pozycjami, _osoba, _stopa_od_2025

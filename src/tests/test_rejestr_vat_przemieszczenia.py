@@ -46,7 +46,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 

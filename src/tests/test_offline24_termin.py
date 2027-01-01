@@ -15,7 +15,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.ksef.dosylka import termin_dosylki_offline24
 from eliczydlo.uslugi import ksef as uslugi_ksef
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 @pytest.fixture

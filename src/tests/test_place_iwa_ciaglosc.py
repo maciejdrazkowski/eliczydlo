@@ -16,7 +16,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_place_zbieg_godziny_limit import _cfg, _umowy_wypadkowe
 
 DZIS = date(2028, 1, 10)

@@ -10,7 +10,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

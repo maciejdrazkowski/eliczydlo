@@ -27,7 +27,7 @@ from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

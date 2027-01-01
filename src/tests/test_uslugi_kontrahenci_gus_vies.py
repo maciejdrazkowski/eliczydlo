@@ -19,7 +19,7 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 
 @pytest.fixture

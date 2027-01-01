@@ -27,7 +27,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import zasilki as z
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import czas_pracy_tak, oznacz_podmiot
+from tests.stare_fikstury import czas_pracy_tak, oznacz_podmiot
 from tests.test_zus_kedu_platnika import (
     DZIS,
     NS,

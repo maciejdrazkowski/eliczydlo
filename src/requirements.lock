@@ -31,4 +31,5 @@ segno==1.6.6
 signxml==5.1.0
 sortedcontainers==2.4.0
 typing_extensions==4.16.0
+tzdata==2026.6
 xmlschema==4.3.2

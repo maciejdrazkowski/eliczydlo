@@ -18,7 +18,7 @@ from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN
 from tests.web.test_web_cit import SPOLKA, _okres_i_kartoteka

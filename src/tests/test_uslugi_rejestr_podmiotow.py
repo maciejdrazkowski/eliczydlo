@@ -20,7 +20,7 @@ from eliczydlo.bledy import InicjacjaError, RejestrError
 from eliczydlo.core import sekrety as core_sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 NIP_A = "1122003017"
 NIP_B = "1132988888"

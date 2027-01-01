@@ -20,7 +20,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 _NIP_KONTRAHENTA = "1112223333"
 _KOD_VAT = "DE123456789"

@@ -26,7 +26,7 @@ from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import zdarzenia_podmiotu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_ksiegi_sprawozdanie_xml import _podpis, _teksty, _uzupelnij_config
 
 _START_2027 = date(2027, 1, 1)

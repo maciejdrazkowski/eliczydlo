@@ -33,7 +33,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import (
+from tests.stare_fikstury import (
     PESEL_WLASCICIELA_TESTOWY,
     kontekst_testowy,
     oznacz_podmiot,
@@ -571,7 +571,7 @@ def test_skrzynka_i_pulpit_pokazuja_te_same_zaleglosci(tmp_path, conn):
 def test_cli_zaleglosci_wypisuje_to_samo_co_usluga(tmp_path, capsys):
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     plik = inicjacja.zaloz_podmiot(tmp_path / "jdg",
         kontekst=kontekst_testowy("założenie podmiotu"),
@@ -599,7 +599,7 @@ def test_cli_zaleglosci_pokazuje_odsetki_i_odmowe_odsetek(tmp_path, capsys, monk
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja
     from eliczydlo.uslugi.zaleglosci import Zaleglosc, Zaleglosci
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     plik = inicjacja.zaloz_podmiot(tmp_path / "jdg",
         kontekst=kontekst_testowy("założenie podmiotu"),
@@ -638,7 +638,7 @@ def test_cli_zaleglosci_pokazuje_odsetki_i_odmowe_odsetek(tmp_path, capsys, monk
 def test_cli_zaleglosci_zla_data_to_czytelny_blad(tmp_path, capsys):
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     plik = inicjacja.zaloz_podmiot(tmp_path / "jdg",
         kontekst=kontekst_testowy("założenie podmiotu"),

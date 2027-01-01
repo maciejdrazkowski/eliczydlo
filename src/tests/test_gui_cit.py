@@ -52,7 +52,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import kontekst_testowy, potwierdz_stawke_cit_testowo
 
 
 # --- reguła architektury, zmierzona lokalnie na tym jednym pliku -------

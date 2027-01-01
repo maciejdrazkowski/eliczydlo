@@ -22,7 +22,7 @@ from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from eliczydlo.web import operacje
-from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import kontekst_testowy, potwierdz_stawke_cit_testowo
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj

@@ -41,7 +41,7 @@ from eliczydlo.gui.screens import dokumenty as ekran_modul
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import srodki_trwale
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
 OKRES = f"{ROK}-01"

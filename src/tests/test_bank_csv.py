@@ -16,7 +16,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 CSV_DOMYSLNY = (
     "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"

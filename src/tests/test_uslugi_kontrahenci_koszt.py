@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK_WYKAZ = "61109010140000071219812874"

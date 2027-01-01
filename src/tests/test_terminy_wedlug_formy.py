@@ -28,7 +28,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:

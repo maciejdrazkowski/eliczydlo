@@ -17,7 +17,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _PELNE = (
     "--data-nabycia", "2026-09-10",

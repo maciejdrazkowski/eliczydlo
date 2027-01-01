@@ -33,7 +33,7 @@ from tests.web.pomocnicze_miesiaca import (
     wiersze,
     zasiej_przychod,
 )
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 @pytest.fixture(autouse=True)

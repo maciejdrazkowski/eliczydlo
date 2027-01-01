@@ -20,7 +20,7 @@ from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 
 @pytest.fixture

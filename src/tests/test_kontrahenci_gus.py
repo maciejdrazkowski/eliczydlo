@@ -350,7 +350,7 @@ def test_realne_srodowisko_testowe_gus_odpowiada_bez_bledu():
     i zamknięcie sesji w środowisku testowym GUS. NIP testowy może być w
     rejestrze albo nie — bieg ma udowodnić, że CAŁA droga działa, więc
     jedyną twardą asercją jest brak błędu."""
-    from tests.conftest import NIP_TESTOWY
+    from tests.stare_fikstury import NIP_TESTOWY
 
     wynik = gus.sprawdz(NIP_TESTOWY)
     assert wynik.blad is None, wynik.blad

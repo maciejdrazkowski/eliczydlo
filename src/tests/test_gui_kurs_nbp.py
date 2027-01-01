@@ -24,7 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.dialogi_ksef import ZakupZagranicznyDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.gui.fikstury_qt import PomostZadan
 
 _PIATEK = "2026-11-27"

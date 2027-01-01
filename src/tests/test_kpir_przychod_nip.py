@@ -20,7 +20,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

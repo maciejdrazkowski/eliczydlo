@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from eliczydlo.bank import rozrachunki
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.test_uslugi_ksiegi_dokumenty import (  # noqa: F401 (fikstura spolka)
     _TERMIN,
     _wstaw_fakture_sprzedazy,

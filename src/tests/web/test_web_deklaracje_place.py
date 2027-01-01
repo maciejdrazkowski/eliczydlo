@@ -20,7 +20,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
 from tests.test_place_lista import _umowa as _umowa_placowa

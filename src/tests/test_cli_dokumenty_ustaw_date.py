@@ -19,7 +19,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
 @pytest.fixture

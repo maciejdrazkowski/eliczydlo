@@ -34,7 +34,7 @@ from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_faktury_korekta import _KSeF
 from tests.test_zaliczki_spolka import (
     _KONTO_ODBIORCY,

@@ -13,7 +13,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_uslugi_prognoza_gotowki import (
     _dopisz_xml_zakupu,
     _faktura_zakupu,

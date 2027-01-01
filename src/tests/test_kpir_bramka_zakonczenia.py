@@ -15,7 +15,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 ZERO = Decimal("0")
 

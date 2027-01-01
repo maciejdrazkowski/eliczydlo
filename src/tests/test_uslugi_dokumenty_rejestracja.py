@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.bledy import DokumentyError
 from eliczydlo.core import db
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 @pytest.fixture

@@ -27,7 +27,7 @@ from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_pit36l_xml import _config, _zbuduj_rok_2026
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 

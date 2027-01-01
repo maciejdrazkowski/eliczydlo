@@ -54,7 +54,7 @@ from eliczydlo.uslugi.podsumowanie import (
 )
 from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
 from eliczydlo.uslugi.skrzynka import PozycjaSkrzynki
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     kontekst_testowy,
     oznacz_podmiot,

@@ -19,7 +19,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import (
     _DOSTAWCA_A,
     _IMPORT_10000,

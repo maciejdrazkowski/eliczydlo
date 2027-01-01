@@ -32,7 +32,7 @@ from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.test_pit36l_xml import _config
 
 #: Mężczyzna ur. 1990-01-01 (36 lat w 2026 — pod progiem FP).

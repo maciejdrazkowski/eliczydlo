@@ -39,7 +39,7 @@ from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import (
+from tests.stare_fikstury import (
     kontekst_testowy,
     oznacz_podmiot,
     wstaw_rachunek_wlasny_domyslny,

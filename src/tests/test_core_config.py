@@ -6,7 +6,7 @@ import pytest
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 
 def test_wczytaj_bez_prawa_odczytu_odmawia_z_nazwa_pliku(tmp_path, monkeypatch):

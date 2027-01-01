@@ -24,7 +24,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 OKRES = "2026-08"
 

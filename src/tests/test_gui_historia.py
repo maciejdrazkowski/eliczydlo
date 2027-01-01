@@ -37,7 +37,7 @@ from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.historia import ROZMIAR_STRONY
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 _POL_STRONA = modul_ekranu._POL_STRONA
 _POL_SLOWNIKI = modul_ekranu._POL_SLOWNIKI

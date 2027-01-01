@@ -40,7 +40,7 @@ from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 SCHEMAT = SCHEMATY_XSD_DOMYSLNE / kr_pd.NAZWA_SCHEMATU
 WALIDATOR = WalidatorXSD(SCHEMAT)

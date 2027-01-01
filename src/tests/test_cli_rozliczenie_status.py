@@ -17,7 +17,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 from tests.test_bank_dopasowanie import _dodaj_pozycje
 
 

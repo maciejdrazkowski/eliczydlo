@@ -20,7 +20,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import aktywna
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import monitoring, skrzynka
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_uslugi_skrzynka import cfg, conn  # noqa: F401 — fikstury `cfg`, `conn`
 from tests.test_uslugi_skrzynka_spolka import jdg, spolka  # noqa: F401 — podmioty JDG i spółki
 

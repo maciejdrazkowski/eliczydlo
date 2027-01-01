@@ -59,7 +59,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import oznacz_profil_vat, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import oznacz_profil_vat, potwierdz_stawke_cit_testowo
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
@@ -77,7 +77,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import (
+from tests.stare_fikstury import (
     kontekst_testowy,
     uzupelnij_braki_konfiguracji,
     wstaw_rachunek_wlasny_domyslny,

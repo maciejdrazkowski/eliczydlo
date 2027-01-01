@@ -45,7 +45,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 from eliczydlo.uslugi.bank import DecyzjaPropozycji, WplataZatwierdzenia, WynikZatwierdzeniaPropozycji
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 from tests.test_bank_roznice_kursowe import _rachunek, _stan_sprzed_poprawki
 
@@ -428,7 +428,7 @@ def test_dopasuj_automatycznie_z_ekranu_pokazuje_wynik_i_odswieza(
 def _zakup_108g_w_firmie_czynnej(conn: sqlite3.Connection) -> None:
     """Firma czynna, dostawca czynny w wykazie na 4.01.2027 i płatność 24 600,00 zł z opisem bez numeru KSeF."""
     from eliczydlo.kontrahenci import cache as kontrahenci_cache
-    from tests.conftest import oznacz_profil_vat
+    from tests.stare_fikstury import oznacz_profil_vat
     from tests.test_bank_108g_status import NIP_A, _zakup
     from tests.test_bank_dopasowanie import _rachunek_wlasny
 

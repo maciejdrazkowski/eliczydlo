@@ -23,7 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _config
 
 #: Działalność od 2026-07-14 (`_config`); okres ubezpieczenia zaczyna się

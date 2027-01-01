@@ -14,7 +14,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     _biala_lista_bez_sieci,
     _proba_niedoszla,

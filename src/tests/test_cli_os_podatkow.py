@@ -26,7 +26,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 

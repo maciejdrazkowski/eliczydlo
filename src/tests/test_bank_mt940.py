@@ -13,7 +13,7 @@ import pytest
 
 from eliczydlo.bank import mt940, rachunki
 from eliczydlo.bledy import NieprawidloweDaneError
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 FIXTURE_20 = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
 

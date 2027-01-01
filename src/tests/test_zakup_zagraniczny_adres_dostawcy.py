@@ -13,7 +13,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.uslugi import zakupy_zagraniczne
-from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import cfg, conn  # noqa: F401 (fixtury tego modułu)
 
 

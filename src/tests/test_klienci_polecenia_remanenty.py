@@ -13,7 +13,7 @@ from pathlib import Path
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.klienci import polecenia, sesja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 
 def _config(tmp_path: Path, *, zakonczenie: str | None = None, rozpoczecie: str = "2026-07-14") -> Path:

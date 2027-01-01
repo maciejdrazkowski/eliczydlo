@@ -25,7 +25,7 @@ from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 NOWA = "0333_naleznosc_umowy_ryczalt"
 ZAPIS_RYCZALTU = "0404_pozycja_ryczalt_zlecenia"

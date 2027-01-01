@@ -24,7 +24,7 @@ from eliczydlo.gui import dialogi_plany_faktur as dialogi_modul
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
 NIP_NABYWCY = "1111111111"

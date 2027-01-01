@@ -14,7 +14,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow
 
 
 @pytest.fixture

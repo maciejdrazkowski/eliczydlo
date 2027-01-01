@@ -1,0 +1,981 @@
+# Bieg grupowy: jeden wspólny bieg dla całej grupy kroków scalonych na gałęzi
+# `grupa-**`. Uruchamia się ręcznie (`workflow_dispatch`). Push niczego nie uruchamia.
+#
+# `wynik` czerwieni się, gdy któreś zadanie nie zakończyło się sukcesem, także
+# wtedy, gdy zostało pominięte.
+name: Grupa
+
+on:
+  workflow_dispatch:
+  # `tests.yml` woła ten plik przy ręcznym biegu, żeby jeden bieg objął też porównanie i przeniesienie.
+  workflow_call:
+
+permissions:
+  actions: read
+  contents: read
+
+# Kolejny bieg na tę samą gałąź albo tag anuluje poprzedni.
+concurrency:
+  # Nazwa wpisana wprost: w pliku wołanym `github.workflow` to nazwa wołającego, więc bieg anulowałby sam siebie.
+  group: grupa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  przyklady:
+    name: przykłady i kolejność commitów (Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # Zakres i kolejność liczą się z historii względem `origin/main`.
+          fetch-depth: 0
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Zależności z zamków
+        run: |
+          python -m pip install -r requirements-web.lock
+          python -m pip install --no-deps -e .
+          # Serwer MCP: ta sama przypięta wersja co w tests.yml.
+          python -m pip install "mcp==1.30.0"
+
+      - name: Zakres biegu
+        id: zakres
+        run: python scripts/zakres_kroku.py --baza origin/main >> "$GITHUB_OUTPUT"
+
+      - name: Kontrola przykładów
+        run: python -m przyklady.kontrola sprawdz
+
+      - name: Pokrycie zmienionych modułów
+        env:
+          MODULY: ${{ steps.zakres.outputs.moduly }}
+        run: |
+          for modul in $MODULY; do
+            python -m przyklady.kontrola pokrycie --modul "$modul"
+          done
+
+      - name: Kolejność commitów na gałęzi
+        run: python scripts/kolejnosc_galezi.py --baza origin/main
+
+  testy:
+    name: pytest, nowe katalogi testów i zmienione moduły (Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Zależności z zamków
+        run: |
+          python -m pip install -r requirements-web.lock
+          python -m pip install --no-deps -e .
+          # Serwer MCP: ta sama przypięta wersja co w tests.yml.
+          python -m pip install "mcp==1.30.0"
+
+      - name: Zakres biegu
+        id: zakres
+        run: python scripts/zakres_kroku.py --baza origin/main >> "$GITHUB_OUTPUT"
+
+      - name: Testy nowych katalogów i zmienionych modułów
+        env:
+          # Lista z `zakres_kroku.py` idzie z `tests/uklad.py`, więc nowy katalog nie wypada z biegu.
+          TESTY: ${{ steps.zakres.outputs.testy }}
+        run: |
+          shopt -s nullglob
+          sciezki=()
+          dodaj() {
+            # Brak katalogu to brak testów w tym zakresie, nie błąd biegu.
+            [[ -e "$1" ]] || return 0
+            for kandydat in "${sciezki[@]}"; do
+              [[ "$kandydat" == "$1" ]] && return 0
+            done
+            sciezki+=("$1")
+          }
+          for sciezka in $TESTY; do
+            dodaj "$sciezka"
+          done
+          for plik in tests/moduly/*/test_przyklady.py; do
+            dodaj "$plik"
+          done
+          if [[ ${#sciezki[@]} -eq 0 ]]; then
+            echo "Brak testów w zakresie biegu."
+            exit 0
+          fi
+          python -m pytest -q -p no:cacheprovider -rs "${sciezki[@]}"
+
+  przegladarka:
+    name: wygląd i klawisze w Chromium (Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Zależności z zamków
+        run: |
+          python -m pip install -r requirements-web.lock
+          python -m pip install --no-deps -e .
+          # Serwer MCP: ta sama przypięta wersja co w tests.yml.
+          python -m pip install "mcp==1.30.0"
+
+      - name: Chromium
+        run: |
+          set -euo pipefail
+          if ! command -v google-chrome >/dev/null; then
+            curl -fsSL -o "$RUNNER_TEMP/google-chrome.deb" \
+              https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
+          fi
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+
+      # Bez Chromium te testy się pomijają, więc samo zielone `pytest` niczego by nie dowodziło.
+      - name: Testy w przeglądarce, żaden nie może być pominięty
+        run: |
+          set -euo pipefail
+          python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/przegladarka.xml" tests/strona/test_przegladarka_wyglad.py
+          python - "$RUNNER_TEMP/przegladarka.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          zestaw = next(ET.parse(sys.argv[1]).getroot().iter("testsuite"))
+          testy, pominiete = int(zestaw.get("tests", "0")), int(zestaw.get("skipped", "0"))
+          print(f"testy: {testy}, pominięte: {pominiete}")
+          sys.exit(0 if testy > 0 and pominiete == 0 else 1)
+          PY
+
+  typy:
+    name: mypy (Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+            src/requirements-gui.lock
+
+      - name: Zależności z zamków (web i gui)
+        run: |
+          python -m pip install -r requirements-web.lock -r requirements-gui.lock
+          python -m pip install --no-deps -e .
+          # mypy sprawdza `eliczydlo/mcp/`, które importuje pakiet `mcp`.
+          python -m pip install "mcp==1.30.0"
+
+      - name: mypy
+        run: |
+          python -m mypy
+
+  operacje:
+    name: wejścia operacji i los testów (Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Zależności z zamków
+        run: |
+          python -m pip install -r requirements-web.lock
+          python -m pip install --no-deps -e .
+          # Serwer MCP: ta sama przypięta wersja co w tests.yml.
+          python -m pip install "mcp==1.30.0"
+
+      # Jeden test przechodzi wszystkie operacje rejestru, więc operacja bez przykładu czerwieni ten bieg.
+      - name: Wejścia operacji
+        run: python -m pytest -q -p no:cacheprovider -rs tests/operacje/test_wejscia.py
+
+      # Następca z kluczem spoza rejestru operacji jest błędem tej kontroli.
+      - name: Los testów wobec rejestru operacji
+        run: python scripts/los_testow.py sprawdz
+
+  okno:
+    name: okno, próba okna (Windows, Linux, Debian 13, Ubuntu 26.04)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/okno.yml
+
+  porownanie:
+    name: porównanie silników, fikcyjna firma F02 (Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      STARY_SILNIK_SHA: 1eee1a47b3eb636c1063afad01151c69659e6054
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # Stary program leży w historii, więc potrzebna jest pełna historia.
+          fetch-depth: 0
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Stara wersja w worktree poza repozytorium
+        run: |
+          set -euo pipefail
+          katalog="$RUNNER_TEMP/stara"
+          git worktree add --detach "$katalog" "$STARY_SILNIK_SHA"
+          test -f "$katalog/src/requirements.lock"
+          grep -q 'requires-python = ">=3.14,<3.15"' "$katalog/src/pyproject.toml"
+          echo "Stara wersja: $(git -C "$katalog" rev-parse --short HEAD)"
+
+      - name: Środowiska starej i nowej wersji
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv-stara"
+          "$RUNNER_TEMP/venv-stara/bin/python" -m pip install -r "$RUNNER_TEMP/stara/src/requirements.lock"
+          "$RUNNER_TEMP/venv-stara/bin/python" -m pip install --no-deps -e "$RUNNER_TEMP/stara/src"
+          python -m venv "$RUNNER_TEMP/venv-nowa"
+          "$RUNNER_TEMP/venv-nowa/bin/python" -m pip install -r src/requirements.lock
+          "$RUNNER_TEMP/venv-nowa/bin/python" -m pip install --no-deps -e src
+
+      # Strona stara biegnie z kopią pakietu porownanie w osobnym katalogu, więc nie widzi nowego eliczydlo.
+      - name: Strona stara na fikcyjnej firmie
+        env:
+          STARA: ${{ runner.temp }}/stara
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/porownanie-F02"
+          mkdir -p "$D/kod"
+          cp -r src/porownanie "$D/kod/"
+          cd "$D/kod"
+          "$RUNNER_TEMP/venv-stara/bin/python" -m porownanie zasiew --firma F02 --katalog "$D" --drzewo "$STARA/src"
+          "$RUNNER_TEMP/venv-stara/bin/python" -m porownanie stary --firma F02 --katalog "$D" --drzewo "$STARA/src"
+
+      - name: Strona nowa i porównanie
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/porownanie-F02"
+          cd src
+          "$RUNNER_TEMP/venv-nowa/bin/python" -m porownanie nowy --firma F02 --katalog "$D" --drzewo "$GITHUB_WORKSPACE/src"
+          "$RUNNER_TEMP/venv-nowa/bin/python" -m porownanie porownaj --modul rdzen --katalog "$D"
+
+      # Bez tego kroku zielone porównanie nic by nie dowodziło. Psuje jedną kwotę w kopii nowej odpowiedzi
+      # i zwraca 1 tylko wtedy, gdy porównanie ją wykryło. Każdy inny kod to porażka.
+      - name: Kontrola negatywna (porównanie musi wykryć psutą kwotę)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/porownanie-F02"
+          NEG="$RUNNER_TEMP/porownanie-F02-negatywna"
+          rm -rf "$NEG"
+          cp -r "$D" "$NEG"
+          python3 - "$NEG/nowy.json" <<'PY'
+          import json
+          import sys
+          from decimal import Decimal
+          plik = sys.argv[1]
+          with open(plik, encoding="utf-8") as wejscie:
+              odpowiedzi = json.load(wejscie)
+          psuta = False
+          for odpowiedz in odpowiedzi:
+              for obserwacja in odpowiedz["obserwacje"]:
+                  if obserwacja["rodzaj"] == "KWOTA" and not psuta:
+                      obserwacja["wartosc"] = str(Decimal(obserwacja["wartosc"]) + Decimal("0.01"))
+                      psuta = True
+          if not psuta:
+              sys.exit("brak kwoty do psucia")
+          with open(plik, "w", encoding="utf-8") as wyjscie:
+              json.dump(odpowiedzi, wyjscie, ensure_ascii=False, indent=2)
+          PY
+          rc=0
+          (cd src && "$RUNNER_TEMP/venv-nowa/bin/python" -m porownanie porownaj --modul rdzen --katalog "$NEG") || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::Kontrola negatywna zwróciła $rc, oczekiwano 1: porównanie nie wykryło psutej kwoty."
+            exit 1
+          fi
+
+      # PCC: przykłady z FE przez oba adaptery. Strona stara dostaje kopię `porownanie` i `przyklady`, bo przebieg
+      # importuje `przyklady.format` z drzewa nowego, a drzewo starego programu go nie ma.
+      - name: PCC, przykłady, strona stara
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/pcc-przyklady"
+          mkdir -p "$D/kod"
+          cp -r src/porownanie "$D/kod/"
+          cp -r src/przyklady "$D/kod/"
+          cd "$D/kod"
+          "$RUNNER_TEMP/venv-stara/bin/python" -B -m porownanie.pcc_przyklady stary --katalog "$D"
+
+      # Nierozstrzygnięte różnice PCC zostawiają ten krok czerwonym, aż każda dostanie rozstrzygnięcie albo naprawę nowego kodu.
+      - name: PCC, przykłady, strona nowa i porównanie
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/pcc-przyklady"
+          cd src
+          "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie.pcc_przyklady nowy --katalog "$D"
+          "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie.pcc_przyklady porownaj --katalog "$D"
+
+      # Psuje jedną kwotę w kopii nowej odpowiedzi. Porównanie musi wtedy zgłosić więcej nierozstrzygniętych niż w bazie.
+      - name: Kontrola negatywna PCC (psuta kwota zwiększa liczbę nierozstrzygniętych)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/pcc-przyklady"
+          NEG="$RUNNER_TEMP/pcc-przyklady-negatywna"
+          rm -rf "$NEG"
+          cp -r "$D" "$NEG"
+          python3 - "$NEG/nowy.json" <<'PY'
+          import json
+          import sys
+          from decimal import Decimal
+          plik = sys.argv[1]
+          with open(plik, encoding="utf-8") as wejscie:
+              odpowiedzi = json.load(wejscie)
+          psuta = False
+          for odpowiedz in odpowiedzi:
+              if odpowiedz["przypadek"] != "przyklad:pcc/zakup_ruchomosci/001":
+                  continue
+              for obserwacja in odpowiedz["obserwacje"]:
+                  if obserwacja["pole"] == "podatek" and obserwacja["rodzaj"] == "KWOTA":
+                      obserwacja["wartosc"] = str(Decimal(obserwacja["wartosc"]) + Decimal("1"))
+                      psuta = True
+          if not psuta:
+              sys.exit("brak przykładu zakup_ruchomosci/001 do psucia")
+          with open(plik, "w", encoding="utf-8") as wyjscie:
+              json.dump(odpowiedzi, wyjscie, ensure_ascii=False, indent=2)
+          PY
+          nierozstrzygniete() {
+            (cd src && "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie.pcc_przyklady porownaj --katalog "$1" || true) | sed -n 's/^przypadki nierozstrzygniete: //p'
+          }
+          bazowe=$(nierozstrzygniete "$D")
+          psute=$(nierozstrzygniete "$NEG")
+          if [ -z "$bazowe" ] || [ -z "$psute" ]; then
+            echo "::error::porównanie PCC nie podało liczby nierozstrzygniętych"
+            exit 1
+          fi
+          if [ "$psute" -le "$bazowe" ]; then
+            echo "::error::Kontrola negatywna PCC: psuta kwota nie zwiększyła nierozstrzygniętych ($bazowe -> $psute)"
+            exit 1
+          fi
+
+  firmy-przeniesienia:
+    name: lista firm ze starym programem
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      firmy: ${{ steps.lista.outputs.firmy }}
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      # Przenosi się tylko firmy ze starym programem. Firma bez niego nie ma czego przenosić.
+      - name: Lista firm
+        id: lista
+        run: |
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import tomllib
+          from pathlib import Path
+
+          firmy = sorted(
+              plik.parent.name
+              for plik in Path("porownanie/firmy").glob("*/firma.toml")
+              if tomllib.loads(plik.read_text(encoding="utf-8")).get("stary_program") is True
+          )
+          if not firmy:
+              raise SystemExit("brak firm ze starym programem w porownanie/firmy")
+          print("firmy=" + json.dumps(firmy))
+          PY
+
+  przeniesienie:
+    name: "przeniesienie ${{ matrix.firma }}, ${{ matrix.system }} (Python 3.14)"
+    needs: firmy-przeniesienia
+    runs-on: ${{ matrix.system == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        firma: ${{ fromJSON(needs.firmy-przeniesienia.outputs.firmy) }}
+        system:
+          - linux
+          - windows
+    defaults:
+      run:
+        shell: bash
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      STARY_SILNIK_SHA: 1eee1a47b3eb636c1063afad01151c69659e6054
+      FIRMA: ${{ matrix.firma }}
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # Stary program leży w historii, więc potrzebna jest pełna historia.
+          fetch-depth: 0
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+
+      - name: Stara wersja w worktree poza repozytorium
+        run: |
+          set -euo pipefail
+          katalog="$RUNNER_TEMP/stara"
+          git worktree add --detach "$katalog" "$STARY_SILNIK_SHA"
+          test -f "$katalog/src/requirements.lock"
+          grep -q 'requires-python = ">=3.14,<3.15"' "$katalog/src/pyproject.toml"
+          echo "Stara wersja: $(git -C "$katalog" rev-parse --short HEAD)"
+
+      # Środowiska osobne: starą wersję instaluje się z jej zamków i kodu, nową z tego drzewa.
+      # Windows ma środowisko w `Scripts`, Linux w `bin`.
+      - name: Środowiska starej i nowej wersji
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv-stara"
+          python -m venv "$RUNNER_TEMP/venv-nowa"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            py_stara="$RUNNER_TEMP/venv-stara/Scripts/python.exe"
+            py_nowa="$RUNNER_TEMP/venv-nowa/Scripts/python.exe"
+          else
+            py_stara="$RUNNER_TEMP/venv-stara/bin/python"
+            py_nowa="$RUNNER_TEMP/venv-nowa/bin/python"
+          fi
+          "$py_stara" -m pip install -r "$RUNNER_TEMP/stara/src/requirements.lock"
+          "$py_stara" -m pip install --no-deps -e "$RUNNER_TEMP/stara/src"
+          "$py_nowa" -m pip install -r requirements.lock
+          "$py_nowa" -m pip install --no-deps -e "$GITHUB_WORKSPACE/src"
+          echo "PY_STARA=$py_stara" >> "$GITHUB_ENV"
+          echo "PY_NOWA=$py_nowa" >> "$GITHUB_ENV"
+
+      # Wersja SQLite tego systemu. Poniżej minimum programu baza się nie otworzy, więc krok czerwieni się.
+      - name: Wersja SQLite
+        run: |
+          set -euo pipefail
+          "$PY_NOWA" -c "import sqlite3, sys; from eliczydlo.silnik.baza import NAJNIZSZA_WERSJA_SQLITE as minimum; print('sqlite3.sqlite_version', sqlite3.sqlite_version); sys.exit(0 if sqlite3.sqlite_version_info >= minimum else 1)"
+
+      # Zasiew: stary program pisze zdarzenia firmy testowej, a jego baza trafia do kopii.
+      # Strona stara biegnie z kopią pakietu porownanie, więc nie widzi nowego eliczydlo.
+      - name: Zasiew bazy starym programem
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/przeniesienie-$FIRMA"
+          mkdir -p "$D/kod"
+          cp -r porownanie "$D/kod/"
+          cd "$D/kod"
+          "$PY_STARA" -m porownanie zasiew --firma "$FIRMA" --katalog "$D" --drzewo "$RUNNER_TEMP/stara/src"
+          start=$(date +%s)
+          "$PY_STARA" -m porownanie stary --firma "$FIRMA" --katalog "$D" --drzewo "$RUNNER_TEMP/stara/src"
+          echo "- zasiew $FIRMA, $RUNNER_OS: $(( $(date +%s) - start )) s, kopia $(wc -c < "$D/kopia-stara.sqlite") B" >> "$GITHUB_STEP_SUMMARY"
+
+      # Zbudowanie nowej bazy z kopii, dowód zgodności i kontrola negatywna. Kontrola psuje po jednej
+      # wartości w każdej kolumnie kwotowej gotowych modułów w kopii starej bazy i wymaga, by dowód
+      # wykrył dokładnie te psucia, każde w swojej kolumnie. Bez tego zielony dowód nic by nie dowodził.
+      - name: Zbudowanie bazy, dowód i kontrola negatywna
+        id: zbuduj
+        run: |
+          set -euo pipefail
+          "$PY_NOWA" - <<'PY'
+          import json
+          import os
+          import shutil
+          import sqlite3
+          import time
+          from contextlib import closing
+          from datetime import datetime, time as godzina
+          from pathlib import Path
+
+          from eliczydlo.przeniesienie.budowa import OPISY_DIR, zbuduj
+          from eliczydlo.przeniesienie.dowod import dowod
+          from eliczydlo.przeniesienie.gotowosc import GOTOWE, brakujace
+          from eliczydlo.przeniesienie.opis import TypKolumny, wczytaj
+          from eliczydlo.silnik.zegar import WARSZAWA, Zegar
+          from porownanie.firmy import wczytaj as wczytaj_firme
+
+          firma = os.environ["FIRMA"]
+          katalog = Path(os.environ["RUNNER_TEMP"]) / f"przeniesienie-{firma}"
+          kopia = katalog / "kopia-stara.sqlite"
+          config = katalog / "config.toml"
+          zbudowana = katalog / "zbudowana.sqlite"
+          bledy: list[str] = []
+
+          ff = wczytaj_firme(Path("porownanie/firmy"), firma)
+          if ff.dzien_przelaczenia is None:
+              raise SystemExit(f"{firma}: firma ze starym programem bez dnia przełączenia")
+          # Południe chroni przed sąsiednim dniem w każdej strefie, jak w porównaniu.
+          zegar = Zegar(staly=datetime.combine(ff.dzien_przelaczenia, godzina(12, 0), tzinfo=WARSZAWA))
+
+          with closing(sqlite3.connect(f"{kopia.resolve().as_uri()}?mode=ro", uri=True)) as polaczenie:
+              tabele = [w[0] for w in polaczenie.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+              niepuste = frozenset(
+                  t for t in tabele if polaczenie.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone() is not None
+              )
+
+          # Moduł jest gotowy dla firmy, gdy jego wpis w GOTOWE pasuje do któregoś okresu firmy.
+          moduly = tuple(sorted({g.modul for g in GOTOWE for okres in ff.firma.okresy if g.gdy.pasuje(okres.cechy)}))
+          kompletna = not brakujace(ff.firma, niepuste)
+
+          start = time.monotonic()
+          raport = zbuduj(kopia, config, zbudowana, moduly, (), zegar, czesciowo=not kompletna)
+          czas = time.monotonic() - start
+          if raport.sprawy:
+              bledy.append("sprawy bez wyboru: " + ", ".join(s.sprawa for s in raport.sprawy))
+          if not raport.zgodny:
+              bledy.append("dowód niezgodny z kopią")
+              for tabela in raport.tabele:
+                  for roznica in tabela.roznice[:5]:
+                      print(f"{roznica.tabela} {roznica.klucz} {roznica.kolumna}: {roznica.przed} / {roznica.po}")
+
+          # Kontrola negatywna: po jednym psuciu w każdej kolumnie kwotowej gotowych modułów.
+          opisy = tuple(wczytaj(OPISY_DIR / f"{m}.toml") for m in moduly)
+          kwotowe = tuple(
+              sorted(
+                  {
+                      (t.stara, k)
+                      for opis in opisy
+                      for t in opis.tabele
+                      for k, typ in t.kolumny.items()
+                      if typ in {TypKolumny.KWOTA, TypKolumny.KWOTA_GR, TypKolumny.KWOTA_WAL}
+                  }
+              )
+          )
+          if not kwotowe:
+              print("::warning::brak kolumn kwotowych w gotowych modułach: kontrola negatywna nic nie psuje")
+          zepsuta = katalog / "kopia-zepsuta.sqlite"
+          shutil.copyfile(kopia, zepsuta)
+          with closing(sqlite3.connect(zepsuta)) as polaczenie:
+              for tabela, kolumna in kwotowe:
+                  psute = polaczenie.execute(
+                      f'UPDATE "{tabela}" SET "{kolumna}" = "{kolumna}" + 1 '
+                      f'WHERE rowid = (SELECT MIN(rowid) FROM "{tabela}" WHERE "{kolumna}" IS NOT NULL)'
+                  ).rowcount
+                  if psute != 1:
+                      bledy.append(f"brak wartości do psucia: {tabela}.{kolumna}")
+              polaczenie.commit()
+          wykryte = [r for t in dowod(zepsuta, zbudowana, opisy) for r in t.roznice]
+          trafione = {(r.tabela, r.kolumna) for r in wykryte}
+          if len(wykryte) != len(kwotowe) or trafione != set(kwotowe):
+              bledy.append(f"kontrola negatywna: wykryto {len(wykryte)} zepsuć, oczekiwano {len(kwotowe)}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as wyjscie:
+              wyjscie.write(f"kompletna={'true' if kompletna else 'false'}\n")
+              wyjscie.write(f"moduly={json.dumps(list(moduly))}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as podsumowanie:
+              podsumowanie.write(
+                  f"- zbudowanie {firma}, {os.environ['RUNNER_OS']}: {czas:.2f} s, "
+                  f"baza {zbudowana.stat().st_size} B, kompletna: {kompletna}, "
+                  f"zepsuć wykrytych {len(wykryte)} z {len(kwotowe)}\n"
+              )
+          if bledy:
+              for blad in bledy:
+                  print(f"::error::{firma}: {blad}")
+              raise SystemExit(1)
+          print(f"{firma}: dowód zgodny, kontrola negatywna wykryła {len(wykryte)} zepsuć")
+          PY
+
+      # Tylko firma z kompletem modułów przechodzi przez sprawdzenie, zgodę, przełączenie, odtworzenie
+      # kopii i cofnięcie. Każdy krok działa przez wiersz poleceń programu, czyli w osobnym procesie.
+      # Częściowa budowa z modułami już napisanymi (rdzen i pcc), dowód zgodny w każdej firmie i kontrola
+      # negatywna na prawdziwych kwotach. Obecne budowanie z `moduly=()` zostaje jako osobny krok.
+      - name: Częściowa budowa rdzen i pcc, dowód i kontrola negatywna
+        id: czesciowa
+        env:
+          FIRMA: ${{ matrix.firma }}
+        run: |
+          set -euo pipefail
+          "$PY_NOWA" - <<'PY'
+          import json
+          import os
+          import shutil
+          import sqlite3
+          from contextlib import closing
+          from datetime import datetime, time as godzina
+          from pathlib import Path
+
+          from eliczydlo.przeniesienie.budowa import OPISY_DIR, zbuduj
+          from eliczydlo.przeniesienie.dowod import dowod
+          from eliczydlo.przeniesienie.opis import TypKolumny, wczytaj
+          from eliczydlo.silnik.zegar import WARSZAWA, Zegar
+          from porownanie.firmy import wczytaj as wczytaj_firme
+          from porownanie.nowe import wybory
+
+          # Częściowa budowa z modułów, które są już napisane. Pozostałe moduły firmy zostają pominięte w raporcie.
+          MODULY = ("rdzen", "pcc")
+          KWOTOWE = {TypKolumny.KWOTA, TypKolumny.KWOTA_GR, TypKolumny.KWOTA_WAL}
+
+          firma = os.environ["FIRMA"]
+          katalog = Path(os.environ["RUNNER_TEMP"]) / f"przeniesienie-{firma}"
+          kopia = katalog / "kopia-stara.sqlite"
+          config = katalog / "config.toml"
+          zbudowana = katalog / "czesciowa-nowa.sqlite"
+          zepsuta = katalog / "czesciowa-zepsuta.sqlite"
+          bledy: list[str] = []
+
+          ff = wczytaj_firme(Path("porownanie/firmy"), firma)
+          if ff.dzien_przelaczenia is None:
+              raise SystemExit(f"{firma}: firma ze starym programem bez dnia przełączenia")
+          zegar = Zegar(staly=datetime.combine(ff.dzien_przelaczenia, godzina(12, 0), tzinfo=WARSZAWA))
+
+          raport = zbuduj(kopia, config, zbudowana, MODULY, wybory(firma), zegar, czesciowo=True)
+          if raport.sprawy:
+              bledy.append("sprawy bez wyboru: " + ", ".join(s.sprawa for s in raport.sprawy))
+          # Różnice, które są już w dowodzie bez psucia, liczą się jako bazowe i nie są wynikiem kontroli negatywnej.
+          bazowe = {(r.tabela, r.klucz, r.kolumna) for t in raport.tabele for r in t.roznice}
+          if bazowe:
+              bledy.append(f"dowód niezgodny z kopią: {len(bazowe)} różnic")
+
+          # Kontrola negatywna: psuje po jednej prawdziwej wartości kwotowej w kopii starej bazy i wymaga, by dowód
+          # wykrył dokładnie te psucia. Kolumny bez żadnej wartości w tej firmie nie mają czego psuć, więc są w podsumowaniu.
+          opisy = tuple(wczytaj(OPISY_DIR / f"{m}.toml") for m in MODULY)
+          kwotowe = tuple(
+              sorted({(t.stara, k) for opis in opisy for t in opis.tabele for k, typ in t.kolumny.items() if typ in KWOTOWE})
+          )
+          shutil.copyfile(kopia, zepsuta)
+          psute: list[tuple[str, str]] = []
+          bez_wartosci: list[str] = []
+          with closing(sqlite3.connect(zepsuta)) as polaczenie:
+              for tabela, kolumna in kwotowe:
+                  liczba = polaczenie.execute(
+                      f'UPDATE "{tabela}" SET "{kolumna}" = "{kolumna}" + 1 '
+                      f'WHERE rowid = (SELECT MIN(rowid) FROM "{tabela}" WHERE "{kolumna}" IS NOT NULL)'
+                  ).rowcount
+                  if liczba == 1:
+                      psute.append((tabela, kolumna))
+                  else:
+                      bez_wartosci.append(f"{tabela}.{kolumna}")
+              polaczenie.commit()
+          wykryte = [
+              r
+              for t in dowod(zepsuta, zbudowana, opisy)
+              for r in t.roznice
+              if (r.tabela, r.klucz, r.kolumna) not in bazowe
+          ]
+          trafione = {(r.tabela, r.kolumna) for r in wykryte}
+          if len(wykryte) != len(psute) or trafione != set(psute):
+              bledy.append(f"kontrola negatywna: wykryto {len(wykryte)} zepsuć, oczekiwano {len(psute)}")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as podsumowanie:
+              podsumowanie.write(
+                  f"- częściowa budowa rdzen i pcc {firma}: pełna {raport.pelny}, zgodna {raport.zgodny}, "
+                  f"zepsuć wykrytych {len(wykryte)} z {len(psute)}, kolumn bez wartości {len(bez_wartosci)}\n"
+              )
+          if bledy:
+              for blad in bledy:
+                  print(f"::error::{firma}: {blad}")
+              raise SystemExit(1)
+          print(f"{firma}: częściowa budowa rdzen i pcc zgodna, kontrola negatywna wykryła {len(wykryte)} zepsuć")
+          PY
+
+      - name: Przełączenie, odtworzenie kopii i cofnięcie
+        if: ${{ steps.zbuduj.outputs.kompletna == 'true' }}
+        env:
+          MODULY: ${{ steps.zbuduj.outputs.moduly }}
+        run: |
+          set -euo pipefail
+          "$PY_NOWA" - <<'PY'
+          import json
+          import os
+          import re
+          import sqlite3
+          import subprocess
+          import sys
+          import tomllib
+          import uuid
+          from contextlib import closing
+          from pathlib import Path
+
+          from eliczydlo.przeniesienie.budowa import OPISY_DIR
+          from eliczydlo.przeniesienie.przelaczenie import KATALOG_KOPII
+          from eliczydlo.silnik.baza.kopia import kopie
+          from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, sciezka_starej, stan_firmy
+
+          firma = os.environ["FIRMA"]
+          katalog = Path(os.environ["RUNNER_TEMP"]) / f"przeniesienie-{firma}"
+          config = katalog / "config.toml"
+          stara = sciezka_starej(config)
+          nowa = sciezka_nowej(stara)
+          moduly = json.loads(os.environ["MODULY"])
+          srodowisko = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+
+          def cli(*args: str) -> tuple[int, dict[str, object]]:
+              # Każde wywołanie dostaje nowe id polecenia, bo zapis z tym samym id oddałby stary wynik.
+              wynik = subprocess.run(
+                  [sys.executable, "-m", "eliczydlo", "przeniesienie", *args, "--config", str(config), "--json",
+                   "--id-polecenia", uuid.uuid4().hex],
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  env=srodowisko,
+                  check=False,
+              )
+              return wynik.returncode, json.loads(wynik.stdout)
+
+          def zapis(*args: str) -> dict[str, object]:
+              # Najpierw podgląd bez zgody, potem zapis z jego skrótem. Podgląd sam nic nie zmienia.
+              kod, podglad = cli(*args)
+              if podglad.get("podglad") is None or not isinstance(podglad.get("skrot"), str):
+                  raise SystemExit(f"{args[0]}: podgląd bez skrótu, kod {kod}: {podglad}")
+              kod, wynik = cli(*args, "--potwierdzam", str(podglad["skrot"]))
+              if kod != 0:
+                  raise SystemExit(f"{args[0]}: zapis odrzucony, kod {kod}: {wynik}")
+              return wynik
+
+          def blokady_cofniecia(gotowe: list[str]) -> list[tuple[str, str]]:
+              wynik: list[tuple[str, str]] = []
+              for modul in gotowe:
+                  dane = tomllib.loads((OPISY_DIR / f"{modul}.toml").read_text(encoding="utf-8"))
+                  for blokada in dane.get("blokada_cofniecia", []):
+                      warunek = re.fullmatch(r"(\w+) IS NOT NULL", blokada["warunek"].strip())
+                      if warunek is None:
+                          raise SystemExit(f"nieobsługiwany warunek blokady cofnięcia: {blokada['warunek']}")
+                      wynik.append((blokada["tabela"], warunek.group(1)))
+              if not wynik:
+                  raise SystemExit("gotowe moduły nie mają blokady_cofniecia, odmowa cofnięcia nie jest sprawdzana")
+              return wynik
+
+          # Sprawdzenie i zgoda na raport.
+          kod, sprawdzenie = cli("sprawdz")
+          raport = sprawdzenie.get("wynik")
+          if kod != 0 or not isinstance(raport, dict) or not raport.get("zgodny") or not raport.get("pelny"):
+              raise SystemExit(f"sprawdz: raport nie jest zgodny i pełny: {sprawdzenie}")
+          skrot = str(raport["skrot"])
+          kod, _ = cli("zatwierdz", "--skrot", skrot)
+          if kod != 0:
+              raise SystemExit("zatwierdz odrzucony")
+
+          # Przełączenie z podglądem i potwierdzeniem.
+          zapis("wykonaj", "--skrot-raportu", skrot)
+          if stan_firmy(stara) is not StanFirmy.NOWA:
+              raise SystemExit(f"po przełączeniu stan {stan_firmy(stara)}, oczekiwano NOWA")
+
+          # Odtworzenie kopii: nowa baza znika, a kopia z przełączenia ją zakłada.
+          nowa.unlink()
+          if stan_firmy(stara) is not StanFirmy.ZAGUBIONA:
+              raise SystemExit("bez nowej bazy stan powinien być ZAGUBIONA")
+          nazwa_kopii = max(kopie(stara.parent / KATALOG_KOPII), key=lambda k: k.nazwa).nazwa
+          zapis("odtworz-kopie", "--kopia", nazwa_kopii)
+          if stan_firmy(stara) is not StanFirmy.NOWA:
+              raise SystemExit("po odtworzeniu stan powinien być NOWA")
+
+          # Zdarzenie po przełączeniu, które blokuje cofnięcie: wiersz, który wcześniej nie spełniał warunku.
+          tabela, kolumna = blokady_cofniecia(moduly)[0]
+          with closing(sqlite3.connect(nowa)) as polaczenie:
+              wiersz = polaczenie.execute(
+                  f'SELECT MIN(rowid) FROM "{tabela}" WHERE "{kolumna}" IS NULL'
+              ).fetchone()[0]
+              if wiersz is None:
+                  raise SystemExit(f"brak wiersza w {tabela}, który zablokowałby cofnięcie")
+              polaczenie.execute(
+                  f'UPDATE "{tabela}" SET "{kolumna}" = ? WHERE rowid = ?', ("2027-01-05T09:00:00+01:00", wiersz)
+              )
+              polaczenie.commit()
+          kod, odmowa = cli("cofnij")
+          if kod == 0 or "przeniesienie.cofniecie_zablokowane" not in json.dumps(odmowa):
+              raise SystemExit(f"cofnięcie przy zablokowanym wierszu nie odmówiło: kod {kod}")
+          if stan_firmy(stara) is not StanFirmy.NOWA:
+              raise SystemExit("odmowa cofnięcia zmieniła stan")
+
+          # Zdjęcie blokady i cofnięcie.
+          with closing(sqlite3.connect(nowa)) as polaczenie:
+              polaczenie.execute(f'UPDATE "{tabela}" SET "{kolumna}" = NULL WHERE rowid = ?', (wiersz,))
+              polaczenie.commit()
+          zapis("cofnij")
+          if stan_firmy(stara) is not StanFirmy.STARA or nowa.exists():
+              raise SystemExit("po cofnięciu firma powinna wrócić do starego programu")
+          print(f"{firma}: przełączenie, odtworzenie, odmowa cofnięcia i cofnięcie zgodne")
+          PY
+
+  wynik:
+    name: wynik grupy
+    if: ${{ always() }}
+    needs:
+      - przyklady
+      - testy
+      - typy
+      - operacje
+      - przegladarka
+      - okno
+      - porownanie
+      - przeniesienie
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      - name: Zakres biegu
+        id: zakres
+        run: python scripts/zakres_kroku.py --baza origin/main >> "$GITHUB_OUTPUT"
+
+      - name: Wynik zadań
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          STARY_KOD: ${{ steps.zakres.outputs.stary_kod }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          potrzebne = json.loads(os.environ["NEEDS"])
+          oczekiwane = {"przyklady": "success", "testy": "success", "typy": "success", "operacje": "success", "przegladarka": "success", "okno": "success", "porownanie": "success", "przeniesienie": "success"}
+
+          bledy = []
+          for zadanie, oczekiwany in oczekiwane.items():
+              wynik = potrzebne.get(zadanie, {}).get("result", "brak")
+              if wynik != oczekiwany:
+                  bledy.append(f"{zadanie}: {wynik}, oczekiwano {oczekiwany}")
+
+          # Zmiana starego kodu wymaga zielonego tests.yml na tym samym commicie. Gdy ten plik woła
+          # sam tests.yml („Testy”), pełne testy są zadaniami tego samego biegu i on jeszcze trwa.
+          if os.environ["STARY_KOD"] == "true" and os.environ.get("GITHUB_WORKFLOW") != "Testy":
+              repo = os.environ["GITHUB_REPOSITORY"]
+              sha = os.environ["GITHUB_SHA"]
+              zielony = subprocess.run(
+                  [
+                      "gh",
+                      "api",
+                      f"repos/{repo}/actions/workflows/tests.yml/runs?head_sha={sha}&per_page=1",
+                      "--jq",
+                      '.workflow_runs[0].conclusion // "brak"',
+                  ],
+                  capture_output=True,
+                  text=True,
+                  check=True,
+              ).stdout.strip()
+              if zielony != "success":
+                  bledy.append(f"tests.yml na tym commicie: {zielony}, oczekiwano success")
+
+          for blad in bledy:
+              print(f"::error::{blad}")
+          sys.exit(1 if bledy else 0)
+          PY

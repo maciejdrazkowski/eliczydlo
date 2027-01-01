@@ -32,7 +32,7 @@ from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi.place import WynikZasilkuZus
-from tests.conftest import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (

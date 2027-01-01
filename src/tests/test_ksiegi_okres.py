@@ -22,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.ksiegi import model
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

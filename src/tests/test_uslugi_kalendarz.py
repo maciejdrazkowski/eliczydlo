@@ -49,7 +49,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_vat_ue import _zestaw_wrzesniowy
 

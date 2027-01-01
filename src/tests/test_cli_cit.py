@@ -30,7 +30,7 @@ from eliczydlo.jpk import kr_pd
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)

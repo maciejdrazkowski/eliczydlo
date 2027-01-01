@@ -15,7 +15,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, zasiej_zbieg_tytulow
 
 DZIS = date(2026, 10, 27)
 POCZATEK_DZIALALNOSCI = date(2026, 7, 14)

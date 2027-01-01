@@ -20,7 +20,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_uslugi_ryczalt import _cfg
 
 DZISIAJ = date(2027, 12, 31)

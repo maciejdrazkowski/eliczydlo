@@ -25,7 +25,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 @pytest.fixture

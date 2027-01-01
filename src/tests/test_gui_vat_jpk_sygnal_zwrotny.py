@@ -46,7 +46,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.pkpir import DaneRokuPKPIR, WynikGeneracjiPKPIR
 from eliczydlo.jpk.v7m import WynikGeneracji
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"

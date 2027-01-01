@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QMessageBox
 from eliczydlo.core import db, dziennik
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_gui_skrzynka import _cfg, _ekran
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 

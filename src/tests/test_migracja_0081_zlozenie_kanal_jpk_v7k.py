@@ -125,7 +125,7 @@ def test_przebudowa_zachowuje_wiersz_indeksy_i_widok(tmp_path):
 def test_wyzwalacz_entity_id_dziala_po_przebudowie(conn):
     """DROP TABLE zabiera wyzwalacz `trg_zlozenie_entity_id`; po przebudowie
     ma dalej uzupełniać `entity_id` z podmiotu przy wstawianiu."""
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     oznacz_podmiot(conn)
     kursor = conn.execute(

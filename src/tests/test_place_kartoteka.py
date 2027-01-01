@@ -18,7 +18,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_A = "90010100009"
 PESEL_B = "90010100016"

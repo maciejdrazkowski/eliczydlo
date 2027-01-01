@@ -36,7 +36,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.kontrola_miesiaca import EkranKontrolaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
 
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
 OKRES = f"{ROK}-01"

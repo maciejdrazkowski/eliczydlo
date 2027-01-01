@@ -39,7 +39,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from eliczydlo.web.strony import SZABLONY
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 from tests.test_jpk_st import _dopisz_odpisy, _przyjmij_laptop

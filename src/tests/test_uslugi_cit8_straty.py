@@ -22,7 +22,7 @@ from eliczydlo.podatki import cit_straty
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 
 @pytest.fixture

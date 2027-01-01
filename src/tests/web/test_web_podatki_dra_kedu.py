@@ -23,7 +23,7 @@ from lxml import etree
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
@@ -329,7 +329,7 @@ def test_dra_juz_zlozona_z_innym_plikiem_to_409_a_plik_zostaje(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     _platnik(baza_ksiegowa)
     uslugi_zlozenia.odnotuj(

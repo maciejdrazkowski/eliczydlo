@@ -29,7 +29,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 NIP_SPOLKA_CYWILNA = "6312000059"
 ROK = 2026

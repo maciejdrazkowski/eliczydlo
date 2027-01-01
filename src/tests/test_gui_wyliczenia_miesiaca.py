@@ -30,7 +30,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
 OKRES = f"{ROK}-08"

@@ -20,7 +20,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_zus_kedu_platnika import _cfg, _pesel_nr
 
 #: Wpłata PFRON za grudzień 2026: III kwartał 2026 (M.P. 2026 poz. 1122) od 1.12.2026 r.

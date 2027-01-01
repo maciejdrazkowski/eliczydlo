@@ -25,7 +25,7 @@ from eliczydlo.klienci import polecenia, sesja
 from eliczydlo.uslugi import kolejka
 from eliczydlo.worker import __main__ as worker_main
 from eliczydlo.worker import petla
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 TOKEN = "a" * 32
 

@@ -21,7 +21,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_UCZESTNIK = "90010100009"  # 1990-01-01, pracownik powyżej 26 lat
 PESEL_BEZ_PPK = "85020212343"  # 1985-02-02, pracownik powyżej 26 lat

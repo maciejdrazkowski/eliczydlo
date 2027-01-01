@@ -22,7 +22,7 @@ from eliczydlo.kpir import remanent_miesieczny
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, profil as podatki_profil
 from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 
 @pytest.fixture

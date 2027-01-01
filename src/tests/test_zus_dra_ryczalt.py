@@ -22,7 +22,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
-from tests.conftest import XSD_DIR, oznacz_podmiot
+from tests.stare_fikstury import XSD_DIR, oznacz_podmiot
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
 from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole, _profil
 

@@ -38,7 +38,7 @@ from eliczydlo.klienci.formularze_faktury import (
     pozycje_z_wierszy,
     przygotuj_dane_faktury,
 )
-from tests.conftest import XSD_DIR
+from tests.stare_fikstury import XSD_DIR
 
 _XSD_SCIEZKA = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"
 _CZAS = datetime(2026, 8, 25, 12, 0, 0)

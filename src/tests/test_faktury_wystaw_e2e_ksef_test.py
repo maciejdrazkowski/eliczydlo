@@ -30,7 +30,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
-from tests.conftest import REPO_ROOT, wstaw_rachunek_wlasny_domyslny, XSD_DIR
+from tests.stare_fikstury import REPO_ROOT, wstaw_rachunek_wlasny_domyslny, XSD_DIR
 
 pytestmark = pytest.mark.ksef_test
 

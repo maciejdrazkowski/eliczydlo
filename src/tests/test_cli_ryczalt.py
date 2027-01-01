@@ -20,7 +20,7 @@ from lxml import etree
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, zasiej_zus_wlasciciela
 
 _NS = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
 

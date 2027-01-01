@@ -20,7 +20,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu
 
 

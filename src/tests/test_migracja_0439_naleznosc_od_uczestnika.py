@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place.lista import KWOTY_MIESIECZNE, KWOTY_POZYCJI, PODSTAWA_REZYDENT
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 NOWA = "0439_naleznosc_od_uczestnika_ppk"
 

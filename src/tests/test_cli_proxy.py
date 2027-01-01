@@ -21,7 +21,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.klienci import sesja
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 HASLO = "ta:jne@has/lo %"
 ZAKODOWANE = "ta%3Ajne%40has%2Flo%20%25"

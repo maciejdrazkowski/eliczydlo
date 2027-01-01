@@ -25,7 +25,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_profil_vat
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,

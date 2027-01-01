@@ -33,7 +33,7 @@ from eliczydlo.gui.screens.vat_ue import (  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.podatki import profil as podatki_profil  # noqa: E402
 from eliczydlo.rejestr_vat import nabycie  # noqa: E402
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat  # noqa: E402
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat  # noqa: E402
 from tests.test_rejestr_vat_nabycie_towarow import _faktura  # noqa: E402
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy  # noqa: E402
 

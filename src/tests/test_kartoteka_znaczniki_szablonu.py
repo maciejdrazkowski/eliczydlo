@@ -18,7 +18,7 @@ from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 # Importy fixtur i pomocnych funkcji z testów szablonu: ta sama konfiguracja, baza i CLI co `test_kartoteka`.
 from tests.test_kartoteka import NIP_NABYWCY, _cfg, _uruchom, _zapytaj, conn, repo  # noqa: F401

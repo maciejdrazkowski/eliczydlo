@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.gui.screens.platnosci_miesiaca import _POL_PLATNOSCI, EkranPlatnosciMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_profil_vat
 
 NIP_SPOLKA_CYWILNA = "6312000059"
 OKRES = "2026-09"

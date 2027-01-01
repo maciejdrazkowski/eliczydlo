@@ -34,7 +34,7 @@ from eliczydlo.gui.okno_glowne import (
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 _TAG_NOWSZA = "v9.9.9"
 

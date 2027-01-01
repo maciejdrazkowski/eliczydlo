@@ -18,7 +18,7 @@ from pathlib import Path
 from eliczydlo.core import db
 from eliczydlo.gui.screens.dra_rca_platnika import EkranDraRcaPlatnika
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_gui_dra_rca_platnika import OKRES, PLIK, _wymog_i_plik
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _cfg
 

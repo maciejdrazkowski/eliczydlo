@@ -31,7 +31,7 @@ from eliczydlo.jpk import dane, v7m
 from eliczydlo.rejestr_vat import raport_kasy
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 _OKRES = "2026-12"
 _DATA = "2026-12-10"

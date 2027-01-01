@@ -34,7 +34,7 @@ from eliczydlo.oss.model import OssPozycja
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.web.formaty import kwota
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersze

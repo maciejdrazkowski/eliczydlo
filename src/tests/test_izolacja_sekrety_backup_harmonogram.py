@@ -42,7 +42,7 @@ from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import diagnostyka, harmonogram, inicjacja
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_core_sekrety import _wygeneruj_p12
 
 NIP_A = "1122003017"

@@ -42,7 +42,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import oznacz_profil_vat, NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import oznacz_profil_vat, NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_pit36l_xml import _config
 
 PESEL_PRACOWNIK = "90010100009"

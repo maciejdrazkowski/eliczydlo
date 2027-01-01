@@ -14,7 +14,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.test_sme import _zapisz_xml_sme
 

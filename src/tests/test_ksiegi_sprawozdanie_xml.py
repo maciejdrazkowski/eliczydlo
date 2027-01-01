@@ -22,7 +22,7 @@ from eliczydlo.ksiegi.sprawozdanie import DaneProgow
 from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_ksiegi_sprawozdanie_zal5 import _dekret, _dekrety_wtym_2027, _ksieguj_2026, _ksieguj_2027
 
 _START_2026 = date(2026, 1, 1)

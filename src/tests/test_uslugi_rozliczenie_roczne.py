@@ -36,7 +36,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     kontekst_testowy,
     oznacz_podmiot,

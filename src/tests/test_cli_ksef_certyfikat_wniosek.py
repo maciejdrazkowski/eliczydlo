@@ -21,7 +21,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import KsefError
 from eliczydlo.ksef import certyfikaty
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:

@@ -30,7 +30,7 @@ from eliczydlo.faktury import widok as faktury_widok
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.mcp import serwer
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
     oznacz_podmiot,

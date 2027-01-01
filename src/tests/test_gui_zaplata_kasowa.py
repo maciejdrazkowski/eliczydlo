@@ -32,7 +32,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.podatki import profil as podatki_profil  # noqa: E402
 from eliczydlo.rejestr_vat import model as rv  # noqa: E402
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu  # noqa: E402
 
 ROK = 2027

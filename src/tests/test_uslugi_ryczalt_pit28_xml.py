@@ -21,7 +21,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.podatki.pit36_xml import AdresPolski
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.stare_fikstury import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _cfg, _dodaj, _przychod_2026, _skladki_2026
 
 ROK = 2026

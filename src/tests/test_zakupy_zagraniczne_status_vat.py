@@ -22,7 +22,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zakupy_zagraniczne
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _koszty_kpir, _kontekst, _zegar_2027, cfg, conn  # noqa: F401 (fixtury)
 

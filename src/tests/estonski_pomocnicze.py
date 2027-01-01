@@ -15,7 +15,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja, wczytaj
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 def plik_konfiguracji(katalog: Path) -> Path:

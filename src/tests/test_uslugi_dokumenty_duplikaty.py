@@ -23,7 +23,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

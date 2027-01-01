@@ -33,7 +33,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
 _NABYWCA_NIP = "1111111111"

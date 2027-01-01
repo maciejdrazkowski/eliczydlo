@@ -21,7 +21,7 @@ from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import prognoza_gotowki
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 NIP_DOSTAWCY = "1112223344"
 IDENTYFIKATOR = "A" * 35  # 35 znaków, jak wymaga migracja 0234

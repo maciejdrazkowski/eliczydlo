@@ -19,7 +19,7 @@ from fastapi import HTTPException
 
 from eliczydlo.konta import magazyn
 from eliczydlo.web import srodowisko_ksef
-from tests.conftest import NIP_TESTOWY_SPOLKA
+from tests.stare_fikstury import NIP_TESTOWY_SPOLKA
 
 
 def _sesja(web_db: Any, ustawienia: Any, zegar: Any, skrot: str = "s" * 16) -> magazyn.Sesja:

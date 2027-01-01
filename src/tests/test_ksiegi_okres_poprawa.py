@@ -21,7 +21,7 @@ from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.ksiegi import model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 
 def _spolka(tmp_path: Path, data_rozpoczecia: date) -> tuple[Path, sqlite3.Connection]:

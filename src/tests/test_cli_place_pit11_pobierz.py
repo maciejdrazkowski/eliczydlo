@@ -16,7 +16,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_place_pit11 import KATALOG_XSD, PESEL_PRACOWNIK, _adres_pracownika, _zatwierdzona_lista_pracownika
 
 PESEL_SPOZA_KARTOTEKI = "85020212343"  # 1985-02-02, nie ma go w kartotece tego testu

@@ -25,7 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci.bialalista import sprawdz_rachunek
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK = "PL 61 1090 1014 0000 0712 1981 2874"

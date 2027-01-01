@@ -15,7 +15,7 @@ import pytest
 
 from eliczydlo.bledy import BackupError
 from eliczydlo.core import backup, config, db
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 
 @pytest.fixture

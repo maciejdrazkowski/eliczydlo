@@ -44,7 +44,7 @@ from eliczydlo.gui.screens.vat_jpk import (
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.jpk import KOD_WYNIK_NIEZNANY, WynikWysylkiIZapisu
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"

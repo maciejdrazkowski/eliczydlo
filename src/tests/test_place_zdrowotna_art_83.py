@@ -21,7 +21,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import kartoteka, obliczenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 MIESIAC = date(2026, 11, 1)
 STAWKI = obliczenia.Stawki.z_rejestru(MIESIAC)

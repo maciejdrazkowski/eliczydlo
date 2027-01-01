@@ -21,7 +21,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 _OKRES = "2026-08"
 

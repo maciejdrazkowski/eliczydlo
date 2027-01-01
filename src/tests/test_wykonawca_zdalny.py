@@ -46,7 +46,7 @@ from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_ZADANIE_ZA_DUZE,
     KOD_ZLE_ZADANIE,
 )
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 SRC = Path(__file__).resolve().parents[1]
 KORZEN_REPO = SRC.parent

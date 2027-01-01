@@ -24,7 +24,7 @@ from eliczydlo.uslugi import place as uslugi_place
 
 #: Dzień, na który liczą się wartości z rejestru reguł.
 NA_DZIEN = date(2026, 6, 1)
-from tests.conftest import czas_pracy_tak, oznacz_podmiot
+from tests.stare_fikstury import czas_pracy_tak, oznacz_podmiot
 from tests.test_place_lista import _cfg, _ewidencja, _historia_12, _stopa, _umowa
 from tests.test_zus_kedu_platnika import _zasilek
 

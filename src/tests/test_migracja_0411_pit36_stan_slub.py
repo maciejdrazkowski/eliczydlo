@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 NOWA = "0411_pit36_stan_slub_w_trakcie_roku"
 

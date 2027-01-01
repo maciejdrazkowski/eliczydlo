@@ -18,7 +18,7 @@ import pytest
 
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import zasiej_pit11_bez_wyplat
+from tests.stare_fikstury import zasiej_pit11_bez_wyplat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, zasiej_przychod
 
@@ -27,7 +27,7 @@ ROK = "2026"
 
 @pytest.fixture(autouse=True)
 def _zbieg_tytulow(baza_ksiegowa):
-    from tests.conftest import zasiej_zbieg_tytulow
+    from tests.stare_fikstury import zasiej_zbieg_tytulow
 
     zasiej_zbieg_tytulow(baza_ksiegowa)
 

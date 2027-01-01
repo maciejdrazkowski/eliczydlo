@@ -20,7 +20,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import lista_plac as ekran_lista
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.place import WynikZmiany
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _ostrzezenia(monkeypatch) -> list:

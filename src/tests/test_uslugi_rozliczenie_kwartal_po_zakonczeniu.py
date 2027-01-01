@@ -29,7 +29,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
 KONIEC = date(2027, 2, 15)

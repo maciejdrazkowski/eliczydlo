@@ -33,7 +33,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import pulpit as uslugi_pulpit
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _DZIS = date(2026, 12, 7)
 _TERAZ = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)

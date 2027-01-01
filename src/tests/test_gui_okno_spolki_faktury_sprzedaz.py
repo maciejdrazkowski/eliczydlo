@@ -73,7 +73,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 ROK = 2027
 _START = date(ROK, 1, 1)

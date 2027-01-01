@@ -28,7 +28,7 @@ from eliczydlo.podatki import pcc
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 #: „Dzisiaj” dla zapisów w tym pliku: po wszystkich datach czynności z 2027 r., więc daty testów zostają.
 #: Odmowę daty z przyszłości sprawdzają osobne testy z dniem 22.12.2026.

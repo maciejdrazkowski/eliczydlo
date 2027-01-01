@@ -19,7 +19,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _IBAN_WLASNY = "PL61109010140000071219812874"

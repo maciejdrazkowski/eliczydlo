@@ -26,7 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import teka as uslugi_teka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

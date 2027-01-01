@@ -21,7 +21,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
-from tests.conftest import zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
+from tests.stare_fikstury import zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
 
 #: Data „dzisiaj” dla zapisu informacji PIT-11 (programu nie wolno czytać zegara
 #: w testach). Musi być późniejsza niż każdy rok, za który wpisujemy PIT-11.

@@ -21,7 +21,7 @@ from eliczydlo.podatki import momenty
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 
 @pytest.mark.parametrize(

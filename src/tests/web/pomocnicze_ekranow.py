@@ -59,7 +59,7 @@ def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
 
     from eliczydlo.ksiegi.dziennik import PozycjaDekretu
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     start, koniec = date(rok, 1, 1), date(rok, 12, 31)
     kontekst = kontekst_testowy(reason="zasiew ksiąg strony", nip=nip)

@@ -17,7 +17,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
 OKRES = f"{ROK}-08"

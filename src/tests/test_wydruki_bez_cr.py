@@ -21,7 +21,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny
 from eliczydlo.podatki import pit36l_roczny, skladka_roczna
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 TEKST = "# Wydruk\n\nwiersz 1\nwiersz 2\n"
 

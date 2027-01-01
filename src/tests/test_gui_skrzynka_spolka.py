@@ -22,7 +22,7 @@ from eliczydlo.gui.screens import skrzynka as ekran_skrzynki  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.uslugi.skrzynka import KATEGORIE, Skrzynka  # noqa: E402
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot  # noqa: E402
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot  # noqa: E402
 
 WPIS = date(2027, 7, 1)
 ROK = 2027

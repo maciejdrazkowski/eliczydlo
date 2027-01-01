@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 def _migracje_do(tmp_path: Path, ostatnia: str) -> Path:

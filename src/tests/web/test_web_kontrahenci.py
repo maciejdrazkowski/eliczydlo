@@ -29,7 +29,7 @@ from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import formaty
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 

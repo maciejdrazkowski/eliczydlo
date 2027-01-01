@@ -11,7 +11,7 @@ import pytest
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     _NR_KSEF,
     _ProcesZabityWTrakcieZadania,

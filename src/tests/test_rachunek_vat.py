@@ -33,7 +33,7 @@ from eliczydlo.uslugi import rachunek_vat as ur
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 from tests.test_decyzje_organu import _nadplata_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu

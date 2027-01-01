@@ -37,7 +37,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
+from tests.stare_fikstury import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_uslugi_zwolnienie_vat import _sprzedaz_przed_i_po_15_wrzesnia
 from tests.test_jpk_podglad import (

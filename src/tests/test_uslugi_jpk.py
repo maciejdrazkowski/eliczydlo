@@ -38,7 +38,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"

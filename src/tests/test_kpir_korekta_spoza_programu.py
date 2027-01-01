@@ -22,7 +22,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 ZERO = Decimal("0")

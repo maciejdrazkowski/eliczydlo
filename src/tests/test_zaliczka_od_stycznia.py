@@ -29,7 +29,7 @@ from eliczydlo.podatki import deklaracja, pit36l_roczny, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
 ZDANIE_O_LATACH = "Zaległości z lat przed 2027 nie są liczone na tym wydruku"

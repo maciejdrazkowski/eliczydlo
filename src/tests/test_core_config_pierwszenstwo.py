@@ -19,7 +19,7 @@ import pytest
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 
 def _zapisz_config(katalog: Path, nip_sentinel: str) -> Path:

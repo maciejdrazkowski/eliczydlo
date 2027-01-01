@@ -30,7 +30,7 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
 _UPOREF = "DOSYLKA-UPO-1"

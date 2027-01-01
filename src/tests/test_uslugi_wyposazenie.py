@@ -18,7 +18,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 _POPRAWNE = {
     "data_nabycia": "2026-09-10",

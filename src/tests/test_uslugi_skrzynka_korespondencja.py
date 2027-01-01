@@ -16,7 +16,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 @pytest.fixture
 def conn(tmp_path: Path):

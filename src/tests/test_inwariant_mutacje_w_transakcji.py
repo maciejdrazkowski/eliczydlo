@@ -45,7 +45,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 
 _MUTUJACY = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)

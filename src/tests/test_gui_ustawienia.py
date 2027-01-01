@@ -64,7 +64,7 @@ from eliczydlo.gui.screens.ustawienia import EkranUstawienia
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksef.certyfikaty import WynikWniosku
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _stan(rok: int = 2026, srodowisko: str = "test", *, entity_id: str) -> StanAplikacji:

@@ -18,7 +18,7 @@ from cryptography import x509
 
 from eliczydlo.core import config, sekrety
 from eliczydlo.ksef import auth, certyfikaty
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 pytestmark = pytest.mark.ksef_test
 

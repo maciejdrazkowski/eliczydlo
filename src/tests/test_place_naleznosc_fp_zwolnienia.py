@@ -26,7 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import kartoteka, obliczenia
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_ZLECENIE = "85010100029"  # 1985-01-01, z poprawną sumą kontrolną
 MIESIAC = date(2026, 11, 1)

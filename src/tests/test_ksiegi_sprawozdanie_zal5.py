@@ -28,7 +28,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _START_2026 = date(2026, 1, 1)
 _KONIEC_2026 = date(2026, 12, 31)

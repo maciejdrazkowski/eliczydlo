@@ -68,7 +68,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
     PESEL_WLASCICIELA_TESTOWY,

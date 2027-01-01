@@ -29,7 +29,7 @@ from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.wejscie import operacja
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)

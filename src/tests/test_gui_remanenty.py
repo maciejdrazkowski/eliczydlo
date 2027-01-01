@@ -41,7 +41,7 @@ from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 ROK = 2026
 

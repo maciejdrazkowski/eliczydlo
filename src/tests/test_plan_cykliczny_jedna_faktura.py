@@ -20,7 +20,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
     _ProcesZabityWTrakcieZadania,
     _biala_lista_bez_sieci,

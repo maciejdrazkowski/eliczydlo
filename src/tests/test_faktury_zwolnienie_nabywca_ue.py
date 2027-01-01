@@ -19,7 +19,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
-from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NIP_SPRZEDAWCY = "1122003017"
 _NABYWCA_UE = Podmiot(

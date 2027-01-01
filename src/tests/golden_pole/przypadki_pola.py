@@ -16,7 +16,7 @@ from pathlib import Path
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 #: NIP firmy kowalski.example: ten sam co `NIP_TESTOWY` w `tests/conftest.py`
 #: i co `[firma] nip` w przykładowym `config.toml`.

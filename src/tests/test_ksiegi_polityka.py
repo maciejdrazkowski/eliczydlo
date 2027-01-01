@@ -42,7 +42,7 @@ from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 PREFIKS_POZYCJI_POLITYKI = "kontrola:polityka-rowna:"
 

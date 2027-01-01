@@ -35,7 +35,7 @@ from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.kpir.stan import StanKsiegi
 from eliczydlo.podatki.momenty import czas_w_polsce
 from eliczydlo.uslugi.pulpit import DanePulpitu
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot, oznacz_profil_vat
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026

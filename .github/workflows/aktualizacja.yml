@@ -43,6 +43,8 @@ jobs:
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      # Ostatnia stara wersja, przez którą idzie droga od v0.1.0 do nowej (tylko wiersz v0.1.0).
+      OSTATNI_STARY: 1eee1a47b3eb636c1063afad01151c69659e6054
     steps:
       - name: Pobranie repozytorium z historią
         # Pełna historia i tagi: potrzebny tag v0.1.0 i commit 0434a7cd dla starej wersji.
@@ -91,6 +93,52 @@ jobs:
           "$RUNNER_TEMP/venv-stara/bin/python" src/scripts/aktualizacja_zasiej.py \
             "$PODMIOT" "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT" \
             --wariant "$WARIANT" --stare-drzewo "$RUNNER_TEMP/stara"
+
+      # Droga od v0.1.0 przez ostatni stary program: zasiew najstarszą wersją migruje najpierw
+      # ostatnia stara wersja, dopiero potem nowa. Tylko wiersz v0.1.0 przechodzi tę drogę.
+      - name: Ostatnia stara wersja w worktree poza repozytorium
+        if: ${{ matrix.stara == 'v0.1.0' }}
+        run: |
+          set -euo pipefail
+          katalog="$RUNNER_TEMP/ostatnia"
+          git worktree add --detach "$katalog" "$OSTATNI_STARY"
+          test -f "$katalog/src/requirements.lock"
+          echo "Ostatnia stara wersja: $(git -C "$katalog" rev-parse --short HEAD)"
+
+      - name: Venv ostatniej starej wersji (jej zamki i jej kod)
+        if: ${{ matrix.stara == 'v0.1.0' }}
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv-ostatnia"
+          "$RUNNER_TEMP/venv-ostatnia/bin/python" -m pip install -r "$RUNNER_TEMP/ostatnia/src/requirements.lock"
+          "$RUNNER_TEMP/venv-ostatnia/bin/python" -m pip install --no-deps -e "$RUNNER_TEMP/ostatnia/src"
+
+      - name: Migracja zasiewu ostatnią starą wersją
+        if: ${{ matrix.stara == 'v0.1.0' }}
+        env:
+          PODMIOT: ${{ matrix.podmiot }}
+          WARIANT: ${{ matrix.wariant }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/venv-ostatnia/bin/python" - "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT" <<'PY'
+          import sys
+          from pathlib import Path
+
+          from eliczydlo.core import config as core_config
+          from eliczydlo.core import db
+
+          katalog = Path(sys.argv[1])
+          konfiguracje = sorted(katalog.rglob("config.toml"))
+          if len(konfiguracje) != 1:
+              raise SystemExit(f"w zasiewie ma być jeden config.toml, jest {len(konfiguracje)}")
+          cfg = core_config.wczytaj(sciezka_config=konfiguracje[0])
+          conn = db.polacz(cfg.sciezka("baza_danych"))
+          try:
+              zastosowane = db.migruj(conn)
+          finally:
+              conn.close()
+          print(f"ostatnia stara wersja zastosowała migracje: {zastosowane}")
+          PY
 
       - name: Migracja i sprawdzenie nową wersją
         env:

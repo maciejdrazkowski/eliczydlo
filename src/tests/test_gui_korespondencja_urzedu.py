@@ -21,7 +21,7 @@ from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzed
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 
 

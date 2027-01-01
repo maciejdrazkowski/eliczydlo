@@ -35,7 +35,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import widok as ksef_widok
-from tests.conftest import oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 
 _NUMER = "DA-0001"

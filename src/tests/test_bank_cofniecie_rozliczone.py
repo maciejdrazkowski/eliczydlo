@@ -13,7 +13,7 @@ import pytest
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import BankError
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_uslugi_ksiegi_dokumenty import (  # noqa: F401 (fikstura spolka)
     _TERMIN,
     _wstaw_fakture_sprzedazy,

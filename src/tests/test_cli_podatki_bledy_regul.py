@@ -24,7 +24,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture

@@ -45,7 +45,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 
 NS = "{http://crd.gov.pl/wzor/2024/10/10/13525/}"

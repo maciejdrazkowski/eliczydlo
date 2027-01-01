@@ -184,7 +184,7 @@ napisz_polecenie() {
 
 zainstaluj_polecenia() {
 	mkdir -p "$BIN" "$DANE"
-	napisz_polecenie "$POLECENIE_CLI" eliczydlo
+	napisz_polecenie "$POLECENIE_CLI" eliczydlo.wejscie_cli
 	napisz_polecenie "$POLECENIE_OKNO" eliczydlo.gui
 }
 

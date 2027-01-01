@@ -33,7 +33,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 from tests.test_jpk_pkpir import _zapisz_config_pkpir
 
 _ROK = 2026

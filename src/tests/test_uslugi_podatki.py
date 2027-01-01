@@ -21,7 +21,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, stawki
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path) -> Konfiguracja:

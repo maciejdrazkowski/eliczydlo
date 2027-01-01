@@ -38,7 +38,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.estonski_pomocnicze import spolka_pozostala_do_2025
 
 

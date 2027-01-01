@@ -18,7 +18,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 # Fikstury i pomocnicze CLI z `test_kartoteka`: ta sama konfiguracja i baza co reszta planów.
 from tests.test_kartoteka import (  # noqa: F401

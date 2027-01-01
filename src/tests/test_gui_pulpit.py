@@ -661,7 +661,7 @@ def _dane_pulpitu_podmiotu(qtbot, pomost_zadan, tmp_path, katalog: str, forma: s
     fikstury, a nie program."""
     from eliczydlo.core import config as core_config
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / katalog,

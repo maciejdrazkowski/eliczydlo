@@ -29,7 +29,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 OKRES = "2026-08"
 DZISIAJ = date(2026, 9, 1)

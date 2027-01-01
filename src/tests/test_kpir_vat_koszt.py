@@ -23,7 +23,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.kpir import zamkniecie
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 

@@ -11,7 +11,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony
 
 #: Faktura 1000,00 netto i 230,00 VAT w `OKRES`, bez wpłat: do zapłaty 230,00 zł.

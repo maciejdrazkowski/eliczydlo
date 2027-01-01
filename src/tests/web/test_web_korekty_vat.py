@@ -21,7 +21,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import (
     _dodaj_fakture_sprzedazy,
     _dodaj_fakture_zakupu,

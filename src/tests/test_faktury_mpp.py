@@ -25,7 +25,7 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.faktury.wizualizacja import generuj_pdf
 from eliczydlo.podatki import rejestr_regul
-from tests.conftest import REPO_ROOT, XSD_DIR
+from tests.stare_fikstury import REPO_ROOT, XSD_DIR
 
 _XSD_SCIEZKA = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"
 

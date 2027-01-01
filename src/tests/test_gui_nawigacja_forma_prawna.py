@@ -81,7 +81,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 NIP_JDG = NIP_TESTOWY
 NIP_SPOLKA = "1132986010"

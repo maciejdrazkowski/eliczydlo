@@ -16,7 +16,7 @@ from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 @pytest.fixture

@@ -23,7 +23,7 @@ from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.ksef import zbiorcze
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 NIP_DOSTAWCY = "1111111111"
 NIP_INNEGO = "2222222222"

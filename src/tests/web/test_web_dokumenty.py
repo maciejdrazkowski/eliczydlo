@@ -21,7 +21,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import srodki_trwale
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 OKRES = "2026-10"

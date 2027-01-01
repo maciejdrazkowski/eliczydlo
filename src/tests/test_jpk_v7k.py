@@ -28,7 +28,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import v7k
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
@@ -254,7 +254,7 @@ def test_potwierdzenie_v7k_pokazuje_zwrot_z_zapisanej_deklaracji(conn, cfg):
     zapisany przy generowaniu: P_54 = 920 i brak P_62, jak w pliku. Bez tego potwierdzenie pokazywało
     przeniesienie 920,00, którego w pliku nie ma. Ten sam scenariusz kwot co `test_zwrot_nadwyzki...`."""
     from eliczydlo.klienci import polecenia
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     _profil_vat(conn, czestotliwosc="kwartalna")
     f1 = _dodaj_fakture_sprzedazy(
@@ -577,7 +577,7 @@ def _profil_vat(conn, *, czestotliwosc: str) -> None:
     from datetime import date
 
     from eliczydlo.podatki import profil as podatki_profil
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     oznacz_podmiot(conn)
     podatki_profil.zapisz(
@@ -599,7 +599,7 @@ def test_generacja_v7k_przy_profilu_miesiecznym_odmawia(conn, cfg):
     MIESIĘCZNY oznacza odmowę generacji JPK_V7K — plik nie powstaje w
     ogóle (mutacja: brak `raise` przy `not metoda` musi tu zgorzknieć)."""
     from eliczydlo.uslugi import jpk as uslugi_jpk
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     _profil_vat(conn, czestotliwosc="miesieczna")
     with pytest.raises(VatJpkError):
@@ -612,7 +612,7 @@ def test_generacja_v7k_bez_profilu_obejmujacego_okres_odmawia(conn, cfg):
     wybrać, więc odmowa z komunikatem o kartotece, nigdy ciche
     założenie miesięczne (reguła twarda 5)."""
     from eliczydlo.uslugi import jpk as uslugi_jpk
-    from tests.conftest import kontekst_testowy, oznacz_podmiot
+    from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
     # Właściciel bazy jest, tylko kartoteka VAT nie — odmowa ma mówić o
     # profilu, nie o braku właściciela.
@@ -706,7 +706,7 @@ def test_korekta_importu_nie_wylacza_kwartalu(conn):
 
 def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None:
     """Kwartalny profil od `obowiazuje_od`; do ostrzeżenia wystarczy wiersz profilu."""
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
     from eliczydlo.podatki import profil as podatki_profil
 
     oznacz_podmiot(conn)

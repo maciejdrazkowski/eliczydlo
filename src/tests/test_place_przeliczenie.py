@@ -24,7 +24,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna

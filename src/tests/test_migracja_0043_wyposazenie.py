@@ -15,7 +15,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 #: Ostatnia migracja przed tą, którą ten plik bada.
 POPRZEDNIA = "0041_faktura_korygujaca"

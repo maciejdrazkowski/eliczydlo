@@ -18,7 +18,7 @@ from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, zasiej_przychod
 

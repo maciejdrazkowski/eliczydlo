@@ -25,7 +25,7 @@ from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     conn,
     wysylki,
 )
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 _PROBA_ROZPOCZETA = datetime(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)
 

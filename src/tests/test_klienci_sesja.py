@@ -18,7 +18,7 @@ from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import sesja
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path: Path, **sekcje: dict) -> Konfiguracja:

@@ -16,7 +16,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
+from tests.stare_fikstury import kontekst_testowy, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt_pit28_xml import _ADRES, _pozycje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika

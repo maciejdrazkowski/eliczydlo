@@ -21,7 +21,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_srodki_trwale as dialogi_modul
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 ROK = 2026
 

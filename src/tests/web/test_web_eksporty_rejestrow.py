@@ -18,7 +18,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.rejestr_vat import model as rv_model
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_bank_dopasowanie import _dodaj_pozycje
 from tests.web import dane_testowe
 from tests.web.dane_ekranow import ROK

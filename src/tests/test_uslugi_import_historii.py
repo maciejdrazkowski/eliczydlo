@@ -27,7 +27,7 @@ from eliczydlo.uslugi.import_historii import (
     podglad_faktur_fa3,
     wiersze_importu,
 )
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
 
 _NABYWCA_INNY = "2222222222"

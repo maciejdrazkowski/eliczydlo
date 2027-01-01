@@ -14,7 +14,7 @@ from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import rozliczenie
 from eliczydlo.uslugi.rozliczenie import PlatnosciMiesiaca, ZobowiazanieDoZaplaty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 OKRES = "2026-09"
 TOKEN = "token-fala3-0123456789abcdef"

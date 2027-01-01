@@ -24,7 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, profil as podatki_profil, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 
 @pytest.fixture

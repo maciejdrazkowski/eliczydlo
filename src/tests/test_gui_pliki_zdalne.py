@@ -48,7 +48,7 @@ from eliczydlo.klienci.wykonawca_zdalny import KOD_PLIK_POZA_KORZENIAMI
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 from tests.test_edeklaracje_bramka import _IMIE, _KWOTA, _NAZWISKO, _UPO, _XML_ZEZNANIA, Atrapa
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 

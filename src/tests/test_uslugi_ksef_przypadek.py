@@ -22,7 +22,7 @@ import pytest
 from eliczydlo.bledy import KsefError
 from eliczydlo.core import db
 from eliczydlo.uslugi import ksef as uslugi_ksef
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 DZISIAJ = date(2026, 8, 29)
 

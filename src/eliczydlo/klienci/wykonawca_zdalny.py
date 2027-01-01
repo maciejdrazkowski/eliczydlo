@@ -597,7 +597,9 @@ def stan_polecenia(wpisy: list[dict[str, Any]]) -> str:
 def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
     cfg = _cfg_podmiotu(cfg_glowny, zadanie)
     command_id = _command_id(zadanie)
-    conn = _otworz_do_odczytu(cfg.sciezka("baza_danych"))
+    sciezka = cfg.sciezka("baza_danych")
+    db.odmow_przy_przeniesieniu(sciezka)
+    conn = _otworz_do_odczytu(sciezka)
     try:
         wiersze = conn.execute(
             "SELECT id, ts, operacja, encja, encja_id, source, reason FROM dziennik_zdarzen "
@@ -823,6 +825,7 @@ def _zakoncz(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, blad: Bas
 
 def _sprawdz_swiezosc(cfg: Konfiguracja, command_id: str, wersja_kopii: str) -> None:
     sciezka = cfg.sciezka("baza_danych")
+    db.odmow_przy_przeniesieniu(sciezka)
     conn = _otworz_do_odczytu(sciezka)
     try:
         zrobione = conn.execute(

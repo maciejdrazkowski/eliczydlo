@@ -30,7 +30,7 @@ from eliczydlo.konta import magazyn
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.web.auth import haslo as auth_haslo
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     kontekst_testowy,
     uzupelnij_braki_konfiguracji,

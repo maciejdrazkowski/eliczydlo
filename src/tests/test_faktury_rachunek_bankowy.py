@@ -42,7 +42,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.wizualizacja import generuj_pdf
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import wstaw_rachunek_wlasny_domyslny
 
 _SPRZEDAWCA = Podmiot(
     nip="1122003017",

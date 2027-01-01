@@ -40,7 +40,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 DZIS = date(2026, 12, 10)
 PESEL_WLASCICIEL = "75031500005"  # 1975-03-15, jak w test_zus_kedu_platnika.py

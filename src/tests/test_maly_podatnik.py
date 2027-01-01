@@ -25,7 +25,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import maly_podatnik as uslugi_maly
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _DZIEN_KURSU_2027 = date(2026, 10, 1)
@@ -188,7 +188,7 @@ def test_cli_zapisuje_kurs_i_pokazuje_go_bez_sieci(tmp_path, monkeypatch, capsys
     from eliczydlo.__main__ import main
     from eliczydlo.kursy.nbp import WynikKursu
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY
+    from tests.stare_fikstury import NIP_TESTOWY
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "firma",
@@ -260,7 +260,7 @@ def test_uslugi_drugie_potwierdzenie_zastepuje_wiersz_a_dziennik_ma_obie_kwoty(c
 def test_cli_zapisuje_przychod_i_odmawia_nieczytelnej_kwoty(tmp_path, capsys):
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY
+    from tests.stare_fikstury import NIP_TESTOWY
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "jdg",
@@ -572,7 +572,7 @@ def test_przychod_zdaniem_z_ewidencji_pokazuje_ewidencje(conn):
 def test_cli_pokaz_przychodu_pokazuje_zrodlo_i_zgadza_sie_z_usluga(tmp_path, capsys):
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY
+    from tests.stare_fikstury import NIP_TESTOWY
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "jdg",

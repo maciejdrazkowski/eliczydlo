@@ -14,7 +14,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 def _katalog_do_0267(tmp_path):

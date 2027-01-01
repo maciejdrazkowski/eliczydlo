@@ -32,7 +32,7 @@ from eliczydlo.podatki import mikrorachunek
 from eliczydlo.uslugi import kolejka
 from eliczydlo.worker import petla as worker_petla
 from eliczydlo.web.ekrany import LIMIT_MT940
-from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_108g_status import NIP_A, _zakup
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna, _faktura_zakupu_zagraniczna, _srodek_przyjety

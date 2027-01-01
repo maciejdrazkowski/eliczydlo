@@ -36,7 +36,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
 from tests.test_uslugi_rozliczenie_procesy import cfg_conn  # noqa: F401 — fikstura `cfg_conn`
 from tests.test_uslugi_rozliczenie_spolka import spolka  # noqa: F401 — fikstura `spolka`

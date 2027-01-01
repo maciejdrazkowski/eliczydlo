@@ -16,7 +16,7 @@ from eliczydlo.bledy import KpirError
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 @pytest.fixture
 def conn(tmp_path):

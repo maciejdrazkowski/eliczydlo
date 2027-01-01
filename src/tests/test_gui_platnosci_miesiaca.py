@@ -40,7 +40,7 @@ from eliczydlo.gui.screens.platnosci_miesiaca import (
     EkranPlatnosciMiesiaca,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     kontekst_testowy,
     oznacz_podmiot,

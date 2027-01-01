@@ -21,7 +21,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _START = date(2027, 1, 1)
 

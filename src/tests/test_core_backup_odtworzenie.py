@@ -18,7 +18,7 @@ import pytest
 from eliczydlo.bledy import BackupError
 from eliczydlo.core import backup, db
 from eliczydlo.core.config import Konfiguracja
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 
 @pytest.fixture

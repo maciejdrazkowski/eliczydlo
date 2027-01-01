@@ -37,7 +37,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_faktury_wystaw import _klient_offline_bez_sesji_ksef, _zbuduj_dane, cfg, conn
 from tests.test_skladki_spoleczne import _baza, _okres
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot

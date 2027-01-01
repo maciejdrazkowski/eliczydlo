@@ -20,7 +20,7 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.kpir import widok
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 ROK = 2026
 

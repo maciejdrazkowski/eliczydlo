@@ -17,7 +17,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 from tests.test_bank_salda import _zaladuj_wyciag
 

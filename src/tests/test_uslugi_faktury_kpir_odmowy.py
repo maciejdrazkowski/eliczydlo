@@ -31,7 +31,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_integracja_faktury_kpir import (
     _KSEF_NUMBER,
     _mock_handler,

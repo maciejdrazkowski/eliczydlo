@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_cli_rejestr_vat_eksportuj import _uruchom, repo  # noqa: F401  (fixture)
 from tests.test_rejestr_vat_nabycie_towarow import _faktura
 

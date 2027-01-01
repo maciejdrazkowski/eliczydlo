@@ -25,7 +25,7 @@ from eliczydlo.gui.screens.oss import (  # noqa: E402
 )
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.rejestr_vat import model as rejestr_vat  # noqa: E402
-from tests.conftest import oznacz_podmiot  # noqa: E402
+from tests.stare_fikstury import oznacz_podmiot  # noqa: E402
 from tests.test_gui_vat_ue import _cfg  # noqa: E402
 
 

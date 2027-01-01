@@ -261,7 +261,7 @@ def test_zestawienie_pomija_nierozstrzygnieta_probe_ksef(
 def test_entity_id_uzupelnia_sie_z_podmiotu(
     conn: sqlite3.Connection,
 ) -> None:
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     oznacz_podmiot(conn)
     model.zapisz(

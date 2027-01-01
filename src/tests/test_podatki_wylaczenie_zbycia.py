@@ -18,7 +18,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 @pytest.fixture
 def conn(tmp_path):

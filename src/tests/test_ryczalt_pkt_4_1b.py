@@ -17,7 +17,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_uslugi_ryczalt import _zbuduj_baze
 
 DZISIAJ_2027 = date(2027, 12, 31)

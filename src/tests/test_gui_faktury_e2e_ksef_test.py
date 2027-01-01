@@ -31,7 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.gui import polecenia
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import REPO_ROOT, XSD_DIR, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import REPO_ROOT, XSD_DIR, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 pytestmark = pytest.mark.ksef_test
 

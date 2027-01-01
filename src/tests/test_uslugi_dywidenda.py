@@ -29,7 +29,7 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 from tests.estonski_pomocnicze import konfiguracja, otworz_baze, plik_konfiguracji, ryczalt_z_podzialem_2027
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 

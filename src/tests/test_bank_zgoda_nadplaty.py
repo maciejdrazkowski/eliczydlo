@@ -17,7 +17,7 @@ from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import rozrachunki
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 NIP_DOSTAWCY = "1112223344"

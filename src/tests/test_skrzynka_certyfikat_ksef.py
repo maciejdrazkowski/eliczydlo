@@ -15,7 +15,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 
 
 def _cfg() -> SimpleNamespace:

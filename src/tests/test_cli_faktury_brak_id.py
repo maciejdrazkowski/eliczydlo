@@ -21,7 +21,7 @@ from lxml import etree
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
 _FS = "{http://crd.gov.pl/wzor/2025/06/25/13775/}"

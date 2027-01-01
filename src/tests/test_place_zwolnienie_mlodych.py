@@ -31,7 +31,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 
 PESEL_MLODY = "05261500209"  # 2005-06-15, kobieta: 22 lata w 2027 r., do 26. roku życia
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna: powyżej 26 lat

@@ -33,7 +33,7 @@ from eliczydlo.core import config as core_config, db
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 OKRES = "2026-08"
 

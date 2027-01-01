@@ -29,7 +29,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 @pytest.fixture
 def conn(tmp_path):

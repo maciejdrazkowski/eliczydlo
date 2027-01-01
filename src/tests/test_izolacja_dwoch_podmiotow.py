@@ -77,7 +77,7 @@ from eliczydlo.gui.screens import kontrahenci as kontrahenci_modul
 from eliczydlo.gui.screens import ksiegi_plan_kont as plan_kont_modul
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import harmonogram
-from tests.conftest import (
+from tests.stare_fikstury import (
     DATA_ROZPOCZECIA_TESTOWA,
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,

@@ -30,7 +30,7 @@ from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
 from tests.test_rejestr_vat_model import (
     _dodaj_fakture_sprzedazy,

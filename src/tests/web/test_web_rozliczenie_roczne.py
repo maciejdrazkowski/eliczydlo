@@ -35,7 +35,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
-from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, zasiej_zbieg_tytulow
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia, wpis_kosztowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj

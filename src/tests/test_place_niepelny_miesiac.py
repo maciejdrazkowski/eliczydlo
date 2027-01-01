@@ -22,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot
 
 PESEL_PRACOWNIKA = "85122000017"  # 1985-12-20, mężczyzna
 

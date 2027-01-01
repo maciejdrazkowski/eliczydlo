@@ -27,7 +27,7 @@ from eliczydlo.gui.screens import ksiega as ekran_modul  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
-from tests.conftest import NIP_TESTOWY  # noqa: E402
+from tests.stare_fikstury import NIP_TESTOWY  # noqa: E402
 
 ROK = 2026
 DANE_PRZYCHODU = {

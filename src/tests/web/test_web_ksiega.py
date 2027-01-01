@@ -15,7 +15,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web.formaty import kwota
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.web import dane_testowe
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele, tekst_widoczny

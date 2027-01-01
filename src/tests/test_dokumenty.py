@@ -19,7 +19,7 @@ from eliczydlo.bledy import DokumentyError, DuplikatDokumentuError
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 @pytest.fixture
 def conn(tmp_path: Path):

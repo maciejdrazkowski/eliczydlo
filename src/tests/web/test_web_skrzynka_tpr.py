@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 
 
 def _sprzedaz_z_tp(conn: Any, okres: str) -> None:

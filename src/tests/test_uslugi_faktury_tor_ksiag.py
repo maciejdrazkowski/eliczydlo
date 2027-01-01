@@ -20,7 +20,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_uslugi_ksiegi_dokumenty import (
     _TERMIN,
     _wstaw_fakture_sprzedazy,

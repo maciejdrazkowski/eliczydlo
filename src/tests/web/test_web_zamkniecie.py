@@ -26,7 +26,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.formaty import kwota, kwota_lub_tekst
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, uruchom_cli, wiersze, zasiej_przychod
 

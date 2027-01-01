@@ -16,7 +16,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
 

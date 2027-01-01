@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.web.pomocnicze_miesiaca import (
     OKRES,
     TOKEN,
@@ -28,7 +28,7 @@ from tests.web.pomocnicze_miesiaca import (
 @pytest.fixture(autouse=True)
 def _zbieg_tytulow(baza_ksiegowa):
     """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
-    from tests.conftest import zasiej_zbieg_tytulow
+    from tests.stare_fikstury import zasiej_zbieg_tytulow
 
     zasiej_zbieg_tytulow(baza_ksiegowa)
 

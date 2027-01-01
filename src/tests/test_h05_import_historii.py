@@ -16,7 +16,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.import_historii.fa3 import NS_MAIN
 from eliczydlo.uslugi.import_historii import podglad_faktur_fa3, zatwierdz_faktury_fa3
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_import_historii_fa3 import faktura_xml
 from tests.test_uslugi_import_historii import _partia, srodowisko  # noqa: F401  (fixture)
 

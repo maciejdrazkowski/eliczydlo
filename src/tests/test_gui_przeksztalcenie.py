@@ -21,7 +21,7 @@ from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa:
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy  # noqa: E402
 
 ROK = 2027

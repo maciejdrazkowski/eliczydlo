@@ -19,7 +19,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import harmonogram
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 _TERAZ = datetime(2026, 8, 27, 9, 0, tzinfo=UTC)
 

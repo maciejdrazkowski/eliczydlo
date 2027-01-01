@@ -18,7 +18,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_przelew_qr import DZISIAJ, MIKRORACHUNEK, OKRES, _config
 
 TYTUL_ZA_SIERPIEN = "{symbol} 26M08 / NIP " + NIP_TESTOWY

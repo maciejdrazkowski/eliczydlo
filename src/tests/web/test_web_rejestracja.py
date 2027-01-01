@@ -60,7 +60,7 @@ def test_konto_zaloz_wymaga_zgodnych_hasel_i_dlugosci(podmiot_web, monkeypatch, 
 
 def test_konto_zaloz_bez_sekcji_web_odmawia(tmp_path, monkeypatch, capsys):
     from eliczydlo.uslugi import inicjacja
-    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+    from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "bez-web",

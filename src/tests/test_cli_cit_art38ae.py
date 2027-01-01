@@ -16,7 +16,7 @@ from eliczydlo.core import config as konfiguracja
 from eliczydlo.core import db
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_cli_cit import _START, spolka  # noqa: F401  (fixtura spółki 2027)
 
 

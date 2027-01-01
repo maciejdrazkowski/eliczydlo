@@ -23,7 +23,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.podatki import profil as podatki_profil
 

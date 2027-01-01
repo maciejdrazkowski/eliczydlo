@@ -59,7 +59,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rejestr_vat_model
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     kontekst_testowy,
     potwierdz_stawke_cit_testowo,
@@ -1526,7 +1526,7 @@ def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
     MUTACJA-DOWOD: usunięcie wywołania `waliduj_gotowosc_okresu_obrotowego` z `zamknij_okres_obrotowy`
     daje `KsiegiError` zamiast `RozliczenieError`: test czerwony."""
     from eliczydlo.klienci import polecenia
-    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+    from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
     conn = spolka.conn
     conn.execute(

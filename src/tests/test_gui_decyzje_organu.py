@@ -26,7 +26,7 @@ from eliczydlo.gui.dialogi_decyzje_organu import (
     DialogZaplacRate,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 _RATY = ["2027-03-20:2000", "2027-04-20:2000", "2027-05-20:2000", "2027-06-20:2000", "2027-07-20:2000", "2027-08-20:2000"]
 

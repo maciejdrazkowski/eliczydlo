@@ -18,7 +18,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.web import podsumowania_zadan
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 
 def _dane(data: str):

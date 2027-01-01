@@ -28,7 +28,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.narzedzia_html import tekst_widoczny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -522,7 +522,7 @@ def test_cykliczne_z_zaleglymi_terminami_wymaga_potwierdzenia_przed_zapisem(
 def _szablon_w_bazie(baza_ksiegowa: Any) -> int:
     """Szablon cykliczny zapisany przez usługę (ta sama, co `faktury cykliczne dodaj`)."""
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     return uslugi_kartoteka.dodaj_szablon(
         baza_ksiegowa,
@@ -1065,7 +1065,7 @@ def test_karta_planu_i_lista_szablonow_niosa_nip_jednostki_jak_wystawienie(klien
 def test_zmiana_znacznikow_szablonu_na_stronie_wymienia_plany_czekajace(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wynik zapisu znaczników na stronie wymienia plany, które dostały nowy NIP; plan z tego szablonu czeka."""
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-    from tests.conftest import kontekst_testowy
+    from tests.stare_fikstury import kontekst_testowy
 
     szablon_id = _szablon_w_bazie(baza_ksiegowa)
     uslugi_kartoteka.przygotuj_plany_cykliczne(

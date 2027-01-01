@@ -16,7 +16,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 def _config_spolka(katalog: Path) -> Path:

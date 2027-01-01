@@ -11,7 +11,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from eliczydlo.web.formaty import kwota
-from tests.conftest import zasiej_zbieg_tytulow, oznacz_profil_vat
+from tests.stare_fikstury import zasiej_zbieg_tytulow, oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika, wiersze
 from tests.web.pomocnicze_miesiaca import zasiej_przychod

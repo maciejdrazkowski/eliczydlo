@@ -24,7 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_MEZCZYZNA_1990 = "90010112332"  # 1990-01-01, mężczyzna: pracownik z samochodem służbowym
 _START = date(2027, 1, 1)

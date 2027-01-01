@@ -32,7 +32,7 @@ from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web import dane_testowe
 from tests.web.test_web_faktury_sprzedaz_offline import _NABYWCA_NIP, _biala_lista, _zbuduj_dane
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze

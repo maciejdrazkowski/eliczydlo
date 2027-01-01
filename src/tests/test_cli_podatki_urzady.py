@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_podatki_profil_kod_urzedu_z_configu import _XSD_PODSTAWIONY
 from tests.test_podatki_urzedy import _odczyt_regexem
 

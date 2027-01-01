@@ -39,7 +39,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
 DZIEN_ODCZYTU = date(2026, 5, 10)

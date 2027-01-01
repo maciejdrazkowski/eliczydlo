@@ -22,7 +22,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, kontekst, tekst_strony, uruchom_cli, wiersze, zasiej_przychod
 

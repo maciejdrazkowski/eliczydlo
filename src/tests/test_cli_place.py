@@ -19,7 +19,7 @@ from fractions import Fraction
 import pytest
 
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.dane_zgloszenia import argumenty_cli
 
 PESEL_ANNA = "90010100009"  # 1990-01-01, pracownik

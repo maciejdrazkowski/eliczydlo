@@ -22,7 +22,7 @@ from eliczydlo.uslugi.historia import (
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import ekrany_gui
 from eliczydlo.web.trasy import skrzynka as trasa_skrzynki
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 from tests.web import dane_testowe
 from tests.web.narzedzia_html import tabele, tekst_widoczny

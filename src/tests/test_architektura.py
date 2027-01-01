@@ -96,7 +96,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.core.transakcja import transakcja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 SRC_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = SRC_ROOT / "eliczydlo"

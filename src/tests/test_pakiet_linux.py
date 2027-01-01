@@ -390,7 +390,7 @@ def test_wydanie_czeka_na_zielony_tests_yml_dla_tego_commita() -> None:
 def test_dokumenty_linkuja_instalacje_linux() -> None:
     assert (REPO / "docs" / "INSTALACJA-LINUX.md").is_file()
     assert "docs/INSTALACJA-LINUX.md" in (REPO / "README.md").read_text(encoding="utf-8")
-    assert "src/packaging/linux/" in (REPO / "AGENTS.md").read_text(encoding="utf-8")
+    assert "src/packaging/linux/" in (REPO / "docs" / "reguly" / "uklad-repozytorium.md").read_text(encoding="utf-8")
 
 
 def test_filtr_tests_yml_obejmuje_pliki_czytane_przez_testy() -> None:

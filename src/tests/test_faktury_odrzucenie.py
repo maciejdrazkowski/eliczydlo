@@ -33,7 +33,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

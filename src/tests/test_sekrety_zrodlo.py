@@ -22,7 +22,7 @@ from eliczydlo.bledy import KonfiguracjaError, SekretyError
 from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import diagnostyka
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA
 
 HASLO = b"tajne-haslo-p12"
 

@@ -17,7 +17,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.podatki import wplaty
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture

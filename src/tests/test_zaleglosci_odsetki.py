@@ -26,7 +26,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Zaleglosc
-from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
 @pytest.fixture

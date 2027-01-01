@@ -17,7 +17,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 
 def _zaloz_jdg(tmp_path: Path):

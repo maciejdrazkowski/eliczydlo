@@ -25,7 +25,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
 

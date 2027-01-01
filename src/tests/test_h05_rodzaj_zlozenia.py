@@ -19,7 +19,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat
 
 
 @pytest.fixture

@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _IBAN_WLASNY = "PL61109010140000071219812874"

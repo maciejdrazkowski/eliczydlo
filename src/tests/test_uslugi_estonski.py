@@ -27,7 +27,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.estonski_pomocnicze import konfiguracja, otworz_baze, plik_konfiguracji, spolka_pozostala_do_2025
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 

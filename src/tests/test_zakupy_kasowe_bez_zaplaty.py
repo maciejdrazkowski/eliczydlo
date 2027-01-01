@@ -28,7 +28,7 @@ from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import zakupy_zagraniczne
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
 _TABELE = (

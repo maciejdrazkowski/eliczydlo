@@ -36,7 +36,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.worker import rodzaje
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 from tests.test_likwidacja_jdg import _cfg as _cfg_jdg
 

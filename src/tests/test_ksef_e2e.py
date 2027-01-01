@@ -27,7 +27,7 @@ import pytest
 
 from eliczydlo.core import config, db
 from eliczydlo.ksef import auth, pull as ksef_pull
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 pytestmark = pytest.mark.ksef_test
 

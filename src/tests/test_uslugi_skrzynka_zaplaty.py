@@ -17,7 +17,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 
 RACHUNEK_NOWY = "61109010140000071219812874"
 RACHUNEK_STARY = "24114010820000321005123456"

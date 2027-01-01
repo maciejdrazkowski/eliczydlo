@@ -1,13 +1,12 @@
 # Czujka zmian przepisów ważnych dla programu: ELI Sejmu (nowelizacje aktów
-# bazowych, rozporządzenia i obwieszczenia z listy fraz), kanały RSS GUS i ZUS
-# oraz wydania API KSeF.
+# z akty.toml, rozporządzenia i obwieszczenia z listy fraz), kanały RSS GUS i ZUS,
+# wydania API KSeF oraz końce wartości w danych przepisów.
 #
 # Biegnie dwa razy w tygodniu i ręcznie. Skrypt src/scripts/sprawdz_przepisy.py
 # czyta JSON z API Sejmu strona po stronie, kanały RSS i wydania z GitHuba,
-# zamyka wszystko w oknie dziewięciu dni wstecz i porównuje z listami aktów
-# bazowych i fraz tytułów trzymanymi w skrypcie, po czym zakłada zgłoszenie na
-# każde trafienie. Braki w rejestrze reguł programu są czytane z jego modułów
-# bez instalacji pakietu. Błąd sieci daje ostrzeżenie w logu, nie
+# zamyka wszystko w oknie dziewięciu dni wstecz, po czym zakłada zgłoszenie na
+# każde trafienie. Dane i brzmienia jednostek czyta z src/eliczydlo/przepisy bez
+# instalacji pakietu. Błąd sieci daje ostrzeżenie w logu, nie
 # zgłoszenie, a kod wyjścia 1: bieg z ostrzeżeniem jest czerwony, bo nie
 # wszystkie źródła zostały sprawdzone. Skrypt używa biblioteki standardowej
 # i modułów rejestru, dlatego Python 3.14 jest ustawiany jak w tests.yml.
@@ -55,7 +54,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh label create przepisy --color D93F0B --description "Czujka zmian przepisów (ELI, GUS, ZUS, KSeF)" --force
+        run: |
+          gh label create przepisy --color D93F0B --description "Czujka zmian przepisów (ELI, GUS, ZUS, KSeF)" --force
+          gh label create nowa-mozliwosc --color 0E8A16 --description "Nowa możliwość programu wynikająca z ustawy" --force
 
       - name: Sprawdzenie przepisów
         env:

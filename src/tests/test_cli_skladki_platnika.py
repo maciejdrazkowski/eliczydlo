@@ -24,7 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_place_wplaty import _RACHUNEK_ZUS, spolka, spolka_z_lista  # noqa: F401 (fixtury)
 
 OKRES = "2026-12"

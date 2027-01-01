@@ -27,7 +27,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 # Forma jdg: predykat zamknięcia idzie wtedy po KPiR, czyli po tej samej
 # pieczęci, którą testy niżej zakładają przez `kpir_zamkniecie.zamknij_miesiac`.

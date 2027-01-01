@@ -39,7 +39,7 @@ from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import REPO_ROOT, kontekst_testowy
+from tests.stare_fikstury import REPO_ROOT, kontekst_testowy
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_ST(1)_v1-2.xsd"

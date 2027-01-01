@@ -20,7 +20,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
 @pytest.fixture

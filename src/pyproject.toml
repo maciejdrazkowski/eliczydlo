@@ -9,6 +9,8 @@ description = "Program księgowy dla JDG i spółki z o.o.: KSeF, KPIR, JPK, pod
 # instalacji), nie przy `pip install`/aktualizacji środowiska.
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    # Windows nie ma systemowej bazy stref, a doby i terminy liczą się w czasie warszawskim.
+    "tzdata>=2025.2",
     "lxml>=5.3",
     "xmlschema>=3.4",
     "signxml==5.1.0",
@@ -23,6 +25,10 @@ dependencies = [
 [project.scripts]
 # Proces kolejki zadań na serwerze.
 eliczydlo-worker = "eliczydlo.worker.__main__:main"
+
+[project.gui-scripts]
+# Okno nowego silnika. `gui-scripts`, żeby Windows nie otwierał obok czarnej konsoli.
+eliczydlo-okno = "eliczydlo.okno.wybor:wejscie"
 
 [project.optional-dependencies]
 # Okno programu (laptop). Poza zależnościami głównymi:
@@ -42,6 +48,20 @@ web = [
     "webauthn==3.0.1",
     "pyotp==2.10.0",
     "argon2-cffi==25.1.0",
+]
+# Strona nowego silnika. Te same przypięte biblioteki co `web`, które zniknie razem ze starą stroną.
+strona = [
+    "fastapi==0.142.2",
+    "uvicorn==0.54.0",
+    "jinja2==3.1.6",
+    "python-multipart==0.0.32",
+    "webauthn==3.0.1",
+    "pyotp==2.10.0",
+    "argon2-cffi==25.1.0",
+]
+# Okno nowego silnika: cienka ramka, która pokazuje stronę. Osobno od `strona`, bo serwer jej nie potrzebuje.
+okno = [
+    "pywebview==6.2.1",
 ]
 dev = [
     "pytest>=8.3",
@@ -103,7 +123,7 @@ python_version = "3.14"
 # rozstrzyga, co mypy w ogóle WIDZI (`exclude` niżej filtruje TO, co tu
 # wymienione, nie jest niezależną bramą) — dopisanie samego wykluczenia
 # bez dopisania tutaj nic by nie zmieniło.
-files = ["eliczydlo", "scripts"]
+files = ["eliczydlo", "scripts", "przyklady", "porownanie"]
 # `eliczydlo/gui/` i `scripts/zrzuty_gui*.py` importują PySide6, więc
 # mypy sprawdza je wyłącznie w venv z extras `gui`. Venv
 # bez PySide6 (serwer) woła mypy z dopiskiem
@@ -136,6 +156,17 @@ show_error_codes = true
 module = [
     "eliczydlo.core.*",
     "eliczydlo.uslugi.*",
+    "eliczydlo.silnik.*",
+    "eliczydlo.przepisy.*",
+    "eliczydlo.moduly.*",
+    "eliczydlo.operacje.*",
+    "eliczydlo.przeniesienie.*",
+    "eliczydlo.sekrety.*",
+    "eliczydlo.strona.*",
+    "eliczydlo.okno.*",
+    "eliczydlo.stan_firmy",
+    "przyklady.*",
+    "porownanie.*",
     # Pakiety klientów bez Qt.
     "eliczydlo.klienci.*",
     "eliczydlo.worker.*",
@@ -275,6 +306,15 @@ eliczydlo = [
     # Ikony strony (`statyka('ikony.svg')` w `baza.html`): bez tego
     # wpisu serwer z koła oddawał 500 na każdej stronie.
     "web/static/**/*.svg",
+    # Dane nowego silnika: przepisy z datami, migracje i losy tabel. Program czyta je
+    # w czasie pracy, więc bez nich instalacja z koła nie policzy niczego.
+    "przepisy/**/*.toml",
+    "silnik/baza/*.tsv",
+    "silnik/baza/migracje/*.sql",
+    "przeniesienie/**/*.tsv",
+    "przeniesienie/**/*.toml",
+    "strona/szablony/**/*.html",
+    "strona/statyczne/**/*",
 ]
 
 [build-system]

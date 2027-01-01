@@ -18,7 +18,7 @@ import pytest
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki, spolka  # noqa: F401  (fixture)
 
 

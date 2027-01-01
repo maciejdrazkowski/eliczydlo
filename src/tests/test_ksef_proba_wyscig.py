@@ -43,7 +43,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import wstaw_rachunek_wlasny_domyslny
 
 #: Limit czekania na barierę. Gdyby ułożenie wątków było inne, niż ten
 #: test zakłada, ma paść po sekundach, a nie wisieć do końca przebiegu.

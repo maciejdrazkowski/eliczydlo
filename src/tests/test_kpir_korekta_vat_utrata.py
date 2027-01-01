@@ -28,7 +28,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_vat_utrata_cd import _sprzedaz, _scenariusz_utraty, _zakup, cfg_conn  # noqa: F401 (fixture)
 
 

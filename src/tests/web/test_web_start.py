@@ -22,7 +22,7 @@ from eliczydlo.web.ustawienia import (
     UstawieniaWeb,
     ustawienia_kont,
 )
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 
 
 @pytest.fixture

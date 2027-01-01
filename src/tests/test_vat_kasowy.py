@@ -19,7 +19,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 NETTO = Decimal("10000.00")
 VAT = Decimal("2300.00")
@@ -109,7 +109,7 @@ def test_przypadek_4_sprzedaz_roku_poprzedniego_ponad_limit_odmawia_wyboru_metod
     from datetime import date as _data
 
     from eliczydlo.kursy import nbp
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     monkeypatch.setattr(nbp, "_dzis", lambda: _data(2027, 6, 1))
     conn = db.polacz(tmp_path / "test.db")
@@ -141,7 +141,7 @@ def test_przypadek_4_sprzedaz_w_limicie_nie_odmawia(tmp_path, monkeypatch):
     from datetime import date as _data
 
     from eliczydlo.kursy import nbp
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     monkeypatch.setattr(nbp, "_dzis", lambda: _data(2027, 6, 1))
     conn = db.polacz(tmp_path / "test.db")
@@ -255,7 +255,7 @@ def test_utrata_metody_kasowej_w_trakcie_roku_od_miesiaca_po_kwartale(tmp_path, 
     from datetime import date as _data
 
     from eliczydlo.kursy import nbp
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     monkeypatch.setattr(nbp, "_dzis", lambda: _data(2027, 6, 1))
     conn = db.polacz(tmp_path / "test.db")

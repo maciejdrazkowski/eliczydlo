@@ -20,7 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_place_lista import PESEL_STUDENTKA, _cfg, _lista, _stopa, _umowa
 
 

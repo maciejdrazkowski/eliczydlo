@@ -35,7 +35,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.edeklaracje.bramka import DaneAutoryzujace
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _REF = "30bf81ef75d875aed1eaef91a00e38ab"
 _NS_BRAMKA = "https://bramka.e-deklaracje.mf.gov.pl/xsd"

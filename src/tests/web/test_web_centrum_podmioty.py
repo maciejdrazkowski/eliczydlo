@@ -19,7 +19,7 @@ from __future__ import annotations
 import pytest
 
 from eliczydlo.klienci import sesja as sesja_bazy
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA
 from tests.web.pomocnicze import SEKCJA_WEB, csrf_z_strony
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny
 

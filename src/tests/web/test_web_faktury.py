@@ -8,7 +8,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web.formaty import kwota, tekst
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.web import dane_testowe
 from tests.web.narzedzia_html import tabele, tekst_widoczny
 

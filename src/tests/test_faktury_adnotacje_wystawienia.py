@@ -32,7 +32,7 @@ from eliczydlo.faktury.odtworz import dane_z_fa3, sprawdz_odtworzenie
 from eliczydlo.klienci.formularze_faktury import PolaFaktury, przygotuj_dane_faktury
 from eliczydlo.podatki.momenty import data_obowiazku_vat
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import XSD_DIR, kontekst_testowy
+from tests.stare_fikstury import XSD_DIR, kontekst_testowy
 from tests.test_faktury_korekta import cfg, conn
 
 _XSD_SCIEZKA = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"

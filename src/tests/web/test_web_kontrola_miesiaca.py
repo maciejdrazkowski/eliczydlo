@@ -17,7 +17,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, uruchom_cli
 

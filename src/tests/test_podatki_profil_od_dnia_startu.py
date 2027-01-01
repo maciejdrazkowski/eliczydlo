@@ -21,7 +21,7 @@ import pytest
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.podatki import deklaracja, profil as podatki_profil
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 START = date(2026, 7, 13)
 MINIMUM_2026 = Decimal("432.54")

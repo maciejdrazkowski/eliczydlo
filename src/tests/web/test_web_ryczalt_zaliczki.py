@@ -18,7 +18,7 @@ import pytest
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
+from tests.stare_fikstury import kontekst_testowy, zasiej_zus_wlasciciela
 
 TOKEN_ZALICZKA = "token-zaliczka-0123456789abcdef"
 TOKEN_ZDROWOTNA = "token-zdrowotna-0123456789abcdef"

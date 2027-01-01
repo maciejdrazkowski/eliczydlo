@@ -57,7 +57,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 #: Górna granica czekania na zdarzenia synchronizujące. Duża celowo —
 #: to nie jest oś czasu testu (tę wymusza `threading.Event`), tylko

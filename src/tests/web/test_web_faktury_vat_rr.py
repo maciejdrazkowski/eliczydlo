@@ -14,7 +14,7 @@ from eliczydlo.core import db
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_faktur import TOKEN, liczba, wiersz
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 

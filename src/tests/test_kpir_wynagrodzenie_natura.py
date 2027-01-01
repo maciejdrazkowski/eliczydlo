@@ -26,7 +26,7 @@ from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna
 from eliczydlo.uslugi import os_podatkow
-from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_pkpir import _zapisz_config_pkpir
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
 

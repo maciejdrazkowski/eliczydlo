@@ -37,7 +37,7 @@ from eliczydlo.gui.screens.rachunki_bankowe import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.bank import dodaj_rachunek as uslugi_dodaj_rachunek
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_faktury_wystaw import _klient_offline_bez_sesji_ksef, _zbuduj_dane
 
 ROK = 2026

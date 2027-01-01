@@ -34,7 +34,7 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
 from eliczydlo.zus.kedu import RocznaSkladkaWlasciciela
-from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
+from tests.stare_fikstury import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 from tests.test_pit36l_xml import _config
 
 FIXTURE = Path(__file__).parent / "fixtures" / "kedu" / "dra_2026-09_anonim.xml"

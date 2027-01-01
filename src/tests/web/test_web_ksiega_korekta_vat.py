@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_kpir_korekta_vat_utrata import _wpisy_korekty, _zaksieguj_zakup_zwolniony
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web import dane_testowe

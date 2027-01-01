@@ -16,7 +16,7 @@ from eliczydlo.bank import mt940
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import REPO_ROOT
+from tests.stare_fikstury import REPO_ROOT
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 FIXTURE_20 = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"

@@ -25,12 +25,12 @@ from eliczydlo.jpk import v7m
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_korekta_uzasadnienie import _zloz_pit36l_2026
 from tests.test_korekta_uzasadnienie import jdg  # noqa: F401  (fixtura: konfiguracja JDG i baza)
 from tests.test_pit36l_xml import _DZIS, _zbuduj_rok_2026
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 _WYTWORZONO_MARZEC = datetime(2027, 3, 2, 8, 0, 0)
 

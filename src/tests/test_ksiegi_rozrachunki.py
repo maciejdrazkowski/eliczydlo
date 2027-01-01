@@ -33,7 +33,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import dekretacja, dziennik, model, plan_kont, rozrachunki as rozr, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 _START = date(2027, 1, 1)

@@ -12,7 +12,7 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 

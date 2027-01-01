@@ -28,7 +28,7 @@ from eliczydlo.rejestr_vat import model as rejestr_vat_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _NS = {"jpk": "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"}

@@ -29,7 +29,7 @@ from eliczydlo.place import kartoteka
 from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_KOBIETA_1960 = "60030112320"  # 1960-03-01, kobieta: 67 lat w 2027 r., powyżej 60. roku życia
 PESEL_MEZCZYZNA_1990 = "90010112332"  # 1990-01-01, mężczyzna: 37 lat w 2027 r.

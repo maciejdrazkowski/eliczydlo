@@ -25,7 +25,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.test_web_faktury_sprzedaz_offline import _biala_lista

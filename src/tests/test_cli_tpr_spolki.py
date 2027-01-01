@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 _DZIS_SPOLKI = date(2028, 1, 10)
 _DZIS_JDG = date(2026, 10, 27)

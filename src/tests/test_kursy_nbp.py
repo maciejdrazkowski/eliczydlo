@@ -35,7 +35,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.web.podsumowania_zadan import podsumuj
 from eliczydlo.worker import rodzaje as rodzaje_workera
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 #: Dzień zdarzenia w piątek: tabela 231/A/NBP/2026 (EUR 4,4673), sobota i
 #: niedziela bez publikacji. Wartości z realnego zapisu api.nbp.pl.

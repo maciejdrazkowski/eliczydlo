@@ -36,7 +36,7 @@ from eliczydlo.place import obliczenia
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_MLODY = "05261500209"  # 2005-06-15, do 26. roku życia w 2027 r.
 KATALOG_XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd"

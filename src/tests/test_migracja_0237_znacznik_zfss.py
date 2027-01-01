@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_place_pfron_zfss import _cfg, _pracownik
 
 

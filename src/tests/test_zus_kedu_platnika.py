@@ -72,7 +72,7 @@ from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW, DaneDraCz2
-from tests.conftest import NIP_TESTOWY, czas_pracy_tak, kontekst_testowy, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
+from tests.stare_fikstury import NIP_TESTOWY, czas_pracy_tak, kontekst_testowy, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py

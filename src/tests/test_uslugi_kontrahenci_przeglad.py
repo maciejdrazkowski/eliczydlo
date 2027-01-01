@@ -22,7 +22,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 _NIP_A = "1111111111"
 _NIP_B = "2222222222"

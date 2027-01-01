@@ -18,7 +18,7 @@ from lxml import etree
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki.pit36_xml import AdresPolski, DanePodatnikaP36
-from tests.conftest import XSD_DIR
+from tests.stare_fikstury import XSD_DIR
 
 _NS = {"p": pit28_xml.NAMESPACE_PIT28}
 

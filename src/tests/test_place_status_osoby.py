@@ -40,7 +40,7 @@ from tests.test_zus_kedu_platnika import (
 
 @pytest.fixture
 def conn(tmp_path):
-    from tests.conftest import oznacz_podmiot
+    from tests.stare_fikstury import oznacz_podmiot
 
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)

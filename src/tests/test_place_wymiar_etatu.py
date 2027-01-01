@@ -21,7 +21,7 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_zus_kedu_platnika import (
     DZIS,
     _cfg,

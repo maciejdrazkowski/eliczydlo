@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 _KONTO_KONTRAHENTA = "200.1122003017"
 _OKRES_ID = 1

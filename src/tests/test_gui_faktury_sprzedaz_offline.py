@@ -34,7 +34,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
 _NABYWCA_NIP = "1111111111"

@@ -25,7 +25,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.test_uslugi_zwolnienie_vat import _cfg, _faktura_do_ostrzezenia, _profil_zwolniony, _sprzedaz, _zw_113
 

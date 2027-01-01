@@ -14,7 +14,7 @@ from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.klienci import polecenia
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_faktury_korekta import conn, cfg, fv2, ksef  # noqa: F401  (fixtury: FV/2026/2 z 10.10.2026, 600,00 zł netto)
 
 _PRZYCZYNA = "Błędna cena na fakturze pierwotnej; zmiana terminu płatności"

@@ -23,7 +23,7 @@ from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
     _NR_KSEF,
     _ProcesZabityWTrakcieZadania,

@@ -24,7 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
 
 _NIP = "1112223344"

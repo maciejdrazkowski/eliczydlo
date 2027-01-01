@@ -29,7 +29,7 @@ from cryptography.x509.oid import NameOID
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import diagnostyka, harmonogram
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 
 def _wygeneruj_p12(

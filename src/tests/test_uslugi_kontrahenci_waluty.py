@@ -22,7 +22,7 @@ from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kontrahenci.bialalista import Platnosc, komunikat_kosztu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK_PLN = "PL27114020040000300201355387"

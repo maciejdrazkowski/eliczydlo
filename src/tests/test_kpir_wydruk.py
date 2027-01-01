@@ -22,7 +22,7 @@ from reportlab.platypus import Table
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir import wydruk
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 @pytest.fixture

@@ -28,7 +28,7 @@ from eliczydlo.klienci import polecenia as polecenia_klienta  # noqa: E402
 from eliczydlo.klienci import sesja as sesja_bazy  # noqa: E402
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie  # noqa: E402
 from eliczydlo.rejestr_vat import model as rv_model  # noqa: E402
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny  # noqa: E402
 from tests.test_rejestr_vat_model import plik_xml_zakupu  # noqa: E402
 from tests.web import dane_testowe  # noqa: E402

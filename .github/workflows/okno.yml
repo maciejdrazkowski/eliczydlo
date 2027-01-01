@@ -1,0 +1,97 @@
+# Próba okna (krok 1): prawdziwe okno pywebview pokazuje stronę próbną na Windows,
+# Ubuntu 24.04 i obrazach Debiana 13 oraz Ubuntu 26.04 (Xvfb). Plik woła tylko
+# `grupa.yml` jako zadanie `okno`, bo bieg grupowy jest jeden na gałąź.
+name: Okno
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  okno:
+    name: ${{ matrix.nazwa }}
+    runs-on: ${{ matrix.runs-on }}
+    container: ${{ matrix.kontener }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nazwa: okno, Windows (windows-2025)
+            runs-on: windows-2025
+          - nazwa: okno, Linux (ubuntu-24.04, Xvfb)
+            runs-on: ubuntu-24.04
+          - nazwa: okno, Linux (Debian 13, Xvfb)
+            runs-on: ubuntu-24.04
+            kontener: debian:13
+          - nazwa: okno, Linux (Ubuntu 26.04, Xvfb)
+            runs-on: ubuntu-24.04
+            kontener: ubuntu:26.04
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      ELICZYDLO_OKNO_AUTOMAT: "1"
+    steps:
+      # Kontener Debiana i Ubuntu nie ma git ani Xvfb, a checkout potrzebuje gita.
+      - name: Pakiety systemowe (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
+          $SUDO apt-get update
+          $SUDO apt-get install -y --no-install-recommends \
+            ca-certificates git python3 python3-venv python3-gi \
+            gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
+            xvfb xauth dbus-x11 fonts-dejavu-core libglib2.0-bin
+
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      # Na Linuksie biegnie systemowy Python, bo `gi` z pakietów systemowych jest
+      # przypięte do niego. Venv z dostępem do pakietów systemowych zachowuje `gi`.
+      - name: Środowisko testów okna
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            python -m pip install "$(grep '^pytest==' requirements.lock)" "pywebview==6.2.1"
+          else
+            python3 -m venv --system-site-packages ../.venv-okno
+            ../.venv-okno/bin/python -m pip install "$(grep '^pytest==' requirements.lock)" "pywebview==6.2.1"
+          fi
+
+      # Pierwszy start pyta o widok, a na Linuksie to okno GTK bez użytkownika, więc próba
+      # zapisuje widok z góry. Plik leży tam, gdzie ramka go czyta: %APPDATA% albo ~/.eliczydlo.
+      - name: Widok okna z góry
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            plik="$APPDATA/eliczydlo/okno.toml"
+          else
+            plik="$HOME/.eliczydlo/okno.toml"
+          fi
+          mkdir -p "$(dirname "$plik")"
+          printf '[okno]\ntryb = "lokalny"\nwidok = "okno"\n' > "$plik"
+
+      - name: Próba okna i testy okna (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        run: python -m pytest -q -p no:cacheprovider -rs tests/okno
+
+      - name: Próba okna i testy okna (Linux, Xvfb)
+        if: ${{ runner.os == 'Linux' }}
+        run: xvfb-run -a ../.venv-okno/bin/python -m pytest -q -p no:cacheprovider -rs tests/okno

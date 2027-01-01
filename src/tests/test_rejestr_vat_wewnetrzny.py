@@ -31,7 +31,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane, v7m
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 
 _OKRES = "2026-12"

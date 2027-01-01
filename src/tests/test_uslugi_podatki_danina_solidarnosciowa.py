@@ -18,7 +18,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import danina_solidarnosciowa, pit37, profil as podatki_profil, stawki
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path) -> Konfiguracja:

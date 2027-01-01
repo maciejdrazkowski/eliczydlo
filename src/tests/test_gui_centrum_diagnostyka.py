@@ -22,7 +22,7 @@ from eliczydlo.gui.screens.centrum_diagnostyka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path) -> Konfiguracja:

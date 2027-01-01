@@ -27,7 +27,7 @@ from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.web import ekrany, ekrany_gui, trasy
-from tests.conftest import (
+from tests.stare_fikstury import (
     DATA_ROZPOCZECIA_TESTOWA,
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,

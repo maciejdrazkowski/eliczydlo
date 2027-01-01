@@ -27,7 +27,7 @@ from eliczydlo.gui.formularz_zapisu import FormularzZapisu
 from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
 

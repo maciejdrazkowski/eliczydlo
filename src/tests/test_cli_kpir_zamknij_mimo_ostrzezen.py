@@ -20,7 +20,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db, zegar
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 MIESIAC = "2026-08"
 

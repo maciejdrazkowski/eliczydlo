@@ -17,7 +17,7 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, pit36l_roczny, pit36l_xml, pit37, profil as podatki_profil, stawki, wplaty
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.stare_fikstury import zasiej_zbieg_tytulow
 from tests.test_podatki_pit36_roczny import _wynagrodzenie_w_naturze_wpis
 
 

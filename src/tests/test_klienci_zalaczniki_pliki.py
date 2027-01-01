@@ -22,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 PDF = b"%PDF-1.4\n% zestawienie roczne 2026, dane testowe\n%%EOF\n"
 XML = b'<?xml version="1.0" encoding="UTF-8"?>\n<Deklaracja dane="testowe"/>\n'

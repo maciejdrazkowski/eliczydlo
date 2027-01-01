@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _chory_caly_listopad_poza_lista_a
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj

@@ -27,7 +27,7 @@ from eliczydlo.podatki import amortyzacja_stawki, rejestr_regul
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 KST_MASZYNA = "803"  # Wykaz 14 %, grupa 8: podwyższenie do 2,0 (szybki postęp)
 DZIS_PRZED_TERMINEM = date(2027, 6, 1)

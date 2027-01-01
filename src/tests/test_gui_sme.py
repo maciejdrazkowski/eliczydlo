@@ -25,7 +25,7 @@ from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzed
 from eliczydlo.gui.screens.sme import EkranSme, _FormularzDialog, _POLA_ZWOLNIENIA
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 NUMER_EX = "PL123456EX"
 

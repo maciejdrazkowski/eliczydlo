@@ -37,7 +37,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.jpk import pkpir
 from eliczydlo.podatki import pit36l_roczny
-from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import REPO_ROOT, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_PKPiR(3).xsd"

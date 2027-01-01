@@ -26,7 +26,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_gui_kartoteka_placowa import _wypelnij_umowe_w_oknie
 from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA
 from tests.test_gui_kartoteka_placowa import _cfg as _cfg_kartoteki

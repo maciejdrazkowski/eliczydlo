@@ -32,7 +32,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 _KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-A1"
 #: XML zasianej faktury i jego skrót: KSeF w metadanych podaje ten sam skrót, więc rozstrzygnięcie uznaje fakturę.

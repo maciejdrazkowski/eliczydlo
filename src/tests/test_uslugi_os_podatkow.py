@@ -44,7 +44,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import os_podatkow
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import (
+from tests.stare_fikstury import (
     NIP_TESTOWY,
     PESEL_WLASCICIELA_TESTOWY,
     zasiej_zbieg_tytulow,

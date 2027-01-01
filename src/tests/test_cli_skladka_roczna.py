@@ -22,7 +22,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
 @pytest.fixture

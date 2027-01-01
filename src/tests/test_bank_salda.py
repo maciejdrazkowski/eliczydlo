@@ -21,7 +21,7 @@ from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture

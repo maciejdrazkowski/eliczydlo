@@ -26,7 +26,7 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.uslugi import historia
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 @pytest.fixture

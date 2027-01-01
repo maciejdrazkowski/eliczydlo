@@ -28,7 +28,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 KATALOG_PAKIETU = Path(__file__).resolve().parents[1] / "eliczydlo"
 #: Poz. 199 bez kolejnej cyfry (poz. 1990 to inny akt).

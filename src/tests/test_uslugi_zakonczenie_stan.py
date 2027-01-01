@@ -12,7 +12,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import zakonczenie
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 
 def _cfg(tmp_path, *, forma: str, zakonczenie_dnia: date | None = None) -> Konfiguracja:

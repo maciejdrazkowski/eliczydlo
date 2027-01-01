@@ -33,7 +33,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia as adaptery
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi.vat_rr import WierszRolnika
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 
 RACHUNEK_ROLNIKA = "10203040506070809010111213"

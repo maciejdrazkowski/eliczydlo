@@ -43,6 +43,8 @@ on:
       - src/eliczydlo/**
       - src/tests/**
       - src/scripts/**
+      - src/przyklady/**
+      - src/porownanie/**
       # Pliki instalatora Windows i jego workflow czytane przez
       # `test_pakiet_windows`.
       - src/packaging/**
@@ -67,7 +69,10 @@ on:
       - docs/INSTALACJA-SERWERA.md
       - docs/INSTALACJA-WINDOWS.md
       - docs/INSTALACJA-LINUX.md
+      - docs/reguly/**
       - .github/workflows/serwer.yml
+      - .github/workflows/grupa.yml
+      - .github/workflows/okno.yml
       - README.md
       - AGENTS.md
       - CHANGELOG.md
@@ -487,6 +492,15 @@ jobs:
       - name: mypy
         run: |
           python -m mypy
+
+  grupa:
+    # Przykłady, porównanie ze starym programem, przeniesienie i okno nowego silnika. Tylko przy ręcznym biegu,
+    # bo macierz przeniesienia zajmuje wiele maszyn naraz.
+    if: ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'mut-') }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/grupa.yml
 
   mutacje:
     # Testy mutacji biegną w `mutacje.yml`, nie tutaj. Ten job na gałęzi `mut-*` wskazuje to

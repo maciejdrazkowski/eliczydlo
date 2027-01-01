@@ -33,7 +33,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.dane_faktur import wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web import dane_testowe

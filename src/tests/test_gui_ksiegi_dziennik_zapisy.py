@@ -33,7 +33,7 @@ from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import eksport as eksport_modul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 

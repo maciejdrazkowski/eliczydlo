@@ -27,7 +27,7 @@ from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi.backup import ZrzutLokalny
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path) -> Konfiguracja:

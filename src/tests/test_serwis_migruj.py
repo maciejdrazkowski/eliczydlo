@@ -18,7 +18,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import sesja
 from eliczydlo.uslugi import przeniesienie
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path: Path, **sekcje: dict) -> Konfiguracja:

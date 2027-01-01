@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_ksiegi_roznica_kursowa_zaplaty import (  # noqa: F401 (fikstura spolka)
     _ZAPLATA,
     _zadekretuj,

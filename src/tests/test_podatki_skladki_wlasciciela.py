@@ -29,7 +29,7 @@ from eliczydlo.podatki import pit36_ulgi, pit36_xml, pit36l_xml
 from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, zasiej_pit11_bez_wyplat
+from tests.stare_fikstury import NIP_TESTOWY, zasiej_pit11_bez_wyplat
 from tests.test_podatki_pit36l_roczny import _profil_liniowy, _zaksieguj_przychod
 
 RODZAJ = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA

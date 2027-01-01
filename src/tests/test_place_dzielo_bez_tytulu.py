@@ -28,7 +28,7 @@ from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_DZIELO = "85010100029"  # 1985-01-01, z poprawną sumą kontrolną
 

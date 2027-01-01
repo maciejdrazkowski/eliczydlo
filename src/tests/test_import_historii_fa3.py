@@ -29,7 +29,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.import_historii.fa3 import NS_MAIN, czytaj_fa3
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
-from tests.conftest import XSD_DIR
+from tests.stare_fikstury import XSD_DIR
 
 _XSD = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"
 

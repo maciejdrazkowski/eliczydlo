@@ -29,7 +29,7 @@ from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 from tests.test_edeklaracje_bramka import _IMIE, _KWOTA, _NAZWISKO, _REF, _UPO, _URODZONY, _XML_ZEZNANIA, Atrapa
 
 

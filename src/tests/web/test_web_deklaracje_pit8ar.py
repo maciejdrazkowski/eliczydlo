@@ -13,7 +13,7 @@ from datetime import date
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 from tests.web.mapa_pokrycia import pokrywa_mutacje

@@ -29,7 +29,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.sekrety import wczytaj_haslo_smtp
 from eliczydlo.uslugi import mail as uslugi_mail
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 HASLO = "SEKRET-SMTP-123"
 OKRES = "2026-12"

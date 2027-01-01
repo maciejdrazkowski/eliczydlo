@@ -11,7 +11,7 @@ import pytest
 
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import oznacz_profil_vat
+from tests.stare_fikstury import oznacz_profil_vat
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
 from tests.test_uslugi_rozliczenie_spolka import spolka  # noqa: F401 — fikstura `spolka`
 

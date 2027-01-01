@@ -18,7 +18,7 @@ from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3
 from eliczydlo.podatki import rejestr_regul
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 from tests.web.dane_faktur import TOKEN
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import liczba_dziennika

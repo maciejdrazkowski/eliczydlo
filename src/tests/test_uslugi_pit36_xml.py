@@ -29,7 +29,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36_xml, zeznanie_plik
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import kontekst_testowy, oznacz_podmiot, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 ROK = 2026
 NS_PIT36 = "{http://crd.gov.pl/wzor/2026/10/13/14405/}"

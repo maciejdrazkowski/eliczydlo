@@ -14,7 +14,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import bank as uslugi_bank
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy
 
 # Poprawny IBAN PL (suma kontrolna MOD 97-10 się zgadza), zapisany bez prefiksu PL.
 NRB_BEZ_PREFIKSU = "61109010140000071219812874"

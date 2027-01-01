@@ -18,7 +18,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import wezwania as uslugi_wezwania
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 _DZIEN = ["--faktura", "FV/2026/1", "--na-dzien", "2026-07-19"]
 

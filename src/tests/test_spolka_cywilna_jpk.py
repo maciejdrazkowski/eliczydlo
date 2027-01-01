@@ -20,7 +20,7 @@ from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 NIP_SPOLKI = "1132988888"
 NAZWA_SPOLKI = "Spółka Testowa"

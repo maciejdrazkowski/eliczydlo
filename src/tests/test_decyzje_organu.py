@@ -31,7 +31,7 @@ from eliczydlo.uslugi import decyzje_organu, nadplaty
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Zaleglosc
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 
 #: Dodawanie i zapis nie czytają konfiguracji (tylko kontekst), więc przekazujemy pusty
 #: obiekt zgodny z sygnaturą.

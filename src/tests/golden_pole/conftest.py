@@ -21,7 +21,7 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR
-from tests.conftest import oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.golden_pole.przypadki_pola import (
     DATA_ROZPOCZECIA,
     NAZWA_FIRMY,

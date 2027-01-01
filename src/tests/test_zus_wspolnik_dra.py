@@ -37,7 +37,7 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import XSD_DIR, kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
 from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _pole, _sciezka
 from tests.test_zus_kedu import _baza as _baza_kedu

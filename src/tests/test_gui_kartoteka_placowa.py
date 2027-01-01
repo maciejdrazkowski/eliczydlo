@@ -38,7 +38,7 @@ from eliczydlo.place import pfron as place_pfron
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
 
 PESEL_PRACOWNIKA = "90010100009"

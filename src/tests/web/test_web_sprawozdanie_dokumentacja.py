@@ -11,7 +11,7 @@ from datetime import date
 import pytest
 
 from eliczydlo.uslugi import zdarzenia_podmiotu
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, zasiej_ksiegi
 

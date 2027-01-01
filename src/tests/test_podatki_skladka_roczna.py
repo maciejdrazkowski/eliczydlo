@@ -21,7 +21,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie
-from tests.conftest import (
+from tests.stare_fikstury import (
     PESEL_WLASCICIELA_TESTOWY,
     SKLADKA_SPOLECZNA_MIESIECZNA,
     zasiej_zbieg_tytulow,

@@ -38,7 +38,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kontrole
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 GRUDZIEN_2026 = date(2026, 12, 8)
 LIPIEC_2026 = date(2026, 7, 8)

@@ -20,7 +20,7 @@ from eliczydlo.gui.screens import skrzynka as modul_ekranu
 from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.skrzynka import KATEGORIE
-from tests.conftest import oznacz_podmiot
+from tests.stare_fikstury import oznacz_podmiot
 from tests.test_gui_skrzynka import OKRES, _cfg
 
 _POL_SKRZYNKA = modul_ekranu._POL_SKRZYNKA

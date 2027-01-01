@@ -8,7 +8,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web.formaty import opis_odmowy
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.stare_fikstury import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, zasiej_przychod
 
 

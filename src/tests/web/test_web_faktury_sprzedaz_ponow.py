@@ -25,7 +25,7 @@ from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import podsumowania_zadan
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.stare_fikstury import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tekst_widoczny
 from tests.web.pomocnicze_miesiaca import wiersze

@@ -54,7 +54,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.stare_fikstury import NIP_TESTOWY, oznacz_podmiot
 
 def _repo(
     tmp_path: Path, *, srodowisko_domyslne: str, jpk_srodowisko_domyslne: str | None = None

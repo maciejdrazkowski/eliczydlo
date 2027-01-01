@@ -20,7 +20,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_ustawien
 from eliczydlo.gui.screens.podatki_lokalne import EkranPodatkiLokalne
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY
+from tests.stare_fikstury import NIP_TESTOWY
 
 
 def _cfg(tmp_path) -> Konfiguracja:

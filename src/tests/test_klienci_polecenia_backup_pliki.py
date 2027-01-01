@@ -9,7 +9,7 @@ import subprocess
 
 from eliczydlo.core import config as core_config
 from eliczydlo.klienci import polecenia, sesja
-from tests.conftest import kontekst_testowy
+from tests.stare_fikstury import kontekst_testowy
 from tests.test_uslugi_backup_pliki import (  # noqa: F401 — `repo` to fikstura
     _dziennik,
     _falszywe_rclone,

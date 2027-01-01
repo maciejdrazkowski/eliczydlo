@@ -37,7 +37,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
 from eliczydlo.podatki import profil as podatki_profil  # noqa: E402
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat  # noqa: E402
-from tests.conftest import (  # noqa: E402
+from tests.stare_fikstury import (  # noqa: E402
     NIP_TESTOWY,
     kontekst_testowy,
     oznacz_podmiot,

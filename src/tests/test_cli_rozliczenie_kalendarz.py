@@ -22,7 +22,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_profil_vat
+from tests.stare_fikstury import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_profil_vat
 
 _OKRES = ["--od", "2026-09-01", "--do", "2026-12-31"]
 _NAZWA_PLIKU = "2026/kalendarz/terminy-2026-09-01_2026-12-31.ics"

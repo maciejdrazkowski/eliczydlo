@@ -37,7 +37,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
 from tests.test_zaliczka_od_stycznia import _profil, _przychod, _remanenty
-from tests.conftest import zasiej_koszt_kpir
+from tests.stare_fikstury import zasiej_koszt_kpir
 from tests.test_zus_kedu import _baza
 
 #: Rok, na który program dziś nie ma modułu stawek ani reguł rejestru.
