@@ -170,7 +170,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]
@@ -240,11 +240,11 @@ sesja = "495-P5-PccPrzykl2cd"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "506d05ca691ccd3177c984e99bfc6a2ff747b6711e12960ce9d1af32809fa654"
-podstawy = ["DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 9 pkt 10 lit. b (warunek deklaracji)"]
-rachunek = "Osoba z art. 4a, pieniądze na rachunku (true), wcześniej 0, bez aktu notarialnego. Wydruk podaje deklaracja = DO_ZLOZENIA. W czynności ujawnionej trzeba wybrać, czy PCC-3 złożono w terminie (ZLOZONA_W_TERMINIE), czy nie (PO_TERMINIE); DO_ZLOZENIA nie jest tu odpowiedzią. Od tego zależy zwolnienie nadwyżki 13880 zł ponad kwotę wolną (50000 − 36120). Dodatkowo brak podatek_zaplacony (warunek stawki z art. 7 ust. 5 pkt 1). Nie liczę."
+skrot = "9e58917648430d90d0c48609bb6989ef7731fd561c72c49554e322ff74ea0550"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 7 ust. 5 pkt 2", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/1983/207 art. 4a ust. 1 pkt 2"]
+rachunek = "Osoba z art. 4a, pieniadze_na_rachunek=true, bez aktu notarialnego: zwolnienie nadwyżki 13 880 zł (lit. b) wymaga deklaracji PCC-3 złożonej w terminie 14 dni. Wydruk podaje DO_ZLOZENIA, nie wiadomo czy ZLOZONA_W_TERMINIE czy PO_TERMINIE, a od tego zależy, czy nadwyżka jest zwolniona. Przy ZLOZONA_W_TERMINIE: 0 zł. Przy pozostałych: 13 880 x 20 % = 2 776 zł (brak zapłaty) albo 0,5 % = 69 zł (zapłacono). Pole podatek_zaplacony też brak."
 
 [sprawdzenie.odmowa]
 kod = "pcc.deklaracja_w_kontroli"
@@ -252,4 +252,4 @@ pole = "deklaracja"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 2; DU/2000/959 art. 9 pkt 10 lit. c. Tylko drugi rachunek podaje: DU/2000/959 art. 9 pkt 10 lit. b (warunek deklaracji)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 9 pkt 10 lit. c. Tylko drugi rachunek podaje: DU/1983/207 art. 4a ust. 1 pkt 2."

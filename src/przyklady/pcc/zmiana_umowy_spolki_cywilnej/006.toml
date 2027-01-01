@@ -67,11 +67,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "596-RachunekPcc6"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "45c2cb6e2c7f6b56647841323a5c596916a108deb6f19277587689e7cf66c5a1"
-podstawy = ["DU/2000/959 art. 6 ust. 6 pkt 2", "DU/2000/959 art. 6 ust. 7"]
-rachunek = "Nieodpłatne używanie na czas nieokreślony w miarę wykonywania umowy: program tego nie prowadzi, odmowa pcc.uzywanie_w_miare, pole czas_uzywania; wynik i ustalenia puste."
+skrot = "8542d8524b47812d5f46c33a29c560665c843e3983d90690f7cfdba977c63669"
+podstawy = ["DU/2000/959 art. 6 ust. 7", "DU/2000/959 art. 6 ust. 6 pkt 2"]
+rachunek = "Odmowa: UZYWANIE_NIEODPLATNE przy czas_uzywania = NIEOKRESLONY_W_MIARE. Program nie prowadzi rozliczenia w miarę wykonywania umowy użyczenia na czas nieokreślony. Ustawa to dopuszcza (art. 6 ust. 7 w zw. z ust. 6 pkt 2); odmowa programu wygrywa; patrz raport."
 
 [sprawdzenie.odmowa]
 kod = "pcc.uzywanie_w_miare"

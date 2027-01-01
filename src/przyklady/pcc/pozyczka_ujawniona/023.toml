@@ -79,15 +79,15 @@ sesja = "571-PccPrzyklady"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "f9d75d3d3d5f6ca58afa1487be51c33ddbf642b9b53ba3718f9575b90565eedd"
-podstawy = ["DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 3"]
-rachunek = "INNY, 10000 zł (> 1000 zł, brak zwolnienia), podstawa 10000 zł. Podatek zapłacony przed powołaniem (podatek_zaplacony = true), więc stawka 0,5 % (art. 7 ust. 5 pkt 1 nie działa) i 50 zł jest już zapłacone: do zapłaty 0 zł. Akt notarialny nie jest podany, ale nie zmienia kwoty do zapłaty (0 zł), więc płatnik i termin pominięte: nic nie zostaje do zapłaty."
+skrot = "a76a0ad23d588134eb3e8f8d6c99f44b5d43ea37b43549c0c0797a9332cb9d92"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1"]
+rachunek = "INNY, 10 000 zł > 1000 zł, lit. d nie. Stawka 0,5 % (art. 7 ust. 1 pkt 4): 10 000 x 0,5 % = 50 zł. podatek_zaplacony=true, więc należny podatek zapłacono przed powołaniem; 20 % (art. 7 ust. 5 pkt 1) nie wchodzi. Do zapłaty 0 zł. Termin 2027-03-24."
 
 [sprawdzenie.wynik]
 "podatek" = "0"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 3; DU/2000/959 art. 7 ust. 1 pkt 4."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 7 ust. 1 pkt 4."

@@ -12,7 +12,7 @@ podstawa = "wartość wkładów pomniejszona o opłaty, zaokrąglona do pełnych
 podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
 
 [ustalenia]
-platnik = "kto płaci podatek: wspólnicy solidarnie"
+platnik = "kto płaci podatek: wspólnicy solidarnie, a przy akcie notarialnym notariusz"
 "pcc.termin_zaplaty" = "dzień terminu po przesunięciu na dzień roboczy"
 "pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
 

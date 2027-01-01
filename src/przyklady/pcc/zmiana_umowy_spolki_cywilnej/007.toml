@@ -69,11 +69,11 @@ sesja = "527-P5-PccUsluga"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "596-RachunekPcc6"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "421d1f119f6e32e9446ba5666369a1c9519ddab2f344f1da7916a8c921fc81e9"
-podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1"]
-rachunek = "Nieodpłatne używanie z opłatą 500 zł: art. 6 ust. 9 pkt 1 odlicza opłatę notarialną tylko przy akcie zwiększającym majątek spółki (wkład, dopłata), a nie przy używaniu: odmowa pcc.oplaty_bez_odliczenia, pole oplaty; wynik i ustalenia puste."
+skrot = "ffe463c25d0e1f6fcd9a2c750bb4c80a01841fdc7b71c35d9f822a802e908fba"
+podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e"]
+rachunek = "Odmowa: oplaty = 500 zł > 0 przy rodzaj_zmiany = UZYWANIE_NIEODPLATNE. Odliczenie wynagrodzenia notariusza dotyczy tylko umowy lub zmiany powodującej zwiększenie majątku spółki (art. 6 ust. 9 pkt 1); nieodpłatne używanie tego nie powoduje. Odmowa wygrywa z rachunkiem."
 
 [sprawdzenie.odmowa]
 kod = "pcc.oplaty_bez_odliczenia"
@@ -81,4 +81,4 @@ pole = "oplaty"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1; DU/2000/959 art. 6 ust. 1 pkt 8 lit. e; DU/2000/959 art. 6 ust. 9 pkt 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1; DU/2000/959 art. 6 ust. 9 pkt 2."

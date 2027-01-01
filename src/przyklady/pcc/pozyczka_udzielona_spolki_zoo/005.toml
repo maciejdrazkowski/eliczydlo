@@ -1,0 +1,160 @@
+opis = "Nieoprocentowana pożyczka 1000,45 zł udzielona przez spółkę z o.o.: ponad kwotę wolną o 45 gr, podstawa 1000 zł, biorący płaci 5 zł, a spółka 0 zł."
+na_dzien = 2026-11-10
+brak = ["pozyczkodawca", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UDZIELONA"
+wartosc = "1000.45"
+oprocentowana = false
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.pozyczka_stawka"
+wartosc = "0.005"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. b"
+cytat = "jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności"
+tekst = "DU-2000-959.tj-2026-191.txt:91"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 4"
+cytat = "od umowy pożyczki oraz depozytu nieprawidłowego – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:206"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 7"
+cytat = "przy umowie pożyczki i umowie depozytu nieprawidłowego – na biorącym pożyczkę lub przechowawcy"
+tekst = "DU-2000-959.tj-2026-191.txt:147"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "1000.45"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oprocentowana"
+dzialanie = "przyjmij"
+z = ["dane.oprocentowana"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.wartosc", "fakt.prog"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.oprocentowana"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "1000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "podatek_bioracego_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "5.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podatek_bioracego"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_bioracego_surowy"]
+wynik = "5"
+podstawy = [7]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.podatek_bioracego"]
+wynik = "biorący pożyczkę"
+podstawy = [6]
+
+[wynik]
+podatek = "0"
+podatek_bioracego = "5"
+
+[ustalenia]
+zwolnienie = false
+platnik = "biorący pożyczkę"
+
+[autor]
+sesja = "607-PokryciePcc"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "659-RachunekE"
+dzien = 2027-01-01
+skrot = "13c21af7e30cca379282f2180cb71e2cabda0f731652e2094d487f2dfb36db10"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/1997/926 art. 63 § 1"]
+rachunek = "1) Pożyczka pieniędzy (art. 1 ust. 1 pkt 1 lit. b); spółka z o.o. udziela, podatek płaci biorący (art. 4 pkt 7). 2) Zwolnienie art. 9 pkt 10 lit. d (do 1000 zł): kwota pożyczki 1000,45 zł przekracza 1000 zł, więc nie jest zwolniona; porównuję kwotę czynności, nie podstawę po zaokrągleniu. 3) Podstawa 1000,45 zł, zaokrąglona do 1000 zł (art. 63 § 1 Ord.). 4) 1000 zł x 0,5% = 5,00 zł (art. 7 ust. 1 pkt 4). 5) Podatek spółki udzielającej: 0 zł. Pole oprocentowana=false nie wpływa na wynik: art. 9 pkt 10 lit. d nie warunkuje zwolnienia oprocentowaniem."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+"podatek_bioracego" = "5"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"platnik" = "biorący pożyczkę"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 2 pkt 4 lit. b."

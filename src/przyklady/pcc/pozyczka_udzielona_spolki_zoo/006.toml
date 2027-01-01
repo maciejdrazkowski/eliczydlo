@@ -1,0 +1,160 @@
+opis = "Nieoprocentowana pożyczka 1000,50 zł udzielona przez spółkę z o.o.: ponad kwotę wolną o 50 gr, podstawa 1001 zł po zaokrągleniu w górę, biorący płaci 5 zł, a spółka 0 zł."
+na_dzien = 2026-11-10
+brak = ["pozyczkodawca", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UDZIELONA"
+wartosc = "1000.50"
+oprocentowana = false
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.pozyczka_stawka"
+wartosc = "0.005"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. b"
+cytat = "jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności"
+tekst = "DU-2000-959.tj-2026-191.txt:91"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 4"
+cytat = "od umowy pożyczki oraz depozytu nieprawidłowego – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:206"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 7"
+cytat = "przy umowie pożyczki i umowie depozytu nieprawidłowego – na biorącym pożyczkę lub przechowawcy"
+tekst = "DU-2000-959.tj-2026-191.txt:147"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "1000.50"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oprocentowana"
+dzialanie = "przyjmij"
+z = ["dane.oprocentowana"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.wartosc", "fakt.prog"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.oprocentowana"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "1001"
+podstawy = [7]
+
+[[rachunek]]
+krok = "podatek_bioracego_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "5.005"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podatek_bioracego"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_bioracego_surowy"]
+wynik = "5"
+podstawy = [7]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.podatek_bioracego"]
+wynik = "biorący pożyczkę"
+podstawy = [6]
+
+[wynik]
+podatek = "0"
+podatek_bioracego = "5"
+
+[ustalenia]
+zwolnienie = false
+platnik = "biorący pożyczkę"
+
+[autor]
+sesja = "607-PokryciePcc"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "645-RachunekA"
+dzien = 2027-01-01
+skrot = "f191e5014c79a2b2b1c30f712a750b4d17ab103bb52221530f5e6838880135f1"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Kwota 1000,50 -> podstawa 1001 > 1000: brak zwolnienia. 1001 x 0,5% = 5,005 -> 5. Płaci biorący. Termin wg art. 10 ust. 1 i O.p. art. 12 § 1: 2026-11-10 + 14 dni = 2026-11-24 (printout nie wymaga tego ustalenia). Podatek spółki 0."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+"podatek_bioracego" = "5"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"platnik" = "biorący pożyczkę"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 1."

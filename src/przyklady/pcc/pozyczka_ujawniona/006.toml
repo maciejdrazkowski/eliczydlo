@@ -1,6 +1,6 @@
 opis = "Pożyczka 10 000 zł od innej osoby w JDG, umowa 10.02.2026, sprzed najstarszego przeczytanego tekstu: program nie zna wartości na ten dzień i odmawia."
 na_dzien = 2027-09-15
-brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+brak = ["wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+podatek_zaplacony = false
 rodzaj = "POZYCZKA_UJAWNIONA"
 wartosc = "10000.00"
 pozyczkodawca = "INNY"
@@ -36,6 +37,11 @@ pole = "wartosc"
 powod = "kwota nie wchodzi do rachunku, bo próg na dzień umowy nie jest znany"
 podstawy = [2]
 
+[[pominiete]]
+pole = "podatek_zaplacony"
+powod = "stawki na dzień umowy nie ma, więc zapłata przed powołaniem niczego nie zmienia"
+podstawy = [2]
+
 [[rachunek]]
 krok = "pozyczkodawca"
 dzialanie = "przyjmij"
@@ -53,15 +59,15 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "659-RachunekE"
 dzien = 2027-01-01
-skrot = "81803e6a2f969096e1be42c648c4c4515d34bcd0b0f388326aa9c5e2ed094868"
-podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1"]
-rachunek = "Odmowa: dzień umowy 2026-02-10 jest przed stanem prawnym najstarszego przeczytanego tekstu ustawy o PCC (DU/2026/191, stan 2026-02-16). Stawki na ten dzień nie ma w przeczytanych tekstach, więc nie liczę."
+skrot = "5cd98ea13d4ea0a93903d51d6b8b6e56840c3e19f75e60e0ff6410e73cdb35af"
+podstawy = ["DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "Pożyczka ujawniona w kontroli, pożyczkodawca INNY, kwota 10000 zł, dzien_umowy 2026-02-10, podatek_zaplacony false, bez aktu notarialnego. Odmowa przepisy.brak_wartosci: dzień umowy 2026-02-10 jest przed najstarszym przeczytanym tekstem ustawy o PCC (DU/2000/959, stan prawny 2026-02-16, DU/2026/191), więc nie mam brzmienia progu i stawki na ten dzień; nie liczę. Drugie odczytanie (tylko w raporcie): gdyby przyjąć tekst z 2026-02-16 dla tego dnia, 10000 zł nie mieści się w 1000 zł (art. 9 pkt 10 lit. d), stawka 20% (art. 7 ust. 5 pkt 1), 2000 zł."
 
 [sprawdzenie.odmowa]
 kod = "przepisy.brak_wartosci"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 5 pkt 1."

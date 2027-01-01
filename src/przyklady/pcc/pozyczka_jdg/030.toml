@@ -1,0 +1,98 @@
+opis = "Pożyczka od innej osoby w jednoosobowej działalności na 999 zł mieści się w kwocie wolnej, więc podatku nie ma."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "999.00"
+pozyczkodawca = "INNY"
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "999.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "INNY"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.wartosc", "fakt.prog"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.wartosc", "fakt.prog"]
+wynik = "0"
+podstawy = [3]
+
+[wynik]
+podatek = "0"
+
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "607-PokryciePcc"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "645-RachunekA"
+dzien = 2027-01-01
+skrot = "8bd0ca7016be59970624708408670c15f1329a4e468e42d8ce097356d099e5a3"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 10 ust. 1"]
+rachunek = "Pożyczkodawca INNY: kwota wolna 1000 zł sama (art. 9 pkt 10 lit. d). 999 <= 1000, zwolnienie, podatek 0. Drugie odczytanie nie dotyczy (pożyczkodawca nie jest podatnikiem VAT). Zwolnienie nie zależy od PCC-3, więc brak terminu (odczytanie alternatywne: 2026-11-24, patrz raport). Płaci biorący (art. 4 pkt 7)."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 4 pkt 7."

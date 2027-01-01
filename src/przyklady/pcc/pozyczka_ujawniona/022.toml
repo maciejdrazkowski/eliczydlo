@@ -182,11 +182,11 @@ sesja = "560-P5-M2d"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "79c3a50c9b29cbea9c20a9f4452353ab8d6e917e165e4c8538ebf7f00b319c6a"
-podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 9 pkt 10 lit. i", "DU/2000/959 art. 10 ust. 1", "DU/1983/207 art. 14 ust. 3 pkt 1"]
-rachunek = "Biorący to spółka z o.o. (SPOLKA_ZOO), pożyczkodawca I_GRUPA (osoba fizyczna). Zwolnienie z art. 9 pkt 10 lit. c dotyczy umów między osobami fizycznymi z I grupy (art. 14 ust. 3 pkt 1 ustawy o spadkach), więc spółka nie korzysta z kwoty wolnej; wcześniej_od_tej_osoby nie wchodzi do wyniku. Wydruk nie wskazuje, że pożyczkodawca jest wspólnikiem (lit. i), więc nie zwalniam. Podstawa 50000 zł. Podatek niezapłacony (podatek_zaplacony = false), więc stawka 20 % (art. 7 ust. 5 pkt 1) = 10000 zł. Notariusz nie pobrał podatku (brak zapłaty), więc płatnik to biorący. Termin: 2027-03-10 + 14 dni = 2027-03-24."
+skrot = "60c747ab8a637d5c2b819b542099f95ae4bf6a4d250fb7bf9344523722db91a3"
+podstawy = ["DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 9 pkt 10 lit. i", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1"]
+rachunek = "Biorący to spółka z o.o. (SPOLKA_ZOO). Zwolnienia art. 9 pkt 10 lit. b i c dotyczą pożyczek między osobami (art. 4a SD / I grupa), lit. i - pożyczki wspólnika (pozyczkodawca I_GRUPA, nie WSPOLNIK). Nie są spełnione. Podstawa 50 000 zł, lit. d (do 1000 zł) nie. podatek_zaplacony=false, więc 20 % (art. 7 ust. 5 pkt 1): 50 000 x 20 % = 10 000 zł. Termin 2027-03-10 + 14 dni = 2027-03-24, minął. Art. 3 ust. 1 pkt 4 nieaktywny (powołanie 2027-09-15, przed 2032-12-31)."
 
 [sprawdzenie.wynik]
 "podstawa" = "50000"
@@ -197,4 +197,4 @@ rachunek = "Biorący to spółka z o.o. (SPOLKA_ZOO), pożyczkodawca I_GRUPA (os
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 9 pkt 10 lit. c; DU/2000/959 art. 9 pkt 10 lit. i."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 7; DU/2000/959 art. 9 pkt 10 lit. b; DU/2000/959 art. 9 pkt 10 lit. c; DU/2000/959 art. 9 pkt 10 lit. i."

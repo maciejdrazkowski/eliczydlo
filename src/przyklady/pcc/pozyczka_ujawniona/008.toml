@@ -58,11 +58,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "972012de54a7a7629f34590a252a254249954baaaa78d88b465914e3eebb0088"
+skrot = "15c1ac48d721f068e4ba031659633e0ada5917f7d3ecab630484893197d404ec"
 podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 1"]
-rachunek = "Odmowa: wydruk nie podaje dzien_umowy. Od niego zależą próg, stawka i termin 14 dni. Nie przyjmuję na_dzien 2027-09-15 jako dnia umowy, bo wydruk wprost wymaga dzien_umowy."
+rachunek = "Brak dnia zawarcia pożyczki: nie da się ustalić obowiązku (art. 3 ust. 1 pkt 1), terminu (art. 10 ust. 1) ani progu."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_dnia_umowy"

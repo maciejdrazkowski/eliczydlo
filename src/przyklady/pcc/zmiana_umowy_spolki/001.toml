@@ -1,0 +1,64 @@
+opis = "Zmiana umowy w jednoosobowej działalności na 1000 zł: umowy spółki tu nie ma, program nie liczy podatku ani terminu."
+na_dzien = 2027-03-03
+brak = ["forma_umowy", "oplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "1000.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:31"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1a pkt 1"
+cytat = "spółka osobowa – spółkę: cywilną, jawną, partnerską, komandytową lub komandytowo-akcyjną"
+tekst = "DU-2000-959.tj-2026-191.txt:62"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 2"
+cytat = "zmiany umów wymienionych w pkt 1, jeżeli powodują one podwyższenie podstawy opodatkowania podatkiem od czynności cywilnoprawnych"
+tekst = "DU-2000-959.tj-2026-191.txt:32"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "jednoosobowa działalność nie zawiera umowy spółki, więc jej zmiany, a wartość nie wchodzi do rachunku"
+podstawy = [1, 2]
+
+[odmowa]
+kod = "pcc.umowa_spolki_jdg"
+z = []
+podstawy = [1, 2, 3]
+
+[autor]
+sesja = "638-GraniceE"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "648-RachunekD"
+dzien = 2027-01-01
+skrot = "0df58e78c5199842961184ae234d882446a50f016190152bd108f9c4a5d49b66"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 1a pkt 1"]
+rachunek = "Jednoosobowa działalność nie jest spółką: spółka osobowa to m.in. cywilna, jawna (art. 1a pkt 1), a umowa spółki i jej zmiana są czynnością opodatkowaną tylko dla spółek (art. 1 ust. 1 pkt 1 lit. k). Brak czynności opodatkowanej, odmowa; pole bez znaczenia."
+
+[sprawdzenie.odmowa]
+kod = "pcc.umowa_spolki_jdg"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 2."

@@ -1,6 +1,6 @@
 opis = "Zmiana umowy spółki z o.o. w S24 bez rodzaju zmiany: program nie wie, co zmieniono, i odmawia."
 na_dzien = 2027-03-03
-brak = ["rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+brak = ["rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "przewidziane_w_umowie"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -65,11 +65,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "595-RachunekPcc5"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "4fdf5563905e34ce1cbba51fbf649f4eea9a66d92e56e0c18957fea15c76ad00"
+skrot = "625e3904f87685ae8b873f146700957b6a22fb3f47aa28653da29db9e751cc84"
 podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 2"]
-rachunek = "Wydruk nie podaje rodzaj_zmiany (wkład, podwyższenie kapitału, dopłata albo używanie), więc nie wiadomo, jaką zmianę liczyć; odmowa brak_rodzaju_zmiany."
+rachunek = "Odmowa: pole rodzaj_zmiany w wydruku jest w 'brak'. Bez rodzaju nie wiadomo, czy to podwyższenie, dopłata czy używanie (art. 1 ust. 3 PCC). Kwoty nie liczę."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_rodzaju_zmiany"

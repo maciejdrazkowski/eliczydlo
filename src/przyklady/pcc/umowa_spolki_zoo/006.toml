@@ -1,0 +1,103 @@
+opis = "Umowa spółki z o.o. w akcie notarialnym: opłaty 10000,50 zł są większe niż kapitał 10000,00 zł, więc program odmawia."
+na_dzien = 2027-03-03
+brak = ["pozyczkodawca", "oprocentowana"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "10000.00"
+forma_umowy = "AKT_NOTARIALNY"
+oplaty = "10000.50"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. a"
+cytat = "przy zawarciu umowy – wartość wkładów do spółki osobowej albo wartość kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:170"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:191"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców"
+tekst = "DU-2000-959.tj-2026-191.txt:192"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "AKT_NOTARIALNY"
+podstawy = [5]
+
+[[rachunek]]
+krok = "kapital"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "10000.50"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "oplaty_wieksze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.oplaty", "krok.kapital"]
+wynik = true
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.oplaty_wieksze_niz_kapital"
+pole = "oplaty"
+z = ["krok.oplaty", "krok.kapital"]
+podstawy = [2]
+
+[autor]
+sesja = "636-GraniceC"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "645-RachunekA"
+dzien = 2027-01-01
+skrot = "15adac74faf8b585953d3977b1c73260a29f19825ef5befeb61631d5f43be463"
+podstawy = ["DU/2000/959 art. 6 ust. 1 pkt 8 lit. a", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 6 ust. 9 pkt 2", "DU/2000/959 art. 7 ust. 1 pkt 9"]
+rachunek = "Kapitał 10000,00. Odliczenia: wynagrodzenie notariusza z VAT i opłata sądowa razem 10000,50 (art. 6 ust. 9 pkt 1-2). Podstawa -0,50 < 0: opłaty większe niż kapitał, odmowa. Podatku nie liczono."
+
+[sprawdzenie.odmowa]
+kod = "pcc.oplaty_wieksze_niz_kapital"
+pole = "oplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. k; DU/2000/959 art. 10 ust. 2. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 9."

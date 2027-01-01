@@ -1,6 +1,6 @@
 opis = "Dopłata 10 000 zł do spółki z o.o., pisemnie, bez opłat: podstawa 10 000 zł, podatek 50 zł płaci spółka do 17.03.2027."
 na_dzien = 2027-03-03
-brak = ["czas_uzywania", "czesc_zwolniona"]
+brak = ["czas_uzywania", "czesc_zwolniona", "przewidziane_w_umowie"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -192,11 +192,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "595-RachunekPcc5"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "6b8ae3a3ce598cf041d1498db20ce8cded1fafb0f6ea8c4ee685e013c2f56e99"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. c", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1951/28 art. 1 pkt 1-2"]
-rachunek = "Dopłata 10000,00 zł, bez opłat: podstawa 10000 zł, 0,5 % = 50 zł. Płaci spółka; termin to 2027-03-17."
+skrot = "7139dbf6341a0d84c12af2d114f8330ee8d5c25f0b69e42216b3b782bfcfc38b"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. c", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/1037 art. 177 § 2", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Dopłata 10000,00 zł, forma PISEMNA, oplaty 0. Dopłata nie jest podwyższeniem, więc forma pisemna nie jest odmową (wydruk: pcc.forma_pisemna_za_malo dotyczy tylko podwyższenia). Podstawa = kwota dopłat 10000 zł (art. 6 ust. 1 pkt 8 lit. c). 0,5% × 10000 = 50 zł. Dopłaty oznacza umowa i uchwała wspólników (KSH art. 177 § 1–2), bez notariusza. Obowiązek z chwilą czynności (art. 3 ust. 1 pkt 1) = 2027-03-03 → termin 2027-03-17."
 
 [sprawdzenie.wynik]
 "podstawa" = "10000"
@@ -209,4 +209,4 @@ rachunek = "Dopłata 10000,00 zł, bez opłat: podstawa 10000 zł, 0,5 % = 50 z�
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1-2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/1037 art. 177 § 2; DU/2000/959 art. 3 ust. 1 pkt 1."

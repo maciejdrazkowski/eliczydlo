@@ -1,4 +1,4 @@
-opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w formie pisemnej: program przyjmuje tu tylko S24 albo akt notarialny i odmawia."
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w formie pisemnej, a dotychczasowa umowa tego nie przewiduje: program przyjmuje tu tylko S24 albo akt notarialny i odmawia."
 na_dzien = 2027-03-03
 brak = ["czas_uzywania"]
 
@@ -15,24 +15,19 @@ forma_umowy = "PISEMNA"
 oplaty = "0.00"
 rodzaj_zmiany = "PODWYZSZENIE_KAPITALU"
 czesc_zwolniona = "0.00"
+przewidziane_w_umowie = false
 
 [[podstawa]]
 eli = "DU/2000/959"
 jednostka = "art. 1 ust. 3 pkt 2"
 cytat = "przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty"
-tekst = "DU-2000-959.tj-2026-191.txt:46"
+tekst = "DU-2000-959.tj-2026-191.txt:42"
 
 [[podstawa]]
-eli = "DU/2000/959"
-jednostka = "art. 6 ust. 1 pkt 8 lit. b"
-cytat = "przy wniesieniu lub podwyższeniu wkładów do spółki osobowej albo podwyższeniu kapitału zakładowego – wartość wkładów powiększających majątek spółki osobowej albo wartość, o którą podwyższono kapitał zakładowy"
-tekst = "DU-2000-959.tj-2026-191.txt:171"
-
-[[podstawa]]
-eli = "DU/2000/959"
-jednostka = "art. 9 pkt 11 lit. b"
-cytat = "związane z podwyższeniem kapitału zakładowego pokrytego z niezwróconych wspólnikom lub akcjonariuszom dopłat"
-tekst = "DU-2000-959.tj-2026-191.txt:296"
+eli = "DU/2000/1037"
+jednostka = "art. 257 § 1"
+cytat = "Jeżeli podwyższenie kapitału zakładowego następuje nie na mocy dotychczasowych postanowień umowy spółki przewidujących maksymalną wysokość podwyższenia kapitału zakładowego i termin podwyższenia, może ono nastąpić jedynie przez zmianę umowy spółki."
+tekst = "DU-2000-1037.tj-2024-18.txt:5956"
 
 [[pominiete]]
 pole = "rodzaj"
@@ -42,17 +37,17 @@ podstawy = [1]
 [[pominiete]]
 pole = "wartosc"
 powod = "kwota nie wchodzi do rachunku, bo forma odrzuca zmianę przed obliczeniem"
-podstawy = [2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "oplaty"
 powod = "opłaty nie wchodzą do rachunku, bo forma odrzuca zmianę przed obliczeniem"
-podstawy = [2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "czesc_zwolniona"
 powod = "część zwolniona nie wchodzi do rachunku, bo forma odrzuca zmianę przed obliczeniem"
-podstawy = [3]
+podstawy = [1]
 
 [[rachunek]]
 krok = "rodzaj_zmiany"
@@ -71,19 +66,19 @@ podstawy = [1]
 [odmowa]
 kod = "pcc.forma_pisemna_za_malo"
 pole = "forma_umowy"
-z = ["dane.forma_umowy"]
-podstawy = [1]
+z = ["dane.forma_umowy", "dane.przewidziane_w_umowie"]
+podstawy = [1, 2]
 
 [autor]
-sesja = "494-P5-PccPrzykl2ab"
-dzien = 2026-12-31
+sesja = "638-GraniceE"
+dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "595-RachunekPcc5"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "4e8dc725fcad9067da21bb980dd17d54c6e1571fdd0f5bea04388a32a4fb4f5b"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 2"]
-rachunek = "Podwyższenie kapitału w formie pisemnej: program przyjmuje tu tylko S24 albo akt notarialny; odmowa pcc.forma_pisemna_za_malo."
+skrot = "a47070767049ff71462c5863090351c590a72ba45aeb2da746071b978fc41073"
+podstawy = ["DU/2000/1037 art. 257 § 1", "DU/2000/1037 art. 255 § 1", "DU/2000/1037 art. 255 § 3", "DU/2000/1037 art. 255 § 4", "DU/2000/959 art. 3 ust. 1 pkt 2"]
+rachunek = "Odmowa: PODWYZSZENIE_KAPITALU w formie PISEMNEJ, przewidziane_w_umowie = false. Podwyższenie inaczej niż na mocy postanowień umowy może nastąpić tylko przez zmianę umowy (KSH art. 257 § 1); zmiana wymaga uchwały wspólników i wpisu, uchwała powinna być w protokole notarialnym (art. 255 § 1 i § 3), a wzorzec uchwały w systemie (art. 255 § 4) dotyczy tylko umów zawartych przy wzorcu. Sama forma pisemna nie wystarcza. Kwoty nie liczę."
 
 [sprawdzenie.odmowa]
 kod = "pcc.forma_pisemna_za_malo"
@@ -91,4 +86,4 @@ pole = "forma_umowy"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 1 pkt 8 lit. b; DU/2000/959 art. 9 pkt 11 lit. b."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2. Tylko drugi rachunek podaje: DU/2000/1037 art. 255 § 1; DU/2000/1037 art. 255 § 3; DU/2000/1037 art. 255 § 4; DU/2000/959 art. 3 ust. 1 pkt 2."

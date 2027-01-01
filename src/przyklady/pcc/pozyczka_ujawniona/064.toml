@@ -1,0 +1,178 @@
+opis = "Pożyczka od brata na 5000 zł, czyli w kwocie wolnej I grupy: zwolnienie, 0 zł. Stawka z dnia umowy 0,5 % jest w rachunku, choć wynik od niej nie zależy."
+na_dzien = 2027-09-15
+brak = ["podatek_zaplacony", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "5000.00"
+pozyczkodawca = "I_GRUPA"
+dzien_umowy = 2027-03-10
+wczesniej_od_tej_osoby = "0"
+osoba_z_art_4a = true
+akt_notarialny = false
+
+[[fakt]]
+id = "stawka_umowy"
+klucz = "pcc.pozyczka_stawka"
+wartosc = "0.005"
+dzien = 2027-03-10
+podstawy = [2]
+
+[[fakt]]
+id = "kwota"
+klucz = "pcc.pozyczka_kwota_wolna_i_grupy"
+wartosc = "36120"
+dzien = 2027-03-10
+podstawy = [5]
+
+[[fakt]]
+id = "lata"
+klucz = "pcc.pozyczka_sumowanie_lata"
+wartosc = "5"
+dzien = 2027-03-10
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 4"
+cytat = "od umowy pożyczki oraz depozytu nieprawidłowego – 0,5 %, z zastrzeżeniem ust. 5"
+tekst = "DU-2000-959.tj-2026-191.txt:206"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 2"
+cytat = "i w okresie 5 lat poprzedzających ten rok"
+tekst = "DU-1983-207.tj-2026-478.txt:393-394"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 1 pkt 1"
+cytat = "jeżeli nabywcą jest osoba zaliczona do I grupy podatkowej"
+tekst = "DU-1983-207.tj-2026-478.txt:388"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. c"
+cytat = "na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu"
+tekst = "DU-2000-959.tj-2026-191.txt:287"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "akt_notarialny"
+powod = "w kwocie wolnej umowa u notariusza nie wpływa na wynik"
+podstawy = [5]
+
+[[pominiete]]
+pole = "osoba_z_art_4a"
+powod = "w kwocie wolnej krąg osób nie wpływa na wynik"
+podstawy = [5]
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "termin nie wpływa na ten wynik, więc nie jest liczony"
+podstawy = [5]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "I_GRUPA"
+podstawy = [5]
+
+[[rachunek]]
+krok = "pcc.stawka_w_dniu_umowy"
+dzialanie = "przyjmij"
+z = ["fakt.stawka_umowy"]
+wynik = "0.005"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "5000.00"
+podstawy = [6]
+
+[[rachunek]]
+krok = "wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej_od_tej_osoby"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "sumowanie"
+dzialanie = "ustal"
+z = ["fakt.lata", "krok.wczesniej"]
+wynik = "rok pożyczki i 5 lat przed nim"
+podstawy = [3]
+
+[[rachunek]]
+krok = "razem"
+dzialanie = "suma"
+z = ["krok.wartosc", "krok.wczesniej"]
+wynik = "5000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.razem", "fakt.kwota"]
+wynik = true
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.razem", "fakt.kwota"]
+wynik = "0"
+podstawy = [4, 5]
+
+[wynik]
+podatek = "0"
+
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "635-GraniceB"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "647-RachunekC"
+dzien = 2027-01-01
+skrot = "5ae95edb23d0d3d3d35f7719b2fe472892810e6baf90e3c8e7a8150d1994ced8"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 9 ust. 2", "DU/1983/207 art. 4a ust. 1 pkt 1"]
+rachunek = "I grupa (osoba z art. 4a), wcześniej 0, 5 000 zł <= 36 120 zł: w kwocie wolnej, zwolnienie art. 9 pkt 10 lit. c PCC -> 0 zł. Odczytanie do sprawdzenia: lit. c odsyła do 'zasad określonych w przepisach o podatku od spadków i darowizn'. Jeśli zasady obejmują zgłoszenie z SD art. 4a ust. 1 pkt 1 (6 miesięcy), zwolnienie zależy od zgłoszenia, którego w wydruku nie ma. Przyjęto: lit. c wymaga tylko kwoty wolnej z SD art. 9 ust. 1 pkt 1."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4. Tylko drugi rachunek podaje: DU/1983/207 art. 4a ust. 1 pkt 1."

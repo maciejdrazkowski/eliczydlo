@@ -196,11 +196,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "bb15a63ca14e34d6d92e60d680ad7687a6c93a54c348ea8264eecd8549321c6a"
-podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 3 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 4"]
-rachunek = "Pożyczka INNY 10000,00 zł, dzień umowy 2026-03-10. Stawka 20 % (art. 7 ust. 5 pkt 1): 10000 × 20 % = 2000. Powołanie 2032-01-15 jest po upływie 5 lat od końca roku 2026 (31.12.2031), więc obowiązek powstaje z powołaniem (art. 3 ust. 1 pkt 4); termin 14 dni od powołania: 2032-01-15 + 14 = 2032-01-29 (czwartek). Termin liczony od umowy (2026-03-24) już minął."
+skrot = "cee915eb7333fd3712da74b9dc78fb504cdc272cf092ae556efbd26f72e87c43"
+podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 4", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 4"]
+rachunek = "Powołanie 2032-01-15, po 5 latach od końca 2026 r. (termin skończył się 2031-12-31): obowiązek z chwili powołania (art. 3 ust. 1 pkt 4). Podstawa 10000, stawka 20 % (brak zapłaty przed powołaniem): 2000. Termin 14 dni od powołania: 2032-01-29 (czwartek)."
 
 [sprawdzenie.wynik]
 "podstawa" = "10000"
@@ -211,4 +211,4 @@ rachunek = "Pożyczka INNY 10000,00 zł, dzień umowy 2026-03-10. Stawka 20 % (a
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 4."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 4."

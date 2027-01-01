@@ -1,6 +1,6 @@
 opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w S24, opłaty 0 zł, część zwolniona 4000 zł: podstawa 6000 zł, podatek 30 zł płaci spółka do 17.03.2027."
 na_dzien = 2027-03-03
-brak = ["czas_uzywania"]
+brak = ["czas_uzywania", "przewidziane_w_umowie"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -212,11 +212,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "595-RachunekPcc5"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "ba3b38ed1f5ad1a8f8ec88b2902e492b531f21cbbb83e6d53939c8d156418568"
-podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 2", "DU/2000/959 art. 9 pkt 11", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1951/28 art. 1 pkt 1-2"]
-rachunek = "Podwyższenie 10000,00 zł, część zwolniona 4000 zł wyłączona: podstawa 6000 zł, 0,5 % = 30 zł. Płaci spółka; termin to 2027-03-17."
+skrot = "d17e14273ebc05ffab70ef4e1014e6a31acc7929dca275ed04ce99625b82673e"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 9 pkt 11 lit. c", "DU/2000/959 art. 3 ust. 1 pkt 2", "DU/2000/1037 art. 255 § 4", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Podwyższenie 10000,00 zł, S24, oplaty 0, część zwolniona 4000,00 zł (art. 9 pkt 11 lit. c; warunek 4-letni nie jest w wydruku, przyjęto wartość z wydruku). Podstawa 10000 − 4000 = 6000 zł. 0,5% × 6000 = 30 zł. Płatnik spółka. Termin jak w 001."
 
 [sprawdzenie.wynik]
 "podstawa" = "6000"
@@ -229,4 +229,4 @@ rachunek = "Podwyższenie 10000,00 zł, część zwolniona 4000 zł wyłączona:
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 9 pkt 11 lit. b; DU/2000/959 art. 9 pkt 11 lit. c. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1-2; DU/2000/959 art. 1 ust. 1 pkt 2; DU/2000/959 art. 9 pkt 11."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 9 pkt 11 lit. b. Tylko drugi rachunek podaje: DU/2000/1037 art. 255 § 4; DU/2000/959 art. 3 ust. 1 pkt 2."

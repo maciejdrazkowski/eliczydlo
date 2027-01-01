@@ -1,0 +1,74 @@
+opis = "Umowa spółki cywilnej w formie pisemnej z opłatami 200 zł: program odmawia, bo opłat nie można odliczyć od podstawy bez aktu notarialnego."
+na_dzien = 2027-03-03
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "20000.00"
+forma_umowy = "PISEMNA"
+oplaty = "200.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:191"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców"
+tekst = "DU-2000-959.tj-2026-191.txt:192"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo opłaty odrzucają umowę przed obliczeniem"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "PISEMNA"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.oplaty_bez_odliczenia"
+pole = "oplaty"
+z = ["dane.forma_umowy", "dane.oplaty"]
+podstawy = [2, 3]
+
+[autor]
+sesja = "636-GraniceC"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "659-RachunekE"
+dzien = 2027-01-01
+skrot = "b2d350791b6d3c66ca7d583a56f24b17c579c6221c3f0d20cb31d2fcda774e7d"
+podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1"]
+rachunek = "Umowa PISEMNA, wkłady 20000 zł, opłaty 200 zł. Art. 6 ust. 9 pkt 1 odlicza wynagrodzenie notariusza tylko za akt notarialny; przy formie pisemnej odliczenie jest niedozwolone, więc odmowa spełniona. Kwoty nie liczę."
+
+[sprawdzenie.odmowa]
+kod = "pcc.oplaty_bez_odliczenia"
+pole = "oplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. k; DU/2000/959 art. 6 ust. 9 pkt 2."

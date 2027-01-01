@@ -123,7 +123,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]
@@ -193,11 +193,11 @@ sesja = "571-PccPrzyklady"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "4871d21302d99190f2e694efcf1e31bec0c99f0f4d0f20dac4fced7de49b27d9"
-podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 10 ust. 1", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 14 ust. 3 pkt 1"]
-rachunek = "I_GRUPA, 50000 zł, wcześniej 0, bez art. 4a, akt false (płaci biorący). Podstawa 50000 − 36120 = 13880 zł. Stawka 0,5 % = 69,40 → 69 zł. Podatek zapłacony przed powołaniem cały (podatek_zaplacony = true; odsetki po terminie też zapłacone wg wydruku), więc do zapłaty 0 zł i art. 7 ust. 5 pkt 1 nie działa. Termin z art. 10 ust. 1: 2027-03-10 + 14 dni = 2027-03-24, już minął przed powołaniem; odsetek nie liczę, bo wydruk nie podaje kwot."
+skrot = "f5a97e2580cabf31496e7379c2b805dc662260a701a7e9502daf3f705e92f5a3"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 14 ust. 3 pkt 1"]
+rachunek = "I grupa spoza art. 4a, akt=false, wcześniej 0. 36 120 zł w kwocie wolnej (lit. c); nadwyżka 13 880 zł opodatkowana (lit. b nie dotyczy). podatek_zaplacony=true: 0,5 % x 13 880 = 69,40 -> 69 zł zapłacone przed powołaniem. Stawka 20 % nie wchodzi (art. 7 ust. 5 pkt 1). Do zapłaty 0 zł. Termin 2027-03-24."
 
 [sprawdzenie.wynik]
 "podatek" = "0"
@@ -207,4 +207,4 @@ rachunek = "I_GRUPA, 50000 zł, wcześniej 0, bez art. 4a, akt false (płaci bio
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 2; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1; DU/2000/959 art. 10 ust. 1."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 2; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1."

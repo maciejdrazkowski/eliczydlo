@@ -1,0 +1,69 @@
+opis = "Wkład 1000,00 zł do spółki cywilnej aktem notarialnym, a kosztu aktu nie podano: odlicza się go od podstawy, więc program odmawia."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania", "czesc_zwolniona", "oplaty"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "1000.00"
+forma_umowy = "AKT_NOTARIALNY"
+rodzaj_zmiany = "WKLAD"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:41"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:186"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:187"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:188"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.brak_oplat"
+pole = "oplaty"
+z = ["dane.oplaty"]
+podstawy = [2, 3, 4]
+
+[autor]
+sesja = "638-GraniceE"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "662-RachunekF"
+dzien = 2027-01-01
+skrot = "bba6bfa6a7168ca953293e5b1e52b12587fae36448e7605c475b25b982662515"
+podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 10 ust. 2"]
+rachunek = "Wkład 1000 zł, forma AKT_NOTARIALNY (wydruk), pole oplaty nie podano. Odliczenie wynagrodzenia notariusza z VAT (art. 6 ust. 9 pkt 1) jest potrzebne, więc wpisanie 0 nie jest dozwolone (wydruk: 0 tylko gdy aktu nie ma). Odmowa pcc.brak_oplat spełnia cały opis i wygrywa z rachunkiem kwoty; kwota nie liczona."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_oplat"
+pole = "oplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 6 ust. 9 pkt 2. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 2."

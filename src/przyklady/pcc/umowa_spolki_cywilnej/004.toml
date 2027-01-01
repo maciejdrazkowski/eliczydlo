@@ -1,0 +1,153 @@
+opis = "Umowa spółki cywilnej w akcie notarialnym: wkład 10090,45 zł, opłaty 10090,00 zł, różnica 0,45 zł; podstawa 0 zł, podatek 0 zł, podatek pobiera notariusz."
+na_dzien = 2027-03-03
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "10090.45"
+forma_umowy = "AKT_NOTARIALNY"
+oplaty = "10090.00"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. a"
+cytat = "przy zawarciu umowy – wartość wkładów do spółki osobowej albo wartość kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:170"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:190"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "AKT_NOTARIALNY"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10090.45"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "10090.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oplaty_wieksze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.oplaty", "krok.wartosc"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "0.45"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "0.000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = "notariusz"
+podstawy = [5]
+
+[wynik]
+podstawa = "0"
+podatek = "0"
+
+[ustalenia]
+platnik = "notariusz"
+
+[autor]
+sesja = "636-GraniceC"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "659-RachunekE"
+dzien = 2027-01-01
+skrot = "4de9da0b053910748cdc924b39b1fcfebd58048c97103f9a8158532bbd33bffd"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. a", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 10 ust. 3a pkt 2", "DU/1997/926 art. 12 § 3", "DU/1997/926 art. 63 § 1"]
+rachunek = "AKT_NOTARIALNY. 1) Wkłady 10090,45 zł minus wynagrodzenie notariusza z VAT 10090,00 zł (art. 6 ust. 9 pkt 1) = 0,45 zł. 2) Zaokrąglenie: końcówka poniżej 50 gr pomijana, podstawa 0 zł (art. 63 § 1 Ord.). 3) 0 zł x 0,5% = 0 zł. 4) Płatnik: notariusz (art. 10 ust. 2), więc termin 14 dni z art. 10 ust. 1 nie dotyczy wspólników. Notariusz wpłaca do 7. dnia miesiąca następującego po miesiącu pobrania (art. 10 ust. 3a pkt 2; art. 12 § 3 Ord.): 2027-04-07 (środa)."
+
+[sprawdzenie.wynik]
+"podstawa" = "0"
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"platnik" = "notariusz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3; DU/2000/959 art. 10 ust. 3a pkt 2; DU/2000/959 art. 6 ust. 9 pkt 1."

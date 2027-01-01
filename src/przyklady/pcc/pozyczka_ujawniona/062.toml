@@ -1,0 +1,82 @@
+opis = "Pożyczka 10 000 zł od innej osoby w JDG, umowa 16.06.2027 po powołaniu 15.06.2027: program odmawia, bo umowa nie może być późniejsza niż powołanie."
+na_dzien = 2027-06-15
+brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "INNY"
+dzien_umowy = 2027-06-16
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 3 ust. 1 pkt 4"
+cytat = "z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej"
+tekst = "DU-2000-959.tj-2026-191.txt:137"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo umowa jest odrzucona przed progiem"
+podstawy = [3]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "INNY"
+podstawy = [3]
+
+[[rachunek]]
+krok = "umowa_przed_powolaniem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_umowy", "na_dzien"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.umowa_po_powolaniu"
+pole = "dzien_umowy"
+z = ["dane.dzien_umowy", "na_dzien"]
+podstawy = [2]
+
+[autor]
+sesja = "635-GraniceB"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "647-RachunekC"
+dzien = 2027-01-01
+skrot = "1ec00a814aeb6c7872489962a1f04f066f4c4a760ecdad4d919f041d48d69bca"
+podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 3 ust. 1 pkt 4"]
+rachunek = "dzien_umowy 2027-06-16 jest późniejszy niż powołanie przed organem na na_dzien 2027-06-15. Umowy nie można powołać przed jej zawarciem. Odmowa."
+
+[sprawdzenie.odmowa]
+kod = "pcc.umowa_po_powolaniu"
+pole = "dzien_umowy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/2000/959 art. 3 ust. 1 pkt 1."

@@ -157,7 +157,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]

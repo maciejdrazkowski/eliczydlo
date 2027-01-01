@@ -1,0 +1,188 @@
+opis = "Kupno rzeczy za 3001 zł od JDG w dniu 10.11.2026, gdy próg wynosi 3000 zł: rzeczy ponad próg, 2 % daje 60 zł, płaci kupujący do 24.11.2026."
+na_dzien = 2026-11-10
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+rzeczy = "3001.00"
+prawa = "0.00"
+[[fakt]]
+id = "prog"
+klucz = "pcc.ruchomosci_zwolnienie"
+wartosc = "3000"
+podstawy = [3]
+[[fakt]]
+id = "stawka_rzeczy"
+klucz = "pcc.ruchomosci_stawka"
+wartosc = "0.02"
+podstawy = [4]
+[[fakt]]
+id = "stawka_praw"
+klucz = "pcc.prawa_stawka"
+wartosc = "0.01"
+podstawy = [5]
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [7]
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. a"
+cytat = "umowy sprzedaży oraz zamiany rzeczy i praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:25"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 1"
+cytat = "przy umowie sprzedaży – wartość rynkowa rzeczy lub prawa majątkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:160"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 6"
+cytat = "sprzedaż rzeczy ruchomych, jeżeli podstawa opodatkowania nie przekracza 3000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:255"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 1 lit. a"
+cytat = "nieruchomości, rzeczy ruchomych, prawa użytkowania wieczystego, własnościowego spółdzielczego prawa do lokalu mieszkalnego, spółdzielczego prawa do lokalu użytkowego oraz wynikających z przepisów prawa spółdzielczego: prawa do domu jednorodzinnego oraz prawa do lokalu w małym domu mieszkalnym – 2 %"
+tekst = "DU-2000-959.tj-2026-191.txt:200"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 1 lit. b"
+cytat = "innych praw majątkowych – 1 %"
+tekst = "DU-2000-959.tj-2026-191.txt:201"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 1"
+cytat = "przy umowie sprzedaży – na kupującym"
+tekst = "DU-2000-959.tj-2026-191.txt:141"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+[[rachunek]]
+krok = "rzeczy"
+dzialanie = "przyjmij"
+z = ["dane.rzeczy"]
+wynik = "3001.00"
+podstawy = [1, 2]
+[[rachunek]]
+krok = "prawa"
+dzialanie = "przyjmij"
+z = ["dane.prawa"]
+wynik = "0.00"
+podstawy = [2]
+[[rachunek]]
+krok = "podstawa_rzeczy"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.rzeczy"]
+wynik = "3001"
+podstawy = [10]
+[[rachunek]]
+krok = "podstawa_praw"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.prawa"]
+wynik = "0"
+podstawy = [10]
+[[rachunek]]
+krok = "rzeczy_zwolnione"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podstawa_rzeczy", "fakt.prog"]
+wynik = false
+podstawy = [3]
+[[rachunek]]
+krok = "podatek_rzeczy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_rzeczy", "fakt.stawka_rzeczy"]
+wynik = "60.02"
+podstawy = [4]
+[[rachunek]]
+krok = "podatek_praw"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_praw", "fakt.stawka_praw"]
+wynik = "0.00"
+podstawy = [5]
+[[rachunek]]
+krok = "podatek_suma"
+dzialanie = "suma"
+z = ["krok.podatek_rzeczy", "krok.podatek_praw"]
+wynik = "60.02"
+podstawy = [4, 5]
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.podatek"]
+wynik = "kupujący"
+podstawy = [6]
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-11-24
+podstawy = [7, 8]
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2026-11-24
+podstawy = [9]
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_suma"]
+wynik = "60"
+podstawy = [10]
+[wynik]
+podstawa_rzeczy = "3001"
+podstawa_praw = "0"
+podatek = "60"
+[ustalenia]
+rzeczy_zwolnione = false
+platnik = "kupujący"
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[autor]
+sesja = "637-GraniceD"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "645-RachunekA"
+dzien = 2027-01-01
+skrot = "f6162ec027631c3bcd869c17d7ee5c2763e7304aa934f2a359d4079666f8b813"
+podstawy = ["DU/2000/959 art. 4 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 1 lit. a", "DU/2000/959 art. 7 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 9 pkt 6", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Rzeczy 3001,00 -> 3001 > 3000, brak zwolnienia: 3001 x 2% = 60,02 -> 60. Prawa 0,00 -> 0 (1%). Podatek kupującego 60. Dzień czynności 2026-11-10 + 14 dni = 2026-11-24 (wtorek), bez przesunięcia. Art. 7 ust. 3 pkt 1 nie dotyczy: wartości rzeczy i praw są wyodrębnione."
+
+[sprawdzenie.wynik]
+"podstawa_rzeczy" = "3001"
+"podstawa_praw" = "0"
+"podatek" = "60"
+
+[sprawdzenie.ustalenia]
+"rzeczy_zwolnione" = false
+"platnik" = "kupujący"
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 1 ust. 1 pkt 1 lit. a."

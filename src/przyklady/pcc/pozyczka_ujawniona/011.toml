@@ -185,7 +185,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]
@@ -234,11 +234,11 @@ sesja = "495-P5-PccPrzykl2cd"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "1cfa6f2010ceb60e0f912e12ca3603ff9bb5911c6483c9104376311b3d5e8293"
-podstawy = ["DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/1983/207 art. 4a ust. 1 (tekst DU/2026/478)", "DU/1983/207 art. 9 ust. 1 pkt 1 (tekst DU/2026/478)", "DU/1983/207 art. 14 ust. 3 pkt 1 (tekst DU/2026/478)"]
-rachunek = "Pożyczka I_GRUPA, osoba z art. 4a, 36120,00 zł, wcześniej 0. Próg I grupy z art. 9 ust. 1 pkt 1 ustawy o spadkach: 36120 zł. Kwota mieści się w progu (równa progowi, nie przekracza), więc cała zwolniona z art. 9 pkt 10 lit. c; nadwyżki nie ma i lit. b się nie uruchamia. Podstawa 0, podatek 0. Brakujące pola (pieniadze, deklaracja, podatek_zaplacony) nie wpływają na wynik."
+skrot = "82375c0a0c7206caf07be867e6e4c35f1a85934c4b359451a553cc50d34bd133"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 14 ust. 3 pkt 1", "DU/1983/207 art. 4a ust. 1"]
+rachunek = "I grupa (SD art. 14 ust. 3 pkt 1). Wartość 36120 zł, 0 zł wcześniej, razem 36120. Opodatkowaniu podlega wartość przekraczająca 36120 zł (SD art. 9 ust. 1 pkt 1), więc 36120 zł jest do wysokości kwoty niepodlegającej opodatkowaniu i zwolnione (art. 9 pkt 10 lit. c). Podatek 0, brak terminu."
 
 [sprawdzenie.wynik]
 "podatek" = "0"
@@ -248,4 +248,4 @@ rachunek = "Pożyczka I_GRUPA, osoba z art. 4a, 36120,00 zł, wcześniej 0. Pró
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1; DU/2000/959 art. 7 ust. 5 pkt 2; DU/2000/959 art. 9 pkt 10 lit. b. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1 (tekst DU/2026/478); DU/1983/207 art. 4a ust. 1 (tekst DU/2026/478); DU/1983/207 art. 9 ust. 1 pkt 1 (tekst DU/2026/478)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1; DU/2000/959 art. 7 ust. 5 pkt 2; DU/2000/959 art. 9 pkt 10 lit. b. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1."

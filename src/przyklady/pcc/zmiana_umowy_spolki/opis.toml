@@ -1,0 +1,15 @@
+pytanie = "Czy zmiana umowy w jednoosobowej działalności liczy PCC? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "wartość zmiany w złotych z groszami"
+forma_umowy = "nie dotyczy zmiany w jednoosobowej działalności, nie wiadomo przed wyborem"
+oplaty = "nie dotyczy zmiany w jednoosobowej działalności, nie wiadomo przed wyborem"
+
+[kwoty]
+
+[ustalenia]
+
+[odmowy]
+"pcc.umowa_spolki_jdg" = "jednoosobowa działalność nie zawiera umowy spółki, więc i jej zmiany; odmowa bez pola, bo decyduje cecha firmy, a nie dana czynności"

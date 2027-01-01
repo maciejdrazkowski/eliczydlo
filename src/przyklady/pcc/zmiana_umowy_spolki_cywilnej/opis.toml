@@ -15,12 +15,13 @@ podstawa = "podstawa opodatkowania zaokrąglona do pełnych złotych"
 podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
 
 [ustalenia]
-platnik = "kto płaci podatek: wspólnicy solidarnie"
+platnik = "kto płaci podatek: wspólnicy solidarnie, a przy akcie notarialnym notariusz"
 "pcc.termin_zaplaty" = "dzień terminu po przesunięciu na dzień roboczy"
 "pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
 
 [odmowy]
 "pcc.zmiana_nie_dotyczy_formy" = "podwyższenie kapitału nie dotyczy spółki cywilnej; pole rodzaj_zmiany"
-"pcc.brak_czasu_uzywania" = "pole czas_uzywania jest puste"
+"pcc.brak_czasu_uzywania" = "przy nieodpłatnym używaniu (rodzaj_zmiany = używanie) nie podano, na jaki czas; przy innych zmianach pole nie jest potrzebne; pole czas_uzywania"
 "pcc.oplaty_bez_odliczenia" = "podano opłaty większe od 0, a ustawa nie pozwala ich odliczyć przy tej zmianie albo formie; pole oplaty"
 "pcc.uzywanie_w_miare" = "program nie prowadzi rozliczenia w miarę wykonywania umowy użyczenia na czas nieokreślony; pole czas_uzywania"
+"pcc.brak_oplat" = "nie podano opłat; pole oplaty, wpisz 0, gdy aktu nie ma"

@@ -87,11 +87,11 @@ sesja = "571-PccPrzyklady"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "df3d240ff76531b7b025fe3512770c2273684c8700112b1ee55e4cf7d00b3aa5"
+skrot = "5b8c37bf29ac1a834628d67b3f83a36f808c3a346447bcafc2dc8702bce8e1f6"
 podstawy = ["DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d"]
-rachunek = "INNY, 10000 zł (> 1000 zł, brak zwolnienia). Stawka zależy od zapłaty przed powołaniem: niezapłacony podatek to 20 % (art. 7 ust. 5 pkt 1) = 2000 zł, zapłacony to 0 zł do zapłaty. Wydruk nie podaje podatek_zaplacony, więc odmowa bez wyniku. Akt notarialny też nie jest podany, ale nie ma dla niego kodu w odmowach ujawnionej."
+rachunek = "INNY, 10 000 zł (lit. d nie). Stawka zależy od zapłaty przed powołaniem: 0,5 % = 50 zł, gdy zapłacono; 20 % = 2 000 zł, gdy nie zapłacono (art. 7 ust. 5 pkt 1). Pole podatek_zaplacony brak. Odmowa."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_zaplaty_podatku"

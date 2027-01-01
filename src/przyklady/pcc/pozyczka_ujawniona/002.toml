@@ -80,11 +80,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "0e4cee789ff936b4941662057dbceb02987f4339046788ff4fd390b6be3c9729"
-podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 9 pkt 10 lit. d"]
-rachunek = "Pożyczka INNY 1000,00 zł, dzień umowy 2027-03-10. Art. 9 pkt 10 lit. d zwalnia pożyczki, których kwota nie przekracza 1000 zł, a 1000,00 zł się w tym mieści. Podstawa 0, podatek 0. Termin 2027-03-24 podany formalnie, bez wpływu na wynik."
+skrot = "3fa71132c1ef579fa2b5759c6274990eae88a0e3efce33188d9de9aa360fc626"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "Pożyczka 1000,00 zł od podmiotu spoza osób z lit. b i c: nie przekracza 1000 zł, zwolnienie (art. 9 pkt 10 lit. d). Podatek 0, brak terminu."
 
 [sprawdzenie.wynik]
 "podatek" = "0"
@@ -94,4 +94,4 @@ rachunek = "Pożyczka INNY 1000,00 zł, dzień umowy 2027-03-10. Art. 9 pkt 10 l
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 1 pkt 7."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7."

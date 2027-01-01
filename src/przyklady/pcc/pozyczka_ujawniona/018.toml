@@ -193,7 +193,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]
@@ -300,11 +300,11 @@ sesja = "495-P5-PccPrzykl2cd"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "57e9072c08d2589439c310ff43108a0d37bb03a01c007aa9e32eecd619c79dcc"
-podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 7 ust. 5 pkt 2", "DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 10 ust. 1", "DU/1983/207 art. 4 ust. 4", "DU/1983/207 art. 4a ust. 1 pkt 2", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 9 ust. 2", "DU/1983/207 art. 14 ust. 3 pkt 1"]
-rachunek = "Dzień umowy 2027-03-10 (dzien_umowy), powołanie 2027-09-15. I_GRUPA, osoba z art. 4a (art. 4 ust. 4 ustawy o spadkach: wydruk true). Wcześniej 30000 + 20000 = 50000 zł > kwota wolna 36120 zł (art. 9 ust. 1 pkt 1 i ust. 2 ustawy o spadkach), więc zwolnienie false. Część zwolniona z PCC lit. c: 36120 − 30000 = 6120 zł. Nadwyżka 13880 zł: zwolnienie z lit. b wymaga dowodu przelewu, a pieniadze_na_rachunek = false, więc nie działa. Biorący z art. 4a bez dowodu wpływu: stawka 20 % (art. 7 ust. 5 pkt 2) = 2776 zł. Wpłaty przed powołaniem nie podano, ale stawka z pkt 2 tego nie zależy, więc brak nie jest odmową; kwota zakłada brak wcześniejszych wpłat. Termin: 2027-03-10 + 14 dni = 2027-03-24, środa."
+skrot = "defc3f8afdcf29646478fdb6af958cd6a63f988bb0c96cd1517179a5566bcfac"
+podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 7 ust. 5 pkt 2", "DU/2000/959 art. 10 ust. 1", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 9 ust. 2", "DU/1983/207 art. 4a ust. 1 pkt 2", "DU/1997/926 art. 12 § 1"]
+rachunek = "Pożyczka od osoby z art. 4a SD (I grupa). Próg 36 120 zł (SD art. 9 ust. 1 pkt 1, ta sama kwota w DU/2026/478 i DU/2024/1837). Wcześniej 30 000 zł + 20 000 zł = 50 000 zł. W kwocie wolnej (PCC art. 9 pkt 10 lit. c): 36 120 - 30 000 = 6 120 zł. Nadwyżka 13 880 zł. Zwolnienie nadwyżki (lit. b) wymaga udokumentowania wpływu pieniędzy na rachunek; pieniadze_na_rachunek=false, więc nie spełnia się. Biorący powołuje się bez takiego dokumentu: 20 % (PCC art. 7 ust. 5 pkt 2), niezależnie od zapłaty: 13 880 x 20 % = 2 776 zł. Nie podano podatek_zaplacony; przyjęto brak wpłaty przed powołaniem (pole wymagane tylko przy stawce z pkt 1). Termin: 2027-03-10 + 14 dni = 2027-03-24 (PCC art. 10 ust. 1; Ord. art. 12 § 1), przed na_dzien 2027-09-15 już minął. Art. 3 ust. 1 pkt 4 nieaktywny: 5 lat od końca 2027 r. trwa do 2032-12-31."
 
 [sprawdzenie.wynik]
 "podstawa" = "13880"
@@ -316,4 +316,4 @@ rachunek = "Dzień umowy 2027-03-10 (dzien_umowy), powołanie 2027-09-15. I_GRUP
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1; DU/1983/207 art. 4 ust. 4; DU/1983/207 art. 4a ust. 1 pkt 2; DU/2000/959 art. 3 ust. 1 pkt 1."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1. Tylko drugi rachunek podaje: DU/1983/207 art. 4a ust. 1 pkt 2; DU/2000/959 art. 3 ust. 1 pkt 1."

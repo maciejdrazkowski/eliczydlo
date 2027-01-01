@@ -1,0 +1,73 @@
+opis = "Pożyczka 10 000 zł, nie podano, kto pożycza: program odmawia, bo od tego zależy, która litera art. 9 pkt 10 zwalnia pożyczkę."
+na_dzien = 2027-06-14
+brak = ["pozyczkodawca", "podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+dzien_umowy = 2027-06-14
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. b"
+cytat = "w wysokości przekraczającej kwotę, określoną w art. 9 ust. 1 pkt 1 tej ustawy, pod warunkiem:"
+tekst = "DU-2000-959.tj-2026-191.txt:272"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. c"
+cytat = "na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu"
+tekst = "DU-2000-959.tj-2026-191.txt:287"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo brak pozyczkodawcy zatrzymuje program przed progiem"
+podstawy = [4]
+
+[odmowa]
+kod = "pcc.brak_pozyczkodawcy"
+pole = "pozyczkodawca"
+z = ["dane.pozyczkodawca"]
+podstawy = [2, 3, 4]
+
+[autor]
+sesja = "635-GraniceB"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "647-RachunekC"
+dzien = 2027-01-01
+skrot = "89bb0c7106989c40f9fc997e5ef9c4ddda215fbb3391444ea36b7c340a0c5456"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "Brak pozyczkodawcy. Od niego zależy litera art. 9 pkt 10: I grupa -> lit. c (10 000 zł w kwocie wolnej, 0 zł), INNY -> lit. d (10 000 zł > 1000 zł, 0,5 % albo 20 %). Odmowa."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_pozyczkodawcy"
+pole = "pozyczkodawca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 9 pkt 10 lit. b."

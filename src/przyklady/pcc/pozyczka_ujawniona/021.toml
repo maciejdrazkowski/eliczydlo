@@ -52,11 +52,11 @@ sesja = "495-P5-PccPrzykl2cd"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "eb8d9a439bf77f6004d810bd5d99671655df85d485752994ee5d8b7e0806a937"
-podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4"]
-rachunek = "dzien_umowy 2026-02-10 jest przed najstarszym przeczytanym tekstem ustawy o PCC (DU/2000/959, stan prawny 2026-02-16). Nie ma na ten dzień stawki ani progu do liczenia, więc odmowa bez wyniku."
+skrot = "68e26fe998c33c0d60f9d13e067cfe0b1c8bbd94653c56f4e239331b63f8fb5b"
+podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1983/207 art. 9 ust. 1 pkt 1"]
+rachunek = "dzien_umowy 2026-02-10 jest przed najstarszym przeczytanym tekstem PCC (DU/2000/959, DU-2026-191-U, stan 2026-02-16). Obowiązek powstaje z chwilą dokonania czynności (art. 3 ust. 1 pkt 1), więc stawka, kwota wolna i termin na ten dzień nie mają podstawy w dostępnych tekstach. Odmowa."
 
 [sprawdzenie.odmowa]
 kod = "przepisy.brak_wartosci"
@@ -64,4 +64,4 @@ pole = "dzien_umowy"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 7 ust. 1 pkt 4. Tylko drugi rachunek podaje: DU/1983/207 art. 9 ust. 1 pkt 1; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 3 ust. 1 pkt 1."

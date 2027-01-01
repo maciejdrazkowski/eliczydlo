@@ -193,7 +193,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]
@@ -300,11 +300,11 @@ sesja = "495-P5-PccPrzykl2cd"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "279149a05e1184aa73e061ad0709048c4ab1a360e49c56a18312be8a6d8c08d0"
-podstawy = ["DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 7 ust. 5 pkt 2", "DU/1983/207 art. 4a ust. 1 pkt 2 (tekst DU/2026/478)", "DU/1983/207 art. 9 ust. 1 pkt 1 (tekst DU/2026/478)"]
-rachunek = "Pożyczka I_GRUPA, osoba z art. 4a, 50000,00 zł, wcześniej 0. Zwolnione do progu 36120 zł (lit. c). Nadwyżka 13880 zł: lit. b nie działa, bo brak wpływu na rachunek (pieniadze_na_rachunek=false); deklaracja w tym przypadku nie ma znaczenia. Stawka 20 % (art. 7 ust. 5 pkt 2): 13880 × 20 % = 2776."
+skrot = "cdbed72f7808e16bd55ee0aeb64df8af8c8ecf9d7fa65245d05e96c7581460b3"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. b", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 7 ust. 5 pkt 2", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 4a ust. 1"]
+rachunek = "50000 − 36120 = 13880 nadwyżki. Lit. b nie działa: brak wpływu pieniędzy na rachunek. 20 % (art. 7 ust. 5 pkt 2): 13880 × 20 % = 2776. Termin 2027-03-24."
 
 [sprawdzenie.wynik]
 "podstawa" = "13880"
@@ -316,4 +316,4 @@ rachunek = "Pożyczka I_GRUPA, osoba z art. 4a, 50000,00 zł, wcześniej 0. Zwol
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1. Tylko drugi rachunek podaje: DU/1983/207 art. 4a ust. 1 pkt 2 (tekst DU/2026/478); DU/1983/207 art. 9 ust. 1 pkt 1 (tekst DU/2026/478)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1."

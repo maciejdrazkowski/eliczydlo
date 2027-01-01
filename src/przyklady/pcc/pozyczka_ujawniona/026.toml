@@ -197,11 +197,11 @@ sesja = "571-PccPrzyklady"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "a9e917ceb529208daf532eb4614ecf8d51a9fb1116fa34ac46604035607fb9b6"
-podstawy = ["DU/2000/959 art. 2 ust. 1 pkt 4 lit. b", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/2004/535 art. 43 ust. 1 pkt 38"]
-rachunek = "PODATNIK_VAT, pożyczka bez odsetek (oprocentowana = false), 10000 zł, podatek niezapłacony przed powołaniem (podatek_zaplacony = false). Stawka 20 % (art. 7 ust. 5 pkt 1) = 2000 zł, bez zwolnienia. Pierwsze odczytanie liczy podatek; drugie: pożyczka w VAT (art. 43 ust. 1 pkt 38 ustawy o VAT) wyłącza PCC (art. 2 ust. 1 pkt 4 lit. b). Termin: 2027-03-24, płatnik biorący."
+skrot = "77ee707d5bbac55dbe6b1622bd8c7c4ede8d80c1d9cb55d2b451c75d425dd26b"
+podstawy = ["DU/2000/959 art. 2 pkt 4 lit. a", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/2004/535 art. 8 ust. 2 pkt 2", "DU/1997/926 art. 63 § 1"]
+rachunek = "PODATNIK_VAT, oprocentowana=false. Drugie odczytanie (flaga drugie_odczytanie=true). Odczytanie 1 (przyjęte, zgodnie z wydrukiem): pożyczka bez odsetek liczy się jak od INNY: 10 000 zł > 1000 zł, lit. d nie; podatek_zaplacony=false -> 20 % = 2 000 zł; termin 2027-03-24. Odczytanie 2: PCC art. 2 pkt 4 lit. a wyłącza czynności opodatkowane VAT; VAT art. 8 ust. 2 pkt 2 traktuje 'wszelkie inne nieodpłatne świadczenie usług do celów innych niż działalność gospodarcza podatnika' jako odpłatne świadczenie usług. Przy takim odczytaniu PCC wynosi 0 zł."
 
 [sprawdzenie.wynik]
 "podstawa" = "10000"
@@ -213,4 +213,4 @@ rachunek = "PODATNIK_VAT, pożyczka bez odsetek (oprocentowana = false), 10000 z
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/2000/959 art. 2 ust. 1 pkt 4 lit. b; DU/2000/959 art. 7 ust. 1 pkt 4; DU/2004/535 art. 43 ust. 1 pkt 38."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2004/535 art. 8 ust. 2 pkt 2."

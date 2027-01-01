@@ -38,3 +38,4 @@ drugie_odczytanie = "czy pożyczka bez odsetek od podatnika VAT liczy się z pod
 "pcc.deklaracja_w_kontroli" = "podano DO_ZLOZENIA tam, gdzie deklaracja jest potrzebna; przy pożyczce ujawnionej trzeba wybrać, czy PCC-3 złożono w terminie, czy nie; pole deklaracja; kod nie oznacza braku odpowiedzi"
 "pcc.brak_zaplaty_podatku" = "stawka zależy od tego, czy należny podatek zapłacono przed powołaniem się na pożyczkę, a tego nie podano; gdy przepis o stawce tego nie wymaga, odmowy nie ma; pole podatek_zaplacony"
 "pcc.brak_oprocentowania" = "pożyczka od podatnika VAT bez odpowiedzi, czy jest oprocentowana; pole oprocentowana"
+"pcc.brak_pozyczkodawcy" = "nie podano, kto udziela pożyczki, a od tego zależy, która litera art. 9 pkt 10 zwalnia pożyczkę; pole pozyczkodawca"

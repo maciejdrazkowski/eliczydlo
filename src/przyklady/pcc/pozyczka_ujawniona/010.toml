@@ -65,11 +65,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "7d2dbe2a6f6a16cb63f0336e0483bac1281616d757bb01093df1b4d427fb4370"
+skrot = "d708ed3c1b21abdf3205a50267659ac29f33eb045a2f8080db879cb2261eac73"
 podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1"]
-rachunek = "Odmowa: pożyczka WSPOLNIK dla spółki cywilnej (SPOLKA_CYWILNA, 10000,00 zł) jest zmianą umowy spółki (art. 1 ust. 3 pkt 1), a program nie liczy dla niej stawki 20 %."
+rachunek = "Spółka cywilna (osobowa): pożyczka wspólnika to zmiana umowy spółki (art. 1 ust. 3 pkt 1), nie pożyczka; stawka art. 7 ust. 5 dla pożyczki nie ma zastosowania."
 
 [sprawdzenie.odmowa]
 kod = "pcc.ujawniona_od_wspolnika"

@@ -175,7 +175,7 @@ podstawy = [3]
 krok = "sumowanie"
 dzialanie = "ustal"
 z = ["fakt.lata", "krok.wczesniej"]
-wynik = "rok pożyczki i lata przed nim"
+wynik = "rok pożyczki i 5 lat przed nim"
 podstawy = [3]
 
 [[rachunek]]
@@ -254,11 +254,11 @@ sesja = "495-P5-PccPrzykl2cd"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "4b980497c10ceed48b4867f2f247147ee77844dafa67cc441a2853f180dc02ff"
-podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 10 ust. 2", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 14 ust. 3 pkt 1"]
-rachunek = "I_GRUPA, 50000 zł, wcześniej 0, bez art. 4a. Podstawa 50000 − kwota wolna 36120 = 13880 zł. Akt notarialny: notariusz pobiera podatek przy zawarciu (art. 10 ust. 2 i 3), więc podatek jest zapłacony i stawka art. 7 ust. 5 pkt 1 nie działa; stawka 0,5 %. Do zapłaty jeszcze 0 zł. Kwota pobrana przez notariusza nie jest podana; przyjęto cały należny podatek 69 zł (0,5 % z 13880 zł). Termin nie występuje przy podatku pobranym przez notariusza."
+skrot = "e34f619f8ee2d1a9e656d7a2c3430fc9fdbf729bf747529c57c02a066ae540c2"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 10 ust. 3", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 14 ust. 3 pkt 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "I grupa (spoza art. 4a: osoba_z_art_4a=false), wcześniej brak = 0. 36 120 zł w kwocie wolnej (lit. c), nadwyżka 13 880 zł. Lit. b nie dotyczy osoby spoza art. 4a. Akt notarialny: notariusz pobiera podatek (PCC art. 10 ust. 2, 3). 0,5 % x 13 880 = 69,40 -> 69 zł pobrane przed czynnością. Przyjęto zapłatę z pobrania notarialnego (definicja pola podatek_zaplacony). Stawka 20 % nie wchodzi (art. 7 ust. 5 pkt 1: podatek zapłacony). Do zapłaty 0 zł. Termin 2027-03-24 (już zapłacone)."
 
 [sprawdzenie.wynik]
 "podstawa" = "13880"
@@ -270,4 +270,4 @@ rachunek = "I_GRUPA, 50000 zł, wcześniej 0, bez art. 4a. Podstawa 50000 − kw
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 5 pkt 2; DU/2000/959 art. 9 pkt 10 lit. b. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 7 ust. 5 pkt 2; DU/2000/959 art. 9 pkt 10 lit. b. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1; DU/2000/959 art. 10 ust. 3."

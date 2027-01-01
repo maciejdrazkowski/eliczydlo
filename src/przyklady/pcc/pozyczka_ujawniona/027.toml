@@ -61,15 +61,15 @@ sesja = "571-PccPrzyklady"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "601-RachunekB9x2"
+sesja = "647-RachunekC"
 dzien = 2027-01-01
-skrot = "945ee6ecc8dc4703eaa8b062dc849501fd50090085f0315ddf21a4debc3cb424"
-podstawy = ["DU/2000/959 art. 2 ust. 1 pkt 4 lit. b", "DU/2004/535 art. 43 ust. 1 pkt 38"]
-rachunek = "PODATNIK_VAT, pożyczka oprocentowana: udzielanie pożyczek to usługa zwolniona z VAT (art. 43 ust. 1 pkt 38 ustawy o VAT), więc art. 2 ust. 1 pkt 4 lit. b PCC wyłącza podatek. Podstawa 0, podatek 0. Akt i podatek_zaplacony nie wpływają na wynik, więc ich brak nie jest odmową. Płatnik i termin pominięte, bo nic nie jest do zapłaty."
+skrot = "f16067b2dfc012b3fdcb0e75f3052de8db36aee6fbae84fd25ea349f8aba5873"
+podstawy = ["DU/2000/959 art. 2 pkt 4 lit. b", "DU/2004/535 art. 43 ust. 1 pkt 38", "DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "PODATNIK_VAT, oprocentowana=true. Odsetki to odpłatne udzielenie pożyczki, zwolnione z VAT (VAT art. 43 ust. 1 pkt 38), więc jest 'zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności' (PCC art. 2 pkt 4 lit. b) i poza PCC. Wynik 0 zł, termin nie dotyczy. Odczytanie drugie: pożyczka udzielona poza działalnością (VAT nie ma zastosowania) -> PCC jak INNY: 10 000 zł, 0,5 % albo 20 % zależnie od podatek_zaplacony, którego nie podano (wtedy odmowa pcc.brak_zaplaty_podatku)."
 
 [sprawdzenie.wynik]
 "podatek" = "0"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a. Tylko drugi rachunek podaje: DU/2000/959 art. 2 ust. 1 pkt 4 lit. b; DU/2004/535 art. 43 ust. 1 pkt 38."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a. Tylko drugi rachunek podaje: DU/2000/959 art. 2 pkt 4 lit. b; DU/2000/959 art. 9 pkt 10 lit. d; DU/2004/535 art. 43 ust. 1 pkt 38."

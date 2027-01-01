@@ -210,11 +210,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "596-RachunekPcc6"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "cf66ea0bf10d14783cf850a93f443da4e7c8d76214d937ab2112b88f42d6b278"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 6 ust. 6 pkt 1", "DU/2000/959 art. 6 ust. 7", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1", "DU/1951/28 art. 1 pkt 1"]
-rachunek = "Nieodpłatne używanie na czas nieokreślony, wariant 10 lat: 10 × 2000 zł = 20 000 zł (art. 6 ust. 7 i ust. 6 pkt 1), 20 000 × 0,5 % (art. 7 ust. 1 pkt 9) = 100 zł; płacą wspólnicy solidarnie; termin 2027-03-17."
+skrot = "b818aba7a2764581dc47ba0bf49f7466cf8d1bcd2aaf6dfefcc55809e81ab126"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 6 ust. 7", "DU/2000/959 art. 6 ust. 6 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Nieodpłatne używanie, czas nieokreślony, wariant 10 lat: roczna wartość 4% × 50 000 zł = 2000 zł; za 10 lat 2000 zł × 10 = 20 000 zł (art. 6 ust. 7 w zw. z ust. 6 pkt 1); 0,5% × 20 000 zł = 100 zł (art. 7 ust. 1 pkt 9). Oplaty 0 zł; płatnik: wspólnicy solidarnie (art. 5 ust. 2). Termin: 2027-03-17 (art. 10 ust. 1, art. 12 § 1)."
 
 [sprawdzenie.wynik]
 "podstawa" = "20000"
@@ -227,4 +227,4 @@ rachunek = "Nieodpłatne używanie na czas nieokreślony, wariant 10 lat: 10 × 
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 5 ust. 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 5 ust. 2."

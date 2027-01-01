@@ -1,0 +1,200 @@
+opis = "Pożyczka 1296,50 zł od innej osoby w JDG, umowa 14.06.2027 dzień przed powołaniem 15.06.2027: podstawa 1297 zł, podatek 259 zł płaci biorący, termin 28.06.2027."
+na_dzien = 2027-06-15
+brak = ["wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "1296.50"
+pozyczkodawca = "INNY"
+dzien_umowy = 2027-06-14
+podatek_zaplacony = false
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [3]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.pozyczka_ujawniona_stawka"
+wartosc = "0.20"
+podstawy = [4]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [6]
+
+[[fakt]]
+id = "lata"
+klucz = "pcc.koniec_pieciu_lat"
+czesc = "liczba"
+wartosc = "5"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 5 pkt 1"
+cytat = "a należny podatek od tych czynności nie został zapłacony"
+tekst = "DU-2000-959.tj-2026-191.txt:220"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 3 ust. 1 pkt 4"
+cytat = "z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej"
+tekst = "DU-2000-959.tj-2026-191.txt:137"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "INNY"
+podstawy = [3]
+
+[[rachunek]]
+krok = "umowa_przed_powolaniem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_umowy", "na_dzien"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc", "fakt.prog"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["dane.wartosc"]
+wynik = "1297"
+podstawy = [9]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "259.40"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "259"
+podstawy = [9]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien_umowy", "fakt.liczba"]
+wynik = 2027-06-28
+podstawy = [6, 7]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2027-06-28
+podstawy = [8]
+
+[[rachunek]]
+krok = "koniec_roku_terminu"
+dzialanie = "koniec_roku"
+z = ["krok.pcc.termin_zaplaty"]
+wynik = 2027-12-31
+podstawy = [5]
+
+[[rachunek]]
+krok = "pcc.koniec_pieciu_lat"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_terminu", "fakt.lata"]
+wynik = 2032-12-31
+podstawy = [5]
+
+[wynik]
+podstawa = "1297"
+podatek = "259"
+
+[ustalenia]
+"pcc.termin_zaplaty" = 2027-06-28
+
+[autor]
+sesja = "635-GraniceB"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "647-RachunekC"
+dzien = 2027-01-01
+skrot = "ef547512736cca8394cebd9b0bf6fe25af083cf417e9cf3694e5b10287c61330"
+podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "INNY, 1 296,50 zł > 1000 zł, nie zwolniona. Podstawa zaokr. 1 297 zł (Ord. art. 63 § 1). podatek_zaplacony=false: 20 % x 1 297 = 259,40 -> 259 zł (art. 7 ust. 5 pkt 1). Termin: 2027-06-14 + 14 dni = 2027-06-28 (poniedziałek), jeszcze nie minął na 2027-06-15."
+
+[sprawdzenie.wynik]
+"podstawa" = "1297"
+"podatek" = "259"
+
+[sprawdzenie.ustalenia]
+"pcc.termin_zaplaty" = 2027-06-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 3 ust. 1 pkt 4; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 3 ust. 1 pkt 1."

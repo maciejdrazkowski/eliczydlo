@@ -1,6 +1,6 @@
 opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w S24 bez części zwolnionej: program odmawia i prosi o wpisanie części albo 0."
 na_dzien = 2027-03-03
-brak = ["czas_uzywania", "czesc_zwolniona"]
+brak = ["czas_uzywania", "czesc_zwolniona", "przewidziane_w_umowie"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -73,11 +73,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "595-RachunekPcc5"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "1689a38d9949fd8c044abf0ade1f1c5ba2940e1e0918e5945b9a81636c9e8922"
-podstawy = ["DU/2000/959 art. 9 pkt 11"]
-rachunek = "Podwyższenie kapitału 10000,00 zł bez czesc_zwolniona: nie wiadomo, czy część podwyższenia jest zwolniona; odmowa brak_czesci_zwolnionej."
+skrot = "8000d49f7159569e3addaef1ee395c575292c179c27d194f3db6cf5b00733a18"
+podstawy = ["DU/2000/959 art. 9 pkt 11 lit. c", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b"]
+rachunek = "Odmowa: PODWYZSZENIE_KAPITALU bez czesc_zwolniona (w wydruku 'brak'). Nie wiadomo, czy część podwyższenia jest zwolniona (art. 9 pkt 11 lit. c). Kwoty nie liczę."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_czesci_zwolnionej"
@@ -85,4 +85,4 @@ pole = "czesc_zwolniona"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 6 ust. 1 pkt 8 lit. b; DU/2000/959 art. 9 pkt 11 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 9 pkt 11."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 9 pkt 11 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 9 pkt 11 lit. c."

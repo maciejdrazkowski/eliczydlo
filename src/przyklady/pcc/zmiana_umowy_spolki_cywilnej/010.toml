@@ -1,0 +1,198 @@
+opis = "Wkład 1300,40 zł do spółki cywilnej w formie pisemnej, bez opłat: podstawa 1300 zł (końcówka 40 gr pomijana), podatek 6,50 zł podwyższony do 7 zł, płacą wspólnicy solidarnie do 17.03.2027."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "1300.40"
+forma_umowy = "PISEMNA"
+oplaty = "0.00"
+rodzaj_zmiany = "WKLAD"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [4]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:41"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. b"
+cytat = "przy wniesieniu lub podwyższeniu wkładów do spółki osobowej albo podwyższeniu kapitału zakładowego – wartość wkładów powiększających majątek spółki osobowej albo wartość, o którą podwyższono kapitał zakładowy"
+tekst = "DU-2000-959.tj-2026-191.txt:167"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:186"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:209"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:311"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:146"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 9"
+cytat = "przy umowie spółki cywilnej – na wspólnikach, a przy pozostałych umowach spółki – na spółce"
+tekst = "DU-2000-959.tj-2026-191.txt:145"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1474"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "WKLAD"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "PISEMNA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "1300.40"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "1300.40"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "1300"
+podstawy = [9]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "6.500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "7"
+podstawy = [9]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2027-03-17
+podstawy = [5, 6]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2027-03-17
+podstawy = [7]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = "wspólnicy solidarnie"
+podstawy = [8]
+
+[wynik]
+podstawa = "1300"
+podatek = "7"
+
+[ustalenia]
+platnik = "wspólnicy solidarnie"
+"pcc.termin_zaplaty" = 2027-03-17
+"pcc.termin_zaplaty.ustawowy" = 2027-03-17
+
+[autor]
+sesja = "638-GraniceE"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "662-RachunekF"
+dzien = 2027-01-01
+skrot = "03cb70a7518c75dcf49e7ccc477977ff87d7a52e2be57475c5bf386439ba3c35"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Wkład 1300,40 zł, forma pisemna, oplaty 0 zł. Podstawa 1300,40 zł → 1300 zł (art. 63 § 1); 0,5% × 1300 = 6,50 zł → 7 zł (art. 7 ust. 1 pkt 9, art. 63 § 1). Bez względu na zaokrąglenie podstawy wynik to 7 zł (0,5% × 1300,40 = 6,502). Płatnik: wspólnicy solidarnie (art. 5 ust. 2). Termin: 2027-03-17 (art. 10 ust. 1, art. 12 § 1)."
+
+[sprawdzenie.wynik]
+"podstawa" = "1300"
+"podatek" = "7"
+
+[sprawdzenie.ustalenia]
+"platnik" = "wspólnicy solidarnie"
+"pcc.termin_zaplaty" = 2027-03-17
+"pcc.termin_zaplaty.ustawowy" = 2027-03-17
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 5 ust. 2."

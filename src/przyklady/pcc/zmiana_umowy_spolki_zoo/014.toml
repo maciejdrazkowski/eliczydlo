@@ -1,0 +1,94 @@
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w formie pisemnej, bez odpowiedzi, czy dotychczasowa umowa je przewiduje: program nie wie, którą drogę wybrać, więc odmawia."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania", "przewidziane_w_umowie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "10000.00"
+forma_umowy = "PISEMNA"
+oplaty = "0.00"
+rodzaj_zmiany = "PODWYZSZENIE_KAPITALU"
+czesc_zwolniona = "0.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 2"
+cytat = "przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty"
+tekst = "DU-2000-959.tj-2026-191.txt:42"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 257 § 1"
+cytat = "Jeżeli podwyższenie kapitału zakładowego następuje nie na mocy dotychczasowych postanowień umowy spółki przewidujących maksymalną wysokość podwyższenia kapitału zakładowego i termin podwyższenia, może ono nastąpić jedynie przez zmianę umowy spółki."
+tekst = "DU-2000-1037.tj-2024-18.txt:5956"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 257 § 3"
+cytat = "Jeżeli podwyższenie kapitału zakładowego następuje na podstawie dotychczasowych postanowień umowy spółki, przy zachowaniu wymagań określonych w § 1, oświadczenia dotychczasowych wspólników o objęciu nowych udziałów wymagają formy pisemnej pod rygorem nieważności."
+tekst = "DU-2000-1037.tj-2024-18.txt:5967"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo brak odpowiedzi odrzuca zmianę przed obliczeniem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "oplaty"
+powod = "opłaty nie wchodzą do rachunku, bo brak odpowiedzi odrzuca zmianę przed obliczeniem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "czesc_zwolniona"
+powod = "część zwolniona nie wchodzi do rachunku, bo brak odpowiedzi odrzuca zmianę przed obliczeniem"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "PODWYZSZENIE_KAPITALU"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "PISEMNA"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.brak_przewidzenia_w_umowie"
+pole = "przewidziane_w_umowie"
+z = ["dane.forma_umowy", "dane.rodzaj_zmiany"]
+podstawy = [2, 3]
+
+[autor]
+sesja = "638-GraniceE"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "662-RachunekF"
+dzien = 2027-01-01
+skrot = "4a40a9191eccc19027a700eff7d68fc56a888bd941689e6e30c186e706d07c9d"
+podstawy = ["DU/2000/1037 art. 257 § 3", "DU/2000/1037 art. 257 § 1", "DU/2000/1037 art. 255 § 3"]
+rachunek = "Odmowa: PODWYZSZENIE_KAPITALU w formie PISEMNEJ, pole przewidziane_w_umowie w wydruku 'brak'. Nie wiadomo, czy umowa przewiduje podwyższenie (KSH art. 257 § 3). Kwoty nie liczę. Gdyby przewidziane = true: 50 zł jak w 013; gdyby false: odmowa jak w 008."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_przewidzenia_w_umowie"
+pole = "przewidziane_w_umowie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2. Tylko drugi rachunek podaje: DU/2000/1037 art. 255 § 3."

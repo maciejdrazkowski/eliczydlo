@@ -59,11 +59,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "596-RachunekPcc6"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "ce514a3f8e8a70dbf4fa2dba3122ba27093c7acfee12f7e1d6f4fd93b6206b43"
-podstawy = ["DU/2000/959 art. 6 ust. 6 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e"]
-rachunek = "Nieodpłatne używanie bez czas_uzywania: odmowa pcc.brak_czasu_uzywania, pole czas_uzywania; wynik i ustalenia puste."
+skrot = "a7717ef6fa15ace3c8bb7c14b834a272930ead6b52bff02fdeaae90ac67ffc68"
+podstawy = ["DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 6 ust. 7"]
+rachunek = "Odmowa: rodzaj_zmiany = UZYWANIE_NIEODPLATNE, pole czas_uzywania nie podane (wydruk: brak czas_uzywania). Podstawa zależy od okresu używania (art. 6 ust. 1 pkt 8 lit. e, ust. 7 w zw. z ust. 6); bez niego nie liczę kwoty."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_czasu_uzywania"
@@ -71,4 +71,4 @@ pole = "czas_uzywania"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1. Tylko drugi rachunek podaje: DU/2000/959 art. 6 ust. 1 pkt 8 lit. e."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1; DU/2000/959 art. 6 ust. 6 pkt 1. Tylko drugi rachunek podaje: DU/2000/959 art. 6 ust. 1 pkt 8 lit. e; DU/2000/959 art. 6 ust. 7."

@@ -63,11 +63,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "c74d8d3fdd6a0fffd61e1259e9783a95fe364a73939db36d2794d5f96c26a732"
-podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 9 pkt 10 lit. i"]
-rachunek = "Pożyczka WSPOLNIK dla spółki z o.o. (SPOLKA_ZOO, spółka kapitałowa), 10000,00 zł, dzień umowy 2027-03-10. Art. 9 pkt 10 lit. i zwalnia pożyczkę udzieloną spółce kapitałowej przez wspólnika, bez dodatkowych warunków. Podstawa 0, podatek 0. Odmowy pcc.ujawniona_od_wspolnika nie stosuję: dotyczy spółki cywilnej (art. 1 ust. 3 pkt 1). Pole zwolnienie pominięte, bo wydruk nie definiuje kwoty wolnej dla WSPOLNIKA."
+skrot = "0334aa186cd9f4754abdd10a7c9c530d89b52403d399e95f42482830cf03880e"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. i", "DU/2000/959 art. 1 ust. 1 pkt 1 lit. b"]
+rachunek = "Wspólnik udziela pożyczki spółce kapitałowej (SPOLKA_ZOO): art. 9 pkt 10 lit. i, zwolnienie bez limitu i warunków. Podatek 0, brak terminu. Art. 1 ust. 3 pkt 1 dotyczy spółek osobowych, więc nie zmienia kwalifikacji."
 
 [sprawdzenie.wynik]
 "podatek" = "0"

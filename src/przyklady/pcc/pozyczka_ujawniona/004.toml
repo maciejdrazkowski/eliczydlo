@@ -182,11 +182,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "600-RachunekB9x1"
+sesja = "646-RachunekB"
 dzien = 2027-01-01
-skrot = "5e8751f6a1c35ea6b43404a3c352c4f35b1fe2622715c2bcb0d53711ce84943c"
-podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 3 ust. 1 pkt 4", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 4"]
-rachunek = "Pożyczka INNY 10000,00 zł, dzień umowy 2026-03-10 (stan PCC 2026-02-16 obejmuje ten dzień). Termin 14 dni: 2026-03-24 (wtorek), już minął przed powołaniem. Powołanie 2031-12-31: 5 lat od końca roku 2026 upływa z końcem 2031-12-31 (art. 12 § 4 Ordynacji), więc warunek z art. 3 ust. 1 pkt 4 jeszcze nie jest spełniony i termin po powołaniu nie dotyczy. Stawka 20 % (art. 7 ust. 5 pkt 1): 10000 × 20 % = 2000."
+skrot = "497cd10bb47b7a996fe603c71e0841cd4055bd7efb219def40da481200bffaf0"
+podstawy = ["DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 3 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 4"]
+rachunek = "Umowa 2026-03-10: obowiązek z chwili umowy (art. 3 ust. 1 pkt 1), termin 2026-03-24 (14 dni). Powołanie 2031-12-31 to ostatni dzień 5-letniego terminu od końca 2026 r. (O.p. art. 12 § 4), więc art. 3 ust. 1 pkt 4 nie działa (odczytanie B w raporcie). 20 % × 10000 = 2000. Termin 2026-03-24 już minął."
 
 [sprawdzenie.wynik]
 "podstawa" = "10000"
@@ -197,4 +197,4 @@ rachunek = "Pożyczka INNY 10000,00 zł, dzień umowy 2026-03-10 (stan PCC 2026-
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 4."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 4; DU/2000/959 art. 3 ust. 1 pkt 1."

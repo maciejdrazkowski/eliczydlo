@@ -178,11 +178,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "596-RachunekPcc6"
+sesja = "662-RachunekF"
 dzien = 2027-01-01
-skrot = "de682c05beb11121d3ee7a530e15092a805682eea115014ce34f8ae552504383"
-podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1", "DU/1951/28 art. 1 pkt 1"]
-rachunek = "Wkład 1099,99 zł w formie pisemnej, bez opłat: podstawa 1100 zł (art. 6 ust. 1 pkt 8 lit. b, art. 63 § 1), podatek 1100 × 0,5 % (art. 7 ust. 1 pkt 9) = 5,50 zł → 6 zł; płacą wspólnicy solidarnie (art. 5 ust. 2); deklaracja i wpłata do 2027-03-17 (14 dni od 2027-03-03, art. 10 ust. 1, art. 12 § 1 Ordynacji)."
+skrot = "e23b9a6c02dca16067cacbb96247deac1ee11a6bda1e10a6f61e57da99b75c68"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Wkład 1099,99 zł (zmiana wg art. 1 ust. 3 pkt 1); podstawa 1099,99 zł zaokrąglona do 1100 zł (art. 63 § 1); oplaty 0 zł, brak odliczenia; 0,5% × 1100 = 5,50 zł → 6 zł (art. 7 ust. 1 pkt 9, art. 63 § 1). Płatnik: wspólnicy solidarnie (art. 5 ust. 2), bo aktu notarialnego nie ma. Termin: 14 dni od 2027-03-03 (art. 10 ust. 1, art. 12 § 1) = 2027-03-17 (środa, bez przesunięcia). Wariant bez zaokrąglenia podstawy dałby 0,5% × 1099,99 = 5,49995 → 5 zł; patrz raport."
 
 [sprawdzenie.wynik]
 "podstawa" = "1100"
@@ -195,4 +195,4 @@ rachunek = "Wkład 1099,99 zł w formie pisemnej, bez opłat: podstawa 1100 zł 
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 5 ust. 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 5 ust. 2."

@@ -64,11 +64,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "595-RachunekPcc5"
+sesja = "659-RachunekE"
 dzien = 2027-01-01
-skrot = "e604e05c6dd925b1649b25048db155d85de99c99424be21697ec6da90ed2fa10"
+skrot = "b0811cca5e7912bd1be66c4e368ce3408512be627b92d1917f5cf414e98266a0"
 podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k"]
-rachunek = "Forma S24 nie dotyczy umowy spółki cywilnej (wydruk: program odmawia, prosi o formę pisemną albo akt notarialny); odmowa pcc.s24_nie_dotyczy_spolki_cywilnej bez wyniku."
+rachunek = "Umowa spółki cywilnej z formą S24, wkłady 5000 zł. Odmowa z wydruku: umowy spółki cywilnej nie zawiera się w S24; program prosi o formę pisemną albo akt notarialny. Kwoty nie liczę."
 
 [sprawdzenie.odmowa]
 kod = "pcc.s24_nie_dotyczy_spolki_cywilnej"

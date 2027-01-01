@@ -1,0 +1,70 @@
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w S24, bez podanych opłat: program nie wie, czy odliczyć opłaty, więc odmawia."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania", "oplaty", "przewidziane_w_umowie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "10000.00"
+forma_umowy = "S24"
+rodzaj_zmiany = "PODWYZSZENIE_KAPITALU"
+czesc_zwolniona = "0.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 2"
+cytat = "przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty"
+tekst = "DU-2000-959.tj-2026-191.txt:42"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:186"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:187"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:188"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.brak_oplat"
+pole = "oplaty"
+z = ["dane.oplaty"]
+podstawy = [2, 3, 4]
+
+[autor]
+sesja = "638-GraniceE"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "662-RachunekF"
+dzien = 2027-01-01
+skrot = "6dc3edb3deb7c50fb8501a33f6f1bc0288add776a292e4821815052f3f06a99f"
+podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 2", "DU/2000/959 art. 6 ust. 9 pkt 1"]
+rachunek = "Odmowa: pole oplaty nie podano (w wydruku 'brak'); wydruk: 'nie podano opłat odliczanych od podstawy; pole oplaty, wpisz 0, gdy ich nie ma'. Opis odmowy spełniony, więc odmowa wygrywa z rachunkiem. Kwoty nie liczę. Gdyby oplaty = 0: 0,5% × 10000 = 50 zł, termin 2027-03-17."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_oplat"
+pole = "oplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 6 ust. 9."
