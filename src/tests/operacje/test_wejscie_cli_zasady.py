@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 
 from eliczydlo import wejscie_cli
-from eliczydlo.stan_firmy import StanFirmy, StanZnacznika, Znacznik, sciezka_nowej, stan_firmy, zapisz_znacznik
+from eliczydlo.stan_firmy import (
+    StanFirmy,
+    StanZnacznika,
+    Znacznik,
+    sciezka_nowej,
+    sciezka_znacznika,
+    stan_firmy,
+    zapisz_znacznik,
+)
 from eliczydlo.wejscie_cli import main
 
 KOD_STAREGO = 3
@@ -132,6 +140,22 @@ def test_config_bez_prawa_odczytu_daje_odmowe_zamiast_wyjatku(
     assert main(["kpir", "status", "--config", str(config)]) == wejscie_cli.KOD_ODMOWA
     assert programy == []
     assert "Nie da się odczytać plików firmy" in capsys.readouterr().out
+
+
+def test_katalog_w_miejscu_znacznika_daje_odmowe_odczytu_zamiast_sladu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = _config(tmp_path, SEKCJA_BAZY)
+    # Katalog pod nazwą znacznika: czytanie pliku rzuca IsADirectoryError, tak samo dla roota.
+    sciezka_znacznika(tmp_path / "eliczydlo.db").mkdir()
+
+    assert main(["kpir", "status", "--config", str(config)]) == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+    wyjscie = capsys.readouterr().out
+    assert "Nie da się odczytać plików firmy" in wyjscie
+    assert "Sprawdź prawo odczytu" in wyjscie
 
 
 def test_config_bez_prawa_odczytu_przy_poleceniu_zawsze_nowym_ostrzega_i_idzie_dalej(

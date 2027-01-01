@@ -13,6 +13,7 @@ import pytest
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
 from eliczydlo.moduly.rdzen import usluga
 from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, WynikWysylkiKopii, WyslijKopie, ZalozFirme
+from eliczydlo.operacje.deklaracja import WynikKarta
 from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.baza.kopia import kopie
 from eliczydlo.silnik.firma import Forma, StatusVat
@@ -45,6 +46,13 @@ def _program(katalog_danych: Path) -> KontekstProgramu:
         wykonawca=Wykonawca(osoba="Test", wejscie=Wejscie.CLI),
         id_polecenia=None,
     )
+
+
+def _zdanie_wysylki(wynik: WynikWysylkiKopii) -> str:
+    # Zdanie bierze się z deklaracji operacji, jak w programie, więc zmiana zdania w operacji dotyka testów.
+    op = next(o for o in rdzen_operacje.OPERACJE_RDZENIA if o.klucz == "rdzen.kopia_wyslij")
+    assert isinstance(op.wynik, WynikKarta)
+    return op.wynik.zdanie(wynik)
 
 
 @pytest.fixture
@@ -80,7 +88,7 @@ def firma(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Kontekst]
 def test_zdanie_bez_skasowan_i_uwag_jak_dotad() -> None:
     wynik = WynikWysylkiKopii(nazwa="ksiegi.zip", cele=("google-drive",), skasowane=(), uwagi=())
 
-    assert rdzen_operacje._zdanie_wysylki(wynik) == "Wysłano kopię ksiegi.zip do: google-drive."
+    assert _zdanie_wysylki(wynik) == "Wysłano kopię ksiegi.zip do: google-drive."
 
 
 def test_zdanie_wymienia_skasowane_i_kazda_uwage() -> None:
@@ -91,7 +99,7 @@ def test_zdanie_wymienia_skasowane_i_kazda_uwage() -> None:
         uwagi=("Nie udało się skasować inna.zip: Odmowa dostępu.",),
     )
 
-    assert rdzen_operacje._zdanie_wysylki(wynik) == (
+    assert _zdanie_wysylki(wynik) == (
         "Wysłano kopię ksiegi.zip do: google-drive. "
         "Skasowano kopie lokalne: stara.zip. "
         "Nie udało się skasować inna.zip: Odmowa dostępu."
@@ -118,7 +126,7 @@ def test_wysylka_z_nieudanym_kasowaniem_mowi_o_nim_w_zdaniu(firma: Kontekst, mon
 
     assert wynik.skasowane == (kasowalna.nazwa,)
     assert wynik.uwagi == (f"Nie udało się skasować {niekasowalna.nazwa}: Odmowa dostępu.",)
-    assert rdzen_operacje._zdanie_wysylki(wynik) == (
+    assert _zdanie_wysylki(wynik) == (
         f"Wysłano kopię {wynik.nazwa} do: google-drive. "
         f"Skasowano kopie lokalne: {kasowalna.nazwa}. "
         f"Nie udało się skasować {niekasowalna.nazwa}: Odmowa dostępu."

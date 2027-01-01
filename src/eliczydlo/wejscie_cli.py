@@ -54,12 +54,10 @@ def main(argv: list[str]) -> int:
         return _nowy(argv) if nowy_tylko else _stary(argv)
     try:
         stara = sciezka_starej(config)
+        # stan_firmy sam zamienia zły znacznik na ZAGUBIONA, więc ValueError tutaj pochodzi tylko z configu.
+        stan = stan_firmy(stara)
     except ValueError:
         return _odmow_konfiguracji(config)
-    except OSError as blad:
-        return _odmow_odczytu(blad)
-    try:
-        stan = stan_firmy(stara)
     except OSError as blad:
         return _odmow_odczytu(blad)
     if stan is StanFirmy.NOWA:

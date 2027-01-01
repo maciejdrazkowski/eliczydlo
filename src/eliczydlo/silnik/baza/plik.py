@@ -38,13 +38,19 @@ def zapisz_plik(
     wymagaj_aktywnej(conn, "zapisz_plik")
     sha256 = hashlib.sha256(plik.tresc).hexdigest()
     utworzono = chwila_utc(teraz)
-    istniejacy: tuple[int, str, str] | None = conn.execute(
+    istniejacy: tuple[int, str, str | None] | None = conn.execute(
         "SELECT id, klucz, sciezka FROM plik WHERE sha256 = ?", (sha256,)
     ).fetchone()
     if istniejacy is not None:
         # Ta sama treść to ten sam wiersz. Sam wiersz nie dowodzi jednak, że bajty są na dysku, więc gdy pliku
         # brak albo czeka na zapis, zapis ponawia się w tym poleceniu, a wiersz oczekujący wiąże się z jego wpisem.
         plik_id, klucz, sciezka_zapisana = istniejacy
+        if sciezka_zapisana is None:
+            # Wiersz przeniesiony nie ma ścieżki, a wyzwalacz nie pozwala jej dopisać.
+            raise RuntimeError(
+                f"Wiersz plik o id {plik_id} z przeniesienia ma skrót bez ścieżki, "
+                "więc nie da się zapisać jego treści."
+            )
         sciezka_istniejaca = Path(sciezka_zapisana)
         if not sciezka_istniejaca.is_file() or _czeka_na_zapis(conn, sciezka_istniejaca):
             _zapisz_oczekujacy(conn, id_polecenia, sciezka_istniejaca, plik.tresc, utworzono)

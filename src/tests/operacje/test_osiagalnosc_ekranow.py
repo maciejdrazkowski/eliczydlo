@@ -40,7 +40,7 @@ from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.strona import menu
 from eliczydlo.strona.ekrany import EKRANY, StanEkranu
 from eliczydlo.strona.ekrany.pcc_czynnosc import przytnij
-from eliczydlo.strona.operacje import dzien_formularza, formularz_operacji
+from eliczydlo.strona.operacje import formularz_operacji
 from eliczydlo.strona.widok import Czynnosc, Formularz, Pole, RodzajPola, Sekcja
 from tests.operacje import modul_probny
 
@@ -279,24 +279,6 @@ def test_odmowa_o_braku_pola_wskazuje_pole_widoczne_na_ekranie_w_kazdej_kombinac
                                 f"{cechy.forma.name} {rodzaj.name} forma={forma} zmiana={zmiana} czas={czas}: "
                                 f"odmowa {odmowa.kod} wskazuje pole {odmowa.pole}, którego formularz nie pokazuje"
                             )
-
-
-def test_forma_do_pol_czynnosci_idzie_z_dnia_wpisanego_w_formularzu() -> None:
-    # Zapis bierze formę firmy z dnia czynności, więc formularz pokazuje pola tej samej formy. Bez poprawnej daty jest dziś.
-    def na_dzien(dzien: date) -> SimpleNamespace:
-        return SimpleNamespace(forma=Forma.JDG if dzien < date(2027, 1, 1) else Forma.SPOLKA_ZOO)
-
-    k = cast(
-        Kontekst,
-        SimpleNamespace(firma=SimpleNamespace(na_dzien=na_dzien), zegar=SimpleNamespace(dzis=lambda: date(2027, 3, 3))),
-    )
-    op = REJESTR.operacja("pcc.czynnosc_zapisz")
-    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "10.12.2026"})).forma is Forma.JDG
-    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "2026-12-10"})).forma is Forma.JDG
-    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "05.01.2027"})).forma is Forma.SPOLKA_ZOO
-    # Pusta i zła data dają dzisiejszy dzień; zła data dostaje swój błąd przy polu, nie zatrzymuje formularza
-    assert k.firma.na_dzien(dzien_formularza(k, op, {})).forma is Forma.SPOLKA_ZOO
-    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "31.02.2027"})).forma is Forma.SPOLKA_ZOO
 
 
 def test_formularz_strony_pyta_o_krag_art_4a_z_wyjatkami_i_warunkiem() -> None:

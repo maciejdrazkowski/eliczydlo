@@ -112,6 +112,12 @@ class DokumentPozycji:
 
 
 @dataclass(frozen=True, slots=True)
+class PodgladPozycji:
+    numer: int
+    tajne: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class PozycjaPliku:
     plik: Plik | None
 
@@ -326,6 +332,49 @@ def _operacja_pozycji() -> Operacja[DokumentPozycji, Wynik, object, object]:
     )
 
 
+def _podglad_pozycji(k: Kontekst, dane: DokumentPozycji) -> PodgladPozycji:
+    # Podgląd zwraca to, co widzi, więc wartość poufna w nim byłaby widoczna w wyniku
+    return PodgladPozycji(numer=dane.numer, tajne=dane.pozycje[0].tajne)
+
+
+def _wyslij_pozycje(k: Kontekst, dane: DokumentPozycji) -> Wynik:
+    assert k.id_polecenia is not None
+    WYSLANE.append(dane.numer)
+    POZYCJE_WIDZIANE.append(dane.pozycje[0].tajne)
+    ODPOWIEDZI[k.id_polecenia] = "przyjeta"
+    return Wynik(tekst="przyjeta")
+
+
+def _wysylka_pozycji() -> Operacja[DokumentPozycji, Wynik, object, PodgladPozycji]:
+    return Operacja(
+        klucz="test.wyslij_pozycje",
+        nazwa="Wysyłka z polem poufnym w pozycji",
+        opis="Wysyła dokument, którego pozycja ma pole poufne.",
+        skutek=Skutek.SIEC,
+        polecenie=DokumentPozycji,
+        wykonaj=_wyslij_pozycje,
+        pola=(
+            PoleWejscia("numer", "Numer"),
+            PoleWejscia(
+                "pozycje",
+                "Pozycje",
+                pozycje=(PoleWejscia("kwota", "Kwota"), PoleWejscia("tajne", "Tajne", poufne=True)),
+            ),
+        ),
+        wynik=WynikKarta(zdanie=lambda w: w.tekst),
+        cofniecie="Cofnięcie testowe.",
+        potwierdzenie=KrokPotwierdzenia(
+            podglad=_podglad_pozycji,
+            pytanie=lambda p: f"Wysłać dokument {p.numer}?",
+            dane=(),
+            przycisk="Wyślij",
+            przepisz=None,
+        ),
+        stan_wyniku=_stan_wyniku,
+        odczytaj_wynik=_odczytaj_wynik,
+    )
+
+
 def _operacja_plik_w_pozycji() -> Operacja[DokumentPliku, Wynik, object, object]:
     return Operacja(
         klucz="test.plik_w_pozycji",
@@ -458,6 +507,61 @@ def _zajeta_baza_error(katalog: Path) -> sqlite3.OperationalError:
     raise AssertionError("Druga transakcja zapisu nie dostała zajętości bazy.")
 
 
+def _pelny_sqlite(katalog: Path) -> sqlite3.OperationalError:
+    # Prawdziwy SQLITE_FULL: limit stron równy bieżącemu rozmiarowi, więc zapis większego bloba nie ma gdzie rosnąć
+    katalog.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(katalog / "pelna.sqlite", isolation_level=None)
+    try:
+        conn.execute("CREATE TABLE x (v BLOB)")
+        strony = conn.execute("PRAGMA page_count").fetchone()[0]
+        conn.execute(f"PRAGMA max_page_count = {strony}")
+        conn.execute("INSERT INTO x VALUES (zeroblob(1048576))")
+    except sqlite3.OperationalError as blad:
+        return blad
+    finally:
+        conn.close()
+    raise AssertionError("SQLite nie zgłosił pełnej bazy.")
+
+
+def _zatwierdzenie_pada(monkeypatch: pytest.MonkeyPatch, blad: sqlite3.OperationalError) -> None:
+    # Blok wykonuje się do końca, a potem zatwierdzenie pada: prawdziwy blok wycofuje zmiany i błąd idzie dalej
+    prawdziwa = wykonanie_modul.transakcja
+
+    @contextmanager
+    def zatwierdzenie_pada(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+        with prawdziwa(conn):
+            yield conn
+            raise blad
+
+    monkeypatch.setattr(wykonanie_modul, "transakcja", zatwierdzenie_pada)
+
+
+def _proba_blokady_pisarza(config: Path) -> sqlite3.OperationalError | None:
+    # Drugie połączenie bez czekania: BEGIN IMMEDIATE wpada w zajętość, gdy inny proces trzyma blokadę pisarza
+    polaczenie = sqlite3.connect(baza_firmy(config), timeout=0, isolation_level=None)
+    try:
+        polaczenie.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as blad:
+        return blad
+    else:
+        polaczenie.execute("ROLLBACK")
+        return None
+    finally:
+        polaczenie.close()
+
+
+def _nowsza_baza(config: Path) -> None:
+    # Migracja, której program nie zna: każda sesja z kontrolą odmawia, zanim cokolwiek przeczyta
+    polaczenie = sqlite3.connect(baza_firmy(config), isolation_level=None)
+    try:
+        polaczenie.execute(
+            "INSERT INTO schemat_migracja (numer, nazwa, sha256, zastosowano) "
+            "VALUES (9999, '9999_przyszla.sql', 'x', '2027-01-01T00:00:00Z')"
+        )
+    finally:
+        polaczenie.close()
+
+
 @pytest.fixture
 def awaria_zapisu_koncowego(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[dict[str, bool]]:
     # Zapis stanu końcowego pada na zajętej bazie, dopóki test nie zdejmie awarii
@@ -546,6 +650,52 @@ def test_blad_zapisu_koncowego_przy_ponowieniu_zostaje_w_toku(
     assert ZAPISY == ["wynik"]
 
 
+def test_blad_zatwierdzenia_po_zapisie_stanu_zostaje_w_toku(
+    sr: Srodowisko,
+    config: Path,
+    awaria_zapisu_koncowego: dict[str, bool],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Skutek zapisany, stan końcowy zapisany w bloku, a COMMIT pada: wynik to W_TOKU z tą samą uwagą co przy błędzie zapisu wyniku
+    op = _operacja_zapisu()
+    zlecenie = Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=Dane(zdarzenie="wynik"), id_polecenia=ID)
+    assert wykonaj(sr, zlecenie).stan is StanWykonania.W_TOKU
+    assert _wpisy(config, ID) == 1
+
+    awaria_zapisu_koncowego["aktywna"] = False
+    _zatwierdzenie_pada(monkeypatch, _pelny_sqlite(tmp_path / "pelny"))
+    wynik = wykonaj(sr, zlecenie)
+
+    assert wynik.stan is StanWykonania.W_TOKU
+    assert wynik.odmowa is None
+    assert len(wynik.uwagi) == 1
+    assert "Nic nie zapisano" not in wynik.uwagi[0]
+    assert "tym samym identyfikatorem" in wynik.uwagi[0]
+    assert ZAPISY == ["wynik"]
+    # Wycofany zapis stanu końcowego zostaje w bazie jako w_toku, a przyczyna idzie do logu z kodem SQLite
+    assert _stan_wiersza(config, ID) == "w_toku"
+    assert "operacje.pelny_dysk" in caplog.text
+    assert f"kod {sqlite3.SQLITE_FULL}" in caplog.text
+
+
+def test_blad_zatwierdzenia_przed_skutkiem_mowi_ze_nic_nie_zapisano(
+    sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Blok zapisu wiersza idzie przed skutkiem, więc błąd przy COMMIT to zwykła odmowa, a nie wynik niepewny
+    op = _operacja_zapisu()
+    _zatwierdzenie_pada(monkeypatch, _pelny_sqlite(tmp_path / "pelny"))
+
+    wynik = wykonaj(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=Dane(zdarzenie="wynik"), id_polecenia=ID))
+
+    assert wynik.stan is StanWykonania.ODMOWA
+    assert wynik.odmowa is not None and wynik.odmowa.kod == "operacje.pelny_dysk"
+    assert "Nic nie zapisano" in wynik.odmowa.komunikat
+    assert ZAPISY == []
+    assert _liczba_wierszy(config) == 0
+
+
 def test_zlec_przy_zajetej_bazie_daje_odmowe_bez_wiersza(
     sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -613,6 +763,24 @@ def test_zlec_wiele_ponowienie_oddaje_stan_bez_sesji_zapisu(
     assert _liczba_wierszy(config) == 3
 
 
+def test_grupa_na_nowszej_bazie_daje_odmowe_na_kazdy_dokument(sr: Srodowisko, config: Path) -> None:
+    # Sesja odczytu odmawia nowszej bazy przed pierwszym dokumentem: odmowa idzie na każdy dokument, bez wyjątku i bez wiersza
+    op = _wysylka_grupy()
+    dokumenty = (Faktura(numer=1), Faktura(numer=2))
+    ZRODLO.update({1: Decimal("100.00"), 2: Decimal("200.00")})
+    grupa = przygotuj_wiele(sr, config, WYKONAWCA, op, dokumenty)
+    _nowsza_baza(config)
+
+    wykonane = wykonaj_wiele(sr, _zlecenie_grupy(op, dokumenty, config, grupa.skrot, grupa.przepisz))
+    zlecone = zlec_wiele(sr, _zlecenie_grupy(op, dokumenty, config, grupa.skrot, grupa.przepisz))
+
+    for wyniki in (wykonane, zlecone):
+        assert [w.stan for w in wyniki] == [StanWykonania.ODMOWA] * 2
+        assert all(w.odmowa is not None and w.odmowa.kod == "baza.nowsza_niz_program" for w in wyniki)
+    assert WYSLANE == []
+    assert _liczba_wierszy(config) == 0
+
+
 def test_wykonaj_wiele_odmowa_jednego_dokumentu_zachowuje_pozostale(
     sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -670,7 +838,17 @@ def test_wysylka_nie_wchodzi_obok_wiersza_wstawionego_po_podgladzie(
             uchwyty.append(uchwyt)
         return prawdziwy(sr_, proba)
 
+    # Sprawdzenie innych wysyłek ma biec w otwartej transakcji zapisu: wtedy drugie połączenie nie dostaje BEGIN IMMEDIATE
+    proby: list[sqlite3.OperationalError | None] = []
+    prawdziwa_blokada = wykonanie_modul._blokada_innych
+
+    def blokada_innych_z_proba(k: Kontekst, baza: Path, op_: Any, id_polecenia: str, skrot_danych: str) -> Any:
+        opis = prawdziwa_blokada(k, baza, op_, id_polecenia, skrot_danych)
+        proby.append(_proba_blokady_pisarza(config))
+        return opis
+
     monkeypatch.setattr(wykonanie_modul, "_potwierdzony_podglad", z_konkurentem)
+    monkeypatch.setattr(wykonanie_modul, "_blokada_innych", blokada_innych_z_proba)
     try:
         wynik = wykonaj(sr, _zlecenie(op, Faktura(numer=1), config, skrot=p.skrot))
     finally:
@@ -680,6 +858,8 @@ def test_wysylka_nie_wchodzi_obok_wiersza_wstawionego_po_podgladzie(
     assert wynik.stan is StanWykonania.ODMOWA
     assert wynik.odmowa is not None and wynik.odmowa.kod == "operacje.w_toku"
     assert WYSLANE == []
+    assert len(proby) == 1
+    assert proby[0] is not None, "Drugie połączenie dostało blokadę pisarza poza transakcją zapisu"
 
 
 def test_zlec_z_zlym_przepisaniem_odmawia_bez_wiersza(sr: Srodowisko, config: Path) -> None:
@@ -741,6 +921,37 @@ def test_pole_poufne_w_pozycji_nie_wchodzi_do_wiersza(sr: Srodowisko, config: Pa
     (zapisany,) = _zapytaj(config, "SELECT dane_json FROM wykonanie_operacji")[0]
     assert isinstance(zapisany, str)
     assert "tajne-123" not in zapisany
+
+
+def test_pole_poufne_w_pozycji_z_potwierdzeniem_nie_wchodzi_do_podgladu_ani_wiersza(sr: Srodowisko, config: Path) -> None:
+    # Podgląd dostaje pozycję bez wartości poufnej, a wiersz i jego podgląd jej nie zawierają. Wykonanie dostaje wartość.
+    op = _wysylka_pozycji()
+    dane = DokumentPozycji(numer=1, pozycje=(Pozycja(kwota="100", tajne="tajne-123"),))
+    p = przygotuj(sr, config, WYKONAWCA, op, dane)
+    assert p.podglad == PodgladPozycji(numer=1, tajne=None)
+
+    wynik = wykonaj(
+        sr,
+        Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=dane, id_polecenia=ID, skrot=p.skrot, przepisane=p.przepisz),
+    )
+
+    assert wynik.stan is StanWykonania.WYKONANE
+    assert POZYCJE_WIDZIANE == ["tajne-123"]
+    assert "tajne-123" not in repr(_zapytaj(config, "SELECT * FROM wykonanie_operacji"))
+
+
+def test_pole_poufne_w_pozycji_nie_idzie_do_kolejki(sr: Srodowisko, config: Path) -> None:
+    # Kolejka nie niesie wartości poufnej, także gdy jest ona w pozycji, zlecenie odmawia przed zapisem wiersza
+    op = _wysylka_pozycji()
+    dane = DokumentPozycji(numer=1, pozycje=(Pozycja(kwota="100", tajne="tajne-123"),))
+    p = przygotuj(sr, config, WYKONAWCA, op, dane)
+
+    with pytest.raises(ValueError, match="z polem poufnym"):
+        zlec(
+            sr,
+            Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=dane, id_polecenia=ID, skrot=p.skrot, przepisane=p.przepisz),
+        )
+    assert _liczba_wierszy(config) == 0
 
 
 def test_plik_w_pozycji_nie_idzie_do_kolejki(sr: Srodowisko, config: Path) -> None:

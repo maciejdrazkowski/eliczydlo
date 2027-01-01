@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.rdzen.przepisy import _opis_terminu
 from eliczydlo.przepisy.terminy import DzienMiesiaca, Przesuniecie, policz, przesun
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
 from eliczydlo.silnik.odmowa import Odmowa
@@ -95,3 +96,31 @@ def test_wzor_terminu_przed_pierwsza_wersja_odmawia_jak_termin(tmp_path: Path) -
 
     # Przed pierwszą wersją przepis nie ma granicy `wprowadzony`, więc to brak wartości, a nie nie_obowiazuje.
     assert z_wzoru.value.kod == z_termin.value.kod == "przepisy.brak_wartosci"
+
+
+@pytest.mark.parametrize(
+    ("dzien", "poczatek_opisu", "dzien_ustawowy"),
+    [
+        pytest.param(date(2026, 12, 31), "10. dnia miesiąca", date(2027, 1, 10), id="przed_zmiana_wersji"),
+        pytest.param(date(2027, 1, 1), "20. dnia miesiąca", date(2027, 1, 20), id="dzien_zmiany_wersji"),
+    ],
+)
+def test_opis_terminu_i_termin_biora_te_sama_wersje_w_dniu_zmiany(
+    tmp_path: Path, dzien: date, poczatek_opisu: str, dzien_ustawowy: date
+) -> None:
+    zbior = _zbior(tmp_path)
+
+    opis = _opis_terminu(zbior, _KLUCZ, dzien)
+    termin = zbior.termin(_KLUCZ, _ZDARZENIE, wersja_na=dzien)
+
+    # Opis na ekranie i policzony termin czytają tę samą wersję, więc dają ten sam dzień wzoru.
+    assert opis.startswith(poczatek_opisu)
+    assert termin.dzien_ustawowy == dzien_ustawowy
+
+
+def test_opis_terminu_bez_wersji_na_dzien_jest_pusty(tmp_path: Path) -> None:
+    zbior = _zbior(tmp_path)
+    dzien = date(2027, 7, 1)
+
+    # Brak wersji to odmowa z `wzor_terminu`, a ekran dostaje pusty opis jak dotad.
+    assert _opis_terminu(zbior, _KLUCZ, dzien) == ""

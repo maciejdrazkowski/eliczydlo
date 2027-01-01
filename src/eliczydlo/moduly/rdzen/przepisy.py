@@ -308,12 +308,14 @@ def _opis_wiersza(wiersz: WierszTabeli) -> str:
 
 
 def _opis_terminu(zbior: ZbiorPrzepisow, klucz: str, dzien: date) -> str:
-    # Wzoru nie wystawia publicznie ani protokół `Przepisy`, ani `ZbiorPrzepisow`,
-    # więc czytamy go z wersji terminu, którą wybiera ten sam dzień co `termin`.
-    for wersja in zbior._termin(klucz).wersje:
-        if wersja.okno.zawiera(dzien):
-            return _opis_wzoru(wersja.wzor, wersja.przesuniecie, wersja.najwczesniej)
-    return ""
+    # `wzor_terminu` wybiera wersję tą samą drogą co `termin`, więc opis zgadza się z policzonym terminem.
+    try:
+        wzor, przesuniecie, najwczesniej = zbior.wzor_terminu(klucz, dzien)
+    except Odmowa:
+        # Pokaz woła to tylko po udanym `termin` na ten dzień, więc ta gałąź nie wystąpi. Gdyby wystąpiła,
+        # zostaje pusty opis, jak dotąd, bo wynik dla użytkownika nie może zmienić się w odmowę przez sam opis.
+        return ""
+    return _opis_wzoru(wzor, przesuniecie, najwczesniej)
 
 
 def _opis_wzoru(wzor: Wzor, przesuniecie: Przesuniecie, najwczesniej: Wzor | None) -> str:

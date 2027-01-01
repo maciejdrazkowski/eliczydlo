@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sqlite3
 from collections.abc import Iterator
@@ -128,3 +129,53 @@ def test_blad_usuniecia_wiersza_po_udanym_zapisie_zostaje_w_logu(
     assert (katalog / zapisany.klucz).read_bytes() == PLIK.tresc
     assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (1,)
     assert any("nie został usunięty" in rekord.getMessage() for rekord in caplog.records)
+
+
+def test_czekajacy_wiersz_przy_istniejacym_pliku_znika_przy_ponownym_zapisie(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    katalog = tmp_path / "pliki"
+
+    def zepsuta(_polaczenie: sqlite3.Connection) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    # Pierwsze polecenie zapisuje plik, ale usunięcie wiersza nie wychodzi. Plik jest, a wiersz czeka.
+    monkeypatch.setattr(plik_modul, "transakcja", zepsuta)
+    _wpis_dziennika(conn, POLECENIE_1)
+    with transakcja(conn):
+        zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE_1, teraz=TERAZ)
+    assert (katalog / zapisany.klucz).read_bytes() == PLIK.tresc
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (1,)
+
+    # Drugi zapis tej samej treści ponawia zapis, bo wiersz czeka, i ten wiersz usuwa.
+    monkeypatch.undo()
+    drugi = _zapis_w_polaczeniu(conn, katalog, POLECENIE_2)
+
+    assert drugi == zapisany
+    assert pliki_oczekujace(conn, POLECENIE_2) == ()
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+
+
+def test_wiersz_bez_sciezki_z_przeniesienia_rzuca_i_nic_nie_zmienia(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    katalog = tmp_path / "pliki"
+    klucz = "d" * 32
+    sha256 = hashlib.sha256(PLIK.tresc).hexdigest()
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO plik (klucz, nazwa, typ_mime, sciezka, sha256, rozmiar, utworzono) "
+            "VALUES (?, ?, ?, NULL, ?, ?, ?)",
+            (klucz, PLIK.nazwa, PLIK.typ_mime, sha256, len(PLIK.tresc), "2027-01-02T10:00:00.000Z"),
+        )
+    wiersz_plik: tuple[int] | None = conn.execute("SELECT id FROM plik WHERE klucz = ?", (klucz,)).fetchone()
+    assert wiersz_plik is not None
+    id_wiersza = wiersz_plik[0]
+    liczba_plikow: tuple[int] | None = conn.execute("SELECT COUNT(*) FROM plik").fetchone()
+    assert liczba_plikow is not None
+
+    # Bez ścieżki nie ma dokąd pisać. Program ma to powiedzieć wołającemu, a nie oddać sukces.
+    with pytest.raises(RuntimeError, match=f"id {id_wiersza} z przeniesienia"):
+        _zapis_w_polaczeniu(conn, katalog, POLECENIE_2)
+
+    assert conn.execute("SELECT COUNT(*) FROM plik").fetchone() == liczba_plikow
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+    assert not katalog.exists()

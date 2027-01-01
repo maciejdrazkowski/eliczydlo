@@ -653,28 +653,42 @@ def _przed_skutkiem[D: DataclassInstance, W, R, P](
 ) -> Wykonanie[W] | Kontekst:
     # Wszystko przed wywołaniem operacji: odczyt wiersza, odmowy i zapis `w_toku`. Gdy nic więcej nie ma
     # wykonać, oddaje gotowy wynik; w przeciwnym razie kontekst dla operacji.
-    with transakcja(k.conn):
-        wiersz = tabela.czytaj(k.conn, p.id_polecenia)
-        # Sprawdzenie idzie tu, po zajęciu blokady: wiersz mógł powstać od innego zlecenia z tym id po wstępnym odczycie.
-        if wiersz is not None and (wiersz.operacja != p.op.klucz or wiersz.skrot_danych != p.skrot_danych):
-            return _odmowa(p.op, p.id_polecenia, INNE_DANE, powtorka=True)
-        # Niepewna wysyłka nie wraca do wykonania, nawet gdy dziennik jest pusty.
-        if wiersz is not None and (wiersz.stan in ("wykonane", "niepewne") or _ma_wpisy(k.conn, p.id_polecenia)):
-            # Wiersz z wpisami w dzienniku albo już zakończony nie wykonuje się drugi raz.
-            if wiersz.stan in ("zlecone", "w_toku"):
-                # Proces zniknął po zapisie usługi, więc stan końcowy dopisuje się z dziennika.
-                try:
+    # Gdy wiersz pokazuje, że skutek mógł już zostać zapisany, błąd całej transakcji, także przy COMMIT, jest niepewny.
+    skutek_mogl = False
+    try:
+        with transakcja(k.conn):
+            wiersz = tabela.czytaj(k.conn, p.id_polecenia)
+            # Sprawdzenie idzie tu, po zajęciu blokady: wiersz mógł powstać od innego zlecenia z tym id po wstępnym odczycie.
+            if wiersz is not None and (wiersz.operacja != p.op.klucz or wiersz.skrot_danych != p.skrot_danych):
+                return _odmowa(p.op, p.id_polecenia, INNE_DANE, powtorka=True)
+            # Niepewna wysyłka nie wraca do wykonania, nawet gdy dziennik jest pusty.
+            if wiersz is not None and (wiersz.stan in ("wykonane", "niepewne") or _ma_wpisy(k.conn, p.id_polecenia)):
+                # Wiersz z wpisami w dzienniku albo już zakończony nie wykonuje się drugi raz.
+                skutek_mogl = True
+                if wiersz.stan in ("zlecone", "w_toku"):
+                    # Proces zniknął po zapisie usługi, więc stan końcowy dopisuje się z dziennika.
                     _koniec_po_zniknieciu(k, p.op, p.id_polecenia, teraz)
-                except (sqlite3.OperationalError, OSError) as blad:
-                    if _opis_bazy(blad) is None:
-                        raise
-                    raise _SkutekMogl() from blad
-            if _ma_poufne(p.op):
-                return _odmowa(p.op, p.id_polecenia, _JUZ_WYKONANE, powtorka=True)
-            return _pokaz(k, p.op, p.id_polecenia, _czytaj_po_koncu(k.conn, p.id_polecenia), powtorka=True)
-        opis = _sprawdz_wejscie(k, p.op, p.dane)
-        if opis is not None:
-            return _odmowa_przed_skutkiem(k, p, wiersz, opis)
+                if _ma_poufne(p.op):
+                    return _odmowa(p.op, p.id_polecenia, _JUZ_WYKONANE, powtorka=True)
+                return _pokaz(k, p.op, p.id_polecenia, _czytaj_po_koncu(k.conn, p.id_polecenia), powtorka=True)
+            opis = _sprawdz_wejscie(k, p.op, p.dane)
+            if opis is not None:
+                return _odmowa_przed_skutkiem(k, p, wiersz, opis)
+    except (sqlite3.OperationalError, OSError) as blad:
+        opis_bazy = _opis_bazy(blad)
+        if not skutek_mogl or opis_bazy is None:
+            raise
+        # Skutek mógł już zapisać poprzedni proces, więc błąd zapisu, także przy COMMIT, nie znaczy, że nic nie zapisano.
+        # Kod SQLite (przy OSError errno) idzie do logu, bez danych użytkownika.
+        kod = blad.sqlite_errorcode if isinstance(blad, sqlite3.Error) else blad.errno
+        logger.error(
+            "Zapis stanu końcowego %s nie udał się (%s, kod %s): polecenie %s w toku.",
+            p.op.klucz,
+            opis_bazy.kod,
+            kod,
+            p.id_polecenia,
+        )
+        raise _SkutekMogl() from blad
 
     przyg: Przygotowane[P] | None = None
     if p.op.potwierdzenie is not None:

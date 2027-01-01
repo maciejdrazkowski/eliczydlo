@@ -225,6 +225,19 @@ def _argv_wpis(*dodatkowe: str) -> list[str]:
     return ["kpir", "wpis", "--config", "firma.toml", "--nazwa", "Maj", *dodatkowe]
 
 
+def _sledz_odczyty(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    # Zapisuje nazwy plików czytanych przez `Path.read_bytes`, żeby test widział każdy odczyt
+    czytane: list[str] = []
+    oryginal = Path.read_bytes
+
+    def czytaj(self: Path) -> bytes:
+        czytane.append(self.name)
+        return oryginal(self)
+
+    monkeypatch.setattr(Path, "read_bytes", czytaj)
+    return czytane
+
+
 # Błąd programu zamiast odmowy
 
 
@@ -540,6 +553,7 @@ def test_zle_rozszerzenie_odmawia_przed_podgladem(
 ) -> None:
     _plik(tmp_path, "wyciag.txt", b"abc")
     przygotowania = _podmien(monkeypatch, "przygotuj", _przygotowane)
+    czytane = _sledz_odczyty(monkeypatch)
 
     kod = cli.main(_argv_wpis("--plik", "wyciag.txt"), _sr(tmp_path, WPIS))
 
@@ -547,6 +561,8 @@ def test_zle_rozszerzenie_odmawia_przed_podgladem(
     assert kod == cli.KOD_ODMOWA
     assert "Kod: operacje.zle_rozszerzenie" in out
     assert przygotowania == []
+    # Rozszerzenie sprawdza się przed odczytem, więc bajty pliku nie trafiają do pamięci
+    assert "wyciag.txt" not in czytane
 
 
 def test_za_duzy_plik_odmawia_przed_podgladem(
@@ -554,6 +570,7 @@ def test_za_duzy_plik_odmawia_przed_podgladem(
 ) -> None:
     _plik(tmp_path, "wyciag.csv", b"0123456789A")
     przygotowania = _podmien(monkeypatch, "przygotuj", _przygotowane)
+    czytane = _sledz_odczyty(monkeypatch)
 
     kod = cli.main(_argv_wpis("--plik", "wyciag.csv"), _sr(tmp_path, WPIS))
 
@@ -561,6 +578,8 @@ def test_za_duzy_plik_odmawia_przed_podgladem(
     assert kod == cli.KOD_ODMOWA
     assert "Kod: operacje.plik_za_duzy" in out
     assert przygotowania == []
+    # Rozmiar sprawdza się przed odczytem, więc za duży plik nie trafia do pamięci
+    assert "wyciag.csv" not in czytane
 
 
 def test_plik_o_rozmiarze_rownym_limitowi_idzie_do_podgladu(

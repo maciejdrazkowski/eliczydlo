@@ -13,8 +13,8 @@ from eliczydlo.silnik.odmowa import Odmowa
 
 
 class _BladNosnika(sqlite3.OperationalError):
-    # Kod błędu wiernie jak z SQLite przy błędzie odczytu nośnika (`SQLITE_IOERR_READ` ma podstawę `SQLITE_IOERR`).
-    sqlite_errorcode = sqlite3.SQLITE_IOERR
+    # Kod rozszerzony jak z SQLite przy błędzie odczytu nośnika. Program bierze z niego kod podstawowy maską `& 0xFF`.
+    sqlite_errorcode = sqlite3.SQLITE_IOERR_READ
     sqlite_errorname = "SQLITE_IOERR_READ"
 
 
