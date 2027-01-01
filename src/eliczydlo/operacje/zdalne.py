@@ -23,8 +23,17 @@ from eliczydlo.operacje.cli import (
     _najgorszy,
     _pliki,
 )
-from eliczydlo.operacje.deklaracja import PoleWejscia, Skutek, StanWykonania, WynikPlik, Zakres, sprawdz_plik
-from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU
+from eliczydlo.operacje.deklaracja import (
+    KOD_PLIK_ZA_DUZY,
+    KOD_ZLE_ROZSZERZENIE,
+    PoleWejscia,
+    Skutek,
+    StanWykonania,
+    WynikPlik,
+    Zakres,
+    sprawdz_plik,
+)
+from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU, sprawdz_baze_firmy
 from eliczydlo.operacje.wejscie_danych import bez_powtorzen, teksty_z_json, z_tekstow
 from eliczydlo.operacje.wykonanie import (
     Zlecenie,
@@ -53,14 +62,24 @@ if TYPE_CHECKING:
 _POLA_ZADANIA = frozenset({"wersja", "operacja", "id_polecenia", "dane", "potwierdzam", "przepisz", "pliki"})
 # Żądanie bez właściciela (pusty `--osoba`): odmowa zanim cokolwiek się wykona.
 KOD_BRAK_WLASCICIELA = "zdalne.brak_wlasciciela"
-# Firma ma config, ale nie ma pliku bazy: nie ma z czego czytać ani zapisywać.
-KOD_BAZA_BRAK = "zdalne.baza_brak"
 
 
 class ZakresZdalny(Enum):
     # ODCZYT przepuszcza tylko odczyty, np. kopię do pobrania
     ODCZYT = auto()
     PELNY = auto()
+
+
+# Odmowy z `sprawdz_plik`, tej samej reguly co w CLI i na stronie. Tylko one ida kodem odmowy, reszta to skladnia.
+_KODY_ODMOWY_PLIKU = frozenset({KOD_PLIK_ZA_DUZY, KOD_ZLE_ROZSZERZENIE})
+
+
+class _OdmowaPliku(Exception):
+    # Plik odrzucony przed czytaniem bajtów. Niesie id polecenia z nagłówka, żeby koperta miała to samo id co przy odmowie programu.
+    def __init__(self, odmowa: Odmowa, id_polecenia: str) -> None:
+        super().__init__(odmowa.komunikat)
+        self.odmowa = odmowa
+        self.id_polecenia = id_polecenia
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +118,9 @@ def obsluz(
         return _wyslij(wyjscie, _Odpowiedz(KOD_SKLADNIA, "odmowa", None, odmowy=(odmowa,)))
     try:
         zadanie = _czytaj_zadanie(wejscie, sr)
+    except _OdmowaPliku as blad:
+        # Odmowa pliku to odmowa programu, więc kod jak w CLI, a id polecenia już znany z nagłówka
+        return _wyslij(wyjscie, _Odpowiedz(KOD_ODMOWA, "odmowa", blad.id_polecenia, odmowy=(blad.odmowa.opis(),)))
     except Odmowa as blad:
         return _wyslij(wyjscie, _Odpowiedz(KOD_SKLADNIA, "odmowa", None, odmowy=(blad.opis(),)))
     # Brak pliku configu to odmowa w tej samej kopercie co inne odmowy, a nie wyjątek z odczytu firmy.
@@ -126,15 +148,7 @@ def _wykonaj(
     _sprawdz_potwierdzenie(op, zadanie)
     # Config bez pliku bazy to firma niezałożona albo z przeniesioną bazą. Nieznana operacja i zły zakres mają
     # pierwszeństwo, bo ich przywrócenie bazy nie naprawi.
-    if not sr.baza(config).is_file():
-        odmowa = OpisOdmowy(
-            kod=KOD_BAZA_BRAK,
-            komunikat="Firma ma config, ale nie ma pliku jej bazy, więc nie ma z czego czytać ani zapisywać.",
-            co_dalej="Załóż firmę albo przywróć bazę z kopii, potem ponów żądanie.",
-            pole=None,
-            przepisy=(),
-        )
-        return _Odpowiedz(KOD_ODMOWA, "odmowa", zadanie.id_polecenia, odmowy=(odmowa,))
+    sprawdz_baze_firmy(sr, config)
     if _wiele(op):
         return _wykonaj_wiele(sr, config, wykonawca, op, zadanie)
     teksty = teksty_z_json(op, zadanie.dane)
@@ -351,13 +365,20 @@ def _czytaj_zadanie(wejscie: BinaryIO, sr: Srodowisko) -> ZadanieZdalne:
         )
     dane = _napis_lub_brak(naglowek, "dane")
     operacja = _wymagany_napis(naglowek, "operacja")
+    try:
+        pliki = _czytaj_pliki(wejscie, naglowek.get("pliki"), sr, operacja)
+    except Odmowa as blad:
+        # Tylko odmowa pliku dostaje kod odmowy i id. Pozostałe błędy protokołu zostają składnią.
+        if blad.kod not in _KODY_ODMOWY_PLIKU:
+            raise
+        raise _OdmowaPliku(blad, id_polecenia) from None
     return ZadanieZdalne(
         operacja=operacja,
         id_polecenia=id_polecenia,
         dane="{}" if dane is None else dane,
         potwierdzam=_napis_lub_brak(naglowek, "potwierdzam"),
         przepisz=_napis_lub_brak(naglowek, "przepisz"),
-        pliki=_czytaj_pliki(wejscie, naglowek.get("pliki"), sr, operacja),
+        pliki=pliki,
     )
 
 

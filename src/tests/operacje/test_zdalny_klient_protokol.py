@@ -43,8 +43,9 @@ def ssh(monkeypatch: pytest.MonkeyPatch) -> _Atrapa:
         def __init__(self, argv: list[str], **_: object) -> None:
             atrapa.argv = tuple(argv)
             atrapa.wywolania.append(tuple(argv))
+            self.returncode = 0
 
-        def communicate(self, wejscie: bytes | None = None) -> tuple[bytes, bytes]:
+        def communicate(self, wejscie: bytes | None = None, timeout: float | None = None) -> tuple[bytes, bytes]:
             atrapa.wejscie = wejscie or b""
             return atrapa.wyjscie, atrapa.bledy
 

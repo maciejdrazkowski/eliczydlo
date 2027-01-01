@@ -1,0 +1,140 @@
+opis = "Pożyczka od wspólnika w spółce cywilnej na 10 000 zł w akcie notarialnym: zmiana umowy bez progu, podatek 50 zł pobiera notariusz, bez terminu PCC-3."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "10000.00"
+pozyczkodawca = "WSPOLNIK"
+akt_notarialny = true
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:22"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. d"
+cytat = "przy pożyczce udzielonej spółce przez wspólnika – kwota lub wartość pożyczki"
+tekst = "DU-2000-959.tj-2026-191.txt:169"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "pożyczkę udzieloną spółce przez wspólnika"
+tekst = "DU-2000-959.tj-2026-191.txt:41"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:209"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:313"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1474"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "WSPOLNIK"
+podstawy = [3]
+
+[[rachunek]]
+krok = "akt"
+dzialanie = "ustal"
+z = ["dane.akt_notarialny"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "10000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "50.000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "50"
+podstawy = [6]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.akt"]
+wynik = "notariusz"
+podstawy = [5]
+
+[wynik]
+podstawa = "10000"
+podatek = "50"
+
+[ustalenia]
+platnik = "notariusz"
+
+[autor]
+sesja = "978-980-PlatnikPcc"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "1017-RachunekB11b"
+dzien = 2027-01-01
+skrot = "54e3a32fed1b87bb9ca2faba74b0ec7d7888e1e3f3b0e86e000562181ef61552"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 1 ust. 1 pkt 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. d", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. i"]
+rachunek = "Pożyczka wspólnika dla spółki cywilnej w formie aktu notarialnego to zmiana umowy spółki (art. 1 ust. 3 pkt 1 PCC). Podstawa 10000 zł (art. 6 ust. 1 pkt 8 lit. d), stawka 0,5 % (art. 7 ust. 1 pkt 9), podatek 50 zł. Notariusz jest płatnikiem przy akcie notarialnym (art. 10 ust. 2), więc termin z art. 10 ust. 1 nie dotyczy spółki. Zwolnienie z art. 9 pkt 10 lit. i nie dotyczy spółki cywilnej. Wynagrodzenia notarialnego nie odliczono: wydruk go nie podaje, a pole oplaty jest oznaczone jako nie dotyczące pożyczki."
+
+[sprawdzenie.wynik]
+"podstawa" = "10000"
+"podatek" = "50"
+
+[sprawdzenie.ustalenia]
+"platnik" = "notariusz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 1 pkt 2; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 6 ust. 9 pkt 1; DU/2000/959 art. 9 pkt 10 lit. i."

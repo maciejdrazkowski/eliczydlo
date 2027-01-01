@@ -6,6 +6,7 @@ atrapa ładowania. Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -47,6 +48,10 @@ WZORZEC = """tabela|kolumna|typ
 kontrahent|id|INTEGER
 kontrahent|nazwa|TEXT
 kontrahent|dekret_id|INTEGER
+podmiot|id|INTEGER
+podmiot|entity_id|TEXT
+podmiot|nazwa|TEXT
+podmiot|utworzono_ts|TEXT
 kopia_zapasowa|id|INTEGER
 lista_plac|id|INTEGER
 lista_plac|kwota|TEXT
@@ -67,6 +72,7 @@ migracja|0267_utc|
 
 LOS = """stara|los|nowa|modul|powod
 kontrahent|scala|kontrahent_nowy|rdzen|test
+podmiot|zostaje|podmiot|rdzen|test
 kopia_zapasowa|scala|kopia_zapasowa_nowa|rdzen|test
 lista_plac|scala|lista_plac_nowa|place|test
 profil_podatkowy|scala|profil_podatkowy_nowa|rdzen|test
@@ -87,6 +93,9 @@ odtworzenie = "SELECT id, nazwa FROM kontrahent_nowy"
 id = "CALKOWITA"
 nazwa = "TEKST"
 dekret_id = "KLUCZ_NIEGOTOWY"
+
+[tabela.nieodtworzone]
+dekret_id = "moduł z dekretami nie jest jeszcze gotowy"
 
 [[tabela]]
 stara = "kopia_zapasowa"
@@ -110,11 +119,25 @@ id = "CALKOWITA"
 tabela = "kontrahent_nowy"
 warunek = "nazwa IS NOT NULL"
 opis = "kontrahent z nazwą"
+
+[[tabela]]
+stara = "podmiot"
+nowe = ["podmiot"]
+klucz = ["id"]
+odtworzenie = "SELECT id, nazwa, utworzono_ts FROM podmiot"
+
+[tabela.kolumny]
+id = "CALKOWITA"
+entity_id = "ENTITY_ID"
+nazwa = "TEKST"
+utworzono_ts = "CHWILA"
 """
 
 CONFIG = """[sciezki]
 baza_danych = "eliczydlo.db"
 """
+# NIP podmiotu w starej bazie, czyli jej `entity_id`.
+NIP_PODMIOTU = "1122003017"
 
 ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
 POZNIEJ = Zegar(staly=datetime(2026, 12, 31, 12, 0, 1, tzinfo=timezone.utc))
@@ -138,7 +161,7 @@ def _zaladuj(
     wybory: tuple[WyborSprawy, ...],
     zegar: Zegar,
 ) -> WynikLadowania:
-    # Atrapa ładowania: przenosi kontrahentów i kopie zapasowe, a przy `psuj` zmienia nazwę.
+    # Atrapa ładowania: przenosi kontrahentów, kopie zapasowe i podmiot, a przy `psuj` zmienia nazwę kontrahenta.
     # Odmowa karty podatkowej idzie z prawdziwej funkcji rdzen, która czyta tylko config.
     cel_karty = Cel(conn, wybory, zegar)
     rdzen._forma_w_configu(z, cel_karty)
@@ -152,6 +175,16 @@ def _zaladuj(
     conn.execute("CREATE TABLE kopia_zapasowa_nowa (id INTEGER PRIMARY KEY)")
     conn.execute("CREATE TABLE profil_podatkowy_nowa (id INTEGER PRIMARY KEY)")
     conn.execute("CREATE TABLE przeniesienie_id (stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER)")
+    conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nazwa TEXT, utworzono_ts TEXT)")
+    for wiersz in z.wiersze("podmiot"):
+        conn.execute(
+            "INSERT INTO podmiot (id, nazwa, utworzono_ts) VALUES (?, ?, ?)",
+            (wiersz["id"], wiersz["nazwa"], wiersz["utworzono_ts"]),
+        )
+        conn.execute(
+            "INSERT INTO przeniesienie_id VALUES ('podmiot', ?, 'podmiot', ?)",
+            (str(wiersz["id"]), wiersz["id"]),
+        )
     for wiersz in z.wiersze("kontrahent"):
         nazwa = wiersz["nazwa"]
         if USTAWIENIA["psuj"]:
@@ -235,6 +268,16 @@ def _stara_baza(plik: Path) -> None:
         conn.execute("CREATE TABLE schema_migrations (wersja TEXT PRIMARY KEY)")
         conn.execute("INSERT INTO schema_migrations (wersja) VALUES ('0001_start'), ('0267_utc')")
         conn.execute("INSERT INTO kontrahent (id, nazwa, dekret_id) VALUES (1, 'Kontrahent Próbny 1', NULL)")
+        # Prawdziwa stara baza zawsze ma jeden wiersz podmiotu, a `entity_id` to NIP firmy, jak w migracji 0016.
+        conn.execute(
+            "CREATE TABLE podmiot (id INTEGER PRIMARY KEY CHECK (id = 1), entity_id TEXT NOT NULL UNIQUE, "
+            "nazwa TEXT NOT NULL, utworzono_ts TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO podmiot (id, entity_id, nazwa, utworzono_ts) "
+            "VALUES (1, ?, 'Firma Próbna', '2026-01-01T00:00:00.000Z')",
+            (NIP_PODMIOTU,),
+        )
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
     finally:
         conn.close()
@@ -1195,4 +1238,26 @@ def test_wykonaj_bez_zgody_odmawia_i_wskazuje_polecenie_zatwierdz(
     odmowa = json.loads(capsys.readouterr().out)["odmowa"][0]
     assert odmowa["kod"] == "przeniesienie.brak_zatwierdzenia"
     assert "przeniesienie zatwierdz" in odmowa["co_dalej"]
+    assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA
+
+
+def test_katalog_bez_prawa_zapisu_odmawia_sprawdz_i_wykonaj_ze_sciezka(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    oryginalny = Path.mkdir
+
+    def mkdir(self: Path, *args: object, **kwargs: object) -> None:
+        # Root ignoruje chmod, więc brak zapisu do katalogu blokad podstawia się jak błąd systemu.
+        if self.name == "blokady":
+            raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(self))
+        oryginalny(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+
+    for wywolanie in (lambda: przelaczenie.sprawdz(_kontekst(swiat), ()), lambda: _wykonaj(swiat, skrot)):
+        with pytest.raises(Odmowa) as blad:
+            wywolanie()
+        assert blad.value.kod == "operacje.tylko_do_odczytu"
+        assert str(swiat) in blad.value.komunikat
     assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA

@@ -262,7 +262,10 @@ def main(argv: list[str]) -> int:
         stan=stan,
         zegar=Zegar(),
     )
-    return uruchom_lokalna(ust, ns.nowe_ksiegi, sys.stdin.buffer, sys.stdout)
+    # Wejście bez bufora: wątek czekający na nim trzymałby blokadę bufora, a interpreter przy wyjściu przerwałby proces
+    # sygnałem i ramka nie dostałaby kodu, po którym uruchamia dotychczasowy program albo wraca do wyboru.
+    wejscie = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
+    return uruchom_lokalna(ust, ns.nowe_ksiegi, wejscie, sys.stdout)
 
 
 def _kopie_dzienne(ust: UstawieniaStrony, stop: threading.Event, sr: Srodowisko) -> None:

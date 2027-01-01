@@ -60,8 +60,8 @@ def zapisz_plik(
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (klucz, plik.nazwa, plik.typ_mime, str(sciezka), sha256, len(plik.tresc), utworzono),
     )
-    plik_id = kursor.lastrowid
-    if plik_id is None:
+    nowe_id = kursor.lastrowid
+    if nowe_id is None:
         raise RuntimeError("SQLite nie zwrócił numeru zapisanego pliku.")
     # Treść czeka w bazie od razu, w tej samej transakcji co wpis, więc przerwanie między zatwierdzeniem a zapisem na dysku nie gubi pliku.
     _zapisz_oczekujacy(conn, id_polecenia, sciezka, plik.tresc, utworzono)
@@ -70,7 +70,7 @@ def zapisz_plik(
         conn,
         lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka),
     )
-    return ZapisanyPlik(id=plik_id, klucz=klucz)
+    return ZapisanyPlik(id=nowe_id, klucz=klucz)
 
 
 def pliki_oczekujace(conn: sqlite3.Connection, id_polecenia: str) -> tuple[str, ...]:

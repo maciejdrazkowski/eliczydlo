@@ -246,6 +246,7 @@ def test_zmiana_umowy_spolki_zapisuje_i_odczytuje_pola_uzywania(k: Kontekst) -> 
             Rodzaj.ZMIANA_UMOWY_SPOLKI,
             date(2026, 11, 10),
             Decimal("50000.00"),
+            forma_umowy=FormaUmowy.PISEMNA,
             oplaty=Decimal("0.00"),
             rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
             czas_uzywania=CzasUzywania.OKRESLONY,
@@ -260,6 +261,7 @@ def test_zmiana_umowy_spolki_zapisuje_i_odczytuje_pola_uzywania(k: Kontekst) -> 
     wiersz = baza.wczytaj(kk.conn, wynik.id)
     assert wiersz is not None
     assert wiersz.dane.rodzaj is Rodzaj.ZMIANA_UMOWY_SPOLKI
+    assert wiersz.dane.forma_umowy is FormaUmowy.PISEMNA
     assert wiersz.dane.oplaty == Decimal("0.00")
     assert wiersz.dane.rodzaj_zmiany is RodzajZmiany.UZYWANIE_NIEODPLATNE
     assert wiersz.dane.czas_uzywania is CzasUzywania.OKRESLONY
@@ -275,6 +277,7 @@ def test_uzywanie_bez_pola_oplat_zapisuje_sie_na_10_zl(k: Kontekst) -> None:
             Rodzaj.ZMIANA_UMOWY_SPOLKI,
             date(2026, 11, 10),
             Decimal("50000.00"),
+            forma_umowy=FormaUmowy.PISEMNA,
             rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
             czas_uzywania=CzasUzywania.OKRESLONY,
         ),
@@ -293,12 +296,50 @@ def test_uzywanie_z_oplatami_wiekszymi_od_zera_jest_odmowa(k: Kontekst) -> None:
                 Rodzaj.ZMIANA_UMOWY_SPOLKI,
                 date(2026, 11, 10),
                 Decimal("50000.00"),
+                forma_umowy=FormaUmowy.AKT_NOTARIALNY,
                 oplaty=Decimal("500.00"),
                 rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
                 czas_uzywania=CzasUzywania.OKRESLONY,
             ),
         )
     assert (blad.value.kod, blad.value.pole) == ("pcc.oplaty_bez_odliczenia", "oplaty")
+
+
+def test_uzywanie_w_akcie_nie_ma_terminu_ani_zobowiazania(k: Kontekst) -> None:
+    # Podatek pobiera notariusz, więc lista zobowiązań nie może każdego wspólnika wzywać do zapłaty drugi raz.
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.ZMIANA_UMOWY_SPOLKI,
+            date(2026, 11, 10),
+            Decimal("50000.00"),
+            forma_umowy=FormaUmowy.AKT_NOTARIALNY,
+            rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+            czas_uzywania=CzasUzywania.OKRESLONY,
+        ),
+    )
+    assert wynik.czynnosc.podatek == Decimal("10")
+    assert wynik.czynnosc.termin is None
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 10,00 zł. Podatek pobiera notariusz."
+    assert usluga.zobowiazania(kk, Okres.miesiac(2026, 11)) == ()
+
+
+def test_uzywanie_bez_formy_niczego_nie_zapisuje(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k)
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(
+            kk,
+            ZapiszCzynnosc(
+                Rodzaj.ZMIANA_UMOWY_SPOLKI,
+                date(2026, 11, 10),
+                Decimal("50000.00"),
+                rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+                czas_uzywania=CzasUzywania.OKRESLONY,
+            ),
+        )
+    assert (blad.value.kod, blad.value.pole) == ("pcc.brak_formy_umowy", "forma_umowy")
+    assert usluga.lista_czynnosci(kk).wiersze == ()
 
 
 def test_pozyczka_ujawniona_zapisuje_i_odczytuje_dzien_umowy(k: Kontekst) -> None:
@@ -506,6 +547,7 @@ def test_zero_zl_z_terminem_daje_obowiazek_pcc3_bez_kwoty(k: Kontekst) -> None:
             date(2026, 11, 10),
             Decimal("50.00"),
             pozyczkodawca=Pozyczkodawca.WSPOLNIK,
+            akt_notarialny=False,
         ),
     )
     assert wynik.czynnosc.podatek == Decimal("0")
@@ -515,6 +557,40 @@ def test_zero_zl_z_terminem_daje_obowiazek_pcc3_bez_kwoty(k: Kontekst) -> None:
     assert zobowiazania[0].kwota is None
     assert zobowiazania[0].termin.dzien == date(2026, 11, 24)
     assert zobowiazania[0].nazwa == "PCC-3 bez zapłaty: pożyczka zaciągnięta z 10.11.2026 (płacą wspólnicy solidarnie)"
+
+
+def test_pozyczka_wspolnika_w_akcie_nie_ma_terminu_ani_zobowiazania(k: Kontekst) -> None:
+    # Od aktu podatek pobiera notariusz (art. 10 ust. 2), więc wspólnicy nie mają terminu ani pozycji na liście.
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_ZACIAGNIETA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.WSPOLNIK,
+            akt_notarialny=True,
+        ),
+    )
+    assert wynik.czynnosc.podatek == Decimal("50")
+    assert wynik.czynnosc.termin is None
+    assert usluga.zobowiazania(kk, Okres.miesiac(2026, 11)) == ()
+
+
+def test_pozyczka_wspolnika_bez_aktu_odmawia_i_niczego_nie_zapisuje(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k)
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(
+            kk,
+            ZapiszCzynnosc(
+                Rodzaj.POZYCZKA_ZACIAGNIETA,
+                date(2026, 11, 10),
+                Decimal("10000.00"),
+                pozyczkodawca=Pozyczkodawca.WSPOLNIK,
+            ),
+        )
+    assert (blad.value.kod, blad.value.pole) == ("pcc.brak_aktu", "akt_notarialny")
+    assert usluga.lista_czynnosci(kk).wiersze == ()
 
 
 def test_operacje_pcc_sa_w_rejestrze() -> None:
@@ -616,3 +692,82 @@ def test_termin_w_dniu_zapłaty_nie_jest_oznaczony_jako_minely(k: Kontekst) -> N
     assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 80,00 zł. Termin zapłaty: 24.11.2026."
     [czynnosc] = usluga.lista_czynnosci(w_dniu_terminu).wiersze
     assert czynnosc.termin_tekst == "24.11.2026"
+
+
+# Bez odsetek kwota zależy od drugiego odczytania, więc zdanie podaje jego opis z obliczenia.
+def test_zdanie_pozyczki_zaciagnietej_od_podatnika_vat_bez_odsetek_mowi_o_drugim_odczytaniu(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_ZACIAGNIETA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.PODATNIK_VAT,
+            oprocentowana=False,
+            akt_notarialny=False,
+        ),
+    )
+    assert wynik.zdanie == (
+        "Zapisano czynność z 10.11.2026. Podatek: 50,00 zł. Termin zapłaty: 24.11.2026. "
+        "Pożyczka bez odsetek od podatnika VAT liczy się z podatkiem, bo nie wiadomo, czy leży w VAT."
+    )
+
+
+def test_zdanie_pozyczki_ujawnionej_od_podatnika_vat_bez_odsetek_mowi_o_drugim_odczytaniu(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_UJAWNIONA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.PODATNIK_VAT,
+            oprocentowana=False,
+            dzien_umowy=date(2026, 10, 1),
+            podatek_zaplacony=False,
+        ),
+    )
+    assert wynik.zdanie == (
+        "Zapisano czynność z 10.11.2026. Podatek: 2 000,00 zł. "
+        "Termin zapłaty minął 15.10.2026; program nie wie, czy podatek zapłacono. "
+        "Pożyczka bez odsetek od podatnika VAT liczy się z podatkiem, bo nie wiadomo, czy leży w VAT."
+    )
+
+
+def test_zdanie_pozyczki_zaciagnietej_od_innej_osoby_nie_mowi_o_drugim_odczytaniu(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_ZACIAGNIETA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.INNY,
+            oprocentowana=False,
+            akt_notarialny=False,
+        ),
+    )
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 50,00 zł. Termin zapłaty: 24.11.2026."
+
+
+# Spółka z o.o. nie płaci podatku od pożyczki, a biorący płaci kwotę z obliczenia, więc zdanie ją podaje.
+def test_zdanie_pozyczki_udzielonej_przez_spolke_zoo_podaje_podatek_bioracego(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(Rodzaj.POZYCZKA_UDZIELONA, date(2026, 11, 10), Decimal("10000.00"), oprocentowana=False),
+    )
+    assert wynik.zdanie == (
+        "Zapisano czynność z 10.11.2026. Podatek: 0,00 zł. Podatek w kwocie 50,00 zł płaci biorący pożyczkę."
+    )
+
+
+# W kwocie wolnej podatek biorącego wynosi 0 zł, więc zdanie zostaje bez zmian.
+def test_zdanie_pozyczki_udzielonej_przez_spolke_zoo_w_kwocie_wolnej_nie_podaje_podatku_bioracego(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(Rodzaj.POZYCZKA_UDZIELONA, date(2026, 11, 10), Decimal("1000.00"), oprocentowana=False),
+    )
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 0,00 zł."

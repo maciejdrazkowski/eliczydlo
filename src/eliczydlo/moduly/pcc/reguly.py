@@ -14,6 +14,8 @@ from eliczydlo.moduly.pcc.dane import (
     DaneZbiorczej,
     DeklaracjaRodziny,
     FormaUmowy,
+    PLATNIK_NOTARIUSZ,
+    PLATNIK_WSPOLNICY,
     Pozyczkodawca,
     Rodzaj,
     RodzajZmiany,
@@ -294,11 +296,17 @@ def _podatek_pozyczki_od_innej(r: Rachunek, d: DanePcc) -> Kwota:
     # Pożyczka od innej osoby liczy się tak samo także dla osoby z I grupy w spółce z o.o. (lit. d), więc pytanie o akt jest tu wspólne.
     if d.akt_notarialny is None:
         raise _brak_aktu((PCC_10_2,))
-    r.ustal("akt", "Umowa w formie aktu notarialnego", d.akt_notarialny, "Umowa zawarta u notariusza, art. 10 ust. 2.", (PCC_10_2,))
+    # Opis mówi to samo co wartość: bez aktu notariusz nie pobiera podatku, więc płatnikiem jest biorący.
+    opis_aktu = (
+        "Umowa zawarta u notariusza, art. 10 ust. 2."
+        if d.akt_notarialny
+        else "Umowa nie ma formy aktu notarialnego, więc notariusz nie pobiera podatku, art. 10 ust. 2."
+    )
+    r.ustal("akt", "Umowa w formie aktu notarialnego", d.akt_notarialny, opis_aktu, (PCC_10_2,))
     podatek = _podatek_od_kwoty(r, wartosc, "pcc.pozyczka_stawka", "podatek", podstawa_przepisy=(PCC_6_1_7,))
     if d.akt_notarialny:
         # Notariusz pobiera podatek od aktu, więc nie ma terminu płatnika (art. 10 ust. 2).
-        r.ustal("platnik", "Płatnik", "notariusz", "Podatek pobiera notariusz", (PCC_10_2,))
+        r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobiera notariusz", (PCC_10_2,))
     else:
         r.termin("pcc.termin_zaplaty", r.dzien)
     return podatek
@@ -393,6 +401,16 @@ def _termin_ujawnionej(r: Rachunek, dzien_umowy: date, *, po_powolaniu: bool) ->
         r.termin("pcc.termin_zaplaty", r.dzien, jako="pcc.termin_po_powolaniu")
 
 
+def _ustal_krag(r: Rachunek, krag: bool) -> None:
+    # Przy odpowiedzi „nie” opis mówi wprost, że osoba nie jest z kręgu, bo inaczej ślad przeczyłby wartości.
+    opis = (
+        "Osoba z kręgu, o którym mowa w art. 4a ust. 1 SD."
+        if krag
+        else "Osoba nie jest z kręgu, o którym mowa w art. 4a ust. 1 SD."
+    )
+    r.ustal("krag", "Osoba z kręgu art. 4a SD", krag, opis, (SD_4A_1,))
+
+
 def pozyczka_i_grupa(r: Rachunek, d: DanePcc) -> Obliczenie:
     # Pożyczka od osoby z I grupy w JDG: zwolnienie zależy od kwoty wolnej po doliczeniu wcześniejszych nabyć i od przelewu.
     if d.wczesniej_od_tej_osoby is None:
@@ -412,7 +430,7 @@ def pozyczka_i_grupa(r: Rachunek, d: DanePcc) -> Obliczenie:
         _platnik_nie_notariusz(r)
     if d.osoba_z_art_4a is None:
         raise _brak_kregu_rodziny()
-    r.ustal("krag", "Osoba z kręgu art. 4a SD", d.osoba_z_art_4a, "Osoba z kręgu, o którym mowa w art. 4a ust. 1 SD.", (SD_4A_1,))
+    _ustal_krag(r, d.osoba_z_art_4a)
     nadwyzka = _nadwyzka(r, wartosc, razem, kwota_wolna)
     if d.osoba_z_art_4a:
         if d.pieniadze_na_rachunek is None:
@@ -428,7 +446,7 @@ def pozyczka_i_grupa(r: Rachunek, d: DanePcc) -> Obliczenie:
         return r.wynik(zwolnienie)
     podatek = _podatek_od_kwoty(r, nadwyzka, "pcc.pozyczka_stawka", "podatek", (PCC_7_1_4,), podstawa_przepisy=(PCC_6_1_7,))
     if d.akt_notarialny:
-        r.ustal("platnik", "Płatnik", "notariusz", "Podatek pobiera notariusz", (PCC_10_2,))
+        r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobiera notariusz", (PCC_10_2,))
     else:
         r.termin("pcc.termin_zaplaty", r.dzien)
     return r.wynik(podatek)
@@ -450,12 +468,17 @@ def pozyczka_jdg(r: Rachunek, d: DanePcc) -> Obliczenie:
 
 
 def _pozyczka_wspolnika_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
-    # Pożyczka wspólnika to zmiana umowy spółki, więc nie ma progu i płacą ją wspólnicy solidarnie.
+    # Pożyczka wspólnika to zmiana umowy spółki, więc nie ma progu. Od aktu płaci notariusz (art. 10 ust. 2), bez aktu wspólnicy.
+    if d.akt_notarialny is None:
+        raise _brak_aktu((PCC_10_2,))
     wartosc = r.dana("wartosc", "Wartość pożyczki", d.wartosc, Jednostka.ZL)
     r.ustal("zmiana_umowy", "Pożyczka wspólnika jest zmianą umowy spółki", True, "Zmiana umowy spółki", (PCC_1_3_1,))
     podatek = _podatek_od_kwoty(r, wartosc, "pcc.umowa_spolki_stawka", "podatek", podstawa_przepisy=(PCC_6_1_8D,))
-    r.ustal("platnik", "Płatnik", "wspólnicy solidarnie", "Podatek płacą wspólnicy solidarnie", (PCC_4_9, PCC_5_2))
-    r.termin("pcc.termin_zaplaty", r.dzien)
+    if d.akt_notarialny:
+        r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobiera notariusz", (PCC_10_2,))
+    else:
+        r.ustal("platnik", "Płatnik", PLATNIK_WSPOLNICY, "Podatek płacą wspólnicy solidarnie", (PCC_10_2, PCC_4_9, PCC_5_2))
+        r.termin("pcc.termin_zaplaty", r.dzien)
     return r.wynik(podatek)
 
 
@@ -557,7 +580,7 @@ def umowa_spolki_zoo(r: Rachunek, d: DanePcc) -> Obliczenie:
             r.ustal("forma", "Forma umowy", "S24", "Umowa w S24, więc podatku nie pobiera notariusz.", (PCC_10_2,))
             r.termin("pcc.termin_zaplaty", r.dzien)
         case FormaUmowy.AKT_NOTARIALNY:
-            r.ustal("platnik", "Płatnik", "notariusz", "Podatek pobiera notariusz", (PCC_10_2,))
+            r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobiera notariusz", (PCC_10_2,))
         case _:
             assert_never(forma)
     return r.wynik(podatek)
@@ -613,7 +636,7 @@ def _brak_formy() -> Odmowa:
     # Forma decyduje, czy umowę pobiera notariusz jako płatnik (art. 10 ust. 2).
     return Odmowa(
         "pcc.brak_formy_umowy",
-        "Nie wiadomo, czy umowę zawarto w S24, czy u notariusza.",
+        "Nie wiadomo, w jakiej formie zawarto umowę.",
         "Wybierz formę umowy.",
         pole="forma_umowy",
         przepisy=(PCC_10_2,),
@@ -707,13 +730,14 @@ def _lit_zmiany(rodzaj: RodzajZmiany) -> tuple[Podstawa, ...]:
             assert_never(rodzaj)
 
 
-def _platnik_zmiany(r: Rachunek, forma: FormaUmowy | None, zwykly: str, przepisy: tuple[Podstawa, ...]) -> None:
+def _platnik_zmiany(r: Rachunek, forma: FormaUmowy, zwykly: str, przepisy: tuple[Podstawa, ...]) -> None:
     # Notariusz pobiera podatek od aktu notarialnego, więc przy nim nie ma terminu płatnika.
     if forma is FormaUmowy.AKT_NOTARIALNY:
-        r.ustal("platnik", "Płatnik", "notariusz", "Podatek pobiera notariusz", (PCC_10_2,))
+        r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobiera notariusz", (PCC_10_2,))
         return
+    # Płatnika bez aktu wyznacza też art. 10 ust. 2, bo tylko akt daje pobór przez notariusza.
     r.termin("pcc.termin_zaplaty", r.dzien)
-    r.ustal("platnik", "Płatnik", zwykly, f"Podatek płaci {zwykly}", przepisy)
+    r.ustal("platnik", "Płatnik", zwykly, f"Podatek płaci {zwykly}", (PCC_10_2, *przepisy))
 
 
 def _podatek_zmiany(
@@ -767,7 +791,7 @@ def _oplaty_bez_pytania(d: DanePcc) -> Decimal:
     return Decimal("0") if d.oplaty is None else d.oplaty
 
 
-def _oplaty_bez_odliczenia(oplaty: Decimal, forma: FormaUmowy | None, uzywanie: bool) -> None:
+def _oplaty_bez_odliczenia(oplaty: Decimal, forma: FormaUmowy, uzywanie: bool) -> None:
     # W spółce cywilnej opłaty odlicza się tylko przy akcie notarialnym, a przy używaniu nigdy. Program nie liczy tego po cichu, tylko odmawia.
     # Usługa odrzuca ujemne i nieogroszone opłaty przed regułą, więc niezerowa wartość to dodatnia kwota.
     if oplaty and (forma is not FormaUmowy.AKT_NOTARIALNY or uzywanie):
@@ -795,7 +819,7 @@ def umowa_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
         "podstawa_surowa", "Wartość wkładów pomniejszona o opłaty", wartosc, oplaty_kwota, przepisy=(PCC_6_1_8A, PCC_6_9)
     )
     podatek = _podatek_od_kwoty(r, podstawa_surowa, "pcc.umowa_spolki_stawka", "podatek")
-    _platnik_zmiany(r, forma, "wspólnicy solidarnie", (PCC_4_9, PCC_5_2))
+    _platnik_zmiany(r, forma, PLATNIK_WSPOLNICY, (PCC_4_9, PCC_5_2))
     return r.wynik(podatek)
 
 
@@ -808,10 +832,9 @@ def zmiana_umowy_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
         czas = _czas_uzywania(d)
         if czas is CzasUzywania.NIEOKRESLONY_W_MIARE:
             raise _uzywanie_w_miare()
-    # Przy używaniu forma nie wchodzi do rachunku: wynik jest ten sam, a płatnik to wspólnicy, więc brak formy nie blokuje.
-    if d.forma_umowy is None and rodzaj is not RodzajZmiany.UZYWANIE_NIEODPLATNE:
-        raise _brak_formy()
-    forma = d.forma_umowy
+    # Forma nie zmienia podatku od używania, ale zmienia płatnika: od aktu podatek pobiera notariusz (art. 10 ust. 2).
+    # Bez formy program nie zgaduje, tylko odmawia.
+    forma = _forma(d)
     if forma is FormaUmowy.S24:
         raise _s24_nie_dotyczy_spolki_cywilnej()
     uzywanie = rodzaj is RodzajZmiany.UZYWANIE_NIEODPLATNE
@@ -819,7 +842,7 @@ def zmiana_umowy_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
     _oplaty_bez_odliczenia(oplaty, forma, uzywanie=uzywanie)
     r.ustal("zmiana_umowy", "Zmiana umowy spółki osobowej", True, "Za zmianę umowy spółki osobowej uważa się wkład, pożyczkę wspólnika, dopłaty i nieodpłatne używanie.", (PCC_1_3_1,))
     podatek = _podatek_zmiany(r, d, Decimal("0"), oplaty, czas, _lit_zmiany(rodzaj))
-    _platnik_zmiany(r, forma, "wspólnicy solidarnie", (PCC_4_9, PCC_5_2))
+    _platnik_zmiany(r, forma, PLATNIK_WSPOLNICY, (PCC_4_9, PCC_5_2))
     return r.wynik(podatek)
 
 
@@ -891,7 +914,7 @@ def pozyczka_i_grupa_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
         _platnik_nie_notariusz(r)
     if d.osoba_z_art_4a is None:
         raise _brak_kregu_rodziny()
-    r.ustal("krag", "Osoba z kręgu art. 4a SD", d.osoba_z_art_4a, "Osoba z kręgu, o którym mowa w art. 4a ust. 1 SD.", (SD_4A_1,))
+    _ustal_krag(r, d.osoba_z_art_4a)
     if d.osoba_z_art_4a:
         if d.pieniadze_na_rachunek is None:
             raise _brak_dowodu_przelewu()
@@ -904,12 +927,12 @@ def pozyczka_i_grupa_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
     if d.osoba_z_art_4a and d.pieniadze_na_rachunek and (d.akt_notarialny or d.deklaracja is DeklaracjaRodziny.ZLOZONA_W_TERMINIE):
         if d.akt_notarialny:
             # Notariusz pobiera podatek od aktu, także gdy zwolnienie daje zero.
-            r.ustal("platnik", "Płatnik", "notariusz", "Podatek pobiera notariusz", (PCC_10_2,))
+            r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobiera notariusz", (PCC_10_2,))
         return r.wynik(r.zero("podatek", "Podatek", "nadwyżka zwolniona dla najbliższej rodziny", (PCC_9_10B,), (nadwyzka,)))
     if d.akt_notarialny and not (d.osoba_z_art_4a and not d.pieniadze_na_rachunek):
         # Podatek pobrał notariusz przy akcie, więc nic nie zostało do zapłaty.
         podstawa = r.zaokraglij("podstawa", "Podstawa opodatkowania", nadwyzka, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1, PCC_6_1_7))
-        r.ustal("platnik", "Płatnik", "notariusz", "Podatek pobrał notariusz", (PCC_10_2, PCC_10_3))
+        r.ustal("platnik", "Płatnik", PLATNIK_NOTARIUSZ, "Podatek pobrał notariusz", (PCC_10_2, PCC_10_3))
         return r.wynik(r.zero("podatek", "Podatek", "podatek pobrał notariusz", (PCC_10_2, PCC_10_3, PCC_7_1_4), (podstawa,)))
     # Bez dowodu wpływu pieniędzy z rodziny stawka 20 % należy się z art. 7 ust. 5 pkt 2 bez pytania o zapłatę. W innych razach z art. 7 ust. 5 pkt 1 i pytanie o zapłatę rozstrzyga.
     if not (d.osoba_z_art_4a and not d.pieniadze_na_rachunek):
@@ -922,7 +945,7 @@ def pozyczka_i_grupa_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
     return r.wynik(podatek)
 
 
-def pozyczka_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
+def _dzien_ujawnionej(r: Rachunek, d: DanePcc) -> date:
     if d.dzien_umowy is None:
         raise Odmowa(
             "pcc.brak_dnia_umowy",
@@ -943,41 +966,21 @@ def pozyczka_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
             pole="dzien_umowy",
             przepisy=(PCC_3_1_4,),
         )
-    pozyczkodawca = d.pozyczkodawca
-    match pozyczkodawca:
-        case None:
-            raise _brak_pozyczkodawcy()
-        case Pozyczkodawca.WSPOLNIK:
-            if r.cechy.forma is Forma.SPOLKA_ZOO:
-                # Spółka z o.o. nie płaci PCC od pożyczki wspólnika, art. 9 pkt 10 lit. i.
-                return r.wynik(r.zero("podatek", "Podatek", "pożyczka wspólnika spółki z o.o.", (PCC_9_10I,)))
-            if r.cechy.forma is Forma.SPOLKA_CYWILNA:
-                raise Odmowa(
-                    "pcc.ujawniona_od_wspolnika",
-                    "Pożyczka wspólnika dla spółki cywilnej to zmiana umowy spółki i program nie liczy dla niej stawki 20 %.",
-                    "Ustal podatek z doradcą.",
-                    pole="pozyczkodawca",
-                    przepisy=(PCC_1_3_1, PCC_6_1_8D),
-                )
-            raise _brak_wspolnikow()
-        case Pozyczkodawca.I_GRUPA:
-            # Spółka z o.o. nie ma rodziny, więc I grupa liczy się tu jak inna osoba. W JDG liczy się osobno, a w spółce cywilnej odmawia się.
-            if r.cechy.forma is Forma.JDG:
-                return pozyczka_i_grupa_ujawniona(r, d)
-            if r.cechy.forma is not Forma.SPOLKA_ZOO:
-                raise _odmowa_i_grupy()
-        case Pozyczkodawca.PODATNIK_VAT:
-            # Od odsetek zależy, czy pożyczka leży w VAT. Bez odsetek liczy się jak od innej osoby, z drugim odczytaniem.
-            oprocentowana = d.oprocentowana
-            if oprocentowana is None:
-                raise _brak_oprocentowania()
-            if oprocentowana:
-                return r.wynik(r.zero("podatek", "Podatek", "pożyczka w ramach VAT", (PCC_2_4_A, PCC_2_4_B)))
-            _drugie_odczytanie(r)
-        case Pozyczkodawca.INNY:
-            pass
-        case _:
-            assert_never(pozyczkodawca)
+    return dzien_umowy
+
+
+def _ujawniona_od_podatnika_vat(r: Rachunek, d: DanePcc, dzien_umowy: date) -> Obliczenie:
+    # Od odsetek zależy, czy pożyczka leży w VAT. Bez odsetek liczy się jak od innej osoby, z drugim odczytaniem.
+    oprocentowana = d.oprocentowana
+    if oprocentowana is None:
+        raise _brak_oprocentowania()
+    if oprocentowana:
+        return r.wynik(r.zero("podatek", "Podatek", "pożyczka w ramach VAT", (PCC_2_4_A, PCC_2_4_B)))
+    _drugie_odczytanie(r)
+    return _ujawniona_liczona(r, d, dzien_umowy)
+
+
+def _ujawniona_liczona(r: Rachunek, d: DanePcc, dzien_umowy: date) -> Obliczenie:
     wartosc = r.dana("wartosc", "Kwota pożyczki", d.wartosc, Jednostka.ZL)
     # Próg sprawdza się na kwocie z groszami na dzień umowy, a nie na dzień powołania.
     prog = r.przepis("pcc.pozyczka_zwolnienie", dzien_umowy)
@@ -991,6 +994,70 @@ def pozyczka_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
     )
     _termin_ujawnionej(r, dzien_umowy, po_powolaniu=True)
     return r.wynik(podatek)
+
+
+def pozyczka_ujawniona_jdg(r: Rachunek, d: DanePcc) -> Obliczenie:
+    dzien_umowy = _dzien_ujawnionej(r, d)
+    pozyczkodawca = d.pozyczkodawca
+    match pozyczkodawca:
+        case None:
+            raise _brak_pozyczkodawcy()
+        case Pozyczkodawca.WSPOLNIK:
+            raise _brak_wspolnikow()
+        case Pozyczkodawca.I_GRUPA:
+            # W JDG I grupa liczy się osobno, z kwotą wolną po doliczeniu wcześniejszych nabyć.
+            return pozyczka_i_grupa_ujawniona(r, d)
+        case Pozyczkodawca.PODATNIK_VAT:
+            return _ujawniona_od_podatnika_vat(r, d, dzien_umowy)
+        case Pozyczkodawca.INNY:
+            return _ujawniona_liczona(r, d, dzien_umowy)
+        case _:
+            assert_never(pozyczkodawca)
+
+
+def pozyczka_ujawniona_spolki_cywilnej(r: Rachunek, d: DanePcc) -> Obliczenie:
+    dzien_umowy = _dzien_ujawnionej(r, d)
+    pozyczkodawca = d.pozyczkodawca
+    match pozyczkodawca:
+        case None:
+            raise _brak_pozyczkodawcy()
+        case Pozyczkodawca.WSPOLNIK:
+            raise Odmowa(
+                "pcc.ujawniona_od_wspolnika",
+                "Pożyczka wspólnika dla spółki cywilnej to zmiana umowy spółki i program nie liczy dla niej stawki 20 %.",
+                "Ustal podatek z doradcą.",
+                pole="pozyczkodawca",
+                przepisy=(PCC_1_3_1, PCC_6_1_8D),
+            )
+        case Pozyczkodawca.I_GRUPA:
+            # W spółce cywilnej I grupa się nie liczy, bo biorącymi jest kilku wspólników.
+            raise _odmowa_i_grupy()
+        case Pozyczkodawca.PODATNIK_VAT:
+            return _ujawniona_od_podatnika_vat(r, d, dzien_umowy)
+        case Pozyczkodawca.INNY:
+            return _ujawniona_liczona(r, d, dzien_umowy)
+        case _:
+            assert_never(pozyczkodawca)
+
+
+def pozyczka_ujawniona_spolki_zoo(r: Rachunek, d: DanePcc) -> Obliczenie:
+    dzien_umowy = _dzien_ujawnionej(r, d)
+    pozyczkodawca = d.pozyczkodawca
+    match pozyczkodawca:
+        case None:
+            raise _brak_pozyczkodawcy()
+        case Pozyczkodawca.WSPOLNIK:
+            # Spółka z o.o. nie płaci PCC od pożyczki wspólnika, art. 9 pkt 10 lit. i.
+            return r.wynik(r.zero("podatek", "Podatek", "pożyczka wspólnika spółki z o.o.", (PCC_9_10I,)))
+        case Pozyczkodawca.I_GRUPA:
+            # Spółka z o.o. nie ma rodziny, więc I grupa liczy się tu jak inna osoba. Lit. c wskazuje zaliczenie do I grupy.
+            return _ujawniona_liczona(r, d, dzien_umowy)
+        case Pozyczkodawca.PODATNIK_VAT:
+            return _ujawniona_od_podatnika_vat(r, d, dzien_umowy)
+        case Pozyczkodawca.INNY:
+            return _ujawniona_liczona(r, d, dzien_umowy)
+        case _:
+            assert_never(pozyczkodawca)
 
 
 ZAKUP = Wybor(
@@ -1069,7 +1136,11 @@ ZMIANA_UMOWY_SPOLKI = Wybor(
 POZYCZKA_UJAWNIONA = Wybor(
     klucz="pcc.pozyczka_ujawniona",
     od=OD,
-    wiersze=(Wiersz(gdy=Gdy(), regula=pozyczka_ujawniona, okno=Okno(OD, None)),),
+    wiersze=(
+        Wiersz(gdy=Gdy(forma=(Forma.JDG,)), regula=pozyczka_ujawniona_jdg, okno=Okno(OD, None)),
+        Wiersz(gdy=Gdy(forma=(Forma.SPOLKA_CYWILNA,)), regula=pozyczka_ujawniona_spolki_cywilnej, okno=Okno(OD, None)),
+        Wiersz(gdy=Gdy(forma=(Forma.SPOLKA_ZOO,)), regula=pozyczka_ujawniona_spolki_zoo, okno=Okno(OD, None)),
+    ),
 )
 
 # Tabele o różnych wejściach trafiają do jednej listy, a spis przyjmuje każdą z nich.

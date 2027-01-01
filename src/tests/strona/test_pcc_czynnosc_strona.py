@@ -178,7 +178,7 @@ def _dane(**pola: str) -> dict[str, str]:
         (
             SPOLKA_CYWILNA,
             {"rodzaj": "ZMIANA_UMOWY_SPOLKI", "rodzaj_zmiany": "UZYWANIE_NIEODPLATNE"},
-            BAZA | {"rodzaj_zmiany", "czas_uzywania"},
+            BAZA | {"forma_umowy", "rodzaj_zmiany", "czas_uzywania"},
         ),
         (SPOLKA_ZOO, {"rodzaj": "UMOWA_SPOLKI"}, BAZA | {"forma_umowy", "oplaty"}),
         (
@@ -245,8 +245,8 @@ def test_odmowa_zapisu_zachowuje_wartosci_i_zestaw_pol(
 @pytest.mark.parametrize(
     ("dzien", "wykonane"),
     [
-        # Format z kalendarza to dd.mm.rrrr, więc ISO nie przechodzi walidacji pola przed usługą
-        ("2027-01-02", 0),
+        # Luty nie ma 31 dni, więc pole odmawia przed usługą
+        ("31.02.2026", 0),
         # Dzień z przyszłości odmawia usługa, więc dochodzi do niej jedno polecenie
         ("02.01.2027", 1),
     ],

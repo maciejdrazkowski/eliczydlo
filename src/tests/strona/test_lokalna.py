@@ -14,11 +14,13 @@ import os
 import re
 import socket
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import urlsplit
@@ -29,6 +31,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from eliczydlo import wejscie_cli
+from eliczydlo.moduly.rdzen.baza import wstaw_podmiot
 from eliczydlo.moduly.rdzen.dane import ZrobKopie
 from eliczydlo.operacje.deklaracja import StanWykonania
 from eliczydlo.operacje.srodowisko import Srodowisko, srodowisko_programu
@@ -36,7 +39,9 @@ from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
 from eliczydlo.przeniesienie import blokada
 from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.baza.kopia import KATALOG_KOPII, kopie
+from eliczydlo.silnik.baza.okno import zmien_od
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
+from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import (
     NAZWA_NOWEJ_BAZY,
@@ -218,6 +223,41 @@ def test_zamkniecie_wejscia_konczy_proces_kodem_0(serwer: _Serwer) -> None:
     serwer.watek.join(CZAS_CZEKANIA_S)
     assert serwer.wynik == [0]
     assert not (serwer.stan / NAZWA_STANU).exists()
+
+
+def test_zakonczenie_przy_otwartym_wejsciu_oddaje_kod_0_a_nie_sygnal(tmp_path: Path) -> None:
+    # Prawdziwy proces, bo usterka wychodzi dopiero przy zamykaniu interpretera: ramka trzyma wejście otwarte,
+    # a wątek, który na nim czeka, nie może zatrzymać wyjścia. Bez kodu ramka nie uruchomi dotychczasowego programu.
+    stan_okna = tmp_path / "stan"
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    srodowisko = {
+        **os.environ,
+        "HOME": str(dom),
+        "APPDATA": str(dom),
+        "XDG_STATE_HOME": str(stan_okna),
+        "LOCALAPPDATA": str(stan_okna),
+    }
+    with subprocess.Popen(
+        [sys.executable, "-m", "eliczydlo.wejscie_cli", "strona-lokalna"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        env=srodowisko,
+        cwd=Path(wejscie_cli.__file__).parents[1],
+    ) as proces:
+        try:
+            assert proces.stdout is not None
+            assert proces.stderr is not None
+            adres = json.loads(proces.stdout.readline())["adres"]
+            [plik_stanu] = stan_okna.glob(f"*/{NAZWA_STANU}")
+            odpowiedz = httpx.post(adres + "/zakoncz", headers={NAGLOWEK_KLUCZA: _klucz(plik_stanu.parent)})
+            assert odpowiedz.status_code == 202
+            assert proces.wait(CZAS_CZEKANIA_S) == 0, proces.stderr.read()
+        finally:
+            proces.kill()
 
 
 def test_drugi_start_w_tym_samym_stanie_daje_odmowe(serwer: _Serwer, tmp_path: Path) -> None:
@@ -633,9 +673,23 @@ def test_blad_zapisu_znacznika_przy_starcie_nie_przerywa_startu(
     assert "brak miejsca na dysku" in caplog.text
 
 
+def _zaloz_podmiot(baza: Path, nip: str) -> None:
+    """Wpisuje podmiot i nazwę firmy w bazie, jak `_utworz_baze`. Bez nich `wczytaj_firme` daje `firma.brak`."""
+    teraz = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
+    od = date(2027, 1, 1)
+    conn = otworz(baza)
+    try:
+        with transakcja(conn):
+            wstaw_podmiot(conn, nip, od, teraz)
+            zmien_od(conn, "ustawienie", od, {"wartosc": f"Firma {nip}"}, {"klucz": "firma.nazwa"}, teraz=teraz)
+    finally:
+        conn.close()
+
+
 def _jedna_nowa_firma(tmp_path: Path) -> Path:
-    """Firma NIP w rejestrze w stanie NOWA. Zwraca config."""
+    """Firma NIP w rejestrze w stanie NOWA, z podmiotem i nazwą. Zwraca config."""
     _firma_w_rejestrze(tmp_path, "NOWA")
+    _zaloz_podmiot(tmp_path / NIP / NAZWA_NOWEJ_BAZY, NIP)
     return (tmp_path / NIP / "config.toml").resolve()
 
 
@@ -643,6 +697,7 @@ def _dwie_nowe_firmy(tmp_path: Path) -> tuple[Path, Path]:
     """Dwie firmy NOWA w rejestrze, w kolejności dopisania. Zwraca ich configi."""
     config_a = _jedna_nowa_firma(tmp_path)
     config_b = _config_firmy(tmp_path, "NOWA", NIP_DRUGI)
+    _zaloz_podmiot(config_b.parent / NAZWA_NOWEJ_BAZY, NIP_DRUGI)
     dopisz_firme(tmp_path / "podmioty.toml", WpisFirmy(id=NIP_DRUGI, nazwa=f"Firma {NIP_DRUGI}", config=config_b))
     return config_a, config_b
 

@@ -1,0 +1,176 @@
+opis = "Oddanie spółce przez wspólnika rzeczy wartej 50 000 zł do nieodpłatnego używania na czas określony, w akcie notarialnym: 4 % to 2000 zł, podatek 10 zł pobiera notariusz, bez terminu dla wspólników."
+na_dzien = 2027-03-03
+brak = ["czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "50000.00"
+forma_umowy = "AKT_NOTARIALNY"
+oplaty = "0.00"
+rodzaj_zmiany = "UZYWANIE_NIEODPLATNE"
+czas_uzywania = "OKRESLONY"
+
+[[fakt]]
+id = "udzial"
+klucz = "pcc.uzywanie_udzial"
+wartosc = "0.04"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki, pożyczkę udzieloną spółce przez wspólnika, dopłaty oraz oddanie przez wspólnika spółce rzeczy lub praw majątkowych do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:41"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. e"
+cytat = "przy oddaniu spółce rzeczy lub praw majątkowych do nieodpłatnego używania – roczna wartość nieodpłatnego używania, którą przyjmuje się w wysokości 4 % wartości rynkowej rzeczy lub prawa majątkowego oddanego do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:170"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:186"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:209"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:313"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1474"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "UZYWANIE_NIEODPLATNE"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "AKT_NOTARIALNY"
+podstawy = [5]
+
+[[rachunek]]
+krok = "czas"
+dzialanie = "przyjmij"
+z = ["dane.czas_uzywania"]
+wynik = "OKRESLONY"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "50000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "50000.00"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "roczna"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_surowa", "fakt.udzial"]
+wynik = "2000.0000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.roczna"]
+wynik = "2000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "10.000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "10"
+podstawy = [6]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = "notariusz"
+podstawy = [5]
+
+[wynik]
+podstawa = "2000"
+podatek = "10"
+
+[ustalenia]
+platnik = "notariusz"
+
+[autor]
+sesja = "978-980-PlatnikPcc"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "1016-RachunekB11a"
+dzien = 2027-01-01
+skrot = "08fb823d828bf4aaf2ce3022319d36487b8f19c379c21de7b32d045d6c72d602"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 1a pkt 1", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 9 pkt 11", "DU/2000/959 art. 10 ust. 2", "DU/1997/926 art. 63 § 1", "DU/2000/959 art. 10 ust. 1", "DU/2000/959 art. 10 ust. 3a pkt 2", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "Nieodpłatne używanie rzeczy wartości 50000 zł, czas określony, forma aktu notarialnego, opłata 0 zł (nic do odliczenia). Podstawa: roczna wartość 4% × 50000 zł = 2000 zł. Stawka 0,5% (art. 7 ust. 1 pkt 9): 2000 × 0,5% = 10 zł. Notariusz jest płatnikiem (art. 10 ust. 2), więc podatek pobiera i wpłaca notariusz; obowiązek deklaracji przez podatnika nie dotyczy przypadku pobierania przez płatnika (art. 10 ust. 1). Termin: notariusz jest płatnikiem, więc 14-dniowy termin z art. 10 ust. 1 (wyłączony, gdy podatek pobiera płatnik) nie ma zastosowania; płatnik wpłaca pobrany podatek do 7. dnia miesiąca następującego po miesiącu pobrania (art. 10 ust. 3a pkt 2). Pobrano w marcu 2027 (akt z 2027-03-03), więc termin 2027-04-07 (środa, art. 12 § 5 nie przesuwa)."
+
+[sprawdzenie.wynik]
+"podstawa" = "2000"
+"podatek" = "10"
+
+[sprawdzenie.ustalenia]
+"platnik" = "notariusz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/2000/959 art. 1 ust. 1 pkt 1 lit. k; DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 3a pkt 2; DU/2000/959 art. 1a pkt 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 9 pkt 11."

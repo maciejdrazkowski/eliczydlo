@@ -71,11 +71,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "662-RachunekF"
+sesja = "1016-RachunekB11a"
 dzien = 2027-01-01
-skrot = "b264afcd2b54447eaeeba9c7418378a0b37f0366a18d4e9c159a8880d65420f0"
-podstawy = ["DU/2000/959 art. 1a pkt 1", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 1 ust. 3 pkt 2"]
-rachunek = "Odmowa: rodzaj_zmiany = PODWYZSZENIE_KAPITALU przy formie SPOLKA_CYWILNA. Program: podwyższenie kapitału nie dotyczy spółki cywilnej. Spółka cywilna jest spółką osobową (art. 1a pkt 1); jej zmianą jest podwyższenie wkładu (art. 1 ust. 3 pkt 1), a podwyższenie kapitału zakładowego dotyczy spółki kapitałowej (art. 1 ust. 3 pkt 2). Kwota nie liczona; patrz raport (wariant: podwyższenie wkładu 10 000 zł → 50 zł)."
+skrot = "ffe4059b1fa68a638b208a3c5d1b03bba2ccfb0f3e7e1355d961ae3fc99a6f29"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 2", "DU/2000/959 art. 1a pkt 1", "DU/2000/959 art. 1a pkt 2"]
+rachunek = "Podwyższenie kapitału zakładowego (rodzaj_zmiany = PODWYZSZENIE_KAPITALU) jest zmianą spółki kapitałowej (art. 1 ust. 3 pkt 2 w zw. z art. 1a pkt 2). Spółka cywilna jest spółką osobową (art. 1a pkt 1), więc ta zmiana nie jest przedmiotem podatku i nie ma podstawy ani podatku. Odmowa pcc.zmiana_nie_dotyczy_formy, pole rodzaj_zmiany."
 
 [sprawdzenie.odmowa]
 kod = "pcc.zmiana_nie_dotyczy_formy"
@@ -83,4 +83,4 @@ pole = "rodzaj_zmiany"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 1 pkt 8 lit. b; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 1a pkt 1."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1; DU/2000/959 art. 6 ust. 1 pkt 8 lit. b; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 1a pkt 1; DU/2000/959 art. 1a pkt 2."

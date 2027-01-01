@@ -1,6 +1,6 @@
 """Budowa nowej bazy: tabele niegotowych modułów, odmowa i przeniesienie częściowe.
 
-Stara baza jest mała, a ładowanie to atrapa, która kopiuje tylko tabelę `kontrahent`.
+Stara baza jest mała, a ładowanie to atrapa, która kopiuje tylko tabele `kontrahent` i `podmiot`.
 Wartości oczekiwane są wpisane ręcznie, nie liczone kodem.
 """
 
@@ -31,6 +31,10 @@ kontrahent|nazwa|TEXT
 kontrahent|dekret_id|INTEGER
 lista_plac|id|INTEGER
 lista_plac|kwota|TEXT
+podmiot|id|INTEGER
+podmiot|entity_id|TEXT
+podmiot|nazwa|TEXT
+podmiot|utworzono_ts|TEXT
 migracja|0001_start|
 migracja|0267_utc|
 """
@@ -38,6 +42,7 @@ migracja|0267_utc|
 LOS = """stara|los|nowa|modul|powod
 kontrahent|scala|kontrahent_nowy|rdzen|test
 lista_plac|scala|lista_plac_nowa|place|test
+podmiot|zostaje|podmiot|rdzen|test
 """
 
 OPIS_RDZEN = """[[tabela]]
@@ -50,11 +55,28 @@ odtworzenie = "SELECT id, nazwa FROM kontrahent_nowy"
 id = "CALKOWITA"
 nazwa = "TEKST"
 dekret_id = "KLUCZ_NIEGOTOWY"
+
+[tabela.nieodtworzone]
+dekret_id = "moduł z dekretami nie jest jeszcze gotowy"
+
+[[tabela]]
+stara = "podmiot"
+nowe = ["podmiot"]
+klucz = ["id"]
+odtworzenie = "SELECT id, nazwa, utworzono_ts FROM podmiot"
+
+[tabela.kolumny]
+id = "CALKOWITA"
+entity_id = "ENTITY_ID"
+nazwa = "TEKST"
+utworzono_ts = "CHWILA"
 """
 
 CONFIG = """[firma]
 forma_prawna = "JDG"
 """
+# NIP firmy w starej bazie. Jest to `entity_id` podmiotu.
+NIP_PODMIOTU = "1122003017"
 
 ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
 
@@ -77,9 +99,10 @@ def _zaladuj_rdzen(
     wybory: tuple[WyborSprawy, ...],
     zegar: Zegar,
 ) -> WynikLadowania:
-    # Atrapa ładowania: przenosi tylko kontrahentów modułu rdzen, bez wyborów i odmów.
+    # Atrapa ładowania: przenosi kontrahentów i podmiot modułu rdzen, bez wyborów i odmów.
     if "rdzen" in moduly:
         conn.execute("CREATE TABLE kontrahent_nowy (id INTEGER PRIMARY KEY, nazwa TEXT)")
+        conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nazwa TEXT, utworzono_ts TEXT)")
         conn.execute(
             "CREATE TABLE przeniesienie_id "
             "(stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER)"
@@ -88,6 +111,15 @@ def _zaladuj_rdzen(
             conn.execute("INSERT INTO kontrahent_nowy (id, nazwa) VALUES (?, ?)", (wiersz["id"], wiersz["nazwa"]))
             conn.execute(
                 "INSERT INTO przeniesienie_id VALUES ('kontrahent', ?, 'kontrahent_nowy', ?)",
+                (str(wiersz["id"]), wiersz["id"]),
+            )
+        for wiersz in z.wiersze("podmiot"):
+            conn.execute(
+                "INSERT INTO podmiot (id, nazwa, utworzono_ts) VALUES (?, ?, ?)",
+                (wiersz["id"], wiersz["nazwa"], wiersz["utworzono_ts"]),
+            )
+            conn.execute(
+                "INSERT INTO przeniesienie_id VALUES ('podmiot', ?, 'podmiot', ?)",
                 (str(wiersz["id"]), wiersz["id"]),
             )
     return WynikLadowania(sprawy=(), odmowy=(), przyjete=(), ostrzezenia=(), nieuzyte_wybory=())
@@ -123,6 +155,16 @@ def _stara(katalog: Path, kontrahent: list[tuple[object, ...]], lista: list[tupl
     try:
         conn.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY, nazwa TEXT, dekret_id INTEGER)")
         conn.execute("CREATE TABLE lista_plac (id INTEGER PRIMARY KEY, kwota TEXT)")
+        # Prawdziwa stara baza zawsze ma jeden wiersz podmiotu, a `entity_id` to NIP firmy, jak w migracji 0016.
+        conn.execute(
+            "CREATE TABLE podmiot (id INTEGER PRIMARY KEY CHECK (id = 1), entity_id TEXT NOT NULL UNIQUE, "
+            "nazwa TEXT NOT NULL, utworzono_ts TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO podmiot (id, entity_id, nazwa, utworzono_ts) "
+            "VALUES (1, ?, 'Firma Próbna', '2026-01-01T00:00:00.000Z')",
+            (NIP_PODMIOTU,),
+        )
         conn.execute("CREATE TABLE schema_migrations (wersja TEXT PRIMARY KEY)")
         conn.executemany("INSERT INTO schema_migrations (wersja) VALUES (?)", [("0001_start",), ("0267_utc",)])
         conn.executemany("INSERT INTO kontrahent (id, nazwa, dekret_id) VALUES (?, ?, ?)", kontrahent)
@@ -447,7 +489,7 @@ def _zaladuj_bez_podmiotu(
     def zaladuj(
         _z: zrodlo.Zrodlo, conn: sqlite3.Connection, _moduly: tuple[str, ...], _wybory: object, _zegar: Zegar
     ) -> WynikLadowania:
-        conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nip TEXT)")
+        conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nazwa TEXT, utworzono_ts TEXT)")
         # Odtworzenie z opisu czyta `kontrahent_nowy`, więc nowa baza ma ją jak po prawdziwym ładowaniu.
         conn.execute("CREATE TABLE kontrahent_nowy (id INTEGER PRIMARY KEY, nazwa TEXT)")
         conn.execute(

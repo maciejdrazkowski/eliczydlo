@@ -98,10 +98,10 @@ def typ_danych[D](wybor: Wybor[D]) -> type[D]:
 
 
 def wybor_katalogu[D](katalog: str, wybory: Iterable[Wybor[D]]) -> Wybor[D]:
-    """Wybór, którego reguła nazywa się jak katalog przykładów.
+    """Wybór, który ma nazwę katalogu przykładów albo regułę o tej nazwie.
 
-    Katalog nazywa regułę, a nie wybór, bo jeden wybór ma kilka reguł. Katalog bez reguły albo z regułą
-    w kilku wyborach to błąd z jego nazwą.
+    Katalog z nazwą reguły trzyma jej przykłady, a z nazwą wyboru przykłady wspólne dla jego wierszy, np. gdy
+    reguły dzielą się tylko formą firmy. Katalog bez reguły albo z regułą w kilku wyborach to błąd z jego nazwą.
     """
     pasujace = [wybor for wybor in wybory if _pasuje_do_katalogu(wybor, katalog)]
     if not pasujace:
@@ -113,10 +113,10 @@ def wybor_katalogu[D](katalog: str, wybory: Iterable[Wybor[D]]) -> Wybor[D]:
 
 
 def _pasuje_do_katalogu[D](wybor: Wybor[D], katalog: str) -> bool:
-    # Wiersz Brak nie ma funkcji, więc jego katalog nazywa się jak wybór, np. umowa_spolki dla pcc.umowa_spolki.
+    # Wiersz Brak nie ma funkcji, więc jego przykłady też leżą w katalogu z nazwą wyboru, np. umowa_spolki.
     if any(isinstance(wiersz, Wiersz) and wiersz.regula.__name__ == katalog for wiersz in wybor.wiersze):
         return True
-    return wybor.klucz.partition(".")[2] == katalog and any(isinstance(w, Brak) for w in wybor.wiersze)
+    return wybor.klucz.partition(".")[2] == katalog
 
 
 def _typ_drugiego_parametru[D](wiersz: Wiersz[D]) -> object:

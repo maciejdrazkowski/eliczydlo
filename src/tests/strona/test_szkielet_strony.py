@@ -24,17 +24,20 @@ from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.silnik.zegar import Zegar
-from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
+from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, sciezka_nowej, sciezka_starej
 from eliczydlo.strona import aplikacja
 from eliczydlo.strona.aplikacja import CSP, LIMIT_ZADANIA, utworz
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from tests.atrapy.kontekst import baza_testowa
 
 ADRES = "http://127.0.0.1:43127"
 CIASTKO = "eliczydlo_lokalna"
 KLUCZ_SESJI = "klucz-sesji-testowej"
 CSRF = "csrf-testowy"
+NIP = "1122004005"
 PAKIET = Path(aplikacja.__file__).parent
 PYPROJECT = Path(__file__).parents[2] / "pyproject.toml"
 HTMX_SHA256 = "d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717"
@@ -221,6 +224,13 @@ def test_utworz_serwerowa_czyta_ustawienia_ze_srodowiska(tmp_path: Path, monkeyp
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(poswiadczenia))
     monkeypatch.setenv("ELICZYDLO_REJESTR", str(rejestr))
     monkeypatch.setenv("ELICZYDLO_CONFIG", str(config))
+    # Firma z sesji ma zmigrowaną bazę, więc straż ją przepuszcza i na serwerze odpowiada trasa lokalna, czyli 404
+    dom = tmp_path / "firmy" / NIP
+    dom.mkdir(parents=True)
+    config_firmy = dom / "config.toml"
+    config_firmy.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    baza_testowa(dom / NAZWA_NOWEJ_BAZY).close()
+    dopisz_firme(rejestr, WpisFirmy(id=NIP, nazwa=f"Firma {NIP}", config=config_firmy.resolve()))
 
     app = aplikacja.utworz_serwerowa()
 
@@ -229,7 +239,7 @@ def test_utworz_serwerowa_czyta_ustawienia_ze_srodowiska(tmp_path: Path, monkeyp
     assert ust.origin == "https://ksiegi.example"
     assert ust.rejestr == rejestr
     # Magazyn sesji serwera czyta bazę kont (tylko do odczytu), więc sesja testowa to wpis w zwykłym słowniku
-    app.state.sesje = {"klucz-serwera": Tozsamosc(osoba="Anna Testowa", firma_id="", csrf=CSRF)}
+    app.state.sesje = {"klucz-serwera": Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)}
     with TestClient(app, base_url="https://ksiegi.example", follow_redirects=False) as klient:
         klient.cookies.set(nazwa_ciastka(Tryb.SERWER), "klucz-serwera", domain="ksiegi.example")
         # Lista firm działa na serwerze, a otwieranie pliku na tym komputerze tu nie istnieje

@@ -11,12 +11,34 @@ import sys
 from pathlib import Path
 from typing import BinaryIO
 
+from eliczydlo.silnik.odmowa import Odmowa
+
+# Katalog firmy bez prawa zapisu to ta sama odmowa na każdej drodze, która zajmuje blokadę.
+_BRAK_PRAWA = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
+
+
+def brak_prawa_zapisu(katalog: Path) -> Odmowa:
+    """Odmowa dla katalogu firmy, do którego program nie może pisać. Blokada i skutek jeszcze nic nie zapisały."""
+    return Odmowa(
+        kod="operacje.tylko_do_odczytu",
+        komunikat=f"Brak prawa zapisu do katalogu firmy {katalog}. Nic nie zapisano.",
+        co_dalej="Nadaj prawo zapisu do tego katalogu i ponów polecenie z tym samym identyfikatorem.",
+    )
+
 
 def zajmij(baza: Path, id_polecenia: str) -> BinaryIO | None:
-    """Zajmuje blokadę wykonania. `None`, gdy inny proces ją trzyma."""
+    """Zajmuje blokadę wykonania. `None`, gdy inny proces ją trzyma.
+
+    Brak prawa zapisu do katalogu firmy daje `Odmowę`. Brak miejsca i inne błędy systemu idą dalej jako `OSError`.
+    """
     katalog = baza.parent / "blokady"
-    katalog.mkdir(exist_ok=True)
-    plik = (katalog / id_polecenia).open("a+b")
+    try:
+        katalog.mkdir(exist_ok=True)
+        plik = (katalog / id_polecenia).open("a+b")
+    except OSError as blad:
+        if blad.errno in _BRAK_PRAWA:
+            raise brak_prawa_zapisu(baza.parent) from blad
+        raise
     if _zablokuj(plik):
         return plik
     plik.close()

@@ -1,7 +1,8 @@
 """Blokada starej bazy: tylko zajętość daje `baza_w_uzyciu`, a inne błędy SQLite zachowują swój kod.
 
 Baza to prawdziwy plik SQLite w katalogu tymczasowym. Połączenie podmieniam tylko tam, gdzie trzeba
-wywołać konkretny błąd albo sprawdzić, że zostało zamknięte.
+wywołać konkretny błąd albo sprawdzić, że zostało zamknięte. Baza zostaje w trybie DELETE: w WAL
+`BEGIN EXCLUSIVE` nie blokuje czytania, więc zajętość nie wystąpiłaby.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import pytest
 from eliczydlo.przeniesienie import blokada
 from eliczydlo.silnik import baza
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.stan_firmy import sciezka_nowej, sciezka_znacznika
 
 # Zapytanie, którym blokada sprawdza, czy plik się otwiera
 ZAPYTANIE_SPRAWDZAJACE = "SELECT COUNT(*) FROM sqlite_master"
@@ -41,15 +43,11 @@ class _Polaczenie:
         self._conn.close()
 
 
-def _baza(katalog: Path) -> Path:
-    plik = katalog / "eliczydlo.db"
-    conn = sqlite3.connect(plik)
-    try:
-        conn.execute("CREATE TABLE tabela (x INTEGER)")
-        conn.commit()
-    finally:
-        conn.close()
-    return plik
+def _baza(sciezka: Path) -> None:
+    # Prawdziwa baza w trybie DELETE, bo uzupełnienie znacznika otwiera ją pod blokadą
+    polaczenie = sqlite3.connect(sciezka)
+    polaczenie.execute("CREATE TABLE t (x INTEGER)")
+    polaczenie.close()
 
 
 def _podmien_otwarcie(monkeypatch: pytest.MonkeyPatch, *, zepsute_sprawdzenie: bool) -> list[_Polaczenie]:
@@ -66,7 +64,8 @@ def _podmien_otwarcie(monkeypatch: pytest.MonkeyPatch, *, zepsute_sprawdzenie: b
 
 
 def test_inny_blad_sqlite_nie_staje_sie_zajetoscia(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    stara = _baza(tmp_path)
+    stara = tmp_path / "eliczydlo.db"
+    _baza(stara)
     polaczenia = _podmien_otwarcie(monkeypatch, zepsute_sprawdzenie=True)
 
     # Kod błędu zostaje SQLite-owy: wołający nie dostaje „baza w użyciu”, a połączenie jest zamknięte
@@ -91,7 +90,8 @@ def test_uszkodzony_plik_zamyka_polaczenie_i_nie_jest_zajetoscia(tmp_path: Path,
 def test_uzupelnij_znacznik_otwarcia_nie_radzi_zamykac_programow_przy_innym_bledzie(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stara = _baza(tmp_path)
+    stara = tmp_path / "eliczydlo.db"
+    _baza(stara)
     _podmien_otwarcie(monkeypatch, zepsute_sprawdzenie=True)
 
     with pytest.raises(Odmowa) as blad:
@@ -101,11 +101,24 @@ def test_uzupelnij_znacznik_otwarcia_nie_radzi_zamykac_programow_przy_innym_bled
     assert "Zamknij" not in blad.value.co_dalej
 
 
-def test_zajeta_baza_nadal_jest_pomijana_w_uzupelnij_znacznik(tmp_path: Path) -> None:
-    # Zajęta baza to jedyny błąd, który uzupełnianie znacznika pomija; reszta idzie do wołającego
-    stara = _baza(tmp_path)
-    trzymajacy = blokada.zablokuj(stara)
+def test_zajeta_baza_pomija_znacznik_bez_bledu(tmp_path: Path) -> None:
+    stara = tmp_path / "eliczydlo.db"
+    _baza(stara)
+    _baza(sciezka_nowej(stara))
+    # Zajęcie bez blokady w Pythonie: inne połączenie trzyma bazę na wyłączność
+    trzymajacy = sqlite3.connect(stara, isolation_level=None)
+    trzymajacy.execute("BEGIN EXCLUSIVE")
     try:
+        with pytest.raises(Odmowa) as blad:
+            blokada.zablokuj(stara)
+        assert blad.value.kod == "przeniesienie.baza_w_uzyciu"
+        # Zajętość jest pomijana: nie ma wyjątku, a znacznik się nie zapisuje
         blokada.uzupelnij_znacznik(stara)
+        assert not sciezka_znacznika(stara).exists()
     finally:
+        trzymajacy.execute("ROLLBACK")
         trzymajacy.close()
+
+    # Kontrola: to samo uzupełnienie bez trzymającego połączenia zapisuje znacznik, więc brak znacznika wyżej to zajętość
+    blokada.uzupelnij_znacznik(stara)
+    assert sciezka_znacznika(stara).exists()

@@ -7,6 +7,7 @@ więc wykonanie idzie przez `wykonaj` z wejściem WORKER, a osoba zostaje z wier
 from __future__ import annotations
 
 import signal
+import sqlite3
 import sys
 import threading
 from collections.abc import Callable
@@ -19,8 +20,9 @@ from eliczydlo.operacje.srodowisko import Srodowisko, otworz_sprawdzona
 from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
 from eliczydlo.silnik.baza import wykonanie as tabela
 from eliczydlo.silnik.kodek import do_json, z_json
+from eliczydlo.silnik.dziennik import wpisy_polecenia
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
-from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
 from eliczydlo.silnik.transakcja import transakcja
 
 if TYPE_CHECKING:
@@ -37,8 +39,10 @@ PREFIKS_BLOKADY_GRUPY = "grupa-"
 _KONCOWE = frozenset({StanWykonania.WYKONANE, StanWykonania.ODMOWA, StanWykonania.NIEPEWNE, StanWykonania.BLAD})
 # Te same stany w postaci, w jakiej zapisuje je wiersz `wykonanie_operacji`.
 _KONCOWE_W_WIERSZU = frozenset(stan.name.lower() for stan in _KONCOWE)
-# Kod wiersza, którego program nie umie wykonać, np. bo operacja zniknie po aktualizacji. Wiersz zamyka się błędem.
+# Kod wiersza, którego program nie umie wykonać, np. bo operacja zniknie po aktualizacji. Wiersz zamyka się odmową.
 KOD_NIEWYKONALNE = "zadania.niewykonalne"
+# Powód dla wiersza, którego zapisane dane nie zgadzają się z tym, co odczytuje ten program, np. po aktualizacji.
+_POWOD_INNE_DANE = "Zapisane dane zlecenia nie zgadzają się z tym, co odczytuje ten program."
 
 
 def wykonuj_zadania(configi: Callable[[], tuple[Path, ...]], stop: threading.Event, sr: Srodowisko) -> None:
@@ -128,13 +132,11 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
     try:
         op = sr.rejestr.operacja(zadanie.operacja)
     except KeyError:
-        _zamknij_niewykonalne(sr, config, zadanie, f"Nie ma operacji „{zadanie.operacja}” w tym programie.")
-        return True
+        return _zamknij_niewykonalne(sr, config, zadanie, f"Nie ma operacji „{zadanie.operacja}” w tym programie.")
     try:
         dane = z_json(op.polecenie, zadanie.dane_json)
     except ValueError as blad:
-        _zamknij_niewykonalne(sr, config, zadanie, f"Dane zlecenia nie pasują do operacji „{op.klucz}”: {blad}")
-        return True
+        return _zamknij_niewykonalne(sr, config, zadanie, f"Dane zlecenia nie pasują do operacji „{op.klucz}”: {blad}")
     # Wykonawca sprawdza zgodność z podglądem, który człowiek widział przy zleceniu, więc skrót bierze z wiersza
     skrot = _skrot_podgladu(sr, config, zadanie.id_polecenia) if op.potwierdzenie is not None else None
     wynik = wykonaj(
@@ -156,6 +158,9 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
     # W toku u innego wykonawcy, albo bez odmowy: wiersz zostaje w kolejce bez komunikatu.
     if wynik.odmowa is None or stan == "w_toku":
         return False
+    # Zapisany wiersz z innymi danymi nie wróci do wykonania, więc zamyka się odmową i kolejka idzie dalej.
+    if wynik.odmowa.kod == INNE_DANE.kod:
+        return _zamknij_niewykonalne(sr, config, zadanie, _POWOD_INNE_DANE)
     # Odmowa bez zapisu: nic nie wykonano, więc firma czeka z komunikatem, a wiersz zostaje w kolejce.
     raise _jako_odmowa(wynik.odmowa)
 
@@ -179,23 +184,52 @@ def _stan_wiersza(sr: Srodowisko, config: Path, id_polecenia: str) -> str | None
     return None if wiersz is None else wiersz.stan
 
 
-def _zamknij_niewykonalne(sr: Srodowisko, config: Path, zadanie: Zadanie, powod: str) -> None:
-    # Zostawiony w kolejce wiersz zatrzymywałby każdy przebieg, a operacja nie wykona się nigdy. Zamknięcie jest trwałe.
-    opis = OpisOdmowy(
-        kod=KOD_NIEWYKONALNE,
-        komunikat=powod,
-        co_dalej="Zlecenie nic nie zmieniło. Wpisz je ponownie z nowym identyfikatorem.",
-        pole=None,
-        przepisy=(),
-    )
-    conn = otworz_sprawdzona(sr, config, tylko_odczyt=False)
+def _zamknij_niewykonalne(sr: Srodowisko, config: Path, zadanie: Zadanie, powod: str) -> bool:
+    # Zamknięcie idzie pod blokadą polecenia, tak jak wykonanie. Zajęta blokada znaczy, że wiersz wykonuje ktoś inny.
+    uchwyt = blokada.zajmij(sr.baza(config), zadanie.id_polecenia)
+    if uchwyt is None:
+        return False
     try:
-        with transakcja(conn):
-            tabela.zapisz_koniec(
-                conn, zadanie.id_polecenia, StanWykonania.BLAD.name.lower(), None, do_json(opis), sr.zegar.teraz()
-            )
+        conn = otworz_sprawdzona(sr, config, tylko_odczyt=False)
+        try:
+            with transakcja(conn):
+                zamknieto = _zapisz_zamkniecie(conn, sr, zadanie, powod)
+            return zamknieto
+        finally:
+            conn.close()
     finally:
-        conn.close()
+        blokada.zwolnij(uchwyt)
+
+
+def _zapisz_zamkniecie(conn: sqlite3.Connection, sr: Srodowisko, zadanie: Zadanie, powod: str) -> bool:
+    # Stan czyta się pod blokadą, bo od pobrania kolejki wiersz mógł się zmienić.
+    wiersz = tabela.czytaj(conn, zadanie.id_polecenia)
+    if wiersz is None:
+        return False
+    # Wiersz zakończony przez kogoś innego zostaje, jak był.
+    if wiersz.stan not in ("zlecone", "w_toku"):
+        return True
+    if wiersz.stan == "zlecone" and not wpisy_polecenia(conn, zadanie.id_polecenia):
+        # Nic nie zostało wykonane, więc odmowa z powodem w wierszu. Odmowa jest stanem końcowym, nie wraca do kolejki.
+        opis = OpisOdmowy(
+            kod=KOD_NIEWYKONALNE,
+            komunikat=powod,
+            co_dalej="Zlecenie nic nie zmieniło. Wpisz je ponownie z nowym identyfikatorem.",
+            pole=None,
+            przepisy=(),
+        )
+        tabela.zapisz_koniec(conn, zadanie.id_polecenia, "odmowa", None, do_json(opis), sr.zegar.teraz())
+        return True
+    # Skutek może już być zapisany. Schemat nie przewiduje powodu przy stanie niepewnym: `odmowa_json` wolno
+    # tylko przy odmowie, a `wynik_json` dekoduje się typem wyniku operacji, której może już nie być. Powód idzie na stderr.
+    print(
+        f"Zadanie {zadanie.id_polecenia} ma skutek nieznany: {powod} Skutek mógł już zostać zapisany. "
+        "Sprawdź go przed ponownym wpisaniem polecenia i nie wpisuj go z nowym identyfikatorem.",
+        file=sys.stderr,
+        flush=True,
+    )
+    tabela.zapisz_koniec(conn, zadanie.id_polecenia, "niepewne", None, None, sr.zegar.teraz())
+    return True
 
 
 def _skrot_podgladu(sr: Srodowisko, config: Path, id_polecenia: str) -> str | None:

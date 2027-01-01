@@ -1311,7 +1311,7 @@ def _przeksztalc_pola[D: DataclassInstance](
     # te same dane, gdy żadna wartość się nie zmieniła.
     zmiany: dict[str, object] = {}
     for pole in pola:
-        wartosc: object = getattr(dane, pole.nazwa)
+        wartosc = getattr(dane, pole.nazwa)
         wejscie = wartosc
         if pole.pozycje and wartosc is not None:
             wejscie = tuple(_przeksztalc_pola(pole.pozycje, pozycja, zamien) for pozycja in wartosc)

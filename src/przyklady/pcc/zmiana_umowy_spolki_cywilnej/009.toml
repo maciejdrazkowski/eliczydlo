@@ -54,11 +54,11 @@ sesja = "638-GraniceE"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "662-RachunekF"
+sesja = "1016-RachunekB11a"
 dzien = 2027-01-01
-skrot = "bba6bfa6a7168ca953293e5b1e52b12587fae36448e7605c475b25b982662515"
-podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 10 ust. 2"]
-rachunek = "Wkład 1000 zł, forma AKT_NOTARIALNY (wydruk), pole oplaty nie podano. Odliczenie wynagrodzenia notariusza z VAT (art. 6 ust. 9 pkt 1) jest potrzebne, więc wpisanie 0 nie jest dozwolone (wydruk: 0 tylko gdy aktu nie ma). Odmowa pcc.brak_oplat spełnia cały opis i wygrywa z rachunkiem kwoty; kwota nie liczona."
+skrot = "c02697b62d28ee5638e5bde1ee3788e07afff15e9b22881e617ee071d8d3acc1"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 10 ust. 2"]
+rachunek = "Wkład 1000 zł, forma aktu notarialnego. Odliczenie wynagrodzenia notariusza (art. 6 ust. 9 pkt 1) wymaga wpisania tej kwoty, a pole oplaty jest puste, więc nie wiadomo, czy odliczać. Odmowa pcc.brak_oplat, pole oplaty, bez wyniku. Notariusz jest płatnikiem (art. 10 ust. 2)."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_oplat"
@@ -66,4 +66,4 @@ pole = "oplaty"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 6 ust. 9 pkt 2. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 6 ust. 9 pkt 2. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 1 pkt 8 lit. b."

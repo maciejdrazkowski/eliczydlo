@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_spolki_cywilnej/010"
+opis = "Pożyczka 10 000 zł od wspólnika spółki cywilnej bez odpowiedzi, czy umowę zawarto w formie aktu notarialnego. Program odmawia pcc.brak_aktu, pole akt_notarialny, bo od odpowiedzi zależy płatnik (art. 10 ust. 2 ustawy o PCC). Stary program liczy 50 zł i termin 24.11.2026 bez tego pytania."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_cywilnej/010"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=50.00; pcc.termin_zaplaty=2026-11-24" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_aktu" }

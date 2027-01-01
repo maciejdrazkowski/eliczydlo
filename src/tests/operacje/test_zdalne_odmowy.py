@@ -15,7 +15,7 @@ import pytest
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
 from eliczydlo.operacje import zdalne
 from eliczydlo.operacje.rejestr import Rejestr
-from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
+from eliczydlo.operacje.srodowisko import KOD_BRAK_BAZY, Srodowisko, baza_firmy
 from eliczydlo.operacje.zdalne import ZakresZdalny
 from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
@@ -81,7 +81,7 @@ def test_firma_bez_pliku_bazy_daje_odmowe_zamiast_wyjatku_sqlite(tmp_path: Path)
     kod, koperta, _ = _zdalnie(_srodowisko(tmp_path), config)
     odmowa = _odmowa(koperta)
     assert kod == 1
-    assert odmowa["kod"] == zdalne.KOD_BAZA_BRAK
+    assert odmowa["kod"] == KOD_BRAK_BAZY
     assert koperta["stan"] == "odmowa"
     assert "baz" in str(odmowa["komunikat"]).lower()
     assert str(odmowa["co_dalej"]).strip()
@@ -99,7 +99,7 @@ def test_brak_configu_jest_odmowa_w_kopercie(tmp_path: Path) -> None:
 
 def test_zly_json_w_dane_to_odmowa_w_kopercie(tmp_path: Path) -> None:
     config = _config(tmp_path)
-    # Baza musi istnieć, bo bez niej odmowa `zdalne.baza_brak` wyprzedza czytanie `dane`
+    # Baza musi istnieć, bo bez niej odmowa `operacje.brak_bazy` wyprzedza czytanie `dane`
     conn = otworz(baza_firmy(config))
     try:
         migruj(conn, teraz=CHWILA)

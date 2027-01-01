@@ -114,8 +114,8 @@ def _wpis(w: Mapping[str, int | float | str | bytes | None], podmiot: str | None
     try:
         przed = _slownik(w["dane_przed"])
         po = _slownik(w["dane_po"])
-    except json.JSONDecodeError:
-        # Zepsuty JSON zatrzymuje tylko ten wpis, a reszta dziennika idzie dalej.
+    except ValueError:
+        # Zepsuty JSON i tekst spoza UTF-8 są ValueError. Zatrzymują tylko ten wpis, a reszta dziennika idzie dalej.
         c.odmowa(
             "przeniesienie.zapis_odrzucony",
             zrodla,
@@ -376,7 +376,7 @@ def _id_polecenia(command_id: str | None, nr: int) -> str:
 
 
 def _slownik(wartosc: object) -> dict[str, object] | None:
-    # Zepsuty JSON wyrzuca `json.JSONDecodeError`, a wywołujący zamienia go na odmowę wpisu.
+    # Zepsuty JSON wyrzuca `json.JSONDecodeError`, a tekst spoza UTF-8 `UnicodeDecodeError`. Obie są `ValueError`, a wywołujący zamienia je na odmowę wpisu.
     if not isinstance(wartosc, str | bytes):
         return None
     # `json.loads` zwraca `Any`. Deklaracja `object` zawęża go, zanim sprawdzimy kształt.

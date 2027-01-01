@@ -26,7 +26,7 @@ from eliczydlo.moduly import spis
 from eliczydlo.operacje import blokada, srodowisko, wykonanie
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, StanWykonania, WynikKarta
 from eliczydlo.operacje.rejestr import Rejestr
-from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy, sesja
+from eliczydlo.operacje.srodowisko import KOD_BRAK_BAZY, Srodowisko, baza_firmy, otworz_sprawdzona, sesja
 from eliczydlo.operacje.wykonanie import Zlecenie, odczytaj, stan, wykonaj, zlec
 from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.dziennik import WpisDziennika, wpisy_polecenia, zapisz
@@ -622,3 +622,53 @@ def test_config_bez_sciezki_do_bazy_daje_odmowe(tmp_path: Path) -> None:
     with pytest.raises(Odmowa) as blad:
         baza_firmy(config)
     assert blad.value.opis().kod == "config.brak_bazy"
+
+
+def _config_bez_ksiag(tmp_path: Path) -> Path:
+    # Config wskazuje bazę, której nie ma: ani starej, ani nowych ksiąg.
+    config = tmp_path / "config.toml"
+    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    return config
+
+
+@pytest.mark.parametrize("tylko_odczyt", [True, False])
+def test_sesja_bez_pliku_ksiag_odmawia_i_nie_zaklada_bazy(
+    sr: Srodowisko, tmp_path: Path, tylko_odczyt: bool
+) -> None:
+    config = _config_bez_ksiag(tmp_path)
+    with pytest.raises(Odmowa) as blad:
+        with sesja(sr, config, WYKONAWCA, tylko_odczyt=tylko_odczyt):
+            pass
+    opis = blad.value.opis()
+    assert opis.kod == KOD_BRAK_BAZY
+    assert str(baza_firmy(config)) in opis.komunikat
+    assert "baza_danych" in opis.co_dalej
+    assert not baza_firmy(config).exists()
+
+
+@pytest.mark.parametrize("tylko_odczyt", [True, False])
+def test_otworz_sprawdzona_bez_pliku_ksiag_odmawia_i_nie_zaklada_bazy(
+    sr: Srodowisko, tmp_path: Path, tylko_odczyt: bool
+) -> None:
+    config = _config_bez_ksiag(tmp_path)
+    with pytest.raises(Odmowa) as blad:
+        otworz_sprawdzona(sr, config, tylko_odczyt=tylko_odczyt)
+    assert blad.value.opis().kod == KOD_BRAK_BAZY
+    assert not baza_firmy(config).exists()
+
+
+def test_zapis_i_odczyt_bez_pliku_ksiag_oddaja_odmowe_i_nie_zakladaja_bazy(
+    sr: Srodowisko, tmp_path: Path
+) -> None:
+    config = _config_bez_ksiag(tmp_path)
+    zapis = _operacja("test.zapis", Skutek.ZAPIS)
+    odczyt = _operacja("test.odczyt", Skutek.ODCZYT)
+
+    wynik = wykonaj(sr, _zlec(zapis, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    assert wynik.stan is StanWykonania.ODMOWA
+    assert wynik.odmowa is not None and wynik.odmowa.kod == KOD_BRAK_BAZY
+
+    with pytest.raises(Odmowa) as blad:
+        odczytaj(sr, config, WYKONAWCA, odczyt, Dane(zdarzenie="wynik", z_wpisem=False))
+    assert blad.value.opis().kod == KOD_BRAK_BAZY
+    assert not baza_firmy(config).exists()

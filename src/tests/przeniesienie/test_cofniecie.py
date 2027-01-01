@@ -42,11 +42,17 @@ KOD_ZABICIA = 77
 CONFIG = """[sciezki]
 baza_danych = "eliczydlo.db"
 """
+# NIP podmiotu w starej bazie, czyli jej `entity_id`.
+NIP_PODMIOTU = "1122003017"
 
 # Schemat starej bazy z `_stara_baza`: kontrahenci i tabele, które przeniesienie czyta przed budową.
 WZORZEC_STARY = """tabela|kolumna|typ
 kontrahent|id|INTEGER
 kontrahent|nazwa|TEXT
+podmiot|id|INTEGER
+podmiot|entity_id|TEXT
+podmiot|nazwa|TEXT
+podmiot|utworzono_ts|TEXT
 kolejka_zadan|id|INTEGER
 kolejka_zadan|stan|TEXT
 plik_oczekujacy|id|INTEGER
@@ -60,6 +66,7 @@ proba_wysylki_ksef|wynik|TEXT
 
 LOS_DROGI = """stara|los|nowa|modul|powod
 kontrahent|scala|kontrahent_nowy|rdzen|test
+podmiot|zostaje|podmiot|rdzen|test
 kolejka_zadan|znika|-|rdzen|test
 plik_oczekujacy|znika|-|rdzen|test
 proba_wysylki_jpk|znika|-|rdzen|test
@@ -82,6 +89,18 @@ opis = "wysyłka o nieznanym wyniku"
 tabela = "deklaracja"
 warunek = "zatwierdzono IS NOT NULL"
 opis = "zatwierdzona deklaracja wydana jako plik"
+
+[[tabela]]
+stara = "podmiot"
+nowe = ["podmiot"]
+klucz = ["id"]
+odtworzenie = "SELECT id, nazwa, utworzono_ts FROM podmiot"
+
+[tabela.kolumny]
+id = "CALKOWITA"
+entity_id = "ENTITY_ID"
+nazwa = "TEKST"
+utworzono_ts = "CHWILA"
 """
 
 DZIENNIK_SQL = """CREATE TABLE dziennik_zdarzen (
@@ -143,6 +162,16 @@ def _stara_baza(stara: Path) -> None:
     try:
         conn.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY, nazwa TEXT)")
         conn.execute("INSERT INTO kontrahent (id, nazwa) VALUES (1, 'Kontrahent Próbny 1')")
+        # Prawdziwa stara baza zawsze ma jeden wiersz podmiotu, a `entity_id` to NIP firmy, jak w migracji 0016.
+        conn.execute(
+            "CREATE TABLE podmiot (id INTEGER PRIMARY KEY CHECK (id = 1), entity_id TEXT NOT NULL UNIQUE, "
+            "nazwa TEXT NOT NULL, utworzono_ts TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO podmiot (id, entity_id, nazwa, utworzono_ts) "
+            "VALUES (1, ?, 'Firma Próbna', '2026-01-01T00:00:00.000Z')",
+            (NIP_PODMIOTU,),
+        )
         # Przed przeniesieniem czytane są kolejka i wysyłki; prawdziwa stara baza zawsze je ma.
         conn.execute("CREATE TABLE kolejka_zadan (id INTEGER PRIMARY KEY, stan TEXT)")
         conn.execute("CREATE TABLE plik_oczekujacy (id INTEGER PRIMARY KEY)")
@@ -205,7 +234,20 @@ def _zaladuj_atrapa(
     wybory: tuple[WyborSprawy, ...],
     zegar: Zegar,
 ) -> WynikLadowania:
-    # Droga nie ma danych do przeniesienia, więc atrapa niczego nie kopiuje.
+    # Droga nie ma danych do przeniesienia poza podmiotem, więc atrapa kopiuje tylko podmiot.
+    conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nazwa TEXT, utworzono_ts TEXT)")
+    conn.execute(
+        "CREATE TABLE przeniesienie_id (stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER)"
+    )
+    for wiersz in z.wiersze("podmiot"):
+        conn.execute(
+            "INSERT INTO podmiot (id, nazwa, utworzono_ts) VALUES (?, ?, ?)",
+            (wiersz["id"], wiersz["nazwa"], wiersz["utworzono_ts"]),
+        )
+        conn.execute(
+            "INSERT INTO przeniesienie_id VALUES ('podmiot', ?, 'podmiot', ?)",
+            (str(wiersz["id"]), wiersz["id"]),
+        )
     return WynikLadowania(sprawy=(), odmowy=(), przyjete=(), ostrzezenia=(), nieuzyte_wybory=())
 
 
@@ -464,6 +506,32 @@ def test_zmieniony_stary_plik_odmawia_cofniecia(swiat: Path) -> None:
 
     assert blad.value.kod == "przeniesienie.stary_plik_zmieniony"
     assert "kontrahent" in blad.value.komunikat
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert sciezka_nowej(stara).exists()
+
+
+def test_podglad_po_zmianie_starej_odmawia_tak_jak_zapis(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    # Skrót podglądu liczy się przed zmianą starej bazy, tak jak u użytkownika, który potwierdził podgląd.
+    skrot = _potwierdzony(swiat)
+    conn = sqlite3.connect(stara, isolation_level=None)
+    try:
+        conn.execute("INSERT INTO kontrahent (id, nazwa) VALUES (2, 'Dopisany starym programem')")
+    finally:
+        conn.close()
+
+    with pytest.raises(Odmowa) as podglad:
+        cofniecie.podglad_cofnij(_kontekst(swiat), PolecenieCofnij())
+    with pytest.raises(Odmowa) as zapis:
+        cofniecie.cofnij(_kontekst(swiat, potwierdzony=skrot), PolecenieCofnij())
+
+    assert podglad.value.kod == "przeniesienie.stary_plik_zmieniony"
+    assert "kontrahent" in podglad.value.komunikat
+    assert (podglad.value.kod, podglad.value.komunikat, podglad.value.co_dalej) == (
+        zapis.value.kod,
+        zapis.value.komunikat,
+        zapis.value.co_dalej,
+    )
     assert stan_firmy(stara) is StanFirmy.NOWA
     assert sciezka_nowej(stara).exists()
 

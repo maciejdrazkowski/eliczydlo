@@ -48,7 +48,7 @@ def _pozycja(id: int, kwota: str, *, sprzedaz: int | None = None, zakup: int | N
     }
 
 
-def _przydzial(id: int, pozycja_id: int, kwota_grosze: str, faktura: int) -> Wiersz:
+def _przydzial(id: int, pozycja_id: int, kwota_grosze: int | str, faktura: int) -> Wiersz:
     return {"id": id, "pozycja_id": pozycja_id, "faktura_sprzedazy_id": faktura, "kwota_grosze": kwota_grosze}
 
 
@@ -81,7 +81,7 @@ def test_zla_kwota_przydzialu_odmawia_jego_tabeli_a_pozycja_dalej_daje_zaplate()
         ],
         wyciag_pozycja_przypisanie=[
             _przydzial(7, 1, "12,5", 1),
-            _przydzial(8, 2, "5000", 1),
+            _przydzial(8, 2, 5000, 1),
         ],
     )
     cel = _cel()
@@ -99,7 +99,7 @@ def test_zla_kwota_pozycji_przy_przydziale_odmawia_pozycja_a_nie_przydzial() -> 
     # Przydział bez zgłoszonej kwoty pozycji nie ma znaku, więc zła kwota pozycji to odmowa pozycji.
     z = _zrodlo(
         wyciag_pozycja=[_pozycja(1, "12.3x")],
-        wyciag_pozycja_przypisanie=[_przydzial(7, 1, "5000", 1)],
+        wyciag_pozycja_przypisanie=[_przydzial(7, 1, 5000, 1)],
     )
     cel = _cel()
 

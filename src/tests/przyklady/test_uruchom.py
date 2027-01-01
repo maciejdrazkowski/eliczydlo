@@ -223,6 +223,11 @@ def test_wybor_katalogu_wiersz_brak_nazywa_sie_jak_wybor() -> None:
     assert wybor_katalogu("umowa", [wybor]) is wybor
 
 
+def test_wybor_katalogu_o_nazwie_wyboru_obejmuje_wszystkie_jego_reguly() -> None:
+    wybor = replace(ZUS_PODSTAWA, klucz="zus.wspolne_przyklady")
+    assert wybor_katalogu("wspolne_przyklady", [wybor]) is wybor
+
+
 def _komorki(wiersz: WierszTabeli) -> dict[str, Decimal]:
     return {w.klucz.rpartition("/")[2]: w.wartosc for w in wiersz.wartosci}
 

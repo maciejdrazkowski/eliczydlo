@@ -52,16 +52,6 @@ sha256 = "918a24e36e945aa92b352187c61b988471d2e1fdb57a2a828a3a6abb467ca078"
 tresc = "3) w art. 12:\na) w ust. 1:\n– pkt 1 otrzymuje brzmienie:\n\n„1) 17 % przychodów:\n\na) osiąganych w zakresie wolnych zawodów,\nb) z tytułu umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i podobnych produktów, z wyłączeniem prac chronionych prawem autorskim, zawartej z podmiotem powiązanym, niezależnie od tego, czy przychody te są kwalifikowane do przychodów, o których mowa w art. 6 ust. 1a, czy przychodów, o których mowa w pkt 4 lit. f tiret ósme;”,\n– w pkt 4 wprowadzenie do wyliczenia otrzymuje brzmienie: „8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł albo 15 % przychodów od nadwyżki ponad kwotę 100 000 zł w przypadku przychodów uzyskanych przez podat-\n\nnika od podmiotu powiązanego, z tytułu:”,\nb) w ust. 3 pkt 4 otrzymuje brzmienie:\n„4) ust. 1 pkt 4, ryczałt wynosi 15 %.”."
 
 [[jednostka]]
-jednostka = "art. 3 pkt 3 lit. a"
-
-[[jednostka.wersja]]
-od = 2027-01-01
-eli_tekstu = "DU/2026/1585"
-stan_prawny = 2026-11-30
-sha256 = "dd696ff9beb7cae3ed53c32438bba0f86501e145b4deb51fbb1dcf8f81a84849"
-tresc = "a) w ust. 1: – pkt 1 otrzymuje brzmienie: „1) 17 % przychodów: a) osiąganych w zakresie wolnych zawodów, b) z tytułu umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i podobnych produktów, z wyłączeniem prac chronionych prawem autorskim, zawartej z podmiotem powiązanym, niezależnie od tego, czy przychody te są kwalifikowane do przychodów, o których mowa w art. 6 ust. 1a, czy przychodów, o których mowa w pkt 4 lit. f tiret ósme;”, – w pkt 4 wprowadzenie do wyliczenia otrzymuje brzmienie: „8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł albo 15 % przychodów od nadwyżki ponad kwotę 100 000 zł w przypadku przychodów uzyskanych przez podatnika od podmiotu powiązanego, z tytułu:”,"
-
-[[jednostka]]
 jednostka = "art. 4 ust. 1 pkt 2"
 
 [[jednostka.wersja]]

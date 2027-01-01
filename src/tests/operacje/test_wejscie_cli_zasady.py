@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo import wejscie_cli
-from eliczydlo.stan_firmy import StanZnacznika, Znacznik, zapisz_znacznik
+from eliczydlo.stan_firmy import StanFirmy, StanZnacznika, Znacznik, sciezka_nowej, stan_firmy, zapisz_znacznik
 from eliczydlo.wejscie_cli import main
 
 KOD_STAREGO = 3
@@ -68,6 +68,25 @@ def test_brak_z_modulem_nowym_odpowiada_nowy_program(
 
     assert main(argv) == KOD_NOWEGO
     assert programy == [("nowy", argv)]
+
+
+@pytest.mark.parametrize("polecenie", [["rdzen", "kopia"], ["rdzen", "kopia-zrob"]])
+def test_brak_pliku_ksiag_z_prawdziwym_nowym_programem_odmawia_bez_zakladania_bazy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], polecenie: list[str]
+) -> None:
+    # Stan BRAK, a nowy program nie dostaje atrapy: odczyt i zapis kończą się odmową, nie błędem programu.
+    config = _config(tmp_path, SEKCJA_BAZY)
+    stara = tmp_path / "eliczydlo.db"
+
+    # Kopia oddaje plik, więc bez katalogu docelowego odmówiłaby wcześniej i z innego powodu.
+    cel = ["--zapisz-do", str(tmp_path / "wynik")] if polecenie == ["rdzen", "kopia"] else []
+
+    wynik = main([*polecenie, *cel, "--config", str(config)])
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    assert "Firma nie ma jeszcze ksiąg" in capsys.readouterr().out
+    assert not sciezka_nowej(stara).exists()
+    assert stan_firmy(stara) is StanFirmy.BRAK
 
 
 @pytest.mark.parametrize(

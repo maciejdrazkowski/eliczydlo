@@ -16,8 +16,9 @@ from eliczydlo.moduly.pcc.dane import (
     DeklaracjaRodziny,
     FormaUmowy,
     ListaCzynnosci,
+    PLATNIK_NOTARIUSZ,
+    PLATNIK_WSPOLNICY,
     PodgladCzynnosci,
-    PodgladWycofania,
     PodgladZbiorczej,
     Pozyczkodawca,
     Rodzaj,
@@ -52,6 +53,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "pcc.zbiorcza_juz_wybrana",
     "pcc.zbiorcza_nie_wybrana",
     "pcc.oplaty_ujemne",
+    "pcc.czesc_zwolniona_ujemna",
     "pcc.pole_nie_dotyczy",
     "pcc.wczesniejsze_ujemne",
     "pcc.deklaracja_po_terminie",
@@ -61,6 +63,8 @@ KODY_ODMOW: tuple[str, ...] = (
 _TABELA = "czynnosc_cywilnoprawna"
 _TABELA_ZBIORCZA = "pcc_deklaracja_zbiorcza"
 _KLUCZ_PODATKU = "podatek"
+_KLUCZ_PODATKU_BIORACEGO = "podatek_bioracego"
+_KLUCZ_DRUGIEGO_ODCZYTANIA = "drugie_odczytanie"
 _KLUCZ_TERMINU = "pcc.termin_zaplaty"
 TEKST_PLATNIK_NOTARIUSZ = "pobiera notariusz"
 TEKST_TERMIN_MINAL = "termin minął"
@@ -164,9 +168,10 @@ def _pola_zmiany(forma_firmy: Forma, forma: FormaUmowy | None, zmiana: RodzajZmi
             if forma is FormaUmowy.PISEMNA:
                 pola.add("przewidziane_w_umowie")
         return frozenset(pola)
-    # Spółka cywilna: przy nieodpłatnym używaniu pyta o czas, bez formy umowy i bez opłat, bo nic się wtedy nie odlicza
+    # Spółka cywilna: przy nieodpłatnym używaniu pyta o czas i formę, bo od aktu podatek pobiera notariusz (art. 10 ust. 2).
+    # O opłaty nie pyta także przy akcie, bo używanie nie zwiększa majątku spółki i nic się nie odlicza (art. 6 ust. 9 pkt 1).
     if zmiana is RodzajZmiany.UZYWANIE_NIEODPLATNE:
-        return frozenset({"rodzaj_zmiany", "czas_uzywania"})
+        return frozenset({"forma_umowy", "rodzaj_zmiany", "czas_uzywania"})
     pola = {"forma_umowy", "rodzaj_zmiany"}
     if forma is FormaUmowy.AKT_NOTARIALNY:
         pola.add("oplaty")
@@ -210,11 +215,6 @@ def wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> WynikCzynnosci:
         nowy_id = baza.dodaj_cofniecie(k.conn, wiersz.id, p.powod, teraz)
         dziennik.zapisz(k, "pcc.czynnosc_wycofaj", _TABELA, nowy_id, wiersz.dane, None, powod=p.powod)
     return WynikCzynnosci(wiersz.id, _czynnosc(k, wiersz, k.zegar.dzis()), f"Wycofano czynność z {_data(wiersz.dzien)}.")
-
-
-def podglad_wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> PodgladWycofania:
-    wiersz = _sprawdz_wycofanie(k, p)
-    return PodgladWycofania(_czynnosc(k, wiersz, k.zegar.dzis()), p.powod)
 
 
 def lista_czynnosci(k: Kontekst) -> ListaCzynnosci:
@@ -337,8 +337,11 @@ def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
 def _zobowiazanie_zbiorcze(k: Kontekst, okres: Okres) -> Zobowiazanie | None:
     try:
         obliczenie = _policz_zbiorcza(k, okres, _czynnosci_zbiorczej(k, okres))
-    except Odmowa:
+    except Odmowa as odmowa:
         # Gdy warunek przestał być spełniony, czynności wracają do osobnych pozycji z własnymi terminami.
+        # Inna odmowa, np. brak cech firmy na koniec okresu, idzie dalej, bo program nie może po cichu pominąć zbiorczej.
+        if odmowa.kod not in ("pcc.zbiorcza_za_malo", "pcc.zbiorcza_za_dlugo"):
+            raise
         return None
     termin = obliczenie.termin(_KLUCZ_TERMINU_ZBIORCZEGO)
     if termin is None:
@@ -385,7 +388,7 @@ def _nazwa_zobowiazania(wiersz: baza.WierszCzynnosci, czynnosc: Czynnosc, *, zap
 
 def _platnik_wspolnicy(obliczenie: Obliczenie | None) -> bool:
     return obliczenie is not None and any(
-        ustalenie.klucz == "platnik" and ustalenie.wartosc == "wspólnicy solidarnie"
+        ustalenie.klucz == "platnik" and ustalenie.wartosc == PLATNIK_WSPOLNICY
         for ustalenie in obliczenie.ustalenia
     )
 
@@ -501,16 +504,20 @@ def _sprawdz_deklaracji(k: Kontekst, p: ZapiszCzynnosc, obliczenie: Obliczenie) 
         )
 
 
-def _sprawdz_pola_osoby(p: ZapiszCzynnosc) -> None:
+def _sprawdz_pola_osoby(p: ZapiszCzynnosc, forma_firmy: Forma) -> None:
     # Pola o osobie z I grupy dotyczą tylko pożyczki zaciągniętej albo ujawnionej od takiej osoby.
-    # Akt notarialny dotyczy też pożyczki zaciągniętej od innej osoby albo podatnika VAT (art. 10 ust. 2).
+    # Akt notarialny dotyczy też pożyczki zaciągniętej od innej osoby albo podatnika VAT (art. 10 ust. 2),
+    # a w spółce cywilnej także od wspólnika, bo od aktu płaci notariusz (art. 10 ust. 2).
     z_i_grupy = (
         p.rodzaj in (Rodzaj.POZYCZKA_ZACIAGNIETA, Rodzaj.POZYCZKA_UJAWNIONA)
         and p.pozyczkodawca is Pozyczkodawca.I_GRUPA
     )
     akt_dozwolony = z_i_grupy or (
         p.rodzaj is Rodzaj.POZYCZKA_ZACIAGNIETA
-        and p.pozyczkodawca in (Pozyczkodawca.INNY, Pozyczkodawca.PODATNIK_VAT)
+        and (
+            p.pozyczkodawca in (Pozyczkodawca.INNY, Pozyczkodawca.PODATNIK_VAT)
+            or (p.pozyczkodawca is Pozyczkodawca.WSPOLNIK and forma_firmy is Forma.SPOLKA_CYWILNA)
+        )
     )
     for pole, wypelnione, dozwolone in (
         ("wczesniej_od_tej_osoby", p.wczesniej_od_tej_osoby is not None, z_i_grupy),
@@ -554,13 +561,20 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszCzynnosc) -> None:
     ):
         if wypelnione and pole not in dozwolone:
             raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole=pole)
-    _sprawdz_pola_osoby(p)
+    _sprawdz_pola_osoby(p, k.firma.na_dzien(p.dzien).forma)
     if p.oplaty is not None and (p.oplaty < 0 or p.oplaty != p.oplaty.quantize(_GROSZ)):
         raise Odmowa(
             "pcc.oplaty_ujemne",
             "Opłaty nie mogą być ujemne i mają mieć pełne grosze.",
             "Popraw kwotę.",
             pole="oplaty",
+        )
+    if p.czesc_zwolniona is not None and (p.czesc_zwolniona < 0 or p.czesc_zwolniona != p.czesc_zwolniona.quantize(_GROSZ)):
+        raise Odmowa(
+            "pcc.czesc_zwolniona_ujemna",
+            "Część zwolniona nie może być ujemna i ma mieć pełne grosze.",
+            "Popraw kwotę.",
+            pole="czesc_zwolniona",
         )
     if p.dzien > k.zegar.dzis():
         raise Odmowa("pcc.dzien_z_przyszlosci", "Ta data jeszcze nie nastąpiła.", "Wpisz dzień zawarcia umowy.", pole="dzien")
@@ -630,20 +644,39 @@ def _termin_tekst(termin: Termin | None, obliczenie: Obliczenie, dzis: date) -> 
 
 
 def _platnik_notariusz(obliczenie: Obliczenie) -> bool:
-    return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == "notariusz" for ustalenie in obliczenie.ustalenia)
+    return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == PLATNIK_NOTARIUSZ for ustalenie in obliczenie.ustalenia)
+
+
+def _wartosc_kwoty(obliczenie: Obliczenie, klucz: str) -> Decimal | None:
+    # Reguła nie liczy każdej kwoty, np. podatku biorącego poza pożyczką spółki z o.o., więc brak klucza to None.
+    return next((kwota.wartosc for kwota in obliczenie.kwoty if kwota.klucz == klucz), None)
+
+
+def _opis_ustalenia(obliczenie: Obliczenie, klucz: str) -> str | None:
+    return next((ustalenie.opis for ustalenie in obliczenie.ustalenia if ustalenie.klucz == klucz), None)
 
 
 def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc, dzis: date) -> str:
     # Zdanie wyniku zapisu idzie tak samo do strony i do wiersza poleceń. Kwota podatku jest zawsze, także 0 zł i przy notariuszu.
-    if czynnosc.podatek is None:
+    obliczenie = czynnosc.obliczenie
+    if czynnosc.podatek is None or obliczenie is None:
         raise ValueError(f"Czynność {czynnosc.id} zapisana bez podatku nie ma zdania zapisu.")
     zdanie = f"Zapisano czynność z {_data(dzien)}. Podatek: {kwota_tekst(czynnosc.podatek)} zł."
+    # Spółka z o.o. nie płaci podatku od udzielonej pożyczki, ale biorący płaci go w kwocie z obliczenia.
+    bioracego = _wartosc_kwoty(obliczenie, _KLUCZ_PODATKU_BIORACEGO)
+    if bioracego is not None and bioracego > 0:
+        zdanie = f"{zdanie} Podatek w kwocie {kwota_tekst(bioracego)} zł płaci biorący pożyczkę."
     if czynnosc.termin is not None:
         if _termin_minal(czynnosc.termin, dzis):
-            return f"{zdanie} Termin zapłaty minął {_data(czynnosc.termin.dzien)}; program nie wie, czy podatek zapłacono."
-        return f"{zdanie} Termin zapłaty: {_data(czynnosc.termin.dzien)}."
-    if czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
-        return f"{zdanie} Podatek pobiera notariusz."
+            zdanie = f"{zdanie} Termin zapłaty minął {_data(czynnosc.termin.dzien)}; program nie wie, czy podatek zapłacono."
+        else:
+            zdanie = f"{zdanie} Termin zapłaty: {_data(czynnosc.termin.dzien)}."
+    elif czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
+        zdanie = f"{zdanie} Podatek pobiera notariusz."
+    # Drugie odczytanie zmienia kwotę, więc zdanie podaje jego opis z obliczenia, a nie tekst na nowo.
+    drugie_odczytanie = _opis_ustalenia(obliczenie, _KLUCZ_DRUGIEGO_ODCZYTANIA)
+    if drugie_odczytanie is not None:
+        zdanie = f"{zdanie} {drugie_odczytanie}"
     return zdanie
 
 

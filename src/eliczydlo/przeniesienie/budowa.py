@@ -21,7 +21,7 @@ import eliczydlo
 from eliczydlo.przepisy import zbior
 from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie import wartosci as odczyt
-from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, Pochodzenie, WyborSprawy
+from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, Pochodzenie, SprawaPrzeniesienia, WyborSprawy
 from eliczydlo.przeniesienie.dowod import dowod, skrot_tabeli
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania, zaladuj
 from eliczydlo.przeniesienie.liczenie import KontrolaLiczenia, ZmianaLiczenia
@@ -86,6 +86,14 @@ def zbuduj(
     opisy = wczytaj_gotowe(OPISY_DIR, moduly)
     z = otworz_kopie(kopia, config)
     try:
+        # Bez wiersza podmiot nie wiadomo, czyja jest ta baza, więc każdy wpis wyglądałby na cudzy.
+        # Odmowa idzie przed planem i ładowaniem, a stara baza zostaje bez zmian.
+        if next(iter(z.wiersze("podmiot")), None) is None:
+            raise Odmowa(
+                kod="firma.brak",
+                komunikat="Stara baza nie ma wiersza podmiot, czyli nie wiadomo, której firmy jest. Nic nie zostało usunięte ani przeniesione.",
+                co_dalej="Sprawdź, czy wskazano właściwą starą bazę tej firmy. Jeśli tak, odtwórz stary plik z kopii i ponów przeniesienie.",
+            )
         nazwy = tuple(sorted({k.tabela for k in schemat(z.polaczenie).kolumny}))
         plan = _plan(z, nazwy, moduly, opisy, czesciowo=czesciowo)
         niegotowe = _klucze_niegotowych(z.konfiguracja, moduly)
@@ -99,7 +107,8 @@ def zbuduj(
             raise odmowa_niegotowych(brak, plan.niegotowe_tabele)
         skrot = _skrot(z, nazwy, wybory)
         # Wiersze obcego podmiota i nieczytelnego ENTITY_ID liczy się przed ładowaniem, a odmowy scala po nim z odmowami modułów.
-        przeglad = _przeglad_entity(z, opisy)
+        # Cudzy podmiot i nieczytelny ENTITY_ID to błąd danych, więc sprawdza się także tabele `rdzen`, gdy ten moduł nie jest w budowie.
+        przeglad = _przeglad_entity(z, wczytaj_gotowe(OPISY_DIR, tuple(sorted({*moduly, "rdzen"}))))
         wynik = _ladowanie(z, nowa, moduly, wybory, zegar)
         wynik = replace(wynik, odmowy=_bez_powtorek(wynik.odmowy, przeglad.obce, przeglad.nieczytelne))
         znikajace = _znikajace_klucze(z.konfiguracja)
@@ -108,7 +117,17 @@ def zbuduj(
     # Cechy firmy biorą się z nowej bazy, tak samo jak przy przełączeniu, a nie z samych niepustych tabel.
     # Odmowa albo sprawa zostawia firmę bez podmiotu w nowej bazie, więc odczyt firmy może dać `firma.brak`.
     niepewna = bool(wynik.sprawy or wynik.odmowy)
-    cechowe = _brakujace_cech(nowa, niepuste, moduly, niepewna)
+    # Bez `rdzen` w budowie cechy firmy czyta się z osobnego przebiegu tego modułu. Jego odmowy i sprawy idą do raportu,
+    # bo dane zepsute w `rdzen` są błędem starej bazy, nawet gdy moduł nie jest w budowie.
+    if "rdzen" in moduly:
+        cechowe = _brakujace_cech(nowa, niepuste, moduly, niepewna)
+        sprawy_cech: tuple[SprawaPrzeniesienia, ...] = ()
+        odmowy_cech: tuple[OdmowaPrzeniesienia, ...] = ()
+    else:
+        cechowe, rdzen = _brakujace_z_rdzenia(kopia, config, nowa, niepuste, wybory, zegar)
+        sprawy_cech, odmowy_cech = rdzen.sprawy, rdzen.odmowy
+    sprawy = (*wynik.sprawy, *sprawy_cech)
+    odmowy = _bez_powtorek((*wynik.odmowy, *odmowy_cech), przeglad.obce, przeglad.nieczytelne)
     brakujace = tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe), *cechowe}))
     if not czesciowo and brakujace:
         nowa.unlink(missing_ok=True)
@@ -116,13 +135,14 @@ def zbuduj(
     tabele = dowod(kopia, nowa, opisy, przyjete=wynik.przyjete)
     return Raport(
         skrot=skrot,
-        zgodny=not wynik.odmowy and all(t.zgodna for t in tabele),
+        zgodny=not odmowy and all(t.zgodna for t in tabele),
         # Bez odpowiedzi na sprawy firma nie ma jeszcze okresów, więc jej moduly nie są znane i raport nie jest pełny.
-        pelny=plan.pelny and not niegotowe and not cechowe and not wynik.sprawy,
+        pelny=plan.pelny and not niegotowe and not cechowe and not sprawy,
         brakujace_moduly=brakujace,
+        niesprawdzone=plan.niegotowe_tabele,
         tabele=tabele,
         kontrole=tuple(s for t in tabele for s in t.sumy),
-        sprawy=wynik.sprawy,
+        sprawy=sprawy,
         przyjete=wynik.przyjete,
         pominiete=(*plan.pominiete, *znikajace, *(klucz for klucz, _ in niegotowe)),
         zmiany=_zmiany_liczenia(nowa, config, moduly, zegar, niepewna=niepewna),
@@ -144,7 +164,7 @@ def zbuduj(
                 for sprawa in wynik.nieuzyte_wybory
             )
         ),
-        odmowy=wynik.odmowy,
+        odmowy=odmowy,
     )
 
 
@@ -373,7 +393,7 @@ class _Przeglad:
     """Wiersze z kolumnami ENTITY_ID: cudzy podmiot i zapis, którego nie da się odczytać."""
 
     # Tabela i wiersze cudzego podmiotu.
-    obce: dict[str, tuple[Pochodzenie, ...]]
+    obce: Mapping[str, tuple[Pochodzenie, ...]]
     # Wiersze, których ENTITY_ID nie jest tekstem w UTF-8. Każdy dostaje odmowę z tabelą i numerem wiersza.
     nieczytelne: tuple[OdmowaPrzeniesienia, ...]
 
@@ -389,7 +409,7 @@ def _entity_podmiotu(z: Zrodlo) -> str | None:
         raise Odmowa(
             kod=odczyt.KOD_ZLA_WARTOSC,
             komunikat=(
-                f"Wiersz podmiot nr {wiersz['id']} ma identyfikator podmiotu, którego nie da się odczytać jako tekst "
+                f"Wiersz podmiot nr {wiersz['id']!r} ma identyfikator podmiotu, którego nie da się odczytać jako tekst "
                 "w UTF-8. Bez niego nie wiadomo, czyje są pozostałe wiersze."
             ),
             co_dalej="Popraw identyfikator podmiotu w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
@@ -541,6 +561,39 @@ def _brakujace_cech(
         # Okresy firmy czyta się z tabel modułów w budowie, a bez nich cech nie ma. Stałe moduły idą do braków.
         return _stale_brakujace()
     return gotowosc.brakujace(firma, niepuste)
+
+
+def _brakujace_z_rdzenia(
+    kopia: Path,
+    config: Path,
+    nowa: Path,
+    niepuste: frozenset[str],
+    wybory: tuple[WyborSprawy, ...],
+    zegar: Zegar,
+) -> tuple[tuple[str, ...], WynikLadowania]:
+    """Moduły wymagane przez cechy firmy, gdy `rdzen` nie jest w budowie, i wynik przebiegu `rdzen`.
+
+    `rdzen` buduje się do pliku roboczego obok nowej bazy, tylko po to, żeby odczytać firmę.
+    Plik jest usuwany po odczycie, a nowa baza nie zmienia się.
+    """
+    robocza = nowa.with_name(nowa.name + ".cechy")
+    robocza.unlink(missing_ok=True)
+    z = otworz_kopie(kopia, config)
+    try:
+        wynik = _ladowanie(z, robocza, ("rdzen",), wybory, zegar)
+    finally:
+        z.zamknij()
+    try:
+        firma: Firma | None = _firma_nowej(robocza)
+    except Odmowa as blad:
+        if blad.kod not in _BRAKI_FIRMY:
+            raise
+        firma = None
+    finally:
+        robocza.unlink(missing_ok=True)
+    if firma is None or not firma.okresy:
+        return _stale_brakujace(), wynik
+    return gotowosc.brakujace(firma, niepuste), wynik
 
 
 def _zmiany_liczenia(

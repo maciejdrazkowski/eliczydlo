@@ -118,11 +118,12 @@ def test_przyklad_2_zmiana_spolki_cywilnej_wklad_1099_99() -> None:
 
 
 # Przykład 7 z planu: używanie rzeczy wartej 50 000 zł przez czas określony daje 2000 zł podstawy i 10 zł podatku.
-# Przykład nie wpisuje formy, bo dla używania forma nie wchodzi do rachunku (brak w przykładzie).
+# Forma pisemna, bo od niej zależy płatnik (art. 10 ust. 2), a przy pisemnej płacą wspólnicy.
 def test_przyklad_7_zmiana_spolki_cywilnej_uzywanie_okreslone() -> None:
     dane = _zmiana(
         SPOLKA_CYWILNA,
         wartosc=Decimal("50000.00"),
+        forma_umowy=FormaUmowy.PISEMNA,
         oplaty=Decimal("0.00"),
         rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
         czas_uzywania=CzasUzywania.OKRESLONY,
@@ -161,10 +162,13 @@ def test_zmiana_spolki_cywilnej_pisemnej_wklad_bez_oplat_liczy_sie_bez_pytania()
 
 
 # Używanie w spółce cywilnej nie odlicza opłat, więc z opłatami 500 zł program odmawia.
-def test_uzywanie_w_spolce_cywilnej_z_oplatami_odmowa() -> None:
+# Tylko przy akcie opłaty by się odliczały, więc wariant z aktem sprawdza warunek nieodpłatnego używania.
+@pytest.mark.parametrize("forma", [FormaUmowy.PISEMNA, FormaUmowy.AKT_NOTARIALNY], ids=["pisemna", "akt"])
+def test_uzywanie_w_spolce_cywilnej_z_oplatami_odmowa(forma: FormaUmowy) -> None:
     dane = _zmiana(
         SPOLKA_CYWILNA,
         wartosc=Decimal("50000.00"),
+        forma_umowy=forma,
         oplaty=Decimal("500.00"),
         rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
         czas_uzywania=CzasUzywania.OKRESLONY,
@@ -180,6 +184,7 @@ def test_uzywanie_w_spolce_cywilnej_bez_oplat_daje_10_zl() -> None:
     dane = _zmiana(
         SPOLKA_CYWILNA,
         wartosc=Decimal("50000.00"),
+        forma_umowy=FormaUmowy.PISEMNA,
         oplaty=Decimal("0.00"),
         rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
         czas_uzywania=CzasUzywania.OKRESLONY,
@@ -192,6 +197,7 @@ def test_uzywanie_w_spolce_cywilnej_bez_pola_oplat_daje_10_zl() -> None:
     dane = _zmiana(
         SPOLKA_CYWILNA,
         wartosc=Decimal("50000.00"),
+        forma_umowy=FormaUmowy.PISEMNA,
         rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
         czas_uzywania=CzasUzywania.OKRESLONY,
     )
@@ -203,6 +209,7 @@ def test_przyklad_8_zmiana_spolki_cywilnej_uzywanie_10_lat() -> None:
     dane = _zmiana(
         SPOLKA_CYWILNA,
         wartosc=Decimal("50000.00"),
+        forma_umowy=FormaUmowy.PISEMNA,
         oplaty=Decimal("0.00"),
         rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
         czas_uzywania=CzasUzywania.NIEOKRESLONY_10_LAT,
@@ -214,6 +221,51 @@ def test_przyklad_8_zmiana_spolki_cywilnej_uzywanie_10_lat() -> None:
         TERMIN_14_DNI,
         "wspólnicy solidarnie",
     )
+
+
+# Akt nie zmienia podatku od używania, ale podatek pobiera notariusz, więc wspólnicy nie mają terminu (art. 10 ust. 1 i 2).
+@pytest.mark.parametrize(
+    ("czas", "podstawa", "podatek"),
+    [(CzasUzywania.OKRESLONY, "2000", "10"), (CzasUzywania.NIEOKRESLONY_10_LAT, "20000", "100")],
+    ids=["okreslony", "10_lat"],
+)
+def test_uzywanie_w_akcie_pobiera_notariusz_bez_terminu(czas: CzasUzywania, podstawa: str, podatek: str) -> None:
+    dane = _zmiana(
+        SPOLKA_CYWILNA,
+        wartosc=Decimal("50000.00"),
+        forma_umowy=FormaUmowy.AKT_NOTARIALNY,
+        rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+        czas_uzywania=czas,
+    )
+    _sprawdz(_licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane), podstawa, podatek, None, "notariusz")
+
+
+# Bez formy nie wiadomo, kto pobiera podatek, więc program odmawia, a nie przyjmuje wspólników.
+# Umowy spółki cywilnej nie zawiera się w S24, także przy używaniu.
+@pytest.mark.parametrize(
+    ("forma", "kod"),
+    [(None, "pcc.brak_formy_umowy"), (FormaUmowy.S24, "pcc.s24_nie_dotyczy_spolki_cywilnej")],
+    ids=["bez_formy", "s24"],
+)
+def test_uzywanie_bez_dozwolonej_formy_odmowa(forma: FormaUmowy | None, kod: str) -> None:
+    dane = _zmiana(
+        SPOLKA_CYWILNA,
+        wartosc=Decimal("50000.00"),
+        forma_umowy=forma,
+        rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+        czas_uzywania=CzasUzywania.OKRESLONY,
+    )
+    with pytest.raises(Odmowa) as blad:
+        _licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane)
+    assert (blad.value.kod, blad.value.pole) == (kod, "forma_umowy")
+
+
+# Spółka cywilna nie wybiera S24, więc komunikat o braku formy nie może o niej wspominać.
+def test_brak_formy_spolki_cywilnej_nie_wymienia_s24() -> None:
+    dane = _zmiana(SPOLKA_CYWILNA, wartosc=Decimal("10000.00"), rodzaj_zmiany=RodzajZmiany.WKLAD)
+    with pytest.raises(Odmowa) as blad:
+        _licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_CYWILNA, dane)
+    assert blad.value.komunikat == "Nie wiadomo, w jakiej formie zawarto umowę."
 
 
 # Przykład 9 z planu, zmiana cywilna 004: podwyższenie kapitału w spółce cywilnej nie dotyczy tej formy.

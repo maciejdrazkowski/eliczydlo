@@ -334,7 +334,10 @@ def _operacja_plik_w_pozycji() -> Operacja[DokumentPliku, Wynik, object, object]
         skutek=Skutek.ZAPIS,
         polecenie=DokumentPliku,
         wykonaj=lambda k, dane: Wynik(tekst="ok"),
-        pola=(PoleWejscia("numer", "Numer"), PoleWejscia("pozycje", "Pozycje", pozycje=(PoleWejscia("plik", "Plik"),))),
+        pola=(
+            PoleWejscia("numer", "Numer"),
+            PoleWejscia("pozycje", "Pozycje", pozycje=(PoleWejscia("plik", "Plik", limit_bajtow=1024),)),
+        ),
         wynik=WynikKarta(zdanie=lambda w: w.tekst),
         cofniecie="Cofnięcie testowe.",
     )

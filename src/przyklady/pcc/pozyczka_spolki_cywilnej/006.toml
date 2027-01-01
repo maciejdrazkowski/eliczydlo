@@ -169,11 +169,11 @@ sesja = "599-PccAktRozbieznosci"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "602-RachunekB9x3"
+sesja = "1017-RachunekB11b"
 dzien = 2027-01-01
-skrot = "47e1935c33aecef927d1ccdc4b131c383599a3463e8a055fe7b305b6bde237a9"
-podstawy = ["DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
-rachunek = "Pożyczka od innej osoby 2500 zł, ponad 1000 zł (art. 9 pkt 10 lit. d), więc opodatkowana; akt nie notarialny, płatnicy wspólnicy solidarnie. Podatek 0,5% x 2500 = 12,50 zł, zaokrąglone w górę do 13 zł. Termin 2026-11-24."
+skrot = "8cd18fc0c2adb2ee3879a6b6079566de097a69b411cf22a0ad32270cd9d1a4de"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
+rachunek = "Pożyczka od pożyczkodawcy INNY, 2500 zł (art. 1 ust. 1 pkt 1 lit. b), podstawa 2500 zł (art. 6 ust. 1 pkt 7), stawka 0,5 % (art. 7 ust. 1 pkt 4). Podatek: 2500 × 0,5 % = 12,50 zł, zaokrąglone wg art. 63 § 1 OP (50 gr w górę) do 13 zł. Kwota 2500 zł przekracza 1000 zł, więc art. 9 pkt 10 lit. d nie zwalnia. Akt nie był notarialny: płatnicy wspólnicy solidarnie (art. 4 pkt 7, art. 5 ust. 2). Termin: art. 10 ust. 1, 14 dni od 2026-11-10 → 2026-11-24 (art. 12 § 1 i 5 OP)."
 
 [sprawdzenie.wynik]
 "podstawa" = "2500"
@@ -186,4 +186,4 @@ rachunek = "Pożyczka od innej osoby 2500 zł, ponad 1000 zł (art. 9 pkt 10 lit
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 7; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 5 ust. 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 10 ust. 2. Tylko drugi rachunek podaje: DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 4 pkt 7; DU/2000/959 art. 5 ust. 2."

@@ -203,6 +203,39 @@ def test_brak_wyboru_ksiegi_odmawia_przy_polu(
     assert zakonczenia == []
 
 
+@pytest.mark.parametrize(
+    ("forma", "opodatkowanie", "dopuszczalne"),
+    [
+        ("JDG", "CIT", "Skala podatkowa, Podatek liniowy, Ryczałt"),
+        ("JDG", "CIT_ESTONSKI", "Skala podatkowa, Podatek liniowy, Ryczałt"),
+        ("JDG", "U_WSPOLNIKOW", "Skala podatkowa, Podatek liniowy, Ryczałt"),
+        ("SPOLKA_CYWILNA", "SKALA", "U wspólników"),
+        ("SPOLKA_CYWILNA", "LINIOWY", "U wspólników"),
+        ("SPOLKA_CYWILNA", "RYCZALT", "U wspólników"),
+        ("SPOLKA_CYWILNA", "CIT", "U wspólników"),
+        ("SPOLKA_CYWILNA", "CIT_ESTONSKI", "U wspólników"),
+        ("SPOLKA_ZOO", "SKALA", "CIT, CIT estoński"),
+        ("SPOLKA_ZOO", "LINIOWY", "CIT, CIT estoński"),
+        ("SPOLKA_ZOO", "RYCZALT", "CIT, CIT estoński"),
+        ("SPOLKA_ZOO", "U_WSPOLNIKOW", "CIT, CIT estoński"),
+    ],
+)
+def test_opodatkowanie_bez_ukladu_formy_odmawia_na_polu_opodatkowania(
+    tmp_path: Path, klient: TestClient, zakonczenia: list[int], forma: str, opodatkowanie: str, dopuszczalne: str
+) -> None:
+    # Spółka cywilna na skali nie ma pola Księga, więc odmowa musi wskazać Opodatkowanie, a nie księgę.
+    katalog = tmp_path / "firma"
+    odpowiedz = klient.post(
+        "/pierwsze-uruchomienie", data=_nowa(katalog, forma=forma, opodatkowanie=opodatkowanie, vat="CZYNNY")
+    )
+    assert odpowiedz.status_code == 422
+    assert f"Dopuszczalne opodatkowania tej formy: {dopuszczalne}." in odpowiedz.text
+    assert "Wybierz księgę." not in odpowiedz.text
+    assert not katalog.exists()
+    assert not (tmp_path / "podmioty.toml").exists()
+    assert zakonczenia == []
+
+
 @pytest.mark.parametrize("wybor", ["EWIDENCJA_RYCZALTU", "NIEZNANA"])
 def test_ksiega_spoza_dopuszczalnych_odmawia_przy_polu(tmp_path: Path, klient: TestClient, wybor: str) -> None:
     # JDG na skali nie dopuszcza ewidencji ryczałtu, a nieznana nazwa to brak wyboru

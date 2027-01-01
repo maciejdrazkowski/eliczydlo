@@ -80,11 +80,11 @@ sesja = "599-PccAktRozbieznosci"
 dzien = 2027-01-01
 
 [sprawdzenie]
-sesja = "602-RachunekB9x3"
+sesja = "1017-RachunekB11b"
 dzien = 2027-01-01
-skrot = "5a880b81be63cb64954753b729572949d4efe84d7449f6929764dba4fc93241d"
-podstawy = ["DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 7 ust. 1 pkt 4"]
-rachunek = "Pożyczka od innej osoby 1000,01 zł, ponad kwotę 1000 zł z art. 9 pkt 10 lit. d, więc opodatkowana. Czy umowę zawarto u notariusza, wydruk nie podaje, a od tego zależy, kto jest płatnikiem i czy jest termin. Odmowa z kodem pcc.brak_aktu, pole akt_notarialny. Wynik i ustalenia puste."
+skrot = "b3d7ef6ee833723e3f641ed6e229f2a371e036a06c11bfaa8bbf8560052675c0"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 10 ust. 2"]
+rachunek = "Pożyczka od pożyczkodawcy INNY, 1000,01 zł. Zwolnienie z art. 9 pkt 10 lit. d wymaga kwoty nieprzekraczającej 1000 zł, a 1000,01 zł ją przekracza, więc zwolnienia brak (ustalenie zwolnienie: false). Podatek z art. 7 ust. 1 pkt 4 wyniósłby 1000 × 0,5 % = 5 zł (podstawa zaokrąglona wg art. 63 § 1 OP). Płatnik zależy od tego, czy umowa była notarialna (art. 10 ust. 2), a pole akt_notarialny nie zostało wypełnione. Przy kwocie ponad 1000 zł bez odpowiedzi przepis nie daje wyniku, więc odmowa pcc.brak_aktu, pole akt_notarialny. Termin też zależy od płatnika, więc go nie podaję."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_aktu"
@@ -92,4 +92,4 @@ pole = "akt_notarialny"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4."

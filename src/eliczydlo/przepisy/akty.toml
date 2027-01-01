@@ -1150,6 +1150,7 @@ eli_tekstu = "DU/2026/1713"
 rodzaj = "T"
 stan_prawny = 2026-12-16
 plik = "akty/DU-2026-1713/DU-2026-1713-T/tekst.txt"
+nowelizacja = true
 uwzglednione = []
 
 [[akt]]

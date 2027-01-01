@@ -1,6 +1,6 @@
 opis = "Oddanie spółce przez wspólnika rzeczy wartej 50 000 zł do używania bez podanego czasu: program nie wie, na jak długo, i odmawia."
 na_dzien = 2027-03-03
-brak = ["forma_umowy", "czas_uzywania", "czesc_zwolniona"]
+brak = ["czas_uzywania", "czesc_zwolniona"]
 
 [cechy]
 forma = "SPOLKA_CYWILNA"
@@ -11,6 +11,7 @@ vat = "CZYNNY"
 [dane]
 rodzaj = "ZMIANA_UMOWY_SPOLKI"
 wartosc = "50000.00"
+forma_umowy = "PISEMNA"
 oplaty = "0.00"
 rodzaj_zmiany = "UZYWANIE_NIEODPLATNE"
 
@@ -30,6 +31,11 @@ tekst = "DU-2000-959.tj-2026-191.txt:184"
 pole = "rodzaj"
 powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
 podstawy = [1]
+
+[[pominiete]]
+pole = "forma_umowy"
+powod = "forma wskazuje płatnika, a program odmawia przed jego ustaleniem"
+podstawy = [2]
 
 [[pominiete]]
 pole = "wartosc"
@@ -59,11 +65,11 @@ sesja = "494-P5-PccPrzykl2ab"
 dzien = 2026-12-31
 
 [sprawdzenie]
-sesja = "662-RachunekF"
+sesja = "1016-RachunekB11a"
 dzien = 2027-01-01
-skrot = "a7717ef6fa15ace3c8bb7c14b834a272930ead6b52bff02fdeaae90ac67ffc68"
-podstawy = ["DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 6 ust. 7"]
-rachunek = "Odmowa: rodzaj_zmiany = UZYWANIE_NIEODPLATNE, pole czas_uzywania nie podane (wydruk: brak czas_uzywania). Podstawa zależy od okresu używania (art. 6 ust. 1 pkt 8 lit. e, ust. 7 w zw. z ust. 6); bez niego nie liczę kwoty."
+skrot = "6dce4e97c94479e8a4c30e41ab81fca96c7f8d24f28fd3cfee88ab0ef80c6a4f"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 6 ust. 7", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2"]
+rachunek = "Nieodpłatne używanie rzeczy wartości 50000 zł (art. 1 ust. 3 pkt 1), forma pisemna, bez czasu używania. Podstawa zależy od tego, czy używanie jest określone (roczna wartość 2000 zł), czy na czas nieokreślony (10 lat albo w miarę wykonywania umowy, art. 6 ust. 7 w zw. z ust. 6). Bez pola czas_uzywania nie wybieram wariantu, więc odmowa pcc.brak_czasu_uzywania, pole czas_uzywania. Podatek płacą wspólnicy solidarnie (art. 4 pkt 9, art. 5 ust. 2)."
 
 [sprawdzenie.odmowa]
 kod = "pcc.brak_czasu_uzywania"
@@ -71,4 +77,4 @@ pole = "czas_uzywania"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1; DU/2000/959 art. 6 ust. 6 pkt 1. Tylko drugi rachunek podaje: DU/2000/959 art. 6 ust. 1 pkt 8 lit. e; DU/2000/959 art. 6 ust. 7."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 6 pkt 1. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 5 ust. 2; DU/2000/959 art. 6 ust. 1 pkt 8 lit. e; DU/2000/959 art. 6 ust. 7."

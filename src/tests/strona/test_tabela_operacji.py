@@ -231,7 +231,7 @@ def test_rodzaj_kolumny_bierze_typ_z_pola_wiersza() -> None:
 
 def test_kolumna_bez_pola_w_wierszu_to_blad_deklaracji() -> None:
     op = _lista(kolumny=(KolumnaWyniku("brak", "Brak"),), suma=())
-    with pytest.raises(ValueError, match="nie jest polem wiersza"):
+    with pytest.raises(ValueError, match="nie jest polem ani właściwością wiersza"):
         tabela_operacji(op, _wynik(), (), REJESTR_PROBNY)
 
 

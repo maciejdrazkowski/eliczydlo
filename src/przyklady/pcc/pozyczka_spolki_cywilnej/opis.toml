@@ -8,7 +8,7 @@ pozyczkodawca = "kto udziela pożyczki: wspólnik, osoba z I grupy podatkowej, i
 oprocentowana = "czy pożyczka jest oprocentowana; wymagane przy PODATNIK_VAT, przy innych nie dotyczy"
 forma_umowy = "forma umowy spółki, nie dotyczy pożyczki"
 oplaty = "opłaty od umowy spółki, nie dotyczy pożyczki"
-akt_notarialny = "czy umowę zawarto w formie aktu notarialnego; przy pożyczce od innej osoby albo podatnika VAT ponad kwotę wolną, a przy akcie płatnikiem jest notariusz"
+akt_notarialny = "czy umowę zawarto w formie aktu notarialnego; przy pożyczce od wspólnika, a przy pożyczce od innej osoby albo od podatnika VAT ponad kwotę wolną; przy akcie płatnikiem jest notariusz"
 
 [kwoty]
 podstawa = "podstawa opodatkowania zaokrąglona do pełnych złotych"
@@ -21,5 +21,5 @@ platnik = "kto płaci podatek: wspólnicy solidarnie, a przy akcie notariusz"
 "pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
 
 [odmowy]
-"pcc.brak_aktu" = "pożyczka od innej osoby albo podatnika VAT ponad kwotę wolną bez odpowiedzi, czy umowę zawarto u notariusza; pole akt_notarialny"
+"pcc.brak_aktu" = "pożyczka od wspólnika albo od innej osoby lub podatnika VAT ponad kwotę wolną bez odpowiedzi, czy umowę zawarto u notariusza; pole akt_notarialny"
 "pcc.pozyczka_i_grupa" = "pożyczka od osoby z I grupy podatkowej w spółce cywilnej: program nie liczy jej od rodziny, bo biorącymi są wspólnicy; pole pozyczkodawca"

@@ -234,7 +234,7 @@ def test_grosze_w_sql_zamienia_napis_na_grosze() -> None:
 OPISY_PLIKI = tuple(sorted(budowa.OPISY_DIR.glob("*.toml")))
 
 # Kolumny opisu, których odtworzenie nie zwraca, mają powód w `nieodtworzone` tabeli w opisie. Ten sam zapis czyta dowód,
-# więc test nie trzyma osobnej listy. Kolumny ENTITY_ID pomija reguła typu: pilnuje ich `budowa._obce_wiersze`.
+# więc test nie trzyma osobnej listy. Kolumny ENTITY_ID pomija reguła typu: pilnuje ich `budowa._przeglad_entity`.
 
 
 def _schemat_z_pliku() -> dict[str, dict[str, str]]:
@@ -282,7 +282,7 @@ def test_kazda_kolumna_opisu_jest_zwracana_przez_odtworzenie_albo_ma_powod(tmp_p
                 zwracane = {opis[0] for opis in nowa.execute(tabela.odtworzenie).description}
                 for kolumna, typ in tabela.kolumny.items():
                     if typ is TypKolumny.ENTITY_ID:
-                        # Obcy podmiot odmawia `budowa._obce_wiersze` przed ładowaniem, a dowód tej kolumny nie porównuje.
+                        # Obcy podmiot odmawia `budowa._przeglad_entity` przed ładowaniem, a dowód tej kolumny nie porównuje.
                         continue
                     if kolumna in zwracane and kolumna in tabela.nieodtworzone:
                         bledy.append(f"{tabela.stara}.{kolumna}: odtworzenie ją zwraca, powód w nieodtworzone jest zbędny")

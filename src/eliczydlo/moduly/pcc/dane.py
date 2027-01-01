@@ -12,6 +12,11 @@ from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Dostepnosc
 
 
+# Wartości ustalenia „platnik” zapisywane w śladzie. Reguły je ustawiają, a usługa po nich rozpoznaje płatnika, więc tekst jest tylko tutaj.
+PLATNIK_NOTARIUSZ = "notariusz"
+PLATNIK_WSPOLNICY = "wspólnicy solidarnie"
+
+
 class Rodzaj(Enum):
     ZAKUP_OD_OSOBY_PRYWATNEJ = auto()
     POZYCZKA_ZACIAGNIETA = auto()
@@ -82,7 +87,7 @@ class DanePcc:
     deklaracja: DeklaracjaRodziny | None = None
     # Cały podatek zapłacono przed powołaniem się na pożyczkę. Brak odpowiedzi to odmowa, bo od tego zależy 20 % (art. 7 ust. 5 pkt 1).
     podatek_zaplacony: bool | None = None
-    # Dotychczasowa umowa przewiduje podwyższenie (maksymalną wysokość i termin, art. 257 § 3 KSH). Pytanie tylko przy podwyższeniu w formie pisemnej. Pole jest na końcu, bo baza buduje dane pozycyjnie.
+    # Dotychczasowa umowa przewiduje podwyższenie (maksymalną wysokość i termin, art. 257 § 3 KSH). Pytanie tylko przy podwyższeniu w formie pisemnej.
     przewidziane_w_umowie: bool | None = None
 
 
@@ -105,7 +110,7 @@ class ZapiszCzynnosc:
     pieniadze_na_rachunek: bool | None = None
     deklaracja: DeklaracjaRodziny | None = None
     podatek_zaplacony: bool | None = None
-    # Dotychczasowa umowa przewiduje podwyższenie (maksymalną wysokość i termin, art. 257 § 3 KSH). Pytanie tylko przy podwyższeniu w formie pisemnej. Pole jest na końcu, bo baza buduje dane pozycyjnie.
+    # Dotychczasowa umowa przewiduje podwyższenie (maksymalną wysokość i termin, art. 257 § 3 KSH). Pytanie tylko przy podwyższeniu w formie pisemnej.
     przewidziane_w_umowie: bool | None = None
 
     def dane(self) -> DanePcc:
@@ -169,12 +174,6 @@ class PodgladCzynnosci:
     dzien: date
     dane: DanePcc
     obliczenie: Obliczenie
-
-
-@dataclass(frozen=True, slots=True)
-class PodgladWycofania:
-    czynnosc: Czynnosc
-    powod: str
 
 
 @dataclass(frozen=True, slots=True)
