@@ -320,17 +320,11 @@ def test_porzucony_wiersz_w_toku_z_innymi_danymi_nie_blokuje_grupy(tmp_path: Pat
     op = _atrapa(tmp_path)
     sr = _srodowisko(tmp_path, op)
     for n in (1, 2):
-        zlec(
-            sr,
-            Zlecenie(
-                config=config,
-                wykonawca=WYKONAWCA,
-                op=op,
-                dane=Dane(numer=str(n), zdarzenie="wynik", z_zamiarem=False),
-                id_polecenia=_id(n),
-                id_grupy="grupa",
-            ),
-        )
+        _zlec(sr, config, op, Dane(numer=str(n), zdarzenie="wynik", z_zamiarem=False), n)
+        # Pojedyncze zlecenie zapisuje wiersz bez grupy, więc grupę wiersz dostaje po zleceniu
+        _zmien_wiersz(config, n, "id_grupy", "grupa")
+    assert _kolumna(config, 1, "id_grupy") == "grupa"
+    assert _kolumna(config, 2, "id_grupy") == "grupa"
     _zmien_wiersz(config, 1, "skrot_danych", "0" * 64)
     _ustaw_w_toku(config, 1)
 
