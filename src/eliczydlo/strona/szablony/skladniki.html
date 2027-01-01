@@ -287,13 +287,14 @@
 </ul>
 {%- endmacro %}
 
-{# Formularz bez id_polecenia: zwykły POST z csrf, ukryte pary (nazwa, wartość) i treść z bloku call, a jeden przycisk wysyłki w akapicie. Z hx=true HTMX podmienia #ekran i adres w przeglądarce zostaje, bez przekierowania w historii. #}
-{% macro formularz_prosty(adres, przycisk, hx=false, ukryte=()) -%}
+{# Formularz bez id_polecenia: zwykły POST z csrf, ukryte pary (nazwa, wartość) i treść z bloku call, a jeden przycisk wysyłki w akapicie. Z hx=true HTMX podmienia #ekran i adres w przeglądarce zostaje, bez przekierowania w historii. Wypełnij to (adres, etykieta) drugiego przycisku pod innym adresem: ukryty pierwszy przycisk sprawia, że Enter w polu wysyła wypełnienie, a nie zapis; widoczny stoi obok przycisku wysyłki. #}
+{% macro formularz_prosty(adres, przycisk, hx=false, ukryte=(), wypelnij=None) -%}
 <form class="formularz" method="post" action="{{ adres }}"{% if hx %} hx-post="{{ adres }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML"{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% for nazwa, wartosc in ukryte %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  {% if wypelnij %}<button type="submit" hidden formaction="{{ wypelnij[0] }}" hx-post="{{ wypelnij[0] }}"></button>{% endif %}
   {{ caller() }}
-  <div class="czynnosci"><button type="submit" class="przycisk">{{ przycisk }}</button></div>
+  <div class="czynnosci">{% if wypelnij %}<button type="submit" class="przycisk" formaction="{{ wypelnij[0] }}" hx-post="{{ wypelnij[0] }}">{{ wypelnij[1] }}</button>{% endif %}<button type="submit" class="przycisk">{{ przycisk }}</button></div>
 </form>
 {%- endmacro %}
 

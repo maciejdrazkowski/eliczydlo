@@ -354,7 +354,9 @@ def test_zly_config_kopii_daje_422_przy_polu_i_nie_wypelnia_pol(
     odpowiedz = klient.post(start.PO_KONFIGU_SERWERA, data=dane)
     assert odpowiedz.status_code == 422
     assert komunikat in odpowiedz.text
-    assert 'id="config-kopii-blad"' in odpowiedz.text
+    # Błąd pola ma id z przedrostkiem pola, a pole ścieżki wskazuje go w aria-describedby
+    assert 'id="p-config-kopii-blad"' in odpowiedz.text
+    assert 'aria-describedby="p-config-kopii-podpowiedz p-config-kopii-blad"' in odpowiedz.text
     assert 'value="eliczydlo-okno"' not in odpowiedz.text
     assert 'value="/usr/bin/ssh"' not in odpowiedz.text
     assert not (tmp_path / "okno.toml").exists()
@@ -375,7 +377,9 @@ def test_brak_sciezki_albo_pliku_configu_daje_422_przy_polu(
     odpowiedz = klient.post(start.PO_KONFIGU_SERWERA, data=dane)
     assert odpowiedz.status_code == 422
     assert komunikat in odpowiedz.text
-    assert 'id="config-kopii-blad"' in odpowiedz.text
+    # Błąd pola ma id z przedrostkiem pola, a pole ścieżki wskazuje go w aria-describedby
+    assert 'id="p-config-kopii-blad"' in odpowiedz.text
+    assert 'aria-describedby="p-config-kopii-podpowiedz p-config-kopii-blad"' in odpowiedz.text
     assert 'value="eliczydlo-okno"' not in odpowiedz.text
     assert not (tmp_path / "okno.toml").exists()
 

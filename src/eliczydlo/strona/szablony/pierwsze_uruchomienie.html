@@ -13,18 +13,13 @@
 
 {% call droga("droga-serwer", "Praca z serwerem", "Firma prowadzi księgi na serwerze, a ten komputer tylko je pokazuje. Adres wpisujesz ręcznie. Kopię możesz wypełnić z configu firmy, który ma sekcję [zdalny].") %}
   {# Wypełnienie wysyła ten sam formularz pod inny adres, więc adres i kopia wpisane przez użytkownika zostają. Ukryty pierwszy przycisk to wypełnienie, bo Enter w polu nie ma nic zapisywać. #}
-  <form class="formularz" method="post" action="/pierwsze-uruchomienie" hx-post="/pierwsze-uruchomienie" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
-    <input type="hidden" name="csrf" value="{{ csrf() }}">
-    <input type="hidden" name="droga" value="serwer">
-    <button type="submit" hidden formaction="{{ e.po_konfigu_serwera }}" hx-post="{{ e.po_konfigu_serwera }}"></button>
+  {% call formularz_prosty("/pierwsze-uruchomienie", "Zapisz ustawienia", hx=true, ukryte=(("droga", "serwer"),), wypelnij=(e.po_konfigu_serwera, "Wypełnij pola z configu")) %}
     {{ pole(e.pole_adres) }}
     {% call czesc("Kopia na tym komputerze") %}
       {{ pole(e.pole_config_kopii) }}
       {% for p in e.pola_kopii %}{{ pole(p) }}{% endfor %}
-      <div class="czynnosci"><button type="submit" class="przycisk" formaction="{{ e.po_konfigu_serwera }}" hx-post="{{ e.po_konfigu_serwera }}">Wypełnij pola z configu</button></div>
     {% endcall %}
-    <div class="czynnosci"><button type="submit" class="przycisk">Zapisz ustawienia</button></div>
-  </form>
+  {% endcall %}
 {% endcall %}
 
 {% if e.nowa.braki %}

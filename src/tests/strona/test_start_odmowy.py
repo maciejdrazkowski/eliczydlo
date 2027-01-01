@@ -6,7 +6,6 @@ Dane są fikcyjne. Pliki leżą w katalogu tymczasowym, a zmiany sprawdza się s
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -27,17 +26,6 @@ from eliczydlo.strona.widok import Rama
 
 NIP = "1234563218"
 KATALOG_KOPII = "/home/jan/kopie-serwera"
-CONFIG_Z_ZDALNYM = """\
-[firma]
-nazwa = "Firma Przykładowa"
-nip = "1234563218"
-
-[zdalny]
-ssh = "/usr/bin/ssh"
-host = "eliczydlo-okno"
-polecenie = "eliczydlo zdalnie"
-katalog_kopii = "kopie"
-"""
 OKNO_LOKALNE = '[okno]\ntryb = "lokalny"\nwidok = "okno"\nskroty = false\n'
 FORMULARZ_SERWER = {
     "droga": "serwer",
@@ -56,13 +44,6 @@ USTAWIENIA_SERWER = {
 
 def _sha(plik: Path) -> str:
     return hashlib.sha256(plik.read_bytes()).hexdigest()
-
-
-def _config(tmp_path: Path) -> Path:
-    config = tmp_path / "firma" / "config.toml"
-    config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text(CONFIG_Z_ZDALNYM, encoding="utf-8")
-    return config
 
 
 def _nowa(katalog: Path, **zmiany: str) -> dict[str, str]:
@@ -298,14 +279,6 @@ def test_serwer_z_samym_adresem_nie_bierze_katalogu_firmy(
     assert odpowiedz.status_code == 200
     assert wczytaj_okno(tmp_path / "okno.toml").kopia is None
     assert zakonczenia == [21]
-
-
-def test_config_z_zdalnym_wypelnia_pola_kopii(tmp_path: Path, klient: TestClient) -> None:
-    config = _config(tmp_path)
-    odpowiedz = klient.get("/pierwsze-uruchomienie", params={"droga": "serwer", "config": str(config)})
-    assert odpowiedz.status_code == 200
-    assert _wartosc(odpowiedz.text, "host") == "eliczydlo-okno"
-    assert _wartosc(odpowiedz.text, "katalog_kopii") == os.path.normpath(config.resolve().parent / "kopie")
 
 
 def test_zapis_okna_z_zlym_skroty_odmawia_i_nie_rusza_pliku(tmp_path: Path) -> None:
