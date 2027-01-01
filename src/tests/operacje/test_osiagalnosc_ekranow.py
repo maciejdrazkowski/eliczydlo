@@ -37,7 +37,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia
 from eliczydlo.operacje.rejestr import REJESTR
-from eliczydlo.strona import menu
+from eliczydlo.strona import dzialy, menu
 from eliczydlo.strona.ekrany import EKRANY, StanEkranu
 from eliczydlo.strona.ekrany.pcc_czynnosc import przytnij
 from eliczydlo.strona.operacje import formularz_operacji
@@ -163,11 +163,9 @@ def test_ekrany_programu_zgadzaja_sie_z_rejestrem() -> None:
     assert menu.sprawdz_ekrany(REJESTR, EKRANY) == ()
 
 
-def test_grupy_menu_programu_sa_z_dzialow_kontraktu() -> None:
-    # Nazwa spoza DZIAŁÓW nie ma miejsca w spisie działów, a `menu()` wypisze ją jako osobny dział w ramie
-    grupy = {op.menu.grupa for op in REJESTR.wszystkie() if op.menu is not None}
-    grupy |= {ekran.menu.grupa for ekran in EKRANY if ekran.menu is not None}
-    assert grupy <= set(menu.DZIALY), sorted(grupy - set(menu.DZIALY))
+def test_grupy_menu_programu_maja_jedno_miejsce() -> None:
+    # Grupa spoza `GRUPY` nie ma miejsca w działach ani na stronie Więcej, więc menu nie może jej pokazać
+    assert dzialy.nieznane_grupy(REJESTR, EKRANY) == ()
 
 
 def test_pcc_czynnosc_ma_ekran_a_lista_menu_podatki() -> None:

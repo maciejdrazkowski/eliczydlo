@@ -159,6 +159,37 @@ def test_czynnosc_z_powodem_jest_nieaktywna_i_niczego_nie_wysyla() -> None:
     assert "hx-post" not in html
 
 
+def test_naglowek_czynnosc_jest_zwykla_a_glowna_tylko_na_zadanie() -> None:
+    czynnosc = Czynnosc(etykieta="Dodaj", adres="/dodaj")
+    zwykla = _makro("naglowek", '"Sprzedaż", "", c', c=czynnosc)
+    assert "przycisk-glowny" not in zwykla
+    glowna = _makro("naglowek", '"Sprzedaż", "", c, glowna=true', c=czynnosc)
+    assert glowna.count("przycisk-glowny") == 1
+
+
+def test_pasek_glowna_czynnosc_jest_glowna_na_tym_samym_elemencie() -> None:
+    glowna = Czynnosc(etykieta="Zapisz", adres="/zapisz")
+    html = _makro("pasek", "p", p=PasekDzialan(glowna=glowna, zdanie=""))
+    assert html.count("przycisk-glowny") == 1
+    assert '<a class="przycisk przycisk-glowny" href="/zapisz">Zapisz</a>' in html
+
+
+def test_zablokowana_glowna_czynnosc_nie_jest_glowna_i_ma_powod() -> None:
+    glowna = Czynnosc(etykieta="Zapisz", adres="/zapisz", powod="Brakuje numeru faktury.")
+    html = _makro("pasek", "p", p=PasekDzialan(glowna=glowna, zdanie=""))
+    assert "przycisk-glowny" not in html
+    assert "Brakuje numeru faktury." in html
+
+
+def test_uwaga_i_blad_maja_slowo_a_zwykly_komunikat_nie() -> None:
+    uwaga = _makro("komunikat", "k", k=Komunikat(ton=Ton.UWAGA, co_sie_stalo="Brakuje daty sprzedaży.", co_dalej=""))
+    assert '<p class="slowo-tonu">Uwaga</p>' in uwaga
+    blad = _makro("komunikat", "k", k=Komunikat(ton=Ton.BLAD, co_sie_stalo="Błąd programu.", co_dalej=""))
+    assert '<p class="slowo-tonu">Błąd</p>' in blad
+    zwykly = _makro("komunikat", "k", k=Komunikat(ton=Ton.ZWYKLY, co_sie_stalo="Zapisano.", co_dalej=""))
+    assert "slowo-tonu" not in zwykly
+
+
 def test_pobranie_nie_uzywa_htmx() -> None:
     czynnosc = Czynnosc(etykieta="Pobierz", adres="/plik", rodzaj=RodzajCzynnosci.POBRANIE)
     html = _makro("czynnosci", "c", c=(czynnosc,))

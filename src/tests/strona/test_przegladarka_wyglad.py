@@ -29,6 +29,7 @@ from eliczydlo.strona.widok import (
     Podsumowanie,
     PasekDzialan,
     Potwierdzenie,
+    PozycjaMenu,
     Pusto,
     Rama,
     RodzajCzynnosci,
@@ -59,6 +60,22 @@ RAMA = Rama(
     okres="Styczeń 2027",
     adres_okresow="/okres?miesiac=2027-01",
     znajdz="/znajdz",
+)
+
+# Układ z działami na górnym pasku, jak w programie: rama jest wtedy wyższa, więc pomiar na 1280 × 860 musi ją mieć
+RAMA_Z_DZIALAMI = Rama(
+    firma="Firma testowa",
+    adres_firm="/firmy",
+    okres="Styczeń 2027",
+    adres_okresow="/okres?miesiac=2027-01",
+    znajdz="/znajdz",
+    dzialy=(
+        PozycjaMenu(etykieta="Dziś", adres="/", aktywna=True, ikona="dzis"),
+        PozycjaMenu(etykieta="Sprzedaż", adres="/sprzedaz", ikona="sprzedaz"),
+        PozycjaMenu(etykieta="Zakupy", adres="/zakupy", czeka="2", ikona="zakupy"),
+        PozycjaMenu(etykieta="Rozliczenie", adres="/rozliczenie", ikona="rozliczenie"),
+        PozycjaMenu(etykieta="Doradca", adres="/doradca", ikona="doradca"),
+    ),
 )
 
 # Zegar dla htmx: htmx przy `throttle` woła `window.setTimeout` w chwili zdarzenia, więc podmiana działa.
@@ -219,7 +236,7 @@ def test_cyfry_1111_i_0000_maja_rowna_szerokosc(przegladarka: Przegladarka, serw
 def test_przy_1280_na_860_widac_co_najmniej_pietnascie_wierszy(
     przegladarka: Przegladarka, serwer: Serwer
 ) -> None:
-    html = _renderuj("{{ naglowek('Zakupy', 'Zdanie o stanie.') }}{{ tabela(t) }}", t=_lista(40))
+    html = _renderuj("{{ naglowek('Zakupy', 'Zdanie o stanie.') }}{{ tabela(t) }}", rama=RAMA_Z_DZIALAMI, t=_lista(40))
     przegladarka.ustaw_widok(1280, 860)
     przegladarka.idz(serwer.strona("strona.html", html))
     widoczne = przegladarka.js(
@@ -267,7 +284,7 @@ def test_strzalki_na_liscie_z_panelem_pokazuja_wiersz_w_panelu(przegladarka: Prz
 
 def test_fokus_na_wierszu_nie_chowa_sie_pod_rama(przegladarka: Przegladarka, serwer: Serwer) -> None:
     przegladarka.ustaw_widok(1280, 860)
-    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ tabela(t) }}", t=_lista(40))))
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ tabela(t) }}", rama=RAMA_Z_DZIALAMI, t=_lista(40))))
     wynik = przegladarka.js(
         """(() => {
             const a = document.querySelectorAll('#tresc tbody tr a')[29];

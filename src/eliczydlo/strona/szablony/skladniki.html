@@ -4,8 +4,9 @@
 <svg class="ikona"{% if opis %} role="img" aria-label="{{ opis }}"{% else %} aria-hidden="true"{% endif %}><use href="/statyczne/ikony.svg#{{ nazwa }}"/></svg>
 {%- endmacro %}
 
-{# Czynność to przycisk drugorzędny albo odsyłacz. Zablokowana czynność nic nie wysyła, a jej powód stoi obok. Przy trybie tylko do odczytu czynność ZAPIS nie jest rysowana. #}
-{% macro czynnosci(c) -%}
+{# Czynność to przycisk drugorzędny albo odsyłacz. Główny przycisk dostaje przycisk-glowny na samym elemencie, bez opakowania, więc liczy się raz. Zablokowana czynność nic nie wysyła, nie jest główna, a jej powód stoi obok. Przy trybie tylko do odczytu czynność ZAPIS nie jest rysowana. #}
+{% macro czynnosci(c, glowna=false) -%}
+{% set klasa = "przycisk przycisk-glowny" if glowna else "przycisk" %}
 <div class="czynnosci">
 {% for k in c %}
 {% set ks = k.skrot if k.skrot and (rama.skroty or k.skrot|length > 1) else "" %}
@@ -13,44 +14,44 @@
 {% elif k.powod %}
 <button type="button" class="przycisk" disabled>{{ k.etykieta }}</button> <span class="powod">{{ k.powod }}</span>
 {% elif k.rodzaj.name == "ODSYLACZ" %}
-<a class="przycisk" href="{{ k.adres }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
+<a class="{{ klasa }}" href="{{ k.adres }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
 {% elif k.rodzaj.name == "ODCZYT" %}
 <form class="czynnosc" method="post" action="{{ k.adres }}" hx-post="{{ k.adres }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
-  <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+  <button type="submit" class="{{ klasa }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
 </form>
 {% elif k.rodzaj.name == "ZAPIS" and k.formularz %}
-<button type="submit" class="przycisk" form="{{ k.formularz }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+<button type="submit" class="{{ klasa }}" form="{{ k.formularz }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
 {% elif k.rodzaj.name == "ZAPIS" %}
 <form class="czynnosc" method="post" action="{{ k.adres }}" hx-post="{{ k.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   <input type="hidden" name="id_polecenia" value="{{ k.id_polecenia }}">
   {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
-  <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+  <button type="submit" class="{{ klasa }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
 </form>
 {# Pobranie z nazwą idzie przez most okna: odnośnik GET, a przy polach formularz POST z `data-pobranie`. Bez nazwy to czynność lokalna, zwykły formularz. #}
 {% elif k.rodzaj.name == "POBRANIE" and k.nazwa_pobrania and not k.pola %}
-<a class="przycisk" href="{{ k.adres }}" data-pobranie download="{{ k.nazwa_pobrania }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
+<a class="{{ klasa }}" href="{{ k.adres }}" data-pobranie download="{{ k.nazwa_pobrania }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
 {% elif k.rodzaj.name == "POBRANIE" %}
 <form class="czynnosc" method="post" action="{{ k.adres }}"{% if k.nazwa_pobrania %} data-pobranie{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
-  <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+  <button type="submit" class="{{ klasa }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
 </form>
 {% elif k.rodzaj.name == "DRUK" %}
-<button type="button" class="przycisk" data-drukuj{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+<button type="button" class="{{ klasa }}" data-drukuj{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
 {% endif %}
 {% endfor %}
 </div>
 {%- endmacro %}
 
 {# Nagłówek ekranu: tytuł, jedno zdanie o stanie i najwyżej jedna czynność. #}
-{% macro naglowek(tytul, zdanie, czynnosc=None) -%}
+{% macro naglowek(tytul, zdanie, czynnosc=None, glowna=false) -%}
 <header class="naglowek">
   <h1>{{ tytul }}</h1>
   {% if zdanie %}<p class="zdanie">{{ zdanie }}</p>{% endif %}
-  {% if czynnosc %}{{ czynnosci((czynnosc,)) }}{% endif %}
+  {% if czynnosc %}{{ czynnosci((czynnosc,), glowna=glowna) }}{% endif %}
 </header>
 {%- endmacro %}
 
@@ -65,7 +66,7 @@
     {% if p.pozostale %}{{ czynnosci(p.pozostale[:2]) }}{% endif %}
     {% if p.pozostale|length > 2 %}<details class="wiecej"><summary>Więcej</summary>{{ czynnosci(p.pozostale[2:]) }}</details>{% endif %}
     {% if p.glowna and not (rama.tylko_odczyt and p.glowna.rodzaj.name == "ZAPIS") %}
-    <div class="pasek-glowna">{{ czynnosci((p.glowna,)) }}</div>
+    {{ czynnosci((p.glowna,), glowna=true) }}
     {% else %}
     <p class="powod-blokady">{{ p.powod_blokady }}</p>
     {% endif %}
@@ -78,6 +79,7 @@
 <section class="komunikat komunikat-{{ k.ton.name.lower() }}" role="{{ 'alert' if k.ton.name == 'BLAD' else 'status' }}">
   {% if k.ton.name == "ZWYKLY" %}{{ ikona("ok") }}{% elif k.ton.name == "UWAGA" %}{{ ikona("uwaga") }}{% else %}{{ ikona("blad") }}{% endif %}
   <div class="komunikat-tresc">
+    {% if k.ton.name == "UWAGA" %}<p class="slowo-tonu">Uwaga</p>{% elif k.ton.name == "BLAD" %}<p class="slowo-tonu">Błąd</p>{% endif %}
     <p class="co-sie-stalo">{{ k.co_sie_stalo }}</p>
     {% if k.co_dalej %}<p class="co-dalej">{{ k.co_dalej }}</p>{% endif %}
     {% if k.czynnosc %}{{ czynnosci((k.czynnosc,)) }}{% endif %}
@@ -125,17 +127,17 @@
 {%- endmacro %}
 
 {# Tabela pól: wiersz to `pozycje.<nr>.<pole>`. Przyciski Usuń i Dodaj wysyłają czynność na adres przelicz, nigdy na zapis formularza, więc przelicz jest wymagany. Przy bez_wymiany pola nie wysyłają zmiany, bo ekran nie ma podsumowania do odświeżenia. Pierwszy przycisk formularza jest wyłączony, bo to on przejmuje Enter: bez niego Enter w polu uruchomiłby Usuń pierwszego wiersza. #}
-{% macro tabela_pol(t, przelicz, bez_wymiany=false) -%}
+{% macro tabela_pol(t, przelicz, bez_wymiany=false, brakujace=()) -%}
 <section class="tabela-pol" id="{{ t.klucz|id_pola }}">
   <h2 class="tytul-tabeli">{{ t.tytul }}</h2>
-  {% if t.blad %}<p class="blad" role="alert">{{ t.blad }}</p>{% endif %}
+  {% if t.blad %}<p class="blad" role="alert">{{ ikona("blad") }}<span class="slowo-tonu">Błąd:</span> {{ t.blad }}</p>{% endif %}
   <button type="submit" disabled hidden></button>
   {% for w in t.wiersze %}
   {% set nr = w.pola[0].klucz.rpartition(".")[0] %}
   <div class="wiersz-pol" id="{{ nr|id_pola }}">
-    <div class="pola-wiersza">{% for p in w.pola %}{{ pole(p, "" if bez_wymiany else przelicz) }}{% endfor %}</div>
-    {% if w.druga_linia %}<div class="pola-wiersza druga-linia">{% for p in w.druga_linia %}{{ pole(p, "" if bez_wymiany else przelicz) }}{% endfor %}</div>{% endif %}
-    <button type="submit" name="czynnosc" value="usun:{{ nr }}" formaction="{{ przelicz }}" formnovalidate class="duch usun-pozycje" aria-label="Usuń pozycję {{ loop.index }}">{{ ikona("usun") }}Usuń</button>
+    <div class="pola-wiersza">{% for p in w.pola %}{{ pole(p, "" if bez_wymiany else przelicz, brakujace) }}{% endfor %}</div>
+    {% if w.druga_linia %}<div class="pola-wiersza druga-linia">{% for p in w.druga_linia %}{{ pole(p, "" if bez_wymiany else przelicz, brakujace) }}{% endfor %}</div>{% endif %}
+    <button type="submit" name="czynnosc" value="usun:{{ nr }}" formaction="{{ przelicz }}" formnovalidate class="przycisk usun-pozycje" aria-label="Usuń pozycję {{ loop.index }}">{{ ikona("usun") }}Usuń</button>
   </div>
   {% endfor %}
   <button type="submit" name="czynnosc" value="dodaj:{{ t.klucz }}" formaction="{{ przelicz }}" formnovalidate class="przycisk">{{ t.dodaj }}</button>
@@ -153,18 +155,21 @@
 {%- endmacro %}
 
 {# Pole: etykieta nad kontrolką, podpowiedź między nimi, błąd pod polem. Rodzaj wybiera kontrolkę. Przy przelicz zmiana wysyła POST bez zapisu: pole z odswieza podmienia części formularza, zwykłe pole tylko podsumowanie. #}
-{% macro pole(p, przelicz="") -%}
+{% macro pole(p, przelicz="", brakujace=()) -%}
 {% set id = (p.identyfikator or p.klucz)|id_pola %}
 {% set rodzaj = p.rodzaj.name %}
 {% set grupa = rodzaj in ("WYBOR", "TAK_NIE") %}
-{% set nazwa %}{{ p.etykieta }}{% if p.opcjonalne %} <span class="opcjonalne">(nieobowiązkowe)</span>{% endif %}{% endset %}
+{# Brak to pole wymagane z listy braków, które nie ma wartości. Miesiąc pusty ma w wartości same myślniki, więc sprawdza rok i miesiąc. Wypełnione pole słowa nie dostaje. #}
+{% set pusty = (not p.rok and not p.miesiac) if rodzaj == "MIESIAC" else not p.wartosc %}
+{% set brak = p.klucz in brakujace and not p.opcjonalne and pusty %}
+{% set nazwa %}{{ p.etykieta }}{% if p.opcjonalne %} <span class="opcjonalne">(nieobowiązkowe)</span>{% endif %}{% if brak %} <span class="brakuje">Brakuje</span>{% endif %}{% endset %}
 {% set opis = ((id ~ "-podpowiedz") if p.podpowiedz else "") ~ " " ~ ((id ~ "-blad") if p.blad else "") %}
 {% set opis = opis|trim %}
 {# Pole z odswieza stoi przed .formularz-czesci (patrz formularz), więc jego cel to część za nim. Sync zostawia tylko ostatnią odpowiedź, bo wpis litery w select wysyła kilka zmian. #}
 {% if p.odswieza and p.rodzaj.name == "LISTA" %}{% set cel = "next .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% elif p.odswieza %}{% set cel = "closest .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% else %}{% set cel = "#podsumowanie" %}{% set wybor = "#podsumowanie" %}{% endif %}
 {% set wymiana %}{% if przelicz %} hx-post="{{ przelicz }}" hx-trigger="change" hx-target="{{ cel }}" hx-select="{{ wybor }}" hx-swap="outerHTML"{% if p.odswieza %} hx-sync="this:replace"{% endif %}{% endif %}{% endset %}
 {% set aria %}{% if opis %} aria-describedby="{{ opis }}"{% endif %}{% if p.blad %} aria-invalid="true"{% endif %}{% endset %}
-<div class="pole pole-{{ rodzaj|lower }} szer-{{ p.szerokosc.name|lower }}{% if p.blad %} pole-blad{% endif %}">
+<div class="pole pole-{{ rodzaj|lower }} szer-{{ p.szerokosc.name|lower }}{% if brak %} pole-brak{% endif %}{% if p.blad %} pole-blad{% endif %}">
 {% if grupa %}
 <fieldset class="grupa"{% if opis %} aria-describedby="{{ opis }}"{% endif %}>
 <legend>{{ nazwa }}</legend>
@@ -213,7 +218,7 @@
 {% elif rodzaj == "PLIK" %}
 <input type="file" id="{{ id }}" name="{{ p.klucz }}"{{ aria }}>
 {% endif %}
-{% if p.blad %}<p class="blad" id="{{ id }}-blad">{{ ikona("blad") }}{{ p.blad }}</p>{% endif %}
+{% if p.blad %}<p class="blad" id="{{ id }}-blad">{{ ikona("blad") }}<span class="slowo-tonu">Błąd:</span> {{ p.blad }}</p>{% endif %}
 {% if grupa %}</fieldset>{% endif %}
 </div>
 {%- endmacro %}
@@ -229,22 +234,23 @@
 {%- endmacro %}
 
 {# Formularz: sekcje i tabele pól w podanej kolejności, potem zgody, szkic i przyciski. Pierwszy przycisk w kodzie to ukryty zapis, więc Enter w polu zapisuje, a nie uruchamia „Usuń” z tabeli. Zapis z powodem nic nie wysyła, więc jego ukryty przycisk nie ma typu wysyłki. #}
-{% macro formularz(f, podsumowanie=true) -%}
+{% macro formularz(f, podsumowanie=true, glowna=true, braki=()) -%}
 {% set zablokowany = f.zapis.powod != "" %}
+{% set brakujace = braki|map(attribute="klucz")|list %}
 <form id="{{ f.id }}" class="formularz" method="post" action="{{ f.zapis.adres }}"{% if f.ma_plik %} enctype="multipart/form-data"{% endif %}{% if not zablokowany %} hx-post="{{ f.zapis.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML"{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% if not zablokowany %}<input type="hidden" name="id_polecenia" value="{{ f.zapis.id_polecenia }}">{% endif %}
   {% for nazwa, wartosc in f.zapis.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   {% if zablokowany %}<button type="button" hidden></button>{% else %}<button type="submit" hidden></button>{% endif %}
   {# Pole z odswieza stoi przed kontenerem, który podmiana wymienia: przeglądarka gubi wpis litery w select, gdy element znika. #}
-  {% for c in f.czesci if c.wiersze is not defined %}{% for p in c.pola if p.odswieza and p.rodzaj.name == "LISTA" %}<div class="formularz-kierunek">{{ pole(p, f.przelicz) }}</div>{% endfor %}{% endfor %}
+  {% for c in f.czesci if c.wiersze is not defined %}{% for p in c.pola if p.odswieza and p.rodzaj.name == "LISTA" %}<div class="formularz-kierunek">{{ pole(p, f.przelicz, brakujace) }}</div>{% endfor %}{% endfor %}
   {# Bez skryptu przycisk stoi przy rodzaju i przelicza pola; ze skryptem zmiana rodzaju odświeża pola sama, więc przycisk się chowa #}
   {% if f.przelicz and f.przelicz_etykieta %}<button type="submit" class="przycisk przelicz-bez-js" formaction="{{ f.przelicz }}" hx-post="{{ f.przelicz }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">{{ f.przelicz_etykieta }}</button>{% endif %}
   <div class="formularz-czesci" id="{{ f.id }}-czesci">
   {% for c in f.czesci %}
-    {% if c.wiersze is defined %}{{ tabela_pol(c, f.przelicz, not podsumowanie) }}
-    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "") }}{% endfor %}</details>
-    {% elif c.pola|list|length > c.pola|selectattr("odswieza")|selectattr("rodzaj.name", "equalto", "LISTA")|list|length %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "") }}{% endfor %}</section>
+    {% if c.wiersze is defined %}{{ tabela_pol(c, f.przelicz, not podsumowanie, brakujace) }}
+    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "", brakujace) }}{% endfor %}</details>
+    {% elif c.pola|list|length > c.pola|selectattr("odswieza")|selectattr("rodzaj.name", "equalto", "LISTA")|list|length %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "", brakujace) }}{% endfor %}</section>
     {% endif %}
   {% endfor %}
   </div>
@@ -255,14 +261,14 @@
     <label for="{{ zid }}">{{ z.ostrzezenie }}</label>
     <p class="zgoda-tresc">{{ z.tresc }}</p>
     {% if z.przepisy %}<details class="przepisy"><summary>Przepisy</summary>{% for p in z.przepisy %}<section class="przepis"><p class="przepis-nazwa">{{ p.nazwa }}</p>{% if p.tresc %}<p>{{ p.tresc }}</p>{% else %}<p>Treści tego przepisu nie ma w programie.</p>{% endif %}{% if p.stan_prawny %}<p class="stan-prawny">{{ p.stan_prawny }}</p>{% endif %}</section>{% endfor %}</details>{% endif %}
-    {% if z.blad %}<p class="blad" id="{{ zid }}-blad">{{ ikona("blad") }}{{ z.blad }}</p>{% endif %}
+    {% if z.blad %}<p class="blad" id="{{ zid }}-blad">{{ ikona("blad") }}<span class="slowo-tonu">Błąd:</span> {{ z.blad }}</p>{% endif %}
   </div>
   {% endfor %}
   {% if f.szkic %}
   {% set wartosci = dict(f.szkic.pola, id_polecenia=f.szkic.id_polecenia) %}
   <p class="szkic" id="{{ f.id }}-szkic" hx-post="{{ f.szkic.adres }}" hx-trigger="change from:#{{ f.id }} delay:2s" hx-target="this" hx-select="#{{ f.id }}-szkic" hx-swap="outerHTML" hx-vals='{{ wartosci|tojson }}'>{{ f.szkic.zdanie }}</p>
   {% endif %}
-  {% if f.przycisk %}{{ czynnosci((f.zapis,)) }}{% endif %}
+  {% if f.przycisk %}{{ czynnosci((f.zapis,), glowna=glowna) }}{% endif %}
 </form>
 {%- endmacro %}
 
@@ -287,14 +293,14 @@
 </ul>
 {%- endmacro %}
 
-{# Formularz bez id_polecenia: zwykły POST z csrf, ukryte pary (nazwa, wartość) i treść z bloku call, a jeden przycisk wysyłki w akapicie. Z hx=true HTMX podmienia #ekran i adres w przeglądarce zostaje, bez przekierowania w historii. Wypełnij to (adres, etykieta) drugiego przycisku pod innym adresem: ukryty pierwszy przycisk sprawia, że Enter w polu wysyła wypełnienie, a nie zapis; widoczny stoi obok przycisku wysyłki. #}
-{% macro formularz_prosty(adres, przycisk, hx=false, ukryte=(), wypelnij=None) -%}
+{# Formularz bez id_polecenia: zwykły POST z csrf, ukryte pary (nazwa, wartość) i treść z bloku call, a jeden przycisk wysyłki w akapicie. Z hx=true HTMX podmienia #ekran i adres w przeglądarce zostaje, bez przekierowania w historii. Wypełnij to (adres, etykieta) drugiego przycisku pod innym adresem: ukryty pierwszy przycisk sprawia, że Enter w polu wysyła wypełnienie, a nie zapis; widoczny stoi obok przycisku wysyłki. Z glowna=true przycisk jest główny, tak jak czynność w `czynnosci`. #}
+{% macro formularz_prosty(adres, przycisk, hx=false, ukryte=(), wypelnij=None, glowna=false) -%}
 <form class="formularz" method="post" action="{{ adres }}"{% if hx %} hx-post="{{ adres }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML"{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% for nazwa, wartosc in ukryte %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   {% if wypelnij %}<button type="submit" hidden formaction="{{ wypelnij[0] }}" hx-post="{{ wypelnij[0] }}"></button>{% endif %}
   {{ caller() }}
-  <div class="czynnosci">{% if wypelnij %}<button type="submit" class="przycisk" formaction="{{ wypelnij[0] }}" hx-post="{{ wypelnij[0] }}">{{ wypelnij[1] }}</button>{% endif %}<button type="submit" class="przycisk">{{ przycisk }}</button></div>
+  <div class="czynnosci">{% if wypelnij %}<button type="submit" class="przycisk" formaction="{{ wypelnij[0] }}" hx-post="{{ wypelnij[0] }}">{{ wypelnij[1] }}</button>{% endif %}<button type="submit" class="{{ 'przycisk przycisk-glowny' if glowna else 'przycisk' }}">{{ przycisk }}</button></div>
 </form>
 {%- endmacro %}
 
@@ -404,7 +410,7 @@
     {% endfor %}
   </fieldset>
   {% for p in w.pola %}{{ pole(p) }}{% endfor %}
-  {{ czynnosci((w.zapis,)) }}
+  {{ czynnosci((w.zapis,), glowna=true) }}
   {{ zastrzezenie(w.stan_prawny) }}
 </form>
 {%- endmacro %}
@@ -416,6 +422,7 @@
 
 {# Strona przed krokiem nieodwracalnym: pytanie, części danych, odsyłacze, skutki, Wróć i wykonanie. Wykonanie to zwykły POST z id_polecenia i polami potwierdzenia, więc działa bez JavaScriptu. Przycisk nie ma skrótu klawiszowego, więc Ctrl+Enter na tej stronie nic nie wysyła. #}
 {% macro potwierdzenie(p) -%}
+<section class="okno-strona">
 <header class="naglowek">
   <h1 tabindex="-1">{{ p.pytanie }}</h1>
 </header>
@@ -434,7 +441,7 @@
 </section>
 {{ czynnosci((p.wroc,)) }}
 {% if p.wykonaj.powod or p.wykonaj.rodzaj.name != "ZAPIS" %}
-{{ czynnosci((p.wykonaj,)) }}
+{{ czynnosci((p.wykonaj,), glowna=true) }}
 {% elif not rama.tylko_odczyt %}
 <form class="czynnosc potwierdzenie-wykonaj" method="post" action="{{ p.wykonaj.adres }}" hx-post="{{ p.wykonaj.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
@@ -444,9 +451,10 @@
   <p><label for="przepisz">Przepisz „{{ p.przepisz }}”, żeby potwierdzić</label></p>
   <input id="przepisz" name="przepisz" type="text" autocomplete="off" required>
   {% endif %}
-  <button type="submit" class="przycisk przycisk-nieodwracalny">{{ p.wykonaj.etykieta }}</button>
+  <button type="submit" class="przycisk przycisk-glowny przycisk-nieodwracalny">{{ p.wykonaj.etykieta }}</button>
 </form>
 {% endif %}
+</section>
 {%- endmacro %}
 
 {# Wynik wysyłki dla KSeF, JPK, ZUS, PIT i e-maila. Stan przychodzi z usługi, ekran go nie ustala. Przy wyniku nieznanym nie ma ponownej wysyłki, bo drugi raz mógłby zdublować dokument. #}
@@ -458,6 +466,7 @@
 <section class="komunikat komunikat-{{ ton }}" role="{{ 'alert' if ton == 'blad' else 'status' }}">
   {% if ton == "zwykly" %}{{ ikona("ok") }}{% elif ton == "uwaga" %}{{ ikona("uwaga") }}{% else %}{{ ikona("blad") }}{% endif %}
   <div class="komunikat-tresc">
+    {% if ton == "uwaga" %}<p class="slowo-tonu">Uwaga</p>{% elif ton == "blad" %}<p class="slowo-tonu">Błąd</p>{% endif %}
     {% if w.stan.name == "PRZYJETE" %}
     <p class="co-sie-stalo">{{ w.odbiorca.value }} przyjął {{ w.co }}.</p>
     {% elif w.stan.name == "ODRZUCONE" %}
@@ -659,4 +668,69 @@
 {# Klucz do ręcznego wpisania w aplikacji uwierzytelniającej. #}
 {% macro klucz_reczny(wartosc) -%}
 <p>Klucz ręczny: <code>{{ wartosc }}</code></p>
+{%- endmacro %}
+
+{# Szukanie firm: zwykły GET bez skryptu na adres listy firm. Bez `action` przeglądarka wysłałaby GET na stronę, z której formularz otwarto. #}
+{% macro szukanie_firm(szukane) -%}
+<form class="szukaj-firm" method="get" action="/firmy" role="search">
+  <label for="szukaj-firm">Szukaj firmy po nazwie albo NIP</label>
+  <input id="szukaj-firm" type="search" name="szukaj" value="{{ szukane }}">
+  <div class="czynnosci"><button type="submit" class="przycisk">Szukaj</button></div>
+</form>
+{%- endmacro %}
+
+{# Lista firm: jeden wiersz na firmę z przyciskiem wyboru. Firma otwarta w programie ma aria-current i słowo „otwarta”. #}
+{% macro lista_firm(wiersze) -%}
+<ul class="lista-przyciskow">
+  {% for w in wiersze %}
+  <li{% if w.otwarta %} aria-current="true"{% endif %}>
+    {% call formularz_prosty(w.adres, w.etykieta) %}{% endcall %}
+    <span class="podtekst">NIP {{ w.nip }}. {{ w.stan }}</span>
+    {% if w.otwarta %}<strong class="otwarta">otwarta</strong>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{# Zdanie pod nagłówkiem ekranu, bez czynności. #}
+{% macro zdanie_tekstu(tekst) -%}
+<p class="zdanie">{{ tekst }}</p>
+{%- endmacro %}
+
+{# Sekcja strony Więcej: pozycje jako wiersze z linią nad każdą, bez punktorów. Pozycja z powodem stoi jako zwykły tekst. #}
+{% macro wiecej_grupa(g) -%}
+<section class="czesc">
+  {% if g.nazwa %}<h3>{{ g.nazwa }}</h3>{% endif %}
+  <ul>
+    {% for p in g.pozycje %}
+    <li>
+      {% if p.powod %}
+      <span aria-disabled="true">{{ p.etykieta }}</span> <span class="powod">{{ p.powod }}</span>
+      {% else %}
+      <a href="{{ p.adres }}"{% if p.aktywna %} aria-current="page"{% endif %}>{{ p.etykieta }}</a>{% if p.czeka %} <span class="menu-czeka">{{ p.czeka }}</span>{% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{%- endmacro %}
+
+{# Wybór motywu na stronie Więcej: zwykły formularz POST z tokenem CSRF i id zapisu, bez skryptu. Pole przyjmuje nazwy
+   członków motywu, a zaznaczony jest bieżący motyw. Formularz ma `data-pelna-strona`, więc okno go nie przechwytuje. #}
+{% macro motyw(wybor, adres, id_polecenia) -%}
+<section class="czesc">
+  <h3>Motyw</h3>
+  {% for w in wybor if w.zaznaczony %}<p>Teraz: {{ w.nazwa }}</p>{% endfor %}
+  <form class="formularz" method="post" action="{{ adres }}" data-pelna-strona>
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="id_polecenia" value="{{ id_polecenia }}">
+    <fieldset>
+      <legend>Wygląd strony</legend>
+      {% for w in wybor %}
+      <label><input type="radio" name="motyw" value="{{ w.kod }}"{% if w.zaznaczony %} checked{% endif %}> {{ w.nazwa }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="czynnosci"><button type="submit" class="przycisk">Zapisz motyw</button></div>
+  </form>
+</section>
 {%- endmacro %}

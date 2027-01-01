@@ -1,11 +1,13 @@
-{# Rejestracja drugiego składnika: aplikacja albo klucz, potem kody zapasowe pokazane jeden raz. #}
+{# Rejestracja drugiego składnika: aplikacja albo klucz, potem kody zapasowe pokazane jeden raz. Wszystko w jednym wąskim arkuszu. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, czynnosci, akapit, karta, pole_tekstu, formularz_prosty, kod_qr, klucz_reczny, przycisk_passkey, kody_zapasowe with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, czesc, akapit, pole_tekstu, formularz_prosty, kod_qr, klucz_reczny, przycisk_passkey, kody_zapasowe, czynnosci with context %}
 {% block tytul %}Rejestracja drugiego składnika{% endblock %}
 {% block sesja %}{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Drugi składnik", "Dodaj aplikację uwierzytelniającą albo klucz dostępu, potem zakończ rejestrację.") }}
-{% call karta("naglowek-totp", "Aplikacja uwierzytelniająca") %}
+{% call karta("rejestracja-skladnik", "Dodaj składnik") %}
+{% call czesc("Aplikacja uwierzytelniająca") %}
 {{ akapit("Zeskanuj kod QR w aplikacji albo wpisz klucz ręcznie.") }}
 {{ kod_qr(e.qr) }}
 {{ klucz_reczny(e.sekret) }}
@@ -13,15 +15,16 @@
 {{ pole_tekstu("kod", "kod", "Kod z aplikacji", tryb="numeric", autouzupelnianie="one-time-code", wymagane=true) }}
 {% endcall %}
 {% endcall %}
-{% call karta("naglowek-passkey", "Klucz dostępu (passkey)") %}
+{% call czesc("Klucz dostępu (passkey)") %}
 {{ przycisk_passkey("Dodaj klucz dostępu", "rejestracja", "/logowanie/rejestracja/passkey/opcje", "/logowanie/rejestracja/passkey") }}
 {% endcall %}
 {% if e.kody %}
-{% call karta("naglowek-kody", "Kody zapasowe") %}
+{% call czesc("Kody zapasowe") %}
 {{ akapit("Każdy kod działa raz. Zapisz je teraz, bo pokażemy je tylko ten raz.") }}
 {{ kody_zapasowe(e.kody) }}
 {{ czynnosci(e.kody_czynnosci) }}
 {% endcall %}
 {% endif %}
-{% call formularz_prosty("/logowanie/rejestracja/koniec", "Zakończ rejestrację") %}{% endcall %}
+{% call formularz_prosty("/logowanie/rejestracja/koniec", "Zakończ rejestrację", glowna=true) %}{% endcall %}
+{% endcall %}
 {% endblock %}

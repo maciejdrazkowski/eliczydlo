@@ -18,18 +18,23 @@
   box-sizing: border-box;
 }
 
-/* Rama, pasy i nagłówek tabeli są przyklejone; fokus nie może schować się pod nimi */
+/* Ukryty element nie może dostać własnego wyświetlania z arkusza, bo menu i pasek znikają z pustym ekranem */
+[hidden] {
+  display: none !important;
+}
+
+/* Rama ma 66 px, a pasy po 28 px. Fokus i kotwice nie chowają się pod przyklejoną ramą */
 html {
-  scroll-padding-top: 80px;
+  scroll-padding-top: 98px;
   scroll-padding-bottom: 56px;
 }
 
 html:has(.pas) {
-  scroll-padding-top: 108px;
+  scroll-padding-top: 126px;
 }
 
 html:has(.pas ~ .pas) {
-  scroll-padding-top: 136px;
+  scroll-padding-top: 154px;
 }
 
 /* Fokus na wierszu albo odsyłaczu ma zapas na ramę (48 px i 4 px) i na pasek dolny, więc nie chowa się pod nimi */
@@ -91,29 +96,129 @@ img {
   max-width: 100%;
 }
 
-/* Rama górna: firma, okres, Znajdź i stan danych w jednym wierszu 48 px */
+/* Rama górna na --glowa: znak, działy, firma, okres, Znajdź i Więcej w jednym wierszu 66 px */
 .rama-zbior {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: var(--tlo);
-  border-bottom: 1px solid var(--linia);
+  background: var(--glowa);
+  color: var(--glowa-n);
+}
+
+.rama-zbior :focus-visible {
+  outline-color: var(--zolty);
 }
 
 .rama {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--o3) var(--o5);
-  min-height: var(--o7);
+  gap: var(--o2) var(--o5);
+  max-width: 1232px;
+  min-height: 66px;
+  margin: 0 auto;
   padding: var(--o2) var(--o5);
 }
 
+.rama-znak {
+  display: flex;
+  align-items: center;
+  gap: var(--o2);
+  font-size: var(--rozmiar-4);
+  font-weight: 600;
+}
+
+.rama-znak .ikona {
+  width: 28px;
+  height: 28px;
+}
+
+.rama-prawa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--o2) var(--o4);
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* Działy na pasku: przyciski-karty z podkreśleniem otwartego działu */
+.menu {
+  display: flex;
+  align-self: stretch;
+}
+
+.dzialy {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dzialy li {
+  display: flex;
+  align-items: center;
+  gap: var(--o1);
+}
+
+.dzial {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--o2);
+  min-height: 48px;
+  padding: var(--o2) var(--o3);
+  border-radius: var(--promien) var(--promien) 0 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dzial[aria-disabled="true"] {
+  opacity: .7;
+}
+
+.dzial .ikona {
+  display: none;
+}
+
+.dzial[aria-current="page"] {
+  background: var(--tlo);
+  color: var(--tekst);
+  font-weight: 600;
+}
+
+.licznik {
+  min-width: 22px;
+  padding: 0 var(--o2);
+  border-radius: 11px;
+  background: var(--zolty);
+  color: var(--zolty-n);
+  font-size: var(--rozmiar-1);
+  line-height: 22px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .rama-firma {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 300px;
+  padding: var(--o1) var(--o2);
+  color: inherit;
+  text-decoration: none;
+}
+
+.rama-firma-nazwa {
   font-size: var(--rozmiar-3);
   font-weight: 600;
-  color: var(--tekst);
-  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.rama-nip {
+  font-size: var(--rozmiar-1);
 }
 
 .rama-okres {
@@ -126,19 +231,22 @@ img {
   display: inline-flex;
   align-items: center;
   min-height: var(--kontrolka);
-  color: var(--akcent);
+  color: inherit;
+}
+
+.rama-zbior a {
+  color: inherit;
 }
 
 .rama-znajdz {
   display: flex;
   align-items: center;
   gap: var(--o2);
-  margin-left: auto;
 }
 
 .rama-znajdz label {
   font-size: var(--rozmiar-1);
-  color: var(--tekst-2);
+  color: var(--glowa-n);
 }
 
 .rama-znajdz input {
@@ -147,27 +255,32 @@ img {
   padding: 0 var(--o3);
   border: 1px solid var(--linia-pola);
   border-radius: var(--promien);
-  background: var(--tlo);
+  background: var(--pole-tlo);
   color: var(--tekst);
   font: inherit;
+}
+
+.rama-znajdz button,
+.rama-wiecej {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--o1);
+  min-width: var(--kontrolka);
+  min-height: var(--kontrolka);
+  padding: 0 var(--o3);
+  border: 1px solid var(--glowa-n);
+  border-radius: var(--promien);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
 }
 
 .rama-znajdz button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--o1);
-  min-height: var(--kontrolka);
-  padding: 0 var(--o3);
-  border: 1px solid var(--linia-pola);
-  border-radius: var(--promien);
-  background: var(--tlo);
+  background: var(--karta);
   color: var(--tekst);
-  font: inherit;
-}
-
-.rama-stan {
-  font-size: var(--rozmiar-1);
-  color: var(--tekst-2);
+  border-color: var(--linia-pola);
 }
 
 /* Pasy: środowisko testowe, tylko do odczytu i alarm; po 28 px */
@@ -189,25 +302,43 @@ img {
   color: var(--blad);
 }
 
-/* Układ: menu, treść i panel. Od 1160 px trzy kolumny, poniżej jedna */
-.obszar {
+/* Treść i panel. Poniżej 900 px jedna kolumna, a dolny pasek działów jest przyklejony do ekranu */
+.ekran {
   display: grid;
+  align-content: start;
   grid-template-columns: minmax(0, 1fr);
-  flex: 1 0 auto;
+  grid-template-areas:
+    "komunikat"
+    "tresc"
+    "panel"
+    "pasek";
+  width: 100%;
+  max-width: 1184px;
+  margin: 0 auto;
+  padding: var(--o5);
 }
 
-.menu {
-  padding: var(--o4) var(--o3);
-  border-bottom: 1px solid var(--linia);
+#komunikat {
+  grid-area: komunikat;
 }
 
-.menu ul {
+#tresc {
+  grid-area: tresc;
+  min-width: 0;
+}
+
+/* Sekcje działu stoją pod treścią; te z tytułem są zwinięte na samym dole */
+.dzial-sekcje {
+  margin-top: var(--o6);
+}
+
+.dzial-grupa {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.menu li {
+.dzial-grupa li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -215,20 +346,18 @@ img {
   min-height: var(--wiersz);
 }
 
-.menu a {
-  color: var(--tekst);
-  text-decoration: none;
+.dzial-wiecej {
+  margin-top: var(--o5);
+  padding-top: var(--o3);
+  border-top: 1px solid var(--linia);
 }
 
-.menu a[aria-current="page"] {
+.dzial-wiecej summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--kontrolka);
   color: var(--akcent);
-  font-weight: 600;
-}
-
-.menu-grupa {
-  margin: var(--o3) 0 var(--o1);
-  font-size: var(--rozmiar-1);
-  color: var(--tekst-2);
+  cursor: pointer;
 }
 
 .menu-czeka {
@@ -240,33 +369,6 @@ img {
   width: 100%;
   font-size: var(--rozmiar-1);
   color: var(--tekst-2);
-}
-
-.menu-wersja {
-  margin: var(--o3) 0 0;
-  font-size: var(--rozmiar-1);
-  color: var(--tekst-2);
-}
-
-.ekran {
-  display: grid;
-  align-content: start;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "komunikat"
-    "tresc"
-    "panel"
-    "pasek";
-  padding: var(--o5);
-}
-
-#komunikat {
-  grid-area: komunikat;
-}
-
-#tresc {
-  grid-area: tresc;
-  min-width: 0;
 }
 
 #panel {
@@ -296,23 +398,46 @@ img {
   display: none;
 }
 
-@media (min-width: 1160px) {
-  .obszar {
-    grid-template-columns: 208px minmax(0, 1fr);
-  }
+/* Okno firm i Więcej: to samo co dialog kalendarza, z papierem karty i cieniem papieru */
+.okno {
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--o5);
+  border: 0;
+  border-radius: var(--promien);
+  background: var(--karta);
+  color: var(--tekst);
+  box-shadow: var(--cien-papieru);
+  overflow: auto;
+}
 
-  /* Bez otwartej firmy menu jest puste i ukryte, więc treść zajmuje jego kolumnę */
-  .obszar:has(> #menu[hidden]) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.okno::backdrop {
+  background: var(--tekst);
+  opacity: .6;
+}
 
-  .menu {
-    border-right: 1px solid var(--linia);
-    border-bottom: 0;
-  }
+.okno-gora {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--o3);
+}
 
-  .ekran {
-    grid-template-columns: minmax(0, 1fr) 360px;
+.okno-zamknij {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--o1);
+  min-height: var(--kontrolka);
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--karta);
+  color: var(--tekst);
+  font: inherit;
+}
+
+@media (min-width: 900px) {
+  .ekran:has(#panel:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) 400px;
     grid-template-areas:
       "komunikat komunikat"
       "tresc panel"
@@ -327,18 +452,151 @@ img {
     border-top: 0;
     border-left: 1px solid var(--linia);
   }
+}
 
-  .ekran:has(#panel[hidden]) {
+@media (min-width: 1161px) {
+  .ekran:has(#panel:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) 480px;
+  }
+}
+
+/* Telefon: poniżej 900 px działy schodzą na stały dolny pasek 62 px, a treść jest w jednej kolumnie */
+@media (max-width: 1160px) {
+  .rama-firma {
+    max-width: 230px;
+  }
+
+  .dzial {
+    padding: var(--o2);
+  }
+}
+
+@media (max-width: 899px) {
+  html {
+    scroll-padding-bottom: 118px;
+  }
+
+  body {
+    padding-bottom: calc(62px + env(safe-area-inset-bottom));
+  }
+
+  .rama {
+    gap: var(--o2);
+    min-height: 60px;
+    padding: var(--o2) var(--o4);
+  }
+
+  .rama-znak .slowo,
+  .rama-wiecej .napis,
+  .rama-znajdz .napis {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .rama-prawa {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+
+  .rama-firma {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .rama-znajdz {
+    flex: 1 0 100%;
+    order: 10;
+  }
+
+  .menu {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--glowa);
+  }
+
+  .dzialy {
+    width: 100%;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .dzialy li {
+    flex: 1 1 0;
+    min-width: 0;
+    position: relative;
+  }
+
+  .dzial {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-height: 62px;
+    padding: 6px 0;
+    border-radius: 0;
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .dzial .ikona {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+
+  .dzial[aria-current="page"] {
+    background: var(--glowa-n);
+    color: var(--glowa);
+  }
+
+  .dzialy .licznik {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 7px);
+    min-width: 18px;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .ekran {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "komunikat"
       "tresc"
+      "panel"
       "pasek";
+    padding: var(--o5) var(--o4);
   }
-}
 
-/* Kontrolki na telefonie są wyższe */
-@media (max-width: 767.98px) {
+  /* Pasek czynności stoi nad dolnym paskiem działów, żeby ich nie zasłaniał */
+  #pasek {
+    bottom: calc(62px + env(safe-area-inset-bottom));
+  }
+
+  #panel {
+    margin-top: var(--o5);
+    padding-top: var(--o5);
+    padding-left: 0;
+    border-top: 1px solid var(--linia);
+    border-left: 0;
+  }
+
+  .okno {
+    width: calc(100vw - 32px);
+  }
+
+  /* Kontrolki na telefonie są wyższe */
   input,
   button,
   select {

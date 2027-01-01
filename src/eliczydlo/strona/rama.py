@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, cast
 from fastapi import Request
 from starlette.responses import HTMLResponse
 
-from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, wczytaj_skroty
+from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, wczytaj_motyw, wczytaj_skroty
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import stara_baza_firmy
 from eliczydlo.przeniesienie.alarm import BladStarejBazy, zmienione_tabele
@@ -63,21 +63,50 @@ def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> 
     # Rama tylko pokazuje to, co już wiadomo: nazwę firmy z kontekstu i tryb kopii
     tylko_odczyt = _napis_kopii(ust, k.config if k is not None else _config_z_sesji(request, ust))
     zakoncz = _zakoncz(ust)
+    motyw = _motyw(ust)
+    # Odsyłacz Więcej jest tylko przy pełnej sesji, więc strony logowania go nie rysują
+    zalogowana = tozsamosc_lub_brak(request) is not None
     if k is None:
-        return Rama(tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust))
+        return Rama(
+            tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust), motyw=motyw, zalogowana=zalogowana
+        )
     # Miesiąc ramy to ten sam, który dostają operacje na tej stronie, więc menu liczy się za ten okres
     miesiac = miesiac_adresu(tuple(request.query_params.multi_items()), k.zegar.dzis())
     rejestr, ekrany = _rejestr_i_ekrany(request)
+    # Na serwerze menu nie pokazuje operacji, które da się wykonać tylko na komputerze z programem
+    nawigacja = menu(k, miesiac, request.url.path, rejestr, ekrany, tylko_lokalnie=ust.tryb is Tryb.SERWER)
     return Rama(
         firma=k.firma.nazwa,
+        nip=_nip(k),
         adres_firm="/firmy",
         okres=_napis_miesiaca(miesiac),
-        menu=menu(k, miesiac, request.url.path, rejestr, ekrany),
+        dzialy=nawigacja.dzialy,
+        w_dziale=nawigacja.w_dziale,
+        wiecej=nawigacja.wiecej,
+        motyw=motyw,
         tylko_odczyt=tylko_odczyt,
         zakoncz=zakoncz,
         skroty=skroty_strony(ust),
         alarm=_alarm_starej(ust, k),
+        zalogowana=zalogowana,
     )
+
+
+def _motyw(ust: UstawieniaStrony) -> str:
+    # Motyw czyta się z tego samego pliku co skróty. Uszkodzony plik nie może przewrócić strony odmowy,
+    # więc przyjmujemy to samo co przy braku klucza: motyw według systemu.
+    try:
+        return wczytaj_motyw(ust.rejestr.parent / PLIK_OKNA)
+    except BladOkna:
+        return "systemowy"
+
+
+def _nip(k: Kontekst) -> str:
+    # Bez NIP-u w configu pasek pokazuje sam napis firmy
+    try:
+        return nip_z_configu(k.config)
+    except Odmowa:
+        return ""
 
 
 def _napis_kopii(ust: UstawieniaStrony, config: Path | None) -> str:

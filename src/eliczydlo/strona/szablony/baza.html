@@ -1,6 +1,23 @@
 {% from "skladniki.html" import ikona, komunikat with context %}
+{# Sekcja działu: odsyłacze bez tytułu, a przy pozycji bez adresu albo z powodem zwykły tekst #}
+{% macro grupa(g) -%}
+<ul class="dzial-grupa">
+  {% for p in g.pozycje %}
+  <li>
+    {%- if p.powod or not p.adres %}
+    <span aria-disabled="true">{{ p.etykieta }}</span>
+    {%- else %}
+    <a href="{{ p.adres }}"{% if p.aktywna %} aria-current="page"{% endif %}>{{ p.etykieta }}</a>
+    {%- endif %}
+    {%- if p.powod %} <span class="menu-powod">{{ p.powod }}</span>
+    {%- elif p.czeka %} <span class="menu-czeka">{{ p.czeka }}</span>
+    {%- endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
 <!doctype html>
-<html lang="pl">
+<html lang="pl"{% if rama.motyw in ["jasny", "ciemny"] %} data-motyw="{{ rama.motyw }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,6 +31,7 @@
 <script src="/statyczne/htmx.min.js" defer></script>
 <script src="/statyczne/odpowiedzi.js" defer></script>
 <script src="/statyczne/klawisze.js" defer></script>
+<script src="/statyczne/okna.js" defer></script>
 <script src="/statyczne/pobrania.js" defer></script>
 <script src="/statyczne/kalendarz.js" defer></script>
 <script src="/statyczne/passkey.js" defer></script>
@@ -23,60 +41,77 @@
 <a class="przeskocz" href="#tresc">Przejdź do treści</a>
 <header class="rama-zbior">
   <div class="rama">
-    {% if rama.firma %}<a class="rama-firma" href="{{ rama.adres_firm }}">{{ rama.firma }}</a>{% endif %}
-    {% if rama.okres %}
-    <nav class="rama-okres" aria-label="Okres">
-      {% if rama.poprzedni %}<a href="{{ rama.poprzedni }}">{{ ikona("w-lewo", "Poprzedni okres") }}</a>{% endif %}
-      <a href="{{ rama.adres_okresow }}">{{ rama.okres }}</a>
-      {% if rama.nastepny %}<a href="{{ rama.nastepny }}">{{ ikona("w-prawo", "Następny okres") }}</a>{% endif %}
+    <span class="rama-znak">{{ ikona("znak") }}<span class="slowo">eLiczydło</span></span>
+    {# Jeden element służy u góry i jako dolny pasek telefonu; żądania z hx-select-oob="#menu" podmieniają go razem z liczbami #}
+    <nav id="menu" class="menu" aria-label="Działy"{% if not rama.dzialy %} hidden{% endif %}>
+      <ul class="dzialy">
+        {% for d in rama.dzialy %}
+        <li>
+          {%- if d.powod or not d.adres %}
+          <span class="dzial" aria-disabled="true">{% if d.ikona %}{{ ikona(d.ikona) }}{% endif %}{{ d.etykieta }}</span>
+          {%- else %}
+          <a class="dzial" href="{{ d.adres }}"{% if d.aktywna %} aria-current="page"{% endif %}>{% if d.ikona %}{{ ikona(d.ikona) }}{% endif %}{{ d.etykieta }}</a>
+          {%- endif %}
+          {%- if d.czeka and not d.powod %}<span class="licznik">{{ d.czeka }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
     </nav>
-    {% endif %}
-    {% if rama.znajdz %}
-    <form class="rama-znajdz" method="get" action="{{ rama.znajdz }}" role="search">
-      <label for="rama-szukaj">Co się stało?</label>
-      <input id="rama-szukaj" type="search" name="szukaj" aria-keyshortcuts="Control+K">
-      <button type="submit">{{ ikona("szukaj") }}Szukaj</button>
-    </form>
-    {% endif %}
-    {% if rama.stan_danych %}<span class="rama-stan">{{ rama.stan_danych }}</span>{% endif %}
-    {% if rama.zakoncz %}
-    <form class="rama-zakoncz" method="post" action="{{ rama.zakoncz.adres }}">
-      <input type="hidden" name="csrf" value="{{ csrf() }}">
-      <button type="submit" class="przycisk">{{ rama.zakoncz.etykieta }}</button>
-    </form>
-    {% endif %}
+    <div class="rama-prawa">
+      {% if rama.firma %}
+      {% set firma %}<span class="rama-firma-nazwa">{{ rama.firma }}</span>{% if rama.nip %}<small class="rama-nip">NIP {{ rama.nip }}</small>{% endif %}{% endset %}
+      {% if rama.adres_firm %}
+      <a class="rama-firma" href="{{ rama.adres_firm }}" data-okno>{{ firma }}</a>
+      {% else %}
+      <span class="rama-firma">{{ firma }}</span>
+      {% endif %}
+      {% endif %}
+      {% if rama.okres %}
+      <nav class="rama-okres" aria-label="Okres">
+        {% if rama.poprzedni %}<a href="{{ rama.poprzedni }}">{{ ikona("w-lewo", "Poprzedni okres") }}</a>{% endif %}
+        {% if rama.adres_okresow %}<a href="{{ rama.adres_okresow }}">{{ rama.okres }}</a>{% else %}<span>{{ rama.okres }}</span>{% endif %}
+        {% if rama.nastepny %}<a href="{{ rama.nastepny }}">{{ ikona("w-prawo", "Następny okres") }}</a>{% endif %}
+      </nav>
+      {% endif %}
+      {% if rama.znajdz %}
+      <form class="rama-znajdz" method="get" action="{{ rama.znajdz }}" role="search">
+        <label for="rama-szukaj">Co się stało?</label>
+        <input id="rama-szukaj" type="search" name="szukaj" aria-keyshortcuts="Control+K">
+        <button type="submit" aria-label="Znajdź">{{ ikona("szukaj") }}<span class="napis">Znajdź</span></button>
+      </form>
+      {% endif %}
+      {% if rama.zalogowana %}<a class="rama-wiecej" href="/wiecej" data-okno aria-label="Więcej">{{ ikona("menu") }}<span class="napis">Więcej</span></a>{% endif %}
+    </div>
   </div>
   {% if rama.srodowisko_testowe %}<p class="pas pas-uwaga">Środowisko testowe. Wysyłka nie trafia do prawdziwego KSeF.</p>{% endif %}
   {% if rama.tylko_odczyt %}<p class="pas pas-uwaga">{{ rama.tylko_odczyt }}</p>{% endif %}
   {% if rama.alarm %}<p class="pas pas-blad">{{ rama.alarm }}</p>{% endif %}
 </header>
-<div class="obszar">
-  <nav id="menu" class="menu" aria-label="Ekrany"{% if not rama.menu %} hidden{% endif %}>
-    {% for grupa in rama.menu %}
-    <p class="menu-grupa">{{ grupa.nazwa }}</p>
-    <ul>
-      {% for p in grupa.pozycje %}
-      <li>
-        {% if p.powod %}
-        <span aria-disabled="true">{{ p.etykieta }}</span>
-        <span class="menu-powod">{{ p.powod }}</span>
-        {% else %}
-        <a href="{{ p.adres }}"{% if p.aktywna %} aria-current="page"{% endif %}>{{ p.etykieta }}</a>
-        {% if p.czeka %}<span class="menu-czeka">{{ p.czeka }}</span>{% endif %}
-        {% endif %}
-      </li>
+<div id="ekran" class="ekran">
+  <div id="komunikat" tabindex="-1">{% if e is defined and e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}</div>
+  <main id="tresc" tabindex="-1">{% block tresc %}{% endblock %}
+    {% if rama.w_dziale %}
+    {# Sekcje bez tytułu to główna lista działu; z tytułem są zwinięte na dole treści #}
+    <div class="dzial-sekcje">
+      {% for g in rama.w_dziale if not g.nazwa %}{{ grupa(g) }}{% endfor %}
+      {% for g in rama.w_dziale if g.nazwa %}
+      <details class="dzial-wiecej">
+        <summary>{{ g.nazwa }}</summary>
+        {{ grupa(g) }}
+      </details>
       {% endfor %}
-    </ul>
-    {% endfor %}
-    {% if rama.wersja %}<p class="menu-wersja">{{ rama.wersja }}</p>{% endif %}
-  </nav>
-  <div id="ekran" class="ekran">
-    <div id="komunikat" tabindex="-1">{% if e is defined and e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}</div>
-    <main id="tresc" tabindex="-1">{% block tresc %}{% endblock %}</main>
-    <aside id="panel"{% if not self.panel()|trim %} hidden{% endif %}>{% block panel %}{% endblock %}</aside>
-    <div id="pasek">{% block pasek %}{% endblock %}</div>
-  </div>
+    </div>
+    {% endif %}
+  </main>
+  <aside id="panel"{% if not self.panel()|trim %} hidden{% endif %}>{% block panel %}{% endblock %}</aside>
+  <div id="pasek">{% block pasek %}{% endblock %}</div>
 </div>
+<dialog id="okno" class="okno" aria-label="Okno">
+  <div class="okno-gora">
+    <button type="button" class="okno-zamknij" data-okno-zamknij>{{ ikona("zamknij") }}Zamknij</button>
+  </div>
+  <div id="okno-tresc"></div>
+</dialog>
 <template id="brak-polaczenia">
   <div id="komunikat" tabindex="-1">
     <section class="komunikat komunikat-blad" role="alert">

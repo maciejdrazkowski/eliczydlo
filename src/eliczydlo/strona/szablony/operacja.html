@@ -5,7 +5,8 @@
 {% block tresc %}
 {{ naglowek(e.tytul, e.zdanie, e.czynnosc) }}
 {# Ekran operacji nie ma #podsumowanie, więc zwykłe pola nie wysyłają przeliczenia. #}
-{% if e.formularz %}{{ formularz(e.formularz, podsumowanie=false) }}{% endif %}
+{# Czynność w nagłówku nigdy nie jest główna: główny przycisk jest tylko w formularzu. Braki to lista z odmowy, więc pusty brak dostaje słowo przy polu. #}
+{% if e.formularz %}{{ formularz(e.formularz, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}{% endif %}
 {% if e.tabela %}{{ tabela(e.tabela) }}{% endif %}
 {% if e.karta %}{{ pary(e.karta) }}{% endif %}
 {% endblock %}

@@ -404,8 +404,38 @@ def test_braki_odsylaja_do_pola_o_tym_samym_id() -> None:
     assert 'id="p-sprzedaz-data"' in html_pola
 
 
+def test_blad_pola_ma_slowo_blad_a_nie_sam_kolor() -> None:
+    html = _makro(
+        "pole", "p", p=Pole("nip", "NIP", RodzajPola.TEKST, wartosc="123", blad="NIP ma 9 cyfr.")
+    )
+    assert '<span class="slowo-tonu">Błąd:</span> NIP ma 9 cyfr.' in html
+
+
+def test_braki_maja_slowo_brakuje_a_nie_sam_kolor() -> None:
+    html = _makro("braki", "b", b=(Brak(etykieta="Data sprzedaży", klucz="sprzedaz.data"),))
+    assert '<p class="braki-tytul">Brakuje</p>' in html
+
+
 def test_braki_bez_pozycji_nic_nie_rysuja() -> None:
     assert _makro("braki", "b", b=()).strip() == ""
+
+
+@pytest.mark.parametrize(
+    ("argumenty", "klasa"),
+    [
+        pytest.param("", "przycisk", id="domyslnie"),
+        pytest.param(", glowna=true", "przycisk przycisk-glowny", id="glowna"),
+    ],
+)
+def test_formularz_prosty_przycisk_glowny_tylko_na_zadanie(argumenty: str, klasa: str) -> None:
+    # Makro woła `caller()`, więc test renderuje blok `call` zamiast `_makro`
+    szablon = (
+        '{% from "skladniki.html" import formularz_prosty with context %}'
+        '{% call formularz_prosty("/ustawienia-okna", "Zapisz"' + argumenty + ") %}{% endcall %}"
+    )
+    env = zbuduj_srodowisko(lambda: "token-testowy")
+    html = env.from_string(szablon).render(rama=Rama())
+    assert f'<button type="submit" class="{klasa}">Zapisz</button>' in html
 
 
 def test_szkic_wysyla_wlasne_id_polecenia() -> None:
@@ -419,6 +449,59 @@ def test_szkic_wysyla_wlasne_id_polecenia() -> None:
     assert 'hx-post="/faktury/szkic"' in html
     assert '"id_polecenia": "szkic-2"' in html
     assert "Szkic zapisany" in html
+
+
+def test_pole_z_listy_braku_bez_wartosci_ma_slowo_brakuje_i_klase() -> None:
+    html = _makro("pole", 'p, brakujace=("nazwa",)', p=Pole("nazwa", "Nazwa", RodzajPola.TEKST))
+    assert '<span class="brakuje">Brakuje</span>' in html
+    assert "pole-brak" in html
+
+
+def test_pole_z_listy_braku_z_wartoscia_nie_ma_slowa_brakuje() -> None:
+    html = _makro(
+        "pole",
+        'p, brakujace=("nazwa",)',
+        p=Pole("nazwa", "Nazwa", RodzajPola.TEKST, wartosc="Jan Kowalski", blad="Nazwa jest za krótka."),
+    )
+    assert "Brakuje" not in html
+    assert "pole-brak" not in html
+    assert "Nazwa jest za krótka." in html
+
+
+def test_nieobowiazkowe_pole_z_listy_braku_nie_ma_slowa_brakuje() -> None:
+    html = _makro(
+        "pole",
+        'p, brakujace=("nip",)',
+        p=Pole("nip", "NIP", RodzajPola.TEKST, opcjonalne=True),
+    )
+    assert "Brakuje" not in html
+
+
+def test_pole_spoza_listy_braku_nie_ma_slowa_brakuje() -> None:
+    html = _makro("pole", 'p, brakujace=("inne",)', p=Pole("nazwa", "Nazwa", RodzajPola.TEKST))
+    assert "Brakuje" not in html
+
+
+def test_formularz_przekazuje_braki_do_pol() -> None:
+    f = Formularz(
+        id="faktura",
+        zapis=_zapis(),
+        czesci=(
+            Sekcja(
+                tytul="Nabywca",
+                pola=(
+                    Pole("nazwa", "Nazwa", RodzajPola.TEKST),
+                    Pole("nip", "NIP", RodzajPola.TEKST, wartosc="1122003017"),
+                ),
+            ),
+        ),
+    )
+    braki = (Brak(etykieta="Nazwa", klucz="nazwa"), Brak(etykieta="NIP", klucz="nip"))
+    html = _makro("formularz", "f, braki=braki", f=f, braki=braki)
+    # Pusta nazwa ma słowo, a NIP z wartością z listy braków już nie
+    assert html.count("Brakuje") == 1
+    assert 'class="pole pole-tekst szer-m pole-brak"' in html
+    assert html.count("pole-brak") == 1
 
 
 def test_formularz_bez_skryptu_i_stylu_w_tresci() -> None:

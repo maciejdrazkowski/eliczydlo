@@ -99,6 +99,9 @@
   document.addEventListener("keydown", function (e) {
     var cel = e.target;
     if (!(cel instanceof Element) || e.isComposing) return;
+    // Gdy okno firm albo Więcej jest otwarte, klawisze należą do niego, a nie do listy pod spodem
+    var okno = document.getElementById("okno");
+    if (okno && okno.open) return;
 
     // Ctrl+K działa także w polu, więc sprawdzamy go przed resztą skrótów
     if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "k") {

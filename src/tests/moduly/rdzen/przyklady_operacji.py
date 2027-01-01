@@ -10,7 +10,7 @@ from __future__ import annotations
 import tomllib
 from datetime import date
 
-from eliczydlo.moduly.rdzen.dane import WynikSkrotow, ZalozonaFirma
+from eliczydlo.moduly.rdzen.dane import Motyw, WynikMotywu, WynikSkrotow, ZalozonaFirma
 from eliczydlo.moduly.rdzen.przepisy import BrakPrzepisu, WynikBrakow
 from eliczydlo.moduly.rdzen.dane_kopie import StanKopii
 from eliczydlo.moduly.rdzen.dane_zapisy import ListaWpisow
@@ -200,6 +200,13 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         przygotuj=_bez_stanu,
         teksty=(("wlaczone", "nie"),),
         wynik=WynikSkrotow(wlaczone=False),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.motyw_ustaw",
+        opis="Motyw jasny: zapis do okno.toml i wynik mówi, że motyw jest jasny.",
+        przygotuj=_bez_stanu,
+        teksty=(("motyw", "JASNY"),),
+        wynik=WynikMotywu(motyw=Motyw.JASNY),
     ),
     PrzykladOperacji(
         klucz="rdzen.kopia",

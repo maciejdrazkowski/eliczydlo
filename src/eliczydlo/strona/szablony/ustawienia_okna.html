@@ -1,15 +1,18 @@
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, formularz_prosty, pole, czesc with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, formularz_prosty, pole, czesc with context %}
 {% block tytul %}Ustawienia okna{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Ustawienia okna", "Te ustawienia dotyczą tego komputera, nie firmy. Config firmy zostaje bez zmian.") }}
 
-{% call formularz_prosty("/ustawienia-okna", "Zapisz ustawienia", hx=true) %}
+{% call karta("ustawienia-tego-komputera", "Ten komputer") %}
+{% call formularz_prosty("/ustawienia-okna", "Zapisz ustawienia", hx=true, glowna=true) %}
   {{ pole(e.pole_tryb) }}
   {{ pole(e.pole_widok) }}
   {{ pole(e.pole_adres) }}
   {% call czesc("Kopia na tym komputerze, tylko przy pracy z serwerem") %}
     {% for p in e.pola_kopii %}{{ pole(p) }}{% endfor %}
   {% endcall %}
+{% endcall %}
 {% endcall %}
 {% endblock %}

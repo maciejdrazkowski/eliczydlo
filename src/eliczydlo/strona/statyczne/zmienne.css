@@ -1,22 +1,35 @@
 /* Wartości wyglądu. Kolor szesnastkowy stoi tylko w tym pliku; reszta arkuszy bierze go z zmiennych.
-   Ciemny motyw jest według ustawienia systemu, bez przełącznika na stronie. */
+   Ciemny motyw ustawia system, chyba że strona podaje data-motyw="jasny"; data-motyw="ciemny" wymusza ciemny.
+   Oba bloki ciemne są takie same, bo inaczej kolory zależałyby od tego, kto wybrał motyw. */
 
 :root {
-  --tlo: #FFFFFF;
-  --tlo-2: #F3F4F6;
-  --linia: #D9DCE1;
-  --linia-pola: #7A8290;
-  --tekst: #1B1F24;
-  --tekst-2: #555B65;
-  --akcent: #1F4FA3;
-  --akcent-tlo: #E4EBF7;
-  --akcent-pelny: #1F4FA3;
+  color-scheme: light;
+  --tlo: #DCE6DF;
+  --tlo-2: #EDF4EF;
+  --karta: #FAFCFA;
+  --papier: #FFFFFF;
+  --tekst: #14211C;
+  --tekst-2: #44534C;
+  --linia: #D3DDD6;
+  --linia-tlo: #BAC8C0;
+  --linia-pola: #6A7B73;
+  --pole-tlo: #FFFFFF;
+  --akcent: #0B5D46;
+  --akcent-pelny: #0B5D46;
+  --akcent-tlo: #CDE5D9;
   --na-akcencie: #FFFFFF;
-  --uwaga: #8F4700;
-  --uwaga-tlo: #FFF3DC;
-  --blad: #B42318;
-  --blad-tlo: #FDECEA;
+  --uwaga: #14211C;
+  --uwaga-tlo: #FFF3C4;
+  --zolty: #FFDF5E;
+  --blad: #A8281E;
+  --blad-tlo: #FBE9E6;
+  --glowa: #0C3B2E;
+  --glowa-n: #E9F3EE;
+  --cien-papieru: 0 1px 2px rgba(20, 33, 28, .1), 0 6px 18px rgba(20, 33, 28, .07);
   --kod-tlo: #FFFFFF;
+  /* Tekst na żółtym i na papierze jest ciemny w obu motywach, bo te tła się nie zmieniają. */
+  --zolty-n: #14211C;
+  --papier-n: #14211C;
 
   --o1: 4px;
   --o2: 8px;
@@ -26,39 +39,88 @@
   --o6: 32px;
   --o7: 48px;
 
-  --promien: 4px;
-  --kontrolka: 32px;
+  --promien: 8px;
+  --promien-pole: 6px;
+  --promien-papier: 2px;
+  --kontrolka: 44px;
   --kontrolka-telefon: 44px;
+  --kontrolka-glowna: 48px;
   --wiersz: 36px;
 
   --pismo: "IBM Plex Sans", "Segoe UI", sans-serif;
-  --rozmiar-1: 13px;
-  --wysokosc-1: 18px;
-  --rozmiar-2: 14px;
-  --wysokosc-2: 20px;
+  --rozmiar-1: 14px;
+  --wysokosc-1: 20px;
+  --rozmiar-2: 16px;
+  --wysokosc-2: 24px;
   --rozmiar-3: 16px;
   --wysokosc-3: 24px;
   --rozmiar-4: 20px;
   --wysokosc-4: 28px;
-  --rozmiar-5: 28px;
-  --wysokosc-5: 36px;
+  --rozmiar-5: 42px;
+  --wysokosc-5: 48px;
+  --rozmiar-6: 68px;
+  --wysokosc-6: 72px;
 }
 
 @media (prefers-color-scheme: dark) {
+  :root:not([data-motyw="jasny"]) {
+    color-scheme: dark;
+    --tlo: #0E1512;
+    --tlo-2: #26352E;
+    --karta: #1E2A25;
+    --papier: #E3E9E3;
+    --tekst: #E8EFEA;
+    --tekst-2: #A9B8B0;
+    --linia: #33433B;
+    --linia-tlo: #2B3A33;
+    --linia-pola: #84968D;
+    --pole-tlo: #121B17;
+    --akcent: #86D9B8;
+    --akcent-pelny: #86D9B8;
+    --akcent-tlo: #23493A;
+    --na-akcencie: #0C1713;
+    --uwaga: #E8EFEA;
+    --uwaga-tlo: #3A3214;
+    --zolty: #F2CE4A;
+    --blad: #FFA399;
+    --blad-tlo: #41211D;
+    --glowa: #0A2A21;
+    --glowa-n: #E9F3EE;
+    --cien-papieru: none;
+  }
+}
+
+:root[data-motyw="ciemny"] {
+  color-scheme: dark;
+  --tlo: #0E1512;
+  --tlo-2: #26352E;
+  --karta: #1E2A25;
+  --papier: #E3E9E3;
+  --tekst: #E8EFEA;
+  --tekst-2: #A9B8B0;
+  --linia: #33433B;
+  --linia-tlo: #2B3A33;
+  --linia-pola: #84968D;
+  --pole-tlo: #121B17;
+  --akcent: #86D9B8;
+  --akcent-pelny: #86D9B8;
+  --akcent-tlo: #23493A;
+  --na-akcencie: #0C1713;
+  --uwaga: #E8EFEA;
+  --uwaga-tlo: #3A3214;
+  --zolty: #F2CE4A;
+  --blad: #FFA399;
+  --blad-tlo: #41211D;
+  --glowa: #0A2A21;
+  --glowa-n: #E9F3EE;
+  --cien-papieru: none;
+}
+
+@media (max-width: 900px) {
   :root {
-    --tlo: #14171C;
-    --tlo-2: #1C2027;
-    --linia: #323843;
-    --linia-pola: #7D8695;
-    --tekst: #E6E9EE;
-    --tekst-2: #A9B1BE;
-    --akcent: #8FB0F0;
-    --akcent-tlo: #22304A;
-    --akcent-pelny: #2F62BF;
-    --na-akcencie: #FFFFFF;
-    --uwaga: #F0B35A;
-    --uwaga-tlo: #33270F;
-    --blad: #F59A90;
-    --blad-tlo: #3A1D1A;
+    --rozmiar-5: 30px;
+    --wysokosc-5: 36px;
+    --rozmiar-6: 46px;
+    --wysokosc-6: 50px;
   }
 }

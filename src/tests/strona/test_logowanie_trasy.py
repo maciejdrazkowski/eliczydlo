@@ -24,6 +24,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+import eliczydlo.strona as strona
+
 from eliczydlo.operacje.deklaracja import KrokPotwierdzenia, Operacja, PoleWejscia, Skutek, WynikKarta
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko
@@ -896,3 +898,126 @@ def test_uszkodzony_wpis_totp_daje_odmowe_z_rada_zamiast_bledu_serwera(serwer: F
     odp = klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": "123456"}, headers=NAGLOWKI)
     assert odp.status_code == 409
     assert "konto-resetuj-2fa LOGIN --config PLIK" in odp.text
+
+
+# Formularz to adres i nazwy pól z jego wnętrza; ekrany logowania mają te same pary co przed przebudową wyglądu
+_FORMULARZ = re.compile(r'<form [^>]*action="([^"]+)"[^>]*>(.*?)</form>', re.S)
+_POLE_FORMULARZA = re.compile(r'<input [^>]*name="([^"]+)"')
+# Główny przycisk to element z klasą przycisk-glowny albo przycisk-nieodwracalny, jak w straży wyglądu
+_GLOWNY = re.compile(r'class="[^"]*\bprzycisk-(?:glowny|nieodwracalny)\b')
+
+
+def _formularze(html: str) -> list[tuple[str, tuple[str, ...]]]:
+    return [(adres, tuple(_POLE_FORMULARZA.findall(tresc))) for adres, tresc in _FORMULARZ.findall(html)]
+
+
+def test_logowanie_haslem_ma_stare_pola_i_adres(serwer: FastAPI, tmp_path: Path) -> None:
+    _konto_z_totp(tmp_path, totp.nowy_sekret())
+    klient = _klient(serwer)
+    csrf = _start(klient)
+    odp = klient.get("/logowanie")
+    assert odp.status_code == 200
+    assert _formularze(odp.text) == [("/logowanie", ("csrf", "login", "haslo"))]
+    _haslo(klient, csrf)
+    odp = klient.get("/logowanie/drugi-skladnik")
+    assert odp.status_code == 200
+    # Kod z aplikacji i kod zapasowy to dwa osobne formularze POST, każdy z własnym polem kod
+    assert _formularze(odp.text) == [
+        ("/logowanie/drugi-skladnik", ("csrf", "kod")),
+        ("/logowanie/kod-zapasowy", ("csrf", "kod")),
+    ]
+
+
+def test_rejestracja_skladnika_ma_stare_pola_i_adresy(serwer: FastAPI, tmp_path: Path) -> None:
+    konto_id = _konto_bez_skladnika(tmp_path)
+    klient = _klient(serwer)
+    _ustaw_sesje(klient, _sesja_rejestracji(tmp_path, konto_id))
+    odp = klient.get("/logowanie/rejestracja")
+    assert odp.status_code == 200
+    assert _formularze(odp.text) == [
+        ("/logowanie/rejestracja/totp", ("csrf", "kod")),
+        ("/logowanie/rejestracja/koniec", ("csrf",)),
+    ]
+    assert 'data-opcje="/logowanie/rejestracja/passkey/opcje"' in odp.text
+    assert 'data-weryfikuj="/logowanie/rejestracja/passkey"' in odp.text
+
+
+def test_kody_zapasowe_na_rejestracji_maja_stary_adres_zapisu(serwer: FastAPI, tmp_path: Path) -> None:
+    konto_id = _konto_bez_skladnika(tmp_path)
+    token = _sesja_rejestracji(tmp_path, konto_id)
+    nowe = kody.nowe_kody()
+    conn = konta.otworz(_baza(tmp_path))
+    try:
+        konta.zmien_dane_sesji(conn, sesje.skrot_tokenu(KLUCZ_SESJI, token), {"kody": list(nowe)})
+    finally:
+        conn.close()
+    klient = _klient(serwer)
+    _ustaw_sesje(klient, token)
+    odp = klient.get("/logowanie/rejestracja")
+    assert odp.status_code == 200
+    formy = _formularze(odp.text)
+    assert ("/logowanie/rejestracja/totp", ("csrf", "kod")) in formy
+    assert ("/logowanie/rejestracja/koniec", ("csrf",)) in formy
+    # Zapis kodów do pliku idzie zwykłym POST z csrf i kodami, bez zmiany adresu
+    zapis = [pola for adres, pola in formy if adres == "/logowanie/rejestracja/kody/plik"]
+    assert len(zapis) == 1
+    assert "csrf" in zapis[0]
+    assert "kod" in zapis[0]
+
+
+def test_link_rejestracji_ma_stare_pola_i_adres(serwer: FastAPI, tmp_path: Path) -> None:
+    conn = konta.otworz(_baza(tmp_path))
+    try:
+        link = konto_logowania.zaloz(conn, LOGIN, HASLO, teraz=T0 - timedelta(minutes=5))
+    finally:
+        conn.close()
+    odp = _klient(serwer).get(f"/logowanie/link/{link.token}")
+    assert odp.status_code == 200
+    assert _formularze(odp.text) == [(f"/logowanie/link/{link.token}", ("csrf", "login", "haslo"))]
+
+
+def test_logowanie_i_drugi_skladnik_maja_po_jednym_glownym_przycisku(serwer: FastAPI, tmp_path: Path) -> None:
+    _konto_z_totp(tmp_path, totp.nowy_sekret())
+    klient = _klient(serwer)
+    csrf = _start(klient)
+    assert len(_GLOWNY.findall(klient.get("/logowanie").text)) == 1
+    _haslo(klient, csrf)
+    assert len(_GLOWNY.findall(klient.get("/logowanie/drugi-skladnik").text)) == 1
+
+
+def test_rejestracja_i_link_maja_po_jednym_glownym_przycisku_a_link_niewazny_zadnego(
+    serwer: FastAPI, tmp_path: Path
+) -> None:
+    konto_id = _konto_bez_skladnika(tmp_path)
+    klient = _klient(serwer)
+    _ustaw_sesje(klient, _sesja_rejestracji(tmp_path, konto_id))
+    assert len(_GLOWNY.findall(klient.get("/logowanie/rejestracja").text)) == 1
+
+    conn = konta.otworz(_baza(tmp_path))
+    try:
+        wazny = konto_logowania.zaloz(conn, "piotr.zielinski", HASLO, teraz=T0 - timedelta(minutes=5))
+        wygasly = konto_logowania.zaloz(conn, "ewa.kowal", HASLO, teraz=T0 - timedelta(minutes=16))
+    finally:
+        conn.close()
+    assert len(_GLOWNY.findall(_klient(serwer).get(f"/logowanie/link/{wazny.token}").text)) == 1
+    odp = _klient(serwer).get(f"/logowanie/link/{wygasly.token}")
+    assert odp.status_code == 404
+    assert _GLOWNY.findall(odp.text) == []
+
+
+def test_kod_qr_rejestracji_ma_jasne_tlo_w_obu_motywach(serwer: FastAPI, tmp_path: Path) -> None:
+    statyczne = Path(strona.__file__).parent / "statyczne"
+    zmienne = (statyczne / "zmienne.css").read_text(encoding="utf-8")
+    skladniki = (statyczne / "skladniki.css").read_text(encoding="utf-8")
+    # Zmienna stoi tylko w `:root`, przed blokiem ciemnego motywu, więc ciemne bloki jej nie nadpisują i działa w obu
+    assert zmienne.count("--kod-tlo:") == 1
+    assert zmienne.index("--kod-tlo:") < zmienne.index("@media (prefers-color-scheme: dark)")
+    jasny = re.search(r"--kod-tlo:\s*#([0-9A-Fa-f]{6});", zmienne)
+    assert jasny is not None
+    assert all(int(jasny.group(1)[i : i + 2], 16) >= 0xE0 for i in (0, 2, 4))
+    assert re.search(r"\.qr \{[^}]*background: var\(--kod-tlo\)", skladniki)
+
+    konto_id = _konto_bez_skladnika(tmp_path)
+    klient = _klient(serwer)
+    _ustaw_sesje(klient, _sesja_rejestracji(tmp_path, konto_id))
+    assert '<div class="qr">' in klient.get("/logowanie/rejestracja").text

@@ -1,16 +1,21 @@
-{# Drugi krok logowania: kod z aplikacji, kod zapasowy albo klucz dostępu. Przycisk passkey jest ukryty, dopóki passkey.js nie widzi obsługi w przeglądarce. #}
+{# Drugi krok logowania: kod z aplikacji, kod zapasowy albo klucz dostępu, w jednym wąskim arkuszu. Przycisk passkey jest ukryty, dopóki passkey.js nie widzi obsługi w przeglądarce. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, formularz_prosty, pole_tekstu, przycisk_passkey, odsylacz with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, czesc, formularz_prosty, pole_tekstu, przycisk_passkey, odsylacz with context %}
 {% block tytul %}Drugi składnik{% endblock %}
 {% block sesja %}{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Drugi składnik", "Krok 2 z 2. Podaj kod z aplikacji, kod zapasowy albo potwierdź kluczem dostępu.") }}
-{% call formularz_prosty("/logowanie/drugi-skladnik", "Zaloguj") %}
+{% call karta("drugi-kod", "Kod z aplikacji") %}
+{% call formularz_prosty("/logowanie/drugi-skladnik", "Zaloguj", glowna=true) %}
 {{ pole_tekstu("kod", "kod", "Kod z aplikacji", tryb="numeric", autouzupelnianie="one-time-code", wymagane=true) }}
 {% endcall %}
+{% call czesc("Kod zapasowy") %}
 {% call formularz_prosty("/logowanie/kod-zapasowy", "Zaloguj kodem zapasowym") %}
 {{ pole_tekstu("kod-zapasowy", "kod", "Kod zapasowy", autouzupelnianie="off", wymagane=true) }}
 {% endcall %}
+{% endcall %}
 {% if e.ma_passkey %}{{ przycisk_passkey("Zaloguj kluczem dostępu", "logowanie", "/logowanie/passkey/opcje", "/logowanie/passkey") }}{% endif %}
 {{ odsylacz("Wróć do logowania", "/logowanie") }}
+{% endcall %}
 {% endblock %}

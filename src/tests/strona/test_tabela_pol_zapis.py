@@ -108,3 +108,23 @@ def test_wybrany_miesiac_jest_zaznaczony_a_pusta_opcja_nie() -> None:
     html = _makro("pole", "p", p=_miesiac("2026-03"))
     assert '<option value="03" selected>' in html
     assert '<option value="" selected>' not in html
+
+
+def test_tabela_bez_wymiany_trzyma_przyciski_na_przelicz_i_wyroznia_brak() -> None:
+    # Bez podsumowania pola nie wysyłają zmiany, ale Usuń i Dodaj dalej idą na przelicz,
+    # a brakujące pole z tabeli dostaje wyróżnienie, bo ono nie zależy od wysyłki
+    tabela = TabelaPol(
+        "pozycje",
+        "Pozycje",
+        (_pozycja(0, "", "1", "1 000,00"), _pozycja(1, "Opieka", "2", "250,00")),
+        "Dodaj pozycję",
+    )
+    html = _makro("tabela_pol", "t, przelicz, bez_wymiany=true, brakujace=('pozycje.0.nazwa',)", t=tabela, przelicz=PRZELICZ)
+    usun = _znacznik(html, r"<button[^>]*value=\"usun:pozycje\.0\"[^>]*>")
+    assert f'formaction="{PRZELICZ}"' in usun
+    dodaj = _znacznik(html, r"<button[^>]*value=\"dodaj:pozycje\"[^>]*>")
+    assert f'formaction="{PRZELICZ}"' in dodaj
+    assert "hx-post" not in html
+    assert html.count("pole-brak") == 1
+    assert 'class="pole pole-tekst szer-l pole-brak"' in html
+    assert html.count("Brakuje") == 1

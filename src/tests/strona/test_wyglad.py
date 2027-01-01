@@ -37,7 +37,12 @@ _ZNACZNIK_HTML = re.compile(r"<[a-zA-Z]")
 _IMPORT_MAKR = re.compile(r'\{%-?\s*from\s+"skladniki\.html"\s+import\s+([^%]*?)\s*-?%\}')
 _OPERATOR = re.compile(r"[+\-*/%]")
 _HEX = re.compile(r"#[0-9A-Fa-f]{3,8}\b")
-_CIEN_I_GRADIENT = re.compile(r"box-shadow\s*:|text-shadow\s*:|drop-shadow\(|gradient\(")
+_RGB = re.compile(r"\brgba?\(")
+# Jedyny dozwolony cień to cień papieru; `box-shadow` z inną wartością liczy się jak cień zakazany
+_BOX_SHADOW = re.compile(r"box-shadow\s*:([^;}]*)")
+_CIEN_I_GRADIENT = re.compile(r"text-shadow\s*:|drop-shadow\(|gradient\(")
+# Główny przycisk jest jednym elementem z klasą; opakowanie `pasek-glowna` się nie liczy
+_PRZYCISK_GLOWNY = re.compile(r'<[a-zA-Z][^>]*?\sclass="(?:[^"]*\s)?(?:przycisk-glowny|przycisk-nieodwracalny)(?:\s[^"]*)?"')
 _IMPORT_ZAKAZANY = re.compile(r"^\s*(?:import|from)\s+(?:decimal|sqlite3)\b", re.M)
 _SUMA = re.compile(r"\bsum\(|\bDecimal\(")
 # `forma` jako słowo albo początek identyfikatora (forma, forma_prawna, formy), bez `format` i `formatuj`
@@ -89,9 +94,13 @@ def naruszenia_szablonu(nazwa: str, tekst: str) -> list[str]:
 
 def naruszenia_arkusza(nazwa: str, tekst: str) -> list[str]:
     naruszenia: list[str] = []
-    if nazwa != "zmienne.css" and _HEX.search(tekst):
-        naruszenia.append(f"{nazwa}: kolor szesnastkowy poza zmienne.css")
-    if _CIEN_I_GRADIENT.search(tekst):
+    if nazwa != "zmienne.css":
+        if _HEX.search(tekst):
+            naruszenia.append(f"{nazwa}: kolor szesnastkowy poza zmienne.css")
+        if _RGB.search(tekst):
+            naruszenia.append(f"{nazwa}: kolor rgb() albo rgba() poza zmienne.css")
+    cienie_obce = any(wartosc.strip() != "var(--cien-papieru)" for wartosc in _BOX_SHADOW.findall(tekst))
+    if cienie_obce or _CIEN_I_GRADIENT.search(tekst):
         naruszenia.append(f"{nazwa}: cień albo gradient w arkuszu")
     return naruszenia
 
@@ -115,7 +124,7 @@ def naruszenia_python(nazwa: str, tekst: str) -> list[str]:
 
 def naruszenia_strony(html: str) -> list[str]:
     naruszenia: list[str] = []
-    glowne = html.count('class="pasek-glowna"') + html.count("przycisk-nieodwracalny")
+    glowne = len(_PRZYCISK_GLOWNY.findall(html))
     if glowne > 1:
         naruszenia.append(f"{glowne} przyciski główne na ekranie, najwyżej jeden")
     if html.count('class="kwota-glowna"') > 1:
@@ -252,6 +261,71 @@ def test_proba_box_shadow_nie_przechodzi() -> None:
 def test_proba_gradient_nie_przechodzi() -> None:
     tekst = ".pasek { background: linear-gradient(red, blue); }"
     assert naruszenia_arkusza("uklad.css", tekst) == ["uklad.css: cień albo gradient w arkuszu"]
+
+
+def test_proba_rgb_poza_zmiennymi_nie_przechodzi() -> None:
+    assert naruszenia_arkusza("uklad.css", ".pasek { color: rgb(0, 0, 0); }") == [
+        "uklad.css: kolor rgb() albo rgba() poza zmienne.css"
+    ]
+
+
+def test_proba_rgba_poza_zmiennymi_nie_przechodzi() -> None:
+    assert naruszenia_arkusza("uklad.css", ".pasek { background: rgba(0, 0, 0, 0.5); }") == [
+        "uklad.css: kolor rgb() albo rgba() poza zmienne.css"
+    ]
+
+
+def test_proba_rgba_w_zmiennych_przechodzi() -> None:
+    assert naruszenia_arkusza("zmienne.css", ":root { --cien-mocny: rgba(0, 0, 0, 0.2); }") == []
+
+
+def test_proba_cien_papieru_przechodzi() -> None:
+    assert naruszenia_arkusza("uklad.css", ".kartka { box-shadow: var(--cien-papieru); }") == []
+
+
+def test_proba_cien_inny_niz_papieru_nie_przechodzi() -> None:
+    tekst = ".kafel { box-shadow: var(--cien-papieru), 0 0 0 1px var(--linia); }"
+    assert naruszenia_arkusza("uklad.css", tekst) == ["uklad.css: cień albo gradient w arkuszu"]
+
+
+def test_proba_cien_z_wlasna_wartoscia_nie_przechodzi() -> None:
+    tekst = ".kafel { box-shadow: 0 0 0 1px var(--linia); }"
+    assert naruszenia_arkusza("uklad.css", tekst) == ["uklad.css: cień albo gradient w arkuszu"]
+
+
+def test_proba_text_shadow_nie_przechodzi() -> None:
+    assert naruszenia_arkusza("uklad.css", ".tytul { text-shadow: 0 1px var(--linia); }") == [
+        "uklad.css: cień albo gradient w arkuszu"
+    ]
+
+
+def test_proba_drop_shadow_nie_przechodzi() -> None:
+    assert naruszenia_arkusza("uklad.css", ".ikona { filter: drop-shadow(0 1px var(--linia)); }") == [
+        "uklad.css: cień albo gradient w arkuszu"
+    ]
+
+
+def test_proba_glowny_w_naglowku_i_formularzu_nie_przechodzi() -> None:
+    html = (
+        '<header class="naglowek"><a class="przycisk przycisk-glowny" href="/x">Dodaj</a></header>'
+        '<form class="formularz"><button type="submit" class="przycisk przycisk-glowny">Zapisz</button></form>'
+    )
+    assert naruszenia_strony(html) == ["2 przyciski główne na ekranie, najwyżej jeden"]
+
+
+def test_proba_nieodwracalny_obok_glownego_w_naglowku_nie_przechodzi() -> None:
+    html = (
+        '<header class="naglowek"><a class="przycisk przycisk-glowny" href="/x">Dodaj</a></header>'
+        '<button type="submit" class="przycisk przycisk-nieodwracalny przycisk-glowny">Usuń</button>'
+    )
+    assert naruszenia_strony(html) == ["2 przyciski główne na ekranie, najwyżej jeden"]
+
+
+def test_proba_jeden_przycisk_glowny_z_opakowaniem_przechodzi() -> None:
+    html = (
+        '<div class="pasek-glowna"><button type="submit" class="przycisk przycisk-glowny">Zapisz</button></div>'
+    )
+    assert naruszenia_strony(html) == []
 
 
 def test_proba_dwa_przyciski_glowne_nie_przechodza() -> None:

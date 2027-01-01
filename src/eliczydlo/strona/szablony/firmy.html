@@ -1,8 +1,10 @@
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, lista_przyciskow, pusto, czynnosci with context %}
+{% from "skladniki.html" import naglowek, pusto, formularz_prosty, czynnosci, szukanie_firm, lista_firm with context %}
 {% block tytul %}Firmy{% endblock %}
 {% block tresc %}
 {{ naglowek("Firmy", "Wybierz firmę, z którą chcesz pracować.") }}
-{% if e.wiersze %}{{ lista_przyciskow(e.wiersze) }}{% else %}{{ pusto(e.pusto) }}{% endif %}
+{# Szukanie to zwykły GET bez skryptu na /firmy, który makro szukanie_firm wpisuje jako action. #}
+{% if e.szukaj_widoczne %}{{ szukanie_firm(e.szukane) }}{% endif %}
+{% if e.wiersze %}{{ lista_firm(e.wiersze) }}{% else %}{{ pusto(e.pusto) }}{% endif %}
 {% if e.nowa %}{{ czynnosci((e.nowa,)) }}{% endif %}
 {% endblock %}

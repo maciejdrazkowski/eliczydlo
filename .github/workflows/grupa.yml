@@ -192,9 +192,18 @@ jobs:
 
       # Bez Chromium te testy się pomijają, więc samo zielone `pytest` niczego by nie dowodziło.
       - name: Testy w przeglądarce, żaden nie może być pominięty
+        env:
+          ZRZUTY_WZORNIKA: ${{ runner.temp }}/zrzuty-wzornika
         run: |
           set -euo pipefail
-          python -m pytest -q -p no:cacheprovider -rs --continue-on-collection-errors --junitxml="$RUNNER_TEMP/przegladarka.xml" tests/strona/test_przegladarka_wyglad.py tests/strona/test_przegladarka_klawisze.py tests/strona/test_przegladarka_uklad_pol.py tests/strona/test_przegladarka_schowek_most.py tests/strona/test_przegladarka_klucz_dostepu.py
+          python -m pytest -q -p no:cacheprovider -rs --continue-on-collection-errors \
+            --junitxml="$RUNNER_TEMP/przegladarka.xml" \
+            tests/strona/test_przegladarka_wyglad.py \
+            tests/strona/test_przegladarka_rama.py \
+            tests/strona/test_przegladarka_klawisze.py \
+            tests/strona/test_przegladarka_uklad_pol.py \
+            tests/strona/test_przegladarka_schowek_most.py \
+            tests/strona/test_przegladarka_klucz_dostepu.py
           python - "$RUNNER_TEMP/przegladarka.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
@@ -204,6 +213,15 @@ jobs:
           print(f"testy: {testy}, pominięte: {pominiete}")
           sys.exit(0 if testy > 0 and pominiete == 0 else 1)
           PY
+
+      # Zrzuty wzornika idą jako artefakt także po błędzie, żeby dało się zobaczyć stan, w którym bieg padł
+      - name: Zrzuty wzornika
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zrzuty-wzornika
+          path: ${{ runner.temp }}/zrzuty-wzornika
+          if-no-files-found: error
 
   typy:
     name: mypy (Python 3.14)
