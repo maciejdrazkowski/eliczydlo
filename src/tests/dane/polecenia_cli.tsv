@@ -1,0 +1,623 @@
+stare	nowe	powod	modul
+polecenie:ksef pull			faktury
+polecenie:ksef dosylka			faktury
+polecenie:ksef identyfikator-zbiorczy			faktury
+polecenie:ksef przypadek			faktury
+polecenie:ksef proby			faktury
+polecenie:ksef srodowisko-offline			rdzen
+polecenie:ksef odrzuc-numer-zajety			faktury
+polecenie:ksef rozstrzygnij			faktury
+polecenie:ksef rozstrzygnij-recznie			faktury
+polecenie:ksef pomin			faktury
+polecenie:ksef cofnij-pominiecie			faktury
+polecenie:ksef certyfikat-wniosek			rdzen
+polecenie:kpir remanent-miesieczny			kpir
+polecenie:kpir remanent-miesieczny-wycofaj			kpir
+polecenie:kpir remanent			kpir
+polecenie:kpir zaksieguj zakup			kpir
+polecenie:kpir zaksieguj zakup-zagraniczny			kpir
+polecenie:kpir zaksieguj adres-dostawcy			kpir
+polecenie:kpir zaksieguj przychod			kpir
+polecenie:kpir korekta-vat			kpir
+polecenie:kpir reprezentacja			kpir
+polecenie:kpir reguly-zakupu lista			kpir
+polecenie:kpir reguly-zakupu podpowiedz			kpir
+polecenie:kpir reguly-zakupu zapisz			kpir
+polecenie:kpir reguly-zakupu usun			kpir
+polecenie:kpir reguly-zakupu odrzuc			kpir
+polecenie:kpir zamknij			kpir
+polecenie:kpir status			kpir
+polecenie:kpir natura			kpir
+polecenie:kpir srodek-trwaly lista			kpir
+polecenie:kpir srodek-trwaly przyjmij			kpir
+polecenie:kpir srodek-trwaly nie-srodek			kpir
+polecenie:kpir srodek-trwaly uzupelnij			kpir
+polecenie:kpir srodek-trwaly odpis			kpir
+polecenie:kpir srodek-trwaly odpis-storno			kpir
+polecenie:kpir srodek-trwaly zmien-stawke			kpir
+polecenie:kpir srodek-trwaly zbycie			kpir
+polecenie:kpir srodek-trwaly wpisy-zbycia			kpir
+polecenie:kpir remanent-koncowy			kpir
+polecenie:kpir zamknij-rok			kpir
+polecenie:kpir eksportuj srodki-trwale			kpir
+polecenie:kpir eksportuj remanenty			kpir
+polecenie:kpir eksportuj zamkniecia			kpir
+polecenie:kpir eksportuj ksiega			kpir
+polecenie:kpir wydruk			kpir
+polecenie:srodki-trwale lista			kpir
+polecenie:srodki-trwale przyjmij			kpir
+polecenie:srodki-trwale nie-srodek			kpir
+polecenie:srodki-trwale uzupelnij			kpir
+polecenie:srodki-trwale odpis			kpir
+polecenie:srodki-trwale odpis-storno			kpir
+polecenie:srodki-trwale zmien-stawke			kpir
+polecenie:srodki-trwale zbycie			kpir
+polecenie:srodki-trwale wpisy-zbycia			kpir
+polecenie:srodki-trwale eksportuj			kpir
+polecenie:ksiegi okres otworz			ksiegi
+polecenie:ksiegi okres popraw			ksiegi
+polecenie:ksiegi okres usun			ksiegi
+polecenie:ksiegi okres lista			ksiegi
+polecenie:ksiegi likwidacja otworz			rdzen
+polecenie:ksiegi likwidacja ogloszenie			rdzen
+polecenie:ksiegi konto zasiej			ksiegi
+polecenie:ksiegi konto lista			ksiegi
+polecenie:ksiegi konto dodaj			ksiegi
+polecenie:ksiegi konto zamknij			ksiegi
+polecenie:ksiegi konto znacznik			ksiegi
+polecenie:ksiegi konto sprawozdanie			ksiegi
+polecenie:ksiegi dekret ksieguj			ksiegi
+polecenie:ksiegi dekret sprzedaz			ksiegi
+polecenie:ksiegi dekret zakup			ksiegi
+polecenie:ksiegi dekret lista			ksiegi
+polecenie:ksiegi dekret storno			ksiegi
+polecenie:ksiegi dekret wycofaj-vat			ksiegi
+polecenie:ksiegi dekret uzupelnij-dowod			ksiegi
+polecenie:ksiegi rozrachunki domknij			ksiegi
+polecenie:ksiegi rozrachunki lista			ksiegi
+polecenie:ksiegi rozrachunki otworz			ksiegi
+polecenie:ksiegi rozrachunki rozliczenia			ksiegi
+polecenie:ksiegi rozrachunki rozlicz			ksiegi
+polecenie:ksiegi rozrachunki cofnij			ksiegi
+polecenie:ksiegi rozrachunki wiekowanie			ksiegi
+polecenie:ksiegi rozrachunki zaliczka-z-wyciagu			ksiegi
+polecenie:ksiegi bilans-otwarcia			ksiegi
+polecenie:ksiegi amortyzacja stawka			kpir
+polecenie:ksiegi amortyzacja samochod			kpir
+polecenie:ksiegi amortyzacja limit-samochodu			kpir
+polecenie:ksiegi amortyzacja plan			kpir
+polecenie:ksiegi amortyzacja ksieguj			kpir
+polecenie:ksiegi polityka ustal			ksiegi
+polecenie:ksiegi polityka dokumentacja			ksiegi
+polecenie:ksiegi polityka pokaz			ksiegi
+polecenie:ksiegi zamknij			ksiegi
+polecenie:ksiegi wycena zobowiazania			ksiegi
+polecenie:ksiegi wycena lista			ksiegi
+polecenie:ksiegi wycena cofnij			ksiegi
+polecenie:ksiegi wynik-rozlicz			ksiegi
+polecenie:ksiegi sprawozdanie xml			ksiegi
+polecenie:ksiegi sprawozdanie tekst			ksiegi
+polecenie:ksiegi progi			ksiegi
+polecenie:ksiegi zatrudnienie			ksiegi
+polecenie:ksiegi status-roku			ksiegi
+polecenie:ksiegi podpis			ksiegi
+polecenie:ksiegi obroty			ksiegi
+polecenie:ksiegi ksiega			ksiegi
+polecenie:ksiegi osoba ustal			ksiegi
+polecenie:ksiegi osoba pokaz			ksiegi
+polecenie:ksiegi wydruk-dziennika			ksiegi
+polecenie:maly-podatnik kurs zapisz			vat
+polecenie:maly-podatnik kurs pokaz			vat
+polecenie:maly-podatnik przychod zapisz			vat
+polecenie:maly-podatnik przychod pokaz			vat
+polecenie:maly-podatnik zerowa-sprzedaz potwierdz			vat
+polecenie:maly-podatnik zerowa-sprzedaz cofnij			vat
+polecenie:cit profil ustal			cit
+polecenie:cit profil pokaz			cit
+polecenie:cit stawka potwierdz			cit
+polecenie:cit stawka pokaz			cit
+polecenie:cit art38ae odpowiedz			cit
+polecenie:cit art38ae kurs			cit
+polecenie:cit roznica dodaj			cit
+polecenie:cit roznica usun			cit
+polecenie:cit roznica uzupelnij			cit
+polecenie:cit roznica lista			cit
+polecenie:cit zle-dlugi kandydaci			cit
+polecenie:cit zle-dlugi ujmij			cit
+polecenie:cit samochod nkup			cit
+polecenie:cit zaliczka			cit
+polecenie:cit roczne			cit
+polecenie:cit cit8 eksport			cit
+polecenie:cit cit8 odpowiedz			cit
+polecenie:cit cit8 odpowiedzi			cit
+polecenie:cit cit8 strata dodaj			cit
+polecenie:cit cit8 strata odlicz			cit
+polecenie:cit cit8 strata usun-odliczenie			cit
+polecenie:cit cit8 strata usun			cit
+polecenie:vat-spolki ustal			rdzen
+polecenie:vat-spolki popraw			rdzen
+polecenie:vat-spolki lista			rdzen
+polecenie:korekty-vat pojazd			vat
+polecenie:korekty-vat zmiana-przeznaczenia			vat
+polecenie:korekty-vat ulga-zle-dlugi			vat
+polecenie:korekty-vat oddanie-popraw			vat
+polecenie:korekty-vat proporcja			vat
+polecenie:korekty-vat zrodlo lista			vat
+polecenie:korekty-vat zrodlo uzupelnij			vat
+polecenie:korekty-vat mk uzupelnij			vat
+polecenie:korekty-vat dane-srodka			vat
+polecenie:korekty-vat dane-srodka-nabycia			vat
+polecenie:korekty-vat vat26			vat
+polecenie:monitoring stan			ordynacja
+polecenie:monitoring potwierdz			ordynacja
+polecenie:zdarzenia dodaj			rdzen
+polecenie:zdarzenia pkd-potwierdz			rdzen
+polecenie:zdarzenia lista			rdzen
+polecenie:zdarzenia wycofaj			rdzen
+polecenie:spolka wspolnik dodaj			rdzen
+polecenie:spolka wspolnik popraw			rdzen
+polecenie:spolka wspolnik zakoncz			rdzen
+polecenie:spolka wspolnik usun			rdzen
+polecenie:spolka wspolnik lista			rdzen
+polecenie:spolka skladki zapisz			zus
+polecenie:spolka skladki lista			zus
+polecenie:spolka zaliczki policz			pit
+polecenie:spolka zaliczki cofnij			pit
+polecenie:spolka zaliczki lista			pit
+polecenie:ordynacja pelnomocnictwo dodaj			ordynacja
+polecenie:ordynacja pelnomocnictwo odwolaj			ordynacja
+polecenie:ordynacja pelnomocnictwo uniewaznij			ordynacja
+polecenie:ordynacja pelnomocnictwo lista			ordynacja
+polecenie:ordynacja interpretacja dodaj			ordynacja
+polecenie:ordynacja interpretacja doreczenie			ordynacja
+polecenie:ordynacja interpretacja wydanie			ordynacja
+polecenie:ordynacja interpretacja dni			ordynacja
+polecenie:ordynacja interpretacja zamknij			ordynacja
+polecenie:ordynacja interpretacja zmiana			ordynacja
+polecenie:ordynacja interpretacja uniewaznij			ordynacja
+polecenie:ordynacja interpretacja lista			ordynacja
+polecenie:ordynacja pismo dodaj			ordynacja
+polecenie:ordynacja pismo odpowiedz			ordynacja
+polecenie:ordynacja pismo odbior			ordynacja
+polecenie:ordynacja pismo dowod			ordynacja
+polecenie:ordynacja pismo uniewaznij			ordynacja
+polecenie:ordynacja pismo zalatw			ordynacja
+polecenie:ordynacja pismo lista			ordynacja
+polecenie:ordynacja mdr schemat			ordynacja
+polecenie:ordynacja mdr stosowanie			ordynacja
+polecenie:ordynacja mdr otrzymano			ordynacja
+polecenie:ordynacja mdr przekaz			ordynacja
+polecenie:ordynacja mdr uniewaznij			ordynacja
+polecenie:ordynacja mdr lista			ordynacja
+polecenie:podatki reguly			rdzen
+polecenie:podatki urzady			rdzen
+polecenie:podatki gotowosc			rdzen
+polecenie:podatki ile-odlozyc			rdzen
+polecenie:podatki zaliczka			pit
+polecenie:podatki zaliczka-uproszczona zapisz			pit
+polecenie:podatki zaliczka-uproszczona pokaz			pit
+polecenie:podatki wplata dodaj			rdzen
+polecenie:podatki wplata uzupelnij-okres			rdzen
+polecenie:podatki wplata usun			rdzen
+polecenie:podatki wplata przeklasyfikuj			rdzen
+polecenie:podatki wplata lista			rdzen
+polecenie:podatki decyzja dodaj			ordynacja
+polecenie:podatki decyzja lista			ordynacja
+polecenie:podatki decyzja usun			ordynacja
+polecenie:podatki decyzja zaplac			ordynacja
+polecenie:podatki rachunek-vat wniosek-dodaj			vat
+polecenie:podatki rachunek-vat wniosek-postanowienie			vat
+polecenie:podatki rachunek-vat wniosek-lista			vat
+polecenie:podatki rachunek-vat obnizenie-dodaj			vat
+polecenie:podatki rachunek-vat obnizenie-usun			vat
+polecenie:podatki rachunek-vat obnizenie-lista			vat
+polecenie:podatki postepowanie dodaj			ordynacja
+polecenie:podatki postepowanie zakoncz			ordynacja
+polecenie:podatki postepowanie doreczenie			ordynacja
+polecenie:podatki postepowanie anuluj-zakonczenie			ordynacja
+polecenie:podatki postepowanie lista			ordynacja
+polecenie:podatki zawieszenie dodaj			rdzen
+polecenie:podatki zawieszenie lista			rdzen
+polecenie:podatki zawieszenie usun			rdzen
+polecenie:podatki zawieszenie wznow			rdzen
+polecenie:podatki zawieszenie ustaw-kasowe			rdzen
+polecenie:podatki zawieszenie kontrahent-powiazany			rdzen
+polecenie:podatki profil zapisz			rdzen
+polecenie:podatki profil zaplanuj-zmiane			rdzen
+polecenie:podatki profil popraw			rdzen
+polecenie:podatki profil pokaz			rdzen
+polecenie:podatki profil ustaw-metode-kasowa			rdzen
+polecenie:podatki profil historia			rdzen
+polecenie:podatki profil status			rdzen
+polecenie:podatki vat-kasowy lista			vat
+polecenie:podatki vat-kasowy cofnij			vat
+polecenie:podatki vat-kasowy zaplata			vat
+polecenie:podatki vat-kasowy zaplata-zakup			vat
+polecenie:podatki vat-kasowy podziel-korekte			vat
+polecenie:podatki zwiazek-zakupu lista			faktury
+polecenie:podatki zwiazek-zakupu ustaw			faktury
+polecenie:podatki zwiazek-zakupu cofnij			faktury
+polecenie:podatki pit36l			pit
+polecenie:podatki pit36l-xml			pit
+polecenie:podatki pit36-xml			pit
+polecenie:podatki pit36-dane			pit
+polecenie:podatki pit36-ulgi			pit
+polecenie:podatki pit36			pit
+polecenie:podatki danina-solidarnosciowa			pit
+polecenie:podatki skladka-roczna			zus
+polecenie:podatki os-progi			pit
+polecenie:podatki profil-ubezpieczonego			rdzen
+polecenie:podatki okres-ubezpieczenia			zus
+polecenie:podatki okres-zamknij			zus
+polecenie:podatki osoba-dezaktywuj			zus
+polecenie:podatki osoba-przywroc			zus
+polecenie:podatki okres-podstawa			zus
+polecenie:podatki ulga-usun			zus
+polecenie:podatki mzp-zapisz			zus
+polecenie:podatki wspolnik-okres			zus
+polecenie:podatki wspolnik-zamknij			zus
+polecenie:podatki wspolnik-okresy			zus
+polecenie:podatki wspolnik-popraw			zus
+polecenie:podatki wspolnik-usun			zus
+polecenie:podatki wspolnik-skladka			zus
+polecenie:podatki ulga-skladkowa			zus
+polecenie:podatki skladka-reczna			zus
+polecenie:podatki podstawa-etatu			zus
+polecenie:podatki podstawa-etatu-zamknij			zus
+polecenie:podatki wydruk-skladki			zus
+polecenie:podatki qr-przelew			bank
+polecenie:podatki mzp-podstawa			zus
+polecenie:rozliczenie status			rdzen
+polecenie:rozliczenie skrzynka			rdzen
+polecenie:rozliczenie zaleglosci			rdzen
+polecenie:rozliczenie pulpit			rdzen
+polecenie:rozliczenie kalendarz			rdzen
+polecenie:rozliczenie domknij			rdzen
+polecenie:rozliczenie kontrola-zakoncz			rdzen
+polecenie:podsumowanie miesiac			rdzen
+polecenie:podsumowanie pdf			rdzen
+polecenie:podsumowanie email			rdzen
+polecenie:sme ustaw			vat
+polecenie:sme uprzednie			vat
+polecenie:sme dezaktywacja			vat
+polecenie:sme rezygnacja			vat
+polecenie:sme pokaz			vat
+polecenie:sme kurs			vat
+polecenie:sme kurs-popraw			vat
+polecenie:sme kurs-waluty-popraw			vat
+polecenie:sme kurs-waluty			vat
+polecenie:sme informacja			vat
+polecenie:sme zlozenie			vat
+polecenie:faktury ponow-wysylke			faktury
+polecenie:faktury wystaw			faktury
+polecenie:faktury podobna			faktury
+polecenie:faktury wystaw-z-planu			faktury
+polecenie:faktury cykliczne dodaj			faktury
+polecenie:faktury cykliczne znaczniki			faktury
+polecenie:faktury cykliczne lista			faktury
+polecenie:faktury cykliczne zatrzymaj			faktury
+polecenie:faktury cykliczne wznow			faktury
+polecenie:faktury cykliczne uruchom			faktury
+polecenie:faktury plan lista			faktury
+polecenie:faktury plan podgląd			faktury
+polecenie:faktury plan odrzuc			faktury
+polecenie:faktury plan wznow			faktury
+polecenie:faktury koryguj			faktury
+polecenie:faktury zaliczka			faktury
+polecenie:faktury rozliczenie			faktury
+polecenie:faktury odrzucone			faktury
+polecenie:faktury niezaksiegowane			faktury
+polecenie:faktury wykonanie-zaliczki			faktury
+polecenie:faktury rodzaj-zal15			faktury
+polecenie:faktury odepnij-zastepowana			faktury
+polecenie:faktury zamknij-szkic			faktury
+polecenie:faktury dokoncz-ksiegowanie			faktury
+polecenie:faktury email			faktury
+polecenie:faktury teka			faktury
+polecenie:faktury wezwanie			faktury
+polecenie:faktury wezwanie-wystaw			faktury
+polecenie:dokumenty dodaj			rdzen
+polecenie:dokumenty lezace			rdzen
+polecenie:dokumenty wersje			rdzen
+polecenie:dokumenty ustaw-date			rdzen
+polecenie:dokumenty powiaz			rdzen
+polecenie:dokumenty odwiaz			rdzen
+polecenie:dokumenty encje			rdzen
+polecenie:dokumenty powiazane			rdzen
+polecenie:dokumenty duplikat			rdzen
+polecenie:dokumenty nie-duplikat			rdzen
+polecenie:harmonogram pokaz			rdzen
+polecenie:harmonogram sprawdz			rdzen
+polecenie:backup zrzut			rdzen
+polecenie:backup sprawdz			rdzen
+polecenie:backup integralnosc			rdzen
+polecenie:backup pliki			rdzen
+polecenie:aktualizacja sprawdz			rdzen
+polecenie:aktualizacja kopia			rdzen
+polecenie:jpk v7m			vat
+polecenie:jpk wyslij			vat
+polecenie:jpk v7k			vat
+polecenie:jpk wyslij-v7k			vat
+polecenie:jpk uzgodnij			vat
+polecenie:jpk podglad			vat
+polecenie:jpk podglad-upo			vat
+polecenie:jpk przenies-upo			vat
+polecenie:jpk zamknij-probe			vat
+polecenie:jpk dopytaj-status			vat
+polecenie:jpk nadwyzka-otwarcia			vat
+polecenie:jpk pkpir			kpir
+polecenie:jpk kr-pd generuj			ksiegi
+polecenie:jpk kr-pd podglad			ksiegi
+polecenie:jpk kr-pd potwierdz-zera			ksiegi
+polecenie:jpk kr-pd potwierdz-zakres			ksiegi
+polecenie:jpk st			vat
+polecenie:podatki-lokalne zapisz			rdzen
+polecenie:podatki-lokalne stan			rdzen
+polecenie:czynnosci-cywilnoprawne zapisz	operacja:pcc.czynnosc_zapisz		pcc
+polecenie:czynnosci-cywilnoprawne lista	operacja:pcc.czynnosci		pcc
+polecenie:czynnosci-cywilnoprawne wycofaj	operacja:pcc.czynnosc_wycofaj		pcc
+polecenie:plik ponow			rdzen
+polecenie:bank import-mt940			bank
+polecenie:bank import-csv			bank
+polecenie:bank rozdziel-zakupu			bank
+polecenie:bank cofnij-rozdzial-zakupu			bank
+polecenie:bank dopasuj			bank
+polecenie:bank rozstrzygnij			bank
+polecenie:bank rozdziel			bank
+polecenie:bank cofnij-przypisanie			bank
+polecenie:bank zlecenie			bank
+polecenie:bank mpp			bank
+polecenie:bank bez-znacznika-mpp			bank
+polecenie:bank bez-daty-zlecenia			bank
+polecenie:bank roznica-kursowa lista			bank
+polecenie:bank roznica-kursowa popraw			bank
+polecenie:bank roznica-kursowa pary			bank
+polecenie:bank roznica-kursowa uzupelnij			bank
+polecenie:bank cofnij-brak			bank
+polecenie:bank eksportuj			bank
+polecenie:bank rozrachunki			ksiegi
+polecenie:bank rachunek dodaj			bank
+polecenie:bank rachunek ustaw-domyslny			bank
+polecenie:bank rachunek ustaw-walute			bank
+polecenie:bank rachunek lista			bank
+polecenie:bank rachunek dezaktywuj			bank
+polecenie:bank propozycje lista			bank
+polecenie:bank propozycje zatwierdz			bank
+polecenie:bank propozycje odrzuc			bank
+polecenie:bank propozycje cofnij			bank
+polecenie:bank propozycje decyzje			bank
+polecenie:bank regula lista			bank
+polecenie:bank regula dodaj			bank
+polecenie:bank regula usun			bank
+polecenie:bank salda rozstrzygnij			bank
+polecenie:prognoza gotowki			bank
+polecenie:rejestr-vat eksportuj-sprzedaz			vat
+polecenie:rejestr-vat eksportuj-zakup			vat
+polecenie:rejestr-vat raport-kasy			vat
+polecenie:rejestr-vat raport-kasy-usun			vat
+polecenie:rejestr-vat raport-kasy-storno			vat
+polecenie:rejestr-vat dokument-wewnetrzny			vat
+polecenie:rejestr-vat dokument-wewnetrzny-anuluj			vat
+polecenie:rejestr-vat przemieszczenie-anuluj			vat
+polecenie:rejestr-vat przemieszczenie-dowod			vat
+polecenie:rejestr-vat przemieszczenie-stawka			vat
+polecenie:rejestr-vat dostawa-art17-anuluj			vat
+polecenie:rejestr-vat przemieszczenie			vat
+polecenie:rejestr-vat wylaczenie powrot			vat
+polecenie:rejestr-vat wylaczenie ustanie			vat
+polecenie:rejestr-vat wylaczenie otwarte			vat
+polecenie:rejestr-vat call-off dodaj			vat
+polecenie:rejestr-vat call-off przejecie			vat
+polecenie:rejestr-vat call-off powrot			vat
+polecenie:rejestr-vat call-off ustanie			vat
+polecenie:rejestr-vat call-off rozlicz			vat
+polecenie:rejestr-vat call-off anuluj			vat
+polecenie:rejestr-vat call-off anuluj-zdarzenie			vat
+polecenie:rejestr-vat call-off lista			vat
+polecenie:rejestr-vat nabycie-wnt			vat
+polecenie:rejestr-vat nabycie-import			vat
+polecenie:rejestr-vat nabycie-odliczenie			vat
+polecenie:rejestr-vat nabycie-usun			vat
+polecenie:rejestr-vat nabycie-wycofaj			vat
+polecenie:rejestr-vat dowod-wycofaj			vat
+polecenie:rejestr-vat import-uslug-odliczenie			vat
+polecenie:rejestr-vat dowod-wdt			vat
+polecenie:rejestr-vat nabycie-korekta			vat
+polecenie:rejestr-vat stawka-krajowa			vat
+polecenie:kontrahenci sprawdz			bank
+polecenie:kontrahenci sprawdz-rachunek			bank
+polecenie:kontrahenci dodaj			rdzen
+polecenie:kontrahenci lista			rdzen
+polecenie:kontrahenci do-zaplaty			bank
+polecenie:kontrahenci zaw-nr			bank
+polecenie:kontrahenci zaplata-bez-rachunku			bank
+polecenie:kontrahenci zaplata-bez-rachunku-cofnij			bank
+polecenie:kontrahenci sprawdz-gus			bank
+polecenie:kontrahenci sprawdz-vies			bank
+polecenie:kurs uzupelnij			vat
+polecenie:kurs nbp			vat
+polecenie:pozycje dodaj			faktury
+polecenie:pozycje lista			faktury
+polecenie:pozycje cena			faktury
+polecenie:pozycje dezaktywuj			faktury
+polecenie:pozycje aktywuj			faktury
+polecenie:vat-ue generuj			vat
+polecenie:vat-ue zloz			vat
+polecenie:vat-ue lista			vat
+polecenie:oss stan			vat
+polecenie:oss zarejestruj			vat
+polecenie:oss korekta			vat
+polecenie:oss przelicz-wiersze			vat
+polecenie:oss kurs-ebc			vat
+polecenie:oss deklaracja			vat
+polecenie:oss zloz			vat
+polecenie:oss ioss-stan			vat
+polecenie:oss ioss-zgloszenie			vat
+polecenie:oss ioss-deklaracja			vat
+polecenie:oss ioss-zloz			vat
+polecenie:oss ioss-ewidencja			vat
+polecenie:oss ioss-zestawienie-dodaj			vat
+polecenie:oss ioss-zestawienie-lista			vat
+polecenie:oss ioss-zestawienie-usun			vat
+polecenie:oss ioss-brak-sprzedazy			vat
+polecenie:oss ioss-brak-sprzedazy-cofnij			vat
+polecenie:zlozenia dodaj			rdzen
+polecenie:zlozenia lista			rdzen
+polecenie:zlozenia zestawienie			rdzen
+polecenie:zlozenia status			rdzen
+polecenie:zus dra-kedu			zus
+polecenie:zus zgloszenie			zus
+polecenie:zus wyrejestrowanie			zus
+polecenie:zus zgloszenie-platnika			zus
+polecenie:zus zgloszenie-wspolnika			zus
+polecenie:zus dra-rca-kedu			zus
+polecenie:zus dra-rca-kedu-zlozenie			zus
+polecenie:zus dra-rca-kedu-ujeto-recznie			zus
+polecenie:zus potwierdz-brak-wyplat			zus
+polecenie:wyposazenie dodaj			kpir
+polecenie:wyposazenie lista			kpir
+polecenie:podmiot zaloz			rdzen
+polecenie:podmiot lista			rdzen
+polecenie:podmiot zmiana-danych			rdzen
+polecenie:podmiot zarejestruj			rdzen
+polecenie:sekrety zaszyfruj-haslo-p12			rdzen
+polecenie:sekrety zaszyfruj-haslo-smtp			rdzen
+polecenie:ustawienia firma			rdzen
+polecenie:ustawienia srodowisko-ksef			rdzen
+polecenie:diagnostyka stan			rdzen
+polecenie:serwis przepisz-sciezki			rdzen
+polecenie:serwis migruj			rdzen
+polecenie:serwis sprawdz-pliki			rdzen
+polecenie:zdalnie			rdzen
+polecenie:mcp			rdzen
+polecenie:web konto-zaloz			rdzen
+polecenie:web konto-odblokuj			rdzen
+polecenie:web konto-resetuj-2fa			rdzen
+polecenie:web konto-zmien-haslo			rdzen
+polecenie:umowy dodaj			rdzen
+polecenie:umowy lista			rdzen
+polecenie:umowy zamknij			rdzen
+polecenie:place umowa dodaj			place
+polecenie:place umowa lista			place
+polecenie:place umowa zakoncz			place
+polecenie:place umowa zwolnienie			place
+polecenie:place umowa skoryguj			place
+polecenie:place stopa-wypadkowa dodaj			place
+polecenie:place stopa-wypadkowa zakoncz			place
+polecenie:place stopa-wypadkowa skoryguj			place
+polecenie:place stopa-wypadkowa lista			place
+polecenie:place iwa potwierdz			place
+polecenie:place osoba status			place
+polecenie:place osoba dane			place
+polecenie:place znacznik ustaw			place
+polecenie:place znacznik zamknij			place
+polecenie:place znacznik usun			place
+polecenie:place znacznik lista			place
+polecenie:place zfss dobrowolny			place
+polecenie:place zfss zestawienie			place
+polecenie:place pfron zestawienie			place
+polecenie:place cofnij-dywidende			cit
+polecenie:place ift1r zestawienie			place
+polecenie:place rezydencja ustaw			cit
+polecenie:place rezydencja lista			cit
+polecenie:place pit4r zbuduj			place
+polecenie:place pit4r zapisz			place
+polecenie:place pit4r odnotuj			place
+polecenie:place pit8ar wpisz			place
+polecenie:place pit8ar zbuduj			place
+polecenie:place pit8ar zapisz			place
+polecenie:place pit8ar pokaz			place
+polecenie:place pit8ar usun			place
+polecenie:place wplata			rdzen
+polecenie:place zasilek-zus dodaj			place
+polecenie:place zasilek-zus usun			place
+polecenie:place zasilek-zus wniosek-wyrownania			place
+polecenie:place zasilek-zus wniosek-wyrownania-usun			place
+polecenie:place fep ustaw			place
+polecenie:place fep zakoncz			place
+polecenie:place nieobecnosci			place
+polecenie:place nkup			place
+polecenie:place lista utworz			place
+polecenie:place lista pozycja			place
+polecenie:place lista nieobecnosc			place
+polecenie:place lista ewidencja			place
+polecenie:place lista ekwiwalent			place
+polecenie:place lista nieobecnosc-usun			place
+polecenie:place lista pozycja-usun			place
+polecenie:place lista pozycja-rodzaj			place
+polecenie:place lista podstawa-chorobowa			place
+polecenie:place lista pozycja-autorskie			place
+polecenie:place lista usun			place
+polecenie:place lista zatwierdz			place
+polecenie:place lista przelicz			place
+polecenie:place lista przekazanie-ppk			place
+polecenie:place lista zaksieguj			place
+polecenie:place lista wydruk			place
+polecenie:place lista spis			place
+polecenie:place lista pozycje			place
+polecenie:place pit11-adres			place
+polecenie:place pit11			place
+polecenie:place pit11-wniosek			place
+polecenie:place pit11-pobierz			place
+polecenie:place dywidenda			cit
+polecenie:place odsetki-wspolnika			cit
+polecenie:place wyplaty-lista			place
+polecenie:place wyplata-usun			place
+polecenie:place pozyczka-wspolnika dodaj			cit
+polecenie:place pozyczka-wspolnika lista			cit
+polecenie:place pozyczka-wspolnika usun			cit
+polecenie:place pit8			place
+polecenie:pit37 informacja-dodaj			pit
+polecenie:pit37 informacja-usun			pit
+polecenie:pit37 lista			pit
+polecenie:pit37 zestawienie			pit
+polecenie:straty lista			pit
+polecenie:straty dodaj			pit
+polecenie:straty z-ksiag			pit
+polecenie:straty odlicz			pit
+polecenie:straty maks			pit
+polecenie:straty usun-odliczenie			pit
+polecenie:straty usun			pit
+polecenie:estonski oswiadczenia			cit
+polecenie:estonski zawiadomienie			cit
+polecenie:estonski podstawa dodaj			cit
+polecenie:estonski podstawa zaplac			cit
+polecenie:estonski podstawa cofnij-wplate			cit
+polecenie:estonski podstawa usun			cit
+polecenie:estonski status			cit
+polecenie:estonski zestawienie			cit
+polecenie:estonski cit8e			cit
+polecenie:dzialalnosc zakonczenie			rdzen
+polecenie:dzialalnosc spis			rdzen
+polecenie:dzialalnosc stan			rdzen
+polecenie:dzialalnosc wykaz			rdzen
+polecenie:przeksztalcenie zapisz			rdzen
+polecenie:przeksztalcenie korekta			rdzen
+polecenie:przeksztalcenie spis			rdzen
+polecenie:przeksztalcenie stan			rdzen
+polecenie:przeksztalcenie wykaz			rdzen
+polecenie:rr rolnik dodaj			vat
+polecenie:rr rolnik lista			vat
+polecenie:rr rolnik zmien			vat
+polecenie:rr wystaw			vat
+polecenie:rr zaplac			vat
+polecenie:rr cofnij-zaplate			vat
+polecenie:rr korekta			vat
+polecenie:rr rozlicz-korekte			vat
+polecenie:rr lista			vat
+polecenie:rr pdf			vat
+polecenie:ryczalt przychod dodaj			ryczalt
+polecenie:ryczalt przychod kontrahent			ryczalt
+polecenie:ryczalt przychod najem-ustaw			ryczalt
+polecenie:ryczalt przychod skoryguj			ryczalt
+polecenie:ryczalt ewidencja			ryczalt
+polecenie:ryczalt jpk-ewp			ryczalt
+polecenie:ryczalt zaliczka			ryczalt
+polecenie:ryczalt zaliczka-kwartalna			ryczalt
+polecenie:ryczalt zdrowotna			ryczalt
+polecenie:ryczalt zdrowotna-roczna			ryczalt
+polecenie:ryczalt pit28			ryczalt
+polecenie:import-historii fa3			faktury
+polecenie:import-historii lista			faktury
+polecenie:edeklaracje wyslij			rdzen
+polecenie:edeklaracje status			rdzen

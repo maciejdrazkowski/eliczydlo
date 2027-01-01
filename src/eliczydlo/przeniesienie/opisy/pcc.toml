@@ -1,0 +1,85 @@
+# Los czynności cywilnoprawnych ze starej tabeli `czynnosc_cywilnoprawna` (migracje 0181 i 0282).
+# Stara tabela ma tylko czynności, których nie cofnięto: cofnięcie było DELETE, a treść zostaje w dzienniku.
+# `moduly/pcc.py` przenosi wycofane czynności z `dane_przed` wpisów `czynnosc_cywilnoprawna.wycofaj`
+# jako parę wierszy (czynność i jej cofnięcie), więc kontrole poniżej liczą je osobno.
+#
+# Los kolumn:
+#   id             przeniesiona bez zmiany (zachowany numer; cofnięta czynność też zachowuje numer)
+#   rodzaj         zmieniona: słowo małymi literami -> nazwa Enum `Rodzaj` (`pcc.RODZAJE`)
+#   data           przeniesiona jako `dzien`, bez zmiany
+#   wartosc_grosze przeniesiona jako `wartosc_gr`, bez zmiany
+#   pozyczkodawca  zmieniona: `inny` -> INNY, `wspolnik` -> WSPOLNIK (`pcc.POZYCZKODAWCY`)
+#   wpisano_ts     przeniesiona jako `utworzono`, bez zmiany (format UTC z `Z` już jest w starej bazie)
+#   entity_id      opuszczona: nowa baza nie ma tej kolumny, bo jeden podmiot ma jedną bazę.
+#                  Wiersz z innym podmiotem to odmowa `przeniesienie.obcy_podmiot`.
+#
+# Kolumny nowej tabeli bez odpowiednika w starym programie zostają puste (NULL):
+#   oprocentowana, forma_umowy, oplaty_gr, rodzaj_zmiany, czas_uzywania, czesc_zwolniona_gr,
+#   dzien_umowy, wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja,
+#   podatek_zaplacony. Podatek i termin nie są zapisane w starej tabeli, więc `obliczenie_id` jest NULL
+#   (czynność przeniesiona bez śladu), a podatek i termin w usłudze są puste.
+
+[[tabela]]
+stara = "czynnosc_cywilnoprawna"
+nowe = ["czynnosc_cywilnoprawna"]
+klucz = ["id"]
+# Tylko czynności przeniesione z tabeli starej bazy i bez cofnięcia. Cofnięte i cofające leżą poza dowodem tabeli
+# i są liczone w kontrolach, bo stara tabela ich nie ma.
+odtworzenie = """SELECT c.id,
+  CASE c.rodzaj WHEN 'ZAKUP_OD_OSOBY_PRYWATNEJ' THEN 'zakup_od_osoby_prywatnej'
+    WHEN 'POZYCZKA_ZACIAGNIETA' THEN 'pozyczka_zaciagnieta'
+    WHEN 'POZYCZKA_UDZIELONA' THEN 'pozyczka_udzielona' END AS rodzaj,
+  c.dzien AS data,
+  c.wartosc_gr AS wartosc_grosze,
+  CASE c.pozyczkodawca WHEN 'INNY' THEN 'inny' WHEN 'WSPOLNIK' THEN 'wspolnik' END AS pozyczkodawca,
+  c.utworzono AS wpisano_ts
+  FROM czynnosc_cywilnoprawna c
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'czynnosc_cywilnoprawna' AND p.nowe_id = c.id
+    AND p.stara_tabela = 'czynnosc_cywilnoprawna'
+  WHERE c.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM czynnosc_cywilnoprawna w WHERE w.cofa_id = c.id)"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rodzaj = "TEKST"
+data = "DATA"
+wartosc_grosze = "KWOTA_GR"
+pozyczkodawca = "TEKST"
+wpisano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Suma wartości czynności przeniesionych i nie cofniętych po obu stronach.
+[[kontrola]]
+nazwa = "czynności bez cofnięcia: wartość"
+kolumny = ["czynnosc_cywilnoprawna.wartosc_grosze"]
+stary = "SELECT SUM(wartosc_grosze) FROM czynnosc_cywilnoprawna"
+nowy = """SELECT SUM(c.wartosc_gr) FROM czynnosc_cywilnoprawna c
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'czynnosc_cywilnoprawna' AND p.nowe_id = c.id
+    AND p.stara_tabela = 'czynnosc_cywilnoprawna'
+  WHERE c.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM czynnosc_cywilnoprawna w WHERE w.cofa_id = c.id)"""
+
+# Liczba cofnięć w starym dzienniku równa się liczbie wierszy cofnięcia w nowej bazie.
+[[kontrola]]
+nazwa = "czynności wycofane: liczba"
+kolumny = ["czynnosc_cywilnoprawna.id"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM czynnosc_cywilnoprawna WHERE powod_cofniecia = 'Wycofane w starym programie'"
+
+# Wartość czynności wycofanej z dziennika po stronie czynności cofniętej (wiersz z numerem starej czynności).
+[[kontrola]]
+nazwa = "czynności wycofane: wartość czynności cofniętej"
+kolumny = ["czynnosc_cywilnoprawna.wartosc_grosze"]
+stary = "SELECT SUM(CAST(json_extract(dane_przed, '$.wartosc_grosze') AS INTEGER)) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'"
+nowy = "SELECT SUM(a.wartosc_gr) FROM czynnosc_cywilnoprawna a WHERE EXISTS (SELECT 1 FROM czynnosc_cywilnoprawna b WHERE b.cofa_id = a.id)"
+
+# Wartość wiersza cofnięcia po stronie nowej bazy, z tą samą sumą ze starego dziennika.
+[[kontrola]]
+nazwa = "czynności wycofane: wartość wiersza cofnięcia"
+kolumny = ["czynnosc_cywilnoprawna.wartosc_grosze"]
+stary = "SELECT SUM(CAST(json_extract(dane_przed, '$.wartosc_grosze') AS INTEGER)) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'"
+nowy = "SELECT SUM(wartosc_gr) FROM czynnosc_cywilnoprawna WHERE cofa_id IS NOT NULL"
+
+# Czynność policzona albo cofnięta w nowym programie nie wraca do starego: cofnięcie przełączenia ją blokuje.
+# Przeniesione czynności i ich cofnięcia z przełączenia nie spełniają warunku, więc nie blokują.
+[[blokada_cofniecia]]
+tabela = "czynnosc_cywilnoprawna"
+warunek = "obliczenie_id IS NOT NULL OR cofa_id IS NOT NULL"
+opis = "czynność policzona albo wycofana w nowym programie"

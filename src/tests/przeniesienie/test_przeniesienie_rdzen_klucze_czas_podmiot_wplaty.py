@@ -1,0 +1,115 @@
+"""Moduł rdzen: klucze configu w `ustawienie`, czas zapisu bez przeliczenia, cudzy podmiot we wpłacie.
+
+Każdy test działa na małej starej bazie w katalogu tymczasowym. Dane są fikcyjne. Oczekiwane wartości są
+przepisane z migracji starego programu (0016, 0132, 0134), a nie wyliczone z kodu.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import tomllib
+from collections.abc import Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+import eliczydlo.przeniesienie.moduly.rdzen as rdzen_modul
+from eliczydlo.przeniesienie.cel import Cel
+from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik.zegar import Zegar
+
+ZEGAR = Zegar(datetime(2027, 1, 2, 8, 0, tzinfo=timezone.utc))
+LOS = Path(rdzen_modul.__file__).resolve().parents[1] / "los_konfiguracji.tsv"
+
+ONE_KLUCZE = (
+    "firma.siedziba_wojewodztwo",
+    "firma.siedziba_powiat",
+    "firma.siedziba_gmina",
+    "firma.siedziba_miejscowosc",
+    "firma.siedziba_ulica",
+    "firma.siedziba_nr_domu",
+    "firma.siedziba_nr_lokalu",
+    "firma.siedziba_kod_pocztowy",
+    "firma.osoba_odpowiedzialna",
+    "spolka.email",
+    "spolka.kapital_zakladowy",
+)
+
+
+def _los() -> dict[str, list[str]]:
+    wiersze = LOS.read_text(encoding="utf-8").splitlines()[1:]
+    return {w.split("\t")[0]: w.split("\t") for w in wiersze if w}
+
+
+@pytest.fixture
+def los() -> dict[str, list[str]]:
+    return _los()
+
+
+@pytest.mark.parametrize("klucz", ONE_KLUCZE)
+def test_klucz_konfiguracji_ma_los_ustawienie_bez_utraty(los: dict[str, list[str]], klucz: str) -> None:
+    # Te klucze zapisuje się w `ustawienie` pod tym samym kluczem. Brak wiersza to odmowa przy budowie.
+    assert klucz in los
+    assert los[klucz][1:3] == ["firma", "ustawienie"]
+    assert los[klucz][3] == klucz
+
+
+def test_czas_zapisu_utc_z_milisekundami_przechodzi_bez_przeliczenia() -> None:
+    # Stare tabele zapisują `utworzono_ts` DEFAULT strftime('%Y-%m-%dT%H:%M:%fZ') (migracje 0016, 0132, 0134).
+    # Ten sam kształt w nowej bazie oznacza, że czas nie jest przeliczany.
+    assert rdzen_modul._CZAS_UTC.fullmatch("2026-03-10T12:34:56.789Z")
+    assert rdzen_modul._CZAS_UTC.fullmatch("2026-03-10 12:34:56") is None
+    assert rdzen_modul._CZAS_UTC.fullmatch("2026-03-10T12:34:56Z") is None
+
+
+@pytest.fixture
+def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(tmp_path / "stara.sqlite")
+    conn.execute(
+        "CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL, nazwa TEXT, utworzono_ts TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE wplata (id INTEGER PRIMARY KEY, rodzaj TEXT, data_wplaty TEXT, okres TEXT, kwota TEXT, "
+        "uwagi TEXT, utworzono TEXT, entity_id TEXT)"
+    )
+    yield conn
+    conn.close()
+
+
+def _wplata_z_entity(stara: sqlite3.Connection, entity: str | None) -> None:
+    stara.execute("INSERT INTO podmiot (id, entity_id, nazwa, utworzono_ts) VALUES (1, '1122003017', NULL, NULL)")
+    stara.execute(
+        "INSERT INTO wplata (id, rodzaj, data_wplaty, okres, kwota, uwagi, utworzono, entity_id) "
+        "VALUES (1, 'zaliczka_pit', '2026-10-05', '2026-09', '1500.00', NULL, '2026-10-05 09:00:00', ?)",
+        (entity,),
+    )
+
+
+def _wplaty_odmowy(stara: sqlite3.Connection) -> list[str]:
+    cel = Cel(sqlite3.connect(":memory:"), (), ZEGAR)
+    rdzen_modul._wplaty(Zrodlo(polaczenie=stara, konfiguracja={"firma": {"forma_prawna": "jdg"}}), cel)
+    return [o.kod for o in cel.odmowy]
+
+
+def test_wplata_innego_podmiotu_jest_odmowa(stara: sqlite3.Connection) -> None:
+    _wplata_z_entity(stara, "9999999999")
+    assert _wplaty_odmowy(stara) == ["przeniesienie.obcy_podmiot"]
+
+
+def test_wplata_tego_samego_podmiotu_nie_jest_odmowa(stara: sqlite3.Connection) -> None:
+    _wplata_z_entity(stara, "1122003017")
+    assert _wplaty_odmowy(stara) == []
+
+
+def test_wplata_bez_entity_nie_jest_odmowa(stara: sqlite3.Connection) -> None:
+    # Pusty entity_id nie niesie informacji, więc nie jest porównywany z podmiotem.
+    _wplata_z_entity(stara, None)
+    assert _wplaty_odmowy(stara) == []
+
+
+def test_forma_z_configu_jest_mapowana_na_kod_tabeli() -> None:
+    # Config ma `jdg`, a CHECK tabeli forma_prawna oczekuje `JDG`. Bez mapy budowa kończy się błędem CHECK.
+    assert rdzen_modul._FORMY_PRAWNE == {"jdg": "JDG", "sp_cywilna": "SPOLKA_CYWILNA", "sp_zoo": "SPOLKA_ZOO"}
+    cfg = tomllib.loads('[firma]\nforma_prawna = "sp_zoo"\n')
+    assert rdzen_modul._FORMY_PRAWNE[cfg["firma"]["forma_prawna"]] == "SPOLKA_ZOO"

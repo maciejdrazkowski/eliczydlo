@@ -1,0 +1,179 @@
+encja	stara_tabela	nowa_tabela	powod
+aktualizacja		brak	Sprawdzenie aktualizacji programu zapisane bez wiersza tabeli.
+backup		brak	Kopia zapasowa jest plikiem, a wpis nie wskazuje wiersza tabeli.
+bank_regula	bank_regula	bank_regula	
+bank_wyciag	bank_wyciag	wyciag	
+cit8		brak	Deklaracja CIT-8 zapisana jako plik, wpis nie wskazuje wiersza tabeli.
+cit8_odpowiedz	cit8_odpowiedz	oswiadczenie	
+cit_odliczenie_straty	cit_odliczenie_straty	strata_odliczenie	
+cit_strata	cit_strata	strata	
+czynnosc_cywilnoprawna	czynnosc_cywilnoprawna	czynnosc_cywilnoprawna	
+decyzja_organu	decyzja_organu	decyzja_organu	
+decyzja_organu_wplata	decyzja_organu_wplata	decyzja_organu_wplata	
+dekret	dekret	dekret	
+dokument	dokument	dokument	
+dowod_wdt_eksportu	dowod_wdt_eksportu	dowod_wywozu	
+dowod_wywozu_przemieszczenia	dowod_wywozu_przemieszczenia	dowod_wywozu	
+dywidenda	dywidenda	dywidenda	
+dzialalnosc		brak	Zakończenie działalności zapisane bez wiersza tabeli.
+dziennik		brak	Wydruk dziennika zapisany jako plik, wpis nie wskazuje wiersza tabeli.
+edeklaracje_wysylka		brak	Wysyłka e-deklaracji zapisana bez wiersza starej bazy.
+ekwiwalent_urlopu_listy	ekwiwalent_urlopu_listy	lista_plac_ekwiwalent	
+estonski_cit8e		brak	Deklaracja estońskiego CIT-8E zapisana bez wiersza tabeli.
+estonski_oswiadczenie	estonski_oswiadczenie	oswiadczenie	
+estonski_podstawa	estonski_podstawa	cit_estonski_podstawa	
+estonski_status_roku	estonski_status_roku	oswiadczenie	
+estonski_zawiadomienie	estonski_zawiadomienie	oswiadczenie	
+ewidencja_czasu_pracy_listy	ewidencja_czasu_pracy_listy	lista_plac_ewidencja	
+faktura_import	faktura_import	faktura_historyczna	
+faktura_rr	faktura_rr	faktura_rr	
+faktura_sprzedazy	faktura_sprzedazy	faktura_sprzedazy	
+faktura_zakupu	faktura_zakupu	faktura_zakupu	
+informacja_pit	informacja_pit	informacja_pit	
+interpretacja_indywidualna	interpretacja_indywidualna	interpretacja_indywidualna	
+ioss_brak_sprzedazy	ioss_brak_sprzedazy	oswiadczenie	
+ioss_zestawienie	ioss_zestawienie	vat_ioss_pozycja	
+iwa_ciaglosc_zgloszenia	iwa_ciaglosc_zgloszenia	oswiadczenie	
+jpk_ewp		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.
+jpk_kr_pd		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.
+jpk_kr_pd_zakres		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.
+jpk_kr_pd_zera		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.
+jpk_nadwyzka_otwarcia	jpk_nadwyzka_otwarcia	kwota_wpisana	
+jpk_pkpir		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.
+jpk_st		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.
+jpk_v7k	jpk_v7k_deklaracja	deklaracja	
+jpk_v7k_deklaracja	jpk_v7k_deklaracja	deklaracja	
+jpk_v7k_wysylka	jpk_v7k_wysylka	wysylka	
+jpk_v7m	jpk_v7m_deklaracja	deklaracja	
+jpk_v7m_deklaracja	jpk_v7m_deklaracja	deklaracja	
+jpk_v7m_wysylka	jpk_v7m_wysylka	wysylka	
+kalendarz		brak	Kalendarz zapisany jako plik, wpis nie wskazuje wiersza tabeli.
+kolejka_zadan	kolejka_zadan	wykonanie_operacji	
+konto	konto	konto	
+kontrahenci		brak	Sprawdzenie VIES zapisane bez wiersza tabeli.
+kontrahenci_cache	kontrahenci_cache	kontrahent	
+kontrahent_powiazany	kontrahent_powiazany	kontrahent	
+kontrola_miesiaca		brak	Zakończenie kontroli miesiąca zapisane bez wiersza tabeli.
+kpir_wpis	kpir_wpis	kpir_wpis	
+ksef		brak	Ponowienie wysyłki do KSeF zapisane bez wiersza tabeli.
+ksef_identyfikator_zbiorczy	ksef_identyfikator_zbiorczy	ksef_identyfikator_zbiorczy	
+ksef_pull		brak	Pobranie faktur z KSeF zapisane bez wiersza tabeli.
+kurs_ebc_waluty	kurs_ebc_waluty	kurs_waluty	
+kurs_euro_sme	kurs_euro_sme	kurs_waluty	
+kurs_nbp		brak	Pobranie kursu NBP zapisane bez wiersza, bo kursy NBP nie mają tabeli.
+likwidacja	likwidacja	likwidacja	
+lista_plac	lista_plac	lista_plac	
+mail		brak	Wysyłka poczty zapisana bez wiersza tabeli.
+mdr_informacja	mdr_informacja	mdr_informacja	
+monitoring_potwierdzenia	monitoring_potwierdzenia	oswiadczenie	
+nieobecnosc_listy_plac	nieobecnosc_listy_plac	lista_plac_nieobecnosc	
+nieobecnosc_zus_rsa	nieobecnosc_zus_rsa	zasilek_nieobecnosc	
+obnizenie_zobowiazania_vat	obnizenie_zobowiazania_vat	kwota_wpisana	
+odrzucona_propozycja_reguly	odrzucona_propozycja_reguly	regula_zakupu_odrzucona	
+odsetki_wspolnika	odsetki_wspolnika	odsetki_wspolnika	
+okres_obrotowy	okres_obrotowy	okres_obrotowy	
+okres_ubezpieczenia	okres_ubezpieczenia	okres_ubezpieczenia	
+okres_wspolnika	okres_wspolnika	okres_wspolnika	
+okres_zawieszenia	okres_zawieszenia	okres_zawieszenia	
+oss_kurs_ebc	oss_kurs_ebc	kurs_waluty	
+oss_rejestracja	oss_rejestracja	vat_procedura	
+pelnomocnictwo	pelnomocnictwo	pelnomocnictwo	
+pismo_organu	pismo_organu	pismo_organu	
+pit4r		brak	Deklaracja PIT-4R zapisana jako plik, wpis nie wskazuje wiersza tabeli.
+pit8ar	pit8ar_przychod	kwota_wpisana	
+pkd_potwierdzenie		brak	Potwierdzenie kodu PKD zapisane bez wiersza tabeli.
+plan_faktury	plan_faktury	plan_faktury	
+plik_oczekujacy	plik_oczekujacy	plik_oczekujacy	
+podatek_lokalny	podatek_lokalny_decyzja	podatek_lokalny	
+podmiot	podmiot	podmiot	
+podstawa_etatu	podstawa_etatu	podstawa_etatu	
+podstawa_mzp_roku	podstawa_mzp_roku	kwota_wpisana	
+podsumowanie		brak	Podsumowanie zapisane jako plik PDF, wpis nie wskazuje wiersza tabeli.
+polecenie_zdalne		brak	Polecenie wykonawcy zdalnego, a stara baza nie ma dla niego tabeli.
+polityka_rachunkowosci	polityka_rachunkowosci	polityka_rachunkowosci	
+pominiecie_faktury_zakupu	pominiecie_faktury_zakupu	faktura_zakupu_decyzja	
+postepowanie_podatkowe	postepowanie_podatkowe	postepowanie_podatkowe	
+pozycja_kartoteki	pozycja_kartoteki	towar_usluga	
+pozycja_listy_plac	pozycja_listy_plac	lista_plac_pozycja	
+pozyczka_wspolnika	pozyczka_wspolnika	pozyczka_wspolnika	
+proba_wysylki_jpk	proba_wysylki_jpk	wysylka	
+proba_wysylki_jpk_v7k	proba_wysylki_jpk_v7k	wysylka	
+profil_cit	profil_cit	profil_cit	
+profil_podatkowy	profil_podatkowy	profil_pit	
+profil_vat_spolki	profil_vat_spolki	profil_vat	
+przeksztalcenie	przeksztalcenie	forma_prawna	
+przelew		brak	Przelew QR zapisany jako plik, wpis nie wskazuje wiersza tabeli.
+rachunek_bankowy	rachunek_bankowy	rachunek_bankowy	
+regula_zakupu	regula_zakupu	regula_zakupu	
+rejestr_vat_call_off	rejestr_vat_call_off	vat_call_off	
+rejestr_vat_call_off_zdarzenie	rejestr_vat_call_off_zdarzenie	vat_call_off_zdarzenie	
+rejestr_vat_nabycie_towarow	rejestr_vat_nabycie_towarow	vat_wpis	
+rejestr_vat_przemieszczenie	rejestr_vat_przemieszczenie	vat_wpis	
+rejestr_vat_raport_kasy	rejestr_vat_raport_kasy	vat_wpis	
+rejestr_vat_sprzedaz	rejestr_vat_sprzedaz	vat_wpis	
+rejestr_vat_srodek_korekty	rejestr_vat_srodek_korekty	vat_srodek_korekty	
+rejestr_vat_srodek_nabycia	rejestr_vat_srodek_nabycia	vat_srodek_korekty	
+rejestr_vat_wewnetrzny	rejestr_vat_wewnetrzny	vat_wpis	
+rejestr_vat_zakup	rejestr_vat_zakup	vat_wpis	
+remanent	remanent	remanent	
+remanent_miesieczny	remanent_miesieczny	remanent	
+rezydencja_odbiorcy	rezydencja_odbiorcy	rezydencja_odbiorcy	
+rok_podatkowy		brak	Wpis niesie rok zamiast numeru wiersza, a tabeli rok_podatkowy nie ma.
+rolnik_ryczaltowy	rolnik_ryczaltowy	rolnik_ryczaltowy	
+rozliczenie_miesiaca		brak	Domknięcie miesiąca zapisane bez wiersza tabeli.
+rozliczenie_rozrachunku	rozliczenie_rozrachunku	rozliczenie_rozrachunku	
+roznica_kursowa	roznica_kursowa	roznica_kursowa	
+roznica_podatkowa	roznica_podatkowa	roznica_podatkowa	
+rozrachunek	rozrachunek	rozrachunek	
+rozstrzygniecie_duplikatu	rozstrzygniecie_duplikatu	rozstrzygniecie_duplikatu	
+ryczalt_pit28		brak	Deklaracja PIT-28 zapisana jako plik, wpis nie wskazuje wiersza tabeli.
+ryczalt_przychod	ryczalt_przychod	ryczalt_przychod	
+schema_migrations		brak	Wpis migratora starego programu, a tabela migracji nie ma losu w nowym schemacie.
+skladka_reczna_miesiaca	skladka_reczna_miesiaca	skladka_reczna	
+skladki_wspolnika_spolki	skladki_wspolnika_spolki	skladka_reczna	
+sme_informacja_zlozona	sme_informacja_zlozona	oswiadczenie	
+sprawozdanie		brak	Sprawozdanie zapisane jako plik, wpis nie wskazuje wiersza tabeli.
+srodek_trwaly	srodek_trwaly	srodek_trwaly	
+status_poprzedniego_roku	status_poprzedniego_roku	sprawozdanie_dane	
+stawka_krajowa_pozycji	stawka_krajowa_pozycji	vat_stawka_krajowa_pozycji	
+stopa_wypadkowa_platnika	stopa_wypadkowa_platnika	stopa_wypadkowa_platnika	
+strata_odliczenie	strata_odliczenie	strata_odliczenie	
+strata_z_lat	strata_z_lat	strata	
+szablon_cykliczny	szablon_cykliczny	szablon_cykliczny	
+teka_ksiegowa		brak	Teka księgowa zapisana jako plik, wpis nie wskazuje wiersza tabeli.
+ubezpieczony	ubezpieczony	osoba	
+ubezpieczony_fep	ubezpieczony_fep	osoba_status	
+ulga_skladkowa	ulga_skladkowa	ulga_skladkowa	
+umowa	umowa	umowa	
+umowa_placowa	umowa_placowa	umowa_placowa	
+ustawienia		brak	Zapis danych firmy do config.toml, a wartości niesie los_konfiguracji.tsv.
+vat_ue_informacja	vat_ue_informacja	deklaracja	
+weryfikacja_rachunku	weryfikacja_rachunku	kontrahent_sprawdzenie	
+wezwanie		brak	Wezwanie zapisane jako plik, wpis nie wskazuje wiersza tabeli.
+wniosek_rachunek_vat	wniosek_rachunek_vat	vat_wniosek_rachunek	
+wniosek_wyrownania_macierzynskiego	wniosek_wyrownania_macierzynskiego	wniosek_wyrownania_macierzynskiego	
+wplata	wplata	wplata	
+wspolnik_spolki	wspolnik_spolki	wspolnik	
+wspolnik_zgloszenie	wspolnik_zgloszenie	okres_wspolnika_zgloszenie	
+wycena_zobowiazania	wycena_zobowiazania	wycena_zobowiazania	
+wyciag_pozycja	wyciag_pozycja	wyciag_pozycja	
+wynagrodzenie_platnika_dra	wynagrodzenie_platnika_dra	wynagrodzenie_platnika_dra	
+wyposazenie	wyposazenie	wyposazenie	
+zakup_zwiazany_ze_sprzedaza	zakup_zwiazany_ze_sprzedaza	faktura_zakupu_decyzja	
+zaliczka_wspolnika	zaliczka_wspolnika	wspolnik_zaliczka	
+zamkniecie_miesiaca	zamkniecie_miesiaca	zamkniecie	
+zamkniecie_roku	zamkniecie_roku	zamkniecie	
+zaplata_bez_rachunku	zaplata_bez_rachunku	zaplata	
+zawiadomienie_zaw_nr	zawiadomienie_zaw_nr	zawiadomienie_zaw_nr	
+zdarzenie_podmiotu		brak	Stara baza nie ma tabeli zdarzeń podmiotu. Wiersze zdarzenie_podmiotu buduje moduł rdzen_dziennik z wpisów dziennika.
+zerowa_sprzedaz_vat	zerowa_sprzedaz_vat	oswiadczenie	
+zeznanie_pit36_dane	zeznanie_pit36_dane	zeznanie_dane	
+zeznanie_pit36_dziecko	zeznanie_pit36_dziecko	zeznanie_dziecko	
+zeznanie_pit36_ulga		brak	Ulga w zeznaniu PIT-36 zapisana bez wiersza tabeli.
+zfss_fundusz	zfss_fundusz	ustawienie	
+zgloszenie_zus		brak	Zgłoszenie ZUS zapisane jako plik, wpis nie wskazuje wiersza tabeli.
+zlozenie	zlozenie	zlozenie	
+zmiana_danych_podmiotu		brak	Zmiana danych podmiotu zapisana bez wiersza tabeli.
+znacznik_niepelnosprawnosci	znacznik_niepelnosprawnosci	osoba_status	
+zus_brak_wyplat		brak	Potwierdzenie braku wypłat ZUS zapisane bez wiersza tabeli.
+zwolnienie_sme	zwolnienie_sme	vat_procedura	

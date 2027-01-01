@@ -1,0 +1,30 @@
+"""Raport przeniesienia: wynik `zbuduj` z dowodem, sprawami i pominiętymi tabelami.
+
+Raport składa `budowa.zbuduj`. Użytkownik widzi go przed zatwierdzeniem, a `zatwierdz` porównuje
+jego skrót z zapisanym stanem.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, PrzyjetaRoznica, SprawaPrzeniesienia
+from eliczydlo.przeniesienie.dowod import DowodTabeli, Suma
+from eliczydlo.przeniesienie.liczenie import ZmianaLiczenia
+
+
+@dataclass(frozen=True, slots=True)
+class Raport:
+    skrot: str
+    zgodny: bool
+    pelny: bool
+    brakujace_moduly: tuple[str, ...]
+    tabele: tuple[DowodTabeli, ...]
+    kontrole: tuple[Suma, ...]
+    sprawy: tuple[SprawaPrzeniesienia, ...]
+    przyjete: tuple[PrzyjetaRoznica, ...]
+    pominiete: tuple[str, ...]
+    zmiany: tuple[ZmianaLiczenia, ...]
+    ostrzezenia: tuple[str, ...]
+    # Odmowy z budowy, np. karta podatkowa. `wykonaj` odmawia, gdy raport je ma.
+    odmowy: tuple[OdmowaPrzeniesienia, ...] = ()

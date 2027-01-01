@@ -1,0 +1,468 @@
+"""Cofnięcie przełączenia: blokady, wpisy po przełączeniu, nieaktualne potwierdzenie i przerwanie w C1 do C9.
+
+Stara firma i nowe księgi są fikcyjne i powstają w katalogu tymczasowym. Blokady w nowych księgach zapisuje
+ta sama funkcja, którą woła przełączenie. Wartości oczekiwane są przepisane z opisu kroku FF-11.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import os
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from eliczydlo.przeniesienie import alarm, cofniecie, gotowosc, przelaczenie
+from eliczydlo.przeniesienie.cofniecie import PolecenieCofnij, WynikCofniecia
+from eliczydlo.przeniesienie.gotowosc import Gotowosc
+from eliczydlo.przeniesienie.opis import wczytaj
+from eliczydlo.silnik import potwierdzenie
+from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.podstawa import Przepisy
+from eliczydlo.silnik.wybor import Gdy
+from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, stan_firmy
+
+MIGRACJA_KSIEG = Path(cofniecie.__file__).resolve().parents[1] / "silnik" / "baza" / "migracje" / "0002_przeniesienie.sql"
+ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
+KOD_ZABICIA = 77
+
+CONFIG = """[sciezki]
+baza_danych = "eliczydlo.db"
+"""
+
+# Opis modułu z blokadami, które zna przeniesienie: wystawiona faktura, wysyłka i deklaracja z plikiem.
+OPIS_RDZEN = """[[blokada_cofniecia]]
+tabela = "faktura_sprzedazy"
+warunek = "zatwierdzono IS NOT NULL"
+opis = "wystawiona faktura"
+
+[[blokada_cofniecia]]
+tabela = "proba_wysylki_ksef"
+warunek = "wynik IS NULL"
+opis = "wysyłka o nieznanym wyniku"
+
+[[blokada_cofniecia]]
+tabela = "deklaracja"
+warunek = "zatwierdzono IS NOT NULL"
+opis = "zatwierdzona deklaracja wydana jako plik"
+"""
+
+DZIENNIK_SQL = """CREATE TABLE dziennik_zdarzen (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, czas TEXT NOT NULL, id_polecenia TEXT NOT NULL, operacja TEXT NOT NULL,
+  tabela TEXT NOT NULL, wiersz_id INTEGER, przed_json TEXT, po_json TEXT, osoba TEXT, wejscie TEXT NOT NULL,
+  powod TEXT, utworzono TEXT NOT NULL)"""
+
+KOSZT_600 = '{"kwota_gr":60000}'
+
+
+@pytest.fixture
+def swiat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    opisy = tmp_path / "opisy"
+    opisy.mkdir()
+    (opisy / "rdzen.toml").write_text(OPIS_RDZEN, encoding="utf-8")
+    monkeypatch.setattr(cofniecie, "OPISY_DIR", opisy)
+    monkeypatch.setattr(przelaczenie, "OPISY_DIR", opisy)
+    monkeypatch.setattr(gotowosc, "GOTOWE", (Gotowosc(modul="rdzen", gdy=Gdy()),))
+    (tmp_path / "config.toml").write_text(CONFIG, encoding="utf-8")
+    stara = tmp_path / "eliczydlo.db"
+    _stara_baza(stara)
+    _nowe_ksiegi(stara)
+    return tmp_path
+
+
+def _stara_baza(stara: Path) -> None:
+    conn = sqlite3.connect(stara, isolation_level=None)
+    try:
+        conn.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY, nazwa TEXT)")
+        conn.execute("INSERT INTO kontrahent (id, nazwa) VALUES (1, 'Kontrahent Próbny 1')")
+    finally:
+        conn.close()
+
+
+def _nowe_ksiegi(stara: Path) -> None:
+    """Nowe księgi tak, jak zostawia je przełączenie: dziennik, migracja przeniesienia i 10 przeniesionych faktur.
+
+    Faktura 11 to przeniesiony szkic, który jeszcze nie ma zatwierdzenia. Blokady zapisuje funkcja przełączenia.
+    """
+    with closing(sqlite3.connect(stara, isolation_level=None)) as stara_conn:
+        skroty = alarm.skroty_starej(stara_conn)
+    nowa = sciezka_nowej(stara)
+    conn = sqlite3.connect(nowa, isolation_level=None)
+    try:
+        conn.execute(DZIENNIK_SQL)
+        conn.executescript(MIGRACJA_KSIEG.read_text(encoding="utf-8"))
+        conn.execute("CREATE TABLE faktura_sprzedazy (id INTEGER PRIMARY KEY, numer TEXT, zatwierdzono TEXT)")
+        conn.execute("CREATE TABLE proba_wysylki_ksef (id INTEGER PRIMARY KEY, wynik TEXT)")
+        conn.execute("CREATE TABLE deklaracja (id INTEGER PRIMARY KEY, zatwierdzono TEXT)")
+        for nr in range(1, 11):
+            conn.execute(
+                "INSERT INTO faktura_sprzedazy (id, numer, zatwierdzono) VALUES (?, ?, ?)",
+                (nr, f"FV/{nr}", "2026-12-30T09:00:00.000Z"),
+            )
+        conn.execute("INSERT INTO faktura_sprzedazy (id, numer, zatwierdzono) VALUES (11, 'FV/szkic', NULL)")
+        blokady = przelaczenie._blokady(conn, ("rdzen",))
+        conn.execute(
+            "INSERT INTO przeniesienie_ksiag (id_polecenia, rozpoczeto, zakonczono, wersja_programu, stara_migracja, "
+            "kopia_sha256, stare_skroty_json, nowe_skroty_json, granica_dziennika, blokady_json, wybory_json, "
+            "raport_json, utworzono) VALUES ('przeniesienie-1', '2026-12-30T10:00:00.000Z', "
+            "'2026-12-30T10:05:00.000Z', '0.2.0', '0267_utc', ?, ?, '{}', 0, ?, '[]', '{}', "
+            "'2026-12-30T10:05:00.000Z')",
+            ("0" * 64, _json(skroty), blokady),
+        )
+    finally:
+        conn.close()
+
+
+def _json(dane: object) -> str:
+    return json.dumps(dane, ensure_ascii=False, sort_keys=True)
+
+
+def _kontekst(katalog: Path, *, potwierdzony: str | None = None, id_polecenia: str = "cofnij-1") -> KontekstProgramu:
+    return KontekstProgramu(
+        katalog_danych=katalog,
+        config=katalog / "config.toml",
+        zegar=ZEGAR,
+        przepisy=cast(Przepisy, object()),
+        wykonawca=Wykonawca(osoba="Osoba Próbna", wejscie=Wejscie.CLI),
+        id_polecenia=id_polecenia,
+        potwierdzony_podglad=potwierdzony,
+    )
+
+
+def _potwierdzony(katalog: Path) -> str:
+    return potwierdzenie.skrot(cofniecie.podglad_cofnij(_kontekst(katalog), PolecenieCofnij()))
+
+
+def _cofnij(katalog: Path) -> WynikCofniecia:
+    return cofniecie.cofnij(_kontekst(katalog, potwierdzony=_potwierdzony(katalog)), PolecenieCofnij())
+
+
+def _zmien_nowa(katalog: Path, sql: str) -> None:
+    conn = sqlite3.connect(sciezka_nowej(katalog / "eliczydlo.db"), isolation_level=None)
+    try:
+        conn.execute(sql)
+    finally:
+        conn.close()
+
+
+def _dopisz_dziennik(
+    katalog: Path, *, operacja: str, tabela: str, wiersz_id: int, po_json: str, wal: bool = False
+) -> None:
+    """Wpis dziennika po przełączeniu. Z `wal` wpis zostaje w `-wal`, bo zamknięcie go nie przepisuje."""
+    conn = sqlite3.connect(sciezka_nowej(katalog / "eliczydlo.db"), isolation_level=None)
+    try:
+        if wal:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA wal_autocheckpoint = 0")
+            conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (czas, id_polecenia, operacja, tabela, wiersz_id, po_json, osoba, wejscie, "
+            "utworzono) VALUES ('2027-01-02T10:00:00.000Z', 'wpis-1', ?, ?, ?, ?, 'Osoba Próbna', 'CLI', "
+            "'2027-01-02T10:00:00.000Z')",
+            (operacja, tabela, wiersz_id, po_json),
+        )
+    finally:
+        conn.close()
+
+
+def _sha256(plik: Path) -> str:
+    return hashlib.sha256(plik.read_bytes()).hexdigest()
+
+
+def _odczytaj_dziennik(plik: Path) -> list[tuple[str, str | None]]:
+    conn = sqlite3.connect(plik)
+    try:
+        return [
+            (tabela, po_json)
+            for tabela, po_json in conn.execute("SELECT tabela, po_json FROM dziennik_zdarzen ORDER BY id").fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def test_firma_z_dziesiecioma_przeniesionymi_fakturami_cofa_sie(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+
+    wynik = _cofnij(swiat)
+
+    assert wynik.stan_firmy is StanFirmy.STARA
+    assert wynik.powtorzone is False
+    assert wynik.wpisy == ()
+    assert wynik.odsunieta.startswith("eliczydlo.ksiegi-cofnieta-")
+    assert stan_firmy(stara) is StanFirmy.STARA
+    assert not sciezka_nowej(stara).exists()
+    assert (swiat / wynik.odsunieta).exists()
+
+
+@pytest.mark.parametrize(
+    ("zmiana", "nazwa"),
+    [
+        pytest.param(
+            "UPDATE faktura_sprzedazy SET zatwierdzono = 'ZATW' WHERE id = 11",
+            "wystawiona faktura (faktura_sprzedazy 11)",
+            id="wystawiony-przeniesiony-szkic",
+        ),
+        pytest.param(
+            "INSERT INTO proba_wysylki_ksef (id, wynik) VALUES (1, NULL)",
+            "wysyłka o nieznanym wyniku (proba_wysylki_ksef 1)",
+            id="wysylka-o-nieznanym-wyniku",
+        ),
+        pytest.param(
+            "INSERT INTO deklaracja (id, zatwierdzono) VALUES (1, 'ZATW')",
+            "zatwierdzona deklaracja wydana jako plik (deklaracja 1)",
+            id="zatwierdzona-deklaracja",
+        ),
+    ],
+)
+def test_zdarzenie_po_przelaczeniu_blokuje_cofniecie_takze_przy_potwierdzeniu(
+    swiat: Path, zmiana: str, nazwa: str
+) -> None:
+    stara = swiat / "eliczydlo.db"
+    _zmien_nowa(swiat, zmiana)
+
+    with pytest.raises(Odmowa) as podglad_blad:
+        cofniecie.podglad_cofnij(_kontekst(swiat), PolecenieCofnij())
+    assert podglad_blad.value.kod == "przeniesienie.cofniecie_zablokowane"
+    assert nazwa in podglad_blad.value.komunikat
+
+    # Potwierdzenie niczego nie omija: blokada wypada przed sprawdzeniem zgody.
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(_kontekst(swiat, potwierdzony="0" * 64), PolecenieCofnij())
+    assert blad.value.kod == "przeniesienie.cofniecie_zablokowane"
+    assert nazwa in blad.value.komunikat
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert sciezka_nowej(stara).exists()
+    assert not list(swiat.glob("eliczydlo.ksiegi-cofnieta-*"))
+
+
+def test_przeniesione_faktury_i_zamkniecie_nie_blokuja(swiat: Path) -> None:
+    _dopisz_dziennik(swiat, operacja="zamkniecie.dodaj", tabela="zamkniecie", wiersz_id=1, po_json='{"ksiega":"kpir"}')
+
+    wynik = _cofnij(swiat)
+
+    assert wynik.stan_firmy is StanFirmy.STARA
+
+
+def test_koszt_dodany_po_przelaczeniu_jest_we_wpisach_podgladu(swiat: Path) -> None:
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600)
+
+    podglad = cofniecie.podglad_cofnij(_kontekst(swiat), PolecenieCofnij())
+
+    assert [(wpis.tabela, wpis.po_json) for wpis in podglad.wpisy] == [("koszt", KOSZT_600)]
+
+
+def test_bez_potwierdzenia_nic_sie_nie_zmienia(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    nowa = sciezka_nowej(stara)
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600)
+    nowa_przed = _sha256(nowa)
+    stara_przed = _sha256(stara)
+
+    cofniecie.podglad_cofnij(_kontekst(swiat), PolecenieCofnij())
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(_kontekst(swiat), PolecenieCofnij())
+
+    assert blad.value.kod == "potwierdzenie.brak"
+    assert _sha256(nowa) == nowa_przed
+    assert _sha256(stara) == stara_przed
+    assert stan_firmy(stara) is StanFirmy.NOWA
+
+
+def test_potwierdzenie_cofa_zostawia_plik_z_wpisem_i_odsunieta_baze(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600)
+
+    wynik = _cofnij(swiat)
+
+    odsunieta = swiat / wynik.odsunieta
+    assert wynik.stan_firmy is StanFirmy.STARA
+    assert len(wynik.wpisy) == 1
+    assert stan_firmy(stara) is StanFirmy.STARA
+    assert not sciezka_nowej(stara).exists()
+    assert _odczytaj_dziennik(odsunieta)[-1] == ("koszt", KOSZT_600)
+    assert not (swiat / "eliczydlo.ksiegi.sqlite-wal").exists()
+    assert not odsunieta.with_name(odsunieta.name + "-wal").exists()
+
+
+def test_zamkniety_po_przelaczeniu_miesiac_jest_na_liscie(swiat: Path) -> None:
+    _dopisz_dziennik(
+        swiat,
+        operacja="zamkniecie.dodaj",
+        tabela="zamkniecie",
+        wiersz_id=1,
+        po_json='{"ksiega":"kpir","od":"2027-01-01","do":"2027-01-31"}',
+    )
+
+    podglad = cofniecie.podglad_cofnij(_kontekst(swiat), PolecenieCofnij())
+
+    assert [wpis.tabela for wpis in podglad.wpisy] == ["zamkniecie"]
+
+
+def test_zmiana_listy_przed_potwierdzeniem_daje_nieaktualne(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600)
+    skrot = _potwierdzony(swiat)
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=2, po_json='{"kwota_gr":1000}')
+
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(_kontekst(swiat, potwierdzony=skrot), PolecenieCofnij())
+
+    assert blad.value.kod == "potwierdzenie.nieaktualne"
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert sciezka_nowej(stara).exists()
+
+
+def test_wpis_tylko_w_wal_nowej_bazy_trafia_do_odsunietego_pliku(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    nowa = sciezka_nowej(stara)
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600, wal=True)
+    assert nowa.with_name(nowa.name + "-wal").exists()
+
+    wynik = _cofnij(swiat)
+
+    odsunieta = swiat / wynik.odsunieta
+    assert _odczytaj_dziennik(odsunieta)[-1] == ("koszt", KOSZT_600)
+    assert not nowa.with_name(nowa.name + "-wal").exists()
+    assert not odsunieta.with_name(odsunieta.name + "-wal").exists()
+
+
+def test_zmieniony_stary_plik_odmawia_cofniecia(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    conn = sqlite3.connect(stara, isolation_level=None)
+    try:
+        conn.execute("INSERT INTO kontrahent (id, nazwa) VALUES (2, 'Dopisany starym programem')")
+    finally:
+        conn.close()
+
+    with pytest.raises(Odmowa) as blad:
+        _cofnij(swiat)
+
+    assert blad.value.kod == "przeniesienie.stary_plik_zmieniony"
+    assert "kontrahent" in blad.value.komunikat
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert sciezka_nowej(stara).exists()
+
+
+def test_drugie_polaczenie_do_nowych_ksiag_daje_baza_w_uzyciu(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    nowa = sciezka_nowej(stara)
+    skrot = _potwierdzony(swiat)
+    przed = _sha256(nowa)
+    obcy = sqlite3.connect(nowa, isolation_level=None)
+    obcy.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(Odmowa) as blad:
+            cofniecie.cofnij(_kontekst(swiat, potwierdzony=skrot), PolecenieCofnij())
+        assert blad.value.kod == "przeniesienie.baza_w_uzyciu"
+    finally:
+        obcy.execute("ROLLBACK")
+        obcy.close()
+
+    assert _sha256(nowa) == przed
+    assert stan_firmy(stara) is StanFirmy.NOWA
+
+
+def test_powtorzenie_z_tym_samym_id_zwraca_zapisany_wynik(swiat: Path) -> None:
+    _dopisz_dziennik(swiat, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600)
+    pierwszy = _cofnij(swiat)
+
+    powtorzony = cofniecie.cofnij(_kontekst(swiat), PolecenieCofnij())
+
+    assert powtorzony.powtorzone is True
+    assert powtorzony.stan_firmy is StanFirmy.STARA
+    assert powtorzony.odsunieta == pierwszy.odsunieta
+    assert powtorzony.wpisy == pierwszy.wpisy
+
+
+def test_powtorzenie_z_innym_id_po_cofnieciu_daje_nie_przelaczona(swiat: Path) -> None:
+    _cofnij(swiat)
+
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(_kontekst(swiat, id_polecenia="inne-polecenie"), PolecenieCofnij())
+
+    assert blad.value.kod == "przeniesienie.nie_przelaczona"
+
+
+def test_blokujace_pomija_wiersze_z_listy_przy_przelaczeniu(swiat: Path) -> None:
+    stara = swiat / "eliczydlo.db"
+    opisy = (wczytaj(swiat / "opisy" / "rdzen.toml"),)
+    with closing(sqlite3.connect(sciezka_nowej(stara))) as conn:
+        assert cofniecie.blokujace(conn, opisy) == ()
+    _zmien_nowa(swiat, "UPDATE faktura_sprzedazy SET zatwierdzono = 'ZATW' WHERE id = 11")
+
+    with closing(sqlite3.connect(sciezka_nowej(stara))) as conn:
+        assert cofniecie.blokujace(conn, opisy) == ("wystawiona faktura (faktura_sprzedazy 11)",)
+
+
+def _przerwij_przed_krokiem(monkeypatch: pytest.MonkeyPatch, krok: int, wywolanie: Callable[[], object]) -> None:
+    """Wykonuje cofnięcie w procesie potomnym, który ginie z kodem `KOD_ZABICIA` przed krokiem `krok`.
+
+    Wyjście przez `os._exit` nie sprząta, więc zostaje stan taki, jaki zostawiłby zabity proces.
+    """
+    pid = os.fork()
+    if pid == 0:
+        try:
+
+            def zabij(numer: int) -> None:
+                if numer == krok:
+                    os._exit(KOD_ZABICIA)
+
+            monkeypatch.setattr(cofniecie, "_krok", zabij)
+            wywolanie()
+        finally:
+            os._exit(0)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == KOD_ZABICIA
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Przerwanie w procesie potomnym wymaga fork.")
+@pytest.mark.parametrize("krok", range(1, 10))
+def test_przerwanie_w_kazdym_kroku_c1_do_c9_i_powtorzenie(swiat: Path, monkeypatch: pytest.MonkeyPatch, krok: int) -> None:
+    stara = swiat / "eliczydlo.db"
+    nowa = sciezka_nowej(stara)
+    skrot = _potwierdzony(swiat)
+
+    _przerwij_przed_krokiem(
+        monkeypatch,
+        krok,
+        lambda: cofniecie.cofnij(_kontekst(swiat, potwierdzony=skrot), PolecenieCofnij()),
+    )
+
+    # Od C8 nowa nazwa już stoi, więc firma jest w starym programie, a przed C7 nowy plik dalej jest na miejscu.
+    oczekiwany = StanFirmy.STARA if krok >= 8 else StanFirmy.NOWA
+    assert stan_firmy(stara) is oczekiwany
+
+    if oczekiwany is StanFirmy.NOWA:
+        wynik = cofniecie.cofnij(_kontekst(swiat, potwierdzony=skrot), PolecenieCofnij())
+        assert wynik.powtorzone is False
+    else:
+        wynik = cofniecie.cofnij(_kontekst(swiat), PolecenieCofnij())
+        assert wynik.powtorzone is True
+
+    assert wynik.stan_firmy is StanFirmy.STARA
+    assert not nowa.exists()
+    assert (swiat / wynik.odsunieta).exists()
+    assert not (swiat / "eliczydlo.ksiegi.sqlite-wal").exists()
+
+
+def test_cofniecie_bierze_z_przelaczenia_tylko_nazwy_publiczne() -> None:
+    # Wspólne funkcje przełączenia są publiczne, więc cofnięcie nie sięga po nazwy z podkreśleniem.
+    drzewo = ast.parse(Path(cofniecie.__file__).read_text(encoding="utf-8"))
+    importowane = [
+        alias.name
+        for wezel in ast.walk(drzewo)
+        if isinstance(wezel, ast.ImportFrom) and wezel.module == "eliczydlo.przeniesienie.przelaczenie"
+        for alias in wezel.names
+    ]
+
+    assert importowane
+    assert not [nazwa for nazwa in importowane if nazwa.startswith("_")]

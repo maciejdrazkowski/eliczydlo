@@ -1,0 +1,405 @@
+stary	nowy	kod	powod_roznicy
+vat_prezent_limit_roczny_ewidencja	vat.prezent_limit_roczny_ewidencja	przeniesiony_z_roznica	DU/2004/535 art. 7 ust. 4 pkt 1: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prezent_limit_jednostkowy	vat.prezent_limit_jednostkowy	przeniesiony_z_roznica	DU/2004/535 art. 7 ust. 4 pkt 2: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+kasy_limit_sprzedazy_konsumentom	kpir.kasy_limit_sprzedazy_konsumentom	przeniesiony	
+swiadczenie_rodzicielskie_miesieczne	place.swiadczenie_rodzicielskie_miesieczne	przeniesiony_z_roznica	DU/1999/636 art. 31 ust. 3a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+pit_liniowy_stawka	pit.liniowy_stawka	juz_w_dane	DU/1991/350 art. 30c ust. 1: od 2004-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+skladka_zdrowotna_stawka	zus.skladka_zdrowotna_stawka	przeniesiony_z_roznica	DU/2004/2135 art. 79a ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+skladka_zdrowotna_stawka_ogolna	zus.skladka_zdrowotna_stawka_ogolna	przeniesiony_z_roznica	DU/2004/2135 art. 79 ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+skladka_zdrowotna_minimum	zus.skladka_zdrowotna_minimum	przeniesiony_z_roznica	DU/2004/2135 art. 79 ust. 1: od 2025-02-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+podstawa_minimalna_skladki_zdrowotnej	zus.podstawa_minimalna_skladki_zdrowotnej	przeniesiony_z_roznica	DU/2004/2135 art. 81: od 2025-02-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+minimalne_wynagrodzenie	rdzen.minimalne_wynagrodzenie	juz_w_dane	
+minimalna_stawka_godzinowa	rdzen.minimalna_stawka_godzinowa	przeniesiony	
+skladka_zdrowotna_limit_odliczenia_roczny	pit.skladka_zdrowotna_limit_odliczenia	przeniesiony	
+zus_prognozowane_wynagrodzenie	zus.prognozowane_wynagrodzenie	przeniesiony	
+zus_kwota_ograniczenia_rocznej	zus.kwota_ograniczenia_rocznej	przeniesiony	
+zus_stawka_emerytalna	zus.stawka_emerytalna	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_stawka_rentowa	zus.stawka_rentowa	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 2: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_stawka_chorobowa	zus.stawka_chorobowa	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 3: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_najwyzsza_stopa_wypadkowa	rdzen.wypadkowa_najwyzsza_stopa_grup	przeniesiony	
+zus_stopa_wypadkowa_min	zus.stopa_wypadkowa_min	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_stopa_wypadkowa_max	zus.stopa_wypadkowa_max	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_preferencyjne_minimum_udzial	zus.preferencyjna_podstawa_udzial	juz_w_dane	DU/1998/887 art. 18a ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_udzial_emerytalny_ubezpieczonego	zus.udzial_emerytalny_ubezpieczonego	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_udzial_emerytalny_platnika	zus.udzial_emerytalny_platnika	przeniesiony_z_roznica	DU/1998/887 art. 22 ust. 1 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_udzial_rentowy_ubezpieczonego	zus.udzial_rentowy_ubezpieczonego	przeniesiony_z_roznica	DU/1998/887 art. 16 ust. 1b: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zus_udzial_rentowy_platnika	zus.udzial_rentowy_platnika	przeniesiony_z_roznica	DU/1998/887 art. 16 ust. 1b: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+fp_stawka	rdzen.fp_stawka	przeniesiony_z_roznica	DU/2025/620 art. 260: okno do 2025-12-31 sprzed najstarszego tekstu DU/2026/1575 (stan 2026-11-04), wartość nieznana; DU/2025/620 art. 260: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1575, wartość znana od stanu 2026-11-04
+fs_stawka	rdzen.fs_stawka	przeniesiony	
+fgsp_stawka	rdzen.fgsp_stawka	przeniesiony_z_roznica	DU/2006/1121 art. 29 ust. 2: okno do 2025-12-31 sprzed najstarszego tekstu DU/2026/186 (stan 2026-02-12), wartość nieznana; DU/2006/1121 art. 29 ust. 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/186, wartość znana od stanu 2026-02-12
+zus_mzp_limit_rocznej_bazy	zus.mzp_limit_rocznej_bazy	przeniesiony_z_roznica	DU/1998/887 art. 18c ust. 7: od 2021-11-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+ryczalt_zdrowotna_odliczenie_udzial	ryczalt.zdrowotna_odliczenie_udzial	przeniesiony_z_roznica	DU/1998/930 art. 11 ust. 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_zdrowotna_prog_niski	ryczalt.zdrowotna_prog_niski	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 1: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+ryczalt_zdrowotna_prog_wysoki	ryczalt.zdrowotna_prog_wysoki	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 3: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+ryczalt_zdrowotna_procent_niski	ryczalt.zdrowotna_procent_niski	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 1: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+ryczalt_zdrowotna_procent_sredni	ryczalt.zdrowotna_procent_sredni	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 2: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+ryczalt_zdrowotna_procent_wysoki	ryczalt.zdrowotna_procent_wysoki	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 3: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+ryczalt_zdrowotna_przecietne_iv_kw	ryczalt.zdrowotna_przecietne_iv_kw	przeniesiony_z_roznica	MP/2026/117 poz. 117: od 2026-01-01 sprzed najstarszego tekstu MP/2026/117, wartość znana od stanu 2026-01-26
+zdrowotna_wspolnika_procent_przecietnego	zus.zdrowotna_wspolnika_procent_przecietnego	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2za: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+ulga_na_start_limit_miesiecy	zus.ulga_na_start_okres	juz_w_dane	DU/2018/646 art. 18 ust. 1: od 2018-04-30 sprzed najstarszego tekstu DU/2026/1484, wartość znana od stanu 2026-10-28
+pit_skala_stawka_i	pit.skala_stawka_i	przeniesiony_z_roznica	DU/1991/350 art. 27 ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_skala_stawka_ii	pit.skala_stawka_ii	przeniesiony_z_roznica	DU/1991/350 art. 27 ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_skala_prog	pit.skala_prog	przeniesiony_z_roznica	DU/1991/350 art. 27 ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_skala_kwota_zmniejszajaca_roczna	pit.skala_kwota_zmniejszajaca	przeniesiony_z_roznica	DU/1991/350 art. 27 ust. 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_ikze_limit_jdg	pit.ikze_limit_jdg	przeniesiony	
+pit_ulga_dziecko_kwota_1_2	pit.ulga_dziecko_kwota_1_2	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_ulga_dziecko_kwota_3	pit.ulga_dziecko_kwota_3	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 3: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_ulga_dziecko_kwota_4	pit.ulga_dziecko_kwota_4	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 3: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_ulga_dziecko_prog_malzenski	pit.ulga_dziecko_prog_malzenski	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_ulga_dziecko_prog_samotny	pit.ulga_dziecko_prog_samotny	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_internet_limit	pit.internet_limit	przeniesiony_z_roznica	DU/1991/350 art. 26 ust. 1 pkt 6a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_darowizna_procent	pit.darowizna_procent	przeniesiony_z_roznica	DU/1991/350 art. 26 ust. 5: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit2021_stawka_i	pit.stawka_i_2021	nieprzeniesiony	DU/1991/350 art. 27 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana
+pit2021_stawka_ii	pit.stawka_ii_2021	nieprzeniesiony	DU/1991/350 art. 32 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana
+pit2021_prog	pit.prog_2021	nieprzeniesiony	DU/1991/350 art. 32 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana
+pit2021_kwota_zmniejszajaca_roczna	pit.kwota_zmniejszajaca_2021	nieprzeniesiony	DU/1991/350 art. 32 ust. 3: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana
+kup_podstawowe	pit.kup_podstawowe	przeniesiony_z_roznica	DU/1991/350 art. 22 ust. 2 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+kup_podwyzszone	pit.kup_podwyzszone	przeniesiony_z_roznica	DU/1991/350 art. 22 ust. 2 pkt 3: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+kup_procent_zlecenia	pit.kup_procent_zlecenia	przeniesiony_z_roznica	DU/1991/350 art. 22 ust. 9 pkt 4: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+ryczalt_zlecenia_stawka	pit.ryczalt_zlecenia_stawka	przeniesiony_z_roznica	DU/1991/350 art. 30 ust. 1 pkt 5a: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+ryczalt_zlecenia_prog	pit.ryczalt_zlecenia_prog	przeniesiony_z_roznica	DU/1991/350 art. 30 ust. 1 pkt 5a: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_zryczalt_30a_stawka	pit.zryczalt_30a_stawka	przeniesiony_z_roznica	DU/1991/350 art. 30a ust. 1: od 2024-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zwolnienie_mlodych_limit	pit.zwolnienie_mlodych_limit	przeniesiony_z_roznica	DU/1991/350 art. 21 ust. 44: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zwolnienie_mlodych_wiek	pit.zwolnienie_mlodych_wiek	przeniesiony_z_roznica	DU/1991/350 art. 21 ust. 1 pkt 148: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zwolnienie_powrot_lat	pit.zwolnienie_powrot_lat	przeniesiony_z_roznica	DU/1991/350 art. 21 ust. 1 pkt 152: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zwolnienie_rodzina_dzieci	pit.zwolnienie_rodzina_dzieci	przeniesiony_z_roznica	DU/1991/350 art. 21 ust. 1 pkt 153: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zwolnienie_emeryt_wiek_kobieta	pit.zwolnienie_emeryt_wiek_kobieta	przeniesiony_z_roznica	DU/1991/350 art. 21 ust. 1 pkt 154: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zwolnienie_emeryt_wiek_mezczyzna	pit.zwolnienie_emeryt_wiek_mezczyzna	przeniesiony_z_roznica	DU/1991/350 art. 21 ust. 1 pkt 154: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_prywatny_do_60kw	pit.samochod_prywatny_do_60kw	przeniesiony_z_roznica	DU/1991/350 art. 12 ust. 2b: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_prywatny_pozostale	pit.samochod_prywatny_pozostale	przeniesiony_z_roznica	DU/1991/350 art. 12 ust. 2b: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+kup_procent_tworca	pit.kup_procent_tworca	przeniesiony_z_roznica	DU/1991/350 art. 22 ust. 9b: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+wniosek_31c_prog_dochodu	pit.wniosek_31c_prog_dochodu	przeniesiony_z_roznica	DU/1991/350 art. 31c ust. 3: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit2_dzielnik_1	pit.dzielnik_pit2_1	przeniesiony_z_roznica	DU/1991/350 art. 31b ust. 3 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit2_dzielnik_2	pit.dzielnik_pit2_2	przeniesiony_z_roznica	DU/1991/350 art. 31b ust. 3 pkt 2: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit2_dzielnik_3	pit.dzielnik_pit2_3	przeniesiony_z_roznica	DU/1991/350 art. 31b ust. 3 pkt 3: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_danina_solidarnosciowa_prog	pit.danina_solidarnosciowa_prog	przeniesiony_z_roznica	DU/1991/350 art. 30h ust. 2: od 2019-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_danina_solidarnosciowa_stawka	pit.danina_solidarnosciowa_stawka	przeniesiony_z_roznica	DU/1991/350 art. 30h ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_strata_udzial_roczny	pit.strata_udzial_roczny	przeniesiony_z_roznica	DU/1991/350 art. 9 ust. 3 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_strata_limit_jednorazowy	pit.strata_limit_jednorazowy	przeniesiony_z_roznica	DU/1991/350 art. 9 ust. 3 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_strata_lata	pit.strata_lata	przeniesiony_z_roznica	DU/1991/350 art. 9 ust. 3 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+chorobowe_limit_dni	place.chorobowe_limit_dni	przeniesiony_z_roznica	DU/1974/141 art. 92 § 1 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1245, wartość znana od stanu 2026-08-27
+chorobowe_limit_dni_po_50	place.chorobowe_limit_dni_po_50	przeniesiony_z_roznica	DU/1974/141 art. 92 § 5: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1245, wartość znana od stanu 2026-08-27
+cit_strata_udzial_roczny	cit.strata_udzial_roczny	przeniesiony	
+cit_strata_limit_jednorazowy	cit.strata_limit_jednorazowy	przeniesiony_z_roznica	DU/1992/86 art. 7 ust. 5 pkt 2: od 2019-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_strata_lata	cit.strata_lata	przeniesiony_z_roznica	DU/1992/86 art. 7 ust. 5: od 2019-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_stawka_podstawowa	cit.stawka_podstawowa	przeniesiony_z_roznica	DU/1992/86 art. 19 ust. 1 pkt 1: od 2004-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_stawka_obnizona	cit.stawka_obnizona	przeniesiony_z_roznica	DU/1992/86 art. 19 ust. 1 pkt 2: od 2019-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_limit_przychodow_euro	cit.limit_przychodow_euro	przeniesiony_z_roznica	DU/1992/86 art. 19 ust. 1 pkt 2 lit. a: od 2019-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_art38ae_prog_przychodow_euro	cit.art38ae_prog_przychodow_euro	przeniesiony	
+cit_art38ae_prog_grupy_euro	cit.art38ae_prog_grupy_euro	przeniesiony	
+uor_mikro_aktywa_zl	ksiegi.mikro_aktywa_zl	przeniesiony_z_roznica	DU/1994/591 art. 3 ust. 1 pkt 1a lit. a: od 2024-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_mikro_przychody_zl	ksiegi.mikro_przychody_zl	przeniesiony_z_roznica	DU/1994/591 art. 3 ust. 1 pkt 1a lit. b: od 2024-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_mikro_zatrudnienie	ksiegi.mikro_zatrudnienie	przeniesiony_z_roznica	DU/1994/591 art. 3 ust. 1 pkt 1a lit. c: od 2024-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_mala_aktywa_zl	ksiegi.mala_aktywa_zl	przeniesiony_z_roznica	DU/1994/591 art. 3 ust. 1 pkt 1b lit. a: od 2024-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_mala_przychody_zl	ksiegi.mala_przychody_zl	przeniesiony_z_roznica	DU/1994/591 art. 3 ust. 1 pkt 1b lit. b: od 2024-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_mala_zatrudnienie	ksiegi.mala_zatrudnienie	przeniesiony_z_roznica	DU/1994/591 art. 3 ust. 1 pkt 1b lit. c: od 2024-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_badanie_aktywa_euro	ksiegi.badanie_aktywa_euro	przeniesiony_z_roznica	DU/1994/591 art. 64 ust. 1 pkt 4 lit. b: od 2025-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_badanie_przychody_euro	ksiegi.badanie_przychody_euro	przeniesiony_z_roznica	DU/1994/591 art. 64 ust. 1 pkt 4 lit. c: od 2025-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+uor_badanie_zatrudnienie	ksiegi.badanie_zatrudnienie	przeniesiony_z_roznica	DU/1994/591 art. 64 ust. 1 pkt 4 lit. a: od 2025-01-01 sprzed najstarszego tekstu DU/2026/522, wartość znana od stanu 2026-03-26
+cit_prog_nie_wplacania_zaliczki	cit.prog_nie_wplacania_zaliczki	przeniesiony_z_roznica	DU/1992/86 art. 25 ust. 18: od 2018-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+maly_podatnik_pit_euro	pit.maly_podatnik_euro	przeniesiony_z_roznica	DU/1991/350 art. 5a pkt 20: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+maly_podatnik_vat_euro	vat.maly_podatnik_euro	przeniesiony_z_roznica	DU/2004/535 art. 2 pkt 25 lit. a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+maly_podatnik_vat_posrednik_euro	vat.maly_podatnik_posrednik_euro	przeniesiony_z_roznica	DU/2004/535 art. 2 pkt 25 lit. b: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_kwartalny_ryczalt_spolki_euro	vat.kwartalny_ryczalt_spolki_euro	przeniesiony_z_roznica	DU/2004/535 art. 99 ust. 3 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+limit_zwolnienia_vat_art113	vat.limit_zwolnienia	juz_w_dane	DU/2004/535 art. 113 ust. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+sme_limit_obrotu_ue	vat.sme_limit_obrotu_ue	przeniesiony	
+sme_dni_informacji_po_przekroczeniu	vat.sme_dni_informacji_po_przekroczeniu	przeniesiony	
+oss_prog_sprzedazy_eur	vat.oss_prog_sprzedazy_eur	przeniesiony_z_roznica	DU/2004/535 art. 28k ust. 2 pkt 3: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+oss_prog_sprzedazy_pln	vat.oss_prog_sprzedazy_pln	przeniesiony_z_roznica	DU/2004/535 art. 28k ust. 2 pkt 3: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_stawka_podstawowa	vat.stawka_podstawowa	juz_w_dane	DU/2004/535 art. 146a pkt 1: okno do 2018-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 146aa ust. 1 pkt 1: okno do 2022-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 146ea pkt 1: okno do 2023-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 146ef ust. 1 pkt 1: od 2024-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_stawka_obnizona_8	vat.stawka_obnizona_8	przeniesiony_z_roznica	DU/2004/535 art. 146a pkt 2: okno do 2018-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 146aa ust. 1 pkt 2: okno do 2022-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 146ea pkt 2: okno do 2023-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 146ef ust. 1 pkt 2: od 2024-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_zwrot_rolnik_stawka	vat.zwrot_rolnik_stawka	przeniesiony_z_roznica	DU/2004/535 art. 146ef ust. 1 pkt 3: od 2024-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_stawka_obnizona_5	vat.stawka_obnizona_5	przeniesiony_z_roznica	DU/2004/535 art. 41 ust. 2a: od 2011-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_lata_korekty_srodka	vat.lata_korekty_srodka	przeniesiony_z_roznica	DU/2004/535 art. 91 ust. 2: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_lata_korekty_nieruchomosci	vat.lata_korekty_nieruchomosci	przeniesiony_z_roznica	DU/2004/535 art. 91 ust. 2: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_miesiecy_korekty_7c	vat.miesiecy_korekty_7c	przeniesiony_z_roznica	DU/2004/535 art. 91 ust. 7c: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_proporcji_100	vat.prog_proporcji_100	przeniesiony_z_roznica	DU/2004/535 art. 90 ust. 10 pkt 1: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_proporcji_0	vat.prog_proporcji_0	przeniesiony_z_roznica	DU/2004/535 art. 90 ust. 10 pkt 2: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_nieodliczonego_ust10	vat.prog_nieodliczonego_ust10	przeniesiony_z_roznica	DU/2004/535 art. 90 ust. 10 pkt 1: okno do 2022-12-31 sprzed najstarszego tekstu DU/2026/1263 (stan 2026-08-26), wartość nieznana; DU/2004/535 art. 90 ust. 10 pkt 1: od 2023-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_obrotu_ust8	vat.prog_obrotu_ust8	przeniesiony_z_roznica	DU/2004/535 art. 90 ust. 8: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_udzial_pojazdu_mieszanego	vat.udzial_pojazdu_mieszanego	przeniesiony_z_roznica	DU/2004/535 art. 86a ust. 1: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_korygowania_srodka	vat.prog_korygowania_srodka	przeniesiony_z_roznica	DU/2004/535 art. 91 ust. 7a: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_miesiecy_korekty_pojazdu	vat.miesiecy_korekty_pojazdu	przeniesiony_z_roznica	DU/2004/535 art. 90b ust. 4: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_pojazdu_ust6	vat.prog_pojazdu_ust6	przeniesiony_z_roznica	DU/2004/535 art. 90b ust. 6: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_miesiecy_pojazdu_ust6	vat.miesiecy_pojazdu_ust6	przeniesiony_z_roznica	DU/2004/535 art. 90b ust. 6: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_dni_ulgi_zle_dlugi	vat.ulga_zle_dlugi_dni	przeniesiony_z_roznica	DU/2004/535 art. 89a ust. 1a: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_dzien_deklaracji	vat.dzien_deklaracji	przeniesiony_z_roznica	DU/2004/535 art. 103 ust. 2: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_dni_kasowa_nabywca_nieczynny	vat.kasowa_nabywca_nieczynny_dni	przeniesiony_z_roznica	DU/2004/535 art. 21 ust. 1 pkt 2: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_dni_faktury_budowlanej	vat.faktura_budowlana_dni	przeniesiony_z_roznica	DU/2004/535 art. 106i ust. 3 pkt 1: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_prog_mpp_brutto	vat.prog_mpp_brutto	przeniesiony_z_roznica	DU/2004/535 zał. 15: od 2004-05-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_mpp_numer_ksef_w_komunikacie	vat.mpp_numer_ksef_w_komunikacie	przeniesiony	
+prawo_przedsiebiorcow_prog_transakcji	faktury.prawo_przedsiebiorcow_prog_transakcji	przeniesiony_z_roznica	DU/2018/646 art. 19 pkt 2: od 2018-04-30 sprzed najstarszego tekstu DU/2026/1484, wartość znana od stanu 2026-10-28
+biala_lista_dni_zaw_nr	bank.biala_lista_dni_zaw_nr	przeniesiony_z_roznica	DU/1992/86 art. 15d ust. 4 pkt 1: od 2018-04-30 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+biala_lista_zaplata_spoza_wykazu_wyklucza_koszt	bank.zaplata_spoza_wykazu_wyklucza_koszt	przeniesiony_z_roznica	DU/1992/86 art. 15d ust. 1 pkt 2: od 2018-04-30 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+vat_zaplata_poza_mpp_stawka	vat.zaplata_poza_mpp_stawka	przeniesiony	
+mpp_zaplata_poza_mpp_wyklucza_koszt	vat.zaplata_poza_mpp_wyklucza_koszt	przeniesiony_z_roznica	DU/1992/86 art. 15d ust. 1 pkt 3: od 2018-07-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+vat_rachunek_termin_postanowienia_dni	vat.rachunek_termin_postanowienia_dni	przeniesiony_z_roznica	DU/1997/926 art. 12 § 5: od 2018-07-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
+vat_rachunek_prog_udzialu_mpp	vat.rachunek_prog_udzialu_mpp	przeniesiony_z_roznica	DU/2004/535 art. 108c ust. 2: od 2018-07-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_rachunek_dzielnik_obnizenia	vat.rachunek_dzielnik_obnizenia	przeniesiony_z_roznica	DU/2004/535 art. 108d ust. 1: od 2018-07-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+ryczalt_stawka_pkt_1	ryczalt.stawki_przychodow/1	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_2	ryczalt.stawki_przychodow/2	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 2: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_2a	ryczalt.stawki_przychodow/2a	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 2a: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_2b	ryczalt.stawki_przychodow/2b	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 2b: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_3	ryczalt.stawki_przychodow/3	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 3: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_5	ryczalt.stawki_przychodow/5	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 5: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_6	ryczalt.stawki_przychodow/6	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 6: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_7	ryczalt.stawki_przychodow/7	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 7: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_1b	ryczalt.stawki_przychodow/1b	przeniesiony	
+ryczalt_stawka_pkt_4_niska	ryczalt.stawki_przychodow/4_niska	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 4: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_4_wysoka	ryczalt.stawki_przychodow/4_wysoka	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 4: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_stawka_pkt_4_powiazany	ryczalt.stawki_przychodow/4_powiazany	przeniesiony	
+ryczalt_prog_pkt_4	ryczalt.prog_pkt_4	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 4: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+odsetki_handlowe_stopa	faktury.odsetki_handlowe_stopa	przeniesiony	
+ppk_wplata_pracodawcy_stawka	place.ppk_wplata_pracodawcy_stawka	przeniesiony_z_roznica	DU/2018/2215 art. 26 ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_wplata_uczestnika_stawka	place.ppk_wplata_uczestnika_stawka	przeniesiony_z_roznica	DU/2018/2215 art. 27 ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+amort_degresywna_wspolczynnik	pit.amort_degresywna_wspolczynnik	przeniesiony_z_roznica	DU/1991/350 art. 22k ust. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+amort_degresywna_wspolczynnik_cit	cit.amort_degresywna_wspolczynnik	przeniesiony_z_roznica	DU/1992/86 art. 16k ust. 1: od 2000-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+amort_jednorazowy_limit_euro	pit.amort_jednorazowy_limit_euro	przeniesiony_z_roznica	DU/1991/350 art. 22k ust. 7: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+amort_jednorazowy_prog_zl	pit.amort_jednorazowy_prog_zl	przeniesiony_z_roznica	DU/1991/350 art. 22k ust. 9: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+amort_zmiana_stawki_od_roku	pit.amort_zmiana_stawki_od_roku	przeniesiony	
+amort_podwyzszenie_budynki_pogorszone	pit.amort_podwyzszenie_budynki_pogorszone	przeniesiony_z_roznica	DU/1992/86 art. 16i ust. 2 pkt 1 lit. a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+amort_podwyzszenie_budynki_zle	pit.amort_podwyzszenie_budynki_zle	przeniesiony_z_roznica	DU/1992/86 art. 16i ust. 2 pkt 1 lit. b: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+amort_podwyzszenie_intensywne	pit.amort_podwyzszenie_intensywne	przeniesiony_z_roznica	DU/1992/86 art. 16i ust. 2 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+amort_podwyzszenie_szybki_postep	pit.amort_podwyzszenie_szybki_postep	przeniesiony_z_roznica	DU/1992/86 art. 16i ust. 2 pkt 3: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+samochod_limit_kat_a	pit.samochod_limit_kat_a	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 4 lit. a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_limit_kat_b	pit.samochod_limit_kat_b	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 4 lit. b: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_limit_kat_c	pit.samochod_limit_kat_c	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 4 lit. c: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_limit_kat_c_przed_2026	pit.samochod_limit_kat_c_przed_2026	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 4 lit. c: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_limit_ubezpieczenie	pit.samochod_limit_ubezpieczenie	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 47: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_udzial_wylaczony_46a	pit.samochod_udzial_wylaczony_46a	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 46a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+samochod_udzial_poza_majatkiem	pit.samochod_udzial_poza_majatkiem	przeniesiony_z_roznica	DU/1991/350 art. 23 ust. 1 pkt 46: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+cit_samochod_limit_kat_a	cit.samochod_limit_kat_a	przeniesiony_z_roznica	DU/1992/86 art. 16 ust. 1 pkt 4 lit. a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_samochod_limit_kat_b	cit.samochod_limit_kat_b	przeniesiony_z_roznica	DU/1992/86 art. 16 ust. 1 pkt 49a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_samochod_limit_kat_c	cit.samochod_limit_kat_c	przeniesiony_z_roznica	DU/1992/86 art. 16 ust. 1 pkt 49a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_samochod_limit_kat_c_przed_2026	cit.samochod_limit_kat_c_przed_2026	przeniesiony_z_roznica	DU/1992/86 art. 16 ust. 1 pkt 4 lit. c: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_samochod_udzial_wylaczony_51	cit.samochod_udzial_wylaczony_51	przeniesiony_z_roznica	DU/1992/86 art. 16 ust. 1 pkt 51: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_zle_dlugi_dni	cit.zle_dlugi_dni	przeniesiony_z_roznica	DU/1992/86 art. 18f ust. 11: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_zle_dlugi_lat_od_faktury	cit.zle_dlugi_lat_od_faktury	przeniesiony_z_roznica	DU/1992/86 art. 18f ust. 10 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+korekta_prog_uzasadnienia	ordynacja.korekta_prog_uzasadnienia	przeniesiony	
+przedawnienie_zobowiazania_lat	ordynacja.przedawnienie_zobowiazania_lat	przeniesiony_z_roznica	DU/1997/926 art. 70 § 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
+przedawnienie_skladek_lat	zus.przedawnienie_skladek_lat	przeniesiony_z_roznica	DU/1998/887 art. 24 ust. 4: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zwrot_nadplaty_miesiecy_korekta	ordynacja.zwrot_nadplaty_miesiecy_korekta	przeniesiony	
+zwrot_nadplaty_miesiecy_zlozenia	ordynacja.zwrot_nadplaty_miesiecy_zlozenia	przeniesiony_z_roznica	DU/1997/926 art. 77 § 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
+zwrot_nadplaty_skladki_wniosek_rzs_r	zus.wniosek_rzs_r_zwrot_nadplaty	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2n: od 2022-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
+zaplata_dni_od_doreczenia	ordynacja.zaplata_dni_od_doreczenia	przeniesiony_z_roznica	DU/1997/926 art. 47 § 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
+pcc_umowa_spolki_stawka	pcc.umowa_spolki_stawka	przeniesiony_z_roznica	DU/2000/959 art. 7 ust. 1 pkt 9: od 2001-01-01 sprzed najstarszego tekstu DU/2026/191, wartość znana od stanu 2026-02-16
+pcc_ruchomosci_stawka	pcc.ruchomosci_stawka	przeniesiony_z_roznica	DU/2000/959 art. 7 ust. 1 pkt 1 lit. a: od 2001-01-01 sprzed najstarszego tekstu DU/2026/191, wartość znana od stanu 2026-02-16
+pcc_ruchomosci_prog_zwolnienia	pcc.ruchomosci_prog_zwolnienia	przeniesiony	
+pcc_pozyczka_stawka	pcc.pozyczka_stawka	przeniesiony_z_roznica	DU/2000/959 art. 7 ust. 1 pkt 4: od 2001-01-01 sprzed najstarszego tekstu DU/2026/191, wartość znana od stanu 2026-02-16
+pcc_pozyczka_prog_zwolnienia	pcc.pozyczka_prog_zwolnienia	przeniesiony_z_roznica	DU/2000/959 art. 9 pkt 10 lit. d: od 2026-01-01 sprzed najstarszego tekstu DU/2026/191, wartość znana od stanu 2026-02-16
+dywidenda_pit_stawka	pit.dywidenda_stawka	przeniesiony_z_roznica	DU/1991/350 art. 41 ust. 4: od 2004-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+cit_est_stawka_maly	cit.est_stawka_maly	przeniesiony_z_roznica	DU/1992/86 art. 28o ust. 1 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+cit_est_stawka_pozostaly	cit.est_stawka_pozostaly	przeniesiony_z_roznica	DU/1992/86 art. 28o ust. 1 pkt 2: od 2022-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+pit_est_pomniejszenie_maly	pit.est_pomniejszenie_maly	przeniesiony_z_roznica	DU/1991/350 art. 30a ust. 19 pkt 1: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_est_pomniejszenie_pozostaly	pit.est_pomniejszenie_pozostaly	przeniesiony_z_roznica	DU/1991/350 art. 30a ust. 19 pkt 2: od 2022-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+odsetki_pozyczka_pit_stawka	pit.odsetki_pozyczka_stawka	przeniesiony_z_roznica	DU/1991/350 art. 41 ust. 4: od 2004-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+art29_ryczalt_nierezydent_stawka	pit.art29_ryczalt_nierezydent_stawka	przeniesiony_z_roznica	DU/1991/350 art. 13 pkt 8: od 2004-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_wynagrodzenie_platnika_stawka	pit.wynagrodzenie_platnika_stawka	przeniesiony	
+odsetki_za_zwloke_stawka	ordynacja.odsetki_za_zwloke_stawka	przeniesiony_z_roznica	MP/2025/1252 pkt 1: od 2025-12-04 sprzed najstarszego tekstu MP/2025/1252, wartość znana od stanu 2025-12-15; MP/2026/269 pkt 1: od 2026-03-05 sprzed najstarszego tekstu MP/2026/269, wartość znana od stanu 2026-03-10
+oplata_za_polecenie	ordynacja.oplata_za_polecenie	przeniesiony_z_roznica	DU/1997/926 art. 54 § 1 pkt 5: od 2025-03-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
+zmiana_danych_ceidg_termin_dni	ordynacja.zmiana_danych_ceidg_dni	przeniesiony_z_roznica	DU/1995/702 art. 9 ust. 6 pkt 2: od 2018-04-30 sprzed najstarszego tekstu DU/2026/151, wartość znana od stanu 2026-02-03
+crbr_termin_dni_roboczych	bank.crbr_termin_dni_roboczych	przeniesiony_z_roznica	DU/2018/723 art. 60 ust. 2: okno do 2022-11-09 sprzed najstarszego tekstu DU/2025/644 (stan 2025-04-25), wartość nieznana; DU/2018/723 art. 60 ust. 2: od 2022-11-10 sprzed najstarszego tekstu DU/2025/644, wartość znana od stanu 2025-04-25
+zawieszenie_minimalny_okres_dni	ordynacja.zawieszenie_minimalny_okres_dni	przeniesiony_z_roznica	DU/2018/646 art. 23 ust. 3: od 2018-04-30 sprzed najstarszego tekstu DU/2026/1484, wartość znana od stanu 2026-10-28
+zawieszenie_krs_maks_miesiecy	ordynacja.zawieszenie_krs_maks_miesiecy	przeniesiony_z_roznica	DU/2018/646 art. 23 ust. 2: od 2018-04-30 sprzed najstarszego tekstu DU/2026/1484, wartość znana od stanu 2026-10-28
+pcc_zgloszenie_termin_dni	pcc.zgloszenie_termin_dni	przeniesiony_z_roznica	DU/2000/959 art. 10 ust. 1: od 2001-01-01 sprzed najstarszego tekstu DU/2026/191, wartość znana od stanu 2026-02-16
+zus_student_wiek_do_lat	zus.student_wiek_do_lat	przeniesiony_z_roznica	DU/1998/887 art. 6 ust. 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+jpk_st_pit_zwolnienie	pit.jpk_st_zwolnienie	przeniesiony	
+ksiegi_st_cit_zwolnienie	ksiegi.st_cit_zwolnienie	przeniesiony_z_roznica	DU/1992/86 art. 9 ust. 1c: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+wnip_okres_licencja_program	pit.wnip_okres_licencja_program	przeniesiony_z_roznica	DU/1991/350 art. 22m ust. 1 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+wnip_okres_licencja_film_emisja	pit.wnip_okres_licencja_film_emisja	przeniesiony_z_roznica	DU/1991/350 art. 22m ust. 1 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+wnip_okres_prace_rozwojowe	pit.wnip_okres_prace_rozwojowe	przeniesiony_z_roznica	DU/1991/350 art. 22m ust. 1 pkt 3: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+wnip_okres_pozostale	pit.wnip_okres_pozostale	przeniesiony_z_roznica	DU/1991/350 art. 22m ust. 1 pkt 4: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zasilek_chorobowy_stopa	place.zasilek_chorobowy_stopa	przeniesiony_z_roznica	DU/1999/636 art. 11 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_chorobowy_stopa_100	place.zasilek_chorobowy_stopa_100	przeniesiony_z_roznica	DU/1999/636 art. 11 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_dni_miesiaca_zasilkowego	place.dni_miesiaca_zasilkowego	przeniesiony_z_roznica	DU/1999/636 art. 36 ust. 3: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_miesiecy_podstawy	place.zasilek_miesiecy_podstawy	przeniesiony_z_roznica	DU/1999/636 art. 36 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_odliczenie_od_przychodu	place.zasilek_odliczenie_od_przychodu	przeniesiony_z_roznica	DU/1999/636 art. 45 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_prog_liczby_ubezpieczonych	place.zasilek_prog_liczby_ubezpieczonych	przeniesiony_z_roznica	DU/1999/636 art. 61 ust. 1 pkt 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_wypadkowy_stopa	place.zasilek_wypadkowy_stopa	przeniesiony_z_roznica	DU/2002/1673 art. 9 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2025/1644, wartość znana od stanu 2025-11-06
+zasilek_wynagrodzenie_platnika_stopa	place.wynagrodzenie_platnika_stopa	przeniesiony	
+zasilek_macierzynski_stopa_100	place.zasilek_macierzynski_stopa_100	przeniesiony_z_roznica	DU/1999/636 art. 31 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_macierzynski_stopa_rodzicielski	place.zasilek_macierzynski_stopa_rodzicielski	przeniesiony_z_roznica	DU/1999/636 art. 31 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_macierzynski_stopa_art_30a	place.zasilek_macierzynski_stopa_art_30a	przeniesiony_z_roznica	DU/1999/636 art. 31 ust. 3: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+fep_stawka	place.fep_stawka	przeniesiony_z_roznica	DU/2008/1656 art. 36 ust. 1: od 2009-01-01 sprzed najstarszego tekstu DU/2024/1696, wartość znana od stanu 2024-10-30
+zasilek_opiekunczy_stopa	place.zasilek_opiekunczy_stopa	przeniesiony_z_roznica	DU/1999/636 art. 35 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_termin_wniosku_30a_dni	place.zasilek_termin_wniosku_30a_dni	przeniesiony_z_roznica	DU/1999/636 art. 30a ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_opieka_limit_grupa_a	place.zasilek_opieka_limit_grupa_a	przeniesiony_z_roznica	DU/1999/636 art. 33 ust. 1 pkt 1: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_opieka_limit_grupa_b	place.zasilek_opieka_limit_grupa_b	przeniesiony_z_roznica	DU/1999/636 art. 33 ust. 1 pkt 1a: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_opieka_limit_grupa_c	place.zasilek_opieka_limit_grupa_c	przeniesiony_z_roznica	DU/1999/636 art. 33 ust. 1 pkt 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_opieka_limit_laczny	place.zasilek_opieka_limit_laczny	przeniesiony_z_roznica	DU/1999/636 art. 33 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_opieka_limit_bez_grupy_a	place.zasilek_opieka_limit_bez_grupy_a	przeniesiony_z_roznica	DU/1999/636 art. 33 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+zasilek_opieka_chore_dziecko_wiek_lat	place.zasilek_opieka_chore_dziecko_wiek_lat	przeniesiony_z_roznica	DU/1999/636 art. 34: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
+ekwiwalent_dzielnik_wspolczynnika	place.ekwiwalent_dzielnik	przeniesiony	
+ppk_cykl_rezygnacji_lat	place.ppk_cykl_rezygnacji_lat	przeniesiony_z_roznica	DU/2018/2215 art. 23 ust. 5: od 1999-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_rok_poczatku_cyklu	place.ppk_rok_poczatku_cyklu	przeniesiony_z_roznica	DU/2018/2215 art. 144 pkt 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+student_wiek_do_ukonczenia	place.student_wiek_do_ukonczenia	przeniesiony_z_roznica	DU/1998/887 art. 6 ust. 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+wypadkowa_prog_iwa_ubezpieczonych	place.wypadkowa_prog_ubezpieczonych	przeniesiony_z_roznica	DU/2002/1673 art. 28 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2025/1644, wartość znana od stanu 2025-11-06
+zus_udzial_wypadkowej_do_dziewieciu	rdzen.wypadkowa_udzial_malego_platnika	przeniesiony_z_roznica	DU/2002/1673 art. 28 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2025/1644, wartość znana od stanu 2025-11-06
+wynagrodzenie_termin_wyplaty_dnia	place.wynagrodzenie_termin_wyplaty_dnia	przeniesiony_z_roznica	DU/1974/141 art. 85 § 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/1245, wartość znana od stanu 2026-08-27
+dra_dzien_pozostali	zus.dra_dzien_pozostali	przeniesiony_z_roznica	DU/1998/887 art. 47 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/1474 (stan 2026-10-04), wartość nieznana; DU/1998/887 art. 47 ust. 1 pkt 4: od 2022-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+pfron_stawka_wplaty	place.pfron_stawka_wplaty	przeniesiony_z_roznica	DU/1997/776 art. 21 ust. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/884, wartość znana od stanu 2026-06-16
+pfron_prog_zatrudnienia	place.pfron_prog_zatrudnienia	przeniesiony_z_roznica	DU/1997/776 art. 21 ust. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/884, wartość znana od stanu 2026-06-16
+pfron_wskaznik_zatrudnienia	place.pfron_wskaznik_zatrudnienia	przeniesiony_z_roznica	DU/1997/776 art. 21 ust. 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/884, wartość znana od stanu 2026-06-16
+pfron_dzien_wplaty	place.pfron_dzien_wplaty	przeniesiony_z_roznica	DU/1997/776 art. 49 ust. 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/884, wartość znana od stanu 2026-06-16
+przecietne_kwartalne_pfron	place.przecietne_kwartalne_pfron	przeniesiony	
+zfss_prog_etatow	place.zfss_prog_etatow	przeniesiony	
+zfss_procent_odpisu	place.zfss_procent_odpisu	przeniesiony	
+zfss_procent_pierwszej_raty	place.zfss_procent_pierwszej_raty	przeniesiony	
+zfss_przecietne_rok	place.zfss_przecietne_rok	przeniesiony	
+zfss_przecietne_ii_polrocze	place.zfss_przecietne_ii_polrocze	przeniesiony	
+dra_dzien_osoby_prawnej	zus.dra_dzien_osoby_prawnej	przeniesiony_z_roznica	DU/1998/887 art. 47 ust. 1 pkt 3: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+zaliczka_pit_dzien	pit.zaliczka_dzien	przeniesiony_z_roznica	DU/1991/350 art. 44 ust. 6: od 0001-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit4_dzien_zaliczki	pit.pit4_dzien_zaliczki	przeniesiony_z_roznica	DU/1991/350 art. 38 ust. 1: od 0001-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+zaliczka_cit_dzien	cit.zaliczka_dzien	przeniesiony_z_roznica	DU/1992/86 art. 25 ust. 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
+jpk_vat_dzien	vat.jpk_dzien	przeniesiony_z_roznica	DU/2004/535 art. 99 ust. 1: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+jpk_v7k_ewidencja_dzien	vat.jpk_v7k_ewidencja_dzien	przeniesiony_z_roznica	DU/2004/535 art. 109 ust. 3c pkt 1: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+jpk_v7k_kwartal_dzien	vat.jpk_v7k_kwartal_dzien	przeniesiony_z_roznica	DU/2004/535 art. 109 ust. 3c pkt 2: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+vat_ue_dzien	vat.ue_dzien	przeniesiony_z_roznica	DU/2004/535 art. 100 ust. 3: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+zawiadomienie_kwartalne_vat_dzien	vat.zawiadomienie_kwartalne_dzien	przeniesiony_z_roznica	DU/2004/535 art. 99 ust. 3: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
+zapis_przychodu_kpir_dzien	kpir.zapis_przychodu_dzien	przeniesiony_z_roznica	DU/2025/1299 § 14: od 0001-01-01 sprzed najstarszego tekstu DU/2025/1299, wartość znana od stanu 2025-09-29
+wycena_spisu_dni	kpir.wycena_spisu_dni	przeniesiony_z_roznica	DU/2025/1299 § 22 ust. 7: od 0001-01-01 sprzed najstarszego tekstu DU/2025/1299, wartość znana od stanu 2025-09-29
+korekta_119g_termin_dni	ordynacja.korekta_119g_termin_dni	przeniesiony_z_roznica	DU/1997/926 art. 81b § 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
+ppk_wplaty_dzien	place.ppk_wplaty_dzien	przeniesiony_z_roznica	DU/2018/2215 art. 28 ust. 4: od 0001-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/001	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/002	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/003	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/004	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/005	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/006	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/007	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/008	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/009	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/010	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/011	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/012	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/013	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/014	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/015	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/016	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/017	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/018	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/019	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/020	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/021	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/022	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/023	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/024	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/025	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/026	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/027	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/028	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/029	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/030	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/031	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/032	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/033	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/034	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/035	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/036	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/037	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/038	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/039	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/040	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/041	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/042	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/043	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/044	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/045	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/046	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/047	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/048	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/049	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/050	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/051	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/052	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/053	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/054	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/055	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/056	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/057	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/058	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/059	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/060	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/061	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/062	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/063	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/064	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/065	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/066	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/067	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/068	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/069	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/070	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/071	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/072	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/073	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/074	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/075	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/076	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/077	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/078	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/079	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/080	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/081	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/082	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/083	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/084	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/085	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/086	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/087	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/088	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/089	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/090	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/091	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/092	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/093	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/094	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/095	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/096	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/097	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/098	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/099	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/100	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/101	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/102	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/103	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/104	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/105	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/106	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/107	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/108	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/109	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/110	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/111	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/112	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/113	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/114	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/115	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/116	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/117	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/118	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/119	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/120	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/121	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/122	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/123	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/124	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/125	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/126	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/127	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/128	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/129	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/130	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/131	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/132	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/133	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/134	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/135	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/136	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/137	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/138	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/139	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/140	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/141	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/142	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/143	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01

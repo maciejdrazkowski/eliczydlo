@@ -1,0 +1,67 @@
+klucz	los	nowa_tabela	nowa_kolumna	powod
+firma.nazwa	firma	ustawienie	firma.nazwa	
+firma.nip	firma	podmiot	nip	
+firma.regon	firma	podmiot	regon	
+firma.pkd	firma	ustawienie	firma.pkd	
+firma.forma_prawna	firma	forma_prawna	forma	
+firma.adres	firma	ustawienie	firma.adres	
+faktura.logo	firma	ustawienie	faktura.logo	
+faktura.znak_wodny	firma	ustawienie	faktura.znak_wodny	
+faktura.kolory	firma	ustawienie	faktura.kolory	
+faktura.kontakt	firma	ustawienie	faktura.kontakt	
+podatnik.imie	firma	ustawienie	podatnik.imie	
+podatnik.nazwisko	firma	ustawienie	podatnik.nazwisko	
+podatnik.data_urodzenia	firma	ustawienie	podatnik.data_urodzenia	
+podatnik.email	firma	ustawienie	podatnik.email	
+podatnik.adres_zamieszkania	firma	ustawienie	podatnik.adres_zamieszkania	
+dzialalnosc.data_rozpoczecia	firma	podmiot	data_rozpoczecia	
+spolka.krs	firma	podmiot	krs	
+dzialalnosc.data_zakonczenia	firma	podmiot	data_zakonczenia	
+dzialalnosc.pierwsza_sprzedaz_wystawiona	firma	ustawienie	dzialalnosc.pierwsza_sprzedaz_wystawiona	
+dzialalnosc.status_vat	firma	profil_vat	status	
+sciezki.baza_danych	komputer			
+sciezki.eksport	komputer			
+sciezki.biezace	komputer			
+sciezki.xsd	komputer			
+baza.migracja_przy_starcie	komputer			
+aktualizacja.sprawdzaj_przy_starcie	komputer			
+sekrety.katalog	komputer			
+sekrety.zrodlo	komputer			
+harmonogram.system	komputer			
+mail.host	komputer			
+mail.port	komputer			
+mail.nadawca	komputer			
+mail.uzytkownik	komputer			
+mail.bezpieczenstwo	komputer			
+ksef.srodowisko_domyslne	firma	ustawienie	ksef.srodowisko_domyslne	
+ksef.srodowiska.test.base_url	firma	ustawienie	ksef.srodowiska.test.base_url	
+ksef.srodowiska.prod.base_url	firma	ustawienie	ksef.srodowiska.prod.base_url	
+ksef.srodowiska.demo.base_url	firma	ustawienie	ksef.srodowiska.demo.base_url	
+backup.zrzuty_katalog_lokalny	komputer			
+backup.rclone_exe	komputer			
+backup.rclone_remote_crypt	komputer			
+backup.cele	komputer			
+podatki.nip_pracodawcow	firma	ustawienie	kpir.nip_pracodawcow	
+podatki.brak_pracodawcow	firma	ustawienie	kpir.nip_pracodawcow	
+zus.rachunek_skladkowy	firma	ustawienie	zus.rachunek_skladkowy	
+jpk.kwota_przychodu_2024	firma	ustawienie	jpk.kwota_przychodu_2024	
+jpk.kwota_przychodu_2025	firma	ustawienie	jpk.kwota_przychodu_2025	
+jpk.kod_urzedu_skarbowego	firma	ustawienie	jpk.kod_urzedu_skarbowego	
+jpk.srodowisko_domyslne	firma	ustawienie	jpk.srodowisko_domyslne	
+jpk.bramka.base_url_test	firma	ustawienie	jpk.bramka.base_url_test	
+jpk.bramka.base_url_prod	firma	ustawienie	jpk.bramka.base_url_prod	
+kpir.prog_reguly_zakupu	znika			Nowy program nie przenosi progu reguł zakupu; raport wymienia go w pominiete.
+firma.siedziba_wojewodztwo	firma	ustawienie	firma.siedziba_wojewodztwo	
+firma.siedziba_powiat	firma	ustawienie	firma.siedziba_powiat	
+firma.siedziba_gmina	firma	ustawienie	firma.siedziba_gmina	
+firma.siedziba_miejscowosc	firma	ustawienie	firma.siedziba_miejscowosc	
+firma.siedziba_ulica	firma	ustawienie	firma.siedziba_ulica	
+firma.siedziba_nr_domu	firma	ustawienie	firma.siedziba_nr_domu	
+firma.siedziba_nr_lokalu	firma	ustawienie	firma.siedziba_nr_lokalu	
+firma.siedziba_kod_pocztowy	firma	ustawienie	firma.siedziba_kod_pocztowy	
+firma.osoba_odpowiedzialna	firma	ustawienie	firma.osoba_odpowiedzialna	
+spolka.email	firma	ustawienie	spolka.email	
+spolka.kapital_zakladowy	firma	ustawienie	spolka.kapital_zakladowy	
+rok_obrotowy.poczatek	modul:ksiegi	okres_obrotowy	data_od	Początek roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
+rok_obrotowy.koniec	modul:ksiegi	okres_obrotowy	data_do	Koniec roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
+spolka.organ_zatwierdzajacy	modul:ksiegi			Plan nie ma tabeli dla uchwały organu zatwierdzającego sprawozdanie. Sprawozdanie i jego zatwierdzenie należą do modułu ksiegi, więc wartość czeka na ten moduł i nie ginie po cichu.

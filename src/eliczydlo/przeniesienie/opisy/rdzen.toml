@@ -1,0 +1,596 @@
+# Los kursów walut w module rdzen. Każda stara kolumna ma typ, a nowe tabele są zgodne z los_tabel.tsv.
+# Nowa tabela kurs_waluty ma kilka źródeł, więc odtworzenie wiąże wiersze przez przeniesienie_id.
+
+[[tabela]]
+stara = "kurs_ebc_waluty"
+nowe = ["kurs_waluty"]
+klucz = ["rok", "waluta", "dzien_kursu"]
+odtworzenie = """SELECT CAST(k.na AS INTEGER) AS rok, k.waluta, k.kurs, k.data_kursu AS dzien_kursu, k.zrodlo
+  FROM kurs_waluty k
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'kurs_ebc_waluty'
+  WHERE k.cel = 'sme_waluta'"""
+[tabela.kolumny]
+rok = "CALKOWITA"
+waluta = "TEKST"
+kurs = "KWOTA_WAL"
+dzien_kursu = "DATA"
+zrodlo = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "kurs_euro_sme"
+nowe = ["kurs_waluty"]
+klucz = ["rok", "dzien_kursu"]
+odtworzenie = """SELECT CAST(k.na AS INTEGER) AS rok, k.kurs, k.data_kursu AS dzien_kursu, k.zrodlo
+  FROM kurs_waluty k
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'kurs_euro_sme'
+  WHERE k.cel = 'sme_euro'"""
+[tabela.kolumny]
+rok = "CALKOWITA"
+kurs = "KWOTA_WAL"
+dzien_kursu = "DATA"
+zrodlo = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "maly_podatnik_kurs"
+nowe = ["kurs_waluty"]
+klucz = ["id"]
+odtworzenie = """SELECT p.stare_id AS id, CAST(k.na AS INTEGER) AS rok, k.data_kursu AS dzien_kursu, k.kurs,
+  k.tabela, k.data_publikacji
+  FROM kurs_waluty k
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'maly_podatnik_kurs'
+  WHERE k.cel = 'maly_podatnik'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rok = "CALKOWITA"
+dzien_kursu = "DATA"
+kurs = "KWOTA_WAL"
+tabela = "TEKST"
+data_publikacji = "DATA"
+# Tabela kurs_waluty nie ma kolumny na ten znacznik, więc loader go nie przenosi. Zgłoszone w raporcie.
+wpisano_ts = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "oss_kurs_ebc"
+nowe = ["kurs_waluty"]
+klucz = ["dzien"]
+odtworzenie = """SELECT k.data_kursu AS dzien, k.kurs AS kurs_pln, k.zrodlo
+  FROM kurs_waluty k
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'oss_kurs_ebc'
+  WHERE k.cel = 'oss'"""
+[tabela.kolumny]
+dzien = "DATA"
+kurs_pln = "KWOTA_WAL"
+zrodlo = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[kontrola]]
+nazwa = "kursy EBC waluty"
+kolumny = ["kurs_ebc_waluty.kurs"]
+stary = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_ebc_waluty ORDER BY dzien_kursu, waluta)"
+nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_waluta' ORDER BY data_kursu, waluta)"
+
+[[kontrola]]
+nazwa = "kursy EURO SME"
+kolumny = ["kurs_euro_sme.kurs"]
+stary = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_euro_sme ORDER BY dzien_kursu)"
+nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_euro' ORDER BY data_kursu)"
+
+[[kontrola]]
+nazwa = "kursy małego podatnika"
+kolumny = ["maly_podatnik_kurs.kurs"]
+stary = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM maly_podatnik_kurs ORDER BY dzien_kursu)"
+nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'maly_podatnik' ORDER BY data_kursu)"
+
+[[kontrola]]
+nazwa = "kursy OSS"
+kolumny = ["oss_kurs_ebc.kurs_pln"]
+stary = "SELECT group_concat(kurs_pln, ';') FROM (SELECT kurs_pln FROM oss_kurs_ebc ORDER BY dzien)"
+nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'oss' ORDER BY data_kursu)"
+
+# Profile podatkowe: okna z obu starych tabel. Odpowiedzi bez pola w profilu i karta daje odmowę w kodzie modułu.
+[[tabela]]
+stara = "profil_podatkowy"
+nowe = ["profil_pit", "profil_vat", "profil_urzad", "oswiadczenie"]
+# Klucz to numer starego profilu: dwa profile mogą mieć ten sam dzień początku, a przeniesienie_id wiąże po numerze.
+klucz = ["id"]
+# Stary program zapisuje `zaliczki_sposob` zawsze jako NULL dla ryczałtu (profil.py, _pola_zalezne_od_formy), a wpłaty
+# kwartalne ryczałtu trzyma w `zaliczki` jako `kwartalne`. Odwrócenie idzie tylko w tę stronę, więc każda zmiana wartości wychodzi w dowodzie.
+odtworzenie = """SELECT CAST(pp.stare_id AS INTEGER) AS id, pit.od AS obowiazuje_od, pit."do" AS obowiazuje_do,
+  CASE pit.forma WHEN 'LINIOWY' THEN 'liniowy' WHEN 'SKALA' THEN 'skala' WHEN 'RYCZALT' THEN 'ryczalt' END AS forma_opodatkowania,
+  CASE WHEN pit.forma = 'RYCZALT' AND pit.zaliczki = 'kwartalne' THEN NULL ELSE pit.zaliczki END AS zaliczki_sposob,
+  CASE WHEN pit.forma = 'RYCZALT' AND pit.zaliczki = 'kwartalne' THEN 'kwartalna' ELSE 'miesieczna' END AS wplaty_ryczaltu,
+  vat.status AS status_vat, vat.czestotliwosc_jpk, vat.metoda_kasowa,
+  urz.kod AS kod_urzedu_skarbowego, urz.nazwa AS nazwa_urzedu, urz.adres AS adres_urzedu, urz.nip AS nip_urzedu
+  FROM przeniesienie_id pp
+  JOIN przeniesienie_id pv ON pv.stara_tabela = pp.stara_tabela AND pv.stare_id = pp.stare_id AND pv.nowa_tabela = 'profil_vat'
+  JOIN przeniesienie_id pu ON pu.stara_tabela = pp.stara_tabela AND pu.stare_id = pp.stare_id AND pu.nowa_tabela = 'profil_urzad'
+  JOIN profil_pit pit ON pit.id = pp.nowe_id
+  JOIN profil_vat vat ON vat.id = pv.nowe_id
+  JOIN profil_urzad urz ON urz.id = pu.nowe_id
+  WHERE pp.stara_tabela = 'profil_podatkowy' AND pp.nowa_tabela = 'profil_pit'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+forma_opodatkowania = "TEKST"
+status_vat = "TEKST"
+czestotliwosc_jpk = "TEKST"
+kod_urzedu_skarbowego = "TEKST"
+nazwa_urzedu = "TEKST"
+adres_urzedu = "TEKST"
+nip_urzedu = "TEKST"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+wplaty_ryczaltu = "TEKST"
+zaliczki_sposob = "TEKST"
+posrednik_art2pkt25b = "CALKOWITA"
+wylaczenia_art113 = "TEKST"
+metoda_kasowa = "CALKOWITA"
+wczesniejsza_dzialalnosc = "CALKOWITA"
+[tabela.chwile]
+utworzono_ts = "0026"
+
+[[tabela]]
+stara = "profil_vat_spolki"
+nowe = ["profil_vat"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(pv.stare_id AS INTEGER) AS id, vat.od AS obowiazuje_od, vat."do" AS obowiazuje_do, vat.status AS status_vat,
+  vat.podstawa, vat.czestotliwosc_jpk, vat.metoda_kasowa
+  FROM przeniesienie_id pv JOIN profil_vat vat ON vat.id = pv.nowe_id
+  WHERE pv.stara_tabela = 'profil_vat_spolki' AND pv.nowa_tabela = 'profil_vat'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+status_vat = "TEKST"
+podstawa = "TEKST"
+utworzono = "CHWILA"
+entity_id = "ENTITY_ID"
+czestotliwosc_jpk = "TEKST"
+metoda_kasowa = "CALKOWITA"
+[tabela.chwile]
+utworzono = "0093"
+
+# Kartoteki firmy. Kolumna bez miejsca w nowej tabeli ma w `odtworzenie` NULL, więc dowód pokazuje stratę.
+# Czas zapisu (`utworzono_ts`, `wpisano_ts`) zapisują stare migracje 0016, 0132 i 0134 jako UTC z końcówką `Z`
+# (DEFAULT strftime), czyli w formacie nowej bazy. Przechodzi bez przeliczenia, a przeniesienie sprawdza format.
+
+[[tabela]]
+stara = "podmiot"
+nowe = ["podmiot"]
+klucz = ["id"]
+# NIP, REGON, KRS i daty biorą się z configu, bo stara tabela ich nie ma.
+odtworzenie = """SELECT p.id,
+  (SELECT u.wartosc FROM ustawienie u WHERE u.klucz = 'firma.nazwa' ORDER BY u.od DESC LIMIT 1) AS nazwa,
+  p.utworzono AS utworzono_ts
+  FROM podmiot p"""
+[tabela.kolumny]
+id = "CALKOWITA"
+entity_id = "ENTITY_ID"
+nazwa = "TEKST"                  # bez kolumny w podmiot; firma.nazwa zostaje w ustawieniu
+utworzono_ts = "CHWILA"
+
+[[tabela]]
+stara = "przeksztalcenie"
+nowe = ["forma_prawna"]
+klucz = ["id"]
+# Dzień wpisu do KRS zaczyna okno formy. Forma idzie z configu, księgę wybiera użytkownik.
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, f.od AS data_wpisu_krs
+  FROM forma_prawna f
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'forma_prawna' AND m.nowe_id = f.id AND m.stara_tabela = 'przeksztalcenie'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+data_wpisu_krs = "DATA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "ubezpieczony"
+nowe = ["osoba"]
+klucz = ["id"]
+# Aktywny 0 daje `wycofano` z dnia podanego przez użytkownika. Prawo do emerytury i stopień niepełnosprawności nie mają kolumny.
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.imie, o.nazwisko, o.pesel, o.rola,
+  CASE WHEN o.wycofano IS NULL THEN 1 ELSE 0 END AS aktywny, NULL AS utworzono_ts,
+  o.adres_wojewodztwo, o.adres_powiat, o.adres_gmina, o.adres_miejscowosc, o.adres_ulica, o.adres_nr_domu,
+  o.adres_nr_lokalu, o.adres_kod_pocztowy, o.kod_urzedu_skarbowego, NULL AS prawo_emerytury_renty,
+  NULL AS stopien_niepelnosprawnosci, o.nazwisko_rodowe, o.obywatelstwo, o.kod_zawodu,
+  o.zameldowanie_kod, o.zameldowanie_miejscowosc, o.zameldowanie_gmina, o.zameldowanie_ulica,
+  o.zameldowanie_dom, o.zameldowanie_lokal, o.zameldowanie_telefon,
+  o.zamieszkanie_kod, o.zamieszkanie_miejscowosc, o.zamieszkanie_gmina, o.zamieszkanie_ulica,
+  o.zamieszkanie_dom, o.zamieszkanie_lokal, o.zamieszkanie_telefon,
+  o.korespondencja_kod, o.korespondencja_miejscowosc, o.korespondencja_ulica, o.korespondencja_dom,
+  o.korespondencja_lokal, o.korespondencja_telefon, o.kod_oddzialu_nfz
+  FROM osoba o
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'osoba' AND m.nowe_id = o.id AND m.stara_tabela = 'ubezpieczony'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+imie = "TEKST"
+nazwisko = "TEKST"
+pesel = "TEKST"
+rola = "TEKST"
+aktywny = "CALKOWITA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+adres_wojewodztwo = "TEKST"
+adres_powiat = "TEKST"
+adres_gmina = "TEKST"
+adres_miejscowosc = "TEKST"
+adres_ulica = "TEKST"
+adres_nr_domu = "TEKST"
+adres_nr_lokalu = "TEKST"
+adres_kod_pocztowy = "TEKST"
+kod_urzedu_skarbowego = "TEKST"
+prawo_emerytury_renty = "TEKST"
+stopien_niepelnosprawnosci = "TEKST"
+nazwisko_rodowe = "TEKST"
+obywatelstwo = "TEKST"
+kod_zawodu = "TEKST"
+zameldowanie_kod = "TEKST"
+zameldowanie_miejscowosc = "TEKST"
+zameldowanie_gmina = "TEKST"
+zameldowanie_ulica = "TEKST"
+zameldowanie_dom = "TEKST"
+zameldowanie_lokal = "TEKST"
+zameldowanie_telefon = "TEKST"
+zamieszkanie_kod = "TEKST"
+zamieszkanie_miejscowosc = "TEKST"
+zamieszkanie_gmina = "TEKST"
+zamieszkanie_ulica = "TEKST"
+zamieszkanie_dom = "TEKST"
+zamieszkanie_lokal = "TEKST"
+zamieszkanie_telefon = "TEKST"
+korespondencja_kod = "TEKST"
+korespondencja_miejscowosc = "TEKST"
+korespondencja_ulica = "TEKST"
+korespondencja_dom = "TEKST"
+korespondencja_lokal = "TEKST"
+korespondencja_telefon = "TEKST"
+kod_oddzialu_nfz = "TEKST"
+
+[[tabela]]
+stara = "umowa"
+nowe = ["umowa"]
+klucz = ["id"]
+# Dokument przenosi osobny moduł, więc `dokument_id` nie jest w odtworzeniu (los KLUCZ_NIEGOTOWY).
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.rodzaj, u.nazwa, u.kontrahent, u.numer,
+  u.data_wygasniecia, u.bezterminowa, u.uwagi, NULL AS utworzono, u.zamknieta_dnia
+  FROM umowa u
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'umowa' AND m.nowe_id = u.id AND m.stara_tabela = 'umowa'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rodzaj = "TEKST"
+nazwa = "TEKST"
+kontrahent = "TEKST"
+numer = "TEKST"
+data_wygasniecia = "DATA"
+bezterminowa = "CALKOWITA"
+dokument_id = "KLUCZ_NIEGOTOWY"
+uwagi = "TEKST"
+utworzono = "CHWILA"
+entity_id = "ENTITY_ID"
+zamknieta_dnia = "DATA"
+
+[[tabela]]
+stara = "wspolnik_spolki"
+nowe = ["wspolnik"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, w.nazwa, w.udzial_licznik, w.udzial_mianownik,
+  CASE w.forma WHEN 'LINIOWY' THEN 'liniowy' WHEN 'SKALA' THEN 'skala' WHEN 'RYCZALT' THEN 'ryczalt' END AS forma_opodatkowania,
+  w.utworzono AS wpisano_ts, w.od AS obowiazuje_od, w."do" AS obowiazuje_do
+  FROM wspolnik w
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wspolnik' AND m.nowe_id = w.id AND m.stara_tabela = 'wspolnik_spolki'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+nazwa = "TEKST"
+udzial_licznik = "CALKOWITA"
+udzial_mianownik = "CALKOWITA"
+forma_opodatkowania = "TEKST"
+wpisano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+
+[[tabela]]
+stara = "okres_zawieszenia"
+nowe = ["okres_zawieszenia"]
+klucz = ["id"]
+# `przychody_kasowe` nie ma kolumny w okres_zawieszenia.
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.od, o."do" AS "do", o.podstawa, NULL AS utworzono,
+  o.rejestr, NULL AS przychody_kasowe
+  FROM okres_zawieszenia o
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_zawieszenia' AND m.nowe_id = o.id AND m.stara_tabela = 'okres_zawieszenia'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+od = "DATA"
+do = "DATA"
+podstawa = "TEKST"
+utworzono = "CHWILA"
+entity_id = "ENTITY_ID"
+przychody_kasowe = "CALKOWITA"
+rejestr = "TEKST"
+
+# Kontrahent z kartoteki: NIP i nazwa z kontrahenci_cache, cecha z kontrahent_powiazany. Ta sama osoba daje jeden wiersz.
+# Status VAT i data zapisu należą do modułu bank, który jeszcze nie jest zbudowany. Niepuste wartości zatrzymują przeniesienie (KLUCZ_NIEGOTOWY).
+[[tabela]]
+stara = "kontrahenci_cache"
+nowe = ["kontrahent", "kontrahent_sprawdzenie"]
+klucz = ["nip"]
+odtworzenie = """SELECT k.nip, k.nazwa, k.adres, NULL AS data_zapisu, NULL AS status_vat
+  FROM kontrahent k
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'kontrahent' AND m.nowe_id = k.id AND m.stara_tabela = 'kontrahenci_cache'"""
+[tabela.kolumny]
+nip = "TEKST"
+nazwa = "TEKST"
+adres = "TEKST"
+data_zapisu = "KLUCZ_NIEGOTOWY"
+status_vat = "KLUCZ_NIEGOTOWY"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "kontrahent_powiazany"
+nowe = ["kontrahent"]
+klucz = ["identyfikator"]
+# Identyfikator z samym NIP dostaje prefiks PL, więc odtworzenie pokaże tę różnicę.
+odtworzenie = """SELECT k.identyfikator, k.powiazany AS podmiot_powiazany, NULL AS utworzono_ts
+  FROM kontrahent k
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'kontrahent' AND m.nowe_id = k.id AND m.stara_tabela = 'kontrahent_powiazany'"""
+[tabela.kolumny]
+identyfikator = "TEKST"
+podmiot_powiazany = "CALKOWITA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Zmiana daje okno wartości. Zmiana statusu VAT nie ma jeszcze przeniesienia i daje odmowę w kodzie modułu.
+[[tabela]]
+stara = "zmiana_ustawienia"
+nowe = ["ustawienie", "profil_vat"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.klucz, NULL AS z_wartosci, u.wartosc AS na_wartosc,
+  u.od AS obowiazuje_od, NULL AS zastosowano_ts, NULL AS dziennik_wpis_id
+  FROM ustawienie u
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'ustawienie' AND m.nowe_id = u.id AND m.stara_tabela = 'zmiana_ustawienia'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+klucz = "TEKST"
+z_wartosci = "TEKST"
+na_wartosc = "TEKST"
+obowiazuje_od = "DATA"
+zastosowano_ts = "CHWILA"
+dziennik_wpis_id = "CALKOWITA"
+entity_id = "ENTITY_ID"
+
+# Wpłaty do urzędów. Rodzaje wracają z nowych nazw na stare przez odwrócenie tabeli z FF. Dokument i pola
+# wskazujące na inne moduły to KLUCZ_NIEGOTOWY: ich stare wartości zatrzymują przeniesienie, aż przeniesie je właściciel.
+[[tabela]]
+stara = "wplata"
+nowe = ["wplata"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  CASE w.rodzaj WHEN 'zus_platnika' THEN 'skladki_zus_platnika' WHEN 'zus_bez_podzialu' THEN 'skladki_zus_platnika'
+    WHEN 'pit_zaliczka' THEN 'zaliczka_pit' WHEN 'ryczalt' THEN 'zaliczka_ryczaltu' WHEN 'pit_roczny' THEN 'doplata_z_zeznania'
+    WHEN 'pit_zaliczka_odsetki' THEN 'odsetki_zaliczek_pit' WHEN 'cit_zaliczka' THEN 'zaliczka_cit' WHEN 'pit4' THEN 'zaliczka_pit4'
+    WHEN 'pit8ar' THEN 'zaliczka_pit8ar' WHEN 'zus_zdrowotna' THEN 'skladka_zdrowotna' WHEN 'zus_spoleczne' THEN 'skladki_spoleczne_wlasciciela'
+    ELSE w.rodzaj END AS rodzaj,
+  w.data AS data_wplaty, w.okres, CASE WHEN w.kwota_gr < 0 THEN '-' ELSE '' END || printf('%d.%02d', ABS(w.kwota_gr) / 100, ABS(w.kwota_gr) % 100) AS kwota,
+  w.uwagi, w.utworzono, NULL AS wyciag_pozycja_id, NULL AS pewnosc_uzgodnienia, w.dokument_id,
+  NULL AS dekret_id, NULL AS kpir_wpis_id, NULL AS okres_obrotowy_id
+  FROM wplata w
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wplata' AND m.nowe_id = w.id AND m.stara_tabela = 'wplata'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rodzaj = "TEKST"
+data_wplaty = "DATA"
+okres = "TEKST"
+kwota = "KWOTA"
+uwagi = "TEKST"
+utworzono = "CHWILA"
+entity_id = "ENTITY_ID"
+wyciag_pozycja_id = "KLUCZ_NIEGOTOWY"
+pewnosc_uzgodnienia = "TEKST"
+dokument_id = "KLUCZ_NIEGOTOWY"
+dekret_id = "KLUCZ_NIEGOTOWY"
+kpir_wpis_id = "KLUCZ_NIEGOTOWY"
+okres_obrotowy_id = "KLUCZ_NIEGOTOWY"
+
+# Suma groszy każdego starego rodzaju wpłaty. Nowe rodzaje z JDG i spółki wracają do `skladki_zus_platnika`.
+# Kolumna `pewnosc_uzgodnienia` nie ma miejsca w nowej tabeli, więc jej wartości nie przechodzą przez tę kontrolę.
+[[kontrola]]
+nazwa = "wpłaty według rodzaju"
+kolumny = ["wplata.kwota"]
+stary = "SELECT group_concat(rodzaj || '=' || suma, ';') FROM (SELECT rodzaj, SUM(CAST(ROUND(CAST(kwota AS REAL) * 100) AS INTEGER)) AS suma FROM wplata GROUP BY rodzaj ORDER BY rodzaj)"
+nowy = "SELECT group_concat(rodzaj || '=' || suma, ';') FROM (SELECT CASE rodzaj WHEN 'zus_platnika' THEN 'skladki_zus_platnika' WHEN 'zus_bez_podzialu' THEN 'skladki_zus_platnika' WHEN 'pit_zaliczka' THEN 'zaliczka_pit' WHEN 'ryczalt' THEN 'zaliczka_ryczaltu' WHEN 'pit_roczny' THEN 'doplata_z_zeznania' WHEN 'pit_zaliczka_odsetki' THEN 'odsetki_zaliczek_pit' WHEN 'cit_zaliczka' THEN 'zaliczka_cit' WHEN 'pit4' THEN 'zaliczka_pit4' WHEN 'pit8ar' THEN 'zaliczka_pit8ar' WHEN 'zus_zdrowotna' THEN 'skladka_zdrowotna' WHEN 'zus_spoleczne' THEN 'skladki_spoleczne_wlasciciela' ELSE rodzaj END AS rodzaj, SUM(kwota_gr) AS suma FROM wplata GROUP BY 1 ORDER BY 1)"
+
+# Rejestr złożeń. Słowniki kanału, statusu i źródła sprawdza rdzen_dokumenty.py. Złożenia z wysyłek przenosi osobny krok.
+[[tabela]]
+stara = "zlozenie"
+nowe = ["zlozenie"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.kanal, z.rodzaj, z.okres, z.identyfikator, z.numer_dokumentu,
+  CASE WHEN z.kwota_gr IS NULL THEN NULL ELSE printf('%s%d.%02d', CASE WHEN z.kwota_gr < 0 THEN '-' ELSE '' END, ABS(z.kwota_gr) / 100, ABS(z.kwota_gr) % 100) END AS kwota,
+  z.zlozono, z.status, z.zrodlo, z.sciezka_potwierdzenia, z.uwagi, z.utworzono, NULL AS entity_id, z.sha256_pliku
+  FROM zlozenie z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zlozenie' AND m.nowe_id = z.id AND m.stara_tabela = 'zlozenie'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+kanal = "TEKST"
+rodzaj = "TEKST"
+okres = "TEKST"
+identyfikator = "TEKST"
+numer_dokumentu = "CALKOWITA"
+kwota = "KWOTA"
+zlozono = "CHWILA"
+status = "TEKST"
+zrodlo = "TEKST"
+sciezka_potwierdzenia = "TEKST"
+uwagi = "TEKST"
+utworzono = "CHWILA"
+entity_id = "ENTITY_ID"
+sha256_pliku = "TEKST"
+
+[[kontrola]]
+nazwa = "złożenia, liczba"
+kolumny = ["zlozenie.id"]
+stary = "SELECT COUNT(*) FROM zlozenie"
+nowy = "SELECT COUNT(*) FROM zlozenie"
+
+[[kontrola]]
+nazwa = "złożenia, suma kwot w groszach"
+kolumny = ["zlozenie.kwota"]
+stary = "SELECT SUM(CAST(ROUND(CAST(kwota AS REAL) * 100) AS INTEGER)) FROM zlozenie"
+nowy = "SELECT SUM(kwota_gr) FROM zlozenie"
+
+# Kopie zapasowe. Rodzaj ma ten sam zbiór wartości w starym CHECK i w nowej tabeli.
+[[tabela]]
+stara = "kopia_zapasowa"
+nowe = ["kopia_zapasowa"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, k.rodzaj, k.udane, k.nazwa_pliku, k.sha256,
+  k.rozmiar AS rozmiar_bajtow, k.lokalizacja, k.szczegoly, k.wykonano AS wykonano_ts, NULL AS entity_id
+  FROM kopia_zapasowa k
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'kopia_zapasowa' AND m.nowe_id = k.id AND m.stara_tabela = 'kopia_zapasowa'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rodzaj = "TEKST"
+udane = "CALKOWITA"
+nazwa_pliku = "TEKST"
+sha256 = "TEKST"
+rozmiar_bajtow = "CALKOWITA"
+lokalizacja = "TEKST"
+szczegoly = "TEKST"
+wykonano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Kartoteka dokumentów. Treść siedzi w `plik`, a `plik_id` wiąże oba 1 do 1, więc odtworzenie łączy tabele.
+# Wskazanie na wiersz innego modułu wraca tą samą nazwą encji, ale odtwarza ją stara tabela z przeniesienie_id.
+[[tabela]]
+stara = "dokument"
+nowe = ["dokument", "plik"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.rodzaj, d.numer_dokumentu, d.nr_ksef, d.kontrahent_nip,
+  d.data_dokumentu, kwota_tekst(d.kwota_brutto_gr) AS kwota_brutto, p.sha256 AS hash_sha256, p.rozmiar AS rozmiar_bajtow,
+  p.sciezka, d.zrodlo, d.wersja,
+  (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2 WHERE m2.stara_tabela = 'dokument' AND m2.nowa_tabela = 'dokument' AND m2.nowe_id = d.poprzednia_wersja_id) AS poprzednia_wersja_id,
+  (SELECT m3.stara_tabela FROM przeniesienie_id m3 WHERE m3.nowa_tabela = d.tabela AND m3.nowe_id = d.wiersz_id LIMIT 1) AS encja_typ,
+  (SELECT CAST(m3.stare_id AS INTEGER) FROM przeniesienie_id m3 WHERE m3.nowa_tabela = d.tabela AND m3.nowe_id = d.wiersz_id LIMIT 1) AS encja_id,
+  d.utworzono AS dodano_ts, NULL AS entity_id
+  FROM dokument d
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'dokument' AND m.nowe_id = d.id AND m.stara_tabela = 'dokument'
+  JOIN plik p ON p.id = d.plik_id"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rodzaj = "TEKST"
+numer_dokumentu = "TEKST"
+nr_ksef = "TEKST"
+kontrahent_nip = "TEKST"
+data_dokumentu = "DATA"
+kwota_brutto = "KWOTA"
+hash_sha256 = "TEKST"
+rozmiar_bajtow = "CALKOWITA"
+sciezka = "TEKST"
+zrodlo = "TEKST"
+wersja = "CALKOWITA"
+poprzednia_wersja_id = "CALKOWITA"
+encja_typ = "TEKST"
+encja_id = "CALKOWITA"
+dodano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[kontrola]]
+nazwa = "dokumenty, suma kwot brutto"
+kolumny = ["dokument.kwota_brutto"]
+stary = "SELECT SUM(CAST(ROUND(CAST(kwota_brutto AS REAL) * 100) AS INTEGER)) FROM dokument"
+nowy = "SELECT SUM(d.kwota_brutto_gr) FROM dokument d"
+
+# Rozstrzygnięcia pary dokumentów. Numery dokumentów idą przez mapę id, bo tabela dokumentów zachowuje stare numery.
+[[tabela]]
+stara = "rozstrzygniecie_duplikatu"
+nowe = ["rozstrzygniecie_duplikatu"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, r.dokument_a_id, r.dokument_b_id, r.rozstrzygniecie,
+  r.utworzono AS rozstrzygnieto_ts, NULL AS entity_id
+  FROM rozstrzygniecie_duplikatu r
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'rozstrzygniecie_duplikatu' AND m.nowe_id = r.id AND m.stara_tabela = 'rozstrzygniecie_duplikatu'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+dokument_a_id = "CALKOWITA"
+dokument_b_id = "CALKOWITA"
+rozstrzygniecie = "TEKST"
+rozstrzygnieto_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Plik oczekujący wskazuje wpis dziennika. Wpis dziennika ma ten sam numer co w starej bazie, więc odtworzenie go nie mapuje.
+[[tabela]]
+stara = "plik_oczekujacy"
+nowe = ["plik_oczekujacy"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, po.dziennik_id AS wpis_id, po.sciezka, po.bajty,
+  po.utworzono AS utworzono_ts, NULL AS entity_id
+  FROM plik_oczekujacy po
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'plik_oczekujacy' AND m.nowe_id = po.id AND m.stara_tabela = 'plik_oczekujacy'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+wpis_id = "CALKOWITA"
+sciezka = "TEKST"
+bajty = "BLOB"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Stara kolejka zadań to historia w wykonanie_operacji. Token, parametry i stare czasy niesie `dane_json`, a stan mapuje się 1 do 1.
+[[tabela]]
+stara = "kolejka_zadan"
+nowe = ["wykonanie_operacji"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  json_extract(w.dane_json, '$.token_operacji') AS token_operacji,
+  substr(w.operacja, 7) AS rodzaj,
+  json_extract(w.dane_json, '$.parametry') AS parametry,
+  CASE w.stan WHEN 'wykonane' THEN 'zakonczone' WHEN 'blad' THEN 'blad' WHEN 'niepewne' THEN 'w_toku' WHEN 'odmowa' THEN 'oczekuje' END AS stan,
+  w.wynik_json AS wynik, w.zlecono AS zlecono_ts, w.rozpoczeto AS rozpoczeto_ts,
+  json_extract(w.dane_json, '$.zakonczono_ts') AS zakonczono_ts,
+  json_extract(w.dane_json, '$.command_id') AS command_id,
+  json_extract(w.dane_json, '$.entity_id') AS entity_id
+  FROM wykonanie_operacji w
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wykonanie_operacji' AND m.nowe_id = w.id AND m.stara_tabela = 'kolejka_zadan'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+token_operacji = "TEKST"
+rodzaj = "TEKST"
+parametry = "TEKST"
+stan = "TEKST"
+wynik = "TEKST"
+zlecono_ts = "CHWILA"
+rozpoczeto_ts = "CHWILA"
+zakonczono_ts = "CHWILA"
+command_id = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "dziennik_zdarzen"
+nowe = ["dziennik_zdarzen", "zdarzenie_podmiotu"]
+klucz = ["id"]
+# Wpis bez polecenia dostaje w nowej bazie `przeniesienie:<id>`, więc odtworzenie zwraca dla niego NULL.
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  d.czas AS ts,
+  d.operacja AS operacja,
+  d.przed_json AS dane_przed,
+  d.po_json AS dane_po,
+  CASE WHEN substr(d.id_polecenia, 1, 14) = 'przeniesienie:' THEN NULL ELSE d.id_polecenia END AS command_id,
+  NULLIF(d.wejscie, 'stara:bez_zrodla') AS source,
+  d.powod AS reason
+  FROM dziennik_zdarzen d
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'dziennik_zdarzen' AND m.nowe_id = d.id AND m.stara_tabela = 'dziennik_zdarzen'"""
+# Dowód porównuje tylko kolumny, które odtworzenie zwraca. `source` to `wejscie` nowego dziennika: pusty
+# zapis wejścia (`stara:bez_zrodla`) wraca jako NULL. `encja` i `encja_id` odtworzenie nie zwraca, bo wskazanie
+# idzie przez tabelę przeniesienie_dziennik.
+[tabela.kolumny]
+id = "CALKOWITA"
+ts = "CHWILA"
+operacja = "TEKST"
+dane_przed = "TEKST"
+dane_po = "TEKST"
+command_id = "TEKST_PUSTY_TO_NULL"
+source = "TEKST_PUSTY_TO_NULL"
+reason = "TEKST_PUSTY_TO_NULL"
+entity_id = "ENTITY_ID"

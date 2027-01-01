@@ -1,0 +1,223 @@
+"""Przeniesienie kursów, profilu VAT i ustawień z modułu rdzen.
+
+Każdy test działa na małej starej bazie w katalogu tymczasowym. Dane są fikcyjne.
+Tabele nowej bazy są uproszczone do kolumn, których używa moduł, zgodnie z kontraktem FF.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator, Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.przeniesienie.cel import Cel, RodzajOdpowiedzi, WyborSprawy
+from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
+from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik.zegar import Zegar
+
+ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
+
+STARE_TABELE = """
+CREATE TABLE kurs_ebc_waluty (rok INTEGER, waluta TEXT, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
+CREATE TABLE kurs_euro_sme (rok INTEGER, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
+CREATE TABLE maly_podatnik_kurs (
+  id INTEGER PRIMARY KEY, rok INTEGER, dzien_kursu TEXT, kurs TEXT, tabela TEXT, data_publikacji TEXT,
+  wpisano_ts TEXT, entity_id TEXT);
+CREATE TABLE oss_kurs_ebc (dzien TEXT, kurs_pln TEXT, zrodlo TEXT, entity_id TEXT);
+"""
+
+NOWE_TABELE = """
+CREATE TABLE przeniesienie_id (
+  stara_tabela TEXT NOT NULL, stare_id TEXT NOT NULL, nowa_tabela TEXT NOT NULL, nowe_id INTEGER NOT NULL,
+  PRIMARY KEY (stara_tabela, stare_id, nowa_tabela, nowe_id)) STRICT;
+CREATE TABLE kurs_waluty (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, cel TEXT NOT NULL, waluta TEXT NOT NULL, w_walucie TEXT NOT NULL,
+  na TEXT NOT NULL, data_kursu TEXT NOT NULL, kurs TEXT NOT NULL, tabela TEXT, data_publikacji TEXT,
+  zrodlo TEXT, utworzono TEXT NOT NULL);
+CREATE TABLE ustawienie (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, klucz TEXT NOT NULL, wartosc TEXT NOT NULL,
+  od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
+CREATE TABLE profil_vat (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL,
+  od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
+"""
+
+PIERWSZY_DZIEN = "2026-01-01"
+
+
+@pytest.fixture
+def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(tmp_path / "stara.sqlite")
+    conn.executescript(STARE_TABELE)
+    yield conn
+    conn.close()
+
+
+@pytest.fixture
+def nowa(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(tmp_path / "nowa.sqlite")
+    conn.executescript(NOWE_TABELE)
+    yield conn
+    conn.close()
+
+
+def _przenies(
+    stara: sqlite3.Connection,
+    nowa: sqlite3.Connection,
+    konfiguracja: Mapping[str, object] | None = None,
+    wybory: tuple[WyborSprawy, ...] = (),
+) -> Cel:
+    cel = Cel(nowa, wybory, ZEGAR)
+    kartoteki(Zrodlo(polaczenie=stara, konfiguracja=konfiguracja or {}), cel)
+    return cel
+
+
+def _liczba(nowa: sqlite3.Connection, sql: str) -> int:
+    wynik = nowa.execute(sql).fetchone()
+    assert wynik is not None
+    return int(wynik[0])
+
+
+def _dodaj_maly(stara: sqlite3.Connection, wiersze: list[tuple[int, int, str, str]]) -> None:
+    stara.executemany(
+        "INSERT INTO maly_podatnik_kurs (id, rok, dzien_kursu, kurs) VALUES (?, ?, ?, ?)",
+        wiersze,
+    )
+
+
+def test_dwa_jednakowe_kursy_daja_jeden_wiersz_z_dwoma_pochodzeniami(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500"), (2, 2026, "2026-03-31", "4.2500")])
+
+    cel = _przenies(stara, nowa)
+
+    assert cel.sprawy == ()
+    assert _liczba(nowa, "SELECT COUNT(*) FROM kurs_waluty") == 1
+    assert _liczba(nowa, "SELECT COUNT(*) FROM przeniesienie_id WHERE nowa_tabela = 'kurs_waluty'") == 2
+
+
+def test_kursy_o_roznym_cel_daja_dwa_wiersze(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    stara.execute("INSERT INTO kurs_euro_sme (rok, kurs, dzien_kursu) VALUES (2026, '4.2500', '2026-03-31')")
+    _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500")])
+
+    _przenies(stara, nowa)
+
+    cele = [r[0] for r in nowa.execute("SELECT cel FROM kurs_waluty ORDER BY cel").fetchall()]
+    assert cele == ["maly_podatnik", "sme_euro"]
+
+
+def test_kursy_4_2500_i_4_2501_na_ten_sam_klucz_to_sprawa(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500"), (2, 2026, "2026-03-31", "4.2501")])
+
+    cel = _przenies(stara, nowa)
+
+    assert len(cel.sprawy) == 1
+    sprawa = cel.sprawy[0]
+    assert sprawa.rodzaj is RodzajOdpowiedzi.WYBOR
+    assert sprawa.wybory == ("4.2500", "4.2501")
+    assert _liczba(nowa, "SELECT COUNT(*) FROM kurs_waluty") == 0
+
+    wybor = WyborSprawy(sprawa=sprawa.sprawa, wybor="4.2501", powod="Kurs z komunikatu NBP")
+    _przenies(stara, nowa, wybory=(wybor,))
+
+    assert nowa.execute("SELECT kurs FROM kurs_waluty").fetchall() == [("4.2501",)]
+
+
+def test_oss_na_koniec_kwartalu_gdy_pierwsza_publikacja_najwyzej_7_dni_po_nim(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    stara.executemany(
+        "INSERT INTO oss_kurs_ebc (dzien, kurs_pln) VALUES (?, ?)",
+        [
+            ("2026-04-03", "4.1000"),
+            ("2026-04-20", "4.1100"),
+            ("2026-06-15", "4.1200"),
+            ("2026-06-30", "4.1300"),
+            ("2026-07-02", "4.1400"),
+        ],
+    )
+
+    _przenies(stara, nowa)
+
+    na = nowa.execute("SELECT data_kursu, na FROM kurs_waluty WHERE cel = 'oss' ORDER BY data_kursu").fetchall()
+    # Brak wiersza na 31.03 przesuwa 03.04 na koniec kwartału. Wiersz na 30.06 blokuje przesunięcie 02.07.
+    assert na == [
+        ("2026-04-03", "2026-03-31"),
+        ("2026-04-20", "2026-04-20"),
+        ("2026-06-15", "2026-06-15"),
+        ("2026-06-30", "2026-06-30"),
+        ("2026-07-02", "2026-07-02"),
+    ]
+
+
+def test_status_vat_bez_daty_daje_sprawe_o_date(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    konfiguracja = {"dzialalnosc": {"status_vat": "niezarejestrowany"}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+
+    assert len(cel.sprawy) == 1
+    assert cel.sprawy[0].rodzaj is RodzajOdpowiedzi.DATA
+    assert _liczba(nowa, "SELECT COUNT(*) FROM profil_vat") == 0
+
+    wybor = WyborSprawy(sprawa=cel.sprawy[0].sprawa, wybor=PIERWSZY_DZIEN, powod="Data z zgłoszenia VAT-R")
+    _przenies(stara, nowa, konfiguracja, wybory=(wybor,))
+
+    assert nowa.execute("SELECT status, od FROM profil_vat").fetchall() == [("niezarejestrowany", PIERWSZY_DZIEN)]
+
+
+def test_nip_pracodawcow_po_podaniu_daty_daje_liste_w_ustawieniu(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    konfiguracja = {"podatki": {"nip_pracodawcow": ["1122003017", "1122003052"], "brak_pracodawcow": False}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+    wybor = WyborSprawy(sprawa=cel.sprawy[0].sprawa, wybor=PIERWSZY_DZIEN, powod="Data zatrudnienia")
+    _przenies(stara, nowa, konfiguracja, wybory=(wybor,))
+
+    assert nowa.execute("SELECT klucz, wartosc, od FROM ustawienie").fetchall() == [
+        ("kpir.nip_pracodawcow", "1122003017,1122003052", PIERWSZY_DZIEN),
+    ]
+
+
+def test_brak_pracodawcow_daje_wiersz_z_pusta_wartoscia(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    konfiguracja = {"podatki": {"nip_pracodawcow": [], "brak_pracodawcow": True}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+    wybor = WyborSprawy(sprawa=cel.sprawy[0].sprawa, wybor=PIERWSZY_DZIEN, powod="Brak pracodawców")
+    _przenies(stara, nowa, konfiguracja, wybory=(wybor,))
+
+    assert nowa.execute("SELECT klucz, wartosc FROM ustawienie").fetchall() == [("kpir.nip_pracodawcow", "")]
+
+
+def test_pusta_lista_bez_deklaracji_nie_daje_wiersza(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    konfiguracja = {"podatki": {"nip_pracodawcow": [], "brak_pracodawcow": False}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+
+    assert cel.sprawy == ()
+    assert _liczba(nowa, "SELECT COUNT(*) FROM ustawienie") == 0
+
+
+def test_nieznany_klucz_konfiguracji_to_odmowa(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    konfiguracja = {"dzialalnosc": {"nowy_klucz": "x"}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+
+    assert [o.kod for o in cel.odmowy] == ["przeniesienie.nieznany_klucz"]
+    assert _liczba(nowa, "SELECT COUNT(*) FROM ustawienie") == 0
+
+
+def test_klucz_komputera_zostaje_w_pliku(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    konfiguracja = {"sciezki": {"baza_danych": "dane/eliczydlo.db"}}
+
+    cel = _przenies(stara, nowa, konfiguracja)
+
+    assert cel.odmowy == ()
+    assert cel.sprawy == ()
+    assert _liczba(nowa, "SELECT COUNT(*) FROM ustawienie") == 0

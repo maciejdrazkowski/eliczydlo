@@ -1,0 +1,594 @@
+"""Przełączenie firmy na nowe księgi: sprawdzenie, zgoda, podgląd i wykonanie.
+
+`sprawdz` i `zatwierdz` działają przy pracującym starym programie i nie zmieniają starej bazy.
+`wykonaj` działa tylko w osobnym procesie CLI. Stara baza jest zablokowana od kopii do zwolnienia,
+a nowy plik powstaje pod nazwą roboczą. Dopiero zmiana nazwy przełącza firmę.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from eliczydlo import __version__
+from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.przeniesienie.alarm import plik_wal, rozmiar_i_zmiana, skroty_starej
+from eliczydlo.przeniesienie.blokada import zablokuj
+from eliczydlo.przeniesienie.budowa import OPISY_DIR, zbuduj
+from eliczydlo.przeniesienie.cel import WyborSprawy
+from eliczydlo.przeniesienie.dowod import skrot_tabeli
+from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
+from eliczydlo.przeniesienie.raport import Raport
+from eliczydlo.przeniesienie.zrodlo import otworz_kopie, schemat
+from eliczydlo.silnik import baza, potwierdzenie
+from eliczydlo.silnik.baza.chwila import chwila_utc
+from eliczydlo.silnik.baza.kopia import zrob_kopie
+from eliczydlo.silnik.kodek import do_json, z_json
+from eliczydlo.silnik.kontekst import KontekstProgramu
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.stan_firmy import (
+    StanFirmy,
+    StanZnacznika,
+    Znacznik,
+    napraw_znacznik,
+    sciezka_nowej,
+    sciezka_starej,
+    stan_firmy,
+    zapisz_znacznik,
+)
+
+NAZWA_ROBOCZEJ = "eliczydlo.ksiegi.robocza"
+NAZWA_PODGLADU = "eliczydlo.podglad.sqlite"
+KATALOG_PRZENIESIENIA = "przeniesienie"
+KATALOG_KOPII = "kopie-ksiag"
+KATALOG_SPRAWDZENIA = "sprawdzenie"
+NAZWA_RAPORTU = "raport.json"
+NAZWA_ZATWIERDZENIA = "zatwierdzenie.json"
+NAZWA_KOPII_STAREJ = "stara.db"
+NAZWA_NOWEJ_SPRAWDZENIA = "nowa.sqlite"
+# Katalog kopii powstaje z tą końcówką i dostaje nazwę z czasem dopiero po sprawdzeniu kopii.
+KONCOWKA_NIEPELNEJ = ".niepelna"
+# Tabele wysyłek, w których pusty `wynik` oznacza wysyłkę bez znanego wyniku.
+TABELE_WYSYLEK = ("proba_wysylki_jpk", "proba_wysylki_jpk_v7k", "proba_wysylki_ksef")
+# Zapas miejsca na dysku ponad rozmiar starej bazy z `-wal`, bo kopia i nowy plik zajmują go razem.
+MNOZNIK_MIEJSCA = 4
+_NAZWA_TABELI = re.compile(r"[a-z][a-z0-9_]*")
+
+
+@dataclass(frozen=True, slots=True)
+class Zatwierdzenie:
+    """Zgoda użytkownika na konkretny raport. `skrot` to skrót raportu, na który się zgodzono."""
+
+    skrot: str
+    wybory: tuple[WyborSprawy, ...]
+    osoba: str
+    czas: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PolecenieWykonaj:
+    skrot_raportu: str
+
+
+@dataclass(frozen=True, slots=True)
+class PodgladWykonania:
+    """Wszystko, co decyduje o skutku `wykonaj`. Nie zawiera bieżącego czasu, więc skrót jest stały."""
+
+    skrot_raportu: str
+    skutki: tuple[str, ...]
+    raport: Raport
+    zatwierdzenie: Zatwierdzenie
+
+
+@dataclass(frozen=True, slots=True)
+class WynikPrzelaczenia:
+    stan_firmy: StanFirmy
+    powtorzone: bool
+    ostrzezenia: tuple[str, ...]
+
+
+def sprawdz(k: KontekstProgramu, wybory: tuple[WyborSprawy, ...], *, podglad: bool = False) -> Raport:
+    """Buduje nowy plik z kopii starej bazy i zapisuje raport. Stara baza zostaje bez zmian.
+
+    Z `podglad=True` plik zostaje jako `eliczydlo.podglad.sqlite`, który strona otwiera tylko do odczytu.
+    """
+    stara = stara_firmy(k)
+    _wymagaj_starej(stara)
+    katalog = katalog_przeniesienia(stara)
+    pracy = katalog / KATALOG_SPRAWDZENIA
+    _usun_katalog(pracy)
+    _usun_plik(stara.parent / NAZWA_PODGLADU)
+    pracy.mkdir(parents=True)
+    try:
+        kopia = pracy / NAZWA_KOPII_STAREJ
+        _kopia_do_odczytu(stara, kopia)
+        nowa = pracy / NAZWA_NOWEJ_SPRAWDZENIA
+        raport = zbuduj(kopia, _config(k), nowa, _moduly(), wybory, k.zegar, czesciowo=True)
+        zapisz_plik(katalog / NAZWA_RAPORTU, do_json(raport))
+        if podglad and nowa.exists():
+            os.replace(nowa, stara.parent / NAZWA_PODGLADU)
+    finally:
+        _usun_katalog(pracy)
+    return raport
+
+
+def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) -> None:
+    """Zapisuje zgodę na raport o tym skrócie. Inny skrót albo otwarta sprawa nic nie zapisują."""
+    stara = stara_firmy(k)
+    _wymagaj_starej(stara)
+    katalog = katalog_przeniesienia(stara)
+    raport = _czytaj_raport(katalog)
+    if raport.skrot != skrot:
+        raise Odmowa(
+            kod="przeniesienie.raport_nieaktualny",
+            komunikat="Zgoda dotyczy innego raportu niż ostatni wynik sprawdzenia.",
+            co_dalej="Uruchom sprawdzenie jeszcze raz i zatwierdź raport z ekranu.",
+        )
+    if raport.sprawy:
+        raise Odmowa(
+            kod="przeniesienie.sprawy_otwarte",
+            komunikat=f"Otwarte sprawy: {len(raport.sprawy)}.",
+            co_dalej="Rozstrzygnij sprawy i uruchom sprawdzenie ponownie.",
+        )
+    _odmowa_raportu(raport)
+    zatwierdzenie = Zatwierdzenie(skrot=skrot, wybory=wybory, osoba=k.wykonawca.osoba, czas=k.zegar.teraz())
+    zapisz_plik(katalog / NAZWA_ZATWIERDZENIA, do_json(zatwierdzenie))
+
+
+def podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonania:
+    """Pokazuje, co `wykonaj` zrobi, bez zapisu. Brak zgody albo nowszy raport to odmowa."""
+    stara = stara_firmy(k)
+    _wymagaj_starej(stara)
+    katalog = katalog_przeniesienia(stara)
+    zatwierdzenie = _czytaj_zatwierdzenie(katalog)
+    if zatwierdzenie.skrot != p.skrot_raportu:
+        raise Odmowa(
+            kod="przeniesienie.brak_zatwierdzenia",
+            komunikat="Ostatnia zgoda dotyczy innego raportu.",
+            co_dalej="Zatwierdź raport z ostatniego sprawdzenia.",
+        )
+    raport = _czytaj_raport(katalog)
+    if raport.skrot != p.skrot_raportu:
+        raise Odmowa(
+            kod="przeniesienie.raport_nieaktualny",
+            komunikat="Po zgodzie uruchomiono sprawdzenie, które dało inny raport.",
+            co_dalej="Zatwierdź raport z ostatniego sprawdzenia.",
+        )
+    if raport.sprawy:
+        raise Odmowa(
+            kod="przeniesienie.sprawy_otwarte",
+            komunikat=f"Otwarte sprawy: {len(raport.sprawy)}.",
+            co_dalej="Rozstrzygnij sprawy i uruchom sprawdzenie ponownie.",
+        )
+    _odmowa_raportu(raport)
+    nowa = sciezka_nowej(stara)
+    return PodgladWykonania(
+        skrot_raportu=p.skrot_raportu,
+        skutki=_skutki(nowa, raport),
+        raport=raport,
+        zatwierdzenie=zatwierdzenie,
+    )
+
+
+def _odmowa_raportu(raport: Raport) -> None:
+    """Pierwsza odmowa z budowy, np. karta podatkowa, odmawia zgody i przełączenia.
+
+    Wspólna dla `zatwierdz` i `podglad_wykonaj`, więc CLI i strona dostają ten sam kod i opis."""
+    if raport.odmowy:
+        pierwsza = raport.odmowy[0]
+        raise Odmowa(kod=pierwsza.kod, komunikat=pierwsza.opis, co_dalej=pierwsza.co_dalej)
+
+
+def _skutki(nowa: Path, raport: Raport) -> tuple[str, ...]:
+    # Tylko nazwy pliku i tabel, bez ścieżek komputera: skutek opisuje firmę, a nie miejsce na dysku.
+    pominiete = (f"Tabele pominięte w raporcie: {', '.join(raport.pominiete)}.",) if raport.pominiete else ()
+    return (
+        f"Firma przejdzie na nowe księgi w pliku {nowa.name}.",
+        "Stara baza przestaje być używana po przełączeniu.",
+        *pominiete,
+    )
+
+
+def wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia:
+    """Przełącza firmę na nowe księgi. Powtórzenie z tym samym `id_polecenia` po przerwaniu kończy pracę."""
+    stara = stara_firmy(k)
+    if stan_firmy(stara) is StanFirmy.NOWA:
+        return _powtorzenie(k, stara)
+    _wymagaj_starej(stara)
+    podglad = podglad_wykonaj(k, p)
+    potwierdzenie.sprawdz(k, podglad)
+    return _przelacz(k, stara, podglad.zatwierdzenie)
+
+
+def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) -> WynikPrzelaczenia:
+    id_polecenia = id_polecenia_programu(k)
+    config = _config(k)
+    katalog = katalog_przeniesienia(stara)
+    robocza = stara.parent / NAZWA_ROBOCZEJ
+    nowa = sciezka_nowej(stara)
+    rozpoczeto = k.zegar.teraz()
+
+    _krok(1)
+    _wolne_miejsce(stara)
+    _usun_plik(robocza)
+    _krok(2)
+    polaczenie = zablokuj(stara)
+    try:
+        _krok(3)
+        kopia, kopia_sha256 = _kopia_starej(polaczenie, katalog, k.zegar)
+        _krok(4)
+        _kontrola_przed_budowa(kopia, config)
+        _krok(5)
+        raport = zbuduj(kopia, config, robocza, _moduly(), zatwierdzenie.wybory, k.zegar, czesciowo=False)
+        _kontrola_po_budowie(raport, zatwierdzenie, robocza)
+        _krok(6)
+        if not raport.zgodny:
+            _usun_plik(robocza)
+            raise Odmowa(
+                kod="przeniesienie.niezgodne",
+                komunikat="Dowód nie zgadza się ze starą bazą, więc nowy plik nie powstaje.",
+                co_dalej="Zgłoś błąd programu z raportem sprawdzenia.",
+            )
+        _krok(7)
+        _zapisz_ksiegi(robocza, kopia, kopia_sha256, raport, zatwierdzenie, k, id_polecenia, rozpoczeto)
+        _krok(8)
+        if nowa.exists():
+            raise Odmowa(
+                kod="przeniesienie.juz_przelaczona",
+                komunikat="Nowy plik ksiąg już istnieje.",
+                co_dalej="Pracuj w nowym programie.",
+            )
+        os.replace(robocza, nowa)
+        fsync_katalogu(stara.parent)
+        _krok(9)
+        _zapisz_przelaczenie(stara, id_polecenia, k.zegar.teraz())
+        _krok(10)
+    finally:
+        polaczenie.close()
+    ostrzezenia = _pierwsza_kopia(nowa, stara.parent / KATALOG_KOPII, k.zegar)
+    return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=False, ostrzezenia=ostrzezenia)
+
+
+def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikPrzelaczenia:
+    """Firma już jest w nowym programie. Ten sam `id_polecenia` oznacza powtórzenie przerwanego przełączenia."""
+    id_polecenia = id_polecenia_programu(k)
+    with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as nowa:
+        wiersz = nowa.execute("SELECT id_polecenia FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1").fetchone()
+    if wiersz is None or wiersz[0] != id_polecenia:
+        raise Odmowa(
+            kod="przeniesienie.juz_przelaczona",
+            komunikat="Firma jest już w nowych księgach po innym przełączeniu.",
+            co_dalej="Pracuj w nowym programie. Cofnięcie jest w ekranie Nowe księgi.",
+        )
+    # Przerwanie po zmianie nazwy mogło zostawić stary znacznik, więc dokańczamy go tak samo jak przy starcie.
+    napraw_znacznik(stara)
+    return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=True, ostrzezenia=())
+
+
+def _krok(numer: int) -> None:
+    """Punkt przed krokiem W`numer`. Zwykły przebieg nic nie robi, a test przerwania go podmienia i zabija proces."""
+    return None
+
+
+def _kopia_do_odczytu(stara: Path, kopia: Path) -> None:
+    # Stara baza jest tylko czytana, więc sprawdzenie nie zmienia ani pliku, ani `-wal`.
+    with closing(baza.otworz(stara, tylko_odczyt=True)) as zrodlo, closing(sqlite3.connect(kopia)) as cel:
+        zrodlo.backup(cel)
+
+
+def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, zegar: Zegar) -> tuple[Path, str]:
+    _usun_niepelne(katalog)
+    chwila = zegar.teraz()
+    nazwa = chwila.strftime("%Y%m%dT%H%M%S") + f"{chwila.microsecond:06d}"
+    niepelna = katalog / (nazwa + KONCOWKA_NIEPELNEJ)
+    niepelna.mkdir(parents=True)
+    plik = niepelna / NAZWA_KOPII_STAREJ
+    # Kopia z tego samego połączenia, które trzyma blokadę, więc odpowiada stanie starej bazy z chwili W2.
+    with closing(sqlite3.connect(plik)) as cel:
+        polaczenie.backup(cel)
+    with closing(baza.otworz(plik, tylko_odczyt=True)) as sprawdzana:
+        stan = sprawdzana.execute("PRAGMA quick_check").fetchone()[0]
+    if stan != "ok":
+        raise ValueError(f"Kopia starej bazy nie przeszła sprawdzenia: {stan}")
+    gotowa = katalog / nazwa
+    niepelna.rename(gotowa)
+    kopia = gotowa / NAZWA_KOPII_STAREJ
+    return kopia, _sha256(kopia)
+
+
+def _kontrola_przed_budowa(kopia: Path, config: Path) -> None:
+    # Schemat sprawdza czytnik starego pliku, a praca w toku to wyłącznie odczyt kopii.
+    otworz_kopie(kopia, config).zamknij()
+    with closing(baza.otworz(kopia, tylko_odczyt=True)) as conn:
+        praca = _praca_w_toku(conn)
+    if praca:
+        raise Odmowa(
+            kod="przeniesienie.praca_w_toku",
+            komunikat="Są sprawy w toku: " + "; ".join(praca) + ".",
+            co_dalej="Poczekaj, aż zadania i wysyłki się zakończą, a potem uruchom przełączenie ponownie.",
+        )
+
+
+def _praca_w_toku(conn: sqlite3.Connection) -> tuple[str, ...]:
+    opisy: list[str] = []
+    zadania = conn.execute("SELECT COUNT(*) FROM kolejka_zadan WHERE stan IN ('oczekuje', 'w_toku')").fetchone()[0]
+    if zadania:
+        opisy.append(f"zadań w kolejce {zadania}")
+    pliki = conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0]
+    if pliki:
+        opisy.append(f"plików oczekujących {pliki}")
+    for tabela in TABELE_WYSYLEK:
+        bez_wyniku = conn.execute(f"SELECT COUNT(*) FROM {tabela} WHERE wynik IS NULL").fetchone()[0]
+        if bez_wyniku:
+            opisy.append(f"wysyłek bez znanego wyniku w {tabela}: {bez_wyniku}")
+    return tuple(opisy)
+
+
+def _kontrola_po_budowie(raport: Raport, zatwierdzenie: Zatwierdzenie, robocza: Path) -> None:
+    if not raport.pelny or raport.brakujace_moduly:
+        _usun_plik(robocza)
+        raise Odmowa(
+            kod="przeniesienie.modul_niegotowy",
+            komunikat="Niegotowe moduły: " + ", ".join(raport.brakujace_moduly) + ".",
+            co_dalej="Firma zostaje w starym programie, dopóki wszystkie jej moduły nie będą gotowe.",
+        )
+    if raport.skrot != zatwierdzenie.skrot:
+        _usun_plik(robocza)
+        raise Odmowa(
+            kod="przeniesienie.raport_nieaktualny",
+            komunikat="Dane firmy zmieniły się po zgodzie, więc raport nie pasuje do zatwierdzenia.",
+            co_dalej="Uruchom sprawdzenie, zatwierdź nowy raport i przełącz ponownie.",
+        )
+    if raport.sprawy:
+        _usun_plik(robocza)
+        raise Odmowa(
+            kod="przeniesienie.sprawy_otwarte",
+            komunikat=f"Otwarte sprawy: {len(raport.sprawy)}.",
+            co_dalej="Rozstrzygnij sprawy i uruchom sprawdzenie ponownie.",
+        )
+
+
+def _zapisz_ksiegi(
+    robocza: Path,
+    kopia: Path,
+    kopia_sha256: str,
+    raport: Raport,
+    zatwierdzenie: Zatwierdzenie,
+    k: KontekstProgramu,
+    id_polecenia: str,
+    rozpoczeto: datetime,
+) -> None:
+    moduly = _moduly()
+    with closing(baza.otworz(kopia, tylko_odczyt=True)) as stara:
+        migracje = schemat(stara).migracje
+        stare_skroty = skroty_starej(stara)
+    with closing(baza.otworz(robocza)) as nowa:
+        nowe_skroty = _skroty_nowej(nowa)
+        granica = nowa.execute("SELECT COALESCE(MAX(id), 0) FROM dziennik_zdarzen").fetchone()[0]
+        blokady = _blokady(nowa, moduly)
+        zakonczono = k.zegar.teraz()
+        with transakcja(nowa):
+            nowa.execute(
+                "INSERT INTO przeniesienie_ksiag (id_polecenia, rozpoczeto, zakonczono, wersja_programu, "
+                "stara_migracja, kopia_sha256, stare_skroty_json, nowe_skroty_json, granica_dziennika, "
+                "blokady_json, wybory_json, raport_json, utworzono) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    id_polecenia,
+                    chwila_utc(rozpoczeto),
+                    chwila_utc(zakonczono),
+                    __version__,
+                    migracje[-1] if migracje else "",
+                    kopia_sha256,
+                    json.dumps(stare_skroty, ensure_ascii=False, sort_keys=True),
+                    json.dumps(nowe_skroty, ensure_ascii=False, sort_keys=True),
+                    granica,
+                    blokady,
+                    do_json(zatwierdzenie.wybory),
+                    do_json(raport),
+                    chwila_utc(zakonczono),
+                ),
+            )
+        # Po zmianie trybu nie zostaje `-wal`, więc nowy plik to jeden kompletny plik.
+        nowa.execute("PRAGMA journal_mode = DELETE").fetchone()
+    _fsync_pliku(robocza)
+
+
+def _skroty_nowej(conn: sqlite3.Connection) -> dict[str, str]:
+    tabele = [
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name"
+        ).fetchall()
+    ]
+    return {tabela: skrot_tabeli(conn, tabela) for tabela in tabele}
+
+
+def _blokady(conn: sqlite3.Connection, moduly: tuple[str, ...]) -> str:
+    """Klucze wierszy, które już spełniają warunki cofnięcia. Później cofnięcie blokuje tylko nowe."""
+    wpisy: list[dict[str, object]] = []
+    for opis in _opisy(moduly):
+        for blokada in opis.blokady_cofniecia:
+            if not _NAZWA_TABELI.fullmatch(blokada.tabela):
+                raise ValueError(f"Niedozwolona nazwa tabeli w blokadzie: {blokada.tabela!r}.")
+            wiersze = conn.execute(f"SELECT id FROM {blokada.tabela} WHERE {blokada.warunek}").fetchall()
+            klucze = [int(wiersz[0]) for wiersz in wiersze]
+            wpisy.append({"tabela": blokada.tabela, "opis": blokada.opis, "id": klucze})
+    return json.dumps(wpisy, ensure_ascii=False)
+
+
+def _opisy(moduly: tuple[str, ...]) -> tuple[OpisModulu, ...]:
+    return tuple(wczytaj(OPISY_DIR / f"{modul}.toml") for modul in moduly)
+
+
+def _zapisz_przelaczenie(stara: Path, id_polecenia: str, czas: datetime) -> None:
+    rozmiar, zmiana = rozmiar_i_zmiana(stara)
+    wal_rozmiar, wal_zmiana = rozmiar_i_zmiana(plik_wal(stara))
+    zapisz_znacznik(
+        stara,
+        Znacznik(
+            stan=StanZnacznika.PRZELACZONO,
+            czas=czas,
+            id_polecenia=id_polecenia,
+            stary_rozmiar=rozmiar,
+            stary_zmieniono_ns=zmiana,
+            wal_rozmiar=wal_rozmiar,
+            wal_zmieniono_ns=wal_zmiana,
+        ),
+    )
+
+
+def _pierwsza_kopia(nowa: Path, katalog: Path, zegar: Zegar) -> tuple[str, ...]:
+    try:
+        with closing(baza.otworz(nowa)) as conn:
+            zrob_kopie(conn, katalog, zegar)
+    except (OSError, sqlite3.Error, Odmowa) as blad:
+        return (f"Pierwsza kopia nowych ksiąg się nie udała: {blad}. Kopia powstanie przy następnym starcie.",)
+    return ()
+
+
+def _wymagaj_starej(stara: Path) -> None:
+    stan = stan_firmy(stara)
+    if stan is StanFirmy.STARA:
+        return
+    if stan is StanFirmy.NOWA:
+        raise Odmowa(
+            kod="przeniesienie.juz_przelaczona",
+            komunikat="Firma jest już w nowych księgach.",
+            co_dalej="Pracuj w nowym programie. Cofnięcie jest w ekranie Nowe księgi.",
+        )
+    if stan is StanFirmy.ZAGUBIONA:
+        raise Odmowa(
+            kod="przeniesienie.zagubiona",
+            komunikat="Nowy plik ksiąg po przełączeniu zniknął.",
+            co_dalej="Odtwórz księgi z kopii w katalogu kopie-ksiag albo zwróć plik na miejsce.",
+        )
+    raise Odmowa(
+        kod="przeniesienie.nie_przelaczona",
+        komunikat="Firma nie ma starego pliku bazy, więc nie ma czego przełączyć.",
+        co_dalej="Sprawdź, czy wskazano właściwy config firmy.",
+    )
+
+
+def _czytaj_raport(katalog: Path) -> Raport:
+    try:
+        tekst = (katalog / NAZWA_RAPORTU).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise Odmowa(
+            kod="przeniesienie.raport_nieaktualny",
+            komunikat="Nie ma raportu sprawdzenia tej firmy.",
+            co_dalej="Uruchom sprawdzenie przeniesienia.",
+        ) from None
+    return z_json(Raport, tekst)
+
+
+def _czytaj_zatwierdzenie(katalog: Path) -> Zatwierdzenie:
+    try:
+        tekst = (katalog / NAZWA_ZATWIERDZENIA).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise Odmowa(
+            kod="przeniesienie.brak_zatwierdzenia",
+            komunikat="Firma nie ma zatwierdzonego raportu.",
+            co_dalej="Zatwierdź raport z ostatniego sprawdzenia.",
+        ) from None
+    return z_json(Zatwierdzenie, tekst)
+
+
+def _wolne_miejsce(stara: Path) -> None:
+    rozmiar = _rozmiar(stara) + _rozmiar(plik_wal(stara))
+    wolne = shutil.disk_usage(stara.parent).free
+    if wolne < MNOZNIK_MIEJSCA * rozmiar:
+        raise Odmowa(
+            kod="przeniesienie.brak_miejsca",
+            komunikat=f"Wolne miejsce {wolne} B, a potrzeba co najmniej {MNOZNIK_MIEJSCA * rozmiar} B.",
+            co_dalej="Zwolnij miejsce na dysku i uruchom przełączenie ponownie.",
+        )
+
+
+def _rozmiar(plik: Path) -> int:
+    rozmiar, _ = rozmiar_i_zmiana(plik)
+    return rozmiar or 0
+
+
+def _moduly() -> tuple[str, ...]:
+    return tuple(sorted({wpis.modul for wpis in gotowosc.GOTOWE}))
+
+
+def stara_firmy(k: KontekstProgramu) -> Path:
+    return sciezka_starej(_config(k))
+
+
+def _config(k: KontekstProgramu) -> Path:
+    if k.config is None:
+        raise ValueError("Przeniesienie firmy wymaga configu firmy.")
+    return k.config
+
+
+def id_polecenia_programu(k: KontekstProgramu) -> str:
+    if k.id_polecenia is None:
+        raise ValueError("Wykonanie przełączenia bez id_polecenia to błąd programu.")
+    return k.id_polecenia
+
+
+def katalog_przeniesienia(stara: Path) -> Path:
+    return stara.parent / KATALOG_PRZENIESIENIA
+
+
+def zapisz_plik(plik: Path, tekst: str) -> None:
+    # Plik tymczasowy i zmiana nazwy: czytający nigdy nie widzi połowy zapisu.
+    tymczasowy = plik.with_name(plik.name + ".tmp")
+    with tymczasowy.open("wb") as wyjscie:
+        wyjscie.write(tekst.encode("utf-8"))
+        wyjscie.flush()
+        os.fsync(wyjscie.fileno())
+    os.replace(tymczasowy, plik)
+
+
+def _sha256(plik: Path) -> str:
+    skrot = hashlib.sha256()
+    with plik.open("rb") as wejscie:
+        for porcja in iter(lambda: wejscie.read(1 << 20), b""):
+            skrot.update(porcja)
+    return skrot.hexdigest()
+
+
+def _fsync_pliku(plik: Path) -> None:
+    with plik.open("rb+") as wyjscie:
+        os.fsync(wyjscie.fileno())
+
+
+def fsync_katalogu(katalog: Path) -> None:
+    # Zmiana nazwy jest trwała dopiero po fsync katalogu. Na Windows nie ma tego wywołania.
+    if os.name != "posix":
+        return
+    fd = os.open(katalog, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _usun_plik(plik: Path) -> None:
+    plik.unlink(missing_ok=True)
+
+
+def _usun_katalog(katalog: Path) -> None:
+    if katalog.exists():
+        shutil.rmtree(katalog)
+
+
+def _usun_niepelne(katalog: Path) -> None:
+    if not katalog.exists():
+        return
+    for niepelny in katalog.glob(f"*{KONCOWKA_NIEPELNEJ}"):
+        shutil.rmtree(niepelny)

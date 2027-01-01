@@ -1,0 +1,372 @@
+"""Budowa nowej bazy z gotowych modułów i raport z dowodem.
+
+Nowa baza powstaje obok starej, a stara zostaje tylko czytana. Tabela modułu, który nie jest
+gotowy, przechodzi tylko wtedy, gdy jest pusta. Dane takiej tabeli to odmowa, a przy
+przeniesieniu częściowym raport mówi, czego zabrakło.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+from collections.abc import Mapping
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import cast
+
+import eliczydlo
+from eliczydlo.przepisy import zbior
+from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.przeniesienie.cel import WyborSprawy
+from eliczydlo.przeniesienie.dowod import dowod, skrot_tabeli
+from eliczydlo.przeniesienie.ladowanie import WynikLadowania, zaladuj
+from eliczydlo.przeniesienie.liczenie import KontrolaLiczenia, ZmianaLiczenia
+from eliczydlo.przeniesienie.opis import OpisModulu, TypKolumny, wczytaj
+from eliczydlo.przeniesienie.raport import Raport
+from eliczydlo.przeniesienie.zrodlo import Zrodlo, otworz_kopie, schemat
+from eliczydlo.silnik import baza
+from eliczydlo.silnik.baza.firma import wczytaj_firme
+from eliczydlo.silnik.firma import Firma
+from eliczydlo.silnik.kontekst import Kontekst, Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.wybor import Gdy
+from eliczydlo.silnik.zegar import Zegar
+
+OPISY_DIR = Path(__file__).with_name("opisy")
+# Kolumna `modul` mówi, który moduł jest właścicielem tabeli. Plik należy do silnika bazy,
+# a przeniesienie czyta z niego tylko tę kolumnę.
+LOS_TABEL = Path(__file__).resolve().parents[1] / "silnik" / "baza" / "los_tabel.tsv"
+# Do skrótu wchodzą tylko klucze o losie `firma`. Klucze komputera i wycofane nie zmieniają raportu.
+LOS_KONFIGURACJI = Path(__file__).resolve().parent / "los_konfiguracji.tsv"
+# Los klucza, którego wartość należy do modułu, który jeszcze nie jest w budowie: `modul:<nazwa>`.
+_PREFIKS_MODULU = "modul:"
+# Te tabele zmieniają się same, przy kopii albo sprawdzeniu KSeF. Gdyby weszły do skrótu,
+# zgoda na raport przestałaby pasować bez żadnej zmiany w księgach.
+_BEZ_SKROTU = frozenset({"dziennik_zdarzen", "kopia_zapasowa", "kolejka_zadan", "ksef_stan_pobierania"})
+
+
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    """Tabele pominięte i braki ustalone przed jakimkolwiek zapisem."""
+
+    pominiete: tuple[str, ...]
+    brakujace: tuple[str, ...]
+    ostrzezenia: tuple[str, ...]
+    pelny: bool
+
+
+def zbuduj(
+    kopia: Path,
+    config: Path,
+    nowa: Path,
+    moduly: tuple[str, ...],
+    wybory: tuple[WyborSprawy, ...],
+    zegar: Zegar,
+    *,
+    czesciowo: bool,
+) -> Raport:
+    """Buduje `nowa` z gotowych `moduly` i składa raport z dowodem.
+
+    Tabela z danymi spoza `moduly` daje `Odmowa` `modul_niegotowy`, gdy `czesciowo` jest `False`.
+    Przy `True` przechodzi dalej, a raport ma `pelny = False`. Odmowa wychodzi przed zapisem,
+    więc nie zostaje po niej plik nowej bazy."""
+    if nowa.exists():
+        raise ValueError(f"Baza {nowa.name} już istnieje, a budowa zaczyna od pustego pliku.")
+    opisy = tuple(wczytaj(OPISY_DIR / f"{modul}.toml") for modul in moduly)
+    z = otworz_kopie(kopia, config)
+    try:
+        nazwy = tuple(sorted({k.tabela for k in schemat(z.polaczenie).kolumny}))
+        plan = _plan(z, nazwy, moduly, opisy, czesciowo=czesciowo)
+        niegotowe = _klucze_niegotowych(z.konfiguracja, moduly)
+        if niegotowe and not czesciowo:
+            klucz, modul = niegotowe[0]
+            raise Odmowa(
+                kod="przeniesienie.modul_niegotowy",
+                komunikat=f"Klucz {klucz} należy do modułu {modul}, który nie jest gotowy, a ma wartość.",
+                co_dalej=f"Przenieś firmę, gdy moduł {modul} będzie gotowy.",
+            )
+        skrot = _skrot(z, nazwy, wybory)
+        wynik = _ladowanie(z, nowa, moduly, wybory, zegar)
+        znikajace = _znikajace_klucze(z.konfiguracja)
+    finally:
+        z.zamknij()
+    tabele = dowod(kopia, nowa, opisy, przyjete=wynik.przyjete)
+    return Raport(
+        skrot=skrot,
+        zgodny=not wynik.odmowy and not any(t.roznice for t in tabele),
+        pelny=plan.pelny and not niegotowe,
+        brakujace_moduly=tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe)})),
+        tabele=tabele,
+        kontrole=tuple(s for t in tabele for s in t.sumy),
+        sprawy=wynik.sprawy,
+        przyjete=wynik.przyjete,
+        pominiete=(*plan.pominiete, *znikajace, *(klucz for klucz, _ in niegotowe)),
+        zmiany=_zmiany_liczenia(nowa, config, moduly, zegar),
+        ostrzezenia=(
+            plan.ostrzezenia
+            + tuple(
+                f"Klucz {klucz} należy do modułu {modul}, który nie jest gotowy, więc nie został przeniesiony."
+                for klucz, modul in niegotowe
+            )
+            + tuple(o.opis for o in wynik.ostrzezenia)
+        ),
+        odmowy=wynik.odmowy,
+    )
+
+
+def _plan(
+    z: Zrodlo,
+    nazwy: tuple[str, ...],
+    moduly: tuple[str, ...],
+    opisy: tuple[OpisModulu, ...],
+    *,
+    czesciowo: bool,
+) -> _Plan:
+    wlasciciele = _wlasciciele()
+    opisane = {t.stara for opis in opisy for t in opis.tabele}
+    pominiete: list[str] = []
+    brakujace: set[str] = set()
+    ostrzezenia: list[str] = []
+    pelny = True
+    for tabela in nazwy:
+        wlasciciel = wlasciciele.get(tabela)
+        if wlasciciel is None:
+            raise Odmowa(
+                kod="przeniesienie.kolumna_bez_losu",
+                komunikat=f"Tabela {tabela} nie ma właściciela w pliku losów.",
+                co_dalej="Dopisz los tej tabeli w pliku losów, zanim przeniesiesz firmę.",
+            )
+        if tabela in opisane:
+            continue
+        if next(z.wiersze(tabela), None) is None:
+            # Pusta tabela nie niesie danych, więc nic nie ginie, nawet gdy moduł jest niegotowy.
+            pominiete.append(tabela)
+            continue
+        if wlasciciel in moduly:
+            raise Odmowa(
+                kod="przeniesienie.kolumna_bez_losu",
+                komunikat=f"Tabela {tabela} modułu {wlasciciel} ma dane, a nie ma opisu losu.",
+                co_dalej="Dopisz opis tej tabeli w opisie modułu.",
+            )
+        if not czesciowo:
+            raise _odmowa_niegotowy(wlasciciel, tabela)
+        brakujace.add(wlasciciel)
+        pominiete.append(tabela)
+        pelny = False
+        ostrzezenia.append(
+            f"Moduł {wlasciciel} nie jest gotowy, więc tabela {tabela} z danymi nie została przeniesiona."
+        )
+    for opis in opisy:
+        for t in opis.tabele:
+            for kolumna, typ in t.kolumny.items():
+                if typ is not TypKolumny.KLUCZ_NIEGOTOWY:
+                    continue
+                liczba = _liczba_wartosci(z, t.stara, kolumna)
+                if liczba == 0:
+                    continue
+                nowe = ", ".join(t.nowe)
+                if not czesciowo:
+                    raise Odmowa(
+                        kod="przeniesienie.modul_niegotowy",
+                        komunikat=(
+                            f"Kolumna {t.stara}.{kolumna} ma dane modułu, który nie jest gotowy: "
+                            f"liczba wierszy {liczba} (tabele {nowe})."
+                        ),
+                        co_dalej="Przenieś firmę, gdy moduł wskazany przez tę kolumnę będzie gotowy.",
+                    )
+                pelny = False
+                ostrzezenia.append(
+                    f"Kolumna {t.stara}.{kolumna} ma dane niegotowego modułu: liczba wierszy {liczba} "
+                    f"(tabele {nowe}), więc ich wskazania nie zostały przeniesione."
+                )
+    return _Plan(
+        pominiete=tuple(pominiete),
+        brakujace=tuple(sorted(brakujace)),
+        ostrzezenia=tuple(ostrzezenia),
+        pelny=pelny,
+    )
+
+
+def _odmowa_niegotowy(modul: str, tabela: str) -> Odmowa:
+    return Odmowa(
+        kod="przeniesienie.modul_niegotowy",
+        komunikat=f"Tabela {tabela} należy do modułu {modul}, który nie jest gotowy, a ma dane.",
+        co_dalej=f"Przenieś firmę, gdy moduł {modul} będzie gotowy.",
+    )
+
+
+def _liczba_wartosci(z: Zrodlo, tabela: str, kolumna: str) -> int:
+    return sum(1 for wiersz in z.wiersze(tabela) if wiersz[kolumna] is not None)
+
+
+def _wlasciciele() -> dict[str, str]:
+    wynik: dict[str, str] = {}
+    # Pierwszy wiersz to nagłówek: stara|los|nowa|modul|powod.
+    for wiersz in LOS_TABEL.read_text(encoding="utf-8").splitlines()[1:]:
+        kolumny = wiersz.split("|")
+        if len(kolumny) != 5:
+            raise ValueError(f"Zły wiersz w {LOS_TABEL.name}: {wiersz}")
+        wynik[kolumny[0]] = kolumny[3]
+    return wynik
+
+
+def _klucze_niegotowych(konfiguracja: Mapping[str, object], moduly: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Klucze z losem `modul:<nazwa>`, których wartość jest w kopii, a moduł nie jest w budowie: (klucz, moduł)."""
+    dane = _splaszcz(konfiguracja)
+    wynik: list[tuple[str, str]] = []
+    for linia in LOS_KONFIGURACJI.read_text(encoding="utf-8").splitlines()[1:]:
+        klucz, los, *_ = linia.split("\t")
+        if los.startswith(_PREFIKS_MODULU) and klucz in dane:
+            modul = los.removeprefix(_PREFIKS_MODULU)
+            if modul not in moduly:
+                wynik.append((klucz, modul))
+    return tuple(wynik)
+
+
+def _znikajace_klucze(konfiguracja: Mapping[str, object]) -> tuple[str, ...]:
+    # Klucz z losem `znika` nie wchodzi do nowej bazy, więc raport wymienia go wśród pominiętych.
+    dane = _splaszcz(konfiguracja)
+    wynik: list[str] = []
+    for linia in LOS_KONFIGURACJI.read_text(encoding="utf-8").splitlines()[1:]:
+        klucz, los, *_ = linia.split("\t")
+        if los == "znika" and klucz in dane:
+            wynik.append(klucz)
+    return tuple(wynik)
+
+
+def _klucze_firmowe() -> frozenset[str]:
+    wynik: set[str] = set()
+    for linia in LOS_KONFIGURACJI.read_text(encoding="utf-8").splitlines()[1:]:
+        klucz, los, *_ = linia.split("\t")
+        if los == "firma":
+            wynik.add(klucz)
+    return frozenset(wynik)
+
+
+def _splaszcz(dane: Mapping[str, object], przedrostek: str = "") -> dict[str, object]:
+    wynik: dict[str, object] = {}
+    for klucz, wartosc in dane.items():
+        pelny = f"{przedrostek}.{klucz}" if przedrostek else klucz
+        if isinstance(wartosc, Mapping):
+            wynik.update(_splaszcz(wartosc, pelny))
+        else:
+            wynik[pelny] = wartosc
+    return wynik
+
+
+def _firmowa_konfiguracja(konfiguracja: Mapping[str, object]) -> dict[str, object]:
+    # Ścieżki, sekrety i kopie należą do komputera. Ich zmiana nie zmienia tego, co firma ma w księgach.
+    firmowe = _klucze_firmowe()
+    return {klucz: wartosc for klucz, wartosc in _splaszcz(konfiguracja).items() if klucz in firmowe}
+
+
+def _skrot(z: Zrodlo, nazwy: tuple[str, ...], wybory: tuple[WyborSprawy, ...]) -> str:
+    # Skrót obejmuje stan, z którego zbudowano raport, więc zmiana któregokolwiek składnika go unieważnia.
+    ladunek = {
+        "wersja": eliczydlo.__version__,
+        "konfiguracja": _firmowa_konfiguracja(z.konfiguracja),
+        "tabele": {tabela: skrot_tabeli(z.polaczenie, tabela) for tabela in nazwy if tabela not in _BEZ_SKROTU},
+        "wybory": sorted((w.sprawa, w.wybor) for w in wybory),
+    }
+    tekst = json.dumps(ladunek, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(tekst.encode("utf-8")).hexdigest()
+
+
+def _ladowanie(
+    z: Zrodlo,
+    nowa: Path,
+    moduly: tuple[str, ...],
+    wybory: tuple[WyborSprawy, ...],
+    zegar: Zegar,
+) -> WynikLadowania:
+    conn = baza.otworz(nowa)
+    try:
+        baza.migruj(conn, teraz=zegar.teraz())
+        # Cała kopia idzie jednym zapisem, żeby po przerwaniu nie zostało pół bazy.
+        conn.execute("BEGIN IMMEDIATE")
+        wynik = zaladuj(z, conn, moduly, wybory, zegar)
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        conn.close()
+        nowa.unlink(missing_ok=True)
+        raise
+    conn.close()
+    return wynik
+
+
+_OSOBA_BUDOWY = "przeniesienie"
+
+
+def _kontrole_modulu(modul: str) -> tuple[KontrolaLiczenia, ...]:
+    # Moduł bez kontroli nie ma atrybutu, a pusta krotka znaczy, że nie ma czego pokazać.
+    mod = importlib.import_module(f"eliczydlo.przeniesienie.moduly.{modul}")
+    wynik: object = getattr(mod, "KONTROLE_LICZENIA", ())
+    if not isinstance(wynik, tuple) or not all(isinstance(k, KontrolaLiczenia) for k in wynik):
+        raise ValueError(f"KONTROLE_LICZENIA modułu {modul} musi być krotką KontrolaLiczenia.")
+    return cast(tuple[KontrolaLiczenia, ...], wynik)
+
+
+def _zmiany_liczenia(
+    nowa: Path, config: Path, moduly: tuple[str, ...], zegar: Zegar
+) -> tuple[ZmianaLiczenia, ...]:
+    kontrole = {modul: _kontrole_modulu(modul) for modul in moduly}
+    # Bez żadnej kontroli nie trzeba otwierać nowej bazy ani budować kontekstu.
+    if not any(kontrole.values()):
+        return ()
+    # Spis modułów ciągnie operacje przeniesienia, które importują tę budowę, więc import zostaje w funkcji.
+    from eliczydlo.moduly import spis
+
+    with closing(baza.otworz(nowa, tylko_odczyt=True)) as conn:
+        firma = wczytaj_firme(conn)
+        kontekst = Kontekst(
+            conn=conn,
+            zegar=zegar,
+            przepisy=zbior.wczytaj(),
+            firma=firma,
+            wykonawca=Wykonawca(osoba=_OSOBA_BUDOWY, wejscie=Wejscie.CLI),
+            porty=Porty.zabronione(),
+            config=config,
+            katalog_plikow=nowa.parent,
+            zrodla_zobowiazan=spis.zrodla_zobowiazan(),
+            zrodla_terminow=spis.zrodla_terminow(),
+            zrodla_spraw=spis.zrodla_spraw(),
+            id_polecenia=None,
+        )
+        return _zmiany(firma, kontekst, moduly, kontrole, gotowosc.GOTOWE)
+
+
+def _zmiany(
+    firma: Firma,
+    kontekst: Kontekst,
+    moduly: tuple[str, ...],
+    kontrole: Mapping[str, tuple[KontrolaLiczenia, ...]],
+    gotowe: tuple[gotowosc.Gotowosc, ...],
+) -> tuple[ZmianaLiczenia, ...]:
+    """Wyniki kontroli modułów, których gotowość pasuje do cech firmy.
+
+    Moduł bez dopasowanych cech nie jest wołany. Z wyników zostają te okresy, których cechy
+    pasują do gotowości. Cechy są z dnia początku okresu wyniku.
+    """
+    wynik: list[ZmianaLiczenia] = []
+    for modul in moduly:
+        gdy = tuple(wpis.gdy for wpis in gotowe if wpis.modul == modul)
+        if not any(g.pasuje(okres.cechy) for okres in firma.okresy for g in gdy):
+            continue
+        for kontrola in kontrole.get(modul, ()):
+            wyniki = tuple(
+                w for w in kontrola.funkcja(kontekst) if _pasuje_do_okresu(firma, gdy, w.okres.od)
+            )
+            if wyniki:
+                wynik.append(ZmianaLiczenia(modul=modul, pole=kontrola.pole, wyniki=wyniki))
+    return tuple(wynik)
+
+
+def _pasuje_do_okresu(firma: Firma, gdy: tuple[Gdy, ...], dzien: date) -> bool:
+    cechy = next((okres.cechy for okres in firma.okresy if okres.okno.zawiera(dzien)), None)
+    return cechy is not None and any(g.pasuje(cechy) for g in gdy)
