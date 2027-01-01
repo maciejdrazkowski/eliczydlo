@@ -120,10 +120,11 @@ def _operacja_pliku() -> Operacja[DaneZPlikiem, Wynik, object, object]:
         klucz=KLUCZ_PLIKU,
         nazwa="Zadanie z plikiem",
         opis="Atrapa wysyłki z plikiem.",
-        skutek=Skutek.SIEC,
+        # Plik nie idzie razem z SIEC, a zlecenie bez potwierdzenia w kolejce może być tylko zapisem.
+        skutek=Skutek.ZAPIS,
         polecenie=DaneZPlikiem,
         wykonaj=wyslij,
-        pola=(PoleWejscia("numer", "Numer"), PoleWejscia("plik", "Plik")),
+        pola=(PoleWejscia("numer", "Numer"), PoleWejscia("plik", "Plik", limit_bajtow=1024)),
         wynik=WynikKarta(zdanie=lambda w: w.tekst),
         cofniecie="Cofnięcie testowe.",
         dzien=lambda _dane: date(2026, 12, 31),
@@ -426,4 +427,23 @@ def test_zepsuta_firma_nie_zatrzymuje_zadan_innej_firmy(tmp_path: Path) -> None:
 
     assert _stan(zepsuta, 1) == "odmowa"
     assert _stan(dobra, 2) == "wykonane"
+    assert _wywolania(tmp_path) == ["2"]
+
+
+def test_zly_skrot_nie_blokuje_kolejki(tmp_path: Path) -> None:
+    config = _firma(tmp_path / "a")
+    stop = threading.Event()
+    op = _atrapa(tmp_path)
+    sr = _srodowisko(tmp_path, op)
+    _zlec(sr, config, op, Dane(numer="1", zdarzenie="wynik", z_zamiarem=False), 1)
+    _zlec(sr, config, op, Dane(numer="2", zdarzenie="wynik", z_zamiarem=False), 2)
+    # Zapisany skrót nie zgadza się z danymi, które program odczytuje, np. po aktualizacji dodającej pole
+    _zmien_wiersz(config, 1, "skrot_danych", "0" * 64)
+
+    wykonuj_zadania(_przejscia((config,), stop, 3), stop, sr)
+
+    assert _stan(config, 1) == "odmowa"
+    odmowa = _odmowa_wiersza(config, 1)
+    assert odmowa["kod"] == KOD_NIEWYKONALNE
+    assert _stan(config, 2) == "wykonane"
     assert _wywolania(tmp_path) == ["2"]

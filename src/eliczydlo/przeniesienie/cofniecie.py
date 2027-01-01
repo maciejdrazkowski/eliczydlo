@@ -107,10 +107,15 @@ class ZapisCofniecia:
 
 
 def podglad_cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> PodgladCofniecia:
-    """Pokazuje wpisy po przełączeniu i nic nie zapisuje. Zdarzenie blokujące to odmowa także tutaj."""
+    """Pokazuje wpisy po przełączeniu i nic nie zapisuje. Odmawia jak cofnięcie, także przy zmienionej starej bazie."""
     stara = stara_firmy(k)
     _wymagaj_nowej(k, stan_firmy(stara))
-    with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as conn:
+    # Stara baza tylko do odczytu: podgląd nie blokuje jej i nie zmienia pliku ani `-wal`.
+    with (
+        closing(baza.otworz(stara, tylko_odczyt=True)) as stara_conn,
+        closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as conn,
+    ):
+        _sprawdz_stara(stara_conn, conn)
         return _podglad(conn, _opisy_modulow())
 
 

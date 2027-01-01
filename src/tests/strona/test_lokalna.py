@@ -14,6 +14,8 @@ import os
 import re
 import socket
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -221,6 +223,41 @@ def test_zamkniecie_wejscia_konczy_proces_kodem_0(serwer: _Serwer) -> None:
     serwer.watek.join(CZAS_CZEKANIA_S)
     assert serwer.wynik == [0]
     assert not (serwer.stan / NAZWA_STANU).exists()
+
+
+def test_zakonczenie_przy_otwartym_wejsciu_oddaje_kod_0_a_nie_sygnal(tmp_path: Path) -> None:
+    # Prawdziwy proces, bo usterka wychodzi dopiero przy zamykaniu interpretera: ramka trzyma wejście otwarte,
+    # a wątek, który na nim czeka, nie może zatrzymać wyjścia. Bez kodu ramka nie uruchomi dotychczasowego programu.
+    stan_okna = tmp_path / "stan"
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    srodowisko = {
+        **os.environ,
+        "HOME": str(dom),
+        "APPDATA": str(dom),
+        "XDG_STATE_HOME": str(stan_okna),
+        "LOCALAPPDATA": str(stan_okna),
+    }
+    with subprocess.Popen(
+        [sys.executable, "-m", "eliczydlo.wejscie_cli", "strona-lokalna"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        env=srodowisko,
+        cwd=Path(wejscie_cli.__file__).parents[1],
+    ) as proces:
+        try:
+            assert proces.stdout is not None
+            assert proces.stderr is not None
+            adres = json.loads(proces.stdout.readline())["adres"]
+            [plik_stanu] = stan_okna.glob(f"*/{NAZWA_STANU}")
+            odpowiedz = httpx.post(adres + "/zakoncz", headers={NAGLOWEK_KLUCZA: _klucz(plik_stanu.parent)})
+            assert odpowiedz.status_code == 202
+            assert proces.wait(CZAS_CZEKANIA_S) == 0, proces.stderr.read()
+        finally:
+            proces.kill()
 
 
 def test_drugi_start_w_tym_samym_stanie_daje_odmowe(serwer: _Serwer, tmp_path: Path) -> None:

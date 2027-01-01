@@ -560,8 +560,8 @@ def _przytnij_do_wpisu(od: date, do: date | None, wpis: date | None) -> tuple[da
 
 
 def _profile(z: Zrodlo, c: Cel, wpis: date | None) -> None:
-    podatkowe = tuple(z.wiersze("profil_podatkowy"))
-    spolki = tuple(z.wiersze("profil_vat_spolki"))
+    podatkowe = _poprawne(c, "profil_podatkowy", z.wiersze("profil_podatkowy"))
+    spolki = _poprawne(c, "profil_vat_spolki", z.wiersze("profil_vat_spolki"))
     okna = [_okno(w) for w in (*podatkowe, *spolki)]
     if _nakladaja_sie(okna):
         zrodla = tuple(Pochodzenie("profil_podatkowy", _napis(w["id"])) for w in podatkowe) + tuple(
@@ -588,10 +588,12 @@ def _profile(z: Zrodlo, c: Cel, wpis: date | None) -> None:
                 "Popraw datę zmiany albo okno profilu w starym programie i ponów przeniesienie.",
             )
     for w, okno in przyciete:
-        if not _profil_podatkowy(c, w, zmiany, okno):
-            return
+        with wiersz_starej(c, "profil_podatkowy", w["id"]):
+            if not _profil_podatkowy(c, w, zmiany, okno):
+                return
     for w in spolki:
-        _profil_vat_spolki(c, w, zmiany)
+        with wiersz_starej(c, "profil_vat_spolki", w["id"]):
+            _profil_vat_spolki(c, w, zmiany)
 
 
 def _ostrzez_puste_wylaczenia(c: Cel, podatkowe: tuple[_Wiersz, ...]) -> None:
@@ -782,7 +784,25 @@ def _do(w: _Wiersz) -> str | None:
 
 def _okno(w: _Wiersz) -> tuple[date, date | None]:
     do = _do(w)
-    return date.fromisoformat(_od(w)), None if do is None else date.fromisoformat(do)
+    return odczyt.data("obowiazuje_od", w["obowiazuje_od"]), None if do is None else odczyt.data("obowiazuje_do", do)
+
+
+def _okno_dobre(w: _Wiersz) -> tuple[date, date | None] | None:
+    """Okno wiersza albo `None`, gdy data jest zła. Odmowę zgłasza `_poprawne`, więc tu nie zgłasza się drugiej."""
+    try:
+        return _okno(w)
+    except odczyt.ZlaWartosc:
+        return None
+
+
+def _poprawne(c: Cel, tabela: str, wiersze: Iterable[_Wiersz]) -> tuple[_Wiersz, ...]:
+    """Wiersze z poprawnym oknem. Zły wiersz dostaje odmowę z tabelą i numerem i nie idzie dalej."""
+    wynik: list[_Wiersz] = []
+    for w in wiersze:
+        with wiersz_starej(c, tabela, w["id"]):
+            _okno(w)
+            wynik.append(w)
+    return tuple(wynik)
 
 
 def _nakladaja_sie(okna: list[tuple[date, date | None]]) -> bool:
@@ -799,7 +819,7 @@ def _flaga(pole: str, wartosc: int | float | str | bytes | None) -> int | None:
         return None
     if isinstance(wartosc, int | float) and wartosc in (0, 1):
         return int(wartosc)
-    raise ValueError(f"Pole {pole} ma wartość {wartosc!r} spoza 0 i 1, a stara migracja tego nie dopuszcza.")
+    raise odczyt.ZlaWartosc(pole, wartosc, "0 albo 1")
 
 
 def _odmowa_karty(c: Cel, z: tuple[Pochodzenie, ...]) -> None:
@@ -1085,7 +1105,11 @@ def _okna_jdg(z: Zrodlo, c: Cel, wpis: date | None) -> list[_OknoFormy]:
             if opodatkowanie is None:
                 # Kartę i obce formy odmawia `_profil_podatkowy`, więc okna z nich nie ma.
                 continue
-            przyciete = _przytnij_do_wpisu(*_okno(w), wpis)
+            okno_wiersza = _okno_dobre(w)
+            if okno_wiersza is None:
+                # Zła data jest już odmową z `_profile`, więc okna nie ma i drugiej odmowy nie ma.
+                continue
+            przyciete = _przytnij_do_wpisu(*okno_wiersza, wpis)
             if przyciete is None:
                 # Odmowa profilu po wpisie jest w `_przyciete_profile`, tu okna po prostu nie ma.
                 continue
@@ -1324,7 +1348,7 @@ def _osoby(z: Zrodlo, c: Cel) -> None:
                     continue
                 wycofano = dzien.isoformat()
             else:
-                raise ValueError(f"Pole aktywny w ubezpieczony ma wartość {aktywny!r}.")
+                raise odczyt.ZlaWartosc("aktywny", aktywny, "0 albo 1")
             utworzono = _czas_zapisu(c, zrodla, w["utworzono_ts"])
             if utworzono is None:
                 continue
@@ -1580,14 +1604,15 @@ def _zmiany_statusu(z: Zrodlo, c: Cel) -> tuple[_ZmianaStatusu, ...]:
         with wiersz_starej(c, "zmiana_ustawienia", w["id"]):
             if _napis(w["klucz"]) != _KLUCZ_STATUS_VAT:
                 continue
-            if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
-                raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
+            dzien = odczyt.data("obowiazuje_od", w["obowiazuje_od"])
+            if w["na_wartosc"] is None:
+                raise odczyt.ZlaWartosc("na_wartosc", None, "status VAT")
             zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
             status = _napis(w["na_wartosc"])
             if status not in _STATUSY_VAT:
                 _odmowa_wartosci(c, (zrodlo,), "status_vat", status)
                 continue
-            zmiany.append(_ZmianaStatusu(zrodlo, date.fromisoformat(_napis(w["obowiazuje_od"])), status))
+            zmiany.append(_ZmianaStatusu(zrodlo, dzien, status))
     zmiany.sort(key=lambda zmiana: zmiana.dzien)
     for poprzednia, nastepna in zip(zmiany, zmiany[1:], strict=False):
         if poprzednia.dzien == nastepna.dzien:
@@ -1661,9 +1686,9 @@ def _zmiany_ustawien(z: Zrodlo, c: Cel) -> None:
                 continue
             zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
             czasy[zrodlo] = _czas_zapisu(c, (zrodlo,), w["zastosowano_ts"])
-            if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
-                raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
-            dzien = date.fromisoformat(_napis(w["obowiazuje_od"]))
+            dzien = odczyt.data("obowiazuje_od", w["obowiazuje_od"])
+            if w["na_wartosc"] is None:
+                raise odczyt.ZlaWartosc("na_wartosc", None, "wartość ustawienia")
             zmiany.setdefault(klucz, []).append((dzien, zrodlo, _napis(w["na_wartosc"])))
     for klucz, lista in zmiany.items():
         lista.sort(key=lambda pozycja: pozycja[0])

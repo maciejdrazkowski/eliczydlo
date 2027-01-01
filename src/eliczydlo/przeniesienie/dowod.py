@@ -154,13 +154,18 @@ def _dowod_tabeli(
         if sid not in mapowane:
             roznice.append(RoznicaKomorki(t.stara, sid, "*", "wiersz", "brak wpisu w przeniesienie_id"))
 
-    # Wiersz nowej bazy o kluczu, którego nie ma w kopii, jest przypięty do nieistniejącego starego numeru.
-    for klucz in sorted(mapa_nowa.keys() - mapa_stara.keys(), key=_stare_id):
-        roznice.append(RoznicaKomorki(t.stara, _stare_id(klucz), "*", "brak w starej tabeli", "wiersz w odtworzeniu"))
-
     # Dwa nowe wiersze z jednego starego to podwojenie, nawet gdy odtworzenie ich nie rozróżnia.
-    for sid, nowa_tabela in _podwojone(nowa, t.stara, t.nowe):
+    podwojone = _podwojone(nowa, t.stara, t.nowe)
+    for sid, nowa_tabela in podwojone:
         roznice.append(RoznicaKomorki(t.stara, sid, "*", "wiersz", f"podwojony w {nowa_tabela}"))
+
+    # Wiersz z wpisem w przeniesienie_id, którego stary numer nie ma w kopii, jest przypięty do nieistniejącego wiersza.
+    # Wiersz bez wpisu zgłasza pochodzenie, a podwojony zgłasza podwojenie, więc jedna przyczyna nie liczy się dwa razy.
+    podwojone_sid = {sid for sid, _ in podwojone}
+    for klucz in sorted(mapa_nowa.keys() - mapa_stara.keys(), key=_stare_id):
+        sid = _stare_id(klucz)
+        if sid in mapowane and sid not in podwojone_sid:
+            roznice.append(RoznicaKomorki(t.stara, sid, "*", "brak w starej tabeli", "wiersz w odtworzeniu"))
 
     for nazwa in t.nowe:
         if nazwa in widziane:

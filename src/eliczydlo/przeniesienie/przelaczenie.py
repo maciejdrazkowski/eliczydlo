@@ -598,7 +598,15 @@ def _brak_kopii_po_przelaczeniu(config: Path, zakonczono: str) -> tuple[str, ...
     Stan jest w katalogu kopii, a nie w wyniku pierwszej próby, więc powtórzenie polecenia pokazuje to samo.
     """
     od = datetime.fromisoformat(zakonczono)
-    if any(kopia.utworzono >= od for kopia in kopie(katalog_kopii_firmy(config))):
+    try:
+        kopie_firmy = kopie(katalog_kopii_firmy(config))
+    except OSError as blad:
+        # Bez odczytu katalogu nie wiadomo, czy kopia jest, więc to ostrzeżenie, a nie wyjątek.
+        return (
+            f"Nie da się odczytać katalogu kopii, więc nie wiadomo, czy nowe księgi mają kopię "
+            f"od przełączenia: {blad}.",
+        )
+    if any(kopia.utworzono >= od for kopia in kopie_firmy):
         return ()
     return (f"Nowe księgi nie mają kopii od przełączenia. {_KOPIA_DZIENNA} {_KOPIA_RECZNIE}",)
 

@@ -309,7 +309,14 @@ def _zdanie_dowodu(w: Raport) -> str:
     if w.sprawy:
         opisy = "; ".join(s.opis for s in w.sprawy)
         czesci.append(f"Otwarte sprawy: {len(w.sprawy)} ({opisy}). Rozstrzygnij je i sprawdź ponownie.")
-    return " ".join(czesci) if czesci else "Dowód zgodny, bez otwartych spraw."
+    if not w.niesprawdzone:
+        return " ".join(czesci) if czesci else "Dowód zgodny, bez otwartych spraw."
+    if not czesci:
+        czesci.append("Dowód zgodny dla porównanych tabel, bez otwartych spraw.")
+    # Zgodność dotyczy tylko porównanych tabel, więc zdanie podaje też tabele, których nie sprawdzono.
+    czesci.append(f"Porównano tabel: {len(w.tabele)}, nie sprawdzono: {len(w.niesprawdzone)}.")
+    czesci.append(f"Niesprawdzone tabele: {', '.join(w.niesprawdzone)}.")
+    return " ".join(czesci)
 
 
 def _zdanie_zmiany(z: ZmianaLiczenia) -> str:
@@ -321,9 +328,12 @@ def _zdanie_zgody(w: ZatwierdzonyRaport) -> str:
 
 
 def _zdanie_przelaczenia(w: WynikPrzelaczenia) -> str:
+    # Ostrzeżenia wchodzą do zdania, bo CLI i strona pokazują z wyniku tylko zdanie.
     if w.powtorzone:
-        return "Firma jest w nowych księgach po tym przełączeniu."
-    return "Firma przełączona na nowe księgi."
+        zdanie = "Firma jest w nowych księgach po tym przełączeniu."
+    else:
+        zdanie = "Firma przełączona na nowe księgi."
+    return " ".join((zdanie, *w.ostrzezenia))
 
 
 def _pytanie_przelaczenia(p: PodgladWykonania) -> str:

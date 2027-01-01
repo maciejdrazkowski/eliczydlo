@@ -22,7 +22,7 @@ from eliczydlo.silnik.baza import wykonanie as tabela
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.dziennik import wpisy_polecenia
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
-from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
 from eliczydlo.silnik.transakcja import transakcja
 
 if TYPE_CHECKING:
@@ -41,6 +41,8 @@ _KONCOWE = frozenset({StanWykonania.WYKONANE, StanWykonania.ODMOWA, StanWykonani
 _KONCOWE_W_WIERSZU = frozenset(stan.name.lower() for stan in _KONCOWE)
 # Kod wiersza, którego program nie umie wykonać, np. bo operacja zniknie po aktualizacji. Wiersz zamyka się odmową.
 KOD_NIEWYKONALNE = "zadania.niewykonalne"
+# Powód dla wiersza, którego zapisane dane nie zgadzają się z tym, co odczytuje ten program, np. po aktualizacji.
+_POWOD_INNE_DANE = "Zapisane dane zlecenia nie zgadzają się z tym, co odczytuje ten program."
 
 
 def wykonuj_zadania(configi: Callable[[], tuple[Path, ...]], stop: threading.Event, sr: Srodowisko) -> None:
@@ -156,6 +158,9 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
     # W toku u innego wykonawcy, albo bez odmowy: wiersz zostaje w kolejce bez komunikatu.
     if wynik.odmowa is None or stan == "w_toku":
         return False
+    # Zapisany wiersz z innymi danymi nie wróci do wykonania, więc zamyka się odmową i kolejka idzie dalej.
+    if wynik.odmowa.kod == INNE_DANE.kod:
+        return _zamknij_niewykonalne(sr, config, zadanie, _POWOD_INNE_DANE)
     # Odmowa bez zapisu: nic nie wykonano, więc firma czeka z komunikatem, a wiersz zostaje w kolejce.
     raise _jako_odmowa(wynik.odmowa)
 

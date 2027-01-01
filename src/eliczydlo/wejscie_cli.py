@@ -174,7 +174,7 @@ def _uzupelnij_znacznik(stara: Path) -> None:
 
 def _ostrzez_znacznik(blad: Exception) -> None:
     print(
-        f"Znacznik firmy nie został uzupełniony: {blad}. "
+        f"Znacznik firmy nie został uzupełniony: {str(blad).rstrip('.')}. "
         "Polecenie wykonuje się dalej, a uzupełnienie powtórzy się przy następnym starcie.",
         file=sys.stderr,
     )

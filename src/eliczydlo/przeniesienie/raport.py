@@ -28,3 +28,5 @@ class Raport:
     ostrzezenia: tuple[str, ...]
     # Odmowy z budowy, np. karta podatkowa. `wykonaj` odmawia, gdy raport je ma.
     odmowy: tuple[OdmowaPrzeniesienia, ...] = ()
+    # Tabele z danymi, których moduł nie jest gotowy. Nie są w `tabele`, bo nie zostały porównane.
+    niesprawdzone: tuple[str, ...] = ()

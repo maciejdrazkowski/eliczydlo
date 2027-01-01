@@ -29,7 +29,7 @@ from eliczydlo.przeniesienie.dowod import dowod
 from eliczydlo.przeniesienie.gotowosc import brakujace
 from eliczydlo.przeniesienie.opis import TypKolumny, wczytaj
 from eliczydlo.przeniesienie.raport import Raport
-from eliczydlo.silnik.baza.kopia import KATALOG_KOPII, kopie
+from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, kopie
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, sciezka_starej, stan_firmy
 from porownanie.firmy import FirmaFikcyjna, wczytaj as wczytaj_firme
@@ -186,7 +186,7 @@ def _cli(config: Path, srodowisko: dict[str, str], *args: str) -> tuple[int, dic
         [
             sys.executable,
             "-m",
-            "eliczydlo",
+            "eliczydlo.wejscie_cli",
             "przeniesienie",
             *args,
             "--config",
@@ -303,7 +303,7 @@ def _przelacz(firma: str) -> None:
     nowa.unlink()
     if stan_firmy(stara) is not StanFirmy.ZAGUBIONA:
         raise SystemExit("bez nowej bazy stan powinien być ZAGUBIONA")
-    nazwa_kopii = max(kopie(stara.parent / KATALOG_KOPII), key=lambda k: k.nazwa).nazwa
+    nazwa_kopii = max(kopie(katalog_kopii_firmy(config)), key=lambda k: k.nazwa).nazwa
     _zapis(config, srodowisko, "odtworz-kopie", "--kopia", nazwa_kopii)
     if stan_firmy(stara) is not StanFirmy.NOWA:
         raise SystemExit("po odtworzeniu stan powinien być NOWA")
