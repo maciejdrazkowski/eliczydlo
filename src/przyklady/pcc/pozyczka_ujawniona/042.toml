@@ -321,7 +321,6 @@ podatek = "2777"
 
 [ustalenia]
 zwolnienie = false
-"pcc.termin_zaplaty" = 2027-03-24
 "pcc.termin_po_powolaniu" = 2033-01-17
 
 [autor]
@@ -341,7 +340,6 @@ rachunek = "I grupa spoza art. 4a (osoba_z_art_4a=false), akt=false, wcześniej 
 
 [sprawdzenie.ustalenia]
 "zwolnienie" = false
-"pcc.termin_zaplaty" = 2027-03-24
 "pcc.termin_po_powolaniu" = 2033-01-17
 
 [uzgodnienie]
