@@ -532,10 +532,15 @@ def test_blad_bazy_przy_passkey_nie_udaje_uszkodzonego_klucza(
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(konta, "drugie_skladniki", baza_zajeta)
-    # Błąd bazy idzie dalej jak w pozostałych trasach logowania, bez komunikatu o uszkodzonym kluczu
-    with pytest.raises(sqlite3.OperationalError):
-        klient.post("/logowanie/passkey/opcje", data={"csrf": csrf}, headers=NAGLOWKI)
+    # Błąd bazy nie jest zapisem klucza: wyjątek trafia do ogólnej obsługi programu, bez komunikatu o uszkodzonym kluczu
+    odp = klient.post("/logowanie/passkey/opcje", data={"csrf": csrf}, headers=NAGLOWKI)
+    assert odp.status_code == 500
+    assert "Błąd programu." in odp.text
+    assert "Klucz passkey" not in odp.text
+    assert "Błąd w trasie strony" in caplog.text
+    assert "sqlite3.OperationalError" in caplog.text
     assert "ma zły zapis" not in caplog.text
+    assert "Klucz passkey" not in caplog.text
 
 
 def test_zly_kod_z_aplikacji_przy_logowaniu_daje_401_z_liczba_prob(

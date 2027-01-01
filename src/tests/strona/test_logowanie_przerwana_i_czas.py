@@ -123,9 +123,11 @@ def test_przerwana_proba_przy_limicie_blokuje_konto(baza: sqlite3.Connection) ->
         with pytest.raises(RuntimeError):
             logowanie._rozstrzygnij(baza, konto_id=kid, k=KLIENT, teraz=TERAZ, weryfikacja=weryfikacja)
 
-    # Każda przerwana próba zostawia wpis w dzienniku, także ta, która zablokowała konto
+    # Każda przerwana próba zostawia wpis w dzienniku, także ta, która zablokowała konto. Zakładanie konta dopisuje
+    # własny wpis (etap serwis), więc zapytanie bierze tylko etap drugiego składnika
     wpisy = baza.execute(
-        "SELECT etap, wynik, powod FROM dziennik_logowan WHERE login = ? ORDER BY id", (LOGIN,)
+        "SELECT etap, wynik, powod FROM dziennik_logowan WHERE login = ? AND etap = ? ORDER BY id",
+        (LOGIN, "drugi_skladnik"),
     ).fetchall()
     assert wpisy == [("drugi_skladnik", "odmowa", "blad_weryfikacji")] * polityka.BLEDY_DRUGIEGO_DO_BLOKADY
 

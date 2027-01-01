@@ -346,6 +346,7 @@ def _wyslij_pozycje(k: Kontekst, dane: DokumentPozycji) -> Wynik:
 
 
 def _wysylka_pozycji() -> Operacja[DokumentPozycji, Wynik, object, PodgladPozycji]:
+    # Pole poufne przy SIEC wymaga tylko_lokalnie i braku wiele (deklaracja.py)
     return Operacja(
         klucz="test.wyslij_pozycje",
         nazwa="Wysyłka z polem poufnym w pozycji",
@@ -372,6 +373,7 @@ def _wysylka_pozycji() -> Operacja[DokumentPozycji, Wynik, object, PodgladPozycj
         ),
         stan_wyniku=_stan_wyniku,
         odczytaj_wynik=_odczytaj_wynik,
+        tylko_lokalnie=True,
     )
 
 
