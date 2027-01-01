@@ -373,7 +373,7 @@ class _Przeglad:
     """Wiersze z kolumnami ENTITY_ID: cudzy podmiot i zapis, którego nie da się odczytać."""
 
     # Tabela i wiersze cudzego podmiotu.
-    obce: dict[str, tuple[Pochodzenie, ...]]
+    obce: Mapping[str, tuple[Pochodzenie, ...]]
     # Wiersze, których ENTITY_ID nie jest tekstem w UTF-8. Każdy dostaje odmowę z tabelą i numerem wiersza.
     nieczytelne: tuple[OdmowaPrzeniesienia, ...]
 
@@ -389,7 +389,7 @@ def _entity_podmiotu(z: Zrodlo) -> str | None:
         raise Odmowa(
             kod=odczyt.KOD_ZLA_WARTOSC,
             komunikat=(
-                f"Wiersz podmiot nr {wiersz['id']} ma identyfikator podmiotu, którego nie da się odczytać jako tekst "
+                f"Wiersz podmiot nr {wiersz['id']!r} ma identyfikator podmiotu, którego nie da się odczytać jako tekst "
                 "w UTF-8. Bez niego nie wiadomo, czyje są pozostałe wiersze."
             ),
             co_dalej="Popraw identyfikator podmiotu w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",

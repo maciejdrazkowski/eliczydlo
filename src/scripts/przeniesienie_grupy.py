@@ -103,15 +103,15 @@ def _zbuduj_i_sprawdz(firma: str, zegar: Zegar, moduly: tuple[str, ...], tryb: s
     psute: list[tuple[str, str]] = []
     bez_wartosci: list[str] = []
     with closing(sqlite3.connect(zepsuta)) as polaczenie:
-        for tabela, kolumna in kwotowe:
+        for nazwa, kolumna in kwotowe:
             liczba = polaczenie.execute(
-                f'UPDATE "{tabela}" SET "{kolumna}" = "{kolumna}" + 1 '
-                f'WHERE rowid = (SELECT MIN(rowid) FROM "{tabela}" WHERE "{kolumna}" IS NOT NULL)'
+                f'UPDATE "{nazwa}" SET "{kolumna}" = "{kolumna}" + 1 '
+                f'WHERE rowid = (SELECT MIN(rowid) FROM "{nazwa}" WHERE "{kolumna}" IS NOT NULL)'
             ).rowcount
             if liczba == 1:
-                psute.append((tabela, kolumna))
+                psute.append((nazwa, kolumna))
             else:
-                bez_wartosci.append(f"{tabela}.{kolumna}")
+                bez_wartosci.append(f"{nazwa}.{kolumna}")
         polaczenie.commit()
     # Przyjęte różnice wchodzą do dowodu tak jak przy przełączeniu. Bez nich przyjęta komórka dałaby fałszywe zepsucie.
     wykryte = [

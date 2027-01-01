@@ -178,7 +178,7 @@ def _dane(**pola: str) -> dict[str, str]:
         (
             SPOLKA_CYWILNA,
             {"rodzaj": "ZMIANA_UMOWY_SPOLKI", "rodzaj_zmiany": "UZYWANIE_NIEODPLATNE"},
-            BAZA | {"rodzaj_zmiany", "czas_uzywania"},
+            BAZA | {"forma_umowy", "rodzaj_zmiany", "czas_uzywania"},
         ),
         (SPOLKA_ZOO, {"rodzaj": "UMOWA_SPOLKI"}, BAZA | {"forma_umowy", "oplaty"}),
         (

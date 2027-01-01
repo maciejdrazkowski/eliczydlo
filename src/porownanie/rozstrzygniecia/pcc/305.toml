@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_spolki_cywilnej/009"
+opis = "Pożyczka 10 000 zł od wspólnika spółki cywilnej w formie aktu notarialnego: podatek 50 zł pobiera notariusz (art. 10 ust. 2 ustawy o PCC), więc termin PCC-3 i płatności nie ma (art. 10 ust. 1: „z wyłączeniem przypadków, gdy podatek jest pobierany przez płatnika”). Stary program podaje termin 24.11.2026, bo nie zna aktu notarialnego."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_cywilnej/009"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "DATA", wartosc = "2026-11-24" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

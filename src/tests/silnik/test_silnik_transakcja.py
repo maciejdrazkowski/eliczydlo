@@ -1,9 +1,12 @@
 import sqlite3
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.silnik import transakcja as transakcja_modul
 from eliczydlo.silnik.transakcja import BladTransakcji, po_zatwierdzeniu, transakcja, wymagaj_aktywnej, zajeta
 
 
@@ -128,17 +131,35 @@ def test_pelny_dysk_w_bloku_zagniezdzonym_daje_pierwotny_blad(pelny_dysk: sqlite
         wymagaj_aktywnej(pelny_dysk, "test")
 
 
-def test_brak_pamieci_w_bloku_daje_pierwotny_blad(conn: sqlite3.Connection) -> None:
-    # SQLITE_NOMEM też wycofuje transakcję, a sqlite3 zgłasza go jako MemoryError
-    conn.execute("PRAGMA hard_heap_limit = 2000000")
-    try:
-        with pytest.raises(MemoryError):
-            with transakcja(conn):
-                conn.execute("INSERT INTO t VALUES (1)")
-                conn.execute("INSERT INTO duze VALUES (zeroblob(50000000))")
-    finally:
-        conn.execute("PRAGMA hard_heap_limit = 0")
-    assert _wartosci(conn) == []
+# Limit pamięci SQLite obejmuje cały proces i nie da się go zdjąć, więc próba ma własny proces.
+PROBA_BRAKU_PAMIECI = """
+import sqlite3
+
+from eliczydlo.silnik.transakcja import transakcja
+
+conn = sqlite3.connect(":memory:", isolation_level=None)
+conn.execute("CREATE TABLE t (x INTEGER NOT NULL) STRICT")
+conn.execute("CREATE TABLE duze (b BLOB) STRICT")
+conn.execute("PRAGMA hard_heap_limit = 2000000")
+try:
+    with transakcja(conn):
+        conn.execute("INSERT INTO t VALUES (1)")
+        conn.execute("INSERT INTO duze VALUES (zeroblob(50000000))")
+except MemoryError:
+    print("MemoryError", conn.execute("SELECT count(*) FROM t").fetchone()[0])
+"""
+
+
+def test_brak_pamieci_w_bloku_daje_pierwotny_blad() -> None:
+    # SQLITE_NOMEM też wycofuje transakcję, a sqlite3 zgłasza go jako MemoryError.
+    wynik = subprocess.run(
+        [sys.executable, "-B", "-c", PROBA_BRAKU_PAMIECI],
+        capture_output=True,
+        text=True,
+        cwd=Path(transakcja_modul.__file__).parents[2],
+        timeout=60,
+    )
+    assert (wynik.returncode, wynik.stdout.split(), wynik.stderr) == (0, ["MemoryError", "0"], "")
 
 
 def test_rollback_w_srodku_i_wyjatek_daja_blad_transakcji(conn: sqlite3.Connection) -> None:

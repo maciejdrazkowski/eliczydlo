@@ -70,13 +70,6 @@ def test_brak_z_modulem_nowym_odpowiada_nowy_program(
     assert programy == [("nowy", argv)]
 
 
-@pytest.mark.parametrize(
-    "tresc",
-    [
-        SEKCJA_BAZY + '\n[backup]\nzrzuty_katalog_lokalny = ""\n',
-        'backup = "x"\n' + SEKCJA_BAZY,
-    ],
-)
 @pytest.mark.parametrize("polecenie", [["rdzen", "kopia"], ["rdzen", "kopia-zrob"]])
 def test_brak_pliku_ksiag_z_prawdziwym_nowym_programem_odmawia_bez_zakladania_bazy(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], polecenie: list[str]
@@ -85,7 +78,10 @@ def test_brak_pliku_ksiag_z_prawdziwym_nowym_programem_odmawia_bez_zakladania_ba
     config = _config(tmp_path, SEKCJA_BAZY)
     stara = tmp_path / "eliczydlo.db"
 
-    wynik = main([*polecenie, "--config", str(config)])
+    # Kopia oddaje plik, więc bez katalogu docelowego odmówiłaby wcześniej i z innego powodu.
+    cel = ["--zapisz-do", str(tmp_path / "wynik")] if polecenie == ["rdzen", "kopia"] else []
+
+    wynik = main([*polecenie, *cel, "--config", str(config)])
 
     assert wynik == wejscie_cli.KOD_ODMOWA
     assert "Firma nie ma jeszcze ksiąg" in capsys.readouterr().out
@@ -93,6 +89,13 @@ def test_brak_pliku_ksiag_z_prawdziwym_nowym_programem_odmawia_bez_zakladania_ba
     assert stan_firmy(stara) is StanFirmy.BRAK
 
 
+@pytest.mark.parametrize(
+    "tresc",
+    [
+        SEKCJA_BAZY + '\n[backup]\nzrzuty_katalog_lokalny = ""\n',
+        'backup = "x"\n' + SEKCJA_BAZY,
+    ],
+)
 def test_zagubione_ksiegi_przy_zlej_sekcji_kopii_daje_odmowe_z_katalogiem(
     tmp_path: Path,
     programy: list[tuple[str, list[str]]],
