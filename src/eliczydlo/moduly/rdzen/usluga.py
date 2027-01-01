@@ -64,7 +64,7 @@ from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.porty import BladKopii, CelKopii
 from eliczydlo.silnik.pliki import Plik
-from eliczydlo.silnik.transakcja import transakcja, zajeta
+from eliczydlo.silnik.transakcja import BladTransakcji, transakcja, zajeta
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, napraw_znacznik, sciezka_nowej, sciezka_starej
 
@@ -394,7 +394,18 @@ def baza_aktualizuj(k: KontekstProgramu | Kontekst, p: AktualizujBaze) -> WynikA
     katalog = katalog_kopii_firmy(config)
     conn = otworz(baza)
     try:
-        if oczekujace_migracje(conn):
+        try:
+            oczekuje = oczekujace_migracje(conn)
+        except sqlite3.Error as blad:
+            # Zajęta baza nie daje się sprawdzić, więc odmowa idzie przed kopią i migracją.
+            if zajeta(blad):
+                raise Odmowa(
+                    kod="baza.zajeta",
+                    komunikat="Baza firmy jest w użyciu, więc aktualizacja nie sprawdziła migracji. Nic nie zmieniono.",
+                    co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem ponów aktualizację z tym samym identyfikatorem polecenia.",
+                ) from blad
+            raise
+        if oczekuje:
             kopia_sprzed = _kopia_przed_aktualizacja(conn, katalog, k.zegar)
             try:
                 zastosowane = migruj(conn, teraz=k.zegar.teraz())
@@ -452,11 +463,12 @@ def _zapisz_slad_aktualizacji(
                 co_dalej=INNE_DANE.co_dalej,
             )
         return _wynik_zapisany(wiersz, WynikAktualizacji)
-    except (sqlite3.Error, OSError) as blad:
+    except (sqlite3.Error, OSError, BladTransakcji) as blad:
         if wynik.migracje:
             _LOG.warning("Ślad aktualizacji %s nie zapisany po migracjach: %s", id_polecenia, blad)
             return wynik
-        if isinstance(blad, sqlite3.OperationalError) and blad.sqlite_errorcode == sqlite3.SQLITE_READONLY:
+        # Kod rozszerzony, np. SQLITE_READONLY_DIRECTORY, nie równa się kodowi podstawowemu, więc maska zostaje.
+        if isinstance(blad, sqlite3.OperationalError) and (blad.sqlite_errorcode & 0xFF) == sqlite3.SQLITE_READONLY:
             return wynik
         if isinstance(blad, sqlite3.Error) and zajeta(blad):
             raise Odmowa(

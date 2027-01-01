@@ -403,6 +403,7 @@ def test_nowy_modul_przy_firmie_starej_daje_wskazowke_bez_starego_programu(
     wyjscie = capsys.readouterr().out
     assert f"„{polecenie[0]}”" in wyjscie
     assert "przeniesienie sprawdz" in wyjscie
+    assert "przeniesienie zatwierdz" in wyjscie
     assert "przeniesienie wykonaj" in wyjscie
 
 
@@ -414,11 +415,14 @@ def test_porada_przy_firmie_starej_podaje_polecenia_ktore_cli_przyjmuje(
     assert main(["pcc", "czynnosc-zapisz", "--config", str(config)]) == wejscie_cli.KOD_ODMOWA
     assert programy == []
 
-    polecenia = re.findall(r'eliczydlo (przeniesienie \w+ --config "[^"]+")', capsys.readouterr().out)
+    polecenia = re.findall(r"eliczydlo (przeniesienie [^\n]+)", capsys.readouterr().out)
 
-    assert len(polecenia) == 2
+    # Kolejność jest częścią porady: zgody nie da się zatwierdzić przed sprawdzeniem ani przełączyć bez niej
+    assert [shlex.split(polecenie)[1] for polecenie in polecenia] == ["sprawdz", "zatwierdz", "wykonaj"]
     for polecenie in polecenia:
-        zbuduj_parser(REJESTR).parse_args(shlex.split(polecenie))
+        # SKROT w poradzie to miejsce na skrót z wyniku sprawdzenia, więc parserowi podajemy przykład
+        parsed = zbuduj_parser(REJESTR).parse_args(shlex.split(polecenie.replace("SKROT", "0123abcd")))
+        assert parsed.config == config
 
 
 def test_config_bez_sciezki_do_bazy_daje_odmowe_zamiast_wyjatku(

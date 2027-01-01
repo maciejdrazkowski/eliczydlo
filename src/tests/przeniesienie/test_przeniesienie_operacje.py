@@ -34,6 +34,7 @@ from eliczydlo.przeniesienie.operacje import (
     Zatwierdz,
 )
 from eliczydlo.silnik import potwierdzenie
+from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.podstawa import Przepisy
@@ -68,8 +69,12 @@ def _firma(katalog: Path) -> Path:
     (katalog / "config.toml").write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
     kopie = katalog / "kopie-ksiag"
     kopie.mkdir()
-    with sqlite3.connect(kopie / NAZWA_KOPII) as polaczenie:
-        polaczenie.execute("CREATE TABLE przeniesienie_ksiag (id INTEGER PRIMARY KEY, id_polecenia TEXT)")
+    # Kopia ma prawdziwy schemat, bo odtworzenie czyta z niej ślad w wykonanie_operacji, jak w firmie.
+    conn = otworz(kopie / NAZWA_KOPII)
+    try:
+        migruj(conn, teraz=datetime(2026, 12, 15, 10, 0, tzinfo=UTC))
+    finally:
+        conn.close()
     return katalog
 
 
@@ -179,8 +184,9 @@ def test_odtworzenie_z_potwierdzeniem_zaklada_baze_z_wybranej_kopii(
     assert [(stara, kopia) for stara, kopia, _ in wywolania] == [
         (firma / "eliczydlo.db", firma / "kopie-ksiag" / NAZWA_KOPII)
     ]
-    # Wiersze zamykane z kopii dostają to polecenie i osobę z wykonania.
-    assert set(wywolania[0][2]) == {"id_polecenia", "osoba", "wejscie"}
+    # Wiersze zamykane z kopii dostają to polecenie i osobę z wykonania, a ślad idzie do nowej bazy.
+    assert set(wywolania[0][2]) == {"id_polecenia", "osoba", "wejscie", "slad"}
+    assert wywolania[0][2]["slad"] is not None
 
 
 def test_odtworzenie_czyta_katalog_kopii_wskazany_w_configu(tmp_path: Path) -> None:
@@ -203,7 +209,7 @@ def test_podglad_odtworzenia_pokazuje_nowa_baze_i_czas_kopii(tmp_path: Path) -> 
 
     assert podglad.skutki[0] == f"Nowa baza eliczydlo.ksiegi.sqlite powstanie z kopii {NAZWA_KOPII}."
     assert podglad.utworzono == "2026-12-15T10:00:00+00:00"
-    # Kopia tej firmy nie ma kolumny `utworzono`, więc wpisu też nie ma.
+    # Kopia bez żadnego zapisu ma puste tabele, więc ostatniego wpisu nie ma.
     assert podglad.ostatni_wpis == "brak wpisów"
 
 

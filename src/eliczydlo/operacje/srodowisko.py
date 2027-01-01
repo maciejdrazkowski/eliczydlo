@@ -26,6 +26,7 @@ from eliczydlo.silnik.kontekst import Kontekst, Wykonawca
 from eliczydlo.silnik.kopia_rclone import KopiaRclone
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.transakcja import zajeta
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
 
@@ -154,6 +155,13 @@ def _wczytaj_sprawdzona(conn: sqlite3.Connection, baza: Path, config: Path) -> F
         oczekujace_migracje(conn)
         return wczytaj_firme(conn)
     except sqlite3.DatabaseError as blad:
+        # Zajęta baza to odmowa jak każda inna odmowa sesji, a nie surowy błąd SQLite. Nic nie zostaje zmienione.
+        if zajeta(blad):
+            raise Odmowa(
+                kod="baza.zajeta",
+                komunikat=f"Baza firmy jest w użyciu przez inny proces: {baza}. Nic nie wykonano.",
+                co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem ponów polecenie z tym samym identyfikatorem.",
+            ) from blad
         # Odczyt bez prawa zapisu nie cofnie gorącego dziennika, więc SQLite zgłasza ten kod zamiast uszkodzenia.
         if blad.sqlite_errorcode == sqlite3.SQLITE_READONLY_ROLLBACK:
             raise Odmowa(

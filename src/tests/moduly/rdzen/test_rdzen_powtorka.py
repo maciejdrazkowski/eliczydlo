@@ -7,7 +7,9 @@ Powtórka z tymi samymi danymi oddaje zapisany wynik i nic nie zmienia na dysku.
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
@@ -84,9 +86,10 @@ def _migawka(katalog: Path) -> dict[str, str]:
     }
 
 
-def _dodaj_oczekujaca_migracje(monkeypatch: pytest.MonkeyPatch) -> None:
+def _dodaj_oczekujaca_migracje(
+    monkeypatch: pytest.MonkeyPatch, tresc: str = "CREATE TABLE probna_aktualizacji (id INTEGER PRIMARY KEY);\n"
+) -> None:
     # Migracja idzie tą samą drogą co prawdziwe, więc aktualizacja stosuje ją na bazie firmy.
-    tresc = "CREATE TABLE probna_aktualizacji (id INTEGER PRIMARY KEY);\n"
     probna = pakiet_baza._Migracja(
         numer=9999,
         nazwa="9999_probna_aktualizacji.sql",
@@ -331,6 +334,54 @@ def test_blad_sladu_po_migracjach_nie_zmienia_wyniku(
     assert wynik.stan is StanWykonania.WYKONANE
     assert wynik.wynik is not None
     assert len(wynik.wynik.migracje) == 1
+
+
+def test_blad_zatwierdzenia_sladu_po_migracjach_nie_zmienia_wyniku(
+    tmp_path: Path, gotowe: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Odroczony klucz obcy zawodzi dopiero przy COMMIT, więc błąd zatwierdzenia przychodzi jako BladTransakcji
+    sr = _srodowisko(tmp_path)
+    firma = tmp_path / "firma"
+    _zaloz(sr, ID_A, NIP_1, firma)
+    _dodaj_oczekujaca_migracje(
+        monkeypatch,
+        "CREATE TABLE probna_aktualizacji (id INTEGER PRIMARY KEY, "
+        "podmiot INTEGER REFERENCES podmiot (id) DEFERRABLE INITIALLY DEFERRED);\n",
+    )
+    zapisz = wykonanie_bazy.zapisz_program
+
+    def zapis_z_naruszeniem(conn: sqlite3.Connection, **kwargs: Any) -> None:
+        zapisz(conn, **kwargs)
+        conn.execute("INSERT INTO probna_aktualizacji (id, podmiot) VALUES (1, 999)")
+
+    monkeypatch.setattr(wykonanie_bazy, "zapisz_program", zapis_z_naruszeniem)
+
+    wynik = _aktualizuj(sr, firma / "config.toml", ID_C)
+
+    assert wynik.stan is StanWykonania.WYKONANE
+    assert wynik.wynik is not None
+    assert len(wynik.wynik.migracje) == 1
+    assert _liczba_sladow(firma, ID_C) == 0
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Prawa katalogu nie blokują zapisu na Windows ani u roota",
+)
+def test_katalog_bez_prawa_zapisu_oddaje_wynik_bez_sladu(tmp_path: Path, gotowe: None) -> None:
+    # Zapis do katalogu bez prawa zapisu daje SQLITE_READONLY_DIRECTORY, czyli kod rozszerzony, a nie SQLITE_READONLY
+    sr = _srodowisko(tmp_path)
+    firma = tmp_path / "firma"
+    _zaloz(sr, ID_A, NIP_1, firma)
+    firma.chmod(0o555)
+    try:
+        wynik = _aktualizuj(sr, firma / "config.toml", ID_C)
+    finally:
+        firma.chmod(0o755)
+
+    assert wynik.stan is StanWykonania.WYKONANE
+    assert wynik.wynik is not None
+    assert wynik.wynik.migracje == ()
 
 
 def test_konflikt_tego_samego_id_oddaje_zapisany_wynik(

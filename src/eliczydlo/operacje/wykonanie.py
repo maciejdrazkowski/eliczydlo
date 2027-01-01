@@ -316,7 +316,8 @@ def _zapisane_dokumenty[D: DataclassInstance, W, R, P](
         wiersze = [tabela.czytaj(k.conn, id_polecenia) for _, id_polecenia, _, _ in dokumenty]
     zapisane: list[tuple[D, str, str, str, str]] = []
     for wiersz, (dane, id_polecenia, dane_json, skrot_danych) in zip(wiersze, dokumenty, strict=True):
-        if wiersz is None or wiersz.skrot_danych != skrot_danych:
+        # Wiersz innej operacji albo z innymi danymi nie jest zapisanym wynikiem: zlecenie odmówi go jako inne dane.
+        if wiersz is None or wiersz.operacja != z.op.klucz or wiersz.skrot_danych != skrot_danych:
             return None
         if wiersz.skrot_podgladu is None:
             raise ValueError(f"Wiersz {id_polecenia} grupy nie ma skrótu podglądu: błąd programu.")
@@ -449,7 +450,7 @@ def _zlec_w_sesji[D: DataclassInstance, W, R, P](sr: Srodowisko, z: Zlecenie[D, 
             with transakcja(k.conn):
                 wiersz = tabela.czytaj(k.conn, z.id_polecenia)
                 if wiersz is not None:
-                    if wiersz.skrot_danych != skrot:
+                    if wiersz.operacja != z.op.klucz or wiersz.skrot_danych != skrot:
                         return _odmowa(z.op, z.id_polecenia, INNE_DANE, powtorka=True)
                     return _zapisany(k.conn, z.op, z.id_polecenia, wiersz, powtorka=True)
                 opis = _sprawdz_wejscie(k, z.op, z.dane)
@@ -567,7 +568,8 @@ def _opis_bazy(blad: BaseException) -> OpisOdmowy | None:
     if isinstance(blad, sqlite3.OperationalError):
         if zajeta(blad):
             return _BAZA_ZAJETA
-        if blad.sqlite_errorcode == sqlite3.SQLITE_READONLY:
+        # Kod rozszerzony, np. SQLITE_READONLY_DIRECTORY, nie równa się kodowi podstawowemu, więc maska zostaje.
+        if (blad.sqlite_errorcode & 0xFF) == sqlite3.SQLITE_READONLY:
             return _TYLKO_ODCZYT
         if blad.sqlite_errorcode == sqlite3.SQLITE_FULL:
             return _PELNY_DYSK
@@ -974,7 +976,7 @@ def _zapisz_zlecone[D: DataclassInstance, W, R, P](
         with transakcja(k.conn):
             wiersze = tuple(tabela.czytaj(k.conn, dok.id_polecenia) for dok in dokumenty)
             for dok, wiersz in zip(dokumenty, wiersze, strict=True):
-                if wiersz is not None and wiersz.skrot_danych != dok.skrot_danych:
+                if wiersz is not None and (wiersz.operacja != z.op.klucz or wiersz.skrot_danych != dok.skrot_danych):
                     return INNE_DANE
             for dok, wiersz in zip(dokumenty, wiersze, strict=True):
                 if wiersz is None:

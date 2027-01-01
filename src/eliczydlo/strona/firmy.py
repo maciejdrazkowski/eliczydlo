@@ -341,8 +341,11 @@ def _powod_zatrzymania(wpis: WpisFirmy) -> OpisOdmowy | None:
                 komunikat="Firma prowadzi księgi w starym programie. Nowe księgi jej jeszcze nie obejmują.",
                 co_dalej=(
                     f'Sprawdź gotowość poleceniem `eliczydlo przeniesienie sprawdz --config "{wpis.config}"`. '
+                    f'Zgodę zapisz poleceniem `eliczydlo przeniesienie zatwierdz --config "{wpis.config}" '
+                    "--skrot SKROT`, "
+                    "gdzie SKROT to skrót z wyniku sprawdzenia. "
                     f'Przełączenie zrób poleceniem `eliczydlo przeniesienie wykonaj --config "{wpis.config}"`, '
-                    "gdy sprawdzenie przejdzie."
+                    "gdy sprawdzenie przejdzie i zgoda będzie zapisana."
                 ),
             ).opis()
         if stan is StanFirmy.ZAGUBIONA:

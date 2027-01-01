@@ -35,6 +35,8 @@ from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, stan_firmy
 
 MIGRACJA_KSIEG = Path(cofniecie.__file__).resolve().parents[1] / "silnik" / "baza" / "migracje" / "0002_przeniesienie.sql"
 ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
+POZNIEJ = Zegar(staly=datetime(2026, 12, 31, 12, 0, 1, tzinfo=timezone.utc))
+TRZECI = Zegar(staly=datetime(2026, 12, 31, 12, 0, 2, tzinfo=timezone.utc))
 KOD_ZABICIA = 77
 
 CONFIG = """[sciezki]
@@ -211,11 +213,13 @@ def _json(dane: object) -> str:
     return json.dumps(dane, ensure_ascii=False, sort_keys=True)
 
 
-def _kontekst(katalog: Path, *, potwierdzony: str | None = None, id_polecenia: str = "cofnij-1") -> KontekstProgramu:
+def _kontekst(
+    katalog: Path, *, potwierdzony: str | None = None, id_polecenia: str = "cofnij-1", zegar: Zegar = ZEGAR
+) -> KontekstProgramu:
     return KontekstProgramu(
         katalog_danych=katalog,
         config=katalog / "config.toml",
-        zegar=ZEGAR,
+        zegar=zegar,
         przepisy=cast(Przepisy, object()),
         wykonawca=Wykonawca(osoba="Osoba Próbna", wejscie=Wejscie.CLI),
         id_polecenia=id_polecenia,
@@ -227,8 +231,35 @@ def _potwierdzony(katalog: Path) -> str:
     return potwierdzenie.skrot(cofniecie.podglad_cofnij(_kontekst(katalog), PolecenieCofnij()))
 
 
-def _cofnij(katalog: Path) -> WynikCofniecia:
-    return cofniecie.cofnij(_kontekst(katalog, potwierdzony=_potwierdzony(katalog)), PolecenieCofnij())
+def _cofnij(katalog: Path, *, id_polecenia: str = "cofnij-1", zegar: Zegar = ZEGAR) -> WynikCofniecia:
+    return cofniecie.cofnij(
+        _kontekst(katalog, potwierdzony=_potwierdzony(katalog), id_polecenia=id_polecenia, zegar=zegar),
+        PolecenieCofnij(),
+    )
+
+
+def _przelacz(katalog: Path, *, id_polecenia: str, zegar: Zegar) -> None:
+    # Sprawdzenie, zgoda i wykonanie jak w jobie `przeniesienie`, z własnym id i zegarem dla każdego przełączenia
+    skrot = przelaczenie.sprawdz(_kontekst(katalog, zegar=zegar), ()).skrot
+    przelaczenie.zatwierdz(_kontekst(katalog, id_polecenia=id_polecenia, zegar=zegar), skrot, ())
+    podglad = przelaczenie.podglad_wykonaj(
+        _kontekst(katalog, zegar=zegar), przelaczenie.PolecenieWykonaj(skrot_raportu=skrot)
+    )
+    przelaczenie.wykonaj(
+        _kontekst(
+            katalog, potwierdzony=potwierdzenie.skrot(podglad), id_polecenia=id_polecenia, zegar=zegar
+        ),
+        przelaczenie.PolecenieWykonaj(skrot_raportu=skrot),
+    )
+
+
+def _stan_ksiag(katalog: Path) -> tuple[tuple[str, ...], list[str], bytes]:
+    # Skróty starej bazy, nazwy plików ksiąg i zapis cofnięć: odmowa nie może zmienić żadnego z nich
+    return (
+        _skroty_starej(katalog / "eliczydlo.db"),
+        sorted(p.name for p in katalog.glob("eliczydlo.ksiegi*")),
+        (przelaczenie.katalog_przeniesienia(katalog / "eliczydlo.db") / cofniecie.NAZWA_WPISOW).read_bytes(),
+    )
 
 
 def _zmien_nowa(katalog: Path, sql: str) -> None:
@@ -581,3 +612,88 @@ def test_cofniecie_bierze_z_przelaczenia_tylko_nazwy_publiczne() -> None:
 
     assert importowane
     assert not [nazwa for nazwa in importowane if nazwa.startswith("_")]
+
+
+def test_dwa_cykle_zuzywaja_id_obu_cofniec_a_powtorka_ostatniego_oddaje_wynik(droga: Path) -> None:
+    # Przełączenie A cofnięte przez X, potem B cofnięte przez Y. X zużyte, a powtórka Y oddaje swój wynik.
+    stara = droga / "eliczydlo.db"
+    _przelacz(droga, id_polecenia="wykonaj-1", zegar=ZEGAR)
+    pierwszy = _cofnij(droga, id_polecenia="cofnij-1", zegar=ZEGAR)
+    _przelacz(droga, id_polecenia="wykonaj-2", zegar=POZNIEJ)
+    drugi = _cofnij(droga, id_polecenia="cofnij-2", zegar=POZNIEJ)
+    assert pierwszy.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T120000000000.sqlite"
+    assert drugi.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T120001000000.sqlite"
+
+    powtorzony = cofniecie.cofnij(_kontekst(droga, id_polecenia="cofnij-2", zegar=POZNIEJ), PolecenieCofnij())
+    assert (powtorzony.powtorzone, powtorzony.odsunieta, powtorzony.wpisy) == (True, drugi.odsunieta, drugi.wpisy)
+
+    # Firma jest w starym programie, a X już cofało, więc odmowa idzie przed jakąkolwiek zmianą
+    przed = _stan_ksiag(droga)
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(_kontekst(droga, id_polecenia="cofnij-1", zegar=TRZECI), PolecenieCofnij())
+    assert blad.value.kod == "przeniesienie.cofniecie_zuzyte"
+    assert _stan_ksiag(droga) == przed
+
+    # Przełączenia A i B są cofnięte, a przełączenie bez cofnięcia nie
+    assert cofniecie.przelaczenie_cofniete_tym_id(_kontekst(droga, id_polecenia="wykonaj-1"))
+    assert cofniecie.przelaczenie_cofniete_tym_id(_kontekst(droga, id_polecenia="wykonaj-2"))
+    assert not cofniecie.przelaczenie_cofniete_tym_id(_kontekst(droga, id_polecenia="wykonaj-3"))
+
+    # Trzecie przełączenie wchodzi do nowych ksiąg, a X nadal odmawia bez zmiany plików
+    _przelacz(droga, id_polecenia="wykonaj-3", zegar=TRZECI)
+    przed = _stan_ksiag(droga)
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(
+            _kontekst(droga, potwierdzony=_potwierdzony(droga), id_polecenia="cofnij-1", zegar=TRZECI),
+            PolecenieCofnij(),
+        )
+    assert blad.value.kod == "przeniesienie.cofniecie_zuzyte"
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert _stan_ksiag(droga) == przed
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Przerwanie w procesie potomnym wymaga fork.")
+@pytest.mark.parametrize("krok", range(1, 10))
+def test_przerwanie_drugiego_cofniecia_w_kazdym_kroku_c1_do_c9_i_dokonczenie(
+    droga: Path, monkeypatch: pytest.MonkeyPatch, krok: int
+) -> None:
+    # Pierwsze cofnięcie X zostaje zapisane, więc zapis z dwoma wpisami musi przetrwać przerwanie drugiego.
+    stara = droga / "eliczydlo.db"
+    nowa = sciezka_nowej(stara)
+    _przelacz(droga, id_polecenia="wykonaj-1", zegar=ZEGAR)
+    _cofnij(droga, id_polecenia="cofnij-1", zegar=ZEGAR)
+    _przelacz(droga, id_polecenia="wykonaj-2", zegar=POZNIEJ)
+    _dopisz_dziennik(droga, operacja="koszt.dodaj", tabela="koszt", wiersz_id=1, po_json=KOSZT_600)
+    skrot = _potwierdzony(droga)
+
+    _przerwij_przed_krokiem(
+        monkeypatch,
+        krok,
+        lambda: cofniecie.cofnij(
+            _kontekst(droga, potwierdzony=skrot, id_polecenia="cofnij-2", zegar=POZNIEJ), PolecenieCofnij()
+        ),
+    )
+
+    oczekiwany = StanFirmy.STARA if krok >= 8 else StanFirmy.NOWA
+    assert stan_firmy(stara) is oczekiwany
+
+    if oczekiwany is StanFirmy.NOWA:
+        wynik = cofniecie.cofnij(
+            _kontekst(droga, potwierdzony=skrot, id_polecenia="cofnij-2", zegar=POZNIEJ), PolecenieCofnij()
+        )
+        assert wynik.powtorzone is False
+    else:
+        wynik = cofniecie.cofnij(_kontekst(droga, id_polecenia="cofnij-2", zegar=POZNIEJ), PolecenieCofnij())
+        assert wynik.powtorzone is True
+
+    # Wynik dokończenia jest ten sam co przy przebiegu bez przerwania: ta sama nazwa kopii i te same wpisy
+    assert wynik.stan_firmy is StanFirmy.STARA
+    assert wynik.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T120001000000.sqlite"
+    assert [wpis.operacja for wpis in wynik.wpisy] == ["koszt.dodaj"]
+    assert not nowa.exists()
+    assert (droga / wynik.odsunieta).exists()
+
+    # Po dokończeniu X nadal odmawia, bo jego cofnięcie zostało zużyte przez późniejsze
+    with pytest.raises(Odmowa) as blad:
+        cofniecie.cofnij(_kontekst(droga, id_polecenia="cofnij-1"), PolecenieCofnij())
+    assert blad.value.kod == "przeniesienie.cofniecie_zuzyte"

@@ -43,6 +43,7 @@ from eliczydlo.operacje.wykonanie import (
     wykonaj,
     wykonaj_wiele,
     zlec,
+    zlec_wiele,
 )
 from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.dziennik import wpisy_polecenia, zapisz
@@ -516,6 +517,52 @@ def test_dwadziescia_faktur_z_jedna_bez_odpowiedzi(sr: Srodowisko, config: Path)
     assert ponowienie[0].stan is StanWykonania.ODMOWA
     assert ponowienie[0].odmowa is not None and ponowienie[0].odmowa.kod == "operacje.wynik_nieznany"
     assert len(ATRAPA.wyslane) == 20
+
+
+def _zapisz_grupe_inna_operacja(sr: Srodowisko, config: Path) -> ZlecenieGrupy[Faktura, Wynik, object, Podglad]:
+    # Grupa zapisana w kolejce, a potem jej wiersze należą do innej operacji: ponowienie z tymi samymi danymi
+    op = _operacja_grupy()
+    dokumenty = tuple(Faktura(numer=n) for n in range(1, 4))
+    for n in range(1, 4):
+        ATRAPA.zrodlo[n] = Decimal("100.00")
+    grupa = przygotuj_wiele(sr, config, WYKONAWCA, op, dokumenty)
+    zlecenie = ZlecenieGrupy(
+        config=config,
+        wykonawca=WYKONAWCA,
+        op=op,
+        dane=dokumenty,
+        id_polecenia=ID,
+        id_grupy=ID,
+        skrot=grupa.skrot,
+        przepisane=grupa.przepisz,
+    )
+    assert all(w.stan is StanWykonania.ZLECONE for w in zlec_wiele(sr, zlecenie))
+    conn = otworz(baza_firmy(config))
+    try:
+        conn.execute("UPDATE wykonanie_operacji SET operacja = 'test.inna'")
+    finally:
+        conn.close()
+    return zlecenie
+
+
+def test_zlec_wiele_z_inna_operacja_pod_tym_id_daje_inne_dane(sr: Srodowisko, config: Path) -> None:
+    zlecenie = _zapisz_grupe_inna_operacja(sr, config)
+
+    wyniki = zlec_wiele(sr, zlecenie)
+
+    assert len(wyniki) == 3
+    assert all(w.odmowa is not None and w.odmowa.kod == "operacje.inne_dane" for w in wyniki)
+    assert ATRAPA.wyslane == []
+
+
+def test_wykonaj_wiele_z_inna_operacja_pod_tym_id_daje_inne_dane(sr: Srodowisko, config: Path) -> None:
+    zlecenie = _zapisz_grupe_inna_operacja(sr, config)
+
+    wyniki = wykonaj_wiele(sr, zlecenie)
+
+    assert len(wyniki) == 3
+    assert all(w.odmowa is not None and w.odmowa.kod == "operacje.inne_dane" for w in wyniki)
+    assert ATRAPA.wyslane == []
 
 
 def test_pusta_lista_woła_podsumowanie_i_nie_ma_czego_potwierdzic(sr: Srodowisko, config: Path) -> None:

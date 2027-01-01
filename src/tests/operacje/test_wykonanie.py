@@ -9,6 +9,7 @@ from __future__ import annotations
 import errno
 import logging
 import multiprocessing
+import os
 import sqlite3
 import sys
 import time
@@ -16,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from typing import BinaryIO
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -516,6 +518,62 @@ def test_inna_operacja_pod_tym_samym_id_daje_inne_dane(sr: Srodowisko, config: P
     assert wynik.odmowa is not None
     assert wynik.odmowa.kod == "operacje.inne_dane"
     assert _zapytaj(config, "SELECT operacja, stan FROM wykonanie_operacji") == [("test.inna", "zlecone")]
+
+
+def test_zlec_z_inna_operacja_pod_tym_id_daje_inne_dane(sr: Srodowisko, config: Path) -> None:
+    # Ten sam id i te same dane, a wiersz należy do innej operacji: zlecenie nie oddaje cudzego wiersza jako swojego
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    inna = _operacja("test.inna", Skutek.ZAPIS)
+    zlecone = zlec(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    assert zlecone.stan is StanWykonania.ZLECONE
+
+    wynik = zlec(sr, _zlec(inna, Dane(zdarzenie="wynik", z_wpisem=False), config))
+
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "operacje.inne_dane"
+    assert _zapytaj(config, "SELECT operacja, stan FROM wykonanie_operacji") == [("test.zapis", "zlecone")]
+
+
+def test_inna_operacja_zapisana_przed_blokada_daje_inne_dane(
+    sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Wiersz innej operacji zapisany po odczycie, a przed blokadą: warunek pod blokadą odmawia
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    inna = _operacja("test.inna", Skutek.ZAPIS)
+    zajmij_oryginalnie = blokada.zajmij
+
+    def zajmij(baza: Path, id_polecenia: str) -> BinaryIO | None:
+        zlec(sr, _zlec(inna, Dane(zdarzenie="wynik", z_wpisem=False), config))
+        return zajmij_oryginalnie(baza, id_polecenia)
+
+    monkeypatch.setattr(blokada, "zajmij", zajmij)
+    wynik = wykonaj(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "operacje.inne_dane"
+    assert _zapytaj(config, "SELECT operacja, stan FROM wykonanie_operacji") == [("test.inna", "zlecone")]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Prawa katalogu nie blokują zapisu na Windows ani u roota",
+)
+def test_katalog_bez_prawa_zapisu_daje_odmowe_przed_skutkiem(sr: Srodowisko, config: Path) -> None:
+    # Plik bazy jest zapisywalny, a katalog nie: dziennik nie powstaje, więc SQLite zgłasza SQLITE_READONLY_DIRECTORY
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    katalog = config.parent
+    (katalog / "blokady").mkdir()
+    (katalog / "blokady" / ID).touch()
+    katalog.chmod(0o555)
+    try:
+        wynik = wykonaj(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    finally:
+        katalog.chmod(0o755)
+
+    assert wynik.stan is StanWykonania.ODMOWA
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "operacje.tylko_do_odczytu"
+    assert _liczba_wierszy(config) == 0
 
 
 def test_uszkodzona_baza_daje_odmowe_zamiast_bledu_sqlite(sr: Srodowisko, config: Path) -> None:

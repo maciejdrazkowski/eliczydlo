@@ -58,6 +58,11 @@ KATALOG_SPRAWDZENIA = "sprawdzenie"
 BLOKADA_SPRAWDZENIA = "przeniesienie-sprawdz"
 NAZWA_RAPORTU = "raport.json"
 NAZWA_ZATWIERDZENIA = "zatwierdzenie.json"
+# Odmowa zgody wskazuje polecenie, którym się ją daje, bo samo zdanie nie mówi, co wpisać.
+_CO_DALEJ_ZATWIERDZ = (
+    "Zatwierdź raport poleceniem: eliczydlo przeniesienie zatwierdz --config PLIK --skrot SKROT, "
+    "gdzie SKROT to skrót z wyniku sprawdzenia."
+)
 NAZWA_KOPII_STAREJ = "stara.db"
 NAZWA_NOWEJ_SPRAWDZENIA = "nowa.sqlite"
 # Katalog kopii powstaje z tą końcówką i dostaje nazwę z czasem dopiero po sprawdzeniu kopii.
@@ -200,7 +205,7 @@ def podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonani
         raise Odmowa(
             kod="przeniesienie.brak_zatwierdzenia",
             komunikat="Ostatnia zgoda dotyczy innego raportu.",
-            co_dalej="Zatwierdź raport z ostatniego sprawdzenia.",
+            co_dalej=_CO_DALEJ_ZATWIERDZ,
         )
     raport = _czytaj_raport(katalog)
     if raport.skrot != p.skrot_raportu:
@@ -605,7 +610,7 @@ def _czytaj_zatwierdzenie(katalog: Path) -> Zatwierdzenie:
         raise Odmowa(
             kod="przeniesienie.brak_zatwierdzenia",
             komunikat="Firma nie ma zatwierdzonego raportu.",
-            co_dalej="Zatwierdź raport z ostatniego sprawdzenia.",
+            co_dalej=_CO_DALEJ_ZATWIERDZ,
         ) from None
     return z_json(Zatwierdzenie, tekst)
 

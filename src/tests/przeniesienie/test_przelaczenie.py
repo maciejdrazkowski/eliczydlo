@@ -118,6 +118,7 @@ baza_danych = "eliczydlo.db"
 
 ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
 POZNIEJ = Zegar(staly=datetime(2026, 12, 31, 12, 0, 1, tzinfo=timezone.utc))
+TRZECI = Zegar(staly=datetime(2026, 12, 31, 12, 0, 2, tzinfo=timezone.utc))
 MIGRACJA_KSIEG = Path(budowa.__file__).resolve().parents[1] / "silnik" / "baza" / "migracje" / "0002_przeniesienie.sql"
 KOD_ZABICIA = 77
 # Zmieniane przez testy: `psuj` daje niezgodny dowód, `sprawa` daje otwartą sprawę w raporcie.
@@ -279,6 +280,10 @@ def _wykonaj(katalog: Path, skrot: str, zegar: Zegar = ZEGAR) -> przelaczenie.Wy
 
 def _pliki_ksiag(katalog: Path) -> list[str]:
     return sorted(p.name for p in katalog.glob("eliczydlo.ksiegi*"))
+
+
+def _zapis_cofniec(swiat: Path) -> bytes:
+    return (przelaczenie.katalog_przeniesienia(swiat / "eliczydlo.db") / cofniecie.NAZWA_WPISOW).read_bytes()
 
 
 def test_config_firmy_bez_configu_daje_odmowe_operacji() -> None:
@@ -999,6 +1004,7 @@ def test_firma_ze_starym_programem_zaczyna_w_stanie_stara(firma: str, tmp_path: 
 ID_COFNIECIA = "fedcba9876543210fedcba9876543210"
 ID_NOWEGO_PRZELACZENIA = "e" * 32
 ID_COFNIECIA_NOWE = "7" * 32
+ID_TRZECIEGO_PRZELACZENIA = "d" * 32
 
 
 def _argv_zatwierdz(swiat: Path, skrot: str, id_polecenia: str = ID_CLI) -> list[str]:
@@ -1133,3 +1139,59 @@ def test_nowe_przelaczenie_po_cofnij_z_nowym_id_sie_wykonuje(swiat: Path, capsys
     _przelacz_cli(swiat, capsys, id_polecenia=ID_NOWEGO_PRZELACZENIA, zegar=POZNIEJ)
 
     assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.NOWA
+
+
+def test_dwa_pelne_cykle_powtorka_X_i_A_odmawia_bez_zmian(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # A przełączone, X cofa A, B przełącza, Y cofa B. Powtórka X i powtórka A odmawiają i nie ruszają plików.
+    stara = swiat / "eliczydlo.db"
+    _przelacz_cli(swiat, capsys)
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA) == cli.KOD_OK
+    skrot_b = _przelacz_cli(swiat, capsys, id_polecenia=ID_NOWEGO_PRZELACZENIA, zegar=POZNIEJ)
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA_NOWE, zegar=POZNIEJ) == cli.KOD_OK
+    assert stan_firmy(stara) is StanFirmy.STARA
+    przed = (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat))
+    capsys.readouterr()
+
+    # X po drugim cofnięciu ma zużyte id, a nie jest to firma nieprzełączona
+    argv_x = [*_argv_cofnij(swiat, ID_COFNIECIA), "--json"]
+    assert cli.main(argv_x, _srodowisko_operacji(swiat, POZNIEJ)) == cli.KOD_ODMOWA
+    assert json.loads(capsys.readouterr().out)["odmowa"][0]["kod"] == "przeniesienie.cofniecie_zuzyte"
+    assert (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat)) == przed
+
+    # A po dwóch cyklach: zgoda jest na raport B, a przełączenie A już cofnięte, więc nie wchodzi drugi raz
+    argv_a = _argv_wykonaj(swiat, skrot_b)
+    potwierdzam = _skrot_podgladu_cli(argv_a, _srodowisko_operacji(swiat, POZNIEJ), capsys)
+    capsys.readouterr()
+    argv_a_potwierdzony = [*argv_a, "--potwierdzam", potwierdzam, "--json"]
+    assert cli.main(argv_a_potwierdzony, _srodowisko_operacji(swiat, POZNIEJ)) == cli.KOD_ODMOWA
+    assert json.loads(capsys.readouterr().out)["odmowa"][0]["kod"] == "przeniesienie.juz_cofniete"
+    assert (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat)) == przed
+
+    # Trzecie przełączenie wchodzi do nowych ksiąg, a X nadal odmawia bez zmiany plików
+    _przelacz_cli(swiat, capsys, id_polecenia=ID_TRZECIEGO_PRZELACZENIA, zegar=TRZECI)
+    przed = (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat))
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA, zegar=TRZECI) != cli.KOD_OK
+    assert "przeniesienie.cofniecie_zuzyte" in capsys.readouterr().out
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat)) == przed
+
+
+def test_wykonaj_bez_zgody_odmawia_i_wskazuje_polecenie_zatwierdz(
+    swiat: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Porada idzie sprawdz, zatwierdz, wykonaj. Bez zgody i przy zgodzie na inny raport odmowa wskazuje zatwierdz.
+    skrot = przelaczenie.sprawdz(_kontekst(swiat), ()).skrot
+    sr = _srodowisko_operacji(swiat)
+
+    assert cli.main([*_argv_wykonaj(swiat, skrot), "--json"], sr) == cli.KOD_ODMOWA
+    odmowa = json.loads(capsys.readouterr().out)["odmowa"][0]
+    assert odmowa["kod"] == "przeniesienie.brak_zatwierdzenia"
+    assert "przeniesienie zatwierdz" in odmowa["co_dalej"]
+
+    assert cli.main(_argv_zatwierdz(swiat, skrot), sr) == cli.KOD_OK
+    capsys.readouterr()
+    assert cli.main([*_argv_wykonaj(swiat, "inny-skrot"), "--json"], sr) == cli.KOD_ODMOWA
+    odmowa = json.loads(capsys.readouterr().out)["odmowa"][0]
+    assert odmowa["kod"] == "przeniesienie.brak_zatwierdzenia"
+    assert "przeniesienie zatwierdz" in odmowa["co_dalej"]
+    assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA

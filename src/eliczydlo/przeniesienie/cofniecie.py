@@ -86,8 +86,8 @@ class WynikCofniecia:
 
 
 @dataclass(frozen=True, slots=True)
-class ZapisCofniecia:
-    """Zapis zapisany przed zmianą nazwy. Powtórzenie po przerwaniu po C7 zwraca z niego wynik."""
+class WpisCofniecia:
+    """Jedno cofnięcie firmy zapisane przed zmianą nazwy. Powtórka po przerwaniu po C7 zwraca z niego wynik."""
 
     id_polecenia: str
     # Id przełączenia, które to cofnięcie cofa. Powtórka tego przełączenia po cofnięciu musi odmówić.
@@ -97,10 +97,25 @@ class ZapisCofniecia:
     wpisy: tuple[WpisPoPrzelaczeniu, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ZapisCofniecia:
+    """Wszystkie cofnięcia firmy po kolei. Ostatni wpis to cofnięcie w toku albo ostatnio zakończone.
+
+    Wpisy zostają, także zakończone, bo id ich poleceń są zużyte: powtórka takiego polecenia po kolejnym
+    przełączeniu nie może cofnąć cudzego przełączenia.
+    """
+
+    cofniecia: tuple[WpisCofniecia, ...]
+
+
 def podglad_cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> PodgladCofniecia:
     """Pokazuje wpisy po przełączeniu i nic nie zapisuje. Zdarzenie blokujące to odmowa także tutaj."""
     stara = stara_firmy(k)
-    _wymagaj_nowej(k, stan_firmy(stara))
+    stan = stan_firmy(stara)
+    if stan is StanFirmy.STARA and k.id_polecenia is not None:
+        # Podgląd bez id nie rozpoznaje powtórki, więc odmowa zużytego id dotyczy tylko podglądu z id.
+        _odmow_zuzytego(_czytaj_zapis(katalog_przeniesienia(stara)), k.id_polecenia)
+    _wymagaj_nowej(k, stan)
     with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as conn:
         return _podglad(conn, _opisy_modulow())
 
@@ -109,7 +124,8 @@ def cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
     """Cofa przełączenie. Każdy krok zostawia stan, który opisuje tabela `cofnij`.
 
     Wymaga potwierdzonego podglądu z tym samym skrótem. Powtórzenie z tym samym `id_polecenia`
-    po zmianie nazwy zwraca zapisany wynik, a inne `id_polecenia` daje odmowę.
+    po zmianie nazwy zwraca zapisany wynik, a inne `id_polecenia` daje odmowę. Id, które cofnęło
+    wcześniejsze przełączenie, jest zużyte i odmawia, gdy firma od tamtej pory przeszła dalej.
     """
     stara = stara_firmy(k)
     stan = stan_firmy(stara)
@@ -136,14 +152,14 @@ def cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
             przelaczenie_id = _id_przelaczenia(nowa_conn)
             _krok(4)
             katalog.mkdir(parents=True, exist_ok=True)
-            zapis = ZapisCofniecia(
+            wpis = WpisCofniecia(
                 id_polecenia=id_polecenia,
                 przelaczenie_id=przelaczenie_id,
                 odsunieta=odsunieta.name,
                 ostatni_id=ostatni_id,
                 wpisy=podglad.wpisy,
             )
-            zapisz_plik(katalog / NAZWA_WPISOW, do_json(zapis))
+            zapisz_plik(katalog / NAZWA_WPISOW, do_json(_z_wpisem(katalog, wpis)))
             _krok(5)
             _zamknij_nowa(nowa_conn, nowa)
         finally:
@@ -225,16 +241,18 @@ def _podglad(conn: sqlite3.Connection, opisy: tuple[OpisModulu, ...]) -> Podglad
 def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikCofniecia:
     id_polecenia = id_polecenia_programu(k)
     zapis = _czytaj_zapis(katalog_przeniesienia(stara))
-    if zapis is None or zapis.id_polecenia != id_polecenia:
+    wpis = None if zapis is None else _wpis(zapis, id_polecenia)
+    if zapis is None or wpis is None:
         raise Odmowa(
             kod="przeniesienie.nie_przelaczona",
             komunikat="Firma nie jest w nowych księgach, a to polecenie nie cofało tego przełączenia.",
             co_dalej="Pracuj w starym programie. Nowe przełączenie zaczyna się od starej bazy.",
         )
+    _odmow_zuzytego(zapis, id_polecenia)
     return WynikCofniecia(
         stan_firmy=StanFirmy.STARA,
-        odsunieta=zapis.odsunieta,
-        wpisy=zapis.wpisy,
+        odsunieta=wpis.odsunieta,
+        wpisy=wpis.wpisy,
         powtorzone=True,
     )
 
@@ -248,26 +266,26 @@ def zapisany_cofniecie(k: KontekstProgramu) -> WynikCofniecia | None:
     if stan_firmy(stara) is not StanFirmy.STARA:
         return None
     zapis = _czytaj_zapis(katalog_przeniesienia(stara))
-    if zapis is None or zapis.id_polecenia != id_polecenia_programu(k):
+    # Tylko ostatnie cofnięcie ma zapisany wynik, starsze id kończy się odmową z `_powtorzenie`
+    if zapis is None or zapis.cofniecia[-1].id_polecenia != id_polecenia_programu(k):
         return None
     return _powtorzenie(k, stara)
 
 
 def _odmow_po_nowszym_przelaczeniu(katalog: Path, nowa: sqlite3.Connection, id_polecenia: str) -> None:
-    # Zapis cofnięcia z tym id dotyczy wcześniejszego przełączenia. Gdy firma od tamtej pory znowu przeszła
-    # do nowych ksiąg, dokończenie cofnięcia cofnęłoby nowsze przełączenie bez zgody, więc trzeba nowego id.
+    # Id, które cofnęło inne przełączenie, nie cofa już nic. Wyjątek to przerwane cofnięcie bieżącego
+    # przełączenia: jego wpis wskazuje to samo przełączenie, więc dokończenie z tym id jest bezpieczne.
     zapis = _czytaj_zapis(katalog)
-    if zapis is None or zapis.id_polecenia != id_polecenia or zapis.przelaczenie_id == _id_przelaczenia(nowa):
+    if zapis is None:
         return
-    raise Odmowa(
-        kod="przeniesienie.cofniecie_zuzyte",
-        komunikat="To polecenie już cofnęło wcześniejsze przełączenie, a firma znowu przeszła do nowych ksiąg.",
-        co_dalej="Nie powtarzaj tego polecenia. Cofnij bieżące przełączenie nowym identyfikatorem polecenia.",
-    )
+    wpis = _wpis(zapis, id_polecenia)
+    if wpis is None or wpis.przelaczenie_id == _id_przelaczenia(nowa):
+        return
+    raise _zuzyte()
 
 
 def przelaczenie_cofniete_tym_id(k: KontekstProgramu) -> bool:
-    """Czy ostatnie cofnięcie cofnęło przełączenie z tym `id_polecenia`, a firma jest nadal w starym programie.
+    """Czy jakiekolwiek cofnięcie cofnęło przełączenie z tym `id_polecenia`, a firma jest nadal w starym programie.
 
     Powtórka takiego przełączenia nie może go odtworzyć, bo firma wróciłaby do nowych ksiąg drugi raz.
     Nowe przełączenie ma nowe id, więc nie trafia tutaj.
@@ -279,7 +297,7 @@ def przelaczenie_cofniete_tym_id(k: KontekstProgramu) -> bool:
     if stan_firmy(stara) is not StanFirmy.STARA:
         return False
     zapis = _czytaj_zapis(katalog_przeniesienia(stara))
-    return zapis is not None and zapis.przelaczenie_id == k.id_polecenia
+    return zapis is not None and any(wpis.przelaczenie_id == k.id_polecenia for wpis in zapis.cofniecia)
 
 
 def _wymagaj_nowej(k: KontekstProgramu, stan: StanFirmy) -> None:
@@ -445,7 +463,43 @@ def _czytaj_zapis(katalog: Path) -> ZapisCofniecia | None:
         tekst = (katalog / NAZWA_WPISOW).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-    return z_json(ZapisCofniecia, tekst)
+    zapis = z_json(ZapisCofniecia, tekst)
+    if not zapis.cofniecia:
+        raise ValueError("Zapis cofnięć nie ma żadnego wpisu; to błąd programu.")
+    return zapis
+
+
+def _z_wpisem(katalog: Path, wpis: WpisCofniecia) -> ZapisCofniecia:
+    # Dokończenie przerwanego cofnięcia zastępuje jego dotychczasowy wpis, a nowe id dopisuje się na końcu.
+    zapis = _czytaj_zapis(katalog)
+    poprzednie = () if zapis is None else tuple(w for w in zapis.cofniecia if w.id_polecenia != wpis.id_polecenia)
+    return ZapisCofniecia(cofniecia=(*poprzednie, wpis))
+
+
+def _wpis(zapis: ZapisCofniecia, id_polecenia: str) -> WpisCofniecia | None:
+    for wpis in zapis.cofniecia:
+        if wpis.id_polecenia == id_polecenia:
+            return wpis
+    return None
+
+
+def _odmow_zuzytego(zapis: ZapisCofniecia | None, id_polecenia: str) -> None:
+    # Cofnięcie, po którym firma przeszła dalej, już nic nie cofa, więc jego id odmawia przed każdą zmianą.
+    # Ostatnie cofnięcie jest poza odmową, bo jego powtórka oddaje zapisany wynik.
+    if zapis is None or _wpis(zapis, id_polecenia) is None or zapis.cofniecia[-1].id_polecenia == id_polecenia:
+        return
+    raise _zuzyte()
+
+
+def _zuzyte() -> Odmowa:
+    return Odmowa(
+        kod="przeniesienie.cofniecie_zuzyte",
+        komunikat="To polecenie już cofnęło wcześniejsze przełączenie, a firma znowu przeszła do nowych ksiąg.",
+        co_dalej=(
+            "Nie powtarzaj tego polecenia. Do cofnięcia bieżącego przełączenia użyj nowego "
+            "identyfikatora polecenia."
+        ),
+    )
 
 
 def _nazwa_odsunietej(czas: datetime) -> str:

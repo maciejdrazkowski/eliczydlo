@@ -243,10 +243,12 @@ def _odmow_konfiguracji(config: Path) -> int:
 
 def _odmow_nowego_modulu(config: Path, modul: str) -> int:
     print(f"Firma jest jeszcze w starym programie, a polecenie „{modul}” działa tylko w nowych księgach.")
-    print(
-        f'Sprawdź gotowość: eliczydlo przeniesienie sprawdz --config "{config}". '
-        f'Potem przełącz firmę: eliczydlo przeniesienie wykonaj --config "{config}".'
-    )
+    # Każde polecenie w osobnym wierszu, bez końcowej kropki, żeby dało się je skopiować wprost.
+    print("Przeniesienie w trzech krokach:")
+    print(f'1. Sprawdź gotowość: eliczydlo przeniesienie sprawdz --config "{config}"')
+    print("   SKROT w kroku 2 zamień na skrót z wyniku sprawdzenia, kolumna „Skrót raportu”.")
+    print(f'2. Zatwierdź raport: eliczydlo przeniesienie zatwierdz --config "{config}" --skrot SKROT')
+    print(f'3. Przełącz firmę: eliczydlo przeniesienie wykonaj --config "{config}"')
     return KOD_ODMOWA
 
 

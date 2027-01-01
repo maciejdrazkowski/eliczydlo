@@ -94,7 +94,8 @@ def test_start_nieudana_kopia_z_zla_wartoscia_configu_pokazuje_odmowe_o_katalogu
 def test_aktualizacja_kopiuje_do_kopii_ksiag_przed_migracja(tmp_path: Path) -> None:
     config = _konfiguracja(tmp_path)
     _nowa(tmp_path)
-    k = SimpleNamespace(config=config, zegar=Zegar(staly=PORANEK))
+    # Bez polecenia nie ma śladu do zapisania, a baza_aktualizuj czyta tylko config, zegar i id_polecenia.
+    k = SimpleNamespace(config=config, zegar=Zegar(staly=PORANEK), id_polecenia=None)
 
     wynik = usluga.baza_aktualizuj(k, AktualizujBaze())
 
@@ -110,7 +111,7 @@ def test_aktualizacja_kopiuje_do_kopii_ksiag_przed_migracja(tmp_path: Path) -> N
 def test_aktualizacja_kopiuje_do_katalogu_wskazanego_w_configu(tmp_path: Path) -> None:
     config = _konfiguracja(tmp_path, 'zrzuty_katalog_lokalny = "archiwum"\n')
     _nowa(tmp_path)
-    k = SimpleNamespace(config=config, zegar=Zegar(staly=PORANEK))
+    k = SimpleNamespace(config=config, zegar=Zegar(staly=PORANEK), id_polecenia=None)
 
     usluga.baza_aktualizuj(k, AktualizujBaze())
 
@@ -149,7 +150,7 @@ def test_aktualizacja_bez_kopii_nie_rusza_migracji(tmp_path: Path) -> None:
     nowa = _nowa(tmp_path)
     # Kopii nie da się zapisać, bo pod jej nazwą leży plik, a nie katalog.
     (tmp_path / KATALOG_KOPII).write_text("to nie katalog", encoding="utf-8")
-    k = SimpleNamespace(config=config, zegar=Zegar(staly=PORANEK))
+    k = SimpleNamespace(config=config, zegar=Zegar(staly=PORANEK), id_polecenia=None)
 
     with pytest.raises(Odmowa) as blad:
         usluga.baza_aktualizuj(k, AktualizujBaze())

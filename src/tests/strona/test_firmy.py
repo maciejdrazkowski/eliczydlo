@@ -703,7 +703,8 @@ def test_porada_przelaczenia_podaje_polecenia_ktore_cli_przyjmuje(tmp_path: Path
 
     polecenia = re.findall(PORADA_Z_CONFIGIEM, opis.co_dalej)
 
-    assert len(polecenia) == 2
+    # Zgoda jest krokiem między sprawdzeniem a przełączeniem, bez niego przełączenie odmawia
+    assert [shlex.split(polecenie)[1] for polecenie in polecenia] == ["sprawdz", "zatwierdz", "wykonaj"]
     for polecenie in polecenia:
         ns = zbuduj_parser(REJESTR).parse_args(shlex.split(polecenie))
         assert ns.config == wpis.config
