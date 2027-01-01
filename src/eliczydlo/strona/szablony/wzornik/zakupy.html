@@ -1,0 +1,13 @@
+{# ekrany/zakupy.html #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, tabela, panel, czesc, pary, slad, warianty, formularz, czynnosci, pasek with context %}
+{% block tytul %}Zakupy{% endblock %}
+{% block tresc %}{{ naglowek("Zakupy", e.zdanie, e.dodaj) }}{{ tabela(e.lista) }}{% endblock %}
+{% block panel %}{% if e.wybrany %}{% call panel(e.wybrany.tytul, zamknij=e.adres_listy) %}
+  {% if e.wybrany.pytanie %}{{ warianty(e.wybrany.pytanie) }}{% endif %}
+  {{ pary(e.wybrany.dane) }}
+  {% if e.wybrany.koszt %}{% call czesc("Ujęcie w księdze") %}{{ slad(e.wybrany.koszt) }}{% endcall %}{% endif %}
+  {% for f in e.wybrany.formularze %}{{ formularz(f) }}{% endfor %}
+  {{ czynnosci(e.wybrany.czynnosci) }}
+{% endcall %}{% endif %}{% endblock %}
+{% block pasek %}{% if e.dzialania %}{{ pasek(e.dzialania) }}{% endif %}{% endblock %}

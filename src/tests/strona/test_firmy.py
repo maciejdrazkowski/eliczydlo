@@ -1,0 +1,517 @@
+"""Firma w sesji strony: rejestr, zamiana sesji na config i bazę, straż przed bazą.
+
+Dane są fikcyjne. Rejestr i configi powstają w katalogu tymczasowym, bo rejestr to
+prawdziwy spis firm właściciela, którego testy nie mogą dotykać.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+from starlette.responses import Response
+
+from eliczydlo.silnik.baza import migruj, otworz, stan_pliku
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
+from eliczydlo.strona import firmy
+from eliczydlo.strona.firmy import (
+    WpisFirmy,
+    config_zadania,
+    configi_do_zadan,
+    dopisz_firme,
+    Dostep,
+    dostep,
+    firmy as lista_firm,
+    przekierowanie_firmy,
+)
+from eliczydlo.strona.aplikacja import utworz
+from tests.atrapy.kopia_okna import zapisz_kopie
+from tests.atrapy.srodowisko import srodowisko_bez_operacji
+from eliczydlo.strona.lokalna import SesjeLokalne
+from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
+from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+
+# Poprawna suma kontrolna NIP-u, bo rejestr trzyma NIP jako klucz firmy.
+NIP_A = "1122004005"
+NIP_B = "1234563218"
+NIP_SPOZA_REJESTRU = "1122004011"
+KLUCZ_SESJI = "klucz-sesji-firm"
+CSRF = "csrf-firm"
+ADRES = "http://127.0.0.1:43127"
+
+
+def _ustawienia(katalog: Path, tryb: Tryb = Tryb.LOKALNY) -> UstawieniaStrony:
+    return UstawieniaStrony(
+        tryb=tryb,
+        rejestr=katalog / "podmioty.toml",
+        config=None,
+        origin="http://127.0.0.1:43127",
+        stan=None,
+        zegar=Zegar(),
+    )
+
+
+def _zapytanie(ust: UstawieniaStrony, firma_id: str | None) -> Request:
+    aplikacja = FastAPI()
+    aplikacja.state.ustawienia = ust
+    stan: dict[str, object] = {}
+    if firma_id is not None:
+        stan["tozsamosc"] = Tozsamosc(osoba="jan", firma_id=firma_id, csrf="token")
+    return Request({"type": "http", "app": aplikacja, "state": stan, "session": {}})
+
+
+def _migrowana_baza(sciezka: Path) -> None:
+    conn = otworz(sciezka)
+    try:
+        migruj(conn, teraz=datetime(2026, 12, 31, 12, tzinfo=UTC))
+    finally:
+        conn.close()
+
+
+def _dodaj_firme(ust: UstawieniaStrony, katalog: Path, nip: str, stan: str) -> WpisFirmy:
+    """Zakłada firmę w katalogu o podanym stanie i dopisuje ją do rejestru."""
+    dom = katalog / nip
+    dom.mkdir(parents=True)
+    config = dom / "config.toml"
+    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    stara = dom / "eliczydlo.db"
+    nowa = dom / NAZWA_NOWEJ_BAZY
+    if stan == "STARA":
+        stara.write_bytes(b"")
+    elif stan == "NOWA_AKTUALNA":
+        _migrowana_baza(nowa)
+    elif stan == "NOWA_BEZ_MIGRACJI":
+        sqlite3.connect(nowa).close()
+    elif stan == "USZKODZONA":
+        nowa.write_bytes(b"to nie jest baza sqlite" * 100)
+    elif stan == "ZAGUBIONA":
+        (dom / NAZWA_ZNACZNIKA).write_text('{"stan": "przelaczono"}', encoding="utf-8")
+    elif stan == "BRAK":
+        pass
+    else:
+        raise ValueError(stan)
+    wpis = WpisFirmy(id=nip, nazwa=f"Firma {nip}", config=config.resolve())
+    dopisz_firme(ust.rejestr, wpis)
+    return wpis
+
+
+def test_brak_rejestru_to_pusta_lista(tmp_path: Path) -> None:
+    assert lista_firm(_ustawienia(tmp_path)) == ()
+
+
+def test_uszkodzony_rejestr_to_odmowa_z_nazwa_pliku(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    ust.rejestr.write_text("[[podmiot\n", encoding="utf-8")
+    with pytest.raises(Odmowa) as blad:
+        lista_firm(ust)
+    assert blad.value.kod == "strona.rejestr_nieczytelny"
+    assert str(ust.rejestr) in blad.value.komunikat
+
+
+def test_zdublowany_nip_w_rejestrze_to_odmowa(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis = """[[podmiot]]
+entity_id = "1122004005"
+nazwa = "Firma"
+config = "/fikcyjne/config.toml"
+"""
+    ust.rejestr.write_text(wpis * 2, encoding="utf-8")
+    with pytest.raises(Odmowa) as blad:
+        lista_firm(ust)
+    assert blad.value.kod == "strona.rejestr_nieczytelny"
+
+
+def test_dopisanie_tego_samego_nip_daje_odmowe(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "STARA")
+    with pytest.raises(Odmowa) as blad:
+        dopisz_firme(
+            ust.rejestr,
+            WpisFirmy(id=NIP_A, nazwa="Inna", config=(tmp_path / "inna.toml").resolve()),
+        )
+    assert blad.value.kod == "strona.firma_juz_w_rejestrze"
+
+
+def test_zapis_rejestru_zachowuje_nazwe_z_cudzyslowem_i_ukosnikiem(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    nazwa = 'Firma "Próbna" \\ dane'
+    config = (tmp_path / "konfig" / "config.toml").resolve()
+    dopisz_firme(ust.rejestr, WpisFirmy(id=NIP_A, nazwa=nazwa, config=config))
+    wpisy = lista_firm(ust)
+    assert wpisy == (WpisFirmy(id=NIP_A, nazwa=nazwa, config=config),)
+
+
+def test_id_firmy_to_nip_z_rejestru_a_nie_podmiot_id(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis = _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    assert [w.id for w in lista_firm(ust)] == [NIP_A]
+    assert config_zadania(_zapytanie(ust, NIP_A)) == wpis.config
+
+
+def test_zapis_po_przejsciu_trafia_do_bazy_b(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    katalog = tmp_path.resolve()
+    dostep_a = dostep(_zapytanie(ust, NIP_A))
+    dostep_b = dostep(_zapytanie(ust, NIP_B))
+    assert dostep_a.baza == katalog / NIP_A / NAZWA_NOWEJ_BAZY
+    assert dostep_b.baza == katalog / NIP_B / NAZWA_NOWEJ_BAZY
+    assert dostep_b.baza != dostep_a.baza
+
+
+def test_zadanie_zlecone_dla_a_konczy_sie_w_a(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis_a = _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    zlecone = config_zadania(_zapytanie(ust, NIP_A))
+    # Sesja przeszła na B, a zadanie zlecone dla A nadal wskazuje config A.
+    assert config_zadania(_zapytanie(ust, NIP_B)) != zlecone
+    assert zlecone == wpis_a.config
+
+
+def test_firma_spoza_rejestru_daje_odmowe_w_konfigu(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    with pytest.raises(Odmowa) as blad:
+        config_zadania(_zapytanie(ust, NIP_SPOZA_REJESTRU))
+    assert blad.value.kod == "strona.firma_spoza_rejestru"
+
+
+def test_firma_spoza_rejestru_daje_409_przy_wyborze(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    zapisane: list[tuple[str, int]] = []
+
+    def falszywa_odmowa(request: Request, opis: OpisOdmowy, status: int) -> Response:
+        zapisane.append((opis.kod, status))
+        return Response(status_code=status)
+
+    monkeypatch.setattr(firmy, "strona_odmowy", falszywa_odmowa)
+    odpowiedz = asyncio.run(firmy.wybierz_firme(_zapytanie(ust, None), id=NIP_SPOZA_REJESTRU))
+    assert odpowiedz.status_code == 409
+    assert zapisane == [("strona.firma_spoza_rejestru", 409)]
+
+
+def _zalogowany(ust: UstawieniaStrony, firma_id: str) -> tuple[TestClient, FastAPI]:
+    # Sesja w magazynie aplikacji, tak jak ją zakłada logowanie; klient ma ciasteczko i adres programu
+    app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent))
+    sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
+    sesje[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)
+    klient = TestClient(app, base_url=ADRES, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(Tryb.LOKALNY), KLUCZ_SESJI, domain="127.0.0.1")
+    return klient, app
+
+
+def _sesja(app: FastAPI) -> Tozsamosc:
+    return cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI]
+
+
+def test_wybor_firmy_wiaze_sesje_i_zmienia_token(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "STARA")
+    klient, app = _zalogowany(ust, NIP_A)
+
+    odpowiedz = klient.post(f"/firmy/{NIP_B}/otworz", data={"csrf": CSRF})
+
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == f"/firmy/{NIP_B}/nowe-ksiegi"
+    assert _sesja(app).firma_id == NIP_B
+    # Token jest związany z firmą, więc nowa firma dostaje nowy
+    assert _sesja(app).csrf != CSRF
+
+
+def test_formularz_firmy_a_po_przejsciu_na_b_daje_403(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    klient, app = _zalogowany(ust, NIP_A)
+    assert klient.post(f"/firmy/{NIP_B}/otworz", data={"csrf": CSRF}).status_code == 303
+
+    # Formularz wysłany z tokenem firmy A, już po przejściu na B
+    odpowiedz = klient.post(f"/firmy/{NIP_A}/otworz", data={"csrf": CSRF})
+
+    assert odpowiedz.status_code == 403
+    assert "Formularz jest z poprzedniej sesji. Nic nie zapisano." in odpowiedz.text
+    assert _sesja(app).firma_id == NIP_B
+
+
+def test_obcy_origin_przy_wyborze_firmy_daje_403(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    klient, app = _zalogowany(ust, NIP_A)
+
+    obcy = klient.post(
+        f"/firmy/{NIP_B}/otworz", data={"csrf": CSRF}, headers={"Origin": "http://obcy.example"}
+    )
+    assert obcy.status_code == 403
+    assert _sesja(app).firma_id == NIP_A
+
+    wlasny = klient.post(f"/firmy/{NIP_B}/otworz", data={"csrf": CSRF}, headers={"Origin": ADRES})
+    assert wlasny.status_code == 303
+
+
+def test_id_spoza_rejestru_przez_trase_daje_409(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    klient, app = _zalogowany(ust, NIP_A)
+
+    odpowiedz = klient.post(f"/firmy/{NIP_SPOZA_REJESTRU}/otworz", data={"csrf": CSRF})
+
+    assert odpowiedz.status_code == 409
+    assert _sesja(app).firma_id == NIP_A
+
+
+def test_lista_firm_pokazuje_stan_i_nie_otwiera_bazy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "STARA")
+    klient, _app = _zalogowany(ust, NIP_A)
+
+    def zakaz(*_args: object, **_kwargs: object) -> sqlite3.Connection:
+        raise AssertionError("lista firm nie może otwierać bazy")
+
+    monkeypatch.setattr(stan_pliku, "otworz", zakaz)
+    odpowiedz = klient.get("/firmy")
+
+    assert odpowiedz.status_code == 200
+    assert f"Firma {NIP_A}" in odpowiedz.text
+    assert f"Firma {NIP_B}" in odpowiedz.text
+    assert "Księgi w nowym programie." in odpowiedz.text
+    assert "Księgi w starym programie." in odpowiedz.text
+
+
+def test_lista_firm_bez_configu_pokazuje_firme_i_nie_pada(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    (tmp_path / NIP_A / "config.toml").unlink()
+    klient, _app = _zalogowany(ust, NIP_A)
+
+    odpowiedz = klient.get("/firmy")
+
+    assert odpowiedz.status_code == 200
+    assert f"Firma {NIP_A}" in odpowiedz.text
+    assert "Nie udało się odczytać configu firmy." in odpowiedz.text
+
+
+def test_uszkodzony_rejestr_na_liscie_to_odmowa(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    ust.rejestr.write_text("[[podmiot\n", encoding="utf-8")
+    klient, _app = _zalogowany(ust, NIP_A)
+
+    odpowiedz = klient.get("/firmy")
+
+    assert odpowiedz.status_code == 409
+    assert "Nie udało się odczytać rejestru firm" in odpowiedz.text
+
+
+def test_pusty_rejestr_pokazuje_pusta_liste(tmp_path: Path) -> None:
+    klient, _app = _zalogowany(_ustawienia(tmp_path), NIP_A)
+
+    odpowiedz = klient.get("/firmy")
+
+    assert odpowiedz.status_code == 200
+    assert "Brak firm w rejestrze." in odpowiedz.text
+
+
+def test_firma_dopisana_w_trakcie_pracy_pojawia_sie_w_zadaniach(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    assert configi_do_zadan(ust) == ()
+    wpis = _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    assert configi_do_zadan(ust) == (wpis.config,)
+
+
+def test_firma_stara_nie_trafia_do_configi_do_zadan(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "STARA")
+    assert configi_do_zadan(ust) == ()
+    # Config firmy STARA nadal jest dostępny dla sesji, bo straż kieruje ją gdzie indziej.
+    assert config_zadania(_zapytanie(ust, NIP_A)).name == "config.toml"
+
+
+def test_lista_firm_nie_otwiera_bazy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+
+    def zakaz(*_args: object, **_kwargs: object) -> sqlite3.Connection:
+        raise AssertionError("lista firm nie może otwierać bazy")
+
+    monkeypatch.setattr(stan_pliku, "otworz", zakaz)
+    assert len(lista_firm(ust)) == 1
+    assert len(configi_do_zadan(ust)) == 1
+
+
+@pytest.mark.parametrize(
+    ("stan", "oczekiwane"),
+    [
+        ("NOWA_AKTUALNA", None),
+        ("STARA", f"/firmy/{NIP_A}/nowe-ksiegi"),
+        ("NOWA_BEZ_MIGRACJI", f"/firmy/{NIP_A}/nowe-ksiegi"),
+        ("ZAGUBIONA", f"/firmy/{NIP_A}/awaria"),
+        ("BRAK", f"/firmy/{NIP_A}/awaria"),
+        ("USZKODZONA", f"/firmy/{NIP_A}/awaria"),
+    ],
+)
+def test_straz_firmy_odsyla_zgodnie_ze_stanem(
+    tmp_path: Path, stan: str, oczekiwane: str | None
+) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis = _dodaj_firme(ust, tmp_path, NIP_A, stan)
+    assert przekierowanie_firmy(wpis) == oczekiwane
+
+
+def test_straz_firmy_odsyla_na_awarie_przy_bazie_nowszej_niz_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis = _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+
+    def nowsza(_conn: sqlite3.Connection) -> tuple[str, ...]:
+        raise Odmowa(
+            kod="baza.nowsza_niz_program",
+            komunikat="Baza jest nowsza niż program.",
+            co_dalej="Zainstaluj nowszy program.",
+        )
+
+    monkeypatch.setattr(stan_pliku, "oczekujace_migracje", nowsza)
+    assert przekierowanie_firmy(wpis) == f"/firmy/{NIP_A}/awaria"
+
+
+def test_dostep_w_kopii_jest_tylko_do_odczytu(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path, Tryb.KOPIA)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    kopia = zapisz_kopie(tmp_path)
+    wynik = dostep(_zapytanie(ust, NIP_A))
+    assert wynik.tylko_odczyt is True
+    assert wynik.powod != ""
+    # Baza firmy z configu nie istnieje, a dostęp wskazuje plik kopii
+    assert wynik.baza == kopia
+
+
+def test_dostep_w_kopii_bez_kopii_to_odmowa(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path, Tryb.KOPIA)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    with pytest.raises(Odmowa) as blad:
+        dostep(_zapytanie(ust, NIP_A))
+    assert blad.value.kod == "strona.brak_kopii"
+
+
+def test_dostep_firmy_stara_wskazuje_stary_plik(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "STARA")
+    wynik = dostep(_zapytanie(ust, NIP_A))
+    katalog = tmp_path.resolve()
+    assert wynik == Dostep(
+        config=katalog / NIP_A / "config.toml",
+        baza=katalog / NIP_A / "eliczydlo.db",
+        tylko_odczyt=False,
+        powod="",
+    )
+
+
+def _zapis(request: Request) -> JSONResponse:
+    # Trasa operacji w teście: oddaje bazę, do której poszedłby zapis z sesji
+    return JSONResponse({"baza": str(dostep(request).baza)})
+
+
+def _ok(_request: Request) -> JSONResponse:
+    return JSONResponse({"ok": True})
+
+
+def _klient_lokalny(ust: UstawieniaStrony) -> TestClient:
+    # Zalogowanie to założenie sesji z biletu tym samym kodem, którego używa strona lokalna
+    app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent))
+    app.add_api_route("/op/test/zapis", _zapis, methods=["POST"])
+    app.add_api_route("/op/przeniesienie/test", _ok, methods=["POST"])
+    app.add_api_route("/op/rdzen/kopia_sprawdz_plik", _ok, methods=["POST"])
+    klucz = SesjeLokalne(cast("dict[str, Tozsamosc]", app.state.sesje)).otworz("Anna Testowa")
+    klient = TestClient(app, base_url=ADRES, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(Tryb.LOKALNY), klucz, domain="127.0.0.1")
+    return klient
+
+
+def _token_strony(klient: TestClient) -> str:
+    # Token bierze się z formularza na stronie, tak jak robi to przeglądarka
+    odpowiedz = klient.get("/firmy")
+    assert odpowiedz.status_code == 200
+    dopasowanie = re.search(r'name="csrf" value="([^"]+)"', odpowiedz.text)
+    assert dopasowanie is not None
+    return dopasowanie.group(1)
+
+
+def test_droga_lokalna_zapis_w_a_przejscie_na_b_i_stary_formularz_odpada(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    katalog = tmp_path.resolve()
+    klient = _klient_lokalny(ust)
+
+    # Sesja bez firmy: formularz wyboru firmy przechodzi
+    odpowiedz = klient.post(f"/firmy/{NIP_A}/otworz", data={"csrf": _token_strony(klient)})
+    assert odpowiedz.status_code == 303
+
+    # Zapis w firmie A trafia do bazy A
+    token_a = _token_strony(klient)
+    odpowiedz = klient.post("/op/test/zapis", data={"csrf": token_a})
+    assert odpowiedz.status_code == 200
+    assert odpowiedz.json() == {"baza": str(katalog / NIP_A / NAZWA_NOWEJ_BAZY)}
+
+    # Przejście na B daje nowy token, a formularz z firmy A przestaje przechodzić
+    assert klient.post(f"/firmy/{NIP_B}/otworz", data={"csrf": token_a}).status_code == 303
+    odpowiedz = klient.post("/op/test/zapis", data={"csrf": token_a})
+    assert odpowiedz.status_code == 403
+    assert "Formularz jest z poprzedniej sesji. Nic nie zapisano." in odpowiedz.text
+    assert klient.post(f"/firmy/{NIP_A}/otworz", data={"csrf": token_a}).status_code == 403
+
+    # Zapis z formularza firmy B trafia do bazy B
+    odpowiedz = klient.post("/op/test/zapis", data={"csrf": _token_strony(klient)})
+    assert odpowiedz.status_code == 200
+    assert odpowiedz.json() == {"baza": str(katalog / NIP_B / NAZWA_NOWEJ_BAZY)}
+
+
+def test_operacja_bez_firmy_idzie_na_wybor_firmy(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    klient = _klient_lokalny(ust)
+
+    odpowiedz = klient.post("/op/test/zapis", data={"csrf": _token_strony(klient)})
+
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == "/firmy"
+
+
+def test_przeniesienie_nie_wymaga_firmy_w_sesji(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    klient = _klient_lokalny(ust)
+
+    odpowiedz = klient.post("/op/przeniesienie/test", data={"csrf": _token_strony(klient)})
+
+    assert odpowiedz.status_code == 200
+
+
+def test_firma_zagubiona_odsyla_operacje_na_awarie_a_kopia_sprawdz_przechodzi(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "ZAGUBIONA")
+    klient = _klient_lokalny(ust)
+    assert klient.post(f"/firmy/{NIP_A}/otworz", data={"csrf": _token_strony(klient)}).status_code == 303
+
+    odpowiedz = klient.post("/op/test/zapis", data={"csrf": _token_strony(klient)})
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == f"/firmy/{NIP_A}/awaria"
+
+    odpowiedz = klient.post("/op/rdzen/kopia_sprawdz_plik", data={"csrf": _token_strony(klient)})
+    assert odpowiedz.status_code == 200

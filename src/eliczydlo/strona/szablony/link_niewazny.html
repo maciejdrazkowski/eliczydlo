@@ -1,0 +1,9 @@
+{# Link rejestracji, który wygasł, został już użyty albo nie istnieje. Nic tu nie zapisuje. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek with context %}
+{% block tytul %}Link nieważny{% endblock %}
+{% block tresc %}
+{{ naglowek("Link nieważny", "Link rejestracji wygasł, został już użyty albo nie istnieje.") }}
+<p>Poproś o nowy link: administrator wydaje go poleceniem `strona konto-resetuj-2fa` na serwerze.</p>
+<p><a href="/logowanie">Przejdź do logowania</a></p>
+{% endblock %}

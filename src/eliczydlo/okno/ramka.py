@@ -1,0 +1,719 @@
+"""Ramka okna: pokazuje stronę lokalną w oknie pywebview albo w przeglądarce.
+
+Plik uruchamia się jako skrypt (`okno/ramka.py`), więc używa tylko biblioteki
+standardowej i `webview`. Nie importuje pakietu `eliczydlo`. Składnia Pythona 3.12.
+
+Wywołanie: `ramka.py [--przegladarka] -- PROGRAM... -- ARGUMENTY...`. PROGRAM to program bazowy,
+który dostaje zlecenie ksiąg (`zlecenie-ksiag --plik ...`). ARGUMENTY to polecenie strony,
+np. `strona-lokalna --config PLIK`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import ctypes
+import html
+import json
+import os
+import queue
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+import urllib.parse
+import urllib.request
+import webbrowser
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, TextIO
+
+if TYPE_CHECKING:
+    from webview import Window
+
+LIMIT_STRONY_S: Final = 90
+BILET_ZYCIE_S: Final = 60
+NAZWA: Final = "eLiczydło"
+SILNIK_WINDOWS: Final = "edgechromium"
+SILNIK_LINUX: Final = "gtk"
+_MB_INFORMACJA: Final = 0x40
+_MB_TAK_NIE: Final = 0x24  # MB_YESNO | MB_ICONQUESTION
+_IDYES: Final = 6
+_WEBVIEW2: Final = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+# Strona działa na pętli zwrotnej. Proxy z ustawień systemu by ją zasłoniło.
+_OTWIERACZ = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class Odmowa(Exception):
+    """Odmowa dla użytkownika: kod z rejestru `okno.*`, tekst i co zrobić dalej."""
+
+    def __init__(self, kod: str, komunikat: str, co_dalej: str) -> None:
+        super().__init__(komunikat)
+        self.kod = kod
+        self.komunikat = komunikat
+        self.co_dalej = co_dalej
+
+
+@dataclass(frozen=True, slots=True)
+class Proces:
+    uchwyt: subprocess.Popen[str]
+    adres: str
+    wejscie: str
+
+
+@dataclass(frozen=True, slots=True)
+class UstawieniaOkna:
+    tryb: str
+    adres: str
+    widok: str
+    stan: Path
+    program: tuple[str, ...]
+    argumenty: tuple[str, ...]
+
+
+# Pliki, których program nie otwiera po pobraniu. Zapis takiego pliku nadal się udaje.
+_WYKONYWALNE: Final = frozenset(
+    {".exe", ".com", ".bat", ".cmd", ".msi", ".scr", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".reg",
+     ".lnk", ".sh", ".py", ".jar", ".appimage", ".run", ".desktop"}
+)
+
+
+class MostPobran:
+    """Most `js_api` okna: strona oddaje pobrany plik, a zapis i pytanie o otwarcie robi program.
+
+    Tylko program zna koniec pobrania i ścieżkę pliku, więc dopiero tu można zapytać „Otworzyć plik?”.
+    Pole okna jest prywatne, bo pywebview przegląda publiczne pola `js_api` i wystawiłby metody okna.
+    """
+
+    def __init__(self) -> None:
+        self._okno: Window | None = None
+
+    def _przypnij(self, okno: Window) -> None:
+        # Prywatne, bo pywebview wystawia wszystkie publiczne metody `js_api` stronie.
+        self._okno = okno
+
+    def zapisz_pobranie(self, nazwa: str, dane: str) -> bool:
+        """Zapisuje plik wskazany w oknie zapisu. `False`, gdy użytkownik anulował albo dane są popsute."""
+        okno = self._okno
+        if okno is None:
+            raise RuntimeError("Okno nie jest jeszcze gotowe do zapisu pliku.")
+        try:
+            bajty = base64.b64decode(dane, validate=True)
+        except ValueError:
+            return False
+        import webview
+
+        wybrane = okno.create_file_dialog(
+            webview.FileDialog.SAVE, save_filename=Path(nazwa).name
+        )
+        if not wybrane:
+            return False
+        sciezka = Path(wybrane[0])
+        sciezka.write_bytes(bajty)
+        if sciezka.suffix.lower() not in _WYKONYWALNE and zapytaj_systemowo(NAZWA, "Otworzyć plik?"):
+            otworz_plik(sciezka)
+        return True
+
+
+def otworz_plik(sciezka: Path) -> None:
+    # Na Windows program systemowy otwiera plik przez skojarzenie. Na Linuksie robi to xdg-open.
+    if sys.platform == "win32":
+        os.startfile(sciezka)
+        return
+    subprocess.Popen(["xdg-open", str(sciezka)])
+
+
+def silnik_okna(platforma: str) -> str:
+    # Silnik podajemy jawnie. Bez tego pywebview wybiera renderer sam i na Windows
+    # mógłby dać coś innego niż WebView2.
+    if platforma == "win32":
+        return SILNIK_WINDOWS
+    if platforma.startswith("linux"):
+        return SILNIK_LINUX
+    raise ValueError(f"Okno nie obsługuje systemu {platforma!r}.")
+
+
+def sprawdz_adres(adres: str) -> None:
+    # Serwer wolno wskazać tylko przez https. Lokalna strona podaje port, więc adres
+    # pętli zwrotnej bez portu jest pomyłką.
+    try:
+        dane = urllib.parse.urlsplit(adres)
+        port = dane.port
+    except ValueError:
+        port = None
+        dane = urllib.parse.urlsplit("")
+    https = dane.scheme == "https" and bool(dane.hostname)
+    pętla = dane.scheme == "http" and dane.hostname == "127.0.0.1" and port is not None
+    if not (https or pętla):
+        raise Odmowa(
+            "okno.zly_adres",
+            f"Adres {adres!r} nie jest adresem serwera.",
+            "Ustaw adres https w okno.toml.",
+        )
+
+
+# Na Windows strona działa bez okna konsoli, bo użytkownik widzi tylko okno programu
+_FLAGI_STRONY = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
+
+def uruchom_strone(u: UstawieniaOkna, limit_s: int = LIMIT_STRONY_S) -> Proces:
+    uchwyt = subprocess.Popen(
+        (*u.program, *u.argumenty),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        creationflags=_FLAGI_STRONY,
+    )
+    if uchwyt.stdout is None:
+        raise ValueError("Brak potoku wyjścia strony lokalnej.")
+    linie: queue.Queue[str] = queue.Queue()
+    threading.Thread(target=_czytaj_wyjscie, args=(uchwyt.stdout, linie), daemon=True).start()
+    try:
+        linia = linie.get(timeout=limit_s)
+    except queue.Empty:
+        _zamknij_wejscie(uchwyt)
+        raise Odmowa(
+            "okno.strona_nie_odpowiada",
+            "Strona lokalna nie odpowiedziała na czas.",
+            "Uruchom program ponownie. Jeśli to się powtarza, sprawdź log strony.",
+        ) from None
+    try:
+        adres, wejscie = _adres_z_linii(linia)
+    except (ValueError, Odmowa):
+        _zamknij_wejscie(uchwyt)
+        raise
+    return Proces(uchwyt=uchwyt, adres=adres, wejscie=wejscie)
+
+
+def _czytaj_wyjscie(wyjscie: TextIO, linie: queue.Queue[str]) -> None:
+    # Pierwsza linia podaje adres. Resztę wyjścia trzeba opróżniać, żeby strona
+    # nie stanęła na pełnym potoku.
+    linie.put(wyjscie.readline())
+    for _ in wyjscie:
+        continue
+
+
+def _adres_z_linii(linia: str) -> tuple[str, str]:
+    try:
+        surowe = json.loads(linia)
+    except ValueError:
+        raise ValueError("Strona lokalna nie wypisała linii JSON.") from None
+    if not isinstance(surowe, dict):
+        raise ValueError("Linia strony lokalnej nie jest obiektem JSON.")
+    dane: dict[str, object] = surowe
+    if dane.get("wersja") != 1:
+        raise ValueError("Nieznana wersja linii strony lokalnej.")
+    odmowa = dane.get("odmowa")
+    if isinstance(odmowa, dict):
+        o: dict[str, object] = odmowa
+        raise Odmowa(_tekst(o, "kod"), _tekst(o, "komunikat"), _tekst(o, "co_dalej"))
+    return _tekst(dane, "adres"), _tekst(dane, "wejscie")
+
+
+def _tekst(dane: dict[str, object], klucz: str) -> str:
+    wartosc = dane.get(klucz)
+    if not isinstance(wartosc, str):
+        raise ValueError(f"Linia strony lokalnej nie ma tekstowego pola {klucz!r}.")
+    return wartosc
+
+
+def _tekst_lub(dane: dict[str, object], klucz: str, domyslna: str) -> str:
+    wartosc = dane.get(klucz, domyslna)
+    if not isinstance(wartosc, str):
+        raise ValueError(f"okno.toml: pole {klucz!r} musi być tekstem.")
+    return wartosc
+
+
+def _zamknij_wejscie(uchwyt: subprocess.Popen[str]) -> None:
+    # Zamknięte wejście to sygnał dla strony: nie bierze nowych zadań i kończy pracę.
+    if uchwyt.stdin is not None:
+        uchwyt.stdin.close()
+
+
+def wykonaj_zlecenie(program: tuple[str, ...], zlecenie: Path) -> int:
+    stan = zlecenie.parent
+    wynik = subprocess.run(
+        (*program, "zlecenie-ksiag", "--plik", str(zlecenie)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if wynik.stderr:
+        _zapisz_prywatnie(stan / "okno.log", wynik.stderr, dopisz=True)
+    if wynik.returncode != 0:
+        # Zlecenie zostaje na dysku, żeby nie przepadło po awarii.
+        return wynik.returncode
+    # Wyjście, które nie jest JSON-em, to błąd programu, nie odmowa dla użytkownika.
+    json.loads(wynik.stdout)
+    _zapisz_prywatnie(stan / "wynik-ksiag.json", wynik.stdout)
+    zlecenie.unlink()
+    return 0
+
+
+def komunikat_systemowy(tytul: str, tresc: str) -> None:
+    if sys.platform == "win32":
+        ctypes.windll.user32.MessageBoxW(None, tresc, tytul, _MB_INFORMACJA)
+        return
+    if _gtk_komunikat(tytul, tresc):
+        return
+    linia = f"{tytul}: {tresc}"
+    print(linia, file=sys.stderr)
+    _zapisz_prywatnie(_katalog_stanu() / "okno.log", linia + "\n", dopisz=True)
+
+
+def zapytaj_systemowo(tytul: str, tresc: str) -> bool:
+    if sys.platform == "win32":
+        return ctypes.windll.user32.MessageBoxW(None, tresc, tytul, _MB_TAK_NIE) == _IDYES
+    return _gtk_pytanie(tytul, tresc)
+
+
+def _gtk_komunikat(tytul: str, tresc: str) -> bool:
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+    except (ImportError, ValueError):
+        return False
+    okno = Gtk.MessageDialog(
+        text=tresc, buttons=Gtk.ButtonsType.OK, message_type=Gtk.MessageType.INFO
+    )
+    okno.set_title(tytul)
+    okno.run()
+    okno.destroy()
+    return True
+
+
+def _gtk_pytanie(tytul: str, tresc: str) -> bool:
+    # Pytanie zadajemy z wątku pywebview, a pętla GTK działa w wątku głównym.
+    # Dlatego okno tworzymy przez GLib.idle_add i czekamy na odpowiedź.
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+
+    odpowiedz: queue.Queue[bool] = queue.Queue(maxsize=1)
+
+    def pokaz() -> bool:
+        okno = Gtk.MessageDialog(
+            text=tresc, buttons=Gtk.ButtonsType.YES_NO, message_type=Gtk.MessageType.QUESTION
+        )
+        okno.set_title(tytul)
+        wybor = okno.run()
+        okno.destroy()
+        odpowiedz.put(wybor == Gtk.ResponseType.YES)
+        return False
+
+    GLib.idle_add(pokaz)
+    return odpowiedz.get()
+
+
+def brak_skladnikow(platforma: str) -> str | None:
+    silnik_okna(platforma)  # odrzuca system, którego okno nie obsługuje
+    if platforma == "win32":
+        if not _dotnet_jest():
+            return "Brak .NET Framework 4.x. Zainstaluj go, a potem uruchom program ponownie."
+        if not _webview2_jest():
+            return "Brak Microsoft Edge WebView2 Runtime. Zainstaluj go, a potem uruchom program ponownie."
+        return None
+    if not _webkit_jest():
+        return (
+            "Brak PyGObject albo WebKitGTK 4.1. "
+            "Na Ubuntu 24.04: sudo apt install python3-gi gir1.2-webkit2-4.1."
+        )
+    return None
+
+
+def _dotnet_jest() -> bool:
+    return _windows_wpis(
+        "HKLM", r"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release"
+    )
+
+
+def _webview2_jest() -> bool:
+    return _windows_wpis(
+        "HKLM", "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\" + _WEBVIEW2, "pv"
+    ) or _windows_wpis(
+        "HKCU", "Software\\Microsoft\\EdgeUpdate\\Clients\\" + _WEBVIEW2, "pv"
+    )
+
+
+def _windows_wpis(korzen: str, sciezka: str, nazwa: str) -> bool:
+    if sys.platform != "win32":
+        raise ValueError("Rejestr czyta się tylko na Windows.")
+    import winreg
+
+    klucz_glowny = winreg.HKEY_LOCAL_MACHINE if korzen == "HKLM" else winreg.HKEY_CURRENT_USER
+    try:
+        with winreg.OpenKey(klucz_glowny, sciezka) as klucz:
+            winreg.QueryValueEx(klucz, nazwa)
+    except OSError:
+        return False
+    return True
+
+
+def _webkit_jest() -> bool:
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("WebKit2", "4.1")
+    except (ImportError, ValueError):
+        return False
+    return True
+
+
+def zapisz_bilet(adres: str, wejscie: str) -> Path:
+    katalog = Path.home() / "eLiczydło-wejscie"
+    katalog.mkdir(mode=0o700, exist_ok=True)
+    sciezka = katalog / f"bilet-{secrets.token_hex(8)}.html"
+    url = html.escape(adres + wejscie, quote=True)
+    tresc = (
+        '<!doctype html>\n<html lang="pl">\n<head>\n<meta charset="utf-8">\n'
+        f'<meta http-equiv="refresh" content="0; url={url}">\n'
+        f"<title>{NAZWA}</title>\n</head>\n<body>\n"
+        f'<p><a href="{url}">Otwórz {NAZWA}</a></p>\n</body>\n</html>\n'
+    )
+    # O_EXCL i tryb 0600 od razu: bilet nie może być czytelny dla innych kont.
+    fd = os.open(sciezka, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as plik:
+        plik.write(tresc)
+    return sciezka
+
+
+def otworz_bilet(adres: str, wejscie: str) -> Path:
+    sciezka = zapisz_bilet(adres, wejscie)
+    webbrowser.open(sciezka.as_uri())
+    return sciezka
+
+
+def usun_bilet_po(sciezka: Path, sekundy: float) -> threading.Thread:
+    def usun() -> None:
+        time.sleep(sekundy)
+        sciezka.unlink(missing_ok=True)
+
+    watek = threading.Thread(target=usun, daemon=True)
+    watek.start()
+    return watek
+
+
+def _czytaj_strone(stan: Path) -> tuple[str, str] | None:
+    try:
+        dane: object = json.loads((stan / "strona.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # Nieobecny albo uszkodzony plik po awarii nie blokuje startu.
+        return None
+    if not isinstance(dane, dict):
+        return None
+    adres = dane.get("adres")
+    klucz = dane.get("klucz")
+    if not isinstance(adres, str) or not isinstance(klucz, str):
+        return None
+    return adres, klucz
+
+
+def otworz_w_dzialajacej(stan: Path) -> str | None:
+    # Prosi działającą stronę o nowy bilet. Brak odpowiedzi oznacza, że nikt nie działa.
+    strona = _czytaj_strone(stan)
+    if strona is None:
+        return None
+    adres, klucz = strona
+    try:
+        zadanie = urllib.request.Request(
+            adres + "/bilet", data=b"", method="POST", headers={"X-Klucz-Okna": klucz}
+        )
+        with _OTWIERACZ.open(zadanie, timeout=5) as odpowiedz:
+            dane: object = json.loads(odpowiedz.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(dane, dict):
+        return None
+    wejscie = dane.get("wejscie")
+    return wejscie if isinstance(wejscie, str) else None
+
+
+def _adres_strony(stan: Path) -> str:
+    strona = _czytaj_strone(stan)
+    if strona is None:
+        raise Odmowa(
+            "okno.strona_nie_odpowiada",
+            "Strona lokalna przestała działać.",
+            "Uruchom program ponownie.",
+        )
+    return strona[0]
+
+
+def zapisz_widok(plik: Path, widok: str) -> None:
+    # Zmieniamy tylko linię `widok`. Użytkownik pisze ten plik ręcznie, więc komentarze
+    # i pozostałe sekcje mają przetrwać zapis.
+    tekst = plik.read_text(encoding="utf-8") if plik.exists() else ""
+    linia = f'widok = "{widok}"'
+    if re.search(r"^widok[ \t]*=", tekst, re.MULTILINE):
+        tekst = re.sub(r"^widok[ \t]*=[^\r\n]*", linia, tekst, count=1, flags=re.MULTILINE)
+    elif re.search(r"^\[okno\][ \t]*$", tekst, re.MULTILINE):
+        tekst = re.sub(
+            r"^\[okno\][ \t]*$",
+            lambda dopasowanie: f"{dopasowanie.group(0)}\n{linia}",
+            tekst,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    else:
+        odstep = "\n" if tekst and not tekst.endswith("\n") else ""
+        tekst = f"{tekst}{odstep}[okno]\n{linia}\n"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text(tekst, encoding="utf-8")
+
+
+def _zapisz_prywatnie(sciezka: Path, tekst: str, *, dopisz: bool = False) -> None:
+    flagi = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if dopisz else os.O_TRUNC)
+    fd = os.open(sciezka, flagi, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as plik:
+        plik.write(tekst)
+
+
+def _katalog_stanu() -> Path:
+    if sys.platform == "win32":
+        katalog = Path(os.environ["LOCALAPPDATA"]) / "eliczydlo-okno"
+    else:
+        baza = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+        katalog = Path(baza) / "eliczydlo"
+    katalog.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return katalog
+
+
+def _plik_okna() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ["APPDATA"]) / "eliczydlo" / "okno.toml"
+    return Path.home() / ".eliczydlo" / "okno.toml"
+
+
+def _czytaj_okno(
+    plik: Path, stan: Path, program: tuple[str, ...], argumenty: tuple[str, ...]
+) -> tuple[UstawieniaOkna, bool]:
+    """Zwraca ustawienia i znacznik pierwszego startu (brak klucza `widok`)."""
+    dane: dict[str, object] = {}
+    if plik.exists():
+        sekcja = tomllib.loads(plik.read_text(encoding="utf-8")).get("okno", {})
+        if not isinstance(sekcja, dict):
+            raise ValueError("okno.toml: sekcja [okno] musi być tabelą.")
+        dane = sekcja
+    tryb = _tekst_lub(dane, "tryb", "lokalny")
+    widok = _tekst_lub(dane, "widok", "okno")
+    if tryb not in ("lokalny", "serwer"):
+        raise ValueError(f"okno.toml: nieznany tryb {tryb!r}.")
+    if widok not in ("okno", "przegladarka"):
+        raise ValueError(f"okno.toml: nieznany widok {widok!r}.")
+    u = UstawieniaOkna(
+        tryb=tryb,
+        adres=_tekst_lub(dane, "adres", ""),
+        widok=widok,
+        stan=stan,
+        program=program,
+        argumenty=argumenty,
+    )
+    return u, "widok" not in dane
+
+
+def _pytac_o_widok(pierwszy: bool) -> bool:
+    # Pytanie o widok zadajemy tylko na Linuksie przy pierwszym starcie. Na Windows
+    # okno działa od razu, bo WebView2 jest sprawdzany wcześniej.
+    return pierwszy and sys.platform.startswith("linux")
+
+
+def _cel(u: UstawieniaOkna) -> tuple[str, str, Proces | None]:
+    if u.tryb == "serwer":
+        sprawdz_adres(u.adres)
+        return u.adres, "/", None
+    proces = uruchom_strone(u)
+    return proces.adres, proces.wejscie, proces
+
+
+def _po_stronie(u: UstawieniaOkna, kod: int) -> int:
+    # Zlecenie wykonuje ramka po zakończeniu strony z kodem 20. Po awarii zostaje na dysku.
+    zlecenie = u.stan / "zlecenie-ksiag.json"
+    if kod == 20 and zlecenie.exists():
+        wykonaj_zlecenie(u.program, zlecenie)
+    return kod
+
+
+def _w_przegladarce(u: UstawieniaOkna, adres: str, wejscie: str, proces: Proces | None) -> int:
+    if proces is None:
+        webbrowser.open(adres + wejscie)
+        return 0
+    bilet = otworz_bilet(adres, wejscie)
+    usun_bilet_po(bilet, BILET_ZYCIE_S)
+    kod = proces.uchwyt.wait()
+    bilet.unlink(missing_ok=True)
+    return _po_stronie(u, kod)
+
+
+def tryb_przegladarki(u: UstawieniaOkna) -> int:
+    adres, wejscie, proces = _cel(u)
+    return _w_przegladarce(u, adres, wejscie, proces)
+
+
+def _pokaz_okno(adres: str, wejscie: str, proces: Proces | None, pytac: bool) -> bool:
+    """Pokazuje stronę w oknie. Zwraca True, gdy użytkownik przeszedł na przeglądarkę."""
+    # Import tutaj: pywebview potrzebny jest tylko przy oknie.
+    import webview
+
+    # pywebview domyślnie anuluje pobieranie, a strona oddaje pliki jako załączniki.
+    # pywebview 6.2.1 nie zgłasza końca pobierania ani ścieżki pliku, więc ramka tego nie wie.
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    most = MostPobran()
+    okno = webview.create_window(
+        NAZWA,
+        adres + wejscie,
+        width=1200,
+        height=800,
+        text_select=True,
+        zoomable=True,
+        js_api=most,
+    )
+    most._przypnij(okno)
+    zamkniete = threading.Event()
+    na_przegladarke = threading.Event()
+
+    def okno_zamkniete() -> None:
+        # Okno zamknięte przy przejściu na przeglądarkę nie może zabić strony,
+        # której używa nowa karta.
+        if na_przegladarke.is_set():
+            return
+        zamkniete.set()
+        if proces is not None:
+            _zamknij_wejscie(proces.uchwyt)
+
+    def po_starcie(okno_: Window) -> None:
+        if zapytaj_systemowo(NAZWA, "Czy widzisz stronę programu?"):
+            zapisz_widok(_plik_okna(), "okno")
+            return
+        zapisz_widok(_plik_okna(), "przegladarka")
+        na_przegladarke.set()
+        okno_.destroy()
+
+    okno.events.closed += okno_zamkniete
+    if proces is not None:
+        threading.Thread(
+            target=_pilnuj_strony, args=(proces.uchwyt, okno, zamkniete), daemon=True
+        ).start()
+    # Każde otwarcie okna z serwerem zaczyna się od logowania. W pywebview 6.2.1 ten parametr należy do `start`.
+    webview.start(
+        po_starcie if pytac else None,
+        (okno,),
+        gui=silnik_okna(sys.platform),
+        private_mode=True,
+    )
+    return na_przegladarke.is_set()
+
+
+def wybierz_config_systemowo() -> Path | None:
+    """Systemowe okno wyboru pliku configu, gdy nie ma jeszcze żadnej firmy. `None`, gdy użytkownik nic nie wybrał."""
+    # Import tutaj: pywebview potrzebny jest tylko przy oknie.
+    import webview
+
+    wybrane: list[Path] = []
+
+    def wybierz(okno_: Window) -> None:
+        try:
+            wynik = okno_.create_file_dialog(
+                webview.FileDialog.OPEN,
+                allow_multiple=False,
+                file_types=("Config firmy (*.toml)",),
+            )
+            if wynik:
+                wybrane.append(Path(wynik[0]))
+        finally:
+            okno_.destroy()
+
+    okno = webview.create_window(NAZWA, html="", hidden=True)
+    webview.start(wybierz, (okno,), gui=silnik_okna(sys.platform))
+    return wybrane[0] if wybrane else None
+
+
+def _pilnuj_strony(uchwyt: subprocess.Popen[str], okno: Window, zamkniete: threading.Event) -> None:
+    # Strona, która się skończyła, zamyka okno. Gdy okno zamknął użytkownik,
+    # robi to już `okno_zamkniete`.
+    uchwyt.wait()
+    if not zamkniete.is_set():
+        okno.destroy()
+
+
+def _okno(u: UstawieniaOkna, adres: str, wejscie: str, proces: Proces | None, pierwszy: bool) -> int:
+    if _pokaz_okno(adres, wejscie, proces, _pytac_o_widok(pierwszy)):
+        if proces is None:
+            return _w_przegladarce(u, adres, wejscie, None)
+        # Bilet z linii strony mógł już zostać użyty przez okno, więc prosimy o nowy.
+        nowy = otworz_w_dzialajacej(u.stan)
+        if nowy is None:
+            raise Odmowa(
+                "okno.strona_nie_odpowiada",
+                "Strona lokalna nie przyjęła nowego biletu do przeglądarki.",
+                "Uruchom program ponownie.",
+            )
+        return _w_przegladarce(u, adres, nowy, proces)
+    if proces is None:
+        return 0
+    _zamknij_wejscie(proces.uchwyt)
+    return _po_stronie(u, proces.uchwyt.wait())
+
+
+def _rozbij_polecenie(argv: list[str]) -> tuple[list[str], tuple[str, ...], tuple[str, ...]]:
+    # Ramka dostaje opcje, PROGRAM i ARGUMENTY, każde po swoim `--`. Opcje czyta argparse.
+    try:
+        i = argv.index("--")
+        reszta = argv[i + 1 :]
+        j = reszta.index("--")
+    except ValueError:
+        raise ValueError("Ramka wymaga: [--przegladarka] -- PROGRAM... -- ARGUMENTY...") from None
+    return argv[:i], tuple(reszta[:j]), tuple(reszta[j + 1 :])
+
+
+def _uruchom(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="ramka.py")
+    parser.add_argument("--przegladarka", action="store_true")
+    opcje, program, argumenty = _rozbij_polecenie(argv)
+    args = parser.parse_args(opcje)
+    stan = _katalog_stanu()
+    plik = _plik_okna()
+    u, pierwszy = _czytaj_okno(plik, stan, program, argumenty)
+
+    zywy_bilet = otworz_w_dzialajacej(stan)
+    if zywy_bilet is not None:
+        # Drugie uruchomienie nie startuje drugiej strony. Bilet ma zniknąć, zanim
+        # ten proces wyjdzie, więc czekamy na jego usunięcie.
+        if not (args.przegladarka or u.widok == "przegladarka"):
+            raise Odmowa(
+                "okno.juz_otwarte",
+                f"{NAZWA} jest już otwarty.",
+                "Uruchom go z --przegladarka, aby otworzyć nową kartę.",
+            )
+        usun_bilet_po(otworz_bilet(_adres_strony(stan), zywy_bilet), BILET_ZYCIE_S).join()
+        return 0
+
+    if args.przegladarka or u.widok == "przegladarka":
+        return tryb_przegladarki(u)
+    brak = brak_skladnikow(sys.platform)
+    if brak is not None:
+        komunikat_systemowy(NAZWA, f"{brak} Program otwiera stronę w przeglądarce.")
+        return tryb_przegladarki(u)
+    adres, wejscie, proces = _cel(u)
+    return _okno(u, adres, wejscie, proces, pierwszy)
+
+
+def main(argv: list[str]) -> int:
+    try:
+        return _uruchom(argv)
+    except Odmowa as odmowa:
+        komunikat_systemowy(NAZWA, f"{odmowa.komunikat} {odmowa.co_dalej}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

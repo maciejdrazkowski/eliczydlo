@@ -1,0 +1,16 @@
+{# Ekran Miesiąc (rozdział 7): zdanie, jedna kwota, zobowiązania, pozycje w grupach, panel z wariantami i pasek z przyjęciem. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, kwota_glowna, tabela, panel, pary, warianty, czynnosci, pasek with context %}
+{% block tytul %}Miesiąc{% endblock %}
+{% block tresc %}
+{{ naglowek("Listopad 2026", e.zdanie) }}
+{{ kwota_glowna(e.kwota, e.zdanie_kwoty) }}
+{{ tabela(e.zobowiazania) }}
+{{ tabela(e.pozycje) }}
+{% endblock %}
+{% block panel %}{% if e.wybrany %}{% call panel(e.wybrany.tytul, zamknij=e.adres_listy) %}
+  {{ warianty(e.wybrany.pytanie) }}
+  {{ pary(e.wybrany.dane) }}
+  {{ czynnosci(e.wybrany.czynnosci) }}
+{% endcall %}{% endif %}{% endblock %}
+{% block pasek %}{{ pasek(e.dzialania) }}{% endblock %}

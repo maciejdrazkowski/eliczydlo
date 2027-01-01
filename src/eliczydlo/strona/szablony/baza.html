@@ -1,0 +1,93 @@
+{% from "skladniki.html" import ikona, komunikat with context %}
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true,"error":true,"target":"#ekran","select":"#ekran","swapOverride":"outerHTML"},{"code":"[45]..","swap":true,"error":true,"target":"#komunikat","select":"#komunikat","swapOverride":"outerHTML"}]}'>
+<title>{% block tytul %}{% endblock %}{% if rama.firma %} · {{ rama.firma }}{% endif %}</title>
+<link rel="stylesheet" href="/statyczne/zmienne.css">
+<link rel="stylesheet" href="/statyczne/uklad.css">
+<link rel="stylesheet" href="/statyczne/skladniki.css">
+<script src="/statyczne/htmx.min.js" defer></script>
+<script src="/statyczne/odpowiedzi.js" defer></script>
+<script src="/statyczne/klawisze.js" defer></script>
+<script src="/statyczne/pobrania.js" defer></script>
+<script src="/statyczne/kalendarz.js" defer></script>
+<meta name="kalendarz-miesiac" content="{{ rama.adres_okresow.partition("miesiac=")[2].partition("&")[0] }}">
+</head>
+<body{% if rama.skroty %} data-skroty{% endif %}>
+<a class="przeskocz" href="#tresc">Przejdź do treści</a>
+<header class="rama-zbior">
+  <div class="rama">
+    {% if rama.firma %}<a class="rama-firma" href="{{ rama.adres_firm }}">{{ rama.firma }}</a>{% endif %}
+    {% if rama.okres %}
+    <nav class="rama-okres" aria-label="Okres">
+      {% if rama.poprzedni %}<a href="{{ rama.poprzedni }}">{{ ikona("w-lewo", "Poprzedni okres") }}</a>{% endif %}
+      <a href="{{ rama.adres_okresow }}">{{ rama.okres }}</a>
+      {% if rama.nastepny %}<a href="{{ rama.nastepny }}">{{ ikona("w-prawo", "Następny okres") }}</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% if rama.znajdz %}
+    <form class="rama-znajdz" method="get" action="{{ rama.znajdz }}" role="search">
+      <label for="rama-szukaj">Co się stało?</label>
+      <input id="rama-szukaj" type="search" name="szukaj" aria-keyshortcuts="Control+K">
+      <button type="submit">{{ ikona("szukaj") }}Szukaj</button>
+    </form>
+    {% endif %}
+    {% if rama.stan_danych %}<span class="rama-stan">{{ rama.stan_danych }}</span>{% endif %}
+    {% if rama.zakoncz %}
+    <form class="rama-zakoncz" method="post" action="{{ rama.zakoncz.adres }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <button type="submit" class="przycisk">{{ rama.zakoncz.etykieta }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if rama.srodowisko_testowe %}<p class="pas pas-uwaga">Środowisko testowe. Wysyłka nie trafia do prawdziwego KSeF.</p>{% endif %}
+  {% if rama.tylko_odczyt %}<p class="pas pas-uwaga">{{ rama.tylko_odczyt }}</p>{% endif %}
+  {% if rama.alarm %}<p class="pas pas-blad">{{ rama.alarm }}</p>{% endif %}
+</header>
+<div class="obszar">
+  <nav id="menu" class="menu" aria-label="Ekrany">
+    {% for grupa in rama.menu %}
+    <p class="menu-grupa">{{ grupa.nazwa }}</p>
+    <ul>
+      {% for p in grupa.pozycje %}
+      <li>
+        {% if p.powod %}
+        <span aria-disabled="true">{{ p.etykieta }}</span>
+        <span class="menu-powod">{{ p.powod }}</span>
+        {% else %}
+        <a href="{{ p.adres }}"{% if p.aktywna %} aria-current="page"{% endif %}>{{ p.etykieta }}</a>
+        {% if p.czeka %}<span class="menu-czeka">{{ p.czeka }}</span>{% endif %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    {% if rama.wersja %}<p class="menu-wersja">{{ rama.wersja }}</p>{% endif %}
+  </nav>
+  <div id="ekran" class="ekran">
+    <div id="komunikat" tabindex="-1">{% if e is defined and e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}</div>
+    <main id="tresc" tabindex="-1">{% block tresc %}{% endblock %}</main>
+    <aside id="panel"{% if not self.panel()|trim %} hidden{% endif %}>{% block panel %}{% endblock %}</aside>
+    <div id="pasek">{% block pasek %}{% endblock %}</div>
+  </div>
+</div>
+<template id="brak-polaczenia">
+  <div id="komunikat" tabindex="-1">
+    <section class="komunikat komunikat-blad" role="alert">
+      {{ ikona("blad") }}
+      <div class="komunikat-tresc">
+        <p class="co-sie-stalo">Brak połączenia z programem. Wpisane dane zostały w formularzu.</p>
+        <p class="co-dalej">Połącz się i zapisz ponownie.</p>
+      </div>
+    </section>
+  </div>
+</template>
+<form id="sesja-aktywna" method="post" action="/sesja/aktywna" hx-post="/sesja/aktywna" hx-trigger="input from:body throttle:5m" hx-swap="none" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+</form>
+</body>
+</html>

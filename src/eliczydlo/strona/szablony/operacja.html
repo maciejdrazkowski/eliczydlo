@@ -1,0 +1,11 @@
+{# Ekran operacji: formularz, lista albo karta wyniku. Tylko makra FH, bez własnego HTML i bez arytmetyki. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, tabela, pary, panel with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}
+{{ naglowek(e.tytul, e.zdanie, e.czynnosc) }}
+{% if e.formularz %}{{ formularz(e.formularz) }}{% endif %}
+{% if e.tabela %}{{ tabela(e.tabela) }}{% endif %}
+{% if e.karta %}{{ pary(e.karta) }}{% endif %}
+{% endblock %}
+{% block panel %}{% if e.panel_pary %}{% call panel(e.panel_tytul, zamknij=e.zamknij) %}{{ pary(e.panel_pary) }}{% endcall %}{% endif %}{% endblock %}

@@ -1,0 +1,32 @@
+{# Jedna strona wzornika: jedno makro w jednym stanie. Argumenty leżą w `a` w kolejności parametrów makra. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import ikona, czynnosci, naglowek, pasek, komunikat, pusto, laduje, pary, tabela_pol, podsumowanie, pole, braki, formularz, panel, czesc, kwota_glowna, slad, warianty, zastrzezenie, potwierdzenie, wynik_wysylki, tabela, zestawienie, wyniki with context %}
+{% block tytul %}Wzornik: {{ e.makro }}{% endblock %}
+{% block tresc %}
+{% set a = e.argumenty %}
+{% if e.makro == "ikona" %}{{ ikona(a[0], a[1]) }}
+{% elif e.makro == "czynnosci" %}{{ czynnosci(a[0]) }}
+{% elif e.makro == "naglowek" %}{{ naglowek(a[0], a[1], a[2]) }}
+{% elif e.makro == "pasek" %}{{ pasek(a[0]) }}
+{% elif e.makro == "komunikat" %}{{ komunikat(a[0]) }}
+{% elif e.makro == "pusto" %}{{ pusto(a[0]) }}
+{% elif e.makro == "laduje" %}{{ laduje(a[0], a[1]) }}
+{% elif e.makro == "pary" %}{{ pary(a[0]) }}
+{% elif e.makro == "tabela_pol" %}{{ tabela_pol(a[0], a[1]) }}
+{% elif e.makro == "podsumowanie" %}{{ podsumowanie(a[0]) }}
+{% elif e.makro == "pole" %}{{ pole(a[0], a[1]) }}
+{% elif e.makro == "braki" %}{{ braki(a[0]) }}
+{% elif e.makro == "formularz" %}{{ formularz(a[0]) }}
+{% elif e.makro == "panel" %}{% call panel(a[0], zamknij=a[1]) %}{{ pary(a[2]) }}{% endcall %}
+{% elif e.makro == "czesc" %}{% call czesc(a[0]) %}{{ pary(a[1]) }}{% endcall %}
+{% elif e.makro == "kwota_glowna" %}{{ kwota_glowna(a[0], a[1]) }}
+{% elif e.makro == "slad" %}{{ slad(a[0]) }}
+{% elif e.makro == "warianty" %}{{ warianty(a[0]) }}
+{% elif e.makro == "zastrzezenie" %}{{ zastrzezenie(a[0]) }}
+{% elif e.makro == "potwierdzenie" %}{{ potwierdzenie(a[0]) }}
+{% elif e.makro == "wynik_wysylki" %}{{ wynik_wysylki(a[0]) }}
+{% elif e.makro == "tabela" %}{{ tabela(a[0]) }}
+{% elif e.makro == "zestawienie" %}{{ zestawienie(a[0]) }}
+{% elif e.makro == "wyniki" %}{{ wyniki(a[0]) }}
+{% endif %}
+{% endblock %}

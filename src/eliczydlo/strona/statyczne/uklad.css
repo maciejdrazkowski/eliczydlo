@@ -1,0 +1,326 @@
+/* Siatka i rama. Kolory, odstępy i pismo biorą się z zmienne.css. Bez cieni i gradientów. */
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/statyczne/czcionki/IBMPlexSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/statyczne/czcionki/IBMPlexSans-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+/* Rama, pasy i nagłówek tabeli są przyklejone; fokus nie może schować się pod nimi */
+html {
+  scroll-padding-top: 80px;
+  scroll-padding-bottom: 56px;
+}
+
+html:has(.pas) {
+  scroll-padding-top: 108px;
+}
+
+html:has(.pas ~ .pas) {
+  scroll-padding-top: 136px;
+}
+
+/* Fokus na wierszu albo odsyłaczu ma zapas na ramę (48 px i 4 px) i na pasek dolny, więc nie chowa się pod nimi */
+:focus {
+  scroll-margin-top: calc(var(--o7) + var(--o1));
+  scroll-margin-bottom: calc(var(--kontrolka) + 2 * var(--o3) + var(--o1));
+}
+
+body {
+  margin: 0;
+  background: var(--tlo);
+  color: var(--tekst);
+  font: 400 var(--rozmiar-2) / var(--wysokosc-2) var(--pismo);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--akcent);
+  outline-offset: 2px;
+}
+
+.przeskocz {
+  position: absolute;
+  left: var(--o4);
+  top: -60px;
+  padding: var(--o2) var(--o4);
+  background: var(--tlo);
+  color: var(--akcent);
+  border-radius: var(--promien);
+}
+
+.przeskocz:focus {
+  top: var(--o4);
+}
+
+.ikona {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg,
+img {
+  max-width: 100%;
+}
+
+/* Rama górna: firma, okres, Znajdź i stan danych w jednym wierszu 48 px */
+.rama-zbior {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--tlo);
+  border-bottom: 1px solid var(--linia);
+}
+
+.rama {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o3) var(--o5);
+  min-height: var(--o7);
+  padding: var(--o2) var(--o5);
+}
+
+.rama-firma {
+  font-size: var(--rozmiar-3);
+  font-weight: 600;
+  color: var(--tekst);
+  text-decoration: none;
+}
+
+.rama-okres {
+  display: flex;
+  align-items: center;
+  gap: var(--o2);
+}
+
+.rama-okres a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--kontrolka);
+  color: var(--akcent);
+}
+
+.rama-znajdz {
+  display: flex;
+  align-items: center;
+  gap: var(--o2);
+  margin-left: auto;
+}
+
+.rama-znajdz label {
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+.rama-znajdz input {
+  min-height: var(--kontrolka);
+  min-width: 0;
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--tekst);
+  font: inherit;
+}
+
+.rama-znajdz button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--o1);
+  min-height: var(--kontrolka);
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--tekst);
+  font: inherit;
+}
+
+.rama-stan {
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+/* Pasy: środowisko testowe, tylko do odczytu i alarm; po 28 px */
+.pas {
+  margin: 0;
+  padding: var(--o1) var(--o5);
+  min-height: 28px;
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.pas-uwaga {
+  background: var(--uwaga-tlo);
+  color: var(--uwaga);
+}
+
+.pas-blad {
+  background: var(--blad-tlo);
+  color: var(--blad);
+}
+
+/* Układ: menu, treść i panel. Od 1160 px trzy kolumny, poniżej jedna */
+.obszar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.menu {
+  padding: var(--o4) var(--o3);
+  border-bottom: 1px solid var(--linia);
+}
+
+.menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menu li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o1) var(--o2);
+  min-height: var(--wiersz);
+}
+
+.menu a {
+  color: var(--tekst);
+  text-decoration: none;
+}
+
+.menu a[aria-current="page"] {
+  color: var(--akcent);
+  font-weight: 600;
+}
+
+.menu-grupa {
+  margin: var(--o3) 0 var(--o1);
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+.menu-czeka {
+  font-size: var(--rozmiar-1);
+  color: var(--uwaga);
+}
+
+.menu-powod {
+  width: 100%;
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+.menu-wersja {
+  margin: var(--o3) 0 0;
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+.ekran {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "komunikat"
+    "tresc"
+    "panel"
+    "pasek";
+  padding: var(--o5);
+}
+
+#komunikat {
+  grid-area: komunikat;
+}
+
+#tresc {
+  grid-area: tresc;
+  min-width: 0;
+}
+
+#panel {
+  grid-area: panel;
+  min-width: 0;
+  margin-top: var(--o5);
+  padding-top: var(--o5);
+  border-top: 1px solid var(--linia);
+}
+
+#panel[hidden] {
+  display: none;
+}
+
+#pasek {
+  grid-area: pasek;
+  position: sticky;
+  bottom: 0;
+  margin-top: var(--o5);
+  padding: var(--o3) 0;
+  background: var(--tlo);
+  border-top: 1px solid var(--linia);
+}
+
+@media (min-width: 1160px) {
+  .obszar {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  .menu {
+    border-right: 1px solid var(--linia);
+    border-bottom: 0;
+  }
+
+  .ekran {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-areas:
+      "komunikat komunikat"
+      "tresc panel"
+      "pasek pasek";
+    align-items: start;
+  }
+
+  #panel {
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: var(--o5);
+    border-top: 0;
+    border-left: 1px solid var(--linia);
+  }
+
+  .ekran:has(#panel[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "komunikat"
+      "tresc"
+      "pasek";
+  }
+}
+
+/* Kontrolki na telefonie są wyższe */
+@media (max-width: 767.98px) {
+  input,
+  button,
+  select {
+    min-height: var(--kontrolka-telefon);
+  }
+}

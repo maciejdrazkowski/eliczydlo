@@ -1,0 +1,13 @@
+{# Pierwszy krok logowania: login i hasło. Formularz to zwykły POST z polem csrf, bez HTMX. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek with context %}
+{% block tytul %}Logowanie{% endblock %}
+{% block tresc %}
+{{ naglowek("Logowanie", "Najpierw login i hasło, potem drugi składnik.") }}
+<form class="formularz" method="post" action="/logowanie">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <p><label for="login">Login</label> <input id="login" name="login" type="text" autocomplete="username" value="{{ e.login }}" required></p>
+  <p><label for="haslo">Hasło</label> <input id="haslo" name="haslo" type="password" autocomplete="current-password" required></p>
+  <p><button type="submit" class="przycisk">Dalej</button></p>
+</form>
+{% endblock %}

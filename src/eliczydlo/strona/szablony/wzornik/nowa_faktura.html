@@ -1,0 +1,7 @@
+{# ekrany/nowa_faktura.html: pozycje to TabelaPol w e.faktura.czesci #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, podsumowanie, pasek with context %}
+{% block tytul %}Nowa faktura{% endblock %}
+{% block tresc %}{{ naglowek("Nowa faktura", e.zdanie) }}{{ formularz(e.faktura) }}{% endblock %}
+{% block panel %}{{ podsumowanie(e.razem) }}{% endblock %}
+{% block pasek %}{{ pasek(e.dzialania) }}{% endblock %}

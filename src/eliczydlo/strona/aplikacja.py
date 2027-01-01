@@ -1,0 +1,217 @@
+"""Fabryka aplikacji strony: trasy, straże, nagłówek CSP, limit treści i pliki statyczne.
+
+Każda odpowiedź ma CSP, także 404, 413 i 500, bo nagłówek dokłada zewnętrzny middleware.
+Wyjątek programu nie trafia do przeglądarki: zapisuje się w logu, a strona pokazuje „Błąd programu”.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.staticfiles import StaticFiles
+from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from eliczydlo.operacje.srodowisko import srodowisko_programu
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.strona.ekrany import EKRANY
+from eliczydlo.strona.firmy import PrzekierowanieFirmy, podlacz_firmy, straz_firmy
+from eliczydlo.strona.logowanie.trasy import podlacz_logowanie
+from eliczydlo.strona.logowanie.ustawienia import czytaj_sekcje_strona
+from eliczydlo.strona.menu import sprawdz_ekrany
+from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
+from eliczydlo.strona.operacje import podlacz_operacje
+from eliczydlo.strona.pliki import podlacz_pliki
+from eliczydlo.strona.straze import WymaganeLogowanie, straz_csrf, straz_hosta, straz_origin, straz_sesji
+from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+
+if TYPE_CHECKING:
+    from eliczydlo.operacje.srodowisko import Srodowisko
+
+_log = logging.getLogger(__name__)
+
+CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+
+#: Limit treści każdego żądania. Formularz z polami tekstowymi nie potrzebuje więcej niż 1 MiB.
+LIMIT_ZADANIA = 1024 * 1024
+
+KATALOG_STATYCZNY = Path(__file__).parent / "statyczne"
+
+
+class _ZadanieZaDuze(Exception):
+    pass
+
+
+async def _zadanie_za_duze(scope: Scope, receive: Receive, send: Send) -> None:
+    opis = OpisOdmowy(
+        kod="strona.zadanie_za_duze",
+        komunikat="Wysłane dane są za duże. Nic nie zapisano.",
+        co_dalej="Zmniejsz dane i wyślij ponownie.",
+        pole=None,
+        przepisy=(),
+    )
+    await strona_odmowy(Request(scope, receive), opis, 413)(scope, receive, send)
+
+
+class OgraniczTresc:
+    """Odrzuca treść ponad `LIMIT_ZADANIA`: po `Content-Length` od razu, bez niego w czasie czytania."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        deklarowana = dict(scope.get("headers", [])).get(b"content-length", b"")
+        if deklarowana.isdigit() and int(deklarowana) > LIMIT_ZADANIA:
+            await _zadanie_za_duze(scope, receive, send)
+            return
+
+        odebrano = 0
+
+        async def licz() -> Message:
+            nonlocal odebrano
+            wiadomosc = await receive()
+            if wiadomosc["type"] == "http.request":
+                odebrano += len(wiadomosc.get("body", b""))
+                if odebrano > LIMIT_ZADANIA:
+                    raise _ZadanieZaDuze()
+            return wiadomosc
+
+        zaczeto = False
+
+        async def wysylaj(wiadomosc: Message) -> None:
+            nonlocal zaczeto
+            if wiadomosc["type"] == "http.response.start":
+                zaczeto = True
+            await send(wiadomosc)
+
+        try:
+            await self.app(scope, licz, wysylaj)
+        except _ZadanieZaDuze:
+            # Po wysłaniu nagłówków odpowiedzi nie da się już zamienić na 413
+            if zaczeto:
+                raise
+            await _zadanie_za_duze(scope, receive, send)
+
+
+class NaglowkiIBledy:
+    """Dokłada CSP do każdej odpowiedzi i zamienia nieobsłużony wyjątek na „Błąd programu”."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        zaczeto = False
+
+        async def wysylaj(wiadomosc: Message) -> None:
+            nonlocal zaczeto
+            if wiadomosc["type"] == "http.response.start":
+                zaczeto = True
+                wiadomosc["headers"] = [*wiadomosc.get("headers", []), (b"content-security-policy", CSP.encode("ascii"))]
+            await send(wiadomosc)
+
+        try:
+            await self.app(scope, receive, wysylaj)
+        except Exception:
+            _log.exception("Błąd w trasie strony")
+            if zaczeto:
+                raise
+            opis = OpisOdmowy(
+                kod="blad.programu",
+                komunikat="Błąd programu.",
+                co_dalej="Otwórz program ponownie. Jeśli błąd wraca, zgłoś go.",
+                pole=None,
+                przepisy=(),
+            )
+            await strona_odmowy(Request(scope, receive), opis, 500)(scope, receive, wysylaj)
+
+
+def _odmowa(request: Request, wyjatek: Exception) -> Response:
+    assert isinstance(wyjatek, Odmowa)
+    opis = wyjatek.opis()
+    return strona_odmowy(request, opis, status_odmowy(opis))
+
+
+def _brak_sesji(_request: Request, _wyjatek: Exception) -> Response:
+    return RedirectResponse("/logowanie", status_code=303)
+
+
+def _przekierowanie_firmy(_request: Request, wyjatek: Exception) -> Response:
+    assert isinstance(wyjatek, PrzekierowanieFirmy)
+    return RedirectResponse(wyjatek.adres, status_code=303)
+
+
+def utworz(ust: UstawieniaStrony, sr: Srodowisko) -> FastAPI:
+    """Aplikacja strony. `sr` zapisuje w stanie aplikacji dla tras operacji z FB."""
+    app = FastAPI(
+        title="eLiczydło",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[
+            Depends(straz_hosta),
+            Depends(straz_origin),
+            Depends(straz_sesji),
+            Depends(straz_csrf),
+            Depends(straz_firmy),
+        ],
+    )
+    app.state.ustawienia = ust
+    app.state.srodowisko = sr
+    # Rejestr i ekrany czytają trasy, rama i menu z tego miejsca, więc nie ma drugiego źródła
+    app.state.rejestr = sr.rejestr
+    app.state.ekrany = EKRANY
+    # Ekran niezgodny z rejestrem wykrywa się przy starcie, a nie przy pierwszym wejściu na ekran
+    uwagi = sprawdz_ekrany(sr.rejestr, EKRANY)
+    if uwagi:
+        raise ValueError(" ".join(uwagi))
+    # Lokalna strona trzyma sesje w słowniku; serwer podmienia magazyn na bazę kont w `podlacz_logowanie`
+    app.state.sesje = {}
+    app.add_exception_handler(Odmowa, _odmowa)
+    app.add_exception_handler(WymaganeLogowanie, _brak_sesji)
+    app.add_exception_handler(PrzekierowanieFirmy, _przekierowanie_firmy)
+    # Middleware dodany ostatni jest zewnętrzny: CSP dostaje też odpowiedź 413 z OgraniczTresc
+    app.add_middleware(OgraniczTresc)
+    app.add_middleware(NaglowkiIBledy)
+    app.mount("/statyczne", StaticFiles(directory=KATALOG_STATYCZNY), name="statyczne")
+
+    @app.get("/zdrowie")
+    def zdrowie() -> PlainTextResponse:
+        return PlainTextResponse("ok")
+
+    podlacz_firmy(app)
+    podlacz_pliki(app)
+    podlacz_logowanie(app)
+    return app
+
+
+def utworz_serwerowa() -> FastAPI:
+    """Fabryka dla uvicorn. Rejestr podaje `ELICZYDLO_REJESTR`, adres `[strona] origin` z configu `ELICZYDLO_CONFIG`."""
+    sr = srodowisko_programu()
+    ust = UstawieniaStrony(
+        tryb=Tryb.SERWER,
+        rejestr=Path(_zmienna_srodowiska("ELICZYDLO_REJESTR")),
+        config=None,
+        origin=czytaj_sekcje_strona(Path(_zmienna_srodowiska("ELICZYDLO_CONFIG"))).origin,
+        stan=None,
+        zegar=sr.zegar,
+    )
+    app = utworz(ust, sr)
+    podlacz_operacje(app, ust, sr)
+    return app
+
+
+def _zmienna_srodowiska(nazwa: str) -> str:
+    wartosc = os.environ.get(nazwa, "")
+    if not wartosc:
+        raise ValueError(f"Brak zmiennej {nazwa}: strona serwerowa nie wie, skąd wziąć ustawienia.")
+    return wartosc

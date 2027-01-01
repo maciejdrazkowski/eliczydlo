@@ -1,0 +1,5 @@
+{# wynik_wysylki.html: KSeF, JPK, ZUS, PIT i e-mail, także odmowa przed wysyłką #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, wynik_wysylki with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}{{ naglowek(e.tytul, "") }}{{ wynik_wysylki(e.wynik) }}{% endblock %}

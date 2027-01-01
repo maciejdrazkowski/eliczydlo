@@ -1,0 +1,246 @@
+"""Ramka okna: okno pywebview, pytanie pierwszego startu, drugie uruchomienie i tryb serwera.
+
+pywebview jest atrapą modułu `webview`, więc test nie otwiera okna. Jedna gałąź sprawdza prawdziwą
+bibliotekę, o ile jest zainstalowana. Dane są fikcyjne, a katalogi domowe leżą w katalogu tymczasowym.
+"""
+
+from __future__ import annotations
+
+import inspect
+import subprocess
+import sys
+import types
+from collections.abc import Callable
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from eliczydlo.okno import ramka
+
+
+class _Zdarzenie:
+    def __iadd__(self, _uchwyt: object) -> _Zdarzenie:
+        return self
+
+
+class _Okno:
+    def __init__(self) -> None:
+        self.events = types.SimpleNamespace(closed=_Zdarzenie())
+        self.zniszczone = False
+
+    def destroy(self) -> None:
+        self.zniszczone = True
+
+
+class _Webview(types.ModuleType):
+    """Atrapa pywebview. `start` od razu wywołuje funkcję startową z oknem, jak zrobiłaby to pętla GUI."""
+
+    def __init__(self) -> None:
+        super().__init__("webview")
+        self.settings: dict[str, object] = {"ALLOW_DOWNLOADS": False}
+        self.kwargs_okna: dict[str, object] = {}
+        self.kwargs_start: dict[str, object] = {}
+        self.okno = _Okno()
+        self.FileDialog = types.SimpleNamespace(OPEN=10, FOLDER=20, SAVE=30)
+
+    def create_window(self, _tytul: str, _url: str, **kwargs: object) -> _Okno:
+        self.kwargs_okna = kwargs
+        return self.okno
+
+    def start(self, func: Callable[[_Okno], None] | None, args: tuple[_Okno], **kwargs: object) -> None:
+        self.kwargs_start = kwargs
+        if func is not None:
+            func(*args)
+
+
+class _Uchwyt:
+    """Atrapa procesu strony: kończy się od razu z kodem 0."""
+
+    stdin = None
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+
+@pytest.fixture
+def dom(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("HOME", str(tmp_path / "dom"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "dom"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "stan"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "stan-win"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "dane"))
+    return tmp_path
+
+
+@pytest.fixture
+def webview(monkeypatch: pytest.MonkeyPatch) -> _Webview:
+    atrapa = _Webview()
+    monkeypatch.setitem(sys.modules, "webview", atrapa)
+    return atrapa
+
+
+@pytest.fixture
+def komunikaty(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    zebrane: list[str] = []
+    monkeypatch.setattr(ramka, "komunikat_systemowy", lambda _tytul, tresc: zebrane.append(tresc))
+    return zebrane
+
+
+# Ramka dostaje opcje, program bazowy i argumenty strony, każde po swoim `--`.
+ARGV = ["--", "polecenie-strony", "--", "strona-lokalna"]
+
+
+def _okno_toml(tmp_path: Path, tresc: str) -> Path:
+    plik = tmp_path / "okno.toml"
+    plik.write_text(tresc, encoding="utf-8")
+    return plik
+
+
+def _ustaw_plik_okna(monkeypatch: pytest.MonkeyPatch, plik: Path) -> None:
+    monkeypatch.setattr(ramka, "_plik_okna", lambda: plik)
+
+
+def test_okno_wlacza_pobieranie_a_private_mode_idzie_do_start(webview: _Webview) -> None:
+    ramka._pokaz_okno("http://127.0.0.1:43127", "/start?bilet=x", None, pytac=False)
+    assert webview.settings["ALLOW_DOWNLOADS"] is True
+    assert "private_mode" not in webview.kwargs_okna
+    assert webview.kwargs_start["private_mode"] is True
+
+
+def test_pywebview_ma_parametry_uzyte_w_ramce() -> None:
+    webview = pytest.importorskip("webview")
+    assert "private_mode" in inspect.signature(webview.start).parameters
+    assert "private_mode" not in inspect.signature(webview.create_window).parameters
+    assert "ALLOW_DOWNLOADS" in webview.settings
+
+
+def test_nie_na_pytanie_pierwszego_startu_zapisuje_przegladarke_i_zamyka_okno(
+    webview: _Webview, monkeypatch: pytest.MonkeyPatch, dom: Path
+) -> None:
+    plik = _okno_toml(dom, '[okno]\ntryb = "lokalny"\n')
+    _ustaw_plik_okna(monkeypatch, plik)
+    monkeypatch.setattr(ramka, "zapytaj_systemowo", lambda _tytul, _tresc: False)
+    assert ramka._pokaz_okno("http://127.0.0.1:1", "/", None, pytac=True) is True
+    assert webview.okno.zniszczone is True
+    assert 'widok = "przegladarka"' in plik.read_text(encoding="utf-8")
+
+
+def test_tak_na_pytanie_pierwszego_startu_zostaje_w_oknie(
+    webview: _Webview, monkeypatch: pytest.MonkeyPatch, dom: Path
+) -> None:
+    plik = _okno_toml(dom, '[okno]\ntryb = "lokalny"\n')
+    _ustaw_plik_okna(monkeypatch, plik)
+    monkeypatch.setattr(ramka, "zapytaj_systemowo", lambda _tytul, _tresc: True)
+    assert ramka._pokaz_okno("http://127.0.0.1:1", "/", None, pytac=True) is False
+    assert 'widok = "okno"' in plik.read_text(encoding="utf-8")
+
+
+def test_nie_na_pytanie_otwiera_przegladarke_z_nowym_biletem(
+    webview: _Webview, monkeypatch: pytest.MonkeyPatch, dom: Path
+) -> None:
+    plik = _okno_toml(dom, '[okno]\ntryb = "lokalny"\n')
+    _ustaw_plik_okna(monkeypatch, plik)
+    monkeypatch.setattr(ramka, "brak_skladnikow", lambda _platforma: None)
+    monkeypatch.setattr(ramka, "_pytac_o_widok", lambda _pierwszy: True)
+    monkeypatch.setattr(ramka, "zapytaj_systemowo", lambda _tytul, _tresc: False)
+    kolejka: list[str | None] = [None, "/bilet-nowy"]
+    monkeypatch.setattr(ramka, "otworz_w_dzialajacej", lambda _stan: kolejka.pop(0))
+    proces = ramka.Proces(
+        uchwyt=cast("subprocess.Popen[str]", _Uchwyt()),
+        adres="http://127.0.0.1:43127",
+        wejscie="/start?bilet=stary",
+    )
+    monkeypatch.setattr(ramka, "uruchom_strone", lambda _u, limit_s=90: proces)
+    otwarte: list[str] = []
+    monkeypatch.setattr(ramka.webbrowser, "open", lambda adres: otwarte.append(adres) or True)
+
+    assert ramka._uruchom(ARGV) == 0
+    assert len(otwarte) == 1
+    assert otwarte[0].startswith("file:")
+    assert 'widok = "przegladarka"' in plik.read_text(encoding="utf-8")
+
+
+def test_drugie_zwykle_uruchomienie_daje_juz_otwarte(monkeypatch: pytest.MonkeyPatch, dom: Path) -> None:
+    plik = _okno_toml(dom, '[okno]\ntryb = "lokalny"\nwidok = "okno"\n')
+    _ustaw_plik_okna(monkeypatch, plik)
+    monkeypatch.setattr(ramka, "otworz_w_dzialajacej", lambda _stan: "/zywy-bilet")
+    with pytest.raises(ramka.Odmowa) as blad:
+        ramka._uruchom(ARGV)
+    assert blad.value.kod == "okno.juz_otwarte"
+
+
+def test_main_zamienia_odmowe_na_komunikat_i_kod_1(
+    monkeypatch: pytest.MonkeyPatch, dom: Path, komunikaty: list[str]
+) -> None:
+    plik = _okno_toml(dom, '[okno]\ntryb = "lokalny"\nwidok = "okno"\n')
+    _ustaw_plik_okna(monkeypatch, plik)
+    monkeypatch.setattr(ramka, "otworz_w_dzialajacej", lambda _stan: "/zywy-bilet")
+    assert ramka.main(ARGV) == 1
+    assert komunikaty == ["eLiczydło jest już otwarty. Uruchom go z --przegladarka, aby otworzyć nową kartę."]
+
+
+def test_brak_skladnikow_pokazuje_co_zainstalowac_i_otwiera_przegladarke(
+    monkeypatch: pytest.MonkeyPatch, dom: Path, komunikaty: list[str]
+) -> None:
+    plik = _okno_toml(dom, '[okno]\ntryb = "lokalny"\nwidok = "okno"\n')
+    _ustaw_plik_okna(monkeypatch, plik)
+    monkeypatch.setattr(ramka, "brak_skladnikow", lambda _platforma: "Brak WebKitGTK 4.1.")
+    monkeypatch.setattr(ramka, "otworz_w_dzialajacej", lambda _stan: None)
+    wywolania: list[ramka.UstawieniaOkna] = []
+    monkeypatch.setattr(ramka, "tryb_przegladarki", lambda u: wywolania.append(u) or 0)
+    assert ramka._uruchom(ARGV) == 0
+    assert komunikaty == ["Brak WebKitGTK 4.1. Program otwiera stronę w przeglądarce."]
+    assert len(wywolania) == 1
+
+
+@pytest.mark.parametrize(
+    ("kod", "zlecenie_jest", "wykonano"),
+    [(20, True, True), (20, False, False), (21, True, False), (22, True, False), (0, True, False)],
+)
+def test_zlecenie_ksiag_wykonuje_ramka_tylko_po_kodzie_20(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kod: int,
+    zlecenie_jest: bool,
+    wykonano: bool,
+) -> None:
+    if zlecenie_jest:
+        (tmp_path / "zlecenie-ksiag.json").write_text("{}", encoding="utf-8")
+    wykonane: list[Path] = []
+    monkeypatch.setattr(ramka, "wykonaj_zlecenie", lambda _program, zlecenie: wykonane.append(zlecenie) or 0)
+    u = ramka.UstawieniaOkna(
+        tryb="lokalny",
+        adres="",
+        widok="okno",
+        stan=tmp_path,
+        program=("python", "-m", "eliczydlo.wejscie_cli"),
+        argumenty=("strona-lokalna",),
+    )
+    assert ramka._po_stronie(u, kod) == kod
+    assert len(wykonane) == (1 if wykonano else 0)
+
+
+def test_tryb_serwera_otwiera_adres_bez_lokalnej_strony(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def nie_uruchamiaj(_u: object, limit_s: int = 90) -> None:
+        raise AssertionError("W trybie serwera strona lokalna nie może startować.")
+
+    monkeypatch.setattr(ramka, "uruchom_strone", nie_uruchamiaj)
+    u = ramka.UstawieniaOkna(
+        tryb="serwer",
+        adres="https://ksiegi.example",
+        widok="okno",
+        stan=tmp_path,
+        program=(),
+        argumenty=(),
+    )
+    assert ramka._cel(u) == ("https://ksiegi.example", "/", None)
+
+
+def test_serwer_na_http_daje_zly_adres() -> None:
+    with pytest.raises(ramka.Odmowa) as blad:
+        ramka.sprawdz_adres("http://ksiegi.example")
+    assert blad.value.kod == "okno.zly_adres"
+    ramka.sprawdz_adres("https://ksiegi.example")

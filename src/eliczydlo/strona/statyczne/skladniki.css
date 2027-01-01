@@ -1,0 +1,857 @@
+/* FH-04b: tabela pól i podsumowanie */
+.tabela-pol {
+  display: grid;
+  gap: var(--o3);
+  margin-block: var(--o4);
+}
+
+.tabela-pol .tytul-tabeli,
+.podsumowanie .tytul-tabeli {
+  margin: 0;
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-2);
+  line-height: var(--wysokosc-2);
+  font-weight: 600;
+}
+
+.tabela-pol .blad {
+  margin: 0;
+  padding: var(--o2) var(--o3);
+  color: var(--blad);
+  background: var(--blad-tlo);
+}
+
+.wiersz-pol {
+  display: grid;
+  gap: var(--o2);
+  padding-block: var(--o2);
+  border-top: 1px solid var(--linia);
+}
+
+.pola-wiersza {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--o2);
+  align-items: flex-end;
+}
+
+.pola-wiersza.druga-linia {
+  padding-left: var(--o4);
+}
+
+.wiersz-pol .usun-pozycje {
+  justify-self: start;
+}
+
+.podsumowanie {
+  display: grid;
+  gap: var(--o3);
+  align-content: start;
+}
+
+.podsumowanie .zdanie {
+  margin: 0;
+  color: var(--tekst-2);
+}
+
+/* FH-05. Panel, ślad kwoty i warianty */
+.panel {
+  display: grid;
+  gap: var(--o4);
+  align-content: start;
+}
+
+.panel-naglowek {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--o2);
+}
+
+.panel-naglowek h2 {
+  margin: 0;
+  font-size: var(--rozmiar-4);
+  line-height: var(--wysokosc-4);
+  font-weight: 600;
+}
+
+.czesc {
+  display: grid;
+  gap: var(--o2);
+  padding-top: var(--o3);
+  border-top: 1px solid var(--linia);
+}
+
+.czesc h3 {
+  margin: 0;
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-2);
+  line-height: var(--wysokosc-2);
+  font-weight: 600;
+}
+
+.kwota-glowna {
+  display: grid;
+  gap: var(--o2);
+}
+
+.kwota-liczba {
+  margin: 0;
+  font-size: var(--rozmiar-5);
+  line-height: var(--wysokosc-5);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.kwota-glowna .zdanie,
+.zastrzezenie {
+  margin: 0;
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.slad summary {
+  cursor: pointer;
+  color: var(--akcent);
+}
+
+.slad-wiersz {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--o2);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.slad .wzor {
+  margin: var(--o1) 0 0;
+  color: var(--tekst-2);
+}
+
+.skladniki,
+.ustalenia {
+  margin: var(--o2) 0 0;
+  padding: 0 0 0 var(--o4);
+}
+
+.skladniki li,
+.ustalenia li {
+  margin-block: var(--o1);
+}
+
+.warianty fieldset {
+  display: grid;
+  gap: var(--o1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.warianty legend {
+  margin-bottom: var(--o2);
+  padding: 0;
+  font-size: var(--rozmiar-3);
+  line-height: var(--wysokosc-3);
+  font-weight: 600;
+}
+
+.wariant {
+  display: grid;
+  gap: var(--o1);
+  padding-block: var(--o2);
+  border-top: 1px solid var(--linia);
+}
+
+.wariant label {
+  display: flex;
+  align-items: center;
+  gap: var(--o2);
+  min-height: var(--wiersz);
+}
+
+.wariant input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--akcent);
+}
+
+.wariant .odmowa {
+  margin: 0;
+  padding: var(--o2) var(--o3);
+  color: var(--blad);
+  background: var(--blad-tlo);
+}
+
+.warianty .zastrzezenie {
+  padding-top: var(--o3);
+  border-top: 1px solid var(--linia);
+}
+
+@media (max-width: 767.98px) {
+  .wariant label {
+    min-height: var(--kontrolka-telefon);
+  }
+}
+
+/* FH-04a: pole, formularz, braki */
+.formularz {
+  display: grid;
+  gap: var(--o4);
+  max-width: 640px;
+}
+
+.formularz-czesci {
+  display: grid;
+  gap: var(--o5);
+}
+
+.sekcja {
+  display: grid;
+  gap: var(--o3);
+}
+
+.sekcja h2 {
+  margin: 0;
+  font-size: var(--rozmiar-3);
+  line-height: var(--wysokosc-3);
+  font-weight: 600;
+}
+
+.sekcja summary {
+  cursor: pointer;
+  color: var(--akcent);
+  font-weight: 600;
+}
+
+.ukryte {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.pole {
+  display: grid;
+  gap: var(--o1);
+  max-width: 100%;
+}
+
+.pole.szer-xs { width: 96px; }
+.pole.szer-s { width: 144px; }
+.pole.szer-m { width: 240px; }
+.pole.szer-l { width: 100%; }
+
+.pole label,
+.pole legend {
+  padding: 0;
+  font-size: var(--rozmiar-2);
+  line-height: var(--wysokosc-2);
+  font-weight: 600;
+}
+
+.pole fieldset,
+.pole .grupa {
+  display: grid;
+  gap: var(--o1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.opcjonalne {
+  color: var(--tekst-2);
+  font-weight: 400;
+}
+
+.podpowiedz {
+  margin: 0;
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  color: var(--tekst-2);
+}
+
+.pole input[type="text"],
+.pole input[type="file"],
+.pole select,
+.pole textarea {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--kontrolka);
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--tekst);
+  font: inherit;
+}
+
+.pole textarea {
+  padding: var(--o2) var(--o3);
+}
+
+.pole .do-prawej {
+  text-align: right;
+}
+
+.pole.pole-blad input,
+.pole.pole-blad select,
+.pole.pole-blad textarea {
+  border-color: var(--blad);
+}
+
+.data-pole,
+.miesiac-pole {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o2);
+}
+
+.kalendarz-przycisk {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--kontrolka);
+  padding: 0 var(--o2);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--akcent);
+}
+
+.wybor {
+  display: flex;
+  align-items: center;
+  gap: var(--o2);
+  min-height: var(--wiersz);
+}
+
+.wybor input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--akcent);
+}
+
+.podpowiedzi {
+  display: grid;
+  gap: var(--o1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pole .blad {
+  display: flex;
+  align-items: center;
+  gap: var(--o1);
+  margin: 0;
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  color: var(--blad);
+}
+
+.zgoda {
+  display: grid;
+  gap: var(--o1);
+  padding-top: var(--o3);
+  border-top: 1px solid var(--linia);
+}
+
+.zgoda label {
+  font-weight: 600;
+}
+
+.zgoda input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--akcent);
+}
+
+.zgoda .zgoda-tresc {
+  margin: 0;
+  color: var(--tekst-2);
+}
+
+.zgoda .blad {
+  display: flex;
+  align-items: center;
+  gap: var(--o1);
+  margin: 0;
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  color: var(--blad);
+}
+
+.szkic {
+  margin: 0;
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.braki {
+  display: grid;
+  gap: var(--o1);
+}
+
+.braki-tytul {
+  margin: 0;
+  color: var(--tekst-2);
+  font-weight: 600;
+}
+
+.braki ul {
+  margin: 0;
+  padding-left: var(--o4);
+}
+
+/* FH-06a: pasek, komunikat i stany */
+.naglowek {
+  display: grid;
+  gap: var(--o2);
+  margin-bottom: var(--o5);
+}
+
+.naglowek h1 {
+  margin: 0;
+  font-size: var(--rozmiar-5);
+  line-height: var(--wysokosc-5);
+  font-weight: 600;
+}
+
+.naglowek .zdanie,
+.pasek-wiersz .zdanie {
+  margin: 0;
+  color: var(--tekst-2);
+}
+
+.czynnosci {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o2);
+}
+
+.czynnosci form {
+  margin: 0;
+}
+
+.przycisk {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--o1);
+  min-height: var(--kontrolka);
+  margin: 0;
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--tekst);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.przycisk[disabled] {
+  color: var(--tekst-2);
+  border-color: var(--linia);
+  cursor: default;
+}
+
+.skrot {
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+.powod {
+  margin: 0;
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  color: var(--tekst-2);
+}
+
+.pasek-wiersz {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--o3) var(--o5);
+}
+
+.pasek-kwoty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--o2) var(--o4);
+}
+
+.kwota {
+  font-size: var(--rozmiar-3);
+  line-height: var(--wysokosc-3);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pasek-czynnosci {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o2) var(--o3);
+}
+
+.pasek-glowna .przycisk {
+  border-color: var(--akcent-pelny);
+  background: var(--akcent-pelny);
+  color: var(--na-akcencie);
+}
+
+.powod-blokady {
+  margin: 0;
+  font-size: var(--rozmiar-1);
+  color: var(--tekst-2);
+}
+
+.wiecej summary {
+  cursor: pointer;
+  color: var(--akcent);
+}
+
+.komunikat {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--o3);
+  margin-bottom: var(--o4);
+  padding: var(--o3) var(--o4);
+  border: 1px solid var(--linia);
+  border-radius: var(--promien);
+  color: var(--tekst);
+}
+
+.komunikat .ikona {
+  margin-top: var(--o1);
+}
+
+.komunikat-tresc {
+  display: grid;
+  gap: var(--o2);
+  min-width: 0;
+}
+
+.komunikat p {
+  margin: 0;
+}
+
+.komunikat-uwaga {
+  border-color: var(--uwaga);
+  background: var(--uwaga-tlo);
+  color: var(--uwaga);
+}
+
+.komunikat-blad {
+  border-color: var(--blad);
+  background: var(--blad-tlo);
+  color: var(--blad);
+}
+
+.komunikat .co-sie-stalo {
+  font-size: var(--rozmiar-3);
+  line-height: var(--wysokosc-3);
+  font-weight: 600;
+}
+
+.komunikat .co-dalej {
+  font-size: var(--rozmiar-2);
+  line-height: var(--wysokosc-2);
+}
+
+.komunikat .powod {
+  color: inherit;
+}
+
+.komunikat .kod {
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.komunikat .przepisy summary {
+  cursor: pointer;
+  color: var(--akcent);
+}
+
+.przepis {
+  display: grid;
+  gap: var(--o1);
+  margin-top: var(--o2);
+  padding-top: var(--o2);
+  border-top: 1px solid var(--linia);
+}
+
+.przepis-nazwa {
+  font-weight: 600;
+}
+
+.stan-prawny {
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.pusto {
+  display: grid;
+  gap: var(--o2);
+  padding: var(--o5) 0;
+}
+
+.pusto p,
+.laduje {
+  margin: 0;
+  color: var(--tekst-2);
+}
+
+.pary {
+  display: grid;
+  gap: var(--o2);
+  margin: 0;
+}
+
+.para {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--o1) var(--o4);
+  align-items: baseline;
+}
+
+.para dt {
+  color: var(--tekst-2);
+}
+
+.para dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dawniej {
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+}
+
+.kopiuj {
+  min-width: var(--kontrolka);
+  padding: 0 var(--o2);
+  vertical-align: middle;
+}
+
+@media (max-width: 767.98px) {
+  .para {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* FH-03a: tabela, zestawienie i zgody */
+.tabela,
+.zestawienie {
+  display: grid;
+  gap: var(--o3);
+  min-width: 0;
+}
+
+.tabela {
+  overflow-x: auto;
+}
+
+.podpis {
+  margin: 0;
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-2);
+  line-height: var(--wysokosc-2);
+  font-weight: 600;
+}
+
+.liczba {
+  color: var(--tekst-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.filtry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--o2);
+}
+
+.filtr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--o2);
+  min-height: var(--kontrolka);
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  color: var(--tekst);
+  text-decoration: none;
+}
+
+.filtr.aktywny {
+  border-color: var(--akcent);
+  background: var(--akcent-tlo);
+  color: var(--akcent);
+  font-weight: 600;
+}
+
+.szukanie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o2);
+  margin: 0;
+}
+
+.szukanie label {
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.szukanie input[type="search"] {
+  width: 100%;
+  max-width: 360px;
+  min-height: var(--kontrolka);
+  min-width: 0;
+  padding: 0 var(--o3);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--tekst);
+  font: inherit;
+}
+
+.tabela table,
+.zestawienie table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--rozmiar-2);
+  line-height: var(--wysokosc-2);
+}
+
+.tabela th,
+.tabela td,
+.zestawienie th,
+.zestawienie td {
+  min-height: var(--wiersz);
+  padding: var(--o2) var(--o3);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.tabela th,
+.zestawienie th {
+  background: var(--tlo-2);
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  font-weight: 600;
+}
+
+.tabela td,
+.zestawienie td {
+  border-top: 1px solid var(--linia);
+}
+
+.zestawienie th,
+.zestawienie td {
+  white-space: nowrap;
+}
+
+.przewijanie {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.tabela tbody tr:hover,
+.zestawienie tbody tr:hover {
+  background: var(--tlo-2);
+}
+
+.tabela tr.wybrany,
+.zestawienie tr.wybrany {
+  background: var(--akcent-tlo);
+}
+
+.kol-kwota,
+.kol-liczba,
+.kol-data,
+.kol-stan {
+  white-space: nowrap;
+}
+
+.kol-kwota,
+.kol-liczba {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.drugorzedna {
+  color: var(--tekst-2);
+}
+
+.ton-uwaga {
+  color: var(--uwaga);
+}
+
+.ton-blad {
+  color: var(--blad);
+}
+
+.tabela .poziom-1 {
+  padding-left: var(--o5);
+}
+
+.tabela .poziom-2 {
+  padding-left: var(--o6);
+}
+
+.tabela .poziom-3 {
+  padding-left: var(--o7);
+}
+
+.podtekst {
+  display: block;
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+}
+
+.zgoda {
+  width: 16px;
+  height: 16px;
+  margin: 0 var(--o2) 0 0;
+  vertical-align: middle;
+  accent-color: var(--akcent);
+}
+
+.grupa summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--o2);
+  min-height: var(--wiersz);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.grupa .opis {
+  color: var(--tekst-2);
+  font-weight: 400;
+}
+
+.nastepne {
+  margin: 0;
+}
+
+.nastepne a {
+  color: var(--akcent);
+}

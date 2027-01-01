@@ -1,0 +1,9 @@
+{# Lista rejestru (rozdział 8): nagłówek z czynnością, tabela, a panel pokazuje dane wybranego wiersza. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, tabela, panel, pary, czynnosci with context %}
+{% block tytul %}Sprzedaż{% endblock %}
+{% block tresc %}{{ naglowek("Sprzedaż", e.zdanie, e.dodaj) }}{{ tabela(e.lista) }}{% endblock %}
+{% block panel %}{% if e.wybrany %}{% call panel(e.wybrany.tytul, zamknij=e.adres_listy) %}
+  {{ pary(e.wybrany.dane) }}
+  {{ czynnosci(e.wybrany.czynnosci) }}
+{% endcall %}{% endif %}{% endblock %}

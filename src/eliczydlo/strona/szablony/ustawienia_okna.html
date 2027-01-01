@@ -1,0 +1,50 @@
+{# Ustawienia okna tego komputera: praca lokalna albo z serwerem, okno albo przeglądarka. Zapis to POST z csrf, a HTMX podmienia #ekran, także przy 422. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek with context %}
+{% block tytul %}Ustawienia okna{% endblock %}
+{% block tresc %}
+{{ naglowek("Ustawienia okna", "Te ustawienia dotyczą tego komputera, nie firmy. Config firmy zostaje bez zmian.") }}
+
+<form method="post" action="/ustawienia-okna" hx-post="/ustawienia-okna" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+
+  <fieldset class="pole">
+    <legend>Praca</legend>
+    <label><input type="radio" name="tryb" value="lokalny"{% if e.tryb == "lokalny" %} checked{% endif %}> Na tym komputerze</label>
+    <label><input type="radio" name="tryb" value="serwer"{% if e.tryb == "serwer" %} checked{% endif %}> Z serwerem</label>
+  </fieldset>
+
+  <fieldset class="pole">
+    <legend>Okno</legend>
+    <label><input type="radio" name="widok" value="okno"{% if e.widok == "okno" %} checked{% endif %}> W oknie programu</label>
+    <label><input type="radio" name="widok" value="przegladarka"{% if e.widok == "przegladarka" %} checked{% endif %}> W przeglądarce</label>
+  </fieldset>
+
+  <div class="pole">
+    <label for="adres">Adres strony na serwerze</label>
+    <input type="text" id="adres" name="adres" value="{{ e.adres }}" placeholder="https://ksiegi.example" autocomplete="off">
+  </div>
+
+  <fieldset class="kopia">
+    <legend>Kopia na tym komputerze, tylko przy pracy z serwerem</legend>
+    <div class="pole">
+      <label for="ssh">Program ssh</label>
+      <input type="text" id="ssh" name="ssh" value="{{ e.kopia.ssh }}" autocomplete="off">
+    </div>
+    <div class="pole">
+      <label for="host">Host w ssh</label>
+      <input type="text" id="host" name="host" value="{{ e.kopia.host }}" autocomplete="off">
+    </div>
+    <div class="pole">
+      <label for="polecenie">Polecenie na serwerze</label>
+      <input type="text" id="polecenie" name="polecenie" value="{{ e.kopia.polecenie }}" autocomplete="off">
+    </div>
+    <div class="pole">
+      <label for="katalog">Katalog kopii, ścieżka bezwzględna</label>
+      <input type="text" id="katalog" name="katalog" value="{{ e.kopia.katalog }}" autocomplete="off">
+    </div>
+  </fieldset>
+
+  <button type="submit" class="przycisk">Zapisz ustawienia</button>
+</form>
+{% endblock %}

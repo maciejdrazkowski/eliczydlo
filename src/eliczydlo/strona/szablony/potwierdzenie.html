@@ -1,0 +1,5 @@
+{# Strona przed krokiem nieodwracalnym. Pytanie jest nagłówkiem, a treść składa makro potwierdzenie. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import potwierdzenie with context %}
+{% block tytul %}{{ e.potwierdzenie.pytanie }}{% endblock %}
+{% block tresc %}{{ potwierdzenie(e.potwierdzenie) }}{% endblock %}

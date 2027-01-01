@@ -1,0 +1,61 @@
+"""Ekrany strony: zestawy operacji z własnym widokiem, bez liczenia w szablonie.
+
+Ekran to adres GET z widokiem. Zapis idzie na trasę operacji, a po odmowie ta trasa
+woła ten sam widok z wartościami i odmowami, więc ekran nie ma własnej trasy POST.
+Każdy ekran z osobnym modułem dopisuje się do krotki `EKRANY` tutaj.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from eliczydlo.operacje.deklaracja import Menu
+    from eliczydlo.operacje.rejestr import Rejestr
+    from eliczydlo.silnik.kontekst import Kontekst
+    from eliczydlo.silnik.odmowa import OpisOdmowy
+    from eliczydlo.silnik.okres import Okres
+    from eliczydlo.strona.firmy import WpisFirmy
+    from eliczydlo.strona.widok import Komunikat
+
+
+@dataclass(frozen=True, slots=True)
+class StanEkranu:
+    parametry: tuple[tuple[str, str], ...]
+    miesiac: Okres
+    wartosci: tuple[tuple[str, str], ...]
+    odmowy: tuple[OpisOdmowy, ...]
+    id_polecenia: str
+    komunikat: Komunikat | None
+    firmy: tuple[WpisFirmy, ...]
+    rejestr: Rejestr
+    ekrany: tuple[Ekran, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WidokEkranu:
+    # Nazwa szablonu w `strona/szablony` i dataklasa, która w szablonie jest jako `e`
+    szablon: str
+    dane: object
+
+
+@dataclass(frozen=True, slots=True)
+class Ekran:
+    adres: str
+    nazwa: str
+    # Pierwsza operacja jest główna: z jej `dostepnosc` menu bierze stan ekranu
+    operacje: tuple[str, ...]
+    widok: Callable[[Kontekst, StanEkranu], WidokEkranu]
+    menu: Menu | None = None
+
+    def __post_init__(self) -> None:
+        if not self.operacje:
+            raise ValueError(f"Ekran {self.adres} nie ma żadnej operacji")
+
+
+# Import na końcu: ekran importuje `Ekran` i `WidokEkranu` z tego pakietu, więc muszą być już zdefiniowane
+from eliczydlo.strona.ekrany.pcc_czynnosc import EKRAN as EKRAN_PCC_CZYNNOSC  # noqa: E402
+
+EKRANY: tuple[Ekran, ...] = (EKRAN_PCC_CZYNNOSC,)

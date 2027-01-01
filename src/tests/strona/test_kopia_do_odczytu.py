@@ -1,0 +1,163 @@
+"""Tryb KOPIA: operacje strony czytają plik ostatniej kopii, nigdy bazę z configu.
+
+Dane są fikcyjne. Baza z configu i kopia mają różną treść, a test sprawdza, którą z nich
+otwiera środowisko strony. Katalog tymczasowy chroni prawdziwe dane właściciela.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from eliczydlo.moduly import spis
+from eliczydlo.operacje import srodowisko
+from eliczydlo.operacje.srodowisko import baza_firmy, sesja, srodowisko_programu
+from eliczydlo.silnik.baza import otworz
+from eliczydlo.silnik.firma import Firma
+from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.strona.firmy import srodowisko_strony
+from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+
+CONFIG_TEKST = "ZYWA"
+KOPIA_TEKST = "KOPIA"
+
+
+def _ustawienia(katalog: Path, tryb: Tryb) -> UstawieniaStrony:
+    return UstawieniaStrony(
+        tryb=tryb,
+        rejestr=katalog / "podmioty.toml",
+        config=None,
+        origin="http://127.0.0.1:43127",
+        stan=None,
+        zegar=Zegar(),
+    )
+
+
+def _config_z_baza(katalog: Path) -> Path:
+    # Config firmy wskazuje bazę w tym samym katalogu, tak jak w prawdziwej firmie
+    config = katalog / "firma" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    return config
+
+
+def _baza_z_trescia(plik: Path, tekst: str) -> None:
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(plik) as conn:
+        conn.execute("CREATE TABLE znacznik (tekst TEXT NOT NULL)")
+        conn.execute("INSERT INTO znacznik (tekst) VALUES (?)", (tekst,))
+    conn.close()
+
+
+def _zapisz_kopie(katalog: Path) -> Path:
+    """Kopia z poprawnymi metadanymi i sekcją `[okno.kopia]` w okno.toml."""
+    kopia_dir = katalog / "kopia"
+    plik = kopia_dir / "kopia.sqlite"
+    _baza_z_trescia(plik, KOPIA_TEKST)
+    tresc = plik.read_bytes()
+    (kopia_dir / "kopia.json").write_text(
+        json.dumps(
+            {
+                "pobrano": "2026-12-31T10:00:00",
+                "sha256": hashlib.sha256(tresc).hexdigest(),
+                "rozmiar": len(tresc),
+            }
+        ),
+        encoding="utf-8",
+    )
+    (katalog / "okno.toml").write_text(
+        f'[okno.kopia]\nssh = "/usr/bin/ssh"\nhost = "h"\npolecenie = "p"\nkatalog = "{kopia_dir}"\n',
+        encoding="utf-8",
+    )
+    return plik
+
+
+def _odczyt_znacznika(plik: Path) -> str:
+    conn = otworz(plik, tylko_odczyt=True)
+    try:
+        wiersz: tuple[str] = conn.execute("SELECT tekst FROM znacznik").fetchone()
+        return wiersz[0]
+    finally:
+        conn.close()
+
+
+def test_kopia_widac_zamiast_bazy_z_configu(tmp_path: Path) -> None:
+    config = _config_z_baza(tmp_path)
+    _baza_z_trescia(baza_firmy(config), CONFIG_TEKST)
+    kopia = _zapisz_kopie(tmp_path)
+
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    baza = sr.baza(config)
+    assert baza == kopia
+    assert _odczyt_znacznika(baza) == KOPIA_TEKST
+    assert _odczyt_znacznika(baza_firmy(config)) == CONFIG_TEKST
+
+
+def test_kopia_otwarta_tylko_do_odczytu_nie_przyjmuje_zapisu(tmp_path: Path) -> None:
+    config = _config_z_baza(tmp_path)
+    kopia = _zapisz_kopie(tmp_path)
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    conn = otworz(sr.baza(config), tylko_odczyt=True)
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("INSERT INTO znacznik (tekst) VALUES ('zapis')")
+    finally:
+        conn.close()
+    assert _odczyt_znacznika(kopia) == KOPIA_TEKST
+
+
+def test_brak_kopii_to_odmowa_a_nie_baza_z_configu(tmp_path: Path) -> None:
+    config = _config_z_baza(tmp_path)
+    _baza_z_trescia(baza_firmy(config), CONFIG_TEKST)
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    with pytest.raises(Odmowa) as blad:
+        sr.baza(config)
+    assert blad.value.kod == "strona.brak_kopii"
+
+
+def test_okno_bez_sekcji_kopii_to_odmowa(tmp_path: Path) -> None:
+    (tmp_path / "okno.toml").write_text('[okno]\ntryb = "lokalny"\n', encoding="utf-8")
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+
+    with pytest.raises(Odmowa) as blad:
+        sr.baza(tmp_path / "firma" / "config.toml")
+    assert blad.value.kod == "strona.brak_kopii"
+
+
+def test_tryb_lokalny_zostawia_baze_z_configu(tmp_path: Path) -> None:
+    sr = srodowisko_programu()
+    assert srodowisko_strony(_ustawienia(tmp_path, Tryb.LOKALNY), sr) is sr
+
+
+def test_sesja_w_kopii_czyta_tresc_kopii(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # odczytaj, przygotuj i przygotuj_wiele otwierają firmę przez tę samą sesję, więc wystarczy sprawdzić ją
+    config = _config_z_baza(tmp_path)
+    _baza_z_trescia(baza_firmy(config), CONFIG_TEKST)
+    _zapisz_kopie(tmp_path)
+    sr = srodowisko_strony(_ustawienia(tmp_path, Tryb.KOPIA), srodowisko_programu())
+    czytane: list[str] = []
+
+    def zapamietaj_firme(conn: sqlite3.Connection) -> Firma:
+        czytane.append(str(conn.execute("SELECT tekst FROM znacznik").fetchone()[0]))
+        return cast("Firma", None)
+
+    monkeypatch.setattr(srodowisko, "wczytaj_firme", zapamietaj_firme)
+    monkeypatch.setattr(srodowisko.zbior, "wczytaj", lambda: None)
+    monkeypatch.setattr(spis, "zrodla_zobowiazan", lambda: (), raising=False)
+    monkeypatch.setattr(spis, "zrodla_terminow", lambda: (), raising=False)
+    monkeypatch.setattr(spis, "zrodla_spraw", lambda: (), raising=False)
+
+    with sesja(sr, config, Wykonawca(osoba="Anna Testowa", wejscie=Wejscie.STRONA), tylko_odczyt=True):
+        pass
+
+    assert czytane == [KOPIA_TEKST]

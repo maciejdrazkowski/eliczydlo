@@ -1,0 +1,13 @@
+{# Link rejestracji drugiego składnika: hasło konta i adres z jednorazowego linku. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek with context %}
+{% block tytul %}Rejestracja drugiego składnika{% endblock %}
+{% block tresc %}
+{{ naglowek("Rejestracja drugiego składnika", "Link jest jednorazowy i ważny 15 minut. Zaloguj się hasłem konta, a potem dodasz składnik.") }}
+<form class="formularz" method="post" action="/logowanie/link/{{ e.link }}">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <p><label for="login">Login</label> <input id="login" name="login" type="text" autocomplete="username" value="{{ e.login }}" required></p>
+  <p><label for="haslo">Hasło</label> <input id="haslo" name="haslo" type="password" autocomplete="current-password" required></p>
+  <p><button type="submit" class="przycisk">Dalej</button></p>
+</form>
+{% endblock %}

@@ -1,0 +1,285 @@
+"""Pierwsze uruchomienie i ustawienia okna: `okno.toml`, config firmy i zapis przez trasy.
+
+Dane są fikcyjne. Pliki leżą w katalogu tymczasowym, a config firmy sprawdza się sumą SHA-256.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
+from eliczydlo.strona import start
+from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, firmy
+from eliczydlo.strona.start import KopiaPliku, OknoPliku, kopia_z_configu, podlacz_start, wczytaj_okno, zapisz_okno
+from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from eliczydlo.strona.widok import Rama
+
+NIP = "1234563218"
+CONFIG_Z_ZDALNYM = """\
+[firma]
+nazwa = "Firma Przykładowa"
+nip = "1234563218"
+
+[zdalny]
+ssh = "/usr/bin/ssh"
+host = "eliczydlo-okno"
+polecenie = "eliczydlo zdalnie"
+katalog_kopii = "kopie"
+"""
+FORMULARZ_SERWER = {
+    "droga": "serwer",
+    "adres": "https://ksiegi.example",
+    "ssh": "/usr/bin/ssh",
+    "host": "eliczydlo-okno",
+    "polecenie": "eliczydlo zdalnie",
+    "katalog": "/home/jan/kopie-serwera",
+}
+
+
+def _sha(plik: Path) -> str:
+    return hashlib.sha256(plik.read_bytes()).hexdigest()
+
+
+def _config(tmp_path: Path, tekst: str = CONFIG_Z_ZDALNYM) -> Path:
+    config = tmp_path / "firma" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(tekst, encoding="utf-8")
+    return config
+
+
+def _ustawienia(tmp_path: Path, tryb: Tryb) -> UstawieniaStrony:
+    return UstawieniaStrony(
+        tryb=tryb,
+        rejestr=tmp_path / "podmioty.toml",
+        config=None,
+        origin="http://127.0.0.1:43127",
+        stan=tmp_path / "stan",
+        zegar=Zegar(staly=datetime(2026, 12, 31, 15, 15, tzinfo=WARSZAWA)),
+    )
+
+
+@pytest.fixture
+def ust(tmp_path: Path) -> UstawieniaStrony:
+    return _ustawienia(tmp_path, Tryb.LOKALNY)
+
+
+@pytest.fixture
+def zakonczenia(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    # Sesja i rama należą do innych kroków, tu sprawdza się tylko zapis i wyjście strony
+    monkeypatch.setattr(start, "csrf_tokenu", lambda _request: "token-testowy")
+    monkeypatch.setattr(start, "zbuduj_rame", lambda _request, _ust, _k: Rama())
+    return []
+
+
+@pytest.fixture
+def klient(ust: UstawieniaStrony, zakonczenia: list[int]) -> TestClient:
+    aplikacja = FastAPI()
+    podlacz_start(aplikacja, ust, zakonczenia.append)
+    return TestClient(aplikacja)
+
+
+def test_brak_okna_daje_ustawienia_lokalne(tmp_path: Path) -> None:
+    assert wczytaj_okno(tmp_path / "okno.toml") == OknoPliku(
+        tryb="lokalny", widok="okno", adres="", ostatnia="", kopia=None
+    )
+
+
+def test_zapis_i_odczyt_okna_z_kopia(tmp_path: Path) -> None:
+    plik = tmp_path / "okno.toml"
+    okno = OknoPliku(
+        tryb="serwer",
+        widok="przegladarka",
+        adres="https://ksiegi.example",
+        ostatnia=NIP,
+        kopia=KopiaPliku(
+            ssh="/usr/bin/ssh",
+            host="eliczydlo-okno",
+            polecenie="eliczydlo zdalnie",
+            katalog="/home/jan/kopie-serwera",
+        ),
+    )
+    zapisz_okno(plik, okno)
+    assert wczytaj_okno(plik) == okno
+    assert 'ostatnia = "1234563218"' in plik.read_text(encoding="utf-8")
+    assert not plik.with_name("okno.toml.tmp").exists()
+
+
+def test_zly_tryb_w_okno_toml_daje_odmowe(tmp_path: Path) -> None:
+    plik = tmp_path / "okno.toml"
+    plik.write_text('[okno]\ntryb = "chmura"\n', encoding="utf-8")
+    with pytest.raises(Odmowa) as blad:
+        wczytaj_okno(plik)
+    assert blad.value.kod == "okno.nieczytelny"
+
+
+def test_nieczytelny_okno_toml_daje_odmowe(tmp_path: Path) -> None:
+    plik = tmp_path / "okno.toml"
+    plik.write_text("[okno\n", encoding="utf-8")
+    with pytest.raises(Odmowa) as blad:
+        wczytaj_okno(plik)
+    assert blad.value.kod == "okno.nieczytelny"
+
+
+def test_katalog_kopii_z_zdalnego_staje_sie_bezwzgledny(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    assert kopia_z_configu(config) == KopiaPliku(
+        ssh="/usr/bin/ssh",
+        host="eliczydlo-okno",
+        polecenie="eliczydlo zdalnie",
+        katalog=os.path.normpath(config.resolve().parent / "kopie"),
+    )
+
+
+def test_config_bez_zdalnego_nie_daje_kopii(tmp_path: Path) -> None:
+    assert kopia_z_configu(_config(tmp_path, '[firma]\nnip = "1234563218"\n')) is None
+
+
+def test_zapis_pracy_z_serwerem_nie_zmienia_sha256_configu(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    config = _config(tmp_path)
+    przed = _sha(config)
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data=FORMULARZ_SERWER)
+    assert odpowiedz.status_code == 200
+    assert _sha(config) == przed
+    assert wczytaj_okno(tmp_path / "okno.toml").tryb == "serwer"
+
+
+def test_zapis_pracy_z_serwerem_konczy_strone_kodem_21(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    klient.post("/pierwsze-uruchomienie", data=FORMULARZ_SERWER)
+    assert zakonczenia == [21]
+
+
+def test_ustawienia_okna_zapisuja_sie_i_koncza_strone_kodem_21(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    odpowiedz = klient.post(
+        "/ustawienia-okna",
+        data={"tryb": "lokalny", "widok": "przegladarka", "adres": "", "ssh": "", "host": "", "polecenie": "", "katalog": ""},
+    )
+    assert odpowiedz.status_code == 200
+    assert odpowiedz.headers["HX-Push-Url"] == "false"
+    assert wczytaj_okno(tmp_path / "okno.toml").widok == "przegladarka"
+    assert zakonczenia == [21]
+
+
+def test_adres_bez_https_daje_422_i_nie_zapisuje_okna(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    dane = {**FORMULARZ_SERWER, "adres": "http://ksiegi.example"}
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data=dane)
+    assert odpowiedz.status_code == 422
+    assert not (tmp_path / "okno.toml").exists()
+    assert zakonczenia == []
+
+
+def test_kopia_bez_hosta_daje_422_i_nie_zapisuje_okna(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    dane = {**FORMULARZ_SERWER, "host": ""}
+    odpowiedz = klient.post("/ustawienia-okna", data={"tryb": "serwer", "widok": "okno", **dane})
+    assert odpowiedz.status_code == 422
+    assert not (tmp_path / "okno.toml").exists()
+    assert zakonczenia == []
+
+
+def test_katalog_kopii_wzgledny_daje_422(klient: TestClient, tmp_path: Path) -> None:
+    dane = {**FORMULARZ_SERWER, "katalog": "kopie"}
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data=dane)
+    assert odpowiedz.status_code == 422
+    assert not (tmp_path / "okno.toml").exists()
+
+
+def test_nieznana_droga_daje_422(klient: TestClient) -> None:
+    assert klient.post("/pierwsze-uruchomienie", data={"droga": "chmura"}).status_code == 422
+
+
+def test_istniejacy_config_dopisuje_firme_do_rejestru(
+    klient: TestClient, ust: UstawieniaStrony, tmp_path: Path
+) -> None:
+    config = _config(tmp_path)
+    odpowiedz = klient.post(
+        "/pierwsze-uruchomienie", data={"droga": "istniejacy", "config": str(config)}, follow_redirects=False
+    )
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == "/firmy"
+    assert firmy(ust) == (WpisFirmy(id=NIP, nazwa="Firma Przykładowa", config=config.resolve()),)
+
+
+def test_firma_juz_w_rejestrze_daje_422_i_rejestr_bez_zmian(
+    klient: TestClient, ust: UstawieniaStrony, tmp_path: Path
+) -> None:
+    config = _config(tmp_path)
+    dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma Przykładowa", config=config.resolve()))
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data={"droga": "istniejacy", "config": str(config)})
+    assert odpowiedz.status_code == 422
+    assert len(firmy(ust)) == 1
+
+
+def test_config_bez_sekcji_firma_daje_422_i_nie_dopisuje(
+    klient: TestClient, ust: UstawieniaStrony, tmp_path: Path
+) -> None:
+    config = _config(tmp_path, '[zdalny]\nssh = "/usr/bin/ssh"\n')
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data={"droga": "istniejacy", "config": str(config)})
+    assert odpowiedz.status_code == 422
+    assert firmy(ust) == ()
+
+
+def test_config_wzgledny_albo_brakujacy_daje_422(klient: TestClient, ust: UstawieniaStrony, tmp_path: Path) -> None:
+    odpowiedz = klient.post(
+        "/pierwsze-uruchomienie", data={"droga": "istniejacy", "config": str(tmp_path / "nie-ma.toml")}
+    )
+    assert odpowiedz.status_code == 422
+    assert firmy(ust) == ()
+
+
+def test_na_serwerze_trasy_startu_nie_istnieja(tmp_path: Path, zakonczenia: list[int]) -> None:
+    aplikacja = FastAPI()
+    podlacz_start(aplikacja, _ustawienia(tmp_path, Tryb.SERWER), zakonczenia.append)
+    klient = TestClient(aplikacja)
+    assert klient.get("/pierwsze-uruchomienie").status_code == 404
+    assert klient.get("/ustawienia-okna").status_code == 404
+
+
+def test_pierwsze_uruchomienie_renderuje_obie_drogi(klient: TestClient) -> None:
+    odpowiedz = klient.get("/pierwsze-uruchomienie")
+    assert odpowiedz.status_code == 200
+    assert 'name="droga" value="istniejacy"' in odpowiedz.text
+    assert 'name="droga" value="serwer"' in odpowiedz.text
+    assert 'name="adres"' in odpowiedz.text
+
+
+def test_pierwsze_uruchomienie_wypelnia_kopie_z_configu_zdalnego(klient: TestClient, tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    odpowiedz = klient.get("/pierwsze-uruchomienie", params={"droga": "serwer", "config": str(config)})
+    assert odpowiedz.status_code == 200
+    assert 'value="eliczydlo-okno"' in odpowiedz.text
+    assert f'value="{os.path.normpath(config.resolve().parent / "kopie")}"' in odpowiedz.text
+
+
+def test_blad_na_pierwszym_uruchomieniu_zostawia_wpisany_adres(klient: TestClient) -> None:
+    odpowiedz = klient.post("/pierwsze-uruchomienie", data={**FORMULARZ_SERWER, "adres": "http://ksiegi.example"})
+    assert odpowiedz.status_code == 422
+    assert 'value="http://ksiegi.example"' in odpowiedz.text
+
+
+def test_ustawienia_okna_renderuja_zapisany_wybor(klient: TestClient, tmp_path: Path) -> None:
+    zapisz_okno(
+        tmp_path / "okno.toml",
+        OknoPliku(tryb="serwer", widok="przegladarka", adres="https://ksiegi.example", ostatnia="", kopia=None),
+    )
+    odpowiedz = klient.get("/ustawienia-okna")
+    assert odpowiedz.status_code == 200
+    assert 'value="serwer" checked' in odpowiedz.text
+    assert 'value="przegladarka" checked' in odpowiedz.text
+    assert 'value="https://ksiegi.example"' in odpowiedz.text

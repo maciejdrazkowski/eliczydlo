@@ -1,0 +1,63 @@
+/* Wartości wyglądu. Kolor szesnastkowy stoi tylko w tym pliku; reszta arkuszy bierze go z zmiennych.
+   Ciemny motyw jest według ustawienia systemu, bez przełącznika na stronie. */
+
+:root {
+  --tlo: #FFFFFF;
+  --tlo-2: #F3F4F6;
+  --linia: #D9DCE1;
+  --linia-pola: #7A8290;
+  --tekst: #1B1F24;
+  --tekst-2: #555B65;
+  --akcent: #1F4FA3;
+  --akcent-tlo: #E4EBF7;
+  --akcent-pelny: #1F4FA3;
+  --na-akcencie: #FFFFFF;
+  --uwaga: #8F4700;
+  --uwaga-tlo: #FFF3DC;
+  --blad: #B42318;
+  --blad-tlo: #FDECEA;
+
+  --o1: 4px;
+  --o2: 8px;
+  --o3: 12px;
+  --o4: 16px;
+  --o5: 24px;
+  --o6: 32px;
+  --o7: 48px;
+
+  --promien: 4px;
+  --kontrolka: 32px;
+  --kontrolka-telefon: 44px;
+  --wiersz: 36px;
+
+  --pismo: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --rozmiar-1: 13px;
+  --wysokosc-1: 18px;
+  --rozmiar-2: 14px;
+  --wysokosc-2: 20px;
+  --rozmiar-3: 16px;
+  --wysokosc-3: 24px;
+  --rozmiar-4: 20px;
+  --wysokosc-4: 28px;
+  --rozmiar-5: 28px;
+  --wysokosc-5: 36px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tlo: #14171C;
+    --tlo-2: #1C2027;
+    --linia: #323843;
+    --linia-pola: #7D8695;
+    --tekst: #E6E9EE;
+    --tekst-2: #A9B1BE;
+    --akcent: #8FB0F0;
+    --akcent-tlo: #22304A;
+    --akcent-pelny: #2F62BF;
+    --na-akcencie: #FFFFFF;
+    --uwaga: #F0B35A;
+    --uwaga-tlo: #33270F;
+    --blad: #F59A90;
+    --blad-tlo: #3A1D1A;
+  }
+}

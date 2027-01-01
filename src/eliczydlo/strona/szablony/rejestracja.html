@@ -1,0 +1,35 @@
+{# Rejestracja drugiego składnika: aplikacja albo klucz, potem kody zapasowe pokazane jeden raz. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, czynnosci with context %}
+{% block tytul %}Rejestracja drugiego składnika{% endblock %}
+{% block tresc %}
+{{ naglowek("Drugi składnik", "Dodaj aplikację uwierzytelniającą albo klucz dostępu, potem zakończ rejestrację.") }}
+<section class="karta-auth" aria-labelledby="naglowek-totp">
+  <h2 id="naglowek-totp">Aplikacja uwierzytelniająca</h2>
+  <p>Zeskanuj kod QR w aplikacji albo wpisz klucz ręcznie.</p>
+  <div class="qr">{{ e.qr }}</div>
+  <p>Klucz ręczny: <code>{{ e.sekret }}</code></p>
+  <form class="formularz" method="post" action="/logowanie/rejestracja/totp">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <p><label for="kod">Kod z aplikacji</label> <input id="kod" name="kod" type="text" inputmode="numeric" autocomplete="one-time-code" required></p>
+    <p><button type="submit" class="przycisk">Potwierdź aplikację</button></p>
+  </form>
+</section>
+<section class="karta-auth" aria-labelledby="naglowek-passkey">
+  <h2 id="naglowek-passkey">Klucz dostępu (passkey)</h2>
+  <p><button type="button" class="przycisk" hidden data-passkey="rejestracja" data-opcje="/logowanie/rejestracja/passkey/opcje" data-weryfikuj="/logowanie/rejestracja/passkey" data-csrf="{{ csrf() }}" data-komunikat="passkey-komunikat">Dodaj klucz dostępu</button> <span id="passkey-komunikat" role="status"></span></p>
+  <script src="/statyczne/passkey.js" defer></script>
+</section>
+{% if e.kody %}
+<section class="karta-auth" aria-labelledby="naglowek-kody">
+  <h2 id="naglowek-kody">Kody zapasowe</h2>
+  <p>Każdy kod działa raz. Zapisz je teraz, bo pokażemy je tylko ten raz.</p>
+  <ol class="kody">{% for kod in e.kody %}<li><code>{{ kod }}</code></li>{% endfor %}</ol>
+  {{ czynnosci(e.kody_czynnosci) }}
+</section>
+{% endif %}
+<form class="formularz" method="post" action="/logowanie/rejestracja/koniec">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <p><button type="submit" class="przycisk">Zakończ rejestrację</button></p>
+</form>
+{% endblock %}

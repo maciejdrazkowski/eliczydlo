@@ -1,0 +1,567 @@
+{# Składniki wyglądu. Każdy szablon ekranu importuje je z `with context`. #}
+
+{% macro ikona(nazwa, opis="") -%}
+<svg class="ikona"{% if opis %} role="img" aria-label="{{ opis }}"{% else %} aria-hidden="true"{% endif %}><use href="/statyczne/ikony.svg#{{ nazwa }}"/></svg>
+{%- endmacro %}
+
+{# Czynność to przycisk drugorzędny albo odsyłacz. Zablokowana czynność nic nie wysyła, a jej powód stoi obok. Przy trybie tylko do odczytu czynność ZAPIS nie jest rysowana. #}
+{% macro czynnosci(c) -%}
+<div class="czynnosci">
+{% for k in c %}
+{% set ks = k.skrot if k.skrot and (rama.skroty or k.skrot|length > 1) else "" %}
+{% if rama.tylko_odczyt and k.rodzaj.name == "ZAPIS" %}
+{% elif k.powod %}
+<button type="button" class="przycisk" disabled>{{ k.etykieta }}</button> <span class="powod">{{ k.powod }}</span>
+{% elif k.rodzaj.name == "ODSYLACZ" %}
+<a class="przycisk" href="{{ k.adres }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
+{% elif k.rodzaj.name == "ODCZYT" %}
+<form class="czynnosc" method="post" action="{{ k.adres }}" hx-post="{{ k.adres }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+</form>
+{% elif k.rodzaj.name == "ZAPIS" and k.formularz %}
+<button type="submit" class="przycisk" form="{{ k.formularz }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+{% elif k.rodzaj.name == "ZAPIS" %}
+<form class="czynnosc" method="post" action="{{ k.adres }}" hx-post="{{ k.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <input type="hidden" name="id_polecenia" value="{{ k.id_polecenia }}">
+  {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+</form>
+{% elif k.rodzaj.name == "POBRANIE" and k.nazwa_pobrania %}
+<a class="przycisk" href="{{ k.adres }}" data-pobranie download="{{ k.nazwa_pobrania }}"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</a>
+{% elif k.rodzaj.name == "POBRANIE" %}
+<form class="czynnosc" method="post" action="{{ k.adres }}">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for nazwa, wartosc in k.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <button type="submit" class="przycisk"{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+</form>
+{% elif k.rodzaj.name == "DRUK" %}
+<button type="button" class="przycisk" data-drukuj{% if ks %} aria-keyshortcuts="{{ ks }}"{% endif %}>{{ k.etykieta }}{% if ks %} <span class="skrot" aria-hidden="true">{{ ks }}</span>{% endif %}</button>
+{% endif %}
+{% endfor %}
+</div>
+{%- endmacro %}
+
+{# Nagłówek ekranu: tytuł, jedno zdanie o stanie i najwyżej jedna czynność. #}
+{% macro naglowek(tytul, zdanie, czynnosc=None) -%}
+<header class="naglowek">
+  <h1>{{ tytul }}</h1>
+  {% if zdanie %}<p class="zdanie">{{ zdanie }}</p>{% endif %}
+  {% if czynnosc %}{{ czynnosci((czynnosc,)) }}{% endif %}
+</header>
+{%- endmacro %}
+
+{# Dolny pasek: kwoty i zdanie z lewej, czynności z prawej, główna ostatnia. Bez głównej, albo przy trybie tylko do odczytu, stoi powód blokady. #}
+{% macro pasek(p) -%}
+<div class="pasek-wiersz">
+  <div class="pasek-kwoty">
+    {% for k in p.kwoty %}<span class="kwota">{{ k.etykieta }} {{ k.wartosc }}</span>{% endfor %}
+    {% if p.zdanie %}<span class="zdanie">{{ p.zdanie }}</span>{% endif %}
+  </div>
+  <div class="pasek-czynnosci">
+    {% if p.pozostale %}{{ czynnosci(p.pozostale[:2]) }}{% endif %}
+    {% if p.pozostale|length > 2 %}<details class="wiecej"><summary>Więcej</summary>{{ czynnosci(p.pozostale[2:]) }}</details>{% endif %}
+    {% if p.glowna and not (rama.tylko_odczyt and p.glowna.rodzaj.name == "ZAPIS") %}
+    <div class="pasek-glowna">{{ czynnosci((p.glowna,)) }}</div>
+    {% else %}
+    <p class="powod-blokady">{{ p.powod_blokady }}</p>
+    {% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{# Komunikat: wynik zwykły w jednym wierszu, ostrzeżenie i odmowa z tłem, ikoną, dwoma zdaniami, czynnością, odsyłaczami i przepisami. #}
+{% macro komunikat(k) -%}
+<section class="komunikat komunikat-{{ k.ton.name.lower() }}" role="{{ 'alert' if k.ton.name == 'BLAD' else 'status' }}">
+  {% if k.ton.name == "ZWYKLY" %}{{ ikona("ok") }}{% elif k.ton.name == "UWAGA" %}{{ ikona("uwaga") }}{% else %}{{ ikona("blad") }}{% endif %}
+  <div class="komunikat-tresc">
+    <p class="co-sie-stalo">{{ k.co_sie_stalo }}</p>
+    {% if k.co_dalej %}<p class="co-dalej">{{ k.co_dalej }}</p>{% endif %}
+    {% if k.czynnosc %}{{ czynnosci((k.czynnosc,)) }}{% endif %}
+    {% for b in k.pola %}<p><a href="#{{ b.klucz|id_pola }}">{{ b.etykieta }}</a></p>{% endfor %}
+    {% if k.przepisy %}
+    <details class="przepisy">
+      <summary>Przepisy</summary>
+      {% for p in k.przepisy %}
+      <section class="przepis">
+        <p class="przepis-nazwa">{{ p.nazwa }}</p>
+        {% if p.tresc %}<p>{{ p.tresc }}</p>{% else %}<p>Treści tego przepisu nie ma w programie.</p>{% endif %}
+        {% if p.stan_prawny %}<p class="stan-prawny">{{ p.stan_prawny }}</p>{% endif %}
+      </section>
+      {% endfor %}
+    </details>
+    {% endif %}
+  </div>
+  {% if k.kod %}<p class="kod">{{ k.kod }}</p>{% endif %}
+</section>
+{%- endmacro %}
+
+{# Stan pusty: jedno zdanie i najwyżej jedna czynność w miejscu tabeli. #}
+{% macro pusto(p) -%}
+<section class="pusto">
+  <p>{{ p.zdanie }}</p>
+  {% if p.czynnosc %}{{ czynnosci((p.czynnosc,)) }}{% endif %}
+</section>
+{%- endmacro %}
+
+{# Czekanie: z adresem tekst odpytuje się co 2 s, bez adresu jest ukryty, dopóki odpowiedzi.js nie pokaże go po 300 ms. #}
+{% macro laduje(tekst, adres="") -%}
+<p class="laduje" role="status"{% if adres %} hx-get="{{ adres }}" hx-trigger="every 2s" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML"{% else %} data-laduje hidden{% endif %}>{{ tekst }}</p>
+{%- endmacro %}
+
+{# Dane: wartość z dwiema liniami stoi w dwóch liniach, a kopiowanie bierze tekst z pola kopiuj. #}
+{% macro pary(p) -%}
+<dl class="pary">
+{% for a in p %}
+  <div class="para">
+    <dt>{{ a.etykieta }}</dt>
+    <dd>{% if a.adres %}<a href="{{ a.adres }}">{% endif %}{% for linia in a.wartosc.split("\n") %}{{ linia }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% if a.adres %}</a>{% endif %}{% if a.dawniej %} <span class="dawniej">było {{ a.dawniej }}</span>{% endif %}{% if a.kopiuj %} <button type="button" class="przycisk kopiuj" data-kopiuj="{{ a.kopiuj }}" aria-label="Kopiuj: {{ a.etykieta }}">{{ ikona("kopiuj") }}</button>{% endif %}</dd>
+  </div>
+{% endfor %}
+</dl>
+{%- endmacro %}
+
+{# Tabela pól: wiersz to `pozycje.<nr>.<pole>`, a przyciski wysyłają czynność na adres przelicz. Pierwszy przycisk formularza jest wyłączony, bo to on przejmuje Enter: bez niego Enter w polu uruchomiłby Usuń pierwszego wiersza. #}
+{% macro tabela_pol(t, przelicz="") -%}
+<section class="tabela-pol" id="{{ t.klucz|id_pola }}">
+  <h2 class="tytul-tabeli">{{ t.tytul }}</h2>
+  {% if t.blad %}<p class="blad" role="alert">{{ t.blad }}</p>{% endif %}
+  <button type="submit" disabled hidden></button>
+  {% for w in t.wiersze %}
+  {% set nr = w.pola[0].klucz.rpartition(".")[0] %}
+  <div class="wiersz-pol" id="{{ nr|id_pola }}">
+    <div class="pola-wiersza">{% for p in w.pola %}{{ pole(p, przelicz) }}{% endfor %}</div>
+    {% if w.druga_linia %}<div class="pola-wiersza druga-linia">{% for p in w.druga_linia %}{{ pole(p, przelicz) }}{% endfor %}</div>{% endif %}
+    <button type="submit" name="czynnosc" value="usun:{{ nr }}" formaction="{{ przelicz }}" formnovalidate class="duch usun-pozycje" aria-label="Usuń pozycję {{ loop.index }}">{{ ikona("usun") }}Usuń</button>
+  </div>
+  {% endfor %}
+  <button type="submit" name="czynnosc" value="dodaj:{{ t.klucz }}" formaction="{{ przelicz }}" formnovalidate class="przycisk">{{ t.dodaj }}</button>
+</section>
+{%- endmacro %}
+
+{# Sumy obok formularza: zdania i kwoty przychodzą gotowe z usługi, makro niczego nie liczy. Odświeżony przez pole z odswieza, więc id jest stałe. #}
+{% macro podsumowanie(p) -%}
+<section class="podsumowanie" id="podsumowanie">
+  <h2 class="tytul-tabeli">{{ p.tytul }}</h2>
+  {% if p.zdanie %}<p class="zdanie">{{ p.zdanie }}</p>{% endif %}
+  {{ pary(p.kwoty) }}
+  {% if p.braki %}{{ braki(p.braki) }}{% endif %}
+</section>
+{%- endmacro %}
+
+{# Pole: etykieta nad kontrolką, podpowiedź między nimi, błąd pod polem. Rodzaj wybiera kontrolkę. Przy przelicz zmiana wysyła POST bez zapisu: pole z odswieza podmienia części formularza, zwykłe pole tylko podsumowanie. #}
+{% macro pole(p, przelicz="") -%}
+{% set id = p.klucz|id_pola %}
+{% set rodzaj = p.rodzaj.name %}
+{% set grupa = rodzaj in ("WYBOR", "TAK_NIE") %}
+{% set nazwa %}{{ p.etykieta }}{% if p.opcjonalne %} <span class="opcjonalne">(nieobowiązkowe)</span>{% endif %}{% endset %}
+{% set opis = ((id ~ "-podpowiedz") if p.podpowiedz else "") ~ " " ~ ((id ~ "-blad") if p.blad else "") %}
+{% set opis = opis|trim %}
+{% if p.odswieza %}{% set cel = "closest .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% else %}{% set cel = "#podsumowanie" %}{% set wybor = "#podsumowanie" %}{% endif %}
+{% set wymiana %}{% if przelicz %} hx-post="{{ przelicz }}" hx-trigger="change" hx-target="{{ cel }}" hx-select="{{ wybor }}" hx-swap="outerHTML"{% endif %}{% endset %}
+{% set aria %}{% if opis %} aria-describedby="{{ opis }}"{% endif %}{% if p.blad %} aria-invalid="true"{% endif %}{% endset %}
+<div class="pole pole-{{ rodzaj|lower }} szer-{{ p.szerokosc.name|lower }}{% if p.blad %} pole-blad{% endif %}">
+{% if grupa %}
+<fieldset class="grupa"{% if opis %} aria-describedby="{{ opis }}"{% endif %}>
+<legend>{{ nazwa }}</legend>
+{% else %}
+<label for="{{ id }}">{{ nazwa }}</label>
+{% endif %}
+{% if p.podpowiedz %}<p class="podpowiedz" id="{{ id }}-podpowiedz">{{ p.podpowiedz }}</p>{% endif %}
+{% if rodzaj == "TEKST" %}
+<input type="text" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{{ aria }}{{ wymiana }}>
+{% elif rodzaj == "DLUGI_TEKST" %}
+<textarea id="{{ id }}" name="{{ p.klucz }}" rows="3"{{ aria }}{{ wymiana }}>{{ p.wartosc }}</textarea>
+{% elif rodzaj == "DATA" %}
+<span class="data-pole"><input type="text" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}" data-kalendarz{{ aria }}{{ wymiana }}><button type="button" class="kalendarz-przycisk" data-kalendarz-otworz="{{ id }}" aria-label="Otwórz kalendarz: {{ p.etykieta }}">{{ ikona("kalendarz", "Otwórz kalendarz") }}</button></span>
+{% elif rodzaj == "MIESIAC" %}
+{% set nazwy = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"] %}
+<span class="miesiac-pole">
+<select id="{{ id }}" name="{{ p.klucz }}.miesiac"{{ aria }}{{ wymiana }}>
+{% for nazwa_miesiaca in nazwy %}<option value="{{ "%02d"|format(loop.index) }}"{% if p.wartosc[5:7] == "%02d"|format(loop.index) %} selected{% endif %}>{{ nazwa_miesiaca }}</option>{% endfor %}
+</select>
+<label for="{{ id }}-rok">Rok</label>
+<input type="text" id="{{ id }}-rok" name="{{ p.klucz }}.rok" value="{{ p.wartosc[:4] }}" inputmode="numeric">
+</span>
+{% elif rodzaj in ("KWOTA", "LICZBA") %}
+<input type="text" inputmode="decimal" class="do-prawej" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{{ aria }}{{ wymiana }}>
+{% elif rodzaj == "WYBOR" %}
+{% for v, t in p.wybory %}
+<label class="wybor"><input type="radio" id="{% if loop.first %}{{ id }}{% else %}{{ id }}-{{ loop.index }}{% endif %}" name="{{ p.klucz }}" value="{{ v }}"{% if v == p.wybrane %} checked{% endif %}{{ wymiana }}> {{ t }}</label>
+{% endfor %}
+{% elif rodzaj == "TAK_NIE" %}
+<label class="wybor"><input type="radio" id="{{ id }}" name="{{ p.klucz }}" value="tak"{% if p.wartosc == "tak" %} checked{% endif %}{{ wymiana }}> Tak</label>
+<label class="wybor"><input type="radio" id="{{ id }}-nie" name="{{ p.klucz }}" value="nie"{% if p.wartosc == "nie" %} checked{% endif %}{{ wymiana }}> Nie</label>
+{% elif rodzaj == "LISTA" %}
+<select id="{{ id }}" name="{{ p.klucz }}"{{ aria }}{{ wymiana }}><option value="">wybierz</option>{% for v, t in p.wybory %}<option value="{{ v }}"{% if v == p.wybrane %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+{% elif rodzaj == "PODPOWIEDZ" %}
+<input type="text" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{{ aria }}>
+{% if p.wybory %}
+<fieldset class="podpowiedzi"><legend class="ukryte">Wyniki dla: {{ p.etykieta }}</legend>
+{% for v, t in p.wybory[:8] %}
+<label class="wybor"><input type="radio" name="{{ p.klucz_wyboru }}" value="{{ v }}"{% if v == p.wybrane %} checked{% endif %}> {{ t }}</label>
+{% endfor %}
+{% if p.wybory|length > 8 %}<p class="podpowiedz">Wpisz więcej liter.</p>{% endif %}
+</fieldset>
+{% endif %}
+{% elif rodzaj == "PLIK" %}
+<input type="file" id="{{ id }}" name="{{ p.klucz }}"{{ aria }}>
+{% endif %}
+{% if p.blad %}<p class="blad" id="{{ id }}-blad">{{ ikona("blad") }}{{ p.blad }}</p>{% endif %}
+{% if grupa %}</fieldset>{% endif %}
+</div>
+{%- endmacro %}
+
+{# Lista braków: każdy brak to odsyłacz do pola o tym kluczu, więc kliknięcie stawia fokus w tym polu. #}
+{% macro braki(b) -%}
+{% if b %}
+<section class="braki">
+  <p class="braki-tytul">Brakuje</p>
+  <ul>{% for x in b %}<li><a href="#{{ x.klucz|id_pola }}">{{ x.etykieta }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{# Formularz: sekcje i tabele pól w podanej kolejności, potem zgody, szkic i przyciski. Pierwszy przycisk w kodzie to ukryty zapis, więc Enter w polu zapisuje, a nie uruchamia „Usuń” z tabeli. Zapis z powodem nic nie wysyła, więc jego ukryty przycisk nie ma typu wysyłki. #}
+{% macro formularz(f) -%}
+{% set zablokowany = f.zapis.powod != "" %}
+<form id="{{ f.id }}" class="formularz" method="post" action="{{ f.zapis.adres }}"{% if f.ma_plik %} enctype="multipart/form-data"{% endif %}{% if not zablokowany %} hx-post="{{ f.zapis.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% if not zablokowany %}<input type="hidden" name="id_polecenia" value="{{ f.zapis.id_polecenia }}">{% endif %}
+  {% for nazwa, wartosc in f.zapis.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  {% if zablokowany %}<button type="button" hidden></button>{% else %}<button type="submit" hidden></button>{% endif %}
+  <div class="formularz-czesci" id="{{ f.id }}-czesci">
+  {% for c in f.czesci %}
+    {% if c.wiersze is defined %}{{ tabela_pol(c, przelicz=f.przelicz) }}
+    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola %}{{ pole(p, f.przelicz) }}{% endfor %}</details>
+    {% else %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola %}{{ pole(p, f.przelicz) }}{% endfor %}</section>
+    {% endif %}
+  {% endfor %}
+  </div>
+  {% for z in f.zgody %}
+  {% set zid = z.klucz|id_pola %}
+  <div class="zgoda{% if z.blad %} pole-blad{% endif %}">
+    <input type="checkbox" id="{{ zid }}" name="{{ z.klucz }}" value="tak"{% if z.zaznaczona %} checked{% endif %}{% if z.blad %} aria-invalid="true" aria-describedby="{{ zid }}-blad"{% endif %}>
+    <label for="{{ zid }}">{{ z.ostrzezenie }}</label>
+    <p class="zgoda-tresc">{{ z.tresc }}</p>
+    {% if z.przepisy %}<details class="przepisy"><summary>Przepisy</summary>{% for p in z.przepisy %}<section class="przepis"><p class="przepis-nazwa">{{ p.nazwa }}</p>{% if p.tresc %}<p>{{ p.tresc }}</p>{% else %}<p>Treści tego przepisu nie ma w programie.</p>{% endif %}{% if p.stan_prawny %}<p class="stan-prawny">{{ p.stan_prawny }}</p>{% endif %}</section>{% endfor %}</details>{% endif %}
+    {% if z.blad %}<p class="blad" id="{{ zid }}-blad">{{ ikona("blad") }}{{ z.blad }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% if f.szkic %}
+  {% set wartosci = dict(f.szkic.pola, id_polecenia=f.szkic.id_polecenia) %}
+  <p class="szkic" id="{{ f.id }}-szkic" hx-post="{{ f.szkic.adres }}" hx-trigger="change from:#{{ f.id }} delay:2s" hx-target="this" hx-select="#{{ f.id }}-szkic" hx-swap="outerHTML" hx-vals='{{ wartosci|tojson }}'>{{ f.szkic.zdanie }}</p>
+  {% endif %}
+  {% if f.przycisk %}{{ czynnosci((f.zapis,)) }}{% endif %}
+  {% if f.przelicz and f.przelicz_etykieta %}<button type="submit" class="przycisk" formaction="{{ f.przelicz }}" hx-post="{{ f.przelicz }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">{{ f.przelicz_etykieta }}</button>{% endif %}
+</form>
+{%- endmacro %}
+
+{# Panel: prawa kolumna ekranu. Treść podaje wołający w bloku call, a zamknięcie wraca do listy. #}
+{% macro panel(tytul, zamknij="") -%}
+<section class="panel">
+  <header class="panel-naglowek">
+    <h2>{{ tytul }}</h2>
+    {% if zamknij %}<a class="przycisk panel-zamknij" href="{{ zamknij }}" aria-label="Zamknij: {{ tytul }}">{{ ikona("zamknij") }}</a>{% endif %}
+  </header>
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{# Część panelu: nagłówek i treść pod nim. Części dzielą panel liniami, żeby ich granice były widoczne bez kolorów. #}
+{% macro czesc(tytul) -%}
+<section class="czesc">
+  <h3>{{ tytul }}</h3>
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{# Jedyna duża kwota ekranu z rozwinięciem. Kopia bierze kwotę bez spacji i waluty, bo tyle przyjmuje pole kwoty w formularzu. #}
+{% macro kwota_glowna(s, zdanie) -%}
+<section class="kwota-glowna">
+  <p class="kwota-liczba">{{ s.wartosc }} <button type="button" class="przycisk kopiuj" data-kopiuj="{{ s.wartosc|replace(' zł', '')|replace(' ', '') }}" aria-label="Kopiuj: {{ s.nazwa }}">{{ ikona("kopiuj") }}</button></p>
+  {% if zdanie %}<p class="zdanie">{{ zdanie }}</p>{% endif %}
+  {{ slad(s) }}
+</section>
+{%- endmacro %}
+
+{# Ślad kwoty: składniki, przepisy i ustalenia są za rozwinięciem. Kwota bez nich to sama nazwa i wartość, bo rozwinięcie pustej listy byłoby pułapką. #}
+{% macro slad(s) -%}
+{% if s.skladniki or s.przepisy or s.ustalenia %}
+<details class="slad">
+  <summary>Skąd ta kwota</summary>
+  <p class="slad-wiersz"><span>{{ s.nazwa }}</span><span>{{ s.wartosc }}</span></p>
+  {% if s.wzor %}<p class="wzor">{{ s.wzor }}</p>{% endif %}
+  {% if s.skladniki %}{{ _skladniki(s.skladniki) }}{% endif %}
+  {{ _przepisy(s.przepisy) }}
+  {% if s.ustalenia %}
+  <ul class="ustalenia">
+    {% for u in s.ustalenia %}
+    <li>
+      <p class="slad-wiersz"><span>{{ u.nazwa }}</span><span>{{ u.wartosc }}</span></p>
+      <p>{{ u.opis }}</p>
+      {{ _przepisy(u.przepisy) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</details>
+{% else %}
+<p class="slad-wiersz"><span>{{ s.nazwa }}</span><span>{{ s.wartosc }}</span></p>
+{% if s.wzor %}<p class="wzor">{{ s.wzor }}</p>{% endif %}
+{% endif %}
+{%- endmacro %}
+
+{# Składniki kwoty. Każdy składnik może mieć własne składniki, więc lista woła samą siebie. #}
+{% macro _skladniki(lista) -%}
+<ul class="skladniki">
+  {% for c in lista %}
+  <li>
+    <p class="slad-wiersz"><span>{{ c.nazwa }}</span><span>{{ c.wartosc }}</span></p>
+    {% if c.skladniki %}{{ _skladniki(c.skladniki) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{# Przepisy śladu w tym samym kształcie co w komunikacie, żeby miały jeden wygląd. #}
+{% macro _przepisy(lista) -%}
+{% for p in lista %}
+<section class="przepis">
+  <p class="przepis-nazwa">{{ p.nazwa }}</p>
+  {% if p.tresc %}<p>{{ p.tresc }}</p>{% else %}<p>Treści tego przepisu nie ma w programie.</p>{% endif %}
+  {% if p.stan_prawny %}<p class="stan-prawny">{{ p.stan_prawny }}</p>{% endif %}
+</section>
+{% endfor %}
+{%- endmacro %}
+
+{# Wybór ze skutkami. Program zna tylko dane z księgi, więc żaden wariant nie jest oznaczony jako polecany. Wariant z odmową nie ma pola wyboru. Zastrzeżenie stoi zawsze, a przycisk zapisu wysyła ten formularz, więc formularz zapisu ma id równe id pytania. #}
+{% macro warianty(w) -%}
+<form id="{{ w.id }}" class="warianty" method="post" action="{{ w.zapis.adres }}" hx-post="{{ w.zapis.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <input type="hidden" name="id_polecenia" value="{{ w.zapis.id_polecenia }}">
+  {% for nazwa, wartosc in w.zapis.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <fieldset>
+    <legend>{{ w.pytanie }}</legend>
+    {% for v in w.warianty %}
+    <div class="wariant">
+      {% if v.odmowa %}
+      <p class="wariant-nazwa">{{ v.nazwa }}</p>
+      <p class="odmowa">{{ v.odmowa }}</p>
+      {% else %}
+      <label class="wariant-nazwa"><input type="radio" name="{{ w.id }}" value="{{ v.kod }}"{% if v.wybrany %} checked{% endif %}>{{ v.nazwa }}</label>
+      {% endif %}
+      {{ pary(v.skutki) }}
+    </div>
+    {% endfor %}
+  </fieldset>
+  {% for p in w.pola %}{{ pole(p) }}{% endfor %}
+  {{ czynnosci((w.zapis,)) }}
+  {{ zastrzezenie(w.stan_prawny) }}
+</form>
+{%- endmacro %}
+
+{# Stały tekst pod podpowiedzią podatkową, z jednego szablonu w silniku. Data to stan prawny, na który liczono wynik. #}
+{% macro zastrzezenie(stan_prawny) -%}
+<p class="zastrzezenie">{{ tekst_zastrzezenia(stan_prawny) }}</p>
+{%- endmacro %}
+
+{# Strona przed krokiem nieodwracalnym: pytanie, części danych, odsyłacze, skutki, Wróć i wykonanie. Wykonanie to zwykły POST z id_polecenia i polami potwierdzenia, więc działa bez JavaScriptu. Przycisk nie ma skrótu klawiszowego, więc Ctrl+Enter na tej stronie nic nie wysyła. #}
+{% macro potwierdzenie(p) -%}
+<header class="naglowek">
+  <h1 tabindex="-1">{{ p.pytanie }}</h1>
+</header>
+{% for c in p.czesci %}
+<section class="potwierdzenie-czesc">
+  <h2>{{ c.tytul }}</h2>
+  {% if c.dane %}{{ pary(c.dane) }}{% endif %}
+  {% if c.tabela %}{{ tabela(c.tabela) }}{% endif %}
+  {% if c.zmien %}{{ czynnosci((c.zmien,)) }}{% endif %}
+</section>
+{% endfor %}
+{% if p.odsylacze %}{{ czynnosci(p.odsylacze) }}{% endif %}
+<section class="potwierdzenie-skutki">
+  <h2>Co się stanie</h2>
+  <ul>{% for s in p.skutki %}<li>{{ s }}</li>{% endfor %}</ul>
+</section>
+{{ czynnosci((p.wroc,)) }}
+{% if p.wykonaj.powod or p.wykonaj.rodzaj.name != "ZAPIS" %}
+{{ czynnosci((p.wykonaj,)) }}
+{% elif not rama.tylko_odczyt %}
+<form class="czynnosc potwierdzenie-wykonaj" method="post" action="{{ p.wykonaj.adres }}" hx-post="{{ p.wykonaj.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <input type="hidden" name="id_polecenia" value="{{ p.wykonaj.id_polecenia }}">
+  {% for nazwa, wartosc in p.wykonaj.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  {% if p.przepisz %}
+  <p><label for="przepisz">Przepisz „{{ p.przepisz }}”, żeby potwierdzić</label></p>
+  <input id="przepisz" name="przepisz" type="text" autocomplete="off" required>
+  {% endif %}
+  <button type="submit" class="przycisk przycisk-nieodwracalny">{{ p.wykonaj.etykieta }}</button>
+</form>
+{% endif %}
+{%- endmacro %}
+
+{# Wynik wysyłki dla KSeF, JPK, ZUS, PIT i e-maila. Stan przychodzi z usługi, ekran go nie ustala. Przy wyniku nieznanym nie ma ponownej wysyłki, bo drugi raz mógłby zdublować dokument. #}
+{% macro wynik_wysylki(w) -%}
+{% if w.stan.name == "W_TOKU" %}
+{{ laduje("Wysyłam " ~ w.co ~ ". Możesz zamknąć tę stronę.", w.odswiez) }}
+{% else %}
+{% set ton = "uwaga" if w.stan.name == "NIEZNANE" else ("blad" if w.stan.name in ["ODRZUCONE", "NIEWYSLANE"] else "zwykly") %}
+<section class="komunikat komunikat-{{ ton }}" role="{{ 'alert' if ton == 'blad' else 'status' }}">
+  {% if ton == "zwykly" %}{{ ikona("ok") }}{% elif ton == "uwaga" %}{{ ikona("uwaga") }}{% else %}{{ ikona("blad") }}{% endif %}
+  <div class="komunikat-tresc">
+    {% if w.stan.name == "PRZYJETE" %}
+    <p class="co-sie-stalo">{{ w.odbiorca.value }} przyjął {{ w.co }}.</p>
+    {% elif w.stan.name == "ODRZUCONE" %}
+    <p class="co-sie-stalo">{{ w.odbiorca.value }} odrzucił {{ w.co }}.</p>
+    {% elif w.stan.name == "NIEZNANE" %}
+    <p class="co-sie-stalo">{{ w.odbiorca.value }} nie odpowiedział i nie wiadomo, czy przyjął {{ w.co }}. Nie wysyłaj drugi raz.</p>
+    {% elif w.stan.name == "NIEWYSLANE" %}
+    <p class="co-sie-stalo">Nie wysłano {{ w.co }}.</p>
+    {% else %}
+    <p class="co-sie-stalo">Zapisano {{ w.co }}.</p>
+    {% endif %}
+    {% if w.powod %}
+    <p class="powod">{{ w.powod.komunikat }}</p>
+    {% if w.powod.co_dalej %}<p class="co-dalej">{{ w.powod.co_dalej }}</p>{% endif %}
+    {% if w.powod.przepisy %}
+    <details class="przepisy">
+      <summary>Przepisy</summary>
+      {% for p in w.powod.przepisy %}
+      <section class="przepis">
+        <p class="przepis-nazwa">{{ p.jednostka }}, {{ p.eli }}</p>
+        {% if p.cytat %}<p>{{ p.cytat }}</p>{% endif %}
+      </section>
+      {% endfor %}
+    </details>
+    {% endif %}
+    {% endif %}
+    {% if w.dane %}{{ pary(w.dane) }}{% endif %}
+    {% set akcje = (w.sprawdz, w.popraw, w.dalej)|select|list %}
+    {% if akcje %}{{ czynnosci(akcje) }}{% endif %}
+    {% if w.odsylacze %}{{ czynnosci(w.odsylacze) }}{% endif %}
+  </div>
+  {% if w.powod and w.powod.kod %}<p class="kod">{{ w.powod.kod }}</p>{% endif %}
+</section>
+{% endif %}
+{%- endmacro %}
+
+{# Tabela: najwyżej 6 kolumn, filtry i szukanie nad nią, grupy jako części, które można zwinąć bez skryptu. Pusta lista to stan pusty. Liczbę w grupie rysuje się z widoku, nie z liczby wierszy, bo lista bywa przycięta. #}
+{% macro tabela(t) -%}
+<section class="tabela">
+  {% if t.filtry %}
+  <nav class="filtry" aria-label="Filtry: {{ t.podpis }}">
+    {% for f in t.filtry %}
+    <a class="filtr{% if f.aktywny %} aktywny{% endif %}" href="{{ f.adres }}"{% if f.aktywny %} aria-current="true"{% endif %}>{{ f.etykieta }} <span class="liczba">{{ f.liczba }}</span></a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if t.szukanie %}
+  <form class="szukanie" method="get" action="{{ t.szukanie.adres }}" role="search">
+    {% for nazwa, wartosc in t.szukanie.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+    <label for="szukaj-{{ t.id|id_pola }}">{{ t.szukanie.etykieta }}</label>
+    <input id="szukaj-{{ t.id|id_pola }}" type="search" name="szukaj" value="{{ t.szukanie.wartosc }}">
+  </form>
+  {% endif %}
+  <p class="podpis">{{ t.podpis }}</p>
+  {% if not t.wiersze %}
+  {{ pusto(t.pusto) }}
+  {% elif t.grupy %}
+  {% set klucze = t.grupy|map(attribute="klucz")|list %}
+  {% for g in t.grupy %}
+  <details class="grupa"{% if not g.zwinieta %} open{% endif %}>
+    <summary>{{ g.nazwa }} <span class="liczba">{{ g.liczba }}</span>{% if g.opis %} <span class="opis">{{ g.opis }}</span>{% endif %}</summary>
+    {{ _tabela_czesc(t.kolumny, g.nazwa, t.wiersze|selectattr("grupa", "equalto", g.klucz)|list, (), t.zgody) }}
+  </details>
+  {% endfor %}
+  {% set bez_grupy = t.wiersze|rejectattr("grupa", "in", klucze)|list %}
+  {% if bez_grupy %}{{ _tabela_czesc(t.kolumny, t.podpis, bez_grupy, (), t.zgody) }}{% endif %}
+  {% if t.suma %}{{ _tabela_czesc(t.kolumny, t.podpis, (), t.suma, t.zgody) }}{% endif %}
+  {% else %}
+  {{ _tabela_czesc(t.kolumny, t.podpis, t.wiersze, t.suma, t.zgody) }}
+  {% endif %}
+  {% if t.zgody and t.wiersze %}{{ _zgody_formularz(t.zgody) }}{% endif %}
+  {% if t.nastepne %}<p class="nastepne"><a href="{{ t.nastepne }}">Pokaż następne wiersze</a></p>{% endif %}
+</section>
+{%- endmacro %}
+
+{# Jedna tabela z nagłówkiem, wierszami i sumą. Każda grupa i lista bez grupy idzie do własnej tabeli. #}
+{% macro _tabela_czesc(kolumny, podpis, wiersze, suma, zgody) -%}
+<table aria-label="{{ podpis }}">
+  <thead>
+    <tr>{% for k in kolumny %}<th scope="col" class="kol-{{ k.rodzaj.name.lower() }}{% if k.drugorzedna %} drugorzedna{% endif %}">{{ k.naglowek }}</th>{% endfor %}</tr>
+  </thead>
+  {% if wiersze %}
+  <tbody>
+    {% for w in wiersze %}{{ _wiersz_tabeli(kolumny, w, zgody) }}{% endfor %}
+  </tbody>
+  {% endif %}
+  {% if suma %}
+  <tfoot>
+    <tr>{% for k in suma %}{{ _komorka(k, kolumny[loop.index0]) }}{% endfor %}</tr>
+  </tfoot>
+  {% endif %}
+</table>
+{%- endmacro %}
+
+{# Wiersz: zgoda stoi w pierwszej komórce, a adres wiersza robi z niej odsyłacz, jeśli komórka nie ma własnego. #}
+{% macro _wiersz_tabeli(kolumny, w, zgody) -%}
+<tr{% if w.wybrany %} class="wybrany" aria-current="true"{% endif %}>
+  {% for k in w.komorki %}
+  {% if loop.first %}
+  {{ _komorka(k, kolumny[0], k.adres or w.adres, _zgoda(zgody, w) if zgody and w.zgoda.name != "BRAK" else "", w.poziom) }}
+  {% else %}
+  {{ _komorka(k, kolumny[loop.index0], k.adres) }}
+  {% endif %}
+  {% endfor %}
+</tr>
+{%- endmacro %}
+
+{# Komórka: tekst jest zawsze escapowany, więc znacznik w nazwie wychodzi jako encje. #}
+{% macro _komorka(k, kolumna, adres="", przed="", poziom=0) -%}
+<td class="kol-{{ kolumna.rodzaj.name.lower() }}{% if kolumna.drugorzedna %} drugorzedna{% endif %} ton-{{ k.ton.name.lower() }}{% if poziom %} poziom-{{ poziom }}{% endif %}">{{ przed }}{% if adres %}<a href="{{ adres }}"{% if adres.startswith("/pliki/") and not adres.endswith(("/otworz", "/pokaz")) %} data-pobranie{% endif %}>{{ k.tekst }}</a>{% else %}{{ k.tekst }}{% endif %}{% if k.podtekst %}<span class="podtekst">{{ k.podtekst }}</span>{% endif %}</td>
+{%- endmacro %}
+
+{# Pole zgody: wartość to id i kod wiersza, a przy nazwie „wybrane” samo id. Pole należy do formularza po atrybucie form, więc przycisk z paska wysyła je bez JavaScriptu. Przelicz dodaje żądanie po zmianie, a kolejna zmiana zastępuje oczekującą. #}
+{% macro _zgoda(z, w) -%}
+<input type="checkbox" class="zgoda" name="{{ z.nazwa }}" value="{% if z.nazwa == 'wybrane' %}{{ w.id }}{% else %}{{ w.id }}:{{ w.kod }}{% endif %}" form="{{ z.id }}"{% if w.zgoda.name == "ZAZNACZONA" %} checked{% endif %}{% if z.przelicz %} hx-post="{{ z.przelicz }}" hx-trigger="change" hx-include="#{{ z.id }}" hx-sync="#{{ z.id }}:replace" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML"{% endif %} aria-label="{{ w.komorki[0].tekst }}">
+{%- endmacro %}
+
+{# Formularz zgód bez widocznych pól: zapis to zwykły POST z id_polecenia, a pola czynności są ukryte. Przycisk z paska wskazuje go przez id. #}
+{% macro _zgody_formularz(z) -%}
+<form id="{{ z.id }}" class="zgody" method="post" action="{{ z.przyjmij.adres }}">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <input type="hidden" name="id_polecenia" value="{{ z.przyjmij.id_polecenia }}">
+  {% for nazwa, wartosc in z.przyjmij.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+</form>
+{%- endmacro %}
+
+{# Zestawienie: szeroka lista bez grup i zgód. Przewija się we własnym obszarze, a strona zostaje na miejscu. #}
+{% macro zestawienie(z) -%}
+<section class="zestawienie">
+  <p class="podpis">{{ z.podpis }}</p>
+  {% if not z.wiersze %}
+  {{ pusto(z.pusto) }}
+  {% else %}
+  <div class="przewijanie" role="region" aria-label="{{ z.podpis }}" tabindex="0">
+    {{ _tabela_czesc(z.kolumny, z.podpis, z.wiersze, z.suma, none) }}
+  </div>
+  {% endif %}
+  {% if z.nastepne %}<p class="nastepne"><a href="{{ z.nastepne }}">Pokaż następne wiersze</a></p>{% endif %}
+</section>
+{%- endmacro %}
+
+{# Wyniki szukania z pola „Co się stało?”. Każdy odsyłacz ma data-wynik, bo klawisze.js wybiera wyniki strzałkami. Pusta lista to jedno zdanie bez odsyłaczy. #}
+{% macro wyniki(w) -%}
+<section class="wyniki" aria-label="Wyniki szukania">
+  {% if w %}
+  <ul>
+    {% for k in w %}<li><a href="{{ k.adres }}" data-wynik>{{ k.etykieta }}</a></li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>Nic nie pasuje do szukania.</p>
+  {% endif %}
+</section>
+{%- endmacro %}
