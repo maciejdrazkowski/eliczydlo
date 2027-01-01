@@ -17,9 +17,10 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.operacje import zdalne
+from eliczydlo.operacje.cli import KOD_ODMOWA
 from eliczydlo.operacje.deklaracja import KOD_PLIK_ZA_DUZY, KOD_ZLE_ROZSZERZENIE, Operacja, PoleWejscia, Skutek, WynikKarta
 from eliczydlo.operacje.rejestr import Rejestr
-from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
+from eliczydlo.operacje.srodowisko import KOD_BRAK_BAZY, Srodowisko, baza_firmy
 from eliczydlo.operacje.zdalne import ZakresZdalny, obsluz
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
@@ -113,7 +114,9 @@ def test_plik_ponad_limit_pola_jest_odrzucony_przed_czytaniem_bajtow(sr: Srodowi
 
     kod, czytane, koperta = _zdalnie(sr, config, linia + tresc)
 
-    assert kod == 1
+    # Odmowa pliku dostaje kod odmowy jak w CLI i id polecenia z nagłówka
+    assert kod == KOD_ODMOWA
+    assert koperta["id_polecenia"] == ID
     assert _kod_odmowy(koperta) == KOD_PLIK_ZA_DUZY
     # Bajty pliku zostają w wejściu, bo serwer nie wczytał ich do pamięci
     assert czytane.tell() == len(linia)
@@ -123,8 +126,10 @@ def test_plik_o_zlym_rozszerzeniu_jest_odrzucony_przed_czytaniem_bajtow(sr: Srod
     tresc = b"abc"
     linia = _linia({"pliki": [_opis(len(tresc), hashlib.sha256(tresc).hexdigest(), nazwa="a.exe")]})
 
-    _, czytane, koperta = _zdalnie(sr, config, linia + tresc)
+    kod, czytane, koperta = _zdalnie(sr, config, linia + tresc)
 
+    assert kod == KOD_ODMOWA
+    assert koperta["id_polecenia"] == ID
     assert _kod_odmowy(koperta) == KOD_ZLE_ROZSZERZENIE
     assert czytane.tell() == len(linia)
 
@@ -136,7 +141,7 @@ def test_plik_w_limicie_przechodzi_do_sprawdzenia_firmy(sr: Srodowisko, config: 
     _, czytane, koperta = _zdalnie(sr, config, linia + tresc)
 
     # Baza firmy nie istnieje, więc odmowa przychodzi dopiero po przyjęciu pliku, a bajty są przeczytane
-    assert _kod_odmowy(koperta) == "zdalne.baza_brak"
+    assert _kod_odmowy(koperta) == KOD_BRAK_BAZY
     assert czytane.tell() == len(linia) + len(tresc)
 
 

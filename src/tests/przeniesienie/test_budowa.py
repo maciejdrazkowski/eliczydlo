@@ -50,6 +50,9 @@ odtworzenie = "SELECT id, nazwa FROM kontrahent_nowy"
 id = "CALKOWITA"
 nazwa = "TEKST"
 dekret_id = "KLUCZ_NIEGOTOWY"
+
+[tabela.nieodtworzone]
+dekret_id = "moduł z dekretami nie jest jeszcze gotowy"
 """
 
 CONFIG = """[firma]

@@ -10,7 +10,7 @@ import ast
 import re
 import tomllib
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
 
@@ -54,6 +54,10 @@ _ZNACZNIK = re.compile(r"<[^<>]*>|\[(?!margines:|przypis)[^\[\]]*\]")
 _DATA_WEJSCIA = re.compile(r"z dn\.\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s*r\.")
 # Przypisy i nagłówki stron są w tekście PDF osobnymi wierszami, a nie częścią treści jednostki.
 _PRZYPIS = re.compile(r"\[przypis\b")
+# Przypis w środku wiersza, np. „[przypis 3)]”. Nie jest zmianą, więc nie liczy się do nawiasów.
+_PRZYPIS_W_TEKSCIE = re.compile(r"\[przypis\b[^\[\]]*\]")
+# Nawias, który nie trafił w parę: zostaje po zdjęciu marginesów, przypisów i poprawnych par.
+_NIEPARA_NAWIASU = re.compile(r"[<>\[\]]")
 # Przypis doklejony do numeru ustępu, np. „1.29) Zwalnia”. Usuwany tylko przy numerze wiersza, bo przypisy
 # w środku zdania (`zm.3))`) zostają w zapisanych brzmieniach.
 _PRZYPIS_PRZY_NUMERZE = re.compile(r"^((?:(?:Art\.|§) \d+[a-z]*\.\s+)?[<\[]?\d+[a-z]*\.)\d{1,3}\)(?=\s|$)")
@@ -127,17 +131,25 @@ def wytnij_jednostke(tekst: str, jednostka: str) -> str | None:
     return None
 
 
+def _niedomkniety_nawias(tekst: str) -> bool:
+    """Czy zostaje `<`, `>`, `[` albo `]`, gdy zdjąć margines, przypisy i pary zmiany."""
+    return _NIEPARA_NAWIASU.search(_ZNACZNIK.sub("", _PRZYPIS_W_TEKSCIE.sub("", _MARGINES.sub("", tekst)))) is not None
+
+
 def rozdziel_brzmienia(tekst: str, *, data_z_artykulu: date | None = None) -> tuple[str, str | None, date | None]:
     """Brzmienie przed datą, brzmienie po dacie i data wejścia w życie zaznaczonej zmiany.
 
     Tekst bez `<...>`, `[...]` i marginesu wraca bez zmian jako `(tekst, None, None)`.
     Automat rozdziela zmiany tylko wtedy, gdy wszystkie marginesy podają tę samą datę.
-    Inaczej rzuca `ValueError`, a o treści decyduje agent. Pusta część przed datą znaczy, że
+    Inaczej rzuca `ValueError`, a o treści decyduje agent. Niedomknięty nawias też rzuca `ValueError`,
+    bo zmiana może być rozpięta na kilka jednostek. Pusta część przed datą znaczy, że
     jednostki wcześniej nie było.
 
     Gdy wycinek ma zmiany, a żadnego marginesu w nim nie ma, data z `data_z_artykulu` (z `data_zmiany_z_artykulu`)
     zastępuje brakujący margines. Margines w wycinku ma pierwszeństwo.
     """
+    if _niedomkniety_nawias(tekst):
+        raise ValueError("zmiana w tekście ma niedomknięty nawias, rozdziela agent")
     marginesy = _MARGINES.findall(tekst)
     znaczniki = _ZNACZNIK.findall(tekst)
     if not marginesy and not znaczniki:
@@ -237,9 +249,23 @@ def jednostka_nieobecna(tekst: str, jednostka: str) -> bool:
     if len(czesci) < 2 or rodzaje not in _ZAGNIEZDZENIA:
         return False
     linie = _linie_aktu(tekst)
-    if _przepis(linie, czesci[:-1]) is None:
+    nadrzedny = _przepis(linie, czesci[:-1])
+    if nadrzedny is None:
         return False
-    return _przepis(linie, czesci) is None
+    if _przepis(linie, czesci) is not None:
+        return False
+    # Wskazanie, które nie daje jednego przepisu, jest w tekście, więc nie jest nieobecne.
+    return not _wskazanie_w_tekscie(nadrzedny, czesci[-1])
+
+
+def _wskazanie_w_tekscie(tekst: str, wskazanie: tuple[str, str]) -> bool:
+    """Czy jakiś wiersz tekstu zaczyna się od wskazania `rodzaj numer`, nawet gdy nie daje jednego przepisu."""
+    rodzaj, numer = wskazanie
+    if rodzaj in _NAGLOWEK:
+        znacznik = re.escape(_NAGLOWEK[rodzaj]) + " " + re.escape(numer) + r"\."
+    else:
+        znacznik = re.escape(numer) + (r"\." if rodzaj == "ust." else r"\)")
+    return re.search(rf"^{_PREFIKS}{znacznik}(?:\s|$)", tekst, re.MULTILINE) is not None
 
 
 # Błędne kodowanie czcionki w magazynie tekstu, znane z porównania z późniejszymi wydaniami tego samego przepisu.
@@ -313,6 +339,37 @@ def _pierwszy(linie: list[str], od: int, wzor: re.Pattern[str]) -> int | None:
     return next((i for i in range(od, len(linie)) if wzor.match(linie[i])), None)
 
 
+def _odwolanie_zawiniete(linie: list[str], i: int) -> bool:
+    """Czy wiersz `i` to numer po wierszu kończącym się skrótem, np. `w ust.` i `2.`: odwołanie zawinięte przez PDF."""
+    j = i - 1
+    while j >= 0 and linie[j] == "":
+        j -= 1
+    return j >= 0 and _skrot_przed_kropka(linie[j])
+
+
+def _jedyny_poczatek(
+    linie: list[str], glebie: list[int], pasuje: Callable[[str], bool], granice: tuple[re.Pattern[str], ...]
+) -> int | None:
+    """Wiersz na głębokości zero, który zaczyna ustęp, punkt albo załącznik; `None`, gdy takiego nie ma albo jest więcej.
+
+    Przytoczenie („…”) nie zaczyna przepisu, bo numer w cudzym tekście nie jest numerem tego aktu. Stare i nowe
+    brzmienie tego samego numeru, `[3)` i `<3)`, stoją obok siebie bez granicy między nimi i liczą się jako jedno miejsce.
+    """
+    kandydaci = [i for i, wiersz in enumerate(linie) if glebie[i] == 0 and pasuje(wiersz)]
+    if len(kandydaci) > 1:
+        kandydaci = [i for i in kandydaci if not _odwolanie_zawiniete(linie, i)]
+    if len(kandydaci) == 1:
+        return kandydaci[0]
+    if len(kandydaci) != 2:
+        return None
+    pierwszy, drugi = kandydaci
+    if {linie[pierwszy][:1], linie[drugi][:1]} != {"[", "<"}:
+        return None
+    if any(wzor.match(linie[i]) for i in range(pierwszy + 1, drugi) for wzor in granice):
+        return None
+    return pierwszy
+
+
 def _zakres_przepisu(
     linie: list[str], naglowek: str, numer: str, koniec: re.Pattern[str]
 ) -> tuple[int, int, str] | None:
@@ -330,7 +387,12 @@ def _zakres_przepisu(
         dopasowanie = wzor.match(wiersz)
         if dopasowanie is None:
             continue
-        koniec_zakresu = _pierwszy(linie, i + 1, koniec)
+        # Koniec przepisu to nagłówek na tej samej głębokości albo płytszej. Artykuł cytowany w przytoczeniu nie kończy
+        # artykułu, w którym stoi przytoczenie.
+        koniec_zakresu = next(
+            (k for k in range(i + 1, len(linie)) if glebie[k] <= glebie[i] and koniec.match(linie[k])),
+            None,
+        )
         j = len(linie) if koniec_zakresu is None else koniec_zakresu
         reszta = wiersz[dopasowanie.end() :].strip()
         if not reszta and not any(w.strip() for w in linie[i + 1 : j]):
@@ -370,11 +432,18 @@ def _poziom(linie: list[str], rodzaj: str, numer: str) -> tuple[list[str], list[
 
 
 def _ustep(cialo: list[str], numer: str) -> list[str] | None:
-    start = _pierwszy(cialo, 0, re.compile(_PREFIKS + re.escape(numer) + r"\.(?:\s|$)"))
+    wzor = re.compile(_PREFIKS + re.escape(numer) + r"\.(?:\s|$)")
+    # Numer ustępu w przytoczeniu nie zaczyna ani nie kończy tego ustępu, bo to cudzy tekst.
+    glebie = _glebie(cialo)
+    start = _jedyny_poczatek(cialo, glebie, lambda wiersz: wzor.match(wiersz) is not None, (_UST,))
     if start is None:
         return None
     koniec = next(
-        (i for i in range(start + 1, len(cialo)) if _UST.match(cialo[i]) and not _zmienia_ta_jednostke(cialo[i], numer, _NUMER_ZMIANY_UST)),
+        (
+            i
+            for i in range(start + 1, len(cialo))
+            if glebie[i] == 0 and _UST.match(cialo[i]) and not _zmienia_ta_jednostke(cialo[i], numer, _NUMER_ZMIANY_UST)
+        ),
         None,
     )
     return cialo[start : len(cialo) if koniec is None else koniec]
@@ -390,13 +459,40 @@ def _zmienia_ta_jednostke(wiersz: str, numer: str, wzor: re.Pattern[str]) -> boo
     return dopasowanie is not None and dopasowanie.group(1) == numer
 
 
+def _otwarte_nawiasy(linie: list[str]) -> str:
+    """Nawiasy `[` i `<` otwarte w wierszach i jeszcze niezamknięte, w kolejności otwarcia."""
+    zamykajace = {"]": "[", ">": "<"}
+    stos: list[str] = []
+    for znak in re.findall(r"[\[\]<>]", _MARGINES.sub("", "\n".join(linie))):
+        if znak in "[<":
+            stos.append(znak)
+        elif stos and stos[-1] == zamykajace[znak]:
+            stos.pop()
+    return "".join(stos)
+
+
+def _zamkniecie_bez_otwarcia(linie: list[str]) -> bool:
+    """Czy wiersze zamykają `]` albo `>` bez otwarcia w tych samych wierszach."""
+    zamykajace = {"]": "[", ">": "<"}
+    stos: list[str] = []
+    for znak in re.findall(r"[\[\]<>]", _MARGINES.sub("", "\n".join(linie))):
+        if znak in "[<":
+            stos.append(znak)
+        elif not stos or stos[-1] != zamykajace[znak]:
+            return True
+        else:
+            stos.pop()
+    return False
+
+
 def _punkt(cialo: list[str], numer: str) -> list[str] | None:
-    start = _pierwszy(cialo, 0, re.compile(_PREFIKS + re.escape(numer) + r"\)(?:\s|$)"))
+    wzor = re.compile(_PREFIKS + re.escape(numer) + r"\)(?:\s|$)")
+    glebie = _glebie(cialo)
+    start = _jedyny_poczatek(cialo, glebie, lambda wiersz: wzor.match(wiersz) is not None, (_PUNKT, _UST))
     if start is None:
         return None
     # Punkt kończy się przed następnym punktem albo ustępem. Litery i tiret są częścią punktu.
     # Nowe brzmienie tego punktu pod starym nie zaczyna następnego.
-    glebie = _glebie(cialo)
     koniec = next(
         (
             i
@@ -407,19 +503,30 @@ def _punkt(cialo: list[str], numer: str) -> list[str] | None:
         ),
         None,
     )
-    return cialo[start : len(cialo) if koniec is None else koniec]
+    wycinek = cialo[start : len(cialo) if koniec is None else koniec]
+    # Nawias otwarty w ustępie zamyka się w punkcie tylko wtedy, gdy punkt ma własne zamknięcie bez otwarcia, np. `tej ustawy.]`.
+    # Wtedy wycięcie dostaje otwarcie z ustępu. Punkt bez takiego zamknięcia leży w bloku ustępu obowiązującego w całości.
+    otwarte = _otwarte_nawiasy(cialo[:start])
+    if otwarte and _zamkniecie_bez_otwarcia(wycinek):
+        return [otwarte + wycinek[0], *wycinek[1:]]
+    return wycinek
 
 
 def _zalacznik(linie: list[str], numer: str) -> list[str] | None:
-    for i, wiersz in enumerate(linie):
+    def naglowek(wiersz: str) -> bool:
         dopasowanie = _ZALACZNIK.match(wiersz)
         if dopasowanie is None:
-            continue
+            return False
         nr = dopasowanie.group(1)
-        if nr == numer or (nr is None and numer == "1"):
-            koniec = _pierwszy(linie, i + 1, _KONIEC_ZALACZNIKA)
-            return linie[i : len(linie) if koniec is None else koniec]
-    return None
+        return nr == numer or (nr is None and numer == "1")
+
+    # Nagłówek załącznika zaczyna wiersz w całym akcie, a głębokości z początku aktu nie liczy się tu, bo
+    # nagłówek pobierania zostawia cudzysłów otwarty i cały akt byłby w przytoczeniu.
+    i = _jedyny_poczatek(linie, [0] * len(linie), naglowek, (_KONIEC_ZALACZNIKA,))
+    if i is None:
+        return None
+    koniec = _pierwszy(linie, i + 1, _KONIEC_ZALACZNIKA)
+    return linie[i : len(linie) if koniec is None else koniec]
 
 
 def _wiersz_zalacznika(linie: list[str], numer: str, poz: str) -> str | None:

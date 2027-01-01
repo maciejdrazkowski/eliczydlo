@@ -69,7 +69,7 @@ def pobierz_kopie(u: UstawieniaKopii) -> StanKopii:
         odpowiedz = wywolaj((u.ssh, u.host, *u.polecenie.split()), zadanie)
     except BladPoWyslaniu as blad:
         # Pobranie to odczyt i ponowienie bierze nowy identyfikator, więc rada o tym samym id by tu była błędna
-        raise _nieudana("Serwer nie odpowiedział, połączenie zerwano.") from blad
+        raise _nieudana(blad.przyczyna) from blad
     except BladZdalny as blad:
         raise _nieudana(str(blad)) from blad
     if odpowiedz.odmowa:

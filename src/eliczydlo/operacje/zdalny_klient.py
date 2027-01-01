@@ -44,15 +44,25 @@ class BladZdalny(Exception):
     """Odpowiedź nie doszła w całości albo nie zgadza się z protokołem. Wołający niczego na jej podstawie nie zapisuje."""
 
 
-class BladPoWyslaniu(BladZdalny):
-    """Polecenie wyszło do serwera, a odpowiedzi nie ma. Serwer może je wykonać, więc wołający nie może zakładać, że nic się nie zapisało."""
-
-
 # Ten sam identyfikator wraca z zapisanym wynikiem, a nie wykonuje polecenia drugi raz. Powtarzaj z tymi samymi danymi.
 _NIEPEWNY_STAN: Final = (
     "Nie wiadomo, czy serwer wykonał polecenie. Sprawdź stan firmy w programie albo ponów polecenie "
     "z tymi samymi danymi i TYM SAMYM identyfikatorem."
 )
+# ssh kończy się tym kodem przy własnych błędach, np. kluczu albo hoście. Wtedy serwer nie odpowiedział.
+_KOD_SSH_BLAD: Final = 255
+
+
+class BladPoWyslaniu(BladZdalny):
+    """Polecenie wyszło do serwera, a odpowiedzi nie ma.
+
+    Serwer może je wykonać, więc wołający nie może zakładać, że nic się nie zapisało.
+    `przyczyna` to same fakty, a tekst wyjątku dodaje radę o stanie niepewnym.
+    """
+
+    def __init__(self, przyczyna: str) -> None:
+        super().__init__(f"{przyczyna} {_NIEPEWNY_STAN}")
+        self.przyczyna = przyczyna
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,9 +150,11 @@ def wywolaj(polecenie_ssh: tuple[str, ...], zadanie: ZadanieZdalne) -> Odpowiedz
             proces.kill()
         proces.communicate()
         raise BladPoWyslaniu(
-            f"Serwer nie odpowiedział w ciągu {LIMIT_WYWOLANIA_S} s po wysłaniu polecenia, połączenie zerwano. "
-            f"{_NIEPEWNY_STAN}"
+            f"Serwer nie odpowiedział w ciągu {LIMIT_WYWOLANIA_S} s po wysłaniu polecenia, połączenie zerwano."
         ) from blad
+    # ssh kończy się tym kodem przy własnych błędach. Bez odpowiedzi serwera wyjście błędów mówi, co powiedział ssh.
+    if not wyjscie and proces.returncode == _KOD_SSH_BLAD:
+        raise BladZdalny(f"ssh zakończył się kodem {_KOD_SSH_BLAD} bez odpowiedzi serwera.{_ogon_bledow(bledy)}")
     return _czytaj_odpowiedz(wyjscie, bledy)
 
 
@@ -174,7 +186,7 @@ def _czytaj_odpowiedz(wyjscie: bytes, bledy: bytes) -> OdpowiedzZdalna:
     bufor = io.BytesIO(wyjscie)
     linia = bufor.readline(LIMIT_NAGLOWKA + 1)
     if not linia.endswith(b"\n"):
-        raise BladPoWyslaniu(f"Brak odpowiedzi serwera po wysłaniu polecenia.{_ogon_bledow(bledy)} {_NIEPEWNY_STAN}")
+        raise BladPoWyslaniu(f"Brak odpowiedzi serwera po wysłaniu polecenia.{_ogon_bledow(bledy)}")
     koperta = _slownik(_wczytaj_json(linia))
     pliki = _lista(koperta, "pliki")
     plik: Plik | None = None

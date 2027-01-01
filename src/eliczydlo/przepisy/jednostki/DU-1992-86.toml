@@ -34,18 +34,11 @@ jednostka = "art. 15d ust. 1 pkt 3"
 
 [[jednostka.wersja]]
 od = 2025-01-17
-do = 2026-03-17
+do = 2026-12-31
 eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
 sha256 = "1e979c6b6cd966201f815b2d782f4fbf6dd000b0161f617298234bd99a281ad0"
 tresc = "3)   pomimo zawarcia na fakturze wyrazów „mechanizm podzielonej płatności” zgodnie z art. 106e ust. 1 pkt 18a ustawy\no podatku od towarów i usług, została dokonana z pominięciem mechanizmu podzielonej płatności określonego w art. 108a\nust. 1a tej ustawy."
-
-[[jednostka.wersja]]
-od = 2026-03-18
-eli_tekstu = "DU/2026/554"
-stan_prawny = 2026-03-18
-sha256 = "d40c461752200a431be2239130630be0cee9e37423b6ea5722b850f6f26116bb"
-tresc = "3) pomimo zawarcia na fakturze wyrazów „mechanizm podzielonej płatności” zgodnie z art. 106e ust. 1 pkt 18a ustawy o podatku od towarów i usług, została dokonana z pominięciem mechanizmu podzielonej płatności określonego w art. 108a ust. 1a tej ustawy.]"
 
 [[jednostka]]
 jednostka = "art. 15d ust. 4 pkt 1"

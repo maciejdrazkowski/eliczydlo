@@ -22,11 +22,16 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import FormData
 
 from eliczydlo.moduly.rdzen import usluga
-from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, StatusCit, ZaliczkiCit, ZalozFirme
+from eliczydlo.moduly.rdzen.dane import (
+    NAZWY_OPODATKOWANIA,
+    OpodatkowanieNowejFirmy,
+    StatusCit,
+    ZaliczkiCit,
+    ZalozFirme,
+)
 from eliczydlo.moduly.rdzen.operacje import (
     NAZWY_FORMY,
     NAZWY_KSIEG,
-    NAZWY_OPODATKOWANIA,
     NAZWY_STATUS_CIT,
     NAZWY_VAT,
     NAZWY_ZALICZKI_CIT,

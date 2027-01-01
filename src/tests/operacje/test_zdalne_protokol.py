@@ -431,8 +431,9 @@ def test_wywolaj_przez_atrapa_polaczenia_wykonuje_zapis(
     class ZdalnyProces:
         def __init__(self, argv: list[str], **_: object) -> None:
             self.argv = argv
+            self.returncode = 0
 
-        def communicate(self, wejscie: bytes | None = None) -> tuple[bytes, bytes]:
+        def communicate(self, wejscie: bytes | None = None, timeout: float | None = None) -> tuple[bytes, bytes]:
             assert wejscie is not None
             wyjscie = io.BytesIO()
             obsluz(io.BytesIO(wejscie), wyjscie, config=config, zakres=ZakresZdalny.PELNY, osoba="Test", sr=sr)

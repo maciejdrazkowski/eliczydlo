@@ -5,6 +5,8 @@ Nie dotykają prawdziwego katalogu tekstów ani prawdziwego wykazu: każdy test 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -74,10 +76,17 @@ def _swiat(
         plik.write_text(tresc, encoding="utf-8")
     korzen = tmp_path / "akty-eli"
     for plik, tresc in teksty.items():
-        sciezka = korzen / plik
-        sciezka.parent.mkdir(parents=True, exist_ok=True)
-        sciezka.write_text(tresc, encoding="utf-8")
+        _zapisz_tekst(korzen, plik, tresc)
     return pakiet, korzen
+
+
+def _zapisz_tekst(korzen: Path, plik: str, tresc: str) -> None:
+    """Tekst z `meta.json` jak po `przyjmij`: suma w meta zgadza się z `tekst.txt`. Zmiana tekstu bez meta to sprawa."""
+    sciezka = korzen / plik
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    dane = tresc.encode("utf-8")
+    sciezka.write_bytes(dane)
+    (sciezka.parent / "meta.json").write_text(json.dumps({"sha256_txt": hashlib.sha256(dane).hexdigest()}), encoding="utf-8")
 
 
 def _plik_jednostek(pakiet: Path, eli: str = ELI) -> Path:
@@ -169,7 +178,7 @@ def test_zmieniona_tresc_bez_zgody_nie_zmienia_pliku(tmp_path: Path) -> None:
     przed = _plik_jednostek(pakiet).read_bytes()
 
     zmieniony = TEKST_ZMIANY.replace("Fikcyjny ustęp pierwszy", "Fikcyjny ustęp pierwszy zmieniony")
-    (korzen / PLIK).write_text(zmieniony, encoding="utf-8")
+    _zapisz_tekst(korzen, PLIK, zmieniony)
     raport = akty_eli.brzmienia(pakiet, korzen=korzen)
 
     assert raport.do_przyjecia == ("DU/2004/535#art. 113 ust. 1",)
@@ -226,3 +235,185 @@ def test_tresc_obwieszczenia_dla_punktu_zwraca_caly_tekst(tmp_path: Path) -> Non
     akty_eli.brzmienia(pakiet, korzen=korzen)
 
     assert "5,25 %" in _brzmienie(pakiet, eli, "pkt 2", date(2026, 12, 31))
+
+
+# Tekst z literą `z)` i tiretem w punkcie 2 ustępu 1. Litery i tiretu nie wycina się same, czyta się je z rodzica.
+TEKST_LITER = (
+    "Art. 113. 1. Fikcyjny ustęp pierwszy.\n"
+    "2) fikcyjny punkt drugi:\n"
+    "z) fikcyjna litera zeta;\n"
+    "– fikcyjny pierwszy tiret.\n"
+    "Art. 114. Fikcyjny artykuł następny.\n"
+)
+
+
+def _dane_z_podstawa(jednostka: str) -> str:
+    """Dane VAT z podstawą `jednostka` zamiast `art. 113 ust. 1`."""
+    return DANE_VAT.replace('jednostka = "art. 113 ust. 1" }', f'jednostka = "{jednostka}" }}')
+
+
+@pytest.mark.parametrize(
+    ("jednostka", "powod"),
+    [
+        ("art. 113 ust. 1 pkt 2 lit. z", None),
+        ("art. 113 ust. 1 pkt 2 lit. y", "brak litery y w brzmieniu rodzica"),
+        ("art. 113 ust. 1 pkt 2 tiret 1", None),
+        ("art. 113 ust. 1 pkt 2 tiret 2", "brak tiretu 2 w brzmieniu rodzica"),
+    ],
+)
+def test_litera_i_tiret_z_rodzica_tylko_gdy_rodzic_je_ma(tmp_path: Path, jednostka: str, powod: str | None) -> None:
+    pakiet, korzen = _swiat(
+        tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_LITER}, dane=_dane_z_podstawa(jednostka)
+    )
+
+    raport = akty_eli.brzmienia(pakiet, korzen=korzen)
+
+    sprawy_jednostki = [s for s in raport.sprawy if s.startswith(f"{ELI}#{jednostka}: ")]
+    if powod is None:
+        assert sprawy_jednostki == []
+        assert f"{ELI}#art. 113 ust. 1 pkt 2" in raport.zapisane
+    else:
+        assert sprawy_jednostki == [f"{ELI}#{jednostka}: {powod}"]
+        assert f"{ELI}#art. 113 ust. 1 pkt 2" not in raport.zapisane
+
+
+def test_brak_litery_w_rodzicu_nie_przechodzi_nawet_ze_zgoda(tmp_path: Path) -> None:
+    pakiet, korzen = _swiat(
+        tmp_path,
+        wykaz=_wykaz(ELI, TEKST, PLIK),
+        teksty={PLIK: TEKST_LITER},
+        dane=_dane_z_podstawa("art. 113 ust. 1 pkt 2 lit. y"),
+    )
+
+    raport = akty_eli.brzmienia(pakiet, korzen=korzen, zgody=frozenset({f"{ELI}#art. 113 ust. 1 pkt 2"}))
+
+    assert f"{ELI}#art. 113 ust. 1 pkt 2" not in raport.zapisane
+    assert not _plik_jednostek(pakiet).exists()
+
+
+def test_reczna_zmiana_tresci_w_zapisie_to_blad(tmp_path: Path) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    akty_eli.brzmienia(pakiet, korzen=korzen)
+    plik = _plik_jednostek(pakiet)
+    zmieniony = plik.read_text(encoding="utf-8").replace("Fikcyjny ustęp pierwszy", "Ręcznie zmieniony")
+    plik.write_text(zmieniony, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="suma wersji jednostki art. 113 ust. 1 nie zgadza się z treścią"):
+        akty_eli.brzmienia(pakiet, korzen=korzen)
+    assert plik.read_text(encoding="utf-8") == zmieniony
+
+
+def test_tekst_zmieniony_bez_meta_to_sprawa(tmp_path: Path) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    (korzen / PLIK).write_text(TEKST_ZMIANY.replace("Fikcyjny ustęp pierwszy", "Inny"), encoding="utf-8")
+
+    raport = akty_eli.brzmienia(pakiet, korzen=korzen)
+
+    assert f"{ELI}#art. 113 ust. 1: suma tekst.txt nie zgadza się z meta.json: {TEKST}" in raport.sprawy
+    assert not _plik_jednostek(pakiet).exists()
+
+
+def test_przesuniety_od_zapisanej_wersji_wymaga_zgody(tmp_path: Path) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    akty_eli.brzmienia(pakiet, korzen=korzen)
+    przed = _plik_jednostek(pakiet).read_bytes()
+    _zapisz_tekst(korzen, PLIK, TEKST_ZMIANY.replace("z dn. 1.01.2027", "z dn. 1.02.2027"))
+
+    raport = akty_eli.brzmienia(pakiet, korzen=korzen)
+
+    assert raport.do_przyjecia == ("DU/2004/535#art. 113 ust. 1a",)
+    assert _plik_jednostek(pakiet).read_bytes() == przed
+
+    raport = akty_eli.brzmienia(pakiet, korzen=korzen, zgody=frozenset({"DU/2004/535#art. 113 ust. 1a"}))
+    assert "DU/2004/535#art. 113 ust. 1a" in raport.zapisane
+    with pytest.raises(Odmowa):
+        _brzmienie(pakiet, ELI, "art. 113 ust. 1a", date(2027, 1, 15))
+
+
+def test_sprawa_przy_juz_zapisanej_jednostce_jest_zapisem_nieaktualnym(tmp_path: Path) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    akty_eli.brzmienia(pakiet, korzen=korzen)
+    _zapisz_tekst(korzen, PLIK, "Art. 114. Inny przepis.\n")
+
+    raport = akty_eli.brzmienia(pakiet, korzen=korzen)
+
+    sprawa = f"{ELI}#art. 113 ust. 1: jednostki nie wycięto jednoznacznie z {TEKST}"
+    assert sprawa in raport.sprawy
+    assert sprawa in raport.sprawy_z_zapisem
+
+
+def _cli_brzmienia(monkeypatch: pytest.MonkeyPatch, pakiet: Path, korzen: Path, *argumenty: str) -> int:
+    monkeypatch.setattr(akty_eli, "PAKIET", pakiet)
+    monkeypatch.setenv(akty_eli.ZMIENNA_KATALOGU, str(korzen))
+    return akty_eli.main(["brzmienia", *argumenty])
+
+
+def test_cli_brzmienia_kod_0_gdy_wszystko_zapisane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+
+    assert _cli_brzmienia(monkeypatch, pakiet, korzen) == 0
+    assert "zapisano DU/2004/535#art. 113 ust. 1a" in capsys.readouterr().out
+
+
+def test_cli_brzmienia_kod_1_gdy_zmieniona_tresc_bez_zgody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    _cli_brzmienia(monkeypatch, pakiet, korzen)
+    capsys.readouterr()
+    _zapisz_tekst(korzen, PLIK, TEKST_ZMIANY.replace("Fikcyjny ustęp pierwszy", "Fikcyjny ustęp pierwszy zmieniony"))
+
+    assert _cli_brzmienia(monkeypatch, pakiet, korzen) == 1
+    assert "zmieniona treść, nie zapisano bez --przyjmij DU/2004/535#art. 113 ust. 1" in capsys.readouterr().out
+
+
+def test_cli_brzmienia_zgoda_zapisuje_zmieniona_tresc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    _cli_brzmienia(monkeypatch, pakiet, korzen)
+    _zapisz_tekst(korzen, PLIK, TEKST_ZMIANY.replace("Fikcyjny ustęp pierwszy", "Fikcyjny ustęp pierwszy zmieniony"))
+    capsys.readouterr()
+
+    assert _cli_brzmienia(monkeypatch, pakiet, korzen, "--przyjmij", "DU/2004/535#art. 113 ust. 1") == 0
+    assert "zapisano DU/2004/535#art. 113 ust. 1" in capsys.readouterr().out
+
+
+def test_cli_brzmienia_kod_1_gdy_sprawa_przy_zapisie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+    _cli_brzmienia(monkeypatch, pakiet, korzen)
+    _zapisz_tekst(korzen, PLIK, "Art. 114. Inny przepis.\n")
+    capsys.readouterr()
+
+    assert _cli_brzmienia(monkeypatch, pakiet, korzen) == 1
+    assert (
+        f"sprawa z zapisem, zapis jest nieaktualny: {ELI}#art. 113 ust. 1: jednostki nie wycięto jednoznacznie z {TEKST}"
+        in capsys.readouterr().out
+    )
+
+
+def test_cli_brzmienia_kod_2_gdy_zgoda_spoza_podstaw(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pakiet, korzen = _swiat(tmp_path, wykaz=_wykaz(ELI, TEKST, PLIK), teksty={PLIK: TEKST_ZMIANY})
+
+    assert _cli_brzmienia(monkeypatch, pakiet, korzen, "--przyjmij", f"{ELI}#art. 113 ust. 2") == 2
+    assert "nie jest podstawą przepisów" in capsys.readouterr().err
+
+
+def test_cli_przepisz_sciezki_wypisuje_plik_wynikowy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    korzen = tmp_path / "akty-eli"
+    korzen.mkdir()
+    zbior = tmp_path / "ZBIOR.tsv"
+    zbior.write_text("id\takt_eli\teli_plik_linia\n", encoding="utf-8")
+    monkeypatch.setenv(akty_eli.ZMIENNA_KATALOGU, str(korzen))
+
+    assert akty_eli.main(["przepisz_sciezki", str(zbior)]) == 0
+    assert capsys.readouterr().out.strip() == str(korzen / "zbior-sciezki.tsv")
+    assert (korzen / "zbior-sciezki.tsv").is_file()

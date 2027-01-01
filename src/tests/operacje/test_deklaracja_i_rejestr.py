@@ -171,6 +171,12 @@ def test_enum_bez_jednej_nazwy_daje_valueerror():
         )
 
 
+def test_szesc_kolumn_przechodzi() -> None:
+    kolumny = tuple(KolumnaWyniku(f"k{i}", f"Kolumna {i}") for i in range(6))
+    lista = WynikLista(kolumny=kolumny, pusto="Pusto.")
+    assert _operacja(wynik=lista).wynik is lista
+
+
 def test_siedem_kolumn_daje_valueerror():
     kolumny = tuple(KolumnaWyniku(f"k{i}", f"Kolumna {i}") for i in range(7))
     with pytest.raises(ValueError, match="najwyżej 6 kolumn"):

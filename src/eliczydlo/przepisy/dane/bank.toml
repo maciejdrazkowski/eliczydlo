@@ -10,7 +10,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 15d ust. 4 pkt 1" }]
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }]
 
 [[okres]]
 klucz = "bank.zaplata_spoza_wykazu_wyklucza_koszt"

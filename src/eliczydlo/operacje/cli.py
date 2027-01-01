@@ -12,12 +12,12 @@ import calendar
 import getpass
 import hashlib
 import json
-import logging
 import mimetypes
 import os
 import re
 import shlex
 import sys
+import traceback
 import types
 import typing
 from dataclasses import dataclass
@@ -70,8 +70,6 @@ if TYPE_CHECKING:
     from eliczydlo.operacje.rejestr import OperacjaRejestru, Rejestr
     from eliczydlo.operacje.srodowisko import Srodowisko
     from eliczydlo.operacje.wykonanie import Przygotowane, PrzygotowaneGrupy
-
-logger = logging.getLogger(__name__)
 
 WERSJA_JSON = 1
 KOD_OK = 0
@@ -256,8 +254,8 @@ def main(argv: list[str], sr: Srodowisko | None = None) -> int:
     except Odmowa as odmowa:
         return _odmowa_wejscia((odmowa.opis(),), _flaga_json(ns))
     except Exception:
-        # Błąd programu to nie odmowa użytkownika: kod 4, a ślad idzie do logu, nie na ekran
-        logger.exception("błąd programu w operacji %s", _operacja(ns).klucz)
+        # Błąd programu to nie odmowa użytkownika: kod 4. Ślad idzie na stderr, bo stdout niesie wynik albo kopertę.
+        _slad_bledu(_operacja(ns).klucz)
         return _blad_programu(_flaga_json(ns))
 
 
@@ -969,11 +967,17 @@ def _skladnia(komunikat: str) -> int:
     return KOD_SKLADNIA
 
 
+def _slad_bledu(klucz: str) -> None:
+    # Program nie zakłada pliku logu w wierszu poleceń, więc ślad wypisuje się wprost na stderr
+    print(f"eliczydlo: błąd programu w operacji {klucz}", file=sys.stderr)
+    traceback.print_exc(file=sys.stderr)
+
+
 def _blad_programu(json_wyj: bool) -> int:
     if json_wyj:
         print(_koperta(stan=StanWykonania.BLAD.name.lower(), id_polecenia=None))
     else:
-        print(f"Błąd programu: {KOD_BLAD_PROGRAMU}. Szczegóły są w logu programu.")
+        print(f"Błąd programu: {KOD_BLAD_PROGRAMU}. Opis błędu jest na stderr.")
     return KOD_BLAD
 
 

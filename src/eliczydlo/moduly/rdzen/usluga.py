@@ -25,6 +25,7 @@ from eliczydlo.moduly.rdzen.baza import (
 )
 from eliczydlo.moduly.rdzen.baza_wysylki import nip_podmiotu, zrzut_udany
 from eliczydlo.moduly.rdzen.dane import (
+    NAZWY_OPODATKOWANIA,
     AktualizujBaze,
     OpodatkowanieNowejFirmy,
     StatusCit,
@@ -703,7 +704,28 @@ _KSIEGA_DOMYSLNA: dict[tuple[Forma, Opodatkowanie], Ksiega] = {
 }
 
 
+def _dopuszczalne_opodatkowania(forma: Forma) -> str:
+    """Etykiety opodatkowań, które `DOPUSZCZALNE` dopuszcza dla tej formy, w kolejności `NAZWY_OPODATKOWANIA`."""
+    dozwolone = {cechy.opodatkowanie for cechy in DOPUSZCZALNE if cechy.forma is forma}
+    return ", ".join(
+        etykieta
+        for wybor, etykieta in NAZWY_OPODATKOWANIA
+        if wybor is not OpodatkowanieNowejFirmy.KARTA and _opodatkowanie(wybor) in dozwolone
+    )
+
+
 def _ksiega(forma: Forma, opodatkowanie: Opodatkowanie, vat: StatusVat, wybor: Ksiega | None) -> Ksiega:
+    # Bez układu dla tej formy pola Księga nie ma, więc odmowa idzie na Opodatkowanie, przed księgą.
+    if not any(cechy.forma is forma and cechy.opodatkowanie is opodatkowanie for cechy in DOPUSZCZALNE):
+        raise Odmowa(
+            kod="rdzen.zestaw_nieobslugiwany",
+            komunikat=(
+                "Program nie zakłada firmy z tym opodatkowaniem. "
+                f"Dopuszczalne opodatkowania tej formy: {_dopuszczalne_opodatkowania(forma)}."
+            ),
+            co_dalej="Wybierz jedno z tych opodatkowań w polu Opodatkowanie.",
+            pole="opodatkowanie",
+        )
     # O księdze spółki cywilnej decyduje opodatkowanie wspólników i limit przychodów, więc program pyta.
     # Wybór, który nie jest w DOPUSZCZALNE dla tego zestawu, odmawia; program nie przepisuje go na inny.
     if wybor is None and forma is Forma.SPOLKA_CYWILNA:

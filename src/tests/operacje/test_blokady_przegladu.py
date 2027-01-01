@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import types
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -256,6 +259,100 @@ def test_blad_programu_w_odczycie_w_json_daje_koperte_ze_stanem_blad(
     assert kod == cli.KOD_BLAD
     assert koperta["stan"] == "blad"
     assert koperta["odmowa"] == []
+
+
+# Osobny proces, bo pytest podpina własne handlery i ślad na stderr nie zostałby zmierzony tak jak w wierszu poleceń.
+SKRYPT_BLEDU = '''
+import sys
+import types
+from dataclasses import dataclass
+from pathlib import Path
+
+from eliczydlo.operacje import cli
+from eliczydlo.operacje.deklaracja import KolumnaWyniku, Operacja, PoleWejscia, Skutek, WynikKarta
+from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
+from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.zegar import Zegar
+
+
+@dataclass(frozen=True, slots=True)
+class Odczyt:
+    nazwa: str
+
+
+def _odczyt(k, d):
+    raise RuntimeError("wewnetrzny slad")
+
+
+OPERACJA = Operacja(
+    klucz="kpir.odczyt",
+    nazwa="Odczyt",
+    opis="Dane wylacznie testowe.",
+    skutek=Skutek.ODCZYT,
+    polecenie=Odczyt,
+    wykonaj=_odczyt,
+    pola=(PoleWejscia("nazwa", "Nazwa"),),
+    wynik=WynikKarta(lambda w: "x"),
+)
+MODUL = types.ModuleType("kpir_probny")
+MODUL.OPERACJE = (OPERACJA,)
+SR = Srodowisko(
+    rejestr=Rejestr(moduly=(MODUL,)),
+    zegar=Zegar(),
+    porty=lambda config: Porty.zabronione(),
+    nowe_id=lambda: "0123456789abcdef0123456789abcdef",
+    katalog_danych=Path(sys.argv[1]),
+    baza=baza_firmy,
+)
+cli.odczytaj = lambda sr, config, wykonawca, op, dane: _odczyt(None, None)
+sys.exit(cli.main(sys.argv[2:], SR))
+'''
+
+
+def _uruchom_blad(tmp_path: Path, *dodatkowe: str) -> subprocess.CompletedProcess[str]:
+    (tmp_path / "firma.toml").write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+    return subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            SKRYPT_BLEDU,
+            str(tmp_path),
+            "kpir",
+            "odczyt",
+            "--config",
+            str(tmp_path / "firma.toml"),
+            "--nazwa",
+            "Maj",
+            *dodatkowe,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
+
+
+def test_blad_programu_w_procesie_zapisuje_slad_na_stderr_a_stdout_mowi_prawde(tmp_path: Path) -> None:
+    wynik = _uruchom_blad(tmp_path)
+
+    assert wynik.returncode == cli.KOD_BLAD
+    assert "RuntimeError: wewnetrzny slad" in wynik.stderr
+    assert "Traceback" in wynik.stderr
+    assert "Traceback" not in wynik.stdout
+    assert "Opis błędu jest na stderr." in wynik.stdout
+    assert "logu" not in wynik.stdout
+
+
+def test_blad_programu_w_procesie_w_json_daje_koperte_a_slad_zostaje_na_stderr(tmp_path: Path) -> None:
+    wynik = _uruchom_blad(tmp_path, "--json")
+
+    koperta = json.loads(wynik.stdout)
+    assert wynik.returncode == cli.KOD_BLAD
+    assert koperta["stan"] == "blad"
+    assert "RuntimeError: wewnetrzny slad" in wynik.stderr
+    assert "wewnetrzny slad" not in wynik.stdout
 
 
 def test_blad_programu_w_podgladzie_daje_kod_4(

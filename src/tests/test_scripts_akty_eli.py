@@ -5,11 +5,14 @@ Nie dotykają prawdziwego katalogu tekstów ani prawdziwych źródeł: każdy te
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,14 @@ ZMIENNA = "ELICZYDLO_AKTY_ELI"
 
 PROXY_1 = "10:46:42 eli: proxy 1/4\n"
 PROXY_2 = "10:46:44 eli: proxy 2/4\n"
+
+
+def _zapisz_z_meta(katalog: Path, tresc: str) -> None:
+    """Tekst z `meta.json` jak po `przyjmij`: suma w meta zgadza się z `tekst.txt`."""
+    katalog.mkdir(parents=True, exist_ok=True)
+    dane = tresc.encode("utf-8")
+    (katalog / "tekst.txt").write_bytes(dane)
+    (katalog / "meta.json").write_text(json.dumps({"sha256_txt": hashlib.sha256(dane).hexdigest()}), encoding="utf-8")
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,10 +408,12 @@ def test_kod_wyjscia_0_gdy_wszystko_odczytano(tmp_path: Path) -> None:
     assert akty_eli.kod_wyjscia(_zmiany_bez_sieci(tmp_path, ())) == 0
 
 
+# Akt DU/1991/350 ma `sprawdzono` dzień przed `--od`. Dawniej 2026-12-01 przechodziło bez sprawdzenia luki 15 grudnia,
+# więc test utrwalał błąd. Teraz 2026-12-14 daje przypadek graniczny: sprawdzono sprzed `--od` o jeden dzień nie zostawia luki.
 _WYKAZ_DO_SPRAWDZENIA = (
     '[[akt]]\neli = "DU/1998/887"\nsprawdzono = 2026-12-01\n\n'
     '[[akt.tekst]]\neli_tekstu = "DU/1998/887"\nstan_prawny = 2026-06-01\n\n'
-    '[[akt]]\neli = "DU/1991/350"\nsprawdzono = 2026-12-01\n'
+    '[[akt]]\neli = "DU/1991/350"\nsprawdzono = 2026-12-14\n'
 )
 
 
@@ -448,10 +461,9 @@ def test_podnies_sprawdzono_bez_dopasowania_nie_zmienia_pliku(tmp_path: Path) ->
 
 
 def test_brzmienie_z_blednej_czcionki_pdf_nie_trafia_do_zapisu(tmp_path: Path) -> None:
-    katalog = tmp_path / "akty" / "DU-2002-1692" / "DU-2002-1692-T"
-    katalog.mkdir(parents=True)
-    (katalog / "tekst.txt").write_text(
-        "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n", encoding="utf-8"
+    _zapisz_z_meta(
+        tmp_path / "akty" / "DU-2002-1692" / "DU-2002-1692-T",
+        "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n",
     )
     # Wydanie bez mapy poprawek (DU/2025/1874 nie jest w POPRAWKI_MAGAZYNU): zepsuty znak musi dać sprawę.
     teksty = (akty_eli.TekstWykazu("DU/2025/1874", date(2025, 12, 30), "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"),)
@@ -478,14 +490,14 @@ def test_blad_kodowania_magazynu_dla_dU_2002_1692_jest_poprawiany() -> None:
 
 def test_jednostka_dodana_nowelizacja_nie_ma_wersji_sprzed_niej(tmp_path: Path) -> None:
     """Starsze wydanie nie ma § 2b, bo nowelizacja go dodała. Wersja zaczyna się od nowszego wydania, nie od sprawy."""
-    for nazwa, tekst in [
-        ("stary.txt", "Art. 81. § 1. Tekst.\n§ 2. Inny.\nArt. 82. Dalej.\n"),
-        ("nowy.txt", "Art. 81. § 1. Tekst.\n§ 2b. Nowy paragraf.\n§ 2. Inny.\nArt. 82. Dalej.\n"),
+    for katalog, tekst in [
+        ("stary", "Art. 81. § 1. Tekst.\n§ 2. Inny.\nArt. 82. Dalej.\n"),
+        ("nowy", "Art. 81. § 1. Tekst.\n§ 2b. Nowy paragraf.\n§ 2. Inny.\nArt. 82. Dalej.\n"),
     ]:
-        (tmp_path / nazwa).write_text(tekst, encoding="utf-8")
+        _zapisz_z_meta(tmp_path / katalog, tekst)
     teksty = (
-        akty_eli.TekstWykazu("DU/1", date(2025, 1, 1), "stary.txt"),
-        akty_eli.TekstWykazu("DU/2", date(2026, 4, 21), "nowy.txt"),
+        akty_eli.TekstWykazu("DU/1", date(2025, 1, 1), "stary/tekst.txt"),
+        akty_eli.TekstWykazu("DU/2", date(2026, 4, 21), "nowy/tekst.txt"),
     )
     wynik = akty_eli._wersje_jednostki("art. 81 § 2b", teksty, tmp_path)
     assert not isinstance(wynik, str)
@@ -495,11 +507,11 @@ def test_jednostka_dodana_nowelizacja_nie_ma_wersji_sprzed_niej(tmp_path: Path) 
 
 def test_jednostka_znikajaca_w_nowszym_wydaniu_to_sprawa(tmp_path: Path) -> None:
     """Jednostka była, a w nowszym wydaniu jej nie ma: nie wolno po cichu zostawić wersji otwartej."""
-    (tmp_path / "stary.txt").write_text("Art. 81. § 1. Tekst.\n§ 2b. Był.\nArt. 82. Dalej.\n", encoding="utf-8")
-    (tmp_path / "nowy.txt").write_text("Art. 81. § 1. Tekst.\nArt. 82. Dalej.\n", encoding="utf-8")
+    _zapisz_z_meta(tmp_path / "stary", "Art. 81. § 1. Tekst.\n§ 2b. Był.\nArt. 82. Dalej.\n")
+    _zapisz_z_meta(tmp_path / "nowy", "Art. 81. § 1. Tekst.\nArt. 82. Dalej.\n")
     teksty = (
-        akty_eli.TekstWykazu("DU/1", date(2025, 1, 1), "stary.txt"),
-        akty_eli.TekstWykazu("DU/2", date(2026, 4, 21), "nowy.txt"),
+        akty_eli.TekstWykazu("DU/1", date(2025, 1, 1), "stary/tekst.txt"),
+        akty_eli.TekstWykazu("DU/2", date(2026, 4, 21), "nowy/tekst.txt"),
     )
     wynik = akty_eli._wersje_jednostki("art. 81 § 2b", teksty, tmp_path)
     assert isinstance(wynik, str)
@@ -508,10 +520,9 @@ def test_jednostka_znikajaca_w_nowszym_wydaniu_to_sprawa(tmp_path: Path) -> None
 
 def test_magazyn_2002_1692_z_bledem_kodowania_daje_wersje_po_poprawce(tmp_path: Path) -> None:
     """Droga `popraw_magazyn`: ten sam zepsuty tekst DU/2002/1692 po mapie poprawek daje wersję bez sprawy."""
-    katalog = tmp_path / "akty" / "DU-2002-1692" / "DU-2002-1692-T"
-    katalog.mkdir(parents=True)
-    (katalog / "tekst.txt").write_text(
-        "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n", encoding="utf-8"
+    _zapisz_z_meta(
+        tmp_path / "akty" / "DU-2002-1692" / "DU-2002-1692-T",
+        "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n",
     )
     teksty = (akty_eli.TekstWykazu("DU/2002/1692", date(2002, 11, 30), "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"),)
     wynik = akty_eli._wersje_jednostki("\u00a7 6 ust. 2", teksty, tmp_path)
@@ -536,13 +547,8 @@ NOWELIZACJA = (
 
 def _art_60_z_uchyleniem(tmp_path: Path, nowelizacja: str = NOWELIZACJA) -> tuple[akty_eli.TekstWykazu, ...]:
     katalog = tmp_path / "akty" / "DU-2018-723" / "DU-2025-644-U"
-    katalog.mkdir(parents=True)
-    (katalog / "tekst.txt").write_text(
-        "Art. 60. 1. Pierwszy ustęp.\n2. Do biegu terminów nie wlicza się sobót.\n3. Trzeci ustęp.\n", encoding="utf-8"
-    )
-    katalog_nowelizacji = tmp_path / "akty" / "DU-2026-1801" / "DU-2026-1801-T"
-    katalog_nowelizacji.mkdir(parents=True)
-    (katalog_nowelizacji / "tekst.txt").write_text(nowelizacja, encoding="utf-8")
+    _zapisz_z_meta(katalog, "Art. 60. 1. Pierwszy ustęp.\n2. Do biegu terminów nie wlicza się sobót.\n3. Trzeci ustęp.\n")
+    _zapisz_z_meta(tmp_path / "akty" / "DU-2026-1801" / "DU-2026-1801-T", nowelizacja)
     return (
         akty_eli.TekstWykazu("DU/2025/644", date(2025, 4, 25), "akty/DU-2018-723/DU-2025-644-U/tekst.txt"),
         akty_eli.TekstWykazu(
@@ -617,9 +623,7 @@ def test_wiersz_z_pdf_w_zdaniu_nie_tworzy_drugiej_wersji(tmp_path: Path) -> None
         ("1", "Art. 60. 1. Pierwszy.\n2. Do biegu terminów\nnie wlicza się sobót.\n3. Trzeci.\n"),
         ("2", "Art. 60. 1. Pierwszy.\n2. Do biegu terminów nie wlicza się sobót.\n3. Trzeci.\n"),
     ):
-        katalog = tmp_path / "akty" / "X" / nazwa
-        katalog.mkdir(parents=True)
-        (katalog / "tekst.txt").write_text(tekst, encoding="utf-8")
+        _zapisz_z_meta(tmp_path / "akty" / "X" / nazwa, tekst)
     teksty = (
         akty_eli.TekstWykazu("DU/2019/1", date(2019, 1, 1), "akty/X/1/tekst.txt"),
         akty_eli.TekstWykazu("DU/2020/1", date(2020, 1, 1), "akty/X/2/tekst.txt"),
@@ -628,3 +632,483 @@ def test_wiersz_z_pdf_w_zdaniu_nie_tworzy_drugiej_wersji(tmp_path: Path) -> None
     assert not isinstance(wynik, str)
     assert len(wynik) == 1
     assert (wynik[0].od, wynik[0].do) == (date(2019, 1, 1), None)
+
+
+# --- `sprawdzono` nie przeskakuje luki i nie idzie z przyszłości ---
+
+
+def test_zmiany_nie_podnosi_sprawdzono_przez_luke(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Sprawdzono 1 grudnia, a --od 15 grudnia: dni między nimi nie były sprawdzone, więc data nie idzie do dziś.
+    monkeypatch.setattr(akty_eli, "PRZERWA_ZAPYTAN_S", 0.0)
+    plik = tmp_path / "akty.toml"
+    plik.write_text('[[akt]]\neli = "DU/1991/350"\nsprawdzono = 2026-12-01\n', encoding="utf-8")
+
+    kod = akty_eli._zmiany(date(2026, 12, 15), akty=plik, dzisiaj=date(2027, 1, 1), pobierz=_atrapa_api(()))
+
+    assert kod == 1
+    assert "zostawia lukę" in capsys.readouterr().err
+    assert tomllib.loads(plik.read_text(encoding="utf-8"))["akt"][0]["sprawdzono"] == date(2026, 12, 1)
+
+
+def _atrapa_bez_api(adres: str) -> object:
+    raise AssertionError(f"przy złym --od API nie powinno być pytane: {adres}")
+
+
+def test_zmiany_odmawia_od_z_przyszlosci(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    plik = tmp_path / "akty.toml"
+    tresc = '[[akt]]\neli = "DU/1991/350"\nsprawdzono = 2026-12-01\n'
+    plik.write_text(tresc, encoding="utf-8")
+
+    kod = akty_eli._zmiany(date(2027, 1, 2), akty=plik, dzisiaj=date(2027, 1, 1), pobierz=_atrapa_bez_api)
+
+    assert kod == 2
+    assert "jest po dniu sprawdzenia" in capsys.readouterr().err
+    assert plik.read_text(encoding="utf-8") == tresc
+
+
+def test_zmiany_podnosi_sprawdzono_gdy_od_jest_dniem_po_nim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(akty_eli, "PRZERWA_ZAPYTAN_S", 0.0)
+    plik = tmp_path / "akty.toml"
+    plik.write_text('[[akt]]\neli = "DU/1991/350"\nsprawdzono = 2026-12-14\n', encoding="utf-8")
+
+    kod = akty_eli._zmiany(date(2026, 12, 15), akty=plik, dzisiaj=date(2027, 1, 1), pobierz=_atrapa_api(()))
+
+    assert kod == 0
+    assert tomllib.loads(plik.read_text(encoding="utf-8"))["akt"][0]["sprawdzono"] == date(2027, 1, 1)
+
+
+def test_podnies_sprawdzono_czyta_linie_z_komentarzem(tmp_path: Path) -> None:
+    # Linia `eli = "..." # uwaga` dawniej nie pasowała, więc akt został po cichu bez podniesienia.
+    plik = tmp_path / "akty.toml"
+    plik.write_text('[[akt]]\neli = "DU/1" # uwaga o źródle\nsprawdzono = 2026-12-01\n', encoding="utf-8")
+
+    assert akty_eli.podnies_sprawdzono(plik, ["DU/1"], date(2027, 1, 1)) == ("DU/1",)
+    assert tomllib.loads(plik.read_text(encoding="utf-8"))["akt"][0]["sprawdzono"] == date(2027, 1, 1)
+
+
+def test_zmiany_bez_sprawdzono_nie_podnosi_i_daje_kod_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(akty_eli, "PRZERWA_ZAPYTAN_S", 0.0)
+    plik = tmp_path / "akty.toml"
+    tresc = '[[akt]]\neli = "DU/1991/350"\n'
+    plik.write_text(tresc, encoding="utf-8")
+
+    kod = akty_eli._zmiany(date(2026, 12, 15), akty=plik, dzisiaj=date(2027, 1, 1), pobierz=_atrapa_api(()))
+
+    assert kod == 1
+    assert "brak sprawdzono w akty.toml" in capsys.readouterr().err
+    assert plik.read_text(encoding="utf-8") == tresc
+
+
+# --- Akty uchylające i brak daty ogłoszenia nie są ciszą ---
+
+_OD_ZMIAN = date(2026, 12, 15)
+
+
+def _meta_aktu(eli: str, ogloszono: str | None) -> dict[str, object]:
+    pub, rok, poz = eli.split("/")
+    meta: dict[str, object] = {"publisher": pub, "year": int(rok), "pos": int(poz), "title": "Ustawa testowa"}
+    if ogloszono is not None:
+        meta["promulgation"] = ogloszono
+    return meta
+
+
+def _odnosnik_aktu(eli: str, ogloszono: str | None, data: str | None = None) -> dict[str, object]:
+    wpis: dict[str, object] = {"act": _meta_aktu(eli, ogloszono)}
+    if data is not None:
+        wpis["date"] = data
+    return wpis
+
+
+def _odpowiedzi_aktu(meta: dict[str, object], odnosniki: dict[str, object]) -> Callable[[str], object]:
+    """Odpowiedzi ELI dla jednego aktu: metadane, odnośniki i puste listy roczne dzienników."""
+
+    def pobierz(adres: str) -> object:
+        czesci = adres.removeprefix(f"{akty_eli.ADRES_API_ELI}/").split("/")
+        if len(czesci) == 2:
+            return {"count": 0, "items": []}
+        return odnosniki if czesci[-1] == "references" else meta
+
+    return pobierz
+
+
+def _zmiany_jednego_aktu(
+    tmp_path: Path, eli: str, meta: dict[str, object], odnosniki: dict[str, object]
+) -> akty_eli.RaportZmian:
+    plik = tmp_path / "akty.toml"
+    plik.write_text(f'[[akt]]\neli = "{eli}"\n', encoding="utf-8")
+    return akty_eli.zmiany(
+        _OD_ZMIAN,
+        akty=plik,
+        frazy=(),
+        dzisiaj=date(2027, 1, 1),
+        pobierz=_odpowiedzi_aktu(meta, odnosniki),
+        pauza=lambda _s: None,
+    )
+
+
+def test_akt_uchylajacy_od_dnia_od_jest_zmiana_i_trafia_do_wierszy(tmp_path: Path) -> None:
+    eli = "DU/1998/887"
+    raport = _zmiany_jednego_aktu(
+        tmp_path, eli, _meta_aktu(eli, "2019-05-01"), {"Akty uchylające": [_odnosnik_aktu("DU/2018/650", "2026-12-20")]}
+    )
+    wynik = raport.akty[0]
+    assert wynik.wynik == "zmieniony"
+    assert [(z.akt.eli, z.uchyla) for z in wynik.zmieniajace] == [("DU/2018/650", True)]
+    assert [(w[0], w[1], w[4]) for w in akty_eli.wiersze_zmian(raport) if w[0] == "uchylenie"] == [
+        ("uchylenie", eli, "DU/2018/650")
+    ]
+
+
+def test_zmieniajacy_bez_promulgation_to_nie_odczytano(tmp_path: Path) -> None:
+    eli = "DU/1998/887"
+    raport = _zmiany_jednego_aktu(
+        tmp_path, eli, _meta_aktu(eli, "2019-05-01"), {"Akty zmieniające": [_odnosnik_aktu("DU/2026/9", None, "2027-01-02")]}
+    )
+    assert raport.akty[0].wynik == "nie odczytano"
+    assert "bez dnia ogłoszenia" in raport.akty[0].powod
+
+
+def test_akt_bez_promulgation_to_nie_odczytano(tmp_path: Path) -> None:
+    eli = "DU/1998/887"
+    raport = _zmiany_jednego_aktu(tmp_path, eli, _meta_aktu(eli, None), {})
+    assert raport.akty[0].wynik == "nie odczytano"
+    assert "promulgation" in raport.akty[0].powod
+
+
+# --- Uchylenie ustępu, zakresu, artykułu i innej formy; nierozpoznana forma w art. 1 to sprawa ---
+
+
+def _nowelizacja_z(zmiana: str) -> str:
+    """Fragment DU/2026/1801 z punktem 10 artykułu 1 podmienionym na `zmiana`."""
+    return NOWELIZACJA.replace("10) w art. 60 uchyla się ust. 2 i 3;", zmiana)
+
+
+def test_uchylenie_z_kropka_na_koncu_punktu() -> None:
+    nowelizacja = _nowelizacja_z("10) w art. 60 uchyla się ust. 2 i 3.")
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 3") == date(2027, 10, 1)
+
+
+def test_uchylenie_zakresu_ustepow() -> None:
+    nowelizacja = _nowelizacja_z("10) w art. 60 uchyla się ust. 2–3;")
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 2") == date(2027, 10, 1)
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 1") is None
+
+
+def test_uchylenie_ustepu_obejmuje_jego_jednostki_podrzedne() -> None:
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(NOWELIZACJA, "art. 60 ust. 2 pkt 1") == date(2027, 10, 1)
+
+
+def test_uchylenie_calego_artykulu_obejmuje_jego_ustepy() -> None:
+    nowelizacja = _nowelizacja_z("10) w art. 60 uchyla się;")
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 1") == date(2027, 10, 1)
+
+
+def test_stopka_strony_nie_skleja_punktow_nowelizacji() -> None:
+    # Stopka wydruku PDF stoi przed kolejnym punktem. Bez jej usunięcia punkt 10 zlewa się z punktem 11,
+    # a uchylenie ustępu 1 w punkcie 11 wygląda jak nierozpoznana forma uchylenia art. 60.
+    zmiana = (
+        "10) w art. 60 uchyla się ust. 2 i 3;\n2026-12-30 ©Kancelaria Sejmu   s. 3/21\f"
+        "©Kancelaria Sejmu   s. 4/21\n11) w art. 70: b) uchyla się ust. 3;"
+    )
+    nowelizacja = _nowelizacja_z(zmiana)
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 2") == date(2027, 10, 1)
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 1") is None
+
+
+@pytest.mark.parametrize(
+    "zmiana",
+    [
+        "10) w art. 60 uchyla się pkt 1;",
+        "10) w art. 60 ust. 2 pkt 1 uchyla się;",
+        "10) w art. 60 ust. 2 uchyla się pkt 1;",
+    ],
+)
+def test_uchylenie_w_innej_formie_to_sprawa(tmp_path: Path, zmiana: str) -> None:
+    wynik = akty_eli._wersje_jednostki("art. 60 ust. 2", _art_60_z_uchyleniem(tmp_path, _nowelizacja_z(zmiana)), tmp_path)
+    assert isinstance(wynik, str)
+    assert "nierozpoznanej formie" in wynik
+
+
+def test_uchylenie_artykulu_z_podobnym_numerem_nie_dotyczy_tego() -> None:
+    nowelizacja = _nowelizacja_z("10) w art. 60a uchyla się ust. 2;")
+    assert akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 2") is None
+
+
+def test_nowelizacja_z_dwoma_ukladami_zmian_to_sprawa() -> None:
+    nowelizacja = NOWELIZACJA.replace("9) w art. 59", "wprowadza się zmiany; 9) w art. 59", 1)
+    with pytest.raises(ValueError, match="jednego układu zmian"):
+        akty_eli.dzien_uchylenia_z_nowelizacji(nowelizacja, "art. 60 ust. 2")
+
+
+# --- Zapisany tekst musi zgadzać się z meta.json, zanim z niego się czyta ---
+
+
+def test_tekst_zmieniony_po_przyjeciu_to_sprawa(tmp_path: Path) -> None:
+    katalog = tmp_path / "akty" / "DU-2018-723" / "DU-2025-644-U"
+    _zapisz_z_meta(katalog, "Art. 60. 1. Pierwszy ustęp.\n2. Do biegu terminów nie wlicza się sobót.\n3. Trzeci ustęp.\n")
+    (katalog / "tekst.txt").write_text("Art. 60. 1. Pierwszy ustęp.\n2. Zmieniony tekst.\n3. Trzeci ustęp.\n", encoding="utf-8")
+    teksty = (akty_eli.TekstWykazu("DU/2025/644", date(2025, 4, 25), "akty/DU-2018-723/DU-2025-644-U/tekst.txt"),)
+
+    assert akty_eli._wersje_jednostki("art. 60 ust. 2", teksty, tmp_path) == (
+        "suma tekst.txt nie zgadza się z meta.json: DU/2025/644"
+    )
+
+
+def test_tekst_bez_meta_to_sprawa(tmp_path: Path) -> None:
+    katalog = tmp_path / "akty" / "DU-2018-723" / "DU-2025-644-U"
+    katalog.mkdir(parents=True)
+    (katalog / "tekst.txt").write_text("Art. 60. 1. Pierwszy ustęp.\n2. Do biegu.\n", encoding="utf-8")
+    teksty = (akty_eli.TekstWykazu("DU/2025/644", date(2025, 4, 25), "akty/DU-2018-723/DU-2025-644-U/tekst.txt"),)
+
+    assert akty_eli._wersje_jednostki("art. 60 ust. 2", teksty, tmp_path) == "brak meta.json obok tekstu: DU/2025/644"
+
+
+# --- Wycinek z cudzą treścią i zepsute sumy nie są nadpisywane ani liczone od nowa ---
+
+
+def _wycinek(s: Swiat, nazwa: str, tresc: str) -> Path:
+    return _zapisz(s.katalog / "research59" / nazwa, tresc)
+
+
+def test_wycinek_o_innej_tresci_nie_nadpisuje_zapisu(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Pierwotny.\n")
+    _przyjmij(s)
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Inny.\n")
+
+    with pytest.raises(ValueError, match="nie nadpisuje się"):
+        _przyjmij(s)
+    assert (s.korzen / "wycinki/DU-2024-7.fragment-art99.txt").read_text(encoding="utf-8") == "Art. 99. Pierwotny.\n"
+
+
+def test_zmieniony_wycinek_na_dysku_blokuje_przyjecie(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Pierwotny.\n")
+    _przyjmij(s)
+    (s.korzen / "wycinki/DU-2024-7.fragment-art99.txt").write_text("Art. 99. Ręcznie zmieniony.\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="suma nie zgadza się z SHA256SUMS"):
+        _przyjmij(s)
+
+
+def test_wycinek_bez_sumy_w_katalogu_blokuje_przyjecie(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _zapisz(s.korzen / "wycinki/obcy.txt", "Art. 1. Obcy.\n")
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Pierwotny.\n")
+
+    with pytest.raises(ValueError, match="brak sumy w SHA256SUMS"):
+        _przyjmij(s)
+
+
+def test_ponowne_przyjecie_tego_samego_wycinka_nie_zmienia_sum(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Pierwotny.\n")
+    _przyjmij(s)
+    sumy = (s.korzen / "wycinki/SHA256SUMS").read_bytes()
+
+    raport = _przyjmij(s)
+
+    assert raport.wycinki == ("DU-2024-7.fragment-art99.txt",)
+    assert (s.korzen / "wycinki/SHA256SUMS").read_bytes() == sumy
+
+
+# --- Pominięcia przy przyjęciu są wypisane z powodem i dają kod 1 ---
+
+
+def test_przyjecie_wypisuje_pominiete_z_powodem_i_konczy_kodem_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = _swiat(tmp_path)
+    plik = _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    _zbior(s.zbior, [("R1", "DU/2000/5", f"{plik}:1"), ("R2", "DU/2001/6", f"{plik}:1")])
+    monkeypatch.setenv(ZMIENNA, str(s.korzen))
+
+    kod = akty_eli.main(["przyjmij", str(s.katalog), "--indeks", str(s.indeks), "--zbior", str(s.zbior)])
+
+    assert kod == 1
+    assert "pominieto research58/DU-2026-9.txt: sprzeczny akt bazowy w ZBIOR: DU/2000/5, DU/2001/6" in capsys.readouterr().out
+
+
+def test_przyjecie_duplikatu_nie_daje_kodu_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = _swiat(tmp_path)
+    tekst = _naglowek("DU", 2026, 9, "U") + "Art. 1.\n"
+    u = _zapisz(s.katalog / "research58" / "DU-2026-9.txt", tekst)
+    t = _zapisz(s.katalog / "research59" / "DU-2026-9.tekst.txt", tekst)
+    _zbior(s.zbior, [("R1", "DU/2000/5", f"{u}:1"), ("R2", "DU/2000/5", f"{t}:1")])
+    monkeypatch.setenv(ZMIENNA, str(s.korzen))
+
+    kod = akty_eli.main(["przyjmij", str(s.katalog), "--indeks", str(s.indeks), "--zbior", str(s.zbior)])
+
+    assert kod == 0
+    assert "pominieto research59/DU-2026-9.tekst.txt: duplikat: ten sam tekst już przyjęty" in capsys.readouterr().out
+
+
+# --- Pusty akt bazowy nie tworzy katalogu o poziom płycej ---
+
+
+def test_pusty_akt_bazowy_w_indeksie_to_powod(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    _indeks(s.indeks, [("DU-2026-9.txt", "", "DU/2026/9", "2026-03-04")])
+
+    raport = _przyjmij(s)
+
+    assert raport.przyjete == ()
+    assert ("research58/DU-2026-9.txt", "indeks podaje pusty akt bazowy") in raport.pominiete
+    assert not (s.korzen / "akty").exists()
+
+
+def test_pusty_akt_eli_w_zbior_to_nieustalony(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    plik = _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    _zbior(s.zbior, [("R1", "", f"{plik}:1")])
+
+    raport = _przyjmij(s)
+
+    assert raport.przyjete == ()
+    assert (
+        "research58/DU-2026-9.txt",
+        "akt bazowy nieustalony: brak w indeksie, tabeli AKTY_RECZNE i ZBIOR",
+    ) in raport.pominiete
+
+
+def test_sprawdz_zglasza_tekst_o_poziom_za_plytko(tmp_path: Path) -> None:
+    korzen = tmp_path / "akty-eli"
+    _zapisz_z_meta(korzen / "akty" / "DU-2026-9-U", "Art. 1.\n")
+
+    assert "akty/DU-2026-9-U: tekst poza katalogiem tekstu" in akty_eli.sprawdz(korzen).roznice
+
+
+# --- Tekst bez typu adresu dostaje rodzaj T tylko jako HTML samodzielnego aktu z tabeli ---
+
+
+def test_html_bez_tj_spoza_tabeli_to_odmowa(tmp_path: Path) -> None:
+    # DU/2025/111 w AKTY_RECZNE wskazuje inny akt bazowy, więc tekst HTML bez tj nie jest tu samodzielnym aktem.
+    s = _swiat(tmp_path)
+    _zapisz(s.katalog / "research58" / "DU-2025-111.txt", "# DU 2025 poz. 111 - tekst (z text.html)\n\nArt. 1.\n")
+
+    raport = _przyjmij(s)
+
+    assert raport.przyjete == ()
+    assert any(powod.startswith("rodzaj nieustalony") for _, powod in raport.pominiete)
+
+
+def test_html_samodzielny_z_tabeli_dostaje_rodzaj_t_i_adres_z_api(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _zapisz(s.katalog / "research58" / "DU-2026-1510.txt", "# DU 2026 poz. 1510 - tekst (z text.html)\n\nArt. 1.\n")
+
+    raport = _przyjmij(s)
+
+    assert raport.przyjete == ("akty/DU-2026-1510/DU-2026-1510-T",)
+    meta = _czytaj_json(s.korzen / "akty/DU-2026-1510/DU-2026-1510-T/meta.json")
+    assert meta["rodzaj"] == "T"
+    assert meta["adres"] == "https://api.sejm.gov.pl/eli/acts/DU/2026/1510/text.html"
+
+
+# --- Odmowy i kontrole przy przyjmowaniu i sprawdzaniu ---
+
+
+def test_sprzeczny_akt_bazowy_to_powod(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    plik = _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    _zbior(s.zbior, [("R1", "DU/2000/5", f"{plik}:1"), ("R2", "DU/2001/6", f"{plik}:1")])
+
+    raport = _przyjmij(s)
+
+    assert ("research58/DU-2026-9.txt", "sprzeczny akt bazowy w ZBIOR: DU/2000/5, DU/2001/6") in raport.pominiete
+
+
+def test_nieustalony_akt_bazowy_to_powod(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+
+    raport = _przyjmij(s)
+
+    assert (
+        "research58/DU-2026-9.txt",
+        "akt bazowy nieustalony: brak w indeksie, tabeli AKTY_RECZNE i ZBIOR",
+    ) in raport.pominiete
+
+
+def test_nieustalony_rodzaj_bez_adresu_i_bez_html(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _zapisz(s.katalog / "research58" / "DU-2026-1510.txt", "# DU 2026 poz. 1510 - tekst\n\nArt. 1.\n")
+
+    raport = _przyjmij(s)
+
+    assert raport.przyjete == ()
+    assert any(powod.startswith("rodzaj nieustalony") for _, powod in raport.pominiete)
+
+
+def test_zla_nazwa_pliku_to_powod(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    plik = _zapisz(s.katalog / "research58" / "DU-2026-8.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    _zbior(s.zbior, [("R1", "DU/2000/5", f"{plik}:1")])
+
+    raport = _przyjmij(s)
+
+    assert ("research58/DU-2026-8.txt", "nazwa pliku nie zgadza się z nagłówkiem") in raport.pominiete
+
+
+def _oryginal(s: Swiat, nazwa: str, dzien: date) -> None:
+    """Plik oryginału z proxy o dacie modyfikacji `dzien`, czyli dacie pobrania."""
+    sciezka = _zapisz(s.oryginaly / nazwa, "oryginal proxy\n")
+    godzina = datetime(dzien.year, dzien.month, dzien.day, 12).timestamp()
+    os.utime(sciezka, (godzina, godzina))
+
+
+def test_kolizja_katalogu_tekstu_to_powod(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    pierwszy = _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    drugi = _zapisz(s.katalog / "research59" / "DU-2026-9.tekst.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1 inaczej.\n")
+    trzeci = _zapisz(s.katalog / "research59" / "DU-2026-9.inny.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1 trzeci.\n")
+    _oryginal(s, "DU-2026-9.tekst.txt", date(2026, 3, 4))
+    _oryginal(s, "DU-2026-9.inny.txt", date(2026, 3, 4))
+    _zbior(
+        s.zbior,
+        [("R1", "DU/2000/5", f"{pierwszy}:1"), ("R2", "DU/2000/5", f"{drugi}:1"), ("R3", "DU/2000/5", f"{trzeci}:1")],
+    )
+
+    raport = _przyjmij(s)
+
+    assert ("research59/DU-2026-9.tekst.txt", "kolizja katalogu tekstu") in raport.pominiete
+
+
+def test_drugi_tekst_z_data_pobrania_dostaje_osobny_katalog(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    pierwszy = _zapisz(s.katalog / "research58" / "DU-2026-9.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1.\n")
+    drugi = _zapisz(s.katalog / "research59" / "DU-2026-9.tekst.txt", _naglowek("DU", 2026, 9, "U") + "Art. 1 inaczej.\n")
+    _oryginal(s, "DU-2026-9.tekst.txt", date(2026, 3, 4))
+    _zbior(s.zbior, [("R1", "DU/2000/5", f"{pierwszy}:1"), ("R2", "DU/2000/5", f"{drugi}:1")])
+
+    raport = _przyjmij(s)
+
+    assert sorted(raport.przyjete) == ["akty/DU-2000-5/DU-2026-9-U", "akty/DU-2000-5/DU-2026-9-U-2026-03-04"]
+    assert (s.korzen / "akty/DU-2000-5/DU-2026-9-U-2026-03-04/tekst.txt").read_bytes().endswith(b"Art. 1 inaczej.\n")
+
+
+def test_sprawdz_zglasza_akt_pdf_bez_sumy_w_meta(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    zrodlo = _tekst_ustawy(s)
+    _indeks(s.indeks, [("DU-2000-5.tj-2024-7.txt", "DU/2000/5", "DU/2024/7", "2024-02-01")])
+    _zbior(s.zbior, [("R1", "DU/2000/5", f"{zrodlo}:6")])
+    _przyjmij(s)
+    akty_eli.przepisz_sciezki(s.zbior, korzen=s.korzen)
+    (s.korzen / "akty/DU-2000-5/DU-2024-7-U/akt.pdf").write_bytes(b"%PDF fikcyjny")
+
+    assert "akty/DU-2000-5/DU-2024-7-U: akt.pdf nie zgadza się z meta.json" in akty_eli.sprawdz(s.korzen).roznice
+
+
+def test_sprawdz_zglasza_wycinek_zmieniony_po_przyjeciu(tmp_path: Path) -> None:
+    s = _swiat(tmp_path)
+    _wycinek(s, "DU-2024-7.fragment-art99.txt", "Art. 99. Pierwotny.\n")
+    _przyjmij(s)
+    (s.korzen / "wycinki/DU-2024-7.fragment-art99.txt").write_text("Art. 99. Zmieniony.\n", encoding="utf-8")
+
+    assert "wycinki/DU-2024-7.fragment-art99.txt: suma nie zgadza się z SHA256SUMS" in akty_eli.sprawdz(s.korzen).roznice

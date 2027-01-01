@@ -21,6 +21,18 @@ class OpodatkowanieNowejFirmy(Enum):
     KARTA = auto()
 
 
+# Etykiety opodatkowań dla ekranu i odmów usługi. Leżą w danych, bo usługa nie importuje warstwy operacji.
+NAZWY_OPODATKOWANIA: tuple[tuple[OpodatkowanieNowejFirmy, str], ...] = (
+    (OpodatkowanieNowejFirmy.SKALA, "Skala podatkowa"),
+    (OpodatkowanieNowejFirmy.LINIOWY, "Podatek liniowy"),
+    (OpodatkowanieNowejFirmy.RYCZALT, "Ryczałt"),
+    (OpodatkowanieNowejFirmy.CIT, "CIT"),
+    (OpodatkowanieNowejFirmy.CIT_ESTONSKI, "CIT estoński"),
+    (OpodatkowanieNowejFirmy.U_WSPOLNIKOW, "U wspólników"),
+    (OpodatkowanieNowejFirmy.KARTA, "Karta podatkowa"),
+)
+
+
 class StatusCit(Enum):
     """Status podatnika CIT zwykłego. Zapisywany w `profil_cit.status`, program go nie zgaduje."""
 

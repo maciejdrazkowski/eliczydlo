@@ -88,6 +88,9 @@ id = "CALKOWITA"
 nazwa = "TEKST"
 dekret_id = "KLUCZ_NIEGOTOWY"
 
+[tabela.nieodtworzone]
+dekret_id = "moduł z dekretami nie jest jeszcze gotowy"
+
 [[tabela]]
 stara = "kopia_zapasowa"
 nowe = ["kopia_zapasowa_nowa"]

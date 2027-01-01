@@ -87,6 +87,55 @@ def test_zestaw_nieobslugiwany_odmawia_bez_katalogu(tmp_path: Path) -> None:
     assert not katalog.exists()
 
 
+# Opodatkowanie, którego żaden układ DOPUSZCZALNE nie ma dla tej formy, odmawia na polu Opodatkowanie, zanim dojdzie do księgi.
+# Spółka cywilna nie ma wtedy pola Księga, więc prośba o księgę byłaby na ekranie niewidoczna.
+@pytest.mark.parametrize(
+    ("forma", "opodatkowanie", "dopuszczalne"),
+    [
+        (Forma.JDG, OpodatkowanieNowejFirmy.CIT, "Skala podatkowa, Podatek liniowy, Ryczałt"),
+        (Forma.JDG, OpodatkowanieNowejFirmy.CIT_ESTONSKI, "Skala podatkowa, Podatek liniowy, Ryczałt"),
+        (Forma.JDG, OpodatkowanieNowejFirmy.U_WSPOLNIKOW, "Skala podatkowa, Podatek liniowy, Ryczałt"),
+        (Forma.SPOLKA_CYWILNA, OpodatkowanieNowejFirmy.SKALA, "U wspólników"),
+        (Forma.SPOLKA_CYWILNA, OpodatkowanieNowejFirmy.LINIOWY, "U wspólników"),
+        (Forma.SPOLKA_CYWILNA, OpodatkowanieNowejFirmy.RYCZALT, "U wspólników"),
+        (Forma.SPOLKA_CYWILNA, OpodatkowanieNowejFirmy.CIT, "U wspólników"),
+        (Forma.SPOLKA_CYWILNA, OpodatkowanieNowejFirmy.CIT_ESTONSKI, "U wspólników"),
+        (Forma.SPOLKA_ZOO, OpodatkowanieNowejFirmy.SKALA, "CIT, CIT estoński"),
+        (Forma.SPOLKA_ZOO, OpodatkowanieNowejFirmy.LINIOWY, "CIT, CIT estoński"),
+        (Forma.SPOLKA_ZOO, OpodatkowanieNowejFirmy.RYCZALT, "CIT, CIT estoński"),
+        (Forma.SPOLKA_ZOO, OpodatkowanieNowejFirmy.U_WSPOLNIKOW, "CIT, CIT estoński"),
+    ],
+)
+def test_opodatkowanie_bez_ukladu_formy_odmawia_na_opodatkowaniu(
+    tmp_path: Path, forma: Forma, opodatkowanie: OpodatkowanieNowejFirmy, dopuszczalne: str
+) -> None:
+    katalog = tmp_path / "firma"
+    polecenie = _polecenie(katalog, forma=forma, opodatkowanie=opodatkowanie)
+
+    with pytest.raises(Odmowa) as blad:
+        usluga.firma_zaloz(_program(tmp_path), polecenie)
+
+    assert blad.value.kod == "rdzen.zestaw_nieobslugiwany"
+    assert blad.value.pole == "opodatkowanie"
+    assert blad.value.komunikat == (
+        f"Program nie zakłada firmy z tym opodatkowaniem. Dopuszczalne opodatkowania tej formy: {dopuszczalne}."
+    )
+    assert not katalog.exists()
+
+
+def test_spolka_cywilna_u_wspolnikow_bez_ksiegi_prosi_o_ksiege(tmp_path: Path) -> None:
+    katalog = tmp_path / "firma"
+    polecenie = _polecenie(
+        katalog, forma=Forma.SPOLKA_CYWILNA, opodatkowanie=OpodatkowanieNowejFirmy.U_WSPOLNIKOW
+    )
+
+    with pytest.raises(Odmowa) as blad:
+        usluga.firma_zaloz(_program(tmp_path), polecenie)
+
+    assert (blad.value.kod, blad.value.pole) == ("rdzen.ksiega_brak", "ksiega")
+    assert not katalog.exists()
+
+
 def test_brak_firmy_odmawia_przy_aktualizacji(tmp_path: Path) -> None:
     with pytest.raises(Odmowa) as blad:
         usluga.baza_aktualizuj(_program(tmp_path), AktualizujBaze())

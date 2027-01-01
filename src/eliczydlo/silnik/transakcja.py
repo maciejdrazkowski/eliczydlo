@@ -7,6 +7,10 @@ zagnieżdża `BEGIN`. Commit następuje tylko na wyjściu z bloku zewnętrznego.
 `conn.commit()` w środku bloku kasuje savepointy SQLite, więc wycofanie nie ma dokąd
 wrócić. Taki stan zgłasza `BladTransakcji` zamiast po cichu zostawiać część zapisów.
 
+Przy pełnym dysku, błędzie IO, braku pamięci i przerwaniu SQLite sam wycofuje transakcję.
+Wtedy pierwotny błąd idzie dalej bez zmiany, a `BladTransakcji` zostaje dla bloku zakończonego
+w środku przez kod programu.
+
 Operacje nieodwracalne poza bazą (plik na dysku) rejestruje się przez
 `po_zatwierdzeniu`. Wykonują się dopiero po udanym commicie.
 """
@@ -23,8 +27,21 @@ class BladTransakcji(ValueError):
 
 
 _KOMUNIKAT_ZAKONCZONEGO_BLOKU = (
-    "Blok transakcji został zakończony w środku przez commit, rollback albo SQLite. "
+    "Blok transakcji został zakończony w środku przez commit albo rollback. "
     "Zapisy zrobione wcześniej mogą już być w bazie, a akcje po zatwierdzeniu nie zostały wykonane."
+)
+
+
+# Zajętość (BUSY, LOCKED) oznacza, że inny proces trzyma bazę. FULL, IOERR, INTERRUPT i NOMEM SQLite
+# wycofuje sam (dokumentacja SQLite, "Response To Errors Within A Transaction"). Ta jedna lista decyduje,
+# które błędy idą do wołającego bez zmiany.
+_KODY_ZAJETOSCI = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+_KODY_PRZEPUSZCZANE = (
+    *_KODY_ZAJETOSCI,
+    sqlite3.SQLITE_FULL,
+    sqlite3.SQLITE_IOERR,
+    sqlite3.SQLITE_INTERRUPT,
+    sqlite3.SQLITE_NOMEM,
 )
 
 
@@ -64,21 +81,30 @@ def transakcja(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     except BaseException as wyjatek:
         # Stan sprawdza się przed wycofaniem, bo rollback bez transakcji nie zgłasza błędu.
         zakonczony = zewnetrzny and not conn.in_transaction
-        _wycofaj(conn, stos, nazwa, zewnetrzny)
-        if zakonczony and not (isinstance(wyjatek, sqlite3.Error) and zajeta(wyjatek)):
+        _wycofaj(conn, stos, nazwa, zewnetrzny, wyjatek)
+        if zakonczony and not _przepuszczany(wyjatek):
             raise BladTransakcji(_KOMUNIKAT_ZAKONCZONEGO_BLOKU) from wyjatek
         raise
     _zatwierdz(conn, stos, nazwa, zewnetrzny)
 
 
-def _wycofaj(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
+def _wycofaj(
+    conn: sqlite3.Connection,
+    stos: list[list[Callable[[], None]]],
+    nazwa: str,
+    zewnetrzny: bool,
+    przyczyna: BaseException,
+) -> None:
     try:
         if zewnetrzny:
             conn.rollback()
-        else:
+        # Gdy SQLite wycofał cały blok przy przepuszczanym błędzie, savepointu już nie ma i nie ma czego cofać.
+        elif conn.in_transaction or not _przepuszczany(przyczyna):
             conn.execute(f"ROLLBACK TO {nazwa}")
             conn.execute(f"RELEASE {nazwa}")
     except sqlite3.Error as blad:
+        if _przepuszczany(blad):
+            raise
         raise BladTransakcji(
             f"Nie da się wycofać bloku transakcji ({nazwa}): {blad}. "
             "Prawdopodobnie wywołano `commit` w środku bloku, kasując savepointy."
@@ -87,12 +113,21 @@ def _wycofaj(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], naz
         _zdejmij(conn, stos, zewnetrzny)
 
 
+def _kod(blad: sqlite3.Error) -> int:
+    # Kod rozszerzony, np. SQLITE_IOERR_WRITE, ma w dolnych ośmiu bitach kod podstawowy.
+    return blad.sqlite_errorcode & 0xFF
+
+
 def zajeta(blad: sqlite3.Error) -> bool:
     """Czy błąd oznacza, że inny proces trzyma bazę. To nie jest błąd programu, więc wołający może go pokazać i ponowić."""
-    return isinstance(blad, sqlite3.OperationalError) and blad.sqlite_errorcode in (
-        sqlite3.SQLITE_BUSY,
-        sqlite3.SQLITE_LOCKED,
-    )
+    return isinstance(blad, sqlite3.OperationalError) and _kod(blad) in _KODY_ZAJETOSCI
+
+
+def _przepuszczany(blad: BaseException) -> bool:
+    # SQLite zgłasza SQLITE_NOMEM jako MemoryError, nie jako sqlite3.Error.
+    if isinstance(blad, MemoryError):
+        return True
+    return isinstance(blad, sqlite3.Error) and _kod(blad) in _KODY_PRZEPUSZCZANE
 
 
 def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
@@ -105,10 +140,10 @@ def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], n
             conn.commit()
         else:
             conn.execute(f"RELEASE {nazwa}")
-    except sqlite3.Error as blad:
-        _wycofaj(conn, stos, nazwa, zewnetrzny)
-        # Zajęta baza przy commicie zostawia nietknięty stan, więc błąd idzie dalej jako zajętość.
-        if zajeta(blad):
+    except (sqlite3.Error, MemoryError) as blad:
+        _wycofaj(conn, stos, nazwa, zewnetrzny, blad)
+        # Zajętość i błędy, które SQLite wycofał sam, idą dalej bez zmiany.
+        if _przepuszczany(blad):
             raise
         raise BladTransakcji(f"Nie udało się zatwierdzić bloku transakcji: {blad}") from blad
     akcje = _zdejmij(conn, stos, zewnetrzny)

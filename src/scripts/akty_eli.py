@@ -62,6 +62,15 @@ PODSTAWA = re.compile(r"Opracowano na podstawie: t\.j\. (.*?)\. To t\.j\.", re.D
 POZYCJA = re.compile(r"(?:z (\d{4}) r\. poz\. )?(\d+)")
 ZMIANA = re.compile(r"^\s*- Dz\. ?U\. (\d{4}) poz\. (\d+)")
 ZNACZNIK_ZMIAN = "odnotowano zmiany"
+#: Powody pominięcia, które są zwykłym stanem katalogu research, a nie błędem. Reszta pominięć kończy przyjęcie kodem 1.
+POWODY_ZWYKLE = frozenset(
+    {
+        "duplikat: ten sam tekst już przyjęty",
+        "katalog roboczy, nie tekst aktu",
+        "nie plik tekstu (txt)",
+        "metadane lub odniesienia aktu, nie tekst",
+    }
+)
 
 #: Pola `meta.json` w stałej kolejności. `null` wolno tylko w trzech z nich.
 POLA_META = (
@@ -341,14 +350,16 @@ def czytaj_zbior(sciezka: Path) -> list[dict[str, str]]:
 
 
 def _akty_po_pliku(wiersze: list[dict[str, str]]) -> dict[str, Counter[str]]:
-    """Dla nazwy pliku zlicza `akt_eli` wierszy ZBIOR, które wskazują ten plik."""
+    """Dla nazwy pliku zlicza `akt_eli` wierszy ZBIOR, które wskazują ten plik. Pusty `akt_eli` nie wskazuje aktu."""
     wynik: dict[str, Counter[str]] = {}
     for w in wiersze:
         rozbicie = _rozbij_linie(w["eli_plik_linia"])
         if rozbicie is None:
             continue
         nazwa = rozbicie[0].rsplit("/", 1)[-1]
-        wynik.setdefault(nazwa, Counter())[w["akt_eli"].strip()] += 1
+        akt = w["akt_eli"].strip()
+        if akt:
+            wynik.setdefault(nazwa, Counter())[akt] += 1
     return wynik
 
 
@@ -409,13 +420,14 @@ def _plan(
     elif naglowek.html and TJ.search(z.nazwa) is not None:
         # Tekst HTML z nazwą `.tj-` to tekst jednolity, czyli rodzaj U.
         rodzaj = "U"
-    elif naglowek.eli in AKTY_RECZNE:
-        # Tekst HTML bez tj to samodzielny akt, bo tytuł w API nie jest obwieszczeniem.
+    elif naglowek.html and AKTY_RECZNE.get(naglowek.eli) == naglowek.eli:
+        # Tekst HTML bez tj to samodzielny akt, bo tytuł w API nie jest obwieszczeniem. Wpis tabeli musi wskazywać ten sam akt.
         rodzaj = "T"
     else:
-        return "rodzaj nieustalony: brak adresu PDF i nazwa bez tj"
+        return "rodzaj nieustalony: brak adresu PDF, a tekst nie jest HTML z tj ani samodzielnym aktem z AKTY_RECZNE"
     adres = naglowek.adres
     if adres is None:
+        # Bez adresu PDF rodzaj ustala się tylko z HTML, więc tu tekst jest z text.html.
         pub, rok, poz = naglowek.eli.split("/")
         adres = f"https://api.sejm.gov.pl/eli/acts/{pub}/{rok}/{poz}/text.html"
 
@@ -423,6 +435,8 @@ def _plan(
     if wpis is not None:
         if wpis.tekst != naglowek.eli:
             return "indeks podaje inny tekst niż nagłówek"
+        if not wpis.akt:
+            return "indeks podaje pusty akt bazowy"
         akt = wpis.akt
     elif naglowek.eli in AKTY_RECZNE:
         akt = AKTY_RECZNE[naglowek.eli]
@@ -534,14 +548,46 @@ def _miejsce(
     return None
 
 
+def _czytaj_sumy(sciezka: Path) -> dict[str, str]:
+    """Sumy z `SHA256SUMS` po nazwie pliku. Brak pliku to brak sum."""
+    if not sciezka.is_file():
+        return {}
+    wynik: dict[str, str] = {}
+    for linia in sciezka.read_text(encoding="utf-8").splitlines():
+        suma, _, nazwa = linia.partition("  ")
+        wynik[nazwa] = suma
+    return wynik
+
+
 def _zapisz_wycinki(korzen: Path, do_kopii: list[tuple[str, bytes]]) -> None:
-    """Zapisuje wycinki i przelicza `SHA256SUMS` z tego, co jest w katalogu."""
+    """Zapisuje wycinki i przelicza `SHA256SUMS`. Najpierw sprawdza stare sumy i nie nadpisuje wycinka o innej treści.
+
+    Plik w katalogu bez sumy w `SHA256SUMS` nie jest przyjmowany, bo nie wiadomo, skąd się wziął. Sumy sprawdza się
+    przed jakimkolwiek zapisem, więc błąd `ValueError` nie zostawia połowy wycinków.
+    """
     katalog = korzen / "wycinki"
+    sumy = _czytaj_sumy(katalog / "SHA256SUMS")
+    if katalog.is_dir():
+        for p in sorted(katalog.iterdir()):
+            if p.name == "SHA256SUMS":
+                continue
+            if p.name not in sumy:
+                raise ValueError(f"wycinki/{p.name}: brak sumy w SHA256SUMS")
+            if sha256(p.read_bytes()) != sumy[p.name]:
+                raise ValueError(f"wycinki/{p.name}: suma nie zgadza się z SHA256SUMS")
+        for nazwa in sumy:
+            if not (katalog / nazwa).is_file():
+                raise ValueError(f"wycinki/{nazwa}: w SHA256SUMS, brak pliku")
+    for nazwa, dane in do_kopii:
+        cel = katalog / nazwa
+        if cel.is_file() and sha256(cel.read_bytes()) != sha256(dane):
+            raise ValueError(f"wycinki/{nazwa}: plik o tej nazwie ma inną treść, nie nadpisuje się")
     katalog.mkdir(parents=True, exist_ok=True)
     for nazwa, dane in do_kopii:
-        (katalog / nazwa).write_bytes(dane)
-    sumy = [f"{sha256((katalog / p.name).read_bytes())}  {p.name}\n" for p in sorted(katalog.iterdir()) if p.name != "SHA256SUMS"]
-    (katalog / "SHA256SUMS").write_text("".join(sumy), encoding="utf-8")
+        if not (katalog / nazwa).is_file():
+            (katalog / nazwa).write_bytes(dane)
+    wpisy = [f"{sha256((katalog / p.name).read_bytes())}  {p.name}\n" for p in sorted(katalog.iterdir()) if p.name != "SHA256SUMS"]
+    (katalog / "SHA256SUMS").write_text("".join(wpisy), encoding="utf-8")
 
 
 def przyjmij(
@@ -730,10 +776,7 @@ def _kontroluj_wycinki(korzen: Path, roznice: list[str]) -> None:
     if not sumy_plik.is_file():
         roznice.append("wycinki/SHA256SUMS: brak pliku")
         return
-    wpisy: dict[str, str] = {}
-    for linia in sumy_plik.read_text(encoding="utf-8").splitlines():
-        s, _, nazwa = linia.partition("  ")
-        wpisy[nazwa] = s
+    wpisy = _czytaj_sumy(sumy_plik)
     for p in sorted(katalog.iterdir()):
         if p.name == "SHA256SUMS":
             continue
@@ -746,19 +789,18 @@ def _kontroluj_wycinki(korzen: Path, roznice: list[str]) -> None:
             roznice.append(f"wycinki/{nazwa}: w SHA256SUMS, brak pliku")
 
 
-def _kontroluj_sciezki(korzen: Path, roznice: list[str]) -> int:
-    """Sprawdza każdy wiersz `zbior-sciezki.tsv`. Zwraca liczbę wierszy z nowym miejscem."""
+def _kontroluj_sciezki(korzen: Path, roznice: list[str]) -> None:
+    """Sprawdza każdy wiersz `zbior-sciezki.tsv`."""
     plik = korzen / "zbior-sciezki.tsv"
     if not plik.is_file():
         roznice.append("zbior-sciezki.tsv: brak pliku")
-        return 0
-    zajete = 0
+        return
     with plik.open(encoding="utf-8", newline="") as f:
         czytnik = csv.reader(f, delimiter="\t")
         naglowek = next(czytnik, None)
         if naglowek is None or tuple(naglowek) != KOLUMNY_SCIEZEK:
             roznice.append("zbior-sciezki.tsv: zły nagłówek")
-            return 0
+            return
         for nr, wiersz in enumerate(czytnik, start=2):
             if len(wiersz) != len(KOLUMNY_SCIEZEK):
                 roznice.append(f"zbior-sciezki.tsv:{nr}: zła liczba kolumn")
@@ -768,7 +810,6 @@ def _kontroluj_sciezki(korzen: Path, roznice: list[str]) -> int:
                 if nowa:
                     roznice.append(f"zbior-sciezki.tsv:{nr}: numer linii bez pliku")
                 continue
-            zajete += 1
             nowy = Path(nowy_p)
             if nowy.is_absolute() or ".." in nowy.parts or not (korzen / nowy).is_file():
                 roznice.append(f"zbior-sciezki.tsv:{nr}: nowy plik {nowy_p} poza repozytorium albo brak")
@@ -786,7 +827,22 @@ def _kontroluj_sciezki(korzen: Path, roznice: list[str]) -> int:
                 roznice.append(f"zbior-sciezki.tsv:{nr}: linia postępu proxy")
             elif linie_stare[i_stara - 1] != linie_nowe[i_nowa - 1]:
                 roznice.append(f"zbior-sciezki.tsv:{nr}: treść linii nie zgadza się ze źródłem")
-    return zajete
+
+
+def _kontroluj_uklad(korzen: Path, roznice: list[str]) -> None:
+    """Katalogi w `akty/` w układzie `akty/<AKT>/<TEKST>/`.
+
+    Pusty akt bazowy zapisuje tekst o jeden poziom płycej, więc `meta.json` leży wtedy bezpośrednio w `akty/`.
+    """
+    for akt in sorted((korzen / "akty").iterdir()):
+        if not akt.is_dir():
+            roznice.append(f"akty/{akt.name}: plik poza katalogiem aktu")
+            continue
+        if (akt / "meta.json").is_file() or (akt / "tekst.txt").is_file():
+            roznice.append(f"akty/{akt.name}: tekst poza katalogiem tekstu")
+        for tekst in sorted(akt.iterdir()):
+            if tekst.is_dir() and not (tekst / "meta.json").is_file():
+                roznice.append(f"akty/{akt.name}/{tekst.name}: katalog tekstu bez meta.json")
 
 
 def sprawdz(korzen: Path) -> Raport:
@@ -797,6 +853,8 @@ def sprawdz(korzen: Path) -> Raport:
     roznice: list[str] = []
     if not (korzen / "akty").is_dir():
         roznice.append("brak katalogu akty/")
+    else:
+        _kontroluj_uklad(korzen, roznice)
     przyjete: list[str] = []
     for meta_plik in sorted(korzen.glob("akty/*/*/meta.json")):
         przyjete.append(meta_plik.parent.relative_to(korzen).as_posix())
@@ -857,6 +915,8 @@ class RaportBrzmien:
     sprawy: tuple[str, ...]
     zapisane: tuple[str, ...]
     do_przyjecia: tuple[str, ...]
+    # Sprawy, przy których jednostka ma już zapisaną wersję, więc zapis jest nieaktualny.
+    sprawy_z_zapisem: tuple[str, ...]
 
 
 _NAGLOWEK_JEDNOSTEK = (
@@ -873,9 +933,10 @@ def brzmienia(
 ) -> RaportBrzmien:
     """Zapisuje brzmienia jednostek wszystkich podstaw z `pakiet` i zwraca, co się zmieniło.
 
-    Nowa jednostka i nowa wersja zapisują się od razu. Zmieniona treść już zapisanej wersji zapisuje
-    się tylko dla klucza `ELI#jednostka` z `zgody`; bez niego jednostka zostaje w pliku bez zmian.
-    Klucz z `zgody`, którego nie ma wśród podstaw, to `ValueError` przed jakimkolwiekzapisem.
+    Nowa jednostka i nowa wersja zapisują się od razu. Zmieniona treść już zapisanej wersji albo jej przesunięty
+    `od`, `stan_prawny` lub `eli_tekstu` zapisuje się tylko dla klucza `ELI#jednostka` z `zgody`; bez niego jednostka
+    zostaje w pliku bez zmian. Klucz z `zgody`, którego nie ma wśród podstaw, to `ValueError` przed jakimkolwiek zapisem.
+    Zapis z błędną sumą wersji to też `ValueError`. Sprawa przy jednostce, która ma już zapis, wraca w `sprawy_z_zapisem`.
     """
     podstawy = sorted({(p.eli, p.jednostka) for _, p in (*podstawy_regul(pakiet), *podstawy_danych(pakiet))})
     # Zgodę dostaje też rodzic litery albo tiretu, bo to jego zapis wymaga przyjęcia zmiany.
@@ -886,17 +947,31 @@ def brzmienia(
     if nieznane:
         raise ValueError(f"klucz z --przyjmij nie jest podstawą przepisów: {', '.join(nieznane)}")
     wykaz = _wykaz_tekstow(pakiet / "przepisy" / "akty.toml")
+    # Zapisy czyta się przed pierwszym zapisem, żeby błąd sumy zatrzymał cały bieg, a nie pół plików.
+    zapisy = {eli: _czytaj_zapis(_plik_jednostek(pakiet, eli)) for eli in sorted({e for e, _ in podstawy})}
     sprawy: list[str] = []
+    sprawy_z_zapisem: list[str] = []
+
+    def zglos(eli: str, jednostka: str, powod: str) -> None:
+        sprawa = f"{eli}#{jednostka}: {powod}"
+        sprawy.append(sprawa)
+        if jednostka in zapisy[eli]:
+            sprawy_z_zapisem.append(sprawa)
+
     nowe: dict[str, dict[str, tuple[Wersja, ...]]] = {}
     for eli, jednostka in podstawy:
-        klucz = f"{eli}#{jednostka}"
         wersje = _wersje_podstawy(eli, jednostka, wykaz, korzen)
         if isinstance(wersje, str):
-            # Literę i tiret czyta się z rodzica, więc zapis rodzica wystarcza, gdy wycięcie litery się nie udaje.
+            # Literę i tiret czyta się z rodzica, więc zapis rodzica wystarcza, gdy wycięcie litery się nie uda.
+            # Rodzic musi jednak mieć tę literę albo tiret w najnowszej wersji, inaczej to sprawa, a nie cicha zamiana.
             rodzic = _rodzic_jednostki(jednostka)
             wersje_rodzica = None if rodzic is None else _wersje_podstawy(eli, rodzic, wykaz, korzen)
             if rodzic is None or not isinstance(wersje_rodzica, tuple):
-                sprawy.append(f"{klucz}: {wersje}")
+                zglos(eli, jednostka, wersje)
+                continue
+            brak = _brak_oznaczenia(jednostka, wersje_rodzica[-1].tresc)
+            if brak is not None:
+                zglos(eli, jednostka, brak)
                 continue
             nowe.setdefault(eli, {})[rodzic] = wersje_rodzica
             continue
@@ -904,15 +979,15 @@ def brzmienia(
     zapisane: list[str] = []
     do_przyjecia: list[str] = []
     for eli, wersje_jednostek in sorted(nowe.items(), key=lambda para: para[0]):
-        sciezka = pakiet / "przepisy" / "jednostki" / f"{eli.replace('/', '-')}.toml"
-        zapis = _czytaj_zapis(sciezka)
+        sciezka = _plik_jednostek(pakiet, eli)
+        zapis = zapisy[eli]
         for jednostka, wersje in sorted(wersje_jednostek.items(), key=lambda para: para[0]):
             klucz = f"{eli}#{jednostka}"
             stare = zapis.get(jednostka)
             if stare is None:
                 zapis[jednostka] = wersje
                 zapisane.append(klucz)
-            elif _zmieniona_tresc(stare, wersje):
+            elif _zmieniona_tresc(stare, wersje) or _przesunieta_wersja(stare, wersje):
                 if klucz in zgody:
                     zapis[jednostka] = wersje
                     zapisane.append(klucz)
@@ -931,7 +1006,35 @@ def brzmienia(
         sprawy=tuple(sorted(sprawy)),
         zapisane=tuple(zapisane),
         do_przyjecia=tuple(do_przyjecia),
+        sprawy_z_zapisem=tuple(sorted(sprawy_z_zapisem)),
     )
+
+
+def _plik_jednostek(pakiet: Path, eli: str) -> Path:
+    return pakiet / "przepisy" / "jednostki" / f"{eli.replace('/', '-')}.toml"
+
+
+_LITERA_NA_KONCU = re.compile(r" lit\. ([a-z]+)$")
+_TIRET_NA_KONCU = re.compile(r" tiret (\d+)$")
+
+
+def _brak_oznaczenia(jednostka: str, tresc: str) -> str | None:
+    """Powód, gdy w brzmieniu rodzica nie ma litery albo tiretu wskazanych w jednostce, albo `None`, gdy są.
+
+    Litera to wiersz zaczynający się od `z)`, tiret to wiersz zaczynający się od myślnika. Liczy się tylko
+    istnienie: która to litera albo który tiret, zostaje na odpowiedzialność tekstu, który ich nie wskazuje.
+    """
+    litera = _LITERA_NA_KONCU.search(jednostka)
+    if litera is not None:
+        if re.search(rf"^[<\[]?{re.escape(litera.group(1))}\)(?:\s|$)", tresc, re.MULTILINE) is None:
+            return f"brak litery {litera.group(1)} w brzmieniu rodzica"
+        return None
+    tiret = _TIRET_NA_KONCU.search(jednostka)
+    if tiret is not None:
+        tirety = sum(1 for wiersz in tresc.splitlines() if wiersz.lstrip().startswith(("–", "-")))
+        if tirety < int(tiret.group(1)):
+            return f"brak tiretu {tiret.group(1)} w brzmieniu rodzica"
+    return None
 
 
 def _wykaz_tekstow(akty: Path) -> dict[str, tuple[TekstWykazu, ...]]:
@@ -970,8 +1073,19 @@ _MIESIACE = {
 _ARTYKUL_1 = re.compile(r"^\s*Art\. 1\. ", re.MULTILINE)
 _ARTYKUL_2 = re.compile(r"^\s*Art\. 2\. ", re.MULTILINE)
 _ARTYKUL_14 = re.compile(r"^\s*Art\. 14\. ", re.MULTILINE)
-# Punkt zmiany: `10) w art. 60 uchyla się ust. 2 i 3;`. Grupy: numer punktu, artykuł, lista ustępów.
-_UCHYLENIE = re.compile(r"(\d+)\) w art\. (\d+[a-z]*) uchyla się (ust\. \d+[a-z]*(?:(?:, | i )\d+[a-z]*)*);")
+# Punkt uchylający ustępy: `10) w art. 60 uchyla się ust. 2 i 3;`, `… ust. 2–4.`. Dopasowanie jest całego punktu, bo punkt
+# w innej formie nie jest uchyleniem tego artykułu, tylko sprawą do sprawdzenia.
+_NUMER_USTEPU = r"(?:\d+[a-z]*|\d+–\d+)"
+_UCHYLENIE_USTEPOW = re.compile(rf"(\d+)\) w art\. (\d+[a-z]*) uchyla się ust\. ({_NUMER_USTEPU}(?:(?:, | i ){_NUMER_USTEPU})*)[;.]")
+# Punkt uchylający cały artykuł: `10) w art. 60 uchyla się;`.
+_UCHYLENIE_ARTYKULU = re.compile(r"(\d+)\) w art\. (\d+[a-z]*) uchyla się[;.]")
+_ZAKRES_USTEPOW = re.compile(r"(\d+)–(\d+)")
+# Punkty artykułu 1 rozdziela się po kropce, średniku albo dwukropku przed numerem punktu.
+_PUNKTY_ZMIANY = re.compile(r"(?<=[;.:]) (?=\d+[a-z]*\) )")
+# Nowelizacja ma jeden układ zmian w artykule 1. Inaczej nie wiadomo, którego aktu dotyczą punkty.
+_WPROWADZA_ZMIANY = re.compile(r"wprowadza się (?:następujące )?zmiany")
+# Stopka strony z wydruku PDF: data na końcu strony i `©Kancelaria Sejmu` z numerem strony po wysunięciu strony. Stoi w środku punktu, więc przed podziałem na punkty trzeba ją usunąć.
+_STOPKA_STRONY = re.compile(r"(?:\d{4}-\d{2}-\d{2}\s+)?\s*©Kancelaria Sejmu\s+s\. \d+/\d+")
 _ZAKRES_PKT = re.compile(r"(\d+)(?:–(\d+))?")
 _DATA_WEJSCIA = re.compile(r"które wchodzą w życie z dniem (\d{1,2}) (\S+) (\d{4}) r\.")
 
@@ -1011,17 +1125,62 @@ def dzien_uchylenia_z_nowelizacji(tekst: str, jednostka: str) -> date | None:
     """Dzień wejścia w życie uchylenia `jednostka` z tekstu nowelizacji; `None`, gdy go nie uchyla.
 
     Uchylenie to punkt artykułu 1 (`10) w art. 60 uchyla się ust. 2 i 3;`), a dzień bierze się z artykułu 14.
-    Uchylenie bez daty to `ValueError`: bez daty nie ma podstawy zapisu.
+    Uchylony ustęp kończy też swoje jednostki podrzędne, a uchylony artykuł wszystkie swoje jednostki. Punkt,
+    który wspomina ten artykuł i uchylenie w innej formie, to `ValueError`: nie wiadomo, co uchyla.
+    Uchylenie bez daty to też `ValueError`: bez daty nie ma podstawy zapisu.
     """
-    art_1 = " ".join(_blok(tekst, _ARTYKUL_1, _ARTYKUL_2).split())
+    art_1 = " ".join(_STOPKA_STRONY.sub(" ", _blok(tekst, _ARTYKUL_1, _ARTYKUL_2)).split())
     if not art_1:
         raise ValueError("brak art. 1 w nowelizacji")
-    art_14 = " ".join(_blok(tekst, _ARTYKUL_14, None).split())
-    for uchylenie in _UCHYLENIE.finditer(art_1):
-        klucze = {f"art. {uchylenie.group(2)} ust. {ust}" for ust in re.findall(r"\d+[a-z]*", uchylenie.group(3))}
-        if jednostka in klucze:
-            return _dzien_wejscia_punktu(art_14, uchylenie.group(1))
+    if len(_WPROWADZA_ZMIANY.findall(art_1)) != 1:
+        raise ValueError("art. 1 nowelizacji nie ma jednego układu zmian, poza znanym układem")
+    art_14 = " ".join(_STOPKA_STRONY.sub(" ", _blok(tekst, _ARTYKUL_14, None)).split())
+    # Pierwsza para słów jednostki to przepis, np. `art. 60` albo `§ 6`; reszta to ustęp i punkt.
+    rodzaj, numer = jednostka.split(" ")[:2]
+    przepis = re.compile(re.escape(f"{rodzaj} {numer}") + r"(?![\da-z])")
+    numer_punktu: str | None = None
+    for punkt in _PUNKTY_ZMIANY.split(art_1):
+        if "uchyl" not in punkt or przepis.search(punkt) is None:
+            continue
+        zmiana = _uchylenie_punktu(punkt)
+        if zmiana is None:
+            raise ValueError(f"uchylenie {rodzaj} {numer} w nierozpoznanej formie: {punkt}")
+        numer_z_punktu, uchylone = zmiana
+        if numer_punktu is None and any(_obejmuje(jednostka, u) for u in uchylone):
+            numer_punktu = numer_z_punktu
+    return None if numer_punktu is None else _dzien_wejscia_punktu(art_14, numer_punktu)
+
+
+def _uchylenie_punktu(punkt: str) -> tuple[str, tuple[str, ...]] | None:
+    """Numer punktu i uchylone jednostki (`art. 60`, `art. 60 ust. 2`) albo `None`, gdy punkt uchyla w innej formie."""
+    ustepy = _UCHYLENIE_USTEPOW.fullmatch(punkt)
+    if ustepy is not None:
+        numer, artykul, lista = ustepy.groups()
+        return numer, tuple(f"art. {artykul} ust. {u}" for u in _ustepy_z_listy(lista))
+    artykul = _UCHYLENIE_ARTYKULU.fullmatch(punkt)
+    if artykul is not None:
+        return artykul.group(1), (f"art. {artykul.group(2)}",)
     return None
+
+
+def _ustepy_z_listy(lista: str) -> list[str]:
+    """Numery ustępów z listy `2, 3 i 4a–6`. Zakres odwrócony to błąd."""
+    wynik: list[str] = []
+    for czesc in re.split(r", | i ", lista):
+        zakres = _ZAKRES_USTEPOW.fullmatch(czesc)
+        if zakres is None:
+            wynik.append(czesc)
+            continue
+        lo, hi = int(zakres.group(1)), int(zakres.group(2))
+        if lo > hi:
+            raise ValueError(f"zakres ustępów odwrócony: {czesc}")
+        wynik.extend(str(n) for n in range(lo, hi + 1))
+    return wynik
+
+
+def _obejmuje(jednostka: str, uchylona: str) -> bool:
+    """Czy uchylona jednostka to ta sama jednostka albo nadrzędna: `art. 60` obejmuje `art. 60 ust. 1`."""
+    return jednostka == uchylona or jednostka.startswith(uchylona + " ")
 
 
 def _wersje_podstawy(
@@ -1046,6 +1205,20 @@ def _tresc_bez_bialych(tresc: str | None) -> str | None:
     return " ".join(_NAGLOWEK_PARAGRAFU.sub("", tresc, count=1).split())
 
 
+def _niezgodny_z_meta(katalog: Path, dane: bytes) -> str | None:
+    """Powód, gdy `tekst.txt` nie zgadza się z `meta.json` w tym samym katalogu, albo `None`, gdy się zgadza."""
+    meta_plik = katalog / "meta.json"
+    if not meta_plik.is_file():
+        return "brak meta.json obok tekstu"
+    try:
+        meta = _czytaj_meta(meta_plik)
+    except (OSError, ValueError) as blad:
+        return f"meta.json nieczytelny: {blad}"
+    if sha256(dane) != meta.get("sha256_txt"):
+        return "suma tekst.txt nie zgadza się z meta.json"
+    return None
+
+
 def _wersje_jednostki(
     jednostka: str, teksty: tuple[TekstWykazu, ...], korzen: Path
 ) -> tuple[Wersja, ...] | str:
@@ -1056,16 +1229,20 @@ def _wersje_jednostki(
         sciezka = korzen / tekst.plik
         if not sciezka.is_file():
             return f"brak pliku tekstu {tekst.plik}"
+        dane = sciezka.read_bytes()
+        powod = _niezgodny_z_meta(sciezka.parent, dane)
+        if powod is not None:
+            return f"{powod}: {tekst.eli_tekstu}"
         if tekst.nowelizacja:
             # Nowelizacja nieujednolicona nie jest tekstem jednolitym: z niej czyta się tylko uchylenie tej jednostki.
             try:
-                dzien_uchylenia = dzien_uchylenia_z_nowelizacji(sciezka.read_text(encoding="utf-8"), jednostka)
+                dzien_uchylenia = dzien_uchylenia_z_nowelizacji(dane.decode("utf-8"), jednostka)
             except ValueError as blad:
                 return f"{blad}: {tekst.eli_tekstu}"
             if dzien_uchylenia is not None:
                 odcinki.append(_Odcinek(dzien_uchylenia, tekst.stan_prawny, tekst.eli_tekstu, None))
             continue
-        surowy = popraw_magazyn(tekst.eli_tekstu, sciezka.read_bytes().decode("utf-8"))
+        surowy = popraw_magazyn(tekst.eli_tekstu, dane.decode("utf-8"))
         wycieta = wytnij_jednostke(surowy, jednostka)
         if wycieta is None:
             # Starsze wydanie sprzed dodania jednostki: jej wtedy nie było. Jednostka, która zniknęła, to sprawa.
@@ -1143,23 +1320,39 @@ def _zmieniona_tresc(stare: tuple[Wersja, ...], nowe: tuple[Wersja, ...]) -> boo
     return any(_tresc_bez_bialych(w.tresc) not in obecne for w in stare)
 
 
+def _przesunieta_wersja(stare: tuple[Wersja, ...], nowe: tuple[Wersja, ...]) -> bool:
+    """Czy zapisana wersja ma inny `od`, `stan_prawny` albo `eli_tekstu` niż odczytana, choć jej treść została.
+
+    Zmiana `do` i nowa wersja nie przesuwają zapisanej wersji, więc nie wymagają zgody.
+    """
+    obecne = {(w.od, w.stan_prawny, w.eli_tekstu, _tresc_bez_bialych(w.tresc)) for w in nowe}
+    return any((w.od, w.stan_prawny, w.eli_tekstu, _tresc_bez_bialych(w.tresc)) not in obecne for w in stare)
+
+
 def _czytaj_zapis(sciezka: Path) -> dict[str, tuple[Wersja, ...]]:
+    """Zapisane wersje jednostek. Suma każdej wersji musi zgadzać się z treścią, bo ręczna zmiana treści nie jest zapisem."""
     if not sciezka.is_file():
         return {}
     with sciezka.open("rb") as plik:
         dane = tomllib.load(plik)
     wynik: dict[str, tuple[Wersja, ...]] = {}
     for wpis in _tabele(dane, "jednostka"):
-        wynik[_napis_pola(wpis, "jednostka")] = tuple(
-            Wersja(
-                od=_data_pola(wersja, "od"),
-                do=_data_opcjonalna(wersja, "do"),
-                stan_prawny=_data_pola(wersja, "stan_prawny"),
-                eli_tekstu=_napis_pola(wersja, "eli_tekstu"),
-                tresc=_napis_pola(wersja, "tresc"),
+        jednostka = _napis_pola(wpis, "jednostka")
+        wersje: list[Wersja] = []
+        for wersja in _tabele(wpis, "wersja"):
+            tresc = _napis_pola(wersja, "tresc")
+            if sha256(tresc.encode("utf-8")) != _napis_pola(wersja, "sha256"):
+                raise ValueError(f"{sciezka.name}: suma wersji jednostki {jednostka} nie zgadza się z treścią")
+            wersje.append(
+                Wersja(
+                    od=_data_pola(wersja, "od"),
+                    do=_data_opcjonalna(wersja, "do"),
+                    stan_prawny=_data_pola(wersja, "stan_prawny"),
+                    eli_tekstu=_napis_pola(wersja, "eli_tekstu"),
+                    tresc=tresc,
+                )
             )
-            for wersja in _tabele(wpis, "wersja")
-        )
+        wynik[jednostka] = tuple(wersje)
     return wynik
 
 
@@ -1244,13 +1437,14 @@ class Pozycja:
 
 @dataclass(frozen=True, slots=True)
 class Zmieniajacy:
-    """Akt zmieniający z odnośnika „Akty zmieniające”. `od_wg_api` to pole `date` odnośnika.
+    """Akt z odnośnika „Akty zmieniające” albo „Akty uchylające”. `uchyla` wskazuje drugi z nich. `od_wg_api` to pole `date` odnośnika.
 
     To podpowiedź API, nie dzień stosowania: ten ustala przepis o wejściu w życie w tekście zmieniającym.
     """
 
     akt: Pozycja
     od_wg_api: date | None
+    uchyla: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -1302,18 +1496,27 @@ def _pozycja(dane: dict[str, object]) -> Pozycja:
     return Pozycja(eli=eli, tytul=str(dane.get("title", "")), ogloszono=_dzien(dane.get("promulgation")))
 
 
-def _zmieniajace(odnosniki: dict[str, object], od: date) -> tuple[Zmieniajacy, ...]:
-    """Akty zmieniające ogłoszone od dnia `od`. Brak klucza znaczy brak zmieniających."""
-    lista = odnosniki.get("Akty zmieniające", [])
-    if not isinstance(lista, list):
-        raise ValueError("odnośnik „Akty zmieniające” nie jest listą")
+_ODNOSNIKI = (("Akty zmieniające", False), ("Akty uchylające", True))
+
+
+def _powiazane(odnosniki: dict[str, object], od: date) -> tuple[Zmieniajacy, ...]:
+    """Akty zmieniające i uchylające ogłoszone od dnia `od`. Brak klucza znaczy brak takich aktów.
+
+    Akt bez dnia ogłoszenia to błąd odczytu: bez niego nie wiadomo, czy wchodzi w zakres, więc nie wolno go pominąć po cichu.
+    """
     wynik: list[Zmieniajacy] = []
-    for wpis in lista:
-        if not isinstance(wpis, dict) or not isinstance(wpis.get("act"), dict):
-            raise ValueError("wpis „Akty zmieniające” nie ma aktu")
-        akt = _pozycja(_slownik(wpis["act"], "references"))
-        if akt.ogloszono is not None and akt.ogloszono >= od:
-            wynik.append(Zmieniajacy(akt=akt, od_wg_api=_dzien(wpis.get("date"))))
+    for klucz, uchyla in _ODNOSNIKI:
+        lista = odnosniki.get(klucz, [])
+        if not isinstance(lista, list):
+            raise ValueError(f"odnośnik „{klucz}” nie jest listą")
+        for wpis in lista:
+            if not isinstance(wpis, dict) or not isinstance(wpis.get("act"), dict):
+                raise ValueError(f"wpis „{klucz}” nie ma aktu")
+            akt = _pozycja(_slownik(wpis["act"], "references"))
+            if akt.ogloszono is None:
+                raise ValueError(f"akt {akt.eli} z „{klucz}” bez dnia ogłoszenia")
+            if akt.ogloszono >= od:
+                wynik.append(Zmieniajacy(akt=akt, od_wg_api=_dzien(wpis.get("date")), uchyla=uchyla))
     return tuple(wynik)
 
 
@@ -1321,6 +1524,13 @@ def _eli_aktow(akty: Path) -> tuple[str, ...]:
     with akty.open("rb") as plik:
         dane = tomllib.load(plik)
     return tuple(_napis_pola(akt, "eli") for akt in _tabele(dane, "akt"))
+
+
+def _sprawdzono_aktow(akty: Path) -> dict[str, date | None]:
+    """Dzień `sprawdzono` każdego aktu z akty.toml. Brak pola to `None`."""
+    with akty.open("rb") as plik:
+        dane = tomllib.load(plik)
+    return {_napis_pola(akt, "eli"): _data_opcjonalna(akt, "sprawdzono") for akt in _tabele(dane, "akt")}
 
 
 def zmiany(
@@ -1334,7 +1544,7 @@ def zmiany(
 ) -> RaportZmian:
     """Sprawdza akty z `akty.toml` i dziennik DU i MP od dnia `od` do `dzisiaj`.
 
-    Każdy akt daje metadane i odnośniki „Akty zmieniające”. Dziennik to listy roczne
+    Każdy akt daje metadane i odnośniki „Akty zmieniające” i „Akty uchylające”. Dziennik to listy roczne
     filtrowane po dniu ogłoszenia. Obwieszczenie to nowość z tytułem zawierającym którąś z `frazy`.
     Zapytania idą po `PRZERWA_ZAPYTAN_S`, a lista roczna bez pełnego zbioru daje `ValueError`.
     """
@@ -1350,14 +1560,16 @@ def zmiany(
         baza = f"{ADRES_API_ELI}/{pub}/{rok}/{poz}"
         try:
             meta = _pozycja(pytaj(baza))
-            zmieniajace = _zmieniajace(pytaj(f"{baza}/references"), od)
+            if meta.ogloszono is None:
+                raise ValueError("API ELI nie podaje dnia ogłoszenia (promulgation)")
+            zmieniajace = _powiazane(pytaj(f"{baza}/references"), od)
         except (OSError, ValueError) as blad:
             # Brak odpowiedzi API nie znaczy „bez zmian”; akt dostaje wynik „nie odczytano”.
             wyniki.append(
                 WynikAktu(eli=eli, mianownik="", ogloszono=None, wynik="nie odczytano", zmieniajace=(), powod=str(blad))
             )
             continue
-        nowy = meta.ogloszono is not None and meta.ogloszono >= od
+        nowy = meta.ogloszono >= od
         wyniki.append(
             WynikAktu(
                 eli=eli,
@@ -1398,7 +1610,7 @@ def wiersze_zmian(raport: RaportZmian) -> list[tuple[str, ...]]:
         for z in a.zmieniajace:
             wiersze.append(
                 (
-                    "zmiana",
+                    "uchylenie" if z.uchyla else "zmiana",
                     a.eli,
                     a.mianownik,
                     a.wynik,
@@ -1456,7 +1668,7 @@ def kod_wyjscia(raport: RaportZmian) -> int:
     return 1 if any(a.wynik == "nie odczytano" for a in raport.akty) else 0
 
 
-_ELI_W_LINII = re.compile(r'eli = "([^"]+)"')
+_ELI_W_LINII = re.compile(r'eli = "([^"]+)"(?:\s*#.*)?')
 
 
 def podnies_sprawdzono(akty: Path, eli: Sequence[str], dzien: date) -> tuple[str, ...]:
@@ -1502,15 +1714,38 @@ def _zmiany(od: date, *, akty: Path = AKTY_TOML, dzisiaj: date | None = None, po
     # Frazy czujki leżą w sprawdz_przepisy, więc import jest tu, a nie na poziomie modułu.
     from sprawdz_przepisy import FRAZY_TYTULOW  # noqa: PLC0415
 
-    raport = zmiany(od, akty=akty, frazy=[f.fraza for f in FRAZY_TYTULOW], dzisiaj=dzisiaj, pobierz=pobierz)
+    dzien = date.today() if dzisiaj is None else dzisiaj
+    if od > dzien:
+        print(f"--od {od.isoformat()} jest po dniu sprawdzenia {dzien.isoformat()}", file=sys.stderr)
+        return 2
+    raport = zmiany(od, akty=akty, frazy=[f.fraza for f in FRAZY_TYTULOW], dzisiaj=dzien, pobierz=pobierz)
     for wiersz in wiersze_zmian(raport):
         print("\t".join(wiersz))
     for a in raport.akty:
         if a.wynik == "nie odczytano":
             print(f"nie odczytano {a.eli}: {a.powod}", file=sys.stderr)
-    # Akt bez zmian dostaje dzień sprawdzenia. „zmieniony” i „nie odczytano” zostają bez zmian.
-    podnies_sprawdzono(akty, [a.eli for a in raport.akty if a.wynik == "bez zmian"], raport.dzisiaj)
-    return kod_wyjscia(raport)
+    # Akt bez zmian dostaje dzień sprawdzenia, gdy poprzednie sprawdzenie sięga dnia `od` albo dnia przed nim.
+    # Inaczej okres między nimi nie był sprawdzony. „zmieniony” i „nie odczytano” zostają bez zmian.
+    poprzednio = _sprawdzono_aktow(akty)
+    do_podniesienia: list[str] = []
+    odmowy = 0
+    for a in raport.akty:
+        if a.wynik != "bez zmian":
+            continue
+        ostatnie = poprzednio.get(a.eli)
+        if ostatnie is None:
+            print(f"nie podniesiono sprawdzono {a.eli}: brak sprawdzono w akty.toml, trzeba je wpisać ręcznie", file=sys.stderr)
+            odmowy += 1
+        elif od > ostatnie + timedelta(days=1):
+            print(
+                f"nie podniesiono sprawdzono {a.eli}: sprawdzono {ostatnie.isoformat()}, a --od {od.isoformat()} zostawia lukę",
+                file=sys.stderr,
+            )
+            odmowy += 1
+        else:
+            do_podniesienia.append(a.eli)
+    podnies_sprawdzono(akty, do_podniesienia, raport.dzisiaj)
+    return max(kod_wyjscia(raport), 1 if odmowy else 0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1522,19 +1757,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"brak {ZMIENNA_KATALOGU}: ustaw katalog tekstów aktów", file=sys.stderr)
         return 2
     if args.polecenie == "przyjmij":
-        raport = przyjmij(
-            args.katalog,
-            korzen=korzen,
-            indeks=args.indeks,
-            zbior=args.zbior,
-            oryginaly=tuple(args.oryginaly),
-        )
+        try:
+            raport = przyjmij(
+                args.katalog,
+                korzen=korzen,
+                indeks=args.indeks,
+                zbior=args.zbior,
+                oryginaly=tuple(args.oryginaly),
+            )
+        except ValueError as blad:
+            print(blad, file=sys.stderr)
+            return 2
+        for etykieta, powod in raport.pominiete:
+            print(f"pominieto {etykieta}: {powod}")
         print(
             f"wejscia={raport.wejscia} przyjete={len(raport.przyjete)} "
             f"pominiete={len(raport.pominiete)} wycinki={len(raport.wycinki)} "
             f"wycinki_w_tekstach={len(raport.wycinki_w_tekstach)}"
         )
-        return 0
+        return 1 if any(powod not in POWODY_ZWYKLE for _, powod in raport.pominiete) else 0
     if args.polecenie == "sprawdz":
         raport = sprawdz(korzen)
         for roznica in raport.roznice:
@@ -1543,7 +1784,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if raport.roznice else 0
     if args.polecenie == "brzmienia":
         try:
-            brzmienia_raport = brzmienia(korzen=korzen, zgody=frozenset(args.przyjmij))
+            brzmienia_raport = brzmienia(pakiet=PAKIET, korzen=korzen, zgody=frozenset(args.przyjmij))
         except ValueError as blad:
             print(blad, file=sys.stderr)
             return 2
@@ -1552,12 +1793,13 @@ def main(argv: list[str] | None = None) -> int:
         for klucz in brzmienia_raport.do_przyjecia:
             print(f"zmieniona treść, nie zapisano bez --przyjmij {klucz}")
         for sprawa in brzmienia_raport.sprawy:
-            print(f"sprawa: {sprawa}")
+            etykieta = "sprawa z zapisem, zapis jest nieaktualny" if sprawa in brzmienia_raport.sprawy_z_zapisem else "sprawa"
+            print(f"{etykieta}: {sprawa}")
         print(
             f"podstaw={brzmienia_raport.podstawy} z_brzmieniem={brzmienia_raport.z_brzmieniem}/{brzmienia_raport.podstawy} "
             f"sprawy={len(brzmienia_raport.sprawy)}/{brzmienia_raport.podstawy}"
         )
-        return 1 if brzmienia_raport.do_przyjecia else 0
+        return 1 if brzmienia_raport.do_przyjecia or brzmienia_raport.sprawy_z_zapisem else 0
     print(przepisz_sciezki(args.zbior, korzen=korzen))
     return 0
 

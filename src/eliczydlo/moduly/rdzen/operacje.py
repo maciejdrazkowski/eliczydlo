@@ -6,6 +6,7 @@ from typing import Never
 
 from eliczydlo.moduly.rdzen import usluga
 from eliczydlo.moduly.rdzen.dane import (
+    NAZWY_OPODATKOWANIA,
     AktualizujBaze,
     OpodatkowanieNowejFirmy,
     StatusCit,
@@ -54,15 +55,6 @@ NAZWY_FORMY: Nazwy = (
     (Forma.JDG, "Jednoosobowa działalność"),
     (Forma.SPOLKA_CYWILNA, "Spółka cywilna"),
     (Forma.SPOLKA_ZOO, "Spółka z ograniczoną odpowiedzialnością"),
-)
-NAZWY_OPODATKOWANIA: Nazwy = (
-    (OpodatkowanieNowejFirmy.SKALA, "Skala podatkowa"),
-    (OpodatkowanieNowejFirmy.LINIOWY, "Podatek liniowy"),
-    (OpodatkowanieNowejFirmy.RYCZALT, "Ryczałt"),
-    (OpodatkowanieNowejFirmy.CIT, "CIT"),
-    (OpodatkowanieNowejFirmy.CIT_ESTONSKI, "CIT estoński"),
-    (OpodatkowanieNowejFirmy.U_WSPOLNIKOW, "U wspólników"),
-    (OpodatkowanieNowejFirmy.KARTA, "Karta podatkowa"),
 )
 NAZWY_KSIEG: Nazwy = (
     (Ksiega.KPIR, "KPiR"),

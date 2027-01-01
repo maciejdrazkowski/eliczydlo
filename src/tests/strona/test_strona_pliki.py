@@ -301,8 +301,8 @@ def _firma_w_rejestrze(ust: UstawieniaStrony, tmp_path: Path, nip: str) -> None:
     dom.mkdir(parents=True)
     config = dom / "config.toml"
     config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
-    # Sama obecność nowego pliku ustawia stan NOWA, a trasy plików nie otwierają go same
-    (dom / NAZWA_NOWEJ_BAZY).write_bytes(b"")
+    # Pusty plik nowych ksiąg to baza do aktualizacji, więc straż odsyła na 303. Zmigrowana baza daje stan NOWA.
+    baza_testowa(dom / NAZWA_NOWEJ_BAZY).close()
     dopisz_firme(ust.rejestr, WpisFirmy(id=nip, nazwa=f"Firma {nip}", config=config.resolve()))
 
 

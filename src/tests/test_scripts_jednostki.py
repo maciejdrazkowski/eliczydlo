@@ -17,6 +17,7 @@ sys.path.insert(0, str(SCIEZKA_SCRIPTS))
 
 from _jednostki import (  # noqa: E402
     data_zmiany_z_artykulu,
+    jednostka_nieobecna,
     normalizuj_zrodlo,
     rozdziel_brzmienia,
     wytnij_jednostke,
@@ -402,3 +403,174 @@ def test_przepis_innej_ustawy_przytoczony_w_obwieszczeniu_nie_zastepuje_wlasnego
     wycinek = wytnij_jednostke(obwieszczenie + AKT, "art. 113 ust. 1")
     assert wycinek is not None
     assert wycinek.startswith("1. Zwalnia się")
+
+
+def test_niedomkniety_nawias_w_zmianie_to_blad() -> None:
+    # Zmiana bez zamknięcia nie jest pusta ani bez zmian, a rozdzielenie jej zgadywałoby treść.
+    with pytest.raises(ValueError):
+        rozdziel_brzmienia("<1a. Nowy ustęp.")
+    with pytest.raises(ValueError):
+        rozdziel_brzmienia("1. Tekst> dalej.")
+
+
+def test_niedomkniety_nawias_z_marginesem_to_blad() -> None:
+    tekst = "<1a. Nowy ustęp.\n[margines: Dodany ust. 1a wejdzie w życie z dn. 1.01.2027 r. (Dz. U. z 2026 r. poz. 1).]"
+    with pytest.raises(ValueError):
+        rozdziel_brzmienia(tekst)
+
+
+# Zmiana rozpięta na dwie jednostki: `<` stoi w ust. 1a, a `>` zamyka ją w ust. 2. Każda jednostka osobno ma nawias bez pary.
+AKT_ROZPIETY = (
+    "Art. 7. 1. Zwalnia się.\n"
+    "<1a. Do wartości sprzedaży wlicza się czynności.\n"
+    "2. Do wartości nie wlicza się sprzedaży testowej.>\n"
+    "Art. 8. Dalej.\n"
+)
+
+
+def test_nawias_rozpiety_na_dwie_jednostki_to_blad_przy_kazdej() -> None:
+    for jednostka in ("art. 7 ust. 1a", "art. 7 ust. 2"):
+        wycinek = wytnij_jednostke(AKT_ROZPIETY, jednostka)
+        assert wycinek is not None
+        with pytest.raises(ValueError):
+            rozdziel_brzmienia(wycinek)
+
+
+def test_przypis_w_srodku_wiersza_nie_jest_niedomknietym_nawiasem() -> None:
+    tekst = "1. Zwalnia się.[przypis 3)] Dalej."
+    assert rozdziel_brzmienia(tekst) == (tekst, None, None)
+
+
+# Dwa razy „pkt 1” w różnych ustępach tego samego artykułu: wycięcie nie wybiera pierwszego z nich.
+DWA_USTEPY_PKT_1 = (
+    "Art. 5. 1. Pierwszy ustęp.\n"
+    "1) punkt pierwszy pierwszego ustępu;\n"
+    "2. Drugi ustęp.\n"
+    "1) punkt pierwszy drugiego ustępu;\n"
+    "Art. 6. Dalej.\n"
+)
+
+
+def test_pkt_w_dwoch_ustepach_artykulu_bez_ustepu_to_none() -> None:
+    assert wytnij_jednostke(DWA_USTEPY_PKT_1, "art. 5 pkt 1") is None
+
+
+def test_pkt_w_dwoch_ustepach_z_ustepem_wycina_wlasciwy() -> None:
+    assert wytnij_jednostke(DWA_USTEPY_PKT_1, "art. 5 ust. 1 pkt 1") == "1) punkt pierwszy pierwszego ustępu;"
+    assert wytnij_jednostke(DWA_USTEPY_PKT_1, "art. 5 ust. 2 pkt 1") == "1) punkt pierwszy drugiego ustępu;"
+
+
+def test_ustep_dwa_razy_w_artykule_nie_jest_nieobecny() -> None:
+    # Dwa ustępy 2 to niejednoznaczne wskazanie, a nie brak: starsze wydanie z nim nie może być pominięte po cichu.
+    tekst = "Art. 5. 1. Tekst.\n2. Pierwszy ustęp dwa.\n3. Trzeci.\n2. Drugi ustęp dwa.\n"
+    assert wytnij_jednostke(tekst, "art. 5 ust. 2") is None
+    assert jednostka_nieobecna(tekst, "art. 5 ust. 2") is False
+
+
+def test_brak_ustepu_w_artykule_jest_nieobecny() -> None:
+    assert jednostka_nieobecna("Art. 5. 1. Tekst.\n3. Trzeci.\n", "art. 5 ust. 2") is True
+
+
+# Stare i nowe brzmienie tego samego punktu stoją obok siebie: to jedno miejsce, a nie dwa punkty 1.
+STARE_I_NOWE_PUNKT = (
+    "Art. 5. 1. Tekst.\n"
+    "2. Ustęp dwa:\n"
+    "[1) stare brzmienie;]\n"
+    "<1) nowe brzmienie;>\n"
+    "2) punkt drugi.\n"
+    "Art. 6. Dalej.\n"
+)
+
+
+def test_stare_i_nowe_brzmienie_punktu_to_jedno_miejsce() -> None:
+    assert wytnij_jednostke(STARE_I_NOWE_PUNKT, "art. 5 ust. 2 pkt 1") == "[1) stare brzmienie;]\n<1) nowe brzmienie;>"
+
+
+# Numer w przytoczeniu, czyli cudzy tekst, nie kończy ustępu aktu.
+def test_ustep_w_przytoczeniu_nie_konczy_ustepu() -> None:
+    tekst = (
+        "Art. 5. 1. Ustęp pierwszy, w brzmieniu:\n"
+        "„Wiersz pierwszy,\n"
+        "2. Cudzy ustęp.”\n"
+        "Dalej ciąg ustępu.\n"
+        "2. Drugi ustęp.\n"
+    )
+    assert wytnij_jednostke(tekst, "art. 5 ust. 1") == (
+        "1. Ustęp pierwszy, w brzmieniu:\n„Wiersz pierwszy,\n2. Cudzy ustęp.”\nDalej ciąg ustępu."
+    )
+
+
+# Punkt w przytoczeniu („2) b;”) stoi przed punktem aktu o tym samym numerze i nie może go zastąpić.
+PRZYTOCZENIE_PUNKTU = (
+    "Art. 1. W ustawie zmienia się:\n"
+    "1) w art. 5 w ust. 1 otrzymuje brzmienie:\n"
+    "„1) a,\n"
+    "2) b;”;\n"
+    "2) w art. 6 po ust. 2 dodaje się ust. 3.\n"
+    "Art. 2. Ustawa wchodzi w życie.\n"
+)
+
+
+def test_punkt_w_przytoczeniu_nie_wygrywa_z_punktem_aktu() -> None:
+    assert wytnij_jednostke(PRZYTOCZENIE_PUNKTU, "art. 1 pkt 2") == "2) w art. 6 po ust. 2 dodaje się ust. 3."
+
+
+# `w ust.` kończy wiersz, a `2.` zaczyna następny: PDF złamał odwołanie, więc to nie jest ustęp 2.
+ODWOLANIE_ZAWINIETE = (
+    "Art. 5.\n"
+    "1. Fundusz tworzy się.\n"
+    "2. Wysokość odpisu wynosi 37,5%.\n"
+    "3. Wysokość na pracownika, o którym mowa w ust.\n"
+    "2.\n"
+    "4. Dalej.\n"
+)
+
+
+def test_odwolanie_zawiniete_przez_pdf_nie_jest_drugim_ustepem() -> None:
+    assert wytnij_jednostke(ODWOLANIE_ZAWINIETE, "art. 5 ust. 2") == "2. Wysokość odpisu wynosi 37,5%."
+
+
+def test_dwa_naglowki_zalacznika_o_tym_samym_numerze_to_none() -> None:
+    assert wytnij_jednostke("Załącznik nr 1\n1 pierwszy wiersz\nZałącznik nr 1\n1 drugi wiersz\n", "zał. 1") is None
+
+
+# Artykuł dodawany w przytoczeniu („Art. 5a.” w cudzysłowie) nie kończy artykułu 1 nowelizacji, w którym stoi.
+NOWELIZACJA_Z_PRZYTOCZONYM_ARTYKULEM = (
+    "Art. 1. W ustawie zmienia się:\n"
+    "1) w art. 5 dodaje się art. 5a w brzmieniu:\n"
+    "„\n"
+    "Art. 5a. Fikcyjny nowy artykuł.\n"
+    "”;\n"
+    "2) w art. 6 uchyla się ust. 2;\n"
+    "Art. 2. Ustawa wchodzi w życie z dniem ogłoszenia.\n"
+)
+
+
+def test_artykul_cytowany_w_przytoczeniu_nie_konczy_artykulu_nowelizacji() -> None:
+    assert wytnij_jednostke(NOWELIZACJA_Z_PRZYTOCZONYM_ARTYKULEM, "art. 1 pkt 2") == "2) w art. 6 uchyla się ust. 2;"
+
+
+# Ustęp 1 otwiera `[` w nagłówku, a zamyka go dopiero punkt 3. Nowe brzmienie ustępu 1 stoi pod nim z `<` i marginesem z datą.
+ART_15D_Z_NAWIASEM = (
+    "Art. 15d. [1. Podatnicy nie zaliczają do kosztów kosztu w tej części, w jakiej:\n"
+    "[margines: Nowe brzmienie ust. 1 w art. 15d wejdzie w życie z dn. 1.01.2027 r. (Dz. U. z 2026 r. poz. 1371).]\n"
+    "1) płatność została dokonana bez pośrednictwa rachunku;\n"
+    "2) została dokonana przelewem na rachunek inny niż zawarty;\n"
+    "3) pomimo zawarcia wyrazów, została dokonana z pominięciem mechanizmu.]\n"
+    "<1. Podatnicy nie zaliczają do kosztów kosztu w tej części, w jakiej płatność bez pośrednictwa.>\n"
+    "2. W przypadku zaliczenia kosztu.\n"
+)
+
+
+def test_punkt_w_nawiasie_z_ustepu_dostaje_otwarcie_i_daje_okno() -> None:
+    wycinek = wytnij_jednostke(ART_15D_Z_NAWIASEM, "art. 15d ust. 1 pkt 3")
+    assert wycinek == "[3) pomimo zawarcia wyrazów, została dokonana z pominięciem mechanizmu.]"
+    przed, po, dzien = rozdziel_brzmienia(wycinek or "", data_z_artykulu=data_zmiany_z_artykulu(ART_15D_Z_NAWIASEM, "art. 15d ust. 1 pkt 3"))
+    assert (przed, po, dzien) == ("3) pomimo zawarcia wyrazów, została dokonana z pominięciem mechanizmu.", "", date(2027, 1, 1))
+
+
+def test_punkt_bez_wlasnego_zamkniecia_czyta_sie_bez_nawiasu_ustepu() -> None:
+    # Blok `[1.` obowiązuje w całości do 2026 r., a zamyka go dopiero punkt 3. Punkty 1 i 2 nie mają własnego zamknięcia,
+    # więc nie dostają nawiasu ustępu.
+    assert wytnij_jednostke(ART_15D_Z_NAWIASEM, "art. 15d ust. 1 pkt 1") == "1) płatność została dokonana bez pośrednictwa rachunku;"
+    assert wytnij_jednostke(ART_15D_Z_NAWIASEM, "art. 15d ust. 1 pkt 2") == "2) została dokonana przelewem na rachunek inny niż zawarty;"

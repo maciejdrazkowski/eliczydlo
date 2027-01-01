@@ -72,6 +72,8 @@ def _ma_cele_kopii(config: Path) -> bool:
 
 # Kod odmowy, gdy config firmy nie istnieje. Ten sam kod daje wiersz poleceń i strona.
 KOD_BRAK_CONFIGU = "operacje.brak_configu"
+# Kod odmowy, gdy config firmy jest, ale nie ma pliku jej bazy. Zapis, odczyt, zadania i zdalny dostęp mają ten sam kod.
+KOD_BRAK_BAZY = "operacje.brak_bazy"
 
 
 def stara_baza_firmy(config: Path) -> Path:
@@ -98,6 +100,23 @@ def baza_firmy(config: Path) -> Path:
     return sciezka_nowej(stara_baza_firmy(config))
 
 
+def sprawdz_baze_firmy(sr: Srodowisko, config: Path) -> Path:
+    """Plik bazy firmy, o ile istnieje. Brak pliku to odmowa, a nie zakładanie pustej bazy.
+
+    `otworz` przy zapisie zakłada brakujący plik, więc bez tej kontroli literówka w `baza_danych` zrobiłaby
+    z firmy nową, pustą firmę, a stan firmy przestałby wskazywać starą bazę. Zakładanie firmy i przeniesienie
+    tworzą plik innymi drogami i tej funkcji nie wołają.
+    """
+    baza = sr.baza(config)
+    if not baza.is_file():
+        raise Odmowa(
+            kod=KOD_BRAK_BAZY,
+            komunikat=f"Firma nie ma jeszcze ksiąg, bo nie ma pliku bazy: {baza}.",
+            co_dalej="Sprawdź baza_danych w config.toml, czy wskazuje bazę tej firmy, albo załóż firmę.",
+        )
+    return baza
+
+
 @contextmanager
 def sesja(
     sr: Srodowisko,
@@ -108,7 +127,7 @@ def sesja(
     id_polecenia: str | None = None,
     potwierdzony_podglad: str | None = None,
 ) -> Iterator[Kontekst]:
-    baza = sr.baza(config)
+    baza = sprawdz_baze_firmy(sr, config)
     conn = otworz(baza, tylko_odczyt=tylko_odczyt)
     try:
         firma = _wczytaj_sprawdzona(conn, baza, config)
@@ -138,7 +157,7 @@ def otworz_sprawdzona(sr: Srodowisko, config: Path, *, tylko_odczyt: bool) -> sq
 
     Zadania w tle używają tego zamiast surowego `otworz`, żeby nie czytać bazy, której program nie rozumie.
     """
-    baza = sr.baza(config)
+    baza = sprawdz_baze_firmy(sr, config)
     conn = otworz(baza, tylko_odczyt=tylko_odczyt)
     try:
         _wczytaj_sprawdzona(conn, baza, config)

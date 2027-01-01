@@ -518,7 +518,7 @@ def test_wiersz_listy_prowadzi_do_operacji_i_jej_trasa_odpowiada_200(monkeypatch
     )
     klient = _klient_operacji(monkeypatch, rejestr)
     tabela = tabela_operacji(
-        cast("Kontekst", None), rejestr.operacja("bank.rachunki"), Wynik(wiersze=(Wiersz(7, "PKO"),), uwagi=()), (), rejestr
+        rejestr.operacja("bank.rachunki"), Wynik(wiersze=(Wiersz(7, "PKO"),), uwagi=()), (), rejestr
     )
     adres = tabela.wiersze[0].adres
     assert adres == "/op/bank/rachunek_pokaz?id=7"

@@ -59,13 +59,11 @@ UWIERZYTELNIACZ = {
 STRONA_REJESTRACJI = (
     '{% from "skladniki.html" import przycisk_passkey with context %}'
     '{{ przycisk_passkey("Dodaj klucz dostępu", "rejestracja", "/opcje-rejestracji", "/weryfikuj-rejestracji") }}'
-    '<script src="/statyczne/passkey.js"></script>'
 )
 
 STRONA_LOGOWANIA = (
     '{% from "skladniki.html" import przycisk_passkey with context %}'
     '{{ przycisk_passkey("Zaloguj kluczem", "logowanie", "/opcje-logowania", "/weryfikuj-logowania") }}'
-    '<script src="/statyczne/passkey.js"></script>'
 )
 
 MIERZ_PRZYCISK = "(() => { const b = document.querySelector('[data-passkey]'); return [getComputedStyle(b).display, b.offsetParent !== null]; })()"
