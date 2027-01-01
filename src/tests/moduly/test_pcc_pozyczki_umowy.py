@@ -134,6 +134,27 @@ def test_pozyczka_spolki_cywilnej_od_wspolnika_50_zl_zaokragla_podatek_do_zera_z
     _termin_24_11(ob)
 
 
+# Od aktu notarialnego pobiera podatek notariusz, więc wspólnicy nie mają terminu (art. 10 ust. 1 i 2).
+def test_pozyczka_spolki_cywilnej_od_wspolnika_w_akcie_placi_notariusz_bez_terminu() -> None:
+    ob = _licz(
+        SPOLKA_CYWILNA,
+        DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal("10000.00"), Pozyczkodawca.WSPOLNIK, akt_notarialny=True),
+    )
+    assert ob.kwota("podstawa").wartosc == Decimal("10000")
+    assert _podatek(ob) == Decimal("50")
+    assert ob.ustalenie("platnik").wartosc == "notariusz"
+    _bez_terminu(ob)
+
+
+# Bez odpowiedzi, czy umowa jest w akcie, program nie zgaduje płatnika i odmawia kodem pcc.brak_aktu.
+def test_pozyczka_spolki_cywilnej_od_wspolnika_bez_aktu_odmawia() -> None:
+    blad = _odmowa(
+        SPOLKA_CYWILNA,
+        DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal("10000.00"), Pozyczkodawca.WSPOLNIK),
+    )
+    assert (blad.kod, blad.pole) == ("pcc.brak_aktu", "akt_notarialny")
+
+
 def test_pozyczka_spolki_cywilnej_od_innej_osoby_10000_zl_placi_50_zl() -> None:
     ob = _pozyczka(SPOLKA_CYWILNA, "10000.00", Pozyczkodawca.INNY)
     assert ob.kwota("podstawa").wartosc == Decimal("10000")

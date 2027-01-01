@@ -16,8 +16,9 @@ from eliczydlo.moduly.pcc.dane import (
     DeklaracjaRodziny,
     FormaUmowy,
     ListaCzynnosci,
+    PLATNIK_NOTARIUSZ,
+    PLATNIK_WSPOLNICY,
     PodgladCzynnosci,
-    PodgladWycofania,
     PodgladZbiorczej,
     Pozyczkodawca,
     Rodzaj,
@@ -52,6 +53,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "pcc.zbiorcza_juz_wybrana",
     "pcc.zbiorcza_nie_wybrana",
     "pcc.oplaty_ujemne",
+    "pcc.czesc_zwolniona_ujemna",
     "pcc.pole_nie_dotyczy",
     "pcc.wczesniejsze_ujemne",
     "pcc.deklaracja_po_terminie",
@@ -164,9 +166,10 @@ def _pola_zmiany(forma_firmy: Forma, forma: FormaUmowy | None, zmiana: RodzajZmi
             if forma is FormaUmowy.PISEMNA:
                 pola.add("przewidziane_w_umowie")
         return frozenset(pola)
-    # Spółka cywilna: przy nieodpłatnym używaniu pyta o czas, bez formy umowy i bez opłat, bo nic się wtedy nie odlicza
+    # Spółka cywilna: przy nieodpłatnym używaniu pyta o czas i formę, bo od aktu podatek pobiera notariusz (art. 10 ust. 2).
+    # O opłaty nie pyta także przy akcie, bo używanie nie zwiększa majątku spółki i nic się nie odlicza (art. 6 ust. 9 pkt 1).
     if zmiana is RodzajZmiany.UZYWANIE_NIEODPLATNE:
-        return frozenset({"rodzaj_zmiany", "czas_uzywania"})
+        return frozenset({"forma_umowy", "rodzaj_zmiany", "czas_uzywania"})
     pola = {"forma_umowy", "rodzaj_zmiany"}
     if forma is FormaUmowy.AKT_NOTARIALNY:
         pola.add("oplaty")
@@ -210,11 +213,6 @@ def wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> WynikCzynnosci:
         nowy_id = baza.dodaj_cofniecie(k.conn, wiersz.id, p.powod, teraz)
         dziennik.zapisz(k, "pcc.czynnosc_wycofaj", _TABELA, nowy_id, wiersz.dane, None, powod=p.powod)
     return WynikCzynnosci(wiersz.id, _czynnosc(k, wiersz, k.zegar.dzis()), f"Wycofano czynność z {_data(wiersz.dzien)}.")
-
-
-def podglad_wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> PodgladWycofania:
-    wiersz = _sprawdz_wycofanie(k, p)
-    return PodgladWycofania(_czynnosc(k, wiersz, k.zegar.dzis()), p.powod)
 
 
 def lista_czynnosci(k: Kontekst) -> ListaCzynnosci:
@@ -337,8 +335,11 @@ def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
 def _zobowiazanie_zbiorcze(k: Kontekst, okres: Okres) -> Zobowiazanie | None:
     try:
         obliczenie = _policz_zbiorcza(k, okres, _czynnosci_zbiorczej(k, okres))
-    except Odmowa:
+    except Odmowa as odmowa:
         # Gdy warunek przestał być spełniony, czynności wracają do osobnych pozycji z własnymi terminami.
+        # Inna odmowa, np. brak cech firmy na koniec okresu, idzie dalej, bo program nie może po cichu pominąć zbiorczej.
+        if odmowa.kod not in ("pcc.zbiorcza_za_malo", "pcc.zbiorcza_za_dlugo"):
+            raise
         return None
     termin = obliczenie.termin(_KLUCZ_TERMINU_ZBIORCZEGO)
     if termin is None:
@@ -385,7 +386,7 @@ def _nazwa_zobowiazania(wiersz: baza.WierszCzynnosci, czynnosc: Czynnosc, *, zap
 
 def _platnik_wspolnicy(obliczenie: Obliczenie | None) -> bool:
     return obliczenie is not None and any(
-        ustalenie.klucz == "platnik" and ustalenie.wartosc == "wspólnicy solidarnie"
+        ustalenie.klucz == "platnik" and ustalenie.wartosc == PLATNIK_WSPOLNICY
         for ustalenie in obliczenie.ustalenia
     )
 
@@ -501,16 +502,20 @@ def _sprawdz_deklaracji(k: Kontekst, p: ZapiszCzynnosc, obliczenie: Obliczenie) 
         )
 
 
-def _sprawdz_pola_osoby(p: ZapiszCzynnosc) -> None:
+def _sprawdz_pola_osoby(p: ZapiszCzynnosc, forma_firmy: Forma) -> None:
     # Pola o osobie z I grupy dotyczą tylko pożyczki zaciągniętej albo ujawnionej od takiej osoby.
-    # Akt notarialny dotyczy też pożyczki zaciągniętej od innej osoby albo podatnika VAT (art. 10 ust. 2).
+    # Akt notarialny dotyczy też pożyczki zaciągniętej od innej osoby albo podatnika VAT (art. 10 ust. 2),
+    # a w spółce cywilnej także od wspólnika, bo od aktu płaci notariusz (art. 10 ust. 2).
     z_i_grupy = (
         p.rodzaj in (Rodzaj.POZYCZKA_ZACIAGNIETA, Rodzaj.POZYCZKA_UJAWNIONA)
         and p.pozyczkodawca is Pozyczkodawca.I_GRUPA
     )
     akt_dozwolony = z_i_grupy or (
         p.rodzaj is Rodzaj.POZYCZKA_ZACIAGNIETA
-        and p.pozyczkodawca in (Pozyczkodawca.INNY, Pozyczkodawca.PODATNIK_VAT)
+        and (
+            p.pozyczkodawca in (Pozyczkodawca.INNY, Pozyczkodawca.PODATNIK_VAT)
+            or (p.pozyczkodawca is Pozyczkodawca.WSPOLNIK and forma_firmy is Forma.SPOLKA_CYWILNA)
+        )
     )
     for pole, wypelnione, dozwolone in (
         ("wczesniej_od_tej_osoby", p.wczesniej_od_tej_osoby is not None, z_i_grupy),
@@ -554,13 +559,20 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszCzynnosc) -> None:
     ):
         if wypelnione and pole not in dozwolone:
             raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole=pole)
-    _sprawdz_pola_osoby(p)
+    _sprawdz_pola_osoby(p, k.firma.na_dzien(p.dzien).forma)
     if p.oplaty is not None and (p.oplaty < 0 or p.oplaty != p.oplaty.quantize(_GROSZ)):
         raise Odmowa(
             "pcc.oplaty_ujemne",
             "Opłaty nie mogą być ujemne i mają mieć pełne grosze.",
             "Popraw kwotę.",
             pole="oplaty",
+        )
+    if p.czesc_zwolniona is not None and (p.czesc_zwolniona < 0 or p.czesc_zwolniona != p.czesc_zwolniona.quantize(_GROSZ)):
+        raise Odmowa(
+            "pcc.czesc_zwolniona_ujemna",
+            "Część zwolniona nie może być ujemna i ma mieć pełne grosze.",
+            "Popraw kwotę.",
+            pole="czesc_zwolniona",
         )
     if p.dzien > k.zegar.dzis():
         raise Odmowa("pcc.dzien_z_przyszlosci", "Ta data jeszcze nie nastąpiła.", "Wpisz dzień zawarcia umowy.", pole="dzien")
@@ -630,7 +642,7 @@ def _termin_tekst(termin: Termin | None, obliczenie: Obliczenie, dzis: date) -> 
 
 
 def _platnik_notariusz(obliczenie: Obliczenie) -> bool:
-    return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == "notariusz" for ustalenie in obliczenie.ustalenia)
+    return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == PLATNIK_NOTARIUSZ for ustalenie in obliczenie.ustalenia)
 
 
 def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc, dzis: date) -> str:

@@ -155,7 +155,7 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
             ),
             PoleWejscia(
                 nazwa="czesc_zwolniona",
-                etykieta="Część podwyższenia zwolniona od PCC w złotach z groszami, tylko przy podwyższeniu kapitalu",
+                etykieta="Część podwyższenia zwolniona od PCC w złotach z groszami, tylko przy podwyższeniu kapitału",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
@@ -175,7 +175,7 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
             ),
             PoleWejscia(
                 nazwa="akt_notarialny",
-                etykieta="Czy umowę zawarto w formie aktu notarialnego, przy pożyczce ponad kwotę wolną od osoby z I grupy albo od innej osoby lub podatnika VAT bez odsetek",
+                etykieta="Czy umowę zawarto w formie aktu notarialnego, przy pożyczce od wspólnika spółki cywilnej albo ponad kwotę wolną od osoby z I grupy albo od innej osoby lub podatnika VAT bez odsetek",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(

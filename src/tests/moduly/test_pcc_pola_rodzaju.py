@@ -135,9 +135,11 @@ def test_spolka_cywilna_nie_pyta_o_oplaty_w_pisemnej_ale_przyjmuje_je() -> None:
     assert blad.value.kod == "pcc.oplaty_bez_odliczenia"
 
 
-def test_spolka_cywilna_uzywanie_pyta_o_czas_bez_formy_i_oplat() -> None:
-    pytane = usluga.pola_pytane(CYWILNA, Rodzaj.ZMIANA_UMOWY_SPOLKI, None, RodzajZmiany.UZYWANIE_NIEODPLATNE)
-    assert pytane == {"rodzaj", "dzien", "wartosc", "rodzaj_zmiany", "czas_uzywania"}
+# Od formy zależy płatnik (art. 10 ust. 2), a opłat nie odlicza się także przy akcie (art. 6 ust. 9 pkt 1).
+@pytest.mark.parametrize("forma", [None, FormaUmowy.PISEMNA, FormaUmowy.AKT_NOTARIALNY])
+def test_spolka_cywilna_uzywanie_pyta_o_czas_i_forme_bez_oplat(forma: FormaUmowy | None) -> None:
+    pytane = usluga.pola_pytane(CYWILNA, Rodzaj.ZMIANA_UMOWY_SPOLKI, forma, RodzajZmiany.UZYWANIE_NIEODPLATNE)
+    assert pytane == {"rodzaj", "dzien", "wartosc", "forma_umowy", "rodzaj_zmiany", "czas_uzywania"}
     # Czas nie wchodzi do zmiany zoo, więc tam zapis go odrzuca
     czas = ZapiszCzynnosc(
         Rodzaj.ZMIANA_UMOWY_SPOLKI, DZIEN_CZYNNOSCI, Decimal("1000.00"), czas_uzywania=CzasUzywania.OKRESLONY
