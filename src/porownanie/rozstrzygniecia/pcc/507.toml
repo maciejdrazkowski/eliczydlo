@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_udzielona_spolki_zoo/005"
+opis = "Nieoprocentowana pożyczka 1 000,45 zł od spółki z o.o.: stary program liczy pożyczkę udzieloną tylko przez JDG, nie przez spółkę, a nowy daje spółce 0 zł i bez terminu, bo podatek od pożyczki płaci biorący. Przepis: DU/2000/959 art. 4 pkt 7: „przy umowie pożyczki i umowie depozytu nieprawidłowego – na biorącym pożyczkę lub przechowawcy”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_udzielona_spolki_zoo/005"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_udzielona_spolki_zoo/005"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

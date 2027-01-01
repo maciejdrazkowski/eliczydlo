@@ -1,0 +1,21 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/005"
+opis = "Pożyczka ujawniona w kontroli, 10 000 zł od innej osoby w JDG, powołanie 15.01.2032, po końcu pięciu lat od końca 2026 r.: stary program nie zna pożyczki ujawnionej, a nowy liczy podatek 2000 zł i termin po powołaniu 29.01.2032; termin z umowy już minął, więc pole terminu zapłaty jest puste. Przepis: DU/2000/959 art. 3 ust. 1 pkt 4: „z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/005"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "2000" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/005"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/005"
+pole = "pcc.termin_po_powolaniu"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2032-01-29" }

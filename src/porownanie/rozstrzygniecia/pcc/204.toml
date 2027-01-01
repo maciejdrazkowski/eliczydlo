@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/009"
+opis = "Pożyczka 36120,01 zł od osoby z I grupy podatkowej: nadwyżka 0,01 zł zaokrągla się do zera („końcówki kwot wynoszące mniej niż 50 groszy pomija się”, art. 63 § 1 Ordynacji podatkowej), więc podatek 0 zł, ale termin 2026-11-24 zostaje; stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/009"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=0; pcc.termin_zaplaty=2026-11-24" }

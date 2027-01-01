@@ -1,4 +1,4 @@
-"""Polecenia konta strony: `strona konto-zaloz`, `konto-odblokuj`, `konto-resetuj-2fa`, `konto-zmien-haslo`.
+"""Polecenia konta strony: `eliczydlo strona konto-zaloz|konto-odblokuj|konto-resetuj-2fa|konto-zmien-haslo LOGIN --config PLIK`.
 
 Czytają `[strona]` z configu serwera i działają na bazie kont. Hasło wpisuje się
 przez `czytaj_haslo` (na serwerze `getpass`) i nigdy nie wypisuje. Kod zapasowy

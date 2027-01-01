@@ -13,7 +13,7 @@ from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
-from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
+from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 
 ART_18_1 = Podstawa("DU/2018/646", "art. 18 ust. 1")
 ART_18_2 = Podstawa("DU/2018/646", "art. 18 ust. 2")
@@ -188,6 +188,7 @@ PROG_ZALICZKI: Wybor[DaneProg] = Wybor(
     wiersze=(
         Wiersz(gdy=Gdy(), regula=prog_zaliczki, okno=Okno(od=date(2026, 4, 1), do=None)),
     ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
 )
 
 
@@ -207,5 +208,6 @@ TERMIN_ZALICZKI: Wybor[DaneTermin] = Wybor(
     wiersze=(
         Wiersz(gdy=Gdy(), regula=termin_zaliczki, okno=Okno(od=date(2026, 4, 1), do=None)),
     ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
 )
 

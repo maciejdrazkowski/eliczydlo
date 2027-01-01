@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/006"
+opis = "Stary program nie liczy zmiany umowy spółki z o.o. bez części zwolnionej, a nowy odmawia pcc.brak_czesci_zwolnionej, bo nie wiadomo, czy część podwyższenia kapitału jest zwolniona. Przepis: DU/2000/959 art. 9 pkt 11 lit. b: „związane z podwyższeniem kapitału zakładowego pokrytego z niezwróconych wspólnikom lub akcjonariuszom dopłat”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/006"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_czesci_zwolnionej" }

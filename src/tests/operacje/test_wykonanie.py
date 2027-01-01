@@ -6,6 +6,7 @@ bo ich moduły powstają w innych krokach. Sesja, blokada i wykonawca są prawdz
 
 from __future__ import annotations
 
+import errno
 import logging
 import multiprocessing
 import sqlite3
@@ -418,3 +419,130 @@ def test_zapis_z_wpisem_bez_wyniku_pisze_blad_do_logu(
     assert wynik.stan is StanWykonania.WYKONANE
     assert wynik.wynik is None
     assert any("zapisała skutek, ale nie oddała wyniku" in r.getMessage() for r in caplog.records)
+
+
+def test_zajeta_baza_przed_skutkiem_daje_odmowe_bez_zapisu(sr: Srodowisko, config: Path) -> None:
+    # Drugi proces trzyma pisarza dłużej niż limit: użytkownik dostaje jedno zdanie, a nic nie zostaje zapisane
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    trzymajacy = sqlite3.connect(baza_firmy(config), isolation_level=None)
+    trzymajacy.execute("BEGIN IMMEDIATE")
+    try:
+        wynik = wykonaj(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=True), config))
+    finally:
+        trzymajacy.execute("ROLLBACK")
+        trzymajacy.close()
+    assert wynik.stan is StanWykonania.ODMOWA
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "operacje.baza_zajeta"
+    assert _liczba_wierszy(config) == 0
+    assert _wpisy(config) == ()
+
+
+@pytest.mark.parametrize(
+    ("blad", "kod"),
+    [
+        (OSError(errno.ENOSPC, "Brak miejsca na dysku"), "operacje.pelny_dysk"),
+        (OSError(errno.EROFS, "System plików tylko do odczytu"), "operacje.tylko_do_odczytu"),
+    ],
+)
+def test_katalog_bez_miejsca_lub_tylko_do_odczytu_daje_odmowe_przed_skutkiem(
+    sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch, blad: OSError, kod: str
+) -> None:
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+
+    def zajmij(baza: Path, id_polecenia: str) -> None:
+        raise blad
+
+    monkeypatch.setattr(blokada, "zajmij", zajmij)
+    wynik = wykonaj(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=True), config))
+    assert wynik.stan is StanWykonania.ODMOWA
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == kod
+    assert _liczba_wierszy(config) == 0
+    assert _wpisy(config) == ()
+
+
+def test_zlecenie_z_innymi_danymi_nie_wykonuje_sie_drugi_raz(
+    sr: Srodowisko, config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Odczyt przed blokadą nie widzi zlecenia, które weszło chwilę później: wykonanie z innymi danymi ma dać odmowę
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    zlecone = zlec(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    assert zlecone.stan is StanWykonania.ZLECONE
+    oryginalne = wykonanie.tabela.czytaj
+    pierwszy = [True]
+
+    def czytaj(conn: sqlite3.Connection, id_polecenia: str) -> object:
+        if pierwszy[0]:
+            pierwszy[0] = False
+            return None
+        return oryginalne(conn, id_polecenia)
+
+    monkeypatch.setattr(wykonanie.tabela, "czytaj", czytaj)
+    wynik = wykonaj(sr, _zlec(op, Dane(zdarzenie="odmowa", z_wpisem=True), config))
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "operacje.inne_dane"
+    assert _wpisy(config) == ()
+    assert _liczba_wierszy(config) == 1
+
+
+def test_drugie_zlecenie_z_tym_samym_id_nie_tworzy_drugiego_wiersza(sr: Srodowisko, config: Path) -> None:
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    pierwsze = zlec(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    powtorne = zlec(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    inne = zlec(sr, _zlec(op, Dane(zdarzenie="odmowa", z_wpisem=True), config))
+    assert pierwsze.stan is StanWykonania.ZLECONE
+    assert pierwsze.powtorka is False
+    assert powtorne.stan is StanWykonania.ZLECONE
+    assert powtorne.powtorka is True
+    assert inne.odmowa is not None
+    assert inne.odmowa.kod == "operacje.inne_dane"
+    assert _liczba_wierszy(config) == 1
+
+
+def test_uszkodzona_baza_daje_odmowe_zamiast_bledu_sqlite(sr: Srodowisko, config: Path) -> None:
+    baza_firmy(config).write_bytes(b"to nie jest baza SQLite" * 100)
+    with pytest.raises(Odmowa) as blad:
+        with sesja(sr, config, WYKONAWCA, tylko_odczyt=True):
+            pass
+    assert blad.value.opis().kod == "baza.uszkodzona"
+    assert str(baza_firmy(config)) in blad.value.opis().komunikat
+
+
+def test_nowsza_baza_daje_odmowe_przed_odczytem(sr: Srodowisko, config: Path) -> None:
+    # Baza z nowszą migracją niż program nie jest otwierana do odczytu ani zapisu, tak samo w konsoli, na stronie i w kolejce
+    polaczenie = sqlite3.connect(baza_firmy(config), isolation_level=None)
+    polaczenie.execute(
+        "INSERT INTO schemat_migracja (numer, nazwa, sha256, zastosowano) "
+        "VALUES (9999, '9999_przyszla.sql', 'x', '2027-01-01T00:00:00Z')"
+    )
+    polaczenie.close()
+    for tylko_odczyt in (True, False):
+        with pytest.raises(Odmowa) as blad:
+            with sesja(sr, config, WYKONAWCA, tylko_odczyt=tylko_odczyt):
+                pass
+        assert blad.value.opis().kod == "baza.nowsza_niz_program"
+
+
+def test_nowsza_baza_daje_odmowe_zlecenia_i_wykonania(sr: Srodowisko, config: Path) -> None:
+    # Wejścia bez odmowy rzuconej na zewnątrz: kolejka i wykonanie oddają odmowę jak każda inna
+    polaczenie = sqlite3.connect(baza_firmy(config), isolation_level=None)
+    polaczenie.execute(
+        "INSERT INTO schemat_migracja (numer, nazwa, sha256, zastosowano) "
+        "VALUES (9999, '9999_przyszla.sql', 'x', '2027-01-01T00:00:00Z')"
+    )
+    polaczenie.close()
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    zlecone = zlec(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=True), config))
+    wykonane = wykonaj(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=True), config))
+    assert zlecone.odmowa is not None and zlecone.odmowa.kod == "baza.nowsza_niz_program"
+    assert wykonane.odmowa is not None and wykonane.odmowa.kod == "baza.nowsza_niz_program"
+    assert wykonane.stan is StanWykonania.ODMOWA
+
+
+def test_config_bez_sciezki_do_bazy_daje_odmowe(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text("[sciezki]\n", encoding="utf-8")
+    with pytest.raises(Odmowa) as blad:
+        baza_firmy(config)
+    assert blad.value.opis().kod == "config.brak_bazy"

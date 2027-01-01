@@ -745,6 +745,14 @@ src/tests/test_scripts_sprawdz_przepisy.py	test_nowelizacja_po_tekscie_jednolity
 src/tests/test_scripts_sprawdz_przepisy.py	test_jednostki_nie_ma_w_tekscie_tj_idzie_do_recznego_sprawdzenia,test_nieodczytany_tekst_daje_ostrzezenie_i_wiersz,test_zepsuty_plik_skrotow_to_ostrzezenie,test_skroty_zapis_i_odczyt_sa_zgodne	4	PRZYKLAD	sprawdz_przepisy		USUNIETE Z KODU: skroty brzmien (SkrotJednostki, wczytaj_skroty, zapisz_skroty, klucz_skrotu) nie istnieja w sprawdz_przepisy; brzmienie liczy wczytaj_brzmienia i jednostki_zmiany	506-P4-LosTestow		USUNIETY	5a9950667
 src/tests/test_scripts_sprawdz_przepisy.py	test_zapisz_skroty_aktow_nadpisuje_wyciete_i_zachowuje_nieczytelne,test_skroty_w_pliku_dotycza_tylko_jednostek_z_rejestru	2	PRZYKLAD	sprawdz_przepisy		USUNIETE Z KODU: skroty brzmien (SkrotJednostki, wczytaj_skroty, zapisz_skroty, klucz_skrotu) nie istnieja w sprawdz_przepisy; brzmienie liczy wczytaj_brzmienia i jednostki_zmiany	506-P4-LosTestow		USUNIETY	5a9950667
 src/tests/test_scripts_sprawdz_przepisy.py	test_czujka_danych_niczego_nie_zapisuje	1	ZOSTAJE	sprawdz_przepisy		czujka danych nie zapisuje plików; skrypt zostaje	572-LosyNowychTestow		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_akty_toml_z_repo_czyta_sie_i_ma_skrot_kazdego_aktu	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_czesc_na_dzien_przed_i_po_dacie_zmiany	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_czesc_na_dzien_bez_znacznikow_to_caly_tekst	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_czesc_na_dzien_po_zmianie_bez_tresci_jest_pusta	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_czesc_na_dzien_dwie_daty_w_marginesach_idzie_do_recznego	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_zmiana_brzmienia_porownuje_czesc_obowiazujaca_w_dniu_sprawdzenia	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_po_zmianie_bez_tresci_jednostki_wiersz_do_recznego_sprawdzenia	1	ZOSTAJE	sprawdz_przepisy		czujka porównuje brzmienie obowiązujące w dniu sprawdzenia; skrypt zostaje	0-Main		CZEKA	d900ddcee
+src/tests/test_scripts_sprawdz_przepisy.py	test_porownanie_brzmienia_nie_widzi_roznicy_miedzy_myslnikami	1	ZOSTAJE	sprawdz_przepisy		myślnik i półpauza w zakresie to ten sam przepis; skrypt zostaje	0-Main		CZEKA	d900ddcee
 src/tests/test_scripts_sprawdz_wzory.py	*	29	DO_DECYZJI						CZEKA	
 src/tests/test_scripts_zrzuty_dane.py	*	20	DO_DECYZJI						CZEKA	
 src/tests/test_scripts_zrzuty_kontrola.py	*	15	DO_DECYZJI						CZEKA	
@@ -885,7 +893,7 @@ src/tests/test_vat_ue.py	*	39	DO_DECYZJI						CZEKA
 src/tests/test_vat_ue_wydruk_call_off.py	*	3	DO_DECYZJI						CZEKA	
 src/tests/test_vat_utrata_cd.py	*	16	DO_DECYZJI						CZEKA	
 src/tests/test_watek_bazy_kolejnosc_odpowiedzi.py	*	2	DO_DECYZJI						CZEKA	
-src/tests/test_wejscie_cli.py	*	20	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
+src/tests/test_wejscie_cli.py	*	24	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
 src/tests/test_wplata_plik_potwierdzenia.py	*	10	DO_DECYZJI						CZEKA	
 src/tests/test_wplata_po_zlozeniu_zeznania.py	*	8	DO_DECYZJI						CZEKA	
 src/tests/test_wycena_zobowiazan.py	*	17	DO_DECYZJI						CZEKA	

@@ -18,15 +18,15 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from eliczydlo.operacje.srodowisko import srodowisko_programu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
-from eliczydlo.strona.ekrany import EKRANY
+from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import PrzekierowanieFirmy, podlacz_firmy, straz_firmy
-from eliczydlo.strona.logowanie.trasy import podlacz_logowanie
+from eliczydlo.strona.logowanie.trasy import podlacz_logowanie, przedluz_sesje
 from eliczydlo.strona.logowanie.ustawienia import czytaj_sekcje_strona
 from eliczydlo.strona.menu import sprawdz_ekrany
 from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
 from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.pliki import podlacz_pliki
-from eliczydlo.strona.straze import WymaganeLogowanie, straz_csrf, straz_hosta, straz_origin, straz_sesji
+from eliczydlo.strona.straze import WymaganeLogowanie, straz_csrf, straz_hosta, straz_origin, straz_sesji, tozsamosc
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 
 if TYPE_CHECKING:
@@ -150,8 +150,11 @@ def _przekierowanie_firmy(_request: Request, wyjatek: Exception) -> Response:
     return RedirectResponse(wyjatek.adres, status_code=303)
 
 
-def utworz(ust: UstawieniaStrony, sr: Srodowisko) -> FastAPI:
-    """Aplikacja strony. `sr` zapisuje w stanie aplikacji dla tras operacji z FB."""
+def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] = EKRANY) -> FastAPI:
+    """Aplikacja strony. `sr` zapisuje w stanie aplikacji dla tras operacji z FB.
+
+    `ekrany` domyślnie są programowe; rejestr bez modułów, które je zasilają, podaje `ekrany=()`.
+    """
     app = FastAPI(
         title="eLiczydło",
         docs_url=None,
@@ -169,9 +172,9 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko) -> FastAPI:
     app.state.srodowisko = sr
     # Rejestr i ekrany czytają trasy, rama i menu z tego miejsca, więc nie ma drugiego źródła
     app.state.rejestr = sr.rejestr
-    app.state.ekrany = EKRANY
+    app.state.ekrany = ekrany
     # Ekran niezgodny z rejestrem wykrywa się przy starcie, a nie przy pierwszym wejściu na ekran
-    uwagi = sprawdz_ekrany(sr.rejestr, EKRANY)
+    uwagi = sprawdz_ekrany(sr.rejestr, ekrany)
     if uwagi:
         raise ValueError(" ".join(uwagi))
     # Lokalna strona trzyma sesje w słowniku; serwer podmienia magazyn na bazę kont w `podlacz_logowanie`
@@ -188,8 +191,17 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko) -> FastAPI:
     def zdrowie() -> PlainTextResponse:
         return PlainTextResponse("ok")
 
+    @app.get("/")
+    def glowna(request: Request) -> RedirectResponse:
+        # Dom firmy to pierwszy ekran rejestru. Bez firmy w sesji albo bez ekranów wraca do listy firm.
+        if not ekrany or not tozsamosc(request).firma_id:
+            return RedirectResponse("/firmy", status_code=303)
+        return RedirectResponse(ekrany[0].adres, status_code=303)
+
     podlacz_firmy(app)
     podlacz_pliki(app)
+    # Przedłużenie sesji ma jedną trasę we wszystkich trybach; straże sprawdzają sesję i CSRF przed nią
+    app.add_api_route("/sesja/aktywna", przedluz_sesje, methods=["POST"], name="sesja-aktywna")
     podlacz_logowanie(app)
     return app
 
@@ -197,11 +209,13 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko) -> FastAPI:
 def utworz_serwerowa() -> FastAPI:
     """Fabryka dla uvicorn. Rejestr podaje `ELICZYDLO_REJESTR`, adres `[strona] origin` z configu `ELICZYDLO_CONFIG`."""
     sr = srodowisko_programu()
+    config = Path(_zmienna_srodowiska("ELICZYDLO_CONFIG"))
     ust = UstawieniaStrony(
         tryb=Tryb.SERWER,
         rejestr=Path(_zmienna_srodowiska("ELICZYDLO_REJESTR")),
-        config=None,
-        origin=czytaj_sekcje_strona(Path(_zmienna_srodowiska("ELICZYDLO_CONFIG"))).origin,
+        # Logowanie czyta sekcję [strona] i klucze z tego configu, więc bez niego fabryka nie wystartuje
+        config=config,
+        origin=czytaj_sekcje_strona(config).origin,
         stan=None,
         zegar=sr.zegar,
     )

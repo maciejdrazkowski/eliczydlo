@@ -11,7 +11,7 @@ from enum import Enum, auto
 import pytest
 
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
-from eliczydlo.operacje.wejscie_danych import na_teksty, sprawdz_pola, teksty_z_json, z_tekstow
+from eliczydlo.operacje.wejscie_danych import FormyDaty, na_teksty, sprawdz_pola, teksty_z_json, z_tekstow
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -253,6 +253,34 @@ def test_zla_data_miesiaca_to_odmowa_z_polem_okres() -> None:
 
     assert isinstance(wynik, tuple)
     assert [(odmowa.kod, odmowa.pole) for odmowa in wynik] == [("operacje.zla_wartosc", "okres")]
+
+
+@dataclass(frozen=True, slots=True)
+class Dzien:
+    dzien: date
+
+
+DZIEN = _operacja("test.dzien", Dzien, (PoleWejscia("dzien", "Dzień"),))
+
+
+def test_data_strony_przyjmuje_kalendarz_i_iso() -> None:
+    assert z_tekstow(DZIEN, {"dzien": "16.11.2026"}, {}, FormyDaty.KALENDARZ) == Dzien(date(2026, 11, 16))
+    assert z_tekstow(DZIEN, {"dzien": "2026-11-16"}, {}, FormyDaty.KALENDARZ) == Dzien(date(2026, 11, 16))
+
+
+def test_data_cli_zostaje_przy_iso() -> None:
+    wynik = z_tekstow(DZIEN, {"dzien": "16.11.2026"}, {})
+
+    assert isinstance(wynik, tuple)
+    assert [(odmowa.kod, odmowa.pole) for odmowa in wynik] == [("operacje.zla_wartosc", "dzien")]
+
+
+def test_niemozliwa_data_strony_to_odmowa_z_forma_kalendarza() -> None:
+    wynik = z_tekstow(DZIEN, {"dzien": "31.02.2026"}, {}, FormyDaty.KALENDARZ)
+
+    assert isinstance(wynik, tuple)
+    assert [(odmowa.kod, odmowa.pole) for odmowa in wynik] == [("operacje.zla_wartosc", "dzien")]
+    assert "DD.MM.RRRR" in wynik[0].co_dalej
 
 
 def test_zly_json_to_odmowa() -> None:

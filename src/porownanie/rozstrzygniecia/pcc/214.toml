@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/027"
+opis = "Pożyczka 10000,00 zł od podatnika VAT bez odpowiedzi, czy jest oprocentowana: nowy pyta o oprocentowanie i odmawia pcc.brak_oprocentowania, bo od tego zależy, czy czynność leży w VAT („w zakresie, w jakim są opodatkowane podatkiem od towarów i usług”, art. 2 pkt 4 lit. a ustawy o PCC), a stary liczy 0,5 % i termin bez tego pytania."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/027"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=50.00; pcc.termin_zaplaty=2026-11-24" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_oprocentowania" }

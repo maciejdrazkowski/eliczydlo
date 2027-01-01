@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki/001"
+opis = "Zmiana umowy w jednoosobowej działalności na 1000 zł: stary program nie ma funkcji dla tej czynności, a nowy odmawia pcc.umowa_spolki_jdg, bo czynność opodatkowana to zmiana umowy spółki, a jednoosobowa działalność spółki nie jest. Przepisy: DU/2000/959 art. 1a pkt 1: „spółka osobowa – spółkę: cywilną, jawną, partnerską, komandytową lub komandytowo-akcyjną”; art. 1 ust. 1 pkt 1 lit. k: czynność „umowy spółki”, bez spółki brak podatku."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki/001"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.umowa_spolki_jdg" }

@@ -45,7 +45,7 @@ DROGA_POZA_REJESTREM: dict[str, tuple[str, tuple[str, ...]]] = {
     "rdzen.kopia": ("strona/kopia.py", ('OPERACJA_KOPII = "rdzen.kopia"',)),
     "rdzen.firma_zaloz": (
         "strona/start.py",
-        ('"/pierwsze-uruchomienie"', 'droga == "nowa"', "usluga.firma_zaloz("),
+        ('"/pierwsze-uruchomienie"', 'droga == "nowa"', "usluga.zaloz_w_rejestrze("),
     ),
 }
 

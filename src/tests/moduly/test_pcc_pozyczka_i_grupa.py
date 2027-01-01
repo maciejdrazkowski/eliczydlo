@@ -299,7 +299,7 @@ def _pozyczka_zapis(
     dzien: date = DZIEN, deklaracja: DeklaracjaRodziny | None = None, wczesniej: str | None = "0"
 ) -> ZapiszCzynnosc:
     return ZapiszCzynnosc(
-        rodzaj=RodzajCzynnosci.POZYCZKA_ZACIAGNIETA,
+        rodzaj=Rodzaj.POZYCZKA_ZACIAGNIETA,
         dzien=dzien,
         wartosc=Decimal("50000.00"),
         pozyczkodawca=Pozyczkodawca.I_GRUPA,
@@ -313,7 +313,7 @@ def _pozyczka_zapis(
 
 def test_usluga_pole_nie_dotyczy_przy_zakupie_blokuje_deklaracje(conn: sqlite3.Connection) -> None:
     k = _k(conn, DZIEN)
-    zakup = ZapiszCzynnosc(RodzajCzynnosci.ZAKUP_OD_OSOBY_PRYWATNEJ, DZIEN, Decimal("5000.00"), deklaracja=DeklaracjaRodziny.DO_ZLOZENIA)
+    zakup = ZapiszCzynnosc(Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ, DZIEN, Decimal("5000.00"), deklaracja=DeklaracjaRodziny.DO_ZLOZENIA)
     blad = _odmowa(lambda: usluga.zapisz_czynnosc(k, zakup))
     assert (blad.kod, blad.pole) == ("pcc.pole_nie_dotyczy", "deklaracja")
 
@@ -363,7 +363,7 @@ def test_usluga_zwolnienie_z_deklaracja_nie_wchodzi_do_zbiorczej(conn: sqlite3.C
     for dzien in (date(2026, 11, 2), date(2026, 11, 4), date(2026, 11, 6)):
         usluga.zapisz_czynnosc(
             k,
-            ZapiszCzynnosc(RodzajCzynnosci.ZAKUP_OD_OSOBY_PRYWATNEJ, dzien, Decimal("5000.00")),
+            ZapiszCzynnosc(Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ, dzien, Decimal("5000.00")),
         )
     usluga.zapisz_czynnosc(k, _pozyczka_zapis(deklaracja=DeklaracjaRodziny.DO_ZLOZENIA))
     usluga.wybierz_zbiorcza(k, WybierzZbiorcza(2026, 11))

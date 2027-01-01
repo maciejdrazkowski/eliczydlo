@@ -5,22 +5,16 @@ Treść przepisów przychodzi z danych (FC). Silnik czyta ją tylko przez te typ
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Protocol
 
 from eliczydlo.silnik.kwoty import Jednostka
+from eliczydlo.silnik.odmowa import Podstawa
 from eliczydlo.silnik.okres import Okno, Okres
 
-
-@dataclass(frozen=True, slots=True)
-class Podstawa:
-    """Miejsce w akcie prawnym, na które powołuje się wynik. Cytat jest dla człowieka, więc nie wchodzi do porównania."""
-
-    eli: str
-    jednostka: str
-    cytat: str = field(default="", compare=False)
+__all__ = ("Brzmienie", "Podstawa", "Przepisy", "Stosowanie", "Tabela", "Termin", "Wartosc", "WierszTabeli")
 
 
 @dataclass(frozen=True, slots=True)

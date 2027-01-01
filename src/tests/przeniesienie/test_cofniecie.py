@@ -454,6 +454,36 @@ def test_przerwanie_w_kazdym_kroku_c1_do_c9_i_powtorzenie(swiat: Path, monkeypat
     assert not (swiat / "eliczydlo.ksiegi.sqlite-wal").exists()
 
 
+def _skroty_starej(stara: Path) -> tuple[str, ...]:
+    # Stara baza i jej `-wal` z hashem przed i po: żaden krok drogi nie może ich zmienić.
+    return tuple(
+        hashlib.sha256(plik.read_bytes()).hexdigest()
+        for plik in (stara, stara.with_name(stara.name + "-wal"))
+        if plik.exists()
+    )
+
+
+def test_cala_droga_przelacz_i_cofnij_zostawia_stara_baze_bez_zmian(swiat: Path) -> None:
+    # Droga jak w jobie `przeniesienie`: sprawdzenie, zgoda, podgląd, wykonanie, cofnięcie. Gotowość rdzen z fixture.
+    stara = swiat / "eliczydlo.db"
+    przed = _skroty_starej(stara)
+    skrot = przelaczenie.sprawdz(_kontekst(swiat), ()).skrot
+    przelaczenie.zatwierdz(_kontekst(swiat), skrot, ())
+    podglad = przelaczenie.podglad_wykonaj(_kontekst(swiat), przelaczenie.PolecenieWykonaj(skrot_raportu=skrot))
+    przelaczenie.wykonaj(
+        _kontekst(swiat, potwierdzony=potwierdzenie.skrot(podglad), id_polecenia="wykonaj-1"),
+        przelaczenie.PolecenieWykonaj(skrot_raportu=skrot),
+    )
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert _skroty_starej(stara) == przed
+
+    _cofnij(swiat)
+
+    assert stan_firmy(stara) is StanFirmy.STARA
+    assert not sciezka_nowej(stara).exists()
+    assert _skroty_starej(stara) == przed
+
+
 def test_cofniecie_bierze_z_przelaczenia_tylko_nazwy_publiczne() -> None:
     # Wspólne funkcje przełączenia są publiczne, więc cofnięcie nie sięga po nazwy z podkreśleniem.
     drzewo = ast.parse(Path(cofniecie.__file__).read_text(encoding="utf-8"))

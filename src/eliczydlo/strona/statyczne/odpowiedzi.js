@@ -6,7 +6,6 @@
   // Szybka odpowiedź nie pokazuje tekstu ładowania, żeby ekran nie mrugał
   var OPOZNIENIE_LADOWANIA_MS = 300;
   var zegary = new WeakMap();
-  var zablokowane = new WeakMap();
 
   // Przyciski, które wysyłają ten formularz, łącznie z tymi stojącymi poza nim przez atrybut form
   function przyciskiFormularza(element) {
@@ -39,7 +38,11 @@
       return !przycisk.disabled;
     });
     wylaczone.forEach(function (przycisk) { przycisk.disabled = true; });
-    zablokowane.set(e.detail.elt, wylaczone);
+    // Pole z odswieza podmienia swój element, więc htmx:afterRequest nie dociera do body.
+    // Zdarzenie końca żądania idzie z obiektu XHR, a przyciski przywraca na stronie, którą zostawiła podmiana.
+    e.detail.xhr.addEventListener("loadend", function () {
+      wylaczone.forEach(function (przycisk) { przycisk.disabled = false; });
+    });
   });
 
   document.body.addEventListener("htmx:afterRequest", function (e) {
@@ -47,8 +50,6 @@
     clearTimeout(zegary.get(cel));
     cel.removeAttribute("aria-busy");
     cel.querySelectorAll("[data-laduje]").forEach(function (tekst) { tekst.hidden = true; });
-    (zablokowane.get(e.detail.elt) || []).forEach(function (przycisk) { przycisk.disabled = false; });
-    zablokowane.delete(e.detail.elt);
   });
 
   // Brak połączenia z programem: wpisane pola zostają, bo podmieniany jest tylko komunikat

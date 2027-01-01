@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/009"
+opis = "Podwyższenie kapitału spółki z o.o. o 10000 zł w S24, część zwolniona 4000 zł, opłaty 5999,60 zł: stary program nie ma funkcji dla tej czynności, a nowy podaje podatek 0 zł i termin 17.03.2027, bo po odliczeniach zostaje 0,40 zł. Przepisy: DU/2000/959 art. 9 pkt 11: „umowy spółki i ich zmiany” (zwolnienie części z art. 9 pkt 11, według danych przykładu 4000 zł); art. 6 ust. 9 pkt 2: odlicza się „opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego”; DU/1997/926 art. 63 § 1: „końcówki kwot wynoszące mniej niż 50 groszy pomija się”, więc podstawa 0 zł; art. 10 ust. 1: termin 14 dni od powstania obowiązku, czyli 2027-03-17."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/009"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/009"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-17" }

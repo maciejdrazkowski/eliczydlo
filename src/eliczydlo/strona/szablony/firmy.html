@@ -1,22 +1,8 @@
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek with context %}
+{% from "skladniki.html" import naglowek, lista_przyciskow, pusto, czynnosci with context %}
 {% block tytul %}Firmy{% endblock %}
 {% block tresc %}
 {{ naglowek("Firmy", "Wybierz firmę, z którą chcesz pracować.") }}
-{% if e.wiersze %}
-<ul class="firmy">
-  {% for w in e.wiersze %}
-  <li>
-    <form class="czynnosc" method="post" action="/firmy/{{ w.id }}/otworz">
-      <input type="hidden" name="csrf" value="{{ csrf() }}">
-      <button type="submit" class="przycisk">{{ w.nazwa }}</button>
-    </form>
-    <span class="podtekst">NIP {{ w.id }}. {{ w.stan }}</span>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="zdanie">Brak firm w rejestrze.</p>
-{% endif %}
-{% if e.nowa %}<p><a class="przycisk" href="{{ e.nowa }}">Nowa firma</a></p>{% endif %}
+{% if e.wiersze %}{{ lista_przyciskow(e.wiersze) }}{% else %}{{ pusto(e.pusto) }}{% endif %}
+{% if e.nowa %}{{ czynnosci((e.nowa,)) }}{% endif %}
 {% endblock %}

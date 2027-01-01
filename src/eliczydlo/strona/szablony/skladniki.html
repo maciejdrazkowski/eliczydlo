@@ -153,14 +153,15 @@
 
 {# Pole: etykieta nad kontrolką, podpowiedź między nimi, błąd pod polem. Rodzaj wybiera kontrolkę. Przy przelicz zmiana wysyła POST bez zapisu: pole z odswieza podmienia części formularza, zwykłe pole tylko podsumowanie. #}
 {% macro pole(p, przelicz="") -%}
-{% set id = p.klucz|id_pola %}
+{% set id = (p.identyfikator or p.klucz)|id_pola %}
 {% set rodzaj = p.rodzaj.name %}
 {% set grupa = rodzaj in ("WYBOR", "TAK_NIE") %}
 {% set nazwa %}{{ p.etykieta }}{% if p.opcjonalne %} <span class="opcjonalne">(nieobowiązkowe)</span>{% endif %}{% endset %}
 {% set opis = ((id ~ "-podpowiedz") if p.podpowiedz else "") ~ " " ~ ((id ~ "-blad") if p.blad else "") %}
 {% set opis = opis|trim %}
-{% if p.odswieza %}{% set cel = "closest .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% else %}{% set cel = "#podsumowanie" %}{% set wybor = "#podsumowanie" %}{% endif %}
-{% set wymiana %}{% if przelicz %} hx-post="{{ przelicz }}" hx-trigger="change" hx-target="{{ cel }}" hx-select="{{ wybor }}" hx-swap="outerHTML"{% endif %}{% endset %}
+{# Pole z odswieza stoi przed .formularz-czesci (patrz formularz), więc jego cel to część za nim. Sync zostawia tylko ostatnią odpowiedź, bo wpis litery w select wysyła kilka zmian. #}
+{% if p.odswieza %}{% set cel = "next .formularz-czesci" %}{% set wybor = ".formularz-czesci" %}{% else %}{% set cel = "#podsumowanie" %}{% set wybor = "#podsumowanie" %}{% endif %}
+{% set wymiana %}{% if przelicz %} hx-post="{{ przelicz }}" hx-trigger="change" hx-target="{{ cel }}" hx-select="{{ wybor }}" hx-swap="outerHTML"{% if p.odswieza %} hx-sync="this:replace"{% endif %}{% endif %}{% endset %}
 {% set aria %}{% if opis %} aria-describedby="{{ opis }}"{% endif %}{% if p.blad %} aria-invalid="true"{% endif %}{% endset %}
 <div class="pole pole-{{ rodzaj|lower }} szer-{{ p.szerokosc.name|lower }}{% if p.blad %} pole-blad{% endif %}">
 {% if grupa %}
@@ -171,7 +172,7 @@
 {% endif %}
 {% if p.podpowiedz %}<p class="podpowiedz" id="{{ id }}-podpowiedz">{{ p.podpowiedz }}</p>{% endif %}
 {% if rodzaj == "TEKST" %}
-<input type="text" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{{ aria }}{{ wymiana }}>
+<input type="text" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{% if p.placeholder %} placeholder="{{ p.placeholder }}"{% endif %}{% if p.autouzupelnianie %} autocomplete="{{ p.autouzupelnianie }}"{% endif %}{% if p.tryb_wpisu %} inputmode="{{ p.tryb_wpisu }}"{% endif %}{{ aria }}{{ wymiana }}>
 {% elif rodzaj == "DLUGI_TEKST" %}
 <textarea id="{{ id }}" name="{{ p.klucz }}" rows="3"{{ aria }}{{ wymiana }}>{{ p.wartosc }}</textarea>
 {% elif rodzaj == "DATA" %}
@@ -195,7 +196,7 @@
 <label class="wybor"><input type="radio" id="{{ id }}" name="{{ p.klucz }}" value="tak"{% if p.wartosc == "tak" %} checked{% endif %}{{ wymiana }}> Tak</label>
 <label class="wybor"><input type="radio" id="{{ id }}-nie" name="{{ p.klucz }}" value="nie"{% if p.wartosc == "nie" %} checked{% endif %}{{ wymiana }}> Nie</label>
 {% elif rodzaj == "LISTA" %}
-<select id="{{ id }}" name="{{ p.klucz }}"{{ aria }}{{ wymiana }}><option value="">wybierz</option>{% for v, t in p.wybory %}<option value="{{ v }}"{% if v == p.wybrane %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+<select id="{{ id }}" name="{{ p.klucz }}"{{ aria }}{{ wymiana }}><option value="">{{ p.pusty }}</option>{% for v, t in p.wybory %}<option value="{{ v }}"{% if v == p.wybrane %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
 {% elif rodzaj == "PODPOWIEDZ" %}
 <input type="text" id="{{ id }}" name="{{ p.klucz }}" value="{{ p.wartosc }}"{{ aria }}>
 {% if p.wybory %}
@@ -225,18 +226,20 @@
 {%- endmacro %}
 
 {# Formularz: sekcje i tabele pól w podanej kolejności, potem zgody, szkic i przyciski. Pierwszy przycisk w kodzie to ukryty zapis, więc Enter w polu zapisuje, a nie uruchamia „Usuń” z tabeli. Zapis z powodem nic nie wysyła, więc jego ukryty przycisk nie ma typu wysyłki. #}
-{% macro formularz(f) -%}
+{% macro formularz(f, podsumowanie=true) -%}
 {% set zablokowany = f.zapis.powod != "" %}
 <form id="{{ f.id }}" class="formularz" method="post" action="{{ f.zapis.adres }}"{% if f.ma_plik %} enctype="multipart/form-data"{% endif %}{% if not zablokowany %} hx-post="{{ f.zapis.adres }}" hx-push-url="true" hx-target="#ekran" hx-select="#ekran" hx-select-oob="#menu" hx-swap="outerHTML"{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% if not zablokowany %}<input type="hidden" name="id_polecenia" value="{{ f.zapis.id_polecenia }}">{% endif %}
   {% for nazwa, wartosc in f.zapis.pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   {% if zablokowany %}<button type="button" hidden></button>{% else %}<button type="submit" hidden></button>{% endif %}
+  {# Pole z odswieza stoi przed kontenerem, który podmiana wymienia: przeglądarka gubi wpis litery w select, gdy element znika. #}
+  {% for c in f.czesci if c.wiersze is not defined %}{% for p in c.pola if p.odswieza %}<div class="formularz-kierunek">{{ pole(p, f.przelicz) }}</div>{% endfor %}{% endfor %}
   <div class="formularz-czesci" id="{{ f.id }}-czesci">
   {% for c in f.czesci %}
-    {% if c.wiersze is defined %}{{ tabela_pol(c, przelicz=f.przelicz) }}
-    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola %}{{ pole(p, f.przelicz) }}{% endfor %}</details>
-    {% else %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola %}{{ pole(p, f.przelicz) }}{% endfor %}</section>
+    {% if c.wiersze is defined %}{{ tabela_pol(c, przelicz=f.przelicz if podsumowanie else "") }}
+    {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola if not p.odswieza %}{{ pole(p, f.przelicz if podsumowanie else "") }}{% endfor %}</details>
+    {% else %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola if not p.odswieza %}{{ pole(p, f.przelicz if podsumowanie else "") }}{% endfor %}</section>
     {% endif %}
   {% endfor %}
   </div>
@@ -256,6 +259,37 @@
   {% endif %}
   {% if f.przycisk %}{{ czynnosci((f.zapis,)) }}{% endif %}
   {% if f.przelicz and f.przelicz_etykieta %}<button type="submit" class="przycisk" formaction="{{ f.przelicz }}" hx-post="{{ f.przelicz }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">{{ f.przelicz_etykieta }}</button>{% endif %}
+</form>
+{%- endmacro %}
+
+{# Droga pierwszego uruchomienia: sekcja z kotwicą id, tytułem, jednym zdaniem i treścią z bloku call. #}
+{% macro droga(id, tytul, zdanie) -%}
+<section class="droga" id="{{ id }}">
+  <h2>{{ tytul }}</h2>
+  <p class="zdanie">{{ zdanie }}</p>
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{# Lista przycisków: każda pozycja to zwykły formularz_prosty z przyciskiem, a opis stoi obok. Pozycje idą w kolejności z widoku. #}
+{% macro lista_przyciskow(pozycje) -%}
+<ul class="lista-przyciskow">
+  {% for p in pozycje %}
+  <li>
+    {% call formularz_prosty(p.adres, p.etykieta) %}{% endcall %}
+    {% if p.opis %}<span class="podtekst">{{ p.opis }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{# Formularz bez id_polecenia: zwykły POST z csrf, ukryte pary (nazwa, wartość) i treść z bloku call, a jeden przycisk wysyłki w akapicie. Z hx=true HTMX podmienia #ekran i adres w przeglądarce zostaje, bez przekierowania w historii. #}
+{% macro formularz_prosty(adres, przycisk, hx=false, ukryte=()) -%}
+<form class="formularz" method="post" action="{{ adres }}"{% if hx %} hx-post="{{ adres }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for nazwa, wartosc in ukryte %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  {{ caller() }}
+  <div class="czynnosci"><button type="submit" class="przycisk">{{ przycisk }}</button></div>
 </form>
 {%- endmacro %}
 
@@ -564,4 +598,50 @@
   <p>Nic nie pasuje do szukania.</p>
   {% endif %}
 </section>
+{%- endmacro %}
+
+{# Zwykły akapit tekstu bez znaczników, w miejscu, gdzie ekran ma zdanie poza nagłówkiem. #}
+{% macro akapit(tekst) -%}
+<p>{{ tekst }}</p>
+{%- endmacro %}
+
+{# Odsyłacz w zwykłym akapicie, bez wyglądu przycisku. #}
+{% macro odsylacz(etykieta, adres) -%}
+<p><a href="{{ adres }}">{{ etykieta }}</a></p>
+{%- endmacro %}
+
+{# Pole tekstowe z podanym id, bo etykiety wskazują je po id. Typ, autouzupełnianie, tryb klawiatury i podpowiedź w polu idą z argumentów; pusty argument nie dopisuje atrybutu. #}
+{% macro pole_tekstu(id, nazwa, etykieta, wartosc="", typ="text", autouzupelnianie="", tryb="", placeholder="", wymagane=false) -%}
+<div class="pole pole-tekst">
+  <label for="{{ id }}">{{ etykieta }}</label>
+  <input id="{{ id }}" type="{{ typ }}" name="{{ nazwa }}"{% if wartosc %} value="{{ wartosc }}"{% endif %}{% if autouzupelnianie %} autocomplete="{{ autouzupelnianie }}"{% endif %}{% if tryb %} inputmode="{{ tryb }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if wymagane %} required{% endif %}>
+</div>
+{%- endmacro %}
+
+{# Karta uwierzytelniania: nagłówek wskazuje aria-labelledby, a id_sekcji to kotwica, jeśli ekran ma do niej odsyłacz. Treść idzie z bloku call. #}
+{% macro karta(id_naglowka, tytul, id_sekcji="") -%}
+<section class="karta-auth"{% if id_sekcji %} id="{{ id_sekcji }}"{% endif %} aria-labelledby="{{ id_naglowka }}">
+  <h2 id="{{ id_naglowka }}">{{ tytul }}</h2>
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{# Przycisk klucza dostępu. Jest ukryty, dopóki passkey.js nie widzi obsługi w przeglądarce. Tryb „logowanie” albo „rejestracja” wybiera, co robi skrypt, a adresy podaje wołający. #}
+{% macro przycisk_passkey(etykieta, tryb, opcje, weryfikuj) -%}
+<p><button type="button" class="przycisk" hidden data-passkey="{{ tryb }}" data-opcje="{{ opcje }}" data-weryfikuj="{{ weryfikuj }}" data-csrf="{{ csrf() }}" data-komunikat="passkey-komunikat">{{ etykieta }}</button> <span id="passkey-komunikat" role="status"></span></p>
+{%- endmacro %}
+
+{# Kod QR z gotowym znacznikiem svg; makro niczego nie generuje. #}
+{% macro kod_qr(svg) -%}
+<div class="qr">{{ svg }}</div>
+{%- endmacro %}
+
+{# Kody zapasowe jako lista; każdy kod w znaczniku code. #}
+{% macro kody_zapasowe(kody) -%}
+<ol class="kody">{% for kod in kody %}<li><code>{{ kod }}</code></li>{% endfor %}</ol>
+{%- endmacro %}
+
+{# Klucz do ręcznego wpisania w aplikacji uwierzytelniającej. #}
+{% macro klucz_reczny(wartosc) -%}
+<p>Klucz ręczny: <code>{{ wartosc }}</code></p>
 {%- endmacro %}

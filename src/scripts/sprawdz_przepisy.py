@@ -83,7 +83,7 @@ from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, pobierz, tekst, wypis
 
 SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC))
-from _jednostki import podstawy_danych, podstawy_regul, wytnij_jednostke  # noqa: E402
+from _jednostki import podstawy_danych, podstawy_regul, rozdziel_brzmienia, wytnij_jednostke  # noqa: E402
 
 #: Katalog pakietu z `przepisy/` i `moduly/`, z którego czytają się dane, reguły i brzmienia.
 KATALOG_ELICZYDLO = SRC / "eliczydlo"
@@ -97,16 +97,17 @@ PLIK_STARYCH_KLUCZY = SRC / "tests" / "dane" / "przepisy" / "stare_klucze.tsv"
 
 def wczytaj_akty(plik: Path | None = None) -> dict[str, str]:
     """ELI każdego aktu z `akty.toml` na jego skrót, np. `ustawa o PIT`."""
-    with (plik or PLIK_AKTOW).open("rb") as otwarty:
+    zrodlo = plik or PLIK_AKTOW
+    with zrodlo.open("rb") as otwarty:
         dane = tomllib.load(otwarty)
     wpisy = dane.get("akt")
     if not isinstance(wpisy, list):
-        raise ValueError(f"{plik.name}: brak listy [[akt]]")
+        raise ValueError(f"{zrodlo.name}: brak listy [[akt]]")
     akty: dict[str, str] = {}
     for wpis in wpisy:
         eli, skrot = wpis.get("eli"), wpis.get("skrot")
         if not isinstance(eli, str) or not isinstance(skrot, str):
-            raise ValueError(f"{plik.name}: wpis aktu bez eli albo skrotu: {wpis}")
+            raise ValueError(f"{zrodlo.name}: wpis aktu bez eli albo skrotu: {wpis}")
         akty[eli] = skrot
     return akty
 
@@ -414,6 +415,14 @@ def _bez_przypisow(tekst_aktu: str) -> str:
     return PRZYPIS.sub("", tekst_aktu)
 
 
+def _do_porownania(tekst_jednostki: str) -> str:
+    """Tekst do porównania z zapisanym brzmieniem: bez przypisów i z jednym znakiem dla obu myślników.
+
+    Myślnik `—` i `–` różnią się tylko składem między wydaniami tekstu, więc zmiana jednego na drugi nie jest zmianą przepisu.
+    """
+    return _bez_przypisow(tekst_jednostki).replace("\u2014", "\u2013")
+
+
 # --- Dane przepisów: zgłoszenia o końcu wartości ---
 
 
@@ -600,6 +609,21 @@ def _wiersz_bez_porownania(nazwa: str, powod: str, jednostki: Sequence[str]) -> 
     return f"- {len(jednostki)} jednostek w {nazwa}: do ręcznego sprawdzenia, {powod}. Jednostki: {lista}"
 
 
+def _czesc_na_dzien(fragment: str, dzien: date) -> tuple[str, str, date | None] | None:
+    """Część brzmienia obowiązująca na `dzien`, część przed zmianą i data zmiany, tak jak dzieli je `akty_eli.py`.
+
+    Zmiana z marginesu obowiązuje od swojego dnia włącznie, więc tego dnia jest już część po dacie. Tekst,
+    którego znaczników nie da się rozdzielić, daje `None`: o treści rozstrzyga człowiek.
+    """
+    try:
+        przed, po, zmiana = rozdziel_brzmienia(fragment)
+    except ValueError:
+        return None
+    if zmiana is None:
+        return przed, przed, None
+    return (po if dzien >= zmiana else przed), przed, zmiana
+
+
 def jednostki_zmiany(
     pozycja: dict,
     dotkniete: Sequence[Dotkniecie],
@@ -607,6 +631,7 @@ def jednostki_zmiany(
     czytaj: Callable[[str], str],
     raport: Raport,
     brzmienia: Mapping[str, Mapping[str, ZapisaneBrzmienie]],
+    dzisiaj: date,
 ) -> list[str]:
     """Wiersze o jednostkach dotkniętych aktów: porównanie brzmienia albo ręczne sprawdzenie.
 
@@ -644,13 +669,27 @@ def jednostki_zmiany(
             if zapisane is None or fragment is None:
                 bez_porownania.append(jednostka)
                 continue
-            if sha256_tekstu(fragment) == zapisane.sha256:
+            czesc = _czesc_na_dzien(fragment, dzisiaj)
+            if czesc is None:
+                bez_porownania.append(jednostka)
+                continue
+            obowiazujaca, przed, zmiana = czesc
+            if not obowiazujaca and zmiana is not None:
+                # Od dnia zmiany tekst nie ma treści tej jednostki. Zapisane brzmienie z okresu przed zmianą to sprawa człowieka.
+                okres = "przed zmianą" if zapisane.tresc == przed else "inny niż przed zmianą"
+                wiersze.append(
+                    f"- {jednostka} w {nazwa} (`{akt_eli}`): od {zmiana.isoformat()} tekst {eli} nie ma treści tej jednostki; "
+                    f"zapisane brzmienie z {zapisane.eli_tekstu} dotyczy okresu {okres}. Do ręcznego sprawdzenia."
+                )
+                continue
+            # Zapis brzmień trzyma numery przypisów, które tu są wycinane, więc obie strony idą tą samą drogą.
+            if sha256_tekstu(_do_porownania(obowiazujaca)) == sha256_tekstu(_do_porownania(zapisane.tresc)):
                 raport.sprawdzone.append(f"{jednostka} w {akt_eli}: brzmienie bez zmiany względem {zapisane.eli_tekstu}")
                 continue
             wiersze.append(
                 f"- {jednostka} w {nazwa} (`{akt_eli}`): ZMIANA BRZMIENIA względem {zapisane.eli_tekstu}\n"
                 f"  zapisane: {zapisane.tresc}\n"
-                f"  nowe: {fragment}"
+                f"  nowe: {obowiazujaca}"
             )
         if bez_porownania:
             wiersze.append(
@@ -694,6 +733,7 @@ def sprawdz_zmiany_eli(
     czytaj: Callable[[str], str] | None = None,
     zapamietane: Mapping[str, StanAktu] | None = None,
     brzmienia: Mapping[str, Mapping[str, ZapisaneBrzmienie]] | None = None,
+    dzisiaj: date | None = None,
 ) -> None:
     """Zgłasza nowe odnośniki do aktów z `akty.toml`: akty, które je zmieniają, ogłaszają ich tekst
     jednolity albo są na nich wydane. Odnośnik zapamiętany w pliku odnośników nie daje zgłoszenia.
@@ -708,6 +748,8 @@ def sprawdz_zmiany_eli(
         brzmienia = wczytaj_brzmienia()
     if czytaj is None:
         czytaj = partial(tekst_aktu, pobierz)
+    if dzisiaj is None:
+        dzisiaj = datetime.now(timezone.utc).date()
     if zapamietane is None:
         zapamietane = _odnosniki_z_pliku(raport)
     for eli in sorted(akty):
@@ -776,7 +818,7 @@ def sprawdz_zmiany_eli(
             continue
         zgloszone += 1
         dotknie = dotkniecia_aktu_bazowego(dotkniete, akty, zapamietane)
-        jednostki = jednostki_zmiany(pozycja, dotkniete, akty, czytaj, raport, brzmienia)
+        jednostki = jednostki_zmiany(pozycja, dotkniete, akty, czytaj, raport, brzmienia, dzisiaj)
         raport.zmiany.append(
             Zmiana(
                 zrodlo="ELI Sejmu: zmiany aktów",
@@ -1246,7 +1288,7 @@ def sprawdz(pobierz: Pobieracz = pobierz, *, od: str | None = None, dzisiaj: dat
     raport = Raport()
     moment = od or od_domyslny()
     dzien = dzisiaj or datetime.now(timezone.utc).date()
-    sprawdz_zmiany_eli(raport, pobierz, od=moment)
+    sprawdz_zmiany_eli(raport, pobierz, od=moment, dzisiaj=dzien)
     sprawdz_tytuly_eli(raport, pobierz)
     sprawdz_tytuly_eli(raport, pobierz, frazy=frazy_z_danych(), od=moment)
     sprawdz_rss(raport, pobierz, adres=ADRES_RSS_GUS, nazwa="GUS komunikaty i obwieszczenia", frazy=SLOWA_GUS, od=moment)

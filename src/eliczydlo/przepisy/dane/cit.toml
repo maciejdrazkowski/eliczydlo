@@ -182,13 +182,14 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (samochód o emisji CO2 poniżej 50 g/km)"
 
-# Stary rejestr: od 2026-01-01 do bez końca.
+# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT), decyzja 176.
 [[fakt.wersja]]
-od = 2026-03-18
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/554"
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 2" }
+odczytano_z = "DU/2026/1585"
 wartosc = "150000"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. b" }, { eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 49a" }]
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. b" }, { eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 49a" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 5 lit. a" }]
 
 [[fakt]]
 klucz = "cit.samochod_limit_kat_c"
@@ -198,13 +199,14 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (samochód o emisji CO2 od 50 g/km)"
 
-# Stary rejestr: od 2026-01-01 do bez końca.
+# Od 1.01.2026: DU/2026/1585 art. 4 ust. 1 pkt 2 (PIT) albo ust. 2 pkt 2 (CIT), decyzja 176.
 [[fakt.wersja]]
-od = 2026-03-18
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/554"
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 2" }
+odczytano_z = "DU/2026/1585"
 wartosc = "100000"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. c" }, { eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 49a" }]
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4 lit. c" }, { eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 49a" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 5 lit. a" }]
 
 [[fakt]]
 klucz = "cit.samochod_limit_kat_c_przed_2026"

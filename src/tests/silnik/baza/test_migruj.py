@@ -185,11 +185,16 @@ def test_rdzen_pierwsze_migruj_zwraca_nazwe_drugie_pusto(tmp_path: Path, rdzen: 
     assert baza.oczekujace_migracje(conn) == ()
 
 
-def test_rdzen_tworzy_35_tabel_a_sprawdz_nie_zglasza_brakow(tmp_path: Path, rdzen: Path) -> None:
+def test_rdzen_tworzy_35_tabel_a_sprawdz_nie_zglasza_brakow(
+    tmp_path: Path, rdzen: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     conn = _rdzen_zastosowany(tmp_path)
     tabele = {t for t in _tabele(conn) if not t.startswith("sqlite_")}
 
     assert len(tabele - {"schemat_migracja", "przeniesienie_id"}) == 35
+    # `TABELE` opisuje cały schemat, więc kontrola idzie dopiero po wszystkich migracjach.
+    monkeypatch.setattr(baza, "MIGRACJE_DIR", Path(baza.__file__).parent / "migracje")
+    baza.migruj(conn, teraz=TERAZ)
     assert sprawdz(conn, TABELE) == ()
 
 

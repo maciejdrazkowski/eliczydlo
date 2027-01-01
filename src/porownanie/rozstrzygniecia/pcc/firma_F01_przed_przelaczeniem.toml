@@ -1,0 +1,44 @@
+racja = "NOWY"
+opis = """Czynności PCC sprzed przełączenia firmy F01 (pytania 001-003) są przeniesione bez kwoty podatku i terminu. Stary program nie zapisał podatku, tylko liczy go przy odczycie, więc przeniesiona czynność nie ma kwoty ani terminu i nie wchodzi na listę terminów. Porównuje się istnienie, rodzaj, dzień i wartość, a podatek i termin tych czynności nie są różnicą."""
+
+[[miejsce]]
+przypadek = "firma:F01/pcc/001"
+pole = "podatek"
+stary = { rodzaj = "KWOTA", wartosc = "60.00" }
+nowy = { rodzaj = "TEKST", wartosc = "brak kwoty" }
+rachunek = "Czynność przeniesiona bez kwoty: stary program liczy podatek przy odczycie i go nie zapisał, nowy nie ma kwoty ani terminu."
+
+[[miejsce]]
+przypadek = "firma:F01/pcc/001"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "DATA", wartosc = "2026-03-24" }
+nowy = { rodzaj = "TEKST", wartosc = "brak kwoty" }
+rachunek = "Czynność przeniesiona bez kwoty: stary program liczy podatek przy odczycie i go nie zapisał, nowy nie ma kwoty ani terminu."
+
+[[miejsce]]
+przypadek = "firma:F01/pcc/002"
+pole = "podatek"
+stary = { rodzaj = "KWOTA", wartosc = "50.00" }
+nowy = { rodzaj = "TEKST", wartosc = "brak kwoty" }
+rachunek = "Czynność przeniesiona bez kwoty: stary program liczy podatek przy odczycie i go nie zapisał, nowy nie ma kwoty ani terminu."
+
+[[miejsce]]
+przypadek = "firma:F01/pcc/002"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "DATA", wartosc = "2026-03-24" }
+nowy = { rodzaj = "TEKST", wartosc = "brak kwoty" }
+rachunek = "Czynność przeniesiona bez kwoty: stary program liczy podatek przy odczycie i go nie zapisał, nowy nie ma kwoty ani terminu."
+
+[[miejsce]]
+przypadek = "firma:F01/pcc/003"
+pole = "podatek"
+stary = { rodzaj = "KWOTA", wartosc = "0.00" }
+nowy = { rodzaj = "TEKST", wartosc = "brak kwoty" }
+rachunek = "Czynność przeniesiona bez kwoty: stary program liczy podatek przy odczycie i go nie zapisał, nowy nie ma kwoty ani terminu."
+
+[[miejsce]]
+przypadek = "firma:F01/pcc/003"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "TEKST", wartosc = "nie ma" }
+nowy = { rodzaj = "TEKST", wartosc = "brak kwoty" }
+rachunek = "Czynność przeniesiona bez kwoty: stary program liczy podatek przy odczycie i go nie zapisał, nowy nie ma kwoty ani terminu."

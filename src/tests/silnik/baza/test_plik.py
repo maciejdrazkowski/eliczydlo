@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.silnik import baza
-from eliczydlo.silnik.baza.plik import pliki_oczekujace, zapisz_plik
+from eliczydlo.silnik.baza import plik as plik_modul
+from eliczydlo.silnik.baza.plik import _zapisz, pliki_oczekujace, zapisz_plik
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.transakcja import transakcja
 
@@ -63,6 +64,7 @@ def test_blad_dysku_po_zatwierdzeniu_zostawia_wpis_i_plik_oczekujacy(
 
 def test_ta_sama_tresc_oddaje_ten_sam_id_i_klucz(conn: sqlite3.Connection, tmp_path: Path) -> None:
     katalog = tmp_path / "pliki"
+    _wpis_dziennika(conn, POLECENIE)
 
     with transakcja(conn):
         pierwszy = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
@@ -72,6 +74,51 @@ def test_ta_sama_tresc_oddaje_ten_sam_id_i_klucz(conn: sqlite3.Connection, tmp_p
     assert drugi == pierwszy
     assert (katalog / pierwszy.klucz).read_bytes() == PLIK.tresc
     assert pliki_oczekujace(conn, POLECENIE) == ()
+
+
+def test_udany_zapis_na_dysk_usuwa_wiersz_oczekujacy(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    katalog = tmp_path / "pliki"
+    _wpis_dziennika(conn, POLECENIE)
+
+    with transakcja(conn):
+        zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+
+    assert (katalog / zapisany.klucz).read_bytes() == PLIK.tresc
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+    assert pliki_oczekujace(conn, POLECENIE) == ()
+
+
+def test_przerwanie_po_zatwierdzeniu_zostawia_wiersz_do_ponowienia(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Zabicie procesu między commitem a zapisem na dysk: akcja po zatwierdzeniu się nie wykonuje.
+    monkeypatch.setattr(plik_modul, "po_zatwierdzeniu", lambda _conn, _akcja: None)
+    katalog = tmp_path / "pliki"
+    _wpis_dziennika(conn, POLECENIE)
+
+    with transakcja(conn):
+        zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+
+    sciezka = str(katalog / zapisany.klucz)
+    assert not (katalog / zapisany.klucz).exists()
+    assert conn.execute("SELECT sciezka, bajty FROM plik_oczekujacy").fetchall() == [(sciezka, PLIK.tresc)]
+    assert pliki_oczekujace(conn, POLECENIE) == (sciezka,)
+
+
+def test_wycofany_blok_nie_zostawia_pliku_ani_wiersza_oczekujacego(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    katalog = tmp_path / "pliki"
+    _wpis_dziennika(conn, POLECENIE)
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+            raise RuntimeError("błąd po zapisie")
+
+    assert conn.execute("SELECT COUNT(*) FROM plik").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+    assert not katalog.exists()
 
 
 def test_blad_jednego_pliku_nie_przerywa_pozostalych(
@@ -90,3 +137,13 @@ def test_blad_jednego_pliku_nie_przerywa_pozostalych(
 
     assert (dobry_katalog / dobry.klucz).read_bytes() == drugi.tresc
     assert pliki_oczekujace(conn, POLECENIE) == (str(zly_katalog / pierwszy.klucz),)
+
+
+def test_nieudana_zamiana_pliku_nie_zostawia_roboczego(tmp_path: Path) -> None:
+    # Zapis roboczy się udaje, ale cel jest niepustym katalogiem, więc zamiana nie. Plik roboczy ma zniknąć.
+    sciezka = tmp_path / "klucz"
+    sciezka.mkdir()
+    (sciezka / "w-srodku").write_text("x", encoding="utf-8")
+    with pytest.raises(OSError):
+        _zapisz(PLIK.tresc, sciezka)
+    assert not (tmp_path / "klucz.tmp").exists()

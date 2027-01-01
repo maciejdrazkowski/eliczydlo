@@ -9,20 +9,24 @@ import contextlib
 import io
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from eliczydlo.przepisy import zbior
 from eliczydlo.silnik.podstawa import Przepisy
 from przyklady.format import (
+    FaktPrzykladu,
     KATALOG_MODULOW,
     KATALOG_WZORCOW,
     OdmowaPrzykladu,
     Oczekiwane,
     PodstawaPrzykladu,
     Przyklad,
-    plik_przykladu,
     wczytaj,
+    wczytaj_modul,
     wczytaj_opis,
 )
 from przyklady.kontrola import (
@@ -37,6 +41,7 @@ from przyklady.kontrola import (
     niesprawdzone_katalogi,
     sprawdz_przyklady,
 )
+from tests.przyklady.reguly_testowe import PROG_ZALICZKI
 
 def _przepisy() -> Przepisy:
     return zbior.wczytaj()
@@ -97,7 +102,7 @@ def test_zmieniony_skrot_daje_blad(tmp_path: Path) -> None:
         tmp_path, "pit", "prog_zaliczki", "001",
         zmiana=('skrot = "906b2325559e', 'skrot = "aaaaaaaa559e'),
     )
-    assert any(b.startswith("skrot ") for b in bledy), bledy
+    assert any(b.startswith("skrót ") for b in bledy), bledy
 
 
 def test_inne_jednostki_sprawdzenia_bez_uzgodnienia_daja_blad(tmp_path: Path) -> None:
@@ -164,39 +169,108 @@ def test_dotkniete_dla_nie_cytowanej_jednostki_jest_pusta() -> None:
     assert dotkniete("DU/2026/1213", "§ 2") == ()
 
 
-def test_wzorzec_modulu_bez_kodu_jest_niesprawdzony_a_nie_bledem() -> None:
-    # PIT nie ma kodu w programie, więc jego wzorce to reguły testowe. Kontrola je wypisuje, nie zwraca za nie błąd.
-    niesprawdzone = niesprawdzone_katalogi("pit")
-    assert "pit/prog_zaliczki" in niesprawdzone, niesprawdzone
+_OPIS_PIT = """\
+pytanie = "Czy dochód przekracza próg?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dochod_od_poczatku_roku = "dochód od początku roku"
+
+[kwoty]
+prog = "próg"
+
+[ustalenia]
+prog_przekroczony = "czy próg przekroczony"
+
+[odmowy]
+"""
+
+# Autor i sprawdzający w tej samej sesji: `bledy_sprawdzenia` zgłasza to niezależnie od danych przepisów.
+_PRZYKLAD_PIT = """\
+opis = "Dochód równy progowi."
+na_dzien = 2027-03-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dochod_od_poczatku_roku = "30000.00"
+[wynik]
+prog = "30000"
+[ustalenia]
+prog_przekroczony = false
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+[sprawdzenie]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+skrot = "0"
+podstawy = []
+rachunek = "Brak."
+[sprawdzenie.wynik]
+prog = "30000"
+"""
+
+
+def _zapisz_pit(katalog: Path, nazwa: str) -> None:
+    folder = katalog / "pit" / nazwa
+    folder.mkdir(parents=True)
+    (folder / "opis.toml").write_text(_OPIS_PIT, encoding="utf-8")
+    (folder / "001.toml").write_text(_PRZYKLAD_PIT, encoding="utf-8")
+
+
+@pytest.fixture
+def drzewo_pit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Moduł pit z jedną regułą testową i katalogami w tmp_path. Kontrola nie czyta wzorców ani przykładów z repozytorium."""
+    katalog = tmp_path / "przyklady"
+    katalog.mkdir()
+    monkeypatch.setattr("przyklady.kontrola.KATALOGI", (katalog,))
+    monkeypatch.setattr("przyklady.kontrola.wczytaj_modul", lambda m: wczytaj_modul(m, (katalog,)))
+    monkeypatch.setattr("przyklady.kontrola.wczytaj_opis", lambda m, r: wczytaj_opis(m, r, (katalog,)))
+    monkeypatch.setattr("przyklady.kontrola.wybory", lambda: (PROG_ZALICZKI,))
+    return katalog
+
+
+def test_wzorzec_modulu_bez_kodu_jest_niesprawdzony_a_nie_bledem(
+    drzewo_pit: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Moduł bez kodu: jego wzorce to reguły testowe, więc kontrola je wypisuje, a nie zwraca za nie błąd.
+    monkeypatch.setattr("przyklady.kontrola.wybory", lambda: ())
+    (drzewo_pit / "pit" / "prog_zaliczki").mkdir(parents=True)
+    assert niesprawdzone_katalogi("pit") == ("pit/prog_zaliczki",)
     assert _podzial_modulu("pit").bledy == ()
 
 
-def test_polecenie_sprawdz_przy_module_bez_kodu_daje_zero_i_wypisuje_liczbe() -> None:
+def test_polecenie_sprawdz_przy_module_bez_kodu_daje_zero_i_wypisuje_liczbe(
+    drzewo_pit: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("przyklady.kontrola.wybory", lambda: ())
+    (drzewo_pit / "pit" / "prog_zaliczki").mkdir(parents=True)
     bufor = io.StringIO()
     with contextlib.redirect_stdout(bufor):
         kod = _sprawdz_polecenie("pit", None)
-    liczba = len(niesprawdzone_katalogi("pit"))
     assert kod == 0, bufor.getvalue()
-    assert f"niesprawdzone katalogi wzorców bez kodu modułu: {liczba}" in bufor.getvalue()
+    assert bufor.getvalue() == "niesprawdzone katalogi wzorców bez kodu modułu: 1: pit/prog_zaliczki\n"
 
 
-def test_katalog_bez_reguly_przy_istniejacym_module_to_blad_i_nie_przerywa_sprawdzania() -> None:
-    # Katalog bez reguły zgłasza błąd z nazwą, ale reguły pozostałych katalogów modułu nadal się liczą.
-    prawdziwe = _katalogi_modulu
-    with patch("przyklady.kontrola._katalogi_modulu", lambda m: (("nie_ma_reguly", (KATALOG_MODULOW,)), *prawdziwe(m))):
-        podzial = _podzial_modulu("pcc")
-        bledy = sprawdz_przyklady("pcc", None)
-    assert any(b.startswith("pcc/nie_ma_reguly:") for b in podzial.bledy), podzial.bledy
-    assert any(b.startswith("pcc/nie_ma_reguly:") for b in bledy), bledy
-    assert any(b.startswith("pcc/zbiorcza/") for b in bledy), "pozostałe katalogi przerwane"
+def test_katalog_bez_reguly_przy_istniejacym_module_to_blad_i_nie_przerywa_sprawdzania(drzewo_pit: Path) -> None:
+    # Katalog bez reguły zgłasza błąd z nazwą, ale przykład w katalogu z regułą nadal się liczy.
+    _zapisz_pit(drzewo_pit, "prog_zaliczki")
+    _zapisz_pit(drzewo_pit, "nie_ma_reguly")
+    blad = "pit/nie_ma_reguly: Katalog nie_ma_reguly nie ma reguły w żadnym wyborze."
+    assert _podzial_modulu("pit").bledy == (blad,)
+    bledy = sprawdz_przyklady("pit", None)
+    assert blad in bledy, bledy
+    assert "pit/prog_zaliczki/001: sprawdzenie i autor to ta sama sesja: 390-P1-FE1a" in bledy, bledy
 
 
-def test_wzorzec_przy_istniejacym_module_bez_reguly_to_blad() -> None:
-    prawdziwe = _katalogi_modulu
-    with patch("przyklady.kontrola._katalogi_modulu", lambda m: (("nie_ma_reguly", (KATALOG_WZORCOW,)), *prawdziwe(m))):
-        podzial = _podzial_modulu("pcc")
-    assert any(b.startswith("pcc/nie_ma_reguly:") for b in podzial.bledy), podzial.bledy
-    assert "pcc/nie_ma_reguly" not in podzial.niesprawdzone
+def test_wzorzec_przy_istniejacym_module_bez_reguly_to_blad(drzewo_pit: Path) -> None:
+    (drzewo_pit / "pit" / "nie_ma_reguly").mkdir(parents=True)
+    podzial = _podzial_modulu("pit")
+    assert podzial.bledy == ("pit/nie_ma_reguly: Katalog nie_ma_reguly nie ma reguły w żadnym wyborze.",), podzial
+    assert podzial.niesprawdzone == (), podzial
 
 
 def test_katalog_programu_przy_nieistniejacym_module_to_blad() -> None:
@@ -381,9 +455,34 @@ _CYTAT_WERSJI = "w art. 9 w pkt 6 wyrazy „1000 zł” zastępuje się wyrazami
 
 
 def _przyklad_006_z_podstawa(eli: str, jednostka: str, cytat: str) -> Przyklad:
-    # Fakty i dzień przykładu pcc/zakup_ruchomosci/006 (dane), a podstawy zastąpione jedną fikcyjną albo testową.
-    p = wczytaj(plik_przykladu("pcc/zakup_ruchomosci/006"))
-    return replace(p, podstawy=(PodstawaPrzykladu(eli=eli, jednostka=jednostka, cytat=cytat, tekst=None),))
+    # Stały przykład z jednym faktem progu zwolnienia z PCC i dniem tekstu z 16.02.2026. Nie czyta pliku z `src/przyklady`,
+    # bo ten przykład się rozwija. Podstawy zastępuje jedną testową, a wersje faktu czyta z danych przepisów.
+    return Przyklad(
+        id="pcc/zakup_ruchomosci/006",
+        opis="Zakup rzeczy ruchomych w pierwszym dniu obowiązywania tekstu z 16.02.2026.",
+        na_dzien=date(2026, 2, 16),
+        cechy={"forma": "JDG", "ksiega": "KPIR", "opodatkowanie": "SKALA", "vat": "CZYNNY"},
+        dane={"rodzaj": "ZAKUP_OD_OSOBY_PRYWATNEJ", "wartosc": Decimal("2000.00")},
+        brak=(),
+        dni_wolne=(),
+        fakty=(
+            FaktPrzykladu(
+                id="prog",
+                klucz="pcc.ruchomosci_zwolnienie",
+                wartosc=Decimal("1000"),
+                dzien=None,
+                czesc=None,
+                podstawy=(1,),
+            ),
+        ),
+        podstawy=(PodstawaPrzykladu(eli=eli, jednostka=jednostka, cytat=cytat, tekst=None),),
+        pominiete=(),
+        rachunek=(),
+        oczekiwane=Oczekiwane(kwoty=(), ustalenia=(), odmowa=None),
+        autor=None,
+        sprawdzenie=None,
+        uzgodnienie=None,
+    )
 
 
 def test_podstawa_z_wersji_wartosci_bez_tekstu_na_dzien_sprawdza_cytat_w_pozniejszym(tmp_path: Path) -> None:

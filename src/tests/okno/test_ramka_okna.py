@@ -65,6 +65,8 @@ class _Uchwyt:
 
 @pytest.fixture
 def dom(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # Bilet wchodzi do katalogu domowego, a jego rodzic musi istnieć (`zapisz_bilet` nie tworzy go).
+    (tmp_path / "dom").mkdir()
     monkeypatch.setenv("HOME", str(tmp_path / "dom"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "dom"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "stan"))

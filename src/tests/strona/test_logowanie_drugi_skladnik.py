@@ -213,6 +213,24 @@ def test_zaloz_daje_link_wazny_15_minut(baza: sqlite3.Connection) -> None:
     assert link.wygasa - TEN_SAM_CZAS == timedelta(minutes=15)
 
 
+def test_konto_juz_istniejace_podaje_polecenie_ktore_dziala(baza: sqlite3.Connection) -> None:
+    konto.zaloz(baza, "jan.kowalski", HASLO, teraz=TEN_SAM_CZAS)
+    with pytest.raises(Odmowa) as blad:
+        konto.zaloz(baza, "jan.kowalski", HASLO, teraz=TEN_SAM_CZAS)
+    assert "eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK" in blad.value.co_dalej
+
+
+def test_polecenia_konta_przyjmuja_skladnie_z_komunikatow(tmp_path: Path) -> None:
+    # Odmowy i komunikaty wskazują te same polecenia, które program naprawdę przyjmuje (`strona <polecenie> LOGIN --config`)
+    (tmp_path / "config.toml").write_text(CONFIG_TEST, encoding="utf-8")
+    argv = ["jan.kowalski", "--config", str(tmp_path / "config.toml")]
+
+    assert polecenia.main(["konto-zaloz", *argv], czytaj_haslo=lambda _prompt: HASLO) == 0
+    assert polecenia.main(["konto-odblokuj", *argv]) == 0
+    assert polecenia.main(["konto-resetuj-2fa", *argv]) == 0
+    assert polecenia.main(["konto-zmien-haslo", *argv], czytaj_haslo=lambda _prompt: HASLO) == 0
+
+
 def test_plik_kodow_zawiera_kody_i_nie_zawiera_hasla() -> None:
     nowe = kody.nowe_kody()
     tekst = kody.plik_kodow("jan.kowalski", nowe)

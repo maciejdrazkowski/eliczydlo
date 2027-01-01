@@ -1,4 +1,4 @@
-"""Pasek kopii pokazuje datę kopii, którą otwarto (kontrakt FG, krok 11).
+"""Pasek kopii pokazuje datę kopii, którą otwarto.
 
 Kopia i jej katalog są atrapami. Dane są fikcyjne, a pliki leżą w katalogu tymczasowym.
 """

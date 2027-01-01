@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/007"
+opis = "Pożyczka 20000,00 zł od osoby z I grupy podatkowej mieści się w kwocie wolnej 36120 zł, więc jest zwolniona „do wysokości kwoty niepodlegającej opodatkowaniu” (art. 9 pkt 10 lit. c ustawy o PCC): podatek 0 zł i bez terminu; stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/007"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=0; pcc.termin_zaplaty=nie ma" }

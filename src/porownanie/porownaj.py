@@ -67,6 +67,10 @@ def _strona_odmowy(strona: tuple[Obserwacja, ...], pola: tuple[str, ...]) -> Obs
     odmowa = _odmowa(strona)
     if odmowa is not None:
         return Obserwacja(POLE_ODMOWY, Rodzaj.ODMOWA, odmowa.wartosc)
+    # Stary program bez tej funkcji nie ma wyniku do przeczytania. Pokazany jako tekst dawałby pusty wynik,
+    # więc różnica z odmową nowego silnika nie dałaby się rozstrzygnąć wpisem z BRAK_FUNKCJI.
+    if any(_obserwacja(strona, pole).rodzaj is Rodzaj.BRAK_FUNKCJI for pole in pola):
+        return Obserwacja(POLE_ODMOWY, Rodzaj.BRAK_FUNKCJI, "")
     # Strona bez odmowy ma wynik w jednym tekście, żeby różnicę dało się przeczytać.
     tekst = "; ".join(f"{pole}={_wartosc(strona, pole)}" for pole in pola)
     return Obserwacja(POLE_ODMOWY, Rodzaj.WYNIK, tekst)

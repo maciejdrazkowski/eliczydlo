@@ -31,6 +31,13 @@ Zasady:
 - Brak wartości albo odpowiedzi to odmowa z wyjaśnieniem, nigdy zero ani „nie”.
 - Formy przykładu (`forma`, `ksiega`, `opodatkowanie`, `vat`) bierze się z `DOPUSZCZALNE` albo `DOPUSZCZALNE_WSPOLNIKA`, zależnie od `Wybor` modułu.
 
+### Skąd bierze się fakt
+
+- Wartość bierze się z brzmienia jednostki w `src/eliczydlo/przepisy/jednostki/<ELI>.toml` (plik zapisuje `akty_eli.py brzmienia`), a nie z pamięci ani z przykładu.
+- Akt musi być w `akty.toml`, a `odczytano_z` wskazuje jego `eli_tekstu`. `od` to najstarszy przeczytany tekst.
+- Dzień przed `od` daje `przepisy.brak_reguly` z wyboru, a nie `przepisy.brak_wartosci` z faktu.
+- Pokrycie porównania liczy tylko przykład w odległości jednego kroku (grosz dla zł) od progu. Potrzebne są przykłady tuż poniżej, równo i tuż powyżej.
+
 ### Wzór `opis.toml`
 
 Plik leży w `src/przyklady/<modul>/<regula>/opis.toml` i powstaje przed przykładami. `dzien` przyjmuje jedną z wartości `czytaj_na` z danych przepisów: `dzien_zdarzenia`, `koniec_okresu`, `poczatek_roku_podatkowego`, `koniec_roku_podatkowego`, `poczatek_roku_obrotowego` albo `dzien_bilansowy`.

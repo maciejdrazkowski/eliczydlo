@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import cast
 from urllib.parse import unquote, urlsplit
 
 import pytest
@@ -24,7 +23,7 @@ from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY
 from eliczydlo.strona import pliki
 from eliczydlo.strona.aplikacja import utworz
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.pliki import (
     PlikDoPobrania,
     odpowiedz_archiwum,
@@ -262,6 +261,27 @@ def _ustawienia(tmp_path: Path, tryb: Tryb = Tryb.LOKALNY, origin: str = "http:/
     )
 
 
+def _serwer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str) -> UstawieniaStrony:
+    # Serwer startuje tylko z configiem z sekcją [strona] i z kluczami w poświadczeniach, więc testy dają oba z katalogu tymczasowego
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'[strona]\norigin = "{origin}"\nbaza_kont = "konta.db"\nrp_id = "ksiegi.example"\n', encoding="utf-8"
+    )
+    poswiadczenia = tmp_path / "poswiadczenia"
+    poswiadczenia.mkdir()
+    (poswiadczenia / "totp_klucz").write_text("ab" * 32, encoding="ascii")
+    (poswiadczenia / "sesja_klucz").write_text("cd" * 32, encoding="ascii")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(poswiadczenia))
+    return UstawieniaStrony(
+        tryb=Tryb.SERWER,
+        rejestr=tmp_path / "podmioty.toml",
+        config=config,
+        origin=origin,
+        stan=None,
+        zegar=Zegar(),
+    )
+
+
 def _firma_w_rejestrze(ust: UstawieniaStrony, tmp_path: Path, nip: str) -> None:
     dom = tmp_path / "firmy" / nip
     dom.mkdir(parents=True)
@@ -292,8 +312,8 @@ def _klient(
 
     monkeypatch.setattr(pliki, "sesja", sesja_testowa)
     app = utworz(ust, srodowisko_programu())
-    sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
-    sesje[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)
+    # Magazyn sesji serwera czyta bazę kont, więc sesja testowa to wpis w zwykłym słowniku
+    app.state.sesje = {KLUCZ_SESJI: Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)}
     klient = TestClient(app, base_url=ust.origin, follow_redirects=False)
     klient.cookies.set(nazwa_ciastka(ust.tryb), KLUCZ_SESJI, domain=urlsplit(ust.origin).hostname or "")
     return klient
@@ -355,7 +375,7 @@ def test_pobranie_ponad_limit_to_413_a_rowny_limitowi_przechodzi(
 
 
 def test_archiwum_z_dwoma_plikami_to_jeden_zip_na_serwerze(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ust = _ustawienia(tmp_path, Tryb.SERWER, "https://ksiegi.example")
+    ust = _serwer(tmp_path, monkeypatch, "https://ksiegi.example")
     _firma_w_rejestrze(ust, tmp_path, NIP_A)
     k_a = _kontekst_firmy(tmp_path, NIP_A)
     _dodaj_wiersz(k_a, KLUCZ_A, "Faktura.pdf", str(_plik_na_dysku(k_a, "a", b"PDF-A")))
@@ -371,7 +391,7 @@ def test_archiwum_z_dwoma_plikami_to_jeden_zip_na_serwerze(tmp_path: Path, monke
 
 def test_archiwum_ponad_limit_sumy_to_413(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pliki, "LIMIT_POBRANIA_BAJTOW", 5)
-    ust = _ustawienia(tmp_path, Tryb.SERWER, "https://ksiegi.example")
+    ust = _serwer(tmp_path, monkeypatch, "https://ksiegi.example")
     _firma_w_rejestrze(ust, tmp_path, NIP_A)
     k_a = _kontekst_firmy(tmp_path, NIP_A)
     _dodaj_wiersz(k_a, KLUCZ_A, "Faktura.pdf", str(_plik_na_dysku(k_a, "a", b"123")))
@@ -388,7 +408,7 @@ def test_archiwum_ponad_limit_sumy_to_413(tmp_path: Path, monkeypatch: pytest.Mo
 def test_pobierz_wszystkie_z_brakiem_jednego_pliku_nazywa_go_na_serwerze(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ust = _ustawienia(tmp_path, Tryb.SERWER, "https://ksiegi.example")
+    ust = _serwer(tmp_path, monkeypatch, "https://ksiegi.example")
     _firma_w_rejestrze(ust, tmp_path, NIP_A)
     k_a = _kontekst_firmy(tmp_path, NIP_A)
     _dodaj_wiersz(k_a, KLUCZ_A, "Faktura.pdf", str(_plik_na_dysku(k_a, "a", b"PDF-A")))
@@ -403,7 +423,7 @@ def test_pobierz_wszystkie_z_brakiem_jednego_pliku_nazywa_go_na_serwerze(
 
 
 def test_archiwum_z_kluczem_innej_firmy_to_404(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ust = _ustawienia(tmp_path, Tryb.SERWER, "https://ksiegi.example")
+    ust = _serwer(tmp_path, monkeypatch, "https://ksiegi.example")
     _firma_w_rejestrze(ust, tmp_path, NIP_A)
     _firma_w_rejestrze(ust, tmp_path, NIP_B)
     k_a = _kontekst_firmy(tmp_path, NIP_A)
@@ -459,7 +479,7 @@ def test_otworz_uruchamia_plik_lokalnie(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_otworz_i_pokaz_na_serwerze_to_404(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ust = _ustawienia(tmp_path, Tryb.SERWER, "https://ksiegi.example")
+    ust = _serwer(tmp_path, monkeypatch, "https://ksiegi.example")
     _firma_w_rejestrze(ust, tmp_path, NIP_A)
     k_a = _kontekst_firmy(tmp_path, NIP_A)
     _dodaj_wiersz(k_a, KLUCZ_A, "Faktura.pdf", str(_plik_na_dysku(k_a, "a", b"PDF-A")))

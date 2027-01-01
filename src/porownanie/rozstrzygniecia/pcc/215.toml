@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/029"
+opis = "Pożyczka 1000,01 zł od osoby INNY w formie aktu notarialnego: notariusz jest płatnikiem („Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego”, art. 10 ust. 2 ustawy o PCC), więc nowy nie podaje terminu dla biorącego, a stary podaje 2026-11-24; podatek 5 zł jest ten sam w obu."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/029"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "DATA", wartosc = "2026-11-24" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

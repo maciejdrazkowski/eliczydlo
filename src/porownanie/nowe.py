@@ -42,7 +42,10 @@ def wybory(firma: str, katalog: Path = FIRMY) -> tuple[WyborSprawy, ...]:
     with (katalog / firma / "firma.toml").open("rb") as plik:
         dane: dict[str, object] = tomllib.load(plik)
     wynik: list[WyborSprawy] = []
-    for pozycja in dane.get("wybor", []):
+    pozycje = dane.get("wybor", [])
+    if not isinstance(pozycje, list):
+        raise ValueError(f"firma {firma}: [[wybor]] musi być tablicą tabel")
+    for pozycja in pozycje:
         if not isinstance(pozycja, dict) or not {"sprawa", "klucz", "wybor"} <= set(pozycja):
             raise ValueError(f"firma {firma}: pozycja [[wybor]] musi mieć sprawa, klucz i wybor")
         wynik.append(

@@ -1,6 +1,6 @@
 """Czynności na koncie strony wołane z wiersza poleceń na serwerze.
 
-`strona konto-zaloz`, `konto-odblokuj`, `konto-resetuj-2fa` i `konto-zmien-haslo`
+`eliczydlo strona konto-zaloz|konto-odblokuj|konto-resetuj-2fa|konto-zmien-haslo LOGIN --config PLIK`
 wołają te funkcje. Strona nie ma formularza zakładania konta, zmiany hasła ani
 odzyskiwania przez e-mail. Każda czynność zostawia wpis w dzienniku logowań
 (`etap = 'serwis'`, adres `cli`), a wpis nie zawiera hasła ani kodu.
@@ -110,7 +110,7 @@ def zaloz(conn: konta.Polaczenie, login: str, haslo: str, *, teraz: datetime) ->
             raise Odmowa(
                 kod="konto.juz_istnieje",
                 komunikat=f"Konto {login!r} już istnieje.",
-                co_dalej="Nowy drugi składnik zakłada `strona konto-resetuj-2fa`.",
+                co_dalej="Nowy drugi składnik zakłada `eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK`.",
             )
         konto_id = konta.zaloz_konto(conn, login, hasla.skrot(haslo), teraz=teraz)
         link = _nowy_link(conn, konto_id, teraz=teraz)

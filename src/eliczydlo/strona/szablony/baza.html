@@ -10,11 +10,13 @@
 <link rel="stylesheet" href="/statyczne/zmienne.css">
 <link rel="stylesheet" href="/statyczne/uklad.css">
 <link rel="stylesheet" href="/statyczne/skladniki.css">
+<link rel="icon" href="/statyczne/favicon.svg" type="image/svg+xml">
 <script src="/statyczne/htmx.min.js" defer></script>
 <script src="/statyczne/odpowiedzi.js" defer></script>
 <script src="/statyczne/klawisze.js" defer></script>
 <script src="/statyczne/pobrania.js" defer></script>
 <script src="/statyczne/kalendarz.js" defer></script>
+<script src="/statyczne/passkey.js" defer></script>
 <meta name="kalendarz-miesiac" content="{{ rama.adres_okresow.partition("miesiac=")[2].partition("&")[0] }}">
 </head>
 <body{% if rama.skroty %} data-skroty{% endif %}>

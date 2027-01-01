@@ -181,7 +181,7 @@ def _spis(grupy: tuple[GrupaMenu, ...]) -> list[tuple[str, list[str]]]:
 
 
 def _wymaga_ekranu(op: OperacjaRejestru) -> bool:
-    # Kryterium z kontraktu FB, pkt 5: więcej niż 8 pól albo lista pozycji to ekran ręczny
+    # Więcej niż 8 pól albo lista pozycji wymaga ekranu ręcznego
     return len(op.pola) > 8 or any(pole.pozycje for pole in op.pola)
 
 
@@ -260,12 +260,22 @@ def test_widoczne_false_chowa_pozycje_a_operacja_zostaje_w_rejestrze() -> None:
     assert rejestr.operacja("bank.rachunki").klucz == "bank.rachunki"
 
 
-def test_pozycja_znika_przy_pustej_tabeli_i_wraca_po_pierwszym_wierszu() -> None:
+def test_pozycja_znika_przy_pustej_tabeli_i_wraca_po_pierwszym_wierszu(monkeypatch: pytest.MonkeyPatch) -> None:
     wiersze: list[Wiersz] = []
-    rejestr = _rejestr(_op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1, widoczne=lambda k: len(wiersze) > 0)))
+
+    def pokaz(k: Kontekst, polecenie: object) -> Wynik:
+        return Wynik(wiersze=tuple(wiersze), uwagi=())
+
+    rejestr = _rejestr(
+        _op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1, widoczne=lambda k: len(wiersze) > 0), wykonaj=pokaz)
+    )
+    klient = _klient_operacji(monkeypatch, rejestr)
     assert _spis(menu(_kontekst(), MIESIAC, "/", rejestr, ())) == []
+    assert klient.get(adres_operacji("bank.rachunki")).status_code == 200
     wiersze.append(Wiersz(1, "PKO"))
-    assert _spis(menu(_kontekst(), MIESIAC, "/", rejestr, ())) == [("Bank", ["bank.rachunki"])]
+    grupy = menu(_kontekst(), MIESIAC, "/", rejestr, ())
+    assert _spis(grupy) == [("Bank", ["bank.rachunki"])]
+    assert klient.get(grupy[0].pozycje[0].adres).status_code == 200
 
 
 def test_stan_ekranu_to_stan_glownej_operacji() -> None:
@@ -379,7 +389,8 @@ def _zadanie(sciezka: str, zapytanie: bytes, app: FastAPI) -> Request:
 
 def _aplikacja(rejestr: Rejestr) -> FastAPI:
     app = FastAPI()
-    app.state.srodowisko = SimpleNamespace(rejestr=rejestr)
+    app.state.rejestr = rejestr
+    app.state.ekrany = ()
     return app
 
 
@@ -430,7 +441,7 @@ def test_zly_miesiac_w_adresie_to_odmowa() -> None:
         miesiac_adresu((("miesiac", "2026-13"),), date(2026, 12, 31))
 
 
-# Trasy pozycji menu, dojście z wiersza listy i grupa Przepisy
+# Trasy pozycji menu, dojście z wiersza listy i grupa Doradca
 
 
 def _klient_operacji(monkeypatch: pytest.MonkeyPatch, rejestr: Rejestr) -> TestClient:
@@ -512,5 +523,5 @@ def test_wiersz_listy_prowadzi_do_operacji_i_jej_trasa_odpowiada_200(monkeypatch
 
 def test_przepisy_z_rdzenia_sa_w_menu_w_kolejnosci_10_i_20() -> None:
     grupy = menu(_kontekst(), MIESIAC, "/", Rejestr(moduly=(rdzen_operacje,)), ())
-    przepisy = next(grupa for grupa in grupy if grupa.nazwa == "Przepisy")
+    przepisy = next(grupa for grupa in grupy if grupa.nazwa == "Doradca")
     assert [pozycja.adres for pozycja in przepisy.pozycje] == ["/op/rdzen/przepis_pokaz", "/op/rdzen/przepisy_braki"]

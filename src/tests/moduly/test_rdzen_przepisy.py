@@ -187,3 +187,41 @@ def test_braki_wymagaja_zbioru_przepisow() -> None:
     # Odczyt testowy nie ma listy kluczy, więc braki z niego to błąd programu, nie odmowa.
     with pytest.raises(ValueError):
         braki_przepisow(kontekst_testowy(sqlite3.connect(":memory:")), BrakiRoku(rok=2028))
+
+
+class _PrzepisSprzed:
+    """Przepis, który istnieje, ale w dniu pytania jeszcze nie obowiązywał. Zna go tylko `obowiazuje`."""
+
+    stan_prawny = date(2026, 1, 1)
+
+    def wartosc(self, klucz: str, dzien: date) -> Wartosc:
+        raise KeyError(klucz)
+
+    def wartosci(self, klucz: str, okres: Okres) -> tuple[Wartosc, ...]:
+        raise KeyError(klucz)
+
+    def tabela(self, klucz: str, dzien: date) -> Tabela:
+        raise KeyError(klucz)
+
+    def termin(self, klucz: str, zdarzenie: date, wersja_na: date | None = None) -> Termin:
+        raise KeyError(klucz)
+
+    def obowiazuje(self, klucz: str, dzien: date) -> Stosowanie:
+        return Stosowanie(
+            klucz=klucz, nazwa="Stawka liniowa", obowiazuje=False, okno=None, podstawy=(PODSTAWA_STAWKI,)
+        )
+
+    def brzmienie(self, podstawa: Podstawa, dzien: date) -> Brzmienie:
+        raise Odmowa(
+            kod="przepisy.brak_brzmienia",
+            komunikat="Nie mamy treści.",
+            co_dalej="Wczytaj tekst aktu.",
+            przepisy=(podstawa,),
+        )
+
+
+def test_przepis_spoza_obowiazywania_daje_odmowe_z_kodem_nie_obowiazuje() -> None:
+    wynik = _pokaz("pit.liniowy_stawka", date(2020, 1, 1), _PrzepisSprzed())
+    assert wynik.nazwa == "Stawka liniowa"
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "przepisy.nie_obowiazuje"

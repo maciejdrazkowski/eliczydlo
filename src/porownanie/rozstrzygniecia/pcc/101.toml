@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/006"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia: umowa z 10.02.2026 jest sprzed najstarszego przeczytanego tekstu ustawy, więc nie ma progu ani stawki na ten dzień. Przepis: DU/2000/959 art. 9 pkt 10 lit. d, „na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/006"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "przepisy.brak_wartosci" }

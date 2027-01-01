@@ -678,8 +678,13 @@ def main() -> int:
         return 2
     teksty = _teksty_aktow(Path(katalog_aktow))
     akty = _akty_w_pliku()
-    bazowe_w_pliku = {akt["eli"] for akt in akty.get("akt", [])}
+    akty_lista = akty.get("akt", [])
+    if not isinstance(akty_lista, list):
+        raise SystemExit(f"{AKTY_PLIK}: [[akt]] nie jest tablicą tabel")
+    bazowe_w_pliku = {akt["eli"] for akt in akty_lista}
     stan = akty["stan_prawny"]
+    if not isinstance(stan, date):
+        raise SystemExit(f"{AKTY_PLIK}: stan_prawny nie jest datą")
     istniejace = _istniejace_klucze()
 
     bloki: dict[Path, list[list[str]]] = {}

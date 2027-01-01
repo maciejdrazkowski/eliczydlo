@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_spolki_cywilnej/008"
+opis = "Pożyczka 1000,01 zł od innej osoby w spółce cywilnej: kwota przekracza 1000 zł, więc zwolnienia z art. 9 pkt 10 lit. d nie ma („jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł”), a wydruk nie mówi, czy umowę zawarto w formie aktu notarialnego. Bez tej odpowiedzi program odmawia pcc.brak_aktu, pole akt_notarialny, bo od niej zależy płatnik (art. 10 ust. 2 ustawy o PCC). Stary program liczy 5 zł i termin 24.11.2026 bez tego pytania."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_cywilnej/008"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=5.00; pcc.termin_zaplaty=2026-11-24" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_aktu" }

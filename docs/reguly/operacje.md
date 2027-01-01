@@ -12,6 +12,16 @@ Operacja to jedna deklaracja, z której program robi polecenie CLI, trasę stron
 - `operacje/cli.py`, `operacje/zadania.py`, `operacje/zdalne.py`, `strona/operacje.py`: cztery wejścia, każde dostaje `Srodowisko`.
 - `tests/moduly/<m>/przyklady_operacji.py`: przykłady z wynikiem i odmową.
 
+## Nowy moduł, kolejność plików
+
+1. `moduly/<m>/`: `dane.py` (typy wejścia i wyniku), `reguly.py` (`Wybor` i reguły), `podstawy.py` (`Podstawa`), `usluga.py` (zapis, odczyt, cofnięcie), `baza.py` (SQL tego modułu), `operacje.py` (`OPERACJE`).
+2. `moduly/spis.py`: `WYBORY_MODULOW`, `KODY_MODULOW`, `MODULY_OPERACJI`, a przy źródłach zobowiązań także `ZRODLA_*`.
+3. Nazwa modułu w pięciu listach zamkniętych: `operacje/rejestr.py` (`PRZEDROSTKI`), `przepisy/zbior.py` (`MODULY`), `przyklady/kontrola.py` (`MODULY`), `porownanie/zamkniecie.py` (`MODULY`), `tests/test_granice_silnika.py` (`_MODULY_ZAMKNIETE`). `przeniesienie` jest tylko w `PRZEDROSTKI`. Test `test_zamkniete_listy_modulow_sa_zgodne` pilnuje zgodności.
+4. Tabela: migracja w `silnik/baza/migracje/` z wyzwalaczami z `silnik/baza/wzorce.py`, wpis w `TABELE` (`silnik/baza/klasy.py`) i wiersz w `silnik/baza/tabele.tsv`.
+5. Przepis: fakt w `przepisy/dane/<m>.toml`, akt w `przepisy/akty.toml`, zob. `testy-i-kontrola-jakosci.md`.
+6. Przykłady: `przyklady/<m>/<regula>/` (`opis.toml`, `NNN.toml`) i `tests/moduly/<m>/przyklady_operacji.py`.
+7. `przeniesienie/opisy/<m>.toml` tylko wtedy, gdy moduł przejmuje starą tabelę. Moduł bez starej tabeli go nie ma.
+
 ## Klucz i typy
 
 - Klucz to `<modul>.<nazwa>`, z modułem z listy zamkniętej w `operacje/rejestr.py`. Klucz jest unikalny w rejestrze.
@@ -23,7 +33,7 @@ Operacja to jedna deklaracja, z której program robi polecenie CLI, trasę stron
 
 ## Wynik
 
-- `WynikLista`: wiersze z polem `id`, najwyżej 6 kolumn, reszta w `panel`. Lista z grupami to ekran ręczny.
+- `WynikLista` (deklaracja kolumn): najwyżej 6 kolumn, reszta w `panel`. Lista z grupami to ekran ręczny. Kolumny czytają z wyniku funkcji dwa pola: `wiersze` (każdy wiersz ma pole `id`) i `uwagi` (krotka napisów, także pusta). Bez `uwagi` CLI pada z `AttributeError`.
 - `WynikKarta`: jedno zdanie i pola.
 - `WynikPlik`: plik, tylko przy `ODCZYT`.
 - Podgląd `P` zawiera `skutki` i wszystko, od czego zależy skutek: środowisko, kwoty, skrót pliku. Bez bieżącego czasu.
@@ -81,7 +91,7 @@ Błędna deklaracja daje `ValueError` przy budowie rejestru, zanim dojdzie do we
 
 ## Wejścia
 
-- CLI: `eliczydlo <modul> <operacja> …`. Wspólne opcje: `--config`, `--json`, `--dane PLIK.json`, `--id-polecenia`, `--potwierdzam SKROT`, `--przepisz`, `--zapisz-do`. Kody wyjścia: 0 wykonane, 1 odmowa lub odrzucenie, 2 zła składnia, 3 niepewne, 4 błąd programu, 5 w toku.
+- CLI: `eliczydlo <modul> <operacja> …`. Wspólne opcje: `--config`, `--json`, `--dane PLIK.json`, `--id-polecenia`, `--potwierdzam SKROT`, `--przepisz`, `--zapisz-do`. `--config` idzie po nazwie operacji, przed nią daje kod 2. Kody wyjścia: 0 wykonane, 1 odmowa lub odrzucenie, 2 zła składnia, 3 niepewne, 4 błąd programu, 5 w toku.
 - Strona: ekran ręczny albo formularz operacji. Ekran ma tylko GET, zapis idzie na trasę operacji.
 - Zdalnie: jedno żądanie, jedna odpowiedź, zakres `odczyt` albo `pelny`.
 - Zadania w tle: wykonują zlecone operacje `SIEC` przez kolejkę.

@@ -44,6 +44,7 @@ from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
 from eliczydlo.strona.operacje import EkranOperacji, formularz_operacji
+from tests.atrapy.porty import AtrapaKopiiZdalnej
 from tests.operacje.przyklad import PrzykladOperacji
 
 # Numery IBAN z poprawną sumą kontrolną, wszystkie fikcyjne
@@ -121,7 +122,7 @@ class PortyProbne(Porty):
 
 
 def porty_domyslne() -> Porty:
-    return PortyProbne(urzad=_zawsze("przyjeta"), ksef=_zawsze("przyjeta"))
+    return PortyProbne(kopia_zdalna=AtrapaKopiiZdalnej(), urzad=_zawsze("przyjeta"), ksef=_zawsze("przyjeta"))
 
 
 def _zawsze(odpowiedz: str) -> Callable[[str], str]:
@@ -1125,11 +1126,11 @@ def _wysylka_ksef(k: Kontekst) -> None:
 
 
 def _odrzucony_urzad() -> Porty:
-    return PortyProbne(urzad=_zawsze("odrzucona"), ksef=_zawsze("przyjeta"))
+    return PortyProbne(kopia_zdalna=AtrapaKopiiZdalnej(), urzad=_zawsze("odrzucona"), ksef=_zawsze("przyjeta"))
 
 
 def _odrzucony_ksef() -> Porty:
-    return PortyProbne(urzad=_zawsze("przyjeta"), ksef=_zawsze("odrzucona"))
+    return PortyProbne(kopia_zdalna=AtrapaKopiiZdalnej(), urzad=_zawsze("przyjeta"), ksef=_zawsze("odrzucona"))
 
 
 _WYNIK_JPK = WynikWysylkiJpk(

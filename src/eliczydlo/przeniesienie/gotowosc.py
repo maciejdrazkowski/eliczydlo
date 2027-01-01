@@ -124,6 +124,11 @@ def _moduly_tabel(niepuste: frozenset[str]) -> frozenset[str]:
     return frozenset(mapa[tabela] for tabela in niepuste if tabela in mapa)
 
 
+def modul_tabeli(tabela: str) -> str | None:
+    """Moduł, który los tabeli starej bazy przypisuje tabeli, albo `None`, gdy los jej nie zna."""
+    return _modul_tabeli().get(tabela)
+
+
 def _gotowy(modul: str, cechy: Cechy) -> bool:
     return any(wpis.modul == modul and wpis.gdy.pasuje(cechy) for wpis in GOTOWE)
 

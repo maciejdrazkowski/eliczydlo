@@ -57,8 +57,10 @@ def _nowy(firma: str, katalog: Path) -> int:
 
 
 def _porownaj(modul: str, katalog: Path) -> int:
-    from porownanie.wyniki import porownaj_modul
+    from porownanie.wyniki import czekajace, porownaj_modul
 
+    for czeka in czekajace(modul, katalog):
+        print(czeka)
     braki = porownaj_modul(modul, katalog)
     for brak in braki:
         print(brak)
@@ -153,4 +155,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Wynik idzie do kroku CI, a na Windows potok ma kodowanie cp1252, które nie zna polskich liter.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     raise SystemExit(main())

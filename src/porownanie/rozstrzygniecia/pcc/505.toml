@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/063"
+opis = "Pożyczka 10 000 zł bez podanego pożyczkodawcy: stary program nie ma pożyczki ujawnionej w kontroli (plan M2b), a nowy odmawia (pcc.brak_pozyczkodawcy), bo od pożyczkodawcy zależy litera art. 9 pkt 10: przy I grupie lit. c, a przy innych osobach lit. d, gdzie 10 000 zł przekracza 1000 zł. Przepisy: DU/2000/959 art. 9 pkt 10 lit. c: „na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu”; lit. d: „jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/063"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_pozyczkodawcy" }

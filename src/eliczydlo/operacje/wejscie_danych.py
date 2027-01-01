@@ -7,13 +7,14 @@ na liczbę zmiennoprzecinkową i gubi zapis kwoty.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import types
 import typing
 from datetime import date
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from eliczydlo.silnik.kwoty import kwota_z_tekstu
@@ -38,17 +39,29 @@ _KOD_JSON = "operacje.zly_json"
 _CO_DALEJ_JSON = "Podaj obiekt JSON, w którym każda wartość jest napisem, np. {\"kwota\": \"1926.76\"}."
 _CALKOWITA = re.compile(r"[+-]?[0-9]+")
 _DATA = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# Kalendarz na stronie wpisuje dzień bez zer z przodu i z zerem, stąd jedna lub dwie cyfry.
+_DATA_KALENDARZ = re.compile(r"([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})")
 _MIESIAC = re.compile(r"([0-9]{4})-([0-9]{2})")
 # Numer pozycji zapisuje się bez zer z przodu, inaczej „01” i „1” byłyby dwiema pozycjami.
 _INDEKS = re.compile(r"0|[1-9][0-9]*")
 
 
+class FormyDaty(Enum):
+    """Jakie zapisy daty przyjmuje pole DATA. CLI i zdalne mają tylko RRRR-MM-DD, strona też kalendarz."""
+
+    ISO = auto()
+    KALENDARZ = auto()
+
+
 def z_tekstow[D, W, R, P](
-    op: Operacja[D, W, R, P], teksty: Mapping[str, str], pliki: Mapping[str, Plik]
+    op: Operacja[D, W, R, P],
+    teksty: Mapping[str, str],
+    pliki: Mapping[str, Plik],
+    formy: FormyDaty = FormyDaty.ISO,
 ) -> D | tuple[OpisOdmowy, ...]:
     """Zamienia teksty pól na polecenie operacji albo zwraca wszystkie odmowy naraz."""
     bledy: list[OpisOdmowy] = []
-    wynik = _wypelnij(op.polecenie, op.pola, teksty, pliki, "", bledy)
+    wynik = _wypelnij(op.polecenie, op.pola, teksty, pliki, "", bledy, formy)
     if bledy or wynik is None:
         return tuple(bledy)
     return wynik
@@ -106,6 +119,7 @@ def _wypelnij[T](
     pliki: Mapping[str, Plik],
     prefiks: str,
     bledy: list[OpisOdmowy],
+    formy: FormyDaty,
 ) -> T | None:
     # Zwraca obiekt tylko wtedy, gdy ta część nie zebrała żadnej odmowy. Odmowy dopisuje do wspólnej listy.
     poczatek = len(bledy)
@@ -131,35 +145,48 @@ def _wypelnij[T](
         if glowa not in krotki:
             bledy.extend(_nieznane(f"{prefiks}{glowa}.{podklucz}") for podklucz in reszta_pliku)
 
+    # Pole z wartością domyślną w dataclassie nie jest wymagane: brak odpowiedzi to ta wartość, nie odmowa.
+    # Takie pole pomija się w konstruktorze, więc dostaje wartość z deklaracji (np. `raz_dziennie: bool = False`).
+    domyslne = {
+        pole.name
+        for pole in dataclasses.fields(klasa)
+        if pole.default is not dataclasses.MISSING or pole.default_factory is not dataclasses.MISSING
+    }
     wartosci: dict[str, object] = {}
     for pole in pola:
         nieobowiazkowe, typ = rozpakowane[pole.nazwa]
         nazwa = prefiks + pole.nazwa
+        ma_domyslna = pole.nazwa in domyslne
         if pole.nazwa in krotki:
-            wartosci[pole.nazwa] = _pozycje(
+            pozycje = _pozycje(
                 pole,
                 typ,
-                nieobowiazkowe,
+                nieobowiazkowe or ma_domyslna,
                 zagniezdzone.get(pole.nazwa, {}),
                 zagniezdzone_pliki.get(pole.nazwa, {}),
                 prefiks,
                 bledy,
+                formy,
             )
+            if pozycje is not None or not ma_domyslna:
+                wartosci[pole.nazwa] = pozycje
         elif pole.nazwa in plikowe:
             plik = proste_pliki.get(pole.nazwa)
-            if plik is None and not nieobowiazkowe:
+            if plik is None and not nieobowiazkowe and not ma_domyslna:
                 bledy.append(_brak(pole, nazwa))
-            wartosci[pole.nazwa] = plik
+            if plik is not None or not ma_domyslna:
+                wartosci[pole.nazwa] = plik
         else:
             tekst = proste.get(pole.nazwa, "").strip()
-            wartosci[pole.nazwa] = None
             if tekst:
                 try:
-                    wartosci[pole.nazwa] = _zamien(typ, tekst)
+                    wartosci[pole.nazwa] = _zamien(typ, tekst, formy)
                 except Odmowa as blad:
                     bledy.append(_opis_pola(blad, nazwa))
-            elif not nieobowiazkowe:
-                bledy.append(_brak(pole, nazwa))
+            elif not ma_domyslna:
+                wartosci[pole.nazwa] = None
+                if not nieobowiazkowe:
+                    bledy.append(_brak(pole, nazwa))
 
     if len(bledy) != poczatek:
         return None
@@ -175,6 +202,7 @@ def _pozycje(
     pliki: Mapping[str, Plik],
     prefiks: str,
     bledy: list[OpisOdmowy],
+    formy: FormyDaty,
 ) -> tuple[object, ...] | None:
     nazwa = prefiks + pole.nazwa
     element = _klasa(_element_krotki(typ))
@@ -193,6 +221,7 @@ def _pozycje(
             grupy_plikow.get(indeks, {}),
             f"{nazwa}.{indeks}.",
             bledy,
+            formy,
         )
         for indeks in indeksy
     ]
@@ -238,7 +267,7 @@ def _po_indeksie[W](nazwa: str, mapa: Mapping[str, W], bledy: list[OpisOdmowy]) 
     return grupy
 
 
-def _zamien(typ: object, tekst: str) -> object:
+def _zamien(typ: object, tekst: str, formy: FormyDaty) -> object:
     """Zamienia napis na wartość typu z deklaracji. Złe napisy to `Odmowa` bez pola, pole dokłada wołający."""
     if typ is str:
         return tekst
@@ -249,9 +278,9 @@ def _zamien(typ: object, tekst: str) -> object:
             raise _zla(f"„{tekst}” nie jest liczbą całkowitą.", "Wpisz liczbę całkowitą, np. 12.")
         return int(tekst)
     if typ is date:
-        data = _data(tekst)
+        data = data_z_tekstu(tekst, formy)
         if data is None:
-            raise _zla(f"„{tekst}” nie jest datą.", "Wpisz datę w formie RRRR-MM-DD, np. 2026-12-31.")
+            raise _zla(f"„{tekst}” nie jest datą.", co_dalej_daty(formy))
         return data
     if typ is Okres:
         okres = _okres(tekst)
@@ -276,11 +305,26 @@ def _zamien(typ: object, tekst: str) -> object:
     raise ValueError(f"Wejście nie obsługuje pola typu {typ!r}.")
 
 
-def _data(tekst: str) -> date | None:
-    if _DATA.fullmatch(tekst) is None:
+_CO_DALEJ_DATY = {
+    FormyDaty.ISO: "Wpisz datę w formie RRRR-MM-DD, np. 2026-12-31.",
+    FormyDaty.KALENDARZ: "Wpisz datę w formie DD.MM.RRRR albo RRRR-MM-DD, np. 31.12.2026.",
+}
+
+
+def co_dalej_daty(formy: FormyDaty) -> str:
+    return _CO_DALEJ_DATY[formy]
+
+
+def data_z_tekstu(tekst: str, formy: FormyDaty) -> date | None:
+    """Data z napisu w przyjętej formie albo None. Niemożliwa data (31.02) też daje None."""
+    if _DATA.fullmatch(tekst) is not None:
+        rok, miesiac, dzien = tekst.split("-")
+    elif formy is FormyDaty.KALENDARZ and (dopasowanie := _DATA_KALENDARZ.fullmatch(tekst)) is not None:
+        dzien, miesiac, rok = dopasowanie.groups()
+    else:
         return None
     try:
-        return date.fromisoformat(tekst)
+        return date(int(rok), int(miesiac), int(dzien))
     except ValueError:
         return None
 

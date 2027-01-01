@@ -11,6 +11,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
+from markupsafe import Markup
+
 from eliczydlo.silnik.odmowa import OpisOdmowy
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.widok import (
@@ -29,6 +31,7 @@ from eliczydlo.strona.widok import (
     PasekDzialan,
     Pole,
     PozycjaMenu,
+    PozycjaWyboru,
     PrzepisWidoku,
     Podsumowanie,
     Potwierdzenie,
@@ -687,6 +690,15 @@ def _strony_makr() -> tuple[tuple[str, str, Strona], ...]:
         _makro("czynnosci", "druk", (Czynnosc("Drukuj", "", RodzajCzynnosci.DRUK),)),
         _makro("wyniki", "trafienia", (Czynnosc("Faktura FV/2026/16", "/faktury/16"), Czynnosc("Kontrahent Alfa", "/kontrahenci/1"), Czynnosc("Zakup biuro", "/zakupy/9"))),
         _makro("wyniki", "brak", ()),
+        _makro("akapit", "zwykly", "Zwykły akapit bez znaczników."),
+        _makro("odsylacz", "logowanie", "Wróć do logowania", "/logowanie"),
+        _makro("pole_tekstu", "zwykle", "nazwa", "nazwa", "Nazwa", "Projekt strony", "text", "", "", "", False),
+        _makro("pole_tekstu", "haslo", "haslo", "haslo", "Hasło", "", "password", "current-password", "", "", True),
+        _makro("karta", "z-sekcja", "naglowek-karty", "Karta uwierzytelniania", "sekcja-karty", "Treść karty."),
+        _makro("przycisk_passkey", "logowanie", "Zaloguj kluczem dostępu", "logowanie", "/logowanie/passkey/opcje", "/logowanie/passkey"),
+        _makro("kod_qr", "svg", Markup('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"></svg>')),
+        _makro("kody_zapasowe", "dwa", ("abcde-fghij", "klmno-pqrst")),
+        _makro("klucz_reczny", "tekst", "ABCD EFGH IJKL"),
         _makro("czynnosci", "skrot", (Czynnosc("Nowa faktura", "/faktury/nowa", skrot="N"),)),
         _makro("czynnosci", "zablokowana", (Czynnosc("Zaksięguj", "/ksiegi", powod="Najpierw wybierz konto."),)),
         _makro(
@@ -883,6 +895,10 @@ def _strony_makr() -> tuple[tuple[str, str, Strona], ...]:
         _makro("panel", "z-zamknieciem", "Sklep Testowy", "/zakupy", (Para("Data", "14.11.2026"),)),
         _makro("panel", "bez-zamkniecia", "Sklep Testowy", "", (Para("Data", "14.11.2026"),)),
         _makro("czesc", "ujecie", "Ujęcie w księdze", (Para("Konto", "401"),)),
+        _makro("formularz_prosty", "zwykly", "/op/przyklad", "Zapisz", False, (), Pole("nazwa", "Nazwa", RodzajPola.TEKST, "Projekt")),
+        _makro("formularz_prosty", "hx-ukryte", "/pierwsze-uruchomienie", "Dodaj firmę", True, (("droga", "istniejacy"),), Pole("config", "Ścieżka do config.toml", RodzajPola.TEKST, "")),
+        _makro("droga", "zwykla", "droga-przyklad", "Przykładowa droga", "Jedno zdanie o drodze.", Pole("nazwa", "Nazwa", RodzajPola.TEKST, "Projekt")),
+        _makro("lista_przyciskow", "firmy", (PozycjaWyboru("Sklep Testowy", "/firmy/1/otworz", "NIP 1234563218. Księgi w nowym programie."),)),
         _makro("kwota_glowna", "ze-zdaniem", _SLAD_ZOBOWIAZAN, "Bez 3 pozycji, które czekają na Ciebie."),
         _makro("kwota_glowna", "bez-zdania", _SLAD_ZOBOWIAZAN, ""),
         _makro("slad", "prosty", slad_prosty),

@@ -13,7 +13,7 @@ from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa, Wartosc
 from eliczydlo.silnik.rachunek import Rachunek
-from eliczydlo.silnik.slad import Obliczenie
+from eliczydlo.silnik.slad import Kwota, Obliczenie, Ustalenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 from przyklady.format import (
     KATALOG_WZORCOW,
@@ -25,7 +25,7 @@ from przyklady.format import (
     wczytaj_modul,
     wczytaj_opis,
 )
-from przyklady.kontrola import braki_pokrycia, braki_wrazliwosci
+from przyklady.kontrola import _porownanie, braki_pokrycia, braki_wrazliwosci
 from tests.przyklady.reguly_testowe import ZUS_PODSTAWA
 
 _OD = date(2020, 1, 1)
@@ -145,6 +145,35 @@ def test_usuniecie_002_zgłasza_brak_pokrycia_odmowy_zus_podstawa_ponizej_minimu
     assert any(
         brak.endswith("odmową zus.podstawa_ponizej_minimum") for brak in braki
     ), braki
+
+
+def _kwota(klucz: str, wartosc: str, jednostka: Jednostka) -> Kwota:
+    return Kwota(
+        klucz=klucz,
+        nazwa=klucz,
+        wartosc=Decimal(wartosc),
+        jednostka=jednostka,
+        wzor="",
+        skladniki=(),
+        przepisy=(),
+        zaokraglenie=None,
+    )
+
+
+def test_ustalenie_z_latami_i_kwota_nie_jest_porownaniem() -> None:
+    # Lata i złote to informacja o sumowaniu, a nie porównanie, więc nie dają luki "poniżej, równa, powyżej".
+    lata = _kwota("lata", "5", Jednostka.LATA)
+    wczesniej = _kwota("wczesniej", "30000", Jednostka.ZL)
+    ustalenie = Ustalenie("sumowanie", "Lata", "rok pożyczki i 5 lat przed nim", "", (), (lata, wczesniej))
+    assert _porownanie(ustalenie) is None
+
+
+def test_ustalenie_z_dwiema_kwotami_tej_samej_jednostki_jest_porownaniem() -> None:
+    # Dwie kwoty w złotych to porównanie, które kontrola liczy jak dotąd.
+    razem = _kwota("razem", "36120", Jednostka.ZL)
+    prog = _kwota("prog", "36120", Jednostka.ZL)
+    ustalenie = Ustalenie("zwolnienie", "Zwolnienie", True, "", (), (razem, prog))
+    assert _porownanie(ustalenie) == ("rowna", Decimal(0), Decimal(1))
 
 
 def test_wrazliwosc_na_wzorcach_zus_pokrywa_ulge_na_start() -> None:

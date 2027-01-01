@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.silnik.odmowa import OpisOdmowy
     from eliczydlo.silnik.okres import Okres
-    from eliczydlo.strona.firmy import WpisFirmy
+    from eliczydlo.silnik.rejestr_firm import WpisFirmy
     from eliczydlo.strona.widok import Komunikat
 
 

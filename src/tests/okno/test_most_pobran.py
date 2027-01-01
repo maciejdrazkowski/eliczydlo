@@ -114,7 +114,11 @@ def test_zepsute_base64_nie_zapisuje_pliku(tmp_path: Path, pytania: list[str]) -
     assert not cel.exists()
 
 
-def test_nazwa_proponowana_w_oknie_zapisu_nie_wychodzi_poza_katalog(tmp_path: Path, pytania: list[str]) -> None:
+def test_nazwa_proponowana_w_oknie_zapisu_nie_wychodzi_poza_katalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pytania: list[str], otwarte: list[tuple[str, ...]]
+) -> None:
+    # Plik `.pdf` po zapisie trafia do pytania o otwarcie, więc system otwierania musi być podmieniony.
+    monkeypatch.setattr(sys, "platform", "linux")
     okno = _OknoZapisu(tmp_path / "wynik.pdf")
     _most(okno).zapisz_pobranie("../../etc/passwd", _base64(b"x"))
     assert okno.nazwy == ["passwd"]

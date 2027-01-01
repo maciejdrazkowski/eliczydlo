@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/002"
+opis = "Pożyczka 1000,01 zł od osoby INNY bez odpowiedzi, czy umowa jest w formie aktu notarialnego: nowy pyta o to i odmawia pcc.brak_aktu, bo przy akcie notariusz jest płatnikiem („Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego”, art. 10 ust. 2 ustawy o PCC), a stary liczy 0,5 % bez tego pytania."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/002"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=5.00; pcc.termin_zaplaty=2026-11-24" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_aktu" }

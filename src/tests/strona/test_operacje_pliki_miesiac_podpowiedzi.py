@@ -35,7 +35,7 @@ from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.pliki import Plik
 from tests.atrapy.porty import atrapy_portow
-from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import operacje
 from eliczydlo.strona.odmowy import status_odmowy
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -43,7 +43,7 @@ from eliczydlo.strona.widok import Rama
 
 ID = "0123456789abcdef0123456789abcdef"
 CSRF = "token-testowy"
-ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32))
+ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32, tzinfo=WARSZAWA))
 LIMIT_PLIKU = 10
 ORGANY = ("Urząd Skarbowy w Krakowie", "Urząd Skarbowy w Warszawie", "Zakład ZUS w Krakowie")
 

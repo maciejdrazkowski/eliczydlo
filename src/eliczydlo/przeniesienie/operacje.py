@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Never
 
 from eliczydlo.operacje.deklaracja import (
     KolumnaWyniku,
@@ -24,14 +25,20 @@ from eliczydlo.przeniesienie.cel import WyborSprawy
 from eliczydlo.przeniesienie.cofniecie import PodgladCofniecia, PolecenieCofnij, WynikCofniecia
 from eliczydlo.przeniesienie.liczenie import ZmianaLiczenia
 from eliczydlo.przeniesienie.przelaczenie import (
-    KATALOG_KOPII,
     PodgladWykonania,
     PolecenieWykonaj,
     WynikPrzelaczenia,
 )
 from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.silnik import potwierdzenie
-from eliczydlo.silnik.baza.kopia import Kopia, kopie, odtworz_kopie, ostatni_wpis, sprawdz_kopie
+from eliczydlo.silnik.baza.kopia import (
+    Kopia,
+    katalog_kopii_firmy,
+    kopie,
+    odtworz_kopie,
+    ostatni_wpis,
+    sprawdz_kopie,
+)
 from eliczydlo.silnik.kontekst import KontekstProgramu
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
@@ -39,14 +46,16 @@ from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
 
 @dataclass(frozen=True, slots=True)
 class Sprawdz:
-    wybory: tuple[WyborSprawy, ...]
-    podglad: bool
+    # Bez odpowiedzi sprawdzenie daje listę spraw, a nie zgodność, więc wybory mogą być puste
+    wybory: tuple[WyborSprawy, ...] | None
+    # Brak pola znaczy: podgląd nie zostaje
+    podglad: bool | None
 
 
 @dataclass(frozen=True, slots=True)
 class Zatwierdz:
     skrot: str
-    wybory: tuple[WyborSprawy, ...]
+    wybory: tuple[WyborSprawy, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,25 +100,26 @@ def _config(k: KontekstProgramu) -> Path:
     return k.config
 
 
-def _wybrana_kopia(stara: Path, nazwa: str) -> Kopia:
-    for kopia in kopie(stara.parent / KATALOG_KOPII):
+def _wybrana_kopia(config: Path, nazwa: str) -> Kopia:
+    katalog = katalog_kopii_firmy(config)
+    for kopia in kopie(katalog):
         if kopia.nazwa == nazwa:
             return kopia
     raise Odmowa(
         kod="przeniesienie.kopia_nieznana",
-        komunikat=f"W katalogu {KATALOG_KOPII} nie ma kopii {nazwa}.",
+        komunikat=f"W katalogu {katalog} nie ma kopii {nazwa}.",
         co_dalej="Podaj nazwę pliku kopii z listy kopii tej firmy.",
     )
 
 
 def _sprawdz(k: KontekstProgramu, d: Sprawdz) -> Raport:
     _config(k)
-    return przelaczenie.sprawdz(k, d.wybory, podglad=d.podglad)
+    return przelaczenie.sprawdz(k, d.wybory or (), podglad=d.podglad is True)
 
 
 def _zatwierdz(k: KontekstProgramu, d: Zatwierdz) -> ZatwierdzonyRaport:
     _config(k)
-    przelaczenie.zatwierdz(k, d.skrot, d.wybory)
+    przelaczenie.zatwierdz(k, d.skrot, d.wybory or ())
     return ZatwierdzonyRaport(skrot=d.skrot)
 
 
@@ -135,7 +145,7 @@ def _cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
 
 def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia:
     stara = sciezka_starej(_config(k))
-    kopia = _wybrana_kopia(stara, d.kopia)
+    kopia = _wybrana_kopia(_config(k), d.kopia)
     # Odmowy wychodzą już w podglądzie, zanim użytkownik potwierdzi. Warunki są te same co w `odtworz_kopie`.
     sprawdz_kopie(kopia.plik)
     nowa = sciezka_nowej(stara)
@@ -166,8 +176,17 @@ def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia
 def _odtworz(k: KontekstProgramu, d: OdtworzKopie) -> OdtworzonaKopia:
     potwierdzenie.sprawdz(k, _odtworz_podglad(k, d))
     stara = sciezka_starej(_config(k))
-    kopia = _wybrana_kopia(stara, d.kopia)
-    odtworz_kopie(stara, kopia.plik, k.zegar)
+    kopia = _wybrana_kopia(_config(k), d.kopia)
+    if k.id_polecenia is None:
+        raise ValueError("Odtworzenie bez id_polecenia to błąd programu: wpis dziennika nie ma numeru polecenia.")
+    odtworz_kopie(
+        stara,
+        kopia.plik,
+        k.zegar,
+        id_polecenia=k.id_polecenia,
+        osoba=k.wykonawca.osoba,
+        wejscie=k.wykonawca.wejscie.name,
+    )
     return OdtworzonaKopia(kopia=kopia.nazwa)
 
 
@@ -220,7 +239,7 @@ def _pytanie_odtworzenia(p: PodgladOdtworzenia) -> str:
     return f"Odtworzyć nowe księgi z kopii {p.kopia}?"
 
 
-SPRAWDZ = Operacja(
+SPRAWDZ: Operacja[Sprawdz, Raport, Never, Never] = Operacja(
     klucz="przeniesienie.sprawdz",
     nazwa="Sprawdzenie przeniesienia",
     opis="Buduje nowe księgi z kopii starej bazy i pokazuje raport z dowodem zgodności. Stara baza się nie zmienia.",
@@ -242,7 +261,7 @@ SPRAWDZ = Operacja(
     zakres=Zakres.PROGRAM,
 )
 
-ZATWIERDZ = Operacja(
+ZATWIERDZ: Operacja[Zatwierdz, ZatwierdzonyRaport, Never, Never] = Operacja(
     klucz="przeniesienie.zatwierdz",
     nazwa="Zgoda na raport",
     opis="Zapisuje zgodę na raport ostatniego sprawdzenia. Inny skrót albo otwarta sprawa niczego nie zapisują.",
@@ -258,7 +277,7 @@ ZATWIERDZ = Operacja(
     zakres=Zakres.PROGRAM,
 )
 
-WYKONAJ = Operacja(
+WYKONAJ: Operacja[PolecenieWykonaj, WynikPrzelaczenia, Never, PodgladWykonania] = Operacja(
     klucz="przeniesienie.wykonaj",
     nazwa="Przełączenie na nowe księgi",
     opis="Przełącza firmę na nowe księgi według zgodnego raportu. Działa tylko w osobnym procesie wiersza poleceń.",
@@ -281,7 +300,7 @@ WYKONAJ = Operacja(
     osobny_proces=True,
 )
 
-COFNIJ = Operacja(
+COFNIJ: Operacja[PolecenieCofnij, WynikCofniecia, Never, PodgladCofniecia] = Operacja(
     klucz="przeniesienie.cofnij",
     nazwa="Cofnięcie przełączenia",
     opis="Cofa przełączenie na stary program i odsuwa nowe księgi. Działa tylko w osobnym procesie wiersza poleceń.",
@@ -304,7 +323,7 @@ COFNIJ = Operacja(
     osobny_proces=True,
 )
 
-ODTWORZ_KOPIE = Operacja(
+ODTWORZ_KOPIE: Operacja[OdtworzKopie, OdtworzonaKopia, Never, PodgladOdtworzenia] = Operacja(
     klucz="przeniesienie.odtworz_kopie",
     nazwa="Odtworzenie nowych ksiąg z kopii",
     opis="Zakłada nową bazę firmy z wybranej kopii, gdy nowej bazy nie ma albo jest uszkodzona.",

@@ -30,7 +30,7 @@ from eliczydlo.operacje.deklaracja import (
     WieleDokumentow,
     WynikPlik,
 )
-from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.operacje.wykonanie import Przygotowane, PrzygotowaneGrupy, Wykonanie, Zlecenie
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
@@ -485,6 +485,28 @@ def test_help_pokazuje_opis_etykiety_i_cofniecie(tmp_path: Path, capsys: pytest.
     assert f"Cofnięcie: {COFNIECIE}" in out
 
 
+def test_config_przed_nazwa_operacji_to_czytelny_blad_kod_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kod = cli.main(["--config", "firma/config.toml", "bank", "rachunek-dodaj"], _sr(tmp_path))
+
+    err = capsys.readouterr().err
+    assert kod == 2
+    assert "po nazwie operacji" in err
+    assert "invalid choice" not in err
+
+
+def test_pomoc_wyboru_pisze_nazwy_czlonkow_jak_przyjmuje_program(capsys: pytest.CaptureFixture[str]) -> None:
+    # Program przyjmuje nazwę członka Enum (JDG), więc pomoc nie może podawać zapisu z małymi literami.
+    parser = cli.zbuduj_parser(REJESTR)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["rdzen", "firma-zaloz", "--help"])
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Forma: JDG, SPOLKA_CYWILNA, SPOLKA_ZOO" in out
+    assert "jdg" not in out
+
+
 def test_brak_config_to_kod_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     kod = cli.main(["bank", "rachunek-dodaj", "--iban", IBAN], _sr(tmp_path))
 
@@ -730,9 +752,23 @@ def test_zapisz_do_nie_psuje_poprzedniej_kopii_gdy_zapis_sie_nie_uda(
 
 
 def test_modul_uruchamiany_z_wiersza_polecen_pokazuje_pomoc() -> None:
-    # Do czasu FB-10 program idzie przez `python -m eliczydlo.operacje.cli`; pomoc nie otwiera żadnej bazy
+    # Program uruchamia się tu przez `python -m eliczydlo.operacje.cli`; pomoc nie otwiera żadnej bazy
     wynik = subprocess.run(
         [sys.executable, "-m", "eliczydlo.operacje.cli", "--help"], capture_output=True, text=True, check=False
     )
     assert wynik.returncode == 0
     assert "usage: eliczydlo" in wynik.stdout
+
+
+def test_brak_pliku_configu_daje_odmowe_z_krokiem_i_nie_tworzy_katalogu(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "brak" / "config.toml"
+
+    kod = cli.main(["bank", "rachunek-dodaj", "--config", str(config), "--iban", IBAN], _sr(tmp_path))
+
+    out = capsys.readouterr().out
+    assert kod == 1
+    assert "Kod: operacje.brak_configu" in out
+    assert "Wskaż istniejący config.toml" in out
+    assert not config.parent.exists()

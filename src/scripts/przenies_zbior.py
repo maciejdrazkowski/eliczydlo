@@ -21,12 +21,15 @@ import json
 import os
 import re
 import sys
+import tomllib
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from eliczydlo.przepisy.gramatyka import JEDNOSTKA
+from eliczydlo.przepisy.zbior import AKTY_PLIK
 
 #: Ta sama zmienna co w `akty_eli.py`: katalog tekstów aktów, z którego bierze się `zbior-sciezki.tsv`.
 ZMIENNA_KATALOGU = "ELICZYDLO_AKTY_ELI"
@@ -159,11 +162,15 @@ class WierszPokrycia:
 
 @dataclass(frozen=True, slots=True)
 class Recznie:
-    """Rozstrzygnięcie wiersza z tekstu aktu: los, klucze celu i uzasadnienie z jednostką i linią."""
+    """Rozstrzygnięcie wiersza z tekstu aktu: los, klucze celu, uzasadnienie z jednostką i linią.
+
+    Wiersz bez celu (los `czeka`) nie ma klucza, z którego moduł by się wziął, więc podaje go `modul`.
+    """
 
     los: str
     cel: tuple[str, ...]
     uwaga: str
+    modul: str = ""
 
 
 # Ręczne rozstrzygnięcia wierszy, których losy się rozbiegają albo których bliźniak ma inny los
@@ -347,14 +354,16 @@ RECZNE: dict[str, Recznie] = {
         "art. 18 ust. 8 DU/1998/887, linia 531: udział pełnej podstawy; bliźniak R2-072 ma ten sam fakt",
     ),
     "Z1-033": Recznie(
-        "fakt",
-        ("zus.mzp_gorna_udzial", "zus.mzp_dolna_udzial"),
-        "art. 18c ust. 2 DU/1998/887, linia 555: udziały górny i dolny MZP; bliźniak R2-077 ma te same dwa fakty",
+        "czeka",
+        (),
+        "los w pliku paczki: regula; krok N07-1-5; gorna_granica według art. 18c ust. 2 (wartość 0.60 bez klucza w dane)",
+        modul="zus",
     ),
     "Z1-034": Recznie(
-        "fakt",
-        ("zus.mzp_gorna_udzial", "zus.mzp_dolna_udzial"),
-        "art. 18c ust. 2 DU/1998/887, linia 555: udziały górny i dolny MZP; bliźniak R2-077 ma te same dwa fakty",
+        "czeka",
+        (),
+        "los w pliku paczki: regula; krok N07-1-5; dolna_granica z płacy minimalnej ze stycznia (wartość 0.30 bez klucza w dane)",
+        modul="zus",
     ),
     "Z1-035": Recznie(
         "fakt",
@@ -378,13 +387,13 @@ RECZNE: dict[str, Recznie] = {
     ),
     "W1-131": Recznie(
         "fakt",
-        ("place.opieka_wiek_wyjatek",),
-        "art. 34 DU/1999/636, linia 299: wyjątek wiekowy w opiece; bliźniak R2-110 ma ten sam fakt",
+        ("place.zasilek_opieka_chore_dziecko_wiek_lat",),
+        "art. 34 DU/1999/636, linia 299: wyjątek wiekowy w opiece; klucz w dane ma wartość 2 z art. 34; bliźniak R2-110",
     ),
     "R2-109": Recznie(
         "fakt",
-        ("place.opieka_wiek_wyjatek",),
-        "art. 34 DU/1999/636, linia 299: wyjątek wiekowy w opiece; bliźniaki W1-131 i R2-110 mają ten sam fakt",
+        ("place.zasilek_opieka_chore_dziecko_wiek_lat",),
+        "art. 34 DU/1999/636, linia 299: wyjątek wiekowy w opiece, 2 lata; klucz w dane z tym samym przepisem; bliźniaki W1-131 i R2-110",
     ),
     "R2-108": Recznie(
         "fakt",
@@ -435,6 +444,7 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: warunek 9 % dla dochodów innych niż z zysków kapitałowych, art. 19 ust. 1 pkt 2 DU/1992/86; warunek nie jest wartością, a reguły cit.podatek_roku nie ma w dane; wartość 9 % ma R1-057 (cit.stawka_obnizona)",
+        modul="cit",
     ),
     "P2-084": Recznie(
         "regula",
@@ -495,6 +505,7 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: art. 22 ust. 2 pkt 1 DU/1991/350: 250 zł miesięcznie (pit.kup_podstawowe) i 3000 zł rocznie; klucza na roczny limit nie ma w dane; część miesięczna ma W1-064, roczna W1-065",
+        modul="pit",
     ),
     "W1-064": Recznie(
         "fakt",
@@ -505,11 +516,13 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: roczny limit 3000 zł z art. 22 ust. 2 pkt 1 DU/1991/350; klucza na roczny limit nie ma w dane (pit.kup_podstawowe to 250 zł miesięcznie); bliźniak R1-048 zbiorczy",
+        modul="place",
     ),
     "R1-049": Recznie(
         "czeka",
         (),
         "J, nierozstrzygalne: art. 22 ust. 2 pkt 3 DU/1991/350: 300 zł miesięcznie i 3600 zł rocznie; klucza na roczny limit nie ma w dane; część miesięczna ma W1-066 (pit.kup_podwyzszone)",
+        modul="pit",
     ),
     "W1-066": Recznie(
         "fakt",
@@ -570,6 +583,7 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: art. 32 ust. 1 pkt 1 DU/1999/636 (dziecko do 8 lat przy zamknięciu żłobka); klucza place.opieka_wiek_zamkniecie nie ma w dane; W1-125 ma inną jednostkę (art. 33 ust. 1 pkt 1), wskazanie usunięte",
+        modul="place",
     ),
     "W1-125": Recznie(
         "fakt",
@@ -580,11 +594,13 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: art. 32 ust. 1 pkt 2 DU/1999/636 (chore dziecko do 14 lat); klucza place.opieka_wiek_chore nie ma w dane; W1-125 ma inną jednostkę, wskazanie usunięte",
+        modul="place",
     ),
     "R2-105": Recznie(
         "czeka",
         (),
         "J, nierozstrzygalne: art. 32 ust. 1 pkt 2a DU/1999/636, warunek (orzeczenie o niepełnosprawności), wartość nd; klucza nie ma w dane; W1-126 ma inną jednostkę (art. 33 ust. 1 pkt 1a), wskazanie usunięte",
+        modul="place",
     ),
     "W1-126": Recznie(
         "fakt",
@@ -600,6 +616,7 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: art. 32 ust. 1 pkt 3 DU/1999/636, warunek nd; klucza nie ma w dane; W1-127 ma inną jednostkę (art. 33 ust. 1 pkt 2), wskazanie usunięte",
+        modul="place",
     ),
     "W1-127": Recznie(
         "fakt",
@@ -610,6 +627,7 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: art. 61 ust. 1 pkt 2 lit. a DU/1999/636, warunek (niewięcej niż 20 ubezpieczonych); klucza nie ma w dane; W1-109 ma inną jednostkę (art. 61 ust. 1 pkt 1), wskazanie usunięte",
+        modul="place",
     ),
     "W1-109": Recznie(
         "fakt",
@@ -620,22 +638,27 @@ RECZNE: dict[str, Recznie] = {
         "czeka",
         (),
         "J, nierozstrzygalne: art. 23 ust. 1 pkt 43 lit. a DU/1991/350, warunek nd; klucza kpir.vat_nieodliczony nie ma w dane; bliźniak P2-052 ta sama jednostka; V2-088 to tiret drugie (inna jednostka)",
+        modul="kpir",
     ),
     "R2-122": Recznie(
         "czeka",
         (),
         "J, nierozstrzygalne: art. 24 ust. 2 DU/1991/350, spis z pozycjami; klucz usługi kpir.usluga.zapisz_spis nie przechodzi walidatora _KLUCZ (dwie kropki) i nie jest kluczem faktu; kpir.dochod_roczny nieobecny w dane; bliźniaki P5-032 i P1a-037 ta sama jednostka",
+        modul="kpir",
     ),
     "P3-037": Recznie(
         "czeka",
         (),
         "J, nierozstrzygalne: art. 12 ust. 1 pkt 4 DU/1998/930; zakres celu węższy niż R2-131 (brak ryczalt.punkt4_stawka_powiazany i ryczalt.stawka_8); klucze ryczalt.punkt4_* nieobecne w dane; podział robi stawka_przychodu",
+        modul="ryczalt",
     ),
     "R2-131": Recznie(
         "czeka",
         (),
         "J, nierozstrzygalne: art. 12 ust. 1 pkt 4, ta sama jednostka co P3-037; zakres celu szerszy (ryczalt.punkt4_stawka_powiazany, ryczalt.stawka_8); klucze nieobecne w dane",
+        modul="ryczalt",
     ),
+    # Nierozstrzygalne wiersze bez celu: los czeka, moduł przepisu podany ręcznie.
 }
 
 
@@ -797,12 +820,22 @@ def klasy_wierszy(
     return wynik
 
 
-def dzien_tekstu(okno: str) -> date:
-    """Dzień stanu prawnego tekstu jednolitego z toru, od którego zaczyna się odczyt."""
+def dzien_z_okna(okno: str) -> date | None:
+    """Dzień stanu prawnego z okna toru albo `None`, gdy okno go nie podaje."""
     znaleziony = _STAN_PRAWNY.search(okno)
-    if znaleziony is None:
-        raise ValueError(f"okno toru bez dnia stanu prawnego: {okno!r}")
-    return date.fromisoformat(znaleziony.group(1))
+    return None if znaleziony is None else date.fromisoformat(znaleziony.group(1))
+
+
+def wykaz_stanow(plik: Path) -> dict[str, date]:
+    """Stan prawny tekstów z akty.toml po `eli_tekstu`. Tekst bez `stan_prawny` nie wchodzi do wyniku."""
+    with plik.open("rb") as f:
+        dane = tomllib.load(f)
+    wynik: dict[str, date] = {}
+    for akt in dane.get("akt", []):
+        for tekst in akt.get("tekst", []):
+            if "stan_prawny" in tekst:
+                wynik[tekst["eli_tekstu"]] = tekst["stan_prawny"]
+    return wynik
 
 
 def _toml_tekst(tekst: str) -> str:
@@ -815,13 +848,25 @@ def zapisz_kandydatow(
     tory: dict[str, WierszToru],
     klasy: dict[str, str],
     katalog: Path,
+    stany: Mapping[str, date],
 ) -> tuple[Path, ...]:
-    """Kandydat nie wchodzi do programu: klucz zostaje pusty, a moduł nieustawiony."""
+    """Kandydat nie wchodzi do programu: klucz zostaje pusty, a moduł nieustawiony.
+
+    Dzień stanu bierze się z okna toru, a gdy go brak, z `stan_prawny` tekstu w `stany` (akty.toml).
+    Tekst to `tekst_jednolity` toru, a „bez t.j.” oznacza sam akt. Kandydat bez dnia w obu źródłach
+    zatrzymuje zapis: nic nie powstaje, a jeden błąd wymienia wszystkie takie identyfikatory.
+    """
     grupy: dict[str, list[str]] = {}
+    bez_dnia: list[str] = []
     for w in zbior:
         if klasy[w.id] not in ("H", "J"):
             continue
         tor = tory[w.id]
+        tekst = tor.tekst_jednolity if _AKT.fullmatch(tor.tekst_jednolity) else w.akt_eli
+        dzien = dzien_z_okna(tor.okno) or stany.get(tekst)
+        if dzien is None:
+            bez_dnia.append(w.id)
+            continue
         blok = "\n".join(
             [
                 "[[kandydat]]",
@@ -831,12 +876,17 @@ def zapisz_kandydatow(
                 f"jednostka = {_toml_tekst(w.jednostka)}",
                 'klucz = ""',
                 'od_rodzaj = "znany_od"',
-                f"od = {dzien_tekstu(tor.okno).isoformat()}",
-                f"odczytano_z = {_toml_tekst(tor.tekst_jednolity)}",
+                f"od = {dzien.isoformat()}",
+                f"odczytano_z = {_toml_tekst(tekst)}",
                 "",
             ]
         )
         grupy.setdefault(paczka_toru(w.tor), []).append(blok)
+    if bez_dnia:
+        raise ValueError(
+            f"kandydaci bez dnia stanu prawnego (brak w oknie toru i w akty.toml, {len(bez_dnia)}): "
+            + ", ".join(sorted(bez_dnia))
+        )
     katalog.mkdir(parents=True, exist_ok=True)
     zapisane: list[Path] = []
     for paczka, bloki in sorted(grupy.items()):
@@ -885,6 +935,14 @@ def _modul_wiersza(krok: str, paczka: str) -> str:
     return MODUL_NUMERU.get(f"N{numer.group(1)}", "")
 
 
+def _modul_czekajacego(id_: str, paczka: str, krok: str) -> str:
+    """Moduł wiersza `czeka` z kroku albo z paczki. Pusty wynik to błąd: każdy czekający fakt ma właściciela."""
+    modul = _modul_wiersza(krok, paczka)
+    if not modul:
+        raise ValueError(f"wiersz {id_} czeka bez modułu (krok {krok!r}, paczka {paczka}); dodaj wpis RECZNE z modułem")
+    return modul
+
+
 def _czeka(w: WierszZbioru, paczka: str, klasa_: str, x: WierszLosu, powod: str) -> WierszPokrycia:
     uwaga = "; ".join(
         czesc
@@ -895,7 +953,7 @@ def _czeka(w: WierszZbioru, paczka: str, klasa_: str, x: WierszLosu, powod: str)
         )
         if czesc
     )
-    modul = _modul_wiersza(x.krok, paczka)
+    modul = _modul_czekajacego(w.id, paczka, x.krok)
     return WierszPokrycia(w.id, paczka, klasa_, modul, "czeka", "", _jedno_pole(uwaga))
 
 
@@ -905,8 +963,15 @@ def _wiersz_recznego(
     for klucz in reczne.cel:
         if _KLUCZ.fullmatch(klucz) is None or klucz.split(".")[0] not in MODULY:
             raise ValueError(f"ręczny klucz {klucz!r} dla {w.id} nie ma modułu z listy")
-    moduly = {k.split(".")[0] for k in reczne.cel}
-    modul = moduly.pop() if len(moduly) == 1 else ""
+    if reczne.cel:
+        if reczne.modul:
+            raise ValueError(f"ręczny wpis {w.id} ma cel i moduł; moduł bierze się z celu")
+        moduly = {k.split(".")[0] for k in reczne.cel}
+        modul = moduly.pop() if len(moduly) == 1 else ""
+    else:
+        if reczne.modul not in MODULY:
+            raise ValueError(f"ręczny wpis {w.id} bez celu nie ma modułu z listy: {reczne.modul!r}")
+        modul = reczne.modul
     return WierszPokrycia(
         w.id, paczka, klasa_, modul, reczne.los, ";".join(reczne.cel), _jedno_pole(reczne.uwaga)
     )
@@ -926,9 +991,8 @@ def _wiersz_pokrycia(
     if len(rozne) > 1:
         opisy = sorted(f"{x.paczka}: {x.los}, {x.klucz}" for x in kandydaci)
         uwaga = "rozbieżne wiersze losów: " + " | ".join(opisy)
-        return WierszPokrycia(
-            w.id, paczka, klasa_, _modul_wiersza(kandydaci[0].krok, paczka), "czeka", "", _jedno_pole(uwaga)
-        )
+        modul = _modul_czekajacego(w.id, paczka, kandydaci[0].krok)
+        return WierszPokrycia(w.id, paczka, klasa_, modul, "czeka", "", _jedno_pole(uwaga))
     x = kandydaci[0]
     los = LOS_Z_PLIKU.get(x.los)
     if los in ("fakt", "regula", "operacja"):
@@ -998,7 +1062,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"suma {sum(licznik.values())}")
         return 0
     if args.polecenie == "kandydaci":
-        zapisane = zapisz_kandydatow(zbior, tory, klasy, args.katalog)
+        try:
+            zapisane = zapisz_kandydatow(zbior, tory, klasy, args.katalog, wykaz_stanow(AKTY_PLIK))
+        except ValueError as blad:
+            print(blad, file=sys.stderr)
+            return 1
         print(f"zapisano {len(zapisane)} plików kandydatów")
         return 0
     katalog_aktow = _katalog_aktow()

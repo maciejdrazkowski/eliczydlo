@@ -181,7 +181,7 @@ def test_najnizsza_emerytura_rok_od_marca_z_do_wczytuje_sie(tmp_path: Path) -> N
 def test_rok_od_marca_bez_do_nie_wczytuje_sie(tmp_path: Path) -> None:
     bez_do = _EMERYTURA.replace("do = 2027-02-28\n", "").replace('koniec = "nastepna_wartosc"\n', "")
     _zapisz(tmp_path, "zus.toml", bez_do)
-    with pytest.raises(ValueError, match="do"):
+    with pytest.raises(ValueError, match="wymaga do w każdej wersji"):
         wczytaj(tmp_path).klucze()
 
 

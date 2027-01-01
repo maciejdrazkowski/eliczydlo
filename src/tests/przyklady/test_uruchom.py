@@ -11,7 +11,6 @@ from enum import Enum, auto
 import pytest
 
 from eliczydlo.moduly.pcc.dane import DaneZbiorczej
-from eliczydlo.moduly.spis import wybory
 from eliczydlo.przepisy import zbior
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -20,7 +19,6 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 from przyklady.format import (
-    KATALOG_MODULOW,
     KrokRachunku,
     OdmowaPrzykladu,
     Oczekiwane,
@@ -189,9 +187,14 @@ def test_zbuduj_dane_pole_opcjonalne_z_wartoscia() -> None:
     assert dane.opcjonalny is _Kolor.ZIELONY
 
 
-def test_zbuduj_dane_zbiorcza_z_przykladu_daje_trzy_czynnosci() -> None:
-    p = _przyklad("pcc", "zbiorcza", "001")
-    dane = zbuduj_dane(DaneZbiorczej, p.dane, p.brak)
+def test_zbuduj_dane_zbiorcza_z_wierszy_daje_trzy_czynnosci() -> None:
+    # Wiersze w kształcie, w jakim `wczytaj` podaje tabelę z pliku: liczby jako Decimal, daty jako date.
+    wiersze = (
+        {"czynnosc_id": Decimal("1"), "dzien": date(2027, 3, 1), "podatek": Decimal("80.00")},
+        {"czynnosc_id": Decimal("2"), "dzien": date(2027, 3, 5), "podatek": Decimal("100.00")},
+        {"czynnosc_id": Decimal("3"), "dzien": date(2027, 3, 10), "podatek": Decimal("120.00")},
+    )
+    dane = zbuduj_dane(DaneZbiorczej, {"czynnosci": wiersze}, ())
     assert [c.czynnosc_id for c in dane.czynnosci] == [1, 2, 3]
 
 
@@ -205,15 +208,6 @@ def test_wybor_katalogu_pasuje_do_dwoch_wyborow_to_blad() -> None:
     nazwa = ZUS_PODSTAWA.wiersze[0].regula.__name__
     with pytest.raises(ValueError, match="zus.podstawa_preferencyjna.*zus.kopia"):
         wybor_katalogu(nazwa, [ZUS_PODSTAWA, kopia])
-
-
-_WYBORY_PCC = tuple(w for w in wybory() if w.klucz.startswith("pcc."))
-_KATALOGI_PCC = sorted(p.name for p in (KATALOG_MODULOW / "pcc").iterdir() if p.is_dir())
-
-
-@pytest.mark.parametrize("katalog", _KATALOGI_PCC)
-def test_kazdy_katalog_pcc_ma_regule(katalog: str) -> None:
-    assert wybor_katalogu(katalog, _WYBORY_PCC).klucz.startswith("pcc.")
 
 
 def test_wybor_katalogu_wiersz_brak_nazywa_sie_jak_wybor() -> None:

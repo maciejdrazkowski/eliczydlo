@@ -52,6 +52,7 @@ def _zmiana(
     rodzaj_zmiany: RodzajZmiany | None = None,
     czas_uzywania: CzasUzywania | None = None,
     czesc_zwolniona: Decimal | None = None,
+    przewidziane_w_umowie: bool | None = None,
 ) -> DanePcc:
     # Cechy firmy nie wchodzą do danych zmiany; podaje je wołający przy `policz`.
     return DanePcc(
@@ -62,6 +63,7 @@ def _zmiana(
         rodzaj_zmiany=rodzaj_zmiany,
         czas_uzywania=czas_uzywania,
         czesc_zwolniona=czesc_zwolniona,
+        przewidziane_w_umowie=przewidziane_w_umowie,
     )
 
 
@@ -307,8 +309,39 @@ def test_przyklad_14_zmiana_spolki_zoo_odliczenia_wieksze() -> None:
     assert blad.value.pole == "oplaty"
 
 
-# Przykład 15 z planu (zoo 008): podwyższenie w formie pisemnej, program przyjmuje tylko S24 albo akt.
+# Przykład 15 z planu (zoo 008): podwyższenie w formie pisemnej, a umowa go nie przewiduje, więc program przyjmuje tylko S24 albo akt.
 def test_przyklad_15_zmiana_spolki_zoo_forma_pisemna_za_malo() -> None:
+    dane = _zmiana(
+        SPOLKA_ZOO,
+        wartosc=Decimal("10000.00"),
+        forma_umowy=FormaUmowy.PISEMNA,
+        oplaty=Decimal("0.00"),
+        rodzaj_zmiany=RodzajZmiany.PODWYZSZENIE_KAPITALU,
+        czesc_zwolniona=Decimal("0.00"),
+        przewidziane_w_umowie=False,
+    )
+    with pytest.raises(Odmowa) as blad:
+        _licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_ZOO, dane)
+    assert blad.value.kod == "pcc.forma_pisemna_za_malo"
+    assert blad.value.pole == "forma_umowy"
+
+
+# Podwyższenie w formie pisemnej, które dotychczasowa umowa przewiduje, liczy się jak S24 (art. 257 § 3 KSH).
+def test_zmiana_spolki_zoo_podwyzszenie_pisemne_przewidziane_liczy_sie_jak_s24() -> None:
+    dane = _zmiana(
+        SPOLKA_ZOO,
+        wartosc=Decimal("10000.00"),
+        forma_umowy=FormaUmowy.PISEMNA,
+        oplaty=Decimal("0.00"),
+        rodzaj_zmiany=RodzajZmiany.PODWYZSZENIE_KAPITALU,
+        czesc_zwolniona=Decimal("0.00"),
+        przewidziane_w_umowie=True,
+    )
+    _sprawdz(_licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_ZOO, dane), "10000", "50", TERMIN_14_DNI, "spółka")
+
+
+# Bez odpowiedzi, czy umowa przewiduje podwyższenie, program nie liczy podwyższenia w formie pisemnej.
+def test_zmiana_spolki_zoo_podwyzszenie_pisemne_bez_odpowiedzi_o_przewidzenie() -> None:
     dane = _zmiana(
         SPOLKA_ZOO,
         wartosc=Decimal("10000.00"),
@@ -319,8 +352,8 @@ def test_przyklad_15_zmiana_spolki_zoo_forma_pisemna_za_malo() -> None:
     )
     with pytest.raises(Odmowa) as blad:
         _licz(Rodzaj.ZMIANA_UMOWY_SPOLKI, SPOLKA_ZOO, dane)
-    assert blad.value.kod == "pcc.forma_pisemna_za_malo"
-    assert blad.value.pole == "forma_umowy"
+    assert blad.value.kod == "pcc.brak_przewidzenia_w_umowie"
+    assert blad.value.pole == "przewidziane_w_umowie"
 
 
 # JDG nie zawiera umowy spółki, więc zmiana kończy się brakiem z tabeli, a nie liczeniem.

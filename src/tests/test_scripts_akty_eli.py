@@ -6,6 +6,7 @@ Nie dotykają prawdziwego katalogu tekstów ani prawdziwych źródeł: każdy te
 from __future__ import annotations
 
 import sys
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -290,10 +291,10 @@ def test_przyjmij_bez_indeksu_i_zbioru_to_blad_argumentow(tmp_path: Path, monkey
 def test_akty_reczne_maja_pierwszenstwo_przed_sprzecznym_zbior(tmp_path: Path) -> None:
     s = _swiat(tmp_path)
     # Tekst DU/2026/1240 jest w tabeli AKTY_RECZNE. ZBIOR podaje dwa różne akty, więc bez tabeli byłby pominięty.
-    _zapisz(s.katalog / "research59" / "DU-2026-1240.txt", _naglowek("DU", 2026, 1240, "U") + "Art. 1.\n")
+    plik = _zapisz(s.katalog / "research59" / "DU-2026-1240.txt", _naglowek("DU", 2026, 1240, "U") + "Art. 1.\n")
     _zbior(
         s.zbior,
-        [("W1-123", "DU/2003/1255", "x:1"), ("R2-100", "DU/2003/2255", "y:1")],
+        [("W1-123", "DU/2003/1255", f"{plik}:1"), ("R2-100", "DU/2003/2255", f"{plik}:1")],
     )
 
     raport = _przyjmij(s)
@@ -394,3 +395,76 @@ def test_kod_wyjscia_1_gdy_cos_nie_odczytano(tmp_path: Path) -> None:
 
 def test_kod_wyjscia_0_gdy_wszystko_odczytano(tmp_path: Path) -> None:
     assert akty_eli.kod_wyjscia(_zmiany_bez_sieci(tmp_path, ())) == 0
+
+
+_WYKAZ_DO_SPRAWDZENIA = (
+    '[[akt]]\neli = "DU/1998/887"\nsprawdzono = 2026-12-01\n\n'
+    '[[akt.tekst]]\neli_tekstu = "DU/1998/887"\nstan_prawny = 2026-06-01\n\n'
+    '[[akt]]\neli = "DU/1991/350"\nsprawdzono = 2026-12-01\n'
+)
+
+
+def test_zmiany_nie_odczytano_nie_podnosi_sprawdzono_ani_stan_prawny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Ścieżka CLI: akt bez odpowiedzi API zachowuje `sprawdzono` i `stan_prawny`, a bez zmian dostaje dzień.
+    monkeypatch.setattr(akty_eli, "PRZERWA_ZAPYTAN_S", 0.0)
+    plik = tmp_path / "akty.toml"
+    plik.write_text(_WYKAZ_DO_SPRAWDZENIA, encoding="utf-8")
+    kod = akty_eli._zmiany(
+        date(2026, 12, 15), akty=plik, dzisiaj=date(2027, 1, 1), pobierz=_atrapa_api(("DU/1998/887",))
+    )
+    assert kod == 1
+    assert "nie odczytano DU/1998/887" in capsys.readouterr().err
+    dane = tomllib.loads(plik.read_text(encoding="utf-8"))
+    akt = {a["eli"]: a for a in dane["akt"]}
+    assert akt["DU/1998/887"]["sprawdzono"] == date(2026, 12, 1)
+    assert akt["DU/1998/887"]["tekst"][0]["stan_prawny"] == date(2026, 6, 1)
+    assert akt["DU/1991/350"]["sprawdzono"] == date(2027, 1, 1)
+
+
+def test_podnies_sprawdzono_tylko_w_gore_i_dopisuje_brakujace(tmp_path: Path) -> None:
+    plik = tmp_path / "akty.toml"
+    plik.write_text(
+        'stan_prawny = 2026-12-15\n\n[[akt]]\neli = "DU/1"\nsprawdzono = 2026-12-01\n\n'
+        '[[akt]]\neli = "DU/2"\nsprawdzono = 2027-02-01\n\n'
+        '[[akt]]\neli = "DU/3"\n\n[[akt.tekst]]\neli_tekstu = "DU/3"\nstan_prawny = 2026-01-01\n',
+        encoding="utf-8",
+    )
+    zmienione = akty_eli.podnies_sprawdzono(plik, ["DU/1", "DU/2", "DU/3"], date(2027, 1, 1))
+    assert zmienione == ("DU/1", "DU/3")
+    dane = tomllib.loads(plik.read_text(encoding="utf-8"))
+    assert [a.get("sprawdzono") for a in dane["akt"]] == [date(2027, 1, 1), date(2027, 2, 1), date(2027, 1, 1)]
+    assert dane["akt"][2]["tekst"][0]["stan_prawny"] == date(2026, 1, 1)
+    assert dane["stan_prawny"] == date(2026, 12, 15)
+
+
+def test_podnies_sprawdzono_bez_dopasowania_nie_zmienia_pliku(tmp_path: Path) -> None:
+    plik = tmp_path / "akty.toml"
+    tresc = '[[akt]]\neli = "DU/1"\nsprawdzono = 2026-12-01\n'
+    plik.write_text(tresc, encoding="utf-8")
+    assert akty_eli.podnies_sprawdzono(plik, ["DU/9"], date(2027, 1, 1)) == ()
+    assert plik.read_text(encoding="utf-8") == tresc
+
+
+def test_brzmienie_z_blednej_czcionki_pdf_nie_trafia_do_zapisu(tmp_path: Path) -> None:
+    katalog = tmp_path / "akty" / "DU-2002-1692" / "DU-2002-1692-T"
+    katalog.mkdir(parents=True)
+    (katalog / "tekst.txt").write_text(
+        "§ 6. 1. Zdanie.\n2. Warto\u00caci stóp procentowych.\n§ 7. Inny paragraf.\n", encoding="utf-8"
+    )
+    teksty = (akty_eli.TekstWykazu("DU/2002/1692", date(2002, 11, 30), "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"),)
+    wynik = akty_eli._wersje_jednostki("§ 6 ust. 2", teksty, tmp_path)
+    assert isinstance(wynik, str)
+    assert "błędnego kodowania PDF" in wynik
+
+
+def test_zapisane_brzmienia_w_repo_nie_maja_artefaktow_pdf() -> None:
+    from _jednostki import normalizuj_zrodlo, zepsute_kodowanie
+
+    katalog = Path(__file__).resolve().parents[1] / "eliczydlo" / "przepisy" / "jednostki"
+    for plik in sorted(katalog.glob("*.toml")):
+        for jednostka, wersje in akty_eli._czytaj_zapis(plik).items():
+            for wersja in wersje:
+                assert zepsute_kodowanie(wersja.tresc) is None, f"{plik.name} {jednostka}"
+                assert normalizuj_zrodlo(wersja.tresc).strip() == wersja.tresc, f"{plik.name} {jednostka}"

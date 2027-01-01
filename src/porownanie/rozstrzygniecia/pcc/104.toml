@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/010"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia pożyczki wspólnika dla spółki cywilnej: to zmiana umowy spółki, a nie pożyczka ze stawką 20 %. Przepis: DU/2000/959 art. 1 ust. 3 pkt 1, „pożyczkę udzieloną spółce przez wspólnika”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/010"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.ujawniona_od_wspolnika" }

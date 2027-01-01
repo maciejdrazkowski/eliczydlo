@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/007"
+opis = "Stary program nie liczy zmiany umowy spółki cywilnej, a nowy odmawia pcc.oplaty_bez_odliczenia, bo opłata notarialna przy nieodpłatnym używaniu nie zwiększa majątku spółki, więc nie odlicza się jej od podstawy. Przepis: DU/2000/959 art. 6 ust. 9 pkt 1: „kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany, jeżeli powoduje ona zwiększenie majątku spółki albo podwyższenie kapitału zakładowego”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/007"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.oplaty_bez_odliczenia" }

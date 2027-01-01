@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/007"
+opis = "Stary program nie liczy zmiany umowy spółki z o.o. z częścią zwolnioną i opłatami, a nowy odmawia pcc.odliczenia_wieksze_niz_wartosc, bo część zwolniona 4000 zł i opłaty 6500 zł dają 10500 zł, więcej niż wartość zmiany 10000 zł. Przepisy: DU/2000/959 art. 6 ust. 9: „Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się”; art. 9 pkt 11 lit. c: „związane z podwyższeniem kapitału zakładowego w części dotyczącej wartości, o którą obniżono kapitał zakładowy w następstwie strat poniesionych przez spółkę kapitałową”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/007"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.odliczenia_wieksze_niz_wartosc" }

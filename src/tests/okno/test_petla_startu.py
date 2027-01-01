@@ -43,6 +43,14 @@ def stan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path / "dom"))
     katalog = wybor.katalog_stanu(os.environ, sys.platform)
     katalog.mkdir(parents=True)
+    # Rejestr z jedną firmą: bez niego start pyta o config w oknie systemowym (`_trzeba_wskazac_config`).
+    dane = tmp_path / "dane" / "eliczydlo"
+    dane.mkdir(parents=True)
+    firma = tmp_path / "firma" / "config.toml"
+    (dane / "podmioty.toml").write_text(
+        f'[[podmiot]]\nentity_id = "1122004005"\nnazwa = "Firma Przykładowa"\nconfig = {json.dumps(str(firma))}\n',
+        encoding="utf-8",
+    )
     return katalog
 
 
@@ -64,6 +72,8 @@ def interpreter_okna(monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
     """Interpreter okna jako atrapa: test nie zależy od tego, czy na maszynie jest `<W>/okno`."""
     polecenie = ("OKNO-PYTHON", "RAMKA.py")
     monkeypatch.setattr(wybor, "_polecenie_ramki", lambda: polecenie)
+    # Program bazowy zależy od systemu (na Windows `eliczydlo.exe`), więc test ustala go jawnie.
+    monkeypatch.setattr(wybor, "_program_strony", lambda: (sys.executable, "-m", "eliczydlo.wejscie_cli"))
     return polecenie
 
 

@@ -57,12 +57,18 @@ def zastosuj(
     roznice: tuple[Roznica, ...],
     rozstrzygniecia: tuple[Rozstrzygniecie, ...],
     przyklady: tuple[Przyklad, ...],
+    przypadki: frozenset[str],
 ) -> tuple[str, ...]:
-    """Zwraca braki wpisów. Pusta krotka znaczy, że każdy wpis jest kompletny i aktualny."""
+    """Zwraca braki wpisów. Pusta krotka znaczy, że każdy wpis jest kompletny i aktualny.
+
+    Sprawdza tylko wpisy o przypadkach z tego przebiegu (`przypadki`), bo wpis innego przebiegu nie ma tu swoich różnic.
+    Wpis o przypadku z przebiegu, którego różnica zniknęła, zostaje zgłoszony jako nieaktualny.
+    """
     po_id = {p.id: p for p in przyklady}
     braki: list[str] = []
     for wpis in rozstrzygniecia:
-        braki.extend(_braki_wpisu(wpis, roznice, po_id))
+        if any(m.przypadek in przypadki for m in wpis.miejsca):
+            braki.extend(_braki_wpisu(wpis, roznice, po_id))
     return tuple(braki)
 
 
@@ -71,6 +77,9 @@ def _braki_wpisu(
     roznice: tuple[Roznica, ...],
     przyklady: Mapping[str, Przyklad],
 ) -> tuple[str, ...]:
+    if not wpis.przyklad:
+        # Wpis firmowy nie ma przykładu, bo rozstrzyga różnicę firmy (przed przełączeniem), a nie przykład z przepisu.
+        return _braki_firmowego(wpis, roznice)
     przyklad = przyklady.get(wpis.przyklad)
     if przyklad is None:
         return (f"{wpis.przyklad}: wpis bez przykładu",)
@@ -97,6 +106,18 @@ def _braki_wpisu(
                 f"{wpis.przyklad}: miejsce {miejsce.przypadek} {miejsce.pole} "
                 "nie zgadza się z porównaniem"
             )
+    return tuple(braki)
+
+
+def _braki_firmowego(wpis: Rozstrzygniecie, roznice: tuple[Roznica, ...]) -> tuple[str, ...]:
+    braki: list[str] = []
+    for miejsce in wpis.miejsca:
+        if not miejsce.przypadek.startswith("firma:"):
+            braki.append(f"{wpis.opis[:40]}: miejsce {miejsce.przypadek} bez przykładu nie jest firmowe")
+        if not miejsce.rachunek:
+            braki.append(f"{miejsce.przypadek}: miejsce firmowe bez rachunek")
+        if not _aktualne(miejsce, roznice):
+            braki.append(f"{miejsce.przypadek} {miejsce.pole} nie zgadza się z porównaniem")
     return tuple(braki)
 
 
@@ -178,13 +199,13 @@ def _czytaj(plik: Path) -> Rozstrzygniecie:
         tab: Mapping[str, object] = tomllib.loads(plik.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as blad:
         raise BladRozstrzygniecia(f"{plik.name}: niepoprawny TOML: {blad}") from blad
-    _klucze(plik, "wpis", tab, frozenset({"racja", "przyklad", "opis", "miejsce"}))
+    _klucze(plik, "wpis", tab, frozenset({"racja", "opis", "miejsce"}), frozenset({"przyklad"}))
     miejsca = tuple(_miejsce(plik, v) for v in _lista(plik, "miejsce", tab["miejsce"]))
     if not miejsca:
         raise BladRozstrzygniecia(f"{plik.name}: miejsce: brak miejsc")
     return Rozstrzygniecie(
         racja=_racja(plik, tab["racja"]),
-        przyklad=_napis(plik, "przyklad", tab["przyklad"]),
+        przyklad=_napis(plik, "przyklad", tab["przyklad"]) if "przyklad" in tab else "",
         opis=_napis(plik, "opis", tab["opis"]),
         miejsca=miejsca,
     )

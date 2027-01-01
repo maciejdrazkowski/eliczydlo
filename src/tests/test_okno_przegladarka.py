@@ -103,7 +103,7 @@ class _Okno:
 @pytest.fixture
 def okno_atrapa(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Atrapa modułu webview. Po starcie pętli użytkownik zamyka okna."""
-    zapis: dict[str, Any] = {"okna": [], "kwargs": {}}
+    zapis: dict[str, Any] = {"okna": [], "kwargs": {}, "start": {}}
 
     def create_window(tytul: str, url: str, **kwargs: Any) -> _Okno:
         okno = _Okno()
@@ -115,7 +115,9 @@ def okno_atrapa(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         func: Callable[..., None] | None = None,
         args: tuple[Any, ...] = (),
         gui: str | None = None,
+        **kwargs: Any,
     ) -> None:
+        zapis["start"] = kwargs
         if func is not None:
             func(*args)
         for okno in zapis["okna"]:
@@ -300,7 +302,7 @@ def test_drugie_uruchomienie_z_przegladarka_nie_startuje_drugiej_strony(
 
     monkeypatch.setattr(ramka, "uruchom_strone", druga_strona)
     monkeypatch.setattr(ramka, "BILET_ZYCIE_S", 0.01)
-    kod = ramka.main(["--przegladarka", "--", sys.executable, "-c", "pass"])
+    kod = ramka.main(["--przegladarka", "--", sys.executable, "--", "-c", "pass"])
     assert kod == 0
     assert len(karty["adresy"]) == 1
     assert f"{adres}/start?bilet=nowy" in karty["tresci"][0]
@@ -321,7 +323,7 @@ def test_drugie_zwykle_uruchomienie_przy_otwartym_oknie_daje_okno_juz_otwarte(
         raise AssertionError("drugie uruchomienie nie może startować strony")
 
     monkeypatch.setattr(ramka, "uruchom_strone", druga_strona)
-    kod = ramka.main(["--", sys.executable, "-c", "pass"])
+    kod = ramka.main(["--", sys.executable, "--", "-c", "pass"])
     assert kod == 1
     assert karty["adresy"] == []
     assert len(komunikaty) == 1
@@ -496,7 +498,7 @@ def test_brak_skladnika_daje_komunikat_i_otwiera_przegladarke(
 ) -> None:
     monkeypatch.setattr(ramka, "brak_skladnikow", lambda platforma: "Brak WebKitGTK 4.1.")
     skrypt = _atrapa_strony(tmp_path, "zwykla")
-    kod = ramka.main(["--", sys.executable, str(skrypt)])
+    kod = ramka.main(["--", sys.executable, str(skrypt), "--", "zwykla"])
     assert kod == 0
     assert okno_atrapa["okna"] == []
     assert len(karty["adresy"]) == 1
@@ -505,7 +507,7 @@ def test_brak_skladnika_daje_komunikat_i_otwiera_przegladarke(
 
 
 # Punkty 5b: odpowiedź „Nie” na pytanie pierwszego startu zapisuje `widok = "przegladarka"`
-# i od razu otwiera przeglądarkę. Okno dostaje private_mode=True.
+# i od razu otwiera przeglądarkę. `webview.start` dostaje private_mode=True.
 def test_pierwszy_start_nie_zapisuje_przegladarke_i_otwiera_karte(
     tmp_path: Path,
     srodowisko: Path,
@@ -527,14 +529,14 @@ def test_pierwszy_start_nie_zapisuje_przegladarke_i_otwiera_karte(
     monkeypatch.setattr(ramka, "brak_skladnikow", lambda platforma: None)
     monkeypatch.setattr(ramka, "_pilnuj_strony", lambda *args: None)
 
-    kod = ramka.main(["--", sys.executable, str(skrypt)])
+    kod = ramka.main(["--", sys.executable, str(skrypt), "--"])
     assert kod == 0
     assert pytania == ["Czy widzisz stronę programu?"]
     assert tomllib.loads(ramka._plik_okna().read_text(encoding="utf-8"))["okno"]["widok"] == (
         "przegladarka"
     )
     assert len(okno_atrapa["okna"]) == 1
-    assert okno_atrapa["kwargs"]["private_mode"] is True
+    assert okno_atrapa["start"]["private_mode"] is True
     assert len(karty["adresy"]) == 1
     # Bilet dla przeglądarki to nowy bilet strony, bo okno mogło już zużyć pierwszy.
     assert f"{adres}/start?bilet=nowy" in karty["tresci"][0]
@@ -556,7 +558,7 @@ def test_pierwszy_start_tak_zapisuje_okno_i_nie_otwiera_karty(
     monkeypatch.setattr(ramka, "brak_skladnikow", lambda platforma: None)
     monkeypatch.setattr(ramka, "_pilnuj_strony", lambda *args: None)
 
-    kod = ramka.main(["--", sys.executable, str(skrypt)])
+    kod = ramka.main(["--", sys.executable, str(skrypt), "--"])
     assert kod == 0
     assert tomllib.loads(ramka._plik_okna().read_text(encoding="utf-8"))["okno"]["widok"] == "okno"
     assert len(okno_atrapa["okna"]) == 1
@@ -582,5 +584,5 @@ def test_znany_widok_okno_nie_pyta(
     monkeypatch.setattr(ramka, "zapytaj_systemowo", nie_pytaj)
     monkeypatch.setattr(ramka, "brak_skladnikow", lambda platforma: None)
     monkeypatch.setattr(ramka, "_pilnuj_strony", lambda *args: None)
-    assert ramka.main(["--", sys.executable, str(skrypt)]) == 0
+    assert ramka.main(["--", sys.executable, str(skrypt), "--"]) == 0
     assert len(okno_atrapa["okna"]) == 1

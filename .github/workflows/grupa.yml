@@ -137,7 +137,9 @@ jobs:
             echo "Brak testów w zakresie biegu."
             exit 0
           fi
-          python -m pytest -q -p no:cacheprovider -rs "${sciezki[@]}"
+          # Błąd wczytania jednego pliku nie przerywa biegu, więc widać wszystkie wadliwe pliki naraz.
+          # Testy ze znacznikiem `stary_program` (zasiew starym programem) są wyłączone w `addopts` i biegną w jobie `porownanie`.
+          python -m pytest -q -p no:cacheprovider -rs --continue-on-collection-errors "${sciezki[@]}"
 
   przegladarka:
     name: wygląd i klawisze w Chromium (Python 3.14)
@@ -186,7 +188,7 @@ jobs:
       - name: Testy w przeglądarce, żaden nie może być pominięty
         run: |
           set -euo pipefail
-          python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/przegladarka.xml" tests/strona/test_przegladarka_wyglad.py
+          python -m pytest -q -p no:cacheprovider -rs --continue-on-collection-errors --junitxml="$RUNNER_TEMP/przegladarka.xml" tests/strona/test_przegladarka_wyglad.py
           python - "$RUNNER_TEMP/przegladarka.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
@@ -270,7 +272,7 @@ jobs:
 
       # Jeden test przechodzi wszystkie operacje rejestru, więc operacja bez przykładu czerwieni ten bieg.
       - name: Wejścia operacji
-        run: python -m pytest -q -p no:cacheprovider -rs tests/operacje/test_wejscia.py
+        run: python -m pytest -q -p no:cacheprovider -rs --continue-on-collection-errors tests/operacje/test_wejscia.py
 
       # Następca z kluczem spoza rejestru operacji jest błędem tej kontroli.
       - name: Los testów wobec rejestru operacji
@@ -383,6 +385,32 @@ jobs:
             exit 1
           fi
 
+      # Testy zasiewu starym programem: interpreter starej wersji, kopia pakietu `porownanie` i sam plik testu bez
+      # `conftest.py`, bo conftest dokłada `src/` na początek ścieżki importu i przesłoniłby stary pakiet.
+      - name: Testy zasiewu starym programem
+        id: zasiew_testy
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/zasiew-testy"
+          rm -rf "$D"
+          mkdir -p "$D/kod/tests/porownanie"
+          cp -r src/porownanie "$D/kod/"
+          cp src/tests/porownanie/test_porownanie_zasiew.py "$D/kod/tests/porownanie/"
+          cd "$D/kod"
+          "$RUNNER_TEMP/venv-stara/bin/python" -B -m pytest -q -p no:cacheprovider -rs tests/porownanie/test_porownanie_zasiew.py
+          echo "- testy zasiewu starym programem, $RUNNER_OS: zielone" >> "$GITHUB_STEP_SUMMARY"
+
+      # Zbudowanie nowej bazy z zasiewu F02: zasiew idzie osobnym procesem starego programu pod PY_STARA.
+      - name: Test zbudowania nowej bazy F02 po zasiewie
+        id: zbuduj_testy
+        run: |
+          set -euo pipefail
+          export PY_STARA="$RUNNER_TEMP/venv-stara/bin/python"
+          export DRZEWO_STARE="$RUNNER_TEMP/stara/src"
+          cd src
+          "$RUNNER_TEMP/venv-nowa/bin/python" -B -m pytest -q -p no:cacheprovider -rs -m stary_program tests/porownanie/test_porownanie_zbuduj_f02.py
+          echo "- test zbudowania nowej bazy F02 po zasiewie, $RUNNER_OS: zielony" >> "$GITHUB_STEP_SUMMARY"
+
       # PCC: przykłady z FE przez oba adaptery. Strona stara dostaje kopię `porownanie` i `przyklady`, bo przebieg
       # importuje `przyklady.format` z drzewa nowego, a drzewo starego programu go nie ma.
       - name: PCC, przykłady, strona stara
@@ -403,6 +431,55 @@ jobs:
           cd src
           "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie.pcc_przyklady nowy --katalog "$D"
           "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie.pcc_przyklady porownaj --katalog "$D"
+
+      # Firmy ze starym programem dla PCC: zasiew, strona stara, strona nowa i porównanie modułu. Stan czekania
+      # na moduł cit (F07) jest wypisany osobno przez porównanie, a nie liczy się jako zgodność.
+      - name: PCC, firmy ze starym programem
+        run: |
+          set -euo pipefail
+          for FIRMA in F01 F05 F07; do
+            D="$RUNNER_TEMP/pcc-firma-$FIRMA"
+            rm -rf "$D"
+            mkdir -p "$D/kod"
+            cp -r src/porownanie "$D/kod/"
+            (cd "$D/kod" && "$RUNNER_TEMP/venv-stara/bin/python" -B -m porownanie zasiew --firma "$FIRMA" --katalog "$D" --drzewo "$RUNNER_TEMP/stara/src")
+            (cd "$D/kod" && "$RUNNER_TEMP/venv-stara/bin/python" -B -m porownanie stary --firma "$FIRMA" --katalog "$D" --drzewo "$RUNNER_TEMP/stara/src")
+            (cd src && "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie nowy --firma "$FIRMA" --katalog "$D" --drzewo "$GITHUB_WORKSPACE/src")
+            (cd src && "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie porownaj --modul pcc --katalog "$D")
+          done
+
+      # Kontrola negatywna firmy: psuta kwota w kopii nowej odpowiedzi F01 musi dać kod 1, nie 0.
+      - name: Kontrola negatywna PCC firmy F01 (psuta kwota)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/pcc-firma-F01"
+          NEG="$RUNNER_TEMP/pcc-firma-F01-negatywna"
+          rm -rf "$NEG"
+          cp -r "$D" "$NEG"
+          python3 - "$NEG/nowy.json" <<'PY'
+          import json
+          import sys
+          from decimal import Decimal
+          plik = sys.argv[1]
+          with open(plik, encoding="utf-8") as wejscie:
+              odpowiedzi = json.load(wejscie)
+          psuta = False
+          for odpowiedz in odpowiedzi:
+              for obserwacja in odpowiedz["obserwacje"]:
+                  if obserwacja["pole"] == "podatek" and obserwacja["rodzaj"] == "KWOTA" and not psuta:
+                      obserwacja["wartosc"] = str(Decimal(obserwacja["wartosc"]) + Decimal("1"))
+                      psuta = True
+          if not psuta:
+              sys.exit("brak kwoty podatku do psucia w firmie F01")
+          with open(plik, "w", encoding="utf-8") as wyjscie:
+              json.dump(odpowiedzi, wyjscie, ensure_ascii=False)
+          PY
+          rc=0
+          (cd src && "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie porownaj --modul pcc --katalog "$NEG") || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::Kontrola negatywna firmy F01 zwróciła $rc, oczekiwano 1."
+            exit 1
+          fi
 
       # Psuje jedną kwotę w kopii nowej odpowiedzi. Porównanie musi wtedy zgłosić więcej nierozstrzygniętych niż w bazie.
       - name: Kontrola negatywna PCC (psuta kwota zwiększa liczbę nierozstrzygniętych)
@@ -509,6 +586,8 @@ jobs:
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      # Wyjście na potok na Windows idzie w kodowaniu konsoli (cp1252), a polskie litery tam nie wchodzą.
+      PYTHONIOENCODING: "utf-8"
       STARY_SILNIK_SHA: 1eee1a47b3eb636c1063afad01151c69659e6054
       FIRMA: ${{ matrix.firma }}
     steps:
@@ -797,6 +876,7 @@ jobs:
           from eliczydlo.przeniesienie.przelaczenie import KATALOG_KOPII
           from eliczydlo.silnik.baza.kopia import kopie
           from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, sciezka_starej, stan_firmy
+          from porownanie.nowe import wybory
 
           firma = os.environ["FIRMA"]
           katalog = Path(os.environ["RUNNER_TEMP"]) / f"przeniesienie-{firma}"
@@ -805,6 +885,14 @@ jobs:
           nowa = sciezka_nowej(stara)
           moduly = json.loads(os.environ["MODULY"])
           srodowisko = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+          # Odpowiedzi z firma.toml idą do sprawdzenia i zgody tak jak od użytkownika. Firma bez nich ma puste pola.
+          pola: dict[str, str] = {}
+          for i, odpowiedz in enumerate(wybory(firma)):
+              pola[f"wybory.{i}.sprawa"] = odpowiedz.sprawa
+              pola[f"wybory.{i}.wybor"] = odpowiedz.wybor
+              pola[f"wybory.{i}.powod"] = odpowiedz.powod
+          wybory_plik = katalog / "wybory.json"
+          wybory_plik.write_text(json.dumps(pola, ensure_ascii=False), encoding="utf-8")
 
           def cli(*args: str) -> tuple[int, dict[str, object]]:
               # Każde wywołanie dostaje nowe id polecenia, bo zapis z tym samym id oddałby stary wynik.
@@ -843,12 +931,12 @@ jobs:
               return wynik
 
           # Sprawdzenie i zgoda na raport.
-          kod, sprawdzenie = cli("sprawdz")
+          kod, sprawdzenie = cli("sprawdz", "--dane", str(wybory_plik))
           raport = sprawdzenie.get("wynik")
           if kod != 0 or not isinstance(raport, dict) or not raport.get("zgodny") or not raport.get("pelny"):
               raise SystemExit(f"sprawdz: raport nie jest zgodny i pełny: {sprawdzenie}")
           skrot = str(raport["skrot"])
-          kod, _ = cli("zatwierdz", "--skrot", skrot)
+          kod, _ = cli("zatwierdz", "--skrot", skrot, "--dane", str(wybory_plik))
           if kod != 0:
               raise SystemExit("zatwierdz odrzucony")
 

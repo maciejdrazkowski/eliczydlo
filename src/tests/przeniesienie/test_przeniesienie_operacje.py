@@ -38,7 +38,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.podstawa import Przepisy
 from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.zegar import Zegar
-from eliczydlo.stan_firmy import sciezka_starej
+from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_starej, zapisz_znacznik
 
 NAZWA_KOPII = "ksiegi-kopia-2026-12-15T10-00-00-000000Z.sqlite"
 
@@ -126,6 +126,10 @@ def test_sprawdz_oddaje_raport_z_przelaczenia_bez_zmian(
 
     assert wynik is raport
     assert wywolania[0][1] == {"podglad": True}
+    # Bez odpowiedzi i bez podglądu sprawdzenie idzie z pustymi wyborami i bez podglądu
+    SPRAWDZ.wykonaj(_kontekst(tmp_path), Sprawdz(wybory=None, podglad=None))
+    assert wywolania[1][0][1] == ()
+    assert wywolania[1][1] == {"podglad": False}
 
 
 def test_zatwierdz_przekazuje_skrot_i_wybory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,12 +143,14 @@ def test_zatwierdz_przekazuje_skrot_i_wybory(tmp_path: Path, monkeypatch: pytest
 
     assert wynik.skrot == "s1"
     assert wywolania == [("s1", ())]
+    ZATWIERDZ.wykonaj(_kontekst(tmp_path), Zatwierdz(skrot="s2", wybory=None))
+    assert wywolania[-1] == ("s2", ())
 
 
 def test_odtworzenie_bez_potwierdzenia_nic_nie_robi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     firma = _firma(tmp_path)
     wywolania: list[object] = []
-    monkeypatch.setattr(operacje, "odtworz_kopie", lambda *args: wywolania.append(args))
+    monkeypatch.setattr(operacje, "odtworz_kopie", lambda *args, **kwargs: wywolania.append(args))
 
     with pytest.raises(Odmowa) as blad:
         ODTWORZ_KOPIE.wykonaj(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
@@ -159,17 +165,35 @@ def test_odtworzenie_z_potwierdzeniem_zaklada_baze_z_wybranej_kopii(
     firma = _firma(tmp_path)
     polecenie = OdtworzKopie(kopia=NAZWA_KOPII)
     podglad = _podglad_odtworzenia(_kontekst(firma), polecenie)
-    wywolania: list[tuple[Path, Path]] = []
+    wywolania: list[tuple[Path, Path, dict[str, object]]] = []
 
-    def falszywe_odtworz(stara: Path, kopia: Path, zegar: object) -> None:
-        wywolania.append((stara, kopia))
+    def falszywe_odtworz(stara: Path, kopia: Path, zegar: object, **kwargs: object) -> None:
+        wywolania.append((stara, kopia, kwargs))
 
     monkeypatch.setattr(operacje, "odtworz_kopie", falszywe_odtworz)
     k = _kontekst(firma, potwierdzony=potwierdzenie.skrot(podglad))
     wynik = ODTWORZ_KOPIE.wykonaj(k, polecenie)
 
     assert wynik.kopia == NAZWA_KOPII
-    assert wywolania == [(firma / "eliczydlo.db", firma / "kopie-ksiag" / NAZWA_KOPII)]
+    assert [(stara, kopia) for stara, kopia, _ in wywolania] == [
+        (firma / "eliczydlo.db", firma / "kopie-ksiag" / NAZWA_KOPII)
+    ]
+    # Wiersze zamykane z kopii dostają to polecenie i osobę z wykonania.
+    assert set(wywolania[0][2]) == {"id_polecenia", "osoba", "wejscie"}
+
+
+def test_odtworzenie_czyta_katalog_kopii_wskazany_w_configu(tmp_path: Path) -> None:
+    firma = _firma(tmp_path)
+    (firma / "config.toml").write_text(
+        '[sciezki]\nbaza_danych = "eliczydlo.db"\n\n[backup]\nzrzuty_katalog_lokalny = "archiwum"\n',
+        encoding="utf-8",
+    )
+    (firma / "archiwum").mkdir()
+    (firma / "kopie-ksiag" / NAZWA_KOPII).rename(firma / "archiwum" / NAZWA_KOPII)
+
+    podglad = _podglad_odtworzenia(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
+
+    assert podglad.kopia == NAZWA_KOPII
 
 
 def test_podglad_odtworzenia_pokazuje_nowa_baze_i_czas_kopii(tmp_path: Path) -> None:
@@ -191,6 +215,45 @@ def test_podglad_odtworzenia_pokazuje_date_ostatniego_wpisu_przed_potwierdzeniem
     podglad = _podglad_odtworzenia(_kontekst(firma), OdtworzKopie(kopia=NAZWA_KOPII))
 
     assert podglad.ostatni_wpis == "2026-12-20T18:45:00+00:00"
+
+
+def test_odtworzenie_nie_bierze_starego_zrzutu_za_kopie(tmp_path: Path) -> None:
+    # Zrzut starego programu w katalogu kopii nie jest kopią nowych ksiąg, więc nie da się go odtworzyć.
+    firma = _firma(tmp_path)
+    (firma / "kopie-ksiag" / "eliczydlo-1122004005-20261215T100000Z.db").write_bytes(b"zrzut starego programu")
+
+    with pytest.raises(Odmowa) as blad:
+        _podglad_odtworzenia(
+            _kontekst(firma), OdtworzKopie(kopia="eliczydlo-1122004005-20261215T100000Z.db")
+        )
+
+    assert blad.value.kod == "przeniesienie.kopia_nieznana"
+
+
+def test_zagubiona_nowa_baza_podaje_katalog_kopii_z_configu(tmp_path: Path) -> None:
+    firma = _firma(tmp_path)
+    (firma / "config.toml").write_text(
+        '[sciezki]\nbaza_danych = "eliczydlo.db"\n\n[backup]\nzrzuty_katalog_lokalny = "archiwum"\n',
+        encoding="utf-8",
+    )
+    zapisz_znacznik(
+        firma / "eliczydlo.db",
+        Znacznik(
+            stan=StanZnacznika.PRZELACZONO,
+            czas=None,
+            id_polecenia=None,
+            stary_rozmiar=None,
+            stary_zmieniono_ns=None,
+            wal_rozmiar=None,
+            wal_zmieniono_ns=None,
+        ),
+    )
+
+    with pytest.raises(Odmowa) as blad:
+        COFNIJ.wykonaj(_kontekst(firma), PolecenieCofnij())
+
+    assert blad.value.kod == "przeniesienie.zagubiona"
+    assert blad.value.co_dalej == f"Odtwórz księgi z kopii w katalogu {firma / 'archiwum'} albo zwróć plik na miejsce."
 
 
 def test_podglad_odtworzenia_odmawia_nieznanej_kopii(tmp_path: Path) -> None:

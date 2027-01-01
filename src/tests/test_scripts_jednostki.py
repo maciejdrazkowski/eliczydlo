@@ -15,7 +15,7 @@ import pytest
 SCIEZKA_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCIEZKA_SCRIPTS))
 
-from _jednostki import rozdziel_brzmienia, wytnij_jednostke  # noqa: E402
+from _jednostki import normalizuj_zrodlo, rozdziel_brzmienia, wytnij_jednostke, zepsute_kodowanie  # noqa: E402
 
 AKT = """Rozdział 1
 Szczególne procedury
@@ -210,3 +210,40 @@ def test_brzmienie_trzech_jednostek_du_2026_1541_jest_w_danych() -> None:
         assert brzmienie.jednostka == jednostka
         assert brzmienie.eli_tekstu == "DU/2026/1541"
         assert brzmienie.tresc.strip()
+
+
+def test_stopka_wydawcy_z_pdf_nie_wchodzi_do_brzmienia() -> None:
+    tekst = (
+        "§ 2. Nadpłata wynikająca ze skorygowanej deklaracji podlega zwrotowi w\n\n"
+        "terminie:\n\n2026-04-21\n\n©Kancelaria Sejmu\n\n1)\n\ns. 115/347\n\n"
+        "45 dni od dnia jej skorygowania.\n§ 3. Inny paragraf."
+    )
+    brzmienie = wytnij_jednostke(tekst, "§ 2")
+    assert brzmienie is not None
+    assert "Kancelaria" not in brzmienie
+    assert "s. 115/347" not in brzmienie
+    assert "2026-04-21" not in brzmienie
+    assert "terminie:" in brzmienie and "45 dni od dnia jej skorygowania." in brzmienie
+
+
+def test_litery_wzoru_z_czcionki_matematycznej_sa_zwyklymi_literami() -> None:
+    # Z PDF: 𝑆 = 𝑍 ×𝑟× zapisane czcionką matematyczną; mnożenie × to zwykły znak i zostaje.
+    assert normalizuj_zrodlo("\U0001d446 = \U0001d44d \u00d7\U0001d45f\u00d7") == "S = Z \u00d7r\u00d7"
+
+
+def test_znak_kolejnosci_bajtow_z_pdf_znika() -> None:
+    assert normalizuj_zrodlo("A. Domański\n\ufeff") == "A. Domański\n"
+
+
+def test_znak_z_blednej_czcionki_pdf_zglasza_sie() -> None:
+    assert zepsute_kodowanie("2. Warto\u00caci stóp.") == "\u00ca"
+    assert zepsute_kodowanie("2. Wartości stóp, częstości, zasadą.") is None
+
+
+def test_wyraz_dzielony_na_koncu_wiersza_z_pdf_sie_scala() -> None:
+    assert normalizuj_zrodlo("zgodnie z zasadą mate-\nmatyczną, z dokładnością") == "zgodnie z zasadą matematyczną, z dokładnością"
+
+
+def test_myslnik_z_zakresu_i_wielka_litera_po_myslniku_nie_sa_scalane() -> None:
+    assert normalizuj_zrodlo("załącznikach nr 1—3 do rozporządzenia") == "załącznikach nr 1—3 do rozporządzenia"
+    assert normalizuj_zrodlo("wzór A-\nB") == "wzór A-\nB"

@@ -127,6 +127,7 @@ def test_tylko_odczyt_usuwa_zapis_i_pokazuje_powod() -> None:
         adres="/zapis",
         rodzaj=RodzajCzynnosci.ZAPIS,
         id_polecenia="7",
+        formularz="formularz-zapisu",
     )
     tylko_odczyt = Rama(tylko_odczyt="Firma jest tylko do odczytu.")
     assert "Zapisz" in _makro("czynnosci", "c", c=(zapis,))

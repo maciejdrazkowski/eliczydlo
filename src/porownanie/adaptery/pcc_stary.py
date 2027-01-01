@@ -27,6 +27,8 @@ OPERACJA_WYCOFANIA = "pcc.czynnosc_wycofaj"
 PYTANIE = "pcc.czynnosc"
 POLE_PODATKU = "podatek"
 POLE_TERMINU = "pcc.termin_zaplaty"
+# Stary program nie zna terminu po powołaniu, więc to pole zawsze jest brakiem funkcji.
+POLE_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 # Brak terminu przy zerowym podatku jest jawną wartością, a nie pominiętym polem (patrz rozstrzygniecia.BRAK_POLA_WYNIKU).
 BRAK_TERMINU = "nie ma"
 # Nazwy rodzajów z planu na rodzaje starego programu. Brak wpisu to `BrakFunkcji`, nie zgadywanie.
@@ -75,8 +77,8 @@ def wykonaj(s: Srodowisko, z: Zdarzenie) -> None:
 def odpowiedz(s: Srodowisko, q: Pytanie) -> tuple[Obserwacja, ...]:
     if q.co != PYTANIE:
         raise ValueError(f"pcc: stary program nie zna pytania {q.co}")
-    if set(q.pola) - {POLE_PODATKU, POLE_TERMINU}:
-        raise ValueError(f"pcc: pytanie {PYTANIE} ma pola podatek i pcc.termin_zaplaty, podano {q.pola}")
+    if set(q.pola) - {POLE_PODATKU, POLE_TERMINU, POLE_TERMINU_PO_POWOLANIU}:
+        raise ValueError(f"pcc: pytanie {PYTANIE} ma pola podatek, pcc.termin_zaplaty i pcc.termin_po_powolaniu, podano {q.pola}")
     dane = _dane(q.dane)
     if dane["rodzaj"] == "UMOWA_SPOLKI":
         try:
@@ -100,6 +102,8 @@ def _obserwacje(pola: tuple[str, ...], podatek: Decimal, termin: date | None) ->
     for pole in pola:
         if pole == POLE_PODATKU:
             wynik.append(Obserwacja(pole, Rodzaj.KWOTA, str(podatek.quantize(_GROSZE))))
+        elif pole == POLE_TERMINU_PO_POWOLANIU:
+            wynik.append(Obserwacja(pole, Rodzaj.BRAK_FUNKCJI, ""))
         elif termin is None:
             # Zero podatku to brak terminu w starym programie.
             wynik.append(Obserwacja(pole, Rodzaj.TEKST, BRAK_TERMINU))

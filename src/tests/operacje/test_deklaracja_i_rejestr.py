@@ -382,7 +382,7 @@ def test_operacja_sprawdzajaca_bez_stan_wyniku_daje_valueerror():
     )
     sprawdz = _operacja(klucz="rdzen.sprawdz")
     with pytest.raises(ValueError, match="stan_wyniku"):
-        Rejestr(moduly=(_modul(wysylka, sprawdz)),)
+        Rejestr(moduly=(_modul(wysylka, sprawdz),))
 
 
 def test_cofa_operacja_z_nieznanym_kluczem_daje_valueerror():

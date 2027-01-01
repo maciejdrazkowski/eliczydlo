@@ -1034,3 +1034,13 @@ def test_drzewo_src_eliczydlo_bez_naruszen_granic() -> None:
     """Obecne drzewo `src/eliczydlo` nie łamie granic; każde naruszenie jest w komunikacie."""
     wynik = naruszenia(_KORZEN_PAKIETU)
     assert wynik == (), "\n".join(f"{n.regula} {n.plik}:{n.linia} {n.opis}" for n in wynik)
+
+
+def test_zamkniete_listy_modulow_sa_zgodne() -> None:
+    """Pięć zamkniętych list modułów ma te same nazwy. `przeniesienie` jest tylko w rejestrze operacji."""
+    from eliczydlo.operacje.rejestr import PRZEDROSTKI
+    from eliczydlo.przepisy.zbior import MODULY as PRZEPISY
+    from porownanie.zamkniecie import MODULY as POROWNANIE
+    from przyklady.kontrola import MODULY as PRZYKLADY
+
+    assert PRZEDROSTKI - {"przeniesienie"} == PRZEPISY == PRZYKLADY == frozenset(POROWNANIE) == _MODULY_ZAMKNIETE

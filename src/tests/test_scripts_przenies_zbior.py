@@ -261,6 +261,50 @@ def test_czeka_bez_numeru_kroku_bierze_modul_z_paczki() -> None:
     assert (w.los, w.modul) == ("czeka", "ordynacja")
 
 
+def test_czeka_bez_modulu_na_zwyklej_sciezce_to_blad() -> None:
+    # Krok bez numeru N## i paczka REJESTR nie mają modułu, a wiersz `czeka` bez wpisu RECZNE musi mieć właściciela.
+    losy = (pz.WierszLosu("REJESTR", "krok", "", "", "powod"),)
+    with pytest.raises(ValueError, match="R2-999 czeka bez modułu"):
+        pz.pokrycie((wiersz(id="R2-999", tor="R2"),), {"R2-999": "B"}, {"R2-999": losy})
+
+
+def test_rozbiezne_wiersze_czeka_bez_modulu_to_blad() -> None:
+    losy = (
+        pz.WierszLosu("REJESTR", "regula", "pit.skala", "", ""),
+        pz.WierszLosu("REJESTR", "regula", "pit.stawka", "", ""),
+    )
+    with pytest.raises(ValueError, match="R2-998 czeka bez modułu"):
+        pz.pokrycie((wiersz(id="R2-998", tor="R2"),), {"R2-998": "B"}, {"R2-998": losy})
+
+
+def test_recznie_bez_celu_wymaga_modulu_z_listy() -> None:
+    with pytest.raises(ValueError, match="bez celu nie ma modułu z listy"):
+        pz._wiersz_recznego(wiersz(id="Z1-033", tor="Z1"), "N07-zus-wlasciciela", "E", pz.Recznie("czeka", (), "uwaga"))
+
+
+def test_recznie_bez_celu_z_modulem_daje_czeka_z_tym_modulem() -> None:
+    wynik = pz._wiersz_recznego(
+        wiersz(id="Z1-033", tor="Z1"), "N07-zus-wlasciciela", "E", pz.Recznie("czeka", (), "uwaga", "zus")
+    )
+    assert (wynik.los, wynik.modul, wynik.cel) == ("czeka", "zus", "")
+
+
+def test_recznie_z_celem_i_modulem_razem_to_blad() -> None:
+    with pytest.raises(ValueError, match="ma cel i moduł"):
+        pz._wiersz_recznego(
+            wiersz(id="X1-002", tor="P2"), "N01-pit", "A", pz.Recznie("fakt", ("pit.x",), "uwaga", "pit")
+        )
+
+
+def test_poprawione_wpisy_recznie_maja_klucze_z_danych() -> None:
+    dane = _klucze_danych()
+    for id_ in ("W1-131", "R2-109"):
+        (klucz,) = pz.RECZNE[id_].cel
+        assert klucz in dane, (id_, klucz)
+    assert (pz.RECZNE["Z1-033"].los, pz.RECZNE["Z1-033"].modul) == ("czeka", "zus")
+    assert (pz.RECZNE["Z1-034"].los, pz.RECZNE["Z1-034"].modul) == ("czeka", "zus")
+
+
 def test_pusty_powod_daje_jawne_brak_uzasadnienia() -> None:
     losy = (pz.WierszLosu("N01-pit", "regula", "pit.skala", "N01-1-1", ""),)
     (w,) = pz.pokrycie((wiersz(id="P1a-001", tor="P1a"),), {"P1a-001": "B"}, {"P1a-001": losy})
@@ -427,3 +471,62 @@ def test_pokrycie_c1_068_trafia_do_e() -> None:
 def test_pokrycie_d1_004_nie_trafia_do_e() -> None:
     (w,) = [w for w in _pokrycie() if w["id"] == "D1-004"]
     assert w["klasa"] != "E"
+
+
+# --- kandydaci (FC-8 zależność): dzień z okna toru, potem stan_prawny z akty.toml ---
+
+def _kandydat(id_: str, tekst: str, okno: str, akt: str = "DU/2000/100") -> tuple[pz.WierszZbioru, pz.WierszToru]:
+    w = wiersz(id=id_, tor="C1", akt_eli=akt, rodzaj="LICZBA")
+    return w, pz.WierszToru(cytat_eli="art. 2", tekst_jednolity=tekst, okno=okno)
+
+
+def _zapisz(tmp_path: Path, pary: list[tuple[pz.WierszZbioru, pz.WierszToru]], stany: dict[str, date]) -> tuple[Path, ...]:
+    zbior = tuple(w for w, _ in pary)
+    tory = {w.id: t for w, t in pary}
+    klasy = {w.id: "H" for w in zbior}
+    return pz.zapisz_kandydatow(zbior, tory, klasy, tmp_path / "kandydaci", stany)
+
+
+def test_kandydat_bierze_dzien_z_okna_toru(tmp_path: Path) -> None:
+    pary = [_kandydat("C1-001", "DU/2026/592", "t.j. DU/2026/592 (stan prawny 2026-03-04)")]
+    (plik,) = _zapisz(tmp_path, pary, {"DU/2026/592": date(2027, 1, 1)})
+    assert 'od = 2026-03-04' in plik.read_text(encoding="utf-8")
+
+
+def test_kandydat_bez_dnia_w_oknie_bierze_stan_z_akty_toml(tmp_path: Path) -> None:
+    pary = [_kandydat("C1-002", "DU/2026/592", "obowiązuje w t.j.")]
+    (plik,) = _zapisz(tmp_path, pary, {"DU/2026/592": date(2026, 9, 30)})
+    assert "od = 2026-09-30" in plik.read_text(encoding="utf-8")
+
+
+def test_kandydat_bez_t_j_to_sam_akt_i_jego_stan(tmp_path: Path) -> None:
+    pary = [_kandydat("C1-003", "bez t.j.", "od 1.02.2026", akt="DU/2025/1815")]
+    (plik,) = _zapisz(tmp_path, pary, {"DU/2025/1815": date(2025, 12, 18)})
+    tekst = plik.read_text(encoding="utf-8")
+    assert "od = 2025-12-18" in tekst
+    assert 'odczytano_z = "DU/2025/1815"' in tekst
+
+
+def test_kandydat_bez_dnia_w_zadnym_zrodle_daje_jeden_blad_z_lista_id(tmp_path: Path) -> None:
+    pary = [
+        _kandydat("C1-004", "DU/2013/167", "obowiązuje w t.j."),
+        _kandydat("C1-005", "DU/2026/592", "bez daty"),
+        _kandydat("C1-006", "DU/2026/592", "t.j. DU/2026/592 (stan prawny 2026-03-04)"),
+    ]
+    with pytest.raises(ValueError) as blad:
+        _zapisz(tmp_path, pary, {"DU/2026/592": date(2026, 9, 30)})
+    assert "C1-004" in str(blad.value)
+    assert "C1-005" not in str(blad.value)
+    assert not (tmp_path / "kandydaci").exists()
+
+
+def test_wykaz_stanow_pomija_tekst_bez_stan_prawny(tmp_path: Path) -> None:
+    plik = tmp_path / "akty.toml"
+    plik.write_text(
+        '[[akt]]\neli = "DU/2013/167"\n[[akt.tekst]]\neli_tekstu = "DU/2023/2190"\nrodzaj = "U"\n'
+        'plik = "akty/x.txt"\nuwzglednione = []\n\n'
+        '[[akt]]\neli = "DU/2026/592"\n[[akt.tekst]]\neli_tekstu = "DU/2026/592"\nrodzaj = "U"\n'
+        'stan_prawny = 2026-03-04\nplik = "akty/y.txt"\nuwzglednione = []\n',
+        encoding="utf-8",
+    )
+    assert pz.wykaz_stanow(plik) == {"DU/2026/592": date(2026, 3, 4)}

@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_udzielona_spolki_zoo/004"
+opis = "Pożyczka 5000 zł udzielona przez spółkę z o.o. bez odpowiedzi, czy jest oprocentowana: nowy odmawia pcc.brak_oprocentowania, bo od tego zależy wyłączenie z PCC („jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług”, art. 2 pkt 4 lit. b ustawy o PCC), a stary program nie ma funkcji dla pożyczki udzielonej przez spółkę."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_udzielona_spolki_zoo/004"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_oprocentowania" }

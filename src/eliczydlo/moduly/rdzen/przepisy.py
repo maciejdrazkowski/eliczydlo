@@ -67,6 +67,16 @@ class WynikPrzepisu:
     odmowa: OpisOdmowy | None
     stan_prawny: date
 
+    @property
+    def brzmienie(self) -> str:
+        """Treści zapisanych brzmień i braki, osobnym polem wyniku, nie w zdaniu: tekst ustawy ma wiele akapitów."""
+        czesci = [
+            f"{b.podstawa.jednostka} ({b.podstawa.eli}), stan prawny {b.stan_prawny:%d.%m.%Y}:\n{b.tresc}"
+            for b in self.brzmienia
+        ]
+        czesci.extend(f"Brak treści {p.jednostka} ({p.eli}) na ten dzień." for p in self.braki_brzmien)
+        return "\n\n".join(czesci) if czesci else "Brak zapisanej treści na ten dzień."
+
 
 @dataclass(frozen=True, slots=True)
 class BrakiRoku:
@@ -202,13 +212,13 @@ def _odczyt(przepisy: Przepisy, klucz: str, dzien: date) -> _Odczyt:
         ) from blad
     if stosowanie.obowiazuje:
         return _Odczyt(stosowanie.nazwa, (), stosowanie.podstawy, None, czy_termin=False)
-    odmowa = Odmowa(
+    nieobowiazuje = Odmowa(
         kod="przepisy.nie_obowiazuje",
         komunikat=f"Przepis {klucz} nie obowiązywał na dzień {dzien.isoformat()}.",
         co_dalej="Sprawdź, czy przepis obowiązywał w tym dniu.",
         przepisy=stosowanie.podstawy,
     )
-    return _Odczyt(stosowanie.nazwa, (), stosowanie.podstawy, odmowa.opis(), czy_termin=False)
+    return _Odczyt(stosowanie.nazwa, (), stosowanie.podstawy, nieobowiazuje.opis(), czy_termin=False)
 
 
 def _brzmienia(

@@ -32,7 +32,7 @@ from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
 from eliczydlo.strona import lokalna as modul_lokalnej
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.lokalna import (
     NAGLOWEK_KLUCZA,
     NAZWA_BLOKADY,

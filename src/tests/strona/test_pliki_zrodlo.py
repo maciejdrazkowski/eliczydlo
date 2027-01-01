@@ -25,7 +25,8 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona import pliki
 from eliczydlo.strona.aplikacja import utworz
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, srodowisko_strony
+from eliczydlo.strona.firmy import srodowisko_strony
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.pliki import PlikDoPobrania, korzenie_pobierania, znajdz_plik
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -106,7 +107,7 @@ def _sesja_na_bazie(sr: Srodowisko, config: Path, _wykonawca: object, *, tylko_o
 
 def _klient(ust: UstawieniaStrony, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(pliki, "sesja", _sesja_na_bazie)
-    app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)))
+    app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)), ekrany=())
     cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(
         osoba="Anna Testowa", firma_id=NIP, csrf=CSRF
     )
@@ -129,8 +130,8 @@ def test_korzenie_to_zalaczniki_i_eksport_oraz_biezace_z_configu(tmp_path: Path)
 
     assert korzenie_pobierania(k, kopia=False) == (
         config.parent / "zalaczniki",
-        config.parent / "20_BIEZACE",
         config.parent / "eksport",
+        config.parent / "20_BIEZACE",
     )
 
 

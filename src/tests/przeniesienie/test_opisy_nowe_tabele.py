@@ -11,11 +11,9 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pytest
-
 from eliczydlo.przeniesienie.budowa import OPISY_DIR
-from eliczydlo.przeniesienie.dowod import dowod
-from eliczydlo.przeniesienie.opis import wczytaj
+from eliczydlo.przeniesienie.dowod import RoznicaKomorki, dowod
+from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
 from eliczydlo.silnik.baza import migruj, otworz
 
 # Tabela bez migracji i moduł, do którego należy według los_tabel.tsv.
@@ -45,18 +43,73 @@ def test_kazda_tabela_z_nowe_istnieje_albo_ma_wyjatek_modulu(tmp_path: Path) -> 
     assert brakujace == set(BRAKI_MODULOW)
 
 
-def test_dowod_z_tabela_spoza_nowej_bazy_zglasza_blad_programu(tmp_path: Path) -> None:
+def _opis_kontrahenci_cache() -> OpisModulu:
+    # Prawdziwy opis rdzenia ograniczony do jednej tabeli: status VAT i data zapisu należą do modułu bank.
     opis = wczytaj(OPISY_DIR / "rdzen.toml")
     tabela = next(t for t in opis.tabele if t.stara == "kontrahenci_cache")
-    jedna = replace(opis, tabele=(tabela,), kontrole=())
-    stara = tmp_path / "stara.sqlite"
-    nowa = tmp_path / "nowa.sqlite"
-    sqlite3.connect(stara).close()
-    # Tabela `kontrahent` istnieje, więc brakuje tylko tabeli banku.
-    nowa_conn = sqlite3.connect(nowa)
-    nowa_conn.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY)")
-    nowa_conn.close()
+    return replace(opis, tabele=(tabela,), kontrole=())
 
-    # Sprawdzenie idzie przed czytaniem danych, więc brak tabeli nie daje błędu SQLite.
-    with pytest.raises(ValueError, match="kontrahenci_cache.*kontrahent_sprawdzenie"):
-        dowod(stara, nowa, (jedna,))
+
+def _stara_kontrahenci_cache(katalog: Path, wiersze: list[tuple[object, ...]]) -> Path:
+    plik = katalog / "stara.sqlite"
+    conn = sqlite3.connect(plik)
+    try:
+        conn.execute(
+            "CREATE TABLE kontrahenci_cache (nip TEXT, nazwa TEXT, adres TEXT, data_zapisu TEXT, "
+            "status_vat TEXT, entity_id TEXT)"
+        )
+        conn.executemany("INSERT INTO kontrahenci_cache VALUES (?, ?, ?, ?, ?, ?)", wiersze)
+        conn.commit()
+    finally:
+        conn.close()
+    return plik
+
+
+def _nowa_po_migracjach(katalog: Path) -> Path:
+    # Nowa baza po prawdziwych migracjach: są `kontrahent` i `przeniesienie_id`, brak `kontrahent_sprawdzenie`.
+    plik = katalog / "nowa.sqlite"
+    conn = otworz(plik)
+    try:
+        migruj(conn, teraz=datetime(2027, 1, 1, 8, 0, tzinfo=timezone.utc))
+    finally:
+        conn.close()
+    return plik
+
+
+def test_pusta_kontrahenci_cache_nie_daje_roznic_mimo_brakujacej_tabeli_banku(tmp_path: Path) -> None:
+    stara = _stara_kontrahenci_cache(tmp_path, [])
+    nowa = _nowa_po_migracjach(tmp_path)
+
+    (wynik,) = dowod(stara, nowa, (_opis_kontrahenci_cache(),))
+
+    assert wynik.roznice == ()
+
+
+def test_kontrahenci_cache_z_statusem_pokazuje_roznice_z_tabela_i_kluczem(tmp_path: Path) -> None:
+    nip = "1122003017"
+    stara = _stara_kontrahenci_cache(
+        tmp_path, [(nip, "Kontrahent Próbny", "ul. Testowa 1", "2026-12-30T09:00:00.000Z", "ZATW", "E1")]
+    )
+    nowa = _nowa_po_migracjach(tmp_path)
+    conn = sqlite3.connect(nowa)
+    try:
+        kursor = conn.execute(
+            "INSERT INTO kontrahent (nip, identyfikator, nazwa, adres, utworzono) VALUES (?, ?, ?, ?, ?)",
+            (nip, f"PL{nip}", "Kontrahent Próbny", "ul. Testowa 1", "2026-12-30T09:00:00.000Z"),
+        )
+        conn.execute(
+            "INSERT INTO przeniesienie_id (stara_tabela, stare_id, nowa_tabela, nowe_id) "
+            "VALUES ('kontrahenci_cache', ?, 'kontrahent', ?)",
+            (nip, kursor.lastrowid),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    (wynik,) = dowod(stara, nowa, (_opis_kontrahenci_cache(),))
+
+    # Odtworzenie nie zwraca statusu ani daty (pola należą do banku), więc oba są różnicą przy tym samym kluczu.
+    assert wynik.roznice == (
+        RoznicaKomorki("kontrahenci_cache", nip, "data_zapisu", "2026-12-30T09:00:00.000Z", "NULL"),
+        RoznicaKomorki("kontrahenci_cache", nip, "status_vat", "ZATW", "NULL"),
+    )

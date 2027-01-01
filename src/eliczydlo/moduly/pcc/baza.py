@@ -39,6 +39,7 @@ type _Surowy = tuple[
     str | None,
     int | None,
     int | None,
+    int | None,
     int,
 ]
 
@@ -55,7 +56,7 @@ class WierszCzynnosci:
 _KOLUMNY_WIERSZA = (
     "c.id, c.dzien, c.rodzaj, c.wartosc_gr, c.pozyczkodawca, c.oprocentowana, c.forma_umowy, c.oplaty_gr, "
     "c.rodzaj_zmiany, c.czas_uzywania, c.czesc_zwolniona_gr, c.dzien_umowy, "
-    "c.wczesniej_gr, c.akt_notarialny, c.osoba_z_art_4a, c.pieniadze_na_rachunek, c.deklaracja, c.podatek_zaplacony, "
+    "c.wczesniej_gr, c.akt_notarialny, c.osoba_z_art_4a, c.pieniadze_na_rachunek, c.deklaracja, c.podatek_zaplacony, c.przewidziane_w_umowie, "
     "c.obliczenie_id, "
     "EXISTS (SELECT 1 FROM czynnosc_cywilnoprawna w WHERE w.cofa_id = c.id)"
 )
@@ -66,9 +67,9 @@ def dodaj(conn: sqlite3.Connection, dzien: date, dane: DanePcc, obliczenie_id: i
         "INSERT INTO czynnosc_cywilnoprawna "
         "(rodzaj, dzien, wartosc_gr, pozyczkodawca, oprocentowana, forma_umowy, oplaty_gr, "
         "rodzaj_zmiany, czas_uzywania, czesc_zwolniona_gr, dzien_umowy, "
-        "wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja, podatek_zaplacony, "
+        "wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja, podatek_zaplacony, przewidziane_w_umowie, "
         "obliczenie_id, utworzono) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             dane.rodzaj.name,
             dzien.isoformat(),
@@ -87,6 +88,7 @@ def dodaj(conn: sqlite3.Connection, dzien: date, dane: DanePcc, obliczenie_id: i
             None if dane.pieniadze_na_rachunek is None else int(dane.pieniadze_na_rachunek),
             None if dane.deklaracja is None else dane.deklaracja.name,
             None if dane.podatek_zaplacony is None else int(dane.podatek_zaplacony),
+            None if dane.przewidziane_w_umowie is None else int(dane.przewidziane_w_umowie),
             obliczenie_id,
             chwila_utc(teraz),
         ),
@@ -100,11 +102,11 @@ def dodaj_cofniecie(conn: sqlite3.Connection, cofa_id: int, powod: str, teraz: d
         "INSERT INTO czynnosc_cywilnoprawna "
         "(rodzaj, dzien, wartosc_gr, pozyczkodawca, oprocentowana, forma_umowy, oplaty_gr, "
         "rodzaj_zmiany, czas_uzywania, czesc_zwolniona_gr, dzien_umowy, "
-        "wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja, podatek_zaplacony, "
+        "wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja, podatek_zaplacony, przewidziane_w_umowie, "
         "cofa_id, powod_cofniecia, utworzono) "
         "SELECT rodzaj, dzien, wartosc_gr, pozyczkodawca, oprocentowana, forma_umowy, oplaty_gr, "
         "rodzaj_zmiany, czas_uzywania, czesc_zwolniona_gr, dzien_umowy, "
-        "wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja, podatek_zaplacony, "
+        "wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja, podatek_zaplacony, przewidziane_w_umowie, "
         "id, ?, ? FROM czynnosc_cywilnoprawna WHERE id = ?",
         (powod, chwila_utc(teraz), cofa_id),
     )
@@ -149,6 +151,7 @@ def _wiersz(wiersz: _Surowy) -> WierszCzynnosci:
         pieniadze_na_rachunek,
         deklaracja,
         podatek_zaplacony,
+        przewidziane_w_umowie,
         obliczenie_id,
         cofnieta,
     ) = wiersz
@@ -172,6 +175,7 @@ def _wiersz(wiersz: _Surowy) -> WierszCzynnosci:
             None if pieniadze_na_rachunek is None else bool(pieniadze_na_rachunek),
             None if deklaracja is None else DeklaracjaRodziny[deklaracja],
             None if podatek_zaplacony is None else bool(podatek_zaplacony),
+            przewidziane_w_umowie=None if przewidziane_w_umowie is None else bool(przewidziane_w_umowie),
         ),
         obliczenie_id=obliczenie_id,
         cofnieta=bool(cofnieta),

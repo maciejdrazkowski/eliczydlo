@@ -1,5 +1,10 @@
 """Odmowa programu: wyjątek dla użytkownika i jego opis jako dane."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import pytest
+
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.podstawa import Podstawa
 
@@ -21,6 +26,18 @@ def test_opis_odmowy_przenosi_wszystkie_pola() -> None:
         przepisy=(podstawa,),
     )
     assert str(odmowa) == "Nie policzono."
+
+
+def test_odmowa_przechodzi_przez_menedzer_kontekstu_jako_odmowa() -> None:
+    # Menedżer kontekstu przypisuje wyjątkowi `__traceback__`. Odmowa musi to znieść i dotrzeć jako Odmowa, a nie TypeError.
+    @contextmanager
+    def sesja() -> Iterator[None]:
+        yield
+
+    with pytest.raises(Odmowa) as blad:
+        with sesja():
+            raise Odmowa(kod="test.kod", komunikat="Nie policzono.", co_dalej="Uzupełnij.", pole="dzien")
+    assert (blad.value.kod, blad.value.komunikat, blad.value.pole) == ("test.kod", "Nie policzono.", "dzien")
 
 
 def test_z_polem_zmienia_tylko_pole() -> None:

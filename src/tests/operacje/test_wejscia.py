@@ -51,12 +51,15 @@ from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona.aplikacja import utworz
-from eliczydlo.strona.ekrany import Ekran
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, srodowisko_strony
+from eliczydlo.strona.ekrany import EKRANY, Ekran
+from eliczydlo.strona.firmy import srodowisko_strony
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.menu import adres_operacji, sprawdz_ekrany
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from tests.atrapy.gotowosc import podmien_gotowe
+from tests.atrapy.porty import AtrapaKopiiZdalnej
 from tests.moduly.rdzen.przyklady_operacji import PRZYKLADY as PRZYKLADY_RDZENU
 from tests.moduly.pcc.przyklady_operacji import PRZYKLADY as PRZYKLADY_PCC
 from tests.przeniesienie.przyklady_operacji import PRZYKLADY as PRZYKLADY_PRZENIESIENIA
@@ -85,9 +88,16 @@ class Zestaw:
     przyklady: tuple[PrzykladOperacji, ...]
     # Bez nowej bazy firma jest w stanie „brak”: nie ma ani starej, ani nowej bazy
     bez_nowej_bazy: bool = False
+    # Ekrany strony dla tego rejestru; rejestr bez własnych ekranów zostaje przy pustej krotce
+    ekrany: tuple[Ekran, ...] = ()
 
 
-ZESTAW_PROBNY = Zestaw(rejestr=modul_probny.REJESTR, schemat=modul_probny.SCHEMAT, przyklady=modul_probny.PRZYKLADY)
+ZESTAW_PROBNY = Zestaw(
+    rejestr=modul_probny.REJESTR,
+    schemat=modul_probny.SCHEMAT,
+    przyklady=modul_probny.PRZYKLADY,
+    ekrany=modul_probny.EKRANY,
+)
 ZESTAW_RDZENU = Zestaw(rejestr=Rejestr(moduly=(rdzen_operacje,)), schemat=None, przyklady=PRZYKLADY_RDZENU)
 ZESTAW_PRZENIESIENIA = Zestaw(
     rejestr=Rejestr(moduly=(przeniesienie_operacje,)),
@@ -100,9 +110,16 @@ ZESTAW_PROGRAMU = Zestaw(
     rejestr=REJESTR_PROGRAMU,
     schemat=None,
     przyklady=PRZYKLADY_RDZENU + PRZYKLADY_PRZENIESIENIA + PRZYKLADY_PCC,
+    ekrany=EKRANY,
 )
 
 PRZYKLADY = modul_probny.PRZYKLADY
+
+
+@pytest.fixture(autouse=True)
+def gotowe_moduly(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Każde wejście zakłada firmę usługą, a produkcyjna lista GOTOWE jest pusta, więc bez kompletu firmy nie powstaje
+    podmien_gotowe(monkeypatch)
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,6 +369,7 @@ def _strona(
     katalog: Path,
     skrot: str | None,
     pomin: frozenset[str],
+    ekrany: tuple[Ekran, ...],
 ) -> SkutekWejscia:
     ust = UstawieniaStrony(
         tryb=Tryb.LOKALNY,
@@ -362,7 +380,7 @@ def _strona(
         zegar=Zegar(staly=CHWILA),
     )
     dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma przykładowa", config=config.resolve()))
-    app = utworz(ust, sr)
+    app = utworz(ust, sr, ekrany=ekrany)
     # Bez tras operacji każdy zapis dostaje 404, więc strona składa je tak samo jak program
     podlacz_operacje(app, ust, sr)
     sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
@@ -462,7 +480,7 @@ def _zbierz_skutki(
         if nazwa == "CLI":
             wejscia[nazwa] = _cli(przyklad, sr, config, katalog / nazwa, skrot, monkeypatch, capsys)
         elif nazwa == "STRONA":
-            wejscia[nazwa] = _strona(przyklad, sr, config, katalog / nazwa, skrot, pomin_strona)
+            wejscia[nazwa] = _strona(przyklad, sr, config, katalog / nazwa, skrot, pomin_strona, zestaw.ekrany)
         elif nazwa == "ZDALNIE":
             wejscia[nazwa] = _zdalnie(przyklad, sr, config, skrot)
         else:
@@ -837,11 +855,13 @@ def _zabij(_klucz: str) -> str:
 
 
 def _porty_zabijajace() -> Porty:
-    return modul_probny.PortyProbne(urzad=_zabij, ksef=_zabij)
+    return modul_probny.PortyProbne(kopia_zdalna=AtrapaKopiiZdalnej(), urzad=_zabij, ksef=_zabij)
 
 
 def _porty_bez_odpowiedzi() -> Porty:
-    return modul_probny.PortyProbne(urzad=lambda _klucz: "brak", ksef=lambda _klucz: "brak")
+    return modul_probny.PortyProbne(
+        kopia_zdalna=AtrapaKopiiZdalnej(), urzad=lambda _klucz: "brak", ksef=lambda _klucz: "brak"
+    )
 
 
 def _z_wynikiem(klucz: str) -> PrzykladOperacji:
@@ -930,7 +950,7 @@ def test_tryb_kopia_na_stronie_odczyt_przechodzi_a_zapis_i_wgranie_daja_409(tmp_
     )
     dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma przykładowa", config=config.resolve()))
     sr = srodowisko_strony(ust, _srodowisko(bazowy, katalog / "dane", ZESTAW_PROBNY.rejestr))
-    app = utworz(ust, sr)
+    app = utworz(ust, sr, ekrany=ZESTAW_PROBNY.ekrany)
     podlacz_operacje(app, ust, sr)
     cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)
     klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)
@@ -977,7 +997,7 @@ def test_operacja_z_wynikiem_pliku_na_stronie_daje_odmowe(tmp_path: Path) -> Non
         zegar=Zegar(staly=CHWILA),
     )
     dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma przykładowa", config=config.resolve()))
-    app = utworz(ust, sr)
+    app = utworz(ust, sr, ekrany=ZESTAW_RDZENU.ekrany)
     podlacz_operacje(app, ust, sr)
     cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)
     klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)
@@ -1024,7 +1044,9 @@ SIEC_ODPOWIEDZI: tuple[tuple[str, str, str], ...] = (
 
 
 def _porty_z_odpowiedzia(odpowiedz: str) -> Callable[[], Porty]:
-    return lambda: modul_probny.PortyProbne(urzad=lambda _klucz: odpowiedz, ksef=lambda _klucz: odpowiedz)
+    return lambda: modul_probny.PortyProbne(
+        kopia_zdalna=AtrapaKopiiZdalnej(), urzad=lambda _klucz: odpowiedz, ksef=lambda _klucz: odpowiedz
+    )
 
 
 @pytest.mark.parametrize(

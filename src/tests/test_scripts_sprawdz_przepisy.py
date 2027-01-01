@@ -1698,3 +1698,95 @@ def test_czujka_danych_niczego_nie_zapisuje(katalog: Path) -> None:
     zgloszenia = sprawdz_przepisy.zgloszenia_danych(date(2026, 12, 1), katalog)
     assert len(zgloszenia) == 1
     assert {p.name: p.read_bytes() for p in sorted(katalog.iterdir())} == przed
+
+
+def test_akty_toml_z_repo_czyta_sie_i_ma_skrot_kazdego_aktu() -> None:
+    """Prawdziwy `akty.toml` czyta się bez wyjątku: czujka nazywa każdy akt skrótem w tytule zgłoszenia."""
+    akty = sprawdz_przepisy.wczytaj_akty()
+    assert akty
+    assert all(skrot.strip() for skrot in akty.values())
+
+
+_ZMIANA_Z_MARGINESEM = "[1. Stare brzmienie.]\n<1. Nowe brzmienie.>\n[margines: Nowe brzmienie wchodzi w życie z dn. 1.07.2026 r.]"
+_BEZ_TRESCI_PO_ZMIANIE = "[1. Stare brzmienie.]\n[margines: Uchylenie wchodzi w życie z dn. 1.07.2026 r.]"
+
+
+def test_czesc_na_dzien_przed_i_po_dacie_zmiany() -> None:
+    assert sprawdz_przepisy._czesc_na_dzien(_ZMIANA_Z_MARGINESEM, date(2026, 6, 30)) == (
+        "1. Stare brzmienie.",
+        "1. Stare brzmienie.",
+        date(2026, 7, 1),
+    )
+    assert sprawdz_przepisy._czesc_na_dzien(_ZMIANA_Z_MARGINESEM, date(2026, 7, 1))[0] == "1. Nowe brzmienie."
+
+
+def test_czesc_na_dzien_bez_znacznikow_to_caly_tekst() -> None:
+    assert sprawdz_przepisy._czesc_na_dzien("1. Tekst bez zmian.", date(2027, 1, 1)) == (
+        "1. Tekst bez zmian.",
+        "1. Tekst bez zmian.",
+        None,
+    )
+
+
+def test_czesc_na_dzien_po_zmianie_bez_tresci_jest_pusta() -> None:
+    assert sprawdz_przepisy._czesc_na_dzien(_BEZ_TRESCI_PO_ZMIANIE, date(2027, 1, 1)) == (
+        "",
+        "1. Stare brzmienie.",
+        date(2026, 7, 1),
+    )
+
+
+def test_czesc_na_dzien_dwie_daty_w_marginesach_idzie_do_recznego() -> None:
+    tekst = (
+        "[1. A.]\n<1. B.>\n[margines: wchodzi w życie z dn. 1.07.2026 r.]\n[margines: wchodzi w życie z dn. 1.08.2026 r.]"
+    )
+    assert sprawdz_przepisy._czesc_na_dzien(tekst, date(2027, 1, 1)) is None
+
+
+def _zapisane_stare() -> dict[str, dict[str, sprawdz_przepisy.ZapisaneBrzmienie]]:
+    return {
+        ELI_PIT: {
+            "art. 2 ust. 1": sprawdz_przepisy.ZapisaneBrzmienie(
+                "DU/2026/592", "1. Stare brzmienie.", sprawdz_przepisy.sha256_tekstu("1. Stare brzmienie.")
+            )
+        }
+    }
+
+
+def _porownaj_jednostke(monkeypatch: pytest.MonkeyPatch, tekst: str, dzien: date, raport: _czujka.Raport) -> list[str]:
+    monkeypatch.setattr(sprawdz_przepisy, "jednostki_aktu", lambda eli, katalog=None: ["art. 2 ust. 1"])
+    monkeypatch.setattr(sprawdz_przepisy, "wytnij_jednostke", lambda tekst_aktu, jednostka: tekst_aktu)
+    return sprawdz_przepisy.jednostki_zmiany(
+        {"ELI": "DU/2026/9001"},
+        [(ELI_PIT, "Tekst jednolity dla aktu", None)],
+        {ELI_PIT: "ustawa o PIT"},
+        lambda eli: tekst,
+        raport,
+        _zapisane_stare(),
+        dzien,
+    )
+
+
+def test_zmiana_brzmienia_porownuje_czesc_obowiazujaca_w_dniu_sprawdzenia(monkeypatch: pytest.MonkeyPatch) -> None:
+    raport = _czujka.Raport()
+    assert _porownaj_jednostke(monkeypatch, _ZMIANA_Z_MARGINESEM, date(2026, 6, 30), raport) == []
+    assert any("bez zmiany" in wpis for wpis in raport.sprawdzone)
+    wiersze = _porownaj_jednostke(monkeypatch, _ZMIANA_Z_MARGINESEM, date(2027, 1, 1), _czujka.Raport())
+    assert len(wiersze) == 1
+    assert "ZMIANA BRZMIENIA" in wiersze[0]
+    assert "zapisane: 1. Stare brzmienie." in wiersze[0]
+    assert "nowe: 1. Nowe brzmienie." in wiersze[0]
+
+
+def test_po_zmianie_bez_tresci_jednostki_wiersz_do_recznego_sprawdzenia(monkeypatch: pytest.MonkeyPatch) -> None:
+    wiersze = _porownaj_jednostke(monkeypatch, _BEZ_TRESCI_PO_ZMIANIE, date(2027, 1, 1), _czujka.Raport())
+    assert len(wiersze) == 1
+    assert "nie ma treści tej jednostki" in wiersze[0]
+    assert "dotyczy okresu przed zmianą" in wiersze[0]
+    assert "ZMIANA BRZMIENIA" not in wiersze[0]
+
+
+def test_porownanie_brzmienia_nie_widzi_roznicy_miedzy_myslnikami() -> None:
+    """Ten sam przepis w dwóch wydaniach różni się tylko znakiem myślnika w zakresie, więc to nie zmiana."""
+    assert sprawdz_przepisy._do_porownania("nr 1—3 do") == sprawdz_przepisy._do_porownania("nr 1–3 do")
+    assert sprawdz_przepisy._do_porownania("nr 1—3 do") != sprawdz_przepisy._do_porownania("nr 1–4 do")

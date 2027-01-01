@@ -53,6 +53,14 @@ class PozycjaMenu:
 
 
 @dataclass(frozen=True, slots=True)
+class PozycjaWyboru:
+    # Wiersz listy z przyciskiem wysyłki: etykieta na przycisku, adres POST i opis obok
+    etykieta: str
+    adres: str
+    opis: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class GrupaMenu:
     nazwa: str
     pozycje: tuple[PozycjaMenu, ...]
@@ -315,6 +323,14 @@ class Pole:
     wybrane: str = ""
     szerokosc: Szerokosc = Szerokosc.M
     odswieza: bool = False
+    # Klucz kotwicy i błędu, gdy ta sama nazwa pola stoi na stronie drugi raz; pusty znaczy klucz
+    identyfikator: str = ""
+    # Tekst pustej opcji listy
+    pusty: str = "wybierz"
+    # Atrybuty wpisu pola tekstowego: przykład w pustym polu, podpowiedź przeglądarki, klawiatura na telefonie
+    placeholder: str = ""
+    autouzupelnianie: str = ""
+    tryb_wpisu: str = ""
 
     def __post_init__(self) -> None:
         if self.rodzaj is RodzajPola.PODPOWIEDZ and not self.klucz_wyboru:

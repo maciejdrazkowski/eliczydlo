@@ -23,6 +23,7 @@ from markupsafe import Markup
 
 from eliczydlo.silnik.baza import konta
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.strona.firmy import firmy as wpisy_firm
 from eliczydlo.strona.logowanie import kody, logowanie, passkey, polityka, rejestracja, sesje, totp
 from eliczydlo.strona.logowanie import konto as konto_logowania
 from eliczydlo.strona.logowanie.ustawienia import (
@@ -225,17 +226,18 @@ def zaloguj_haslem(request: Request, login: str = Form(""), haslo: str = Form(""
             # Samo hasło nie loguje: konto bez drugiego składnika najpierw dostaje link rejestracji
             komunikat = _blad(
                 "Konto nie ma drugiego składnika.",
-                "Zarejestruj drugi składnik linkiem z polecenia `strona konto-zaloz` albo `konto-resetuj-2fa`.",
+                "Poproś administratora o nowy link rejestracji: `eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK`.",
             )
             return _strona(request, "logowanie.html", EkranLogowania(login=login, komunikat=komunikat), status=403)
-        csrf_poprzedni = ""
+        # Wygasła sesja tej samej osoby przekazuje token CSRF i wybraną firmę; obca osoba nie przejmuje nic
+        przejeta: konta.Sesja | None = None
         if (
             poprzednia is not None
             and poprzednia.stan == "zalogowana"
             and poprzednia.konto_id == konto.id
             and sesje.powod_niewaznosci(poprzednia, teraz) is not None
         ):
-            csrf_poprzedni = poprzednia.csrf
+            przejeta = poprzednia
         token = sesje.zaloz(
             conn,
             ust.klucz_sesji,
@@ -246,9 +248,9 @@ def zaloguj_haslem(request: Request, login: str = Form(""), haslo: str = Form(""
             teraz=teraz,
             wygasa=teraz + polityka.CZAS_NA_DRUGI_SKLADNIK,
         )
-        if csrf_poprzedni:
-            # Nowe logowanie po wygaśnięciu przejmuje token, więc formularz otwarty przed wygaśnięciem zapisze się
-            konta.zmien_dane_sesji(conn, _skrot(ust, token), {"csrf": csrf_poprzedni})
+        if przejeta is not None:
+            # Nowe logowanie po wygaśnięciu przejmuje token i firmę, więc formularz otwarty przed wygaśnięciem zapisze się
+            konta.zmien_dane_sesji(conn, _skrot(ust, token), {"csrf": przejeta.csrf, "firma": przejeta.entity_id})
     odpowiedz = RedirectResponse("/logowanie/drugi-skladnik", status_code=303)
     _ustaw_sesje(odpowiedz, token, polityka.CZAS_NA_DRUGI_SKLADNIK)
     return odpowiedz
@@ -261,7 +263,7 @@ def _blad_hasla(request: Request, szablon: str, e: EkranLogowania, powod: str) -
     if powod == "blokada":
         komunikat = _blad(
             "Konto jest zablokowane po błędnych drugich składnikach.",
-            "Poczekaj na koniec blokady albo poproś o odblokowanie: `strona konto-odblokuj` na serwerze.",
+            "Poczekaj na koniec blokady albo poproś administratora o odblokowanie: `eliczydlo strona konto-odblokuj LOGIN --config PLIK`.",
         )
         return _strona(request, szablon, replace(e, komunikat=komunikat), status=423)
     komunikat = _blad("Zły login albo hasło.", "Wpisz login i hasło jeszcze raz.")
@@ -344,13 +346,13 @@ def _po_wyniku(
     json_odp: bool,
 ) -> Response:
     if wynik.powod == "":
-        return _zaloguj(ust, conn, token, sesja, teraz, json_odp=json_odp)
+        return _zaloguj(request, ust, conn, token, sesja, teraz, json_odp=json_odp)
     if wynik.powod == "blokada":
         # Blokada kończy etap: sesja drugiego składnika przestaje być potrzebna
         konta.usun_sesje(conn, _skrot(ust, token))
         komunikat = _blad(
             "Konto zablokowane po błędnych drugich składnikach.",
-            "Poczekaj na koniec blokady albo poproś o odblokowanie: `strona konto-odblokuj` na serwerze.",
+            "Poczekaj na koniec blokady albo poproś administratora o odblokowanie: `eliczydlo strona konto-odblokuj LOGIN --config PLIK`.",
         )
         if json_odp:
             odpowiedz: Response = JSONResponse({"blad": komunikat.co_sie_stalo}, status_code=423)
@@ -374,7 +376,17 @@ def _po_wyniku(
     return _strona(request, "drugi_skladnik.html", e, status=status)
 
 
+def _firma_do_przejecia(request: Request, firma: object) -> str:
+    """Firma z wygasłej sesji tej samej osoby, jeśli wciąż jest w rejestrze. Inaczej pusta: wybór firmy trzeba powtórzyć."""
+    if not isinstance(firma, str) or not firma:
+        return ""
+    if any(wpis.id == firma for wpis in wpisy_firm(ustawienia_z_zadania(request))):
+        return firma
+    return ""
+
+
 def _zaloguj(
+    request: Request,
     ust: UstawieniaLogowania,
     conn: konta.Polaczenie,
     token: str,
@@ -383,19 +395,20 @@ def _zaloguj(
     *,
     json_odp: bool,
 ) -> Response:
-    """Zamienia sesję drugiego składnika na zalogowaną. Token CSRF przejmuje się z wygasłej sesji
-    tej przeglądarki, jeśli była, inaczej powstaje nowy."""
+    """Zamienia sesję drugiego składnika na zalogowaną. Token CSRF i firma przejmują się z wygaśniętej
+    sesji tej przeglądarki, jeśli była tej samej osoby, inaczej powstaje nowy token i brak firmy."""
     skrot_drugi = _skrot(ust, token)
     dane = konta.dane_sesji(conn, skrot_drugi)
     przejety = dane.get("csrf")
     csrf = przejety if isinstance(przejety, str) and len(przejety) >= 16 else sesje.nowy_csrf()
+    firma = _firma_do_przejecia(request, dane.get("firma"))
     konta.usun_sesje(conn, skrot_drugi)
     nowa = sesje.zaloz(
         conn,
         ust.klucz_sesji,
         konto_id=sesja.konto_id,
         stan="zalogowana",
-        entity_id="",
+        entity_id=firma,
         csrf=csrf,
         teraz=teraz,
         wygasa=teraz + polityka.SESJA_MAKS,
@@ -710,7 +723,13 @@ def zakoncz_rejestracje(request: Request) -> Response:
 
 
 def przedluz_sesje(request: Request) -> Response:
-    """Pisanie przedłuża bezczynność o 30 min. Limit 12 h od logowania się nie zmienia."""
+    """Pisanie przedłuża bezczynność o 30 min na serwerze. Limit 12 h od logowania się nie zmienia.
+
+    Strona lokalna i kopia nie mają logowania ani bezczynności: sesja to wpis w pamięci bez czasu, więc nie ma
+    czego przedłużać. Straże sesji i CSRF już przeszły, a odpowiedź jest taka sama w każdym trybie.
+    """
+    if ustawienia_z_zadania(request).tryb is not Tryb.SERWER:
+        return Response(status_code=204)
     ust = ustawienia(request)
     with otwarta_baza(ust) as conn:
         sesje.przedluz(conn, ust.klucz_sesji, _token(request), teraz=ust.zegar.teraz())
@@ -743,7 +762,6 @@ _TRASY: tuple[tuple[str, str, Callable[..., object]], ...] = (
     ("/logowanie/rejestracja/passkey", "POST", zarejestruj_passkey),
     (_ADRES_KODOW, "POST", pobierz_kody),
     ("/logowanie/rejestracja/koniec", "POST", zakoncz_rejestracje),
-    ("/sesja/aktywna", "POST", przedluz_sesje),
     ("/wyloguj", "POST", wyloguj),
 )
 

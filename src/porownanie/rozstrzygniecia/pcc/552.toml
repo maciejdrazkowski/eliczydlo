@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_cywilnej/004"
+opis = "Umowa spółki cywilnej w akcie notarialnym, wkład 10090,45 zł, opłaty 10090,00 zł: stary program nie ma funkcji dla tej czynności, a nowy podaje podatek 0 zł bez terminu, bo notariusz pobiera podatek jako płatnik. Przepisy: DU/2000/959 art. 6 ust. 9 pkt 1 odlicza wynagrodzenie notariusza (0,45 zł zostaje), DU/1997/926 art. 63 § 1: „końcówki kwot wynoszące mniej niż 50 groszy pomija się”, więc podstawa 0 zł; DU/2000/959 art. 10 ust. 1: termin 14 dni „z wyłączeniem przypadków, gdy podatek jest pobierany przez płatnika”; art. 10 ust. 2: „Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/004"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/004"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

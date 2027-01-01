@@ -15,7 +15,7 @@ import argparse
 import dataclasses
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -31,6 +31,8 @@ MODUL = "pcc"
 OPERACJA_ZAPISU = "pcc.czynnosc_zapisz"
 PYTANIE = "pcc.czynnosc"
 POLA = ("podatek", "pcc.termin_zaplaty")
+# Termin po powołaniu ma własny klucz (ujawniona pożyczka po końcu pięciu lat). Dołącza się tylko do przykładu, który go podaje.
+POLE_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 KATALOG_FIREM = Path(__file__).resolve().parent / "firmy"
 # Fikcyjna firma dla każdej formy: daje nazwę, NIP i początek działalności do configu i bazy.
 FIRMY: dict[str, str] = {"JDG": "F01", "SPOLKA_CYWILNA": "F05", "SPOLKA_ZOO": "F07"}
@@ -88,7 +90,7 @@ def zakres(przyklady: tuple[Przyklad, ...]) -> tuple[tuple[Sprawa, ...], tuple[s
     return tuple(w_zakresie), tuple(poza)
 
 
-def _pary(dane: dict[str, object]) -> tuple[tuple[str, str], ...]:
+def _pary(dane: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
     return tuple((k, _tekst(v)) for k, v in sorted(dane.items()))
 
 
@@ -124,8 +126,16 @@ def _config(d: Path, sprawa: Sprawa) -> None:
     )
 
 
+def _pola(sprawa: Sprawa) -> tuple[str, ...]:
+    """Pola porównywane dla przykładu: zawsze podatek i termin zapłaty, a termin po powołaniu tylko gdy przykład go podaje."""
+    if any(klucz == POLE_PO_POWOLANIU for klucz, _ in sprawa.przyklad.oczekiwane.ustalenia):
+        return (*POLA, POLE_PO_POWOLANIU)
+    return POLA
+
+
 def _przebieg(ad: object, s: Srodowisko, sprawa: Sprawa) -> Odpowiedz:
     """Jedno zdarzenie i jedno pytanie. Odmowa programu to obserwacja `*`, a brak funkcji to `BRAK_FUNKCJI` na obu polach."""
+    pola = _pola(sprawa)
     zdarzenie = Zdarzenie(
         nr=1, modul=MODUL, dzien=sprawa.przyklad.na_dzien, operacja=OPERACJA_ZAPISU, dane=sprawa.dane
     )
@@ -136,7 +146,7 @@ def _przebieg(ad: object, s: Srodowisko, sprawa: Sprawa) -> Odpowiedz:
         chwila=Chwila.NA_KONCU,
         co=PYTANIE,
         dane=sprawa.dane,
-        pola=POLA,
+        pola=pola,
         zalezy_od=(),
     )
     przypadek = f"przyklad:{sprawa.przyklad.id}"
@@ -144,7 +154,7 @@ def _przebieg(ad: object, s: Srodowisko, sprawa: Sprawa) -> Odpowiedz:
         ad.wykonaj(s, zdarzenie)  # type: ignore[attr-defined]
         obserwacje = ad.odpowiedz(s, pytanie)  # type: ignore[attr-defined]
     except BrakFunkcji:
-        obserwacje = tuple(Obserwacja(pole, Rodzaj.BRAK_FUNKCJI, "") for pole in POLA)
+        obserwacje = tuple(Obserwacja(pole, Rodzaj.BRAK_FUNKCJI, "") for pole in pola)
     except Exception as blad:
         # Odmowa programu niesie kod (`Odmowa` nowego silnika, `KsiegiError` i `NieprawidloweDaneError` starego).
         # Błąd programu nie ma kodu i przerywa przebieg.
@@ -152,8 +162,8 @@ def _przebieg(ad: object, s: Srodowisko, sprawa: Sprawa) -> Odpowiedz:
         if not isinstance(kod, str):
             raise
         # Pola zostają te same co po drugiej stronie, bo porownaj zestawia pola jednej strony z obserwacjami drugiej.
-        return Odpowiedz(przypadek, POLA, (Obserwacja("*", Rodzaj.ODMOWA, kod),))
-    return Odpowiedz(przypadek, POLA, obserwacje)
+        return Odpowiedz(przypadek, pola, (Obserwacja("*", Rodzaj.ODMOWA, kod),))
+    return Odpowiedz(przypadek, pola, obserwacje)
 
 
 def _stary(katalog: Path, sprawy: tuple[Sprawa, ...]) -> int:
@@ -245,7 +255,7 @@ def _porownaj(katalog: Path, poza: tuple[str, ...] = (), pominiete: tuple[str, .
         na_przypadek[przypadek] = roznice
         wszystkie.extend(roznice)
     zapisz(katalog / PLIK_ROZNIC, tuple(wszystkie))
-    braki = rozstrzygniecia.zastosuj(tuple(wszystkie), wpisy, przyklady)
+    braki = rozstrzygniecia.zastosuj(tuple(wszystkie), wpisy, przyklady, frozenset(stary))
 
     zgodne = rozstrzygniete = nierozstrzygniete = 0
     for przypadek, roznice in na_przypadek.items():

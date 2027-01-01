@@ -297,8 +297,9 @@ def test_pole_odswieza_podmienia_czesci_formularza() -> None:
         f'p, przelicz="{PRZELICZ}"',
         p=Pole("rodzaj", "Rodzaj", RodzajPola.TEKST, odswieza=True),
     )
-    assert 'hx-target="closest .formularz-czesci"' in html
+    assert 'hx-target="next .formularz-czesci"' in html
     assert 'hx-select=".formularz-czesci"' in html
+    assert 'hx-sync="this:replace"' in html
 
 
 def test_pole_bez_przelicz_nie_ma_atrybutow_htmx() -> None:

@@ -8,7 +8,7 @@ zgłasza `Odmowa` z `eliczydlo.silnik.odmowa`, a porównanie zapisuje ją jako o
 from datetime import date
 from decimal import Decimal
 from enum import Enum
-from typing import get_args, get_type_hints
+from typing import Any, get_args, get_type_hints
 
 from eliczydlo.moduly.pcc import usluga
 from eliczydlo.moduly.pcc import dane as pcc_dane
@@ -21,8 +21,11 @@ OPERACJA_WYCOFANIA = "pcc.czynnosc_wycofaj"
 PYTANIE = "pcc.czynnosc"
 POLE_PODATKU = "podatek"
 POLE_TERMINU = "pcc.termin_zaplaty"
+POLE_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 BRAK_TERMINU = "nie ma"
 BRAK_KWOTY = "brak kwoty"
+KLUCZ_TERMINU_ZAPLATY = "pcc.termin_zaplaty"
+KLUCZ_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 
 # Zapisy odrzucone przez usługę w tym samym procesie co odpowiedzi (jak w `porownanie.adaptery.pcc_stary`): klucz to dzień,
 # rodzaj, kwota i pożyczkodawca z danych zdarzenia, a wartość to kod odmowy usługi.
@@ -52,7 +55,7 @@ def _wycofaj(s: Srodowisko, z: Zdarzenie) -> None:
     dane = _dane(z.dane)
     k = kontekst(s)
     try:
-        czynnosci = usluga.lista_czynnosci(k).czynnosci
+        czynnosci = usluga.lista_czynnosci(k).wiersze
         pasujace = [c for c in czynnosci if _pasuje(c, z.dzien, dane)]
         if len(pasujace) != 1:
             raise ValueError(f"pcc: nowy silnik ma {len(pasujace)} czynności do wycofania, oczekiwano jednej")
@@ -64,12 +67,12 @@ def _wycofaj(s: Srodowisko, z: Zdarzenie) -> None:
 def odpowiedz(s: Srodowisko, q: Pytanie) -> tuple[Obserwacja, ...]:
     if q.co != PYTANIE:
         raise ValueError(f"pcc: nowy silnik nie zna pytania {q.co}")
-    if set(q.pola) - {POLE_PODATKU, POLE_TERMINU}:
-        raise ValueError(f"pcc: pytanie {PYTANIE} ma pola podatek i pcc.termin_zaplaty, podano {q.pola}")
+    if set(q.pola) - {POLE_PODATKU, POLE_TERMINU, POLE_TERMINU_PO_POWOLANIU}:
+        raise ValueError(f"pcc: pytanie {PYTANIE} ma pola podatek, pcc.termin_zaplaty i pcc.termin_po_powolaniu, podano {q.pola}")
     dane = _dane(q.dane)
     k = kontekst(s)
     try:
-        czynnosci = usluga.lista_czynnosci(k).czynnosci
+        czynnosci = usluga.lista_czynnosci(k).wiersze
     finally:
         k.conn.close()
     pasujace = [c for c in czynnosci if _pasuje(c, q.na_dzien, dane)]
@@ -88,11 +91,33 @@ def odpowiedz(s: Srodowisko, q: Pytanie) -> tuple[Obserwacja, ...]:
             wynik.append(Obserwacja(pole, Rodzaj.TEKST, BRAK_KWOTY))
         elif pole == POLE_PODATKU:
             wynik.append(Obserwacja(pole, Rodzaj.KWOTA, str(c.podatek)))
-        elif c.termin is None:
+        elif pole == POLE_TERMINU_PO_POWOLANIU:
+            po_powolaniu = _termin_po_powolaniu(c)
+            if po_powolaniu is None:
+                wynik.append(Obserwacja(pole, Rodzaj.TEKST, BRAK_TERMINU))
+            else:
+                wynik.append(Obserwacja(pole, Rodzaj.DATA, po_powolaniu.isoformat()))
+        elif (termin := _termin_zaplaty(c)) is None:
             wynik.append(Obserwacja(pole, Rodzaj.TEKST, BRAK_TERMINU))
         else:
-            wynik.append(Obserwacja(pole, Rodzaj.DATA, c.termin.dzien.isoformat()))
+            wynik.append(Obserwacja(pole, Rodzaj.DATA, termin.isoformat()))
     return tuple(wynik)
+
+
+def _termin_po_powolaniu(c: pcc_dane.Czynnosc) -> date | None:
+    if c.obliczenie is None:
+        return None
+    termin = c.obliczenie.termin(KLUCZ_TERMINU_PO_POWOLANIU)
+    return None if termin is None else termin.dzien
+
+
+def _termin_zaplaty(c: pcc_dane.Czynnosc) -> date | None:
+    # Pole `pcc.termin_zaplaty` to termin z umowy. Gdy jest termin po powołaniu (ujawniona pożyczka po końcu pięciu
+    # lat), termin z umowy już minął i nie jest terminem zapłaty, a ten ma swój klucz, więc pole jest puste.
+    if c.obliczenie is None or c.obliczenie.termin(KLUCZ_TERMINU_PO_POWOLANIU) is not None:
+        return None
+    termin = c.obliczenie.termin(KLUCZ_TERMINU_ZAPLATY)
+    return None if termin is None else termin.dzien
 
 
 def _zapis(z: Zdarzenie) -> pcc_dane.ZapiszCzynnosc:
@@ -101,7 +126,12 @@ def _zapis(z: Zdarzenie) -> pcc_dane.ZapiszCzynnosc:
     nieznane = sorted(k for k in dane if k not in typy and k not in ("rodzaj", "wartosc"))
     if nieznane:
         raise ValueError(f"pcc: nowy silnik nie zna pól {', '.join(nieznane)}")
-    pola = {klucz: _wartosc(_typ(typy[klucz]), klucz, tekst) for klucz, tekst in dane.items() if klucz not in ("rodzaj", "wartosc")}
+    # Nazwy i typy pól idą z `get_type_hints`, a typ każdej wartości zna dopiero `_wartosc`, więc słownik ma typ `Any`.
+    pola: dict[str, Any] = {
+        klucz: _wartosc(_typ(typy[klucz]), klucz, tekst)
+        for klucz, tekst in dane.items()
+        if klucz not in ("rodzaj", "wartosc")
+    }
     return pcc_dane.ZapiszCzynnosc(
         rodzaj=_enum(pcc_dane.Rodzaj, dane["rodzaj"]),
         dzien=z.dzien,

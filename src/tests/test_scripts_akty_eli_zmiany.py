@@ -84,7 +84,12 @@ def _bez_startowych(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _pusty_dziennik() -> dict[str, object]:
-    return {f"{BAZA}/DU/2026": _dziennik("DU", []), f"{BAZA}/MP/2026": _dziennik("MP", [])}
+    # OD 2026-12-15 i DZIS 2027-01-01: `zmiany` czyta listy roczne 2026 i 2027 obu dzienników.
+    return {
+        f"{BAZA}/{pub}/{rok}": _dziennik(pub, [])
+        for pub in ("DU", "MP")
+        for rok in (2026, 2027)
+    }
 
 
 def test_akt_bez_zmieniajacych_po_dniu_jest_bez_zmian(tmp_path: Path) -> None:
@@ -155,7 +160,7 @@ def test_kazde_zapytanie_poprzedza_pauza_dwoch_sekund(tmp_path: Path) -> None:
         if not zdarzenie.startswith("pauza"):
             assert serwer.zdarzenia[indeks - 1] == f"pauza {akty_eli.PRZERWA_ZAPYTAN_S}"
     assert akty_eli.PRZERWA_ZAPYTAN_S == 2.0
-    assert len(serwer.zapytania()) == 4  # metadane, odnośniki, dwa dzienniki
+    assert len(serwer.zapytania()) == 6  # metadane, odnośniki, dzienniki DU i MP za 2026 i 2027
 
 
 def test_niepelna_lista_roczna_daje_blad(tmp_path: Path) -> None:

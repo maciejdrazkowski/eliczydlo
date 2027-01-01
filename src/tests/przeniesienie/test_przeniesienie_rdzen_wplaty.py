@@ -39,8 +39,9 @@ def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(tmp_path / "stara.sqlite")
     conn.execute(
         "CREATE TABLE wplata (id INTEGER PRIMARY KEY, rodzaj TEXT, data_wplaty TEXT, okres TEXT, kwota TEXT, "
-        "uwagi TEXT, utworzono TEXT)"
+        "uwagi TEXT, utworzono TEXT, entity_id TEXT)"
     )
+    conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL, nazwa TEXT, utworzono_ts TEXT)")
     yield conn
     conn.close()
 
@@ -82,7 +83,7 @@ def test_skladki_platnika_w_jdg_daja_zus_bez_podzialu(stara: sqlite3.Connection,
     _wplata(stara, 1, "skladki_zus_platnika", "100.00")
     _wplata(stara, 2, "skladki_zus_platnika", "100.00")
 
-    cel = _przenies(stara, nowa_baza, "JDG")
+    cel = _przenies(stara, nowa_baza, "jdg")
 
     assert cel.odmowy == ()
     assert _wiersze(nowa_baza, "SELECT id, rodzaj, kwota_gr FROM wplata ORDER BY id") == [
@@ -99,7 +100,7 @@ def test_dwa_zus_bez_podzialu_w_jdg_daja_ostrzezenie_2_i_200_zl(
     _wplata(stara, 1, "skladki_zus_platnika", "100.00")
     _wplata(stara, 2, "skladki_zus_platnika", "100.00")
 
-    cel = _przenies(stara, nowa_baza, "JDG")
+    cel = _przenies(stara, nowa_baza, "jdg")
     ladowanie._ostrzezenie_zus(nowa_baza, cel)
 
     assert [(o.kod, o.liczba, o.suma_gr, o.opis) for o in cel.ostrzezenia] == [
@@ -111,7 +112,7 @@ def test_skladki_platnika_w_spolce_daja_zus_platnika(stara: sqlite3.Connection, 
     _wplata(stara, 1, "skladki_zus_platnika", "100.00")
     _wplata(stara, 2, "skladki_zus_platnika", "100.00")
 
-    cel = _przenies(stara, nowa_baza, "SPOLKA_ZOO")
+    cel = _przenies(stara, nowa_baza, "sp_zoo")
 
     assert cel.odmowy == ()
     assert _wiersze(nowa_baza, "SELECT id, rodzaj, kwota_gr FROM wplata ORDER BY id") == [
@@ -129,7 +130,7 @@ def test_rodzaje_wplat_wedlug_tabeli_i_odsetki_poza_suma_zaliczek(
     _wplata(stara, 4, "doplata_z_zeznania", "250.00", okres="2025-12")
     _wplata(stara, 5, "odsetki_zaliczek_pit", "37.00")
 
-    cel = _przenies(stara, nowa_baza, "JDG")
+    cel = _przenies(stara, nowa_baza, "jdg")
 
     assert cel.odmowy == ()
     assert _wiersze(nowa_baza, "SELECT id, rodzaj, okres, kwota_gr FROM wplata ORDER BY id") == [
@@ -146,7 +147,7 @@ def test_rodzaje_wplat_wedlug_tabeli_i_odsetki_poza_suma_zaliczek(
 def test_nieznany_rodzaj_wplaty_to_odmowa_bez_wiersza(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _wplata(stara, 1, "rodzaj_z_poza_wykazu", "10.00")
 
-    cel = _przenies(stara, nowa_baza, "JDG")
+    cel = _przenies(stara, nowa_baza, "jdg")
 
     assert [o.kod for o in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
     assert _wiersze(nowa_baza, "SELECT COUNT(*) FROM wplata") == [(0,)]
@@ -164,7 +165,7 @@ def test_skladka_platnika_bez_formy_firmy_to_odmowa(stara: sqlite3.Connection, n
 def test_kwota_z_ulamkiem_grosza_to_odmowa(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _wplata(stara, 1, "zaliczka_pit", "10.005")
 
-    cel = _przenies(stara, nowa_baza, "JDG")
+    cel = _przenies(stara, nowa_baza, "jdg")
 
     assert [o.kod for o in cel.odmowy] == ["przeniesienie.kwota_nieczytelna"]
     assert _wiersze(nowa_baza, "SELECT COUNT(*) FROM wplata") == [(0,)]
@@ -172,7 +173,7 @@ def test_kwota_z_ulamkiem_grosza_to_odmowa(stara: sqlite3.Connection, nowa_baza:
 
 def test_odtworzenie_zwraca_stare_rodzaje_i_kwoty(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _wplaty_testowe(stara)
-    _przenies(stara, nowa_baza, "JDG")
+    _przenies(stara, nowa_baza, "jdg")
     odtworzenie = _odtworzenie_z_opisu()
 
     assert _wiersze(nowa_baza, f"SELECT id, rodzaj, okres, kwota FROM ({odtworzenie}) ORDER BY id") == [
@@ -185,7 +186,7 @@ def test_odtworzenie_zwraca_stare_rodzaje_i_kwoty(stara: sqlite3.Connection, now
 
 def test_kontrola_sum_wplat_zgadza_sie_przed_i_po(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _wplaty_testowe(stara)
-    _przenies(stara, nowa_baza, "JDG")
+    _przenies(stara, nowa_baza, "jdg")
     kontrola = _kontrola_wplat()
 
     przed = stara.execute(kontrola["stary"]).fetchone()[0]

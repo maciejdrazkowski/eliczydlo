@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum, StrEnum, auto
 
-from eliczydlo.silnik.firma import Forma, StatusVat
+from eliczydlo.silnik.firma import Forma, Ksiega, StatusVat
 
 
 class OpodatkowanieNowejFirmy(Enum):
@@ -21,6 +21,21 @@ class OpodatkowanieNowejFirmy(Enum):
     KARTA = auto()
 
 
+class StatusCit(Enum):
+    """Status podatnika CIT zwykłego. Zapisywany w `profil_cit.status`, program go nie zgaduje."""
+
+    MALY = auto()
+    ROZPOCZYNAJACY = auto()
+    POZOSTALY = auto()
+
+
+class ZaliczkiCit(Enum):
+    """Sposób wpłacania zaliczek CIT zwykłego. Zapisywany w `profil_cit.zaliczki`."""
+
+    MIESIECZNE = auto()
+    KWARTALNE = auto()
+
+
 @dataclass(frozen=True, slots=True)
 class ZalozFirme:
     nip: str
@@ -30,6 +45,11 @@ class ZalozFirme:
     vat: StatusVat
     data_rozpoczecia: date
     katalog: str
+    # Wybór księgi. Spółka cywilna musi go mieć, a dla pozostałych brak znaczy księgę domyślną zestawu.
+    ksiega: Ksiega | None = None
+    # Status i zaliczki wymaga tylko zwykły CIT. Brak odpowiedzi to odmowa, bez wartości domyślnej.
+    status_cit: StatusCit | None = None
+    zaliczki_cit: ZaliczkiCit | None = None
 
 
 @dataclass(frozen=True, slots=True)

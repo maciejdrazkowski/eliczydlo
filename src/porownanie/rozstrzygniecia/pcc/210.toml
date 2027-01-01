@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/016"
+opis = "Pożyczka 20000,00 zł od osoby z art. 4a, wcześniej 30000 zł od tej osoby, pieniądze nie wpłynęły na rachunek: „do czystej wartości rzeczy i praw majątkowych ostatnio nabytych dolicza się czystą wartość rzeczy i praw majątkowych nabytych dotychczas od tego samego zbywcy” (art. 9 ust. 2 ustawy o spadkach i darowiznach), więc z kwoty wolnej zostaje 6120 zł, podatek 69 zł i termin 2026-11-24; stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/016"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=69; pcc.termin_zaplaty=2026-11-24" }

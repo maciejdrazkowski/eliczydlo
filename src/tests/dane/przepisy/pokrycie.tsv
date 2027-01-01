@@ -113,7 +113,7 @@ C1-111	N10-cykl-zycia-wspolnicy	E	zus	fakt	zus.zdrowotna_bez_zbycia	okres zaplan
 C1-112	N10-cykl-zycia-wspolnicy	E	vat	fakt	vat.vat_r_utrata_zwolnienia	ten sam przepis co V1-004
 D1-001	N11-ordynacja-terminy	E	cit	regula	cit.zbycie_udzialow	źródło kapitałowe
 D1-002	N11-ordynacja-terminy	E	cit	regula	cit.zbycie_udzialow	brak uzasadnienia w pliku losów
-D1-003	N11-ordynacja-terminy	E		czeka		J, nierozstrzygalne: warunek 9 % dla dochodów innych niż z zysków kapitałowych, art. 19 ust. 1 pkt 2 DU/1992/86; warunek nie jest wartością, a reguły cit.podatek_roku nie ma w dane; wartość 9 % ma R1-057 (cit.stawka_obnizona)
+D1-003	N11-ordynacja-terminy	E	cit	czeka		J, nierozstrzygalne: warunek 9 % dla dochodów innych niż z zysków kapitałowych, art. 19 ust. 1 pkt 2 DU/1992/86; warunek nie jest wartością, a reguły cit.podatek_roku nie ma w dane; wartość 9 % ma R1-057 (cit.stawka_obnizona)
 D1-004	N11-ordynacja-terminy	H	cit	fakt	cit.stawka_podstawowa	brak uzasadnienia w pliku losów
 D1-005	N11-ordynacja-terminy	D	cit	regula	cit.zmniejszenie_udzialow	obejmuje też ust. 4ab
 D1-006	N11-ordynacja-terminy	D	cit	regula	cit.zbycie_udzialow	ust. 1xe z proporcją z art. 12 ust. 4aa i 4ab oraz ust. 1xf; koszt z ust. 1xd i art. 16 ust. 1 pkt 8b-8e to odmowa cit.koszt_inny_sposob
@@ -788,7 +788,7 @@ P3-033	N02-ryczalt-ulgi	E	ryczalt	fakt	ryczalt.stawki_przychodow	pkt 3; kod 3 w 
 P3-034	N02-ryczalt-ulgi	E	ryczalt	fakt	ryczalt.stawka_5	pkt 5
 P3-035	N02-ryczalt-ulgi	E	ryczalt	fakt	ryczalt.stawki_przychodow	pkt 6; kod 6 w ryczalt.stawki_przychodow (0.055)
 P3-036	N02-ryczalt-ulgi	E	ryczalt	fakt	ryczalt.stawka_7	pkt 7
-P3-037	N02-ryczalt-ulgi	B		czeka		J, nierozstrzygalne: art. 12 ust. 1 pkt 4 DU/1998/930; zakres celu węższy niż R2-131 (brak ryczalt.punkt4_stawka_powiazany i ryczalt.stawka_8); klucze ryczalt.punkt4_* nieobecne w dane; podział robi stawka_przychodu
+P3-037	N02-ryczalt-ulgi	B	ryczalt	czeka		J, nierozstrzygalne: art. 12 ust. 1 pkt 4 DU/1998/930; zakres celu węższy niż R2-131 (brak ryczalt.punkt4_stawka_powiazany i ryczalt.stawka_8); klucze ryczalt.punkt4_* nieobecne w dane; podział robi stawka_przychodu
 P3-038	N02-ryczalt-ulgi	D	ryczalt	fakt	ryczalt.punkt4_stawka_powiazany;ryczalt.punkt4_powiazany	od 2027-01-01
 P3-039	N02-ryczalt-ulgi	E	ryczalt	fakt	ryczalt.stawka_8	poza ewidencją firmy, art. 15 ust. 3 i 8
 P3-040	N02-ryczalt-ulgi	D	ryczalt	czeka		los w pliku paczki: regula; krok N02-1-3; warunek wyodrębnienia przychodów
@@ -1344,8 +1344,8 @@ R1-044	REJESTR	H	pit	fakt	pit.skala	wiersz 1: stawka 0.12; bliźniaki P1a-013, P
 R1-045	REJESTR	H	pit	fakt	pit.skala	wiersz 2: stawka 0.32; bliźniaki P1a-015, P1b-031
 R1-046	REJESTR	H	pit	fakt	pit.skala	próg 120000; bliźniaki P1a-014, P1b-032
 R1-047	REJESTR	H	pit	fakt	pit.skala	zmniejszenie 3600; bliźniaki P1a-016, P1b-033
-R1-048	REJESTR	B		czeka		J, nierozstrzygalne: art. 22 ust. 2 pkt 1 DU/1991/350: 250 zł miesięcznie (pit.kup_podstawowe) i 3000 zł rocznie; klucza na roczny limit nie ma w dane; część miesięczna ma W1-064, roczna W1-065
-R1-049	REJESTR	B		czeka		J, nierozstrzygalne: art. 22 ust. 2 pkt 3 DU/1991/350: 300 zł miesięcznie i 3600 zł rocznie; klucza na roczny limit nie ma w dane; część miesięczna ma W1-066 (pit.kup_podwyzszone)
+R1-048	REJESTR	B	pit	czeka		J, nierozstrzygalne: art. 22 ust. 2 pkt 1 DU/1991/350: 250 zł miesięcznie (pit.kup_podstawowe) i 3000 zł rocznie; klucza na roczny limit nie ma w dane; część miesięczna ma W1-064, roczna W1-065
+R1-049	REJESTR	B	pit	czeka		J, nierozstrzygalne: art. 22 ust. 2 pkt 3 DU/1991/350: 300 zł miesięcznie i 3600 zł rocznie; klucza na roczny limit nie ma w dane; część miesięczna ma W1-066 (pit.kup_podwyzszone)
 R1-050	REJESTR	H	place	fakt	place.kup_zlecenie_stawka	0.20, art. 22 ust. 9 pkt 4; podstawę po składkach liczy reguła koszty; bliźniaki W1-068, S5a-076
 R1-051	REJESTR	E	pit	fakt	pit.danina_prog	1000000, art. 30h ust. 2; bliźniaki P1a-099, P1b-048
 R1-052	REJESTR	E	pit	fakt	pit.danina_stawka	0.04, art. 30h ust. 1; bliźniak P1b-047
@@ -1522,17 +1522,17 @@ R2-099	REJESTR	G	place	czeka		los w pliku paczki: regula; krok N06-place-2-5; bl
 R2-100	REJESTR	E	place	czeka		los w pliku paczki: regula; krok N06-place-2-5; art. 17c ust. 6: świadczenie 1000 zł minus zasilek_bezrobotnej; okna 30 dni program nie liczy, kwotę zasiłku podaje użytkownik
 R2-101	REJESTR	H		poza		okres 180/365 dni z art. 225 ust. 1 ustala prawo do zasiłku dla bezrobotnych poza programem; program przyjmuje tylko kwotę pobieranego zasiłku
 R2-102	REJESTR	E	place	czeka		los w pliku paczki: regula; krok N06-place-2-6; rodzaje opieki w enum z N06-place-2-14; fakty W1-125 do W1-127
-R2-103	REJESTR	E		czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 1 DU/1999/636 (dziecko do 8 lat przy zamknięciu żłobka); klucza place.opieka_wiek_zamkniecie nie ma w dane; W1-125 ma inną jednostkę (art. 33 ust. 1 pkt 1), wskazanie usunięte
-R2-104	REJESTR	E		czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 2 DU/1999/636 (chore dziecko do 14 lat); klucza place.opieka_wiek_chore nie ma w dane; W1-125 ma inną jednostkę, wskazanie usunięte
-R2-105	REJESTR	E		czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 2a DU/1999/636, warunek (orzeczenie o niepełnosprawności), wartość nd; klucza nie ma w dane; W1-126 ma inną jednostkę (art. 33 ust. 1 pkt 1a), wskazanie usunięte
-R2-106	REJESTR	E		czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 3 DU/1999/636, warunek nd; klucza nie ma w dane; W1-127 ma inną jednostkę (art. 33 ust. 1 pkt 2), wskazanie usunięte
+R2-103	REJESTR	E	place	czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 1 DU/1999/636 (dziecko do 8 lat przy zamknięciu żłobka); klucza place.opieka_wiek_zamkniecie nie ma w dane; W1-125 ma inną jednostkę (art. 33 ust. 1 pkt 1), wskazanie usunięte
+R2-104	REJESTR	E	place	czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 2 DU/1999/636 (chore dziecko do 14 lat); klucza place.opieka_wiek_chore nie ma w dane; W1-125 ma inną jednostkę, wskazanie usunięte
+R2-105	REJESTR	E	place	czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 2a DU/1999/636, warunek (orzeczenie o niepełnosprawności), wartość nd; klucza nie ma w dane; W1-126 ma inną jednostkę (art. 33 ust. 1 pkt 1a), wskazanie usunięte
+R2-106	REJESTR	E	place	czeka		J, nierozstrzygalne: art. 32 ust. 1 pkt 3 DU/1999/636, warunek nd; klucza nie ma w dane; W1-127 ma inną jednostkę (art. 33 ust. 1 pkt 2), wskazanie usunięte
 R2-107	REJESTR	H	place	fakt	place.zasilek_opieka_limit_grupa_b	art. 33 ust. 1 pkt 1a DU/1999/636: 30 dni; klucz ma 30 w tym przepisie; bliźniak W1-126
 R2-108	REJESTR	G	place	fakt	place.zasilek_opieka_limit_laczny;place.zasilek_opieka_limit_bez_grupy_a	art. 33 ust. 2 DU/1999/636: 60 dni łącznie i 30 dni, gdy opieka wyłącznie nad osobami z art. 32 ust. 1 pkt 2a, 2b i 3; klucze mają 60 i 30 w tym przepisie; bliźniaki W1-128 i W1-129 to dwa fakty tej jednostki, więc wiersz zbiorczy ma obie
 R2-109	REJESTR	G	place	fakt	place.zasilek_opieka_chore_dziecko_wiek_lat	art. 34 DU/1999/636, linia 299: wyjątek wiekowy w opiece, 2 lata; klucz w dane z tym samym przepisem; bliźniaki W1-131 i R2-110
 R2-110	REJESTR	D	place	fakt	place.zasilek_opieka_chore_dziecko_wiek_lat	bliźniak W1-131; 2 lata, art. 34 (klucz w dane ma wartość 2 z art. 34)
 R2-111	REJESTR	G	place	fakt	place.zasilek_odliczenie	bliźniak W1-107; 0.1371, minimum w regule podstawa_zasilku
 R2-112	REJESTR	H	place	fakt	place.prog_platnika_zasilkow	bliźniaki W1-109, W2-047; 20
-R2-113	REJESTR	G		czeka		J, nierozstrzygalne: art. 61 ust. 1 pkt 2 lit. a DU/1999/636, warunek (niewięcej niż 20 ubezpieczonych); klucza nie ma w dane; W1-109 ma inną jednostkę (art. 61 ust. 1 pkt 1), wskazanie usunięte
+R2-113	REJESTR	G	place	czeka		J, nierozstrzygalne: art. 61 ust. 1 pkt 2 lit. a DU/1999/636, warunek (niewięcej niż 20 ubezpieczonych); klucza nie ma w dane; W1-109 ma inną jednostkę (art. 61 ust. 1 pkt 1), wskazanie usunięte
 R2-114	REJESTR	J	place	czeka		los w pliku paczki: regula; krok N06-place-2-1; bliźniak W1-110; stan na 30 listopada
 R2-115	REJESTR	H	place	fakt	place.zasilek_wypadkowy_stawka	bliźniaki W1-132, Z1-132; 1.00
 R2-116	REJESTR	H	rdzen	fakt	rdzen.wypadkowa_udzial_malego_platnika	art. 28 ust. 1 DU/2002/1673: 50 % najwyższej stopy; klucz ma 0.50 w tym przepisie; bliźniaki W1-005 i Z1-055; połowa najwyższej stopy do 9, od 10 stopa z ZUS
@@ -1541,16 +1541,16 @@ R2-118	REJESTR	G	place	czeka		los w pliku paczki: regula; krok N06-place-2-5; bl
 R2-119	REJESTR	I	vat	fakt	vat.stawka_podstawowa	art. 146ef ust. 1 pkt 1 DU/2004/535: 23 %; klucz ma 0.23 w tym przepisie; bliźniaki V1-076 i V2-117 ten sam fakt; 8 % w tym wierszu nie jest w jego jednostce (pkt 2), ma je V1-077
 R2-120	REJESTR	G		poza		opis opcji starego CLI cytujący uchylony art. 28 (akt: 'Art. 28. (uchylony)'); to błąd tekstu starego programu, nie reguła do przeniesienia
 R2-121	REJESTR	G	vat	fakt	vat.stawka_obnizona_druga	bliźniaki V1-078, V2-119; 0.05, art. 41 ust. 2a
-R2-122	REJESTR	B		czeka		J, nierozstrzygalne: art. 24 ust. 2 DU/1991/350, spis z pozycjami; klucz usługi kpir.usluga.zapisz_spis nie przechodzi walidatora _KLUCZ (dwie kropki) i nie jest kluczem faktu; kpir.dochod_roczny nieobecny w dane; bliźniaki P5-032 i P1a-037 ta sama jednostka
+R2-122	REJESTR	B	kpir	czeka		J, nierozstrzygalne: art. 24 ust. 2 DU/1991/350, spis z pozycjami; klucz usługi kpir.usluga.zapisz_spis nie przechodzi walidatora _KLUCZ (dwie kropki) i nie jest kluczem faktu; kpir.dochod_roczny nieobecny w dane; bliźniaki P5-032 i P1a-037 ta sama jednostka
 R2-123	REJESTR	B	kpir	czeka		los w pliku paczki: regula; krok N03-1-4; bliźniaki P5-028, O2-037; PozycjaSpisu ma nazwę, ilość i cenę
-R2-124	REJESTR	G		czeka		J, nierozstrzygalne: art. 23 ust. 1 pkt 43 lit. a DU/1991/350, warunek nd; klucza kpir.vat_nieodliczony nie ma w dane; bliźniak P2-052 ta sama jednostka; V2-088 to tiret drugie (inna jednostka)
+R2-124	REJESTR	G	kpir	czeka		J, nierozstrzygalne: art. 23 ust. 1 pkt 43 lit. a DU/1991/350, warunek nd; klucza kpir.vat_nieodliczony nie ma w dane; bliźniak P2-052 ta sama jednostka; V2-088 to tiret drugie (inna jednostka)
 R2-125	REJESTR	J	ksiegi	fakt	ksiegi.zamkniecie_ksiag	art. 12 ust. 2 pkt 1 DU/1994/591, linia 315: zamknięcie ksiąg w ciągu 3 miesięcy od dnia kończącego rok obrotowy; termin, bliźniak S5b-044 ma ten sam fakt
 R2-126	REJESTR	G	ksiegi	czeka		los w pliku paczki: regula; krok N08-1-3; bliźniak S1-050; dekret ma numer unikalny w okresie i osoba_odpowiedzialna
 R2-127	REJESTR	E	ksiegi	czeka		los w pliku paczki: regula; krok N08-2-6; bliźniak S1-168
 R2-128	REJESTR	D	cit	fakt	cit.stawka_podstawowa;cit.stawka_obnizona;cit.limit_przychodow_euro	art. 19 ust. 1 pkt 1 i 2 DU/1992/86: 19 % i 9 % dla przychodów do 2 000 000 euro (pkt 2 lit. a); klucze mają 0.19, 0.09 i 2000000 EUR; bliźniaki S2a-001 i D1-004 ten sam fakt 19 %; R1-057 ten sam fakt 9 %; wiersz zbiorczy
 R2-129	REJESTR	J	place	czeka		los w pliku paczki: regula; krok N06-place-3-11; bliźniak W2-095; dzień otrzymania zapłaty
 R2-130	REJESTR	B	ryczalt	fakt	ryczalt.stawka_1;ryczalt.stawka_1b;ryczalt.stawka_2;ryczalt.stawki_przychodow;ryczalt.stawka_5;ryczalt.stawka_7;ryczalt.stawka_8	bliźniak P3-027; kody 2a, 2b, 3, 4_niska, 4_wysoka, 4_powiazany, 6 w ryczalt.stawki_przychodow; pkt 8 (2 %): ryczalt.stawka_8, krok N02-1-1; pkt 1 lit. b od 2027 w planie
-R2-131	REJESTR	B		czeka		J, nierozstrzygalne: art. 12 ust. 1 pkt 4, ta sama jednostka co P3-037; zakres celu szerszy (ryczalt.punkt4_stawka_powiazany, ryczalt.stawka_8); klucze nieobecne w dane
+R2-131	REJESTR	B	ryczalt	czeka		J, nierozstrzygalne: art. 12 ust. 1 pkt 4, ta sama jednostka co P3-037; zakres celu szerszy (ryczalt.punkt4_stawka_powiazany, ryczalt.stawka_8); klucze nieobecne w dane
 R2-132	REJESTR	G	ryczalt	czeka		los w pliku paczki: regula; krok N02-1-14; bliźniak P3-071; zapis ze znakiem minus na dowodzie wewnętrznym
 R2-133	REJESTR	H	ryczalt	fakt	ryczalt.tolerancja_ewidencji	bliźniak P3-069; 0.005
 R2-134	REJESTR	H	ordynacja	fakt	ordynacja.odsetki_handlowe	bliźniak O1-112; wartości okien to stopa referencyjna + 10 pkt (np. 0.1375 od 2026-07-01)
@@ -2848,7 +2848,7 @@ W1-061	N06-place	E	rdzen	fakt	rdzen.limit_przychodow_zwolnionych	jedna wartość
 W1-062	N06-place	E	place	czeka		los w pliku paczki: regula; krok N06-place-1-8; punkt powrot_152, lata rok_od i rok_do z umowy (N06-place-3-2); warunki z ust. 43 potwierdza oświadczenie osoby
 W1-063	N06-place	E	place	czeka		los w pliku paczki: regula; krok N06-place-1-8; punkt rodzina_153; dzieci potwierdza oświadczenie osoby
 W1-064	N06-place	B	pit	fakt	pit.kup_podstawowe	art. 22 ust. 2 pkt 1 DU/1991/350: 250 zł miesięcznie; klucz ma 250 w tym przepisie; koszt podstawowy jest w module pit, nie place; bliźniak R1-048 to wiersz zbiorczy z rocznym limitem J
-W1-065	N06-place	B		czeka		J, nierozstrzygalne: roczny limit 3000 zł z art. 22 ust. 2 pkt 1 DU/1991/350; klucza na roczny limit nie ma w dane (pit.kup_podstawowe to 250 zł miesięcznie); bliźniak R1-048 zbiorczy
+W1-065	N06-place	B	place	czeka		J, nierozstrzygalne: roczny limit 3000 zł z art. 22 ust. 2 pkt 1 DU/1991/350; klucza na roczny limit nie ma w dane (pit.kup_podstawowe to 250 zł miesięcznie); bliźniak R1-048 zbiorczy
 W1-066	N06-place	B	pit	fakt	pit.kup_podwyzszone	art. 22 ust. 2 pkt 3 DU/1991/350: 300 zł miesięcznie; klucz ma 300 w tym przepisie; bliźniak R1-049 to wiersz zbiorczy z rocznym limitem J
 W1-067	N06-place	B	place	fakt	place.kup_wiele_roczne	4500, z dojazdem place.kup_wiele_dojazd_roczne
 W1-068	N06-place	B	place	fakt	place.kup_zlecenie_stawka	podstawę po składkach liczy reguła koszty

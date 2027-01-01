@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Never
 
 from eliczydlo.moduly.pcc import usluga
 from eliczydlo.moduly.pcc.dane import (
@@ -12,8 +13,6 @@ from eliczydlo.moduly.pcc.dane import (
     DeklaracjaRodziny,
     FormaUmowy,
     ListaCzynnosci,
-    PodgladCzynnosci,
-    PodgladWycofania,
     Pozyczkodawca,
     Rodzaj,
     RodzajZmiany,
@@ -97,10 +96,11 @@ def _lista(k: Kontekst, _: Czynnosci) -> ListaCzynnosci:
     return usluga.lista_czynnosci(k)
 
 
+# Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
 type OperacjaPcc = (
-    Operacja[ZapiszCzynnosc, WynikCzynnosci, object, PodgladCzynnosci]
-    | Operacja[WycofajCzynnosc, WynikCzynnosci, object, PodgladWycofania]
-    | Operacja[Czynnosci, ListaCzynnosci, Czynnosc, object]
+    Operacja[ZapiszCzynnosc, WynikCzynnosci, Never, Never]
+    | Operacja[WycofajCzynnosc, WynikCzynnosci, Never, Never]
+    | Operacja[Czynnosci, ListaCzynnosci, Czynnosc, Never]
 )
 
 OPERACJE: tuple[OperacjaPcc, ...] = (
@@ -155,7 +155,12 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
             ),
             PoleWejscia(
                 nazwa="czesc_zwolniona",
-                etykieta="Część podwyższenia zwolniona od PCC w złotach z groszami, tylko przy podwyższeniu kapitału",
+                etykieta="Część podwyższenia zwolniona od PCC w złotach z groszami, tylko przy podwyższeniu kapitalu",
+                nieobowiazkowe=True,
+            ),
+            PoleWejscia(
+                nazwa="przewidziane_w_umowie",
+                etykieta="Czy dotychczasowa umowa przewiduje to podwyższenie (maksymalną wysokość i termin), tylko przy podwyższeniu w formie pisemnej",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
@@ -231,6 +236,7 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
                 KolumnaWyniku(nazwa="dzien", naglowek="Dzień"),
                 KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU),
                 KolumnaWyniku(nazwa="podatek", naglowek="Podatek"),
+                KolumnaWyniku(nazwa="termin_tekst", naglowek="Termin zapłaty"),
                 # Uwaga jest tylko przy czynności przeniesionej, bez niej pole jest puste.
                 KolumnaWyniku(nazwa="zdanie_o_podatku", naglowek="Uwaga", brak=""),
             ),

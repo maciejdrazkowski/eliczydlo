@@ -51,16 +51,6 @@ _WARTOSCI: dict[str, tuple[Wartosc, ...]] = {
             _ZBIORCZA_PODSTAWA,
         ),
     ),
-    "pcc.zbiorcza_okno": (
-        Wartosc(
-            "pcc.zbiorcza_okno",
-            "Okno od pierwszej czynności zbiorczej deklaracji",
-            Decimal("14"),
-            Jednostka.DNI,
-            Okno(date(2026, 2, 16), None),
-            _ZBIORCZA_PODSTAWA,
-        ),
-    ),
     "pcc.ruchomosci_stawka": (
         Wartosc(
             "pcc.ruchomosci_stawka",
@@ -104,6 +94,10 @@ class PrzepisyPcc:
             return Termin(
                 klucz, "Termin zbiorczej deklaracji PCC", None, ustawowy, _przesun_na_roboczy(ustawowy), _ZBIORCZA_PODSTAWA
             )
+        if klucz == "pcc.zbiorcza_okno":
+            # Koniec okna to 14 dni od pierwszej czynności zbiorczej deklaracji (art. 10 ust. 1a).
+            ustawowy = zdarzenie + timedelta(days=14)
+            return Termin(klucz, "Koniec okna zbiorczej deklaracji PCC", None, ustawowy, ustawowy, _ZBIORCZA_PODSTAWA)
         if klucz != "pcc.termin_zaplaty":
             raise KeyError(klucz)
         ustawowy = zdarzenie + timedelta(days=14)

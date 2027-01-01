@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+from typing import Never
+
 from eliczydlo.moduly.rdzen import usluga
 from eliczydlo.moduly.rdzen.dane import (
     AktualizujBaze,
     OpodatkowanieNowejFirmy,
+    StatusCit,
+    WpisKopii,
+    ZaliczkiCit,
     WyslijKopie,
     UstawSkroty,
     ZalozFirme,
+    ZalozonaFirma,
     ZrobKopie,
+    WynikAktualizacji,
+    WynikSkrotow,
+    WynikWysylkiKopii,
 )
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
 from eliczydlo.moduly.rdzen.przepisy import (
@@ -22,6 +31,7 @@ from eliczydlo.moduly.rdzen.przepisy import (
 )
 from eliczydlo.moduly.rdzen.usluga import Kopia
 from eliczydlo.operacje.deklaracja import (
+    KolumnaWyniku,
     Menu,
     Nazwy,
     Operacja,
@@ -31,8 +41,11 @@ from eliczydlo.operacje.deklaracja import (
     WynikPlik,
     Zakres,
 )
-from eliczydlo.silnik.firma import Forma, StatusVat
+from eliczydlo.silnik.firma import Forma, Ksiega, StatusVat
+from eliczydlo.silnik.kwoty import wartosc_tekst
+from eliczydlo.silnik.odmowa import OpisOdmowy
 from eliczydlo.silnik.pliki import Plik
+from eliczydlo.silnik.podstawa import Wartosc
 
 # Cała kopia trzyma się w pamięci przy wysyłaniu, więc większej nie wydaje się zdalnie.
 LIMIT_KOPII_BAJTOW = 256 * 1024 * 1024
@@ -51,23 +64,76 @@ NAZWY_OPODATKOWANIA: Nazwy = (
     (OpodatkowanieNowejFirmy.U_WSPOLNIKOW, "U wspólników"),
     (OpodatkowanieNowejFirmy.KARTA, "Karta podatkowa"),
 )
+NAZWY_KSIEG: Nazwy = (
+    (Ksiega.KPIR, "KPiR"),
+    (Ksiega.EWIDENCJA_RYCZALTU, "Ewidencja przychodów ryczałtu"),
+    (Ksiega.KSIEGI_RACHUNKOWE, "Księgi rachunkowe"),
+)
+NAZWY_STATUS_CIT: Nazwy = (
+    (StatusCit.MALY, "Mały podatnik"),
+    (StatusCit.ROZPOCZYNAJACY, "Podatnik rozpoczynający działalność"),
+    (StatusCit.POZOSTALY, "Pozostały podatnik"),
+)
+NAZWY_ZALICZKI_CIT: Nazwy = (
+    (ZaliczkiCit.MIESIECZNE, "Miesięczne"),
+    (ZaliczkiCit.KWARTALNE, "Kwartalne"),
+)
 NAZWY_VAT: Nazwy = (
     (StatusVat.CZYNNY, "Czynny"),
     (StatusVat.ZWOLNIONY, "Zwolniony"),
 )
 
+
 def _zdanie_przepisu(w: WynikPrzepisu) -> str:
-    wartosci = ", ".join(str(wartosc.wartosc) for wartosc in w.wartosci) or "brak wartości"
-    return f"{w.nazwa}: {wartosci}. Stan prawny na {w.stan_prawny.isoformat()}."
+    # Wynik pokazuje wartość z podstawą (FC-10), termin wzorem słowami i odmowę z podstawą
+    # ostatniej znanej wersji oraz tym, co dalej. Brzmienie tekstu ustawy nie wchodzi w jedno zdanie. Stan prawny dzień-miesiąc-rok jak w reszcie programu.
+    czesci = [_zdanie_wartosci(wartosc) for wartosc in w.wartosci]
+    if w.termin_opis:
+        czesci.append(_z_kropka(w.termin_opis))
+    if w.odmowa is not None:
+        czesci.append(_zdanie_odmowy(w.odmowa))
+    if not czesci:
+        czesci.append(_z_kropka(w.nazwa))
+    return f"{' '.join(czesci)} Stan prawny na {w.stan_prawny:%d.%m.%Y}."
+
+
+def _zdanie_wartosci(wartosc: Wartosc) -> str:
+    podstawy = "; ".join(f"{podstawa.jednostka} ({podstawa.eli})" for podstawa in wartosc.podstawy)
+    return f"Wartość {wartosc_tekst(wartosc.wartosc, wartosc.jednostka)} wynika z: {podstawy}."
+
+
+def _zdanie_odmowy(o: OpisOdmowy) -> str:
+    czesci = [_z_kropka(o.komunikat)]
+    if o.przepisy:
+        etykieta = "Ostatnia znana podstawa" if o.kod == "przepisy.brak_wartosci" else "Podstawa"
+        czesci.append(_z_kropka(f"{etykieta}: " + "; ".join(f"{p.jednostka} ({p.eli})" for p in o.przepisy)))
+    czesci.append(_z_kropka(o.co_dalej))
+    return " ".join(czesci)
+
+
+def _z_kropka(tekst: str) -> str:
+    return tekst if tekst.endswith(".") else f"{tekst}."
 
 
 def _zdanie_brakow(w: WynikBrakow) -> str:
     if not w.braki:
         return f"Na {w.rok} rok nie brakuje wartości przepisów."
-    return " ".join(f"{b.nazwa} od {b.od.isoformat()}: {b.gdzie_szukac}." for b in w.braki)
+    return " ".join(f"{b.nazwa} od {b.od.isoformat()}. Gdzie szukać: {b.gdzie_szukac}." for b in w.braki)
 
 
-OPERACJE_RDZENIA = (
+# Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
+type OperacjaRdzenia = (
+    Operacja[Kopia, Plik, Never, Never]
+    | Operacja[ZalozFirme, ZalozonaFirma, Never, Never]
+    | Operacja[AktualizujBaze, WynikAktualizacji, Never, Never]
+    | Operacja[ZrobKopie, WpisKopii, Never, Never]
+    | Operacja[WyslijKopie, WynikWysylkiKopii, Never, Never]
+    | Operacja[UstawSkroty, WynikSkrotow, Never, Never]
+    | Operacja[PokazPrzepis, WynikPrzepisu, Never, Never]
+    | Operacja[BrakiRoku, WynikBrakow, Never, Never]
+)
+
+OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
     Operacja(
         klucz="rdzen.kopia",
         nazwa="Kopia bazy",
@@ -84,13 +150,34 @@ OPERACJE_RDZENIA = (
         opis="Zakłada nową firmę: katalog, config, bazę z migracjami, podmiot, formę i profile.",
         skutek=Skutek.ZAPIS,
         polecenie=ZalozFirme,
-        wykonaj=usluga.firma_zaloz,
+        wykonaj=usluga.zaloz_w_rejestrze,
         zakres=Zakres.PROGRAM,
         pola=(
             PoleWejscia("nip", "NIP firmy"),
             PoleWejscia("nazwa", "Nazwa firmy"),
             PoleWejscia("forma", "Forma", nazwy=NAZWY_FORMY),
             PoleWejscia("opodatkowanie", "Opodatkowanie", nazwy=NAZWY_OPODATKOWANIA),
+            PoleWejscia(
+                "ksiega",
+                "Księga",
+                "Wymagana przy spółce cywilnej. O księdze decyduje opodatkowanie wspólników i limit przychodów. Przy JDG brak znaczy KPiR na skali i liniowym.",
+                nazwy=NAZWY_KSIEG,
+                nieobowiazkowe=True,
+            ),
+            PoleWejscia(
+                "status_cit",
+                "Status CIT",
+                "Tylko przy zwykłym CIT. Wybierz status podatnika.",
+                nazwy=NAZWY_STATUS_CIT,
+                nieobowiazkowe=True,
+            ),
+            PoleWejscia(
+                "zaliczki_cit",
+                "Zaliczki CIT",
+                "Tylko przy zwykłym CIT. Kwartalne tylko dla małego i rozpoczynającego (art. 25 ust. 1b ustawy o CIT).",
+                nazwy=NAZWY_ZALICZKI_CIT,
+                nieobowiazkowe=True,
+            ),
             PoleWejscia("vat", "Status VAT", nazwy=NAZWY_VAT),
             PoleWejscia("data_rozpoczecia", "Dzień rozpoczęcia"),
             PoleWejscia("katalog", "Katalog firmy", "Katalog musi być pusty albo nie istnieć."),
@@ -183,7 +270,7 @@ OPERACJE_RDZENIA = (
             PoleWejscia("jednostka", "Jednostka", "Np. art. 30c ust. 1. Tylko razem z ELI.", nieobowiazkowe=True),
             PoleWejscia("dzien", "Dzień"),
         ),
-        wynik=WynikKarta(_zdanie_przepisu),
+        wynik=WynikKarta(_zdanie_przepisu, pola=(KolumnaWyniku("brzmienie", "Brzmienie"),)),
         menu=Menu("Doradca", 10),
     ),
     Operacja(

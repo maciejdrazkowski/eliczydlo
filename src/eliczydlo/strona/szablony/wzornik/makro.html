@@ -1,6 +1,6 @@
 {# Jedna strona wzornika: jedno makro w jednym stanie. Argumenty leżą w `a` w kolejności parametrów makra. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import ikona, czynnosci, naglowek, pasek, komunikat, pusto, laduje, pary, tabela_pol, podsumowanie, pole, braki, formularz, panel, czesc, kwota_glowna, slad, warianty, zastrzezenie, potwierdzenie, wynik_wysylki, tabela, zestawienie, wyniki with context %}
+{% from "skladniki.html" import ikona, czynnosci, naglowek, pasek, komunikat, pusto, laduje, pary, tabela_pol, podsumowanie, pole, braki, formularz, formularz_prosty, droga, lista_przyciskow, panel, czesc, kwota_glowna, slad, warianty, zastrzezenie, potwierdzenie, wynik_wysylki, tabela, zestawienie, wyniki, akapit, odsylacz, pole_tekstu, karta, przycisk_passkey, kod_qr, kody_zapasowe, klucz_reczny with context %}
 {% block tytul %}Wzornik: {{ e.makro }}{% endblock %}
 {% block tresc %}
 {% set a = e.argumenty %}
@@ -19,6 +19,9 @@
 {% elif e.makro == "formularz" %}{{ formularz(a[0]) }}
 {% elif e.makro == "panel" %}{% call panel(a[0], zamknij=a[1]) %}{{ pary(a[2]) }}{% endcall %}
 {% elif e.makro == "czesc" %}{% call czesc(a[0]) %}{{ pary(a[1]) }}{% endcall %}
+{% elif e.makro == "droga" %}{% call droga(a[0], a[1], a[2]) %}{{ pole(a[3]) }}{% endcall %}
+{% elif e.makro == "lista_przyciskow" %}{{ lista_przyciskow(a[0]) }}
+{% elif e.makro == "formularz_prosty" %}{% call formularz_prosty(a[0], a[1], hx=a[2], ukryte=a[3]) %}{{ pole(a[4]) }}{% endcall %}
 {% elif e.makro == "kwota_glowna" %}{{ kwota_glowna(a[0], a[1]) }}
 {% elif e.makro == "slad" %}{{ slad(a[0]) }}
 {% elif e.makro == "warianty" %}{{ warianty(a[0]) }}
@@ -28,5 +31,13 @@
 {% elif e.makro == "tabela" %}{{ tabela(a[0]) }}
 {% elif e.makro == "zestawienie" %}{{ zestawienie(a[0]) }}
 {% elif e.makro == "wyniki" %}{{ wyniki(a[0]) }}
+{% elif e.makro == "akapit" %}{{ akapit(a[0]) }}
+{% elif e.makro == "odsylacz" %}{{ odsylacz(a[0], a[1]) }}
+{% elif e.makro == "pole_tekstu" %}{{ pole_tekstu(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]) }}
+{% elif e.makro == "karta" %}{% call karta(a[0], a[1], a[2]) %}{{ akapit(a[3]) }}{% endcall %}
+{% elif e.makro == "przycisk_passkey" %}{{ przycisk_passkey(a[0], a[1], a[2], a[3]) }}
+{% elif e.makro == "kod_qr" %}{{ kod_qr(a[0]) }}
+{% elif e.makro == "kody_zapasowe" %}{{ kody_zapasowe(a[0]) }}
+{% elif e.makro == "klucz_reczny" %}{{ klucz_reczny(a[0]) }}
 {% endif %}
 {% endblock %}

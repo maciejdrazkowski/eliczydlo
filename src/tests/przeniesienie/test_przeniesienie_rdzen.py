@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.przeniesienie.cel import Cel, RodzajOdpowiedzi, WyborSprawy
-from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
+from eliczydlo.przeniesienie.moduly.rdzen import _kursy, kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.zegar import Zegar
 
@@ -27,6 +27,41 @@ CREATE TABLE maly_podatnik_kurs (
   id INTEGER PRIMARY KEY, rok INTEGER, dzien_kursu TEXT, kurs TEXT, tabela TEXT, data_publikacji TEXT,
   wpisano_ts TEXT, entity_id TEXT);
 CREATE TABLE oss_kurs_ebc (dzien TEXT, kurs_pln TEXT, zrodlo TEXT, entity_id TEXT);
+CREATE TABLE profil_podatkowy (
+  id INTEGER PRIMARY KEY, obowiazuje_od TEXT, obowiazuje_do TEXT, forma_opodatkowania TEXT, status_vat TEXT,
+  czestotliwosc_jpk TEXT, kod_urzedu_skarbowego TEXT, nazwa_urzedu TEXT, adres_urzedu TEXT, nip_urzedu TEXT,
+  utworzono_ts TEXT, entity_id TEXT, wplaty_ryczaltu TEXT, zaliczki_sposob TEXT, posrednik_art2pkt25b INTEGER,
+  wylaczenia_art113 TEXT, metoda_kasowa INTEGER, wczesniejsza_dzialalnosc INTEGER);
+CREATE TABLE profil_vat_spolki (
+  id INTEGER PRIMARY KEY, obowiazuje_od TEXT, obowiazuje_do TEXT, status_vat TEXT, podstawa TEXT, utworzono TEXT,
+  entity_id TEXT, czestotliwosc_jpk TEXT, metoda_kasowa INTEGER);
+CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT, nazwa TEXT, utworzono_ts TEXT);
+CREATE TABLE przeksztalcenie (id INTEGER PRIMARY KEY, data_wpisu_krs TEXT, entity_id TEXT);
+CREATE TABLE ubezpieczony (
+  id INTEGER PRIMARY KEY, imie TEXT, nazwisko TEXT, pesel TEXT, rola TEXT, aktywny INTEGER, utworzono_ts TEXT,
+  entity_id TEXT, adres_wojewodztwo TEXT, adres_powiat TEXT, adres_gmina TEXT, adres_miejscowosc TEXT,
+  adres_ulica TEXT, adres_nr_domu TEXT, adres_nr_lokalu TEXT, adres_kod_pocztowy TEXT, kod_urzedu_skarbowego TEXT,
+  prawo_emerytury_renty TEXT, stopien_niepelnosprawnosci TEXT, nazwisko_rodowe TEXT, obywatelstwo TEXT,
+  kod_zawodu TEXT, zameldowanie_kod TEXT, zameldowanie_miejscowosc TEXT, zameldowanie_gmina TEXT,
+  zameldowanie_ulica TEXT, zameldowanie_dom TEXT, zameldowanie_lokal TEXT, zameldowanie_telefon TEXT,
+  zamieszkanie_kod TEXT, zamieszkanie_miejscowosc TEXT, zamieszkanie_gmina TEXT, zamieszkanie_ulica TEXT,
+  zamieszkanie_dom TEXT, zamieszkanie_lokal TEXT, zamieszkanie_telefon TEXT, korespondencja_kod TEXT,
+  korespondencja_miejscowosc TEXT, korespondencja_ulica TEXT, korespondencja_dom TEXT, korespondencja_lokal TEXT,
+  korespondencja_telefon TEXT, kod_oddzialu_nfz TEXT);
+CREATE TABLE umowa (
+  id INTEGER PRIMARY KEY, rodzaj TEXT, nazwa TEXT, kontrahent TEXT, numer TEXT, data_wygasniecia TEXT,
+  bezterminowa INTEGER, dokument_id INTEGER, uwagi TEXT, utworzono TEXT, entity_id TEXT, zamknieta_dnia TEXT);
+CREATE TABLE wspolnik_spolki (
+  id INTEGER PRIMARY KEY, nazwa TEXT, udzial_licznik INTEGER, udzial_mianownik INTEGER, forma_opodatkowania TEXT,
+  wpisano_ts TEXT, entity_id TEXT, obowiazuje_od TEXT, obowiazuje_do TEXT);
+CREATE TABLE okres_zawieszenia (
+  id INTEGER PRIMARY KEY, od TEXT, "do" TEXT, podstawa TEXT, utworzono TEXT, entity_id TEXT,
+  przychody_kasowe INTEGER, rejestr TEXT);
+CREATE TABLE kontrahenci_cache (nip TEXT, nazwa TEXT, adres TEXT, data_zapisu TEXT, status_vat TEXT, entity_id TEXT);
+CREATE TABLE kontrahent_powiazany (identyfikator TEXT, podmiot_powiazany INTEGER, utworzono_ts TEXT, entity_id TEXT);
+CREATE TABLE zmiana_ustawienia (
+  id INTEGER PRIMARY KEY, klucz TEXT, z_wartosci TEXT, na_wartosc TEXT, obowiazuje_od TEXT, zastosowano_ts TEXT,
+  dziennik_wpis_id INTEGER, entity_id TEXT);
 """
 
 NOWE_TABELE = """
@@ -108,6 +143,21 @@ def test_kursy_o_roznym_cel_daja_dwa_wiersze(stara: sqlite3.Connection, nowa: sq
 
     cele = [r[0] for r in nowa.execute("SELECT cel FROM kurs_waluty ORDER BY cel").fetchall()]
     assert cele == ["maly_podatnik", "sme_euro"]
+
+
+def test_kod_waluty_zapisany_jako_bajty_przenosi_sie_jako_tekst(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection
+) -> None:
+    # BLOB w kolumnie tekstowej wraca z bazy jako bajty, a przeniesienie ma dać `EUR`, nie `b'EUR'`.
+    stara.execute(
+        "INSERT INTO kurs_ebc_waluty (rok, waluta, kurs, dzien_kursu) VALUES (2026, ?, '4.2500', '2026-03-31')",
+        (b"EUR",),
+    )
+
+    # Same kursy, bez reszty kartotek, bo ta fixture nie ma ich tabel.
+    _kursy(Zrodlo(polaczenie=stara, konfiguracja={}), Cel(nowa, (), ZEGAR))
+
+    assert nowa.execute("SELECT cel, waluta FROM kurs_waluty").fetchall() == [("sme_waluta", "EUR")]
 
 
 def test_kursy_4_2500_i_4_2501_na_ten_sam_klucz_to_sprawa(

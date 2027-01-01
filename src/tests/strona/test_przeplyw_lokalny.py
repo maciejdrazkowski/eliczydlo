@@ -19,16 +19,16 @@ from fastapi.testclient import TestClient
 from eliczydlo.okno import wybor
 from eliczydlo.operacje.deklaracja import WynikLista
 from eliczydlo.operacje.rejestr import REJESTR
-from eliczydlo.przeniesienie import gotowosc
-from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import start
-from eliczydlo.strona.ekrany import EKRANY
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, firmy
+from eliczydlo.strona.ekrany import EKRANY, Ekran
+from eliczydlo.strona.firmy import firmy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.lokalna import Bilety, Koniec, zbuduj_lokalna
 from eliczydlo.strona.menu import adres_operacji
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from tests.atrapy.gotowosc import podmien_gotowe
 from tests.atrapy.srodowisko import srodowisko_bez_operacji
 
 ORIGIN = "http://127.0.0.1:43127"
@@ -36,7 +36,6 @@ KLUCZ = "klucz-przeplyw"
 CSRF = "csrf-przeplyw"
 NIP_A = "1122004005"
 NIP_B = "1234563218"
-MODULY = ("rdzen", "faktury", "bank", "vat", "ordynacja", "pcc", "kpir", "pit", "zus", "ryczalt", "ksiegi", "cit")
 # Odnośniki i formularze w HTML: `href`, `action` i `hx-post` z adresem programu
 _HREF = re.compile(r'href="(/[^"#?]*)')
 _ACTION = re.compile(r'(?:action|hx-post)="(/[^"#?]*)')
@@ -53,12 +52,15 @@ def _ustawienia(katalog: Path, tryb: Tryb) -> UstawieniaStrony:
     )
 
 
-def _program(ust: UstawieniaStrony, firma_id: str, rejestr: object | None = None) -> tuple[object, TestClient]:
-    # Składa aplikację tą samą funkcją co `uruchom_lokalna`; `rejestr` podmienia tylko środowisko testu
+def _program(
+    ust: UstawieniaStrony, firma_id: str, rejestr: object | None = None, ekrany: tuple[Ekran, ...] = ()
+) -> tuple[object, TestClient]:
+    # Składa aplikację tą samą funkcją co `uruchom_lokalna`; `rejestr` podmienia tylko środowisko testu.
+    # Pusty rejestr nie ma modułu pcc, więc bez własnych ekranów; prawdziwy rejestr bierze `EKRANY`.
     sr = srodowisko_bez_operacji(ust.rejestr.parent)
     if rejestr is not None:
         sr = dataclasses.replace(sr, rejestr=rejestr)  # type: ignore[arg-type]
-    app = zbuduj_lokalna(ust, sr, Bilety(), KLUCZ, Koniec())
+    app = zbuduj_lokalna(ust, sr, Bilety(), KLUCZ, Koniec(), ekrany=ekrany)
     magazyn = cast("dict[str, Tozsamosc]", app.state.sesje)  # type: ignore[attr-defined]
     magazyn[KLUCZ] = Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)
     klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)  # type: ignore[arg-type]
@@ -105,14 +107,16 @@ def _ma_trase(app: object, metoda: str, sciezka: str) -> bool:
     return False
 
 
-def _odnosniki(html: str) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(_HREF.findall(html) + _ACTION.findall(html)))
+def _odnosniki(html: str) -> tuple[tuple[str, str], ...]:
+    # Odnośnik to GET, a formularz i `hx-post` to POST, więc każdy adres sprawdza się z właściwą metodą
+    pary = [("GET", adres) for adres in _HREF.findall(html)] + [("POST", adres) for adres in _ACTION.findall(html)]
+    return tuple(dict.fromkeys(pary))
 
 
 @pytest.fixture
 def gotowe(monkeypatch: pytest.MonkeyPatch) -> None:
     # Lista gotowości jest pusta w produkcji, więc założenie firmy w teście wymaga gotowych modułów
-    monkeypatch.setattr(gotowosc, "GOTOWE", tuple(gotowosc.Gotowosc(modul=m, gdy=Gdy()) for m in MODULY))
+    podmien_gotowe(monkeypatch)
 
 
 def test_nowa_firma_z_listy_wraca_z_firma_b_a_nienaruszona(tmp_path: Path, gotowe: None) -> None:
@@ -188,8 +192,7 @@ def test_odnosniki_z_listy_firm_maja_trase_w_trybie(tmp_path: Path, tryb: Tryb) 
     ust = _ustawienia(tmp_path, tryb)
     _firma(tmp_path, ust, NIP_A, "Firma A")
     app, klient = _program(ust, NIP_A)
-    for adres in _odnosniki(klient.get("/firmy").text):
-        metoda = "POST" if adres.startswith("/firmy/") and adres.endswith("/otworz") else "GET"
+    for metoda, adres in _odnosniki(klient.get("/firmy").text):
         assert _ma_trase(app, metoda, adres), f"{tryb.name}: brak trasy {metoda} {adres}"
 
 
@@ -205,7 +208,7 @@ def test_kazda_pozycja_menu_dodaj_i_czynnosc_ma_trase_w_programie(tmp_path: Path
     # Cały rejestr programu, nie przykładowy: każdy adres z menu, przycisku „Dodaj”, czynności wiersza i ekranu
     ust = _ustawienia(tmp_path, Tryb.LOKALNY)
     _firma(tmp_path, ust, NIP_A, "Firma A")
-    app, _ = _program(ust, NIP_A, rejestr=REJESTR)
+    app, _ = _program(ust, NIP_A, rejestr=REJESTR, ekrany=EKRANY)
     adresy: set[str] = set()
     for op in REJESTR.wszystkie():
         if op.menu is not None:

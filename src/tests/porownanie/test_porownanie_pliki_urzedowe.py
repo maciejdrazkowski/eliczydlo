@@ -252,13 +252,16 @@ def test_blad_xsd_ma_limit_piecu_pozycji(katalogi: Katalogi) -> None:
 
 
 def test_import_z_katalogu_wspolnego_przechodzi_xsd(katalogi: Katalogi) -> None:
+    # Import bez `namespace` wymaga schematu bez przestrzeni nazw, więc wspólny schemat ma własną przestrzeń.
     (katalogi.wspolne / "wspolny.xsd").write_text(
-        NAGLOWEK_XSD + '  <xs:simpleType name="Kwota"><xs:restriction base="xs:decimal"/></xs:simpleType>\n</xs:schema>\n',
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:wspolny">\n'
+        '  <xs:simpleType name="Kwota"><xs:restriction base="xs:decimal"/></xs:simpleType>\n</xs:schema>\n',
         encoding="utf-8",
     )
     (katalogi.schematy / "JPK.xsd").write_text(
         NAGLOWEK_XSD
-        + '  <xs:import schemaLocation="http://przyklad.pl/wspolny.xsd"/>\n'
+        + '  <xs:import namespace="urn:wspolny" schemaLocation="http://przyklad.pl/wspolny.xsd"/>\n'
         + '  <xs:element name="Plik" type="xs:decimal"/>\n</xs:schema>\n',
         encoding="utf-8",
     )

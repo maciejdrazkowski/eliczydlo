@@ -31,6 +31,7 @@ from eliczydlo.operacje.deklaracja import (
     StanWykonania,
     WynikKarta,
     WynikLista,
+    WynikPlik,
 )
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
@@ -39,11 +40,12 @@ from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVa
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.pliki import Plik
 from tests.atrapy.porty import atrapy_portow
-from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import operacje
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
-from eliczydlo.strona.firmy import WpisFirmy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy
 from eliczydlo.strona.operacje import EkranOperacji, komunikat_wykonania
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.rama import miesiac_adresu
@@ -51,7 +53,7 @@ from eliczydlo.strona.widok import Komunikat, Rama, Ton
 
 ID = "0123456789abcdef0123456789abcdef"
 CSRF = "token-testowy"
-ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32))
+ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32, tzinfo=WARSZAWA))
 CECHY_CZYNNY = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
 CECHY_ZWOLNIONY = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.ZWOLNIONY)
 
@@ -411,11 +413,73 @@ def test_kopia_kazdy_post_daje_409(fasada: Fasada) -> None:
 
 
 def test_kopia_odczyt_przez_post_przechodzi(fasada: Fasada) -> None:
-    # Decyzja 42: odczyt idzie POST-em i w kopii przechodzi, bo nic nie zapisuje
+    # Odczyt idzie POST-em i w kopii przechodzi, bo nic nie zapisuje
     fasada.tylko_odczyt = True
     odpowiedz = _klient().post("/op/bank/rachunki?miesiac=2026-11", data=_post_dane(bank="PKO"))
     assert odpowiedz.status_code == 200
     assert fasada.odczyty == [PokazRachunki(okres=Okres.miesiac(2026, 11), bank="PKO")]
+
+
+@dataclass(frozen=True, slots=True)
+class PobierzPlik:
+    pass
+
+
+def pobierz_plik(k: Kontekst, d: PobierzPlik) -> Plik:
+    # Atrapa: wynik podaje `fasada.wynik_odczytu`, więc ta funkcja nie jest wołana
+    return Plik(nazwa="pusty.bin", typ_mime="application/octet-stream", tresc=b"")
+
+
+PLIK_ODCZYTU = Operacja(
+    klucz="bank.pobierz_plik",
+    nazwa="Pobierz plik",
+    skutek=Skutek.ODCZYT,
+    opis="Oddaje plik z wynikiem odczytu.",
+    polecenie=PobierzPlik,
+    wykonaj=pobierz_plik,
+    pola=(),
+    wynik=WynikPlik(limit_bajtow=1024),
+)
+
+
+def _klient_z_operacja(op: Operacja) -> TestClient:
+    app = FastAPI()
+    app.add_exception_handler(Odmowa, _odmowa)
+    ust = _ustawienia()
+    app.state.ustawienia = ust
+    app.state.ekrany = ()
+    sr = replace(_srodowisko(), rejestr=Rejestr(moduly=(SimpleNamespace(OPERACJE=(op,)),)))
+    operacje.podlacz_operacje(app, ust, sr)
+    return TestClient(app)
+
+
+def test_wynik_plikowy_odczytu_idzie_pobraniem_po_post(fasada: Fasada) -> None:
+    fasada.wynik_odczytu = Plik(
+        nazwa="eliczydlo-kopia-1122004005.sqlite", typ_mime="application/vnd.sqlite3", tresc=b"SQLite format 3\x00"
+    )
+    odpowiedz = _klient_z_operacja(PLIK_ODCZYTU).post("/op/bank/pobierz_plik", data=_post_dane())
+    assert odpowiedz.status_code == 200
+    assert odpowiedz.content == b"SQLite format 3\x00"
+    assert odpowiedz.headers["content-type"] == "application/octet-stream"
+    assert odpowiedz.headers["content-disposition"].startswith(
+        "attachment; filename*=UTF-8''eliczydlo-kopia-1122004005"
+    )
+    assert odpowiedz.headers["x-content-type-options"] == "nosniff"
+
+
+def test_wynik_plikowy_przez_get_nie_uruchamia_operacji(fasada: Fasada) -> None:
+    # GET tylko rysuje formularz: operacja, która zapisuje kopię, nie rusza się bez tokenu CSRF z POST-u
+    odpowiedz = _klient_z_operacja(PLIK_ODCZYTU).get("/op/bank/pobierz_plik")
+    assert odpowiedz.status_code == 200
+    assert "attachment" not in odpowiedz.headers.get("content-disposition", "")
+    assert fasada.odczyty == []
+
+
+def test_wynik_plikowy_ponad_limit_operacji_to_odmowa(fasada: Fasada) -> None:
+    fasada.wynik_odczytu = Plik(nazwa="duzy.sqlite", typ_mime="application/vnd.sqlite3", tresc=b"x" * 2048)
+    odpowiedz = _klient_z_operacja(PLIK_ODCZYTU).post("/op/bank/pobierz_plik", data=_post_dane())
+    assert odpowiedz.status_code == 400
+    assert "Wynik ma 2048 bajtów, a limit tej operacji to 1024." in odpowiedz.text
 
 
 def test_kopia_zapis_i_wysylka_daja_odmowe_bramki() -> None:
@@ -460,10 +524,10 @@ def test_ekran_dostaje_dwie_firmy_z_rejestru(fasada: Fasada) -> None:
 
 
 def test_podlacz_operacje_nie_przyjmuje_ekranow_bo_leza_w_app_state() -> None:
-    # Decyzja 44: ekrany leżą w app.state i są jednym źródłem dla tras, ramy i menu, więc nie są parametrem
+    # Ekrany leżą w app.state i są jednym źródłem dla tras, ramy i menu, więc nie są parametrem
     assert list(inspect.signature(operacje.podlacz_operacje).parameters) == ["app", "ust", "sr"]
 
 
-def test_tabela_operacji_ma_argument_rejestr_zgodnie_z_decyzja_139() -> None:
-    # Decyzja 139: `rejestr` daje napis przycisku „Dodaj”, a `WynikCzynnosci` ma pole `id`; oba odstępstwa zostają
+def test_tabela_operacji_ma_argument_rejestr() -> None:
+    # `rejestr` daje napis przycisku „Dodaj”, bo sama lista nie zna nazwy operacji dodania
     assert list(inspect.signature(operacje.tabela_operacji).parameters) == ["k", "op", "wynik", "parametry", "rejestr"]

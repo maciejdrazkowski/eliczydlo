@@ -129,7 +129,7 @@ def _sql(drzewo_skladni: ast.Module, tabele: tuple[str, ...], plik: Path) -> Ite
             yield Uzycie(plik, gora.lineno, RodzajUzycia.SQL, ", ".join(nazwy))
 
 
-def _gora_zlozenia(wezel: ast.AST, rodzice: dict[ast.AST, ast.AST]) -> ast.AST:
+def _gora_zlozenia(wezel: ast.expr, rodzice: dict[ast.AST, ast.AST]) -> ast.expr:
     # Wspina się po `+`, `%`, f-stringu i `.format(...)`, żeby jedno zapytanie dało jedną pozycję.
     gora = wezel
     while True:
@@ -138,8 +138,11 @@ def _gora_zlozenia(wezel: ast.AST, rodzice: dict[ast.AST, ast.AST]) -> ast.AST:
             gora = rodzic
         elif isinstance(rodzic, ast.JoinedStr):
             gora = rodzic
-        elif isinstance(rodzic, ast.Attribute) and rodzic.attr == "format" and isinstance(rodzice.get(rodzic), ast.Call):
-            gora = rodzice[rodzic]
+        elif isinstance(rodzic, ast.Attribute) and rodzic.attr == "format":
+            wolanie = rodzice.get(rodzic)
+            if not isinstance(wolanie, ast.Call):
+                return gora
+            gora = wolanie
         else:
             return gora
 

@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/008"
+opis = "Stary program nie liczy zmiany umowy spółki z o.o. w formie pisemnej, a nowy odmawia pcc.forma_pisemna_za_malo, bo przy podwyższeniu kapitału zakładowego program przyjmuje tylko S24 albo akt notarialny. Przepis: DU/2000/959 art. 1 ust. 3 pkt 2: „przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/008"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.forma_pisemna_za_malo" }

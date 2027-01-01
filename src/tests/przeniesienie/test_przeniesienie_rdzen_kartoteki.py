@@ -205,7 +205,7 @@ CREATE TABLE oswiadczenie (
 
 # Config firmy w starej bazie: NIP, regon, forma i początek działalności. Dzień jako data TOML.
 KONFIG_FIRMY: Mapping[str, object] = {
-    "firma": {"nip": "1122003017", "regon": "123456785", "forma_prawna": "SPOLKA_CYWILNA"},
+    "firma": {"nip": "1122003017", "regon": "123456785", "forma_prawna": "sp_cywilna"},
     "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1)},
 }
 
@@ -291,7 +291,7 @@ def _wiersze(baza: sqlite3.Connection, sql: str) -> list[tuple[object, ...]]:
 def test_podmiot_bierze_nip_regon_i_daty_z_configu(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
-    _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01 10:00:00"})
+    _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01T10:00:00.000Z"})
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara)
 
@@ -309,7 +309,7 @@ def test_podmiot_bierze_nip_regon_i_daty_z_configu(
 
 def test_podmiot_bez_nip_to_odmowa(stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]) -> None:
     _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna"})
-    konfiguracja: Mapping[str, object] = {"firma": {"forma_prawna": "SPOLKA_CYWILNA"}, "dzialalnosc": {"data_rozpoczecia": "2019-04-01"}}
+    konfiguracja: Mapping[str, object] = {"firma": {"forma_prawna": "sp_cywilna"}, "dzialalnosc": {"data_rozpoczecia": "2019-04-01"}}
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara, konfiguracja=konfiguracja)
 
@@ -320,8 +320,8 @@ def test_podmiot_bez_nip_to_odmowa(stara: sqlite3.Connection, nowa_baza: Callabl
 def test_podmiot_bez_daty_rozpoczecia_pyta_uzytkownika(
     stara: sqlite3.Connection, nowa_baza: Callable[[str], sqlite3.Connection]
 ) -> None:
-    _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna"})
-    konfiguracja: Mapping[str, object] = {"firma": {"nip": "1122003017", "forma_prawna": "JDG"}}
+    _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01T10:00:00.000Z"})
+    konfiguracja: Mapping[str, object] = {"firma": {"nip": "1122003017", "forma_prawna": "jdg"}}
     odpowiedzi = {**ODPOWIEDZI_DOMYSLNE, "rdzen.podmiot_data_rozpoczecia": "2019-04-01"}
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara, odpowiedzi=odpowiedzi, konfiguracja=konfiguracja)
@@ -446,6 +446,7 @@ def test_wspolnik_spolki_przenosi_okno_i_odmawia_nieznanej_formy(
             "udzial_licznik": 1,
             "udzial_mianownik": 2,
             "forma_opodatkowania": "skala",
+            "wpisano_ts": "2026-01-01T10:00:00.000Z",
             "obowiazuje_od": "2026-01-01",
             "obowiazuje_do": None,
         },
@@ -459,6 +460,7 @@ def test_wspolnik_spolki_przenosi_okno_i_odmawia_nieznanej_formy(
             "udzial_licznik": 1,
             "udzial_mianownik": 2,
             "forma_opodatkowania": "karta",
+            "wpisano_ts": "2026-01-01T10:00:00.000Z",
             "obowiazuje_od": "2026-01-01",
             "obowiazuje_do": None,
         },
@@ -518,8 +520,8 @@ def test_kontrahenci_cache_i_powiazany_daja_jeden_wiersz(
         ("1122003017", "PL1122003017", "Dostawca Testowy", "ul. Przykładowa 1", 1)
     ]
     assert _wiersze(nowa, "SELECT stara_tabela, stare_id FROM przeniesienie_id ORDER BY stara_tabela") == [
-        ("kontrahent_powiazany", "PL1122003017"),
         ("kontrahenci_cache", "1122003017"),
+        ("kontrahent_powiazany", "PL1122003017"),
     ]
 
 
@@ -598,7 +600,7 @@ def _profil_podatkowy(stara: sqlite3.Connection, id_: int, **zmiany: object) -> 
 
 
 def _podmiot_firmy(stara: sqlite3.Connection) -> None:
-    _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01 10:00:00"})
+    _wstaw(stara, "podmiot", {"id": 1, "entity_id": "e1", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01T10:00:00.000Z"})
 
 
 def test_wczesniejsza_dzialalnosc_ustawiona_daje_oswiadczenie_na_rok_rozpoczecia(

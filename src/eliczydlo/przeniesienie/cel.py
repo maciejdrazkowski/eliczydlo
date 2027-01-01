@@ -97,6 +97,8 @@ class Cel:
         self._wstawione: dict[tuple[str, str, str], int] = {}
         self._otwarte: dict[str, SprawaPrzeniesienia] = {}
         self._odpowiedziane: set[str] = set()
+        # Każda sprawa, o którą zapytał moduł, z odpowiedzią albo bez niej
+        self._zapytane: set[str] = set()
         self._odmowy: list[OdmowaPrzeniesienia] = []
         self._ostrzezenia: list[OstrzezeniePrzeniesienia] = []
         self._przyjete: list[PrzyjetaRoznica] = []
@@ -109,6 +111,11 @@ class Cel:
     @property
     def odmowy(self) -> tuple[OdmowaPrzeniesienia, ...]:
         return tuple(self._odmowy)
+
+    @property
+    def nieuzyte_wybory(self) -> tuple[str, ...]:
+        """Sprawy z odpowiedzią, o które żaden moduł nie zapytał. Odpowiedź na nią nie wpływa na wynik."""
+        return tuple(sprawa for sprawa in self._wybory if sprawa not in self._zapytane)
 
     @property
     def ostrzezenia(self) -> tuple[OstrzezeniePrzeniesienia, ...]:
@@ -133,7 +140,8 @@ class Cel:
     def wstaw(
         self,
         tabela: str,
-        wiersz: Mapping[str, SqlWartosc],
+        # BLOB, np. `plik_oczekujacy.bajty`, zapisuje się jako bajty, więc zwykły SqlWartosc go nie obejmuje.
+        wiersz: Mapping[str, SqlWartosc | bytes],
         *,
         zrodla: tuple[Pochodzenie, ...],
         id: int | None = None,
@@ -163,7 +171,7 @@ class Cel:
             nowe = self._nastepne_id(tabela)
 
         kolumny = list(wiersz.keys())
-        wartosci: list[SqlWartosc] = [wiersz[kolumna] for kolumna in kolumny]
+        wartosci: list[SqlWartosc | bytes] = [wiersz[kolumna] for kolumna in kolumny]
         for kolumna in kolumny:
             _nazwa(kolumna)
         kolumny.append("id")
@@ -277,9 +285,11 @@ class Cel:
 
     def _otworz(self, sprawa: SprawaPrzeniesienia) -> None:
         # Ta sama sprawa może pytać wielokrotnie w jednym ładowaniu, a raport pokazuje ją raz.
+        self._zapytane.add(sprawa.sprawa)
         self._otwarte.setdefault(sprawa.sprawa, sprawa)
 
     def _zamknij(self, sprawa: str) -> None:
+        self._zapytane.add(sprawa)
         self._otwarte.pop(sprawa, None)
         self._odpowiedziane.add(sprawa)
 

@@ -41,7 +41,7 @@ def _ustawienia(katalog: Path, tryb: Tryb) -> UstawieniaStrony:
 
 def _klient(katalog: Path, tryb: Tryb) -> TestClient:
     ust = _ustawienia(katalog, tryb)
-    app = utworz(ust, srodowisko_bez_operacji(katalog))
+    app = utworz(ust, srodowisko_bez_operacji(katalog), ekrany=())
     if tryb is Tryb.LOKALNY:
         # Produkcyjna strona lokalna montuje tę trasę tak samo: `podlacz_start` z funkcją zakończenia
         podlacz_start(app, ust, lambda _kod: None)

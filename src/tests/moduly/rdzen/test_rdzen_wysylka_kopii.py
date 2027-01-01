@@ -33,6 +33,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.porty import CelKopii, PortKopiiZdalnej, Porty
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY
+from tests.atrapy.gotowosc import podmien_gotowe
 from tests.atrapy.kontekst import ID_POLECENIA_TESTOWY, kontekst_testowy
 from tests.atrapy.porty import AtrapaKopiiZdalnej, atrapy_portow
 from tests.silnik.przepisy_testowe import PrzepisyTestowe
@@ -41,6 +42,12 @@ from eliczydlo.silnik.baza import otworz
 NIP = "1234563218"
 ZEGAR_ZALOZENIA = Zegar(datetime(2027, 1, 1, 12, 0, tzinfo=UTC))
 ZEGAR_WYSYLKI = datetime(2027, 3, 31, 10, 0, tzinfo=WARSZAWA)
+
+
+@pytest.fixture(autouse=True)
+def gotowe_moduly(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Każdy test zakłada firmę usługą, a produkcyjna lista GOTOWE jest pusta
+    podmien_gotowe(monkeypatch)
 
 
 def _cel(nazwa: str, *, szyfrowanie: str = "true", aktywny: str = "true") -> str:
@@ -116,7 +123,7 @@ def _atrapa(k: Kontekst) -> AtrapaKopiiZdalnej:
 
 
 def _katalog(k: Kontekst) -> Path:
-    return k.config.parent / "kopie"
+    return k.config.parent / "kopie-ksiag"
 
 
 def _nazwy_kopii(k: Kontekst) -> tuple[str, ...]:
@@ -347,6 +354,20 @@ def test_retencja_nie_kasuje_ostatniej_kopii(k: Kontekst) -> None:
 
     assert wynik.skasowane == ()
     assert _nazwy_kopii(k) == (_nazwa(jedyna),)
+
+
+def test_retencja_nie_rusza_starych_zrzutow_w_tym_samym_katalogu(k: Kontekst) -> None:
+    # Firma przeniesiona ze starego programu ma w configu katalog zrzutów starego programu. Zrzut z dawnej daty
+    # nie jest kopią nowych ksiąg, więc retencja go nie kasuje i nie liczy jako kopii.
+    stary = _katalog(k) / f"eliczydlo-{NIP}-20260101T100000Z.db"
+    stary.write_bytes(b"zrzut starego programu")
+    stara = _zestaw_marcowy(k)
+
+    wynik = usluga.wyslij_kopie(k, WyslijKopie())
+
+    assert wynik.skasowane == (_nazwa(stara),)
+    assert stary.read_bytes() == b"zrzut starego programu"
+    assert stary.name not in _nazwy_kopii(k)
 
 
 def test_nieudane_kasowanie_daje_uwage_i_nie_zatrzymuje_wysylki(

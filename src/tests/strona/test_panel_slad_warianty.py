@@ -1,4 +1,4 @@
-"""Panel, ślad kwoty i warianty: przykłady z opisu FH-05 sprawdzone na wyrenderowanym HTML."""
+"""Panel, ślad kwoty i warianty sprawdzone na wyrenderowanym HTML."""
 
 from __future__ import annotations
 

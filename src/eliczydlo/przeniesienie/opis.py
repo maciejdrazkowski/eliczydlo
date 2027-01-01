@@ -112,13 +112,13 @@ def sprawdz_kompletnosc(
     braki: list[str] = []
     tabele: dict[str, OpisTabeli] = {}
     kontrolowane: set[str] = set()
-    for opis in opisy:
-        for tabela in opis.tabele:
+    for modul in opisy:
+        for tabela in modul.tabele:
             if tabela.stara in tabele:
                 braki.append(_brak("niezgodne", f"tabela {tabela.stara} jest opisana w dwóch miejscach"))
             else:
                 tabele[tabela.stara] = tabela
-        for kontrola in opis.kontrole:
+        for kontrola in modul.kontrole:
             kontrolowane.update(kontrola.kolumny)
     # Liczba starych tabel wpadających do nowej tabeli, bo tylko wtedy odtworzenie musi wiązać przez mapę id.
     zrodla = Counter(nowa for nowe in los_tabel.values() for nowa in nowe)
@@ -138,14 +138,14 @@ def sprawdz_kompletnosc(
         )
 
     for stara, tabela in tabele.items():
-        kolumny_starej = schemat.get(stara)
-        if kolumny_starej is None:
+        kolumny_pliku = schemat.get(stara)
+        if kolumny_pliku is None:
             braki.append(_brak("stary_schemat", f"tabela {stara} nie ma w starym pliku"))
             continue
         braki.extend(
             _brak("stary_schemat", f"{stara}.{kolumna} nie ma w starym pliku")
             for kolumna in tabela.kolumny
-            if kolumna not in kolumny_starej
+            if kolumna not in kolumny_pliku
         )
         # Brak wiersza w los_tabel.tsv zgłasza pętla po schemacie, więc tu go nie powtarzam.
         if stara not in los_tabel:

@@ -36,7 +36,7 @@ from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Okno, OkresCech,
 from eliczydlo.silnik.kontekst import Kontekst, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from tests.atrapy.porty import atrapy_portow
-from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import dodatki_potwierdzenia, operacje
 from eliczydlo.strona.dodatki_potwierdzenia import Dodatek, DodatekPotwierdzenia
 from eliczydlo.strona.odmowy import status_odmowy
@@ -47,7 +47,7 @@ from eliczydlo.strona.widok import Odbiorca, Rama, StanWysylki
 ID = "0123456789abcdef0123456789abcdef"
 CSRF = "token-testowy"
 SKROT = "a1b2c3d4e5f60718"
-ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32))
+ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32, tzinfo=WARSZAWA))
 ZLE_SKROT = "0000000000000000"
 
 

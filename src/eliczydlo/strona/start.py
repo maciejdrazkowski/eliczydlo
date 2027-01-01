@@ -10,7 +10,7 @@ import json
 import os
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import Enum
 from pathlib import Path
@@ -22,22 +22,29 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import FormData
 
 from eliczydlo.moduly.rdzen import usluga
-from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, ZalozFirme
-from eliczydlo.moduly.rdzen.operacje import NAZWY_FORMY, NAZWY_OPODATKOWANIA, NAZWY_VAT
+from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, StatusCit, ZaliczkiCit, ZalozFirme
+from eliczydlo.moduly.rdzen.operacje import (
+    NAZWY_FORMY,
+    NAZWY_KSIEG,
+    NAZWY_OPODATKOWANIA,
+    NAZWY_STATUS_CIT,
+    NAZWY_VAT,
+    NAZWY_ZALICZKI_CIT,
+)
 from eliczydlo.okno_plik import wczytaj_skroty
-from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.operacje.wejscie_danych import FormyDaty, co_dalej_daty, data_z_tekstu
 from eliczydlo.przepisy import zbior
-from eliczydlo.silnik.firma import DOPUSZCZALNE, Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
+from eliczydlo.silnik.firma import Forma, Ksiega, StatusVat
 from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okno
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, firmy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
+from eliczydlo.strona.firmy import firmy
 from eliczydlo.strona.odmowy import strona_odmowy
 from eliczydlo.strona.przeklad import komunikat_z_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import csrf_tokenu, tozsamosc, zmien_firme
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
-from eliczydlo.strona.widok import Komunikat, Ton
+from eliczydlo.strona.widok import Brak, Czynnosc, Komunikat, Pole, RodzajPola, Ton
 
 PLIK_OKNA = "okno.toml"
 # Kod wyjścia strony po zapisie: ramka wraca do wyboru programu i czyta ustawienia od nowa
@@ -66,20 +73,15 @@ _WYBORY_OPODATKOWANIA: tuple[tuple[str, str], ...] = tuple(
     (opodatkowanie.name, etykieta) for opodatkowanie, etykieta in NAZWY_OPODATKOWANIA
 )
 _WYBORY_VAT: tuple[tuple[str, str], ...] = tuple((vat.name, etykieta) for vat, etykieta in NAZWY_VAT)
+_WYBORY_KSIEG: tuple[tuple[str, str], ...] = tuple((ksiega.name, etykieta) for ksiega, etykieta in NAZWY_KSIEG)
+_KSIEGI: Mapping[str, Ksiega] = {ksiega.name: ksiega for ksiega in Ksiega}
+_WYBORY_STATUS_CIT: tuple[tuple[str, str], ...] = tuple((s.name, e) for s, e in NAZWY_STATUS_CIT)
+_STATUSY_CIT: Mapping[str, StatusCit] = {s.name: s for s in StatusCit}
+_WYBORY_ZALICZEK_CIT: tuple[tuple[str, str], ...] = tuple((z.name, e) for z, e in NAZWY_ZALICZKI_CIT)
+_ZALICZKI_CIT: Mapping[str, ZaliczkiCit] = {z.name: z for z in ZaliczkiCit}
 _FORMY: Mapping[str, Forma] = {forma.name: forma for forma in Forma}
 _OPODATKOWANIA: Mapping[str, OpodatkowanieNowejFirmy] = {wybor.name: wybor for wybor in OpodatkowanieNowejFirmy}
 _STATUSY_VAT: Mapping[str, StatusVat] = {vat.name: vat for vat in StatusVat}
-# Zestawy, które usługa rdzen.firma_zaloz zakłada. Pozostałe usługa odrzuca przed utworzeniem czegokolwiek,
-# więc ekran dla nich nie liczy braków modułów.
-_ZAKLADANE: Mapping[tuple[Forma, OpodatkowanieNowejFirmy], tuple[Ksiega, Opodatkowanie]] = {
-    (Forma.JDG, OpodatkowanieNowejFirmy.SKALA): (Ksiega.KPIR, Opodatkowanie.SKALA),
-    (Forma.JDG, OpodatkowanieNowejFirmy.LINIOWY): (Ksiega.KPIR, Opodatkowanie.LINIOWY),
-    (Forma.JDG, OpodatkowanieNowejFirmy.RYCZALT): (Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.RYCZALT),
-    (Forma.SPOLKA_ZOO, OpodatkowanieNowejFirmy.CIT_ESTONSKI): (
-        Ksiega.KSIEGI_RACHUNKOWE,
-        Opodatkowanie.CIT_ESTONSKI,
-    ),
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +125,12 @@ class NowaFirma:
     formy: tuple[tuple[str, str], ...] = _WYBORY_FORMY
     opodatkowania: tuple[tuple[str, str], ...] = _WYBORY_OPODATKOWANIA
     statusy_vat: tuple[tuple[str, str], ...] = _WYBORY_VAT
+    ksiega: str = ""
+    ksiegi: tuple[tuple[str, str], ...] = _WYBORY_KSIEG
+    status_cit: str = ""
+    statusy_cit: tuple[tuple[str, str], ...] = _WYBORY_STATUS_CIT
+    zaliczki_cit: str = ""
+    zaliczki_wybory_cit: tuple[tuple[str, str], ...] = _WYBORY_ZALICZEK_CIT
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +141,32 @@ class EkranStartu:
     adres: str
     kopia: KopiaPliku
     nowa: NowaFirma = NowaFirma()
+    bledy: tuple[tuple[str, str], ...] = ()
+
+    # Pola i czynności podaje widok gotowe, żeby szablon nie porównywał formy ani opodatkowania
+    @property
+    def powrot(self) -> Czynnosc:
+        return Czynnosc("Wróć do listy firm", "/firmy")
+
+    @property
+    def pole_config(self) -> Pole:
+        pole = Pole("config", "Ścieżka do config.toml", RodzajPola.TEKST, self.config, autouzupelnianie="off")
+        return _z_bledem(pole, self.bledy)
+
+    @property
+    def pole_adres(self) -> Pole:
+        return _z_bledem(_pole_adresu(self.adres), self.bledy)
+
+    @property
+    def pola_kopii(self) -> tuple[Pole, ...]:
+        return tuple(_z_bledem(pole, self.bledy) for pole in _pola_kopii(self.kopia))
+
+    @property
+    def pola_nowej(self) -> tuple[Pole, ...]:
+        return tuple(_z_bledem(pole, self.bledy) for pole in _pola_nowej(self.nowa))
+
+    def wszystkie_pola(self) -> tuple[Pole, ...]:
+        return (self.pole_config, self.pole_adres, *self.pola_kopii, *self.pola_nowej)
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,9 +176,129 @@ class EkranUstawien:
     widok: str
     adres: str
     kopia: KopiaPliku
+    bledy: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def pole_tryb(self) -> Pole:
+        pole = Pole("tryb", "Praca", RodzajPola.WYBOR, wybory=_WYBORY_PRACY, wybrane=self.tryb)
+        return _z_bledem(pole, self.bledy)
+
+    @property
+    def pole_widok(self) -> Pole:
+        pole = Pole("widok", "Okno", RodzajPola.WYBOR, wybory=_WYBORY_WIDOKU, wybrane=self.widok)
+        return _z_bledem(pole, self.bledy)
+
+    @property
+    def pole_adres(self) -> Pole:
+        return _z_bledem(_pole_adresu(self.adres), self.bledy)
+
+    @property
+    def pola_kopii(self) -> tuple[Pole, ...]:
+        return tuple(_z_bledem(pole, self.bledy) for pole in _pola_kopii(self.kopia))
+
+    def wszystkie_pola(self) -> tuple[Pole, ...]:
+        return (self.pole_tryb, self.pole_widok, self.pole_adres, *self.pola_kopii)
 
 
 PUSTA_KOPIA = KopiaPliku(ssh="", host="", polecenie="", katalog="")
+_WYBORY_PRACY: tuple[tuple[str, str], ...] = (("lokalny", "Na tym komputerze"), ("serwer", "Z serwerem"))
+_WYBORY_WIDOKU: tuple[tuple[str, str], ...] = (("okno", "W oknie programu"), ("przegladarka", "W przeglądarce"))
+
+
+def _klucz(pole: Pole) -> str:
+    # Klucz kotwicy i błędu: szablon liczy z niego id pola. Kopia katalogu ma własny, bo nowa firma ma pole „katalog”.
+    return pole.identyfikator or pole.klucz
+
+
+def _z_bledem(pole: Pole, bledy: tuple[tuple[str, str], ...]) -> Pole:
+    blad = dict(bledy).get(_klucz(pole), "")
+    return replace(pole, blad=blad) if blad else pole
+
+
+def _z_odmowy[E: (EkranStartu, EkranUstawien)](ekran: E, pola: tuple[Pole, ...], o: Odmowa) -> E:
+    """Błąd pola jak w formularzach operacji: odsyłacz w komunikacie i treść przy polu. Odmowa bez pola na ekranie zostaje w komunikacie."""
+    wybrane = tuple(pole for pole in pola if _klucz(pole) == o.pole)
+    if not wybrane or ekran.komunikat is None:
+        return ekran
+    komunikat = replace(
+        ekran.komunikat, pola=tuple(Brak(etykieta=pole.etykieta, klucz=_klucz(pole)) for pole in wybrane)
+    )
+    return replace(ekran, komunikat=komunikat, bledy=((_klucz(wybrane[0]), o.komunikat),))
+
+
+def _pole_adresu(adres: str) -> Pole:
+    return Pole(
+        "adres",
+        "Adres strony na serwerze",
+        RodzajPola.TEKST,
+        adres,
+        placeholder="https://ksiegi.example",
+        autouzupelnianie="off",
+    )
+
+
+def _pola_kopii(kopia: KopiaPliku) -> tuple[Pole, ...]:
+    return (
+        Pole("ssh", "Program ssh", RodzajPola.TEKST, kopia.ssh, autouzupelnianie="off"),
+        Pole("host", "Host w ssh", RodzajPola.TEKST, kopia.host, autouzupelnianie="off"),
+        Pole("polecenie", "Polecenie na serwerze", RodzajPola.TEKST, kopia.polecenie, autouzupelnianie="off"),
+        # Katalog nowej firmy ma tę samą nazwę na tej samej stronie, więc kopia ma własny klucz kotwicy
+        Pole(
+            "katalog",
+            "Katalog kopii, ścieżka bezwzględna",
+            RodzajPola.TEKST,
+            kopia.katalog,
+            identyfikator="kopia-katalog",
+            autouzupelnianie="off",
+        ),
+    )
+
+
+def _pola_nowej(nowa: NowaFirma) -> tuple[Pole, ...]:
+    return (
+        Pole("nip", "NIP firmy", RodzajPola.TEKST, nowa.nip, autouzupelnianie="off", tryb_wpisu="numeric"),
+        Pole("nazwa", "Nazwa firmy", RodzajPola.TEKST, nowa.nazwa, autouzupelnianie="off"),
+        Pole("forma", "Forma", RodzajPola.LISTA, wybory=nowa.formy, wybrane=nowa.forma, pusty="Wybierz formę"),
+        Pole(
+            "opodatkowanie",
+            "Opodatkowanie",
+            RodzajPola.LISTA,
+            wybory=nowa.opodatkowania,
+            wybrane=nowa.opodatkowanie,
+            pusty="Wybierz opodatkowanie",
+        ),
+        Pole(
+            "ksiega",
+            "Księga",
+            RodzajPola.LISTA,
+            wybory=nowa.ksiegi,
+            wybrane=nowa.ksiega,
+            pusty="Wybierz księgę, gdy wymaga jej forma",
+        ),
+        Pole(
+            "status_cit",
+            "Status CIT",
+            RodzajPola.LISTA,
+            wybory=nowa.statusy_cit,
+            wybrane=nowa.status_cit,
+            pusty="Tylko przy zwykłym CIT: wybierz status",
+        ),
+        Pole(
+            "zaliczki_cit",
+            "Zaliczki CIT",
+            RodzajPola.LISTA,
+            wybory=nowa.zaliczki_wybory_cit,
+            wybrane=nowa.zaliczki_cit,
+            pusty="Tylko przy zwykłym CIT: wybierz sposób zaliczek",
+        ),
+        Pole(
+            "vat", "Status VAT", RodzajPola.LISTA, wybory=nowa.statusy_vat, wybrane=nowa.vat, pusty="Wybierz status VAT"
+        ),
+        Pole("data_rozpoczecia", "Dzień rozpoczęcia", RodzajPola.DATA, nowa.data_rozpoczecia),
+        Pole(
+            "katalog", "Katalog firmy, ścieżka bezwzględna", RodzajPola.TEKST, nowa.katalog, autouzupelnianie="off"
+        ),
+    )
 
 
 def plik_okna(ust: UstawieniaStrony) -> Path:
@@ -318,6 +472,7 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
             )
         except Odmowa as o:
             ekran = _ekran_startu_z_formularza(formularz, komunikat_z_odmowy(o.opis()))
+            ekran = _z_odmowy(ekran, ekran.wszystkie_pola(), o)
             return _odpowiedz(request, ust, SZABLON_START, ekran, status=422, post=True)
 
     @app.get("/ustawienia-okna")
@@ -335,6 +490,7 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
             okno = _okno_z_formularza(formularz, wczytaj_okno(plik))
         except Odmowa as o:
             ekran = _ekran_ustawien_z_formularza(formularz, komunikat_z_odmowy(o.opis()))
+            ekran = _z_odmowy(ekran, ekran.wszystkie_pola(), o)
             return _odpowiedz(request, ust, SZABLON_USTAWIEN, ekran, status=422, post=True)
         zapisz_okno(plik, okno)
         return _odpowiedz(
@@ -495,14 +651,14 @@ def _kopia_z_formularza(formularz: FormData) -> KopiaPliku | None:
             kod="okno.kopia_niepelna",
             komunikat="Kopia wymaga wszystkich czterech pól: ssh, host, polecenie i katalog.",
             co_dalej="Uzupełnij puste pole albo wyczyść wszystkie cztery.",
-            pole=brakujace[0],
+            pole="kopia-katalog" if brakujace[0] == "katalog" else brakujace[0],
         )
     if not Path(kopia.katalog).is_absolute():
         raise Odmowa(
             kod="okno.kopia_katalog",
             komunikat="Katalog kopii musi być ścieżką bezwzględną.",
             co_dalej="Wpisz pełną ścieżkę, np. /home/jan/kopie-serwera.",
-            pole="katalog",
+            pole="kopia-katalog",
         )
     return kopia
 
@@ -568,11 +724,11 @@ def _zaloz_nowa(request: Request, ust: UstawieniaStrony, formularz: FormData) ->
             co_dalej="Otwórz ją z listy firm albo wpisz NIP firmy, której jeszcze nie ma w programie.",
             pole="nip",
         )
-    braki = _braki_nowej(polecenie)
+    braki = usluga.moduly_niegotowe(polecenie)
     if braki:
         komunikat = Komunikat(
             ton=Ton.UWAGA,
-            co_sie_stalo=f"Nowy program nie prowadzi jeszcze modułów tej firmy: {', '.join(braki)}.",
+            co_sie_stalo=usluga.komunikat_niegotowych(braki),
             co_dalej="Firmę załóż w dotychczasowym programie, przyciskiem poniżej.",
         )
         return _odpowiedz(
@@ -586,11 +742,7 @@ def _zaloz_nowa(request: Request, ust: UstawieniaStrony, formularz: FormData) ->
         wykonawca=Wykonawca(osoba=tozsamosc(request).osoba, wejscie=Wejscie.STRONA),
         id_polecenia=None,
     )
-    zalozona = usluga.firma_zaloz(kontekst, polecenie)
-    dopisz_firme(
-        ust.rejestr,
-        WpisFirmy(id=zalozona.nip, nazwa=polecenie.nazwa, config=Path(zalozona.config).resolve()),
-    )
+    zalozona = usluga.zaloz_w_rejestrze(kontekst, polecenie)
     # Sesja wiąże się z nową firmą od razu, więc pulpit otwiera się bez ponownego startu
     zmien_firme(request, zalozona.nip)
     return RedirectResponse("/", status_code=303)
@@ -611,6 +763,10 @@ def _polecenie_nowej(formularz: FormData) -> ZalozFirme:
             co_dalej="Wpisz pełną ścieżkę katalogu, który jeszcze nie istnieje albo jest pusty.",
             pole="katalog",
         )
+    # Księgi nie ma w formularzu zwykłej firmy, więc brak pola albo pusty wybór to brak wyboru, a resztę ocenia usluga
+    ksiega = _KSIEGI.get(_pole(formularz, "ksiega"))
+    status_cit = _STATUSY_CIT.get(_pole(formularz, "status_cit"))
+    zaliczki_cit = _ZALICZKI_CIT.get(_pole(formularz, "zaliczki_cit"))
     return ZalozFirme(
         nip=_pole(formularz, "nip"),
         nazwa=_pole(formularz, "nazwa"),
@@ -619,6 +775,9 @@ def _polecenie_nowej(formularz: FormData) -> ZalozFirme:
         vat=vat,
         data_rozpoczecia=_data_rozpoczecia(formularz),
         katalog=katalog,
+        ksiega=ksiega,
+        status_cit=status_cit,
+        zaliczki_cit=zaliczki_cit,
     )
 
 
@@ -633,15 +792,15 @@ def _data_rozpoczecia(formularz: FormData) -> date:
     tekst = _pole(formularz, "data_rozpoczecia")
     if not tekst:
         raise _pole_wymagane("data_rozpoczecia", "Podaj dzień rozpoczęcia firmy.")
-    try:
-        return date.fromisoformat(tekst)
-    except ValueError:
+    data = data_z_tekstu(tekst, FormyDaty.KALENDARZ)
+    if data is None:
         raise Odmowa(
             kod="strona.zla_data",
             komunikat="Dzień rozpoczęcia nie jest poprawną datą.",
-            co_dalej="Podaj datę w formacie RRRR-MM-DD.",
+            co_dalej=co_dalej_daty(FormyDaty.KALENDARZ),
             pole="data_rozpoczecia",
-        ) from None
+        )
+    return data
 
 
 def _pole_wymagane(pole: str, komunikat: str) -> Odmowa:
@@ -653,27 +812,6 @@ def _pole_wymagane(pole: str, komunikat: str) -> Odmowa:
     )
 
 
-def _cechy_nowej(forma: Forma, opodatkowanie: OpodatkowanieNowejFirmy, vat: StatusVat) -> Cechy | None:
-    zestaw = _ZAKLADANE.get((forma, opodatkowanie))
-    if zestaw is None:
-        return None
-    ksiega, opodatkowanie_firmy = zestaw
-    cechy = Cechy(forma, ksiega, opodatkowanie_firmy, vat)
-    return cechy if cechy in DOPUSZCZALNE else None
-
-
-def _braki_nowej(polecenie: ZalozFirme) -> tuple[str, ...]:
-    cechy = _cechy_nowej(polecenie.forma, polecenie.opodatkowanie, polecenie.vat)
-    if cechy is None:
-        return ()
-    firma = Firma(
-        id=polecenie.nip,
-        nazwa=polecenie.nazwa,
-        okresy=(OkresCech(okno=Okno(od=polecenie.data_rozpoczecia, do=None), cechy=cechy),),
-    )
-    return gotowosc.brakujace(firma, frozenset())
-
-
 def _nowa_z_formularza(formularz: FormData, braki: tuple[str, ...] = ()) -> NowaFirma:
     return NowaFirma(
         nip=_pole(formularz, "nip"),
@@ -683,5 +821,8 @@ def _nowa_z_formularza(formularz: FormData, braki: tuple[str, ...] = ()) -> Nowa
         vat=_pole(formularz, "vat"),
         data_rozpoczecia=_pole(formularz, "data_rozpoczecia"),
         katalog=_pole(formularz, "katalog"),
+        ksiega=_pole(formularz, "ksiega"),
+        status_cit=_pole(formularz, "status_cit"),
+        zaliczki_cit=_pole(formularz, "zaliczki_cit"),
         braki=braki,
     )

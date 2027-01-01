@@ -5,17 +5,21 @@ Wartości oczekiwane są przepisane z opisu kroku FF-6b.
 """
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.przeniesienie import budowa, zrodlo
+from eliczydlo.przeniesienie import budowa, gotowosc, zrodlo
 from eliczydlo.przeniesienie.budowa import zbuduj
-from eliczydlo.przeniesienie.cel import WyborSprawy
+from eliczydlo.przeniesienie.cel import RodzajOdpowiedzi, SprawaPrzeniesienia, WyborSprawy
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania
+from eliczydlo.przeniesienie.opis import wczytaj
 from eliczydlo.przeniesienie.raport import Raport
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.silnik.zegar import Zegar
 
 WZORZEC = """tabela|kolumna|typ
@@ -51,6 +55,15 @@ forma_prawna = "JDG"
 
 ZEGAR = Zegar(staly=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
 
+FIRMA_JDG_KPIR = Firma(
+    id="F02",
+    nazwa="Firma Próbna",
+    okresy=(OkresCech(Okno(date(2026, 1, 1), None), Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.LINIOWY, StatusVat.CZYNNY)),),
+)
+# Gotowe tylko rdzen i pcc, więc reszta modułów wymaganych przez cechy firmy ma być na liście braków.
+GOTOWE_RDZEN_PCC = tuple(gotowosc.Gotowosc(m, Gdy()) for m in ("rdzen", "pcc"))
+BRAKI_JDG_KPIR = ("bank", "faktury", "kpir", "ordynacja", "pit", "vat", "zus")
+
 
 def _zaladuj_rdzen(
     z: zrodlo.Zrodlo,
@@ -72,7 +85,7 @@ def _zaladuj_rdzen(
                 "INSERT INTO przeniesienie_id VALUES ('kontrahent', ?, 'kontrahent_nowy', ?)",
                 (str(wiersz["id"]), wiersz["id"]),
             )
-    return WynikLadowania(sprawy=(), odmowy=(), przyjete=(), ostrzezenia=())
+    return WynikLadowania(sprawy=(), odmowy=(), przyjete=(), ostrzezenia=(), nieuzyte_wybory=())
 
 
 @pytest.fixture
@@ -90,6 +103,11 @@ def swiat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(budowa, "zaladuj", _zaladuj_rdzen)
     # Migrator ma własny test, a tu tabele nowej bazy tworzy atrapa ładowania.
     monkeypatch.setattr(budowa.baza, "migruj", lambda conn, *, teraz: ())
+    # Atrapa nie zakłada podmiotu, więc cechy firmy są z góry ustalone, a każdy moduł jest gotowy.
+    monkeypatch.setattr(budowa, "_firma_nowej", lambda nowa: FIRMA_JDG_KPIR)
+    monkeypatch.setattr(
+        gotowosc, "GOTOWE", tuple(gotowosc.Gotowosc(m, Gdy()) for _, moduly in gotowosc.WYMAGANIA for m in moduly)
+    )
     (tmp_path / "config.toml").write_text(CONFIG, encoding="utf-8")
     return tmp_path
 
@@ -187,6 +205,69 @@ def test_pusty_klucz_niegotowy_przechodzi_i_firma_jest_pelna(swiat: Path) -> Non
     assert raport.ostrzezenia == ()
 
 
+OPIS_KONTRAHENCI = """[[tabela]]
+stara = "kontrahenci_cache"
+nowe = ["kontrahent", "kontrahent_sprawdzenie"]
+klucz = ["nip"]
+odtworzenie = "SELECT nip FROM kontrahent"
+
+[tabela.kolumny]
+nip = "TEKST"
+status_vat = "KLUCZ_NIEGOTOWY"
+"""
+
+
+def _plan_kontrahentow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, czesciowo: bool) -> budowa._Plan:
+    los = tmp_path / "los_tabel.tsv"
+    los.write_text(
+        LOS + "kontrahenci_cache|scala|kontrahent,kontrahent_sprawdzenie|bank|dane i ostatni status\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(budowa, "LOS_TABEL", los)
+    plik = tmp_path / "kontrahenci.toml"
+    plik.write_text(OPIS_KONTRAHENCI, encoding="utf-8")
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute(
+            "CREATE TABLE kontrahenci_cache (nip TEXT, nazwa TEXT, adres TEXT, data_zapisu TEXT, "
+            "status_vat TEXT, entity_id TEXT)"
+        )
+        conn.execute("INSERT INTO kontrahenci_cache (nip, status_vat) VALUES ('1122003017', 'ZATW')")
+        return budowa._plan(
+            zrodlo.Zrodlo(polaczenie=conn, konfiguracja={}),
+            ("kontrahenci_cache",),
+            ("rdzen",),
+            (wczytaj(plik),),
+            czesciowo=czesciowo,
+        )
+    finally:
+        conn.close()
+
+
+def test_kontrahenci_cache_z_statusem_odmawia_z_liczba_wierszy_i_modulem_bank(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(Odmowa) as blad:
+        _plan_kontrahentow(tmp_path, monkeypatch, czesciowo=False)
+
+    assert blad.value.kod == "przeniesienie.modul_niegotowy"
+    assert "kontrahenci_cache.status_vat" in blad.value.komunikat
+    assert "liczba wierszy 1" in blad.value.komunikat
+    assert "modułu bank" in blad.value.komunikat
+
+
+def test_kontrahenci_cache_z_statusem_przy_czesciowo_ostrzega_z_liczba_wierszy_i_modulem_bank(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan_kontrahentow(tmp_path, monkeypatch, czesciowo=True)
+
+    assert plan.pelny is False
+    assert len(plan.ostrzezenia) == 1
+    assert "kontrahenci_cache.status_vat" in plan.ostrzezenia[0]
+    assert "liczba wierszy 1" in plan.ostrzezenia[0]
+    assert "modułu bank" in plan.ostrzezenia[0]
+
+
 def test_istniejaca_nowa_baza_to_blad_programu(swiat: Path) -> None:
     _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
     (swiat / "nowa.db").write_bytes(b"")
@@ -273,3 +354,90 @@ def test_raport_nie_zmienia_skrotu_gdy_inna_sciezka_bazy_na_komputerze(swiat: Pa
     drugi = zbuduj(swiat / "stara.db", drugi_config, swiat / "nowa-2.db", ("rdzen",), (), ZEGAR, czesciowo=False)
 
     assert drugi.skrot == pierwszy.skrot
+
+
+def test_moduly_cech_firmy_ida_do_brakow_i_daja_pelny_false(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.brakujace_moduly == BRAKI_JDG_KPIR
+    assert raport.pelny is False
+
+
+def test_moduly_cech_firmy_przy_czesciowo_false_daja_odmowe_z_pelna_lista_i_bez_bazy(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    with pytest.raises(Odmowa) as info:
+        _zbuduj(swiat, ("rdzen",), czesciowo=False)
+
+    assert info.value.kod == "przeniesienie.modul_niegotowy"
+    assert info.value.komunikat == "Niegotowe moduły: " + ", ".join(BRAKI_JDG_KPIR) + "."
+    assert not (swiat / "nowa.db").exists()
+
+
+def test_firma_zmieniona_w_trakcie_wymaga_modulow_obu_okresow(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    dwa_okresy = Firma(
+        id="F09",
+        nazwa="Firma Pr\u00f3bna",
+        okresy=(
+            OkresCech(
+                Okno(date(2026, 1, 1), date(2026, 6, 30)),
+                Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.LINIOWY, StatusVat.CZYNNY),
+            ),
+            OkresCech(
+                Okno(date(2026, 7, 1), None),
+                Cechy(Forma.JDG, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.RYCZALT, StatusVat.CZYNNY),
+            ),
+        ),
+    )
+    monkeypatch.setattr(budowa, "_firma_nowej", lambda nowa: dwa_okresy)
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.brakujace_moduly == ("bank", "faktury", "kpir", "ordynacja", "pit", "ryczalt", "vat", "zus")
+
+
+def test_otwarta_sprawa_daje_pelny_false_bo_firma_nie_ma_jeszcze_okresow(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    sprawa = SprawaPrzeniesienia(
+        sprawa="rdzen.forma_prawna_od:0",
+        kod="rdzen.forma_prawna_od",
+        opis="Od kiedy obowi\u0105zuje forma prawna firmy?",
+        rodzaj=RodzajOdpowiedzi.DATA,
+        wybory=(),
+    )
+
+    def z_sprawa(z: zrodlo.Zrodlo, conn: sqlite3.Connection, moduly: tuple[str, ...], wybory: object, zegar: Zegar):
+        wynik = _zaladuj_rdzen(z, conn, moduly, (), zegar)
+        return WynikLadowania(sprawy=(sprawa,), odmowy=(), przyjete=(), ostrzezenia=(), nieuzyte_wybory=wynik.nieuzyte_wybory)
+
+    monkeypatch.setattr(budowa, "zaladuj", z_sprawa)
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.pelny is False
+    assert raport.sprawy == (sprawa,)
+
+
+def test_firma_bez_okresow_w_budowie_daje_brak_modulow_stalych_zamiast_pustej_listy(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Okresy czyta si\u0119 z tabel modu\u0142\u00f3w w budowie. Gdy ich nie ma, pusta lista by ukry\u0142a modu\u0142y sta\u0142e.
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    monkeypatch.setattr(budowa, "_firma_nowej", lambda nowa: Firma(id="F08", nazwa="Firma Pr\u00f3bna", okresy=()))
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.brakujace_moduly == ("bank", "faktury", "ordynacja", "vat")
+    assert raport.pelny is False

@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/012"
+opis = "Podwyższenie kapitału spółki z o.o. o 10000 zł w S24 bez podanej opłaty: stary program nie ma funkcji dla tej czynności, a nowy odmawia pcc.brak_oplat, bo bez kwoty opłaty nie da się ustalić podstawy. Przepisy: DU/2000/959 art. 6 ust. 9 pkt 2 odlicza „opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego”; art. 9 pkt 11 zwolnienie dotyczy podwyższenia, nie zastępuje odliczenia opłaty; art. 6 ust. 9 pkt 1 nie dotyczy, bo akt nie jest notarialny."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/012"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_oplat" }

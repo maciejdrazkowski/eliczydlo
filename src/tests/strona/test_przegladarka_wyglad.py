@@ -250,16 +250,17 @@ def test_fokus_na_wierszu_nie_chowa_sie_pod_rama(przegladarka: Przegladarka, ser
     assert wynik["dol"] <= wynik["okno"]
 
 
-def test_esc_czysci_pole_daty_a_kalendarz_wpisuje_wybrany_dzien(
+def test_esc_zamyka_kalendarz_bez_zmiany_daty_a_fokus_wraca_do_pola(
     przegladarka: Przegladarka, serwer: Serwer
 ) -> None:
-    # Rama z adresem okresu ustala miesiąc kalendarza na styczeń 2027, więc dzień 15 istnieje bez względu na datę maszyny
-    pole = Pole(klucz="data", etykieta="Data sprzedaży", rodzaj=RodzajPola.DATA)
+    # Esc zamyka kalendarz i zostawia wpisaną datę; rama ustala miesiąc na styczeń 2027, więc dzień 15 istnieje
+    pole = Pole(klucz="data", etykieta="Data sprzedaży", rodzaj=RodzajPola.DATA, wartosc="03.01.2027")
     przegladarka.ustaw_widok(1280, 860)
     przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ formularz(f) }}", f=_formularz_z_polem(pole))))
     przegladarka.js("document.querySelector('[data-kalendarz-otworz]').click()")
     przegladarka.klawisz("Escape", 27)
-    assert przegladarka.js("document.getElementById('p-data').value") == ""
+    assert przegladarka.js("document.getElementById('p-data').value") == "03.01.2027"
+    assert przegladarka.js("document.activeElement.id") == "p-data"
     przegladarka.js("document.querySelector('[data-kalendarz-otworz]').click()")
     przegladarka.js("document.querySelector('[aria-label=\"15.01.2027\"]').click()")
     assert przegladarka.js("document.getElementById('p-data').value") == "15.01.2027"
@@ -317,6 +318,17 @@ def test_pisanie_przez_szesc_minut_woła_sesje_dwa_razy(przegladarka: Przegladar
     czekaj(lambda: len([z for z in serwer.zapytania if z.sciezka == "/sesja/aktywna"]) >= 2)
     # Trzecia wysyłka nie przyjdzie przed 600 s czasu strony, a pętla kończy się na 390 s
     assert len([z for z in serwer.zapytania if z.sciezka == "/sesja/aktywna"]) == 2
+
+
+def test_samo_otwarcie_strony_nie_wysyla_sesji(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("<p>Tekst.</p>")))
+    # Bez wczytanego htmx brak wysyłki nic by nie dowodził, więc najpierw sprawdzamy, że działa i że formularz ma wyzwalacz
+    przegladarka.czekaj_js("typeof htmx === 'object' && document.getElementById('sesja-aktywna') !== null")
+    assert przegladarka.js("document.getElementById('sesja-aktywna').getAttribute('hx-trigger')") == (
+        "input from:body throttle:5m"
+    )
+    assert [z for z in serwer.zapytania if z.sciezka == "/sesja/aktywna"] == []
 
 
 def test_strzalki_wybieraja_wynik_a_enter_go_otwiera(przegladarka: Przegladarka, serwer: Serwer) -> None:
@@ -438,6 +450,32 @@ def test_zmiana_ceny_odswieza_podsumowanie_i_zostawia_sasiednie_pole(
         "document.getElementById('podsumowanie') && document.getElementById('podsumowanie').textContent.includes('2 000,00 zł')"
     )
     assert przegladarka.js("document.getElementById('p-uwaga').value") == "Ala"
+
+
+def test_pole_odswieza_nie_blokuje_zapisu_po_podmianie(przegladarka: Przegladarka, serwer: Serwer) -> None:
+    # Zmiana pola z odswieza podmienia .formularz-czesci. Element wyzwalający znika z DOM, więc
+    # przyciski formularza muszą wrócić do stanu aktywnego po odpowiedzi, a nie tylko po zdarzeniu na body.
+    rodzaj = Pole(
+        klucz="rodzaj",
+        etykieta="Rodzaj",
+        rodzaj=RodzajPola.LISTA,
+        wartosc="a",
+        wybory=(("a", "A"), ("b", "B")),
+        wybrane="a",
+        odswieza=True,
+    )
+    formularz = _formularz_z_polem(rodzaj, przelicz="/przelicz")
+    serwer.odpowiedz("/przelicz", 200, _renderuj("{{ formularz(f) }}", f=formularz))
+    przegladarka.ustaw_widok(1280, 860)
+    przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ formularz(f) }}", f=formularz)))
+    przegladarka.js("(() => { const s = document.getElementById('p-rodzaj'); s.value = 'b'; s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+    czekaj(lambda: any(z.sciezka == "/przelicz" for z in serwer.zapytania))
+    czekaj(
+        lambda: przegladarka.js(
+            "Array.from(document.querySelectorAll('button')).filter(b => b.innerText.trim() === 'Zapisz').length > 0 && "
+            "Array.from(document.querySelectorAll('button')).filter(b => b.innerText.trim() === 'Zapisz').every(b => !b.disabled)"
+        )
+    )
 
 
 def test_409_zostawia_wpisane_pola_i_pokazuje_co_dalej(przegladarka: Przegladarka, serwer: Serwer) -> None:

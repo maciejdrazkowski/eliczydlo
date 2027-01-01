@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_zoo/006"
+opis = "Umowa spółki z o.o. w akcie notarialnym: opłaty 10000,50 zł są większe niż kapitał 10000,00 zł, stary program nie ma funkcji dla tej czynności, a nowy odmawia pcc.oplaty_wieksze_niz_kapital. Przepis: DU/2000/959 art. 6 ust. 9: „Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się:” pkt 1 wynagrodzenie notariusza i pkt 2 opłatę sądową; suma przewyższa kapitał, podstawa wychodzi ujemna (-0,50 zł), więc podatku nie ma do obliczenia."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_zoo/006"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.oplaty_wieksze_niz_kapital" }

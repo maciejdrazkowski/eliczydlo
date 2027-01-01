@@ -427,6 +427,11 @@ def test_brak_nowego_numeru_daje_ostrzezenie_z_tabela_i_liczba(
     assert [(o.kod, o.tabela, o.liczba, o.suma_gr) for o in cel.ostrzezenia] == [
         ("przeniesienie.brak_nowego_numeru", "faktura_sprzedazy", 2, None),
     ]
+    # Ostrzeżenie nazywa moduł z losu tabeli, żeby wiadomo było, który moduł przenieść.
+    assert cel.ostrzezenia[0].opis == (
+        "Wpisy dziennika wskazują wiersze tabeli faktura_sprzedazy (moduł faktury), "
+        "których nie ma w nowej bazie: 2."
+    )
     # Wpisy bez wiersza nie giną: zostają w dzienniku ze starą tabelą i z zapisanym wskazaniem.
     wiersze = nowa.execute("SELECT id, tabela, wiersz_id FROM dziennik_zdarzen ORDER BY id").fetchall()
     assert wiersze == [

@@ -24,11 +24,10 @@ from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
 from eliczydlo.strona import firmy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.firmy import (
-    WpisFirmy,
     config_zadania,
     configi_do_zadan,
-    dopisz_firme,
     Dostep,
     dostep,
     firmy as lista_firm,
@@ -151,6 +150,18 @@ def test_zapis_rejestru_zachowuje_nazwe_z_cudzyslowem_i_ukosnikiem(tmp_path: Pat
     assert wpisy == (WpisFirmy(id=NIP_A, nazwa=nazwa, config=config),)
 
 
+def test_config_bez_bazy_daje_odmowe_a_nie_wyjatek(tmp_path: Path) -> None:
+    # Config bez `baza_danych` nie ma skąd wziąć bazy, więc straż odsyła odmową, a nie wyjątkiem (500)
+    config = tmp_path / "config.toml"
+    config.write_text("[sciezki]\n", encoding="utf-8")
+    wpis = WpisFirmy(id=NIP_A, nazwa="Bez bazy", config=config.resolve())
+
+    with pytest.raises(Odmowa) as blad:
+        firmy.przekierowanie_firmy(wpis)
+
+    assert blad.value.kod == "config.brak_bazy"
+
+
 def test_id_firmy_to_nip_z_rejestru_a_nie_podmiot_id(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
     wpis = _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
@@ -207,7 +218,7 @@ def test_firma_spoza_rejestru_daje_409_przy_wyborze(
 
 def _zalogowany(ust: UstawieniaStrony, firma_id: str) -> tuple[TestClient, FastAPI]:
     # Sesja w magazynie aplikacji, tak jak ją zakłada logowanie; klient ma ciasteczko i adres programu
-    app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent))
+    app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent), ekrany=())
     sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
     sesje[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)
     klient = TestClient(app, base_url=ADRES, follow_redirects=False)
@@ -305,7 +316,7 @@ def test_lista_firm_bez_configu_pokazuje_firme_i_nie_pada(tmp_path: Path) -> Non
 
     assert odpowiedz.status_code == 200
     assert f"Firma {NIP_A}" in odpowiedz.text
-    assert "Nie udało się odczytać configu firmy." in odpowiedz.text
+    assert "Ta firma jest w rejestrze, ale jej configu nie znaleziono." in odpowiedz.text
 
 
 def test_uszkodzony_rejestr_na_liscie_to_odmowa(tmp_path: Path) -> None:
@@ -434,7 +445,7 @@ def _ok(_request: Request) -> JSONResponse:
 
 def _klient_lokalny(ust: UstawieniaStrony) -> TestClient:
     # Zalogowanie to założenie sesji z biletu tym samym kodem, którego używa strona lokalna
-    app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent))
+    app = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent), ekrany=())
     app.add_api_route("/op/test/zapis", _zapis, methods=["POST"])
     app.add_api_route("/op/przeniesienie/test", _ok, methods=["POST"])
     app.add_api_route("/op/rdzen/kopia_sprawdz_plik", _ok, methods=["POST"])

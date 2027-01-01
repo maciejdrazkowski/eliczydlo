@@ -11,10 +11,10 @@ import io
 import json
 import sqlite3
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, get_args, get_origin, get_type_hints
 
 import pytest
 
@@ -31,6 +31,7 @@ from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.dziennik import zapisz
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Okno, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.odmowa import OpisOdmowy
 from eliczydlo.silnik.pliki import Plik
 from tests.atrapy.porty import atrapy_portow
 from eliczydlo.silnik.transakcja import transakcja
@@ -441,6 +442,34 @@ def test_wywolaj_przez_atrapa_polaczenia_wykonuje_zapis(
     assert odpowiedz.plik is None
 
 
+def _klasy_danych(typ: object) -> list[type]:
+    """Dataklasy, które kodek zobaczy w typie: samego typu, członów unii i argumentów krotki."""
+    if get_origin(typ) is not None:
+        return [klasa for argument in get_args(typ) for klasa in _klasy_danych(argument)]
+    if isinstance(typ, type) and is_dataclass(typ):
+        return [typ]
+    return []
+
+
+def test_typy_operacji_rejestru_rozwiazuja_sie_w_kodeku() -> None:
+    """Każda dataklasa, którą kodek zapisuje albo czyta przy operacji rejestru, ma typy pól do rozwiązania."""
+    start: list[object] = [OpisOdmowy]
+    for modul in spis.MODULY_OPERACJI:
+        for op in modul.OPERACJE:
+            start.append(op.polecenie)
+            start.append(get_type_hints(op.wykonaj).get("return"))
+    do_sprawdzenia = [klasa for typ in start for klasa in _klasy_danych(typ)]
+    odwiedzone: set[type] = set()
+    while do_sprawdzenia:
+        klasa = do_sprawdzenia.pop()
+        if klasa in odwiedzone:
+            continue
+        odwiedzone.add(klasa)
+        for typ in get_type_hints(klasa).values():
+            do_sprawdzenia.extend(_klasy_danych(typ))
+    assert odwiedzone
+
+
 def test_wejscie_bez_pelnej_linii_to_odmowa(sr: Srodowisko, config: Path) -> None:
     wejscie: BinaryIO = io.BytesIO(b'{"wersja": 1')
     wyjscie = io.BytesIO()
@@ -448,3 +477,15 @@ def test_wejscie_bez_pelnej_linii_to_odmowa(sr: Srodowisko, config: Path) -> Non
     assert kod == KOD_SKLADNIA
     assert b"zdalne.zla_skladnia" in wyjscie.getvalue()
 
+
+
+def test_zdalnie_bez_pliku_configu_daje_odmowe_w_koperte_i_nie_tworzy_katalogu(tmp_path: Path) -> None:
+    config = tmp_path / "brak" / "config.toml"
+
+    kod, koperta, reszta = _zdalnie(_srodowisko(tmp_path, (MODUL_PROBNY,)), config, _zadanie("probna"))
+
+    assert kod == 1
+    assert koperta["stan"] == "odmowa"
+    assert _odmowa_kod(koperta) == "operacje.brak_configu"
+    assert reszta == b""
+    assert not config.parent.exists()

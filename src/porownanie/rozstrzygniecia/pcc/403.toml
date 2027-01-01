@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_zoo/003"
+opis = "Stary program nie liczy umowy spółki z o.o. bez znanej formy, a nowy odmawia pcc.brak_formy_umowy, bo bez formy nie wiadomo, czy umowa jest w S24 czy w akcie notarialnym, a od tego zależy płatnik i termin. Przepis: DU/2000/959 art. 10 ust. 2: „Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_zoo/003"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_formy_umowy" }

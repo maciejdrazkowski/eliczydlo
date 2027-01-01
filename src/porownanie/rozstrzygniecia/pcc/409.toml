@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/005"
+opis = "Stary program nie liczy zmiany umowy spółki z o.o. bez rodzaju zmiany, a nowy odmawia pcc.brak_rodzaju_zmiany, bo wydruk nie mówi, czy zmiana to wkład, podwyższenie kapitału, dopłata czy używanie. Przepis: DU/2000/959 art. 1 ust. 3 pkt 2: „przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/005"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_rodzaju_zmiany" }

@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_zoo/011"
+opis = "Podwyższenie kapitału spółki z o.o. o 10000 zł w S24, część zwolniona 4000 zł, opłaty 6000,50 zł: stary program nie ma funkcji dla tej czynności, a nowy odmawia pcc.odliczenia_wieksze_niz_wartosc, bo odliczenia 10000 zł minus 4000 zł i 6000,50 zł dają -0,50 zł, czyli opłaty przewyższają wartość. Przepisy: DU/2000/959 art. 6 ust. 9: „Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się” opłatę sądową z pkt 2 i zwolnienie z art. 9 pkt 11; ujemnej podstawy nie ma, więc odmowa."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_zoo/011"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.odliczenia_wieksze_niz_wartosc" }

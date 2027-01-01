@@ -19,10 +19,11 @@ from datetime import datetime
 from pathlib import Path
 
 from eliczydlo import __version__
+from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie.alarm import plik_wal, rozmiar_i_zmiana, skroty_starej
 from eliczydlo.przeniesienie.blokada import zablokuj
-from eliczydlo.przeniesienie.budowa import OPISY_DIR, zbuduj
+from eliczydlo.przeniesienie.budowa import OPISY_DIR, odmowa_niegotowych, zbuduj
 from eliczydlo.przeniesienie.cel import WyborSprawy
 from eliczydlo.przeniesienie.dowod import skrot_tabeli
 from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
@@ -30,7 +31,7 @@ from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.przeniesienie.zrodlo import otworz_kopie, schemat
 from eliczydlo.silnik import baza, potwierdzenie
 from eliczydlo.silnik.baza.chwila import chwila_utc
-from eliczydlo.silnik.baza.kopia import zrob_kopie
+from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, zrob_kopie
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu
 from eliczydlo.silnik.odmowa import Odmowa
@@ -50,14 +51,17 @@ from eliczydlo.stan_firmy import (
 NAZWA_ROBOCZEJ = "eliczydlo.ksiegi.robocza"
 NAZWA_PODGLADU = "eliczydlo.podglad.sqlite"
 KATALOG_PRZENIESIENIA = "przeniesienie"
-KATALOG_KOPII = "kopie-ksiag"
 KATALOG_SPRAWDZENIA = "sprawdzenie"
+# Blokada pliku w `blokady/` obok starej bazy: trzyma ją tylko żywe sprawdzenie, więc katalog po przerwanym zostaje do posprzątania
+BLOKADA_SPRAWDZENIA = "przeniesienie-sprawdz"
 NAZWA_RAPORTU = "raport.json"
 NAZWA_ZATWIERDZENIA = "zatwierdzenie.json"
 NAZWA_KOPII_STAREJ = "stara.db"
 NAZWA_NOWEJ_SPRAWDZENIA = "nowa.sqlite"
 # Katalog kopii powstaje z tą końcówką i dostaje nazwę z czasem dopiero po sprawdzeniu kopii.
 KONCOWKA_NIEPELNEJ = ".niepelna"
+# Pliki, które SQLite zostawia obok bazy w trakcie zapisu, a po przerwaniu procesu nie sprząta.
+_KONCOWKI_SQLITE = ("-journal", "-wal", "-shm")
 # Tabele wysyłek, w których pusty `wynik` oznacza wysyłkę bez znanego wyniku.
 TABELE_WYSYLEK = ("proba_wysylki_jpk", "proba_wysylki_jpk_v7k", "proba_wysylki_ksef")
 # Zapas miejsca na dysku ponad rozmiar starej bazy z `-wal`, bo kopia i nowy plik zajmują go razem.
@@ -103,7 +107,24 @@ def sprawdz(k: KontekstProgramu, wybory: tuple[WyborSprawy, ...], *, podglad: bo
     Z `podglad=True` plik zostaje jako `eliczydlo.podglad.sqlite`, który strona otwiera tylko do odczytu.
     """
     stara = stara_firmy(k)
-    _wymagaj_starej(stara)
+    _wymagaj_starej(k, stara)
+    blokada = zajmij(stara, BLOKADA_SPRAWDZENIA)
+    if blokada is None:
+        raise Odmowa(
+            kod="przeniesienie.praca_w_toku",
+            komunikat="Sprawdzenie tej firmy już trwa w innym procesie.",
+            co_dalej="Poczekaj, aż tamto sprawdzenie się skończy, i uruchom je ponownie.",
+        )
+    try:
+        return _sprawdz_pod_blokada(k, stara, wybory, podglad=podglad)
+    finally:
+        zwolnij(blokada)
+
+
+def _sprawdz_pod_blokada(
+    k: KontekstProgramu, stara: Path, wybory: tuple[WyborSprawy, ...], *, podglad: bool
+) -> Raport:
+    # Blokada jest nasza, więc katalog pracy zostawiony po przerwanym sprawdzeniu nikt nie używa i można go usunąć
     katalog = katalog_przeniesienia(stara)
     pracy = katalog / KATALOG_SPRAWDZENIA
     _usun_katalog(pracy)
@@ -125,7 +146,7 @@ def sprawdz(k: KontekstProgramu, wybory: tuple[WyborSprawy, ...], *, podglad: bo
 def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) -> None:
     """Zapisuje zgodę na raport o tym skrócie. Inny skrót albo otwarta sprawa nic nie zapisują."""
     stara = stara_firmy(k)
-    _wymagaj_starej(stara)
+    _wymagaj_starej(k, stara)
     katalog = katalog_przeniesienia(stara)
     raport = _czytaj_raport(katalog)
     if raport.skrot != skrot:
@@ -141,6 +162,7 @@ def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) 
             co_dalej="Rozstrzygnij sprawy i uruchom sprawdzenie ponownie.",
         )
     _odmowa_raportu(raport)
+    _odmowa_niegotowych(raport)
     zatwierdzenie = Zatwierdzenie(skrot=skrot, wybory=wybory, osoba=k.wykonawca.osoba, czas=k.zegar.teraz())
     zapisz_plik(katalog / NAZWA_ZATWIERDZENIA, do_json(zatwierdzenie))
 
@@ -148,7 +170,7 @@ def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) 
 def podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonania:
     """Pokazuje, co `wykonaj` zrobi, bez zapisu. Brak zgody albo nowszy raport to odmowa."""
     stara = stara_firmy(k)
-    _wymagaj_starej(stara)
+    _wymagaj_starej(k, stara)
     katalog = katalog_przeniesienia(stara)
     zatwierdzenie = _czytaj_zatwierdzenie(katalog)
     if zatwierdzenie.skrot != p.skrot_raportu:
@@ -171,6 +193,7 @@ def podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonani
             co_dalej="Rozstrzygnij sprawy i uruchom sprawdzenie ponownie.",
         )
     _odmowa_raportu(raport)
+    _odmowa_niegotowych(raport)
     nowa = sciezka_nowej(stara)
     return PodgladWykonania(
         skrot_raportu=p.skrot_raportu,
@@ -178,6 +201,13 @@ def podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonani
         raport=raport,
         zatwierdzenie=zatwierdzenie,
     )
+
+
+def _odmowa_niegotowych(raport: Raport) -> None:
+    """Raport bez kompletu modułów nie przechodzi ani zgody, ani podglądu, więc odmowa wymienia wszystkie."""
+    if raport.pelny and not raport.brakujace_moduly:
+        return
+    raise odmowa_niegotowych(raport.brakujace_moduly)
 
 
 def _odmowa_raportu(raport: Raport) -> None:
@@ -204,7 +234,8 @@ def wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia:
     stara = stara_firmy(k)
     if stan_firmy(stara) is StanFirmy.NOWA:
         return _powtorzenie(k, stara)
-    _wymagaj_starej(stara)
+    _wymagaj_starej(k, stara)
+    _sprzatnij_zostawiona_robocza(stara)
     podglad = podglad_wykonaj(k, p)
     potwierdzenie.sprawdz(k, podglad)
     return _przelacz(k, stara, podglad.zatwierdzenie)
@@ -220,12 +251,16 @@ def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) ->
 
     _krok(1)
     _wolne_miejsce(stara)
-    _usun_plik(robocza)
     _krok(2)
     polaczenie = zablokuj(stara)
+    kopia_dir: Path | None = None
+    przeniesiono = False
     try:
+        # Blokada jest nasza, więc plik roboczy po przerwanym procesie nikt nie czyta i można go usunąć.
+        _usun_robocza(robocza)
         _krok(3)
         kopia, kopia_sha256 = _kopia_starej(polaczenie, katalog, k.zegar)
+        kopia_dir = kopia.parent
         _krok(4)
         _kontrola_przed_budowa(kopia, config)
         _krok(5)
@@ -233,7 +268,6 @@ def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) ->
         _kontrola_po_budowie(raport, zatwierdzenie, robocza)
         _krok(6)
         if not raport.zgodny:
-            _usun_plik(robocza)
             raise Odmowa(
                 kod="przeniesienie.niezgodne",
                 komunikat="Dowód nie zgadza się ze starą bazą, więc nowy plik nie powstaje.",
@@ -249,13 +283,21 @@ def _przelacz(k: KontekstProgramu, stara: Path, zatwierdzenie: Zatwierdzenie) ->
                 co_dalej="Pracuj w nowym programie.",
             )
         os.replace(robocza, nowa)
+        przeniesiono = True
         fsync_katalogu(stara.parent)
         _krok(9)
         _zapisz_przelaczenie(stara, id_polecenia, k.zegar.teraz())
         _krok(10)
+    except BaseException:
+        # Odmowa albo przerwanie przed zmianą nazwy nie zostawia ani pliku roboczego, ani kopii tego przebiegu.
+        if not przeniesiono:
+            _usun_robocza(robocza)
+            if kopia_dir is not None:
+                _usun_katalog(kopia_dir)
+        raise
     finally:
         polaczenie.close()
-    ostrzezenia = _pierwsza_kopia(nowa, stara.parent / KATALOG_KOPII, k.zegar)
+    ostrzezenia = _pierwsza_kopia(nowa, config, k.zegar)
     return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=False, ostrzezenia=ostrzezenia)
 
 
@@ -293,13 +335,17 @@ def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, zegar: Zegar) -
     niepelna = katalog / (nazwa + KONCOWKA_NIEPELNEJ)
     niepelna.mkdir(parents=True)
     plik = niepelna / NAZWA_KOPII_STAREJ
-    # Kopia z tego samego połączenia, które trzyma blokadę, więc odpowiada stanie starej bazy z chwili W2.
-    with closing(sqlite3.connect(plik)) as cel:
-        polaczenie.backup(cel)
-    with closing(baza.otworz(plik, tylko_odczyt=True)) as sprawdzana:
-        stan = sprawdzana.execute("PRAGMA quick_check").fetchone()[0]
-    if stan != "ok":
-        raise ValueError(f"Kopia starej bazy nie przeszła sprawdzenia: {stan}")
+    try:
+        # Kopia z tego samego połączenia, które trzyma blokadę, więc odpowiada stanie starej bazy z chwili W2.
+        with closing(sqlite3.connect(plik)) as cel:
+            polaczenie.backup(cel)
+        with closing(baza.otworz(plik, tylko_odczyt=True)) as sprawdzana:
+            stan = sprawdzana.execute("PRAGMA quick_check").fetchone()[0]
+        if stan != "ok":
+            raise ValueError(f"Kopia starej bazy nie przeszła sprawdzenia: {stan}")
+    except BaseException:
+        _usun_katalog(niepelna)
+        raise
     gotowa = katalog / nazwa
     niepelna.rename(gotowa)
     kopia = gotowa / NAZWA_KOPII_STAREJ
@@ -337,11 +383,7 @@ def _praca_w_toku(conn: sqlite3.Connection) -> tuple[str, ...]:
 def _kontrola_po_budowie(raport: Raport, zatwierdzenie: Zatwierdzenie, robocza: Path) -> None:
     if not raport.pelny or raport.brakujace_moduly:
         _usun_plik(robocza)
-        raise Odmowa(
-            kod="przeniesienie.modul_niegotowy",
-            komunikat="Niegotowe moduły: " + ", ".join(raport.brakujace_moduly) + ".",
-            co_dalej="Firma zostaje w starym programie, dopóki wszystkie jej moduły nie będą gotowe.",
-        )
+        raise odmowa_niegotowych(raport.brakujace_moduly)
     if raport.skrot != zatwierdzenie.skrot:
         _usun_plik(robocza)
         raise Odmowa(
@@ -448,8 +490,10 @@ def _zapisz_przelaczenie(stara: Path, id_polecenia: str, czas: datetime) -> None
     )
 
 
-def _pierwsza_kopia(nowa: Path, katalog: Path, zegar: Zegar) -> tuple[str, ...]:
+def _pierwsza_kopia(nowa: Path, config: Path, zegar: Zegar) -> tuple[str, ...]:
+    # Katalog z configu, bo kopie firmy czyta retencja, wysyłka i odtworzenie. Stare zrzuty w tym katalogu są obce.
     try:
+        katalog = katalog_kopii_firmy(config)
         with closing(baza.otworz(nowa)) as conn:
             zrob_kopie(conn, katalog, zegar)
     except (OSError, sqlite3.Error, Odmowa) as blad:
@@ -457,7 +501,7 @@ def _pierwsza_kopia(nowa: Path, katalog: Path, zegar: Zegar) -> tuple[str, ...]:
     return ()
 
 
-def _wymagaj_starej(stara: Path) -> None:
+def _wymagaj_starej(k: KontekstProgramu, stara: Path) -> None:
     stan = stan_firmy(stara)
     if stan is StanFirmy.STARA:
         return
@@ -468,10 +512,11 @@ def _wymagaj_starej(stara: Path) -> None:
             co_dalej="Pracuj w nowym programie. Cofnięcie jest w ekranie Nowe księgi.",
         )
     if stan is StanFirmy.ZAGUBIONA:
+        katalog = katalog_kopii_firmy(_config(k))
         raise Odmowa(
             kod="przeniesienie.zagubiona",
             komunikat="Nowy plik ksiąg po przełączeniu zniknął.",
-            co_dalej="Odtwórz księgi z kopii w katalogu kopie-ksiag albo zwróć plik na miejsce.",
+            co_dalej=f"Odtwórz księgi z kopii w katalogu {katalog} albo zwróć plik na miejsce.",
         )
     raise Odmowa(
         kod="przeniesienie.nie_przelaczona",
@@ -580,6 +625,24 @@ def fsync_katalogu(katalog: Path) -> None:
 
 def _usun_plik(plik: Path) -> None:
     plik.unlink(missing_ok=True)
+
+
+def _sprzatnij_zostawiona_robocza(stara: Path) -> None:
+    # Baza zajęta przez inny proces znaczy, że jego przełączenie trwa, a plik roboczy jest w użyciu, więc zostaje.
+    try:
+        polaczenie = zablokuj(stara)
+    except Odmowa:
+        return
+    try:
+        _usun_robocza(stara.parent / NAZWA_ROBOCZEJ)
+    finally:
+        polaczenie.close()
+
+
+def _usun_robocza(robocza: Path) -> None:
+    # Dziennik SQLite i pamięć współdzielona zostają obok pliku po zabiciu procesu, więc sprzątamy je razem z nim.
+    for plik in (robocza, *(robocza.with_name(robocza.name + koncowka) for koncowka in _KONCOWKI_SQLITE)):
+        plik.unlink(missing_ok=True)
 
 
 def _usun_katalog(katalog: Path) -> None:

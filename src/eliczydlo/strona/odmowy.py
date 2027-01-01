@@ -31,6 +31,8 @@ STATUSY: Mapping[str, int] = {
     "strona.zly_typ_pliku": 415,
     "strona.firma_spoza_rejestru": 409,
     "strona.kopia_innego_schematu": 409,
+    # Firma czeka na moduły, których program nie prowadzi. To stan programu, a nie błąd pola formularza.
+    "rdzen.moduly_niegotowe": 409,
 }
 
 

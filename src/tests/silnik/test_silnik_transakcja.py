@@ -1,9 +1,10 @@
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
-from eliczydlo.silnik.transakcja import BladTransakcji, po_zatwierdzeniu, transakcja, wymagaj_aktywnej
+from eliczydlo.silnik.transakcja import BladTransakcji, po_zatwierdzeniu, transakcja, wymagaj_aktywnej, zajeta
 
 
 @pytest.fixture
@@ -70,3 +71,24 @@ def test_akcja_po_zatwierdzeniu_wycofanego_bloku_sie_nie_wykonuje(conn: sqlite3.
             po_zatwierdzeniu(conn, lambda: wykonane.append("plik"))
             raise ValueError("awaria")
     assert wykonane == []
+
+
+def test_zajeta_baza_przy_wejsciu_zostawia_czysty_stos(tmp_path: Path) -> None:
+    # Inny proces trzyma pisarza: BEGIN rzuca zajętość, a kolejny blok działa bez śladu po poprzednim
+    baza = tmp_path / "zajeta.sqlite"
+    trzymajacy = sqlite3.connect(baza, isolation_level=None)
+    trzymajacy.execute("CREATE TABLE t (x INTEGER NOT NULL) STRICT")
+    trzymajacy.execute("BEGIN IMMEDIATE")
+    zajety = sqlite3.connect(baza, isolation_level=None, timeout=0.05)
+    try:
+        with pytest.raises(sqlite3.OperationalError) as blad:
+            with transakcja(zajety):
+                zajety.execute("INSERT INTO t VALUES (1)")
+        assert zajeta(blad.value)
+    finally:
+        trzymajacy.execute("ROLLBACK")
+    with transakcja(zajety):
+        zajety.execute("INSERT INTO t VALUES (2)")
+    assert zajety.execute("SELECT x FROM t").fetchall() == [(2,)]
+    zajety.close()
+    trzymajacy.close()

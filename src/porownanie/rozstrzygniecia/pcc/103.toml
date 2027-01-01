@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/009"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia, gdy umowa z 20.09.2027 jest późniejsza niż powołanie się na nią przed organem z 15.09.2027. Przepis: DU/2000/959 art. 3 ust. 1 pkt 4, „z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/009"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.umowa_po_powolaniu" }

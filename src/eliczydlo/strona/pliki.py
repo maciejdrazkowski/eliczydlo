@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -101,6 +102,28 @@ def odpowiedz_plikiem(p: PlikDoPobrania, korzenie: tuple[Path, ...], teraz: date
         filename=nazwa_do_pobrania(p.nazwa, teraz),
         content_disposition_type="attachment",
         headers=_NAGLOWKI_POBRANIA,
+    )
+
+
+def odpowiedz_wyniku(plik: Plik, limit_bajtow: int, teraz: datetime) -> Response:
+    """Plik z wyniku operacji odczytu (`WynikPlik`) idzie od razu jako pobranie.
+
+    Odczyt niczego nie zapisuje, więc plik nie trafia do tabeli `plik`. Limit operacji i limit pobrania obowiązują jak przy pliku z dysku.
+    """
+    if len(plik.tresc) > limit_bajtow:
+        raise Odmowa(
+            kod="strona.plik_za_duzy",
+            komunikat=f"Wynik ma {len(plik.tresc)} bajtów, a limit tej operacji to {limit_bajtow}.",
+            co_dalej="Uruchom operację w wierszu poleceń z opcją --zapisz-do.",
+        )
+    _sprawdz_limit(len(plik.tresc))
+    return Response(
+        content=plik.tresc,
+        media_type=_TYP_POBRANIA,
+        headers={
+            **_NAGLOWKI_POBRANIA,
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nazwa_do_pobrania(plik.nazwa, teraz))}",
+        },
     )
 
 

@@ -398,11 +398,11 @@ def test_insert_or_replace_zatwierdzonego_wiersza_daje_podmiane() -> None:
     wpis = _wpis_kpir(conn, lp=1, kwota_gr=100000)
     conn.execute("PRAGMA recursive_triggers = OFF")
     with pytest.raises(sqlite3.IntegrityError) as blad:
+        # Nowy wiersz jest roboczy, więc jedynym wyzwalaczem zostaje podmiana zatwierdzonego wpisu.
         conn.execute(
             "INSERT OR REPLACE INTO kpir_wpis (id, rok, lp, data_ujecia, opis, rodzaj_zapisu, "
-            "zatwierdzono, utworzono) VALUES (?, 2027, 1, '2027-01-10', 'Zmieniony', "
-            "'pierwotny', ?, ?)",
-            (wpis, CZAS, CZAS),
+            "utworzono) VALUES (?, 2027, 1, '2027-01-10', 'Zmieniony', 'pierwotny', ?)",
+            (wpis, CZAS),
         )
     assert _kod(blad.value) == "baza.podmiana"
 

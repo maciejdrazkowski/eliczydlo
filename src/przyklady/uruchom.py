@@ -392,7 +392,9 @@ def _porownaj_kroki(p: Przyklad, wynik: Przebieg, sledzone: PrzepisySledzone) ->
 
 def _podstawy_wyniku(wynik: Przebieg) -> set[tuple[str, str]]:
     """Pary (eli, jednostka) z kwot i ustaleń śladu."""
-    return {(x.eli, x.jednostka) for pozycja in (*wynik.kwoty, *wynik.ustalenia) for x in pozycja.przepisy}
+    # Kwoty i ustalenia to dwa różne typy, więc ich wspólną krotkę mypy widziałby jako object; zbiory łączy się osobno
+    z_kwot = {(x.eli, x.jednostka) for kwota in wynik.kwoty for x in kwota.przepisy}
+    return z_kwot | {(x.eli, x.jednostka) for ustalenie in wynik.ustalenia for x in ustalenie.przepisy}
 
 
 def _pary(p: Przyklad, numery: tuple[int, ...]) -> set[tuple[str, str]]:

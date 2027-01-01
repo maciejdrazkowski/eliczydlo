@@ -88,7 +88,7 @@ def test_zwolnienie_daje_zero_bez_terminu_i_bez_zobowiazania(k: Kontekst) -> Non
 
 def test_zapis_pokazuje_w_liscie_podatek_i_termin(k: Kontekst) -> None:
     _zapis(k, date(2026, 11, 10), "3000.50")
-    lista = usluga.lista_czynnosci(k).czynnosci
+    lista = usluga.lista_czynnosci(k).wiersze
     assert len(lista) == 1
     assert lista[0].podatek == Decimal("60")
     assert lista[0].termin is not None
@@ -117,7 +117,7 @@ def test_zobowiazanie_nie_pojawia_sie_poza_okresem(k: Kontekst) -> None:
 def test_wycofanie_zdejmuje_z_listy_i_zobowiazan_a_drugie_daje_odmowe(k: Kontekst) -> None:
     wynik = _zapis(k, date(2026, 11, 10), "3000.50")
     usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "pomyłka w kwocie"))
-    assert usluga.lista_czynnosci(k).czynnosci == ()
+    assert usluga.lista_czynnosci(k).wiersze == ()
     assert usluga.zobowiazania(k, Okres.miesiac(2026, 11)) == ()
     with pytest.raises(Odmowa) as blad:
         usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "drugi raz"))
@@ -159,11 +159,17 @@ SPOLKA_CYWILNA = Cechy(
 )
 
 
-def _spolka_z_przepisami(k: Kontekst) -> Kontekst:
-    # Firma spółki cywilnej i prawdziwe przepisy, bo reguły zmiany i pożyczki ujawnionej czytają klucze spoza `PrzepisyPcc`.
-    firma = replace(
-        firma_testowa(), okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=SPOLKA_CYWILNA),)
-    )
+SPOLKA_ZOO = Cechy(
+    forma=Forma.SPOLKA_ZOO,
+    ksiega=Ksiega.KSIEGI_RACHUNKOWE,
+    opodatkowanie=Opodatkowanie.CIT,
+    vat=StatusVat.CZYNNY,
+)
+
+
+def _spolka_z_przepisami(k: Kontekst, cechy: Cechy = SPOLKA_CYWILNA) -> Kontekst:
+    # Firma spółki i prawdziwe przepisy, bo reguły zmiany i pożyczki ujawnionej czytają klucze spoza `PrzepisyPcc`.
+    firma = replace(firma_testowa(), okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=cechy),))
     return replace(k, firma=firma, przepisy=wczytaj_przepisy())
 
 
@@ -197,13 +203,15 @@ def test_zmiana_umowy_spolki_zapisuje_i_odczytuje_pola_uzywania(k: Kontekst) -> 
     assert wynik.czynnosc.podatek == Decimal("10")
     assert wynik.czynnosc.termin is not None
     assert wynik.czynnosc.termin.dzien == date(2026, 11, 24)
+    # Wynik zapisu niesie termin tak jak kolumna listy, bo strona i wiersz poleceń biorą to samo zdanie
+    assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Termin zapłaty: 24.11.2026."
     wiersz = baza.wczytaj(kk.conn, wynik.id)
     assert wiersz is not None
     assert wiersz.dane.rodzaj is Rodzaj.ZMIANA_UMOWY_SPOLKI
     assert wiersz.dane.oplaty == Decimal("0.00")
     assert wiersz.dane.rodzaj_zmiany is RodzajZmiany.UZYWANIE_NIEODPLATNE
     assert wiersz.dane.czas_uzywania is CzasUzywania.OKRESLONY
-    assert [czynnosc.id for czynnosc in usluga.lista_czynnosci(kk).czynnosci] == [wynik.id]
+    assert [czynnosc.id for czynnosc in usluga.lista_czynnosci(kk).wiersze] == [wynik.id]
 
 
 def test_uzywanie_z_oplatami_wiekszymi_od_zera_jest_odmowa(k: Kontekst) -> None:
@@ -316,6 +324,86 @@ def test_podatek_zaplacony_przy_zakupie_jest_odmowa(k: Kontekst) -> None:
     assert (blad.value.kod, blad.value.pole) == ("pcc.pole_nie_dotyczy", "podatek_zaplacony")
 
 
+def _podwyzszenie_zoo(
+    forma: FormaUmowy = FormaUmowy.PISEMNA,
+    rodzaj_zmiany: RodzajZmiany = RodzajZmiany.PODWYZSZENIE_KAPITALU,
+    przewidziane_w_umowie: bool | None = None,
+) -> ZapiszCzynnosc:
+    return ZapiszCzynnosc(
+        Rodzaj.ZMIANA_UMOWY_SPOLKI,
+        date(2026, 11, 10),
+        Decimal("10000.00"),
+        forma_umowy=forma,
+        oplaty=Decimal("0.00"),
+        rodzaj_zmiany=rodzaj_zmiany,
+        czesc_zwolniona=Decimal("0.00"),
+        przewidziane_w_umowie=przewidziane_w_umowie,
+    )
+
+
+def test_przewidziane_w_umowie_zapisuje_sie_i_przechodzi_przez_cofniecie(k: Kontekst, conn: sqlite3.Connection) -> None:
+    kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    wynik = usluga.zapisz_czynnosc(kk, _podwyzszenie_zoo(przewidziane_w_umowie=True))
+    # Podwyższenie liczy się jak S24: 10 000 zł bez części zwolnionej i opłat to 50 zł.
+    assert wynik.czynnosc.podatek == Decimal("50")
+    wiersz = baza.wczytaj(conn, wynik.id)
+    assert wiersz is not None
+    assert wiersz.dane.przewidziane_w_umowie is True
+    [czynnosc] = usluga.lista_czynnosci(kk).wiersze
+    assert czynnosc.dane.przewidziane_w_umowie is True
+    usluga.wycofaj_czynnosc(kk, WycofajCzynnosc(wynik.id, "pomyłka w pytaniu"))
+    # Wiersz cofający powtarza dane cofanego, w tym odpowiedź o przewidziane podwyższenie.
+    cofajacy = conn.execute("SELECT przewidziane_w_umowie FROM czynnosc_cywilnoprawna WHERE cofa_id = ?", (wynik.id,))
+    assert cofajacy.fetchone() == (1,)
+
+
+def test_przewidziane_w_umowie_nie_przechodzi_bo_forma_pisemna_za_malo(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(kk, _podwyzszenie_zoo(przewidziane_w_umowie=False))
+    assert (blad.value.kod, blad.value.pole) == ("pcc.forma_pisemna_za_malo", "forma_umowy")
+
+
+def test_przewidziane_w_umowie_bez_odpowiedzi_jest_odmowa(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(kk, _podwyzszenie_zoo())
+    assert (blad.value.kod, blad.value.pole) == ("pcc.brak_przewidzenia_w_umowie", "przewidziane_w_umowie")
+
+
+@pytest.mark.parametrize(
+    ("forma", "rodzaj_zmiany"),
+    [
+        (FormaUmowy.S24, RodzajZmiany.PODWYZSZENIE_KAPITALU),
+        (FormaUmowy.AKT_NOTARIALNY, RodzajZmiany.PODWYZSZENIE_KAPITALU),
+        (FormaUmowy.PISEMNA, RodzajZmiany.WKLAD),
+        (FormaUmowy.PISEMNA, RodzajZmiany.DOPLATA),
+    ],
+    ids=["s24", "akt", "pisemna_wklad", "pisemna_doplata"],
+)
+def test_przewidziane_w_umowie_poza_podwyzszeniem_pisemnym_jest_odmowa_pola(
+    k: Kontekst, forma: FormaUmowy, rodzaj_zmiany: RodzajZmiany
+) -> None:
+    kk = _spolka_z_przepisami(k, SPOLKA_ZOO)
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(kk, _podwyzszenie_zoo(forma, rodzaj_zmiany, przewidziane_w_umowie=True))
+    assert (blad.value.kod, blad.value.pole) == ("pcc.pole_nie_dotyczy", "przewidziane_w_umowie")
+
+
+def test_przewidziane_w_umowie_przy_zakupie_jest_odmowa_pola(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(
+            k,
+            ZapiszCzynnosc(
+                Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ,
+                date(2026, 11, 10),
+                Decimal("3000.50"),
+                przewidziane_w_umowie=True,
+            ),
+        )
+    assert (blad.value.kod, blad.value.pole) == ("pcc.pole_nie_dotyczy", "przewidziane_w_umowie")
+
+
 def test_oprocentowana_zapisuje_sie_przy_pozyczce_ujawnionej_od_podatnika_vat(k: Kontekst, conn: sqlite3.Connection) -> None:
     kk = replace(k, przepisy=wczytaj_przepisy())
     wynik = usluga.zapisz_czynnosc(
@@ -364,8 +452,10 @@ def test_operacje_pcc_sa_w_rejestrze() -> None:
 
 def test_lista_czynnosci_ma_kolumne_rodzaj_z_bazy(k: Kontekst) -> None:
     _zapis(k, date(2026, 11, 10), "3000.50")
-    [czynnosc] = usluga.lista_czynnosci(k).czynnosci
+    [czynnosc] = usluga.lista_czynnosci(k).wiersze
     assert czynnosc.rodzaj is Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ
+    # Strona i CLI czytają wynik listy przez `wiersze` i `uwagi`, tak jak każdy WynikLista
+    assert usluga.lista_czynnosci(k).uwagi == ()
     rejestr = Rejestr(moduly=(pcc_operacje,))
     kolumny = {kolumna.nazwa: kolumna for kolumna in rejestr.operacja("pcc.czynnosci").wynik.kolumny}
     assert kolumny["rodzaj"].naglowek == "Rodzaj"

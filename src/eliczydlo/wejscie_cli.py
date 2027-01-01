@@ -15,9 +15,10 @@ from eliczydlo.stan_firmy import StanFirmy, sciezka_starej, stan_firmy
 NAZWA_CONFIGU = "config.toml"
 # Ta sama nazwa co w `core.config`. Stałej stamtąd nie biorę, bo ten moduł nie importuje starego kodu.
 ZMIENNA_SRODOWISKOWA_CONFIG = "ELICZYDLO_CONFIG"
-KATALOG_KOPII = "kopie-ksiag"
 KOD_ZAGUBIONA = "przeniesienie.zagubiona"
 KOD_ODMOWA = 1
+# Moduły, których stary program nie zna. Przy firmie STARA dają wskazówkę zamiast pomocy argparse starego programu.
+_NOWE_TYLKO_MODUL = frozenset({"pcc", "rdzen"})
 
 # Polecenia nowego programu działają bez względu na stan firmy, bo nie otwierają jej starych ksiąg.
 # `zlecenie-ksiag` to polecenie, nie moduł: ramka okna wysyła je do nowego programu także przy firmie STARA.
@@ -33,19 +34,28 @@ def main(argv: list[str]) -> int:
     # Strona lokalna ma podpolecenie na początku, a jej opcje idą za nim. Wybiera ją ramka okna.
     if argv[:1] == ["strona-lokalna"]:
         return _strona_lokalna(argv[1:])
+    # Konta strony czytają sekcję [strona] configu serwera, więc stan firmy ich nie dotyczy.
+    if argv[:1] == ["strona"]:
+        return _strona_konta(argv[1:])
     if _zawsze_nowe(_polecenie(argv)):
         return _nowy(argv)
     config = znajdz_config(argv)
     # Bez pliku configu nie ma firmy do wyboru, więc działa stary program.
     if config is None or not config.is_file():
         return _stary(argv)
-    stara = sciezka_starej(config)
+    try:
+        stara = sciezka_starej(config)
+    except ValueError:
+        return _odmow_konfiguracji(config)
     stan = stan_firmy(stara)
     if stan is StanFirmy.NOWA:
-        _kopia_dzienna_przy_starcie(stara)
+        _kopia_dzienna_przy_starcie(config)
         return _nowy(argv)
     if stan is StanFirmy.ZAGUBIONA:
-        return _odmow_zagubiona(stara)
+        return _odmow_zagubiona(config)
+    modul = _polecenie(argv)[:1]
+    if stan is StanFirmy.STARA and modul and modul[0] in _NOWE_TYLKO_MODUL:
+        return _odmow_nowego_modulu(config, modul[0])
     # BRAK i STARA: stary program prowadzi firmę po staremu.
     return _stary(argv)
 
@@ -130,6 +140,13 @@ def _strona_lokalna(argv: list[str]) -> int:
     return main_strony(argv)
 
 
+def _strona_konta(argv: list[str]) -> int:
+    # Import dopiero po wyborze. Moduł nie importuje `eliczydlo.web`, bo to stary kod.
+    from eliczydlo.strona.logowanie.polecenia import main as main_kont
+
+    return main_kont(argv)
+
+
 def _stary(argv: list[str]) -> int:
     # Import dopiero po wyborze, żeby stary program nie ciągnął nowego kodu.
     from eliczydlo.__main__ import main as main_stary
@@ -137,49 +154,74 @@ def _stary(argv: list[str]) -> int:
     return main_stary(argv)
 
 
-def _kopia_dzienna_przy_starcie(stara: Path) -> None:
-    # Kopia raz dziennie. Błąd to ostrzeżenie: firma dalej działa, a kopia powstanie przy następnym starcie.
-    # Import w funkcji, bo ten plik importuje nowy kod dopiero po wyborze programu.
-    import sqlite3
+def _kopia_dzienna_przy_starcie(config: Path) -> None:
+    # Kopia raz dziennie idzie tą samą operacją co `rdzen kopia-zrob`, więc ma wpis w `kopia_zapasowa`
+    # i dzisiejsza kopia jest ta sama dla wysyłki. Start ma być cichy, więc wynik operacji przechwytujemy.
+    # Błąd to ostrzeżenie: firma dalej działa, a kopia powstanie przy następnym starcie.
+    import contextlib
+    import io
 
-    from eliczydlo.silnik.baza.kopia import kopia_dzienna
-    from eliczydlo.silnik.odmowa import Odmowa
-    from eliczydlo.silnik.zegar import Zegar
-    from eliczydlo.stan_firmy import sciezka_nowej
-
-    try:
-        kopia_dzienna(sciezka_nowej(stara), stara.parent / KATALOG_KOPII, Zegar())
-    except (OSError, sqlite3.Error, Odmowa) as blad:
+    wynik = io.StringIO()
+    with contextlib.redirect_stdout(wynik):
+        kod = _nowy(["rdzen", "kopia-zrob", "--config", str(config), "--raz-dziennie", "TAK"])
+    if kod != 0:
+        # Tekst odmowy operacji zawiera szczegóły bazy, więc użytkownik dostaje zdanie bez surowego komunikatu
         print(
-            f"Kopia nowych ksiąg się nie udała: {blad}. Kopia powstanie przy następnym starcie.",
+            "Kopia nowych ksiąg się nie udała. Kopia powstanie przy następnym starcie.",
             file=sys.stderr,
         )
 
 
-def _odmow_zagubiona(stara: Path) -> int:
+def _odmow_konfiguracji(config: Path) -> int:
+    print(f"Nie da się odczytać bazy firmy z configu {config}.")
+    print('W config.toml sprawdź składnię i sekcję [sciezki] z baza_danych, np. baza_danych = "eliczydlo.db".')
+    return KOD_ODMOWA
+
+
+def _odmow_nowego_modulu(config: Path, modul: str) -> int:
+    print(f"Firma jest jeszcze w starym programie, a polecenie „{modul}” działa tylko w nowych księgach.")
+    print(
+        f"Sprawdź gotowość: eliczydlo --config {config} przeniesienie sprawdz. "
+        f"Potem przełącz firmę: eliczydlo --config {config} przeniesienie wykonaj."
+    )
+    return KOD_ODMOWA
+
+
+def _odmow_zagubiona(config: Path) -> int:
     # Import w funkcji, bo ten plik importuje program dopiero po wyborze.
+    from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, kopie
     from eliczydlo.silnik.odmowa import Odmowa
 
+    katalog = katalog_kopii_firmy(config)
     odmowa = Odmowa(
         kod=KOD_ZAGUBIONA,
         komunikat=(
             "Firma przeszła do nowych ksiąg, a plik tych ksiąg zniknął. "
             "Stary program nie otworzy starego pliku."
         ),
-        co_dalej="Odtwórz kopię nowych ksiąg z katalogu kopie-ksiag albo zwróć plik na miejsce.",
+        co_dalej=f"Odtwórz kopię nowych ksiąg z katalogu {katalog} albo zwróć plik na miejsce.",
     )
     print(odmowa.komunikat)
     print(odmowa.co_dalej)
-    katalog = stara.parent / KATALOG_KOPII
-    kopie = sorted(plik.name for plik in katalog.iterdir()) if katalog.is_dir() else []
-    if kopie:
+    # Tylko kopie nowych ksiąg. Stare zrzuty starego programu mogą leżeć w tym samym katalogu.
+    nazwy = [kopia.nazwa for kopia in kopie(katalog)]
+    if nazwy:
         print(f"Kopie w {katalog}:")
-        for nazwa in kopie:
+        for nazwa in nazwy:
             print(f"  {nazwa}")
     else:
         print(f"Brak kopii w {katalog}.")
     return KOD_ODMOWA
 
 
+def wyjscie_utf8() -> None:
+    # Na Windows potok ma kodowanie cp1252, które nie zna polskich liter. Strumień bywa None pod pythonw,
+    # a wtedy `print` nic nie robi i nie ma czego przestawiać.
+    for strumien in (sys.stdout, sys.stderr):
+        if strumien is not None:
+            strumien.reconfigure(encoding="utf-8")
+
+
 if __name__ == "__main__":
+    wyjscie_utf8()
     sys.exit(main(sys.argv[1:]))

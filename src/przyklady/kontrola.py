@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 from types import NoneType
-from typing import Never, get_args, get_type_hints
+from typing import TYPE_CHECKING, Never, get_args, get_type_hints
 
 from eliczydlo.moduly.spis import wybory
 from eliczydlo.przepisy import zbior
@@ -45,6 +45,9 @@ from przyklady.uruchom import (
     wybor_katalogu,
     zbuduj_dane,
 )
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 # Kod wyjścia dla błędu wejścia, np. nieznanego id, odróżnia go od wydruku bez błędu.
 KOD_BLEDU_WEJSCIA = 2
@@ -434,8 +437,8 @@ def _sprawdz_polecenie(modul: str | None, teksty: Path | None) -> int:
         return KOD_BLEDU_WEJSCIA
     if niesprawdzone:
         print(f"niesprawdzone katalogi wzorców bez kodu modułu: {len(niesprawdzone)}: {', '.join(niesprawdzone)}")
-    for blad in bledy:
-        print(blad)
+    for wada in bledy:
+        print(wada)
     return KOD_BLEDU_KONTROLI if bledy else 0
 
 
@@ -458,7 +461,7 @@ _NAZWY_STRON = {"ponizej": "poniżej", "rowna": "równa", "powyzej": "powyżej"}
 _KIERUNEK_NAZWA = {1: "w górę", -1: "w dół"}
 
 
-def braki_pokrycia[D](
+def braki_pokrycia[D: DataclassInstance](
     wybor: Wybor[D], opis: OpisReguly, przyklady: tuple[Przyklad, ...], przepisy: Przepisy
 ) -> tuple[str, ...]:
     """Czego brakuje przykładom reguły według kontraktu FE, pkt 4.
@@ -562,7 +565,9 @@ def _brak_odmow[D](
     ]
 
 
-def _brak_pustych_pol[D](wybor: Wybor[D], opis: OpisReguly, przyklady: tuple[Przyklad, ...]) -> list[str]:
+def _brak_pustych_pol[D: DataclassInstance](
+    wybor: Wybor[D], opis: OpisReguly, przyklady: tuple[Przyklad, ...]
+) -> list[str]:
     typ = typ_danych(wybor)
     wskazowki = get_type_hints(typ)
     braki: list[str] = []
@@ -583,6 +588,9 @@ def _porownanie(u: Ustalenie) -> tuple[str, Decimal, Decimal] | None:
         return _strona(lewy, prawy), odleglosc, Decimal(1)
     if len(u.skladniki) == 2:
         lewa, prawa = u.skladniki
+        # Składniki o różnych jednostkach to informacja, np. lata i złote, a nie porównanie kwot.
+        if lewa.jednostka != prawa.jednostka:
+            return None
         odleglosc = abs(lewa.wartosc - prawa.wartosc)
         return _strona(lewa.wartosc, prawa.wartosc), odleglosc, krok_zmiany(lewa.jednostka)
     return None

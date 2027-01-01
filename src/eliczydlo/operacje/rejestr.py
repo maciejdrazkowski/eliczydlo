@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import typing
 from types import ModuleType
-from typing import Never
+from typing import Any
 
 from eliczydlo.moduly import spis
 from eliczydlo.operacje.deklaracja import Operacja, typy_pol
@@ -31,7 +31,10 @@ PRZEDROSTKI: frozenset[str] = frozenset(
     }
 )
 
-type OperacjaRejestru = Operacja[Never, Never, Never, Never]
+# Operacja jest niezmienna względem D, W, R i P, bo każdy parametr występuje i we wejściu, i w wyniku.
+# Żaden konkretny typ (ani Never, ani object) nie przyjmie więc wszystkich operacji naraz. Typy każdej
+# operacji sprawdza deklaracja w swoim module, a rejestr przechowuje je już bez parametrów.
+type OperacjaRejestru = Operacja[Any, Any, Any, Any]
 
 
 class Rejestr:

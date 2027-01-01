@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 from eliczydlo.operacje import zadania
 from eliczydlo.operacje.deklaracja import (
     Operacja,
+    Skutek,
     StanWykonania,
     WynikKarta,
     WynikLista,
@@ -39,8 +40,10 @@ from eliczydlo.operacje.deklaracja import (
 from eliczydlo.operacje.srodowisko import srodowisko_programu
 from eliczydlo.operacje.wejscie_danych import teksty_z_json, z_tekstow
 from eliczydlo.operacje.wykonanie import (
+    Wykonanie,
     Zlecenie,
     ZlecenieGrupy,
+    odczytaj,
     przygotuj,
     przygotuj_wiele,
     wykonaj,
@@ -62,7 +65,7 @@ if TYPE_CHECKING:
     from eliczydlo.operacje.deklaracja import Nazwy
     from eliczydlo.operacje.rejestr import OperacjaRejestru, Rejestr
     from eliczydlo.operacje.srodowisko import Srodowisko
-    from eliczydlo.operacje.wykonanie import Przygotowane, PrzygotowaneGrupy, Wykonanie
+    from eliczydlo.operacje.wykonanie import Przygotowane, PrzygotowaneGrupy
 
 WERSJA_JSON = 1
 KOD_OK = 0
@@ -74,6 +77,7 @@ KOD_W_TOKU = 5
 # Wynik grupy dostaje kod najgorszego dokumentu, więc kody sprawdza się od najgorszego
 KOLEJNOSC_GORSZYCH = (KOD_BLAD, KOD_NIEPEWNE, KOD_W_TOKU, KOD_ODMOWA, KOD_OK)
 KOD_POUFNE_W_ARGUMENCIE = "operacje.pole_poufne_w_argumencie"
+KOD_BRAK_CONFIGU = "operacje.brak_configu"
 KOD_BRAK_ZAPISZ_DO = "operacje.brak_zapisz_do"
 KOD_BLAD_PROGRAMU = "operacje.blad_programu"
 WZOR_ID = re.compile(r"[0-9a-f]{32}")
@@ -209,7 +213,8 @@ def _dodaj_pola(parser: argparse.ArgumentParser, op: OperacjaRejestru) -> None:
             continue
         pomoc = pole.etykieta + (f" ({pole.podpowiedz})" if pole.podpowiedz else "")
         if isinstance(typ, type) and issubclass(typ, Enum):
-            pomoc += ": " + ", ".join(wartosc.name.lower() for wartosc in typ)
+            # Wybór przyjmuje nazwę członka, więc pomoc podaje tę samą pisownię (kontrakt FB: wartości Enum)
+            pomoc += ": " + ", ".join(wartosc.name for wartosc in typ)
         if pole.poufne:
             # Pole poufne nie ma opcji w pomocy: wartość wolno podać tylko przez pytanie bez echa
             parser.add_argument(_flaga(pole.nazwa), dest=_dest(pole.nazwa), help=argparse.SUPPRESS)
@@ -225,6 +230,9 @@ def _dodaj_pola(parser: argparse.ArgumentParser, op: OperacjaRejestru) -> None:
 
 def main(argv: list[str], sr: Srodowisko | None = None) -> int:
     srodowisko = sr if sr is not None else srodowisko_programu()
+    if argv and argv[0].startswith("--config"):
+        # Opcja --config idzie po nazwie operacji, więc przed nią argparse wziąłby ścieżkę za nazwę modułu
+        return _skladnia("--config podaj po nazwie operacji: eliczydlo <modul> <operacja> --config PLIK")
     try:
         ns = zbuduj_parser(srodowisko.rejestr).parse_args(argv)
     except SystemExit as koniec:
@@ -281,6 +289,18 @@ def _uruchom[D: DataclassInstance, W, R, P](
     config = _sciezka(ns, "config")
     if config is None and op.zakres is Zakres.FIRMA:
         return _skladnia("brak --config")
+    # Brak pliku configu to odmowa z krokiem dalej, a nie wyjątek z odczytu, bo wskaże go użytkownik.
+    if config is not None and not config.is_file():
+        return _odmowa_wejscia(
+            (
+                _odmowa(
+                    KOD_BRAK_CONFIGU,
+                    "Nie ma pliku configu wskazanej firmy.",
+                    "Wskaż istniejący config.toml firmy albo załóż firmę ponownie.",
+                ),
+            ),
+            json_wyj,
+        )
     zapisz_do = _sciezka(ns, "zapisz_do")
     if isinstance(op.wynik, WynikPlik) and zapisz_do is None:
         return _odmowa_wejscia(
@@ -339,6 +359,15 @@ def _bez_potwierdzenia[D: DataclassInstance, W, R, P](
     wynik = z_tekstow(op, _z_poufnymi(op, dict(podane.teksty)), dict(podane.pliki))
     if isinstance(wynik, tuple):
         return _odmowa_wejscia(wynik, opcje.json)
+    if op.skutek is Skutek.ODCZYT:
+        # Odczyt nie ma zapisu ani wiersza wykonania, więc idzie przez `odczytaj`, jak w zdalnym wejściu i na stronie
+        try:
+            odczytany = odczytaj(sr, opcje.config, wykonawca, op, wynik)
+        except Odmowa as odmowa:
+            return _odmowa_wejscia((odmowa.opis(),), opcje.json)
+        return _zakoncz(
+            op, Wykonanie(opcje.id_polecenia, op.klucz, StanWykonania.WYKONANE, odczytany, None, powtorka=False), opcje
+        )
     wykonanie = wykonaj(
         sr,
         Zlecenie(config=opcje.config, wykonawca=wykonawca, op=op, dane=wynik, id_polecenia=opcje.id_polecenia),

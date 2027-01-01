@@ -103,8 +103,20 @@ def _z2(modul: str, katalog: Path) -> tuple[str, ...]:
         for roznica in roznice
         if not _rozstrzygnieta(roznica, rozstrzygniete)
     ]
-    braki.extend(rozstrzygniecia.zastosuj(roznice, rozstrzygniete, wczytaj_modul(modul)))
+    braki.extend(
+        rozstrzygniecia.zastosuj(
+            roznice, rozstrzygniete, wczytaj_modul(modul), _przypadki_biegu(katalog, roznice)
+        )
+    )
     return tuple(braki)
+
+
+def _przypadki_biegu(katalog: Path, roznice: tuple[Roznica, ...]) -> frozenset[str]:
+    """Przypadki, które ten bieg porwnywa: przykłady z pliku przypadków, a w biegu firmy same różnice."""
+    plik = katalog / PLIK_PRZYPADKOW
+    if plik.is_file():
+        return frozenset(p.id for p in wczytaj(plik, Przypadek))
+    return frozenset(r.przypadek for r in roznice)
 
 
 def _z3(modul: str, katalog: Path) -> tuple[str, ...]:

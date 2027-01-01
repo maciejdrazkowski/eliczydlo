@@ -53,7 +53,7 @@ def _licz(cechy: Cechy, dane: DanePcc | DaneMajatku, dzien: date = DZIEN) -> Obl
 
 
 def _pozyczka(cechy: Cechy, wartosc: str, pozyczkodawca: Pozyczkodawca | None) -> Obliczenie:
-    return _licz(cechy, DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal(wartosc), pozyczkodawca))
+    return _licz(cechy, DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal(wartosc), pozyczkodawca, akt_notarialny=False))
 
 
 def _udzielona(cechy: Cechy, wartosc: str, oprocentowana: bool | None = None) -> Obliczenie:
@@ -309,7 +309,7 @@ def test_pole_innego_rodzaju_jest_odmowa_zanim_powstanie_wiersz(k: Kontekst) -> 
             ZapiszCzynnosc(Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ, DZIEN, Decimal("3000"), pozyczkodawca=Pozyczkodawca.INNY),
         )
     assert (blad.value.kod, blad.value.pole) == ("pcc.pole_nie_dotyczy", "pozyczkodawca")
-    assert usluga.lista_czynnosci(k).czynnosci == ()
+    assert usluga.lista_czynnosci(k).wiersze == ()
 
 
 @pytest.mark.parametrize("oplaty", ["-1", "250.005"], ids=["ujemne", "ulamek-grosza"])
@@ -342,7 +342,7 @@ def test_podatek_od_firmy_zle_kwoty_sa_odmowa_z_polem(k: Kontekst, rzeczy: str, 
 def test_podatek_od_firmy_nie_zapisuje_i_przyjmuje_dzien_z_przyszlosci(k: Kontekst) -> None:
     ob = usluga.podatek_od_firmy(k, Decimal("100000"), Decimal("50000"), date(2026, 11, 11))
     assert _podatek(ob) == Decimal("2500")
-    assert usluga.lista_czynnosci(k).czynnosci == ()
+    assert usluga.lista_czynnosci(k).wiersze == ()
 
 
 def test_pozyczka_zapisana_w_usludze_wraca_z_pozyczkodawca_i_numerem(k: Kontekst) -> None:
@@ -353,12 +353,13 @@ def test_pozyczka_zapisana_w_usludze_wraca_z_pozyczkodawca_i_numerem(k: Kontekst
             DZIEN,
             Decimal("1000.01"),
             pozyczkodawca=Pozyczkodawca.INNY,
+            akt_notarialny=False,
         ),
     )
     assert wynik.id == wynik.czynnosc.id
     assert wynik.czynnosc.dane.pozyczkodawca is Pozyczkodawca.INNY
     assert wynik.czynnosc.podatek == Decimal("5")
-    lista = usluga.lista_czynnosci(k).czynnosci
+    lista = usluga.lista_czynnosci(k).wiersze
     assert [czynnosc.dane.pozyczkodawca for czynnosc in lista] == [Pozyczkodawca.INNY]
 
 
@@ -371,7 +372,13 @@ def test_i_grupa_w_spolce_zoo_liczy_sie_jak_inna_osoba() -> None:
 def test_pozyczka_od_podatnika_vat_bez_odsetek_liczy_sie_z_podatkiem() -> None:
     obliczenie = _licz(
         JDG,
-        DanePcc(Rodzaj.POZYCZKA_ZACIAGNIETA, Decimal("10000.00"), Pozyczkodawca.PODATNIK_VAT, oprocentowana=False),
+        DanePcc(
+            Rodzaj.POZYCZKA_ZACIAGNIETA,
+            Decimal("10000.00"),
+            Pozyczkodawca.PODATNIK_VAT,
+            oprocentowana=False,
+            akt_notarialny=False,
+        ),
     )
     # Ręcznie: 10 000 x 0,5 % = 50 zł, a wynik zaznacza drugie odczytanie.
     assert obliczenie.kwota("podatek").wartosc == Decimal("50")

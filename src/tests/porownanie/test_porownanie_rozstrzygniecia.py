@@ -24,6 +24,7 @@ PRZYPADEK_PRZYKLADU = f"przyklad:{PRZYKLAD}"
 FIRMA = "firma:F02/pit/003"
 OPIS = "Zaliczka liczy się od przychodu, a nie od dochodu po odliczeniach."
 RACHUNEK = "1500.00 x 0.19 = 285.00"
+PRZYPADKI = frozenset({PRZYPADEK_PRZYKLADU, FIRMA})
 
 
 def _przyklad(
@@ -132,13 +133,13 @@ rachunek = "1500.00 x 0.19 = 285.00"
 
 
 def test_poprawny_wpis_daje_pusta_liste_brakow() -> None:
-    braki = zastosuj(_roznice(), (_wpis(_miejsce_przykladu(), _miejsce_firmy()),), (_przyklad(),))
+    braki = zastosuj(_roznice(), (_wpis(_miejsce_przykladu(), _miejsce_firmy()),), (_przyklad(),), PRZYPADKI)
 
     assert braki == ()
 
 
 def test_wpis_bez_przykladu_daje_brak() -> None:
-    braki = zastosuj(_roznice(), (_wpis(_miejsce_przykladu(), _miejsce_firmy()),), ())
+    braki = zastosuj(_roznice(), (_wpis(_miejsce_przykladu(), _miejsce_firmy()),), (), PRZYPADKI)
 
     assert braki == (f"{PRZYKLAD}: wpis bez przykładu",)
 
@@ -148,6 +149,7 @@ def test_przyklad_bez_sprawdzenia_daje_brak() -> None:
         _roznice(),
         (_wpis(_miejsce_przykladu(), _miejsce_firmy()),),
         (_przyklad(ze_sprawdzeniem=False),),
+        PRZYPADKI,
     )
 
     assert braki == (f"{PRZYKLAD}: przykład bez [sprawdzenie]",)
@@ -159,6 +161,7 @@ def test_wynik_przykladu_inny_niz_nowy_daje_brak() -> None:
         _roznice(),
         (_wpis(_miejsce_przykladu(), _miejsce_firmy()),),
         (_przyklad(kwoty=(("zaliczka", Decimal("285.01")),)),),
+        PRZYPADKI,
     )
 
     assert braki == (f"{PRZYKLAD}: wynik przykładu różni się od nowego",)
@@ -170,6 +173,7 @@ def test_nieaktualna_wartosc_daje_brak_dla_kazdego_miejsca() -> None:
         _roznice(nowy="285.01"),
         (_wpis(_miejsce_przykladu(), _miejsce_firmy()),),
         (_przyklad(),),
+        PRZYPADKI,
     )
 
     assert braki == (
@@ -183,6 +187,7 @@ def test_miejsce_firmowe_bez_rachunku_daje_brak() -> None:
         _roznice(),
         (_wpis(_miejsce_przykladu(), _miejsce_firmy(rachunek="")),),
         (_przyklad(),),
+        PRZYPADKI,
     )
 
     assert braki == (f"{PRZYKLAD}: miejsce {FIRMA} bez rachunek",)
@@ -193,6 +198,7 @@ def test_pierwsze_miejsce_musi_byc_przykladem_gdy_stary_program_ma_funkcje() -> 
         _roznice(),
         (_wpis(_miejsce_firmy(), _miejsce_przykladu()),),
         (_przyklad(),),
+        PRZYPADKI,
     )
 
     assert braki == (f"{PRZYKLAD}: pierwsze miejsce nie jest przykładem",)
@@ -216,7 +222,7 @@ def test_pierwsze_miejsce_firmowe_dozwolone_gdy_stary_program_nie_ma_funkcji() -
         ),
     )
 
-    braki = zastosuj(roznice, (_wpis(firma),), (_przyklad(),))
+    braki = zastosuj(roznice, (_wpis(firma),), (_przyklad(),), PRZYPADKI)
 
     assert braki == ()
 
@@ -233,7 +239,7 @@ def test_odmowa_wobec_kwoty_zapisana_jako_odmowa_i_wynik_daje_kod_zero() -> None
     )
     roznice = (Roznica(przypadek=PRZYPADEK_PRZYKLADU, pole="*", stary=odmowa, nowy=wynik),)
 
-    braki = zastosuj(roznice, (_wpis(miejsce),), (_przyklad(),))
+    braki = zastosuj(roznice, (_wpis(miejsce),), (_przyklad(),), PRZYPADKI)
 
     assert braki == ()
 

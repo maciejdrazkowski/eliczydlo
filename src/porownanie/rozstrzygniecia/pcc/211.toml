@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/017"
+opis = "Pożyczka 10000,00 zł od osoby z I grupy spoza art. 4a przy 40000 zł wcześniej od tej osoby: kwota wolna 36120 zł jest już wyczerpana, bo wcześniejsze nabycia się doliczają (art. 9 ust. 2 ustawy o spadkach i darowiznach), więc cała kwota podlega 0,5 % i daje 50 zł oraz termin 2026-11-24; stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/017"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=50; pcc.termin_zaplaty=2026-11-24" }

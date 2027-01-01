@@ -36,6 +36,7 @@ from eliczydlo.operacje.zadania import wykonuj_zadania
 from eliczydlo.silnik.odmowa import OpisOdmowy
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona.aplikacja import utworz
+from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import configi_do_zadan, srodowisko_strony
 from eliczydlo.strona.odmowy import strona_odmowy
 from eliczydlo.strona.operacje import podlacz_operacje
@@ -266,12 +267,20 @@ def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Pa
     return kod
 
 
-def zbuduj_lokalna(ust: UstawieniaStrony, sr: Srodowisko, bilety: Bilety, klucz: str, koniec: Koniec) -> FastAPI:
+def zbuduj_lokalna(
+    ust: UstawieniaStrony,
+    sr: Srodowisko,
+    bilety: Bilety,
+    klucz: str,
+    koniec: Koniec,
+    *,
+    ekrany: tuple[Ekran, ...] = EKRANY,
+) -> FastAPI:
     """Aplikacja strony lokalnej. Program i testy przepływu składają ją tą samą drogą.
 
     `podlacz_start` jest tylko w trybie LOKALNY; w kopii trasy nie istnieją i sam go nie montuje.
     """
-    app = utworz(ust, sr)
+    app = utworz(ust, sr, ekrany=ekrany)
     sesje = SesjeLokalne(app.state.sesje)
     podlacz_operacje(app, ust, sr)
     podlacz_start(app, ust, koniec.zakoncz)

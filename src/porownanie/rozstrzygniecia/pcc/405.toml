@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/004"
+opis = "Stary program nie liczy zmiany umowy spółki cywilnej, a nowy odmawia pcc.zmiana_nie_dotyczy_formy, bo podwyższenie kapitału zakładowego nie dotyczy spółki cywilnej (zmiana osobowa dotyczy wkładu). Przepis: DU/2000/959 art. 1 ust. 3 pkt 1: „przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki, pożyczkę udzieloną spółce przez wspólnika, dopłaty oraz oddanie przez wspólnika spółce rzeczy lub praw majątkowych do nieodpłatnego używania”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/004"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.zmiana_nie_dotyczy_formy" }

@@ -32,7 +32,8 @@ _HEX = re.compile(r"#[0-9A-Fa-f]{3,8}\b")
 _CIEN_I_GRADIENT = re.compile(r"box-shadow\s*:|text-shadow\s*:|drop-shadow\(|gradient\(")
 _IMPORT_ZAKAZANY = re.compile(r"^\s*(?:import|from)\s+(?:decimal|sqlite3)\b", re.M)
 _SUMA = re.compile(r"\bsum\(|\bDecimal\(")
-_FORMA = re.compile(r"forma|opodatk|rodzaj_ksi|ksi[eę]g", re.I)
+# `forma` jako słowo albo początek identyfikatora (forma, forma_prawna, formy), bez `format` i `formatuj`
+_FORMA = re.compile(r"(?<![^\W_])forma(?!t)|opodatk|rodzaj_ksi|ksi[eę]g", re.I)
 _POROWNANIE = re.compile(r"==|!=|\bin\b|<|(?<!-)>")
 _DZIALANIE_NA_KWOCIE = re.compile(
     r"(kwot|brutto|netto|vat|razem|suma)\w*\s*[-+*/]|[-+*/]\s*\w*(kwot|brutto|netto|vat|razem|suma)",
@@ -273,6 +274,18 @@ def test_proba_sum_w_szablonie_nie_przechodzi() -> None:
 
 def test_proba_porownania_formy_w_szablonie_nie_przechodzi() -> None:
     tekst = '{% if e.forma_prawna == "spolka" %}x{% endif %}'
+    assert naruszenia_szablonu("probny.html", tekst) == [
+        "probny.html: porównanie formy, opodatkowania albo rodzaju księgi w szablonie"
+    ]
+
+
+def test_proba_format_w_szablonie_przechodzi() -> None:
+    tekst = '{% if p.wartosc[5:7] == "%02d"|format(loop.index) %}x{% endif %}'
+    assert naruszenia_szablonu("probny.html", tekst) == []
+
+
+def test_proba_porownanie_pola_forma_prawna_w_szablonie_nie_przechodzi() -> None:
+    tekst = '{% if firma.forma_prawna == "JDG" %}x{% endif %}'
     assert naruszenia_szablonu("probny.html", tekst) == [
         "probny.html: porównanie formy, opodatkowania albo rodzaju księgi w szablonie"
     ]

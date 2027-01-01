@@ -16,6 +16,8 @@ from eliczydlo.wejscie_cli import main, znajdz_config
 KOD_STAREGO = 3
 KOD_NOWEGO = 4
 KOD_STRONY = 5
+# Oryginał przed atrapą z fixture `_bez_srodowiska_i_szukania`, żeby testy szukania testowały prawdziwą funkcję.
+_SZUKAJ_W_GORE = wejscie_cli._szukaj_w_gore
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +102,9 @@ def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(
     stara.write_bytes(b"stary plik")
     kopie = tmp_path / "kopie-ksiag"
     kopie.mkdir()
-    (kopie / "eliczydlo.ksiegi-2026-12-30.sqlite").write_bytes(b"kopia")
+    (kopie / "ksiegi-kopia-2026-12-30T10-00-00-000000Z.sqlite").write_bytes(b"kopia")
+    # Stary zrzut w tym samym katalogu nie jest kopią nowych ksiąg, więc nie wolno go pokazać.
+    (kopie / "eliczydlo-1122004005-20261230T100000Z.db").write_bytes(b"zrzut starego programu")
 
     wynik = main(["kpir", "status", "--config", str(config)])
 
@@ -109,7 +113,8 @@ def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(
     assert stara.read_bytes() == b"stary plik"
     wyjscie = capsys.readouterr().out
     assert "Odtwórz kopię nowych ksiąg" in wyjscie
-    assert "eliczydlo.ksiegi-2026-12-30.sqlite" in wyjscie
+    assert "ksiegi-kopia-2026-12-30T10-00-00-000000Z.sqlite" in wyjscie
+    assert "eliczydlo-1122004005" not in wyjscie
 
 
 def test_zagubiona_bez_kopii_mowi_o_pustym_katalogu(
@@ -124,6 +129,25 @@ def test_zagubiona_bez_kopii_mowi_o_pustym_katalogu(
     assert wynik == wejscie_cli.KOD_ODMOWA
     assert programy == []
     assert f"Brak kopii w {tmp_path / 'kopie-ksiag'}." in capsys.readouterr().out
+
+
+def test_zagubiona_pokazuje_katalog_kopii_wskazany_w_configu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = _firma(tmp_path, "ZAGUBIONA")
+    config.write_text(
+        config.read_text(encoding="utf-8") + '\n[backup]\nzrzuty_katalog_lokalny = "archiwum"\n',
+        encoding="utf-8",
+    )
+
+    wynik = main(["kpir", "status", "--config", str(config)])
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    wyjscie = capsys.readouterr().out
+    assert f"z katalogu {tmp_path / 'archiwum'} albo" in wyjscie
+    assert f"Brak kopii w {tmp_path / 'archiwum'}." in wyjscie
 
 
 def test_brak_pliku_configu_wybiera_stary(programy: list[tuple[str, list[str]]], tmp_path: Path) -> None:
@@ -209,12 +233,79 @@ def test_strona_lokalna_dostaje_opcje_po_podpolecaniu(
     assert programy == []
 
 
-def test_rdzen_inne_polecenie_idzie_wedlug_stanu(tmp_path: Path, programy: list[tuple[str, list[str]]]) -> None:
-    argv = ["rdzen", "kopia-wyslij", "--config", str(_firma(tmp_path, "STARA"))]
+def test_strona_konta_idzie_do_polecen_konta_bez_wyboru_programu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, programy: list[tuple[str, list[str]]]
+) -> None:
+    wywolania: list[list[str]] = []
 
-    main(argv)
+    def konta(argv: list[str]) -> int:
+        wywolania.append(argv)
+        return 0
 
-    assert programy == [("stary", argv)]
+    modul_kont = types.ModuleType("eliczydlo.strona.logowanie.polecenia")
+    setattr(modul_kont, "main", konta)
+    monkeypatch.setitem(sys.modules, "eliczydlo.strona.logowanie.polecenia", modul_kont)
+    config = _firma(tmp_path, "STARA")
+    argv = ["konto-odblokuj", "jan.kowalski", "--config", str(config)]
+
+    wynik = main(["strona", *argv])
+
+    assert wynik == 0
+    assert wywolania == [argv]
+    # Konto czyta [strona] configu serwera, więc stan firmy (tu STARA) go nie wybiera
+    assert programy == []
+
+
+@pytest.mark.parametrize("polecenie", [["pcc", "czynnosc-zapisz"], ["rdzen", "kopia-wyslij"]])
+def test_nowy_modul_przy_firmie_starej_daje_wskazowke_bez_starego_programu(
+    tmp_path: Path,
+    programy: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+    polecenie: list[str],
+) -> None:
+    # Stary program nie zna modułów pcc i rdzen, więc jego pomoc argparse nie pomaga: można powiedzieć, co zrobić
+    config = _firma(tmp_path, "STARA")
+
+    wynik = main([*polecenie, "--config", str(config)])
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+    wyjscie = capsys.readouterr().out
+    assert f"„{polecenie[0]}”" in wyjscie
+    assert "przeniesienie sprawdz" in wyjscie
+    assert "przeniesienie wykonaj" in wyjscie
+
+
+def test_config_bez_sciezki_do_bazy_daje_odmowe_zamiast_wyjatku(
+    tmp_path: Path, programy: list[tuple[str, list[str]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text("[sciezki]\n", encoding="utf-8")
+
+    wynik = main(["kpir", "status", "--config", str(config)])
+
+    assert wynik == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+    assert "baza_danych" in capsys.readouterr().out
+
+
+def test_kopia_startowa_nie_pokazuje_surowego_tekstu_bazy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _firma(tmp_path, "NOWA")
+
+    def nowy(argv: list[str]) -> int:
+        if argv[:2] == ["rdzen", "kopia-zrob"]:
+            print("Kopia nie powstała: database or disk is full.")
+            return 1
+        return 0
+
+    monkeypatch.setattr(wejscie_cli, "_nowy", nowy)
+
+    assert main(["kpir", "status", "--config", str(config)]) == 0
+    blad = capsys.readouterr().err
+    assert "database or disk is full" not in blad
+    assert "Kopia nowych ksiąg się nie udała." in blad
 
 
 @pytest.mark.parametrize(
@@ -294,14 +385,14 @@ def test_szukanie_w_gore_znajduje_najblizszy_config(tmp_path: Path) -> None:
     glebiej = tmp_path / "src" / "eliczydlo"
     glebiej.mkdir(parents=True)
 
-    assert wejscie_cli._szukaj_w_gore(glebiej / "wejscie_cli.py") == tmp_path / "config.toml"
+    assert _SZUKAJ_W_GORE(glebiej / "wejscie_cli.py") == tmp_path / "config.toml"
 
 
 def test_szukanie_w_gore_bez_configu_w_drzewie_daje_none(tmp_path: Path) -> None:
     glebiej = tmp_path / "a" / "b"
     glebiej.mkdir(parents=True)
 
-    wynik = wejscie_cli._szukaj_w_gore(glebiej / "x.py")
+    wynik = _SZUKAJ_W_GORE(glebiej / "x.py")
 
     # Katalogi nad tmp_path mogą mieć własny config.toml, więc liczy się tylko to drzewo.
     assert wynik is None or not wynik.is_relative_to(tmp_path)

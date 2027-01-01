@@ -32,7 +32,8 @@ from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, sciezka_nowej, sciezka_starej
 from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.strona.operacje import podlacz_operacje
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, dostep
+from eliczydlo.strona.firmy import dostep
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.logowanie import haslo as hasla
 from eliczydlo.strona.logowanie import konto as konto_logowania
 from eliczydlo.strona.logowanie import kody, sesje, totp
@@ -42,6 +43,7 @@ T0 = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
 HOST = "eliczydlo.example"
 ORIGIN = f"https://{HOST}"
 LOGIN = "jan.kowalski"
+LOGIN_ANNY = "anna.nowak"
 HASLO = "Fikcyjne-haslo-2027"
 KLUCZ_TOTP = bytes(range(32))
 NIP_FIRMY = "1122004005"
@@ -90,7 +92,7 @@ def _zbuduj_serwer(
         zegar=Zegar(staly=T0),
     )
     sr = _srodowisko(tmp_path, moduly)
-    app = utworz(ust, sr)
+    app = utworz(ust, sr, ekrany=())
 
     @app.get("/probe")
     def probe() -> dict[str, str]:
@@ -154,11 +156,11 @@ def _baza(tmp_path: Path) -> Path:
     return tmp_path / "web.db"
 
 
-def _konto_z_totp(tmp_path: Path, sekret: str) -> int:
+def _konto_z_totp(tmp_path: Path, sekret: str, login: str = LOGIN) -> int:
     """Konto z aplikacją TOTP w tym samym układzie wierszy, co zapis starej strony: bez linku rejestracji."""
     conn = konta.otworz(_baza(tmp_path))
     try:
-        konto_id = konta.zaloz_konto(conn, LOGIN, hasla.skrot(HASLO), teraz=T0)
+        konto_id = konta.zaloz_konto(conn, login, hasla.skrot(HASLO), teraz=T0)
         dane = {**totp.zaszyfruj(KLUCZ_TOTP, konto_id, sekret), "ostatni_krok": 0}
         konta.dodaj_drugi_skladnik(conn, konto_id, "totp", dane, teraz=T0)
         return konto_id
@@ -203,8 +205,8 @@ def _start(klient: TestClient) -> str:
     return klient.cookies["__Host-csrf"]
 
 
-def _haslo(klient: TestClient, csrf: str) -> None:
-    odp = klient.post("/logowanie", data={"csrf": csrf, "login": LOGIN, "haslo": HASLO}, headers=NAGLOWKI)
+def _haslo(klient: TestClient, csrf: str, login: str = LOGIN) -> None:
+    odp = klient.post("/logowanie", data={"csrf": csrf, "login": login, "haslo": HASLO}, headers=NAGLOWKI)
     assert odp.status_code == 303, odp.text
     assert odp.headers["location"] == "/logowanie/drugi-skladnik"
 
@@ -276,6 +278,28 @@ def _firma_nowa(tmp_path: Path, nip: str) -> None:
     conn = otworz(dom / NAZWA_NOWEJ_BAZY)
     try:
         migruj(conn, teraz=T0)
+        # Bez podmiotu i danych firmy `przygotuj` odmawia, a księgi czyta się z tych samych tabel co w `wczytaj_firme`
+        with conn:
+            conn.execute(
+                "INSERT INTO podmiot (id, nip, data_rozpoczecia, utworzono) VALUES (1, ?, ?, ?)",
+                (nip, "2026-01-01", "2026-01-01T00:00:00.000Z"),
+            )
+            conn.execute(
+                "INSERT INTO ustawienie (klucz, wartosc, od, utworzono) VALUES ('firma.nazwa', ?, ?, ?)",
+                (f"Firma {nip}", "2026-01-01", "2026-01-01T00:00:00.000Z"),
+            )
+            conn.execute(
+                "INSERT INTO forma_prawna (forma, ksiega, od, utworzono) VALUES ('JDG', 'KPIR', ?, ?)",
+                ("2026-01-01", "2026-01-01T00:00:00.000Z"),
+            )
+            conn.execute(
+                "INSERT INTO profil_pit (forma, od, utworzono) VALUES ('SKALA', ?, ?)",
+                ("2026-01-01", "2026-01-01T00:00:00.000Z"),
+            )
+            conn.execute(
+                "INSERT INTO profil_vat (status, od, utworzono) VALUES ('zwolniony', ?, ?)",
+                ("2026-01-01", "2026-01-01T00:00:00.000Z"),
+            )
     finally:
         conn.close()
     dopisz_firme(tmp_path / "podmioty.toml", WpisFirmy(id=nip, nazwa=f"Firma {nip}", config=config.resolve()))
@@ -446,7 +470,7 @@ def test_formularz_wyslany_dwa_razy_po_zalogowaniu_w_nowej_karcie_zapisuje_raz(
             tmp_path, konto_id, ostatnia=T0 - timedelta(minutes=31), wygasa=T0 + timedelta(hours=12), firma=NIP_FIRMY
         ),
     )
-    # Druga karta: logowanie hasłem i drugim składnikiem. Nowe logowanie przejmuje token CSRF wygasłego formularza.
+    # Druga karta: logowanie hasłem i drugim składnikiem. Nowe logowanie przejmuje token CSRF i firmę wygasłego formularza.
     csrf = _start(klient)
     _haslo(klient, csrf)
     kod = pyotp.TOTP(sekret).at(int(T0.timestamp()))
@@ -468,6 +492,142 @@ def test_formularz_wyslany_dwa_razy_po_zalogowaniu_w_nowej_karcie_zapisuje_raz(
     assert wiersze == [(ID_POLECENIA, "wykonane")]
 
 
+def _serwer_z_zapisem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, list[str], dict[str, str]]:
+    """Serwer z operacją zapisu i formularz tej operacji dla firmy NIP_FIRMY. Firmę trzeba założyć wcześniej."""
+    zapisy: list[str] = []
+    op = _operacja_zapisu(zapisy)
+    modul = types.ModuleType("bank_zapis_dwa")
+    modul.OPERACJE = (op,)
+    serwer = _zbuduj_serwer(tmp_path, monkeypatch, (modul,))
+    sr = _srodowisko(tmp_path, (modul,))
+    config = (tmp_path / NIP_FIRMY / "config.toml").resolve()
+    przyg = przygotuj(
+        sr, config, Wykonawca(osoba=LOGIN, wejscie=Wejscie.STRONA), op, _DodajRachunek(nazwa="Jan", iban="PL00")
+    )
+    dane = {
+        "csrf": CSRF,
+        "id_polecenia": ID_POLECENIA,
+        "dane": json.dumps({"nazwa": "Jan", "iban": "PL00"}),
+        "skrot_podgladu": przyg.skrot,
+    }
+    return serwer, zapisy, dane
+
+
+def _sesja_w_przegladarce(tmp_path: Path, klient: TestClient) -> konta.Sesja | None:
+    """Wiersz sesji z ciasteczka, które przeglądarka ma po ostatniej odpowiedzi."""
+    wartosci = [c.value for c in klient.cookies.jar if c.name == sesje.CIASTKO_SESJI]
+    assert wartosci, "brak ciasteczka sesji"
+    conn = konta.otworz(_baza(tmp_path))
+    try:
+        return konta.sesja_po_skrocie(conn, sesje.skrot_tokenu(KLUCZ_SESJI, wartosci[-1]))
+    finally:
+        conn.close()
+
+
+def _wiersze_wykonan(tmp_path: Path, nip: str) -> list[tuple[str, str]]:
+    conn = sqlite3.connect(tmp_path / nip / NAZWA_NOWEJ_BAZY)
+    try:
+        return conn.execute("SELECT id_polecenia, stan FROM wykonanie_operacji").fetchall()
+    finally:
+        conn.close()
+
+
+def test_po_zalogowaniu_ta_sama_firma_nie_zmienia_tokenu_a_inna_go_zmienia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nowa sesja przejmuje firmę wygałej sesji: wybór tej samej firmy zostawia token, wybór innej go zmienia
+    nip_b = "1234563218"
+    sekret = totp.nowy_sekret()
+    konto_id = _konto_z_totp(tmp_path, sekret)
+    _firma_nowa(tmp_path, NIP_FIRMY)
+    _firma_nowa(tmp_path, nip_b)
+    serwer, zapisy, dane = _serwer_z_zapisem(tmp_path, monkeypatch)
+    klient = _klient(serwer)
+    wygasla = _sesja(
+        tmp_path, konto_id, ostatnia=T0 - timedelta(minutes=31), wygasa=T0 + timedelta(hours=12), firma=NIP_FIRMY
+    )
+    _ustaw_sesje(klient, wygasla)
+    csrf = _start(klient)
+    _haslo(klient, csrf)
+    kod = pyotp.TOTP(sekret).at(int(T0.timestamp()))
+    odp = klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": kod}, headers=NAGLOWKI)
+    assert odp.status_code == 303
+    przejeta = _sesja_w_przegladarce(tmp_path, klient)
+    assert przejeta is not None
+    assert przejeta.entity_id == NIP_FIRMY
+    assert przejeta.csrf == CSRF
+
+    # Ta sama firma: token bez zmian, więc formularz sprzed wygaśnięcia zapisuje się raz
+    assert klient.post(f"/firmy/{NIP_FIRMY}/otworz", data={"csrf": CSRF}, headers=NAGLOWKI).status_code == 303
+    assert klient.post(ADRES_OPERACJI, data=dane, headers=NAGLOWKI).status_code == 303
+    assert zapisy == ["Jan"]
+    assert _wiersze_wykonan(tmp_path, NIP_FIRMY) == [(ID_POLECENIA, "wykonane")]
+
+    # Inna firma: nowy token, a formularz z firmy A dostaje 403 i nic nie zapisuje
+    assert klient.post(f"/firmy/{nip_b}/otworz", data={"csrf": CSRF}, headers=NAGLOWKI).status_code == 303
+    assert klient.post(ADRES_OPERACJI, data=dane, headers=NAGLOWKI).status_code == 403
+    assert zapisy == ["Jan"]
+    assert _wiersze_wykonan(tmp_path, nip_b) == []
+    nowy = _token_firmy(klient)
+    assert nowy != CSRF
+    assert klient.post("/sesja/aktywna", data={"csrf": nowy}, headers=NAGLOWKI).status_code == 204
+
+
+def test_inny_uzytkownik_w_tej_samej_przegladarce_nie_przejmuje_tokenu_ani_firmy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sekret_jana = totp.nowy_sekret()
+    sekret_anny = totp.nowy_sekret()
+    konto_jana = _konto_z_totp(tmp_path, sekret_jana)
+    _konto_z_totp(tmp_path, sekret_anny, login=LOGIN_ANNY)
+    _firma_nowa(tmp_path, NIP_FIRMY)
+    serwer, zapisy, dane = _serwer_z_zapisem(tmp_path, monkeypatch)
+    klient = _klient(serwer)
+    _ustaw_sesje(
+        klient,
+        _sesja(
+            tmp_path, konto_jana, ostatnia=T0 - timedelta(minutes=31), wygasa=T0 + timedelta(hours=12), firma=NIP_FIRMY
+        ),
+    )
+    csrf = _start(klient)
+    _haslo(klient, csrf, login=LOGIN_ANNY)
+    kod = pyotp.TOTP(sekret_anny).at(int(T0.timestamp()))
+    odp = klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": kod}, headers=NAGLOWKI)
+    assert odp.status_code == 303
+    anna = _sesja_w_przegladarce(tmp_path, klient)
+    assert anna is not None
+    assert anna.entity_id == ""
+    assert anna.csrf != CSRF
+
+    # Formularz Jana z wygasłej sesji nie przechodzi i nic nie zapisuje
+    assert klient.post(ADRES_OPERACJI, data=dane, headers=NAGLOWKI).status_code == 403
+    assert zapisy == []
+    assert _wiersze_wykonan(tmp_path, NIP_FIRMY) == []
+
+
+def test_firma_z_wygaslej_sesji_spoza_rejestru_nie_jest_przejmowana(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sekret = totp.nowy_sekret()
+    konto_id = _konto_z_totp(tmp_path, sekret)
+    _firma_nowa(tmp_path, NIP_FIRMY)
+    serwer, _zapisy, _dane = _serwer_z_zapisem(tmp_path, monkeypatch)
+    klient = _klient(serwer)
+    _ustaw_sesje(
+        klient,
+        _sesja(tmp_path, konto_id, ostatnia=T0 - timedelta(minutes=31), wygasa=T0 + timedelta(hours=12), firma="9999999999"),
+    )
+    csrf = _start(klient)
+    _haslo(klient, csrf)
+    kod = pyotp.TOTP(sekret).at(int(T0.timestamp()))
+    odp = klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": kod}, headers=NAGLOWKI)
+    assert odp.status_code == 303
+    przejeta = _sesja_w_przegladarce(tmp_path, klient)
+    assert przejeta is not None
+    assert przejeta.entity_id == ""
+    assert przejeta.csrf == CSRF
+
+
 def test_po_wylogowaniu_stary_csrf_daje_zly_csrf(serwer: FastAPI, tmp_path: Path) -> None:
     konto_id = _konto_z_totp(tmp_path, totp.nowy_sekret())
     klient = _klient(serwer)
@@ -485,6 +645,18 @@ def test_po_wylogowaniu_stary_csrf_daje_zly_csrf(serwer: FastAPI, tmp_path: Path
     assert "Formularz jest z poprzedniej sesji. Nic nie zapisano." in odp.text
     odp = klient.post("/sesja/aktywna", data={"csrf": "n" * 32})
     assert odp.status_code == 204
+
+
+def test_sesja_aktywna_bez_sesji_i_bez_csrf_na_serwerze(serwer: FastAPI, tmp_path: Path) -> None:
+    konto_id = _konto_z_totp(tmp_path, totp.nowy_sekret())
+    token = _sesja(tmp_path, konto_id, ostatnia=T0, wygasa=T0 + timedelta(hours=12), firma="firma-1")
+    klient = _klient(serwer)
+    odp = klient.post("/sesja/aktywna", data={"csrf": CSRF})
+    assert odp.status_code == 303
+    assert odp.headers["location"] == "/logowanie"
+    _ustaw_sesje(klient, token)
+    odp = klient.post("/sesja/aktywna", data={})
+    assert odp.status_code == 403
 
 
 def test_strona_ma_formularz_przedluzenia_sesji_przy_pisaniu(serwer: FastAPI, tmp_path: Path) -> None:
@@ -575,6 +747,20 @@ def test_kod_zapasowy_dziala_tylko_raz(serwer: FastAPI, tmp_path: Path) -> None:
     odp = drugi.post("/logowanie/kod-zapasowy", data={"csrf": csrf, "kod": zapasowe[0]}, headers=NAGLOWKI)
     assert odp.status_code == 401
     assert "Zły drugi składnik" in odp.text
+
+
+def test_blokada_po_zlych_drugich_skladnikach_podaje_polecenie_odblokowania(serwer: FastAPI, tmp_path: Path) -> None:
+    _konto_z_totp(tmp_path, totp.nowy_sekret())
+    klient = _klient(serwer)
+    csrf = _start(klient)
+    _haslo(klient, csrf)
+    odpowiedzi = [
+        klient.post("/logowanie/drugi-skladnik", data={"csrf": csrf, "kod": "000000"}, headers=NAGLOWKI)
+        for _ in range(5)
+    ]
+    assert [odp.status_code for odp in odpowiedzi] == [401, 401, 401, 401, 423]
+    # Komunikat podaje polecenie, które program naprawdę przyjmuje (`eliczydlo strona konto-odblokuj LOGIN --config PLIK`)
+    assert "eliczydlo strona konto-odblokuj LOGIN --config PLIK" in odpowiedzi[-1].text
 
 
 def test_wygasly_link_rejestracji_nie_otwiera_formularza(serwer: FastAPI, tmp_path: Path) -> None:

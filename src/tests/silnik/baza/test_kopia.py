@@ -1,6 +1,7 @@
 """Kopia ksiąg i odtworzenie nowej bazy na bazach tymczasowych, także z uszkodzoną kopią."""
 
 import hashlib
+import json
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -13,7 +14,10 @@ import pytest
 
 from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.baza.kopia import (
+    KATALOG_KOPII,
+    POWOD_WIERSZA_Z_KOPII,
     Kopia,
+    katalog_kopii_firmy,
     kopie,
     odtworz_kopie,
     ostatni_wpis,
@@ -42,7 +46,17 @@ CREATE TABLE ustawienie (
   "do" TEXT CHECK ("do" IS NULL OR (date("do") IS "do" AND "do" >= od)),
   utworzono TEXT NOT NULL) STRICT;
 CREATE TABLE zapis (id INTEGER PRIMARY KEY AUTOINCREMENT, kwota_gr INTEGER NOT NULL) STRICT;
+CREATE TABLE wykonanie_operacji (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, id_polecenia TEXT NOT NULL, operacja TEXT NOT NULL,
+  stan TEXT NOT NULL, zakonczono TEXT) STRICT;
+CREATE TABLE dziennik_zdarzen (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, czas TEXT NOT NULL, id_polecenia TEXT NOT NULL,
+  operacja TEXT NOT NULL, tabela TEXT NOT NULL, wiersz_id INTEGER, przed_json TEXT, po_json TEXT,
+  osoba TEXT, wejscie TEXT NOT NULL, powod TEXT, utworzono TEXT NOT NULL) STRICT;
 """
+
+# Polecenie, które wywołało odtworzenie. Dziennik dostaje je przy wierszach zamykanych z kopii.
+KONTEKST = {"id_polecenia": "f" * 32, "osoba": "test", "wejscie": "CLI"}
 
 
 def _baza_firmy(sciezka: Path) -> sqlite3.Connection:
@@ -169,7 +183,7 @@ def test_odtworzenie_po_utracie_nowej_bazy_ustawia_numeracje_od_dzis(
     przed = kopia.read_bytes()
     assert not nowa.exists()
 
-    odtworz_kopie(stara, kopia, Zegar(staly=datetime(2027, 1, 5, 8, 0, tzinfo=WARSZAWA)))
+    odtworz_kopie(stara, kopia, Zegar(staly=datetime(2027, 1, 5, 8, 0, tzinfo=WARSZAWA)), **KONTEKST)
 
     # Kopia miała "nie". Od dnia odtworzenia jest "tak", stare okno kończy się dzień wcześniej.
     assert _numeracja(nowa) == [
@@ -191,7 +205,7 @@ def test_odtworzenie_odsuwa_uszkodzona_nowa_baze_pod_nowa_nazwa(
     nowa.write_bytes(b"uszkodzona baza" * 300)
     uszkodzona_bajty = nowa.read_bytes()
 
-    odtworz_kopie(stara, kopia, ZEGAR)
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
 
     odsuniete = list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*.sqlite"))
     assert len(odsuniete) == 1
@@ -209,7 +223,7 @@ def test_odtworzenie_odmawia_przy_sprawnej_nowej_bazie(
     przed = nowa.read_bytes()
 
     with pytest.raises(Odmowa) as blad:
-        odtworz_kopie(stara, kopia, ZEGAR)
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
 
     assert blad.value.kod == "baza.nowa_baza_sprawna"
     assert nowa.read_bytes() == przed
@@ -228,7 +242,7 @@ def test_uszkodzona_kopia_odrzucona_i_nic_nie_zmienia(
         nowa.write_bytes(nowa_bajty)
 
     with pytest.raises(Odmowa) as blad:
-        odtworz_kopie(stara, kopia, ZEGAR)
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
 
     assert blad.value.kod == "baza.kopia_uszkodzona"
     if nowa_bajty is None:
@@ -262,7 +276,7 @@ def test_przerwanie_przed_zmiana_nazwy_zostawia_brak_nowej_bazy(
 
     monkeypatch.setattr(os, "replace", przerwij)
     with pytest.raises(RuntimeError):
-        odtworz_kopie(stara, kopia, ZEGAR)
+        odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
 
     assert not nowa.exists()
     assert not nowa.with_suffix(".robocza").exists()
@@ -294,3 +308,69 @@ def test_ostatni_wpis_brak_gdy_zadna_tabela_nie_ma_utworzono(tmp_path: Path) -> 
     conn.close()
 
     assert ostatni_wpis(plik) is None
+
+
+def test_katalog_kopii_bez_klucza_to_kopie_ksiag_obok_configu(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('[sciezki]\nbaza_danych = "eliczydlo.db"\n', encoding="utf-8")
+
+    assert katalog_kopii_firmy(config) == tmp_path / KATALOG_KOPII
+
+
+def test_katalog_kopii_z_configu_liczy_sie_wobec_configu(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('[backup]\nzrzuty_katalog_lokalny = "archiwum"\n', encoding="utf-8")
+
+    assert katalog_kopii_firmy(config) == tmp_path / "archiwum"
+
+
+@pytest.mark.parametrize(
+    "tresc",
+    ['[backup]\nzrzuty_katalog_lokalny = ""\n', "[backup]\nzrzuty_katalog_lokalny = 7\n", 'backup = "tekst"\n'],
+)
+def test_katalog_kopii_zly_wpis_to_odmowa(tmp_path: Path, tresc: str) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text(tresc, encoding="utf-8")
+
+    with pytest.raises(Odmowa) as blad:
+        katalog_kopii_firmy(config)
+
+    assert blad.value.kod == "baza.katalog_kopii_zly"
+
+
+def test_odtworzenie_zamyka_wiersz_w_toku_z_kopii_jako_blad(firma: tuple[Path, Path, Path, Path]) -> None:
+    stara, nowa, katalog, zywa = firma
+    conn = _baza_firmy(zywa)
+    conn.execute(
+        "INSERT INTO wykonanie_operacji (id_polecenia, operacja, stan) VALUES (?, 'rdzen.kopia_wyslij', 'w_toku')",
+        ("a" * 32,),
+    )
+    conn.execute(
+        "INSERT INTO wykonanie_operacji (id_polecenia, operacja, stan, zakonczono) "
+        "VALUES (?, 'rdzen.kopia_zrob', 'wykonane', '2027-01-02T09:00:00.000Z')",
+        ("b" * 32,),
+    )
+    kopia = zrob_kopie(conn, katalog, ZEGAR)
+    conn.close()
+    przed = kopia.read_bytes()
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    # Wiersz w toku nie zostaje w toku, bo kolejka wykonałaby go ponownie i wysłała kopię jeszcze raz.
+    with closing(otworz(nowa, tylko_odczyt=True)) as baza:
+        wiersze = baza.execute(
+            "SELECT id_polecenia, stan, zakonczono IS NOT NULL FROM wykonanie_operacji ORDER BY id"
+        ).fetchall()
+        dziennik = baza.execute(
+            "SELECT id_polecenia, operacja, tabela, wiersz_id, przed_json, po_json, osoba, wejscie, powod "
+            "FROM dziennik_zdarzen"
+        ).fetchall()
+    assert wiersze == [("a" * 32, "blad", 1), ("b" * 32, "wykonane", 1)]
+    assert len(dziennik) == 1
+    id_polecenia, operacja, tabela, wiersz_id, przed, po, osoba, wejscie, powod = dziennik[0]
+    assert (id_polecenia, operacja, tabela, wiersz_id) == ("f" * 32, "przeniesienie.odtworz_kopie", "wykonanie_operacji", 1)
+    assert (json.loads(przed), json.loads(po)) == ("w_toku", "blad")
+    assert (osoba, wejscie) == ("test", "CLI")
+    assert powod == f"Wiersz rdzen.kopia_wyslij ({'a' * 32}) był w toku w chwili kopii. {POWOD_WIERSZA_Z_KOPII}"
+    # Kopia na dysku zostaje taka, jaka była.
+    assert kopia.read_bytes() == przed

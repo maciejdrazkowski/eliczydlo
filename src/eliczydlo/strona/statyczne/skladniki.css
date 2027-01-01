@@ -207,6 +207,25 @@
   gap: var(--o5);
 }
 
+/* Blok za formularzem, np. drugi formularz albo przycisk: formularz nie ma własnego marginesu, więc odstęp daje ten, kto stoi za nim */
+.formularz + * {
+  margin-top: var(--o5);
+}
+
+/* Kod QR zawsze na jasnym polu, bo skaner nie czyta ciemnych modułów na ciemnym tle, nawet w trybie ciemnym */
+.qr {
+  display: inline-block;
+  padding: var(--o3);
+  border-radius: var(--promien);
+  background: var(--kod-tlo);
+}
+
+.qr svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
 .sekcja {
   display: grid;
   gap: var(--o3);
@@ -223,6 +242,49 @@
   cursor: pointer;
   color: var(--akcent);
   font-weight: 600;
+}
+
+/* Droga pierwszego uruchomienia: część ekranu oddzielona linią, bez własnych kolorów */
+.droga {
+  display: grid;
+  gap: var(--o3);
+  margin-top: var(--o5);
+  padding-top: var(--o5);
+  border-top: 1px solid var(--linia);
+}
+
+.droga h2 {
+  margin: 0;
+  font-size: var(--rozmiar-3);
+  line-height: var(--wysokosc-3);
+  font-weight: 600;
+}
+
+.droga .zdanie {
+  margin: 0;
+  color: var(--tekst-2);
+}
+
+/* Lista firm: jeden wiersz na firmę, przycisk nad opisem, bez punktorów */
+.lista-przyciskow {
+  display: grid;
+  gap: var(--o2);
+  margin: 0 0 var(--o4);
+  padding: 0;
+  list-style: none;
+}
+
+.lista-przyciskow li {
+  display: grid;
+  gap: var(--o1);
+  justify-items: start;
+  padding-bottom: var(--o2);
+  border-bottom: 1px solid var(--linia);
+}
+
+.lista-przyciskow .formularz {
+  max-width: none;
+  gap: 0;
 }
 
 .ukryte {
@@ -523,6 +585,7 @@
 
 .komunikat {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--o3);
   margin-bottom: var(--o4);
@@ -574,6 +637,8 @@
 }
 
 .komunikat .kod {
+  flex: 1 0 100%;
+  margin: 0;
   font-size: var(--rozmiar-1);
   line-height: var(--wysokosc-1);
 }

@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_cywilnej/003"
+opis = "Umowa spółki cywilnej w formie pisemnej z opłatami 200 zł: stary program nie ma funkcji dla tej czynności, a nowy odmawia pcc.oplaty_bez_odliczenia, bo odliczenie wynagrodzenia notariusza przysługuje tylko za akt notarialny. Przepis: DU/2000/959 art. 6 ust. 9 pkt 1: „kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/003"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.oplaty_bez_odliczenia" }

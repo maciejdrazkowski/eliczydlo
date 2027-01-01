@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/009"
+opis = "Wkład 1000 zł do spółki cywilnej aktem notarialnym bez podanego wynagrodzenia notariusza: stary program nie prowadzi zmiany umowy spółki, więc nie liczy ani nie odmawia; nowy odmawia, bo wynagrodzenie notariusza odlicza się od podstawy, a bez jego podania nie da się policzyć podatku. Przepis: DU/2000/959 art. 6 ust. 9 pkt 1: „kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/009"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_oplat" }

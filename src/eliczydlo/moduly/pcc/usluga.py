@@ -14,12 +14,14 @@ from eliczydlo.moduly.pcc.dane import (
     DaneMajatku,
     DaneZbiorczej,
     DeklaracjaRodziny,
+    FormaUmowy,
     ListaCzynnosci,
     PodgladCzynnosci,
     PodgladWycofania,
     PodgladZbiorczej,
     Pozyczkodawca,
     Rodzaj,
+    RodzajZmiany,
     RodzajDostepny,
     WybierzZbiorcza,
     WycofajCzynnosc,
@@ -34,6 +36,7 @@ from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz as policz_regule
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.podstawa import Termin
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
@@ -57,6 +60,7 @@ _TABELA = "czynnosc_cywilnoprawna"
 _TABELA_ZBIORCZA = "pcc_deklaracja_zbiorcza"
 _KLUCZ_PODATKU = "podatek"
 _KLUCZ_TERMINU = "pcc.termin_zaplaty"
+TEKST_PLATNIK_NOTARIUSZ = "pobiera notariusz"
 _KLUCZ_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
 _KLUCZ_TERMINU_ZBIORCZEGO = "pcc.termin_zbiorczy"
 _KLUCZ_SUMY_ZBIORCZEJ = "podatek_razem"
@@ -107,7 +111,7 @@ def pola_rodzaju(rodzaj: Rodzaj) -> frozenset[str]:
         case Rodzaj.UMOWA_SPOLKI:
             return frozenset({"forma_umowy", "oplaty"})
         case Rodzaj.ZMIANA_UMOWY_SPOLKI:
-            return frozenset({"forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"})
+            return frozenset({"forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "przewidziane_w_umowie"})
         case Rodzaj.POZYCZKA_UJAWNIONA:
             # Odsetki decydują, czy pożyczka od podatnika VAT leży w VAT, a zapłacony podatek zmienia stawkę z art. 7 ust. 5 pkt 1.
             return frozenset({"pozyczkodawca", "dzien_umowy", "oprocentowana", "podatek_zaplacony"}) | _POLA_OSOBY
@@ -133,7 +137,8 @@ def zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> WynikCzynnosci:
     wiersz = baza.wczytaj(k.conn, czynnosc_id)
     if wiersz is None:
         raise ValueError(f"Czynność {czynnosc_id} zapisana w tej transakcji nie jest odczytywalna.")
-    return WynikCzynnosci(czynnosc_id, _czynnosc(k, wiersz), f"Zapisano czynność z {_data(p.dzien)}.")
+    czynnosc = _czynnosc(k, wiersz)
+    return WynikCzynnosci(czynnosc_id, czynnosc, _zdanie_zapisu(p.dzien, czynnosc))
 
 
 def podglad_zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> PodgladCzynnosci:
@@ -484,12 +489,18 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszCzynnosc) -> None:
         ("rodzaj_zmiany", p.rodzaj_zmiany is not None),
         ("czas_uzywania", p.czas_uzywania is not None),
         ("czesc_zwolniona", p.czesc_zwolniona is not None),
+        ("przewidziane_w_umowie", p.przewidziane_w_umowie is not None),
         ("dzien_umowy", p.dzien_umowy is not None),
         ("podatek_zaplacony", p.podatek_zaplacony is not None),
     ):
         if wypelnione and pole not in dozwolone:
             raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole=pole)
     _sprawdz_pola_osoby(p)
+    # Pytanie o przewidziane podwyższenie dotyczy tylko podwyższenia w formie pisemnej, inaczej pole nie wchodzi do rachunku.
+    if p.przewidziane_w_umowie is not None and not (
+        p.forma_umowy is FormaUmowy.PISEMNA and p.rodzaj_zmiany is RodzajZmiany.PODWYZSZENIE_KAPITALU
+    ):
+        raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole="przewidziane_w_umowie")
     if p.oplaty is not None and (p.oplaty < 0 or p.oplaty != p.oplaty.quantize(_GROSZ)):
         raise Odmowa(
             "pcc.oplaty_ujemne",
@@ -545,7 +556,31 @@ def _czynnosc(k: Kontekst, wiersz: baza.WierszCzynnosci) -> Czynnosc:
         obliczenie.kwota(_KLUCZ_PODATKU).wartosc,
         termin,
         obliczenie,
+        termin_tekst=_termin_tekst(termin, obliczenie),
     )
+
+
+def _termin_tekst(termin: Termin | None, obliczenie: Obliczenie) -> str:
+    # Termin liczy się dla płatnika będącego biorącym albo wspólnikami. Przy akcie płaci notariusz, więc terminu nie ma.
+    if termin is not None:
+        return _data(termin.dzien)
+    if _platnik_notariusz(obliczenie):
+        return TEKST_PLATNIK_NOTARIUSZ
+    return ""
+
+
+def _platnik_notariusz(obliczenie: Obliczenie) -> bool:
+    return any(ustalenie.klucz == "platnik" and ustalenie.wartosc == "notariusz" for ustalenie in obliczenie.ustalenia)
+
+
+def _zdanie_zapisu(dzien: date, czynnosc: Czynnosc) -> str:
+    # Zdanie wyniku zapisu idzie tak samo do strony i do wiersza poleceń, więc termin z listy pojawia się i tu.
+    zdanie = f"Zapisano czynność z {_data(dzien)}."
+    if czynnosc.termin is not None:
+        return f"{zdanie} Termin zapłaty: {_data(czynnosc.termin.dzien)}."
+    if czynnosc.termin_tekst == TEKST_PLATNIK_NOTARIUSZ:
+        return f"{zdanie} Podatek pobiera notariusz."
+    return zdanie
 
 
 def _data(dzien: date) -> str:

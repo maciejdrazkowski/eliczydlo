@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/010"
+opis = "Pożyczka 36220,00 zł od osoby z I grupy podatkowej: nadwyżka 100 zł nad kwotą wolną 36120 zł, 0,5 % daje 0,50 zł, a „końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych” (art. 63 § 1 Ordynacji podatkowej), więc podatek 1 zł i termin 2026-11-24; stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/010"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=1; pcc.termin_zaplaty=2026-11-24" }

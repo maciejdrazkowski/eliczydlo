@@ -68,6 +68,6 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         opis="Firma bez czynności: lista czynności PCC jest pusta.",
         przygotuj=_bez_stanu,
         teksty=(),
-        wynik=ListaCzynnosci(czynnosci=()),
+        wynik=ListaCzynnosci(wiersze=()),
     ),
 )

@@ -7,6 +7,7 @@ więc wykonanie idzie przez `wykonaj` z wejściem WORKER, a osoba zostaje z wier
 from __future__ import annotations
 
 import signal
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -14,12 +15,12 @@ from typing import TYPE_CHECKING
 
 from eliczydlo.operacje import blokada
 from eliczydlo.operacje.deklaracja import StanWykonania
-from eliczydlo.operacje.srodowisko import Srodowisko
+from eliczydlo.operacje.srodowisko import Srodowisko, otworz_sprawdzona
 from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
-from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.baza import wykonanie as tabela
 from eliczydlo.silnik.kodek import z_json
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -41,15 +42,34 @@ def wykonuj_zadania(configi: Callable[[], tuple[Path, ...]], stop: threading.Eve
     Ustawienie `stop` w trakcie wysyłki jej nie przerywa: zadanie kończy się i zapisuje wynik,
     a kolejne zostaje `zlecone`.
     """
+    zgloszone: dict[Path, str] = {}
     while not stop.is_set():
         zrobiono = False
         for config in configi():
             if stop.is_set():
                 return
-            if _zrob_nastepne(sr, config, stop):
-                zrobiono = True
+            try:
+                if _zrob_nastepne(sr, config, stop):
+                    zrobiono = True
+            except Odmowa as blad:
+                # Firma z uszkodzoną albo nowszą bazą czeka, a pozostałe firmy idą dalej.
+                _zglos_pominiecie(zgloszone, config, blad.opis())
+            else:
+                zgloszone.pop(config, None)
         if not zrobiono:
             stop.wait(ODSTEP_S)
+
+
+def _zglos_pominiecie(zgloszone: dict[Path, str], config: Path, opis: OpisOdmowy) -> None:
+    # Jedna linia na zmianę przyczyny, bez tracebacku. Bez tego pętla pisałaby to co sekundę.
+    if zgloszone.get(config) == opis.kod:
+        return
+    zgloszone[config] = opis.kod
+    print(
+        f"Zadania firmy {config} wstrzymane: {opis.komunikat} {opis.co_dalej}",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def uruchom(configi: tuple[Path, ...], sr: Srodowisko) -> int:
@@ -76,7 +96,7 @@ def _zrob_nastepne(sr: Srodowisko, config: Path, stop: threading.Event) -> bool:
 
 
 def _kolejka(sr: Srodowisko, config: Path) -> tuple[Zadanie, ...]:
-    conn = otworz(sr.baza(config), tylko_odczyt=True)
+    conn = otworz_sprawdzona(sr, config, tylko_odczyt=True)
     try:
         return tabela.kandydaci(conn)
     finally:
@@ -115,7 +135,7 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
 
 
 def _grupa_zajeta(sr: Srodowisko, config: Path, id_grupy: str, id_polecenia: str) -> bool:
-    conn = otworz(sr.baza(config), tylko_odczyt=True)
+    conn = otworz_sprawdzona(sr, config, tylko_odczyt=True)
     try:
         return tabela.grupa_zajeta(conn, id_grupy, id_polecenia)
     finally:

@@ -73,7 +73,7 @@ def test_copy_dostaje_filtr_include_a_sprawdzenie_tez(rclone: tuple[Path, Path],
     _listy, kopia, sprawdzenie = _wywolania(dziennik)
     assert kopia[-2:] == ["--include", "kopia.db"]
     assert sprawdzenie[-2:] == ["--include", "kopia.db"]
-    assert kopia[3] == "gdrive-crypt:123/db"
+    assert kopia[2] == "gdrive-crypt:123/db"
 
 
 def test_nigdy_sync_ani_delete(rclone: tuple[Path, Path], tmp_path: Path) -> None:
@@ -117,6 +117,9 @@ def test_blad_copy_nie_uruchamia_sprawdzenia(
         KopiaRclone(str(program)).wyslij_katalog(_cel(), tmp_path, "123/db", limit_s=30)
     assert blad.value.kod == "rclone.kopiowanie"
     assert "cryptcheck" not in [w[0] for w in _wywolania(dziennik)]
+    # Stderr nie trafia do komunikatu, więc użytkownik dostaje wskazówkę, co sprawdzić.
+    assert "Sprawdź wolne miejsce w celu i dostęp do niego." in str(blad.value)
+    assert "SEKRET-Z-CONFIGU-RCLONE" not in str(blad.value)
 
 
 def test_niezgodnosc_po_sprawdzeniu_to_osobny_komunikat(
@@ -130,14 +133,30 @@ def test_niezgodnosc_po_sprawdzeniu_to_osobny_komunikat(
     assert "NIE jest zweryfikowana" in str(blad.value)
 
 
-def test_przejsciowy_kod_5_sprawdzenia_osobny_komunikat(
+@pytest.mark.parametrize("kod", ["5", "7"])
+def test_kazdy_inny_blad_sprawdzenia_to_nieudane_sprawdzenie_a_nie_niezgodnosc(
+    rclone: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kod: str
+) -> None:
+    program, _ = rclone
+    monkeypatch.setenv("FAKE_RCLONE_KOD_CRYPTCHECK", kod)
+    with pytest.raises(BladKopii) as blad:
+        KopiaRclone(str(program)).wyslij_katalog(_cel(), tmp_path, "123/db", limit_s=30)
+    assert blad.value.kod == "rclone.sprawdzenie"
+    assert "Nie udało się sprawdzić kopii" in str(blad.value)
+    assert "NIE jest zweryfikowana" in str(blad.value)
+    assert "Sprawdź wolne miejsce w celu i dostęp do niego." in str(blad.value)
+
+
+def test_zwykly_remote_niezgodnosc_check_kod_1(
     rclone: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     program, _ = rclone
-    monkeypatch.setenv("FAKE_RCLONE_KOD_CRYPTCHECK", "5")
+    monkeypatch.setenv("FAKE_RCLONE_KOD_CHECK", "1")
     with pytest.raises(BladKopii) as blad:
-        KopiaRclone(str(program)).wyslij_katalog(_cel(), tmp_path, "123/db", limit_s=30)
-    assert blad.value.kod == "rclone.przejsciowy"
+        KopiaRclone(str(program)).wyslij_katalog(
+            _cel(nazwa="zwykly", sciezka="zwykly:", szyfrowanie=False), tmp_path, "123/db", limit_s=30
+        )
+    assert blad.value.kod == "rclone.niezgodnosc"
 
 
 def test_brak_programu_to_osobny_komunikat(tmp_path: Path) -> None:

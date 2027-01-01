@@ -137,6 +137,8 @@ def test_przenosi_kazdy_rodzaj_i_wycofana_czynnosc(pary: tuple[Path, Path]) -> N
         ("POZYCZKA_ZACIAGNIETA", "2026-05-20", 800000, "WSPOLNIK", None),
         ("POZYCZKA_UDZIELONA", "2026-06-15", 120000, None, None),
     ]
+    # Stary program o przewidziane podwyższenie nie pytał, więc kolumna zostaje pusta w każdym przeniesionym wierszu.
+    assert conn.execute("SELECT COUNT(*) FROM czynnosc_cywilnoprawna WHERE przewidziane_w_umowie IS NOT NULL").fetchone() == (0,)
     cofniecie = conn.execute(
         "SELECT c.cofa_id, c.powod_cofniecia, c.utworzono, k.id, k.utworzono, k.wartosc_gr "
         "FROM czynnosc_cywilnoprawna c JOIN czynnosc_cywilnoprawna k ON k.id = c.cofa_id "

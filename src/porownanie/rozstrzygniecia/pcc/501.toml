@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/040"
+opis = "Pożyczka ujawniona w kontroli 50 000 zł od I grupy, po 20 % od 13 886 zł: stary program nie ma pożyczki ujawnionej w kontroli (plan M2b), a nowy daje 2 777 zł i termin 24.03.2027, bo powołanie 30.12.2032 jest przed końcem pięciu lat, więc obowiązek powstał przy umowie. Przepisy: DU/2000/959 art. 7 ust. 5 pkt 1: „a należny podatek od tych czynności nie został zapłacony”; art. 10 ust. 1: „w terminie 14 dni od dnia powstania obowiązku podatkowego”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/040"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "2777" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/040"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-24" }

@@ -9,6 +9,7 @@ zgaduje się.
 import ast
 import re
 import tomllib
+import unicodedata
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -50,6 +51,26 @@ _DATA_WEJSCIA = re.compile(r"z dn\. (\d{1,2})\.(\d{1,2})\.(\d{4}) r\.")
 # Przypisy i nagłówki stron są w tekście PDF osobnymi wierszami, a nie częścią treści jednostki.
 _PRZYPIS = re.compile(r"\[przypis\b")
 _NAGLOWEK_STRONY = re.compile(r"Dz\. U\. \d{4} poz\. \d+$")
+# Stopka wydawcy: data druku, ©Kancelaria Sejmu, numer przypisu na dole strony i numer strony. Nie jest treścią przepisu.
+_STOPKA_PDF = re.compile(r"\d{4}-\d{2}-\d{2}\s+©Kancelaria Sejmu\s+(?:\d{1,3}\)\s+)?s\. \d+/\d+\s*")
+# Litery wzoru z czcionki matematycznej z PDF, np. 𝑆 zamiast S. Po normalizacji to zwykłe litery.
+_LITERY_WZORU = re.compile(r"[\U0001D400-\U0001D7FF]+")
+# Wyraz dzielony przy końcu wiersza w PDF: „mate-\nmatyczną”. Dzielone są tylko małe litery po obu stronach.
+_ROZDZIELONY_WYRAZ = re.compile(r"(?<=[a-ząćęłńóśźż])-\n(?=[a-ząćęłńóśźż])")
+# Znaki, których nie ma w polskim tekście przepisu, a które powstają z błędnie odczytanej czcionki PDF, np. Ê zamiast ś.
+ZNAKI_BLEDNEGO_KODOWANIA = frozenset("Êê∏à´")
+
+
+def normalizuj_zrodlo(tekst: str) -> str:
+    """Tekst aktu bez śmieci z PDF: stopek wydawcy, znaku kolejności bajtów i liter wzoru z czcionki matematycznej."""
+    bez_stopek = _STOPKA_PDF.sub("", tekst).replace("\ufeff", "")
+    scalone = _ROZDZIELONY_WYRAZ.sub("", bez_stopek)
+    return _LITERY_WZORU.sub(lambda litery: unicodedata.normalize("NFKC", litery.group()), scalone)
+
+
+def zepsute_kodowanie(tekst: str) -> str | None:
+    """Pierwszy znak z błędnego kodowania PDF w brzmieniu albo `None`, gdy brzmienie jest poprawne."""
+    return next((znak for znak in tekst if znak in ZNAKI_BLEDNEGO_KODOWANIA), None)
 
 
 def wytnij_jednostke(tekst: str, jednostka: str) -> str | None:
@@ -66,7 +87,7 @@ def wytnij_jednostke(tekst: str, jednostka: str) -> str | None:
     wartosci = dict(czesci)
     linie = [
         wiersz
-        for wiersz in tekst.splitlines()
+        for wiersz in normalizuj_zrodlo(tekst).splitlines()
         if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None
     ]
     if rodzaje in (("pkt",), ("poz.",)):
@@ -326,10 +347,10 @@ def _podstawa_z_wywolania(wywolanie: ast.Call, plik: Path) -> Podstawa:
     for pole, argument in zip(_POLA_PODSTAWY, wywolanie.args):
         pola[pole] = _napis_argumentu(argument, plik, wywolanie.lineno)
     for slowo in wywolanie.keywords:
-        pole = slowo.arg
-        if pole is None or pole not in _POLA_PODSTAWY or pole in pola:
-            raise ValueError(f"{plik.name}:{wywolanie.lineno}: Podstawa ma nieznany albo powtórzony argument {pole}")
-        pola[pole] = _napis_argumentu(slowo.value, plik, wywolanie.lineno)
+        nazwa = slowo.arg
+        if nazwa is None or nazwa not in _POLA_PODSTAWY or nazwa in pola:
+            raise ValueError(f"{plik.name}:{wywolanie.lineno}: Podstawa ma nieznany albo powtórzony argument {nazwa}")
+        pola[nazwa] = _napis_argumentu(slowo.value, plik, wywolanie.lineno)
     if "eli" not in pola or "jednostka" not in pola:
         raise ValueError(f"{plik.name}:{wywolanie.lineno}: Podstawa bez eli albo jednostki")
     return Podstawa(eli=pola["eli"], jednostka=pola["jednostka"], cytat=pola.get("cytat", ""))

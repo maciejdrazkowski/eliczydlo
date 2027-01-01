@@ -80,6 +80,8 @@ def wpis_kopii(conn: sqlite3.Connection, wpis_id: int) -> WpisKopii:
 
 def _wpis(wiersz: tuple[object, ...]) -> WpisKopii:
     wpis_id, rodzaj, udane, nazwa_pliku, sha256, rozmiar, lokalizacja, szczegoly, wykonano = wiersz
+    if not isinstance(rodzaj, str):
+        raise ValueError("Rodzaj wpisu kopii nie jest tekstem.")
     if not isinstance(wykonano, str):
         raise ValueError("Czas wpisu kopii nie jest tekstem.")
     return WpisKopii(

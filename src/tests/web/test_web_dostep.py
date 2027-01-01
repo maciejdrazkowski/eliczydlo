@@ -156,6 +156,9 @@ def test_naglowki_bezpieczenstwa_i_brak_cache(klient):
 def test_zdrowie_bez_sesji(klient):
     odp = klient.get("/zdrowie")
     assert odp.status_code == 200 and odp.text == "ok"
+    # `/` jest domem firmy: bez sesji idzie na logowanie jak każda trasa spoza listy publicznej
+    glowna = klient.get("/")
+    assert glowna.status_code == 303 and glowna.headers["location"] == "/logowanie"
 
 
 def test_brak_dokumentacji_api(klient):

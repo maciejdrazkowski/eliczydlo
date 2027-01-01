@@ -86,8 +86,21 @@ def _wplata_z_entity(stara: sqlite3.Connection, entity: str | None) -> None:
     )
 
 
+NOWA_BAZA = """
+CREATE TABLE przeniesienie_id (
+  stara_tabela TEXT NOT NULL, stare_id TEXT NOT NULL, nowa_tabela TEXT NOT NULL, nowe_id INTEGER NOT NULL,
+  PRIMARY KEY (stara_tabela, stare_id, nowa_tabela, nowe_id));
+CREATE TABLE wplata (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, rodzaj TEXT NOT NULL, data TEXT NOT NULL, okres TEXT NOT NULL,
+  kwota_gr INTEGER NOT NULL, uwagi TEXT, dokument_id INTEGER, osoba_id INTEGER, rodzaj_zapisu TEXT NOT NULL,
+  koryguje_id INTEGER, powod_korekty TEXT, utworzono TEXT NOT NULL);
+"""
+
+
 def _wplaty_odmowy(stara: sqlite3.Connection) -> list[str]:
-    cel = Cel(sqlite3.connect(":memory:"), (), ZEGAR)
+    nowa = sqlite3.connect(":memory:")
+    nowa.executescript(NOWA_BAZA)
+    cel = Cel(nowa, (), ZEGAR)
     rdzen_modul._wplaty(Zrodlo(polaczenie=stara, konfiguracja={"firma": {"forma_prawna": "jdg"}}), cel)
     return [o.kod for o in cel.odmowy]
 
@@ -110,6 +123,10 @@ def test_wplata_bez_entity_nie_jest_odmowa(stara: sqlite3.Connection) -> None:
 
 def test_forma_z_configu_jest_mapowana_na_kod_tabeli() -> None:
     # Config ma `jdg`, a CHECK tabeli forma_prawna oczekuje `JDG`. Bez mapy budowa kończy się błędem CHECK.
-    assert rdzen_modul._FORMY_PRAWNE == {"jdg": "JDG", "sp_cywilna": "SPOLKA_CYWILNA", "sp_zoo": "SPOLKA_ZOO"}
     cfg = tomllib.loads('[firma]\nforma_prawna = "sp_zoo"\n')
     assert rdzen_modul._FORMY_PRAWNE[cfg["firma"]["forma_prawna"]] == "SPOLKA_ZOO"
+    # Każdy kod z mapy musi być dozwolony przez CHECK w migracjach, a nie tylko równy literałowi w kodzie.
+    migracje = Path(rdzen_modul.__file__).resolve().parents[2] / "silnik" / "baza" / "migracje"
+    tekst_migracji = "".join(p.read_text(encoding="utf-8") for p in sorted(migracje.glob("*.sql")))
+    for kod in rdzen_modul._FORMY_PRAWNE.values():
+        assert f"'{kod}'" in tekst_migracji, kod

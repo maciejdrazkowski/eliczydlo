@@ -7,10 +7,11 @@ import shutil
 import sqlite3
 import tempfile
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, assert_never
+from typing import assert_never
 
 from eliczydlo.moduly.rdzen.baza import (
     ostatnia_kopia,
@@ -22,6 +23,8 @@ from eliczydlo.moduly.rdzen.baza_wysylki import nip_podmiotu, zrzut_udany
 from eliczydlo.moduly.rdzen.dane import (
     AktualizujBaze,
     OpodatkowanieNowejFirmy,
+    StatusCit,
+    ZaliczkiCit,
     RodzajKopii,
     UstawSkroty,
     WpisKopii,
@@ -34,31 +37,47 @@ from eliczydlo.moduly.rdzen.dane import (
     ZrobKopie,
 )
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_skroty
+from eliczydlo.silnik.rejestr_firm import NAZWA_REJESTRU, WpisFirmy, dopisz_firme, sprawdz_nowy_nip
+from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.silnik.baza import migruj, oczekujace_migracje, otworz
-from eliczydlo.silnik.baza.kopia import KATALOG_KOPII, kopie, sprawdz_kopie, sprzatnij_robocze, zrob_kopie
+from eliczydlo.silnik.baza.kopia import (
+    KATALOG_KOPII,
+    katalog_kopii_firmy,
+    kopie,
+    sprawdz_kopie,
+    sprzatnij_robocze,
+    zrob_kopie,
+)
 from eliczydlo.silnik.baza.okno import zmien_od
-from eliczydlo.silnik.firma import DOPUSZCZALNE, Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.firma import DOPUSZCZALNE, Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik import dziennik
+from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.porty import CelKopii
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.transakcja import transakcja
-from eliczydlo.silnik.zegar import WARSZAWA
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, sciezka_nowej, sciezka_starej
 
 KODY_ODMOW: tuple[str, ...] = (
     "rdzen.karta_podatkowa",
     "rdzen.nazwa_pusta",
     "rdzen.katalog_niepusty",
+    "rdzen.moduly_niegotowe",
     "rdzen.brak_bazy",
     "rdzen.migracja_nieudana",
     "rdzen.kopia_nieudana",
     "rdzen.nip_zly",
     "rdzen.zestaw_nieobslugiwany",
+    "rdzen.ksiega_brak",
+    "rdzen.cit_status_brak",
+    "rdzen.cit_zaliczki_brak",
+    "rdzen.cit_kwartalne_pozostaly",
+    "rdzen.cit_pole_zbedne",
     "rdzen.skroty_zapis",
     "rdzen.brak_firmy",
     "rdzen.brak_configu",
-    "rdzen.katalog_kopii_brak",
     "rdzen.wysylka_nieudana",
     "rdzen.cel_zly",
     "rdzen.cel_brak",
@@ -66,14 +85,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.kopia_brak",
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu
-    from eliczydlo.silnik.zegar import Zegar
-
 NAZWA_CONFIGU = "config.toml"
-NAZWA_KATALOGU_KOPII = "kopie"
 # Program zapisuje w profilach tylko to, co użytkownik wpisał w formularzu, więc tak je opisuje.
 ZRODLO_PROFILU = "Wpisane przy zakładaniu firmy."
 _CO_DALEJ_KOPII = "Sprawdź wolne miejsce i uprawnienia katalogu kopii, potem spróbuj ponownie."
@@ -90,7 +102,7 @@ _TEKST_CONFIGU = (
     f'baza_danych = "eliczydlo.db"\n'
     "\n"
     "[backup]\n"
-    f'zrzuty_katalog_lokalny = "{NAZWA_KATALOGU_KOPII}"\n'
+    f'zrzuty_katalog_lokalny = "{KATALOG_KOPII}"\n'
 )
 
 
@@ -122,16 +134,7 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
 
     Wszystko, co może odmówić, sprawdza się przed utworzeniem katalogu.
     """
-    if p.opodatkowanie is OpodatkowanieNowejFirmy.KARTA:
-        raise Odmowa(
-            kod="rdzen.karta_podatkowa",
-            komunikat="Program nie prowadzi karty podatkowej.",
-            co_dalej=(
-                "Rozliczaj kartę poza programem. Gdy firma przejdzie na inną formę opodatkowania, "
-                "załóż ją z tą formą."
-            ),
-            pole="opodatkowanie",
-        )
+    _sprawdz_karte(p)
     nip = _sprawdz_nip(p.nip)
     if not p.nazwa.strip():
         raise Odmowa(
@@ -141,7 +144,8 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
             pole="nazwa",
         )
     opodatkowanie = _opodatkowanie(p.opodatkowanie)
-    ksiega = _ksiega(p.forma, opodatkowanie, p.vat)
+    ksiega = _ksiega(p.forma, opodatkowanie, p.vat, p.ksiega)
+    profil = _profil_cit(opodatkowanie, p)
     katalog = Path(p.katalog)
     if katalog.exists() and (not katalog.is_dir() or any(katalog.iterdir())):
         raise Odmowa(
@@ -150,11 +154,18 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
             co_dalej="Wskaż pusty katalog albo nowy, który jeszcze nie istnieje.",
             pole="katalog",
         )
+    niegotowe = moduly_niegotowe(p)
+    if niegotowe:
+        raise Odmowa(
+            kod="rdzen.moduly_niegotowe",
+            komunikat=komunikat_niegotowych(niegotowe),
+            co_dalej=CO_DALEJ_NIEGOTOWYCH,
+        )
 
     utworzono_katalog = not katalog.exists()
     try:
         katalog.mkdir(parents=True, exist_ok=True)
-        _utworz_baze(katalog / NAZWA_NOWEJ_BAZY, p, nip, ksiega, opodatkowanie, k.zegar.teraz())
+        _utworz_baze(katalog / NAZWA_NOWEJ_BAZY, p, nip, ksiega, opodatkowanie, k.zegar.teraz(), profil)
         zapisz_config_firmy(katalog / NAZWA_CONFIGU)
     except BaseException:
         # Firma nie jest założona, więc nie zostawiamy po sobie połowy katalogu.
@@ -165,6 +176,53 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
                 (katalog / nazwa).unlink(missing_ok=True)
         raise
     return ZalozonaFirma(nip=nip, config=str(katalog / NAZWA_CONFIGU))
+
+
+def zaloz_w_rejestrze(k: KontekstProgramu, p: ZalozFirme) -> ZalozonaFirma:
+    """Zakłada firmę i dopisuje ją do rejestru firm. Strona i wiersz poleceń idą tą drogą, więc rejestr jest ten sam."""
+    rejestr = k.katalog_danych / NAZWA_REJESTRU
+    sprawdz_nowy_nip(rejestr, p.nip)
+    zalozona = firma_zaloz(k, p)
+    dopisz_firme(rejestr, WpisFirmy(id=zalozona.nip, nazwa=p.nazwa, config=Path(zalozona.config).resolve()))
+    return zalozona
+
+
+# Co dalej, gdy program nie prowadzi modułów firmy. Ekran nowej firmy dokłada do tego przycisk.
+CO_DALEJ_NIEGOTOWYCH = "Firmę załóż w dotychczasowym programie."
+
+
+def moduly_niegotowe(p: ZalozFirme) -> tuple[str, ...]:
+    """Moduły, których program jeszcze nie prowadzi dla zakładanej firmy. Pusta krotka, gdy wszystkie są gotowe.
+
+    `firma_zaloz` odmawia z tą listą, a ekran nowej firmy pokazuje ją sam, więc oba wyniki są takie same.
+    """
+    _sprawdz_karte(p)
+    opodatkowanie = _opodatkowanie(p.opodatkowanie)
+    ksiega = _ksiega(p.forma, opodatkowanie, p.vat, p.ksiega)
+    cechy = Cechy(p.forma, ksiega, opodatkowanie, p.vat)
+    firma = Firma(
+        id=p.nip,
+        nazwa=p.nazwa,
+        okresy=(OkresCech(okno=Okno(od=p.data_rozpoczecia, do=None), cechy=cechy),),
+    )
+    return gotowosc.brakujace(firma, frozenset())
+
+
+def komunikat_niegotowych(moduly: tuple[str, ...]) -> str:
+    return f"Nowy program nie prowadzi jeszcze modułów tej firmy: {', '.join(moduly)}."
+
+
+def _sprawdz_karte(p: ZalozFirme) -> None:
+    if p.opodatkowanie is OpodatkowanieNowejFirmy.KARTA:
+        raise Odmowa(
+            kod="rdzen.karta_podatkowa",
+            komunikat="Program nie prowadzi karty podatkowej.",
+            co_dalej=(
+                "Rozliczaj kartę poza programem. Gdy firma przejdzie na inną formę opodatkowania, "
+                "załóż ją z tą formą."
+            ),
+            pole="opodatkowanie",
+        )
 
 
 def zapisz_config_firmy(config: Path) -> None:
@@ -183,8 +241,8 @@ def baza_aktualizuj(k: KontekstProgramu | Kontekst, _p: AktualizujBaze) -> Wynik
             komunikat=f"Nie ma bazy firmy: {baza}.",
             co_dalej="Załóż firmę albo wskaż config z istniejącą bazą.",
         )
-    # Kopia ksiąg idą do katalogu, z którego czyta odtworzenie, a nie do zrzutów rdzenia.
-    katalog = stara.parent / KATALOG_KOPII
+    # Kopia ksiąg idzie do katalogu kopii firmy, z którego czyta odtworzenie i retencja.
+    katalog = katalog_kopii_firmy(config)
     conn = otworz(baza)
     try:
         if not oczekujace_migracje(conn):
@@ -278,6 +336,7 @@ def _utworz_baze(
     ksiega: Ksiega,
     opodatkowanie: Opodatkowanie,
     teraz: datetime,
+    profil_cit: dict[str, str | None] | None,
 ) -> None:
     od = p.data_rozpoczecia
     conn = otworz(baza)
@@ -302,18 +361,77 @@ def _utworz_baze(
             )
             if p.forma is Forma.JDG:
                 zmien_od(conn, "profil_pit", od, {"forma": opodatkowanie.name}, teraz=teraz)
-            if p.forma is Forma.SPOLKA_ZOO:
-                # Program zakłada spółkę tylko na CIT estońskim, bo profil zwykłego CIT
-                # wymaga zaliczek, których formularz nie zbiera.
-                zmien_od(
-                    conn,
-                    "profil_cit",
-                    od,
-                    {"status": "ryczalt", "podstawa": ZRODLO_PROFILU},
-                    teraz=teraz,
-                )
+            if profil_cit is not None:
+                zmien_od(conn, "profil_cit", od, {**profil_cit, "podstawa": ZRODLO_PROFILU}, teraz=teraz)
     finally:
         conn.close()
+
+
+# Status i zaliczki zwykłego CIT (FD: profil_cit) i kod bazy każdej wartości. Program ich nie zgaduje.
+_STATUS_CIT_BAZA: dict[StatusCit, str] = {
+    StatusCit.MALY: "maly",
+    StatusCit.ROZPOCZYNAJACY: "rozpoczynajacy",
+    StatusCit.POZOSTALY: "pozostaly",
+}
+_ZALICZKI_CIT_BAZA: dict[ZaliczkiCit, str] = {
+    ZaliczkiCit.MIESIECZNE: "miesieczna",
+    ZaliczkiCit.KWARTALNE: "kwartalna",
+}
+
+
+def _profil_cit(opodatkowanie: Opodatkowanie, p: ZalozFirme) -> dict[str, str | None] | None:
+    """Wartości `profil_cit` zakładanej firmy, albo None, gdy firma profilu CIT nie ma.
+
+    Zwykły CIT wymaga obu odpowiedzi, a brak którejkolwiek to odmowa z nazwą pola. Pozostałe formy
+    nie przyjmują tych pól, bo zapisanie ich tam byłoby zgadywaniem.
+    """
+    if opodatkowanie is Opodatkowanie.CIT_ESTONSKI:
+        _bez_pol_cit(p)
+        return {"status": "ryczalt", "zaliczki": None}
+    if opodatkowanie is not Opodatkowanie.CIT:
+        _bez_pol_cit(p)
+        return None
+    if p.status_cit is None:
+        raise Odmowa(
+            kod="rdzen.cit_status_brak",
+            komunikat="Zwykły CIT wymaga statusu podatnika: mały, rozpoczynający działalność albo pozostały.",
+            co_dalej="Wybierz status podatnika CIT.",
+            pole="status_cit",
+        )
+    if p.zaliczki_cit is None:
+        raise Odmowa(
+            kod="rdzen.cit_zaliczki_brak",
+            komunikat="Zwykły CIT wymaga sposobu wpłacania zaliczek: miesięczne albo kwartalne.",
+            co_dalej="Wybierz sposób wpłacania zaliczek CIT.",
+            pole="zaliczki_cit",
+        )
+    # Zaliczki kwartalne są tylko dla małego i rozpoczynającego w pierwszym roku (art. 25 ust. 1b ustawy o CIT).
+    # Firma zakładana od dnia rozpoczęcia jest w pierwszym roku, więc ta reguła zostaje.
+    if p.status_cit is StatusCit.POZOSTALY and p.zaliczki_cit is ZaliczkiCit.KWARTALNE:
+        raise Odmowa(
+            kod="rdzen.cit_kwartalne_pozostaly",
+            komunikat="Pozostały podatnik płaci zaliczki miesięcznie. Kwartalne są tylko dla małego i rozpoczynającego (art. 25 ust. 1b ustawy o CIT).",
+            co_dalej="Wybierz zaliczki miesięczne albo status mały lub rozpoczynający.",
+            pole="zaliczki_cit",
+        )
+    return {"status": _STATUS_CIT_BAZA[p.status_cit], "zaliczki": _ZALICZKI_CIT_BAZA[p.zaliczki_cit]}
+
+
+def _bez_pol_cit(p: ZalozFirme) -> None:
+    if p.status_cit is not None:
+        raise Odmowa(
+            kod="rdzen.cit_pole_zbedne",
+            komunikat="Status CIT dotyczy tylko zwykłego CIT, a ta firma go nie ma.",
+            co_dalej="Zostaw status CIT pusty.",
+            pole="status_cit",
+        )
+    if p.zaliczki_cit is not None:
+        raise Odmowa(
+            kod="rdzen.cit_pole_zbedne",
+            komunikat="Zaliczki CIT dotyczą tylko zwykłego CIT, a ta firma ich nie ma.",
+            co_dalej="Zostaw zaliczki CIT puste.",
+            pole="zaliczki_cit",
+        )
 
 
 def _sprawdz_nip(nip: str) -> str:
@@ -348,16 +466,27 @@ def _opodatkowanie(wybor: OpodatkowanieNowejFirmy) -> Opodatkowanie:
             assert_never(wybor)
 
 
-def _ksiega(forma: Forma, opodatkowanie: Opodatkowanie, vat: StatusVat) -> Ksiega:
-    # Księgę wyznacza forma i opodatkowanie. Spółka cywilna i CIT wymagają danych, których
-    # formularz nie zbiera, więc program ich nie zakłada i nie zgaduje księgi.
-    ksiega: Ksiega | None = None
-    if forma is Forma.JDG and opodatkowanie in (Opodatkowanie.SKALA, Opodatkowanie.LINIOWY):
-        ksiega = Ksiega.KPIR
-    elif forma is Forma.JDG and opodatkowanie is Opodatkowanie.RYCZALT:
-        ksiega = Ksiega.EWIDENCJA_RYCZALTU
-    elif forma is Forma.SPOLKA_ZOO and opodatkowanie is Opodatkowanie.CIT_ESTONSKI:
-        ksiega = Ksiega.KSIEGI_RACHUNKOWE
+# Księga, gdy użytkownik jej nie wybrał. Spółka cywilna nie ma domyślnej, bo wybiera ją sama.
+_KSIEGA_DOMYSLNA: dict[tuple[Forma, Opodatkowanie], Ksiega] = {
+    (Forma.JDG, Opodatkowanie.SKALA): Ksiega.KPIR,
+    (Forma.JDG, Opodatkowanie.LINIOWY): Ksiega.KPIR,
+    (Forma.JDG, Opodatkowanie.RYCZALT): Ksiega.EWIDENCJA_RYCZALTU,
+    (Forma.SPOLKA_ZOO, Opodatkowanie.CIT): Ksiega.KSIEGI_RACHUNKOWE,
+    (Forma.SPOLKA_ZOO, Opodatkowanie.CIT_ESTONSKI): Ksiega.KSIEGI_RACHUNKOWE,
+}
+
+
+def _ksiega(forma: Forma, opodatkowanie: Opodatkowanie, vat: StatusVat, wybor: Ksiega | None) -> Ksiega:
+    # O księdze spółki cywilnej decyduje opodatkowanie wspólników i limit przychodów, więc program pyta.
+    # Wybór, który nie jest w DOPUSZCZALNE dla tego zestawu, odmawia; program nie przepisuje go na inny.
+    if wybor is None and forma is Forma.SPOLKA_CYWILNA:
+        raise Odmowa(
+            kod="rdzen.ksiega_brak",
+            komunikat="Nie wybrano księgi spółki cywilnej.",
+            co_dalej="Wybierz księgę: KPiR, ewidencję ryczałtu albo księgi rachunkowe.",
+            pole="ksiega",
+        )
+    ksiega = wybor if wybor is not None else _KSIEGA_DOMYSLNA.get((forma, opodatkowanie))
     if ksiega is None or Cechy(forma, ksiega, opodatkowanie, vat) not in DOPUSZCZALNE:
         raise Odmowa(
             kod="rdzen.zestaw_nieobslugiwany",
@@ -409,17 +538,7 @@ def _config_firmy(config: Path | None) -> Path:
 
 
 def _katalog_kopii(config: Path) -> Path:
-    config = _config_firmy(config)
-    with config.open("rb") as plik:
-        dane = tomllib.load(plik)
-    wpis = dane.get("backup", {}).get("zrzuty_katalog_lokalny")
-    if not isinstance(wpis, str) or not wpis:
-        raise Odmowa(
-            kod="rdzen.katalog_kopii_brak",
-            komunikat=f"W {config.name} brak [backup] zrzuty_katalog_lokalny.",
-            co_dalej="Dopisz katalog kopii do configu. Program nie zgaduje, gdzie leżą kopie.",
-        )
-    return config.parent / wpis
+    return katalog_kopii_firmy(_config_firmy(config))
 
 
 def _powod(blad: BaseException) -> str:
@@ -465,7 +584,7 @@ def wyslij_kopie(
             _TABELA_KOPII,
             kopia.id,
             None,
-            {"plik": nazwa, "cele": [cel.nazwa for cel in cele]},
+            _ZamiarWysylki(plik=nazwa, cele=tuple(cel.nazwa for cel in cele)),
         )
     wyslane: list[str] = []
     try:
@@ -611,6 +730,30 @@ def _co_juz_wyslano(wyslane: list[str]) -> str:
     return f"Już wysłano do: {', '.join(wyslane)}."
 
 
+# Ślad dziennika składa kodek z dataclass, a nie ze słownika, więc kształt zapisu nazywa pola.
+@dataclass(frozen=True, slots=True)
+class _ZamiarWysylki:
+    plik: str
+    cele: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _WynikWysylki:
+    udane: bool
+    cele: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ZamiarSkasowania:
+    pliki: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _WynikSkasowania:
+    skasowane: tuple[str, ...]
+    uwagi: tuple[str, ...]
+
+
 def _zapisz_wysylke(
     k: Kontekst,
     kopia: WpisKopii,
@@ -639,7 +782,7 @@ def _zapisz_wysylke(
             _TABELA_KOPII,
             wpis_id,
             None,
-            {"udane": udane, "cele": wyslane},
+            _WynikWysylki(udane=udane, cele=tuple(wyslane)),
             powod=powod,
         )
 
@@ -666,7 +809,7 @@ def _zastosuj_retencje(
             _TABELA_KOPII,
             wyslana.id,
             None,
-            {"pliki": [kopia.nazwa for kopia in do_skasowania]},
+            _ZamiarSkasowania(pliki=tuple(kopia.nazwa for kopia in do_skasowania)),
         )
     skasowane: list[str] = []
     uwagi: list[str] = []
@@ -684,6 +827,6 @@ def _zastosuj_retencje(
             _TABELA_KOPII,
             wyslana.id,
             None,
-            {"skasowane": skasowane, "uwagi": uwagi},
+            _WynikSkasowania(skasowane=tuple(skasowane), uwagi=tuple(uwagi)),
         )
     return tuple(skasowane), tuple(uwagi)

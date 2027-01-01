@@ -19,9 +19,10 @@ from eliczydlo.silnik.porty import BladKopii, CelKopii
 DOMYSLNY_PROGRAM = "rclone"
 #: Limit czasu na `listremotes`. Nie zależy od wysyłki, więc nie dostaje `limit_s`.
 LIMIT_LISTY_S = 60
-#: Kod wyjścia rclone dla błędu przejściowego. Sprawdzenie wtedy nie doszło do skutku.
-KOD_PRZEJSCIOWY = 5
-
+#: Kod wyjścia `rclone check` i `cryptcheck` dla niezgodności. Każdy inny błąd to nieudane sprawdzenie.
+KOD_NIEZGODNOSCI = 1
+#: Stderr rclone nie trafia do komunikatu, bo może zawierać konfigurację. Podpowiedź można sprawdzić bez niego.
+_PODPOWIEDZ_CEL = "Sprawdź wolne miejsce w celu i dostęp do niego."
 
 class KopiaRclone:
     """Port `PortKopiiZdalnej` przez program rclone."""
@@ -52,7 +53,8 @@ class KopiaRclone:
         if kopiuj.returncode != 0:
             raise BladKopii(
                 "rclone.kopiowanie",
-                f"rclone copy do {docelowa} zakończył się kodem {kopiuj.returncode}. Kopia nie doszła do celu.",
+                f"rclone copy do {docelowa} zakończył się kodem {kopiuj.returncode}. Kopia nie doszła do celu. "
+                f"{_PODPOWIEDZ_CEL}",
             )
         polecenie = "cryptcheck" if typ == "crypt" else "check"
         sprawdz = self._uruchom(
@@ -60,17 +62,16 @@ class KopiaRclone:
             limit_s,
             "sprawdzenie",
         )
-        if sprawdz.returncode == KOD_PRZEJSCIOWY:
+        if sprawdz.returncode == KOD_NIEZGODNOSCI:
             raise BladKopii(
-                "rclone.przejsciowy",
-                f"rclone {polecenie} dla {docelowa} nie doszło do skutku (błąd przejściowy, kod "
-                f"{KOD_PRZEJSCIOWY}). Kopia mogła dojść, ale NIE jest zweryfikowana.",
+                "rclone.niezgodnosc",
+                f"Sprawdzenie po wysyłce dla {docelowa} wykryło niezgodność. Kopia NIE jest zweryfikowana.",
             )
         if sprawdz.returncode != 0:
             raise BladKopii(
-                "rclone.niezgodnosc",
-                f"Sprawdzenie po wysyłce dla {docelowa} wykryło niezgodność (kod {sprawdz.returncode}). "
-                "Kopia NIE jest zweryfikowana.",
+                "rclone.sprawdzenie",
+                f"Nie udało się sprawdzić kopii w {docelowa} (kod {sprawdz.returncode}). "
+                f"Kopia NIE jest zweryfikowana. {_PODPOWIEDZ_CEL}",
             )
 
     def _typy_remote(self) -> dict[str, str]:
@@ -79,7 +80,7 @@ class KopiaRclone:
         if wynik.returncode != 0:
             raise BladKopii(
                 "rclone.lista",
-                f"rclone listremotes zakończył się kodem {wynik.returncode}. Wysyłka odmówiona.",
+                f"rclone listremotes zakończył się kodem {wynik.returncode}. Wysyłka odmówiona. {_PODPOWIEDZ_CEL}",
             )
         typy: dict[str, str] = {}
         for linia in wynik.stdout.splitlines():

@@ -128,6 +128,10 @@ def straz_origin(request: Request) -> None:
 
 
 def zmien_firme(request: Request, firma_id: str) -> None:
+    # Ta sama firma nie zmienia tokenu, więc formularz otwarty przed wyborem firmy nadal przechodzi
+    wynik = _tozsamosc_lub_brak(request)
+    if wynik is not None and wynik.firma_id == firma_id:
+        return
     # Nowy token CSRF wiąże formularz z firmą: formularz z poprzedniej firmy przestaje przechodzić.
     magazyn: object = request.app.state.sesje
     if isinstance(magazyn, dict):

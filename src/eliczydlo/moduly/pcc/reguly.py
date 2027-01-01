@@ -21,6 +21,7 @@ from eliczydlo.moduly.pcc.dane import (
 from eliczydlo.moduly.pcc.podstawy import (
     PCC_1_1_1_A,
     PCC_1_1_1_K,
+    PCC_1_1_2,
     PCC_1A_1,
     PCC_1_3_1,
     PCC_1_3_2,
@@ -48,6 +49,8 @@ from eliczydlo.moduly.pcc.podstawy import (
     PCC_7_1_4,
     PCC_7_5_1,
     PCC_7_5_2,
+    KSH_257_1,
+    KSH_257_3,
     PCC_9_6,
     PCC_9_10B,
     PCC_9_10C,
@@ -93,6 +96,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "pcc.brak_czasu_uzywania",
     "pcc.uzywanie_w_miare",
     "pcc.brak_czesci_zwolnionej",
+    "pcc.brak_przewidzenia_w_umowie",
     "pcc.odliczenia_wieksze_niz_wartosc",
     "pcc.s24_nie_dotyczy_spolki_cywilnej",
     "pcc.forma_pisemna_za_malo",
@@ -101,6 +105,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "pcc.ujawniona_od_wspolnika",
     "pcc.brak_wczesniejszych",
     "pcc.brak_aktu",
+    "pcc.brak_zaplaty_podatku",
+    "pcc.oplaty_bez_odliczenia",
     "pcc.brak_kregu_rodziny",
     "pcc.brak_dowodu_przelewu",
     "pcc.brak_deklaracji_rodziny",
@@ -169,7 +175,13 @@ def zbiorcza(r: Rachunek, d: DaneZbiorczej) -> Obliczenie:
 
 
 def _podatek_od_kwoty(
-    r: Rachunek, wartosc: Kwota, stawka: str, klucz: str, przepisy: P = (), *, podstawa_przepisy: P = ()
+    r: Rachunek,
+    wartosc: Kwota,
+    stawka: str,
+    klucz: str,
+    przepisy: tuple[Podstawa, ...] = (),
+    *,
+    podstawa_przepisy: tuple[Podstawa, ...] = (),
 ) -> Kwota:
     # Podatek liczy się od podstawy zaokrąglonej do pełnych złotych, zgodnie z art. 63 § 1 OP. Przepis czynności wskazuje, czym jest podstawa.
     podstawa = r.zaokraglij(
@@ -317,7 +329,7 @@ def _brak_wczesniejszych() -> Odmowa:
     )
 
 
-def _brak_aktu(przepisy: P = (PCC_9_10B, SD_9_1_1)) -> Odmowa:
+def _brak_aktu(przepisy: tuple[Podstawa, ...] = (PCC_9_10B, SD_9_1_1)) -> Odmowa:
     return Odmowa(
         "pcc.brak_aktu",
         "Nie wiadomo, czy umowę zawarto u notariusza.",
@@ -390,7 +402,7 @@ def pozyczka_i_grupa(r: Rachunek, d: DanePcc) -> Obliczenie:
     wczesniej = r.dana("wczesniej", "Wcześniejsze pożyczki i darowizny od tej osoby", d.wczesniej_od_tej_osoby, Jednostka.ZL)
     kwota_wolna = r.przepis("pcc.pozyczka_kwota_wolna_i_grupy")
     lata = r.przepis("pcc.pozyczka_sumowanie_lata")
-    r.ustal("sumowanie", "Lata, z których dolicza się nabycia", "rok pożyczki i lata przed nim", "Wcześniejsze pożyczki i darowizny z tych lat dolicza się do nowej pożyczki.", (SD_9_2,), (lata, wczesniej))
+    r.ustal("sumowanie", "Lata, z których dolicza się nabycia", f"rok pożyczki i {int(lata.wartosc)} lat przed nim", "Wcześniejsze pożyczki i darowizny z tych lat dolicza się do nowej pożyczki.", (SD_9_2,), (lata, wczesniej))
     razem = r.suma("razem", "Pożyczka razem z wcześniejszymi od tej osoby", wartosc, wczesniej, przepisy=(SD_9_1_1, SD_9_2, PCC_6_1_7))
     if r.porownaj("zwolnienie", "Suma mieści się w kwocie wolnej", razem, Relacja.NIE_WIEKSZE, kwota_wolna, (PCC_9_10C, SD_9_1_1, SD_9_2)):
         return r.wynik(r.zero("podatek", "Podatek", "pożyczka od osoby z I grupy w kwocie wolnej", (PCC_9_10C,), (razem, kwota_wolna)))
@@ -608,7 +620,7 @@ def _brak_formy() -> Odmowa:
     )
 
 
-def _forma_pisemna_za_malo(przepisy: P) -> Odmowa:
+def _forma_pisemna_za_malo(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     return Odmowa(
         "pcc.forma_pisemna_za_malo",
         "Program przyjmuje tu tylko S24 albo akt notarialny.",
@@ -672,7 +684,7 @@ def _uzywanie_w_miare() -> Odmowa:
     )
 
 
-def _zmiana_nie_dotyczy_formy(przepisy: P) -> Odmowa:
+def _zmiana_nie_dotyczy_formy(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     return Odmowa(
         "pcc.zmiana_nie_dotyczy_formy",
         "Ta zmiana nie dotyczy tej formy spółki.",
@@ -682,7 +694,7 @@ def _zmiana_nie_dotyczy_formy(przepisy: P) -> Odmowa:
     )
 
 
-def _lit_zmiany(rodzaj: RodzajZmiany) -> P:
+def _lit_zmiany(rodzaj: RodzajZmiany) -> tuple[Podstawa, ...]:
     # Każdy rodzaj zmiany ma swój punkt art. 6 ust. 1 pkt 8: wkład i podwyższenie lit. b, dopłata lit. c, używanie lit. e.
     match rodzaj:
         case RodzajZmiany.WKLAD | RodzajZmiany.PODWYZSZENIE_KAPITALU:
@@ -710,8 +722,8 @@ def _podatek_zmiany(
     czesc: Decimal,
     oplaty: Decimal,
     czas: CzasUzywania | None,
-    podstawa_przepisy: P,
-    czesc_przepisy: P = (),
+    podstawa_przepisy: tuple[Podstawa, ...],
+    czesc_przepisy: tuple[Podstawa, ...] = (),
 ) -> Kwota:
     wartosc = r.dana("wartosc", "Wartość zmiany", d.wartosc, Jednostka.ZL)
     if czas is None:
@@ -751,7 +763,8 @@ def _podatek_zmiany(
 
 def _oplaty_bez_odliczenia(oplaty: Decimal, forma: FormaUmowy | None, uzywanie: bool) -> None:
     # W spółce cywilnej opłaty odlicza się tylko przy akcie notarialnym, a przy używaniu nigdy. Program nie liczy tego po cichu, tylko odmawia.
-    if oplaty > 0 and (forma is not FormaUmowy.AKT_NOTARIALNY or uzywanie):
+    # Usługa odrzuca ujemne i nieogroszone opłaty przed regułą, więc niezerowa wartość to dodatnia kwota.
+    if oplaty and (forma is not FormaUmowy.AKT_NOTARIALNY or uzywanie):
         raise Odmowa(
             "pcc.oplaty_bez_odliczenia",
             "Tych opłat nie można odliczyć od podstawy PCC.",
@@ -811,9 +824,20 @@ def zmiana_umowy_spolki_zoo(r: Rachunek, d: DanePcc) -> Obliczenie:
     r.ustal("zmiana_umowy", "Zmiana umowy spółki kapitałowej", True, "Za zmianę umowy spółki kapitałowej uważa się podwyższenie kapitału zakładowego i dopłaty.", (PCC_1_3_2,))
     forma = _forma(d)
     if forma is FormaUmowy.PISEMNA and rodzaj is RodzajZmiany.PODWYZSZENIE_KAPITALU:
-        raise _forma_pisemna_za_malo((PCC_1_3_2,))
+        # Pisemna forma podwyższenia liczy się jak S24 tylko wtedy, gdy dotychczasowa umowa przewiduje podwyższenie (art. 257 § 3 KSH).
+        if d.przewidziane_w_umowie is None:
+            raise Odmowa(
+                "pcc.brak_przewidzenia_w_umowie",
+                "Nie wiadomo, czy dotychczasowa umowa przewiduje podwyższenie.",
+                "Wpisz tak, gdy umowa przewiduje maksymalną wysokość i termin podwyższenia, albo nie.",
+                pole="przewidziane_w_umowie",
+                przepisy=(KSH_257_1, KSH_257_3),
+            )
+        if not d.przewidziane_w_umowie:
+            raise _forma_pisemna_za_malo((PCC_1_3_2, KSH_257_1))
+        r.ustal("przewidziane", "Podwyższenie przewidziane w dotychczasowej umowie", True, "Dotychczasowa umowa przewiduje maksymalną wysokość i termin podwyższenia, więc liczy się jak przy S24.", (KSH_257_3,))
     oplaty = _oplaty(d)
-    czesc_przepisy: P = ()
+    czesc_przepisy: tuple[Podstawa, ...] = ()
     if rodzaj is RodzajZmiany.PODWYZSZENIE_KAPITALU:
         czesc = d.czesc_zwolniona
         if czesc is None:
@@ -850,7 +874,7 @@ def pozyczka_i_grupa_ujawniona(r: Rachunek, d: DanePcc) -> Obliczenie:
     wczesniej = r.dana("wczesniej", "Wcześniejsze pożyczki i darowizny od tej osoby", d.wczesniej_od_tej_osoby, Jednostka.ZL)
     kwota_wolna = r.przepis("pcc.pozyczka_kwota_wolna_i_grupy", dzien_umowy)
     lata = r.przepis("pcc.pozyczka_sumowanie_lata", dzien_umowy)
-    r.ustal("sumowanie", "Lata, z których dolicza się nabycia", "rok pożyczki i lata przed nim", "Wcześniejsze pożyczki i darowizny z tych lat dolicza się do nowej pożyczki.", (SD_9_2,), (lata, wczesniej))
+    r.ustal("sumowanie", "Lata, z których dolicza się nabycia", f"rok pożyczki i {int(lata.wartosc)} lat przed nim", "Wcześniejsze pożyczki i darowizny z tych lat dolicza się do nowej pożyczki.", (SD_9_2,), (lata, wczesniej))
     razem = r.suma("razem", "Pożyczka razem z wcześniejszymi od tej osoby", wartosc, wczesniej, przepisy=(SD_9_1_1, SD_9_2, PCC_6_1_7))
     if r.porownaj("zwolnienie", "Suma mieści się w kwocie wolnej", razem, Relacja.NIE_WIEKSZE, kwota_wolna, (PCC_9_10C, SD_9_1_1, SD_9_2)):
         return r.wynik(r.zero("podatek", "Podatek", "pożyczka od osoby z I grupy w kwocie wolnej", (PCC_9_10C,), (razem, kwota_wolna)))
@@ -1028,6 +1052,7 @@ ZMIANA_UMOWY_SPOLKI = Wybor(
             komunikat="Jednoosobowa działalność nie zawiera umowy spółki.",
             co_dalej="Wybierz inną czynność.",
             okno=Okno(OD, None),
+            przepisy=(PCC_1_1_2, PCC_1_1_1_K, PCC_1A_1),
         ),
         Wiersz(gdy=Gdy(forma=(Forma.SPOLKA_CYWILNA,)), regula=zmiana_umowy_spolki_cywilnej, okno=Okno(OD, None)),
         Wiersz(gdy=Gdy(forma=(Forma.SPOLKA_ZOO,)), regula=zmiana_umowy_spolki_zoo, okno=Okno(OD, None)),

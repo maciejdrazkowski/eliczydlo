@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/062"
+opis = "Pożyczka 10 000 zł z umową 16.06.2027 po powołaniu się na nią 15.06.2027: stary program nie ma pożyczki ujawnionej w kontroli (plan M2b), a nowy odmawia (pcc.umowa_po_powolaniu), bo powołanie przed organem może nastąpić dopiero po zawarciu umowy. Przepis: DU/2000/959 art. 3 ust. 1 pkt 4: „z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/062"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.umowa_po_powolaniu" }

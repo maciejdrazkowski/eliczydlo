@@ -108,17 +108,19 @@ def test_podatek_od_nadwyzki_3200_65_zamiast_3200_64_wskazuje_krok(tmp_path: Pat
 
 
 def test_zaliczka_6022_tylko_w_wyniku_wskazuje_wynik(tmp_path: Path) -> None:
+    # Zmiana tylko w [wynik]: rachunek zostaje przy 6021, a [sprawdzenie] też, więc oba miejsca zgłaszają różnicę.
     tresc = _podmien(
         _wzorzec("pit", "zaliczka_skala", "001"),
-        'zaliczka = "6021"',
-        'zaliczka = "6022"',
+        'zaliczka = "6021"\n\n[autor]',
+        'zaliczka = "6022"\n\n[autor]',
     )
     plik = _zapisz(tmp_path, "pit", "zaliczka_skala", tresc)
 
     bledy = sprawdz_rachunek(wczytaj(plik))
 
-    assert len(bledy) == 1
+    assert len(bledy) == 2
     assert "wynik.zaliczka" in bledy[0]
+    assert "sprawdzenie" in bledy[1]
 
 
 def test_termin_2027_06_22_w_kroku_wskazuje_krok(tmp_path: Path) -> None:
@@ -136,17 +138,19 @@ def test_termin_2027_06_22_w_kroku_wskazuje_krok(tmp_path: Path) -> None:
 
 
 def test_termin_2027_06_22_w_ustaleniach_wskazuje_ustalenie(tmp_path: Path) -> None:
+    # Zmiana tylko w [ustalenia]: [sprawdzenie] zostaje przy 21.06, więc autor też zgłasza różnicę.
     tresc = _podmien(
         _wzorzec("pit", "termin_zaliczki_miesiecznej", "001"),
-        "termin = 2027-06-21",
-        "termin = 2027-06-22",
+        "termin = 2027-06-21\n\n[autor]",
+        "termin = 2027-06-22\n\n[autor]",
     )
     plik = _zapisz(tmp_path, "pit", "termin_zaliczki_miesiecznej", tresc)
 
     bledy = sprawdz_rachunek(wczytaj(plik))
 
-    assert len(bledy) == 1
+    assert len(bledy) == 2
     assert "ustalenia.termin" in bledy[0]
+    assert "sprawdzenie" in bledy[1]
 
 
 def test_pole_dane_nieuzyte_w_rachunku_wskazuje_pole(tmp_path: Path) -> None:

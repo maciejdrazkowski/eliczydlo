@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import sqlite3
 from collections.abc import Iterable
@@ -14,7 +15,7 @@ import pytest
 from starlette.requests import Request
 
 import eliczydlo.strona as strona
-from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.silnik.baza import konta, migruj, otworz, stan_pliku
 from eliczydlo.silnik.baza.stan_pliku import StanBazy
@@ -127,7 +128,7 @@ def test_formularz_bez_pola_pliku_nie_ma_multipart() -> None:
     assert "enctype" not in html
 
 
-# Punkt 3: ekrany i rejestr stoją w app.state, a sprawdzenie ekranów działa przy starcie
+# Ekrany i rejestr stoją w app.state, a sprawdzenie ekranów działa przy starcie
 
 
 def _srodowisko(tmp_path: Path) -> Srodowisko:
@@ -153,10 +154,17 @@ def _ustawienia(tmp_path: Path) -> UstawieniaStrony:
 
 
 def test_utworz_zapisuje_rejestr_i_ekrany_w_app_state(tmp_path: Path) -> None:
-    sr = _srodowisko(tmp_path)
+    # Prawdziwy rejestr ma moduł pcc, więc domyślne ekrany programu przechodzą kontrolę przy starcie
+    sr = dataclasses.replace(_srodowisko(tmp_path), rejestr=REJESTR)
     app = utworz(_ustawienia(tmp_path), sr)
     assert app.state.rejestr is sr.rejestr
     assert app.state.ekrany == EKRANY
+
+
+def test_utworz_z_domyslnymi_ekranami_i_pustym_rejestrem_odmawia(tmp_path: Path) -> None:
+    # Ekran programu wskazuje operację pcc, której pusty rejestr nie ma, więc start ma się nie udać
+    with pytest.raises(ValueError, match="pcc.czynnosc_zapisz"):
+        utworz(_ustawienia(tmp_path), _srodowisko(tmp_path))
 
 
 def test_sprawdz_ekrany_przy_starcie_przerywa_utworz(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -166,7 +174,7 @@ def test_sprawdz_ekrany_przy_starcie_przerywa_utworz(tmp_path: Path, monkeypatch
 
 
 def test_rama_bierze_rejestr_i_ekrany_z_app_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    app = utworz(_ustawienia(tmp_path), _srodowisko(tmp_path))
+    app = utworz(_ustawienia(tmp_path), _srodowisko(tmp_path), ekrany=())
     inny = Rejestr(moduly=())
     app.state.rejestr = inny
     app.state.ekrany = ()

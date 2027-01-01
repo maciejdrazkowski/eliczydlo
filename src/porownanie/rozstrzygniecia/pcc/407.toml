@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/006"
+opis = "Stary program nie liczy zmiany umowy spółki cywilnej, a nowy odmawia pcc.uzywanie_w_miare, bo program nie prowadzi nieodpłatnego używania na czas nieokreślony w miarę wykonywania umowy. Przepis: DU/2000/959 art. 6 ust. 6 pkt 2: „wartość świadczeń należnych w miarę wykonywania umowy”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/006"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.uzywanie_w_miare" }

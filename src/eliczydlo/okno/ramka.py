@@ -155,8 +155,12 @@ def sprawdz_adres(adres: str) -> None:
         )
 
 
-# Na Windows strona działa bez okna konsoli, bo użytkownik widzi tylko okno programu
-_FLAGI_STRONY = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+# Na Windows strona działa bez okna konsoli, bo użytkownik widzi tylko okno programu.
+# `CREATE_NO_WINDOW` istnieje tylko w stubach Windows, więc gałąź musi być instrukcją `if`, którą mypy pomija poza Windows.
+if sys.platform == "win32":
+    _FLAGI_STRONY = subprocess.CREATE_NO_WINDOW
+else:
+    _FLAGI_STRONY = 0
 
 
 def uruchom_strone(u: UstawieniaOkna, limit_s: int = LIMIT_STRONY_S) -> Proces:

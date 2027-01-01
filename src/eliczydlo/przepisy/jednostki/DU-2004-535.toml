@@ -132,8 +132,8 @@ jednostka = "art. 108d ust. 1"
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
-sha256 = "21d699f5d58739d6d32d09e8b9c754c25a32d0f9680711e516fc33e7e8ef848c"
-tresc = "1. Jeżeli zapłata zobowiązania podatkowego z tytułu podatku następuje w całości z rachunku VAT w terminie wcześniejszym niż termin zapłaty podatku, kwotę zobowiązania podatkowego z tytułu podatku można obniżyć o kwotę wyliczoną według wzoru:\n\n𝑛\n\n𝑆 = 𝑍 ×𝑟×\n\n360\nw którym poszczególne symbole oznaczają: S – kwotę, o którą obniża się kwotę zobowiązania podatkowego\n\nz tytułu podatku,\nZ – kwotę zobowiązania podatkowego z tytułu podatku wynikającą\n\nz deklaracji podatkowej przed obniżeniem tego zobowiązania,\nr – stopę referencyjną Narodowego Banku Polskiego obowiązującą\n\nna dwa dni robocze przed dniem zapłaty podatku,\nn – liczbę dni od dnia, w którym obciążono rachunek bankowy albo\n\nrachunek w spółdzielczej kasie oszczędnościowo-kredytowej, dla\n\nktórych jest prowadzony rachunek VAT, z wyłączeniem tego dnia,\n\ndo dnia, w którym upływa termin zapłaty podatku, włącznie z tym\n\ndniem."
+sha256 = "92be61e7aeb2bf3637ba469f4656ae1f2719e421a4208fa8cc87088f2c8ab599"
+tresc = "1. Jeżeli zapłata zobowiązania podatkowego z tytułu podatku następuje w całości z rachunku VAT w terminie wcześniejszym niż termin zapłaty podatku, kwotę zobowiązania podatkowego z tytułu podatku można obniżyć o kwotę wyliczoną według wzoru:\n\nn\n\nS = Z ×r×\n\n360\nw którym poszczególne symbole oznaczają: S – kwotę, o którą obniża się kwotę zobowiązania podatkowego\n\nz tytułu podatku,\nZ – kwotę zobowiązania podatkowego z tytułu podatku wynikającą\n\nz deklaracji podatkowej przed obniżeniem tego zobowiązania,\nr – stopę referencyjną Narodowego Banku Polskiego obowiązującą\n\nna dwa dni robocze przed dniem zapłaty podatku,\nn – liczbę dni od dnia, w którym obciążono rachunek bankowy albo\n\nrachunek w spółdzielczej kasie oszczędnościowo-kredytowej, dla\n\nktórych jest prowadzony rachunek VAT, z wyłączeniem tego dnia,\n\ndo dnia, w którym upływa termin zapłaty podatku, włącznie z tym\n\ndniem."
 
 [[jednostka]]
 jednostka = "art. 109 ust. 3c pkt 1"

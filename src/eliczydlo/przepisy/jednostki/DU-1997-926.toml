@@ -101,8 +101,8 @@ od = 2024-12-17
 do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
-sha256 = "2145bc5125cbf570ee2440a33e7099e398b4f9ada25866d5b97e7af99eba66ba"
-tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu\n\n2026-04-21\n\n©Kancelaria Sejmu\n\ns. 87/347\n\npodstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
+sha256 = "9266b445d1b2996d26cd374cf3101db6029d5aaa2eb72bbe6905425ebf93c6e2"
+tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu\n\npodstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
 
 [[jednostka.wersja]]
 od = 2026-04-21
@@ -116,16 +116,8 @@ jednostka = "art. 63 § 1"
 
 [[jednostka.wersja]]
 od = 2024-12-17
-do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
-sha256 = "808b4c223fcf0ff28d2d5ed545a5431724b00084bfdc291f0d9942b26dcef09f"
-tresc = "§ 1. Podstawy opodatkowania, kwoty podatków, odsetki za zwłokę, opłaty prolongacyjne, oprocentowanie nadpłat oraz wynagrodzenia przysługujące płatnikom i inkasentom zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych, z zastrzeżeniem § 1a i 2.\n2026-04-21\n\n©Kancelaria Sejmu\n\ns. 96/347"
-
-[[jednostka.wersja]]
-od = 2026-04-21
-eli_tekstu = "DU/2026/622"
-stan_prawny = 2026-04-21
 sha256 = "111a5970571d0721e4caf1dbdfa58903b1bc0f3771519e47f14bfe7f69cf324f"
 tresc = "§ 1. Podstawy opodatkowania, kwoty podatków, odsetki za zwłokę, opłaty prolongacyjne, oprocentowanie nadpłat oraz wynagrodzenia przysługujące płatnikom i inkasentom zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych, z zastrzeżeniem § 1a i 2."
 
@@ -165,8 +157,8 @@ od = 2024-12-17
 do = 2026-04-20
 eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
-sha256 = "a7a714cc082c101c7ac50dace9503e6da9b1cb1dd62f97684544d6ab10da0c9b"
-tresc = "§ 2. Nadpłata wynikająca ze skorygowanej deklaracji podlega zwrotowi w\n\nterminie:\n\n2026-04-21\n\n©Kancelaria Sejmu\n\n1)\n\ns. 115/347\n\n45 dni od dnia jej skorygowania – w przypadku skorygowania za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt\n1, przez podatnika podatku dochodowego od osób fizycznych;\n\n2)\n\n3 miesięcy od dnia upływu terminu do wniesienia sprzeciwu, o którym mowa w art. 274 § 3 – w przypadku skorygowania zeznania w trybie określonym w art.\n274 § 1 pkt 1;\n\n3)\n\n3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2."
+sha256 = "745353abaf2b12a4ac38f130513981538fb15dfc3114a8af3f00d64fec72cf6b"
+tresc = "§ 2. Nadpłata wynikająca ze skorygowanej deklaracji podlega zwrotowi w\n\nterminie:\n\n45 dni od dnia jej skorygowania – w przypadku skorygowania za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt\n1, przez podatnika podatku dochodowego od osób fizycznych;\n\n2)\n\n3 miesięcy od dnia upływu terminu do wniesienia sprzeciwu, o którym mowa w art. 274 § 3 – w przypadku skorygowania zeznania w trybie określonym w art.\n274 § 1 pkt 1;\n\n3)\n\n3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2."
 
 [[jednostka.wersja]]
 od = 2026-04-21

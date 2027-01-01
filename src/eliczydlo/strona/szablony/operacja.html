@@ -4,7 +4,8 @@
 {% block tytul %}{{ e.tytul }}{% endblock %}
 {% block tresc %}
 {{ naglowek(e.tytul, e.zdanie, e.czynnosc) }}
-{% if e.formularz %}{{ formularz(e.formularz) }}{% endif %}
+{# Ekran operacji nie ma #podsumowanie, więc zwykłe pola nie wysyłają przeliczenia. #}
+{% if e.formularz %}{{ formularz(e.formularz, podsumowanie=false) }}{% endif %}
 {% if e.tabela %}{{ tabela(e.tabela) }}{% endif %}
 {% if e.karta %}{{ pary(e.karta) }}{% endif %}
 {% endblock %}

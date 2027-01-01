@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
@@ -70,11 +71,14 @@ def dziennik(z: Zrodlo, c: Cel) -> None:
             brakujace[brakujaca] = brakujace.get(brakujaca, 0) + 1
     # Jedno ostrzeżenie na tabelę, żeby raport pokazał tabelę i liczbę wpisów.
     for tabela, liczba in brakujace.items():
+        # Moduł tabeli miówi, który moduł trzeba przenieść, żeby wiersz się pojawił.
+        modul = gotowosc.modul_tabeli(tabela)
+        kto = f" (moduł {modul})" if modul is not None else ""
         c.ostrzezenie(
             "przeniesienie.brak_nowego_numeru",
             tabela,
             liczba,
-            f"Wpisy dziennika wskazują wiersze tabeli {tabela}, których nie ma w nowej bazie: {liczba}.",
+            f"Wpisy dziennika wskazują wiersze tabeli {tabela}{kto}, których nie ma w nowej bazie: {liczba}.",
         )
 
 
@@ -281,6 +285,9 @@ def _slownik(wartosc: object) -> dict[str, object] | None:
 
 
 def _tekst(wartosc: object) -> str | None:
+    if isinstance(wartosc, bytes):
+        # Tekst zapisany jako BLOB wraca jako bajty, a `str` pokazałby go jako `b'...'`.
+        return wartosc.decode("utf-8")
     return None if wartosc is None else str(wartosc)
 
 

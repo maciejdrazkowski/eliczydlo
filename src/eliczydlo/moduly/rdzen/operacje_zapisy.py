@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Never
+
 from eliczydlo.moduly.rdzen import usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_zapisy import (
     CofnietyWpis,
@@ -30,7 +32,12 @@ _NAZWY_TABEL: tuple[tuple[TabelaWpisu, str], ...] = (
     (TabelaWpisu.WPLATA, "Wpłata"),
 )
 
-OPERACJE_ZAPISY = (
+# Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
+type OperacjaZapisow = (
+    Operacja[PokazWpisy, ListaWpisow, Never, Never] | Operacja[CofnijWpis, CofnietyWpis, Never, PodgladCofniecia]
+)
+
+OPERACJE_ZAPISY: tuple[OperacjaZapisow, ...] = (
     Operacja(
         klucz="rdzen.wpisy",
         nazwa="Wpisy firmy",

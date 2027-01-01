@@ -24,7 +24,8 @@ from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, sciezka_nowej, sciezka_starej
 from eliczydlo.strona.aplikacja import utworz
-from eliczydlo.strona.firmy import WpisFirmy, config_zadania, configi_do_zadan, dopisz_firme
+from eliczydlo.strona.firmy import config_zadania, configi_do_zadan
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 
@@ -81,7 +82,7 @@ def _firma(tmp_path: Path, nip: str, stan: str) -> WpisFirmy:
 
 
 def _aplikacja(tmp_path: Path) -> FastAPI:
-    app = utworz(_ustawienia(tmp_path), _srodowisko(tmp_path))
+    app = utworz(_ustawienia(tmp_path), _srodowisko(tmp_path), ekrany=())
 
     @app.get("/op/test/config")
     def config_firmy(request: Request) -> JSONResponse:

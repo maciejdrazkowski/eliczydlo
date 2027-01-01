@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, BinaryIO
 
-from eliczydlo.operacje.cli import KOD_ODMOWA, KOD_OK, KOD_SKLADNIA, WZOR_ID, _kod, _koperta, _pliki
+from eliczydlo.operacje.cli import KOD_BRAK_CONFIGU, KOD_ODMOWA, KOD_OK, KOD_SKLADNIA, WZOR_ID, _kod, _koperta, _pliki
 from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikPlik, Zakres
 from eliczydlo.operacje.wejscie_danych import teksty_z_json, z_tekstow
 from eliczydlo.operacje.wykonanie import Zlecenie, odczytaj, przygotuj, wykonaj
@@ -24,6 +24,8 @@ from eliczydlo.silnik.pliki import Plik
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from _typeshed import DataclassInstance
 
     from eliczydlo.operacje.rejestr import OperacjaRejestru
     from eliczydlo.operacje.srodowisko import Srodowisko
@@ -65,6 +67,16 @@ def obsluz(
         zadanie = _czytaj_zadanie(wejscie)
     except Odmowa as blad:
         return _wyslij(wyjscie, _Odpowiedz(KOD_SKLADNIA, "odmowa", None, odmowy=(blad.opis(),)))
+    # Brak pliku configu to odmowa w tej samej kopercie co inne odmowy, a nie wyjątek z odczytu firmy.
+    if not config.is_file():
+        odmowa = OpisOdmowy(
+            kod=KOD_BRAK_CONFIGU,
+            komunikat="Nie ma pliku configu wskazanej firmy.",
+            co_dalej="Wskaż istniejący config.toml firmy albo załóż firmę ponownie.",
+            pole=None,
+            przepisy=(),
+        )
+        return _wyslij(wyjscie, _Odpowiedz(KOD_ODMOWA, "odmowa", zadanie.id_polecenia, odmowy=(odmowa,)))
     try:
         odpowiedz = _wykonaj(sr, config, Wykonawca(osoba=osoba, wejscie=Wejscie.ZDALNE), zakres, zadanie)
     except Odmowa as blad:
@@ -103,7 +115,7 @@ def _wykonaj(
 
 
 def _odczyt(
-    sr: Srodowisko, config: Path, wykonawca: Wykonawca, op: OperacjaRejestru, dane: object
+    sr: Srodowisko, config: Path, wykonawca: Wykonawca, op: OperacjaRejestru, dane: DataclassInstance
 ) -> _Odpowiedz:
     wynik = odczytaj(sr, config, wykonawca, op, dane)
     if isinstance(op.wynik, WynikPlik) and isinstance(wynik, Plik) and len(wynik.tresc) > op.wynik.limit_bajtow:

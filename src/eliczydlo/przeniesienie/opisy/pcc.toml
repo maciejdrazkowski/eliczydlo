@@ -16,7 +16,8 @@
 # Kolumny nowej tabeli bez odpowiednika w starym programie zostają puste (NULL):
 #   oprocentowana, forma_umowy, oplaty_gr, rodzaj_zmiany, czas_uzywania, czesc_zwolniona_gr,
 #   dzien_umowy, wczesniej_gr, akt_notarialny, osoba_z_art_4a, pieniadze_na_rachunek, deklaracja,
-#   podatek_zaplacony. Podatek i termin nie są zapisane w starej tabeli, więc `obliczenie_id` jest NULL
+#   podatek_zaplacony, przewidziane_w_umowie. Stary program o przewidziane podwyższenie nie pytał.
+#   Podatek i termin nie są zapisane w starej tabeli, więc `obliczenie_id` jest NULL
 #   (czynność przeniesiona bez śladu), a podatek i termin w usłudze są puste.
 
 [[tabela]]

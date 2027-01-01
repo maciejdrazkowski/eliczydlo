@@ -18,6 +18,7 @@ CREATE TABLE czynnosc_cywilnoprawna (
   pieniadze_na_rachunek INTEGER CHECK (pieniadze_na_rachunek IN (0,1)),  -- NULL = nie pytano
   deklaracja TEXT,                                       -- NULL = nie pytano, PCC-3 przy pożyczce od najbliższej rodziny
   podatek_zaplacony INTEGER CHECK (podatek_zaplacony IN (0,1)),  -- NULL = nie pytano, tylko pożyczka ujawniona
+  przewidziane_w_umowie INTEGER CHECK (przewidziane_w_umowie IN (0,1)),  -- NULL = nie pytano, tylko podwyższenie w formie pisemnej (art. 257 § 3 KSH)
   obliczenie_id INTEGER REFERENCES obliczenie_zapisane (id),  -- NULL = przeniesiona bez śladu albo cofnięcie
   cofa_id INTEGER UNIQUE REFERENCES czynnosc_cywilnoprawna (id),
   powod_cofniecia TEXT,
@@ -25,7 +26,7 @@ CREATE TABLE czynnosc_cywilnoprawna (
   CHECK ((cofa_id IS NULL) = (powod_cofniecia IS NULL))) STRICT;
 
 CREATE TRIGGER trg_czynnosc_cywilnoprawna_zmiana BEFORE UPDATE ON czynnosc_cywilnoprawna
-WHEN NEW.id IS NOT OLD.id OR NEW.rodzaj IS NOT OLD.rodzaj OR NEW.dzien IS NOT OLD.dzien OR NEW.wartosc_gr IS NOT OLD.wartosc_gr OR NEW.pozyczkodawca IS NOT OLD.pozyczkodawca OR NEW.oprocentowana IS NOT OLD.oprocentowana OR NEW.forma_umowy IS NOT OLD.forma_umowy OR NEW.oplaty_gr IS NOT OLD.oplaty_gr OR NEW.rodzaj_zmiany IS NOT OLD.rodzaj_zmiany OR NEW.czas_uzywania IS NOT OLD.czas_uzywania OR NEW.czesc_zwolniona_gr IS NOT OLD.czesc_zwolniona_gr OR NEW.dzien_umowy IS NOT OLD.dzien_umowy OR NEW.wczesniej_gr IS NOT OLD.wczesniej_gr OR NEW.akt_notarialny IS NOT OLD.akt_notarialny OR NEW.osoba_z_art_4a IS NOT OLD.osoba_z_art_4a OR NEW.pieniadze_na_rachunek IS NOT OLD.pieniadze_na_rachunek OR NEW.deklaracja IS NOT OLD.deklaracja OR NEW.podatek_zaplacony IS NOT OLD.podatek_zaplacony OR NEW.obliczenie_id IS NOT OLD.obliczenie_id OR NEW.cofa_id IS NOT OLD.cofa_id OR NEW.powod_cofniecia IS NOT OLD.powod_cofniecia OR NEW.utworzono IS NOT OLD.utworzono
+WHEN NEW.id IS NOT OLD.id OR NEW.rodzaj IS NOT OLD.rodzaj OR NEW.dzien IS NOT OLD.dzien OR NEW.wartosc_gr IS NOT OLD.wartosc_gr OR NEW.pozyczkodawca IS NOT OLD.pozyczkodawca OR NEW.oprocentowana IS NOT OLD.oprocentowana OR NEW.forma_umowy IS NOT OLD.forma_umowy OR NEW.oplaty_gr IS NOT OLD.oplaty_gr OR NEW.rodzaj_zmiany IS NOT OLD.rodzaj_zmiany OR NEW.czas_uzywania IS NOT OLD.czas_uzywania OR NEW.czesc_zwolniona_gr IS NOT OLD.czesc_zwolniona_gr OR NEW.dzien_umowy IS NOT OLD.dzien_umowy OR NEW.wczesniej_gr IS NOT OLD.wczesniej_gr OR NEW.akt_notarialny IS NOT OLD.akt_notarialny OR NEW.osoba_z_art_4a IS NOT OLD.osoba_z_art_4a OR NEW.pieniadze_na_rachunek IS NOT OLD.pieniadze_na_rachunek OR NEW.deklaracja IS NOT OLD.deklaracja OR NEW.podatek_zaplacony IS NOT OLD.podatek_zaplacony OR NEW.przewidziane_w_umowie IS NOT OLD.przewidziane_w_umowie OR NEW.obliczenie_id IS NOT OLD.obliczenie_id OR NEW.cofa_id IS NOT OLD.cofa_id OR NEW.powod_cofniecia IS NOT OLD.powod_cofniecia OR NEW.utworzono IS NOT OLD.utworzono
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Tego wpisu nie zmienia się. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_czynnosc_cywilnoprawna_usun BEFORE DELETE ON czynnosc_cywilnoprawna
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;

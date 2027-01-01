@@ -63,6 +63,8 @@ class WynikLadowania:
     odmowy: tuple[OdmowaPrzeniesienia, ...]
     przyjete: tuple[PrzyjetaRoznica, ...]
     ostrzezenia: tuple[OstrzezeniePrzeniesienia, ...]
+    # Odpowiedzi z `firma.toml`, o które nikt w tym ładowaniu nie zapytał
+    nieuzyte_wybory: tuple[str, ...]
 
 
 # Stara baza nie zapisała powodu korekty, więc nowy wiersz dostaje tekst zamiast pustego powodu.
@@ -159,7 +161,11 @@ def zaladuj(
     cel.sprawdz_rezerwacje()
     _ostrzezenie_zus(conn, cel)
     return WynikLadowania(
-        sprawy=cel.sprawy, odmowy=cel.odmowy, przyjete=cel.przyjete, ostrzezenia=cel.ostrzezenia
+        sprawy=cel.sprawy,
+        odmowy=cel.odmowy,
+        przyjete=cel.przyjete,
+        ostrzezenia=cel.ostrzezenia,
+        nieuzyte_wybory=cel.nieuzyte_wybory,
     )
 
 

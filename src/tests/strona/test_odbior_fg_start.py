@@ -1,7 +1,6 @@
-"""Odbiór FG, krok 8a i 5a po stronie strony: zapis ostatniej firmy, lista po zniknięciu jej configu, nagłówek.
+"""Odbiór firmy po stronie strony: zapis ostatniej firmy, lista po zniknięciu jej configu, nagłówek.
 
-Dane są fikcyjne. Pliki leżą w katalogu tymczasowym. Testy zapisu ostatniej firmy i zdania o brakującej
-firmie czerwienią się, dopóki kod ich nie spełni. Nie zmieniają wartości oczekiwanych.
+Dane są fikcyjne. Pliki leżą w katalogu tymczasowym.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from fastapi.testclient import TestClient
 from eliczydlo.okno.wybor import wybierz
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona.aplikacja import utworz
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from tests.atrapy.srodowisko import srodowisko_bez_operacji
@@ -55,7 +54,7 @@ def _firma(ust: UstawieniaStrony, tmp_path: Path, nip: str) -> Path:
 
 def _zalogowany(ust: UstawieniaStrony, firma_id: str) -> TestClient:
     # Sesja w magazynie aplikacji, tak jak ją zakłada logowanie; klient ma ciasteczko i adres programu
-    app: FastAPI = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent))
+    app: FastAPI = utworz(ust, srodowisko_bez_operacji(ust.rejestr.parent), ekrany=())
     sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
     sesje[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)
     klient = TestClient(app, base_url=ADRES, follow_redirects=False)
@@ -63,7 +62,7 @@ def _zalogowany(ust: UstawieniaStrony, firma_id: str) -> TestClient:
     return klient
 
 
-# Punkt 8a: otwarcie firmy zapisuje jej NIP w `okno.toml` jako ostatnią firmę.
+# Otwarcie firmy zapisuje jej NIP w `okno.toml` jako ostatnią firmę.
 def test_otwarcie_firmy_zapisuje_jej_nip_w_oknie_toml(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
     _firma(ust, tmp_path, FIRMA_A)
@@ -77,7 +76,7 @@ def test_otwarcie_firmy_zapisuje_jej_nip_w_oknie_toml(tmp_path: Path) -> None:
     assert f'ostatnia = "{FIRMA_B}"' in okno
 
 
-# Punkt 8a: po przejściu z A na B i ponownym starcie otwiera się B.
+# Po przejściu z A na B i ponownym starcie otwiera się B.
 # Cała droga: zapis przez stronę, potem odczyt przez wybór programu w oknie.
 def test_po_przejsciu_na_b_restart_otwiera_b(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
@@ -91,7 +90,7 @@ def test_po_przejsciu_na_b_restart_otwiera_b(tmp_path: Path) -> None:
     assert wybrany.config == config_b
 
 
-# Punkt 8a: po usunięciu configu ostatniej firmy `/firmy` pokazuje listę z jej nazwą i zdaniem,
+# Po usunięciu configu ostatniej firmy `/firmy` pokazuje listę z jej nazwą i zdaniem,
 # że firmy nie znaleziono. Lista nie otwiera bazy.
 def test_zniknal_config_ostatniej_firmy_pokazuje_liste_ze_zdaniem(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
@@ -106,11 +105,11 @@ def test_zniknal_config_ostatniej_firmy_pokazuje_liste_ze_zdaniem(tmp_path: Path
 
     assert odpowiedz.status_code == 200
     assert f"Firma {FIRMA_A}" in odpowiedz.text
-    # Opis kroku podaje tylko sens zdania („której nie znaleziono”), więc test sprawdza ten fragment
+    # Sprawdzany jest fragment zdania o braku configu, nie całe brzmienie
     assert "nie znaleziono" in odpowiedz.text
 
 
-# Punkt 5a: nagłówek strony programu ma przycisk „Zakończ program”.
+# Nagłówek strony programu ma przycisk „Zakończ program”.
 def test_naglowek_strony_ma_zakoncz_program(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
     klient = _zalogowany(ust, FIRMA_A)

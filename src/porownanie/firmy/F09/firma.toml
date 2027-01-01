@@ -124,12 +124,6 @@ wybor = "2025-01-01"
 komentarz = "początek działalności z config.toml kopii"
 
 [[wybor]]
-sprawa = "rdzen.profil_vat_od:0df4c0a3f947db1c"
-klucz = "dzialalnosc.status_vat"
-wybor = "2025-01-01"
-komentarz = "pierwszy okres firmy"
-
-[[wybor]]
 sprawa = "rdzen.ustawienie_od:b9890296812cd74c"
 klucz = "ksef.srodowisko_domyslne"
 wybor = "2025-01-01"

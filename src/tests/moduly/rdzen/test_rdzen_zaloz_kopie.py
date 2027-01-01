@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -11,17 +12,23 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
 from eliczydlo.moduly.rdzen import usluga
 from eliczydlo.moduly.rdzen.baza import ostatnia_kopia
 from eliczydlo.moduly.rdzen.dane import (
     AktualizujBaze,
     OpodatkowanieNowejFirmy,
     RodzajKopii,
+    StatusCit,
     WynikAktualizacji,
+    ZaliczkiCit,
     ZalozFirme,
     ZalozonaFirma,
     ZrobKopie,
 )
+from eliczydlo.operacje.cli import KOD_OK, main
+from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.baza.firma import wczytaj_firme
 from eliczydlo.silnik.baza.kopia import kopie, sprzatnij_robocze
@@ -30,7 +37,9 @@ from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu, Wejscie, Wykon
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY
-from tests.atrapy.kontekst import kontekst_testowy
+from tests.atrapy.gotowosc import podmien_gotowe
+from tests.atrapy.kontekst import ID_POLECENIA_TESTOWY, kontekst_testowy
+from tests.atrapy.porty import atrapy_portow
 from tests.silnik.przepisy_testowe import PrzepisyTestowe
 
 ZEGAR = Zegar(datetime(2027, 1, 1, 12, 0, tzinfo=UTC))
@@ -57,6 +66,8 @@ def _polecenie(
     katalog: Path,
     opodatkowanie: OpodatkowanieNowejFirmy = OpodatkowanieNowejFirmy.SKALA,
     forma: Forma = Forma.JDG,
+    status_cit: StatusCit | None = None,
+    zaliczki_cit: ZaliczkiCit | None = None,
 ) -> ZalozFirme:
     return ZalozFirme(
         nip=NIP,
@@ -66,6 +77,8 @@ def _polecenie(
         vat=StatusVat.ZWOLNIONY,
         data_rozpoczecia=date(2027, 1, 1),
         katalog=str(katalog),
+        status_cit=status_cit,
+        zaliczki_cit=zaliczki_cit,
     )
 
 
@@ -73,8 +86,21 @@ def _zaloz(
     katalog: Path,
     opodatkowanie: OpodatkowanieNowejFirmy = OpodatkowanieNowejFirmy.SKALA,
     forma: Forma = Forma.JDG,
+    status_cit: StatusCit | None = None,
+    zaliczki_cit: ZaliczkiCit | None = None,
 ) -> ZalozonaFirma:
-    return usluga.firma_zaloz(_program(katalog.parent), _polecenie(katalog, opodatkowanie, forma))
+    return usluga.firma_zaloz(
+        _program(katalog.parent),
+        _polecenie(katalog, opodatkowanie, forma, status_cit, zaliczki_cit),
+    )
+
+
+def _profil_cit(katalog: Path) -> tuple[tuple[str, str | None], ...]:
+    conn = otworz(katalog / NAZWA_NOWEJ_BAZY)
+    try:
+        return tuple(conn.execute("SELECT status, zaliczki FROM profil_cit ORDER BY id").fetchall())
+    finally:
+        conn.close()
 
 
 def _wczytaj(katalog: Path) -> Firma:
@@ -114,7 +140,13 @@ def _ustaw_mtime(plik: Path, chwila: datetime) -> None:
 
 
 @pytest.fixture
-def firma(tmp_path: Path) -> Iterator[Kontekst]:
+def gotowe(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Produkcyjna lista GOTOWE jest pusta, więc zakładanie firmy w teście wymaga kompletu modułów
+    podmien_gotowe(monkeypatch)
+
+
+@pytest.fixture
+def firma(tmp_path: Path, gotowe: None) -> Iterator[Kontekst]:
     katalog = tmp_path / "firma"
     _zaloz(katalog)
     conn = otworz(katalog / NAZWA_NOWEJ_BAZY)
@@ -150,7 +182,67 @@ def test_karta_podatkowa_odmawia_przed_utworzeniem_katalogu(tmp_path: Path) -> N
     assert not katalog.exists()
 
 
-def test_zalozona_firma_wczytuje_forme_i_profile(tmp_path: Path) -> None:
+def test_bez_gotowych_modulow_odmawia_przed_katalogiem(tmp_path: Path) -> None:
+    # Bez podmiany GOTOWE nowy program nie prowadzi modułów tej firmy, więc usługa odmawia przed katalogiem
+    katalog = tmp_path / "firma"
+
+    with pytest.raises(Odmowa) as blad:
+        _zaloz(katalog)
+
+    assert blad.value.kod == "rdzen.moduly_niegotowe"
+    assert blad.value.komunikat == (
+        "Nowy program nie prowadzi jeszcze modułów tej firmy: "
+        "bank, faktury, kpir, ordynacja, pcc, pit, rdzen, vat, zus."
+    )
+    assert blad.value.co_dalej == "Firmę załóż w dotychczasowym programie."
+    assert blad.value.pole is None
+    assert not katalog.exists()
+
+
+def test_konsola_bez_gotowych_modulow_odmawia_i_nic_nie_powstaje(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    katalog = tmp_path / "firma"
+    dane = tmp_path / "dane.json"
+    dane.write_text(
+        json.dumps(
+            {
+                "nip": NIP,
+                "nazwa": "Firma przykładowa",
+                "forma": "JDG",
+                "opodatkowanie": "SKALA",
+                "vat": "ZWOLNIONY",
+                "data_rozpoczecia": "2027-01-01",
+                "katalog": str(katalog),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    sr = Srodowisko(
+        rejestr=Rejestr(moduly=(rdzen_operacje,)),
+        zegar=ZEGAR,
+        porty=lambda _config: atrapy_portow(),
+        nowe_id=lambda: ID_POLECENIA_TESTOWY,
+        katalog_danych=tmp_path,
+        baza=baza_firmy,
+    )
+
+    kod = main(["rdzen", "firma-zaloz", "--dane", str(dane), "--json"], sr)
+
+    assert kod != KOD_OK
+    koperta = json.loads(capsys.readouterr().out)
+    odmowa = koperta["odmowa"]
+    pierwsza = odmowa[0] if isinstance(odmowa, list) else odmowa
+    assert pierwsza["kod"] == "rdzen.moduly_niegotowe"
+    assert pierwsza["komunikat"] == (
+        "Nowy program nie prowadzi jeszcze modułów tej firmy: "
+        "bank, faktury, kpir, ordynacja, pcc, pit, rdzen, vat, zus."
+    )
+    assert not katalog.exists()
+
+
+def test_zalozona_firma_wczytuje_forme_i_profile(tmp_path: Path, gotowe: None) -> None:
     katalog = tmp_path / "firma"
 
     wynik = _zaloz(katalog, OpodatkowanieNowejFirmy.LINIOWY)
@@ -161,9 +253,14 @@ def test_zalozona_firma_wczytuje_forme_i_profile(tmp_path: Path) -> None:
     assert firma_wczytana.na_dzien(date(2027, 1, 1)) == Cechy(
         Forma.JDG, Ksiega.KPIR, Opodatkowanie.LINIOWY, StatusVat.ZWOLNIONY
     )
+    # Spółka cywilna bez wskazanej księgi: odmowa z polem ksiega, nic nie powstaje
+    with pytest.raises(Odmowa) as blad_sc:
+        _zaloz(tmp_path / "sc", OpodatkowanieNowejFirmy.U_WSPOLNIKOW, Forma.SPOLKA_CYWILNA)
+    assert (blad_sc.value.kod, blad_sc.value.pole) == ("rdzen.ksiega_brak", "ksiega")
+    assert not (tmp_path / "sc").exists()
 
 
-def test_spolka_zoo_na_cit_estonskim_ma_ksiegi_rachunkowe(tmp_path: Path) -> None:
+def test_spolka_zoo_na_cit_estonskim_ma_ksiegi_rachunkowe(tmp_path: Path, gotowe: None) -> None:
     katalog = tmp_path / "spolka"
 
     _zaloz(katalog, OpodatkowanieNowejFirmy.CIT_ESTONSKI, Forma.SPOLKA_ZOO)
@@ -174,9 +271,79 @@ def test_spolka_zoo_na_cit_estonskim_ma_ksiegi_rachunkowe(tmp_path: Path) -> Non
         Opodatkowanie.CIT_ESTONSKI,
         StatusVat.ZWOLNIONY,
     )
+    # Estoński CIT ma profil ryczałtu bez zaliczek, więc pytać o nie nie wolno
+    assert _profil_cit(katalog) == (("ryczalt", None),)
 
 
-def test_aktualna_baza_nie_dostaje_migracji_ani_kopii(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("status", "zaliczki", "wartosci"),
+    [
+        (StatusCit.MALY, ZaliczkiCit.MIESIECZNE, ("maly", "miesieczna")),
+        (StatusCit.MALY, ZaliczkiCit.KWARTALNE, ("maly", "kwartalna")),
+        (StatusCit.ROZPOCZYNAJACY, ZaliczkiCit.MIESIECZNE, ("rozpoczynajacy", "miesieczna")),
+        (StatusCit.ROZPOCZYNAJACY, ZaliczkiCit.KWARTALNE, ("rozpoczynajacy", "kwartalna")),
+        (StatusCit.POZOSTALY, ZaliczkiCit.MIESIECZNE, ("pozostaly", "miesieczna")),
+    ],
+)
+def test_zwykly_cit_zapisuje_status_i_zaliczki_z_wyboru(
+    tmp_path: Path, gotowe: None, status: StatusCit, zaliczki: ZaliczkiCit, wartosci: tuple[str, str]
+) -> None:
+    katalog = tmp_path / "cit"
+
+    _zaloz(katalog, OpodatkowanieNowejFirmy.CIT, Forma.SPOLKA_ZOO, status, zaliczki)
+
+    assert _profil_cit(katalog) == (wartosci,)
+
+
+@pytest.mark.parametrize(
+    ("status", "zaliczki", "kod", "pole"),
+    [
+        (None, ZaliczkiCit.MIESIECZNE, "rdzen.cit_status_brak", "status_cit"),
+        (StatusCit.MALY, None, "rdzen.cit_zaliczki_brak", "zaliczki_cit"),
+        (None, None, "rdzen.cit_status_brak", "status_cit"),
+        (StatusCit.POZOSTALY, ZaliczkiCit.KWARTALNE, "rdzen.cit_kwartalne_pozostaly", "zaliczki_cit"),
+    ],
+)
+def test_zwykly_cit_odmawia_bez_odpowiedzi_i_przy_zlym_laczeniu(
+    tmp_path: Path, gotowe: None, status: StatusCit | None, zaliczki: ZaliczkiCit | None, kod: str, pole: str
+) -> None:
+    katalog = tmp_path / "cit"
+
+    with pytest.raises(Odmowa) as blad:
+        _zaloz(katalog, OpodatkowanieNowejFirmy.CIT, Forma.SPOLKA_ZOO, status, zaliczki)
+
+    assert (blad.value.kod, blad.value.pole) == (kod, pole)
+    assert not katalog.exists()
+
+
+@pytest.mark.parametrize(
+    ("opodatkowanie", "forma", "status", "zaliczki", "pole"),
+    [
+        (OpodatkowanieNowejFirmy.CIT_ESTONSKI, Forma.SPOLKA_ZOO, StatusCit.MALY, None, "status_cit"),
+        (OpodatkowanieNowejFirmy.CIT_ESTONSKI, Forma.SPOLKA_ZOO, None, ZaliczkiCit.MIESIECZNE, "zaliczki_cit"),
+        (OpodatkowanieNowejFirmy.SKALA, Forma.JDG, StatusCit.POZOSTALY, None, "status_cit"),
+        (OpodatkowanieNowejFirmy.LINIOWY, Forma.JDG, None, ZaliczkiCit.KWARTALNE, "zaliczki_cit"),
+    ],
+)
+def test_pola_cit_odmawiaja_poza_zwyklym_cit(
+    tmp_path: Path,
+    gotowe: None,
+    opodatkowanie: OpodatkowanieNowejFirmy,
+    forma: Forma,
+    status: StatusCit | None,
+    zaliczki: ZaliczkiCit | None,
+    pole: str,
+) -> None:
+    katalog = tmp_path / "firma"
+
+    with pytest.raises(Odmowa) as blad:
+        _zaloz(katalog, opodatkowanie, forma, status, zaliczki)
+
+    assert (blad.value.kod, blad.value.pole) == ("rdzen.cit_pole_zbedne", pole)
+    assert not katalog.exists()
+
+
+def test_aktualna_baza_nie_dostaje_migracji_ani_kopii(tmp_path: Path, gotowe: None) -> None:
     katalog = tmp_path / "firma"
     _zaloz(katalog)
 
@@ -186,7 +353,7 @@ def test_aktualna_baza_nie_dostaje_migracji_ani_kopii(tmp_path: Path) -> None:
     assert kopie(katalog / "kopie-ksiag") == ()
 
 
-def test_baza_nowsza_niz_program_daje_odmowe(tmp_path: Path) -> None:
+def test_baza_nowsza_niz_program_daje_odmowe(tmp_path: Path, gotowe: None) -> None:
     katalog = tmp_path / "firma"
     _zaloz(katalog)
     conn = otworz(katalog / NAZWA_NOWEJ_BAZY)
@@ -206,7 +373,7 @@ def test_baza_nowsza_niz_program_daje_odmowe(tmp_path: Path) -> None:
 
 
 def test_migracja_z_bledem_daje_odmowe_ze_sciezka_kopii(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, gotowe: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     katalog = tmp_path / "firma"
     _zaloz(katalog)
@@ -227,7 +394,7 @@ def test_migracja_z_bledem_daje_odmowe_ze_sciezka_kopii(
 
 
 def test_nieudana_kopia_zatrzymuje_aktualizacje_i_baza_sie_nie_zmienia(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, gotowe: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     katalog = tmp_path / "firma"
     _zaloz(katalog)
@@ -255,7 +422,7 @@ def test_dwie_kopie_tego_samego_dnia_maja_rozne_nazwy_i_dwa_wpisy(firma: Konteks
 
     assert pierwsza.nazwa_pliku != druga.nazwa_pliku
     assert pierwsza.id != druga.id
-    assert len(kopie(katalog / "kopie")) == 2
+    assert len(kopie(katalog / "kopie-ksiag")) == 2
 
 
 def test_kopia_raz_dziennie_nie_tworzy_drugiej_tego_samego_dnia(firma: Kontekst) -> None:
@@ -265,12 +432,26 @@ def test_kopia_raz_dziennie_nie_tworzy_drugiej_tego_samego_dnia(firma: Kontekst)
     ponowna = usluga.kopia_zrob(firma, ZrobKopie(raz_dziennie=True))
 
     assert ponowna.id == pierwsza.id
-    assert len(kopie(katalog / "kopie")) == 1
+    assert len(kopie(katalog / "kopie-ksiag")) == 1
 
     reczna = usluga.kopia_zrob(firma, ZrobKopie())
 
     assert reczna.id != pierwsza.id
-    assert len(kopie(katalog / "kopie")) == 2
+    assert len(kopie(katalog / "kopie-ksiag")) == 2
+
+
+def test_kopia_idzie_do_katalogu_wskazanego_w_configu(firma: Kontekst) -> None:
+    # Szablon wpisuje kopie-ksiag, a jawnie wskazany katalog w configu wygrywa i czyta go retencja i wysyłka.
+    config = firma.config
+    config.write_text(
+        config.read_text(encoding="utf-8").replace('zrzuty_katalog_lokalny = "kopie-ksiag"', 'zrzuty_katalog_lokalny = "archiwum"'),
+        encoding="utf-8",
+    )
+
+    usluga.kopia_zrob(firma, ZrobKopie())
+
+    assert len(kopie(config.parent / "archiwum")) == 1
+    assert kopie(config.parent / "kopie-ksiag") == ()
 
 
 def test_ostatnia_kopia_oddaje_udana_gdy_nowsza_nieudana(

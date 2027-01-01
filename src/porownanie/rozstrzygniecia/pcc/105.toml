@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/020"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia w kontroli, gdy PCC-3 nie jest jeszcze złożony: od deklaracji zależy zwolnienie z art. 9 pkt 10 lit. b. Przepis: DU/2000/959 art. 9 pkt 10 lit. b, „udokumentowania otrzymania pieniędzy przez biorącego pożyczkę”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/020"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.deklaracja_w_kontroli" }

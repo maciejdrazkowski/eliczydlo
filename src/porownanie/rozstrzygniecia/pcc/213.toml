@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/019"
+opis = "Pożyczka 50000,00 zł od osoby z I grupy spoza art. 4a, umowa u notariusza: nadwyżka 13880 zł podlega 0,5 % i daje 69 zł, a notariusz jest płatnikiem („Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego”, art. 10 ust. 2 ustawy o PCC), więc termin dla biorącego nie występuje; stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/019"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=69; pcc.termin_zaplaty=nie ma" }

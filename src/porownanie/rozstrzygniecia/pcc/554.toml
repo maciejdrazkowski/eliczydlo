@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_cywilnej/006"
+opis = "Umowa spółki cywilnej w formie pisemnej, wkład 10100 zł, bez opłat: stary program nie ma funkcji dla tej czynności, a nowy podaje podatek 51 zł i termin 17.03.2027, płatnicy to wspólnicy solidarnie. Przepisy: DU/2000/959 art. 7 ust. 1 pkt 9: „od umowy spółki – 0,5 %”, czyli 50,50 zł; DU/1997/926 art. 63 § 1: „końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”, więc 51 zł; art. 4 pkt 9: „przy umowie spółki cywilnej – na wspólnikach”; art. 10 ust. 1: termin 14 dni od dnia powstania obowiązku, czyli 2027-03-17."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/006"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "51" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/006"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-17" }

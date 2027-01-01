@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/008"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia, gdy nie podano dnia umowy: od niego zależy próg, stawka i termin 14 dni. Przepis: DU/2000/959 art. 3 ust. 1 pkt 1, „z chwilą dokonania czynności cywilnoprawnej”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/008"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_dnia_umowy" }

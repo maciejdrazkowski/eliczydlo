@@ -396,6 +396,36 @@ def test_dane_zmienione_miedzy_zleceniem_a_wykonaniem_daja_odmowe_bez_wysylki(
     assert [wynik.stan for wynik in wyniki] == [StanWykonania.ODMOWA]
 
 
+def test_uszkodzona_baza_wstrzymuje_tylko_swoja_firme(
+    tmp_path: Path, wyniki: list[Wykonanie[Wynik]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    zepsuta = _firma(tmp_path / "zepsuta")
+    dobra = _firma(tmp_path / "dobra")
+    stop = threading.Event()
+    op = _atrapa(tmp_path, stop)
+    sr = _srodowisko(tmp_path, op)
+    _zlec(sr, dobra, op, Dane(numer="1", zdarzenie="wynik", z_zamiarem=False), 1)
+    baza_firmy(zepsuta).write_bytes(b"to nie jest baza SQLite" * 100)
+    przejscia = 0
+
+    def configi() -> tuple[Path, ...]:
+        nonlocal przejscia
+        przejscia += 1
+        if przejscia > 2:
+            stop.set()
+        return (zepsuta, dobra)
+
+    wykonuj_zadania(configi, stop, sr)
+
+    assert _wywolania(tmp_path) == ["1"]
+    assert _stan(dobra, 1) == "wykonane"
+    wyjscie = capsys.readouterr().err
+    # Jedna linia o przyczynie, bez tracebacku i bez powtórek przy kolejnych przejściach
+    assert "Traceback" not in wyjscie
+    assert wyjscie.count("uszkodzona") == 1
+    assert str(zepsuta) in wyjscie
+
+
 def test_zadanie_firmy_a_zapisuje_w_bazie_a_po_przejsciu_na_b(
     tmp_path: Path, wyniki: list[Wykonanie[Wynik]]
 ) -> None:

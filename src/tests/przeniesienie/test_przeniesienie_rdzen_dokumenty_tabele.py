@@ -161,7 +161,7 @@ def test_typ_pliku_bierze_sie_z_rozszerzenia_a_nieznane_daje_octet_stream(
     ]
 
 
-def test_dokument_bez_tresci_i_bez_wersji_to_odmowa(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+def test_dokument_bez_tresci_to_odmowa(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _dokument(stara, 1, sha=None, sciezka=None)
     cel = _cel(nowa_baza)
 

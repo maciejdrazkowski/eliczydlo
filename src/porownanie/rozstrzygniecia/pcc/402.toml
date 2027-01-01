@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_cywilnej/002"
+opis = "Stary program liczy umowę spółki cywilnej na formę S24 i podaje 25 zł, a nowy odmawia pcc.s24_nie_dotyczy_spolki_cywilnej i prosi o formę pisemną albo akt notarialny, bo S24 nie dotyczy umowy spółki cywilnej. Przepis: DU/2000/959 art. 1 ust. 1 pkt 1 lit. k: „umowy spółki”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/002"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=25.00; pcc.termin_zaplaty=2027-03-17" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.s24_nie_dotyczy_spolki_cywilnej" }

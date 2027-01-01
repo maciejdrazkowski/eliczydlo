@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/028"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia, gdy nie wiadomo, czy pożyczka od podatnika VAT jest oprocentowana: od tego zależy, czy PCC w ogóle występuje. Przepisy: DU/2000/959 art. 2 pkt 4 lit. a, „w zakresie, w jakim są opodatkowane podatkiem od towarów i usług”; DU/2004/535 art. 43 ust. 1 pkt 38, „usługi udzielania kredytów lub pożyczek pieniężnych”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/028"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_oprocentowania" }

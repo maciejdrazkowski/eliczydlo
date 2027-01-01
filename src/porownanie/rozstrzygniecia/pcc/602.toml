@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/010"
+opis = "Wkład 1300,40 zł do spółki cywilnej w formie pisemnej, bez opłat: stary program nie prowadzi zmiany umowy spółki, więc nie liczy podatku ani terminu. Nowy liczy 0,5 % od podstawy 1300 zł, czyli 6,50 zł, i podwyższa do 7 zł, a termin płatności to 17.03.2027 r. Przepis: DU/1997/926 art. 63 § 1: „końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/010"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "7" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/010"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-17" }

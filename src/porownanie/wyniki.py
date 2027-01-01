@@ -6,7 +6,7 @@ Różnice zapisuje `roznice.json` w formacie, który czyta `porownanie.zamknieci
 import dataclasses
 from pathlib import Path
 
-from porownanie import rozstrzygniecia
+from porownanie import czekanie, rozstrzygniecia
 from porownanie.model import Odpowiedz, Roznica
 from porownanie.porownaj import porownaj
 from porownanie.strony import PLIK_ODPOWIEDZI_NOWEGO, PLIK_ODPOWIEDZI_STAREGO, BladPrzygotowania
@@ -38,6 +38,9 @@ def _porownaj(modul: str, katalog: Path) -> tuple[str, ...]:
 
     roznice: list[Roznica] = []
     for przypadek, o_stary in stare.items():
+        if czekanie.czeka(przypadek) is not None:
+            # Odpowiedź nowej strony czeka na inny moduł, więc nie jest ani zgodnością, ani różnicą.
+            continue
         o_nowy = nowe[przypadek]
         if o_stary.pola != o_nowy.pola:
             raise BladPrzygotowania(f"{przypadek}: pola różnią się między stronami")
@@ -53,8 +56,19 @@ def _porownaj(modul: str, katalog: Path) -> tuple[str, ...]:
         for roznica in roznice
         if not _rozstrzygnieta(roznica, wpisy)
     ]
-    braki.extend(rozstrzygniecia.zastosuj(tuple(roznice), wpisy, wczytaj_modul(modul)))
+    braki.extend(
+        rozstrzygniecia.zastosuj(tuple(roznice), wpisy, wczytaj_modul(modul), frozenset(stare))
+    )
     return tuple(braki)
+
+
+def czekajace(modul: str, katalog: Path) -> tuple[str, ...]:
+    """Przypadki, na które nowa strona czeka na inny moduł. Wypisuje je porownanie osobno, nie jako wynik."""
+    nowe = _odpowiedzi(katalog / PLIK_ODPOWIEDZI_NOWEGO, modul)
+    wyniki = (czekanie.czeka(przypadek) for przypadek in nowe)
+    return tuple(
+        f"CZEKA NA MODUŁ {wpis.czeka_na}: {wpis.przypadek}: {wpis.powod}" for wpis in wyniki if wpis is not None
+    )
 
 
 def _rozstrzygnieta(roznica: Roznica, wpisy: tuple[rozstrzygniecia.Rozstrzygniecie, ...]) -> bool:

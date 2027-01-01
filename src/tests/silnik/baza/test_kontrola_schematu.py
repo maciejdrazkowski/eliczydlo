@@ -192,16 +192,18 @@ def test_tabele_techniczne_sa_pomijane() -> None:
     ],
 )
 def test_klucze_rozne_od_indeksow_daja_jeden_brak(klucze: tuple[tuple[str, ...], ...]) -> None:
+    # Wyzwalacze podmiany zależą od `klucze`, więc baza i opis muszą mieć ten sam zestaw.
     tabele = {**PELNE, "probny_zapis": replace(PELNE["probny_zapis"], klucze=klucze)}
-    uwagi = sprawdz(_baza(), tabele)
+    uwagi = sprawdz(_baza(tabele=tabele), tabele)
     assert len(uwagi) == 1
     assert "probny_zapis" in uwagi[0] and "klucze" in uwagi[0]
 
 
+# Wyrażenie w kluczu to `ifnull(kolumna, stała)`, jedyna postać, którą zna generator wyzwalaczy.
 EXPR_DDL = (
     "CREATE TABLE probny_kod (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "kod TEXT NOT NULL, nazwa TEXT NOT NULL, utworzono TEXT NOT NULL) STRICT;"
-    "CREATE UNIQUE INDEX uq_probny_kod ON probny_kod (kod, lower(nazwa));"
+    "kod TEXT NOT NULL, nazwa TEXT, utworzono TEXT NOT NULL) STRICT;"
+    "CREATE UNIQUE INDEX uq_probny_kod ON probny_kod (kod, ifnull(nazwa, 0));"
 )
 
 
@@ -209,7 +211,7 @@ def test_klucz_z_wyrazeniem_czytany_z_definicji_indeksu() -> None:
     tabele = {
         **PELNE,
         "probny_kod": OpisTabeli(
-            klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("kod", "lower(nazwa)"),)
+            klasa=Klasa.DZIENNIK, tworzy="rdzen", klucze=(("kod", "ifnull(nazwa, 0)"),)
         ),
     }
     assert sprawdz(_baza(DDL + EXPR_DDL, tabele), tabele) == ()

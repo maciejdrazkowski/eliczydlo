@@ -43,6 +43,8 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         env:
           DEBIAN_FRONTEND: noninteractive
+        # Ten krok biegnie przed pobraniem repozytorium, więc katalogu `src` jeszcze nie ma.
+        working-directory: .
         run: |
           SUDO=""
           if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
@@ -63,16 +65,17 @@ jobs:
         with:
           python-version: "3.14"
 
-      # Na Linuksie biegnie systemowy Python, bo `gi` z pakietów systemowych jest
-      # przypięte do niego. Venv z dostępem do pakietów systemowych zachowuje `gi`.
+      # Okno uruchamia program, więc ma jego zależności z zamka (na Windows `tzdata`, bo zoneinfo nie ma
+      # własnej bazy stref), a nie tylko pytest. Na Linuksie biegnie systemowy Python, bo `gi` z pakietów
+      # systemowych jest przypięte do niego. Venv z dostępem do pakietów systemowych zachowuje `gi`.
       - name: Środowisko testów okna
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            python -m pip install "$(grep '^pytest==' requirements.lock)" "pywebview==6.2.1"
+            python -m pip install -r requirements.lock "pywebview==6.2.1"
           else
             python3 -m venv --system-site-packages ../.venv-okno
-            ../.venv-okno/bin/python -m pip install "$(grep '^pytest==' requirements.lock)" "pywebview==6.2.1"
+            ../.venv-okno/bin/python -m pip install -r requirements.lock "pywebview==6.2.1"
           fi
 
       # Pierwszy start pyta o widok, a na Linuksie to okno GTK bez użytkownika, więc próba

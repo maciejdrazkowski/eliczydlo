@@ -26,7 +26,7 @@ CSP = (
 def probna(tmp_path: Path) -> Iterator[tuple[str, Path, subprocess.Popen[str]]]:
     wyniki = tmp_path / "wyniki.json"
     proces = subprocess.Popen(
-        [sys.executable, str(PROBA), "--wyniki", str(wyniki)],
+        [sys.executable, str(PROBA), "strona-lokalna", "--wyniki", str(wyniki)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -123,6 +123,7 @@ def test_pobranie_ma_bajty_z_plikow_i_naglowki_bezpieczenstwa(
     probna: tuple[str, Path, subprocess.Popen[str]],
 ) -> None:
     adres, wyniki, proces = probna
+    assert set(PLIKI) == {"pdf", "xml", "txt", "png"}
     for ext, bajty in PLIKI.items():
         with urllib.request.urlopen(f"{adres}/pobranie/probka.{ext}") as odpowiedz:
             assert odpowiedz.read() == bajty

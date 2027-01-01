@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/005"
+opis = "Stary program nie liczy zmiany umowy spółki cywilnej, a nowy odmawia pcc.brak_czasu_uzywania, bo przy nieodpłatnym używaniu bez podanego czasu nie ma podstawy opodatkowania. Przepis: DU/2000/959 art. 6 ust. 6 pkt 1: „wartość świadczeń za lat 10”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/005"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_czasu_uzywania" }

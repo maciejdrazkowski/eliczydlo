@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_zoo/004"
+opis = "Stary program podaje 25 zł bez pytania o opłaty, a nowy odmawia pcc.brak_oplat, bo przy kapitale 5000 zł bez kwoty opłat nie da się ustalić podstawy. Przepis: DU/2000/959 art. 6 ust. 9: „Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_zoo/004"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=25.00; pcc.termin_zaplaty=2026-11-24" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_oplat" }

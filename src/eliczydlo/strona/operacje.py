@@ -21,9 +21,9 @@ from urllib.parse import parse_qsl, urlencode
 from fastapi import FastAPI, Request, Response, UploadFile
 from fastapi.responses import RedirectResponse
 
-from eliczydlo.operacje.deklaracja import Gdy, Skutek, StanWykonania, WynikKarta, WynikLista, WynikPlik, Zakres, typy_pol
+from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikKarta, WynikLista, WynikPlik, Zakres, typy_pol
 from eliczydlo.operacje.srodowisko import sesja
-from eliczydlo.operacje.wejscie_danych import z_tekstow
+from eliczydlo.operacje.wejscie_danych import FormyDaty, z_tekstow
 from eliczydlo.operacje.wykonanie import (
     Wykonanie,
     Zlecenie,
@@ -44,11 +44,12 @@ from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.slad import Kwota
+from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.strona import dodatki_potwierdzenia
 from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
 from eliczydlo.strona.firmy import dostep, firmy
 from eliczydlo.strona.menu import adres_operacji
-from eliczydlo.strona.pliki import nazwa_archiwum, wczytaj_plik
+from eliczydlo.strona.pliki import nazwa_archiwum, odpowiedz_wyniku, wczytaj_plik
 from eliczydlo.strona.przeklad import formularz_z_odmowa, komunikat_z_odmowy
 from eliczydlo.strona.rama import miesiac_adresu, miesiac_z_tekstu, renderuj, zbuduj_rame
 from eliczydlo.strona.straze import tozsamosc
@@ -84,6 +85,7 @@ from eliczydlo.strona.widok import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from _typeshed import DataclassInstance
     from starlette.datastructures import FormData
 
     from eliczydlo.operacje.deklaracja import CofaOperacja, CzynnoscWiersza, KolumnaWyniku, PoleWejscia
@@ -278,7 +280,7 @@ def _dzien_formularza(k: Kontekst, op: OperacjaRejestru, teksty: Mapping[str, st
     # Dzień formularza to dzień z pola daty, a dopóki go nie ma, dzisiejszy
     if op.dzien is None:
         return k.zegar.dzis()
-    wynik = z_tekstow(op, _wejscie(teksty), {})
+    wynik = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wynik, tuple):
         return k.zegar.dzis()
     dzien = cast("Callable[[object], date]", op.dzien)
@@ -440,7 +442,7 @@ def _adres_wiersza(
     # Z panelem wiersz wybiera się kliknięciem, bez panelu prowadzi do pierwszej dostępnej czynności
     if lista.panel:
         return _adres_z(op.klucz, parametry + (("wybrany", identyfikator),))
-    for czynnosc in cast("tuple[CzynnoscWiersza[object], ...]", lista.czynnosci):
+    for czynnosc in lista.czynnosci:
         if czynnosc.blokada(wiersz) == "":
             pary = tuple((pole, _tekst(_atrybut(wiersz, pole_wiersza))) for pole, pole_wiersza in czynnosc.z_wiersza)
             return _adres_z(czynnosc.operacja, pary)
@@ -490,7 +492,7 @@ def tabela_operacji(
     wiersze: tuple[object, ...] = cast("tuple[object, ...]", _atrybut(wynik, "wiersze"))
     filtry: list[Filtr] = []
     for filtr in lista.filtry:
-        warunek = cast("Callable[[object], bool]", filtr.warunek)
+        warunek = filtr.warunek
         aktywny = dane_adresu.get("filtr", "") == filtr.klucz
         liczba = sum(1 for wiersz in wiersze if warunek(wiersz))
         if aktywny:
@@ -593,9 +595,14 @@ def komunikat_wykonania(k: Kontekst, rejestr: Rejestr, id_polecenia: str) -> Kom
     raise KeyError(id_polecenia)
 
 
+# Operacje zakresu PROGRAM, które strona prowadzi. Aktualizacja bazy działa na otwartej firmie, bo jej config
+# (`config_zadania`) jest tym samym, którego używa wiersz poleceń z `--config` (FB, RDZEN-1).
+_PROGRAM_NA_STRONIE = frozenset({"rdzen.baza_aktualizuj"})
+
+
 def _sprawdz_obslugi(op: OperacjaRejestru) -> None:
     # Te rodzaje operacji strona jeszcze nie prowadzi, więc odsyła do wiersza poleceń, który je ma
-    if op.zakres is Zakres.PROGRAM:
+    if op.zakres is Zakres.PROGRAM and op.klucz not in _PROGRAM_NA_STRONIE:
         raise Odmowa(
             kod="strona.operacja_programu",
             komunikat="Ta operacja działa bez otwartej firmy, więc nie wykonuje się na stronie.",
@@ -604,7 +611,7 @@ def _sprawdz_obslugi(op: OperacjaRejestru) -> None:
     typy = typy_pol(op.polecenie)
     # Plik na stronie przyjmuje tylko odczyt, bo zapis z plikiem idzie przez wiersz poleceń
     plik = any(_rozpakuj(typy[pole.nazwa])[0] is Plik for pole in op.pola if not pole.pozycje)
-    if (plik and op.skutek is not Skutek.ODCZYT) or isinstance(op.wynik, WynikPlik):
+    if plik and op.skutek is not Skutek.ODCZYT:
         raise Odmowa(
             kod="strona.plik_w_konsoli",
             komunikat="Ta operacja pracuje z plikiem, a strona go jeszcze nie przyjmuje.",
@@ -748,7 +755,7 @@ def _widok_wyniku(
                 tytul=op.nazwa,
                 zdanie=karta.zdanie(wynik),
                 czynnosc=_pobierz_z_wyniku(s.ust, op, wynik),
-                karta=_pary_karty(cast("tuple[KolumnaWyniku[object], ...]", karta.pola), wynik),
+                karta=_pary_karty(karta.pola, wynik),
             )
         case _:
             raise ValueError(f"Operacja {op.klucz} ma wynik, którego strona nie pokazuje.")
@@ -758,7 +765,7 @@ def _widok_wyniku(
 def _pary_wybranego(lista: WynikLista[object], wynik: object, wybrany: str) -> tuple[Para, ...]:
     for wiersz in cast("tuple[object, ...]", _atrybut(wynik, "wiersze")):
         if str(_atrybut(wiersz, "id")) == wybrany:
-            return _pary_karty(cast("tuple[KolumnaWyniku[object], ...]", lista.panel), wiersz)
+            return _pary_karty(lista.panel, wiersz)
     return ()
 
 
@@ -880,6 +887,10 @@ async def _obsluz_get(s: _Strona, op: OperacjaRejestru, request: Request) -> Res
     teksty = {klucz: wartosc for klucz, wartosc in parametry if klucz not in _RESERWACJA}
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
         if op.skutek is Skutek.ODCZYT:
+            # Wynik plikowy wychodzi dopiero z POST-u z tokenem CSRF, więc GET tylko rysuje formularz
+            if isinstance(op.wynik, WynikPlik):
+                formularz = _formularz(s, parametry, op, k, teksty, id_polecenia="")
+                return _odpowiedz(s, request, _widok_formularza(op, formularz), k)
             return await _odczyt(s, op, request, k, d.config, wykonawca, teksty, parametry, {})
         widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=s.sr.nowe_id())
         return _odpowiedz(s, request, widok, k)
@@ -898,7 +909,7 @@ async def _odczyt(
 ) -> Response:
     # Brak wymaganego pola daje formularz bez błędów, zła wartość formularz z błędem
     teksty = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, k.zegar.dzis()))
-    wejscie = z_tekstow(op, _wejscie(teksty), pliki)
+    wejscie = z_tekstow(op, _wejscie(teksty), pliki, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         zle = tuple(opis for opis in wejscie if opis.kod != _KOD_BRAK_POLA)
         formularz = _formularz(s, parametry, op, k, teksty, id_polecenia="")
@@ -911,6 +922,8 @@ async def _odczyt(
     except Odmowa as odmowa:
         formularz, komunikat = formularz_z_odmowa(_formularz(s, parametry, op, k, teksty, id_polecenia=""), (odmowa.opis(),))
         return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, 422)
+    if isinstance(op.wynik, WynikPlik):
+        return odpowiedz_wyniku(cast("Plik", wynik), op.wynik.limit_bajtow, k.zegar.teraz())
     return _odpowiedz(s, request, _widok_wyniku(s, op, k, wynik, parametry), k)
 
 
@@ -928,7 +941,7 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
     teksty = _dane_formularza(form)
     if op.potwierdzenie is not None:
         return await _podglad_zapisu(s, op, request, parametry, teksty, identyfikator, d.config, wykonawca)
-    wejscie = z_tekstow(op, _wejscie(teksty), {})
+    wejscie = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, teksty, wejscie, d.config, wykonawca)
     wyk = wykonaj(s.sr, Zlecenie(config=d.config, wykonawca=wykonawca, op=op, dane=wejscie, id_polecenia=identyfikator))
@@ -943,7 +956,12 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
     if op.skutek is Skutek.ZAPIS and op.dzien is not None:
         return RedirectResponse(_adres_po_zapisie(op, wejscie, identyfikator, parametry), status_code=303)
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
-        komunikat = komunikat_wykonania(k, s.sr.rejestr, identyfikator)
+        # Operacja programu nie zapisuje wiersza wykonania w bazie firmy, więc jej komunikat bierze się z wyniku zlecenia
+        komunikat = (
+            _komunikat_z_wykonania(op, cast("Wykonanie[object]", wyk))
+            if op.zakres is Zakres.PROGRAM
+            else komunikat_wykonania(k, s.sr.rejestr, identyfikator)
+        )
         widok = _widok_zapisu(s, op, k, parametry, {}, id_polecenia=s.sr.nowe_id(), komunikat=komunikat)
         return _odpowiedz(s, request, widok, k)
 
@@ -991,10 +1009,11 @@ def _widok_zapisu(
 
 
 async def _przelicz(s: _Strona, op: OperacjaRejestru, request: Request) -> Response:
-    # Dodanie albo usunięcie wiersza tylko układa formularz od nowa, nic nie zapisuje
+    # Dodanie albo usunięcie wiersza tylko układa formularz od nowa, nic nie zapisuje; w KOPIA zapis dostaje 409 jak każdy POST
     _sprawdz_obslugi(op)
     ta = tozsamosc(request)
     d = dostep(request)
+    _sprawdz_zapisu(op, d.tylko_odczyt)
     wykonawca = Wykonawca(osoba=ta.osoba, wejscie=Wejscie.STRONA)
     form = await request.form()
     czynnosc = form.get("czynnosc", "")
@@ -1136,7 +1155,7 @@ def _numery_wybrane(form: FormData) -> tuple[int, ...]:
     return tuple(numery)
 
 
-def _dokumenty(op: OperacjaRejestru, numery: tuple[int, ...]) -> tuple[object, ...]:
+def _dokumenty(op: OperacjaRejestru, numery: tuple[int, ...]) -> tuple[DataclassInstance, ...]:
     # Wiele dokumentów ma jedno pole liczbowe, które identyfikuje dokument
     nazwa = op.pola[0].nazwa
     return tuple(op.polecenie(**{nazwa: numer}) for numer in numery)
@@ -1257,7 +1276,7 @@ async def _podglad_zapisu(
             komunikat="Dokumenty wysyła się razem, a nie z jednego formularza.",
             co_dalej="Zaznacz dokumenty i wybierz wysyłkę zbiorczą.",
         )
-    wejscie = z_tekstow(op, _wejscie(teksty), {})
+    wejscie = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, teksty, wejscie, config, wykonawca)
     przyg = przygotuj(s.sr, config, wykonawca, op, wejscie)
@@ -1296,7 +1315,7 @@ async def _wykonaj_jeden(
     for pole in op.pola:
         if pole.poufne:
             teksty[pole.nazwa] = _tekst_formularza(form, pole.nazwa)
-    wejscie = z_tekstow(op, _wejscie(teksty), {})
+    wejscie = z_tekstow(op, _wejscie(teksty), {}, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         return await _formularz_z_bledami(s, request, op, parametry, jawne, wejscie, config, wykonawca)
     skrot = _tekst_formularza(form, "skrot_podgladu")

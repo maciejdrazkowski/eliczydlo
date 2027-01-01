@@ -7,6 +7,7 @@ otwierają bazy ani nie składają portów, dostają gotowy kontekst.
 from __future__ import annotations
 
 import os
+import sqlite3
 import tomllib
 import uuid
 from collections.abc import Callable, Iterator
@@ -17,8 +18,9 @@ from pathlib import Path
 from eliczydlo.moduly import spis
 from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.przepisy import zbior
-from eliczydlo.silnik.baza import otworz
-from eliczydlo.silnik.baza.firma import wczytaj_firme
+from eliczydlo.silnik.baza import otworz, oczekujace_migracje
+from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
+from eliczydlo.silnik.baza.firma import Firma, wczytaj_firme
 from eliczydlo.silnik.kontekst import Kontekst, Wykonawca
 from eliczydlo.silnik.kopia_rclone import KopiaRclone
 from eliczydlo.silnik.odmowa import Odmowa
@@ -66,6 +68,22 @@ def _ma_cele_kopii(config: Path) -> bool:
     return isinstance(backup, dict) and bool(backup.get("cele"))
 
 
+_USZKODZONA = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
+
+
+def stara_baza_firmy(config: Path) -> Path:
+    """Plik bazy ze starego programu z configu. Brak `baza_danych` albo nieczytelny TOML to odmowa, nie wyjątek."""
+    try:
+        return sciezka_starej(config)
+    except ValueError as blad:
+        # Stan firmy nie zgaduje bazy, więc bez wpisu w configu nie ma z czego pracować
+        raise Odmowa(
+            kod="config.brak_bazy",
+            komunikat=f"Nie da się odczytać bazy firmy z configu {config}.",
+            co_dalej='W config.toml sprawdź składnię i sekcję [sciezki] z baza_danych, np. baza_danych = "eliczydlo.db".',
+        ) from blad
+
+
 def baza_firmy(config: Path) -> Path:
     # Brak configu to odmowa dla użytkownika, tak samo jak w usłudze rdzen, a nie wyjątek systemu plików
     if not config.is_file():
@@ -74,7 +92,7 @@ def baza_firmy(config: Path) -> Path:
             komunikat=f"Nie ma configu firmy: {config}.",
             co_dalej="Wskaż config istniejącej firmy.",
         )
-    return sciezka_nowej(sciezka_starej(config))
+    return sciezka_nowej(stara_baza_firmy(config))
 
 
 @contextmanager
@@ -90,11 +108,12 @@ def sesja(
     baza = sr.baza(config)
     conn = otworz(baza, tylko_odczyt=tylko_odczyt)
     try:
+        firma = _wczytaj_sprawdzona(conn, baza, config)
         k = Kontekst(
             conn=conn,
             zegar=sr.zegar,
             przepisy=zbior.wczytaj(),
-            firma=wczytaj_firme(conn),
+            firma=firma,
             wykonawca=wykonawca,
             # Tylko odczyt nie dostaje portów: sieć nie ma prawa wyjść z podglądu ani z odczytu.
             porty=Porty.zabronione() if tylko_odczyt else sr.porty(config),
@@ -110,6 +129,39 @@ def sesja(
     finally:
         conn.close()
 
+
+def otworz_sprawdzona(sr: Srodowisko, config: Path, *, tylko_odczyt: bool) -> sqlite3.Connection:
+    """Połączenie z bazą firmy po tej samej kontroli co `sesja`. Nowsza albo uszkodzona baza to odmowa.
+
+    Zadania w tle używają tego zamiast surowego `otworz`, żeby nie czytać bazy, której program nie rozumie.
+    """
+    baza = sr.baza(config)
+    conn = otworz(baza, tylko_odczyt=tylko_odczyt)
+    try:
+        _wczytaj_sprawdzona(conn, baza, config)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def _wczytaj_sprawdzona(conn: sqlite3.Connection, baza: Path, config: Path) -> Firma:
+    # Jedna kontrola dla konsoli, strony i kolejki: nowsza baza albo uszkodzony plik zatrzymuje sesję
+    # przed odczytem i zapisem. Starsza baza przechodzi bez zmian, bo jej migracje idzą osobnym poleceniem.
+    try:
+        oczekujace_migracje(conn)
+        return wczytaj_firme(conn)
+    except sqlite3.DatabaseError as blad:
+        if blad.sqlite_errorcode & 0xFF in _USZKODZONA:
+            raise Odmowa(
+                kod="baza.uszkodzona",
+                komunikat=f"Baza firmy jest uszkodzona: {baza}. Nic nie wykonano.",
+                co_dalej=(
+                    "Przywróć bazę z najnowszej kopii z katalogu "
+                    f"{katalog_kopii_firmy(config)}. Uszkodzony plik zostaw do wglądu."
+                ),
+            ) from blad
+        raise
 
 def _katalog_danych_programu() -> Path:
     # Ten sam wybór co przy spisie podmiotów: %APPDATA% na Windows, poza tym katalog domowy.

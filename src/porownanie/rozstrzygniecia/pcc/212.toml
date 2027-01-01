@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/018"
+opis = "Pożyczka 50000,00 zł od osoby z art. 4a, pieniądze na rachunku, umowa u notariusza: nadwyżka 13880 zł jest zwolniona bez PCC-3, bo wyłączeniem jest „przypadek, gdy umowa została zawarta w formie aktu notarialnego” (art. 9 pkt 10 lit. b ustawy o PCC), podatek 0 zł i bez terminu, bo notariusz jest płatnikiem (art. 10 ust. 2); stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/018"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=0; pcc.termin_zaplaty=nie ma" }

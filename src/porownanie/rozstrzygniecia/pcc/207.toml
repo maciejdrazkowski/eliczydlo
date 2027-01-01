@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/012"
+opis = "Pożyczka 50000,00 zł od osoby z art. 4a, pieniądze na rachunku, PCC-3 jeszcze niezłożona: nadwyżka 13880 zł jest zwolniona pod warunkiem złożenia deklaracji „w terminie 14 dni od daty dokonania czynności”, czyli do 2026-11-24 (art. 9 pkt 10 lit. b ustawy o PCC), a stary program odmawia takiej czynności (kod czynnosc.pozyczka_i_grupa)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/012"
+pole = "*"
+stary = { rodzaj = "ODMOWA", wartosc = "czynnosc.pozyczka_i_grupa" }
+nowy = { rodzaj = "WYNIK", wartosc = "podatek=0; pcc.termin_zaplaty=2026-11-24" }

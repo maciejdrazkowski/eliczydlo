@@ -72,8 +72,10 @@ def zbuduj(
     """Buduje `nowa` z gotowych `moduly` i składa raport z dowodem.
 
     Tabela z danymi spoza `moduly` daje `Odmowa` `modul_niegotowy`, gdy `czesciowo` jest `False`.
-    Przy `True` przechodzi dalej, a raport ma `pelny = False`. Odmowa wychodzi przed zapisem,
-    więc nie zostaje po niej plik nowej bazy."""
+    Moduły wymagane przez cechy firmy w każdym jej okresie (`gotowosc.brakujace`) idą do `brakujace_moduly`
+    i też dają `modul_niegotowy`, gdy `czesciowo` jest `False`. Przy `True` przechodzi dalej, a raport ma `pelny = False`.
+    Odmowa z planu wychodzi przed zapisem. Odmowa z cech przychodzi po zapisie, bo firmę czyta się z nowej bazy,
+    więc plik nowej bazy jest wtedy usuwany."""
     if nowa.exists():
         raise ValueError(f"Baza {nowa.name} już istnieje, a budowa zaczyna od pustego pliku.")
     opisy = tuple(wczytaj(OPISY_DIR / f"{modul}.toml") for modul in moduly)
@@ -82,24 +84,28 @@ def zbuduj(
         nazwy = tuple(sorted({k.tabela for k in schemat(z.polaczenie).kolumny}))
         plan = _plan(z, nazwy, moduly, opisy, czesciowo=czesciowo)
         niegotowe = _klucze_niegotowych(z.konfiguracja, moduly)
-        if niegotowe and not czesciowo:
-            klucz, modul = niegotowe[0]
-            raise Odmowa(
-                kod="przeniesienie.modul_niegotowy",
-                komunikat=f"Klucz {klucz} należy do modułu {modul}, który nie jest gotowy, a ma wartość.",
-                co_dalej=f"Przenieś firmę, gdy moduł {modul} będzie gotowy.",
-            )
+        niepuste = frozenset(t for t in nazwy if next(z.wiersze(t), None) is not None)
+        if not czesciowo and (plan.brakujace or niegotowe):
+            # Wszystkie niegotowe moduły w jednej odmowie, żeby użytkownik widział pełną listę naraz.
+            raise odmowa_niegotowych(tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe)})))
         skrot = _skrot(z, nazwy, wybory)
         wynik = _ladowanie(z, nowa, moduly, wybory, zegar)
         znikajace = _znikajace_klucze(z.konfiguracja)
     finally:
         z.zamknij()
+    # Cechy firmy biorą się z nowej bazy, tak samo jak przy przełączeniu, a nie z samych niepustych tabel.
+    cechowe = _brakujace_cech(nowa, niepuste, moduly)
+    brakujace = tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe), *cechowe}))
+    if not czesciowo and brakujace:
+        nowa.unlink(missing_ok=True)
+        raise odmowa_niegotowych(brakujace)
     tabele = dowod(kopia, nowa, opisy, przyjete=wynik.przyjete)
     return Raport(
         skrot=skrot,
         zgodny=not wynik.odmowy and not any(t.roznice for t in tabele),
-        pelny=plan.pelny and not niegotowe,
-        brakujace_moduly=tuple(sorted({*plan.brakujace, *(modul for _, modul in niegotowe)})),
+        # Bez odpowiedzi na sprawy firma nie ma jeszcze okresów, więc jej moduly nie są znane i raport nie jest pełny.
+        pelny=plan.pelny and not niegotowe and not cechowe and not wynik.sprawy,
+        brakujace_moduly=brakujace,
         tabele=tabele,
         kontrole=tuple(s for t in tabele for s in t.sumy),
         sprawy=wynik.sprawy,
@@ -113,6 +119,10 @@ def zbuduj(
                 for klucz, modul in niegotowe
             )
             + tuple(o.opis for o in wynik.ostrzezenia)
+            + tuple(
+                f"Odpowiedź na sprawę {sprawa}, której nie ma w tym przeniesieniu, nie została użyta."
+                for sprawa in wynik.nieuzyte_wybory
+            )
         ),
         odmowy=wynik.odmowy,
     )
@@ -152,8 +162,6 @@ def _plan(
                 komunikat=f"Tabela {tabela} modułu {wlasciciel} ma dane, a nie ma opisu losu.",
                 co_dalej="Dopisz opis tej tabeli w opisie modułu.",
             )
-        if not czesciowo:
-            raise _odmowa_niegotowy(wlasciciel, tabela)
         brakujace.add(wlasciciel)
         pominiete.append(tabela)
         pelny = False
@@ -169,18 +177,23 @@ def _plan(
                 if liczba == 0:
                     continue
                 nowe = ", ".join(t.nowe)
-                if not czesciowo:
+                # Moduł z losu tabeli nazywa się w komunikacie, gdy nie jest w budowie, a dane tej tabeli są w kopii.
+                owca = wlasciciele[t.stara]
+                kto = f"modułu {owca}" if owca not in moduly else "modułu"
+                if owca not in moduly:
+                    brakujace.add(owca)
+                elif not czesciowo:
                     raise Odmowa(
                         kod="przeniesienie.modul_niegotowy",
                         komunikat=(
-                            f"Kolumna {t.stara}.{kolumna} ma dane modułu, który nie jest gotowy: "
+                            f"Kolumna {t.stara}.{kolumna} ma dane {kto}, który nie jest gotowy: "
                             f"liczba wierszy {liczba} (tabele {nowe})."
                         ),
                         co_dalej="Przenieś firmę, gdy moduł wskazany przez tę kolumnę będzie gotowy.",
                     )
                 pelny = False
                 ostrzezenia.append(
-                    f"Kolumna {t.stara}.{kolumna} ma dane niegotowego modułu: liczba wierszy {liczba} "
+                    f"Kolumna {t.stara}.{kolumna} ma dane {kto}, który nie jest gotowy: liczba wierszy {liczba} "
                     f"(tabele {nowe}), więc ich wskazania nie zostały przeniesione."
                 )
     return _Plan(
@@ -191,11 +204,12 @@ def _plan(
     )
 
 
-def _odmowa_niegotowy(modul: str, tabela: str) -> Odmowa:
+def odmowa_niegotowych(moduly: tuple[str, ...]) -> Odmowa:
+    """Jedna odmowa na wszystkie niegotowe moduły firmy, bo przeniesienie czeka na komplet."""
     return Odmowa(
         kod="przeniesienie.modul_niegotowy",
-        komunikat=f"Tabela {tabela} należy do modułu {modul}, który nie jest gotowy, a ma dane.",
-        co_dalej=f"Przenieś firmę, gdy moduł {modul} będzie gotowy.",
+        komunikat="Niegotowe moduły: " + ", ".join(moduly) + ".",
+        co_dalej="Firma zostaje w starym programie, dopóki wszystkie jej moduły nie będą gotowe.",
     )
 
 
@@ -310,6 +324,31 @@ def _kontrole_modulu(modul: str) -> tuple[KontrolaLiczenia, ...]:
     if not isinstance(wynik, tuple) or not all(isinstance(k, KontrolaLiczenia) for k in wynik):
         raise ValueError(f"KONTROLE_LICZENIA modułu {modul} musi być krotką KontrolaLiczenia.")
     return cast(tuple[KontrolaLiczenia, ...], wynik)
+
+
+def _firma_nowej(nowa: Path) -> Firma:
+    with closing(baza.otworz(nowa, tylko_odczyt=True)) as conn:
+        return wczytaj_firme(conn)
+
+
+# Pierwszy wpis P1 to moduły stałe, wymagane przez każdą firmę bez względu na cechy.
+_STALE_MODULY = gotowosc.WYMAGANIA[0][1]
+
+
+def _brakujace_cech(nowa: Path, niepuste: frozenset[str], moduly: tuple[str, ...]) -> tuple[str, ...]:
+    try:
+        firma: Firma | None = _firma_nowej(nowa)
+    except Odmowa as blad:
+        # Podmiot zapisuje moduł rdzen. Bez rdzen w budowie firmy nie ma, więc firma jest nieznana.
+        if blad.kod != "firma.brak" or "rdzen" in moduly:
+            raise
+        firma = None
+    if firma is None or not firma.okresy:
+        # Okresy firmy czyta się z tabel modułów w budowie, a bez nich cech nie ma. Moduly stałe z P1 są potrzebne
+        # każdej firmie, więc te, których nie ma w budowie, idą do braków zamiast zniknąć z raportu.
+        gotowe = {wpis.modul for wpis in gotowosc.GOTOWE if wpis.gdy == Gdy()}
+        return tuple(modul for modul in _STALE_MODULY if modul not in gotowe)
+    return gotowosc.brakujace(firma, niepuste)
 
 
 def _zmiany_liczenia(

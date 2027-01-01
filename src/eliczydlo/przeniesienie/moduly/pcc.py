@@ -138,24 +138,30 @@ def _wiersz(
     rodzaj = dane.get("rodzaj")
     nowy_rodzaj = RODZAJE.get(rodzaj) if isinstance(rodzaj, str) else None
     if nowy_rodzaj is None:
-        return _odrzuc(c, zrodla, f"Czynność ma rodzaj {rodzaj!r}, którego nowy program nie zna.")
+        _odrzuc(c, zrodla, f"Czynność ma rodzaj {rodzaj!r}, którego nowy program nie zna.")
+        return None
     dzien = _data(dane.get("data"))
     if dzien is None:
-        return _odrzuc(c, zrodla, f"Czynność nie ma poprawnej daty: {dane.get('data')!r}.")
+        _odrzuc(c, zrodla, f"Czynność nie ma poprawnej daty: {dane.get('data')!r}.")
+        return None
     grosze = dane.get("wartosc_grosze")
     if isinstance(grosze, bool) or not isinstance(grosze, int) or grosze <= 0:
-        return _odrzuc(c, zrodla, f"Czynność nie ma wartości większej od zera: {grosze!r}.")
+        _odrzuc(c, zrodla, f"Czynność nie ma wartości większej od zera: {grosze!r}.")
+        return None
     pozyczkodawca = dane.get("pozyczkodawca")
     if rodzaj == POZYCZKA_ZACIAGNIETA:
         if not isinstance(pozyczkodawca, str) or pozyczkodawca not in POZYCZKODAWCY:
-            return _odrzuc(c, zrodla, f"Pożyczka zaciągnięta ma pożyczkodawcę {pozyczkodawca!r}.")
+            _odrzuc(c, zrodla, f"Pożyczka zaciągnięta ma pożyczkodawcę {pozyczkodawca!r}.")
+            return None
         nowy_pozyczkodawca: str | None = POZYCZKODAWCY[pozyczkodawca]
     elif pozyczkodawca is not None:
-        return _odrzuc(c, zrodla, f"Czynność {rodzaj} ma pożyczkodawcę, a jej rodzaj go nie ma.")
+        _odrzuc(c, zrodla, f"Czynność {rodzaj} ma pożyczkodawcę, a jej rodzaj go nie ma.")
+        return None
     else:
         nowy_pozyczkodawca = None
     if utworzono is None or not _CZAS.fullmatch(utworzono):
-        return _odrzuc(c, zrodla, "Czynność nie ma czasu zapisu w UTC z milisekundami.")
+        _odrzuc(c, zrodla, "Czynność nie ma czasu zapisu w UTC z milisekundami.")
+        return None
     return {
         "rodzaj": nowy_rodzaj,
         "dzien": dzien,
@@ -261,6 +267,9 @@ def _nr(wartosc: object) -> int:
 def _tekst(wartosc: object) -> str | None:
     if wartosc is None:
         return None
+    if isinstance(wartosc, bytes):
+        # Tekst zapisany jako BLOB wraca jako bajty, a `str` pokazałby go jako `b'...'`.
+        return wartosc.decode("utf-8")
     return wartosc if isinstance(wartosc, str) else str(wartosc)
 
 

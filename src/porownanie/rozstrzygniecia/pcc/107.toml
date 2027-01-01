@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/024"
+opis = "Stary program nie liczy pożyczki ujawnionej, a nowy odmawia, gdy nie podano, czy należny podatek zapłacono przed powołaniem: od tego zależy stawka, 20 % albo brak podatku. Przepis: DU/2000/959 art. 7 ust. 5 pkt 1, „a należny podatek od tych czynności nie został zapłacony”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/024"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.brak_zaplaty_podatku" }

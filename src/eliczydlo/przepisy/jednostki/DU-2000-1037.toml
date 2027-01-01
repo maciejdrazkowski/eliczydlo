@@ -1,0 +1,21 @@
+# Brzmienia jednostek podstaw przepisów. Suma sha256 jest z treści w UTF-8.
+
+[[jednostka]]
+jednostka = "art. 257 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "a611fffa7702eac60e0307e008bb69eca2471180a2f276cadc367d1bbec0c83e"
+tresc = "Jeżeli podwyższenie kapitału zakładowego następuje nie na mocy dotychczasowych postanowień umowy spółki przewidujących maksymalną wysokość podwyższenia kapitału zakładowego i termin podwyższenia, może ono nastąpić jedynie przez zmianę umowy spółki."
+
+[[jednostka]]
+jednostka = "art. 257 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "afa02beadd708d739a07814d5995c61a3c537951f112a1abf64adf8c5cd3b6ad"
+tresc = "Jeżeli podwyższenie kapitału zakładowego następuje na podstawie dotychczasowych postanowień umowy spółki, przy zachowaniu wymagań określonych w § 1, oświadczenia dotychczasowych wspólników o objęciu nowych udziałów wymagają formy pisemnej pod rygorem nieważności."

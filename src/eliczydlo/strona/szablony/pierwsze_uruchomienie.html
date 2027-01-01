@@ -1,117 +1,34 @@
 {# Pierwsze uruchomienie: dwie drogi, istniejący config albo praca z serwerem. Każda to osobny formularz POST z csrf. HTMX podmienia #ekran, także przy 422. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek with context %}
+{% from "skladniki.html" import naglowek, droga, formularz_prosty, pole, czesc with context %}
 {% block tytul %}Pierwsze uruchomienie{% endblock %}
 {% block tresc %}
-{{ naglowek("Pierwsze uruchomienie", "Program nie ma jeszcze firmy do otwarcia. Wybierz, skąd ją wziąć.") }}
-<p><a href="/firmy">Wróć do listy firm</a></p>
+{{ naglowek("Pierwsze uruchomienie", "Program nie ma jeszcze firmy do otwarcia. Wybierz, skąd ją wziąć.", e.powrot) }}
 
-<section class="droga" id="droga-istniejacy">
-  <h2>Istniejący config</h2>
-  <p class="zdanie">Firma już prowadzi księgi na tym komputerze. Wskaż jej config.toml.</p>
-  <form method="post" action="/pierwsze-uruchomienie" hx-post="/pierwsze-uruchomienie" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
-    <input type="hidden" name="csrf" value="{{ csrf() }}">
-    <input type="hidden" name="droga" value="istniejacy">
-    <div class="pole">
-      <label for="config">Ścieżka do config.toml</label>
-      <input type="text" id="config" name="config" value="{{ e.config }}" autocomplete="off">
-    </div>
-    <button type="submit" class="przycisk">Dodaj firmę z tego configu</button>
-  </form>
-</section>
+{% call droga("droga-istniejacy", "Istniejący config", "Firma już prowadzi księgi na tym komputerze. Wskaż jej config.toml.") %}
+  {% call formularz_prosty("/pierwsze-uruchomienie", "Dodaj firmę z tego configu", hx=true, ukryte=(("droga", "istniejacy"),)) %}
+    {{ pole(e.pole_config) }}
+  {% endcall %}
+{% endcall %}
 
-<section class="droga" id="droga-serwer">
-  <h2>Praca z serwerem</h2>
-  <p class="zdanie">Firma prowadzi księgi na serwerze, a ten komputer tylko je pokazuje. Adres wpisujesz ręcznie. Pola kopii wypełniają się z configu, gdy config ma sekcję [zdalny].</p>
-  <form method="post" action="/pierwsze-uruchomienie" hx-post="/pierwsze-uruchomienie" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
-    <input type="hidden" name="csrf" value="{{ csrf() }}">
-    <input type="hidden" name="droga" value="serwer">
-    <div class="pole">
-      <label for="adres">Adres strony na serwerze</label>
-      <input type="text" id="adres" name="adres" value="{{ e.adres }}" placeholder="https://ksiegi.example" autocomplete="off">
-    </div>
-    <fieldset class="kopia">
-      <legend>Kopia na tym komputerze</legend>
-      <div class="pole">
-        <label for="ssh">Program ssh</label>
-        <input type="text" id="ssh" name="ssh" value="{{ e.kopia.ssh }}" autocomplete="off">
-      </div>
-      <div class="pole">
-        <label for="host">Host w ssh</label>
-        <input type="text" id="host" name="host" value="{{ e.kopia.host }}" autocomplete="off">
-      </div>
-      <div class="pole">
-        <label for="polecenie">Polecenie na serwerze</label>
-        <input type="text" id="polecenie" name="polecenie" value="{{ e.kopia.polecenie }}" autocomplete="off">
-      </div>
-      <div class="pole">
-        <label for="katalog">Katalog kopii, ścieżka bezwzględna</label>
-        <input type="text" id="katalog" name="katalog" value="{{ e.kopia.katalog }}" autocomplete="off">
-      </div>
-    </fieldset>
-    <button type="submit" class="przycisk">Zapisz ustawienia</button>
-  </form>
-</section>
+{% call droga("droga-serwer", "Praca z serwerem", "Firma prowadzi księgi na serwerze, a ten komputer tylko je pokazuje. Adres wpisujesz ręcznie. Pola kopii wypełniają się z configu, gdy config ma sekcję [zdalny].") %}
+  {% call formularz_prosty("/pierwsze-uruchomienie", "Zapisz ustawienia", hx=true, ukryte=(("droga", "serwer"),)) %}
+    {{ pole(e.pole_adres) }}
+    {% call czesc("Kopia na tym komputerze") %}
+      {% for p in e.pola_kopii %}{{ pole(p) }}{% endfor %}
+    {% endcall %}
+  {% endcall %}
+{% endcall %}
 
-<section class="droga" id="droga-nowa">
-  <h2>Nowa firma</h2>
-  {% if e.nowa.braki %}
-  <p class="zdanie">Nowy program nie prowadzi jeszcze wszystkich modułów tej firmy. Firmę załóż w dotychczasowym programie.</p>
-  <form method="post" action="/pierwsze-uruchomienie" hx-post="/pierwsze-uruchomienie" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
-    <input type="hidden" name="csrf" value="{{ csrf() }}">
-    <input type="hidden" name="droga" value="stara">
-    <button type="submit" class="przycisk">Załóż w dotychczasowym programie</button>
-  </form>
-  {% else %}
-  <p class="zdanie">Program nie podpowiada formy, opodatkowania ani statusu VAT. Wybierz je sam. Katalog firmy musi być pusty albo jeszcze nie istnieć.</p>
-  <form method="post" action="/pierwsze-uruchomienie" hx-post="/pierwsze-uruchomienie" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">
-    <input type="hidden" name="csrf" value="{{ csrf() }}">
-    <input type="hidden" name="droga" value="nowa">
-    <div class="pole">
-      <label for="nowa-nip">NIP firmy</label>
-      <input type="text" id="nowa-nip" name="nip" value="{{ e.nowa.nip }}" inputmode="numeric" autocomplete="off">
-    </div>
-    <div class="pole">
-      <label for="nowa-nazwa">Nazwa firmy</label>
-      <input type="text" id="nowa-nazwa" name="nazwa" value="{{ e.nowa.nazwa }}" autocomplete="off">
-    </div>
-    <div class="pole">
-      <label for="nowa-forma">Forma</label>
-      <select id="nowa-forma" name="forma">
-        <option value="">Wybierz formę</option>
-        {% for wartosc, etykieta in e.nowa.formy %}
-        <option value="{{ wartosc }}"{% if wartosc == e.nowa.forma %} selected{% endif %}>{{ etykieta }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="pole">
-      <label for="nowa-opodatkowanie">Opodatkowanie</label>
-      <select id="nowa-opodatkowanie" name="opodatkowanie">
-        <option value="">Wybierz opodatkowanie</option>
-        {% for wartosc, etykieta in e.nowa.opodatkowania %}
-        <option value="{{ wartosc }}"{% if wartosc == e.nowa.opodatkowanie %} selected{% endif %}>{{ etykieta }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="pole">
-      <label for="nowa-vat">Status VAT</label>
-      <select id="nowa-vat" name="vat">
-        <option value="">Wybierz status VAT</option>
-        {% for wartosc, etykieta in e.nowa.statusy_vat %}
-        <option value="{{ wartosc }}"{% if wartosc == e.nowa.vat %} selected{% endif %}>{{ etykieta }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="pole">
-      <label for="nowa-data">Dzień rozpoczęcia</label>
-      <input type="date" id="nowa-data" name="data_rozpoczecia" value="{{ e.nowa.data_rozpoczecia }}">
-    </div>
-    <div class="pole">
-      <label for="nowa-katalog">Katalog firmy, ścieżka bezwzględna</label>
-      <input type="text" id="nowa-katalog" name="katalog" value="{{ e.nowa.katalog }}" autocomplete="off">
-    </div>
-    <button type="submit" class="przycisk">Załóż firmę</button>
-  </form>
-  {% endif %}
-</section>
+{% if e.nowa.braki %}
+{% call droga("droga-nowa", "Nowa firma", "Nowy program nie prowadzi jeszcze wszystkich modułów tej firmy. Firmę załóż w dotychczasowym programie.") %}
+  {% call formularz_prosty("/pierwsze-uruchomienie", "Załóż w dotychczasowym programie", hx=true, ukryte=(("droga", "stara"),)) %}{% endcall %}
+{% endcall %}
+{% else %}
+{% call droga("droga-nowa", "Nowa firma", "Program nie podpowiada formy, opodatkowania ani statusu VAT. Wybierz je sam. Katalog firmy musi być pusty albo jeszcze nie istnieć.") %}
+  {% call formularz_prosty("/pierwsze-uruchomienie", "Załóż firmę", hx=true, ukryte=(("droga", "nowa"),)) %}
+    {% for p in e.pola_nowej %}{{ pole(p) }}{% endfor %}
+  {% endcall %}
+{% endcall %}
+{% endif %}
 {% endblock %}

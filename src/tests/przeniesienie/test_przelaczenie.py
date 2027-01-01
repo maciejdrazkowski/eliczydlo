@@ -18,6 +18,7 @@ from typing import cast
 import pytest
 
 from eliczydlo.operacje import cli
+from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.operacje.deklaracja import StanWykonania
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko
@@ -160,7 +161,9 @@ def _zaladuj(
                 wybory=("stara", "nowa"),
             ),
         )
-    return WynikLadowania(sprawy=sprawy, odmowy=cel_karty.odmowy, przyjete=(), ostrzezenia=())
+    return WynikLadowania(
+        sprawy=sprawy, odmowy=cel_karty.odmowy, przyjete=(), ostrzezenia=(), nieuzyte_wybory=()
+    )
 
 
 @pytest.fixture
@@ -472,15 +475,47 @@ def test_praca_w_toku_odmawia_przed_zapisem(swiat: Path) -> None:
 
 
 def test_firma_bez_kompletu_modulow_zostaje_w_starym_programie(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Bez gotowego modułu rdzen tabela z danymi nie ma gdzie trafić, więc przełączenie odmawia.
+    # Bez gotowego modułu rdzen tabela z danymi nie ma gdzie trafić, więc zgoda odmawia przed przełączeniem.
     monkeypatch.setattr(gotowosc, "GOTOWE", ())
-    skrot = _sprawdz_i_zatwierdz(swiat)
 
     with pytest.raises(Odmowa) as blad:
-        _wykonaj(swiat, skrot)
+        _sprawdz_i_zatwierdz(swiat)
 
     assert blad.value.kod == "przeniesienie.modul_niegotowy"
+    assert blad.value.komunikat.startswith("Niegotowe moduły: ") and "rdzen" in blad.value.komunikat
+    assert not (swiat / "przeniesienie" / "zatwierdzenie.json").exists()
     assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA
+
+
+def test_sprawdzenie_z_zajeta_blokada_odmawia_i_nie_rusza_katalogu_pracy(swiat: Path) -> None:
+    pracy = swiat / "przeniesienie" / przelaczenie.KATALOG_SPRAWDZENIA
+    pracy.mkdir(parents=True)
+    (pracy / "zostawione.txt").write_text("x", encoding="utf-8")
+    trzyma = zajmij(swiat / "eliczydlo.db", przelaczenie.BLOKADA_SPRAWDZENIA)
+    assert trzyma is not None
+
+    with pytest.raises(Odmowa) as blad:
+        przelaczenie.sprawdz(_kontekst(swiat), ())
+    zwolnij(trzyma)
+
+    assert blad.value.kod == "przeniesienie.praca_w_toku"
+    assert (pracy / "zostawione.txt").exists()
+
+
+def test_sprawdzenie_po_przerwaniu_sprzata_katalog_pracy_bez_zywego_wlasciciela(swiat: Path) -> None:
+    pracy = swiat / "przeniesienie" / przelaczenie.KATALOG_SPRAWDZENIA
+    pracy.mkdir(parents=True)
+    (pracy / "zostawione.txt").write_text("x", encoding="utf-8")
+
+    przelaczenie.sprawdz(_kontekst(swiat), ())
+
+    assert not pracy.exists()
+
+
+def test_odpowiedz_na_nieistniejaca_sprawe_daje_ostrzezenie_z_jej_nazwa(swiat: Path) -> None:
+    raport = przelaczenie.sprawdz(_kontekst(swiat), (WyborSprawy(sprawa="nieistnieje:1", wybor="tak", powod="test"),))
+
+    assert any("nieistnieje:1" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
 
 
 def test_za_malo_miejsca_odmawia_przed_zmiana_stanu(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -622,7 +657,10 @@ def test_sprawdz_z_cli_i_ze_strony_daje_ten_sam_raport(swiat: Path, capsys: pyte
 
     capsys.readouterr()
     assert cli.main(["przeniesienie", "sprawdz", "--config", str(config), "--id-polecenia", ID_CLI, "--json"], sr) == 0
-    cli_wynik = json.loads(capsys.readouterr().out)["wynik"]
+    koperta = json.loads(capsys.readouterr().out)
+    # Odczyt bez odpowiedzi idzie przez CLI jako wykonany, a nie przez ścieżkę zapisu
+    assert koperta["stan"] == "wykonane"
+    cli_wynik = koperta["wynik"]
 
     # Strona woła tę samą operację, więc dane widoku muszą być takie jak w wierszu poleceń.
     strona = wykonaj(
@@ -674,3 +712,49 @@ def test_powtorzenie_w_cli_po_przerwaniu_daje_kod_0(
     assert _pliki_ksiag(swiat) == ["eliczydlo.ksiegi.sqlite", "eliczydlo.ksiegi.znacznik.json"]
     assert not (swiat / "eliczydlo.ksiegi.robocza").exists()
     assert _skroty_plikow(stara) == przed
+
+
+def _odmowa_po_budowie(*_: object) -> None:
+    raise Odmowa(kod="przeniesienie.test_odmowy", komunikat="Odmowa po budowie.", co_dalej="Nic nie zmienia.")
+
+
+def test_odmowa_po_budowie_nie_zostawia_katalogu_kopii_ani_pliku_roboczego(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    potwierdzony = _potwierdzony_kontekst(swiat, skrot)
+    monkeypatch.setattr(przelaczenie, "_kontrola_po_budowie", _odmowa_po_budowie)
+
+    with pytest.raises(Odmowa):
+        przelaczenie.wykonaj(potwierdzony, PolecenieWykonaj(skrot_raportu=skrot))
+
+    katalog = przelaczenie.katalog_przeniesienia(swiat / "eliczydlo.db")
+    assert sorted(p.name for p in katalog.iterdir() if p.is_dir()) == []
+    assert _pliki_ksiag(swiat) == []
+
+
+def test_plik_roboczy_z_sidecarami_po_zabitym_procesie_znika_przy_wykonaj(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skrot = _sprawdz_i_zatwierdz(swiat)
+    koncowki = ("", "-journal", "-wal", "-shm")
+    for koncowka in koncowki:
+        (swiat / f"eliczydlo.ksiegi.robocza{koncowka}").write_bytes(b"zostawiony")
+    monkeypatch.setattr(przelaczenie, "_kontrola_po_budowie", _odmowa_po_budowie)
+
+    with pytest.raises(Odmowa):
+        przelaczenie.wykonaj(_potwierdzony_kontekst(swiat, skrot), PolecenieWykonaj(skrot_raportu=skrot))
+
+    assert not any((swiat / f"eliczydlo.ksiegi.robocza{koncowka}").exists() for koncowka in koncowki)
+    assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA
+
+
+def test_plik_roboczy_po_zabitym_procesie_znika_takze_przy_odmowie_wykonaj(swiat: Path) -> None:
+    _sprawdz_i_zatwierdz(swiat)
+    (swiat / "eliczydlo.ksiegi.robocza").write_bytes(b"zostawiony")
+
+    with pytest.raises(Odmowa):
+        przelaczenie.wykonaj(_kontekst(swiat), PolecenieWykonaj(skrot_raportu="zly-skrot"))
+
+    assert not (swiat / "eliczydlo.ksiegi.robocza").exists()
+    assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA

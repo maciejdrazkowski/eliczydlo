@@ -44,6 +44,7 @@ WARTOSCI_POL: dict[str, object] = {
     "pieniadze_na_rachunek": True,
     "deklaracja": DeklaracjaRodziny.ZLOZONA_W_TERMINIE,
     "podatek_zaplacony": True,
+    "przewidziane_w_umowie": True,
 }
 POZYCZKI = (Rodzaj.POZYCZKA_ZACIAGNIETA, Rodzaj.POZYCZKA_UJAWNIONA)
 POLA_OSOBY = frozenset(
@@ -64,6 +65,10 @@ def _czynnosc(rodzaj: Rodzaj, pole: str) -> ZapiszCzynnosc:
     # Pola osoby z I grupy zapis przyjmuje tylko przy pożyczce od takiej osoby, więc dla nich ustawiam ją
     if pole in POLA_OSOBY and rodzaj in POZYCZKI:
         pola["pozyczkodawca"] = Pozyczkodawca.I_GRUPA
+    # Przewidziane podwyższenie pyta się tylko przy podwyższeniu w formie pisemnej spółki z o.o., więc dla zmiany umowy ustawiam i formę, i rodzaj
+    if pole == "przewidziane_w_umowie" and rodzaj is Rodzaj.ZMIANA_UMOWY_SPOLKI:
+        pola["forma_umowy"] = FormaUmowy.PISEMNA
+        pola["rodzaj_zmiany"] = RodzajZmiany.PODWYZSZENIE_KAPITALU
     return ZapiszCzynnosc(rodzaj, DZIEN_CZYNNOSCI, Decimal("1000.00"), **pola)  # type: ignore[arg-type]
 
 
@@ -92,13 +97,22 @@ def test_pola_osoby_tylko_przy_pozyczkach() -> None:
             assert not POLA_OSOBY & usluga.pola_rodzaju(rodzaj), rodzaj.name
 
 
-def test_pole_osoby_bez_pozyczkodawcy_z_i_grupa_nadal_odmowa() -> None:
-    # Pole osoby przy pożyczce od kogoś innego niż I grupa odmawia jak dotąd, choć rodzaj je pokazuje
-    p = ZapiszCzynnosc(
+def test_akt_przy_pozyczce_od_innej_osoby_przyjety_a_pola_i_grupy_odmawiaja() -> None:
+    # Akt notarialny pytany jest też przy pożyczce od osoby innej niż I grupa (decyzja 144), więc zapis go przyjmuje.
+    # Pola osoby z I grupy przy tej pożyczce nadal odmawiają.
+    akt = ZapiszCzynnosc(
         Rodzaj.POZYCZKA_ZACIAGNIETA,
         DZIEN_CZYNNOSCI,
         Decimal("1000.00"),
         pozyczkodawca=Pozyczkodawca.INNY,
         akt_notarialny=True,
     )
-    assert _pole_nie_dotyczy(p) == "akt_notarialny"
+    assert _pole_nie_dotyczy(akt) is None
+    wczesniej = ZapiszCzynnosc(
+        Rodzaj.POZYCZKA_ZACIAGNIETA,
+        DZIEN_CZYNNOSCI,
+        Decimal("1000.00"),
+        pozyczkodawca=Pozyczkodawca.INNY,
+        wczesniej_od_tej_osoby=Decimal("0"),
+    )
+    assert _pole_nie_dotyczy(wczesniej) == "wczesniej_od_tej_osoby"

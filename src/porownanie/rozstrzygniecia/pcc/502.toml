@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/060"
+opis = "Pożyczka 999 zł od innej osoby w JDG mieści się w zwolnieniu, więc 0 zł i bez terminu: stary program nie ma pożyczki ujawnionej w kontroli (plan M2b), a przy zwolnieniu nie powstaje podatek do wpłacenia, który art. 10 ust. 1 każe wpłacić w 14 dni. Przepis: DU/2000/959 art. 9 pkt 10 lit. d: „jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/060"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/060"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

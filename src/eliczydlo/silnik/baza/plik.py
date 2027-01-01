@@ -51,10 +51,12 @@ def zapisz_plik(
     plik_id = kursor.lastrowid
     if plik_id is None:
         raise RuntimeError("SQLite nie zwrócił numeru zapisanego pliku.")
+    # Treść czeka w bazie od razu, w tej samej transakcji co wpis, więc przerwanie między zatwierdzeniem a zapisem na dysku nie gubi pliku.
+    oczekujacy_id = _zapisz_oczekujacy(conn, id_polecenia, sciezka, plik.tresc, utworzono)
     # Dysk idzie dopiero po zatwierdzeniu, żeby zapis pliku nie wycofywał księgi.
     po_zatwierdzeniu(
         conn,
-        lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka, id_polecenia, utworzono),
+        lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka, oczekujacy_id),
     )
     return ZapisanyPlik(id=plik_id, klucz=klucz)
 
@@ -77,31 +79,45 @@ def plik_po_kluczu(conn: sqlite3.Connection, klucz: str) -> tuple[str, str, str 
     return wiersz
 
 
-def _zapisz_na_dysku(
-    conn: sqlite3.Connection,
-    tresc: bytes,
-    sciezka: Path,
-    id_polecenia: str,
-    utworzono: str,
-) -> None:
+def _zapisz_oczekujacy(
+    conn: sqlite3.Connection, id_polecenia: str, sciezka: Path, tresc: bytes, utworzono: str
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO plik_oczekujacy (dziennik_id, sciezka, bajty, utworzono) VALUES (?, ?, ?, ?)",
+        (_ostatni_wpis(conn, id_polecenia), str(sciezka), tresc, utworzono),
+    )
+    oczekujacy_id = kursor.lastrowid
+    if oczekujacy_id is None:
+        raise RuntimeError("SQLite nie zwrócił numeru oczekującego pliku.")
+    return oczekujacy_id
+
+
+def _zapisz_na_dysku(conn: sqlite3.Connection, tresc: bytes, sciezka: Path, oczekujacy_id: int) -> None:
     try:
         _zapisz(tresc, sciezka)
     except OSError:
-        # Treść zostaje w bazie z ostatnim wpisem dziennika polecenia, bo zapis ma wpis w księdze.
+        # Wiersz czeka w `plik_oczekujacy`, bo jego zapis w tej samej transakcji już przeszedł.
+        return
+    try:
         with transakcja(conn):
-            conn.execute(
-                "INSERT INTO plik_oczekujacy (dziennik_id, sciezka, bajty, utworzono) "
-                "VALUES (?, ?, ?, ?)",
-                (_ostatni_wpis(conn, id_polecenia), str(sciezka), tresc, utworzono),
-            )
+            conn.execute("DELETE FROM plik_oczekujacy WHERE id = ?", (oczekujacy_id,))
+    except sqlite3.Error:
+        # Zapis na dysku się udał, a wiersz został. Ponowny zapis napisze ten sam plik i wtedy go usunie.
+        # Wyjątek tutaj poszedłby po zatwierdzonej księdze, więc przerwałby polecenie, które już się dokonało.
+        return
 
 
 def _zapisz(tresc: bytes, sciezka: Path) -> None:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     roboczy = sciezka.with_name(sciezka.name + ".tmp")
     # Plik roboczy i zmiana nazwy sprawiają, że czytający nigdy nie widzi połowy pliku.
-    roboczy.write_bytes(tresc)
-    roboczy.replace(sciezka)
+    try:
+        roboczy.write_bytes(tresc)
+        roboczy.replace(sciezka)
+    except OSError:
+        # Przy pełnym dysku zostaje urwany plik roboczy, którego nikt nie czyta, więc usuwamy go od razu
+        roboczy.unlink(missing_ok=True)
+        raise
 
 
 def _ostatni_wpis(conn: sqlite3.Connection, id_polecenia: str) -> int:

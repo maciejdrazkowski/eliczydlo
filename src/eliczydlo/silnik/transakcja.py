@@ -77,6 +77,14 @@ def _wycofaj(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], naz
         _zdejmij(conn, stos, zewnetrzny)
 
 
+def zajeta(blad: sqlite3.Error) -> bool:
+    """Czy błąd oznacza, że inny proces trzyma bazę. To nie jest błąd programu, więc wołający może go pokazać i ponowić."""
+    return isinstance(blad, sqlite3.OperationalError) and blad.sqlite_errorcode in (
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    )
+
+
 def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
     try:
         if zewnetrzny:
@@ -85,6 +93,9 @@ def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], n
             conn.execute(f"RELEASE {nazwa}")
     except sqlite3.Error as blad:
         _wycofaj(conn, stos, nazwa, zewnetrzny)
+        # Zajęta baza przy commicie zostawia nietknięty stan, więc błąd idzie dalej jako zajętość.
+        if zajeta(blad):
+            raise
         raise BladTransakcji(f"Nie udało się zatwierdzić bloku transakcji: {blad}") from blad
     akcje = _zdejmij(conn, stos, zewnetrzny)
     if zewnetrzny:

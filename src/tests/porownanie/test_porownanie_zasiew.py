@@ -19,7 +19,10 @@ from porownanie.zasiew import BrakDanychZasiewu, planuj, wczytaj_firme, zasiej
 
 #: Firmy ze starym programem (`stary_program = true` w `firma.toml`). F06 i F14 mają wspólnika na ryczałcie.
 STARY_PROGRAM: tuple[str, ...] = ("F01", "F02", "F03", "F04", "F05", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F15")
-WSZYSTKIE: tuple[str, ...] = tuple(f"F{n:02d}" for n in range(1, 16))
+WSZYSTKIE: tuple[str, ...] = tuple(f"F{n:02d}" for n in range(1, 22))
+
+# Zasiew idzie interpreterem starego programu z kopią pakietu bez `conftest.py`, patrz job `porownanie` w grupa.yml.
+pytestmark = pytest.mark.stary_program
 
 
 def _wiersze(baza: Path, zapytanie: str) -> list[tuple[Any, ...]]:
@@ -114,12 +117,14 @@ def test_cit_status_sprzeczny_z_cecha_odmawia() -> None:
 
 
 def test_spolka_cywilna_nie_ma_profilu_i_zglasza_jpk_jako_niezasiane() -> None:
-    for firma in ("F05", "F13"):
-        plan = planuj(firma, wczytaj_firme(firma))
-        assert plan.braki == ()
-        assert any(n.startswith("JPK i metoda kasowa spółki cywilnej") for n in plan.niezasiane)
+    # F05 jest czynna, więc JPK i metoda kasowa trafiają do niezasiane. F13 jest zwolniona: JPK jej nie dotyczy.
+    czynna = planuj("F05", wczytaj_firme("F05"))
+    assert czynna.braki == ()
+    assert any(n.startswith("JPK i metoda kasowa spółki cywilnej") for n in czynna.niezasiane)
 
     zwolniona = planuj("F13", wczytaj_firme("F13"))
+    assert zwolniona.braki == ()
+    assert not any(n.startswith("JPK i metoda kasowa spółki cywilnej") for n in zwolniona.niezasiane)
     assert any(n.startswith("zwolnienie z VAT spółki cywilnej") for n in zwolniona.niezasiane)
 
 

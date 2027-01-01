@@ -22,6 +22,7 @@ from eliczydlo.przeniesienie.blokada import zablokuj
 from eliczydlo.przeniesienie.budowa import OPISY_DIR
 from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
 from eliczydlo.przeniesienie.przelaczenie import (
+    _config,
     fsync_katalogu,
     id_polecenia_programu,
     katalog_przeniesienia,
@@ -29,6 +30,7 @@ from eliczydlo.przeniesienie.przelaczenie import (
     zapisz_plik,
 )
 from eliczydlo.silnik import baza, potwierdzenie
+from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu
 from eliczydlo.silnik.odmowa import Odmowa
@@ -96,7 +98,7 @@ class ZapisCofniecia:
 def podglad_cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> PodgladCofniecia:
     """Pokazuje wpisy po przełączeniu i nic nie zapisuje. Zdarzenie blokujące to odmowa także tutaj."""
     stara = stara_firmy(k)
-    _wymagaj_nowej(stan_firmy(stara))
+    _wymagaj_nowej(k, stan_firmy(stara))
     with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as conn:
         return _podglad(conn, _opisy_modulow())
 
@@ -111,7 +113,7 @@ def cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
     stan = stan_firmy(stara)
     if stan is StanFirmy.STARA:
         return _powtorzenie(k, stara)
-    _wymagaj_nowej(stan)
+    _wymagaj_nowej(k, stan)
     id_polecenia = id_polecenia_programu(k)
     nowa = sciezka_nowej(stara)
     katalog = katalog_przeniesienia(stara)
@@ -232,14 +234,15 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikCofniecia:
     )
 
 
-def _wymagaj_nowej(stan: StanFirmy) -> None:
+def _wymagaj_nowej(k: KontekstProgramu, stan: StanFirmy) -> None:
     if stan is StanFirmy.NOWA:
         return
     if stan is StanFirmy.ZAGUBIONA:
+        katalog = katalog_kopii_firmy(_config(k))
         raise Odmowa(
             kod="przeniesienie.zagubiona",
             komunikat="Nowy plik ksiąg po przełączeniu zniknął.",
-            co_dalej="Odtwórz księgi z kopii w katalogu kopie-ksiag albo zwróć plik na miejsce.",
+            co_dalej=f"Odtwórz księgi z kopii w katalogu {katalog} albo zwróć plik na miejsce.",
         )
     raise Odmowa(
         kod="przeniesienie.nie_przelaczona",

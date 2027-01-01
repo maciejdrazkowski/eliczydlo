@@ -85,7 +85,7 @@ mcp = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m \"not ksef_test and not rclone_test and not siec_test\""
+addopts = "-m \"not ksef_test and not rclone_test and not siec_test and not stary_program\""
 # Test, który stoi ponad 300 s, wypisuje ślad wszystkich wątków. Bez tego zawieszony test (np. dialog modalny
 # otwarty bez zaślepki) zjada limit joba, a log nie mówi, który to był. Zrzut nie przerywa ani nie oblewa testu.
 faulthandler_timeout = 300
@@ -97,6 +97,7 @@ faulthandler_timeout = 300
 markers = [
     "gui: wymaga PySide6 (extras `gui`); nadawany skryptem scripts/oznacz_testy_gui.py",
     "windows: wymaga Windows (DPAPI, schtasks); poza Windows pomijany z powodem",
+    "stary_program: zasiew starym programem; wymaga interpretera i drzewa starego programu (PY_STARA, DRZEWO_STARE), biegnie w jobie porownanie (pytest -m stary_program)",
     # Marker pytest-qt użyty w `test_gui_logowanie.py`, który biegnie też
     # bez PySide6; bez rejestracji venv bez extras `gui` ostrzega o nim.
     "qt_no_exception_capture: marker pytest-qt (wyłącza przechwytywanie wyjątków Qt)",
@@ -192,7 +193,8 @@ extra_checks = true
 # signxml, xmlschema, httpx, cryptography, PySide6) niosą własne `py.typed`
 # i celowo nie są tu wymienione — mypy widzi ich typy naprawdę.
 [[tool.mypy.overrides]]
-module = ["lxml.*", "reportlab.*"]
+# webview i gi są tylko na komputerze z oknem, nie w środowisku mypy.
+module = ["lxml.*", "reportlab.*", "webview.*", "gi.*"]
 ignore_missing_imports = true
 
 [tool.setuptools.packages.find]

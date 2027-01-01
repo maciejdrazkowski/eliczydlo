@@ -109,8 +109,30 @@ def test_zdanie_pokazu_mowi_wartosc_podstawe_i_stan_prawny(sr: Srodowisko, confi
     wynik = odczytaj(sr, config, WYKONAWCA, op, _pokaz("pit.liniowy_stawka", None, None, date(2026, 12, 31)))
     assert isinstance(op.wynik, WynikKarta)
     zdanie = op.wynik.zdanie(wynik)
-    assert "Wartość 0.19 wynika z: art. 30c ust. 1 (DU/1991/350)." in zdanie
+    assert "Wartość 19 % wynika z: art. 30c ust. 1 (DU/1991/350)." in zdanie
     assert f"Stan prawny na {wynik.stan_prawny:%d.%m.%Y}." in zdanie
+
+
+def test_brzmienie_idzie_do_osobnego_pola_nie_do_zdania(sr: Srodowisko, config: Path) -> None:
+    op = _op_pokaz()
+    wynik = odczytaj(sr, config, WYKONAWCA, op, _pokaz("pit.liniowy_stawka", None, None, date(2026, 12, 31)))
+    assert isinstance(op.wynik, WynikKarta)
+    assert [kolumna.nazwa for kolumna in op.wynik.pola] == ["brzmienie"]
+    assert "1. Podatek dochodowy" in wynik.brzmienie
+    assert "19 %" in wynik.brzmienie
+    assert wynik.brzmienie not in op.wynik.zdanie(wynik)
+
+
+def test_zdanie_odmowy_niesie_ostatnia_znana_podstawe_i_gdzie_szukac(sr: Srodowisko, config: Path) -> None:
+    op = _op_pokaz()
+    wynik = odczytaj(
+        sr, config, WYKONAWCA, op, _pokaz("rdzen.minimalne_wynagrodzenie", None, None, date(2028, 1, 1))
+    )
+    assert isinstance(op.wynik, WynikKarta)
+    zdanie = op.wynik.zdanie(wynik)
+    assert wynik.odmowa is not None
+    assert "Ostatnia znana podstawa: " in zdanie
+    assert f"{wynik.odmowa.co_dalej}" in zdanie
 
 
 def test_placa_minimalna_na_2028_wykonuje_sie_jako_odmowa_wartosci(sr: Srodowisko, config: Path) -> None:

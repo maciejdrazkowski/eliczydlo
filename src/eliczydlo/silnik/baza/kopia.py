@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tomllib
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -17,18 +18,27 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from eliczydlo.silnik.baza import otworz
+from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.baza.okno import zmien_od
+from eliczydlo.silnik.kodek import do_json
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.transakcja import transakcja
-from eliczydlo.silnik.zegar import WARSZAWA
 from eliczydlo.stan_firmy import sciezka_nowej
 
 if TYPE_CHECKING:
     from eliczydlo.silnik.zegar import Zegar
 
 PREFIKS_KOPII = "ksiegi-kopia-"
-# Katalog kopii ksiąg obok pliku firmy. Odtworzenie i kopia przed migracją czytają i piszą tylko tutaj.
+# Katalog kopii ksiąg obok configu firmy, gdy config nie wskazuje innego. Kopia, wysyłka, retencja, strona
+# w trybie KOPIA i odtworzenie czytają ten sam katalog, więc nie ma drugiego miejsca z kopiami.
 KATALOG_KOPII = "kopie-ksiag"
+KLUCZ_KATALOGU_KOPII = "zrzuty_katalog_lokalny"
+# Wiersz, który w chwili kopii był w toku, nie ma wyniku. Kolejka wykonuje wiersze w toku ponownie,
+# więc taki wiersz w odtworzonej bazie zamyka się jako błąd, zanim program go dotknie.
+POWOD_WIERSZA_Z_KOPII = (
+    "Kopia powstała w trakcie tej operacji, więc jej wynik nie jest znany. "
+    "Wiersz zamknięto jako błąd, żeby nie został wykonany ponownie."
+)
 PREFIKS_USZKODZONEJ = "eliczydlo.ksiegi-uszkodzona-"
 # Plik roboczy kopii ma inną nazwę, więc przerwany zapis nie wygląda jak gotowa kopia.
 ROBOCZA_KOPII = ".robocza-a"
@@ -97,17 +107,32 @@ def sprawdz_kopie(plik: Path) -> None:
         )
 
 
-def kopia_dzienna(plik_nowej: Path, katalog: Path, zegar: Zegar) -> Path | None:
-    """Kopia ksiąg raz dziennie przy starcie. Gdy dziś (czas warszawski) jest już kopia, nic nie robi i zwraca `None`.
+def katalog_kopii_firmy(config: Path) -> Path:
+    """Katalog kopii ksiąg firmy z jej configu.
 
-    Inaczej otwiera nową bazę i robi kopię przy otwartym połączeniu. Błąd idzie wołającemu, bo start nie może
-    po cichu ominąć kopii.
+    Wskazany `[backup] zrzuty_katalog_lokalny` liczy się wobec katalogu configu. Bez niego katalog to
+    `KATALOG_KOPII` obok configu. Zła wartość to odmowa, bo kopia w innym miejscu niż wskazany nie byłaby
+    znaleziona przy odtworzeniu.
     """
-    dzis = zegar.dzis()
-    if any(kopia.utworzono.astimezone(WARSZAWA).date() == dzis for kopia in kopie(katalog)):
-        return None
-    with closing(otworz(plik_nowej)) as conn:
-        return zrob_kopie(conn, katalog, zegar)
+    with config.open("rb") as plik:
+        dane: dict[str, object] = tomllib.load(plik)
+    backup = dane.get("backup", {})
+    if not isinstance(backup, dict):
+        raise _katalog_zly(config)
+    if KLUCZ_KATALOGU_KOPII not in backup:
+        return config.parent / KATALOG_KOPII
+    wpis = backup[KLUCZ_KATALOGU_KOPII]
+    if not isinstance(wpis, str) or not wpis.strip():
+        raise _katalog_zly(config)
+    return config.parent / wpis
+
+
+def _katalog_zly(config: Path) -> Odmowa:
+    return Odmowa(
+        kod="baza.katalog_kopii_zly",
+        komunikat=f"W {config.name} [backup] {KLUCZ_KATALOGU_KOPII} nie jest nazwą katalogu.",
+        co_dalej="Wpisz w config.toml nazwę katalogu kopii albo usuń ten klucz.",
+    )
 
 
 def kopie(katalog: Path) -> tuple[Kopia, ...]:
@@ -151,12 +176,21 @@ def ostatni_wpis(plik: Path) -> datetime | None:
     return datetime.fromisoformat(najnowszy).astimezone(UTC)
 
 
-def odtworz_kopie(stara: Path, kopia: Path, zegar: Zegar) -> None:
+def odtworz_kopie(
+    stara: Path,
+    kopia: Path,
+    zegar: Zegar,
+    *,
+    id_polecenia: str,
+    osoba: str,
+    wejscie: str,
+) -> None:
     """Zakłada nową bazę z kopii. Działa, gdy nowej bazy nie ma albo jest uszkodzona.
 
     Najpierw sprawdza kopię, więc odmowa przy złej kopii nic nie zmienia. Uszkodzona nowa baza
     zostaje obok pod nową nazwą. Zmiana nazwy jest ostatnim krokiem: przerwanie wcześniej
     zostawia firmę bez nowej bazy, a stara baza nie jest dotykana.
+    Wiersze w toku z chwili kopii zamyka jako błąd i wpisuje to do dziennika przy `id_polecenia`.
     """
     sprawdz_kopie(kopia)
     nowa = sciezka_nowej(stara)
@@ -187,10 +221,46 @@ def odtworz_kopie(stara: Path, kopia: Path, zegar: Zegar) -> None:
                 klucz={"klucz": KLUCZ_NUMERACJI},
                 teraz=zegar.teraz(),
             )
+            _zamknij_wiersze_w_toku(
+                conn, teraz=zegar.teraz(), id_polecenia=id_polecenia, osoba=osoba, wejscie=wejscie
+            )
         os.replace(robocza, nowa)
     except BaseException:
         robocza.unlink(missing_ok=True)
         raise
+
+
+def _zamknij_wiersze_w_toku(
+    conn: sqlite3.Connection, *, teraz: datetime, id_polecenia: str, osoba: str, wejscie: str
+) -> None:
+    # Zapis do dziennika idzie tym samym SQL co `silnik.dziennik.zapisz`, bo tamta funkcja chce `Kontekst`
+    # firmy, a ta baza dopiero powstaje. Stan przed i po idzie jak w dzienniku: JSON tekstu.
+    chwila = chwila_utc(teraz)
+    wiersze: list[tuple[int, str, str]] = conn.execute(
+        "SELECT id, id_polecenia, operacja FROM wykonanie_operacji WHERE stan = 'w_toku' ORDER BY id"
+    ).fetchall()
+    for wiersz_id, pierwotny, operacja in wiersze:
+        conn.execute(
+            "UPDATE wykonanie_operacji SET stan = 'blad', zakonczono = ? WHERE id = ?",
+            (chwila, wiersz_id),
+        )
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (czas, id_polecenia, operacja, tabela, wiersz_id, przed_json, po_json, "
+            "osoba, wejscie, powod, utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                chwila,
+                id_polecenia,
+                "przeniesienie.odtworz_kopie",
+                "wykonanie_operacji",
+                wiersz_id,
+                do_json("w_toku"),
+                do_json("blad"),
+                osoba,
+                wejscie,
+                f"Wiersz {operacja} ({pierwotny}) był w toku w chwili kopii. {POWOD_WIERSZA_Z_KOPII}",
+                chwila,
+            ),
+        )
 
 
 def sprzatnij_robocze(katalog: Path, zegar: Zegar) -> tuple[str, ...]:

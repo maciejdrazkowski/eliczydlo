@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki/001"
+opis = "Stary program nie ma funkcji dla umowy spółki zawieranej przez jednoosobową działalność, a nowy odmawia pcc.umowa_spolki_jdg, bo jednoosobowa działalność nie zawiera umowy spółki. Przepis: DU/2000/959 art. 1a pkt 1: „spółka osobowa – spółkę: cywilną, jawną, partnerską, komandytową lub komandytowo-akcyjną”; art. 1 ust. 1 pkt 1 lit. k: „umowy spółki”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki/001"
+pole = "*"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "ODMOWA", wartosc = "pcc.umowa_spolki_jdg" }

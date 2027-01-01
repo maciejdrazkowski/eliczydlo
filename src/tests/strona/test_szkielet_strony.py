@@ -10,6 +10,7 @@ import fnmatch
 import hashlib
 import tomllib
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -64,7 +65,7 @@ def _srodowisko(tmp_path: Path) -> Srodowisko:
 
 @pytest.fixture
 def aplikacja_testowa(tmp_path: Path) -> FastAPI:
-    app = utworz(_ustawienia(tmp_path), _srodowisko(tmp_path))
+    app = utworz(_ustawienia(tmp_path), _srodowisko(tmp_path), ekrany=())
 
     @app.get("/probe")
     def probe() -> dict[str, str]:
@@ -127,6 +128,7 @@ def test_csp_jest_na_kazdej_odpowiedzi(klient: TestClient, zalogowany: TestClien
         ),
         zalogowany.get("/blad"),
         zalogowany.get("/odmowa"),
+        zalogowany.post("/sesja/aktywna", data={"csrf": CSRF}),
     ]
     for odp in odpowiedzi:
         assert odp.headers["content-security-policy"] == CSP, odp.url
@@ -170,6 +172,28 @@ def test_zapis_z_poprawnym_csrf_przechodzi(zalogowany: TestClient) -> None:
     assert odp.json() == {"zapisano": "tak"}
 
 
+@pytest.mark.parametrize("tryb", [Tryb.LOKALNY, Tryb.KOPIA])
+def test_sesja_aktywna_przechodzi_lokalnie_i_w_kopii(tmp_path: Path, tryb: Tryb) -> None:
+    app = utworz(replace(_ustawienia(tmp_path), tryb=tryb), _srodowisko(tmp_path), ekrany=())
+    sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
+    sesje[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id="", csrf=CSRF)
+    with TestClient(app, base_url=ADRES, follow_redirects=False) as klient:
+        klient.cookies.set(nazwa_ciastka(tryb), KLUCZ_SESJI, domain="127.0.0.1")
+        odp = klient.post("/sesja/aktywna", data={"csrf": CSRF})
+        assert odp.status_code == 204
+        assert odp.content == b""
+        # Brak tokenu i zły token to ta sama odmowa co przy każdym zapisie
+        assert klient.post("/sesja/aktywna", data={}).status_code == 403
+        assert klient.post("/sesja/aktywna", data={"csrf": "zly-token"}).status_code == 403
+    # Bez ciasteczka sesji zwykłe żądanie idzie na logowanie, a HTMX dostaje 401
+    bez_sesji = TestClient(app, base_url=ADRES, follow_redirects=False)
+    odp = bez_sesji.post("/sesja/aktywna", data={"csrf": CSRF})
+    assert odp.status_code == 303
+    assert odp.headers["location"] == "/logowanie"
+    odp = bez_sesji.post("/sesja/aktywna", data={"csrf": CSRF}, headers={"HX-Request": "true"})
+    assert odp.status_code == 401
+
+
 def test_obcy_origin_daje_403_zanim_sprawdzi_sesje(klient: TestClient) -> None:
     odp = klient.post("/probe", headers={"Origin": "http://obcy.example"})
     assert odp.status_code == 403
@@ -185,7 +209,16 @@ def test_obcy_origin_przy_zapisie_w_sesji_daje_403(zalogowany: TestClient) -> No
 def test_utworz_serwerowa_czyta_ustawienia_ze_srodowiska(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rejestr = tmp_path / "rejestr.toml"
     config = tmp_path / "config.toml"
-    config.write_text('[strona]\norigin = "https://ksiegi.example"\n', encoding="utf-8")
+    config.write_text(
+        '[strona]\norigin = "https://ksiegi.example"\nbaza_kont = "konta.db"\nrp_id = "ksiegi.example"\n',
+        encoding="utf-8",
+    )
+    # Logowanie serwera czyta klucze z poświadczeń systemu, więc testowe klucze leżą w katalogu tymczasowym
+    poswiadczenia = tmp_path / "poswiadczenia"
+    poswiadczenia.mkdir()
+    (poswiadczenia / "totp_klucz").write_text("ab" * 32, encoding="ascii")
+    (poswiadczenia / "sesja_klucz").write_text("cd" * 32, encoding="ascii")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(poswiadczenia))
     monkeypatch.setenv("ELICZYDLO_REJESTR", str(rejestr))
     monkeypatch.setenv("ELICZYDLO_CONFIG", str(config))
 
@@ -195,8 +228,8 @@ def test_utworz_serwerowa_czyta_ustawienia_ze_srodowiska(tmp_path: Path, monkeyp
     assert ust.tryb is Tryb.SERWER
     assert ust.origin == "https://ksiegi.example"
     assert ust.rejestr == rejestr
-    sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
-    sesje["klucz-serwera"] = Tozsamosc(osoba="Anna Testowa", firma_id="", csrf=CSRF)
+    # Magazyn sesji serwera czyta bazę kont (tylko do odczytu), więc sesja testowa to wpis w zwykłym słowniku
+    app.state.sesje = {"klucz-serwera": Tozsamosc(osoba="Anna Testowa", firma_id="", csrf=CSRF)}
     with TestClient(app, base_url="https://ksiegi.example", follow_redirects=False) as klient:
         klient.cookies.set(nazwa_ciastka(Tryb.SERWER), "klucz-serwera", domain="ksiegi.example")
         # Lista firm działa na serwerze, a otwieranie pliku na tym komputerze tu nie istnieje

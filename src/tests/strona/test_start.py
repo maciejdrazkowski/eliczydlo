@@ -17,7 +17,8 @@ from fastapi.testclient import TestClient
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import start
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, firmy
+from eliczydlo.strona.firmy import firmy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.start import KopiaPliku, OknoPliku, kopia_z_configu, podlacz_start, wczytaj_okno, zapisz_okno
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Rama

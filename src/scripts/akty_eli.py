@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from _jednostki import podstawy_danych, podstawy_regul, rozdziel_brzmienia, wytnij_jednostke
+from _jednostki import podstawy_danych, podstawy_regul, rozdziel_brzmienia, wytnij_jednostke, zepsute_kodowanie
 
 #: Zmienna z katalogiem tekstów aktów. Brak wartości kończy polecenia, które czytają lub piszą teksty.
 ZMIENNA_KATALOGU = "ELICZYDLO_AKTY_ELI"
@@ -820,7 +820,8 @@ class _Odcinek:
     od: date
     stan_prawny: date
     eli_tekstu: str
-    tresc: str
+    # None to pusta treść po dacie, która kończy poprzednią wersję (patrz `rozdziel_brzmienia`)
+    tresc: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -969,6 +970,10 @@ def _wersje_jednostki(
         wycieta = wytnij_jednostke(sciezka.read_bytes().decode("utf-8"), jednostka)
         if wycieta is None:
             return f"jednostki nie wycięto jednoznacznie z {tekst.eli_tekstu}"
+        # Błędnie odczytana czcionka PDF daje znaki, których nie ma w przepisie. Taki tekst nie trafia do zapisu.
+        zly_znak = zepsute_kodowanie(wycieta)
+        if zly_znak is not None:
+            return f"brzmienie z {tekst.eli_tekstu} ma znak {zly_znak} z błędnego kodowania PDF, poprawia się je ręcznie"
         try:
             przed, po, dzien = rozdziel_brzmienia(wycieta)
         except ValueError as blad:
@@ -1243,14 +1248,14 @@ def zmiany(
 
     nowosci: list[Pozycja] = []
     for pub in DZIENNIKI:
-        for rok in range(od.year, dzien.year + 1):
-            dane = pytaj(f"{ADRES_API_ELI}/{pub}/{rok}")
+        for rocznik in range(od.year, dzien.year + 1):
+            dane = pytaj(f"{ADRES_API_ELI}/{pub}/{rocznik}")
             pozycje = dane.get("items")
             liczba = dane.get("count")
             if not isinstance(pozycje, list) or not isinstance(liczba, int) or len(pozycje) != liczba:
-                raise ValueError(f"lista {pub}/{rok} nie jest pełna")
+                raise ValueError(f"lista {pub}/{rocznik} nie jest pełna")
             for pozycja in pozycje:
-                p = _pozycja(_slownik(pozycja, f"{pub}/{rok}"))
+                p = _pozycja(_slownik(pozycja, f"{pub}/{rocznik}"))
                 if p.ogloszono is not None and od <= p.ogloszono <= dzien:
                     nowosci.append(p)
 
@@ -1329,16 +1334,51 @@ def kod_wyjscia(raport: RaportZmian) -> int:
     return 1 if any(a.wynik == "nie odczytano" for a in raport.akty) else 0
 
 
-def _zmiany(od: date) -> int:
+_ELI_W_LINII = re.compile(r'eli = "([^"]+)"')
+
+
+def podnies_sprawdzono(akty: Path, eli: Sequence[str], dzien: date) -> tuple[str, ...]:
+    """Podnosi `sprawdzono` aktów z `eli` do `dzien` w akty.toml. Nigdy nie obniża i nie rusza `stan_prawny`.
+
+    Zmienia tylko pole na poziomie `[[akt]]`; reszta pliku zostaje bajt w bajt. Zwraca `eli` zmienionych aktów.
+    """
+    wybrane = set(eli)
+    linie = akty.read_text(encoding="utf-8").splitlines(keepends=True)
+    zmienione: list[str] = []
+    for poczatek, naglowek in enumerate(linie):
+        if naglowek.strip() != "[[akt]]":
+            continue
+        # Pola na poziomie aktu to linie od nagłówka do pierwszego `[[...]]` (np. `[[akt.tekst]]`).
+        koniec = next((i for i in range(poczatek + 1, len(linie)) if linie[i].lstrip().startswith("[[")), len(linie))
+        pola = range(poczatek + 1, koniec)
+        eli_linia = next((i for i in pola if (m := _ELI_W_LINII.fullmatch(linie[i].strip())) and m.group(1) in wybrane), None)
+        if eli_linia is None:
+            continue
+        wpis = next((i for i in pola if linie[i].lstrip().startswith("sprawdzono")), None)
+        if wpis is None:
+            linie.insert(eli_linia + 1, f"sprawdzono = {dzien.isoformat()}\n")
+        elif date.fromisoformat(linie[wpis].split("=", 1)[1].strip()) < dzien:
+            linie[wpis] = f"sprawdzono = {dzien.isoformat()}\n"
+        else:
+            continue
+        zmienione.append(_ELI_W_LINII.fullmatch(linie[eli_linia].strip()).group(1))
+    if zmienione:
+        akty.write_text("".join(linie), encoding="utf-8")
+    return tuple(zmienione)
+
+
+def _zmiany(od: date, *, akty: Path = AKTY_TOML, dzisiaj: date | None = None, pobierz: Callable[[str], object] = _pobierz_json) -> int:
     # Frazy czujki leżą w sprawdz_przepisy, więc import jest tu, a nie na poziomie modułu.
     from sprawdz_przepisy import FRAZY_TYTULOW  # noqa: PLC0415
 
-    raport = zmiany(od, frazy=[f.fraza for f in FRAZY_TYTULOW])
+    raport = zmiany(od, akty=akty, frazy=[f.fraza for f in FRAZY_TYTULOW], dzisiaj=dzisiaj, pobierz=pobierz)
     for wiersz in wiersze_zmian(raport):
         print("\t".join(wiersz))
     for a in raport.akty:
         if a.wynik == "nie odczytano":
             print(f"nie odczytano {a.eli}: {a.powod}", file=sys.stderr)
+    # Akt bez zmian dostaje dzień sprawdzenia (FC-8 krok 3). „zmieniony” i „nie odczytano” zostają bez zmian.
+    podnies_sprawdzono(akty, [a.eli for a in raport.akty if a.wynik == "bez zmian"], raport.dzisiaj)
     return kod_wyjscia(raport)
 
 

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import sqlite3
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +26,8 @@ from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona import aplikacja, operacje
 from eliczydlo.strona.aplikacja import utworz
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, srodowisko_strony
+from eliczydlo.strona.firmy import srodowisko_strony
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.lokalna import Bilety, SesjeLokalne, _podlacz_trasy
 from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
@@ -73,7 +73,7 @@ def _sesja(app: FastAPI, firma_id: str) -> None:
 
 
 def _klient(ust: UstawieniaStrony, firma_id: str) -> tuple[TestClient, FastAPI]:
-    app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)))
+    app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)), ekrany=())
     _sesja(app, firma_id)
     klient = TestClient(app, base_url=ust.origin, follow_redirects=False)
     klient.cookies.set(nazwa_ciastka(ust.tryb), KLUCZ_SESJI, domain=urlsplit(ust.origin).hostname or "")
@@ -86,14 +86,22 @@ class _Pusto:
 
 
 @dataclass(frozen=True, slots=True)
+class _WierszKontrahenta:
+    id: str
+    nazwa: str
+
+
+@dataclass(frozen=True, slots=True)
 class _ListaKontrahentow:
-    nazwy: tuple[str, ...]
+    wiersze: tuple[_WierszKontrahenta, ...]
 
 
 def _czytaj_kontrahentow(k: Kontekst, _d: _Pusto) -> _ListaKontrahentow:
     # Odczyt idzie przez prawdziwe połączenie sesji, więc pokazuje bazę, którą sesja otworzyła
-    wiersze = k.conn.execute("SELECT nazwa FROM kontrahent ORDER BY id").fetchall()
-    return _ListaKontrahentow(nazwy=tuple(str(nazwa) for (nazwa,) in wiersze))
+    wiersze = k.conn.execute("SELECT id, nazwa FROM kontrahent ORDER BY id").fetchall()
+    return _ListaKontrahentow(
+        wiersze=tuple(_WierszKontrahenta(id=str(identyfikator), nazwa=str(nazwa)) for identyfikator, nazwa in wiersze)
+    )
 
 
 _KONTRAHENCI = Operacja(
@@ -104,7 +112,7 @@ _KONTRAHENCI = Operacja(
     polecenie=_Pusto,
     wykonaj=_czytaj_kontrahentow,
     pola=(),
-    wynik=WynikLista(kolumny=(KolumnaWyniku("nazwy", "Nazwa"),), pusto="Brak kontrahentów.", dodaj=""),
+    wynik=WynikLista(kolumny=(KolumnaWyniku("nazwa", "Nazwa"),), pusto="Brak kontrahentów.", dodaj=""),
 )
 _MODUL_KONTRAHENCI = SimpleNamespace(OPERACJE=(_KONTRAHENCI,))
 
@@ -118,7 +126,7 @@ def _klient_zapisu(ust: UstawieniaStrony, monkeypatch: pytest.MonkeyPatch) -> tu
         rejestr=Rejestr(moduly=(MODUL, _MODUL_KONTRAHENCI)),
     )
     sr = srodowisko_strony(ust, sr)
-    app = utworz(ust, sr)
+    app = utworz(ust, sr, ekrany=())
     podlacz_operacje(app, ust, sr)
     _sesja(app, NIP_A)
     klient = TestClient(app, base_url=ust.origin, follow_redirects=False)
@@ -128,7 +136,7 @@ def _klient_zapisu(ust: UstawieniaStrony, monkeypatch: pytest.MonkeyPatch) -> tu
 
 def _aplikacja_lokalna(ust: UstawieniaStrony, zamknij: Callable[[], None]) -> tuple[TestClient, FastAPI]:
     """Aplikacja strony lokalnej z trasą `/zakoncz` i jej wejściem z wiersza poleceń, jak w `uruchom_lokalna`."""
-    app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)))
+    app = utworz(ust, srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent)), ekrany=())
     _podlacz_trasy(app, ust, Bilety(), SesjeLokalne(app.state.sesje), KLUCZ_OKNA, zamknij)
     klient = TestClient(app, base_url=ust.origin, follow_redirects=False)
     return klient, app
@@ -208,7 +216,8 @@ def test_przygotowanie_zapisu_w_kopii_czyta_kopie_i_daje_409(
     )
 
     assert odpowiedz.status_code == 409
-    assert "KOPIA" in odpowiedz.text or "kopia" in odpowiedz.text
+    assert "Ta firma jest tylko do odczytu" in odpowiedz.text
+    assert "Kopia z 31.12.2026 10:00." in odpowiedz.text
     assert "ZYWA" not in odpowiedz.text
 
 

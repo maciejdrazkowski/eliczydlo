@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/064"
+opis = "Pożyczka 5 000 zł od brata, osoby z art. 4a, w kwocie wolnej I grupy: stary program nie ma pożyczki ujawnionej w kontroli (plan M2b), a nowy daje zwolnienie, 0 zł i bez terminu, bo przy zwolnieniu nie powstaje podatek do wpłacenia. Przepisy: DU/2000/959 art. 9 pkt 10 lit. c: „na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu”; art. 10 ust. 1: „obliczyć i wpłacić podatek w terminie 14 dni”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/064"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/064"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

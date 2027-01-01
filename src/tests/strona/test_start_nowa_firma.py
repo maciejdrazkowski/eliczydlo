@@ -15,24 +15,23 @@ from fastapi.testclient import TestClient
 from starlette.datastructures import FormData
 
 from eliczydlo.moduly.rdzen import usluga
-from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.baza.firma import wczytaj_firme
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY
 from eliczydlo.strona import start
-from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, firmy
+from eliczydlo.strona.firmy import firmy
+from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.start import podlacz_start
 from eliczydlo.strona.straze import Tozsamosc
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Rama
+from tests.atrapy.gotowosc import podmien_gotowe
 
 NIP = "1234563218"
 DZIEN = date(2027, 1, 1)
-MODULY = ("rdzen", "faktury", "bank", "vat", "ordynacja", "pcc", "kpir", "pit", "zus", "ryczalt", "ksiegi", "cit")
 
 
 def _dane(katalog: Path, **zmiany: str) -> dict[str, str]:
@@ -99,7 +98,7 @@ def otwarte(monkeypatch: pytest.MonkeyPatch, zakonczenia: list[int]) -> list[str
 @pytest.fixture
 def gotowe(monkeypatch: pytest.MonkeyPatch) -> None:
     # Produkcyjna lista gotowości jest pusta, więc zakładanie firmy w testach wymaga gotowych modułów
-    monkeypatch.setattr(gotowosc, "GOTOWE", tuple(gotowosc.Gotowosc(modul=m, gdy=Gdy()) for m in MODULY))
+    podmien_gotowe(monkeypatch)
 
 
 @pytest.fixture
@@ -378,8 +377,10 @@ def test_przerwane_zakladanie_nie_zostawia_firmy_i_daje_sie_ponowic(
 
     # Przerwanie w połowie zakładania: po nim nie ma configu, bazy ani wpisu w rejestrze
     monkeypatch.setattr(usluga, "migruj", przerwij)
-    with pytest.raises(RuntimeError):
-        klient.post("/pierwsze-uruchomienie", data=_dane(katalog))
+    # Wyjątek programu nie wychodzi z klienta: strona zamienia go na „Błąd programu”
+    odpowiedz_bledu = klient.post("/pierwsze-uruchomienie", data=_dane(katalog))
+    assert odpowiedz_bledu.status_code == 500
+    assert "Błąd programu." in odpowiedz_bledu.text
     if katalog_istnieje:
         assert katalog.is_dir()
         assert list(katalog.iterdir()) == []

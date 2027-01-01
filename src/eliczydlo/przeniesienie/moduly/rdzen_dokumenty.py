@@ -466,6 +466,9 @@ def _dozwolona(
 
 
 def _tekst(wartosc: object) -> str | None:
+    if isinstance(wartosc, bytes):
+        # Tekst zapisany jako BLOB wraca jako bajty, a `str` pokazałby go jako `b'...'`.
+        return wartosc.decode("utf-8")
     return None if wartosc is None else str(wartosc)
 
 

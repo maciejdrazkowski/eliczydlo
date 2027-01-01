@@ -82,6 +82,8 @@ class DanePcc:
     deklaracja: DeklaracjaRodziny | None = None
     # Cały podatek zapłacono przed powołaniem się na pożyczkę. Brak odpowiedzi to odmowa, bo od tego zależy 20 % (art. 7 ust. 5 pkt 1).
     podatek_zaplacony: bool | None = None
+    # Dotychczasowa umowa przewiduje podwyższenie (maksymalną wysokość i termin, art. 257 § 3 KSH). Pytanie tylko przy podwyższeniu w formie pisemnej. Pole jest na końcu, bo baza buduje dane pozycyjnie.
+    przewidziane_w_umowie: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +105,8 @@ class ZapiszCzynnosc:
     pieniadze_na_rachunek: bool | None = None
     deklaracja: DeklaracjaRodziny | None = None
     podatek_zaplacony: bool | None = None
+    # Dotychczasowa umowa przewiduje podwyższenie (maksymalną wysokość i termin, art. 257 § 3 KSH). Pytanie tylko przy podwyższeniu w formie pisemnej. Pole jest na końcu, bo baza buduje dane pozycyjnie.
+    przewidziane_w_umowie: bool | None = None
 
     def dane(self) -> DanePcc:
         return DanePcc(
@@ -122,6 +126,7 @@ class ZapiszCzynnosc:
             pieniadze_na_rachunek=self.pieniadze_na_rachunek,
             deklaracja=self.deklaracja,
             podatek_zaplacony=self.podatek_zaplacony,
+            przewidziane_w_umowie=self.przewidziane_w_umowie,
         )
 
 
@@ -142,6 +147,8 @@ class Czynnosc:
     obliczenie: Obliczenie | None
     # Zdanie w kolumnie podatku listy. Czynność przeniesiona ma je zawsze, a policzona nie ma go wcale.
     zdanie_o_podatku: str | None = None
+    # Kolumna terminu i zdanie zapisu: data zapłaty, tekst „pobiera notariusz” albo pusto.
+    termin_tekst: str = ""
 
     # Lista czynności czyta rodzaj z pola rejestru, a ten leży w danych czynności.
     @property
@@ -172,7 +179,10 @@ class PodgladWycofania:
 
 @dataclass(frozen=True, slots=True)
 class ListaCzynnosci:
-    czynnosci: tuple[Czynnosc, ...]
+    # Wynik listy niesie `wiersze`, tak jak każdy WynikLista (operacje/deklaracja.py), żeby strona i CLI go czytały tak samo.
+    wiersze: tuple[Czynnosc, ...]
+    # Strona i CLI czytają uwagi listy, więc każda lista je ma, nawet pusta.
+    uwagi: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

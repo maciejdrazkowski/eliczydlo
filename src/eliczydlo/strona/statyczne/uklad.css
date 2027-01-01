@@ -52,6 +52,12 @@ body {
   outline-offset: 2px;
 }
 
+/* Odsyłacze w palecie: kontrast --akcent na każdym tle ekranu i komunikatu co najmniej 6,7:1 w obu wyglądach */
+a,
+a:visited {
+  color: var(--akcent);
+}
+
 .przeskocz {
   position: absolute;
   left: var(--o4);
@@ -278,6 +284,11 @@ img {
   padding: var(--o3) 0;
   background: var(--tlo);
   border-top: 1px solid var(--linia);
+}
+
+/* Pusty pasek przyklejony do dołu zasłania treść na wąskim ekranie, więc bez przycisków go nie ma */
+#pasek:empty {
+  display: none;
 }
 
 @media (min-width: 1160px) {

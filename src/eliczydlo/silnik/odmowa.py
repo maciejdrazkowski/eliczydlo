@@ -6,11 +6,19 @@ Podstawy są w polu `przepisy`, żeby odmowa mówiła, z czego wynika.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field, replace
 
-if TYPE_CHECKING:
-    from eliczydlo.silnik.podstawa import Podstawa
+
+@dataclass(frozen=True, slots=True)
+class Podstawa:
+    """Miejsce w akcie prawnym, na które powołuje się wynik. Cytat jest dla człowieka, więc nie wchodzi do porównania.
+
+    Żyje tutaj, a nie w `podstawa.py`, bo `OpisOdmowy` go niesie, a kodek musi rozwiązać jego typ bez cyklu importów.
+    """
+
+    eli: str
+    jednostka: str
+    cytat: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +32,9 @@ class OpisOdmowy:
     przepisy: tuple[Podstawa, ...]
 
 
-@dataclass(frozen=True, slots=True)
+# Bez `frozen`: menedżer kontekstu (`contextlib`) przypisuje `__traceback__`, a zamrożona dataklasa z slotami tego
+# nie przyjmuje (jej `__setattr__` woła `super()` ze starej klasy). Tożsamość zamiast równości, jak u wyjątku.
+@dataclass(eq=False, slots=True)
 class Odmowa(Exception):
     """Jedyny wyjątek, który dociera do użytkownika. `pole` wskazuje pole formularza, np. `pozycje.0.stawka`."""
 
