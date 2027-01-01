@@ -57,5 +57,6 @@ class Ekran:
 
 # Import na końcu: ekran importuje `Ekran` i `WidokEkranu` z tego pakietu, więc muszą być już zdefiniowane
 from eliczydlo.strona.ekrany.pcc_czynnosc import EKRAN as EKRAN_PCC_CZYNNOSC  # noqa: E402
+from eliczydlo.strona.ekrany.wspolnicy import EKRAN_OSOBY, EKRAN_WSPOLNICY  # noqa: E402
 
-EKRANY: tuple[Ekran, ...] = (EKRAN_PCC_CZYNNOSC,)
+EKRANY: tuple[Ekran, ...] = (EKRAN_PCC_CZYNNOSC, EKRAN_OSOBY, EKRAN_WSPOLNICY)

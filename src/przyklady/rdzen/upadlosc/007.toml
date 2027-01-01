@@ -1,0 +1,30 @@
+opis = "Najstarszy okres: ogłoszenie 2.01.2025, postępowanie trwa, spółka się nie rozwiązuje."
+na_dzien = 2025-01-02
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+ogloszenie = 2025-01-02
+stan = "TRWA"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 289 § 1"
+cytat = "W przypadku upadłości spółki jej rozwiązanie następuje po zakończeniu postępowania upadłościowego, z chwilą wykreślenia z rejestru."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 289 § 2"
+cytat = "Spółka nie ulega rozwiązaniu, w przypadku gdy postępowanie upadłościowe zostało zakończone w wyniku zaspokojenia wszystkich wierzycieli"
+
+[ustalenia]
+rozwiazanie = false
+wniosek_sklada = "nikt"
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

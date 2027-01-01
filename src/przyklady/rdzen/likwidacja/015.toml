@@ -1,0 +1,31 @@
+opis = "Uchwała elektroniczna, brak informacji o umowie w S24: odmowa z pytaniem, a nie odpowiedzią „nie”."
+na_dzien = 2027-03-01
+brak = ["umowa_z_wzorca", "podzial", "zobowiazania_splacone"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+otwarcie = 2027-03-01
+przyczyna = "UCHWALA_ELEKTRONICZNA"
+ogloszenie = 2027-03-15
+likwidatorzy_sadowi = false
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 2"
+cytat = "uchwała wspólników o rozwiązaniu spółki, stwierdzona protokołem sporządzonym przez notariusza"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 2(1)"
+cytat = "w przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy"
+
+[odmowa]
+kod = "rdzen.likwidacja_brak_wzorca"
+pole = "umowa_z_wzorca"
+z = ["dane.przyczyna"]
+podstawy = [1, 2]

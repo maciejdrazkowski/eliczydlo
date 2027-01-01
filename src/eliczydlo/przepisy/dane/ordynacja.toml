@@ -77,94 +77,18 @@ przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 47 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
-klucz = "ordynacja.odsetki_za_zwloke_stawka"
-nazwa = "Stawka odsetek za zwłokę od zaległości podatkowych"
-jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma w rejestrze) oraz stopa lombardowa NBP sprzed 8.05.2025 (art. 56c OP). Pierwsze okno programu zaczyna się 8.05.2025 (M.P. 2025 poz. 457), więc dni wcześniej to odmowa, a nie zero"
-
-# Stary rejestr: od 2025-05-08 do 2025-07-02.
-[[fakt.wersja]]
-od = 2025-05-08
-do = 2025-07-02
-koniec = "nastepna_wartosc"
-od_rodzaj = "przepis"
-od_podstawa = { eli = "MP/2025/457", jednostka = "pkt 1" }
-wartosc = "0.135"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/457", jednostka = "pkt 1" }]
-
-# Stary rejestr: od 2025-07-03 do 2025-09-03.
-[[fakt.wersja]]
-od = 2025-07-03
-do = 2025-09-03
-koniec = "nastepna_wartosc"
-od_rodzaj = "przepis"
-od_podstawa = { eli = "MP/2025/647", jednostka = "pkt 1" }
-wartosc = "0.13"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/647", jednostka = "pkt 1" }]
-
-# Stary rejestr: od 2025-09-04 do 2025-10-08.
-[[fakt.wersja]]
-od = 2025-09-04
-do = 2025-10-08
-koniec = "nastepna_wartosc"
-od_rodzaj = "przepis"
-od_podstawa = { eli = "MP/2025/950", jednostka = "pkt 1" }
-wartosc = "0.125"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/950", jednostka = "pkt 1" }]
-
-# Stary rejestr: od 2025-10-09 do 2025-11-05.
-[[fakt.wersja]]
-od = 2025-10-09
-do = 2025-11-05
-koniec = "nastepna_wartosc"
-od_rodzaj = "przepis"
-od_podstawa = { eli = "MP/2025/1105", jednostka = "pkt 1" }
-wartosc = "0.12"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/1105", jednostka = "pkt 1" }]
-
-# Stary rejestr: od 2025-11-06 do 2025-12-03.
-[[fakt.wersja]]
-od = 2025-11-06
-do = 2025-12-03
-koniec = "nastepna_wartosc"
-od_rodzaj = "przepis"
-od_podstawa = { eli = "MP/2025/1208", jednostka = "pkt 1" }
-wartosc = "0.115"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/1208", jednostka = "pkt 1" }]
-
-# Stary rejestr: od 2025-12-04 do 2026-03-04.
-[[fakt.wersja]]
-od = 2025-12-15
-do = 2026-03-04
-koniec = "nastepna_wartosc"
-od_rodzaj = "znany_od"
-odczytano_z = "MP/2025/1252"
-wartosc = "0.11"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/1252", jednostka = "pkt 1" }]
-
-# Stary rejestr: od 2026-03-05 do bez końca.
-[[fakt.wersja]]
-od = 2026-03-10
-od_rodzaj = "znany_od"
-odczytano_z = "MP/2026/269"
-wartosc = "0.105"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "MP/2026/269", jednostka = "pkt 1" }]
-
-[[fakt]]
 klucz = "ordynacja.oplata_za_polecenie"
 nazwa = "Opłata operatora za traktowanie przesyłki jako poleconej"
 jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
-gdzie_szukac = "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do poz. 3: opłata za traktowanie przesyłki listowej jako poleconej"
+gdzie_szukac = "cennik usług powszechnych Poczty Polskiej, przypis do przesyłek poleconych"
 
-# Stary rejestr: od 2025-03-01 do bez końca.
 [[fakt.wersja]]
-od = 2026-04-21
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/622"
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 54 § 1 pkt 5" }
+zrodlo = { nazwa = "cennik usług powszechnych Poczty Polskiej", adres = "https://www.poczta-polska.pl/cenniki/", odczytano = 2026-12-31 }
 wartosc = "2.90"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 54 § 1 pkt 5" }]
 
@@ -214,6 +138,156 @@ odczytano_z = "DU/2026/1484"
 wartosc = "24"
 podstawy = [{ eli = "DU/2018/646", jednostka = "art. 23 ust. 2" }]
 
+[[fakt]]
+klucz = "ordynacja.odsetki_ustawowe_opoznienie"
+nazwa = "Odsetki ustawowe za opóźnienie"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Ministra Sprawiedliwości o odsetkach ustawowych za opóźnienie, Monitor Polski"
+
+[[fakt.wersja]]
+od = 2023-10-05
+do = 2025-05-07
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2023/1123", jednostka = "pkt 1" }
+wartosc = "0.1125"
+podstawy = [{ eli = "MP/2023/1123", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+[[fakt.wersja]]
+od = 2025-05-08
+do = 2025-07-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/540", jednostka = "pkt 1" }
+wartosc = "0.1075"
+podstawy = [{ eli = "MP/2025/540", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+[[fakt.wersja]]
+od = 2025-07-03
+do = 2025-09-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/685", jednostka = "pkt 1" }
+wartosc = "0.105"
+podstawy = [{ eli = "MP/2025/685", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+[[fakt.wersja]]
+od = 2025-09-04
+do = 2025-10-08
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1015", jednostka = "pkt 1" }
+wartosc = "0.1025"
+podstawy = [{ eli = "MP/2025/1015", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+[[fakt.wersja]]
+od = 2025-10-09
+do = 2025-11-05
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1136", jednostka = "pkt 1" }
+wartosc = "0.1"
+podstawy = [{ eli = "MP/2025/1136", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+[[fakt.wersja]]
+od = 2025-11-06
+do = 2025-12-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1192", jednostka = "pkt 1" }
+wartosc = "0.0975"
+podstawy = [{ eli = "MP/2025/1192", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+[[fakt.wersja]]
+od = 2025-12-04
+do = 2026-03-04
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1308", jednostka = "pkt 1" }
+wartosc = "0.095"
+podstawy = [{ eli = "MP/2025/1308", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+
+# Ostatnia wersja nie ma końca: stopę zmienia obwieszczenie po zmianie stopy referencyjnej NBP.
+[[fakt.wersja]]
+od = 2026-03-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/367", jednostka = "pkt 1" }
+wartosc = "0.0925"
+podstawy = [{ eli = "MP/2026/367", jednostka = "pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 481 § 2" }]
+koniec_zalezy_od = { opis = "zmiana stopy referencyjnej NBP", fraza = "wysokości odsetek ustawowych za opóźnienie" }
+
+[[fakt]]
+klucz = "ordynacja.egzekucja_manipulacyjna"
+nazwa = "Opłata manipulacyjna w egzekucji"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1311"
+wartosc = "100"
+podstawy = [{ eli = "DU/1966/151", jednostka = "art. 64 § 1" }]
+
+[[fakt]]
+klucz = "ordynacja.egzekucja_stawka"
+nazwa = "Stawka opłaty egzekucyjnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1311"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1966/151", jednostka = "art. 64 § 4" }]
+
+[[fakt]]
+klucz = "ordynacja.egzekucja_limit"
+nazwa = "Limit opłaty egzekucyjnej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1311"
+wartosc = "40000"
+podstawy = [{ eli = "DU/1966/151", jednostka = "art. 64 § 4" }]
+
+[[fakt]]
+klucz = "ordynacja.egzekucja_stawka_dobrowolna"
+nazwa = "Stawka opłaty egzekucyjnej przy zapłacie dobrowolnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1311"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1966/151", jednostka = "art. 64 § 5" }]
+
+[[fakt]]
+klucz = "ordynacja.egzekucja_limit_dobrowolny"
+nazwa = "Limit opłaty egzekucyjnej przy zapłacie dobrowolnej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1311"
+wartosc = "20000"
+podstawy = [{ eli = "DU/1966/151", jednostka = "art. 64 § 5" }]
+
 [[termin]]
 klucz = "ordynacja.korekta_119g_termin_dni"
 nazwa = "Termin korekty po zawiadomieniu z art. 200"
@@ -227,3 +301,203 @@ odczytano_z = "DU/2026/622"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 81b § 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.zaplata_niepubliczny"
+nazwa = "Najdłuższy termin zapłaty między firmami"
+
+[[termin.wersja]]
+od = 2020-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1649", jednostka = "art. 10 pkt 6 lit. a" }
+wzor = { typ = "po_dniach", liczba = 60 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 7 ust. 2" }, { eli = "DU/2013/403", jednostka = "art. 7 ust. 2a" }]
+
+[[termin]]
+klucz = "ordynacja.zaplata_publiczny"
+nazwa = "Najdłuższy termin zapłaty podmiotu publicznego"
+
+[[termin.wersja]]
+od = 2020-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1649", jednostka = "art. 10 pkt 7 lit. a" }
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 8 ust. 2" }]
+
+[[termin]]
+klucz = "ordynacja.zaplata_leczniczy"
+nazwa = "Najdłuższy termin zapłaty publicznego podmiotu leczniczego"
+
+[[termin.wersja]]
+od = 2020-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1649", jednostka = "art. 10 pkt 7 lit. a" }
+wzor = { typ = "po_dniach", liczba = 60 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 8 ust. 2" }]
+
+[[termin]]
+klucz = "ordynacja.zaplata_odstapienie"
+nazwa = "Termin, po którym wierzyciel może odstąpić od umowy"
+
+[[termin.wersja]]
+od = 2020-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1649", jednostka = "art. 10 pkt 6 lit. d" }
+wzor = { typ = "po_dniach", liczba = 120 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 7 ust. 3a" }]
+
+[[termin]]
+klucz = "ordynacja.badanie_towaru"
+nazwa = "Najdłuższe badanie towaru lub usługi"
+
+[[termin.wersja]]
+od = 2013-04-28
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2013/403", jednostka = "art. 9 ust. 1" }
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 9 ust. 1" }]
+
+[[termin]]
+klucz = "ordynacja.dzien_cywilny"
+nazwa = "Dzień zapłaty po przesunięciu z dnia wolnego"
+
+[[termin.wersja]]
+od = 2017-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2016/2255", jednostka = "art. 1 pkt 3" }
+wzor = { typ = "po_dniach", liczba = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1964/93", jednostka = "art. 115" }]
+
+[[termin]]
+klucz = "ordynacja.kontrola_najwczesniej"
+nazwa = "Pierwszy dzień, w którym kontrola może ruszyć bez zgody"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 8 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 282b § 2" }]
+
+[[termin]]
+klucz = "ordynacja.kontrola_najpozniej"
+nazwa = "Ostatni dzień na wszczęcie kontroli"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 282b § 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.zastrzezenia_dni"
+nazwa = "Zastrzeżenia do protokołu kontroli"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 291 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.wszczecie_po_kontroli"
+nazwa = "Najpóźniejsze wszczęcie postępowania po kontroli"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 165b § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.kontrola_szesc_miesiecy"
+nazwa = "Koniec sześciu miesięcy od wszczęcia kontroli"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 54 § 1 pkt 7c" }, { eli = "DU/1997/926", jednostka = "art. 12 § 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.sprzeciw_kontrola_dni"
+nazwa = "Sprzeciw na czynności kontroli"
+
+[[termin.wersja]]
+od = 2026-10-28
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1484"
+wzor = { typ = "po_dniach_roboczych", liczba = 3 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 59 ust. 4" }]
+
+[[termin]]
+klucz = "ordynacja.sprawozdanie_zaplaty_termin"
+nazwa = "Sprawozdanie o terminach zapłaty"
+gdzie_szukac = "art. 13a ust. 1 ustawy o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych (DU/2013/403, tekst jednolity DU/2023/1790): sprawozdanie w terminie do dnia 30 kwietnia roku następującego po roku, w którym podano dane. Ustawa nie mówi, co z terminem wypadającym w dzień wolny; przyjęto bez przesunięcia."
+
+# Podstawa od 2023 r. to nowela DU/2022/2414, której tekstu nie ma w akty.toml. Wersja jest oparta na przeczytanym tekście DU/2023/1790.
+[[termin.wersja]]
+od = 2023-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/1790"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 13a ust. 1" }]
+
+[[fakt]]
+klucz = "ordynacja.odsetki_krotnosc_oplaty"
+nazwa = "Krotność opłaty za polecenie, poniżej której odsetek się nie nalicza"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wartosc = "3"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 54 § 1 pkt 5" }]
+
+[[fakt]]
+klucz = "ordynacja.stawka_obnizona_udzial"
+nazwa = "Udział stawki obniżonej odsetek w stawce podstawowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56a § 1" }]
+
+[[fakt]]
+klucz = "ordynacja.stawka_podwyzszona_udzial"
+nazwa = "Udział stawki podwyższonej odsetek w stawce podstawowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wartosc = "1.5"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56b" }]

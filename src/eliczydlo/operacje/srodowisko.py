@@ -15,7 +15,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
+
 from eliczydlo.moduly import spis
+from eliczydlo.moduly.pit.bramka_edeklaracje import LIMIT_HTTP_S, KlientBramkiEDeklaracji
+from eliczydlo.moduly.rdzen.port_nbp import PortNbpHttp
+from eliczydlo.moduly.rdzen.port_wydan import PortWydanGitHub
 from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.przepisy import zbior
 from eliczydlo.silnik.baza import czy_uszkodzenie, otworz, oczekujace_migracje
@@ -25,7 +30,7 @@ from eliczydlo.silnik.firma import Firma
 from eliczydlo.silnik.kontekst import Kontekst, Wykonawca
 from eliczydlo.silnik.kopia_rclone import KopiaRclone
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.porty import PortKopiiZdalnej, Porty
 from eliczydlo.silnik.transakcja import zajeta
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
@@ -54,11 +59,16 @@ def srodowisko_programu() -> Srodowisko:
 
 
 def porty_z_configu(config: Path) -> Porty:
-    # Adapter kopii zdalnej dostaje tylko config z celami kopii. Bez celów port zostaje
-    # zabroniony, więc każde jego użycie to błąd programu.
-    if not _ma_cele_kopii(config):
-        return Porty.zabronione()
-    return Porty(kopia_zdalna=KopiaRclone())
+    # Adapter kopii zdalnej dostaje tylko config z celami kopii. Bez celów kopia zostaje zabroniona,
+    # więc każde jej użycie to błąd programu. Klient bramki nie zależy od configu, a adres wybiera moduł.
+    kopia: PortKopiiZdalnej = KopiaRclone() if _ma_cele_kopii(config) else Porty.zabronione().kopia_zdalna
+    # Kursy NBP i wersja programu nie zależą od configu firmy, więc ich porty działają także bez celów kopii.
+    return Porty(
+        kopia_zdalna=kopia,
+        nbp=PortNbpHttp(),
+        bramka_edeklaracje=KlientBramkiEDeklaracji(httpx.Client(timeout=LIMIT_HTTP_S)),
+        wydania=PortWydanGitHub(),
+    )
 
 
 def _ma_cele_kopii(config: Path) -> bool:

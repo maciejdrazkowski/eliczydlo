@@ -41,6 +41,18 @@ from eliczydlo.moduly.rdzen.dane import (
     ZalozonaFirma,
     ZrobKopie,
 )
+from eliczydlo.moduly.rdzen.usluga_kurs import (
+    cofnij_kurs as cofnij_kurs,
+    cofnij_kurs_nbp as cofnij_kurs_nbp,
+    kurs_nbp as kurs_nbp,
+    kurs_nbp_dnia as kurs_nbp_dnia,
+    kurs_roku as kurs_roku,
+    kursy as kursy,
+    pobierz_kurs as pobierz_kurs,
+    wpisz_kurs as wpisz_kurs,
+    zapisz_kurs_roku as zapisz_kurs_roku,
+)
+from eliczydlo.moduly.rdzen.usluga_qr import obraz_qr as obraz_qr, tekst_qr as tekst_qr
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_skroty
 from eliczydlo.silnik.nip import suma_kontrolna_ok
 from eliczydlo.silnik.rejestr_firm import NAZWA_REJESTRU, WpisFirmy, dopisz_firme, sprawdz_nowy_nip, wczytaj_rejestr

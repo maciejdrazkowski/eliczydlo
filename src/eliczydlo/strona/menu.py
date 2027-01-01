@@ -1,4 +1,4 @@
-"""Menu strony: pozycje z operacji i ekranów, z których wchodzi się na stronę, oraz kontrola ekranów wobec rejestru."""
+"""Menu strony: pięć działów z pozycjami, zwinięta lista otwartego Rozliczenia i kontrola ekranów wobec rejestru."""
 
 from __future__ import annotations
 
@@ -6,74 +6,84 @@ from typing import TYPE_CHECKING
 
 from eliczydlo.operacje.deklaracja import WynikLista
 from eliczydlo.silnik.wybor import Stan
+from eliczydlo.strona.dzialy import (
+    Dzial,
+    PozycjaDzialu,
+    adres_operacji as adres_operacji,
+    dzial_adresu,
+    indeks_grupy,
+    pozycje,
+)
 from eliczydlo.strona.widok import GrupaMenu, PozycjaMenu
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from datetime import date
-
-    from eliczydlo.operacje.deklaracja import Menu, PoleWejscia
+    from eliczydlo.operacje.deklaracja import PoleWejscia
     from eliczydlo.operacje.rejestr import Rejestr
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.silnik.okres import Okres
-    from eliczydlo.silnik.wybor import Dostepnosc
     from eliczydlo.strona.ekrany import Ekran
-
-
-# Działy, w które wpada pozycja menu (`Menu.grupa`). Moduł nie dodaje własnego działu.
-DZIALY: tuple[str, ...] = (
-    "Miesiąc",
-    "Sprzedaż",
-    "Zakupy",
-    "Bank",
-    "Rozrachunki",
-    "Podatki",
-    "PIT",
-    "CIT",
-    "Podatki spółki",
-    "VAT i JPK",
-    "ZUS",
-    "Urząd",
-    "Płace",
-    "Środki trwałe",
-    "Kontrahenci",
-    "Księga",
-    "Ryczałt",
-    "Księgi",
-    "Kontrola ksiąg",
-    "Doradca",
-    "Ustawienia",
-    "Firma",
-)
-
-
-def adres_operacji(klucz: str) -> str:
-    # Ta sama trasa służy pokazaniu formularza (GET) i zapisowi (POST), więc menu wskazuje ją jednakowo
-    modul, _, nazwa = klucz.partition(".")
-    return f"/op/{modul}/{nazwa}"
 
 
 def menu(
     k: Kontekst, miesiac: Okres, adres: str, rejestr: Rejestr, ekrany: tuple[Ekran, ...]
 ) -> tuple[GrupaMenu, ...]:
     # Stan pozycji liczy się na ostatni dzień miesiąca z ramy, bo tak liczy się wykonanie tego miesiąca
-    dzien = miesiac.do
-    wpisy: list[tuple[Menu, PozycjaMenu]] = []
-    for op in rejestr.wszystkie():
-        if op.menu is None:
+    wszystkie = pozycje(k, miesiac.do, rejestr, ekrany)
+    otwarty = dzial_adresu(adres, rejestr, ekrany)
+    # Każdy adres niesie miesiąc z ramy, żeby kliknięcie nie wracało do miesiąca bieżącego
+    miesiac_adresu = f"miesiac={miesiac.od.year:04d}-{miesiac.od.month:02d}"
+    glowna: list[PozycjaMenu] = []
+    for dzial in Dzial:
+        w_dziale = tuple(p for p in wszystkie if p.dzial is dzial)
+        if not w_dziale:
+            # Dział bez pozycji znika z menu
             continue
-        pozycja = _pozycja(k, dzien, adres, op.menu, op.nazwa, adres_operacji(op.klucz), op.dostepnosc)
-        if pozycja is not None:
-            wpisy.append((op.menu, pozycja))
-    for ekran in ekrany:
-        if ekran.menu is None:
-            continue
-        # Ekran nie ma własnego warunku, więc jego stan to stan głównej operacji
-        glowna = rejestr.operacja(ekran.operacje[0])
-        pozycja = _pozycja(k, dzien, adres, ekran.menu, ekran.nazwa, ekran.adres, glowna.dostepnosc)
-        if pozycja is not None:
-            wpisy.append((ekran.menu, pozycja))
-    return _grupy(wpisy)
+        wybrana = _pozycja_dzialu(w_dziale)
+        glowna.append(
+            PozycjaMenu(
+                etykieta=dzial.value,
+                adres=_z_miesiacem(wybrana.adres, miesiac_adresu),
+                # Zaznaczony jest dział otwarty, nie konkretna pozycja, bo adres otwartej strony może być spoza menu
+                aktywna=dzial is otwarty,
+                powod=wybrana.powod,
+            )
+        )
+    grupy: list[GrupaMenu] = []
+    if glowna:
+        grupy.append(GrupaMenu(nazwa="", pozycje=tuple(glowna)))
+    # Zwinięta lista istnieje tylko w Rozliczeniu, bo tylko tam działy z wieloma pozycjami pod jednym wejściem
+    if otwarty is Dzial.ROZLICZENIE:
+        rozliczenie = tuple(p for p in wszystkie if p.dzial is Dzial.ROZLICZENIE)
+        if len(rozliczenie) >= 2:
+            grupy.append(
+                GrupaMenu(
+                    nazwa=Dzial.ROZLICZENIE.value,
+                    pozycje=tuple(_pozycja_menu(p, adres, miesiac_adresu) for p in rozliczenie),
+                )
+            )
+    return tuple(grupy)
+
+
+def _pozycja_dzialu(pozycje_dzialu: tuple[PozycjaDzialu, ...]) -> PozycjaDzialu:
+    # Pozycja LICZY o najmniejszej kolejności; przy remisie miejsce grupy, potem adres.
+    # Gdy żadna nie jest LICZY, ta sama reguła wybiera NIEOBSLUGIWANĄ razem z powodem.
+    liczace = tuple(p for p in pozycje_dzialu if p.stan is Stan.LICZY)
+    kandydaci = liczace or pozycje_dzialu
+    return min(kandydaci, key=lambda p: (p.kolejnosc, indeks_grupy(p.grupa), p.adres))
+
+
+def _pozycja_menu(pozycja: PozycjaDzialu, adres: str, miesiac_adresu: str) -> PozycjaMenu:
+    return PozycjaMenu(
+        etykieta=pozycja.nazwa,
+        adres=_z_miesiacem(pozycja.adres, miesiac_adresu),
+        aktywna=pozycja.adres == adres,
+        powod=pozycja.powod,
+    )
+
+
+def _z_miesiacem(adres: str, miesiac_adresu: str) -> str:
+    # Adres z parametrami dostaje miesiąc za `&`, a goły adres za `?`
+    return f"{adres}{'&' if '?' in adres else '?'}{miesiac_adresu}"
 
 
 def sprawdz_ekrany(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ...]:
@@ -130,40 +140,3 @@ def nieosiagalne(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ...]
     for ekran in ekrany:
         osiagalne.update(ekran.operacje)
     return tuple(op.klucz for op in rejestr.wszystkie() if op.klucz not in osiagalne)
-
-
-def _pozycja(
-    k: Kontekst,
-    dzien: date,
-    adres: str,
-    menu_: Menu,
-    etykieta: str,
-    adres_pozycji: str,
-    dostepnosc: Callable[[Kontekst, date], Dostepnosc] | None,
-) -> PozycjaMenu | None:
-    if menu_.widoczne is not None and not menu_.widoczne(k):
-        return None
-    powod = ""
-    if dostepnosc is not None:
-        wynik = dostepnosc(k, dzien)
-        # Forma, której pozycja nie dotyczy, nie dostaje wiersza. Pozycja jeszcze nieobsługiwana zostaje z powodem.
-        if wynik.stan is Stan.NIE_DOTYCZY:
-            return None
-        if wynik.stan is Stan.NIEOBSLUGIWANE and wynik.odmowa is not None:
-            powod = wynik.odmowa.komunikat
-    return PozycjaMenu(etykieta=etykieta, adres=adres_pozycji, aktywna=adres_pozycji == adres, powod=powod)
-
-
-def _grupy(wpisy: list[tuple[Menu, PozycjaMenu]]) -> tuple[GrupaMenu, ...]:
-    # Grupa stoi według najmniejszej kolejności swoich pozycji, a pozycje w grupie według własnej kolejności
-    po_grupach: dict[str, list[tuple[int, PozycjaMenu]]] = {}
-    for m, pozycja in wpisy:
-        po_grupach.setdefault(m.grupa, []).append((m.kolejnosc, pozycja))
-    nazwy = sorted(po_grupach, key=lambda nazwa: min(kolejnosc for kolejnosc, _ in po_grupach[nazwa]))
-    return tuple(
-        GrupaMenu(
-            nazwa=nazwa,
-            pozycje=tuple(pozycja for _, pozycja in sorted(po_grupach[nazwa], key=lambda para: para[0])),
-        )
-        for nazwa in nazwy
-    )

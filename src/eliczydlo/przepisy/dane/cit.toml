@@ -315,3 +315,78 @@ odczytano_z = "DU/2026/554"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 25 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "cit.tp_uslugi_narzut"
+nazwa = "Najwyższy narzut przy usługach niskiej wartości, nabycie i świadczenie"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11f ust. 1 pkt 1 lit. a i b ustawy o CIT (narzut 5 %)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11f ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.tp_uslugi_udzial_obcych"
+nazwa = "Najwyższy udział usług dla podmiotów niepowiązanych przy usługach niskiej wartości"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11f ust. 2 pkt 3 ustawy o CIT (2 % wartości usług)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11f ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "cit.tp_pozyczka_limit"
+nazwa = "Najwyższy łączny poziom pożyczek z podmiotami powiązanymi, uproszczenie oprocentowania"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11g ust. 1 pkt 4 ustawy o CIT (20 000 000 zł)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "20000000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11g ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "cit.tp_pozyczka_lata"
+nazwa = "Najdłuższy okres pożyczki, uproszczenie oprocentowania"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11g ust. 1 pkt 3 ustawy o CIT (5 lat)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "5"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11g ust. 1 pkt 3" }]
+
+[[okres]]
+klucz = "cit.tp_pozyczka_stopa_zmienna"
+nazwa = "Stopa pożyczki zmienna, aktualizowana co najmniej co 3 miesiące"
+gdzie_szukac = "art. 11g ust. 1 pkt 1 ustawy o CIT w brzmieniu z DU/2026/1585 (od roku podatkowego 2027)"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 1" }
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11g ust. 1 pkt 1" }, { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 1" }]

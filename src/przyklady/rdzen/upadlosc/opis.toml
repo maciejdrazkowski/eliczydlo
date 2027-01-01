@@ -1,0 +1,15 @@
+pytanie = "Czy spółka z o.o. po ogłoszeniu upadłości ulega rozwiązaniu i kto składa wniosek o wykreślenie z rejestru? Stan liczy się na na_dzien z wydruku, czyli dzień ogłoszenia upadłości."
+dzien = "dzien_zdarzenia"
+
+[pola]
+ogloszenie = "dzień ogłoszenia upadłości"
+stan = "stan postępowania upadłościowego: trwa, zakończona, zaspokojenie wszystkich, układ, uchylona albo umorzona"
+
+[kwoty]
+
+[ustalenia]
+rozwiazanie = "czy spółka ulega rozwiązaniu z chwilą wykreślenia z rejestru"
+wniosek_sklada = "kto składa wniosek o wykreślenie z rejestru"
+
+[odmowy]
+"rdzen.upadlosc_tylko_spolka" = "upadłość dotyczy tylko spółki z o.o., a przy osobie fizycznej albo spółce cywilnej program odmawia"

@@ -1,0 +1,69 @@
+[[jednostka]]
+jednostka = "§ 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "6a59a4ff9a86ebae5fa0cf3c19cca7d318e1f4ba36e0d61e32f584f85ef32a00"
+tresc = "1) świadczenia usług przejazdu autostradą płatną, udokumentowanych fakturami zawierającymi zakres danych węższy niż określony w art. 106e ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, zwanej dalej „ustawą”, zgodnie z przepisami wydanymi na podstawie art. 106o ustawy, wystawianymi przez podatników podatku od towarów i usług uprawnionych do świadczenia tych usług oraz przez podmioty działające w imieniu i na rzecz podatnika lub upoważnione przez niego osoby trzecie;"
+
+[[jednostka]]
+jednostka = "§ 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "8499e111c054da456908cf0e0aa2af8e358cc17aecbec39c6f6441c13d9f1db5"
+tresc = "2) świadczenia usług przewozu osób na dowolną odległość: kolejami normalnotorowymi, taborem samochodowym, statkami pełnomorskimi, środkami transportu żeglugi śródlądowej i przybrzeżnej, promami, samolotami i śmigłowcami, udokumentowanych fakturami w formie biletu jednorazowego zawierającymi zakres danych węższy niż określony w art. 106e ustawy, zgodnie z przepisami wydanymi na podstawie art. 106o ustawy, wystawianymi przez podatników podatku od towarów i usług uprawnionych do świadczenia tych usług oraz przez podmioty działające w imieniu i na rzecz podatnika lub upoważnione przez niego osoby trzecie;"
+
+[[jednostka]]
+jednostka = "§ 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "bc32d7c530a9a87c2cec053bf466fb1ab1978556c63405267aa1479a52f43dcb"
+tresc = "3) świadczenia usług w zakresie kontroli i nadzoru ruchu lotniczego, za które są pobierane opłaty trasowe, udokumentowanych fakturami wystawianymi za okresy miesięczne przez Centralne Biuro Opłat Trasowych (CRCO) Europejskiej Organizacji do Spraw Bezpieczeństwa Żeglugi Powietrznej (EUROCONTROL) w imieniu Polskiej Agencji Żeglugi Powietrznej;"
+
+[[jednostka]]
+jednostka = "§ 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "aa619ec031143ca8d35dc87ec26e0182fbfe6cbc5b389929601769b76fafea18"
+tresc = "4) świadczenia usług zwolnionych od podatku od towarów i usług na podstawie art. 43 ust. 1 pkt 7 i 37–41 ustawy, udokumentowanych fakturami zawierającymi zakres danych węższy niż określony w art. 106e ustawy, zgodnie z przepisami wydanymi na podstawie art. 106o ustawy;"
+
+[[jednostka]]
+jednostka = "§ 2 pkt 5"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "70e2bc01dd52135a3dad2bf6eaa9639a34801dfe2f06fdfe016c09772080da50"
+tresc = "5) dostawy towarów i świadczenia usług, udokumentowanych fakturami wystawianymi przez nabywcę towarów lub usług zgodnie z art. 106d ust. 1 ustawy, jeżeli nabywca towarów lub usług nie jest zidentyfikowany na potrzeby danej czynności za pomocą numeru identyfikacji podatkowej (NIP);"
+
+[[jednostka]]
+jednostka = "§ 2 pkt 6"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "aaba5ca7e59a218b65266d30aa0de3a5cd372eb73fd1ca12e43d401f48afeaf7"
+tresc = "6) dostawy towarów i świadczenia usług, udokumentowanych fakturami wystawianymi przez nabywcę towarów lub usług zgodnie z art. 106d ust. 1 ustawy, jeżeli podatnik, który upoważnił nabywcę towarów lub usług do wystawiania faktur w jego imieniu i na jego rzecz, nie jest zidentyfikowany na potrzeby danej czynności za pomocą numeru identyfikacji podatkowej (NIP)."
+
+[[jednostka]]
+jednostka = "§ 3"
+
+[[jednostka.wersja]]
+od = 2026-02-01
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "d644677c37a35c60a7bf14b6c55e8ef40110d199d54d5eb5c6eea6ade30b5c02"
+tresc = "Faktury ustrukturyzowane można wystawiać, mimo braku obowiązku ich wystawiania na podstawie § 2 pkt 5, w przypadku wewnątrzwspólnotowej dostawy towarów, w której nabywca wystawiający faktury zgodnie z art. 106d ust. 1 ustawy jest zidentyfikowany na potrzeby danej czynności w państwie członkowskim Unii Europejskiej innym niż Rzeczpospolita Polska za pomocą numeru, o którym mowa w art. 106e ust. 1 pkt 24 lit. b ustawy."

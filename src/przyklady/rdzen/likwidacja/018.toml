@@ -1,0 +1,20 @@
+opis = "Jednoosobowa działalność na skali: likwidacja dotyczy tylko spółki z o.o., program odmawia."
+na_dzien = 2027-03-01
+brak = ["umowa_z_wzorca", "podzial", "zobowiazania_splacone"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+otwarcie = 2027-03-01
+przyczyna = "UCHWALA_NOTARIALNA"
+ogloszenie = 2027-03-15
+likwidatorzy_sadowi = false
+
+[odmowa]
+kod = "rdzen.likwidacja_tylko_spolka"
+z = ["cechy.forma"]
+podstawy = []

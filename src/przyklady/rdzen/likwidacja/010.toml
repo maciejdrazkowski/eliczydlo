@@ -1,0 +1,21 @@
+opis = "Ogłoszenie 28.02.2027, dzień przed otwarciem 1.03.2027: odmowa, bo ogłoszenie jest za wczesne."
+na_dzien = 2027-03-01
+brak = ["umowa_z_wzorca", "podzial", "zobowiazania_splacone"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+otwarcie = 2027-03-01
+przyczyna = "UCHWALA_NOTARIALNA"
+ogloszenie = 2027-02-28
+likwidatorzy_sadowi = false
+
+[odmowa]
+kod = "rdzen.likwidacja_ogloszenie_za_wczesne"
+pole = "ogloszenie"
+z = ["dane.ogloszenie", "dane.otwarcie"]
+podstawy = []

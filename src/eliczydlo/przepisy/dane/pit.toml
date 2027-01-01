@@ -252,6 +252,51 @@ odczytano_z = "DU/2026/592"
 wartosc = "760"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 1 pkt 6a" }]
 
+# Mnożnik 1 oznacza odliczenie 100 % kosztów z art. 26e ust. 7 pkt 3.
+[[fakt]]
+klucz = "pit.br_limit_podstawowy"
+nazwa = "Mnożnik odliczenia kosztów B+R, podstawowy"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2018-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2017/2201", jednostka = "art. 1 pkt 2 lit. e" }
+wartosc = "1"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26e ust. 7 pkt 3" }]
+
+# Mnożnik 2 oznacza odliczenie 200 % kosztów; od 1.01.2022 r. stosuje się go do kosztów z art. 26e ust. 7 pkt 1 i 2.
+[[fakt]]
+klucz = "pit.br_limit_podwyzszony"
+nazwa = "Mnożnik odliczenia kosztów B+R, podwyższony"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 1 pkt 41 lit. d" }
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26e ust. 7 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 26e ust. 7 pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 26e ust. 7 pkt 3" }]
+
+# Koszty budynków i usług centrum (ust. 3a) nie mogą przekroczyć 10 % przychodu z działalności badawczej.
+[[fakt]]
+klucz = "pit.br_limit_cbr"
+nazwa = "Limit kosztów budynków i usług centrum B+R w procencie przychodu"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2018-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2017/2201", jednostka = "art. 1 pkt 2 lit. d" }
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26e ust. 3c" }]
+
 [[fakt]]
 klucz = "pit.darowizna_procent"
 nazwa = "Procent dochodu, do którego odlicza się darowizny"

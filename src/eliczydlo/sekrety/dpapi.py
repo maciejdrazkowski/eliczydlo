@@ -98,3 +98,29 @@ def odszyfruj(szyfrogram_b64: str) -> bytes:
     dane = ctypes.string_at(wyjscie.pbData, wyjscie.cbData)
     ctypes.windll.kernel32.LocalFree(wyjscie.pbData)
     return dane
+
+
+def zaszyfruj(wartosc: str) -> str:
+    """Szyfruje hasło DPAPI konta Windows i oddaje szyfrogram w base64, gotowy do wpisu w `secrets.toml`. Działa tylko na Windows."""
+    if sys.platform != "win32":
+        raise Odmowa(
+            kod="sekrety.dpapi_nie_windows",
+            komunikat=f"DPAPI działa wyłącznie na Windows, a program działa na {sys.platform!r}. Hasła nie da się tu zaszyfrować.",
+            co_dalej="Zaszyfruj hasło na koncie Windows, na którym program będzie działał.",
+        )
+    dane = wartosc.encode("utf-8")
+    bufor = ctypes.create_string_buffer(dane, len(dane))
+    wejscie = _BLOB(len(dane), ctypes.cast(bufor, ctypes.POINTER(ctypes.c_char)))
+    wyjscie = _BLOB()
+    ok = ctypes.windll.crypt32.CryptProtectData(
+        ctypes.byref(wejscie), None, None, None, None, 0, ctypes.byref(wyjscie)
+    )
+    if not ok:
+        raise Odmowa(
+            kod="sekrety.dpapi_nie_zaszyfrowano",
+            komunikat="Windows nie zaszyfrował hasła DPAPI.",
+            co_dalej="Spróbuj ponownie na koncie Windows, na którym program będzie działał.",
+        )
+    szyfrogram = ctypes.string_at(wyjscie.pbData, wyjscie.cbData)
+    ctypes.windll.kernel32.LocalFree(wyjscie.pbData)
+    return base64.b64encode(szyfrogram).decode("ascii")

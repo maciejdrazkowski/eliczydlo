@@ -256,7 +256,7 @@ def test_zmieniony_skrot_pliku_crd_daje_zgloszenie_z_dwoma_skrotami(tmp_path: Pa
     zrodla = zrodla_spolne()
     zrodla.dodaj(WZOR_CRD + "schemat.xsd", xsd(WZOR_CRD, "<!-- zmienione u źródła -->"))
     raport = _czujka.Raport()
-    sprawdz_wzory.sprawdz_skroty(raport, zrodla, katalog, zrodla.zalaczniki, {sprawdz_wzory.ZNANA_WERSJA_KEDU: KEDU_URL})
+    sprawdz_wzory.sprawdz_skroty(raport, zrodla, (katalog,), zrodla.zalaczniki, {sprawdz_wzory.ZNANA_WERSJA_KEDU: KEDU_URL})
     assert len(raport.zmiany) == 1
     zmiana = raport.zmiany[0]
     assert zmiana.tytul.startswith("Wzory: plik JPK_V7M(9)_schemat.xsd różni się od źródła (skrót źródła ")
@@ -271,7 +271,7 @@ def test_odpowiedz_niebedaca_xsd_to_ostrzezenie_nie_zmiana(tmp_path: Path) -> No
     zrodla = zrodla_spolne()
     zrodla.dodaj(WZOR_CRD + "schemat.xsd", b"<html><head><title>Nieprawidlowy adres</title></head></html>")
     raport = _czujka.Raport()
-    sprawdz_wzory.sprawdz_skroty(raport, zrodla, katalog, zrodla.zalaczniki, {sprawdz_wzory.ZNANA_WERSJA_KEDU: KEDU_URL})
+    sprawdz_wzory.sprawdz_skroty(raport, zrodla, (katalog,), zrodla.zalaczniki, {sprawdz_wzory.ZNANA_WERSJA_KEDU: KEDU_URL})
     assert raport.zmiany == []
     assert len(raport.ostrzezenia) == 1 and "nie jest schemą XSD" in raport.ostrzezenia[0]
 
@@ -281,7 +281,7 @@ def test_plik_bez_adresu_jest_pomijany_z_powodem(tmp_path: Path) -> None:
     katalog.mkdir()
     (katalog / "xmldsig-core-schema.xsd").write_bytes(xsd("http://www.w3.org/2000/09/xmldsig#"))
     raport = _czujka.Raport()
-    sprawdz_wzory.sprawdz_skroty(raport, FikcyjneZrodla(), katalog, {}, {})
+    sprawdz_wzory.sprawdz_skroty(raport, FikcyjneZrodla(), (katalog,), {}, {})
     assert raport.zmiany == [] and raport.ostrzezenia == []
     assert len(raport.sprawdzone) == 1 and raport.sprawdzone[0].startswith("xmldsig-core-schema.xsd: bez porównania (")
 
@@ -302,26 +302,24 @@ def test_plik_bez_zrodla_to_blad_konfiguracji(tmp_path: Path) -> None:
 
 
 def test_kazdy_xsd_katalogu_programu_ma_zrodlo() -> None:
-    katalog = sprawdz_wzory.KATALOG_DOMYSLNY
+    pliki = sprawdz_wzory.pliki_schematow(sprawdz_wzory.katalogi(sprawdz_wzory.KORZEN_ZRODEL))
     zalaczniki = {z.nazwa: "https://www.gov.pl/attachment/fikcyjny" for z in sprawdz_wzory.ZRODLA_JAWNE.values() if isinstance(z, sprawdz_wzory.ZalacznikStrony)}
-    pliki = sorted(plik.name for plik in katalog.glob("*.xsd"))
     assert len(pliki) >= 45
     zrodla_jawne = set(sprawdz_wzory.ZRODLA_JAWNE) | set(sprawdz_wzory.BEZ_ADRESU)
-    assert not zrodla_jawne - set(pliki), "wpisy o plikach, których nie ma w katalogu"
-    for nazwa in pliki:
-        zrodlo = sprawdz_wzory.zrodlo_pliku(nazwa, sprawdz_wzory.target_namespace((katalog / nazwa).read_bytes()), zalaczniki, {sprawdz_wzory.ZNANA_WERSJA_KEDU: "https://bip.zus.pl/fikcyjny"})
+    assert not zrodla_jawne - set(pliki), "wpisy o plikach, których nie ma w katalogach"
+    for nazwa, plik in pliki.items():
+        zrodlo = sprawdz_wzory.zrodlo_pliku(nazwa, sprawdz_wzory.target_namespace(plik.read_bytes()), zalaczniki, {sprawdz_wzory.ZNANA_WERSJA_KEDU: "https://bip.zus.pl/fikcyjny"})
         assert zrodlo is not None or nazwa in sprawdz_wzory.BEZ_ADRESU
-    assert [nazwa for nazwa in pliki if nazwa in sprawdz_wzory.BEZ_ADRESU] == ["xmldsig-core-schema.xsd"]
+    assert [nazwa for nazwa in sorted(pliki) if nazwa in sprawdz_wzory.BEZ_ADRESU] == ["xmldsig-core-schema.xsd"]
 
 
 def test_kazdy_lokalny_xsd_ze_zrodlem_przechodzi_kontrole_schematu() -> None:
     """Prawdziwy plik z CRD, którego korzeń to `<schema` bez prefiksu (CountryCode.xsd), nie może być odrzucany
     jako odpowiedź bez schematu: inaczej każdy bieg czujki zgłasza awarię źródła."""
-    katalog = sprawdz_wzory.KATALOG_DOMYSLNY
-    for plik in sorted(katalog.glob("*.xsd")):
-        if plik.name in sprawdz_wzory.BEZ_ADRESU:
+    for nazwa, plik in sorted(sprawdz_wzory.pliki_schematow(sprawdz_wzory.katalogi(sprawdz_wzory.KORZEN_ZRODEL)).items()):
+        if nazwa in sprawdz_wzory.BEZ_ADRESU:
             continue
-        assert sprawdz_wzory.wyglada_jako_xsd(plik.read_bytes()), plik.name
+        assert sprawdz_wzory.wyglada_jako_xsd(plik.read_bytes()), nazwa
 
 
 def test_korzen_schematu_z_domyslna_przestrzenia_jest_schema() -> None:
@@ -329,6 +327,74 @@ def test_korzen_schematu_z_domyslna_przestrzenia_jest_schema() -> None:
     strona = b'<?xml version="1.0"?>\n<html><head><title>Nieprawidlowy adres</title></head></html>'
     assert sprawdz_wzory.wyglada_jako_xsd(schema)
     assert not sprawdz_wzory.wyglada_jako_xsd(strona)
+
+
+# --- Katalogi schematów: stary w core i katalogi modułów ---
+
+WZOR_MODULU = "http://crd.gov.pl/wzor/2030/01/05/90004/"
+
+
+def _korzen_z_katalogami(tmp_path: Path, *, stary: bool, nowy: bool) -> tuple[Path, Path, Path]:
+    """Korzeń `src` z katalogiem starym i modułowym; zwraca korzeń, stary i nowy katalog."""
+    korzen = tmp_path / "src"
+    katalog_stary = korzen / "eliczydlo" / "core" / "schematy_xsd"
+    katalog_nowy = korzen / "eliczydlo" / "moduly" / "fikcyjny" / "schematy"
+    if stary:
+        katalog_stary.mkdir(parents=True)
+    if nowy:
+        katalog_nowy.mkdir(parents=True)
+    return korzen, katalog_stary, katalog_nowy
+
+
+def test_sprawdzone_sa_stary_katalog_i_katalog_modulu(tmp_path: Path) -> None:
+    korzen, stary, nowy = _korzen_z_katalogami(tmp_path, stary=True, nowy=True)
+    (stary / "Stary.xsd").write_bytes(xsd(WZOR_CRD))
+    (nowy / "Nowy.xsd").write_bytes(xsd(WZOR_MODULU))
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(WZOR_CRD + "schemat.xsd", xsd(WZOR_CRD))
+    zrodla.dodaj(WZOR_MODULU + "schemat.xsd", xsd(WZOR_MODULU))
+    assert sprawdz_wzory.katalogi(korzen) == (stary, nowy)
+    raport = _czujka.Raport()
+    sprawdz_wzory.sprawdz_skroty(raport, zrodla, sprawdz_wzory.katalogi(korzen), {}, {})
+    assert raport.zmiany == [] and raport.ostrzezenia == []
+    assert [wpis.split(":")[0] for wpis in raport.sprawdzone] == ["Nowy.xsd", "Stary.xsd"]
+
+
+def test_bez_starego_katalogu_sprawdzone_sa_tylko_nowe(tmp_path: Path) -> None:
+    korzen, _, nowy = _korzen_z_katalogami(tmp_path, stary=False, nowy=True)
+    (nowy / "Nowy.xsd").write_bytes(xsd(WZOR_MODULU))
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(WZOR_MODULU + "schemat.xsd", xsd(WZOR_MODULU))
+    assert sprawdz_wzory.katalogi(korzen) == (nowy,)
+    raport = _czujka.Raport()
+    sprawdz_wzory.sprawdz_skroty(raport, zrodla, sprawdz_wzory.katalogi(korzen), {}, {})
+    assert len(raport.sprawdzone) == 1 and raport.sprawdzone[0].startswith("Nowy.xsd: skrót zgodny z ")
+
+
+def test_ta_sama_nazwa_z_inna_suma_to_blad_z_obiema_sciezkami(tmp_path: Path) -> None:
+    korzen, stary, nowy = _korzen_z_katalogami(tmp_path, stary=True, nowy=True)
+    (stary / "Wspolny.xsd").write_bytes(xsd(WZOR_CRD, "<!-- stary -->"))
+    (nowy / "Wspolny.xsd").write_bytes(xsd(WZOR_CRD, "<!-- nowy -->"))
+    with pytest.raises(sprawdz_wzory.BladKonfiguracji) as info:
+        sprawdz_wzory.pliki_schematow(sprawdz_wzory.katalogi(korzen))
+    assert str(stary / "Wspolny.xsd") in str(info.value)
+    assert str(nowy / "Wspolny.xsd") in str(info.value)
+
+
+def test_ta_sama_nazwa_z_ta_sama_suma_to_jeden_plik(tmp_path: Path) -> None:
+    korzen, stary, nowy = _korzen_z_katalogami(tmp_path, stary=True, nowy=True)
+    (stary / "Wspolny.xsd").write_bytes(xsd(WZOR_CRD))
+    (nowy / "Wspolny.xsd").write_bytes(xsd(WZOR_CRD))
+    assert sprawdz_wzory.pliki_schematow(sprawdz_wzory.katalogi(korzen)) == {"Wspolny.xsd": stary / "Wspolny.xsd"}
+
+
+def test_brak_xsd_i_brak_katalogu_to_blad(tmp_path: Path) -> None:
+    pusty = tmp_path / "pusty"
+    pusty.mkdir()
+    with pytest.raises(sprawdz_wzory.BladKonfiguracji, match="brak plików XSD"):
+        sprawdz_wzory.pliki_schematow((pusty,))
+    with pytest.raises(sprawdz_wzory.BladKonfiguracji, match="nie istnieje"):
+        sprawdz_wzory.pliki_schematow((tmp_path / "brak",))
 
 
 # --- Błąd sieci i układ strony ---
@@ -339,7 +405,7 @@ POZA_OKNEM = date(2030, 10, 15)
 
 
 def test_blad_sieci_daje_ostrzezenie_bez_zgloszenia(tmp_path: Path) -> None:
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=POZA_OKNEM)
+    raport = sprawdz_wzory.sprawdz((katalog_spolny(tmp_path),), FikcyjneZrodla(), dzis=POZA_OKNEM)
     assert raport.zmiany == []
     # 5 indeksów i 6 plików ze źródłem; plik bez adresu nie jest pobierany
     assert len(raport.ostrzezenia) == 11, raport.ostrzezenia
@@ -362,7 +428,7 @@ def test_strona_w_innym_ukladzie_to_ostrzezenie_nie_zmiana() -> None:
 
 def test_pelny_bieg_bez_zmian(tmp_path: Path) -> None:
     zrodla = zrodla_spolne()
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), zrodla, dzis=POZA_OKNEM)
+    raport = sprawdz_wzory.sprawdz((katalog_spolny(tmp_path),), zrodla, dzis=POZA_OKNEM)
     assert raport.zmiany == []
     assert raport.ostrzezenia == []
     # 5 indeksów + 6 plików ze zgodnym skrótem + 1 plik bez adresu
@@ -472,13 +538,13 @@ def test_okno_wariantow_crd_od_1_listopada_do_31_stycznia(dzis: date, rok: int |
 def test_warianty_crd_daja_jedno_zgloszenie_w_oknie(tmp_path: Path) -> None:
     katalog = katalog_spolny(tmp_path)
     # Brak wszystkich źródeł (11 ostrzeżeń) nie zmienia tego, że zgłoszenie jest.
-    raport = sprawdz_wzory.sprawdz(katalog, FikcyjneZrodla(), dzis=date(2026, 11, 15))
+    raport = sprawdz_wzory.sprawdz((katalog,), FikcyjneZrodla(), dzis=date(2026, 11, 15))
     assert len(raport.ostrzezenia) == 11
     gh = FikcyjnyGh(otwarte=[])
     assert _czujka.zglos(raport, gh) == [TYTUL_CRD_NA_2027]
 
     # 15.01 tego samego okna: zgłoszenie jest otwarte, więc drugi bieg nie tworzy duplikatu.
-    raport = sprawdz_wzory.sprawdz(katalog, FikcyjneZrodla(), dzis=date(2027, 1, 15))
+    raport = sprawdz_wzory.sprawdz((katalog,), FikcyjneZrodla(), dzis=date(2027, 1, 15))
     assert [zmiana.tytul for zmiana in raport.zmiany] == [TYTUL_CRD_NA_2027]
     gh = FikcyjnyGh(otwarte=[TYTUL_CRD_NA_2027])
     assert _czujka.zglos(raport, gh) == []
@@ -486,7 +552,7 @@ def test_warianty_crd_daja_jedno_zgloszenie_w_oknie(tmp_path: Path) -> None:
 
 
 def test_przed_oknem_nie_ma_zgloszenia_wariantow_crd(tmp_path: Path) -> None:
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=date(2026, 10, 15))
+    raport = sprawdz_wzory.sprawdz((katalog_spolny(tmp_path),), FikcyjneZrodla(), dzis=date(2026, 10, 15))
     assert raport.zmiany == []
     gh = FikcyjnyGh(otwarte=[])
     assert _czujka.zglos(raport, gh) == []

@@ -1,10 +1,11 @@
 """Czujka nowych wzorów dokumentów MF i ZUS oraz zgodności skopiowanych schem XSD.
 
-    python3 scripts/sprawdz_wzory.py [--zglos] [--katalog KATALOG]
+    python3 scripts/sprawdz_wzory.py [--zglos] [--katalog KATALOG ...]
 
-Dwa sprawdzenia, po jednym zgłoszeniu na każdą zmianę u źródła:
+Dwa sprawdzenia, po jednym zgłoszeniu na każdą zmianę u źródła, i trzecie,
+czy każda czcionka w kole ma licencję:
 
-1. Skrót (SHA-256) każdego pliku `*.xsd` z katalogu schematów porównany z
+1. Skrót (SHA-256) każdego pliku `*.xsd` z katalogów schematów (`katalogi`) porównany z
    plikiem pod jego oficjalnym adresem. Adres wychodzi z `targetNamespace`
    pliku, bo MF trzyma się reguły: wzór w Centralnym Repozytorium Wzorów
    (`http://crd.gov.pl/wzor/RRRR/MM/DD/ID/`) leży pod `schemat.xsd`, schemat
@@ -41,16 +42,18 @@ import json
 import os
 import re
 import sys
+import tomllib
 import urllib.parse
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, linki, pobierz, sha256, tekst, wypisz, zglos  # noqa: E402
 
-KATALOG_DOMYSLNY = Path(__file__).resolve().parent.parent / "eliczydlo" / "core" / "schematy_xsd"
+#: Katalog `src/`: od niego liczą się katalogi schematów (`katalogi`) i `pyproject.toml`.
+KORZEN_ZRODEL = Path(__file__).resolve().parent.parent
 
 # --- Strony indeksów: tu pojawia się następca wzoru, którego używamy ---
 
@@ -388,9 +391,44 @@ def zrodlo_pliku(nazwa: str, namespace: str | None, zalaczniki: dict[str, str], 
     return adres, "Centralnym Repozytorium Wzorów"
 
 
-def sprawdz_skroty(raport: Raport, pobierz: Pobieracz, katalog: Path, zalaczniki: dict[str, str], kedu: dict[str, str]) -> None:
-    for plik in sorted(katalog.glob("*.xsd")):
-        nazwa = plik.name
+def katalogi(korzen: Path) -> tuple[Path, ...]:
+    """Katalogi schematów XSD pod `korzen`: `core/schematy_xsd`, dopóki istnieje, i każdy `moduly/*/schematy`.
+
+    Stary katalog jest sprawdzany, dopóki istnieje, bo moduły przenoszą z niego schematy po kolei.
+    """
+    pakiet = korzen / "eliczydlo"
+    stary = pakiet / "core" / "schematy_xsd"
+    nowe = sorted(katalog for katalog in pakiet.glob("moduly/*/schematy") if katalog.is_dir())
+    return ((stary,) if stary.is_dir() else ()) + tuple(nowe)
+
+
+def sciezka_w_repozytorium(plik: Path) -> str:
+    """Ścieżka od korzenia repozytorium, żeby zgłoszenie i ostrzeżenie wskazywały ten sam plik na każdym runnerze."""
+    try:
+        return plik.resolve().relative_to(KORZEN_ZRODEL.parent).as_posix()
+    except ValueError:
+        return plik.as_posix()
+
+
+def pliki_schematow(katalogi: tuple[Path, ...]) -> dict[str, Path]:
+    """Nazwa pliku XSD -> ścieżka we wszystkich katalogach; ta sama nazwa musi mieć w każdym z nich tę samą sumę."""
+    wynik: dict[str, Path] = {}
+    for katalog in katalogi:
+        if not katalog.is_dir():
+            raise BladKonfiguracji(f"katalog schematów nie istnieje: {katalog}")
+        for plik in sorted(katalog.glob("*.xsd")):
+            poprzedni = wynik.get(plik.name)
+            if poprzedni is None:
+                wynik[plik.name] = plik
+            elif sha256(poprzedni.read_bytes()) != sha256(plik.read_bytes()):
+                raise BladKonfiguracji(f"{plik.name}: ta sama nazwa z inną sumą w {poprzedni} i w {plik}")
+    if not wynik:
+        raise BladKonfiguracji(f"brak plików XSD w katalogach: {', '.join(str(k) for k in katalogi)}")
+    return wynik
+
+
+def sprawdz_skroty(raport: Raport, pobierz: Pobieracz, katalogi: tuple[Path, ...], zalaczniki: dict[str, str], kedu: dict[str, str]) -> None:
+    for nazwa, plik in sorted(pliki_schematow(katalogi).items()):
         if nazwa in BEZ_ADRESU:
             raport.sprawdzone.append(f"{nazwa}: bez porównania ({BEZ_ADRESU[nazwa]})")
             continue
@@ -417,6 +455,7 @@ def sprawdz_skroty(raport: Raport, pobierz: Pobieracz, katalog: Path, zalaczniki
                 tytul=f"Wzory: plik {nazwa} różni się od źródła (skrót źródła {skrot_zdalny[:12]})",
                 tresc=(
                     f"Lokalna kopia `{nazwa}` nie jest bajt w bajt tym, co dziś serwuje źródło: {opis}.\n\n"
+                    f"Plik do zmiany: `{sciezka_w_repozytorium(plik)}`\n\n"
                     f"Adres: {adres}\n\n"
                     f"Skrót lokalny: {skrot_lokalny}\n\n"
                     f"Skrót źródła: {skrot_zdalny}\n\n"
@@ -474,7 +513,46 @@ def sprawdz_warianty_crd(raport: Raport, dzis: date) -> None:
     )
 
 
-def sprawdz(katalog: Path, pobierz: Pobieracz = pobierz, dzis: date | None = None) -> Raport:
+# --- Czcionki w kole ---
+
+#: Rozszerzenia czcionek, które program dołącza do koła razem z licencją.
+ROZSZERZENIA_CZCIONEK = frozenset({".ttf", ".otf", ".woff2"})
+#: Tekst licencji, po którym pozna się plik LICENSE. Sam plik o innej treści nie dowodzi, że czcionkę wolno rozpowszechniać.
+TEKST_LICENCJI_CZCIONEK = "SIL OPEN FONT LICENSE Version 1.1"
+
+
+def wzorce_kola(pyproject: Path) -> tuple[str, ...]:
+    """Wzorce `package-data` pakietu `eliczydlo`: to, co `pip wheel` bierze do koła."""
+    dane = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    wzorce: object = dane["tool"]["setuptools"]["package-data"]["eliczydlo"]
+    if not isinstance(wzorce, list) or not all(isinstance(wzorzec, str) for wzorzec in wzorce):
+        raise BladKonfiguracji(f"{pyproject}: package-data eliczydlo nie jest listą napisów")
+    return tuple(wzorce)
+
+
+def problemy_czcionek(pakiet: Path, wzorce: tuple[str, ...]) -> list[str]:
+    """Czcionki pod `pakiet` bez licencji w tym samym katalogu albo poza kołem: jeden opis na problem.
+
+    Czcionka trafia do koła razem z programem, więc jej licencja musi być obok niej i w tym samym kole.
+    """
+    problemy: list[str] = []
+    for czcionka in sorted(p for p in pakiet.rglob("*") if p.suffix in ROZSZERZENIA_CZCIONEK and p.is_file()):
+        licencje = [
+            p
+            for p in sorted(czcionka.parent.glob("LICENSE*"))
+            if p.is_file() and TEKST_LICENCJI_CZCIONEK in p.read_text(encoding="utf-8", errors="replace")
+        ]
+        if not licencje:
+            problemy.append(f"{sciezka_w_repozytorium(czcionka)}: brak pliku LICENSE* z tekstem „{TEKST_LICENCJI_CZCIONEK}” w tym katalogu")
+            continue
+        for plik in (czcionka, licencje[0]):
+            wzgledna = PurePosixPath(plik.relative_to(pakiet).as_posix())
+            if not any(wzgledna.full_match(wzorzec) for wzorzec in wzorce):
+                problemy.append(f"{sciezka_w_repozytorium(plik)}: poza kołem, brak wzorca w package-data")
+    return problemy
+
+
+def sprawdz(katalogi: tuple[Path, ...], pobierz: Pobieracz = pobierz, dzis: date | None = None) -> Raport:
     raport = Raport()
     sprawdz_warianty_crd(raport, date.today() if dzis is None else dzis)
     sprawdz_indeks_crd_jpk_vat(raport, pobierz)
@@ -482,16 +560,17 @@ def sprawdz(katalog: Path, pobierz: Pobieracz = pobierz, dzis: date | None = Non
     sprawdz_indeks_ksef_docs(raport, pobierz, "faktury/schemy/FA", ZNANE_SCHEMATY_FA, "faktur FA")
     sprawdz_indeks_ksef_docs(raport, pobierz, "faktury/upo/schemy", ZNANE_SCHEMATY_UPO, "UPO")
     kedu = sprawdz_indeks_zus(raport, pobierz)
-    sprawdz_skroty(raport, pobierz, katalog, zalaczniki, kedu)
+    sprawdz_skroty(raport, pobierz, katalogi, zalaczniki, kedu)
     return raport
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Czujka nowych wzorów dokumentów MF i ZUS oraz zgodności skopiowanych schem XSD.")
     parser.add_argument("--zglos", action="store_true", help="tworzy zgłoszenia zmian bez otwartego zgłoszenia o tym tytule")
-    parser.add_argument("--katalog", type=Path, default=KATALOG_DOMYSLNY, help="katalog schematów XSD (domyślnie ten programu)")
+    parser.add_argument("--katalog", type=Path, action="append", metavar="KATALOG", help="katalog schematów XSD, można podać kilka razy (domyślnie katalogi programu)")
     argumenty = parser.parse_args(argv)
-    raport = sprawdz(argumenty.katalog, pobierz)
+    raport = sprawdz(tuple(argumenty.katalog) if argumenty.katalog else katalogi(KORZEN_ZRODEL), pobierz)
+    raport.ostrzezenia.extend(problemy_czcionek(KORZEN_ZRODEL / "eliczydlo", wzorce_kola(KORZEN_ZRODEL / "pyproject.toml")))
     if argumenty.zglos:
         zglos(raport)
     wypisz(raport)

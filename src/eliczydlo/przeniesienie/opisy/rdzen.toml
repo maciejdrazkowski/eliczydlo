@@ -594,3 +594,71 @@ source = "TEKST_PUSTY_TO_NULL"
 reason = "TEKST_PUSTY_TO_NULL"
 entity_id = "ENTITY_ID"
 encja_id = "CALKOWITA"
+
+# Otwarta likwidacja (migracje 0197 i 0202). Daty są zdarzeniami `zdarzenie_podmiotu`, a okresy wiążą się przez
+# `okres_obrotowy`: przeniesienie sprawdza je przy ładowaniu, a odtworzenie bierze numery z przeniesienie_id.
+# Przyczyna, likwidatorzy i cztery kolumny okresu zostają puste, bo stary program ich nie zapisywał.
+[[tabela]]
+stara = "likwidacja"
+nowe = ["likwidacja", "zdarzenie_podmiotu"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, zo.data AS data_otwarcia, zg.data AS data_ogloszenia,
+  l.podstawa,
+  (SELECT CAST(pi.stare_id AS INTEGER) FROM okres_obrotowy o
+    JOIN przeniesienie_id pi ON pi.nowa_tabela = 'okres_obrotowy' AND pi.nowe_id = o.id AND pi.stara_tabela = 'okres_obrotowy'
+    WHERE o."do" = date(zo.data, '-1 day')) AS okres_przed_id,
+  (SELECT CAST(pi.stare_id AS INTEGER) FROM okres_obrotowy o
+    JOIN przeniesienie_id pi ON pi.nowa_tabela = 'okres_obrotowy' AND pi.nowe_id = o.id AND pi.stara_tabela = 'okres_obrotowy'
+    WHERE o.od = zo.data) AS okres_id,
+  l.utworzono AS utworzono_ts
+  FROM likwidacja l
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'likwidacja' AND p.nowe_id = l.id AND p.stara_tabela = 'likwidacja'
+  JOIN zdarzenie_podmiotu zo ON zo.id = l.otwarcie_id
+  LEFT JOIN zdarzenie_podmiotu zg ON zg.rodzaj = 'ogloszenie_likwidacji' AND zg.cofa_id IS NULL
+    AND zg.id NOT IN (SELECT cofa_id FROM zdarzenie_podmiotu WHERE cofa_id IS NOT NULL)"""
+[tabela.kolumny]
+id = "CALKOWITA"
+data_otwarcia = "DATA"
+data_ogloszenia = "DATA"
+podstawa = "TEKST"
+okres_przed_id = "CALKOWITA"
+okres_id = "CALKOWITA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+[tabela.chwile]
+utworzono_ts = "0197"
+
+# Daty otwarcia i ogłoszenia po obu stronach, oraz liczba likwidacji (stary program pozwala na jedną).
+[[kontrola]]
+nazwa = "likwidacja: liczba wierszy"
+kolumny = ["likwidacja.id"]
+stary = "SELECT COUNT(*) FROM likwidacja"
+nowy = "SELECT COUNT(*) FROM likwidacja"
+
+[[kontrola]]
+nazwa = "likwidacja: daty otwarcia"
+kolumny = ["likwidacja.data_otwarcia"]
+stary = "SELECT group_concat(d) FROM (SELECT data_otwarcia AS d FROM likwidacja ORDER BY d)"
+nowy = "SELECT group_concat(d) FROM (SELECT z.data AS d FROM likwidacja l JOIN zdarzenie_podmiotu z ON z.id = l.otwarcie_id ORDER BY d)"
+
+[[kontrola]]
+nazwa = "likwidacja: daty ogłoszenia"
+kolumny = ["likwidacja.data_ogloszenia"]
+stary = "SELECT group_concat(d) FROM (SELECT data_ogloszenia AS d FROM likwidacja WHERE data_ogloszenia IS NOT NULL ORDER BY d)"
+nowy = "SELECT group_concat(d) FROM (SELECT data AS d FROM zdarzenie_podmiotu WHERE rodzaj = 'ogloszenie_likwidacji' ORDER BY d)"
+
+# Wiersze dopisane po przełączeniu nie były w przeniesieniu, więc tylko one są blokowane.
+[[blokada_cofniecia]]
+tabela = "likwidacja"
+warunek = "id > 0"
+opis = "otwarcie likwidacji dopisane po przełączeniu"
+
+[[blokada_cofniecia]]
+tabela = "likwidacja_czynnosc"
+warunek = "id > 0"
+opis = "czynność likwidacji dopisana po przełączeniu"
+
+[[blokada_cofniecia]]
+tabela = "wyplata_wspolnika"
+warunek = "id > 0"
+opis = "wypłata wspólnika dopisana po przełączeniu"

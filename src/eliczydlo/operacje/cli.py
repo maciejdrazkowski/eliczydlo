@@ -93,6 +93,7 @@ SPIS_MODUL = "operacje"
 # Zadania w tle i zdalne wejście to polecenia programu, obok modułów operacji
 ZADANIA_POLECENIE = "zadania"
 ZDALNIE_POLECENIE = "zdalnie"
+MCP_POLECENIE = "mcp"
 ZAKRESY_ZDALNE = ("odczyt", "pelny")
 
 
@@ -140,6 +141,8 @@ def zbuduj_parser(rejestr: Rejestr) -> argparse.ArgumentParser:
     zdalnie_parser.add_argument("--config", type=Path, required=True, help="config firmy")
     zdalnie_parser.add_argument("--zakres", choices=ZAKRESY_ZDALNE, required=True, help="zakres klucza zdalnego")
     zdalnie_parser.add_argument("--osoba", required=True, help="osoba, na której wykonuje się polecenie")
+    mcp_parser = moduly.add_parser(MCP_POLECENIE, help="serwer MCP tylko do odczytu, na stdio", allow_abbrev=False)
+    mcp_parser.add_argument("--config", type=Path, required=True, help="config firmy")
     operacje = rejestr.wszystkie()
     for modul in sorted({_modul(op) for op in operacje}):
         modul_parser = moduly.add_parser(modul, help=f"operacje modułu {modul}", allow_abbrev=False)
@@ -249,6 +252,8 @@ def main(argv: list[str], sr: Srodowisko | None = None) -> int:
         return zadania.uruchom(tuple(_sciezki(ns, "config")), srodowisko)
     if modul == ZDALNIE_POLECENIE:
         return _zdalnie(srodowisko, ns)
+    if modul == MCP_POLECENIE:
+        return _mcp(srodowisko, ns)
     try:
         return _uruchom(srodowisko, _operacja(ns), ns, argv)
     except Odmowa as odmowa:
@@ -277,6 +282,16 @@ def _zdalnie(sr: Srodowisko, ns: argparse.Namespace) -> int:
         osoba=osoba,
         sr=sr,
     )
+
+
+def _mcp(sr: Srodowisko, ns: argparse.Namespace) -> int:
+    # Pakiet mcp to dodatek, więc moduł serwera importuje się dopiero przy poleceniu
+    from eliczydlo.operacje import mcp
+
+    config = _sciezka(ns, "config")
+    if config is None:
+        return _skladnia("mcp wymaga --config")
+    return mcp.uruchom(config, sr)
 
 
 def _spis(rejestr: Rejestr, json_wyj: bool) -> int:

@@ -1,0 +1,86 @@
+opis = "Przyczyna to umowa spółki: terminy jak w przykładzie 002, wierzyciele do 15.06.2027."
+na_dzien = 2027-03-01
+brak = ["umowa_z_wzorca", "podzial", "zobowiazania_splacone"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+otwarcie = 2027-03-01
+przyczyna = "UMOWA_SPOLKI"
+ogloszenie = 2027-03-15
+likwidatorzy_sadowi = false
+
+[[fakt]]
+id = "wezwanie"
+klucz = "rdzen.likwidacja_wezwanie"
+czesc = "miesiecy_po"
+wartosc = "3"
+dzien = 2027-03-15
+podstawy = [1, 2]
+
+[[fakt]]
+id = "podzial"
+klucz = "rdzen.likwidacja_podzial_majatku"
+czesc = "miesiecy_po"
+wartosc = "6"
+dzien = 2027-03-15
+podstawy = [3, 2]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 279"
+cytat = "w terminie trzech miesięcy od dnia tego ogłoszenia"
+
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 115"
+cytat = "termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 286 § 1"
+cytat = "nie może nastąpić przed upływem sześciu miesięcy od daty ogłoszenia o otwarciu likwidacji"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 275 § 2"
+cytat = "nie można dokonywać podziału majątku spółki przed spłaceniem wszystkich zobowiązań"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 274 § 2"
+cytat = "Likwidację prowadzi się pod firmą spółki z dodaniem oznaczenia „w likwidacji”."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116b § 1"
+cytat = "Likwidatorzy spółki, z wyjątkiem likwidatorów ustanowionych przez sąd, odpowiadają za zaległości podatkowe"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 2"
+cytat = "uchwała wspólników o rozwiązaniu spółki, stwierdzona protokołem sporządzonym przez notariusza"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 2(1)"
+cytat = "w przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy"
+
+[ustalenia]
+oznaczenie_firmy = "w likwidacji"
+odpowiadaja_likwidatorzy = true
+ogloszono = true
+ogloszenie_przed_otwarciem = false
+"rdzen.likwidacja_wezwanie" = 2027-06-15
+"rdzen.likwidacja_wezwanie.ustawowy" = 2027-06-15
+"rdzen.likwidacja_podzial_majatku" = 2027-09-15
+"rdzen.likwidacja_podzial_majatku.ustawowy" = 2027-09-15
+podzial_od = 2027-09-16
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

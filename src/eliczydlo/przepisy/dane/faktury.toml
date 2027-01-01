@@ -113,3 +113,96 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "MP/2026/1231", jednostka = "pkt 2" }
 wartosc = "0.1375"
 podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2026/1231", jednostka = "pkt 2" }]
+
+# Obowiązek wystawiania faktur ustrukturyzowanych: od 1.02.2026. Datę daje art. 23 ustawy DU/2023/1598 w brzmieniu zmiany DU/2024/852.
+[[okres]]
+klucz = "faktury.obowiazek_ksef"
+nazwa = "Obowiązek wystawiania faktur ustrukturyzowanych"
+
+[[okres.wersja]]
+od = 2026-02-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ga ust. 1" }]
+zbior = ["K1-001", "K1-004"]
+
+# Próg sprzedaży z 2024 r. dla podatników, którzy mogli wystawiać faktury poza KSeF do 31.03.2026.
+[[fakt]]
+klucz = "faktury.limit_sprzedazy_2024"
+nazwa = "Limit sprzedaży z podatkiem w 2024 r. dla odroczenia KSeF"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktur"
+
+[[fakt.wersja]]
+od = 2026-02-01
+do = 2026-03-31
+koniec = "uchylony"
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145l" }
+wartosc = "200000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145l" }]
+zbior = ["K1-002"]
+
+[[okres]]
+klucz = "faktury.poza_ksef_145l"
+nazwa = "Okres odroczenia KSeF dla podatników do 200 mln zł sprzedaży w 2024 r."
+gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktur"
+
+[[okres.wersja]]
+od = 2026-02-01
+do = 2026-03-31
+koniec = "uchylony"
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145l" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145l" }]
+zbior = ["K1-003"]
+
+# Miesięczny limit wartości sprzedaży z fakturami poza KSeF od 1.04.2026 do 31.12.2026.
+[[fakt]]
+klucz = "faktury.limit_poza_ksef"
+nazwa = "Miesięczny limit wartości sprzedaży z fakturami poza KSeF"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktur"
+
+[[fakt.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }]
+zbior = ["K1-005"]
+
+[[okres]]
+klucz = "faktury.poza_ksef_145m"
+nazwa = "Limit miesięczny dla faktur poza KSeF"
+gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktur"
+
+[[okres.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 145m ust. 2" }]
+zbior = ["K1-006", "K1-007"]
+
+# Wyjątek dla faktur z kas rejestrujących i paragonów uznanych za faktury (art. 145n), do 31.12.2026.
+[[okres]]
+klucz = "faktury.poza_ksef_145n"
+nazwa = "Wyjątek dla faktur z kas rejestrujących i paragonów uznanych za faktury"
+gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktur"
+
+[[okres.wersja]]
+od = 2026-02-01
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145n ust. 1" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 1" }, { eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 2" }]
+zbior = ["K1-008", "K1-009", "K1-010"]

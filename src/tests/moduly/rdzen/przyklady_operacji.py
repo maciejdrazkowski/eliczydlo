@@ -12,13 +12,20 @@ from datetime import date
 
 from eliczydlo.moduly.rdzen.dane import WynikSkrotow, ZalozonaFirma
 from eliczydlo.moduly.rdzen.przepisy import BrakPrzepisu, WynikBrakow
+from eliczydlo.moduly.rdzen.dane_kopie import StanKopii
 from eliczydlo.moduly.rdzen.dane_zapisy import ListaWpisow
 from eliczydlo.przepisy.zbior import AKTY_PLIK
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.pliki import Plik
+from eliczydlo.moduly.rdzen.dane_kurs import ListaKursow
+from eliczydlo.moduly.rdzen.dane_wersja import WynikWersji
+from eliczydlo.moduly.rdzen.usluga_wersja import odmowa_nieznana, wersja_programu
+from eliczydlo.silnik.porty import Wydanie
+from tests.atrapy.porty import AtrapaWydan, atrapy_portow
 from tests.operacje.przyklad import PrzykladOperacji
 
 NIP = "1234563218"
+ADRES_WYDANIA = "https://github.com/maciejdrazkowski/eliczydlo/releases/tag/v9.0.0"
 
 # Fikcyjny zbiór: jeden fakt obowiązuje od 2027 r., więc za 2026 r. brakuje wartości. Dzień stanu prawnego
 # bierze się z akty.toml, bo tak czyta go każdy zbiór.
@@ -47,6 +54,15 @@ with AKTY_PLIK.open("rb") as _plik_akty:
 
 def _bez_stanu(k: Kontekst) -> None:
     """Zakładanie firmy tworzy ją samo, więc przykład nie przygotowuje stanu."""
+
+
+def _cel_do_kopii(k: Kontekst) -> None:
+    """Dopisuje do configu aktywny cel wysyłki, żeby lista pokazała kopię jako możliwą do wysłania."""
+    with k.config.open("a", encoding="utf-8") as plik:
+        plik.write(
+            '\n[[backup.cele]]\nnazwa = "przykladowy"\nsciezka = "zdalny:"\n'
+            "szyfrowanie_wymagane = true\naktywny = true\n"
+        )
 
 
 PRZYKLADY: tuple[PrzykladOperacji, ...] = (
@@ -109,6 +125,22 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         bez_firmy=True,
     ),
     PrzykladOperacji(
+        klucz="rdzen.kopie",
+        opis="Firma z aktywnym celem wysyłki bez kopii: lista jest pusta, a blokady wysyłki nie ma.",
+        przygotuj=_cel_do_kopii,
+        teksty=(),
+        wynik=StanKopii(wiersze=(), uwagi=(), ostatnie_odtworzenie=None, powod_blokady_wysylki=""),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kopie",
+        opis="Config firmy nie istnieje, więc lista odmawia przed odczytem katalogu kopii.",
+        przygotuj=_bez_stanu,
+        teksty=(),
+        wynik=None,
+        kod_odmowy="operacje.brak_configu",
+        bez_firmy=True,
+    ),
+    PrzykladOperacji(
         klucz="rdzen.wpisy",
         opis="Firma bez wpisów: lista oświadczeń na 2027-01 jest pusta.",
         przygotuj=_bez_stanu,
@@ -122,6 +154,45 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         teksty=(("tabela", "OSWIADCZENIE"), ("wpis_id", "999"), ("powod", "Pomyłka przy wpisie.")),
         wynik=None,
         kod_odmowy="rdzen.wpisu_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kursy",
+        opis="Firma bez kursów NBP: lista za 2027-01 jest pusta.",
+        przygotuj=_bez_stanu,
+        teksty=(("okres", "2027-01"),),
+        wynik=ListaKursow(wiersze=(), uwagi=()),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kurs_cofnij",
+        opis="Nie ma czynnego kursu o numerze 999, więc cofnięcie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(("kurs_id", "999"), ("powod", "Pomyłka przy wpisie.")),
+        wynik=None,
+        kod_odmowy="rdzen.kurs_nieznany",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kurs_wpisz",
+        opis="Kurs za 7 jednostek nie istnieje w tabeli A, więc wpis odmawia przed zapisem.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("waluta", "JPY"),
+            ("dzien", "2027-01-08"),
+            ("jednostek", "7"),
+            ("kurs", "2,5765"),
+            ("tabela", "250/A/NBP/2027"),
+            ("data", "2027-01-06"),
+        ),
+        wynik=None,
+        kod_odmowy="rdzen.kurs_jednostki",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kurs_pobierz",
+        opis="Tabela NBP nie istnieje za żaden z 20 dni wstecz, więc pobranie odmawia bez zapisu.",
+        przygotuj=_bez_stanu,
+        teksty=(("waluta", "EUR"), ("dzien", "2025-01-06")),
+        wynik=None,
+        kod_odmowy="rdzen.brak_kursu",
+        porty=atrapy_portow,
     ),
     PrzykladOperacji(
         klucz="rdzen.skroty_ustaw",
@@ -165,5 +236,37 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         teksty=(("dzien", "2026-12-31"),),
         wynik=None,
         kod_odmowy="rdzen.przepis_wejscie",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.wersja_sprawdz",
+        opis="Repozytorium podaje wydanie 9.0.0, więc program jest starszy i pokazuje, co dalej.",
+        przygotuj=_bez_stanu,
+        teksty=(),
+        wynik=WynikWersji(
+            lokalna=wersja_programu(),
+            najnowsza="v9.0.0",
+            jest_nowa=True,
+            adres=ADRES_WYDANIA,
+            co_dalej="Zamknij program i uruchom nowy instalator. Kopia ksiąg powstanie przed ich aktualizacją.",
+        ),
+        porty=lambda: atrapy_portow(wydania=AtrapaWydan(wydanie=Wydanie(numer="v9.0.0", adres=ADRES_WYDANIA))),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.wersja_sprawdz",
+        opis="Sieć nie odpowiada, więc sprawdzenie odmawia i nic nie pokazuje jako wyniku.",
+        przygotuj=_bez_stanu,
+        teksty=(),
+        wynik=None,
+        kod_odmowy="rdzen.wersja_nieznana",
+        porty=lambda: atrapy_portow(wydania=AtrapaWydan(blad=odmowa_nieznana())),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.wersja_sprawdz",
+        opis="Repozytorium podaje numer, którego program nie rozumie, więc sprawdzenie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(),
+        wynik=None,
+        kod_odmowy="rdzen.wersja_nieczytelna",
+        porty=lambda: atrapy_portow(wydania=AtrapaWydan(wydanie=Wydanie(numer="najnowsze", adres=ADRES_WYDANIA))),
     ),
 )

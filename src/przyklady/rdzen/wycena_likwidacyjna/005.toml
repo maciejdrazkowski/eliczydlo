@@ -1,0 +1,40 @@
+opis = "Spółka z o.o., umorzenie 10 001 zł przy cenie nabycia 10 000 zł i odpisach 0 zł: wartość księgowa wychodzi -1 zł, więc program odmawia i wskazuje umorzenie."
+na_dzien = 2027-02-28
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+cena_sprzedazy_netto = "5500.00"
+cena_nabycia = "10000.00"
+umorzenie = "10001.00"
+odpisy_utraty = "0.00"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 1"
+cytat = "wycena aktywów jednostki następuje po cenach sprzedaży netto możliwych do uzyskania, niewyższych od cen ich nabycia albo kosztów wytworzenia, pomniejszonych o dotychczasowe odpisy amortyzacyjne lub umorzeniowe, a także odpisy z tytułu trwałej utraty wartości"
+tekst = "DU-1994-591.tj-2026-522.txt:522"
+
+[[rachunek]]
+krok = "po_umorzeniu"
+dzialanie = "roznica"
+z = ["dane.cena_nabycia", "dane.umorzenie"]
+wynik = "-1.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_ksiegowa"
+dzialanie = "roznica"
+z = ["krok.po_umorzeniu", "dane.odpisy_utraty"]
+wynik = "-1.00"
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.wycena_odpisy_za_duze"
+pole = "umorzenie"
+z = ["krok.wartosc_ksiegowa", "dane.umorzenie", "dane.cena_sprzedazy_netto"]
+podstawy = [1]

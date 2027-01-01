@@ -1,0 +1,64 @@
+opis = "JDG z księgami rachunkowymi, skala: cena sprzedaży netto 5 000 zł poniżej wartości księgowej 5 500 zł: wycena 5 000 zł, różnica -500 zł. Wartości zbywczej nie ma."
+na_dzien = 2027-02-28
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+cena_sprzedazy_netto = "5000.00"
+cena_nabycia = "10000.00"
+umorzenie = "4000.00"
+odpisy_utraty = "500.00"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 1"
+cytat = "wycena aktywów jednostki następuje po cenach sprzedaży netto możliwych do uzyskania, niewyższych od cen ich nabycia albo kosztów wytworzenia, pomniejszonych o dotychczasowe odpisy amortyzacyjne lub umorzeniowe, a także odpisy z tytułu trwałej utraty wartości"
+tekst = "DU-1994-591.tj-2026-522.txt:522"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 2"
+cytat = "Wycena po cenach sprzedaży netto i utworzenie rezerwy następują w szczególności w przeddzień postawienia jednostki w stan likwidacji lub ogłoszenia upadłości"
+tekst = "DU-1994-591.tj-2026-522.txt:523"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 2a"
+cytat = "Różnica powstała w wyniku wyceny oraz utworzenia rezerwy, o których mowa w ust. 1, wpływa na kapitał (fundusz) z aktualizacji wyceny."
+tekst = "DU-1994-591.tj-2026-522.txt:524"
+
+[[rachunek]]
+krok = "po_umorzeniu"
+dzialanie = "roznica"
+z = ["dane.cena_nabycia", "dane.umorzenie"]
+wynik = "6000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_ksiegowa"
+dzialanie = "roznica"
+z = ["krok.po_umorzeniu", "dane.odpisy_utraty"]
+wynik = "5500.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wycena"
+dzialanie = "mniejsza"
+z = ["dane.cena_sprzedazy_netto", "krok.wartosc_ksiegowa"]
+wynik = "5000.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "roznica"
+dzialanie = "roznica"
+z = ["krok.wycena", "krok.wartosc_ksiegowa"]
+wynik = "-500.00"
+podstawy = [3]
+
+[wynik]
+wycena = "5000.00"
+roznica = "-500.00"

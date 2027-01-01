@@ -502,6 +502,166 @@ sha256 = "789a22277e2fde8d00dc3b44468d304f33ed14afa4e79c63f99aba17f2ed849c"
 tresc = "7a. W przypadku towarów i usług, które na podstawie przepisów o podatku dochodowym są zaliczane przez podatnika do środków trwałych oraz wartości niematerialnych i prawnych podlegających amortyzacji, a także gruntów i praw wieczystego użytkowania gruntów, jeżeli zostały zaliczone do środków trwałych lub wartości niematerialnych i prawnych nabywcy, z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł, korekty, o której mowa w ust. 7, dokonuje się na zasadach określonych w ust. 2 zdanie pierwsze i drugie oraz ust. 3. Korekty tej dokonuje się przy każdej kolejnej zmianie prawa do odliczeń, jeżeli zmiana ta następuje w okresie korekty."
 
 [[jednostka]]
+jednostka = "art. 106ga ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9939fb4748f2eaf5153807e6eb1edcbdefce135e9d9ed8613e0b895ab0c993c8"
+tresc = "1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy użyciu Krajowego Systemu e-Faktur."
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ad5ea5347257c952c317ca16e983f1353747ee0df231433f84e2bbe67950afa3"
+tresc = "1) przez podatnika nieposiadającego siedziby działalności gospodarczej ani stałego miejsca prowadzenia działalności gospodarczej na terytorium kraju;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "5977cc70a93c852edb09b49942cfbfbbc3010eaa354edb65306a90309cd9ed74"
+tresc = "2) przez podatnika nieposiadającego siedziby działalności gospodarczej na terytorium kraju, który posiada stałe miejsce prowadzenia działalności gospodarczej na terytorium kraju, przy czym to stałe miejsce prowadzenia działalności nie uczestniczy w dostawie towarów lub świadczeniu usług, dla których wystawiono fakturę;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "d79cc76fadd10fa912e590c8987fdb6b245103ef1fb50fb6eceba45d6d14d882"
+tresc = "3) przez podatnika korzystającego z procedur szczególnych, o których mowa w dziale XII w rozdziałach 7, 7a i 9, dokumentujących czynności rozliczane w tych procedurach;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2251323b9fdd0c3444c04c74e7abbedf3076940ec801f059067a044ce6b3de66"
+tresc = "4) na rzecz nabywcy towarów lub usług będącego osobą fizyczną nieprowadzącą działalności gospodarczej;"
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 2 pkt 6"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "b49778257b6479b73665de57cb77eb1f727b09ebe8e0682fe294b1dc59e71933"
+tresc = "6) przez podatnika korzystającego ze zwolnienia, o którym mowa w art. 113a ust. 1."
+
+[[jednostka]]
+jednostka = "art. 106ga ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "fcefafa5d6666ae450c806bc7fd2cca03760e1c7ca0a2f7442494e2be8f45dba"
+tresc = "4. W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
+
+[[jednostka]]
+jednostka = "art. 106ng"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "48300c5e4e80574e044f1dd4387e86b200cfbfb23484b583124d738b08ab451b"
+tresc = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
+
+[[jednostka]]
+jednostka = "art. 106nda ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9c9258e4ca5722d6c81a319ea27cde65890996b2949037a97e6f487caf02dee2"
+tresc = "1. Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wystawiać faktury w postaci elektronicznej, zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka]]
+jednostka = "art. 106nf ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "a062e7330d08457716875b92ba18b777985591d6dd778e448f2be98a839f0839"
+tresc = "1. W okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, podatnik wystawia faktury w postaci elektronicznej zgodnie z wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka]]
+jednostka = "art. 106nh ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8ad39708f23439fc53ba5035ec8dcb406d6b907ee794d2c16f8d311724248fd1"
+tresc = "1. W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka]]
+jednostka = "art. 145l"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7166517d82ad465d27ff91ee9ce34bae7e5a9aa0aac3700d07a470ec6b59b58b"
+tresc = "W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników nie przekroczyła w 2024 r. kwoty 200 000 000 zł."
+
+[[jednostka]]
+jednostka = "art. 145m ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "5c6fc4852378efbab686008ad2d12fd7c44de9f3004b0915ebafbdf01b48027a"
+tresc = "1. W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r. podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników udokumentowana tymi fakturami wystawionymi w danym miesiącu jest mniejsza lub równa 10 000 zł."
+
+[[jednostka]]
+jednostka = "art. 145m ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "97a5a4d770bf5c52bb907f9780c46545ed126e654c705b157df8c1cf71590a31"
+tresc = "2. Podatnik, o którym mowa w ust. 1, traci prawo do wystawiania faktur elektronicznych oraz faktur w postaci papierowej począwszy od faktury, którą przekroczono wartość, o której mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 145n ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "69cde0281b8a82ed8c083609b1035dd524ac73b6a491997e054423fee879b74a"
+tresc = "1) faktury elektroniczne lub faktury w postaci papierowej przy zastosowaniu kas rejestrujących;"
+
+[[jednostka]]
+jednostka = "art. 145n ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "bd7a83960624cc1f22bb96895c98480c552806a549acbb197941f6fccc21e2b5"
+tresc = "2) paragony fiskalne uznane za faktury wystawione zgodnie z art. 106e ust. 5 pkt 3."
+
+[[jednostka]]
 jednostka = "art. 91 ust. 7c"
 
 [[jednostka.wersja]]

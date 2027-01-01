@@ -1,0 +1,499 @@
+klucz	nazwa	pochodzenie	nieudana	zdanie_nieudanej
+adres_podatnika_zapisany	Zapisano adres podatnika	stara	nie	
+aktualizacja_kopia	Wykonano kopię przed aktualizacją	stara	nie	
+aktualizacja_sprawdz	Sprawdzono dostępność aktualizacji	stara	nie	
+backup_pliki	Zapisano pliki kopii zapasowej	stara	nie	Nie udało się wysłać plików kopii zapasowej
+backup_retencja	Usunięto stare kopie zapasowe (retencja)	stara	nie	
+backup_sprawdz_integralnosc	Sprawdzono integralność bazy danych	stara	pole:wynik=blad	
+backup_testuj_odtworzenie	Sprawdzono odtwarzanie z kopii zapasowej	stara	nie	Próba odtworzenia z kopii zapasowej nie powiodła się
+backup_wyslij	Wysłano kopię zapasową	stara	nie	Nie udało się wysłać kopii zapasowej
+backup_zrzut	Wykonano zrzut kopii zapasowej	stara	nie	
+bank_propozycja_cofnieta	Cofnięto propozycję dopasowania z banku	stara	nie	
+bank_propozycja_odrzucona	Odrzucono propozycję dopasowania z banku	stara	nie	
+bank_propozycja_zatwierdzona	Zatwierdzono propozycję dopasowania z banku	stara	nie	
+bank_regula_dodana	Dodano regułę bankową	stara	nie	
+bank_regula_usunieta	Usunięto regułę bankową	stara	nie	
+bank_rozjazd_rozstrzygniety	Rozstrzygnięto rozjazd salda	stara	nie	
+brak_wyplat_potwierdzony	Potwierdzono brak wypłat	stara	nie	
+ciaglosc_zgloszenia_iwa_potwierdzona	Potwierdzono ciągłość zgłoszenia IWA	stara	nie	
+cit8_eksport	Wyeksportowano CIT-8	stara	nie	
+cit8_odpowiedz_zapisana	Zapisano odpowiedź do CIT-8	stara	nie	
+cit_strata_odliczenie_usuniete	Usunięto odliczenie straty CIT	stara	nie	
+cit_strata_odliczona	Odliczono stratę CIT	stara	nie	
+cit_strata_usunieta	Usunięto stratę CIT	stara	nie	
+cit_strata_zaktualizowana	Zaktualizowano stratę CIT	stara	nie	
+cit_strata_zapisana	Zapisano stratę CIT	stara	nie	
+cofniecie_rozliczenia	Cofnięto rozliczenie rozrachunku	stara	nie	
+cofniecie_wyceny_zobowiazania	Cofnięto wycenę zobowiązania	stara	nie	
+czynnosc_cywilnoprawna.wycofaj	Wycofano czynność cywilnoprawną	stara	nie	
+czynnosc_cywilnoprawna.zapisz	Zapisano czynność cywilnoprawną	stara	nie	
+dane_pit36_zapisane	Zapisano dane PIT-36	stara	nie	
+dane_zgloszenia_osoby_zapisane	Zapisano dane zgłoszenia osoby	stara	nie	
+data_zlecenia_ustawiona	Ustawiono datę zlecenia przelewu	stara	nie	
+decyzja_organu_dodana	Dodano decyzję organu	stara	nie	
+decyzja_organu_rata_zaplacona	Zapisano zapłatę raty decyzji organu	stara	nie	
+decyzja_organu_usunieta	Usunięto decyzję organu	stara	nie	
+dodanie_konta	Dodano konto do planu kont	stara	nie	
+dokument_data_zmieniona	Zmieniono datę dokumentu	stara	nie	
+dokument_odwiazany	Odłączono dokument od encji	stara	nie	
+dokument_powiazany	Powiązano dokument z encją	stara	nie	
+dokument_zarejestrowany	Zarejestrowano dokument	stara	nie	
+dokumentacja_polityki	Zapisano dokumentację polityki rachunkowości	stara	nie	
+dopasowanie_platnosci	Dopasowano płatność do faktury automatycznie	stara	nie	
+dopasowanie_platnosci_brak	Oznaczono pozycję wyciągu jako bez dopasowania	stara	nie	
+dopasowanie_platnosci_brak_cofniete	Cofnięto oznaczenie pozycji wyciągu jako bez dopasowania	stara	nie	
+dopasowanie_platnosci_cofniete	Cofnięto dopasowanie płatności	stara	nie	
+dopasowanie_platnosci_reczne	Dopasowano płatność do faktury ręcznie	stara	nie	
+duplikat_dokumentu_odrzucony	Odrzucono podejrzenie duplikatu dokumentu	stara	nie	
+duplikat_dokumentu_oznaczony	Oznaczono dokument jako duplikat	stara	nie	
+dywidenda_wpis	Dodano wpis dywidendy	stara	nie	
+dzialalnosc_zakonczenie	Zakończono działalność	stara	nie	
+dziennik_wydruk	Wydrukowano dziennik księgowań	stara	nie	
+edeklaracje_numer_referencyjny	Zapisano numer referencyjny e-Deklaracji	stara	nie	
+edeklaracje_odpytywanie_przerwane	Przerwano odpytywanie o wynik e-Deklaracji (wynik nieznany)	stara	nie	
+edeklaracje_wynik	Zapisano wynik e-Deklaracji	stara	pole:przyjete=false	
+edeklaracje_wysylka_rozpoczeta	Rozpoczęto wysyłkę e-Deklaracji	stara	nie	
+ekwiwalent_urlopu_zapisany	Zapisano ekwiwalent za urlop	stara	nie	
+estonski.cit8e.generuj	Wygenerowano CIT-8E	stara	nie	
+estonski.cit8e.nadpisanie	Nadpisano dane CIT-8E estońskiego CIT	stara	nie	
+estonski.oswiadczenie	Zapisano oświadczenie estońskiego CIT	stara	nie	
+estonski.podstawa	Zapisano podstawę estońskiego CIT	stara	nie	
+estonski.podstawa_usunieta	Usunięto podstawę estońskiego CIT	stara	nie	
+estonski.ryczalt_przeliczony	Przeliczono ryczałt estońskiego CIT	stara	nie	
+estonski.status_roku	Zapisano status stawki roku estońskiego CIT	stara	nie	
+estonski.status_roku_zmiana	Zmieniono status stawki roku estońskiego CIT	stara	nie	
+estonski.wplata_cofnieta	Cofnięto wpłatę estońskiego CIT	stara	nie	
+estonski.zaplata	Zapisano zapłatę estońskiego CIT	stara	nie	
+estonski.zawiadomienie	Zapisano zawiadomienie estońskiego CIT	stara	nie	
+ewidencja_czasu_pracy_zapisana	Zapisano ewidencję czasu pracy	stara	nie	
+faktura_dekretacja	Dekretacja faktury	stara	nie	Nie udało się zadekretować faktury
+faktura_dekretacja.nie_dokonczono	Po wysyłce faktury nie dokończono zapisów (dekretacja)	stara	tak	
+faktura_dokonczenie_dekretacji	Dokończono dekretację faktury	stara	nie	Nie udało się dokończyć dekretacji faktury
+faktura_dokonczenie_dekretacji.nie_dokonczono	Nie dokończono zapisu przy dokańczaniu dekretacji faktury	stara	tak	
+faktura_dokonczenie_ksiegowania	Dokończono księgowanie faktury	stara	nie	Nie udało się dokończyć księgowania faktury
+faktura_dokonczenie_ksiegowania.nie_dokonczono	Nie dokończono księgowania faktury po wysyłce	stara	tak	
+faktura_dokonczenie_ksiegowania.odmowa_kpir	KPiR odmówił wpisu przy dokończeniu księgowania faktury	stara	tak	
+faktura_dosylka_ksef	Dosłano fakturę offline do KSeF	stara	nie	
+faktura_dosylka_ksef.nie_dokonczono	Po dosłaniu faktury do KSeF nie dokończono zapisów	stara	tak	
+faktura_email_wyslana	Wysłano fakturę e-mailem	stara	nie	Wysyłka faktury e-mailem nieudana albo niepotwierdzona
+faktura_email_wyslana.proba	Rozpoczęto wysyłkę faktury e-mailem	stara	nie	
+faktura_korygujaca_zaksiegowana	Zaksięgowano fakturę korygującą	stara	nie	
+faktura_korygujaca_zaksiegowanie	Księgowanie faktury korygującej	stara	nie	Nie udało się zaksięgować faktury korygującej
+faktura_korygujaca_zaksiegowanie.nie_dokonczono	Nie dokończono księgowania faktury korygującej	stara	tak	
+faktura_korygujaca_zaksiegowanie.odmowa_kpir	KPiR odmówił wpisu przy księgowaniu faktury korygującej	stara	tak	
+faktura_nr_ksef_z_sesji	Zapisano numer KSeF z sesji	stara	nie	
+faktura_numer_zajety_recznie	Ręcznie oznaczono numer faktury jako zajęty	stara	nie	
+faktura_odpieto_zastepowana	Odpięto fakturę zastępowaną	stara	nie	
+faktura_odrzucona_ksef	KSeF odrzucił fakturę	stara	tak	
+faktura_offline	Wystawiono fakturę offline	stara	nie	
+faktura_offline_przypadek	Ustalono przypadek faktury offline	stara	nie	
+faktura_potwierdzenie_9a	Potwierdzono warunek art. 9a ustawy o PIT	stara	nie	
+faktura_potwierdzenie_prog_oss	Potwierdzono przesunięcie progu OSS	stara	nie	
+faktura_proba_rozstrzygnieta	Rozstrzygnięto próbę wysyłki faktury	stara	nie	
+faktura_proba_rozstrzygnieta_recznie	Rozstrzygnięto ręcznie próbę wysyłki faktury	stara	nie	
+faktura_rodzaj_zal15	Zmieniono rodzaj towaru ZAL-15	stara	nie	
+faktura_sprzedazy_kurs_pit_uzupelniony	Uzupełniono kurs PIT faktury sprzedaży	stara	nie	
+faktura_srodowisko_offline_ustawione	Ustawiono środowisko offline faktury	stara	nie	
+faktura_storno_odrzuconej_nieudane	Nieudana próba storna odrzuconej faktury	stara	tak	
+faktura_szkic_zamkniety	Zamknięto szkic faktury	stara	nie	
+faktura_uzupelnienie_daty_wystawienia	Uzupełniono datę wystawienia faktury	stara	nie	
+faktura_wykonanie_zaliczki	Zapisano wykonanie zaliczki faktury	stara	nie	
+faktura_wyslana_ksef	Wysłano fakturę do KSeF	stara	nie	
+faktura_zaksiegowanie	Księgowanie faktury sprzedaży	stara	nie	Nie udało się zaksięgować faktury sprzedaży
+faktura_zaksiegowanie.nie_dokonczono	Po wysyłce faktury nie dokończono zapisów (księgowanie)	stara	tak	
+faktura_zaksiegowanie.odmowa_kpir	KPiR odmówił wpisu przy księgowaniu faktury	stara	tak	
+faktura_zakupu_kurs_uzupelniony	Uzupełniono kurs faktury zakupu	stara	nie	
+faktura_zakupu_kurs_vat_uzupelniony	Uzupełniono kurs VAT faktury zakupu	stara	nie	
+faktura_zakupu_pominiecie_cofniete	Cofnięto pominięcie faktury zakupu	stara	nie	
+faktura_zakupu_pominieta	Pominięto fakturę zakupu	stara	nie	
+faktura_zakupu_wycofana_art17	Wycofano fakturę zakupu z art. 17	stara	nie	
+faktura_zakupu_zaplata_ustawiona	Ustawiono datę zapłaty faktury zakupu	stara	nie	
+faktura_zbudowana	Zbudowano XML faktury	stara	nie	
+generacja_jpk_pkpir	Wygenerowano JPK_PKPIR	stara	nie	
+generacja_jpk_st	Wygenerowano JPK_ST	stara	nie	
+generacja_jpk_v7k	Wygenerowano JPK_V7K	stara	nie	
+generacja_jpk_v7m	Wygenerowano JPK_V7M	stara	nie	
+import_historii_faktury	Zaimportowano historię faktury	stara	nie	
+import_pozycji_wyciagu	Zaimportowano pozycję wyciągu	stara	nie	
+import_wyciagu	Zaimportowano wyciąg bankowy	stara	nie	
+informacja_pit_usunieta	Usunięto informację PIT	stara	nie	
+informacja_pit_zapisana	Zapisano informację PIT	stara	nie	
+interpretacja_dni_wylaczone	Zmieniono dni wyłączone z biegu interpretacji	stara	nie	
+interpretacja_dodana	Dodano wniosek o interpretację	stara	nie	
+interpretacja_doreczona	Odnotowano doręczenie interpretacji	stara	nie	
+interpretacja_uniewazniono	Unieważniono wpis interpretacji	stara	nie	
+interpretacja_wydana	Odnotowano wydanie interpretacji	stara	nie	
+interpretacja_zamknieta	Zamknięto interpretację	stara	nie	
+interpretacja_zmieniona	Zmieniono interpretację	stara	nie	
+ioss_brak_sprzedazy_cofnij	Cofnięto oznaczenie braku sprzedaży IOSS	stara	nie	
+ioss_zestawienie_usuniete	Usunięto zestawienie IOSS	stara	nie	
+jpk.kr_pd.generuj	Wygenerowano JPK_KR_PD	stara	nie	
+jpk.kr_pd.korekta	Skorygowano JPK_KR_PD	stara	nie	
+jpk.kr_pd.nadpisanie	Nadpisano plik JPK_KR_PD	stara	nie	
+jpk.kr_pd.potwierdz_zakres	Potwierdzono zakres JPK_KR_PD	stara	nie	
+jpk.kr_pd.potwierdz_zera	Potwierdzono zerowe pozycje JPK_KR_PD	stara	nie	
+jpk_nadwyzka_otwarcia_ustawiona	Ustawiono nadwyżkę otwarcia JPK	stara	nie	
+jpk_proba_zamknieta_recznie	Zamknięto próbę wysyłki JPK ręcznie	stara	nie	
+jpk_srodowisko_jednorazowe	Użyto jednorazowo innego środowiska JPK	stara	nie	
+jpk_upo_przeniesione	Przeniesiono UPO JPK	stara	nie	
+kalendarz_zapisany	Zapisano kalendarz	stara	nie	
+kolejka_blad	Zadanie w kolejce zakończyło się błędem	stara	tak	
+kolejka_porzucono	Porzucono zadanie w kolejce	stara	tak	
+kolejka_zakonczono	Zakończono zadanie w kolejce	stara	nie	
+kolejka_zlecono	Zlecono zadanie do kolejki	stara	nie	
+konto_w_sprawozdaniu	Zmieniono przypisanie konta w sprawozdaniu	stara	nie	
+kontrahent_podmiot_powiazany	Zapisano, czy kontrahent jest podmiotem powiązanym	stara	nie	
+kontrahent_zapisany_recznie	Zapisano kontrahenta ręcznie	stara	nie	
+kontrola_miesiaca.zakonczona	Zakończono kontrolę miesiąca	stara	nie	
+korekta_kosztu_rr_w_kpir	Skorygowano koszt RR w KPiR	stara	nie	
+korekta_kosztu_vat_po_utracie	Skorygowano koszt VAT po utracie prawa do odliczenia	stara	nie	
+korekta_rr	Zapisano korektę faktury VAT RR	stara	nie	
+korekta_statusu_vat_spolki	Skorygowano status VAT spółki	stara	nie	
+ksef_identyfikator_zbiorczy_wygenerowany	Wygenerowano identyfikator zbiorczy KSeF	stara	nie	
+ksef_ponowienie	Ponowiono wysyłkę do KSeF	stara	nie	
+ksef_pull_faktura	Pobrano fakturę zakupu z KSeF	stara	nie	
+ksef_pull_koniec	Zakończono pobieranie z KSeF	stara	nie	
+ksef_pull_kwarantanna	Odłożono fakturę z KSeF na kwarantannę	stara	nie	
+ksef_pull_naprawa_blad	Odnotowano błąd naprawy faktury z KSeF	stara	tak	
+ksef_pull_naprawa_skrotu	Naprawiono skrót faktury z KSeF	stara	nie	
+ksef_pull_skrot_niezgodny	Stwierdzono niezgodny skrót faktury z KSeF	stara	nie	
+ksef_pull_start	Rozpoczęto pobieranie z KSeF	stara	nie	
+ksef_srodowisko_jednorazowe	Użyto jednorazowo innego środowiska KSeF	stara	nie	
+ksef_zmiana_srodowiska	Zmieniono środowisko KSeF	stara	nie	
+ksiegowanie_faktury_zakupu	Zaksięgowano fakturę zakupu w KPiR	stara	nie	Nie udało się zaksięgować faktury zakupu w KPiR
+ksiegowanie_faktury_zakupu_tylko_vat	Zaksięgowano VAT faktury zakupu	stara	nie	
+ksiegowanie_listy_plac_kpir	Zaksięgowano listę płac w KPiR	stara	nie	
+ksiegowanie_przychodu	Zaksięgowano przychód w KPiR	stara	nie	
+ksiegowanie_roznicy_kursowej_kpir	Zaksięgowano różnicę kursową w KPiR	stara	nie	
+ksiegowanie_wynagrodzenia_platnika_kpir	Zaksięgowano wynagrodzenie płatnika w KPiR	stara	nie	
+kurs_ebc_waluty_skorygowany	Skorygowano kurs EBC	stara	nie	
+kurs_ebc_waluty_zapisany	Zapisano kurs EBC	stara	nie	
+kurs_euro_sme_skorygowany	Skorygowano kurs euro (SME)	stara	nie	
+kurs_euro_sme_zapisany	Zapisano kurs euro (SME)	stara	nie	
+kurs_maly_podatnik	Zapisano kurs dla małego podatnika	stara	nie	
+kurs_nbp_pobrano	Pobrano kurs NBP	stara	nie	
+kurs_roku_art38ae	Zapisano kurs roku (art. 38ae)	stara	nie	
+lista_plac_przekazanie_ppk	Przekazano listę płac do PPK	stara	nie	
+lista_plac_przeliczona	Przeliczono roboczą listę płac	stara	nie	
+lista_plac_usunieta	Usunięto listę płac	stara	nie	
+lista_plac_utworzona	Utworzono listę płac	stara	nie	
+lista_plac_zatwierdzona	Zatwierdzono listę płac	stara	nie	
+mdr_otrzymanie_wpisane	Wpisano otrzymanie MDR	stara	nie	
+mdr_przekazana	Odnotowano przekazanie MDR	stara	nie	
+mdr_schemat_dodany	Dodano informację o schemacie MDR	stara	nie	
+mdr_stosowanie_dodane	Dodano informację o stosowaniu schematu MDR	stara	nie	
+mdr_uniewazniono	Unieważniono wpis MDR	stara	nie	
+monitoring_potwierdzony	Potwierdzono monitoring	stara	nie	
+naprawa_limitu_odpisu_samochodu	Naprawiono nkup z limitu odpisu samochodu	stara	nie	
+nieobecnosc_listy_plac_dodana	Dodano nieobecność na liście płac	stara	nie	
+nieobecnosc_listy_plac_usunieta	Usunięto nieobecność z listy płac	stara	nie	
+nieobecnosc_zus_rsa_dodana	Dodano nieobecność ZUS RSA	stara	nie	
+nieobecnosc_zus_rsa_usunieta	Usunięto nieobecność ZUS RSA	stara	nie	
+obnizenie_zobowiazania_vat_dodane	Dodano obniżenie zobowiązania VAT	stara	nie	
+obnizenie_zobowiazania_vat_usuniete	Usunięto obniżenie zobowiązania VAT	stara	nie	
+odpiecie_dekretu_listy	Odpięto dekret od listy płac	stara	nie	
+odpis_amortyzacyjny	Zapisano odpis amortyzacyjny	stara	nie	
+odpis_amortyzacyjny_bilansowy	Zapisano odpis amortyzacyjny bilansowy	stara	nie	
+odpis_amortyzacyjny_storno	Wystornowano odpis amortyzacyjny	stara	nie	
+odpowiedz_art38ae	Zapisano odpowiedź w sprawie art. 38ae	stara	nie	
+odsetki_wspolnika_wpis	Dodano wpis odsetek wspólnika	stara	nie	
+ogloszenie_likwidacji	Zapisano ogłoszenie o likwidacji	stara	nie	
+okres_ubezpieczenia_podstawa	Zmieniono podstawę okresu ubezpieczenia	stara	nie	
+okres_ubezpieczenia_zamkniety	Zamknięto okres ubezpieczenia	stara	nie	
+okres_ubezpieczenia_zapisany	Zapisano okres ubezpieczenia	stara	nie	
+okres_wspolnika_chorobowa	Zmieniono chorobowe okresu wspólnika	stara	nie	
+okres_wspolnika_poprawiony	Poprawiono okres wspólnika	stara	nie	
+okres_wspolnika_tytul_skladek	Zmieniono tytuł składek okresu wspólnika	stara	nie	
+okres_wspolnika_usuniety	Usunięto okres wspólnika	stara	nie	
+okres_wspolnika_zamkniety	Zamknięto okres wspólnika	stara	nie	
+okres_wspolnika_zapisany	Zapisano okres wspólnika	stara	nie	
+oss_kurs_ebc_skorygowany	Skorygowano kurs EBC dla OSS	stara	nie	
+oss_kurs_ebc_zapisany	Zapisano kurs EBC dla OSS	stara	nie	
+oss_rejestracja_skorygowana	Skorygowano rejestrację OSS	stara	nie	
+oss_rejestracja_zapisana	Zapisano rejestrację OSS	stara	nie	
+otwarcie_likwidacji	Otwarto likwidację	stara	nie	
+otwarcie_okresu_obrotowego	Otwarto okres obrotowy	stara	nie	
+otwarcie_rozrachunku	Otwarto rozrachunek	stara	nie	
+pelnomocnictwo_dodane	Dodano pełnomocnictwo	stara	nie	
+pelnomocnictwo_odwolane	Odwołano pełnomocnictwo	stara	nie	
+pelnomocnictwo_uniewazniono	Unieważniono wpis pełnomocnictwa	stara	nie	
+pismo_dodane	Dodano pismo	stara	nie	
+pismo_dowod_otrzymania	Zapisano dowód otrzymania pisma	stara	nie	
+pismo_odebrane	Odnotowano odebranie pisma	stara	nie	
+pismo_uniewazniono	Unieważniono wpis pisma	stara	nie	
+pismo_zalatwione	Oznaczono pismo jako załatwione	stara	nie	
+pit11_korekta	Skorygowano PIT-11	stara	nie	
+pit11_wniosek	Zapisano wniosek PIT-11	stara	nie	
+pit11_wydany	Wydano PIT-11	stara	nie	
+pit4r_zapisany	Zapisano plik PIT-4R	stara	nie	
+pit8ar_przychod	Zapisano przychód PIT-8AR	stara	nie	
+pit8ar_przychod_usuniecie	Usunięto przychód PIT-8AR	stara	nie	
+pit8ar_zapisany	Zapisano plik PIT-8AR	stara	nie	
+plan_faktury_cofniety	Cofnięto plan faktury	stara	nie	
+plan_faktury_odrzucony	Odrzucono plan faktury	stara	nie	
+plan_faktury_porzucony	Porzucono plan faktury	stara	nie	
+plan_faktury_powiazany	Powiązano plan faktury z fakturą	stara	nie	
+plan_faktury_wstawiony	Wstawiono plan faktury	stara	nie	
+plan_faktury_wystawianie	Rozpoczęto wystawianie z planu faktury	stara	nie	
+plan_faktury_wystawiony	Wystawiono fakturę z planu	stara	nie	
+podatek_lokalny.zapisz_decyzje	Zapisano decyzję w podatku lokalnym	stara	nie	
+podmiot.pkd.potwierdz	Potwierdzono PKD podmiotu	stara	nie	
+podmiot.zalozony	Założono podmiot	stara	nie	
+podmiot.zdarzenie.uchwala_zatwierdzenia	Zapisano uchwałę zatwierdzającą sprawozdanie	stara	nie	
+podmiot.zdarzenie.umowa_spolki	Zapisano datę umowy spółki	stara	nie	
+podmiot.zdarzenie.wpis_krs	Zapisano datę wpisu do KRS	stara	nie	
+podmiot.zdarzenie.wycofanie	Wycofano zdarzenie podmiotu	stara	nie	
+podmiot.zdarzenie.wykreslenie	Zapisano wykreślenie z KRS	stara	nie	
+podmiot.zdarzenie.zbycie_udzialow	Zapisano zbycie udziałów	stara	nie	
+podmiot.zdarzenie.zmiana_krs	Zapisano zmianę danych w KRS	stara	nie	
+podmiot.zmiana_danych	Zmieniono dane podmiotu	stara	nie	
+podstawa_etatu_zamknieta	Zamknięto podstawę etatu	stara	nie	
+podstawa_etatu_zapisana	Zapisano podstawę etatu	stara	nie	
+podstawa_mzp_zapisana	Zapisano podstawę MZP	stara	nie	
+podsumowanie_email_wyslane	Wysłano podsumowanie e-mailem	stara	nie	Wysyłka podsumowania e-mailem nieudana albo niepotwierdzona
+podsumowanie_email_wyslane.proba	Rozpoczęto wysyłkę podsumowania e-mailem	stara	nie	
+podsumowanie_pdf_zapisane	Zapisano podsumowanie PDF	stara	nie	
+podzial_korekty_zakupu	Podzielono korektę zakupu	stara	nie	
+poprawa_okresu_obrotowego	Poprawiono okres obrotowy	stara	nie	
+postepowanie_dodane	Dodano postępowanie	stara	nie	
+postepowanie_doreczenie	Odnotowano doręczenie w postępowaniu	stara	nie	
+postepowanie_zakonczenie_anulowane	Anulowano zakończenie postępowania	stara	nie	
+postepowanie_zakonczone	Zakończono postępowanie	stara	nie	
+potwierdzenie_stawki_cit	Potwierdzono stawkę CIT	stara	nie	
+pozycja_kartoteki_cena	Zmieniono cenę pozycji kartoteki	stara	nie	
+pozycja_kartoteki_dodana	Dodano pozycję kartoteki	stara	nie	
+pozycja_kartoteki_stan	Zmieniono stan pozycji kartoteki	stara	nie	
+pozycja_listy_plac_autorskie	Zapisano pozycję autorską listy płac	stara	nie	
+pozycja_listy_plac_dodana	Dodano pozycję listy płac	stara	nie	
+pozycja_listy_plac_podstawa_chorobowa	Zapisano podstawę chorobową pozycji listy płac	stara	nie	
+pozycja_listy_plac_rodzaj_umowy	Zapisano rodzaj umowy pozycji listy płac	stara	nie	
+pozycja_listy_plac_usunieta	Usunięto pozycję listy płac	stara	nie	
+pozyczka_wspolnika_usuniecie	Usunięto pożyczkę wspólnika	stara	nie	
+pozyczka_wspolnika_wpis	Dodano wpis pożyczki wspólnika	stara	nie	
+profil_podatkowy_metoda_kasowa	Zmieniono metodę kasową w profilu podatkowym	stara	nie	
+profil_podatkowy_poprawiony	Poprawiono profil podatkowy	stara	nie	
+profil_podatkowy_zapisany	Zapisano profil podatkowy	stara	nie	
+profil_podatkowy_zmiana_zaplanowana	Zaplanowano zmianę profilu podatkowego	stara	nie	
+przeksztalcenie	Zapisano przekształcenie	stara	nie	
+przeksztalcenie.korekta	Skorygowano przekształcenie	stara	nie	
+przepisz_sciezki	Przepisano ścieżki plików	stara	nie	
+przychod_maly_podatnik	Zapisano przychód małego podatnika	stara	nie	
+przyjecie_srodka_trwalego	Przyjęto środek trwały	stara	nie	
+qr_przelew_zapisany	Zapisano przelew QR	stara	nie	
+rachunek_bankowy_dezaktywuj	Dezaktywowano rachunek bankowy	stara	nie	
+rachunek_bankowy_dodaj	Dodano rachunek bankowy	stara	nie	
+rachunek_bankowy_ustaw_domyslny	Ustawiono domyślny rachunek bankowy	stara	nie	
+rachunek_bankowy_ustaw_walute	Ustawiono walutę rachunku bankowego	stara	nie	
+regula_zakupu_dodana	Dodano regułę zakupu	stara	nie	
+regula_zakupu_propozycja_odrzucona	Odrzucono propozycję reguły zakupu	stara	nie	
+regula_zakupu_usunieta	Usunięto regułę zakupu	stara	nie	
+rejestr_vat.call_off.anulowanie	Anulowano wysyłkę do magazynu call-off	stara	nie	
+rejestr_vat.call_off_zdarzenie.anulowanie	Anulowano zdarzenie wysyłki call-off	stara	nie	
+rejestr_vat.dokument_wewnetrzny.anulowanie	Anulowano dokument wewnętrzny rejestru VAT	stara	nie	
+rejestr_vat.dokument_wewnetrzny.zapis	Zapisano dokument wewnętrzny rejestru VAT	stara	nie	
+rejestr_vat.dostawa_art17_anulowanie	Anulowano dostawę z art. 17 w rejestrze VAT	stara	nie	
+rejestr_vat.przemieszczenie.anulowanie	Anulowano przemieszczenie w rejestrze VAT	stara	nie	
+rejestr_vat.przemieszczenie.dowod	Zapisano dowód przemieszczenia w rejestrze VAT	stara	nie	
+rejestr_vat.przemieszczenie.stawka	Zmieniono stawkę przemieszczenia w rejestrze VAT	stara	nie	
+rejestr_vat.raport_kasy.storno	Wystornowano raport kasy w rejestrze VAT	stara	nie	
+rejestr_vat_dowod_wycofany	Wycofano dowód w rejestrze VAT	stara	nie	
+rejestr_vat_dowod_zapisany	Zapisano dowód w rejestrze VAT	stara	nie	
+rejestr_vat_import_uslug_odliczenie	Zmieniono odliczenie przy imporcie usług	stara	nie	
+rejestr_vat_import_uslug_zasilony	Zasilono rejestr VAT z importu usług	stara	nie	
+rejestr_vat_nabycie_odliczenie	Zmieniono odliczenie nabycia	stara	nie	
+rejestr_vat_nabycie_usuniete	Usunięto nabycie w rejestrze VAT	stara	nie	
+rejestr_vat_nabycie_wycofane	Wycofano nabycie w rejestrze VAT	stara	nie	
+rejestr_vat_nabycie_zapisane	Zapisano nabycie w rejestrze VAT	stara	nie	
+rejestr_vat_sprzedaz_przeliczona_oss	Przeliczono sprzedaż OSS w rejestrze VAT	stara	nie	
+rejestr_vat_sprzedaz_wycofany	Wycofano sprzedaż w rejestrze VAT	stara	nie	
+rejestr_vat_sprzedaz_zostawiona_zamknieta	Zostawiono zamkniętą sprzedaż w rejestrze VAT	stara	nie	
+rejestr_vat_srodek_korekty_poprawiony	Poprawiono korektę środka trwałego w rejestrze VAT	stara	nie	
+rejestr_vat_srodek_korekty_zapisany	Zapisano korektę środka trwałego w rejestrze VAT	stara	nie	
+rejestr_vat_srodek_nabycia_poprawiony	Poprawiono nabycie środka trwałego w rejestrze VAT	stara	nie	
+rejestr_vat_srodek_nabycia_zapisany	Zapisano nabycie środka trwałego w rejestrze VAT	stara	nie	
+rejestr_vat_stawka_krajowa	Zmieniono stawkę krajową w rejestrze VAT	stara	nie	
+rejestr_vat_zakup_mk_uzupelnij	Uzupełniono MK w zakupie rejestru VAT	stara	nie	
+rejestr_vat_zakup_popraw_odliczenie	Poprawiono odliczenie zakupu	stara	nie	
+rejestr_vat_zakup_uzupelnij_podstawe	Uzupełniono podstawę zakupu w rejestrze VAT	stara	nie	
+rejestr_vat_zakup_wycofany	Wycofano zakup w rejestrze VAT	stara	nie	
+remanent_koncowy	Zapisano remanent końcowy	stara	nie	
+remanent_miesieczny	Zapisano remanent miesięczny	stara	nie	
+remanent_miesieczny_wycofanie	Wycofano remanent miesięczny	stara	nie	
+remanent_niezgodnosc_ciaglosci	Stwierdzono niezgodność ciągłości remanentu	stara	nie	
+remanent_poczatkowy	Zapisano remanent początkowy	stara	nie	
+rezerwacja_numeru_faktury	Zarezerwowano numer faktury	stara	nie	
+rezydencja_odbiorcy_ustaw	Ustawiono rezydencję odbiorcy	stara	nie	
+rozliczenie_miesiac_domkniety	Domknięto miesiąc rozliczenia	stara	nie	
+rozliczenie_rozrachunku	Rozliczono rozrachunek	stara	nie	
+roznica_kursowa_popraw_kwote_waluty	Poprawiono kwotę waluty różnicy kursowej	stara	nie	
+roznica_kursowa_usunieta_przy_wycofaniu	Usunięto różnicę kursową przy wycofaniu	stara	nie	
+roznica_kursowa_uzupelniona	Uzupełniono różnicę kursową	stara	nie	
+rr_rozliczenie_korekty	Rozliczono korektę RR	stara	nie	
+rr_zaplata_cofnieta	Cofnięto zapłatę RR	stara	nie	
+ryczalt_jpk_ewp_zapisz	Zapisano JPK EWP ryczałtu	stara	nie	
+ryczalt_najem_ustal	Zapisano, czy najem jest prywatny	stara	nie	
+ryczalt_pit28_xml_zapisz	Zapisano XML PIT-28	stara	nie	
+ryczalt_przychod_dodaj	Dodano przychód ryczałtu	stara	nie	
+ryczalt_przychod_kontrahent	Przypisano kontrahenta do przychodu ryczałtu	stara	nie	
+ryczalt_przychod_skoryguj	Skorygowano przychód ryczałtu	stara	nie	
+serwis_migruj	Przeprowadzono migrację serwisu	stara	nie	
+skladka_reczna_zapisana	Zapisano składkę ręcznie	stara	nie	
+skrocenie_okresu_obrotowego	Skrócono okres obrotowy	stara	nie	
+sme_informacja_zlozona_zapisana	Zapisano złożenie informacji SME	stara	nie	
+spolka.skladki.zapisz	Zapisano składki wspólników spółki	stara	nie	
+spolka.wspolnik.dodaj	Dodano wspólnika spółki	stara	nie	
+spolka.wspolnik.popraw	Poprawiono wspólnika spółki	stara	nie	
+spolka.wspolnik.usun	Usunięto wspólnika spółki	stara	nie	
+spolka.wspolnik.zakoncz	Zakończono udział wspólnika spółki	stara	nie	
+spolka.zaliczka.cofnij	Cofnięto zaliczkę spółki	stara	nie	
+spolka.zaliczka.policz	Policzono zaliczkę spółki	stara	nie	
+sprawdzenie_gus	Sprawdzono w bazie GUS	stara	nie	
+sprawdzenie_vies	Sprawdzono w bazie VIES	stara	nie	
+sprawozdanie_eksport	Wyeksportowano sprawozdanie	stara	nie	
+sprawozdanie_xml	Zapisano XML sprawozdania	stara	nie	
+status_osoby_zapisany	Zapisano status osoby	stara	nie	
+status_roku_poprzedniego	Zapisano status roku poprzedniego	stara	nie	
+stopa_wypadkowa_skorygowana	Skorygowano stopę wypadkową	stara	nie	
+stopa_wypadkowa_zakonczona	Zakończono stopę wypadkową	stara	nie	
+stopa_wypadkowa_zapisana	Zapisano stopę wypadkową	stara	nie	
+storno_czerwone	Wystornowano dekret	stara	nie	
+storno_zakupu_kpir	Wystornowano zakup w KPiR	stara	nie	
+strata_odliczenie_dodane	Dodano odliczenie straty	stara	nie	
+strata_odliczenie_usuniete	Usunięto odliczenie straty	stara	nie	
+strata_z_lat_dodana	Dodano stratę z lat ubiegłych	stara	nie	
+strata_z_lat_usunieta	Usunięto stratę z lat ubiegłych	stara	nie	
+strata_z_lat_wyliczona	Wpisano stratę z lat ubiegłych wyliczoną z ksiąg	stara	nie	
+szablon_cykliczny_dodany	Dodano szablon cykliczny	stara	nie	
+szablon_cykliczny_plany_znaczniki	Zapisano znaczniki planów szablonu cyklicznego	stara	nie	
+szablon_cykliczny_wznowiony	Wznowiono szablon cykliczny	stara	nie	
+szablon_cykliczny_zatrzymany	Zatrzymano szablon cykliczny	stara	nie	
+szablon_cykliczny_znaczniki	Zapisano znaczniki szablonu cyklicznego	stara	nie	
+teka_ksiegowa	Przygotowano tekę dla księgowej	stara	nie	
+ubezpieczony_dezaktywowany	Dezaktywowano ubezpieczonego	stara	nie	
+ubezpieczony_przywrocony	Przywrócono ubezpieczonego	stara	nie	
+ubezpieczony_zapisany	Zapisano ubezpieczonego	stara	nie	
+ulga_pit36_dodana	Dodano ulgę PIT-36	stara	nie	
+ulga_pit36_usunieta	Usunięto ulgę PIT-36	stara	nie	
+ulga_skladkowa_usunieta	Usunięto ulgę składkową	stara	nie	
+ulga_skladkowa_zapisana	Zapisano ulgę składkową	stara	nie	
+umowa_placowa_skorygowana	Skorygowano umowę płacową	stara	nie	
+umowa_placowa_zakonczona	Zakończono umowę płacową	stara	nie	
+umowa_placowa_zapisana	Zapisano umowę płacową	stara	nie	
+umowa_zamknieta	Zamknięto umowę	stara	nie	
+umowa_zapisana	Zapisano umowę	stara	nie	
+ustalenie_polityki_rachunkowosci	Ustalono politykę rachunkowości	stara	nie	
+ustalenie_profilu_cit	Ustalono profil CIT	stara	nie	
+ustalenie_statusu_vat_spolki	Ustalono status VAT spółki	stara	nie	
+ustalenie_stawki_amortyzacji_bilansowej	Ustalono stawkę amortyzacji bilansowej	stara	nie	
+ustawienia_zapisz_dane_firmy	Zapisano dane firmy w ustawieniach	stara	nie	
+ustawienie_danych_samochodu	Ustawiono dane samochodu	stara	nie	
+ustawienie_wynagrodzenia_natury	Ustawiono wynagrodzenie w naturze	stara	nie	
+usuniecie_okresu_obrotowego	Usunięto okres obrotowy	stara	nie	
+usuniecie_raportu_kasy	Usunięto raport kasy	stara	nie	
+usuniecie_roznicy_podatkowej	Usunięto różnicę podatkową	stara	nie	
+utworzenie_dekretu	Utworzono dekret	stara	nie	
+uzupelnienie_danych_jpk_st	Uzupełniono dane JPK_ST	stara	nie	
+uzupelnienie_dowodu	Uzupełniono dowód dekretu	stara	nie	
+uzupelnienie_kol3_nr_ksef	Uzupełniono numer KSeF w kolumnie 3 KPiR	stara	nie	
+uzupelnienie_roznicy_podatkowej	Uzupełniono różnicę podatkową	stara	nie	
+vat_kasowy_zaplata	Zapisano zapłatę w VAT kasowym	stara	nie	
+vat_kasowy_zaplata_cofnieta	Cofnięto zapłatę w VAT kasowym	stara	nie	
+vat_kasowy_zaplata_zakup	Zapisano zapłatę zakupu w VAT kasowym	stara	nie	
+vat_ue_wygenerowana	Wygenerowano deklarację VAT UE	stara	nie	
+weryfikacja_rachunku	Zapytano wykaz podatników VAT o rachunek	stara	pole:wynik=blad	
+wezwanie_wystawiono	Wystawiono wezwanie	stara	nie	
+wniosek_rachunek_vat_dodany	Dodano wniosek o rachunek VAT	stara	nie	
+wniosek_rachunek_vat_postanowienie	Zapisano postanowienie w sprawie rachunku VAT	stara	nie	
+wniosek_wyrownania_macierzynskiego_cofniety	Cofnięto wniosek o wyrównanie macierzyńskiego	stara	nie	
+wplata_dowiazana_do_wyciagu	Powiązano wpłatę z wyciągiem	stara	nie	
+wplata_odpieta_od_wyciagu	Odpięto wpłatę od wyciągu	stara	nie	
+wplata_okres_ustalony	Ustalono okres wpłaty	stara	nie	
+wplata_przeklasyfikowana	Przeklasyfikowano wpłatę	stara	nie	
+wplata_rozdzielona	Rozdzielono wpłatę na faktury	stara	nie	
+wplata_usunieta	Usunięto wpłatę	stara	nie	
+wplata_zapisana	Zapisano wpłatę	stara	nie	
+wycena_zobowiazania	Wyceniono zobowiązanie	stara	nie	
+wyciag_pozycja_rozpieta_przy_wycofaniu	Rozpięto pozycję wyciągu przy wycofaniu	stara	nie	
+wynagrodzenie_platnika_ujeto	Ujęto wynagrodzenie płatnika	stara	nie	
+wynagrodzenie_platnika_ujeto_recznie	Ujęto wynagrodzenie płatnika ręcznie	stara	nie	
+wyplata_wspolnika_usuniecie	Usunięto wypłatę wspólnika	stara	nie	
+wyposazenie_dodane	Dodano wyposażenie	stara	nie	
+wyrownanie_macierzynskiego_zlozone	Złożono wyrównanie macierzyńskiego	stara	nie	
+wysylka_jpk_v7k	Zapisano wysyłkę JPK_V7K	stara	nie	
+wysylka_jpk_v7k.dopytanie	Dopytano o wynik wysyłki JPK_V7K	stara	nie	
+wysylka_jpk_v7k.odrzucona	Bramka odrzuciła wysyłkę JPK_V7K	stara	tak	
+wysylka_jpk_v7m	Zapisano wysyłkę JPK_V7M	stara	nie	
+wysylka_jpk_v7m.dopytanie	Dopytano o wynik wysyłki JPK_V7M	stara	nie	
+wysylka_jpk_v7m.odrzucona	Bramka odrzuciła wysyłkę JPK_V7M	stara	tak	
+zakup_data_wykonania_z_xml	Ustawiono datę wykonania zakupu z XML	stara	nie	
+zakup_nie_srodek	Oznaczono zakup jako niebędący środkiem trwałym	stara	nie	
+zakup_reprezentacja_ustawiona	Zapisano, czy zakup jest reprezentacją	stara	nie	
+zakup_zwiazany_ze_sprzedaza_cofniety	Cofnięto oznaczenie zakupu związanego ze sprzedażą	stara	nie	
+zakup_zwiazany_ze_sprzedaza_ustawiony	Oznaczono zakup jako związany ze sprzedażą	stara	nie	
+zaliczka_ruch_wyciagu_storno	Wystornowano ruch zaliczki z wyciągu	stara	nie	
+zaliczka_ruch_wyciagu_zastapienie	Zastąpiono ruch zaliczki z wyciągu	stara	nie	
+zaliczka_uproszczona_podstawa	Zapisano podstawę zaliczki uproszczonej	stara	nie	
+zamkniecie_konta	Zamknięto konto	stara	nie	
+zamkniecie_miesiaca	Zamknięto miesiąc	stara	nie	
+zamkniecie_miesiaca.mimo_ostrzezen	Zamknięto miesiąc mimo ostrzeżeń	stara	nie	
+zamkniecie_okresu_obrotowego	Zamknięto okres obrotowy	stara	nie	
+zamkniecie_roku	Zamknięto rok	stara	nie	
+zapis_raportu_kasy	Zapisano raport kasy	stara	nie	
+zapis_roznicy_podatkowej	Zapisano różnicę podatkową	stara	nie	
+zaplata_bez_rachunku	Zapisano zapłatę bez rachunku	stara	nie	
+zaplata_bez_rachunku_cofnieta	Cofnięto zapłatę bez rachunku	stara	nie	
+zaplata_rozdzial_cofniety	Cofnięto rozdział zapłaty	stara	nie	
+zaplata_rozdzielona	Rozdzielono zapłatę na faktury zakupu	stara	nie	
+zasianie_planu_kont	Zasiano plan kont	stara	nie	
+zastapienie_polityki_rachunkowosci	Zastąpiono politykę rachunkowości	stara	nie	
+zatwierdzenie_dekretu	Zatwierdzono dekret	stara	nie	
+zawiadomienie_zaw_nr	Zapisano zawiadomienie ZAW-NR	stara	nie	
+zawieszenie_przychody_kasowe	Zapisano, czy przychody z okresu zawieszenia są kasowe	stara	nie	
+zawieszenie_usuniete	Usunięto zawieszenie działalności	stara	nie	
+zawieszenie_wznowione	Wznowiono działalność po zawieszeniu	stara	nie	
+zawieszenie_zapisane	Zapisano zawieszenie działalności	stara	nie	
+zbycie_skladnika_majatku	Zapisano zbycie składnika majątku	stara	nie	
+zdalne.rezerwacja	Zlecenie z okna: przyjęte do wykonania	stara	nie	
+zdalne.zakonczenie	Zlecenie z okna: zakończone	stara	pole:wynik=blad	
+zerowa_sprzedaz_vat_cofnieta	Cofnięto zerową sprzedaż VAT	stara	nie	
+zerowa_sprzedaz_vat_potwierdzona	Potwierdzono zerową sprzedaż VAT	stara	nie	
+zeznanie_pit36.dziecko.scalenie_powtorki	Scalono powtórzone wpisy dziecka w PIT-36	stara	nie	
+zfss_dobrowolny_ustawiony	Ustawiono dobrowolny ZFŚS	stara	nie	
+zgloszenie_zus_zapisane	Zapisano zgłoszenie ZUS	stara	nie	
+zlozenie_odnotowane	Odnotowano złożenie	stara	nie	
+zlozenie_status_zmieniony	Zmieniono status złożenia	stara	nie	
+zmiana_rolnika_rr	Zmieniono dane rolnika ryczałtowego	stara	nie	
+zmiana_stawki_amortyzacji_na_rok	Zmieniono stawkę amortyzacji na rok	stara	nie	
+znacznik_fep_ustawiony	Ustawiono znacznik FEP	stara	nie	
+znacznik_fep_zakonczony	Zakończono znacznik FEP	stara	nie	
+znacznik_jpk_kr	Ustawiono znacznik JPK KR	stara	nie	
+znacznik_mpp_ustawiony	Ustawiono znacznik MPP	stara	nie	
+znacznik_niepelnosprawnosci_usuniety	Usunięto znacznik niepełnosprawności	stara	nie	
+znacznik_niepelnosprawnosci_zamkniety	Zamknięto znacznik niepełnosprawności	stara	nie	
+znacznik_niepelnosprawnosci_zapisany	Zapisano znacznik niepełnosprawności	stara	nie	
+zwolnienie_art21_zapisane	Zapisano zwolnienie art. 21	stara	nie	
+zwolnienie_sme_dezaktywacja	Dezaktywowano zwolnienie SME	stara	nie	
+zwolnienie_sme_rezygnacja	Zrezygnowano ze zwolnienia SME	stara	nie	
+zwolnienie_sme_uprzednie_powiadomienie	Zapisano uprzednie powiadomienie o zwolnieniu SME	stara	nie	
+zwolnienie_sme_zapisane	Zapisano zwolnienie SME	stara	nie	
+zwrot_rr_w_koszcie	Ujęto zwrot RR w kosztach	stara	nie	
+pcc.czynnosc_wycofaj	Wycofaj czynność	nowa	nie	
+pcc.czynnosc_zapisz	Zapisz czynność	nowa	nie	
+pcc.czynnosci	Czynności cywilnoprawne	nowa	nie	
+przeniesienie.cofnij	Cofnięcie przełączenia	nowa	nie	
+przeniesienie.odtworz_kopie	Odtworzenie nowych ksiąg z kopii	nowa	nie	
+przeniesienie.sprawdz	Sprawdzenie przeniesienia	nowa	nie	
+przeniesienie.wykonaj	Przełączenie na nowe księgi	nowa	nie	
+przeniesienie.zatwierdz	Zgoda na raport	nowa	nie	
+rdzen.baza_aktualizuj	Aktualizuj bazę	nowa	nie	
+rdzen.firma_zaloz	Załóż firmę	nowa	nie	
+rdzen.haslo_zapisz	Zapisz hasło	nowa	nie	
+rdzen.kopia	Kopia bazy	nowa	nie	
+rdzen.kopia_wyslij	Wyślij kopię	nowa	nie	
+rdzen.kopia_zrob	Zrób kopię	nowa	nie	
+rdzen.kopie	Kopie ksiąg	nowa	nie	
+rdzen.przepis_pokaz	Pokaż przepis	nowa	nie	
+rdzen.przepisy_braki	Braki przepisów	nowa	nie	
+rdzen.skroty_ustaw	Skróty klawiszowe	nowa	nie	
+rdzen.wpis_cofnij	Cofnij wpis	nowa	nie	
+rdzen.wpisy	Wpisy firmy	nowa	nie	

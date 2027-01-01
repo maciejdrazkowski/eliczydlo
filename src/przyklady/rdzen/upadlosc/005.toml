@@ -1,0 +1,30 @@
+opis = "Postępowanie uchylone albo umorzone: spółka nie ulega rozwiązaniu, wniosku nikt nie składa."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+ogloszenie = 2027-03-01
+stan = "UCHYLONA_ALBO_UMORZONA"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 289 § 1"
+cytat = "W przypadku upadłości spółki jej rozwiązanie następuje po zakończeniu postępowania upadłościowego, z chwilą wykreślenia z rejestru."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 289 § 2"
+cytat = "Spółka nie ulega rozwiązaniu, w przypadku gdy postępowanie upadłościowe zostało ... uchylone lub umorzone."
+
+[ustalenia]
+rozwiazanie = false
+wniosek_sklada = "nikt"
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

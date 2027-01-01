@@ -249,4 +249,43 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "czynnosc_cywilnoprawna": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
     "pcc_deklaracja_zbiorcza": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
+    "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
+    "doradca_wersja": OpisTabeli(
+        Klasa.DZIENNIK, "doradca", klucze=(Klucz(("miesiac", "numer")),)
+    ),
+    "doradca_wersja_pozycja": OpisTabeli(
+        Klasa.DZIENNIK, "doradca", klucze=(Klucz(("wersja_id", "zrodlo", "pozycja")),)
+    ),
+    "doradca_wersja_kwota": OpisTabeli(
+        Klasa.DZIENNIK, "doradca", klucze=(Klucz(("wersja_id", "klucz")),)
+    ),
+    "doradca_przyjecie": OpisTabeli(
+        Klasa.DZIENNIK, "doradca", klucze=(Klucz(("wersja_id",)),)
+    ),
+    "vat_wpis": OpisTabeli(
+        Klasa.ZAPIS,
+        "vat",
+        pozycje=(
+            Pozycje("vat_wpis_kwota", "wpis_id", ("pole",)),
+            Pozycje("vat_wpis_oznaczenie", "wpis_id"),
+        ),
+        klucz_czynny=(
+            "rodzaj",
+            "faktura_sprzedazy_id",
+            "faktura_zakupu_id",
+            "nr_kontrahenta",
+            "dowod",
+            "stawka",
+            "okres",
+            "data_obowiazku",
+            "zaplata_id",
+            "srodek_trwaly",
+        ),
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        puste_gdy="powod_braku_vat",
+        wlasne=("trg_vat_wpis_miesiac_zamkniety",),
+    ),
+    "vat_wpis_kwota": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "pole")),)),
+    "vat_wpis_oznaczenie": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "kod")),)),
+    "vat_srodek_korekty": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
 }

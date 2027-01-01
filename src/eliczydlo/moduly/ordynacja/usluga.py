@@ -1,0 +1,30 @@
+"""Usługa ordynacji podatkowej: składa funkcje z plików tematycznych."""
+
+from __future__ import annotations
+
+from eliczydlo.moduly.ordynacja.usluga_naleznosci import KODY_ODMOW as KODY_ODMOW_NALEZNOSCI
+from eliczydlo.moduly.ordynacja.usluga_odsetki import KODY_ODMOW as KODY_ODMOW_ODSETKI
+from eliczydlo.moduly.ordynacja.usluga_odsetki import odsetki_za_zwloke as odsetki_za_zwloke
+from eliczydlo.moduly.ordynacja.usluga_naleznosci import koszty_egzekucji as koszty_egzekucji
+from eliczydlo.moduly.ordynacja.usluga_naleznosci import odsetki_stale as odsetki_stale
+from eliczydlo.moduly.ordynacja.usluga_naleznosci import odsetki_ustawowe as odsetki_ustawowe
+from eliczydlo.moduly.ordynacja.usluga_postepowania import KODY_ODMOW as KODY_ODMOW_POSTEPOWANIA
+from eliczydlo.moduly.ordynacja.usluga_postepowania import lista_postepowan as lista_postepowan
+from eliczydlo.moduly.ordynacja.usluga_postepowania import postepowania as postepowania
+from eliczydlo.moduly.ordynacja.usluga_sprawozdanie import KODY_ODMOW as KODY_ODMOW_SPRAWOZDANIA
+from eliczydlo.moduly.ordynacja.usluga_sprawozdanie import zobowiazania_sprawozdania as zobowiazania_sprawozdania
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.zobowiazanie import Zobowiazanie
+
+KODY_ODMOW: tuple[str, ...] = (
+    *KODY_ODMOW_NALEZNOSCI,
+    *KODY_ODMOW_ODSETKI,
+    *KODY_ODMOW_POSTEPOWANIA,
+    *KODY_ODMOW_SPRAWOZDANIA,
+)
+
+
+def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+    # Każda część zobowiązań ma własny plik i własne źródło w spisie, więc ta funkcja tylko skleja części.
+    return zobowiazania_sprawozdania(k, okres)

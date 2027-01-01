@@ -1,0 +1,17 @@
+opis = "Spółka cywilna na KPiR: upadłość dotyczy tylko spółki z o.o., program odmawia."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+ogloszenie = 2027-03-01
+stan = "TRWA"
+
+[odmowa]
+kod = "rdzen.upadlosc_tylko_spolka"
+z = ["cechy.forma"]
+podstawy = []

@@ -244,3 +244,218 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/1644"
 wartosc = "0.50"
 podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }]
+
+# Reorganizacja spółki: terminy zawiadomień i jawności planu liczone od dnia uchwały albo zgromadzenia.
+[[termin]]
+klucz = "rdzen.zawiadomienie_miesiac_przed"
+nazwa = "Pierwsze zawiadomienie wspólników na miesiąc przed uchwałą albo zgromadzeniem"
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2000/1037", jednostka = "art. 560 § 1" }
+wzor = { typ = "przed_miesiacach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 560 § 1" }, { eli = "DU/2000/1037", jednostka = "art. 504 § 1" }]
+
+[[termin]]
+klucz = "rdzen.zawiadomienie_drugie"
+nazwa = "Drugie zawiadomienie wspólników co najmniej dwa tygodnie po pierwszym"
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2000/1037", jednostka = "art. 560 § 1" }
+wzor = { typ = "po_tygodniach", liczba = 2 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 560 § 1" }, { eli = "DU/2000/1037", jednostka = "art. 504 § 1" }, { eli = "DU/2000/1037", jednostka = "art. 539 § 1" }]
+
+[[termin]]
+klucz = "rdzen.plan_polaczenia_jawny"
+nazwa = "Plan połączenia jawny na miesiąc przed zgromadzeniem wspólników"
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2000/1037", jednostka = "art. 500 § 2" }
+wzor = { typ = "przed_miesiacach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 500 § 2" }, { eli = "DU/2000/1037", jednostka = "art. 500 § 2(1)" }]
+
+[[termin]]
+klucz = "rdzen.podzial_szesc_tygodni"
+nazwa = "Plan podziału jawny na sześć tygodni przed pierwszą uchwałą o podziale"
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2000/1037", jednostka = "art. 535 § 3" }
+wzor = { typ = "przed_tygodniach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 535 § 3" }, { eli = "DU/2000/1037", jednostka = "art. 539 § 1" }]
+
+# Odpowiedzialność wspólników po przekształceniu: 3 lata, bez odnawiania.
+[[fakt]]
+klucz = "rdzen.odpowiedzialnosc_przeksztalcenie_lata"
+nazwa = "Lata odpowiedzialności wspólników za zobowiązania po przekształceniu"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2000/1037", jednostka = "art. 584(13)" }
+wartosc = "3"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 574" }, { eli = "DU/2000/1037", jednostka = "art. 584" }, { eli = "DU/2000/1037", jednostka = "art. 584(13)" }]
+
+# Likwidacja spółki: wierzyciele zgłaszają należności w trzy miesiące od ogłoszenia, a termin przesuwa się według art. 115 k.c.
+[[termin]]
+klucz = "rdzen.likwidacja_wezwanie"
+nazwa = "Do kiedy wierzyciele zgłaszają należności"
+gdzie_szukac = "art. 279 KSH (trzy miesiące od ogłoszenia o likwidacji); art. 115 k.c. (następny dzień roboczy)"
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_miesiacach", liczba = 3 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 279" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
+
+# Likwidacja spółki: podział majątku dopiero po sześciu miesiącach od ogłoszenia, a termin przesuwa się według art. 115 k.c.
+[[termin]]
+klucz = "rdzen.likwidacja_podzial_majatku"
+nazwa = "Koniec zakazu podziału majątku"
+gdzie_szukac = "art. 286 § 1 KSH (sześć miesięcy od ogłoszenia); art. 115 k.c. (następny dzień roboczy)"
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 286 § 1" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
+
+[[fakt]]
+klucz = "rdzen.stawka_odsetek_zwloki"
+nazwa = "Stawka odsetek za zwłokę od zaległości podatkowych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+# Zmiana stawki następuje w dniu zmiany stopy lombardowej NBP, a nie w dniu obwieszczenia (art. 56c Ordynacji).
+[[fakt.wersja]]
+od = 2023-10-05
+do = 2025-05-07
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.145"
+podstawy = [{ eli = "MP/2023/1101", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+[[fakt.wersja]]
+od = 2025-05-08
+do = 2025-07-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.135"
+podstawy = [{ eli = "MP/2025/457", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+[[fakt.wersja]]
+od = 2025-07-03
+do = 2025-09-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.13"
+podstawy = [{ eli = "MP/2025/647", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+[[fakt.wersja]]
+od = 2025-09-04
+do = 2025-10-08
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.125"
+podstawy = [{ eli = "MP/2025/950", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+[[fakt.wersja]]
+od = 2025-10-09
+do = 2025-11-05
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.12"
+podstawy = [{ eli = "MP/2025/1105", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+[[fakt.wersja]]
+od = 2025-11-06
+do = 2025-12-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.115"
+podstawy = [{ eli = "MP/2025/1208", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+[[fakt.wersja]]
+od = 2025-12-04
+do = 2026-03-04
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.11"
+podstawy = [{ eli = "MP/2025/1252", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+
+# Ostatnia wersja nie ma końca. Koniec ogłosi osobny obwieszczenie, które szuka czujka po frazie.
+[[fakt.wersja]]
+od = 2026-03-05
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 56c" }
+zrodlo = { nazwa = "archiwum podstawowych stóp procentowych NBP", adres = "https://static.nbp.pl/dane/stopy/stopy_procentowe_archiwum.xml", odczytano = 2026-12-31 }
+wartosc = "0.105"
+podstawy = [{ eli = "MP/2026/269", jednostka = "pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 56 § 1" }]
+koniec_zalezy_od = { opis = "zmiana stopy lombardowej NBP", fraza = "stawki odsetek za zwłokę od zaległości podatkowych" }
+
+[[fakt]]
+klucz = "rdzen.dni_roku_odsetek"
+nazwa = "Liczba dni w roku przy odsetkach za zwłokę"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2021-04-15
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2021/703"
+wartosc = "365"
+podstawy = [{ eli = "DU/2005/1373", jednostka = "§ 2 ust. 1" }]
+
+[[fakt]]
+klucz = "rdzen.regon_cyfry_podmiotu"
+nazwa = "Liczba cyfr numeru REGON podmiotu"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2015-12-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2015/2009", jednostka = "§ 12 ust. 3" }
+wartosc = "9"
+podstawy = [{ eli = "DU/2015/2009", jednostka = "§ 12 ust. 3" }]
+
+[[fakt]]
+klucz = "rdzen.regon_cyfry_jednostki"
+nazwa = "Liczba cyfr numeru REGON jednostki lokalnej"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2015-12-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2015/2009", jednostka = "§ 12 ust. 8" }
+wartosc = "14"
+podstawy = [{ eli = "DU/2015/2009", jednostka = "§ 12 ust. 8" }]

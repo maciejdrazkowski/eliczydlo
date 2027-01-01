@@ -179,3 +179,268 @@ wiersze = [
   { kod = "4_powiazany", nazwa = "Punkt 4, nadwyżka ponad 100 000 zł od podmiotu powiązanego", stawka = "0.15" },
 ]
 
+[[fakt]]
+klucz = "ryczalt.stawka_1"
+nazwa = "Stawka dla wolnych zawodów"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+do = 2026-12-31
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+koniec = "nastepna_wartosc"
+wartosc = "0.17"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 1" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 1" }
+wartosc = "0.17"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 1 lit. a" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_1b"
+nazwa = "Stawka dla własności intelektualnej od podmiotu powiązanego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 1 pkt 1 lit. b ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne, od 1 stycznia 2027 r."
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 1" }
+wartosc = "0.17"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 1 lit. b" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_2"
+nazwa = "Stawka z punktu 2"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.15"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_2a"
+nazwa = "Stawka z punktu 2a"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.14"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2a" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_2b"
+nazwa = "Stawka z punktu 2b"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.12"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2b" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_3"
+nazwa = "Stawka z punktu 3"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 3" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_5"
+nazwa = "Stawka z punktu 5"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.085"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 5" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_6"
+nazwa = "Stawka z punktu 6"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.055"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 6" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_7"
+nazwa = "Stawka z punktu 7"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.03"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 7" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_8"
+nazwa = "Stawka z punktu 8"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 8" }]
+
+[[fakt]]
+klucz = "ryczalt.stawka_zbycia_praw"
+nazwa = "Stawka od zbycia praw i nieruchomości"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 10" }]
+
+[[fakt]]
+klucz = "ryczalt.punkt4_limit"
+nazwa = "Limit przychodów dla stawki punktu 4"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "100000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "ryczalt.punkt4_limit_malzonkow"
+nazwa = "Limit przychodów dla małżonków z punktu 4"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "200000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 13" }]
+
+[[fakt]]
+klucz = "ryczalt.punkt4_stawka"
+nazwa = "Stawka punktu 4 do limitu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.085"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "ryczalt.punkt4_stawka_nadwyzki"
+nazwa = "Stawka punktu 4 od nadwyżki ponad limit"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+wartosc = "0.125"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "ryczalt.punkt4_stawka_powiazany"
+nazwa = "Stawka nadwyżki punktu 4 od podmiotu powiązanego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 1" }
+wartosc = "0.15"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+
+[[okres]]
+klucz = "ryczalt.punkt4_powiazany"
+nazwa = "Osobna stawka nadwyżki punktu 4 od podmiotu powiązanego"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 1" }
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+
+[[okres]]
+klucz = "ryczalt.pkwiu_2015"
+nazwa = "Stosowanie PKWiU 2015 w ryczałcie"
+gdzie_szukac = "rozporządzenie Rady Ministrów o Polskiej Klasyfikacji Wyrobów i Usług (DU/2025/1829, § 2 pkt 2) i art. 4 ust. 1 pkt 1 ustawy o ryczałcie: PKWiU 2015 do 31.12.2028"
+
+[[okres.wersja]]
+od = 2024-04-11
+do = 2025-12-31
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+koniec = "nastepna_wartosc"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 4 ust. 1 pkt 1" }]
+
+[[okres.wersja]]
+od = 2026-01-01
+do = 2028-12-31
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1829", jednostka = "§ 2 pkt 2" }
+koniec = "uchylony"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 4 ust. 1 pkt 1" }, { eli = "DU/2025/1829", jednostka = "§ 2 pkt 2" }]
+

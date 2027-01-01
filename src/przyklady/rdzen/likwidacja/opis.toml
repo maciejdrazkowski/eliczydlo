@@ -1,0 +1,33 @@
+pytanie = "Czy spółka z o.o. w likwidacji może podzielić majątek, do kiedy zgłaszają się wierzyciele i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli dzień otwarcia likwidacji."
+dzien = "dzien_zdarzenia"
+
+[pola]
+otwarcie = "dzień uchwały, prawomocności wyroku albo innej przyczyny, od którego liczy się likwidacja"
+przyczyna = "przyczyna rozwiązania spółki: uchwała notarialna, uchwała elektroniczna, umowa spółki, wyrok albo inna"
+umowa_z_wzorca = "czy umowa spółki była zawarta w S24, potrzebne tylko przy uchwale elektronicznej"
+ogloszenie = "dzień ogłoszenia o likwidacji, brak oznacza, że jeszcze nie ogłoszono"
+podzial = "dzień podziału majątku, brak oznacza samo planowanie"
+zobowiazania_splacone = "czy długi spółki są spłacone, potrzebne przy podziale majątku"
+likwidatorzy_sadowi = "czy likwidatorów wyznaczył sąd"
+
+[kwoty]
+
+[ustalenia]
+oznaczenie_firmy = "dopisek do nazwy firmy"
+odpowiadaja_likwidatorzy = "czy likwidatorzy odpowiadają za zaległości z czasu likwidacji"
+ogloszono = "czy likwidacja jest ogłoszona"
+ogloszenie_przed_otwarciem = "czy ogłoszenie jest wcześniej niż otwarcie"
+"rdzen.likwidacja_wezwanie" = "dzień, do którego wierzyciele zgłaszają należności, po przesunięciu na dzień roboczy"
+"rdzen.likwidacja_wezwanie.ustawowy" = "dzień, do którego wierzyciele zgłaszają należności, przed przesunięciem"
+"rdzen.likwidacja_podzial_majatku" = "dzień końca zakazu podziału majątku, po przesunięciu na dzień roboczy"
+"rdzen.likwidacja_podzial_majatku.ustawowy" = "dzień końca zakazu podziału majątku, przed przesunięciem"
+podzial_od = "najwcześniejszy dzień podziału majątku"
+po_szesciu_miesiacach = "czy podział jest po upływie sześciu miesięcy"
+wolno_dzielic = "czy wolno podzielić majątek"
+
+[odmowy]
+"rdzen.likwidacja_tylko_spolka" = "likwidacja dotyczy osoby fizycznej albo spółki cywilnej"
+"rdzen.likwidacja_brak_wzorca" = "przy uchwale elektronicznej nie wiadomo, czy umowa była w S24"
+"rdzen.likwidacja_forma_uchwaly" = "umowy nie zawarto w S24, więc uchwała wymaga protokołu notariusza"
+"rdzen.likwidacja_ogloszenie_za_wczesne" = "ogłoszenie jest wcześniej niż otwarcie likwidacji"
+"rdzen.likwidacja_brak_odpowiedzi_dlugi" = "nie wiadomo, czy długi są spłacone, a podział ma datę"

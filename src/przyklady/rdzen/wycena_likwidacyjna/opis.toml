@@ -1,0 +1,19 @@
+pytanie = "Ile wynosi wycena majątku przy likwidacji i o ile różni się od wartości księgowej? Spółka z o.o. dostaje też wartość zbywczą. Firma bez ksiąg rachunkowych tej wyceny nie ma. Stan liczy się na dzień wyceny."
+dzien = "dzien_zdarzenia"
+
+[pola]
+cena_sprzedazy_netto = "cena sprzedaży netto składnika, możliwa do uzyskania, w złotych z groszami"
+cena_nabycia = "cena nabycia albo koszt wytworzenia w złotych z groszami"
+umorzenie = "dotychczasowe odpisy amortyzacyjne lub umorzeniowe w złotych z groszami"
+odpisy_utraty = "odpisy z tytułu trwałej utraty wartości w złotych z groszami, 0 gdy nie ma"
+
+[kwoty]
+wycena = "mniejsza z ceny sprzedaży netto i wartości księgowej"
+roznica = "wycena minus wartość księgowa, ujemna gdy wycena jest niższa"
+wartosc_zbywcza = "cena sprzedaży netto przyjęta do bilansu likwidacyjnego, tylko spółka z o.o."
+
+[ustalenia]
+
+[odmowy]
+"rdzen.wycena_bez_ksiag" = "firma bez ksiąg rachunkowych nie ma wyceny likwidacyjnej"
+"rdzen.wycena_odpisy_za_duze" = "odpisy są większe niż cena nabycia, więc wartość księgowa wychodzi ujemna"

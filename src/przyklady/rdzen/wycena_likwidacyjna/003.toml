@@ -1,0 +1,78 @@
+opis = "Spółka z o.o., cena sprzedaży netto 8 000 zł powyżej wartości księgowej 5 500 zł: wycena 5 500 zł, różnica 0 zł, wartość zbywcza 8 000 zł."
+na_dzien = 2027-02-28
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+cena_sprzedazy_netto = "8000.00"
+cena_nabycia = "10000.00"
+umorzenie = "4000.00"
+odpisy_utraty = "500.00"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 1"
+cytat = "wycena aktywów jednostki następuje po cenach sprzedaży netto możliwych do uzyskania, niewyższych od cen ich nabycia albo kosztów wytworzenia, pomniejszonych o dotychczasowe odpisy amortyzacyjne lub umorzeniowe, a także odpisy z tytułu trwałej utraty wartości"
+tekst = "DU-1994-591.tj-2026-522.txt:522"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 2"
+cytat = "Wycena po cenach sprzedaży netto i utworzenie rezerwy następują w szczególności w przeddzień postawienia jednostki w stan likwidacji lub ogłoszenia upadłości"
+tekst = "DU-1994-591.tj-2026-522.txt:523"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 29 ust. 2a"
+cytat = "Różnica powstała w wyniku wyceny oraz utworzenia rezerwy, o których mowa w ust. 1, wpływa na kapitał (fundusz) z aktualizacji wyceny."
+tekst = "DU-1994-591.tj-2026-522.txt:524"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 281 § 3"
+cytat = "Do bilansu likwidacyjnego należy przyjąć wszystkie składniki aktywów według ich wartości zbywczej."
+tekst = "DU-2000-1037.tj-2024-18.txt:6371"
+
+[[rachunek]]
+krok = "po_umorzeniu"
+dzialanie = "roznica"
+z = ["dane.cena_nabycia", "dane.umorzenie"]
+wynik = "6000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_ksiegowa"
+dzialanie = "roznica"
+z = ["krok.po_umorzeniu", "dane.odpisy_utraty"]
+wynik = "5500.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wycena"
+dzialanie = "mniejsza"
+z = ["dane.cena_sprzedazy_netto", "krok.wartosc_ksiegowa"]
+wynik = "5500.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "roznica"
+dzialanie = "roznica"
+z = ["krok.wycena", "krok.wartosc_ksiegowa"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wartosc_zbywcza"
+dzialanie = "przyjmij"
+z = ["dane.cena_sprzedazy_netto"]
+wynik = "8000.00"
+podstawy = [4]
+
+[wynik]
+wycena = "5500.00"
+roznica = "0.00"
+wartosc_zbywcza = "8000.00"

@@ -1,0 +1,19 @@
+opis = "JDG z ewidencją przychodów ryczałtu: ta wycena dotyczy firm z księgami rachunkowymi, więc program odmawia i wskazuje wykaz majątku do podatku dochodowego."
+na_dzien = 2027-02-28
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+cena_sprzedazy_netto = "5499.00"
+cena_nabycia = "10000.00"
+umorzenie = "4000.00"
+odpisy_utraty = "500.00"
+
+[odmowa]
+kod = "rdzen.wycena_bez_ksiag"
+z = ["dane.cena_sprzedazy_netto", "dane.cena_nabycia", "dane.umorzenie", "dane.odpisy_utraty"]
+podstawy = []

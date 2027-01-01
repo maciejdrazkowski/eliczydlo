@@ -1,0 +1,32 @@
+opis = "Uchwała elektroniczna, umowa nie w S24: odmowa, bo uchwała wymaga protokołu notariusza."
+na_dzien = 2027-03-01
+brak = ["podzial", "zobowiazania_splacone"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+otwarcie = 2027-03-01
+przyczyna = "UCHWALA_ELEKTRONICZNA"
+umowa_z_wzorca = false
+ogloszenie = 2027-03-15
+likwidatorzy_sadowi = false
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 2"
+cytat = "uchwała wspólników o rozwiązaniu spółki, stwierdzona protokołem sporządzonym przez notariusza"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 2(1)"
+cytat = "w przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy"
+
+[odmowa]
+kod = "rdzen.likwidacja_forma_uchwaly"
+pole = "przyczyna"
+z = ["dane.przyczyna", "dane.umowa_z_wzorca"]
+podstawy = [1, 2]

@@ -1,0 +1,46 @@
+"""Stałe podstaw cytowane w regułach reorganizacji spółki: przekształcenie, połączenie, podział i odpowiedzialność wspólników, oraz w regułach likwidacji i upadłości."""
+
+from __future__ import annotations
+
+from eliczydlo.silnik.podstawa import Podstawa
+
+KSH_500_2 = Podstawa("DU/2000/1037", "art. 500 § 2")
+KSH_500_2_1 = Podstawa("DU/2000/1037", "art. 500 § 2(1)")
+KSH_504_1 = Podstawa("DU/2000/1037", "art. 504 § 1")
+KSH_516_7 = Podstawa("DU/2000/1037", "art. 516 § 7")
+KSH_529_1 = Podstawa("DU/2000/1037", "art. 529 § 1")
+KSH_530 = Podstawa("DU/2000/1037", "art. 530")
+KSH_535_3 = Podstawa("DU/2000/1037", "art. 535 § 3")
+KSH_539_1 = Podstawa("DU/2000/1037", "art. 539 § 1")
+KSH_551_3 = Podstawa("DU/2000/1037", "art. 551 § 3")
+KSH_551_4 = Podstawa("DU/2000/1037", "art. 551 § 4")
+KSH_551_5 = Podstawa("DU/2000/1037", "art. 551 § 5")
+KSH_560_1 = Podstawa("DU/2000/1037", "art. 560 § 1")
+KSH_572 = Podstawa("DU/2000/1037", "art. 572")
+KSH_574 = Podstawa("DU/2000/1037", "art. 574")
+KSH_584 = Podstawa("DU/2000/1037", "art. 584")
+KSH_584_5 = Podstawa("DU/2000/1037", "art. 584(5)")
+KSH_584_13 = Podstawa("DU/2000/1037", "art. 584(13)")
+KSH_270_2 = Podstawa("DU/2000/1037", "art. 270 pkt 2")
+KSH_270_2_1 = Podstawa("DU/2000/1037", "art. 270 pkt 2(1)")
+KSH_274_2 = Podstawa("DU/2000/1037", "art. 274 § 2")
+KSH_275_2 = Podstawa("DU/2000/1037", "art. 275 § 2")
+KSH_286_1 = Podstawa("DU/2000/1037", "art. 286 § 1")
+KSH_289_1 = Podstawa("DU/2000/1037", "art. 289 § 1")
+KSH_289_2 = Podstawa("DU/2000/1037", "art. 289 § 2")
+OP_116B_1 = Podstawa("DU/1997/926", "art. 116b § 1")
+
+# Aport i udziały po przekształceniu: tekst PIT DU/1991/350 (t.j. 2026 poz. 592) i KSH DU/2000/1037 (t.j. 2024 poz. 18).
+KSH_175_1 = Podstawa("DU/2000/1037", "art. 175 § 1")
+PIT_17_1_9 = Podstawa("DU/1991/350", "art. 17 ust. 1 pkt 9")
+PIT_21_1_109 = Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 109")
+PIT_22_1E_1 = Podstawa("DU/1991/350", "art. 22 ust. 1e pkt 1")
+PIT_22_1E_3 = Podstawa("DU/1991/350", "art. 22 ust. 1e pkt 3")
+PIT_22_1E_6 = Podstawa("DU/1991/350", "art. 22 ust. 1e pkt 6")
+PIT_22_1L = Podstawa("DU/1991/350", "art. 22 ust. 1ł")
+PIT_24_19 = Podstawa("DU/1991/350", "art. 24 ust. 19")
+PIT_24_20 = Podstawa("DU/1991/350", "art. 24 ust. 20")
+PIT_24_23 = Podstawa("DU/1991/350", "art. 24 ust. 23")
+PIT_30B_2_5 = Podstawa("DU/1991/350", "art. 30b ust. 2 pkt 5")
+PIT_30B_2_6 = Podstawa("DU/1991/350", "art. 30b ust. 2 pkt 6")
+PIT_30B_6 = Podstawa("DU/1991/350", "art. 30b ust. 6")

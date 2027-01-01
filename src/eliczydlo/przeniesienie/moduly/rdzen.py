@@ -24,7 +24,7 @@ from eliczydlo.przeniesienie.budowa import CO_DALEJ_OBCY_PODMIOT
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, id_sprawy
 from eliczydlo.przeniesienie.chwila import na_utc
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
-from eliczydlo.przeniesienie.moduly import rdzen_dokumenty, rdzen_dziennik
+from eliczydlo.przeniesienie.moduly import rdzen_dokumenty, rdzen_dziennik, rdzen_likwidacja
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
@@ -182,6 +182,7 @@ LADOWANIE: tuple[Ladowanie, ...] = (
     Ladowanie(faza=Faza.ZAPISY, funkcja=zapisy),
     *rdzen_dokumenty.LADOWANIE,
     *rdzen_dziennik.LADOWANIE,
+    *rdzen_likwidacja.LADOWANIE,
 )
 
 

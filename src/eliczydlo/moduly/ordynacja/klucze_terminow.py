@@ -1,0 +1,61 @@
+"""Spis kluczy obowiązków na liście terminów: każdy klucz i krok, który go oddaje.
+
+Klucz to nazwa obowiązku, a nie nazwa terminu z danych. Doradca wybiera po nim kartę, więc źródło spoza tej listy
+jest błędem, który łapie test zgodności.
+"""
+
+from __future__ import annotations
+
+KLUCZE_TERMINOW: tuple[tuple[str, str], ...] = (
+    ("vat.jpk", "N04-2-3"),
+    ("vat.jpk_korekta", "N04-2-3"),
+    ("vat.wplata", "N19"),
+    ("vat.ue", "N04-4-4"),
+    ("pit.zaliczka", "N01-1z4"),
+    ("pit.zeznanie", "N01-2-1"),
+    ("ryczalt.wplata", "N02-2-4"),
+    ("ryczalt.zeznanie", "N02-2-12"),
+    ("ryczalt.jpk_ewp", "N02-2-14"),
+    ("kpir.jpk_pkpir", "N03-2-12"),
+    ("kpir.zapis_przychodu", "N03-1-1"),
+    ("faktury.doslanie", "N05-1z2"),
+    ("zus.skladki", "N07-2-5"),
+    ("place.zaliczka_pracownicy", "N06-place-3-12"),
+    ("place.podatek_zryczaltowany", "N06-place-3-12"),
+    ("place.wplata_ppk", "N06-place-3-12"),
+    ("place.wplata_pfron", "N06-place-3-12"),
+    ("place.odpis_zfss", "N06-place-3-12"),
+    ("cit.zaliczka", "N09-1-6b"),
+    ("cit.budynki", "N09-1-5"),
+    ("cit.zeznanie", "N09-1-1b"),
+    ("cit.roczny", "N09-1-9a"),
+    ("cit.cit8e", "N09-4-8"),
+    ("cit.informacja_tpr", "N09-3-3"),
+    ("cit.zrodlo_wplata", "N09-3-11"),
+    ("cit.zrodlo_oswiadczenie", "N09-3-12"),
+    ("cit.zrodlo_oswiadczenie_dalsze", "N09-3-12"),
+    ("cit.zrodlo_zawiadomienie_zaklad", "N09-3-12"),
+    ("cit.ift2r", "N09-3-12"),
+    ("cit.ift2r_wniosek", "N09-3-12"),
+    ("cit.cit10z", "N09-3-12"),
+    ("cit.informacja_zaklady", "N09-1z4"),
+    ("cit.zwolnienie_start", "N09-1-11b"),
+    ("cit.exit", "N09-1-8"),
+    ("ksiegi.sporzadzenie", "N08-2-12"),
+    ("ksiegi.zatwierdzenie", "N08-2-12"),
+    ("ksiegi.krs", "N08-2-12"),
+    ("ksiegi.krs_niezatwierdzone", "N08-2-12"),
+    ("ksiegi.kas", "N08-2-12"),
+    ("ksiegi.jpk_kr_pd", "N08-2-9"),
+    ("ksiegi.wniosek_krs", "N08-3-10"),
+    ("ksiegi.zgloszenie_crbr", "N08-3-10"),
+    ("ksiegi.ogloszenie_msig", "N08-3-8"),
+    ("rdzen.podatek_lokalny_rata", "N10-1-7"),
+    ("ordynacja.rata", "N11-1-5"),
+    ("ordynacja.odpowiedz_na_pismo", "N11-2-4"),
+    ("ordynacja.adres_doreczen", "N11-2-2"),
+    ("ordynacja.mdr", "N11-2-7"),
+    ("ordynacja.sprawozdanie_zaplaty", "N11-3-2"),
+    # PCC oddaje ten klucz już w module pcc, więc wpis jest w spisie od razu.
+    ("pcc.zaplata", "N10-2-9"),
+)

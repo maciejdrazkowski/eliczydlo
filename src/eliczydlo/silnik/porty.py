@@ -6,9 +6,14 @@ zgłasza błąd programu. Implementację składa `porty_z_configu`, atrapę daje
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from enum import Enum, auto
 from pathlib import Path
 from typing import Never, Protocol
+
+from eliczydlo.silnik.pliki import Plik
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,13 +49,112 @@ class PortKopiiZdalnej(Protocol):
         """Wysyła `lokalny` do `zdalny` w celu. `tylko` ogranicza wysyłkę do jednego pliku z katalogu."""
 
 
+class PortNbp(Protocol):
+    """Tabela A kursów średnich NBP za dzień. `None` znaczy HTTP 404, czyli tego dnia NBP nie ogłosił tabeli.
+
+    Błąd sieci to `Odmowa("rdzen.nbp_nie_odpowiada")`, a nie `None`, bo brak tabeli i brak odpowiedzi to dwie różne sprawy.
+    """
+
+    def tabela_a(self, dzien: date) -> bytes | None:
+        """Surowa odpowiedź NBP za `dzien` albo `None`, gdy tabeli tego dnia nie ma."""
+
+
+class StanEDeklaracji(Enum):
+    PRZYJETE = auto()
+    ODRZUCONE = auto()
+    W_TOKU = auto()
+    NIEZNANE = auto()
+    NIEDOSZLA = auto()
+
+
+class Srodowisko(Enum):
+    TEST = auto()
+    PRODUKCJA = auto()
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class DaneAutoryzujace:
+    """Dane osoby i przychód, którymi bramka łączy zeznanie z podatnikiem. Repr je maskuje, bo to dane osobowe."""
+
+    typ_identyfikatora: str
+    identyfikator: str
+    imie: str
+    nazwisko: str
+    data_urodzenia: date
+    przychod: Decimal
+
+    def __repr__(self) -> str:
+        return "DaneAutoryzujace(***)"
+
+
+@dataclass(frozen=True, slots=True)
+class PrzesylkaEDeklaracji:
+    """Zeznanie bez danych autoryzujących. Klient dokłada je w pamięci tuż przed wysyłką."""
+
+    plik: Plik
+    dane: DaneAutoryzujace
+    srodowisko: Srodowisko
+
+
+@dataclass(frozen=True, slots=True)
+class OdpowiedzEDeklaracji:
+    """Wynik wysyłki albo odpytania. `opis` niesie typ błędu albo treść z bramki, nigdy treści żądania."""
+
+    stan: StanEDeklaracji
+    numer: str | None
+    kod: int | None
+    opis: str
+    upo: Plik | None
+
+
+class BramkaEDeklaracji(Protocol):
+    def wyslij(self, p: PrzesylkaEDeklaracji) -> OdpowiedzEDeklaracji:
+        """Jeden POST `sendUnsignDocument`, bez odpytywania."""
+
+    def stan(self, numer: str, srodowisko: Srodowisko) -> OdpowiedzEDeklaracji:
+        """Jedno `requestUPO` dla numeru referencyjnego."""
+
+    def czekaj(self, sekundy: float) -> None:
+        """Czeka przed kolejnym odpytaniem. Atrapa nie czeka."""
+
+
+@dataclass(frozen=True, slots=True)
+class Wydanie:
+    """Najnowsze wydanie z repozytorium: numer tak, jak go podaje repozytorium, i adres strony wydania."""
+
+    numer: str
+    adres: str
+
+
+class PortWydan(Protocol):
+    """Najnowsze wydanie programu z repozytorium.
+
+    Awarię sieci i odpowiedź bez czytelnego wydania zgłasza implementacja jako `Odmowa`. Tylko ona wie,
+    czy błąd był po stronie sieci, czy po stronie odpowiedzi, więc to ona wybiera kod odmowy.
+    """
+
+    def najnowsze(self) -> Wydanie:
+        """Jedno zapytanie o najnowsze wydanie. Nic nie zapisuje."""
+
+
 @dataclass(frozen=True, slots=True)
 class Porty:
     kopia_zdalna: PortKopiiZdalnej
+    # Bez jawnego portu sieć kursów jest zabroniona, więc zapomniane podanie portu to błąd programu, a nie połączenie.
+    nbp: PortNbp = field(default_factory=lambda: _NbpZabroniony(), kw_only=True)
+    # Bez jawnego portu wysyłka do bramki jest zabroniona, więc klient zapomniany przy składaniu portów to błąd programu.
+    bramka_edeklaracje: BramkaEDeklaracji = field(default_factory=lambda: _BramkaEDeklaracjiZabroniona(), kw_only=True)
+    # Ten sam zakaz co przy kursach: zapomniany port wydań nie może po cichu połączyć się z siecią.
+    wydania: PortWydan = field(default_factory=lambda: _WydaniaZabroniony(), kw_only=True)
 
     @staticmethod
     def zabronione() -> Porty:
-        return _PortyZabronione(kopia_zdalna=_KopiaZdalnaZabroniona())
+        return _PortyZabronione(
+            kopia_zdalna=_KopiaZdalnaZabroniona(),
+            nbp=_NbpZabroniony(),
+            bramka_edeklaracje=_BramkaEDeklaracjiZabroniona(),
+            wydania=_WydaniaZabroniony(),
+        )
 
 
 class _PortyZabronione(Porty):
@@ -60,6 +164,20 @@ class _PortyZabronione(Porty):
         raise ValueError(f"port `{nazwa}` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
 
 
+class _NbpZabroniony:
+    __slots__ = ()
+
+    def tabela_a(self, dzien: date) -> bytes | None:
+        raise ValueError("port `nbp` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+
+class _WydaniaZabroniony:
+    __slots__ = ()
+
+    def najnowsze(self) -> Wydanie:
+        raise ValueError("port `wydania` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+
 class _KopiaZdalnaZabroniona:
     __slots__ = ()
 
@@ -67,3 +185,16 @@ class _KopiaZdalnaZabroniona:
         self, cel: CelKopii, lokalny: Path, zdalny: str, *, limit_s: int, tylko: str | None = None
     ) -> None:
         raise ValueError("port `kopia_zdalna` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+
+class _BramkaEDeklaracjiZabroniona:
+    __slots__ = ()
+
+    def wyslij(self, p: PrzesylkaEDeklaracji) -> OdpowiedzEDeklaracji:
+        raise ValueError("port `bramka_edeklaracje` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+    def stan(self, numer: str, srodowisko: Srodowisko) -> OdpowiedzEDeklaracji:
+        raise ValueError("port `bramka_edeklaracje` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+    def czekaj(self, sekundy: float) -> None:
+        raise ValueError("port `bramka_edeklaracje` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")

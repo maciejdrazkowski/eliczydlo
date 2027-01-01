@@ -1,0 +1,155 @@
+opis = "Pierwszy dzień limitu miesięcznego: faktura na 1000 zł przy 0 zł wcześniej mieści się w 10 000 zł, więc wolno poza KSeF."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "BRAK"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "DZIALA"
+ostatni_dzien = false
+sprzedaz_2024 = "200000001"
+wczesniej_poza_ksef = "0"
+utracone_prawo = false
+brutto = "1000"
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "wyłączenie inne niż samofakturowanie, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_2024"
+powod = "odroczenie z art. 145l minęło 31.03.2026, do rachunku nie wchodzi"
+podstawy = []
+
+[[okres]]
+id = "obowiazek"
+klucz = "faktury.obowiazek_ksef"
+wartosc = true
+podstawy = [1]
+
+[[okres]]
+id = "poza_145l"
+klucz = "faktury.poza_ksef_145l"
+wartosc = false
+podstawy = [2]
+
+[[okres]]
+id = "poza_145m"
+klucz = "faktury.poza_ksef_145m"
+wartosc = true
+podstawy = [3, 5]
+
+[[fakt]]
+id = "limit_poza"
+klucz = "faktury.limit_poza_ksef"
+wartosc = "10000"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 1"
+cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145l"
+cytat = "jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników nie przekroczyła w 2024 r. kwoty 200 000 000 zł."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145m ust. 1"
+cytat = "jest mniejsza lub równa 10 000 zł."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nda ust. 1"
+cytat = "Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wystawiać faktury w postaci elektronicznej"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145m ust. 2"
+cytat = "traci prawo do wystawiania faktur elektronicznych oraz faktur w postaci papierowej począwszy od faktury, którą przekroczono wartość"
+
+[[rachunek]]
+krok = "wczesniej_poza_ksef"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej_poza_ksef"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "brutto"
+dzialanie = "przyjmij"
+z = ["dane.brutto"]
+wynik = "1000"
+podstawy = []
+
+[[rachunek]]
+krok = "poza_ksef_razem"
+dzialanie = "suma"
+z = ["krok.wczesniej_poza_ksef", "krok.brutto"]
+wynik = "1000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "faktury.limit_poza_ksef"
+dzialanie = "przyjmij"
+z = ["fakt.limit_poza"]
+wynik = "10000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_miesiaca"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.poza_ksef_razem", "krok.faktury.limit_poza_ksef"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "fakt.poza_145l", "fakt.poza_145m", "krok.limit_miesiaca", "dane.utracone_prawo"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "mozna_poza_ksef"
+dzialanie = "ustal"
+z = ["fakt.poza_145l", "fakt.poza_145m", "krok.limit_miesiaca"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "mozna_w_ksef"
+dzialanie = "ustal"
+z = ["dane.stan_ksef", "dane.ostatni_dzien"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "mozna_offline"
+dzialanie = "ustal"
+z = ["dane.stan_ksef"]
+wynik = true
+podstawy = [4]
+
+[ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = true
+limit_miesiaca = true
+obowiazek = false
+mozna_poza_ksef = true
+mozna_w_ksef = true
+mozna_offline = true
+
+[autor]
+sesja = "54-K1-N05-1-1"
+dzien = 2027-01-02

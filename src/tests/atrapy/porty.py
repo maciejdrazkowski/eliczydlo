@@ -7,9 +7,22 @@ chce sprawdzić drogę błędu wysyłki. Podmiana przez nazwę działa tylko dla
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
-from eliczydlo.silnik.porty import CelKopii, PortKopiiZdalnej, Porty
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.porty import (
+    BramkaEDeklaracji,
+    CelKopii,
+    OdpowiedzEDeklaracji,
+    PortKopiiZdalnej,
+    PortNbp,
+    PortWydan,
+    PrzesylkaEDeklaracji,
+    Porty,
+    Srodowisko,
+    Wydanie,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +47,81 @@ class AtrapaKopiiZdalnej:
             raise self.blad
 
 
-def atrapy_portow(*, kopia_zdalna: PortKopiiZdalnej | None = None, **podmiany: object) -> Porty:
+@dataclass
+class AtrapaNbp:
+    """Tabele A według dnia. Dzień bez wpisu to 404, czyli brak tabeli. `blad` zastępuje każdą odpowiedź."""
+
+    tabele: dict[date, bytes] = field(default_factory=dict)
+    zapytania: list[date] = field(default_factory=list)
+    blad: Odmowa | None = None
+
+    def tabela_a(self, dzien: date) -> bytes | None:
+        self.zapytania.append(dzien)
+        if self.blad is not None:
+            raise self.blad
+        return self.tabele.get(dzien)
+
+
+@dataclass
+class AtrapaBramkiEDeklaracji:
+    """Zapisuje wysyłki i odpytania, a oddaje zadaną odpowiedź. `czekaj` zapisuje czas i nie czeka.
+
+    Bez zadanej odpowiedzi użycie to błąd testu, a nie udana wysyłka.
+    """
+
+    odpowiedz: OdpowiedzEDeklaracji | None = None
+    wysylki: list[PrzesylkaEDeklaracji] = field(default_factory=list)
+    odpytania: list[tuple[str, Srodowisko]] = field(default_factory=list)
+    czekania: list[float] = field(default_factory=list)
+
+    def wyslij(self, p: PrzesylkaEDeklaracji) -> OdpowiedzEDeklaracji:
+        self.wysylki.append(p)
+        return self._zadana()
+
+    def stan(self, numer: str, srodowisko: Srodowisko) -> OdpowiedzEDeklaracji:
+        self.odpytania.append((numer, srodowisko))
+        return self._zadana()
+
+    def czekaj(self, sekundy: float) -> None:
+        self.czekania.append(sekundy)
+
+    def _zadana(self) -> OdpowiedzEDeklaracji:
+        if self.odpowiedz is None:
+            raise ValueError("atrapa bramki e-Deklaracji nie ma zadanej odpowiedzi; to błąd testu")
+        return self.odpowiedz
+
+
+@dataclass
+class AtrapaWydan:
+    """Oddaje `wydanie` bez sieci. `blad` zgłasza zamiast odpowiedzi, jak port przy awarii.
+
+    Bez `wydanie` i bez `blad` użycie to błąd testu, bo test nie podał, co ma odpowiedzieć.
+    """
+
+    wydanie: Wydanie | None = None
+    blad: Odmowa | None = None
+
+    def najnowsze(self) -> Wydanie:
+        if self.blad is not None:
+            raise self.blad
+        if self.wydanie is None:
+            raise ValueError("atrapa wydania bez odpowiedzi to błąd testu")
+        return self.wydanie
+
+
+def atrapy_portow(
+    *,
+    kopia_zdalna: PortKopiiZdalnej | None = None,
+    nbp: PortNbp | None = None,
+    bramka_edeklaracje: BramkaEDeklaracji | None = None,
+    wydania: PortWydan | None = None,
+    **podmiany: object,
+) -> Porty:
     if podmiany:
         raise TypeError(f"Porty nie mają pola: {', '.join(sorted(podmiany))}")
-    return Porty(kopia_zdalna=AtrapaKopiiZdalnej() if kopia_zdalna is None else kopia_zdalna)
+    return Porty(
+        kopia_zdalna=AtrapaKopiiZdalnej() if kopia_zdalna is None else kopia_zdalna,
+        nbp=AtrapaNbp() if nbp is None else nbp,
+        bramka_edeklaracje=AtrapaBramkiEDeklaracji() if bramka_edeklaracje is None else bramka_edeklaracje,
+        wydania=AtrapaWydan() if wydania is None else wydania,
+    )

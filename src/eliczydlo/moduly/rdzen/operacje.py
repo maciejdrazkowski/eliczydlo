@@ -21,6 +21,12 @@ from eliczydlo.moduly.rdzen.dane import (
     WynikSkrotow,
     WynikWysylkiKopii,
 )
+from eliczydlo.moduly.rdzen.operacje_haslo import OPERACJE_HASLO
+from eliczydlo.moduly.rdzen.operacje_kopie import OPERACJE_KOPII
+from eliczydlo.moduly.rdzen.operacje_kurs import OPERACJE_KURS
+from eliczydlo.moduly.rdzen.operacje_osoby import OPERACJE_OSOB
+from eliczydlo.moduly.rdzen.operacje_wersja import OPERACJE_WERSJI
+from eliczydlo.moduly.rdzen.operacje_wycena import OPERACJE_WYCENA
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
 from eliczydlo.moduly.rdzen.przepisy import (
     BrakiRoku,
@@ -292,4 +298,13 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
     ),
 )
 
-OPERACJE = (*OPERACJE_RDZENIA, *OPERACJE_ZAPISY)
+OPERACJE = (
+    *OPERACJE_RDZENIA,
+    *OPERACJE_ZAPISY,
+    *OPERACJE_OSOB,
+    *OPERACJE_HASLO,
+    *OPERACJE_KOPII,
+    *OPERACJE_KURS,
+    *OPERACJE_WYCENA,
+    *OPERACJE_WERSJI,
+)

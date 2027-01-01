@@ -34,6 +34,18 @@ plik = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt"
 uwzglednione = ["DU/2026/1270", "DU/2026/1446", "DU/2026/1509"]
 
 [[akt]]
+eli = "DU/2025/1740"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 7 grudnia 2025 r. w sprawie przypadków, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych."
+skrot = "rozporządzenie o wyłączeniach z KSeF"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1740"
+rodzaj = "T"
+stan_prawny = 2025-12-09
+plik = "akty/DU-2025-1740/DU-2025-1740-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
 eli = "DU/2025/896"
 tytul = "Ustawa z dnia 24 czerwca 2025 r. o zmianie ustawy o podatku od towarów i usług"
 skrot = "zmiana VAT 2025"
@@ -273,6 +285,12 @@ eli = "DU/1998/930"
 skrot = "ustawa o ryczałcie"
 tytul = "Ustawa z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne."
 sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2024/776"
+rodzaj = "U"
+stan_prawny = 2024-04-11
+plik = "akty/DU-1998-930/DU-2024-776-U/tekst.txt"
+uwzglednione = []
 [[akt.tekst]]
 eli_tekstu = "DU/2025/843"
 rodzaj = "U"
@@ -1406,4 +1424,17 @@ eli_tekstu = "DU/2021/2269"
 rodzaj = "T"
 stan_prawny = 2021-12-09
 plik = "akty/DU-2021-2269/DU-2021-2269-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2005/1373"
+tytul = "Rozporządzenie Ministra Finansów z dnia 22 sierpnia 2005 r. w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej, a także zakresu informacji, które muszą być zawarte w rachunkach"
+skrot = "odsetki za zwłokę, rozporządzenie"
+sprawdzono = 2026-12-31
+[[akt.tekst]]
+eli_tekstu = "DU/2021/703"
+rodzaj = "U"
+stan_prawny = 2021-04-15
+plik = "akty/DU-2005-1373/DU-2021-703-U/tekst.txt"
+sha256_txt = "a4063f4a38344a683bbad25cc42596a7d3d295def0ba259f92697ba2f35bf79a"
 uwzglednione = []

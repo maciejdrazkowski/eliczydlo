@@ -1,0 +1,53 @@
+# Los pożyczek ze wspólnikiem ze starej tabeli `pozyczka_wspolnika` (migracja 0162) do `pozyczki_wspolnika`.
+#
+# Los kolumn:
+#   id           przeniesiona bez zmiany (zachowany numer)
+#   kierunek     przeniesiona bez zmiany: `od_wspolnika` albo `dla_wspolnika`
+#   data         przeniesiona bez zmiany
+#   wspolnik     zmieniona nazwę na `wspolnik_nazwa`
+#   kwota_grosze zmieniona nazwę na `kwota_gr`, bez zmiany wartości
+#   utworzono_ts zmieniona nazwę na `utworzono`; czas z migracji 0162 idzie przez `na_utc`
+#   entity_id    opuszczona: jeden podmiot ma jedną bazę
+#
+# Kolumny nowej tabeli bez odpowiednika w starym programie zostają puste (NULL):
+#   oprocentowana, wycofano, powod_wycofania. Stary program nie zapisywał oprocentowania ani wycofania,
+#   więc wiersz pokazuje „nie wiadomo” w oprocentowaniu.
+
+[[tabela]]
+stara = "pozyczka_wspolnika"
+nowe = ["pozyczki_wspolnika"]
+klucz = ["id"]
+odtworzenie = """SELECT p.id, p.kierunek, p.data, p.wspolnik_nazwa AS wspolnik, p.kwota_gr AS kwota_grosze,
+  p.utworzono AS utworzono_ts
+  FROM pozyczki_wspolnika p
+  JOIN przeniesienie_id j ON j.nowa_tabela = 'pozyczki_wspolnika' AND j.nowe_id = p.id
+    AND j.stara_tabela = 'pozyczka_wspolnika'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+kierunek = "TEKST"
+data = "DATA"
+wspolnik = "TEKST"
+kwota_grosze = "KWOTA_GR"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+[tabela.chwile]
+utworzono_ts = "0162"
+
+# Suma kwot osobno dla każdego kierunku po obu stronach. Obie wartości muszą się zgadzać co do grosza.
+[[kontrola]]
+nazwa = "pożyczki od wspólnika: suma kwot"
+kolumny = ["pozyczka_wspolnika.kwota_grosze"]
+stary = "SELECT SUM(kwota_grosze) FROM pozyczka_wspolnika WHERE kierunek = 'od_wspolnika'"
+nowy = "SELECT SUM(kwota_gr) FROM pozyczki_wspolnika WHERE kierunek = 'od_wspolnika'"
+
+[[kontrola]]
+nazwa = "pożyczki dla wspólnika: suma kwot"
+kolumny = ["pozyczka_wspolnika.kwota_grosze"]
+stary = "SELECT SUM(kwota_grosze) FROM pozyczka_wspolnika WHERE kierunek = 'dla_wspolnika'"
+nowy = "SELECT SUM(kwota_gr) FROM pozyczki_wspolnika WHERE kierunek = 'dla_wspolnika'"
+
+# Wiersz dopisany w nowym programie po przełączeniu nie był w przeniesieniu, więc tylko on jest blokowany.
+[[blokada_cofniecia]]
+tabela = "pozyczki_wspolnika"
+warunek = "id > 0"
+opis = "pożyczka dopisana po przełączeniu"

@@ -130,7 +130,11 @@ class NaglowkiIBledy:
             nonlocal zaczeto
             if wiadomosc["type"] == "http.response.start":
                 zaczeto = True
-                wiadomosc["headers"] = [*wiadomosc.get("headers", []), (b"content-security-policy", CSP.encode("ascii"))]
+                naglowki: list[tuple[bytes, bytes]] = [(b"content-security-policy", CSP.encode("ascii"))]
+                # Dane firmy zmieniają się między wejściami, więc odpowiedź poza plikami statycznymi nie trafia do pamięci podręcznej
+                if not scope["path"].startswith("/statyczne/"):
+                    naglowki.append((b"cache-control", b"no-store"))
+                wiadomosc["headers"] = [*wiadomosc.get("headers", []), *naglowki]
             await send(wiadomosc)
 
         try:

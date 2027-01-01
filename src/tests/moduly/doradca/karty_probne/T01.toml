@@ -1,0 +1,79 @@
+# Karta próbna. Dane są fikcyjne: akt DU/2099/1 nie istnieje, a skróty są wymyślone.
+kod = 'T01'
+tytul = 'Zaległość VAT za grudzień 2026'
+skrot_listy = 'Zapłać zaległość VAT'
+sytuacja = 'Firma ma niezapłacony VAT i nie złożyła JPK.'
+okno_czasu = 'Do końca stycznia 2027.'
+kogo = 'czynnych podatników VAT'
+rodzaj = 'PO_TERMINIE'
+stan = 'DO_POKAZANIA'
+sprawdzono = 2026-12-23
+wazna_do = 2027-12-23
+przykrywa = []
+slowa = ['vat', 'jpk']
+do_ustalenia = []
+kiedy_do_doradcy = 'Gdy urząd już pisał w tej sprawie.'
+
+[[dotyczy]]
+vat = ['CZYNNY']
+
+[najpierw]
+tekst = 'Za grudzień 2026 nie złożono JPK i VAT nie jest zapłacony.'
+do_kiedy = 'do 25.01.2027'
+ile = '{kwota} VAT'
+tekst_bez_kwoty = 'VAT za grudzień 2026 nie jest zapłacony.'
+ile_bez_kwoty = 'Kwota VAT za grudzień 2026 nie jest znana.'
+
+[[najpierw.podstawa]]
+eli = 'DU/2099/1'
+jednostka = 'art. 1'
+cytat = 'Przepis testowy.'
+sha256 = ['0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef']
+
+[[pytanie]]
+fakt = 'moze_zaplacic'
+tresc = 'Czy firma może zapłacić całość VAT?'
+typ = 'WYBOR'
+odpowiedzi = [['calosc', 'Tak, całość'], ['czesc', 'Tylko część'], ['nie', 'Nie']]
+po_co = 'Od tego zależy, czy program pokaże wyjście z wpłatą całości.'
+
+[[liczenie]]
+nazwa = 'kwota'
+etykieta = 'Zaległość VAT'
+rodzaj = 'KWOTA_SPRAWY'
+wzor = ''
+dane = ''
+
+[[wyjscie]]
+kod = 'w1'
+nazwa = 'Zapłać całość'
+do_kiedy = 'do 25.01.2027'
+co_zamyka = 'Zaległość VAT za grudzień 2026.'
+koszt = ''
+ryzyko = ''
+pewnosc = 'PRZEPIS_WPROST'
+zalezy_od = ''
+ochrona = ''
+skutek_w_ksiegach = 'Zaległość zostanie zamknięta.'
+operacja_w_programie = ''
+wstrzymane = ''
+
+[[wyjscie.warunek]]
+tekst = 'Firma może zapłacić całość.'
+fakt = 'moze_zaplacic'
+rowne = ['calosc']
+ocenia = 'CZLOWIEK'
+
+[[wyjscie.krok]]
+tekst = 'Wpłać {kwota} na rachunek urzędu.'
+operacja = ''
+
+[[wyjscie.dowod]]
+kod = 'd1'
+tekst = 'Potwierdzenie wpłaty z banku.'
+
+[[wyjscie.podstawa]]
+eli = 'DU/2099/1'
+jednostka = 'art. 2'
+cytat = 'Przepis testowy drugi.'
+sha256 = ['fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210']

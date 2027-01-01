@@ -1,0 +1,47 @@
+pytanie = "Czy faktura sprzedaży musi iść do KSeF i czy wolno ją wystawić offline albo poza KSeF? Stan liczy się na na_dzien przykładu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wylaczenie = "wyłączenie z art. 106ga ust. 2 albo z rozporządzenia, BRAK gdy go nie ma"
+wdt_nabywca_z_vat_ue = "nabywca ma numer VAT UE innego państwa przy WDT z samofakturowaniem, nie dotyczy pozostałych wyłączeń"
+dokument_kasowy = "faktura z kasy albo paragon uznany za fakturę, NIE dla zwykłej faktury"
+stan_ksef = "stan systemu KSeF z komunikatu na dzień wystawienia"
+ostatni_dzien = "komunikat kończy się tego dnia"
+sprzedaz_2024 = "sprzedaż z podatkiem w 2024 r. z ustawienia firmy, brak gdy nie podano"
+wczesniej_poza_ksef = "brutto wcześniejszych faktur poza KSeF w miesiącu, ze wszystkich działalności"
+utracone_prawo = "limit miesięczny przekroczono wcześniej, także w innym miesiącu"
+brutto = "brutto tej faktury w złotych"
+
+[kwoty]
+sprzedaz_2024 = "sprzedaż z podatkiem w 2024 r."
+wczesniej_poza_ksef = "wcześniejsze faktury poza KSeF w miesiącu"
+brutto = "brutto tej faktury"
+poza_ksef_razem = "faktury poza KSeF razem z tą"
+"faktury.limit_sprzedazy_2024" = "limit sprzedaży w 2024 r."
+"faktury.limit_poza_ksef" = "miesięczny limit poza KSeF"
+
+[ustalenia]
+obowiazek = "faktura musi trafić do KSeF"
+mozna_w_ksef = "można wystawić w KSeF"
+mozna_offline = "można wystawić offline i dosłać"
+mozna_poza_ksef = "można wystawić poza KSeF"
+limit_2024 = "sprzedaż w 2024 r. mieści się w limicie"
+limit_miesiaca = "faktury poza KSeF mieszczą się w limicie miesiąca"
+"faktury.obowiazek_ksef" = "obowiązek wystawiania faktur ustrukturyzowanych obowiązuje w dniu"
+"faktury.poza_ksef_145l" = "okres odroczenia dla podatników do 200 mln zł obowiązuje"
+"faktury.poza_ksef_145m" = "limit 10 000 zł miesięcznie obowiązuje"
+"faktury.poza_ksef_145n" = "wyjątek dla kas rejestrujących i paragonów obowiązuje"
+
+[odmowy]
+"faktury.brak_sprzedazy_2024" = "sprzedaż z 2024 r. nie została podana, a dzień jest w okresie odroczenia z art. 145l"
+"przepisy.brak_reguly" = "dzień jest przed 1.02.2026, więc przepisu o KSeF jeszcze nie ma"
+
+[[watpliwosc]]
+pole = "utracone_prawo"
+jednostka = "art. 145m ust. 2"
+opis = "Przepis nie mówi, czy prawo do faktur poza KSeF wraca w kolejnym miesiącu. Przyjęto, że nie."
+
+[[watpliwosc]]
+pole = "brutto"
+jednostka = "art. 145m ust. 2"
+opis = "Czy faktura, która przekroczyła limit i poszła do KSeF, jest fakturą, którą przekroczono wartość. Przyjęto, że tak."
