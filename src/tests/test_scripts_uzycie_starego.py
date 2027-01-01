@@ -290,6 +290,63 @@ def test_obcy_sklejany_sql_nie_blokuje_i_jest_wypisany(
     assert not any("zablokowane" in w for w in wyjscie)
 
 
+def _wiersz_los(plik: str, testy: str, los: str) -> str:
+    return "\t".join([plik, testy, "1", los, "pcc", "", "powod", "A", "B", "CZEKA", ""]) + "\n"
+
+
+def _los_testow(*wiersze: str) -> str:
+    return LOS_TESTOW.splitlines(keepends=True)[0] + "".join(wiersze)
+
+
+def test_plik_z_wierszem_do_decyzji_blokuje_usuniecie_mimo_innego_losu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Pierwszy wiersz pliku ma DO_DECYZJI, ostatni ZOSTAJE. Blokada musi zobaczyć każdy wiersz pliku.
+    _k1_spelnione(monkeypatch)
+    los = _los_testow(
+        _wiersz_los("src/tests/test_pcc.py", "test_a", "DO_DECYZJI"),
+        _wiersz_los("src/tests/test_pcc.py", "test_b", "ZOSTAJE"),
+    )
+    drzewo = _drzewo(tmp_path, {"tests/test_pcc.py": "from eliczydlo.podatki.pcc import oblicz\n"}, los_testow=los)
+
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == ("K5: test tests/test_pcc.py ma los DO_DECYZJI",)
+
+
+def test_wiersz_bez_losu_blokuje_usuniecie_jako_k5(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _k1_spelnione(monkeypatch)
+    los = _los_testow(_wiersz_los("src/tests/test_pcc.py", "test_a", ""))
+    drzewo = _drzewo(tmp_path, {"tests/test_pcc.py": "from eliczydlo.podatki.pcc import oblicz\n"}, los_testow=los)
+
+    assert uzycie_starego.usuniecie("pcc", drzewo).braki == ("K5: test tests/test_pcc.py ma wiersz bez losu",)
+
+
+def test_wiersz_los_testow_z_zla_liczba_kolumn_jest_bledem_wejscia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _k1_spelnione(monkeypatch)
+    los = _los_testow("src/tests/test_pcc.py\t*\t1\tZOSTAJE\n")
+    drzewo = _drzewo(tmp_path, {"tests/test_pcc.py": "from eliczydlo.podatki.pcc import oblicz\n"}, los_testow=los)
+
+    with pytest.raises(ValueError, match="tests/LOS.tsv, wiersz 2: 4 pól zamiast 11"):
+        uzycie_starego.usuniecie("pcc", drzewo)
+
+
+def test_zly_wiersz_los_tabel_przerywa_kontrole_zamiast_pomijac_tabele(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Pominięta tabela zostawiłaby zapytania do niej bez sprawdzenia, więc zły wiersz kończy bieg błędem wejścia.
+    _k1_spelnione(monkeypatch)
+    drzewo = _drzewo(tmp_path, {"eliczydlo/uslugi/x.py": "x = 1\n"})
+    (drzewo / "eliczydlo" / "silnik" / "baza" / "los_tabel.tsv").write_text(
+        "stara|los|nowa|modul|powod\npcc_czynnosc|zostaje|pcc_czynnosc|pcc\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="los_tabel.tsv, wiersz 2: 4 pól zamiast 5"):
+        uzycie_starego.uzycia("pcc", drzewo)
+    assert uzycie_starego.main(["--modul", "pcc", "--drzewo", str(drzewo), "--tryb", "usuniecie"]) == 2
+    assert "BLAD PRZYGOTOWANIA" in capsys.readouterr().err
+
+
 def test_test_importujacy_modul_bez_losu_blokuje_usuniecie_jako_k5(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

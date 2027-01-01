@@ -8,7 +8,6 @@ ten test; kod programu go nie importuje.
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -23,15 +22,11 @@ from eliczydlo.przepisy.terminy import przesun, przesuniecie_z_tekstu
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 
-SCIEZKA_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCIEZKA_SCRIPTS))
-
-import przenies_rejestr as pr  # noqa: E402
-
 ZESTAWIENIE = Path(__file__).resolve().parent / "dane" / "przepisy" / "stare_klucze.tsv"
 PRZENIESIONE = ("przeniesiony", "przeniesiony_z_roznica", "juz_w_dane")
 STATUSY = (*PRZENIESIONE, "nieprzeniesiony")
 KONIEC = date.max
+WYKAZ_STARY = "WYKAZ_STAWEK_AMORTYZACYJNYCH"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,8 +47,59 @@ def _wczytaj_zestawienie() -> list[Wiersz]:
 
 WIERSZE = _wczytaj_zestawienie()
 ZBIOR = zbior.wczytaj()
-TERMINY = pr._tablica(pr.TERMINY)
-OKRESY = pr._tablica(pr.OKRESY)
+
+
+def _tablica(tekst: str) -> dict[str, tuple[str, ...]]:
+    wynik: dict[str, tuple[str, ...]] = {}
+    for linia in tekst.strip().splitlines():
+        czesci = tuple(linia.split("|"))
+        wynik[czesci[0]] = czesci[1:]
+    return wynik
+
+
+# Terminy: stary klucz, nowy klucz, typ (dzien: dzień miesiąca następnego, dni: po dniach,
+# dni_roboczych: po dniach roboczych), przesunięcie, nazwa.
+TERMINY = _tablica("""
+dra_dzien_pozostali|zus.dra_dzien_pozostali|dzien|NASTEPNY_ROBOCZY|Termin DRA dla pozostałych płatników
+dra_dzien_osoby_prawnej|zus.dra_dzien_osoby_prawnej|dzien|NASTEPNY_ROBOCZY|Termin DRA dla osób prawnych
+zaliczka_pit_dzien|pit.zaliczka_dzien|dzien|NASTEPNY_ROBOCZY|Termin zaliczki PIT
+pit4_dzien_zaliczki|pit.pit4_dzien_zaliczki|dzien|NASTEPNY_ROBOCZY|Termin wpłaty zaliczek płatnika na PIT-4
+zaliczka_cit_dzien|cit.zaliczka_dzien|dzien|NASTEPNY_ROBOCZY|Termin zaliczki CIT
+jpk_vat_dzien|vat.jpk_dzien|dzien|NASTEPNY_ROBOCZY|Termin złożenia JPK_VAT
+jpk_v7k_ewidencja_dzien|vat.jpk_v7k_ewidencja_dzien|dzien|NASTEPNY_ROBOCZY|Termin złożenia JPK_V7K z ewidencji
+jpk_v7k_kwartal_dzien|vat.jpk_v7k_kwartal_dzien|dzien|NASTEPNY_ROBOCZY|Termin złożenia JPK_V7K kwartalnego
+vat_ue_dzien|vat.ue_dzien|dzien|NASTEPNY_ROBOCZY|Termin składania informacji podsumowującej VAT-UE
+zawiadomienie_kwartalne_vat_dzien|vat.zawiadomienie_kwartalne_dzien|dzien|NASTEPNY_ROBOCZY|Termin zawiadomienia o rozliczaniu kwartalnym
+vat_dzien_deklaracji|vat.dzien_deklaracji|dzien|NASTEPNY_ROBOCZY|Termin składania deklaracji VAT
+zapis_przychodu_kpir_dzien|kpir.zapis_przychodu_dzien|dzien|NASTEPNY_ROBOCZY|Termin zapisu przychodu w KPiR
+wycena_spisu_dni|kpir.wycena_spisu_dni|dni|BRAK|Termin wyceny spisu z natury
+pfron_dzien_wplaty|place.pfron_dzien_wplaty|dzien|NASTEPNY_ROBOCZY|Termin wpłaty na PFRON
+ppk_wplaty_dzien|place.ppk_wplaty_dzien|dzien|NASTEPNY_ROBOCZY|Termin wpłaty PPK
+wynagrodzenie_termin_wyplaty_dnia|place.wynagrodzenie_termin_wyplaty_dnia|dzien|POPRZEDNI_ROBOCZY|Termin wypłaty wynagrodzenia
+korekta_119g_termin_dni|ordynacja.korekta_119g_termin_dni|dni|NASTEPNY_ROBOCZY|Termin korekty po zawiadomieniu z art. 200
+vat_dni_ulgi_zle_dlugi|vat.ulga_zle_dlugi_dni|dni|BRAK|Liczba dni od terminu płatności dla ulgi na złe długi
+vat_dni_kasowa_nabywca_nieczynny|vat.kasowa_nabywca_nieczynny_dni|dni|BRAK|Liczba dni dla kasowego rozliczenia z nabywcą nieczynnym
+vat_dni_faktury_budowlanej|vat.faktura_budowlana_dni|dni|NASTEPNY_ROBOCZY|Liczba dni od wykonania usługi budowlanej na fakturze
+vat_rachunek_termin_postanowienia_dni|vat.rachunek_termin_postanowienia_dni|dni|NASTEPNY_ROBOCZY|Termin wydania postanowienia przy rachunku
+sme_dni_informacji_po_przekroczeniu|vat.sme_dni_informacji_po_przekroczeniu|dni_roboczych|BRAK|Termin informacji po przekroczeniu limitu SME
+biala_lista_dni_zaw_nr|bank.biala_lista_dni_zaw_nr|dni|NASTEPNY_ROBOCZY|Termin zgłoszenia ZAW-NR po zleceniu przelewu
+zmiana_danych_ceidg_termin_dni|ordynacja.zmiana_danych_ceidg_dni|dni|BRAK|Termin zgłoszenia zmiany danych w CEIDG
+crbr_termin_dni_roboczych|bank.crbr_termin_dni_roboczych|dni_roboczych|BRAK|Termin zgłoszenia do rejestru beneficjentów
+pcc_zgloszenie_termin_dni|pcc.zgloszenie_termin_dni|dni|NASTEPNY_ROBOCZY|Termin zgłoszenia czynności PCC
+cit_zle_dlugi_dni|cit.zle_dlugi_dni|dni|BRAK|Liczba dni od terminu płatności dla złych długów CIT
+zaplata_dni_od_doreczenia|ordynacja.zaplata_dni_od_doreczenia|dni|NASTEPNY_ROBOCZY|Termin płatności od doręczenia decyzji
+zasilek_termin_wniosku_30a_dni|place.zasilek_termin_wniosku_30a_dni|dni|BRAK|Termin wniosku o zasiłek po porodzie
+""")
+
+# Okresy obowiązywania: stary klucz, nowy klucz, nazwa. Test bierze z nich zbiór nowych kluczy okresów.
+OKRESY = _tablica("""
+jpk_st_pit_zwolnienie|pit.jpk_st_zwolnienie|Zwolnienie z obowiązku JPK_ST dla PIT
+ksiegi_st_cit_zwolnienie|ksiegi.st_cit_zwolnienie|Zwolnienie z obowiązku sprawozdania finansowego dla CIT
+vat_mpp_numer_ksef_w_komunikacie|vat.mpp_numer_ksef_w_komunikacie|Obowiązek podania numeru KSeF w komunikacie MPP
+biala_lista_zaplata_spoza_wykazu_wyklucza_koszt|bank.zaplata_spoza_wykazu_wyklucza_koszt|Zapłata spoza białej listy wyklucza koszt, PIT i CIT
+mpp_zaplata_poza_mpp_wyklucza_koszt|vat.zaplata_poza_mpp_wyklucza_koszt|Zapłata poza MPP wyklucza koszt
+zwrot_nadplaty_skladki_wniosek_rzs_r|zus.wniosek_rzs_r_zwrot_nadplaty|Termin wniosku RZS-R o zwrot nadpłaty składki zdrowotnej
+""")
 OKNA_STAREGO: dict[str, list[stary.Regula]] = {}
 for _g in stary.REGULY:
     OKNA_STAREGO.setdefault(_g.klucz, []).append(_g)
@@ -103,7 +149,7 @@ def _pary_do_sprawdzenia() -> list[tuple[str, str, date]]:
     """Pary faktów, okresów i wierszy tabel. Terminy sprawdza osobny test."""
     wynik: list[tuple[str, str, date]] = []
     for w in WIERSZE:
-        if w.kod not in PRZENIESIONE or w.stary == pr.WYKAZ_STARY or w.stary in TERMINY:
+        if w.kod not in PRZENIESIONE or w.stary == WYKAZ_STARY or w.stary in TERMINY:
             continue
         for g in OKNA_STAREGO.get(w.stary, []):
             for nowe in _okna_nowego(w.nowy):
@@ -129,7 +175,7 @@ def test_liczby_sumuja_sie() -> None:
     klucze = [w for w in WIERSZE if w.stary in stare]
     assert len(klucze) == len(stare)
     assert all(w.kod in STATUSY for w in WIERSZE)
-    wykaz = [w for w in WIERSZE if w.stary == pr.WYKAZ_STARY]
+    wykaz = [w for w in WIERSZE if w.stary == WYKAZ_STARY]
     assert len(wykaz) == len(stary.WYKAZ_STAWEK_AMORTYZACYJNYCH)
 
 

@@ -43,6 +43,9 @@ def sprawdz(conn: sqlite3.Connection, tabele: Mapping[str, OpisTabeli] = TABELE)
     wzorcowe, wlasne = _wzorcowe(conn, tabele, nazwy)
 
     uwagi = [f"widok {widok}: schemat ma tylko tabele" for widok in widoki]
+    # Tabela opisana w TABELE, a nieobecna w bazie, to naruszenie.
+    # Inaczej migracja, która jej nie założy, przeszłaby jako zgodna.
+    uwagi.extend(f"brak tabeli {tabela} opisanej w TABELE" for tabela in sorted(set(tabele) - nazwy))
     for tabela, strict in tabele_bazy:
         opis = tabele.get(tabela)
         kolumny = _kolumny(conn, tabela)

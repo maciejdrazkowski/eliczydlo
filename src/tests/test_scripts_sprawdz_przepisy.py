@@ -278,7 +278,7 @@ def _porownaj_tj(katalog: Path, tekst_nowy: str) -> tuple[list[str], _czujka.Rap
         {ELI_PIT: "ustawa o PIT"},
         lambda eli: tekst_nowy,
         raport,
-        sprawdz_przepisy.wczytaj_brzmienia(katalog),
+        sprawdz_przepisy.wczytaj_brzmienia(katalog, DZIEN_BIEGU),
         DZIEN_BIEGU,
     )
     return wiersze, raport
@@ -302,15 +302,94 @@ def test_zmiana_slowa_w_ustepie_daje_zgloszenie_z_obu_brzmien(katalog: Path) -> 
     assert "nowe: Podatek wynosi 20 procent dochodu." in wiersze[0]
 
 
+def _zapisz_wersje_brzmienia(kat: Path, wersje: list[tuple[str, str | None, str, str]]) -> None:
+    """Plik brzmień `pkt 1` z wersjami `(od, do, eli_tekstu, tresc)`; suma sha256 z treści liczona tutaj niezależnie."""
+    bloki = []
+    for od, do, eli_tekstu, tresc in wersje:
+        suma = hashlib.sha256(tresc.encode("utf-8")).hexdigest()
+        koniec = f"do = {do}\n" if do else ""
+        bloki.append(
+            f'[[jednostka.wersja]]\nod = {od}\n{koniec}eli_tekstu = "{eli_tekstu}"\nstan_prawny = {od}\n'
+            f'sha256 = "{suma}"\ntresc = "{tresc}"\n'
+        )
+    (kat / "przepisy" / "jednostki" / "DU-1991-350.toml").write_text(
+        '[[jednostka]]\njednostka = "pkt 1"\n\n' + "\n".join(bloki), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("znak", ["<", "[", "„", "(", ",", "-"])
+def test_numer_po_znaku_zmiany_nie_jest_przypisem(znak: str) -> None:
+    """Numer punktu po `<`, `[`, `„`, `(`, przecinku albo myślniku zostaje: to znacznik zmiany albo wyliczenie."""
+    assert sprawdz_przepisy._do_porownania(f"{znak}3) treść") == f"{znak}3) treść"
+
+
+@pytest.mark.parametrize(("tekst", "oczekiwano"), [("podatku29) treść", "podatku treść"), ("1.29) treść", "1. treść")])
+def test_przypis_po_litere_lub_kropce_nadal_znika(tekst: str, oczekiwano: str) -> None:
+    assert sprawdz_przepisy._do_porownania(tekst) == oczekiwano
+
+
+def test_zmiana_numeru_punktu_w_cudzyslowie_daje_zgloszenie(katalog: Path) -> None:
+    """`„1)` zapisane i `„2)` w nowym tekście to zmiana brzmienia, a nie to samo z przypisem wyciętym."""
+    _zapisz_brzmienie(katalog, "DU-1991-350", "pkt 1", "Stawka „1) 17 %.", ELI_TJ_PIT)
+    wiersze, _raport = _porownaj_tj(katalog, "Stawka „2) 17 %.")
+    assert len(wiersze) == 1
+    assert "ZMIANA BRZMIENIA względem DU/2026/592" in wiersze[0]
+
+
+@pytest.mark.parametrize(
+    "wersje",
+    [
+        [("2027-01-01", None, ELI_TJ_PIT, "Podatek wynosi 19 procent dochodu.")],
+        [("2024-01-01", "2025-12-31", ELI_TJ_PIT, "Podatek wynosi 19 procent dochodu.")],
+    ],
+    ids=["wersja-przyszla", "wersja-wygasla"],
+)
+def test_brzmienie_spoza_dnia_biegu_idzie_do_recznego_sprawdzenia(katalog: Path, wersje: list) -> None:
+    """Wersja przyszła albo wygaśaną nie jest tekstem do porównania: jednostka idzie do ręcznego sprawdzenia."""
+    _zapisz_wersje_brzmienia(katalog, wersje)
+    wiersze, raport = _porownaj_tj(katalog, "Podatek wynosi 20 procent dochodu.")
+    assert len(wiersze) == 1
+    assert "brak zapisanego brzmienia" in wiersze[0]
+    assert "ZMIANA BRZMIENIA" not in wiersze[0]
+    assert raport.ostrzezenia == []
+
+
 def test_wczytaj_brzmienia_bierze_najnowsza_wersje(katalog: Path) -> None:
+    _zapisz_wersje_brzmienia(
+        katalog, [("2024-01-01", None, "DU/2024/1", "stara"), ("2026-04-01", None, "DU/2026/592", "nowa")]
+    )
+    brzmienia = sprawdz_przepisy.wczytaj_brzmienia(katalog, date(2026, 6, 15))
+    assert brzmienia[ELI_PIT]["pkt 1"] == sprawdz_przepisy.ZapisaneBrzmienie(
+        "DU/2026/592", "nowa", sprawdz_przepisy.sha256_tekstu("nowa")
+    )
+
+
+@pytest.mark.parametrize(("dzien", "oczekiwano"), [(date(2025, 12, 31), "stara"), (date(2026, 1, 1), "nowa")])
+def test_wczytaj_brzmienia_koniec_okna_wlacznie(katalog: Path, dzien: date, oczekiwano: str) -> None:
+    """`do` wchodzi do okna, a `od` nowej wersji zaczyna już nową wersję: granica dnia jest po obu stronach."""
+    _zapisz_wersje_brzmienia(
+        katalog, [("2024-01-01", "2025-12-31", "DU/2024/1", "stara"), ("2026-01-01", None, "DU/2026/1", "nowa")]
+    )
+    assert sprawdz_przepisy.wczytaj_brzmienia(katalog, dzien)[ELI_PIT]["pkt 1"].tresc == oczekiwano
+
+
+def test_wczytaj_brzmienia_przyszla_i_wygasla_nie_sa_brzmieniem(katalog: Path) -> None:
+    """Bez wersji obowiązującej w dniu biegu jednostki nie ma w wyniku; najstarsza ani najnowsza nie zastępuje jej."""
+    _zapisz_wersje_brzmienia(katalog, [("2027-01-01", None, "DU/2027/1", "przyszła")])
+    assert "pkt 1" not in sprawdz_przepisy.wczytaj_brzmienia(katalog, date(2026, 6, 15))[ELI_PIT]
+    _zapisz_wersje_brzmienia(katalog, [("2024-01-01", "2025-12-31", "DU/2024/1", "wygasła")])
+    assert "pkt 1" not in sprawdz_przepisy.wczytaj_brzmienia(katalog, date(2026, 6, 15))[ELI_PIT]
+
+
+def test_wczytaj_brzmienia_zla_suma_to_blad(katalog: Path) -> None:
+    """Zapisany tekst musi mieć sumę z tej treści, jak w programie: rozjazd to błąd danych, nie cicha zmiana."""
     (katalog / "przepisy" / "jednostki" / "DU-1991-350.toml").write_text(
-        '[[jednostka]]\njednostka = "pkt 1"\n\n'
-        '[[jednostka.wersja]]\nod = 2024-01-01\neli_tekstu = "DU/2024/1"\nstan_prawny = 2024-01-01\nsha256 = "00"\ntresc = "stara"\n\n'
-        '[[jednostka.wersja]]\nod = 2026-04-01\neli_tekstu = "DU/2026/592"\nstan_prawny = 2026-04-01\nsha256 = "11"\ntresc = "nowa"\n',
+        '[[jednostka]]\njednostka = "pkt 1"\n\n[[jednostka.wersja]]\nod = 2026-04-01\neli_tekstu = "DU/2026/592"\n'
+        'stan_prawny = 2026-04-01\nsha256 = "00"\ntresc = "nowa"\n',
         encoding="utf-8",
     )
-    brzmienia = sprawdz_przepisy.wczytaj_brzmienia(katalog)
-    assert brzmienia[ELI_PIT]["pkt 1"] == sprawdz_przepisy.ZapisaneBrzmienie("DU/2026/592", "nowa", "11")
+    with pytest.raises(ValueError, match="sha256"):
+        sprawdz_przepisy.wczytaj_brzmienia(katalog, date(2026, 6, 15))
 
 
 # --- Wiersze bez porównania ---
@@ -346,6 +425,25 @@ def test_nastepna_wartosc_z_nastepczynia_nie_daje_zgloszenia(katalog: Path) -> N
     )
     _zapisz_dane(katalog, "pit.toml", _dane_faktu("pit.testowa_stawka", "art. 30c ust. 1", wersje))
     assert sprawdz_przepisy.zgloszenia_danych(date(2026, 12, 1), katalog) == []
+
+
+def test_nastepna_wartosc_po_dniu_do_bez_nastepczyni_daje_zgloszenie(katalog: Path) -> None:
+    """Dzień po `do` bez następczyni to brak wartości, a nie spokój: zgłoszenie trwa, aż pojawi się wersja."""
+    _zapisz_dane(katalog, "pit.toml", _dane_faktu("pit.testowa_stawka", "art. 30c ust. 1", _wersja_z_koncem("2026-12-31", "nastepna_wartosc")))
+    zgloszenia = sprawdz_przepisy.zgloszenia_danych(date(2027, 1, 1), katalog)
+    assert [z.tytul for z in zgloszenia] == ["Przepisy: pit.testowa_stawka kończy się 2026-12-31, brak następnej wartości"]
+
+
+def test_nastepna_wartosc_po_luce_w_datach_daje_zgloszenie(katalog: Path) -> None:
+    """Następczyni od 5.01 zostawia lukę po `do` 31.12: ten sam tytuł co bez następczyni, bo wersja nie zaczyna się dzień po końcu."""
+    wersje = _wersja_z_koncem("2026-12-31", "nastepna_wartosc") + (
+        '\n[[fakt.wersja]]\nod = 2027-01-05\nod_rodzaj = "przepis"\n'
+        f'od_podstawa = {{ eli = "{ELI_PIT}", jednostka = "art. 30c ust. 1" }}\n'
+        f'podstawy = [{{ eli = "{ELI_PIT}", jednostka = "art. 30c ust. 1" }}]\nwartosc = "0.20"\n'
+    )
+    _zapisz_dane(katalog, "pit.toml", _dane_faktu("pit.testowa_stawka", "art. 30c ust. 1", wersje))
+    zgloszenia = sprawdz_przepisy.zgloszenia_danych(date(2026, 12, 1), katalog)
+    assert [z.tytul for z in zgloszenia] == ["Przepisy: pit.testowa_stawka kończy się 2026-12-31, brak następnej wartości"]
 
 
 @pytest.mark.parametrize(("klucz", "dzisiaj", "oczekiwano"), [
@@ -426,7 +524,7 @@ def test_skroc_tresc_krotka_zostaje_bez_zmian() -> None:
     assert _czujka.skroc_tresc("krótka treść") == "krótka treść"
 
 
-def test_zgloszenie_z_dluga_trescia_mieści_sie_w_limicie() -> None:
+def test_zgloszenie_z_dluga_trescia_mieści_sie_w_limicie(capsys: pytest.CaptureFixture[str]) -> None:
     gh = FikcyjnyGh()
     raport = _czujka.Raport(zmiany=[_czujka.Zmiana(zrodlo="x", tytul="Przepisy: długie", tresc="x" * 70000)])
     _czujka.zglos(raport, wykonaj=gh, etykieta="przepisy")
@@ -434,6 +532,8 @@ def test_zgloszenie_z_dluga_trescia_mieści_sie_w_limicie() -> None:
     tresc = zapis[zapis.index("--body") + 1]
     assert len(tresc) <= 60000
     assert tresc.endswith("Pełna jest w logu biegu.")
+    # Dopisek obiecuje pełną treść w logu, więc log ma ją całą. Wcześniej test sprawdzał tylko dopisek.
+    assert "x" * 70000 + "\n" in capsys.readouterr().out
 
 
 def test_nieudana_etykieta_nadal_tworzy_zgloszenie_z_glowna() -> None:
@@ -444,6 +544,7 @@ def test_nieudana_etykieta_nadal_tworzy_zgloszenie_z_glowna() -> None:
     utworzone = _czujka.zglos(raport, wykonaj=gh, etykieta="przepisy")
     assert utworzone == ["Przepisy: test"]
     assert any("zgłoszenie bez etykiety nowa-mozliwosc" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert any("z etykietą odmówiono: gh: nie ma takiej etykiety" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
     ostatnie = [wywolanie for wywolanie in gh.wywolania if wywolanie[1] == "create"][-1]
     assert ostatnie == ("issue", "create", "--label", "przepisy", "--title", "Przepisy: test", "--body", "treść")
 
@@ -1527,6 +1628,46 @@ def test_pusta_odpowiedz_wyszukiwarki_nie_jest_ostrzezeniem() -> None:
 
 
 @pytest.mark.usefixtures("pamiec_z_zasiewu")
+def test_pusta_odpowiedz_przy_znanych_aktach_daje_ostrzezenie() -> None:
+    """Fraza ze znanymi aktami i pustą odpowiedzią to zmiana źródła, nie cisza: ostrzeżenie, a nie zielony bieg."""
+    fraza = "końca okresu obowiązywania stawek podatku"
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), json.dumps({"count": 0, "items": []}))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(
+        raport, zrodla, frazy=[sprawdz_przepisy.FrazaTytulow(fraza, "test", frozenset({"DU/2026/1288"}))]
+    )
+    assert raport.zmiany == []
+    assert len(raport.ostrzezenia) == 1 and "pusta odpowiedź wyszukiwarki" in raport.ostrzezenia[0]
+    assert not any("nie zwróciła pozycji" in wpis for wpis in raport.sprawdzone)
+
+
+@pytest.mark.usefixtures("pamiec_z_zasiewu")
+def test_okno_pomija_akt_sprzed_okna_a_zostawia_z_okna_i_bez_daty() -> None:
+    """Akt ogłoszony przed `od` nie jest nowy. Z okna i bez daty ogłoszenia zostają, bo nie da się udowodnić, że są stare."""
+    fraza = "minimalnego wynagrodzenia"
+    pozycje = [
+        {"ELI": "DU/2099/1", "displayAddress": "Dz.U. 2099 poz. 1", "promulgation": "2026-11-27"},
+        {"ELI": "DU/2099/2", "displayAddress": "Dz.U. 2099 poz. 2", "promulgation": "2026-12-01"},
+        {"ELI": "DU/2099/3", "displayAddress": "Dz.U. 2099 poz. 3"},
+    ]
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), json.dumps({"count": len(pozycje), "items": pozycje}))
+    for pozycja in pozycje:
+        zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(pozycja["ELI"]), json.dumps({"references": {}}))
+    frazy = [sprawdz_przepisy.FrazaTytulow(fraza, "test", frozenset())]
+
+    z_oknem = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(z_oknem, zrodla, frazy=frazy, od=OD)
+    assert [z.tytul.rsplit("(", 1)[1] for z in z_oknem.zmiany] == ["DU/2099/2)", "DU/2099/3)"]
+    assert z_oknem.ostrzezenia == []
+
+    bez_okna = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(bez_okna, zrodla, frazy=frazy)
+    assert len(bez_okna.zmiany) == 3
+
+
+@pytest.mark.usefixtures("pamiec_z_zasiewu")
 def test_licznik_niezgodny_z_lista_daje_ostrzezenie() -> None:
     """Licznik 3 przy dwóch pozycjach (albo bez pola count) to odpowiedź z błędem: ostrzeżenie i brak zgłoszeń."""
     fraza = "kwoty ograniczenia rocznej podstawy wymiaru składek"
@@ -1876,7 +2017,13 @@ def _zapisane_stare() -> dict[str, dict[str, sprawdz_przepisy.ZapisaneBrzmienie]
     }
 
 
-def _porownaj_jednostke(monkeypatch: pytest.MonkeyPatch, tekst: str, dzien: date, raport: _czujka.Raport) -> list[str]:
+def _porownaj_jednostke(
+    monkeypatch: pytest.MonkeyPatch,
+    tekst: str,
+    dzien: date,
+    raport: _czujka.Raport,
+    zapisane: dict[str, dict[str, sprawdz_przepisy.ZapisaneBrzmienie]] | None = None,
+) -> list[str]:
     monkeypatch.setattr(sprawdz_przepisy, "jednostki_aktu", lambda eli, katalog=None: ["art. 2 ust. 1"])
     monkeypatch.setattr(sprawdz_przepisy, "wytnij_jednostke", lambda tekst_aktu, jednostka: tekst_aktu)
     return sprawdz_przepisy.jednostki_zmiany(
@@ -1885,7 +2032,7 @@ def _porownaj_jednostke(monkeypatch: pytest.MonkeyPatch, tekst: str, dzien: date
         {ELI_PIT: "ustawa o PIT"},
         lambda eli: tekst,
         raport,
-        _zapisane_stare(),
+        _zapisane_stare() if zapisane is None else zapisane,
         dzien,
     )
 
@@ -1925,6 +2072,68 @@ def test_porownanie_brzmienia_nie_widzi_lamania_wiersza_w_zdaniu() -> None:
 def test_porownanie_brzmienia_pomija_naglowek_paragrafu() -> None:
     """Zapis niektórych wersji trzyma nagłówek `§ N.`, wycięcie zawsze go ma; to nie jest zmiana treści."""
     assert sprawdz_przepisy._do_porownania("§ 1. Jeżeli coś.") == sprawdz_przepisy._do_porownania("Jeżeli coś.")
+
+
+def _zapisane_z(tresc: str) -> dict[str, dict[str, sprawdz_przepisy.ZapisaneBrzmienie]]:
+    return {
+        ELI_PIT: {
+            "art. 2 ust. 1": sprawdz_przepisy.ZapisaneBrzmienie("DU/2026/592", tresc, sprawdz_przepisy.sha256_tekstu(tresc))
+        }
+    }
+
+
+def test_okres_zapisanego_brzmienia_wobec_zmiany_rozroznia_wiersz(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapisane brzmienie z okresu przed zmianą i inne brzmienie dostają różne opisy okresu, a oba idą do ręcznego sprawdzenia."""
+    przed = _porownaj_jednostke(
+        monkeypatch, _BEZ_TRESCI_PO_ZMIANIE, date(2027, 1, 1), _czujka.Raport(), _zapisane_z("1. Stare brzmienie.")
+    )
+    inny = _porownaj_jednostke(
+        monkeypatch, _BEZ_TRESCI_PO_ZMIANIE, date(2027, 1, 1), _czujka.Raport(), _zapisane_z("1. Jeszcze inne brzmienie.")
+    )
+    assert len(przed) == 1 and "dotyczy okresu przed zmianą" in przed[0]
+    assert len(inny) == 1 and "dotyczy okresu inny niż przed zmianą" in inny[0]
+
+
+def test_tekst_jednolity_z_nowelizacja_po_nie_jest_czytany(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tekst jednolity, po którym wydano nowelizację, nie daje tekstu do porównania: wszystkie jednostki idzą jednym wierszem."""
+    monkeypatch.setattr(sprawdz_przepisy, "jednostki_aktu", lambda eli, katalog=None: ["art. 2 ust. 1"])
+
+    def nie_czytaj(eli: str) -> str:
+        raise AssertionError("tekst z nowelizacją po nim nie jest czytany")
+
+    raport = _czujka.Raport()
+    wiersze = sprawdz_przepisy.jednostki_zmiany(
+        _tj_pozycja(nowelizacje_po=["DU/2026/1300"]),
+        [(ELI_PIT, sprawdz_przepisy.TEKST_JEDNOLITY, None)],
+        {ELI_PIT: "ustawa o PIT"},
+        nie_czytaj,
+        raport,
+        _zapisane_stare(),
+        DZIEN_BIEGU,
+    )
+    assert len(wiersze) == 1
+    assert "tekst jednolity ma nowelizacje po sobie (DU/2026/1300)" in wiersze[0]
+    assert raport.sprawdzone == [] and raport.ostrzezenia == []
+
+
+def test_nieodczytany_tekst_jednolity_daje_wiersz_i_ostrzezenie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sprawdz_przepisy, "jednostki_aktu", lambda eli, katalog=None: ["art. 2 ust. 1"])
+
+    def czytaj(eli: str) -> str:
+        raise _czujka.BladZrodla("brak odpowiedzi")
+
+    raport = _czujka.Raport()
+    wiersze = sprawdz_przepisy.jednostki_zmiany(
+        _pozycja_tj(),
+        [(ELI_PIT, sprawdz_przepisy.TEKST_JEDNOLITY, None)],
+        {ELI_PIT: "ustawa o PIT"},
+        czytaj,
+        raport,
+        _zapisane_stare(),
+        DZIEN_BIEGU,
+    )
+    assert len(wiersze) == 1 and "nie odczytano tekstu DU/2026/592" in wiersze[0]
+    assert raport.ostrzezenia == ["nie odczytano tekstu DU/2026/592: brak odpowiedzi"]
 
 
 def test_czujka_nie_przyjmuje_zmienionego_brzmienia(katalog: Path) -> None:

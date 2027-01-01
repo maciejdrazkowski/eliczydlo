@@ -306,7 +306,7 @@ def sprawdz(korzen: Path, wobec: str | None = None, klucze_operacji: frozenset[s
             # Test, który wciąż stoi w drzewie, nie zniknął, więc jego wiersz nie może mówić o usunięciu.
             obecne = _nazwy_w_drzewie(korzen, w.plik)
             bledy.extend(f"{w.plik}: test {n} ma stan USUNIETY, a jest w drzewie" for n in _nazwy_wiersza(w) if n in obecne)
-        if w.los in LOSY_Z_DRUGA_SESJA and (w.potwierdzil == "" or w.potwierdzil == w.czytal):
+        if w.los in LOSY_Z_DRUGA_SESJA and (not w.czytal or not w.potwierdzil or w.potwierdzil == w.czytal):
             bledy.append(f"{w.plik}: los {w.los} bez drugiej sesji")
         if w.nastepca and w.nastepca.split("::")[0] not in istniejace:
             bledy.append(f"{w.plik}: następca {w.nastepca} nie istnieje w drzewie")

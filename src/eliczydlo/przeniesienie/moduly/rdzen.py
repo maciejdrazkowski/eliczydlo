@@ -129,6 +129,8 @@ class _Kurs:
     tabela: str | None
     data_publikacji: str | None
     zrodlo: str | None
+    # Czas zapisu wpisu; stara baza trzyma go tylko przy małym podatniku, a jego kolumna jest w `kurs_waluty.utworzono`.
+    wpisano_ts: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,21 +195,22 @@ def _kursy(z: Zrodlo, c: Cel) -> None:
         wybrany = _wybrany_kurs(c, zrodla, waluta, w_walucie, na, wiersze)
         if wybrany is None:
             continue
-        c.wstaw(
-            "kurs_waluty",
-            {
-                "cel": wybrany.cel,
-                "waluta": waluta,
-                "w_walucie": w_walucie,
-                "na": na,
-                "data_kursu": wybrany.data_kursu,
-                "kurs": wybrany.kurs,
-                "tabela": wybrany.tabela,
-                "data_publikacji": wybrany.data_publikacji,
-                "zrodlo": wybrany.zrodlo,
-            },
-            zrodla=zrodla,
-        )
+        wiersz: dict[str, SqlWartosc] = {
+            "cel": wybrany.cel,
+            "waluta": waluta,
+            "w_walucie": w_walucie,
+            "na": na,
+            "data_kursu": wybrany.data_kursu,
+            "kurs": wybrany.kurs,
+            "tabela": wybrany.tabela,
+            "data_publikacji": wybrany.data_publikacji,
+            "zrodlo": wybrany.zrodlo,
+        }
+        if wybrany.wpisano_ts is not None:
+            utworzono = _czas_zapisu(c, (wybrany.z,), wybrany.wpisano_ts)
+            if utworzono is not None:
+                wiersz["utworzono"] = utworzono
+        c.wstaw("kurs_waluty", wiersz, zrodla=zrodla)
         # Odrzucony wiersz różni się od wybranego w polach, które dowód porównuje. Przyjmuje się je tylko z wyboru użytkownika.
         sprawa = id_sprawy("rdzen.kurs_roznica", zrodla)
         for w in wiersze:
@@ -232,6 +235,8 @@ def _kolumny_roznic(w: _Kurs, wybrany: _Kurs) -> tuple[str, ...]:
             roznice.append("tabela")
         if w.data_publikacji != wybrany.data_publikacji:
             roznice.append("data_publikacji")
+        if w.wpisano_ts != wybrany.wpisano_ts:
+            roznice.append("wpisano_ts")
     elif (w.zrodlo or None) != (wybrany.zrodlo or None):
         roznice.append("zrodlo")
     return tuple(roznice)
@@ -327,6 +332,7 @@ def _kursy_ze_starych_tabel(z: Zrodlo, c: Cel) -> Iterator[_Kurs]:
             tabela=odczyt.tekst(w["tabela"]),
             data_publikacji=odczyt.tekst(w["data_publikacji"]),
             zrodlo=None,
+            wpisano_ts=odczyt.tekst(w["wpisano_ts"]),
         )
     oss = [(_napis(w["dzien"]), _napis(w["kurs_pln"]), odczyt.tekst(w["zrodlo"])) for w in z.wiersze("oss_kurs_ebc")]
     dni = frozenset(date.fromisoformat(dzien) for dzien, _, _ in oss)
@@ -568,6 +574,7 @@ def _profile(z: Zrodlo, c: Cel, wpis: date | None) -> None:
             "Usuń nakładający się okres w jednej ze starych kartotek i ponów przeniesienie.",
         )
         return
+    _ostrzez_puste_wylaczenia(c, podatkowe)
     zmiany = _zmiany_statusu(z, c)
     przyciete = _przyciete_profile(c, podatkowe, wpis)
     okna_vat = [okno for _, okno in przyciete] + [_okno(w) for w in spolki]
@@ -585,6 +592,27 @@ def _profile(z: Zrodlo, c: Cel, wpis: date | None) -> None:
             return
     for w in spolki:
         _profil_vat_spolki(c, w, zmiany)
+
+
+def _ostrzez_puste_wylaczenia(c: Cel, podatkowe: tuple[_Wiersz, ...]) -> None:
+    """Pusty napis to w starym programie odpowiedź „brak wyłączeń”, a NULL to brak odpowiedzi.
+
+    Nowa baza nie przyjmuje tej odpowiedzi, więc każdy profil z pustym napisem idzie do ostrzeżenia.
+    NULL niczego nie wymaga.
+    """
+    puste = [w for w in podatkowe if w["wylaczenia_art113"] is not None and _pusta(w["wylaczenia_art113"])]
+    if not puste:
+        return
+    zwolnione = sum(1 for w in puste if _napis(w["status_vat"]) == "zwolniony")
+    opis = (
+        f"Profile z pustą odpowiedzią o wyłączenia z art. 113 ust. 13 (brak wyłączeń): {len(puste)}. "
+        "Ta odpowiedź nie przechodzi do nowej bazy."
+    )
+    if zwolnione:
+        opis += " Przy statusie zwolniony nowy program o nią pyta, więc podaj ją ponownie w profilu podatkowym."
+    if zwolnione < len(puste):
+        opis += " Przy innym statusie nowy program o nią nie pyta, więc nie trzeba jej podawać."
+    c.ostrzezenie("przeniesienie.wylaczenia_art113_pusta", "profil_podatkowy", len(puste), opis)
 
 
 def _przyciete_profile(
@@ -636,16 +664,16 @@ def _profil_podatkowy(
             "Popraw jedną z tych odpowiedzi w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
         )
     else:
-        c.wstaw(
-            "profil_pit",
-            {
-                "forma": _FORMY_PIT[forma],
-                "zaliczki": _zaliczki_profilu(wplaty, zaliczki),
-                "od": od.isoformat(),
-                "do": None if do is None else do.isoformat(),
-            },
-            zrodla=z,
-        )
+        pit: dict[str, SqlWartosc] = {
+            "forma": _FORMY_PIT[forma],
+            "zaliczki": _zaliczki_profilu(wplaty, zaliczki),
+            "od": od.isoformat(),
+            "do": None if do is None else do.isoformat(),
+        }
+        utworzono = _czas_zapisu(c, z, w["utworzono_ts"])
+        if utworzono is not None:
+            pit["utworzono"] = utworzono
+        c.wstaw("profil_pit", pit, zrodla=z)
     for pasmo in _rozetnij_status(od, do, _napis(w["status_vat"]), z, zmiany):
         _wstaw_vat(
             c,
@@ -671,6 +699,7 @@ def _profil_podatkowy(
 
 def _profil_vat_spolki(c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...]) -> None:
     z = (Pochodzenie("profil_vat_spolki", _napis(w["id"])),)
+    utworzono = _czas_zapisu(c, z, w["utworzono"])
     for okno in _rozetnij_status(*_okno(w), _napis(w["status_vat"]), z, zmiany):
         _wstaw_vat(
             c,
@@ -678,6 +707,7 @@ def _profil_vat_spolki(c: Cel, w: _Wiersz, zmiany: tuple[_ZmianaStatusu, ...]) -
             czestotliwosc=odczyt.tekst(w["czestotliwosc_jpk"]),
             metoda=_flaga("metoda_kasowa", w["metoda_kasowa"]),
             podstawa=odczyt.tekst(w["podstawa"]),
+            utworzono=utworzono,
         )
 
 
@@ -720,6 +750,7 @@ def _wstaw_vat(
     czestotliwosc: str | None,
     metoda: int | None,
     podstawa: str | None,
+    utworzono: str | None = None,
 ) -> None:
     if okno.status not in _STATUSY_VAT:
         _odmowa_wartosci(c, okno.zrodla, "status_vat", okno.status)
@@ -735,6 +766,7 @@ def _wstaw_vat(
                 "podstawa": podstawa,
                 "od": okno.od.isoformat(),
                 "do": None if okno.do is None else okno.do.isoformat(),
+                **({} if utworzono is None else {"utworzono": utworzono}),
             },
             zrodla=okno.zrodla,
         )
@@ -1608,7 +1640,19 @@ def _zmiany_ustawien(z: Zrodlo, c: Cel) -> None:
 
     Okna przed pierwszą zmianą nie ma, bo stara baza nie zapisała, od kiedy obowiązywała wcześniejsza wartość.
     """
+    liczba = sum(1 for _ in z.wiersze("zmiana_ustawienia"))
+    if liczba:
+        # Stara tabela ma historię zmian, której nowa baza nie niesie: poprzednia wartość i powiązanie z dziennikiem zostają w starym pliku.
+        c.ostrzezenie(
+            "przeniesienie.zmiana_ustawienia_historia",
+            "zmiana_ustawienia",
+            liczba,
+            f"Zmiany ustawień: {liczba} wierszy zmiana_ustawienia. Poprzednia wartość, czas zapisu zmiany statusu VAT "
+            "i powiązanie z wpisem dziennika zostają tylko w starym pliku ksiąg.",
+        )
     zmiany: dict[str, list[tuple[date, Pochodzenie, str]]] = {}
+    # Czas zastosowania zmiany idzie do `ustawienie.utworzono`, bo to moment, w którym wartość weszła. Zmiany statusu VAT nie mają go tu.
+    czasy: dict[Pochodzenie, str | None] = {}
     for w in z.wiersze("zmiana_ustawienia"):
         with wiersz_starej(c, "zmiana_ustawienia", w["id"]):
             klucz = _napis(w["klucz"])
@@ -1616,6 +1660,7 @@ def _zmiany_ustawien(z: Zrodlo, c: Cel) -> None:
                 # Status VAT ma okna w profilu VAT, zapisuje je `_profile`.
                 continue
             zrodlo = Pochodzenie("zmiana_ustawienia", _napis(w["id"]))
+            czasy[zrodlo] = _czas_zapisu(c, (zrodlo,), w["zastosowano_ts"])
             if w["obowiazuje_od"] is None or w["na_wartosc"] is None:
                 raise ValueError(f"Zmiana {_napis(w['id'])} nie ma dnia albo wartości.")
             dzien = date.fromisoformat(_napis(w["obowiazuje_od"]))
@@ -1635,6 +1680,7 @@ def _zmiany_ustawien(z: Zrodlo, c: Cel) -> None:
             continue
         for i, (od, zrodlo, wartosc) in enumerate(lista):
             do = lista[i + 1][0] - timedelta(days=1) if i + 1 < len(lista) else None
+            czas = czasy[zrodlo]
             c.wstaw(
                 "ustawienie",
                 {
@@ -1642,6 +1688,7 @@ def _zmiany_ustawien(z: Zrodlo, c: Cel) -> None:
                     "wartosc": wartosc,
                     "od": od.isoformat(),
                     "do": None if do is None else do.isoformat(),
+                    **({} if czas is None else {"utworzono": czas}),
                 },
                 zrodla=(zrodlo,),
             )

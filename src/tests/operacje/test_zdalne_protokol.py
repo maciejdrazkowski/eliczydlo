@@ -182,7 +182,7 @@ _PLIK_ZAPIS = Operacja(
     skutek=Skutek.ZAPIS,
     polecenie=Wczytaj,
     wykonaj=_wczytaj,
-    pola=(PoleWejscia("plik", "Plik"),),
+    pola=(PoleWejscia("plik", "Plik", limit_bajtow=1024),),
     wynik=WynikKarta(zdanie=lambda w: w.tekst),
     cofniecie="Cofnięcie testowe.",
 )

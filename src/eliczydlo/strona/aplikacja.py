@@ -12,12 +12,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from eliczydlo.operacje.srodowisko import srodowisko_programu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.strona.dziennik import zabezpiecz_dziennik
 from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import PrzekierowanieFirmy, podlacz_firmy, straz_firmy
 from eliczydlo.strona.logowanie.trasy import podlacz_logowanie, przedluz_sesje
@@ -46,15 +49,26 @@ class _ZadanieZaDuze(Exception):
     pass
 
 
-async def _zadanie_za_duze(scope: Scope, receive: Receive, send: Send) -> None:
-    opis = OpisOdmowy(
+def _opis_za_duze() -> OpisOdmowy:
+    return OpisOdmowy(
         kod="strona.zadanie_za_duze",
         komunikat="Wysłane dane są za duże. Nic nie zapisano.",
         co_dalej="Zmniejsz dane i wyślij ponownie.",
         pole=None,
         przepisy=(),
     )
-    await strona_odmowy(Request(scope, receive), opis, 413)(scope, receive, send)
+
+
+async def _zadanie_za_duze(scope: Scope, receive: Receive, send: Send) -> None:
+    await strona_odmowy(Request(scope, receive), _opis_za_duze(), 413)(scope, receive, send)
+
+
+async def _blad_http(request: Request, wyjatek: Exception) -> Response:
+    # FastAPI zamienia wyjątek czytania treści trasy na 400 i zostawia go jako przyczynę, więc limit poznaje się po niej.
+    if isinstance(wyjatek.__cause__, _ZadanieZaDuze):
+        return strona_odmowy(request, _opis_za_duze(), 413)
+    assert isinstance(wyjatek, HTTPException)
+    return await http_exception_handler(request, wyjatek)
 
 
 class OgraniczTresc:
@@ -196,6 +210,7 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
     # Lokalna strona trzyma sesje w słowniku; serwer podmienia magazyn na bazę kont w `podlacz_logowanie`
     app.state.sesje = {}
     app.add_exception_handler(Odmowa, _odmowa)
+    app.add_exception_handler(HTTPException, _blad_http)
     app.add_exception_handler(WymaganeLogowanie, _brak_sesji)
     app.add_exception_handler(PrzekierowanieFirmy, _przekierowanie_firmy)
     # Middleware dodany ostatni jest zewnętrzny: CSP dostaje też odpowiedź 413 z OgraniczTresc
@@ -225,6 +240,8 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
 
 def utworz_serwerowa() -> FastAPI:
     """Fabryka dla uvicorn. Rejestr podaje `ELICZYDLO_REJESTR`, adres `[strona] origin` z configu `ELICZYDLO_CONFIG`."""
+    # `uvicorn --factory` nie woła `serwer_uvicorn`, więc zabezpieczenia dziennika zakłada sama fabryka
+    zabezpiecz_dziennik()
     sr = srodowisko_programu()
     config = Path(_zmienna_srodowiska("ELICZYDLO_CONFIG"))
     ust = UstawieniaStrony(

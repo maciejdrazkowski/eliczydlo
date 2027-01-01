@@ -41,7 +41,7 @@ stara = "maly_podatnik_kurs"
 nowe = ["kurs_waluty"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, CAST(k.na AS INTEGER) AS rok, k.data_kursu AS dzien_kursu, k.kurs,
-  k.tabela, k.data_publikacji
+  k.tabela, k.data_publikacji, k.utworzono AS wpisano_ts
   FROM kurs_waluty k
   JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'maly_podatnik_kurs'
   WHERE k.cel = 'maly_podatnik'"""
@@ -52,7 +52,7 @@ dzien_kursu = "DATA"
 kurs = "LICZBA"
 tabela = "TEKST"
 data_publikacji = "DATA"
-# Tabela kurs_waluty nie ma kolumny na ten znacznik, więc loader go nie przenosi. Zgłoszone w raporcie.
+# Zapis wpisu idzie do `kurs_waluty.utworzono` z wybranego kursu. Inny wiersz tej grupy dostaje różnicę tylko z wyboru użytkownika.
 wpisano_ts = "TEKST"
 entity_id = "ENTITY_ID"
 
@@ -85,7 +85,8 @@ odtworzenie = """SELECT CAST(pp.stare_id AS INTEGER) AS id, pit.od AS obowiazuje
   CASE WHEN pit.forma = 'RYCZALT' AND pit.zaliczki = 'kwartalne' THEN NULL ELSE pit.zaliczki END AS zaliczki_sposob,
   CASE WHEN pit.forma = 'RYCZALT' AND pit.zaliczki = 'kwartalne' THEN 'kwartalna' ELSE 'miesieczna' END AS wplaty_ryczaltu,
   vat.status AS status_vat, vat.czestotliwosc_jpk, vat.metoda_kasowa,
-  urz.kod AS kod_urzedu_skarbowego, urz.nazwa AS nazwa_urzedu, urz.adres AS adres_urzedu, urz.nip AS nip_urzedu
+  urz.kod AS kod_urzedu_skarbowego, urz.nazwa AS nazwa_urzedu, urz.adres AS adres_urzedu, urz.nip AS nip_urzedu,
+  pit.utworzono AS utworzono_ts
   FROM przeniesienie_id pp
   JOIN przeniesienie_id pv ON pv.stara_tabela = pp.stara_tabela AND pv.stare_id = pp.stare_id AND pv.nowa_tabela = 'profil_vat'
   JOIN przeniesienie_id pu ON pu.stara_tabela = pp.stara_tabela AND pu.stare_id = pp.stare_id AND pu.nowa_tabela = 'profil_urzad'
@@ -93,6 +94,10 @@ odtworzenie = """SELECT CAST(pp.stare_id AS INTEGER) AS id, pit.od AS obowiazuje
   JOIN profil_vat vat ON vat.id = pv.nowe_id AND vat.od = pit.od
   JOIN profil_urzad urz ON urz.id = pu.nowe_id
   WHERE pp.stara_tabela = 'profil_podatkowy' AND pp.nowa_tabela = 'profil_pit'"""
+[tabela.nieodtworzone]
+posrednik_art2pkt25b = "rdzen.py odmawia profilu z niepustą wartością, bo nowy profil nie ma na nią miejsca"
+wylaczenia_art113 = "rdzen.py odmawia profilu z niepustą wartością, bo nowy profil nie ma na nią miejsca; pustą wartość liczy ostrzeżenie przeniesienie.wylaczenia_art113_pusta"
+wczesniejsza_dzialalnosc = "rdzen.py zapisuje odpowiedź jako oświadczenie na rok początku i odmawia przy sprzecznych odpowiedziach"
 [tabela.kolumny]
 id = "CALKOWITA"
 obowiazuje_od = "DATA"
@@ -112,15 +117,13 @@ posrednik_art2pkt25b = "CALKOWITA"
 wylaczenia_art113 = "TEKST"
 metoda_kasowa = "CALKOWITA"
 wczesniejsza_dzialalnosc = "CALKOWITA"
-[tabela.chwile]
-utworzono_ts = "0026"
 
 [[tabela]]
 stara = "profil_vat_spolki"
 nowe = ["profil_vat"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(pv.stare_id AS INTEGER) AS id, vat.od AS obowiazuje_od, vat."do" AS obowiazuje_do, vat.status AS status_vat,
-  vat.podstawa, vat.czestotliwosc_jpk, vat.metoda_kasowa
+  vat.podstawa, vat.czestotliwosc_jpk, vat.metoda_kasowa, vat.utworzono
   FROM przeniesienie_id pv JOIN profil_vat vat ON vat.id = pv.nowe_id
   WHERE pv.stara_tabela = 'profil_vat_spolki' AND pv.nowa_tabela = 'profil_vat'"""
 [tabela.kolumny]
@@ -133,8 +136,6 @@ utworzono = "CHWILA"
 entity_id = "ENTITY_ID"
 czestotliwosc_jpk = "TEKST"
 metoda_kasowa = "CALKOWITA"
-[tabela.chwile]
-utworzono = "0093"
 
 # Kartoteki firmy. Kolumna bez miejsca w nowej tabeli ma w `odtworzenie` NULL, więc dowód pokazuje stratę.
 # Czas zapisu (`utworzono_ts`, `wpisano_ts`) zapisują stare migracje 0016, 0132 i 0134 jako UTC z końcówką `Z`
@@ -329,7 +330,7 @@ utworzono_ts = "CHWILA"
 entity_id = "ENTITY_ID"
 
 # Zmiana daje okno wartości w `ustawienie`. Zmiana statusu VAT ma okno w `profil_vat`, więc odtworzenie czyta je stamtąd.
-# Kolumny historii (`z_wartosci`, `zastosowano_ts`, `dziennik_wpis_id`) nowa baza nie przechowuje, więc odtworzenie ich nie zwraca.
+# `zastosowano_ts` idzie do `ustawienie.utworzono` dla zmian poza statusem VAT, ale odtworzenie go nie zwraca: w gałęzi statusu VAT wyszłoby NULL przy niepustej starej wartości, czyli fałszywa różnica. `z_wartosci` i `dziennik_wpis_id` nowa baza nie przechowuje. Wszystkie trzy objęte ostrzeżeniem `przeniesienie.zmiana_ustawienia_historia` w rdzen.py.
 [[tabela]]
 stara = "zmiana_ustawienia"
 nowe = ["ustawienie", "profil_vat"]
@@ -341,6 +342,11 @@ odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.klucz, u.wartosc AS
   SELECT CAST(m.stare_id AS INTEGER), 'dzialalnosc.status_vat', v.status, v.od
   FROM profil_vat v
   JOIN przeniesienie_id m ON m.nowa_tabela = 'profil_vat' AND m.nowe_id = v.id AND m.stara_tabela = 'zmiana_ustawienia'"""
+# Te kolumny nie mają miejsca w nowej bazie albo ich odtworzenie dałoby fałszywą różnicę. Każda ma powód.
+[tabela.nieodtworzone]
+z_wartosci = "poprzednia wartość nie ma miejsca w nowej bazie, objęta ostrzeżeniem przeniesienie.zmiana_ustawienia_historia"
+zastosowano_ts = "czas zmiany statusu VAT nie ma miejsca w nowej bazie, a odtworzenie tej kolumny dałoby fałszywą różnicę; objęte ostrzeżeniem przeniesienie.zmiana_ustawienia_historia"
+dziennik_wpis_id = "powiązanie z wpisem dziennika nie ma miejsca w nowej bazie, objęte ostrzeżeniem przeniesienie.zmiana_ustawienia_historia"
 [tabela.kolumny]
 id = "CALKOWITA"
 klucz = "TEKST"
@@ -572,16 +578,19 @@ odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
   d.powod AS reason
   FROM dziennik_zdarzen d
   JOIN przeniesienie_id m ON m.nowa_tabela = 'dziennik_zdarzen' AND m.nowe_id = d.id AND m.stara_tabela = 'dziennik_zdarzen'"""
-# Dowód porównuje tylko kolumny, które odtworzenie zwraca. `source` to `wejscie` nowego dziennika: pusty
-# zapis wejścia (`stara:bez_zrodla`) wraca jako NULL. `encja` i `encja_id` odtworzenie nie zwraca, bo wskazanie
-# idzie przez tabelę przeniesienie_dziennik.
+# `source` to `wejscie` nowego dziennika: pusty zapis wejścia (`stara:bez_zrodla`) wraca jako NULL.
+[tabela.nieodtworzone]
+encja = "nazwa encji z pary jpk nie wraca, bo obie encje wskazują tę samą starą tabelę; wskazanie wiersza zostaje"
+encja_id = "wskazanie zapisuje przeniesienie_dziennik, skąd wartość wraca dokładnie, choć dowód tej tabeli nie czyta"
 [tabela.kolumny]
 id = "CALKOWITA"
 ts = "CHWILA"
 operacja = "TEKST"
+encja = "TEKST"
 dane_przed = "TEKST"
 dane_po = "TEKST"
 command_id = "TEKST_PUSTY_TO_NULL"
 source = "TEKST_PUSTY_TO_NULL"
 reason = "TEKST_PUSTY_TO_NULL"
 entity_id = "ENTITY_ID"
+encja_id = "CALKOWITA"

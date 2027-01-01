@@ -18,9 +18,10 @@ from eliczydlo.operacje.deklaracja import StanWykonania
 from eliczydlo.operacje.srodowisko import Srodowisko, otworz_sprawdzona
 from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
 from eliczydlo.silnik.baza import wykonanie as tabela
-from eliczydlo.silnik.kodek import z_json
+from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.transakcja import transakcja
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -31,9 +32,13 @@ if TYPE_CHECKING:
 ODSTEP_S: float = 1.0
 # Blokada grupy leży w tym samym katalogu co blokady poleceń, prefiks odróżnia ją od nich.
 PREFIKS_BLOKADY_GRUPY = "grupa-"
-# Stany, po których zadanie znika z kolejki. Odmowa zapisuje się w wierszu, więc nie wraca do kolejki.
+# Stany, po których zadanie znika z kolejki. Stan końcowy liczy się tylko wtedy, gdy jest zapisany w wierszu.
 # Zajęta blokada zostawia wiersz w kolejce, bo nic nie zostało wykonane.
 _KONCOWE = frozenset({StanWykonania.WYKONANE, StanWykonania.ODMOWA, StanWykonania.NIEPEWNE, StanWykonania.BLAD})
+# Te same stany w postaci, w jakiej zapisuje je wiersz `wykonanie_operacji`.
+_KONCOWE_W_WIERSZU = frozenset(stan.name.lower() for stan in _KONCOWE)
+# Kod wiersza, którego program nie umie wykonać, np. bo operacja zniknie po aktualizacji. Wiersz zamyka się błędem.
+KOD_NIEWYKONALNE = "zadania.niewykonalne"
 
 
 def wykonuj_zadania(configi: Callable[[], tuple[Path, ...]], stop: threading.Event, sr: Srodowisko) -> None:
@@ -119,8 +124,17 @@ def _wykonaj_zadanie(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
 
 
 def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
-    op = sr.rejestr.operacja(zadanie.operacja)
-    dane = z_json(op.polecenie, zadanie.dane_json)
+    # Wiersz, którego nie da się odczytać, zamyka się błędem, zanim zablokuje firmę w kolejce.
+    try:
+        op = sr.rejestr.operacja(zadanie.operacja)
+    except KeyError:
+        _zamknij_niewykonalne(sr, config, zadanie, f"Nie ma operacji „{zadanie.operacja}” w tym programie.")
+        return True
+    try:
+        dane = z_json(op.polecenie, zadanie.dane_json)
+    except ValueError as blad:
+        _zamknij_niewykonalne(sr, config, zadanie, f"Dane zlecenia nie pasują do operacji „{op.klucz}”: {blad}")
+        return True
     # Wykonawca sprawdza zgodność z podglądem, który człowiek widział przy zleceniu, więc skrót bierze z wiersza
     skrot = _skrot_podgladu(sr, config, zadanie.id_polecenia) if op.potwierdzenie is not None else None
     wynik = wykonaj(
@@ -135,7 +149,53 @@ def _wykonaj(sr: Srodowisko, config: Path, zadanie: Zadanie) -> bool:
             id_grupy=zadanie.id_grupy,
         ),
     )
-    return wynik.stan in _KONCOWE
+    # Odmowa przed zapisem wiersza (np. zajęta baza) nie zmienia stanu, więc nie wolno jej uznać za koniec.
+    stan = _stan_wiersza(sr, config, zadanie.id_polecenia)
+    if stan in _KONCOWE_W_WIERSZU:
+        return True
+    # W toku u innego wykonawcy, albo bez odmowy: wiersz zostaje w kolejce bez komunikatu.
+    if wynik.odmowa is None or stan == "w_toku":
+        return False
+    # Odmowa bez zapisu: nic nie wykonano, więc firma czeka z komunikatem, a wiersz zostaje w kolejce.
+    raise _jako_odmowa(wynik.odmowa)
+
+
+def _jako_odmowa(opis: OpisOdmowy) -> Odmowa:
+    return Odmowa(
+        kod=opis.kod,
+        komunikat=opis.komunikat,
+        co_dalej=opis.co_dalej,
+        pole=opis.pole,
+        przepisy=opis.przepisy,
+    )
+
+
+def _stan_wiersza(sr: Srodowisko, config: Path, id_polecenia: str) -> str | None:
+    conn = otworz_sprawdzona(sr, config, tylko_odczyt=True)
+    try:
+        wiersz = tabela.czytaj(conn, id_polecenia)
+    finally:
+        conn.close()
+    return None if wiersz is None else wiersz.stan
+
+
+def _zamknij_niewykonalne(sr: Srodowisko, config: Path, zadanie: Zadanie, powod: str) -> None:
+    # Zostawiony w kolejce wiersz zatrzymywałby każdy przebieg, a operacja nie wykona się nigdy. Zamknięcie jest trwałe.
+    opis = OpisOdmowy(
+        kod=KOD_NIEWYKONALNE,
+        komunikat=powod,
+        co_dalej="Zlecenie nic nie zmieniło. Wpisz je ponownie z nowym identyfikatorem.",
+        pole=None,
+        przepisy=(),
+    )
+    conn = otworz_sprawdzona(sr, config, tylko_odczyt=False)
+    try:
+        with transakcja(conn):
+            tabela.zapisz_koniec(
+                conn, zadanie.id_polecenia, StanWykonania.BLAD.name.lower(), None, do_json(opis), sr.zegar.teraz()
+            )
+    finally:
+        conn.close()
 
 
 def _skrot_podgladu(sr: Srodowisko, config: Path, id_polecenia: str) -> str | None:

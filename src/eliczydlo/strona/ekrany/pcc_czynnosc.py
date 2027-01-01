@@ -13,14 +13,12 @@ from typing import TYPE_CHECKING
 
 from eliczydlo.moduly.pcc.dane import FormaUmowy, Rodzaj, RodzajZmiany
 from eliczydlo.moduly.pcc.usluga import pola_pytane
-from eliczydlo.operacje.wejscie_danych import FormyDaty, data_z_tekstu
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
 from eliczydlo.strona.widok import Formularz, Sekcja
 
 if TYPE_CHECKING:
     from enum import Enum
 
-    from eliczydlo.silnik.firma import Forma
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.strona.ekrany import StanEkranu
 
@@ -31,12 +29,6 @@ POLA_ODSWIEZAJACE = frozenset({"rodzaj", "forma_umowy", "rodzaj_zmiany"})
 
 def _wybor[T: Enum](typ: type[T], tekst: str) -> T | None:
     return typ[tekst] if tekst in typ.__members__ else None
-
-
-def _forma_na_dzien(k: Kontekst, wartosci: dict[str, str]) -> Forma:
-    # Zapis czyta formę firmy z dnia czynności, więc ekran zestawia pola z tego samego dnia. Bez poprawnej daty w formularzu jest dziś.
-    dzien = data_z_tekstu(wartosci.get("dzien", ""), FormyDaty.KALENDARZ)
-    return k.firma.na_dzien(k.zegar.dzis() if dzien is None else dzien).forma
 
 
 def przytnij(formularz: Formularz, widoczne: frozenset[str]) -> Formularz:
@@ -57,7 +49,7 @@ def przytnij(formularz: Formularz, widoczne: frozenset[str]) -> Formularz:
 
 def widok(k: Kontekst, stan: StanEkranu) -> WidokEkranu:
     # Import w czasie pracy: `strona.operacje` importuje pakiet `strona.ekrany`, więc na poziomie modułu byłby cykl
-    from eliczydlo.strona.operacje import EkranOperacji, formularz_operacji
+    from eliczydlo.strona.operacje import EkranOperacji, dzien_formularza, formularz_operacji
     from eliczydlo.strona.przeklad import formularz_z_odmowa
 
     op = stan.rejestr.operacja(OPERACJA)
@@ -67,8 +59,10 @@ def widok(k: Kontekst, stan: StanEkranu) -> WidokEkranu:
         formularz, komunikat = formularz_z_odmowa(formularz, stan.odmowy)
     wartosci = dict(stan.wartosci)
     # Zestaw pól liczy ta sama funkcja, co zapis, a forma firmy pochodzi z dnia wpisanego w formularzu
+    # Forma firmy z tego samego dnia co zapis, a dzień czyta ta sama funkcja, co formularz operacji
+    forma = k.firma.na_dzien(dzien_formularza(k, op, wartosci)).forma
     widoczne = pola_pytane(
-        _forma_na_dzien(k, wartosci),
+        forma,
         _wybor(Rodzaj, wartosci.get("rodzaj", "")),
         _wybor(FormaUmowy, wartosci.get("forma_umowy", "")),
         _wybor(RodzajZmiany, wartosci.get("rodzaj_zmiany", "")),

@@ -50,7 +50,9 @@ def sciezka_nowej(stara: Path) -> Path:
 def sciezka_starej(config: Path) -> Path:
     with config.open("rb") as plik:
         dane = tomllib.load(plik)
-    wpis = dane.get("sciezki", {}).get("baza_danych")
+    sekcja = dane.get("sciezki")
+    # Sekcja, która nie jest tabelą, nie ma wpisu, więc dostaje ten sam komunikat co brak klucza.
+    wpis = sekcja.get("baza_danych") if isinstance(sekcja, dict) else None
     if not isinstance(wpis, str) or not wpis:
         raise ValueError(f"W {config} brak [sciezki] baza_danych z niepustą ścieżką.")
     return config.parent / wpis
@@ -102,17 +104,16 @@ def napraw_znacznik(stara: Path) -> None:
         # Znacznik już jest poprawny, więc przepisanie go przy każdym starcie tylko zmieniałoby plik bez powodu.
         return
     if znacznik is None:
-        # Brak albo zepsuty znacznik: nowy zapisuje stan starego pliku, który program właśnie widzi.
-        rozmiar, zmieniono = _rozmiar_i_zmiana(stara)
-        wal_rozmiar, wal_zmieniono = _rozmiar_i_zmiana(_sciezka_wal(stara))
+        # Stanu starego pliku nie zapisuje się jako punktu odniesienia: po przerwanym przełączeniu mógł się zmienić,
+        # a rozmiar z chwili naprawy uznałby tę zmianę za brak zmiany. Puste pola każą alarmowi porównać skróty tabel.
         znacznik = Znacznik(
             stan=StanZnacznika.PRZELACZONO,
             czas=None,
             id_polecenia=None,
-            stary_rozmiar=rozmiar,
-            stary_zmieniono_ns=zmieniono,
-            wal_rozmiar=wal_rozmiar,
-            wal_zmieniono_ns=wal_zmieniono,
+            stary_rozmiar=None,
+            stary_zmieniono_ns=None,
+            wal_rozmiar=None,
+            wal_zmieniono_ns=None,
         )
     zapisz_znacznik(stara, replace(znacznik, stan=StanZnacznika.PRZELACZONO))
 
@@ -172,15 +173,3 @@ def _liczba(wartosc: object) -> int | None:
     if not isinstance(wartosc, int) or isinstance(wartosc, bool):
         raise ValueError("Pole znacznika nie jest liczbą całkowitą.")
     return wartosc
-
-
-def _sciezka_wal(stara: Path) -> Path:
-    return stara.with_name(stara.name + "-wal")
-
-
-def _rozmiar_i_zmiana(plik: Path) -> tuple[int | None, int | None]:
-    try:
-        stat = plik.stat()
-    except FileNotFoundError:
-        return None, None
-    return stat.st_size, stat.st_mtime_ns

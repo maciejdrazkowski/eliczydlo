@@ -7,6 +7,9 @@ zapisanych haseł. Zły skrót w bazie to ten sam wynik co złe hasło: odmowa, 
 
 from __future__ import annotations
 
+import functools
+import secrets
+
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
@@ -45,3 +48,17 @@ def zgodne(skrot_hasla: str, tekst: str) -> bool:
         return _HASZER.verify(skrot_hasla, tekst)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
+
+
+@functools.cache
+def _skrot_atrapy() -> str:
+    # Skrót losowego tekstu, którego nikt nie zna. Liczy się tylko jego koszt, nie wynik.
+    return _HASZER.hash(secrets.token_urlsafe(32))
+
+
+def wyrownaj(tekst: str) -> None:
+    """Liczy tyle samo co sprawdzenie hasła przy istniejącym koncie, a wynik wyrzuca.
+
+    Bez tego odpowiedź dla nieistniejącego loginu byłaby o jeden argon2 szybsza i zdradzałaby, czy konto istnieje.
+    """
+    zgodne(_skrot_atrapy(), tekst)

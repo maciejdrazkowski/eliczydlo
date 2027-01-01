@@ -150,8 +150,9 @@ def grupa_zajeta(conn: sqlite3.Connection, id_grupy: str, id_polecenia: str) -> 
 
 def wiersze_grupy(conn: sqlite3.Connection, id_grupy: str) -> tuple[tuple[str, str, str], ...]:
     # Wykonania jednej grupy w kolejności zlecenia: (id_polecenia, operacja, stan). Firmę wybiera połączenie.
+    # Cała grupa ma jeden czas zlecenia, a id_polecenia to skrót, więc kolejność daje tylko `id` wiersza.
     wiersze: list[tuple[str, str, str]] = conn.execute(
-        "SELECT id_polecenia, operacja, stan FROM wykonanie_operacji WHERE id_grupy = ? ORDER BY zlecono, id_polecenia",
+        "SELECT id_polecenia, operacja, stan FROM wykonanie_operacji WHERE id_grupy = ? ORDER BY id",
         (id_grupy,),
     ).fetchall()
     return tuple(wiersze)

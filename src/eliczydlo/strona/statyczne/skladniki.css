@@ -564,6 +564,11 @@
   cursor: default;
 }
 
+/* Ukryty przycisk ma zniknąć mimo `display` z `.przycisk`, inaczej pokaże się bez obsługi w przeglądarce */
+.przycisk[hidden] {
+  display: none;
+}
+
 .skrot {
   font-size: var(--rozmiar-1);
   color: var(--tekst-2);
@@ -929,7 +934,8 @@
   line-height: var(--wysokosc-1);
 }
 
-.zgoda {
+/* Pole zgody w wierszu tabeli ma własną klasę, bo `.zgoda` to blok zgody w formularzu */
+.zgoda-wiersza {
   width: 16px;
   height: 16px;
   margin: 0 var(--o2) 0 0;
@@ -958,4 +964,69 @@
 
 .nastepne a {
   color: var(--akcent);
+}
+
+/* Kalendarz z pola daty: okno w kolorach karty, siedem kolumn od poniedziałku */
+dialog.kalendarz {
+  width: min(360px, calc(100vw - 32px));
+  padding: var(--o4);
+  border: 0;
+  border-radius: var(--promien);
+  background: var(--tlo);
+  color: var(--tekst);
+}
+
+.kalendarz-gora {
+  display: grid;
+  grid-template-columns: var(--kontrolka) minmax(0, 1fr) var(--kontrolka);
+  align-items: center;
+  gap: var(--o2);
+  margin-bottom: var(--o3);
+}
+
+.kalendarz-gora h2 {
+  margin: 0;
+  font-size: var(--rozmiar-3);
+  line-height: var(--wysokosc-3);
+  font-weight: 600;
+  text-align: center;
+}
+
+.kalendarz-gora button {
+  min-height: var(--kontrolka);
+  border: 1px solid var(--linia-pola);
+  border-radius: var(--promien);
+  background: transparent;
+  color: var(--tekst);
+  font: inherit;
+  font-weight: 600;
+}
+
+.kalendarz-siatka {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--o1);
+}
+
+.kalendarz-dzien-tygodnia {
+  color: var(--tekst-2);
+  font-size: var(--rozmiar-1);
+  line-height: var(--wysokosc-1);
+  text-align: center;
+}
+
+.kalendarz-dzien {
+  min-height: var(--kontrolka);
+  border: 1px solid transparent;
+  border-radius: var(--promien);
+  background: transparent;
+  color: var(--tekst);
+  font: inherit;
+}
+
+/* Dzień z tabulacją to zaznaczony dzień; jego kontrolka ma ramkę w kolorze akcentu */
+.kalendarz-dzien[tabindex="0"] {
+  border-color: var(--akcent);
+  background: var(--akcent-tlo);
+  font-weight: 600;
 }

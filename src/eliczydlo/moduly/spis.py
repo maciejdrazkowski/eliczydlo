@@ -10,6 +10,7 @@ from eliczydlo.moduly.pcc import operacje as pcc_operacje
 from eliczydlo.moduly.pcc import reguly as pcc_reguly
 from eliczydlo.moduly.pcc import usluga as pcc_usluga
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
+from eliczydlo.moduly.rdzen import przepisy as rdzen_przepisy
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
 from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_usluga_zapisy
 from eliczydlo.przeniesienie import operacje as przeniesienie_operacje
@@ -23,6 +24,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     pcc_usluga.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,
     rdzen_usluga_zapisy.KODY_ODMOW,
+    rdzen_przepisy.KODY_ODMOW,
 )
 ZRODLA_ZOBOWIAZAN_MODULOW: tuple[tuple[ZrodloZobowiazan, ...], ...] = (
     (ZrodloZobowiazan("pcc", pcc_usluga.zobowiazania),),

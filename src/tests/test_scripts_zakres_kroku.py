@@ -73,6 +73,16 @@ def test_zmiana_reguly_modulu_wchodzi_z_zaleznymi(zk: ModuleType) -> None:
     assert wynik == zk.Zakres(moduly=("ksiegi", "pit", "rdzen", "zus"), stary_kod=False)
 
 
+def test_zmiana_modulu_bez_regul_wchodzi_z_importujacymi(zk: ModuleType) -> None:
+    # `ordynacja` ma tylko `podstawy.py`, więc nie ma reguł, ale `pcc` z niego importuje i jego przykłady na tym stoją.
+    katalog = zk.PAKIET / "moduly" / "ordynacja"
+    katalog.mkdir(parents=True)
+    (katalog / "podstawy.py").write_text("OP_63_1 = 1\n", encoding="utf-8")
+    _regula(zk.PAKIET, "pcc", "from eliczydlo.moduly.ordynacja.podstawy import OP_63_1\n")
+    wynik = zk.zakres(("eliczydlo/moduly/ordynacja/podstawy.py",))
+    assert wynik == zk.Zakres(moduly=("ordynacja", "pcc"), stary_kod=False)
+
+
 def test_test_modulu_daje_modul_i_zalezne(zk: ModuleType) -> None:
     wynik = zk.zakres(("tests/moduly/pit/test_przyklady.py",))
     assert wynik == zk.Zakres(moduly=("ksiegi", "pit", "zus"), stary_kod=False)

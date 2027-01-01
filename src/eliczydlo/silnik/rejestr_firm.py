@@ -1,6 +1,7 @@
 """Rejestr firm (`podmioty.toml`): czytanie i zapis wpisów, którymi posługują się strona i wiersz poleceń.
 
-Plik czyta i pisze ta sama funkcja, którą używa stary program, więc zapis podmienia cały plik naraz.
+Plik czyta i pisze ta funkcja nowego programu, a zapis podmienia cały plik naraz. Stary program ma własny zapis
+i czytnik, więc zmiana formatu albo walidacji musi iść w obu miejscach, dopóki stary program istnieje.
 Identyfikator firmy to NIP (`entity_id`), a nie `podmiot.id`, bo ten w każdej bazie jest równy 1.
 Moduł nie zależy od strony, żeby wiersz poleceń mógł dopisać firmę tą samą funkcją.
 """
@@ -111,7 +112,9 @@ def wczytaj_rejestr(rejestr: Path) -> tuple[WpisFirmy, ...]:
 
 def _tekst_toml(wartosc: str) -> str:
     # Ukośnik i cudzysłów trzeba uciec, bo ścieżki Windows są pełne ukośników.
-    if any(ord(znak) < 0x20 or ord(znak) == 0x7F for znak in wartosc):
+    # Tabulator TOML przyjmuje bez ucieczki, więc odmowa idzie tylko za znaki, których TOML nie przyjmuje.
+    # Inaczej config przyjmowałby nazwę, której rejestr nie zapisze, i firma zostawałaby założona poza rejestrem.
+    if any((ord(znak) < 0x20 and znak != "\t") or ord(znak) == 0x7F for znak in wartosc):
         raise Odmowa(
             kod="strona.rejestr_zly_tekst",
             komunikat="Nazwa i ścieżka w rejestrze są jednowierszowe.",

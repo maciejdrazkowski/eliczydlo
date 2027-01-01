@@ -27,6 +27,7 @@ NOWE_PLIKI: tuple[str, ...] = (
     # Testy nowych modułów i skryptów. Nie importują starego kodu wprost. `akty_eli` importuje `sprawdz_przepisy`
     # dopiero w gałęzi `main zmiany`, której te testy nie wywołują.
     "sekrety/test_sekrety.py",
+    "sekrety/test_sekrety_bledy.py",
     "test_okno_plik.py",
     "test_okno_przegladarka.py",
     "test_przeniesienie_dowod.py",

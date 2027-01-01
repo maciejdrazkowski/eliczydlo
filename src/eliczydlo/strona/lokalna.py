@@ -15,6 +15,7 @@ import getpass
 import hmac
 import html
 import json
+import logging
 import os
 import secrets
 import socket
@@ -32,8 +33,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from eliczydlo.moduly.rdzen.dane import ZrobKopie
 from eliczydlo.operacje.srodowisko import Srodowisko, srodowisko_programu
+from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
 from eliczydlo.operacje.zadania import wykonuj_zadania
+from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme, wczytaj_rejestr
 from eliczydlo.silnik.zegar import Zegar
@@ -61,6 +65,9 @@ NAGLOWEK_KLUCZA = "X-Klucz-Okna"
 # Bilet jest krótki, żeby podsłuchany adres z pliku lub listy procesów szybko tracił wartość.
 ZYCIE_BILETU_S = 60.0
 CZAS_STARTU_S = 10.0
+KLUCZ_KOPII = "rdzen.kopia_zrob"
+_DALEJ_KOPII = "Polecenie wykonuje się dalej, a kopia powstanie przy następnym starcie."
+_LOG = logging.getLogger(__name__)
 
 ODMOWA_NIE_WSTALA = OpisOdmowy(
     kod="strona.nie_wstala",
@@ -258,6 +265,43 @@ def main(argv: list[str]) -> int:
     return uruchom_lokalna(ust, ns.nowe_ksiegi, sys.stdin.buffer, sys.stdout)
 
 
+def _kopie_dzienne(ust: UstawieniaStrony, stop: threading.Event, sr: Srodowisko) -> None:
+    """Dzienna kopia każdej firmy NOWA. Z `raz_dziennie` dzisiejsza udana kopia wystarcza, więc kopia jest najwyżej jedna dziennie.
+
+    Zlecenie idzie zwykłą drogą operacji, żeby blokada polecenia i dziennik działały tak jak przy innych wejściach.
+    Odmowa albo wyjątek jednej firmy idzie do logu i nie przerywa kolejnych. Ustawienie `stop` nie zaczyna następnej firmy.
+    """
+    try:
+        configi = configi_do_zadan(ust)
+    except Odmowa as blad:
+        _LOG.warning("Dzienna kopia się nie udała: %s. %s", blad.komunikat.rstrip("."), _DALEJ_KOPII)
+        return
+    for config in configi:
+        if stop.is_set():
+            return
+        try:
+            wynik = wykonaj(
+                sr,
+                Zlecenie(
+                    config=config,
+                    wykonawca=Wykonawca(osoba=_osoba_systemu(), wejscie=Wejscie.WORKER),
+                    op=sr.rejestr.operacja(KLUCZ_KOPII),
+                    dane=ZrobKopie(raz_dziennie=True),
+                    id_polecenia=sr.nowe_id(),
+                ),
+            )
+        except Exception:
+            _LOG.exception("Dzienna kopia firmy z configu %s się nie udała. %s", config, _DALEJ_KOPII)
+            continue
+        if wynik.odmowa is not None:
+            _LOG.warning(
+                "Dzienna kopia firmy z configu %s się nie udała: %s. %s",
+                config,
+                wynik.odmowa.komunikat.rstrip("."),
+                _DALEJ_KOPII,
+            )
+
+
 def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Path) -> int:
     # Firmę z configu ustala się przed startem serwera, żeby zadania w tle już widziały rejestr po dopisaniu.
     firma = _firma_startowa(ust)
@@ -297,9 +341,16 @@ def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Pa
         args=(lambda: configi_do_zadan(ust), zadania_stop, sr),
         name="strona-lokalna-zadania",
     )
+    # Kopia dzienna działa we własnym wątku, bo trwa długo i w wątku zadań opóźniłaby zlecenia wszystkich firm.
+    kopie = threading.Thread(
+        target=_kopie_dzienne,
+        args=(ust, zadania_stop, sr),
+        name="strona-lokalna-kopia",
+    )
     # Kopia tylko do odczytu nie wykonuje zadań, bo wykonanie zapisałoby w bazie firmy z configu
     if ust.tryb is not Tryb.KOPIA:
         zadania.start()
+        kopie.start()
     try:
         _zapisz_stan(stan / NAZWA_STANU, os.getpid(), adres, klucz)
         _wypisz(wyjscie, {"wersja": 1, "adres": adres, "wejscie": f"/start?bilet={bilety.wydaj()}"})
@@ -317,6 +368,7 @@ def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Pa
         zadania_stop.set()
         if ust.tryb is not Tryb.KOPIA:
             zadania.join()
+            kopie.join()
         (stan / NAZWA_STANU).unlink(missing_ok=True)
     return kod
 

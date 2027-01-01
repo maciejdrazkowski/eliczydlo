@@ -61,3 +61,23 @@ def test_kolumna_gotowego_modulu_jest_wymagana(
 
     assert pokrycie_kwot.main([str(tmp_path), "--czesciowe", "rdzen"]) == 1
     assert PCC in capsys.readouterr().out
+
+
+def test_gotowy_modul_bez_opisu_jest_pominiety_z_komunikatem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pokrycie_kwot, "GOTOWE", (Gotowosc("szkic_bez_opisu", Gdy()),))
+    _zapis(tmp_path, "pokrycie-F01-linux", [PCC])
+
+    assert pokrycie_kwot.main([str(tmp_path), "--czesciowe", "pcc"]) == 0
+    assert "pominięto moduł szkic_bez_opisu" in capsys.readouterr().out
+
+
+def test_nazwa_czesciowa_bez_opisu_odmawia(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Literówka w `--czesciowe` nie może zmniejszyć listy wymaganych kolumn do zera.
+    _zapis(tmp_path, "pokrycie-F01-linux", [PCC])
+
+    assert pokrycie_kwot.main([str(tmp_path), "--czesciowe", "pcc_literowka"]) == 1
+    wyjscie = capsys.readouterr().out
+    assert "::error::moduł pcc_literowka z --czesciowe nie ma opisu" in wyjscie
+    assert "pokryte" not in wyjscie

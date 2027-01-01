@@ -23,7 +23,7 @@ from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.operacje.wykonanie import Wykonanie, ZlecenieGrupy
 from eliczydlo.operacje.deklaracja import StanWykonania
 from eliczydlo.silnik.baza import migruj, otworz
-from eliczydlo.silnik.baza.wykonanie import wstaw, zapisz_koniec
+from eliczydlo.silnik.baza.wykonanie import wiersze_grupy, wstaw, zapisz_koniec
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Okno, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.zegar import Zegar
@@ -162,6 +162,34 @@ def test_grupa_bez_wykonan_mowi_jasno_zamiast_pustej_tabeli(
     assert odpowiedz.status_code == 200
     assert "nie ma wykonań tej grupy" in odpowiedz.text
     assert f"/wykonania/{ID_PIERWSZY}" not in odpowiedz.text
+
+
+def test_wiersze_grupy_ida_w_kolejnosci_zlecenia_a_nie_wedlug_skrotu(tmp_path: Path) -> None:
+    # Cała grupa ma jeden czas zlecenia, a id_polecenia to skrót, więc kolejność daje tylko id wiersza.
+    # Identyfikatory są malejące alfabetycznie względem wstawiania, żeby sortowanie po nich dało inny wynik.
+    conn = otworz(tmp_path / "eliczydlo.db")
+    try:
+        migruj(conn, teraz=CHWILA)
+        for id_polecenia in ("f" * 32, "e" * 32, "d" * 32):
+            wstaw(
+                conn,
+                id_polecenia=id_polecenia,
+                id_grupy=GRUPA,
+                operacja=OPERACJA,
+                wejscie="STRONA",
+                osoba="Test",
+                dane_json="{}",
+                skrot_danych="skrot-grupy",
+                podglad_json=None,
+                skrot_podgladu=None,
+                stan="zlecone",
+                teraz=CHWILA,
+            )
+        conn.commit()
+        wiersze = wiersze_grupy(conn, GRUPA)
+    finally:
+        conn.close()
+    assert [id_polecenia for id_polecenia, _, _ in wiersze] == ["f" * 32, "e" * 32, "d" * 32]
 
 
 def test_wysylka_wielu_dokumentow_wraca_na_liste_grupy(monkeypatch: pytest.MonkeyPatch) -> None:

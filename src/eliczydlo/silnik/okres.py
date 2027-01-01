@@ -53,6 +53,8 @@ class Okres:
     def rok(cls, rok: int) -> Okres:
         return cls(date(rok, 1, 1), date(rok, 12, 31))
 
+    # Rachunki miesięczne (odpisy, liczba miesięcy roku) biorą miesiące stąd, żeby każda reguła
+    # dostała tę samą listę części kalendarzowych.
     def miesiace(self) -> tuple[Okres, ...]:
         miesiace: list[Okres] = []
         rok, miesiac = self.od.year, self.od.month

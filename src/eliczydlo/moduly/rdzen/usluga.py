@@ -481,11 +481,11 @@ def _zapisz_slad_aktualizacji(
 
 
 def kopia_zrob(k: Kontekst, p: ZrobKopie) -> WpisKopii:
-    """Robi kopię. Z `raz_dziennie` oddaje dzisiejszą udaną kopię, jeśli już jest."""
+    """Robi kopię. Z `raz_dziennie` oddaje dzisiejszą udaną kopię, jeśli jej plik jest na dysku."""
     if p.raz_dziennie:
-        ostatnia = ostatnia_kopia(k, RodzajKopii.ZRZUT)
-        if ostatnia is not None and ostatnia.wykonano.astimezone(WARSZAWA).date() == k.zegar.dzis():
-            return ostatnia
+        dzisiejsza = _dzisiejsza_kopia(k, _katalog_kopii(k.config))
+        if dzisiejsza is not None:
+            return dzisiejsza
     return zrob_kopie_teraz(k)
 
 
@@ -821,7 +821,7 @@ def wyslij_kopie(
         if przy_zamiarze is not None:
             przy_zamiarze()
     kopia = zrob_kopie_teraz(k) if wybrana is None else wybrana
-    nazwa = _nazwa_pliku(kopia)
+    nazwa = nazwa_pliku_kopii(kopia)
     nip = nip_podmiotu(k.conn)
     with transakcja(k.conn):
         dziennik.zapisz(
@@ -941,7 +941,7 @@ def _wybierz_kopie(k: Kontekst, p: WyslijKopie, katalog: Path) -> WpisKopii | No
     """
     if p.kopia_id is not None:
         wpis = zrzut_udany(k.conn, p.kopia_id)
-        if wpis is None or not (katalog / _nazwa_pliku(wpis)).is_file():
+        if wpis is None or not (katalog / nazwa_pliku_kopii(wpis)).is_file():
             raise Odmowa(
                 kod="rdzen.kopia_brak",
                 komunikat=f"Kopii numer {p.kopia_id} nie ma na dysku.",
@@ -950,17 +950,21 @@ def _wybierz_kopie(k: Kontekst, p: WyslijKopie, katalog: Path) -> WpisKopii | No
             )
         return wpis
     if p.raz_dziennie:
-        ostatnia = ostatnia_kopia(k, RodzajKopii.ZRZUT)
-        if (
-            ostatnia is not None
-            and _dzien(ostatnia.wykonano) == k.zegar.dzis()
-            and (katalog / _nazwa_pliku(ostatnia)).is_file()
-        ):
-            return ostatnia
+        return _dzisiejsza_kopia(k, katalog)
     return None
 
 
-def _nazwa_pliku(kopia: WpisKopii) -> str:
+def _dzisiejsza_kopia(k: Kontekst, katalog: Path) -> WpisKopii | None:
+    """Dzisiejsza udana kopia, jeśli jej plik leży w katalogu. Wpis bez pliku nie jest kopią, więc daje `None`."""
+    ostatnia = ostatnia_kopia(k, RodzajKopii.ZRZUT)
+    if ostatnia is None or _dzien(ostatnia.wykonano) != k.zegar.dzis():
+        return None
+    if not (katalog / nazwa_pliku_kopii(ostatnia)).is_file():
+        return None
+    return ostatnia
+
+
+def nazwa_pliku_kopii(kopia: WpisKopii) -> str:
     if kopia.nazwa_pliku is None:
         raise ValueError("Udana kopia bez nazwy pliku to błąd programu.")
     return kopia.nazwa_pliku

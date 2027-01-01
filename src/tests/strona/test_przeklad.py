@@ -132,7 +132,8 @@ def test_odmowa_przy_polu_w_zwinietej_sekcji_rozwija_ja_z_bledem() -> None:
 
 
 def test_odmowa_z_kluczem_pozycji_1_cena_trafia_do_drugiego_wiersza() -> None:
-    f = _formularz((_tabela_pozycji(),))
+    # Tabela pól wymaga adresu przelicz, bo jej przyciski wysyłają na niego, a nie na zapis
+    f = Formularz(id="formularz", zapis=_ZAPIS, czesci=(_tabela_pozycji(),), przelicz="/przelicz")
     odmowa = OpisOdmowy(
         kod="pozycja.cena",
         komunikat="Cena musi być dodatnia.",

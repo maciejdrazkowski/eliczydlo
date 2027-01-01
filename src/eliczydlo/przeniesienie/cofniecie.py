@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.przeniesienie import blokady, gotowosc
 from eliczydlo.przeniesienie.alarm import plik_wal, rozmiar_i_zmiana, skroty_starej
 from eliczydlo.przeniesienie.blokada import zablokuj
 from eliczydlo.przeniesienie.budowa import OPISY_DIR
@@ -51,7 +50,6 @@ _SKUTKI = (
     "Nowy plik ksiąg zostaje odsunięty, nie jest kasowany.",
     "Wpisy z listy trzeba wprowadzić ręcznie w starym programie.",
 )
-_NAZWA_TABELI = re.compile(r"[a-z][a-z0-9_]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,17 +183,11 @@ def blokujace(conn: sqlite3.Connection, opisy: tuple[OpisModulu, ...]) -> tuple[
     """
     zapisane = _zapisane_blokady(conn)
     nazwy: list[str] = []
-    for opis in opisy:
-        for blokada in opis.blokady_cofniecia:
-            if not _NAZWA_TABELI.fullmatch(blokada.tabela):
-                raise ValueError(f"Niedozwolona nazwa tabeli w blokadzie: {blokada.tabela!r}.")
-            wiersze: list[tuple[int]] = conn.execute(
-                f"SELECT id FROM {blokada.tabela} WHERE {blokada.warunek}"
-            ).fetchall()
-            bylo = zapisane.get((blokada.tabela, blokada.opis), set())
-            for (wiersz_id,) in sorted(wiersze):
-                if wiersz_id not in bylo:
-                    nazwy.append(f"{blokada.opis} ({blokada.tabela} {wiersz_id})")
+    for blokada, wiersze in blokady.spelnione(conn, opisy):
+        bylo = zapisane.get((blokada.tabela, blokada.opis), set())
+        for wiersz_id in wiersze:
+            if wiersz_id not in bylo:
+                nazwy.append(f"{blokada.opis} ({blokada.tabela} {wiersz_id})")
     return tuple(nazwy)
 
 
@@ -349,24 +341,7 @@ def _zapisane_blokady(conn: sqlite3.Connection) -> dict[tuple[str, str], set[int
     ).fetchone()
     if wiersz is None:
         raise ValueError("Nowy plik ksiąg nie ma zapisu przełączenia; to błąd programu.")
-    dane: object = json.loads(wiersz[0])
-    if not isinstance(dane, list):
-        raise ValueError("blokady_json nie jest listą; to błąd programu.")
-    zapisane: dict[tuple[str, str], set[int]] = {}
-    for wpis in dane:
-        if not isinstance(wpis, dict):
-            raise ValueError("blokady_json ma wpis, który nie jest obiektem; to błąd programu.")
-        tabela = wpis.get("tabela")
-        opis = wpis.get("opis")
-        klucze = wpis.get("id")
-        if not isinstance(tabela, str) or not isinstance(opis, str) or not isinstance(klucze, list):
-            raise ValueError("Wpis blokady_json ma złe pola; to błąd programu.")
-        zbior = zapisane.setdefault((tabela, opis), set())
-        for klucz in klucze:
-            if not isinstance(klucz, int) or isinstance(klucz, bool):
-                raise ValueError("Klucz w blokady_json nie jest liczbą całkowitą; to błąd programu.")
-            zbior.add(klucz)
-    return zapisane
+    return blokady.odczyt(wiersz[0])
 
 
 def _ostatni_id(conn: sqlite3.Connection) -> int:
@@ -430,22 +405,27 @@ def _przesun_nowa(nowa: Path, odsunieta: Path, stara: Path) -> None:
 
 def _sprawdz_odsunieta(odsunieta: Path, nowa: Path, stara: Path, ostatni_id: int) -> None:
     # Ostatnie id dziennika musi zgadzać się z zapisaną listą, inaczej ktoś zapisał do pliku po C3.
+    # Każdy wyjątek tego sprawdzenia przywraca nazwę i znacznik, bo inaczej firma zostaje z odsuniętymi księgami.
     try:
-        conn = zablokuj(odsunieta)
-        try:
-            wiersz: tuple[int] = conn.execute("SELECT COALESCE(MAX(id), 0) FROM dziennik_zdarzen").fetchone()
-        finally:
-            conn.close()
-    except Odmowa:
+        biezacy = _ostatni_id_odsunietej(odsunieta)
+    except BaseException:
         _przywroc(odsunieta, nowa, stara)
         raise
-    if wiersz[0] != ostatni_id:
+    if biezacy != ostatni_id:
         _przywroc(odsunieta, nowa, stara)
         raise Odmowa(
             kod="przeniesienie.baza_w_uzyciu",
             komunikat="Nowe księgi zmieniły się w trakcie cofania, więc cofnięcie przerwano.",
             co_dalej="Zamknij program i inne połączenia do tej firmy, a potem cofnij ponownie.",
         )
+
+
+def _ostatni_id_odsunietej(odsunieta: Path) -> int:
+    conn = zablokuj(odsunieta)
+    try:
+        return _ostatni_id(conn)
+    finally:
+        conn.close()
 
 
 def _przywroc(odsunieta: Path, nowa: Path, stara: Path) -> None:
@@ -505,8 +485,7 @@ def _nazwa_odsunietej(czas: datetime) -> str:
 
 
 def _opisy_modulow() -> tuple[OpisModulu, ...]:
-    moduly = tuple(sorted({wpis.modul for wpis in gotowosc.GOTOWE}))
-    return wczytaj_gotowe(OPISY_DIR, moduly)
+    return wczytaj_gotowe(OPISY_DIR, gotowosc.moduly_gotowe())
 
 
 def _krok(numer: int) -> None:

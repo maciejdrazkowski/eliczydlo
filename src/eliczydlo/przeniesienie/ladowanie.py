@@ -126,7 +126,9 @@ def przenies_zapis(
     if rozpoznaj_korekte(zapis.kwota_gr, korekta.kwota_gr) is RodzajKorekty.STORNO:
         rodzaj, powod = "storno", korekta.powod or _BRAK_POWODU
     else:
-        rodzaj, powod = "poprawka", f"różnica {zapis.kwota_gr + korekta.kwota_gr} gr"
+        # Powód z kopii zostaje, a tekst o różnicy dostaje tylko poprawka bez powodu.
+        rodzaj = "poprawka"
+        powod = korekta.powod or f"różnica {zapis.kwota_gr + korekta.kwota_gr} gr"
     cel.wstaw(
         tabela,
         {
@@ -247,7 +249,7 @@ def _zlozenia_z_wysylek(z: Zrodlo, conn: sqlite3.Connection, cel: Cel) -> None:
             # Stare złożenie z tym samym numerem już jest, więc drugi wiersz byłby duplikatem.
             continue
         zrodla = _zrodla_wysylki(conn, wysylka_id)
-        rodzaje = {"JPK_V7K" if "_v7k" in zrodlo.stara_tabela else "JPK_V7M" for zrodlo in zrodla}
+        rodzaje = {rodzaj_jpk(zrodlo.stara_tabela) for zrodlo in zrodla}
         if len(rodzaje) != 1:
             raise ValueError(f"Wysyłka {wysylka_id} ma próby różnych rodzajów JPK: {sorted(rodzaje)}.")
         okres = _okres(okresy, zrodla)
@@ -265,6 +267,23 @@ def _zlozenia_z_wysylek(z: Zrodlo, conn: sqlite3.Connection, cel: Cel) -> None:
             },
             zrodla=zrodla,
         )
+
+
+# Tabele, z których wysyłka JPK może powstać, i rodzaj JPK, który każda niesie. Nowa tabela spoza tej mapy to błąd.
+_RODZAJE_JPK: dict[str, str] = {
+    "jpk_v7k_wysylka": "JPK_V7K",
+    "proba_wysylki_jpk_v7k": "JPK_V7K",
+    "jpk_v7m_wysylka": "JPK_V7M",
+    "proba_wysylki_jpk": "JPK_V7M",
+}
+
+
+def rodzaj_jpk(stara_tabela: str) -> str:
+    """Rodzaj JPK wysyłki, która przyszła z tej starej tabeli. Tabela bez wpisu to błąd, a nie domyślny rodzaj."""
+    rodzaj = _RODZAJE_JPK.get(stara_tabela)
+    if rodzaj is None:
+        raise ValueError(f"Tabela {stara_tabela} nie ma rodzaju JPK, a wysyłka JPK z niej powstała.")
+    return rodzaj
 
 
 def _zrodla_wysylki(conn: sqlite3.Connection, wysylka_id: int) -> tuple[Pochodzenie, ...]:

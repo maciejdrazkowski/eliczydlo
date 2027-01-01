@@ -335,7 +335,7 @@ def _operacja_wgrania() -> Operacja[Wgranie, Wynik, object, PodgladPliku]:
         skutek=Skutek.ZAPIS,
         polecenie=Wgranie,
         wykonaj=_zapisz_wgranie,
-        pola=(PoleWejscia("plik", "Plik"),),
+        pola=(PoleWejscia("plik", "Plik", limit_bajtow=1024),),
         wynik=WynikKarta(zdanie=lambda w: w.tekst),
         cofniecie="Cofnięcie testowe.",
         potwierdzenie=KrokPotwierdzenia(podglad=_podglad_pliku, pytanie=lambda p: f"Zapisać {p.nazwa}?", dane=(), przycisk="Zapisz"),

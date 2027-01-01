@@ -14,8 +14,8 @@ from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 # Kody SQLite z `sqlite3.Error.sqlite_errorcode & 0xFF`: zajęta, uszkodzona.
-_SQLITE_ZAJETA = frozenset({5, 6})
-_SQLITE_USZKODZONA = frozenset({11, 26})
+_SQLITE_ZAJETA = frozenset({sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
+_SQLITE_USZKODZONA = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
 
 
 class StanBazy(Enum):
@@ -61,14 +61,14 @@ def powod_bazy(baza: Path, config: Path) -> OpisOdmowy | None:
     try:
         conn = otworz(baza, tylko_odczyt=True)
     except sqlite3.Error as blad:
-        return _opis_nieotwieralnej(blad, config)
+        return _opis_nieotwieralnej(blad, baza, config)
     try:
         oczekuje = oczekujace_migracje(conn)
     except Odmowa as blad:
         # Nowsza baza albo za stara biblioteka SQLite: program nie może jej dotykać
         return blad.opis()
     except sqlite3.Error as blad:
-        return _opis_nieotwieralnej(blad, config)
+        return _opis_nieotwieralnej(blad, baza, config)
     finally:
         conn.close()
     if oczekuje:
@@ -80,8 +80,16 @@ def powod_bazy(baza: Path, config: Path) -> OpisOdmowy | None:
     return None
 
 
-def _opis_nieotwieralnej(blad: sqlite3.Error, config: Path) -> OpisOdmowy:
-    if blad.sqlite_errorcode & 0xFF in _SQLITE_USZKODZONA:
+def _opis_nieotwieralnej(blad: sqlite3.Error, baza: Path, config: Path) -> OpisOdmowy:
+    # Każdy błąd ma własną odmowę: zajętość, uszkodzenie, nośnik i prawa to różne rady. Nieznany błąd niesie swój tekst.
+    kod = blad.sqlite_errorcode & 0xFF
+    if kod in _SQLITE_ZAJETA:
+        return Odmowa(
+            kod="baza.zajeta",
+            komunikat="Baza firmy jest w użyciu przez inny proces. Nic nie wykonano.",
+            co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem odśwież stronę.",
+        ).opis()
+    if kod in _SQLITE_USZKODZONA:
         return Odmowa(
             kod="baza.uszkodzona",
             komunikat="Baza firmy jest uszkodzona. Nic nie wykonano.",
@@ -90,8 +98,20 @@ def _opis_nieotwieralnej(blad: sqlite3.Error, config: Path) -> OpisOdmowy:
                 "Uszkodzony plik zostaw do wglądu."
             ),
         ).opis()
+    if kod == sqlite3.SQLITE_IOERR:
+        return Odmowa(
+            kod="baza.blad_nosnika",
+            komunikat=f"Nośnik nie daje się odczytać przy bazie {baza.name}. Nic nie wykonano.",
+            co_dalej="Sprawdź nośnik narzędziem systemu do kontroli dysku, a potem odśwież stronę.",
+        ).opis()
+    if kod == sqlite3.SQLITE_CANTOPEN:
+        return Odmowa(
+            kod="baza.nieczytelna",
+            komunikat=f"Program nie może otworzyć bazy {baza.name}. Nic nie wykonano.",
+            co_dalej="Sprawdź prawa do pliku i katalogu firmy, a potem odśwież stronę.",
+        ).opis()
     return Odmowa(
         kod="baza.nieotwieralna",
-        komunikat="Nie da się otworzyć bazy firmy. Nic nie wykonano.",
-        co_dalej="Poczekaj, aż inny proces skończy, i odśwież stronę. Jeśli problem wraca, sprawdź prawa do pliku firmy.",
+        komunikat=f"Nie da się odczytać bazy firmy: {blad}. Nic nie wykonano.",
+        co_dalej="Zapisz ten komunikat, sprawdź plik firmy i odśwież stronę.",
     ).opis()

@@ -111,14 +111,17 @@ def test_wiersz_2_serwer_w_oknie_toml_daje_nowy_program(
     assert wybierz(("--config", str(config)), srodowisko, stan) == WyborProgramu(Program.NOWY, config, False)
 
 
-def test_wiersz_3_brakujacy_config_z_argumentu_daje_pierwsze_uruchomienie(
+def test_wiersz_3_brakujacy_config_z_argumentu_to_odmowa(
     tmp_path: Path, srodowisko: dict[str, str], stan: Path
 ) -> None:
     firma = _firma(tmp_path, "a")
     _rejestr(tmp_path, ((FIRMA_A, firma),))
     brak = tmp_path / "nie-ma" / "config.toml"
-    # Brakujący wskazany config nie wraca po cichu do pierwszej firmy z rejestru
-    assert wybierz(("--config", str(brak)), srodowisko, stan) == WyborProgramu(Program.NOWY, None, False)
+    # Jawny `--config` bez pliku to odmowa ze ścieżką. Cichy wybór pierwszej firmy
+    # z rejestru albo pierwsze uruchomienie zostawiałyby użytkownika bez informacji, czego brakuje.
+    with pytest.raises(ValueError, match="nie istnieje") as blad:
+        wybierz(("--config", str(brak)), srodowisko, stan)
+    assert str(brak) in str(blad.value)
 
 
 def test_wiersz_3_brakujacy_config_ze_srodowiska_daje_pierwsze_uruchomienie(

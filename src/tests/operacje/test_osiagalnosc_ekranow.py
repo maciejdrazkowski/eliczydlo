@@ -39,8 +39,8 @@ from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.strona import menu
 from eliczydlo.strona.ekrany import EKRANY, StanEkranu
-from eliczydlo.strona.ekrany.pcc_czynnosc import _forma_na_dzien, przytnij
-from eliczydlo.strona.operacje import formularz_operacji
+from eliczydlo.strona.ekrany.pcc_czynnosc import przytnij
+from eliczydlo.strona.operacje import dzien_formularza, formularz_operacji
 from eliczydlo.strona.widok import Czynnosc, Formularz, Pole, RodzajPola, Sekcja
 from tests.operacje import modul_probny
 
@@ -290,11 +290,13 @@ def test_forma_do_pol_czynnosci_idzie_z_dnia_wpisanego_w_formularzu() -> None:
         Kontekst,
         SimpleNamespace(firma=SimpleNamespace(na_dzien=na_dzien), zegar=SimpleNamespace(dzis=lambda: date(2027, 3, 3))),
     )
-    assert _forma_na_dzien(k, {"dzien": "10.12.2026"}) is Forma.JDG
-    assert _forma_na_dzien(k, {"dzien": "2026-12-10"}) is Forma.JDG
-    assert _forma_na_dzien(k, {"dzien": "05.01.2027"}) is Forma.SPOLKA_ZOO
-    assert _forma_na_dzien(k, {}) is Forma.SPOLKA_ZOO
-    assert _forma_na_dzien(k, {"dzien": "31.02.2027"}) is Forma.SPOLKA_ZOO
+    op = REJESTR.operacja("pcc.czynnosc_zapisz")
+    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "10.12.2026"})).forma is Forma.JDG
+    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "2026-12-10"})).forma is Forma.JDG
+    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "05.01.2027"})).forma is Forma.SPOLKA_ZOO
+    # Pusta i zła data dają dzisiejszy dzień; zła data dostaje swój błąd przy polu, nie zatrzymuje formularza
+    assert k.firma.na_dzien(dzien_formularza(k, op, {})).forma is Forma.SPOLKA_ZOO
+    assert k.firma.na_dzien(dzien_formularza(k, op, {"dzien": "31.02.2027"})).forma is Forma.SPOLKA_ZOO
 
 
 def test_formularz_strony_pyta_o_krag_art_4a_z_wyjatkami_i_warunkiem() -> None:

@@ -96,12 +96,11 @@
     komunikat(el, "Czekam na klucz dostępu…");
     try {
       const w = el.dataset.passkey === "rejestracja" ? await rejestracja(el) : await logowanie(el);
-      if (typeof w.przekieruj === "string" && w.przekieruj.charAt(0) === "/") {
-        window.location.assign(w.przekieruj);
-        return;
+      // Serwer zawsze podaje adres dalej po udanej ceremonii, więc brak adresu to błąd, a nie sukces
+      if (typeof w.przekieruj !== "string" || w.przekieruj.charAt(0) !== "/") {
+        throw new Error("odpowiedź bez adresu dalej");
       }
-      komunikat(el, "Klucz dostępu dodany.");
-      el.disabled = false;
+      window.location.assign(w.przekieruj);
     } catch (blad) {
       komunikat(el, "Nie udało się: " + blad.message);
       el.disabled = false;

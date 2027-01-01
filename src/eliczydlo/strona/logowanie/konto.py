@@ -119,12 +119,12 @@ def zaloz(conn: konta.Polaczenie, login: str, haslo: str, *, teraz: datetime) ->
 
 
 def odblokuj(conn: konta.Polaczenie, login: str, *, teraz: datetime) -> datetime | None:
-    """Zdejmuje twardą blokadę i zeruje licznik złych drugich składników.
+    """Zdejmuje twardą blokadę, zeruje licznik złych drugich składników i zamyka sesje konta.
     Zwraca, do kiedy konto było zablokowane (`None`: nie było)."""
     with transakcja(conn):
         konto = _konto(conn, login)
-        konta.odblokuj_konto(conn, konto.id)
-        _serwis(conn, login, "konto-odblokuj", teraz=teraz)
+        usuniete = konta.odblokuj_konto(conn, konto.id)
+        _serwis(conn, login, f"konto-odblokuj: usunięto sesji {usuniete}", teraz=teraz)
     do_kiedy = _zablokowane_do(konto)
     if do_kiedy is not None and do_kiedy > teraz:
         return do_kiedy

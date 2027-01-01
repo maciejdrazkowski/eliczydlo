@@ -75,6 +75,7 @@ class Rachunek:
         kl = jako or klucz
         return self._kwota(kl, odczyt.nazwa, odczyt.wartosc, odczyt.jednostka, wzor, przepisy=odczyt.podstawy)
 
+    # Ustalenie trafia do śladu także przy „nie obowiązuje”, żeby wyjaśnienie pokazało, że przepis został sprawdzony.
     def obowiazuje(self, klucz: str, dzien: date | None = None, *, jako: str = "") -> bool:
         stosowanie = self._przepisy.obowiazuje(klucz, self._dzien_albo(dzien))
         opis = "Przepis obowiązuje." if stosowanie.obowiazuje else "Przepis nie obowiązuje."
@@ -299,6 +300,8 @@ class Rachunek:
             wyniki=tuple(kwota.klucz for kwota in kwoty),
         )
 
+    # Reguła zagnieżdżona liczy swój wybór na tym samym rachunku i przepisach. Dzień i cechy bierze z rachunku,
+    # chyba że wołający poda inne. Ślad wewnętrznego liczenia wraca tylko w zwróconym Obliczeniu.
     def policz[D](
         self, wybor: Wybor[D], dane: D, *, na_dzien: date | None = None, cechy: Cechy | None = None
     ) -> Obliczenie:

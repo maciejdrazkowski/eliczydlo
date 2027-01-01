@@ -301,10 +301,6 @@ def usun_sesje(conn: sqlite3.Connection, skrot: str) -> bool:
     return conn.execute("DELETE FROM sesja WHERE skrot_tokenu = ?", (skrot,)).rowcount == 1
 
 
-def usun_sesje_konta(conn: sqlite3.Connection, konto_id: int, stan: str) -> int:
-    return conn.execute("DELETE FROM sesja WHERE konto_id = ? AND stan = ?", (konto_id, stan)).rowcount
-
-
 def usun_wygasle_sesje(conn: sqlite3.Connection, *, teraz: datetime) -> int:
     return conn.execute("DELETE FROM sesja WHERE wygasa_ts <= ?", (chwila_utc(teraz),)).rowcount
 
@@ -328,8 +324,11 @@ def usun_drugie_skladniki(conn: sqlite3.Connection, konto_id: int) -> int:
     return int(usuniete)
 
 
-def odblokuj_konto(conn: sqlite3.Connection, konto_id: int) -> None:
+def odblokuj_konto(conn: sqlite3.Connection, konto_id: int) -> int:
+    """Zdejmuje blokadę i zeruje licznik błędnych drugich składników, a sesje konta zamyka.
+    Zwraca liczbę zamkniętych sesji. Bez własnego BEGIN, wołający otwiera blok transakcji."""
     ustaw_blokade(conn, konto_id, zablokowane_do=None, bledy=0)
+    return int(conn.execute("DELETE FROM sesja WHERE konto_id = ?", (konto_id,)).rowcount)
 
 
 def zmien_haslo(conn: sqlite3.Connection, konto_id: int, haslo_hash: str) -> int:
@@ -425,7 +424,9 @@ def zapisz_logowanie(
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (chwila_utc(teraz), login[:128], adres, klucz_adresu, etap, wynik, powod),
     )
-    return int(kursor.lastrowid or 0)
+    if kursor.lastrowid is None:
+        raise ValueError("SQLite nie zwrócił identyfikatora wpisu logowania.")
+    return int(kursor.lastrowid)
 
 
 #: Powód wpisu próby hasła, która jeszcze trwa (hasło nie sprawdzone). Liczy się jak błędne hasło,

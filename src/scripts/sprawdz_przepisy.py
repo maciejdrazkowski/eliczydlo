@@ -35,8 +35,9 @@ wydania API KSeF oraz terminy wygasania wartości z danych przepisów.
    udowodnić, że jest stara.
 4. Wydania repozytorium CIRFMF/ksef-api: wydanie opublikowane (`published_at`)
    od początku okna daje zgłoszenie; szkice i wersje wstępne są pomijane.
-5. Dane przepisów (`eliczydlo/przepisy/dane/`): wersja z `nastepna_wartosc`, która
-   kończy się w ciągu `DNI_NA_NASTEPNA_WARTOSC` dni i nie ma następczyni, oraz fakt
+5. Dane przepisów (`eliczydlo/przepisy/dane/`): wersja z `nastepna_wartosc` bez następczyni,
+   której koniec (`do`) kończy się w ciągu `DNI_NA_NASTEPNA_WARTOSC` dni albo już minął (luka w datach
+   to brak następczyni), oraz fakt
    z `koniec_zalezy_od`, gdy minął 31 października roku, w którym kończy się wersja.
    Czujka tylko czyta dane; niczego w nich nie wpisuje ani nie przyjmuje zmienionego
    brzmienia.
@@ -250,7 +251,8 @@ GRANICA_STRONY = 200
 #: Granica stron zmian ELI w jednym biegu; przy tym rozmiarze strony to zapas
 #: wielokrotnie większy od tygodnia wpisów, a przekroczenie to awaria źródła.
 MAX_STRON_ZMIAN = 10
-#: Wersja z `nastepna_wartosc` kończy się w tym wyprzedzeniu: tyle czasu zostaje na nową wartość.
+#: Wersja z `nastepna_wartosc` zgłasza się tyle dni przed końcem, żeby zostało czasu na nową wartość;
+#: po końcu zgłasza się dalej, aż do następczyni.
 DNI_NA_NASTEPNA_WARTOSC = 60
 #: Dzień, do którego ogłasza się koniec wartości z `koniec_zalezy_od`: od następnego dnia czujka zgłasza brak.
 DZIEN_OGLOSZENIA_KONCA = (10, 31)
@@ -388,11 +390,20 @@ def _eli_z_nazwy_pliku(nazwa: str) -> str:
     return f"{rodzaj}/{rok}/{pozycja}"
 
 
+def _wersja_obowiazuje(wersja: dict, dzien: date) -> bool:
+    """Czy okno wersji zawiera `dzien`: od `od` włącznie, do `do` włącznie, a bez `do` bez końca."""
+    if date.fromisoformat(str(wersja["od"])) > dzien:
+        return False
+    do = wersja.get("do")
+    return do is None or dzien <= date.fromisoformat(str(do))
+
+
 def wczytaj_brzmienia(katalog: Path | None = None, dzien: date | None = None) -> dict[str, dict[str, ZapisaneBrzmienie]]:
     """ELI aktu, jednostka i zapisane brzmienie wersji obowiązującej w `dzien`.
 
-    Wersja, która dopiero wejdzie w życie po `dzien`, nie jest jeszcze tekstem do porównania. Gdy żadna nie
-    obowiązuje jeszcze w `dzien`, bierze się najstarszą, bo ona jest najbliższa.
+    Obowiązuje wersja, której okno zawiera `dzien`. Wersja przyszła i wygasła nie jest tekstem do porównania,
+    więc jednostka bez takiej wersji nie trafia do wyniku i idzie do ręcznego sprawdzenia. Suma sha256 musi
+    zgadzać się z treścią, bo tylko wtedy zapisany tekst jest tym, który sprawdzono w akcie.
     """
     dzien = dzien or datetime.now(timezone.utc).date()
     wynik: dict[str, dict[str, ZapisaneBrzmienie]] = {}
@@ -401,14 +412,14 @@ def wczytaj_brzmienia(katalog: Path | None = None, dzien: date | None = None) ->
             zawartosc = tomllib.load(otwarty)
         jednostki: dict[str, ZapisaneBrzmienie] = {}
         for wpis in zawartosc.get("jednostka", []):
-            wersje = wpis.get("wersja", [])
-            if not wersje:
+            obowiazujace = [wersja for wersja in wpis.get("wersja", []) if _wersja_obowiazuje(wersja, dzien)]
+            if not obowiazujace:
                 continue
-            obowiazujace = [wersja for wersja in wersje if date.fromisoformat(str(wersja["od"])) <= dzien]
-            aktualna = max(obowiazujace or wersje, key=lambda wersja: wersja["od"])
-            jednostki[str(wpis["jednostka"])] = ZapisaneBrzmienie(
-                str(aktualna["eli_tekstu"]), str(aktualna["tresc"]), str(aktualna["sha256"])
-            )
+            aktualna = max(obowiazujace, key=lambda wersja: wersja["od"])
+            jednostka, tresc, sha256 = str(wpis["jednostka"]), str(aktualna["tresc"]), str(aktualna["sha256"])
+            if sha256_tekstu(tresc) != sha256:
+                raise ValueError(f"suma sha256 nie zgadza się z treścią {jednostka} w {plik.name}")
+            jednostki[jednostka] = ZapisaneBrzmienie(str(aktualna["eli_tekstu"]), tresc, sha256)
         wynik[_eli_z_nazwy_pliku(plik.stem)] = jednostki
     return wynik
 
@@ -418,9 +429,10 @@ def sha256_tekstu(tekst_jednostki: str) -> str:
 
 
 #: Numer przypisu doklejony do poprzedniego znaku, np. „1.29)” albo „podatku29)”. Numeracja przypisów
-#: zmienia się między tekstami jednolitymi, więc zostawiona dawałaby fałszywe zmiany. Numer punktu
-#: stoi po spacji, więc nie pasuje do tego wzoru.
-PRZYPIS = re.compile(r"(?<=[^\s\d])\d{1,3}\)")
+#: zmienia się między tekstami jednolitymi, więc zostawiona dawałaby fałszywe zmiany. Po spacji i po
+#: znakach `<`, `[`, `„`, `(`, przecinku i myślniku numer zostaje, bo to znaczniki zmiany (`<3)`), cytat
+#: (`„1)`) albo wyliczenie, a nie przypis.
+PRZYPIS = re.compile(r"(?<=[^\s\d<\[„(,\-\u2013\u2014])\d{1,3}\)")
 
 
 def _bez_przypisow(tekst_aktu: str) -> str:
@@ -442,17 +454,28 @@ def _do_porownania(tekst_jednostki: str) -> str:
 # --- Dane przepisów: zgłoszenia o końcu wartości ---
 
 
-def _wersja_nastepna(wersje: Sequence[dict], koniec: date) -> bool:
-    """Czy po wersji kończącej się `koniec` jest następna: wersja, która zaczyna się później."""
-    return any(isinstance(w.get("od"), date) and w["od"] > koniec for w in wersje)
+def _wersja_nastepna(wersje: Sequence[dict], koniec: date, z_do: bool) -> bool:
+    """Czy po wersji kończącej się `koniec` jest następna.
+
+    Gdy koniec podaje `do`, następna wersja musi zacząć się najpóźniej dzień po nim; późniejszy start to luka
+    w datach, czyli brak następczyni. Bez `do` koniec to `od` wersji, więc każda późniejsza wersja jest następną.
+    """
+    for wersja in wersje:
+        od = wersja.get("od")
+        if not isinstance(od, date) or od <= koniec:
+            continue
+        if not z_do or od <= koniec + timedelta(days=1):
+            return True
+    return False
 
 
 def zgloszenia_danych(dzisiaj: date, katalog: Path | None = None) -> list[Zmiana]:
     """Zgłoszenia o wartościach, których koniec się zbliża albo jest niepewny.
 
-    `nastepna_wartosc` w ciągu `DNI_NA_NASTEPNA_WARTOSC` dni bez następczyni to zgłoszenie. Fakt z
-    `koniec_zalezy_od`, gdy minął 31 października roku, w którym wersja się kończy (bez `do` to rok
-    dzisiejszy), też. Wersja z następczynią nie daje zgłoszenia, bo jej koniec jest już znany.
+    `nastepna_wartosc` bez następczyni, której koniec (`do`) przypada w ciągu `DNI_NA_NASTEPNA_WARTOSC` dni albo
+    już minął, to zgłoszenie, dopóki nie pojawi się następczyni. Fakt z `koniec_zalezy_od`, gdy minął 31 października
+    roku, w którym wersja się kończy (bez `do` to rok dzisiejszy), też. Wersja z następczynią nie daje zgłoszenia,
+    bo jej koniec jest już znany.
     """
     zgloszenia: list[Zmiana] = []
     for klucz, wersje in _wersje_danych(katalog or KATALOG_ELICZYDLO):
@@ -460,10 +483,10 @@ def zgloszenia_danych(dzisiaj: date, katalog: Path | None = None) -> list[Zmiana
             do = wersja.get("do")
             # Koniec znany z `do`, a bez niego z `od`: wersja z następczynią nie ma końca do zgłoszenia.
             koniec_znany = do if isinstance(do, date) else wersja.get("od")
-            if not isinstance(koniec_znany, date) or _wersja_nastepna(wersje, koniec_znany):
+            if not isinstance(koniec_znany, date) or _wersja_nastepna(wersje, koniec_znany, z_do=isinstance(do, date)):
                 continue
             koniec = wersja.get("koniec")
-            if koniec == "nastepna_wartosc" and isinstance(do, date) and 0 <= (do - dzisiaj).days <= DNI_NA_NASTEPNA_WARTOSC:
+            if koniec == "nastepna_wartosc" and isinstance(do, date) and (do - dzisiaj).days <= DNI_NA_NASTEPNA_WARTOSC:
                 zgloszenia.append(
                     Zmiana(
                         zrodlo="Dane przepisów: koniec wartości",
@@ -680,8 +703,9 @@ def jednostki_zmiany(
                 _wiersz_bez_porownania(nazwa, f"tekst jednolity ma nowelizacje po sobie ({', '.join(po_tekscie)})", jednostki)
             )
             continue
+        # Przypisy zostają w tekście: wycięcie jednostki je zdejmuje (`_jednostki`), a porównanie w `_do_porownania`.
         try:
-            tekst_nowy = _bez_przypisow(czytaj(eli))
+            tekst_nowy = czytaj(eli)
         except BladZrodla as blad:
             raport.ostrzezenia.append(f"nie odczytano tekstu {eli}: {blad}")
             wiersze.append(_wiersz_bez_porownania(nazwa, f"nie odczytano tekstu {eli}", jednostki))
@@ -768,12 +792,12 @@ def sprawdz_zmiany_eli(
     """
     if akty is None:
         akty = wczytaj_akty()
+    if dzisiaj is None:
+        dzisiaj = datetime.now(timezone.utc).date()
     if brzmienia is None:
         brzmienia = wczytaj_brzmienia(dzien=dzisiaj)
     if czytaj is None:
         czytaj = partial(tekst_aktu, pobierz)
-    if dzisiaj is None:
-        dzisiaj = datetime.now(timezone.utc).date()
     if zapamietane is None:
         zapamietane = _odnosniki_z_pliku(raport)
     for eli in sorted(akty):
@@ -1087,8 +1111,14 @@ def sprawdz_tytuly_eli(
             )
             continue
         if not pozycje:
-            # Poprawna odpowiedź bez trafień (licznik 0) nie jest ostrzeżeniem: fraza po prostu nie ma nowych aktów.
-            raport.sprawdzone.append(f"tytuły „{fraza.fraza}”: wyszukiwarka nie zwróciła pozycji")
+            # Pusta odpowiedź przy znanych aktach frazy to zmiana wyszukiwarki, nie cisza: te akty powinny wrócić.
+            # Fraza bez `znane` nie ma z czego wnioskować, więc pusta odpowiedź jest w porządku.
+            if fraza.znane:
+                raport.ostrzezenia.append(
+                    f"pusta odpowiedź wyszukiwarki dla „{fraza.fraza}”, a znane akty tej frazy powinny się pojawić"
+                )
+            else:
+                raport.sprawdzone.append(f"tytuły „{fraza.fraza}”: wyszukiwarka nie zwróciła pozycji")
             continue
         nowe = [pozycja for pozycja in pozycje if isinstance(pozycja, dict) and pozycja.get("ELI") not in fraza.znane]
         if od is not None:

@@ -7,11 +7,12 @@ wiersze w kształcie starej tabeli, więc dowód porównuje je z wierszami z kop
 from __future__ import annotations
 
 import base64
+import re
 import sqlite3
 import tomllib
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
@@ -43,9 +44,13 @@ _KWOTOWE = frozenset((TypKolumny.KWOTA, TypKolumny.KWOTA_GR, TypKolumny.KWOTA_WA
 _MAPA_ID = "przeniesienie_id"
 
 _POLA_PLIKU = frozenset(("tabela", "kontrola", "blokada_cofniecia"))
-_POLA_TABELI = frozenset(("stara", "nowe", "klucz", "odtworzenie", "kolumny", "chwile"))
+_POLA_TABELI = frozenset(("stara", "nowe", "klucz", "odtworzenie", "kolumny", "chwile", "nieodtworzone"))
 _POLA_KONTROLI = frozenset(("nazwa", "kolumny", "stary", "nowy"))
 _POLA_BLOKADY = frozenset(("tabela", "warunek", "opis"))
+
+# Nazwa tabeli blokady trafia do SQL wprost, więc przyjmujemy tylko zwykły identyfikator. Wzorzec leży tu, bo
+# `blokady` importuje ten moduł, a nie odwrotnie.
+NAZWA_TABELI_BLOKADY = re.compile(r"[a-z][a-z0-9_]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +62,8 @@ class OpisTabeli:
     kolumny: Mapping[str, TypKolumny]
     # Kod migracji, która zapisała czas UTC bez strefy; bez wpisu czas bez strefy jest odmową.
     chwile: Mapping[str, str]
+    # Kolumny, których odtworzenie nie zwraca, z powodem przy każdej. Brak takiego wpisu przy kolumnie to błąd dowodu.
+    nieodtworzone: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +260,13 @@ def _tabela(dane: Mapping[str, object], miejsce: str) -> OpisTabeli:
             kolumny[kolumna] = TypKolumny(typ)
         except ValueError:
             raise ValueError(f"{miejsce}: nieznany typ {typ} kolumny {kolumna}") from None
+    nieodtworzone = _slownik_tekstow(dane.get("nieodtworzone", {}), miejsce, "nieodtworzone")
+    for kolumna, powod in nieodtworzone.items():
+        # Literówka w nazwie kolumny zostawiłaby kolumnę bez powodu i bez kontroli, więc to błąd opisu.
+        if kolumna not in kolumny:
+            raise ValueError(f"{miejsce}: nieodtworzone podaje kolumnę {kolumna}, której nie ma w kolumny")
+        if not powod.strip():
+            raise ValueError(f"{miejsce}: kolumna {kolumna} w nieodtworzone nie ma powodu")
     return OpisTabeli(
         stara=_tekst(dane.get("stara"), miejsce, "stara"),
         nowe=_teksty(dane.get("nowe"), miejsce, "nowe"),
@@ -260,6 +274,7 @@ def _tabela(dane: Mapping[str, object], miejsce: str) -> OpisTabeli:
         odtworzenie=_tekst(dane.get("odtworzenie"), miejsce, "odtworzenie"),
         kolumny=kolumny,
         chwile=_slownik_tekstow(dane.get("chwile", {}), miejsce, "chwile"),
+        nieodtworzone=nieodtworzone,
     )
 
 
@@ -275,8 +290,12 @@ def _kontrola(dane: Mapping[str, object], miejsce: str) -> Kontrola:
 
 def _blokada(dane: Mapping[str, object], miejsce: str) -> BlokadaCofniecia:
     _bez_nadmiaru(dane, _POLA_BLOKADY, miejsce)
+    tabela = _tekst(dane.get("tabela"), miejsce, "tabela")
+    # Zła nazwa wyszłaby dopiero przy cofnięciu, więc błąd opisu zgłasza się już przy wczytaniu.
+    if not NAZWA_TABELI_BLOKADY.fullmatch(tabela):
+        raise ValueError(f"{miejsce}: nieprawidłowa nazwa tabeli blokady {tabela!r}")
     return BlokadaCofniecia(
-        tabela=_tekst(dane.get("tabela"), miejsce, "tabela"),
+        tabela=tabela,
         warunek=_tekst(dane.get("warunek"), miejsce, "warunek"),
         opis=_tekst(dane.get("opis"), miejsce, "opis"),
     )

@@ -40,6 +40,8 @@ _SRODOWISKO = zbuduj_srodowisko(lambda: "")
 # Zdania i rady jak na ekranie awaryjnym, żeby ta sama przyczyna miała ten sam tekst w obu miejscach
 _TEKST_ZAJETEJ = "Bazę trzyma inny program. Dane są całe. Zamknij drugie okno programu."
 _TEKST_USZKODZONEJ = "Plik bazy jest uszkodzony. Odtwórz kopię."
+# Pusty pasek znaczy „brak zmian”, więc nieudane sprawdzenie musi mieć własny tekst
+_TEKST_NIE_SPRAWDZONO = "Nie udało się sprawdzić, czy stary program dopisał dane. Brak paska nie oznacza braku zmian."
 _MIESIAC = re.compile(r"(\d{4})-(\d{2})")
 _NAZWY_MIESIECY = (
     "Styczeń",
@@ -112,14 +114,16 @@ def _config_z_sesji(request: Request, ust: UstawieniaStrony) -> Path | None:
 
 
 def _alarm_starej(ust: UstawieniaStrony, k: Kontekst) -> str:
-    """Pasek o zmianie starego pliku firmy NOWA. Błąd starej bazy nie może przewrócić strony."""
+    """Pasek o zmianie starego pliku firmy NOWA. Błąd starej bazy nie może przewrócić strony, ale nie może też
+    wyglądać jak brak zmian: nieudane sprawdzenie ma własny tekst."""
     # Kopia nie czyta starej bazy firmy, bo jej plik leży w katalogu kopii
     if ust.tryb is Tryb.KOPIA:
         return ""
     try:
         stara = stara_baza_firmy(k.config)
-    except Odmowa:
-        return ""
+    except Odmowa as blad:
+        # Odmowa ma komunikat i wskazówkę dla osoby, więc idzie na pasek razem z tekstem o braku sprawdzenia
+        return f"{_TEKST_NIE_SPRAWDZONO} {blad.komunikat} {blad.co_dalej}"
     if stan_firmy(stara) is not StanFirmy.NOWA:
         return ""
     try:
@@ -127,9 +131,9 @@ def _alarm_starej(ust: UstawieniaStrony, k: Kontekst) -> str:
     except BladStarejBazy as blad:
         return _alarm_bazy(blad)
     except (OSError, ValueError):
-        # Odczyt pliku albo zapisanych skrótów nie wyszedł: strona działa dalej bez paska, a przyczyna idzie do dziennika
+        # Odczyt pliku albo zapisanych skrótów nie wyszedł: strona działa dalej, a przyczyna idzie do dziennika
         _LOG.warning("Nie udało się sprawdzić starego pliku firmy", exc_info=True)
-        return ""
+        return _TEKST_NIE_SPRAWDZONO
     if not tabele:
         return ""
     return (
@@ -146,7 +150,7 @@ def _alarm_bazy(blad: BladStarejBazy) -> str:
     if blad.uszkodzona:
         return _TEKST_USZKODZONEJ
     _LOG.warning("Nie udało się sprawdzić starego pliku firmy", exc_info=blad)
-    return ""
+    return _TEKST_NIE_SPRAWDZONO
 
 
 def _zakoncz(ust: UstawieniaStrony) -> Czynnosc | None:
@@ -177,7 +181,7 @@ def _rejestr_i_ekrany(request: Request) -> tuple[Rejestr, tuple[Ekran, ...]]:
 
 def miesiac_z_tekstu(tekst: str) -> Okres:
     dopasowanie = _MIESIAC.fullmatch(tekst)
-    if dopasowanie is None or not 1 <= int(dopasowanie.group(2)) <= 12:
+    if dopasowanie is None or int(dopasowanie.group(1)) < 1 or not 1 <= int(dopasowanie.group(2)) <= 12:
         raise Odmowa(
             kod="strona.zly_miesiac",
             komunikat=f"„{tekst}” nie jest miesiącem.",

@@ -31,12 +31,13 @@ from eliczydlo.silnik.transakcja import transakcja, zajeta
 from eliczydlo.silnik.wybor import Gdy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from _typeshed import DataclassInstance
 
-    from eliczydlo.operacje.deklaracja import KrokPotwierdzenia, WieleDokumentow
+    from eliczydlo.operacje.deklaracja import KrokPotwierdzenia, PoleWejscia, WieleDokumentow
+    from eliczydlo.silnik.firma import Cechy
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,11 @@ _OSOBNY_PROCES = OpisOdmowy(
 )
 _POLE_WYMAGANE = "operacje.pole_wymagane"
 _POLE_NIE_DOTYCZY = "operacje.pole_nie_dotyczy"
+# Zapis wyniku po skutku usługi nie udał się. Skutek mógł już dojść, więc polecenie nie idzie od nowa z nowym id.
+_UWAGA_SKUTEK_MOGL = (
+    "Zapis wyniku nie udał się, a skutek mógł już zostać zapisany. "
+    "Nie wpisuj polecenia od nowa: ponów je z tym samym identyfikatorem."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +225,17 @@ class _SladPliku:
     sha256: str
 
 
+@dataclass(frozen=True, slots=True)
+class _ZapisanyDokument[D: DataclassInstance, W]:
+    # Dokument grupy, którego wiersz już jest. Stan czyta ta sama sesja, która sprawdziła zgodność wiersza.
+    dane: D
+    id_polecenia: str
+    dane_json: str
+    skrot_danych: str
+    skrot_podgladu: str
+    stan: Wykonanie[W]
+
+
 # Stan z wynikiem, którego może nie być. Wywołania wiążą go z deklarowanym typem, tak jak `_uruchom` wiąże `wynik`:
 # Operacja jest niezmienna względem W, więc W wywołania ma być dokładnie W operacji.
 type _Stan[W] = tuple[StanWykonania, W | None, OpisOdmowy | None]
@@ -231,6 +248,10 @@ class _Zdarzenie(Enum):
     BLAD = auto()
     # Proces zniknął po zapisie usługi albo wynik liczy się z dziennika przy pokazaniu stanu
     BEZ_ZDARZENIA = auto()
+
+
+class _SkutekMogl(Exception):
+    """Stan końcowy po zniknięciu procesu nie zapisał się, a usługa mogła już zapisać skutek. Odmowa byłaby kłamstwem."""
 
 
 def odczytaj[D: DataclassInstance, W, R, P](
@@ -294,34 +315,48 @@ def wykonaj[D: DataclassInstance, W, R, P](sr: Srodowisko, z: Zlecenie[D, W, R, 
         config=config,
         wykonawca=z.wykonawca,
     )
+    return _wykonaj_dokument(sr, proba)
+
+
+def _wykonaj_dokument[D: DataclassInstance, W, R, P](sr: Srodowisko, p: _Proba[D, W, R, P]) -> Wykonanie[W]:
+    # Sesja odmawia przed zapisem, gdy baza jest nowsza, uszkodzona albo config nie wskazuje bazy. Odmowa dotyczy
+    # tylko tego dokumentu: dokumenty wysłane wcześniej zostają ze swoim wynikiem.
     try:
-        return _wykonaj(sr, proba)
+        return _wykonaj(sr, p)
     except Odmowa as blad:
-        # Sesja odmawia przed zapisem, gdy baza jest nowsza, uszkodzona albo config nie wskazuje bazy
-        return _odmowa(z.op, z.id_polecenia, blad.opis(), powtorka=False)
+        return _odmowa(p.op, p.id_polecenia, blad.opis(), powtorka=False)
 
 
 def _zapisane_dokumenty[D: DataclassInstance, W, R, P](
     sr: Srodowisko, config: Path, z: ZlecenieGrupy[D, W, R, P]
-) -> tuple[tuple[D, str, str, str, str], ...] | None:
+) -> tuple[_ZapisanyDokument[D, W], ...] | None:
     # Ponowienie z tym samym id grupy i tymi samymi danymi oddaje zapisane wyniki. Nie wolno go zatrzymać podglądem,
-    # bo dokumenty już wysłane podgląd odrzuca. Zwraca (dane, id, dane_json, skrot_danych, skrot_podgladu), gdy każdy
-    # dokument ma wiersz. Skrót podglądu bierze się z wiersza, bo skrót grupy nie pasuje do podglądu jednego dokumentu.
+    # bo dokumenty już wysłane podgląd odrzuca. Zwraca dokumenty z wierszami, gdy każdy ma wiersz. Skrót podglądu
+    # bierze się z wiersza, bo skrót grupy nie pasuje do podglądu jednego dokumentu. Stan wiersza czyta ta sama sesja.
     dokumenty: list[tuple[D, str, str, str]] = []
     for dane in z.dane:
         dane_json = _dane_json(z.op, dane)
         skrot_danych = _skrot(dane_json)
         dokumenty.append((dane, _id_dokumentu(z.id_grupy, skrot_danych), dane_json, skrot_danych))
+    zapisane: list[_ZapisanyDokument[D, W]] = []
     with sesja(sr, config, z.wykonawca, tylko_odczyt=True) as k:
         wiersze = [tabela.czytaj(k.conn, id_polecenia) for _, id_polecenia, _, _ in dokumenty]
-    zapisane: list[tuple[D, str, str, str, str]] = []
-    for wiersz, (dane, id_polecenia, dane_json, skrot_danych) in zip(wiersze, dokumenty, strict=True):
-        # Wiersz innej operacji albo z innymi danymi nie jest zapisanym wynikiem: zlecenie odmówi go jako inne dane.
-        if wiersz is None or wiersz.operacja != z.op.klucz or wiersz.skrot_danych != skrot_danych:
-            return None
-        if wiersz.skrot_podgladu is None:
-            raise ValueError(f"Wiersz {id_polecenia} grupy nie ma skrótu podglądu: błąd programu.")
-        zapisane.append((dane, id_polecenia, dane_json, skrot_danych, wiersz.skrot_podgladu))
+        for wiersz, (dane, id_polecenia, dane_json, skrot_danych) in zip(wiersze, dokumenty, strict=True):
+            # Wiersz innej operacji albo z innymi danymi nie jest zapisanym wynikiem: zlecenie odmówi go jako inne dane.
+            if wiersz is None or wiersz.operacja != z.op.klucz or wiersz.skrot_danych != skrot_danych:
+                return None
+            if wiersz.skrot_podgladu is None:
+                raise ValueError(f"Wiersz {id_polecenia} grupy nie ma skrótu podglądu: błąd programu.")
+            zapisane.append(
+                _ZapisanyDokument(
+                    dane=dane,
+                    id_polecenia=id_polecenia,
+                    dane_json=dane_json,
+                    skrot_danych=skrot_danych,
+                    skrot_podgladu=wiersz.skrot_podgladu,
+                    stan=_zapisany(k.conn, z.op, id_polecenia, wiersz, powtorka=True),
+                )
+            )
     return tuple(zapisane)
 
 
@@ -330,27 +365,27 @@ def wykonaj_wiele[D: DataclassInstance, W, R, P](
 ) -> tuple[Wykonanie[W], ...]:
     try:
         config = _sprawdz_grupy(z)
+        zapisane = _zapisane_dokumenty(sr, config, z)
     except Odmowa as blad:
         return _odmowy_grupy(z, blad.opis(), powtorka=False)
-    zapisane = _zapisane_dokumenty(sr, config, z)
     if zapisane is not None:
         return tuple(
-            _wykonaj(
+            _wykonaj_dokument(
                 sr,
                 _Proba(
                     op=z.op,
-                    dane=dane,
-                    id_polecenia=id_polecenia,
-                    dane_json=dane_json,
-                    skrot_danych=skrot_danych,
-                    skrot=skrot_podgladu,
+                    dane=zap.dane,
+                    id_polecenia=zap.id_polecenia,
+                    dane_json=zap.dane_json,
+                    skrot_danych=zap.skrot_danych,
+                    skrot=zap.skrot_podgladu,
                     przepisane=z.przepisane,
                     id_grupy=z.id_grupy,
                     config=config,
                     wykonawca=z.wykonawca,
                 ),
             )
-            for dane, id_polecenia, dane_json, skrot_danych, skrot_podgladu in zapisane
+            for zap in zapisane
         )
     dokumenty = _zatwierdzone_dokumenty(sr, config, z)
     if isinstance(dokumenty, OpisOdmowy):
@@ -360,7 +395,7 @@ def wykonaj_wiele[D: DataclassInstance, W, R, P](
     if isinstance(zlecenie, OpisOdmowy):
         return _odmowy_grupy(z, zlecenie, powtorka=True)
     return tuple(
-        _wykonaj(
+        _wykonaj_dokument(
             sr,
             _Proba(
                 op=z.op,
@@ -384,30 +419,19 @@ def zlec_wiele[D: DataclassInstance, W, R, P](
 ) -> tuple[Wykonanie[W], ...]:
     try:
         config = _sprawdz_grupy(z)
+        zapisane = _zapisane_dokumenty(sr, config, z)
     except Odmowa as blad:
         return _odmowy_grupy(z, blad.opis(), powtorka=False)
-    zapisane = _zapisane_dokumenty(sr, config, z)
     if zapisane is not None:
-        # Ponowienie zlecenia tej samej grupy oddaje stan zapisanych wierszy, bez nowego podglądu
-        try:
-            with sesja(sr, config, z.wykonawca, tylko_odczyt=False) as k:
-                return tuple(_stan_zleconego(k, z.op, id_polecenia, True) for _, id_polecenia, _, _, _ in zapisane)
-        except Odmowa as blad:
-            return _odmowy_grupy(z, blad.opis(), powtorka=False)
+        # Ponowienie zlecenia tej samej grupy oddaje stan zapisanych wierszy, bez nowego podglądu i bez zapisu
+        return tuple(zap.stan for zap in zapisane)
     dokumenty = _zatwierdzone_dokumenty(sr, config, z)
     if isinstance(dokumenty, OpisOdmowy):
         return _odmowy_grupy(z, dokumenty, powtorka=False)
     zlecenie = _zlec_grupe(sr, z, config, dokumenty)
     if isinstance(zlecenie, OpisOdmowy):
         return _odmowy_grupy(z, zlecenie, powtorka=True)
-    try:
-        with sesja(sr, config, z.wykonawca, tylko_odczyt=False) as k:
-            return tuple(
-                _stan_zleconego(k, z.op, dok.id_polecenia, byl)
-                for dok, byl in zip(dokumenty, zlecenie, strict=True)
-            )
-    except Odmowa as blad:
-        return _odmowy_grupy(z, blad.opis(), powtorka=False)
+    return zlecenie
 
 
 def zlec[D: DataclassInstance, W, R, P](sr: Srodowisko, z: Zlecenie[D, W, R, P]) -> Wykonanie[W]:
@@ -605,6 +629,8 @@ def _pod_blokada[D: DataclassInstance, W, R, P](sr: Srodowisko, k: Kontekst, p: 
     teraz = sr.zegar.teraz()
     try:
         przed = _przed_skutkiem(sr, k, p, teraz)
+    except _SkutekMogl:
+        return _w_toku_po_skutku(p.op, p.id_polecenia)
     except (sqlite3.OperationalError, OSError) as blad:
         # Błąd przed skutkiem wycofuje całą transakcję, więc nic nie zostało zapisane
         opis = _opis_bazy(blad)
@@ -614,6 +640,11 @@ def _pod_blokada[D: DataclassInstance, W, R, P](sr: Srodowisko, k: Kontekst, p: 
     if isinstance(przed, Wykonanie):
         return przed
     return _uruchom(przed, p.op, p.dane, p.id_polecenia)
+
+
+def _w_toku_po_skutku[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], id_polecenia: str) -> Wykonanie[W]:
+    # Nie odmowa: skutek może być zapisany, a odmowa kazałaby wpisać polecenie ponownie z nowym id.
+    return Wykonanie(id_polecenia, op.klucz, StanWykonania.W_TOKU, None, None, powtorka=False, uwagi=(_UWAGA_SKUTEK_MOGL,))
 
 
 def _przed_skutkiem[D: DataclassInstance, W, R, P](
@@ -631,7 +662,12 @@ def _przed_skutkiem[D: DataclassInstance, W, R, P](
             # Wiersz z wpisami w dzienniku albo już zakończony nie wykonuje się drugi raz.
             if wiersz.stan in ("zlecone", "w_toku"):
                 # Proces zniknął po zapisie usługi, więc stan końcowy dopisuje się z dziennika.
-                _koniec_po_zniknieciu(k, p.op, p.id_polecenia, teraz)
+                try:
+                    _koniec_po_zniknieciu(k, p.op, p.id_polecenia, teraz)
+                except (sqlite3.OperationalError, OSError) as blad:
+                    if _opis_bazy(blad) is None:
+                        raise
+                    raise _SkutekMogl() from blad
             if _ma_poufne(p.op):
                 return _odmowa(p.op, p.id_polecenia, _JUZ_WYKONANE, powtorka=True)
             return _pokaz(k, p.op, p.id_polecenia, _czytaj_po_koncu(k.conn, p.id_polecenia), powtorka=True)
@@ -640,10 +676,6 @@ def _przed_skutkiem[D: DataclassInstance, W, R, P](
             return _odmowa_przed_skutkiem(k, p, wiersz, opis)
 
     przyg: Przygotowane[P] | None = None
-    if _wysylka(p.op):
-        opis = _blokada_innych(k, sr.baza(p.config), p.op, p.id_polecenia, p.skrot_danych)
-        if opis is not None:
-            return _odmowa_przed_skutkiem(k, p, wiersz, opis)
     if p.op.potwierdzenie is not None:
         podglad = _potwierdzony_podglad(sr, p)
         if isinstance(podglad, OpisOdmowy):
@@ -653,23 +685,31 @@ def _przed_skutkiem[D: DataclassInstance, W, R, P](
     # Podgląd operacji z polem poufnym nie trafia do wiersza: usługa może w nim zwrócić wartość, którą
     # właśnie odebrała, a wiersz trafia na dysk, także do pliku -wal.
     zapisywany = None if przyg is None or _ma_poufne(p.op) else przyg
+    # Sprawdzenie innych wysyłek i wstawienie własnego wiersza idą w jednej transakcji z blokadą pisarza. Gdyby
+    # sprawdzenie szło przed nią, dwa procesy z różnymi id i tymi samymi danymi obie przeszłyby je przed wstawieniem.
+    opis_innych: OpisOdmowy | None = None
     with transakcja(k.conn):
-        if wiersz is None:
-            _wstaw(
-                k.conn,
-                p.wykonawca,
-                p.op.klucz,
-                p.id_polecenia,
-                p.id_grupy,
-                p.dane_json,
-                p.skrot_danych,
-                None if zapisywany is None else do_json(zapisywany.podglad),
-                None if zapisywany is None else zapisywany.skrot,
-                "w_toku",
-                teraz,
-            )
-        else:
-            tabela.ponow(k.conn, p.id_polecenia, teraz)
+        if _wysylka(p.op):
+            opis_innych = _blokada_innych(k, sr.baza(p.config), p.op, p.id_polecenia, p.skrot_danych)
+        if opis_innych is None:
+            if wiersz is None:
+                _wstaw(
+                    k.conn,
+                    p.wykonawca,
+                    p.op.klucz,
+                    p.id_polecenia,
+                    p.id_grupy,
+                    p.dane_json,
+                    p.skrot_danych,
+                    None if zapisywany is None else do_json(zapisywany.podglad),
+                    None if zapisywany is None else zapisywany.skrot,
+                    "w_toku",
+                    teraz,
+                )
+            else:
+                tabela.ponow(k.conn, p.id_polecenia, teraz)
+    if opis_innych is not None:
+        return _odmowa_przed_skutkiem(k, p, wiersz, opis_innych)
     return k if przyg is None else replace(k, potwierdzony_podglad=skrot_potwierdzenia(przyg.podglad))
 
 
@@ -701,7 +741,7 @@ def _uruchom[D: DataclassInstance, W, R, P](
         # Operacja mogła już zapisać skutek, więc wiersz zostaje w_toku z wpisami w dzienniku.
         # Kolejne wywołanie z tym id dokończy stan z dziennika i nie wykona operacji drugi raz.
         logger.error("Zapis wyniku %s nie udał się (%s): polecenie %s w toku.", op.klucz, opis.kod, id_polecenia)
-        return Wykonanie(id_polecenia, op.klucz, StanWykonania.W_TOKU, None, None, powtorka=False, uwagi=(opis.komunikat,))
+        return _w_toku_po_skutku(op, id_polecenia)
     return Wykonanie(
         id_polecenia,
         op.klucz,
@@ -958,11 +998,17 @@ def _zatwierdzone_dokumenty[D: DataclassInstance, W, R, P](
 
 def _zlec_grupe[D: DataclassInstance, W, R, P](
     sr: Srodowisko, z: ZlecenieGrupy[D, W, R, P], config: Path, dokumenty: tuple[_Dokument[D, P], ...]
-) -> tuple[bool, ...] | OpisOdmowy:
-    # Zapis wszystkich wierszy grupy idzie w jednej transakcji, a oddaje, które wiersze już były
+) -> tuple[Wykonanie[W], ...] | OpisOdmowy:
+    # Zapis wszystkich wierszy grupy idzie w jednej transakcji, a stan każdego wiersza czyta ta sama sesja.
+    # Druga sesja mogłaby odmówić już po zapisie i odmowa by kłamała o wierszach, które powstały.
     try:
         with sesja(sr, config, z.wykonawca, tylko_odczyt=False) as k:
-            return _zapisz_zlecone(k, z, dokumenty)
+            byly = _zapisz_zlecone(k, z, dokumenty)
+            if isinstance(byly, OpisOdmowy):
+                return byly
+            return tuple(
+                _stan_zleconego(k, z.op, dok.id_polecenia, byl) for dok, byl in zip(dokumenty, byly, strict=True)
+            )
     except Odmowa as blad:
         return blad.opis()
 
@@ -1004,10 +1050,13 @@ def _zapisz_zlecone[D: DataclassInstance, W, R, P](
 def _stan_zleconego[D: DataclassInstance, W, R, P](
     k: Kontekst, op: Operacja[D, W, R, P], id_polecenia: str, byl: bool
 ) -> Wykonanie[W]:
+    if not byl:
+        return Wykonanie(id_polecenia, op.klucz, StanWykonania.ZLECONE, None, None, powtorka=False)
+    # Wiersz sprzed zlecenia zostaje w tej samej sesji, więc jego brak to błąd programu
     wiersz = tabela.czytaj(k.conn, id_polecenia)
-    if byl and wiersz is not None:
-        return _zapisany(k.conn, op, id_polecenia, wiersz, powtorka=True)
-    return Wykonanie(id_polecenia, op.klucz, StanWykonania.ZLECONE, None, None, powtorka=False)
+    if wiersz is None:
+        raise ValueError(f"Wiersz {id_polecenia} grupy zniknął w trakcie zlecenia: błąd programu.")
+    return _zapisany(k.conn, op, id_polecenia, wiersz, powtorka=True)
 
 
 def _odmowy_grupy[D: DataclassInstance, W, R, P](
@@ -1064,13 +1113,29 @@ def _sprawdz_wejscie[D: DataclassInstance, W, R, P](
             return None
         dzien = op.dzien(dane)
         cechy = k.firma.na_dzien(dzien)
-        for pole in op.pola:
-            if pole.gdy == Gdy():
-                continue
-            if w_podgladzie and pole.poufne:
-                # Wartość poufna przychodzi dopiero przy wykonaniu, więc podgląd jej nie wymaga
-                continue
-            wartosc = getattr(dane, pole.nazwa)
+        opis = _sprawdz_pola(op.pola, dane, cechy, w_podgladzie=w_podgladzie)
+        if opis is not None:
+            return opis
+        if op.dostepnosc is not None:
+            dostepnosc = op.dostepnosc(k, dzien)
+            if dostepnosc.odmowa is not None:
+                return dostepnosc.odmowa
+        return None
+    except Odmowa as blad:
+        return blad.opis()
+
+
+def _sprawdz_pola(
+    pola: tuple[PoleWejscia, ...], dane: object, cechy: Cechy, *, w_podgladzie: bool
+) -> OpisOdmowy | None:
+    # Reguła `gdy` działa na każdym poziomie: pola dataklasy i pola każdej pozycji `tuple[X, ...]`. Pozycje
+    # sprawdza się nawet wtedy, gdy pole nadrzędne nie ma własnej reguły, bo reguła może być tylko w pozycji.
+    for pole in pola:
+        if w_podgladzie and pole.poufne:
+            # Wartość poufna przychodzi dopiero przy wykonaniu, więc podgląd jej nie wymaga
+            continue
+        wartosc = getattr(dane, pole.nazwa)
+        if pole.gdy != Gdy():
             if pole.gdy.pasuje(cechy):
                 if wartosc is None and not pole.nieobowiazkowe:
                     return OpisOdmowy(
@@ -1088,13 +1153,12 @@ def _sprawdz_wejscie[D: DataclassInstance, W, R, P](
                     pole=pole.nazwa,
                     przepisy=(),
                 )
-        if op.dostepnosc is not None:
-            dostepnosc = op.dostepnosc(k, dzien)
-            if dostepnosc.odmowa is not None:
-                return dostepnosc.odmowa
-        return None
-    except Odmowa as blad:
-        return blad.opis()
+        if pole.pozycje and wartosc is not None:
+            for pozycja in wartosc:
+                opis = _sprawdz_pola(pole.pozycje, pozycja, cechy, w_podgladzie=w_podgladzie)
+                if opis is not None:
+                    return opis
+    return None
 
 
 def _sprawdz_firmowa[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P]) -> None:
@@ -1104,7 +1168,7 @@ def _sprawdz_firmowa[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P]) ->
 
 def _sprawdz_bez_firmy[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P]) -> None:
     # Program nie ma firmy, więc pola z `gdy` i dostępność dnia nie mają czego sprawdzić
-    if op.dostepnosc is not None or any(pole.gdy != Gdy() for pole in op.pola):
+    if op.dostepnosc is not None or any(pole.gdy != Gdy() for pole in _pola_wszystkie(op.pola)):
         raise ValueError(f"Operacja {op.klucz} zakresu PROGRAM nie ma firmy, więc nie sprawdza gdy ani dostępności.")
 
 
@@ -1223,12 +1287,46 @@ def _do_wyjatku(opis: OpisOdmowy) -> Odmowa:
     )
 
 
+def _pola_wszystkie(pola: tuple[PoleWejscia, ...]) -> Iterator[PoleWejscia]:
+    # Pola na każdym poziomie: pola dataklasy i, po każdym z nich, pola jego pozycji
+    for pole in pola:
+        yield pole
+        yield from _pola_wszystkie(pole.pozycje)
+
+
+def _wartosci_pol(pola: tuple[PoleWejscia, ...], dane: object) -> Iterator[object]:
+    # Wartości pól na każdym poziomie, w tej samej kolejności co `_pola_wszystkie`
+    for pole in pola:
+        wartosc = getattr(dane, pole.nazwa)
+        yield wartosc
+        if pole.pozycje and wartosc is not None:
+            for pozycja in wartosc:
+                yield from _wartosci_pol(pole.pozycje, pozycja)
+
+
+def _przeksztalc_pola[D: DataclassInstance](
+    pola: tuple[PoleWejscia, ...], dane: D, zamien: Callable[[PoleWejscia, object], object]
+) -> D:
+    # Zamienia wartości pól dataklasy i pól jej pozycji. Pozycje przechodzą element po elemencie, a zwraca
+    # te same dane, gdy żadna wartość się nie zmieniła.
+    zmiany: dict[str, object] = {}
+    for pole in pola:
+        wartosc: object = getattr(dane, pole.nazwa)
+        wejscie = wartosc
+        if pole.pozycje and wartosc is not None:
+            wejscie = tuple(_przeksztalc_pola(pole.pozycje, pozycja, zamien) for pozycja in wartosc)
+        nowa = zamien(pole, wejscie)
+        if nowa is not wartosc:
+            zmiany[pole.nazwa] = nowa
+    return replace(dane, **zmiany) if zmiany else dane
+
+
 def _ma_poufne[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P]) -> bool:
-    return any(pole.poufne for pole in op.pola)
+    return any(pole.poufne for pole in _pola_wszystkie(op.pola))
 
 
 def _ma_plik[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], dane: D) -> bool:
-    return any(isinstance(getattr(dane, pole.nazwa), Plik) for pole in op.pola)
+    return any(isinstance(wartosc, Plik) for wartosc in _wartosci_pol(op.pola, dane))
 
 
 def _wysylka[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P]) -> bool:
@@ -1236,10 +1334,10 @@ def _wysylka[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P]) -> bool:
 
 
 def _bez_poufnych[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], dane: D) -> D:
-    zmiany: dict[str, object] = {pole.nazwa: None for pole in op.pola if pole.poufne}
-    if not zmiany:
+    # Pola poufne, także w pozycjach, nie wchodzą do podglądu
+    if not _ma_poufne(op):
         return dane
-    return replace(dane, **zmiany)
+    return _przeksztalc_pola(op.pola, dane, lambda pole, wartosc: None if pole.poufne else wartosc)
 
 
 def _numer_dokumentu[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], dane: D) -> int:
@@ -1251,18 +1349,15 @@ def _numer_dokumentu[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], da
 
 
 def _dane_json[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], dane: D) -> str:
-    # Pola poufne nie wchodzą do wiersza, plik zostaje jako nazwa i skrót treści.
-    zmiany: dict[str, object] = {}
-    for pole in op.pola:
-        wartosc = getattr(dane, pole.nazwa)
+    # Pola poufne nie wchodzą do wiersza, plik zostaje jako nazwa i skrót treści. Dotyczy to też pozycji.
+    def zamien(pole: PoleWejscia, wartosc: object) -> object:
         if pole.poufne:
-            zmiany[pole.nazwa] = None
-        elif isinstance(wartosc, Plik):
-            zmiany[pole.nazwa] = _SladPliku(
-                nazwa=wartosc.nazwa,
-                sha256=hashlib.sha256(wartosc.tresc).hexdigest(),
-            )
-    return do_json(replace(dane, **zmiany))
+            return None
+        if isinstance(wartosc, Plik):
+            return _SladPliku(nazwa=wartosc.nazwa, sha256=hashlib.sha256(wartosc.tresc).hexdigest())
+        return wartosc
+
+    return do_json(_przeksztalc_pola(op.pola, dane, zamien))
 
 
 def _skrot(dane_json: str) -> str:

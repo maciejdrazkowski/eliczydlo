@@ -30,7 +30,7 @@ CREATE TABLE kurs_ebc_waluty (rok INTEGER, waluta TEXT, kurs TEXT, dzien_kursu T
 CREATE TABLE kurs_euro_sme (rok INTEGER, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
 CREATE TABLE maly_podatnik_kurs (
   id INTEGER PRIMARY KEY, rok INTEGER, dzien_kursu TEXT, kurs TEXT, tabela TEXT, data_publikacji TEXT,
-  wpisano_ts TEXT, entity_id TEXT);
+  wpisano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), entity_id TEXT);
 CREATE TABLE oss_kurs_ebc (dzien TEXT, kurs_pln TEXT, zrodlo TEXT, entity_id TEXT);
 CREATE TABLE profil_podatkowy (
   id INTEGER PRIMARY KEY AUTOINCREMENT, obowiazuje_od TEXT NOT NULL, obowiazuje_do TEXT,
@@ -54,7 +54,8 @@ CREATE TABLE wspolnik_spolki (
 CREATE TABLE okres_zawieszenia (id INTEGER PRIMARY KEY, od TEXT, "do" TEXT, podstawa TEXT, utworzono TEXT);
 CREATE TABLE kontrahenci_cache (nip TEXT, nazwa TEXT, adres TEXT, data_zapisu TEXT, status_vat TEXT, entity_id TEXT);
 CREATE TABLE kontrahent_powiazany (identyfikator TEXT, podmiot_powiazany INTEGER, utworzono_ts TEXT, entity_id TEXT);
-CREATE TABLE zmiana_ustawienia (id INTEGER PRIMARY KEY, klucz TEXT, z_wartosci TEXT, na_wartosc TEXT, obowiazuje_od TEXT);
+CREATE TABLE zmiana_ustawienia (id INTEGER PRIMARY KEY, klucz TEXT, z_wartosci TEXT, na_wartosc TEXT, obowiazuje_od TEXT,
+  zastosowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), dziennik_wpis_id INTEGER);
 """
 
 NOWE_TABELE = """
@@ -98,7 +99,7 @@ PROFIL_DOMYSLNY: dict[str, str | int | None] = {
     "nazwa_urzedu": "Urząd Skarbowy Testowy",
     "adres_urzedu": "ul. Próbna 1, 00-001 Testowo",
     "nip_urzedu": None,
-    "utworzono_ts": "2026-01-01T00:00:00Z",
+    "utworzono_ts": "2026-01-01T00:00:00.000Z",
     "entity_id": "",
     "wplaty_ryczaltu": "miesieczna",
     "zaliczki_sposob": None,
@@ -113,7 +114,7 @@ SPOLKA_DOMYSLNA: dict[str, str | int | None] = {
     "obowiazuje_do": None,
     "status_vat": "czynny",
     "podstawa": "zgłoszenie VAT-R z 2025-12-15",
-    "utworzono": "2026-01-01T00:00:00Z",
+    "utworzono": "2026-01-01T00:00:00.000Z",
     "entity_id": "",
     "czestotliwosc_jpk": "kwartalna",
     "metoda_kasowa": 1,
@@ -364,6 +365,30 @@ def test_pusta_lub_domyslna_odpowiedz_nie_blokuje_przeniesienia(
 
     assert cel.odmowy == ()
     assert _wiersze(nowa, "SELECT COUNT(*) FROM profil_pit") == [(1,)]
+
+
+@pytest.mark.parametrize(
+    ("status_vat", "pyta"),
+    [("zwolniony", True), ("czynny", False)],
+)
+def test_pusta_odpowiedz_o_wylaczeniach_daje_ostrzezenie_z_liczba(
+    stara: sqlite3.Connection, nowa: sqlite3.Connection, status_vat: str, pyta: bool
+) -> None:
+    _dodaj_profil(stara, status_vat=status_vat, wylaczenia_art113="")
+
+    cel = _przenies(stara, nowa)
+
+    ostrzezenia = [o for o in cel.ostrzezenia if o.kod == "przeniesienie.wylaczenia_art113_pusta"]
+    assert [(o.tabela, o.liczba) for o in ostrzezenia] == [("profil_podatkowy", 1)]
+    assert ("podaj ją ponownie" in ostrzezenia[0].opis) is pyta
+
+
+def test_brak_odpowiedzi_o_wylaczeniach_nie_daje_ostrzezenia(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:
+    _dodaj_profil(stara, wylaczenia_art113=None)
+
+    cel = _przenies(stara, nowa)
+
+    assert [o for o in cel.ostrzezenia if o.kod == "przeniesienie.wylaczenia_art113_pusta"] == []
 
 
 def test_kwartalne_wplaty_ryczaltu_daja_zaliczki_kwartalne_w_profilu_pit(

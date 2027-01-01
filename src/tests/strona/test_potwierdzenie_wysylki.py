@@ -51,7 +51,6 @@ def _potwierdzenie() -> Potwierdzenie:
             id_polecenia="pol-17",
             pola=(("dane", "{}"), ("skrot_podgladu", "a1b2")),
             formularz="potwierdzenie-faktura-wyslij",
-            skrot="a1b2",
         ),
         wroc=Czynnosc(etykieta="Wróć", adres="/faktury/17", rodzaj=RodzajCzynnosci.ODCZYT),
     )
@@ -85,6 +84,13 @@ def test_wykonanie_niesie_id_polecenia_i_pola_potwierdzenia() -> None:
     assert '<input type="hidden" name="id_polecenia" value="pol-17">' in html
     assert '<input type="hidden" name="dane" value="{}">' in html
     assert '<input type="hidden" name="skrot_podgladu" value="a1b2">' in html
+
+
+def test_suma_kontrolna_zostaje_polem_a_nie_klawiszem() -> None:
+    # Suma podglądu idzie w polu wykonania, więc nie może stać na przycisku jako skrót klawiszowy
+    html = _strona("potwierdzenie.html", _Ekran(potwierdzenie=_potwierdzenie()))
+    assert html.count("a1b2") == 1
+    assert "aria-keyshortcuts" not in html
 
 
 def test_przepisz_dodaje_pole_tekstowe_do_wykonania() -> None:
@@ -124,7 +130,6 @@ def test_zmien_wysyla_dane_w_polach_na_adres_zmiany() -> None:
         adres="/faktury/17/formularz",
         rodzaj=RodzajCzynnosci.ODCZYT,
         pola=(("dane", "{}"),),
-        skrot="a1b2",
     )
     czesc = CzescDanych(tytul="Faktura", zmien=zmien)
     potwierdzenie = replace(_potwierdzenie(), czesci=(czesc,))

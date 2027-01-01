@@ -320,8 +320,9 @@ def _firma_nowa(tmp_path: Path, nip: str) -> None:
 
 
 def _zapis(request: Request) -> JSONResponse:
-    # Trasa operacji w teście: oddaje bazę, do której poszedłby zapis z sesji
-    return JSONResponse({"baza": str(dostep(request).baza)})
+    # Trasa operacji w teście: oddaje bazę, którą sesja otwiera przez środowisko strony (`sr.baza`)
+    sr = request.app.state.srodowisko
+    return JSONResponse({"baza": str(sr.baza(dostep(request).config))})
 
 
 def _token_firmy(klient: TestClient) -> str:

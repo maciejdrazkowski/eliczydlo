@@ -7,6 +7,7 @@ danych przez `z_tekstow`, czyli tymi funkcjami, które woła wiersz poleceń.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import re
 import typing
@@ -24,7 +25,7 @@ from starlette.datastructures import UploadFile
 
 from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikKarta, WynikLista, WynikPlik, Zakres, typy_pol
 from eliczydlo.operacje.srodowisko import sesja
-from eliczydlo.operacje.wejscie_danych import FormyDaty, z_tekstow
+from eliczydlo.operacje.wejscie_danych import FormyDaty, PoleNiewpisane, czesciowe_z_tekstow, tekst_pola, z_tekstow
 from eliczydlo.operacje.wykonanie import (
     Wykonanie,
     Zlecenie,
@@ -34,7 +35,6 @@ from eliczydlo.operacje.wykonanie import (
     przygotuj_wiele,
     stan,
     wykonaj,
-    wykonaj_wiele,
     wykonania_grupy,
     zlec,
     zlec_wiele,
@@ -140,23 +140,6 @@ def _adres_z(klucz: str, pary: tuple[tuple[str, str], ...]) -> str:
     return f"{adres}?{urlencode(pary)}" if pary else adres
 
 
-def _tekst(wartosc: object) -> str:
-    # Zapis pola, który `z_tekstow` czyta z powrotem tą samą wartością
-    if isinstance(wartosc, Enum):
-        return wartosc.name
-    if isinstance(wartosc, bool):
-        return "tak" if wartosc else "nie"
-    if czy_kwota_dziesietna(wartosc):
-        return format(wartosc, "f")
-    if isinstance(wartosc, Okres):
-        return f"{wartosc.od:%Y-%m}"
-    if isinstance(wartosc, date):
-        return wartosc.isoformat()
-    if isinstance(wartosc, int | str):
-        return str(wartosc)
-    raise ValueError(f"Wartości typu {type(wartosc).__name__} nie da się wpisać w pole.")
-
-
 def _atrybut(obiekt: object, nazwa: str) -> object:
     return getattr(obiekt, nazwa)
 
@@ -190,10 +173,10 @@ def _rodzaj_pola(typ: object) -> RodzajPola:
     raise ValueError(f"Pole formularza nie obsługuje typu {typ!r}.")
 
 
-def _rodzaj_kolumny(kolumna: KolumnaWyniku[object], typy: Mapping[str, object]) -> RodzajKolumny:
+def _rodzaj_kolumny(kolumna: KolumnaWyniku[object], wiersz: type) -> RodzajKolumny:
     if kolumna.rodzaj is not None:
         return kolumna.rodzaj
-    typ, _ = _rozpakuj(typy.get(kolumna.nazwa, str))
+    typ, _ = _rozpakuj(_typ_pola_wiersza(wiersz, kolumna.nazwa))
     if czy_typ_kwoty_dziesietnej(typ) or typ is Kwota:
         return RodzajKolumny.KWOTA
     if typ is int:
@@ -220,7 +203,10 @@ def _tekst_komorki(kolumna: KolumnaWyniku[object], wartosc: object) -> str:
     if isinstance(wartosc, date):
         return f"{wartosc:%d.%m.%Y}"
     if isinstance(wartosc, Okres):
-        return f"{wartosc.od:%m.%Y}"
+        # Pełny miesiąc pokazuje się jak dotychczas, dłuższy okres jako zakres, bo sam początek był mylący
+        if wartosc == Okres.miesiac(wartosc.od.year, wartosc.od.month):
+            return f"{wartosc.od:%m.%Y}"
+        return f"{wartosc.od:%d.%m.%Y} do {wartosc.do:%d.%m.%Y}"
     return str(wartosc)
 
 
@@ -273,23 +259,54 @@ def _zastosuj_czynnosc(teksty: dict[str, str], czynnosc: str, op: OperacjaRejest
     return wynik
 
 
-def _typy_wyniku(op: OperacjaRejestru) -> Mapping[str, object]:
-    # Wynik bez dataklasy nie ma typów kolumn, więc kolumny zostają tekstem
+def _klasa_wiersza(op: OperacjaRejestru) -> type:
+    # Kolumny listy nazywają pola wiersza, a nie wyniku, więc klasę bierze się z elementu `wiersze`
     wynik = typing.get_type_hints(op.wykonaj).get("return")
-    if isinstance(wynik, type) and dataclasses.is_dataclass(wynik):
-        return typy_pol(wynik)
-    return {}
+    if not (isinstance(wynik, type) and dataclasses.is_dataclass(wynik)):
+        raise ValueError(f"Operacja {op.klucz} ma wynik listy, a jej wykonaj nie zwraca dataklasy.")
+    element, _ = _rozpakuj(typy_pol(wynik)["wiersze"])
+    return cast("type", typing.get_args(element)[0])
 
 
-def _dzien_formularza(k: Kontekst, op: OperacjaRejestru, teksty: Mapping[str, str]) -> date:
-    # Dzień formularza to dzień z pola daty, a dopóki go nie ma, dzisiejszy
+def _typ_pola_wiersza(wiersz: type, nazwa: str) -> object:
+    # Kolumna to pole dataklasy albo właściwość z adnotacją zwrotu, np. `Czynnosc.rodzaj`; inna nazwa to błąd deklaracji
+    typy = typy_pol(wiersz)
+    if nazwa in typy:
+        return typy[nazwa]
+    atrybut = inspect.getattr_static(wiersz, nazwa, None)
+    if isinstance(atrybut, property) and atrybut.fget is not None:
+        zwrot = typing.get_type_hints(atrybut.fget).get("return")
+        if zwrot is None:
+            raise ValueError(f"Właściwość {nazwa} wiersza {wiersz.__name__} nie ma adnotacji zwrotu.")
+        return zwrot
+    raise ValueError(f"Kolumna {nazwa} nie jest polem ani właściwością wiersza {wiersz.__name__}.")
+
+
+def _dzien_i_blad(k: Kontekst, op: OperacjaRejestru, teksty: Mapping[str, str]) -> tuple[date, OpisOdmowy | None]:
+    # Dzień to `op.dzien` z deklaracji, czytany z pól, które już mają wartość. Brak wpisu daje dzisiejszy dzień,
+    # a zła wartość pola wychodzi jako odmowa, bo program nie zgaduje dnia.
+    dzisiaj = k.zegar.dzis()
     if op.dzien is None:
-        return k.zegar.dzis()
-    wynik = z_tekstow(op, _wejscie(op, teksty), {}, FormyDaty.KALENDARZ)
-    if isinstance(wynik, tuple):
-        return k.zegar.dzis()
+        return dzisiaj, None
+    polecenie = czesciowe_z_tekstow(op, _wejscie(op, teksty), FormyDaty.KALENDARZ)
     dzien = cast("Callable[[object], date]", op.dzien)
-    return dzien(wynik)
+    try:
+        return dzien(polecenie), None
+    except PoleNiewpisane:
+        return dzisiaj, None
+    except Odmowa as blad:
+        # Zła data nie zatrzymuje rysowania formularza: liczy się na dziś, a błąd wraca przy polu daty
+        return dzisiaj, blad.opis()
+
+
+def dzien_formularza(k: Kontekst, op: OperacjaRejestru, teksty: Mapping[str, str]) -> date:
+    return _dzien_i_blad(k, op, teksty)[0]
+
+
+def _odmowy_dnia(k: Kontekst, op: OperacjaRejestru, teksty: Mapping[str, str]) -> tuple[OpisOdmowy, ...]:
+    # Zła data wpisana w formularzu wraca jako odmowa przy polu daty, z wpisanym tekstem zostawionym w polu
+    blad = _dzien_i_blad(k, op, teksty)[1]
+    return () if blad is None else (blad,)
 
 
 def _wybory(pole: PoleWejscia, typ: object, k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
@@ -365,7 +382,7 @@ def _tabela_pol(
 
 def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> Formularz:
     wartosci = dict(stan.wartosci)
-    dzien = _dzien_formularza(k, op, wartosci)
+    dzien = dzien_formularza(k, op, wartosci)
     typy = typy_pol(op.polecenie)
     cechy = k.firma.na_dzien(dzien) if any(pole.gdy != Gdy() for pole in op.pola) else None
     czesci: list[tuple[str, list[Pole]] | TabelaPol] = []
@@ -489,7 +506,7 @@ def _adres_wiersza(
         return _adres_z(op.klucz, parametry + (("wybrany", identyfikator),))
     for czynnosc in lista.czynnosci:
         if czynnosc.blokada(wiersz) == "":
-            pary = tuple((pole, _tekst(_atrybut(wiersz, pole_wiersza))) for pole, pole_wiersza in czynnosc.z_wiersza)
+            pary = tuple((pole, tekst_pola(_atrybut(wiersz, pole_wiersza))) for pole, pole_wiersza in czynnosc.z_wiersza)
             return _adres_z(czynnosc.operacja, pary)
     return ""
 
@@ -520,30 +537,31 @@ def _wiersz_tabeli(
 
 
 def tabela_operacji(
-    k: Kontekst,
     op: OperacjaRejestru,
     wynik: object,
     parametry: tuple[tuple[str, str], ...],
     rejestr: Rejestr,
 ) -> Tabela:
     # `rejestr` daje napis przycisku „Dodaj”, bo sama lista nie zna nazwy operacji dodania
-    del k
     if not isinstance(op.wynik, WynikLista):
         raise ValueError(f"Operacja {op.klucz} nie ma wyniku jako lista.")
     lista = cast("WynikLista[object]", op.wynik)
-    typy = _typy_wyniku(op)
+    klasa_wiersza = _klasa_wiersza(op)
     bez_strony = tuple((a, b) for a, b in parametry if a not in ("filtr", "strona", "szukaj"))
     dane_adresu = dict(parametry)
-    wiersze: tuple[object, ...] = cast("tuple[object, ...]", _atrybut(wynik, "wiersze"))
+    wszystkie: tuple[object, ...] = cast("tuple[object, ...]", _atrybut(wynik, "wiersze"))
+    # Liczby przy każdym filtrze liczą się z całej listy, a aktywny filtr zawęża ją dopiero po pętli
+    aktywny_klucz = dane_adresu.get("filtr", "")
     filtry: list[Filtr] = []
     for filtr in lista.filtry:
-        warunek = filtr.warunek
-        aktywny = dane_adresu.get("filtr", "") == filtr.klucz
-        liczba = sum(1 for wiersz in wiersze if warunek(wiersz))
-        if aktywny:
-            wiersze = tuple(wiersz for wiersz in wiersze if warunek(wiersz))
+        aktywny = aktywny_klucz == filtr.klucz
+        liczba = sum(1 for wiersz in wszystkie if filtr.warunek(wiersz))
         pary = bez_strony + (() if aktywny else (("filtr", filtr.klucz),))
         filtry.append(Filtr(etykieta=filtr.etykieta, liczba=liczba, adres=_adres_z(op.klucz, pary), aktywny=aktywny))
+    wiersze = wszystkie
+    for filtr in lista.filtry:
+        if filtr.klucz == aktywny_klucz:
+            wiersze = tuple(wiersz for wiersz in wszystkie if filtr.warunek(wiersz))
     szukany = dane_adresu.get("szukaj", "")
     if szukany and lista.szukaj:
         wzorzec = szukany.lower()
@@ -566,7 +584,7 @@ def tabela_operacji(
             Kolumna(
                 klucz=kolumna.nazwa,
                 naglowek=kolumna.naglowek,
-                rodzaj=_rodzaj_kolumny(kolumna, typy),
+                rodzaj=_rodzaj_kolumny(kolumna, klasa_wiersza),
                 drugorzedna=kolumna.drugorzedna,
             )
             for kolumna in lista.kolumny
@@ -593,8 +611,8 @@ def tabela_operacji(
 
 
 def _czynnosc_cofnij(cofa: CofaOperacja, wynik: object) -> Czynnosc:
-    pary = ((cofa.pole_polecenia, _tekst(_atrybut(wynik, cofa.pole_wyniku))),) + tuple(
-        (pole_polecenia, _tekst(_atrybut(wynik, pole_wyniku))) for pole_polecenia, pole_wyniku in cofa.dodatkowe
+    pary = ((cofa.pole_polecenia, tekst_pola(_atrybut(wynik, cofa.pole_wyniku))),) + tuple(
+        (pole_polecenia, tekst_pola(_atrybut(wynik, pole_wyniku))) for pole_polecenia, pole_wyniku in cofa.dodatkowe
     )
     return Czynnosc(etykieta="Cofnij", adres=_adres_z(cofa.operacja, pary), rodzaj=RodzajCzynnosci.ODSYLACZ)
 
@@ -767,7 +785,7 @@ def _uzupelnij_miesiac(
         if not ma_wpis or (puste_tez and pusty):
             for klucz in czesci:
                 wynik.pop(klucz, None)
-            wynik[nazwa] = _tekst(miesiac)
+            wynik[nazwa] = tekst_pola(miesiac)
     return wynik
 
 
@@ -813,7 +831,7 @@ def _widok_wyniku(
                 tytul=op.nazwa,
                 zdanie=op.opis,
                 czynnosc=_pobierz_z_wyniku(s.ust, op, wynik) or _dodaj_czynnosc(lista, s.sr.rejestr),
-                tabela=tabela_operacji(k, op, wynik, parametry, s.sr.rejestr),
+                tabela=tabela_operacji(op, wynik, parametry, s.sr.rejestr),
                 panel_tytul="Szczegóły",
                 panel_pary=panel,
                 zamknij=_adres_z(op.klucz, tuple((a, b) for a, b in parametry if a != "wybrany")),
@@ -963,7 +981,7 @@ async def _obsluz_get(s: _Strona, op: OperacjaRejestru, request: Request) -> Res
                 formularz = _formularz(s, parametry, op, k, teksty, id_polecenia="")
                 return _odpowiedz(s, request, _widok_formularza(op, formularz), k)
             return await _odczyt(s, op, request, k, d.config, wykonawca, teksty, parametry, {})
-        widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=s.sr.nowe_id())
+        widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=s.sr.nowe_id(), odmowy=_odmowy_dnia(k, op, teksty))
         return _odpowiedz(s, request, widok, k)
 
 
@@ -1098,8 +1116,9 @@ async def _przelicz(s: _Strona, op: OperacjaRejestru, request: Request) -> Respo
         identyfikator = s.sr.nowe_id()
     parametry = _parametry(request)
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
-        widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=identyfikator)
-        return _odpowiedz(s, request, widok, k)
+        odmowy = _odmowy_dnia(k, op, teksty)
+        widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=identyfikator, odmowy=odmowy)
+        return _odpowiedz(s, request, widok, k, status_formularza(odmowy) if odmowy else 200)
 
 
 async def _ekran(s: _Strona, ekran: Ekran, request: Request) -> Response:
@@ -1110,7 +1129,8 @@ async def _ekran(s: _Strona, ekran: Ekran, request: Request) -> Response:
     # Parametry adresu wypełniają pola tak samo jak na trasie operacji, np. `/pcc/czynnosc?rodzaj=…`
     teksty = {klucz: wartosc for klucz, wartosc in parametry if klucz not in _RESERWACJA}
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
-        widok = ekran.widok(k, _stan(s, parametry, teksty, id_polecenia=s.sr.nowe_id()))
+        odmowy = _odmowy_dnia(k, s.sr.rejestr.operacja(ekran.operacje[0]), teksty) if ekran.operacje else ()
+        widok = ekran.widok(k, _stan(s, parametry, teksty, id_polecenia=s.sr.nowe_id(), odmowy=odmowy))
         return _odpowiedz(s, request, widok, k)
 
 
@@ -1199,6 +1219,9 @@ def _odmowa_wykonania(wyk: Wykonanie[object]) -> Odmowa | None:
     if wyk.stan is StanWykonania.ODMOWA:
         return _bez_pola(wyk.odmowa) if wyk.odmowa is not None else _blad_programu()
     if wyk.stan is StanWykonania.W_TOKU:
+        if wyk.uwagi:
+            # Uwaga wykonania mówi, że skutek może już dojść, więc „już trwa” byłoby nieprawdą
+            return Odmowa(kod="operacje.w_toku", komunikat=" ".join(wyk.uwagi), co_dalej="Sprawdź wynik w rejestrze wykonań.")
         return Odmowa(
             kod="operacje.w_toku",
             komunikat="Ta wysyłka już trwa.",
@@ -1268,7 +1291,6 @@ def _widok_potwierdzenia(
         id_polecenia=identyfikator,
         pola=(("dane", dane), ("skrot_podgladu", przyg.skrot)),
         formularz="potwierdzenie-" + op.klucz.replace(".", "-"),
-        skrot=przyg.skrot,
     )
     potwierdzenie = Potwierdzenie(
         pytanie=pot.pytanie(przyg.podglad),
@@ -1319,7 +1341,6 @@ def _widok_wiele(
         id_polecenia=identyfikator,
         pola=pola,
         formularz="potwierdzenie-" + op.klucz.replace(".", "-"),
-        skrot=grupa.skrot,
     )
     potwierdzenie = Potwierdzenie(
         pytanie=wiele.pytanie(len(numery)),
@@ -1448,7 +1469,8 @@ def _wykonaj_wiele_strona(
         skrot=_tekst_formularza(form, "skrot_podgladu"),
         przepisane=_tekst_formularza(form, "przepisz"),
     )
-    wyniki = zlec_wiele(s.sr, zlecenie) if _wysylka_z_potwierdzeniem(op) else wykonaj_wiele(s.sr, zlecenie)
+    # Wiele dokumentów wymaga SIEC z potwierdzeniem (deklaracja), więc zawsze idzie przez kolejkę zleceń
+    wyniki = zlec_wiele(s.sr, zlecenie)
     for wyk in wyniki:
         if (blad := _odmowa_wykonania(wyk)) is not None:
             raise blad
@@ -1513,6 +1535,20 @@ def wynik_wysylki(k: Kontekst, op: OperacjaRejestru, wykonanie: Wykonanie[object
             raise ValueError(f"Wykonanie {wykonanie.id_polecenia} w stanie {wykonanie.stan.name} nie ma wyniku wysyłki.")
 
 
+def _ekran_zapisanego(
+    s: _Strona, op: OperacjaRejestru, k: Kontekst, wykonanie: Wykonanie[object], parametry: tuple[tuple[str, str], ...]
+) -> EkranOperacji:
+    # Zapisany wynik pokazuje się tak jak wynik odczytu, więc „Pobierz wszystkie” i tabela są na tej samej stronie
+    komunikat = _komunikat_z_wykonania(op, wykonanie)
+    if wykonanie.stan is not StanWykonania.WYKONANE or wykonanie.wynik is None or not isinstance(op.wynik, (WynikLista, WynikKarta)):
+        return EkranOperacji(tytul=op.nazwa, zdanie=op.opis, komunikat=komunikat)
+    ekran = cast("EkranOperacji", _widok_wyniku(s, op, k, wykonanie.wynik, parametry).dane)
+    # Uwagi listy wchodzą do komunikatu zapisu, żeby nie zniknęły przy podmianie komunikatu
+    if ekran.komunikat is not None:
+        komunikat = dataclasses.replace(komunikat, co_sie_stalo=" ".join((komunikat.co_sie_stalo, ekran.komunikat.co_sie_stalo)))
+    return dataclasses.replace(ekran, komunikat=komunikat)
+
+
 async def _wykonanie_strona(s: _Strona, request: Request, identyfikator: str) -> Response:
     if _ID_POLECENIA.fullmatch(identyfikator) is None:
         raise Odmowa(
@@ -1536,7 +1572,7 @@ async def _wykonanie_strona(s: _Strona, request: Request, identyfikator: str) ->
             dane: EkranWysylki | EkranOperacji = EkranWysylki(tytul=op.nazwa, wynik=wynik_wysylki(k, op, wykonanie))
             szablon = "wynik_wysylki.html"
         else:
-            dane = EkranOperacji(tytul=op.nazwa, zdanie=op.opis, komunikat=_komunikat_z_wykonania(op, wykonanie))
+            dane = _ekran_zapisanego(s, op, k, wykonanie, _parametry(request))
             szablon = "operacja.html"
         return _odpowiedz(s, request, WidokEkranu(szablon=szablon, dane=dane), k)
 

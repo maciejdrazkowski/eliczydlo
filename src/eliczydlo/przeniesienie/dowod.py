@@ -118,13 +118,23 @@ def _dowod_tabeli(
     brak = [k for k in t.klucz if k not in nazwy_nowe]
     if brak:
         raise ValueError(f"odtworzenie {t.stara} nie zwraca kolumny klucza {brak[0]}")
+    # Kolumna opisu bez wyniku w odtworzeniu to błąd, chyba że opis podaje jej powód. ENTITY_ID pilnuje budowa.
+    bez_powodu = [
+        k
+        for k, typ in t.kolumny.items()
+        if typ is not TypKolumny.ENTITY_ID and k not in nazwy_nowe and k not in t.nieodtworzone
+    ]
+    if bez_powodu:
+        raise ValueError(
+            f"odtworzenie {t.stara} nie zwraca kolumn {', '.join(bez_powodu)}, a opis nie podaje powodu"
+        )
 
     mapowane = _mapowane(nowa, t.stara)
     roznice: list[RoznicaKomorki] = []
     mapa_stara = _mapa(t.stara, wiersze_stare, t.klucz, roznice)
     mapa_nowa = _mapa(t.stara, wiersze_nowe, t.klucz, roznice)
 
-    # Kolumny, których odtworzenie nie zwraca (np. ENTITY_ID), nie są tu porównywane.
+    # Kolumny z powodem w opisie, a także ENTITY_ID, gdy odtworzenie ich nie zwraca, nie są tu porównywane.
     porownywane = [k for k in t.kolumny if k in nazwy_nowe]
     for klucz, stary in mapa_stara.items():
         sid = _stare_id(klucz)
@@ -143,6 +153,10 @@ def _dowod_tabeli(
         sid = _stare_id(klucz)
         if sid not in mapowane:
             roznice.append(RoznicaKomorki(t.stara, sid, "*", "wiersz", "brak wpisu w przeniesienie_id"))
+
+    # Wiersz nowej bazy o kluczu, którego nie ma w kopii, jest przypięty do nieistniejącego starego numeru.
+    for klucz in sorted(mapa_nowa.keys() - mapa_stara.keys(), key=_stare_id):
+        roznice.append(RoznicaKomorki(t.stara, _stare_id(klucz), "*", "brak w starej tabeli", "wiersz w odtworzeniu"))
 
     # Dwa nowe wiersze z jednego starego to podwojenie, nawet gdy odtworzenie ich nie rozróżnia.
     for sid, nowa_tabela in _podwojone(nowa, t.stara, t.nowe):

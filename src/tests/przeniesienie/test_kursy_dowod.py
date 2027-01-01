@@ -32,7 +32,7 @@ CREATE TABLE kurs_ebc_waluty (rok INTEGER, waluta TEXT, kurs TEXT, dzien_kursu T
 CREATE TABLE kurs_euro_sme (rok INTEGER, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
 CREATE TABLE maly_podatnik_kurs (
   id INTEGER PRIMARY KEY, rok INTEGER, dzien_kursu TEXT, kurs TEXT, tabela TEXT, data_publikacji TEXT,
-  wpisano_ts TEXT, entity_id TEXT);
+  wpisano_ts TEXT NOT NULL DEFAULT '2026-04-01T08:00:00.000Z', entity_id TEXT);
 CREATE TABLE oss_kurs_ebc (dzien TEXT, kurs_pln TEXT, zrodlo TEXT, entity_id TEXT);
 """
 

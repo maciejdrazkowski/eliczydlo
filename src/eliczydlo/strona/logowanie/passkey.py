@@ -10,6 +10,7 @@ strony przychodzą z sekcji `[strona]`, nigdy z nagłówków żądania.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -20,7 +21,8 @@ from webauthn import (
     verify_authentication_response,
     verify_registration_response,
 )
-from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url, decode_credential_public_key
+from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialDescriptor,
@@ -30,6 +32,7 @@ from webauthn.helpers.structs import (
 
 from eliczydlo.silnik.odmowa import Odmowa
 
+_LOG = logging.getLogger(__name__)
 NAZWA_STRONY = "eLiczydło"
 #: Rodzaj składnika w `drugi_skladnik`, ten sam co w bazie kont starej strony.
 RODZAJ = "webauthn"
@@ -97,14 +100,18 @@ def zweryfikuj_rejestracje(
     odpowiedz: Mapping[str, object], *, wyzwanie: str, rp_id: str, origin: str
 ) -> SkladnikPasskey:
     """Nowy składnik. Zły origin, zły rp_id albo inne wyzwanie to odmowa."""
+    # Wyzwanie pochodzi z sesji serwera, więc jego zły zapis to błąd programu i nie jest odmową dla osoby
+    wyzwanie_bajty = base64url_to_bytes(wyzwanie)
     try:
         wynik = verify_registration_response(
             credential=dict(odpowiedz),
-            expected_challenge=base64url_to_bytes(wyzwanie),
+            expected_challenge=wyzwanie_bajty,
             expected_rp_id=rp_id,
             expected_origin=origin,
         )
-    except Exception as blad:  # noqa: BLE001 - biblioteka zgłasza różne wyjątki, każdy znaczy odmowę
+    except WebAuthnException as blad:
+        # Przyczyna (zły origin, rp_id, wyzwanie) idzie do dziennika, bo osoba widzi tylko odmowę
+        _LOG.warning("Rejestracja passkey odrzucona przez bibliotekę webauthn", exc_info=blad)
         raise _odmowa("Rejestracja passkey odrzucona.") from blad
     return SkladnikPasskey(
         identyfikator=bytes_to_base64url(wynik.credential_id),
@@ -147,15 +154,26 @@ def zweryfikuj_logowanie(
     się nie zgadzają, a także gdy podpisał inny składnik konta."""
     if identyfikator_odpowiedzi(odpowiedz) != skladnik.identyfikator:
         raise _odmowa("Logowanie passkey odrzucone: inny składnik.")
+    # Klucz z bazy i wyzwanie z sesji są danymi programu. Zły zapis klucza to błąd danych, nie wina osoby,
+    # więc sprawdza się go przed podpisem i wyjątek idzie dalej zamiast zamieniać się w odmowę,
+    # którą blokada konta liczy jako zły składnik
+    klucz_publiczny = base64url_to_bytes(skladnik.klucz)
+    try:
+        decode_credential_public_key(klucz_publiczny)
+    except WebAuthnException as blad:
+        raise ValueError("Składnik passkey w bazie ma zły klucz publiczny.") from blad
+    wyzwanie_bajty = base64url_to_bytes(wyzwanie)
     try:
         wynik = verify_authentication_response(
             credential=dict(odpowiedz),
-            expected_challenge=base64url_to_bytes(wyzwanie),
+            expected_challenge=wyzwanie_bajty,
             expected_rp_id=rp_id,
             expected_origin=origin,
-            credential_public_key=base64url_to_bytes(skladnik.klucz),
+            credential_public_key=klucz_publiczny,
             credential_current_sign_count=skladnik.licznik,
         )
-    except Exception as blad:  # noqa: BLE001 - biblioteka zgłasza różne wyjątki, każdy znaczy odmowę
+    except WebAuthnException as blad:
+        # Przyczyna (zły origin, rp_id, podpis, licznik) idzie do dziennika, bo osoba widzi tylko odmowę
+        _LOG.warning("Logowanie passkey odrzucone przez bibliotekę webauthn", exc_info=blad)
         raise _odmowa("Logowanie passkey odrzucone.") from blad
     return int(wynik.new_sign_count)

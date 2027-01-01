@@ -89,6 +89,8 @@ def _dane(katalog: Path, nip: str, nazwa: str) -> dict[str, str]:
         "nazwa": nazwa,
         "forma": "JDG",
         "opodatkowanie": "SKALA",
+        # JDG na skali ma dwie księgi, więc bez wyboru program odmawia przy polu Księga
+        "ksiega": "KPIR",
         "vat": "ZWOLNIONY",
         "data_rozpoczecia": "2027-01-01",
         "katalog": str(katalog),

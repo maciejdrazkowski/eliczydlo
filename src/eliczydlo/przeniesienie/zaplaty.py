@@ -15,7 +15,6 @@ from enum import Enum, auto
 
 from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
-from eliczydlo.przeniesienie.kwoty import na_gr
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 
@@ -92,30 +91,18 @@ def zbierz(c: Cel, z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZap
                         p,
                         Pochodzenie("wyciag_pozycja", str(p["id"])),
                         ZrodloZaplaty.WYCIAG,
-                        _grosze(p["kwota"]),
+                        _grosze("kwota", p["kwota"]),
                         sprzedaz,
                     )
                 )
 
-    # Przydział to część pozycji wyciągu. Jego znak bierze się ze znaku pozycji, bo przydział
-    # sam nie ma znaku, a kwota w tabeli jest zawsze dodatnia.
+    # Przydział rozdziela pozycję wyciągu. Jego błąd zgłasza własna tabela, a pozycja zgłasza swą (zob. `_przydzial`).
     przypisanie = "wyciag_pozycja_przypisanie" if sprzedaz else "wyciag_pozycja_przypisanie_zakup"
     for a in z.wiersze(przypisanie):
         if a[klucz] == faktura_id:
-            pozycja = po_id[str(a["pozycja_id"])]
-            znak = 1 if _grosze(pozycja["kwota"]) >= 0 else -1
-            with wiersz_starej(c, "wyciag_pozycja", pozycja["id"]):
-                zaplaty.append(
-                    _z_wyciagu(
-                        c,
-                        z,
-                        pozycja,
-                        Pochodzenie(przypisanie, str(a["id"])),
-                        ZrodloZaplaty.PRZYDZIAL,
-                        znak * _liczba(a["kwota_grosze"]),
-                        sprzedaz,
-                    )
-                )
+            zapl = _przydzial(c, z, a, po_id[str(a["pozycja_id"])], przypisanie, sprzedaz)
+            if zapl is not None:
+                zaplaty.append(zapl)
 
     if not sprzedaz:
         for b in z.wiersze("zaplata_bez_rachunku"):
@@ -126,7 +113,7 @@ def zbierz(c: Cel, z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZap
                             Pochodzenie("zaplata_bez_rachunku", str(b["id"])),
                             ZrodloZaplaty.BEZ_RACHUNKU,
                             odczyt.data("data", b["data"]),
-                            _grosze(b["kwota"]),
+                            _grosze("kwota", b["kwota"]),
                         )
                     )
 
@@ -140,7 +127,7 @@ def zbierz(c: Cel, z: Zrodlo, strona: Strona, faktura_id: int) -> tuple[StaraZap
                         Pochodzenie(vat, str(v["id"])),
                         ZrodloZaplaty.VAT_KASOWY,
                         odczyt.data("data_zaplaty", v["data_zaplaty"]),
-                        _grosze(v["kwota_brutto"]),
+                        _grosze("kwota_brutto", v["kwota_brutto"]),
                     )
                 )
 
@@ -218,22 +205,49 @@ def _z_wyciagu(
     return StaraZaplata(zrodlo=zrodlo, rodzaj=rodzaj, data=data, kwota_gr=None, waluta=waluta, kwota_wal=kwota_wal)
 
 
+def _przydzial(
+    c: Cel,
+    z: Zrodlo,
+    a: Mapping[str, object],
+    pozycja: Mapping[str, object],
+    przypisanie: str,
+    sprzedaz: bool,
+) -> StaraZaplata | None:
+    """Zapłata z przydziału rozdzielonej pozycji wyciągu. Zły wiersz zgłasza odmowę i daje `None`.
+
+    Kwota przydziału to jego własny wiersz, więc jego błąd idzie do tabeli przydziału. Dane pozycji i jej
+    znak to wiersz wyciągu, więc ich błąd idzie do `wyciag_pozycja`. Przydział sam nie ma znaku, bo kwota w
+    tabeli jest zawsze dodatnia, a znak bierze się ze znaku pozycji.
+    """
+    wynik: list[StaraZaplata] = []
+    with wiersz_starej(c, przypisanie, a["id"]):
+        kwota = odczyt.calkowita("kwota_grosze", a["kwota_grosze"])
+        with wiersz_starej(c, "wyciag_pozycja", pozycja["id"]):
+            znak = 1 if _grosze("kwota", pozycja["kwota"]) >= 0 else -1
+            wynik.append(
+                _z_wyciagu(
+                    c,
+                    z,
+                    pozycja,
+                    Pochodzenie(przypisanie, str(a["id"])),
+                    ZrodloZaplaty.PRZYDZIAL,
+                    znak * kwota,
+                    sprzedaz,
+                )
+            )
+    return wynik[0] if wynik else None
+
+
 def _waluta_rachunku(z: Zrodlo, rachunek: object) -> str:
     """Waluta rachunku własnego z kartoteki. Program nie zgaduje złotych, więc brak waluty to zła wartość."""
-    klucz = _klucz_iban(odczyt.tekst(rachunek) or "")
+    klucz = odczyt.rachunek_wlasny("rachunek_wlasny", rachunek)
     for r in z.wiersze("rachunek_bankowy"):
-        if klucz and _klucz_iban(odczyt.tekst(r["iban"]) or "") == klucz:
+        if odczyt.klucz_rachunku(odczyt.tekst(r["iban"])) == klucz:
             waluta = odczyt.tekst(r["waluta"])
             if waluta:
                 return waluta
             break
     raise odczyt.ZlaWartosc("rachunek_wlasny", rachunek, "rachunek z walutą w kartotece", kod=KOD_BRAK_WALUTY)
-
-
-def _klucz_iban(rachunek: str) -> str:
-    """Numer z wyciągu bywa zapisany ze spacjami, myślnikami i prefiksem PL, a kartoteka trzyma wersję bez tego."""
-    bez_znakow = rachunek.replace(" ", "").replace("-", "").replace(".", "").upper()
-    return bez_znakow.removeprefix("PL")
 
 
 def _zlotowa(zrodlo: Pochodzenie, rodzaj: ZrodloZaplaty, data: date, kwota_gr: int) -> StaraZaplata:
@@ -245,23 +259,12 @@ def _skutek(kwota_wyciagu: int, sprzedaz: bool) -> int:
     return kwota_wyciagu if sprzedaz else -kwota_wyciagu
 
 
-def _grosze(wartosc: object) -> int:
-    grosze = na_gr(_tekst(wartosc))
+def _grosze(pole: str, wartosc: object) -> int:
+    """Kwota zapłaty w groszach. Kolumna kwoty jest NOT NULL, więc brak kwoty to zła wartość wiersza."""
+    grosze = odczyt.kwota_gr_lub_brak(pole, wartosc)
     if grosze is None:
-        raise ValueError("Kwota zapłaty jest pusta, a kolumna jest NOT NULL.")
+        raise odczyt.ZlaWartosc(pole, wartosc, "kwota w złotych")
     return grosze
-
-
-def _tekst(wartosc: object) -> str:
-    if not isinstance(wartosc, str):
-        raise TypeError(f"Oczekiwano tekstu z bazy, jest {type(wartosc).__name__}.")
-    return wartosc
-
-
-def _liczba(wartosc: object) -> int:
-    if not isinstance(wartosc, int) or isinstance(wartosc, bool):
-        raise TypeError(f"Oczekiwano liczby całkowitej z bazy, jest {type(wartosc).__name__}.")
-    return wartosc
 
 
 def _grupa(w: StaraZaplata) -> ZrodloZaplaty:

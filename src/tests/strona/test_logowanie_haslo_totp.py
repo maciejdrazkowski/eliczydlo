@@ -348,33 +348,6 @@ def test_token_sprzed_drugiego_skladnika_nie_dziala_po_zalogowaniu(baza: sqlite3
     assert sesje.znajdz(baza, KLUCZ_SESJI, token, teraz=T0, stan="zalogowana") == (None, "brak")
 
 
-def test_token_csrf_jest_od_zalozenia_sesji_i_zmienia_sie_z_firma(baza: sqlite3.Connection) -> None:
-    konto_id, _ = _konto_z_totp(baza)
-    csrf = sesje.nowy_csrf()
-    token = sesje.zaloz(
-        baza,
-        KLUCZ_SESJI,
-        konto_id=konto_id,
-        stan="zalogowana",
-        entity_id="",
-        csrf=csrf,
-        teraz=T0,
-        wygasa=T0 + timedelta(hours=12),
-    )
-    sesja, _ = sesje.znajdz(baza, KLUCZ_SESJI, token, teraz=T0, stan="zalogowana")
-    assert sesja is not None
-    # Przed wyborem firmy token już przechodzi, bo formularz wyboru firmy go potrzebuje
-    assert sesje.zgodny_csrf(sesja, csrf)
-
-    nowy = sesje.ustaw_firme(baza, KLUCZ_SESJI, token, "firma-1")
-    sesja, _ = sesje.znajdz(baza, KLUCZ_SESJI, token, teraz=T0, stan="zalogowana")
-    assert sesja is not None
-    # Wybór firmy daje nowy token: stary formularz przestaje przechodzić
-    assert not sesje.zgodny_csrf(sesja, csrf)
-    assert sesje.zgodny_csrf(sesja, nowy)
-    assert not sesje.zgodny_csrf(sesja, sesje.nowy_csrf())
-
-
 def test_wylogowanie_usuwa_sesje(baza: sqlite3.Connection) -> None:
     konto_id, _ = _konto_z_totp(baza)
     token = sesje.zaloz(

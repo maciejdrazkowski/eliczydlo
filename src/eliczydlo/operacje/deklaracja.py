@@ -9,8 +9,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum, auto
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Never
 
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.wybor import Gdy
 
@@ -49,6 +51,10 @@ type Nazwy = tuple[tuple[Enum, str], ...]
 # nie obejmuje obu bez zwężenia, więc deklaracja przyjmuje jeden z tych dwóch wariantów.
 type WykonajFunkcja[D, W] = Callable[[Kontekst, D], W] | Callable[[KontekstProgramu, D], W]
 type PodgladFunkcja[D, P] = Callable[[Kontekst, D], P] | Callable[[KontekstProgramu, D], P]
+
+# Kody kontroli pliku z wejścia. Reguła jest jedna dla CLI, zdalnego wejścia i strony.
+KOD_ZLE_ROZSZERZENIE = "operacje.zle_rozszerzenie"
+KOD_PLIK_ZA_DUZY = "operacje.plik_za_duzy"
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +205,10 @@ class Operacja[D, W, R, P]:
         typy = typy_pol(self.polecenie)
         if self.zapisany_wynik is not None and self.zakres is not Zakres.PROGRAM:
             raise ValueError(f"Operacja {self.klucz}: zapisany_wynik wymaga zakresu PROGRAM")
+        if self.osobny_proces and self.zakres is not Zakres.PROGRAM:
+            raise ValueError(f"Operacja {self.klucz}: osobny_proces wymaga zakresu PROGRAM")
+        if isinstance(self.wynik, WynikPlik) and self.skutek is not Skutek.ODCZYT:
+            raise ValueError(f"Operacja {self.klucz}: wynik będący plikiem wymaga skutku ODCZYT")
         rozwiniete = list(_pola_z_typami(self.klucz, self.pola, typy))
         wiele = self.potwierdzenie is not None and self.potwierdzenie.wiele is not None
 
@@ -208,6 +218,22 @@ class Operacja[D, W, R, P]:
                 nazwane = {wartosc for wartosc, _ in pole.nazwy}
                 if any(wartosc not in nazwane for wartosc in typ):
                     raise ValueError(f"Operacja {self.klucz}: pole {pole.nazwa} ma Enum bez nazwy dla wartości")
+            if typ is Plik:
+                if pole.limit_bajtow is None:
+                    raise ValueError(f"Operacja {self.klucz}: pole pliku {pole.nazwa} nie ma limit_bajtow")
+                # Rozszerzenie to ostatni człon nazwy (`suffix`), więc wpis z dwiema kropkami nigdy by nie pasował
+                if any(
+                    not rozszerzenie.startswith(".")
+                    or rozszerzenie.count(".") != 1
+                    or rozszerzenie != rozszerzenie.lower()
+                    for rozszerzenie in pole.rozszerzenia
+                ):
+                    raise ValueError(
+                        f"Operacja {self.klucz}: rozszerzenia pola {pole.nazwa} mają być z kropką "
+                        "i małymi literami, np. '.csv'"
+                    )
+            elif pole.limit_bajtow is not None or pole.rozszerzenia:
+                raise ValueError(f"Operacja {self.klucz}: limit_bajtow i rozszerzenia są tylko przy polu pliku")
             if typ is Plik and self.skutek is Skutek.SIEC:
                 raise ValueError(f"Operacja {self.klucz}: Plik razem z SIEC, najpierw zapisz plik osobną operacją")
             if pole.poufne:
@@ -258,6 +284,29 @@ def typy_pol(klasa: type) -> dict[str, object]:
     return {pole.name: adnotacje[pole.name] for pole in dataclasses.fields(klasa)}
 
 
+def sprawdz_plik(pole: PoleWejscia, nazwa_pliku: str, rozmiar: int) -> None:
+    """Rozszerzenie z deklaracji i limit bajtów pola pliku.
+
+    Odmowa wskazuje pole, a wołający dokłada jego pełną nazwę przez `z_polem`.
+    """
+    if pole.rozszerzenia:
+        rozszerzenie = PurePath(nazwa_pliku).suffix.lower()
+        if rozszerzenie not in pole.rozszerzenia:
+            raise Odmowa(
+                kod=KOD_ZLE_ROZSZERZENIE,
+                komunikat=f"Plik „{nazwa_pliku}” nie ma dozwolonego rozszerzenia.",
+                co_dalej=f"Wybierz plik o rozszerzeniu: {', '.join(pole.rozszerzenia)}.",
+                pole=pole.nazwa,
+            )
+    if pole.limit_bajtow is not None and rozmiar > pole.limit_bajtow:
+        raise Odmowa(
+            kod=KOD_PLIK_ZA_DUZY,
+            komunikat=f"Plik „{nazwa_pliku}” ma {rozmiar} bajtów, a limit tego pola to {pole.limit_bajtow}.",
+            co_dalej="Wybierz mniejszy plik.",
+            pole=pole.nazwa,
+        )
+
+
 def _bez_none(adnotacja: object) -> tuple[object, bool]:
     # `X | None` to pole nieobowiązkowe w poleceniu i jedyna dopuszczalna postać pola poufnego przy potwierdzeniu
     argumenty = typing.get_args(adnotacja)
@@ -278,7 +327,7 @@ def _pola_z_typami(
             raise ValueError(f"Operacja {klucz}: pole {nazwa} nie ma PoleWejscia")
     for pole in pola:
         if pole.nazwa not in typy:
-            continue
+            raise ValueError(f"Operacja {klucz}: PoleWejscia {pole.nazwa} nie ma pola w dataklasie polecenia")
         adnotacja = typy[pole.nazwa]
         yield pole, adnotacja
         typ, _ = _bez_none(adnotacja)

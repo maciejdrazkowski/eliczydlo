@@ -68,6 +68,11 @@ class Gotowosc:
 GOTOWE: tuple[Gotowosc, ...] = ()
 
 
+def moduly_gotowe() -> tuple[str, ...]:
+    """Nazwy modułów z `GOTOWE`, posortowane i bez powtórek. Zapis i odczyt blokad biorą je stąd."""
+    return tuple(sorted({wpis.modul for wpis in GOTOWE}))
+
+
 @dataclass(frozen=True, slots=True)
 class BrakTabeli:
     tabele: frozenset[str]

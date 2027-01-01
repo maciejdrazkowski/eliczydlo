@@ -279,7 +279,7 @@ def _tekst(dane: dict[str, object], klucz: str) -> str:
 def _tekst_lub(dane: dict[str, object], klucz: str, domyslna: str) -> str:
     wartosc = dane.get(klucz, domyslna)
     if not isinstance(wartosc, str):
-        raise ValueError(f"okno.toml: pole {klucz!r} musi być tekstem.")
+        raise ValueError(f"pole {klucz!r} musi być tekstem")
     return wartosc
 
 
@@ -402,6 +402,10 @@ def _webview() -> Any:
 
 def _gtk_komunikat(tytul: str, tresc: str) -> None:
     gtk = _gtk()
+    _w_watku_glownym(gtk, _okno_komunikatu, tytul, tresc)
+
+
+def _okno_komunikatu(gtk: Any, tytul: str, tresc: str) -> None:
     okno = gtk.MessageDialog(text=tresc, buttons=gtk.ButtonsType.OK, message_type=gtk.MessageType.INFO)
     okno.set_title(tytul)
     okno.run()
@@ -410,21 +414,31 @@ def _gtk_komunikat(tytul: str, tresc: str) -> None:
 
 def _gtk_pytanie(tytul: str, tresc: str) -> bool:
     gtk = _gtk()
+    return bool(_w_watku_glownym(gtk, _okno_pytania, tytul, tresc))
+
+
+def _w_watku_glownym(gtk: Any, funkcja: Callable[..., Any], *argumenty: Any) -> Any:
+    # Okno GTK tworzy się i działa tylko w wątku głównym. Program woła je też z wątku pywebview (most `js_api`),
+    # więc poza wątkiem głównym okno idzie przez GLib.idle_add, a wynik wraca kolejką.
     if threading.current_thread() is threading.main_thread():
         # W tym procesie nie działa pętla GTK, więc okno otwieramy od razu. GLib.idle_add nikt by nie obsłużył.
-        return _okno_pytania(gtk, tytul, tresc)
-    # Pytanie zadajemy z wątku pywebview, a pętla GTK działa w wątku głównym.
-    # Dlatego okno tworzymy przez GLib.idle_add i czekamy na odpowiedź.
+        return funkcja(gtk, *argumenty)
     from gi.repository import GLib
 
-    odpowiedz: queue.Queue[bool] = queue.Queue(maxsize=1)
+    odpowiedz: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
 
     def pokaz() -> bool:
-        odpowiedz.put(_okno_pytania(gtk, tytul, tresc))
+        try:
+            odpowiedz.put((True, funkcja(gtk, *argumenty)))
+        except Exception as blad:
+            odpowiedz.put((False, blad))
         return False
 
     GLib.idle_add(pokaz)
-    return odpowiedz.get()
+    udane, wynik = odpowiedz.get()
+    if not udane:
+        raise wynik
+    return wynik
 
 
 def _okno_pytania(gtk: Any, tytul: str, tresc: str) -> bool:
@@ -572,26 +586,44 @@ def _adres_strony(stan: Path) -> str:
     return strona[0]
 
 
+# Nagłówek tabeli z wcięciem i komentarzem, tak jak w `okno_plik`. Ramka nie może go tam importować,
+# bo działa jako skrypt bez pakietu, więc regex jest powtórzony.
+_NAGLOWEK_TABELI: Final = re.compile(r"^\s*\[\[?([^\]]+)\]\]?\s*(#.*)?$")
+_KLUCZ_WIDOK: Final = re.compile(r"^[ \t]*widok[ \t]*=")
+
+
+def _ustaw_widok(tekst: str, widok: str) -> str:
+    # Klucz `widok` szukamy tylko w sekcji `[okno]`, bo `[okno.kopia]` może mieć własny klucz o tej nazwie.
+    linia = f'widok = "{widok}"'
+    linie = tekst.splitlines()
+    w_sekcji = False
+    for indeks, tresc in enumerate(linie):
+        naglowek = _NAGLOWEK_TABELI.match(tresc)
+        if naglowek is not None:
+            w_sekcji = naglowek.group(1).strip() == "okno"
+            continue
+        if w_sekcji and _KLUCZ_WIDOK.match(tresc) is not None:
+            linie[indeks] = linia
+            return "\n".join(linie) + "\n"
+    for indeks, tresc in enumerate(linie):
+        naglowek = _NAGLOWEK_TABELI.match(tresc)
+        if naglowek is not None and naglowek.group(1).strip() == "okno":
+            linie.insert(indeks + 1, linia)
+            return "\n".join(linie) + "\n"
+    # Brak sekcji `[okno]`: dopisujemy ją na końcu, a istniejący tekst zostaje bez zmian.
+    przerwa = "" if tekst == "" or tekst.endswith("\n") else "\n"
+    return f"{tekst}{przerwa}[okno]\n{linia}\n"
+
+
 def zapisz_widok(plik: Path, widok: str) -> None:
     # Zmieniamy tylko linię `widok`. Użytkownik pisze ten plik ręcznie, więc komentarze
-    # i pozostałe sekcje mają przetrwać zapis.
+    # i pozostałe sekcje mają przetrwać zapis. Zapis idzie przez plik tymczasowy i os.replace,
+    # żeby przerwany zapis nie zostawił pliku ucietego w połowie.
     tekst = plik.read_text(encoding="utf-8") if plik.exists() else ""
-    linia = f'widok = "{widok}"'
-    if re.search(r"^widok[ \t]*=", tekst, re.MULTILINE):
-        tekst = re.sub(r"^widok[ \t]*=[^\r\n]*", linia, tekst, count=1, flags=re.MULTILINE)
-    elif re.search(r"^\[okno\][ \t]*$", tekst, re.MULTILINE):
-        tekst = re.sub(
-            r"^\[okno\][ \t]*$",
-            lambda dopasowanie: f"{dopasowanie.group(0)}\n{linia}",
-            tekst,
-            count=1,
-            flags=re.MULTILINE,
-        )
-    else:
-        odstep = "\n" if tekst and not tekst.endswith("\n") else ""
-        tekst = f"{tekst}{odstep}[okno]\n{linia}\n"
     plik.parent.mkdir(parents=True, exist_ok=True)
-    plik.write_text(tekst, encoding="utf-8", newline="\n")
+    tymczasowy = plik.with_name(plik.name + ".tmp")
+    tymczasowy.write_text(_ustaw_widok(tekst, widok), encoding="utf-8", newline="\n")
+    os.replace(tymczasowy, plik)
 
 
 def _zapisz_prywatnie(sciezka: Path, tekst: str, *, dopisz: bool = False) -> None:
@@ -620,28 +652,38 @@ def _plik_okna() -> Path:
 def _czytaj_okno(
     plik: Path, stan: Path, program: tuple[str, ...], argumenty: tuple[str, ...], *, kopia: bool
 ) -> tuple[UstawieniaOkna, bool]:
-    """Zwraca ustawienia i znacznik pierwszego startu (brak klucza `widok`)."""
-    dane: dict[str, object] = {}
-    if plik.exists():
-        sekcja = tomllib.loads(plik.read_text(encoding="utf-8")).get("okno", {})
-        if not isinstance(sekcja, dict):
-            raise ValueError("okno.toml: sekcja [okno] musi być tabelą.")
-        dane = sekcja
-    tryb = _tekst_lub(dane, "tryb", "lokalny")
-    widok = _tekst_lub(dane, "widok", "okno")
-    if tryb not in ("lokalny", "serwer"):
-        raise ValueError(f"okno.toml: nieznany tryb {tryb!r}.")
-    if widok not in ("okno", "przegladarka"):
-        raise ValueError(f"okno.toml: nieznany widok {widok!r}.")
-    u = UstawieniaOkna(
-        tryb=tryb,
-        adres=_tekst_lub(dane, "adres", ""),
-        widok=widok,
-        stan=stan,
-        program=program,
-        argumenty=argumenty,
-        kopia=kopia,
-    )
+    """Zwraca ustawienia i znacznik pierwszego startu (brak klucza `widok`).
+
+    Błędny `okno.toml` to odmowa ze ścieżką pliku, a nie wyjątek: na Windows nie ma konsoli, która by go pokazała.
+    """
+    try:
+        dane: dict[str, object] = {}
+        if plik.exists():
+            sekcja = tomllib.loads(plik.read_text(encoding="utf-8")).get("okno", {})
+            if not isinstance(sekcja, dict):
+                raise ValueError("sekcja [okno] musi być tabelą")
+            dane = sekcja
+        tryb = _tekst_lub(dane, "tryb", "lokalny")
+        widok = _tekst_lub(dane, "widok", "okno")
+        if tryb not in ("lokalny", "serwer"):
+            raise ValueError(f"nieznany tryb {tryb!r}, dozwolone są lokalny i serwer")
+        if widok not in ("okno", "przegladarka"):
+            raise ValueError(f"nieznany widok {widok!r}, dozwolone są okno i przegladarka")
+        u = UstawieniaOkna(
+            tryb=tryb,
+            adres=_tekst_lub(dane, "adres", ""),
+            widok=widok,
+            stan=stan,
+            program=program,
+            argumenty=argumenty,
+            kopia=kopia,
+        )
+    except (OSError, ValueError) as blad:
+        raise Odmowa(
+            "okno.zly_plik",
+            f"Nie da się użyć pliku {plik}: {blad}.",
+            "Popraw okno.toml albo usuń go, a program utworzy ustawienia od nowa. Potem uruchom program ponownie.",
+        ) from blad
     return u, "widok" not in dane
 
 

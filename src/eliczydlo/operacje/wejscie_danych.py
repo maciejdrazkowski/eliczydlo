@@ -17,6 +17,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
+from eliczydlo.operacje.deklaracja import sprawdz_plik
 from eliczydlo.silnik.kwoty import kwota_z_tekstu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
@@ -69,10 +70,25 @@ def z_tekstow[D: DataclassInstance, W, R, P](
     return wynik
 
 
+def bez_powtorzen(pary: list[tuple[str, object]]) -> dict[str, object]:
+    # Dwa zapisy jednego pola to dwie różne wartości, więc parser nie wybiera między nimi po cichu
+    dane: dict[str, object] = {}
+    for klucz, wartosc in pary:
+        if klucz in dane:
+            raise Odmowa(
+                kod=_KOD_JSON,
+                komunikat=f"Pole „{klucz}” podano dwa razy.",
+                co_dalej=f"Zostaw w danych jedną wartość pola „{klucz}”.",
+                pole=klucz,
+            )
+        dane[klucz] = wartosc
+    return dane
+
+
 def teksty_z_json[D, W, R, P](op: Operacja[D, W, R, P], tekst: str) -> dict[str, str]:
     """Czyta JSON z tekstami pól. Każda wartość musi być napisem, pierwsza zła wartość to odmowa."""
     try:
-        dane: object = json.loads(tekst)
+        dane: object = json.loads(tekst, object_pairs_hook=bez_powtorzen)
     except json.JSONDecodeError as blad:
         raise Odmowa(
             kod=_KOD_JSON,
@@ -112,6 +128,51 @@ def sprawdz_pola[D, W, R, P](
     bledy: list[OpisOdmowy] = []
     _sprawdz_gdy(op.pola, dane, cechy, "", bledy)
     return tuple(bledy)
+
+
+class PoleNiewpisane(Exception):
+    """Dzień formularza czyta pole, które nie ma wpisanej wartości. Tylko ten wyjątek daje dzisiejszy dzień."""
+
+
+class CzesciowePolecenie:
+    """Polecenie z tych pól, które dało się odczytać osobno. Pole z błędem oddaje błąd przy sięgnięciu po nie."""
+
+    def __init__(self, pola: frozenset[str], wartosci: Mapping[str, object], odmowy: Mapping[str, Odmowa]) -> None:
+        self._pola = pola
+        self._wartosci = dict(wartosci)
+        self._odmowy = dict(odmowy)
+
+    def __getattr__(self, nazwa: str) -> object:
+        # Pole spoza deklaracji to błąd programu, a nie brak wpisu, więc nie daje dzisiejszego dnia
+        if nazwa not in self._pola:
+            raise AttributeError(f"Operacja nie ma pola {nazwa}.")
+        if nazwa in self._odmowy:
+            raise self._odmowy[nazwa]
+        if nazwa in self._wartosci:
+            return self._wartosci[nazwa]
+        raise PoleNiewpisane(nazwa)
+
+
+def czesciowe_z_tekstow[D, W, R, P](
+    op: Operacja[D, W, R, P], teksty: Mapping[str, str], formy: FormyDaty
+) -> CzesciowePolecenie:
+    """Czyta każde pole osobno tym samym parserem co `z_tekstow`. Pusty tekst to brak wartości, zły tekst to odmowa z polem."""
+    typy: dict[str, object] = typing.get_type_hints(op.polecenie)
+    wartosci: dict[str, object] = {}
+    odmowy: dict[str, Odmowa] = {}
+    for pole in op.pola:
+        _, base = _rozpakuj(typy[pole.nazwa])
+        # Tabele pozycji i pliki nie są tekstem pola, więc dzień z nich nie czyta się
+        if pole.pozycje or base is Plik or typing.get_origin(base) is tuple:
+            continue
+        tekst = teksty.get(pole.nazwa, "").strip()
+        if not tekst:
+            continue
+        try:
+            wartosci[pole.nazwa] = _zamien(base, tekst, formy)
+        except Odmowa as blad:
+            odmowy[pole.nazwa] = blad.z_polem(pole.nazwa)
+    return CzesciowePolecenie(frozenset(pole.nazwa for pole in op.pola), wartosci, odmowy)
 
 
 def _wypelnij[T: DataclassInstance](
@@ -176,6 +237,12 @@ def _wypelnij[T: DataclassInstance](
             plik = proste_pliki.get(pole.nazwa)
             if plik is None and not nieobowiazkowe and not ma_domyslna:
                 bledy.append(_brak(pole, nazwa))
+            if plik is not None:
+                # Rozszerzenie i limit to jedna reguła z deklaracji, wspólna z CLI, zdalnym wejściem i stroną
+                try:
+                    sprawdz_plik(pole, plik.nazwa, len(plik.tresc))
+                except Odmowa as blad:
+                    bledy.append(blad.z_polem(nazwa).opis())
             if plik is not None or not ma_domyslna:
                 wartosci[pole.nazwa] = plik
         else:
@@ -410,11 +477,11 @@ def _na_teksty(pola: tuple[PoleWejscia, ...], dane: object, prefiks: str, wynik:
             for indeks, element in enumerate(wartosc):
                 _na_teksty(pole.pozycje, element, f"{nazwa}.{indeks}.", wynik)
             continue
-        wynik.append((nazwa, _tekst(wartosc)))
+        wynik.append((nazwa, tekst_pola(wartosc)))
 
 
-def _tekst(wartosc: object) -> str:
-    """Zapis pola, który `_zamien` czyta z powrotem tą samą wartością."""
+def tekst_pola(wartosc: object) -> str:
+    """Zapis pola, który `_zamien` czyta z powrotem tą samą wartością. Strona zapisuje pola tą samą funkcją."""
     if isinstance(wartosc, Enum):
         return wartosc.name
     if isinstance(wartosc, bool):

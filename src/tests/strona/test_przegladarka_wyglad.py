@@ -484,7 +484,7 @@ def test_dwie_szybkie_zmiany_zgody_koncza_na_stanie_z_drugiej(
     przegladarka.idz(serwer.strona("strona.html", _renderuj("{{ tabela(t) }}", t=tabela)))
     # Dwa kliknięcia w jednym zadaniu: htmx z `hx-sync="…:replace"` ma zostawić wysyłkę z obiema zgodami
     przegladarka.js(
-        "(() => { const cb = document.querySelectorAll('input.zgoda'); cb[0].click(); cb[1].click(); })()"
+        "(() => { const cb = document.querySelectorAll('input.zgoda-wiersza'); cb[0].click(); cb[1].click(); })()"
     )
     czekaj(
         lambda: any(

@@ -40,5 +40,7 @@
 {% elif e.makro == "kod_qr" %}{{ kod_qr(a[0]) }}
 {% elif e.makro == "kody_zapasowe" %}{{ kody_zapasowe(a[0]) }}
 {% elif e.makro == "klucz_reczny" %}{{ klucz_reczny(a[0]) }}
+{# Makro bez gałęzi nie może dać pustej strony. Nazwa bez definicji przerywa rysowanie, bo środowisko ma StrictUndefined. #}
+{% else %}{{ brak_galezi_wzornika(e.makro) }}
 {% endif %}
 {% endblock %}

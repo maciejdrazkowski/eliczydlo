@@ -33,6 +33,13 @@ class KopiaRclone:
     def wyslij_katalog(
         self, cel: CelKopii, lokalny: Path, zdalny: str, *, limit_s: int, tylko: str | None = None
     ) -> None:
+        if tylko is not None and not (lokalny / tylko).is_file():
+            # Program rclone z filtrem na plik, którego nie ma, nie musi zgłosić błędu. Sprawdzamy więc przed nim.
+            raise BladKopii(
+                "kopia.brak_pliku",
+                f"Pliku {tylko} nie ma w katalogu kopii. Wysyłka odmówiona, żeby nie zgłosić pustej kopii jako "
+                "wysłanej. Sprawdź, czy kopia lokalna istnieje, i ponów wysyłkę.",
+            )
         nazwa = _nazwa_remote(cel)
         typy = self._typy_remote()
         if nazwa not in typy:

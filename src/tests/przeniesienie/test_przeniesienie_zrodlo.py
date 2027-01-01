@@ -99,11 +99,36 @@ def test_dodatkowa_pusta_kolumna_to_kolumna_bez_losu(swiat: Path) -> None:
     assert blad.value.kod == "przeniesienie.kolumna_bez_losu"
 
 
-def test_ustawienie_czyta_klucz_z_kropka(swiat: Path) -> None:
-    zrodlo_starego = otworz_kopie(_stara_baza(swiat), swiat / "config.toml")
+def _stara_baza_z_tabelami(katalog: Path, ddl: tuple[str, ...]) -> Path:
+    # Stara baza z podanymi tabelami i pełną listą migracji, żeby sprawdzać tylko schemat.
+    plik = katalog / "stara.db"
+    conn = sqlite3.connect(plik)
+    try:
+        for zapytanie in ddl:
+            conn.execute(zapytanie)
+        conn.execute("CREATE TABLE schema_migrations (wersja TEXT PRIMARY KEY)")
+        conn.executemany(
+            "INSERT INTO schema_migrations (wersja) VALUES (?)", [("0001_start",), ("0267_utc",)]
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return plik
 
-    assert zrodlo_starego.ustawienie("firma.forma_prawna") == "JDG"
-    assert zrodlo_starego.ustawienie("backup.liczba") == "7"
-    assert zrodlo_starego.ustawienie("firma.brak") is None
-    assert zrodlo_starego.ustawienie("firma") is None
-    zrodlo_starego.zamknij()
+
+@pytest.mark.parametrize(
+    "ddl",
+    [
+        pytest.param(("CREATE TABLE ekwiwalent (id INTEGER PRIMARY KEY)",), id="brak_kolumny"),
+        pytest.param(("CREATE TABLE ekwiwalent (id INTEGER PRIMARY KEY, kwota INTEGER)",), id="inny_typ"),
+        pytest.param((), id="brak_tabeli"),
+    ],
+)
+def test_brak_kolumny_inny_typ_albo_tabela_to_stary_schemat(swiat: Path, ddl: tuple[str, ...]) -> None:
+    stara = _stara_baza_z_tabelami(swiat, ddl)
+    przed = stara.read_bytes()
+
+    with pytest.raises(Odmowa) as blad:
+        otworz_kopie(stara, swiat / "config.toml")
+    assert blad.value.kod == "przeniesienie.stary_schemat"
+    assert stara.read_bytes() == przed

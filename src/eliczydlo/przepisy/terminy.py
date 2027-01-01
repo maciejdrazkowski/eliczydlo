@@ -64,17 +64,20 @@ class Przesuniecie(Enum):
 
 
 def _miesiac_plus(dzien: date, miesiecy: int) -> date:
-    # Brak tego samego dnia w miesiącu wyniku daje jego ostatni dzień (art. 12 § 3 i § 4 Ordynacji).
+    # Termin w miesiącach liczony od dnia zdarzenia: gdy w miesiącu wyniku nie ma tego dnia, wynik to ostatni dzień
+    # miesiąca (art. 12 § 3 Ordynacji). Przy latach (§ 4) jest to dzień poprzedzający, czyli dla 29 lutego 28 lutego,
+    # a to ten sam wynik co przycięcie.
     rok, indeks = divmod(dzien.year * 12 + dzien.month - 1 + miesiecy, 12)
     miesiac = indeks + 1
     return date(rok, miesiac, min(dzien.day, monthrange(rok, miesiac)[1]))
 
 
 def _dzien_w_miesiacu(rok: int, miesiac: int, dzien: int | None) -> date:
-    ostatni = monthrange(rok, miesiac)[1]
+    # Dzień stały we wzorze nie jest przycinany. Wzór odrzuca przy wczytaniu dzień, którego nie ma w każdym miesiącu,
+    # więc dzień spoza miesiąca nie zdarzy się w danych. Ostatni dzień miesiąca to zapis `ostatni`.
     if dzien is None:
-        return date(rok, miesiac, ostatni)
-    return date(rok, miesiac, min(dzien, ostatni))
+        return date(rok, miesiac, monthrange(rok, miesiac)[1])
+    return date(rok, miesiac, dzien)
 
 
 def _czy_powszedni(dzien: date) -> bool:
@@ -164,12 +167,16 @@ def _liczba(dane: Mapping[str, object], pole: str, najmniej: int | None) -> int:
     return wartosc
 
 
-def _dzien_miesiaca_pola(dane: Mapping[str, object]) -> int | None:
+# Najmniej dni w każdym roku dla danego miesiąca. Dzień stałej daty musi w nim istnieć, żeby data miała jeden dzień.
+_NAJMNIEJ_DNI = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+
+
+def _dzien_miesiaca_pola(dane: Mapping[str, object], najwiecej: int) -> int | None:
     wartosc = dane.get("dzien")
     if wartosc == "ostatni":
         return None
-    if not isinstance(wartosc, int) or isinstance(wartosc, bool) or not 1 <= wartosc <= 31:
-        raise ValueError(f"pole dzien wzoru musi być liczbą od 1 do 31 albo \"ostatni\", jest {wartosc!r}")
+    if not isinstance(wartosc, int) or isinstance(wartosc, bool) or not 1 <= wartosc <= najwiecej:
+        raise ValueError(f"pole dzien wzoru musi być liczbą od 1 do {najwiecej} albo \"ostatni\", jest {wartosc!r}")
     return wartosc
 
 
@@ -177,12 +184,19 @@ def wzor_z_danych(dane: Mapping[str, object]) -> Wzor:
     """Wzór z tabeli TOML `wzor = { typ = ... }`. Nieznany typ to błąd danych."""
     typ = dane.get("typ")
     if typ == "dzien_miesiaca":
-        return DzienMiesiaca(miesiecy_po=_liczba(dane, "miesiecy_po", None), dzien=_dzien_miesiaca_pola(dane))
+        return DzienMiesiaca(
+            miesiecy_po=_liczba(dane, "miesiecy_po", None),
+            dzien=_dzien_miesiaca_pola(dane, min(_NAJMNIEJ_DNI.values())),
+        )
     if typ == "data_roku":
         miesiac = _liczba(dane, "miesiac", 1)
         if miesiac > 12:
             raise ValueError(f"pole miesiac wzoru musi być od 1 do 12, jest {miesiac}")
-        return DataRoku(lat_po=_liczba(dane, "lat_po", None), miesiac=miesiac, dzien=_dzien_miesiaca_pola(dane))
+        return DataRoku(
+            lat_po=_liczba(dane, "lat_po", None),
+            miesiac=miesiac,
+            dzien=_dzien_miesiaca_pola(dane, _NAJMNIEJ_DNI[miesiac]),
+        )
     if typ == "tego_dnia":
         return TegoDnia()
     if isinstance(typ, str) and typ in _ODSTEPY:

@@ -484,8 +484,11 @@ def test_brak_programu_okna_daje_komunikat_i_nie_uruchamia_procesu(monkeypatch: 
     zgloszone: list[tuple[int, str]] = []
     monkeypatch.setattr(wybor.ramka, "zglos_blad_okna", lambda kod, tresc: zgloszone.append((kod, tresc)))
     procesy = _procesy(monkeypatch, [])
-    assert wybor._pytaj("Kopia", "Otworzyć?") is False
-    assert wybor._wybierz_config() is None
+    # Brak okna to awaria, a nie odpowiedź "nie" ani anulowanie, więc wołający dostaje wyjątek.
+    with pytest.raises(wybor._AwariaOkna):
+        wybor._pytaj("Kopia", "Otworzyć?")
+    with pytest.raises(wybor._AwariaOkna):
+        wybor._wybierz_config()
     wybor._komunikat("eLiczydło", "Plik nie istnieje.")
     assert procesy.polecenia == []
     assert [kod for kod, _tresc in zgloszone] == [wybor.ramka.KOD_BRAK_OKNA] * 3
@@ -499,7 +502,8 @@ def test_kod_braku_okna_z_ramki_nie_zglasza_drugi_raz(
     zgloszone: list[tuple[int, str]] = []
     monkeypatch.setattr(wybor.ramka, "zglos_blad_okna", lambda kod, tresc: zgloszone.append((kod, tresc)))
     _procesy(monkeypatch, [wybor.ramka.KOD_BRAK_OKNA], [b""])
-    assert wybor._pytaj("Kopia", "Otworzyć?") is False
+    with pytest.raises(wybor._AwariaOkna):
+        wybor._pytaj("Kopia", "Otworzyć?")
     assert zgloszone == []
 
 
@@ -507,7 +511,8 @@ def test_nieoczekiwany_kod_okna_zglasza_kod_programu(monkeypatch: pytest.MonkeyP
     zgloszone: list[tuple[int, str]] = []
     monkeypatch.setattr(wybor.ramka, "zglos_blad_okna", lambda kod, tresc: zgloszone.append((kod, tresc)))
     _procesy(monkeypatch, [7], [b""])
-    assert wybor._pytaj("Kopia", "Otworzyć?") is False
+    with pytest.raises(wybor._AwariaOkna):
+        wybor._pytaj("Kopia", "Otworzyć?")
     assert [kod for kod, _tresc in zgloszone] == [7]
 
 

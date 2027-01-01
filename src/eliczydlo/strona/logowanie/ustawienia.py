@@ -53,8 +53,21 @@ class UstawieniaLogowania:
 
 
 def czytaj_sekcje_strona(config: Path) -> SekcjaStrona:
-    with config.open("rb") as plik:
-        dane = tomllib.load(plik)
+    try:
+        with config.open("rb") as plik:
+            dane = tomllib.load(plik)
+    except OSError as blad:
+        raise Odmowa(
+            kod="konto.config",
+            komunikat=f"Nie da się przeczytać configu {config}.",
+            co_dalej="Wskaż config serwera, który istnieje i można go czytać.",
+        ) from blad
+    except tomllib.TOMLDecodeError as blad:
+        raise Odmowa(
+            kod="konto.config",
+            komunikat=f"Config {config} nie jest poprawnym plikiem TOML.",
+            co_dalej="Popraw składnię configu serwera albo wskaż inny plik.",
+        ) from blad
     strona = dane.get("strona")
     if not isinstance(strona, dict):
         raise Odmowa(
@@ -65,10 +78,18 @@ def czytaj_sekcje_strona(config: Path) -> SekcjaStrona:
     baza = strona.get("baza_kont")
     origin = strona.get("origin")
     rp_id = strona.get("rp_id")
-    if not isinstance(baza, str) or not isinstance(origin, str) or not isinstance(rp_id, str):
+    # Pusty napis przechodzi sprawdzenie typu, a `baza_kont = ""` wskazywałaby sam katalog configu
+    if not (
+        isinstance(baza, str)
+        and baza.strip()
+        and isinstance(origin, str)
+        and origin.strip()
+        and isinstance(rp_id, str)
+        and rp_id.strip()
+    ):
         raise Odmowa(
             kod="konto.config",
-            komunikat="W sekcji [strona] brakuje baza_kont, origin albo rp_id.",
+            komunikat="W sekcji [strona] brakuje baza_kont, origin albo rp_id, albo któraś jest pusta.",
             co_dalej="Uzupełnij baza_kont, origin i rp_id w configu serwera.",
         )
     return SekcjaStrona(baza_kont=config.parent / baza, origin=origin, rp_id=rp_id)
@@ -84,13 +105,22 @@ def wczytaj_klucz(nazwa: str) -> bytes:
             co_dalej=f"Uruchom stronę przez usługę z poświadczeniem LoadCredentialEncrypted={nazwa}.",
         )
     plik = Path(katalog) / nazwa
-    if not plik.is_file():
+    try:
+        tresc = plik.read_bytes() if plik.is_file() else None
+    except OSError as blad:
+        # Komunikat podaje nazwę poświadczenia, nigdy jego treści
+        raise Odmowa(
+            kod="konto.klucz",
+            komunikat=f"Nie da się przeczytać poświadczenia {nazwa}.",
+            co_dalej=f"Sprawdź, czy usługa strony ma prawo czytać poświadczenie {nazwa}.",
+        ) from blad
+    if tresc is None:
         raise Odmowa(
             kod="konto.klucz",
             komunikat=f"Brak poświadczenia {plik}.",
             co_dalej=f"Dodaj poświadczenie LoadCredentialEncrypted={nazwa} do usługi strony.",
         )
-    tekst = plik.read_bytes().decode("ascii", errors="replace").strip().lower()
+    tekst = tresc.decode("ascii", errors="replace").strip().lower()
     if not _HEX_KLUCZA.fullmatch(tekst):
         raise Odmowa(
             kod="konto.klucz",

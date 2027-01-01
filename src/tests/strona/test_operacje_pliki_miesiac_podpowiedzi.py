@@ -99,6 +99,11 @@ def _organy(k: Kontekst) -> tuple[str, ...]:
     return ORGANY
 
 
+def _lista_plikow(k: Kontekst, d: Rok) -> ListaPlikow:
+    # Lista wymaga adnotacji zwrotu, z której kolumny biorą typ; lambda jej nie ma
+    return ListaPlikow(wiersze=())
+
+
 def _zapisz_podatek(k: Kontekst, d: Podatek) -> Zapisany:
     return Zapisany(id=7, organ=d.organ)
 
@@ -159,7 +164,7 @@ LISTA_ZAPISU = Operacja(
     skutek=Skutek.ZAPIS,
     opis="Zapisuje i pokazuje listę.",
     polecenie=Rok,
-    wykonaj=lambda k, d: ListaPlikow(wiersze=()),
+    wykonaj=_lista_plikow,
     pola=(PoleWejscia("rok", "Rok"),),
     wynik=WynikLista(
         kolumny=(
@@ -176,7 +181,7 @@ LISTA_ODCZYTU = Operacja(
     skutek=Skutek.ODCZYT,
     opis="Pokazuje listę.",
     polecenie=Rok,
-    wykonaj=lambda k, d: ListaPlikow(wiersze=()),
+    wykonaj=_lista_plikow,
     pola=(PoleWejscia("rok", "Rok"),),
     wynik=WynikLista(
         kolumny=(
@@ -302,13 +307,67 @@ def test_lokalnie_pobierz_wszystkie_idzie_na_pokaz_pierwszego_pliku(fasada: Fasa
     assert "/pliki/wszystkie" not in html
 
 
-def test_lista_z_zapisu_ma_pobierz_a_lista_z_odczytu_nie(tmp_path: Path) -> None:
-    rejestr = Rejestr(moduly=(MODUL,))
-    wynik = ListaPlikow(wiersze=(WierszPlikow(id=1, plik_a="plik-a", plik_b="plik-b"),))
-    czynnosc = operacje._pobierz_z_wyniku(_ustawienia(Tryb.SERWER), rejestr.operacja(LISTA_ZAPISU.klucz), wynik)
-    assert czynnosc is not None
-    assert czynnosc.adres == "/pliki/wszystkie?klucz=plik-a&klucz=plik-b"
-    assert operacje._pobierz_z_wyniku(_ustawienia(Tryb.SERWER), rejestr.operacja(LISTA_ODCZYTU.klucz), wynik) is None
+def _wynik_listy_plikow() -> ListaPlikow:
+    return ListaPlikow(wiersze=(WierszPlikow(id=1, plik_a="plik-a", plik_b="plik-b"),))
+
+
+def test_zapisany_wynik_listy_pokazuje_pobierz_wszystkie_na_wykonaniu(
+    fasada: Fasada, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Zapis listy idzie na `/wykonania/{id}`, a tam wynik jest tym samym widokiem co po odczycie
+    wykonanie = Wykonanie(
+        id_polecenia=ID,
+        operacja=LISTA_ZAPISU.klucz,
+        stan=StanWykonania.WYKONANE,
+        wynik=_wynik_listy_plikow(),
+        odmowa=None,
+        powtorka=False,
+    )
+    monkeypatch.setattr(operacje, "stan", lambda k, op, id_: wykonanie if op.klucz == LISTA_ZAPISU.klucz else None)
+    html = _klient(tmp_path, Tryb.SERWER).get(f"/wykonania/{ID}").text
+    assert "Pobierz wszystkie" in html
+    assert 'href="/pliki/wszystkie?klucz=plik-a&amp;klucz=plik-b"' in html
+
+
+def test_zapisany_wynik_listy_lokalnie_otwiera_pierwszy_plik(
+    fasada: Fasada, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wykonanie = Wykonanie(
+        id_polecenia=ID,
+        operacja=LISTA_ZAPISU.klucz,
+        stan=StanWykonania.WYKONANE,
+        wynik=_wynik_listy_plikow(),
+        odmowa=None,
+        powtorka=False,
+    )
+    monkeypatch.setattr(operacje, "stan", lambda k, op, id_: wykonanie if op.klucz == LISTA_ZAPISU.klucz else None)
+    html = _klient(tmp_path, Tryb.LOKALNY).get(f"/wykonania/{ID}").text
+    assert 'action="/pliki/plik-a/pokaz"' in html
+    assert "/pliki/wszystkie" not in html
+
+
+def test_zapisany_wynik_z_jednym_plikiem_nie_ma_pobierz_wszystkie(
+    fasada: Fasada, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wynik = ListaPlikow(wiersze=(WierszPlikow(id=1, plik_a="plik-a", plik_b=""),))
+    wykonanie = Wykonanie(
+        id_polecenia=ID,
+        operacja=LISTA_ZAPISU.klucz,
+        stan=StanWykonania.WYKONANE,
+        wynik=wynik,
+        odmowa=None,
+        powtorka=False,
+    )
+    monkeypatch.setattr(operacje, "stan", lambda k, op, id_: wykonanie if op.klucz == LISTA_ZAPISU.klucz else None)
+    html = _klient(tmp_path, Tryb.SERWER).get(f"/wykonania/{ID}").text
+    assert "Pobierz wszystkie" not in html
+
+
+def test_lista_odczytu_nie_ma_pobierz_wszystkie(fasada: Fasada, tmp_path: Path) -> None:
+    fasada.wynik_odczytu = _wynik_listy_plikow()
+    html = _klient(tmp_path, Tryb.SERWER).get("/op/bank/lista_odczytu?rok=2026").text
+    assert "/pliki/plik-a" in html
+    assert "Pobierz wszystkie" not in html
 
 
 def test_zapis_z_dniem_konczy_sie_na_miesiacu_zapisu_z_ramy_nie(fasada: Fasada, tmp_path: Path) -> None:

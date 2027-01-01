@@ -112,7 +112,6 @@
 
     siatka = document.createElement("div");
     siatka.className = "kalendarz-siatka";
-    siatka.setAttribute("role", "grid");
 
     dialog.appendChild(gora);
     dialog.appendChild(siatka);

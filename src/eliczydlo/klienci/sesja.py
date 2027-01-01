@@ -248,7 +248,7 @@ def otworz_baze_do_odczytu(cfg: Konfiguracja) -> sqlite3.Connection:
             kod="baza.baza_przeniesiona",
         )
     sciezka = cfg.sciezka("baza_danych")
-    db.odmow_przy_przeniesieniu(sciezka)
+    db.odmow_przy_przeniesieniu(sciezka, cfg=cfg)
     if not sciezka.is_file():
         raise BazaError(
             "Plik bazy podmiotu nie istnieje. Serwer MCP nie zakłada nowej bazy.\n"
@@ -322,7 +322,7 @@ def migruj_z_zrzutem(
             f"CO ZROBIĆ: `eliczydlo serwis migruj` na {adres}.", kod="baza.baza_przeniesiona"
         )
     sciezka = cfg.sciezka("baza_danych")
-    db.odmow_przy_przeniesieniu(sciezka)
+    db.odmow_przy_przeniesieniu(sciezka, cfg=cfg)
     zrzut: Path | None = None
     if sciezka.is_file():
         tylko_odczyt = sqlite3.connect(f"{sciezka.resolve().as_uri()}?mode=ro", uri=True)
