@@ -540,15 +540,28 @@ def _czynny(
         return []
     if opis.klucz_gdy is not None and opis.klucz_gdy not in kolumny:
         return []
-    if "cofa_id" not in kolumny:
-        raise ValueError(f"Tabela {tabela}: klucz czynny wymaga kolumny cofa_id.")
     gdy_nowy = "" if opis.klucz_gdy is None else f" AND NEW.{opis.klucz_gdy} IS NOT NULL"
     gdy_stary = "" if opis.klucz_gdy is None else f" AND s.{opis.klucz_gdy} IS NOT NULL"
     klucz = " AND ".join(f"s.{_kol(k)} IS NEW.{_kol(k)}" for k in opis.klucz_czynny)
+    if opis.klasa is Klasa.ZAPIS:
+        # Zapis nie ma `cofa_id`. Czynny jest wiersz, którego nie odwrócił storno, a sam storno
+        # nie jest czynny.
+        nowy = "NEW.rodzaj_zapisu <> 'storno'"
+        stary = "s.rodzaj_zapisu <> 'storno'"
+        odwrocony = (
+            f"NOT EXISTS (SELECT 1 FROM {tabela} c "
+            "WHERE c.koryguje_id = s.id AND c.rodzaj_zapisu = 'storno')"
+        )
+    else:
+        if "cofa_id" not in kolumny:
+            raise ValueError(f"Tabela {tabela}: klucz czynny wymaga kolumny cofa_id.")
+        nowy = "NEW.cofa_id IS NULL"
+        stary = "s.cofa_id IS NULL"
+        odwrocony = f"NOT EXISTS (SELECT 1 FROM {tabela} c WHERE c.cofa_id = s.id)"
     warunek = (
-        f"NEW.cofa_id IS NULL{gdy_nowy} AND EXISTS (\n"
-        f"    SELECT 1 FROM {tabela} s WHERE {klucz}{gdy_stary} AND s.cofa_id IS NULL\n"
-        f"    AND NOT EXISTS (SELECT 1 FROM {tabela} c WHERE c.cofa_id = s.id))"
+        f"{nowy}{gdy_nowy} AND EXISTS (\n"
+        f"    SELECT 1 FROM {tabela} s WHERE {klucz}{gdy_stary} AND {stary}\n"
+        f"    AND {odwrocony})"
     )
     return [
         _wyzwalacz(

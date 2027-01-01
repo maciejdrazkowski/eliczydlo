@@ -172,12 +172,13 @@ def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia
     sprawdz_odtworzenie(stara, kopia.plik)
     nowa = sciezka_nowej(stara)
     wpis = ostatni_wpis(kopia.plik)
+    # Odsunięcie dotyczy tylko uszkodzonej nowej bazy, a tej może nie być, bo odtworzenie może założyć ją od zera.
+    skutki = [f"Nowa baza {nowa.name} powstanie z kopii {kopia.nazwa}."]
+    if nowa.exists():
+        skutki.append("Uszkodzona nowa baza razem z dziennikiem zostanie odsunięta pod nową nazwę, nie skasowana.")
     # Odtworzenie cofa dane do chwili kopii, więc ostatni wpis trzeba pokazać przed potwierdzeniem.
     return PodgladOdtworzenia(
-        skutki=(
-            f"Nowa baza {nowa.name} powstanie z kopii {kopia.nazwa}.",
-            "Uszkodzona nowa baza razem z dziennikiem zostanie odsunięta pod nową nazwę, nie skasowana.",
-        ),
+        skutki=tuple(skutki),
         kopia=kopia.nazwa,
         utworzono=kopia.utworzono.isoformat(),
         ostatni_wpis="brak wpisów" if wpis is None else wpis.isoformat(),
@@ -225,9 +226,9 @@ def _zapisany_odtworzenia(k: KontekstProgramu, d: OdtworzKopie) -> OdtworzonaKop
 def _slad_odtworzenia(
     k: KontekstProgramu, id_polecenia: str, kopia: Path, dane_json: str, wynik: OdtworzonaKopia
 ) -> Callable[[sqlite3.Connection], None] | None:
-    # Ślad idzie do nowej bazy w tej samej transakcji co odtworzenie. Kopia, która już go niesie, dostaje go drugi raz
-    # tylko wtedy, gdy to to samo polecenie. Ślad z innymi danymi odmawia przed zmianą plików, bo odsunięcie uszkodzonej
-    # bazy jest już nieodwracalne.
+    # Ślad idzie do nowej bazy w tej samej transakcji co odtworzenie. Kopia może już go nieść z tym samym poleceniem
+    # i danymi. Wtedy przenosi się razem z plikiem, więc nic nie dopisujemy. Ślad z innymi danymi odmawia przed zmianą
+    # plików, bo odsunięcie uszkodzonej bazy jest już nieodwracalne.
     with closing(otworz(kopia, tylko_odczyt=True)) as conn:
         istniejacy = wykonania.czytaj(conn, id_polecenia)
     if istniejacy is None:
@@ -297,11 +298,18 @@ def _zdanie_sprawdzenia(w: Raport) -> str:
 
 
 def _zdanie_dowodu(w: Raport) -> str:
-    if not w.zgodny:
-        return "Dowód niezgodny z kopią. Nowe księgi się nie przełączą."
+    # Odmowa z budowy mówi, czemu przełączenia nie będzie, więc idzie przed dowodem.
+    # Sprawy są zawsze, także gdy dowód jest niezgodny, bo użytkownik musi wiedzieć, co rozstrzygnąć.
+    czesci: list[str] = []
+    if w.odmowy:
+        pierwsza = w.odmowy[0]
+        czesci.append(f"{pierwsza.opis} {pierwsza.co_dalej}")
+    elif not w.zgodny:
+        czesci.append("Dowód niezgodny z kopią. Nowe księgi się nie przełączą.")
     if w.sprawy:
-        return f"Otwarte sprawy: {len(w.sprawy)}. Rozstrzygnij je i sprawdź ponownie."
-    return "Dowód zgodny, bez otwartych spraw."
+        opisy = "; ".join(s.opis for s in w.sprawy)
+        czesci.append(f"Otwarte sprawy: {len(w.sprawy)} ({opisy}). Rozstrzygnij je i sprawdź ponownie.")
+    return " ".join(czesci) if czesci else "Dowód zgodny, bez otwartych spraw."
 
 
 def _zdanie_zmiany(z: ZmianaLiczenia) -> str:
@@ -314,7 +322,7 @@ def _zdanie_zgody(w: ZatwierdzonyRaport) -> str:
 
 def _zdanie_przelaczenia(w: WynikPrzelaczenia) -> str:
     if w.powtorzone:
-        return "Firma była już w nowych księgach. Przerwane przełączenie zostało dokończone."
+        return "Firma jest w nowych księgach po tym przełączeniu."
     return "Firma przełączona na nowe księgi."
 
 

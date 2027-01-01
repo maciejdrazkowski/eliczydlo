@@ -83,9 +83,10 @@ def test_nowy_plik_ze_znacznikiem_cofnieto_to_nowa_a_naprawa_ustawia_przelaczono
     assert stan_firmy(stara) is StanFirmy.NOWA
 
 
-def test_naprawa_brakujacego_znacznika_zapisuje_przelaczono_ze_stanem_plikow(tmp_path: Path) -> None:
+def test_naprawa_brakujacego_znacznika_nie_zapisuje_stanu_plikow(tmp_path: Path) -> None:
+    # Stary plik może się zmienić przed naprawą, więc jego rozmiar i czas nie są punktem odniesienia. Puste pola
+    # każą alarmowi porównać skróty tabel.
     stara = _scena(tmp_path, nowy=True, znacznik=None, stary=True)
-    rozmiar_starej = stara.stat().st_size
 
     napraw_znacznik(stara)
 
@@ -94,8 +95,8 @@ def test_naprawa_brakujacego_znacznika_zapisuje_przelaczono_ze_stanem_plikow(tmp
         "stan": "przelaczono",
         "czas": None,
         "id_polecenia": None,
-        "stary_rozmiar": rozmiar_starej,
-        "stary_zmieniono_ns": stara.stat().st_mtime_ns,
+        "stary_rozmiar": None,
+        "stary_zmieniono_ns": None,
         "wal_rozmiar": None,
         "wal_zmieniono_ns": None,
     }

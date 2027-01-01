@@ -12,7 +12,7 @@ import importlib
 import json
 from collections.abc import Mapping
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import cast
@@ -20,7 +20,8 @@ from typing import cast
 import eliczydlo
 from eliczydlo.przepisy import zbior
 from eliczydlo.przeniesienie import gotowosc
-from eliczydlo.przeniesienie.cel import WyborSprawy
+from eliczydlo.przeniesienie import wartosci as odczyt
+from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, Pochodzenie, WyborSprawy
 from eliczydlo.przeniesienie.dowod import dowod, skrot_tabeli
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania, zaladuj
 from eliczydlo.przeniesienie.liczenie import KontrolaLiczenia, ZmianaLiczenia
@@ -97,7 +98,10 @@ def zbuduj(
             # Wszystkie niegotowe moduły w jednej odmowie, żeby użytkownik widział pełną listę naraz.
             raise odmowa_niegotowych(brak, plan.niegotowe_tabele)
         skrot = _skrot(z, nazwy, wybory)
+        # Wiersze obcego podmiota i nieczytelnego ENTITY_ID liczy się przed ładowaniem, a odmowy scala po nim z odmowami modułów.
+        przeglad = _przeglad_entity(z, opisy)
         wynik = _ladowanie(z, nowa, moduly, wybory, zegar)
+        wynik = replace(wynik, odmowy=_bez_powtorek(wynik.odmowy, przeglad.obce, przeglad.nieczytelne))
         znikajace = _znikajace_klucze(z.konfiguracja)
     finally:
         z.zamknij()
@@ -359,6 +363,133 @@ def _ladowanie(
         raise
     conn.close()
     return wynik
+
+
+_KOD_OBCY_PODMIOT = "przeniesienie.obcy_podmiot"
+
+
+@dataclass(frozen=True, slots=True)
+class _Przeglad:
+    """Wiersze z kolumnami ENTITY_ID: cudzy podmiot i zapis, którego nie da się odczytać."""
+
+    # Tabela i wiersze cudzego podmiotu.
+    obce: dict[str, tuple[Pochodzenie, ...]]
+    # Wiersze, których ENTITY_ID nie jest tekstem w UTF-8. Każdy dostaje odmowę z tabelą i numerem wiersza.
+    nieczytelne: tuple[OdmowaPrzeniesienia, ...]
+
+
+def _entity_podmiotu(z: Zrodlo) -> str | None:
+    wiersz = next(iter(z.wiersze("podmiot")), None)
+    if wiersz is None:
+        return None
+    try:
+        return odczyt.tekst(wiersz["entity_id"])
+    except odczyt.ZlaWartosc:
+        # Bez identyfikatora podmiotu nie wiadomo, czyje są pozostałe wiersze, więc odmowa idzie przed ładowaniem.
+        raise Odmowa(
+            kod=odczyt.KOD_ZLA_WARTOSC,
+            komunikat=(
+                f"Wiersz podmiot nr {wiersz['id']} ma identyfikator podmiotu, którego nie da się odczytać jako tekst "
+                "w UTF-8. Bez niego nie wiadomo, czyje są pozostałe wiersze."
+            ),
+            co_dalej="Popraw identyfikator podmiotu w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+        ) from None
+
+
+def _przeglad_entity(z: Zrodlo, opisy: tuple[OpisModulu, ...]) -> _Przeglad:
+    """Wiersze starej bazy z cudzym podmiotem albo z nieczytelnym ENTITY_ID, po kolumnach ENTITY_ID z opisów.
+
+    Nowa baza ma jednego podmiotu (`podmiot` ma CHECK id = 1), więc cudzy wiersz nie może się tam przenieść.
+    Pusty identyfikator nie niesie informacji. Bez wiersza `podmiot` nie ma z czym porównać, więc cudzych nie ma,
+    ale nieczytelny zapis zgłasza się zawsze, bo to błąd danych. Wiersz nieczytelny nie liczy się ani do swoich,
+    ani do cudzych, bo nie wiadomo, czyj jest.
+    """
+    podmiot = _entity_podmiotu(z)
+    obce: dict[str, tuple[Pochodzenie, ...]] = {}
+    nieczytelne: list[OdmowaPrzeniesienia] = []
+    przejrzane: set[str] = set()
+    for opis in opisy:
+        for tabela in opis.tabele:
+            kolumny = tuple(k for k, typ in tabela.kolumny.items() if typ is TypKolumny.ENTITY_ID)
+            # Tabela bez kolumny ENTITY_ID nie jest tu czytana, więc jej brak w schemacie nie ma znaczenia.
+            # Tabela z kilku opisów wchodzi raz, żeby jej wiersz nie dostał dwóch odmów.
+            if not kolumny or tabela.stara in przejrzane:
+                continue
+            przejrzane.add(tabela.stara)
+            cudze: list[Pochodzenie] = []
+            for w in z.wiersze(tabela.stara):
+                pochodzenie = Pochodzenie(tabela.stara, _stare_id(w, tabela.klucz))
+                wartosci: list[str | None] = []
+                nieczytelna: str | None = None
+                for kolumna in kolumny:
+                    try:
+                        wartosci.append(odczyt.tekst(w[kolumna]))
+                    except odczyt.ZlaWartosc:
+                        nieczytelna = kolumna
+                        break
+                if nieczytelna is not None:
+                    nieczytelne.append(_nieczytelny_entity(pochodzenie, nieczytelna))
+                elif podmiot is not None and any(_obcy(wartosc, podmiot) for wartosc in wartosci):
+                    cudze.append(pochodzenie)
+            if cudze:
+                obce[tabela.stara] = tuple(cudze)
+    return _Przeglad(obce=obce, nieczytelne=tuple(nieczytelne))
+
+
+def _nieczytelny_entity(pochodzenie: Pochodzenie, kolumna: str) -> OdmowaPrzeniesienia:
+    return OdmowaPrzeniesienia(
+        kod=odczyt.KOD_ZLA_WARTOSC,
+        zrodla=(pochodzenie,),
+        opis=(
+            f"Wiersz {pochodzenie.stara_tabela} nr {pochodzenie.stare_id}: pole {kolumna} nie jest tekstem w UTF-8, "
+            "więc nie wiadomo, czyj jest wiersz. Raport nie jest zgodny, dopóki wiersz nie jest poprawny."
+        ),
+        co_dalej="Popraw ten wiersz w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+    )
+
+
+def _obcy(wartosc: str | None, podmiot: str) -> bool:
+    return bool(wartosc) and wartosc != podmiot
+
+
+def _stare_id(w: Mapping[str, int | float | str | bytes | None], klucz: tuple[str, ...]) -> str:
+    # Ten sam zapis co w dowodzie i w `przeniesienie_id`: jedna kolumna jako tekst, wiele jako lista JSON.
+    if len(klucz) == 1:
+        return _tekst_klucza(w[klucz[0]])
+    return json.dumps([_tekst_klucza(w[k]) for k in klucz], ensure_ascii=False)
+
+
+def _tekst_klucza(wartosc: int | float | str | bytes | None) -> str:
+    return "NULL" if wartosc is None else str(wartosc)
+
+
+def _bez_powtorek(
+    odmowy: tuple[OdmowaPrzeniesienia, ...],
+    obce: Mapping[str, tuple[Pochodzenie, ...]],
+    nieczytelne: tuple[OdmowaPrzeniesienia, ...] = (),
+) -> tuple[OdmowaPrzeniesienia, ...]:
+    """Odmowy modułów i kontroli ENTITY_ID bez dwóch odmów na ten sam wiersz.
+
+    Wpłaty, czynności i wpisy dziennika moduły odmawiają same, po wierszu, więc ich wierszy tu nie zgłasza się drugi raz.
+    Pozostałe tabele dostają jedną odmowę z nazwą tabeli i liczbą wierszy.
+    Wiersz z nieczytelnym ENTITY_ID, który moduł już odrzucił z jakiegokolwiek powodu, nie dostaje drugiej odmowy.
+    """
+    pokryte = {(z.stara_tabela, z.stare_id) for o in odmowy if o.kod == _KOD_OBCY_PODMIOT for z in o.zrodla}
+    nowe: list[OdmowaPrzeniesienia] = []
+    for tabela, wiersze in obce.items():
+        reszta = tuple(z for z in wiersze if (z.stara_tabela, z.stare_id) not in pokryte)
+        if reszta:
+            nowe.append(
+                OdmowaPrzeniesienia(
+                    kod=_KOD_OBCY_PODMIOT,
+                    zrodla=reszta,
+                    opis=f"Tabela {tabela} ma zapisy innego podmiotu niż przenoszony, liczba wierszy: {len(reszta)}.",
+                    co_dalej="Usuń wiersze obcego podmiotu ze starej bazy przed przeniesieniem.",
+                )
+            )
+    odmowane = {(z.stara_tabela, z.stare_id) for o in odmowy for z in o.zrodla}
+    nowe.extend(o for o in nieczytelne if not any((z.stara_tabela, z.stare_id) in odmowane for z in o.zrodla))
+    return (*odmowy, *nowe)
 
 
 _OSOBA_BUDOWY = "przeniesienie"

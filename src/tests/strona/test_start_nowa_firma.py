@@ -42,6 +42,8 @@ def _dane(katalog: Path, **zmiany: str) -> dict[str, str]:
         "nazwa": "Firma przykładowa",
         "forma": "JDG",
         "opodatkowanie": "SKALA",
+        # JDG na skali ma dwie księgi, więc bez wyboru program odmawia przy polu Księga
+        "ksiega": "KPIR",
         "vat": "ZWOLNIONY",
         "data_rozpoczecia": "2027-01-01",
         "katalog": str(katalog),
@@ -162,6 +164,7 @@ def test_start_bez_configu_zamkniecie_i_ponowny_start_zakladaja_w_domyslnym_kata
         ("vat", "Wybierz status VAT."),
         ("data_rozpoczecia", "Podaj dzień rozpoczęcia firmy."),
         ("katalog", "Wpisz katalog firmy."),
+        ("ksiega", "Wybierz księgę."),
     ],
 )
 def test_pusty_wybor_to_odmowa_przy_polu_i_nic_nie_powstaje(
@@ -336,18 +339,31 @@ def test_niedopuszczalna_forma_odmawia_i_nic_nie_powstaje(
 def test_spolka_cywilna_bez_ksiegi_odmawia_przy_polu_ksiega(
     tmp_path: Path, ust: UstawieniaStrony, klient: TestClient, gotowe: None, otwarte: list[str]
 ) -> None:
-    # Spółka cywilna musi mieć księgę: bez niej odmowa nazywa pole Księga, a nic nie powstaje
+    # Spółka cywilna ma kilka ksiąg, więc bez wyboru odmowa nazywa pole Księga, a nic nie powstaje
     katalog = tmp_path / "firma"
     odpowiedz = klient.post(
         "/pierwsze-uruchomienie",
-        data=_dane(katalog, forma="SPOLKA_CYWILNA", opodatkowanie="U_WSPOLNIKOW", vat="CZYNNY"),
+        data=_dane(katalog, forma="SPOLKA_CYWILNA", opodatkowanie="U_WSPOLNIKOW", vat="CZYNNY", ksiega=""),
     )
     assert odpowiedz.status_code == 422
-    assert "Nie wybrano księgi spółki cywilnej" in odpowiedz.text
-    assert "rdzen.ksiega_brak" in odpowiedz.text
+    assert "Wybierz księgę." in odpowiedz.text
     assert not katalog.exists()
     assert _wpisy(ust) == []
     assert otwarte == []
+
+
+def test_brak_ksiegi_spolki_cywilnej_to_odmowa_pola_ksiega(tmp_path: Path) -> None:
+    formularz = FormData(
+        list(
+            _dane(
+                tmp_path / "firma", forma="SPOLKA_CYWILNA", opodatkowanie="U_WSPOLNIKOW", vat="CZYNNY", ksiega=""
+            ).items()
+        )
+    )
+    with pytest.raises(Odmowa) as blad:
+        start._polecenie_nowej(formularz)
+    assert blad.value.kod == "strona.pole_wymagane"
+    assert blad.value.pole == "ksiega"
 
 
 def test_karta_podatkowa_odmawia_z_komunikatem_uslugi(

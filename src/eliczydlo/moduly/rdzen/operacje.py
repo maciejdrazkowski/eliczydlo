@@ -99,11 +99,14 @@ NAZWY_VAT: Nazwy = (
 
 
 def _zdanie_przepisu(w: WynikPrzepisu) -> str:
-    # Wynik pokazuje wartość z podstawą, termin wzorem słowami i odmowę z podstawą
+    # Wynik pokazuje wartość z podstawą, termin wzorem słowami, wiersze tabeli i odmowę z podstawą
     # ostatniej znanej wersji oraz tym, co dalej. Brzmienie tekstu ustawy nie wchodzi w jedno zdanie. Stan prawny dzień-miesiąc-rok jak w reszcie programu.
     czesci = [_zdanie_wartosci(wartosc) for wartosc in w.wartosci]
     if w.termin_opis:
         czesci.append(_z_kropka(w.termin_opis))
+    if w.obowiazuje:
+        czesci.append("Przepis obowiązuje w tym dniu.")
+    czesci.extend(w.tabela_opis)
     if w.odmowa is not None:
         czesci.append(_zdanie_odmowy(w.odmowa))
     if not czesci:
@@ -114,6 +117,15 @@ def _zdanie_przepisu(w: WynikPrzepisu) -> str:
 def _zdanie_wartosci(wartosc: Wartosc) -> str:
     podstawy = "; ".join(f"{podstawa.jednostka} ({podstawa.eli})" for podstawa in wartosc.podstawy)
     return f"Wartość {wartosc_tekst(wartosc.wartosc, wartosc.jednostka)} wynika z: {podstawy}."
+
+
+def _zdanie_wysylki(w: WynikWysylkiKopii) -> str:
+    # Skasowane kopie lokalne i nieudane kasowania idą do wyniku, bo użytkownik nie zagląda do dziennika.
+    czesci = [f"Wysłano kopię {w.nazwa} do: {', '.join(w.cele)}."]
+    if w.skasowane:
+        czesci.append(f"Skasowano kopie lokalne: {', '.join(w.skasowane)}.")
+    czesci.extend(_z_kropka(uwaga) for uwaga in w.uwagi)
+    return " ".join(czesci)
 
 
 def _zdanie_odmowy(o: OpisOdmowy) -> str:
@@ -233,7 +245,7 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
                 "Tak: gdy dziś jest już udana kopia, nie robi nowej.",
             ),
         ),
-        wynik=WynikKarta(lambda w: f"Kopia {w.nazwa_pliku or ''} jest gotowa."),
+        wynik=WynikKarta(lambda w: f"Kopia {usluga.nazwa_pliku_kopii(w)} jest gotowa."),
         cofniecie="Kopia nie zmienia danych firmy. Starej kopii program nie kasuje.",
         menu=Menu("Ustawienia", 20),
     ),
@@ -252,7 +264,7 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
                 "Tak: gdy dziś jest już udana kopia, wysyła ją zamiast nowej.",
             ),
         ),
-        wynik=WynikKarta(lambda w: f"Wysłano kopię {w.nazwa} do: {', '.join(w.cele)}."),
+        wynik=WynikKarta(_zdanie_wysylki),
         cofniecie="Wysłanej kopii program nie cofa u celu. Usuń ją tam ręcznie, gdy nie jest potrzebna.",
     ),
     Operacja(

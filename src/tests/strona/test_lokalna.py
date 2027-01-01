@@ -6,6 +6,7 @@ Czas biletu idzie przez wstrzykiwany zegar, żeby 59 s i 61 s nie trwały napraw
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import logging
@@ -19,7 +20,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,9 +29,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from eliczydlo import wejscie_cli
+from eliczydlo.moduly.rdzen.dane import ZrobKopie
+from eliczydlo.operacje.deklaracja import StanWykonania
+from eliczydlo.operacje.srodowisko import Srodowisko, srodowisko_programu
+from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
 from eliczydlo.przeniesienie import blokada
 from eliczydlo.silnik.baza import migruj, otworz
-from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.silnik.baza.kopia import KATALOG_KOPII, kopie
+from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import (
     NAZWA_NOWEJ_BAZY,
     NAZWA_ZNACZNIKA,
@@ -49,6 +56,7 @@ from eliczydlo.strona.lokalna import (
     NAZWA_STANU,
     Bilety,
     SesjeLokalne,
+    _kopie_dzienne,
     _podlacz_trasy,
     _zajmij_blokade,
     uruchom_lokalna,
@@ -60,6 +68,9 @@ from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 CZAS_CZEKANIA_S = 10.0
 KLUCZ_TESTOWY = "klucz-testowy"
 NIP = "1122004005"
+NIP_DRUGI = "1234563218"
+DZIEN_1 = datetime(2027, 1, 1, 9, 0, tzinfo=WARSZAWA)
+DZIEN_2 = datetime(2027, 1, 2, 9, 0, tzinfo=WARSZAWA)
 
 
 def _ustawienia(
@@ -280,13 +291,13 @@ def test_post_bilet_z_kluczem_wydaje_nowy_bilet() -> None:
     assert str(odpowiedz.json()["wejscie"]).startswith("/start?bilet=")
 
 
-def _config_firmy(tmp_path: Path, stan: str) -> Path:
+def _config_firmy(tmp_path: Path, stan: str, nip: str = NIP) -> Path:
     """config.toml firmy NIP w stanie STARA, ZAGUBIONA albo NOWA. Baza NOWA jest migrowana, bo zadania w tle ją otwierają."""
-    dom = tmp_path / NIP
+    dom = tmp_path / nip
     dom.mkdir()
     config = dom / "config.toml"
     config.write_text(
-        f'[firma]\nnip = "{NIP}"\nnazwa = "Firma {NIP}"\n\n[sciezki]\nbaza_danych = "stara.sqlite"\n',
+        f'[firma]\nnip = "{nip}"\nnazwa = "Firma {nip}"\n\n[sciezki]\nbaza_danych = "stara.sqlite"\n',
         encoding="utf-8",
     )
     if stan == "STARA":
@@ -620,3 +631,196 @@ def test_blad_zapisu_znacznika_przy_starcie_nie_przerywa_startu(
     finally:
         _zakoncz(serwer)
     assert "brak miejsca na dysku" in caplog.text
+
+
+def _jedna_nowa_firma(tmp_path: Path) -> Path:
+    """Firma NIP w rejestrze w stanie NOWA. Zwraca config."""
+    _firma_w_rejestrze(tmp_path, "NOWA")
+    return (tmp_path / NIP / "config.toml").resolve()
+
+
+def _dwie_nowe_firmy(tmp_path: Path) -> tuple[Path, Path]:
+    """Dwie firmy NOWA w rejestrze, w kolejności dopisania. Zwraca ich configi."""
+    config_a = _jedna_nowa_firma(tmp_path)
+    config_b = _config_firmy(tmp_path, "NOWA", NIP_DRUGI)
+    dopisz_firme(tmp_path / "podmioty.toml", WpisFirmy(id=NIP_DRUGI, nazwa=f"Firma {NIP_DRUGI}", config=config_b))
+    return config_a, config_b
+
+
+def _ust_kopii(tmp_path: Path) -> UstawieniaStrony:
+    return _ustawienia(tmp_path / "stan", tmp_path)
+
+
+def _srodowisko(dzien: datetime) -> Srodowisko:
+    # Zegar stały, żeby dzienna kopia nie zależała od godziny, o której biegną testy.
+    return dataclasses.replace(srodowisko_programu(), zegar=Zegar(staly=dzien))
+
+
+def _kopie_firmy(config: Path) -> tuple[str, ...]:
+    return tuple(kopia.nazwa for kopia in kopie(config.parent / KATALOG_KOPII))
+
+
+def _stany_kopii(config: Path) -> list[str]:
+    # Stany wierszy `rdzen.kopia_zrob` w bazie firmy, czytane tylko do odczytu.
+    conn = sqlite3.connect(config.parent / NAZWA_NOWEJ_BAZY)
+    try:
+        wiersze = conn.execute("SELECT stan FROM wykonanie_operacji WHERE operacja = 'rdzen.kopia_zrob'").fetchall()
+    finally:
+        conn.close()
+    return [stan for (stan,) in wiersze]
+
+
+def test_pierwszy_start_tworzy_jedna_kopie_i_wpis_udany(tmp_path: Path) -> None:
+    config = _jedna_nowa_firma(tmp_path)
+
+    _kopie_dzienne(_ust_kopii(tmp_path), threading.Event(), _srodowisko(DZIEN_1))
+
+    assert len(_kopie_firmy(config)) == 1
+    assert _stany_kopii(config) == ["wykonane"]
+
+
+def test_drugi_start_tego_samego_dnia_nie_tworzy_drugiego_pliku(tmp_path: Path) -> None:
+    config = _jedna_nowa_firma(tmp_path)
+    ust = _ust_kopii(tmp_path)
+    _kopie_dzienne(ust, threading.Event(), _srodowisko(DZIEN_1))
+
+    _kopie_dzienne(ust, threading.Event(), _srodowisko(DZIEN_1))
+
+    assert len(_kopie_firmy(config)) == 1
+
+
+def test_kopia_zrobiona_recznie_wczesniej_tego_dnia_blokuje_start(tmp_path: Path) -> None:
+    config = _jedna_nowa_firma(tmp_path)
+    sr = _srodowisko(DZIEN_1)
+    # Wiersz poleceń zleca kopię bez `raz_dziennie`, więc ta kopia powstaje zawsze i liczy się jako dzisiejsza.
+    wynik = wykonaj(
+        sr,
+        Zlecenie(
+            config=config,
+            wykonawca=Wykonawca(osoba="Anna Testowa", wejscie=Wejscie.CLI),
+            op=sr.rejestr.operacja("rdzen.kopia_zrob"),
+            dane=ZrobKopie(),
+            id_polecenia=sr.nowe_id(),
+        ),
+    )
+    assert wynik.stan is StanWykonania.WYKONANE
+    assert len(_kopie_firmy(config)) == 1
+
+    _kopie_dzienne(_ust_kopii(tmp_path), threading.Event(), sr)
+
+    assert len(_kopie_firmy(config)) == 1
+
+
+def test_nastepnego_dnia_wedlug_zegara_powstaje_nowa_kopia(tmp_path: Path) -> None:
+    config = _jedna_nowa_firma(tmp_path)
+    ust = _ust_kopii(tmp_path)
+    _kopie_dzienne(ust, threading.Event(), _srodowisko(DZIEN_1))
+
+    _kopie_dzienne(ust, threading.Event(), _srodowisko(DZIEN_2))
+
+    assert len(_kopie_firmy(config)) == 2
+
+
+def test_tryb_kopia_nie_zleca_kopii_dziennej(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    zlecone: list[object] = []
+    monkeypatch.setattr(modul_lokalnej, "wykonaj", lambda _sr, zlecenie: zlecone.append(zlecenie))
+    config = _jedna_nowa_firma(tmp_path)
+
+    serwer = _uruchom(tmp_path, config, Tryb.KOPIA)
+    _zakoncz(serwer)
+
+    assert zlecone == []
+    assert _kopie_firmy(config) == ()
+
+
+def test_odmowa_jednej_firmy_idzie_do_logu_a_druga_dostaje_kopie(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config_a, config_b = _dwie_nowe_firmy(tmp_path)
+    # Katalog kopii, który jest plikiem, nie pozwala zrobić kopii, więc operacja odmawia bez wyjątku.
+    (config_a.parent / KATALOG_KOPII).write_text("to nie katalog", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING):
+        _kopie_dzienne(_ust_kopii(tmp_path), threading.Event(), _srodowisko(DZIEN_1))
+
+    assert len(_kopie_firmy(config_b)) == 1
+    assert str(config_a) in caplog.text
+    assert "kopia powstanie przy następnym starcie" in caplog.text
+
+
+def test_wyjatek_jednej_firmy_idzie_do_logu_a_druga_dostaje_kopie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    config_a, config_b = _dwie_nowe_firmy(tmp_path)
+    prawdziwa = modul_lokalnej.wykonaj
+
+    def z_wyjatkiem(sr: Srodowisko, zlecenie: Any) -> Any:
+        if zlecenie.config == config_a:
+            raise RuntimeError("wybuch w pierwszej firmie")
+        return prawdziwa(sr, zlecenie)
+
+    monkeypatch.setattr(modul_lokalnej, "wykonaj", z_wyjatkiem)
+
+    with caplog.at_level(logging.WARNING):
+        _kopie_dzienne(_ust_kopii(tmp_path), threading.Event(), _srodowisko(DZIEN_1))
+
+    assert _kopie_firmy(config_a) == ()
+    assert len(_kopie_firmy(config_b)) == 1
+    assert str(config_a) in caplog.text
+    assert "wybuch w pierwszej firmie" in caplog.text
+    assert "kopia powstanie przy następnym starcie" in caplog.text
+
+
+def test_stop_przed_nastepna_firma_nie_zaczyna_kopii(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config_a, config_b = _dwie_nowe_firmy(tmp_path)
+    stop = threading.Event()
+    prawdziwa = modul_lokalnej.wykonaj
+
+    def po_pierwszej(sr: Srodowisko, zlecenie: Any) -> Any:
+        wynik = prawdziwa(sr, zlecenie)
+        stop.set()
+        return wynik
+
+    monkeypatch.setattr(modul_lokalnej, "wykonaj", po_pierwszej)
+
+    _kopie_dzienne(_ust_kopii(tmp_path), stop, _srodowisko(DZIEN_1))
+
+    assert len(_kopie_firmy(config_a)) + len(_kopie_firmy(config_b)) == 1
+
+
+def test_start_nie_czeka_na_kopie_a_zamkniecie_czeka_na_jej_koniec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _jedna_nowa_firma(tmp_path)
+    zaczeta = threading.Event()
+    zatrzymana = threading.Event()
+    puszczona = threading.Event()
+    zakonczona = threading.Event()
+
+    def kopia_blokowana(_ust: UstawieniaStrony, stop: threading.Event, _sr: Srodowisko) -> None:
+        zaczeta.set()
+        stop.wait(CZAS_CZEKANIA_S)
+        zatrzymana.set()
+        # Kopia trwa dalej po ustawieniu stop, a wyjście ma na nią poczekać.
+        puszczona.wait(CZAS_CZEKANIA_S)
+        zakonczona.set()
+
+    monkeypatch.setattr(modul_lokalnej, "_kopie_dzienne", kopia_blokowana)
+
+    serwer = _uruchom(tmp_path, config)
+    try:
+        # Start już wypisał linię, a kopia jeszcze nie skończyła się, bo czeka na stop.
+        assert zaczeta.wait(CZAS_CZEKANIA_S)
+        assert not zatrzymana.is_set()
+        serwer.zapis.close()
+        assert zatrzymana.wait(CZAS_CZEKANIA_S)
+        assert not zakonczona.is_set()
+        # Wątek serwera ma czekać na kopię, więc po krótkim czekaniu nadal działa.
+        serwer.watek.join(0.5)
+        assert serwer.watek.is_alive()
+    finally:
+        puszczona.set()
+    serwer.watek.join(CZAS_CZEKANIA_S)
+
+    assert not serwer.watek.is_alive()
+    assert zakonczona.is_set()

@@ -3,7 +3,8 @@
 Adresy z biletem (`/start?bilet=`), linkami rejestracji i resetu 2FA (`/logowanie/link/`) idą w ścieżce żądania,
 więc zapis dostępu uvicorna by je wypisał. Dlatego dostęp jest wyłączony, a każdy rekord przechodzi jeszcze przez
 maskowanie, bo `uvicorn.access` potrafi wrócić do aktywnego stanu po kolejnym `dictConfig`, a wyjątek z trasy
-może nieść adres w treści. Każdy start serwera strony idzie przez `serwer_uvicorn`, więc zasady są w jednym miejscu.
+może nieść adres w treści. Lokalny start idzie przez `serwer_uvicorn`, a fabryka pod `uvicorn --factory` przez
+`utworz_serwerowa`. Oba zakładają to samo przez `zabezpiecz_dziennik`, więc zasady są w jednym miejscu.
 """
 
 from __future__ import annotations
@@ -25,16 +26,18 @@ def zamaskuj(tekst: str) -> str:
 
 
 def serwer_uvicorn(app: ASGIApp) -> uvicorn.Server:
-    """Serwer strony w obu trybach. Dziennik dostępu jest wyłączony, a rekordy przechodzą przez maskowanie."""
+    """Serwer lokalnej strony. Zabezpieczenia dziennika zakłada `zabezpiecz_dziennik`."""
     zabezpiecz_dziennik()
-    serwer = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
-    # `access_log=False` działa tylko do następnego `dictConfig`, więc logger jest wyłączony wprost
-    logging.getLogger("uvicorn.access").disabled = True
-    return serwer
+    return uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
 
 
 def zabezpiecz_dziennik() -> None:
-    """Zakłada maskowanie na fabrykę rekordów, więc obejmuje każdy logger, także `uvicorn.*`. Powtórne wywołanie nic nie zmienia."""
+    """Wyłącza dziennik dostępu uvicorna i zakłada maskowanie na fabrykę rekordów, więc obejmuje każdy logger, także `uvicorn.*`.
+
+    Powtórne wywołanie nic nie zmienia.
+    """
+    # `access_log=False` działa tylko do następnego `dictConfig`, więc logger jest wyłączony wprost
+    logging.getLogger("uvicorn.access").disabled = True
     fabryka = logging.getLogRecordFactory()
     if getattr(fabryka, _MARKER, False):
         return

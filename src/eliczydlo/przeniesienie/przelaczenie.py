@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import sqlite3
 import stat
@@ -22,7 +21,7 @@ from pathlib import Path
 
 from eliczydlo import __version__
 from eliczydlo.operacje.blokada import zajmij, zwolnij
-from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.przeniesienie import blokady, gotowosc
 from eliczydlo.przeniesienie.alarm import plik_wal, rozmiar_i_zmiana, skroty_starej
 from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik, zablokuj
 from eliczydlo.przeniesienie.budowa import OPISY_DIR, odmowa_niegotowych, zbuduj
@@ -33,7 +32,7 @@ from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.przeniesienie.zrodlo import otworz_kopie, schemat
 from eliczydlo.silnik import baza, potwierdzenie
 from eliczydlo.silnik.baza.chwila import chwila_utc
-from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, zrob_kopie
+from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, kopie, zrob_kopie
 from eliczydlo.silnik.baza.kopiowanie import czy_brak_miejsca, skopiuj_baze
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu
@@ -44,6 +43,7 @@ from eliczydlo.stan_firmy import (
     StanFirmy,
     StanZnacznika,
     Znacznik,
+    _czytaj_znacznik,
     sciezka_nowej,
     sciezka_starej,
     stan_firmy,
@@ -73,7 +73,16 @@ _KONCOWKI_SQLITE = ("-journal", "-wal", "-shm")
 TABELE_WYSYLEK = ("proba_wysylki_jpk", "proba_wysylki_jpk_v7k", "proba_wysylki_ksef")
 # Zapas miejsca na dysku ponad rozmiar starej bazy z `-wal`, bo kopia i nowy plik zajmują go razem.
 MNOZNIK_MIEJSCA = 4
-_NAZWA_TABELI = re.compile(r"[a-z][a-z0-9_]*")
+# Kopia dzienna idzie przy starcie programu, więc komunikat o jej braku mówi, kiedy ponowi próbę i co zrobić od ręki.
+_KOPIA_DZIENNA = (
+    "Kopia dzienna powstaje przy starcie programu na komputerze z księgami, najwyżej jedna dziennie. "
+    "Serwer takiej kopii sam nie robi."
+)
+_KOPIA_RECZNIE = "Zrób kopię teraz operacją „Zrób kopię”."
+_ZNACZNIK_NIEUZUPELNIONY = (
+    "Znacznik przełączenia nie jest uzupełniony. Stara baza może być w użyciu. "
+    "Zamknij inne programy korzystające z tej firmy i uruchom przełączenie ponownie."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,7 +344,9 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikPrzelaczenia:
     """Firma już jest w nowym programie. Ten sam `id_polecenia` oznacza powtórzenie przerwanego przełączenia."""
     id_polecenia = id_polecenia_programu(k)
     with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as nowa:
-        wiersz = nowa.execute("SELECT id_polecenia FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1").fetchone()
+        wiersz = nowa.execute(
+            "SELECT id_polecenia, zakonczono FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1"
+        ).fetchone()
     if wiersz is None or wiersz[0] != id_polecenia:
         raise Odmowa(
             kod="przeniesienie.juz_przelaczona",
@@ -345,7 +356,27 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikPrzelaczenia:
     # Przerwanie po zmianie nazwy mogło zostawić stary znacznik, więc dokańczamy go tak samo jak przy starcie:
     # pod blokadą starej bazy, żeby nie nadpisać znacznika cofnięcia, które trwa w innym procesie.
     uzupelnij_znacznik(stara)
-    return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=True, ostrzezenia=())
+    ostrzezenia = _ostrzezenia_powtorki(stara, config_firmy(k), wiersz[1])
+    return WynikPrzelaczenia(stan_firmy=StanFirmy.NOWA, powtorzone=True, ostrzezenia=ostrzezenia)
+
+
+def _ostrzezenia_powtorki(stara: Path, config: Path, zakonczono: str) -> tuple[str, ...]:
+    """Ostrzeżenia powtórzenia: znacznik bez `przelaczono` i brak kopii od przełączenia.
+
+    `uzupelnij_znacznik` po cichu nic nie zapisuje, gdy stara baza jest zajęta, więc znacznik sprawdza się po nim.
+    Bez znacznika zniknięcie nowego pliku oddałoby firmę starym księgom, więc o tym trzeba powiedzieć.
+    """
+    ostrzezenia: tuple[str, ...] = () if _znacznik_przelaczono(stara) else (_ZNACZNIK_NIEUZUPELNIONY,)
+    return ostrzezenia + _brak_kopii_po_przelaczeniu(config, zakonczono)
+
+
+def _znacznik_przelaczono(stara: Path) -> bool:
+    try:
+        znacznik = _czytaj_znacznik(stara)
+    except ValueError:
+        # Nieczytelny znacznik nie potwierdza przełączenia, więc traktujemy go jak brak.
+        return False
+    return znacznik is not None and znacznik.stan is StanZnacznika.PRZELACZONO
 
 
 def zapisany_przelaczenie(k: KontekstProgramu) -> tuple[str, str] | None:
@@ -522,16 +553,10 @@ def _skroty_nowej(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def _blokady(conn: sqlite3.Connection, moduly: tuple[str, ...]) -> str:
-    """Klucze wierszy, które już spełniają warunki cofnięcia. Później cofnięcie blokuje tylko nowe."""
-    wpisy: list[dict[str, object]] = []
-    for opis in _opisy(moduly):
-        for blokada in opis.blokady_cofniecia:
-            if not _NAZWA_TABELI.fullmatch(blokada.tabela):
-                raise ValueError(f"Niedozwolona nazwa tabeli w blokadzie: {blokada.tabela!r}.")
-            wiersze = conn.execute(f"SELECT id FROM {blokada.tabela} WHERE {blokada.warunek}").fetchall()
-            klucze = [int(wiersz[0]) for wiersz in wiersze]
-            wpisy.append({"tabela": blokada.tabela, "opis": blokada.opis, "id": klucze})
-    return json.dumps(wpisy, ensure_ascii=False)
+    """Klucze wierszy, które już spełniają warunki cofnięcia. Później cofnięcie blokuje tylko nowe.
+
+    Zapis i odczyt blokad jest w `blokady`, żeby cofnięcie czytało ten sam kształt."""
+    return blokady.zapis(conn, _opisy(moduly))
 
 
 def _opisy(moduly: tuple[str, ...]) -> tuple[OpisModulu, ...]:
@@ -563,8 +588,19 @@ def _pierwsza_kopia(nowa: Path, stara: Path, config: Path, zegar: Zegar) -> tupl
             plik = zrob_kopie(conn, katalog, zegar)
         _nadaj_tryb_starej(plik, stara)
     except (OSError, sqlite3.Error, Odmowa) as blad:
-        return (f"Pierwsza kopia nowych ksiąg się nie udała: {blad}. Kopia powstanie przy następnym starcie.",)
+        return (f"Pierwsza kopia nowych ksiąg się nie udała: {blad}. {_KOPIA_DZIENNA} {_KOPIA_RECZNIE}",)
     return ()
+
+
+def _brak_kopii_po_przelaczeniu(config: Path, zakonczono: str) -> tuple[str, ...]:
+    """Ostrzeżenie, gdy od przełączenia nie powstała żadna kopia nowych ksiąg.
+
+    Stan jest w katalogu kopii, a nie w wyniku pierwszej próby, więc powtórzenie polecenia pokazuje to samo.
+    """
+    od = datetime.fromisoformat(zakonczono)
+    if any(kopia.utworzono >= od for kopia in kopie(katalog_kopii_firmy(config))):
+        return ()
+    return (f"Nowe księgi nie mają kopii od przełączenia. {_KOPIA_DZIENNA} {_KOPIA_RECZNIE}",)
 
 
 def _wymagaj_starej(k: KontekstProgramu, stara: Path) -> None:
@@ -641,7 +677,7 @@ def _rozmiar(plik: Path) -> int:
 
 
 def _moduly() -> tuple[str, ...]:
-    return tuple(sorted({wpis.modul for wpis in gotowosc.GOTOWE}))
+    return gotowosc.moduly_gotowe()
 
 
 def stara_firmy(k: KontekstProgramu) -> Path:

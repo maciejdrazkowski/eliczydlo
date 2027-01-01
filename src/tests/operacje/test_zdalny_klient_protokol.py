@@ -91,7 +91,10 @@ def test_z_kompresja_wstawia_c_po_programie_ssh(polecenie: tuple[str, ...], ocze
 def test_wywolaj_uruchamia_ssh_z_kompresja(ssh: _Atrapa) -> None:
     ssh.wyjscie = _linia(_koperta(stan="odmowa", wynik=None, odmowa=[]))
     wywolaj(("ssh", "eliczydlo-okno"), ZadanieZdalne(operacja="rdzen.kopia", id_polecenia=ID))
-    assert ssh.argv == ("ssh", "-C", "eliczydlo-okno")
+    # Opcje połączenia (BatchMode, limity czasu) są przed kompresją, a polecenie zdalne zostaje bez zmian
+    assert ssh.argv[0] == "ssh"
+    assert ssh.argv[-2:] == ("-C", "eliczydlo-okno")
+    assert "BatchMode=yes" in ssh.argv
 
 
 def test_zadanie_idzie_jako_linia_json_z_wersja_i_plikami(ssh: _Atrapa) -> None:

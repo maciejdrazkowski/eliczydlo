@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.przeniesienie import budowa, gotowosc
+from eliczydlo.przeniesienie import budowa, gotowosc, zrodlo
+from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.przeniesienie.opis import (
     OpisModulu,
     TypKolumny,
@@ -226,3 +229,65 @@ def test_grosze_w_sql_zamienia_napis_na_grosze() -> None:
     assert conn.execute("SELECT grosze('500')").fetchone()[0] == 50000
     assert conn.execute("SELECT grosze(NULL)").fetchone()[0] is None
     conn.close()
+
+
+OPISY_PLIKI = tuple(sorted(budowa.OPISY_DIR.glob("*.toml")))
+
+# Kolumny opisu, których odtworzenie nie zwraca, mają powód w `nieodtworzone` tabeli w opisie. Ten sam zapis czyta dowód,
+# więc test nie trzyma osobnej listy. Kolumny ENTITY_ID pomija reguła typu: pilnuje ich `budowa._obce_wiersze`.
+
+
+def _schemat_z_pliku() -> dict[str, dict[str, str]]:
+    # Czyta `stary_schemat.tsv` tak jak `zrodlo`: nagłówek pomijany, wiersze migracji nie są kolumnami.
+    schemat: dict[str, dict[str, str]] = {}
+    for linia in zrodlo.STARY_SCHEMAT.read_text(encoding="utf-8").splitlines()[1:]:
+        tabela, kolumna, typ = linia.split("|")
+        if tabela != zrodlo.ZNACZNIK_MIGRACJI:
+            schemat.setdefault(tabela, {})[kolumna] = typ
+    return schemat
+
+
+def _los_z_pliku() -> dict[str, tuple[str, ...]]:
+    # Kolumna `nowe` to lista po przecinku, bo jedna stara tabela może trafić do kilku nowych. Czytam plik, a nie moduł.
+    los: dict[str, tuple[str, ...]] = {}
+    for wiersz in gotowosc.LOS_TABEL.read_text(encoding="utf-8").splitlines()[1:]:
+        stara, _los, nowe, _modul, _powod = wiersz.split("|")
+        los[stara] = tuple(nowe.split(","))
+    return los
+
+
+def test_sa_opisy_do_sprawdzenia() -> None:
+    # Pusta lista opisów zrobiłaby testy parametryzowane zielonymi bez sprawdzenia czegokolwiek.
+    assert OPISY_PLIKI
+
+
+@pytest.mark.parametrize("plik", OPISY_PLIKI, ids=lambda p: p.name)
+def test_opis_modulu_ma_los_kazdej_kolumny_jego_tabel(plik: Path) -> None:
+    # Schemat zawężam do tabel tego opisu, bo tabele bez opisu pilnuje inny test. Los idzie cały, bo liczy źródła nowych tabel.
+    opis = wczytaj(plik)
+    tabele = {tabela.stara for tabela in opis.tabele}
+    schemat = {stara: kolumny for stara, kolumny in _schemat_z_pliku().items() if stara in tabele}
+    assert sprawdz_kompletnosc((opis,), schemat, _los_z_pliku()) == ()
+
+
+def test_kazda_kolumna_opisu_jest_zwracana_przez_odtworzenie_albo_ma_powod(tmp_path: Path) -> None:
+    # Pusta, zmigrowana baza: odtworzenie musi się wykonać i podać nazwy kolumn, nawet bez wierszy.
+    nowa = otworz(tmp_path / "nowa.sqlite")
+    try:
+        migruj(nowa, teraz=Zegar(datetime(2027, 1, 2, 8, 0, tzinfo=UTC)).teraz())
+        zarejestruj(nowa)
+        bledy: list[str] = []
+        for plik in OPISY_PLIKI:
+            for tabela in wczytaj(plik).tabele:
+                zwracane = {opis[0] for opis in nowa.execute(tabela.odtworzenie).description}
+                for kolumna, typ in tabela.kolumny.items():
+                    if typ is TypKolumny.ENTITY_ID:
+                        # Obcy podmiot odmawia `budowa._obce_wiersze` przed ładowaniem, a dowód tej kolumny nie porównuje.
+                        continue
+                    if kolumna in zwracane and kolumna in tabela.nieodtworzone:
+                        bledy.append(f"{tabela.stara}.{kolumna}: odtworzenie ją zwraca, powód w nieodtworzone jest zbędny")
+                    elif kolumna not in zwracane and kolumna not in tabela.nieodtworzone:
+                        bledy.append(f"{tabela.stara}.{kolumna}: odtworzenie jej nie zwraca i brak powodu")
+    finally:
+        nowa.close()
+    assert not bledy, "\n".join(bledy)

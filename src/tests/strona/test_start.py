@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.datastructures import FormData
 
 from eliczydlo.okno_plik import wczytaj_motyw, wczytaj_skroty
 from eliczydlo.silnik.odmowa import Odmowa
@@ -43,7 +44,7 @@ FORMULARZ_SERWER = {
     "ssh": "/usr/bin/ssh",
     "host": "eliczydlo-okno",
     "polecenie": "eliczydlo zdalnie",
-    "katalog": "/home/jan/kopie-serwera",
+    "katalog_kopii": "/home/jan/kopie-serwera",
 }
 
 
@@ -168,7 +169,7 @@ def test_ustawienia_okna_zapisuja_sie_i_koncza_strone_kodem_21(
 ) -> None:
     odpowiedz = klient.post(
         "/ustawienia-okna",
-        data={"tryb": "lokalny", "widok": "przegladarka", "adres": "", "ssh": "", "host": "", "polecenie": "", "katalog": ""},
+        data={"tryb": "lokalny", "widok": "przegladarka", "adres": "", "ssh": "", "host": "", "polecenie": "", "katalog_kopii": ""},
     )
     assert odpowiedz.status_code == 200
     assert odpowiedz.headers["HX-Push-Url"] == "false"
@@ -272,10 +273,13 @@ def test_kopia_bez_hosta_daje_422_i_nie_zapisuje_okna(
 
 
 def test_katalog_kopii_wzgledny_daje_422(klient: TestClient, tmp_path: Path) -> None:
-    dane = {**FORMULARZ_SERWER, "katalog": "kopie"}
+    dane = {**FORMULARZ_SERWER, "katalog_kopii": "kopie"}
     odpowiedz = klient.post("/pierwsze-uruchomienie", data=dane)
     assert odpowiedz.status_code == 422
     assert not (tmp_path / "okno.toml").exists()
+    with pytest.raises(Odmowa) as blad:
+        start._kopia_z_formularza(FormData(list(dane.items())))
+    assert (blad.value.kod, blad.value.pole) == ("okno.kopia_katalog", "kopia-katalog")
 
 
 def test_nieznana_droga_daje_422(klient: TestClient) -> None:

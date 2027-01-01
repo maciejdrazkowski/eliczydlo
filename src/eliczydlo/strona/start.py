@@ -34,7 +34,7 @@ from eliczydlo.moduly.rdzen.operacje import (
 from eliczydlo.okno_plik import BladOkna, motyw_zapisany, wczytaj_skroty
 from eliczydlo.operacje.wejscie_danych import FormyDaty, co_dalej_daty, data_z_tekstu
 from eliczydlo.przepisy import zbior
-from eliczydlo.silnik.firma import Forma, Ksiega, StatusVat
+from eliczydlo.silnik.firma import DOPUSZCZALNE, Forma, Ksiega, StatusVat
 from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
@@ -88,7 +88,10 @@ _STATUSY_VAT: Mapping[str, StatusVat] = {vat.name: vat for vat in StatusVat}
 
 @dataclass(frozen=True, slots=True)
 class KopiaPliku:
-    """Kopia księgi na tym komputerze: sekcja `[okno.kopia]`, a w formularzu pola o tych samych nazwach."""
+    """Kopia księgi na tym komputerze: sekcja `[okno.kopia]`, a w formularzu pola o tych samych nazwach.
+
+    Wyjątek to katalog: formularz nowej firmy ma pole `katalog`, więc katalog kopii nazywa się `katalog_kopii`.
+    """
 
     ssh: str
     host: str
@@ -219,7 +222,8 @@ _WYBORY_WIDOKU: tuple[tuple[str, str], ...] = (("okno", "W oknie programu"), ("p
 
 
 def _klucz(pole: Pole) -> str:
-    # Klucz kotwicy i błędu: szablon liczy z niego id pola. Kopia katalogu ma własny, bo nowa firma ma pole „katalog”.
+    # Kotwica i błąd idą po identyfikatorze, gdy pole go ma. Katalog kopii go ma, bo katalog firmy
+    # miałby tę samą kotwicę.
     return pole.identyfikator or pole.klucz
 
 
@@ -255,9 +259,9 @@ def _pola_kopii(kopia: KopiaPliku) -> tuple[Pole, ...]:
         Pole("ssh", "Program ssh", RodzajPola.TEKST, kopia.ssh, autouzupelnianie="off"),
         Pole("host", "Host w ssh", RodzajPola.TEKST, kopia.host, autouzupelnianie="off"),
         Pole("polecenie", "Polecenie na serwerze", RodzajPola.TEKST, kopia.polecenie, autouzupelnianie="off"),
-        # Katalog nowej firmy ma tę samą nazwę na tej samej stronie, więc kopia ma własny klucz kotwicy
+        # Formularz nowej firmy ma pole „katalog” na tej samej stronie, więc kopia ma własną nazwę i kotwicę
         Pole(
-            "katalog",
+            "katalog_kopii",
             "Katalog kopii, ścieżka bezwzględna",
             RodzajPola.TEKST,
             kopia.katalog,
@@ -268,19 +272,18 @@ def _pola_kopii(kopia: KopiaPliku) -> tuple[Pole, ...]:
 
 
 def _ksiegi_do_wyboru(forma: str, opodatkowanie: str) -> tuple[tuple[str, str], ...]:
-    """Księgi, które formularz pokazuje dla tej formy. Pusty wynik znaczy, że pole Księga się nie pokazuje.
+    """Księgi, które formularz pokazuje dla tej formy i opodatkowania: te, które dopuszcza `DOPUSZCZALNE` silnika.
 
-    Zgodne z DOPUSZCZALNE: spółka cywilna ma każdą księgę, JDG na skali i liniowym KPiR albo księgi rachunkowe,
-    a JDG ryczałt i spółka z o.o. mają jedną księgę, którą program ustala sam.
+    Pole pokazuje się tylko przy więcej niż jednej księdze. Przy jednej program ustala księgę sam, więc pusty wynik
+    znaczy, że pole Księga się nie pokazuje.
     """
-    if forma == Forma.SPOLKA_CYWILNA.name:
-        return _WYBORY_KSIEG
-    if forma == Forma.JDG.name and opodatkowanie in (
-        OpodatkowanieNowejFirmy.SKALA.name,
-        OpodatkowanieNowejFirmy.LINIOWY.name,
-    ):
-        return tuple(wybor for wybor in _WYBORY_KSIEG if wybor[0] != Ksiega.EWIDENCJA_RYCZALTU.name)
-    return ()
+    dozwolone = {
+        cechy.ksiega.name
+        for cechy in DOPUSZCZALNE
+        if cechy.forma.name == forma and cechy.opodatkowanie.name == opodatkowanie
+    }
+    wybory = tuple(wybor for wybor in _WYBORY_KSIEG if wybor[0] in dozwolone)
+    return wybory if len(wybory) > 1 else ()
 
 
 def _pola_nowej(nowa: NowaFirma) -> tuple[tuple[Pole, ...], tuple[Pole, ...]]:
@@ -452,6 +455,8 @@ def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
     os.replace(tymczasowy, plik)
 
 
+# Przejście ze starego okna wypełnia kopię z configu z sekcją [zdalny]. Żadne pole nie buduje tego adresu,
+# więc trasa działa dla adresu GET z parametrem config, a nie z formularza.
 def kopia_z_configu(config: Path) -> KopiaPliku | None:
     """Pola kopii z sekcji `[zdalny]` configu. `katalog_kopii` jest względny wobec katalogu configu, więc staje się ścieżką bezwzględną."""
     dane = _czytaj_config(config)
@@ -706,7 +711,7 @@ def _kopia_surowa(formularz: FormData) -> KopiaPliku:
         ssh=_pole(formularz, "ssh"),
         host=_pole(formularz, "host"),
         polecenie=_pole(formularz, "polecenie"),
-        katalog=_pole(formularz, "katalog"),
+        katalog=_pole(formularz, "katalog_kopii"),
     )
 
 
@@ -844,9 +849,12 @@ def _polecenie_nowej(formularz: FormData) -> ZalozFirme:
             co_dalej="Wpisz pełną ścieżkę katalogu, który jeszcze nie istnieje albo jest pusty.",
             pole="katalog",
         )
-    # Księgi nie ma w formularzu zwykłej firmy, więc brak pola albo pusty wybór to brak wyboru, a resztę ocenia usluga
+    # Gdy firma ma kilka dopuszczalnych ksiąg, program nie wybiera za użytkownika, więc brak wyboru to odmowa przy polu
     # Pola, których formularz nie pokazuje przy tym wyborze, nie trafiają do usługi: zostałyby po zmianie formy
-    ksiega = _KSIEGI.get(_pole(formularz, "ksiega")) if _ksiegi_do_wyboru(forma.name, opodatkowanie.name) else None
+    wybory_ksiag = _ksiegi_do_wyboru(forma.name, opodatkowanie.name)
+    ksiega = None
+    if wybory_ksiag:
+        ksiega = _wybor(formularz, "ksiega", {nazwa: _KSIEGI[nazwa] for nazwa, _ in wybory_ksiag}, "księgę")
     cit = opodatkowanie is OpodatkowanieNowejFirmy.CIT
     status_cit = _STATUSY_CIT.get(_pole(formularz, "status_cit")) if cit else None
     zaliczki_cit = _ZALICZKI_CIT.get(_pole(formularz, "zaliczki_cit")) if cit else None

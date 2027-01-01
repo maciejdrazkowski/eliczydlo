@@ -666,7 +666,7 @@
   cursor: default;
 }
 
-/* Ukryty przycisk znika, choć reguła .przycisk daje mu display: inline-flex */
+/* Ukryty przycisk ma zniknąć mimo `display` z `.przycisk`, inaczej pokaże się bez obsługi w przeglądarce */
 .przycisk[hidden] {
   display: none;
 }
@@ -1048,6 +1048,7 @@
   line-height: var(--wysokosc-1);
 }
 
+/* Pole zgody w wierszu tabeli ma własną klasę, bo `.zgoda` to blok zgody w formularzu */
 .zgoda-wiersza {
   width: 16px;
   height: 16px;

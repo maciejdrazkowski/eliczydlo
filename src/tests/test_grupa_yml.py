@@ -7,14 +7,27 @@ pilnujemy układu zadań, uprawnień i logiki zadania `wynik`.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from eliczydlo.przeniesienie import gotowosc
+from eliczydlo.silnik.baza import migruj, otworz
+from eliczydlo.silnik.zegar import WARSZAWA
+from porownanie.firmy import wczytaj as wczytaj_firme
 
 ROOT = Path(__file__).resolve().parents[2]
+SKRYPT = ROOT / "src" / "scripts" / "przeniesienie_grupy.py"
 _TEKST = (ROOT / ".github" / "workflows" / "grupa.yml").read_text(encoding="utf-8")
 _LINIE = _TEKST.splitlines()
 
@@ -74,14 +87,19 @@ def _run_kroku(nazwa: str) -> str:
     return "\n".join(tresc) + "\n"
 
 
-def _wynik_zadan(needs: dict[str, dict[str, str]]) -> int:
+def _uruchom_wynik(needs: dict[str, dict[str, str]], srodowisko: dict[str, str]) -> subprocess.CompletedProcess[str]:
     skrypt = _run_kroku("Wynik zadań").replace("python - <<", f"'{sys.executable}' - <<")
-    srodowisko = {
-        "PATH": os.environ["PATH"],
-        "NEEDS": json.dumps(needs),
-        "STARY_KOD": "false",
-    }
-    return subprocess.run(["bash", "-c", skrypt], env=srodowisko, capture_output=True, text=True).returncode
+    return subprocess.run(
+        ["bash", "-c", skrypt],
+        env={"NEEDS": json.dumps(needs), **srodowisko},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _wynik_zadan(needs: dict[str, dict[str, str]]) -> int:
+    return _uruchom_wynik(needs, {"PATH": os.environ["PATH"], "STARY_KOD": "false"}).returncode
 
 
 def _zadania(wynik: str = "success") -> dict[str, dict[str, str]]:
@@ -166,3 +184,138 @@ def test_nieudany_job_daje_czerwony_wynik() -> None:
     needs = _zadania()
     needs["typy"] = {"result": "failure"}
     assert _wynik_zadan(needs) == 1
+
+
+def _bramka_starego_kodu(
+    tmp_path: Path, wynik_gh: str, *, stary_kod: str = "true", przebieg: str = "Grupa"
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Krok `Wynik zadań` z fikcyjnym `gh` na PATH. Zwraca wynik i dziennik wywołań `gh`."""
+    katalog = tmp_path / "bin"
+    katalog.mkdir()
+    dziennik = tmp_path / "gh.log"
+    gh = katalog / "gh"
+    gh.write_text(f'#!/bin/bash\necho "$@" >> "{dziennik}"\necho "{wynik_gh}"\n', encoding="utf-8")
+    gh.chmod(0o755)
+    srodowisko = {
+        "PATH": f"{katalog}{os.pathsep}{os.environ['PATH']}",
+        "STARY_KOD": stary_kod,
+        "GITHUB_REPOSITORY": "przyklad/eliczydlo",
+        "GITHUB_SHA": "0" * 40,
+        "GITHUB_WORKFLOW": przebieg,
+    }
+    return _uruchom_wynik(_zadania(), srodowisko), dziennik
+
+
+def test_bramka_zielony_tests_yml_daje_zero(tmp_path: Path) -> None:
+    wynik, dziennik = _bramka_starego_kodu(tmp_path, "success")
+    assert wynik.returncode == 0, wynik.stdout + wynik.stderr
+    assert "repos/przyklad/eliczydlo/actions/workflows/tests.yml/runs?head_sha=" in dziennik.read_text(encoding="utf-8")
+
+
+def test_bramka_nieudany_tests_yml_daje_jeden(tmp_path: Path) -> None:
+    wynik, _ = _bramka_starego_kodu(tmp_path, "failure")
+    assert wynik.returncode == 1
+    assert "tests.yml na tym commicie: failure, oczekiwano success" in wynik.stdout
+
+
+def test_bramka_brak_biegu_tests_yml_daje_jeden(tmp_path: Path) -> None:
+    wynik, _ = _bramka_starego_kodu(tmp_path, "brak")
+    assert wynik.returncode == 1
+    assert "tests.yml na tym commicie: brak, oczekiwano success" in wynik.stdout
+
+
+def test_bramka_przy_biegu_z_testow_nie_wola_gh(tmp_path: Path) -> None:
+    wynik, dziennik = _bramka_starego_kodu(tmp_path, "failure", przebieg="Testy")
+    assert wynik.returncode == 0, wynik.stdout + wynik.stderr
+    assert not dziennik.exists()
+
+
+def test_bramka_bez_zmiany_starego_kodu_nie_wola_gh(tmp_path: Path) -> None:
+    wynik, dziennik = _bramka_starego_kodu(tmp_path, "failure", stary_kod="false")
+    assert wynik.returncode == 0, wynik.stdout + wynik.stderr
+    assert not dziennik.exists()
+
+
+def test_przeniesienie_wola_skrypt_zamiast_heredocow() -> None:
+    przeniesienie = _zadanie("przeniesienie")
+    assert "<<'PY'" not in przeniesienie
+    assert 'scripts/przeniesienie_grupy.py zbuduj --firma "$FIRMA" --tryb pelna' in przeniesienie
+    assert (
+        'scripts/przeniesienie_grupy.py zbuduj --firma "$FIRMA" --tryb czesciowa --moduly "$MODULY_CZESCIOWE"'
+        in przeniesienie
+    )
+    assert 'scripts/przeniesienie_grupy.py przelacz --firma "$FIRMA"' in przeniesienie
+    # Nazwy kroków i identyfikatory, z których biorą się wyjścia, zostają jak były.
+    assert "      - name: Zbudowanie bazy, dowód i kontrola negatywna\n" in przeniesienie
+    assert "        id: zbuduj\n" in przeniesienie
+    assert "        id: czesciowa\n" in przeniesienie
+    assert "if: ${{ steps.zbuduj.outputs.kompletna == 'true' }}" in przeniesienie
+
+
+def test_przegladarka_uruchamia_nowe_pliki_przegladarki() -> None:
+    przegladarka = _zadanie("przegladarka")
+    for plik in (
+        "test_przegladarka_klawisze.py",
+        "test_przegladarka_uklad_pol.py",
+        "test_przegladarka_schowek_most.py",
+        "test_przegladarka_klucz_dostepu.py",
+    ):
+        assert f"tests/strona/{plik}" in przegladarka
+    # Pominięte testy czerwienią zadanie, bo bez Chromium nic nie zostaje dowiedzione.
+    assert 'pominiete == 0' in przegladarka
+
+
+def _zaladuj_skrypt() -> ModuleType:
+    specyfikacja = importlib.util.spec_from_file_location("przeniesienie_grupy", SKRYPT)
+    assert specyfikacja is not None and specyfikacja.loader is not None
+    modul = importlib.util.module_from_spec(specyfikacja)
+    # Dataclass z `from __future__ import annotations` szuka modułu w `sys.modules`.
+    sys.modules[specyfikacja.name] = modul
+    specyfikacja.loader.exec_module(modul)
+    return modul
+
+
+def test_moduly_gotowe_ida_z_podmienionej_listy(monkeypatch: pytest.MonkeyPatch) -> None:
+    skrypt = _zaladuj_skrypt()
+    ff = wczytaj_firme(ROOT / "src" / "porownanie" / "firmy", "F01")
+    monkeypatch.setattr(gotowosc, "GOTOWE", ())
+    assert skrypt.gotowe_moduly(ff) == ()
+    wpis = SimpleNamespace(modul="pcc", gdy=SimpleNamespace(pasuje=lambda cechy: True))
+    monkeypatch.setattr(gotowosc, "GOTOWE", (wpis,))
+    assert skrypt.gotowe_moduly(ff) == ("pcc",)
+
+
+def _nowa_baza(tmp_path: Path, *, z_czynnoscia: bool) -> Path:
+    nowa = tmp_path / "nowa.sqlite"
+    with closing(otworz(nowa)) as polaczenie:
+        migruj(polaczenie, teraz=datetime(2027, 1, 5, 9, tzinfo=WARSZAWA))
+        if z_czynnoscia:
+            polaczenie.execute(
+                "INSERT INTO czynnosc_cywilnoprawna (rodzaj, dzien, wartosc_gr, utworzono) "
+                "VALUES ('zakup_rzeczy', '2027-01-05', 10000, '2027-01-05T09:00:00+01:00')"
+            )
+    return nowa
+
+
+def test_blokada_cofniecia_dopisuje_wpis_pcc(tmp_path: Path) -> None:
+    skrypt = _zaladuj_skrypt()
+    nowa = _nowa_baza(tmp_path, z_czynnoscia=True)
+    assert skrypt._czynnosc_bez_blokady(nowa) == 1
+    with closing(sqlite3.connect(nowa)) as polaczenie:
+        skrypt._wpis_blokady(polaczenie, 1)
+        polaczenie.commit()
+    with closing(sqlite3.connect(nowa)) as polaczenie:
+        wiersze = polaczenie.execute(
+            "SELECT id, cofa_id, powod_cofniecia, obliczenie_id, wartosc_gr FROM czynnosc_cywilnoprawna ORDER BY id"
+        ).fetchall()
+    # Wiersz z danymi zostaje bez zmian. Blokadę niesie nowy wiersz z `cofa_id`, czyli warunek z `opisy/pcc.toml`.
+    assert wiersze[0] == (1, None, None, None, 10000)
+    assert wiersze[1][:2] == (2, 1)
+    assert wiersze[1][2]
+    assert wiersze[1][3:] == (None, 10000)
+    assert skrypt._czynnosc_bez_blokady(nowa) is None
+
+
+def test_firma_bez_danych_pcc_nie_ma_wiersza_do_blokady(tmp_path: Path) -> None:
+    skrypt = _zaladuj_skrypt()
+    assert skrypt._czynnosc_bez_blokady(_nowa_baza(tmp_path, z_czynnoscia=False)) is None

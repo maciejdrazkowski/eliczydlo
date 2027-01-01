@@ -7,6 +7,7 @@ i bajty pliku wyniku. Wiersze na wyjściu błędów to dziennik ssh i serwera, n
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -24,10 +25,34 @@ WERSJA_ZDALNE: Final = 1
 LIMIT_NAGLOWKA: Final = 1024 * 1024
 # Bez tej opcji ssh nie kompresuje łącza, a kopia bazy jest duża.
 OPCJA_KOMPRESJI: Final = "-C"
+# Bez tych opcji zawieszone łącze albo pytanie ssh o hasło blokuje wywołanie bez końca. Tak jak w klienci/zdalny_klient.py.
+OPCJE_SSH: Final = (
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=15",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+)
+# Limit całego wywołania. Zapas ponad najdłuższą operację po stronie serwera, np. pobranie kopii bazy.
+LIMIT_WYWOLANIA_S: Final = 900
 
 
 class BladZdalny(Exception):
     """Odpowiedź nie doszła w całości albo nie zgadza się z protokołem. Wołający niczego na jej podstawie nie zapisuje."""
+
+
+class BladPoWyslaniu(BladZdalny):
+    """Polecenie wyszło do serwera, a odpowiedzi nie ma. Serwer może je wykonać, więc wołający nie może zakładać, że nic się nie zapisało."""
+
+
+# Ten sam identyfikator wraca z zapisanym wynikiem, a nie wykonuje polecenia drugi raz. Powtarzaj z tymi samymi danymi.
+_NIEPEWNY_STAN: Final = (
+    "Nie wiadomo, czy serwer wykonał polecenie. Sprawdź stan firmy w programie albo ponów polecenie "
+    "z tymi samymi danymi i TYM SAMYM identyfikatorem."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,13 +120,29 @@ def z_kompresja(polecenie_ssh: tuple[str, ...]) -> tuple[str, ...]:
     return (polecenie_ssh[0], OPCJA_KOMPRESJI, *polecenie_ssh[1:])
 
 
+def argv_ssh(polecenie_ssh: tuple[str, ...]) -> tuple[str, ...]:
+    """Pełny argv ssh: opcje połączenia i kompresja po programie ssh, reszta polecenia bez zmian."""
+    bazowy = z_kompresja(polecenie_ssh)
+    return (bazowy[0], *OPCJE_SSH, *bazowy[1:])
+
+
 def wywolaj(polecenie_ssh: tuple[str, ...], zadanie: ZadanieZdalne) -> OdpowiedzZdalna:
-    argv = z_kompresja(polecenie_ssh)
+    argv = argv_ssh(polecenie_ssh)
     try:
         proces = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as blad:
-        raise BladZdalny(f"Nie można uruchomić {argv[0]}: {blad}.") from blad
-    wyjscie, bledy = proces.communicate(koduj_zadanie(zadanie))
+        raise BladZdalny(f"Nie można uruchomić {argv[0]}: {blad}. Nic nie zostało wysłane.") from blad
+    try:
+        wyjscie, bledy = proces.communicate(koduj_zadanie(zadanie), timeout=LIMIT_WYWOLANIA_S)
+    except subprocess.TimeoutExpired as blad:
+        # Proces nie może wisieć dalej, bo nic nie przeczyta jego wyjścia. Ubijamy go i zbieramy wyjście.
+        with contextlib.suppress(OSError):
+            proces.kill()
+        proces.communicate()
+        raise BladPoWyslaniu(
+            f"Serwer nie odpowiedział w ciągu {LIMIT_WYWOLANIA_S} s po wysłaniu polecenia, połączenie zerwano. "
+            f"{_NIEPEWNY_STAN}"
+        ) from blad
     return _czytaj_odpowiedz(wyjscie, bledy)
 
 
@@ -133,7 +174,7 @@ def _czytaj_odpowiedz(wyjscie: bytes, bledy: bytes) -> OdpowiedzZdalna:
     bufor = io.BytesIO(wyjscie)
     linia = bufor.readline(LIMIT_NAGLOWKA + 1)
     if not linia.endswith(b"\n"):
-        raise BladZdalny(f"Brak odpowiedzi.{_ogon_bledow(bledy)}")
+        raise BladPoWyslaniu(f"Brak odpowiedzi serwera po wysłaniu polecenia.{_ogon_bledow(bledy)} {_NIEPEWNY_STAN}")
     koperta = _slownik(_wczytaj_json(linia))
     pliki = _lista(koperta, "pliki")
     plik: Plik | None = None

@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import tomllib
 from collections.abc import Callable, Iterator
@@ -375,8 +376,9 @@ def _przenies_grupe(plik: Path, teraz: datetime) -> None:
 
 
 def _blad_zmiany_nazwy(blad: OSError, plik: Path) -> Odmowa:
-    # Na Windows otwartego pliku nie przenosi się, więc odmowa zmiany nazwy to zajęta baza.
-    if isinstance(blad, PermissionError):
+    # Na Windows otwartego pliku nie przenosi się, a system zgłasza to jako odmowę praw, więc tam to zajęta baza.
+    # Na innych systemach ta sama odmowa znaczy brak praw do katalogu albo pliku, a to ma własny komunikat.
+    if sys.platform == "win32" and isinstance(blad, PermissionError):
         return zajeta(plik)
     return blad_pliku(blad, plik)
 

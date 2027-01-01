@@ -70,11 +70,30 @@ def _utworz_plik_wedlug_umaski(sciezka_bazy: Path) -> None:
     os.close(deskryptor)
 
 
-def odmow_przy_przeniesieniu(sciezka_bazy: Path, polaczenie: sqlite3.Connection | None = None) -> None:
+def _katalog_kopii_w_komunikacie(cfg: Konfiguracja | None) -> str:
+    """Miejsce kopii nowych ksiąg dla komunikatu odmowy.
+
+    Katalog bierze się z configu tą samą funkcją co zrzuty, więc komunikat wskazuje katalog, w którym
+    kopia faktycznie leży. Bez configu (`polacz` zna tylko bazę) albo przy brakującym kluczu wskazuje
+    klucz, bo zgadywany katalog wysłałby użytkownika po kopię w złym miejscu."""
+    if cfg is not None:
+        # Import lokalny: `core.backup` importuje ten moduł.
+        from eliczydlo.core.backup import katalog_zrzutow_lokalny
+
+        try:
+            return f"z katalogu {katalog_zrzutow_lokalny(cfg)}"
+        except BackupError:
+            pass
+    return "z katalogu wskazanego kluczem [backup] zrzuty_katalog_lokalny w config.toml"
+
+
+def odmow_przy_przeniesieniu(
+    sciezka_bazy: Path, polaczenie: sqlite3.Connection | None = None, *, cfg: Konfiguracja | None = None
+) -> None:
     """Stary program nie otwiera firmy przeniesionej do nowych ksiąg.
 
     W stanach `NOWA` i `ZAGUBIONA` odmawia i zamyka `polaczenie`, jeśli je podano.
-    W stanach `STARA` i `BRAK` nic nie robi."""
+    W stanach `STARA` i `BRAK` nic nie robi. `cfg` podaje katalog kopii do komunikatu."""
     stan = stan_firmy(sciezka_bazy)
     if stan is StanFirmy.STARA or stan is StanFirmy.BRAK:
         return
@@ -83,7 +102,7 @@ def odmow_przy_przeniesieniu(sciezka_bazy: Path, polaczenie: sqlite3.Connection 
     if stan is StanFirmy.ZAGUBIONA:
         raise BazaError(
             "Firma przeszła do nowych ksiąg, a plik tych ksiąg zniknął. Stary program nie otworzy starego pliku.\n"
-            "CO ZROBIĆ: odtwórz kopię nowych ksiąg z katalogu kopie-ksiag albo zwróć plik na miejsce.",
+            f"CO ZROBIĆ: odtwórz kopię nowych ksiąg {_katalog_kopii_w_komunikacie(cfg)} albo zwróć plik na miejsce.",
             kod="przeniesienie.zagubiona",
         )
     raise BazaError(

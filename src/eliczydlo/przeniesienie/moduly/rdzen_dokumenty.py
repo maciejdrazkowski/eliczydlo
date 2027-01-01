@@ -388,6 +388,15 @@ def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
         )
         return
     zakonczono_stare = odczyt.tekst(w["zakonczono_ts"])
+    if stan in ("wykonane", "blad") and zakonczono_stare is None:
+        # Stara kolejka zapisuje czas zakończenia przy każdym zadaniu zakończonym albo z błędem, więc jego brak to uszkodzenie, a nie luka do załatania.
+        c.odmowa(
+            _ODRZUCONO,
+            zrodla,
+            f"Zadanie kolejki w stanie „{stan_stary}” nie ma czasu zakończenia, a stara kolejka go zawsze zapisuje.",
+            "Popraw zadanie w starym programie przed przeniesieniem.",
+        )
+        return
     rozpoczeto = odczyt.tekst(w["rozpoczeto_ts"])
     dane = json.dumps(
         {
@@ -400,7 +409,8 @@ def _zadanie(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None:
         ensure_ascii=False,
         sort_keys=True,
     )
-    # Stan `niepewne` i `odmowa` wymagają czasu zakończenia, a stare zadanie w toku go nie ma. Bierze się czas ostatniej zmiany.
+    # Zadanie w toku albo oczekujące nie ma czasu zakończenia w starej bazie, a nowa baza go wymaga.
+    # Bierze się więc czas rozpoczęcia, a gdy go brak, czas zlecenia.
     zakonczono = zakonczono_stare or rozpoczeto or zlecono
     odmowa_json = None
     if stan == "odmowa":

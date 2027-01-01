@@ -27,7 +27,7 @@ CREATE TABLE kurs_ebc_waluty (rok INTEGER, waluta TEXT, kurs TEXT, dzien_kursu T
 CREATE TABLE kurs_euro_sme (rok INTEGER, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
 CREATE TABLE maly_podatnik_kurs (
   id INTEGER PRIMARY KEY, rok INTEGER, dzien_kursu TEXT, kurs TEXT, tabela TEXT, data_publikacji TEXT,
-  wpisano_ts TEXT, entity_id TEXT);
+  wpisano_ts TEXT NOT NULL DEFAULT '2026-04-01T08:00:00.000Z', entity_id TEXT);
 CREATE TABLE oss_kurs_ebc (dzien TEXT, kurs_pln TEXT, zrodlo TEXT, entity_id TEXT);
 CREATE TABLE profil_podatkowy (
   id INTEGER PRIMARY KEY, obowiazuje_od TEXT, obowiazuje_do TEXT, forma_opodatkowania TEXT, status_vat TEXT,
@@ -35,7 +35,8 @@ CREATE TABLE profil_podatkowy (
   utworzono_ts TEXT, entity_id TEXT, wplaty_ryczaltu TEXT, zaliczki_sposob TEXT, posrednik_art2pkt25b INTEGER,
   wylaczenia_art113 TEXT, metoda_kasowa INTEGER, wczesniejsza_dzialalnosc INTEGER);
 CREATE TABLE profil_vat_spolki (
-  id INTEGER PRIMARY KEY, obowiazuje_od TEXT, obowiazuje_do TEXT, status_vat TEXT, podstawa TEXT, utworzono TEXT,
+  id INTEGER PRIMARY KEY, obowiazuje_od TEXT, obowiazuje_do TEXT, status_vat TEXT, podstawa TEXT,
+  utworzono TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   entity_id TEXT, czestotliwosc_jpk TEXT, metoda_kasowa INTEGER);
 CREATE TABLE podmiot (id INTEGER PRIMARY KEY, entity_id TEXT, nazwa TEXT, utworzono_ts TEXT);
 CREATE TABLE przeksztalcenie (id INTEGER PRIMARY KEY, data_wpisu_krs TEXT, entity_id TEXT);
@@ -62,7 +63,8 @@ CREATE TABLE okres_zawieszenia (
 CREATE TABLE kontrahenci_cache (nip TEXT, nazwa TEXT, adres TEXT, data_zapisu TEXT, status_vat TEXT, entity_id TEXT);
 CREATE TABLE kontrahent_powiazany (identyfikator TEXT, podmiot_powiazany INTEGER, utworzono_ts TEXT, entity_id TEXT);
 CREATE TABLE zmiana_ustawienia (
-  id INTEGER PRIMARY KEY, klucz TEXT, z_wartosci TEXT, na_wartosc TEXT, obowiazuje_od TEXT, zastosowano_ts TEXT,
+  id INTEGER PRIMARY KEY, klucz TEXT, z_wartosci TEXT, na_wartosc TEXT, obowiazuje_od TEXT,
+  zastosowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   dziennik_wpis_id INTEGER, entity_id TEXT);
 """
 

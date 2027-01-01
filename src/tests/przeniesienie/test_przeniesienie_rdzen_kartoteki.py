@@ -80,7 +80,7 @@ STARE_TABELE: Mapping[str, tuple[str, ...]] = {
         "kurs TEXT",
         "tabela TEXT",
         "data_publikacji TEXT",
-        "wpisano_ts TEXT",
+        "wpisano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         "entity_id TEXT",
     ),
     "oss_kurs_ebc": ("dzien TEXT", "kurs_pln TEXT", "zrodlo TEXT", "entity_id TEXT"),
@@ -101,8 +101,19 @@ STARE_TABELE: Mapping[str, tuple[str, ...]] = {
         "wczesniejsza_dzialalnosc INTEGER",
         "obowiazuje_od TEXT",
         "obowiazuje_do TEXT",
+        "utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
     ),
-    "profil_vat_spolki": ("id INTEGER PRIMARY KEY", "obowiazuje_od TEXT", "obowiazuje_do TEXT"),
+    "profil_vat_spolki": (
+        "id INTEGER PRIMARY KEY",
+        "obowiazuje_od TEXT",
+        "obowiazuje_do TEXT",
+        "status_vat TEXT",
+        "podstawa TEXT",
+        "utworzono TEXT",
+        "entity_id TEXT",
+        "czestotliwosc_jpk TEXT",
+        "metoda_kasowa INTEGER",
+    ),
     "podmiot": ("id INTEGER PRIMARY KEY", "entity_id TEXT", "nazwa TEXT", "utworzono_ts TEXT"),
     "przeksztalcenie": ("id INTEGER PRIMARY KEY", "data_wpisu_krs TEXT", "entity_id TEXT"),
     "ubezpieczony": (
@@ -157,7 +168,7 @@ STARE_TABELE: Mapping[str, tuple[str, ...]] = {
         "z_wartosci TEXT",
         "na_wartosc TEXT",
         "obowiazuje_od TEXT",
-        "zastosowano_ts TEXT",
+        "zastosowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         "dziennik_wpis_id INTEGER",
         "entity_id TEXT",
     ),
@@ -848,11 +859,22 @@ def _stara_z_tsv(plik: Path) -> sqlite3.Connection:
     for linia in STARY_SCHEMAT.read_text(encoding="utf-8").splitlines()[1:]:
         tabela, kolumna, typ = linia.split("|")
         if tabela != ZNACZNIK_MIGRACJI:
-            tabele.setdefault(tabela, []).append(f'"{kolumna}" {typ}')
+            domyslnie = " NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))" if (tabela, kolumna) in _CZAS_Z_DEFAULTEM else ""
+            tabele.setdefault(tabela, []).append(f'"{kolumna}" {typ}{domyslnie}')
     conn = sqlite3.connect(plik)
     for tabela, kolumny in tabele.items():
         conn.execute(f'CREATE TABLE "{tabela}" ({", ".join(kolumny)})')
     return conn
+
+
+# Kolumny czasu zapisu, które stara migracja wypełnia domyślnie w UTC z `Z`. Atrapa ma ten sam DEFAULT, bo kod
+# czyta je bez wartości tylko wtedy, gdy baza jej nie wypełniła.
+_CZAS_Z_DEFAULTEM = {
+    ("maly_podatnik_kurs", "wpisano_ts"),
+    ("profil_podatkowy", "utworzono_ts"),
+    ("profil_vat_spolki", "utworzono"),
+    ("zmiana_ustawienia", "zastosowano_ts"),
+}
 
 
 def test_osoba_umowa_okres_kontrahent_odtwarzaja_sie_bez_roznic(tmp_path: Path) -> None:
@@ -997,7 +1019,7 @@ PROFIL_JDG: dict[str, object] = {
     "nazwa_urzedu": "Urząd Testowy",
     "adres_urzedu": "ul. Testowa 1",
     "nip_urzedu": "1234567890",
-    "utworzono_ts": "2025-12-31 10:00:00",
+    "utworzono_ts": "2025-12-31T10:00:00.000Z",
 }
 
 

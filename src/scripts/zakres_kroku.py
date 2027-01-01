@@ -83,7 +83,7 @@ def zakres(zmienione: tuple[str, ...]) -> Zakres:
                 zmiana_calego_kodu = True
     if zmiana_calego_kodu:
         wybrane |= wszystkie
-    moduly = _z_zaleznymi(wybrane, _importujacy(wszystkie))
+    moduly = _z_zaleznymi(wybrane, _importujacy(_katalogi_modulow()))
     return Zakres(moduly=moduly, stary_kod=stary_kod)
 
 
@@ -114,14 +114,15 @@ def zmienione(baza: str) -> tuple[str, ...]:
 
 def _moduly_pakietu() -> frozenset[str]:
     """Moduły to katalogi z regułami; szkic bez `reguly*.py` nie wchodzi do biegu."""
+    return frozenset(m for m in _katalogi_modulow() if any((PAKIET / "moduly" / m).glob("reguly*.py")))
+
+
+def _katalogi_modulow() -> frozenset[str]:
+    """Każdy katalog pod `moduly/`, także bez reguł: moduł bez `reguly*.py` też może być importowany."""
     katalog = PAKIET / "moduly"
     if not katalog.is_dir():
         return frozenset()
-    return frozenset(
-        p.name
-        for p in katalog.iterdir()
-        if p.is_dir() and not p.name.startswith(("_", ".")) and any(p.glob("reguly*.py"))
-    )
+    return frozenset(p.name for p in katalog.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
 
 
 def _importujacy(moduly: frozenset[str]) -> dict[str, set[str]]:

@@ -43,8 +43,13 @@ ZEGAR = Zegar(staly=datetime(2026, 12, 31, 23, 32, tzinfo=WARSZAWA))
 
 
 @dataclass(frozen=True, slots=True)
+class WierszWyciagu:
+    nazwa: str
+
+
+@dataclass(frozen=True, slots=True)
 class Wynik:
-    wiersze: tuple[object, ...] = ()
+    wiersze: tuple[WierszWyciagu, ...] = ()
     uwagi: tuple[str, ...] = ()
 
 
@@ -70,13 +75,18 @@ class Okresy:
     pozycje: tuple[PozycjaOkresu, ...]
 
 
+def _wyciagi(k: Kontekst, d: Wyciag) -> Wynik:
+    # Lista wymaga adnotacji zwrotu, z której kolumny biorą typ wiersza; lambda jej nie ma
+    return Wynik()
+
+
 WYCIAG = Operacja(
     klucz="bank.wyciag",
     nazwa="Wyciąg",
     skutek=Skutek.ODCZYT,
     opis="Wyciąg za miesiąc.",
     polecenie=Wyciag,
-    wykonaj=lambda k, d: Wynik(),
+    wykonaj=_wyciagi,
     pola=(PoleWejscia("okres", "Miesiąc"), PoleWejscia("bank", "Bank")),
     wynik=WynikLista(kolumny=(KolumnaWyniku("nazwa", "Nazwa"),), pusto="Nie ma wyciągów."),
 )

@@ -30,6 +30,7 @@ class Czynnosc:
     nazwa_pobrania: str = ""
     pola: tuple[tuple[str, str], ...] = ()
     formularz: str = ""
+    # Klawisz skrótu wyświetlany na przycisku; suma kontrolna podglądu idzie w polu, nie tutaj
     skrot: str = ""
     # Niepusty powód blokuje czynność, a powód stoi obok niej
     powod: str = ""
@@ -446,6 +447,11 @@ class Formularz:
     # Niepusty napis dodaje przycisk, który wysyła formularz na `przelicz` bez zapisu, także bez JavaScriptu
     przelicz_etykieta: str = ""
 
+    def __post_init__(self) -> None:
+        # Przyciski Usuń i Dodaj wysyłają na `przelicz`, więc tabela bez niego wysłałaby zapis
+        if not self.przelicz and any(isinstance(czesc, TabelaPol) for czesc in self.czesci):
+            raise ValueError(f"Formularz {self.id} ma tabelę pól, a nie ma adresu przelicz.")
+
     @property
     def ma_plik(self) -> bool:
         # Przeglądarka wysyła plik tylko w formularzu multipart, więc bez tego typu pole pliku jest puste
@@ -507,7 +513,8 @@ class Potwierdzenie:
     def __post_init__(self) -> None:
         if not self.skutki:
             raise ValueError(f"Potwierdzenie „{self.pytanie}” nie mówi o skutkach.")
-        if self.wykonaj.pola and not self.wykonaj.skrot:
+        # Skrót podglądu to suma kontrolna w polu wykonania, a nie klawisz, więc sprawdza się pole, nie `Czynnosc.skrot`
+        if self.wykonaj.pola and not dict(self.wykonaj.pola).get("skrot_podgladu"):
             raise ValueError("Czynność z polami potwierdzenia wymaga skrótu podglądu.")
 
 

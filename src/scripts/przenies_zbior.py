@@ -29,17 +29,13 @@ from datetime import date
 from pathlib import Path
 
 from eliczydlo.przepisy.gramatyka import JEDNOSTKA
-from eliczydlo.przepisy.zbior import AKTY_PLIK
+from eliczydlo.przepisy.zbior import AKTY_PLIK, MODULY
 
 #: Ta sama zmienna co w `akty_eli.py`: katalog tekstów aktów, z którego bierze się `zbior-sciezki.tsv`.
 ZMIENNA_KATALOGU = "ELICZYDLO_AKTY_ELI"
 POKRYCIE = Path(__file__).resolve().parents[1] / "tests" / "dane" / "przepisy" / "pokrycie.tsv"
 
 KLASY = "ABCDEFGHIJ"
-MODULY = (
-    "rdzen", "pit", "ryczalt", "kpir", "vat", "faktury", "bank", "place", "zus",
-    "ksiegi", "cit", "pcc", "ordynacja", "doradca",
-)
 # Moduł przejmujący wiersz z kroku planu. Numer bez wpisu (N12 ekrany, N13 miesiąc, N16 zakupy,
 # N18 sprzedaż) nie ma jeszcze modułu w liście, więc wiersz zostaje bez modułu.
 MODUL_NUMERU: dict[str, str] = {
@@ -662,14 +658,27 @@ RECZNE: dict[str, Recznie] = {
 }
 
 
-def _czytaj_tsv(plik: Path) -> list[dict[str, str]]:
+def _czytaj_tsv(plik: Path, opcjonalne: tuple[str, ...] = ()) -> list[dict[str, str]]:
+    """Czyta TSV bez cytowania pól. Wiersz musi mieć tyle pól, ile nagłówek.
+
+    Brakujące pola z końca wiersza wolno tylko te z `opcjonalne`. Każdy inny wiersz to błąd z nazwą pliku
+    i numerem wiersza, bo przesunięte kolumny nie mogą przejść po cichu.
+    """
     # Cudzysłów w treści przepisu nie jest cytowaniem pola, więc wyłączamy go w czytniku.
-    # Krótki wiersz dostaje puste pola, a nie napis „None”, który trafiłby do tabeli jako uzasadnienie.
     with plik.open(encoding="utf-8", newline="") as f:
-        return [
-            {str(k): str(v) for k, v in wiersz.items() if k is not None and v is not None}
-            for wiersz in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE, restval="")
-        ]
+        czytnik = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+        naglowek = next(czytnik, None)
+        if naglowek is None:
+            return []
+        wynik: list[dict[str, str]] = []
+        for pola in czytnik:
+            if not pola:
+                continue
+            brak = naglowek[len(pola):]
+            if len(pola) > len(naglowek) or any(k not in opcjonalne for k in brak):
+                raise ValueError(f"{plik.name}, wiersz {czytnik.line_num}: {len(pola)} pól zamiast {len(naglowek)}")
+            wynik.append(dict(zip(naglowek, pola + [""] * len(brak))))
+    return wynik
 
 
 def _jedno_pole(tekst: str) -> str:
@@ -732,7 +741,7 @@ def wczytaj_losy(katalog: Path) -> dict[str, tuple[WierszLosu, ...]]:
     wynik: dict[str, list[WierszLosu]] = {}
     for plik in sorted(katalog.glob("*.losy.tsv")):
         paczka = _paczka_z_pliku(plik.name)
-        for r in _czytaj_tsv(plik):
+        for r in _czytaj_tsv(plik, opcjonalne=("powod",)):
             wynik.setdefault(r["id"], []).append(
                 WierszLosu(
                     paczka=paczka,
@@ -746,10 +755,20 @@ def wczytaj_losy(katalog: Path) -> dict[str, tuple[WierszLosu, ...]]:
 
 
 def sprawdz_sciezki(ids: set[str], plik: Path) -> None:
-    """Każdy przepis zbioru ma w `akty/` swój tekst, inaczej nie ma skąd czytać jego treści."""
-    brak = sorted(ids - {r["id"] for r in _czytaj_tsv(plik)})
+    """Każdy przepis zbioru ma w `akty/` swój tekst, inaczej nie ma skąd czytać jego treści.
+
+    `zbior-sciezki.tsv` zapisuje wiersz także dla przepisu bez przyjętego miejsca, więc pusty `nowy_plik`
+    to brak tekstu, a nie poprawna ścieżka.
+    """
+    if not plik.is_file():
+        raise ValueError(f"brak {plik}: najpierw zapisz zbior-sciezki.tsv poleceniem przepisz_sciezki")
+    miejsca = {r["id"]: r["nowy_plik"] for r in _czytaj_tsv(plik)}
+    brak = sorted(ids - miejsca.keys())
     if brak:
         raise ValueError(f"brak ścieżki do tekstu dla {len(brak)} wierszy, np. {brak[0]}")
+    bez_pliku = sorted(i for i in ids if not miejsca[i] or not (plik.parent / miejsca[i]).is_file())
+    if bez_pliku:
+        raise ValueError(f"brak pliku tekstu dla {len(bez_pliku)} wierszy, np. {bez_pliku[0]}")
 
 
 def paczka_toru(tor: str) -> str:
@@ -853,16 +872,24 @@ def zapisz_kandydatow(
     """Kandydat nie wchodzi do programu: klucz zostaje pusty, a moduł nieustawiony.
 
     Dzień stanu bierze się z okna toru, a gdy go brak, z `stan_prawny` tekstu w `stany` (akty.toml).
-    Tekst to `tekst_jednolity` toru, a „bez t.j.” oznacza sam akt. Kandydat bez dnia w obu źródłach
-    zatrzymuje zapis: nic nie powstaje, a jeden błąd wymienia wszystkie takie identyfikatory.
+    Tekst to `tekst_jednolity` toru, a „bez t.j.” oznacza sam akt. Każda inna wartość zatrzymuje zapis,
+    tak samo jak kandydat bez dnia w obu źródłach: nic nie powstaje, a jeden błąd wymienia wszystkie
+    takie identyfikatory.
     """
     grupy: dict[str, list[str]] = {}
     bez_dnia: list[str] = []
+    zly_tekst: list[str] = []
     for w in zbior:
         if klasy[w.id] not in ("H", "J"):
             continue
         tor = tory[w.id]
-        tekst = tor.tekst_jednolity if _AKT.fullmatch(tor.tekst_jednolity) else w.akt_eli
+        if _AKT.fullmatch(tor.tekst_jednolity):
+            tekst = tor.tekst_jednolity
+        elif tor.tekst_jednolity == BEZ_TJ:
+            tekst = w.akt_eli
+        else:
+            zly_tekst.append(f"{w.id} ({tor.tekst_jednolity!r})")
+            continue
         dzien = dzien_z_okna(tor.okno) or stany.get(tekst)
         if dzien is None:
             bez_dnia.append(w.id)
@@ -882,6 +909,10 @@ def zapisz_kandydatow(
             ]
         )
         grupy.setdefault(paczka_toru(w.tor), []).append(blok)
+    if zly_tekst:
+        raise ValueError(
+            f"kandydaci z nieznanym tekstem jednolitym ({len(zly_tekst)}): " + ", ".join(sorted(zly_tekst))
+        )
     if bez_dnia:
         raise ValueError(
             f"kandydaci bez dnia stanu prawnego (brak w oknie toru i w akty.toml, {len(bez_dnia)}): "
@@ -922,6 +953,8 @@ def _cel(tekst: str) -> tuple[str, ...] | None:
 
 
 BRAK_UZASADNIENIA = "brak uzasadnienia w pliku losów"
+#: Wartość `tekst_jednolity` toru, która oznacza akt bazowy zamiast tekstu jednolitego.
+BEZ_TJ = "bez t.j."
 
 
 def _modul_wiersza(krok: str, paczka: str) -> str:
@@ -1003,6 +1036,13 @@ def _wiersz_pokrycia(
             return WierszPokrycia(
                 w.id, paczka, klasa_, modul, los, ";".join(cel), _jedno_pole(x.powod) or BRAK_UZASADNIENIA
             )
+        # Klucz bez celu zostaje `czeka`, a uwaga mówi, który klucz odrzucono, bo sam wiersz tego nie pokaże.
+        odrzucenie = (
+            "brak klucza w pliku losów"
+            if not x.klucz.strip()
+            else f"klucz {x.klucz!r} odrzucony, nie ma modułu z listy"
+        )
+        return _czeka(w, paczka, klasa_, x, "; ".join(c for c in (odrzucenie, x.powod.strip()) if c))
     if los == "poza" and x.powod.strip():
         return WierszPokrycia(w.id, paczka, klasa_, "", "poza", "", _jedno_pole(x.powod))
     return _czeka(w, paczka, klasa_, x, x.powod)

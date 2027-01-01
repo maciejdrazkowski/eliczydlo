@@ -20,8 +20,16 @@ from eliczydlo.przepisy.terminy import (
 )
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import wartosc_tekst
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
-from eliczydlo.silnik.podstawa import Brzmienie, Podstawa, Przepisy, Wartosc
+from eliczydlo.silnik.podstawa import Brzmienie, Podstawa, Przepisy, Tabela, Wartosc, WierszTabeli
+
+# Kody odmów tego modułu. Spis modułów wpisuje je do listy odmów programu, a strażnik granic sprawdza, że każda odmowa z nich korzysta.
+KODY_ODMOW: tuple[str, ...] = (
+    "rdzen.przepis_wejscie",
+    "rdzen.przepis_nieznany",
+    "przepisy.nie_obowiazuje",
+)
 
 _MIESIACE = (
     "stycznia",
@@ -66,6 +74,10 @@ class WynikPrzepisu:
     braki_brzmien: tuple[Podstawa, ...]
     odmowa: OpisOdmowy | None
     stan_prawny: date
+    # Wiersze tabeli jako zdania, jeden na wiersz. Pusta krotka, gdy wynik nie jest tabelą.
+    tabela_opis: tuple[str, ...] = ()
+    # Prawda, gdy okres obowiązuje na dzień pytania.
+    obowiazuje: bool = False
 
     @property
     def brzmienie(self) -> str:
@@ -83,6 +95,7 @@ class BrakiRoku:
     rok: int
 
 
+# Pole `dotyczy` zostaje w kontrakcie odczytu braków. Dane przepisów nie opisują jeszcze, czego brak dotyczy, więc napis jest pusty.
 @dataclass(frozen=True, slots=True)
 class BrakPrzepisu:
     klucz: str
@@ -106,6 +119,8 @@ class _Odczyt:
     podstawy: tuple[Podstawa, ...]
     odmowa: OpisOdmowy | None
     czy_termin: bool
+    tabela_opis: tuple[str, ...] = ()
+    obowiazuje: bool = False
 
 
 def pokaz_przepis(k: Kontekst, p: PokazPrzepis) -> WynikPrzepisu:
@@ -170,6 +185,8 @@ def _pokaz_klucz(k: Kontekst, klucz: str, dzien: date) -> WynikPrzepisu:
         braki_brzmien=braki,
         odmowa=odczyt.odmowa,
         stan_prawny=przepisy.stan_prawny,
+        tabela_opis=odczyt.tabela_opis,
+        obowiazuje=odczyt.obowiazuje,
     )
 
 
@@ -191,7 +208,9 @@ def _odczyt(przepisy: Przepisy, klucz: str, dzien: date) -> _Odczyt:
     except KeyError:
         pass
     else:
-        return _Odczyt(tabela.nazwa, (), tabela.podstawy, None, czy_termin=False)
+        return _Odczyt(
+            tabela.nazwa, (), tabela.podstawy, None, czy_termin=False, tabela_opis=_opis_tabeli(tabela)
+        )
     try:
         termin = przepisy.termin(klucz, dzien)
     except Odmowa as odmowa:
@@ -211,7 +230,7 @@ def _odczyt(przepisy: Przepisy, klucz: str, dzien: date) -> _Odczyt:
             co_dalej="Sprawdź klucz albo wybierz przepis z listy.",
         ) from blad
     if stosowanie.obowiazuje:
-        return _Odczyt(stosowanie.nazwa, (), stosowanie.podstawy, None, czy_termin=False)
+        return _Odczyt(stosowanie.nazwa, (), stosowanie.podstawy, None, czy_termin=False, obowiazuje=True)
     nieobowiazuje = Odmowa(
         kod="przepisy.nie_obowiazuje",
         komunikat=f"Przepis {klucz} nie obowiązywał na dzień {dzien.isoformat()}.",
@@ -271,6 +290,21 @@ def _nazwa_z_danych(zbior: ZbiorPrzepisow, klucz: str) -> str:
     if not okna:
         return klucz
     return zbior.obowiazuje(klucz, okna[0].od).nazwa
+
+
+def _opis_tabeli(tabela: Tabela) -> tuple[str, ...]:
+    # Każdy wiersz to zdanie z nazwą i kolumnami. Progi są kolumnami `ponad` i `do`, więc mieszczą się w wartościach wiersza.
+    return tuple(_opis_wiersza(wiersz) for wiersz in tabela.wiersze)
+
+
+def _opis_wiersza(wiersz: WierszTabeli) -> str:
+    # Kolumna to ostatni człon klucza wartości, np. `stawka`, a jej jednostkę niesie sama wartość.
+    kolumny = "; ".join(
+        f"{wartosc.klucz.rpartition('/')[2]} {wartosc_tekst(wartosc.wartosc, wartosc.jednostka)}"
+        for wartosc in wiersz.wartosci
+    )
+    opis = f"{wiersz.nazwa} (kod {wiersz.kod})"
+    return f"{opis}: {kolumny}." if kolumny else f"{opis}."
 
 
 def _opis_terminu(zbior: ZbiorPrzepisow, klucz: str, dzien: date) -> str:

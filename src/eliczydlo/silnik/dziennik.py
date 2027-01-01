@@ -10,6 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.kodek import do_json
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.transakcja import wymagaj_aktywnej
@@ -36,11 +37,6 @@ class WpisDziennika:
     powod: str | None
 
 
-def _czas_zapisu(chwila: datetime) -> str:
-    utc = chwila.astimezone(UTC)
-    return f"{utc.strftime(_FORMAT_CZASU)}.{utc.microsecond // 1000:03d}Z"
-
-
 def zapisz(
     k: Kontekst,
     operacja: str,
@@ -54,7 +50,7 @@ def zapisz(
     if k.id_polecenia is None:
         raise ValueError("zapis do dziennika bez id_polecenia to błąd programu: skutek nie ma numeru polecenia")
     wymagaj_aktywnej(k.conn, "silnik.dziennik.zapisz")
-    czas = _czas_zapisu(k.zegar.teraz())
+    czas = chwila_utc(k.zegar.teraz())
     k.conn.execute(
         "INSERT INTO dziennik_zdarzen (czas, id_polecenia, operacja, tabela, wiersz_id, przed_json, po_json, "
         "osoba, wejscie, powod, utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

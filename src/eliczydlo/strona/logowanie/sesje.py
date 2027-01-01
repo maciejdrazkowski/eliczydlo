@@ -121,11 +121,6 @@ def znajdz(
     return sesja, ""
 
 
-def zgodny_csrf(sesja: konta.Sesja, podany: str) -> bool:
-    """Token z chwili założenia sesji. Sesja bez firmy też ma token, bo formularz wyboru firmy go potrzebuje."""
-    return zgodne(podany, sesja.csrf)
-
-
 def przedluz(conn: konta.Polaczenie, klucz_sesji: bytes, token: str, *, teraz: datetime) -> None:
     """Przedłuża bezczynność. Limit bezwzględny (12 h od logowania) się nie zmienia."""
     konta.przedluz_sesje(conn, skrot_tokenu(klucz_sesji, token), teraz=teraz)

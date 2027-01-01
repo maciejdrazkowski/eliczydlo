@@ -537,8 +537,3 @@ def test_ekran_dostaje_dwie_firmy_z_rejestru(fasada: Fasada) -> None:
 def test_podlacz_operacje_nie_przyjmuje_ekranow_bo_leza_w_app_state() -> None:
     # Ekrany leżą w app.state i są jednym źródłem dla tras, ramy i menu, więc nie są parametrem
     assert list(inspect.signature(operacje.podlacz_operacje).parameters) == ["app", "ust", "sr"]
-
-
-def test_tabela_operacji_ma_argument_rejestr() -> None:
-    # `rejestr` daje napis przycisku „Dodaj”, bo sama lista nie zna nazwy operacji dodania
-    assert list(inspect.signature(operacje.tabela_operacji).parameters) == ["k", "op", "wynik", "parametry", "rejestr"]

@@ -206,7 +206,13 @@ def test_wzor_z_danych_daje_wzor_z_typu(dane: dict[str, object], wzor: Wzor) -> 
         {"typ": "po_dniach", "liczba": True},
         {"typ": "po_dniach", "liczba": 3.5},
         {"typ": "dzien_miesiaca", "miesiecy_po": 1, "dzien": 32},
+        # Dzień stały od 29 do 31 nie istnieje w każdym miesiącu, więc wzór go nie przycina, tylko odrzuca.
+        {"typ": "dzien_miesiaca", "miesiecy_po": 1, "dzien": 31},
+        {"typ": "dzien_miesiaca", "miesiecy_po": 1, "dzien": 29},
         {"typ": "data_roku", "lat_po": 1, "miesiac": 13, "dzien": 1},
+        # Data stała z dniem, którego nie ma w każdym roku, nie ma jednego dnia, więc wzór jej nie przycina.
+        {"typ": "data_roku", "lat_po": 1, "miesiac": 4, "dzien": 31},
+        {"typ": "data_roku", "lat_po": 1, "miesiac": 2, "dzien": 29},
         # Dni powszednie przed zdarzeniem nie ma w zapisie terminów, więc to błąd danych.
         {"typ": "przed_dniach_powszednich", "liczba": 2},
         {"typ": "nieznany"},
@@ -215,6 +221,16 @@ def test_wzor_z_danych_daje_wzor_z_typu(dane: dict[str, object], wzor: Wzor) -> 
 def test_wzor_z_danych_odrzuca_bledne_dane(dane: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         wzor_z_danych(dane)
+
+
+def test_miesiac_od_31_03_2027_to_30_04_2027_art_12_par_3() -> None:
+    # Dzień zdarzenia nie istnieje w miesiącu wyniku, więc wynik to ostatni dzień miesiąca (art. 12 § 3 Ordynacji).
+    assert policz(Odstep(_MIESIACE, 1, False), date(2027, 3, 31)) == date(2027, 4, 30)
+
+
+def test_data_roku_bez_dnia_w_miesiacu_to_blad_a_nie_przyciecie() -> None:
+    with pytest.raises(ValueError):
+        policz(DataRoku(0, 4, 31), date(2027, 1, 1))
 
 
 def test_przesuniecie_z_tekstu_zna_trzy_sposoby() -> None:

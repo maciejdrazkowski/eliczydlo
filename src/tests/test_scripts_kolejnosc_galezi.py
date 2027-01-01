@@ -115,3 +115,36 @@ def test_repozytorium_bez_modulow_zielone_z_komunikatem(
     _commit(repo, {"przyklady/pit/prog/002.toml": SPRAWDZONY}, "Dodaje przykład")
     assert kg.main(["--baza", "main"]) == 0
     assert "Kolejność commitów zgodna z regułami." in capsys.readouterr().out
+
+
+@pytest.fixture
+def kg_src(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
+    """Moduł skryptu, którego `SRC` to podkatalog `src/` repozytorium, tak jak w prawdziwym układzie."""
+    modul = _zaladuj()
+    (tmp_path / "src").mkdir()
+    monkeypatch.setattr(modul, "SRC", tmp_path / "src")
+    return modul
+
+
+@pytest.fixture
+def repo_src(kg_src: ModuleType, tmp_path: Path) -> Path:
+    """Repozytorium z `src/` w środku: `main` z przykładem i gałąź `grupa-test`."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _commit(tmp_path, {"src/przyklady/pit/prog/001.toml": SPRAWDZONY}, "Baza")
+    _git(tmp_path, "checkout", "-q", "-b", "grupa-test")
+    return tmp_path
+
+
+@pytest.mark.parametrize("regula", ["eliczydlo/moduly/pit/reguly.py", "eliczydlo/moduly/pit/reguly_x.py"])
+def test_kod_modulu_i_przyklad_w_jednym_commicie_przy_src_w_srodku_jest_czerwony(
+    kg_src: ModuleType, repo_src: Path, regula: str
+) -> None:
+    # Bez `--relative` ścieżki miałyby prefiks `src/` i nie pasowałyby do wzorca kodu. `reguly_x.py` też jest kodem.
+    _commit(
+        repo_src,
+        {f"src/{regula}": REGULA, "src/przyklady/pit/prog/002.toml": SPRAWDZONY},
+        "Dodaje regułę i przykład",
+    )
+    wynik = kg_src.bledy("main")
+    assert len(wynik) == 1
+    assert "w jednym commicie" in wynik[0]

@@ -11,18 +11,25 @@ from pathlib import Path
 
 from eliczydlo.silnik import baza
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.transakcja import zajeta
 from eliczydlo.stan_firmy import napraw_znacznik, sciezka_nowej
 
 
 def zablokuj(plik: Path) -> sqlite3.Connection:
-    """Otwiera istniejący plik z wyłącznym dostępem. Inne połączenie dostaje `baza_w_uzyciu`."""
+    """Otwiera istniejący plik z wyłącznym dostępem. Inne połączenie dostaje `baza_w_uzyciu`.
+
+    Tylko zajętość daje tę odmowę. Inne błędy SQLite (uszkodzony plik, brak prawa zapisu,
+    pełny dysk) idą dalej bez zmiany, a połączenie zostaje zamknięte.
+    """
     conn = baza.otworz_wylacznie(plik)
     try:
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
         conn.execute("PRAGMA locking_mode = EXCLUSIVE")
         conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
-    except sqlite3.OperationalError as blad:
+    except sqlite3.Error as blad:
         conn.close()
+        if not zajeta(blad):
+            raise
         raise Odmowa(
             kod="przeniesienie.baza_w_uzyciu",
             komunikat=f"Stara baza jest w użyciu: {blad}.",
@@ -38,6 +45,8 @@ def uzupelnij_znacznik(stara: Path) -> None:
     `przelaczono` zamieniłby ją w ZAGUBIONA. Przejście i cofnięcie trzymają blokadę starej bazy od jej
     zablokowania do zwolnienia, a zmiana nazwy nowego pliku dzieje się pod tą blokadą. Stan pliku sprawdza się
     więc dopiero pod blokadą: wtedy nie może się zmienić w trakcie zapisu.
+
+    Pomija zapis tylko wtedy, gdy baza jest zajęta. Inne błędy SQLite idą do wołającego.
     """
     if not stara.exists():
         # Bez starej bazy żadne przejście nie może ruszyć, bo każde zaczyna się od jej zablokowania.
@@ -66,5 +75,5 @@ def uzupelnij_znacznik_otwarcia(stara: Path) -> None:
         raise Odmowa(
             kod="przeniesienie.znacznik_nieuzupelniony",
             komunikat=str(blad),
-            co_dalej="Zamknij inne programy korzystające z tej bazy i otwórz firmę ponownie.",
+            co_dalej="Sprawdź, czy plik bazy firmy nie jest uszkodzony i czy można do niego zapisywać, a potem otwórz firmę ponownie.",
         ) from blad

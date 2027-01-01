@@ -41,6 +41,8 @@ KOD_USTAWIEN = 21
 KOD_DALEJ = 22
 LINII_LOGU = 20
 NAZWA_DOTYCHCZASOWEGO = "eliczydlo-okno-dotychczasowe.exe"
+_TRYBY_OKNA = ("lokalny", TRYB_SERWER)
+_WIDOKI_OKNA = ("okno", "przegladarka")
 _RAMKA = Path(__file__).resolve().parent / "ramka.py"
 
 
@@ -65,6 +67,12 @@ class _WpisRejestru:
 def wybierz(argv: tuple[str, ...], srodowisko: Mapping[str, str], stan: Path) -> WyborProgramu:
     """Program i config dla tego startu. Nieczytelny rejestr, okno albo config to `ValueError`, nie cicha decyzja."""
     wynik = _parser().parse_args(argv)
+    # Jawny `--config` podany przez użytkownika nie wraca po cichu do pierwszej firmy: brak pliku to odmowa ze ścieżką.
+    if wynik.config is not None and not wynik.config.is_file():
+        raise ValueError(
+            f"Wskazany config {wynik.config} nie istnieje. Podaj istniejący plik config.toml "
+            "albo uruchom program bez --config."
+        )
     katalog = _katalog_danych(srodowisko)
     tryb, ostatnia = _czytaj_okno(katalog / NAZWA_PLIKU_OKNA)
     wpisy = _wpisy_rejestru(katalog / NAZWA_REJESTRU)
@@ -131,8 +139,14 @@ def _czytaj_okno(plik: Path) -> tuple[str, str]:
         raise ValueError(f"W {plik} sekcja [okno] nie jest tabelą.")
     tryb = okno.get("tryb", "lokalny")
     ostatnia = okno.get("ostatnia", "")
-    if not isinstance(tryb, str) or not isinstance(ostatnia, str):
-        raise ValueError(f"W {plik} pola [okno] tryb i ostatnia muszą być tekstem.")
+    widok = okno.get("widok", "okno")
+    if not isinstance(tryb, str) or not isinstance(ostatnia, str) or not isinstance(widok, str):
+        raise ValueError(f"W {plik} pola [okno] tryb, widok i ostatnia muszą być tekstem.")
+    # Literówka nie może po cichu wybrać innego programu, więc nieznana wartość jest błędem z komunikatem.
+    if tryb not in _TRYBY_OKNA:
+        raise ValueError(f"W {plik} nieznany tryb {tryb!r}. Dozwolone: lokalny albo serwer. Popraw go w okno.toml.")
+    if widok not in _WIDOKI_OKNA:
+        raise ValueError(f"W {plik} nieznany widok {widok!r}. Dozwolone: okno albo przegladarka. Popraw go w okno.toml.")
     return tryb, ostatnia
 
 
@@ -197,6 +211,8 @@ def main(argv: list[str]) -> int:
         return _petla(tuple(argv))
     except ValueError as blad:
         _komunikat(ramka.NAZWA, str(blad))
+        return 1
+    except _AwariaOkna:
         return 1
 
 
@@ -318,21 +334,25 @@ def _okno_osobne() -> bool:
     return sys.platform != "win32"
 
 
-def _okno_w_osobnym_procesie(argumenty: tuple[str, ...], opis: str) -> str | None:
-    """Wynik trybu ramki z wyjścia standardowego. Bez limitu czasu, bo użytkownik może jeszcze odpowiadać.
+class _AwariaOkna(Exception):
+    """Okno pomocnicze się nie pokazało albo się wywróciło. Przyczyna jest już na stderr i w okno.log."""
 
-    `None`, gdy okna nie da się pokazać. Komunikat o tym wypisuje ramka albo ta funkcja.
+
+def _okno_w_osobnym_procesie(argumenty: tuple[str, ...], opis: str) -> str:
+    """Wynik trybu ramki z wyjścia standardowego, a pusty napis to anulowanie. Bez limitu czasu, bo użytkownik może jeszcze odpowiadać.
+
+    Brak okna i awaria ramki to `_AwariaOkna`, a nie anulowanie. Gdyby wyglądały jednakowo, awaria zakończyłaby start kodem 0, jakby użytkownik nic nie wybrał.
     """
     polecenie = _polecenie_ramki()
     if polecenie is None:
         ramka.zglos_blad_okna(ramka.KOD_BRAK_OKNA, f"{opis} Brak programu okna, bo nie ma środowiska <W>/okno.")
-        return None
+        raise _AwariaOkna()
     wynik = subprocess.run((*polecenie, *argumenty), stdout=subprocess.PIPE, check=False)
     if wynik.returncode == 0:
         return wynik.stdout.decode("utf-8").removesuffix("\n")
     if wynik.returncode != ramka.KOD_BRAK_OKNA:
         ramka.zglos_blad_okna(wynik.returncode, f"{opis} Program okna zakończył się błędem.")
-    return None
+    raise _AwariaOkna()
 
 
 def _pytaj(tytul: str, tresc: str) -> bool:
@@ -345,7 +365,11 @@ def _komunikat(tytul: str, tresc: str) -> None:
     if not _okno_osobne():
         ramka.komunikat_systemowy(tytul, tresc)
         return
-    _okno_w_osobnym_procesie(("--komunikat", tytul, tresc), f"{tytul}: {tresc}")
+    try:
+        _okno_w_osobnym_procesie(("--komunikat", tytul, tresc), f"{tytul}: {tresc}")
+    except _AwariaOkna:
+        # Przyczynę już wypisano na stderr i do okno.log, a wołający kończy start kodem błędu.
+        pass
 
 
 def _wybierz_config() -> Path | None:

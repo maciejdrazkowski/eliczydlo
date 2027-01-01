@@ -179,6 +179,34 @@ def test_potwierdzenie_z_polami_bez_skrotu_daje_value_error() -> None:
         Potwierdzenie(pytanie="Wysłać?", czesci=(), skutki=("Skutek.",), wykonaj=wykonaj, wroc=ODSYLACZ)
 
 
+def test_potwierdzenie_z_klawiszem_bez_sumy_kontrolnej_daje_value_error() -> None:
+    # Klawisz skrótu nie zastępuje sumy kontrolnej, którą potwierdzenie sprawdza w polu wykonania
+    wykonaj = Czynnosc(
+        etykieta="Wyślij",
+        adres="/wyslij",
+        rodzaj=RodzajCzynnosci.ZAPIS,
+        id_polecenia="p",
+        formularz="f",
+        pola=(("dane", "{}"),),
+        skrot="N",
+    )
+    with pytest.raises(ValueError, match="skrótu"):
+        Potwierdzenie(pytanie="Wysłać?", czesci=(), skutki=("Skutek.",), wykonaj=wykonaj, wroc=ODSYLACZ)
+
+
+def test_potwierdzenie_z_suma_kontrolna_w_polu_przechodzi_bez_klawisza() -> None:
+    wykonaj = Czynnosc(
+        etykieta="Wyślij",
+        adres="/wyslij",
+        rodzaj=RodzajCzynnosci.ZAPIS,
+        id_polecenia="p",
+        formularz="f",
+        pola=(("dane", "{}"), ("skrot_podgladu", "a1b2")),
+    )
+    potwierdzenie = Potwierdzenie(pytanie="Wysłać?", czesci=(), skutki=("Skutek.",), wykonaj=wykonaj, wroc=ODSYLACZ)
+    assert potwierdzenie.wykonaj.skrot == ""
+
+
 def test_warianty_z_jednym_wariantem_daje_value_error() -> None:
     wariant = WariantWidoku(kod="a", nazwa="A", skutki=())
     with pytest.raises(ValueError, match="co najmniej dwóch"):

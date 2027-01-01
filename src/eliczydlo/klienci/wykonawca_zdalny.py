@@ -598,7 +598,7 @@ def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
     cfg = _cfg_podmiotu(cfg_glowny, zadanie)
     command_id = _command_id(zadanie)
     sciezka = cfg.sciezka("baza_danych")
-    db.odmow_przy_przeniesieniu(sciezka)
+    db.odmow_przy_przeniesieniu(sciezka, cfg=cfg)
     conn = _otworz_do_odczytu(sciezka)
     try:
         wiersze = conn.execute(
@@ -825,7 +825,7 @@ def _zakoncz(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, blad: Bas
 
 def _sprawdz_swiezosc(cfg: Konfiguracja, command_id: str, wersja_kopii: str) -> None:
     sciezka = cfg.sciezka("baza_danych")
-    db.odmow_przy_przeniesieniu(sciezka)
+    db.odmow_przy_przeniesieniu(sciezka, cfg=cfg)
     conn = _otworz_do_odczytu(sciezka)
     try:
         zrobione = conn.execute(

@@ -6,18 +6,26 @@ import re
 from pathlib import Path
 from typing import cast
 
+import pytest
+from jinja2 import UndefinedError
+
 import eliczydlo.strona as strona
 from eliczydlo.strona import wzornik
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.widok import (
     Czynnosc,
+    Kolumna,
+    Komorka,
     PasekDzialan,
     Pole,
+    Pusto,
     Rama,
     RodzajCzynnosci,
     RodzajPola,
     StanWysylki,
     SladWidoku,
+    Tabela,
+    Wiersz,
 )
 
 STRONA = Path(strona.__file__).parent
@@ -165,6 +173,33 @@ def test_kazde_makro_ma_strony() -> None:
     publiczne = {makro for makro in makra if not makro.startswith("_")}
     pokryte = {dane.makro for _, _, dane in wzornik.strony() if isinstance(dane, wzornik.Wzorzec)}
     assert publiczne <= pokryte
+
+
+def test_nieznane_makro_wzornika_przerywa_rysowanie() -> None:
+    # Makro bez gałęzi nie może dać pustej strony, więc szablon się przerywa
+    szablon = zbuduj_srodowisko(lambda: "token-testowy").get_template("wzornik/makro.html")
+    e = wzornik.Wzorzec(makro="nieistniejace", argumenty=())
+    with pytest.raises(UndefinedError):
+        szablon.render(rama=e.rama, e=e)
+
+
+def test_komorka_z_plikiem_ma_pobranie_a_zwykly_adres_nie() -> None:
+    wiersz = Wiersz(
+        id="1",
+        adres="/faktury/1",
+        komorki=(Komorka(tekst="FV/1"), Komorka(tekst="faktura.pdf", adres="/pliki/k-123")),
+    )
+    tabela = Tabela(
+        id="t",
+        podpis="Faktury",
+        kolumny=(Kolumna(klucz="numer", naglowek="Numer"), Kolumna(klucz="plik", naglowek="Plik")),
+        wiersze=(wiersz,),
+        pusto=Pusto(zdanie="Brak faktur."),
+    )
+    html = _html('{% from "skladniki.html" import tabela with context %}{{ tabela(t) }}', t=tabela)
+    assert 'href="/pliki/k-123" data-pobranie>faktura.pdf</a>' in html
+    assert 'href="/faktury/1">FV/1</a>' in html
+    assert html.count("data-pobranie") == 1
 
 
 def test_kazdy_rodzaj_pola_czynnosci_i_stanu_wysylki_ma_stan() -> None:

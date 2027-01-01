@@ -22,6 +22,12 @@ class BladTransakcji(ValueError):
     """Błąd programu: blok transakcji jest zepsuty albo brakuje bloku. Użytkownik go nie naprawi."""
 
 
+_KOMUNIKAT_ZAKONCZONEGO_BLOKU = (
+    "Blok transakcji został zakończony w środku przez commit, rollback albo SQLite. "
+    "Zapisy zrobione wcześniej mogą już być w bazie, a akcje po zatwierdzeniu nie zostały wykonane."
+)
+
+
 # Każde połączenie ma stos poziomów. Poziom to lista akcji po zatwierdzeniu tego poziomu.
 # Wpis znika razem z blokiem zewnętrznym, więc słownik nie rośnie.
 _STOS: dict[sqlite3.Connection, list[list[Callable[[], None]]]] = {}
@@ -55,8 +61,12 @@ def transakcja(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     stos.append([])
     try:
         yield conn
-    except BaseException:
+    except BaseException as wyjatek:
+        # Stan sprawdza się przed wycofaniem, bo rollback bez transakcji nie zgłasza błędu.
+        zakonczony = zewnetrzny and not conn.in_transaction
         _wycofaj(conn, stos, nazwa, zewnetrzny)
+        if zakonczony and not (isinstance(wyjatek, sqlite3.Error) and zajeta(wyjatek)):
+            raise BladTransakcji(_KOMUNIKAT_ZAKONCZONEGO_BLOKU) from wyjatek
         raise
     _zatwierdz(conn, stos, nazwa, zewnetrzny)
 
@@ -86,6 +96,10 @@ def zajeta(blad: sqlite3.Error) -> bool:
 
 
 def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
+    if zewnetrzny and not conn.in_transaction:
+        # Commit albo rollback w środku bloku zabrał transakcję, więc akcje po zatwierdzeniu nie mogą się wykonać.
+        _zdejmij(conn, stos, zewnetrzny)
+        raise BladTransakcji(_KOMUNIKAT_ZAKONCZONEGO_BLOKU)
     try:
         if zewnetrzny:
             conn.commit()

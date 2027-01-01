@@ -222,7 +222,7 @@ def test_plik_z_siec_daje_valueerror():
     with pytest.raises(ValueError, match="Plik razem z SIEC"):
         _operacja(
             polecenie=PlikZapis,
-            pola=(PoleWejscia("plik", "Plik"),),
+            pola=(PoleWejscia("plik", "Plik", limit_bajtow=1024),),
             skutek=Skutek.SIEC,
         )
 
@@ -254,7 +254,7 @@ def test_podpowiedzi_razem_z_wybory_daje_valueerror():
 def test_plik_z_potwierdzeniem_przy_zapisie_przechodzi():
     op = _operacja(
         polecenie=PlikZapis,
-        pola=(PoleWejscia("plik", "Plik"),),
+        pola=(PoleWejscia("plik", "Plik", limit_bajtow=1024),),
         skutek=Skutek.ZAPIS,
         potwierdzenie=KrokPotwierdzenia(
             podglad=lambda k, d: Podglad(skutki=()),
@@ -270,7 +270,7 @@ def test_plik_z_potwierdzeniem_przy_zapisie_przechodzi():
 def test_plik_przy_odczycie_przechodzi():
     op = _operacja(
         polecenie=PlikZapis,
-        pola=(PoleWejscia("plik", "Plik"),),
+        pola=(PoleWejscia("plik", "Plik", limit_bajtow=1024),),
         skutek=Skutek.ODCZYT,
         wynik=WynikPlik(limit_bajtow=1024),
     )

@@ -23,9 +23,9 @@ from eliczydlo.operacje.cli import (
     _najgorszy,
     _pliki,
 )
-from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikPlik, Zakres
+from eliczydlo.operacje.deklaracja import PoleWejscia, Skutek, StanWykonania, WynikPlik, Zakres, sprawdz_plik
 from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU
-from eliczydlo.operacje.wejscie_danych import teksty_z_json, z_tekstow
+from eliczydlo.operacje.wejscie_danych import bez_powtorzen, teksty_z_json, z_tekstow
 from eliczydlo.operacje.wykonanie import (
     Zlecenie,
     ZlecenieGrupy,
@@ -98,7 +98,7 @@ def obsluz(
         )
         return _wyslij(wyjscie, _Odpowiedz(KOD_SKLADNIA, "odmowa", None, odmowy=(odmowa,)))
     try:
-        zadanie = _czytaj_zadanie(wejscie)
+        zadanie = _czytaj_zadanie(wejscie, sr)
     except Odmowa as blad:
         return _wyslij(wyjscie, _Odpowiedz(KOD_SKLADNIA, "odmowa", None, odmowy=(blad.opis(),)))
     # Brak pliku configu to odmowa w tej samej kopercie co inne odmowy, a nie wyjątek z odczytu firmy.
@@ -230,8 +230,9 @@ def _wykonaj_wiele(
 
 
 def _lista_dokumentow(dane: str) -> list[object]:
+    # Ta sama kontrola powtórzonych kluczy co przy jednym dokumencie. Bez niej `json.loads` po cichu wybiera ostatni zapis.
     try:
-        wartosc: object = json.loads(dane)
+        wartosc: object = json.loads(dane, object_pairs_hook=bez_powtorzen)
     except json.JSONDecodeError:
         wartosc = None
     if not isinstance(wartosc, list) or not wartosc:
@@ -304,7 +305,7 @@ def _sprawdz_potwierdzenie(op: OperacjaRejestru, zadanie: ZadanieZdalne) -> None
                 )
 
 
-def _czytaj_zadanie(wejscie: BinaryIO) -> ZadanieZdalne:
+def _czytaj_zadanie(wejscie: BinaryIO, sr: Srodowisko) -> ZadanieZdalne:
     linia = wejscie.readline(LIMIT_NAGLOWKA + 1)
     if not linia.endswith(b"\n"):
         raise Odmowa(
@@ -349,17 +350,20 @@ def _czytaj_zadanie(wejscie: BinaryIO) -> ZadanieZdalne:
             pole="id_polecenia",
         )
     dane = _napis_lub_brak(naglowek, "dane")
+    operacja = _wymagany_napis(naglowek, "operacja")
     return ZadanieZdalne(
-        operacja=_wymagany_napis(naglowek, "operacja"),
+        operacja=operacja,
         id_polecenia=id_polecenia,
         dane="{}" if dane is None else dane,
         potwierdzam=_napis_lub_brak(naglowek, "potwierdzam"),
         przepisz=_napis_lub_brak(naglowek, "przepisz"),
-        pliki=_czytaj_pliki(wejscie, naglowek.get("pliki")),
+        pliki=_czytaj_pliki(wejscie, naglowek.get("pliki"), sr, operacja),
     )
 
 
-def _czytaj_pliki(wejscie: BinaryIO, opisy: object) -> tuple[tuple[str, Plik], ...]:
+def _czytaj_pliki(
+    wejscie: BinaryIO, opisy: object, sr: Srodowisko, operacja: str
+) -> tuple[tuple[str, Plik], ...]:
     if opisy is None:
         return ()
     if not isinstance(opisy, list):
@@ -388,6 +392,11 @@ def _czytaj_pliki(wejscie: BinaryIO, opisy: object) -> tuple[tuple[str, Plik], .
                 co_dalej="Podaj liczbę bajtów pliku.",
                 pole=pole,
             )
+        # Ta sama reguła co w CLI i na stronie, ale sprawdzona przed czytaniem: `bajty` poda klient
+        try:
+            sprawdz_plik(_deklaracja_pola(_operacja(sr, operacja).pola, pole), nazwa, bajty)
+        except Odmowa as blad:
+            raise blad.z_polem(pole) from None
         tresc = wejscie.read(bajty)
         if len(tresc) != bajty:
             raise Odmowa(
@@ -405,6 +414,26 @@ def _czytaj_pliki(wejscie: BinaryIO, opisy: object) -> tuple[tuple[str, Plik], .
             )
         wynik.append((pole, Plik(nazwa=nazwa, typ_mime=_wymagany_napis(opis, "typ_mime"), tresc=tresc)))
     return tuple(wynik)
+
+
+def _deklaracja_pola(pola: tuple[PoleWejscia, ...], sciezka: str) -> PoleWejscia:
+    # Pole w pozycji ma w nazwie indeks, np. `pozycje.0.plik`. Indeks nie jest częścią deklaracji.
+    czesci = [czesc for czesc in sciezka.split(".") if not czesc.isdigit()]
+    znalezione: PoleWejscia | None = None
+    aktualne = pola
+    for czesc in czesci:
+        znalezione = next((pole for pole in aktualne if pole.nazwa == czesc), None)
+        if znalezione is None:
+            break
+        aktualne = znalezione.pozycje
+    if znalezione is None:
+        raise Odmowa(
+            kod="operacje.nieznane_pole",
+            komunikat=f"Nie ma pola pliku „{sciezka}”.",
+            co_dalej="Usuń ten plik z żądania albo wpisz nazwę pola z deklaracji operacji.",
+            pole=sciezka,
+        )
+    return znalezione
 
 
 def _wymagany_napis(naglowek: dict[str, object], klucz: str) -> str:

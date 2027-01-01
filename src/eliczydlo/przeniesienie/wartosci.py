@@ -24,6 +24,10 @@ KOD_ZLA_WARTOSC = "przeniesienie.zapis_odrzucony"
 # Zły format w config.toml: odmowa z nazwą pola, nie wpis starej bazy.
 KOD_ZLA_KONFIGURACJI = "przeniesienie.zla_konfiguracja"
 _DATA = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_RACHUNEK_NRB = re.compile(r"[0-9]{26}")
+_RACHUNEK_PL = re.compile(r"PL[0-9]{26}")
+_RACHUNEK_OBCY = re.compile(r"[A-Z0-9]{15,34}")
+_ZNAKI_ROZDZIELAJACE = re.compile(r"[\s.\-]")
 
 
 class ZlaWartosc(Exception):
@@ -38,18 +42,22 @@ class ZlaWartosc(Exception):
 
 
 def tekst(wartosc: object) -> str | None:
+    return _tekst_pola("tekst", wartosc)
+
+
+def _tekst_pola(pole: str, wartosc: object) -> str | None:
     # Tekst zapisany jako BLOB wraca z bazy jako bajty, a `str` pokazałby go jako `b'...'`.
     if isinstance(wartosc, bytes):
         try:
             return wartosc.decode("utf-8")
         except UnicodeDecodeError:
             # Uszkodzonych bajtów nie zamieniamy na znaki zastępcze, bo zmieniony tekst wszedłby do ksiąg po cichu.
-            raise ZlaWartosc("tekst", wartosc, "tekst w UTF-8") from None
+            raise ZlaWartosc(pole, wartosc, "tekst w UTF-8") from None
     return None if wartosc is None else str(wartosc)
 
 
 def data(pole: str, wartosc: object) -> date:
-    napis = tekst(wartosc)
+    napis = _tekst_pola(pole, wartosc)
     if napis is None or not _DATA.fullmatch(napis):
         raise ZlaWartosc(pole, wartosc, "data RRRR-MM-DD")
     try:
@@ -85,7 +93,7 @@ def data_konfiguracji(pole: str, wartosc: object) -> date | None:
         return None
     if isinstance(wartosc, date) and not isinstance(wartosc, datetime):
         return wartosc
-    napis = tekst(wartosc)
+    napis = _tekst_pola(pole, wartosc)
     if napis is None or not _DATA.fullmatch(napis):
         raise ZlaWartosc(pole, wartosc, "data RRRR-MM-DD", kod=KOD_ZLA_KONFIGURACJI)
     try:
@@ -135,14 +143,42 @@ def kwota_gr_lub_brak(pole: str, wartosc: object) -> int | None:
     if wartosc is None:
         return None
     try:
-        return na_gr(tekst(wartosc))
+        return na_gr(_tekst_pola(pole, wartosc))
     except Odmowa as odmowa:
         raise ZlaWartosc(pole, wartosc, "kwota w złotych", kod=odmowa.kod) from None
 
 
+def klucz_rachunku(napis: str | None) -> str | None:
+    """Klucz numeru rachunku do porównań, ten sam dla zapisu z wyciągu i z kartoteki. `None`, gdy to nie numer.
+
+    Wyciąg zapisuje numer ze spacjami, kropkami albo myślnikami, czasem z ukośnikiem na początku (`/PL...`)
+    albo z sufiksem waluty (`PL.../PLN`). Kartoteka trzyma sam numer. Klucz to wielkie litery bez tych znaków
+    i bez sufiksu: polski numer 26 cyfr dostaje prefiks PL, a obcy IBAN zostaje bez zmian.
+    """
+    if napis is None:
+        return None
+    numer = napis.strip().lstrip("/").split("/", 1)[0]
+    znaki = _ZNAKI_ROZDZIELAJACE.sub("", numer).upper()
+    if _RACHUNEK_NRB.fullmatch(znaki):
+        return "PL" + znaki
+    if _RACHUNEK_PL.fullmatch(znaki):
+        return znaki
+    if _RACHUNEK_OBCY.fullmatch(znaki) and not znaki.startswith("PL"):
+        return znaki
+    return None
+
+
+def rachunek_wlasny(pole: str, wartosc: object) -> str:
+    """Numer rachunku własnego z wyciągu w postaci klucza. Brak numeru to zła wartość wiersza, a nie pusty klucz."""
+    klucz = klucz_rachunku(_tekst_pola(pole, wartosc))
+    if klucz is None:
+        raise ZlaWartosc(pole, wartosc, "numer rachunku: 26 cyfr po PL albo IBAN")
+    return klucz
+
+
 def kurs(pole: str, wartosc: object) -> Decimal:
     """Kurs jako liczba dziesiętna. Tekst, który nie jest liczbą, nie ma porównywalnej wartości."""
-    napis = tekst(wartosc)
+    napis = _tekst_pola(pole, wartosc)
     if napis is None:
         raise ZlaWartosc(pole, wartosc, "liczba dziesiętna")
     try:

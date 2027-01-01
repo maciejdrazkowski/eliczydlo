@@ -897,7 +897,7 @@ WGRAJ_WYCIAG = Operacja(
     polecenie=WgrajWyciag,
     wykonaj=_wgraj_wyciag,
     menu=Menu("Bank", 30),
-    pola=(PoleWejscia("plik", "Plik wyciągu", rozszerzenia=("csv",), limit_bajtow=1024 * 1024),),
+    pola=(PoleWejscia("plik", "Plik wyciągu", rozszerzenia=(".csv",), limit_bajtow=1024 * 1024),),
     wynik=WynikKarta(lambda w: w.zdanie),
     cofniecie="Wgrany wyciąg usuniesz z listy wyciągów.",
 )

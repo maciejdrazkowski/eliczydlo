@@ -221,11 +221,28 @@ def _wycofanie(
     c: Cel,
 ) -> None:
     wycofany = odczyt.calkowita_lub_brak("wycofuje", po.get("wycofuje"))
-    cofniete = None if wycofany is None else c.nowe_id(
-        Pochodzenie(TABELA_DZIENNIKA, str(wycofany)), "zdarzenie_podmiotu"
-    )
-    wiersz = None if przed is None else _wiersz_zdarzenia(przed, czas, zrodla, c)
-    if cofniete is None or wiersz is None:
+    if wycofany is None:
+        c.odmowa(
+            "przeniesienie.zapis_odrzucony",
+            zrodla,
+            "Wycofanie nie wskazuje cofniętego zdarzenia.",
+            "Popraw wpis wycofania w starym programie.",
+        )
+        return
+    if przed is None:
+        c.odmowa(
+            "przeniesienie.zapis_odrzucony",
+            zrodla,
+            "Wycofanie nie ma danych zdarzenia z chwili cofnięcia.",
+            "Popraw wpis wycofania w starym programie.",
+        )
+        return
+    # Błąd danych zdarzenia zgłasza `_wiersz_zdarzenia` i wtedy wpis już jest w raporcie, więc nie dokładamy drugiej odmowy.
+    wiersz = _wiersz_zdarzenia(przed, czas, zrodla, c)
+    if wiersz is None:
+        return
+    cofniete = c.nowe_id(Pochodzenie(TABELA_DZIENNIKA, str(wycofany)), "zdarzenie_podmiotu")
+    if cofniete is None:
         c.odmowa(
             "przeniesienie.wiszace_wskazanie",
             zrodla,
@@ -277,15 +294,25 @@ def _wiersz_zdarzenia(
     if forma is not None and forma not in _FORMY_ZDARZENIA:
         _odmowa_zdarzenia(c, zrodla, "forma", forma)
         return None
+    # Daty i liczby czyta się tu, a nie w INSERT, bo zła wartość w INSERT kończy się surowym błędem SQLite.
+    dzien = odczyt.data("data", po.get("data")).isoformat()
+    kapital = odczyt.calkowita_lub_brak("kapital_grosze", po.get("kapital_grosze"))
+    udzial = odczyt.calkowita_lub_brak("udzial_grosze", po.get("udzial_grosze"))
+    oplaty = odczyt.calkowita_lub_brak("oplaty_grosze", po.get("oplaty_grosze"))
+    bilans_tekst = _tekst_lub_brak(po.get("bilans"))
+    bilans = None if bilans_tekst is None else odczyt.data("bilans", bilans_tekst).isoformat()
+    brakujace = _brakujace_pola(rodzaj, forma, kapital, udzial, oplaty, bilans)
+    if brakujace:
+        _brak_pol_zdarzenia(c, zrodla, rodzaj, brakujace)
+        return None
     return {
         "rodzaj": rodzaj,
-        # Data z JSON-a wchodzi do kolumny z CHECK `date(data) IS data` (migracja 0003), więc zlą wartą zgłasza czytnik.
-        "data": odczyt.data("data", po.get("data")).isoformat(),
+        "data": dzien,
         "forma": forma,
-        "kapital_gr": odczyt.calkowita_lub_brak("kapital_grosze", po.get("kapital_grosze")),
-        "udzial_gr": odczyt.calkowita_lub_brak("udzial_grosze", po.get("udzial_grosze")),
-        "oplaty_gr": odczyt.calkowita_lub_brak("oplaty_grosze", po.get("oplaty_grosze")),
-        "bilans": _tekst_lub_brak(po.get("bilans")),
+        "kapital_gr": kapital,
+        "udzial_gr": udzial,
+        "oplaty_gr": oplaty,
+        "bilans": bilans,
         "cofa_id": None,
         "powod_cofniecia": None,
         "utworzono": czas,
@@ -300,6 +327,36 @@ def _odmowa_zdarzenia(c: Cel, zrodla: tuple[Pochodzenie, ...], pole: str, wartos
         f"Wiersz {wpis.stara_tabela} nr {wpis.stare_id} ma w danych zdarzenia {pole} {wartosc!r}, "
         "którego nowy układ nie zna. Zdarzenie podmiotu nie trafia do nowej bazy.",
         "Popraw zdarzenie w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
+    )
+
+
+def _brakujace_pola(
+    rodzaj: str, forma: str | None, kapital: int | None, udzial: int | None, oplaty: int | None, bilans: str | None
+) -> list[str]:
+    # Te same warunki co CHECK w migracji 0003. Brak pola wywraca INSERT surowym błędem, więc odmowa idzie przed nim.
+    brak: list[str] = []
+    if rodzaj == "umowa_spolki":
+        if forma is None:
+            brak.append("forma")
+        if kapital is None:
+            brak.append("kapital_grosze")
+        if udzial is None:
+            brak.append("udzial_grosze")
+        if forma == "s24" and oplaty is None:
+            brak.append("oplaty_grosze")
+    if rodzaj == "uchwala_zatwierdzenia" and bilans is None:
+        brak.append("bilans")
+    return brak
+
+
+def _brak_pol_zdarzenia(c: Cel, zrodla: tuple[Pochodzenie, ...], rodzaj: str, brakujace: list[str]) -> None:
+    wpis = zrodla[0]
+    c.odmowa(
+        "przeniesienie.zapis_odrzucony",
+        zrodla,
+        f"Wiersz {wpis.stara_tabela} nr {wpis.stare_id} ma zdarzenie „{rodzaj}” bez wymaganych pól: "
+        f"{', '.join(brakujace)}. Zdarzenie podmiotu nie trafia do nowej bazy.",
+        "Uzupełnij zdarzenie w starym programie i ponów przeniesienie. Stary plik zostaje bez zmian.",
     )
 
 

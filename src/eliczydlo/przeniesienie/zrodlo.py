@@ -50,22 +50,6 @@ class Zrodlo:
         for wiersz in kursor:
             yield dict(zip(nazwy, wiersz, strict=True))
 
-    def ustawienie(self, klucz: str) -> str | None:
-        """Wartość z configu po kluczu z kropkami, np. `firma.forma_prawna`.
-
-        Tabela pod kluczem nie jest wartością, więc daje `None`, tak samo jak brak klucza."""
-        wartosc: object = self.konfiguracja
-        for czesc in klucz.split("."):
-            if not isinstance(wartosc, Mapping) or czesc not in wartosc:
-                return None
-            wartosc = wartosc[czesc]
-        # Wartość logiczna wraca tak, jak zapisano ją w pliku, czyli małymi literami.
-        if isinstance(wartosc, bool):
-            return "true" if wartosc else "false"
-        if isinstance(wartosc, str | int | float):
-            return str(wartosc)
-        return None
-
     def zamknij(self) -> None:
         # Windows nie kasuje pliku, dopóki ma otwarty uchwyt, więc zamknięcie jest jawne.
         self.polaczenie.close()

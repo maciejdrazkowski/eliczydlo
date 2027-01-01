@@ -11,8 +11,8 @@ i `wstrzymane` (limit prób pobrały równoległe żądania, które jeszcze trwa
 
 from __future__ import annotations
 
-import contextlib
 import json
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,6 +26,8 @@ from eliczydlo.strona.logowanie import haslo, kody, passkey, polityka, totp
 
 #: Ten sam nagłówek, który ustawia Caddy: strona ufa tylko jemu.
 NAGLOWEK_ADRESU = "X-Real-IP"
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +136,12 @@ def sprawdz_haslo(
         konta.zakoncz_probe_hasla(conn, wpis, wynik=wynik, powod=powod)
 
     konto = konta.konto_po_loginie(conn, login)
-    if konto is None or not haslo.zgodne(konto.haslo_hash, haslo_podane):
+    if konto is None:
+        # Bez konta nie ma skrótu do porównania. Liczymy skrót atrapy, żeby czas odpowiedzi nie zdradzał loginu.
+        haslo.wyrownaj(haslo_podane)
+        koniec("odmowa", "zle_haslo")
+        return Wynik(None, "zle_dane")
+    if not haslo.zgodne(konto.haslo_hash, haslo_podane):
         koniec("odmowa", "zle_haslo")
         return Wynik(None, "zle_dane")
     if _zablokowane(konto, teraz):
@@ -187,15 +194,19 @@ def _rozlicz_przerwana(conn: konta.Polaczenie, konto: konta.Konto, k: Klient, te
     ostatni błąd z limitu, konto dostaje zwykłą blokadę. Bez tego taki wyjątek zostawiłby licznik na limicie
     bez blokady i każde następne żądanie dostawałoby `wstrzymane`. Błąd samego rozliczenia nie przesłania
     pierwotnego wyjątku: wtedy próbę rozliczy pobranie po `CZAS_ZAWIESZENIA_PROBY`."""
-    with contextlib.suppress(Exception):
+    try:
         konta.zablokuj_po_bledach(
             conn,
             konto.id,
             do=teraz + polityka.CZAS_BLOKADY,
             limit=polityka.BLEDY_DRUGIEGO_DO_BLOKADY,
         )
-    with contextlib.suppress(Exception):
+    except Exception:
+        _LOG.exception("Nie udało się rozliczyć przerwanej próby drugiego składnika konta nr %s.", konto.id)
+    try:
         _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod="blad_weryfikacji")
+    except Exception:
+        _LOG.exception("Nie udało się zapisać w dzienniku przerwanej próby drugiego składnika konta nr %s.", konto.id)
 
 
 def _po_pobraniu(
@@ -317,7 +328,18 @@ def sprawdz_passkey(
             licznik = passkey.zweryfikuj_logowanie(
                 odpowiedz, wyzwanie=wyzwanie, rp_id=rp_id, origin=origin, skladnik=skladnik
             )
-        except (Odmowa, StopIteration):
+        except Odmowa as blad:
+            # Przyczyna idzie do logu, bo bez niej zły rp_id, origin albo cofnięty licznik wygląda jak zły składnik
+            _LOG.warning(
+                "Odrzucono logowanie passkey konta nr %s: %s (%s). Przyczyna biblioteki: %r",
+                konto.id,
+                blad.kod,
+                blad.komunikat,
+                blad.__cause__,
+            )
+            return None
+        except StopIteration:
+            _LOG.warning("Logowanie passkey konta nr %s wskazuje składnik, którego konto nie ma.", konto.id)
             return None
         nowy = passkey.SkladnikPasskey(identyfikator=skladnik.identyfikator, klucz=skladnik.klucz, licznik=licznik)
 

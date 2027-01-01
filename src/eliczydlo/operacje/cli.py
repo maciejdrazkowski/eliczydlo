@@ -12,6 +12,7 @@ import calendar
 import getpass
 import hashlib
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -29,12 +30,14 @@ from typing import TYPE_CHECKING
 from eliczydlo.operacje import zadania
 from eliczydlo.operacje.deklaracja import (
     Operacja,
+    PoleWejscia,
     Skutek,
     StanWykonania,
     WynikKarta,
     WynikLista,
     WynikPlik,
     Zakres,
+    sprawdz_plik,
     typy_pol,
 )
 from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU, srodowisko_programu
@@ -67,6 +70,8 @@ if TYPE_CHECKING:
     from eliczydlo.operacje.rejestr import OperacjaRejestru, Rejestr
     from eliczydlo.operacje.srodowisko import Srodowisko
     from eliczydlo.operacje.wykonanie import Przygotowane, PrzygotowaneGrupy
+
+logger = logging.getLogger(__name__)
 
 WERSJA_JSON = 1
 KOD_OK = 0
@@ -246,7 +251,14 @@ def main(argv: list[str], sr: Srodowisko | None = None) -> int:
         return zadania.uruchom(tuple(_sciezki(ns, "config")), srodowisko)
     if modul == ZDALNIE_POLECENIE:
         return _zdalnie(srodowisko, ns)
-    return _uruchom(srodowisko, _operacja(ns), ns, argv)
+    try:
+        return _uruchom(srodowisko, _operacja(ns), ns, argv)
+    except Odmowa as odmowa:
+        return _odmowa_wejscia((odmowa.opis(),), _flaga_json(ns))
+    except Exception:
+        # Błąd programu to nie odmowa użytkownika: kod 4, a ślad idzie do logu, nie na ekran
+        logger.exception("błąd programu w operacji %s", _operacja(ns).klucz)
+        return _blad_programu(_flaga_json(ns))
 
 
 def _zdalnie(sr: Srodowisko, ns: argparse.Namespace) -> int:
@@ -493,12 +505,13 @@ def _zapisz_plik(sciezka: Path, tresc: bytes) -> None:
 
 
 def _wypisz_podglad[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], przyg: Przygotowane[P], opcje: _Opcje) -> None:
+    skutki = _skutki(przyg.podglad)
     if opcje.json:
         print(_koperta(stan=None, id_polecenia=opcje.id_polecenia, podglad=przyg.podglad, skrot=przyg.skrot))
         return
     potwierdzenie = op.potwierdzenie
     assert potwierdzenie is not None, "podgląd bez potwierdzenia nie powstaje"
-    for skutek in _skutki(przyg.podglad):
+    for skutek in skutki:
         print(skutek)
     for kolumna in potwierdzenie.dane:
         print(f"{kolumna.naglowek}: {_tekst(_pole(przyg.podglad, kolumna.nazwa), kolumna.nazwy, kolumna.brak)}")
@@ -577,17 +590,24 @@ def _wypisz_wynik[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], wynik
 
 def _wypisz_liste[R, W](lista: WynikLista[R], wynik: W) -> None:
     wiersze = _pole(wynik, "wiersze")
-    if not isinstance(wiersze, tuple) or not wiersze:
-        print(lista.pusto)
+    if not isinstance(wiersze, tuple):
+        raise TypeError("wiersze wyniku listy muszą być krotką")
+    uwagi = _pole(wynik, "uwagi")
+    if not isinstance(uwagi, tuple) or not all(isinstance(uwaga, str) for uwaga in uwagi):
+        raise TypeError("uwagi wyniku listy muszą być krotką tekstów")
+    if not wiersze:
+        # Uwaga tłumaczy pustą listę, np. filtrem, więc wtedy zamiast ogólnego zdania o braku wpisów idzie ona
+        if uwagi:
+            for uwaga in uwagi:
+                print(f"Uwaga: {uwaga}")
+        else:
+            print(lista.pusto)
         return
     print(" | ".join(kolumna.naglowek for kolumna in lista.kolumny))
     for wiersz in wiersze:
         print(" | ".join(_tekst(_pole(wiersz, k.nazwa), k.nazwy, k.brak) for k in lista.kolumny))
-    uwagi = _pole(wynik, "uwagi")
-    if isinstance(uwagi, tuple):
-        for uwaga in uwagi:
-            if isinstance(uwaga, str):
-                print(f"Uwaga: {uwaga}")
+    for uwaga in uwagi:
+        print(f"Uwaga: {uwaga}")
 
 
 def _wypisz_stan[D: DataclassInstance, W, R, P](op: Operacja[D, W, R, P], wynik: Wykonanie[W]) -> None:
@@ -744,10 +764,11 @@ def _okres_tekst(okres: Okres) -> str:
 
 
 def _skutki(podglad: object) -> tuple[str, ...]:
+    # Potwierdzenie bez skutków nie ma czego pokazać, więc pusta albo zła lista to błąd programu, nie pusty podgląd
     skutki = _pole(podglad, "skutki")
-    if not isinstance(skutki, tuple):
-        return ()
-    return tuple(skutek for skutek in skutki if isinstance(skutek, str))
+    if not isinstance(skutki, tuple) or not skutki or not all(isinstance(skutek, str) for skutek in skutki):
+        raise TypeError("podgląd potwierdzenia musi mieć niepustą krotkę skutków tekstowych")
+    return skutki
 
 
 def _najgorszy(kody: list[int]) -> int:
@@ -789,6 +810,11 @@ def _zbierz_pola(ns: argparse.Namespace, op: OperacjaRejestru) -> _Podane:
     wiele: tuple[str, ...] = ()
     for pole in op.pola:
         nazwa = pole.nazwa
+        # Wartość z --dane przepadłaby po cichu, bo te pola biorą dane z opcji albo z pytania
+        if nazwa in teksty and pole.poufne:
+            raise _BladSkladni(f"pole poufne {nazwa} podaje się pytaniem bez echa, a nie w --dane")
+        if nazwa in teksty and nazwa == pole_wiele:
+            raise _BladSkladni(f"pole wielokrotne {nazwa} podaje się opcjami, a nie w --dane")
         if nazwa == pole_wiele:
             wiele = tuple(_lista_opcji(ns, _dest(nazwa)))
             continue
@@ -798,7 +824,7 @@ def _zbierz_pola(ns: argparse.Namespace, op: OperacjaRejestru) -> _Podane:
         if nazwa in teksty:
             raise _BladSkladni(f"pole {nazwa} podano i w --dane, i w opcji")
         if nazwa in plikowe:
-            pliki[nazwa] = _wczytaj_plik(Path(wartosc))
+            pliki[nazwa] = _wczytaj_plik(pole, Path(wartosc))
         else:
             teksty[nazwa] = wartosc
     return _Podane(
@@ -813,7 +839,13 @@ def _czytaj_tekst(sciezka: Path) -> str:
         raise _BladSkladni(f"nie można odczytać {sciezka}: {blad}") from blad
 
 
-def _wczytaj_plik(sciezka: Path) -> Plik:
+def _wczytaj_plik(pole: PoleWejscia, sciezka: Path) -> Plik:
+    # Rozmiar i rozszerzenie sprawdza się przed czytaniem, żeby za duży plik nie trafił do pamięci
+    try:
+        rozmiar = sciezka.stat().st_size
+    except OSError as blad:
+        raise _BladSkladni(f"nie można odczytać {sciezka}: {blad}") from blad
+    sprawdz_plik(pole, sciezka.name, rozmiar)
     try:
         tresc = sciezka.read_bytes()
     except OSError as blad:
@@ -935,6 +967,14 @@ def _osoba() -> str:
 def _skladnia(komunikat: str) -> int:
     print(f"eliczydlo: {komunikat}", file=sys.stderr)
     return KOD_SKLADNIA
+
+
+def _blad_programu(json_wyj: bool) -> int:
+    if json_wyj:
+        print(_koperta(stan=StanWykonania.BLAD.name.lower(), id_polecenia=None))
+    else:
+        print(f"Błąd programu: {KOD_BLAD_PROGRAMU}. Szczegóły są w logu programu.")
+    return KOD_BLAD
 
 
 if __name__ == "__main__":

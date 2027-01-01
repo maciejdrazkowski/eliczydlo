@@ -126,8 +126,8 @@
 </dl>
 {%- endmacro %}
 
-{# Tabela pól: wiersz to `pozycje.<nr>.<pole>`, a przyciski wysyłają czynność na adres przelicz. Pierwszy przycisk formularza jest wyłączony, bo to on przejmuje Enter: bez niego Enter w polu uruchomiłby Usuń pierwszego wiersza. #}
-{% macro tabela_pol(t, przelicz="", brakujace=()) -%}
+{# Tabela pól: wiersz to `pozycje.<nr>.<pole>`. Przyciski Usuń i Dodaj wysyłają czynność na adres przelicz, nigdy na zapis formularza, więc przelicz jest wymagany. Przy bez_wymiany pola nie wysyłają zmiany, bo ekran nie ma podsumowania do odświeżenia. Pierwszy przycisk formularza jest wyłączony, bo to on przejmuje Enter: bez niego Enter w polu uruchomiłby Usuń pierwszego wiersza. #}
+{% macro tabela_pol(t, przelicz, bez_wymiany=false, brakujace=()) -%}
 <section class="tabela-pol" id="{{ t.klucz|id_pola }}">
   <h2 class="tytul-tabeli">{{ t.tytul }}</h2>
   {% if t.blad %}<p class="blad" role="alert">{{ ikona("blad") }}<span class="slowo-tonu">Błąd:</span> {{ t.blad }}</p>{% endif %}
@@ -135,8 +135,8 @@
   {% for w in t.wiersze %}
   {% set nr = w.pola[0].klucz.rpartition(".")[0] %}
   <div class="wiersz-pol" id="{{ nr|id_pola }}">
-    <div class="pola-wiersza">{% for p in w.pola %}{{ pole(p, przelicz, brakujace) }}{% endfor %}</div>
-    {% if w.druga_linia %}<div class="pola-wiersza druga-linia">{% for p in w.druga_linia %}{{ pole(p, przelicz, brakujace) }}{% endfor %}</div>{% endif %}
+    <div class="pola-wiersza">{% for p in w.pola %}{{ pole(p, "" if bez_wymiany else przelicz, brakujace) }}{% endfor %}</div>
+    {% if w.druga_linia %}<div class="pola-wiersza druga-linia">{% for p in w.druga_linia %}{{ pole(p, "" if bez_wymiany else przelicz, brakujace) }}{% endfor %}</div>{% endif %}
     <button type="submit" name="czynnosc" value="usun:{{ nr }}" formaction="{{ przelicz }}" formnovalidate class="duch usun-pozycje" aria-label="Usuń pozycję {{ loop.index }}">{{ ikona("usun") }}Usuń</button>
   </div>
   {% endfor %}
@@ -186,7 +186,9 @@
 {% elif rodzaj == "MIESIAC" %}
 {% set nazwy = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"] %}
 <span class="miesiac-pole">
+{# Pusta opcja zostaje wybrana, gdy miesiąc nie jest podany, bo inaczej przeglądarka sama wybrałaby styczeń. #}
 <select id="{{ id }}" name="{{ p.klucz }}.miesiac"{{ aria }}{{ wymiana }}>
+<option value=""{% if not p.miesiac %} selected{% endif %}>{{ p.pusty }}</option>
 {% for nazwa_miesiaca in nazwy %}<option value="{{ "%02d"|format(loop.index) }}"{% if p.miesiac == "%02d"|format(loop.index) %} selected{% endif %}>{{ nazwa_miesiaca }}</option>{% endfor %}
 </select>
 <label for="{{ id }}-rok">Rok</label>
@@ -246,7 +248,7 @@
   {% if f.przelicz and f.przelicz_etykieta %}<button type="submit" class="przycisk przelicz-bez-js" formaction="{{ f.przelicz }}" hx-post="{{ f.przelicz }}" hx-target="#ekran" hx-select="#ekran" hx-swap="outerHTML">{{ f.przelicz_etykieta }}</button>{% endif %}
   <div class="formularz-czesci" id="{{ f.id }}-czesci">
   {% for c in f.czesci %}
-    {% if c.wiersze is defined %}{{ tabela_pol(c, przelicz=f.przelicz if podsumowanie else "", brakujace=brakujace) }}
+    {% if c.wiersze is defined %}{{ tabela_pol(c, f.przelicz, not podsumowanie, brakujace) }}
     {% elif c.zwinieta %}<details class="sekcja"><summary>{{ c.tytul }}</summary>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "", brakujace) }}{% endfor %}</details>
     {% elif c.pola|list|length > c.pola|selectattr("odswieza")|selectattr("rodzaj.name", "equalto", "LISTA")|list|length %}<section class="sekcja"><h2>{{ c.tytul }}</h2>{% for p in c.pola if not (p.odswieza and p.rodzaj.name == "LISTA") %}{{ pole(p, f.przelicz if podsumowanie or p.odswieza else "", brakujace) }}{% endfor %}</section>
     {% endif %}
@@ -573,9 +575,9 @@
 </tr>
 {%- endmacro %}
 
-{# Komórka: tekst jest zawsze escapowany, więc znacznik w nazwie wychodzi jako encje. #}
+{# Komórka: tekst jest zawsze escapowany, więc znacznik w nazwie wychodzi jako encje. Adres /pliki/ to pobranie z serwera, więc odsyłacz dostaje data-pobranie. #}
 {% macro _komorka(k, kolumna, adres="", przed="", poziom=0, panel=false) -%}
-<td class="kol-{{ kolumna.rodzaj.name.lower() }}{% if kolumna.drugorzedna %} drugorzedna{% endif %} ton-{{ k.ton.name.lower() }}{% if poziom %} poziom-{{ poziom }}{% endif %}">{{ przed }}{% if adres %}<a href="{{ adres }}"{% if adres.startswith("/pliki/") and not adres.endswith(("/otworz", "/pokaz")) %} data-pobranie{% endif %}{% if panel %} hx-get="{{ adres }}" hx-target="#panel" hx-select="#panel" hx-swap="outerHTML" hx-sync="#panel:replace" hx-replace-url="true"{% endif %}>{{ k.tekst }}</a>{% else %}{{ k.tekst }}{% endif %}{% if k.podtekst %}<span class="podtekst">{{ k.podtekst }}</span>{% endif %}</td>
+<td class="kol-{{ kolumna.rodzaj.name.lower() }}{% if kolumna.drugorzedna %} drugorzedna{% endif %} ton-{{ k.ton.name.lower() }}{% if poziom %} poziom-{{ poziom }}{% endif %}">{{ przed }}{% if adres %}<a href="{{ adres }}"{% if adres.startswith("/pliki/") %} data-pobranie{% endif %}{% if panel %} hx-get="{{ adres }}" hx-target="#panel" hx-select="#panel" hx-swap="outerHTML" hx-sync="#panel:replace" hx-replace-url="true"{% endif %}>{{ k.tekst }}</a>{% else %}{{ k.tekst }}{% endif %}{% if k.podtekst %}<span class="podtekst">{{ k.podtekst }}</span>{% endif %}</td>
 {%- endmacro %}
 
 {# Pole zgody: wartość to id i kod wiersza, a przy nazwie „wybrane” samo id. Pole należy do formularza po atrybucie form, więc przycisk z paska wysyła je bez JavaScriptu. Przelicz dodaje żądanie po zmianie, a kolejna zmiana zastępuje oczekującą. #}

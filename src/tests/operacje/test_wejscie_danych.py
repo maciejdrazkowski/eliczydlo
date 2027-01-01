@@ -125,7 +125,7 @@ ZAKUP = _operacja(
 WYCIAG = _operacja(
     "test.wyciag",
     Wyciag,
-    (PoleWejscia("nazwa", "Nazwa"), PoleWejscia("plik", "Plik wyciągu")),
+    (PoleWejscia("nazwa", "Nazwa"), PoleWejscia("plik", "Plik wyciągu", limit_bajtow=1024)),
 )
 
 PRZELEW_TEKSTY = {"kwota": "1926.76", "iban": IBAN, "waluta": "PLN", "okres": "2026-11"}

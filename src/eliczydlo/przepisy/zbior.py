@@ -490,6 +490,9 @@ def _sprawdz_wersje(
     koniec = _tekst_opt(w, "koniec")
     if do is not None and koniec is None:
         raise ValueError("wersja z do wymaga koniec")
+    # Koniec opisuje, co dzieje się po `do`. Bez `do` nie ma po czym, więc wpis z samym końcem wczytałby się jako bezterminowy.
+    if do is None and koniec is not None:
+        raise ValueError("wersja bez do nie może mieć koniec")
     if koniec is not None and koniec not in _KONCE:
         raise ValueError(f"koniec ma nieznaną wartość {koniec!r}")
     if "koniec_zalezy_od" in w:
@@ -669,6 +672,14 @@ def _granica(wersje: Sequence[_Wersja], dzien: date) -> _Wersja | None:
     return None
 
 
+def _wersja_terminu_na_dzien(wpis: _Termin, klucz: str, dzien: date) -> _WersjaTerminu:
+    # Jedna droga wyboru wersji dla `termin` i `wzor_terminu`, bo rozjechane wybory psują opis terminu.
+    wersja = _wersja_dnia(wpis.wersje, dzien)
+    if wersja is None:
+        raise _odmowa_dnia(klucz, wpis.gdzie_szukac, wpis.wersje, dzien)
+    return wersja
+
+
 def _wartosc(klucz: str, fakt: _Fakt, wersja: _WersjaFaktu) -> Wartosc:
     return Wartosc(
         klucz=klucz,
@@ -809,13 +820,20 @@ class ZbiorPrzepisow:
             raise KeyError(f"{klucz} to nie termin; użyj innej metody")
         return wpis
 
+    def wzor_terminu(self, klucz: str, dzien: date) -> tuple[Wzor, Przesuniecie, Wzor | None]:
+        """Wzór, przesunięcie i najwcześniej wersji terminu obowiązującej `dzien`.
+
+        Wersję wybiera ta sama funkcja co w `termin`, więc opis i policzony termin nie mogą się rozjechać.
+        Brak wersji na `dzien` to `Odmowa` z tym samym kodem co w `termin`.
+        """
+        wersja = _wersja_terminu_na_dzien(self._termin(klucz), klucz, dzien)
+        return wersja.wzor, wersja.przesuniecie, wersja.najwczesniej
+
     def termin(self, klucz: str, zdarzenie: date, wersja_na: date | None = None) -> Termin:
         """Termin od zdarzenia. Wersję wybiera `wersja_na`, a gdy go nie ma, dzień zdarzenia."""
         wpis = self._termin(klucz)
         dzien = zdarzenie if wersja_na is None else wersja_na
-        wersja = _wersja_dnia(wpis.wersje, dzien)
-        if wersja is None:
-            raise _odmowa_dnia(klucz, wpis.gdzie_szukac, wpis.wersje, dzien)
+        wersja = _wersja_terminu_na_dzien(wpis, klucz, dzien)
         ustawowo = policz(wersja.wzor, zdarzenie)
         return Termin(
             klucz=klucz,

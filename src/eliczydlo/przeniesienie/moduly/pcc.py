@@ -56,15 +56,18 @@ def czynnosci(z: Zrodlo, c: Cel) -> None:
     podmiot = _entity_id_podmiotu(z)
     zywe = sorted(z.wiersze(TABELA), key=lambda w: _nr(w["id"]))
     zywe_nr = {_nr(w["id"]) for w in zywe}
-    zapisy = _czasy_zapisow(z)
+    zapisy = _czasy_zapisow(z, c)
     wycofane: list[tuple[_Wycofanie, dict[str, SqlWartosc]]] = []
     przeniesione = 0
     for w in zywe:
         nr = _nr(w["id"])
         zrodla = (Pochodzenie(TABELA, str(nr)),)
-        wiersz = _wiersz(
-            c, zrodla, podmiot, odczyt.tekst(w["entity_id"]), dict(w), odczyt.tekst(w["wpisano_ts"])
-        )
+        wiersz: dict[str, SqlWartosc] | None = None
+        # Zła wartość czytana z tego wiersza kończy się jego odmową, a nie przerwaniem całego ładowania.
+        with wiersz_starej(c, TABELA, w["id"]):
+            wiersz = _wiersz(
+                c, zrodla, podmiot, odczyt.tekst(w["entity_id"]), dict(w), odczyt.tekst(w["wpisano_ts"])
+            )
         if wiersz is not None:
             c.wstaw(TABELA, wiersz, zrodla=zrodla, id=nr)
             przeniesione += 1
@@ -215,15 +218,16 @@ def _wycofania(z: Zrodlo, c: Cel) -> list[_Wycofanie]:
     return wynik
 
 
-def _czasy_zapisow(z: Zrodlo) -> dict[int, tuple[str, ...]]:
+def _czasy_zapisow(z: Zrodlo, c: Cel) -> dict[int, tuple[str, ...]]:
     """Czasy wpisów zapisu według numeru czynności. Zapis jest jeden, więc więcej czasów to niezgodność."""
     wynik: dict[int, list[str]] = {}
     for w in z.wiersze(TABELA_DZIENNIKA):
-        if odczyt.tekst(w["operacja"]) != OPERACJA_ZAPISU or not isinstance(w["encja_id"], int):
-            continue
-        czas = odczyt.tekst(w["ts"])
-        if czas is not None and _CZAS.fullmatch(czas):
-            wynik.setdefault(w["encja_id"], []).append(czas)
+        with wiersz_starej(c, TABELA_DZIENNIKA, w["id"]):
+            if odczyt.tekst(w["operacja"]) != OPERACJA_ZAPISU or not isinstance(w["encja_id"], int):
+                continue
+            czas = odczyt.tekst(w["ts"])
+            if czas is not None and _CZAS.fullmatch(czas):
+                wynik.setdefault(w["encja_id"], []).append(czas)
     return {nr: tuple(czasy) for nr, czasy in wynik.items()}
 
 

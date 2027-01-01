@@ -156,7 +156,7 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
     cokolwiek spróbuje się zapisać, nie w trakcie."""
     podkatalog = katalog_zrzutow_lokalny(cfg)
     zrodlo = sciezka_bazy or cfg.sciezka("baza_danych")
-    core_db.odmow_przy_przeniesieniu(zrodlo)
+    core_db.odmow_przy_przeniesieniu(zrodlo, cfg=cfg)
     katalog_zrzutow = cfg.katalog_glowny / podkatalog
     katalog_zrzutow.mkdir(parents=True, exist_ok=True)
 

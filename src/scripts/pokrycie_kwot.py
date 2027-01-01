@@ -6,7 +6,7 @@ firm. Kolumna kwotowa gotowego modułu albo modułu częściowej budowy, której
 bo kontrola negatywna jej nigdy nie sprawdziła.
 
 Użycie z katalogu src: `PYTHONPATH=. python scripts/pokrycie_kwot.py KATALOG --czesciowe rdzen pcc`.
-Kod 0: każda wymagana kolumna ma wartość w co najmniej jednej firmie. Kod 1: brak zapisów albo braki.
+Kod 0: każda wymagana kolumna ma wartość w co najmniej jednej firmie. Kod 1: brak zapisów, braki albo moduł z `--czesciowe` bez opisu.
 """
 
 from __future__ import annotations
@@ -23,11 +23,15 @@ from eliczydlo.przeniesienie.opis import TypKolumny, wczytaj
 KWOTOWE = frozenset((TypKolumny.KWOTA, TypKolumny.KWOTA_GR, TypKolumny.KWOTA_WAL))
 
 
+def opis_modulu(modul: str) -> Path:
+    return OPISY_DIR / f"{modul}.toml"
+
+
 def wymagane(moduly: Iterable[str]) -> frozenset[str]:
     """Kolumny `tabela.kolumna` typu kwotowego w opisach modułów."""
     wynik: set[str] = set()
     for modul in moduly:
-        plik = OPISY_DIR / f"{modul}.toml"
+        plik = opis_modulu(modul)
         # Moduł bez starej historii nie ma opisu i nie ma tabel do psucia.
         if not plik.is_file():
             continue
@@ -52,7 +56,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--czesciowe", nargs="+", required=True, metavar="MODUL")
     args = parser.parse_args(argv)
 
-    wymagana = wymagane({gotowy.modul for gotowy in GOTOWE} | set(args.czesciowe))
+    gotowe = {gotowy.modul for gotowy in GOTOWE}
+    czesciowe = set(args.czesciowe)
+    bez_opisu = sorted(modul for modul in gotowe | czesciowe if not opis_modulu(modul).is_file())
+    # Moduł częściowej budowy ma historię, więc jego opis musi istnieć. Brak opisu to zwykle literówka,
+    # a pominięcie po cichu dałoby zielony bieg przy mniejszej liście kolumn.
+    literowki = sorted(modul for modul in czesciowe if modul in bez_opisu)
+    if literowki:
+        for modul in literowki:
+            print(f"::error::moduł {modul} z --czesciowe nie ma opisu w {OPISY_DIR}")
+        return 1
+    for modul in bez_opisu:
+        print(f"pominięto moduł {modul}: nie ma starej historii i tabel do psucia")
+    wymagana = wymagane(gotowe | czesciowe)
     pliki, pokryte = zebrane(args.katalog) if args.katalog.is_dir() else ([], set())
     if not pliki:
         print(f"::error::brak zapisów pokrycia w {args.katalog}")

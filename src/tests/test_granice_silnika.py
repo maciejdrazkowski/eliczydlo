@@ -624,7 +624,7 @@ def _naruszenia_pliku(plik: _Plik, przeglad: _Przeglad) -> list[Naruszenie]:
     wlasny = _w_modulu(plik.nazwa, przeglad)
     if wlasny is not None and wlasny[1] == "reguly":
         znalezione.extend(_arytmetyka(plik))
-    if wlasny is not None and wlasny[1] in ("reguly", "usluga"):
+    if wlasny is not None and wlasny[1] != "spis":
         znalezione.extend(_odmowy(plik))
     return [Naruszenie(regula, plik.wzgledny, linia, opis) for regula, linia, opis in znalezione]
 
@@ -1020,6 +1020,23 @@ def test_odmowa_kod_dobry(tmp_path: Path) -> None:
         'def f():\n    raise Odmowa(kod="pit.a", komunikat="x", co_dalej="y")\n'
     )
     assert "5.odmowa" not in _reguly(_bieg(tmp_path, {"moduly/pit/reguly.py": zrodlo}))
+
+
+@pytest.mark.parametrize("plik", ["moduly/rdzen/przepisy.py", "moduly/rdzen/baza.py", "moduly/rdzen/__init__.py"])
+def test_odmowa_kod_w_kazdym_pliku_modulu_zle(tmp_path: Path, plik: str) -> None:
+    """Zły fragment: plik modułu, nie tylko reguly i usluga, zgłasza Odmowa bez KODY_ODMOW."""
+    zrodlo = 'def f():\n    raise Odmowa("rdzen.przepis_wejscie", "x", "y")\n'
+    assert "5.odmowa" in _reguly(_bieg(tmp_path, {plik: zrodlo}))
+
+
+@pytest.mark.parametrize("plik", ["moduly/rdzen/przepisy.py", "moduly/rdzen/baza.py"])
+def test_odmowa_kod_w_kazdym_pliku_modulu_dobry(tmp_path: Path, plik: str) -> None:
+    """Dobry fragment: kod wpisany wprost i stoi w KODY_ODMOW tego samego pliku modułu."""
+    zrodlo = (
+        'KODY_ODMOW = ("rdzen.przepis_wejscie",)\n\n'
+        'def f():\n    raise Odmowa(kod="rdzen.przepis_wejscie", komunikat="x", co_dalej="y")\n'
+    )
+    assert "5.odmowa" not in _reguly(_bieg(tmp_path, {plik: zrodlo}))
 
 
 def test_spis_katalogow_zle(tmp_path: Path) -> None:

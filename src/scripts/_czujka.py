@@ -96,7 +96,8 @@ def linki(strona: str) -> list[tuple[str, str]]:
 class Zmiana:
     """Jedna zmiana u źródła: jedno zgłoszenie o stałym tytule.
 
-    `etykiety` to dodatkowe etykiety zgłoszenia, poza etykietą czujki.
+    `etykiety` to dodatkowe etykiety zgłoszenia, poza etykietą czujki. Dziś żaden wywołujący ich nie podaje:
+    mechanizm czeka na raport ustawy zmieniającej, który je ustawi.
     """
 
     zrodlo: str
@@ -215,11 +216,27 @@ def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> l
             raport.sprawdzone.append(f"zgłoszenie już otwarte: {zmiana.tytul}")
             continue
         tresc = skroc_tresc(zmiana.tresc)
+        if tresc != zmiana.tresc:
+            # Dopisek zgłoszenia mówi, że pełna treść jest w logu, więc tu ją drukujemy.
+            print(f"Pełna treść zgłoszenia {zmiana.tytul!r}:")
+            print(zmiana.tresc)
         wynik = _utworz(wykonaj, etykieta, zmiana.etykiety, zmiana.tytul, tresc)
         if wynik.returncode != 0 and zmiana.etykiety:
             # Dodatkowa etykieta może nie istnieć w repozytorium; zgłoszenie ma powstać choćby bez niej.
-            wynik = _utworz(wykonaj, etykieta, (), zmiana.tytul, tresc)
-            raport.ostrzezenia.append(f"zgłoszenie bez etykiety {', '.join(zmiana.etykiety)}: {zmiana.tytul!r}")
+            # Przyczynę pierwszej próby zachowujemy, bo gdy padnie też druga, jej wyjście nie mówi, co się stało.
+            przyczyna = skroc(wynik.stderr or wynik.stdout)
+            ponowienie = _utworz(wykonaj, etykieta, (), zmiana.tytul, tresc)
+            if ponowienie.returncode == 0:
+                wynik = ponowienie
+                raport.ostrzezenia.append(
+                    f"zgłoszenie bez etykiety {', '.join(zmiana.etykiety)}: {zmiana.tytul!r}; z etykietą odmówiono: {przyczyna}"
+                )
+            else:
+                raport.ostrzezenia.append(
+                    f"nie utworzono zgłoszenia {zmiana.tytul!r}: {przyczyna}; bez dodatkowej etykiety: "
+                    f"{skroc(ponowienie.stderr or ponowienie.stdout)}"
+                )
+                continue
         if wynik.returncode != 0:
             raport.ostrzezenia.append(f"nie utworzono zgłoszenia {zmiana.tytul!r}: {skroc(wynik.stderr or wynik.stdout)}")
             continue

@@ -12,6 +12,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from fastapi import FastAPI, Request
 from starlette.responses import RedirectResponse, Response
@@ -30,6 +31,9 @@ from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import csrf_tokenu, tozsamosc, zmien_firme
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Czynnosc, Komunikat, Pusto, Ton
+
+if TYPE_CHECKING:
+    from eliczydlo.strona.ekrany import Ekran
 
 _LOG = logging.getLogger(__name__)
 
@@ -60,9 +64,9 @@ def config_zadania(request: Request) -> Path:
 def dostep(request: Request) -> Dostep:
     """Config, baza i powód odczytu firmy z sesji.
 
-    Baza to plik nowy tylko dla firmy NOWA, w pozostałych stanach plik stary. Straż firmy
-    decyduje przed otwarciem, czy wolno tę bazę otworzyć. W trybie KOPIA baza to plik ostatniej
-    kopii, a baza z configu nie jest w ogóle czytana.
+    Baza to ten sam plik, który otwiera sesja przez `sr.baza`: plik nowych ksiąg w każdym stanie.
+    Straż firmy decyduje przed otwarciem, czy wolno tę bazę otworzyć. W trybie KOPIA baza to plik
+    ostatniej kopii, a baza z configu nie jest w ogóle czytana.
     """
     wpis = _wpis_z_sesji(request)
     if _ustawienia(request).tryb is Tryb.KOPIA:
@@ -72,8 +76,7 @@ def dostep(request: Request) -> Dostep:
             tylko_odczyt=True,
             powod="Kopia jest tylko do odczytu.",
         )
-    stara = stara_baza_firmy(wpis.config)
-    baza = sciezka_nowej(stara) if stan_firmy(stara) is StanFirmy.NOWA else stara
+    baza = sciezka_nowej(stara_baza_firmy(wpis.config))
     return Dostep(config=wpis.config, baza=baza, tylko_odczyt=False, powod="")
 
 
@@ -120,9 +123,11 @@ def przekierowanie_firmy(wpis: WpisFirmy) -> str | None:
     return _przekierowanie_bazy(wpis.id, sciezka_nowej(stara))
 
 
-# Trasy `/op/przeniesienie/...` nie otwierają bazy firmy z sesji, więc straż ich nie pilnuje.
+# Trasy, które otwierają bazę firmy z sesji: operacje, ekrany, wykonania i pliki. Przeniesienie bazy nie otwiera.
 _OPERACJE = "/op/"
 _PRZENIESIENIE = "/op/przeniesienie/"
+_WYKONANIA = "/wykonania"
+_PLIKI = "/pliki/"
 # Kopia sprawdza plik znacznika, a nie bazę, więc przechodzi także przy zaginionej albo braku bazy.
 _KOPIA_SPRAWDZ_PLIK = "/op/rdzen/kopia_sprawdz_plik"
 # Aktualizacja stosuje migracje, więc jako jedyna działa przy bazie, która na nie czeka.
@@ -130,14 +135,33 @@ _BAZA_AKTUALIZUJ = "/op/rdzen/baza_aktualizuj"
 _BEZ_BAZY = frozenset({StanFirmy.ZAGUBIONA, StanFirmy.BRAK})
 
 
+def _otwiera_baze(request: Request) -> bool:
+    sciezka = request.url.path
+    if sciezka.startswith(_PRZENIESIENIE):
+        return False
+    if sciezka.startswith(_OPERACJE) or sciezka == _WYKONANIA or sciezka.startswith(_WYKONANIA + "/"):
+        return True
+    if sciezka.startswith(_PLIKI):
+        return True
+    # Ekrany czytają bazę firmy tak samo jak operacje, więc ich adresy są pod strażą.
+    return any(ekran.adres == sciezka for ekran in _ekrany(request))
+
+
+def _ekrany(request: Request) -> tuple[Ekran, ...]:
+    ekrany: object = request.app.state.ekrany
+    if not isinstance(ekrany, tuple):
+        raise ValueError("Fabryka strony nie zapisała ekranów w app.state.ekrany.")
+    return cast("tuple[Ekran, ...]", ekrany)
+
+
 def straz_firmy(request: Request) -> None:
-    """Operacja na bazie firmy idzie tylko przy firmie z sesji, której baza jest gotowa do pracy.
+    """Trasa otwierająca bazę firmy idzie tylko przy firmie z sesji, której baza jest gotowa do pracy.
 
     Wyjątek to aktualizacja bazy czekającej na migrację, bo bez niej taka firma nie ruszy.
     """
-    sciezka = request.url.path
-    if not sciezka.startswith(_OPERACJE) or sciezka.startswith(_PRZENIESIENIE):
+    if not _otwiera_baze(request):
         return
+    sciezka = request.url.path
     if not tozsamosc(request).firma_id:
         raise PrzekierowanieFirmy("/firmy")
     wpis = _wpis_z_sesji(request)

@@ -7,6 +7,7 @@ zapisać ponownie.
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import sqlite3
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from pathlib import Path
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.transakcja import po_zatwierdzeniu, transakcja, wymagaj_aktywnej
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,15 +37,24 @@ def zapisz_plik(
 ) -> ZapisanyPlik:
     wymagaj_aktywnej(conn, "zapisz_plik")
     sha256 = hashlib.sha256(plik.tresc).hexdigest()
-    istniejacy: tuple[int, str] | None = conn.execute(
-        "SELECT id, klucz FROM plik WHERE sha256 = ?", (sha256,)
+    utworzono = chwila_utc(teraz)
+    istniejacy: tuple[int, str, str] | None = conn.execute(
+        "SELECT id, klucz, sciezka FROM plik WHERE sha256 = ?", (sha256,)
     ).fetchone()
     if istniejacy is not None:
-        # Ta sama treść to ten sam plik, więc drugi zapis oddaje wiersz z pierwszego.
-        return ZapisanyPlik(id=istniejacy[0], klucz=istniejacy[1])
+        # Ta sama treść to ten sam wiersz. Sam wiersz nie dowodzi jednak, że bajty są na dysku, więc gdy pliku
+        # brak albo czeka na zapis, zapis ponawia się w tym poleceniu, a wiersz oczekujący wiąże się z jego wpisem.
+        plik_id, klucz, sciezka_zapisana = istniejacy
+        sciezka_istniejaca = Path(sciezka_zapisana)
+        if not sciezka_istniejaca.is_file() or _czeka_na_zapis(conn, sciezka_istniejaca):
+            _zapisz_oczekujacy(conn, id_polecenia, sciezka_istniejaca, plik.tresc, utworzono)
+            po_zatwierdzeniu(
+                conn,
+                lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka_istniejaca),
+            )
+        return ZapisanyPlik(id=plik_id, klucz=klucz)
     klucz = secrets.token_hex(16)
     sciezka = katalog / klucz
-    utworzono = chwila_utc(teraz)
     kursor = conn.execute(
         "INSERT INTO plik (klucz, nazwa, typ_mime, sciezka, sha256, rozmiar, utworzono) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -52,11 +64,11 @@ def zapisz_plik(
     if plik_id is None:
         raise RuntimeError("SQLite nie zwrócił numeru zapisanego pliku.")
     # Treść czeka w bazie od razu, w tej samej transakcji co wpis, więc przerwanie między zatwierdzeniem a zapisem na dysku nie gubi pliku.
-    oczekujacy_id = _zapisz_oczekujacy(conn, id_polecenia, sciezka, plik.tresc, utworzono)
+    _zapisz_oczekujacy(conn, id_polecenia, sciezka, plik.tresc, utworzono)
     # Dysk idzie dopiero po zatwierdzeniu, żeby zapis pliku nie wycofywał księgi.
     po_zatwierdzeniu(
         conn,
-        lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka, oczekujacy_id),
+        lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka),
     )
     return ZapisanyPlik(id=plik_id, klucz=klucz)
 
@@ -81,30 +93,38 @@ def plik_po_kluczu(conn: sqlite3.Connection, klucz: str) -> tuple[str, str, str 
 
 def _zapisz_oczekujacy(
     conn: sqlite3.Connection, id_polecenia: str, sciezka: Path, tresc: bytes, utworzono: str
-) -> int:
+) -> None:
     kursor = conn.execute(
         "INSERT INTO plik_oczekujacy (dziennik_id, sciezka, bajty, utworzono) VALUES (?, ?, ?, ?)",
         (_ostatni_wpis(conn, id_polecenia), str(sciezka), tresc, utworzono),
     )
-    oczekujacy_id = kursor.lastrowid
-    if oczekujacy_id is None:
+    if kursor.lastrowid is None:
         raise RuntimeError("SQLite nie zwrócił numeru oczekującego pliku.")
-    return oczekujacy_id
 
 
-def _zapisz_na_dysku(conn: sqlite3.Connection, tresc: bytes, sciezka: Path, oczekujacy_id: int) -> None:
+def _czeka_na_zapis(conn: sqlite3.Connection, sciezka: Path) -> bool:
+    wiersz = conn.execute(
+        "SELECT 1 FROM plik_oczekujacy WHERE sciezka = ? LIMIT 1", (str(sciezka),)
+    ).fetchone()
+    return wiersz is not None
+
+
+def _zapisz_na_dysku(conn: sqlite3.Connection, tresc: bytes, sciezka: Path) -> None:
     try:
         _zapisz(tresc, sciezka)
-    except OSError:
-        # Wiersz czeka w `plik_oczekujacy`, bo jego zapis w tej samej transakcji już przeszedł.
+    except OSError as blad:
+        # Wiersz czeka w `plik_oczekujacy`, bo jego zapis w tej samej transakcji już przeszedł. Ponowienie zapisu
+        # to operacja, której ta część programu jeszcze nie ma, więc wiersz zostaje, a przyczyna idzie do logu.
+        log.warning("Zapis pliku %s nie powiódł się, plik czeka w plik_oczekujacy: %s", sciezka, blad)
         return
     try:
         with transakcja(conn):
-            conn.execute("DELETE FROM plik_oczekujacy WHERE id = ?", (oczekujacy_id,))
-    except sqlite3.Error:
+            # Po zapisie znika każdy wiersz pod tą ścieżką, także z wcześniejszego polecenia, które też czekało.
+            conn.execute("DELETE FROM plik_oczekujacy WHERE sciezka = ?", (str(sciezka),))
+    except sqlite3.Error as blad:
         # Zapis na dysku się udał, a wiersz został. Ponowny zapis napisze ten sam plik i wtedy go usunie.
         # Wyjątek tutaj poszedłby po zatwierdzonej księdze, więc przerwałby polecenie, które już się dokonało.
-        return
+        log.warning("Plik %s jest na dysku, ale wiersz plik_oczekujacy nie został usunięty: %s", sciezka, blad)
 
 
 def _zapisz(tresc: bytes, sciezka: Path) -> None:

@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from eliczydlo.operacje.deklaracja import StanWykonania
-from eliczydlo.operacje.zdalny_klient import BladZdalny, ZadanieZdalne, wywolaj
+from eliczydlo.operacje.zdalny_klient import BladPoWyslaniu, BladZdalny, ZadanieZdalne, wywolaj
 from eliczydlo.silnik.baza import oczekujace_migracje, otworz
 from eliczydlo.silnik.baza.kopia import sprawdz_kopie
 from eliczydlo.silnik.odmowa import Odmowa
@@ -67,6 +67,9 @@ def pobierz_kopie(u: UstawieniaKopii) -> StanKopii:
     )
     try:
         odpowiedz = wywolaj((u.ssh, u.host, *u.polecenie.split()), zadanie)
+    except BladPoWyslaniu as blad:
+        # Pobranie to odczyt i ponowienie bierze nowy identyfikator, więc rada o tym samym id by tu była błędna
+        raise _nieudana("Serwer nie odpowiedział, połączenie zerwano.") from blad
     except BladZdalny as blad:
         raise _nieudana(str(blad)) from blad
     if odpowiedz.odmowa:

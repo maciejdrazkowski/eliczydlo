@@ -460,22 +460,25 @@ def test_dostep_w_kopii_bez_kopii_to_odmowa(tmp_path: Path) -> None:
     assert blad.value.kod == "strona.brak_kopii"
 
 
-def test_dostep_firmy_stara_wskazuje_stary_plik(tmp_path: Path) -> None:
+def test_dostep_firmy_stara_wskazuje_plik_nowych_ksiag(tmp_path: Path) -> None:
+    # Sesja otwiera przez `sr.baza` plik nowych ksiąg w każdym stanie, więc `dostep` musi wskazywać ten sam plik.
+    # Wcześniej test oczekiwał starego pliku, czyli pliku, którego operacja nie otwiera.
     ust = _ustawienia(tmp_path)
     _dodaj_firme(ust, tmp_path, NIP_A, "STARA")
     wynik = dostep(_zapytanie(ust, NIP_A))
     katalog = tmp_path.resolve()
     assert wynik == Dostep(
         config=katalog / NIP_A / "config.toml",
-        baza=katalog / NIP_A / "eliczydlo.db",
+        baza=katalog / NIP_A / NAZWA_NOWEJ_BAZY,
         tylko_odczyt=False,
         powod="",
     )
 
 
 def _zapis(request: Request) -> JSONResponse:
-    # Trasa operacji w teście: oddaje bazę, do której poszedłby zapis z sesji
-    return JSONResponse({"baza": str(dostep(request).baza)})
+    # Trasa operacji w teście: oddaje bazę, którą sesja otwiera przez środowisko strony (`sr.baza`)
+    sr = request.app.state.srodowisko
+    return JSONResponse({"baza": str(sr.baza(dostep(request).config))})
 
 
 def _ok(_request: Request) -> JSONResponse:

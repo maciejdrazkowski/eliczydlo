@@ -138,6 +138,19 @@ def test_los_bez_drugiej_sesji_jest_czerwony(los: str, tmp_path: Path, monkeypat
     assert los_testow.sprawdz(korzen) == (f"src/tests/test_a.py: los {los} bez drugiej sesji",)
 
 
+@pytest.mark.parametrize("czytal, potwierdzil", [("", "S2"), ("S1", "S1"), ("", "")])
+def test_los_bez_odczytu_albo_z_ta_sama_sesja_jest_czerwony(
+    czytal: str, potwierdzil: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bez odczytu w pierwszej sesji albo przy tej samej sesji potwierdzenie nic nie dowodzi.
+    wiersze = [
+        _wiersz("src/tests/pomoc.py", testow=0),
+        _wiersz("src/tests/test_a.py", testow=2, los="ZNIKA", czytal=czytal, potwierdzil=potwierdzil),
+    ]
+    korzen = _przygotuj(tmp_path, monkeypatch, DRZEWO, wiersze)
+    assert los_testow.sprawdz(korzen) == ("src/tests/test_a.py: los ZNIKA bez drugiej sesji",)
+
+
 def test_los_znika_z_druga_sesja_jest_zielony(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     wiersze = [
         _wiersz("src/tests/pomoc.py", testow=0),
@@ -179,6 +192,34 @@ def test_funkcja_w_dwoch_wierszach_jest_czerwona(tmp_path: Path, monkeypatch: py
     ]
     korzen = _przygotuj(tmp_path, monkeypatch, pliki, wiersze)
     assert los_testow.sprawdz(korzen) == ("src/tests/test_a.py: funkcja test_jeden w dwóch wierszach",)
+
+
+def test_usuniety_test_obecny_w_drzewie_jest_czerwony(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wiersze = [
+        _wiersz("src/tests/pomoc.py", testow=0),
+        _wiersz("src/tests/test_a.py", "test_jeden", 1, los="PRZYKLAD", stan="USUNIETY"),
+        _wiersz("src/tests/test_a.py", "test_dwa", 1, los="PRZYKLAD"),
+    ]
+    korzen = _przygotuj(tmp_path, monkeypatch, DRZEWO, wiersze)
+    assert "src/tests/test_a.py: test test_jeden ma stan USUNIETY, a jest w drzewie" in los_testow.sprawdz(korzen)
+
+
+@pytest.mark.parametrize(
+    "wiersz",
+    [
+        _wiersz("src/tests/a.py", los="NIEZNANY"),
+        _wiersz("src/tests/a.py", stan="NIEZNANY"),
+        _wiersz("src/tests/a.py", testow=-1),
+    ],
+)
+def test_wczytaj_los_odrzuca_nieznany_los_stan_i_ujemna_liczbe(wiersz: str) -> None:
+    with pytest.raises(ValueError, match="LOS.tsv, wiersz 2: nieznany los, stan albo ujemna liczba testów"):
+        los_testow.wczytaj_los(NAGLOWEK + wiersz)
+
+
+def test_wczytaj_los_odrzuca_zla_liczbe_pol() -> None:
+    with pytest.raises(ValueError, match="LOS.tsv, wiersz 2: 4 pól zamiast 11"):
+        los_testow.wczytaj_los(NAGLOWEK + "src/tests/a.py\t*\t0\tDO_DECYZJI\n")
 
 
 def test_zmieniony_spis_jest_czerwony(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -352,3 +393,11 @@ def test_test_usuniety_po_rewizji_z_losem_do_decyzji_jest_czerwony(tmp_path: Pat
     assert los_testow.sprawdz(korzen, wobec="HEAD") == (
         "src/tests/test_a.py: usunięto test test_dwa z losem DO_DECYZJI",
     )
+
+
+def test_wiersz_miesza_testy_z_rewizja_i_pozniejsze_jest_czerwony(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    korzen = _repo_z_rewizja(tmp_path, monkeypatch)
+    _zapisz_los(korzen, [_wiersz("src/tests/pomoc.py", testow=0), _wiersz("src/tests/test_a.py", "test_jeden,test_nowy", 2, los="PRZYKLAD")])
+    assert "src/tests/test_a.py: wiersz miesza testy z HEAD i testy dodane później" in los_testow.sprawdz(korzen, wobec="HEAD")

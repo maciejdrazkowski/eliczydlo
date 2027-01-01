@@ -21,8 +21,10 @@ NAZWA_CONFIGU = "config.toml"
 ZMIENNA_SRODOWISKOWA_CONFIG = "ELICZYDLO_CONFIG"
 KOD_ZAGUBIONA = "przeniesienie.zagubiona"
 KOD_ODMOWA = 1
-# Moduły, których stary program nie zna. Przy firmie STARA dają wskazówkę zamiast pomocy argparse starego programu.
+# Moduły, których stary program nie zna. Przy firmie STARA dają wskazówkę zamiast pomocy argparse starego programu,
+# a przy BRAK idą do nowego programu, który sam odpowiada.
 _NOWE_TYLKO_MODUL = frozenset({"pcc", "rdzen"})
+_OPIS_ZAGUBIONEJ = "Firma przeszła do nowych ksiąg, a plik tych ksiąg zniknął. Stary program nie otworzy starego pliku."
 
 # Polecenia nowego programu działają bez względu na stan firmy, bo nie otwierają jej starych ksiąg.
 # `zlecenie-ksiag` to polecenie, nie moduł: ramka okna wysyła je do nowego programu także przy firmie STARA.
@@ -45,26 +47,32 @@ def main(argv: list[str]) -> int:
         _uzupelnij_znacznik_przy_poleceniu(argv)
         return _nowy(argv)
     config = znajdz_config(argv)
-    # Bez pliku configu nie ma firmy do wyboru, więc działa stary program. Moduły nowe go nie znają, więc idą do nowego.
+    modul = _polecenie(argv)[:1]
+    nowy_tylko = bool(modul) and modul[0] in _NOWE_TYLKO_MODUL
+    # Bez pliku configu nie ma firmy do wyboru. Moduły nowe stary program nie zna, więc idą do nowego.
     if config is None or not config.is_file():
-        modul = _polecenie(argv)[:1]
-        if modul and modul[0] in _NOWE_TYLKO_MODUL:
-            return _nowy(argv)
-        return _stary(argv)
+        return _nowy(argv) if nowy_tylko else _stary(argv)
     try:
         stara = sciezka_starej(config)
     except ValueError:
         return _odmow_konfiguracji(config)
-    stan = stan_firmy(stara)
+    except OSError as blad:
+        return _odmow_odczytu(blad)
+    try:
+        stan = stan_firmy(stara)
+    except OSError as blad:
+        return _odmow_odczytu(blad)
     if stan is StanFirmy.NOWA:
         _uzupelnij_znacznik(stara)
         _kopia_dzienna_przy_starcie(config)
         return _nowy(argv)
     if stan is StanFirmy.ZAGUBIONA:
         return _odmow_zagubiona(config)
-    modul = _polecenie(argv)[:1]
-    if stan is StanFirmy.STARA and modul and modul[0] in _NOWE_TYLKO_MODUL:
-        return _odmow_nowego_modulu(config, modul[0])
+    if nowy_tylko:
+        if stan is StanFirmy.STARA:
+            return _odmow_nowego_modulu(config, modul[0])
+        # BRAK: firmy jeszcze nie ma w starym programie, a stary nie zna tego modułu, więc odpowiada nowy.
+        return _nowy(argv)
     # BRAK i STARA: stary program prowadzi firmę po staremu.
     return _stary(argv)
 
@@ -144,7 +152,8 @@ def _uzupelnij_znacznik_przy_poleceniu(argv: list[str]) -> None:
     try:
         stara = sciezka_starej(config)
         stan = stan_firmy(stara)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as blad:
+        _ostrzez_znacznik(blad)
         return
     if stan is StanFirmy.NOWA:
         _uzupelnij_znacznik(stara)
@@ -160,11 +169,15 @@ def _uzupelnij_znacznik(stara: Path) -> None:
     try:
         uzupelnij_znacznik(stara)
     except (OSError, sqlite3.Error, Odmowa) as blad:
-        print(
-            f"Znacznik firmy nie został uzupełniony: {blad}. "
-            "Polecenie wykonuje się dalej, a uzupełnienie powtórzy się przy następnym starcie.",
-            file=sys.stderr,
-        )
+        _ostrzez_znacznik(blad)
+
+
+def _ostrzez_znacznik(blad: Exception) -> None:
+    print(
+        f"Znacznik firmy nie został uzupełniony: {blad}. "
+        "Polecenie wykonuje się dalej, a uzupełnienie powtórzy się przy następnym starcie.",
+        file=sys.stderr,
+    )
 
 
 def _nowy(argv: list[str]) -> int:
@@ -252,18 +265,29 @@ def _odmow_nowego_modulu(config: Path, modul: str) -> int:
     return KOD_ODMOWA
 
 
+def _odmow_odczytu(blad: OSError) -> int:
+    # Zepsuty dostęp do configu albo bazy to odmowa z przyczyną, a nie traceback.
+    print(f"Nie da się odczytać plików firmy: {blad}.")
+    print("Sprawdź prawo odczytu tych plików i uruchom polecenie ponownie.")
+    return KOD_ODMOWA
+
+
 def _odmow_zagubiona(config: Path) -> int:
     # Import w funkcji, bo ten plik importuje program dopiero po wyborze.
     from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, kopie
     from eliczydlo.silnik.odmowa import Odmowa
 
-    katalog = katalog_kopii_firmy(config)
+    try:
+        katalog = katalog_kopii_firmy(config)
+    except Odmowa as blad:
+        # Bez katalogu kopii nie wskażemy pliku, ale odmowa o katalogu idzie razem z resztą komunikatu.
+        print(_OPIS_ZAGUBIONEJ)
+        print(blad.komunikat)
+        print(f"{blad.co_dalej} Kopię nowych ksiąg odtworzysz albo zwrócisz plik na miejsce, gdy katalog będzie wskazany.")
+        return KOD_ODMOWA
     odmowa = Odmowa(
         kod=KOD_ZAGUBIONA,
-        komunikat=(
-            "Firma przeszła do nowych ksiąg, a plik tych ksiąg zniknął. "
-            "Stary program nie otworzy starego pliku."
-        ),
+        komunikat=_OPIS_ZAGUBIONEJ,
         co_dalej=f"Odtwórz kopię nowych ksiąg z katalogu {katalog} albo zwróć plik na miejsce.",
     )
     print(odmowa.komunikat)

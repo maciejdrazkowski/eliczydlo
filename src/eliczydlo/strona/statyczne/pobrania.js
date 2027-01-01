@@ -9,7 +9,10 @@
       var czytnik = new FileReader();
       czytnik.onload = function () {
         // Wynik to adres danych `data:...;base64,DANE`, a mostowi potrzeba samych DANYCH.
-        ok(String(czytnik.result).split(",", 2)[1] || "");
+        var dane = String(czytnik.result).split(",", 2)[1];
+        // Pusta treść to błąd odpowiedzi, a nie pusty plik do zapisania
+        if (!dane) bad(new Error("serwer odpowiedział pustą treścią"));
+        else ok(dane);
       };
       czytnik.onerror = function () {
         bad(czytnik.error);
@@ -48,8 +51,6 @@
     return !!window.pywebview && typeof window.pywebview._jsApiCallback === "function";
   }
 
-  // Pobiera przez fetch z ciasteczkiem sesji tej strony i oddaje plik mostowi. `awaria` wywołuje zwykła nawigacja,
-  // więc odmowa albo błąd pokażą się jak wszędzie.
   // Przekierowanie na logowanie przychodzi jako nieprzezroczysta odpowiedź bez treści, a strona HTML to nie plik.
   // Zapis takiej odpowiedzi dałby archiwum z logowaniem albo kody zapasowe w postaci strony.
   function jestPlikiem(odpowiedz) {
@@ -57,29 +58,48 @@
     return odpowiedz.ok && typ.indexOf("text/html") !== 0;
   }
 
-  function pobierzPrzezMost(adres, opcje, nazwaReczna, awaria) {
+  // Awaria zostaje na ekranie i w konsoli. Nie wracamy do zwykłego pobierania, bo przy formularzu to drugi POST.
+  function pokazAwarie(wezel, blad) {
+    console.error(blad);
+    var poprzednia = wezel.nextElementSibling;
+    if (poprzednia && poprzednia.hasAttribute("data-awaria-pobrania")) poprzednia.remove();
+    var komunikat = document.createElement("span");
+    komunikat.className = "ton-blad";
+    komunikat.setAttribute("role", "alert");
+    komunikat.setAttribute("data-awaria-pobrania", "");
+    komunikat.textContent = "Nie udało się zapisać pliku: " + (blad && blad.message ? blad.message : "nieznany błąd") + ".";
+    wezel.insertAdjacentElement("afterend", komunikat);
+  }
+
+  // Odpowiedź, która nie jest plikiem, idzie do `naZwrot` (zwykła nawigacja albo wysyłka formularza).
+  // Każda inna awaria (sieć, most, pusta treść, brak nazwy) zostaje na ekranie i nie uruchamia drugiej drogi.
+  function pobierzPrzezMost(adres, opcje, nazwaReczna, wezel, naZwrot) {
     opcje.redirect = "manual";
     fetch(adres, opcje)
       .then(function (odpowiedz) {
         if (!jestPlikiem(odpowiedz)) {
-          awaria();
+          naZwrot();
           return null;
         }
         return odpowiedz
           .blob()
           .then(naBase64)
           .then(function (dane) {
-            return zapiszPobranie(nazwaReczna || nazwaZNaglowka(odpowiedz) || "plik", dane);
+            var nazwa = nazwaReczna || nazwaZNaglowka(odpowiedz);
+            if (!nazwa) throw new Error("serwer nie podał nazwy pliku");
+            return zapiszPobranie(nazwa, dane);
           });
       })
-      .catch(awaria);
+      .catch(function (blad) {
+        pokazAwarie(wezel, blad);
+      });
   }
 
   document.body.addEventListener("click", function (e) {
     var link = e.target.closest ? e.target.closest("a[data-pobranie]") : null;
     if (!link || !mostGotowy()) return;
     e.preventDefault();
-    pobierzPrzezMost(link.href, { credentials: "same-origin" }, link.getAttribute("download"), function () {
+    pobierzPrzezMost(link.href, { credentials: "same-origin" }, link.getAttribute("download"), link, function () {
       window.location.assign(link.href);
     });
   });
@@ -93,6 +113,7 @@
       formularz.action,
       { method: "POST", body: new FormData(formularz), credentials: "same-origin" },
       "",
+      formularz,
       function () {
         // Bez mostu formularz idzie zwykłym wysłaniem. Atrybut znika, więc drugi obieg nie wraca tutaj.
         formularz.removeAttribute("data-pobranie");

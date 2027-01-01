@@ -177,12 +177,16 @@ def _gora_zlozenia(wezel: ast.expr, rodzice: dict[ast.AST, ast.AST]) -> ast.expr
 
 def _tabele_modulu(modul: str, drzewo: Path) -> tuple[str, ...]:
     # Pierwszy wiersz to nagłówek: stara|los|nowa|modul|powod. Kolumna `modul` wskazuje moduł ładujący tabelę.
+    # Zły wiersz zatrzymuje kontrolę: po cichu pominięta tabela zostawiłaby zapytania do niej bez sprawdzenia.
     wiersze = (drzewo / LOS_TABEL).read_text(encoding="utf-8").splitlines()[1:]
-    return tuple(
-        kolumny[0]
-        for kolumny in (w.split("|") for w in wiersze)
-        if len(kolumny) == 5 and kolumny[3] == modul
-    )
+    tabele: list[str] = []
+    for nr, wiersz in enumerate(wiersze, start=2):
+        kolumny = wiersz.split("|")
+        if len(kolumny) != 5:
+            raise ValueError(f"{LOS_TABEL.as_posix()}, wiersz {nr}: {len(kolumny)} pól zamiast 5")
+        if kolumny[3] == modul:
+            tabele.append(kolumny[0])
+    return tuple(tabele)
 
 
 def _k1(modul: str) -> tuple[str, ...]:
@@ -231,23 +235,36 @@ def _k5(modul: str, drzewo: Path) -> tuple[str, ...]:
         los = _los_pliku(wzgledny, losy)
         if los is None:
             braki.append(f"K5: test {wzgledny} bez wiersza w LOS.tsv")
-        elif los == LOS_DO_DECYZJI:
+        elif LOS_DO_DECYZJI in los:
             braki.append(f"K5: test {wzgledny} ma los {LOS_DO_DECYZJI}")
+        elif "" in los:
+            braki.append(f"K5: test {wzgledny} ma wiersz bez losu")
     return tuple(braki)
 
 
-def _losy_testow(drzewo: Path) -> dict[str, str]:
-    wiersze = (drzewo / LOS_TESTOW).read_text(encoding="utf-8").splitlines()[1:]
+def _losy_testow(drzewo: Path) -> dict[str, tuple[str, ...]]:
+    """Losy wszystkich wierszy każdego pliku. Plik ma wiele wierszy, gdy jego testy rozliczają się osobno."""
+    naglowek, *wiersze = (drzewo / LOS_TESTOW).read_text(encoding="utf-8").splitlines()
+    liczba_kolumn = len(naglowek.split("\t"))
+    losy: dict[str, list[str]] = {}
     # Kolumny: plik, testy, testow, los, ... Wiersz bez losu zostaje pusty, co też jest brakiem.
-    return {kolumny[0]: kolumny[3] for kolumny in (w.split("\t") for w in wiersze) if len(kolumny) > 3}
+    for nr, wiersz in enumerate(wiersze, start=2):
+        kolumny = wiersz.split("\t")
+        if len(kolumny) != liczba_kolumn:
+            raise ValueError(f"{LOS_TESTOW.as_posix()}, wiersz {nr}: {len(kolumny)} pól zamiast {liczba_kolumn}")
+        losy.setdefault(kolumny[0], []).append(kolumny[3])
+    return {plik: tuple(lista) for plik, lista in losy.items()}
 
 
-def _los_pliku(wzgledny: Path, losy: dict[str, str]) -> str | None:
+def _los_pliku(wzgledny: Path, losy: dict[str, tuple[str, ...]]) -> tuple[str, ...] | None:
+    """Losy wszystkich wierszy pliku albo None, gdy pliku nie ma w LOS.tsv."""
     # LOS.tsv zapisuje ścieżkę od korzenia repozytorium, więc dopasowuje się końcówką.
-    for plik, los in losy.items():
-        if plik == wzgledny.as_posix() or plik.endswith("/" + wzgledny.as_posix()):
-            return los
-    return None
+    pasujace = [
+        los for plik, los in losy.items() if plik == wzgledny.as_posix() or plik.endswith("/" + wzgledny.as_posix())
+    ]
+    if not pasujace:
+        return None
+    return tuple(los for grupa in pasujace for los in grupa)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

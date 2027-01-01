@@ -14,12 +14,14 @@ przestaje działać.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from markupsafe import Markup
+from webauthn.helpers import base64url_to_bytes, decode_credential_public_key
 
 from eliczydlo.silnik.baza import konta
 from eliczydlo.silnik.odmowa import Odmowa
@@ -32,6 +34,7 @@ from eliczydlo.strona.logowanie.ustawienia import (
     otwarta_baza,
     ustawienia,
 )
+from eliczydlo.strona.odmowy import status_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import Tozsamosc
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony, ustawienia_z_zadania
@@ -41,6 +44,8 @@ _SESJA_WYGASLA = "Sesja logowania wygasła albo jej nie ma. Zaloguj się od nowa
 _BRAK_ADRESU = "Brak adresu klienta (X-Real-IP). Strona przyjmuje logowanie wyłącznie przez Caddy."
 _PO_ZALOGOWANIU = "/firmy"
 _ADRES_KODOW = "/logowanie/rejestracja/kody/plik"
+_PASSKEY_USZKODZONY = "Klucz passkey zapisany w programie jest uszkodzony. Zaloguj się kodem z aplikacji albo kodem zapasowym."
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +100,14 @@ class MagazynSesji(Mapping[str, Tozsamosc]):
 
 def _blad(co_sie_stalo: str, co_dalej: str) -> Komunikat:
     return Komunikat(ton=Ton.BLAD, co_sie_stalo=co_sie_stalo, co_dalej=co_dalej)
+
+
+def _blokada_konta() -> Komunikat:
+    # Ten sam komunikat wraca z hasła i z drugiego składnika, więc tekst i polecenie są w jednym miejscu
+    return _blad(
+        "Konto jest zablokowane po błędnych drugich składnikach.",
+        "Poczekaj na koniec blokady albo poproś administratora o odblokowanie: `eliczydlo strona konto-odblokuj LOGIN --config PLIK`.",
+    )
 
 
 def _ciastko_bezpieczne(odpowiedz: Response, nazwa: str, wartosc: str, max_age: int | None = None) -> None:
@@ -158,20 +171,31 @@ def _strona(request: Request, szablon: str, e: EkranLogowania, status: int = 200
     return odpowiedz
 
 
-def _bez_adresu(request: Request, szablon: str, e: EkranLogowania) -> Response:
-    """Każda próba zostawia ślad, także ta bez adresu klienta."""
-    ust = ustawienia(request)
+def _login_etapu(ust: UstawieniaLogowania, token: str, stan: str) -> str:
+    """Login konta z sesji danego etapu, potrzebny tylko do śladu. Pusty, gdy sesji nie ma."""
+    with otwarta_baza(ust) as conn:
+        sesja = _sesja_etapu(conn, ust, token, stan, ust.zegar.teraz())
+        return "" if sesja is None else _konto(conn, sesja.konto_id).login
+
+
+def _zapisz_bez_adresu(ust: UstawieniaLogowania, login: str, etap: str) -> None:
+    # Klucz adresu jest pusty, więc ślad nie wpływa na dławienie żadnego adresu
     with otwarta_baza(ust) as conn:
         konta.zapisz_logowanie(
             conn,
             teraz=ust.zegar.teraz(),
-            login=e.login,
+            login=login,
             adres="",
             klucz_adresu="",
-            etap="haslo",
+            etap=etap,
             wynik="odmowa",
             powod="brak_adresu_klienta",
         )
+
+
+def _bez_adresu(request: Request, szablon: str, e: EkranLogowania, etap: str, login: str) -> Response:
+    """Każda próba zostawia ślad z etapem, na którym wystąpiła, także ta bez adresu klienta."""
+    _zapisz_bez_adresu(ustawienia(request), login, etap)
     komunikat = _blad(_BRAK_ADRESU, "Otwórz stronę przez adres, pod którym działa program.")
     return _strona(request, szablon, replace(e, komunikat=komunikat), status=400)
 
@@ -194,6 +218,18 @@ def _json_slownik(tekst: str) -> dict[str, object]:
     return {str(klucz): wartosc for klucz, wartosc in surowy.items()}
 
 
+def _uszkodzony_klucz_passkey(conn: konta.Polaczenie, konto_id: int) -> bool:
+    """Czy któryś klucz passkey konta ma zły zapis. Sprawdza się go przed próbą, bo próba podnosi licznik
+    błędów konta jeszcze przed weryfikacją, a zły zapis to błąd danych, nie zła próba osoby."""
+    try:
+        for skladnik in logowanie.skladniki_passkey(conn, konto_id):
+            decode_credential_public_key(base64url_to_bytes(skladnik.klucz))
+    except Exception as blad:  # noqa: BLE001 - odczyt i biblioteka zgłaszają różne wyjątki, każdy znaczy zły zapis
+        _LOG.warning("Passkey konta nr %s ma zły zapis: %s", konto_id, blad)
+        return True
+    return False
+
+
 def _zapisz_wyzwanie(conn: konta.Polaczenie, skrot: str, wyzwanie: str) -> None:
     dane = konta.dane_sesji(conn, skrot)
     konta.zmien_dane_sesji(conn, skrot, {**dane, "wyzwanie": wyzwanie})
@@ -211,7 +247,7 @@ def zaloguj_haslem(request: Request, login: str = Form(""), haslo: str = Form(""
     login = login.strip()
     k = logowanie.klient(request)
     if k is None:
-        return _bez_adresu(request, "logowanie.html", EkranLogowania(login=login))
+        return _bez_adresu(request, "logowanie.html", EkranLogowania(login=login), "haslo", login)
     teraz = ust.zegar.teraz()
     with otwarta_baza(ust) as conn:
         # Odczyt przed czyszczeniem: wygasła sesja tej samej przeglądarki może przekazać token CSRF
@@ -261,11 +297,7 @@ def _blad_hasla(request: Request, szablon: str, e: EkranLogowania, powod: str) -
         komunikat = _blad("Za dużo błędnych haseł z tego adresu.", "Odczekaj chwilę i spróbuj jeszcze raz.")
         return _strona(request, szablon, replace(e, komunikat=komunikat), status=429)
     if powod == "blokada":
-        komunikat = _blad(
-            "Konto jest zablokowane po błędnych drugich składnikach.",
-            "Poczekaj na koniec blokady albo poproś administratora o odblokowanie: `eliczydlo strona konto-odblokuj LOGIN --config PLIK`.",
-        )
-        return _strona(request, szablon, replace(e, komunikat=komunikat), status=423)
+        return _strona(request, szablon, replace(e, komunikat=_blokada_konta()), status=423)
     komunikat = _blad("Zły login albo hasło.", "Wpisz login i hasło jeszcze raz.")
     return _strona(request, szablon, replace(e, komunikat=komunikat), status=401)
 
@@ -311,10 +343,11 @@ def _drugi_skladnik(
 ) -> Response:
     ust = ustawienia(request)
     k = logowanie.klient(request)
-    if k is None:
-        return _bez_adresu(request, "logowanie.html", EkranLogowania())
-    teraz = ust.zegar.teraz()
     token = _token(request)
+    if k is None:
+        login = _login_etapu(ust, token, "drugi_skladnik")
+        return _bez_adresu(request, "logowanie.html", EkranLogowania(), "drugi_skladnik", login)
+    teraz = ust.zegar.teraz()
     with otwarta_baza(ust) as conn:
         sesja = _sesja_etapu(conn, ust, token, "drugi_skladnik", teraz)
         if sesja is None:
@@ -350,10 +383,7 @@ def _po_wyniku(
     if wynik.powod == "blokada":
         # Blokada kończy etap: sesja drugiego składnika przestaje być potrzebna
         konta.usun_sesje(conn, _skrot(ust, token))
-        komunikat = _blad(
-            "Konto zablokowane po błędnych drugich składnikach.",
-            "Poczekaj na koniec blokady albo poproś administratora o odblokowanie: `eliczydlo strona konto-odblokuj LOGIN --config PLIK`.",
-        )
+        komunikat = _blokada_konta()
         if json_odp:
             odpowiedz: Response = JSONResponse({"blad": komunikat.co_sie_stalo}, status_code=423)
         else:
@@ -436,6 +466,8 @@ def opcje_passkey(request: Request) -> Response:
         sesja = _sesja_etapu(conn, ust, token, "drugi_skladnik", teraz)
         if sesja is None:
             return JSONResponse({"blad": _SESJA_WYGASLA}, status_code=401)
+        if _uszkodzony_klucz_passkey(conn, sesja.konto_id):
+            return JSONResponse({"blad": _PASSKEY_USZKODZONY}, status_code=409)
         skladniki = logowanie.skladniki_passkey(conn, sesja.konto_id)
         if not skladniki:
             return JSONResponse({"blad": "Konto nie ma zarejestrowanego passkey."}, status_code=409)
@@ -447,10 +479,11 @@ def opcje_passkey(request: Request) -> Response:
 def zaloguj_passkey(request: Request, odpowiedz: str = Form("")) -> Response:
     ust = ustawienia(request)
     k = logowanie.klient(request)
+    token = _token(request)
     if k is None:
+        _zapisz_bez_adresu(ust, _login_etapu(ust, token, "drugi_skladnik"), "drugi_skladnik")
         return JSONResponse({"blad": _BRAK_ADRESU}, status_code=400)
     teraz = ust.zegar.teraz()
-    token = _token(request)
     with otwarta_baza(ust) as conn:
         sesja = _sesja_etapu(conn, ust, token, "drugi_skladnik", teraz)
         if sesja is None:
@@ -467,6 +500,8 @@ def zaloguj_passkey(request: Request, odpowiedz: str = Form("")) -> Response:
         except Odmowa as blad:
             return JSONResponse({"blad": blad.komunikat}, status_code=400)
         konto = _konto(conn, sesja.konto_id)
+        if _uszkodzony_klucz_passkey(conn, konto.id):
+            return JSONResponse({"blad": _PASSKEY_USZKODZONY}, status_code=409)
         wynik = logowanie.sprawdz_passkey(
             conn,
             konto=konto,
@@ -498,7 +533,7 @@ def uzyj_linku(request: Request, token: str, login: str = Form(""), haslo: str =
     e = EkranLogowania(login=login, link=token)
     k = logowanie.klient(request)
     if k is None:
-        return _bez_adresu(request, "link.html", e)
+        return _bez_adresu(request, "link.html", e, "rejestracja", login)
     teraz = ust.zegar.teraz()
     with otwarta_baza(ust) as conn:
         wynik = logowanie.sprawdz_haslo(
@@ -604,10 +639,8 @@ def strona_rejestracji(request: Request) -> Response:
 
 
 def rejestruj_totp(request: Request, kod: str = Form("")) -> Response:
+    # Rejestracja nie wymaga adresu klienta: działa w sesji, którą otwiera użycie linku z adresem, i nic nie loguje
     ust = ustawienia(request)
-    k = logowanie.klient(request)
-    if k is None:
-        return _bez_adresu(request, "logowanie.html", EkranLogowania())
     teraz = ust.zegar.teraz()
     token = _token(request)
     with otwarta_baza(ust) as conn:
@@ -679,23 +712,38 @@ def zarejestruj_passkey(request: Request, odpowiedz: str = Form("")) -> Response
                 teraz=teraz,
             )
         except Odmowa as blad:
-            return JSONResponse({"blad": blad.komunikat}, status_code=400)
+            # Zły podpis to odmowa klucza. Inne odmowy, np. wygasła sesja w tym samym zapisie, mają swój status.
+            status = 400 if blad.kod == "konto.passkey" else status_odmowy(blad.opis())
+            return JSONResponse({"blad": blad.komunikat}, status_code=status)
     return JSONResponse({"przekieruj": "/logowanie/rejestracja"})
 
 
 async def pobierz_kody(request: Request) -> Response:
-    """Kody z formularza jako załącznik. Serwer niczego nie zapisuje: kody tylko się przepisują."""
+    """Kody z formularza jako załącznik. Serwer niczego nie zapisuje: kody tylko się przepisują.
+
+    Plik powstaje tylko z pełnego zestawu poprawnych kodów: kodów nie da się pokazać drugi raz, więc niepełny plik byłby stratą.
+    """
     ust = ustawienia(request)
     teraz = ust.zegar.teraz()
     formularz = await request.form()
-    podane = tuple(
-        wartosc for wartosc in formularz.getlist("kod") if isinstance(wartosc, str) and kody.wyglada_na_kod(wartosc)
-    )
+    wartosci = formularz.getlist("kod")
     with otwarta_baza(ust) as conn:
         sesja = _sesja_etapu(conn, ust, _token(request), "rejestracja", teraz)
-        if sesja is None or not podane:
+        if sesja is None:
             return RedirectResponse("/logowanie", status_code=303)
         login = _konto(conn, sesja.konto_id).login
+    if len(wartosci) != kody.LICZBA_KODOW or not all(
+        isinstance(wartosc, str) and kody.wyglada_na_kod(wartosc) for wartosc in wartosci
+    ):
+        raise Odmowa(
+            kod="strona.kody_niepelne",
+            komunikat="Kody zapasowe w formularzu są niepełne albo uszkodzone, więc plik nie powstał.",
+            co_dalej=(
+                "Kody pokazują się tylko raz. Jeśli nie masz ich zapisanych, poproś administratora o reset drugiego składnika: "
+                "`eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK`."
+            ),
+        ).z_polem("kod")
+    podane = tuple(wartosc for wartosc in wartosci if isinstance(wartosc, str))
     return Response(
         kody.plik_kodow(login, podane),
         media_type="application/octet-stream",
@@ -743,10 +791,25 @@ def przedluz_sesje(request: Request) -> Response:
 
 
 def wyloguj(request: Request) -> Response:
-    """Usuwa sesję z bazy: zachowane ciasteczko przestaje działać."""
+    """Usuwa sesję z bazy: zachowane ciasteczko przestaje działać. Wylogowanie zostaje w dzienniku logowań."""
     ust = ustawienia(request)
+    teraz = ust.zegar.teraz()
+    k = logowanie.klient(request)
     with otwarta_baza(ust) as conn:
-        konta.usun_sesje(conn, _skrot(ust, _token(request)))
+        skrot = _skrot(ust, _token(request))
+        sesja = konta.sesja_po_skrocie(conn, skrot)
+        konta.usun_sesje(conn, skrot)
+        if sesja is not None:
+            konta.zapisz_logowanie(
+                conn,
+                teraz=teraz,
+                login=_konto(conn, sesja.konto_id).login,
+                adres=k.adres if k is not None else "",
+                klucz_adresu=k.klucz if k is not None else "",
+                etap="wylogowanie",
+                wynik="sukces",
+                powod="wylogowanie",
+            )
     odpowiedz = RedirectResponse("/logowanie", status_code=303)
     _usun_ciastko_sesji(odpowiedz)
     return odpowiedz

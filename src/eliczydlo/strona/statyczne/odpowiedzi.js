@@ -82,6 +82,34 @@
     }
   });
 
+  // Wynik kopiowania stoi obok przycisku, bo bez niego nie widać, czy w schowku jest to, co pokazuje ekran.
+  // Brak schowka to porażka, a nie cisza: inaczej użytkownik wklei starą zawartość schowka.
+  var stany = new WeakMap();
+
+  function pokazStanKopiowania(przycisk, tekst, udane) {
+    var stan = stany.get(przycisk);
+    if (!stan) {
+      stan = document.createElement("span");
+      stan.setAttribute("role", "status");
+      przycisk.insertAdjacentElement("afterend", stan);
+      stany.set(przycisk, stan);
+    }
+    stan.className = udane ? "drugorzedna" : "ton-blad";
+    stan.textContent = tekst;
+  }
+
+  function kopiujDo(przycisk) {
+    var tekst = przycisk.getAttribute("data-kopiuj");
+    var zapis = navigator.clipboard
+      ? navigator.clipboard.writeText(tekst)
+      : Promise.reject(new Error("brak schowka"));
+    zapis.then(function () {
+      pokazStanKopiowania(przycisk, "Skopiowano.", true);
+    }, function () {
+      pokazStanKopiowania(przycisk, "Nie udało się skopiować. Zaznacz wartość i skopiuj ją ręcznie.", false);
+    });
+  }
+
   document.addEventListener("click", function (e) {
     var cel = e.target;
     if (!(cel instanceof Element)) return;
@@ -90,8 +118,6 @@
       return;
     }
     var kopiuj = cel.closest("[data-kopiuj]");
-    if (kopiuj && navigator.clipboard) {
-      navigator.clipboard.writeText(kopiuj.getAttribute("data-kopiuj"));
-    }
+    if (kopiuj) kopiujDo(kopiuj);
   });
 })();
