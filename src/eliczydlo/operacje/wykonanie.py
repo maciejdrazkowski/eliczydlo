@@ -505,7 +505,7 @@ def stan[D: DataclassInstance, W, R, P](k: Kontekst, op: Operacja[D, W, R, P], i
 
 
 def _wykonaj_program[D: DataclassInstance, W, R, P](sr: Srodowisko, z: Zlecenie[D, W, R, P]) -> Wykonanie[W]:
-    # Operacja programu nie ma wiersza wykonania ani blokady firmy, więc powtórkę pilnuje sama funkcja
+    # Operacja programu nie bierze blokady firmy, więc powtórkę rozpoznaje zapisany wynik niżej, a nie blokada
     if z.op.skutek is not Skutek.ZAPIS:
         raise ValueError(f"Operacja {z.op.klucz} zakresu PROGRAM musi być zapisem.")
     if z.op.osobny_proces and z.wykonawca.wejscie is Wejscie.STRONA:
@@ -578,7 +578,7 @@ def _wykonaj[D: DataclassInstance, W, R, P](sr: Srodowisko, p: _Proba[D, W, R, P
     poufne = _ma_poufne(p.op)
     with sesja(sr, p.config, p.wykonawca, tylko_odczyt=False, id_polecenia=p.id_polecenia) as k:
         wiersz = tabela.czytaj(k.conn, p.id_polecenia)
-        if wiersz is not None and wiersz.skrot_danych != p.skrot_danych:
+        if wiersz is not None and (wiersz.operacja != p.op.klucz or wiersz.skrot_danych != p.skrot_danych):
             return _odmowa(p.op, p.id_polecenia, INNE_DANE, powtorka=True)
         # Blokada idzie przed wierszem, żeby dwa procesy nie zobaczyły wolnego wiersza naraz.
         try:
@@ -622,7 +622,7 @@ def _przed_skutkiem[D: DataclassInstance, W, R, P](
     with transakcja(k.conn):
         wiersz = tabela.czytaj(k.conn, p.id_polecenia)
         # Sprawdzenie idzie tu, po zajęciu blokady: wiersz mógł powstać od innego zlecenia z tym id po wstępnym odczycie.
-        if wiersz is not None and wiersz.skrot_danych != p.skrot_danych:
+        if wiersz is not None and (wiersz.operacja != p.op.klucz or wiersz.skrot_danych != p.skrot_danych):
             return _odmowa(p.op, p.id_polecenia, INNE_DANE, powtorka=True)
         # Niepewna wysyłka nie wraca do wykonania, nawet gdy dziennik jest pusty.
         if wiersz is not None and (wiersz.stan in ("wykonane", "niepewne") or _ma_wpisy(k.conn, p.id_polecenia)):

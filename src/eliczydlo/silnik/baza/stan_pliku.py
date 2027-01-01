@@ -75,7 +75,7 @@ def powod_bazy(baza: Path, config: Path) -> OpisOdmowy | None:
         return Odmowa(
             kod="baza.do_aktualizacji",
             komunikat="Księgi czekają na aktualizację bazy. Nic nie wykonano.",
-            co_dalej=f"Zrób kopię i zaktualizuj bazę poleceniem `eliczydlo --config {config} rdzen baza-aktualizuj`.",
+            co_dalej=f'Zrób kopię i zaktualizuj bazę poleceniem `eliczydlo rdzen baza-aktualizuj --config "{config}"`.',
         ).opis()
     return None
 

@@ -10,8 +10,10 @@ import sqlite3
 import tempfile
 import tomllib
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import assert_never
 
@@ -39,9 +41,12 @@ from eliczydlo.moduly.rdzen.dane import (
     ZrobKopie,
 )
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_skroty
-from eliczydlo.silnik.rejestr_firm import NAZWA_REJESTRU, WpisFirmy, dopisz_firme, sprawdz_nowy_nip
+from eliczydlo.silnik.nip import suma_kontrolna_ok
+from eliczydlo.silnik.rejestr_firm import NAZWA_REJESTRU, WpisFirmy, dopisz_firme, sprawdz_nowy_nip, wczytaj_rejestr
 from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.silnik.baza import migruj, oczekujace_migracje, otworz
+from eliczydlo.silnik.baza import wykonanie as wykonania
+from eliczydlo.silnik.baza.kopiowanie import skopiuj_baze
 from eliczydlo.silnik.baza.kopia import (
     KATALOG_KOPII,
     katalog_kopii_firmy,
@@ -53,12 +58,13 @@ from eliczydlo.silnik.baza.kopia import (
 from eliczydlo.silnik.baza.okno import zmien_od
 from eliczydlo.silnik.firma import DOPUSZCZALNE, Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik import dziennik
+from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.porty import BladKopii, CelKopii
 from eliczydlo.silnik.pliki import Plik
-from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.transakcja import transakcja, zajeta
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, napraw_znacznik, sciezka_nowej, sciezka_starej
 
@@ -71,6 +77,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.brak_bazy",
     "rdzen.migracja_nieudana",
     "rdzen.kopia_nieudana",
+    "baza.zajeta",
+    "operacje.inne_dane",
     "rdzen.nip_zly",
     "rdzen.zestaw_nieobslugiwany",
     "rdzen.ksiega_brak",
@@ -145,11 +153,20 @@ def kopia(k: Kontekst, polecenie: Kopia) -> Plik:
     # Kopię robi API kopii SQLite, a nie przepisanie pliku: zapis w toku nie trafia do połowy kopii.
     with tempfile.TemporaryDirectory() as katalog:
         sciezka = Path(katalog) / "kopia.sqlite"
-        cel = otworz(sciezka)
         try:
-            k.conn.backup(cel)
-        finally:
-            cel.close()
+            skopiuj_baze(k.conn, sciezka)
+        except (OSError, sqlite3.Error) as blad:
+            if isinstance(blad, sqlite3.Error) and zajeta(blad):
+                raise Odmowa(
+                    kod="rdzen.kopia_nieudana",
+                    komunikat="Kopia nie powstała: baza jest zajęta przez inny proces.",
+                    co_dalej=_CO_DALEJ_KOPII,
+                ) from blad
+            raise Odmowa(
+                kod="rdzen.kopia_nieudana",
+                komunikat=f"Kopia nie powstała: {_powod_kopii(blad)}.",
+                co_dalej=_CO_DALEJ_KOPII,
+            ) from blad
         tresc = sciezka.read_bytes()
     # Nazwę niesie NIP, bo strona po pobraniu sprawdza ją z NIP-em swojej firmy (strona/kopia.py)
     return Plik(
@@ -157,6 +174,74 @@ def kopia(k: Kontekst, polecenie: Kopia) -> Plik:
         typ_mime="application/vnd.sqlite3",
         tresc=tresc,
     )
+
+
+# Operacje programu zapisują wiersz wykonania w bazie firmy, żeby powtórka z tym samym id oddała zapisany wynik.
+KLUCZ_ZALOZENIA = "rdzen.firma_zaloz"
+KLUCZ_AKTUALIZACJI = "rdzen.baza_aktualizuj"
+
+
+def _slad_zalozenia(
+    k: KontekstProgramu | Kontekst, p: ZalozFirme, zalozona: ZalozonaFirma
+) -> Callable[[sqlite3.Connection], None] | None:
+    # Bez id nie ma polecenia, do którego wiersz mógłby należeć, więc wołanie bez id nie zostawia śladu.
+    if k.id_polecenia is None:
+        return None
+    return partial(
+        wykonania.zapisz_program,
+        id_polecenia=k.id_polecenia,
+        operacja=KLUCZ_ZALOZENIA,
+        wejscie=k.wykonawca.wejscie.name,
+        osoba=k.wykonawca.osoba,
+        dane_json=do_json(p),
+        wynik_json=do_json(zalozona),
+        teraz=k.zegar.teraz(),
+    )
+
+
+def _wynik_zapisany[T](wiersz: wykonania.Wiersz, typ: type[T]) -> T:
+    if wiersz.wynik_json is None:
+        raise ValueError(f"Wiersz {wiersz.operacja} zakończony bez wyniku to błąd programu.")
+    return z_json(typ, wiersz.wynik_json)
+
+
+def zapisany_zalozenie(k: KontekstProgramu, p: ZalozFirme) -> ZalozonaFirma | OpisOdmowy | None:
+    """Zapisany wynik zakładania o tym samym id. Szuka go w bazach firm z rejestru, zanim sprawdzi NIP.
+
+    Baza, której nie da się otworzyć, jest pomijana, bo uszkodzona firma nie może blokować zakładania nowej.
+    Wpis bez czytelnego configu też jest pomijany, bo nie wskazuje żadnej firmy. Zajęta baza odmawia, bo może trzymać
+    ten sam id, a jej pominięcie dałoby drugą firmę. Ten sam id z innymi danymi, także z innym NIP, daje odmowę
+    `operacje.inne_dane` i nie zakłada drugiej firmy.
+    """
+    if k.id_polecenia is None:
+        return None
+    dane_json = do_json(p)
+    for wpis in wczytaj_rejestr(k.katalog_danych / NAZWA_REJESTRU):
+        try:
+            baza = sciezka_nowej(sciezka_starej(wpis.config))
+        except (OSError, ValueError):
+            continue
+        if not baza.is_file():
+            continue
+        try:
+            with closing(otworz(baza, tylko_odczyt=True)) as conn:
+                wiersz = wykonania.czytaj(conn, k.id_polecenia)
+        except sqlite3.Error as blad:
+            if zajeta(blad):
+                raise Odmowa(
+                    kod="baza.zajeta",
+                    komunikat=f"Baza firmy {wpis.nazwa} jest w użyciu, więc nie wiadomo, czy to polecenie już nie założyło firmy. Nic nie zmieniono.",
+                    co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem ponów zakładanie z tym samym identyfikatorem polecenia.",
+                ) from blad
+            continue
+        except OSError:
+            continue
+        if wiersz is None:
+            continue
+        if wiersz.operacja != KLUCZ_ZALOZENIA or wiersz.skrot_danych != wykonania.skrot_zapisu(dane_json):
+            return INNE_DANE
+        return _wynik_zapisany(wiersz, ZalozonaFirma)
+    return None
 
 
 def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
@@ -194,9 +279,19 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
         )
 
     utworzono_katalog = not katalog.exists()
+    zalozona = ZalozonaFirma(nip=nip, config=str(katalog / NAZWA_CONFIGU))
     try:
         katalog.mkdir(parents=True, exist_ok=True)
-        _utworz_baze(katalog / NAZWA_NOWEJ_BAZY, p, nip, ksiega, opodatkowanie, k.zegar.teraz(), profil)
+        _utworz_baze(
+            katalog / NAZWA_NOWEJ_BAZY,
+            p,
+            nip,
+            ksiega,
+            opodatkowanie,
+            k.zegar.teraz(),
+            profil,
+            _slad_zalozenia(k, p, zalozona),
+        )
         # Firma z nowego programu jest w nowych księgach od razu. Bez znacznika zniknięcie nowego pliku
         # wyglądałoby jak brak firmy, a nie jak firma zagubiona.
         napraw_znacznik(katalog / NAZWA_STAREJ_BAZY)
@@ -209,7 +304,7 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
             for nazwa in (NAZWA_NOWEJ_BAZY, NAZWA_CONFIGU, NAZWA_ZNACZNIKA, NAZWA_ZNACZNIKA + ".tmp"):
                 (katalog / nazwa).unlink(missing_ok=True)
         raise
-    return ZalozonaFirma(nip=nip, config=str(katalog / NAZWA_CONFIGU))
+    return zalozona
 
 
 def zaloz_w_rejestrze(k: KontekstProgramu, p: ZalozFirme) -> ZalozonaFirma:
@@ -264,7 +359,27 @@ def zapisz_config_firmy(config: Path, tresc: str) -> None:
     config.write_text(tresc, encoding="utf-8", newline="\n")
 
 
-def baza_aktualizuj(k: KontekstProgramu | Kontekst, _p: AktualizujBaze) -> WynikAktualizacji:
+def zapisany_aktualizacji(k: KontekstProgramu, p: AktualizujBaze) -> WynikAktualizacji | OpisOdmowy | None:
+    """Zapisany wynik aktualizacji o tym samym id. Bez niego powtórka po migracjach dałaby inny wynik."""
+    if k.id_polecenia is None:
+        return None
+    baza = sciezka_nowej(sciezka_starej(_config_firmy(k.config)))
+    if not baza.is_file():
+        return None
+    try:
+        with closing(otworz(baza, tylko_odczyt=True)) as conn:
+            wiersz = wykonania.czytaj(conn, k.id_polecenia)
+    except sqlite3.DatabaseError:
+        # Bazy, której nie da się odczytać, nie ocenia ślad. Zostaje zwykła ścieżka, która sama odmówi albo naprawi.
+        return None
+    if wiersz is None:
+        return None
+    if wiersz.operacja != KLUCZ_AKTUALIZACJI or wiersz.skrot_danych != wykonania.skrot_zapisu(do_json(p)):
+        return INNE_DANE
+    return _wynik_zapisany(wiersz, WynikAktualizacji)
+
+
+def baza_aktualizuj(k: KontekstProgramu | Kontekst, p: AktualizujBaze) -> WynikAktualizacji:
     """Stosuje oczekujące migracje po sprawdzonej kopii. Bez oczekujących nie robi kopii."""
     config = _config_firmy(k.config)
     stara = sciezka_starej(config)
@@ -279,23 +394,78 @@ def baza_aktualizuj(k: KontekstProgramu | Kontekst, _p: AktualizujBaze) -> Wynik
     katalog = katalog_kopii_firmy(config)
     conn = otworz(baza)
     try:
-        if not oczekujace_migracje(conn):
-            return WynikAktualizacji(migracje=())
-        kopia_sprzed = _kopia_przed_aktualizacja(conn, katalog, k.zegar)
-        try:
-            zastosowane = migruj(conn, teraz=k.zegar.teraz())
-        except (Odmowa, sqlite3.Error) as blad:
-            raise Odmowa(
-                kod="rdzen.migracja_nieudana",
-                komunikat=(
-                    f"Aktualizacja bazy się nie udała: {_powod(blad)}. "
-                    f"Kopia sprzed aktualizacji: {kopia_sprzed}."
-                ),
-                co_dalej="Zachowaj ten plik, usuń przyczynę i ponów aktualizację.",
-            ) from blad
+        if oczekujace_migracje(conn):
+            kopia_sprzed = _kopia_przed_aktualizacja(conn, katalog, k.zegar)
+            try:
+                zastosowane = migruj(conn, teraz=k.zegar.teraz())
+            except (Odmowa, sqlite3.Error) as blad:
+                raise Odmowa(
+                    kod="rdzen.migracja_nieudana",
+                    komunikat=(
+                        f"Aktualizacja bazy się nie udała: {_powod(blad)}. "
+                        f"Kopia sprzed aktualizacji: {kopia_sprzed}."
+                    ),
+                    co_dalej="Zachowaj ten plik, usuń przyczynę i ponów aktualizację.",
+                ) from blad
+        else:
+            zastosowane = ()
+        wynik = WynikAktualizacji(migracje=zastosowane)
+        if k.id_polecenia is not None:
+            wynik = _zapisz_slad_aktualizacji(conn, k, p, wynik)
     finally:
         conn.close()
-    return WynikAktualizacji(migracje=zastosowane)
+    return wynik
+
+
+def _zapisz_slad_aktualizacji(
+    conn: sqlite3.Connection, k: KontekstProgramu | Kontekst, p: AktualizujBaze, wynik: WynikAktualizacji
+) -> WynikAktualizacji:
+    """Zapisuje wynik pod `id_polecenia`, a zwraca ten, który ma być odpowiedzią.
+
+    Wynik zapisuje się także bez migracji, bo późniejsza migracja z tym samym id nie może zmienić odpowiedzi.
+    Ten sam id zapisany przez drugi proces oddaje jego wynik. Po udanych migracjach błąd śladu nie zmienia wyniku,
+    bo zmiana już nastąpiła. Bez migracji zajęta baza odmawia, a baza tylko do odczytu zostaje bez śladu.
+    """
+    id_polecenia = k.id_polecenia
+    if id_polecenia is None:
+        raise ValueError("Zapis śladu aktualizacji bez id_polecenia to błąd programu.")
+    try:
+        with transakcja(conn):
+            wykonania.zapisz_program(
+                conn,
+                id_polecenia=id_polecenia,
+                operacja=KLUCZ_AKTUALIZACJI,
+                wejscie=k.wykonawca.wejscie.name,
+                osoba=k.wykonawca.osoba,
+                dane_json=do_json(p),
+                wynik_json=do_json(wynik),
+                teraz=k.zegar.teraz(),
+            )
+    except sqlite3.IntegrityError:
+        wiersz = wykonania.czytaj(conn, id_polecenia)
+        if wiersz is None:
+            raise
+        if wiersz.operacja != KLUCZ_AKTUALIZACJI or wiersz.skrot_danych != wykonania.skrot_zapisu(do_json(p)):
+            raise Odmowa(
+                kod="operacje.inne_dane",
+                komunikat=INNE_DANE.komunikat,
+                co_dalej=INNE_DANE.co_dalej,
+            )
+        return _wynik_zapisany(wiersz, WynikAktualizacji)
+    except (sqlite3.Error, OSError) as blad:
+        if wynik.migracje:
+            _LOG.warning("Ślad aktualizacji %s nie zapisany po migracjach: %s", id_polecenia, blad)
+            return wynik
+        if isinstance(blad, sqlite3.OperationalError) and blad.sqlite_errorcode == sqlite3.SQLITE_READONLY:
+            return wynik
+        if isinstance(blad, sqlite3.Error) and zajeta(blad):
+            raise Odmowa(
+                kod="baza.zajeta",
+                komunikat="Baza firmy jest w użyciu, więc aktualizacja nie zapisała śladu. Nic nie zmieniono.",
+                co_dalej="Zamknij program i pozostałe połączenia do tej firmy, a potem ponów aktualizację z tym samym identyfikatorem polecenia.",
+            ) from blad
+        raise
+    return wynik
 
 
 def kopia_zrob(k: Kontekst, p: ZrobKopie) -> WpisKopii:
@@ -371,6 +541,7 @@ def _utworz_baze(
     opodatkowanie: Opodatkowanie,
     teraz: datetime,
     profil_cit: dict[str, str | None] | None,
+    slad: Callable[[sqlite3.Connection], None] | None,
 ) -> None:
     od = p.data_rozpoczecia
     conn = otworz(baza)
@@ -397,6 +568,8 @@ def _utworz_baze(
                 zmien_od(conn, "profil_pit", od, {"forma": opodatkowanie.name}, teraz=teraz)
             if profil_cit is not None:
                 zmien_od(conn, "profil_cit", od, {**profil_cit, "podstawa": ZRODLO_PROFILU}, teraz=teraz)
+            if slad is not None:
+                slad(conn)
     finally:
         conn.close()
 
@@ -474,6 +647,14 @@ def _sprawdz_nip(nip: str) -> str:
             kod="rdzen.nip_zly",
             komunikat="NIP ma 10 cyfr.",
             co_dalej="Wpisz NIP firmy bez kresek i spacji.",
+            pole="nip",
+        )
+    # Cyfra kontrolna wyłapuje literówkę, zanim NIP trafi do configu, bazy i plików dla urzędu.
+    if not suma_kontrolna_ok(nip):
+        raise Odmowa(
+            kod="rdzen.nip_zly",
+            komunikat="Cyfra kontrolna w tym NIP-ie się nie zgadza, więc to nie jest poprawny NIP.",
+            co_dalej="Przepisz NIP z dokumentu firmy i wpisz go bez kresek i spacji.",
             pole="nip",
         )
     return nip

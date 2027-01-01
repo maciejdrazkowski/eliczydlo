@@ -124,11 +124,16 @@ _OPERACJE = "/op/"
 _PRZENIESIENIE = "/op/przeniesienie/"
 # Kopia sprawdza plik znacznika, a nie bazę, więc przechodzi także przy zaginionej albo braku bazy.
 _KOPIA_SPRAWDZ_PLIK = "/op/rdzen/kopia_sprawdz_plik"
+# Aktualizacja stosuje migracje, więc jako jedyna działa przy bazie, która na nie czeka.
+_BAZA_AKTUALIZUJ = "/op/rdzen/baza_aktualizuj"
 _BEZ_BAZY = frozenset({StanFirmy.ZAGUBIONA, StanFirmy.BRAK})
 
 
 def straz_firmy(request: Request) -> None:
-    """Operacja na bazie firmy idzie tylko przy firmie z sesji, której baza jest gotowa do pracy."""
+    """Operacja na bazie firmy idzie tylko przy firmie z sesji, której baza jest gotowa do pracy.
+
+    Wyjątek to aktualizacja bazy czekającej na migrację, bo bez niej taka firma nie ruszy.
+    """
     sciezka = request.url.path
     if not sciezka.startswith(_OPERACJE) or sciezka.startswith(_PRZENIESIENIE):
         return
@@ -142,8 +147,14 @@ def straz_firmy(request: Request) -> None:
         dostep(request)
         return
     adres = przekierowanie_firmy(wpis)
-    if adres is not None:
-        raise PrzekierowanieFirmy(adres)
+    if adres is None or _aktualizacja_bazy(sciezka, wpis, adres):
+        return
+    raise PrzekierowanieFirmy(adres)
+
+
+def _aktualizacja_bazy(sciezka: str, wpis: WpisFirmy, adres: str) -> bool:
+    # Adres „nowe księgi” wraca też dla firmy STARA, więc o wyjątku decyduje stan NOWA, czyli baza do migracji.
+    return sciezka == _BAZA_AKTUALIZUJ and adres == f"/firmy/{wpis.id}/nowe-ksiegi" and _stan(wpis) is StanFirmy.NOWA
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,8 +340,9 @@ def _powod_zatrzymania(wpis: WpisFirmy) -> OpisOdmowy | None:
                 kod="firma.w_starym_programie",
                 komunikat="Firma prowadzi księgi w starym programie. Nowe księgi jej jeszcze nie obejmują.",
                 co_dalej=(
-                    f"Sprawdź gotowość poleceniem `eliczydlo przeniesienie sprawdz --config {wpis.config}`. "
-                    "Przełączenie zrób poleceniem `eliczydlo przeniesienie wykonaj`, gdy sprawdzenie przejdzie."
+                    f'Sprawdź gotowość poleceniem `eliczydlo przeniesienie sprawdz --config "{wpis.config}"`. '
+                    f'Przełączenie zrób poleceniem `eliczydlo przeniesienie wykonaj --config "{wpis.config}"`, '
+                    "gdy sprawdzenie przejdzie."
                 ),
             ).opis()
         if stan is StanFirmy.ZAGUBIONA:

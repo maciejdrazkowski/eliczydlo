@@ -3,7 +3,7 @@
 Uruchamia się interpreterem z venv STAREGO programu, z kopią pakietu `porownanie`, jak `stary`.
 Etap `planuj` czyta tylko `firma.toml`, więc działa także bez starego drzewa. Braki danych i wartości,
 których stary program nie przyjmuje, odmawiają przed pierwszym zapisem: nic nie powstaje na dysku.
-Config, bazę, profile, kartoteki i wspólników zakładają usługi starego programu, nie INSERT.
+Config, bazę, profile, kartoteki, wspólników, dokumenty i złożenia zakładają usługi starego programu, nie INSERT.
 Cecha, której stary program nie zakłada, a reszta firmy się zakłada, trafia do `niezasiane`.
 """
 
@@ -51,6 +51,31 @@ PODSTAWA_KARTOTEKI = "dane fikcyjne porównania, porownanie/firmy/{firma}/firma.
 CECHA_EWIDENCJI_RYCZALTU = "EWIDENCJA_RYCZALTU"
 #: Odpowiedź o wyłączenia z art. 113 ust. 13, gdy ich nie ma (`podatki/profil.py` `wymagaj_odpowiedzi_art113`).
 BRAK_WYLACZEN = "brak"
+#: Katalog plików dokumentów obok bazy. Stary program liczy skrót i rozmiar z bajtów tego pliku.
+KATALOG_DOKUMENTOW = "dokumenty"
+#: Pola `[[dokument]]` w `firma.toml`: dane rejestru i plik z treścią, którą zasiew zapisuje do `dokumenty/`.
+POLA_DOKUMENTU: tuple[str, ...] = (
+    "rodzaj",
+    "numer_dokumentu",
+    "nazwa_pliku",
+    "tresc",
+    "kontrahent_nip",
+    "data_dokumentu",
+    "kwota_brutto",
+    "zrodlo",
+)
+#: Zbiory `dokument` w starym programie (CHECK kolumn w `core/migrations/0026_kartoteki_i_historie.sql`).
+RODZAJE_DOKUMENTU: tuple[str, ...] = ("faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "upo", "inny")
+ZRODLA_DOKUMENTU: tuple[str, ...] = ("ksef", "wystawienie", "recznie", "import")
+#: Pola `[[zlozenie]]` w `firma.toml`: fakt złożenia w urzędzie, który zasiew odnotowuje usługą starego programu.
+POLA_ZLOZENIA: tuple[str, ...] = ("kanal", "rodzaj", "okres", "kwota", "zlozono", "status", "zrodlo")
+#: Zbiory `zlozenie` w starym programie (`zlozenia/model.py` `KANALY`, `STATUSY`, `ZRODLA`).
+KANALY_ZLOZENIA: tuple[str, ...] = ("zus_dra", "edeklaracje", "ceidg", "jpk_v7k", "inny")
+STATUSY_ZLOZENIA: tuple[str, ...] = ("wyslane", "przyjete", "odrzucone")
+ZRODLA_ZLOZENIA: tuple[str, ...] = ("program", "recznie")
+_OKRES_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+#: Kwota w zapisie starego programu: złotówki i dwie cyfry groszy, bez znaku plus i bez spacji.
+_KWOTA = re.compile(r"\d+\.\d{2}")
 
 
 class BrakDanychZasiewu(ValueError):
@@ -155,6 +180,7 @@ def planuj(firma: str, dane: dict[str, Any]) -> Plan:
                 )
 
     _braki_cit(dane, okresy, braki)
+    _braki_dokumentow_i_zlozen(dane, okresy, braki)
     if any(t["cechy"][1] == CECHA_EWIDENCJI_RYCZALTU for t in dane["okres"]):
         niezasiane.append("ewidencja przychodów ryczałtu: prowadzona poza programem, zasiew zakłada tylko profil")
 
@@ -348,9 +374,84 @@ def zasiej(firma: str, katalog: Path, katalog_firm: Path = FIRMY) -> Zasiew:
             _cit(conn, kontekst, firma, plan.okresy, dane)
         else:
             _wspolnicy(cfg, conn, kontekst, dane)
+        _dokumenty_i_zlozenia(conn, kontekst, katalog, dane)
     finally:
         conn.close()
     return Zasiew(plik_config, sciezka_bazy, plan.niezasiane)
+
+
+def _braki_dokumentow_i_zlozen(dane: dict[str, Any], okresy: list[Okres], braki: list[str]) -> None:
+    """Pola i zbiory `[[dokument]]` i `[[zlozenie]]`. Złożenie ma miesiąc, w którym firma istnieje, bo inaczej
+    odnotowanie w starym programie nie miałoby okresu, do którego się odnosi."""
+    for wpis in dane.get("dokument", []):
+        nazwa = str(wpis.get("nazwa_pliku", "?"))
+        brak = [pole for pole in POLA_DOKUMENTU if pole not in wpis]
+        if brak:
+            braki.append(f"[[dokument]] {nazwa}: brak pól {', '.join(brak)}")
+            continue
+        if wpis["rodzaj"] not in RODZAJE_DOKUMENTU or wpis["zrodlo"] not in ZRODLA_DOKUMENTU:
+            braki.append(f"[[dokument]] {nazwa}: rodzaj albo zrodło poza zbiorem starego programu")
+        if not nazwa or Path(nazwa).name != nazwa or not isinstance(wpis["tresc"], str) or not wpis["tresc"]:
+            braki.append(f"[[dokument]] {nazwa!r}: nazwa pliku bez katalogu i niepusta treść")
+        if not isinstance(wpis["data_dokumentu"], date) or not _KWOTA.fullmatch(str(wpis["kwota_brutto"])):
+            braki.append(f"[[dokument]] {nazwa}: data_dokumentu to data, kwota_brutto to kwota z groszami")
+    for wpis in dane.get("zlozenie", []):
+        brak = [pole for pole in POLA_ZLOZENIA if pole not in wpis]
+        if brak:
+            braki.append(f"[[zlozenie]] {wpis.get('rodzaj', '?')}: brak pól {', '.join(brak)}")
+            continue
+        okres = str(wpis["okres"])
+        if (
+            wpis["kanal"] not in KANALY_ZLOZENIA
+            or wpis["status"] not in STATUSY_ZLOZENIA
+            or wpis["zrodlo"] not in ZRODLA_ZLOZENIA
+        ):
+            braki.append(f"[[zlozenie]] {wpis['rodzaj']}: kanał, status albo zrodło poza zbiorem starego programu")
+        if not _OKRES_MIESIAC.fullmatch(okres):
+            braki.append(f"[[zlozenie]] {wpis['rodzaj']}: okres {okres!r} ma postać RRRR-MM")
+        else:
+            pierwszy = date(int(okres[:4]), int(okres[5:7]), 1)
+            if not any(o.od <= pierwszy and (o.do is None or pierwszy <= o.do) for o in okresy):
+                braki.append(f"[[zlozenie]] {wpis['rodzaj']}: okres {okres} poza okresami firmy")
+        zlozono_ok = isinstance(wpis["zlozono"], date)
+        if not zlozono_ok or not _KWOTA.fullmatch(str(wpis["kwota"])):
+            braki.append(f"[[zlozenie]] {wpis['rodzaj']}: zlozono to data, kwota to kwota z groszami")
+
+
+def _dokumenty_i_zlozenia(conn: sqlite3.Connection, kontekst: Kontekst, katalog: Path, dane: dict[str, Any]) -> None:
+    """Dokumenty z plikiem i złożenia z `firma.toml`, rejestrowane usługami starego programu. Plik leży w
+    `dokumenty/` obok bazy, a stary program liczy skrót z jego bajtów. Bez encji żaden dokument
+    nie wchodzi do ksiąg."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumentow
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozen
+
+    for wpis in dane.get("dokument", []):
+        plik = katalog / KATALOG_DOKUMENTOW / wpis["nazwa_pliku"]
+        plik.parent.mkdir(parents=True, exist_ok=True)
+        plik.write_text(wpis["tresc"], encoding="utf-8", newline="\n")
+        uslugi_dokumentow.zarejestruj_plik(
+            conn,
+            plik,
+            rodzaj=wpis["rodzaj"],
+            kontekst=kontekst,
+            zrodlo=wpis["zrodlo"],
+            numer_dokumentu=wpis["numer_dokumentu"],
+            kontrahent_nip=wpis["kontrahent_nip"],
+            data_dokumentu=wpis["data_dokumentu"].isoformat(),
+            kwota_brutto=str(wpis["kwota_brutto"]),
+        )
+    for wpis in dane.get("zlozenie", []):
+        uslugi_zlozen.odnotuj(
+            conn,
+            kontekst=kontekst,
+            kanal=wpis["kanal"],
+            rodzaj=wpis["rodzaj"],
+            okres=wpis["okres"],
+            kwota=str(wpis["kwota"]),
+            zlozono=wpis["zlozono"].isoformat(),
+            status=wpis["status"],
+            zrodlo=wpis["zrodlo"],
+        )
 
 
 def _profile(

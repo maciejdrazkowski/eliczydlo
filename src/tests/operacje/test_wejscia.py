@@ -163,7 +163,8 @@ def _zaloz_firme(dom: Path, schemat: str | None) -> Path:
         zegar=Zegar(staly=CHWILA),
         przepisy=PrzepisyTestowe(),
         wykonawca=WYKONAWCA,
-        id_polecenia=ID,
+        # Zakładanie zapisuje wiersz pod swoim id, więc bez id nie zajmuje numeru, którego przykłady używają potem
+        id_polecenia=None,
     )
     zalozona = firma_zaloz(
         kontekst,

@@ -5,6 +5,7 @@ sam tekst. JSON nie ma `Decimal` ani dat, więc kwoty i daty są napisami.
 Enum zapisuje się po nazwie, żeby zmiana numeru wartości nie psuła
 zapisanych danych. Unia z kilkoma typami (np. `date | bool | str`) zapisuje się
 jako obiekt `{"typ": ..., "wartosc": ...}`, bo sam tekst nie mówi, czy to data, czy napis.
+Ślad obliczenia (`silnik.slad.Obliczenie`) idzie własną postacią, także gdy jest zagnieżdżony w innym obiekcie.
 
 Błędy kodeka są błędami programu (`ValueError`), nie `Odmowa`. Nieznane albo
 brakujące pole znaczy, że kod i zapis się rozjechały, a użytkownik tego nie
@@ -74,6 +75,11 @@ def _do_wartosci(wartosc: object, typ: object) -> object:
     if isinstance(wartosc, tuple):
         return [_do_wartosci(element, _typ_elementu(typ, indeks)) for indeks, element in enumerate(wartosc)]
     if dataclasses.is_dataclass(wartosc) and not isinstance(wartosc, type):
+        # Slad importuje kodek, więc jego moduł bierze się dopiero tutaj, żeby przy imporcie nie było cyklu.
+        from eliczydlo.silnik import slad
+
+        if isinstance(wartosc, slad.Obliczenie):
+            return slad.do_slownika(wartosc)
         return _do_pol(wartosc)
     raise ValueError(f"kodek nie obsługuje typu {type(wartosc).__name__}")
 
@@ -171,6 +177,11 @@ def _z_typu(typ: object, dane: object, gdzie: str) -> object:
         except KeyError as blad:
             raise _blad(gdzie, f"nieznana nazwa wyliczenia {dane!r}") from blad
     if isinstance(typ, type) and dataclasses.is_dataclass(typ):
+        # Ślad czyta się z własnej postaci, tak jak się zapisuje w `_do_wartosci`. Jego moduł bierze się tutaj, bo slad importuje kodek.
+        from eliczydlo.silnik import slad
+
+        if typ is slad.Obliczenie:
+            return slad.z_slownika(dane)
         return _z_dataklase(typ, dane, gdzie)
     raise ValueError(f"{gdzie}: kodek nie obsługuje typu {typ!r}")
 

@@ -20,6 +20,10 @@ concurrency:
   group: grupa-${{ github.ref }}
   cancel-in-progress: true
 
+# Moduły częściowej budowy przeniesienia. Krok budowy je buduje, a pokrycie kolumn kwotowych w `wynik` liczy je z tej samej listy.
+env:
+  MODULY_CZESCIOWE: rdzen pcc
+
 jobs:
   przyklady:
     name: przykłady i kolejność commitów (Python 3.14)
@@ -533,6 +537,17 @@ jobs:
             exit 1
           fi
 
+      # Zamknięcie PCC na tym commicie. Z1 czyta `przypadki.json`, a Z2 `roznice.json` biegu PCC powyżej. Z3 do Z7 czytają opisy i dane.
+      # `zamkniecie` wymaga `--katalog`, więc idzie na katalog biegu, w którym leżą oba pliki.
+      - name: Zamknięcie modułu PCC
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/pcc-przyklady"
+          cd src
+          "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie przypadki --modul pcc --katalog "$D" --drzewo "$GITHUB_WORKSPACE/src"
+          "$RUNNER_TEMP/venv-nowa/bin/python" -B -m porownanie zamkniecie --modul pcc --katalog "$D"
+
   firmy-przeniesienia:
     name: lista firm ze starym programem
     runs-on: ubuntu-24.04
@@ -725,7 +740,7 @@ jobs:
                   for roznica in tabela.roznice[:5]:
                       print(f"{roznica.tabela} {roznica.klucz} {roznica.kolumna}: {roznica.przed} / {roznica.po}")
 
-          # Kontrola negatywna: po jednym psuciu w każdej kolumnie kwotowej gotowych modułów.
+          # Kontrola negatywna: po jednym psuciu w każdej kolumnie kwotowej gotowych modułów, która ma wartość w tej firmie.
           opisy = tuple(wczytaj(OPISY_DIR / f"{m}.toml") for m in moduly)
           kwotowe = tuple(
               sorted(
@@ -742,19 +757,29 @@ jobs:
               print("::warning::brak kolumn kwotowych w gotowych modułach: kontrola negatywna nic nie psuje")
           zepsuta = katalog / "kopia-zepsuta.sqlite"
           shutil.copyfile(kopia, zepsuta)
+          psute: list[tuple[str, str]] = []
+          bez_wartosci: list[str] = []
           with closing(sqlite3.connect(zepsuta)) as polaczenie:
               for tabela, kolumna in kwotowe:
-                  psute = polaczenie.execute(
+                  liczba = polaczenie.execute(
                       f'UPDATE "{tabela}" SET "{kolumna}" = "{kolumna}" + 1 '
                       f'WHERE rowid = (SELECT MIN(rowid) FROM "{tabela}" WHERE "{kolumna}" IS NOT NULL)'
                   ).rowcount
-                  if psute != 1:
-                      bledy.append(f"brak wartości do psucia: {tabela}.{kolumna}")
+                  if liczba == 1:
+                      psute.append((tabela, kolumna))
+                  else:
+                      bez_wartosci.append(f"{tabela}.{kolumna}")
               polaczenie.commit()
           wykryte = [r for t in dowod(zepsuta, zbudowana, opisy) for r in t.roznice]
           trafione = {(r.tabela, r.kolumna) for r in wykryte}
-          if len(wykryte) != len(kwotowe) or trafione != set(kwotowe):
-              bledy.append(f"kontrola negatywna: wykryto {len(wykryte)} zepsuć, oczekiwano {len(kwotowe)}")
+          if len(wykryte) != len(psute) or trafione != set(psute):
+              bledy.append(f"kontrola negatywna: wykryto {len(wykryte)} zepsuć, oczekiwano {len(psute)}")
+          pokrycie = Path(os.environ["RUNNER_TEMP"]) / "pokrycie"
+          pokrycie.mkdir(parents=True, exist_ok=True)
+          (pokrycie / "pelna.json").write_text(
+              json.dumps({"pokryte": [f"{t}.{k}" for t, k in psute], "bez_wartosci": bez_wartosci}, ensure_ascii=False),
+              encoding="utf-8",
+          )
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as wyjscie:
               wyjscie.write(f"kompletna={'true' if kompletna else 'false'}\n")
@@ -763,7 +788,7 @@ jobs:
               podsumowanie.write(
                   f"- zbudowanie {firma}, {os.environ['RUNNER_OS']}: {czas:.2f} s, "
                   f"baza {zbudowana.stat().st_size} B, kompletna: {kompletna}, "
-                  f"zepsuć wykrytych {len(wykryte)} z {len(kwotowe)}\n"
+                  f"zepsuć wykrytych {len(wykryte)} z {len(psute)}, kolumn bez wartości {len(bez_wartosci)}\n"
               )
           if bledy:
               for blad in bledy:
@@ -800,7 +825,7 @@ jobs:
           from porownanie.nowe import wybory
 
           # Częściowa budowa z modułów, które są już napisane. Pozostałe moduły firmy zostają pominięte w raporcie.
-          MODULY = ("rdzen", "pcc")
+          MODULY = tuple(os.environ["MODULY_CZESCIOWE"].split())
           KWOTOWE = {TypKolumny.KWOTA, TypKolumny.KWOTA_GR, TypKolumny.KWOTA_WAL}
 
           firma = os.environ["FIRMA"]
@@ -819,10 +844,12 @@ jobs:
           raport = zbuduj(kopia, config, zbudowana, MODULY, wybory(firma), zegar, czesciowo=True)
           if raport.sprawy:
               bledy.append("sprawy bez wyboru: " + ", ".join(s.sprawa for s in raport.sprawy))
+          # Odmowa bez różnicy w tabelach, np. wiszące wskazanie, nie przejdzie przez porównanie tabel, więc bieg musi ją pokazać.
+          bledy.extend(f"odmowa {o.kod}: {o.opis}" for o in raport.odmowy)
           # Różnice, które są już w dowodzie bez psucia, liczą się jako bazowe i nie są wynikiem kontroli negatywnej.
           bazowe = {(r.tabela, r.klucz, r.kolumna) for t in raport.tabele for r in t.roznice}
-          if bazowe:
-              bledy.append(f"dowód niezgodny z kopią: {len(bazowe)} różnic")
+          if not raport.zgodny:
+              bledy.append(f"dowód niezgodny z kopią: {len(bazowe)} różnic, odmowy {len(raport.odmowy)}")
 
           # Kontrola negatywna: psuje po jednej prawdziwej wartości kwotowej w kopii starej bazy i wymaga, by dowód
           # wykrył dokładnie te psucia. Kolumny bez żadnej wartości w tej firmie nie mają czego psuć, więc są w podsumowaniu.
@@ -853,6 +880,12 @@ jobs:
           trafione = {(r.tabela, r.kolumna) for r in wykryte}
           if len(wykryte) != len(psute) or trafione != set(psute):
               bledy.append(f"kontrola negatywna: wykryto {len(wykryte)} zepsuć, oczekiwano {len(psute)}")
+          pokrycie = Path(os.environ["RUNNER_TEMP"]) / "pokrycie"
+          pokrycie.mkdir(parents=True, exist_ok=True)
+          (pokrycie / "czesciowa.json").write_text(
+              json.dumps({"pokryte": [f"{t}.{k}" for t, k in psute], "bez_wartosci": bez_wartosci}, ensure_ascii=False),
+              encoding="utf-8",
+          )
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as podsumowanie:
               podsumowanie.write(
@@ -929,15 +962,19 @@ jobs:
                   raise SystemExit(f"{args[0]}: zapis odrzucony, kod {kod}: {wynik}")
               return wynik
 
-          def blokady_cofniecia(gotowe: list[str]) -> list[tuple[str, str]]:
-              wynik: list[tuple[str, str]] = []
+          # Warunek blokady to alternatywa członów `kolumna IS NOT NULL`, np. w pcc `a IS NOT NULL OR b IS NOT NULL`.
+          def blokady_cofniecia(gotowe: list[str]) -> list[tuple[str, tuple[str, ...]]]:
+              wynik: list[tuple[str, tuple[str, ...]]] = []
               for modul in gotowe:
                   dane = tomllib.loads((OPISY_DIR / f"{modul}.toml").read_text(encoding="utf-8"))
                   for blokada in dane.get("blokada_cofniecia", []):
-                      warunek = re.fullmatch(r"(\w+) IS NOT NULL", blokada["warunek"].strip())
-                      if warunek is None:
-                          raise SystemExit(f"nieobsługiwany warunek blokady cofnięcia: {blokada['warunek']}")
-                      wynik.append((blokada["tabela"], warunek.group(1)))
+                      kolumny: list[str] = []
+                      for czlon in re.split(r"\s+OR\s+", blokada["warunek"].strip()):
+                          dopasowanie = re.fullmatch(r"(\w+) IS NOT NULL", czlon)
+                          if dopasowanie is None:
+                              raise SystemExit(f"nieobsługiwany warunek blokady cofnięcia: {blokada['warunek']}")
+                          kolumny.append(dopasowanie.group(1))
+                      wynik.append((blokada["tabela"], tuple(kolumny)))
               if not wynik:
                   raise SystemExit("gotowe moduły nie mają blokady_cofniecia, odmowa cofnięcia nie jest sprawdzana")
               return wynik
@@ -966,16 +1003,16 @@ jobs:
           if stan_firmy(stara) is not StanFirmy.NOWA:
               raise SystemExit("po odtworzeniu stan powinien być NOWA")
 
-          # Zdarzenie po przełączeniu, które blokuje cofnięcie: wiersz, który wcześniej nie spełniał warunku.
-          tabela, kolumna = blokady_cofniecia(moduly)[0]
+          # Zdarzenie po przełączeniu, które blokuje cofnięcie: wiersz, który wcześniej nie spełniał żadnego członu warunku.
+          # Warunek spełnia pierwsza kolumna, bo reszta jest pusta.
+          tabela, kolumny = blokady_cofniecia(moduly)[0]
+          pusty = " AND ".join(f'"{kolumna}" IS NULL' for kolumna in kolumny)
           with closing(sqlite3.connect(nowa)) as polaczenie:
-              wiersz = polaczenie.execute(
-                  f'SELECT MIN(rowid) FROM "{tabela}" WHERE "{kolumna}" IS NULL'
-              ).fetchone()[0]
+              wiersz = polaczenie.execute(f'SELECT MIN(rowid) FROM "{tabela}" WHERE {pusty}').fetchone()[0]
               if wiersz is None:
                   raise SystemExit(f"brak wiersza w {tabela}, który zablokowałby cofnięcie")
               polaczenie.execute(
-                  f'UPDATE "{tabela}" SET "{kolumna}" = ? WHERE rowid = ?', ("2027-01-05T09:00:00+01:00", wiersz)
+                  f'UPDATE "{tabela}" SET "{kolumny[0]}" = ? WHERE rowid = ?', ("2027-01-05T09:00:00+01:00", wiersz)
               )
               polaczenie.commit()
           kod, odmowa = cli("cofnij")
@@ -986,13 +1023,21 @@ jobs:
 
           # Zdjęcie blokady i cofnięcie.
           with closing(sqlite3.connect(nowa)) as polaczenie:
-              polaczenie.execute(f'UPDATE "{tabela}" SET "{kolumna}" = NULL WHERE rowid = ?', (wiersz,))
+              polaczenie.execute(f'UPDATE "{tabela}" SET "{kolumny[0]}" = NULL WHERE rowid = ?', (wiersz,))
               polaczenie.commit()
           zapis("cofnij")
           if stan_firmy(stara) is not StanFirmy.STARA or nowa.exists():
               raise SystemExit("po cofnięciu firma powinna wrócić do starego programu")
           print(f"{firma}: przełączenie, odtworzenie, odmowa cofnięcia i cofnięcie zgodne")
           PY
+
+      # Pokrycie kolumn kwotowych sumuje `wynik` po wszystkich firmach. Wysyłka idzie też po błędzie kroku.
+      - name: Pokrycie kolumn kwotowych
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pokrycie-${{ matrix.firma }}-${{ matrix.system }}
+          path: ${{ runner.temp }}/pokrycie
 
   wynik:
     name: wynik grupy
@@ -1079,3 +1124,18 @@ jobs:
               print(f"::error::{blad}")
           sys.exit(1 if bledy else 0)
           PY
+
+      # Kontrola negatywna psuje tylko kolumny z wartością w danej firmie, więc kolumna pusta we wszystkich firmach
+      # przeszłaby bez dowodu. Ten krok sumuje zapisy firm i czerwieni bieg, gdy jakaś kolumna kwotowa nie ma wartości nigdzie.
+      - name: Pobranie pokrycia kolumn kwotowych
+        if: ${{ needs.przeniesienie.result == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pokrycie-*
+          path: ${{ runner.temp }}/pokrycie
+
+      - name: Pokrycie kolumn kwotowych we wszystkich firmach
+        if: ${{ needs.przeniesienie.result == 'success' }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python scripts/pokrycie_kwot.py "$RUNNER_TEMP/pokrycie" --czesciowe $MODULY_CZESCIOWE

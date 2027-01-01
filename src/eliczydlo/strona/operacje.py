@@ -1029,7 +1029,7 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
     if op.skutek is Skutek.ZAPIS and op.dzien is not None:
         return RedirectResponse(_adres_po_zapisie(op, wejscie, identyfikator, parametry), status_code=303)
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
-        # Operacja programu nie zapisuje wiersza wykonania w bazie firmy, więc jej komunikat bierze się z wyniku zlecenia
+        # Operacja programu nie trzyma wiersza w kolejce firmy, więc komunikat bierze się z wyniku zlecenia, a nie z odczytu wiersza
         komunikat = (
             _komunikat_z_wykonania(op, cast("Wykonanie[object]", wyk))
             if op.zakres is Zakres.PROGRAM

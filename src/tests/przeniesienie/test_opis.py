@@ -118,11 +118,39 @@ def test_wczytaj_gotowe_czyta_opis_gotowego_modulu() -> None:
     assert opisy[0].tabele
 
 
-def test_kazdy_gotowy_modul_z_historia_ma_opis_w_repozytorium() -> None:
-    # Komplet opisów dla GOTOWE: każdy gotowy moduł z tabelami w starym programie ma plik w przeniesienie/opisy.
+def _tabele_modulu(modul: str) -> frozenset[str]:
+    # Los czytam z pliku, a nie przez `gotowosc`, żeby test sprawdzał dane losu, a nie kod, który je czyta.
+    wiersze = gotowosc.LOS_TABEL.read_text(encoding="utf-8").splitlines()[1:]
+    kolumny = (wiersz.split("|") for wiersz in wiersze)
+    return frozenset(k[0] for k in kolumny if len(k) == 5 and k[3] == modul)
+
+
+def _brakujace_tabele_opisu(modul: str, opis: OpisModulu) -> frozenset[str]:
+    return _tabele_modulu(modul) - {tabela.stara for tabela in opis.tabele}
+
+
+def test_kazdy_gotowy_modul_z_historia_ma_opis_obejmujacy_tabele() -> None:
+    # Komplet opisów dla GOTOWE: każdy gotowy moduł z tabelami w starym programie ma plik w przeniesienie/opisy,
+    # a ten opis obejmuje każdą tabelę modułu z los_tabel.tsv. Sam plik nie wystarcza.
     for wpis in gotowosc.GOTOWE:
         if gotowosc.ma_stara_historie(wpis.modul):
-            assert (budowa.OPISY_DIR / f"{wpis.modul}.toml").is_file(), wpis.modul
+            plik = budowa.OPISY_DIR / f"{wpis.modul}.toml"
+            assert plik.is_file(), wpis.modul
+            braki = _brakujace_tabele_opisu(wpis.modul, wczytaj(plik))
+            assert not braki, (wpis.modul, sorted(braki))
+
+
+def test_opis_pcc_obejmuje_tabele_modulu() -> None:
+    # GOTOWE jest dziś puste, więc tę samą funkcją sprawdzam pcc wprost. Pusty los nie może dać zielonego wyniku.
+    assert _tabele_modulu("pcc")
+    assert _brakujace_tabele_opisu("pcc", wczytaj(budowa.OPISY_DIR / "pcc.toml")) == frozenset()
+
+
+def test_opis_bez_tabel_modulu_pcc_daje_brak() -> None:
+    # Przypadek negatywny: opis bez żadnej tabeli zostawia bez opisu każdą tabelę losu pcc.
+    pusty = OpisModulu(tabele=(), kontrole=(), blokady_cofniecia=())
+    assert _brakujace_tabele_opisu("pcc", pusty) == _tabele_modulu("pcc")
+    assert _brakujace_tabele_opisu("pcc", pusty) == frozenset({"czynnosc_cywilnoprawna"})
 
 
 def test_wczytaj_odrzuca_nieznany_typ_kolumny(tmp_path: Path) -> None:

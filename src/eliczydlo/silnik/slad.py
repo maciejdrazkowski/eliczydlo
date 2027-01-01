@@ -102,8 +102,13 @@ WERSJA_SLADU = 1
 
 
 def do_json(o: Obliczenie) -> str:
-    """Ślad w JSON. Węzły kwot idą jedną listą, a składniki są indeksami w tej liście.
+    return json.dumps(do_slownika(o), ensure_ascii=False)
 
+
+def do_slownika(o: Obliczenie) -> dict[str, object]:
+    """Ślad jako słownik, jeszcze bez zamiany na tekst. Kodek tak zapisuje Obliczenie zagnieżdżone w wyniku.
+
+    Węzły kwot idą jedną listą, a składniki są indeksami w tej liście.
     Węzeł z tymi samymi polami i składnikami zapisuje się raz, więc wspólny składnik nie rośnie lawinowo.
     """
     wezly: list[dict[str, object]] = []
@@ -129,11 +134,15 @@ def do_json(o: Obliczenie) -> str:
     pola = kodek.do_slownika(replace(o, kwoty=(), ustalenia=()))
     pola["kwoty"] = kwoty
     pola["ustalenia"] = ustalenia
-    return json.dumps({"wersja": WERSJA_SLADU, "wezly": wezly, **pola}, ensure_ascii=False)
+    return {"wersja": WERSJA_SLADU, "wezly": wezly, **pola}
 
 
 def z_json(tekst: str) -> Obliczenie:
-    slownik = _slownik(json.loads(tekst), "Ślad")
+    return z_slownika(json.loads(tekst))
+
+
+def z_slownika(dane: object) -> Obliczenie:
+    slownik = _slownik(dane, "Ślad")
     wersja = _pole(slownik, "wersja")
     # `True == 1` w Pythonie, więc wersję sprawdza się też po typie.
     if type(wersja) is not int or wersja != WERSJA_SLADU:
@@ -142,15 +151,13 @@ def z_json(tekst: str) -> Obliczenie:
     for wezel_dane in _lista(_pole(slownik, "wezly"), "wezly"):
         pola = _slownik(wezel_dane, "węzeł śladu")
         refy = _pole(pola, "skladniki")
-        pola["skladniki"] = []
-        kwota = kodek.z_slownika(Kwota, pola)
+        kwota = kodek.z_slownika(Kwota, {**pola, "skladniki": []})
         wezly.append(replace(kwota, skladniki=_skladniki(refy, wezly)))
     ustalenia: list[Ustalenie] = []
     for ustalenie_dane in _lista(_pole(slownik, "ustalenia"), "ustalenia"):
         pola = _slownik(ustalenie_dane, "ustalenie śladu")
         refy = _pole(pola, "skladniki")
-        pola["skladniki"] = []
-        ustalenie = kodek.z_slownika(Ustalenie, pola)
+        ustalenie = kodek.z_slownika(Ustalenie, {**pola, "skladniki": []})
         ustalenia.append(replace(ustalenie, skladniki=_skladniki(refy, wezly)))
     pola_obliczenia = {klucz: wartosc for klucz, wartosc in slownik.items() if klucz not in ("wersja", "wezly")}
     pola_obliczenia["kwoty"] = []

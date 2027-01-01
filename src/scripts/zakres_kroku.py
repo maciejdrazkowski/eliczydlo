@@ -91,9 +91,11 @@ def sciezki_testow(moduly: tuple[str, ...]) -> tuple[str, ...]:
     """Katalogi i pliki testów z `tests/uklad.py` w biegu grupowym, względem `src/`.
 
     Pełne testy modułu biegną tylko dla zmienionych modułów, więc z katalogu `moduly`
-    wchodzą katalogi podanych modułów, a nie cały katalog."""
+    wchodzą katalogi podanych modułów, a nie cały katalog. Pliki testów leżące wprost
+    w `moduly` nie należą do żadnego katalogu modułu, więc wchodzą zawsze."""
     wynik = [f"tests/{katalog}" for katalog in NOWE_KATALOGI if katalog != "moduly"]
     wynik += [f"tests/moduly/{modul}" for modul in moduly]
+    wynik += [f"tests/moduly/{plik.name}" for plik in sorted((SRC / "tests" / "moduly").glob("test_*.py"))]
     wynik += [f"tests/{plik}" for plik in NOWE_PLIKI]
     return tuple(wynik)
 

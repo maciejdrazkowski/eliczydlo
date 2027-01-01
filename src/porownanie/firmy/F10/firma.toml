@@ -8,6 +8,27 @@ dzien_przelaczenia = 2026-08-15
 od = 2025-01-01
 cechy = ["SPOLKA_ZOO", "KSIEGI_RACHUNKOWE", "CIT", "CZYNNY"]
 
+# Dokument z plikiem i złożenie: fikcyjne, bez encji, więc nie wchodzą do ksiąg. Kwota złożenia ZUS RCA
+# równa wpłacie ZUS_PLATNIKA za 2026-06 z rdzen.toml, bo składka płatnika ma tę samą kwotę w deklaracji i w przelewie.
+[[dokument]]
+rodzaj = "faktura_zakupu"
+numer_dokumentu = "FZ/06/2026"
+nazwa_pliku = "faktura-zakupu-fz-06-2026.txt"
+tresc = "Dane fikcyjne porównania: faktura zakupu firmy F10, kwota brutto 1230,00 zł.\n"
+kontrahent_nip = "1132145121"
+data_dokumentu = 2026-06-10
+kwota_brutto = "1230.00"
+zrodlo = "recznie"
+
+[[zlozenie]]
+kanal = "inny"
+rodzaj = "ZUS RCA"
+okres = "2026-06"
+kwota = "957.00"
+zlozono = 2026-07-10
+status = "przyjete"
+zrodlo = "recznie"
+
 [firma]
 adres = "ul. Zmyślona 14, 31-002 Kraków"
 siedziba_wojewodztwo = "małopolskie"

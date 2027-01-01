@@ -23,8 +23,9 @@ from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko
 from eliczydlo.operacje.wykonanie import odczytaj
-from eliczydlo.przeniesienie import alarm, budowa, gotowosc, przelaczenie, zrodlo
-from eliczydlo.przeniesienie.operacje import SPRAWDZ, Sprawdz
+from eliczydlo.przeniesienie import alarm, budowa, cofniecie, gotowosc, przelaczenie, zrodlo
+from eliczydlo.przeniesienie.opis import wczytaj_gotowe
+from eliczydlo.przeniesienie.operacje import SPRAWDZ, ZATWIERDZ, Sprawdz, Zatwierdz, ZatwierdzonyRaport
 from eliczydlo.przeniesienie.blokada import zablokuj
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, RodzajOdpowiedzi, SprawaPrzeniesienia, WyborSprawy
 from eliczydlo.przeniesienie.moduly import rdzen
@@ -35,7 +36,7 @@ from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.firma import Firma
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa
 from eliczydlo.silnik.podstawa import Przepisy
 from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.wybor import Gdy
@@ -144,7 +145,8 @@ def _zaladuj(
     for wiersz in z.wiersze("profil_podatkowy"):
         if wiersz["forma_opodatkowania"] == "karta":
             rdzen._odmowa_karty(cel_karty, (Pochodzenie("profil_podatkowy", str(wiersz["id"])),))
-    conn.execute("CREATE TABLE dziennik_zdarzen (id INTEGER PRIMARY KEY)")
+    # Kolumny jak w dzienniku, bo cofnięcie czyta z niego wpisy po przełączeniu
+    conn.execute("CREATE TABLE dziennik_zdarzen (id INTEGER PRIMARY KEY, czas TEXT, operacja TEXT, tabela TEXT, wiersz_id INTEGER, po_json TEXT)")
     conn.execute("CREATE TABLE kontrahent_nowy (id INTEGER PRIMARY KEY, nazwa TEXT)")
     conn.execute("CREATE TABLE kopia_zapasowa_nowa (id INTEGER PRIMARY KEY)")
     conn.execute("CREATE TABLE profil_podatkowy_nowa (id INTEGER PRIMARY KEY)")
@@ -207,6 +209,8 @@ def swiat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         gotowosc, "GOTOWE", tuple(Gotowosc(modul=m, gdy=Gdy()) for m in gotowosc.WYMAGANIA[0][1])
     )
     monkeypatch.setattr(przelaczenie, "_moduly", lambda: ("rdzen",))
+    # Cofnięcie czyta opisy wszystkich gotowych modułów, a ten świat ma opis tylko rdzenia, jak budowa
+    monkeypatch.setattr(cofniecie, "_opisy_modulow", lambda: wczytaj_gotowe(opisy, ("rdzen",)))
     (tmp_path / "config.toml").write_text(CONFIG, encoding="utf-8")
     _stara_baza(tmp_path / "eliczydlo.db")
     return tmp_path
@@ -397,7 +401,9 @@ def test_karta_w_configu_odmawia_wykonaj_przed_plikiem_ksiag(swiat: Path) -> Non
     assert [o.kod for o in raport.odmowy] == ["rdzen.karta_podatkowa"]
     assert raport.zgodny is False
     # `zatwierdz` sam odmawia, więc zgodę zapisujemy wprost, żeby sprawdzić kontrolę `wykonaj`.
-    zgoda = przelaczenie.Zatwierdzenie(skrot=raport.skrot, wybory=(), osoba="Osoba Próbna", czas=ZEGAR.teraz())
+    zgoda = przelaczenie.Zatwierdzenie(
+        skrot=raport.skrot, wybory=(), osoba="Osoba Próbna", czas=ZEGAR.teraz(), id_polecenia="polecenie-1"
+    )
     przelaczenie.zapisz_plik(
         przelaczenie.katalog_przeniesienia(stara) / przelaczenie.NAZWA_ZATWIERDZENIA, do_json(zgoda)
     )
@@ -420,7 +426,9 @@ def test_karta_w_profilu_odmawia_wykonaj_i_nie_tworzy_plikow_ksiag(swiat: Path) 
     raport = przelaczenie.sprawdz(_kontekst(swiat), ())
     assert [o.kod for o in raport.odmowy] == ["rdzen.karta_podatkowa"]
     # Zgodę zapisujemy wprost, żeby kontrola sprawdziła `wykonaj`, a nie `zatwierdz`.
-    zgoda = przelaczenie.Zatwierdzenie(skrot=raport.skrot, wybory=(), osoba="Osoba Próbna", czas=ZEGAR.teraz())
+    zgoda = przelaczenie.Zatwierdzenie(
+        skrot=raport.skrot, wybory=(), osoba="Osoba Próbna", czas=ZEGAR.teraz(), id_polecenia="polecenie-1"
+    )
     przelaczenie.zapisz_plik(
         przelaczenie.katalog_przeniesienia(stara) / przelaczenie.NAZWA_ZATWIERDZENIA, do_json(zgoda)
     )
@@ -986,3 +994,142 @@ def test_firma_ze_starym_programem_zaczyna_w_stanie_stara(firma: str, tmp_path: 
     stara = tmp_path / "eliczydlo.db"
     stara.write_bytes(b"")
     assert stan_firmy(stara) is StanFirmy.STARA, firma
+
+
+ID_COFNIECIA = "fedcba9876543210fedcba9876543210"
+ID_NOWEGO_PRZELACZENIA = "e" * 32
+ID_COFNIECIA_NOWE = "7" * 32
+
+
+def _argv_zatwierdz(swiat: Path, skrot: str, id_polecenia: str = ID_CLI) -> list[str]:
+    return [
+        "przeniesienie",
+        "zatwierdz",
+        "--config",
+        str(swiat / "config.toml"),
+        "--skrot",
+        skrot,
+        "--id-polecenia",
+        id_polecenia,
+    ]
+
+
+def _argv_cofnij(swiat: Path, id_polecenia: str) -> list[str]:
+    return ["przeniesienie", "cofnij", "--config", str(swiat / "config.toml"), "--id-polecenia", id_polecenia]
+
+
+def _przelacz_cli(
+    swiat: Path, capsys: pytest.CaptureFixture[str], id_polecenia: str = ID_CLI, zegar: Zegar = ZEGAR
+) -> str:
+    # Zgoda i przełączenie idą przez wiersz poleceń z tym samym id, jak u użytkownika. Kolejne przełączenie
+    # ma późniejszy zegar, bo kopia starej bazy dostaje nazwę od czasu.
+    skrot = przelaczenie.sprawdz(_kontekst(swiat), ()).skrot
+    sr = _srodowisko_operacji(swiat, zegar)
+    assert cli.main(_argv_zatwierdz(swiat, skrot, id_polecenia), sr) == cli.KOD_OK
+    argv = [*_argv_wykonaj(swiat, skrot)[:-1], id_polecenia]
+    assert cli.main([*argv, "--potwierdzam", _skrot_podgladu_cli(argv, sr, capsys)], sr) == cli.KOD_OK
+    return skrot
+
+
+def _cofnij_cli(swiat: Path, capsys: pytest.CaptureFixture[str], id_polecenia: str, zegar: Zegar = ZEGAR) -> int:
+    sr = _srodowisko_operacji(swiat, zegar)
+    argv = _argv_cofnij(swiat, id_polecenia)
+    skrot = _skrot_podgladu_cli(argv, sr, capsys)
+    return cli.main([*argv, "--potwierdzam", skrot], sr)
+
+
+def test_powtorka_zatwierdz_oddaje_wynik_i_nie_przepisuje_zgody(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    skrot = przelaczenie.sprawdz(_kontekst(swiat), ()).skrot
+    argv = _argv_zatwierdz(swiat, skrot)
+    assert cli.main(argv, _srodowisko_operacji(swiat)) == cli.KOD_OK
+    zgoda = swiat / "przeniesienie" / "zatwierdzenie.json"
+    przed = zgoda.read_bytes()
+    capsys.readouterr()
+
+    # Inny zegar: gdyby powtórka przepisała zgodę, zmieniłby się czas w pliku
+    assert cli.main([*argv, "--json"], _srodowisko_operacji(swiat, POZNIEJ)) == cli.KOD_OK
+    koperta = json.loads(capsys.readouterr().out)
+
+    assert koperta["stan"] == "wykonane"
+    assert koperta["wynik"] == {"skrot": skrot}
+    assert zgoda.read_bytes() == przed
+
+
+def test_zatwierdz_z_innym_skrotem_albo_wyborami_daje_inne_dane(swiat: Path) -> None:
+    _sprawdz_i_zatwierdz(swiat)
+    zgoda = z_json(Zatwierdzenie, (swiat / "przeniesienie" / "zatwierdzenie.json").read_text(encoding="utf-8"))
+    k = _kontekst(swiat)
+    wybor = WyborSprawy(sprawa="kontrahent:1", wybor="nowa", powod="Test.")
+
+    assert ZATWIERDZ.zapisany_wynik(k, Zatwierdz(skrot="inny-skrot", wybory=())) == INNE_DANE
+    assert ZATWIERDZ.zapisany_wynik(k, Zatwierdz(skrot=zgoda.skrot, wybory=(wybor,))) == INNE_DANE
+    assert ZATWIERDZ.zapisany_wynik(k, Zatwierdz(skrot=zgoda.skrot, wybory=())) == ZatwierdzonyRaport(skrot=zgoda.skrot)
+
+
+def test_powtorka_cofnij_oddaje_wynik_a_nowe_id_dostaje_dotychczasowa_odmowe(
+    swiat: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _przelacz_cli(swiat, capsys)
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA) == cli.KOD_OK
+    stara = swiat / "eliczydlo.db"
+    przed = (_skroty_plikow(stara), _pliki_ksiag(swiat))
+    capsys.readouterr()
+
+    assert cli.main([*_argv_cofnij(swiat, ID_COFNIECIA), "--potwierdzam", "zly-podglad"], _srodowisko_operacji(swiat, POZNIEJ)) == cli.KOD_OK
+    assert "już cofnięte" in capsys.readouterr().out
+
+    nowe = cli.main([*_argv_cofnij(swiat, ID_NOWEGO_PRZELACZENIA), "--potwierdzam", "zly-podglad"], _srodowisko_operacji(swiat, POZNIEJ))
+    assert nowe != cli.KOD_OK
+    assert "przeniesienie.nie_przelaczona" in capsys.readouterr().out
+    assert (_skroty_plikow(stara), _pliki_ksiag(swiat)) == przed
+
+
+def test_wykonaj_po_cofnij_tym_samym_id_odmawia_i_nie_przelacza(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    skrot = _przelacz_cli(swiat, capsys)
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA) == cli.KOD_OK
+    stara = swiat / "eliczydlo.db"
+    przed = (_skroty_plikow(stara), _pliki_ksiag(swiat))
+    argv = [*_argv_wykonaj(swiat, skrot)]
+    capsys.readouterr()
+
+    # Podgląd liczy się bez id, więc powtórkę rozpoznaje dopiero wykonanie z tym id
+    # Potwierdzenie to skrót podglądu, a nie raportu, jak u użytkownika
+    potwierdzam = _skrot_podgladu_cli(argv, _srodowisko_operacji(swiat, POZNIEJ), capsys)
+    capsys.readouterr()
+    assert cli.main([*argv, "--potwierdzam", potwierdzam, "--json"], _srodowisko_operacji(swiat, POZNIEJ)) == cli.KOD_ODMOWA
+    wykonanie = json.loads(capsys.readouterr().out)
+    assert wykonanie["odmowa"][0]["kod"] == "przeniesienie.juz_cofniete"
+    # Odmowa mówi, co zrobić, a nie tylko że się nie udało
+    assert "sprawdzenia" in wykonanie["odmowa"][0]["co_dalej"]
+    assert stan_firmy(stara) is StanFirmy.STARA
+    assert (_skroty_plikow(stara), _pliki_ksiag(swiat)) == przed
+
+
+def test_powtorka_cofniecia_po_nowszym_przelaczeniu_odmawia_bez_zmian(
+    swiat: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A przełączone, X cofa A, B przełącza firmę ponownie. Powtórka X nie może cofnąć B bez nowej zgody.
+    _przelacz_cli(swiat, capsys)
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA) == cli.KOD_OK
+    _przelacz_cli(swiat, capsys, id_polecenia=ID_NOWEGO_PRZELACZENIA, zegar=POZNIEJ)
+    stara = swiat / "eliczydlo.db"
+    przed = (_skroty_plikow(stara), _pliki_ksiag(swiat))
+    capsys.readouterr()
+
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA, zegar=POZNIEJ) != cli.KOD_OK
+    assert "przeniesienie.cofniecie_zuzyte" in capsys.readouterr().out
+    assert stan_firmy(stara) is StanFirmy.NOWA
+    assert (_skroty_plikow(stara), _pliki_ksiag(swiat)) == przed
+
+    # Nowe polecenie cofa bieżące przełączenie
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA_NOWE, zegar=POZNIEJ) == cli.KOD_OK
+    assert stan_firmy(stara) is StanFirmy.STARA
+
+
+def test_nowe_przelaczenie_po_cofnij_z_nowym_id_sie_wykonuje(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _przelacz_cli(swiat, capsys)
+    assert _cofnij_cli(swiat, capsys, ID_COFNIECIA) == cli.KOD_OK
+
+    _przelacz_cli(swiat, capsys, id_polecenia=ID_NOWEGO_PRZELACZENIA, zegar=POZNIEJ)
+
+    assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.NOWA

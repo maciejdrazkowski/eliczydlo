@@ -152,6 +152,7 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
         polecenie=ZalozFirme,
         wykonaj=usluga.zaloz_w_rejestrze,
         zakres=Zakres.PROGRAM,
+        zapisany_wynik=usluga.zapisany_zalozenie,
         pola=(
             PoleWejscia("nip", "NIP firmy"),
             PoleWejscia("nazwa", "Nazwa firmy"),
@@ -193,6 +194,7 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
         polecenie=AktualizujBaze,
         wykonaj=usluga.baza_aktualizuj,
         zakres=Zakres.PROGRAM,
+        zapisany_wynik=usluga.zapisany_aktualizacji,
         pola=(),
         wynik=WynikKarta(
             lambda w: "Baza jest aktualna."

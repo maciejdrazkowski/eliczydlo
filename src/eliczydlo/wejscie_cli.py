@@ -244,8 +244,8 @@ def _odmow_konfiguracji(config: Path) -> int:
 def _odmow_nowego_modulu(config: Path, modul: str) -> int:
     print(f"Firma jest jeszcze w starym programie, a polecenie „{modul}” działa tylko w nowych księgach.")
     print(
-        f"Sprawdź gotowość: eliczydlo --config {config} przeniesienie sprawdz. "
-        f"Potem przełącz firmę: eliczydlo --config {config} przeniesienie wykonaj."
+        f'Sprawdź gotowość: eliczydlo przeniesienie sprawdz --config "{config}". '
+        f'Potem przełącz firmę: eliczydlo przeniesienie wykonaj --config "{config}".'
     )
     return KOD_ODMOWA
 

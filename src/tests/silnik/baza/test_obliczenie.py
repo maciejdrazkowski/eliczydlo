@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.silnik import baza
+from eliczydlo.silnik import baza, slad
 from eliczydlo.silnik.baza.obliczenie import (
     KwotaZapisana,
     kwoty_obliczenia,
@@ -83,6 +85,50 @@ def test_wczytaj_oddaje_obiekt_rowny_zapisanemu(conn: sqlite3.Connection) -> Non
     obliczenie_id = zapisz_obliczenie(conn, o, rodzaj="pit", okres=OKRES, teraz=TERAZ)
 
     assert wczytaj_obliczenie(conn, obliczenie_id) == o
+
+
+def test_wiersz_ma_wersje_i_wspolny_skladnik_raz(conn: sqlite3.Connection) -> None:
+    podstawa = _kwota("podstawa", "100.00")
+    podatek = replace(_kwota("podatek", "19.00"), skladniki=(podstawa,))
+    razem = replace(_kwota("razem", "119.00"), skladniki=(podstawa, podatek))
+    o = Obliczenie(
+        regula="test.podatek:oblicz",
+        dzien=date(2027, 1, 31),
+        kwoty=(podstawa, podatek, razem),
+        ustalenia=(),
+        wyniki=("podatek", "razem"),
+    )
+    obliczenie_id = zapisz_obliczenie(conn, o, rodzaj="pit", okres=OKRES, teraz=TERAZ)
+
+    (tekst,) = conn.execute("SELECT slad_json FROM obliczenie_zapisane WHERE id = ?", (obliczenie_id,)).fetchone()
+
+    assert tekst == slad.do_json(o)
+    dane = json.loads(tekst)
+    assert dane["wersja"] == 1
+    assert [wezel["klucz"] for wezel in dane["wezly"]].count("podstawa") == 1
+    assert wczytaj_obliczenie(conn, obliczenie_id) == o
+
+
+def test_nieznana_wersja_w_wierszu_to_blad_z_numerem(conn: sqlite3.Connection) -> None:
+    o = Obliczenie(
+        regula="test.podatek:oblicz",
+        dzien=date(2027, 1, 31),
+        kwoty=(_kwota("podatek", "200.00"),),
+        ustalenia=(),
+        wyniki=("podatek",),
+    )
+    dane = json.loads(slad.do_json(o))
+    dane["wersja"] = 2
+    kursor = conn.execute(
+        'INSERT INTO obliczenie_zapisane (rodzaj, od, "do", pochodzenie, slad_json, utworzono) '
+        "VALUES ('pit', '2027-01-01', '2027-01-31', 'silnik', ?, '2027-02-01T08:30:00.000Z')",
+        (json.dumps(dane),),
+    )
+    obliczenie_id = kursor.lastrowid
+    assert obliczenie_id is not None
+
+    with pytest.raises(ValueError, match="nieznana wersja 2"):
+        wczytaj_obliczenie(conn, obliczenie_id)
 
 
 def test_przeniesione_oddaje_none_i_kwote(conn: sqlite3.Connection) -> None:

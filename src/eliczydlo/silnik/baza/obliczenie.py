@@ -12,10 +12,9 @@ from datetime import datetime
 from decimal import Decimal
 
 from eliczydlo.silnik.baza.chwila import chwila_utc
-from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kwoty import Jednostka, na_grosze, z_groszy
 from eliczydlo.silnik.okres import Okres
-from eliczydlo.silnik.slad import Obliczenie
+from eliczydlo.silnik.slad import Obliczenie, do_json, z_json
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +41,7 @@ def zapisz_obliczenie(
         kwota = o.kwota(klucz)
         if kwota.jednostka is Jednostka.ZL:
             wiersze.append((klucz, kwota.nazwa, na_grosze(kwota.wartosc)))
+    # Ślad w wierszu idzie postacią z `silnik.slad`, bo tylko ona ma wersję i jedną listę węzłów.
     kursor = conn.execute(
         'INSERT INTO obliczenie_zapisane '
         '(rodzaj, od, "do", osoba_id, wspolnik_id, pochodzenie, slad_json, utworzono) '
@@ -74,7 +74,7 @@ def wczytaj_obliczenie(conn: sqlite3.Connection, obliczenie_id: int) -> Obliczen
         return None
     if slad is None:
         raise ValueError(f"Obliczenie {obliczenie_id} ma pochodzenie silnik bez śladu.")
-    return z_json(Obliczenie, slad)
+    return z_json(slad)
 
 
 def kwoty_obliczenia(conn: sqlite3.Connection, obliczenie_id: int) -> tuple[KwotaZapisana, ...]:

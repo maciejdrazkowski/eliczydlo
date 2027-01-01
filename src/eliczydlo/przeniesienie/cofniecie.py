@@ -90,6 +90,8 @@ class ZapisCofniecia:
     """Zapis zapisany przed zmianą nazwy. Powtórzenie po przerwaniu po C7 zwraca z niego wynik."""
 
     id_polecenia: str
+    # Id przełączenia, które to cofnięcie cofa. Powtórka tego przełączenia po cofnięciu musi odmówić.
+    przelaczenie_id: str
     odsunieta: str
     ostatni_id: int
     wpisy: tuple[WpisPoPrzelaczeniu, ...]
@@ -126,14 +128,17 @@ def cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> WynikCofniecia:
         nowa_conn = zablokuj(nowa)
         try:
             _krok(3)
+            _odmow_po_nowszym_przelaczeniu(katalog, nowa_conn, id_polecenia)
             _sprawdz_stara(stara_conn, nowa_conn)
             podglad = _podglad(nowa_conn, _opisy_modulow())
             potwierdzenie.sprawdz(k, podglad)
             ostatni_id = _ostatni_id(nowa_conn)
+            przelaczenie_id = _id_przelaczenia(nowa_conn)
             _krok(4)
             katalog.mkdir(parents=True, exist_ok=True)
             zapis = ZapisCofniecia(
                 id_polecenia=id_polecenia,
+                przelaczenie_id=przelaczenie_id,
                 odsunieta=odsunieta.name,
                 ostatni_id=ostatni_id,
                 wpisy=podglad.wpisy,
@@ -234,6 +239,49 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikCofniecia:
     )
 
 
+def zapisany_cofniecie(k: KontekstProgramu) -> WynikCofniecia | None:
+    """Zapisany wynik cofnięcia o tym samym id, gdy firma już wróciła do starego programu. Tylko odczyt.
+
+    Inne id albo firma jeszcze w nowych księgach daje None, a wtedy zwykła ścieżka odmawia jak dotychczas.
+    """
+    stara = stara_firmy(k)
+    if stan_firmy(stara) is not StanFirmy.STARA:
+        return None
+    zapis = _czytaj_zapis(katalog_przeniesienia(stara))
+    if zapis is None or zapis.id_polecenia != id_polecenia_programu(k):
+        return None
+    return _powtorzenie(k, stara)
+
+
+def _odmow_po_nowszym_przelaczeniu(katalog: Path, nowa: sqlite3.Connection, id_polecenia: str) -> None:
+    # Zapis cofnięcia z tym id dotyczy wcześniejszego przełączenia. Gdy firma od tamtej pory znowu przeszła
+    # do nowych ksiąg, dokończenie cofnięcia cofnęłoby nowsze przełączenie bez zgody, więc trzeba nowego id.
+    zapis = _czytaj_zapis(katalog)
+    if zapis is None or zapis.id_polecenia != id_polecenia or zapis.przelaczenie_id == _id_przelaczenia(nowa):
+        return
+    raise Odmowa(
+        kod="przeniesienie.cofniecie_zuzyte",
+        komunikat="To polecenie już cofnęło wcześniejsze przełączenie, a firma znowu przeszła do nowych ksiąg.",
+        co_dalej="Nie powtarzaj tego polecenia. Cofnij bieżące przełączenie nowym identyfikatorem polecenia.",
+    )
+
+
+def przelaczenie_cofniete_tym_id(k: KontekstProgramu) -> bool:
+    """Czy ostatnie cofnięcie cofnęło przełączenie z tym `id_polecenia`, a firma jest nadal w starym programie.
+
+    Powtórka takiego przełączenia nie może go odtworzyć, bo firma wróciłaby do nowych ksiąg drugi raz.
+    Nowe przełączenie ma nowe id, więc nie trafia tutaj.
+    """
+    # Podgląd liczy się bez id, więc bez id nie ma powtórki do rozpoznania
+    if k.id_polecenia is None:
+        return False
+    stara = stara_firmy(k)
+    if stan_firmy(stara) is not StanFirmy.STARA:
+        return False
+    zapis = _czytaj_zapis(katalog_przeniesienia(stara))
+    return zapis is not None and zapis.przelaczenie_id == k.id_polecenia
+
+
 def _wymagaj_nowej(k: KontekstProgramu, stan: StanFirmy) -> None:
     if stan is StanFirmy.NOWA:
         return
@@ -309,6 +357,15 @@ def _zapisane_blokady(conn: sqlite3.Connection) -> dict[tuple[str, str], set[int
 
 def _ostatni_id(conn: sqlite3.Connection) -> int:
     wiersz: tuple[int] = conn.execute("SELECT COALESCE(MAX(id), 0) FROM dziennik_zdarzen").fetchone()
+    return wiersz[0]
+
+
+def _id_przelaczenia(conn: sqlite3.Connection) -> str:
+    wiersz: tuple[str] | None = conn.execute(
+        "SELECT id_polecenia FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError("Nowy plik ksiąg nie ma zapisu przełączenia; to błąd programu.")
     return wiersz[0]
 
 

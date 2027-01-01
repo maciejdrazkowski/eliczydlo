@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 import tempfile
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -194,7 +194,7 @@ def _sprawna_bez_zapisu(plik: Path) -> bool:
             wynik = conn.execute("PRAGMA integrity_check").fetchall()
     except sqlite3.DatabaseError as blad:
         if blad.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY:
-            raise _zajeta(plik) from blad
+            raise zajeta(plik) from blad
         return False
     return wynik == [("ok",)]
 
@@ -224,7 +224,7 @@ def _kopiuj_grupe(baza: Path, katalog: Path) -> Path:
     try:
         katalog.mkdir(parents=True, exist_ok=True)
     except OSError as blad:
-        raise _blad_pliku(blad, baza) from blad
+        raise blad_pliku(blad, baza) from blad
     cel = katalog / baza.name
     _kopiuj_pliki(baza, cel)
     return cel
@@ -238,7 +238,7 @@ def _kopiuj_pliki(zrodlo: Path, cel: Path) -> None:
             if plik.exists():
                 shutil.copyfile(plik, cel.with_name(cel.name + koncowka))
     except OSError as blad:
-        raise _blad_pliku(blad, zrodlo) from blad
+        raise blad_pliku(blad, zrodlo) from blad
 
 
 def _bez_zmian(nowa: Path, migawka: Path) -> bool:
@@ -256,7 +256,7 @@ def _bez_zmian(nowa: Path, migawka: Path) -> bool:
             if plik.exists() and not _taki_sam(plik, kopia):
                 return False
     except OSError as blad:
-        raise _blad_pliku(blad, nowa) from blad
+        raise blad_pliku(blad, nowa) from blad
     return True
 
 
@@ -270,7 +270,7 @@ def _taki_sam(a: Path, b: Path) -> bool:
                 return True
 
 
-def _blad_pliku(blad: OSError, plik: Path) -> Odmowa:
+def blad_pliku(blad: OSError, plik: Path) -> Odmowa:
     """Zamienia błąd systemu na odmowę z prawdziwą przyczyną. Brak miejsca, nośnik i prawa to inne komunikaty."""
     if blad.errno in _BRAK_MIEJSCA:
         return Odmowa(
@@ -316,7 +316,7 @@ def _zapas() -> Iterator[Path]:
         shutil.rmtree(katalog, ignore_errors=True)
 
 
-def _zajeta(plik: Path) -> Odmowa:
+def zajeta(plik: Path) -> Odmowa:
     return Odmowa(
         kod="baza.zajeta",
         komunikat=f"Baza {plik.name} jest w użyciu albo zmieniła się w trakcie sprawdzania. Nic nie zmieniono.",
@@ -349,7 +349,7 @@ def _odsun_uszkodzona(nowa: Path, teraz: datetime) -> None:
     with _zapas() as zapas:
         migawka = _migawka_uszkodzonej(nowa, zapas)
         if not _bez_zmian(nowa, migawka):
-            raise _zajeta(nowa)
+            raise zajeta(nowa)
         _przenies_grupe(nowa, teraz)
 
 
@@ -377,8 +377,8 @@ def _przenies_grupe(plik: Path, teraz: datetime) -> None:
 def _blad_zmiany_nazwy(blad: OSError, plik: Path) -> Odmowa:
     # Na Windows otwartego pliku nie przenosi się, więc odmowa zmiany nazwy to zajęta baza.
     if isinstance(blad, PermissionError):
-        return _zajeta(plik)
-    return _blad_pliku(blad, plik)
+        return zajeta(plik)
+    return blad_pliku(blad, plik)
 
 
 def katalog_kopii_firmy(config: Path) -> Path:
@@ -458,6 +458,7 @@ def odtworz_kopie(
     id_polecenia: str,
     osoba: str,
     wejscie: str,
+    slad: Callable[[sqlite3.Connection], None] | None = None,
 ) -> None:
     """Zakłada nową bazę z kopii. Działa, gdy nowej bazy nie ma albo jest uszkodzona.
 
@@ -465,6 +466,10 @@ def odtworz_kopie(
     zostaje obok pod nową nazwą. Zmiana nazwy jest ostatnim krokiem: przerwanie wcześniej
     zostawia firmę bez nowej bazy, a stara baza nie jest dotykana.
     Wiersze w toku z chwili kopii zamyka jako błąd i wpisuje to do dziennika przy `id_polecenia`.
+    `slad` zapisuje ślad polecenia w tej samej transakcji co odtworzenie, na pliku roboczym, więc
+    odłożony uszkodzony plik zostaje nietknięty, a ślad trafia do bazy dopiero razem z nią.
+    Wołający trzyma blokadę odtworzenia firmy, więc dwa odtworzenia nie biegną naraz i plik roboczy należy do jednego z nich.
+    Przed zmianą nazwy baza nie może się pojawić: gdy się pojawiła, odmowa zajętości zostawia ją nietkniętą.
     """
     _sprawdz_firme_i_kopie(stara, kopia)
     nowa = sciezka_nowej(stara)
@@ -495,9 +500,14 @@ def odtworz_kopie(
             _zamknij_wiersze_w_toku(
                 conn, teraz=zegar.teraz(), id_polecenia=id_polecenia, osoba=osoba, wejscie=wejscie
             )
+            if slad is not None:
+                slad(conn)
         _usun_dziennik(robocza)
         if tryb is not None:
             os.chmod(robocza, tryb)
+        # Baza, która pojawiła się po odsunięciu, nie może zostać nadpisana gotową kopią. Odmowa zostawia ją nietkniętą.
+        if nowa.exists():
+            raise zajeta(nowa)
         os.replace(robocza, nowa)
     except BaseException:
         _usun_grupe(robocza)

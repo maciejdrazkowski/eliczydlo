@@ -37,6 +37,7 @@ from eliczydlo.silnik.baza.kopia import kopie, sprzatnij_robocze
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.rejestr_firm import NAZWA_REJESTRU, wczytaj_rejestr
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, StanFirmy, stan_firmy
 from eliczydlo.strona.kopia import nip_z_configu
@@ -175,6 +176,34 @@ def firma(tmp_path: Path, gotowe: None) -> Iterator[Kontekst]:
     k = replace(kontekst_testowy(conn), zegar=ZEGAR, config=katalog / NAZWA_CONFIGU)
     yield k
     conn.close()
+
+
+# 1000000800 daje resztę 10, więc żadna cyfra kontrolna go nie ratuje
+@pytest.mark.parametrize("nip", ["1122004006", "1234563219", "1122004007", "1000000800"])
+def test_nip_zla_suma_odmawia_bez_katalogu_i_bez_wpisu_w_rejestrze(tmp_path: Path, nip: str) -> None:
+    katalog = tmp_path / "firma"
+    polecenie = replace(_polecenie(katalog), nip=nip)
+
+    with pytest.raises(Odmowa) as blad:
+        usluga.zaloz_w_rejestrze(_program(tmp_path), polecenie)
+
+    assert blad.value.kod == "rdzen.nip_zly"
+    assert blad.value.komunikat == "Cyfra kontrolna w tym NIP-ie się nie zgadza, więc to nie jest poprawny NIP."
+    assert blad.value.co_dalej == "Przepisz NIP z dokumentu firmy i wpisz go bez kresek i spacji."
+    assert blad.value.pole == "nip"
+    assert not katalog.exists()
+    assert not (tmp_path / NAZWA_REJESTRU).exists()
+
+
+@pytest.mark.parametrize("nip", ["1122004005", "1234563218"])
+def test_nip_z_dobra_suma_zaklada_firme_i_wpis_w_rejestrze(tmp_path: Path, gotowe: None, nip: str) -> None:
+    katalog = tmp_path / "firma"
+    polecenie = replace(_polecenie(katalog), nip=nip)
+
+    zalozona = usluga.zaloz_w_rejestrze(_program(tmp_path), polecenie)
+
+    assert zalozona.nip == nip
+    assert [wpis.id for wpis in wczytaj_rejestr(tmp_path / NAZWA_REJESTRU)] == [nip]
 
 
 def test_niepusty_katalog_daje_odmowe_i_nic_nie_powstaje(tmp_path: Path) -> None:

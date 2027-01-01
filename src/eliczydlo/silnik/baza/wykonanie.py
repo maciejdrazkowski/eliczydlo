@@ -7,6 +7,7 @@ to zapytania o te same wiersze, więc też leżą tutaj.
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
@@ -154,3 +155,37 @@ def wiersze_grupy(conn: sqlite3.Connection, id_grupy: str) -> tuple[tuple[str, s
         (id_grupy,),
     ).fetchall()
     return tuple(wiersze)
+
+
+def skrot_zapisu(dane_json: str) -> str:
+    # Ten sam skrót co przy wierszach wysyłki, żeby powtórka porównywała dane tym samym sposobem.
+    return hashlib.sha256(dane_json.encode("utf-8")).hexdigest()
+
+
+def zapisz_program(
+    conn: sqlite3.Connection,
+    *,
+    id_polecenia: str,
+    operacja: str,
+    wejscie: str,
+    osoba: str,
+    dane_json: str,
+    wynik_json: str,
+    teraz: datetime,
+) -> None:
+    # Operacja programu nie ma podglądu ani kolejki, więc jej wiersz powstaje od razu jako zakończony.
+    wstaw(
+        conn,
+        id_polecenia=id_polecenia,
+        id_grupy=None,
+        operacja=operacja,
+        wejscie=wejscie,
+        osoba=osoba,
+        dane_json=dane_json,
+        skrot_danych=skrot_zapisu(dane_json),
+        podglad_json=None,
+        skrot_podgladu=None,
+        stan="zlecone",
+        teraz=teraz,
+    )
+    zapisz_koniec(conn, id_polecenia, "wykonane", wynik_json, None, teraz)

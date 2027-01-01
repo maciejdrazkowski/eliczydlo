@@ -37,6 +37,7 @@ NOWE_PLIKI: tuple[str, ...] = (
     "test_scripts_jednostki.py",
     "test_scripts_kolejnosc_galezi.py",
     "test_scripts_los_testow.py",
+    "test_scripts_pokrycie_kwot.py",
     "test_scripts_przenies_zbior.py",
     "test_scripts_zakres_kroku.py",
     "test_sciezki_prywatne.py",

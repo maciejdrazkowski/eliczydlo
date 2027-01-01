@@ -34,10 +34,11 @@ from eliczydlo.przeniesienie.zrodlo import otworz_kopie, schemat
 from eliczydlo.silnik import baza, potwierdzenie
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy, zrob_kopie
+from eliczydlo.silnik.baza.kopiowanie import czy_brak_miejsca, skopiuj_baze
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.transakcja import transakcja, zajeta
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import (
     StanFirmy,
@@ -78,6 +79,8 @@ class Zatwierdzenie:
     wybory: tuple[WyborSprawy, ...]
     osoba: str
     czas: datetime
+    # Polecenie, które zgodę zapisało. Powtórka z tym id oddaje zgodę bez jej przepisywania.
+    id_polecenia: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +122,16 @@ def sprawdz(k: KontekstProgramu, wybory: tuple[WyborSprawy, ...], *, podglad: bo
         )
     try:
         return _sprawdz_pod_blokada(k, stara, wybory, podglad=podglad)
+    except (OSError, sqlite3.Error) as blad:
+        if czy_brak_miejsca(blad):
+            # Częściowy raport zostaje w katalogu firmy poza katalogiem pracy, więc usuwamy go tu.
+            _usun_plik(katalog_przeniesienia(stara) / (NAZWA_RAPORTU + ".tmp"))
+            raise Odmowa(
+                kod="przeniesienie.brak_miejsca",
+                komunikat="Na dysku zabrakło miejsca na sprawdzenie przeniesienia. Stara baza nie została zmieniona.",
+                co_dalej="Zwolnij miejsce na dysku i uruchom sprawdzenie ponownie.",
+            ) from blad
+        raise
     finally:
         zwolnij(blokada)
 
@@ -166,7 +179,13 @@ def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) 
         )
     _odmowa_raportu(raport)
     _odmowa_niegotowych(raport)
-    zatwierdzenie = Zatwierdzenie(skrot=skrot, wybory=wybory, osoba=k.wykonawca.osoba, czas=k.zegar.teraz())
+    zatwierdzenie = Zatwierdzenie(
+        skrot=skrot,
+        wybory=wybory,
+        osoba=k.wykonawca.osoba,
+        czas=k.zegar.teraz(),
+        id_polecenia=id_polecenia_programu(k),
+    )
     zapisz_plik(katalog / NAZWA_ZATWIERDZENIA, do_json(zatwierdzenie))
 
 
@@ -350,8 +369,22 @@ def _krok(numer: int) -> None:
 
 def _kopia_do_odczytu(stara: Path, kopia: Path) -> None:
     # Stara baza jest tylko czytana, więc sprawdzenie nie zmienia ani pliku, ani `-wal`.
-    with closing(baza.otworz(stara, tylko_odczyt=True)) as zrodlo, closing(baza.otworz(kopia)) as cel:
-        zrodlo.backup(cel)
+    with closing(baza.otworz(stara, tylko_odczyt=True)) as zrodlo:
+        try:
+            skopiuj_baze(zrodlo, kopia)
+        except sqlite3.OperationalError as blad:
+            if zajeta(blad):
+                raise _baza_w_uzyciu(blad) from blad
+            raise
+
+
+def _baza_w_uzyciu(blad: sqlite3.Error) -> Odmowa:
+    # Ten sam komunikat co przy zablokowaniu do przełączenia, bo to ta sama przyczyna dla użytkownika.
+    return Odmowa(
+        kod="przeniesienie.baza_w_uzyciu",
+        komunikat=f"Stara baza jest w użyciu: {blad}.",
+        co_dalej="Zamknij stary program i pozostałe połączenia do tej firmy, a potem uruchom przełączenie ponownie.",
+    )
 
 
 def _kopia_starej(polaczenie: sqlite3.Connection, katalog: Path, stara: Path, zegar: Zegar) -> tuple[Path, str]:
@@ -575,6 +608,15 @@ def _czytaj_zatwierdzenie(katalog: Path) -> Zatwierdzenie:
             co_dalej="Zatwierdź raport z ostatniego sprawdzenia.",
         ) from None
     return z_json(Zatwierdzenie, tekst)
+
+
+def zapisane_zatwierdzenie(k: KontekstProgramu) -> Zatwierdzenie | None:
+    """Zgoda zapisana pod tym samym `id_polecenia`, albo None. Tylko odczyt: plik zgody zostaje nietknięty."""
+    katalog = katalog_przeniesienia(stara_firmy(k))
+    if not (katalog / NAZWA_ZATWIERDZENIA).is_file():
+        return None
+    zgoda = _czytaj_zatwierdzenie(katalog)
+    return zgoda if zgoda.id_polecenia == k.id_polecenia else None
 
 
 def _wolne_miejsce(stara: Path) -> None:

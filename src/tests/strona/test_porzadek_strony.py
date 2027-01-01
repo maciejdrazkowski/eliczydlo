@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import shlex
 import sqlite3
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ import pytest
 from starlette.requests import Request
 
 import eliczydlo.strona as strona
+from eliczydlo.operacje.cli import zbuduj_parser
 from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.silnik.baza import konta, migruj, otworz, stan_pliku
@@ -90,6 +92,21 @@ def test_baza_czekajaca_na_migracje_to_do_aktualizacji(tmp_path: Path, monkeypat
     _baza_zmigrowana(plik)
     monkeypatch.setattr(stan_pliku, "oczekujace_migracje", lambda _conn: ("0005_probna.sql",))
     assert stan_pliku.stan_bazy(plik) is StanBazy.DO_AKTUALIZACJI
+
+
+def test_porada_o_aktualizacji_podaje_polecenie_ktore_cli_przyjmuje(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plik = tmp_path / "baza.db"
+    _baza_zmigrowana(plik)
+    monkeypatch.setattr(stan_pliku, "oczekujace_migracje", lambda _conn: ("0005_probna.sql",))
+
+    opis = stan_pliku.powod_bazy(plik, tmp_path / "config.toml")
+
+    assert opis is not None
+    polecenia = re.findall(r'eliczydlo (rdzen baza-aktualizuj --config "[^"]+")', opis.co_dalej)
+    assert len(polecenia) == 1
+    zbuduj_parser(REJESTR).parse_args(shlex.split(polecenia[0]))
 
 
 def test_baza_nowsza_niz_program_to_awaria(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

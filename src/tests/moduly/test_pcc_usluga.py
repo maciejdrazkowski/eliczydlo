@@ -21,6 +21,7 @@ from eliczydlo.moduly.pcc import usluga
 from eliczydlo.moduly.pcc.dane import (
     CzasUzywania,
     FormaUmowy,
+    PodgladCzynnosci,
     Pozyczkodawca,
     Rodzaj,
     RodzajZmiany,
@@ -32,6 +33,7 @@ from eliczydlo.moduly.pcc.reguly import wybor_dla
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.wejscie_danych import z_tekstow
 from eliczydlo.przepisy.zbior import wczytaj as wczytaj_przepisy
+from eliczydlo.silnik import kodek
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.dziennik import wpisy_polecenia
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
@@ -118,7 +120,7 @@ def test_zobowiazanie_nie_pojawia_sie_poza_okresem(k: Kontekst) -> None:
 
 def test_zakup_z_25_03_jest_w_kwietniu_a_nie_w_marcu(k: Kontekst) -> None:
     kk = replace(k, zegar=Zegar(datetime(2027, 4, 30, 12, 0, tzinfo=WARSZAWA)))
-    wynik = _zapis(kk, date(2027, 3, 25), "3000.00")
+    wynik = _zapis(kk, date(2027, 3, 25), "3000.50")
     assert wynik.czynnosc.podatek == Decimal("60")
     assert usluga.zobowiazania(kk, Okres.miesiac(2027, 3)) == ()
     [zobowiazanie] = usluga.zobowiazania(kk, Okres.miesiac(2027, 4))
@@ -130,7 +132,7 @@ def test_zakup_z_25_03_jest_w_kwietniu_a_nie_w_marcu(k: Kontekst) -> None:
 def test_termin_przesuniety_z_konca_miesiaca_wchodzi_do_nastepnego(k: Kontekst) -> None:
     # Termin 31.01.2027 wypada w niedzielę, więc przechodzi na 1.02.2027 i pozycja jest w lutym.
     kk = replace(k, zegar=Zegar(datetime(2027, 1, 17, 12, 0, tzinfo=WARSZAWA)))
-    _zapis(kk, date(2027, 1, 17), "3000.00")
+    _zapis(kk, date(2027, 1, 17), "3000.50")
     assert usluga.zobowiazania(kk, Okres.miesiac(2027, 1)) == ()
     [zobowiazanie] = usluga.zobowiazania(kk, Okres.miesiac(2027, 2))
     assert zobowiazanie.termin.dzien == date(2027, 2, 1)
@@ -577,6 +579,22 @@ def test_zdanie_zapisu_umowy_przy_notariuszu_podaje_kwote_i_platnika(k: Kontekst
         ),
     )
     assert wynik.zdanie == "Zapisano czynność z 10.11.2026. Podatek: 25,00 zł. Podatek pobiera notariusz."
+
+
+def test_zapisana_czynnosc_oddaje_ten_sam_slad_co_podglad(k: Kontekst) -> None:
+    zapis = ZapiszCzynnosc(Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ, date(2026, 11, 10), Decimal("3000.50"))
+    podglad = usluga.podglad_zapisz_czynnosc(k, zapis)
+    usluga.zapisz_czynnosc(k, zapis)
+    [czynnosc] = usluga.lista_czynnosci(k).wiersze
+    assert czynnosc.obliczenie == podglad.obliczenie
+
+
+def test_podglad_i_wynik_czynnosci_wracaja_z_kodeka_rowne(k: Kontekst) -> None:
+    zapis = ZapiszCzynnosc(Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ, date(2026, 11, 10), Decimal("3000.50"))
+    podglad = usluga.podglad_zapisz_czynnosc(k, zapis)
+    wynik = usluga.zapisz_czynnosc(k, zapis)
+    assert kodek.z_json(PodgladCzynnosci, kodek.do_json(podglad)) == podglad
+    assert kodek.z_json(WynikCzynnosci, kodek.do_json(wynik)) == wynik
 
 
 # Termin, który minął względem zegara programu, jest oznaczony, ale bez twierdzenia o zaległości.

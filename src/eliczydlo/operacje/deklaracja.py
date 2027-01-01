@@ -191,14 +191,14 @@ class Operacja[D, W, R, P]:
     ekran: str = ""
     tylko_lokalnie: bool = False
     cofa_operacja: CofaOperacja | None = None
-    # Tylko PROGRAM z potwierdzeniem: czyta zapisany wynik wcześniejszego przebiegu, zanim program policzy podgląd.
+    # Tylko PROGRAM: czyta zapisany wynik wcześniejszego przebiegu, zanim program policzy podgląd albo wykona funkcję.
     # Zwraca wynik, gdy id już był użyty z tymi samymi danymi, `OpisOdmowy` przy innych danych, a None przy nowym id.
     zapisany_wynik: Callable[[KontekstProgramu, D], W | OpisOdmowy | None] | None = None
 
     def __post_init__(self) -> None:
         typy = typy_pol(self.polecenie)
-        if self.zapisany_wynik is not None and (self.zakres is not Zakres.PROGRAM or self.potwierdzenie is None):
-            raise ValueError(f"Operacja {self.klucz}: zapisany_wynik wymaga zakresu PROGRAM z potwierdzeniem")
+        if self.zapisany_wynik is not None and self.zakres is not Zakres.PROGRAM:
+            raise ValueError(f"Operacja {self.klucz}: zapisany_wynik wymaga zakresu PROGRAM")
         rozwiniete = list(_pola_z_typami(self.klucz, self.pola, typy))
         wiele = self.potwierdzenie is not None and self.potwierdzenie.wiele is not None
 

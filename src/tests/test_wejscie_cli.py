@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -13,6 +15,8 @@ from pathlib import Path
 import pytest
 
 from eliczydlo import wejscie_cli
+from eliczydlo.operacje.cli import zbuduj_parser
+from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_nowej, sciezka_znacznika, zapisz_znacznik
 from eliczydlo.wejscie_cli import main, znajdz_config
 
@@ -400,6 +404,21 @@ def test_nowy_modul_przy_firmie_starej_daje_wskazowke_bez_starego_programu(
     assert f"„{polecenie[0]}”" in wyjscie
     assert "przeniesienie sprawdz" in wyjscie
     assert "przeniesienie wykonaj" in wyjscie
+
+
+def test_porada_przy_firmie_starej_podaje_polecenia_ktore_cli_przyjmuje(
+    tmp_path: Path, programy: list[tuple[str, list[str]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Porada idzie do użytkownika, więc każde polecenie z niej musi dać się wkleić i przyjąć przez nowy program
+    config = _firma(tmp_path, "STARA")
+    assert main(["pcc", "czynnosc-zapisz", "--config", str(config)]) == wejscie_cli.KOD_ODMOWA
+    assert programy == []
+
+    polecenia = re.findall(r'eliczydlo (przeniesienie \w+ --config "[^"]+")', capsys.readouterr().out)
+
+    assert len(polecenia) == 2
+    for polecenie in polecenia:
+        zbuduj_parser(REJESTR).parse_args(shlex.split(polecenie))
 
 
 def test_config_bez_sciezki_do_bazy_daje_odmowe_zamiast_wyjatku(

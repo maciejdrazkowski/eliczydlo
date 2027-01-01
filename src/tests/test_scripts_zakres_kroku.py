@@ -101,6 +101,14 @@ def test_katalog_modulow_wchodzi_tylko_dla_zmienionych_modulow(zk: ModuleType) -
     assert "tests/moduly" not in zk.sciezki_testow(("pit",))
 
 
+def test_pliki_testow_wprost_w_modulach_wchodza_zawsze(zk: ModuleType) -> None:
+    # Plik poza katalogiem modułu nie należy do żadnego modułu, więc bez tej reguły wspólny bieg by go pominął.
+    luzne = sorted(plik.name for plik in (Path(__file__).resolve().parent / "moduly").glob("test_*.py"))
+    assert luzne
+    for plik in luzne:
+        assert f"tests/moduly/{plik}" in zk.sciezki_testow(())
+
+
 def test_bez_zmian_zakres_jest_pusty(zk: ModuleType) -> None:
     assert zk.zakres(()) == zk.Zakres(moduly=(), stary_kod=False)
 

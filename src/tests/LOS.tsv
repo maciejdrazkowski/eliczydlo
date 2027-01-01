@@ -898,7 +898,7 @@ src/tests/test_vat_ue.py	*	39	DO_DECYZJI						CZEKA
 src/tests/test_vat_ue_wydruk_call_off.py	*	3	DO_DECYZJI						CZEKA	
 src/tests/test_vat_utrata_cd.py	*	16	DO_DECYZJI						CZEKA	
 src/tests/test_watek_bazy_kolejnosc_odpowiedzi.py	*	2	DO_DECYZJI						CZEKA	
-src/tests/test_wejscie_cli.py	*	33	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
+src/tests/test_wejscie_cli.py	*	34	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
 src/tests/test_wplata_plik_potwierdzenia.py	*	10	DO_DECYZJI						CZEKA	
 src/tests/test_wplata_po_zlozeniu_zeznania.py	*	8	DO_DECYZJI						CZEKA	
 src/tests/test_wycena_zobowiazan.py	*	17	DO_DECYZJI						CZEKA	

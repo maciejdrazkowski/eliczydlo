@@ -8,6 +8,8 @@ Wartości oczekiwane są przepisane ręcznie z `firma.toml`, nie liczone przez t
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -251,3 +253,59 @@ def test_odmowa_nie_zapisuje_niczego(tmp_path: Path) -> None:
     assert any(brak.startswith("[ryczalt] wplaty_ryczaltu") for brak in odmowa.value.braki)
     assert not (katalog / "config.toml").exists()
     assert not (katalog / "stara.sqlite").exists()
+
+
+def test_zasiew_spolki_zaklada_dokument_z_plikiem_i_zlozenie(tmp_path: Path) -> None:
+    # F10: faktura zakupu z plikiem w katalogu zasiewu i złożenie ZUS RCA za okres, który firma ma.
+    wynik = zasiej("F10", tmp_path)
+    tresc = (tmp_path / "dokumenty" / "faktura-zakupu-fz-06-2026.txt").read_bytes()
+
+    assert _wiersze(
+        wynik.baza,
+        "SELECT rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, kwota_brutto, zrodlo, encja_typ, "
+        "hash_sha256, rozmiar_bajtow, sciezka FROM dokument",
+    ) == [
+        (
+            "faktura_zakupu",
+            "FZ/06/2026",
+            "1132145121",
+            "2026-06-10",
+            "1230.00",
+            "recznie",
+            None,
+            base64.b64encode(hashlib.sha256(tresc).digest()).decode("ascii"),
+            len(tresc),
+            str((tmp_path / "dokumenty" / "faktura-zakupu-fz-06-2026.txt").resolve()),
+        ),
+    ]
+    assert _wiersze(
+        wynik.baza,
+        "SELECT kanal, rodzaj, okres, kwota, zlozono, status, zrodlo FROM zlozenie",
+    ) == [("inny", "ZUS RCA", "2026-06", "957.00", "2026-07-10", "przyjete", "recznie")]
+
+
+def test_zlozenie_poza_okresami_firmy_odmawia() -> None:
+    # Złożenie za miesiąc sprzed początku firmy nie ma okresu, do którego się odnosi.
+    dane = wczytaj_firme("F10")
+    dane["zlozenie"][0]["okres"] = "2024-06"
+
+    plan = planuj("F10", dane)
+
+    assert any(brak == "[[zlozenie]] ZUS RCA: okres 2024-06 poza okresami firmy" for brak in plan.braki)
+
+
+def test_zasiew_zlozenia_z_kwota_bez_groszy_odmawia_przed_zapisem(tmp_path: Path) -> None:
+    katalog_firm = tmp_path / "firmy"
+    (katalog_firm / "F10").mkdir(parents=True)
+    tekst = (Path(__file__).resolve().parents[2] / "porownanie" / "firmy" / "F10" / "firma.toml").read_text(
+        encoding="utf-8"
+    )
+    zepsuty = tekst.replace('kwota = "957.00"', 'kwota = "957"')
+    (katalog_firm / "F10" / "firma.toml").write_text(zepsuty, encoding="utf-8")
+    katalog = tmp_path / "f10"
+
+    with pytest.raises(BrakDanychZasiewu) as odmowa:
+        zasiej("F10", katalog, katalog_firm)
+
+    assert any(brak.startswith("[[zlozenie]] ZUS RCA: zlozono to data, kwota") for brak in odmowa.value.braki)
+    assert not katalog.exists()

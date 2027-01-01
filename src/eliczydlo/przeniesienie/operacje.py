@@ -7,10 +7,15 @@ więc strona daje dla nich sam podgląd.
 
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Never
+from typing import BinaryIO, Never
 
+from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.operacje.deklaracja import (
     KolumnaWyniku,
     KrokPotwierdzenia,
@@ -32,14 +37,19 @@ from eliczydlo.przeniesienie.przelaczenie import (
 )
 from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.silnik import potwierdzenie
+from eliczydlo.silnik.baza import otworz
+from eliczydlo.silnik.baza import wykonanie as wykonania
 from eliczydlo.silnik.baza.kopia import (
     Kopia,
+    blad_pliku,
     katalog_kopii_firmy,
     kopie,
     odtworz_kopie,
     ostatni_wpis,
     sprawdz_odtworzenie,
+    zajeta,
 )
+from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import KontekstProgramu
 from eliczydlo.silnik.odmowa import INNE_DANE, Odmowa, OpisOdmowy
 from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
@@ -113,6 +123,16 @@ def _zatwierdz(k: KontekstProgramu, d: Zatwierdz) -> ZatwierdzonyRaport:
     return ZatwierdzonyRaport(skrot=d.skrot)
 
 
+def _odmow_po_cofnieciu(k: KontekstProgramu) -> None:
+    # Po cofnięciu firma jest w starym programie, więc powtórka tego samego przełączenia nie może go odtworzyć.
+    if cofniecie.przelaczenie_cofniete_tym_id(k):
+        raise Odmowa(
+            kod="przeniesienie.juz_cofniete",
+            komunikat="Ten identyfikator już cofnął przełączenie, a firma jest w starym programie.",
+            co_dalej="Nie wykonuj go ponownie. Nowe przełączenie zacznij od sprawdzenia i zgody na raport z nowym identyfikatorem polecenia.",
+        )
+
+
 def _podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonania:
     config_firmy(k)
     return przelaczenie.podglad_wykonaj(k, p)
@@ -120,6 +140,7 @@ def _podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonan
 
 def _wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia:
     config_firmy(k)
+    _odmow_po_cofnieciu(k)
     return przelaczenie.wykonaj(k, p)
 
 
@@ -163,21 +184,111 @@ def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia
     )
 
 
+def _zapisany_zatwierdzenia(k: KontekstProgramu, d: Zatwierdz) -> ZatwierdzonyRaport | OpisOdmowy | None:
+    # Zgoda z tym samym id wraca bez przepisywania pliku, bo powtórka nie zmienia jej czasu ani osoby
+    config_firmy(k)
+    zgoda = przelaczenie.zapisane_zatwierdzenie(k)
+    if zgoda is None:
+        return None
+    if zgoda.skrot != d.skrot or do_json(zgoda.wybory) != do_json(d.wybory or ()):
+        return INNE_DANE
+    return ZatwierdzonyRaport(skrot=zgoda.skrot)
+
+
+def _zapisany_cofnij(k: KontekstProgramu, _p: PolecenieCofnij) -> WynikCofniecia | None:
+    config_firmy(k)
+    return cofniecie.zapisany_cofniecie(k)
+
+
+def _zapisany_odtworzenia(k: KontekstProgramu, d: OdtworzKopie) -> OdtworzonaKopia | OpisOdmowy | None:
+    # Ślad leży w nowej bazie. Sprawna nowa baza po odtworzeniu nie jest tu odmową, bo to właśnie jest zapisany wynik.
+    if k.id_polecenia is None:
+        return None
+    nowa = sciezka_nowej(sciezka_starej(config_firmy(k)))
+    if not nowa.is_file():
+        return None
+    try:
+        with closing(otworz(nowa, tylko_odczyt=True)) as conn:
+            wiersz = wykonania.czytaj(conn, k.id_polecenia)
+    except sqlite3.DatabaseError:
+        # Nie do odczytania plik nie daje śladu, więc decyduje zwykła ścieżka, która go sprawdza.
+        return None
+    if wiersz is None:
+        return None
+    if wiersz.operacja != ODTWORZ_KOPIE.klucz or wiersz.skrot_danych != wykonania.skrot_zapisu(do_json(d)):
+        return INNE_DANE
+    if wiersz.wynik_json is None:
+        raise ValueError("Odtworzenie zakończone bez wyniku to błąd programu.")
+    return z_json(OdtworzonaKopia, wiersz.wynik_json)
+
+
+def _slad_odtworzenia(
+    k: KontekstProgramu, id_polecenia: str, kopia: Path, dane_json: str, wynik: OdtworzonaKopia
+) -> Callable[[sqlite3.Connection], None] | None:
+    # Ślad idzie do nowej bazy w tej samej transakcji co odtworzenie. Kopia, która już go niesie, dostaje go drugi raz
+    # tylko wtedy, gdy to to samo polecenie. Ślad z innymi danymi odmawia przed zmianą plików, bo odsunięcie uszkodzonej
+    # bazy jest już nieodwracalne.
+    with closing(otworz(kopia, tylko_odczyt=True)) as conn:
+        istniejacy = wykonania.czytaj(conn, id_polecenia)
+    if istniejacy is None:
+        return partial(
+            wykonania.zapisz_program,
+            id_polecenia=id_polecenia,
+            operacja=ODTWORZ_KOPIE.klucz,
+            wejscie=k.wykonawca.wejscie.name,
+            osoba=k.wykonawca.osoba,
+            dane_json=dane_json,
+            wynik_json=do_json(wynik),
+            teraz=k.zegar.teraz(),
+        )
+    if istniejacy.operacja != ODTWORZ_KOPIE.klucz or istniejacy.skrot_danych != wykonania.skrot_zapisu(dane_json):
+        raise Odmowa(kod=INNE_DANE.kod, komunikat=INNE_DANE.komunikat, co_dalej=INNE_DANE.co_dalej)
+    return None
+
+
+# Blokada odtworzenia leży w katalogu blokad firmy. Nazwa nie jest szesnastkowa, więc nie zderza się z id poleceń.
+BLOKADA_ODTWORZENIA = "odtworzenie"
+
+
+def _zajmij_odtworzenie(nowa: Path) -> BinaryIO:
+    try:
+        uchwyt = zajmij(nowa, BLOKADA_ODTWORZENIA)
+    except OSError as blad:
+        raise blad_pliku(blad, nowa) from blad
+    if uchwyt is None:
+        raise zajeta(nowa)
+    return uchwyt
+
+
 def _odtworz(k: KontekstProgramu, d: OdtworzKopie) -> OdtworzonaKopia:
-    potwierdzenie.sprawdz(k, _odtworz_podglad(k, d))
-    stara = sciezka_starej(config_firmy(k))
-    kopia = _wybrana_kopia(config_firmy(k), d.kopia)
+    # Blokada obejmuje podgląd, powtórkę i odtworzenie, więc drugie odtworzenie czeka albo odmawia przed zmianą plików.
     if k.id_polecenia is None:
         raise ValueError("Odtworzenie bez id_polecenia to błąd programu: wpis dziennika nie ma numeru polecenia.")
-    odtworz_kopie(
-        stara,
-        kopia.plik,
-        k.zegar,
-        id_polecenia=k.id_polecenia,
-        osoba=k.wykonawca.osoba,
-        wejscie=k.wykonawca.wejscie.name,
-    )
-    return OdtworzonaKopia(kopia=kopia.nazwa)
+    stara = sciezka_starej(config_firmy(k))
+    uchwyt = _zajmij_odtworzenie(sciezka_nowej(stara))
+    try:
+        # Ślad sprawdza się dopiero pod blokadą: wcześniejsze odtworzenie mogło zakończyć się, gdy ten czekał na zajecie.
+        zapisany = _zapisany_odtworzenia(k, d)
+        if isinstance(zapisany, OdtworzonaKopia):
+            return zapisany
+        if isinstance(zapisany, OpisOdmowy):
+            raise Odmowa(kod=zapisany.kod, komunikat=zapisany.komunikat, co_dalej=zapisany.co_dalej)
+        potwierdzenie.sprawdz(k, _odtworz_podglad(k, d))
+        kopia = _wybrana_kopia(config_firmy(k), d.kopia)
+        wynik = OdtworzonaKopia(kopia=kopia.nazwa)
+        slad = _slad_odtworzenia(k, k.id_polecenia, kopia.plik, do_json(d), wynik)
+        odtworz_kopie(
+            stara,
+            kopia.plik,
+            k.zegar,
+            id_polecenia=k.id_polecenia,
+            osoba=k.wykonawca.osoba,
+            wejscie=k.wykonawca.wejscie.name,
+            slad=slad,
+        )
+        return wynik
+    finally:
+        zwolnij(uchwyt)
 
 
 def _zdanie_sprawdzenia(w: Raport) -> str:
@@ -265,6 +376,7 @@ ZATWIERDZ: Operacja[Zatwierdz, ZatwierdzonyRaport, Never, Never] = Operacja(
     wynik=WynikKarta(zdanie=_zdanie_zgody),
     cofniecie="Zgody nie cofa się w programie. Nowe sprawdzenie zastępuje raport, a zgoda działa tylko dla raportu o tym skrócie.",
     zakres=Zakres.PROGRAM,
+    zapisany_wynik=_zapisany_zatwierdzenia,
 )
 
 WYKONAJ: Operacja[PolecenieWykonaj, WynikPrzelaczenia, Never, PodgladWykonania] = Operacja(
@@ -312,6 +424,7 @@ COFNIJ: Operacja[PolecenieCofnij, WynikCofniecia, Never, PodgladCofniecia] = Ope
     ),
     zakres=Zakres.PROGRAM,
     osobny_proces=True,
+    zapisany_wynik=_zapisany_cofnij,
 )
 
 ODTWORZ_KOPIE: Operacja[OdtworzKopie, OdtworzonaKopia, Never, PodgladOdtworzenia] = Operacja(
@@ -336,6 +449,7 @@ ODTWORZ_KOPIE: Operacja[OdtworzKopie, OdtworzonaKopia, Never, PodgladOdtworzenia
     ),
     zakres=Zakres.PROGRAM,
     osobny_proces=True,
+    zapisany_wynik=_zapisany_odtworzenia,
 )
 
 OPERACJE = (SPRAWDZ, ZATWIERDZ, WYKONAJ, COFNIJ, ODTWORZ_KOPIE)

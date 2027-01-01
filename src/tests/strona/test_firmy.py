@@ -7,11 +7,14 @@ prawdziwy spis firm właściciela, którego testy nie mogą dotykać.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
+import shlex
 import sqlite3
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
 
@@ -21,8 +24,15 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from starlette.responses import Response
 
+from eliczydlo.moduly.rdzen import usluga
+from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, ZalozFirme
+from eliczydlo.operacje.cli import zbuduj_parser
+from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.przeniesienie import blokada
+from eliczydlo.silnik import baza as pakiet_baza
 from eliczydlo.silnik.baza import migruj, otworz, stan_pliku
+from eliczydlo.silnik.firma import Forma, StatusVat
+from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
@@ -35,13 +45,17 @@ from eliczydlo.strona.firmy import (
     dostep,
     firmy as lista_firm,
     przekierowanie_firmy,
+    srodowisko_strony,
 )
 from eliczydlo.strona.aplikacja import utworz
+from eliczydlo.strona.operacje import podlacz_operacje
 from tests.atrapy.kopia_okna import zapisz_kopie
 from tests.atrapy.srodowisko import srodowisko_bez_operacji
 from eliczydlo.strona.lokalna import SesjeLokalne
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from tests.atrapy.gotowosc import podmien_gotowe
+from tests.silnik.przepisy_testowe import PrzepisyTestowe
 
 # Poprawna suma kontrolna NIP-u, bo rejestr trzyma NIP jako klucz firmy.
 NIP_A = "1122004005"
@@ -550,6 +564,149 @@ def test_firma_zagubiona_odsyla_operacje_na_awarie_a_kopia_sprawdz_przechodzi(tm
 
     odpowiedz = klient.post("/op/rdzen/kopia_sprawdz_plik", data={"csrf": _token_strony(klient)})
     assert odpowiedz.status_code == 200
+
+
+BAZA_AKTUALIZUJ = "/op/rdzen/baza_aktualizuj"
+ID_POLECENIA = "0123456789abcdef0123456789abcdef"
+# Polecenie z porady: moduł i operacja, potem `--config` w cudzysłowie, tak jak je wypisuje program
+PORADA_Z_CONFIGIEM = r'eliczydlo (przeniesienie \w+ --config "[^"]+")'
+
+
+def _dodaj_firme_do_migracji(
+    ust: UstawieniaStrony, katalog: Path, nip: str, monkeypatch: pytest.MonkeyPatch
+) -> WpisFirmy:
+    """Firma założona programem, której baza czeka na jedną dodatkową migrację.
+
+    Migracja idzie tą samą drogą co prawdziwe, więc aktualizacja stosuje ją na bazie firmy.
+    """
+    dom = katalog / nip
+    zalozenie = ZalozFirme(
+        nip=nip,
+        nazwa=f"Firma {nip}",
+        forma=Forma.JDG,
+        opodatkowanie=OpodatkowanieNowejFirmy.SKALA,
+        vat=StatusVat.ZWOLNIONY,
+        data_rozpoczecia=date(2027, 1, 1),
+        katalog=str(dom),
+        status_cit=None,
+        zaliczki_cit=None,
+    )
+    program = KontekstProgramu(
+        katalog_danych=katalog,
+        config=None,
+        zegar=Zegar(datetime(2027, 1, 1, 12, 0, tzinfo=UTC)),
+        przepisy=PrzepisyTestowe(),
+        wykonawca=Wykonawca(osoba="Test", wejscie=Wejscie.CLI),
+        id_polecenia=None,
+    )
+    # Produkcyjna lista gotowych modułów jest pusta, więc zakładanie firmy w teście wymaga kompletu
+    podmien_gotowe(monkeypatch)
+    usluga.firma_zaloz(program, zalozenie)
+    wpis = WpisFirmy(id=nip, nazwa=f"Firma {nip}", config=(dom / "config.toml").resolve())
+    dopisz_firme(ust.rejestr, wpis)
+    tresc = "CREATE TABLE probna_aktualizacji (id INTEGER PRIMARY KEY);\n"
+    probna = pakiet_baza._Migracja(
+        numer=9999,
+        nazwa="9999_probna_aktualizacji.sql",
+        sha256=hashlib.sha256(tresc.encode("utf-8")).hexdigest(),
+        tresc=tresc,
+    )
+    wszystkie = pakiet_baza._pliki_migracji()
+    monkeypatch.setattr(pakiet_baza, "_pliki_migracji", lambda: (*wszystkie, probna))
+    return wpis
+
+
+def _klient_z_operacjami(ust: UstawieniaStrony, firma_id: str) -> TestClient:
+    # Prawdziwy rejestr, bo aktualizacja bazy to operacja programu, a nie atrapa trasy
+    sr = replace(srodowisko_bez_operacji(ust.rejestr.parent), rejestr=REJESTR)
+    if ust.tryb is Tryb.KOPIA:
+        sr = srodowisko_strony(ust, sr)
+    app = utworz(ust, sr)
+    podlacz_operacje(app, ust, sr)
+    cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(
+        osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF
+    )
+    klient = TestClient(app, base_url=ADRES, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(ust.tryb), KLUCZ_SESJI, domain="127.0.0.1")
+    return klient
+
+
+@pytest.mark.parametrize(
+    ("stan", "oczekiwane"),
+    [
+        ("STARA", f"/firmy/{NIP_A}/nowe-ksiegi"),
+        ("BRAK", f"/firmy/{NIP_A}/awaria"),
+        ("ZAGUBIONA", f"/firmy/{NIP_A}/awaria"),
+        ("USZKODZONA", f"/firmy/{NIP_A}/awaria"),
+    ],
+)
+def test_aktualizacja_bazy_przekierowuje_pozostale_stany_firmy(
+    tmp_path: Path, stan: str, oczekiwane: str
+) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, stan)
+    klient = _klient_z_operacjami(ust, NIP_A)
+
+    odpowiedz = klient.post(BAZA_AKTUALIZUJ, data={"csrf": CSRF, "id_polecenia": ID_POLECENIA})
+
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == oczekiwane
+
+
+def test_aktualizacja_bazy_otwiera_sie_i_wykonuje_przy_bazie_do_aktualizacji(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis = _dodaj_firme_do_migracji(ust, tmp_path, NIP_A, monkeypatch)
+    klient = _klient_z_operacjami(ust, NIP_A)
+    assert przekierowanie_firmy(wpis) == f"/firmy/{NIP_A}/nowe-ksiegi"
+
+    assert klient.get(BAZA_AKTUALIZUJ).status_code == 200
+
+    odpowiedz = klient.post(BAZA_AKTUALIZUJ, data={"csrf": CSRF, "id_polecenia": ID_POLECENIA})
+
+    assert odpowiedz.status_code == 200
+    assert "Zastosowano migracje" in odpowiedz.text
+    assert przekierowanie_firmy(wpis) is None
+
+
+def test_inna_operacja_przy_bazie_do_aktualizacji_dalej_przekierowuje(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme_do_migracji(ust, tmp_path, NIP_A, monkeypatch)
+    klient = _klient_z_operacjami(ust, NIP_A)
+
+    odpowiedz = klient.post("/op/rdzen/kopia_zrob", data={"csrf": CSRF, "id_polecenia": ID_POLECENIA})
+
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == f"/firmy/{NIP_A}/nowe-ksiegi"
+
+
+def test_aktualizacja_bazy_w_kopii_dalej_dostaje_409(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ust = _ustawienia(tmp_path, Tryb.KOPIA)
+    _dodaj_firme_do_migracji(ust, tmp_path, NIP_A, monkeypatch)
+    zapisz_kopie(tmp_path)
+    klient = _klient_z_operacjami(ust, NIP_A)
+
+    odpowiedz = klient.post(BAZA_AKTUALIZUJ, data={"csrf": CSRF, "id_polecenia": ID_POLECENIA})
+
+    assert odpowiedz.status_code == 409
+    assert "Ta firma jest tylko do odczytu" in odpowiedz.text
+
+
+def test_porada_przelaczenia_podaje_polecenia_ktore_cli_przyjmuje(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    wpis = _dodaj_firme(ust, tmp_path, NIP_A, "STARA")
+    opis = firmy._powod_zatrzymania(wpis)
+    assert opis is not None
+
+    polecenia = re.findall(PORADA_Z_CONFIGIEM, opis.co_dalej)
+
+    assert len(polecenia) == 2
+    for polecenie in polecenia:
+        ns = zbuduj_parser(REJESTR).parse_args(shlex.split(polecenie))
+        assert ns.config == wpis.config
 
 
 def _otworz_firme(ust: UstawieniaStrony, firma_id: str, monkeypatch: pytest.MonkeyPatch) -> Response:

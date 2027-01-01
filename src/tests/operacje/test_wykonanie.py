@@ -500,6 +500,24 @@ def test_drugie_zlecenie_z_tym_samym_id_nie_tworzy_drugiego_wiersza(sr: Srodowis
     assert _liczba_wierszy(config) == 1
 
 
+def test_inna_operacja_pod_tym_samym_id_daje_inne_dane(sr: Srodowisko, config: Path) -> None:
+    # Ten sam id i te same dane, ale wiersz należy do innej operacji: powtórka nie może go oddać jako swojego wyniku
+    op = _operacja("test.zapis", Skutek.ZAPIS)
+    zlecone = zlec(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+    assert zlecone.stan is StanWykonania.ZLECONE
+    polaczenie = sqlite3.connect(baza_firmy(config), isolation_level=None)
+    try:
+        polaczenie.execute("UPDATE wykonanie_operacji SET operacja = 'test.inna' WHERE id_polecenia = ?", (ID,))
+    finally:
+        polaczenie.close()
+
+    wynik = wykonaj(sr, _zlec(op, Dane(zdarzenie="wynik", z_wpisem=False), config))
+
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "operacje.inne_dane"
+    assert _zapytaj(config, "SELECT operacja, stan FROM wykonanie_operacji") == [("test.inna", "zlecone")]
+
+
 def test_uszkodzona_baza_daje_odmowe_zamiast_bledu_sqlite(sr: Srodowisko, config: Path) -> None:
     baza_firmy(config).write_bytes(b"to nie jest baza SQLite" * 100)
     with pytest.raises(Odmowa) as blad:
