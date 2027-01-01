@@ -49,7 +49,7 @@ def _kontekst(katalog: Path, *, potwierdzony: str | None = None) -> KontekstProg
     return KontekstProgramu(
         katalog_danych=katalog,
         config=katalog / "config.toml",
-        zegar=cast(Zegar, object()),
+        zegar=Zegar(staly=datetime(2026, 12, 15, 12, 0, tzinfo=UTC)),
         przepisy=cast(Przepisy, object()),
         wykonawca=Wykonawca(osoba="Osoba Próbna", wejscie=Wejscie.CLI),
         id_polecenia="polecenie-1",

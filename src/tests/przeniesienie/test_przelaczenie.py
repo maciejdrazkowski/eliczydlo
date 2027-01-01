@@ -1152,8 +1152,9 @@ def test_dwa_pelne_cykle_powtorka_X_i_A_odmawia_bez_zmian(swiat: Path, capsys: p
     przed = (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat))
     capsys.readouterr()
 
-    # X po drugim cofnięciu ma zużyte id, a nie jest to firma nieprzełączona
-    argv_x = [*_argv_cofnij(swiat, ID_COFNIECIA), "--json"]
+    # X po drugim cofnięciu ma zużyte id, a nie jest to firma nieprzełączona. Sam podgląd nie zna id,
+    # więc powtórka idzie z potwierdzeniem, jak przy ponowieniu tego samego polecenia.
+    argv_x = [*_argv_cofnij(swiat, ID_COFNIECIA), "--potwierdzam", "0" * 16, "--json"]
     assert cli.main(argv_x, _srodowisko_operacji(swiat, POZNIEJ)) == cli.KOD_ODMOWA
     assert json.loads(capsys.readouterr().out)["odmowa"][0]["kod"] == "przeniesienie.cofniecie_zuzyte"
     assert (_skroty_plikow(stara), _pliki_ksiag(swiat), _zapis_cofniec(swiat)) == przed

@@ -111,11 +111,7 @@ class ZapisCofniecia:
 def podglad_cofnij(k: KontekstProgramu, p: PolecenieCofnij) -> PodgladCofniecia:
     """Pokazuje wpisy po przełączeniu i nic nie zapisuje. Zdarzenie blokujące to odmowa także tutaj."""
     stara = stara_firmy(k)
-    stan = stan_firmy(stara)
-    if stan is StanFirmy.STARA and k.id_polecenia is not None:
-        # Podgląd bez id nie rozpoznaje powtórki, więc odmowa zużytego id dotyczy tylko podglądu z id.
-        _odmow_zuzytego(_czytaj_zapis(katalog_przeniesienia(stara)), k.id_polecenia)
-    _wymagaj_nowej(k, stan)
+    _wymagaj_nowej(k, stan_firmy(stara))
     with closing(baza.otworz(sciezka_nowej(stara), tylko_odczyt=True)) as conn:
         return _podglad(conn, _opisy_modulow())
 
@@ -260,14 +256,14 @@ def _powtorzenie(k: KontekstProgramu, stara: Path) -> WynikCofniecia:
 def zapisany_cofniecie(k: KontekstProgramu) -> WynikCofniecia | None:
     """Zapisany wynik cofnięcia o tym samym id, gdy firma już wróciła do starego programu. Tylko odczyt.
 
-    Inne id albo firma jeszcze w nowych księgach daje None, a wtedy zwykła ścieżka odmawia jak dotychczas.
+    Nieznane id albo firma jeszcze w nowych księgach daje None, a wtedy zwykła ścieżka odmawia jak dotychczas.
+    Zużyte id odmawia już tutaj, bo podgląd liczy się bez id i podałby tylko, że firma nie jest przełączona.
     """
     stara = stara_firmy(k)
     if stan_firmy(stara) is not StanFirmy.STARA:
         return None
     zapis = _czytaj_zapis(katalog_przeniesienia(stara))
-    # Tylko ostatnie cofnięcie ma zapisany wynik, starsze id kończy się odmową z `_powtorzenie`
-    if zapis is None or zapis.cofniecia[-1].id_polecenia != id_polecenia_programu(k):
+    if zapis is None or _wpis(zapis, id_polecenia_programu(k)) is None:
         return None
     return _powtorzenie(k, stara)
 

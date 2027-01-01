@@ -621,8 +621,9 @@ def test_dwa_cykle_zuzywaja_id_obu_cofniec_a_powtorka_ostatniego_oddaje_wynik(dr
     pierwszy = _cofnij(droga, id_polecenia="cofnij-1", zegar=ZEGAR)
     _przelacz(droga, id_polecenia="wykonaj-2", zegar=POZNIEJ)
     drugi = _cofnij(droga, id_polecenia="cofnij-2", zegar=POZNIEJ)
-    assert pierwszy.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T120000000000.sqlite"
-    assert drugi.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T120001000000.sqlite"
+    # Nazwa pliku niesie czas polski, a zegar testu stoi na 12:00 UTC.
+    assert pierwszy.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T130000000000.sqlite"
+    assert drugi.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T130001000000.sqlite"
 
     powtorzony = cofniecie.cofnij(_kontekst(droga, id_polecenia="cofnij-2", zegar=POZNIEJ), PolecenieCofnij())
     assert (powtorzony.powtorzone, powtorzony.odsunieta, powtorzony.wpisy) == (True, drugi.odsunieta, drugi.wpisy)
@@ -688,7 +689,7 @@ def test_przerwanie_drugiego_cofniecia_w_kazdym_kroku_c1_do_c9_i_dokonczenie(
 
     # Wynik dokończenia jest ten sam co przy przebiegu bez przerwania: ta sama nazwa kopii i te same wpisy
     assert wynik.stan_firmy is StanFirmy.STARA
-    assert wynik.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T120001000000.sqlite"
+    assert wynik.odsunieta == "eliczydlo.ksiegi-cofnieta-20261231T130001000000.sqlite"
     assert [wpis.operacja for wpis in wynik.wpisy] == ["koszt.dodaj"]
     assert not nowa.exists()
     assert (droga / wynik.odsunieta).exists()
