@@ -1,0 +1,119 @@
+"""Środowisko wykonawcy: rejestr, zegar, porty i sesja na jedną firmę.
+
+Sesja otwiera bazę firmy według jej configu i składa `Kontekst`. Wejścia nie
+otwierają bazy ani nie składają portów, dostają gotowy kontekst.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from eliczydlo.moduly import spis
+from eliczydlo.operacje.rejestr import REJESTR, Rejestr
+from eliczydlo.przepisy import zbior
+from eliczydlo.silnik.baza import otworz
+from eliczydlo.silnik.baza.firma import wczytaj_firme
+from eliczydlo.silnik.kontekst import Kontekst, Wykonawca
+from eliczydlo.silnik.kopia_rclone import KopiaRclone
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.stan_firmy import sciezka_nowej, sciezka_starej
+
+
+@dataclass(frozen=True, slots=True)
+class Srodowisko:
+    rejestr: Rejestr
+    zegar: Zegar
+    porty: Callable[[Path], Porty]
+    nowe_id: Callable[[], str]
+    katalog_danych: Path
+    # Baza firmy z jej configu. Strona w trybie KOPIA podmienia ją na plik ostatniej kopii.
+    baza: Callable[[Path], Path]
+
+
+def srodowisko_programu() -> Srodowisko:
+    return Srodowisko(
+        rejestr=REJESTR,
+        zegar=Zegar(),
+        porty=porty_z_configu,
+        nowe_id=lambda: uuid.uuid4().hex,
+        katalog_danych=_katalog_danych_programu(),
+        baza=baza_firmy,
+    )
+
+
+def porty_z_configu(config: Path) -> Porty:
+    # Adapter kopii zdalnej (decyzja 153) dostaje tylko config z celami kopii. Bez celów port zostaje
+    # zabroniony, więc każde jego użycie to błąd programu.
+    if not _ma_cele_kopii(config):
+        return Porty.zabronione()
+    return Porty(kopia_zdalna=KopiaRclone())
+
+
+def _ma_cele_kopii(config: Path) -> bool:
+    if not config.is_file():
+        return False
+    with config.open("rb") as plik:
+        dane = tomllib.load(plik)
+    backup = dane.get("backup", {})
+    return isinstance(backup, dict) and bool(backup.get("cele"))
+
+
+def baza_firmy(config: Path) -> Path:
+    # Brak configu to odmowa dla użytkownika, tak samo jak w usłudze rdzen, a nie wyjątek systemu plików
+    if not config.is_file():
+        raise Odmowa(
+            kod="rdzen.brak_configu",
+            komunikat=f"Nie ma configu firmy: {config}.",
+            co_dalej="Wskaż config istniejącej firmy.",
+        )
+    return sciezka_nowej(sciezka_starej(config))
+
+
+@contextmanager
+def sesja(
+    sr: Srodowisko,
+    config: Path,
+    wykonawca: Wykonawca,
+    *,
+    tylko_odczyt: bool,
+    id_polecenia: str | None = None,
+    potwierdzony_podglad: str | None = None,
+) -> Iterator[Kontekst]:
+    baza = sr.baza(config)
+    conn = otworz(baza, tylko_odczyt=tylko_odczyt)
+    try:
+        k = Kontekst(
+            conn=conn,
+            zegar=sr.zegar,
+            przepisy=zbior.wczytaj(),
+            firma=wczytaj_firme(conn),
+            wykonawca=wykonawca,
+            # Tylko odczyt nie dostaje portów: sieć nie ma prawa wyjść z podglądu ani z odczytu.
+            porty=Porty.zabronione() if tylko_odczyt else sr.porty(config),
+            config=config,
+            katalog_plikow=baza.parent / "zalaczniki",
+            zrodla_zobowiazan=spis.zrodla_zobowiazan(),
+            zrodla_terminow=spis.zrodla_terminow(),
+            zrodla_spraw=spis.zrodla_spraw(),
+            id_polecenia=id_polecenia,
+            potwierdzony_podglad=potwierdzony_podglad,
+        )
+        yield k
+    finally:
+        conn.close()
+
+
+def _katalog_danych_programu() -> Path:
+    # Ten sam wybór co przy spisie podmiotów: %APPDATA% na Windows, poza tym katalog domowy.
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "eliczydlo"
+    return Path.home() / ".eliczydlo"

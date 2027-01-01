@@ -1,0 +1,193 @@
+"""Klient dostępu zdalnego: jedno żądanie i jedna odpowiedź przez ssh.
+
+Żądanie idzie na wejście zdalnego procesu jako linia JSON, za którą są bajty plików
+w kolejności z pola `pliki`. Odpowiedź ma tę samą budowę: linia JSON w formacie `--json`
+i bajty pliku wyniku. Wiersze na wyjściu błędów to dziennik ssh i serwera, nie protokół.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import subprocess
+from dataclasses import dataclass
+from typing import Final
+
+from eliczydlo.silnik.kodek import z_json
+from eliczydlo.silnik.odmowa import OpisOdmowy
+from eliczydlo.silnik.pliki import Plik
+
+# Serwer z inną wersją odmawia, zamiast zgadywać, co znaczą pola.
+WERSJA_ZDALNE: Final = 1
+# Żądanie i odpowiedź są małe, bajty plików idą poza linią, więc limit dotyczy samej linii.
+LIMIT_NAGLOWKA: Final = 1024 * 1024
+# Bez tej opcji ssh nie kompresuje łącza, a kopia bazy jest duża.
+OPCJA_KOMPRESJI: Final = "-C"
+
+
+class BladZdalny(Exception):
+    """Odpowiedź nie doszła w całości albo nie zgadza się z protokołem. Wołający niczego na jej podstawie nie zapisuje."""
+
+
+@dataclass(frozen=True, slots=True)
+class ZadanieZdalne:
+    operacja: str
+    id_polecenia: str
+    # Tekst JSON z polami tekstowymi, taki sam jak w `--dane`
+    dane: str = "{}"
+    potwierdzam: str | None = None
+    przepisz: str | None = None
+    pliki: tuple[tuple[str, Plik], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class OdpowiedzZdalna:
+    stan: str | None
+    id_polecenia: str | None
+    wynik: object
+    odmowa: tuple[OpisOdmowy, ...]
+    podglad: object
+    skrot: str | None
+    uwagi: tuple[str, ...]
+    plik: Plik | None
+
+
+def z_kompresja(polecenie_ssh: tuple[str, ...]) -> tuple[str, ...]:
+    """Wstawia `-C` po programie ssh, chyba że polecenie już je ma."""
+    if not polecenie_ssh:
+        raise ValueError("Pusty początek polecenia ssh to błąd programu.")
+    if OPCJA_KOMPRESJI in polecenie_ssh:
+        return polecenie_ssh
+    return (polecenie_ssh[0], OPCJA_KOMPRESJI, *polecenie_ssh[1:])
+
+
+def wywolaj(polecenie_ssh: tuple[str, ...], zadanie: ZadanieZdalne) -> OdpowiedzZdalna:
+    argv = z_kompresja(polecenie_ssh)
+    try:
+        proces = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as blad:
+        raise BladZdalny(f"Nie można uruchomić {argv[0]}: {blad}.") from blad
+    wyjscie, bledy = proces.communicate(koduj_zadanie(zadanie))
+    return _czytaj_odpowiedz(wyjscie, bledy)
+
+
+def koduj_zadanie(zadanie: ZadanieZdalne) -> bytes:
+    naglowek: dict[str, object] = {
+        "wersja": WERSJA_ZDALNE,
+        "operacja": zadanie.operacja,
+        "id_polecenia": zadanie.id_polecenia,
+        "dane": zadanie.dane,
+        "potwierdzam": zadanie.potwierdzam,
+        "przepisz": zadanie.przepisz,
+        "pliki": [_opis_pliku(pole, plik) for pole, plik in zadanie.pliki],
+    }
+    linia = json.dumps(naglowek, ensure_ascii=False).encode("utf-8") + b"\n"
+    return linia + b"".join(plik.tresc for _, plik in zadanie.pliki)
+
+
+def _opis_pliku(pole: str, plik: Plik) -> dict[str, object]:
+    return {
+        "pole": pole,
+        "nazwa": plik.nazwa,
+        "typ_mime": plik.typ_mime,
+        "bajty": len(plik.tresc),
+        "sha256": hashlib.sha256(plik.tresc).hexdigest(),
+    }
+
+
+def _czytaj_odpowiedz(wyjscie: bytes, bledy: bytes) -> OdpowiedzZdalna:
+    bufor = io.BytesIO(wyjscie)
+    linia = bufor.readline(LIMIT_NAGLOWKA + 1)
+    if not linia.endswith(b"\n"):
+        raise BladZdalny(f"Brak odpowiedzi.{_ogon_bledow(bledy)}")
+    koperta = _slownik(_wczytaj_json(linia))
+    pliki = _lista(koperta, "pliki")
+    plik: Plik | None = None
+    if pliki:
+        if len(pliki) != 1:
+            raise BladZdalny("Odpowiedź ma więcej niż jeden plik.")
+        plik = _czytaj_plik(bufor, _slownik(pliki[0]))
+    if bufor.read(1):
+        raise BladZdalny("Za odpowiedzią są nadmiarowe bajty.")
+    return OdpowiedzZdalna(
+        stan=_napis(koperta, "stan"),
+        id_polecenia=_napis(koperta, "id_polecenia"),
+        wynik=koperta.get("wynik"),
+        odmowa=_odmowy(_lista(koperta, "odmowa")),
+        podglad=koperta.get("podglad"),
+        skrot=_napis(koperta, "skrot"),
+        uwagi=tuple(_tekst(uwaga) for uwaga in _lista(koperta, "uwagi")),
+        plik=plik,
+    )
+
+
+def _odmowy(wartosci: list[object]) -> tuple[OpisOdmowy, ...]:
+    try:
+        return tuple(z_json(OpisOdmowy, json.dumps(wartosc, ensure_ascii=False)) for wartosc in wartosci)
+    except (TypeError, ValueError) as blad:
+        raise BladZdalny(f"Odmowa w odpowiedzi nie ma kształtu protokołu: {blad}.") from blad
+
+
+def _czytaj_plik(bufor: io.BytesIO, opis: dict[str, object]) -> Plik:
+    bajty = _liczba(opis, "bajty")
+    tresc = bufor.read(bajty)
+    nazwa = _napis_wymagany(opis, "nazwa")
+    if len(tresc) != bajty:
+        raise BladZdalny(f"Odpowiedź przerwana w połowie pliku „{nazwa}”.")
+    if hashlib.sha256(tresc).hexdigest() != _napis_wymagany(opis, "sha256"):
+        raise BladZdalny(f"Plik „{nazwa}” ma inny skrót sha256 niż podano w odpowiedzi.")
+    return Plik(nazwa=nazwa, typ_mime=_napis_wymagany(opis, "typ_mime"), tresc=tresc)
+
+
+def _ogon_bledow(bledy: bytes) -> str:
+    ostatnie = bledy.decode("utf-8", errors="replace").strip().splitlines()[-3:]
+    return "" if not ostatnie else " Wyjście błędów: " + " | ".join(ostatnie)
+
+
+def _wczytaj_json(linia: bytes) -> object:
+    try:
+        wartosc: object = json.loads(linia)
+    except json.JSONDecodeError as blad:
+        raise BladZdalny(f"Odpowiedź nie jest JSON-em: {blad.msg}.") from blad
+    return wartosc
+
+
+def _slownik(wartosc: object) -> dict[str, object]:
+    if not isinstance(wartosc, dict):
+        raise BladZdalny("Odpowiedź nie jest obiektem JSON.")
+    return {str(klucz): pole for klucz, pole in wartosc.items()}
+
+
+def _lista(koperta: dict[str, object], klucz: str) -> list[object]:
+    wartosc = koperta.get(klucz, [])
+    if not isinstance(wartosc, list):
+        raise BladZdalny(f"Pole {klucz} odpowiedzi nie jest listą.")
+    return list(wartosc)
+
+
+def _napis(koperta: dict[str, object], klucz: str) -> str | None:
+    wartosc = koperta.get(klucz)
+    if wartosc is None or isinstance(wartosc, str):
+        return wartosc
+    raise BladZdalny(f"Pole {klucz} odpowiedzi nie jest napisem.")
+
+
+def _napis_wymagany(opis: dict[str, object], klucz: str) -> str:
+    wartosc = opis.get(klucz)
+    if not isinstance(wartosc, str):
+        raise BladZdalny(f"Opis pliku nie ma napisu {klucz}.")
+    return wartosc
+
+
+def _liczba(opis: dict[str, object], klucz: str) -> int:
+    wartosc = opis.get(klucz)
+    if not isinstance(wartosc, int) or isinstance(wartosc, bool) or wartosc < 0:
+        raise BladZdalny(f"Opis pliku nie ma liczby {klucz}.")
+    return wartosc
+
+
+def _tekst(wartosc: object) -> str:
+    if not isinstance(wartosc, str):
+        raise BladZdalny("Uwaga odpowiedzi nie jest napisem.")
+    return wartosc

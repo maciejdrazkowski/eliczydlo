@@ -1,0 +1,1081 @@
+"""Jeden test wszystkich wejść (FB-7) i kontrola ekranów (FB-8).
+
+Każdy przykład operacji idzie przez CLI, stronę, zdalnie i, dla operacji SIEC, przez zadanie w tle. Wszystkie wejścia
+zaczynają od tej samej kopii firmy po przygotowaniu przykładu. Wynik i zmiany w tabelach muszą być takie same.
+Różnić się mogą tylko pola `wejscie`, `osoba` i `zrodlo`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+from collections.abc import Callable
+import importlib
+import io
+import json
+import shutil
+import sys
+import threading
+import types
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import cast
+from zoneinfo import ZoneInfo
+
+import pytest
+from fastapi.testclient import TestClient
+
+from eliczydlo.moduly import spis
+from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
+from eliczydlo.przepisy import zbior
+from eliczydlo.przeniesienie import operacje as przeniesienie_operacje
+from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, ZalozFirme
+from eliczydlo.moduly.rdzen.usluga import firma_zaloz
+from eliczydlo.operacje import cli, zdalne
+from eliczydlo.operacje.deklaracja import Operacja, Skutek, WynikPlik, Zakres
+from eliczydlo.operacje.rejestr import REJESTR as REJESTR_PROGRAMU
+from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy, sesja
+from eliczydlo.operacje.wejscie_danych import z_tekstow
+from eliczydlo.operacje.wykonanie import Zlecenie, przygotuj, zlec
+from eliczydlo.operacje.zadania import wykonuj_zadania
+from eliczydlo.operacje.zdalny_klient import ZadanieZdalne, koduj_zadanie
+from eliczydlo.silnik import potwierdzenie
+from eliczydlo.silnik.baza import otworz
+from eliczydlo.silnik.firma import Forma, StatusVat
+from eliczydlo.silnik.kodek import do_json
+from eliczydlo.silnik.kontekst import KontekstProgramu, Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.pliki import Plik
+from eliczydlo.silnik.porty import Porty
+from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.strona.aplikacja import utworz
+from eliczydlo.strona.ekrany import Ekran
+from eliczydlo.strona.firmy import WpisFirmy, dopisz_firme, srodowisko_strony
+from eliczydlo.strona.operacje import podlacz_operacje
+from eliczydlo.strona.menu import adres_operacji, sprawdz_ekrany
+from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
+from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from tests.moduly.rdzen.przyklady_operacji import PRZYKLADY as PRZYKLADY_RDZENU
+from tests.moduly.pcc.przyklady_operacji import PRZYKLADY as PRZYKLADY_PCC
+from tests.przeniesienie.przyklady_operacji import PRZYKLADY as PRZYKLADY_PRZENIESIENIA
+from tests.operacje import modul_probny
+from tests.operacje.przyklad import PrzykladOperacji
+from tests.silnik.przepisy_testowe import PrzepisyTestowe
+
+ID = modul_probny.ID_PRZYKLADU
+CHWILA = datetime(2026, 12, 31, 23, 30, tzinfo=ZoneInfo("Europe/Warsaw"))
+NIP = "1234563218"
+WYKONAWCA = Wykonawca(osoba="Test", wejscie=Wejscie.CLI)
+ORIGIN = "http://127.0.0.1:43127"
+CSRF = "csrf-wejscia"
+KLUCZ_SESJI = "klucz-sesji-wejscia"
+# Pola, które wolno się różnić między wejściami
+WOLNE_POLA = frozenset({"osoba", "wejscie", "zrodlo"})
+WSZYSTKIE_WEJSCIA = ("CLI", "STRONA", "ZDALNIE", "ZADANIE")
+
+@dataclass(frozen=True, slots=True)
+class Zestaw:
+    """Rejestr i przykłady jednego modułu wraz ze schematem firmy, na którym te przykłady działają."""
+
+    rejestr: Rejestr
+    # None: firma z migracjami programu, bez dodatkowego schematu testowego
+    schemat: str | None
+    przyklady: tuple[PrzykladOperacji, ...]
+    # Bez nowej bazy firma jest w stanie „brak”: nie ma ani starej, ani nowej bazy
+    bez_nowej_bazy: bool = False
+
+
+ZESTAW_PROBNY = Zestaw(rejestr=modul_probny.REJESTR, schemat=modul_probny.SCHEMAT, przyklady=modul_probny.PRZYKLADY)
+ZESTAW_RDZENU = Zestaw(rejestr=Rejestr(moduly=(rdzen_operacje,)), schemat=None, przyklady=PRZYKLADY_RDZENU)
+ZESTAW_PRZENIESIENIA = Zestaw(
+    rejestr=Rejestr(moduly=(przeniesienie_operacje,)),
+    schemat=None,
+    przyklady=PRZYKLADY_PRZENIESIENIA,
+    bez_nowej_bazy=True,
+)
+# Rejestr programu: przykłady wszystkich modułów, które do niego należą
+ZESTAW_PROGRAMU = Zestaw(
+    rejestr=REJESTR_PROGRAMU,
+    schemat=None,
+    przyklady=PRZYKLADY_RDZENU + PRZYKLADY_PRZENIESIENIA + PRZYKLADY_PCC,
+)
+
+PRZYKLADY = modul_probny.PRZYKLADY
+
+
+@dataclass(frozen=True, slots=True)
+class SkutekWejscia:
+    stan: str
+    kod: str | None
+    wynik: object
+    tabele: dict[str, tuple[dict[str, object], ...]]
+
+
+def _identyfikatory(przyklady: tuple[PrzykladOperacji, ...]) -> list[str]:
+    return [f"{przyklad.klucz}-{i}" for i, przyklad in enumerate(przyklady)]
+
+
+def _porty(przyklad: PrzykladOperacji) -> Porty:
+    if przyklad.porty is not None:
+        return przyklad.porty()
+    return modul_probny.porty_domyslne()
+
+
+def _srodowisko(przyklad: PrzykladOperacji, katalog: Path, rejestr: Rejestr) -> Srodowisko:
+    return Srodowisko(
+        rejestr=rejestr,
+        zegar=Zegar(staly=CHWILA),
+        porty=lambda _config: _porty(przyklad),
+        nowe_id=lambda: ID,
+        katalog_danych=katalog,
+        baza=baza_firmy,
+    )
+
+
+def _zaloz_firme(dom: Path, schemat: str | None) -> Path:
+    kontekst = KontekstProgramu(
+        katalog_danych=dom.parent,
+        config=None,
+        zegar=Zegar(staly=CHWILA),
+        przepisy=PrzepisyTestowe(),
+        wykonawca=WYKONAWCA,
+        id_polecenia=ID,
+    )
+    zalozona = firma_zaloz(
+        kontekst,
+        ZalozFirme(
+            nip=NIP,
+            nazwa="Firma przykładowa",
+            forma=Forma.JDG,
+            opodatkowanie=OpodatkowanieNowejFirmy.SKALA,
+            vat=StatusVat.ZWOLNIONY,
+            data_rozpoczecia=date(2026, 1, 1),
+            katalog=str(dom),
+        ),
+    )
+    config = Path(zalozona.config)
+    if schemat is not None:
+        conn = otworz(baza_firmy(config))
+        try:
+            conn.executescript(schemat)
+            conn.commit()
+        finally:
+            conn.close()
+    return config
+
+
+def _wzorzec(przyklad: PrzykladOperacji, zestaw: Zestaw, katalog: Path) -> Path:
+    config = _zaloz_firme(katalog / "wzorzec" / "firma", zestaw.schemat)
+    sr = _srodowisko(przyklad, katalog / "wzorzec", zestaw.rejestr)
+    with sesja(sr, config, WYKONAWCA, tylko_odczyt=False, id_polecenia=ID) as k:
+        przyklad.przygotuj(k)
+        k.conn.commit()
+    if zestaw.bez_nowej_bazy:
+        _usun_nowa_baze(config)
+    return config
+
+
+def _usun_nowa_baze(config: Path) -> None:
+    nowa = baza_firmy(config)
+    for plik in (nowa, nowa.with_name(nowa.name + "-wal"), nowa.with_name(nowa.name + "-shm")):
+        plik.unlink(missing_ok=True)
+
+
+def _kopia(wzorzec: Path, katalog: Path, nazwa: str) -> Path:
+    dom = katalog / nazwa
+    shutil.copytree(wzorzec.parent, dom)
+    return dom / wzorzec.name
+
+
+def _tabele(config: Path) -> dict[str, tuple[dict[str, object], ...]]:
+    # Bez configu albo bez nowej bazy nie ma tabel do porównania
+    if not config.exists() or not baza_firmy(config).exists():
+        return {}
+    conn = otworz(baza_firmy(config), tylko_odczyt=True)
+    try:
+        nazwy = [str(w[0]) for w in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )]
+        wynik: dict[str, tuple[dict[str, object], ...]] = {}
+        for nazwa in nazwy:
+            kolumny = [str(w[1]) for w in conn.execute(f"PRAGMA table_info({nazwa})")]
+            wiersze = conn.execute(f"SELECT * FROM {nazwa}").fetchall()
+            wynik[nazwa] = tuple(
+                sorted(
+                    (
+                        {kolumna: w[i] for i, kolumna in enumerate(kolumny) if kolumna not in WOLNE_POLA}
+                        for w in wiersze
+                    ),
+                    key=repr,
+                )
+            )
+        return wynik
+    finally:
+        conn.close()
+
+
+def _stan_wykonania(config: Path, id_polecenia: str) -> str:
+    conn = otworz(baza_firmy(config), tylko_odczyt=True)
+    try:
+        wiersz = conn.execute("SELECT stan FROM wykonanie_operacji WHERE id_polecenia = ?", (id_polecenia,)).fetchone()
+    finally:
+        conn.close()
+    if wiersz is None:
+        raise AssertionError(f"Zadanie {id_polecenia} nie ma wiersza wykonania")
+    return str(wiersz[0])
+
+
+def _stan_strony(config: Path, status: int) -> str:
+    conn = otworz(baza_firmy(config), tylko_odczyt=True)
+    try:
+        wiersz = conn.execute("SELECT stan FROM wykonanie_operacji WHERE id_polecenia = ?", (ID,)).fetchone()
+    finally:
+        conn.close()
+    if wiersz is not None:
+        return str(wiersz[0])
+    return "wykonane" if status in (200, 303) else "odmowa"
+
+
+def _poufne(przyklad: PrzykladOperacji, rejestr: Rejestr) -> dict[str, str]:
+    op = rejestr.operacja(przyklad.klucz)
+    poufne = {pole.nazwa for pole in op.pola if pole.poufne}
+    return {nazwa: wartosc for nazwa, wartosc in przyklad.teksty if nazwa in poufne}
+
+
+def _teksty(przyklad: PrzykladOperacji, pomin: frozenset[str] = frozenset()) -> dict[str, str]:
+    return {nazwa: wartosc for nazwa, wartosc in przyklad.teksty if nazwa not in pomin}
+
+
+def _skrot(sr: Srodowisko, przyklad: PrzykladOperacji, config: Path) -> str | None:
+    # Skrót podglądu liczy program, a odmowa z podglądu zostaje w przykładzie jako odmowa wejścia
+    op = sr.rejestr.operacja(przyklad.klucz)
+    if op.potwierdzenie is None:
+        return None
+    dane = z_tekstow(op, _teksty(przyklad), dict(przyklad.pliki))
+    if isinstance(dane, tuple):
+        return None
+    try:
+        przyg = przygotuj(sr, config, WYKONAWCA, op, dane)
+    except Odmowa:
+        return None
+    return przyg.skrot
+
+
+def _kod_z_koperty(koperta: dict[str, object]) -> str | None:
+    odmowa = koperta.get("odmowa", koperta.get("odmowy"))
+    if not odmowa:
+        return None
+    pierwsza = odmowa[0] if isinstance(odmowa, list) else odmowa
+    return str(cast("dict[str, object]", pierwsza)["kod"])
+
+
+def _wynik(koperta: dict[str, object]) -> object:
+    # Plik idzie do pliku, a w JSON zostają metadane, więc wynik pliku to jego pierwszy opis
+    pliki = koperta.get("pliki")
+    if isinstance(pliki, list) and pliki:
+        return pliki[0]
+    return koperta.get("wynik")
+
+
+def _cli(
+    przyklad: PrzykladOperacji,
+    sr: Srodowisko,
+    config: Path,
+    katalog: Path,
+    skrot: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> SkutekWejscia:
+    modul, _, polecenie = przyklad.klucz.partition(".")
+    # Pola poufne nie trafiają do pliku z danymi, tylko na wejście standardowe
+    poufne = _poufne(przyklad, sr.rejestr)
+    jawne = {nazwa: wartosc for nazwa, wartosc in _teksty(przyklad).items() if nazwa not in poufne}
+    dane = katalog / "dane-cli.json"
+    dane.write_text(json.dumps(jawne, ensure_ascii=False), encoding="utf-8")
+    argv = [modul, polecenie.replace("_", "-"), "--config", str(config), "--json", "--id-polecenia", ID]
+    argv += ["--dane", str(dane)]
+    for nazwa, plik in przyklad.pliki:
+        sciezka = katalog / plik.nazwa
+        sciezka.write_bytes(plik.tresc)
+        argv += [f"--{nazwa}", str(sciezka)]
+    op = sr.rejestr.operacja(przyklad.klucz)
+    if isinstance(op.wynik, WynikPlik):
+        argv += ["--zapisz-do", str(katalog / "wynik.plik")]
+    if skrot is not None:
+        argv += ["--potwierdzam", skrot]
+    if poufne:
+        # Hasło wchodzi przez wejście standardowe, bo pola poufnego nie ma w opcjach CLI
+        monkeypatch.setattr(sys, "stdin", io.StringIO("".join(f"{w}\n" for w in poufne.values())))
+    cli.main(argv, sr)
+    linia = capsys.readouterr().out.strip().splitlines()[-1]
+    koperta = cast("dict[str, object]", json.loads(linia))
+    return SkutekWejscia(
+        stan=str(koperta["stan"]),
+        kod=_kod_z_koperty(koperta),
+        wynik=_wynik(koperta),
+        tabele=_tabele(config),
+    )
+
+
+def _zdalnie(
+    przyklad: PrzykladOperacji,
+    sr: Srodowisko,
+    config: Path,
+    skrot: str | None,
+    zakres: zdalne.ZakresZdalny = zdalne.ZakresZdalny.PELNY,
+) -> SkutekWejscia:
+    zadanie = ZadanieZdalne(
+        operacja=przyklad.klucz,
+        id_polecenia=ID,
+        dane=json.dumps(_teksty(przyklad), ensure_ascii=False),
+        potwierdzam=skrot,
+        pliki=przyklad.pliki,
+    )
+    wejscie = io.BytesIO(koduj_zadanie(zadanie))
+    wyjscie = io.BytesIO()
+    zdalne.obsluz(wejscie, wyjscie, config=config, zakres=zakres, osoba="Test", sr=sr)
+    koperta = cast("dict[str, object]", json.loads(wyjscie.getvalue().partition(b"\n")[0]))
+    return SkutekWejscia(
+        stan=str(koperta["stan"]),
+        kod=_kod_z_koperty(koperta),
+        wynik=_wynik(koperta),
+        tabele=_tabele(config),
+    )
+
+
+def _strona(
+    przyklad: PrzykladOperacji,
+    sr: Srodowisko,
+    config: Path,
+    katalog: Path,
+    skrot: str | None,
+    pomin: frozenset[str],
+) -> SkutekWejscia:
+    ust = UstawieniaStrony(
+        tryb=Tryb.LOKALNY,
+        rejestr=katalog / "podmioty.toml",
+        config=None,
+        origin=ORIGIN,
+        stan=None,
+        zegar=Zegar(staly=CHWILA),
+    )
+    dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma przykładowa", config=config.resolve()))
+    app = utworz(ust, sr)
+    # Bez tras operacji każdy zapis dostaje 404, więc strona składa je tak samo jak program
+    podlacz_operacje(app, ust, sr)
+    sesje = cast("dict[str, Tozsamosc]", app.state.sesje)
+    sesje[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)
+    klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(Tryb.LOKALNY), KLUCZ_SESJI, domain="127.0.0.1")
+
+    op = sr.rejestr.operacja(przyklad.klucz)
+    adres = adres_operacji(przyklad.klucz)
+    teksty = _teksty(przyklad, pomin)
+    naglowki = {"Origin": ORIGIN}
+    if op.skutek is Skutek.ODCZYT:
+        odpowiedz = klient.get(adres, params=teksty)
+    elif skrot is not None:
+        odpowiedz = klient.post(
+            adres + "/wykonaj",
+            data={"dane": json.dumps(teksty, ensure_ascii=False), "skrot_podgladu": skrot,
+                  "id_polecenia": ID, "csrf": CSRF},
+            headers=naglowki,
+        )
+    else:
+        pliki = {nazwa: (plik.nazwa, plik.tresc, plik.typ_mime) for nazwa, plik in przyklad.pliki}
+        odpowiedz = klient.post(
+            adres,
+            data={**teksty, "id_polecenia": ID, "csrf": CSRF},
+            files=pliki or None,
+            headers=naglowki,
+        )
+    # Po zapisie strona odsyła 303 niezależnie od wyniku, więc stan bierze się z wiersza wykonania.
+    # Bez wiersza (odmowa przed skutkiem) zostaje kod HTTP: odmowa to 4xx.
+    return SkutekWejscia(
+        stan=_stan_strony(config, odpowiedz.status_code),
+        kod=None,
+        wynik=None,
+        tabele=_tabele(config),
+    )
+
+
+def _zadanie_w_tle(przyklad: PrzykladOperacji, sr: Srodowisko, config: Path, skrot: str | None) -> SkutekWejscia:
+    op = sr.rejestr.operacja(przyklad.klucz)
+    dane = z_tekstow(op, _teksty(przyklad), dict(przyklad.pliki))
+    if isinstance(dane, tuple):
+        raise AssertionError(f"{przyklad.klucz}: zadanie w tle dostało złe wejście od wykonawcy testu")
+    zlec(sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=dane, id_polecenia=ID, skrot=skrot))
+    stop = threading.Event()
+    przejscia = 0
+
+    def configi() -> tuple[Path, ...]:
+        nonlocal przejscia
+        przejscia += 1
+        if przejscia > 1:
+            stop.set()
+        return (config,)
+
+    wykonuj_zadania(configi, stop, sr)
+    return SkutekWejscia(stan=_stan_wykonania(config, ID), kod=None, wynik=None, tabele=_tabele(config))
+
+
+def _zbierz_skutki(
+    przyklad: PrzykladOperacji,
+    zestaw: Zestaw,
+    katalog: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    pomin_strona: frozenset[str] = frozenset(),
+) -> dict[str, SkutekWejscia]:
+    if przyklad.przepisy:
+        # Przepisy z fikcyjnych plików: każde wejście czyta ten sam zbiór, bo zmiana jest na module
+        katalog_przepisow = katalog / "przepisy"
+        katalog_przepisow.mkdir(parents=True)
+        for nazwa_pliku, tresc in przyklad.przepisy:
+            (katalog_przepisow / nazwa_pliku).write_text(tresc, encoding="utf-8")
+        monkeypatch.setattr(zbior, "wczytaj", lambda katalog=None: zbior.ZbiorPrzepisow(katalog_przepisow))
+    wzorzec = _wzorzec(przyklad, zestaw, katalog)
+    op = zestaw.rejestr.operacja(przyklad.klucz)
+    wejscia: dict[str, SkutekWejscia] = {}
+    for nazwa in WSZYSTKIE_WEJSCIA:
+        # Zadanie w tle czyta wiersz wykonania, a bez firmy go nie ma
+        if nazwa == "ZADANIE" and (op.skutek is not Skutek.SIEC or przyklad.bez_firmy):
+            continue
+        # Operacje zakresu PROGRAM idą tylko przez CLI i stronę lokalną
+        if nazwa == "ZDALNIE" and op.zakres is Zakres.PROGRAM:
+            continue
+        # Strona nie przyjmuje operacji z wynikiem pliku (strona.plik_w_konsoli), wiec jej wyniku nie porownuje sie z CLI
+        if nazwa == "STRONA" and isinstance(op.wynik, WynikPlik):
+            continue
+        dom = katalog / nazwa
+        if przyklad.bez_firmy:
+            dom.mkdir(parents=True)
+            config = dom / "brak" / "config.toml"
+        else:
+            config = _kopia(wzorzec, katalog, nazwa)
+        # Zakładanie firmy bierze katalog względny do bieżącego katalogu, więc każde wejście ma własny
+        monkeypatch.chdir(dom)
+        sr = _srodowisko(przyklad, dom / "dane", zestaw.rejestr)
+        skrot = _skrot(sr, przyklad, config)
+        if nazwa == "CLI":
+            wejscia[nazwa] = _cli(przyklad, sr, config, katalog / nazwa, skrot, monkeypatch, capsys)
+        elif nazwa == "STRONA":
+            wejscia[nazwa] = _strona(przyklad, sr, config, katalog / nazwa, skrot, pomin_strona)
+        elif nazwa == "ZDALNIE":
+            wejscia[nazwa] = _zdalnie(przyklad, sr, config, skrot)
+        else:
+            wejscia[nazwa] = _zadanie_w_tle(przyklad, sr, config, skrot)
+    return wejscia
+
+
+def _roznica(oczekiwane: dict[str, tuple[dict[str, object], ...]], otrzymane: dict[str, tuple[dict[str, object], ...]]) -> str:
+    for tabela in sorted(set(oczekiwane) | set(otrzymane)):
+        wiersze_a = oczekiwane.get(tabela, ())
+        wiersze_b = otrzymane.get(tabela, ())
+        if wiersze_a == wiersze_b:
+            continue
+        if len(wiersze_a) != len(wiersze_b):
+            return f"tabela {tabela}: {len(wiersze_a)} wierszy, a {len(wiersze_b)}"
+        for a, b in zip(wiersze_a, wiersze_b, strict=True):
+            for kolumna in sorted(set(a) | set(b)):
+                if a.get(kolumna) != b.get(kolumna):
+                    return f"tabela {tabela}, kolumna {kolumna}: {a.get(kolumna)!r} zamiast {b.get(kolumna)!r}"
+    return "różnica bez szczegółów"
+
+
+def _porownaj_plik(przyklad: PrzykladOperacji, cli_skutek: SkutekWejscia, oczekiwany: Plik) -> None:
+    if cli_skutek.stan != "wykonane":
+        raise AssertionError(f"{przyklad.klucz}: przykład z plikiem kończy się stanem {cli_skutek.stan}")
+    metadane = cli_skutek.wynik
+    if not isinstance(metadane, dict):
+        raise AssertionError(f"{przyklad.klucz}: CLI nie oddał opisu pliku")
+    if metadane.get("nazwa") != oczekiwany.nazwa or metadane.get("typ_mime") != oczekiwany.typ_mime:
+        raise AssertionError(
+            f"{przyklad.klucz}: plik CLI {metadane!r} zamiast nazwy {oczekiwany.nazwa!r} "
+            f"i typu {oczekiwany.typ_mime!r}"
+        )
+    bajty = metadane.get("bajty")
+    if not isinstance(bajty, int) or isinstance(bajty, bool) or bajty <= 0:
+        raise AssertionError(f"{przyklad.klucz}: plik CLI jest pusty")
+
+
+def _porownaj(przyklad: PrzykladOperacji, skutki: dict[str, SkutekWejscia]) -> None:
+    cli_skutek = skutki["CLI"]
+    for nazwa, skutek in skutki.items():
+        if skutek.stan != cli_skutek.stan:
+            raise AssertionError(
+                f"{przyklad.klucz}: wejście {nazwa} daje stan {skutek.stan}, a CLI {cli_skutek.stan}"
+            )
+        if skutek.tabele != cli_skutek.tabele:
+            raise AssertionError(
+                f"{przyklad.klucz}: wejście {nazwa} zmienia tabele inaczej niż CLI: "
+                f"{_roznica(cli_skutek.tabele, skutek.tabele)}"
+            )
+    if isinstance(przyklad.wynik, Plik):
+        _porownaj_plik(przyklad, cli_skutek, przyklad.wynik)
+    elif przyklad.wynik is not None:
+        if cli_skutek.stan != "wykonane":
+            raise AssertionError(f"{przyklad.klucz}: przykład z wynikiem kończy się stanem {cli_skutek.stan}")
+        oczekiwany = json.loads(do_json(przyklad.wynik))
+        if cli_skutek.wynik != oczekiwany:
+            raise AssertionError(f"{przyklad.klucz}: wynik CLI {cli_skutek.wynik!r} zamiast {oczekiwany!r}")
+    else:
+        if cli_skutek.kod != przyklad.kod_odmowy:
+            raise AssertionError(
+                f"{przyklad.klucz}: odmowa CLI {cli_skutek.kod!r} zamiast {przyklad.kod_odmowy!r}"
+            )
+
+
+def _brakujace_przyklady(rejestr: Rejestr, przyklady: tuple[PrzykladOperacji, ...]) -> tuple[str, ...]:
+    z_przykladem = {przyklad.klucz for przyklad in przyklady}
+    return tuple(op.klucz for op in rejestr.wszystkie() if op.klucz not in z_przykladem)
+
+
+def _wymagaj_operacji(rejestr: Rejestr) -> None:
+    # Pusty rejestr dawałby zielony bieg bez żadnego sprawdzenia, więc to błąd
+    if not rejestr.wszystkie():
+        raise ValueError("Rejestr bez operacji: test nie ma czego sprawdzić")
+
+
+def _modul_z(operacje: tuple[Operacja[object, object, object, object], ...]) -> types.ModuleType:
+    modul = types.ModuleType("probny_test")
+    modul.__dict__["OPERACJE"] = operacje
+    return modul
+
+
+# --- Testy ---
+
+
+def test_rejestr_probny_ma_dwanascie_operacji() -> None:
+    assert len(modul_probny.REJESTR.wszystkie()) == 12
+    _wymagaj_operacji(modul_probny.REJESTR)
+
+
+def test_pusty_rejestr_jest_bledem() -> None:
+    pusty = Rejestr(moduly=(_modul_z(()),))
+    with pytest.raises(ValueError, match="Rejestr bez operacji"):
+        _wymagaj_operacji(pusty)
+
+
+def test_operacja_bez_przykladu_jest_czerwona() -> None:
+    bez_przykladu = dataclasses.replace(modul_probny.RACHUNKI, klucz="bank.bez_przykladu")
+    rejestr = Rejestr(moduly=(_modul_z((*modul_probny.OPERACJE, bez_przykladu)),))
+    assert _brakujace_przyklady(rejestr, PRZYKLADY) == ("bank.bez_przykladu",)
+    assert _brakujace_przyklady(modul_probny.REJESTR, PRZYKLADY) == ()
+
+
+def test_przyklady_rdzenu_pokrywaja_operacje_rdzenu() -> None:
+    # Każda operacja rdzenia ma przykład, a brak przykładu czerwieni ten test
+    assert _brakujace_przyklady(ZESTAW_RDZENU.rejestr, ZESTAW_RDZENU.przyklady) == ()
+
+
+def test_przyklady_przeniesienia_pokrywaja_operacje_przeniesienia() -> None:
+    assert _brakujace_przyklady(ZESTAW_PRZENIESIENIA.rejestr, ZESTAW_PRZENIESIENIA.przyklady) == ()
+
+
+def _sprawdz_przyklad(
+    przyklad: PrzykladOperacji,
+    zestaw: Zestaw,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    skutki = _zbierz_skutki(przyklad, zestaw, tmp_path, monkeypatch, capsys)
+    _porownaj(przyklad, skutki)
+
+
+@pytest.mark.parametrize("przyklad", ZESTAW_PROBNY.przyklady, ids=_identyfikatory(ZESTAW_PROBNY.przyklady))
+def test_przyklad_daje_ten_sam_skutek_na_wszystkich_wejsciach(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _sprawdz_przyklad(przyklad, ZESTAW_PROBNY, tmp_path, monkeypatch, capsys)
+
+
+@pytest.mark.parametrize("przyklad", ZESTAW_RDZENU.przyklady, ids=_identyfikatory(ZESTAW_RDZENU.przyklady))
+def test_przyklad_rdzenu_daje_ten_sam_skutek_na_wszystkich_wejsciach(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _sprawdz_przyklad(przyklad, ZESTAW_RDZENU, tmp_path, monkeypatch, capsys)
+
+
+@pytest.mark.parametrize(
+    "przyklad", ZESTAW_PRZENIESIENIA.przyklady, ids=_identyfikatory(ZESTAW_PRZENIESIENIA.przyklady)
+)
+def test_przyklad_przeniesienia_daje_ten_sam_skutek_na_wszystkich_wejsciach(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _sprawdz_przyklad(przyklad, ZESTAW_PRZENIESIENIA, tmp_path, monkeypatch, capsys)
+
+
+def test_zepsuta_droga_strony_nazywa_pole_i_wejscie(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    przyklad = next(p for p in PRZYKLADY if p.klucz == "bank.rachunek_dodaj" and p.wynik is not None)
+    # Strona gubi pole `bank`, więc zapis różni się od CLI w kolumnie bank
+    skutki = _zbierz_skutki(przyklad, ZESTAW_PROBNY, tmp_path, monkeypatch, capsys, pomin_strona=frozenset({"bank"}))
+    with pytest.raises(AssertionError, match="STRONA") as blad:
+        _porownaj(przyklad, skutki)
+    assert "bank" in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    "klucz", ["bank.rachunek_dodaj", "bank.rachunek_domyslny", "vat.jpk_wyslij", "vat.jpk_zamknij_probe", "faktury.ksef_wyslij"]
+)
+def test_usluga_z_potwierdzeniem_wola_sprawdz(
+    klucz: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    wywolania: list[object] = []
+    monkeypatch.setattr(potwierdzenie, "sprawdz", lambda _k, podglad: wywolania.append(podglad))
+    przyklad = next(p for p in PRZYKLADY if p.klucz == klucz and p.wynik is not None)
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "cli")
+    sr = _srodowisko(przyklad, tmp_path / "cli" / "dane", ZESTAW_PROBNY.rejestr)
+    _cli(przyklad, sr, config, tmp_path / "cli", None, monkeypatch, capsys)
+    assert wywolania, f"{klucz}: usługa nie wywołała silnik.potwierdzenie.sprawdz"
+
+
+# --- Dokłada sam: błędy wejścia, które wykonuje test, a nie przykład (FB-7) ---
+
+
+def _z_potwierdzeniem_i_wynikiem(zestaw: Zestaw) -> tuple[PrzykladOperacji, ...]:
+    return tuple(
+        p
+        for p in zestaw.przyklady
+        if p.wynik is not None and zestaw.rejestr.operacja(p.klucz).potwierdzenie is not None
+    )
+
+
+def _suma_bazy(config: Path) -> str:
+    return hashlib.sha256(baza_firmy(config).read_bytes()).hexdigest()
+
+
+Z_POTWIERDZENIEM = _z_potwierdzeniem_i_wynikiem(ZESTAW_PROBNY)
+Z_WYNIKIEM = tuple(p for p in ZESTAW_PROBNY.przyklady if p.wynik is not None)
+
+
+@pytest.mark.parametrize("przyklad", Z_POTWIERDZENIEM, ids=_identyfikatory(Z_POTWIERDZENIEM))
+def test_zly_skrot_daje_nieaktualne_bez_zmian_w_bazie(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "zly")
+    katalog = tmp_path / "zly"
+    sr = _srodowisko(przyklad, katalog / "dane", ZESTAW_PROBNY.rejestr)
+    przed = _tabele(config)
+    skutek = _cli(przyklad, sr, config, katalog, "0" * 16, monkeypatch, capsys)
+    assert skutek.kod == "potwierdzenie.nieaktualne", f"{przyklad.klucz}: kod {skutek.kod!r}"
+    assert _tabele(config) == przed, f"{przyklad.klucz}: zły skrót zmienił bazę"
+
+
+@pytest.mark.parametrize("przyklad", Z_WYNIKIEM, ids=_identyfikatory(Z_WYNIKIEM))
+def test_powtorzone_id_z_tymi_samymi_danymi_oddaje_zapisany_wynik(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "powtorka")
+    katalog = tmp_path / "powtorka"
+    sr = _srodowisko(przyklad, katalog / "dane", ZESTAW_PROBNY.rejestr)
+    skrot = _skrot(sr, przyklad, config)
+    pierwszy = _cli(przyklad, sr, config, katalog, skrot, monkeypatch, capsys)
+    przed = _tabele(config)
+    drugi = _cli(przyklad, sr, config, katalog, skrot, monkeypatch, capsys)
+    assert drugi.stan == pierwszy.stan, f"{przyklad.klucz}: powtórka daje stan {drugi.stan}"
+    assert drugi.wynik == pierwszy.wynik, f"{przyklad.klucz}: powtórka zmienia wynik"
+    assert _tabele(config) == przed, f"{przyklad.klucz}: powtórka zmieniła bazę"
+
+
+def test_powtorzone_id_z_innymi_danymi_daje_inne_dane(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    przyklad = next(p for p in ZESTAW_PROBNY.przyklady if p.klucz == "bank.rachunek_dodaj" and p.wynik is not None)
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "inne")
+    katalog = tmp_path / "inne"
+    sr = _srodowisko(przyklad, katalog / "dane", ZESTAW_PROBNY.rejestr)
+    skrot = _skrot(sr, przyklad, config)
+    _cli(przyklad, sr, config, katalog, skrot, monkeypatch, capsys)
+    przed = _tabele(config)
+    zmieniony = dataclasses.replace(
+        przyklad,
+        teksty=tuple((nazwa, "Inna nazwa" if nazwa == "nazwa" else wartosc) for nazwa, wartosc in przyklad.teksty),
+    )
+    skutek = _cli(zmieniony, sr, config, katalog, skrot, monkeypatch, capsys)
+    assert skutek.kod == "operacje.inne_dane"
+    assert _tabele(config) == przed
+
+
+@pytest.mark.parametrize("przyklad", Z_POTWIERDZENIEM, ids=_identyfikatory(Z_POTWIERDZENIEM))
+def test_usluga_ze_zlym_potwierdzonym_podgladem_odmawia_bez_zmian(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+) -> None:
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "wprost")
+    sr = _srodowisko(przyklad, tmp_path / "wprost" / "dane", ZESTAW_PROBNY.rejestr)
+    op = ZESTAW_PROBNY.rejestr.operacja(przyklad.klucz)
+    dane = z_tekstow(op, _teksty(przyklad), dict(przyklad.pliki))
+    assert not isinstance(dane, tuple), f"{przyklad.klucz}: przykład ma złe wejście"
+    przed = _tabele(config)
+    with sesja(sr, config, WYKONAWCA, tylko_odczyt=False, id_polecenia=ID, potwierdzony_podglad="zly") as k:
+        with pytest.raises(Odmowa) as blad:
+            op.wykonaj(k, dane)
+    assert blad.value.kod == "potwierdzenie.nieaktualne", f"{przyklad.klucz}: kod {blad.value.kod!r}"
+    assert _tabele(config) == przed, f"{przyklad.klucz}: usługa zmieniła bazę przed potwierdzeniem"
+
+
+def test_zdalny_zakres_odczyt_odrzuca_zapis(tmp_path: Path) -> None:
+    przyklad = next(p for p in ZESTAW_PROBNY.przyklady if p.klucz == "bank.rachunek_dodaj" and p.wynik is not None)
+    wzorzec = _wzorzec(przyklad, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "odczyt")
+    sr = _srodowisko(przyklad, tmp_path / "odczyt" / "dane", ZESTAW_PROBNY.rejestr)
+    przed_tabele = _tabele(config)
+    przed_suma = _suma_bazy(config)
+    skutek = _zdalnie(przyklad, sr, config, None, zdalne.ZakresZdalny.ODCZYT)
+    assert skutek.kod == "zdalne.zakres_odczytu", f"kod {skutek.kod!r}"
+    assert _tabele(config) == przed_tabele
+    assert _suma_bazy(config) == przed_suma
+
+
+# --- Zakres PROGRAM: jeden test na rejestrze programu, potem pokrycie (FB-7) ---
+
+
+@pytest.mark.parametrize("przyklad", ZESTAW_PROGRAMU.przyklady, ids=_identyfikatory(ZESTAW_PROGRAMU.przyklady))
+def test_przyklad_programu_daje_ten_sam_skutek_na_wejsciach(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _sprawdz_przyklad(przyklad, ZESTAW_PROGRAMU, tmp_path, monkeypatch, capsys)
+
+
+def test_przyklady_programu_pokrywaja_caly_rejestr() -> None:
+    assert _brakujace_przyklady(REJESTR_PROGRAMU, ZESTAW_PROGRAMU.przyklady) == ()
+
+
+# --- Ekrany (FB-8) ---
+
+
+def test_modul_probny_przechodzi_kontrole_ekranow() -> None:
+    assert sprawdz_ekrany(modul_probny.REJESTR, modul_probny.EKRANY) == ()
+
+
+def test_ekran_z_kluczem_spoza_rejestru_czerwieni() -> None:
+    ekran = Ekran(
+        adres="/probny/nieznany",
+        nazwa="Nieznany",
+        operacje=("bank.nieznana",),
+        widok=modul_probny.EKRANY[0].widok,
+        menu=None,
+    )
+    uwagi = sprawdz_ekrany(modul_probny.REJESTR, (ekran,))
+    assert any("bank.nieznana" in uwaga for uwaga in uwagi)
+
+
+def test_ekran_na_trasie_operacji_czerwieni() -> None:
+    ekran = Ekran(
+        adres="/op/bank/rachunki",
+        nazwa="Na trasie operacji",
+        operacje=("bank.rachunki",),
+        widok=modul_probny.EKRANY[0].widok,
+        menu=None,
+    )
+    uwagi = sprawdz_ekrany(modul_probny.REJESTR, (ekran,))
+    assert any("/op/" in uwaga for uwaga in uwagi)
+
+
+def test_operacja_z_innym_ekranem_czerwieni() -> None:
+    ekran = Ekran(
+        adres="/zakupy/inny",
+        nazwa="Inny adres",
+        operacje=("faktury.zakup_zapisz",),
+        widok=modul_probny.EKRANY[0].widok,
+        menu=None,
+    )
+    uwagi = sprawdz_ekrany(modul_probny.REJESTR, (ekran,))
+    assert any("faktury.zakup_zapisz" in uwaga for uwaga in uwagi)
+
+
+def test_operacja_z_ekranem_spoza_krotki_ekranow_czerwieni() -> None:
+    uwagi = sprawdz_ekrany(modul_probny.REJESTR, ())
+    assert any("faktury.zakup_zapisz" in uwaga for uwaga in uwagi)
+
+
+# --- Dokłada sam i SIEC z potwierdzeniem (FB-7) ---
+
+
+class _ZabityProces(BaseException):
+    """Zniknięcie procesu w połowie wysyłki. Nie jest błędem programu, więc `except Exception` go nie łapie."""
+
+
+def _zabij(_klucz: str) -> str:
+    raise _ZabityProces()
+
+
+def _porty_zabijajace() -> Porty:
+    return modul_probny.PortyProbne(urzad=_zabij, ksef=_zabij)
+
+
+def _porty_bez_odpowiedzi() -> Porty:
+    return modul_probny.PortyProbne(urzad=lambda _klucz: "brak", ksef=lambda _klucz: "brak")
+
+
+def _z_wynikiem(klucz: str) -> PrzykladOperacji:
+    return next(p for p in ZESTAW_PROBNY.przyklady if p.klucz == klucz and p.wynik is not None)
+
+
+SIEC_Z_POTWIERDZENIEM = ("vat.jpk_wyslij", "faktury.ksef_wyslij")
+
+
+@pytest.mark.parametrize("klucz", SIEC_Z_POTWIERDZENIEM)
+def test_siec_bez_odpowiedzi_daje_niepewne_i_te_same_tabele(
+    klucz: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    przyklad = dataclasses.replace(_z_wynikiem(klucz), porty=_porty_bez_odpowiedzi)
+    skutki = _zbierz_skutki(przyklad, ZESTAW_PROBNY, tmp_path, monkeypatch, capsys)
+    for nazwa in ("CLI", "STRONA", "ZDALNIE", "ZADANIE"):
+        assert skutki[nazwa].stan == "niepewne", f"{klucz}: {nazwa} daje {skutki[nazwa].stan}"
+    for nazwa, skutek in skutki.items():
+        assert skutek.tabele == skutki["CLI"].tabele, f"{klucz}: {nazwa} zmienia tabele inaczej niz CLI"
+
+
+@pytest.mark.parametrize("klucz", SIEC_Z_POTWIERDZENIEM)
+def test_zabity_proces_po_zamiarze_daje_niepewne_przy_powtorce(
+    klucz: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bazowy = _z_wynikiem(klucz)
+    wzorzec = _wzorzec(bazowy, ZESTAW_PROBNY, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "zabity")
+    katalog = tmp_path / "zabity"
+    sr = _srodowisko(bazowy, katalog / "dane", ZESTAW_PROBNY.rejestr)
+    skrot = _skrot(sr, bazowy, config)
+    # Zamiar idzie do tabeli przed wywołaniem portu, więc proces zabity w porcie zostawia wpis bez wyniku
+    zabity = dataclasses.replace(bazowy, porty=_porty_zabijajace)
+    with pytest.raises(_ZabityProces):
+        _cli(zabity, _srodowisko(zabity, katalog / "dane", ZESTAW_PROBNY.rejestr), config, katalog, skrot, monkeypatch, capsys)
+    powtorka = _cli(bazowy, sr, config, katalog, skrot, monkeypatch, capsys)
+    assert powtorka.stan == "niepewne", f"{klucz}: powtórka daje {powtorka.stan}"
+
+
+def test_brak_pliku_configu_daje_odmowe_a_nie_wyjatek_systemu(tmp_path: Path) -> None:
+    przyklad = ZESTAW_PROBNY.przyklady[0]
+    sr = _srodowisko(przyklad, tmp_path / "dane", ZESTAW_PROBNY.rejestr)
+    with pytest.raises(Odmowa) as blad:
+        with sesja(sr, tmp_path / "brak" / "config.toml", WYKONAWCA, tylko_odczyt=True):
+            pass
+    assert blad.value.kod == "rdzen.brak_configu"
+
+
+def _kopia_firmy(katalog: Path, baza: Path) -> None:
+    # Kopia opisana tak jak zapis kopii: plik, metadane i sekcja [okno.kopia] w okno.toml
+    kopia_dir = katalog / "kopia"
+    kopia_dir.mkdir()
+    plik = kopia_dir / "kopia.sqlite"
+    shutil.copy(baza, plik)
+    tresc = plik.read_bytes()
+    (kopia_dir / "kopia.json").write_text(
+        json.dumps({"pobrano": "2026-12-31T10:00:00", "sha256": hashlib.sha256(tresc).hexdigest(), "rozmiar": len(tresc)}),
+        encoding="utf-8",
+    )
+    (katalog / "okno.toml").write_text(
+        f'[okno.kopia]\nssh = "/usr/bin/ssh"\nhost = "h"\npolecenie = "p"\nkatalog = "{kopia_dir}"\n',
+        encoding="utf-8",
+    )
+
+
+def test_tryb_kopia_na_stronie_odczyt_przechodzi_a_zapis_i_wgranie_daja_409(tmp_path: Path) -> None:
+    bazowy = _z_wynikiem("faktury.sprzedaz")
+    wzorzec = _wzorzec(bazowy, ZESTAW_PROBNY, tmp_path)
+    katalog = tmp_path / "kopia-strona"
+    katalog.mkdir()
+    config = _kopia(wzorzec, katalog, "firma")
+    _kopia_firmy(katalog, baza_firmy(config))
+    ust = UstawieniaStrony(
+        tryb=Tryb.KOPIA,
+        rejestr=katalog / "podmioty.toml",
+        config=None,
+        origin=ORIGIN,
+        stan=None,
+        zegar=Zegar(staly=CHWILA),
+    )
+    dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma przykładowa", config=config.resolve()))
+    sr = srodowisko_strony(ust, _srodowisko(bazowy, katalog / "dane", ZESTAW_PROBNY.rejestr))
+    app = utworz(ust, sr)
+    podlacz_operacje(app, ust, sr)
+    cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)
+    klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(Tryb.KOPIA), KLUCZ_SESJI, domain="127.0.0.1")
+    naglowki = {"Origin": ORIGIN}
+
+    odczyt = klient.post(
+        adres_operacji(bazowy.klucz), data={**_teksty(bazowy), "id_polecenia": ID, "csrf": CSRF}, headers=naglowki
+    )
+    assert odczyt.status_code in (200, 303), f"odczyt w kopii daje {odczyt.status_code}"
+
+    zapis_przyklad = _z_wynikiem("bank.rachunek_dodaj")
+    zapis = klient.post(
+        adres_operacji(zapis_przyklad.klucz),
+        data={**_teksty(zapis_przyklad), "id_polecenia": ID, "csrf": CSRF},
+        headers=naglowki,
+    )
+    assert zapis.status_code == 409, f"zapis w kopii daje {zapis.status_code}"
+
+    wgranie_przyklad = _z_wynikiem("bank.wyciag_wgraj")
+    nazwa, plik = wgranie_przyklad.pliki[0]
+    wgranie = klient.post(
+        adres_operacji(wgranie_przyklad.klucz),
+        data={"id_polecenia": ID, "csrf": CSRF},
+        files={nazwa: (plik.nazwa, plik.tresc, plik.typ_mime)},
+        headers=naglowki,
+    )
+    assert wgranie.status_code == 409, f"wgranie w kopii daje {wgranie.status_code}"
+
+
+def test_operacja_z_wynikiem_pliku_na_stronie_daje_odmowe(tmp_path: Path) -> None:
+    # Strona nie przyjmuje wyniku pliku, więc odmowa przychodzi przed dostępem do bazy
+    przyklad = next(p for p in ZESTAW_RDZENU.przyklady if p.klucz == "rdzen.kopia")
+    wzorzec = _wzorzec(przyklad, ZESTAW_RDZENU, tmp_path)
+    config = _kopia(wzorzec, tmp_path, "plik")
+    katalog = tmp_path / "plik"
+    sr = _srodowisko(przyklad, katalog / "dane", ZESTAW_RDZENU.rejestr)
+    ust = UstawieniaStrony(
+        tryb=Tryb.LOKALNY,
+        rejestr=katalog / "podmioty.toml",
+        config=None,
+        origin=ORIGIN,
+        stan=None,
+        zegar=Zegar(staly=CHWILA),
+    )
+    dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma przykładowa", config=config.resolve()))
+    app = utworz(ust, sr)
+    podlacz_operacje(app, ust, sr)
+    cast("dict[str, Tozsamosc]", app.state.sesje)[KLUCZ_SESJI] = Tozsamosc(osoba="Anna Testowa", firma_id=NIP, csrf=CSRF)
+    klient = TestClient(app, base_url=ORIGIN, follow_redirects=False)
+    klient.cookies.set(nazwa_ciastka(Tryb.LOKALNY), KLUCZ_SESJI, domain="127.0.0.1")
+    odpowiedz = klient.get(adres_operacji(przyklad.klucz))
+    assert odpowiedz.status_code == 409, f"rdzen.kopia na stronie daje {odpowiedz.status_code}"
+    assert "strona jeszcze nie przyjmuje" in odpowiedz.text
+
+
+# --- Program i spis modułów (FB-7) ---
+
+
+def test_zakres_program_idzie_tylko_przez_cli_i_strone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    przyklad = ZESTAW_PRZENIESIENIA.przyklady[0]
+    skutki = _zbierz_skutki(przyklad, ZESTAW_PRZENIESIENIA, tmp_path, monkeypatch, capsys)
+    assert set(skutki) == {"CLI", "STRONA"}
+
+
+@pytest.mark.parametrize("modul", spis.MODULY_OPERACJI, ids=[m.__name__ for m in spis.MODULY_OPERACJI])
+def test_kazdy_modul_spisu_ma_plik_przykladow(modul: types.ModuleType) -> None:
+    # Nazwa pliku przykładów idzie od nazwy modułu, więc brak pliku czerwieni test z tą nazwą
+    nazwa = "tests." + modul.__name__.removeprefix("eliczydlo.").removesuffix(".operacje") + ".przyklady_operacji"
+    try:
+        przyklady = importlib.import_module(nazwa)
+    except ModuleNotFoundError as blad:
+        if blad.name is None or not nazwa.startswith(blad.name):
+            raise
+        pytest.fail(f"Moduł {modul.__name__} nie ma pliku przykładów {nazwa}")
+    brakujace = _brakujace_przyklady(Rejestr(moduly=(modul,)), cast("tuple[PrzykladOperacji, ...]", przyklady.PRZYKLADY))
+    assert brakujace == (), f"Moduł {modul.__name__}: brak przykładów dla {brakujace}"
+
+
+# --- SIEC z potwierdzeniem: przyjęcie i odrzucenie na wszystkich wejściach (FB-7) ---
+
+
+SIEC_ODPOWIEDZI: tuple[tuple[str, str, str], ...] = (
+    ("vat.jpk_wyslij", "przyjeta", "wykonane"),
+    ("vat.jpk_wyslij", "odrzucona", "odmowa"),
+    ("faktury.ksef_wyslij", "przyjeta", "wykonane"),
+    ("faktury.ksef_wyslij", "odrzucona", "odmowa"),
+)
+
+
+def _porty_z_odpowiedzia(odpowiedz: str) -> Callable[[], Porty]:
+    return lambda: modul_probny.PortyProbne(urzad=lambda _klucz: odpowiedz, ksef=lambda _klucz: odpowiedz)
+
+
+@pytest.mark.parametrize(
+    ("klucz", "odpowiedz", "oczekiwany"),
+    SIEC_ODPOWIEDZI,
+    ids=[f"{klucz}-{odpowiedz}" for klucz, odpowiedz, _ in SIEC_ODPOWIEDZI],
+)
+def test_siec_z_odpowiedzia_daje_ten_sam_stan_i_tabele_na_wejsciach(
+    klucz: str,
+    odpowiedz: str,
+    oczekiwany: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    przyklad = dataclasses.replace(_z_wynikiem(klucz), porty=_porty_z_odpowiedzia(odpowiedz))
+    skutki = _zbierz_skutki(przyklad, ZESTAW_PROBNY, tmp_path, monkeypatch, capsys)
+    assert set(skutki) == set(WSZYSTKIE_WEJSCIA), f"{klucz}: wejścia {sorted(skutki)}"
+    for nazwa, skutek in skutki.items():
+        assert skutek.stan == oczekiwany, f"{klucz}/{odpowiedz}: {nazwa} daje {skutek.stan}, a oczekiwano {oczekiwany}"
+        assert skutek.tabele == skutki["CLI"].tabele, f"{klucz}/{odpowiedz}: {nazwa} zmienia tabele inaczej niż CLI"
+
+
+# --- Zakres PROGRAM: każda operacja zakresu PROGRAM idzie tylko przez CLI i stronę lokalną (FB-7) ---
+
+
+PROGRAM_PRZYKLADY: tuple[PrzykladOperacji, ...] = tuple(
+    p for p in ZESTAW_PROGRAMU.przyklady if REJESTR_PROGRAMU.operacja(p.klucz).zakres is Zakres.PROGRAM
+)
+
+
+def test_kazda_operacja_zakresu_program_ma_przyklad() -> None:
+    zakres_program = {op.klucz for op in REJESTR_PROGRAMU.wszystkie() if op.zakres is Zakres.PROGRAM}
+    assert zakres_program, "Rejestr programu nie ma operacji zakresu PROGRAM, więc test nie ma czego sprawdzić"
+    assert {p.klucz for p in PROGRAM_PRZYKLADY} == zakres_program
+
+
+@pytest.mark.parametrize("przyklad", PROGRAM_PRZYKLADY, ids=_identyfikatory(PROGRAM_PRZYKLADY))
+def test_operacja_zakresu_program_idzie_tylko_przez_cli_i_strone(
+    przyklad: PrzykladOperacji,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    skutki = _zbierz_skutki(przyklad, ZESTAW_PROGRAMU, tmp_path, monkeypatch, capsys)
+    assert set(skutki) == {"CLI", "STRONA"}, f"{przyklad.klucz}: wejścia {sorted(skutki)}"
+
+
+@pytest.mark.parametrize("przyklad", PROGRAM_PRZYKLADY, ids=_identyfikatory(PROGRAM_PRZYKLADY))
+def test_zdalny_zakres_odrzuca_operacje_zakresu_program(przyklad: PrzykladOperacji) -> None:
+    op = REJESTR_PROGRAMU.operacja(przyklad.klucz)
+    with pytest.raises(Odmowa) as blad:
+        zdalne._sprawdz_zakres(op, zdalne.ZakresZdalny.PELNY)
+    assert blad.value.kod == "zdalne.zakres_programu"
