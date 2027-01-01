@@ -1,0 +1,390 @@
+"""Usługa PCC na bazie z migracjami: zapis, wycofanie, odmowy, dziennik i zobowiązania.
+
+Zegar stoi na 10.11.2026, a oczekiwane wartości są z przykładów usługi i z przepisów PCC.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from eliczydlo.moduly.pcc import baza
+from eliczydlo.moduly.pcc import operacje as pcc_operacje
+from eliczydlo.moduly.pcc import usluga
+from eliczydlo.moduly.pcc.dane import (
+    CzasUzywania,
+    FormaUmowy,
+    Pozyczkodawca,
+    Rodzaj,
+    RodzajZmiany,
+    WycofajCzynnosc,
+    WynikCzynnosci,
+    ZapiszCzynnosc,
+)
+from eliczydlo.moduly.pcc.reguly import wybor_dla
+from eliczydlo.operacje.rejestr import Rejestr
+from eliczydlo.przepisy.zbior import wczytaj as wczytaj_przepisy
+from eliczydlo.silnik.dziennik import wpisy_polecenia
+from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno, Okres
+from eliczydlo.silnik.wybor import Stan
+from eliczydlo.silnik.zegar import Zegar
+from tests.atrapy.kontekst import ID_POLECENIA_TESTOWY, baza_testowa, firma_testowa, kontekst_testowy
+from tests.moduly.pcc_przepisy import PrzepisyPcc
+
+WARSZAWA = ZoneInfo("Europe/Warsaw")
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    polaczenie = baza_testowa(tmp_path / "pcc.sqlite")
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def k(conn: sqlite3.Connection) -> Kontekst:
+    zegar = Zegar(datetime(2026, 11, 10, 12, 0, tzinfo=WARSZAWA))
+    return replace(kontekst_testowy(conn), przepisy=PrzepisyPcc(), zegar=zegar)
+
+
+def _zapis(k: Kontekst, dzien: date, wartosc: str) -> WynikCzynnosci:
+    return usluga.zapisz_czynnosc(k, ZapiszCzynnosc(Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ, dzien, Decimal(wartosc)))
+
+
+def test_zapis_z_dnia_z_przyszlosci_jest_odmowa(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        _zapis(k, date(2026, 11, 11), "3000.50")
+    assert blad.value.kod == "pcc.dzien_z_przyszlosci"
+
+
+def test_zapis_z_dzisiejszego_dnia_przechodzi(k: Kontekst) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "3000.50")
+    assert wynik.czynnosc.podatek == Decimal("60")
+
+
+@pytest.mark.parametrize("wartosc", ["0", "-5", "3000.005"], ids=["zero", "ujemna", "ulamek-grosza"])
+def test_wartosc_niedodatnia_lub_ulamek_grosza_jest_odmowa(k: Kontekst, wartosc: str) -> None:
+    with pytest.raises(Odmowa) as blad:
+        _zapis(k, date(2026, 11, 10), wartosc)
+    assert blad.value.kod == "pcc.wartosc_niedodatnia"
+
+
+def test_zwolnienie_daje_zero_bez_terminu_i_bez_zobowiazania(k: Kontekst) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "3000.00")
+    assert wynik.czynnosc.podatek == Decimal("0")
+    assert wynik.czynnosc.termin is None
+    assert usluga.zobowiazania(k, Okres.miesiac(2026, 11)) == ()
+
+
+def test_zapis_pokazuje_w_liscie_podatek_i_termin(k: Kontekst) -> None:
+    _zapis(k, date(2026, 11, 10), "3000.50")
+    lista = usluga.lista_czynnosci(k).czynnosci
+    assert len(lista) == 1
+    assert lista[0].podatek == Decimal("60")
+    assert lista[0].termin is not None
+    assert lista[0].termin.dzien == date(2026, 11, 24)
+
+
+def test_zobowiazanie_za_listopad_dla_przykladu_3_to_jedna_pozycja_60_zl(k: Kontekst) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "3000.50")
+    zobowiazania = usluga.zobowiazania(k, Okres.miesiac(2026, 11))
+    assert len(zobowiazania) == 1
+    zobowiazanie = zobowiazania[0]
+    assert zobowiazanie.klucz == "pcc.zaplata"
+    assert zobowiazanie.kwota == Decimal("60")
+    assert zobowiazanie.termin.dzien == date(2026, 11, 24)
+    assert zobowiazanie.encja == "czynnosc_cywilnoprawna"
+    assert zobowiazanie.encja_id == str(wynik.czynnosc.id)
+    assert zobowiazanie.zostalo is None
+    assert zobowiazanie.zalatwiono is None
+
+
+def test_zobowiazanie_nie_pojawia_sie_poza_okresem(k: Kontekst) -> None:
+    _zapis(k, date(2026, 11, 10), "3000.50")
+    assert usluga.zobowiazania(k, Okres.miesiac(2026, 12)) == ()
+
+
+def test_wycofanie_zdejmuje_z_listy_i_zobowiazan_a_drugie_daje_odmowe(k: Kontekst) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "3000.50")
+    usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "pomyłka w kwocie"))
+    assert usluga.lista_czynnosci(k).czynnosci == ()
+    assert usluga.zobowiazania(k, Okres.miesiac(2026, 11)) == ()
+    with pytest.raises(Odmowa) as blad:
+        usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "drugi raz"))
+    assert blad.value.kod == "pcc.juz_wycofana"
+
+
+def test_wycofanie_bez_powodu_jest_odmowa(k: Kontekst) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "3000.50")
+    with pytest.raises(Odmowa) as blad:
+        usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "   "))
+    assert blad.value.kod == "pcc.brak_powodu_wycofania"
+
+
+def test_wycofanie_nieznanego_numeru_jest_odmowa(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga.wycofaj_czynnosc(k, WycofajCzynnosc(999, "nie ma takiej"))
+    assert blad.value.kod == "pcc.nieznana_czynnosc"
+
+
+def test_dziennik_ma_jeden_wpis_na_zapis_i_jeden_na_wycofanie(k: Kontekst, conn: sqlite3.Connection) -> None:
+    wynik = _zapis(k, date(2026, 11, 10), "3000.50")
+    usluga.wycofaj_czynnosc(k, WycofajCzynnosc(wynik.czynnosc.id, "pomyłka w kwocie"))
+    wpisy = wpisy_polecenia(conn, ID_POLECENIA_TESTOWY)
+    assert [wpis.operacja for wpis in wpisy] == ["pcc.czynnosc_zapisz", "pcc.czynnosc_wycofaj"]
+    assert wpisy[1].powod == "pomyłka w kwocie"
+
+
+def test_baza_nie_pozwala_usunac_zapisanej_czynnosci(k: Kontekst, conn: sqlite3.Connection) -> None:
+    _zapis(k, date(2026, 11, 10), "3000.50")
+    with pytest.raises(sqlite3.IntegrityError, match="baza.zapis_nieusuwalny"):
+        conn.execute("DELETE FROM czynnosc_cywilnoprawna")
+
+
+SPOLKA_CYWILNA = Cechy(
+    forma=Forma.SPOLKA_CYWILNA,
+    ksiega=Ksiega.KPIR,
+    opodatkowanie=Opodatkowanie.U_WSPOLNIKOW,
+    vat=StatusVat.CZYNNY,
+)
+
+
+def _spolka_z_przepisami(k: Kontekst) -> Kontekst:
+    # Firma spółki cywilnej i prawdziwe przepisy, bo reguły zmiany i pożyczki ujawnionej czytają klucze spoza `PrzepisyPcc`.
+    firma = replace(
+        firma_testowa(), okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=SPOLKA_CYWILNA),)
+    )
+    return replace(k, firma=firma, przepisy=wczytaj_przepisy())
+
+
+def test_rodzaje_pokazuja_zakup_liczony_a_zmiana_dla_jdg_nie_dotyczy(k: Kontekst) -> None:
+    stany = {r.rodzaj: r.dostepnosc.stan for r in usluga.rodzaje(k, date(2026, 11, 10))}
+    assert stany[Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ] is Stan.LICZY
+    assert stany[Rodzaj.POZYCZKA_UJAWNIONA] is Stan.LICZY
+    assert stany[Rodzaj.ZMIANA_UMOWY_SPOLKI] is Stan.NIE_DOTYCZY
+
+
+def test_kazdy_rodzaj_ma_nazwe_i_regule() -> None:
+    for rodzaj in Rodzaj:
+        assert usluga.nazwa_rodzaju(rodzaj)
+        assert wybor_dla(rodzaj).klucz.startswith("pcc.")
+
+
+def test_zmiana_umowy_spolki_zapisuje_i_odczytuje_pola_uzywania(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.ZMIANA_UMOWY_SPOLKI,
+            date(2026, 11, 10),
+            Decimal("50000.00"),
+            oplaty=Decimal("0.00"),
+            rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+            czas_uzywania=CzasUzywania.OKRESLONY,
+        ),
+    )
+    # Przy nieodpłatnym używaniu nic się nie odlicza: 50 000 x 0,04 = 2000, x 0,005 = 10 zł.
+    assert wynik.czynnosc.podatek == Decimal("10")
+    assert wynik.czynnosc.termin is not None
+    assert wynik.czynnosc.termin.dzien == date(2026, 11, 24)
+    wiersz = baza.wczytaj(kk.conn, wynik.id)
+    assert wiersz is not None
+    assert wiersz.dane.rodzaj is Rodzaj.ZMIANA_UMOWY_SPOLKI
+    assert wiersz.dane.oplaty == Decimal("0.00")
+    assert wiersz.dane.rodzaj_zmiany is RodzajZmiany.UZYWANIE_NIEODPLATNE
+    assert wiersz.dane.czas_uzywania is CzasUzywania.OKRESLONY
+    assert [czynnosc.id for czynnosc in usluga.lista_czynnosci(kk).czynnosci] == [wynik.id]
+
+
+def test_uzywanie_z_oplatami_wiekszymi_od_zera_jest_odmowa(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k)
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(
+            kk,
+            ZapiszCzynnosc(
+                Rodzaj.ZMIANA_UMOWY_SPOLKI,
+                date(2026, 11, 10),
+                Decimal("50000.00"),
+                oplaty=Decimal("500.00"),
+                rodzaj_zmiany=RodzajZmiany.UZYWANIE_NIEODPLATNE,
+                czas_uzywania=CzasUzywania.OKRESLONY,
+            ),
+        )
+    assert (blad.value.kod, blad.value.pole) == ("pcc.oplaty_bez_odliczenia", "oplaty")
+
+
+def test_pozyczka_ujawniona_zapisuje_i_odczytuje_dzien_umowy(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_UJAWNIONA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.INNY,
+            dzien_umowy=date(2026, 10, 1),
+            podatek_zaplacony=False,
+        ),
+    )
+    # Ręcznie: 10 000 x 0,20 = 2000 zł, termin 14 dni od umowy 1.10.2026 to 15.10.2026.
+    assert wynik.czynnosc.podatek == Decimal("2000")
+    assert wynik.czynnosc.termin is not None
+    assert wynik.czynnosc.termin.dzien == date(2026, 10, 15)
+    wiersz = baza.wczytaj(kk.conn, wynik.id)
+    assert wiersz is not None
+    assert wiersz.dane.rodzaj is Rodzaj.POZYCZKA_UJAWNIONA
+    assert wiersz.dane.dzien_umowy == date(2026, 10, 1)
+    assert wiersz.dane.pozyczkodawca is Pozyczkodawca.INNY
+
+
+def test_pozyczka_ujawniona_po_koncu_pieciu_lat_liczy_termin_od_powolania(k: Kontekst) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy(), zegar=Zegar(datetime(2032, 1, 15, 12, 0, tzinfo=WARSZAWA)))
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_UJAWNIONA,
+            date(2032, 1, 15),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.INNY,
+            dzien_umowy=date(2026, 3, 10),
+            podatek_zaplacony=False,
+        ),
+    )
+    # Powołanie 15.01.2032 jest po 31.12.2031, więc termin to 14 dni od powołania: 29.01.2032.
+    assert wynik.czynnosc.termin is not None
+    assert wynik.czynnosc.termin.dzien == date(2032, 1, 29)
+
+
+def test_pole_innego_rodzaju_jest_odmowa(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(
+            k,
+            ZapiszCzynnosc(
+                Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ,
+                date(2026, 11, 10),
+                Decimal("3000.50"),
+                rodzaj_zmiany=RodzajZmiany.WKLAD,
+            ),
+        )
+    assert blad.value.kod == "pcc.pole_nie_dotyczy"
+    assert blad.value.pole == "rodzaj_zmiany"
+
+
+def test_podatek_zaplacony_zapisuje_sie_i_przechodzi_przez_cofniecie(k: Kontekst, conn: sqlite3.Connection) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_UJAWNIONA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.INNY,
+            dzien_umowy=date(2026, 10, 1),
+            podatek_zaplacony=True,
+        ),
+    )
+    wiersz = baza.wczytaj(conn, wynik.id)
+    assert wiersz is not None
+    assert wiersz.dane.podatek_zaplacony is True
+    usluga.wycofaj_czynnosc(kk, WycofajCzynnosc(wynik.id, "pomyłka w pytaniu"))
+    # Wiersz cofający powtarza dane cofanego, w tym zapłacony podatek.
+    cofajacy = conn.execute("SELECT podatek_zaplacony FROM czynnosc_cywilnoprawna WHERE cofa_id = ?", (wynik.id,))
+    assert cofajacy.fetchone() == (1,)
+
+
+def test_podatek_zaplacony_przy_zakupie_jest_odmowa(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga.zapisz_czynnosc(
+            k,
+            ZapiszCzynnosc(
+                Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ,
+                date(2026, 11, 10),
+                Decimal("3000.50"),
+                podatek_zaplacony=True,
+            ),
+        )
+    assert (blad.value.kod, blad.value.pole) == ("pcc.pole_nie_dotyczy", "podatek_zaplacony")
+
+
+def test_oprocentowana_zapisuje_sie_przy_pozyczce_ujawnionej_od_podatnika_vat(k: Kontekst, conn: sqlite3.Connection) -> None:
+    kk = replace(k, przepisy=wczytaj_przepisy())
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_UJAWNIONA,
+            date(2026, 11, 10),
+            Decimal("10000.00"),
+            pozyczkodawca=Pozyczkodawca.PODATNIK_VAT,
+            oprocentowana=True,
+            dzien_umowy=date(2026, 10, 1),
+        ),
+    )
+    wiersz = baza.wczytaj(conn, wynik.id)
+    assert wiersz is not None
+    assert wiersz.dane.oprocentowana is True
+
+
+def test_zero_zl_z_terminem_daje_obowiazek_pcc3_bez_kwoty(k: Kontekst) -> None:
+    # Pożyczka wspólnika 50 zł w spółce cywilnej daje 0,25 zł, czyli 0 zł po zaokrągleniu, ale deklarację trzeba złożyć w terminie.
+    kk = _spolka_z_przepisami(k)
+    wynik = usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.POZYCZKA_ZACIAGNIETA,
+            date(2026, 11, 10),
+            Decimal("50.00"),
+            pozyczkodawca=Pozyczkodawca.WSPOLNIK,
+        ),
+    )
+    assert wynik.czynnosc.podatek == Decimal("0")
+    assert wynik.czynnosc.termin is not None
+    zobowiazania = usluga.zobowiazania(kk, Okres.miesiac(2026, 11))
+    assert len(zobowiazania) == 1
+    assert zobowiazania[0].kwota is None
+    assert zobowiazania[0].termin.dzien == date(2026, 11, 24)
+    assert zobowiazania[0].nazwa == "PCC-3 bez zapłaty: pożyczka zaciągnięta z 10.11.2026 (płacą wspólnicy solidarnie)"
+
+
+def test_operacje_pcc_sa_w_rejestrze() -> None:
+    rejestr = Rejestr(moduly=(pcc_operacje,))
+    assert rejestr.operacja("pcc.czynnosc_zapisz").klucz == "pcc.czynnosc_zapisz"
+    assert rejestr.operacja("pcc.czynnosc_wycofaj").klucz == "pcc.czynnosc_wycofaj"
+    assert rejestr.operacja("pcc.czynnosci").klucz == "pcc.czynnosci"
+
+
+def test_lista_czynnosci_ma_kolumne_rodzaj_z_bazy(k: Kontekst) -> None:
+    _zapis(k, date(2026, 11, 10), "3000.50")
+    [czynnosc] = usluga.lista_czynnosci(k).czynnosci
+    assert czynnosc.rodzaj is Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ
+    rejestr = Rejestr(moduly=(pcc_operacje,))
+    kolumny = {kolumna.nazwa: kolumna for kolumna in rejestr.operacja("pcc.czynnosci").wynik.kolumny}
+    assert kolumny["rodzaj"].naglowek == "Rodzaj"
+    assert dict(kolumny["rodzaj"].nazwy)[czynnosc.rodzaj] == usluga.nazwa_rodzaju(czynnosc.rodzaj)
+
+
+def test_zobowiazanie_umowy_spolki_cywilnej_ma_dopisek_wspolnicy_solidarnie(k: Kontekst) -> None:
+    kk = _spolka_z_przepisami(k)
+    usluga.zapisz_czynnosc(
+        kk,
+        ZapiszCzynnosc(
+            Rodzaj.UMOWA_SPOLKI,
+            date(2026, 11, 10),
+            Decimal("20000.00"),
+            forma_umowy=FormaUmowy.PISEMNA,
+            oplaty=Decimal("0.00"),
+        ),
+    )
+    zobowiazania = usluga.zobowiazania(kk, Okres.miesiac(2026, 11))
+    assert [zobowiazanie.nazwa for zobowiazanie in zobowiazania] == [
+        "PCC-3 i zapłata: umowa spółki z 10.11.2026 (płacą wspólnicy solidarnie)"
+    ]

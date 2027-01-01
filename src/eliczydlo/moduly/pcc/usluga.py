@@ -1,0 +1,554 @@
+"""Usługa PCC: zapis, wycofanie i odczyt czynności cywilnoprawnych oraz ich zobowiązania."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import assert_never
+
+from eliczydlo.moduly.pcc import baza
+from eliczydlo.moduly.pcc.dane import (
+    CofnijZbiorcza,
+    Czynnosc,
+    CzynnoscMiesiaca,
+    DaneMajatku,
+    DaneZbiorczej,
+    DeklaracjaRodziny,
+    ListaCzynnosci,
+    PodgladCzynnosci,
+    PodgladWycofania,
+    PodgladZbiorczej,
+    Pozyczkodawca,
+    Rodzaj,
+    RodzajDostepny,
+    WybierzZbiorcza,
+    WycofajCzynnosc,
+    WynikCzynnosci,
+    WynikZbiorczej,
+    ZapiszCzynnosc,
+)
+from eliczydlo.moduly.pcc.reguly import ZAKUP_OD_FIRMY, ZBIORCZA, wybor_dla
+from eliczydlo.silnik import dziennik
+from eliczydlo.silnik.baza.obliczenie import wczytaj_obliczenie, zapisz_obliczenie
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.licz import policz as policz_regule
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.slad import Obliczenie
+from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.zobowiazanie import Zobowiazanie
+
+KODY_ODMOW: tuple[str, ...] = (
+    "pcc.wartosc_niedodatnia",
+    "pcc.dzien_z_przyszlosci",
+    "pcc.nieznana_czynnosc",
+    "pcc.juz_wycofana",
+    "pcc.brak_powodu_wycofania",
+    "pcc.zbiorcza_juz_wybrana",
+    "pcc.zbiorcza_nie_wybrana",
+    "pcc.oplaty_ujemne",
+    "pcc.pole_nie_dotyczy",
+    "pcc.wczesniejsze_ujemne",
+    "pcc.deklaracja_po_terminie",
+    "pcc.deklaracja_jeszcze_w_terminie",
+)
+
+_TABELA = "czynnosc_cywilnoprawna"
+_TABELA_ZBIORCZA = "pcc_deklaracja_zbiorcza"
+_KLUCZ_PODATKU = "podatek"
+_KLUCZ_TERMINU = "pcc.termin_zaplaty"
+_KLUCZ_TERMINU_PO_POWOLANIU = "pcc.termin_po_powolaniu"
+_KLUCZ_TERMINU_ZBIORCZEGO = "pcc.termin_zbiorczy"
+_KLUCZ_SUMY_ZBIORCZEJ = "podatek_razem"
+_KLUCZ_DEKLARACJI_ZWOLNIENIA = "deklaracja_dla_zwolnienia"
+_GROSZ = Decimal("0.01")
+# Uwaga przy czynności przeniesionej: stary program nie zapisał kwoty, więc nie ma ani kwoty, ani zera,
+# a czynności nie ma na liście terminów. Ten sam tekst idzie do kolumny listy i do ostrzeżenia przeniesienia.
+ZDANIE_BRAK_KWOTY_PODATKU = "Stary program nie zapisał kwoty podatku."
+ZDANIE_BRAK_TERMINU = "Tej czynności nie ma na liście terminów, sprawdź zapłatę i PCC-3."
+ZDANIE_PRZENIESIONEJ = f"{ZDANIE_BRAK_KWOTY_PODATKU} {ZDANIE_BRAK_TERMINU}"
+
+
+def nazwa_rodzaju(rodzaj: Rodzaj) -> str:
+    match rodzaj:
+        case Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ:
+            return "zakup od osoby prywatnej"
+        case Rodzaj.POZYCZKA_ZACIAGNIETA:
+            return "pożyczka zaciągnięta"
+        case Rodzaj.POZYCZKA_UDZIELONA:
+            return "pożyczka udzielona"
+        case Rodzaj.UMOWA_SPOLKI:
+            return "umowa spółki"
+        case Rodzaj.ZMIANA_UMOWY_SPOLKI:
+            return "zmiana umowy spółki"
+        case Rodzaj.POZYCZKA_UJAWNIONA:
+            return "pożyczka ujawniona w kontroli"
+        case _:
+            assert_never(rodzaj)
+
+
+# Pola o osobie z I grupy; przy pożyczkach pokazuje je formularz, a `_sprawdz_pola_osoby` decyduje o ich wartości.
+_POLA_OSOBY = frozenset(
+    {"wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja"}
+)
+
+
+def pola_rodzaju(rodzaj: Rodzaj) -> frozenset[str]:
+    # Pola wspólne (rodzaj, dzien, wartosc) są zawsze. Pole innego rodzaju czynności nie wchodzi do rachunku,
+    # więc usługa odmawia zamiast je pominąć. Formularz pokazuje dokładnie te pola i zapis je przyjmuje.
+    match rodzaj:
+        case Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ:
+            return frozenset()
+        case Rodzaj.POZYCZKA_ZACIAGNIETA:
+            # Od podatnika VAT pole oprocentowania decyduje, czy PCC się należy.
+            return frozenset({"pozyczkodawca", "oprocentowana"}) | _POLA_OSOBY
+        case Rodzaj.POZYCZKA_UDZIELONA:
+            return frozenset({"oprocentowana"})
+        case Rodzaj.UMOWA_SPOLKI:
+            return frozenset({"forma_umowy", "oplaty"})
+        case Rodzaj.ZMIANA_UMOWY_SPOLKI:
+            return frozenset({"forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"})
+        case Rodzaj.POZYCZKA_UJAWNIONA:
+            # Odsetki decydują, czy pożyczka od podatnika VAT leży w VAT, a zapłacony podatek zmienia stawkę z art. 7 ust. 5 pkt 1.
+            return frozenset({"pozyczkodawca", "dzien_umowy", "oprocentowana", "podatek_zaplacony"}) | _POLA_OSOBY
+        case _:
+            assert_never(rodzaj)
+
+
+def zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> WynikCzynnosci:
+    _sprawdz_zapis(k, p)
+    obliczenie = _policz(k, p)
+    _sprawdz_deklaracji(k, p, obliczenie)
+    teraz = k.zegar.teraz()
+    with transakcja(k.conn):
+        obliczenie_id = zapisz_obliczenie(
+            k.conn,
+            obliczenie,
+            rodzaj=wybor_dla(p.rodzaj).klucz,
+            okres=Okres(p.dzien, p.dzien),
+            teraz=teraz,
+        )
+        czynnosc_id = baza.dodaj(k.conn, p.dzien, p.dane(), obliczenie_id, teraz)
+        dziennik.zapisz(k, "pcc.czynnosc_zapisz", _TABELA, czynnosc_id, None, p.dane())
+    wiersz = baza.wczytaj(k.conn, czynnosc_id)
+    if wiersz is None:
+        raise ValueError(f"Czynność {czynnosc_id} zapisana w tej transakcji nie jest odczytywalna.")
+    return WynikCzynnosci(czynnosc_id, _czynnosc(k, wiersz), f"Zapisano czynność z {_data(p.dzien)}.")
+
+
+def podglad_zapisz_czynnosc(k: Kontekst, p: ZapiszCzynnosc) -> PodgladCzynnosci:
+    _sprawdz_zapis(k, p)
+    obliczenie = _policz(k, p)
+    _sprawdz_deklaracji(k, p, obliczenie)
+    return PodgladCzynnosci(p.dzien, p.dane(), obliczenie)
+
+
+def wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> WynikCzynnosci:
+    wiersz = _sprawdz_wycofanie(k, p)
+    teraz = k.zegar.teraz()
+    with transakcja(k.conn):
+        nowy_id = baza.dodaj_cofniecie(k.conn, wiersz.id, p.powod, teraz)
+        dziennik.zapisz(k, "pcc.czynnosc_wycofaj", _TABELA, nowy_id, wiersz.dane, None, powod=p.powod)
+    return WynikCzynnosci(wiersz.id, _czynnosc(k, wiersz), f"Wycofano czynność z {_data(wiersz.dzien)}.")
+
+
+def podglad_wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> PodgladWycofania:
+    wiersz = _sprawdz_wycofanie(k, p)
+    return PodgladWycofania(_czynnosc(k, wiersz), p.powod)
+
+
+def lista_czynnosci(k: Kontekst) -> ListaCzynnosci:
+    return ListaCzynnosci(tuple(_czynnosc(k, wiersz) for wiersz in baza.lista(k.conn)))
+
+
+def rodzaje(k: Kontekst, dzien: date) -> tuple[RodzajDostepny, ...]:
+    cechy = k.firma.na_dzien(dzien)
+    return tuple(RodzajDostepny(rodzaj, wybor_dla(rodzaj).dostepnosc(cechy, dzien)) for rodzaj in Rodzaj)
+
+
+def wybierz_zbiorcza(k: Kontekst, p: WybierzZbiorcza) -> WynikZbiorczej:
+    okres = Okres.miesiac(p.rok, p.miesiac)
+    _sprawdz_niewybrana(k, _klucz_miesiaca(okres))
+    obliczenie = _policz_zbiorcza(k, okres, _czynnosci_zbiorczej(k, okres))
+    teraz = k.zegar.teraz()
+    with transakcja(k.conn):
+        wybor_id = baza.dodaj_zbiorcza(k.conn, _klucz_miesiaca(okres), teraz)
+        dziennik.zapisz(k, "pcc.zbiorcza_wybierz", _TABELA_ZBIORCZA, wybor_id, None, p)
+    return WynikZbiorczej(obliczenie, f"Wybrano zbiorczą deklarację za {_miesiac_tekst(okres)}.")
+
+
+def podglad_wybierz_zbiorcza(k: Kontekst, p: WybierzZbiorcza) -> PodgladZbiorczej:
+    okres = Okres.miesiac(p.rok, p.miesiac)
+    _sprawdz_niewybrana(k, _klucz_miesiaca(okres))
+    czynnosci = _czynnosci_zbiorczej(k, okres)
+    return PodgladZbiorczej(czynnosci, _policz_zbiorcza(k, okres, czynnosci))
+
+
+def cofnij_zbiorcza(k: Kontekst, p: CofnijZbiorcza) -> None:
+    okres = Okres.miesiac(p.rok, p.miesiac)
+    wybor_id = baza.aktywny_wybor(k.conn, _klucz_miesiaca(okres))
+    if wybor_id is None:
+        raise Odmowa(
+            "pcc.zbiorcza_nie_wybrana",
+            "Nie wybrano zbiorczej deklaracji.",
+            "Nic nie trzeba cofać.",
+            pole=None,
+        )
+    if not p.powod.strip():
+        raise Odmowa("pcc.brak_powodu_wycofania", "Podaj powód wycofania.", "Wpisz jedno zdanie.", pole="powod")
+    # Cofnięcia nie sprawdza się regułą, bo wybór trzeba dać się cofnąć także wtedy, gdy warunek już nie jest spełniony.
+    teraz = k.zegar.teraz()
+    with transakcja(k.conn):
+        cofniecie_id = baza.dodaj_cofniecie_zbiorcza(k.conn, wybor_id, p.powod, teraz)
+        dziennik.zapisz(
+            k,
+            "pcc.zbiorcza_cofnij",
+            _TABELA_ZBIORCZA,
+            cofniecie_id,
+            WybierzZbiorcza(p.rok, p.miesiac),
+            None,
+            powod=p.powod,
+        )
+
+
+def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+    wynik: list[Zobowiazanie] = []
+    zbiorcze: set[str] = set()
+    for klucz in baza.wybrane_miesiace(k.conn):
+        miesiac = _okres_klucza(klucz)
+        # Zbiorcza pozycja wchodzi do okresu, który obejmuje ostatni dzień miesiąca, bo na ten dzień reguła ją liczy.
+        if not okres.od <= miesiac.do <= okres.do:
+            continue
+        zobowiazanie = _zobowiazanie_zbiorcze(k, miesiac)
+        if zobowiazanie is not None:
+            wynik.append(zobowiazanie)
+            zbiorcze.add(klucz)
+    for wiersz in baza.lista(k.conn):
+        if not okres.od <= wiersz.dzien <= okres.do:
+            continue
+        czynnosc = _czynnosc(k, wiersz)
+        # Czynność zbiorczej deklaracji jest już w pozycji miesiąca, a pożyczka wspólnika zostaje osobno.
+        if _klucz_dnia(wiersz.dzien) in zbiorcze and _wchodzi_do_zbiorczej(czynnosc):
+            continue
+        if czynnosc.podatek is None or czynnosc.termin is None:
+            continue
+        # Zwolnienie z warunkiem PCC-3 nie ma kwoty, bo podatek wynosi 0, a obowiązek złożenia deklaracji zostaje.
+        if _deklaracja_dla_zwolnienia(czynnosc.obliczenie):
+            wynik.append(
+                Zobowiazanie(
+                    klucz="pcc.zaplata",
+                    nazwa=f"PCC-3 bez zapłaty, warunek zwolnienia pożyczki od rodziny z {_data(wiersz.dzien)}",
+                    kwota=None,
+                    termin=czynnosc.termin,
+                    encja=_TABELA,
+                    encja_id=str(wiersz.id),
+                )
+            )
+            continue
+        # Podatek 0 zł po zaokrągleniu nadal daje obowiązek PCC-3 w terminie, bez kwoty do zapłaty. Zwolnienie bez terminu nie dochodzi tu wcale.
+        if czynnosc.podatek == 0:
+            wynik.append(
+                Zobowiazanie(
+                    klucz="pcc.zaplata",
+                    nazwa=_nazwa_zobowiazania(wiersz, czynnosc, zaplata=False),
+                    kwota=None,
+                    termin=czynnosc.termin,
+                    encja=_TABELA,
+                    encja_id=str(wiersz.id),
+                )
+            )
+            continue
+        wynik.append(
+            Zobowiazanie(
+                klucz="pcc.zaplata",
+                nazwa=_nazwa_zobowiazania(wiersz, czynnosc, zaplata=True),
+                kwota=czynnosc.podatek,
+                termin=czynnosc.termin,
+                encja=_TABELA,
+                encja_id=str(wiersz.id),
+            )
+        )
+    return tuple(wynik)
+
+
+def _zobowiazanie_zbiorcze(k: Kontekst, okres: Okres) -> Zobowiazanie | None:
+    try:
+        obliczenie = _policz_zbiorcza(k, okres, _czynnosci_zbiorczej(k, okres))
+    except Odmowa:
+        # Gdy warunek przestał być spełniony, czynności wracają do osobnych pozycji z własnymi terminami.
+        return None
+    termin = obliczenie.termin(_KLUCZ_TERMINU_ZBIORCZEGO)
+    if termin is None:
+        raise ValueError("Zbiorcza deklaracja bez terminu to błąd programu.")
+    return Zobowiazanie(
+        klucz="pcc.zaplata",
+        nazwa=f"PCC zbiorcza za {_miesiac_tekst(okres)}",
+        kwota=obliczenie.kwota(_KLUCZ_SUMY_ZBIORCZEJ).wartosc,
+        termin=termin,
+        encja=_TABELA_ZBIORCZA,
+        encja_id=_klucz_miesiaca(okres),
+    )
+
+
+def _sprawdz_niewybrana(k: Kontekst, klucz: str) -> None:
+    if baza.aktywny_wybor(k.conn, klucz) is not None:
+        raise Odmowa(
+            "pcc.zbiorcza_juz_wybrana",
+            "Ta deklaracja jest już wybrana.",
+            "Nic nie trzeba robić.",
+            pole=None,
+        )
+
+
+def _czynnosci_zbiorczej(k: Kontekst, okres: Okres) -> tuple[Czynnosc, ...]:
+    # Czynności idą w kolejności dnia i numeru, jak w liście czynności.
+    wynik: list[Czynnosc] = []
+    for wiersz in baza.lista(k.conn):
+        if okres.od <= wiersz.dzien <= okres.do:
+            czynnosc = _czynnosc(k, wiersz)
+            if _wchodzi_do_zbiorczej(czynnosc):
+                wynik.append(czynnosc)
+    return tuple(wynik)
+
+
+def _nazwa_zobowiazania(wiersz: baza.WierszCzynnosci, czynnosc: Czynnosc, *, zaplata: bool) -> str:
+    opis = "PCC-3 i zapłata" if zaplata else "PCC-3 bez zapłaty"
+    nazwa = f"{opis}: {nazwa_rodzaju(wiersz.dane.rodzaj)} z {_data(wiersz.dzien)}"
+    if _platnik_wspolnicy(czynnosc.obliczenie):
+        return f"{nazwa} (płacą wspólnicy solidarnie)"
+    return nazwa
+
+
+def _platnik_wspolnicy(obliczenie: Obliczenie | None) -> bool:
+    return obliczenie is not None and any(
+        ustalenie.klucz == "platnik" and ustalenie.wartosc == "wspólnicy solidarnie"
+        for ustalenie in obliczenie.ustalenia
+    )
+
+
+def _deklaracja_dla_zwolnienia(obliczenie: Obliczenie | None) -> bool:
+    return obliczenie is not None and any(
+        ustalenie.klucz == _KLUCZ_DEKLARACJI_ZWOLNIENIA for ustalenie in obliczenie.ustalenia
+    )
+
+
+def _wchodzi_do_zbiorczej(czynnosc: Czynnosc) -> bool:
+    # Wchodzi tylko czynność z terminem firmy, czyli z podatkiem do zapłaty. Pożyczka wspólnika spółki cywilnej
+    # to zmiana umowy spółki, więc zostaje osobno. Zwolnienie z warunkiem PCC-3 ma własny termin, który deklaracja
+    # miesięczna może przeoczyć, więc też zostaje osobno.
+    if czynnosc.podatek is None or czynnosc.termin is None or _deklaracja_dla_zwolnienia(czynnosc.obliczenie):
+        return False
+    dane = czynnosc.dane
+    if dane.rodzaj is Rodzaj.ZAKUP_OD_OSOBY_PRYWATNEJ:
+        return True
+    return dane.rodzaj is Rodzaj.POZYCZKA_ZACIAGNIETA and dane.pozyczkodawca is not Pozyczkodawca.WSPOLNIK
+
+
+def _policz_zbiorcza(k: Kontekst, okres: Okres, czynnosci: tuple[Czynnosc, ...]) -> Obliczenie:
+    # Deklaracja zbiorcza jest za cały miesiąc, więc data obliczeń to ostatni dzień okresu.
+    return policz_regule(
+        ZBIORCZA,
+        _dane_zbiorczej(czynnosci),
+        cechy=k.firma.na_dzien(okres.do),
+        na_dzien=okres.do,
+        przepisy=k.przepisy,
+    )
+
+
+def _dane_zbiorczej(czynnosci: tuple[Czynnosc, ...]) -> DaneZbiorczej:
+    wiersze: list[CzynnoscMiesiaca] = []
+    for czynnosc in czynnosci:
+        if czynnosc.podatek is None:
+            # `_wchodzi_do_zbiorczej` nie przepuszcza czynności bez podatku, więc to błąd programu.
+            raise ValueError(f"Czynność {czynnosc.id} bez podatku nie wchodzi do zbiorczej deklaracji.")
+        wiersze.append(CzynnoscMiesiaca(czynnosc.id, czynnosc.dzien, czynnosc.podatek))
+    return DaneZbiorczej(tuple(wiersze))
+
+
+def _okres_klucza(klucz: str) -> Okres:
+    return Okres.miesiac(int(klucz[:4]), int(klucz[5:]))
+
+
+def _klucz_miesiaca(okres: Okres) -> str:
+    return _klucz_dnia(okres.od)
+
+
+def _klucz_dnia(dzien: date) -> str:
+    return f"{dzien.year:04d}-{dzien.month:02d}"
+
+
+def _miesiac_tekst(okres: Okres) -> str:
+    return f"{okres.od.month:02d}.{okres.od.year}"
+
+
+def podatek_od_firmy(k: Kontekst, rzeczy: Decimal, prawa: Decimal, dzien: date) -> Obliczenie:
+    # Doradca liczy podatek kupującego od majątku firmy, więc nic tu nie zapisuje i dzień może być z przyszłości.
+    _sprawdz_majatek(rzeczy, prawa)
+    return policz_regule(
+        ZAKUP_OD_FIRMY,
+        DaneMajatku(rzeczy, prawa),
+        cechy=k.firma.na_dzien(dzien),
+        na_dzien=dzien,
+        przepisy=k.przepisy,
+    )
+
+
+def _sprawdz_majatek(rzeczy: Decimal, prawa: Decimal) -> None:
+    for pole, kwota in (("rzeczy", rzeczy), ("prawa", prawa)):
+        if kwota < 0 or kwota != kwota.quantize(_GROSZ):
+            raise Odmowa(
+                "pcc.wartosc_niedodatnia",
+                "Wartość musi być większa od zera, z dokładnością do grosza.",
+                "Popraw kwotę.",
+                pole=pole,
+            )
+    if rzeczy == 0 and prawa == 0:
+        raise Odmowa(
+            "pcc.wartosc_niedodatnia",
+            "Wartość musi być większa od zera, z dokładnością do grosza.",
+            "Popraw kwotę.",
+            pole="rzeczy",
+        )
+
+
+def _sprawdz_deklaracji(k: Kontekst, p: ZapiszCzynnosc, obliczenie: Obliczenie) -> None:
+    # Stan PCC-3 wpływa na wynik tylko przy pożyczce od najbliższej rodziny z przelewem i bez aktu, więc tylko tam go sprawdzamy.
+    if p.rodzaj is not Rodzaj.POZYCZKA_ZACIAGNIETA or p.deklaracja is None:
+        return
+    if p.akt_notarialny is not False or p.osoba_z_art_4a is not True or p.pieniadze_na_rachunek is not True:
+        return
+    termin = obliczenie.termin(_KLUCZ_TERMINU)
+    if termin is None:
+        return
+    dzis = k.zegar.dzis()
+    if p.deklaracja is DeklaracjaRodziny.DO_ZLOZENIA and dzis > termin.dzien:
+        raise Odmowa(
+            "pcc.deklaracja_po_terminie",
+            "Termin 14 dni na PCC-3 już minął.",
+            "Zaznacz, czy deklarację złożono w terminie.",
+            pole="deklaracja",
+        )
+    if p.deklaracja is DeklaracjaRodziny.PO_TERMINIE and dzis <= termin.dzien:
+        raise Odmowa(
+            "pcc.deklaracja_jeszcze_w_terminie",
+            "Termin na PCC-3 jeszcze trwa.",
+            "Zaznacz „do złożenia” i złóż deklarację przed terminem.",
+            pole="deklaracja",
+        )
+
+
+def _sprawdz_pola_osoby(p: ZapiszCzynnosc) -> None:
+    # Pola o osobie z I grupy dotyczą tylko pożyczki zaciągniętej albo ujawnionej od takiej osoby.
+    # Akt notarialny dotyczy też pożyczki zaciągniętej od innej osoby albo podatnika VAT (art. 10 ust. 2).
+    z_i_grupy = (
+        p.rodzaj in (Rodzaj.POZYCZKA_ZACIAGNIETA, Rodzaj.POZYCZKA_UJAWNIONA)
+        and p.pozyczkodawca is Pozyczkodawca.I_GRUPA
+    )
+    akt_dozwolony = z_i_grupy or (
+        p.rodzaj is Rodzaj.POZYCZKA_ZACIAGNIETA
+        and p.pozyczkodawca in (Pozyczkodawca.INNY, Pozyczkodawca.PODATNIK_VAT)
+    )
+    for pole, wypelnione, dozwolone in (
+        ("wczesniej_od_tej_osoby", p.wczesniej_od_tej_osoby is not None, z_i_grupy),
+        ("akt_notarialny", p.akt_notarialny is not None, akt_dozwolony),
+        ("osoba_z_art_4a", p.osoba_z_art_4a is not None, z_i_grupy),
+        ("pieniadze_na_rachunek", p.pieniadze_na_rachunek is not None, z_i_grupy),
+        ("deklaracja", p.deklaracja is not None, z_i_grupy),
+    ):
+        if wypelnione and not dozwolone:
+            raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole=pole)
+    wczesniej = p.wczesniej_od_tej_osoby
+    if wczesniej is not None and (wczesniej < 0 or wczesniej != wczesniej.quantize(_GROSZ)):
+        raise Odmowa(
+            "pcc.wczesniejsze_ujemne",
+            "Kwota wcześniejsza nie może być ujemna i ma mieć pełne grosze.",
+            "Popraw kwotę.",
+            pole="wczesniej_od_tej_osoby",
+        )
+
+
+def _sprawdz_zapis(k: Kontekst, p: ZapiszCzynnosc) -> None:
+    if p.wartosc <= 0 or p.wartosc != p.wartosc.quantize(_GROSZ):
+        raise Odmowa(
+            "pcc.wartosc_niedodatnia",
+            "Wartość musi być większa od zera, z dokładnością do grosza.",
+            "Popraw kwotę.",
+            pole="wartosc",
+        )
+    dozwolone = pola_rodzaju(p.rodzaj)
+    for pole, wypelnione in (
+        ("pozyczkodawca", p.pozyczkodawca is not None),
+        ("oprocentowana", p.oprocentowana is not None),
+        ("forma_umowy", p.forma_umowy is not None),
+        ("oplaty", p.oplaty is not None),
+        ("rodzaj_zmiany", p.rodzaj_zmiany is not None),
+        ("czas_uzywania", p.czas_uzywania is not None),
+        ("czesc_zwolniona", p.czesc_zwolniona is not None),
+        ("dzien_umowy", p.dzien_umowy is not None),
+        ("podatek_zaplacony", p.podatek_zaplacony is not None),
+    ):
+        if wypelnione and pole not in dozwolone:
+            raise Odmowa("pcc.pole_nie_dotyczy", "To pole nie dotyczy wybranej czynności.", "Wyczyść pole.", pole=pole)
+    _sprawdz_pola_osoby(p)
+    if p.oplaty is not None and (p.oplaty < 0 or p.oplaty != p.oplaty.quantize(_GROSZ)):
+        raise Odmowa(
+            "pcc.oplaty_ujemne",
+            "Opłaty nie mogą być ujemne i mają mieć pełne grosze.",
+            "Popraw kwotę.",
+            pole="oplaty",
+        )
+    if p.dzien > k.zegar.dzis():
+        raise Odmowa("pcc.dzien_z_przyszlosci", "Ta data jeszcze nie nastąpiła.", "Wpisz dzień zawarcia umowy.", pole="dzien")
+
+
+def _sprawdz_wycofanie(k: Kontekst, p: WycofajCzynnosc) -> baza.WierszCzynnosci:
+    wiersz = baza.wczytaj(k.conn, p.czynnosc_id)
+    if wiersz is None:
+        raise Odmowa(
+            "pcc.nieznana_czynnosc",
+            "Nie ma czynności o tym numerze.",
+            "Wybierz czynność z listy.",
+            pole="czynnosc_id",
+        )
+    if wiersz.cofnieta:
+        raise Odmowa("pcc.juz_wycofana", "Ta czynność jest już wycofana.", "Nic nie trzeba robić.", pole="czynnosc_id")
+    if not p.powod.strip():
+        raise Odmowa("pcc.brak_powodu_wycofania", "Podaj powód wycofania.", "Wpisz jedno zdanie.", pole="powod")
+    return wiersz
+
+
+def _policz(k: Kontekst, p: ZapiszCzynnosc) -> Obliczenie:
+    return policz_regule(
+        wybor_dla(p.rodzaj),
+        p.dane(),
+        cechy=k.firma.na_dzien(p.dzien),
+        na_dzien=p.dzien,
+        przepisy=k.przepisy,
+    )
+
+
+def _czynnosc(k: Kontekst, wiersz: baza.WierszCzynnosci) -> Czynnosc:
+    obliczenie = None if wiersz.obliczenie_id is None else wczytaj_obliczenie(k.conn, wiersz.obliczenie_id)
+    if obliczenie is None:
+        # Czynność przeniesiona ze starego programu nie ma śladu, więc nie ma podatku ani terminu.
+        return Czynnosc(
+            wiersz.id, wiersz.dzien, wiersz.dane, None, None, None, zdanie_o_podatku=ZDANIE_PRZENIESIONEJ
+        )
+    # Ujawniona pożyczka po końcu pięciu lat ma termin liczony od powołania, więc on wygrywa z terminem umowy.
+    termin = obliczenie.termin(_KLUCZ_TERMINU_PO_POWOLANIU)
+    if termin is None:
+        termin = obliczenie.termin(_KLUCZ_TERMINU)
+    return Czynnosc(
+        wiersz.id,
+        wiersz.dzien,
+        wiersz.dane,
+        obliczenie.kwota(_KLUCZ_PODATKU).wartosc,
+        termin,
+        obliczenie,
+    )
+
+
+def _data(dzien: date) -> str:
+    # Dzień bez zera, miesiąc z zerem, jak w zdaniach dla użytkownika: 3.11.2026.
+    return f"{dzien.day}.{dzien.month:02d}.{dzien.year}"
+
