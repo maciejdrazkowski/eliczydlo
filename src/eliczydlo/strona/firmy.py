@@ -8,7 +8,6 @@ ten w każdej bazie jest równy 1.
 from __future__ import annotations
 
 import logging
-import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -17,7 +16,7 @@ from fastapi import FastAPI, Request
 from starlette.responses import RedirectResponse, Response
 
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_ostatnia
-from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik
+from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik_otwarcia
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, wczytaj_rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, stara_baza_firmy
 from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
@@ -284,8 +283,8 @@ def _uzupelnij_znacznik(wpis: WpisFirmy) -> None:
     try:
         stara = stara_baza_firmy(wpis.config)
         if stan_firmy(stara) is StanFirmy.NOWA:
-            uzupelnij_znacznik(stara)
-    except (OSError, sqlite3.Error, Odmowa) as blad:
+            uzupelnij_znacznik_otwarcia(stara)
+    except (OSError, Odmowa) as blad:
         _LOG.warning("Nie udało się uzupełnić znacznika firmy %s: %s", wpis.id, blad)
 
 

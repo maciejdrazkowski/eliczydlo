@@ -1,18 +1,21 @@
 # Los kursów walut w module rdzen. Każda stara kolumna ma typ, a nowe tabele są zgodne z los_tabel.tsv.
 # Nowa tabela kurs_waluty ma kilka źródeł, więc odtworzenie wiąże wiersze przez przeniesienie_id.
 
+# Klucz idzie z `przeniesienie_id`, a nie z nowego wiersza: kilka starych dni może wiązać się z jednym wierszem
+# `kurs_waluty`, a nowy wiersz ma dzień wybrany przez użytkownika. Dzięki temu każdy stary wiersz wraca z własnym kluczem.
 [[tabela]]
 stara = "kurs_ebc_waluty"
 nowe = ["kurs_waluty"]
 klucz = ["rok", "waluta", "dzien_kursu"]
-odtworzenie = """SELECT CAST(k.na AS INTEGER) AS rok, k.w_walucie AS waluta, k.kurs, k.data_kursu AS dzien_kursu, k.zrodlo
+odtworzenie = """SELECT CAST(json_extract(p.stare_id, '$[0]') AS INTEGER) AS rok, json_extract(p.stare_id, '$[1]') AS waluta,
+  json_extract(p.stare_id, '$[2]') AS dzien_kursu, k.kurs, k.zrodlo
   FROM kurs_waluty k
   JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'kurs_ebc_waluty'
   WHERE k.cel = 'sme_waluta'"""
 [tabela.kolumny]
 rok = "CALKOWITA"
 waluta = "TEKST"
-kurs = "KWOTA_WAL"
+kurs = "LICZBA"
 dzien_kursu = "DATA"
 zrodlo = "TEKST"
 entity_id = "ENTITY_ID"
@@ -21,13 +24,14 @@ entity_id = "ENTITY_ID"
 stara = "kurs_euro_sme"
 nowe = ["kurs_waluty"]
 klucz = ["rok", "dzien_kursu"]
-odtworzenie = """SELECT CAST(k.na AS INTEGER) AS rok, k.kurs, k.data_kursu AS dzien_kursu, k.zrodlo
+odtworzenie = """SELECT CAST(json_extract(p.stare_id, '$[0]') AS INTEGER) AS rok, k.kurs,
+  json_extract(p.stare_id, '$[1]') AS dzien_kursu, k.zrodlo
   FROM kurs_waluty k
   JOIN przeniesienie_id p ON p.nowa_tabela = 'kurs_waluty' AND p.nowe_id = k.id AND p.stara_tabela = 'kurs_euro_sme'
   WHERE k.cel = 'sme_euro'"""
 [tabela.kolumny]
 rok = "CALKOWITA"
-kurs = "KWOTA_WAL"
+kurs = "LICZBA"
 dzien_kursu = "DATA"
 zrodlo = "TEKST"
 entity_id = "ENTITY_ID"
@@ -45,7 +49,7 @@ odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, CAST(k.na AS INTEGER)
 id = "CALKOWITA"
 rok = "CALKOWITA"
 dzien_kursu = "DATA"
-kurs = "KWOTA_WAL"
+kurs = "LICZBA"
 tabela = "TEKST"
 data_publikacji = "DATA"
 # Tabela kurs_waluty nie ma kolumny na ten znacznik, więc loader go nie przenosi. Zgłoszone w raporcie.
@@ -62,34 +66,9 @@ odtworzenie = """SELECT k.data_kursu AS dzien, k.kurs AS kurs_pln, k.zrodlo
   WHERE k.cel = 'oss'"""
 [tabela.kolumny]
 dzien = "DATA"
-kurs_pln = "KWOTA_WAL"
+kurs_pln = "LICZBA"
 zrodlo = "TEKST"
 entity_id = "ENTITY_ID"
-
-# Loader scala jednakowe kursy tego samego dnia w jeden wiersz, więc stara strona liczy każdy kurs raz.
-[[kontrola]]
-nazwa = "kursy EBC waluty"
-kolumny = ["kurs_ebc_waluty.kurs"]
-stary = "SELECT group_concat(kurs, ';') FROM (SELECT DISTINCT dzien_kursu, waluta, kurs FROM kurs_ebc_waluty ORDER BY dzien_kursu, waluta)"
-nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_waluta' ORDER BY data_kursu, w_walucie)"
-
-[[kontrola]]
-nazwa = "kursy EURO SME"
-kolumny = ["kurs_euro_sme.kurs"]
-stary = "SELECT group_concat(kurs, ';') FROM (SELECT DISTINCT dzien_kursu, kurs FROM kurs_euro_sme ORDER BY dzien_kursu)"
-nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'sme_euro' ORDER BY data_kursu)"
-
-[[kontrola]]
-nazwa = "kursy małego podatnika"
-kolumny = ["maly_podatnik_kurs.kurs"]
-stary = "SELECT group_concat(kurs, ';') FROM (SELECT DISTINCT dzien_kursu, kurs FROM maly_podatnik_kurs ORDER BY dzien_kursu)"
-nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'maly_podatnik' ORDER BY data_kursu)"
-
-[[kontrola]]
-nazwa = "kursy OSS"
-kolumny = ["oss_kurs_ebc.kurs_pln"]
-stary = "SELECT group_concat(kurs_pln, ';') FROM (SELECT DISTINCT dzien, kurs_pln FROM oss_kurs_ebc ORDER BY dzien)"
-nowy = "SELECT group_concat(kurs, ';') FROM (SELECT kurs FROM kurs_waluty WHERE cel = 'oss' ORDER BY data_kursu)"
 
 # Profile podatkowe: okna z obu starych tabel. Odpowiedzi bez pola w profilu i karta daje odmowę w kodzie modułu.
 [[tabela]]
@@ -303,9 +282,9 @@ obowiazuje_do = "DATA"
 stara = "okres_zawieszenia"
 nowe = ["okres_zawieszenia"]
 klucz = ["id"]
-# `przychody_kasowe` nie ma kolumny w okres_zawieszenia.
+# Odpowiedź o kasowe przychody (0/1/NULL) idzie z `przychody_kasowe` do `przychody_kasowo` nowej tabeli.
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.od, o."do" AS "do", o.podstawa, o.utworzono,
-  o.rejestr, NULL AS przychody_kasowe
+  o.rejestr, o.przychody_kasowo AS przychody_kasowe
   FROM okres_zawieszenia o
   JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_zawieszenia' AND m.nowe_id = o.id AND m.stara_tabela = 'okres_zawieszenia'"""
 [tabela.kolumny]

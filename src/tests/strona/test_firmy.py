@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from starlette.responses import Response
 
+from eliczydlo.przeniesienie import blokada
 from eliczydlo.silnik.baza import migruj, otworz, stan_pliku
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.zegar import Zegar
@@ -602,7 +603,7 @@ def test_blad_zapisu_znacznika_nie_przerywa_otwarcia_firmy(
     def zepsuty(_stara: Path) -> None:
         raise OSError("brak miejsca na dysku")
 
-    monkeypatch.setattr(firmy, "uzupelnij_znacznik", zepsuty)
+    monkeypatch.setattr(blokada, "uzupelnij_znacznik", zepsuty)
 
     with caplog.at_level(logging.WARNING):
         odpowiedz = _otworz_firme(ust, NIP_A, monkeypatch)

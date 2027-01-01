@@ -175,7 +175,6 @@ def test_zlozenie_odtworzenie_zwraca_stare_wartosci(stara: sqlite3.Connection, n
             None,
             "2027-01-02 09:00:00",
             None,
-            None,
         )
     ]
 
@@ -253,7 +252,7 @@ def test_kopia_odtworzenie_zwraca_stare_wartosci(stara: sqlite3.Connection, nowa
     _przenies_kopie(stara, nowa_baza)
 
     assert _wiersze(nowa_baza, _odtworzenie("kopia_zapasowa")) == [
-        (1, "odtworzenie", 0, "kopia.sqlite", "ab12", 512, "dysk-testowy", None, "2027-01-02 10:00:00", None)
+        (1, "odtworzenie", 0, "kopia.sqlite", "ab12", 512, "dysk-testowy", None, "2027-01-02 10:00:00")
     ]
 
 

@@ -28,12 +28,20 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from eliczydlo import wejscie_cli
+from eliczydlo.przeniesienie import blokada
 from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
-from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA
+from eliczydlo.stan_firmy import (
+    NAZWA_NOWEJ_BAZY,
+    NAZWA_ZNACZNIKA,
+    StanFirmy,
+    sciezka_nowej,
+    sciezka_znacznika,
+    stan_firmy,
+)
+from eliczydlo.strona import dziennik
 from eliczydlo.strona import lokalna as modul_lokalnej
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme, wczytaj_rejestr
-from eliczydlo.strona import dziennik
 from eliczydlo.strona.dziennik import zamaskuj
 from eliczydlo.strona.lokalna import (
     NAGLOWEK_KLUCZA,
@@ -54,9 +62,11 @@ KLUCZ_TESTOWY = "klucz-testowy"
 NIP = "1122004005"
 
 
-def _ustawienia(stan: Path, tmp_path: Path, config: Path | None = None) -> UstawieniaStrony:
+def _ustawienia(
+    stan: Path, tmp_path: Path, config: Path | None = None, tryb: Tryb = Tryb.LOKALNY
+) -> UstawieniaStrony:
     return UstawieniaStrony(
-        tryb=Tryb.LOKALNY,
+        tryb=tryb,
         rejestr=tmp_path / "podmioty.toml",
         config=config,
         origin="",
@@ -95,7 +105,7 @@ class _Serwer:
     wynik: list[int]
 
 
-def _uruchom(tmp_path: Path, config: Path | None = None) -> _Serwer:
+def _uruchom(tmp_path: Path, config: Path | None = None, tryb: Tryb = Tryb.LOKALNY) -> _Serwer:
     stan = tmp_path / "stan"
     odczyt, zapis_fd = os.pipe()
     wejscie = os.fdopen(odczyt, "rb")
@@ -104,7 +114,7 @@ def _uruchom(tmp_path: Path, config: Path | None = None) -> _Serwer:
     wynik: list[int] = []
     watek = threading.Thread(
         target=lambda: wynik.append(
-            uruchom_lokalna(_ustawienia(stan, tmp_path, config), False, wejscie, wyjscie)
+            uruchom_lokalna(_ustawienia(stan, tmp_path, config, tryb), False, wejscie, wyjscie)
         ),
         daemon=True,
     )
@@ -568,3 +578,45 @@ def test_ten_sam_nip_pod_innym_configiem_to_komunikat(tmp_path: Path) -> None:
     finally:
         _zakoncz(drugi)
     assert [w.config for w in wczytaj_rejestr(tmp_path / "podmioty.toml")] == [config_a]
+
+
+def test_start_z_configiem_uzupelnia_brakujacy_znacznik(tmp_path: Path) -> None:
+    config = _config_firmy(tmp_path, "NOWA")
+    serwer = _uruchom(tmp_path, config)
+    _zakoncz(serwer)
+
+    stara = tmp_path / NIP / "stara.sqlite"
+    assert json.loads(sciezka_znacznika(stara).read_text(encoding="utf-8"))["stan"] == "przelaczono"
+    # Bez znacznika zniknięcie nowego pliku dałoby STARA; ze znacznikiem firma jest zagubiona.
+    sciezka_nowej(stara).unlink()
+    assert stan_firmy(stara) is StanFirmy.ZAGUBIONA
+
+
+def test_kopia_nie_uzupelnia_znacznika(tmp_path: Path) -> None:
+    _firma_w_rejestrze(tmp_path, "NOWA")
+    config = (tmp_path / NIP / "config.toml").resolve()
+    serwer = _uruchom(tmp_path, config, Tryb.KOPIA)
+    _zakoncz(serwer)
+
+    assert not sciezka_znacznika(tmp_path / NIP / "stara.sqlite").exists()
+
+
+def test_blad_zapisu_znacznika_przy_starcie_nie_przerywa_startu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = _config_firmy(tmp_path, "NOWA")
+
+    def zepsuty(_stara: Path) -> None:
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(blokada, "uzupelnij_znacznik", zepsuty)
+
+    with caplog.at_level(logging.WARNING):
+        serwer = _uruchom(tmp_path, config)
+    try:
+        klient, strona = _start_z_biletem(serwer)
+        assert 'content="0; url=/"' in strona
+        klient.close()
+    finally:
+        _zakoncz(serwer)
+    assert "brak miejsca na dysku" in caplog.text

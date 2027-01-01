@@ -18,6 +18,7 @@ import eliczydlo.przeniesienie.moduly.rdzen as rdzen_modul
 from eliczydlo.przeniesienie.cel import Cel
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.zegar import Zegar
+from tests.atrapy.kontekst import baza_testowa
 
 ZEGAR = Zegar(datetime(2027, 1, 2, 8, 0, tzinfo=timezone.utc))
 LOS = Path(rdzen_modul.__file__).resolve().parents[1] / "los_konfiguracji.tsv"
@@ -133,12 +134,12 @@ def test_forma_z_configu_jest_mapowana_na_kod_tabeli() -> None:
 
 
 @pytest.mark.parametrize("plik", ("config.toml", "deploy/config-serwer.toml"))
-def test_wzorzec_configu_nie_daje_nieznanego_klucza(plik: str) -> None:
+def test_wzorzec_configu_nie_daje_nieznanego_klucza(plik: str, tmp_path: Path) -> None:
     # Wzorce w repo pokazują klucze, które właściciel ma w configu. Każdy musi mieć los, inaczej przeniesienie odmawia.
     korzen = Path(rdzen_modul.__file__).resolve().parents[4]
     konfiguracja = tomllib.loads((korzen / plik).read_text(encoding="utf-8"))
-    nowa = sqlite3.connect(":memory:")
-    nowa.executescript(NOWA_BAZA)
+    # Klucze configu trafiają do `ustawienie`, której nie ma w wycinku NOWA_BAZA, więc baza z pełnymi migracjami
+    nowa = baza_testowa(tmp_path / "nowa.sqlite")
     cel = Cel(nowa, (), ZEGAR)
 
     rdzen_modul._ustawienia(Zrodlo(polaczenie=sqlite3.connect(":memory:"), konfiguracja=konfiguracja), cel)

@@ -44,6 +44,7 @@ from eliczydlo.strona.firmy import (
     POWOD_CONFIG_NIECZYTELNY,
     POWOD_CONFIG_POZA_REJESTREM,
     POWOD_NIP_W_INNYM_CONFIGU,
+    _uzupelnij_znacznik,
     configi_do_zadan,
     przekierowanie_firmy,
     srodowisko_strony,
@@ -260,6 +261,10 @@ def main(argv: list[str]) -> int:
 def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Path) -> int:
     # Firmę z configu ustala się przed startem serwera, żeby zadania w tle już widziały rejestr po dopisaniu.
     firma = _firma_startowa(ust)
+    # Start z configu omija wybór firmy na liście, więc znacznik uzupełnia się tu, tak jak przy otwarciu firmy.
+    # Kopia tego nie robi, bo jej config może wskazywać cudzy dysk.
+    if firma.wpis is not None and ust.tryb is not Tryb.KOPIA:
+        _uzupelnij_znacznik(firma.wpis)
     try:
         gniazdo = _gniazdo_petli_zwrotnej()
     except OSError:

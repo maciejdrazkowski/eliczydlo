@@ -9,13 +9,9 @@ odzyskiwania przez e-mail.
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING
 
 from eliczydlo.silnik.baza import konta
 from eliczydlo.strona.logowanie import haslo
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 LICZBA_KODOW = 10
 #: Bez znaków mylonych na papierze (0/O, 1/I/L).
@@ -48,17 +44,17 @@ def skroty(kody: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(haslo.skrot(postac_kanoniczna(kod)) for kod in kody)
 
 
-def zuzyj_kod(conn: konta.Polaczenie, konto_id: int, kod: str, *, teraz: datetime) -> bool:
-    """Zużywa kod zapasowy konta. `False`, gdy kod nie pasuje, już był zużyty
-    albo zużyło go równoległe żądanie. Zużycie jest atomowe: dwa równoległe
-    żądania z tym samym kodem nie przejdą oba."""
+def znajdz_kod(conn: konta.Polaczenie, konto_id: int, kod: str) -> int | None:
+    """Numer niezużytego kodu zapasowego pasującego do `kod` albo `None`. Sprawdza tylko odczytem:
+    haszowanie jest kosztowne, więc nie może działać w bloku z blokadą zapisu. Zużycie robi
+    `konta.zuzyj_kod_zapasowy` w jednym bloku z wyzerowaniem licznika, a drugi raz ten sam kod nie przejdzie."""
     if not wyglada_na_kod(kod):
-        return False
+        return None
     kanon = postac_kanoniczna(kod)
     for kod_id, skrot_kodu in konta.niezuzyte_kody_zapasowe(conn, konto_id):
         if haslo.zgodne(skrot_kodu, kanon):
-            return konta.zuzyj_kod_zapasowy(conn, kod_id, teraz=teraz)
-    return False
+            return kod_id
+    return None
 
 
 def plik_kodow(login: str, kody: tuple[str, ...]) -> str:

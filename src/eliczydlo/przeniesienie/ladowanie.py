@@ -158,6 +158,7 @@ def zaladuj(
             if lad.faza is faza:
                 lad.funkcja(z, cel)
     _zlozenia_z_wysylek(z, conn, cel)
+    _wiszace_klucze(conn, cel)
     cel.sprawdz_rezerwacje()
     _ostrzezenie_zus(conn, cel)
     return WynikLadowania(
@@ -187,6 +188,40 @@ def _ostrzezenie_zus(conn: sqlite3.Connection, cel: Cel) -> None:
         suma_gr=suma_gr,
         opis=f"Wpłaty ZUS bez podziału na rodzaje: {liczba}, suma {kwota:.2f} zł.",
     )
+
+
+def _wiszace_klucze(conn: sqlite3.Connection, cel: Cel) -> None:
+    # Klucze obce są wyłączone na czas ładowania, bo dokument ładuje się po wierszach, które na niego wskazują.
+    # Naruszenie po załadowaniu to odmowa wiersza, a nie wyjątek bazy, żeby raport pokazał wszystkie naraz.
+    for tabela, rowid, _rodzic, fkid in conn.execute("PRAGMA foreign_key_check").fetchall():
+        kolumna, rodzic = _klucz_obcy(conn, tabela, fkid)
+        wartosc = conn.execute(f'SELECT "{kolumna}" FROM "{tabela}" WHERE rowid = ?', (rowid,)).fetchone()[0]
+        zrodla = _pochodzenia_wiersza(conn, tabela, rowid)
+        wiersze = ", ".join(f"{z.stara_tabela} nr {z.stare_id}" for z in zrodla)
+        cel.odmowa(
+            "przeniesienie.wiszace_wskazanie",
+            zrodla,
+            f"Wiersz {wiersze} wskazuje na {rodzic} nr {wartosc}, którego nie ma w nowej bazie.",
+            "Sprawdź, czy wskazany wiersz został przeniesiony. Bez niego przeniesienie się nie ukończy.",
+        )
+
+
+def _klucz_obcy(conn: sqlite3.Connection, tabela: str, fkid: int) -> tuple[str, str]:
+    for wiersz in conn.execute(f'PRAGMA foreign_key_list("{tabela}")').fetchall():
+        if wiersz[0] == fkid:
+            return str(wiersz[3]), str(wiersz[2])
+    raise ValueError(f"tabela {tabela} nie ma klucza obcego {fkid}")
+
+
+def _pochodzenia_wiersza(conn: sqlite3.Connection, tabela: str, rowid: int) -> tuple[Pochodzenie, ...]:
+    wiersze = conn.execute(
+        "SELECT stara_tabela, stare_id FROM przeniesienie_id WHERE nowa_tabela = ? AND nowe_id = ? "
+        "ORDER BY stara_tabela, stare_id",
+        (tabela, rowid),
+    ).fetchall()
+    if not wiersze:
+        return (Pochodzenie(stara_tabela=tabela, stare_id=str(rowid)),)
+    return tuple(Pochodzenie(stara_tabela=str(s), stare_id=str(i)) for s, i in wiersze)
 
 
 def _modul(nazwa: str) -> _Modul:

@@ -181,6 +181,7 @@ def plik_ostatniej_kopii(plik_okna: Path, config: Path) -> Path:
 
 def nip_z_configu(config: Path) -> str:
     """NIP z `[firma]` configu firmy. Bez NIP-u kopia nie ma właściciela, więc to odmowa."""
+    # Config nie jest polem formularza, więc odmowa idzie bez pola: komunikat ze statusem 409, a nie błąd pola 422.
     try:
         with config.open("rb") as plik:
             dane: dict[str, object] = tomllib.load(plik)
@@ -189,7 +190,6 @@ def nip_z_configu(config: Path) -> str:
             kod="strona.config_nieczytelny",
             komunikat=f"Plik {config} nie jest poprawnym config.toml.",
             co_dalej="Wskaż config.toml firmy, który da się odczytać.",
-            pole="config",
         ) from None
     firma = dane.get("firma")
     nip = firma.get("nip") if isinstance(firma, dict) else None
@@ -198,7 +198,6 @@ def nip_z_configu(config: Path) -> str:
             kod="strona.config_bez_firmy",
             komunikat=f"W pliku {config} brakuje sekcji [firma] z dziesięciocyfrowym NIP-em.",
             co_dalej="Wskaż config.toml firmy, w którym [firma] ma NIP.",
-            pole="config",
         )
     return nip
 

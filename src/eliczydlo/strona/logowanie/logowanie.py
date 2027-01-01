@@ -44,6 +44,15 @@ class Wynik:
     pozostalo: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class _Zgodny:
+    """Składnik, który przeszedł weryfikację bez zapisu. `zuzyj` zapisuje jego zużycie i zwraca `False`,
+    gdy składnik zmienił się wcześniej, czyli przegrał równoległe żądanie."""
+
+    powod: str
+    zuzyj: Callable[[], bool]
+
+
 def klient(request: Request) -> Klient | None:
     """Klient z `X-Real-IP`. `None`, gdy nagłówka nie ma albo nie jest adresem IP."""
     surowy = request.headers.get(NAGLOWEK_ADRESU, "").strip()
@@ -141,13 +150,14 @@ def _rozstrzygnij(
     konto_id: int,
     k: Klient,
     teraz: datetime,
-    weryfikacja: Callable[[konta.Konto], str | None],
+    weryfikacja: Callable[[], _Zgodny | None],
 ) -> Wynik:
-    """`weryfikacja` zwraca powód sukcesu (`totp`, `kod_zapasowy`, `passkey`) albo `None` przy złym składniku.
+    """`weryfikacja` sprawdza składnik bez zapisu i zwraca `_Zgodny` albo `None` przy złym składniku.
 
     Próba jest pobierana z licznika konta PRZED weryfikacją, atomowo (`konta.pobierz_probe_drugiego`):
     na okres blokady zweryfikuje się najwyżej `BLEDY_DRUGIEGO_DO_BLOKADY` składników, ile by równoległych
-    żądań nie przyszło. Sukces po zapadnięciu blokady nie jest uznawany (`konta.potwierdz_drugi_skladnik`)."""
+    żądań nie przyszło. Zużycie składnika idzie dopiero po weryfikacji, w `konta.zuzyj_drugi_skladnik`,
+    razem z wyzerowaniem licznika. Sukces po zapadnięciu blokady nie jest uznawany."""
     konto = konta.konto_po_id(conn, konto_id)
     if konto is None:
         raise ValueError(f"Nie ma konta nr {konto_id}.")
@@ -195,21 +205,25 @@ def _po_pobraniu(
     nr_proby: int,
     k: Klient,
     teraz: datetime,
-    weryfikacja: Callable[[konta.Konto], str | None],
+    weryfikacja: Callable[[], _Zgodny | None],
 ) -> Wynik:
     limit = polityka.BLEDY_DRUGIEGO_DO_BLOKADY
-    powod = weryfikacja(konto)
-    if powod is not None:
-        if not konta.potwierdz_drugi_skladnik(conn, konto.id, teraz=teraz):
+    zgodny = weryfikacja()
+    if zgodny is not None:
+        stan = konta.zuzyj_drugi_skladnik(conn, konto.id, zgodny.zuzyj, teraz=teraz)
+        if stan == konta.ZUZYTO:
+            _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="sukces", powod=zgodny.powod)
+            return Wynik(konto.id, "")
+        if stan == konta.ZABLOKOWANE:
             # Dobry składnik, ale blokada zapadła w trakcie weryfikacji: sukcesu nie uznajemy.
             if _zablokowane_do(conn, konto.id, teraz) is None:
                 # Blokady już nie ma (np. `konto-odblokuj` w trakcie), więc nie raportujemy blokady, której nie ma.
-                _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod=f"{powod}_po_blokadzie")
+                _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="odmowa", powod=f"{zgodny.powod}_po_blokadzie")
                 return Wynik(None, "wstrzymane")
-            _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod=f"{powod}_po_blokadzie")
+            _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod=f"{zgodny.powod}_po_blokadzie")
             return Wynik(None, "blokada")
-        _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="sukces", powod=powod)
-        return Wynik(konto.id, "")
+        # `PRZEGRANY`: równoległe żądanie zużyło ten składnik i wyzerowało licznik w tym samym zapisie. Liczy się
+        # jak zły składnik, ale na wyzerowanym liczniku `zablokuj_po_bledach` konta nie zablokuje.
     if konta.zablokuj_po_bledach(conn, konto.id, do=teraz + polityka.CZAS_BLOKADY, limit=limit):
         _wpis(conn, teraz=teraz, login=konto.login, klient=k, etap="drugi_skladnik", wynik="blokada", powod="blokada")
         return Wynik(None, "blokada")
@@ -235,7 +249,7 @@ def sprawdz_drugi(
     if konta.drugi_skladnik_totp(conn, konto.id) is None and not _zablokowane(konto, teraz):
         return Wynik(None, "brak_skladnika")
 
-    def weryfikacja(_konto: konta.Konto) -> str | None:
+    def weryfikacja() -> _Zgodny | None:
         skladnik = konta.drugi_skladnik_totp(conn, konto.id)
         if skladnik is None:
             return None
@@ -247,10 +261,11 @@ def sprawdz_drugi(
         nowy_krok = totp.krok(sekret, kod, teraz, ostatni_krok=ostatni_krok)
         if nowy_krok is None:
             return None
-        # Przegrany wyścig (ktoś zapisał krok pierwszy) to odrzucona próba, nie błąd.
-        if konta.zmien_dane_skladnika(conn, skladnik.id, {**dane, "ostatni_krok": nowy_krok}, poprzednie=skladnik.dane):
-            return "totp"
-        return None
+
+        def zuzyj() -> bool:
+            return konta.zmien_dane_skladnika(conn, skladnik.id, {**dane, "ostatni_krok": nowy_krok}, poprzednie=skladnik.dane)
+
+        return _Zgodny("totp", zuzyj)
 
     return _rozstrzygnij(conn, konto_id=konto.id, k=klient, teraz=teraz, weryfikacja=weryfikacja)
 
@@ -263,10 +278,14 @@ def sprawdz_kod_zapasowy(
     klient: Klient,
     teraz: datetime,
 ) -> Wynik:
-    """Kod zapasowy działa raz. Zużycie jest atomowe (`kody.zuzyj_kod`), więc drugie użycie się nie uda."""
+    """Kod zapasowy działa raz. Dopasowanie idzie bez blokady zapisu, a zużycie (`konta.zuzyj_kod_zapasowy`)
+    w jednym bloku z wyzerowaniem licznika. Drugie żądanie z tym samym kodem dostaje `False` i nie przejdzie."""
 
-    def weryfikacja(_konto: konta.Konto) -> str | None:
-        return "kod_zapasowy" if kody.zuzyj_kod(conn, konto.id, kod, teraz=teraz) else None
+    def weryfikacja() -> _Zgodny | None:
+        kod_id = kody.znajdz_kod(conn, konto.id, kod)
+        if kod_id is None:
+            return None
+        return _Zgodny("kod_zapasowy", lambda: konta.zuzyj_kod_zapasowy(conn, kod_id, teraz=teraz))
 
     return _rozstrzygnij(conn, konto_id=konto.id, k=klient, teraz=teraz, weryfikacja=weryfikacja)
 
@@ -285,7 +304,7 @@ def sprawdz_passkey(
     """Podpis passkey. Składnik wskazuje identyfikator z odpowiedzi; nowy licznik zapisuje się od razu,
     pod warunkiem że składnik nie zmienił się w międzyczasie."""
 
-    def weryfikacja(_konto: konta.Konto) -> str | None:
+    def weryfikacja() -> _Zgodny | None:
         try:
             identyfikator = passkey.identyfikator_odpowiedzi(odpowiedz)
             wybrany = next(
@@ -301,10 +320,11 @@ def sprawdz_passkey(
         except (Odmowa, StopIteration):
             return None
         nowy = passkey.SkladnikPasskey(identyfikator=skladnik.identyfikator, klucz=skladnik.klucz, licznik=licznik)
-        # Przegrany wyścig to odrzucona próba, nie błąd.
-        if konta.zmien_dane_skladnika(conn, wybrany.id, nowy.dane(), poprzednie=wybrany.dane):
-            return "passkey"
-        return None
+
+        def zuzyj() -> bool:
+            return konta.zmien_dane_skladnika(conn, wybrany.id, nowy.dane(), poprzednie=wybrany.dane)
+
+        return _Zgodny("passkey", zuzyj)
 
     return _rozstrzygnij(conn, konto_id=konto.id, k=klient, teraz=teraz, weryfikacja=weryfikacja)
 

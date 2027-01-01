@@ -65,6 +65,7 @@ from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, napraw_znacz
 KODY_ODMOW: tuple[str, ...] = (
     "rdzen.karta_podatkowa",
     "rdzen.nazwa_pusta",
+    "rdzen.nazwa_zla",
     "rdzen.katalog_niepusty",
     "rdzen.moduly_niegotowe",
     "rdzen.brak_bazy",
@@ -100,14 +101,39 @@ LIMIT_WYSYLKI_S = 300
 # długa przerwa w pracy nie kasuje ostatniej historii, a każdy dzień zostaje z najnowszą kopią.
 _DNI_ZACHOWANIA = 30
 _NAJNOWSZYCH_DNI = 10
-# Config zostaje ze starą nazwą bazy: stan firmy rozstrzyga nowy plik leżący obok, więc nazwa z configu nie wskazuje nowej bazy wprost.
-_TEKST_CONFIGU = (
-    "[sciezki]\n"
-    f'baza_danych = "{NAZWA_STAREJ_BAZY}"\n'
-    "\n"
-    "[backup]\n"
-    f'zrzuty_katalog_lokalny = "{KATALOG_KOPII}"\n'
-)
+
+
+def _tekst_configu(nip: str, nazwa: str) -> str:
+    """Treść configu nowej firmy. Sekcja `[firma]` jest, bo kopia do odczytu, start strony i backup szukają w niej NIP-u.
+
+    Config zostaje ze starą nazwą bazy: stan firmy rozstrzyga nowy plik leżący obok, więc nazwa z configu nie wskazuje
+    nowej bazy wprost. Nazwa idzie w cudzysłowie z ucieczką ukośnika i cudzysłowu. Znaku nowej linii i znaków
+    sterujących ucieczka nie zmienia, więc gotowy tekst sprawdza `tomllib`, a nazwa, która nie wraca bez zmian, to odmowa.
+    """
+    wartosc = nazwa.replace("\\", "\\\\").replace('"', '\\"')
+    tresc = (
+        "[firma]\n"
+        f'nazwa = "{wartosc}"\n'
+        f'nip = "{nip}"\n'
+        "\n"
+        "[sciezki]\n"
+        f'baza_danych = "{NAZWA_STAREJ_BAZY}"\n'
+        "\n"
+        "[backup]\n"
+        f'zrzuty_katalog_lokalny = "{KATALOG_KOPII}"\n'
+    )
+    try:
+        odczytana = tomllib.loads(tresc)["firma"]["nazwa"]
+    except tomllib.TOMLDecodeError:
+        odczytana = None
+    if odczytana != nazwa:
+        raise Odmowa(
+            kod="rdzen.nazwa_zla",
+            komunikat="Nazwy firmy nie da się zapisać w configu: ma znak nowej linii albo znak sterujący.",
+            co_dalej="Wpisz nazwę firmy w jednym wierszu, bez znaków sterujących.",
+            pole="nazwa",
+        )
+    return tresc
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +173,7 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
             co_dalej="Wpisz nazwę firmy.",
             pole="nazwa",
         )
+    tresc = _tekst_configu(nip, p.nazwa)
     opodatkowanie = _opodatkowanie(p.opodatkowanie)
     ksiega = _ksiega(p.forma, opodatkowanie, p.vat, p.ksiega)
     profil = _profil_cit(opodatkowanie, p)
@@ -173,7 +200,7 @@ def firma_zaloz(k: KontekstProgramu | Kontekst, p: ZalozFirme) -> ZalozonaFirma:
         # Firma z nowego programu jest w nowych księgach od razu. Bez znacznika zniknięcie nowego pliku
         # wyglądałoby jak brak firmy, a nie jak firma zagubiona.
         napraw_znacznik(katalog / NAZWA_STAREJ_BAZY)
-        zapisz_config_firmy(katalog / NAZWA_CONFIGU)
+        zapisz_config_firmy(katalog / NAZWA_CONFIGU, tresc)
     except BaseException:
         # Firma nie jest założona, więc nie zostawiamy po sobie połowy katalogu.
         if utworzono_katalog:
@@ -232,9 +259,9 @@ def _sprawdz_karte(p: ZalozFirme) -> None:
         )
 
 
-def zapisz_config_firmy(config: Path) -> None:
-    """Zapisuje config nowej firmy: nazwę bazy i katalog kopii, obie względne wobec configu."""
-    config.write_text(_TEKST_CONFIGU, encoding="utf-8", newline="\n")
+def zapisz_config_firmy(config: Path, tresc: str) -> None:
+    """Zapisuje config nowej firmy; tekst układa `_tekst_configu`, który już sprawdził, że da się go odczytać."""
+    config.write_text(tresc, encoding="utf-8", newline="\n")
 
 
 def baza_aktualizuj(k: KontekstProgramu | Kontekst, _p: AktualizujBaze) -> WynikAktualizacji:

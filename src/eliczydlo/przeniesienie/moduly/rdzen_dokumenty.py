@@ -16,7 +16,7 @@ from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.kwoty import na_gr
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
-from eliczydlo.przeniesienie.moduly.rdzen_dziennik import ENCJE
+from eliczydlo.przeniesienie.moduly.rdzen_dziennik import ENCJE, Encja
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
@@ -213,6 +213,13 @@ def _dokument(w: Mapping[str, int | float | str | bytes | None], c: Cel) -> None
     c.wstaw("dokument", wiersz, zrodla=zrodla, id=nr)
 
 
+# Typ powiązania dokumentu z pozycją wyciągu. Stary program zapisuje go w `dokument.encja_typ`, a w dzienniku
+# zapisuje pozycję jako `wyciag_pozycja`, więc ten typ nie jest encją dziennika i nie ma wiersza w encje_dziennika.tsv.
+ENCJE_DOKUMENTU: Mapping[str, Encja] = {
+    "wyciag_bankowy": Encja(stara_tabela="wyciag_pozycja", nowa_tabela="wyciag_pozycja", powod=""),
+}
+
+
 def _wskazanie_dokumentu(
     w: Mapping[str, int | float | str | bytes | None], zrodla: tuple[Pochodzenie, ...], c: Cel
 ) -> tuple[str | None, int | None] | None:
@@ -229,7 +236,7 @@ def _wskazanie_dokumentu(
             "Popraw dokument w starym programie.",
         )
         return None
-    ent = ENCJE.get(encja)
+    ent = ENCJE_DOKUMENTU.get(encja) or ENCJE.get(encja)
     if ent is None:
         c.odmowa(
             "przeniesienie.nieznana_encja",

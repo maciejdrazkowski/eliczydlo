@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import sqlite3
+import tomllib
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -38,6 +39,7 @@ from eliczydlo.silnik.kontekst import Kontekst, KontekstProgramu, Wejscie, Wykon
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import NAZWA_NOWEJ_BAZY, NAZWA_ZNACZNIKA, StanFirmy, stan_firmy
+from eliczydlo.strona.kopia import nip_z_configu
 from tests.atrapy.gotowosc import podmien_gotowe
 from tests.atrapy.kontekst import ID_POLECENIA_TESTOWY, kontekst_testowy
 from tests.atrapy.porty import atrapy_portow
@@ -94,6 +96,11 @@ def _zaloz(
         _program(katalog.parent),
         _polecenie(katalog, opodatkowanie, forma, status_cit, zaliczki_cit),
     )
+
+
+def _zaloz_z_nazwa(katalog: Path, nazwa: str) -> ZalozonaFirma:
+    polecenie = replace(_polecenie(katalog, OpodatkowanieNowejFirmy.SKALA, Forma.JDG, None, None), nazwa=nazwa)
+    return usluga.firma_zaloz(_program(katalog.parent), polecenie)
 
 
 def _profil_cit(katalog: Path) -> tuple[tuple[str, str | None], ...]:
@@ -625,7 +632,7 @@ def test_blad_zapisu_configu_sprzata_takze_znacznik(tmp_path: Path, gotowe: None
     katalog = tmp_path / "firma"
     katalog.mkdir()
 
-    def zepsuty_config(_config: Path) -> None:
+    def zepsuty_config(_config: Path, _tresc: str) -> None:
         raise OSError(errno.EIO, "błąd wejścia-wyjścia")
 
     monkeypatch.setattr(usluga, "zapisz_config_firmy", zepsuty_config)
@@ -634,3 +641,33 @@ def test_blad_zapisu_configu_sprzata_takze_znacznik(tmp_path: Path, gotowe: None
         _zaloz(katalog)
 
     assert list(katalog.iterdir()) == []
+
+
+def test_config_nowej_firmy_ma_nip_i_nazwe(tmp_path: Path, gotowe: None) -> None:
+    # Kopia do odczytu, start strony i backup czytają NIP z `[firma]`, więc config musi go mieć od razu po założeniu
+    katalog = tmp_path / "firma"
+    _zaloz(katalog)
+
+    dane = tomllib.loads((katalog / NAZWA_CONFIGU).read_text(encoding="utf-8"))
+    assert dane["firma"] == {"nazwa": "Firma przykładowa", "nip": NIP}
+    assert nip_z_configu(katalog / NAZWA_CONFIGU) == NIP
+
+
+def test_nazwa_z_cudzyslowem_ukosnikiem_i_polskimi_znakami_wraca_z_configu(tmp_path: Path, gotowe: None) -> None:
+    katalog = tmp_path / "firma"
+    nazwa = 'Zakład "Łódź\\Ż" C:\\firmy'
+    _zaloz_z_nazwa(katalog, nazwa)
+
+    dane = tomllib.loads((katalog / NAZWA_CONFIGU).read_text(encoding="utf-8"))
+    assert dane["firma"]["nazwa"] == nazwa
+    assert nip_z_configu(katalog / NAZWA_CONFIGU) == NIP
+
+
+def test_nazwa_z_nowa_linia_to_odmowa_przed_katalogiem(tmp_path: Path, gotowe: None) -> None:
+    katalog = tmp_path / "firma"
+
+    with pytest.raises(Odmowa) as blad:
+        _zaloz_z_nazwa(katalog, "Firma\nDruga linia")
+
+    assert blad.value.kod == "rdzen.nazwa_zla"
+    assert not katalog.exists()

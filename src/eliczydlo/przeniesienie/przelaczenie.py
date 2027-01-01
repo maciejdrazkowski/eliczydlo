@@ -14,6 +14,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import tomllib
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -106,6 +107,7 @@ def sprawdz(k: KontekstProgramu, wybory: tuple[WyborSprawy, ...], *, podglad: bo
 
     Z `podglad=True` plik zostaje jako `eliczydlo.podglad.sqlite`, który strona otwiera tylko do odczytu.
     """
+    _wymagaj_lokalnej(k)
     stara = stara_firmy(k)
     _wymagaj_starej(k, stara)
     blokada = zajmij(stara, BLOKADA_SPRAWDZENIA)
@@ -145,6 +147,7 @@ def _sprawdz_pod_blokada(
 
 def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) -> None:
     """Zapisuje zgodę na raport o tym skrócie. Inny skrót albo otwarta sprawa nic nie zapisują."""
+    _wymagaj_lokalnej(k)
     stara = stara_firmy(k)
     _wymagaj_starej(k, stara)
     katalog = katalog_przeniesienia(stara)
@@ -169,6 +172,7 @@ def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) 
 
 def podglad_wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> PodgladWykonania:
     """Pokazuje, co `wykonaj` zrobi, bez zapisu. Brak zgody albo nowszy raport to odmowa."""
+    _wymagaj_lokalnej(k)
     stara = stara_firmy(k)
     _wymagaj_starej(k, stara)
     katalog = katalog_przeniesienia(stara)
@@ -231,6 +235,7 @@ def _skutki(nowa: Path, raport: Raport) -> tuple[str, ...]:
 
 def wykonaj(k: KontekstProgramu, p: PolecenieWykonaj) -> WynikPrzelaczenia:
     """Przełącza firmę na nowe księgi. Powtórzenie z tym samym `id_polecenia` po przerwaniu kończy pracę."""
+    _wymagaj_lokalnej(k)
     stara = stara_firmy(k)
     if stan_firmy(stara) is StanFirmy.NOWA:
         return _powtorzenie(k, stara)
@@ -594,6 +599,27 @@ def _moduly() -> tuple[str, ...]:
 
 def stara_firmy(k: KontekstProgramu) -> Path:
     return sciezka_starej(config_firmy(k))
+
+
+def _wymagaj_lokalnej(k: KontekstProgramu) -> None:
+    """Odmowa, gdy księgi firmy są na innym komputerze, bo lokalna baza jest wtedy nieaktualna.
+
+    Sygnał to klucz `[tryb] przeniesiono_na`, także pusty albo nietekstowy, albo sekcja `[zdalny]`.
+    Stary program odmawia tak samo, więc kopia z takim configiem nie może stać się nowymi księgami.
+    Sprawdzenie idzie przed blokadą, katalogiem firmy i jakimkolwiek zapisem.
+    """
+    config = config_firmy(k)
+    if not config.is_file():
+        # Brak configu zgłosi dalsza część, jak dotąd.
+        return
+    konfiguracja = tomllib.loads(config.read_bytes().decode("utf-8"))
+    tryb = konfiguracja.get("tryb")
+    if (isinstance(tryb, dict) and "przeniesiono_na" in tryb) or "zdalny" in konfiguracja:
+        raise Odmowa(
+            kod="przeniesienie.baza_na_serwerze",
+            komunikat="Księgi tej firmy są na innym komputerze, przenieś je tam.",
+            co_dalej="Przeniesienie uruchom na komputerze, na którym są księgi tej firmy.",
+        )
 
 
 def config_firmy(k: KontekstProgramu) -> Path:

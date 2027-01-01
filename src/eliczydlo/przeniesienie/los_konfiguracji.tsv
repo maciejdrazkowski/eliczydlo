@@ -91,4 +91,4 @@ bank_csv.kolumna_referencja	komputer
 bank_csv.kolumna_rachunek_wlasny	komputer			
 bank_csv.format_daty	komputer			
 bank_csv.format_kwoty_przecinek	komputer			
-tryb.przeniesiono_na	znika			Stary program wskazuje, dokąd przeniesiono dane. Nowy program tego nie czyta, bo stary układ przestaje działać.
+tryb.przeniesiono_na	znika			Stary program wskazywał, dokąd przeniesiono dane. Nowy program odmawia przeniesienia firmy, której księgi są na innym komputerze (odmowa przeniesienie.baza_na_serwerze).

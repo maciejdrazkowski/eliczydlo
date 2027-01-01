@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+import eliczydlo.silnik.baza.kopia as kopia_modul
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko, otworz_sprawdzona
 from eliczydlo.silnik.baza import otworz
@@ -27,6 +28,7 @@ from eliczydlo.silnik.baza.kopia import (
     odtworz_kopie,
     ostatni_wpis,
     sprawdz_kopie,
+    sprawdz_odtworzenie,
     zrob_kopie,
 )
 from eliczydlo.silnik.odmowa import Odmowa
@@ -434,14 +436,113 @@ def test_goracy_dziennik_nowej_bazy_daje_nowa_baza_sprawna_i_zachowuje_zatwierdz
     _przerwany_zapis(zywa, nowa)
     dziennik = nowa.with_name(nowa.name + "-journal")
     assert dziennik.exists()
+    przed = _zawartosc(nowa.parent)
 
     with pytest.raises(Odmowa) as blad:
         odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
 
     assert blad.value.kod == "baza.nowa_baza_sprawna"
-    # Cofnięcie dziennika przywraca zatwierdzony stan. Niezatwierdzone wiersze znikają.
-    assert _kwoty(nowa) == [(123000,)]
+    # Odmowa nic nie zmienia. Dziennik cofa się dopiero przy najbliższym otwarciu bazy, a wtedy wraca zatwierdzony stan.
+    assert _zawartosc(nowa.parent) == przed
+    with closing(otworz(nowa)) as conn:
+        assert conn.execute("SELECT kwota_gr FROM zapis ORDER BY id").fetchall() == [(123000,)]
     assert not dziennik.exists()
+
+
+def test_podglad_nie_rusza_uszkodzonej_bazy_z_dziennikiem(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    # Podgląd woła to samo sprawdzenie co odtworzenie. Dziennik uszkodzonej bazy ma zostać bajt w bajt.
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    for koncowka in ("", "-journal", "-wal", "-shm"):
+        nowa.with_name(nowa.name + koncowka).write_bytes(b"uszkodzona " * 200 + koncowka.encode())
+    przed = _zawartosc(nowa.parent)
+
+    sprawdz_odtworzenie(stara, kopia)
+
+    assert _zawartosc(nowa.parent) == przed
+
+
+def test_podglad_nie_cofa_sprawnej_bazy_z_goracym_dziennikiem(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    # Odmowa z podglądu nie zmienia plików. Cofnięcie zostaje dopiero dla prawdziwego odtworzenia.
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _przerwany_zapis(zywa, nowa)
+    dziennik = nowa.with_name(nowa.name + "-journal")
+    przed = _zawartosc(nowa.parent)
+
+    with pytest.raises(Odmowa) as blad:
+        sprawdz_odtworzenie(stara, kopia)
+
+    assert blad.value.kod == "baza.nowa_baza_sprawna"
+    assert dziennik.exists()
+    assert _zawartosc(nowa.parent) == przed
+
+
+def _nazwy(katalog: Path) -> set[str]:
+    return {plik.name for plik in katalog.iterdir()}
+
+
+def test_podglad_nie_rusza_sprawnej_bazy(firma: tuple[Path, Path, Path, Path]) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _baza_firmy(nowa).close()
+    przed = _zawartosc(nowa.parent)
+
+    with pytest.raises(Odmowa) as blad:
+        sprawdz_odtworzenie(stara, kopia)
+
+    assert blad.value.kod == "baza.nowa_baza_sprawna"
+    assert _zawartosc(nowa.parent) == przed
+
+
+@pytest.mark.parametrize("sprawdzenie", ["podglad", "odtworzenie"])
+def test_wpis_z_drugiego_polaczenia_w_trakcie_sprawdzenia_zostaje(
+    firma: tuple[Path, Path, Path, Path], monkeypatch: pytest.MonkeyPatch, sprawdzenie: str
+) -> None:
+    # Sprawna baza z gorącym dziennikiem: odczyt odmawia, więc sprawdza się kopię. Drugie połączenie dopisuje
+    # wiersz, gdy kopia jest już sprawdzana. Odmowa nie może tego wiersza zgubić.
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    _przerwany_zapis(zywa, nowa)
+    przeglad_kopii = kopia_modul._przeglad_kopii
+
+    def z_wpisem(plik: Path) -> bool:
+        with closing(otworz(nowa)) as conn:
+            conn.execute("INSERT INTO zapis (kwota_gr) VALUES (999)")
+        return przeglad_kopii(plik)
+
+    monkeypatch.setattr(kopia_modul, "_przeglad_kopii", z_wpisem)
+
+    with pytest.raises(Odmowa) as blad:
+        if sprawdzenie == "podglad":
+            sprawdz_odtworzenie(stara, kopia)
+        else:
+            odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    assert blad.value.kod == "baza.nowa_baza_sprawna"
+    assert _kwoty(nowa) == [(123000,), (999,)]
+
+
+def test_odtworzenie_uszkodzonej_nie_zostawia_zapasow_w_katalogu_firmy(
+    firma: tuple[Path, Path, Path, Path],
+) -> None:
+    stara, nowa, katalog, zywa = firma
+    kopia = _kopia_zywej_bazy(katalog, zywa)
+    for koncowka in ("", "-journal", "-wal", "-shm"):
+        nowa.with_name(nowa.name + koncowka).write_bytes(b"uszkodzona " * 200 + koncowka.encode())
+    przed = _nazwy(nowa.parent)
+
+    odtworz_kopie(stara, kopia, ZEGAR, **KONTEKST)
+
+    # Jedyne nowe pliki to odsunięta grupa. Zapasy sprawdzania leżą poza katalogiem firmy.
+    nowe = _nazwy(nowa.parent) - przed
+    assert nowe == {n for n in _nazwy(nowa.parent) if n.startswith("eliczydlo.ksiegi-uszkodzona-")}
+    # Baza, -journal i -wal. Plik -shm nie ma własnych danych i SQLite kasuje go przy sprawdzaniu.
+    assert len(nowe) == 3
 
 
 def test_goracy_dziennik_przy_otwarciu_tylko_do_odczytu_to_zrozumiala_odmowa(tmp_path: Path) -> None:
@@ -482,7 +583,8 @@ def test_uszkodzona_nowa_baza_odsuwa_sie_razem_z_dziennikiem(
 
     odsuniete = list(nowa.parent.glob("eliczydlo.ksiegi-uszkodzona-*.sqlite"))
     assert len(odsuniete) == 1
-    for koncowka in koncowki:
+    # Plik -shm to indeks dziennika WAL bez własnych danych. SQLite kasuje go przy sprawdzaniu i odbuduje z -wal.
+    for koncowka in ("", "-journal", "-wal"):
         assert odsuniete[0].with_name(odsuniete[0].name + koncowka).read_bytes() == przed[koncowka]
     for koncowka in koncowki[1:]:
         assert not nowa.with_name(nowa.name + koncowka).exists()

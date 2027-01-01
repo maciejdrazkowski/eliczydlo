@@ -147,7 +147,7 @@ def test_usuniecie_nowego_pliku_po_uzupelnieniu_daje_zagubiona(
 
     assert wynik == wejscie_cli.KOD_ODMOWA
     assert programy == []
-    assert "Odtwórz kopię nowych księgach" in capsys.readouterr().out
+    assert "Odtwórz kopię nowych ksiąg" in capsys.readouterr().out
 
 
 def test_cofniete_przed_przelaczeniem_dostaje_przelaczono_przy_starcie(

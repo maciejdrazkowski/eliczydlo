@@ -3,9 +3,10 @@
 Plik uruchamia się jako skrypt (`okno/ramka.py`), więc używa tylko biblioteki
 standardowej i `webview`. Nie importuje pakietu `eliczydlo`. Składnia Pythona 3.12.
 
-Wywołanie: `ramka.py [--przegladarka] -- PROGRAM... -- ARGUMENTY...`. PROGRAM to program bazowy,
+Wywołanie: `ramka.py [--przegladarka] [--kopia] -- PROGRAM... -- ARGUMENTY...`. PROGRAM to program bazowy,
 który dostaje zlecenie ksiąg (`zlecenie-ksiag --plik ...`). ARGUMENTY to polecenie strony,
-np. `strona-lokalna --config PLIK`.
+np. `strona-lokalna --config PLIK`. `--kopia` mówi, że strona czyta kopię: wtedy ramka nie bierze
+adresu serwera z okno.toml, bo kopia ma tryb serwera.
 """
 
 from __future__ import annotations
@@ -77,6 +78,7 @@ class UstawieniaOkna:
     stan: Path
     program: tuple[str, ...]
     argumenty: tuple[str, ...]
+    kopia: bool = False
 
 
 # Pliki, których program nie otwiera po pobraniu. Zapis takiego pliku nadal się udaje.
@@ -432,7 +434,7 @@ def _okno_pytania(gtk: Any, tytul: str, tresc: str) -> bool:
     okno.set_title(tytul)
     wybor = okno.run()
     okno.destroy()
-    return wybor == gtk.ResponseType.YES
+    return bool(wybor == gtk.ResponseType.YES)
 
 
 def brak_skladnikow(platforma: str) -> str | None:
@@ -616,7 +618,7 @@ def _plik_okna() -> Path:
 
 
 def _czytaj_okno(
-    plik: Path, stan: Path, program: tuple[str, ...], argumenty: tuple[str, ...]
+    plik: Path, stan: Path, program: tuple[str, ...], argumenty: tuple[str, ...], *, kopia: bool
 ) -> tuple[UstawieniaOkna, bool]:
     """Zwraca ustawienia i znacznik pierwszego startu (brak klucza `widok`)."""
     dane: dict[str, object] = {}
@@ -638,6 +640,7 @@ def _czytaj_okno(
         stan=stan,
         program=program,
         argumenty=argumenty,
+        kopia=kopia,
     )
     return u, "widok" not in dane
 
@@ -649,7 +652,9 @@ def _pytac_o_widok(pierwszy: bool) -> bool:
 
 
 def _cel(u: UstawieniaOkna) -> tuple[str, str, Proces | None]:
-    if u.tryb == "serwer":
+    # Kopia ma tryb serwera w okno.toml, ale otwiera stronę lokalną na pliku kopii. Dlatego decyduje flaga z wyboru,
+    # a nie zawartość okno.toml.
+    if u.tryb == "serwer" and not u.kopia:
         sprawdz_adres(u.adres)
         return u.adres, "/", None
     proces = uruchom_strone(u)
@@ -792,18 +797,19 @@ def _rozbij_polecenie(argv: list[str]) -> tuple[list[str], tuple[str, ...], tupl
         reszta = argv[i + 1 :]
         j = reszta.index("--")
     except ValueError:
-        raise ValueError("Ramka wymaga: [--przegladarka] -- PROGRAM... -- ARGUMENTY...") from None
+        raise ValueError("Ramka wymaga: [--przegladarka] [--kopia] -- PROGRAM... -- ARGUMENTY...") from None
     return argv[:i], tuple(reszta[:j]), tuple(reszta[j + 1 :])
 
 
 def _uruchom(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="ramka.py")
     parser.add_argument("--przegladarka", action="store_true")
+    parser.add_argument("--kopia", action="store_true")
     opcje, program, argumenty = _rozbij_polecenie(argv)
     args = parser.parse_args(opcje)
     stan = _katalog_stanu()
     plik = _plik_okna()
-    u, pierwszy = _czytaj_okno(plik, stan, program, argumenty)
+    u, pierwszy = _czytaj_okno(plik, stan, program, argumenty, kopia=args.kopia)
 
     zywy_bilet = otworz_w_dzialajacej(stan)
     if zywy_bilet is not None:

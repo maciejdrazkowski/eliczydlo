@@ -3,9 +3,10 @@
 Plik jest wspólny z dotychczasowym programem, więc układ wersji 3 (`PRAGMA user_version`)
 zostaje bez zmian, razem z tabelą `token_operacji`, której stary program wymaga. Zapisy tu nie
 otwierają własnej transakcji: transakcję składa wołający (`silnik.transakcja`), bo rejestracja
-zapisuje składnik, kody i sesję jednym blokiem. Wyjątkiem są pobranie i rezerwacja prób
-(`pobierz_probe_drugiego`, `zarezerwuj_probe_hasla`): limit musi być sprawdzony i zapisany w jednej
-transakcji, więc te funkcje otwierają własny blok, który zagnieżdża się w bloku wołającego.
+zapisuje składnik, kody i sesję jednym blokiem. Wyjątkiem są funkcje, które muszą być atomowe z
+licznikiem prób: pobranie i rezerwacja prób (`pobierz_probe_drugiego`, `zarezerwuj_probe_hasla`) oraz
+zużycie drugiego składnika (`zuzyj_drugi_skladnik`). Otwierają własny blok `transakcja`, który przy
+wywołaniu w bloku wołającego staje się savepointem.
 """
 
 from __future__ import annotations
@@ -572,16 +573,38 @@ def pobierz_probe_drugiego(
     return int(wiersze[0][0]) if wiersze else None
 
 
-def potwierdz_drugi_skladnik(conn: sqlite3.Connection, konto_id: int, *, teraz: datetime) -> bool:
-    """Po poprawnym drugim składniku: licznik od zera, ale tylko gdy konto nadal nie jest zablokowane.
-    `False`: blokada zapadła w trakcie weryfikacji, więc sukcesu nie wolno uznać, a blokada zostaje."""
-    return (
-        conn.execute(
-            f"UPDATE konto SET bledy_drugiego = 0 WHERE id = ? AND {_NIEZABLOKOWANE}",
-            (konto_id, chwila_utc(teraz)),
-        ).rowcount
-        == 1
-    )
+#: Wyniki `zuzyj_drugi_skladnik`. `ZUZYTO`: składnik zużyty, licznik od zera, sukces.
+#: `ZABLOKOWANE`: składnik zużyty, ale konto jest zablokowane, więc sukcesu nie uznajemy.
+#: `PRZEGRANY`: składnik zmienił się wcześniej (równoległe żądanie go zużyło), nic nie zapisano.
+ZUZYTO = "zuzyto"
+ZABLOKOWANE = "zablokowane"
+PRZEGRANY = "przegrany"
+
+
+def zuzyj_drugi_skladnik(
+    conn: sqlite3.Connection, konto_id: int, zuzycie: Callable[[], bool], *, teraz: datetime
+) -> str:
+    """Zużycie zweryfikowanego drugiego składnika: zapis składnika (`zuzycie`, np. `zmien_dane_skladnika`
+    albo `zuzyj_kod_zapasowy`) i wyzerowanie licznika prób w jednym bloku `transakcja`.
+
+    Przegrany wyścigu, który zobaczy zapis składnika, widzi już licznik od zera, więc nie zablokuje konta
+    dobrym kodem. Gdy `zuzycie` zwróci `False`, składnik już zmienił się wcześniej i nic nie jest zapisywane.
+
+    Składnik zostaje zużyty także przy blokadzie: zweryfikowany kod nie może działać drugi raz po jej
+    wygaśnięciu albo odblokowaniu, a klucz passkey musi zapisać nowy licznik podpisu. Licznik przy
+    blokadzie zostaje bez zmian, bo blokada już jest w bazie. Oba zapisy idą w jednym commicie, więc
+    nie ma stanu pośredniego."""
+    with transakcja(conn):
+        if not zuzycie():
+            return PRZEGRANY
+        odblokowano = (
+            conn.execute(
+                f"UPDATE konto SET bledy_drugiego = 0 WHERE id = ? AND {_NIEZABLOKOWANE}",
+                (konto_id, chwila_utc(teraz)),
+            ).rowcount
+            == 1
+        )
+    return ZUZYTO if odblokowano else ZABLOKOWANE
 
 
 def zablokuj_po_bledach(

@@ -245,6 +245,95 @@ def test_tryb_serwera_otwiera_adres_bez_lokalnej_strony(
     assert ramka._cel(u) == ("https://ksiegi.example", "/", None)
 
 
+_OKNO_SERWER_Z_KOPIA = (
+    '[okno]\ntryb = "serwer"\nadres = "https://ksiegi.example"\n'
+    '[okno.kopia]\nssh = "/usr/bin/ssh"\nhost = "eliczydlo-okno"\npolecenie = "eliczydlo zdalnie"\n'
+    'katalog = "/kopie"\n'
+)
+ADRES_STRONY_LOKALNEJ = "http://127.0.0.1:43127"
+
+
+def _nie_sprawdzaj_serwera(_adres: str) -> None:
+    raise AssertionError("Kopia nie może sprawdzać adresu serwera.")
+
+
+def _strona_lokalna(monkeypatch: pytest.MonkeyPatch) -> list[ramka.UstawieniaOkna]:
+    """Atrapa `uruchom_strone`: zapamiętuje ustawienia i zwraca stronę, która już podała swój adres."""
+    uruchomione: list[ramka.UstawieniaOkna] = []
+
+    def uruchom(u: ramka.UstawieniaOkna, limit_s: int = 90) -> ramka.Proces:
+        uruchomione.append(u)
+        return ramka.Proces(
+            uchwyt=cast("subprocess.Popen[str]", _Uchwyt()),
+            adres=ADRES_STRONY_LOKALNEJ,
+            wejscie="/start?bilet=x",
+        )
+
+    monkeypatch.setattr(ramka, "uruchom_strone", uruchom)
+    return uruchomione
+
+
+def test_kopia_przy_serwerze_uruchamia_strone_lokalna(
+    monkeypatch: pytest.MonkeyPatch, dom: Path, tmp_path: Path
+) -> None:
+    # Serwer nie odpowiada, a okno.toml dalej ma tryb serwera i adres. Kopia idzie na stronę lokalną.
+    plik = _okno_toml(dom, _OKNO_SERWER_Z_KOPIA)
+    monkeypatch.setattr(ramka, "sprawdz_adres", _nie_sprawdzaj_serwera)
+    uruchomione = _strona_lokalna(monkeypatch)
+    u, _pierwszy = ramka._czytaj_okno(plik, tmp_path, ("P",), ("strona-lokalna", "--kopia"), kopia=True)
+    adres, wejscie, proces = ramka._cel(u)
+    assert (adres, wejscie) == (ADRES_STRONY_LOKALNEJ, "/start?bilet=x")
+    assert proces is not None
+    assert uruchomione == [u]
+
+
+def test_kopia_w_oknie_pokazuje_strone_lokalna(monkeypatch: pytest.MonkeyPatch, dom: Path) -> None:
+    _ustaw_plik_okna(monkeypatch, _okno_toml(dom, _OKNO_SERWER_Z_KOPIA))
+    monkeypatch.setattr(ramka, "sprawdz_adres", _nie_sprawdzaj_serwera)
+    monkeypatch.setattr(ramka, "brak_skladnikow", lambda _platforma: None)
+    monkeypatch.setattr(ramka, "otworz_w_dzialajacej", lambda _stan: None)
+    uruchomione = _strona_lokalna(monkeypatch)
+    pokazane: list[str] = []
+
+    def pokaz(adres: str, _wejscie: str, _proces: ramka.Proces | None, _pytac: bool) -> bool:
+        pokazane.append(adres)
+        return False
+
+    monkeypatch.setattr(ramka, "_pokaz_okno", pokaz)
+    assert ramka.main(["--kopia", "--", "P", "--", "strona-lokalna", "--kopia"]) == 0
+    assert pokazane == [ADRES_STRONY_LOKALNEJ]
+    assert [u.kopia for u in uruchomione] == [True]
+
+
+def test_kopia_w_przegladarce_uruchamia_strone_lokalna(monkeypatch: pytest.MonkeyPatch, dom: Path) -> None:
+    _ustaw_plik_okna(monkeypatch, _okno_toml(dom, _OKNO_SERWER_Z_KOPIA))
+    monkeypatch.setattr(ramka, "sprawdz_adres", _nie_sprawdzaj_serwera)
+    monkeypatch.setattr(ramka, "otworz_w_dzialajacej", lambda _stan: None)
+    uruchomione = _strona_lokalna(monkeypatch)
+    otwarte: list[str] = []
+
+    def w_przegladarce(_u: ramka.UstawieniaOkna, adres: str, _wejscie: str, proces: ramka.Proces | None) -> int:
+        if proces is not None:
+            otwarte.append(adres)
+        return 0
+
+    monkeypatch.setattr(ramka, "_w_przegladarce", w_przegladarce)
+    assert ramka.main(["--przegladarka", "--kopia", "--", "P", "--", "strona-lokalna", "--kopia"]) == 0
+    assert otwarte == [ADRES_STRONY_LOKALNEJ]
+    assert [u.kopia for u in uruchomione] == [True]
+
+
+def test_serwer_bez_kopii_daje_adres_serwera_mimo_sekcji_kopia(
+    monkeypatch: pytest.MonkeyPatch, dom: Path, tmp_path: Path
+) -> None:
+    # Sama sekcja [okno.kopia] w okno.toml nie przełącza ramki na stronę lokalną. Decyduje opcja z wyboru.
+    plik = _okno_toml(dom, _OKNO_SERWER_Z_KOPIA)
+    uruchomione = _strona_lokalna(monkeypatch)
+    u, _pierwszy = ramka._czytaj_okno(plik, tmp_path, ("P",), ("strona-lokalna",), kopia=False)
+    assert ramka._cel(u) == ("https://ksiegi.example", "/", None)
+    assert uruchomione == []
+
+
 def test_serwer_na_http_daje_zly_adres() -> None:
     with pytest.raises(ramka.Odmowa) as blad:
         ramka.sprawdz_adres("http://ksiegi.example")
@@ -333,7 +422,10 @@ def test_blad_programu_bez_odmowy_pokazuje_kod(
 def test_tryb_pytania_bez_gi_zglasza_kod_na_stderr_i_w_logu(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Katalog stanu zależy od systemu (XDG na Linuksie, LOCALAPPDATA na Windows), więc ustawiamy oba
+    # i czytamy log z tej samej funkcji co program. Bez tego na Windows zapis trafia do prawdziwego LOCALAPPDATA.
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     # `None` w sys.modules sprawia, że `import gi` zgłasza ImportError, tak jak w środowisku bez PyGObject.
     monkeypatch.setitem(sys.modules, "gi", None)
 
@@ -342,7 +434,7 @@ def test_tryb_pytania_bez_gi_zglasza_kod_na_stderr_i_w_logu(
     assert "Otworzyć?" in blad
     assert f"(kod {ramka.KOD_BRAK_OKNA})" in blad
     assert "Traceback" not in blad
-    assert f"(kod {ramka.KOD_BRAK_OKNA})" in (tmp_path / "eliczydlo" / "okno.log").read_text(encoding="utf-8")
+    assert f"(kod {ramka.KOD_BRAK_OKNA})" in (ramka._katalog_stanu() / "okno.log").read_text(encoding="utf-8")
 
 
 def test_tryb_pytania_pisze_odpowiedz_na_stdout(

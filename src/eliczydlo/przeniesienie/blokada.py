@@ -53,3 +53,18 @@ def uzupelnij_znacznik(stara: Path) -> None:
             napraw_znacznik(stara)
     finally:
         polaczenie.close()
+
+
+def uzupelnij_znacznik_otwarcia(stara: Path) -> None:
+    """`uzupelnij_znacznik` dla otwarcia firmy: błąd SQLite wychodzi jako `Odmowa`, którą otwarcie zapisuje w dzienniku.
+
+    Przełączenie woła `uzupelnij_znacznik` wprost, więc jego błąd dochodzi tam bez zmiany.
+    """
+    try:
+        uzupelnij_znacznik(stara)
+    except sqlite3.Error as blad:
+        raise Odmowa(
+            kod="przeniesienie.znacznik_nieuzupelniony",
+            komunikat=str(blad),
+            co_dalej="Zamknij inne programy korzystające z tej bazy i otwórz firmę ponownie.",
+        ) from blad

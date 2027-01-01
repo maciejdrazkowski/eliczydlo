@@ -125,7 +125,7 @@ def droga(stara_firma: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(budowa, "LOS_TABEL", los)
     monkeypatch.setattr(budowa.baza, "migruj", _migruj_ksiegi)
     monkeypatch.setattr(budowa, "zaladuj", _zaladuj_atrapa)
-    monkeypatch.setattr(budowa, "_brakujace_cech", lambda nowa, niepuste, moduly: ())
+    monkeypatch.setattr(budowa, "_brakujace_cech", lambda nowa, niepuste, moduly, niepewna: ())
     # Kontrahent z danymi wymagałby opisu tabeli, którego ta droga nie ma, więc firma przechodzi bez kontrahentów.
     polaczenie = sqlite3.connect(stara_firma / "eliczydlo.db")
     try:

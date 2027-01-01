@@ -1014,6 +1014,102 @@ def test_wiersz_bez_wpisow_nie_blokuje_nowego_id(sr: Srodowisko, config: Path, t
     assert ATRAPA.wyslane == [1]
 
 
+def test_po_wykonanej_wysylce_nowe_id_z_tymi_samymi_danymi_daje_juz_wyslane(sr: Srodowisko, config: Path) -> None:
+    # Wiersz wykonane dotarł do usługi, więc nowe id nie wysyła dokumentu drugi raz
+    op = _operacja_pojedyncza()
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    pierwsza = wykonaj(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+    assert pierwsza.stan is StanWykonania.WYKONANE
+
+    ponowienie = wykonaj(sr, _ponowienie_nowym_id(op, config, p.skrot))
+    assert ponowienie.stan is StanWykonania.ODMOWA
+    assert ponowienie.odmowa is not None and ponowienie.odmowa.kod == "operacje.juz_wyslane"
+    assert ATRAPA.wyslane == [1]
+    assert _liczba_wierszy(config) == 1
+
+
+def test_po_odrzuconej_wysylce_nowe_id_przechodzi(sr: Srodowisko, config: Path) -> None:
+    # Odrzucenie nie zostawia skutku w usłudze, więc nowe id z tymi samymi danymi wysyła ponownie
+    op = _operacja_pojedyncza()
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    ATRAPA.odpowiedzi[1] = "odrzucona"
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    pierwsza = wykonaj(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+    assert pierwsza.stan is StanWykonania.ODMOWA
+    assert pierwsza.odmowa is not None and pierwsza.odmowa.kod == "bramka.odrzucona"
+
+    ATRAPA.odpowiedzi[1] = "przyjeta"
+    ponowienie = wykonaj(sr, _ponowienie_nowym_id(op, config, p.skrot))
+    assert ponowienie.stan is StanWykonania.WYKONANE
+    assert ATRAPA.wyslane == [1, 1]
+
+
+def test_blad_przed_wysylka_nie_blokuje_nowego_id(sr: Srodowisko, config: Path) -> None:
+    # Błąd przed wysyłką zamyka wiersz bez skutku, więc nowe id z tymi samymi danymi wysyła
+    op = _operacja_scenariusza(_bez_zamiaru_blad)
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    pierwsza = wykonaj(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+    assert pierwsza.stan is StanWykonania.BLAD
+
+    ponowienie = wykonaj(sr, _ponowienie_nowym_id(_operacja_pojedyncza(), config, p.skrot))
+    assert ponowienie.stan is StanWykonania.WYKONANE
+    assert ATRAPA.wyslane == [1]
+
+
+def test_po_wykonanej_wysylce_inne_dane_przechodza(sr: Srodowisko, config: Path) -> None:
+    # Blokada dotyczy tych samych danych, więc inny dokument idzie do usługi
+    op = _operacja_pojedyncza()
+    ATRAPA.zrodlo.update({1: Decimal("2507.00"), 2: Decimal("2737.00")})
+    p1 = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    p2 = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=2))
+    pierwsza = wykonaj(sr, _zlec(op, Faktura(numer=1), config, p1.skrot))
+    assert pierwsza.stan is StanWykonania.WYKONANE
+
+    drugi = wykonaj(
+        sr,
+        Zlecenie(
+            config=config,
+            wykonawca=WYKONAWCA,
+            op=op,
+            dane=Faktura(numer=2),
+            id_polecenia=ID_PONOWIENIA,
+            skrot=p2.skrot,
+        ),
+    )
+    assert drugi.stan is StanWykonania.WYKONANE
+    assert ATRAPA.wyslane == [1, 2]
+
+
+def test_po_wykonanej_wysylce_to_samo_id_oddaje_zapisany_wynik(sr: Srodowisko, config: Path) -> None:
+    op = _operacja_pojedyncza()
+    ATRAPA.zrodlo[1] = Decimal("2507.00")
+    p = przygotuj(sr, config, WYKONAWCA, op, Faktura(numer=1))
+    pierwsza = wykonaj(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+    powtorka = wykonaj(sr, _zlec(op, Faktura(numer=1), config, p.skrot))
+    assert powtorka.stan is StanWykonania.WYKONANE
+    assert powtorka.powtorka is True
+    assert powtorka.wynik == pierwsza.wynik
+    assert ATRAPA.wyslane == [1]
+
+
+def test_zapis_z_tymi_samymi_danymi_nowe_id_wykonuje_sie(sr: Srodowisko, config: Path) -> None:
+    # Blokada dotyczy tylko wysyłek, zwykły zapis z tymi samymi danymi idzie za każdym razem
+    op = _operacja_wgrania()
+    plik = Wgranie(plik=Plik(nazwa="faktura.pdf", typ_mime="application/pdf", tresc=b"A"))
+    p = przygotuj(sr, config, WYKONAWCA, op, plik)
+    pierwsza = wykonaj(
+        sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=plik, id_polecenia=ID, skrot=p.skrot)
+    )
+    drugi = wykonaj(
+        sr, Zlecenie(config=config, wykonawca=WYKONAWCA, op=op, dane=plik, id_polecenia=ID_PONOWIENIA, skrot=p.skrot)
+    )
+    assert pierwsza.stan is StanWykonania.WYKONANE
+    assert drugi.stan is StanWykonania.WYKONANE
+    assert _liczba_wierszy(config) == 2
+
+
 def test_podglad_pliku_dostaje_bajty_pliku(sr: Srodowisko, config: Path) -> None:
     widziane: list[bytes] = []
 

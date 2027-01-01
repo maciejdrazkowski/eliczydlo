@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import tomllib
 from collections.abc import Iterator, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +21,6 @@ from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
-OPIS_RDZEN = Path(__file__).resolve().parents[2] / "eliczydlo" / "przeniesienie" / "opisy" / "rdzen.toml"
 
 STARE_TABELE = """
 CREATE TABLE kurs_ebc_waluty (rok INTEGER, waluta TEXT, kurs TEXT, dzien_kursu TEXT, zrodlo TEXT, entity_id TEXT);
@@ -223,37 +221,13 @@ def test_kursy_4_2500_i_4_2501_na_ten_sam_klucz_to_sprawa(
     assert len(kursy) == 1
     sprawa = kursy[0]
     assert sprawa.rodzaj is RodzajOdpowiedzi.WYBOR
-    assert sprawa.wybory == ("4.2500", "4.2501")
+    assert sprawa.wybory == ("2026-03-31 4.2500", "2026-03-31 4.2501")
     assert _liczba(nowa, "SELECT COUNT(*) FROM kurs_waluty") == 0
 
-    wybor = WyborSprawy(sprawa=sprawa.sprawa, wybor="4.2501", powod="Kurs z komunikatu NBP")
+    wybor = WyborSprawy(sprawa=sprawa.sprawa, wybor="2026-03-31 4.2501", powod="Kurs z komunikatu NBP")
     _przenies(stara, nowa, wybory=(wybor,))
 
     assert nowa.execute("SELECT kurs FROM kurs_waluty").fetchall() == [("4.2501",)]
-
-
-def _kontrola(nazwa: str) -> dict[str, object]:
-    dane = tomllib.loads(OPIS_RDZEN.read_text(encoding="utf-8"))
-    return next(k for k in dane["kontrola"] if k["nazwa"] == nazwa)
-
-
-def test_kontrole_kursow_zgadzaja_sie_przy_jednakowych_kursach_tego_dnia(
-    stara: sqlite3.Connection, nowa: sqlite3.Connection
-) -> None:
-    _dodaj_maly(stara, [(1, 2026, "2026-03-31", "4.2500"), (2, 2026, "2026-03-31", "4.2500")])
-    stara.executemany(
-        "INSERT INTO oss_kurs_ebc (dzien, kurs_pln) VALUES (?, ?)",
-        [("2026-03-31", "4.1000"), ("2026-03-31", "4.1000")],
-    )
-
-    cel = _przenies(stara, nowa, {"dzialalnosc": {"status_vat": "czynny"}})
-
-    assert [s for s in cel.sprawy if s.kod.startswith("rdzen.kurs")] == []
-    for nazwa in ("kursy małego podatnika", "kursy OSS"):
-        kontrola = _kontrola(nazwa)
-        przed = stara.execute(str(kontrola["stary"])).fetchone()[0]
-        po = nowa.execute(str(kontrola["nowy"])).fetchone()[0]
-        assert przed == po
 
 
 def test_brak_daty_rozpoczecia_zostawia_sprawe_bez_podmiotu(stara: sqlite3.Connection, nowa: sqlite3.Connection) -> None:

@@ -45,14 +45,16 @@ def czytaj(conn: sqlite3.Connection, id_polecenia: str) -> Wiersz | None:
     return Wiersz(*rzad)
 
 
-def czytaj_otwarte(
+def czytaj_nieodrzucone(
     conn: sqlite3.Connection, operacja: str, skrot_danych: str, pomin: str
 ) -> tuple[tuple[str, str], ...]:
-    # Otwarte wiersze mogą jeszcze dojść do skutku albo wyniku, więc każda nowa próba musi je uwzględnić.
+    # Odmowa i błąd przed wysłaniem nie zostawiają skutku, więc ich wiersze pomijamy.
+    # Pozostałe mogły dojść do usługi: otwarte mogą jeszcze dojść, a wykonane dotarły
+    # i nie wolno ich wysłać drugi raz.
     wiersze: list[tuple[str, str]] = conn.execute(
         "SELECT id_polecenia, stan FROM wykonanie_operacji "
         "WHERE operacja = ? AND skrot_danych = ? AND id_polecenia <> ? "
-        "AND stan IN ('zlecone', 'w_toku', 'niepewne') ORDER BY id",
+        "AND stan IN ('zlecone', 'w_toku', 'niepewne', 'wykonane') ORDER BY id",
         (operacja, skrot_danych, pomin),
     ).fetchall()
     return tuple(wiersze)

@@ -344,6 +344,9 @@ def _ladowanie(
     conn = baza.otworz(nowa)
     try:
         baza.migruj(conn, teraz=zegar.teraz())
+        # PRAGMA nie działa w transakcji, więc klucze obce wyłączamy przed nią. Dokument ładuje się po wierszach,
+        # które na niego wskazują. Naruszenia po załadowaniu zgłasza zaladuj jako odmowy.
+        conn.execute("PRAGMA foreign_keys = OFF")
         # Cała kopia idzie jednym zapisem, żeby po przerwaniu nie zostało pół bazy.
         conn.execute("BEGIN IMMEDIATE")
         wynik = zaladuj(z, conn, moduly, wybory, zegar)
@@ -385,6 +388,10 @@ def _stale_brakujace() -> tuple[str, ...]:
     return tuple(modul for modul in _STALE_MODULY if modul not in gotowe)
 
 
+# Kody odczytu firmy, które przy niepewnej firmie znaczą tyle samo: firma jest nieznana.
+_BRAKI_FIRMY = ("firma.brak", "firma.brak_nazwy")
+
+
 def _brakujace_cech(
     nowa: Path, niepuste: frozenset[str], moduly: tuple[str, ...], niepewna: bool
 ) -> tuple[str, ...]:
@@ -392,10 +399,13 @@ def _brakujace_cech(
         firma: Firma | None = _firma_nowej(nowa)
     except Odmowa as blad:
         # Podmiot zapisuje moduł rdzen. Bez rdzen w budowie firmy nie ma, więc firma jest nieznana.
-        # Przy sprawie albo odmowie brak podmiotu to skutek tej sprawy albo odmowy, a nie błąd budowy.
-        if blad.kod != "firma.brak" or ("rdzen" in moduly and not niepewna):
+        # Przy sprawie albo odmowie brak podmiotu albo nazwy to skutek tej sprawy albo odmowy, a nie błąd budowy.
+        if niepewna and blad.kod in _BRAKI_FIRMY:
+            firma = None
+        elif blad.kod != "firma.brak" or "rdzen" in moduly:
             raise
-        firma = None
+        else:
+            firma = None
     if firma is None or not firma.okresy:
         # Okresy firmy czyta się z tabel modułów w budowie, a bez nich cech nie ma. Stałe moduły idą do braków.
         return _stale_brakujace()
@@ -416,8 +426,8 @@ def _zmiany_liczenia(
         try:
             firma = wczytaj_firme(conn)
         except Odmowa as blad:
-            # Przy sprawie albo odmowie firma bez podmiotu jest nieznana, więc zmian liczenia nie ma jak policzyć.
-            if blad.kod != "firma.brak" or not niepewna:
+            # Przy sprawie albo odmowie firma bez podmiotu albo nazwy jest nieznana, więc zmian liczenia nie ma jak policzyć.
+            if not (niepewna and blad.kod in _BRAKI_FIRMY):
                 raise
             return ()
         kontekst = Kontekst(

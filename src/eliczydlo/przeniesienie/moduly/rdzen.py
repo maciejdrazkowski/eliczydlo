@@ -20,7 +20,7 @@ from typing import TypeVar
 
 from eliczydlo.moduly.rdzen.dane_zapisy import RODZAJE_WPLAT
 from eliczydlo.przeniesienie import wartosci as odczyt
-from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
+from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, id_sprawy
 from eliczydlo.przeniesienie.chwila import na_utc
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.moduly import rdzen_dokumenty, rdzen_dziennik
@@ -187,28 +187,54 @@ def _kursy(z: Zrodlo, c: Cel) -> None:
     for kurs in _kursy_ze_starych_tabel(z, c):
         with wiersz_starej(c, kurs.z.stara_tabela, kurs.z.stare_id):
             odczyt.kurs("kurs", kurs.kurs)
-            grupy.setdefault((kurs.cel, kurs.waluta, kurs.w_walucie, kurs.data_kursu), []).append(kurs)
-    for (_, waluta, w_walucie, dzien), wiersze in grupy.items():
+            grupy.setdefault((kurs.cel, kurs.waluta, kurs.w_walucie, kurs.na), []).append(kurs)
+    for (_, waluta, w_walucie, na), wiersze in grupy.items():
         zrodla = tuple(w.z for w in wiersze)
-        wybrany = _wybrany_kurs(c, zrodla, waluta, w_walucie, dzien, wiersze)
+        wybrany = _wybrany_kurs(c, zrodla, waluta, w_walucie, na, wiersze)
         if wybrany is None:
             continue
-        pierwszy = wiersze[0]
         c.wstaw(
             "kurs_waluty",
             {
-                "cel": pierwszy.cel,
+                "cel": wybrany.cel,
                 "waluta": waluta,
                 "w_walucie": w_walucie,
-                "na": pierwszy.na,
-                "data_kursu": dzien,
-                "kurs": wybrany,
-                "tabela": pierwszy.tabela,
-                "data_publikacji": pierwszy.data_publikacji,
-                "zrodlo": pierwszy.zrodlo,
+                "na": na,
+                "data_kursu": wybrany.data_kursu,
+                "kurs": wybrany.kurs,
+                "tabela": wybrany.tabela,
+                "data_publikacji": wybrany.data_publikacji,
+                "zrodlo": wybrany.zrodlo,
             },
             zrodla=zrodla,
         )
+        # Odrzucony wiersz różni się od wybranego w polach, które dowód porównuje. Przyjmuje się je tylko z wyboru użytkownika.
+        sprawa = id_sprawy("rdzen.kurs_roznica", zrodla)
+        for w in wiersze:
+            for kolumna in _kolumny_roznic(w, wybrany):
+                c.przyjmij_roznice(w.z, kolumna, sprawa)
+
+
+def _kolumny_roznic(w: _Kurs, wybrany: _Kurs) -> tuple[str, ...]:
+    """Kolumny, w których odtworzenie zwróci wartość wybranego wiersza, a stary wiersz ma inną.
+
+    Dzień kursu EBC, euro i OSS jest w kluczu starej tabeli, więc jego różnica nie wchodzi w dowód i tu jej nie ma.
+    Mały podatnik ma klucz `id`, a dzień, tabelę i datę publikacji ma w wierszu.
+    """
+    roznice: list[str] = []
+    kolumna_kursu = "kurs_pln" if w.z.stara_tabela == "oss_kurs_ebc" else "kurs"
+    if Decimal(w.kurs) != Decimal(wybrany.kurs):
+        roznice.append(kolumna_kursu)
+    if w.z.stara_tabela == "maly_podatnik_kurs":
+        if w.data_kursu != wybrany.data_kursu:
+            roznice.append("dzien_kursu")
+        if w.tabela != wybrany.tabela:
+            roznice.append("tabela")
+        if w.data_publikacji != wybrany.data_publikacji:
+            roznice.append("data_publikacji")
+    elif (w.zrodlo or None) != (wybrany.zrodlo or None):
+        roznice.append("zrodlo")
+    return tuple(roznice)
 
 
 def _wybrany_kurs(
@@ -216,23 +242,40 @@ def _wybrany_kurs(
     zrodla: tuple[Pochodzenie, ...],
     waluta: str,
     w_walucie: str,
-    dzien: str,
+    na: str,
     wiersze: list[_Kurs],
-) -> str | None:
-    wartosci: dict[Decimal, str] = {}
+) -> _Kurs | None:
+    """Wiersz, z którego bierze się dzień, kurs i opis nowego wiersza, albo `None`, gdy użytkownik jeszcze nie wybrał.
+
+    Ta gałąź jest obroną przed danymi spoza schematu: przy danych zgodnych ze starym schematem grupa ma jeden wiersz,
+    bo klucze są po roku (EBC, euro SME, mały podatnik) albo po dniu, a `_na_oss` przypisuje jeden dzień do końca kwartału.
+    """
+    wybrane: dict[tuple[str, Decimal, tuple[tuple[str, str], ...]], _Kurs] = {}
     for w in wiersze:
-        # Liczby porównuje się jako Decimal, więc 4.25 i 4.2500 to ta sama wartość.
-        wartosci.setdefault(Decimal(w.kurs), w.kurs)
-    if len(wartosci) == 1:
-        return next(iter(wartosci.values()))
-    teksty = tuple(sorted(wartosci.values()))
-    # Różne kursy tego samego dnia to pytanie do użytkownika, bo żaden z nich nie jest błędem programu.
-    return c.sprawa(
+        # Liczby porównuje się jako Decimal, więc 4.25 i 4.2500 w tym samym dniu i z tym samym opisem to jedna pozycja.
+        wybrane.setdefault((w.data_kursu, Decimal(w.kurs), _opis(w)), w)
+    if len(wybrane) == 1:
+        return next(iter(wybrane.values()))
+    opcje = {_etykieta(w): w for w in sorted(wybrane.values(), key=lambda w: (w.data_kursu, Decimal(w.kurs)))}
+    # Inny dzień, kurs albo opis w tej samej grupie to pytanie do użytkownika, bo żaden z nich nie jest błędem programu.
+    wybor = c.sprawa(
         "rdzen.kurs_roznica",
         zrodla,
-        f"Kursy {waluta} do {w_walucie} z dnia {dzien} różnią się: {', '.join(teksty)}.",
-        teksty,
+        f"Kursy {waluta} do {w_walucie} za {na} różnią się: {', '.join(opcje)}. Wybierz dzień i kurs.",
+        tuple(opcje),
     )
+    return None if wybor is None else opcje[wybor]
+
+
+def _opis(w: _Kurs) -> tuple[tuple[str, str], ...]:
+    # Niepuste pola opisowe wiersza: zródło, tabela i data publikacji. Puste nie odróżniają wierszy.
+    pola = {"zrodlo": w.zrodlo, "tabela": w.tabela, "data_publikacji": w.data_publikacji}
+    return tuple(sorted((k, v) for k, v in pola.items() if v))
+
+
+def _etykieta(w: _Kurs) -> str:
+    opis = ", ".join(f"{k} {v}" for k, v in _opis(w))
+    return " ".join(czesc for czesc in (w.data_kursu, w.kurs, f"({opis})" if opis else "") if czesc)
 
 
 def _kursy_ze_starych_tabel(z: Zrodlo, c: Cel) -> Iterator[_Kurs]:
@@ -1318,7 +1361,6 @@ def _okresy_zawieszenia(z: Zrodlo, c: Cel) -> None:
             utworzono = _czas_zapisu(c, zrodla, w["utworzono"])
             if utworzono is None:
                 continue
-            # `przychody_kasowe` nie ma kolumny w okres_zawieszenia, więc nie wchodzi do bazy.
             c.wstaw(
                 "okres_zawieszenia",
                 {
@@ -1327,6 +1369,8 @@ def _okresy_zawieszenia(z: Zrodlo, c: Cel) -> None:
                     "od": odczyt.tekst(w["od"]),
                     "do": odczyt.tekst(w["do"]),
                     "utworzono": utworzono,
+                    # Stara odpowiedź 0/1 albo brak. Kolumna nowej tabeli ma ten sam zbiór wartości.
+                    "przychody_kasowo": _flaga("przychody_kasowe", w["przychody_kasowe"]),
                 },
                 zrodla=zrodla,
                 id=odczyt.calkowita("id", w["id"]),

@@ -370,10 +370,9 @@ def test_wykonaj_przelacza_firme_i_nie_rusza_starej_bazy(swiat: Path) -> None:
 
 @pytest.mark.skipif(os.name != "posix", reason="Tryb pliku i umaska istnieją tylko na POSIX.")
 def test_wykonaj_daje_nowym_plikom_tryb_starej_bazy_przy_umasce_serwera(swiat: Path) -> None:
-    # Stara baza z fixture powstaje pod domyślną umaską środowiska, więc jej tryb nie jest znany z góry.
-    # Ustawiam 0660 jawnie, żeby test sprawdzał przenoszenie trybu starej bazy, a nie to, co dała umaska.
+    # Ustawiam 0640 jawnie. Umaska 0007 dałaby nowym plikom 0660, więc 0640 pokazuje, że tryb idzie z bazy starej, a nie z umaski.
     stara = swiat / "eliczydlo.db"
-    os.chmod(stara, 0o660)
+    os.chmod(stara, 0o640)
     poprzednia = os.umask(0o007)
     try:
         skrot = _sprawdz_i_zatwierdz(swiat)
@@ -383,10 +382,10 @@ def test_wykonaj_daje_nowym_plikom_tryb_starej_bazy_przy_umasce_serwera(swiat: P
 
     (kopia_starej,) = (swiat / "przeniesienie").glob("*/stara.db")
     (kopia_ksiag,) = (swiat / "kopie-ksiag").glob("ksiegi-kopia-*.sqlite")
-    assert stat.S_IMODE(stara.stat().st_mode) == 0o660
-    assert stat.S_IMODE(sciezka_nowej(stara).stat().st_mode) == 0o660
-    assert stat.S_IMODE(kopia_starej.stat().st_mode) == 0o660
-    assert stat.S_IMODE(kopia_ksiag.stat().st_mode) == 0o660
+    assert stat.S_IMODE(stara.stat().st_mode) == 0o640
+    assert stat.S_IMODE(sciezka_nowej(stara).stat().st_mode) == 0o640
+    assert stat.S_IMODE(kopia_starej.stat().st_mode) == 0o640
+    assert stat.S_IMODE(kopia_ksiag.stat().st_mode) == 0o640
 
 
 def test_karta_w_configu_odmawia_wykonaj_przed_plikiem_ksiag(swiat: Path) -> None:
@@ -875,6 +874,44 @@ def test_plik_roboczy_po_zabitym_procesie_znika_takze_przy_odmowie_wykonaj(swiat
 
     assert not (swiat / "eliczydlo.ksiegi.robocza").exists()
     assert stan_firmy(swiat / "eliczydlo.db") is StanFirmy.STARA
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        pytest.param('[tryb]\nprzeniesiono_na = "https://eliczydlo.kowalski.example"\n', id="adres"),
+        pytest.param('[tryb]\nprzeniesiono_na = ""\n', id="pusty-adres"),
+        pytest.param("[tryb]\nprzeniesiono_na = 5\n", id="adres-nie-tekst"),
+        pytest.param('[zdalny]\nssh = "/usr/bin/ssh"\n', id="sekcja-zdalny"),
+    ],
+)
+def test_baza_na_serwerze_odmawia_czterech_drog_i_nic_nie_zapisuje(swiat: Path, fragment: str) -> None:
+    # Księgi na innym komputerze: lokalna baza jest nieaktualna, więc żadna droga nie tworzy pliku ani katalogu.
+    (swiat / "config.toml").write_text(CONFIG + "\n" + fragment, encoding="utf-8")
+    przed = sorted(p.relative_to(swiat) for p in swiat.rglob("*"))
+    drogi = (
+        lambda: przelaczenie.sprawdz(_kontekst(swiat), ()),
+        lambda: przelaczenie.zatwierdz(_kontekst(swiat), "skrot", ()),
+        lambda: przelaczenie.podglad_wykonaj(_kontekst(swiat), PolecenieWykonaj(skrot_raportu="skrot")),
+        lambda: przelaczenie.wykonaj(_kontekst(swiat), PolecenieWykonaj(skrot_raportu="skrot")),
+    )
+
+    for droga in drogi:
+        with pytest.raises(Odmowa) as blad:
+            droga()
+        assert blad.value.kod == "przeniesienie.baza_na_serwerze"
+        assert "kowalski.example" not in f"{blad.value.komunikat} {blad.value.co_dalej}"
+
+    assert sorted(p.relative_to(swiat) for p in swiat.rglob("*")) == przed
+
+
+def test_config_bez_klucza_przeniesiono_na_przechodzi_sprawdzenie(swiat: Path) -> None:
+    # Sekcja `[tryb]` bez `przeniesiono_na` nie jest sygnałem, że księgi są gdzie indziej.
+    (swiat / "config.toml").write_text(CONFIG + "\n[tryb]\ninne = 1\n", encoding="utf-8")
+
+    raport = przelaczenie.sprawdz(_kontekst(swiat), ())
+
+    assert raport.skrot
 
 
 def _argv_wykonaj(swiat: Path, skrot: str) -> list[str]:

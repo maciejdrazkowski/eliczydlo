@@ -855,10 +855,11 @@ def _zapisany[D: DataclassInstance, W, R, P](
 def _blokada_innych[D: DataclassInstance, W, R, P](
     k: Kontekst, baza: Path, op: Operacja[D, W, R, P], id_polecenia: str, skrot_danych: str
 ) -> OpisOdmowy | None:
-    # Ta sama wysyłka z innego wiersza: trwająca blokuje. Zamiar z wynikiem nieznanym blokuje jako wynik nieznany,
-    # a zamiar z przyjęciem jako już wysłany. Odrzucenie i wiersz bez wpisów w dzienniku nie blokują.
+    # Ta sama wysyłka z innego wiersza: trwająca blokuje. Stan każdego kandydata ustala _stan_wysylki z dziennika,
+    # więc przyjęcie blokuje jako już wysłane, także gdy wiersz jest zamknięty, a nieznany wynik jako wynik nieznany.
+    # Odrzucenie i wiersz bez wpisów w dzienniku nie blokują.
     # Blokada leży obok bazy z sesji, więc w trybie KOPIA nie wchodzi w żywą bazę.
-    for id_innego, stan_innego in tabela.czytaj_otwarte(k.conn, op.klucz, skrot_danych, id_polecenia):
+    for id_innego, stan_innego in tabela.czytaj_nieodrzucone(k.conn, op.klucz, skrot_danych, id_polecenia):
         if stan_innego in ("zlecone", "w_toku"):
             uchwyt = blokada.zajmij(baza, id_innego)
             if uchwyt is None:

@@ -197,8 +197,9 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
                 nazwa="pieniadze_na_rachunek",
                 etykieta="Czy pieniądze wpłynęły na twój rachunek albo przekazem pocztowym, z dowodem",
                 podpowiedz=(
-                    "Tak, gdy pożyczka jest w pieniądzu i masz dowód, że pieniądze wpłynęły na twój rachunek w banku "
-                    "albo w SKOK, albo przyszły przekazem pocztowym. Gotówka do ręki to „nie”."
+                    "Tak, gdy pożyczka jest w pieniądzu i masz dowód, że pieniądze wpłynęły na twój rachunek płatniczy "
+                    "(konto do przelewów), na inny rachunek w banku albo w SKOK, albo przekazem pocztowym. "
+                    "Gotówka do ręki to „nie”."
                 ),
                 nieobowiazkowe=True,
             ),

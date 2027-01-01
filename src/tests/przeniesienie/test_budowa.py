@@ -66,6 +66,8 @@ FIRMA_JDG_KPIR = Firma(
 # Gotowe tylko rdzen i pcc, więc reszta modułów wymaganych przez cechy firmy ma być na liście braków.
 GOTOWE_RDZEN_PCC = tuple(gotowosc.Gotowosc(m, Gdy()) for m in ("rdzen", "pcc"))
 BRAKI_JDG_KPIR = ("bank", "faktury", "kpir", "ordynacja", "pit", "vat", "zus")
+# Prawdziwa funkcja, zanim fixture `swiat` ją podmieni. Testy bez cech z góry wołają ją same.
+_PRAWDZIWA_FIRMA_NOWEJ = budowa._firma_nowej
 
 
 def _zaladuj_rdzen(
@@ -446,6 +448,17 @@ def _zaladuj_bez_podmiotu(
         _z: zrodlo.Zrodlo, conn: sqlite3.Connection, _moduly: tuple[str, ...], _wybory: object, _zegar: Zegar
     ) -> WynikLadowania:
         conn.execute("CREATE TABLE podmiot (id INTEGER PRIMARY KEY, nip TEXT)")
+        # Odtworzenie z opisu czyta `kontrahent_nowy`, więc nowa baza ma ją jak po prawdziwym ładowaniu.
+        conn.execute("CREATE TABLE kontrahent_nowy (id INTEGER PRIMARY KEY, nazwa TEXT)")
+        conn.execute(
+            "CREATE TABLE przeniesienie_id (stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER)"
+        )
+        for wiersz in _z.wiersze("kontrahent"):
+            conn.execute("INSERT INTO kontrahent_nowy (id, nazwa) VALUES (?, ?)", (wiersz["id"], wiersz["nazwa"]))
+            conn.execute(
+                "INSERT INTO przeniesienie_id VALUES ('kontrahent', ?, 'kontrahent_nowy', ?)",
+                (str(wiersz["id"]), wiersz["id"]),
+            )
         return WynikLadowania(sprawy=sprawy, odmowy=odmowy, przyjete=(), ostrzezenia=(), nieuzyte_wybory=())
 
     return zaladuj
@@ -467,6 +480,7 @@ def test_brak_daty_rozpoczecia_daje_raport_ze_sprawa_zamiast_bledu_firmy(
         rodzaj=RodzajOdpowiedzi.DATA,
         wybory=(),
     )
+    monkeypatch.setattr(budowa, "_firma_nowej", _PRAWDZIWA_FIRMA_NOWEJ)
     monkeypatch.setattr(budowa, "zaladuj", _zaladuj_bez_podmiotu(sprawy=(sprawa,)))
     _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
 
@@ -488,6 +502,7 @@ def test_odmowa_podmiotu_bez_nip_daje_raport_z_odmowa_zamiast_bledu_firmy(
         opis="Config nie podaje NIP firmy, a podmiot bez NIP nie powstaje.",
         co_dalej="Dopisz firma.nip do config.toml i uruchom przeniesienie od nowa.",
     )
+    monkeypatch.setattr(budowa, "_firma_nowej", _PRAWDZIWA_FIRMA_NOWEJ)
     monkeypatch.setattr(budowa, "zaladuj", _zaladuj_bez_podmiotu(odmowy=(odmowa,)))
     _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
 
@@ -496,6 +511,48 @@ def test_odmowa_podmiotu_bez_nip_daje_raport_z_odmowa_zamiast_bledu_firmy(
     assert [o.kod for o in raport.odmowy] == ["rdzen.podmiot_bez_nip"]
     assert raport.sprawy == ()
     assert raport.zgodny is False
+    assert raport.brakujace_moduly == ("bank", "faktury", "ordynacja", "vat")
+
+
+def _brak_nazwy(_nowa: Path) -> Firma:
+    # Tak odczyt firmy odpowiada, gdy w nowej bazie jest podmiot, a nie ma wpisu `firma.nazwa`.
+    raise Odmowa("firma.brak_nazwy", "Firma nie ma nazwy.", "Wpisz nazwę firmy w ustawieniach.")
+
+
+def test_odpowiedz_na_date_bez_nazwy_daje_raport_z_otwarta_sprawa_nazwy(
+    swiat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    monkeypatch.setattr(budowa, "_kontrole_modulu", lambda _modul: (KontrolaLiczenia(pole="pit", funkcja=_nie_wolana),))
+    monkeypatch.setattr(budowa, "_firma_nowej", _brak_nazwy)
+    sprawa = SprawaPrzeniesienia(
+        sprawa="rdzen.firma_nazwa_od:0",
+        kod="rdzen.firma_nazwa_od",
+        opis="Od kiedy obowiązuje nazwa firmy?",
+        rodzaj=RodzajOdpowiedzi.DATA,
+        wybory=(),
+    )
+    monkeypatch.setattr(budowa, "zaladuj", _zaladuj_bez_podmiotu(sprawy=(sprawa,)))
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    raport = _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert raport.sprawy == (sprawa,)
+    assert raport.odmowy == ()
+    assert raport.zmiany == ()
+    assert raport.pelny is False
+
+
+def test_brak_nazwy_bez_sprawy_zostaje_bledem_firmy(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gotowosc, "GOTOWE", GOTOWE_RDZEN_PCC)
+    monkeypatch.setattr(budowa, "_firma_nowej", _brak_nazwy)
+    monkeypatch.setattr(budowa, "zaladuj", _zaladuj_bez_podmiotu())
+    _stara(swiat, kontrahent=[(1, "Anna", None)], lista=[])
+
+    with pytest.raises(Odmowa) as blad:
+        _zbuduj(swiat, ("rdzen",), czesciowo=True)
+
+    assert blad.value.kod == "firma.brak_nazwy"
 
 
 def test_firma_zmieniona_w_trakcie_wymaga_modulow_obu_okresow(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:

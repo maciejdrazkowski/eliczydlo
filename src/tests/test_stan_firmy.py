@@ -230,15 +230,20 @@ def test_zapis_znacznika_zapisuje_wszystkie_pola(tmp_path: Path) -> None:
     assert not sciezka_znacznika(stara).with_name(sciezka_znacznika(stara).name + ".tmp").exists()
 
 
-def _baza_sqlite(sciezka: Path) -> None:
+def _baza_sqlite(sciezka: Path, *, wal: bool = False) -> None:
     # Prawdziwa baza, bo uzupełnienie znacznika otwiera starą bazę pod blokadą, a pusty plik jej nie wystarcza.
-    sqlite3.connect(sciezka).execute("CREATE TABLE t (x INTEGER)").connection.close()
+    # Stara baza ma tryb WAL jak u starego programu. W trybie DELETE druga blokada przechodzi, więc test by tego nie widział.
+    polaczenie = sqlite3.connect(sciezka)
+    if wal:
+        polaczenie.execute("PRAGMA journal_mode = WAL")
+    polaczenie.execute("CREATE TABLE t (x INTEGER)")
+    polaczenie.close()
 
 
 def _firma_w_nowych_ksiegach_bez_znacznika(tmp_path: Path) -> Path:
     # Stan jak po przełączeniu przerwanym po zmianie nazwy: nowy plik jest, znacznika nie ma.
     stara = tmp_path / "eliczydlo.db"
-    _baza_sqlite(stara)
+    _baza_sqlite(stara, wal=True)
     _baza_sqlite(sciezka_nowej(stara))
     return stara
 
@@ -311,7 +316,7 @@ def test_uzupelnienie_nie_rusza_cofniecia_w_toku(tmp_path: Path) -> None:
 def test_uzupelnienie_nie_tworzy_znacznika_firmy_w_starym_programie(tmp_path: Path) -> None:
     # Bez nowego pliku firma jest w starym programie. Znacznik `przelaczono` zamieniłby ją w ZAGUBIONA.
     stara = tmp_path / "eliczydlo.db"
-    _baza_sqlite(stara)
+    _baza_sqlite(stara, wal=True)
 
     uzupelnij_znacznik(stara)
 

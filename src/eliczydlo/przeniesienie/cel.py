@@ -95,6 +95,8 @@ class Cel:
         # Klucz to (stara tabela, stare id, nowa tabela).
         self._rezerwacje: dict[tuple[str, str, str], int] = {}
         self._wstawione: dict[tuple[str, str, str], int] = {}
+        # Kolumny tabel z pierwszego wstawienia, bo `wstaw` pyta o `utworzono` przy każdym wierszu.
+        self._kolumny: dict[str, frozenset[str]] = {}
         # Pochodzenia, które po podziale na okna mają więcej niż jeden wiersz. `nowe_id` o nie odmawia.
         self._wiele_wierszy: set[tuple[str, str, str]] = set()
         # Zestawy pochodzeń wstawionych wierszy. Ten sam zestaw drugi raz to zdublowany wiersz.
@@ -181,8 +183,9 @@ class Cel:
             _nazwa(kolumna)
         kolumny.append("id")
         wartosci.append(nowe)
-        if "utworzono" not in wiersz:
+        if "utworzono" not in wiersz and "utworzono" in self._kolumny_tabeli(tabela):
             # Wiersz bez czasu z starej bazy dostaje chwilę przeniesienia, żeby kolumna NOT NULL była wypełniona.
+            # Tabela bez kolumny `utworzono` nie dostaje jej, bo INSERT by się nie udał.
             kolumny.append("utworzono")
             wartosci.append(chwila_utc(self._zegar.teraz()))
         if zatwierdzono is not None:
@@ -309,6 +312,11 @@ class Cel:
         self._zapytane.add(sprawa)
         self._otwarte.pop(sprawa, None)
         self._odpowiedziane.add(sprawa)
+
+    def _kolumny_tabeli(self, tabela: str) -> frozenset[str]:
+        if tabela not in self._kolumny:
+            self._kolumny[tabela] = frozenset(r[1] for r in self._conn.execute(f"PRAGMA table_info({tabela})"))
+        return self._kolumny[tabela]
 
     def _nastepne_id(self, tabela: str) -> int:
         # Licznik AUTOINCREMENT nie cofa się po skasowaniu, a zarezerwowany numer nie jest jeszcze w tabeli.

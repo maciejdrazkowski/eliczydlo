@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import re
-import sqlite3
 from typing import TYPE_CHECKING, cast
 
 from fastapi import Request
@@ -17,14 +16,15 @@ from starlette.responses import HTMLResponse
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, wczytaj_skroty
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import stara_baza_firmy
-from eliczydlo.przeniesienie.alarm import zmienione_tabele
-from eliczydlo.silnik.baza import czy_uszkodzenie
+from eliczydlo.przeniesienie.alarm import BladStarejBazy, zmienione_tabele
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.rejestr_firm import wczytaj_rejestr
 from eliczydlo.stan_firmy import StanFirmy, stan_firmy
 from eliczydlo.strona.kopia import katalog_kopii, nip_z_configu, ostatnia_kopia
 from eliczydlo.strona.menu import menu
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
+from eliczydlo.strona.straze import tozsamosc_lub_brak
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Czynnosc, Rama
 
@@ -59,7 +59,7 @@ _NAZWY_MIESIECY = (
 
 def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> Rama:
     # Rama tylko pokazuje to, co już wiadomo: nazwę firmy z kontekstu i tryb kopii
-    tylko_odczyt = _napis_kopii(ust, k.config if k is not None else None)
+    tylko_odczyt = _napis_kopii(ust, k.config if k is not None else _config_z_sesji(request, ust))
     zakoncz = _zakoncz(ust)
     if k is None:
         return Rama(tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust))
@@ -93,6 +93,24 @@ def _napis_kopii(ust: UstawieniaStrony, config: Path | None) -> str:
     return f"Tylko do odczytu. Kopia z {ostatnia.pobrano:%d.%m.%Y %H:%M}."
 
 
+def _config_z_sesji(request: Request, ust: UstawieniaStrony) -> Path | None:
+    """Config firmy z sesji dla stron bez kontekstu firmy, czyli listy firm i odmowy.
+
+    Tylko tryb KOPIA czyta stąd datę paska, więc w innych trybach rejestru nie otwiera się. Uszkodzony rejestr
+    nie przewraca strony odmowy: pasek zostaje bez daty.
+    """
+    if ust.tryb is not Tryb.KOPIA:
+        return None
+    wynik = tozsamosc_lub_brak(request)
+    if wynik is None or not wynik.firma_id:
+        return None
+    try:
+        wpisy = wczytaj_rejestr(ust.rejestr)
+    except Odmowa:
+        return None
+    return next((wpis.config for wpis in wpisy if wpis.id == wynik.firma_id), None)
+
+
 def _alarm_starej(ust: UstawieniaStrony, k: Kontekst) -> str:
     """Pasek o zmianie starego pliku firmy NOWA. Błąd starej bazy nie może przewrócić strony."""
     # Kopia nie czyta starej bazy firmy, bo jej plik leży w katalogu kopii
@@ -106,7 +124,7 @@ def _alarm_starej(ust: UstawieniaStrony, k: Kontekst) -> str:
         return ""
     try:
         tabele = zmienione_tabele(k.conn, stara)
-    except sqlite3.Error as blad:
+    except BladStarejBazy as blad:
         return _alarm_bazy(blad)
     except (OSError, ValueError):
         # Odczyt pliku albo zapisanych skrótów nie wyszedł: strona działa dalej bez paska, a przyczyna idzie do dziennika
@@ -121,11 +139,11 @@ def _alarm_starej(ust: UstawieniaStrony, k: Kontekst) -> str:
     )
 
 
-def _alarm_bazy(blad: sqlite3.Error) -> str:
-    # Zajęta baza zgłasza BUSY albo LOCKED. Maska zdejmuje rozszerzenie kodu, tak jak w `czy_uszkodzenie`
-    if getattr(blad, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+def _alarm_bazy(blad: BladStarejBazy) -> str:
+    # Flagi liczy przeniesienie, bo ono zna błędy SQLite. Tu zostaje tylko tekst dla strony
+    if blad.zajeta:
         return _TEKST_ZAJETEJ
-    if isinstance(blad, sqlite3.DatabaseError) and czy_uszkodzenie(blad):
+    if blad.uszkodzona:
         return _TEKST_USZKODZONEJ
     _LOG.warning("Nie udało się sprawdzić starego pliku firmy", exc_info=blad)
     return ""

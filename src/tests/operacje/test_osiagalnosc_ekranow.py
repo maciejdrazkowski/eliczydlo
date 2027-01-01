@@ -299,7 +299,15 @@ def test_forma_do_pol_czynnosci_idzie_z_dnia_wpisanego_w_formularzu() -> None:
 
 def test_formularz_strony_pyta_o_krag_art_4a_z_wyjatkami_i_warunkiem() -> None:
     # Strona i konsola biorą podpowiedź z tego samego pola, więc sprawdzam pole formularza zbudowanego jak przy pierwszym wejściu na ekran
-    k = cast(Kontekst, SimpleNamespace(zegar=SimpleNamespace(dzis=lambda: date(2026, 11, 10))))
+    # Rodzaje w formularzu bierze się z cech firmy, a prawdziwy Kontekst zawsze ma `firma`, więc atrapa też ją niesie
+    cechy = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.SKALA, vat=StatusVat.CZYNNY)
+    k = cast(
+        Kontekst,
+        SimpleNamespace(
+            firma=SimpleNamespace(na_dzien=lambda _dzien: cechy),
+            zegar=SimpleNamespace(dzis=lambda: date(2026, 11, 10)),
+        ),
+    )
     stan = cast(StanEkranu, SimpleNamespace(parametry=(), wartosci=(), id_polecenia="0" * 32, odmowy=(), komunikat=None))
     formularz = formularz_operacji(k, REJESTR.operacja("pcc.czynnosc_zapisz"), stan)
     pola = {pole.klucz: pole for czesc in formularz.czesci if isinstance(czesc, Sekcja) for pole in czesc.pola}
@@ -308,3 +316,22 @@ def test_formularz_strony_pyta_o_krag_art_4a_z_wyjatkami_i_warunkiem() -> None:
     assert "obywatelstwo polskie albo państwa UE lub EFTA" in osoba
     assert "miejsce zamieszkania w Polsce lub w takim państwie" in osoba
     assert "Gotówka do ręki to „nie”." in pola["pieniadze_na_rachunek"].podpowiedz
+
+
+def test_podpowiedz_pieniedzy_na_rachunek_wymienia_rachunek_platniczy() -> None:
+    # Art. 9 pkt 10 lit. b liczy rachunek płatniczy obok innego rachunku w banku albo SKOK i przekazu pocztowego, więc podpowiedź ma je wszystkie i nie pomija rachunku płatniczego
+    cechy = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.SKALA, vat=StatusVat.CZYNNY)
+    k = cast(
+        Kontekst,
+        SimpleNamespace(
+            firma=SimpleNamespace(na_dzien=lambda _dzien: cechy),
+            zegar=SimpleNamespace(dzis=lambda: date(2026, 11, 10)),
+        ),
+    )
+    stan = cast(StanEkranu, SimpleNamespace(parametry=(), wartosci=(), id_polecenia="0" * 32, odmowy=(), komunikat=None))
+    formularz = formularz_operacji(k, REJESTR.operacja("pcc.czynnosc_zapisz"), stan)
+    pola = {pole.klucz: pole for czesc in formularz.czesci if isinstance(czesc, Sekcja) for pole in czesc.pola}
+    podpowiedz = pola["pieniadze_na_rachunek"].podpowiedz
+    assert "rachunek płatniczy" in podpowiedz
+    assert "inny rachunek w banku albo w SKOK" in podpowiedz
+    assert "przekazem pocztowym" in podpowiedz

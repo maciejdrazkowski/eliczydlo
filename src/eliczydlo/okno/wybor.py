@@ -251,6 +251,9 @@ def _uruchom_ramke(wybor: WyborProgramu, argumenty: tuple[str, ...], *, kopia: b
     polecenie = _polecenie_ramki()
     przegladarka = _parser().parse_args(argumenty).przegladarka or polecenie is None
     opcje = ("--przegladarka",) if przegladarka else ()
+    if kopia:
+        # Ramka bez tej opcji wzięłaby adres serwera z okno.toml, bo kopia ma tryb serwera.
+        opcje = (*opcje, "--kopia")
     if polecenie is None:
         # Brak środowiska okna: ramka działa tylko w przeglądarce, więc wystarczy zwykły interpreter.
         polecenie = (sys.executable, str(_RAMKA))

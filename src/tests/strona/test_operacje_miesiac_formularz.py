@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
-from eliczydlo.operacje.deklaracja import KolumnaWyniku, Operacja, PoleWejscia, Skutek, WynikKarta, WynikLista
+from eliczydlo.operacje.deklaracja import KolumnaWyniku, Operacja, PoleWejscia, Skutek, StanWykonania, WynikKarta, WynikLista
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.operacje.wykonanie import Wykonanie, Zlecenie
@@ -103,8 +103,10 @@ OKRESY = Operacja(
     cofniecie="",
 )
 MODUL = SimpleNamespace(OPERACJE=OPERACJE_ZAPISY + (WYCIAG, ROZLICZ, OKRESY))
-# Operacje z polem miesiąca na najwyższym poziomie; pozycje z miesiącem idą osobnym testem
-OPERACJE_Z_MIESIACEM = tuple(op.klucz for op in MODUL.OPERACJE if any(pole.nazwa == "okres" for pole in op.pola))
+# Odczyty z polem miesiąca na najwyższym poziomie; zapisy idą osobnym testem, bo wykonują się przez usługę, a nie przez odczyt
+OPERACJE_ODCZYTU_Z_MIESIACEM = tuple(
+    op.klucz for op in MODUL.OPERACJE if op.skutek is Skutek.ODCZYT and any(pole.nazwa == "okres" for pole in op.pola)
+)
 
 
 class Fasada:
@@ -253,7 +255,7 @@ def _pole(formularz: Formularz, klucz: str) -> Pole:
     raise AssertionError(f"Formularz nie ma pola {klucz}")
 
 
-@pytest.mark.parametrize("klucz", OPERACJE_Z_MIESIACEM)
+@pytest.mark.parametrize("klucz", OPERACJE_ODCZYTU_Z_MIESIACEM)
 def test_formularz_z_nazwami_z_html_przyjmuje_miesiac(fasada: Fasada, klucz: str) -> None:
     klient = _klient()
     adres = operacje.adres_operacji(klucz)
@@ -267,6 +269,30 @@ def test_formularz_z_nazwami_z_html_przyjmuje_miesiac(fasada: Fasada, klucz: str
     assert "Nie ma pola" not in odpowiedz.text
     assert fasada.odczyty, "odczyt nie doszedł do usługi"
     assert getattr(fasada.odczyty[-1], "okres") == Okres.miesiac(2026, 11)
+
+
+def test_zapis_rozlicz_dostaje_miesiac_z_dwoch_pol_i_kwote(fasada: Fasada, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Zapis bez potwierdzenia idzie od razu do usługi, więc atrapa zwraca wykonanie, a `stan` podaje je dla komunikatu
+    zlecenia: list[Zlecenie[object, object, object, object]] = []
+    wykonanie: Wykonanie[object] = Wykonanie(ID, ROZLICZ.klucz, StanWykonania.WYKONANE, None, None, powtorka=False)
+
+    def wykonaj_zapis(sr: Srodowisko, z: Zlecenie[object, object, object, object]) -> Wykonanie[object]:
+        zlecenia.append(z)
+        return wykonanie
+
+    def stan_zapisu(k: object, op: object, id_polecenia: str) -> Wykonanie[object] | None:
+        return wykonanie if getattr(op, "klucz", None) == ROZLICZ.klucz else None
+
+    monkeypatch.setattr(operacje, "wykonaj", wykonaj_zapis)
+    monkeypatch.setattr(operacje, "stan", stan_zapisu)
+    klient = _klient()
+    adres = operacje.adres_operacji(ROZLICZ.klucz)
+    cialo = _cialo(klient, adres, {"okres.miesiac": "11", "okres.rok": "2026", "kwota": "1926.76"})
+    odpowiedz = klient.post(adres, data=cialo)
+    assert odpowiedz.status_code == 200
+    assert len(zlecenia) == 1
+    # Okres składa się z pary rok i miesiąc, a kwota idzie jako Decimal, zgodnie z typem pola w `Rozlicz`
+    assert zlecenia[0].dane == Rozlicz(okres=Okres.miesiac(2026, 11), kwota=Decimal("1926.76"))
 
 
 def test_zly_rok_wraca_do_pola_miesiaca_z_tym_co_wpisano(fasada: Fasada) -> None:

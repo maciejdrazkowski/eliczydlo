@@ -3,6 +3,7 @@
 Zapłata pochodzi z dopasowania wprost na wyciągu, z przydziału rozdzielonej wpłaty, z ręcznego
 wpisu metody kasowej VAT albo z gotówki bez rachunku. Dwa wpisy z tego samego dnia i z tą samą
 kwotą mogą być jedną wpłatą zapisaną dwa razy, więc łączy je program albo pyta użytkownika.
+Dwa wiersze z wyciągu to dwie różne pozycje wyciągu, więc to dwie wpłaty i nigdy się nie łączą.
 """
 
 from collections import Counter
@@ -153,27 +154,30 @@ def polacz(
 ) -> Polaczenie:
     """Grupuje wiersze jednej faktury w zapłaty.
 
-    Grupa to wiersze z tą samą datą i kwotą pochodzące z co najmniej dwóch źródeł. Wiersze jednego
-    źródła nigdy się nie łączą, więc poza grupą każdy wiersz to osobna zapłata. Jedyną grupę z dwóch
-    wierszy program łączy sam, gdy suma zapłat przekracza brutto co do wartości bezwzględnej, a po
-    odjęciu jednego z dubli mieści się w nim. We wszystkich innych przypadkach grupę pyta `pytaj`
-    o liczbę zapłat. Odpowiedź `None` trafia do `niejasne`. Zapłaty bez kwoty w złotych nie biorą
-    udziału w łączeniu, bo nie mają z czym ich porównać.
+    Grupa to wiersze z tą samą datą i kwotą, w których są co najmniej dwa różne źródła łączenia (`_grupa`).
+    Dwa wiersze z wyciągu nigdy nie są jedną zapłatą, bo to dwie różne pozycje wyciągu, nawet przy tej samej
+    dacie i kwocie. Pytanie pada więc tylko wtedy, gdy w grupie jest wiersz spoza wyciągu. Wiersz spoza grupy to
+    osobna zapłata. Jedyną grupę z dwóch wierszy program łączy sam, gdy suma zapłat przekracza brutto co do
+    wartości bezwzględnej, a po odjęciu jednego z dubli mieści się w nim. We wszystkich innych przypadkach grupę
+    pyta `pytaj` o liczbę zapłat. Najmniejsza liczba to największa liczba wierszy jednego źródła łączenia,
+    bo każdy z nich to osobna zapłata. Odpowiedź `None` trafia do `niejasne`. Zapłata bez kwoty w złotych
+    (rachunek w walucie obcej) wraca w `zaplaty` jako osobna grupa z jednym wierszem. Nie bierze udziału w łączeniu
+    ani w sumie, bo nie ma złotych, z którymi dałoby się ją porównać.
     """
     ze_kwota = tuple(z for z in zaplaty if z.kwota_gr is not None)
-    klastry = _klastry(ze_kwota)
-    grupy = [k for k in klastry if len({w.rodzaj for w in k}) > 1]
+    klastry = _klastry(zaplaty)
+    grupy = [k for k in klastry if len({_grupa(w) for w in k}) > 1]
     laczenie_samo = len(grupy) == 1 and len(grupy[0]) == 2 and _miesci_sie_po_polaczeniu(ze_kwota, grupy[0], brutto_gr)
 
     wynik: list[tuple[StaraZaplata, ...]] = []
     niejasne: list[tuple[StaraZaplata, ...]] = []
     for klaster in klastry:
-        if len({w.rodzaj for w in klaster}) == 1:
+        if len({_grupa(w) for w in klaster}) == 1:
             wynik.extend((w,) for w in klaster)
         elif laczenie_samo and klaster is grupy[0]:
             wynik.extend(_podzial(klaster, 1))
         else:
-            najmniej_zaplat = max(Counter(w.rodzaj for w in klaster).values())
+            najmniej_zaplat = max(Counter(_grupa(w) for w in klaster).values())
             opcje = tuple(f"{_PREFIKS_WYBORU}{n}" for n in range(najmniej_zaplat, len(klaster) + 1))
             odpowiedz = pytaj(tuple(klaster), opcje)
             if odpowiedz is None:
@@ -260,10 +264,20 @@ def _liczba(wartosc: object) -> int:
     return wartosc
 
 
+def _grupa(w: StaraZaplata) -> ZrodloZaplaty:
+    """Źródło, które decyduje o łączeniu. Pozycja wyciągu i przydział to różne pozycje, więc oba wiersze z wyciągu
+    mają wspólną grupę: nigdy nie łączą się ze sobą i każdy jest osobną wpłatą."""
+    return ZrodloZaplaty.WYCIAG if w.rodzaj is ZrodloZaplaty.PRZYDZIAL else w.rodzaj
+
+
 def _klastry(zaplaty: tuple[StaraZaplata, ...]) -> list[list[StaraZaplata]]:
-    """Wiersze o tym samym dniu i tej samej kwocie. Wiersze bez kwoty w złotych nie trafiają tu wcale."""
+    """Wiersze o tym samym dniu i tej samej kwocie. Wiersz bez kwoty w złotych stoi sam, bo nie ma z czym go
+    porównać."""
     klastry: list[list[StaraZaplata]] = []
     for z in zaplaty:
+        if z.kwota_gr is None:
+            klastry.append([z])
+            continue
         for k in klastry:
             if k[0].data == z.data and k[0].kwota_gr == z.kwota_gr:
                 k.append(z)
@@ -287,12 +301,12 @@ def _podzial(wiersze: list[StaraZaplata], n: int) -> tuple[tuple[StaraZaplata, .
     """Dzieli wiersze grupy na `n` zapłat.
 
     Pierwsze `n` wierszy zakłada zapłaty, a każdy następny dopina się do pierwszej zapłaty bez wiersza
-    z jego źródła. Kolejność jest stała, więc każdy wybór `n` daje dokładnie jeden podział.
+    z tej samej grupy (`_grupa`). Kolejność jest stała, więc każdy wybór `n` daje dokładnie jeden podział.
     """
     kolejne = sorted(wiersze, key=_klucz_kolejnosci)
     zaplaty: list[list[StaraZaplata]] = [[w] for w in kolejne[:n]]
     for w in kolejne[n:]:
-        przyjmujaca = next((g for g in zaplaty if all(x.rodzaj is not w.rodzaj for x in g)), None)
+        przyjmujaca = next((g for g in zaplaty if all(_grupa(x) is not _grupa(w) for x in g)), None)
         if przyjmujaca is None:
             raise ValueError("Za mało zapłat na wiersze jednego źródła.")
         przyjmujaca.append(w)

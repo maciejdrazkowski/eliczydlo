@@ -98,7 +98,7 @@ def test_potwierdzenie_nie_kasuje_blokady_zalozonej_w_miedzyczasie(tmp_path: Pat
         konto_id = konta.zaloz_konto(conn, "jan.fikcyjny", "skrot", teraz=T0)
         zablokowane = chwila_utc(T0 + timedelta(minutes=15))
         konta.ustaw_blokade(conn, konto_id, zablokowane_do=zablokowane, bledy=0)
-        assert konta.potwierdz_drugi_skladnik(conn, konto_id, teraz=T0) is False
+        assert konta.zuzyj_drugi_skladnik(conn, konto_id, lambda: True, teraz=T0) == konta.ZABLOKOWANE
         konto = konta.konto_po_id(conn, konto_id)
         assert konto is not None and konto.zablokowane_do == zablokowane
 

@@ -6,16 +6,24 @@ Nowa baza ma tylko kolumny, których zapisuje moduł.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.przeniesienie import opis as opis_modulu
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy
+from eliczydlo.przeniesienie.dowod import DowodTabeli, dowod
+from eliczydlo.przeniesienie.ladowanie import WynikLadowania, zaladuj
+from eliczydlo.przeniesienie.moduly import rdzen as rdzen_modul
 from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik import baza
 from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
@@ -184,7 +192,7 @@ CREATE TABLE wspolnik (
   udzial_mianownik INTEGER NOT NULL, forma TEXT NOT NULL, od TEXT NOT NULL, "do" TEXT, utworzono TEXT NOT NULL);
 CREATE TABLE okres_zawieszenia (
   id INTEGER PRIMARY KEY AUTOINCREMENT, rejestr TEXT NOT NULL, podstawa TEXT NOT NULL,
-  od TEXT NOT NULL, "do" TEXT, wycofano TEXT, utworzono TEXT NOT NULL);
+  od TEXT NOT NULL, "do" TEXT, wycofano TEXT, przychody_kasowo INTEGER, utworzono TEXT NOT NULL);
 CREATE TABLE kontrahent (
   id INTEGER PRIMARY KEY AUTOINCREMENT, nip TEXT UNIQUE, identyfikator TEXT NOT NULL UNIQUE,
   nazwa TEXT, adres TEXT, powiazany INTEGER, wycofano TEXT, utworzono TEXT NOT NULL);
@@ -555,7 +563,7 @@ def test_okres_zawieszenia_przenosi_okno(stara: sqlite3.Connection, nowa_baza: C
             "od": "2026-03-01",
             "do": "2026-05-31",
             "podstawa": "art. 1 testowy",
-            "utworzono": "2026-02-01 10:00:00",
+            "utworzono": "2026-02-01T10:00:00.000Z",
             "przychody_kasowe": 0,
             "rejestr": "ceidg",
         },
@@ -564,9 +572,40 @@ def test_okres_zawieszenia_przenosi_okno(stara: sqlite3.Connection, nowa_baza: C
     cel, nowa = _przenies_do_konca(nowa_baza, stara)
 
     assert cel.odmowy == ()
-    assert _wiersze(nowa, 'SELECT id, rejestr, podstawa, od, "do" FROM okres_zawieszenia') == [
-        (1, "ceidg", "art. 1 testowy", "2026-03-01", "2026-05-31")
+    assert _wiersze(nowa, 'SELECT id, rejestr, podstawa, od, "do", przychody_kasowo FROM okres_zawieszenia') == [
+        (1, "ceidg", "art. 1 testowy", "2026-03-01", "2026-05-31", 0)
     ]
+
+
+@pytest.mark.parametrize("odpowiedz", [0, 1, None])
+def test_okres_zawieszenia_przenosi_odpowiedz_o_przychodach_kasowych(tmp_path: Path, odpowiedz: int | None) -> None:
+    # Stara odpowiedź 0, 1 albo brak idzie przez `zaladuj` do `przychody_kasowo` bez zmiany, a dowód porównuje ją.
+    plik = _stara_plik(
+        tmp_path,
+        [
+            ("podmiot", PODMIOT),
+            (
+                "okres_zawieszenia",
+                {
+                    "id": 1,
+                    "rejestr": "ceidg",
+                    "podstawa": "choroba",
+                    "od": "2026-01-01",
+                    "do": "2026-01-31",
+                    "utworzono": "2026-01-01T10:00:00.000Z",
+                    "przychody_kasowe": odpowiedz,
+                },
+            ),
+        ],
+    )
+
+    wynik, nowa = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+
+    assert wynik.odmowy == ()
+    assert _zapytanie(nowa, "SELECT przychody_kasowo FROM okres_zawieszenia") == [(odpowiedz,)]
+    pelny = opis_modulu.wczytaj(OPIS_RDZEN_PLIK)
+    okresy = replace(pelny, tabele=tuple(t for t in pelny.tabele if t.stara == "okres_zawieszenia"), kontrole=())
+    assert [r for w in dowod(plik, nowa, (okresy,)) for r in w.roznice] == []
 
 
 def test_kontrahenci_cache_i_powiazany_daja_jeden_wiersz(
@@ -583,7 +622,11 @@ def test_kontrahenci_cache_i_powiazany_daja_jeden_wiersz(
             "status_vat": "Czynny",
         },
     )
-    _wstaw(stara, "kontrahent_powiazany", {"identyfikator": "PL1122003017", "podmiot_powiazany": 1})
+    _wstaw(
+        stara,
+        "kontrahent_powiazany",
+        {"identyfikator": "PL1122003017", "podmiot_powiazany": 1, "utworzono_ts": "2026-01-01T10:00:00.000Z"},
+    )
 
     cel, nowa = _przenies_do_konca(nowa_baza, stara)
 
@@ -813,85 +856,88 @@ def _stara_z_tsv(plik: Path) -> sqlite3.Connection:
 
 
 def test_osoba_umowa_okres_kontrahent_odtwarzaja_sie_bez_roznic(tmp_path: Path) -> None:
-    # Osoba bez emerytury i niepełnosprawności, umowa z dokumentem i czasem z migracji 0044, okres i powiązany kontrahent.
-    from dataclasses import replace
-
-    from eliczydlo.przeniesienie import opis as opis_modulu
-    from eliczydlo.przeniesienie.dowod import dowod
-    from eliczydlo.przeniesienie.moduly import rdzen as rdzen_modul
-    from eliczydlo.silnik import baza
-
-    stara = _stara_z_tsv(tmp_path / "stara.sqlite")
-    _wstaw(
-        stara,
-        "ubezpieczony",
-        {
-            "id": 1,
-            "imie": "Anna",
-            "nazwisko": "Kowalska",
-            "pesel": "90010112345",
-            "rola": "wlasciciel",
-            "aktywny": 1,
-            "utworzono_ts": "2019-01-01T10:00:00.000Z",
-            "prawo_emerytury_renty": "0",
-            "stopien_niepelnosprawnosci": "0",
-        },
+    # Osoba bez emerytury i niepełnosprawności, umowa z czasem z migracji 0044, okres i powiązany kontrahent.
+    # Umowa wskazuje dokument 7, który jest w starej bazie, więc ładowanie idzie tak jak w budowie: z kluczami obcymi wyłączonymi.
+    plik = _stara_plik(
+        tmp_path,
+        [
+            ("podmiot", PODMIOT),
+            (
+                "ubezpieczony",
+                {
+                    "id": 1,
+                    "imie": "Anna",
+                    "nazwisko": "Kowalska",
+                    "pesel": "90010112345",
+                    "rola": "wlasciciel",
+                    "aktywny": 1,
+                    "utworzono_ts": "2019-01-01T10:00:00.000Z",
+                    "prawo_emerytury_renty": "0",
+                    "stopien_niepelnosprawnosci": "0",
+                },
+            ),
+            (
+                "dokument",
+                {
+                    "id": 7,
+                    "rodzaj": "inny",
+                    "numer_dokumentu": "U/1",
+                    "kontrahent_nip": "1122004005",
+                    "data_dokumentu": "2026-01-02",
+                    "kwota_brutto": "100.00",
+                    "sciezka": "skany/umowa.pdf",
+                    "zrodlo": "import",
+                    "wersja": 1,
+                    "dodano_ts": "2026-01-02T09:00:00.000Z",
+                },
+            ),
+            (
+                "umowa",
+                {
+                    "id": 3,
+                    "rodzaj": "umowa",
+                    "nazwa": "Najem lokalu",
+                    "kontrahent": "Testowy Sp.",
+                    "numer": "U/1",
+                    "data_wygasniecia": "2028-12-31",
+                    "bezterminowa": 0,
+                    "dokument_id": 7,
+                    "uwagi": "uwaga",
+                    "utworzono": "2026-01-02 09:00:00",
+                },
+            ),
+            (
+                "okres_zawieszenia",
+                {
+                    "id": 1,
+                    "rejestr": "ceidg",
+                    "podstawa": "choroba",
+                    "od": "2026-01-01",
+                    "do": "2026-01-31",
+                    "utworzono": "2026-01-01T10:00:00.000Z",
+                },
+            ),
+            (
+                "kontrahent_powiazany",
+                {"identyfikator": "PL1122004005", "podmiot_powiazany": 1, "utworzono_ts": "2026-01-01T10:00:00.000Z"},
+            ),
+        ],
     )
-    _wstaw(
-        stara,
-        "umowa",
-        {
-            "id": 3,
-            "rodzaj": "umowa",
-            "nazwa": "Najem lokalu",
-            "kontrahent": "Testowy Sp.",
-            "numer": "U/1",
-            "data_wygasniecia": "2028-12-31",
-            "bezterminowa": 0,
-            "dokument_id": 7,
-            "uwagi": "uwaga",
-            "utworzono": "2026-01-02 09:00:00",
-        },
-    )
-    _wstaw(
-        stara,
-        "okres_zawieszenia",
-        {
-            "id": 1,
-            "rejestr": "ceidg",
-            "podstawa": "choroba",
-            "od": "2026-01-01",
-            "do": "2026-01-31",
-            "utworzono": "2026-01-01T10:00:00.000Z",
-        },
-    )
-    _wstaw(
-        stara,
-        "kontrahent_powiazany",
-        {
-            "identyfikator": "PL1122004005",
-            "podmiot_powiazany": 1,
-            "utworzono_ts": "2026-01-01T10:00:00.000Z",
-        },
-    )
-    stara.commit()
-    stara.close()
 
-    nowa = baza.otworz(tmp_path / "nowa.sqlite")
-    baza.migruj(nowa, teraz=ZEGAR.teraz())
-    stara_do_przeniesienia = sqlite3.connect(tmp_path / "stara.sqlite")
-    _przenies(stara_do_przeniesienia, nowa, KONFIG_FIRMY)
-    stara_do_przeniesienia.close()
-    nowa.commit()
-    nowa.close()
+    wynik, nowa = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
 
-    pelny = opis_modulu.wczytaj(Path(rdzen_modul.__file__).resolve().parents[1] / "opisy" / "rdzen.toml")
+    assert wynik.odmowy == ()
+    assert wynik.sprawy == ()
+    assert _zapytanie(nowa, "SELECT dokument_id FROM umowa") == [(7,)]
+    pelny = opis_modulu.wczytaj(OPIS_RDZEN_PLIK)
     wybrany = replace(
         pelny,
-        tabele=tuple(t for t in pelny.tabele if t.stara in {"ubezpieczony", "umowa", "okres_zawieszenia", "kontrahent_powiazany"}),
+        tabele=tuple(
+            t for t in pelny.tabele if t.stara in {"ubezpieczony", "umowa", "okres_zawieszenia", "kontrahent_powiazany"}
+        ),
         kontrole=(),
     )
-    wyniki = {w.tabela: w for w in dowod(tmp_path / "stara.sqlite", tmp_path / "nowa.sqlite", (wybrany,))}
+    wyniki = {w.tabela: w for w in dowod(plik, nowa, (wybrany,))}
 
     assert {t: (w.wierszy_przed, w.wierszy_po) for t, w in wyniki.items()} == {
         "ubezpieczony": (1, 1),
@@ -914,3 +960,329 @@ def test_odtworzenie_nie_zwraca_null_jako_entity_id() -> None:
     )
     for tabela in opis["tabela"]:
         assert "NULL AS entity_id" not in tabela["odtworzenie"], tabela["stara"]
+
+
+# Scenariusze przez prawdziwe `zaladuj` na świeżej migracji i prawdziwym opisie rdzen.toml, jak w budowie.
+OPIS_RDZEN_PLIK = Path(rdzen_modul.__file__).resolve().parents[1] / "opisy" / "rdzen.toml"
+PODMIOT = {"id": 1, "entity_id": "1122003017", "nazwa": "Firma Próbna", "utworzono_ts": "2019-01-01T10:00:00.000Z"}
+KONFIG_JDG_Z_NAZWA: Mapping[str, object] = {
+    "firma": {"nip": "1122003017", "regon": "123456785", "forma_prawna": "jdg", "nazwa": "Firma Próbna"},
+    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1)},
+}
+KONFIG_SPOLKA_ZOO: Mapping[str, object] = {
+    "firma": {"nip": "1122003017", "regon": "123456785", "forma_prawna": "sp_zoo", "nazwa": "Firma Próbna"},
+    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1)},
+}
+# Bez profilu w starej bazie status VAT idzie z configu i pyta o dzień, więc ta konfiguracja ma status.
+KONFIG_JDG_BEZ_PROFILU: Mapping[str, object] = {
+    "firma": {"nip": "1122003017", "regon": "123456785", "forma_prawna": "jdg", "nazwa": "Firma Próbna"},
+    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1), "status_vat": "niezarejestrowany"},
+}
+ODPOWIEDZI_SPOLKA: Mapping[str, str] = {
+    **ODPOWIEDZI_ZE_STATUSEM_VAT,
+    "rdzen.cit_status_przeksztalcenie": "pozostaly",
+    "rdzen.cit_zaliczki_przeksztalcenie": "miesieczna",
+    "rdzen.vat_status_przeksztalcenie": "czynny",
+    "rdzen.vat_czestotliwosc_przeksztalcenie": "miesieczna",
+}
+PROFIL_JDG: dict[str, object] = {
+    "id": 1,
+    "forma_opodatkowania": "liniowy",
+    "zaliczki_sposob": "miesieczne",
+    "wplaty_ryczaltu": "miesieczna",
+    "status_vat": "czynny",
+    "czestotliwosc_jpk": "miesieczna",
+    "metoda_kasowa": 0,
+    "kod_urzedu_skarbowego": "0201",
+    "nazwa_urzedu": "Urząd Testowy",
+    "adres_urzedu": "ul. Testowa 1",
+    "nip_urzedu": "1234567890",
+    "utworzono_ts": "2025-12-31 10:00:00",
+}
+
+
+def _stara_plik(tmp_path: Path, wiersze: list[tuple[str, Mapping[str, object]]]) -> Path:
+    plik = tmp_path / "stara.sqlite"
+    stara = _stara_z_tsv(plik)
+    for tabela, wiersz in wiersze:
+        _wstaw(stara, tabela, wiersz)
+    stara.commit()
+    stara.close()
+    return plik
+
+
+def _zaladuj_rdzen(
+    tmp_path: Path,
+    stara_plik: Path,
+    konfiguracja: Mapping[str, object],
+    odpowiedzi: Mapping[str, str],
+) -> tuple[WynikLadowania, Path]:
+    """Ładuje moduł rdzen przez `zaladuj` tak jak budowa i zwraca wynik oraz plik nowej bazy.
+
+    Odpowiedzi idą po kodzie sprawy, aż żadnej otwartej nie zostanie, bo jedna sprawa potrafi otworzyć następną.
+    """
+    wybory: tuple[WyborSprawy, ...] = ()
+    for runda in range(ODPOWIEDZI_LIMIT):
+        nowa_plik = tmp_path / f"nowa{runda}.sqlite"
+        nowa = baza.otworz(nowa_plik)
+        baza.migruj(nowa, teraz=ZEGAR.teraz())
+        # Tak jak budowa: klucze obce wyłączone na ładowanie, bo dokument idzie po wierszach, które na niego wskazują.
+        nowa.execute("PRAGMA foreign_keys = OFF")
+        nowa.execute("BEGIN IMMEDIATE")
+        stara = sqlite3.connect(stara_plik)
+        try:
+            wynik = zaladuj(Zrodlo(polaczenie=stara, konfiguracja=konfiguracja), nowa, ("rdzen",), wybory, ZEGAR)
+        finally:
+            stara.close()
+        nowa.execute("COMMIT")
+        nowa.close()
+        otwarte = [s for s in wynik.sprawy if s.kod in odpowiedzi]
+        if not otwarte:
+            return wynik, nowa_plik
+        wybory = wybory + tuple(
+            WyborSprawy(sprawa=s.sprawa, wybor=odpowiedzi[s.kod], powod="test") for s in otwarte
+        )
+    raise AssertionError("Sprawy nie kończą się w rozsądnej liczbie biegów.")
+
+
+def _zapytanie(plik: Path, sql: str) -> list[tuple[object, ...]]:
+    conn = sqlite3.connect(plik)
+    try:
+        return [tuple(w) for w in conn.execute(sql).fetchall()]
+    finally:
+        conn.close()
+
+
+def _dowod_rdzen(stara_plik: Path, nowa_plik: Path) -> tuple[DowodTabeli, ...]:
+    return dowod(stara_plik, nowa_plik, (opis_modulu.wczytaj(OPIS_RDZEN_PLIK),))
+
+
+def _bez_roznic(wyniki: tuple[DowodTabeli, ...]) -> None:
+    assert [(w.tabela, r) for w in wyniki for r in w.roznice] == []
+    assert [(w.tabela, s.nazwa, s.przed, s.po) for w in wyniki for s in w.sumy if s.przed != s.po] == []
+
+
+def test_zmiana_statusu_vat_w_polowie_roku_dzieli_okno_bez_podwojenia(tmp_path: Path) -> None:
+    # Profil zwolniony od 2026-01-01, a w starym programie status VAT zmieniony na czynny od 2026-07-01.
+    profil = {**PROFIL_JDG, "status_vat": "zwolniony", "obowiazuje_od": "2026-01-01", "obowiazuje_do": None}
+    plik = _stara_plik(
+        tmp_path,
+        [
+            ("podmiot", PODMIOT),
+            ("profil_podatkowy", profil),
+            (
+                "zmiana_ustawienia",
+                {
+                    "id": 1,
+                    "klucz": "dzialalnosc.status_vat",
+                    "z_wartosci": "zwolniony",
+                    "na_wartosc": "czynny",
+                    "obowiazuje_od": "2026-07-01",
+                },
+            ),
+        ],
+    )
+
+    wynik, nowa = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_Z_NAZWA, ODPOWIEDZI_ZE_STATUSEM_VAT)
+
+    assert wynik.odmowy == ()
+    assert wynik.sprawy == ()
+    assert _zapytanie(nowa, "SELECT status, od, \"do\" FROM profil_vat ORDER BY od") == [
+        ("zwolniony", "2026-01-01", "2026-06-30"),
+        ("czynny", "2026-07-01", None),
+    ]
+    assert _zapytanie(nowa, "SELECT forma, od, \"do\" FROM profil_pit") == [("LINIOWY", "2026-01-01", None)]
+    _bez_roznic(_dowod_rdzen(plik, nowa))
+
+
+def test_jdg_przeksztalcona_w_spolke_przycina_profil_i_odtwarza_sie(tmp_path: Path) -> None:
+    # JDG od 2019-04-01 bez końca, wpis do KRS 2026-07-01. Profil kończy się dzień przed wpisem.
+    plik = _stara_plik(
+        tmp_path,
+        [
+            ("podmiot", PODMIOT),
+            ("profil_podatkowy", {**PROFIL_JDG, "obowiazuje_od": "2019-04-01", "obowiazuje_do": None}),
+            ("przeksztalcenie", {"id": 1, "data_wpisu_krs": "2026-07-01"}),
+        ],
+    )
+
+    wynik, nowa = _zaladuj_rdzen(tmp_path, plik, KONFIG_SPOLKA_ZOO, ODPOWIEDZI_SPOLKA)
+
+    assert wynik.odmowy == ()
+    assert wynik.sprawy == ()
+    assert _zapytanie(nowa, "SELECT forma, od, \"do\" FROM profil_pit") == [("LINIOWY", "2019-04-01", "2026-06-30")]
+    assert _zapytanie(nowa, "SELECT status, od, \"do\" FROM profil_vat ORDER BY od") == [
+        ("czynny", "2019-04-01", "2026-06-30"),
+        ("czynny", "2026-07-01", None),
+    ]
+    assert _zapytanie(nowa, "SELECT forma, ksiega, od, \"do\" FROM forma_prawna ORDER BY od") == [
+        ("JDG", "KPIR", "2019-04-01", "2026-06-30"),
+        ("SPOLKA_ZOO", "KSIEGI_RACHUNKOWE", "2026-07-01", None),
+    ]
+    _bez_roznic(_dowod_rdzen(plik, nowa))
+
+
+def _stara_dokumenty(tmp_path: Path, dodatkowe: list[tuple[str, Mapping[str, object]]] | None = None) -> Path:
+    """Jeden wiersz w każdej tabeli, którą niesie dokument: złożenie, kopia, dwa dokumenty, rozstrzygnięcie,
+    plik oczekujący z wpisem dziennika, wpłata i umowa, które oba wskazują dokument."""
+    wiersze: list[tuple[str, Mapping[str, object]]] = [
+        ("podmiot", PODMIOT),
+        (
+            "dokument",
+            {
+                "id": 1,
+                "rodzaj": "faktura_zakupu",
+                "numer_dokumentu": "FV/1/2026",
+                "nr_ksef": None,
+                "kontrahent_nip": "1122004005",
+                "data_dokumentu": "2026-10-20",
+                "kwota_brutto": "1230.00",
+                "hash_sha256": base64.b64encode(hashlib.sha256(b"faktura A").digest()).decode("ascii"),
+                "rozmiar_bajtow": 2048,
+                "sciezka": "skany/faktura.pdf",
+                "zrodlo": "import",
+                "wersja": 1,
+                "poprzednia_wersja_id": None,
+                "encja_typ": "wplata",
+                "encja_id": 1,
+                "dodano_ts": "2027-01-02T09:00:00.000Z",
+            },
+        ),
+        (
+            "dokument",
+            {
+                "id": 2,
+                "rodzaj": "faktura_zakupu",
+                "numer_dokumentu": "FV/2/2026",
+                "nr_ksef": None,
+                "kontrahent_nip": "1122004005",
+                "data_dokumentu": "2026-10-21",
+                "kwota_brutto": "50.00",
+                "hash_sha256": base64.b64encode(hashlib.sha256(b"faktura B").digest()).decode("ascii"),
+                "rozmiar_bajtow": 512,
+                "sciezka": "skany/faktura-b.pdf",
+                "zrodlo": "import",
+                "wersja": 1,
+                "poprzednia_wersja_id": None,
+                "encja_typ": None,
+                "encja_id": None,
+                "dodano_ts": "2027-01-02T09:00:00.000Z",
+            },
+        ),
+        (
+            "zlozenie",
+            {
+                "id": 1,
+                "kanal": "ceidg",
+                "rodzaj": "CIT-8",
+                "okres": "2026",
+                "identyfikator": "UPO-7",
+                "kwota": "1230.00",
+                "zlozono": "2027-01-02 09:00:00",
+                "status": "przyjete",
+                "zrodlo": "recznie",
+                "numer_dokumentu": 3,
+                "utworzono": "2027-01-02 09:00:00",
+            },
+        ),
+        (
+            "kopia_zapasowa",
+            {
+                "id": 1,
+                "rodzaj": "zrzut",
+                "udane": 1,
+                "nazwa_pliku": "kopia-testowa.zip",
+                "sha256": "c" * 64,
+                "rozmiar_bajtow": 2048,
+                "lokalizacja": "dysk-testowy",
+                "wykonano_ts": "2027-01-02T09:10:00.000Z",
+            },
+        ),
+        (
+            "rozstrzygniecie_duplikatu",
+            {
+                "id": 1,
+                "dokument_a_id": 1,
+                "dokument_b_id": 2,
+                "rozstrzygniecie": "nie_duplikat",
+                "rozstrzygnieto_ts": "2027-01-02T09:30:00.000Z",
+            },
+        ),
+        (
+            "dziennik_zdarzen",
+            {
+                "id": 1,
+                "ts": "2027-01-02T09:00:00.000Z",
+                "operacja": "backup.zrobiono",
+                "encja": "backup",
+            },
+        ),
+        (
+            "plik_oczekujacy",
+            {
+                "id": 1,
+                "wpis_id": 1,
+                "sciezka": "oczekujace/plik.xml",
+                "bajty": b"<x/>",
+                "utworzono_ts": "2027-01-02 09:05:00",
+            },
+        ),
+        (
+            "wplata",
+            {
+                "id": 1,
+                "rodzaj": "zaliczka_pit",
+                "data_wplaty": "2026-10-05",
+                "okres": "2026-09",
+                "kwota": "150.00",
+                "utworzono": "2026-10-05 09:00:00",
+                "dokument_id": 1,
+            },
+        ),
+        (
+            "umowa",
+            {
+                "id": 1,
+                "rodzaj": "umowa",
+                "nazwa": "Najem lokalu",
+                "kontrahent": "Testowy Sp.",
+                "numer": "U/1",
+                "data_wygasniecia": "2028-12-31",
+                "bezterminowa": 0,
+                "dokument_id": 1,
+                "uwagi": "uwaga",
+                "utworzono": "2026-01-02 09:00:00",
+            },
+        ),
+    ]
+    wiersze.extend(dodatkowe or [])
+    return _stara_plik(tmp_path, wiersze)
+
+
+def test_zlozenie_kopia_dokument_rozstrzygniecie_plik_i_umowa_z_wplata_odtwarzaja_sie(tmp_path: Path) -> None:
+    plik = _stara_dokumenty(tmp_path)
+
+    wynik, nowa = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+
+    assert wynik.odmowy == ()
+    assert wynik.sprawy == ()
+    for tabela in ("zlozenie", "kopia_zapasowa", "rozstrzygniecie_duplikatu", "plik_oczekujacy", "umowa", "wplata"):
+        assert _zapytanie(nowa, f"SELECT COUNT(*) FROM {tabela}") == [(1,)], tabela
+    assert _zapytanie(nowa, "SELECT COUNT(*) FROM dokument") == [(2,)]
+    assert _zapytanie(nowa, "SELECT dokument_id FROM umowa") == [(1,)]
+    assert _zapytanie(nowa, "SELECT dokument_id FROM wplata") == [(1,)]
+    _bez_roznic(_dowod_rdzen(plik, nowa))
+
+
+def test_umowa_wskazujaca_nieistniejacy_dokument_daje_odmowe_z_wierszem(tmp_path: Path) -> None:
+    # Klucz obcy wyłączony na ładowanie, więc naruszenie znajduje dopiero kontrola po załadowaniu.
+    plik = _stara_dokumenty(
+        tmp_path,
+        [("umowa", {"id": 2, "rodzaj": "polisa", "nazwa": "OC", "bezterminowa": 1, "dokument_id": 99, "utworzono": "2026-01-03 09:00:00"})],
+    )
+
+    wynik, _nowa = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+
+    assert [o.kod for o in wynik.odmowy] == ["przeniesienie.wiszace_wskazanie"]
+    assert "umowa nr 2" in wynik.odmowy[0].opis
+    assert "dokument nr 99" in wynik.odmowy[0].opis

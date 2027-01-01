@@ -52,6 +52,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.porty import Porty
 from eliczydlo.silnik.zegar import Zegar
+from eliczydlo.stan_firmy import sciezka_starej, sciezka_znacznika
 from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import srodowisko_strony
@@ -203,8 +204,11 @@ def _wzorzec(przyklad: PrzykladOperacji, zestaw: Zestaw, katalog: Path) -> Path:
 
 
 def _usun_nowa_baze(config: Path) -> None:
+    # Firma z nowego programu dostaje znacznik przełączenia już przy zakładaniu (firma_zaloz). Znacznik bez nowej bazy
+    # to firma zagubiona, więc stan „brak” wymaga, żeby znacznik też zniknął.
     nowa = baza_firmy(config)
-    for plik in (nowa, nowa.with_name(nowa.name + "-wal"), nowa.with_name(nowa.name + "-shm")):
+    znacznik = sciezka_znacznika(sciezka_starej(config))
+    for plik in (nowa, nowa.with_name(nowa.name + "-wal"), nowa.with_name(nowa.name + "-shm"), znacznik):
         plik.unlink(missing_ok=True)
 
 

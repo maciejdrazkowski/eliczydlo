@@ -17,7 +17,6 @@ from types import SimpleNamespace
 import pytest
 
 import eliczydlo.przeniesienie.moduly.rdzen as rdzen_modul
-from eliczydlo.dokumenty.model import skrot as skrot_starego_programu
 from eliczydlo.przeniesienie import ladowanie
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
@@ -30,9 +29,13 @@ from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2027, 1, 2, 8, 0, tzinfo=timezone.utc))
 OPIS_RDZEN = Path(rdzen_modul.__file__).resolve().parents[1] / "opisy" / "rdzen.toml"
-# Stara baza trzyma sumę jako base64 z surowego SHA-256, w takiej postaci podaje ją KSeF. Nowa trzyma ją jako hex.
-SHA_A = skrot_starego_programu(b"faktura A")
-SHA_B = skrot_starego_programu(b"faktura B")
+def _skrot_ksef(bajty: bytes) -> str:
+    # Stara baza trzyma sumę jako base64 z surowego SHA-256, w takiej postaci podaje ją KSeF. Nowa trzyma ją jako hex.
+    return base64.b64encode(hashlib.sha256(bajty).digest()).decode("ascii")
+
+
+SHA_A = _skrot_ksef(b"faktura A")
+SHA_B = _skrot_ksef(b"faktura B")
 SHA_A_HEX = hashlib.sha256(b"faktura A").hexdigest()
 KOD_ODRZUCONO = "przeniesienie.zapis_odrzucony"
 
@@ -204,7 +207,6 @@ def test_dokument_odtworzenie_zwraca_stare_wartosci(stara: sqlite3.Connection, n
             None,
             None,
             "2027-01-02T09:00:00.000Z",
-            None,
         )
     ]
 
@@ -449,7 +451,9 @@ def test_skrot_spoza_base64_albo_innej_dlugosci_to_odmowa_z_nazwa_pola(
 )
 def test_kazda_encja_dokumentu_ze_starego_programu_ma_cel(encja: str) -> None:
     # Tyle wartości `encja_typ` zapisuje stary program: CHECK migracji 0019, 0026 i 0047 oraz usługa dokumentów.
-    assert ENCJE[encja].ma_cel
+    # Szukanie jak w `rdzen_dokumenty._wskazanie_dokumentu`: najpierw mapa typów dokumentu, potem dziennik.
+    ent = rdzen_dokumenty.ENCJE_DOKUMENTU.get(encja) or ENCJE.get(encja)
+    assert ent is not None and ent.ma_cel
 
 
 def test_pozycja_wyciagu_wraca_z_encja_wyciag_bankowy(
@@ -496,6 +500,5 @@ def test_pozycja_wyciagu_wraca_z_encja_wyciag_bankowy(
             "wyciag_bankowy",
             5,
             "2027-01-02T09:00:00.000Z",
-            None,
         )
     ]

@@ -18,6 +18,15 @@ from eliczydlo.silnik import baza
 from eliczydlo.stan_firmy import sciezka_znacznika
 
 
+class BladStarejBazy(Exception):
+    """Stara baza nie dała się odczytać przez SQLite. Flagi mówią, jak to opisać na stronie, bez detali SQLite."""
+
+    def __init__(self, *, zajeta: bool, uszkodzona: bool) -> None:
+        super().__init__("stara baza nie dała się odczytać")
+        self.zajeta = zajeta
+        self.uszkodzona = uszkodzona
+
+
 def zmienione_tabele(conn: sqlite3.Connection, stara: Path) -> tuple[str, ...]:
     """Tabele starej bazy różniące się od skrótów zapisanych przy przełączeniu.
 
@@ -25,6 +34,16 @@ def zmienione_tabele(conn: sqlite3.Connection, stara: Path) -> tuple[str, ...]:
     znaczy, że stara baza nie zmieniła się od przełączenia albo że jej plik już nie istnieje:
     firma założona w nowym programie nie ma starego pliku i nie ma czego porównywać.
     """
+    try:
+        return _zmienione_tabele(conn, stara)
+    except sqlite3.Error as blad:
+        # Zajęta baza zgłasza BUSY albo LOCKED. Maska zdejmuje rozszerzenie kodu, tak jak w `czy_uszkodzenie`
+        zajeta = getattr(blad, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        uszkodzona = isinstance(blad, sqlite3.DatabaseError) and baza.czy_uszkodzenie(blad)
+        raise BladStarejBazy(zajeta=zajeta, uszkodzona=uszkodzona) from blad
+
+
+def _zmienione_tabele(conn: sqlite3.Connection, stara: Path) -> tuple[str, ...]:
     wiersz = conn.execute(
         "SELECT stare_skroty_json FROM przeniesienie_ksiag ORDER BY id DESC LIMIT 1"
     ).fetchone()

@@ -56,20 +56,20 @@ def _sesje(request: Request) -> Mapping[str, Tozsamosc]:
     return sesje
 
 
-def _tozsamosc_lub_brak(request: Request) -> Tozsamosc | None:
+def tozsamosc_lub_brak(request: Request) -> Tozsamosc | None:
     tozsamosc_zadania: object = getattr(request.state, "tozsamosc", None)
     return tozsamosc_zadania if isinstance(tozsamosc_zadania, Tozsamosc) else None
 
 
 def tozsamosc(request: Request) -> Tozsamosc:
-    wynik = _tozsamosc_lub_brak(request)
+    wynik = tozsamosc_lub_brak(request)
     if wynik is None:
         raise ValueError("Trasa czyta tożsamość bez straży sesji")
     return wynik
 
 
 def csrf_tokenu(request: Request) -> str:
-    wynik = _tozsamosc_lub_brak(request)
+    wynik = tozsamosc_lub_brak(request)
     return "" if wynik is None else wynik.csrf
 
 
@@ -129,7 +129,7 @@ def straz_origin(request: Request) -> None:
 
 def zmien_firme(request: Request, firma_id: str) -> None:
     # Ta sama firma nie zmienia tokenu, więc formularz otwarty przed wyborem firmy nadal przechodzi
-    wynik = _tozsamosc_lub_brak(request)
+    wynik = tozsamosc_lub_brak(request)
     if wynik is not None and wynik.firma_id == firma_id:
         return
     # Nowy token CSRF wiąże formularz z firmą: formularz z poprzedniej firmy przestaje przechodzić.
@@ -157,7 +157,7 @@ async def straz_csrf(request: Request) -> None:
         if not isinstance(podany, str) or not sesje_logowania.csrf_formularza_poprawny(ust.klucz_sesji, ciastko, podany):
             raise _zly_csrf()
         return
-    wynik = _tozsamosc_lub_brak(request)
+    wynik = tozsamosc_lub_brak(request)
     if wynik is None or not isinstance(podany, str) or not podany:
         raise _zly_csrf()
     if not hmac.compare_digest(podany.encode("utf-8"), wynik.csrf.encode("utf-8")):

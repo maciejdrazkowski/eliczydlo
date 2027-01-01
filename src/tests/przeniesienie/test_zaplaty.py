@@ -350,9 +350,57 @@ def test_1000_eur_na_rachunku_eur_daje_kwote_walutowa_i_ostrzezenie_bez_zlotych(
     assert zaplaty[0].kwota_gr is None
     assert [o.kod for o in cel.ostrzezenia] == [KOD_BEZ_ZLOTYCH]
     assert cel.odmowy == ()
-    # Bez złotych zapłata nie łączy się sama i nie trafia do pytania, więc polacz ją pomija.
-    assert polacz(zaplaty, 100000, pytanie) == Polaczenie(zaplaty=(), niejasne=())
+    # Zapłata w walucie obcej nie łączy się z niczym i nie trafia do pytania, ale wraca jako osobna zapłata.
+    assert polacz(zaplaty, 100000, pytanie) == Polaczenie(zaplaty=((zaplaty[0],),), niejasne=())
     assert pytanie.pytano == []
+
+
+def test_zaplata_w_eur_razem_z_para_zlotowa_wraca_osobno_a_para_sie_laczy() -> None:
+    z = _zrodlo(
+        wyciag_pozycja=[
+            _wyciag(1, "2026-10-10", "1000.00", sprzedaz=1, rachunek=IBAN_EUR),
+            _wyciag(2, "2026-10-10", "1230.00", sprzedaz=1),
+        ],
+        vat_kasowy_zaplata=[_vat_sprzedazy(1, "2026-10-10", "1230.00", 1)],
+        rachunek_bankowy=[_rachunek(IBAN_PLN, "PLN"), _rachunek(IBAN_EUR, "EUR")],
+    )
+    pytanie = _Pytanie(None)
+
+    wynik = polacz(zbierz(_cel(), z, Strona.SPRZEDAZ, 1), 123000, pytanie)
+
+    assert [[(w.rodzaj, w.zrodlo.stare_id) for w in grupa] for grupa in wynik.zaplaty] == [
+        [(ZrodloZaplaty.WYCIAG, "1")],
+        [(ZrodloZaplaty.WYCIAG, "2"), (ZrodloZaplaty.VAT_KASOWY, "1")],
+    ]
+    assert wynik.zaplaty[0][0].kwota_gr is None
+    assert wynik.zaplaty[0][0].kwota_wal == Decimal("1000.00")
+    # Sama para 1230 zł ma sumę 2460 zł, a po odjęciu dubla mieści się w brutto 1230 zł, więc łączy się sama.
+    assert pytanie.pytano == []
+    assert wynik.niejasne == ()
+
+
+def test_dwa_przelewy_tej_samej_daty_i_kwoty_wyciag_i_przydzial_daja_dwie_zaplaty_bez_pytania() -> None:
+    # Pozycja 1 płaci fakturę wprost, a pozycja 2 płaci tę samą fakturę przydziałem. To dwie wpłaty z wyciągu,
+    # więc nie ma dubla do połączenia i nie ma pytania.
+    z = _zrodlo(
+        wyciag_pozycja=[
+            _wyciag(1, "2026-10-10", "1230.00", sprzedaz=1),
+            _wyciag(2, "2026-10-10", "1230.00"),
+        ],
+        wyciag_pozycja_przypisanie=[
+            {"id": 1, "pozycja_id": 2, "faktura_sprzedazy_id": 1, "kwota_grosze": 123000},
+        ],
+    )
+    pytanie = _Pytanie(None)
+
+    wynik = polacz(zbierz(_cel(), z, Strona.SPRZEDAZ, 1), 123000, pytanie)
+
+    assert pytanie.pytano == []
+    assert [[(w.rodzaj, w.zrodlo.stare_id) for w in grupa] for grupa in wynik.zaplaty] == [
+        [(ZrodloZaplaty.WYCIAG, "1")],
+        [(ZrodloZaplaty.PRZYDZIAL, "1")],
+    ]
+    assert wynik.niejasne == ()
 
 
 def test_zakup_w_eur_zapisuje_wydatek_jako_dodatnia_kwote_walutowa() -> None:
@@ -418,12 +466,17 @@ def test_2460_i_trzy_wiersze_po_1230_pytaja_i_nie_laczą_sie_same() -> None:
         ],
         vat_kasowy_zaplata=[_vat_sprzedazy(1, "2026-10-10", "1230.00", 1)],
     )
-    pytanie = _Pytanie("zaplat_3")
+    # Pozycja 1 i przydział z pozycji 2 to dwie wpłaty z wyciągu, a wpis ręczny to trzeci wiersz.
+    # Dwie wpłaty z wyciągu to minimum, więc wybór zaczyna się od zaplat_2.
+    pytanie = _Pytanie("zaplat_2")
 
     wynik = polacz(zbierz(_cel(), z, Strona.SPRZEDAZ, 1), 246000, pytanie)
 
-    assert pytanie.pytano == [("zaplat_1", "zaplat_2", "zaplat_3")]
-    assert [len(grupa) for grupa in wynik.zaplaty] == [1, 1, 1]
+    assert pytanie.pytano == [("zaplat_2", "zaplat_3")]
+    assert [[(w.rodzaj, w.zrodlo.stare_id) for w in grupa] for grupa in wynik.zaplaty] == [
+        [(ZrodloZaplaty.WYCIAG, "1"), (ZrodloZaplaty.VAT_KASOWY, "1")],
+        [(ZrodloZaplaty.PRZYDZIAL, "1")],
+    ]
     assert wynik.niejasne == ()
 
 
@@ -479,9 +532,9 @@ def test_korekta_minus_1230_ze_zwrotami_minus_500_i_minus_500_nie_laczy_sie() ->
     assert wynik.niejasne == ()
 
 
-def test_korekta_minus_1230_z_roznymi_zrodlami_pyta_zamiast_laczyc_sama() -> None:
-    # Zwrot z pozycji wyciągu i przydział z drugiej pozycji to dwa źródła na tej samej dacie i kwocie.
-    # Suma -1000,00 nie przekracza brutta -1230,00, więc program pyta zamiast łączyć sam.
+def test_korekta_minus_1230_z_roznymi_zrodlami_nie_pyta_bo_to_dwie_zaplaty() -> None:
+    # Zwrot z pozycji wyciągu i przydział z drugiej pozycji to dwie różne pozycje wyciągu, czyli dwie zapłaty.
+    # Dwa wiersze z wyciągu nie tworzą dubla, więc nie ma czego łączyć ani o co pytać.
     z = _zrodlo(
         wyciag_pozycja=[
             _wyciag(1, "2026-10-10", "-500.00", sprzedaz=1),
@@ -491,10 +544,10 @@ def test_korekta_minus_1230_z_roznymi_zrodlami_pyta_zamiast_laczyc_sama() -> Non
             {"id": 1, "pozycja_id": 2, "faktura_sprzedazy_id": 1, "kwota_grosze": 50000},
         ],
     )
-    pytanie = _Pytanie("zaplat_2")
+    pytanie = _Pytanie(None)
 
     wynik = polacz(zbierz(_cel(), z, Strona.SPRZEDAZ, 1), -123000, pytanie)
 
-    assert pytanie.pytano == [("zaplat_1", "zaplat_2")]
+    assert pytanie.pytano == []
     assert [[w.kwota_gr for w in grupa] for grupa in wynik.zaplaty] == [[-50000], [-50000]]
     assert wynik.niejasne == ()

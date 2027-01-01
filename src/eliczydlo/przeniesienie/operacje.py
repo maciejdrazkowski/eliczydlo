@@ -147,8 +147,7 @@ def _odtworz_podglad(k: KontekstProgramu, d: OdtworzKopie) -> PodgladOdtworzenia
     stara = sciezka_starej(config_firmy(k))
     kopia = _wybrana_kopia(config_firmy(k), d.kopia)
     # Odmowy wychodzą już w podglądzie, zanim użytkownik potwierdzi. Warunki są te same co w `odtworz_kopie`.
-    # Sprawdzenie bieżącej bazy otwiera ją do zapisu. Jedyną zmianą w danych jest wtedy cofnięcie gorącego
-    # dziennika, które SQLite i tak wykona przy najbliższym otwarciu firmy.
+    # Podgląd nie zmienia plików. Bieżącą bazę sprawdza się na kopii w katalogu tymczasowym, więc gorący dziennik zostaje na miejscu.
     sprawdz_odtworzenie(stara, kopia.plik)
     nowa = sciezka_nowej(stara)
     wpis = ostatni_wpis(kopia.plik)

@@ -18,10 +18,11 @@ import pytest
 
 from eliczydlo.silnik.baza import konta
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.strona.logowanie import kody, konto, polecenia, rejestracja, totp
+from eliczydlo.strona.logowanie import kody, konto, logowanie, polecenia, polityka, rejestracja, totp
 
 TEN_SAM_CZAS = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
 HASLO = "Fikcyjne-haslo-2027"
+ADRES = "198.51.100.7"
 KLUCZ_TOTP = bytes(range(32))
 SKROT_SESJI = "skrot-sesji-testowej"
 SRC = Path(__file__).resolve().parents[2]
@@ -106,19 +107,28 @@ def test_rejestracji_bez_skladnika_nie_da_sie_zakonczyc(baza: sqlite3.Connection
     assert blad.value.komunikat == "Najpierw dodaj aplikację albo klucz."
 
 
+def _kod_zapasowy(baza: sqlite3.Connection, konto_id: int, kod: str) -> logowanie.Wynik:
+    rekord = konta.konto_po_id(baza, konto_id)
+    assert rekord is not None
+    klient = logowanie.Klient(adres=ADRES, klucz=polityka.klucz_adresu(ADRES))
+    return logowanie.sprawdz_kod_zapasowy(baza, konto=rekord, kod=kod, klient=klient, teraz=TEN_SAM_CZAS)
+
+
 def test_drugie_uzycie_kodu_zapasowego_jest_odrzucone(baza: sqlite3.Connection) -> None:
     konto_id = _konto_z_sesja(baza)
     nowe = kody.nowe_kody()
     konta.zapisz_kody_zapasowe(baza, konto_id, kody.skroty(nowe))
-    assert kody.zuzyj_kod(baza, konto_id, nowe[0], teraz=TEN_SAM_CZAS) is True
-    assert kody.zuzyj_kod(baza, konto_id, nowe[0], teraz=TEN_SAM_CZAS) is False
+    assert _kod_zapasowy(baza, konto_id, nowe[0]).konto_id == konto_id
+    drugi = _kod_zapasowy(baza, konto_id, nowe[0])
+    assert drugi.konto_id is None
+    assert drugi.powod == "zle_drugi"
 
 
 def test_zly_kod_zapasowy_nie_zuzywa_zadnego_kodu(baza: sqlite3.Connection) -> None:
     konto_id = _konto_z_sesja(baza)
     nowe = kody.nowe_kody()
     konta.zapisz_kody_zapasowe(baza, konto_id, kody.skroty(nowe))
-    assert kody.zuzyj_kod(baza, konto_id, "aaaaa-bbbbb", teraz=TEN_SAM_CZAS) is False
+    assert _kod_zapasowy(baza, konto_id, "aaaaa-bbbbb").powod == "zle_drugi"
     assert len(konta.niezuzyte_kody_zapasowe(baza, konto_id)) == 10
 
 
