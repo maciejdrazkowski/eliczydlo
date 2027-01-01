@@ -1,0 +1,64 @@
+opis = "Termin zaliczki za maj 2027 przypada w niedzielę."
+na_dzien = 2027-05-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+[[fakt]]
+id = "miesiecy_po"
+klucz = "pit.zaliczka_dzien"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [1]
+[[fakt]]
+id = "dzien"
+klucz = "pit.zaliczka_dzien"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6"
+cytat = "wpłaca się w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni"
+tekst = "DU-1991-350.tj-2026-592.txt:3956"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+[[rachunek]]
+krok = "termin.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "fakt.miesiecy_po", "fakt.dzien"]
+wynik = 2027-06-20
+podstawy = [1]
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin.ustawowy"]
+wynik = 2027-06-21
+podstawy = [2]
+[ustalenia]
+"termin.ustawowy" = 2027-06-20
+termin = 2027-06-21
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "433-P1-SesjaB"
+dzien = 2026-12-31
+skrot = "6395da0c44a37d44a23e0c59929c6c33d1fb7e3bb760f63d3793efe5a1435467"
+podstawy = ["DU/1991/350 art. 44 ust. 6 zd. 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "20.06.2027 wypada w niedziele (sprawdzone python3). Przesuniecie na poniedzialek 21.06.2027, ktory nie jest dniem wolnym."
+
+[sprawdzenie.ustalenia]
+"termin.ustawowy" = 2027-06-20
+termin = 2027-06-21
+
+[uzgodnienie]
+sesja = "decyzja-prowadzacego-88"
+powod = "Dane pit.zaliczka_dzien podają podstawę art. 44 ust. 6 bez zdania. Sesja B odczytała zdanie 1 tego ustępu, które mówi o wpłacie do 20 dnia miesiąca za miesiąc poprzedni. Różnica dotyczy tylko podstawy, termin i wynik są te same."

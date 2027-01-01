@@ -1,0 +1,484 @@
+"""Uruchamianie przykładu reguły: budowa danych, liczenie i porównanie z zapisem przykładu."""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import is_dataclass, replace
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from enum import Enum
+from types import UnionType
+from typing import Union, cast, get_args, get_origin, get_type_hints
+
+from eliczydlo.przepisy.kalendarz import dni_wolne
+from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.kwoty import Jednostka
+from eliczydlo.silnik.licz import Przebieg, przebieg
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.podstawa import Brzmienie, Podstawa, Przepisy, Stosowanie, Tabela, Termin, Wartosc, WierszTabeli
+from eliczydlo.silnik.slad import Kwota, Ustalenie
+from eliczydlo.silnik.wybor import Brak, Wiersz, Wybor
+from przyklady.format import FaktPrzykladu, Przyklad
+
+USTAWA_O_DNIACH_WOLNYCH = "DU/1951/28"
+
+
+class PrzepisySledzone:
+    """Odczyt przepisów, który zapisuje, jakie klucze i dni czytała reguła."""
+
+    def __init__(self, bazowe: Przepisy) -> None:
+        self._bazowe = bazowe
+        self.stan_prawny: date = bazowe.stan_prawny
+        self.odczyty: list[tuple[str, date]] = []
+        # Podstawy wszystkich odczytanych wartości, terminów, tabel i stosowań, jako pary (eli, jednostka).
+        self.podstawy: set[tuple[str, str]] = set()
+
+    def _zapamietaj(self, podstawy: tuple[Podstawa, ...]) -> None:
+        self.podstawy.update((p.eli, p.jednostka) for p in podstawy)
+
+    def wartosc(self, klucz: str, dzien: date) -> Wartosc:
+        self.odczyty.append((klucz, dzien))
+        wartosc = self._bazowe.wartosc(klucz, dzien)
+        self._zapamietaj(wartosc.podstawy)
+        return wartosc
+
+    def wartosci(self, klucz: str, okres: Okres) -> tuple[Wartosc, ...]:
+        self.odczyty.append((klucz, okres.od))
+        wartosci = self._bazowe.wartosci(klucz, okres)
+        for wartosc in wartosci:
+            self._zapamietaj(wartosc.podstawy)
+        return wartosci
+
+    def tabela(self, klucz: str, dzien: date) -> Tabela:
+        self.odczyty.append((klucz, dzien))
+        tabela = self._bazowe.tabela(klucz, dzien)
+        self._zapamietaj(tabela.podstawy)
+        return tabela
+
+    def termin(self, klucz: str, zdarzenie: date, wersja_na: date | None = None) -> Termin:
+        self.odczyty.append((klucz, zdarzenie))
+        termin = self._bazowe.termin(klucz, zdarzenie, wersja_na)
+        self._zapamietaj(termin.podstawy)
+        return termin
+
+    def obowiazuje(self, klucz: str, dzien: date) -> Stosowanie:
+        self.odczyty.append((klucz, dzien))
+        stosowanie = self._bazowe.obowiazuje(klucz, dzien)
+        self._zapamietaj(stosowanie.podstawy)
+        return stosowanie
+
+    def brzmienie(self, podstawa: Podstawa, dzien: date) -> Brzmienie:
+        # Brzmienie nie jest kluczem faktu, więc nie wchodzi do odczytów.
+        return self._bazowe.brzmienie(podstawa, dzien)
+
+
+def cechy_przykladu(p: Przyklad) -> Cechy:
+    return Cechy(
+        forma=Forma[p.cechy["forma"]],
+        ksiega=Ksiega[p.cechy["ksiega"]],
+        opodatkowanie=Opodatkowanie[p.cechy["opodatkowanie"]],
+        vat=StatusVat[p.cechy["vat"]],
+    )
+
+
+def typ_danych[D](wybor: Wybor[D]) -> type[D]:
+    """Typ danych wyboru z drugiego parametru reguł. Wszystkie reguły jednego wyboru mają ten sam typ."""
+    typy: list[object] = []
+    for wiersz in wybor.wiersze:
+        if isinstance(wiersz, Brak):
+            continue
+        typy.append(_typ_drugiego_parametru(wiersz))
+    if not typy:
+        raise ValueError(f"Wybór {wybor.klucz} nie ma żadnej reguły.")
+    if any(typ != typy[0] for typ in typy):
+        raise ValueError(f"Reguły wyboru {wybor.klucz} mają różne typy danych.")
+    return cast(type[D], typy[0])
+
+
+def wybor_katalogu[D](katalog: str, wybory: Iterable[Wybor[D]]) -> Wybor[D]:
+    """Wybór, którego reguła nazywa się jak katalog przykładów.
+
+    Katalog nazywa regułę, a nie wybór, bo jeden wybór ma kilka reguł. Katalog bez reguły albo z regułą
+    w kilku wyborach to błąd z jego nazwą.
+    """
+    pasujace = [wybor for wybor in wybory if _pasuje_do_katalogu(wybor, katalog)]
+    if not pasujace:
+        raise ValueError(f"Katalog {katalog} nie ma reguły w żadnym wyborze.")
+    if len(pasujace) > 1:
+        klucze = ", ".join(wybor.klucz for wybor in pasujace)
+        raise ValueError(f"Katalog {katalog} pasuje do kilku wyborów: {klucze}.")
+    return pasujace[0]
+
+
+def _pasuje_do_katalogu[D](wybor: Wybor[D], katalog: str) -> bool:
+    # Wiersz Brak nie ma funkcji, więc jego katalog nazywa się jak wybór, np. umowa_spolki dla pcc.umowa_spolki.
+    if any(isinstance(wiersz, Wiersz) and wiersz.regula.__name__ == katalog for wiersz in wybor.wiersze):
+        return True
+    return wybor.klucz.partition(".")[2] == katalog and any(isinstance(w, Brak) for w in wybor.wiersze)
+
+
+def _typ_drugiego_parametru[D](wiersz: Wiersz[D]) -> object:
+    parametry = list(inspect.signature(wiersz.regula).parameters)
+    if len(parametry) != 2:
+        raise ValueError("Reguła ma przyjmować rachunek i dane.")
+    return get_type_hints(wiersz.regula)[parametry[1]]
+
+
+def zbuduj_dane[D](typ: type[D], dane: Mapping[str, object], brak: tuple[str, ...] = ()) -> D:
+    """Składa dane reguły z przykładu.
+
+    Pole z `brak` dostaje None. Pole bez wpisu dostaje None, gdy typ na to pozwala, bo nie dotyczy reguły.
+    Pole z `opis.toml` bez wpisu nie dochodzi tutaj, bo format odrzuca taki przykład wcześniej.
+    """
+    pola = get_type_hints(typ)
+    for nazwa in (*dane, *brak):
+        if nazwa not in pola:
+            raise ValueError(f"Pole {nazwa} nie należy do danych reguły.")
+    argumenty: dict[str, object] = {}
+    for nazwa, typ_pola in pola.items():
+        if nazwa in brak:
+            if not _dopuszcza_brak(typ_pola):
+                raise ValueError(f"Pole {nazwa} jest w brak, a nie dopuszcza braku.")
+            argumenty[nazwa] = None
+        elif nazwa in dane:
+            argumenty[nazwa] = _wartosc_pola(nazwa, dane[nazwa], typ_pola)
+        elif _dopuszcza_brak(typ_pola):
+            argumenty[nazwa] = None
+        else:
+            raise ValueError(f"Pole {nazwa} nie ma wpisu ani w danych, ani w brak.")
+    konstruktor: Callable[..., D] = typ
+    return konstruktor(**argumenty)
+
+
+def _dopuszcza_brak(typ: object) -> bool:
+    return typ is type(None) or (get_origin(typ) in (UnionType, Union) and type(None) in get_args(typ))
+
+
+def _wartosc_pola(pole: str, wartosc: object, typ: object) -> object:
+    """Zamienia wartość z przykładu na typ z adnotacji pola albo zgłasza błąd z nazwą pola.
+
+    Napis staje się członkiem Enum po nazwie, a lista tabel krotką dataclass, bo tak zapisuje się to w pliku.
+    Liczba całkowita przychodzi jako `Decimal`, więc bez części ułamkowej zamienia się ją na `int`.
+    """
+    if get_origin(typ) in (UnionType, Union):
+        for czesc in get_args(typ):
+            if czesc is type(None):
+                continue
+            try:
+                return _wartosc_pola(pole, wartosc, czesc)
+            except ValueError:
+                continue
+        raise ValueError(f"Pole {pole} ma wartość {wartosc!r}, nie pasuje do {typ}.")
+    if get_origin(typ) is tuple:
+        if not isinstance(wartosc, tuple):
+            raise ValueError(f"Pole {pole} ma być listą, a jest {wartosc!r}.")
+        element = get_args(typ)[0]
+        return tuple(_wartosc_pola(f"{pole}.{numer}", w, element) for numer, w in enumerate(wartosc))
+    if isinstance(typ, type) and issubclass(typ, Enum):
+        if isinstance(wartosc, str) and wartosc in typ.__members__:
+            return typ[wartosc]
+        raise ValueError(f"Pole {pole} ma wartość {wartosc!r}, a {typ.__name__} nie ma takiego członka.")
+    if isinstance(typ, type) and is_dataclass(typ):
+        if not isinstance(wartosc, Mapping):
+            raise ValueError(f"Pole {pole} ma być tabelą, a jest {wartosc!r}.")
+        return zbuduj_dane(typ, wartosc)
+    if typ is Decimal and isinstance(wartosc, Decimal):
+        return wartosc
+    if typ is int and isinstance(wartosc, Decimal) and wartosc == wartosc.to_integral_value():
+        return int(wartosc)
+    if typ is bool and isinstance(wartosc, bool):
+        return wartosc
+    if typ is str and isinstance(wartosc, str):
+        return wartosc
+    if typ is date and isinstance(wartosc, date) and not isinstance(wartosc, datetime):
+        # datetime dziedziczy po date, a data w przykładzie to zawsze zwykła data
+        return wartosc
+    if typ not in (Decimal, int, bool, str, date):
+        raise ValueError(f"Pole {pole} ma nieobsługiwany typ {typ}.")
+    raise ValueError(f"Pole {pole} ma wartość {wartosc!r}, nie pasuje do {typ}.")
+
+
+def sprawdz[D](p: Przyklad, wybor: Wybor[D], przepisy: Przepisy) -> tuple[str, ...]:
+    """Liczy przykład i zwraca różnice z jego zapisem, w tym fakty wobec przepisów. Pusta krotka znaczy zgodny."""
+    return (*sprawdz_wynik(p, wybor, przepisy), *_porownaj_fakty(p, przepisy))
+
+
+def sprawdz_wynik[D](p: Przyklad, wybor: Wybor[D], przepisy: Przepisy) -> tuple[str, ...]:
+    """Różnice wyniku reguły z zapisem przykładu, bez faktów. Wrażliwość czyta tylko tę część.
+
+    Fakty porównuje się z przepisami, więc zmieniony klucz zawsze wywracałby przykład, który go czyta, także
+    gdy wynik od niego nie zależy. Wrażliwość pyta więc o wynik, a zgodność faktów zostaje w `sprawdz`.
+    """
+    try:
+        dane = zbuduj_dane(typ_danych(wybor), p.dane, p.brak)
+        sledzone = PrzepisySledzone(przepisy)
+        wynik = przebieg(wybor, dane, cechy=cechy_przykladu(p), na_dzien=p.na_dzien, przepisy=sledzone)
+    except (KeyError, ValueError) as blad:
+        return (f"{p.id}: {blad}",)
+    bledy: list[str] = []
+    bledy += _porownaj_wynik(p, wynik)
+    if p.oczekiwane.odmowa is None:
+        bledy += _porownaj_odczyty(p, sledzone)
+    bledy += _porownaj_dni_wolne(p)
+    bledy += _porownaj_kroki(p, wynik, sledzone)
+    return tuple(bledy)
+
+
+def _porownaj_wynik(p: Przyklad, wynik: Przebieg) -> list[str]:
+    """Kwoty, ustalenia, kod i pole odmowy z zapisu wobec śladu."""
+    oczekiwane = p.oczekiwane
+    if oczekiwane.odmowa is not None:
+        if wynik.odmowa is None:
+            return [f"{p.id}: oczekiwano odmowy {oczekiwane.odmowa.kod}, reguła daje wynik"]
+        bledy: list[str] = []
+        if wynik.odmowa.kod != oczekiwane.odmowa.kod:
+            bledy.append(f"{p.id}: kod odmowy {wynik.odmowa.kod}, oczekiwano {oczekiwane.odmowa.kod}")
+        if wynik.odmowa.pole != oczekiwane.odmowa.pole:
+            bledy.append(f"{p.id}: pole odmowy {wynik.odmowa.pole}, oczekiwano {oczekiwane.odmowa.pole}")
+        return bledy
+    if wynik.odmowa is not None:
+        return [f"{p.id}: reguła odmawia {wynik.odmowa.kod}, oczekiwano wyniku"]
+    kwoty: dict[str, Decimal] = {k.klucz: k.wartosc for k in wynik.kwoty}
+    ustalenia: dict[str, object] = {u.klucz: u.wartosc for u in wynik.ustalenia}
+    bledy = []
+    for klucz, oczekiwana in oczekiwane.kwoty:
+        if klucz not in kwoty:
+            bledy.append(f"{p.id}: brak kwoty {klucz} w śladzie")
+        elif kwoty[klucz] != oczekiwana:
+            bledy.append(f"{p.id}: kwota {klucz} ma {kwoty[klucz]}, oczekiwano {oczekiwana}")
+    for klucz, oczekiwane_ustalenie in oczekiwane.ustalenia:
+        if klucz not in ustalenia:
+            bledy.append(f"{p.id}: brak ustalenia {klucz} w śladzie")
+        elif ustalenia[klucz] != oczekiwane_ustalenie:
+            bledy.append(f"{p.id}: ustalenie {klucz} ma {ustalenia[klucz]}, oczekiwano {oczekiwane_ustalenie}")
+    return bledy
+
+
+def _porownaj_odczyty(p: Przyklad, sledzone: PrzepisySledzone) -> list[str]:
+    """Klucze odczytane przez regułę muszą być tym samym zbiorem co fakty przykładu."""
+    odczytane = {_klucz_faktu(klucz) for klucz, _ in sledzone.odczyty}
+    fakty = {_klucz_faktu(fakt.klucz) for fakt in p.fakty}
+    if odczytane == fakty:
+        return []
+    return [f"{p.id}: reguła czyta {sorted(odczytane)}, a fakty przykładu to {sorted(fakty)}"]
+
+
+def _porownaj_fakty(p: Przyklad, przepisy: Przepisy) -> list[str]:
+    """Wartość każdego faktu bez części terminu musi być równa wartości z przepisów."""
+    bledy: list[str] = []
+    for fakt in p.fakty:
+        dzien = p.na_dzien if fakt.dzien is None else fakt.dzien
+        if fakt.czesc is not None or _jest_terminem(przepisy, fakt.klucz, dzien):
+            bledy.extend(_porownaj_czesc_terminu(p, fakt, dzien, przepisy))
+            continue
+        try:
+            prawda = _wartosc_przepisu(przepisy, fakt.klucz, dzien)
+        except (KeyError, ValueError, Odmowa) as blad:
+            bledy.append(f"{p.id}: fakt {fakt.klucz}: {blad}")
+            continue
+        if prawda != fakt.wartosc:
+            bledy.append(f"{p.id}: fakt {fakt.klucz} ma {fakt.wartosc}, przepisy dają {prawda}")
+    return bledy
+
+
+_CZESCI_TERMINU = frozenset({"dzien", "miesiac", "miesiecy_po", "lat_po", "liczba"})
+
+
+def _jest_terminem(przepisy: Przepisy, klucz: str, dzien: date) -> bool:
+    # Termin odpowiada na zapytanie o termin, a fakt go odrzuca z KeyError, więc to rozstrzyga, czym klucz jest.
+    try:
+        przepisy.termin(klucz, dzien)
+    except KeyError:
+        return False
+    except (ValueError, Odmowa):
+        return True
+    return True
+
+
+def _porownaj_czesc_terminu(p: Przyklad, fakt: FaktPrzykladu, dzien: date, przepisy: Przepisy) -> list[str]:
+    """Część terminu z faktu wobec terminu z danych przepisów, bez `przepisy.wartosc`.
+
+    Termin liczy się od dnia `dzien`, a jego ustawowy dzień to ten sam dzień, który wynika z wzoru, zanim zadziała
+    przesunięcie na dzień roboczy. Dlatego porównuje się go przed przesunięciem.
+    """
+    if fakt.czesc is None:
+        return [f"{p.id}: fakt {fakt.klucz} wskazuje termin, a nie ma pola czesc"]
+    if fakt.czesc not in _CZESCI_TERMINU:
+        return [f"{p.id}: fakt {fakt.klucz}: nieznana część terminu {fakt.czesc}"]
+    try:
+        termin = przepisy.termin(fakt.klucz, dzien)
+    except (KeyError, ValueError, Odmowa) as blad:
+        return [f"{p.id}: fakt {fakt.klucz}: {blad}"]
+    ustawowy = termin.dzien_ustawowy
+    if fakt.czesc == "dzien":
+        prawda = ustawowy.day
+    elif fakt.czesc == "miesiac":
+        prawda = ustawowy.month
+    elif fakt.czesc == "miesiecy_po":
+        prawda = (ustawowy.year - dzien.year) * 12 + ustawowy.month - dzien.month
+    elif fakt.czesc == "lat_po":
+        prawda = ustawowy.year - dzien.year
+    else:
+        # Liczba dotyczy dni albo lat, zależnie od wzoru terminu, a `Termin` tej jednostki nie niesie.
+        # Zgodność z którąkolwiek z nich wystarcza, więc to jest ograniczenie kontroli.
+        dni, lata = (ustawowy - dzien).days, ustawowy.year - dzien.year
+        if Decimal(dni) == fakt.wartosc or Decimal(lata) == fakt.wartosc:
+            return []
+        return [f"{p.id}: fakt {fakt.klucz} część liczba ma {fakt.wartosc}, termin daje {dni} dni albo {lata} lat"]
+    if Decimal(prawda) != fakt.wartosc:
+        return [f"{p.id}: fakt {fakt.klucz} część {fakt.czesc} ma {fakt.wartosc}, termin daje {prawda}"]
+    return []
+
+
+def _wartosc_przepisu(przepisy: Przepisy, klucz: str, dzien: date) -> object:
+    """Wartość faktu: zwykły klucz czyta `wartosc`, a komórka tabeli `tabela/kod/kolumna`."""
+    bazowy, _, reszta = klucz.partition("/")
+    if not reszta:
+        return przepisy.wartosc(klucz, dzien).wartosc
+    kod, _, kolumna = reszta.partition("/")
+    wiersz = przepisy.tabela(bazowy, dzien).dla_kodu(kod)
+    for wartosc in wiersz.wartosci:
+        if wartosc.klucz.rpartition("/")[2] == kolumna:
+            return wartosc.wartosc
+    raise KeyError(f"Wiersz {kod} tabeli {bazowy} nie ma kolumny {kolumna}.")
+
+
+def _porownaj_dni_wolne(p: Przyklad) -> list[str]:
+    """Każdy wpisany dzień musi być świętem z kalendarza, a sobota i niedziela się nie wpisuje."""
+    return [
+        f"{p.id}: {dzien.isoformat()} nie jest świętem z kalendarza"
+        for dzien in p.dni_wolne
+        if dzien.weekday() >= 5 or dzien not in dni_wolne(dzien.year)
+    ]
+
+
+def _porownaj_kroki(p: Przyklad, wynik: Przebieg, sledzone: PrzepisySledzone) -> list[str]:
+    """Kroki rachunku wobec śladu.
+
+    Krok spoza śladu nie jest błędem, bo reguła może go nie liczyć. Krok o tej samej nazwie i innej wartości
+    jest błędem. Podstawy przykładu mają być gdziekolwiek w śladzie, a brak podstawy w całym śladzie to błąd.
+    """
+    kwoty = {k.klucz: k for k in wynik.kwoty}
+    ustalenia = {u.klucz: u for u in wynik.ustalenia}
+    bledy: list[str] = []
+    if p.oczekiwane.odmowa is None:
+        w_sladzie = sledzone.podstawy | _podstawy_wyniku(wynik)
+        cytowane = tuple(n for krok in p.rachunek for n in krok.podstawy)
+        brakujace = _pary(p, cytowane) - w_sladzie
+        if p.dni_wolne and not _porownaj_dni_wolne(p):
+            # Święta zna kalendarz, nie reguła, więc ich ustawy nie ma w śladzie. Dowodem są dni zgodne z kalendarzem.
+            brakujace = {para for para in brakujace if para[0] != USTAWA_O_DNIACH_WOLNYCH}
+        if brakujace:
+            bledy.append(f"{p.id}: podstawy rachunku nie ma w śladzie {sorted(brakujace)}")
+    for krok in p.rachunek:
+        pozycja: Kwota | Ustalenie | None = kwoty.get(krok.krok, ustalenia.get(krok.krok))
+        if pozycja is None:
+            continue
+        if pozycja.wartosc != krok.wynik:
+            bledy.append(f"{p.id}: krok {krok.krok} daje {pozycja.wartosc}, zapis {krok.wynik}")
+    # Przy tym kodzie nie ma przeczytanego tekstu na ten dzień, więc odmowa nie ma czego wskazać.
+    if (
+        p.oczekiwane.odmowa is not None
+        and wynik.odmowa is not None
+        and wynik.odmowa.kod != "przepisy.brak_reguly"
+    ):
+        brakujace = _pary(p, p.oczekiwane.odmowa.podstawy) - {(x.eli, x.jednostka) for x in wynik.odmowa.przepisy}
+        if brakujace:
+            bledy.append(f"{p.id}: odmowa nie ma podstaw {sorted(brakujace)}")
+    return bledy
+
+
+def _podstawy_wyniku(wynik: Przebieg) -> set[tuple[str, str]]:
+    """Pary (eli, jednostka) z kwot i ustaleń śladu."""
+    return {(x.eli, x.jednostka) for pozycja in (*wynik.kwoty, *wynik.ustalenia) for x in pozycja.przepisy}
+
+
+def _pary(p: Przyklad, numery: tuple[int, ...]) -> set[tuple[str, str]]:
+    """Numery podstaw z przykładu zamienione na pary (eli, jednostka)."""
+    return {(p.podstawy[n - 1].eli, p.podstawy[n - 1].jednostka) for n in numery}
+
+
+def _klucz_faktu(klucz: str) -> str:
+    """Klucz komórki tabeli `pit.skala/1/stawka` czyta się jako klucz tabeli `pit.skala`."""
+    return klucz.partition("/")[0]
+
+
+def _przesun_komorke(wiersz: WierszTabeli, kolumna: str, kierunek: int) -> WierszTabeli:
+    # Przesuwa się tylko komórkę, bo progi wiersza zostają, a z nimi ich kolejność. Brak kolumny nic nie zmienia,
+    # więc przykład, który jej używa, nie wywraca się i brak wrażliwości jest widoczny.
+    wartosci = tuple(
+        replace(w, wartosc=w.wartosc + kierunek * krok_zmiany(w.jednostka))
+        if w.klucz.rpartition("/")[2] == kolumna
+        else w
+        for w in wiersz.wartosci
+    )
+    return replace(wiersz, wartosci=wartosci)
+
+
+def krok_zmiany(jednostka: Jednostka) -> Decimal:
+    # Ułamek zmienia się o setną, a każda inna wielkość o jeden, jak w kontrakcie FE, pkt 5.
+    return Decimal("0.01") if jednostka is Jednostka.ULAMEK else Decimal(1)
+
+
+class PrzepisyZmienione:
+    """Odczyt przepisów, w którym jeden klucz przesunięto o krok w jedną stronę.
+
+    Kwoty i liczby przesuwają się o krok jednostki, termin o dzień, a obowiązywanie zmienia na przeciwne.
+    Gdy klucz jest komórką `tabela/kod/kolumna`, przesuwa się tylko tę komórkę. Progi wiersza zostają bez zmian.
+    """
+
+    def __init__(self, bazowe: Przepisy, klucz: str, kierunek: int) -> None:
+        self._bazowe = bazowe
+        self._klucz = klucz
+        self._kierunek = kierunek
+        self.stan_prawny: date = bazowe.stan_prawny
+
+    def wartosc(self, klucz: str, dzien: date) -> Wartosc:
+        wartosc = self._bazowe.wartosc(klucz, dzien)
+        if klucz != self._klucz:
+            return wartosc
+        return replace(wartosc, wartosc=wartosc.wartosc + self._kierunek * krok_zmiany(wartosc.jednostka))
+
+    def wartosci(self, klucz: str, okres: Okres) -> tuple[Wartosc, ...]:
+        wartosci = self._bazowe.wartosci(klucz, okres)
+        if klucz != self._klucz:
+            return wartosci
+        return tuple(
+            replace(w, wartosc=w.wartosc + self._kierunek * krok_zmiany(w.jednostka)) for w in wartosci
+        )
+
+    def tabela(self, klucz: str, dzien: date) -> Tabela:
+        tabela = self._bazowe.tabela(klucz, dzien)
+        baza, _, reszta = self._klucz.partition("/")
+        if baza != klucz or not reszta:
+            return tabela
+        kod, _, kolumna = reszta.partition("/")
+        return replace(
+            tabela,
+            wiersze=tuple(
+                _przesun_komorke(wiersz, kolumna, self._kierunek) if wiersz.kod == kod else wiersz
+                for wiersz in tabela.wiersze
+            ),
+        )
+
+    def termin(self, klucz: str, zdarzenie: date, wersja_na: date | None = None) -> Termin:
+        termin = self._bazowe.termin(klucz, zdarzenie, wersja_na)
+        if klucz != self._klucz:
+            return termin
+        przesuniecie = timedelta(days=self._kierunek)
+        return replace(
+            termin,
+            dzien=termin.dzien + przesuniecie,
+            dzien_ustawowy=termin.dzien_ustawowy + przesuniecie,
+        )
+
+    def obowiazuje(self, klucz: str, dzien: date) -> Stosowanie:
+        stosowanie = self._bazowe.obowiazuje(klucz, dzien)
+        if klucz != self._klucz:
+            return stosowanie
+        return replace(stosowanie, obowiazuje=not stosowanie.obowiazuje)
+
+    def brzmienie(self, podstawa: Podstawa, dzien: date) -> Brzmienie:
+        return self._bazowe.brzmienie(podstawa, dzien)

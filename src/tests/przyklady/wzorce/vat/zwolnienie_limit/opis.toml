@@ -1,0 +1,21 @@
+pytanie = "Czy wartość sprzedaży zwolnionej z VAT przekroczyła limit z art. 113 i czy zwolnienie traci moc?"
+dzien = "poczatek_roku_podatkowego"
+
+[pola]
+czynnosci = "lista czynności z datą, rodzajem i wartością bez podatku; zawiera wszystkie czynności poprzedniego i bieżącego roku do dnia na_dzien. Podatnik działa od lat sprzed pierwszej czynności na liście, a w latach spoza listy jego sprzedaż mieściła się w limicie. Rodzaj jego towarów i usług nie odbiera prawa do zwolnienia. PRZEMIESZCZENIE_WLASNYCH_TOWAROW_UE oznacza wywóz z Polski własnych towarów handlowych do własnego magazynu w innym kraju UE, do późniejszej sprzedaży na miejscu; nie są to nowe środki transportu"
+
+[kwoty]
+wartosc_poprzedniego_roku = "wartość sprzedaży w poprzednim roku podatkowym"
+wartosc_sprzedazy = "wartość sprzedaży w bieżącym roku podatkowym"
+nadwyzka = "kwota, o którą wartosc_sprzedazy przekroczyła limit; 0, gdy bieżący rok mieści się w limicie, także wtedy, gdy limit przekroczono w poprzednim roku"
+
+[ustalenia]
+zwolnienie = "czy zwolnienie z art. 113 ust. 1 trwa po ostatniej czynności z listy"
+czynnosc_przekraczajaca = "identyfikator czynności, która przekroczyła limit, w bieżącym albo w poprzednim roku podatkowym; klucz pominięty, gdy takiej czynności nie ma"
+
+[odmowy]
+
+[[watpliwosc]]
+pole = "czynnosci"
+jednostka = "art. 113 ust. 9"
+opis = "Proporcja dla podatnika rozpoczynającego działalność w trakcie roku nie została rozstrzygnięta. Wzorce jej nie dotyczą."

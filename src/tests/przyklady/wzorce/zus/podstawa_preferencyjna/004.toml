@@ -1,0 +1,47 @@
+opis = "Brak odpowiedzi o pracę dla byłego pracodawcy zatrzymuje ustalenie podstawy."
+na_dzien = 2027-01-31
+brak = ["praca_dla_bylego_pracodawcy"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+poczatek_dzialalnosci = 2026-10-01
+dzialalnosc_w_ostatnich_60_miesiacach = false
+ubezpieczenie_rolnicze_art_5a = false
+inny_tytul_do_ubezpieczen = false
+rezygnacja_z_ulgi_na_start = true
+dzien_zgloszenia_do_ubezpieczen = 2026-10-01
+objecie_ubezpieczeniami_od = 2026-10-01
+podstawa_zadeklarowana = "1485.00"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18a ust. 2 pkt 2"
+cytat = "wykonują działalność gospodarczą na rzecz byłego pracodawcy"
+tekst = "DU-1998-887.tj-2026-1474.txt:546"
+[odmowa]
+kod = "zus.brak_odpowiedzi"
+pole = "praca_dla_bylego_pracodawcy"
+z = ["dane.praca_dla_bylego_pracodawcy"]
+podstawy = [1]
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "567-P1-SesjaBZus"
+dzien = 2027-01-01
+skrot = "0c00b1d39b2c3709a9bc4449c961b3790ba76f6d7a5e650811d228094f82ca0c"
+podstawy = ["DU/1998/887 art. 18a ust. 2 pkt 2", "DU/2018/646 art. 18 ust. 1", "DU/1998/887 art. 18aa ust. 1", "DU/2026/1213 § 1"]
+rachunek = "Brak odpowiedzi o prace dla bylego pracodawcy zatrzymuje ustalenie podstawy."
+
+[sprawdzenie.odmowa]
+kod = "zus.brak_odpowiedzi"
+pole = "praca_dla_bylego_pracodawcy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Odmowę zapada art. 18a ust. 2 pkt 2 (DU/1998/887, tj-2026-1474, wiersz 546), który wskazuje pole praca_dla_bylego_pracodawcy. Sesja B dodaje art. 18 ust. 1 PP (DU/2018/646, wiersz 129), art. 18aa ust. 1 (wiersz 548) i DU/2026/1213 § 1. Odmowa zapada przed ustaleniem podstawy, więc te przepisy nie zmieniają odmowy. Różnica dotyczy samych podstaw."
+

@@ -1,0 +1,37 @@
+pytanie = "Jaka podstawa wymiaru składek obowiązuje osobę po rezygnacji z ulgi na start, gdy jest w okresie preferencji?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+poczatek_dzialalnosci = "dzień podjęcia działalności gospodarczej"
+dzialalnosc_w_ostatnich_60_miesiacach = "czy osoba w ostatnich 60 miesiącach kalendarzowych prowadziła pozarolniczą działalność"
+praca_dla_bylego_pracodawcy = "czy działalność jest wykonywana na rzecz byłego pracodawcy"
+ubezpieczenie_rolnicze_art_5a = "czy osoba spełnia warunki z art. 5a ustawy o ubezpieczeniu społecznym rolników"
+inny_tytul_do_ubezpieczen = "czy osoba ma inny tytuł do ubezpieczeń społecznych"
+rezygnacja_z_ulgi_na_start = "czy osoba zrezygnowała z ulgi na start zgłoszeniem do ubezpieczeń"
+dzien_zgloszenia_do_ubezpieczen = "dzień zgłoszenia do ubezpieczeń społecznych"
+objecie_ubezpieczeniami_od = "dzień objęcia ubezpieczeniami wskazany we wniosku"
+podstawa_zadeklarowana = "zadeklarowana kwota podstawy wymiaru składek"
+
+[kwoty]
+minimum = "najniższa dozwolona podstawa: 30 % minimalnego wynagrodzenia"
+podstawa = "podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe"
+brakuje = "kwota brakująca do najniższej dozwolonej podstawy"
+
+[ustalenia]
+obowiazek_spoleczny = "czy powstaje obowiązek ubezpieczeń społecznych"
+preferencja = "czy osoba jest w okresie preferencji"
+po_okresie_preferencji = "pierwszy dzień po okresie preferencji"
+
+[odmowy]
+"zus.brak_odpowiedzi" = "brak odpowiedzi na pytanie o pracę dla byłego pracodawcy"
+"zus.podstawa_ponizej_minimum" = "zadeklarowana podstawa jest niższa od najniższej dozwolonej; program nie podnosi jej sam, odmawia i podaje brakującą kwotę"
+
+[[watpliwosc]]
+pole = "poczatek_dzialalnosci"
+jednostka = "art. 18 ust. 1"
+opis = "Czy 1 kwietnia 2027 r. należy jeszcze do ulgi na start. Dla stycznia oba odczyty dają to samo."
+
+[[watpliwosc]]
+pole = "dzialalnosc_w_ostatnich_60_miesiacach"
+jednostka = "art. 18a ust. 2 pkt 1"
+opis = "Warunek 60 miesięcy brzmi inaczej w art. 18 ust. 1 Prawa przedsiębiorców i w art. 18a ust. 2 pkt 1 ustawy o SUS. Moduł ZUS ustali, czy wystarczy jedno pole."

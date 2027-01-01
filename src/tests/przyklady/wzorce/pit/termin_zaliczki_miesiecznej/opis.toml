@@ -1,0 +1,12 @@
+pytanie = "Na który dzień przypada termin wpłaty zaliczki miesięcznej?"
+dzien = "koniec_okresu"
+
+[pola]
+
+[kwoty]
+
+[ustalenia]
+"termin.ustawowy" = "dzień wynikający z przepisu przed przesunięciem na dzień roboczy"
+termin = "dzień terminu po przesunięciu na dzień roboczy"
+
+[odmowy]

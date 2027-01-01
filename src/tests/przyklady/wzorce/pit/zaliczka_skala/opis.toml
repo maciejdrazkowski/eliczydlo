@@ -1,0 +1,16 @@
+pytanie = "Ile wynosi zaliczka za miesiąc na skali po przekroczeniu progu, liczona narastająco od początku roku?"
+dzien = "koniec_okresu"
+
+[pola]
+dochod_od_poczatku_roku = "dochód od początku roku podatkowego"
+skladki_spoleczne_zaplacone = "składki społeczne właściciela zapłacone od początku roku i nieujęte w kosztach"
+zaliczki_za_poprzednie_miesiace = "suma zaliczek za miesiące poprzedzające"
+
+[kwoty]
+podstawa = "podstawa opodatkowania po zaokrągleniu do pełnych złotych"
+podatek_narastajaco = "podatek od dochodu od początku roku po zaokrągleniu"
+zaliczka = "zaliczka za miesiąc"
+
+[ustalenia]
+
+[odmowy]

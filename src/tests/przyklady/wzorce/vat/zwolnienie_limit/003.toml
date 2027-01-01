@@ -1,0 +1,152 @@
+opis = "Rok 2026 liczy się według art. 113 w brzmieniu dotychczasowym, także gdy zwolnienie ocenia się w 2027 r. (DU/2026/1270 art. 5). Przemieszczenie z 2026 r. przez podatnika zwolnionego nie jest WDT (art. 13 ust. 6) ani sprzedażą (art. 2 pkt 22), więc nie wchodzi do wartości poprzedniego roku. Po wliczeniu C2 rok 2026 wyniósłby 240500,00, więc przykład wykrywa regułę, która stosuje ust. 1a wstecz."
+na_dzien = 2027-01-15
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+[dane]
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2026-09-30
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "239000.00"
+[[dane.czynnosci]]
+id = "C2"
+dzien = 2026-10-10
+rodzaj = "PRZEMIESZCZENIE_WLASNYCH_TOWAROW_UE"
+wartosc_bez_podatku = "1500.00"
+[[dane.czynnosci]]
+id = "C3"
+dzien = 2027-01-15
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "100.00"
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:4127"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 2 pkt 22"
+cytat = "odpłatną dostawę towarów i odpłatne świadczenie usług na terytorium kraju, eksport towarów oraz wewnątrzwspólnotową dostawę towarów"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:111"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 13 ust. 3"
+cytat = "Za wewnątrzwspólnotową dostawę towarów uznaje się również przemieszczenie przez podatnika"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:410"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 13 ust. 6"
+cytat = "Wewnątrzwspólnotowa dostawa towarów występuje, jeżeli dokonującym dostawy jest podatnik, o którym mowa w art. 15, u którego sprzedaż nie jest zwolniona od podatku na podstawie art. 113 ust. 1 i 9 albo art. 113a ust. 1"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:429"
+[[podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 5"
+cytat = "do określenia wartości sprzedaży za rok 2026 stosuje się przepisy art. 113 oraz art. 113a ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
+tekst = "akty/DU-2026-1270/DU-2026-1270-T/tekst.txt:427"
+[[rachunek]]
+krok = "sprzedaz_przed_c2"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.0.wartosc_bez_podatku"]
+wynik = "239000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "przed_c2_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.sprzedaz_przed_c2", "fakt.limit"]
+wynik = false
+podstawy = [1]
+[[rachunek]]
+krok = "c2_wlicza_sie"
+dzialanie = "ustal"
+z = ["dane.czynnosci.1.rodzaj", "dane.czynnosci.1.dzien", "krok.przed_c2_ponad_limit"]
+wynik = false
+podstawy = [2, 3, 4, 5]
+[[rachunek]]
+krok = "wartosc_poprzedniego_roku"
+dzialanie = "przyjmij"
+z = ["krok.sprzedaz_przed_c2"]
+wynik = "239000.00"
+podstawy = [1, 5]
+[[rachunek]]
+krok = "poprzedni_rok_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_poprzedniego_roku", "fakt.limit"]
+wynik = false
+podstawy = [1]
+[[rachunek]]
+krok = "wartosc_sprzedazy"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.2.wartosc_bez_podatku"]
+wynik = "100.00"
+podstawy = [1]
+[[rachunek]]
+krok = "sprzedaz_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_sprzedazy", "fakt.limit"]
+wynik = false
+podstawy = [1]
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.poprzedni_rok_ponad_limit", "krok.sprzedaz_ponad_limit"]
+wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "nadwyzka_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc_sprzedazy", "fakt.limit"]
+wynik = "-239900.00"
+podstawy = [1]
+[[rachunek]]
+krok = "zero_nadwyzki"
+dzialanie = "zero"
+z = ["krok.sprzedaz_ponad_limit"]
+wynik = "0.00"
+podstawy = [1]
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "wieksza"
+z = ["krok.nadwyzka_surowa", "krok.zero_nadwyzki"]
+wynik = "0.00"
+podstawy = [1]
+[[pominiete]]
+pole = "czynnosci.1.wartosc_bez_podatku"
+powod = "przemieszczenie z 2026 r. u podatnika zwolnionego nie jest sprzedażą, a rok 2026 liczy się bez ust. 1a"
+podstawy = [2, 3, 4, 5]
+[wynik]
+wartosc_poprzedniego_roku = "239000.00"
+wartosc_sprzedazy = "100.00"
+nadwyzka = "0.00"
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "589-VatSpor"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "597-RachunekVat3"
+dzien = 2027-01-01
+skrot = "09701d0b34f3b9d1a7e1439081dab7001b08d2ac898c24066574f291adfd451f"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 5", "DU/2004/535 art. 13 ust. 3", "DU/2004/535 art. 13 ust. 6", "DU/2026/1270 art. 5", "DU/2026/1270 art. 9"]
+rachunek = "Rok 2026: C1 239000,00 (w limicie 240000,00); C2 przemieszczenie 1500,00 nie wlicza się (art. 5 DU/2026/1270, art. 13 ust. 6 - w chwili C2 sprzedaż była zwolniona), więc 2026 = 239000,00. Rok 2027 do 15.01: C3 100,00, nadwyżka 0,00. Zwolnienie trwa."
+
+[sprawdzenie.wynik]
+"wartosc_poprzedniego_roku" = "239000.00"
+"wartosc_sprzedazy" = "100.00"
+"nadwyzka" = "0.00"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 2 pkt 22. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 5; DU/2026/1270 art. 9."

@@ -1,0 +1,80 @@
+opis = "Osoba w okresie ulgi na start w styczniu 2027 r. nie ma obowiązku ubezpieczeń społecznych."
+na_dzien = 2027-01-31
+brak = ["dzien_zgloszenia_do_ubezpieczen", "objecie_ubezpieczeniami_od", "podstawa_zadeklarowana"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+poczatek_dzialalnosci = 2026-10-01
+dzialalnosc_w_ostatnich_60_miesiacach = false
+praca_dla_bylego_pracodawcy = false
+ubezpieczenie_rolnicze_art_5a = false
+inny_tytul_do_ubezpieczen = false
+rezygnacja_z_ulgi_na_start = false
+[[fakt]]
+id = "ulga"
+klucz = "zus.ulga_na_start_okres"
+wartosc = "6"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 18 ust. 1"
+cytat = "nie podlega obowiązkowym ubezpieczeniom społecznym przez okres 6 miesięcy od dnia podjęcia działalności gospodarczej"
+tekst = "DU-2018-646.tj-2026-1484.txt:129"
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 18 ust. 3"
+cytat = "Przepisu ust. 1 nie stosuje się do przedsiębiorców spełniających warunki określone w art. 5a"
+tekst = "DU-2018-646.tj-2026-1484.txt:131"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 8 ust. 6a"
+cytat = "Za osobę prowadzącą pozarolniczą działalność nie uważa się w rozumieniu niniejszej ustawy osoby fizycznej, o której mowa w art. 18 ust. 1"
+tekst = "DU-1998-887.tj-2026-1474.txt:311"
+[[rachunek]]
+krok = "prawo_do_ulgi"
+dzialanie = "ustal"
+z = ["dane.dzialalnosc_w_ostatnich_60_miesiacach", "dane.praca_dla_bylego_pracodawcy", "dane.ubezpieczenie_rolnicze_art_5a"]
+wynik = true
+podstawy = [1, 2]
+[[rachunek]]
+krok = "po_uldze"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.poczatek_dzialalnosci", "fakt.ulga"]
+wynik = 2027-04-01
+podstawy = [1]
+[[rachunek]]
+krok = "w_uldze"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["na_dzien", "krok.po_uldze"]
+wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "obowiazek_spoleczny"
+dzialanie = "ustal"
+z = ["krok.prawo_do_ulgi", "krok.w_uldze", "dane.rezygnacja_z_ulgi_na_start", "dane.inny_tytul_do_ubezpieczen"]
+wynik = false
+podstawy = [1, 3]
+[ustalenia]
+obowiazek_spoleczny = false
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "567-P1-SesjaBZus"
+dzien = 2027-01-01
+skrot = "9927ba36af30ae478f49c0fc72e926954a208246f2a86787480b47c9a4caf308"
+podstawy = ["DU/2018/646 art. 18 ust. 1", "DU/2018/646 art. 18 ust. 3", "DU/1998/887 art. 18a ust. 2 pkt 1", "DU/1998/887 art. 18a ust. 2 pkt 2", "DU/1998/887 art. 18aa ust. 3"]
+rachunek = "Ulga na start od 1.10.2026 trwa 6 miesiecy do 31.03.2027. 31.01.2027 to 4. miesiac ulgi, brak obowiazku ubezpieczen."
+
+[sprawdzenie.ustalenia]
+obowiazek_spoleczny = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Autor cytuje art. 8 ust. 6a ustawy o SUS (DU/1998/887, tj-2026-1474, wiersz 311), który wyłącza osobę z art. 18 ust. 1 PP z pojecia osoby prowadzacej pozarolnicza dzialalnosc. To jest przyczyna braku obowiazku. Sesja B tego nie podaje, a podaje art. 18a ust. 2 pkt 1 i 2 oraz art. 18aa ust. 3, które dotycza okresu po ulgach. Wynik (brak obowiazku) jest ten sam, różnica dotyczy samych podstaw."
+

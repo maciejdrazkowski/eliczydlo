@@ -1,0 +1,143 @@
+opis = "Przemieszczenie własnych towarów do UE wypełnia limit, następna sprzedaż go przekracza."
+na_dzien = 2027-06-14
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+[dane]
+[[dane.czynnosci]]
+id = "C0"
+dzien = 2026-11-30
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "180000.00"
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-05-31
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "238500.00"
+[[dane.czynnosci]]
+id = "C2"
+dzien = 2027-06-10
+rodzaj = "PRZEMIESZCZENIE_WLASNYCH_TOWAROW_UE"
+wartosc_bez_podatku = "1500.00"
+[[dane.czynnosci]]
+id = "C3"
+dzien = 2027-06-14
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "100.00"
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:4127"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1a"
+cytat = "wlicza się również czynności, o których mowa w art. 13 ust. 3"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:4128"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 5"
+cytat = "zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:4141"
+[[podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 5"
+cytat = "do określenia wartości sprzedaży za rok 2026 stosuje się przepisy art. 113 oraz art. 113a ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
+tekst = "akty/DU-2026-1270/DU-2026-1270-T/tekst.txt:427"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 13 ust. 3"
+cytat = "Za wewnątrzwspólnotową dostawę towarów uznaje się również przemieszczenie przez podatnika"
+tekst = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt:410"
+[[rachunek]]
+krok = "wartosc_poprzedniego_roku"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.0.wartosc_bez_podatku"]
+wynik = "180000.00"
+podstawy = [1, 4]
+[[rachunek]]
+krok = "poprzedni_rok_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_poprzedniego_roku", "fakt.limit"]
+wynik = false
+podstawy = [1]
+[[rachunek]]
+krok = "po_c2"
+dzialanie = "suma"
+z = ["dane.czynnosci.1.wartosc_bez_podatku", "dane.czynnosci.2.wartosc_bez_podatku"]
+wynik = "240000.00"
+podstawy = [1, 2, 5]
+[[rachunek]]
+krok = "c2_przekracza"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.po_c2", "fakt.limit"]
+wynik = false
+podstawy = [1]
+[[rachunek]]
+krok = "wartosc_sprzedazy"
+dzialanie = "suma"
+z = ["krok.po_c2", "dane.czynnosci.3.wartosc_bez_podatku"]
+wynik = "240100.00"
+podstawy = [1]
+[[rachunek]]
+krok = "c3_przekracza"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_sprzedazy", "fakt.limit"]
+wynik = true
+podstawy = [3]
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "roznica"
+z = ["krok.wartosc_sprzedazy", "fakt.limit"]
+wynik = "100.00"
+podstawy = [3]
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.poprzedni_rok_ponad_limit", "krok.c3_przekracza"]
+wynik = false
+podstawy = [3]
+[[rachunek]]
+krok = "czynnosc_przekraczajaca"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.3.id"]
+wynik = "C3"
+podstawy = [3]
+[wynik]
+wartosc_poprzedniego_roku = "180000.00"
+wartosc_sprzedazy = "240100.00"
+nadwyzka = "100.00"
+[ustalenia]
+zwolnienie = false
+czynnosc_przekraczajaca = "C3"
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "597-RachunekVat3"
+dzien = 2027-01-01
+skrot = "d48600e8536bb27332d05dfe409aa24ae56419a176c7cecb2b0f7ab982502894"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 1a", "DU/2004/535 art. 113 ust. 5", "DU/2004/535 art. 13 ust. 3", "DU/2026/1270 art. 1 pkt 29 (art. 113 ust. 1a)", "DU/2026/1270 art. 9"]
+rachunek = "Rok 2027 do 14.06: C1 238500,00 + C2 1500,00 (przemieszczenie wliczone od 1.01.2027 na mocy art. 113 ust. 1a) = 240000,00, nie przekracza 240000,00. C3 100,00 daje 240100,00, nadwyżka 100,00; zwolnienie traci moc od C3 (art. 113 ust. 5). Rok 2026: 180000,00, w limicie."
+
+[sprawdzenie.wynik]
+"wartosc_poprzedniego_roku" = "180000.00"
+"wartosc_sprzedazy" = "240100.00"
+"nadwyzka" = "100.00"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"czynnosc_przekraczajaca" = "C3"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1270 art. 5. Tylko drugi rachunek podaje: DU/2026/1270 art. 1 pkt 29 (art. 113 ust. 1a); DU/2026/1270 art. 9."

@@ -1,0 +1,64 @@
+opis = "Zaliczka za grudzień 2026 r. przypada na 20 stycznia 2027 r., czyli na środę."
+na_dzien = 2026-12-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+[[fakt]]
+id = "miesiecy_po"
+klucz = "pit.zaliczka_dzien"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [1]
+[[fakt]]
+id = "dzien"
+klucz = "pit.zaliczka_dzien"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6"
+cytat = "do 20 stycznia następnego roku podatkowego"
+tekst = "DU-1991-350.tj-2026-592.txt:3956"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+[[rachunek]]
+krok = "termin.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "fakt.miesiecy_po", "fakt.dzien"]
+wynik = 2027-01-20
+podstawy = [1]
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin.ustawowy"]
+wynik = 2027-01-20
+podstawy = [2]
+[ustalenia]
+"termin.ustawowy" = 2027-01-20
+termin = 2027-01-20
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "433-P1-SesjaB"
+dzien = 2026-12-31
+skrot = "e618f5b8b4e2f693ccb440140febd4d7f1a98b85624e3d85f7a7861f5edf30cb"
+podstawy = ["DU/1991/350 art. 44 ust. 6 zd. 3", "DU/1997/926 art. 12 § 5"]
+rachunek = "Grudzien 2026 to ostatni miesiac roku, termin 20.01.2027 (sroda), bez przesuniecia."
+
+[sprawdzenie.ustalenia]
+"termin.ustawowy" = 2027-01-20
+termin = 2027-01-20
+
+[uzgodnienie]
+sesja = "decyzja-prowadzacego-88"
+powod = "Dane pit.zaliczka_dzien podają podstawę art. 44 ust. 6 bez zdania. Sesja B odczytała zdanie 3 tego ustępu, które mówi o terminie do 20 stycznia następnego roku podatkowego. Różnica dotyczy tylko podstawy, termin i wynik są te same."

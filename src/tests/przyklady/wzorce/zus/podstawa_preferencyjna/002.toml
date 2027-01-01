@@ -1,0 +1,172 @@
+opis = "Po rezygnacji z ulgi na start w styczniu 2027 zadeklarowana podstawa jest poniżej dolnej granicy, więc program nie podnosi jej sam."
+na_dzien = 2027-01-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+poczatek_dzialalnosci = 2026-10-01
+dzialalnosc_w_ostatnich_60_miesiacach = false
+praca_dla_bylego_pracodawcy = false
+ubezpieczenie_rolnicze_art_5a = false
+inny_tytul_do_ubezpieczen = false
+rezygnacja_z_ulgi_na_start = true
+dzien_zgloszenia_do_ubezpieczen = 2026-10-01
+objecie_ubezpieczeniami_od = 2026-10-01
+podstawa_zadeklarowana = "1441.80"
+[[fakt]]
+id = "miesiace"
+klucz = "zus.preferencyjna_okres"
+wartosc = "24"
+podstawy = [6]
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [9]
+[[fakt]]
+id = "udzial"
+klucz = "zus.preferencyjna_podstawa_udzial"
+wartosc = "0.30"
+podstawy = [6]
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 18 ust. 1"
+cytat = "nie podlega obowiązkowym ubezpieczeniom społecznym przez okres 6 miesięcy od dnia podjęcia działalności gospodarczej"
+tekst = "DU-2018-646.tj-2026-1484.txt:129"
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 18 ust. 2"
+cytat = "Przedsiębiorca może zrezygnować z uprawnienia, o którym mowa w ust. 1, przez dokonanie zgłoszenia do ubezpieczeń społecznych"
+tekst = "DU-2018-646.tj-2026-1484.txt:130"
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 18 ust. 3"
+cytat = "Przepisu ust. 1 nie stosuje się do przedsiębiorców spełniających warunki określone w art. 5a"
+tekst = "DU-2018-646.tj-2026-1484.txt:131"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18aa ust. 1"
+cytat = "W takim przypadku okres 24 miesięcy kalendarzowych liczy się od dnia objęcia ubezpieczeniami"
+tekst = "DU-1998-887.tj-2026-1474.txt:548"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18aa ust. 2"
+cytat = "niewcześniej jednak niż od dnia, w którym wniosek został zgłoszony"
+tekst = "DU-1998-887.tj-2026-1474.txt:549"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18a ust. 1"
+cytat = "stanowi zadeklarowana kwota, nieniższa jednak niż 30 % kwoty minimalnego wynagrodzenia"
+tekst = "DU-1998-887.tj-2026-1474.txt:543"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18a ust. 2 pkt 1"
+cytat = "w okresie ostatnich 60 miesięcy kalendarzowych przed dniem rozpoczęcia wykonywania działalności gospodarczej prowadziły pozarolniczą działalność"
+tekst = "DU-1998-887.tj-2026-1474.txt:545"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18a ust. 2 pkt 2"
+cytat = "wykonują działalność gospodarczą na rzecz byłego pracodawcy"
+tekst = "DU-1998-887.tj-2026-1474.txt:546"
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł"
+tekst = "DU-2026-1213.txt:21"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 1 pkt 5"
+cytat = "osobami prowadzącymi pozarolniczą działalność oraz osobami z nimi współpracującymi"
+tekst = "DU-1998-887.tj-2026-1474.txt:226"
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 13 pkt 4"
+cytat = "od dnia rozpoczęcia wykonywania działalności do dnia zaprzestania wykonywania tej działalności"
+tekst = "DU-1998-887.tj-2026-1474.txt:381"
+[[rachunek]]
+krok = "prawo_do_ulgi"
+dzialanie = "ustal"
+z = ["dane.dzialalnosc_w_ostatnich_60_miesiacach", "dane.praca_dla_bylego_pracodawcy", "dane.ubezpieczenie_rolnicze_art_5a"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "objecie_po_zgloszeniu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.objecie_ubezpieczeniami_od", "dane.dzien_zgloszenia_do_ubezpieczen"]
+wynik = true
+podstawy = [5]
+[[rachunek]]
+krok = "objecie_po_rozpoczeciu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.objecie_ubezpieczeniami_od", "dane.poczatek_dzialalnosci"]
+wynik = true
+podstawy = [11]
+[[rachunek]]
+krok = "obowiazek_spoleczny"
+dzialanie = "ustal"
+z = ["krok.prawo_do_ulgi", "dane.rezygnacja_z_ulgi_na_start", "krok.objecie_po_zgloszeniu", "krok.objecie_po_rozpoczeciu", "dane.inny_tytul_do_ubezpieczen"]
+wynik = true
+podstawy = [2, 10]
+[[rachunek]]
+krok = "po_okresie_preferencji"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.objecie_ubezpieczeniami_od", "fakt.miesiace"]
+wynik = 2028-10-01
+podstawy = [4, 6]
+[[rachunek]]
+krok = "w_okresie_preferencji"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["na_dzien", "krok.po_okresie_preferencji"]
+wynik = true
+podstawy = [4]
+[[rachunek]]
+krok = "preferencja"
+dzialanie = "ustal"
+z = ["krok.w_okresie_preferencji", "dane.dzialalnosc_w_ostatnich_60_miesiacach", "dane.praca_dla_bylego_pracodawcy"]
+wynik = true
+podstawy = [6, 7, 8]
+[[rachunek]]
+krok = "minimum"
+dzialanie = "iloczyn"
+z = ["fakt.minimalne", "fakt.udzial"]
+wynik = "1485.00"
+podstawy = [6, 9]
+[[rachunek]]
+krok = "za_niska"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["dane.podstawa_zadeklarowana", "krok.minimum"]
+wynik = true
+podstawy = [6]
+[[rachunek]]
+krok = "brakuje"
+dzialanie = "roznica"
+z = ["krok.minimum", "dane.podstawa_zadeklarowana"]
+wynik = "43.20"
+podstawy = [6, 9]
+[odmowa]
+kod = "zus.podstawa_ponizej_minimum"
+pole = "podstawa_zadeklarowana"
+z = ["krok.obowiazek_spoleczny", "krok.preferencja", "krok.za_niska"]
+podstawy = [6]
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "567-P1-SesjaBZus"
+dzien = 2027-01-01
+skrot = "1fececb0fb18a0181d3af4c6cbf62ea62c50e7a3c09318c695dea14bfac4ae51"
+podstawy = ["DU/1998/887 art. 18a ust. 1", "DU/1998/887 art. 18a ust. 2 pkt 1", "DU/1998/887 art. 18aa ust. 1", "DU/1998/887 art. 18aa ust. 2", "DU/2026/1213 § 1"]
+rachunek = "Minimum 2027: 4950 x 0,30 = 1485,00. Zadeklarowane 1441,80 sa nizsze, brakuje 43,20, odmowa."
+
+[sprawdzenie.odmowa]
+kod = "zus.podstawa_ponizej_minimum"
+pole = "podstawa_zadeklarowana"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Autor cytuje art. 18 ust. 1 do 3 ustawy Prawo przedsiębiorców (DU/2018/646, tj-2026-1484, wiersze 129 do 131), art. 18a ust. 2 pkt 2 (DU/1998/887, tj-2026-1474, wiersz 546), art. 6 ust. 1 pkt 5 i art. 13 pkt 4 ustawy o SUS. Sesja B ich nie podaje. Odmowa wynika z art. 18a ust. 1 i minimum 2027, więc wynik jest ten sam, różnica dotyczy samych podstaw."
+

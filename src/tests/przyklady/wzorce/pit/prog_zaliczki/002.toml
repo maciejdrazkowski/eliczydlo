@@ -1,0 +1,60 @@
+opis = "Dochód od początku roku o grosz wyższy od kwoty, od której powstaje obowiązek zaliczki."
+na_dzien = 2027-03-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dochod_od_poczatku_roku = "30000.01"
+[[fakt]]
+id = "zmniejszenie"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [2]
+[[fakt]]
+id = "stawka"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [2]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 3 pkt 1"
+cytat = "dochody te przekroczyły kwotę stanowiącą iloraz kwoty zmniejszającej podatek oraz najniższej stawki podatku"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloraz"
+z = ["fakt.zmniejszenie", "fakt.stawka"]
+wynik = "30000"
+podstawy = [1, 2]
+[[rachunek]]
+krok = "prog_przekroczony"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.dochod_od_poczatku_roku", "krok.prog"]
+wynik = true
+podstawy = [1]
+[wynik]
+prog = "30000"
+[ustalenia]
+prog_przekroczony = true
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "433-P1-SesjaB"
+dzien = 2026-12-31
+skrot = "b72033f3f4a2aba8baeeedd8e6f47874cb8fec965a05b2c7d9dd488b01cc22d2"
+podstawy = ["DU/1991/350 art. 44 ust. 3 pkt 1", "DU/1991/350 art. 27 ust. 1"]
+rachunek = "30000,01 > 30000,00, wiec true."
+
+[sprawdzenie.wynik]
+prog = "30000.00"
+
+[sprawdzenie.ustalenia]
+prog_przekroczony = true

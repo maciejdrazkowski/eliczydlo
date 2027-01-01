@@ -1,0 +1,112 @@
+opis = "Zaliczka za czerwiec 2027 na skali, narastająco, podstawa ponad 120 000 zł."
+na_dzien = 2027-06-30
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dochod_od_poczatku_roku = "132451.80"
+skladki_spoleczne_zaplacone = "2450.30"
+zaliczki_za_poprzednie_miesiace = "7980"
+[[fakt]]
+id = "granica"
+klucz = "pit.skala/2/ponad"
+wartosc = "120000"
+podstawy = [1]
+[[fakt]]
+id = "stala"
+klucz = "pit.skala/2/stala"
+wartosc = "10800"
+podstawy = [1]
+[[fakt]]
+id = "stawka"
+klucz = "pit.skala/2/stawka"
+wartosc = "0.32"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "10 800 zł + 32 % nadwyżki ponad 120 000 zł"
+tekst = "DU-1991-350.tj-2026-592.txt:2950"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 3 pkt 3"
+cytat = "zaliczkę za dalsze miesiące ustala się w wysokości różnicy pomiędzy podatkiem należnym od dochodu osiągniętego od początku roku a sumą zaliczek za miesiące poprzedzające"
+tekst = "DU-1991-350.tj-2026-592.txt:3941"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 2 lit. a"
+cytat = "zapłaconych w roku podatkowym bezpośrednio na własne ubezpieczenia emerytalne, rentowe, chorobowe oraz wypadkowe podatnika"
+tekst = "DU-1991-350.tj-2026-592.txt:2549"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+[[rachunek]]
+krok = "po_skladkach"
+dzialanie = "roznica"
+z = ["dane.dochod_od_poczatku_roku", "dane.skladki_spoleczne_zaplacone"]
+wynik = "130001.50"
+podstawy = [3]
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.po_skladkach"]
+wynik = "130002"
+podstawy = [4]
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "roznica"
+z = ["krok.podstawa", "fakt.granica"]
+wynik = "10002"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_od_nadwyzki"
+dzialanie = "iloczyn"
+z = ["krok.nadwyzka", "fakt.stawka"]
+wynik = "3200.64"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "suma"
+z = ["fakt.stala", "krok.podatek_od_nadwyzki"]
+wynik = "14000.64"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_narastajaco"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "14001"
+podstawy = [4]
+[[rachunek]]
+krok = "zaliczka"
+dzialanie = "roznica"
+z = ["krok.podatek_narastajaco", "dane.zaliczki_za_poprzednie_miesiace"]
+wynik = "6021"
+podstawy = [2]
+[wynik]
+podstawa = "130002"
+podatek_narastajaco = "14001"
+zaliczka = "6021"
+
+[autor]
+sesja = "390-P1-FE1a"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "433-P1-SesjaB"
+dzien = 2026-12-31
+skrot = "5a5cddb1b6528a7292eb8adc6fef04668e68dc213e03b3d1e9238566952361b0"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 2 lit. a", "DU/1991/350 art. 27 ust. 1", "DU/1991/350 art. 44 ust. 3 pkt 2 i 3", "DU/1997/926 art. 63 § 1"]
+rachunek = "132451,80 - 2450,30 = 130001,50 -> 130002. Podatek: 10800 + 0,32 x (130002 - 120000) = 10800 + 3200,64 = 14000,64 -> 14001. Zaliczka: 14001 - 7980 = 6021."
+
+[sprawdzenie.wynik]
+podstawa = "130002"
+podatek_narastajaco = "14001"
+zaliczka = "6021"
+
+[uzgodnienie]
+sesja = "529-P1-WzorceUzgodnienie"
+powod = "Art. 44 ust. 3 pkt 2 (DU/1991/350, tj-2026-592, wiersz 3940) dotyczy zaliczki za pierwszy miesiąc po przekroczeniu progu. Przykład liczy dalszy miesiąc, więc zaliczka wynika z pkt 3. Podatek narastająco wynika z art. 26 i art. 27, które są podane osobno. Różnica dotyczy samych podstaw, wynik jest ten sam."

@@ -1,0 +1,18 @@
+pytanie = "Czy dochód od początku roku przekroczył kwotę, od której powstaje obowiązek wpłacania zaliczek?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dochod_od_poczatku_roku = "dochód od początku roku podatkowego, porównywany z progiem obowiązku zaliczki"
+
+[kwoty]
+prog = "kwota dochodu, od której powstaje obowiązek wpłacania zaliczek"
+
+[ustalenia]
+prog_przekroczony = "czy dochód przekroczył próg"
+
+[odmowy]
+
+[[watpliwosc]]
+pole = "dochod_od_poczatku_roku"
+jednostka = "art. 44 ust. 3 pkt 1"
+opis = "Czy dochody te liczy się przed odliczeniem składek, czy po nim. Rozstrzyga moduł PIT przed kodem."
