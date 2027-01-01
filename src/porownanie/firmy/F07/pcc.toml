@@ -1,0 +1,19 @@
+# Zdarzenie PCC fikcyjnej spółki z o.o.: zakup rzeczy ruchomych od osoby prywatnej (przykład zakup_ruchomosci/009).
+# Stary program odmawia spółce z o.o. (KPiR tylko), nowy liczy 2% od podstawy.
+[[zdarzenie]]
+nr = 1
+dzien = 2026-12-10
+operacja = "pcc.czynnosc_zapisz"
+[zdarzenie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "10000.00"
+
+[[pytanie]]
+nr = 1
+na_dzien = 2026-12-10
+chwila = "NA_KONCU"
+co = "pcc.czynnosc"
+pola = ["podatek", "pcc.termin_zaplaty"]
+[pytanie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "10000.00"

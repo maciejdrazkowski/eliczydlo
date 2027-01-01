@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_jdg/003"
+opis = "Pożyczka od podatnika VAT oprocentowana, 10 000 zł, jest poza PCC (art. 2 pkt 4 lit. b ustawy o PCC), więc nie ma podatku ani terminu; stary program nie zna podatnika VAT i liczy 0,5 %."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/003"
+pole = "podatek"
+stary = { rodzaj = "KWOTA", wartosc = "50.00" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_jdg/003"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "DATA", wartosc = "2026-11-24" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

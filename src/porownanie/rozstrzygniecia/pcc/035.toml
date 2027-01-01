@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/025"
+opis = "stary program nie ma pożyczki ujawnionej w kontroli (plan M2b). Przepis: DU/1983/207 art. 4a ust. 1: „przez małżonka, zstępnych, wstępnych, pasierba, rodzeństwo, ojczyma i macochę”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/025"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/025"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

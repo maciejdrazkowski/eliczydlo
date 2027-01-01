@@ -1,0 +1,8 @@
+# Fikcyjna firma: nazwa wymyślona, NIP z poprawną sumą kontrolną. Stary program nie zna tego układu.
+nazwa = "Firma Próbna F19"
+nip = "1122003224"
+stary_program = false
+
+[[okres]]
+od = 2026-01-01
+cechy = ["JDG", "KSIEGI_RACHUNKOWE", "LINIOWY", "ZWOLNIONY"]

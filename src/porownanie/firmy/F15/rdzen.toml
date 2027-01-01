@@ -1,0 +1,32 @@
+# Fikcyjna firma F15, moduł rdzen: wartości techniczne zdarzeń i pytań, bez prawdziwych danych.
+
+[[zdarzenie]]
+nr = 1
+dzien = 2026-05-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "ZUS_PLATNIKA"
+okres = "2026-04"
+data = "2026-05-20"
+kwota = "950.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 2
+dzien = 2026-06-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "ZUS_PLATNIKA"
+okres = "2026-05"
+data = "2026-06-20"
+kwota = "957.00"
+zwrot = "false"
+
+[[pytanie]]
+nr = 1
+na_dzien = 2026-12-31
+chwila = "NA_KONCU"
+co = "rdzen.wplaty_suma"
+pola = ["suma"]

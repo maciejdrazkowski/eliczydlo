@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_spolki_cywilnej/003"
+opis = "Pożyczka 50 zł od wspólnika spółki cywilnej: 0,5% daje 0,25 zł, czyli 0 zł, ale deklaracja i termin 24.11.2026 zostają (art. 10 ust. 1 ustawy o PCC). Stary program daje termin tylko przy podatku powyżej 0 zł."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_cywilnej/003"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "TEKST", wartosc = "nie ma" }
+nowy = { rodzaj = "DATA", wartosc = "2026-11-24" }

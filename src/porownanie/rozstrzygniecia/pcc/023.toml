@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/007"
+opis = "stary program nie ma pożyczki ujawnionej w kontroli (plan M2b). Przepis: DU/2000/959 art. 9 pkt 10 lit. i: „przez wspólnika (akcjonariusza) spółce kapitałowej”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/007"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/007"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

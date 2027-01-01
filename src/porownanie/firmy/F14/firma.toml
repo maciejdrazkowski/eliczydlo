@@ -1,0 +1,35 @@
+# Fikcyjna firma: nazwa wymyślona, NIP z poprawną sumą kontrolną.
+nazwa = "Firma Próbna F14"
+nip = "1122003170"
+# Wspólnik na ryczałcie: stary program zna wspólnika tylko w formach liniowy i skala (podatki/wspolnicy.py),
+# więc firma nie przechodzi ze starym programem. Cechy zostają dla testów nowego silnika.
+stary_program = false
+
+[[okres]]
+od = 2025-01-01
+cechy = ["SPOLKA_CYWILNA", "EWIDENCJA_RYCZALTU", "U_WSPOLNIKOW", "CZYNNY"]
+
+[[wspolnik]]
+id = "w1"
+nazwa = "Wspólnik Próbny W1"
+udzial_licznik = 1
+udzial_mianownik = 2
+opodatkowanie = "RYCZALT"
+od = 2025-01-01
+
+[[wspolnik]]
+id = "w2"
+nazwa = "Wspólnik Próbny W2"
+udzial_licznik = 1
+udzial_mianownik = 2
+opodatkowanie = "RYCZALT"
+od = 2025-01-01
+
+[firma]
+adres = "ul. Zmyślona 10, 25-001 Kielce"
+
+[jpk]
+kod_urzedu_skarbowego = "2604"
+
+[spolka]
+email = "spolka-f14@example.com"

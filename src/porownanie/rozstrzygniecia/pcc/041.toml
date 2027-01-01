@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/zmiana_umowy_spolki_cywilnej/001"
+opis = "stary program zapisuje tylko umowę spółki z o.o. na S24 (plan M2a); zmiany umowy nie liczy. Przepis: DU/1997/926 art. 63 § 1: „końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/001"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "6" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zmiana_umowy_spolki_cywilnej/001"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-17" }

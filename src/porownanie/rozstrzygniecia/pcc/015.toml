@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_udzielona_spolki_zoo/001"
+opis = "stary program liczy pożyczkę udzieloną tylko przez JDG, nie przez spółkę. Przepis: DU/2004/535 art. 43 ust. 1 pkt 38: „usługi udzielania kredytów lub pożyczek pieniężnych”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_udzielona_spolki_zoo/001"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_udzielona_spolki_zoo/001"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/umowa_spolki_cywilnej/001"
+opis = "stary program liczy umowę spółki tylko na S24; umowa notarialna nie jest w jego zakresie. Przepis: DU/1997/926 art. 63 § 1: „końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/001"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "100" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/umowa_spolki_cywilnej/001"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-17" }

@@ -1,0 +1,16 @@
+# Od tej daty moduł jest porównywany. Zdarzenia i pytania wcześniejsze nie wchodzą do porównania.
+rdzen = 2025-01-01
+pit = 2025-01-01
+# 2025 dotyczy ewidencji i stawek, a rozliczenie wpłat i zeznanie zaczynają się w 2026
+ryczalt = 2025-01-01
+kpir = 2025-01-01
+vat = 2025-01-01
+faktury = 2025-01-01
+bank = 2025-01-01
+place = 2025-01-01
+zus = 2025-01-01
+ksiegi = 2025-01-01
+cit = 2025-01-01
+pcc = 2025-01-01
+ordynacja = 2025-01-01
+doradca = 2025-01-01

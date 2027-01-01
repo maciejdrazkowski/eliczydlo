@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_spolki_zoo/003"
+opis = "stary program prowadzi tę czynność tylko na KPiR, a spółka z o.o. jest poza tym. Przepis: DU/2000/959 art. 10 ust. 2: „Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego.”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_zoo/003"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "25" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_zoo/003"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2026-11-24" }

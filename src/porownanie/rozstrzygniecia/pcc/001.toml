@@ -1,0 +1,9 @@
+racja = "NOWY"
+przyklad = "pcc/zakup_ruchomosci/007"
+opis = "Zakup z 15.02.2026 sprzed 16.02.2026: stary program liczy od 1.01.2026 i podaje 40 zł, a nowy odmawia, bo przed pierwszym przeczytanym tekstem ustawy nie ma stanu prawnego (art. 9 pkt 6 ustawy o PCC)."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/zakup_ruchomosci/007"
+pole = "*"
+stary = { rodzaj = "WYNIK", wartosc = "podatek=40.00; pcc.termin_zaplaty=2026-03-01" }
+nowy = { rodzaj = "ODMOWA", wartosc = "przepisy.brak_reguly" }

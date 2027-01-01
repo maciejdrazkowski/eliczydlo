@@ -1,0 +1,24 @@
+# Fikcyjna firma: nazwa wymyślona, NIP z poprawną sumą kontrolną. Stary program nie zna tego układu.
+nazwa = "Firma Próbna F20"
+nip = "1122003230"
+stary_program = false
+
+[[okres]]
+od = 2026-01-01
+cechy = ["SPOLKA_CYWILNA", "KSIEGI_RACHUNKOWE", "U_WSPOLNIKOW", "CZYNNY"]
+
+[[wspolnik]]
+id = "w1"
+nazwa = "Wspólnik Próbny W1"
+udzial_licznik = 1
+udzial_mianownik = 2
+opodatkowanie = "SKALA"
+od = 2026-01-01
+
+[[wspolnik]]
+id = "w2"
+nazwa = "Wspólnik Próbny W2"
+udzial_licznik = 1
+udzial_mianownik = 2
+opodatkowanie = "LINIOWY"
+od = 2026-01-01

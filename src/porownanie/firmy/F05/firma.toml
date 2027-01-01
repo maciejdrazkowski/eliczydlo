@@ -1,0 +1,168 @@
+# Fikcyjna firma: nazwa wymyślona, NIP z poprawną sumą kontrolną.
+nazwa = "Firma Próbna F05"
+nip = "1122003081"
+stary_program = true
+dzien_przelaczenia = 2026-04-01
+
+[[okres]]
+od = 2026-01-01
+cechy = ["SPOLKA_CYWILNA", "KPIR", "U_WSPOLNIKOW", "CZYNNY"]
+
+[[wspolnik]]
+id = "w1"
+nazwa = "Wspólnik Próbny W1"
+udzial_licznik = 1
+udzial_mianownik = 2
+opodatkowanie = "SKALA"
+od = 2026-01-01
+
+[[wspolnik]]
+id = "w2"
+nazwa = "Wspólnik Próbny W2"
+udzial_licznik = 1
+udzial_mianownik = 2
+opodatkowanie = "LINIOWY"
+od = 2026-01-01
+
+[firma]
+adres = "ul. Testowa 7, 80-001 Gdańsk"
+
+[jpk]
+kod_urzedu_skarbowego = "2205"
+
+[spolka]
+email = "spolka-f05@example.com"
+
+# Odpowiedzi użytkownika na sprawy, których stara baza nie zapisała. Firma jest fikcyjna,
+# więc daty podaje jej historia (początek działalności albo pierwszy okres), a nie dane prawdziwej firmy.
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:b2dbfc5a5d865610"
+klucz = "firma.adres"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:bb7bc1184939aac6"
+klucz = "firma.siedziba_wojewodztwo"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:8688696d5fc4baa4"
+klucz = "firma.siedziba_powiat"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:c689deea7391f470"
+klucz = "firma.siedziba_gmina"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:97e66ae20dd4ba0f"
+klucz = "firma.siedziba_miejscowosc"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:46d9a465e45ea87f"
+klucz = "firma.siedziba_kod_pocztowy"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:fae933f5548979d9"
+klucz = "firma.siedziba_nr_domu"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:4821308d1aaf2a4a"
+klucz = "firma.siedziba_ulica"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:fdd6c4707347c5f8"
+klucz = "firma.siedziba_nr_lokalu"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:8554516fb4662d8c"
+klucz = "firma.osoba_odpowiedzialna"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:943c0db818c718ed"
+klucz = "spolka.email"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:a11d14350877b8ff"
+klucz = "dzialalnosc.pierwsza_sprzedaz_wystawiona"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.profil_vat_od:0df4c0a3f947db1c"
+klucz = "dzialalnosc.status_vat"
+wybor = "2026-01-01"
+komentarz = "pierwszy okres firmy"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:b9890296812cd74c"
+klucz = "ksef.srodowisko_domyslne"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:df315106f0375616"
+klucz = "ksef.srodowiska.test.base_url"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:a8b1837cdb43cc35"
+klucz = "ksef.srodowiska.prod.base_url"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:e680dead060304d3"
+klucz = "jpk.kod_urzedu_skarbowego"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:4417c2b656c5f00a"
+klucz = "jpk.srodowisko_domyslne"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:2e2b848e11a12678"
+klucz = "jpk.bramka.base_url_test"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.ustawienie_od:592b086740d70ce2"
+klucz = "jpk.bramka.base_url_prod"
+wybor = "2026-01-01"
+komentarz = "początek działalności z config.toml kopii"
+
+[[wybor]]
+sprawa = "rdzen.forma_prawna_od:a3165042ab05aec3"
+klucz = "firma.forma_prawna"
+wybor = "2026-01-01"
+komentarz = "pierwszy okres firmy"
+[[wybor]]
+sprawa = "rdzen.forma_prawna_ksiega:a3165042ab05aec3"
+klucz = "firma.forma_prawna"
+wybor = "KPIR"
+komentarz = "księga z pierwszego okresu firmy"
+

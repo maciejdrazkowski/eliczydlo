@@ -1,0 +1,96 @@
+# Fikcyjna JDG na KPiR, przełączenie 1.07.2026. Przed przełączeniem: każdy rodzaj, który stary program zna, i jedna
+# wycofana czynność (trafiają do zasiewu). Po przełączeniu: zakup, który sprawdza porównanie na kopii.
+# Pożyczka od osoby spoza wspólników ma `akt_notarialny = "false"` (599), więc nie ma pola aktu.
+
+[[zdarzenie]]
+nr = 1
+dzien = 2026-03-10
+operacja = "pcc.czynnosc_zapisz"
+[zdarzenie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "3000.00"
+
+[[zdarzenie]]
+nr = 2
+dzien = 2026-03-10
+operacja = "pcc.czynnosc_zapisz"
+[zdarzenie.dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "10000.00"
+pozyczkodawca = "INNY"
+akt_notarialny = "false"
+
+[[zdarzenie]]
+nr = 3
+dzien = 2026-03-10
+operacja = "pcc.czynnosc_zapisz"
+[zdarzenie.dane]
+rodzaj = "POZYCZKA_UDZIELONA"
+wartosc = "2000.00"
+
+[[zdarzenie]]
+nr = 4
+dzien = 2026-03-10
+operacja = "pcc.czynnosc_zapisz"
+[zdarzenie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "1500.00"
+
+[[zdarzenie]]
+nr = 5
+dzien = 2026-03-10
+operacja = "pcc.czynnosc_wycofaj"
+[zdarzenie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "1500.00"
+powod = "Pomyłka przy wpisie."
+
+[[zdarzenie]]
+nr = 6
+dzien = 2026-11-10
+operacja = "pcc.czynnosc_zapisz"
+[zdarzenie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "3000.50"
+
+[[pytanie]]
+nr = 1
+na_dzien = 2026-03-10
+chwila = "PRZY_PRZELACZENIU"
+co = "pcc.czynnosc"
+pola = ["podatek", "pcc.termin_zaplaty"]
+[pytanie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "3000.00"
+
+[[pytanie]]
+nr = 2
+na_dzien = 2026-03-10
+chwila = "PRZY_PRZELACZENIU"
+co = "pcc.czynnosc"
+pola = ["podatek", "pcc.termin_zaplaty"]
+[pytanie.dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "10000.00"
+pozyczkodawca = "INNY"
+akt_notarialny = "false"
+
+[[pytanie]]
+nr = 3
+na_dzien = 2026-03-10
+chwila = "PRZY_PRZELACZENIU"
+co = "pcc.czynnosc"
+pola = ["podatek", "pcc.termin_zaplaty"]
+[pytanie.dane]
+rodzaj = "POZYCZKA_UDZIELONA"
+wartosc = "2000.00"
+
+[[pytanie]]
+nr = 4
+na_dzien = 2026-11-10
+chwila = "NA_KONCU"
+co = "pcc.czynnosc"
+pola = ["podatek", "pcc.termin_zaplaty"]
+[pytanie.dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "3000.50"

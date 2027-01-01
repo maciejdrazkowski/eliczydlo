@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_spolki_zoo/001"
+opis = "Pożyczka od wspólnika spółki z o.o. na 50 000 zł: stary program prowadzi pożyczki tylko na KPiR, więc nie liczy tej czynności; nowy daje zwolnienie (art. 9 pkt 10 lit. i ustawy o PCC), 0 zł i bez terminu."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_zoo/001"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "0" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_spolki_zoo/001"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "TEKST", wartosc = "nie ma" }

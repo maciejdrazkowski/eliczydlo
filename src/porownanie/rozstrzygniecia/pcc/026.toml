@@ -1,0 +1,15 @@
+racja = "NOWY"
+przyklad = "pcc/pozyczka_ujawniona/013"
+opis = "stary program nie ma pożyczki ujawnionej w kontroli (plan M2b). Przepis: DU/2000/959 art. 3 ust. 1 pkt 4: „z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej”."
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/013"
+pole = "podatek"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "KWOTA", wartosc = "2776" }
+
+[[miejsce]]
+przypadek = "przyklad:pcc/pozyczka_ujawniona/013"
+pole = "pcc.termin_zaplaty"
+stary = { rodzaj = "BRAK_FUNKCJI", wartosc = "" }
+nowy = { rodzaj = "DATA", wartosc = "2027-03-24" }

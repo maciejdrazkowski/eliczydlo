@@ -1,0 +1,104 @@
+# Fikcyjna firma F12, moduł rdzen: wartości techniczne zdarzeń i pytań, bez prawdziwych danych.
+
+[[zdarzenie]]
+nr = 1
+dzien = 2026-03-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "RYCZALT"
+okres = "2026-02"
+data = "2026-03-20"
+kwota = "420.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 2
+dzien = 2026-03-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "VAT"
+okres = "2026-02"
+data = "2026-03-20"
+kwota = "2140.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 3
+dzien = 2026-03-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "ZUS_SPOLECZNE"
+okres = "2026-02"
+data = "2026-03-20"
+kwota = "1646.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 4
+dzien = 2026-03-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "ZUS_ZDROWOTNA"
+okres = "2026-02"
+data = "2026-03-20"
+kwota = "381.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 5
+dzien = 2026-04-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "RYCZALT"
+okres = "2026-03"
+data = "2026-04-20"
+kwota = "427.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 6
+dzien = 2026-04-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "VAT"
+okres = "2026-03"
+data = "2026-04-20"
+kwota = "2147.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 7
+dzien = 2026-04-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "ZUS_SPOLECZNE"
+okres = "2026-03"
+data = "2026-04-20"
+kwota = "1653.00"
+zwrot = "false"
+
+[[zdarzenie]]
+nr = 8
+dzien = 2026-04-20
+operacja = "rdzen.wplata_zapisz"
+
+[zdarzenie.dane]
+rodzaj = "ZUS_ZDROWOTNA"
+okres = "2026-03"
+data = "2026-04-20"
+kwota = "388.00"
+zwrot = "false"
+
+[[pytanie]]
+nr = 1
+na_dzien = 2026-12-31
+chwila = "NA_KONCU"
+co = "rdzen.wplaty_suma"
+pola = ["suma"]
