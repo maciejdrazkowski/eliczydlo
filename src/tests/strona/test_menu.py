@@ -8,7 +8,7 @@ from __future__ import annotations
 import types
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
+from eliczydlo.okno_plik import PLIK_OKNA
 from eliczydlo.operacje.deklaracja import CzynnoscWiersza, KolumnaWyniku, Menu, Operacja, PoleWejscia, Skutek, WynikLista
 from eliczydlo.operacje.rejestr import OperacjaRejestru, Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
@@ -31,7 +32,7 @@ from eliczydlo.silnik.wybor import Dostepnosc, Stan
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.strona import operacje
 from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
-from eliczydlo.strona.menu import adres_operacji, menu, sprawdz_ekrany
+from eliczydlo.strona.menu import Nawigacja, adres_operacji, menu, sprawdz_ekrany
 from eliczydlo.strona.operacje import podlacz_operacje, tabela_operacji
 from eliczydlo.strona.rama import miesiac_adresu, zbuduj_rame
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -184,6 +185,10 @@ def _spis(grupy: tuple[GrupaMenu, ...]) -> list[tuple[str, list[str]]]:
     return [(grupa.nazwa, [pozycja.etykieta for pozycja in grupa.pozycje]) for grupa in grupy]
 
 
+def _dzialy_na_pasku(nawigacja: Nawigacja) -> list[str]:
+    return [pozycja.etykieta for pozycja in nawigacja.dzialy]
+
+
 def _wymaga_ekranu(op: OperacjaRejestru) -> bool:
     # Więcej niż 8 pól albo lista pozycji wymaga ekranu ręcznego
     return len(op.pola) > 8 or any(pole.pozycje for pole in op.pola)
@@ -214,20 +219,24 @@ def _bez_dojscia(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ...]
 # Menu: pozycje, ukrywanie i kolejność
 
 
-def test_grupy_idą_wedle_najmniejszej_kolejnosci_a_pozycje_wedle_swojej() -> None:
+def test_sekcja_idzie_wedle_najmniejszej_kolejnosci_a_pozycje_wedle_swojej() -> None:
     rejestr = _rejestr(
         _op("bank.rachunki", Pusto, pozycja=Menu("Bank", 20)),
         _op("bank.wyciag", Pusto, pozycja=Menu("Bank", 10)),
         _op("faktury.zakup", Pusto, pozycja=Menu("Zakupy", 5)),
     )
-    grupy = menu(_kontekst(), MIESIAC, "/", rejestr, ())
-    assert _spis(grupy) == [("Zakupy", ["faktury.zakup"]), ("Bank", ["bank.wyciag", "bank.rachunki"])]
+    nawigacja = menu(_kontekst(), MIESIAC, "/op/bank/wyciag", rejestr, ())
+    assert _dzialy_na_pasku(nawigacja) == ["Zakupy", "Rozliczenie"]
+    assert _spis(nawigacja.w_dziale) == [("Więcej w dziale Rozliczenie", ["bank.wyciag", "bank.rachunki"])]
+    assert _spis(nawigacja.wiecej) == [("Bank", ["bank.wyciag", "bank.rachunki"])]
 
 
 def test_pozycja_jednej_formy_nie_jest_w_menu_innej() -> None:
     rejestr = _rejestr(_op("pcc.umowa", Pusto, pozycja=Menu("Podatki", 10), dostepnosc=_dostepnosc_jdg))
-    assert _spis(menu(_kontekst(Forma.JDG), MIESIAC, "/", rejestr, ())) == [("Podatki", ["pcc.umowa"])]
-    assert _spis(menu(_kontekst(Forma.SPOLKA_CYWILNA), MIESIAC, "/", rejestr, ())) == []
+    jdg = menu(_kontekst(Forma.JDG), MIESIAC, "/op/pcc/umowa", rejestr, ())
+    assert _dzialy_na_pasku(jdg) == ["Rozliczenie"]
+    assert _spis(jdg.w_dziale) == [("Więcej w dziale Rozliczenie", ["pcc.umowa"])]
+    assert _dzialy_na_pasku(menu(_kontekst(Forma.SPOLKA_CYWILNA), MIESIAC, "/", rejestr, ())) == []
 
 
 def test_nieobslugiwana_pozycja_zostaje_z_powodem() -> None:
@@ -235,8 +244,9 @@ def test_nieobslugiwana_pozycja_zostaje_z_powodem() -> None:
         return Dostepnosc(Stan.NIEOBSLUGIWANE, _nie_dotyczy("Program nie liczy tej umowy."))
 
     rejestr = _rejestr(_op("pcc.umowa", Pusto, pozycja=Menu("Podatki", 10), dostepnosc=nieobslugiwane))
-    pozycja = menu(_kontekst(), MIESIAC, "/", rejestr, ())[0].pozycje[0]
-    assert pozycja.powod == "Program nie liczy tej umowy."
+    nawigacja = menu(_kontekst(), MIESIAC, "/op/pcc/umowa", rejestr, ())
+    assert nawigacja.dzialy[0].powod == "Program nie liczy tej umowy."
+    assert nawigacja.w_dziale[0].pozycje[0].powod == "Program nie liczy tej umowy."
 
 
 def test_stan_liczy_sie_na_ostatni_dzien_miesiaca_z_ramy() -> None:
@@ -254,13 +264,15 @@ def test_stan_liczy_sie_na_ostatni_dzien_miesiaca_z_ramy() -> None:
 def test_jpk_kwartalny_nie_ma_wysylki_a_miesieczny_ma() -> None:
     kwartalna = _rejestr(_op("vat.jpk_wyslij", Pusto, pozycja=Menu("VAT i JPK", 30), dostepnosc=_jpk(True)))
     miesieczna = _rejestr(_op("vat.jpk_wyslij", Pusto, pozycja=Menu("VAT i JPK", 30), dostepnosc=_jpk(False)))
-    assert _spis(menu(_kontekst(), MIESIAC, "/", kwartalna, ())) == []
-    assert _spis(menu(_kontekst(), MIESIAC, "/", miesieczna, ())) == [("VAT i JPK", ["vat.jpk_wyslij"])]
+    assert _dzialy_na_pasku(menu(_kontekst(), MIESIAC, "/", kwartalna, ())) == []
+    miesieczna_nawigacja = menu(_kontekst(), MIESIAC, "/op/vat/jpk_wyslij", miesieczna, ())
+    assert _spis(miesieczna_nawigacja.w_dziale) == [("Więcej w dziale Rozliczenie", ["vat.jpk_wyslij"])]
 
 
 def test_widoczne_false_chowa_pozycje_a_operacja_zostaje_w_rejestrze() -> None:
     rejestr = _rejestr(_op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1, widoczne=lambda k: False)))
-    assert _spis(menu(_kontekst(), MIESIAC, "/", rejestr, ())) == []
+    nawigacja = menu(_kontekst(), MIESIAC, "/", rejestr, ())
+    assert nawigacja.dzialy == () and nawigacja.wiecej == ()
     assert rejestr.operacja("bank.rachunki").klucz == "bank.rachunki"
 
 
@@ -274,24 +286,25 @@ def test_pozycja_znika_przy_pustej_tabeli_i_wraca_po_pierwszym_wierszu(monkeypat
         _op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1, widoczne=lambda k: len(wiersze) > 0), wykonaj=pokaz)
     )
     klient = _klient_operacji(monkeypatch, rejestr)
-    assert _spis(menu(_kontekst(), MIESIAC, "/", rejestr, ())) == []
+    assert menu(_kontekst(), MIESIAC, "/", rejestr, ()).wiecej == ()
     assert klient.get(adres_operacji("bank.rachunki")).status_code == 200
     wiersze.append(Wiersz(1, "PKO"))
-    grupy = menu(_kontekst(), MIESIAC, "/", rejestr, ())
-    assert _spis(grupy) == [("Bank", ["bank.rachunki"])]
-    assert klient.get(grupy[0].pozycje[0].adres).status_code == 200
+    nawigacja = menu(_kontekst(), MIESIAC, "/", rejestr, ())
+    assert _spis(nawigacja.wiecej) == [("Bank", ["bank.rachunki"])]
+    assert klient.get(nawigacja.wiecej[0].pozycje[0].adres).status_code == 200
 
 
 def test_stan_ekranu_to_stan_glownej_operacji() -> None:
     rejestr = _rejestr(_op("bank.rachunek_dodaj", Pusto, ekran="/bank/dodaj", dostepnosc=_dostepnosc_jdg))
     ekran = _ekran("/bank/dodaj", ("bank.rachunek_dodaj",), Menu("Bank", 2), nazwa="Dodaj rachunek")
-    assert _spis(menu(_kontekst(Forma.SPOLKA_CYWILNA), MIESIAC, "/", rejestr, (ekran,))) == []
-    assert _spis(menu(_kontekst(Forma.JDG), MIESIAC, "/", rejestr, (ekran,))) == [("Bank", ["Dodaj rachunek"])]
+    assert menu(_kontekst(Forma.SPOLKA_CYWILNA), MIESIAC, "/", rejestr, (ekran,)).wiecej == ()
+    jdg = menu(_kontekst(Forma.JDG), MIESIAC, "/", rejestr, (ekran,))
+    assert _spis(jdg.wiecej) == [("Bank", ["Dodaj rachunek"])]
 
 
 def test_pozycja_biezacego_adresu_jest_aktywna() -> None:
     rejestr = _rejestr(_op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1)))
-    pozycja = menu(_kontekst(), MIESIAC, adres_operacji("bank.rachunki"), rejestr, ())[0].pozycje[0]
+    pozycja = menu(_kontekst(), MIESIAC, adres_operacji("bank.rachunki"), rejestr, ()).w_dziale[0].pozycje[0]
     assert pozycja.aktywna
     assert pozycja.adres == "/op/bank/rachunki"
 
@@ -422,13 +435,36 @@ def test_rama_bez_miesiaca_pokazuje_poprzedni_wzgledem_zegara() -> None:
 def test_rama_liczy_menu_za_miesiac_z_adresu() -> None:
     rejestr = _rejestr(_op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1)))
     rama = zbuduj_rame(_zadanie("/", b"miesiac=2026-10", _aplikacja(rejestr)), _ustawienia(), _kontekst())
-    assert _spis(rama.menu) == [("Bank", ["bank.rachunki"])]
+    assert _spis(rama.wiecej) == [("Bank", ["bank.rachunki"])]
 
 
 def test_rama_bez_firmy_nie_ma_okresu_ani_menu() -> None:
     rama = zbuduj_rame(_zadanie("/", b"", _aplikacja(_rejestr())), _ustawienia(), None)
     assert rama.okres == ""
-    assert rama.menu == ()
+    assert rama.dzialy == () and rama.wiecej == ()
+
+
+def _ustawienia_w(katalog: Path) -> UstawieniaStrony:
+    return replace(_ustawienia(), rejestr=katalog / "podmioty.toml")
+
+
+@pytest.mark.parametrize(
+    ("zawartosc", "oczekiwany"),
+    [
+        ('[okno]\nmotyw = "ciemny"\n', "ciemny"),
+        ('[okno]\nmotyw = "jasny"\n', "jasny"),
+        ('[okno]\nmotyw = "zielony"\n', "systemowy"),
+        ('[okno\nmotyw = "jasny"\n', "systemowy"),
+    ],
+)
+@pytest.mark.parametrize("z_firma", [False, True])
+def test_motyw_z_okna_a_uszkodzony_plik_przyjmuje_systemowy(
+    tmp_path: Path, zawartosc: str, oczekiwany: str, z_firma: bool
+) -> None:
+    (tmp_path / PLIK_OKNA).write_text(zawartosc, encoding="utf-8")
+    k = _kontekst() if z_firma else None
+    rama = zbuduj_rame(_zadanie("/", b"", _aplikacja(_rejestr())), _ustawienia_w(tmp_path), k)
+    assert rama.motyw == oczekiwany
 
 
 def test_bez_miesiaca_poprzedni_miesiac_kalendarzowy() -> None:
@@ -491,12 +527,12 @@ def test_trasa_pozycji_menu_odpowiada_200_w_pustej_firmie_i_po_wierszu(monkeypat
         _op("bank.rachunki", Pusto, pozycja=Menu("Bank", 1, widoczne=lambda k: len(wiersze) > 0), wykonaj=pokaz)
     )
     klient = _klient_operacji(monkeypatch, rejestr)
-    assert _spis(menu(_kontekst(), MIESIAC, "/", rejestr, ())) == []
+    assert menu(_kontekst(), MIESIAC, "/", rejestr, ()).wiecej == ()
     assert klient.get(adres_operacji("bank.rachunki")).status_code == 200
     wiersze.append(Wiersz(1, "PKO"))
-    grupy = menu(_kontekst(), MIESIAC, "/", rejestr, ())
-    assert _spis(grupy) == [("Bank", ["bank.rachunki"])]
-    assert klient.get(grupy[0].pozycje[0].adres).status_code == 200
+    nawigacja = menu(_kontekst(), MIESIAC, "/", rejestr, ())
+    assert _spis(nawigacja.wiecej) == [("Bank", ["bank.rachunki"])]
+    assert klient.get(nawigacja.wiecej[0].pozycje[0].adres).status_code == 200
 
 
 def test_wiersz_listy_prowadzi_do_operacji_i_jej_trasa_odpowiada_200(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -526,6 +562,8 @@ def test_wiersz_listy_prowadzi_do_operacji_i_jej_trasa_odpowiada_200(monkeypatch
 
 
 def test_przepisy_z_rdzenia_sa_w_menu_w_kolejnosci_10_i_20() -> None:
-    grupy = menu(_kontekst(), MIESIAC, "/", Rejestr(moduly=(rdzen_operacje,)), ())
-    przepisy = next(grupa for grupa in grupy if grupa.nazwa == "Doradca")
-    assert [pozycja.adres for pozycja in przepisy.pozycje] == ["/op/rdzen/przepis_pokaz", "/op/rdzen/przepisy_braki"]
+    nawigacja = menu(_kontekst(), MIESIAC, "/op/rdzen/przepis_pokaz", Rejestr(moduly=(rdzen_operacje,)), ())
+    assert [pozycja.adres for pozycja in nawigacja.w_dziale[0].pozycje] == [
+        "/op/rdzen/przepis_pokaz",
+        "/op/rdzen/przepisy_braki",
+    ]

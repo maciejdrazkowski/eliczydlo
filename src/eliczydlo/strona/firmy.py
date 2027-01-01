@@ -8,6 +8,7 @@ ten w każdej bazie jest równy 1.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -28,7 +29,7 @@ from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import csrf_tokenu, tozsamosc, zmien_firme
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
-from eliczydlo.strona.widok import Czynnosc, Komunikat, PozycjaWyboru, Pusto, Ton
+from eliczydlo.strona.widok import Czynnosc, Komunikat, Pusto, Ton
 
 _LOG = logging.getLogger(__name__)
 
@@ -157,13 +158,29 @@ def _aktualizacja_bazy(sciezka: str, wpis: WpisFirmy, adres: str) -> bool:
     return sciezka == _BAZA_AKTUALIZUJ and adres == f"/firmy/{wpis.id}/nowe-ksiegi" and _stan(wpis) is StanFirmy.NOWA
 
 
+# Od tylu firm w rejestrze lista pokazuje pole szukania. Krótsza lista mieści się na ekranie cała.
+OD_ILU_FIRM_SZUKANIE = 6
+
+
+@dataclass(frozen=True, slots=True)
+class WierszFirmy:
+    etykieta: str  # nazwa firmy, na przycisku wyboru
+    nip: str
+    stan: str  # opis stanu z plików; forma firmy i liczba spraw nie są znane bez otwarcia bazy
+    adres: str  # POST wyboru firmy
+    otwarta: bool  # firma jest otwarta w tej sesji
+
+
 @dataclass(frozen=True, slots=True)
 class EkranFirm:
     komunikat: Komunikat | None  # szablon bazowy czyta `e.komunikat`
-    wiersze: tuple[PozycjaWyboru, ...]
+    wiersze: tuple[WierszFirmy, ...]
     pusto: Pusto
     # Odnośnik „Nowa firma”; None, gdy trasa pierwszego uruchomienia na tym trybie nie istnieje
     nowa: Czynnosc | None = None
+    # Pole szukania stoi od OD_ILU_FIRM_SZUKANIE firm; `szukane` to tekst z adresu, który pole pokazuje z powrotem
+    szukaj_widoczne: bool = False
+    szukane: str = ""
 
 
 # Opis stanu na liście. Pokazuje tylko to, co mówi stan z plików, bez zgadywania.
@@ -231,17 +248,47 @@ def _stan_firmy_strona(request: Request, id: str) -> Response:
 def _lista_firm(request: Request) -> Response:
     """Lista firm ze stanem z plików. Nie otwiera żadnej bazy, więc nie robi kontroli spójności."""
     ust = _ustawienia(request)
-    wiersze = tuple(
-        PozycjaWyboru(etykieta=w.nazwa, adres=f"/firmy/{w.id}/otworz", opis=f"NIP {w.id}. {_opis_stanu(w)}")
-        for w in wczytaj_rejestr(ust.rejestr)
-    )
+    wpisy = firmy(ust)
+    szukaj_widoczne = len(wpisy) >= OD_ILU_FIRM_SZUKANIE
+    # Bez pola szukania lista nie filtruje, nawet gdy adres z parametrem wpisano ręcznie
+    szukane = request.query_params.get("szukaj", "").strip() if szukaj_widoczne else ""
+    otwarta = tozsamosc(request).firma_id
+    pasujace = _pasujace(wpisy, szukane)
     ekran = EkranFirm(
         komunikat=_KOMUNIKATY_POWODU.get(request.query_params.get("powod", "")),
-        wiersze=wiersze,
-        pusto=Pusto("Brak firm w rejestrze."),
+        wiersze=tuple(_wiersz(w, otwarta) for w in pasujace),
+        pusto=_pusto(wpisy, szukane),
         nowa=_czynnosc_nowej_firmy(ust),
+        szukaj_widoczne=szukaj_widoczne,
+        szukane=szukane,
     )
     return renderuj("firmy.html", 200, zbuduj_rame(request, ust, None), csrf_tokenu(request), ekran)
+
+
+def _pasujace(wpisy: tuple[WpisFirmy, ...], szukane: str) -> tuple[WpisFirmy, ...]:
+    # Nazwa bez wielkości liter, a NIP po cyfrach, bo ludzie wpisują go z myślnikami albo spacjami
+    if not szukane:
+        return wpisy
+    tekst = szukane.casefold()
+    cyfry = re.sub(r"\D", "", szukane)
+    return tuple(w for w in wpisy if tekst in w.nazwa.casefold() or (cyfry and cyfry in w.id))
+
+
+def _wiersz(wpis: WpisFirmy, otwarta: str) -> WierszFirmy:
+    return WierszFirmy(
+        etykieta=wpis.nazwa,
+        nip=wpis.id,
+        stan=_opis_stanu(wpis),
+        adres=f"/firmy/{wpis.id}/otworz",
+        otwarta=wpis.id == otwarta,
+    )
+
+
+def _pusto(wpisy: tuple[WpisFirmy, ...], szukane: str) -> Pusto:
+    # Dwa różne zdania: brak firm w rejestrze i brak trafienia, bo każde z nich ma inną radę
+    if not wpisy:
+        return Pusto("Brak firm w rejestrze.")
+    return Pusto(f"Żaden wpis nie pasuje do „{szukane}”.", Czynnosc("Pokaż wszystkie", "/firmy"))
 
 
 def _adres_nowej_firmy(ust: UstawieniaStrony) -> str:
@@ -272,17 +319,19 @@ async def wybierz_firme(request: Request, id: str) -> Response:
     if wpis is None:
         opis = _odmowa_spoza_rejestru().opis()
         return strona_odmowy(request, opis, 409)
+    # Tryb KOPIA nic nie zapisuje: okno.toml leży obok danych tego komputera, a kopia jest tylko do odczytu.
     # Ostatnia firma idzie do okno.toml przed zmianą sesji, więc przy błędzie pliku sesja zostaje bez zmian
-    try:
-        zapisz_ostatnia(ust.rejestr.parent / PLIK_OKNA, wpis.id)
-    except BladOkna as blad:
-        raise Odmowa(
-            kod="strona.okno_nieczytelne",
-            komunikat=f"Nie da się zapisać ostatniej firmy w okno.toml: {blad}",
-            co_dalej="Popraw albo usuń plik okno.toml.",
-        ) from None
+    if ust.tryb is not Tryb.KOPIA:
+        try:
+            zapisz_ostatnia(ust.rejestr.parent / PLIK_OKNA, wpis.id)
+        except BladOkna as blad:
+            raise Odmowa(
+                kod="strona.okno_nieczytelne",
+                komunikat=f"Nie da się zapisać ostatniej firmy w okno.toml: {blad}",
+                co_dalej="Popraw albo usuń plik okno.toml.",
+            ) from None
     zmien_firme(request, wpis.id)
-    if _ustawienia(request).tryb is Tryb.KOPIA:
+    if ust.tryb is Tryb.KOPIA:
         return RedirectResponse("/", status_code=303)
     _uzupelnij_znacznik(wpis)
     return RedirectResponse(przekierowanie_firmy(wpis) or "/", status_code=303)

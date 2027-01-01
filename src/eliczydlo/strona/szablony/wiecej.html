@@ -1,0 +1,34 @@
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, czynnosci, formularz_prosty with context %}
+{% block tytul %}Więcej{% endblock %}
+{% block tresc %}
+{{ naglowek("Więcej", "Rzadsze ekrany, ustawienia programu i zamknięcie.") }}
+{% if rama.stan_danych %}<p class="zdanie">{{ rama.stan_danych }}</p>{% endif %}
+{% for grupa in rama.wiecej %}
+<section class="czesc">
+  {% if grupa.nazwa %}<h3>{{ grupa.nazwa }}</h3>{% endif %}
+  <ul>
+    {% for p in grupa.pozycje %}
+    <li>
+      {% if p.powod %}
+      <span aria-disabled="true">{{ p.etykieta }}</span> <span class="powod">{{ p.powod }}</span>
+      {% else %}
+      <a href="{{ p.adres }}"{% if p.aktywna %} aria-current="page"{% endif %}>{{ p.etykieta }}</a>{% if p.czeka %} <span class="menu-czeka">{{ p.czeka }}</span>{% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% if e.zmien_motyw %}
+<section class="czesc">
+  <h3>Motyw</h3>
+  <p>Teraz: {{ e.motyw }}</p>
+  {{ czynnosci((e.zmien_motyw,)) }}
+</section>
+{% endif %}
+<p class="zdanie">Wersja {{ e.wersja }}</p>
+{% if rama.zakoncz %}
+{% call formularz_prosty(rama.zakoncz.adres, rama.zakoncz.etykieta) %}{% endcall %}
+{% endif %}
+{% endblock %}

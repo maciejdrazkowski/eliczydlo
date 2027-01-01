@@ -1,8 +1,26 @@
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, lista_przyciskow, pusto, czynnosci with context %}
+{% from "skladniki.html" import naglowek, pusto, formularz_prosty, czynnosci with context %}
 {% block tytul %}Firmy{% endblock %}
 {% block tresc %}
 {{ naglowek("Firmy", "Wybierz firmę, z którą chcesz pracować.") }}
-{% if e.wiersze %}{{ lista_przyciskow(e.wiersze) }}{% else %}{{ pusto(e.pusto) }}{% endif %}
+{# Szukanie to zwykły GET bez skryptu. Formularz nie ma atrybutu action, więc wraca na tę samą stronę. #}
+{% if e.szukaj_widoczne %}
+<form class="szukaj-firm" method="get" role="search">
+  <label for="szukaj-firm">Szukaj firmy po nazwie albo NIP</label>
+  <input id="szukaj-firm" type="search" name="szukaj" value="{{ e.szukane }}">
+  <div class="czynnosci"><button type="submit" class="przycisk">Szukaj</button></div>
+</form>
+{% endif %}
+{% if e.wiersze %}
+<ul class="lista-przyciskow">
+  {% for w in e.wiersze %}
+  <li{% if w.otwarta %} aria-current="true"{% endif %}>
+    {% call formularz_prosty(w.adres, w.etykieta) %}{% endcall %}
+    <span class="podtekst">NIP {{ w.nip }}. {{ w.stan }}</span>
+    {% if w.otwarta %}<strong class="otwarta">otwarta</strong>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}{{ pusto(e.pusto) }}{% endif %}
 {% if e.nowa %}{{ czynnosci((e.nowa,)) }}{% endif %}
 {% endblock %}

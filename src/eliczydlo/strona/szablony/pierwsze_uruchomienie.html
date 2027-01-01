@@ -1,10 +1,12 @@
-{# Pierwsze uruchomienie: dwie drogi, istniejący config albo praca z serwerem. Każda to osobny formularz POST z csrf. HTMX podmienia #ekran, także przy 422. #}
+{# Pierwsze uruchomienie: trzy drogi startu w jednym wąskim arkuszu, każda jako osobna część. Istniejący config, praca z serwerem i nowa firma. Każda to osobny formularz POST z csrf. HTMX podmienia #ekran, także przy 422. Żadna droga nie jest wyróżniona, więc ekran nie ma głównego przycisku. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, droga, formularz_prosty, pole, czesc, czesci_formularza with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, droga, formularz_prosty, pole, czesc, czesci_formularza with context %}
 {% block tytul %}Pierwsze uruchomienie{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Pierwsze uruchomienie", "Program nie ma jeszcze firmy do otwarcia. Wybierz, skąd ją wziąć.", e.powrot) }}
 
+{% call karta("start-drogi", "Skąd wziąć firmę") %}
 {% call droga("droga-istniejacy", "Istniejący config", "Firma już prowadzi księgi na tym komputerze. Wskaż jej config.toml.") %}
   {% call formularz_prosty("/pierwsze-uruchomienie", "Dodaj firmę z tego configu", hx=true, ukryte=(("droga", "istniejacy"),)) %}
     {{ pole(e.pole_config) }}
@@ -32,4 +34,5 @@
   {% endcall %}
 {% endcall %}
 {% endif %}
+{% endcall %}
 {% endblock %}

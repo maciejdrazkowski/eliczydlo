@@ -6,6 +6,8 @@ obejrzał je przy scaleniu, a straż wyglądu sprawdza ich HTML. Wszystkie nazwy
 
 from __future__ import annotations
 
+import re
+import shutil
 import sys
 from dataclasses import dataclass, replace
 from datetime import date
@@ -14,6 +16,7 @@ from pathlib import Path
 from markupsafe import Markup
 
 from eliczydlo.silnik.odmowa import OpisOdmowy
+from eliczydlo.strona.aplikacja import KATALOG_STATYCZNY
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.widok import (
     Brak,
@@ -66,26 +69,42 @@ _STAWKI = (("23", "23 %"), ("8", "8 %"), ("5", "5 %"), ("0", "0 %"))
 RAMA_FIRMY = Rama(
     firma="Firma Testowa",
     adres_firm="/firma",
+    nip="1234563218",
     okres="Listopad 2026",
     adres_okresow="/miesiac?okres=2026-11",
     poprzedni="/miesiac?okres=2026-10",
     nastepny="/miesiac?okres=2026-12",
     znajdz="/znajdz",
     stan_danych="Stan z 11:20",
-    menu=(
+    dzialy=(
+        PozycjaMenu("Dziś", "/", ikona="dzis"),
+        PozycjaMenu("Sprzedaż", "/sprzedaz", ikona="sprzedaz"),
+        PozycjaMenu("Zakupy", "/zakupy", czeka="2", ikona="zakupy"),
+        PozycjaMenu("Rozliczenie", "/rozliczenie", ikona="rozliczenie"),
+        PozycjaMenu("Doradca", "/doradca", ikona="doradca"),
+    ),
+    w_dziale=(
         GrupaMenu(
-            "Praca",
+            "Rozliczenie",
             (
                 PozycjaMenu("Miesiąc", "/miesiac", aktywna=True),
-                PozycjaMenu("Sprzedaż", "/sprzedaz"),
-                PozycjaMenu("Zakupy", "/zakupy", czeka="2"),
                 PozycjaMenu("Bank", "/bank", czeka="6"),
             ),
+        ),
+    ),
+    wiecej=(
+        GrupaMenu(
+            "Firma",
+            (PozycjaMenu("Firmy", "/firmy"), PozycjaMenu("Ustawienia", "/ustawienia")),
         ),
     ),
 )
 
 RAMA_TYLKO_ODCZYT = replace(RAMA_FIRMY, tylko_odczyt="Tylko do odczytu. Okres jest zamknięty.")
+RAMA_DLUGA_NAZWA = replace(
+    RAMA_FIRMY,
+    firma="Przedsiębiorstwo Handlowo-Usługowe Przykładowa Spółka z ograniczoną odpowiedzialnością",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -378,10 +397,11 @@ _POZYCJE_MIESIACA = Tabela(
     ),
 )
 
+# Panel ekranu nie pokazuje wariantów: ich główny przycisk stałby obok przyjęcia w pasku.
+# Wariant pokazuje osobny stan makra `warianty`.
 _WYBRANY_MIESIAC = Wybrany(
     tytul="Zakup od Sklep Testowy",
     dane=(Para("Data", "14.11.2026"), Para("Netto", "1 000,00 zł")),
-    pytanie=_WARIANTY,
     czynnosci=(Czynnosc("Pokaż dokument", "/dokumenty/sklep"),),
 )
 
@@ -900,6 +920,16 @@ def _strony_makr() -> tuple[tuple[str, str, Strona], ...]:
         _makro("formularz_prosty", "hx-ukryte", "/pierwsze-uruchomienie", "Dodaj firmę", True, (("droga", "istniejacy"),), Pole("config", "Ścieżka do config.toml", RodzajPola.TEKST, "")),
         _makro("droga", "zwykla", "droga-przyklad", "Przykładowa droga", "Jedno zdanie o drodze.", Pole("nazwa", "Nazwa", RodzajPola.TEKST, "Projekt")),
         _makro("lista_przyciskow", "firmy", (PozycjaWyboru("Sklep Testowy", "/firmy/1/otworz", "NIP 1234563218. Księgi w nowym programie."),)),
+        _makro(
+            "lista_przyciskow",
+            "rodzaje-firm",
+            (
+                PozycjaWyboru("Sklep Testowy", "/firmy/1/otworz", "NIP 1234563218. Zwolnienie z VAT."),
+                PozycjaWyboru("Usługi Testowe", "/firmy/2/otworz", "NIP 7777777777. Ryczałt od przychodów ewidencjonowanych."),
+                PozycjaWyboru("Test Spółka z o.o.", "/firmy/3/otworz", "NIP 7777777777. Spółka z o.o., CIT w szczegółach."),
+            ),
+        ),
+        _makro("naglowek", "dluga-nazwa-firmy", "Ustawienia", "", None, rama=RAMA_DLUGA_NAZWA),
         _makro("kwota_glowna", "ze-zdaniem", _SLAD_ZOBOWIAZAN, "Bez 3 pozycji, które czekają na Ciebie."),
         _makro("kwota_glowna", "bez-zdania", _SLAD_ZOBOWIAZAN, ""),
         _makro("slad", "prosty", slad_prosty),
@@ -1028,13 +1058,28 @@ def strony() -> tuple[tuple[str, str, Strona], ...]:
     return _strony_makr() + _strony_ekranow()
 
 
+# Odwołania do `/statyczne/` w HTML i w `url(...)` arkuszy stają się względne, bo strony leżą w katalogu wyniku obok kopii plików
+_STATYCZNE_W_HTML = re.compile(r'(["\'])/statyczne/')
+_STATYCZNE_W_CSS = re.compile(r'url\((["\']?)/statyczne/')
+
+
+def _kopiuj_statyczne(katalog: Path) -> None:
+    cel = katalog / "statyczne"
+    shutil.copytree(KATALOG_STATYCZNY, cel, dirs_exist_ok=True)
+    for arkusz in cel.rglob("*.css"):
+        tekst = arkusz.read_text(encoding="utf-8")
+        arkusz.write_text(_STATYCZNE_W_CSS.sub(r"url(\1", tekst), encoding="utf-8", newline="\n")
+
+
 def zapisz(katalog: Path) -> tuple[Path, ...]:
     # Jeden token wystarcza, bo wzornik nie wysyła żadnego formularza
     srodowisko = zbuduj_srodowisko(lambda: "token-wzornika")
     katalog.mkdir(parents=True, exist_ok=True)
+    _kopiuj_statyczne(katalog)
     pliki: list[Path] = []
     for nazwa, szablon, dane in strony():
         html = srodowisko.get_template(szablon).render(rama=dane.rama, e=dane)
+        html = _STATYCZNE_W_HTML.sub(r"\1statyczne/", html)
         plik = katalog / f"{nazwa}.html"
         plik.write_text(html, encoding="utf-8", newline="\n")
         pliki.append(plik)

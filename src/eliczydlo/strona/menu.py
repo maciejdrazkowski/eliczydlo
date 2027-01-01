@@ -1,18 +1,20 @@
-"""Menu strony: pozycje z operacji i ekranów, z których wchodzi się na stronę, oraz kontrola ekranów wobec rejestru."""
+"""Menu strony: działy na pasku, sekcje otwartego działu i strony Więcej oraz kontrola ekranów wobec rejestru."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from eliczydlo.operacje.deklaracja import WynikLista
 from eliczydlo.silnik.wybor import Stan
+from eliczydlo.strona.dzialy import DODATKOWE_WIECEJ, GRUPY, Dzial, Miejsce, miejsce, nieznane_grupy
 from eliczydlo.strona.widok import GrupaMenu, PozycjaMenu
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import date
 
-    from eliczydlo.operacje.deklaracja import Menu, PoleWejscia
+    from eliczydlo.operacje.deklaracja import Menu, Operacja, PoleWejscia
     from eliczydlo.operacje.rejestr import Rejestr
     from eliczydlo.silnik.kontekst import Kontekst
     from eliczydlo.silnik.okres import Okres
@@ -20,31 +22,21 @@ if TYPE_CHECKING:
     from eliczydlo.strona.ekrany import Ekran
 
 
-# Działy, w które wpada pozycja menu (`Menu.grupa`). Moduł nie dodaje własnego działu.
-DZIALY: tuple[str, ...] = (
-    "Miesiąc",
-    "Sprzedaż",
-    "Zakupy",
-    "Bank",
-    "Rozrachunki",
-    "Podatki",
-    "PIT",
-    "CIT",
-    "Podatki spółki",
-    "VAT i JPK",
-    "ZUS",
-    "Urząd",
-    "Płace",
-    "Środki trwałe",
-    "Kontrahenci",
-    "Księga",
-    "Ryczałt",
-    "Księgi",
-    "Kontrola ksiąg",
-    "Doradca",
-    "Ustawienia",
-    "Firma",
-)
+@dataclass(frozen=True, slots=True)
+class Nawigacja:
+    # Działy na pasku, sekcje otwartego działu i sekcje strony Więcej. Dział bez pozycji nie wchodzi do żadnej z nich.
+    dzialy: tuple[PozycjaMenu, ...]
+    w_dziale: tuple[GrupaMenu, ...]
+    wiecej: tuple[GrupaMenu, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Przypisana:
+    # Pozycja z miejscem, kolejnością w grupie i porządkiem grupy w `GRUPY`, który rozstrzyga remisy
+    miejsce: Miejsce
+    kolejnosc: int
+    porzadek: int
+    pozycja: PozycjaMenu
 
 
 def adres_operacji(klucz: str) -> str:
@@ -55,16 +47,16 @@ def adres_operacji(klucz: str) -> str:
 
 def menu(
     k: Kontekst, miesiac: Okres, adres: str, rejestr: Rejestr, ekrany: tuple[Ekran, ...]
-) -> tuple[GrupaMenu, ...]:
+) -> Nawigacja:
     # Stan pozycji liczy się na ostatni dzień miesiąca z ramy, bo tak liczy się wykonanie tego miesiąca
     dzien = miesiac.do
-    wpisy: list[tuple[Menu, PozycjaMenu]] = []
+    wpisy: list[tuple[str, Menu, PozycjaMenu]] = []
     for op in rejestr.wszystkie():
         if op.menu is None:
             continue
         pozycja = _pozycja(k, dzien, adres, op.menu, op.nazwa, adres_operacji(op.klucz), op.dostepnosc)
         if pozycja is not None:
-            wpisy.append((op.menu, pozycja))
+            wpisy.append((op.menu.grupa, op.menu, pozycja))
     for ekran in ekrany:
         if ekran.menu is None:
             continue
@@ -72,8 +64,42 @@ def menu(
         glowna = rejestr.operacja(ekran.operacje[0])
         pozycja = _pozycja(k, dzien, adres, ekran.menu, ekran.nazwa, ekran.adres, glowna.dostepnosc)
         if pozycja is not None:
-            wpisy.append((ekran.menu, pozycja))
-    return _grupy(wpisy)
+            wpisy.append((ekran.menu.grupa, ekran.menu, pozycja))
+    przypisane = _przypisz(wpisy)
+    otwarty = dzial_adresu(adres, rejestr, ekrany)
+    return Nawigacja(
+        dzialy=_dzialy(przypisane, otwarty),
+        w_dziale=_grupy(_sekcje(przypisane, otwarty)) if otwarty is not None else (),
+        wiecej=_grupy(_sekcje(przypisane, None)),
+    )
+
+
+def dzial_adresu(adres: str, rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> Dzial | None:
+    # Najpierw pozycja o tym adresie, potem operacja bez menu, którą wymienia pozycja menu, i na końcu ekran z nią
+    for op in rejestr.wszystkie():
+        if op.menu is not None and adres_operacji(op.klucz) == adres:
+            return miejsce(op.menu.grupa).dzial
+    for ekran in ekrany:
+        if ekran.menu is not None and ekran.adres == adres:
+            return miejsce(ekran.menu.grupa).dzial
+    bez_menu = {op.klucz for op in rejestr.wszystkie() if adres_operacji(op.klucz) == adres}
+    for op in rejestr.wszystkie():
+        if op.menu is not None and bez_menu & _wymienione(op):
+            return miejsce(op.menu.grupa).dzial
+    for ekran in ekrany:
+        if ekran.menu is not None and bez_menu & set(ekran.operacje):
+            return miejsce(ekran.menu.grupa).dzial
+    return None
+
+
+def _wymienione(op: Operacja) -> set[str]:
+    # Operacje, do których prowadzi pozycja menu jeden poziom niżej: dodaj, czynność wiersza i po niepewnym
+    wynik = set(op.po_niepewnym)
+    if isinstance(op.wynik, WynikLista):
+        if op.wynik.dodaj:
+            wynik.add(op.wynik.dodaj)
+        wynik.update(czynnosc.operacja for czynnosc in op.wynik.czynnosci)
+    return wynik
 
 
 def sprawdz_ekrany(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ...]:
@@ -97,6 +123,8 @@ def sprawdz_ekrany(rejestr: Rejestr, ekrany: tuple[Ekran, ...]) -> tuple[str, ..
     for op in rejestr.wszystkie():
         if op.ekran and op.ekran not in adresy:
             uwagi.append(f"Operacja {op.klucz} ma ekran {op.ekran}, którego nie ma w EKRANY.")
+    for grupa in nieznane_grupy(rejestr, ekrany):
+        uwagi.append(f"Grupa menu {grupa} nie ma miejsca w działach ani na stronie Więcej.")
     return tuple(uwagi)
 
 
@@ -154,16 +182,54 @@ def _pozycja(
     return PozycjaMenu(etykieta=etykieta, adres=adres_pozycji, aktywna=adres_pozycji == adres, powod=powod)
 
 
-def _grupy(wpisy: list[tuple[Menu, PozycjaMenu]]) -> tuple[GrupaMenu, ...]:
-    # Grupa stoi według najmniejszej kolejności swoich pozycji, a pozycje w grupie według własnej kolejności
-    po_grupach: dict[str, list[tuple[int, PozycjaMenu]]] = {}
-    for m, pozycja in wpisy:
-        po_grupach.setdefault(m.grupa, []).append((m.kolejnosc, pozycja))
-    nazwy = sorted(po_grupach, key=lambda nazwa: min(kolejnosc for kolejnosc, _ in po_grupach[nazwa]))
+def _przypisz(wpisy: list[tuple[str, Menu, PozycjaMenu]]) -> list[_Przypisana]:
+    porzadek = {grupa: indeks for indeks, grupa in enumerate(GRUPY)}
+    wynik: list[_Przypisana] = []
+    for grupa, menu_, pozycja in wpisy:
+        miejsca = [miejsce(grupa)]
+        if grupa in DODATKOWE_WIECEJ:
+            miejsca.append(DODATKOWE_WIECEJ[grupa])
+        for m in miejsca:
+            wynik.append(_Przypisana(m, menu_.kolejnosc, porzadek[grupa], replace(pozycja, ikona=m.ikona)))
+    return wynik
+
+
+def _dzialy(przypisane: list[_Przypisana], otwarty: Dzial | None) -> tuple[PozycjaMenu, ...]:
+    # Dział stoi w kolejności `Dzial`, a otwiera go pozycja LICZY o najmniejszej kolejności, potem grupa, potem adres
+    wynik: list[PozycjaMenu] = []
+    for dzial in Dzial:
+        kandydaci = [p for p in przypisane if p.miejsce.dzial is dzial]
+        if not kandydaci:
+            continue
+        otwierajaca = min(kandydaci, key=lambda p: (p.pozycja.powod != "", p.kolejnosc, p.porzadek, p.pozycja.adres))
+        wynik.append(
+            PozycjaMenu(
+                etykieta=dzial.value,
+                adres=otwierajaca.pozycja.adres,
+                aktywna=dzial is otwarty,
+                powod=otwierajaca.pozycja.powod,
+                ikona=dzial.ikona,
+            )
+        )
+    return tuple(wynik)
+
+
+def _sekcje(przypisane: list[_Przypisana], dzial: Dzial | None) -> dict[str, list[tuple[int, PozycjaMenu]]]:
+    # Sekcje jednego działu, a dla `None` strony Więcej; klucz to nagłówek sekcji
+    po_sekcjach: dict[str, list[tuple[int, PozycjaMenu]]] = {}
+    for p in przypisane:
+        if p.miejsce.dzial is dzial:
+            po_sekcjach.setdefault(p.miejsce.tytul, []).append((p.kolejnosc, p.pozycja))
+    return po_sekcjach
+
+
+def _grupy(po_sekcjach: dict[str, list[tuple[int, PozycjaMenu]]]) -> tuple[GrupaMenu, ...]:
+    # Główna lista działu, czyli sekcja bez nagłówka, stoi pierwsza, a reszta według najmniejszej kolejności
+    nazwy = sorted(po_sekcjach, key=lambda tytul: (tytul != "", min(kolejnosc for kolejnosc, _ in po_sekcjach[tytul])))
     return tuple(
         GrupaMenu(
-            nazwa=nazwa,
-            pozycje=tuple(pozycja for _, pozycja in sorted(po_grupach[nazwa], key=lambda para: para[0])),
+            nazwa=tytul,
+            pozycje=tuple(pozycja for _, pozycja in sorted(po_sekcjach[tytul], key=lambda para: para[0])),
         )
-        for nazwa in nazwy
+        for tytul in nazwy
     )

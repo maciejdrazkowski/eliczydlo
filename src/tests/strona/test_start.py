@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from eliczydlo.okno_plik import wczytaj_motyw, wczytaj_skroty
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import start
@@ -175,6 +176,74 @@ def test_ustawienia_okna_zapisuja_sie_i_koncza_strone_kodem_21(
     assert zakonczenia == [21]
 
 
+def test_zapis_okna_zachowuje_motyw_ciemny_i_skroty(tmp_path: Path) -> None:
+    plik = tmp_path / "okno.toml"
+    plik.write_text('[okno]\nmotyw = "ciemny"\nskroty = false\n', encoding="utf-8")
+    zapisz_okno(plik, OknoPliku(tryb="lokalny", widok="przegladarka", adres="", ostatnia="", kopia=None))
+    assert wczytaj_motyw(plik) == "ciemny"
+    assert wczytaj_skroty(plik) is False
+
+
+def test_zapis_okna_bez_motywu_nie_dopisuje_klucza(tmp_path: Path) -> None:
+    plik = tmp_path / "okno.toml"
+    zapisz_okno(plik, OknoPliku(tryb="lokalny", widok="okno", adres="", ostatnia="", kopia=None))
+    assert "motyw" not in plik.read_text(encoding="utf-8")
+    assert wczytaj_motyw(plik) == "systemowy"
+
+
+def test_zapis_okna_przy_nieznanym_motywie_daje_odmowe_i_plik_bez_zmian(tmp_path: Path) -> None:
+    plik = tmp_path / "okno.toml"
+    plik.write_text('[okno]\nmotyw = "zielony"\n', encoding="utf-8")
+    with pytest.raises(Odmowa) as blad:
+        zapisz_okno(plik, OknoPliku(tryb="lokalny", widok="okno", adres="", ostatnia="", kopia=None))
+    assert blad.value.kod == "okno.nieczytelny"
+    assert plik.read_text(encoding="utf-8") == '[okno]\nmotyw = "zielony"\n'
+
+
+def test_formularz_ustawien_zapisuje_okno_i_zachowuje_ciemny(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    plik = tmp_path / "okno.toml"
+    plik.write_text('[okno]\nmotyw = "ciemny"\n', encoding="utf-8")
+    odpowiedz = klient.post(
+        "/ustawienia-okna",
+        data={"tryb": "lokalny", "widok": "przegladarka", "adres": "", "ssh": "", "host": "", "polecenie": "", "katalog": ""},
+    )
+    assert odpowiedz.status_code == 200
+    assert wczytaj_motyw(plik) == "ciemny"
+    assert zakonczenia == [21]
+
+
+def test_formularz_ustawien_bez_klucza_motywu_nie_dopisuje_go(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int]
+) -> None:
+    klient.post(
+        "/ustawienia-okna",
+        data={"tryb": "lokalny", "widok": "okno", "adres": "", "ssh": "", "host": "", "polecenie": "", "katalog": ""},
+    )
+    assert "motyw" not in (tmp_path / "okno.toml").read_text(encoding="utf-8")
+    assert wczytaj_motyw(tmp_path / "okno.toml") == "systemowy"
+
+
+@pytest.mark.parametrize(
+    "tresc",
+    ['[okno]\nmotyw = "zielony"\n', '[okno]\nskroty = "tak"\n', "[okno\nmotyw = "],
+)
+def test_formularz_ustawien_przy_zlym_pliku_daje_odmowe_i_plik_bez_zmian(
+    klient: TestClient, tmp_path: Path, zakonczenia: list[int], tresc: str
+) -> None:
+    plik = tmp_path / "okno.toml"
+    plik.write_text(tresc, encoding="utf-8")
+    odpowiedz = klient.post(
+        "/ustawienia-okna",
+        data={"tryb": "lokalny", "widok": "okno", "adres": "", "ssh": "", "host": "", "polecenie": "", "katalog": ""},
+    )
+    assert odpowiedz.status_code == 409
+    assert "nieczytelne" in odpowiedz.text
+    assert plik.read_text(encoding="utf-8") == tresc
+    assert zakonczenia == []
+
+
 @pytest.mark.parametrize("wpisany", ["https://ksiegi.example/", "https://ksiegi.example/logowanie?dalej=1"])
 def test_adres_skopiowany_z_przegladarki_zapisuje_sie_bez_sciezki(klient: TestClient, tmp_path: Path, wpisany: str) -> None:
     odpowiedz = klient.post("/pierwsze-uruchomienie", data={**FORMULARZ_SERWER, "adres": wpisany})
@@ -303,3 +372,26 @@ def test_odmowa_bez_pola_daje_409_a_z_polem_422() -> None:
     assert status_formularza((bez_pola.opis(), z_polem.opis())) == 422
     assert status_odmowy(bez_pola.opis()) == 409
     assert status_odmowy(z_polem.opis()) == 422
+
+
+def test_pierwsze_uruchomienie_ma_trzy_drogi_w_jednym_arkuszu(klient: TestClient) -> None:
+    odpowiedz = klient.get("/pierwsze-uruchomienie")
+    assert odpowiedz.status_code == 200
+    html = odpowiedz.text
+    assert html.count('class="karta-auth"') == 1
+    # Każda droga to osobna część, a jej kotwica i nazwa nie zmieniły się przy przebudowie wyglądu
+    assert html.count('class="droga"') == 3
+    for kotwica in ("droga-istniejacy", "droga-serwer", "droga-nowa"):
+        assert html.count(f'id="{kotwica}"') == 1
+    # Żadna z trzech równorzędnych dróg nie jest wyróżniona, więc ekran nie ma głównego przycisku
+    assert "przycisk-glowny" not in html
+
+
+def test_ustawienia_okna_maja_jeden_glowny_przycisk_i_stare_pola(klient: TestClient) -> None:
+    odpowiedz = klient.get("/ustawienia-okna")
+    assert odpowiedz.status_code == 200
+    html = odpowiedz.text
+    assert html.count("przycisk-glowny") == 1
+    assert 'action="/ustawienia-okna"' in html
+    for nazwa in ("tryb", "widok", "adres"):
+        assert f'name="{nazwa}"' in html

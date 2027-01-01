@@ -28,6 +28,7 @@ from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.pliki import podlacz_pliki
 from eliczydlo.strona.straze import WymaganeLogowanie, straz_csrf, straz_hosta, straz_origin, straz_sesji, tozsamosc
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
+from eliczydlo.strona.wiecej import podlacz_wiecej
 
 if TYPE_CHECKING:
     from eliczydlo.operacje.srodowisko import Srodowisko
@@ -216,6 +217,7 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
         return RedirectResponse(ekrany[0].adres, status_code=303)
 
     podlacz_firmy(app)
+    podlacz_wiecej(app)
     podlacz_pliki(app)
     # Przedłużenie sesji ma jedną trasę we wszystkich trybach; straże sprawdzają sesję i CSRF przed nią
     app.add_api_route("/sesja/aktywna", przedluz_sesje, methods=["POST"], name="sesja-aktywna")

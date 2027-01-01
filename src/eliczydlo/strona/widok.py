@@ -50,6 +50,8 @@ class PozycjaMenu:
     aktywna: bool = False
     # Niepusty powód blokuje pozycję i pokazuje, dlaczego jest niedostępna
     powod: str = ""
+    # Nazwa ikony z `ikony.svg`; pusta, gdy pozycja nie ma ikony
+    ikona: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,11 +72,17 @@ class GrupaMenu:
 class Rama:
     firma: str = ""
     adres_firm: str = ""
+    nip: str = ""
     okres: str = ""
     adres_okresow: str = ""
     poprzedni: str = ""
     nastepny: str = ""
-    menu: tuple[GrupaMenu, ...] = ()
+    # Działy na górnym pasku, sekcje otwartego działu i sekcje strony Więcej
+    dzialy: tuple[PozycjaMenu, ...] = ()
+    w_dziale: tuple[GrupaMenu, ...] = ()
+    wiecej: tuple[GrupaMenu, ...] = ()
+    # Wybór człowieka: "systemowy", "jasny" albo "ciemny"
+    motyw: str = "systemowy"
     znajdz: str = ""
     stan_danych: str = ""
     wersja: str = ""

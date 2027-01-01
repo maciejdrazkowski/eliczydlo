@@ -26,6 +26,7 @@ from starlette.responses import Response
 
 from eliczydlo.moduly.rdzen import usluga
 from eliczydlo.moduly.rdzen.dane import OpodatkowanieNowejFirmy, ZalozFirme
+from eliczydlo.okno_plik import PLIK_OKNA
 from eliczydlo.operacje.cli import zbuduj_parser
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.przeniesienie import blokada
@@ -768,3 +769,166 @@ def test_blad_zapisu_znacznika_nie_przerywa_otwarcia_firmy(
 
     assert odpowiedz.status_code == 303
     assert "brak miejsca na dysku" in caplog.text
+
+
+# Lista firm: szukanie od sześciu firm, znak otwartej firmy, tryb kopii i obsługa bez skryptu
+
+WAGI_NIP = (6, 5, 7, 2, 3, 4, 5, 6, 7)
+
+
+def _nip_fikcyjny(numer: int) -> str:
+    # Suma kontrolna musi się zgadzać, bo rejestr przyjmuje tylko takie NIP-y. Reszta 10 znaczy, że numer NIP-u nie ma.
+    while True:
+        cyfry = f"{numer:09d}"
+        kontrola = sum(waga * int(cyfra) for waga, cyfra in zip(WAGI_NIP, cyfry, strict=True)) % 11
+        if kontrola != 10:
+            return f"{cyfry}{kontrola}"
+        numer += 1
+
+
+def _szesc_nipow() -> list[str]:
+    # Odstęp 100 między numerami: poprawka sumy kontrolnej nie może zderzyć dwóch firm
+    nipy = [_nip_fikcyjny(112200000 + 100 * indeks) for indeks in range(6)]
+    assert len(set(nipy)) == 6
+    return nipy
+
+
+def _tresc_strony(html: str) -> str:
+    # Sama treść ekranu, bez ramy i bloku skryptów w nagłówku
+    return html[html.index('<main id="tresc"') : html.index("</main>")]
+
+
+def _migawka(katalog: Path) -> dict[Path, bytes]:
+    # Bajty każdego pliku: jakikolwiek zapis zmienia migawę
+    return {plik: plik.read_bytes() for plik in sorted(katalog.rglob("*")) if plik.is_file()}
+
+
+def test_lista_firm_bez_otwierania_baz_bez_formy_i_liczby_spraw(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "STARA")
+    klient, _app = _zalogowany(ust, NIP_A)
+
+    def zakaz(*_args: object, **_kwargs: object) -> sqlite3.Connection:
+        raise AssertionError("lista firm nie może otwierać bazy")
+
+    monkeypatch.setattr(sqlite3, "connect", zakaz)
+    monkeypatch.setattr(stan_pliku, "otworz", zakaz)
+    odpowiedz = klient.get("/firmy")
+
+    assert odpowiedz.status_code == 200
+    # Forma i liczba spraw wymagają otwarcia bazy, więc lista ich nie pokazuje
+    for slowo in ("JDG", "spółka", "ryczałt", "KPiR", "spraw", "czeka"):
+        assert slowo not in odpowiedz.text, slowo
+    # Znak otwartej firmy stoi tylko przy firmie z sesji
+    assert re.search(r'<li aria-current="true">(?:(?!</li>).)*NIP ' + NIP_A + r"\.", odpowiedz.text, re.S)
+    assert odpowiedz.text.count('class="otwarta"') == 1
+
+
+def test_pole_szukania_stoi_od_szesciu_firm(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    nipy = _szesc_nipow()
+    for nip in nipy[:5]:
+        _dodaj_firme(ust, tmp_path, nip, "NOWA_AKTUALNA")
+    klient, _app = _zalogowany(ust, nipy[0])
+
+    assert 'name="szukaj"' not in klient.get("/firmy").text
+
+    _dodaj_firme(ust, tmp_path, nipy[5], "NOWA_AKTUALNA")
+    assert 'name="szukaj"' in klient.get("/firmy").text
+
+
+def test_szukanie_po_nazwie_i_nip_z_myslnikami_filtruje_liste(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    nipy = _szesc_nipow()
+    for nip in nipy:
+        _dodaj_firme(ust, tmp_path, nip, "NOWA_AKTUALNA")
+    klient, _app = _zalogowany(ust, nipy[0])
+
+    po_nip = klient.get("/firmy", params={"szukaj": nipy[2]}).text
+    assert f"NIP {nipy[2]}." in po_nip
+    assert f"NIP {nipy[1]}." not in po_nip
+
+    po_nazwie = klient.get("/firmy", params={"szukaj": f"FIRMA {nipy[4]}"}).text
+    assert f"NIP {nipy[4]}." in po_nazwie
+    assert f"NIP {nipy[3]}." not in po_nazwie
+
+    z_myslnikami = f"{nipy[2][:3]}-{nipy[2][3:7]}-{nipy[2][7:9]}-{nipy[2][9:]}"
+    assert f"NIP {nipy[2]}." in klient.get("/firmy", params={"szukaj": z_myslnikami}).text
+
+    brak = klient.get("/firmy", params={"szukaj": "zzz"}).text
+    assert "nie pasuje" in brak
+    assert 'href="/firmy"' in brak
+
+
+def test_wybor_firmy_z_listy_dziala_bez_javascriptu(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "STARA")
+    klient, _app = _zalogowany(ust, NIP_A)
+
+    tresc = _tresc_strony(klient.get("/firmy").text)
+
+    assert "hx-" not in tresc and "<script" not in tresc
+    adres = f"/firmy/{NIP_B}/otworz"
+    assert f'action="{adres}"' in tresc
+    odpowiedz = klient.post(adres, data={"csrf": _token_strony(klient)})
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == f"/firmy/{NIP_B}/nowe-ksiegi"
+
+
+def test_lista_na_serwerze_bez_nowej_firmy_zakonczenia_i_motywu(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path, Tryb.SERWER)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+
+    tekst = firmy._lista_firm(_zapytanie(ust, "")).body.decode(encoding="utf-8")
+
+    assert f"NIP {NIP_A}." in tekst
+    assert "Nowa firma" not in tekst
+    assert "Zakończ program" not in tekst
+    assert "Zmień motyw" not in tekst
+
+
+def test_tryb_kopii_lista_nic_nie_zapisuje(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path, Tryb.KOPIA)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    zapisz_kopie(tmp_path)
+    klient = _klient_z_operacjami(ust, NIP_A)
+    przed = _migawka(tmp_path)
+
+    odpowiedz = klient.get("/firmy")
+
+    assert odpowiedz.status_code == 200
+    assert "Nowa firma" not in odpowiedz.text
+    assert _migawka(tmp_path) == przed
+
+
+def test_wybor_firmy_w_kopii_nie_zmienia_okna(tmp_path: Path) -> None:
+    # Kopia jest tylko do odczytu, a okno.toml leży obok danych tego komputera
+    ust = _ustawienia(tmp_path, Tryb.KOPIA)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    zapisz_kopie(tmp_path)
+    klient = _klient_z_operacjami(ust, NIP_A)
+    okno = tmp_path / PLIK_OKNA
+    przed = okno.read_bytes()
+
+    odpowiedz = klient.post(f"/firmy/{NIP_B}/otworz", data={"csrf": CSRF})
+
+    assert odpowiedz.status_code == 303
+    assert odpowiedz.headers["location"] == "/"
+    assert okno.read_bytes() == przed
+
+
+def test_wybor_firmy_lokalnie_zapisuje_ostatnia_firme(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _dodaj_firme(ust, tmp_path, NIP_A, "NOWA_AKTUALNA")
+    _dodaj_firme(ust, tmp_path, NIP_B, "NOWA_AKTUALNA")
+    klient, _app = _zalogowany(ust, NIP_A)
+
+    odpowiedz = klient.post(f"/firmy/{NIP_B}/otworz", data={"csrf": CSRF})
+
+    assert odpowiedz.status_code == 303
+    assert NIP_B in (tmp_path / PLIK_OKNA).read_text(encoding="utf-8")

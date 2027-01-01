@@ -31,7 +31,7 @@ from eliczydlo.moduly.rdzen.operacje import (
     NAZWY_VAT,
     NAZWY_ZALICZKI_CIT,
 )
-from eliczydlo.okno_plik import wczytaj_skroty
+from eliczydlo.okno_plik import BladOkna, motyw_zapisany, wczytaj_skroty
 from eliczydlo.operacje.wejscie_danych import FormyDaty, co_dalej_daty, data_z_tekstu
 from eliczydlo.przepisy import zbior
 from eliczydlo.silnik.firma import Forma, Ksiega, StatusVat
@@ -415,9 +415,15 @@ def wczytaj_okno(plik: Path) -> OknoPliku:
 def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
     """Zapis przez plik tymczasowy i `os.replace`: przerwany zapis nie zostawia pliku ucietego w połowie.
 
-    Formularz ustawień nie zna skrótów, więc klucz `skroty` bierze się z pliku i zostaje po zapisie.
+    Formularz ustawień nie zna skrótów ani motywu, więc klucze `skroty` i `motyw` biorą się z pliku i zostają
+    po zapisie. Motywu, którego w pliku nie było, nie dopisuje się. Nieczytelny plik albo nieznana wartość to odmowa
+    `okno.nieczytelny`, a plik zostaje bez zmian.
     """
-    skroty = wczytaj_skroty(plik)
+    try:
+        skroty = wczytaj_skroty(plik)
+        motyw = motyw_zapisany(plik)
+    except BladOkna as blad:
+        raise _blad_okna(plik, str(blad)) from blad
     linie = [
         "# Ustawienia okna tego komputera. Program zapisuje je sam, a config firmy zostaje bez zmian.",
         "[okno]",
@@ -425,6 +431,8 @@ def zapisz_okno(plik: Path, okno: OknoPliku) -> None:
         f"widok = {_tekst_toml(okno.widok)}",
         f"skroty = {'true' if skroty else 'false'}",
     ]
+    if motyw is not None:
+        linie.append(f"motyw = {_tekst_toml(motyw)}")
     if okno.adres:
         linie.append(f"adres = {_tekst_toml(okno.adres)}")
     if okno.ostatnia:
@@ -551,11 +559,11 @@ def podlacz_start(app: FastAPI, ust: UstawieniaStrony, zakoncz: Callable[[int], 
         formularz = await request.form()
         try:
             okno = _okno_z_formularza(formularz, wczytaj_okno(plik))
+            zapisz_okno(plik, okno)
         except Odmowa as o:
             ekran = _ekran_ustawien_z_formularza(formularz, komunikat_z_odmowy(o.opis()))
             ekran = _z_odmowy(ekran, ekran.wszystkie_pola(), o)
             return _odpowiedz(request, ust, SZABLON_USTAWIEN, ekran, status=status_formularza((o.opis(),)), post=True)
-        zapisz_okno(plik, okno)
         return _odpowiedz(
             request,
             ust,

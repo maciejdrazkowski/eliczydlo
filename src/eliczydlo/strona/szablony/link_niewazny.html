@@ -1,10 +1,13 @@
 {# Link rejestracji, który wygasł, został już użyty albo nie istnieje. Nic tu nie zapisuje. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, akapit, odsylacz with context %}
+{% from "skladniki.html" import ikona, naglowek, karta, akapit, odsylacz with context %}
 {% block tytul %}Link nieważny{% endblock %}
 {% block sesja %}{% endblock %}
 {% block tresc %}
+{{ ikona("znak", "eLiczydło") }}
 {{ naglowek("Link nieważny", "Link rejestracji wygasł, został już użyty albo nie istnieje.") }}
+{% call karta("link-niewazny-dalej", "Co dalej") %}
 {{ akapit("Poproś o nowy link: administrator wydaje go poleceniem `eliczydlo strona konto-resetuj-2fa LOGIN --config PLIK` na serwerze.") }}
 {{ odsylacz("Przejdź do logowania", "/logowanie") }}
+{% endcall %}
 {% endblock %}

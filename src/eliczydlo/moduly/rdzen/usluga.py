@@ -30,17 +30,19 @@ from eliczydlo.moduly.rdzen.dane import (
     StatusCit,
     ZaliczkiCit,
     RodzajKopii,
+    UstawMotyw,
     UstawSkroty,
     WpisKopii,
     WyslijKopie,
     WynikAktualizacji,
+    WynikMotywu,
     WynikSkrotow,
     WynikWysylkiKopii,
     ZalozFirme,
     ZalozonaFirma,
     ZrobKopie,
 )
-from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_skroty
+from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_motyw, zapisz_skroty
 from eliczydlo.silnik.nip import suma_kontrolna_ok
 from eliczydlo.silnik.rejestr_firm import NAZWA_REJESTRU, WpisFirmy, dopisz_firme, sprawdz_nowy_nip, wczytaj_rejestr
 from eliczydlo.przeniesienie import gotowosc
@@ -87,6 +89,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.cit_kwartalne_pozostaly",
     "rdzen.cit_pole_zbedne",
     "rdzen.skroty_zapis",
+    "rdzen.motyw_zapis",
     "rdzen.brak_firmy",
     "operacje.brak_configu",
     "rdzen.wysylka_nieudana",
@@ -746,6 +749,20 @@ def skroty_ustaw(k: KontekstProgramu, p: UstawSkroty) -> WynikSkrotow:
             co_dalej="Popraw plik okno.toml ręcznie i ponów zmianę. Program w nim niczego nie nadpisał.",
         ) from blad
     return WynikSkrotow(wlaczone=p.wlaczone)
+
+
+def motyw_ustaw(k: KontekstProgramu, p: UstawMotyw) -> WynikMotywu:
+    """Zapisuje motyw w `okno.toml` obok danych programu. Ustawienie dotyczy komputera, nie firmy."""
+    plik = k.katalog_danych / PLIK_OKNA
+    try:
+        zapisz_motyw(plik, p.motyw.value)
+    except (BladOkna, OSError) as blad:
+        raise Odmowa(
+            kod="rdzen.motyw_zapis",
+            komunikat=f"Nie udało się zapisać motywu w {plik}: {_powod(blad)}.",
+            co_dalej="Popraw plik okno.toml ręcznie i ponów zmianę. Program w nim niczego nie nadpisał.",
+        ) from blad
+    return WynikMotywu(motyw=p.motyw)
 
 
 def _config_firmy(config: Path | None) -> Path:

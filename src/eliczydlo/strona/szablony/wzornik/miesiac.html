@@ -9,7 +9,7 @@
 {{ tabela(e.pozycje) }}
 {% endblock %}
 {% block panel %}{% if e.wybrany %}{% call panel(e.wybrany.tytul, zamknij=e.adres_listy) %}
-  {{ warianty(e.wybrany.pytanie) }}
+  {% if e.wybrany.pytanie %}{{ warianty(e.wybrany.pytanie) }}{% endif %}
   {{ pary(e.wybrany.dane) }}
   {{ czynnosci(e.wybrany.czynnosci) }}
 {% endcall %}{% endif %}{% endblock %}
