@@ -1,0 +1,97 @@
+opis = "Pożyczka 1000 zł od innej osoby w JDG, umowa 10.03.2027, powołanie 15.09.2027: w kwocie wolnej, podatek 0 zł."
+na_dzien = 2027-09-15
+brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "1000.00"
+pozyczkodawca = "INNY"
+dzien_umowy = 2027-03-10
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "próg czyta się na dzień umowy, a wynik jest już w kroku zwolnienia"
+podstawy = [3]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "INNY"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc", "fakt.prog"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.zwolnienie"]
+wynik = "0"
+podstawy = [3]
+
+[wynik]
+podatek = "0"
+
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "600-RachunekB9x1"
+dzien = 2027-01-01
+skrot = "0e4cee789ff936b4941662057dbceb02987f4339046788ff4fd390b6be3c9729"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "Pożyczka INNY 1000,00 zł, dzień umowy 2027-03-10. Art. 9 pkt 10 lit. d zwalnia pożyczki, których kwota nie przekracza 1000 zł, a 1000,00 zł się w tym mieści. Podstawa 0, podatek 0. Termin 2027-03-24 podany formalnie, bez wpływu na wynik."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 1 pkt 7."

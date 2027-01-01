@@ -1,0 +1,178 @@
+opis = "Kupno rzeczy za 3000 zł i praw za 50 000 zł od spółki z o.o.: rzeczy zwolnione, 500 zł od praw, płaci kupujący do 24.11.2026."
+na_dzien = 2026-11-10
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+[dane]
+rzeczy = "3000.00"
+prawa = "50000.00"
+[[fakt]]
+id = "prog"
+klucz = "pcc.ruchomosci_zwolnienie"
+wartosc = "3000"
+podstawy = [3]
+[[fakt]]
+id = "stawka_praw"
+klucz = "pcc.prawa_stawka"
+wartosc = "0.01"
+podstawy = [4]
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [6]
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. a"
+cytat = "umowy sprzedaży oraz zamiany rzeczy i praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:25"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 1"
+cytat = "przy umowie sprzedaży – wartość rynkowa rzeczy lub prawa majątkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:160"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 6"
+cytat = "sprzedaż rzeczy ruchomych, jeżeli podstawa opodatkowania nie przekracza 3000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:255"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 1 lit. b"
+cytat = "innych praw majątkowych – 1 %"
+tekst = "DU-2000-959.tj-2026-191.txt:201"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 1"
+cytat = "przy umowie sprzedaży – na kupującym"
+tekst = "DU-2000-959.tj-2026-191.txt:141"
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+[[rachunek]]
+krok = "rzeczy"
+dzialanie = "przyjmij"
+z = ["dane.rzeczy"]
+wynik = "3000.00"
+podstawy = [1, 2]
+[[rachunek]]
+krok = "prawa"
+dzialanie = "przyjmij"
+z = ["dane.prawa"]
+wynik = "50000.00"
+podstawy = [2]
+[[rachunek]]
+krok = "podstawa_rzeczy"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.rzeczy"]
+wynik = "3000"
+podstawy = [9]
+[[rachunek]]
+krok = "podstawa_praw"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.prawa"]
+wynik = "50000"
+podstawy = [9]
+[[rachunek]]
+krok = "rzeczy_zwolnione"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podstawa_rzeczy", "fakt.prog"]
+wynik = true
+podstawy = [3]
+[[rachunek]]
+krok = "podatek_rzeczy"
+dzialanie = "zero"
+z = ["krok.podstawa_rzeczy", "fakt.prog"]
+wynik = "0"
+podstawy = [3]
+[[rachunek]]
+krok = "podatek_praw"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_praw", "fakt.stawka_praw"]
+wynik = "500.00"
+podstawy = [4]
+[[rachunek]]
+krok = "podatek_suma"
+dzialanie = "suma"
+z = ["krok.podatek_rzeczy", "krok.podatek_praw"]
+wynik = "500.00"
+podstawy = [3, 4]
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_suma"]
+wynik = "500"
+podstawy = [9]
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.podatek"]
+wynik = "kupujący"
+podstawy = [5]
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-11-24
+podstawy = [6, 7]
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2026-11-24
+podstawy = [8]
+[wynik]
+podstawa_rzeczy = "3000"
+podstawa_praw = "50000"
+podatek = "500"
+[ustalenia]
+rzeczy_zwolnione = true
+platnik = "kupujący"
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "602-RachunekB9x3"
+dzien = 2027-01-01
+skrot = "da627683dbc681bf314f9fec145d980e021999ca6a4490c69f569524d16cbb79"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. a", "DU/2000/959 art. 2 pkt 4 lit. a", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 4 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 7 ust. 3 pkt 1", "DU/2000/959 art. 9 pkt 6", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
+rachunek = "Sprzedaż poza VAT (wydruk). Rzeczy 3000 zł: podstawa nie przekracza 3000 zł (art. 9 pkt 6; próg 3000 zł obowiązuje od 2026-11-03 wg DU 2026/1354 art. 3, na_dzien 2026-11-10), więc rzeczy są zwolnione, a ich podstawa wg pola podstawa_rzeczy wynosi 3000 zł (wartość także gdy zwolnione). Podatek od rzeczy 0 zł. Prawa 50000 zł, stawka 1 % (art. 7 ust. 1 pkt 1 lit. b): 500 zł. Rzeczy i prawa są wyodrębnione, więc nie stosuje się stawki najwyższej (art. 7 ust. 3 pkt 1). Razem 500 zł, płaci kupujący (art. 4 pkt 1). Termin 2026-11-24 (art. 10 ust. 1), bo część niezwolniona (prawa) daje podatek."
+
+[sprawdzenie.wynik]
+"podstawa_rzeczy" = "3000"
+"podstawa_praw" = "50000"
+"podatek" = "500"
+
+[sprawdzenie.ustalenia]
+"rzeczy_zwolnione" = true
+"platnik" = "kupujący"
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 2 pkt 4 lit. a; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 7 ust. 3 pkt 1."

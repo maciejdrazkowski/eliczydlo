@@ -1,0 +1,166 @@
+opis = "Umowa spółki z o.o. w akcie notarialnym z kapitałem 5000 zł i opłatami 250 zł: podatek 24 zł płaci notariusz, bez terminu."
+na_dzien = 2026-11-10
+brak = ["pozyczkodawca", "oprocentowana"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "5000.00"
+oplaty = "250.00"
+forma_umowy = "AKT_NOTARIALNY"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [7]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. a"
+cytat = "przy zawarciu umowy – wartość wkładów do spółki osobowej albo wartość kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:170"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:190"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:191"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców"
+tekst = "DU-2000-959.tj-2026-191.txt:192"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "5000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "250.00"
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "AKT_NOTARIALNY"
+podstawy = [6]
+
+[[rachunek]]
+krok = "oplaty_wieksze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.oplaty", "krok.wartosc"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "4750.00"
+podstawy = [2, 3, 4, 5]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "4750"
+podstawy = [8]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = "notariusz"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "23.75"
+podstawy = [7]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "24"
+podstawy = [8]
+
+[wynik]
+podstawa = "4750"
+podatek = "24"
+
+[ustalenia]
+platnik = "notariusz"
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "594-RachunekPcc4"
+dzien = 2027-01-01
+skrot = "27e4f70f5c39f9a825213aefc98a12ee83813e068bf126e1d3c98b599b8e0e81"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 6 ust. 9 pkt 2", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/2000/959 art. 10 ust. 2", "DU/2000/959 art. 10 ust. 3a pkt 2", "DU/1997/926 art. 63 § 1 (tekst DU/2026/622)"]
+rachunek = "Podstawa 4750 zł, podatek 0,5% = 23,75 → 24 zł. Notariusz jest płatnikiem i pobiera podatek (art. 10 ust. 2), więc podatnik nie składa PCC-3 w 14 dni (art. 10 ust. 1). Notariusz wpłaca podatek do 7. dnia następnego miesiąca (art. 10 ust. 3a pkt 2): 2026-12-07."
+
+[sprawdzenie.wynik]
+"podstawa" = "4750"
+"podatek" = "24"
+
+[sprawdzenie.ustalenia]
+"platnik" = "notariusz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 6 ust. 1 pkt 8 lit. a; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1997/926 art. 63 § 1 (tekst DU/2026/622); DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 10 ust. 3a pkt 2; DU/2000/959 art. 4 pkt 9."

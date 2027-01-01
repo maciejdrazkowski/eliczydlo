@@ -1,0 +1,189 @@
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł w akcie notarialnym, opłaty 500 zł: podstawa 9500 zł, podatek 48 zł płaci notariusz, bez terminu."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "10000.00"
+forma_umowy = "AKT_NOTARIALNY"
+oplaty = "500.00"
+rodzaj_zmiany = "PODWYZSZENIE_KAPITALU"
+czesc_zwolniona = "0.00"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 2"
+cytat = "przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty"
+tekst = "DU-2000-959.tj-2026-191.txt:46"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. b"
+cytat = "przy wniesieniu lub podwyższeniu wkładów do spółki osobowej albo podwyższeniu kapitału zakładowego – wartość wkładów powiększających majątek spółki osobowej albo wartość, o którą podwyższono kapitał zakładowy"
+tekst = "DU-2000-959.tj-2026-191.txt:171"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:190"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:191"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 11 lit. b"
+cytat = "związane z podwyższeniem kapitału zakładowego pokrytego z niezwróconych wspólnikom lub akcjonariuszom dopłat"
+tekst = "DU-2000-959.tj-2026-191.txt:296"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "PODWYZSZENIE_KAPITALU"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "AKT_NOTARIALNY"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "500.00"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "czesc"
+dzialanie = "przyjmij"
+z = ["dane.czesc_zwolniona"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "odliczenia"
+dzialanie = "suma"
+z = ["krok.czesc", "krok.oplaty"]
+wynik = "500.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odliczenia_wieksze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.odliczenia", "dane.wartosc"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.odliczenia"]
+wynik = "9500.00"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "9500"
+podstawy = [8]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "47.500"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "48"
+podstawy = [8]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = "notariusz"
+podstawy = [7]
+
+[wynik]
+podstawa = "9500"
+podatek = "48"
+
+[ustalenia]
+platnik = "notariusz"
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "04174ef439997ad2b222ac19471e0b22ee26a8b252e294f265d535d4b94aebfb"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 2", "DU/1997/926 art. 63 § 1"]
+rachunek = "Podwyższenie 10000,00 zł, notariusz 500 zł odliczony: podstawa 9500 zł, 0,5 % = 47.50 zł, zaokrąglone w górę do 48 zł. Akt notarialny: płaci notariusz, więc termin spółki nie występuje."
+
+[sprawdzenie.wynik]
+"podstawa" = "9500"
+"podatek" = "48"
+
+[sprawdzenie.ustalenia]
+"platnik" = "notariusz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 9 pkt 11 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 1 pkt 2."

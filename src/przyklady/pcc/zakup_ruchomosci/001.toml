@@ -1,0 +1,105 @@
+opis = "Zakup rzeczy ruchomych od osoby prywatnej za 3000 zł mieści się w kwocie zwolnienia, więc podatku nie ma."
+na_dzien = 2026-11-10
+brak = ["pozyczkodawca", "oprocentowana", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "3000.00"
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.ruchomosci_zwolnienie"
+wartosc = "3000"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. a"
+cytat = "umowy sprzedaży oraz zamiany rzeczy i praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:25"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 1"
+cytat = "przy umowie sprzedaży – wartość rynkowa rzeczy lub prawa majątkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:160"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 6"
+cytat = "sprzedaż rzeczy ruchomych, jeżeli podstawa opodatkowania nie przekracza 3000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:255"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "3000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "3000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podstawa", "fakt.prog"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.podstawa", "fakt.prog"]
+wynik = "0"
+podstawy = [4]
+
+[wynik]
+podstawa = "3000"
+podatek = "0"
+
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "594-RachunekPcc4"
+dzien = 2027-01-01
+skrot = "09f7e310718d3be5695325f9e8332353c88f8b3b4cb53fe9367b9684a4362572"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. a", "DU/2000/959 art. 6 ust. 1 pkt 1", "DU/2000/959 art. 9 pkt 6", "DU/2026/1354 art. 3 (zmiana art. 9 pkt 6: 1000 zł → 3000 zł)", "DU/2026/1354 art. 10 (czynności przed wejściem w życie art. 3)", "DU/2026/1354 art. 11 (wejście w życie art. 3 i art. 10 po 14 dniach od ogłoszenia)"]
+rachunek = "Sprzedaż ruchomości za 3000 zł w dniu 2026-11-10: próg z art. 9 pkt 6 to 3000 zł (zmiana obowiązuje od 2026-11-03). 3000 zł nie przekracza 3000 zł, więc zwolniona, podatek 0 zł. Termin nie powstaje przy zwolnieniu."
+
+[sprawdzenie.wynik]
+"podstawa" = "3000"
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/2026/1354 art. 10 (czynności przed wejściem w życie art. 3); DU/2026/1354 art. 11 (wejście w życie art. 3 i art. 10 po 14 dniach od ogłoszenia); DU/2026/1354 art. 3 (zmiana art. 9 pkt 6: 1000 zł → 3000 zł)."

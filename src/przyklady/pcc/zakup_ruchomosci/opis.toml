@@ -1,0 +1,22 @@
+pytanie = "Ile wynosi PCC od zakupu rzeczy ruchomych od osoby prywatnej i do kiedy składa się deklarację? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "wartość rynkowa rzeczy w złotych z groszami"
+pozyczkodawca = "pożyczkodawca, nie dotyczy zakupu"
+oprocentowana = "czy pożyczka jest oprocentowana, nie dotyczy zakupu"
+forma_umowy = "forma umowy spółki, nie dotyczy zakupu"
+oplaty = "opłaty odliczane od podstawy umowy spółki, nie dotyczy zakupu"
+
+[kwoty]
+podstawa = "podstawa opodatkowania zaokrąglona do pełnych złotych"
+podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
+
+[ustalenia]
+zwolnienie = "czy podstawa mieści się w kwocie zwolnienia"
+"pcc.termin_zaplaty" = "dzień terminu po przesunięciu na dzień roboczy"
+"pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]
+"przepisy.brak_reguly" = "dzień czynności jest przed najstarszym przeczytanym tekstem aktu, więc stanu prawnego nie ma"

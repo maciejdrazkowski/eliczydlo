@@ -1,0 +1,79 @@
+opis = "Zakup rzeczy ruchomych za 2000 zł dzień przed najstarszym tekstem aktu: program nie ma stanu prawnego i odmawia."
+na_dzien = 2026-02-15
+brak = ["pozyczkodawca", "oprocentowana", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "2000.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. a"
+cytat = "umowy sprzedaży oraz zamiany rzeczy i praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:25"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 1"
+cytat = "przy umowie sprzedaży – wartość rynkowa rzeczy lub prawa majątkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:160"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 1 lit. a"
+cytat = "nieruchomości, rzeczy ruchomych, prawa użytkowania wieczystego, własnościowego spółdzielczego prawa do lokalu mieszkalnego, spółdzielczego prawa do lokalu użytkowego oraz wynikających z przepisów prawa spółdzielczego: prawa do domu jednorodzinnego oraz prawa do lokalu w małym domu mieszkalnym – 2 %"
+tekst = "DU-2000-959.tj-2026-191.txt:200"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "2000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "2000"
+podstawy = [3]
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = [4]
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "594-RachunekPcc4"
+dzien = 2027-01-01
+skrot = "a4cc96f6f155fe88a1368462f09ca209be9093cd366faa50442ad2bf537dcaaf"
+podstawy = ["DU/2000/959 nagłówek tekstu: stan prawny na 2026-02-16"]
+rachunek = "Dzień czynności 2026-02-15 jest przed najstarszym przeczytanym tekstem DU/2000/959 (stan prawny 2026-02-16), więc stanu prawnego nie ma. Odmowa, wynik pusty."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. a; DU/2000/959 art. 6 ust. 1 pkt 1; DU/2000/959 art. 7 ust. 1 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/2000/959 nagłówek tekstu: stan prawny na 2026-02-16."

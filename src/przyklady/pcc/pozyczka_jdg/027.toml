@@ -1,0 +1,56 @@
+opis = "Pożyczka 10 000 zł od podatnika VAT bez odpowiedzi, czy jest oprocentowana: program nie wie, czy PCC się należy, i odmawia."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "10000.00"
+pozyczkodawca = "PODATNIK_VAT"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. a"
+cytat = "w zakresie, w jakim są opodatkowane podatkiem od towarów i usług"
+tekst = "DU-2000-959.tj-2026-191.txt:90"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. b"
+cytat = "jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności"
+tekst = "DU-2000-959.tj-2026-191.txt:91"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.brak_oprocentowania"
+pole = "oprocentowana"
+z = ["dane.oprocentowana"]
+podstawy = [2]
+
+[autor]
+sesja = "527-P5-PccUsluga"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "da716b4e53c2644e0c403e9cd02fe2f18bc0c6e7b3cbe267fba5d19a0d52b820"
+podstawy = ["DU/2000/959 art. 2 ust. 1 pkt 4 lit. a", "DU/2000/959 art. 1 ust. 1 pkt 1 lit. b"]
+rachunek = "Pożyczka 10000,00 zł od podatnika VAT bez odpowiedzi, czy jest oprocentowana; nie wiadomo, czy leży w VAT (art. 2 ust. 1 pkt 4 lit. a); odmowa brak_oprocentowania."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_oprocentowania"
+pole = "oprocentowana"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 2 pkt 4 lit. a; DU/2000/959 art. 2 pkt 4 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 ust. 1 pkt 4 lit. a."

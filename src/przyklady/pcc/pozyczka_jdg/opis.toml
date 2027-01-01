@@ -1,0 +1,42 @@
+pytanie = "Ile wynosi PCC od pożyczki zaciągniętej przez jednoosobową działalność i kto go płaci? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj_zmiany = "co zmieniono w umowie spółki, tylko przy zmianie umowy; przy pożyczce nie dotyczy"
+czas_uzywania = "na jak długo oddano rzecz do nieodpłatnego używania, tylko przy zmianie umowy; przy pożyczce nie dotyczy"
+czesc_zwolniona = "część podwyższenia zwolniona od PCC, tylko przy zmianie umowy; przy pożyczce nie dotyczy"
+dzien_umowy = "dzień zawarcia pożyczki, tylko przy pożyczce ujawnionej w kontroli; przy zwykłej pożyczce nie dotyczy"
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "kwota pożyczki w złotych z groszami"
+pozyczkodawca = "kto udziela pożyczki: WSPOLNIK, I_GRUPA (małżonek, zstępny, wstępny, pasierb, zięć, synowa, rodzeństwo, ojczym, macocha, teść albo teściowa), PODATNIK_VAT albo INNY (każda inna osoba); pola o rodzinie dotyczą tylko I_GRUPA"
+oprocentowana = "czy pożyczka jest oprocentowana; wymagane przy podatniku VAT, bez odsetek liczy się z podatkiem i zaznacza drugie odczytanie"
+forma_umowy = "forma umowy spółki, nie dotyczy pożyczki"
+oplaty = "opłaty od umowy spółki, nie dotyczy pożyczki"
+wczesniej_od_tej_osoby = "suma pożyczek i darowizn od tej osoby w tym roku i w 5 latach przed nim, z groszami; gdy nie było, 0"
+akt_notarialny = "czy umowę zawarto w formie aktu notarialnego"
+osoba_z_art_4a = "czy pożyczkodawca to małżonek, dziecko, wnuk, rodzic, dziadek, pasierb, brat, siostra, ojczym albo macocha, a biorący ma obywatelstwo UE lub EFTA albo mieszka w takim państwie; zięć, synowa i teściowie nie"
+pieniadze_na_rachunek = "czy pożyczka w pieniądzu wpłynęła na rachunek biorącego w banku albo SKOK lub przekazem pocztowym, z dowodem"
+deklaracja = "stan deklaracji PCC-3 na na_dzien z wydruku, a nie na dzień liczenia: ZLOZONA_W_TERMINIE (złożona w 14 dni), DO_ZLOZENIA (niezłożona, a 14 dni jeszcze trwa), PO_TERMINIE (w 14 dni jej nie złożono); potrzebna tylko przy osobie z art. 4a, z dowodem wpływu pieniędzy i bez aktu notarialnego"
+
+[kwoty]
+podstawa = "podstawa opodatkowania zaokrąglona do pełnych złotych"
+podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
+
+[ustalenia]
+zwolnienie = "czy pożyczka mieści się w kwocie wolnej: przy I_GRUPA razem z wcześniejszymi od tej osoby, przy INNY sama; zwolnienie nadwyżki ponad kwotę wolną dla osoby z art. 4a nie zmienia tej odpowiedzi"
+deklaracja_dla_zwolnienia = "tak, gdy zwolnienie nadwyżki zależy od PCC-3, którą trzeba jeszcze złożyć w trwającym terminie; w innych razach tego ustalenia nie ma"
+platnik = "kto płaci podatek"
+drugie_odczytanie = "czy pożyczka bez odsetek od podatnika VAT liczy się z podatkiem, bo nie wiadomo, czy leży w VAT"
+"pcc.termin_zaplaty" = "dzień, do którego firma składa PCC-3 i płaci, po przesunięciu na dzień roboczy; jest także wtedy, gdy podatek od czynności niezwolnionej po zaokrągleniu wynosi 0 zł; nie ma go przy zwolnieniu, które nie zależy od niezłożonej jeszcze PCC-3, ani gdy podatek pobiera notariusz"
+"pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]
+"pcc.brak_pozyczkodawcy" = "pożyczka zaciągnięta bez wskazanego pożyczkodawcy; pole pozyczkodawca"
+"pcc.brak_oprocentowania" = "pożyczka zaciągnięta od podatnika VAT bez odpowiedzi, czy jest oprocentowana; pole oprocentowana"
+"pcc.jdg_bez_wspolnikow" = "jednoosobowa działalność ma pożyczkę od wspólnika; pole pozyczkodawca"
+"pcc.brak_wczesniejszych" = "nie wiadomo, ile ta osoba pożyczyła albo podarowała wcześniej; pole wczesniej_od_tej_osoby"
+"pcc.brak_aktu" = "ponad kwotę wolną nie wiadomo, czy umowę zawarto u notariusza; pole akt_notarialny; pierwsze pytanie po przekroczeniu kwoty wolnej"
+"pcc.brak_kregu_rodziny" = "ponad kwotę wolną nie wiadomo, czy osoba daje prawo do pełnego zwolnienia; pole osoba_z_art_4a; pytanie po akt_notarialny"
+"pcc.brak_dowodu_przelewu" = "osoba z art. 4a bez wiadomości, czy pieniądze wpłynęły na rachunek; pole pieniadze_na_rachunek; pytanie po osoba_z_art_4a"
+"pcc.brak_deklaracji_rodziny" = "osoba z art. 4a z dowodem wpływu i bez aktu, bez wiadomości o PCC-3; pole deklaracja; ostatnie pytanie"
+"przepisy.brak_reguly" = "dzień czynności jest przed najstarszym przeczytanym tekstem aktu, więc stanu prawnego nie ma"

@@ -1,0 +1,120 @@
+opis = "Podwyższenie kapitału spółki z o.o. o 10 000 zł, część zwolniona 4000 zł i opłaty 6500 zł: odliczenia 10 500 zł są większe niż wartość, program odmawia."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "10000.00"
+forma_umowy = "S24"
+oplaty = "6500.00"
+rodzaj_zmiany = "PODWYZSZENIE_KAPITALU"
+czesc_zwolniona = "4000.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 2"
+cytat = "przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty"
+tekst = "DU-2000-959.tj-2026-191.txt:46"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:190"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 11 lit. b"
+cytat = "związane z podwyższeniem kapitału zakładowego pokrytego z niezwróconych wspólnikom lub akcjonariuszom dopłat"
+tekst = "DU-2000-959.tj-2026-191.txt:296"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 11 lit. c"
+cytat = "związane z podwyższeniem kapitału zakładowego w części dotyczącej wartości, o którą obniżono kapitał zakładowy w następstwie strat poniesionych przez spółkę kapitałową, pod warunkiem że podwyższenie kapitału zakładowego następuje w okresie 4 lat po jego obniżeniu"
+tekst = "DU-2000-959.tj-2026-191.txt:297"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "PODWYZSZENIE_KAPITALU"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "S24"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "6500.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "czesc"
+dzialanie = "przyjmij"
+z = ["dane.czesc_zwolniona"]
+wynik = "4000.00"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "odliczenia"
+dzialanie = "suma"
+z = ["krok.czesc", "krok.oplaty"]
+wynik = "10500.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenia_wieksze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.odliczenia", "dane.wartosc"]
+wynik = true
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.odliczenia_wieksze_niz_wartosc"
+pole = "oplaty"
+z = ["dane.oplaty", "dane.czesc_zwolniona", "dane.wartosc"]
+podstawy = [2]
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "64f7ba435dc67a2896d1f1960c9911d2ea67d8e673cdef8bdac3e040e1a31ec9"
+podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 6 ust. 9 pkt 2", "DU/2000/959 art. 9 pkt 11"]
+rachunek = "Podwyższenie 10000,00 zł: część zwolniona 4000 zł + opłaty 6500 zł = 10500 zł, czyli więcej niż wartość zmiany; odmowa pcc.odliczenia_wieksze_niz_wartosc."
+
+[sprawdzenie.odmowa]
+kod = "pcc.odliczenia_wieksze_niz_wartosc"
+pole = "oplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 2; DU/2000/959 art. 6 ust. 9; DU/2000/959 art. 9 pkt 11 lit. b; DU/2000/959 art. 9 pkt 11 lit. c. Tylko drugi rachunek podaje: DU/2000/959 art. 6 ust. 9 pkt 1; DU/2000/959 art. 6 ust. 9 pkt 2; DU/2000/959 art. 9 pkt 11."

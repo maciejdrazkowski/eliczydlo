@@ -1,0 +1,56 @@
+opis = "Pożyczka od osoby z I grupy bez wiadomości o wcześniejszych kwotach od tej osoby: program odmawia i prosi o wpisanie sumy albo zera."
+na_dzien = 2026-11-10
+brak = ["wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "50000.00"
+pozyczkodawca = "I_GRUPA"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 2"
+cytat = "i w okresie 5 lat poprzedzających ten rok"
+tekst = "DU-1983-207.tj-2026-478.txt:393-394"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[odmowa]
+kod = "pcc.brak_wczesniejszych"
+pole = "wczesniej_od_tej_osoby"
+z = ["dane.wczesniej_od_tej_osoby"]
+podstawy = [2]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "e97e12140f41e2f8b515173dfeeeb4455b8c57d78f706d7def19c01b7f78bfed"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1983/207 art. 9 ust. 2", "DU/1983/207 art. 14 ust. 3 pkt 1"]
+rachunek = "Pożyczka od I_GRUPA na 50000,00 zł; bez wczesniej_od_tej_osoby nie da się ustalić, czy mieści się w kwocie wolnej 36 120 zł (I grupa), więc odmowa brak_wczesniejszych bez wyniku."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_wczesniejszych"
+pole = "wczesniej_od_tej_osoby"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 3 pkt 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/2000/959 art. 9 pkt 10 lit. c."

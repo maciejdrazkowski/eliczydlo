@@ -1,0 +1,71 @@
+opis = "Pożyczka od wspólnika spółki z o.o. na 50 000 zł: art. 9 pkt 10 lit. i, zwolnienie bez podatku i bez terminu."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty", "akt_notarialny"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "50000.00"
+pozyczkodawca = "WSPOLNIK"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. i"
+cytat = "przez wspólnika (akcjonariusza) spółce kapitałowej"
+tekst = "DU-2000-959.tj-2026-191.txt:293"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "przy wspólniku spółki kapitałowej zwolnienie nie zależy od kwoty"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "WSPOLNIK"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.pozyczkodawca"]
+wynik = "0"
+podstawy = [2]
+
+[wynik]
+podatek = "0"
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "602-RachunekB9x3"
+dzien = 2027-01-01
+skrot = "d03e7a91480dd3a39d35a2cdd433b1e893126d0f496df99118b2a905ac7102b2"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 9 pkt 10", "DU/2000/959 art. 9 pkt 10 lit. i"]
+rachunek = "Pożyczka 50000 zł przez wspólnika spółce z o.o. jest zwolniona: art. 9 pkt 10 lit. i (przez wspólnika spółce kapitałowej), bez limitu kwotowego. Zwolnienie: true. Podstawa 0 i podatek 0 zł. Nic nie jest do zapłaty, więc brak płatnika i terminu."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 7; DU/2000/959 art. 9 pkt 10."

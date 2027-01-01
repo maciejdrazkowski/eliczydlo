@@ -1,0 +1,78 @@
+opis = "Umowa spółki z o.o. bez podanej formy: program nie wie, czy to S24 czy akt notarialny, i odmawia."
+na_dzien = 2026-11-10
+brak = ["forma_umowy", "pozyczkodawca", "oprocentowana"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "5000.00"
+oplaty = "250.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. a"
+cytat = "przy zawarciu umowy – wartość wkładów do spółki osobowej albo wartość kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:170"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców"
+tekst = "DU-2000-959.tj-2026-191.txt:192"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota kapitału czeka na ustalenie formy umowy"
+podstawy = [2]
+
+[[pominiete]]
+pole = "oplaty"
+powod = "opłaty czekają na ustalenie formy umowy"
+podstawy = [3]
+
+[odmowa]
+kod = "pcc.brak_formy_umowy"
+pole = "forma_umowy"
+z = ["dane.forma_umowy"]
+podstawy = [4]
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "594-RachunekPcc4"
+dzien = 2027-01-01
+skrot = "9bbce7faaf486e4b5e7878c74fa6fc22f2bfa84a7f329cf8794e186f05cab6b6"
+podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 2"]
+rachunek = "Nie wiadomo, czy umowa jest w S24 czy w akcie notarialnym (brak forma_umowy); od tego zależy płatnik i termin (art. 10 ust. 1–2). Odmowa, wynik pusty. Dla porównania przy S24: (5000 − 250) × 0,5% = 24 zł."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_formy_umowy"
+pole = "forma_umowy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. k; DU/2000/959 art. 6 ust. 1 pkt 8 lit. a; DU/2000/959 art. 6 ust. 9 pkt 2. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 9."

@@ -1,0 +1,163 @@
+opis = "Pożyczka od brata na 50 000 zł bez aktu, bez wiadomości, czy pieniądze wpłynęły na konto: program odmawia i prosi o odpowiedź."
+na_dzien = 2026-11-10
+brak = ["pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "50000.00"
+pozyczkodawca = "I_GRUPA"
+wczesniej_od_tej_osoby = "0"
+akt_notarialny = false
+osoba_z_art_4a = true
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 1 pkt 1"
+cytat = "jeżeli nabywcą jest osoba zaliczona do I grupy podatkowej"
+tekst = "DU-1983-207.tj-2026-478.txt:388"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 2"
+cytat = "i w okresie 5 lat poprzedzających ten rok"
+tekst = "DU-1983-207.tj-2026-478.txt:393-394"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. c"
+cytat = "na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu"
+tekst = "DU-2000-959.tj-2026-191.txt:287"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 4a ust. 1"
+cytat = "przez małżonka, zstępnych, wstępnych, pasierba, rodzeństwo, ojczyma i macochę"
+tekst = "DU-1983-207.tj-2026-478.txt:208"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. b"
+cytat = "udokumentowania otrzymania pieniędzy przez biorącego pożyczkę dowodem przekazania na jego rachunek płatniczy lub na jego inny rachunek w banku"
+tekst = "DU-2000-959.tj-2026-191.txt:280-286"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[fakt]]
+id = "kwota"
+klucz = "pcc.pozyczka_kwota_wolna_i_grupy"
+wartosc = "36120"
+podstawy = [2]
+
+[[fakt]]
+id = "lata"
+klucz = "pcc.pozyczka_sumowanie_lata"
+wartosc = "5"
+podstawy = [3]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "I_GRUPA"
+podstawy = [4]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "50000.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej_od_tej_osoby"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "sumowanie"
+dzialanie = "ustal"
+z = ["fakt.lata", "krok.wczesniej"]
+wynik = "rok pożyczki i lata przed nim"
+podstawy = [3]
+
+[[rachunek]]
+krok = "razem"
+dzialanie = "suma"
+z = ["krok.wartosc", "krok.wczesniej"]
+wynik = "50000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.razem", "fakt.kwota"]
+wynik = false
+podstawy = [4, 2, 3]
+
+[[rachunek]]
+krok = "notariusz_nie"
+dzialanie = "ustal"
+z = ["dane.akt_notarialny"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
+krok = "krag"
+dzialanie = "ustal"
+z = ["dane.osoba_z_art_4a"]
+wynik = true
+podstawy = [7]
+
+[odmowa]
+kod = "pcc.brak_dowodu_przelewu"
+pole = "pieniadze_na_rachunek"
+z = ["dane.pieniadze_na_rachunek"]
+podstawy = [8]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "4318837fe366f18ef92a345318cf324a96ade094657eb4cff9fd6f8bba140231"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. b tiret 2", "DU/1983/207 art. 4a ust. 1 pkt 2"]
+rachunek = "Osoba z art. 4a (osoba_z_art_4a = true), bez aktu notarialnego; 13880 zł ponad kwotę wolną 36 120 zł wymaga dowodu wpływu pieniędzy na rachunek, którego brak; odmowa brak_dowodu_przelewu."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_dowodu_przelewu"
+pole = "pieniadze_na_rachunek"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/1983/207 art. 9 ust. 2; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. b; DU/2000/959 art. 9 pkt 10 lit. c. Tylko drugi rachunek podaje: DU/1983/207 art. 4a ust. 1 pkt 2; DU/2000/959 art. 9 pkt 10 lit. b tiret 2."

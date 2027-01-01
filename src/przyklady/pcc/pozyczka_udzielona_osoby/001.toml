@@ -1,0 +1,84 @@
+opis = "Pożyczka 5000 zł udzielona przez osobę w jednoosobowej działalności: płaci biorący pożyczkę, firma 0 zł."
+na_dzien = 2026-11-10
+brak = ["pozyczkodawca", "oprocentowana", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UDZIELONA"
+wartosc = "5000.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 7"
+cytat = "przy umowie pożyczki i umowie depozytu nieprawidłowego – na biorącym pożyczkę lub przechowawcy"
+tekst = "DU-2000-959.tj-2026-191.txt:147"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "5000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.wartosc"]
+wynik = "biorący pożyczkę, jeżeli podlega ona PCC"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.platnik"]
+wynik = "0"
+podstawy = [3]
+
+[wynik]
+podatek = "0"
+
+[ustalenia]
+platnik = "biorący pożyczkę, jeżeli podlega ona PCC"
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "602-RachunekB9x3"
+dzien = 2027-01-01
+skrot = "fb1b91a0b4606a1926202aedfd873ab0e242e1661459412052b97ded61595ae6"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 4 pkt 7", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "Firma (JDG) udziela osobie fizycznej pożyczki 5000 zł: umowa pożyczki podlega PCC (art. 1 ust. 1 pkt 1 lit. b). Obowiązek ciąży na biorącym (art. 4 pkt 7). Zwolnienie z lit. d nie działa (ponad 1000 zł); wydruk nie podaje relacji osobistej, więc zwolnienia z lit. b/c nie przyjęto. Podatek biorącego 0,5% x 5000 = 25 zł (art. 6 ust. 1 pkt 7, art. 7 ust. 1 pkt 4), płaci go biorący. Pole podatek wg kontraktu to podatek firmy udzielającej pożyczki: firma nie jest obowiązana, więc 0 zł. Wydruk nie zawiera pola terminu."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"platnik" = "biorący pożyczkę, jeżeli podlega ona PCC"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 9 pkt 10 lit. d."

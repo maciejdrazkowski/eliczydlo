@@ -1,0 +1,19 @@
+pytanie = "Ile PCC płaci kupujący, gdy kupuje rzeczy i prawa majątkowe od firmy, a sprzedaż nie podlega VAT (na przykład sprzedaż całego przedsiębiorstwa)? Sprzedaż z VAT jest poza tym pytaniem. Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rzeczy = "wartość rynkowa rzeczy ruchomych w złotych z groszami, 0 gdy nie ma rzeczy"
+prawa = "wartość rynkowa praw majątkowych w złotych z groszami, 0 gdy nie ma praw"
+
+[kwoty]
+podstawa_rzeczy = "wartość rzeczy zaokrąglona do pełnych złotych, także gdy rzeczy są zwolnione"
+podstawa_praw = "podstawa opodatkowania praw zaokrąglona do pełnych złotych"
+podatek = "podatek kupującego do zapłaty zaokrąglony do pełnych złotych"
+
+[ustalenia]
+rzeczy_zwolnione = "czy rzeczy mieszczą się w zwolnieniu z art. 9 pkt 6"
+platnik = "kto płaci podatek: kupujący"
+"pcc.termin_zaplaty" = "dzień terminu po przesunięciu na dzień roboczy"
+"pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]

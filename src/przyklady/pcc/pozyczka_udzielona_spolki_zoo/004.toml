@@ -1,0 +1,72 @@
+opis = "Pożyczka udzielona przez spółkę z o.o. bez odpowiedzi, czy jest oprocentowana: program odmawia."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "pozyczkodawca", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UDZIELONA"
+wartosc = "5000.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. a"
+cytat = "w zakresie, w jakim są opodatkowane podatkiem od towarów i usług"
+tekst = "DU-2000-959.tj-2026-191.txt:90"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 43 ust. 1 pkt 38"
+cytat = "usługi udzielania kredytów lub pożyczek pieniężnych"
+tekst = "DU-2004-535.tj-2026-1263.txt:1662"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wpływa na odmowę przed odpowiedzią o oprocentowaniu"
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.brak_oprocentowania"
+pole = "oprocentowana"
+z = ["dane.oprocentowana"]
+podstawy = [3, 4]
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "596-RachunekPcc6"
+dzien = 2027-01-01
+skrot = "0e7782944da91b176a417508e337b116e68d9a62c19d1e8806f2a6716a74b631"
+podstawy = ["DU/2000/959 art. 2 pkt 4 lit. b", "DU/2004/535 art. 43 ust. 1 pkt 38"]
+rachunek = "Odmowa pcc.brak_oprocentowania (pole oprocentowana): nie podano, czy pożyczka 5000 zł jest oprocentowana, a od tego zależy wyłączenie z PCC (art. 2 pkt 4 lit. b); wynik i ustalenia puste."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_oprocentowania"
+pole = "oprocentowana"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 2 pkt 4 lit. b."

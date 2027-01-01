@@ -1,0 +1,73 @@
+opis = "Pożyczka 10 000 zł od wspólnika spółki z o.o.: art. 9 pkt 10 lit. i, zwolnienie bez podatku i bez terminu."
+na_dzien = 2027-09-15
+brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "WSPOLNIK"
+dzien_umowy = 2027-03-10
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. i"
+cytat = "przez wspólnika (akcjonariusza) spółce kapitałowej"
+tekst = "DU-2000-959.tj-2026-191.txt:293"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "przy wspólniku spółki kapitałowej zwolnienie nie zależy od kwoty"
+podstawy = [2]
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "przy wspólniku spółki kapitałowej dzień umowy nie wpływa na wynik"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "WSPOLNIK"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.pozyczkodawca"]
+wynik = "0"
+podstawy = [2]
+
+[wynik]
+podatek = "0"
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "600-RachunekB9x1"
+dzien = 2027-01-01
+skrot = "c74d8d3fdd6a0fffd61e1259e9783a95fe364a73939db36d2794d5f96c26a732"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. b", "DU/2000/959 art. 9 pkt 10 lit. i"]
+rachunek = "Pożyczka WSPOLNIK dla spółki z o.o. (SPOLKA_ZOO, spółka kapitałowa), 10000,00 zł, dzień umowy 2027-03-10. Art. 9 pkt 10 lit. i zwalnia pożyczkę udzieloną spółce kapitałowej przez wspólnika, bez dodatkowych warunków. Podstawa 0, podatek 0. Odmowy pcc.ujawniona_od_wspolnika nie stosuję: dotyczy spółki cywilnej (art. 1 ust. 3 pkt 1). Pole zwolnienie pominięte, bo wydruk nie definiuje kwoty wolnej dla WSPOLNIKA."
+
+[sprawdzenie.wynik]
+"podatek" = "0"

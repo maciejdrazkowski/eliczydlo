@@ -1,0 +1,201 @@
+opis = "Pożyczka 5000 zł od osoby z I grupy podatkowej w spółce z o.o.: spółka nie jest osobą z I grupy, więc zwolnienie z lit. c nie działa, a kwota ponad 1000 zł wyklucza lit. d; podatek 25 zł płatny do 24.11.2026."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "5000.00"
+pozyczkodawca = "I_GRUPA"
+akt_notarialny = false
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.pozyczka_stawka"
+wartosc = "0.005"
+podstawy = [5]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [7]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. c"
+cytat = "na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu"
+tekst = "DU-2000-959.tj-2026-191.txt:287"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 4"
+cytat = "od umowy pożyczki oraz depozytu nieprawidłowego – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:206"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 7"
+cytat = "przy umowie pożyczki i umowie depozytu nieprawidłowego – na biorącym pożyczkę lub przechowawcy"
+tekst = "DU-2000-959.tj-2026-191.txt:147"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "5000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "I_GRUPA"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.wartosc", "fakt.prog"]
+wynik = false
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "akt"
+dzialanie = "ustal"
+z = ["dane.akt_notarialny"]
+wynik = false
+podstawy = [11]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "5000"
+podstawy = [10]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "25.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-11-24
+podstawy = [7, 8]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2026-11-24
+podstawy = [9]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "25"
+podstawy = [10]
+
+[wynik]
+podstawa = "5000"
+podatek = "25"
+
+[ustalenia]
+zwolnienie = false
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "602-RachunekB9x3"
+dzien = 2027-01-01
+skrot = "7c5235004e93cbcee0afe1ada20693b98788529c2f0436eec759ae42692021db"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 9 pkt 10 lit. d", "DU/2000/959 art. 6 ust. 1 pkt 7", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 10 ust. 1", "DU/1983/207 art. 14 ust. 2", "DU/1983/207 art. 9 ust. 1 pkt 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "Pożyczka 5000 zł od osoby z I grupy (krewny albo powinowaty wspólnika) do spółki z o.o. Lit. c wymaga, by obie strony były osobami z I grupy; spółka kapitałowa nią nie jest (SDiD art. 14 ust. 2, osobisty stosunek do osoby), więc kwota 36120 zł (SDiD art. 9 ust. 1 pkt 1) nie zwalnia. Lit. d (do 1000 zł) też nie. Zwolnienie false. Podatek 0,5% x 5000 = 25 zł. Termin 2026-11-24; płatnik pominięty (bez aktu)."
+
+[sprawdzenie.wynik]
+"podstawa" = "5000"
+"podatek" = "25"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 4 pkt 7. Tylko drugi rachunek podaje: DU/1983/207 art. 14 ust. 2; DU/1983/207 art. 9 ust. 1 pkt 1."

@@ -1,0 +1,102 @@
+opis = "Pożyczka 10 000 zł od innej osoby w JDG, nie wiadomo, czy podatek zapłacono przed powołaniem: program odmawia i pyta o zapłatę."
+na_dzien = 2027-09-15
+brak = ["wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "podatek_zaplacony"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "INNY"
+dzien_umowy = 2027-03-10
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.pozyczka_zwolnienie"
+wartosc = "1000"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 5 pkt 1"
+cytat = "a należny podatek od tych czynności nie został zapłacony"
+tekst = "DU-2000-959.tj-2026-191.txt:220"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "INNY"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc", "fakt.prog"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["dane.wartosc"]
+wynik = "10000"
+podstawy = [5]
+
+[odmowa]
+kod = "pcc.brak_zaplaty_podatku"
+pole = "podatek_zaplacony"
+z = ["dane.podatek_zaplacony"]
+podstawy = [4]
+
+[autor]
+sesja = "571-PccPrzyklady"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "601-RachunekB9x2"
+dzien = 2027-01-01
+skrot = "df3d240ff76531b7b025fe3512770c2273684c8700112b1ee55e4cf7d00b3aa5"
+podstawy = ["DU/2000/959 art. 7 ust. 5 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 9 pkt 10 lit. d"]
+rachunek = "INNY, 10000 zł (> 1000 zł, brak zwolnienia). Stawka zależy od zapłaty przed powołaniem: niezapłacony podatek to 20 % (art. 7 ust. 5 pkt 1) = 2000 zł, zapłacony to 0 zł do zapłaty. Wydruk nie podaje podatek_zaplacony, więc odmowa bez wyniku. Akt notarialny też nie jest podany, ale nie ma dla niego kodu w odmowach ujawnionej."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_zaplaty_podatku"
+pole = "podatek_zaplacony"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4."

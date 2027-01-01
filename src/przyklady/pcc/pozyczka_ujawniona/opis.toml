@@ -1,0 +1,40 @@
+pytanie = "Ile PCC trzeba jeszcze zapłacić od pożyczki, na którą podatnik powołał się przed organem w toku czynności sprawdzających, kontroli albo postępowania podatkowego, i do kiedy?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+oprocentowana = "czy pożyczka jest oprocentowana; wymagane przy PODATNIK_VAT, bez odsetek liczy się ją jak pożyczkę od innej osoby i zaznacza drugie odczytanie"
+forma_umowy = "forma umowy spółki, nie dotyczy pożyczki"
+oplaty = "opłaty od umowy spółki, nie dotyczy pożyczki"
+rodzaj_zmiany = "co zmieniono w umowie spółki, tylko przy zmianie umowy; przy pożyczce nie dotyczy"
+czas_uzywania = "na jak długo oddano rzecz do nieodpłatnego używania, tylko przy zmianie umowy; przy pożyczce nie dotyczy"
+czesc_zwolniona = "część podwyższenia zwolniona od PCC, tylko przy zmianie umowy; przy pożyczce nie dotyczy"
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "kwota pożyczki w złotych z groszami"
+pozyczkodawca = "kto udziela pożyczki: WSPOLNIK, I_GRUPA (małżonek, zstępny, wstępny, pasierb, zięć, synowa, rodzeństwo, ojczym, macocha, teść albo teściowa), PODATNIK_VAT albo INNY (każda inna osoba); pola o rodzinie dotyczą tylko I_GRUPA"
+dzien_umowy = "dzień zawarcia pożyczki, od którego liczy się próg i termin"
+wczesniej_od_tej_osoby = "suma pożyczek i darowizn od tej osoby w tym roku i w 5 latach przed nim, z groszami; gdy nie było, 0"
+akt_notarialny = "czy umowę zawarto w formie aktu notarialnego"
+osoba_z_art_4a = "czy pożyczkodawca to małżonek, dziecko, wnuk, rodzic, dziadek, pasierb, brat, siostra, ojczym albo macocha, a biorący ma obywatelstwo UE lub EFTA albo mieszka w takim państwie; zięć, synowa i teściowie nie"
+pieniadze_na_rachunek = "czy pożyczka w pieniądzu wpłynęła na rachunek biorącego w banku albo SKOK lub przekazem pocztowym, z dowodem"
+podatek_zaplacony = "czy przed powołaniem się na pożyczkę zapłacono cały należny podatek, a po terminie także odsetki; podatek pobrany przez notariusza jest zapłacony; zapłata częściowa to nie; wymagane, gdy stawka zależy od art. 7 ust. 5 pkt 1"
+deklaracja = "stan deklaracji PCC-3 na na_dzien z wydruku: ZLOZONA_W_TERMINIE, DO_ZLOZENIA albo PO_TERMINIE; to warunek zwolnienia z art. 9 pkt 10 lit. b, a nie dowód zapłaty; potrzebny tylko przy osobie z art. 4a, z dowodem wpływu pieniędzy i bez aktu notarialnego"
+
+[kwoty]
+podstawa = "kwota, od której liczy się stawkę, po odjęciu części zwolnionej, zaokrąglona do pełnych złotych"
+podatek = "kwota, którą biorący ma jeszcze zapłacić, w pełnych złotych; nie wchodzi do niej podatek pobrany wcześniej przez notariusza ani zapłacony przed powołaniem"
+
+[ustalenia]
+zwolnienie = "czy pożyczka mieści się w kwocie wolnej: przy I_GRUPA razem z wcześniejszymi od tej osoby, przy INNY sama; zwolnienie nadwyżki ponad kwotę wolną dla osoby z art. 4a nie zmienia tej odpowiedzi"
+platnik = "kto pobrał podatek, gdy umowę zawarto w formie aktu notarialnego: notariusz"
+drugie_odczytanie = "czy pożyczka bez odsetek od podatnika VAT liczy się z podatkiem, bo nie wiadomo, czy leży w VAT"
+"pcc.termin_zaplaty" = "termin liczony od dnia zawarcia pożyczki, po przesunięciu na dzień roboczy"
+"pcc.termin_po_powolaniu" = "termin liczony od dnia powołania się na umowę, gdy minęło pięć lat od końca roku, w którym upłynął termin płatności; przy pożyczkodawcy spoza rodziny program przyjmuje, że PCC-3 nie złożono"
+
+[odmowy]
+"pcc.brak_dnia_umowy" = "nie podano dnia zawarcia pożyczki; pole dzien_umowy"
+"pcc.umowa_po_powolaniu" = "umowa jest późniejsza niż powołanie się na nią przed organem; pole dzien_umowy"
+"pcc.ujawniona_od_wspolnika" = "pożyczka wspólnika dla spółki cywilnej to zmiana umowy spółki, program nie liczy dla niej stawki 20 %; pole pozyczkodawca"
+"przepisy.brak_wartosci" = "dzień umowy jest przed najstarszym przeczytanym tekstem, więc wartości progu i stawki na ten dzień nie ma"
+"pcc.deklaracja_w_kontroli" = "podano DO_ZLOZENIA tam, gdzie deklaracja jest potrzebna; przy pożyczce ujawnionej trzeba wybrać, czy PCC-3 złożono w terminie, czy nie; pole deklaracja; kod nie oznacza braku odpowiedzi"
+"pcc.brak_zaplaty_podatku" = "stawka zależy od tego, czy należny podatek zapłacono przed powołaniem się na pożyczkę, a tego nie podano; gdy przepis o stawce tego nie wymaga, odmowy nie ma; pole podatek_zaplacony"
+"pcc.brak_oprocentowania" = "pożyczka od podatnika VAT bez odpowiedzi, czy jest oprocentowana; pole oprocentowana"

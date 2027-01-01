@@ -1,0 +1,230 @@
+opis = "Oddanie spółce przez wspólnika rzeczy wartej 50 000 zł do nieodpłatnego używania na czas nieokreślony, 10 lat, bez opłat: podstawa 20 000 zł, podatek 100 zł do 17.03.2027."
+na_dzien = 2027-03-03
+brak = ["forma_umowy", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "50000.00"
+oplaty = "0.00"
+rodzaj_zmiany = "UZYWANIE_NIEODPLATNE"
+czas_uzywania = "NIEOKRESLONY_10_LAT"
+
+[[fakt]]
+id = "udzial"
+klucz = "pcc.uzywanie_udzial"
+wartosc = "0.04"
+podstawy = [2]
+
+[[fakt]]
+id = "lata"
+klucz = "pcc.uzywanie_nieokreslone_lata"
+wartosc = "10"
+podstawy = [3]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [6]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [7]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki, pożyczkę udzieloną spółce przez wspólnika, dopłaty oraz oddanie przez wspólnika spółce rzeczy lub praw majątkowych do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:45"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. e"
+cytat = "przy oddaniu spółce rzeczy lub praw majątkowych do nieodpłatnego używania – roczna wartość nieodpłatnego używania, którą przyjmuje się w wysokości 4 % wartości rynkowej rzeczy lub prawa majątkowego oddanego do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:174"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 6 pkt 1"
+cytat = "wartość świadczeń za lat 10"
+tekst = "DU-2000-959.tj-2026-191.txt:184"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 7"
+cytat = "W przypadku zawarcia umowy, o której mowa w ust. 1 pkt 8 lit. e, na czas nieokreślony, przepis ust. 6 stosuje się odpowiednio"
+tekst = "DU-2000-959.tj-2026-191.txt:186"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:190"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "UZYWANIE_NIEODPLATNE"
+podstawy = [2]
+
+[[rachunek]]
+krok = "czas"
+dzialanie = "przyjmij"
+z = ["dane.czas_uzywania"]
+wynik = "NIEOKRESLONY_10_LAT"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "50000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "50000.00"
+podstawy = [2, 5]
+
+[[rachunek]]
+krok = "roczna"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_surowa", "fakt.udzial"]
+wynik = "2000.0000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "okres"
+dzialanie = "iloczyn"
+z = ["krok.roczna", "fakt.lata"]
+wynik = "20000.0000"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.okres"]
+wynik = "20000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "100.000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "100"
+podstawy = [9]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2027-03-17
+podstawy = [7, 8]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2027-03-17
+podstawy = [8]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.rodzaj_zmiany"]
+wynik = "wspólnicy solidarnie"
+podstawy = [7]
+
+[wynik]
+podstawa = "20000"
+podatek = "100"
+
+[ustalenia]
+platnik = "wspólnicy solidarnie"
+"pcc.termin_zaplaty" = 2027-03-17
+"pcc.termin_zaplaty.ustawowy" = 2027-03-17
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "596-RachunekPcc6"
+dzien = 2027-01-01
+skrot = "cf66ea0bf10d14783cf850a93f443da4e7c8d76214d937ab2112b88f42d6b278"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. e", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 6 ust. 6 pkt 1", "DU/2000/959 art. 6 ust. 7", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1", "DU/1951/28 art. 1 pkt 1"]
+rachunek = "Nieodpłatne używanie na czas nieokreślony, wariant 10 lat: 10 × 2000 zł = 20 000 zł (art. 6 ust. 7 i ust. 6 pkt 1), 20 000 × 0,5 % (art. 7 ust. 1 pkt 9) = 100 zł; płacą wspólnicy solidarnie; termin 2027-03-17."
+
+[sprawdzenie.wynik]
+"podstawa" = "20000"
+"podatek" = "100"
+
+[sprawdzenie.ustalenia]
+"platnik" = "wspólnicy solidarnie"
+"pcc.termin_zaplaty" = 2027-03-17
+"pcc.termin_zaplaty.ustawowy" = 2027-03-17
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1; DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 5 ust. 2."

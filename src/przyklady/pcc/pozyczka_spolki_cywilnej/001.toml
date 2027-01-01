@@ -1,0 +1,181 @@
+opis = "Pożyczka od wspólnika w spółce cywilnej na 1099,99 zł: zmiana umowy bez progu, podatek 6 zł płacą wspólnicy solidarnie do 24.11.2026."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty", "akt_notarialny"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "1099.99"
+pozyczkodawca = "WSPOLNIK"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [4]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [7]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. d"
+cytat = "przy pożyczce udzielonej spółce przez wspólnika – kwota lub wartość pożyczki"
+tekst = "DU-2000-959.tj-2026-191.txt:173"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "pożyczkę udzieloną spółce przez wspólnika"
+tekst = "DU-2000-959.tj-2026-191.txt:45"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 9"
+cytat = "przy umowie spółki cywilnej – na wspólnikach, a przy pozostałych umowach spółki – na spółce"
+tekst = "DU-2000-959.tj-2026-191.txt:149"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 5 ust. 2"
+cytat = "zobowiązanymi solidarnie do zapłaty podatku są odpowiednio te podmioty, strony umowy zamiany albo wspólnicy spółki cywilnej"
+tekst = "DU-2000-959.tj-2026-191.txt:152"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "1099.99"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "WSPOLNIK"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "1100"
+podstawy = [10]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "5.50"
+podstawy = [4]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.pozyczkodawca"]
+wynik = "wspólnicy solidarnie"
+podstawy = [5, 6]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-11-24
+podstawy = [7, 8]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2026-11-24
+podstawy = [9]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "6"
+podstawy = [10]
+
+[wynik]
+podstawa = "1100"
+podatek = "6"
+
+[ustalenia]
+platnik = "wspólnicy solidarnie"
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "602-RachunekB9x3"
+dzien = 2027-01-01
+skrot = "0c72b1b34f3d5e34d8f837c82644fe875aaf757f1e848902c4269f3b05328cc3"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. d", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1997/926 art. 63 § 1"]
+rachunek = "Pożyczka wspólnika spółce cywilnej to zmiana umowy spółki (art. 1 ust. 3 pkt 1), opodatkowana 0,5% (art. 7 ust. 1 pkt 9) od kwoty pożyczki (art. 6 ust. 1 pkt 8 lit. d). Zwolnienie z art. 9 pkt 10 lit. i dotyczy tylko spółki kapitałowej, więc nie działa. Podstawa: 1099,99 zł zaokrąglone do 1100 zł (Ord. art. 63 § 1). Podatek: 0,5% x 1100 = 5,50 zł, zaokrąglone do 6 zł. Termin: 2026-11-10 + 14 dni = 2026-11-24 (wtorek, bez przesunięcia). Płatnicy: wspólnicy solidarnie (art. 4 pkt 9, art. 5 ust. 2)."
+
+[sprawdzenie.wynik]
+"podstawa" = "1100"
+"podatek" = "6"
+
+[sprawdzenie.ustalenia]
+"platnik" = "wspólnicy solidarnie"
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 3 ust. 1 pkt 1."

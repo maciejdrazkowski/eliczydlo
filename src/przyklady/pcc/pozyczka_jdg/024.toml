@@ -1,0 +1,177 @@
+opis = "Pożyczka od brata z przelewem na konto bez aktu, bez wiadomości, co z deklaracją PCC-3: program odmawia i prosi o zaznaczenie stanu deklaracji."
+na_dzien = 2026-11-10
+brak = ["deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "50000.00"
+pozyczkodawca = "I_GRUPA"
+wczesniej_od_tej_osoby = "0"
+akt_notarialny = false
+osoba_z_art_4a = true
+pieniadze_na_rachunek = true
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 1 pkt 1"
+cytat = "jeżeli nabywcą jest osoba zaliczona do I grupy podatkowej"
+tekst = "DU-1983-207.tj-2026-478.txt:388"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 2"
+cytat = "i w okresie 5 lat poprzedzających ten rok"
+tekst = "DU-1983-207.tj-2026-478.txt:393-394"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. c"
+cytat = "na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu"
+tekst = "DU-2000-959.tj-2026-191.txt:287"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 4a ust. 1"
+cytat = "przez małżonka, zstępnych, wstępnych, pasierba, rodzeństwo, ojczyma i macochę"
+tekst = "DU-1983-207.tj-2026-478.txt:208"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. b"
+cytat = "w wysokości przekraczającej kwotę, określoną w art. 9 ust. 1 pkt 1 tej ustawy, pod warunkiem:"
+tekst = "DU-2000-959.tj-2026-191.txt:272"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. b"
+cytat = "w terminie 14 dni od daty dokonania czynności, z wyłączeniem przypadku, gdy umowa została zawarta w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:275-279"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[fakt]]
+id = "kwota"
+klucz = "pcc.pozyczka_kwota_wolna_i_grupy"
+wartosc = "36120"
+podstawy = [2]
+
+[[fakt]]
+id = "lata"
+klucz = "pcc.pozyczka_sumowanie_lata"
+wartosc = "5"
+podstawy = [3]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "I_GRUPA"
+podstawy = [4]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "50000.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej_od_tej_osoby"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "sumowanie"
+dzialanie = "ustal"
+z = ["fakt.lata", "krok.wczesniej"]
+wynik = "rok pożyczki i lata przed nim"
+podstawy = [3]
+
+[[rachunek]]
+krok = "razem"
+dzialanie = "suma"
+z = ["krok.wartosc", "krok.wczesniej"]
+wynik = "50000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.razem", "fakt.kwota"]
+wynik = false
+podstawy = [4, 2, 3]
+
+[[rachunek]]
+krok = "notariusz_nie"
+dzialanie = "ustal"
+z = ["dane.akt_notarialny"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
+krok = "krag"
+dzialanie = "ustal"
+z = ["dane.osoba_z_art_4a"]
+wynik = true
+podstawy = [7]
+
+[[rachunek]]
+krok = "dowod"
+dzialanie = "ustal"
+z = ["dane.pieniadze_na_rachunek"]
+wynik = true
+podstawy = [8]
+
+[odmowa]
+kod = "pcc.brak_deklaracji_rodziny"
+pole = "deklaracja"
+z = ["dane.deklaracja"]
+podstawy = [8, 9]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "4ae0b321df1bb1fab7ccb3dc879ea65241b3ff5a8bb8667606a67f9a7676f03f"
+podstawy = ["DU/2000/959 art. 9 pkt 10 lit. b tiret 1", "DU/1983/207 art. 4a ust. 1 pkt 1"]
+rachunek = "Osoba z art. 4a, dowód wpływu pieniędzy jest (pieniadze_na_rachunek = true), bez aktu notarialnego; zwolnienie 13880 zł ponad kwotę wolną zależy od PCC-3, a stan deklaracji (pole deklaracja) nie jest podany; odmowa brak_deklaracji_rodziny bez wyniku."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_deklaracji_rodziny"
+pole = "deklaracja"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 4a ust. 1; DU/1983/207 art. 9 ust. 1 pkt 1; DU/1983/207 art. 9 ust. 2; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 1 pkt 7; DU/2000/959 art. 9 pkt 10 lit. b; DU/2000/959 art. 9 pkt 10 lit. c. Tylko drugi rachunek podaje: DU/1983/207 art. 4a ust. 1 pkt 1; DU/2000/959 art. 9 pkt 10 lit. b tiret 1."

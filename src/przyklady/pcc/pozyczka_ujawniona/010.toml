@@ -1,0 +1,80 @@
+opis = "Pożyczka 10 000 zł od wspólnika w spółce cywilnej: program odmawia, bo dla spółki cywilnej to zmiana umowy spółki, a nie pożyczka ze stawką 20 %."
+na_dzien = 2027-09-15
+brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "WSPOLNIK"
+dzien_umowy = 2027-03-10
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "pożyczkę udzieloną spółce przez wspólnika"
+tekst = "DU-2000-959.tj-2026-191.txt:45"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. d"
+cytat = "przy pożyczce udzielonej spółce przez wspólnika – kwota lub wartość pożyczki"
+tekst = "DU-2000-959.tj-2026-191.txt:173"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo odmowa jest przed podstawą"
+podstawy = [3]
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "dzień umowy nie wpływa na odmowę wspólnika w spółce cywilnej"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "WSPOLNIK"
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.ujawniona_od_wspolnika"
+pole = "pozyczkodawca"
+z = ["dane.pozyczkodawca"]
+podstawy = [2, 3]
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "600-RachunekB9x1"
+dzien = 2027-01-01
+skrot = "7d2dbe2a6f6a16cb63f0336e0483bac1281616d757bb01093df1b4d427fb4370"
+podstawy = ["DU/2000/959 art. 1 ust. 3 pkt 1"]
+rachunek = "Odmowa: pożyczka WSPOLNIK dla spółki cywilnej (SPOLKA_CYWILNA, 10000,00 zł) jest zmianą umowy spółki (art. 1 ust. 3 pkt 1), a program nie liczy dla niej stawki 20 %."
+
+[sprawdzenie.odmowa]
+kod = "pcc.ujawniona_od_wspolnika"
+pole = "pozyczkodawca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 8 lit. d."

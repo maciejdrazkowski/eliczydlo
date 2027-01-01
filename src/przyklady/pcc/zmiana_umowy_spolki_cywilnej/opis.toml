@@ -1,0 +1,26 @@
+pytanie = "Ile wynosi PCC od zmiany umowy spółki cywilnej: wkładu albo oddania rzeczy do używania, kto go płaci i do kiedy składa się deklarację? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "wartość zmiany w złotych z groszami: wkładu, dopłaty albo cała wartość rynkowa rzeczy, którą wspólnik oddał spółce do używania"
+forma_umowy = "forma zmiany: pisemna albo akt notarialny"
+oplaty = "wynagrodzenie notariusza z VAT za akt, który zwiększa majątek spółki (wkład, dopłata); 0, gdy aktu nie ma; spółka cywilna nie ma opłaty za wpis do rejestru przedsiębiorców"
+rodzaj_zmiany = "co zmieniono w umowie: wkład, podwyższenie kapitału, dopłata albo używanie"
+czas_uzywania = "OKRESLONY (podstawą jest jedna wartość roczna, długość okresu nie jest potrzebna), NIEOKRESLONY_10_LAT (podatnik wybrał wartość za 10 lat) albo NIEOKRESLONY_W_MIARE (podatnik wybrał rozliczenie w miarę wykonywania umowy)"
+czesc_zwolniona = "część podwyższenia zwolniona od PCC, dotyczy tylko podwyższenia kapitału"
+
+[kwoty]
+podstawa = "podstawa opodatkowania zaokrąglona do pełnych złotych"
+podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
+
+[ustalenia]
+platnik = "kto płaci podatek: wspólnicy solidarnie"
+"pcc.termin_zaplaty" = "dzień terminu po przesunięciu na dzień roboczy"
+"pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]
+"pcc.zmiana_nie_dotyczy_formy" = "podwyższenie kapitału nie dotyczy spółki cywilnej; pole rodzaj_zmiany"
+"pcc.brak_czasu_uzywania" = "pole czas_uzywania jest puste"
+"pcc.oplaty_bez_odliczenia" = "podano opłaty większe od 0, a ustawa nie pozwala ich odliczyć przy tej zmianie albo formie; pole oplaty"
+"pcc.uzywanie_w_miare" = "program nie prowadzi rozliczenia w miarę wykonywania umowy użyczenia na czas nieokreślony; pole czas_uzywania"

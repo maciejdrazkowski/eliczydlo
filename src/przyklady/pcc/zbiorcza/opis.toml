@@ -1,0 +1,16 @@
+pytanie = "Ile wynosi PCC z jednej zbiorczej deklaracji za miesiąc i do kiedy ją złożyć oraz zapłacić? Stan liczy się na na_dzien z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+czynnosci = "niecofnięte czynności z danego miesiąca (zakup albo pożyczka zaciągnięta z terminem firmy), każda z dniem i podatkiem; usługa podaje je według dnia i numeru"
+
+[kwoty]
+podatek_razem = "suma podatków z czynności objętych zbiorczą deklaracją"
+
+[ustalenia]
+"pcc.termin_zbiorczy" = "dzień terminu zbiorczej deklaracji po przesunięciu na dzień roboczy"
+"pcc.termin_zbiorczy.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]
+"pcc.zbiorcza_za_dlugo" = "między pierwszą a ostatnią czynnością minęło więcej niż 14 dni"
+"pcc.zbiorcza_za_malo" = "w miesiącu jest mniej niż trzy czynności"

@@ -1,0 +1,24 @@
+pytanie = "Ile wynosi PCC od pożyczki zaciągniętej przez spółkę z o.o. i kto go płaci? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "kwota pożyczki w złotych z groszami"
+pozyczkodawca = "kto udziela pożyczki: WSPOLNIK, I_GRUPA (krewny albo powinowaty wspólnika, który sam nie jest wspólnikiem), PODATNIK_VAT albo INNY"
+oprocentowana = "czy pożyczka jest oprocentowana; wymagane przy PODATNIK_VAT, przy innych nie dotyczy"
+forma_umowy = "forma umowy spółki, nie dotyczy pożyczki"
+oplaty = "opłaty od umowy spółki, nie dotyczy pożyczki"
+akt_notarialny = "czy umowę zawarto w formie aktu notarialnego; przy pożyczce od innej osoby albo podatnika VAT ponad kwotę wolną, a przy akcie płatnikiem jest notariusz"
+
+[kwoty]
+podstawa = "podstawa opodatkowania zaokrąglona do pełnych złotych"
+podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
+
+[ustalenia]
+zwolnienie = "czy pożyczka mieści się w kwocie wolnej, którą ustawa daje temu biorącemu"
+platnik = "kto płaci podatek: notariusz, gdy umowa jest w formie aktu notarialnego; bez aktu ustalenia nie ma"
+"pcc.termin_zaplaty" = "dzień, do którego firma składa PCC-3 i płaci, po przesunięciu na dzień roboczy; jest także wtedy, gdy podatek od czynności niezwolnionej po zaokrągleniu wynosi 0 zł; nie ma go przy zwolnieniu, które nie zależy od niezłożonej jeszcze PCC-3, ani gdy podatek pobiera notariusz"
+"pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]
+"pcc.brak_aktu" = "pożyczka od innej osoby albo podatnika VAT ponad kwotę wolną bez odpowiedzi, czy umowę zawarto u notariusza; pole akt_notarialny"

@@ -1,0 +1,17 @@
+pytanie = "Czy jednoosobowa działalność liczy PCC od umowy spółki? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "wartość wkładów w złotych z groszami"
+pozyczkodawca = "nie dotyczy umowy spółki"
+oprocentowana = "nie dotyczy umowy spółki"
+forma_umowy = "forma umowy spółki, nie wiadomo przed wyborem"
+oplaty = "opłaty od umowy spółki, nie wiadomo przed wyborem"
+
+[kwoty]
+
+[ustalenia]
+
+[odmowy]
+"pcc.umowa_spolki_jdg" = "jednoosobowa działalność nie zawiera umowy spółki; odmowa bez pola, bo decyduje cecha firmy, a nie dana czynności"

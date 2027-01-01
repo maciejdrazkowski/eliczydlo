@@ -1,0 +1,18 @@
+pytanie = "Czy pożyczka udzielona przez jednoosobową działalność podlega PCC i kto płaci podatek? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "kwota pożyczki udzielonej w złotych z groszami"
+pozyczkodawca = "nie dotyczy pożyczki udzielonej przez firmę"
+oprocentowana = "nie dotyczy pożyczki udzielonej przez osobę prowadzącą działalność"
+forma_umowy = "forma umowy spółki, nie dotyczy pożyczki"
+oplaty = "opłaty od umowy spółki, nie dotyczy pożyczki"
+
+[kwoty]
+podatek = "podatek firmy udzielającej pożyczki, do zapłaty"
+
+[ustalenia]
+platnik = "kto płaci podatek od pożyczki: biorący pożyczkę, jeżeli podlega ona PCC"
+
+[odmowy]

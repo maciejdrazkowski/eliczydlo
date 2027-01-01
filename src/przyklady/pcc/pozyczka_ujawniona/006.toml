@@ -1,0 +1,67 @@
+opis = "Pożyczka 10 000 zł od innej osoby w JDG, umowa 10.02.2026, sprzed najstarszego przeczytanego tekstu: program nie zna wartości na ten dzień i odmawia."
+na_dzien = 2027-09-15
+brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "INNY"
+dzien_umowy = 2026-02-10
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. d"
+cytat = "na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:288"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo próg na dzień umowy nie jest znany"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "INNY"
+podstawy = [2]
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.dzien_umowy"]
+podstawy = [2]
+
+[autor]
+sesja = "494-P5-PccPrzykl2ab"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "600-RachunekB9x1"
+dzien = 2027-01-01
+skrot = "81803e6a2f969096e1be42c648c4c4515d34bcd0b0f388326aa9c5e2ed094868"
+podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 7 ust. 5 pkt 1"]
+rachunek = "Odmowa: dzień umowy 2026-02-10 jest przed stanem prawnym najstarszego przeczytanego tekstu ustawy o PCC (DU/2026/191, stan 2026-02-16). Stawki na ten dzień nie ma w przeczytanych tekstach, więc nie liczę."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_wartosci"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 9 pkt 10 lit. d. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4; DU/2000/959 art. 7 ust. 5 pkt 1."

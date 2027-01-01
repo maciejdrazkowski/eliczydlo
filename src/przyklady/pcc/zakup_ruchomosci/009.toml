@@ -1,0 +1,192 @@
+opis = "Zakup rzeczy ruchomych od osoby prywatnej za 10 000 zł przez spółkę z o.o.: podatek 200 zł, dzień ustawowy 24.12.2026 przesunięty na 28.12.2026."
+na_dzien = 2026-12-10
+brak = ["pozyczkodawca", "oprocentowana", "forma_umowy", "oplaty"]
+dni_wolne = [2026-12-24, 2026-12-25]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAKUP_OD_OSOBY_PRYWATNEJ"
+wartosc = "10000.00"
+
+[[fakt]]
+id = "prog"
+klucz = "pcc.ruchomosci_zwolnienie"
+wartosc = "3000"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.ruchomosci_stawka"
+wartosc = "0.02"
+podstawy = [5]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. a"
+cytat = "umowy sprzedaży oraz zamiany rzeczy i praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:25"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 1"
+cytat = "przy umowie sprzedaży – wartość rynkowa rzeczy lub prawa majątkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:160"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 6"
+cytat = "sprzedaż rzeczy ruchomych, jeżeli podstawa opodatkowania nie przekracza 3000 zł"
+tekst = "DU-2000-959.tj-2026-191.txt:255"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 1 lit. a"
+cytat = "nieruchomości, rzeczy ruchomych, prawa użytkowania wieczystego, własnościowego spółdzielczego prawa do lokalu mieszkalnego, spółdzielczego prawa do lokalu użytkowego oraz wynikających z przepisów prawa spółdzielczego: prawa do domu jednorodzinnego oraz prawa do lokalu w małym domu mieszkalnym – 2 %"
+tekst = "DU-2000-959.tj-2026-191.txt:200"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1951/28"
+jednostka = "art. 1 pkt 1 lit. ka"
+cytat = "24 grudnia – Wigilia Bożego Narodzenia"
+tekst = "DU-1951-28.tj-2025-296.txt:48"
+
+[[podstawa]]
+eli = "DU/1951/28"
+jednostka = "art. 1 pkt 1 lit. l"
+cytat = "25 grudnia – pierwszy dzień Bożego Narodzenia"
+tekst = "DU-1951-28.tj-2025-296.txt:50"
+
+[[podstawa]]
+eli = "DU/1951/28"
+jednostka = "art. 1 pkt 1 lit. m"
+cytat = "26 grudnia – drugi dzień Bożego Narodzenia"
+tekst = "DU-1951-28.tj-2025-296.txt:51"
+
+[[podstawa]]
+eli = "DU/1951/28"
+jednostka = "art. 1 pkt 2"
+cytat = "niedziele"
+tekst = "DU-1951-28.tj-2025-296.txt:52"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.wartosc"]
+wynik = "10000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podstawa", "fakt.prog"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "200.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-12-24
+podstawy = [6, 7]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2026-12-28
+podstawy = [8, 9, 10, 11, 12]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "200"
+podstawy = [3]
+
+[wynik]
+podstawa = "10000"
+podatek = "200"
+
+[ustalenia]
+zwolnienie = false
+"pcc.termin_zaplaty" = 2026-12-28
+"pcc.termin_zaplaty.ustawowy" = 2026-12-24
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "594-RachunekPcc4"
+dzien = 2027-01-01
+skrot = "852568183abf1a72ba862378dc957a3e4e5c741126118e9d30a6edb81584fd77"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. a", "DU/2000/959 art. 6 ust. 1 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 1 lit. a", "DU/2000/959 art. 9 pkt 6", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 12 § 1 (tekst DU/2026/622)", "DU/1997/926 art. 12 § 5 (tekst DU/2026/622)", "DU/1951/28 art. 1 pkt 1 lit. ka (24 grudnia – Wigilia)", "DU/1951/28 art. 1 pkt 1 lit. l (25 grudnia)", "DU/1951/28 art. 1 pkt 1 lit. m (26 grudnia)", "DU/1951/28 art. 1 pkt 2 (niedziele)"]
+rachunek = "Zakup 10000 zł > 3000 zł: 2% = 200 zł. 14. dzień wypada 2026-12-24 (czwartek, Wigilia – dzień wolny od pracy), po przesunięciu przez 25–26 XII i niedzielę 27 XII termin to poniedziałek 2026-12-28 (art. 12 § 5 Ord.)."
+
+[sprawdzenie.wynik]
+"podstawa" = "10000"
+"podatek" = "200"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"pcc.termin_zaplaty" = 2026-12-28
+"pcc.termin_zaplaty.ustawowy" = 2026-12-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1951/28 art. 1 pkt 1 lit. ka; DU/1951/28 art. 1 pkt 1 lit. l; DU/1951/28 art. 1 pkt 1 lit. m; DU/1951/28 art. 1 pkt 2; DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1 lit. ka (24 grudnia – Wigilia); DU/1951/28 art. 1 pkt 1 lit. l (25 grudnia); DU/1951/28 art. 1 pkt 1 lit. m (26 grudnia); DU/1951/28 art. 1 pkt 2 (niedziele); DU/1997/926 art. 12 § 1 (tekst DU/2026/622); DU/1997/926 art. 12 § 5 (tekst DU/2026/622)."

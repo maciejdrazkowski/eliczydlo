@@ -1,0 +1,75 @@
+opis = "Pożyczka 10 000 zł od podatnika VAT z odsetkami: pożyczka leży w VAT, program liczy 0 zł."
+na_dzien = 2027-09-15
+brak = ["wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "podatek_zaplacony"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "PODATNIK_VAT"
+oprocentowana = true
+dzien_umowy = 2027-03-10
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. a"
+cytat = "w zakresie, w jakim są opodatkowane podatkiem od towarów i usług"
+tekst = "DU-2000-959.tj-2026-191.txt:90"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "PODATNIK_VAT"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oprocentowana"
+dzialanie = "przyjmij"
+z = ["dane.oprocentowana"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.oprocentowana"]
+wynik = "0"
+podstawy = [2]
+
+[wynik]
+podatek = "0"
+
+[autor]
+sesja = "571-PccPrzyklady"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "601-RachunekB9x2"
+dzien = 2027-01-01
+skrot = "945ee6ecc8dc4703eaa8b062dc849501fd50090085f0315ddf21a4debc3cb424"
+podstawy = ["DU/2000/959 art. 2 ust. 1 pkt 4 lit. b", "DU/2004/535 art. 43 ust. 1 pkt 38"]
+rachunek = "PODATNIK_VAT, pożyczka oprocentowana: udzielanie pożyczek to usługa zwolniona z VAT (art. 43 ust. 1 pkt 38 ustawy o VAT), więc art. 2 ust. 1 pkt 4 lit. b PCC wyłącza podatek. Podstawa 0, podatek 0. Akt i podatek_zaplacony nie wpływają na wynik, więc ich brak nie jest odmową. Płatnik i termin pominięte, bo nic nie jest do zapłaty."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a. Tylko drugi rachunek podaje: DU/2000/959 art. 2 ust. 1 pkt 4 lit. b; DU/2004/535 art. 43 ust. 1 pkt 38."

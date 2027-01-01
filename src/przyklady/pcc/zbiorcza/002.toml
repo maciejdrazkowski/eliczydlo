@@ -1,0 +1,179 @@
+opis = "Trzy zakupy w marcu, ostatni 15 marca, czyli ostatni dzień mieszczący się w 14 dniach od pierwszego: zbiorcza deklaracja płaci 300 zł do 7 kwietnia."
+na_dzien = 2027-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+czynnosci = [
+  { czynnosc_id = "1", dzien = 2027-03-01, podatek = "80.00" },
+  { czynnosc_id = "2", dzien = 2027-03-05, podatek = "100.00" },
+  { czynnosc_id = "3", dzien = 2027-03-15, podatek = "120.00" },
+]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "co najmniej trzech czynności cywilnoprawnych obejmujących umowę pożyczki lub umowę sprzedaży rzeczy ruchomych lub praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "a ostatnia z tych czynności zostanie dokonana przed upływem 14 dni od dnia dokonania pierwszej z nich"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "w terminie do 7. dnia miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "minimum"
+klucz = "pcc.zbiorcza_min"
+wartosc = "3"
+podstawy = [1]
+
+[[fakt]]
+id = "okno"
+klucz = "pcc.zbiorcza_okno"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [2]
+
+[[fakt]]
+id = "termin_miesiecy"
+klucz = "pcc.termin_zbiorczy"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [3]
+
+[[fakt]]
+id = "termin_dzien"
+klucz = "pcc.termin_zbiorczy"
+czesc = "dzien"
+wartosc = "7"
+podstawy = [3]
+
+[[rachunek]]
+krok = "czynnosc_1"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czynnosc_2"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czynnosc_3"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba_12"
+dzialanie = "suma"
+z = ["krok.czynnosc_1", "krok.czynnosc_2"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba"
+dzialanie = "suma"
+z = ["krok.liczba_12", "krok.czynnosc_3"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wystarczajaco"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.liczba", "fakt.minimum"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "okno_koniec"
+dzialanie = "przesun:DNI"
+z = ["dane.czynnosci.0.dzien", "fakt.okno"]
+wynik = 2027-03-15
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_oknie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.czynnosci.2.dzien", "krok.okno_koniec"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek_12"
+dzialanie = "suma"
+z = ["dane.czynnosci.0.podatek", "dane.czynnosci.1.podatek"]
+wynik = "180.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_razem"
+dzialanie = "suma"
+z = ["krok.podatek_12", "dane.czynnosci.2.podatek"]
+wynik = "300.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pcc.termin_zbiorczy.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "fakt.termin_miesiecy", "fakt.termin_dzien"]
+wynik = 2027-04-07
+podstawy = [3]
+
+[[rachunek]]
+krok = "pcc.termin_zbiorczy"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zbiorczy.ustawowy"]
+wynik = 2027-04-07
+podstawy = [4]
+
+[wynik]
+podatek_razem = "300.00"
+
+[ustalenia]
+"pcc.termin_zbiorczy" = 2027-04-07
+"pcc.termin_zbiorczy.ustawowy" = 2027-04-07
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "593-RachunekPcc3"
+dzien = 2027-01-01
+skrot = "b102f6b8fdc1e0091f3826ae08cda37e60bcaa4aa022df416e787453177f630c"
+podstawy = ["DU/2000/959 art. 10 ust. 1a", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/1951/28 art. 1 pkt 1 i 2"]
+rachunek = "Marzec 2027: 3 czynności (01.03, 05.03, 15.03). Między pierwszą a ostatnią minęło 14 dni, czyli nie więcej niż 14 wg wydruku. Podatek 80 + 100 + 120 = 300 zł. Termin 2027-04-07."
+
+[sprawdzenie.wynik]
+"podatek_razem" = "300.00"
+
+[sprawdzenie.ustalenia]
+"pcc.termin_zbiorczy" = 2027-04-07
+"pcc.termin_zbiorczy.ustawowy" = 2027-04-07
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1 i 2; DU/1997/926 art. 12 § 1."

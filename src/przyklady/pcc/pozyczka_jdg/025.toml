@@ -1,0 +1,64 @@
+opis = "Pożyczka od osoby z I grupy zawarta 15 lutego 2026, przed najstarszym tekstem przepisów w programie: program nie ma reguły i odmawia."
+na_dzien = 2026-02-15
+brak = ["wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "50000.00"
+pozyczkodawca = "I_GRUPA"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 3 ust. 1 pkt 1"
+cytat = "z chwilą dokonania czynności cywilnoprawnej"
+tekst = "DU-2000-959.tj-2026-191.txt:132"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "odmowa zapada przed przeliczeniem kwoty, bo dzień jest przed najstarszym tekstem"
+podstawy = [2]
+
+[[pominiete]]
+pole = "pozyczkodawca"
+powod = "odmowa zapada przed wyborem pożyczkodawcy, bo dzień jest przed najstarszym tekstem"
+podstawy = [2]
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = [2]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "595-RachunekPcc5"
+dzien = 2027-01-01
+skrot = "aa0797be0372321716d09f3a18ab15de45b3085e1466abf4dd31443920d8b39a"
+podstawy = ["DU/2000/959 stan prawny najstarszego przeczytanego tekstu: 2026-02-16 (meta.json)"]
+rachunek = "Dzień czynności 2026-02-15 jest przed stanem prawnym najstarszego przeczytanego tekstu ustawy o PCC (2026-02-16), więc stanu prawnego nie ma; odmowa przepisy.brak_reguly. Wydruk nie podaje też wczesniej_od_tej_osoby (I_GRUPA)."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 3 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/2000/959 stan prawny najstarszego przeczytanego tekstu: 2026-02-16 (meta.json)."

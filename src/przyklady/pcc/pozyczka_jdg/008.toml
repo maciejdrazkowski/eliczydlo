@@ -1,0 +1,138 @@
+opis = "Pożyczka od osoby z I grupy na dokładnie 36 120 zł, czyli kwotę wolną: zwolnienie działa, podatku i terminu nie ma."
+na_dzien = 2026-11-10
+brak = ["akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "36120.00"
+pozyczkodawca = "I_GRUPA"
+wczesniej_od_tej_osoby = "0"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 1 pkt 1"
+cytat = "jeżeli nabywcą jest osoba zaliczona do I grupy podatkowej"
+tekst = "DU-1983-207.tj-2026-478.txt:388"
+
+[[podstawa]]
+eli = "DU/1983/207"
+jednostka = "art. 9 ust. 2"
+cytat = "i w okresie 5 lat poprzedzających ten rok"
+tekst = "DU-1983-207.tj-2026-478.txt:393-394"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 9 pkt 10 lit. c"
+cytat = "na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu"
+tekst = "DU-2000-959.tj-2026-191.txt:287"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[fakt]]
+id = "kwota"
+klucz = "pcc.pozyczka_kwota_wolna_i_grupy"
+wartosc = "36120"
+podstawy = [2]
+
+[[fakt]]
+id = "lata"
+klucz = "pcc.pozyczka_sumowanie_lata"
+wartosc = "5"
+podstawy = [3]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "I_GRUPA"
+podstawy = [4]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "36120.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej_od_tej_osoby"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "sumowanie"
+dzialanie = "ustal"
+z = ["fakt.lata", "krok.wczesniej"]
+wynik = "rok pożyczki i lata przed nim"
+podstawy = [3]
+
+[[rachunek]]
+krok = "razem"
+dzialanie = "suma"
+z = ["krok.wartosc", "krok.wczesniej"]
+wynik = "36120.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.razem", "fakt.kwota"]
+wynik = true
+podstawy = [4, 2, 3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.razem", "fakt.kwota"]
+wynik = "0"
+podstawy = [4]
+
+[wynik]
+podatek = "0"
+
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "591-RachunekPcc1"
+dzien = 2027-01-01
+skrot = "96c77eab018b7f03b373adfebe8a5aa131f195e1789efbbe874ff7cdc627bcef"
+podstawy = ["DU/1983/207 art. 9 ust. 1 pkt 1", "DU/2000/959 art. 9 pkt 10 lit. c", "DU/2000/959 art. 7 ust. 1 pkt 4", "DU/2000/959 art. 6 ust. 1 pkt 7"]
+rachunek = "I grupa: 36120,00 zł + wcześniej 0 zł = 36120 zł, nie przekracza kwoty wolnej 36120 zł (spadki art. 9 ust. 1 pkt 1); zwolnione, podatek 0 zł."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1983/207 art. 9 ust. 2; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4."

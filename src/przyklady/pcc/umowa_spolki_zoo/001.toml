@@ -1,0 +1,194 @@
+opis = "Umowa spółki z o.o. w S24 z kapitałem 5000 zł i opłatami 250 zł: podatek 24 zł płatny do 24.11.2026."
+na_dzien = 2026-11-10
+brak = ["pozyczkodawca", "oprocentowana"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "5000.00"
+oplaty = "250.00"
+forma_umowy = "S24"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [6]
+
+[[fakt]]
+id = "liczba"
+klucz = "pcc.termin_zaplaty"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [7]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. a"
+cytat = "przy zawarciu umowy – wartość wkładów do spółki osobowej albo wartość kapitału zakładowego"
+tekst = "DU-2000-959.tj-2026-191.txt:170"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9"
+cytat = "Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się"
+tekst = "DU-2000-959.tj-2026-191.txt:190"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców"
+tekst = "DU-2000-959.tj-2026-191.txt:192"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego"
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1"
+cytat = "w terminie 14 dni od dnia powstania obowiązku podatkowego"
+tekst = "DU-2000-959.tj-2026-191.txt:315"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "5000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "250.00"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "S24"
+podstawy = [5]
+
+[[rachunek]]
+krok = "oplaty_wieksze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.oplaty", "krok.wartosc"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "4750.00"
+podstawy = [2, 3, 4]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "4750"
+podstawy = [10]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "23.75"
+podstawy = [6]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-11-24
+podstawy = [7, 8]
+
+[[rachunek]]
+krok = "pcc.termin_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.pcc.termin_zaplaty.ustawowy"]
+wynik = 2026-11-24
+podstawy = [9]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "24"
+podstawy = [10]
+
+[wynik]
+podstawa = "4750"
+podatek = "24"
+
+[ustalenia]
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "594-RachunekPcc4"
+dzien = 2027-01-01
+skrot = "18ac6b10f64cb253086cfd32ead299dc0bf13ff810710da5feb2cdffb83fbc24"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 1 lit. k", "DU/2000/959 art. 3 ust. 1 pkt 1", "DU/2000/959 art. 4 pkt 9", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. a", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 6 ust. 9 pkt 2", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 1", "DU/1997/926 art. 63 § 1 (tekst DU/2026/622)", "DU/1997/926 art. 12 § 1 (tekst DU/2026/622)", "DU/1997/926 art. 12 § 5 (tekst DU/2026/622)"]
+rachunek = "Podstawa 5000 − 250 = 4750 zł (art. 6 ust. 9). 0,5% × 4750 = 23,75 zł, po zaokrągleniu 24 zł (art. 63 § 1 Ord.). Płaci spółka (art. 4 pkt 9). PCC-3 i wpłata do 2026-11-24 (14 dni, art. 10 ust. 1; wtorek)."
+
+[sprawdzenie.wynik]
+"podstawa" = "4750"
+"podatek" = "24"
+
+[sprawdzenie.ustalenia]
+"pcc.termin_zaplaty" = 2026-11-24
+"pcc.termin_zaplaty.ustawowy" = 2026-11-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/1997/926 art. 63 § 1; DU/2000/959 art. 10 ust. 2; DU/2000/959 art. 6 ust. 9. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 (tekst DU/2026/622); DU/1997/926 art. 12 § 5 (tekst DU/2026/622); DU/1997/926 art. 63 § 1 (tekst DU/2026/622); DU/2000/959 art. 3 ust. 1 pkt 1; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 9 pkt 1."

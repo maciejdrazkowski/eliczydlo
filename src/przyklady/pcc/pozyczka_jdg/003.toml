@@ -1,0 +1,71 @@
+opis = "Pożyczka oprocentowana od podatnika VAT w jednoosobowej działalności: leży poza PCC, podatku nie ma i terminu nie ma."
+na_dzien = 2026-11-10
+brak = ["forma_umowy", "oplaty", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "10000.00"
+pozyczkodawca = "PODATNIK_VAT"
+oprocentowana = true
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. a"
+cytat = "w zakresie, w jakim są opodatkowane podatkiem od towarów i usług"
+tekst = "DU-2000-959.tj-2026-191.txt:90"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. b"
+cytat = "jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności"
+tekst = "DU-2000-959.tj-2026-191.txt:91"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "przy podatniku VAT kwota pożyczki nie wchodzi do wniosku"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["dane.pozyczkodawca"]
+wynik = "0"
+podstawy = [2, 3]
+
+[wynik]
+podatek = "0"
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "591-RachunekPcc1"
+dzien = 2027-01-01
+skrot = "bebbe9fd5f0cc83ff639a8660d145266db4b7bf08ca362f81a97e2916c9e3102"
+podstawy = ["DU/2000/959 art. 2 pkt 4 lit. b", "DU/2004/535 art. 43 ust. 1 pkt 38", "DU/2000/959 art. 7 ust. 1 pkt 4"]
+rachunek = "Pożyczkodawca to podatnik VAT, pożyczka oprocentowana: udzielenie pożyczki odpłatnej jest zwolnione z VAT (art. 43 ust. 1 pkt 38 ustawy o VAT), więc PCC nie podlega (art. 2 pkt 4 lit. b); podatek 0 zł."
+
+[sprawdzenie.wynik]
+"podatek" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4; DU/2004/535 art. 43 ust. 1 pkt 38."

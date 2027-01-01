@@ -1,0 +1,75 @@
+opis = "Pożyczka 10 000 zł od podatnika VAT bez odpowiedzi, czy jest oprocentowana: program odmawia."
+na_dzien = 2027-09-15
+brak = ["oprocentowana", "podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "10000.00"
+pozyczkodawca = "PODATNIK_VAT"
+dzien_umowy = 2027-03-10
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 2 pkt 4 lit. a"
+cytat = "w zakresie, w jakim są opodatkowane podatkiem od towarów i usług"
+tekst = "DU-2000-959.tj-2026-191.txt:90"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 43 ust. 1 pkt 38"
+cytat = "usługi udzielania kredytów lub pożyczek pieniężnych"
+tekst = "DU-2004-535.tj-2026-1263.txt:1662"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wpływa na odmowę przed odpowiedzią o oprocentowaniu"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozyczkodawca"
+dzialanie = "przyjmij"
+z = ["dane.pozyczkodawca"]
+wynik = "PODATNIK_VAT"
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.brak_oprocentowania"
+pole = "oprocentowana"
+z = ["dane.oprocentowana"]
+podstawy = [2, 3]
+
+[autor]
+sesja = "571-PccPrzyklady"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "601-RachunekB9x2"
+dzien = 2027-01-01
+skrot = "5da7e99042d94d0f14112f41fb303a3655577f97f9036a249bafb1426abf7cac"
+podstawy = ["DU/2000/959 art. 2 ust. 1 pkt 4 lit. b", "DU/2004/535 art. 43 ust. 1 pkt 38"]
+rachunek = "PODATNIK_VAT, nie wiadomo, czy pożyczka jest oprocentowana. Od tego zależy, czy PCC w ogóle występuje (art. 2 ust. 1 pkt 4 lit. b PCC z art. 43 ust. 1 pkt 38 VAT). Dopiero wtedy ma znaczenie podatek_zaplacony (art. 7 ust. 5 pkt 1), którego też brak. Odmowa kodem brak_oprocentowania, bo to bramka; brak_zaplaty_podatku jest drugim brakującym polem."
+
+[sprawdzenie.odmowa]
+kod = "pcc.brak_oprocentowania"
+pole = "oprocentowana"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 2 pkt 4 lit. a. Tylko drugi rachunek podaje: DU/2000/959 art. 2 ust. 1 pkt 4 lit. b."

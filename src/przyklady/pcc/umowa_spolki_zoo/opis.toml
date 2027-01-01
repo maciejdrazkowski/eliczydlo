@@ -1,0 +1,24 @@
+pytanie = "Ile wynosi PCC od umowy spółki z o.o., kto go płaci i do kiedy składa się deklarację? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "kapitał zakładowy albo wartość wkładów w złotych z groszami"
+pozyczkodawca = "nie dotyczy umowy spółki"
+oprocentowana = "nie dotyczy umowy spółki"
+forma_umowy = "forma umowy: S24 albo akt notarialny"
+oplaty = "opłaty odliczane od kapitału: opłata sądowa i koszt notariusza z VAT"
+
+[kwoty]
+podstawa = "kapitał pomniejszony o opłaty, zaokrąglony do pełnych złotych"
+podatek = "podatek do zapłaty zaokrąglony do pełnych złotych"
+
+[ustalenia]
+platnik = "kto płaci podatek: przy akcie notarialnym notariusz"
+"pcc.termin_zaplaty" = "dzień terminu po przesunięciu na dzień roboczy"
+"pcc.termin_zaplaty.ustawowy" = "dzień terminu przed przesunięciem na dzień roboczy"
+
+[odmowy]
+"pcc.brak_formy_umowy" = "nie wiadomo, czy umowa jest zawarta w S24, czy w akcie notarialnym; pole forma_umowy"
+"pcc.brak_oplat" = "nie podano opłat odliczanych od podstawy; pole oplaty"
+"pcc.oplaty_wieksze_niz_kapital" = "opłaty są większe niż kapitał; pole oplaty"

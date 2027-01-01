@@ -1,0 +1,54 @@
+opis = "Umowa spółki w jednoosobowej działalności: umowy spółki tu nie ma, program nie liczy podatku."
+na_dzien = 2026-11-10
+brak = ["forma_umowy", "oplaty", "pozyczkodawca", "oprocentowana"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_SPOLKI"
+wartosc = "5000.00"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. k"
+cytat = "umowy spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:35"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1a pkt 1"
+cytat = "spółka osobowa – spółkę: cywilną, jawną, partnerską, komandytową lub komandytowo-akcyjną"
+tekst = "DU-2000-959.tj-2026-191.txt:66"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "jednoosobowa działalność nie zawiera umowy spółki, kapitał nie wchodzi do rachunku"
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.umowa_spolki_jdg"
+z = []
+podstawy = [1, 2]
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "596-RachunekPcc6"
+dzien = 2027-01-01
+skrot = "72cac27fae7a7f8c8505434bb42641d2463fc2ece74c0c4ac79b3cb2cc59bf16"
+podstawy = ["DU/2000/959 art. 1a pkt 1", "DU/2000/959 art. 1 ust. 1 pkt 1 lit. k"]
+rachunek = "Jednoosobowa działalność nie zawiera umowy spółki (spółka osobowa to m.in. spółka cywilna, art. 1a pkt 1; umowa spółki, art. 1 ust. 1 pkt 1 lit. k); odmowa pcc.umowa_spolki_jdg bez pola."
+
+[sprawdzenie.odmowa]
+kod = "pcc.umowa_spolki_jdg"

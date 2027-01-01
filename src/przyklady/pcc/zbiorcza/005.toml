@@ -1,0 +1,79 @@
+opis = "Trzy zakupy w marcu, ale środkowy wycofany: zostają dwa, więc zbiorcza odmawia i każdy zakup składa się osobno."
+na_dzien = 2027-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+czynnosci = [
+  { czynnosc_id = "1", dzien = 2027-03-01, podatek = "80.00" },
+  { czynnosc_id = "3", dzien = 2027-03-10, podatek = "120.00" },
+]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "co najmniej trzech czynności cywilnoprawnych obejmujących umowę pożyczki lub umowę sprzedaży rzeczy ruchomych lub praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "a ostatnia z tych czynności zostanie dokonana przed upływem 14 dni od dnia dokonania pierwszej z nich"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[fakt]]
+id = "minimum"
+klucz = "pcc.zbiorcza_min"
+wartosc = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czynnosc_1"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czynnosc_2"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba"
+dzialanie = "suma"
+z = ["krok.czynnosc_1", "krok.czynnosc_2"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek_okna"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.0.dzien"]
+wynik = 2027-03-01
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.zbiorcza_za_malo"
+z = ["krok.liczba", "fakt.minimum", "krok.poczatek_okna"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "593-RachunekPcc3"
+dzien = 2027-01-01
+skrot = "2270d7e543ffc7297084eb8caa63080a47cb210d115f9bfd653d04c7ee33d632"
+podstawy = ["DU/2000/959 art. 10 ust. 1a"]
+rachunek = "W marcu 2027 są 2 niecofnięte czynności (01.03 i 10.03), a zbiorcza wymaga co najmniej trzech. Czynność nr 2 jest cofnięta i nie liczy się."
+
+[sprawdzenie.odmowa]
+kod = "pcc.zbiorcza_za_malo"

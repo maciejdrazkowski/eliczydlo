@@ -1,0 +1,73 @@
+opis = "Pożyczka od wspólnika w jednoosobowej działalności: jednoosobowa działalność nie ma wspólników, program odmawia."
+na_dzien = 2026-11-10
+brak = ["oprocentowana", "forma_umowy", "oplaty", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona", "dzien_umowy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_ZACIAGNIETA"
+wartosc = "5000.00"
+pozyczkodawca = "WSPOLNIK"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 7"
+cytat = "kwota lub wartość pożyczki albo depozytu"
+tekst = "DU-2000-959.tj-2026-191.txt:168"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1a pkt 1"
+cytat = "spółka osobowa – spółkę: cywilną, jawną, partnerską, komandytową lub komandytowo-akcyjną"
+tekst = "DU-2000-959.tj-2026-191.txt:66"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 4 pkt 9"
+cytat = "przy umowie spółki cywilnej – na wspólnikach, a przy pozostałych umowach spółki – na spółce"
+tekst = "DU-2000-959.tj-2026-191.txt:149"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wpływa na odmowę, dopóki nie wiadomo, kto pożycza"
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.jdg_bez_wspolnikow"
+pole = "pozyczkodawca"
+z = ["dane.pozyczkodawca"]
+podstawy = [3, 4]
+
+[autor]
+sesja = "468-P5-PccPrzyklady"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "591-RachunekPcc1"
+dzien = 2027-01-01
+skrot = "0ce3745e0fd70b0de59bb408dcab6f885a720d7b72bc463d3c4bd397d87592cd"
+podstawy = ["DU/2000/959 art. 4 pkt 7"]
+rachunek = "Jednoosobowa działalność ma pożyczkę 5000,00 zł od wspólnika; wydruk przewiduje odmowę."
+
+[sprawdzenie.odmowa]
+kod = "pcc.jdg_bez_wspolnikow"
+pole = "pozyczkodawca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 1a pkt 1; DU/2000/959 art. 4 pkt 9; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 4 pkt 7."

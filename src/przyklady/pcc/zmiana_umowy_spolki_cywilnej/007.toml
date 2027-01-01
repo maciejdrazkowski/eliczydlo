@@ -1,0 +1,84 @@
+opis = "Wspólnik oddał spółce cywilnej rzecz wartą 50 000 zł do nieodpłatnego używania na czas określony i podał opłaty 500 zł: program odmawia, bo ustawa nie pozwala ich odliczyć."
+na_dzien = 2027-03-03
+brak = ["forma_umowy", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "50000.00"
+oplaty = "500.00"
+rodzaj_zmiany = "UZYWANIE_NIEODPLATNE"
+czas_uzywania = "OKRESLONY"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki, pożyczkę udzieloną spółce przez wspólnika, dopłaty oraz oddanie przez wspólnika spółce rzeczy lub praw majątkowych do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:45"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. e"
+cytat = "przy oddaniu spółce rzeczy lub praw majątkowych do nieodpłatnego używania – roczna wartość nieodpłatnego używania, którą przyjmuje się w wysokości 4 % wartości rynkowej rzeczy lub prawa majątkowego oddanego do nieodpłatnego używania"
+tekst = "DU-2000-959.tj-2026-191.txt:174"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:191"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 2"
+cytat = "opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców"
+tekst = "DU-2000-959.tj-2026-191.txt:192"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "UZYWANIE_NIEODPLATNE"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "50000.00"
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.oplaty_bez_odliczenia"
+pole = "oplaty"
+z = ["dane.oplaty"]
+podstawy = [3, 4]
+
+[autor]
+sesja = "527-P5-PccUsluga"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "596-RachunekPcc6"
+dzien = 2027-01-01
+skrot = "421d1f119f6e32e9446ba5666369a1c9519ddab2f344f1da7916a8c921fc81e9"
+podstawy = ["DU/2000/959 art. 6 ust. 9 pkt 1"]
+rachunek = "Nieodpłatne używanie z opłatą 500 zł: art. 6 ust. 9 pkt 1 odlicza opłatę notarialną tylko przy akcie zwiększającym majątek spółki (wkład, dopłata), a nie przy używaniu: odmowa pcc.oplaty_bez_odliczenia, pole oplaty; wynik i ustalenia puste."
+
+[sprawdzenie.odmowa]
+kod = "pcc.oplaty_bez_odliczenia"
+pole = "oplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 3 pkt 1; DU/2000/959 art. 6 ust. 1 pkt 8 lit. e; DU/2000/959 art. 6 ust. 9 pkt 2."

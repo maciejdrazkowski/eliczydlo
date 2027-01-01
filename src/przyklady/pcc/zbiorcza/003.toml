@@ -1,0 +1,115 @@
+opis = "Trzy zakupy w marcu, ale ostatni 16 marca, czyli po upływie 14 dni od pierwszego: zbiorcza deklaracja odmawia, każdy zakup składa się osobno."
+na_dzien = 2027-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+czynnosci = [
+  { czynnosc_id = "1", dzien = 2027-03-01, podatek = "80.00" },
+  { czynnosc_id = "2", dzien = 2027-03-05, podatek = "100.00" },
+  { czynnosc_id = "3", dzien = 2027-03-16, podatek = "120.00" },
+]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "co najmniej trzech czynności cywilnoprawnych obejmujących umowę pożyczki lub umowę sprzedaży rzeczy ruchomych lub praw majątkowych"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 1a"
+cytat = "a ostatnia z tych czynności zostanie dokonana przed upływem 14 dni od dnia dokonania pierwszej z nich"
+tekst = "DU-2000-959.tj-2026-191.txt:316"
+
+[[fakt]]
+id = "minimum"
+klucz = "pcc.zbiorcza_min"
+wartosc = "3"
+podstawy = [1]
+
+[[fakt]]
+id = "okno"
+klucz = "pcc.zbiorcza_okno"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [2]
+
+[[rachunek]]
+krok = "czynnosc_1"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czynnosc_2"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czynnosc_3"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba_12"
+dzialanie = "suma"
+z = ["krok.czynnosc_1", "krok.czynnosc_2"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba"
+dzialanie = "suma"
+z = ["krok.liczba_12", "krok.czynnosc_3"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wystarczajaco"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.liczba", "fakt.minimum"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "okno_koniec"
+dzialanie = "przesun:DNI"
+z = ["dane.czynnosci.0.dzien", "fakt.okno"]
+wynik = 2027-03-15
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_oknie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.czynnosci.2.dzien", "krok.okno_koniec"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "pcc.zbiorcza_za_dlugo"
+z = ["dane.czynnosci.2.dzien", "krok.okno_koniec"]
+podstawy = [2]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "593-RachunekPcc3"
+dzien = 2027-01-01
+skrot = "5daf5c0102f3cc00637589eeb70fc527932b02fb1a8bb5ef47d58364b02bbe44"
+podstawy = ["DU/2000/959 art. 10 ust. 1a"]
+rachunek = "Między pierwszą czynnością (01.03) a ostatnią (16.03) minęło 15 dni, więcej niż 14. Zbiorcza deklaracja niedostępna."
+
+[sprawdzenie.odmowa]
+kod = "pcc.zbiorcza_za_dlugo"

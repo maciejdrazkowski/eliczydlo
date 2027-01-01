@@ -1,0 +1,67 @@
+opis = "Kontrola: pożyczka od brata na 50 000 zł, umowa z 10.02.2026, przed najstarszym tekstem przepisów: program nie ma stawki i odmawia."
+na_dzien = 2027-09-15
+brak = ["podatek_zaplacony", "wczesniej_od_tej_osoby", "akt_notarialny", "osoba_z_art_4a", "pieniadze_na_rachunek", "deklaracja", "oprocentowana", "forma_umowy", "oplaty", "rodzaj_zmiany", "czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZYCZKA_UJAWNIONA"
+wartosc = "50000.00"
+pozyczkodawca = "I_GRUPA"
+dzien_umowy = 2026-02-10
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 1 pkt 1 lit. b"
+cytat = "umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku"
+tekst = "DU-2000-959.tj-2026-191.txt:26"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 4"
+cytat = "od umowy pożyczki oraz depozytu nieprawidłowego – 0,5 %, z zastrzeżeniem ust. 5"
+tekst = "DU-2000-959.tj-2026-191.txt:206"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc"
+powod = "kwota nie wchodzi do rachunku, bo stawka na ten dzień nie jest znana"
+podstawy = [1]
+
+[[pominiete]]
+pole = "pozyczkodawca"
+powod = "pożyczkodawca nie wchodzi do rachunku, bo dzień umowy jest przed tekstami"
+podstawy = [1]
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+pole = "dzien_umowy"
+z = ["dane.dzien_umowy"]
+podstawy = [2]
+
+[autor]
+sesja = "495-P5-PccPrzykl2cd"
+dzien = 2026-12-31
+
+[sprawdzenie]
+sesja = "601-RachunekB9x2"
+dzien = 2027-01-01
+skrot = "eb8d9a439bf77f6004d810bd5d99671655df85d485752994ee5d8b7e0806a937"
+podstawy = ["DU/2000/959 art. 7 ust. 1 pkt 4"]
+rachunek = "dzien_umowy 2026-02-10 jest przed najstarszym przeczytanym tekstem ustawy o PCC (DU/2000/959, stan prawny 2026-02-16). Nie ma na ten dzień stawki ani progu do liczenia, więc odmowa bez wyniku."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_wartosci"
+pole = "dzien_umowy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b."

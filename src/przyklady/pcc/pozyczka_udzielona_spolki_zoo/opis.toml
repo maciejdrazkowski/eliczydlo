@@ -1,0 +1,21 @@
+pytanie = "Czy pożyczka udzielona przez spółkę z o.o. podlega PCC i kto płaci podatek? Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj czynności cywilnoprawnej, wybiera regułę i do rachunku nie wchodzi"
+wartosc = "kwota pożyczki udzielonej w złotych z groszami"
+pozyczkodawca = "nie dotyczy pożyczki udzielonej przez firmę"
+oprocentowana = "czy pożyczka jest oprocentowana, decyduje o wyjęciu z PCC"
+forma_umowy = "forma umowy spółki, nie dotyczy pożyczki"
+oplaty = "opłaty od umowy spółki, nie dotyczy pożyczki"
+
+[kwoty]
+podatek = "podatek spółki udzielającej pożyczki, zawsze 0 zł"
+podatek_bioracego = "podatek biorącego pożyczkę zaokrąglony do pełnych złotych"
+
+[ustalenia]
+zwolnienie = "czy pożyczka nieoprocentowana mieści się w kwocie wolnej"
+platnik = "kto płaci podatek od pożyczki: biorący pożyczkę"
+
+[odmowy]
+"pcc.brak_oprocentowania" = "spółka z o.o. udziela pożyczki i nie podano, czy jest oprocentowana; pole oprocentowana"

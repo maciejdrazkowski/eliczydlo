@@ -1,0 +1,155 @@
+opis = "Wkład 10 000 zł do spółki cywilnej w akcie notarialnym, opłaty 500 zł: podstawa 9500 zł, podatek 48 zł, płaci notariusz, bez terminu."
+na_dzien = 2027-03-03
+brak = ["czas_uzywania", "czesc_zwolniona"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_UMOWY_SPOLKI"
+wartosc = "10000.00"
+forma_umowy = "AKT_NOTARIALNY"
+oplaty = "500.00"
+rodzaj_zmiany = "WKLAD"
+
+[[fakt]]
+id = "stawka"
+klucz = "pcc.umowa_spolki_stawka"
+wartosc = "0.005"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 1 ust. 3 pkt 1"
+cytat = "przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki"
+tekst = "DU-2000-959.tj-2026-191.txt:45"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 1 pkt 8 lit. b"
+cytat = "przy wniesieniu lub podwyższeniu wkładów do spółki osobowej albo podwyższeniu kapitału zakładowego – wartość wkładów powiększających majątek spółki osobowej albo wartość, o którą podwyższono kapitał zakładowy"
+tekst = "DU-2000-959.tj-2026-191.txt:171"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 6 ust. 9 pkt 1"
+cytat = "kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany"
+tekst = "DU-2000-959.tj-2026-191.txt:191"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 7 ust. 1 pkt 9"
+cytat = "od umowy spółki – 0,5 %"
+tekst = "DU-2000-959.tj-2026-191.txt:213"
+
+[[podstawa]]
+eli = "DU/2000/959"
+jednostka = "art. 10 ust. 2"
+cytat = "Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+tekst = "DU-2000-959.tj-2026-191.txt:317"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+tekst = "DU-1997-926.tj-2026-622.txt:1478"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj_zmiany"]
+wynik = "WKLAD"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "przyjmij"
+z = ["dane.forma_umowy"]
+wynik = "AKT_NOTARIALNY"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "10000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "oplaty"
+dzialanie = "przyjmij"
+z = ["dane.oplaty"]
+wynik = "500.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "roznica"
+z = ["krok.wartosc", "krok.oplaty"]
+wynik = "9500.00"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "9500"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "47.500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "48"
+podstawy = [6]
+
+[[rachunek]]
+krok = "platnik"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = "notariusz"
+podstawy = [5]
+
+[wynik]
+podstawa = "9500"
+podatek = "48"
+
+[ustalenia]
+platnik = "notariusz"
+
+[autor]
+sesja = "571-PccPrzyklady"
+dzien = 2027-01-01
+
+[sprawdzenie]
+sesja = "601-RachunekB9x2"
+dzien = 2027-01-01
+skrot = "95e68d9e7c7f09fd891ba5d8b63c4d4e14da3c2e4283f5953fc6d7fc5eff9e24"
+podstawy = ["DU/2000/959 art. 1 ust. 1 pkt 2", "DU/2000/959 art. 1 ust. 3 pkt 1", "DU/2000/959 art. 5 ust. 2", "DU/2000/959 art. 6 ust. 1 pkt 8 lit. b", "DU/2000/959 art. 6 ust. 9 pkt 1", "DU/2000/959 art. 7 ust. 1 pkt 9", "DU/2000/959 art. 10 ust. 2", "DU/1997/926 art. 63 § 1"]
+rachunek = "Wkład wspólnika do spółki cywilnej zwiększający majątek to zmiana umowy (art. 1 ust. 1 pkt 2 i ust. 3 pkt 1). Podstawa: wkład 10000 zł minus wynagrodzenie notariusza z VAT 500 zł, które odlicza się, bo akt zwiększa majątek spółki (art. 6 ust. 9 pkt 1): 9500 zł (art. 6 ust. 1 pkt 8 lit. b). Stawka 0,5 % od umowy spółki (art. 7 ust. 1 pkt 9) = 47,50 zł, zaokrąglone do 48 zł (art. 63 § 1 Ordynacji). Forma aktu notarialnego: notariusz jest płatnikiem (art. 10 ust. 2), więc deklaracja i termin wspólników nie występują; solidarna odpowiedzialność wspólników zostaje (art. 5 ust. 2). Rodzaj WKLAD: czas używania i część zwolniona nie dotyczą."
+
+[sprawdzenie.wynik]
+"podstawa" = "9500"
+"podatek" = "48"
+
+[sprawdzenie.ustalenia]
+"platnik" = "notariusz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/959 art. 1 ust. 1 pkt 2; DU/2000/959 art. 5 ust. 2."
