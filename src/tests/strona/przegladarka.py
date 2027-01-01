@@ -155,7 +155,8 @@ class Przegladarka:
             os.close(fd)
         self._bufor = b""
         self._licznik = 0
-        cel = self.wyslij("Target.createTarget", {"url": "about:blank"})["targetId"]
+        # Pierwszy start na świeżej maszynie ładuje przeglądarkę z dysku i bywa dłuższy
+        cel = self.wyslij("Target.createTarget", {"url": "about:blank"}, limit_s=120)["targetId"]
         self._sesja = self.wyslij("Target.attachToTarget", {"targetId": cel, "flatten": True})[
             "sessionId"
         ]
@@ -179,7 +180,12 @@ class Przegladarka:
         return wynik
 
     def wyslij(
-        self, metoda: str, parametry: dict[str, Any] | None = None, *, sesja: str | None = None
+        self,
+        metoda: str,
+        parametry: dict[str, Any] | None = None,
+        *,
+        sesja: str | None = None,
+        limit_s: float = 30,
     ) -> dict[str, Any]:
         self._licznik += 1
         polecenie: dict[str, Any] = {"id": self._licznik, "method": metoda, "params": parametry or {}}
@@ -187,7 +193,7 @@ class Przegladarka:
             polecenie["sessionId"] = sesja
         os.write(self._zapis, json.dumps(polecenie).encode("utf-8") + b"\0")
         while True:
-            wiadomosc = self._czytaj(30)
+            wiadomosc = self._czytaj(limit_s)
             if wiadomosc.get("id") == self._licznik:
                 if "error" in wiadomosc:
                     raise RuntimeError(f"{metoda}: {wiadomosc['error']}")
