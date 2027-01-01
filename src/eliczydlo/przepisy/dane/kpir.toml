@@ -1,0 +1,87 @@
+# Kolumny podatkowej księgi przychodów i rozchodów. Kod to numer kolumny wzoru, symbol to jej
+# znaczenie w programie, a nazwa to nagłówek z wzoru. Od 1.01.2026 obowiązuje wzór z 19 kolumnami
+# z rozporządzenia DU/2025/1299. Zmiana numeracji to nowa wersja, więc wzór sprzed 2026 r. trafi
+# tu jako osobna wersja, gdy jego tekst będzie w akty.toml. Do tego czasu odczyt za 2025 r. odmawia.
+# Wykaz czytają JDG i spółka cywilna prowadzące KPiR, pozostałe formy go nie czytają.
+# Numer kolumny to nie kod pola JPK_PKPiR.
+[[tabela]]
+klucz = "kpir.kolumny"
+nazwa = "Kolumny podatkowej księgi przychodów i rozchodów"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "rozporządzenie w sprawie prowadzenia podatkowej księgi przychodów i rozchodów obowiązujące przed 1.01.2026, czyli DU/2019/2544 z DU/2024/1744"
+
+[[tabela.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
+podstawy = [{ eli = "DU/2025/1299", jednostka = "zał. 1" }]
+wiersze = [
+  { kod = "1", nazwa = "Lp.", symbol = "lp" },
+  { kod = "2", nazwa = "Data zdarzenia gospodarczego", symbol = "data" },
+  { kod = "3", nazwa = "Numer identyfikujący fakturę wystawioną przy użyciu KSeF", symbol = "numer_ksef" },
+  { kod = "4", nazwa = "Inny numer dowodu księgowego", symbol = "numer_dowodu" },
+  { kod = "5", nazwa = "Identyfikator podatkowy kontrahenta (z kodem kraju)", symbol = "identyfikator" },
+  { kod = "6", nazwa = "Kontrahent: imię i nazwisko albo nazwa firmy", symbol = "nazwa" },
+  { kod = "7", nazwa = "Kontrahent: adres", symbol = "adres" },
+  { kod = "8", nazwa = "Opis zdarzenia gospodarczego", symbol = "opis" },
+  { kod = "9", nazwa = "Wartość sprzedanych towarów i usług", symbol = "sprzedaz" },
+  { kod = "10", nazwa = "Pozostałe przychody", symbol = "pozostale_przychody" },
+  { kod = "11", nazwa = "Razem przychód", symbol = "razem_przychod" },
+  { kod = "12", nazwa = "Zakup towarów handlowych i materiałów wg cen zakupu", symbol = "zakup_towarow" },
+  { kod = "13", nazwa = "Koszty uboczne zakupu", symbol = "koszty_uboczne" },
+  { kod = "14", nazwa = "Wynagrodzenia w gotówce i w naturze", symbol = "wynagrodzenia" },
+  { kod = "15", nazwa = "Pozostałe wydatki", symbol = "pozostale_wydatki" },
+  { kod = "16", nazwa = "Razem wydatki", symbol = "razem_wydatki" },
+  # Kolumna 17 jest wolna według objaśnień do wzoru, więc program zapisuje tu inne zdarzenia.
+  { kod = "17", nazwa = "wolna", symbol = "inne" },
+  { kod = "18", nazwa = "Koszty działalności badawczo-rozwojowej", symbol = "badania_rozwoj" },
+  { kod = "19", nazwa = "Uwagi", symbol = "uwagi" },
+]
+
+[[fakt]]
+klucz = "kpir.kasy_limit_sprzedazy_konsumentom"
+nazwa = "Limit sprzedaży konsumentom bez kasy rejestrującej w roku"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)"
+
+# Stary rejestr: od 2025-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1902", jednostka = "§ 5 ust. 1 pkt 1" }
+wartosc = "20000.00"
+podstawy = [{ eli = "DU/2024/1902", jednostka = "§ 3 ust. 1 pkt 1" }, { eli = "DU/2024/1902", jednostka = "§ 5 ust. 1 pkt 1" }]
+
+[[termin]]
+klucz = "kpir.zapis_przychodu_dzien"
+nazwa = "Termin zapisu przychodu w KPiR"
+gdzie_szukac = "§ 11 ust. 2 i § 14 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2025-09-29
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1299"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 11 ust. 2" }, { eli = "DU/2025/1299", jednostka = "§ 14" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "kpir.wycena_spisu_dni"
+nazwa = "Termin wyceny spisu z natury"
+gdzie_szukac = "§ 22 ust. 7 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2025-09-29
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1299"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 22 ust. 7" }]

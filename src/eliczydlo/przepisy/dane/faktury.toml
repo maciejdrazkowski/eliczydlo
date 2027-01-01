@@ -1,0 +1,115 @@
+# Rekompensata za koszty odzyskiwania należności. Kwota w euro zależy od wartości świadczenia w złotych.
+[[tabela]]
+klucz = "faktury.rekompensata_koszty"
+nazwa = "Rekompensata za koszty odzyskiwania należności"
+jednostka_progu = "ZL"
+kolumny = { kwota = "EUR" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+# Od 28.04.2013: ustawa ogłoszona 28.03.2013 wchodzi w życie po upływie 30 dni (art. 17).
+[[tabela.wersja]]
+od = 2013-04-28
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2013/403", jednostka = "art. 17" }
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 10 ust. 1" }]
+wiersze = [
+  { kod = "1", nazwa = "do 5000 zł", do = "5000", kwota = "40" },
+  # Granica 50 000 zł należy do trzeciego przedziału, więc drugi kończy się tuż przed nią.
+  { kod = "2", nazwa = "ponad 5000 zł, poniżej 50 000 zł", do = "50000", do_wlacznie = false, kwota = "70" },
+  { kod = "3", nazwa = "od 50 000 zł", kwota = "100" },
+]
+
+[[fakt]]
+klucz = "faktury.prawo_przedsiebiorcow_prog_transakcji"
+nazwa = "Próg jednorazowej wartości transakcji z Prawa przedsiębiorców"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 19 pkt 2 ustawy Prawo przedsiębiorców (jednorazowa wartość transakcji powyżej 15 000 zł)"
+
+# Stary rejestr: od 2018-04-30 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-28
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1484"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 19 pkt 2" }]
+
+[[fakt]]
+klucz = "faktury.odsetki_handlowe_stopa"
+nazwa = "Stopa odsetek za opóźnienie w transakcjach handlowych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych (Monitor Polski, na podstawie art. 11c ustawy o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych); stawka dla transakcji, w których dłużnikiem nie jest podmiot publiczny będący podmiotem leczniczym — pkt 2 obwieszczenia"
+
+# Stary rejestr: od 2024-01-01 do 2024-06-30.
+[[fakt.wersja]]
+od = 2024-01-01
+do = 2024-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2023/1465", jednostka = "pkt 2" }
+wartosc = "0.1575"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2023/1465", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2024-07-01 do 2024-12-31.
+[[fakt.wersja]]
+od = 2024-07-01
+do = 2024-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/546", jednostka = "pkt 2" }
+wartosc = "0.1575"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2024/546", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2025-01-01 do 2025-06-30.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1106", jednostka = "pkt 2" }
+wartosc = "0.1575"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2024/1106", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2025-07-01 do 2025-12-31.
+[[fakt.wersja]]
+od = 2025-07-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/602", jednostka = "pkt 2" }
+wartosc = "0.1525"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2025/602", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2026-01-01 do 2026-06-30.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1257", jednostka = "pkt 2" }
+wartosc = "0.14"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2025/1257", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2026-07-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-07-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/642", jednostka = "pkt 2" }
+wartosc = "0.1375"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2026/642", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2027-01-01 do 2027-06-30.
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1231", jednostka = "pkt 2" }
+wartosc = "0.1375"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2026/1231", jednostka = "pkt 2" }]

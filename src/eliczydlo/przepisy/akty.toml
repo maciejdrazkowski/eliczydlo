@@ -1,0 +1,1159 @@
+# Wykaz aktów, z których wzięto wartości. Każde eli z podstawy musi tu być.
+# sha256_txt wpisuje akty_eli.py po przeniesieniu tekstu, ręcznie się go nie wpisuje.
+stan_prawny = 2026-12-15
+
+[[akt]]
+eli = "DU/1991/350"
+tytul = "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych."
+skrot = "ustawa o PIT"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/592"
+rodzaj = "U"
+stan_prawny = 2026-04-01
+plik = "akty/DU-1991-350/DU-2026-592-U/tekst.txt"
+uwzglednione = ["DU/2026/779", "DU/2026/846", "DU/2026/1079", "DU/2026/1098", "DU/2026/1123"]
+
+[[akt]]
+eli = "DU/2004/535"
+tytul = "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług"
+skrot = "ustawa o VAT"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1263"
+rodzaj = "U"
+stan_prawny = 2026-08-26
+plik = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt"
+uwzglednione = ["DU/2026/1270", "DU/2026/1446", "DU/2026/1509"]
+
+[[akt]]
+eli = "DU/2025/896"
+tytul = "Ustawa z dnia 24 czerwca 2025 r. o zmianie ustawy o podatku od towarów i usług"
+skrot = "zmiana VAT 2025"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2025/896"
+rodzaj = "T"
+stan_prawny = 2025-07-07
+plik = "akty/DU-2025-896/DU-2025-896-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/1242"
+tytul = "Rozporządzenie Rady Ministrów z dnia 11 września 2025 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2026 r."
+skrot = "płaca minimalna 2026"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1242"
+rodzaj = "T"
+stan_prawny = 2025-09-15
+plik = "akty/DU-2025-1242/DU-2025-1242-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1213"
+tytul = "Rozporządzenie Rady Ministrów z dnia 14 września 2026 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2027 r."
+skrot = "płaca minimalna 2027"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1213"
+rodzaj = "T"
+stan_prawny = 2026-09-15
+plik = "akty/DU-2026-1213/DU-2026-1213-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1998/887"
+tytul = "Ustawa z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych."
+skrot = "ustawa o SUS"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1474"
+rodzaj = "T"
+stan_prawny = 2026-10-04
+plik = "akty/DU-1998-887/DU-2026-1474-T/tekst.txt"
+uwzglednione = ["DU/2026/507"]
+
+[[akt]]
+eli = "DU/2018/646"
+tytul = "Ustawa z dnia 6 marca 2018 r. - Prawo przedsiębiorców"
+skrot = "Prawo przedsiębiorców"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1484"
+rodzaj = "T"
+stan_prawny = 2026-10-28
+plik = "akty/DU-2018-646/DU-2026-1484-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2013/403"
+tytul = "Ustawa z dnia 8 marca 2013 r. o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych."
+skrot = "ustawa o opóźnieniach w transakcjach"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2023/1790"
+rodzaj = "U"
+stan_prawny = 2023-07-12
+plik = "akty/DU-2013-403/DU-2023-1790-U/tekst.txt"
+uwzglednione = ["DU/2023/852"]
+
+[[akt]]
+eli = "DU/1997/926"
+tytul = "Ustawa z dnia 29 sierpnia 1997 r. Ordynacja podatkowa."
+skrot = "Ordynacja podatkowa"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/622"
+rodzaj = "U"
+stan_prawny = 2026-04-21
+plik = "akty/DU-1997-926/DU-2026-622-U/tekst.txt"
+uwzglednione = ["DU/2026/825", "DU/2026/846", "DU/2026/875", "DU/2026/1098", "DU/2026/1154", "DU/2026/1206"]
+
+[[akt.tekst]]
+eli_tekstu = "DU/2025/111"
+rodzaj = "U"
+stan_prawny = 2024-12-17
+plik = "akty/DU-1997-926/DU-2025-111-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2019/1988"
+tytul = "Rozporządzenie Ministra Finansów, Inwestycji i Rozwoju z dnia 15 października 2019 r. w sprawie szczegółowego zakresu danych zawartych w deklaracjach podatkowych i w ewidencji w zakresie podatku od towarów i usług."
+skrot = "rozporządzenie o ewidencji VAT"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2019/1988"
+rodzaj = "T"
+stan_prawny = 2019-10-18
+plik = "akty/DU-2019-1988/DU-2019-1988-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/1299"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów."
+skrot = "rozporządzenie o KPiR"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1299"
+rodzaj = "T"
+stan_prawny = 2025-09-29
+plik = "akty/DU-2025-1299/DU-2025-1299-T/tekst.txt"
+uwzglednione = []
+
+# Akty cytowane przez dane przeniesione z rejestru stawek . Tytuł i skrót nieuzupełnione,
+# akt bez tekstu w akty/ ma tylko eli, a jego początki pochodzą z rejestru, nie z tekstu.
+
+[[akt]]
+eli = "DU/1974/141"
+tytul = "Ustawa z dnia 26 czerwca 1974 r. Kodeks pracy."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1245"
+rodzaj = "T"
+stan_prawny = 2026-08-27
+plik = "akty/DU-1974-141/DU-2026-1245-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1992/86"
+tytul = "Ustawa z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/554"
+rodzaj = "U"
+stan_prawny = 2026-03-18
+plik = "akty/DU-1992-86/DU-2026-554-U/tekst.txt"
+uwzglednione = ["DU/2026/779", "DU/2026/846", "DU/2026/912", "DU/2026/1123", "DU/2026/1287", "DU/2026/1371"]
+
+[[akt]]
+eli = "DU/1994/163"
+tytul = "Ustawa z dnia 4 marca 1994 r. o zakładowym funduszu świadczeń socjalnych."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2024/288"
+rodzaj = "U"
+stan_prawny = 2024-02-26
+plik = "akty/DU-1994-163/DU-2024-288-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1994/591"
+tytul = "Ustawa z dnia 29 września 1994 r. o rachunkowości."
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/522"
+rodzaj = "U"
+stan_prawny = 2026-03-26
+plik = "akty/DU-1994-591/DU-2026-522-U/tekst.txt"
+uwzglednione = ["DU/2026/640", "DU/2026/644", "DU/2026/1206"]
+
+[[akt]]
+eli = "DU/1995/702"
+tytul = "Ustawa z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/151"
+rodzaj = "U"
+stan_prawny = 2026-02-03
+plik = "akty/DU-1995-702/DU-2026-151-U/tekst.txt"
+uwzglednione = ["DU/2026/507", "DU/2026/1098", "DU/2026/1270"]
+
+[[akt]]
+eli = "DU/1997/14"
+sprawdzono = 2027-01-01
+tytul = "Rozporządzenie Ministra Pracy i Polityki Socjalnej z dnia 8 stycznia 1997 r. w sprawie szczegółowych zasad udzielania urlopu wypoczynkowego, ustalania i wypłacania wynagrodzenia za czas urlopu oraz ekwiwalentu pieniężnego za urlop."
+
+[[akt.tekst]]
+eli_tekstu = "DU/1997/14"
+rodzaj = "T"
+stan_prawny = 1997-01-08
+plik = "akty/DU-1997-14/DU-1997-14-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1997/776"
+tytul = "Ustawa z dnia 27 sierpnia 1997 r. o rehabilitacji zawodowej i społecznej oraz zatrudnianiu osób niepełnosprawnych."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/884"
+rodzaj = "U"
+stan_prawny = 2026-06-16
+plik = "akty/DU-1997-776/DU-2026-884-U/tekst.txt"
+uwzglednione = ["DU/2026/1102"]
+
+[[akt]]
+eli = "DU/1998/1005"
+sprawdzono = 2027-01-01
+tytul = "Rozporządzenie Ministra Pracy i Polityki Socjalnej z dnia 14 grudnia 1998 r. w sprawie wysokości i trybu wypłaty wynagrodzenia płatnikom składek z tytułu wykonywania zadań z ubezpieczenia społecznego w razie choroby i macierzyństwa."
+
+[[akt.tekst]]
+eli_tekstu = "DU/1998/1005"
+rodzaj = "T"
+plik = "akty/DU-1998-1005/DU-1998-1005-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1998/1118"
+tytul = "Ustawa z dnia 17 grudnia 1998 r. o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1749"
+rodzaj = "T"
+stan_prawny = 2025-12-10
+plik = "akty/DU-1998-1118/DU-2025-1749-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1998/930"
+tytul = "Ustawa z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2025/843"
+rodzaj = "U"
+stan_prawny = 2025-06-12
+plik = "akty/DU-1998-930/DU-2025-843-U/tekst.txt"
+uwzglednione = ["DU/2026/779", "DU/2026/1098"]
+
+[[akt]]
+eli = "DU/1999/636"
+tytul = "Ustawa z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa."
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/854"
+rodzaj = "U"
+stan_prawny = 2026-06-17
+plik = "akty/DU-1999-636/DU-2026-854-U/tekst.txt"
+uwzglednione = ["DU/2026/1123"]
+
+[[akt]]
+eli = "DU/1951/28"
+tytul = "Ustawa z dnia 18 stycznia 1951 r. o dniach wolnych od pracy."
+[[akt.tekst]]
+eli_tekstu = "DU/2025/296"
+rodzaj = "T"
+stan_prawny = 2025-03-06
+plik = "akty/DU-1951-28/DU-2025-296-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2000/959"
+tytul = "Ustawa z dnia 9 września 2000 r. o podatku od czynności cywilnoprawnych."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/191"
+rodzaj = "U"
+stan_prawny = 2026-02-16
+plik = "akty/DU-2000-959/DU-2026-191-U/tekst.txt"
+uwzglednione = ["DU/2026/1354"]
+
+[[akt]]
+eli = "DU/1983/207"
+tytul = "Ustawa z dnia 28 lipca 1983 r. o podatku od spadków i darowizn."
+skrot = "ustawa o spadkach i darowiznach"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/478"
+rodzaj = "U"
+stan_prawny = 2026-03-19
+plik = "akty/DU-1983-207/DU-2026-478-U/tekst.txt"
+uwzglednione = ["DU/2025/769", "DU/2025/1064", "DU/2025/1854"]
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1837"
+rodzaj = "U"
+stan_prawny = 2024-12-04
+plik = "akty/DU-1983-207/DU-2024-1837-U/tekst.txt"
+uwzglednione = ["DU/2024/1473"]
+
+[[akt]]
+eli = "DU/2002/1673"
+tytul = "Ustawa z dnia 30 października 2002 r. o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych."
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1644"
+rodzaj = "U"
+stan_prawny = 2025-11-06
+plik = "akty/DU-2002-1673/DU-2025-1644-U/tekst.txt"
+uwzglednione = ["DU/2026/26"]
+
+[[akt]]
+eli = "DU/2002/1679"
+tytul = "Ustawa z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1773"
+rodzaj = "U"
+stan_prawny = 2024-11-27
+plik = "akty/DU-2002-1679/DU-2024-1773-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2002/1692"
+tytul = "Rozporządzenie Ministra Pracy i Polityki Społecznej z dnia 29 listopada 2002 r. w sprawie różnicowania stopy procentowej składki na ubezpieczenie społeczne z tytułu wypadków przy pracy i chorób zawodowych w zależności od zagrożeń zawodowych i ich skutków."
+
+[[akt.tekst]]
+eli_tekstu = "DU/2002/1692"
+rodzaj = "T"
+stan_prawny = 2002-11-30
+plik = "akty/DU-2002-1692/DU-2002-1692-T/tekst.txt"
+uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1874"
+rodzaj = "T"
+stan_prawny = 2025-12-30
+plik = "akty/DU-2002-1692/DU-2025-1874-T/tekst.txt"
+uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2022/740"
+rodzaj = "T"
+stan_prawny = 2021-04-01
+plik = "akty/DU-2002-1692/DU-2022-740-T/tekst.txt"
+uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2019/757"
+rodzaj = "T"
+stan_prawny = 2018-04-01
+plik = "akty/DU-2002-1692/DU-2019-757-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2003/2255"
+tytul = "Ustawa z dnia 28 listopada 2003 r. o świadczeniach rodzinnych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1240"
+rodzaj = "T"
+stan_prawny = 2026-08-05
+plik = "akty/DU-2003-2255/DU-2026-1240-T/tekst.txt"
+uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1240"
+rodzaj = "U"
+stan_prawny = 2026-08-05
+plik = "akty/DU-2003-2255/DU-2026-1240-U/tekst.txt"
+uwzglednione = ["DU/2026/1542"]
+
+[[akt]]
+eli = "DU/2004/1001"
+tytul = "Ustawa z dnia 20 kwietnia 2004 r. o promocji zatrudnienia i instytucjach rynku pracy"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2025/214"
+rodzaj = "U"
+stan_prawny = 2025-01-31
+plik = "akty/DU-2004-1001/DU-2025-214-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2004/1205"
+tytul = "Ustawa z dnia 20 kwietnia 2004 r. o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/91"
+rodzaj = "T"
+stan_prawny = 2026-01-16
+plik = "akty/DU-2004-1205/DU-2026-91-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2004/2135"
+tytul = "Ustawa z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1461"
+rodzaj = "U"
+stan_prawny = 2025-09-25
+plik = "akty/DU-2004-2135/DU-2025-1461-U/tekst.txt"
+uwzglednione = ["DU/2025/1537", "DU/2025/1739", "DU/2026/26", "DU/2026/203", "DU/2026/791", "DU/2026/972", "DU/2026/986", "DU/2026/1007"]
+
+[[akt]]
+eli = "DU/2006/1121"
+tytul = "Ustawa z dnia 13 lipca 2006 r. o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/186"
+rodzaj = "U"
+stan_prawny = 2026-02-12
+plik = "akty/DU-2006-1121/DU-2026-186-U/tekst.txt"
+uwzglednione = ["DU/2026/1206"]
+
+[[akt]]
+eli = "DU/2008/1656"
+tytul = "Ustawa z dnia 19 grudnia 2008 r. o emeryturach pomostowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1696"
+rodzaj = "U"
+stan_prawny = 2024-10-30
+plik = "akty/DU-2008-1656/DU-2024-1696-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2018/2192"
+tytul = "Ustawa z dnia 23 października 2018 r. o Funduszu Solidarnościowym"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1848"
+rodzaj = "U"
+stan_prawny = 2024-11-28
+plik = "akty/DU-2018-2192/DU-2024-1848-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2018/2215"
+tytul = "Ustawa z dnia 4 października 2018 r. o pracowniczych planach kapitałowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/192"
+rodzaj = "U"
+stan_prawny = 2026-02-10
+plik = "akty/DU-2018-2215/DU-2026-192-U/tekst.txt"
+uwzglednione = ["DU/2026/989"]
+
+[[akt]]
+eli = "DU/2018/2244"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 9 listopada 2018 r. o zmianie niektórych ustaw w celu wprowadzenia uproszczeń dla przedsiębiorców w prawie podatkowym i gospodarczym"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2018/2244"
+rodzaj = "T"
+stan_prawny = 2018-11-30
+plik = "akty/DU-2018-2244/DU-2018-2244-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2018/647"
+tytul = "Ustawa z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/30"
+rodzaj = "U"
+stan_prawny = 2025-12-31
+plik = "akty/DU-2018-647/DU-2026-30-U/tekst.txt"
+uwzglednione = ["DU/2026/507", "DU/2026/734"]
+
+[[akt]]
+eli = "DU/2018/723"
+tytul = "Ustawa z dnia 1 marca 2018 r. o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2025/644"
+rodzaj = "U"
+stan_prawny = 2025-04-25
+plik = "akty/DU-2018-723/DU-2025-644-U/tekst.txt"
+uwzglednione = ["DU/2025/1669", "DU/2026/875", "DU/2026/1206"]
+
+[[akt]]
+eli = "DU/2019/1751"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 9 sierpnia 2019 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2019/1751"
+rodzaj = "T"
+stan_prawny = 2019-09-13
+plik = "akty/DU-2019-1751/DU-2019-1751-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2022/1377"
+sprawdzono = 2027-01-01
+tytul = "Rozporządzenie Ministra Finansów z dnia 28 czerwca 2022 r. w sprawie wynagrodzenia płatnika i inkasenta z tytułu terminowego wpłacania podatków na rzecz budżetu państwa"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2022/1377"
+rodzaj = "T"
+stan_prawny = 2022-06-30
+plik = "akty/DU-2022-1377/DU-2022-1377-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2022/2185"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 7 października 2022 r. o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych dla obywateli i przedsiębiorców"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2022/2185"
+rodzaj = "T"
+stan_prawny = 2022-10-26
+plik = "akty/DU-2022-2185/DU-2022-2185-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1362"
+sprawdzono = 2027-01-01
+tytul = "Rozporządzenie Rady Ministrów z dnia 12 września 2024 r. w sprawie wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2025 r."
+
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1362"
+rodzaj = "T"
+stan_prawny = 2024-09-13
+plik = "akty/DU-2024-1362/DU-2024-1362-T-2026-12-14/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1721"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 8 listopada 2024 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1721"
+rodzaj = "T"
+stan_prawny = 2024-11-25
+plik = "akty/DU-2024-1721/DU-2024-1721-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1902"
+sprawdzono = 2027-01-01
+tytul = "Rozporządzenie Ministra Finansów z dnia 17 grudnia 2024 r. w sprawie zwolnień z obowiązku prowadzenia ewidencji sprzedaży przy zastosowaniu kas rejestrujących"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1902"
+rodzaj = "T"
+stan_prawny = 2024-12-20
+plik = "akty/DU-2024-1902/DU-2024-1902-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1915"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 6 grudnia 2024 r. o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1915"
+rodzaj = "T"
+stan_prawny = 2024-12-23
+plik = "akty/DU-2024-1915/DU-2024-1915-T-2026-12-14/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/620"
+tytul = "Ustawa z dnia 20 marca 2025 r. o rynku pracy i służbach zatrudnienia"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1575"
+rodzaj = "T"
+stan_prawny = 2026-11-04
+plik = "akty/DU-2025-620/DU-2026-1575-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/63"
+sprawdzono = 2027-01-01
+tytul = "Ustawa budżetowa na rok 2025 z dnia 9 stycznia 2025 r."
+
+[[akt.tekst]]
+eli_tekstu = "DU/2025/63"
+rodzaj = "T"
+stan_prawny = 2025-01-20
+plik = "akty/DU-2025-63/DU-2025-63-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1354"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 18 września 2026 r. o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o podatku dochodowym od osób fizycznych oraz ustawy o podatku od czynności cywilnoprawnych"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1354"
+rodzaj = "T"
+stan_prawny = 2026-10-19
+plik = "akty/DU-2026-1354/DU-2026-1354-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1444"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 29 października 2026 r. w sprawie zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych i przesyłania części ksiąg rachunkowych na podstawie ustawy o podatku dochodowym od osób prawnych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1444"
+rodzaj = "T"
+stan_prawny = 2026-11-02
+plik = "akty/DU-2026-1444/DU-2026-1444-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1584"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 5 listopada 2026 r. o wsparciu przedsiębiorców sektorów energochłonnych z tytułu ponoszenia kosztów energii elektrycznej"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1584"
+rodzaj = "T"
+stan_prawny = 2026-11-30
+plik = "akty/DU-2026-1584/DU-2026-1584-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1585"
+sprawdzono = 2027-01-01
+tytul = "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1585"
+rodzaj = "T"
+stan_prawny = 2026-11-30
+plik = "akty/DU-2026-1585/DU-2026-1585-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1695"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 10 grudnia 2026 r. w sprawie zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych i przesyłania części ksiąg rachunkowych i ewidencji środków trwałych oraz wartości niematerialnych i prawnych na podstawie ustawy o podatku dochodowym od osób fizycznych"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1695"
+rodzaj = "T"
+stan_prawny = 2026-12-15
+plik = "akty/DU-2026-1695/DU-2026-1695-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1697"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 10 grudnia 2026 r. w sprawie zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych i przesyłania wykazu środków trwałych oraz wartości niematerialnych i prawnych na podstawie ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"
+
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1697"
+rodzaj = "T"
+stan_prawny = 2026-12-15
+plik = "akty/DU-2026-1697/DU-2026-1697-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/62"
+tytul = "Ustawa budżetowa na rok 2026 z dnia 9 stycznia 2026 r."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/62"
+rodzaj = "T"
+stan_prawny = 2026-01-20
+plik = "akty/DU-2026-62/DU-2026-62-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2023/1465"
+tytul = "Obwieszczenie Ministra Rozwoju i Technologii z dnia 22 grudnia 2023 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2023/1465"
+rodzaj = "T"
+stan_prawny = 2023-12-27
+plik = "akty/MP-2023-1465/MP-2023-1465-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2024/1051"
+tytul = "Obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 10 grudnia 2024 r. w sprawie kwoty ograniczenia rocznej podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe w roku 2025 oraz przyjętej do jej ustalenia kwoty prognozowanego przeciętnego wynagrodzenia"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2024/1051"
+rodzaj = "T"
+stan_prawny = 2024-12-11
+plik = "akty/MP-2024-1051/MP-2024-1051-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2024/1106"
+tytul = "Obwieszczenie Ministra Rozwoju i Technologii z dnia 19 grudnia 2024 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2024/1106"
+rodzaj = "T"
+stan_prawny = 2024-12-27
+plik = "akty/MP-2024-1106/MP-2024-1106-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2024/546"
+tytul = "Obwieszczenie Ministra Rozwoju i Technologii z dnia 27 czerwca 2024 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2024/546"
+rodzaj = "T"
+stan_prawny = 2024-06-28
+plik = "akty/MP-2024-546/MP-2024-546-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1105"
+sprawdzono = 2027-01-01
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 16 października 2025 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1105"
+rodzaj = "T"
+stan_prawny = 2025-10-22
+plik = "akty/MP-2025-1105/MP-2025-1105-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1156"
+tytul = "Obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 10 listopada 2025 r. w sprawie wysokości kwoty wpłat na indywidualne konto zabezpieczenia emerytalnego w roku 2026"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1156"
+rodzaj = "T"
+stan_prawny = 2025-11-18
+plik = "akty/MP-2025-1156/MP-2025-1156-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1206"
+tytul = "Obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 19 listopada 2025 r. w sprawie kwoty ograniczenia rocznej podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe w roku 2026 oraz przyjętej do jej ustalenia kwoty prognozowanego przeciętnego wynagrodzenia"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1206"
+rodzaj = "T"
+stan_prawny = 2025-11-25
+plik = "akty/MP-2025-1206/MP-2025-1206-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1208"
+sprawdzono = 2027-01-01
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 22 listopada 2025 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1208"
+rodzaj = "T"
+stan_prawny = 2025-11-26
+plik = "akty/MP-2025-1208/MP-2025-1208-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1252"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 12 grudnia 2025 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1252"
+rodzaj = "T"
+stan_prawny = 2025-12-15
+plik = "akty/MP-2025-1252/MP-2025-1252-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1257"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 11 grudnia 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1257"
+rodzaj = "T"
+stan_prawny = 2025-12-16
+plik = "akty/MP-2025-1257/MP-2025-1257-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1274"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 12 grudnia 2025 r. w sprawie wysokości kwoty składki na ubezpieczenie zdrowotne zaliczanej do kosztów uzyskania przychodów lub odliczanej od dochodu, w roku 2026"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1274"
+rodzaj = "T"
+stan_prawny = 2025-12-17
+plik = "akty/MP-2025-1274/MP-2025-1274-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/457"
+sprawdzono = 2027-01-01
+tytul = "Obwieszczenie Ministra Finansów z dnia 9 maja 2025 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+
+[[akt.tekst]]
+eli_tekstu = "MP/2025/457"
+rodzaj = "T"
+stan_prawny = 2025-05-16
+plik = "akty/MP-2025-457/MP-2025-457-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/602"
+tytul = "Obwieszczenie Ministra Rozwoju i Technologii z dnia 20 czerwca 2025 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2025/602"
+rodzaj = "T"
+stan_prawny = 2025-06-26
+plik = "akty/MP-2025-602/MP-2025-602-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/647"
+sprawdzono = 2027-01-01
+tytul = "Obwieszczenie Ministra Finansów z dnia 10 lipca 2025 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+
+[[akt.tekst]]
+eli_tekstu = "MP/2025/647"
+rodzaj = "T"
+stan_prawny = 2025-07-16
+plik = "akty/MP-2025-647/MP-2025-647-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/950"
+sprawdzono = 2027-01-01
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+
+[[akt.tekst]]
+eli_tekstu = "MP/2025/950"
+rodzaj = "T"
+stan_prawny = 2025-09-12
+plik = "akty/MP-2025-950/MP-2025-950-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/1062"
+tytul = "Obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 27 października 2026 r. w sprawie wysokości kwoty wpłat na indywidualne konto zabezpieczenia emerytalnego w roku 2027"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2026/1062"
+rodzaj = "T"
+stan_prawny = 2026-10-30
+plik = "akty/MP-2026-1062/MP-2026-1062-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/1098"
+tytul = "Obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 3 listopada 2026 r. w sprawie kwoty ograniczenia rocznej podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe w roku 2027 oraz przyjętej do jej ustalenia kwoty prognozowanego przeciętnego wynagrodzenia"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2026/1098"
+rodzaj = "T"
+stan_prawny = 2026-11-04
+plik = "akty/MP-2026-1098/MP-2026-1098-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/1122"
+sprawdzono = 2027-01-01
+tytul = "Komunikat Prezesa Głównego Urzędu Statystycznego z dnia 9 listopada 2026 r. w sprawie przeciętnego wynagrodzenia w trzecim kwartale 2026 r."
+
+[[akt.tekst]]
+eli_tekstu = "MP/2026/1122"
+rodzaj = "T"
+stan_prawny = 2026-11-10
+plik = "akty/MP-2026-1122/MP-2026-1122-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/1163"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 16 listopada 2026 r. w sprawie wysokości kwoty składki na ubezpieczenie zdrowotne zaliczanej do kosztów uzyskania przychodów lub odliczanej od dochodu, w roku 2027"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2026/1163"
+rodzaj = "T"
+stan_prawny = 2026-11-20
+plik = "akty/MP-2026-1163/MP-2026-1163-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/117"
+tytul = "Obwieszczenie Prezesa Głównego Urzędu Statystycznego z dnia 22 stycznia 2026 r. w sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale 2025 r."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2026/117"
+rodzaj = "T"
+stan_prawny = 2026-01-26
+plik = "akty/MP-2026-117/MP-2026-117-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/1231"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 14 grudnia 2026 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+
+[[akt.tekst]]
+eli_tekstu = "MP/2026/1231"
+rodzaj = "T"
+stan_prawny = 2026-12-16
+plik = "akty/MP-2026-1231/MP-2026-1231-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/194"
+sprawdzono = 2027-01-01
+tytul = "Komunikat Prezesa Głównego Urzędu Statystycznego z dnia 9 lutego 2026 r. w sprawie przeciętnego wynagrodzenia w czwartym kwartale 2025 r."
+
+[[akt.tekst]]
+eli_tekstu = "MP/2026/194"
+rodzaj = "T"
+stan_prawny = 2026-02-10
+plik = "akty/MP-2026-194/MP-2026-194-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/232"
+sprawdzono = 2027-01-01
+tytul = "Obwieszczenie Prezesa Głównego Urzędu Statystycznego z dnia 19 lutego 2026 r. w sprawie przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej w 2025 r. i w drugim półroczu 2025 r."
+
+[[akt.tekst]]
+eli_tekstu = "MP/2026/232"
+rodzaj = "T"
+stan_prawny = 2026-02-19
+plik = "akty/MP-2026-232/MP-2026-232-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/269"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 6 marca 2026 r. w sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2026/269"
+rodzaj = "T"
+stan_prawny = 2026-03-10
+plik = "akty/MP-2026-269/MP-2026-269-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/457"
+sprawdzono = 2027-01-01
+tytul = "Komunikat Prezesa Głównego Urzędu Statystycznego z dnia 11 maja 2026 r. w sprawie przeciętnego wynagrodzenia w pierwszym kwartale 2026 r."
+
+[[akt.tekst]]
+eli_tekstu = "MP/2026/457"
+rodzaj = "T"
+stan_prawny = 2026-05-11
+plik = "akty/MP-2026-457/MP-2026-457-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/642"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 22 czerwca 2026 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "MP/2026/642"
+rodzaj = "T"
+stan_prawny = 2026-06-26
+plik = "akty/MP-2026-642/MP-2026-642-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/779"
+sprawdzono = 2027-01-01
+tytul = "Komunikat Prezesa Głównego Urzędu Statystycznego z dnia 10 sierpnia 2026 r. w sprawie przeciętnego wynagrodzenia w drugim kwartale 2026 r."
+[[akt.tekst]]
+eli_tekstu = "MP/2026/779"
+rodzaj = "T"
+stan_prawny = 2026-08-11
+plik = "akty/MP-2026-779/MP-2026-779-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2019/2544"
+tytul = "Rozporządzenie Ministra Finansów z dnia 23 grudnia 2019 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów"
+skrot = "wzór KPiR do 2025 r."
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2019/2544"
+rodzaj = "T"
+stan_prawny = 2019-12-31
+plik = "akty/DU-2019-2544/DU-2019-2544-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1744"
+tytul = "Rozporządzenie Ministra Finansów z dnia 17 listopada 2024 r. zmieniające rozporządzenie w sprawie prowadzenia podatkowej księgi przychodów i rozchodów"
+skrot = "zmiana wzoru KPiR 2024"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1744"
+rodzaj = "T"
+stan_prawny = 2024-11-27
+plik = "akty/DU-2024-1744/DU-2024-1744-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1541"
+tytul = "Ustawa z dnia 22 października 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1541"
+rodzaj = "T"
+stan_prawny = 2026-11-24
+plik = "akty/DU-2026-1541/DU-2026-1541-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1270"
+tytul = "Ustawa z dnia 4 września 2026 r. o zmianie ustawy o podatku od towarów i usług oraz ustawy o zasadach ewidencji i identyfikacji podatników i płatników"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1270"
+rodzaj = "T"
+stan_prawny = 2026-09-29
+plik = "akty/DU-2026-1270/DU-2026-1270-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1098"
+tytul = "Ustawa z dnia 3 lipca 2026 r. o osobistych kontach inwestycyjnych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1098"
+rodzaj = "T"
+stan_prawny = 2026-08-18
+plik = "akty/DU-2026-1098/DU-2026-1098-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1703"
+tytul = "Ustawa z dnia 19 listopada 2026 r. o zmianie ustawy o wychowaniu w trzeźwości i przeciwdziałaniu alkoholizmowi oraz ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1703"
+rodzaj = "T"
+stan_prawny = 2026-12-15
+plik = "akty/DU-2026-1703/DU-2026-1703-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1713"
+tytul = "Ustawa z dnia 19 listopada 2026 r. o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych oraz niektórych innych ustaw"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1713"
+rodzaj = "T"
+stan_prawny = 2026-12-16
+plik = "akty/DU-2026-1713/DU-2026-1713-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1728"
+tytul = "Ustawa z dnia 6 listopada 2026 r. zmieniająca ustawę o zmianie ustawy - Prawo oświatowe oraz niektórych innych ustaw, ustawę o zmianie ustawy o systemie oświaty oraz niektórych innych ustaw oraz ustawę o rynku pracy i służbach zatrudnienia"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1728"
+rodzaj = "T"
+stan_prawny = 2026-12-17
+plik = "akty/DU-2026-1728/DU-2026-1728-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1733"
+tytul = "Ustawa z dnia 6 listopada 2026 r. o Karcie Rodziny Mundurowej"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1733"
+rodzaj = "T"
+stan_prawny = 2026-12-18
+plik = "akty/DU-2026-1733/DU-2026-1733-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1752"
+tytul = "Ustawa z dnia 6 listopada 2026 r. o zmianie ustawy - Prawo o szkolnictwie wyższym i nauce oraz niektórych innych ustaw"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1752"
+rodzaj = "T"
+stan_prawny = 2026-12-21
+plik = "akty/DU-2026-1752/DU-2026-1752-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1762"
+tytul = "Ustawa z dnia 19 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób prawnych oraz ustawy o portach i przystaniach morskich"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1762"
+rodzaj = "T"
+stan_prawny = 2026-12-22
+plik = "akty/DU-2026-1762/DU-2026-1762-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1790"
+tytul = "Ustawa z dnia 3 grudnia 2026 r. o zmianie ustawy o rachunkowości oraz niektórych innych ustaw"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1790"
+rodzaj = "T"
+stan_prawny = 2026-12-29
+plik = "akty/DU-2026-1790/DU-2026-1790-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1801"
+tytul = "Ustawa z dnia 3 grudnia 2026 r. o zmianie ustawy o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu oraz niektórych innych ustaw"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1801"
+rodzaj = "T"
+stan_prawny = 2026-12-29
+plik = "akty/DU-2026-1801/DU-2026-1801-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1773"
+tytul = "Rozporządzenie Ministra Rodziny, Pracy i Polityki Społecznej z dnia 20 grudnia 2026 r. zmieniające rozporządzenie w sprawie różnicowania stopy procentowej składki na ubezpieczenie społeczne z tytułu wypadków przy pracy i chorób zawodowych w zależności od zagrożeń zawodowych i ich skutków."
+skrot = "zmiana stopy wypadkowej 2027"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1773"
+rodzaj = "T"
+stan_prawny = 2026-12-23
+plik = "akty/DU-2026-1773/DU-2026-1773-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1706"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 11 grudnia 2026 r. zmieniające rozporządzenie w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej, a także zakresu informacji, które muszą być zawarte w rachunkach"
+skrot = "odsetki za zwłokę, umorzenie 2027"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1706"
+rodzaj = "T"
+stan_prawny = 2026-12-16
+plik = "akty/DU-2026-1706/DU-2026-1706-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1803"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 29 grudnia 2026 r. zmieniające rozporządzenie w sprawie obniżonych stawek podatku od towarów i usług"
+skrot = "obniżone stawki VAT, § 11c, termin 2027"
+sprawdzono = 2027-01-01
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1803"
+rodzaj = "T"
+stan_prawny = 2026-12-29
+plik = "akty/DU-2026-1803/DU-2026-1803-T/tekst.txt"
+uwzglednione = []

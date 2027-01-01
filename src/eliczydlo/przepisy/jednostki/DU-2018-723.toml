@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 60 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-04-25
+eli_tekstu = "DU/2025/644"
+stan_prawny = 2025-04-25
+sha256 = "b610a544d3fb5d7d44f0541d9d6e05ed57281efaeca56ee644b6abb286a80e6e"
+tresc = "2. Do biegu terminów, o których mowa w ust. 1 i 1a, nie wlicza się sobót i dni ustawowo wolnych od pracy."

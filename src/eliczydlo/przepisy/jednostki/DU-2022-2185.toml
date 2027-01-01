@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 40"
+
+[[jednostka.wersja]]
+od = 2022-10-26
+eli_tekstu = "DU/2022/2185"
+stan_prawny = 2022-10-26
+sha256 = "7f7481a7ae3e0591415c3719c18f4cecca50da6ebddca1c67323605c4de64fe6"
+tresc = "Art. 40.\n\nW ustawie z dnia 1 marca 2018 r. o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu (Dz. U. z 2022 r. poz. 593, 655, 835 i 2180) użyte w art. 60 w ust. 1 i 1a wyrazy „7 dni” zastępuje się wyrazami „14 dni”."

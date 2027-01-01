@@ -1,0 +1,181 @@
+[[fakt]]
+klucz = "ryczalt.zdrowotna_odliczenie_udzial"
+nazwa = "Udział składki zdrowotnej odliczany od przychodu ryczałtowca"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 1a ustawy o zryczałtowanym podatku dochodowym (50 % składek zdrowotnych zapłaconych w roku)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 1a" }]
+
+[[fakt]]
+klucz = "ryczalt.zdrowotna_prog_niski"
+nazwa = "Niski próg przychodu dla składki zdrowotnej ryczałtowca"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2e pkt 1 i 2 ustawy o świadczeniach opieki zdrowotnej: próg 60 000 zł przychodów narastająco od 1 stycznia"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "60000"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e pkt 1" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f pkt 1" }]
+
+[[fakt]]
+klucz = "ryczalt.zdrowotna_prog_wysoki"
+nazwa = "Wysoki próg przychodu dla składki zdrowotnej ryczałtowca"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2e pkt 2 i 3 ustawy o świadczeniach opieki zdrowotnej: próg 300 000 zł przychodów narastająco od 1 stycznia"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "300000"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e pkt 2" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e pkt 3" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f pkt 2" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f pkt 3" }]
+
+[[fakt]]
+klucz = "ryczalt.zdrowotna_procent_niski"
+nazwa = "Procent przeciętnego wynagrodzenia dla niskiego przedziału składki"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2e pkt 1 i ust. 2f pkt 1 ustawy o świadczeniach opieki zdrowotnej: 60 % przeciętnego wynagrodzenia"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.6"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e pkt 1" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f pkt 1" }]
+
+[[fakt]]
+klucz = "ryczalt.zdrowotna_procent_sredni"
+nazwa = "Procent przeciętnego wynagrodzenia dla średniego przedziału składki"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2e pkt 2 i ust. 2f pkt 2 ustawy o świadczeniach opieki zdrowotnej: 100 % przeciętnego wynagrodzenia"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e pkt 2" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f pkt 2" }]
+
+[[fakt]]
+klucz = "ryczalt.zdrowotna_procent_wysoki"
+nazwa = "Procent przeciętnego wynagrodzenia dla wysokiego przedziału składki"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2e pkt 3 i ust. 2f pkt 3 ustawy o świadczeniach opieki zdrowotnej: 180 % przeciętnego wynagrodzenia"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "1.8"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e pkt 3" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f pkt 3" }]
+
+[[fakt]]
+klucz = "ryczalt.zdrowotna_przecietne_iv_kw"
+nazwa = "Przeciętne wynagrodzenie z IV kwartału dla składki ryczałtowca"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Prezesa Głównego Urzędu Statystycznego w M.P. o wysokości przeciętnego wynagrodzenia w sektorze przedsiębiorstw w IV kwartale roku poprzedniego (art. 5 pkt 31 ustawy o świadczeniach opieki zdrowotnej); ogłasza się w styczniu roku, za który liczy się składkę"
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-26
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "MP/2026/117"
+wartosc = "9228.64"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }, { eli = "MP/2026/117", jednostka = "poz. 117" }]
+
+[[fakt]]
+klucz = "ryczalt.prog_pkt_4"
+nazwa = "Próg przychodów dla stawek z punktu 4 ryczałtu"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (próg 100 000 zł)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "100000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+
+[[tabela]]
+klucz = "ryczalt.stawki_przychodow"
+nazwa = "Stawki ryczałtu według punktów art. 12 ust. 1"
+kolumny = { stawka = "ULAMEK" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)"
+
+# Stary rejestr: od 2025-06-12 do 2026-12-31.
+[[tabela.wersja]]
+od = 2025-06-12
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 1" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2a" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2b" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 3" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 5" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 6" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 7" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+wiersze = [
+  { kod = "1", nazwa = "Punkt 1, przychody ze sprzedaży i usług", stawka = "0.17" },
+  { kod = "2", nazwa = "Punkt 2, wybrane usługi", stawka = "0.15" },
+  { kod = "2a", nazwa = "Punkt 2a, wybrane usługi", stawka = "0.14" },
+  { kod = "2b", nazwa = "Punkt 2b, wybrane usługi", stawka = "0.12" },
+  { kod = "3", nazwa = "Punkt 3, kupno i sprzedaż nieruchomości na własny rachunek", stawka = "0.10" },
+  { kod = "5", nazwa = "Punkt 5, działalność usługowa", stawka = "0.085" },
+  { kod = "6", nazwa = "Punkt 6, produkcja, roboty budowlane, przewozy", stawka = "0.055" },
+  { kod = "7", nazwa = "Punkt 7, gastronomia i handel", stawka = "0.03" },
+  { kod = "4_niska", nazwa = "Punkt 4, do kwoty 100 000 zł", stawka = "0.085" },
+  { kod = "4_wysoka", nazwa = "Punkt 4, nadwyżka ponad 100 000 zł", stawka = "0.125" },
+]
+
+# Stary rejestr: od 2027-01-01 do bez końca.
+# Lit. a i b punktu 1 oraz 15 % dla podmiotu powiązanego dodaje ustawa z DU/2026/1585, więc wskazują ją.
+[[tabela.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 3 pkt 3 lit. a" }
+podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 3 pkt 3 lit. a" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2a" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 2b" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 3" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 5" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 6" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 7" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 1 pkt 4" }]
+wiersze = [
+  { kod = "1", nazwa = "Punkt 1 lit. a, przychody osiągane w zakresie wolnych zawodów", stawka = "0.17" },
+  { kod = "2", nazwa = "Punkt 2, wybrane usługi", stawka = "0.15" },
+  { kod = "2a", nazwa = "Punkt 2a, wybrane usługi", stawka = "0.14" },
+  { kod = "2b", nazwa = "Punkt 2b, wybrane usługi", stawka = "0.12" },
+  { kod = "3", nazwa = "Punkt 3, kupno i sprzedaż nieruchomości na własny rachunek", stawka = "0.10" },
+  { kod = "5", nazwa = "Punkt 5, działalność usługowa", stawka = "0.085" },
+  { kod = "6", nazwa = "Punkt 6, produkcja, roboty budowlane, przewozy", stawka = "0.055" },
+  { kod = "7", nazwa = "Punkt 7, gastronomia i handel", stawka = "0.03" },
+  { kod = "1b", nazwa = "Punkt 1 lit. b, najem i licencje z podmiotem powiązanym", stawka = "0.17" },
+  { kod = "4_niska", nazwa = "Punkt 4, do kwoty 100 000 zł", stawka = "0.085" },
+  { kod = "4_wysoka", nazwa = "Punkt 4, nadwyżka ponad 100 000 zł", stawka = "0.125" },
+  { kod = "4_powiazany", nazwa = "Punkt 4, nadwyżka ponad 100 000 zł od podmiotu powiązanego", stawka = "0.15" },
+]
+

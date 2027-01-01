@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-12-23
+eli_tekstu = "DU/2024/1915"
+stan_prawny = 2024-12-23
+sha256 = "4864918f289e296a4d9a112bb0a752eb2fd9794299526f8f28b6c2dfa149dd90"
+tresc = "1)\n\npodstawa wymiaru składki na ubezpieczenie zdrowotne, o której mowa:\n\na)\n\nw art. 79a ust. 1 pkt 1 ustawy zmienianej w art. 1, nie może być niższa niż kwota 75% minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku składkowego,\n\nb)\n\nw art. 79a ust. 1 pkt 2 ustawy zmienianej w art. 1, nie może być niższa niż kwota stanowiąca iloczyn liczby miesięcy w roku składkowym i 75% minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku składkowego,\n\nc)\n\nw art. 81 ust. 2b ustawy zmienianej w art. 1, nie może być niższa niż kwota stanowiąca iloczyn liczby miesięcy podlegania ubezpieczeniu zdrowotnemu w roku kalendarzowym, za który był ustalany dochód z działalności gospodarczej, i 75% minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku składkowego;"
+
+[[jednostka]]
+jednostka = "art. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-12-23
+eli_tekstu = "DU/2024/1915"
+stan_prawny = 2024-12-23
+sha256 = "36bee94ea9f354f8f22d34555ca2adf3f5ce7c60427a8aef0cea22eef5357547"
+tresc = "2)\n\npodstawę wymiaru składki na ubezpieczenie zdrowotne, o której mowa:\n\na)\n\nw art. 81 ust. 2d ustawy zmienianej w art. 1, stanowi kwota 75% minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku składkowego,\n\nb)\n\nw art. 81 ust. 2z ustawy zmienianej w art. 1, stanowi kwota 75% minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku kalendarzowego."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 13a ust. 1a"
+
+[[jednostka.wersja]]
+od = 2026-01-16
+eli_tekstu = "DU/2026/91"
+stan_prawny = 2026-01-16
+sha256 = "587fba7a60013a35cf3f1dde17dee1983392906e8706e5bbad1b38c837e104cd"
+tresc = "1a. Wpłaty dokonywane na IKZE w roku kalendarzowym przez osobę prowadzącą pozarolniczą działalność, w rozumieniu art. 8 ust. 6 ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych (Dz. U. z 2025 r. poz. 350, z późn. zm.), nie mogą przekroczyć kwoty odpowiadającej 1,8-krotności przeciętnego prognozowanego wynagrodzenia miesięcznego, o którym mowa w ust. 1."

@@ -1,0 +1,1271 @@
+# Tekst jednolity z 1.04.2026 nie podaje, od kiedy działa stawka 19 %,
+# więc wartość znamy od stanu tego tekstu (od_rodzaj = "znany_od").
+[[fakt]]
+klucz = "pit.liniowy_stawka"
+nazwa = "Stawka podatku liniowego od dochodu z działalności"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 1" }]
+zbior = ["R1-002"]
+
+# Drugi przedział nie ma kwoty zmniejszającej, więc w wierszu 2 wpisano 0, żeby kolumna była w każdym wierszu.
+[[tabela]]
+klucz = "pit.skala"
+nazwa = "Skala podatkowa"
+jednostka_progu = "ZL"
+kolumny = { stala = "ZL", stawka = "ULAMEK", zmniejszenie = "ZL" }
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27 ust. 1" }]
+wiersze = [
+  { kod = "1", nazwa = "do 120 000 zł", do = "120000", stala = "0", stawka = "0.12", zmniejszenie = "3600" },
+  { kod = "2", nazwa = "ponad 120 000 zł", stala = "10800", stawka = "0.32", zmniejszenie = "0" },
+]
+
+[[fakt]]
+klucz = "pit.skladka_zdrowotna_limit_odliczenia"
+nazwa = "Roczny limit odliczenia składki zdrowotnej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej odliczanej od dochodu na dany rok (Monitor Polski); art. 30c ust. 2c ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1274", jednostka = "poz. 1274" }
+wartosc = "14100.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 2b" }, { eli = "DU/1991/350", jednostka = "art. 30c ust. 2c" }, { eli = "MP/2025/1274", jednostka = "poz. 1274" }]
+
+# Stary rejestr: od 2027-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1163", jednostka = "poz. 1163" }
+wartosc = "15100.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 2b" }, { eli = "DU/1991/350", jednostka = "art. 30c ust. 2c" }, { eli = "MP/2026/1163", jednostka = "poz. 1163" }]
+
+[[fakt]]
+klucz = "pit.skala_stawka_i"
+nazwa = "Stawka pierwszego przedziału skali podatkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27 ust. 1" }]
+
+[[fakt]]
+klucz = "pit.skala_stawka_ii"
+nazwa = "Stawka drugiego przedziału skali podatkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.32"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27 ust. 1" }]
+
+[[fakt]]
+klucz = "pit.skala_prog"
+nazwa = "Próg pierwszego przedziału skali podatkowej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT (próg skali)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "120000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27 ust. 1" }]
+
+[[fakt]]
+klucz = "pit.skala_kwota_zmniejszajaca"
+nazwa = "Kwota zmniejszająca podatek według skali"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT (kwota zmniejszająca podatek)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "3600"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27 ust. 1" }]
+
+[[fakt]]
+klucz = "pit.ikze_limit_jdg"
+nazwa = "Roczny limit wpłat na IKZE przedsiębiorcy"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie MRPiPS o kwocie wpłat na IKZE w roku (M.P.); art. 13a ust. 1a ustawy o IKE i IKZE (kwota z obwieszczenia MRPiPS)"
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1156", jednostka = "pkt 2" }
+wartosc = "16956"
+podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1a" }, { eli = "MP/2025/1156", jednostka = "pkt 2" }]
+
+# Stary rejestr: od 2027-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1062", jednostka = "pkt 2" }
+wartosc = "18059.40"
+podstawy = [{ eli = "DU/2004/1205", jednostka = "art. 13a ust. 1a" }, { eli = "MP/2026/1062", jednostka = "pkt 2" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_kwota_1_2"
+nazwa = "Miesięczna ulga na dziecko, pierwsze i drugie dziecko"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 1 i 3 lit. a ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "92.67"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_kwota_3"
+nazwa = "Miesięczna ulga na trzecie dziecko"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 3 lit. b ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "166.67"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_kwota_4"
+nazwa = "Miesięczna ulga na czwarte i kolejne dziecko"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 3 lit. c ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "225"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_prog_malzenski"
+nazwa = "Próg dochodu dla ulgi na dziecko, małżonkowie"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "112000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.ulga_dziecko_prog_samotny"
+nazwa = "Próg dochodu dla ulgi na dziecko, samotni rodzice"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "56000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.internet_limit"
+nazwa = "Limit ulgi internetowej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2026-04-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "760"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 1 pkt 6a" }]
+
+[[fakt]]
+klucz = "pit.darowizna_procent"
+nazwa = "Procent dochodu, do którego odlicza się darowizny"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.06"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 5" }]
+
+[[fakt]]
+klucz = "pit.kup_podstawowe"
+nazwa = "Kwota podstawowych kosztów uzyskania przychodu"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 1 ustawy o PIT (kwota podstawowa; przez art. 22 ust. 9 pkt 5 też dla wynagrodzenia z art. 13 pkt 7 i 9)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "250.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.kup_podwyzszone"
+nazwa = "Kwota podwyższonych kosztów uzyskania przychodu"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 3 ustawy o PIT (dojazd do zakładu pracy)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "300.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "pit.kup_procent_zlecenia"
+nazwa = "Procent kosztów uzyskania przy umowie zlecenia"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 9 pkt 4 ustawy o PIT (20% przychodu z umowy zlecenia pomniejszonego o składki społeczne)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 9 pkt 4" }]
+
+[[fakt]]
+klucz = "pit.ryczalt_zlecenia_stawka"
+nazwa = "Stawka ryczałtu od umowy zlecenia"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30 ust. 1 pkt 5a ustawy o PIT (12% przychodu)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30 ust. 1 pkt 5a" }]
+
+[[fakt]]
+klucz = "pit.ryczalt_zlecenia_prog"
+nazwa = "Próg należności dla ryczałtu od umowy zlecenia"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "200.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30 ust. 1 pkt 5a" }]
+
+[[fakt]]
+klucz = "pit.zryczalt_30a_stawka"
+nazwa = "Stawka zryczałtowanego podatku z art. 30a"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30a ust. 1 pkt 1–4 ustawy o PIT (19% przychodu)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30a ust. 1" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_mlodych_limit"
+nazwa = "Roczny limit przychodu dla zwolnienia młodych"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "85528.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 148" }, { eli = "DU/1991/350", jednostka = "art. 21 ust. 44" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_mlodych_wiek"
+nazwa = "Wiek granicy zwolnienia młodych"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "26"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 148" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_powrot_lat"
+nazwa = "Liczba lat zwolnienia po powrocie z zagranicy"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 152 ustawy o PIT (cztery lata od powrotu)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 152" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_rodzina_dzieci"
+nazwa = "Liczba dzieci uprawniająca do zwolnienia rodzinnego"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 153 ustawy o PIT (co najmniej czworo dzieci)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 153" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_emeryt_wiek_kobieta"
+nazwa = "Wiek granicy zwolnienia emerytów, kobieta"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 154 ustawy o PIT (wiek 60 lat, kobieta)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "60"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 154" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_emeryt_wiek_mezczyzna"
+nazwa = "Wiek granicy zwolnienia emerytów, mężczyzna"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 154 ustawy o PIT (wiek 65 lat, mężczyzna)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "65"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 154" }]
+
+[[fakt]]
+klucz = "pit.samochod_prywatny_do_60kw"
+nazwa = "Miesięczna kwota za prywatny samochód do 60 kW"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 2a pkt 1 ustawy o PIT (250 zł miesięcznie)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "250.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 12 ust. 2a pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 12 ust. 2b" }]
+
+[[fakt]]
+klucz = "pit.samochod_prywatny_pozostale"
+nazwa = "Miesięczna kwota za prywatny samochód pozostały"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 2a pkt 2 ustawy o PIT (400 zł miesięcznie)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "400.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 12 ust. 2a pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 12 ust. 2b" }]
+
+[[fakt]]
+klucz = "pit.kup_procent_tworca"
+nazwa = "Procent kosztów uzyskania przy prawach autorskich"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 9 pkt 3 ustawy o PIT (50% przychodu z praw autorskich)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 9 pkt 3" }, { eli = "DU/1991/350", jednostka = "art. 22 ust. 9b" }]
+
+[[fakt]]
+klucz = "pit.wniosek_31c_prog_dochodu"
+nazwa = "Próg dochodu u płatnika dla wniosku z art. 31c"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31c ust. 2 i 3 ustawy o PIT (30 000 zł dochodu u płatnika)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "30000.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 31c ust. 2" }, { eli = "DU/1991/350", jednostka = "art. 31c ust. 3" }]
+
+[[fakt]]
+klucz = "pit.dzielnik_pit2_1"
+nazwa = "Dzielnik kwoty zmniejszającej, pierwszy przypadek"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31b ust. 3 pkt 1 ustawy o PIT (1/12 kwoty zmniejszającej)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 31b ust. 3 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.dzielnik_pit2_2"
+nazwa = "Dzielnik kwoty zmniejszającej, drugi przypadek"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31b ust. 3 pkt 2 ustawy o PIT (1/24 kwoty zmniejszającej)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "24"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 31b ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.dzielnik_pit2_3"
+nazwa = "Dzielnik kwoty zmniejszającej, trzeci przypadek"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31b ust. 3 pkt 3 ustawy o PIT (1/36 kwoty zmniejszającej)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "36"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 31b ust. 3 pkt 3" }]
+
+[[fakt]]
+klucz = "pit.danina_solidarnosciowa_prog"
+nazwa = "Próg dochodu daniny solidarnościowej"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 30h ust. 2 ustawy o PIT"
+
+# Stary rejestr: od 2019-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30h ust. 2" }]
+
+[[fakt]]
+klucz = "pit.danina_solidarnosciowa_stawka"
+nazwa = "Stawka daniny solidarnościowej"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 30h ust. 1 ustawy o PIT"
+
+# Stary rejestr: od 2019-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.04"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30h ust. 1" }]
+
+[[fakt]]
+klucz = "pit.strata_udzial_roczny"
+nazwa = "Udział straty odliczany w roku"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 9 ust. 3 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 9 ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.strata_limit_jednorazowy"
+nazwa = "Limit jednorazowego odliczenia straty"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "5000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 9 ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.strata_lata"
+nazwa = "Liczba lat odliczenia straty"
+jednostka = "LATA"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 9 ust. 3 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 9 ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.maly_podatnik_euro"
+nazwa = "Próg małego podatnika PIT"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 5a pkt 20 ustawy o PIT (2 000 000 euro)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 5a pkt 20" }]
+
+[[fakt]]
+klucz = "pit.amort_degresywna_wspolczynnik"
+nazwa = "Współczynnik degresywnej amortyzacji, PIT"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22k ust. 1 ustawy o PIT (współczynnik degresywny, najwyżej 2,0)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2.0"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22k ust. 1" }]
+
+[[fakt]]
+klucz = "pit.amort_jednorazowy_limit_euro"
+nazwa = "Limit jednorazowych odpisów amortyzacyjnych w euro"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22k ust. 7 ustawy o PIT (limit jednorazowych odpisów w euro)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "50000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22k ust. 7" }]
+
+[[fakt]]
+klucz = "pit.amort_jednorazowy_prog_zl"
+nazwa = "Próg wyłączenia z limitu jednorazowych odpisów"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22k ust. 9 ustawy o PIT (próg wyłączenia z limitu jednorazowych odpisów)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22k ust. 9" }]
+
+[[fakt]]
+klucz = "pit.amort_zmiana_stawki_od_roku"
+nazwa = "Rok, od którego zmienia się stawki amortyzacyjne"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22i ust. 9 ustawy o PIT (DU/2026/1585 art. 1 pkt 9): zmiana stawki na rok od 2027"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 2 pkt 8" }
+wartosc = "2027"
+podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 1 pkt 9" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 8" }]
+
+[[fakt]]
+klucz = "pit.amort_podwyzszenie_budynki_pogorszone"
+nazwa = "Współczynnik podwyższenia dla budynków w pogorszonym stanie"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22i ust. 2 pkt 1 lit. a ustawy o PIT (współczynnik 1,2)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1.2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 1 lit. a" }, { eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 1 lit. a" }]
+
+[[fakt]]
+klucz = "pit.amort_podwyzszenie_budynki_zle"
+nazwa = "Współczynnik podwyższenia dla budynków w złym stanie"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22i ust. 2 pkt 1 lit. b ustawy o PIT (współczynnik 1,4)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1.4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 1 lit. b" }, { eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 1 lit. b" }]
+
+[[fakt]]
+klucz = "pit.amort_podwyzszenie_intensywne"
+nazwa = "Współczynnik podwyższenia przy intensywnym użytkowaniu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22i ust. 2 pkt 2 ustawy o PIT (współczynnik 1,4)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1.4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.amort_podwyzszenie_szybki_postep"
+nazwa = "Współczynnik podwyższenia przy szybkim postępie technicznym"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22i ust. 2 pkt 3 ustawy o PIT (współczynnik 2,0)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "2.0"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 3" }, { eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "pit.samochod_limit_kat_a"
+nazwa = "Limit kosztów samochodu elektrycznego lub wodorowego, PIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (samochód elektryczny lub wodorowy)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "225000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. a" }]
+
+[[fakt]]
+klucz = "pit.samochod_limit_kat_b"
+nazwa = "Limit kosztów samochodu o niskiej emisji, PIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km z dowodem z tej litery, Dz.U. 2026 poz. 1585)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "150000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. b" }]
+
+[[fakt]]
+klucz = "pit.samochod_limit_kat_c"
+nazwa = "Limit kosztów pozostałego samochodu osobowego, PIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (samochód osobowy inny niż z lit. a i b, Dz.U. 2026 poz. 1585)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "100000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. c" }]
+
+[[fakt]]
+klucz = "pit.samochod_limit_kat_c_przed_2026"
+nazwa = "Limit kosztów samochodu osobowego według brzmienia sprzed 2026 r."
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "150000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 4 lit. c" }]
+
+[[fakt]]
+klucz = "pit.samochod_limit_ubezpieczenie"
+nazwa = "Limit składek na ubezpieczenie samochodu"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "150000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 47" }]
+
+[[fakt]]
+klucz = "pit.samochod_udzial_wylaczony_46a"
+nazwa = "Udział samochodu wyłączony z kosztów w użytku mieszanym"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 46a ustawy o PIT (udział wyłączony z kosztu w użytku mieszanym)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.25"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 46a" }]
+
+[[fakt]]
+klucz = "pit.samochod_udzial_poza_majatkiem"
+nazwa = "Udział kosztów samochodu spoza majątku firmy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 pkt 46 ustawy o PIT (samochód spoza majątku firmy, koszty w 20 %)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23 ust. 1 pkt 46" }]
+
+[[fakt]]
+klucz = "pit.dywidenda_stawka"
+nazwa = "Stawka podatku od dywidendy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30a ust. 1 pkt 4 ustawy o PIT (stawka 19 % od dywidendy i zaliczki)"
+
+# Stary rejestr: od 2004-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30a ust. 1 pkt 4" }, { eli = "DU/1991/350", jednostka = "art. 41 ust. 4" }]
+
+[[fakt]]
+klucz = "pit.est_pomniejszenie_maly"
+nazwa = "Udział pomniejszający PIT wspólnika, podmiot mały"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30a ust. 19 pkt 1 ustawy o PIT (90 %)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.90"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30a ust. 19 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.est_pomniejszenie_pozostaly"
+nazwa = "Udział pomniejszający PIT wspólnika, pozostały podmiot"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30a ust. 19 pkt 2 ustawy o PIT (70 %)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.70"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30a ust. 19 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.odsetki_pozyczka_stawka"
+nazwa = "Stawka podatku od odsetek od pożyczki"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30a ust. 1 pkt 1 ustawy o PIT (stawka 19 % od odsetek od pożyczki)"
+
+# Stary rejestr: od 2004-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30a ust. 1 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 41 ust. 4" }]
+
+[[fakt]]
+klucz = "pit.art29_ryczalt_nierezydent_stawka"
+nazwa = "Stawka ryczałtu od zlecenia i dzieła nierezydenta"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 29 ust. 1 pkt 1 ustawy o PIT (ryczałt 20 % od zlecenia i dzieła nierezydenta)"
+
+# Stary rejestr: od 2004-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 29 ust. 1 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 13 pkt 8" }]
+
+[[fakt]]
+klucz = "pit.wynagrodzenie_platnika_stawka"
+nazwa = "Stawka zryczałtowanego wynagrodzenia płatnika"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28 § 1 Ordynacji podatkowej i rozporządzenie MF z 28.06.2022 (Dz.U. 2022 poz. 1377), § 1 pkt 1"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2024-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1377", jednostka = "§ 1" }
+wartosc = "0.003"
+podstawy = [{ eli = "DU/2022/1377", jednostka = "§ 1" }]
+
+[[okres]]
+klucz = "pit.jpk_st_zwolnienie"
+nazwa = "Zwolnienie z obowiązku JPK_ST dla PIT"
+gdzie_szukac = "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 2 dla ksiąg i Dz.U. 2026 poz. 1697 § 1 dla ryczałtu (zwolnienie za lata 2026–2028), art. 24a ust. 1e ustawy o PIT"
+
+# Stary rejestr: od 2026-01-01 do 2028-12-31.
+[[okres.wersja]]
+od = 2026-01-01
+do = 2028-12-31
+koniec = "uchylony"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1998/930", jednostka = "art. 15 ust. 12" }
+podstawy = [{ eli = "DU/2026/1695", jednostka = "§ 1" }, { eli = "DU/2026/1697", jednostka = "§ 1" }, { eli = "DU/1991/350", jednostka = "art. 24a ust. 1e" }, { eli = "DU/1998/930", jednostka = "art. 15 ust. 12" }]
+
+[[fakt]]
+klucz = "pit.wnip_okres_licencja_program"
+nazwa = "Najkrótszy okres amortyzacji licencji na program komputerowy"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22m ust. 1 pkt 1 ustawy o PIT (licencja na programy komputerowe, prawa autorskie)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "24"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.wnip_okres_licencja_film_emisja"
+nazwa = "Najkrótszy okres amortyzacji licencji na film albo emisję"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22m ust. 1 pkt 2 ustawy o PIT (licencja na wyświetlanie filmów, emisję programów)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "24"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.wnip_okres_prace_rozwojowe"
+nazwa = "Najkrótszy okres amortyzacji zakończonych prac rozwojowych"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22m ust. 1 pkt 3 ustawy o PIT (zakończone prace rozwojowe)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 3" }]
+
+[[fakt]]
+klucz = "pit.wnip_okres_pozostale"
+nazwa = "Najkrótszy okres amortyzacji pozostałych wartości niematerialnych"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22m ust. 1 pkt 4 ustawy o PIT (pozostałe wartości niematerialne i prawne)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "60"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 4" }]
+
+[[termin]]
+klucz = "pit.zaliczka_dzien"
+nazwa = "Termin zaliczki PIT"
+gdzie_szukac = "art. 44 ust. 6 ustawy o PIT (DU/1991/350)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "pit.pit4_dzien_zaliczki"
+nazwa = "Termin wpłaty zaliczek płatnika na PIT-4"
+gdzie_szukac = "art. 38 ust. 1 ustawy o PIT (DU/1991/350), wpłata zaliczek płatnika"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 38 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[tabela]]
+klucz = "pit.wykaz_stawek_amortyzacyjnych"
+nazwa = "Wykaz rocznych stawek amortyzacyjnych"
+kolumny = { stawka = "ULAMEK" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "Wykaz stawek amortyzacyjnych, załącznik nr 1 do ustawy o PIT."
+
+# Stary rejestr: od 2026-04-01 do bez końca.
+[[tabela.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "zał. 1" }]
+wiersze = [
+  { kod = "001", nazwa = "Budynki niemieszkalne", stawka = "0.025", symbol = "10" },
+  { kod = "002", nazwa = "Placówki opiekuńczo-wychowawcze, domy opieki społecznej bez opieki medycznej", stawka = "0.025", symbol = "110", wezszy_niz_rodzaj = true },
+  { kod = "003", nazwa = "Lokale niemieszkalne", stawka = "0.025", symbol = "121" },
+  { kod = "004", nazwa = "Podziemne garaże i zadaszone parkingi oraz budynki kontroli ruchu powietrznego (wieże)", stawka = "0.045", symbol = "102", wezszy_niz_rodzaj = true },
+  { kod = "005", nazwa = "Zbiorniki, silosy oraz magazyny podziemne, zbiorniki i komory podziemne (z wyłączeniem budynków magazynowych i naziemnych)", stawka = "0.045", symbol = "104", wezszy_niz_rodzaj = true },
+  { kod = "006", nazwa = "Kioski towarowe o kubaturze poniżej 500 m3 – trwale związane z gruntem", stawka = "0.1", symbol = "103", wezszy_niz_rodzaj = true },
+  { kod = "007", nazwa = "Domki kempingowe, budynki zastępcze – trwale związane z gruntem", stawka = "0.1", symbol = "109", wezszy_niz_rodzaj = true },
+  { kod = "008", nazwa = "Plantacje wikliny", stawka = "0.1", symbol = "010", wezszy_niz_rodzaj = true },
+  { kod = "009", nazwa = "Budowle wodne, z wyłączeniem urządzeń melioracji wodnych, doków stałych zalądowionych, wałów i grobli", stawka = "0.025", symbol = "224", wezszy_niz_rodzaj = true },
+  { kod = "010", nazwa = "Budowle sklasyfikowane jako budowle do uzdatniania wód, z wyjątkiem studni wierconych", stawka = "0.025", symbol = "21", wezszy_niz_rodzaj = true },
+  { kod = "011", nazwa = "Budowle sportowe i rekreacyjne, z wyłączeniem ogrodów i parków publicznych, skwerów, ogrodów botanicznych i zoologicznych", stawka = "0.025", symbol = "290", wezszy_niz_rodzaj = true },
+  { kod = "012", nazwa = "Wieże przeciwpożarowe", stawka = "0.025", symbol = "291", wezszy_niz_rodzaj = true },
+  { kod = "013", nazwa = "Urządzenia melioracji wodnych podstawowych", stawka = "0.025", symbol = "225" },
+  { kod = "014", nazwa = "Urządzenia melioracji wodnych szczegółowych", stawka = "0.025", symbol = "226" },
+  { kod = "015", nazwa = "Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów i parków publicznych, skwerów, ogrodów botanicznych i zoologicznych", stawka = "0.045", symbol = "2", wezszy_niz_rodzaj = true, reszta = true },
+  { kod = "016", nazwa = "Przewody sieci technologicznych wewnątrzzakładowych", stawka = "0.1", symbol = "211", wezszy_niz_rodzaj = true },
+  { kod = "017", nazwa = "Urządzenia zabezpieczające ruch pociągów", stawka = "0.1", symbol = "221", wezszy_niz_rodzaj = true },
+  { kod = "018", nazwa = "Wieże ekstrakcyjne", stawka = "0.14", symbol = "202", wezszy_niz_rodzaj = true },
+  { kod = "019", nazwa = "Wieże wiertnicze, wieżomaszty", stawka = "0.2", symbol = "200", wezszy_niz_rodzaj = true },
+  { kod = "020", nazwa = "Kotły i maszyny energetyczne", stawka = "0.07", symbol = "3" },
+  { kod = "021", nazwa = "Silniki spalinowe na paliwo lekkie (niezespolone)", stawka = "0.14", symbol = "322" },
+  { kod = "022", nazwa = "Silniki spalinowe na paliwo ciężkie (niezespolone)", stawka = "0.14", symbol = "323" },
+  { kod = "023", nazwa = "Silniki spalinowe na paliwo gazowe (niezespolone)", stawka = "0.14", symbol = "324" },
+  { kod = "024", nazwa = "Silniki powietrzne", stawka = "0.14", symbol = "325", wezszy_niz_rodzaj = true },
+  { kod = "025", nazwa = "Zespoły elektroenergetyczne przenośne z silnikami spalinowymi na paliwo lekkie", stawka = "0.14", symbol = "343", wezszy_niz_rodzaj = true },
+  { kod = "026", nazwa = "Zespoły elektroenergetyczne z silnikami spalinowymi na paliwo", stawka = "0.14", symbol = "344" },
+  { kod = "027", nazwa = "Reaktory jądrowe", stawka = "0.14", symbol = "349" },
+  { kod = "028", nazwa = "Filtry (prasy) błotniarki Cedzidła mechaniczne", stawka = "0.07", symbol = "431", wezszy_niz_rodzaj = true },
+  { kod = "029", nazwa = "Piece do przerobu surowców (z wyjątkiem pieców do przerobu surowców wielokomorowych)", stawka = "0.07", symbol = "450", wezszy_niz_rodzaj = true },
+  { kod = "030", nazwa = "Piece do przetwarzania paliw (z wyjątkiem pieców koksowniczych)", stawka = "0.07", symbol = "451", wezszy_niz_rodzaj = true },
+  { kod = "031", nazwa = "Piece do wypalania tunelowe", stawka = "0.07", symbol = "454", wezszy_niz_rodzaj = true },
+  { kod = "032", nazwa = "Aparaty bębnowe", stawka = "0.07", symbol = "473" },
+  { kod = "033", nazwa = "Suszarki komorowe (z wyjątkiem suszarek z półkami obrotowymi i zgarniaczami)", stawka = "0.07", symbol = "475", wezszy_niz_rodzaj = true },
+  { kod = "034", nazwa = "Maszyny, urządzenia i aparaty ogólnego zastosowania", stawka = "0.1", symbol = "4" },
+  { kod = "035", nazwa = "Obrabiarki do metali", stawka = "0.14", symbol = "41" },
+  { kod = "036", nazwa = "Maszyny i urządzenia do przetłaczania i sprężania cieczy i gazów", stawka = "0.14", symbol = "44" },
+  { kod = "037", nazwa = "Aparaty do wymiany ciepła (z wyjątkiem wymienników przeponowych rurowych oraz chłodnic odmulin i prób kołowych rozkładni gazu)", stawka = "0.14", symbol = "46", wezszy_niz_rodzaj = true, reszta = true, wyjatki = ["461"] },
+  { kod = "038", nazwa = "Maszyny, urządzenia i aparaty do operacji i procesów materiałowych, w tym suszarki z półkami obrotowymi i zgarniaczami (z wyjątkiem: – kolumn, – aparatów bębnowych, – suszarek komorowych bezpółkowych, tradycyjnych, owiewnych, półkowych owiewnych, próżniowych z grzejnymi półkami, suszarek z górnym i dolnym rozpylaniem cieczy oraz suszarek z pneumatycznym rozpylaczem ciał stałych i innych suszarek, – odbieralnic hydraulicznych rozkładni gazu)", stawka = "0.14", symbol = "47", wezszy_niz_rodzaj = true, reszta = true, wyjatki = ["472", "473"] },
+  { kod = "039", nazwa = "Urządzenia dystrybucyjne do benzyny i olejów elektryczne i przepływomierze składowe do cieczy i paliw płynnych", stawka = "0.18", symbol = "449", wezszy_niz_rodzaj = true },
+  { kod = "040", nazwa = "Wymienniki płynów obiegowych przy produkcji sody", stawka = "0.18", symbol = "461", wezszy_niz_rodzaj = true },
+  { kod = "041", nazwa = "Chłodnice odmulin i prób kołowych rozkładni gazu", stawka = "0.18", symbol = "469", wezszy_niz_rodzaj = true },
+  { kod = "042", nazwa = "Kolumny nitracyjne i denitracyjne", stawka = "0.18", symbol = "472", wezszy_niz_rodzaj = true },
+  { kod = "043", nazwa = "Odbieralnice hydrauliczne rozkładni gazu", stawka = "0.18", symbol = "479", wezszy_niz_rodzaj = true },
+  { kod = "044", nazwa = "Aparaty i urządzenia do powierzchniowej obróbki metali sposobem", stawka = "0.18", symbol = "481" },
+  { kod = "045", nazwa = "Aparaty i urządzenia do powierzchniowej obróbki metali sposobem", stawka = "0.18", symbol = "482" },
+  { kod = "046", nazwa = "Urządzenia do spawania i napawania łukowego w ochronie gazów oraz do spawania i napawania plazmowego Wytwornice acetylenowe przenośne wysokiego ciśnienia Zgrzewarki oporowe i tarcicowe Urządzenia do metalizacji natryskowej i do natryskiwania tworzywami sztucznymi", stawka = "0.18", symbol = "484", wezszy_niz_rodzaj = true },
+  { kod = "047", nazwa = "Maszyny i urządzenia do przygotowywania maszynowych", stawka = "0.18", symbol = "486" },
+  { kod = "048", nazwa = "Samodzielne urządzenia do automatycznej regulacji i sterowania", stawka = "0.18", symbol = "488" },
+  { kod = "049", nazwa = "Roboty przemysłowe", stawka = "0.18", symbol = "489" },
+  { kod = "050", nazwa = "Maszyny do zamykania słoi Maszyny do zamykania puszek", stawka = "0.2", symbol = "434", wezszy_niz_rodzaj = true },
+  { kod = "051", nazwa = "Wymienniki przeponowe rurowe sklasyfikowane jako chłodnice kwasu siarkowego", stawka = "0.2", symbol = "461", wezszy_niz_rodzaj = true },
+  { kod = "052", nazwa = "Zespoły komputerowe", stawka = "0.3", symbol = "487" },
+  { kod = "053", nazwa = "Aparaty do rektyfikacji powietrza", stawka = "0.07", symbol = "506", wezszy_niz_rodzaj = true },
+  { kod = "054", nazwa = "Krystalizatory Komory potne", stawka = "0.07", symbol = "507", wezszy_niz_rodzaj = true },
+  { kod = "055", nazwa = "Maszyny, urządzenia i aparaty do produkcji materiału zecerskiego", stawka = "0.07", symbol = "548", wezszy_niz_rodzaj = true },
+  { kod = "056", nazwa = "Koparki i zwałowarki w kopalniach odkrywkowych węgla Koparki w piaskowniach przemysłu węglowego", stawka = "0.07", symbol = "583", wezszy_niz_rodzaj = true },
+  { kod = "057", nazwa = "Maszyny i urządzenia do eksploatacji otworów wiertniczych", stawka = "0.1", symbol = "512" },
+  { kod = "058", nazwa = "Maszyny i urządzenia do przeróbki mechanicznej rud i węgla", stawka = "0.1", symbol = "513" },
+  { kod = "059", nazwa = "Maszyny i urządzenia aglomerowni", stawka = "0.1", symbol = "514" },
+  { kod = "060", nazwa = "Maszyny i urządzenia dla przemysłu kamieniarskiego:", stawka = "0.1", symbol = "520" },
+  { kod = "061", nazwa = "Maszyny i urządzenia dla przemysłu cementowego", stawka = "0.1", symbol = "523" },
+  { kod = "062", nazwa = "Autoklawy", stawka = "0.1", symbol = "525", wezszy_niz_rodzaj = true },
+  { kod = "063", nazwa = "Maszyny i urządzenia do produkcji elementów z lastriko i sztucznego kamienia", stawka = "0.1", symbol = "529", wezszy_niz_rodzaj = true },
+  { kod = "064", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu rolnego", stawka = "0.1", symbol = "56" },
+  { kod = "065", nazwa = "Maszyny do robót drogowych: pojemniki do bitumu stalowe o pojemności powyżej 20 000 l odśnieżarki dróg, ulic i placów o mocy silników powyżej 120 KM", stawka = "0.1", symbol = "582", wezszy_niz_rodzaj = true },
+  { kod = "066", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu chemicznego", stawka = "0.14", symbol = "50" },
+  { kod = "067", nazwa = "Maszyny i urządzenia torfiarskie", stawka = "0.14", symbol = "517" },
+  { kod = "068", nazwa = "Maszyny dla przemysłu surowców mineralnych", stawka = "0.14", symbol = "52" },
+  { kod = "069", nazwa = "Maszyny do produkcji wyrobów z metali i tworzyw sztucznych", stawka = "0.14", symbol = "53" },
+  { kod = "070", nazwa = "Maszyny, urządzenia i aparaty do obróbki i przerobu drewna,", stawka = "0.14", symbol = "54" },
+  { kod = "071", nazwa = "Maszyny i urządzenia do produkcji wyrobów włókienniczych", stawka = "0.14", symbol = "55" },
+  { kod = "072", nazwa = "Maszyny, urządzenia i aparaty do produkcji napojów", stawka = "0.14", symbol = "561", wezszy_niz_rodzaj = true },
+  { kod = "073", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu piekarniczego (z wyjątkiem pieców ceramicznych, cyklotermicznych i specjalnych)", stawka = "0.14", symbol = "568", wezszy_niz_rodzaj = true },
+  { kod = "074", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu spożywczego", stawka = "0.14", symbol = "57" },
+  { kod = "075", nazwa = "Maszyny, urządzenia i narzędzia rolnicze i gospodarki leśnej", stawka = "0.14", symbol = "59" },
+  { kod = "076", nazwa = "Piece prażalnicze fluidezyjne", stawka = "0.18", symbol = "505", wezszy_niz_rodzaj = true },
+  { kod = "077", nazwa = "Maszyny, urządzenia i aparaty wiertnicze, górnicze, gazownicze,", stawka = "0.18", symbol = "51" },
+  { kod = "078", nazwa = "Maszyny do robót ziemnych, budowlanych i drogowych", stawka = "0.18", symbol = "58" },
+  { kod = "079", nazwa = "Odgazowywacze", stawka = "0.2", symbol = "506", wezszy_niz_rodzaj = true },
+  { kod = "080", nazwa = "Maszyny i urządzenia wiertnicze", stawka = "0.2", symbol = "510" },
+  { kod = "081", nazwa = "Obudowy zmechanizowane", stawka = "0.2", symbol = "511" },
+  { kod = "082", nazwa = "Aparaty i urządzenia do: pomiarów magnetycznych, pomiarów geologicznych, pomiarów sejsmicznych i radiometrycznych, elektrycznego profilowania odwiertów, karotażu gazowego, perforacji otworów wiertniczych", stawka = "0.2", symbol = "518", wezszy_niz_rodzaj = true },
+  { kod = "083", nazwa = "Aparaty specjalne do wytwarzania kwasu wolframowego i maszyny do redukcyjnych, próżniowych i specjalnych wytopów metali Maszyny do produkcji węglanów i past emulsyjnych Urządzenia do produkcji półprzewodników", stawka = "0.2", symbol = "535", wezszy_niz_rodzaj = true },
+  { kod = "084", nazwa = "Dystrybutory Młynki młotkowe Maszyny i urządzenia do przerobu odpadów zwierzęcych na mąkę pastewną i tłuszcze utylizacyjne Inne maszyny i urządzenia do przerobu odpadów zwierzęcych", stawka = "0.2", symbol = "579", wezszy_niz_rodzaj = true },
+  { kod = "085", nazwa = "Maszyny do robót ziemnych i fundamentowych", stawka = "0.2", symbol = "580" },
+  { kod = "086", nazwa = "Maszyny do robót budowlanych", stawka = "0.2", symbol = "581" },
+  { kod = "087", nazwa = "Szczotki mechaniczne i osprzęt do utrzymania dróg", stawka = "0.2", symbol = "582", wezszy_niz_rodzaj = true },
+  { kod = "088", nazwa = "Aparaty szklane i porcelanowe do destylacji Porcelanowe młyny kulowe", stawka = "0.25", symbol = "501", wezszy_niz_rodzaj = true },
+  { kod = "089", nazwa = "Maszyny górnicze, z wyłączeniem obudów zmechanizowanych", stawka = "0.25", symbol = "511" },
+  { kod = "090", nazwa = "Piece do topienia żużla wielkopiecowego i bazaltu", stawka = "0.25", symbol = "524", wezszy_niz_rodzaj = true },
+  { kod = "091", nazwa = "Autoklawy do hydrolizy Neutralizatory stalowe oraz neutralizatory i hydrolizatory betonowe lub murowane", stawka = "0.25", symbol = "571", wezszy_niz_rodzaj = true },
+  { kod = "092", nazwa = "Wibratory Wibromłoty oraz zacieraczki do tynku", stawka = "0.25", symbol = "581", wezszy_niz_rodzaj = true },
+  { kod = "093", nazwa = "Zbiorniki naziemne ceglane", stawka = "0.045", symbol = "600", wezszy_niz_rodzaj = true },
+  { kod = "094", nazwa = "Zbiorniki naziemne betonowe (z wyjątkiem wyposażonych w wykładzinę chemoodporną dla kwasu ponitracyjnego)", stawka = "0.045", symbol = "601", wezszy_niz_rodzaj = true },
+  { kod = "095", nazwa = "Urządzenia telefoniczne systemów nośnych na liniach WN", stawka = "0.045", symbol = "623", wezszy_niz_rodzaj = true },
+  { kod = "096", nazwa = "Wyciągi kopalniane (bez wyciągów przy głębieniu szybów)", stawka = "0.045", symbol = "641", wezszy_niz_rodzaj = true },
+  { kod = "097", nazwa = "Towarowe kolejki linowe i dźwignice linowe", stawka = "0.045", symbol = "648", wezszy_niz_rodzaj = true },
+  { kod = "098", nazwa = "Akumulatory hydrauliczne", stawka = "0.045", symbol = "656" },
+  { kod = "099", nazwa = "Wagi pojazdowe, wagonowe i inne wbudowane", stawka = "0.045", symbol = "660" },
+  { kod = "100", nazwa = "Urządzenia techniczne", stawka = "0.1", symbol = "6" },
+  { kod = "101", nazwa = "Urządzenia rozdzielcze i aparatura energii elektrycznej przewoźna", stawka = "0.18", symbol = "61", wezszy_niz_rodzaj = true },
+  { kod = "102", nazwa = "Dźwigniki, wciągarki i wciągniki przejezdne oraz nieprzejezdne, kołowroty, wyciągniki (z wyjątkiem kołowrotów szybowych oraz wyciągników kopalnianych łącznie z wyciągami przy głębieniu szybów, a także wyciągi kolei i kolejek linowych)", stawka = "0.18", symbol = "641", wezszy_niz_rodzaj = true },
+  { kod = "103", nazwa = "Projektory przenośne 16 mm i 35 mm", stawka = "0.18", symbol = "662", wezszy_niz_rodzaj = true },
+  { kod = "104", nazwa = "Kontenery", stawka = "0.18", symbol = "681" },
+  { kod = "105", nazwa = "Telefony komórkowe", stawka = "0.2", symbol = "629", wezszy_niz_rodzaj = true },
+  { kod = "106", nazwa = "Kasy fiskalne i rejestrujące (z wyjątkiem zaliczonych do poz. 04 – zespoły komputerowe)", stawka = "0.2", symbol = "669", wezszy_niz_rodzaj = true },
+  { kod = "107", nazwa = "Baterie akumulatorów elektrycznych stacjonarnych Baterie akumulatorów elektrycznych zasadowych", stawka = "0.2", symbol = "633", wezszy_niz_rodzaj = true },
+  { kod = "108", nazwa = "Ekrany kinowe", stawka = "0.2", symbol = "662", wezszy_niz_rodzaj = true },
+  { kod = "109", nazwa = "Przenośniki w kopalniach i zakładach przetwórczych rud i węgla", stawka = "0.2", symbol = "644", wezszy_niz_rodzaj = true },
+  { kod = "110", nazwa = "Urządzenia do przeprowadzania badań technicznych", stawka = "0.2", symbol = "664", wezszy_niz_rodzaj = true },
+  { kod = "111", nazwa = "Przenośniki zgrzebłowe ciężkie i lekkie", stawka = "0.25", symbol = "644", wezszy_niz_rodzaj = true },
+  { kod = "112", nazwa = "Tabor kolejowy naziemny", stawka = "0.07", symbol = "70" },
+  { kod = "113", nazwa = "Tabor kolejowy podziemny", stawka = "0.07", symbol = "71" },
+  { kod = "114", nazwa = "Tabor tramwajowy", stawka = "0.07", symbol = "72" },
+  { kod = "115", nazwa = "Pozostały tabor szynowy naziemny", stawka = "0.07", symbol = "73" },
+  { kod = "116", nazwa = "Tabor pływający", stawka = "0.07", symbol = "77" },
+  { kod = "117", nazwa = "Drezyny i przyczepy do drezyn", stawka = "0.14", symbol = "700", wezszy_niz_rodzaj = true },
+  { kod = "118", nazwa = "Lokomotywy akumulatorowe Lokomotywy ognioszczelne i typu „Karlik” Wozy kopalniane", stawka = "0.14", symbol = "710", wezszy_niz_rodzaj = true },
+  { kod = "119", nazwa = "Kontenerowce", stawka = "0.14", symbol = "770", wezszy_niz_rodzaj = true },
+  { kod = "120", nazwa = "Wodoloty", stawka = "0.14", symbol = "773", wezszy_niz_rodzaj = true },
+  { kod = "121", nazwa = "Samoloty", stawka = "0.14", symbol = "780" },
+  { kod = "122", nazwa = "Śmigłowce", stawka = "0.14", symbol = "781" },
+  { kod = "123", nazwa = "Samochody specjalne", stawka = "0.14", symbol = "743" },
+  { kod = "124", nazwa = "Trolejbusy i samochody ciężarowe o napędzie elektrycznym", stawka = "0.14", symbol = "745" },
+  { kod = "125", nazwa = "Ciągniki", stawka = "0.14", symbol = "746" },
+  { kod = "126", nazwa = "Naczepy i przyczepy", stawka = "0.14", symbol = "747" },
+  { kod = "127", nazwa = "Pozostały tabor bezszynowy (wózki jezdniowe akumulatorowe,", stawka = "0.14", symbol = "76" },
+  { kod = "128", nazwa = "Pozostałe samochody o napędzie elektrycznym", stawka = "0.18", symbol = "745" },
+  { kod = "129", nazwa = "Balony", stawka = "0.18", symbol = "783" },
+  { kod = "130", nazwa = "Pozostałe środki transportu lotniczego", stawka = "0.18", symbol = "789" },
+  { kod = "131", nazwa = "Pozostałe środki transportu", stawka = "0.18", symbol = "79" },
+  { kod = "132", nazwa = "Motocykle, przyczepy i wózki motocyklowe", stawka = "0.2", symbol = "740" },
+  { kod = "133", nazwa = "Samochody osobowe", stawka = "0.2", symbol = "741" },
+  { kod = "134", nazwa = "Samochody ciężarowe", stawka = "0.2", symbol = "742" },
+  { kod = "135", nazwa = "Autobusy i autokary", stawka = "0.2", symbol = "744" },
+  { kod = "136", nazwa = "Szybowce", stawka = "0.2", symbol = "782" },
+  { kod = "137", nazwa = "Wyposażenie kin, teatrów, placówek kulturalno-oświatowych", stawka = "0.1", symbol = "805" },
+  { kod = "138", nazwa = "Kioski, budki, baraki, domki kempingowe – niezwiązane trwale z gruntem", stawka = "0.1", symbol = "806", wezszy_niz_rodzaj = true },
+  { kod = "139", nazwa = "Maszyny biurowe piszące, liczące i licząco-piszące Dalekopisy do maszyn matematycznych", stawka = "0.14", symbol = "803", wezszy_niz_rodzaj = true },
+  { kod = "140", nazwa = "Narzędzia, przyrządy, ruchomości i wyposażenie", stawka = "0.2", symbol = "8" },
+  { kod = "141", nazwa = "Elektroniczna aparatura kontrolno-pomiarowa do przeprowadzania badań laboratoryjnych", stawka = "0.25", symbol = "801", wezszy_niz_rodzaj = true },
+  { kod = "142", nazwa = "Aparaty i sprzęt do hydro- i mechanoterapii", stawka = "0.25", symbol = "802", wezszy_niz_rodzaj = true },
+  { kod = "143", nazwa = "Wyposażenie cyrkowe", stawka = "0.25", symbol = "804", wezszy_niz_rodzaj = true },
+]

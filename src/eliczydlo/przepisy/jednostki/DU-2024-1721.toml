@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 10"
+
+[[jednostka.wersja]]
+od = 2024-11-25
+eli_tekstu = "DU/2024/1721"
+stan_prawny = 2024-11-25
+sha256 = "20a3521ef04395d09d95cf81a909d5d808a23a055d24fb7e1c1828650d184ef9"
+tresc = "Art. 10.\n\nUstawa wchodzi w życie z dniem 1 stycznia 2025 r., z wyjątkiem art. 8, który wchodzi w życie z dniem następującym po dniu ogłoszenia.\n\n1)\n\nNiniejsza ustawa: 1) wdraża dyrektywę Rady (UE) 2020/285 z dnia 18 lutego 2020 r. zmieniającą dyrektywę 2006/112/WE w sprawie wspólnego systemu podatku od wartości dodanej w odniesieniu do procedury szczególnej dla małych przedsiębiorstw oraz rozporządzenie (UE) nr 904/2010 w odniesieniu do współpracy administracyjnej i wymiany informacji do celów monitorowania i prawidłowego stosowania procedury szczególnej dla małych przedsiębiorstw (Dz. Urz. UE L 62 z 02.03.2020, str. 13); 2) w zakresie swojej regulacji wdraża dyrektywę Rady (UE) 2022/542 z dnia 5 kwietnia 2022 r. w sprawie zmiany dyrektyw 2006/112/WE i (UE) 2020/285 w zakresie stawek podatku od wartości dodanej (Dz. Urz. UE L 107 z 06.04.2022, str. 1).\n\n2)\n\nNiniejszą ustawą zmienia się ustawy: ustawę z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników, ustawę z dnia 10 września 1999 r. - Kodeks karny skarbowy, ustawę z dnia 16 listopada 2016 r. o Krajowej Administracji Skarbowej oraz ustawę z dnia 16 czerwca 2023 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw.\n\n3)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2023 r. poz. 556, 588, 641, 658, 760, 996, 1059, 1193, 1195, 1234, 1598, 1723 i 1860 oraz z 2024 r. poz. 850, 863, 879, 1222 i 1685."

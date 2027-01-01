@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 3 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-12-20
+eli_tekstu = "DU/2024/1902"
+stan_prawny = 2024-12-20
+sha256 = "652c118e7f9cd57040bebacd77a1a82478c282b05fa189ff8980a6588479e20a"
+tresc = "1)\n\npodatników, u których wartość sprzedaży dokonanej na rzecz osób fizycznych nieprowadzących\ndziałalności gospodarczej oraz rolników ryczałtowych w poprzednim roku podatkowym\nnie przekroczyła kwoty 20 000 zł, a w przypadku podatników rozpoczynających w poprzednim\nroku podatkowym dostawę towarów lub świadczenie usług na rzecz osób fizycznych nieprowadzących\ndziałalności gospodarczej oraz rolników ryczałtowych, jeżeli wartość sprzedaży z tego\ntytułu, w proporcji do okresu wykonywania tych czynności w poprzednim roku podatkowym,\nnie przekroczyła kwoty 20 000 zł;"
+
+[[jednostka]]
+jednostka = "§ 5 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-12-20
+eli_tekstu = "DU/2024/1902"
+stan_prawny = 2024-12-20
+sha256 = "185a60e289e8c66f731da9b80b01c5a311d00deb0f4c8d6b3743dfe621ac5df7"
+tresc = "1)\n\npkt 1, zwolnienie to traci moc po upływie dwóch miesięcy następujących po miesiącu,\nw którym wartość sprzedaży podatnika dokonanej na rzecz osób fizycznych nieprowadzących\ndziałalności gospodarczej oraz rolników ryczałtowych przekroczyła kwotę 20 000 zł;"

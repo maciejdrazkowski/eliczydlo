@@ -1,0 +1,246 @@
+[[fakt]]
+klucz = "rdzen.minimalne_wynagrodzenie"
+nazwa = "Minimalne wynagrodzenie za pracę"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany rok"
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1242", jednostka = "§ 1" }
+koniec = "nastepna_wartosc"
+wartosc = "4806"
+podstawy = [{ eli = "DU/2025/1242", jednostka = "§ 1" }]
+zbior = ["R1-011"]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1213", jednostka = "§ 1" }
+koniec = "nastepna_wartosc"
+wartosc = "4950"
+podstawy = [{ eli = "DU/2026/1213", jednostka = "§ 1" }]
+zbior = ["R1-012"]
+
+[[termin]]
+klucz = "rdzen.dzien_roboczy"
+nazwa = "Dzień zdarzenia przesunięty na następny dzień roboczy"
+# Najstarszy przeczytany tekst art. 12 § 5 ma stan prawny z 21.04.2026. Starszego tekstu w akty/ nie ma,
+# więc wcześniejsze dni dają odmowę „nie znamy wartości”.
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "tego_dnia" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "rdzen.minimalna_stawka_godzinowa"
+nazwa = "Minimalna stawka godzinowa"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany rok kalendarzowy, § 2 (Dziennik Ustaw); art. 2 ust. 5 ustawy o minimalnym wynagrodzeniu za pracę"
+
+# Stary rejestr: od 2025-01-01 do 2025-12-31.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1362", jednostka = "§ 2" }
+wartosc = "30.50"
+podstawy = [{ eli = "DU/2002/1679", jednostka = "art. 2 ust. 5" }, { eli = "DU/2024/1362", jednostka = "§ 2" }]
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1242", jednostka = "§ 2" }
+wartosc = "31.40"
+podstawy = [{ eli = "DU/2002/1679", jednostka = "art. 2 ust. 5" }, { eli = "DU/2025/1242", jednostka = "§ 2" }]
+
+# Stary rejestr: od 2027-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1213", jednostka = "§ 2" }
+wartosc = "32.30"
+podstawy = [{ eli = "DU/2002/1679", jednostka = "art. 2 ust. 5" }, { eli = "DU/2026/1213", jednostka = "§ 2" }]
+
+[[fakt]]
+klucz = "rdzen.wypadkowa_najwyzsza_stopa_grup"
+nazwa = "Najwyższa stopa procentowa składki wypadkowej grup"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28 ust. 1 ustawy wypadkowej (50% najwyższej stopy grup) i załącznik nr 2 rozporządzenia o różnicowaniu stopy wypadkowej"
+
+# Załącznik nr 2 w oknach 2018–2026 odczytany z kolejnych t.j. rozporządzenia; najwyższa stopa to 3,33 % w każdym z nich.
+# Od 2018-04-01 do 2021-03-31: t.j. DU/2019/757 (zmiana DU/2018/502).
+[[fakt.wersja]]
+od = 2018-04-01
+do = 2021-03-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2019/757"
+wartosc = "0.0333"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }, { eli = "DU/2002/1692", jednostka = "zał. 2" }, { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }]
+
+# Od 2021-04-01 do 2024-03-31: t.j. DU/2022/740 (zmiana DU/2021/489).
+[[fakt.wersja]]
+od = 2021-04-01
+do = 2024-03-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2022/740"
+wartosc = "0.0333"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }, { eli = "DU/2002/1692", jednostka = "zał. 2" }, { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }]
+
+# Od 2024-04-01 do 2026-12-30: załącznik z DU/2024/451; DU/2025/1292 zmienia tylko przypis i zał. 4, stopy zostają. Odczyt z t.j. DU/2025/1874.
+[[fakt.wersja]]
+od = 2024-04-01
+do = 2026-12-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1874"
+wartosc = "0.0333"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }, { eli = "DU/2002/1692", jednostka = "zał. 2" }, { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }]
+
+# Od 31.12.2026 do 31.03.2027 stopy grup działalności określa zał. 2b (§ 3 ust. 2 rozporządzenia z 2002 r. w brzmieniu z DU/2026/1773). Najwyższa stopa w zał. 2b to 3,33 %, tak jak w zał. 2.
+[[fakt.wersja]]
+od = 2026-12-31
+do = 2027-03-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1773", jednostka = "§ 2" }
+wartosc = "0.0333"
+podstawy = [{ eli = "DU/2026/1773", jednostka = "§ 1 pkt 1" }]
+
+# Od 1.04.2027 wraca zał. 2, bo zmiana z DU/2026/1773 obejmuje tylko okres do 31.03.2027.
+[[fakt.wersja]]
+od = 2027-04-01
+od_rodzaj = "przepis"
+odczytano_z = "DU/2025/1874"
+od_podstawa = { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }
+wartosc = "0.0333"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }, { eli = "DU/2002/1692", jednostka = "zał. 2" }, { eli = "DU/2002/1692", jednostka = "§ 6 ust. 2" }]
+
+[[fakt]]
+klucz = "rdzen.fp_stawka"
+nazwa = "Stawka składki na Fundusz Pracy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 25 ustawy budżetowej na dany rok (Fundusz Pracy; art. 260 ustawy o rynku pracy i służbach zatrudnienia). Na 2027 r. ustawy budżetowej w Dz.U. jeszcze nie ma (projekt budżetu to druk sejmowy 3150, a druk nie jest aktem), więc stawka pozostaje nieznana i program odmawia do ogłoszenia ustawy. Termin ogłoszenia nie wynika z przepisów; art. 219 ust. 4 Konstytucji RP mówi tylko, co dzieje się, gdy ustawa nie wejdzie w życie na początku roku budżetowego."
+
+# Ustawa budżetowa na 2025 r., art. 25: „ustala się wysokość obowiązkowej składki na Fundusz Pracy, która wynosi 1,0 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 104 ust. 1 wymienionej ustawy”. Do 31.05.2025 art. 104 ust. 2 ustawy z 2004 r. (DU/2004/1001, t.j. DU/2025/214): „Wysokość składki na Fundusz Pracy określa ustawa budżetowa.”
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-05-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/63", jednostka = "art. 25" }
+wartosc = "0.010"
+podstawy = [{ eli = "DU/2025/63", jednostka = "art. 25" }, { eli = "DU/2004/1001", jednostka = "art. 104 ust. 2" }]
+
+# Od 1.06.2025 ustawa z 2004 r. nie obowiązuje (art. 460 ustawy o rynku pracy, DU/2025/620; wejście w życie art. 461). Wysokość składki określa art. 260 tej ustawy, a stawkę nadal art. 25 ustawy budżetowej na 2025 r.
+[[fakt.wersja]]
+od = 2025-06-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/620", jednostka = "art. 260" }
+wartosc = "0.010"
+podstawy = [{ eli = "DU/2025/63", jednostka = "art. 25" }, { eli = "DU/2025/620", jednostka = "art. 260" }]
+
+# Ustawa budżetowa na 2026 r., art. 25: „ustala się wysokość obowiązkowej składki na Fundusz Pracy, która wynosi 1,0 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 259 ust. 1 wymienionej ustawy”; podstawa to art. 260 ustawy z 20.03.2025 r. o rynku pracy (DU/2025/620).
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/62", jednostka = "art. 25" }
+wartosc = "0.010"
+podstawy = [{ eli = "DU/2026/62", jednostka = "art. 25" }, { eli = "DU/2025/620", jednostka = "art. 260" }]
+
+[[fakt]]
+klucz = "rdzen.fs_stawka"
+nazwa = "Stawka składki na Fundusz Solidarnościowy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ustawy budżetowej na dany rok (Fundusz Solidarnościowy; art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
+
+# Stary rejestr: od 2025-01-01 do 2025-12-31.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2018/2192", jednostka = "art. 4 ust. 2" }
+wartosc = "0.0145"
+podstawy = [{ eli = "DU/2025/63", jednostka = "art. 26" }, { eli = "DU/2018/2192", jednostka = "art. 4 ust. 2" }]
+
+# Ustawa budżetowa na 2026 r., art. 26: „ustala się wysokość obowiązkowej składki na Fundusz Solidarnościowy, która wynosi 1,45 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 259 ust. 1 ustawy wymienionej w art. 25”; podstawa to art. 4 ust. 2 ustawy z 23.10.2018 r. o Funduszu Solidarnościowym (DU/2018/2192).
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2018/2192", jednostka = "art. 4 ust. 2" }
+wartosc = "0.0145"
+podstawy = [{ eli = "DU/2026/62", jednostka = "art. 26" }, { eli = "DU/2018/2192", jednostka = "art. 4 ust. 2" }]
+
+[[fakt]]
+klucz = "rdzen.fgsp_stawka"
+nazwa = "Stawka składki na Fundusz Gwarantowanych Świadczeń Pracowniczych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy (t.j. Dz.U. 2026 poz. 186; zleceniobiorca z obowiązkowym E/R jest „pracownikiem” tej ustawy — art. 10). Na 2027 r. — jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
+
+# Ustawa budżetowa na 2025 r., art. 27: „ustala się wysokość obowiązkowej składki na Fundusz Gwarantowanych Świadczeń Pracowniczych, która wynosi 0,10 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 29 ust. 1 wymienionej ustawy”.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/63", jednostka = "art. 27" }
+wartosc = "0.001"
+podstawy = [{ eli = "DU/2025/63", jednostka = "art. 27" }, { eli = "DU/2006/1121", jednostka = "art. 29 ust. 2" }]
+
+# Ustawa budżetowa na 2026 r., art. 27: „ustala się wysokość obowiązkowej składki na Fundusz Gwarantowanych Świadczeń Pracowniczych, która wynosi 0,10 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 29 ust. 1 wymienionej ustawy”; podstawa to art. 29 ust. 2 ustawy z 13.07.2006 r. o ochronie roszczeń pracowniczych (DU/2006/1121).
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/62", jednostka = "art. 27" }
+wartosc = "0.001"
+podstawy = [{ eli = "DU/2026/62", jednostka = "art. 27" }, { eli = "DU/2006/1121", jednostka = "art. 29 ust. 2" }]
+
+[[fakt]]
+klucz = "rdzen.wypadkowa_udzial_malego_platnika"
+nazwa = "Udział najwyższej stopy wypadkowej dla płatnika do dziewięciu ubezpieczonych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28 ust. 1 ustawy wypadkowej (50 % najwyższej stopy, do 9 ubezpieczonych)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-11-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1644"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 1" }]

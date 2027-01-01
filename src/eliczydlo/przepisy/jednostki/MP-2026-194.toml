@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "poz. 194"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "MP/2026/194"
+stan_prawny = 2026-02-10
+sha256 = "df48e58bc5911c57c5d6d275893add648f01b35dbf7b2c1ec06a5684a86bf93e"
+tresc = "# MP 2026 poz. 194 — tekst (z urzędowego PDF przez pdftotext; wiersze połączone automatycznie; do cytatu zweryfikuj z PDF urzędowym)\n\nELI_TEXT_SOURCE_PDF=https://api.sejm.gov.pl/eli/acts/MP/2026/194/text/O/M20260194.pdf\n\nstan prawny na 2026-02-10\n\nMONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 10 lutego 2026 r.\nPoz. 194\n\nK O M UN IK A T\nPR E Z ES A G ŁÓ WN EG O UR Z Ę DU S T AT Y S T YC ZN E G O z dnia 9 lutego 2026 r.\nw sprawie przeciętnego wynagrodzenia w czwartym kwartale 2025 r.\nNa podstawie art. 20 pkt 2 ustawy z dnia 17 grudnia 1998 r. o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych (Dz. U. z 2025 r. poz. 1749 oraz z 2026 r. poz. 26) ogłasza się, że przeciętne wynagrodzenie w czwartym kwartale\n2025 r. wyniosło 9197,79 zł.\nPrezes Głównego Urzędu Statystycznego: wz. H. Strzelecka"

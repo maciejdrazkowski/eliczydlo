@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 6 ust. 2"
+
+[[jednostka.wersja]]
+od = 2002-11-30
+eli_tekstu = "DU/2002/1692"
+stan_prawny = 2002-11-30
+sha256 = "4a17b0567920b5c6d937f3a5b50656204950379500b14fa384990012b52ad17b"
+tresc = "2. WartoÊci stóp procentowych sk∏adki, kategorii ryzyka i wskaêników cz´stoÊci zaokràgla si´ zgodnie z zasadà matematycznà, z dok∏adnoÊcià przyj´tà odpowiednio w za∏àcznikach nr 1—3 do rozporzàdzenia."

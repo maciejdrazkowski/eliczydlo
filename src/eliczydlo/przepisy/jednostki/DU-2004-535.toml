@@ -1,0 +1,482 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 100 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2028-06-30
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9471ee08edaffa7a3fdf67fc9e6b2938ea39ee931d7a00685e9577e896988ecc"
+tresc = "3. Informacje podsumowujące składa się za okresy miesięczne, za pomocą środków komunikacji elektronicznej, w terminie do 25. dnia miesiąca następującego po miesiącu, w którym:\n1) powstał obowiązek podatkowy z tytułu dokonania transakcji, o których mowa w ust. 1 pkt 1–4;\n2) dokonano przemieszczenia towarów lub zmiany w zakresie procedury, o których mowa w ust. 1 pkt 5."
+
+[[jednostka.wersja]]
+od = 2028-07-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "91f16914e35889dd1378c0a66b7a80a93cbb093293d3311e18b33875c8df4348"
+tresc = "3. Informacje podsumowujące składa się za okresy miesięczne, za pomocą środków komunikacji elektronicznej, w terminie do 25. dnia miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu dokonania transakcji, o których mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 103 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "19d17d1ffb6dca88f99f68e98077acee4fbdc8d0184d818a8ca42eb228d23c03"
+tresc = "1. Podatnicy oraz podmioty wymienione w art. 108 są obowiązani, bez wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania podatku za okresy miesięczne w terminie do 25. dnia miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy, na rachunek urzędu skarbowego, z zastrzeżeniem ust. 1a–4  oraz art. 33 i art. 33b."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "714e30a09a697e150557bdad21734ad260fe6d60fd8e7685dec628aa56ba507f"
+tresc = "1. Podatnicy oraz podmioty wymienione w art. 108 są obowiązani, bez wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania podatku za okresy miesięczne w terminie do 25. dnia miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy, na rachunek urzędu skarbowego,  z zastrzeżeniem ust. 1a, 2 i 3 oraz art. 33 i art. 33b."
+
+[[jednostka]]
+jednostka = "art. 103 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "3902304886d37734f5641baf79166665f104beead66de4e70891ff5c48693099"
+tresc = "2. Podatnicy, o których mowa w art. 99 ust. 2 i 3, są obowiązani, bez wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania podatku za okresy kwartalne w terminie do 25. dnia miesiąca następującego po kwartale, w którym powstał obowiązek podatkowy, na rachunek urzędu skarbowego, z zastrzeżeniem ust. 3 i 4  oraz art. 33."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "99d29eded43e4351eae4b8b084c4e6e1cfa2f811a450544252a3f068e3410724"
+tresc = "2. Podatnicy, o których mowa w art. 99 ust. 2 i 3, są obowiązani, bez wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania podatku za okresy kwartalne w terminie do 25. dnia miesiąca następującego po kwartale, w którym powstał obowiązek podatkowy, na rachunek urzędu skarbowego,  z zastrzeżeniem ust. 3 oraz art. 33."
+
+[[jednostka]]
+jednostka = "art. 106i ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "f295212057c32e2d0d72cf3197edb3461584ecb5232aed6d1d7cdc03d43222ad"
+tresc = "1) 30. dnia od dnia wykonania usług – w przypadku, o którym mowa w art. 19a ust. 5 pkt 3 lit. a;"
+
+[[jednostka]]
+jednostka = "art. 108a ust. 1a"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "85fa49445cca9ce02aa912cfc51bc97e365729386b1dd8f03b2f1eb8442be408"
+tresc = "1a. Przy dokonywaniu płatności za nabyte towary lub usługi wymienione w załączniku nr 15 do ustawy, udokumentowane fakturą, w której kwota należności ogółem przekracza kwotę 15 000 zł lub jej równowartość wyrażoną w walucie obcej, podatnicy są obowiązani zastosować mechanizm podzielonej płatności. Do przeliczania na złote kwot wyrażonych w walucie obcej stosuje się zasady przeliczania kwot stosowane w celu określenia podstawy opodatkowania."
+
+[[jednostka]]
+jednostka = "art. 108a ust. 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ac7e2a3e8d4f52e66ac876fd1b175369d77981bba66abc584fce96d274995a2a"
+tresc = "3) numer faktury, w związku z którą dokonywana jest płatność, a w przypadku faktury ustrukturyzowanej – numer identyfikujący tę fakturę w Krajowym Systemie e-Faktur;"
+
+[[jednostka]]
+jednostka = "art. 108a ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8e0fa22d5646a3a77d2d132655dcf6dd438a27ea43ce7dbe9cba95bb86aef723"
+tresc = "7. W przypadku stwierdzenia, że podatnik dokonał płatności z naruszeniem ust. 1a, naczelnik urzędu skarbowego lub naczelnik urzędu celno-skarbowego ustala dodatkowe zobowiązanie podatkowe w wysokości odpowiadającej 30 % kwoty podatku przypadającej na nabyte towary lub usługi wymienione w załączniku nr 15 do ustawy, wykazane na fakturze, której dotyczy płatność. W stosunku do osób fizycznych, które za ten sam czyn ponoszą odpowiedzialność za wykroczenie skarbowe albo za przestępstwo skarbowe, dodatkowego zobowiązania podatkowego nie ustala się."
+
+[[jednostka]]
+jednostka = "art. 108a ust. 8"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8896b15648eba38382241c1863566ee4bd7ba6432552eaa23d86c1cc330f255d"
+tresc = "8. Przepisu ust. 7 nie stosuje się, jeżeli dostawca lub usługodawca rozliczył całą kwotę podatku wynikającą z faktury, która została zapłacona z naruszeniem ust. 1a."
+
+[[jednostka]]
+jednostka = "art. 108b ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2068ecdd240cde2949c41fad64daed707b09c305478e5b10b03267e17a44bd7b"
+tresc = "3. Naczelnik urzędu skarbowego wydaje postanowienie w terminie 60 dni od dnia otrzymania wniosku. W postanowieniu naczelnik urzędu skarbowego określa wysokość środków, jaka ma zostać przekazana."
+
+[[jednostka]]
+jednostka = "art. 108c ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "668460ab455004e3a1ed635a265442623598e15042c52d0b920bc404ec8c2a39"
+tresc = "2. Do zaległości w podatku powstałej za okres rozliczeniowy, za który podatnik w złożonej deklaracji podatkowej wykazał kwotę podatku naliczonego, której co najmniej 95 % wynika z otrzymanych przez podatnika faktur, które zostały zapłacone z zastosowaniem mechanizmu podzielonej płatności, przepisu art. 56b Ordynacji podatkowej nie stosuje się. Przy wyliczaniu udziału procentowego uwzględnia się także kwoty podatku z faktur zapłaconych z zastosowaniem mechanizmu podzielonej płatności przez podatnika innego niż wskazany na fakturze."
+
+[[jednostka]]
+jednostka = "art. 108d ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "21d699f5d58739d6d32d09e8b9c754c25a32d0f9680711e516fc33e7e8ef848c"
+tresc = "1. Jeżeli zapłata zobowiązania podatkowego z tytułu podatku następuje w całości z rachunku VAT w terminie wcześniejszym niż termin zapłaty podatku, kwotę zobowiązania podatkowego z tytułu podatku można obniżyć o kwotę wyliczoną według wzoru:\n\n𝑛\n\n𝑆 = 𝑍 ×𝑟×\n\n360\nw którym poszczególne symbole oznaczają: S – kwotę, o którą obniża się kwotę zobowiązania podatkowego\n\nz tytułu podatku,\nZ – kwotę zobowiązania podatkowego z tytułu podatku wynikającą\n\nz deklaracji podatkowej przed obniżeniem tego zobowiązania,\nr – stopę referencyjną Narodowego Banku Polskiego obowiązującą\n\nna dwa dni robocze przed dniem zapłaty podatku,\nn – liczbę dni od dnia, w którym obciążono rachunek bankowy albo\n\nrachunek w spółdzielczej kasie oszczędnościowo-kredytowej, dla\n\nktórych jest prowadzony rachunek VAT, z wyłączeniem tego dnia,\n\ndo dnia, w którym upływa termin zapłaty podatku, włącznie z tym\n\ndniem."
+
+[[jednostka]]
+jednostka = "art. 109 ust. 3c pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "1c3bdb49e4d9201150ac97cb9e800a45435254a037754e183f460e7b3d2632dd"
+tresc = "1) za pierwszy i drugi miesiąc danego kwartału – w terminie do 25. dnia miesiąca następującego odpowiednio po każdym z tych miesięcy;"
+
+[[jednostka]]
+jednostka = "art. 109 ust. 3c pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7c798c7737ce23fba2175ea6285bdc65460f1dd36ad8c901eb99571412b0ab8b"
+tresc = "2) za ostatni miesiąc danego kwartału, łącznie z deklaracją – w terminie do złożenia tej deklaracji."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "205f64967182d52c0aa9188ae37a9e17d448218b274b10a4555233cdb4eb9243"
+tresc = "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł."
+
+[[jednostka]]
+jednostka = "art. 113a ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7bd1e1197fd4da1447f3330c63fc0c17926ca6ef9b790ed8324587c2433ab31a"
+tresc = "1) całkowita roczna wartość dostaw towarów i świadczenia usług dokonanych przez podatnika w roku podatkowym, dla których miejscem opodatkowania jest terytorium Unii Europejskiej, z wyłączeniem podatku od wartości dodanej, w tym wartość sprzedaży na terytorium kraju, z wyłączeniem podatku, zwana dalej „rocznym obrotem na terytorium Unii Europejskiej”, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 100 000 euro;"
+
+[[jednostka]]
+jednostka = "art. 113b ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9e589bd7e824dbd75d55d2f815afd4f1c0aa10deb2ed0eb1a75b6bea83b35f9b"
+tresc = "1. Podatnik, który posiada siedzibę działalności gospodarczej na terytorium kraju i którego roczny obrót na terytorium Unii Europejskiej nie przekroczył w poprzednim ani bieżącym roku podatkowym kwoty 100 000 euro, może skorzystać ze zwolnienia dla dostaw towarów i świadczenia usług w państwie członkowskim innym niż Rzeczpospolita Polska, na warunkach określonych przez to państwo członkowskie, jeżeli to państwo członkowskie wprowadziło zwolnienie na zasadach odpowiadających regulacjom, o których mowa w art. 113a."
+
+[[jednostka]]
+jednostka = "art. 113b ust. 17"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "e8ac620454cecca4dc6c20c6cb469ae62280a0882531edd54188017758e85834"
+tresc = "17. W przypadku gdy roczny obrót na terytorium Unii Europejskiej podatnika przekroczy kwotę 100 000 euro, podatnik, w terminie 15 dni roboczych, licząc od dnia, w którym nastąpiło przekroczenie tej kwoty, składa informację kwartalną za okres od początku kwartału do dnia, w którym ta kwota została przekroczona."
+
+[[jednostka]]
+jednostka = "art. 146ef ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "0229d4205c196c05272343919f8a3ccc80ef0b8fd5b450e1b7a88da178171fa9"
+tresc = "1. W okresie od dnia 1 stycznia 2024 r. do końca roku, w którym suma wydatków wymienionych w art. 40 ust. 1 pkt 2 ustawy z dnia 11 marca 2022 r. o obronie Ojczyzny (Dz. U. z 2025 r. poz. 825, z późn. zm.) określonych na ten rok w ustawie budżetowej, w brzmieniu obowiązującym na dzień 31 lipca tego roku, oraz planie finansowym Funduszu Wsparcia Sił Zbrojnych przedłożonym zgodnie z art. 42 ust. 4 ustawy z dnia 11 marca 2022 r. o obronie Ojczyzny albo projekcie tego planu przedstawionym do zatwierdzenia Ministrowi Obrony Narodowej zgodnie z art. 42 ust. 2 i 3 tej ustawy, jeżeli plan ten nie został przedłożony zgodnie z art. 42 ust. 4 tej ustawy, po wyłączeniu planowanych przepływów finansowych w ramach tej sumy wydatków, jest wyższa niż 3 % wartości produktu krajowego brutto określonego zgodnie z art. 40 ust. 2 tej ustawy:\n1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110, art. 120 ust. 3a i art. 138i ust. 4, wynosi 23 %;\n2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3 do ustawy, wynosi 8 %;\n3) stawka zryczałtowanego zwrotu podatku, o której mowa w art. 115 ust. 2, wynosi 7 %;\n4) stawka ryczałtu, o której mowa w art. 114 ust. 1, wynosi 4 %."
+
+[[jednostka]]
+jednostka = "art. 146ef ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8e0a7bf438849e5e75a18fa6cf9e536316e2880531983e8c4a471dfb343e9726"
+tresc = "1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110, art. 120 ust. 3a i art. 138i ust. 4, wynosi 23 %;"
+
+[[jednostka]]
+jednostka = "art. 146ef ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "4462a805c32db2a9341f1de9f3018281355889f370b895b33f7b5039c66224de"
+tresc = "2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3 do ustawy, wynosi 8 %;"
+
+[[jednostka]]
+jednostka = "art. 146ef ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "77ae9ebc24e276cd7886f21dc74a5ab43b40b521973bd78f1b1390bbdfdc8851"
+tresc = "3) stawka zryczałtowanego zwrotu podatku, o której mowa w art. 115 ust. 2, wynosi 7 %;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 25"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "95fa49d0792da2c61c693286620b940ad26a13b3b6e58e5b6cb332f6f7f75983"
+tresc = "25) małym podatniku – rozumie się przez to podatnika podatku od towarów i usług:\na) u którego wartość sprzedaży (wraz z kwotą podatku) nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 2 000 000 euro,\nb) prowadzącego przedsiębiorstwo maklerskie, zarządzającego funduszami inwestycyjnymi, zarządzającego alternatywnymi funduszami inwestycyjnymi, będącego agentem, zleceniobiorcą lub inną osobą świadczącą usługi o podobnym charakterze, z wyjątkiem komisu – jeżeli kwota prowizji lub innych postaci wynagrodzenia za wykonane usługi (wraz z kwotą podatku) nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 45 000 euro\n– przy czym przeliczenia kwot wyrażonych w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "2cd6d45a487838916b6b229d58f96ec82645e1e14b25be6604632ab321a7f02c"
+tresc = "2) z dniem otrzymania całości lub części zapłaty, niepóźniej niż 180. dnia, licząc od dnia wydania towaru lub wykonania usługi – w przypadku dokonania dostawy towarów lub świadczenia usług na rzecz podmiotu innego niż wymieniony w pkt 1\n– po uprzednim zawiadomieniu na piśmie naczelnika urzędu skarbowego w terminie do końca miesiąca poprzedzającego okres, za który będzie stosował tę metodę, zwaną dalej „metodą kasową”; otrzymanie zapłaty w części powoduje powstanie obowiązku podatkowego w tej części."
+
+[[jednostka]]
+jednostka = "art. 22a ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7fc10b6714a26f156b50fe22d7f5e6cef8571631d3a7a0d82d5334f929f1a312"
+tresc = "3) suma całkowitej wartości dostaw towarów wysyłanych lub transportowanych na terytorium państwa członkowskiego, o którym mowa w pkt 2, oraz całkowitej wartości usług, o których mowa w art. 28k ust. 1, świadczonych na rzecz podmiotów, o których mowa w art. 28k ust. 2 pkt 2, pomniejszona o kwotę podatku lub podatku od wartości dodanej, nie przekroczyła w trakcie roku podatkowego ani w poprzednim roku podatkowym kwoty 10 000 euro lub jej równowartości wyrażonej w walucie krajowej państwa członkowskiego, o którym mowa w pkt 1, przy czym w przypadku dostawcy posiadającego siedzibę działalności gospodarczej, a w razie braku takiej siedziby – stałe miejsce zamieszkania lub zwykłe miejsce pobytu, tylko na terytorium kraju, wyrażona w złotych równowartość kwoty w euro wynosi 42 000 zł."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "3e2b20e694cc8b669edf4c9aff909fead933752957be573567ca6b241950a305"
+tresc = "3) suma całkowitej wartości dostaw towarów, o których mowa w pkt 2, oraz całkowitej wartości usług, o których mowa w art. 28k ust. 1, świadczonych na rzecz podmiotów, o których mowa w art. 28k ust. 2 pkt 2, pomniejszona o kwotę podatku lub podatku od wartości dodanej, nie przekroczyła w trakcie roku podatkowego ani w poprzednim roku podatkowym kwoty 10 000 euro lub jej równowartości wyrażonej w walucie krajowej państwa członkowskiego, o którym mowa w pkt 1, przy czym w przypadku dostawcy posiadającego siedzibę działalności gospodarczej, a w razie braku takiej siedziby – stałe miejsce zamieszkania lub zwykłe miejsce pobytu, na terytorium kraju, wyrażona w złotych równowartość kwoty w euro wynosi 42 000 zł."
+
+[[jednostka]]
+jednostka = "art. 28k ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "e43d6e7b30fc8fbd1712e229de5e2f1e1642ced6bc0cf138ed1a35c0526e4f87"
+tresc = "3) suma całkowitej wartości usług, o których mowa w ust. 1, świadczonych na rzecz podmiotów, o których mowa w pkt 2, oraz całkowitej wartości dostaw towarów, o których mowa w art. 22a ust. 1 pkt 3, pomniejszona o kwotę podatku lub podatku od wartości dodanej, nie przekroczyła w trakcie roku podatkowego ani w poprzednim roku podatkowym kwoty 10 000 euro lub jej równowartości wyrażonej w walucie krajowej państwa członkowskiego, o którym mowa w pkt 1, przy czym w przypadku usługodawcy posiadającego siedzibę działalności gospodarczej, a w razie braku takiej siedziby – stałe miejsce zamieszkania lub zwykłe miejsce pobytu, tylko na terytorium kraju wyrażona w złotych  równowartość kwoty w euro wynosi 42 000 zł."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "5beaa2b0cabd2fed7ffe6c5d0fa2da910a30dda6ff1125971f317c0e8499e85a"
+tresc = "3) suma całkowitej wartości usług, o których mowa w ust. 1, świadczonych na rzecz podmiotów, o których mowa w pkt 2, oraz całkowitej wartości dostaw towarów, o których mowa w art. 22a ust. 1 pkt 3, pomniejszona o kwotę podatku lub podatku od wartości dodanej, nie przekroczyła w trakcie roku podatkowego ani w poprzednim roku podatkowym kwoty 10 000 euro lub jej równowartości wyrażonej w walucie krajowej państwa członkowskiego, o którym mowa w pkt 1, przy czym w przypadku usługodawcy posiadającego siedzibę działalności gospodarczej, a w razie braku takiej siedziby – stałe miejsce zamieszkania lub zwykłe miejsce pobytu,  na terytorium kraju, wyrażona w złotych równowartość kwoty w euro wynosi 42 000 zł."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 2a"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "996c7feb8614b2a8caa06efb3799fc3cdedbaaafa4bca2ead27fc10e40f8e555"
+tresc = "2a. Dla towarów i usług wymienionych w załączniku nr 10 do ustawy, innych niż klasyfikowane według Polskiej Klasyfikacji Wyrobów i Usług w grupowaniu usługi związane z wyżywieniem (PKWiU 56), stawka podatku wynosi 5 %, z zastrzeżeniem art. 138i ust. 4."
+
+[[jednostka]]
+jednostka = "art. 43 ust. 1 pkt 38"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "475ee55977c299172eaa33b99b4c5d654bfb7113f73f3b3cfab17511029079dc"
+tresc = "38) usługi udzielania kredytów lub pożyczek pieniężnych oraz usługi pośrednictwa w świadczeniu usług udzielania kredytów lub pożyczek pieniężnych, a także zarządzanie kredytami lub pożyczkami pieniężnymi przez kredytodawcę lub pożyczkodawcę;"
+
+[[jednostka]]
+jednostka = "art. 7 ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "6c49d8a50fb793e1918d371780e5dce0d08afacd12659faada219b4e2a0eaf72"
+tresc = "1) o łącznej wartości nieprzekraczającej w roku podatkowym kwoty 100 zł (bez podatku), jeżeli podatnik prowadzi ewidencję pozwalającą na ustalenie tożsamości tych osób;"
+
+[[jednostka]]
+jednostka = "art. 7 ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8480e8c950e78f8ae1c502bc1b86d3fb2345a4ee4c0d2a1cfe0af80862db21a6"
+tresc = "2) których przekazania nie ujęto w ewidencji, o której mowa w pkt 1, jeżeli jednostkowa cena nabycia towaru (bez podatku), a gdy nie ma ceny nabycia, jednostkowy koszt wytworzenia, określone w momencie przekazywania towaru, nie przekraczają 20 zł."
+
+[[jednostka]]
+jednostka = "art. 86a ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7ea8ea09fd2e5954a66be0b72852bee8eb909ee275ebaeb58c86928af25d61ef"
+tresc = "1. W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:\n1) wynikającej z faktury otrzymanej przez podatnika;\n2) należnego z tytułu:\na) świadczenia usług, dla którego zgodnie z art. 17 ust. 1 pkt 4 podatnikiem jest ich usługobiorca,\nb) dostawy towarów, dla której zgodnie z art. 17 ust. 1 pkt 5 podatnikiem jest ich nabywca,\nc) wewnątrzwspólnotowego nabycia towarów;\n3) należnego, w przypadku, o którym mowa w art. 33a;\n4) wynikającej z otrzymanego dokumentu celnego, deklaracji importowej w przypadku, o którym mowa w art. 33b, oraz z decyzji, o których mowa w art. 33 ust. 2–3 oraz art. 34."
+
+[[jednostka]]
+jednostka = "art. 89a ust. 1a"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "3313f928551111a0fcab882a129a45b5b06491e08c3744327b7bf6164480f1bb"
+tresc = "1a. Nieściągalność wierzytelności uważa się za uprawdopodobnioną, w przypadku gdy wierzytelność nie została uregulowana lub zbyta w jakiejkolwiek formie w ciągu 90 dni od dnia upływu terminu jej płatności określonego w umowie lub na fakturze."
+
+[[jednostka]]
+jednostka = "art. 90 ust. 10 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "d50c8a10cf0dff80c96fa06f3fc212346c7f7300f88a7d5d26b8c56eccfe06e8"
+tresc = "1) przekroczyła 98 % oraz kwota podatku naliczonego niepodlegająca odliczeniu, wynikająca z zastosowania tej proporcji, w skali roku, była mniejsza niż 10 000 zł – podatnik ma prawo uznać, że proporcja ta wynosi 100 %;"
+
+[[jednostka]]
+jednostka = "art. 90 ust. 10 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7ed61ba10caa03353011722fd7b281f751cbe7e916f3e3101ee19b97cc914b4e"
+tresc = "2) nie przekroczyła 2 % – podatnik ma prawo uznać, że proporcja ta wynosi 0 %."
+
+[[jednostka]]
+jednostka = "art. 90 ust. 8"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ba446ccddd539235b7cf38e1a2ede8f51be4af0980fb2fb1c7106fed8f201143"
+tresc = "8. Podatnicy, którzy w poprzednim roku podatkowym nie osiągnęli obrotu, o którym mowa w ust. 3, lub u których obrót ten w poprzednim roku podatkowym był niższy niż 30 000 zł, do obliczenia kwoty podatku naliczonego podlegającej odliczeniu od kwoty podatku należnego przyjmują proporcję wyliczoną szacunkowo. Podatnicy są obowiązani zawiadomić naczelnika urzędu skarbowego o przyjętej proporcji w terminie do 25. dnia miesiąca następującego po miesiącu, w którym ta proporcja została zastosowana po raz pierwszy, niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
+
+[[jednostka]]
+jednostka = "art. 90b ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "e32bca699c805721e02d17fd2397b5312048883b6772824353748dd8afa791f4"
+tresc = "1. W przypadku gdy w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy:\n1) o którym mowa w art. 86a ust. 3 pkt 1 lit. a, nastąpi zmiana jego wykorzystywania na wykorzystywanie do celów działalności gospodarczej i do celów innych niż działalność gospodarcza, podatnik jest obowiązany do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu;\n2) w odniesieniu do którego kwotę podatku naliczonego stanowiła kwota, o której mowa w art. 86a ust. 1, nastąpi zmiana jego wykorzystywania na wykorzystywanie wyłącznie do działalności gospodarczej, podatnik jest uprawniony do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu."
+
+[[jednostka]]
+jednostka = "art. 90b ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "698702a8c61375dca8d1257da3ccf0f30ad22643823d4ac8875ae62a5b449f36"
+tresc = "4. Na potrzeby korekty, o której mowa w ust. 1, uznaje się, że pojazd samochodowy odpowiednio nie jest już wykorzystywany wyłącznie do działalności gospodarczej albo jest wykorzystywany wyłącznie do takiej działalności począwszy od miesiąca, w którym nastąpiła zmiana jego wykorzystywania. Korekty tej dokonuje się w deklaracji za okres rozliczeniowy, w którym nastąpiła zmiana, w kwocie proporcjonalnej do pozostałego okresu korekty."
+
+[[jednostka]]
+jednostka = "art. 90b ust. 6"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "be035e0e70e876b5f7372cb088e2d153f4058c3c4168d454de1a50a99d1daf59"
+tresc = "6. W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania ten pojazd samochodowy. Przepisy ust. 2–5 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 91 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "3c5450c6e8d09bd783331cd41784b392b2edb3b3d774edf042d6d61622f9d96b"
+tresc = "2. W przypadku towarów i usług, które na podstawie przepisów o podatku dochodowym są zaliczane przez podatnika do środków trwałych oraz wartości niematerialnych i prawnych podlegających amortyzacji, a także gruntów i praw wieczystego użytkowania gruntów, jeżeli zostały zaliczone do środków trwałych lub wartości niematerialnych i prawnych nabywcy, z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł, korekty, o której mowa w ust. 1, podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania. Roczna korekta w przypadku, o którym mowa w zdaniu pierwszym, dotyczy jednej piątej, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – jednej dziesiątej kwoty podatku naliczonego przy ich nabyciu lub wytworzeniu. W przypadku środków trwałych oraz wartości niematerialnych i prawnych, których wartość początkowa nie przekracza 15 000 zł, przepis ust. 1 stosuje się odpowiednio, z tym że korekty dokonuje się po zakończeniu roku, w którym zostały oddane do użytkowania."
+
+[[jednostka]]
+jednostka = "art. 91 ust. 7a"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "789a22277e2fde8d00dc3b44468d304f33ed14afa4e79c63f99aba17f2ed849c"
+tresc = "7a. W przypadku towarów i usług, które na podstawie przepisów o podatku dochodowym są zaliczane przez podatnika do środków trwałych oraz wartości niematerialnych i prawnych podlegających amortyzacji, a także gruntów i praw wieczystego użytkowania gruntów, jeżeli zostały zaliczone do środków trwałych lub wartości niematerialnych i prawnych nabywcy, z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł, korekty, o której mowa w ust. 7, dokonuje się na zasadach określonych w ust. 2 zdanie pierwsze i drugie oraz ust. 3. Korekty tej dokonuje się przy każdej kolejnej zmianie prawa do odliczeń, jeżeli zmiana ta następuje w okresie korekty."
+
+[[jednostka]]
+jednostka = "art. 91 ust. 7c"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ad05d7ad767d087c644bca33e658ded3fd13208ce4bd95e66c5981913c274067"
+tresc = "7c. Jeżeli zmiana prawa do obniżenia podatku należnego wynika z przeznaczenia towarów lub usług, o których mowa w ust. 7b, wyłącznie do wykonywania czynności, w stosunku do których nie przysługuje prawo do obniżenia podatku należnego, lub wyłącznie do czynności, w stosunku do których takie prawo przysługuje – korekty, o której mowa w ust. 7, dokonuje się w deklaracji podatkowej składanej za okres rozliczeniowy, w którym wystąpiła ta zmiana. Korekty tej nie dokonuje się, jeżeli od końca okresu rozliczeniowego, w którym wydano towary lub usługi do użytkowania, upłynęło 12 miesięcy."
+
+[[jednostka]]
+jednostka = "art. 99 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "961d44b10b0688f0982fe60a5ee7175f5786820a33dc7ad0fa895430bb9fc0ca"
+tresc = "1. Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu, z zastrzeżeniem ust. 2– 10, art. 130c, art. 133 i art. 138g ust. 2."
+
+[[jednostka]]
+jednostka = "art. 99 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "1f3c312f88a71ae2039cbe8fecedf8abf2c176c97a3510e7b2f6e554af8a14ec"
+tresc = "2. Mali podatnicy, którzy wybrali metodę kasową, składają w urzędzie skarbowym deklaracje podatkowe za okresy kwartalne w terminie do 25. dnia miesiąca następującego po każdym kolejnym kwartale."
+
+[[jednostka]]
+jednostka = "art. 99 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ac12c3e1eefddd9c53c790536e020c38db706f4f555350c816523f7c6b1066f7"
+tresc = "3. Deklaracje podatkowe, o których mowa w ust. 2, mogą, po uprzednim zawiadomieniu na piśmie naczelnika urzędu skarbowego, najpóźniej do 25. dnia drugiego miesiąca kwartału, za który będzie po raz pierwszy złożona kwartalna deklaracja podatkowa, składać również:\n1) mali podatnicy, którzy nie wybrali metody kasowej;\n2) podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2026 r. poz. 554, 779, 846, 912 i 1123), jeżeli wartość sprzedaży (wraz z kwotą podatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł."
+
+[[jednostka]]
+jednostka = "art. 99 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "fb34962b6975c3342aa7206e0b54b1ebcf52be775d146644c78bcf507331cd2e"
+tresc = "2) podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2026 r. poz. 554, 779, 846, 912 i 1123), jeżeli wartość sprzedaży (wraz z kwotą podatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł."

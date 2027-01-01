@@ -1,0 +1,204 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 117ba § 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "551e6598b5c842b21f6794a423aa151ff09584a2dcf8aa64857717fd931fe2c5"
+tresc = "2)\n\nzostała dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy z dnia\n11 marca 2004 r. o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie o zapłacie należności na ten rachunek do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu, lub"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "f453f32fe736d89622f73f6820241059410e9f32b99b2dc5f513ad7a6a8840a0"
+tresc = "2) została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie o zapłacie należności na ten rachunek do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu, lub"
+
+[[jednostka]]
+jednostka = "art. 12 § 1"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "86bf22c8bbb998fbd8a3b6078e0b80b8ad1d41e754ba976a4ee2d139c4746280"
+tresc = "§ 1. Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
+
+[[jednostka]]
+jednostka = "art. 12 § 5"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "e52183c06c4e1ed8ab71daba6db4d6858dec2a364f75dadede74d1b86836a612"
+tresc = "§ 5. Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "20130d80a4542a2c098e2ed9b8169b2ff8966c8387a017ccbbbf70c5f314de04"
+tresc = "§ 5. Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[jednostka]]
+jednostka = "art. 47 § 1"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "f6b21b813c69311ba1d93c0ec7c1e9d268fe1bcb66b8476f8f65515dec1793bc"
+tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji\n\nustalającej wysokość zobowiązania podatkowego."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "6a238dfe932dfaf1b20d87968e0717ca9c9b53fe7a96c89dedd1b19e8c83bd0c"
+tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania podatkowego."
+
+[[jednostka]]
+jednostka = "art. 54 § 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "acbbad7131f7c95f5e59fe48a4343fa749115ad88b0ac3e9c489bac1364805e1"
+tresc = "5)\n\njeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego w rozumieniu ustawy z dnia\n23 listopada 2012 r. – Prawo pocztowe za traktowanie przesyłki listowej jako przesyłki poleconej;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "92e0f3e70c25442f5683e358d1eb4af4e9538fe51ab0d71a67ed1152f4f8ca41"
+tresc = "5) jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe za traktowanie przesyłki listowej jako przesyłki poleconej;"
+
+[[jednostka]]
+jednostka = "art. 56 § 1"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "0f72496bc1b274dc74bfc502106865978dbd019f0b98142b56d051ac52a86dca"
+tresc = "§ 1. Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego, ustalanej zgodnie z przepisami o Narodowym Banku Polskim, i 2 %, z tym że stawka ta nie może być niższa niż 8 %."
+
+[[jednostka]]
+jednostka = "art. 56c"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "2145bc5125cbf570ee2440a33e7099e398b4f9ada25866d5b97e7af99eba66ba"
+tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu\n\n2026-04-21\n\n©Kancelaria Sejmu\n\ns. 87/347\n\npodstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "0dda93786f08cb135d9c6641bdcd1770140ecd990b6219c3ede778cf46626125"
+tresc = "Art. 56c. Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
+
+[[jednostka]]
+jednostka = "art. 63 § 1"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "808b4c223fcf0ff28d2d5ed545a5431724b00084bfdc291f0d9942b26dcef09f"
+tresc = "§ 1. Podstawy opodatkowania, kwoty podatków, odsetki za zwłokę, opłaty prolongacyjne, oprocentowanie nadpłat oraz wynagrodzenia przysługujące płatnikom i inkasentom zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych, z zastrzeżeniem § 1a i 2.\n2026-04-21\n\n©Kancelaria Sejmu\n\ns. 96/347"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "111a5970571d0721e4caf1dbdfa58903b1bc0f3771519e47f14bfe7f69cf324f"
+tresc = "§ 1. Podstawy opodatkowania, kwoty podatków, odsetki za zwłokę, opłaty prolongacyjne, oprocentowanie nadpłat oraz wynagrodzenia przysługujące płatnikom i inkasentom zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych, z zastrzeżeniem § 1a i 2."
+
+[[jednostka]]
+jednostka = "art. 70 § 1"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "b9dec88d33a1646e04a33dad0dbe965e64ee931150aafc8525f366c709ce7092"
+tresc = "§ 1. Zobowiązanie podatkowe przedawnia się z upływem 5 lat, licząc od końca roku kalendarzowego, w którym upłynął termin płatności podatku."
+
+[[jednostka]]
+jednostka = "art. 77 § 1"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "2c6770d462b1e0529470bdbc2d4dbf7d5db5eb5e9b023f2008dd542769b092bb"
+tresc = "§ 1. Nadpłata podlega zwrotowi w terminie:\n1)\n\n30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku z uchyleniem albo stwierdzeniem nieważności decyzji;\n\n2)\n\n30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty;\n\n3)\n\n30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;\n\n4)\n\n30 dni od dnia złożenia wniosku, o którym mowa w art. 74;\n\n4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono lub zmieniono w całości lub w części akt normatywny, jeżeli wniosek, o którym mowa w art. 74, został złożony przed terminem wejścia w życie orzeczenia\nTrybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału\nSprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej;\n5)\n\n3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 §\n2 pkt 1–3, z zastrzeżeniem pkt 5a i § 2;\n\n5a) 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych, z zastrzeżeniem § 2;\n6)\n\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty wraz ze:\na)\n\nskorygowanym zeznaniem (deklaracją) – w przypadkach, o których mowa w art. 75 § 3,\n\nb)\n\nskorygowanym zeznaniem (deklaracją) i z umową spółki aktualną na dzień rozwiązania spółki – w przypadku, o którym mowa w art. 75 § 3a\n\n– lecz nie wcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt\n1, przez podatników podatku dochodowego od osób fizycznych.\n7)\n\n(uchylony)"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "4bd9b4ef0cd15eb3d6d4a07ff1590472bf36b327f8503848f56b6793c927e6b5"
+tresc = "§ 1. Nadpłata podlega zwrotowi w terminie:\n1) 30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku z uchyleniem albo stwierdzeniem nieważności decyzji;\n2) 30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty;\n3) 30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji albo od dnia doręczenia organowi podatkowemu odpisu orzeczenia sądu administracyjnego ze stwierdzeniem jego prawomocności, uchylającego decyzję albo stwierdzającego jej nieważność – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;\n4) 30 dni od dnia złożenia wniosku, o którym mowa w art. 74;\n4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono lub zmieniono w całości lub w części akt normatywny, jeżeli wniosek, o którym mowa w art. 74, został złożony przed terminem wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej;\n5) 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2 pkt 1–3, z zastrzeżeniem pkt 5a i § 2;\n5a) 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych, z zastrzeżeniem § 2;\n6) 2 miesięcy od dnia złożenia:\na) skorygowanej deklaracji, o której mowa w art. 165 § 8a,\nb) skorygowanej deklaracji wraz z umową spółki – w przypadku, o którym mowa w art. 81 § 1a\n– lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych;\n7) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 77 § 2"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "a7a714cc082c101c7ac50dace9503e6da9b1cb1dd62f97684544d6ab10da0c9b"
+tresc = "§ 2. Nadpłata wynikająca ze skorygowanej deklaracji podlega zwrotowi w\n\nterminie:\n\n2026-04-21\n\n©Kancelaria Sejmu\n\n1)\n\ns. 115/347\n\n45 dni od dnia jej skorygowania – w przypadku skorygowania za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt\n1, przez podatnika podatku dochodowego od osób fizycznych;\n\n2)\n\n3 miesięcy od dnia upływu terminu do wniesienia sprzeciwu, o którym mowa w art. 274 § 3 – w przypadku skorygowania zeznania w trybie określonym w art.\n274 § 1 pkt 1;\n\n3)\n\n3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "c6022a1a5d42fabac7760b783d42042625d373f9510d925ce7492df7b4cebaa7"
+tresc = "§ 2. Nadpłata wynikająca ze skorygowanej deklaracji złożonej do czasu upływu terminu do jej złożenia podlega zwrotowi w terminie:\n1) 45 dni od dnia jej skorygowania – w przypadku skorygowania za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatnika podatku dochodowego od osób fizycznych;\n2) 3 miesięcy od dnia upływu terminu do wniesienia sprzeciwu, o którym mowa w art. 274 § 3 – w przypadku skorygowania zeznania w trybie określonym w art. 274 § 1 pkt 1;\n3) 3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2."
+
+[[jednostka]]
+jednostka = "art. 81 § 2b"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "87b9cd1b987b85ddb24e2627e1cfb9917cb7e78f8fca382268d7de5e7c68bcab"
+tresc = "§ 2b. Korektę deklaracji, z której wynika nadpłata w wysokości większej niż 10 000 zł, składa się wraz z pisemnym uzasadnieniem przyczyn korekty."
+
+[[jednostka]]
+jednostka = "art. 81b § 1a"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "b7daeb4914f4670fc720a5c9d1c5c2ae09f19b038c755254f60d920180941f87"
+tresc = "§ 1a. Prawo do skorygowania deklaracji oraz cofnięcia skutków unikania opodatkowania przysługuje podatnikowi lub płatnikowi jednokrotnie, z zastrzeżeniem art. 200 § 4, w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3, na zasadach określonych\n\nw tym\n\nzawiadomieniu.\n\nPonowne\n\nskorygowanie\n\ndeklaracji\n\npo\n\nzakończeniu postępowania podatkowego nie wywołuje skutków prawnych w zakresie, w jakim wcześniej dokonana korekta przewidywała cofnięcie skutków unikania opodatkowania."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "cf25bc7ff52f76f60aaded867f2046e079a9eb9e46ce60dfda7040e404d20577"
+tresc = "§ 1a. Prawo do skorygowania deklaracji oraz cofnięcia skutków unikania opodatkowania przysługuje podatnikowi lub płatnikowi jednokrotnie, z zastrzeżeniem art. 200 § 4, w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3, na zasadach określonych w tym zawiadomieniu. Ponowne skorygowanie deklaracji po zakończeniu postępowania podatkowego nie wywołuje skutków prawnych w zakresie, w jakim wcześniej dokonana korekta przewidywała cofnięcie skutków unikania opodatkowania."

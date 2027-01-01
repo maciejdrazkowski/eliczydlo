@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "664d1846ce20f25d8986c0b4c77f05820685bcc574d70059cbc8995dc49f43e9"
+tresc = "1.\n\nFundusz tworzą pracodawcy zatrudniający według stanu na dzień 1 stycznia danego roku\nco najmniej 50 pracowników w przeliczeniu na pełne etaty."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "a2fb48b90293ad45191ee2f950ebfd82df643697692a0d147a7d41e4dcf3f4ed"
+tresc = "2.\n\nWysokość odpisu podstawowego, o którym mowa w ust. 1, wynosi na jednego zatrudnionego,\nz zastrzeżeniem ust. 2a i 3, 37,5% przeciętnego wynagrodzenia miesięcznego w gospodarce\nnarodowej w roku poprzednim lub w drugim półroczu roku poprzedniego, jeżeli przeciętne\nwynagrodzenie z tego okresu stanowiło kwotę wyższą."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "a58ea9d70879721ead6adc5fcf97a6c5fa5b61cf840ee2bb9cbb64e96330a3d7"
+tresc = "7.\n\nPrzeciętne wynagrodzenie miesięczne, o którym mowa w ust. 2, ogłasza Prezes Głównego\nUrzędu Statystycznego w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski”\nnie później niż do dnia 20 lutego każdego roku."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "c61dd95123b5f7e93b7f143285ccf70f641ecd78b0cb3fcc430a2dea6796764b"
+tresc = "2.\n\nRównowartość dokonanych odpisów i zwiększeń naliczonych zgodnie z art. 5, 13 i 14 na dany rok kalendarzowy pracodawca przekazuje na rachunek bankowy Funduszu w terminie\ndo dnia 30 września tego roku, z tym że w terminie do dnia 31 maja tego roku przekazuje\nkwotę stanowiącą co najmniej 75% równowartości odpisów, o których mowa w art. 5 ust.\n1-3."

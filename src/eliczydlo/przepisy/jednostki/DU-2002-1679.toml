@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 2 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-11-27
+eli_tekstu = "DU/2024/1773"
+stan_prawny = 2024-11-27
+sha256 = "3baeb1ba9c25be4a7065777eb3f41b7b2f890853a08ff6c44cbdca19dfb66168"
+tresc = "5.\n\nJeżeli Rada Dialogu Społecznego nie uzgodni w terminie, o którym mowa w ust. 3, wysokości\nminimalnego wynagrodzenia w roku następnym oraz nie ustali wysokości minimalnej stawki\ngodzinowej w roku następnym, Rada Ministrów ustala, w drodze rozporządzenia, w terminie\ndo dnia 15 września każdego roku, wysokość minimalnego wynagrodzenia w roku następnym,\na także wysokość minimalnej stawki godzinowej w roku następnym wraz z terminem zmiany\ntych wysokości. Wysokość minimalnego wynagrodzenia, a także wysokość minimalnej stawki\ngodzinowej ustalone przez Radę Ministrów nie mogą być niższe od wysokości minimalnego\nwynagrodzenia oraz wysokości minimalnej stawki godzinowej, o których mowa w ust. 2\npkt 1."

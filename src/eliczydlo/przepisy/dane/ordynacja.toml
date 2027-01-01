@@ -1,0 +1,229 @@
+[[fakt]]
+klucz = "ordynacja.korekta_prog_uzasadnienia"
+nazwa = "Próg wartości korekty wymagający uzasadnienia"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 § 2b ustawy Ordynacja podatkowa (ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 1 pkt 22 lit. c; wchodzi w życie 1.10.2026, art. 35): korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
+
+# Stary rejestr: od 2026-10-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 81 § 2b" }
+wartosc = "10000"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 81 § 2b" }]
+
+[[fakt]]
+klucz = "ordynacja.przedawnienie_zobowiazania_lat"
+nazwa = "Okres przedawnienia zobowiązania podatkowego"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 70 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): zobowiązanie przedawnia się po 5 latach od końca roku, w którym upłynął termin płatności"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wartosc = "5"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 70 § 1" }]
+
+[[fakt]]
+klucz = "ordynacja.zwrot_nadplaty_miesiecy_korekta"
+nazwa = "Liczba miesięcy na zwrot nadpłaty po korekcie"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 77 § 1 pkt 6 lit. a ustawy Ordynacja podatkowa (ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. a; wchodzi w życie 1.10.2026, art. 35): nadpłata z korekty po terminie na deklarację podlega zwrotowi w 2 miesiące od złożenia korekty; dolnej granicy 3 miesięcy od złożenia deklaracji dla VAT nie ma (art. 73 § 2 OP)"
+
+# Stary rejestr: od 2026-10-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 77 § 1" }
+wartosc = "2"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 77 § 1" }]
+
+[[fakt]]
+klucz = "ordynacja.zwrot_nadplaty_miesiecy_zlozenia"
+nazwa = "Liczba miesięcy na zwrot nadpłaty po złożeniu zeznania"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 77 § 2 pkt 3 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): 3 miesiące od dnia skorygowania w innych przypadkach (wprowadzenie § 2 zmienione przez Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. b); dolnej granicy od deklaracji dla VAT nie ma: art. 77 § 1 pkt 6 w brzmieniu z Dz.U. 2026 poz. 846 odnosi ją do art. 73 § 2"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wartosc = "3"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 77 § 2" }]
+
+[[termin]]
+klucz = "ordynacja.zaplata_dni_od_doreczenia"
+nazwa = "Termin płatności od doręczenia decyzji"
+gdzie_szukac = "art. 47 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): termin płatności wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania. Podatku obliczanego przez podatnika (VAT, zaliczka PIT, dopłata z zeznania) ta reguła nie dotyczy: po niezapłaceniu raty wraca termin z art. 47 § 3 OP (art. 49 § 2 OP)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 47 § 1" }]
+
+[[fakt]]
+klucz = "ordynacja.odsetki_za_zwloke_stawka"
+nazwa = "Stawka odsetek za zwłokę od zaległości podatkowych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma w rejestrze) oraz stopa lombardowa NBP sprzed 8.05.2025 (art. 56c OP). Pierwsze okno programu zaczyna się 8.05.2025 (M.P. 2025 poz. 457), więc dni wcześniej to odmowa, a nie zero"
+
+# Stary rejestr: od 2025-05-08 do 2025-07-02.
+[[fakt.wersja]]
+od = 2025-05-08
+do = 2025-07-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/457", jednostka = "pkt 1" }
+wartosc = "0.135"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/457", jednostka = "pkt 1" }]
+
+# Stary rejestr: od 2025-07-03 do 2025-09-03.
+[[fakt.wersja]]
+od = 2025-07-03
+do = 2025-09-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/647", jednostka = "pkt 1" }
+wartosc = "0.13"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/647", jednostka = "pkt 1" }]
+
+# Stary rejestr: od 2025-09-04 do 2025-10-08.
+[[fakt.wersja]]
+od = 2025-09-04
+do = 2025-10-08
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/950", jednostka = "pkt 1" }
+wartosc = "0.125"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/950", jednostka = "pkt 1" }]
+
+# Stary rejestr: od 2025-10-09 do 2025-11-05.
+[[fakt.wersja]]
+od = 2025-10-09
+do = 2025-11-05
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1105", jednostka = "pkt 1" }
+wartosc = "0.12"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/1105", jednostka = "pkt 1" }]
+
+# Stary rejestr: od 2025-11-06 do 2025-12-03.
+[[fakt.wersja]]
+od = 2025-11-06
+do = 2025-12-03
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1208", jednostka = "pkt 1" }
+wartosc = "0.115"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/1208", jednostka = "pkt 1" }]
+
+# Stary rejestr: od 2025-12-04 do 2026-03-04.
+[[fakt.wersja]]
+od = 2025-12-15
+do = 2026-03-04
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "MP/2025/1252"
+wartosc = "0.11"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "DU/1997/926", jednostka = "art. 56c" }, { eli = "MP/2025/1252", jednostka = "pkt 1" }]
+
+# Stary rejestr: od 2026-03-05 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-10
+od_rodzaj = "znany_od"
+odczytano_z = "MP/2026/269"
+wartosc = "0.105"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 56 § 1" }, { eli = "MP/2026/269", jednostka = "pkt 1" }]
+
+[[fakt]]
+klucz = "ordynacja.oplata_za_polecenie"
+nazwa = "Opłata operatora za traktowanie przesyłki jako poleconej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do poz. 3: opłata za traktowanie przesyłki listowej jako poleconej"
+
+# Stary rejestr: od 2025-03-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wartosc = "2.90"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 54 § 1 pkt 5" }]
+
+[[termin]]
+klucz = "ordynacja.zmiana_danych_ceidg_dni"
+nazwa = "Termin zgłoszenia zmiany danych w CEIDG"
+gdzie_szukac = "art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG (DU/2018/647) oraz art. 9 ust. 1 i 6 pkt 2 ustawy o zasadach ewidencji i identyfikacji podatników i płatników (DU/1995/702)"
+
+# Stary rejestr: od 2018-04-30 do bez końca.
+[[termin.wersja]]
+od = 2026-02-03
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/151"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/647", jednostka = "art. 15 ust. 1 pkt 1 lit. a" }, { eli = "DU/1995/702", jednostka = "art. 9 ust. 1" }, { eli = "DU/1995/702", jednostka = "art. 9 ust. 6 pkt 2" }]
+
+[[fakt]]
+klucz = "ordynacja.zawieszenie_minimalny_okres_dni"
+nazwa = "Najkrótszy okres zawieszenia działalności"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646), najkrótszy okres zawieszenia w CEIDG"
+
+# Stary rejestr: od 2018-04-30 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-28
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1484"
+wartosc = "30"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 23 ust. 1" }, { eli = "DU/2018/646", jednostka = "art. 23 ust. 3" }]
+
+[[fakt]]
+klucz = "ordynacja.zawieszenie_krs_maks_miesiecy"
+nazwa = "Najdłuższy okres zawieszenia spółki wpisanej do KRS"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 2 ustawy Prawo przedsiębiorców (DU/2018/646), okres zawieszenia spółki wpisanej do KRS: od 30 dni do 24 miesięcy"
+
+# Stary rejestr: od 2018-04-30 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-28
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1484"
+wartosc = "24"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 23 ust. 2" }]
+
+[[termin]]
+klucz = "ordynacja.korekta_119g_termin_dni"
+nazwa = "Termin korekty po zawiadomieniu z art. 200"
+gdzie_szukac = "art. 81b § 1a Ordynacji podatkowej (14 dni od doręczenia zawiadomienia z art. 200 § 3)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 81b § 1a" }]

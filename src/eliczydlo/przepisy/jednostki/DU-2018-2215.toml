@@ -1,0 +1,52 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 144 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "66624deef03289ce81d89209d57c91a3cea9e2259bc5b3dfbba93e04029521e8"
+tresc = "4) art. 23 ust. 5 i 6, który wchodzi w życie z dniem 1 stycznia 2023 r. 9) Artykuł 123 zawiera zmiany do ustawy z dnia 20 kwietnia 2004 r. o pracowniczych programach emerytalnych."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 5"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "38231f85b30ea74ffb63641a7f32f15a92bee6aba2c5611eec4a7f1a410463bf"
+tresc = "5. Co 4 lata, w terminie do ostatniego dnia lutego danego roku, podmiot zatrudniający informuje uczestnika PPK, który złożył deklarację, o której mowa w ust. 2, o ponownym dokonywaniu wpłat za tego uczestnika zgodnie z ust. 6."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "d3c1ef7301a331c251da97169d9c0ccd3c1b8b66ccbe063fe50eb74eb709b1d6"
+tresc = "1. Wpłata podstawowa finansowana przez podmiot zatrudniający wynosi 1,5 % wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 27 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "7397af0ecd707cf58248c260a06b5e7613c70f70aa09848b5760e377675ed336"
+tresc = "1. Wpłata podstawowa finansowana przez uczestnika PPK wynosi 2 % wynagrodzenia, z zastrzeżeniem ust. 2."
+
+[[jednostka]]
+jednostka = "art. 28 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "565687465da3c17e6e26750aa7e8546810add1a710c339761425874ea80d6067"
+tresc = "4. Wpłaty, o których mowa w ust. 2, dokonywane są w terminie do 15 dnia miesiąca następującego po miesiącu, w którym zostały obliczone i pobrane."

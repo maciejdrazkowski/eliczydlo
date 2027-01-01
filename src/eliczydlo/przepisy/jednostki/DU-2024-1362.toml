@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 2"
+
+[[jednostka.wersja]]
+od = 2024-09-13
+eli_tekstu = "DU/2024/1362"
+stan_prawny = 2024-09-13
+sha256 = "3157e0baddeb92efa4fbda5efeeda39557c14309a6c0a4d50ae217a476be2565"
+tresc = "§ 2.\n\nOd dnia 1 stycznia 2025 r. ustala się minimalną stawkę godzinową w wysokości 30,50 zł."

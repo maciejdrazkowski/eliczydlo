@@ -1,0 +1,315 @@
+# Wartości PCC z DU/2000/959 (t.j. DU/2026/191) i DU/2026/1354. Bloki starego rejestru na końcu
+# zostają do usunięcia starego programu, a nowy kod ich nie czyta.
+
+[[fakt]]
+klucz = "pcc.umowa_spolki_stawka"
+nazwa = "Stawka PCC od umowy spółki"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 1 pkt 9 ustawy o PCC (stawka 0,5 % od umowy spółki)"
+
+# Od 16.02.2026 (najstarszy przeczytany tekst); wcześniej wartość nieznana.
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "0.005"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 7 ust. 1 pkt 9" }]
+zbior = ["C1-091"]
+
+[[fakt]]
+klucz = "pcc.ruchomosci_stawka"
+nazwa = "Stawka PCC od sprzedaży rzeczy ruchomych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 1 pkt 1 lit. a ustawy o PCC (stawka 2 % od sprzedaży rzeczy ruchomych)"
+
+# Od 16.02.2026 (najstarszy przeczytany tekst); wcześniej wartość nieznana.
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 7 ust. 1 pkt 1 lit. a" }]
+zbior = ["C1-087"]
+
+[[fakt]]
+klucz = "pcc.ruchomosci_prog_zwolnienia"
+nazwa = "Kwota zwolnienia PCC od sprzedaży rzeczy ruchomych"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 pkt 6 ustawy o PCC (kwota zwolnienia sprzedaży rzeczy ruchomych; od 3.11.2026 3000 zł)"
+
+# Stary rejestr: od 2026-01-01 do 2026-11-02.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-11-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1354", jednostka = "art. 3" }
+wartosc = "1000"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 9 pkt 6" }, { eli = "DU/2026/1354", jednostka = "art. 3" }]
+
+# Stary rejestr: od 2026-11-03 do bez końca.
+[[fakt.wersja]]
+od = 2026-11-03
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1354", jednostka = "art. 3" }
+wartosc = "3000"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 9 pkt 6" }, { eli = "DU/2026/1354", jednostka = "art. 3" }]
+
+[[fakt]]
+klucz = "pcc.pozyczka_stawka"
+nazwa = "Stawka PCC od umowy pożyczki"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 1 pkt 4 ustawy o PCC (stawka 0,5 % od umowy pożyczki)"
+
+# Od 16.02.2026 (najstarszy przeczytany tekst); wcześniej wartość nieznana.
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "0.005"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 7 ust. 1 pkt 4" }]
+zbior = ["C1-089"]
+
+[[fakt]]
+klucz = "pcc.pozyczka_prog_zwolnienia"
+nazwa = "Kwota zwolnienia PCC od pożyczki"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 pkt 10 lit. d ustawy o PCC (kwota zwolnienia pożyczki od osoby spoza I grupy)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "1000"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 9 pkt 10 lit. d" }]
+
+[[termin]]
+klucz = "pcc.zgloszenie_termin_dni"
+nazwa = "Termin zgłoszenia czynności PCC"
+gdzie_szukac = "art. 10 ust. 1 ustawy o podatku od czynności cywilnoprawnych (DU/2000/959), termin 14 dni od powstania obowiązku"
+
+# Stary rejestr: od 2001-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1" }]
+
+[[fakt]]
+klucz = "pcc.ruchomosci_zwolnienie"
+nazwa = "Kwota zwolnienia PCC od sprzedaży rzeczy ruchomych"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 pkt 6 ustawy o PCC (podstawa opodatkowania nie przekracza kwoty; od 3.11.2026 3000 zł)"
+
+# Do 2.11.2026 zwolnienie do 1000 zł. Ustawa DU/2026/1354 art. 3 zmienia tę kwotę, a art. 10 zostawia
+# stare brzmienie dla czynności dokonanych wcześniej.
+[[fakt.wersja]]
+od = 2026-02-16
+do = 2026-11-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "1000"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 9 pkt 6" }, { eli = "DU/2026/1354", jednostka = "art. 3" }, { eli = "DU/2026/1354", jednostka = "art. 10" }]
+zbior = ["C1-088"]
+
+# Od 3.11.2026 tekst DU/2026/191 ma 3000 zł; dzień wejścia w życie daje art. 11 DU/2026/1354.
+[[fakt.wersja]]
+od = 2026-11-03
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1354", jednostka = "art. 11" }
+wartosc = "3000"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 9 pkt 6" }, { eli = "DU/2026/1354", jednostka = "art. 3" }]
+zbior = ["C1-088"]
+
+[[fakt]]
+klucz = "pcc.prawa_stawka"
+nazwa = "Stawka PCC od sprzedaży innych praw majątkowych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 1 pkt 1 lit. b ustawy o PCC (stawka 1 % od innych praw majątkowych)"
+
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "0.01"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 7 ust. 1 pkt 1 lit. b" }]
+
+[[fakt]]
+klucz = "pcc.pozyczka_zwolnienie"
+nazwa = "Kwota zwolnienia PCC od pożyczki od innej osoby"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 pkt 10 lit. d ustawy o PCC (pożyczka od podmiotów innych niż rodzina do kwoty 1000 zł)"
+
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "1000"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 9 pkt 10 lit. d" }]
+
+[[fakt]]
+klucz = "pcc.pozyczka_ujawniona_stawka"
+nazwa = "Stawka PCC od pożyczki powołanej przed organem bez zapłaty podatku"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 5 pkt 1 ustawy o PCC (stawka 20 %, gdy podatek nie został zapłacony)"
+
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 7 ust. 5 pkt 1" }]
+zbior = ["C1-090"]
+
+[[fakt]]
+klucz = "pcc.uzywanie_udzial"
+nazwa = "Roczna wartość nieodpłatnego używania rzeczy oddanej spółce, jako część wartości rynkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 1 pkt 8 lit. e ustawy o PCC (4 % wartości rynkowej rocznie)"
+
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "0.04"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 6 ust. 1 pkt 8 lit. e" }]
+
+[[fakt]]
+klucz = "pcc.uzywanie_nieokreslone_lata"
+nazwa = "Lata świadczeń liczone przy używaniu oddanym na czas nieokreślony"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 6 pkt 1 ustawy o PCC (wartość świadczeń za 10 lat)"
+
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "10"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 6 ust. 6 pkt 1" }]
+
+[[fakt]]
+klucz = "pcc.zbiorcza_min"
+nazwa = "Najmniej czynności w miesiącu, który uprawnia do zbiorczej deklaracji PCC"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 10 ust. 1a ustawy o PCC (co najmniej trzy czynności)"
+
+[[fakt.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wartosc = "3"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1a" }]
+
+[[fakt]]
+klucz = "pcc.pozyczka_kwota_wolna_i_grupy"
+nazwa = "Kwota wolna dla I grupy podatkowej od jednej osoby"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "rozporządzenie z art. 17 ust. 4 ustawy o podatku od spadków i darowizn"
+
+[[fakt.wersja]]
+od = 2024-12-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/1837"
+wartosc = "36120"
+podstawy = [{ eli = "DU/1983/207", jednostka = "art. 9 ust. 1 pkt 1" }]
+zbior = []
+
+[[fakt]]
+klucz = "pcc.pozyczka_sumowanie_lata"
+nazwa = "Lata przed rokiem pożyczki, z których dolicza się wcześniejsze pożyczki i darowizny od tej osoby"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 ust. 2 ustawy o podatku od spadków i darowizn"
+
+[[fakt.wersja]]
+od = 2024-12-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/1837"
+wartosc = "5"
+podstawy = [{ eli = "DU/1983/207", jednostka = "art. 9 ust. 2" }]
+zbior = []
+
+[[termin]]
+klucz = "pcc.termin_zaplaty"
+nazwa = "Termin zapłaty PCC od czynności cywilnoprawnej"
+gdzie_szukac = "art. 10 ust. 1 ustawy o PCC: 14 dni od dnia powstania obowiązku; przesunięcie na dzień roboczy wg art. 12 § 5 Ordynacji"
+
+# Liczenie dni wg art. 12 § 1 Ordynacji, przesunięcie wg § 5.
+[[termin.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["C1-092", "S5b-079"]
+
+[[termin]]
+klucz = "pcc.zbiorcza_okno"
+nazwa = "Koniec okna zbiorczej deklaracji PCC liczony od pierwszej czynności"
+gdzie_szukac = "art. 10 ust. 1a ustawy o PCC: ostatnia czynność przed upływem 14 dni od pierwszej"
+
+[[termin.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }]
+
+[[termin]]
+klucz = "pcc.termin_zbiorczy"
+nazwa = "Termin zapłaty zbiorczej deklaracji PCC za miesiąc"
+gdzie_szukac = "art. 10 ust. 1a ustawy o PCC: do 7. dnia miesiąca następującego po miesiącu czynności; przesunięcie wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 10 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "pcc.koniec_pieciu_lat"
+nazwa = "Koniec 5 lat od końca roku, w którym upłynął termin płatności PCC"
+gdzie_szukac = "art. 3 ust. 1 pkt 4 ustawy o PCC: 5 lat od końca roku, w którym upłynął termin płatności"
+
+[[termin.wersja]]
+od = 2026-02-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/191"
+wzor = { typ = "data_roku", lat_po = 5, miesiac = 12, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/959", jednostka = "art. 3 ust. 1 pkt 4" }]

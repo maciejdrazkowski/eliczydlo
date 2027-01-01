@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 28 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-11-06
+eli_tekstu = "DU/2025/1644"
+stan_prawny = 2025-11-06
+sha256 = "9cb42435c1b6e37770c422268be32f261672ddc2aa2ccce6486a9d5ac4298757"
+tresc = "1. Stopa procentowa składki na ubezpieczenie wypadkowe dla płatnika składek zgłaszającego do ubezpieczenia wypadkowego nie więcej niż 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej ustalonej na dany rok składkowy dla grup działalności, zgodnie z zasadami określonymi w art. 30."
+
+[[jednostka]]
+jednostka = "art. 28 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-11-06
+eli_tekstu = "DU/2025/1644"
+stan_prawny = 2025-11-06
+sha256 = "3f7bcf1c5aae9a9446c1e80c42440d0d3970dad93315690aa6f4f010199054b4"
+tresc = "2. Stopę procentową składki na ubezpieczenie wypadkowe dla płatnika składek zgłaszającego do ubezpieczenia wypadkowego co najmniej 10 ubezpieczonych ustala Zakład jako iloczyn stopy procentowej składki na ubezpieczenie wypadkowe określonej dla grupy działalności, do której należy płatnik składek, i wskaźnika korygującego ustalonego dla płatnika składek, z zastrzeżeniem art. 33."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-11-06
+eli_tekstu = "DU/2025/1644"
+stan_prawny = 2025-11-06
+sha256 = "54f8d1a3d6981bd5ca502ef70b70c78557953dafdb0344b9e3c2850242ecb706"
+tresc = "1. Zasiłek chorobowy i świadczenie rehabilitacyjne z ubezpieczenia wypadkowego przysługują w wysokości 100 % podstawy wymiaru."

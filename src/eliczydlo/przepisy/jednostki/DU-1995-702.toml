@@ -1,0 +1,30 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-03
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "65c47b013de628253cd9454a90c20a0bfe695314082eaeb14cad1d9144a42205"
+tresc = "1. Podmioty, o których mowa w art. 6 ust. 1, 1a i 10, oraz zarządca sukcesyjny mają obowiązek aktualizowania danych objętych zgłoszeniem identyfikacyjnym przez dokonanie zgłoszenia aktualizacyjnego do naczelnika urzędu skarbowego, niepóźniej niż w terminie 7 dni od dnia, w którym nastąpiła zmiana danych. W okresie od dnia śmierci przedsiębiorcy do dnia ustanowienia zarządu sukcesyjnego albo wygaśnięcia uprawnienia do powołania zarządcy sukcesyjnego, a także w okresie od dnia, w którym zarządca sukcesyjny przestał pełnić tę funkcję, do dnia powołania kolejnego zarządcy sukcesyjnego albo wygaśnięcia zarządu sukcesyjnego obowiązek aktualizowania danych za przedsiębiorstwo w spadku wykonują osoby, o których mowa w art. 14 ustawy z dnia 5 lipca 2018 r. o zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej i innych ułatwieniach związanych z sukcesją przedsiębiorstw (Dz. U. z 2021 r. poz. 170), dokonujące czynności, o których mowa w art. 13 tej ustawy. Podmioty wpisane do Krajowego Rejestru Sądowego dokonują zgłoszenia aktualizacyjnego wyłącznie w zakresie danych uzupełniających wskazanych w art. 5 ust. 2b pkt 2."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 6 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-03
+do = 2028-10-31
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "c2d08fd4f77b588b1df5df1727bc459e187eeeeb2a3c71642bf5c34a5abb9b69"
+tresc = "2) wzory formularzy zgłoszeń aktualizacyjnych określone w rozporządzeniu wydanym na podstawie art. 5 ust. 5 albo formularz wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej."
+
+[[jednostka.wersja]]
+od = 2028-11-01
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "2ec2e8e85b94e4a20df7938b7481b1990e16c7b3615f034d51c02939bec3552f"
+tresc = "2) wzory formularzy zgłoszeń aktualizacyjnych określone w rozporządzeniu wydanym na podstawie art. 5 ust. 5, formularz wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej albo wniosek, o którym mowa w art. 42b ust. 1 ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy."

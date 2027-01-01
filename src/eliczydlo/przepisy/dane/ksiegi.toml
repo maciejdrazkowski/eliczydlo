@@ -1,0 +1,157 @@
+[[fakt]]
+klucz = "ksiegi.mikro_aktywa_zl"
+nazwa = "Suma aktywów jednostki mikro"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 1a lit. a ustawy o rachunkowości (suma aktywów mikro)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 1a lit. a" }]
+
+[[fakt]]
+klucz = "ksiegi.mikro_przychody_zl"
+nazwa = "Przychody jednostki mikro"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 1a lit. b ustawy o rachunkowości (przychody mikro)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "4000000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 1a lit. b" }]
+
+[[fakt]]
+klucz = "ksiegi.mikro_zatrudnienie"
+nazwa = "Zatrudnienie jednostki mikro"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 1a lit. c ustawy o rachunkowości (zatrudnienie mikro)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "10"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 1a lit. c" }]
+
+[[fakt]]
+klucz = "ksiegi.mala_aktywa_zl"
+nazwa = "Suma aktywów małej jednostki"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 1b lit. a ustawy o rachunkowości (suma aktywów małej)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "33000000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 1b lit. a" }]
+
+[[fakt]]
+klucz = "ksiegi.mala_przychody_zl"
+nazwa = "Przychody małej jednostki"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 1b lit. b ustawy o rachunkowości (przychody małej)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "66000000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 1b lit. b" }]
+
+[[fakt]]
+klucz = "ksiegi.mala_zatrudnienie"
+nazwa = "Zatrudnienie małej jednostki"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 pkt 1b lit. c ustawy o rachunkowości (zatrudnienie małej)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "50"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 1b lit. c" }]
+
+[[fakt]]
+klucz = "ksiegi.badanie_aktywa_euro"
+nazwa = "Aktywa jednostki podlegającej badaniu"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 64 ust. 1 pkt 4 lit. b ustawy o rachunkowości (aktywa do badania)"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "3125000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 64 ust. 1 pkt 4 lit. b" }]
+
+[[fakt]]
+klucz = "ksiegi.badanie_przychody_euro"
+nazwa = "Przychody jednostki podlegającej badaniu"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 64 ust. 1 pkt 4 lit. c ustawy o rachunkowości (przychody do badania)"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "6250000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 64 ust. 1 pkt 4 lit. c" }]
+
+[[fakt]]
+klucz = "ksiegi.badanie_zatrudnienie"
+nazwa = "Zatrudnienie jednostki podlegającej badaniu"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 64 ust. 1 pkt 4 lit. a ustawy o rachunkowości (zatrudnienie do badania)"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "50"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 64 ust. 1 pkt 4 lit. a" }]
+
+[[okres]]
+klucz = "ksiegi.st_cit_zwolnienie"
+nazwa = "Zwolnienie z obowiązku sprawozdania finansowego dla CIT"
+gdzie_szukac = "rozporządzenie MFiG z 29.10.2026 (Dz.U. 2026 poz. 1444) § 1 pkt 1 i 2 (zwolnienie za lata 2026–2028), art. 9 ust. 1c ustawy o CIT"
+
+# Stary rejestr: od 2026-01-01 do 2028-12-31.
+[[okres.wersja]]
+od = 2026-03-18
+do = 2028-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/2026/1444", jednostka = "§ 1" }, { eli = "DU/1992/86", jednostka = "art. 9 ust. 1c" }]

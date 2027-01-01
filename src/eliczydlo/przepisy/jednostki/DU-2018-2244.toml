@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 38 ust. 2"
+
+[[jednostka.wersja]]
+od = 2018-11-30
+eli_tekstu = "DU/2018/2244"
+stan_prawny = 2018-11-30
+sha256 = "0bdf49c79db653a8c53435e5a88fff61251283ff364a5f45a7fd64ac1f69f81d"
+tresc = "2.\n\nPrzepis art. 7 ust. 5 ustawy zmienianej w art. 8 w brzmieniu nadanym niniejszą ustawą ma zastosowanie do strat powstałych począwszy od roku podatkowego rozpoczynającego się po dniu 31 grudnia 2018 r."

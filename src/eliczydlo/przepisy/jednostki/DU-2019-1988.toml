@@ -1,0 +1,152 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "e6f8ae45dcf7027793d67c8353590aa4ae2b81255bfcb36cac6a0cb5e3bc8002"
+tresc = "1)\n\nwysokość podstawy opodatkowania wynikającą z następujących czynności podlegających opodatkowaniu, w odniesieniu do których istnieje obowiązek wystawienia przez podatnika faktury na podstawie przepisów ustawy, z wyjątkiem faktur dokumentujących czynności ujęte w ewidencji, o której mowa w pkt 8 i 9:\n\na)\n\ndostawy towarów oraz świadczenia usług na terytorium kraju, zwolnionych od podatku,\n\nb)\n\ndostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 0%, w tym odrębnie z tytułu dostawy towarów, o której mowa w art. 129 ustawy,\n\nc)\n\nwewnątrzwspólnotowej dostawy towarów, o której mowa w art. 13 ust. 1 ustawy,\n\nd)\n\neksportu towarów;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 10"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "e572c3c9ccafc5a75ebea1441cf7d2990fbdd6c46f83ae11cec47e0f93e86212"
+tresc = "10)\n\nwysokość podatku należnego od towarów objętych spisem z natury, o którym mowa w art. 14 ust. 5 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 11"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "06277d99a5ec8fd46ae3740a619195b312470893665a57a93b193d00ba1e2a38"
+tresc = "11)\n\nwysokość zwrotu odliczonej lub zwróconej kwoty wydanej na zakup kas rejestrujących, o którym mowa w art. 111 ust. 6 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 12"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "7c5d6420ac7500d8f88bc10f566157d46b2c699cf2d388a615473ca2f94d7d1e"
+tresc = "12)\n\nwysokość podatku należnego od wewnątrzwspólnotowego nabycia środków transportu, wykazaną w wysokości podatku należnego z tytułu wewnątrzwspólnotowego nabycia towarów, podlegającą wpłacie w terminie, o którym mowa w art. 103 ust. 3, w związku z ust. 4 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 13"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "8d379b06adf6b372ae02dd6eed09dab5726a2b2a719d9bb44800cf52df684766"
+tresc = "13)\n\nwysokość podatku należnego od wewnątrzwspólnotowego nabycia towarów, o których mowa w art. 103 ust. 5aa ustawy, podlegającą wpłacie w terminie, o którym mowa w art. 103 ust. 5a i 5b ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "188c05b769bb982e6847b3a45d5b2a99a7f589db4dde277efb710bc6e00b217a"
+tresc = "2)\n\nwysokość podstawy opodatkowania i wysokość podatku należnego wynikające z następujących czynności podlegających opodatkowaniu, w odniesieniu do których istnieje obowiązek wystawienia przez podatnika faktury na podstawie przepisów ustawy, z uwzględnieniem oraz oznaczeniem korekt dokonanych zgodnie z art. 89a ust. 1 i 4 ustawy:\n\na)\n\ndostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 5%,\n\nb)\n\ndostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 7% albo 8%,\n\nc)\n\ndostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 22% albo 23%;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "f9a15c5f099699a63a4e9433dfc933a42fa47e5875421ec353af63d28647c197"
+tresc = "3)\n\nwysokość podstawy opodatkowania wynikającą z dostawy towarów oraz świadczenia usług poza terytorium kraju, w tym odrębnie z tytułu świadczenia usług, o których mowa w art. 100 ust. 1 pkt 4 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "357f7bb7bd9b119b4cae028bc13ea6111292e39ad4443a8360b5246ef4f09412"
+tresc = "4)\n\nwysokość podstawy opodatkowania wynikającą z wewnątrzwspólnotowej dostawy towarów, o której mowa w art. 13 ust. 3 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "4dbd4771f80b366b1f5c5041a99c460b5b32d6146ca4ad306de568cc09a7ea6d"
+tresc = "5)\n\nwysokość podstawy opodatkowania i wysokość podatku należnego wynikające z wewnątrzwspólnotowego nabycia towarów;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "769a4baba366ce2f2c91584fc1abfdbed9fa47f5b99be0703d7bbc119f25c870"
+tresc = "6)\n\nwysokość podstawy opodatkowania i wysokość podatku należnego wynikające z importu towarów rozliczanego zgodnie z art. 33a ustawy, potwierdzone zgłoszeniem celnym lub deklaracją importową, o której mowa w art. 33b ustawy;"
+
+[[jednostka]]
+jednostka = "§ 10 ust. 1 pkt 7"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "f90d1a61fb0ea0824b9bcac9ecf4214d5731e2a764ccb2308b774f4ef25016fa"
+tresc = "7)\n\nwysokość podstawy opodatkowania i wysokość podatku należnego wynikające z:\n\na)\n\nopodatkowania w szczególnej procedurze rozliczenia podatku, w podziale na stawki podatku:\n\n-\n\nświadczenia usług turystyki,\n\n-\n\ndostawy towarów używanych, dzieł sztuki, przedmiotów kolekcjonerskich i antyków,\n\nb)\n\ndostawy towarów oraz świadczenia usług udokumentowanych fakturą wystawioną przez podatnika zgodnie z art. 106e ust. 5 pkt 3 ustawy, w podziale na stawki podatku,\n\nc)\n\nimportu usług, z wyłączeniem usług nabywanych od podatników podatku od wartości dodanej, do których stosuje się art. 28b ustawy,\n\nd)\n\nimportu usług nabywanych od podatników podatku od wartości dodanej, do których stosuje się art. 28b ustawy,\n\ne)\n\ndostawy towarów, dla których podatnikiem jest nabywca zgodnie z art. 17 ust. 1 pkt 5 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 11 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "9755cb11023471b2b99dcadb4fb24fa9401ca76cc50f37531f40744f1fcd89d6"
+tresc = "1)\n\nwartość netto oraz wysokość podatku naliczonego przysługującego do odliczenia z podstaw określonych w art. 86 ust. 2 ustawy, na warunkach określonych w ustawie, w podziale na nabycie towarów i usług zaliczanych u podatnika do środków trwałych oraz nabycie pozostałych towarów i usług;"
+
+[[jednostka]]
+jednostka = "§ 11 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "36c307c619abc0f65bbec4d3d6dae6cec9ff05a8f966c72731fa185015ad1c83"
+tresc = "2)\n\nwysokość podatku naliczonego wynikającą z korekt podatku naliczonego, o których mowa w art. 90a-90c oraz art. 91 ustawy, w podziale na korektę podatku naliczonego od:\n\na)\n\nnabycia towarów i usług zaliczanych u podatnika do środków trwałych,\n\nb)\n\nnabycia pozostałych towarów i usług;"
+
+[[jednostka]]
+jednostka = "§ 11 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "143b0aafbded9443b63edd9720cb850a2ca43369e724b5ed9adfcbafaa5a381d"
+tresc = "3)\n\nwysokość podatku naliczonego wynikającą z korekt podatku naliczonego, o których mowa w art. 89b ust. 1 i 4 ustawy;"
+
+[[jednostka]]
+jednostka = "§ 12"
+
+[[jednostka.wersja]]
+od = 2019-10-18
+eli_tekstu = "DU/2019/1988"
+stan_prawny = 2019-10-18
+sha256 = "f4922926f9fdaafe4d32820fd5ef3d61dee92158a705522c9eb74e662554d925"
+tresc = "§ 12.\n\nRozporządzenie wchodzi w życie z dniem 1 kwietnia 2020 r.\n\n1)\n\nMinister Finansów, Inwestycji i Rozwoju kieruje działem administracji rządowej - finanse publiczne, na podstawie § 1 ust. 2 pkt 3 rozporządzenia Prezesa Rady Ministrów z dnia 26 września 2019 r. w sprawie szczegółowego zakresu działania Ministra Finansów, Inwestycji i Rozwoju (Dz. U. poz. 1841).\n\n2)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2018 r. poz. 2193, 2215, 2244, 2354, 2392 i 2433 oraz z 2019 r. poz. 675, 1018, 1495, 1520, 1751 i 1818.\n\n3)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2019 r. poz. 924, 1018, 1495, 1520, 1553, 1556, 1649, 1655, 1667, 1751, 1818 i 1978.\n\n4)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2019 r. poz. 399, 959, 1495, 1542, 1556, 1590, 1818 i 1905."

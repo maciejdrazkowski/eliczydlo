@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2026-12-15
+eli_tekstu = "DU/2026/1697"
+stan_prawny = 2026-12-15
+sha256 = "a19a7b2f1a9f4a7bf0688c2ec7896aeb64c33d528fea5bb39602710428c4ea9f"
+tresc = "§ 1. Zwalnia się podmioty, o których mowa w art. 15 ust. 1 ustawy z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne, z obowiązku prowadzenia przy użyciu programów komputerowych wykazu środków trwałych oraz wartości niematerialnych i prawnych oraz jego przesyłania za pomocą środków komunikacji elektronicznej na podstawie art. 15 ust. 12 tej ustawy – za lata 2026–2028."

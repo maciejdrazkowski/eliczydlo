@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1 pkt 1a"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "9793f3cf9612970edbe29a78f1dd3bafc25b985c73e754e3d7c73c6f9356f144"
+tresc = "1a) jednostce mikro – rozumie się przez to jednostkę, która w roku obrotowym, za który sporządza sprawozdanie finansowe, oraz w roku poprzedzającym ten rok obrotowy, a w przypadku jednostki rozpoczynającej działalność albo prowadzenie ksiąg rachunkowych w sposób określony ustawą – w roku obrotowym, w którym rozpoczęła działalność albo prowadzenie ksiąg rachunkowych w sposób określony ustawą, nie przekroczyła co najmniej dwóch z następujących trzech wielkości:\na) 2 000 000 zł – w przypadku sumy aktywów bilansu na koniec roku obrotowego,\nb) 4 000 000 zł – w przypadku przychodów netto ze sprzedaży towarów i produktów za rok obrotowy,\nc) 10 osób – w przypadku średniorocznego zatrudnienia w przeliczeniu na pełne etaty\n– przy czym jednostka traci status jednostki mikro, jeżeli w roku obrotowym, za który sporządza sprawozdanie finansowe, oraz w roku poprzedzającym ten rok obrotowy przekroczyła co najmniej dwie z trzech tych wielkości;"
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1 pkt 1b"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "6252f927400d78ff13b16068131a1f4b6ae29d8257e927b838754db32a0538ff"
+tresc = "1b) jednostce małej – rozumie się przez to jednostkę niebędącą jednostką mikro, która w roku obrotowym, za który sporządza sprawozdanie finansowe, oraz w roku poprzedzającym ten rok obrotowy, a w przypadku jednostki rozpoczynającej działalność albo prowadzenie ksiąg rachunkowych w sposób określony ustawą – w roku obrotowym, w którym rozpoczęła działalność albo prowadzenie ksiąg rachunkowych w sposób określony ustawą, nie przekroczyła co najmniej dwóch z następujących trzech wielkości:\na) 33 000 000 zł – w przypadku sumy aktywów bilansu na koniec roku obrotowego,\nb) 66 000 000 zł – w przypadku przychodów netto ze sprzedaży towarów i produktów za rok obrotowy,\nc) 50 osób – w przypadku średniorocznego zatrudnienia w przeliczeniu na pełne etaty\n– przy czym jednostka traci status jednostki małej, jeżeli w roku obrotowym, za który sporządza sprawozdanie finansowe, oraz w roku poprzedzającym ten rok obrotowy przekroczyła co najmniej dwie z trzech tych wielkości;"
+
+[[jednostka]]
+jednostka = "art. 64 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "b2d72f906a29594ff48e199e27b30add2b11268d797e09256caf734d23fb3820"
+tresc = "4) pozostałych jednostek, które w poprzedzającym roku obrotowym, za który sporządzono sprawozdania finansowe, spełniły co najmniej dwa z następujących warunków:\na) średnioroczne zatrudnienie w przeliczeniu na pełne etaty wyniosło co najmniej 50 osób,\nb) suma aktywów bilansu na koniec roku obrotowego stanowiła równowartość w walucie polskiej co najmniej 3 125 000 euro,\nc) przychody netto ze sprzedaży towarów i produktów za rok obrotowy stanowiły równowartość w walucie polskiej co najmniej 6 250 000 euro."

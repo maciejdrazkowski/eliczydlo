@@ -1,0 +1,262 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "3ead4dab124dbbb8eea8b6bb9470dd795a4b871420fbd5de384c3cef41315ede"
+tresc = "1) następujące czynności cywilnoprawne:\na) umowy sprzedaży oraz zamiany rzeczy i praw majątkowych,\nb) umowy pożyczki pieniędzy lub rzeczy oznaczonych tylko co do gatunku,\nc) (uchylona)\nd) umowy darowizny – w części dotyczącej przejęcia przez obdarowanego długów i ciężarów albo zobowiązań darczyńcy,\ne) umowy dożywocia,\nf) umowy o dział spadku oraz umowy o zniesienie współwłasności – w części dotyczącej spłat lub dopłat,\ng) (uchylona)\nh) ustanowienie hipoteki,\ni) ustanowienie odpłatnego użytkowania, w tym nieprawidłowego, oraz odpłatnej służebności,\nj) umowy depozytu nieprawidłowego,\nk) umowy spółki;"
+
+[[jednostka]]
+jednostka = "art. 1 ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "7eb1b103f8a7e8938a7fb1a223dd445c8cc7a7e1706acc3a1d77d812809d39a4"
+tresc = "1) przy spółce osobowej – wniesienie lub podwyższenie wkładu, którego wartość powoduje zwiększenie majątku spółki, pożyczkę udzieloną spółce przez wspólnika, dopłaty oraz oddanie przez wspólnika spółce rzeczy lub praw majątkowych do nieodpłatnego używania;"
+
+[[jednostka]]
+jednostka = "art. 1 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "13944a5d85612afd785132d7c56c6779870917db55b052e189cfde218d8ea560"
+tresc = "2) przy spółce kapitałowej – podwyższenie kapitału zakładowego z wkładów lub ze środków spółki oraz dopłaty;"
+
+[[jednostka]]
+jednostka = "art. 10 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "db043bc478e41712b8e666cc8fedf88bb660686ece6bf9cffb8f59c9463e3d85"
+tresc = "1. Podatnicy są obowiązani, bez wezwania organu podatkowego, złożyć deklarację w sprawie podatku od czynności cywilnoprawnych, według ustalonego wzoru, oraz obliczyć i wpłacić podatek w terminie 14 dni od dnia powstania obowiązku podatkowego, z wyłączeniem przypadków, gdy podatek jest pobierany przez płatnika, oraz przypadków, o których mowa w ust. 1a."
+
+[[jednostka]]
+jednostka = "art. 10 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "5df8185d27841aa9bf019fa5c4710a39c6b3b10b98a05b1f1766187491864c30"
+tresc = "1a. Podatnicy mogą złożyć za dany miesiąc zbiorczą deklarację w sprawie podatku od czynności cywilnoprawnych, według ustalonego wzoru, oraz obliczyć i wpłacić podatek w terminie do 7. dnia miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy, pod warunkiem że dokonali w danym miesiącu co najmniej trzech czynności cywilnoprawnych obejmujących umowę pożyczki lub umowę sprzedaży rzeczy ruchomych lub praw majątkowych, a ostatnia z tych czynności zostanie dokonana przed upływem 14 dni od dnia dokonania pierwszej z nich."
+
+[[jednostka]]
+jednostka = "art. 10 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "b267a794f42e71c347d25b5252b38e4528c0b8849d0a910092eabe019056c823"
+tresc = "2. Notariusze są płatnikami podatku od czynności cywilnoprawnych dokonywanych w formie aktu notarialnego."
+
+[[jednostka]]
+jednostka = "art. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "100dfa93f543ce2eb73bcb1cae01608b433af4cfb223da3167314457febace5d"
+tresc = "4) czynności cywilnoprawne, inne niż umowa spółki i jej zmiany:\na) w zakresie, w jakim są opodatkowane podatkiem od towarów i usług, z wyjątkiem umów sprzedaży, których przedmiotem jest lokal mieszkalny stanowiący odrębną nieruchomość, opodatkowanych zgodnie z art. 7a,\nb) jeżeli przynajmniej jedna ze stron jest zwolniona od podatku od towarów i usług z tytułu dokonania tej czynności, z wyjątkiem:\n– umów sprzedaży i zamiany, których przedmiotem jest nieruchomość\n\nlub jej część, albo prawo użytkowania wieczystego, spółdzielcze\n\nwłasnościowe prawo do lokalu, prawo do domu jednorodzinnego\n\nw spółdzielni mieszkaniowej lub prawo do miejsca postojowego\n\nw garażu wielostanowiskowym lub udział w tych prawach,\n– umów sprzedaży udziałów i akcji w spółkach handlowych,\nc) niepodlegające podatkowi od towarów i usług na podstawie art. 8c ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, z wyjątkiem:\n– umów sprzedaży i zamiany, których przedmiotem jest nieruchomość\n\nlub jej część, albo prawo użytkowania wieczystego, spółdzielcze\n\nwłasnościowe prawo do lokalu, prawo do domu jednorodzinnego w\n\nspółdzielni mieszkaniowej lub prawo do miejsca postojowego w garażu\n\nwielostanowiskowym lub udział w tych prawach,\n– umów sprzedaży udziałów i akcji w spółkach handlowych;"
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "5f54590a7064894280612d129f040ef5a304064a8bdd4fea2bc3609a004ac2db"
+tresc = "2) z chwilą podjęcia uchwały o podwyższeniu kapitału spółki mającej osobowość prawną;"
+
+[[jednostka]]
+jednostka = "art. 3 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "4f413d9ab216f5d837cf6b2bbc5ab6a023362c63ad7ee0281ccacd818e9c9114"
+tresc = "4) z chwilą powołania się przez podatnika na fakt dokonania czynności cywilnoprawnej – jeżeli podatnik nie złożył deklaracji w sprawie podatku od czynności cywilnoprawnych w terminie 5 lat od końca roku, w którym upłynął termin płatności podatku, a następnie powołuje się przed organem podatkowym na fakt jej dokonania."
+
+[[jednostka]]
+jednostka = "art. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "6245c191ebd9f8752089b2d83e1c30f067eeb456008ae6afacda8ac6767e1354"
+tresc = "1) przy umowie sprzedaży – na kupującym;"
+
+[[jednostka]]
+jednostka = "art. 4 pkt 7"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "32babb1124843cd8731f16bd800b9aec0f8c44983ee892a1576c6c107e059923"
+tresc = "7) przy umowie pożyczki i umowie depozytu nieprawidłowego – na biorącym pożyczkę lub przechowawcy;"
+
+[[jednostka]]
+jednostka = "art. 4 pkt 9"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "b3319ac4c8a9b087b9efbf632ab5039a975d15882ddfd0fd1265a829ad13a3d2"
+tresc = "9) przy umowie spółki cywilnej – na wspólnikach, a przy pozostałych umowach spółki – na spółce."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "2cb9268db857fa26537cb1e28f4a7990f70846bbf812301b5a4a4937251ac631"
+tresc = "2. Jeżeli obowiązek podatkowy ciąży na kilku podmiotach albo na stronach umowy zamiany, albo wspólnikach spółki cywilnej, zobowiązanymi solidarnie do zapłaty podatku są odpowiednio te podmioty, strony umowy zamiany albo wspólnicy spółki cywilnej."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "3ee61f35926c825d943d1b347816b1ec4bf31d26f577703b700925a15ea81461"
+tresc = "1) przy umowie sprzedaży – wartość rynkowa rzeczy lub prawa majątkowego;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1 pkt 7"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "89cff8df274c9ad1cbb63570cdb8c406f085bfd4abce6cc11f14dc1782463276"
+tresc = "7) przy umowie pożyczki i umowie depozytu nieprawidłowego – kwota lub wartość pożyczki albo depozytu, a w przypadku umowy określającej, że wypłata środków pieniężnych nastąpi niejednokrotnie i ich suma nie jest znana w chwili zawarcia umowy – kwota każdorazowej wypłaty środków pieniężnych;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1 pkt 8"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "dfc5500102307a575fc16134e9c28dfda24b1876818d5e7f77a179844a497058"
+tresc = "8) przy umowie spółki:\na) przy zawarciu umowy – wartość wkładów do spółki osobowej albo wartość kapitału zakładowego,\nb) przy wniesieniu lub podwyższeniu wkładów do spółki osobowej albo podwyższeniu kapitału zakładowego – wartość wkładów powiększających majątek spółki osobowej albo wartość, o którą podwyższono kapitał zakładowy,\nc) przy dopłatach – kwota dopłat,\nd) przy pożyczce udzielonej spółce przez wspólnika – kwota lub wartość pożyczki,\ne) przy oddaniu spółce rzeczy lub praw majątkowych do nieodpłatnego używania – roczna wartość nieodpłatnego używania, którą przyjmuje się w wysokości 4 % wartości rynkowej rzeczy lub prawa majątkowego oddanego do nieodpłatnego używania,\nf) przy przekształceniu lub łączeniu spółek – wartość wkładów do spółki osobowej powstałej w wyniku przekształcenia albo wartość kapitału zakładowego spółki kapitałowej powstałej w wyniku przekształcenia lub połączenia,\ng) przy przeniesieniu na terytorium Rzeczypospolitej Polskiej rzeczywistego ośrodka zarządzania spółki kapitałowej lub jej siedziby – wartość kapitału zakładowego;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 6 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "ae06416cc37a047f085508605b5de3dad4a1462725b2cd32b0887691bf9c98d1"
+tresc = "1) wartość świadczeń za lat 10 albo"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "4ea274eb0181c5f5de6f68d47378e14546c49cdb99e58cb686c4c632c952c20c"
+tresc = "7. W przypadku zawarcia umowy, o której mowa w ust. 1 pkt 8 lit. e, na czas nieokreślony, przepis ust. 6 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 9"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "759f486552807ce046bf9a33fbf26fe4ffcd8f5c5b8b74b1078d0331e45ae5e5"
+tresc = "9. Od podstawy opodatkowania, o której mowa w ust. 1 pkt 8, odlicza się:\n1) kwotę wynagrodzenia wraz z podatkiem od towarów i usług, pobraną przez notariusza za sporządzenie aktu notarialnego umowy spółki albo jej zmiany, jeżeli powoduje ona zwiększenie majątku spółki albo podwyższenie kapitału zakładowego;\n2) opłatę sądową związaną z wpisem spółki do rejestru przedsiębiorców lub zmianą wpisu w tym rejestrze dotyczącą wkładu do spółki albo kapitału zakładowego.\n3) (uchylony)\n4) (uchylony)\n5) (uchylony)\n6) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 7 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "628bc86cae3631db01bc37e93f0f5c6e16101287435b335a11c38fef6aa85a7a"
+tresc = "1) od umowy sprzedaży:\na) nieruchomości, rzeczy ruchomych, prawa użytkowania wieczystego, własnościowego spółdzielczego prawa do lokalu mieszkalnego, spółdzielczego prawa do lokalu użytkowego oraz wynikających z przepisów prawa spółdzielczego: prawa do domu jednorodzinnego oraz prawa do lokalu w małym domu mieszkalnym – 2 %,\nb) innych praw majątkowych – 1 %;"
+
+[[jednostka]]
+jednostka = "art. 7 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "d25cdc08c4fad2b9b5162a4af187c4de4ad8f664cd56772b07fc82aebcfe8007"
+tresc = "4) od umowy pożyczki oraz depozytu nieprawidłowego – 0,5 %, z zastrzeżeniem ust. 5;"
+
+[[jednostka]]
+jednostka = "art. 7 ust. 1 pkt 9"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "cb2a35e2204763be9b9c14560769c760d2e445f914427075130d62d68d511193"
+tresc = "9) od umowy spółki – 0,5 %."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "ebca7af40a938a4be4f0e9c058c258e9aa1225daa4a5ad6947b33c26f3dba5c4"
+tresc = "1) podatnik powołuje się na fakt zawarcia umowy pożyczki, depozytu nieprawidłowego lub ustanowienia użytkowania nieprawidłowego albo ich zmiany, a należny podatek od tych czynności nie został zapłacony;"
+
+[[jednostka]]
+jednostka = "art. 9 pkt 10"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "c2f23ff9898f1186e5c334fa0a138d3da86d23fd7d650656d51d84996fadd84b"
+tresc = "10) pożyczki udzielane:\na) przez przedsiębiorców niemających na terytorium Rzeczypospolitej Polskiej siedziby lub zarządu, prowadzących działalność w zakresie kredytowania oraz udzielania pożyczek,\nb) w formie pieniężnej na podstawie umowy zawartej między osobami, o których mowa w art. 4a ustawy z dnia 28 lipca 1983 r. o podatku od spadków i darowizn (Dz. U. z 2024 r. poz. 1837 oraz z 2025 r. poz. 769, 1064 i 1854), w wysokości przekraczającej kwotę, określoną w art. 9 ust. 1 pkt 1 tej ustawy, pod warunkiem:\n– złożenia deklaracji w sprawie podatku od czynności cywilnoprawnych\n\nwłaściwemu organowi podatkowemu w terminie 14 dni od daty\n\ndokonania czynności, z wyłączeniem przypadku, gdy umowa została\n\nzawarta w formie aktu notarialnego,\n– udokumentowania otrzymania pieniędzy przez biorącego pożyczkę\n\ndowodem przekazania na jego rachunek płatniczy lub na jego inny\n\nrachunek w banku lub w spółdzielczej kasie oszczędnościowo-\n\n-kredytowej, lub przekazem pocztowym,\nc) na podstawie umowy zawartej między osobami zaliczonymi do I grupy podatkowej do wysokości kwoty niepodlegającej opodatkowaniu – na zasadach określonych w przepisach o podatku od spadków i darowizn,\nd) na podstawie umowy zawartej między innymi podmiotami niż osoby, o których mowa w lit. b i c, jeżeli kwota lub wartość pożyczki nie przekracza 1000 zł,\ne) z kas lub funduszów zakładowych, funduszów związków zawodowych, kas zapomogowo-pożyczkowych, spółdzielczych kas oszczędnościowo-kredytowych, koleżeńskich kas oszczędnościowo-pożyczkowych działających w wojsku oraz z zakładowego funduszu świadczeń socjalnych,\nf) z utworzonych w drodze ustawy innych funduszów celowych,\ng) (uchylona)\nh) (uchylona)\ni) przez wspólnika (akcjonariusza) spółce kapitałowej;"
+
+[[jednostka]]
+jednostka = "art. 9 pkt 11"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "7c4a1f07779c1a3ebdfa9cd0d2dcf5a17805d2f69dc70d418e2efc7586eacdea"
+tresc = "11) umowy spółki i ich zmiany:\na) związane z przekształceniem lub łączeniem spółek w części wkładów do spółki albo kapitału zakładowego, których wartość była uprzednio opodatkowana podatkiem od czynności cywilnoprawnych lub podatkiem od wkładów kapitałowych do spółek kapitałowych na terytorium państwa członkowskiego innego niż Rzeczpospolita Polska albo od których zgodnie z prawem państwa członkowskiego podatek nie był naliczany,\nb) związane z podwyższeniem kapitału zakładowego pokrytego z niezwróconych wspólnikom lub akcjonariuszom dopłat albo z niezwróconej pożyczki udzielonej spółce kapitałowej przez wspólnika lub akcjonariusza, które były uprzednio opodatkowane podatkiem od czynności cywilnoprawnych lub podatkiem od wkładów kapitałowych do spółek kapitałowych na terytorium państwa członkowskiego innego niż Rzeczpospolita Polska,\nc) związane z podwyższeniem kapitału zakładowego w części dotyczącej wartości, o którą obniżono kapitał zakładowy w następstwie strat poniesionych przez spółkę kapitałową, pod warunkiem że podwyższenie kapitału zakładowego następuje w okresie 4 lat po jego obniżeniu,\nd) jeżeli przedmiotem działalności spółki kapitałowej jest świadczenie usług użyteczności publicznej w zakresie transportu publicznego, zarządzania portami i przystaniami morskimi, zaopatrzenia ludności w wodę, gaz, energię elektryczną, energię cieplną lub zbiorowego odprowadzania ścieków i w wyniku zawarcia umowy spółki Skarb Państwa lub jednostka samorządu terytorialnego obejmuje co najmniej połowę udziałów lub akcji w tej spółce albo w chwili zmiany umowy spółki Skarb Państwa lub jednostka samorządu terytorialnego posiada już co najmniej połowę udziałów lub akcji w tej spółce;"
+
+[[jednostka]]
+jednostka = "art. 9 pkt 6"
+
+[[jednostka.wersja]]
+od = 2026-02-16
+eli_tekstu = "DU/2026/191"
+stan_prawny = 2026-02-16
+sha256 = "139fd08890231f9813cb8590d63bb37af3bf99d75d819e99eda98ca5453a4875"
+tresc = "6) sprzedaż rzeczy ruchomych, jeżeli podstawa opodatkowania nie przekracza 3000 zł;"

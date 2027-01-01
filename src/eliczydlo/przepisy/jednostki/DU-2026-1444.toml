@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2026-11-02
+eli_tekstu = "DU/2026/1444"
+stan_prawny = 2026-11-02
+sha256 = "7d84dc075764b516522046ab0df2345c923a0f4f9ccd413bdf73b26a662e41b6"
+tresc = "§ 1. Zwalnia się:\n1) podatników innych niż określeni w art. 9 ust. 1d ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych – za rok podatkowy, który rozpoczyna się po dniu 31 grudnia 2025 r., a przed dniem 1 stycznia 2029 r.,\n2) spółki niebędące osobami prawnymi – za rok obrotowy, który rozpoczyna się po dniu 31 grudnia 2025 r., a przed dniem 1 stycznia 2029 r.\n– z obowiązku prowadzenia ksiąg rachunkowych w części dotyczącej danych z ewidencji środków trwałych oraz wartości niematerialnych i prawnych przy użyciu programów komputerowych oraz przesyłania ksiąg rachunkowych w części dotyczącej tych danych za pomocą środków komunikacji elektronicznej na podstawie art. 9 ust. 1c ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych."

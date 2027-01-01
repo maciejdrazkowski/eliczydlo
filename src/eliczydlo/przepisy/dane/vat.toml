@@ -1,0 +1,748 @@
+[[fakt]]
+klucz = "vat.limit_zwolnienia"
+nazwa = "Roczny limit zwolnienia podmiotowego z VAT"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/896", jednostka = "art. 3" }
+wartosc = "240000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113 ust. 1" }]
+zbior = ["V1-017"]
+
+[[fakt]]
+klucz = "vat.stawka_podstawowa"
+nazwa = "Stawka podstawowa VAT"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 146ef ust. 1" }
+wartosc = "0.23"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 146ef ust. 1 pkt 1" }]
+koniec_zalezy_od = { opis = "obwieszczenie z art. 146ef ust. 2, do 31 października", fraza = "końca okresu obowiązywania stawek podatku" }
+zbior = ["V1-076"]
+
+# Pola ewidencji VAT, czyli kody K_ z JPK_V7M(3). Rozporządzenie podaje, jakie dane ma zawierać
+# ewidencja, a nie numery pól, więc numer i nazwa pochodzą ze schematu XSD. Podstawa każdego pola
+# to § 10 ust. 1 dla sprzedaży i § 11 ust. 1 dla zakupu. Kod K_360 (kaucja) nie ma tu wiersza,
+# bo jego przepisu nie ma w akty.toml. Wykaz czyta tylko podatnik VAT czynny, pozostali go nie czytają.
+[[tabela]]
+klucz = "vat.pola_ewidencji"
+nazwa = "Pola ewidencji VAT"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "rozporządzenie w sprawie szczegółowego zakresu danych w deklaracjach podatkowych i w ewidencji w zakresie VAT oraz schemat JPK_V7M(3)"
+
+[[tabela.wersja]]
+od = 2020-04-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1988", jednostka = "§ 12" }
+zrodlo = { nazwa = "schemat JPK_V7M(3) XSD v1-0E, adnotacje pól K_", adres = "src/eliczydlo/core/schematy_xsd/JPK_V7M(3)_schemat.xsd", odczytano = 2026-12-31 }
+podstawy = [
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 1 lit. a" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 1 lit. b" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 1 lit. c" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 1 lit. d" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 2 lit. a" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 2 lit. b" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 2 lit. c" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 3" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 4" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 5" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 6" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 7 lit. c" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 7 lit. d" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 7 lit. e" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 10" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 11" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 12" },
+  { eli = "DU/2019/1988", jednostka = "§ 10 ust. 1 pkt 13" },
+  { eli = "DU/2019/1988", jednostka = "§ 11 ust. 1 pkt 1" },
+  { eli = "DU/2019/1988", jednostka = "§ 11 ust. 1 pkt 2 lit. a" },
+  { eli = "DU/2019/1988", jednostka = "§ 11 ust. 1 pkt 2 lit. b" },
+  { eli = "DU/2019/1988", jednostka = "§ 11 ust. 1 pkt 3" },
+]
+wiersze = [
+  # Sprzedaż, § 10 ust. 1 pkt 1 lit. a i b, pkt 3.
+  { kod = "K_10", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, zwolnionych od podatku" },
+  { kod = "K_11", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów oraz świadczenia usług poza terytorium kraju" },
+  { kod = "K_12", nazwa = "Wysokość podstawy opodatkowania wynikająca ze świadczenia usług, o których mowa w art. 100 ust. 1 pkt 4 ustawy" },
+  { kod = "K_13", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 0%" },
+  { kod = "K_14", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów, o której mowa w art. 129 ustawy" },
+  # Stawki krajowe, § 10 ust. 1 pkt 2 lit. a, b i c.
+  { kod = "K_15", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 5%, z uwzględnieniem korekty dokonanej zgodnie z art. 89a ust. 1 i 4 ustawy" },
+  { kod = "K_16", nazwa = "Wysokość podatku należnego wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 5%, z uwzględnieniem korekty dokonanej zgodnie z art. 89a ust. 1 i 4 ustawy" },
+  { kod = "K_17", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 7% albo 8%, z uwzględnieniem korekty dokonanej zgodnie z art. 89a ust. 1 i 4 ustawy" },
+  { kod = "K_18", nazwa = "Wysokość podatku należnego wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 7% albo 8%, z uwzględnieniem korekty dokonanej zgodnie z art. 89a ust. 1 i 4 ustawy" },
+  { kod = "K_19", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 22% albo 23%, z uwzględnieniem korekty dokonanej zgodnie z art. 89a ust. 1 i 4 ustawy" },
+  { kod = "K_20", nazwa = "Wysokość podatku należnego wynikająca z dostawy towarów oraz świadczenia usług na terytorium kraju, opodatkowanych stawką 22% albo 23%, z uwzględnieniem korekty dokonanej zgodnie z art. 89a ust. 1 i 4 ustawy" },
+  # Wewnątrzwspólnotowe i eksport, § 10 ust. 1 pkt 1 lit. c i d, pkt 4, 5.
+  { kod = "K_21", nazwa = "Wysokość podstawy opodatkowania wynikająca z wewnątrzwspólnotowej dostawy towarów, o której mowa w art. 13 ust. 1 i 3 ustawy" },
+  { kod = "K_22", nazwa = "Wysokość podstawy opodatkowania wynikająca z eksportu towarów" },
+  { kod = "K_23", nazwa = "Wysokość podstawy opodatkowania wynikająca z wewnątrzwspólnotowego nabycia towarów" },
+  { kod = "K_24", nazwa = "Wysokość podatku należnego wynikająca z wewnątrzwspólnotowego nabycia towarów" },
+  # Import towarów i usług, § 10 ust. 1 pkt 6 i 7 lit. c i d.
+  { kod = "K_25", nazwa = "Wysokość podstawy opodatkowania wynikająca z importu towarów rozliczanego zgodnie z art. 33a ustawy, potwierdzona zgłoszeniem celnym lub deklaracją importową, o której mowa w art. 33b ustawy" },
+  { kod = "K_26", nazwa = "Wysokość podatku należnego wynikająca z importu towarów rozliczanego zgodnie z art. 33a ustawy, potwierdzona zgłoszeniem celnym lub deklaracją importową, o której mowa w art. 33b ustawy" },
+  { kod = "K_27", nazwa = "Wysokość podstawy opodatkowania wynikająca z importu usług, z wyłączeniem usług nabywanych od podatników podatku od wartości dodanej, do których stosuje się art. 28b ustawy" },
+  { kod = "K_28", nazwa = "Wysokość podatku należnego wynikająca z importu usług, z wyłączeniem usług nabywanych od podatników podatku od wartości dodanej, do których stosuje się art. 28b ustawy" },
+  { kod = "K_29", nazwa = "Wysokość podstawy opodatkowania wynikająca z importu usług nabywanych od podatników podatku od wartości dodanej, do których stosuje się art. 28b ustawy" },
+  { kod = "K_30", nazwa = "Wysokość podatku należnego wynikająca z importu usług nabywanych od podatników podatku od wartości dodanej, do których stosuje się art. 28b ustawy" },
+  # Dostawy, dla których podatnikiem jest nabywca, § 10 ust. 1 pkt 7 lit. e.
+  { kod = "K_31", nazwa = "Wysokość podstawy opodatkowania wynikająca z dostawy towarów, dla których podatnikiem jest nabywca zgodnie z art. 17 ust. 1 pkt 5 ustawy" },
+  { kod = "K_32", nazwa = "Wysokość podatku należnego wynikająca z dostawy towarów, dla których podatnikiem jest nabywca zgodnie z art. 17 ust. 1 pkt 5 ustawy" },
+  # Podatek należny z osobnych tytułów, § 10 ust. 1 pkt 10, 11, 12 i 13.
+  { kod = "K_33", nazwa = "Wysokość podatku należnego od towarów objętych spisem z natury, o którym mowa w art. 14 ust. 5 ustawy" },
+  { kod = "K_34", nazwa = "Wysokość zwrotu odliczonej lub zwróconej kwoty wydanej na zakup kas rejestrujących, o którym mowa w art. 111 ust. 6 ustawy" },
+  { kod = "K_35", nazwa = "Wysokość podatku należnego od wewnątrzwspólnotowego nabycia środków transportu, wykazana w wysokości podatku należnego z tytułu wewnątrzwspólnotowego nabycia towarów, podlegająca wpłacie w terminie, o którym mowa w art. 103 ust. 3, w związku z ust. 4 ustawy" },
+  { kod = "K_36", nazwa = "Wysokość podatku należnego od wewnątrzwspólnotowego nabycia towarów, o których mowa w art. 103 ust. 5aa ustawy, podlegająca wpłacie w terminie, o którym mowa w art. 103 ust. 5a i 5ac ustawy" },
+  # Zakup, § 11 ust. 1 pkt 1, 2 i 3.
+  { kod = "K_40", nazwa = "Wartość netto wynikająca z nabycia towarów i usług zaliczanych u podatnika do środków trwałych" },
+  { kod = "K_41", nazwa = "Wysokość podatku naliczonego przysługująca do odliczenia z podstaw określonych w art. 86 ust. 2 ustawy, na warunkach określonych w ustawie wynikająca z nabycia towarów i usług zaliczanych u podatnika do środków trwałych" },
+  { kod = "K_42", nazwa = "Wartość netto wynikająca z nabycia pozostałych towarów i usług" },
+  { kod = "K_43", nazwa = "Wysokość podatku naliczonego przysługująca do odliczenia z podstaw określonych w art. 86 ust. 2 ustawy, na warunkach określonych w ustawie wynikająca z nabycia pozostałych towarów i usług" },
+  { kod = "K_44", nazwa = "Wysokość podatku naliczonego wynikająca z korekt podatku naliczonego, o których mowa w art. 90a-90c oraz art. 91 ustawy, z tytułu nabycia towarów i usług zaliczanych u podatnika do środków trwałych" },
+  { kod = "K_45", nazwa = "Wysokość podatku naliczonego wynikająca z korekt podatku naliczonego, o których mowa w art. 90a-90c oraz art. 91 ustawy, z tytułu nabycia pozostałych towarów i usług" },
+  { kod = "K_46", nazwa = "Wysokość podatku naliczonego wynikająca z korekty podatku naliczonego, o której mowa w art. 89b ust. 1 ustawy" },
+  { kod = "K_47", nazwa = "Wysokość podatku naliczonego wynikająca z korekty podatku naliczonego, o której mowa w art. 89b ust. 4 ustawy" },
+]
+
+[[fakt]]
+klucz = "vat.prezent_limit_roczny_ewidencja"
+nazwa = "Limit roczny prezentów o małej wartości przy prowadzonej ewidencji"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "100.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 7 ust. 4 pkt 1" }]
+
+[[fakt]]
+klucz = "vat.prezent_limit_jednostkowy"
+nazwa = "Limit jednostkowej ceny nabycia prezentu bez podatku"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "20.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 7 ust. 4 pkt 2" }]
+
+[[fakt]]
+klucz = "vat.maly_podatnik_euro"
+nazwa = "Próg małego podatnika VAT"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. a" }]
+
+[[fakt]]
+klucz = "vat.maly_podatnik_posrednik_euro"
+nazwa = "Próg małego podatnika VAT przy pośrednictwie"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 2 pkt 25 lit. b ustawy o VAT (45 000 euro)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "45000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. b" }]
+
+[[fakt]]
+klucz = "vat.kwartalny_ryczalt_spolki_euro"
+nazwa = "Próg rozliczania VAT kwartalnie dla spółki"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 3 pkt 2 ustawy o VAT (4 000 000 euro)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "4000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "vat.sme_limit_obrotu_ue"
+nazwa = "Limit obrotu w procedurze SME"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity Dz.U. 2026 poz. 1263; od 1.01.2027 zmienia się tylko pkt 2, DU/2026/1270)"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1721", jednostka = "art. 10" }
+wartosc = "100000.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113a ust. 1 pkt 1" }, { eli = "DU/2004/535", jednostka = "art. 113b ust. 1" }, { eli = "DU/2024/1721", jednostka = "art. 10" }]
+
+[[termin]]
+klucz = "vat.sme_dni_informacji_po_przekroczeniu"
+nazwa = "Termin informacji po przekroczeniu limitu SME"
+gdzie_szukac = "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263)"
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1721", jednostka = "art. 10" }
+wzor = { typ = "po_dniach", liczba = 15 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113b ust. 17" }, { eli = "DU/2024/1721", jednostka = "art. 10" }]
+
+[[fakt]]
+klucz = "vat.oss_prog_sprzedazy_eur"
+nazwa = "Próg sprzedaży wysyłkowej dla OSS w euro"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (10 000 euro)"
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
+# Stary rejestr: od 2027-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "vat.oss_prog_sprzedazy_pln"
+nazwa = "Próg sprzedaży wysyłkowej dla OSS w złotych"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (42 000 zł dla podatnika z siedzibą w kraju)"
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "42000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
+# Stary rejestr: od 2027-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }
+wartosc = "42000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "vat.stawka_obnizona_8"
+nazwa = "Stawka obniżona 8 procent"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.08"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 146ef ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "vat.zwrot_rolnik_stawka"
+nazwa = "Stawka zwrotu rolnikowi ryczałtowemu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu stawek z art. 146ef ust. 2 ustawy o VAT (zwrot 7 %, art. 146ef ust. 1 pkt 3; po okresie 6,5 % z art. 115 ust. 2)"
+
+# Stary rejestr: od 2024-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.07"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 146ef ust. 1 pkt 3" }]
+
+[[fakt]]
+klucz = "vat.stawka_obnizona_5"
+nazwa = "Stawka obniżona 5 procent"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 41 ust. 2a ustawy o VAT (stawka 5 % dla załącznika nr 10, stała)"
+
+# Stary rejestr: od 2011-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 41 ust. 2a" }]
+
+[[fakt]]
+klucz = "vat.lata_korekty_srodka"
+nazwa = "Liczba lat korekty odliczenia od środka trwałego"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "5"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
+[[fakt]]
+klucz = "vat.lata_korekty_nieruchomosci"
+nazwa = "Liczba lat korekty odliczenia od nieruchomości"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości i prawa wieczystego użytkowania gruntu)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "10"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
+[[fakt]]
+klucz = "vat.miesiecy_korekty_7c"
+nazwa = "Liczba miesięcy korekty z art. 91 ust. 7c"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 91 ust. 7c ustawy o VAT (12 miesięcy od końca okresu oddania)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 7c" }]
+
+[[fakt]]
+klucz = "vat.prog_proporcji_100"
+nazwa = "Próg proporcji uprawniający do pełnego odliczenia"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (proporcja powyżej 98 %)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.98"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+[[fakt]]
+klucz = "vat.prog_proporcji_0"
+nazwa = "Próg proporcji wykluczający odliczenie"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 10 pkt 2 ustawy o VAT (proporcja nie większa niż 2 %)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 2" }]
+
+[[fakt]]
+klucz = "vat.prog_nieodliczonego_ust10"
+nazwa = "Próg nieodliczonego VAT z art. 90 ust. 10"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (nieodliczony VAT w roku poniżej 10 000 zł)"
+
+# Stary rejestr: od 2023-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+[[fakt]]
+klucz = "vat.prog_obrotu_ust8"
+nazwa = "Próg obrotu poprzedniego roku z art. 90 ust. 8"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90 ust. 8 ustawy o VAT (obrót poprzedniego roku poniżej 30 000 zł)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "30000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
+
+[[fakt]]
+klucz = "vat.udzial_pojazdu_mieszanego"
+nazwa = "Udział VAT z pojazdu używanego poza działalnością"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 86a ust. 1 ustawy o VAT (50 % VAT z pojazdu używanego poza działalnością)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
+
+[[fakt]]
+klucz = "vat.prog_korygowania_srodka"
+nazwa = "Wartość początkowa środka trwałego uruchamiająca korektę"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 91 ust. 2 i 7a ustawy o VAT (wartość początkowa powyżej 15 000 zł)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 91 ust. 7a" }]
+
+[[fakt]]
+klucz = "vat.miesiecy_korekty_pojazdu"
+nazwa = "Liczba miesięcy korekty dla pojazdu"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90b ust. 1 i 4 ustawy o VAT (60 miesięcy korekty pojazdu)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "60"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 90b ust. 4" }]
+
+[[fakt]]
+klucz = "vat.prog_pojazdu_ust6"
+nazwa = "Wartość pojazdu z art. 90b ust. 6"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90b ust. 6 ustawy o VAT (pojazd do 15 000 zł: korekta tylko przy zmianie w 12 miesiącach)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
+
+[[fakt]]
+klucz = "vat.miesiecy_pojazdu_ust6"
+nazwa = "Liczba miesięcy korekty dla pojazdu z art. 90b ust. 6"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90b ust. 6 ustawy o VAT (12 miesięcy dla pojazdu do 15 000 zł)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
+
+[[termin]]
+klucz = "vat.ulga_zle_dlugi_dni"
+nazwa = "Liczba dni od terminu płatności dla ulgi na złe długi"
+gdzie_szukac = "art. 89a ust. 1a ustawy o VAT (90 dni od terminu płatności)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "po_dniach", liczba = 90 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 89a ust. 1a" }]
+
+[[termin]]
+klucz = "vat.dzien_deklaracji"
+nazwa = "Termin składania deklaracji VAT"
+gdzie_szukac = "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 103 ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 103 ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "vat.kasowa_nabywca_nieczynny_dni"
+nazwa = "Liczba dni dla kasowego rozliczenia z nabywcą nieczynnym"
+gdzie_szukac = "art. 21 ust. 1 pkt 2 ustawy o VAT (180 dni dla nabywcy niebędącego czynnym podatnikiem)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "po_dniach", liczba = 180 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 1 pkt 2" }]
+
+[[termin]]
+klucz = "vat.faktura_budowlana_dni"
+nazwa = "Liczba dni od wykonania usługi budowlanej na fakturze"
+gdzie_szukac = "art. 106i ust. 3 pkt 1 ustawy o VAT (30 dni od wykonania usługi budowlanej)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }]
+
+[[fakt]]
+klucz = "vat.prog_mpp_brutto"
+nazwa = "Kwota należności brutto powyżej której stosuje się MPP"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 108a ust. 1a ustawy o VAT i załącznik nr 15 (kwota należności ogółem powyżej 15 000 zł)"
+
+# Stary rejestr: od 2004-05-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "15000.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108a ust. 1a" }, { eli = "DU/2004/535", jednostka = "zał. 15" }]
+
+[[okres]]
+klucz = "vat.mpp_numer_ksef_w_komunikacie"
+nazwa = "Obowiązek podania numeru KSeF w komunikacie MPP"
+gdzie_szukac = "art. 108a ust. 3 pkt 3 ustawy o VAT (numer KSeF w komunikacie MPP od 1.01.2027)"
+
+# Stary rejestr: od 2027-01-01 do bez końca.
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 108a ust. 3 pkt 3" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108a ust. 3 pkt 3" }]
+
+[[fakt]]
+klucz = "vat.zaplata_poza_mpp_stawka"
+nazwa = "Stawka zapłaty poza MPP"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 108a ust. 7 ustawy o VAT (30 % podatku od pozycji z załącznika nr 15 za zapłatę poza MPP, płatności od 1.11.2019)"
+
+# Stary rejestr: od 2019-11-01 do bez końca.
+[[fakt.wersja]]
+od = 2019-11-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1751", jednostka = "art. 1 pkt 20 lit. c" }
+wartosc = "0.30"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108a ust. 7" }, { eli = "DU/2004/535", jednostka = "art. 108a ust. 8" }, { eli = "DU/2019/1751", jednostka = "art. 1 pkt 20 lit. c" }]
+
+[[okres]]
+klucz = "vat.zaplata_poza_mpp_wyklucza_koszt"
+nazwa = "Zapłata poza MPP wyklucza koszt"
+gdzie_szukac = "art. 22p ust. 1 pkt 3 ustawy o PIT i art. 15d ust. 1 pkt 3 ustawy o CIT (zapłata z pominięciem MPP wyłącza koszt, faktury sprzed 1.01.2027)"
+
+# Stary rejestr: od 2018-07-01 do 2026-12-31.
+[[okres.wersja]]
+od = 2026-03-18
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22p ust. 1 pkt 3" }, { eli = "DU/1992/86", jednostka = "art. 15d ust. 1 pkt 3" }]
+
+[[termin]]
+klucz = "vat.rachunek_termin_postanowienia_dni"
+nazwa = "Termin wydania postanowienia przy rachunku"
+gdzie_szukac = "art. 108b ust. 3 ustawy o VAT (60 dni na postanowienie o przekazaniu środków z rachunku VAT)"
+
+# Stary rejestr: od 2018-07-01 do bez końca.
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 60 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108b ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "vat.rachunek_prog_udzialu_mpp"
+nazwa = "Próg udziału MPP przy rachunku"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 108c ust. 2 ustawy o VAT (95 % podatku naliczonego z faktur zapłaconych w MPP)"
+
+# Stary rejestr: od 2018-07-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.95"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108c ust. 2" }]
+
+[[fakt]]
+klucz = "vat.rachunek_dzielnik_obnizenia"
+nazwa = "Dzielnik obniżenia przy rachunku"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 108d ust. 1 ustawy o VAT (dzielnik 360 we wzorze obniżenia zobowiązania)"
+
+# Stary rejestr: od 2018-07-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "360"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108d ust. 1" }]
+
+[[termin]]
+klucz = "vat.jpk_dzien"
+nazwa = "Termin złożenia JPK_VAT"
+gdzie_szukac = "art. 99 ust. 1 ustawy o VAT (DU/2004/535)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "vat.jpk_v7k_ewidencja_dzien"
+nazwa = "Termin złożenia JPK_V7K z ewidencji"
+gdzie_szukac = "art. 109 ust. 3c pkt 1 ustawy o VAT (DU/2004/535)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 109 ust. 3c pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "vat.jpk_v7k_kwartal_dzien"
+nazwa = "Termin złożenia JPK_V7K kwartalnego"
+gdzie_szukac = "art. 99 ust. 2 i art. 109 ust. 3c pkt 2 ustawy o VAT (DU/2004/535)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 109 ust. 3c pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "vat.ue_dzien"
+nazwa = "Termin składania informacji podsumowującej VAT-UE"
+gdzie_szukac = "art. 100 ust. 3 ustawy o VAT (DU/2004/535)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 100 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "vat.zawiadomienie_kwartalne_dzien"
+nazwa = "Termin zawiadomienia o rozliczaniu kwartalnym"
+gdzie_szukac = "art. 99 ust. 3 ustawy o VAT (DU/2004/535)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

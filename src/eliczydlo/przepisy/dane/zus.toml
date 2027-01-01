@@ -1,0 +1,481 @@
+# Teksty jednolite (stan 4.10.2026 dla ustawy o systemie ubezpieczeń społecznych,
+# 28.10.2026 dla Prawa przedsiębiorców) nie podają, od kiedy działają te wartości,
+# więc znamy je od stanu tekstu (od_rodzaj = "znany_od").
+[[fakt]]
+klucz = "zus.preferencyjna_podstawa_udzial"
+nazwa = "Najniższa podstawa składek preferencyjnych jako udział w minimalnym wynagrodzeniu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18a ust. 1" }]
+zbior = ["C1-053"]
+
+[[fakt]]
+klucz = "zus.preferencyjna_okres"
+nazwa = "Okres składek preferencyjnych od rozpoczęcia działalności"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "24"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18a ust. 1" }]
+zbior = ["C1-053"]
+
+[[fakt]]
+klucz = "zus.ulga_na_start_okres"
+nazwa = "Okres ulgi na start bez obowiązkowych ubezpieczeń społecznych"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-10-28
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1484"
+wartosc = "6"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 18 ust. 1" }]
+zbior = ["C1-008"]
+
+[[fakt]]
+klucz = "zus.skladka_zdrowotna_stawka"
+nazwa = "Stawka składki zdrowotnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (stawka 4,9% przy podatku liniowym)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.049"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79a ust. 1" }]
+
+[[fakt]]
+klucz = "zus.skladka_zdrowotna_stawka_ogolna"
+nazwa = "Ogólna stawka składki zdrowotnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (stawka 9%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.09"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
+
+[[fakt]]
+klucz = "zus.skladka_zdrowotna_minimum"
+nazwa = "Minimalna miesięczna składka zdrowotna"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "9% minimalnego wynagrodzenia z pierwszego dnia roku składkowego: rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu (Dziennik Ustaw) i komunikat ZUS o podstawie wymiaru składki zdrowotnej; art. 79a ust. 1 pkt 1 ustawy o świadczeniach opieki zdrowotnej"
+
+# Stary rejestr: od 2025-02-01 do 2026-01-31.
+[[fakt.wersja]]
+od = 2025-09-25
+do = 2026-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "314.96"
+podstawy = [{ eli = "DU/2024/1915", jednostka = "art. 4 pkt 1 lit. a" }, { eli = "DU/2024/1915", jednostka = "art. 4 pkt 2 lit. a" }, { eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }, { eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
+
+# Stary rejestr: od 2026-02-01 do 2027-01-31.
+[[fakt.wersja]]
+od = 2026-02-01
+do = 2027-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }
+wartosc = "432.54"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2d" }, { eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
+
+# Stary rejestr: od 2027-02-01 do 2028-01-31.
+[[fakt.wersja]]
+od = 2027-02-01
+do = 2028-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }
+wartosc = "445.50"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2d" }, { eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
+
+[[fakt]]
+klucz = "zus.podstawa_minimalna_skladki_zdrowotnej"
+nazwa = "Minimalna miesięczna podstawa składki zdrowotnej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "minimalne wynagrodzenie z pierwszego dnia roku składkowego: rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu (Dziennik Ustaw); art. 79a ust. 1 pkt 1 i art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej"
+
+# Stary rejestr: od 2025-02-01 do 2026-01-31.
+[[fakt.wersja]]
+od = 2025-09-25
+do = 2026-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "3499.50"
+podstawy = [{ eli = "DU/2024/1915", jednostka = "art. 4 pkt 1 lit. a" }, { eli = "DU/2024/1915", jednostka = "art. 4 pkt 1 lit. b" }, { eli = "DU/2024/1915", jednostka = "art. 4 pkt 1 lit. c" }, { eli = "DU/2024/1915", jednostka = "art. 4 pkt 2 lit. a" }, { eli = "DU/2004/2135", jednostka = "art. 81" }]
+
+# Stary rejestr: od 2026-02-01 do 2027-01-31.
+[[fakt.wersja]]
+od = 2026-02-01
+do = 2027-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 81" }
+wartosc = "4806.00"
+podstawy = [{ eli = "DU/2025/1242", jednostka = "§ 1" }, { eli = "DU/2004/2135", jednostka = "art. 81" }]
+
+# Stary rejestr: od 2027-02-01 do 2028-01-31.
+[[fakt.wersja]]
+od = 2027-02-01
+do = 2028-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 81" }
+wartosc = "4950.00"
+podstawy = [{ eli = "DU/2026/1213", jednostka = "§ 1" }, { eli = "DU/2004/2135", jednostka = "art. 81" }]
+
+[[fakt]]
+klucz = "zus.prognozowane_wynagrodzenie"
+nazwa = "Prognozowane przeciętne wynagrodzenie"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o kwocie ograniczenia rocznej podstawy wymiaru składek emerytalnych i rentowych oraz przyjętej do jej ustalenia kwoty prognozowanego przeciętnego wynagrodzenia (Monitor Polski); art. 19 ust. 10 ustawy o systemie ubezpieczeń społecznych"
+
+# Stary rejestr: od 2025-01-01 do 2025-12-31.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1051", jednostka = "poz. 1051" }
+wartosc = "8673.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2024/1051", jednostka = "poz. 1051" }]
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1206", jednostka = "poz. 1206" }
+wartosc = "9420.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2025/1206", jednostka = "poz. 1206" }]
+
+# Stary rejestr: od 2027-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1098", jednostka = "poz. 1098" }
+wartosc = "10033.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2026/1098", jednostka = "poz. 1098" }]
+
+[[fakt]]
+klucz = "zus.kwota_ograniczenia_rocznej"
+nazwa = "Kwota ograniczenia rocznej podstawy wymiaru składek"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie MRiPS o kwocie ograniczenia rocznej podstawy wymiaru składek na dany rok (Monitor Polski); art. 19 ust. 1 i 10 ustawy o systemie ubezpieczeń społecznych"
+
+# Stary rejestr: od 2025-01-01 do 2025-12-31.
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1051", jednostka = "poz. 1051" }
+wartosc = "260190.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2024/1051", jednostka = "poz. 1051" }]
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1206", jednostka = "poz. 1206" }
+wartosc = "282600.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2025/1206", jednostka = "poz. 1206" }]
+
+# Stary rejestr: od 2027-01-01 do 2027-12-31.
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1098", jednostka = "poz. 1098" }
+wartosc = "300990.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 19 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 19 ust. 10" }, { eli = "MP/2026/1098", jednostka = "poz. 1098" }]
+
+[[fakt]]
+klucz = "zus.stawka_emerytalna"
+nazwa = "Stawka składki emerytalnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 1 ustawy o systemie ubezpieczeń społecznych (stawka emerytalna 19,52%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.1952"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "zus.stawka_rentowa"
+nazwa = "Stawka składki rentowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 2 ustawy o systemie ubezpieczeń społecznych (stawka rentowa 8%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.08"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "zus.stawka_chorobowa"
+nazwa = "Stawka składki chorobowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (stawka chorobowa 2,45%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.0245"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 3" }]
+
+[[fakt]]
+klucz = "zus.stopa_wypadkowa_min"
+nazwa = "Najniższa stopa składki wypadkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (od 0,40 %)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.0040"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "zus.stopa_wypadkowa_max"
+nazwa = "Najwyższa stopa składki wypadkowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (do 8,12 %)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.0812"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "zus.udzial_emerytalny_ubezpieczonego"
+nazwa = "Udział ubezpieczonego w składce emerytalnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych (równe części, 9,76%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.0976"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "zus.udzial_emerytalny_platnika"
+nazwa = "Udział płatnika w składce emerytalnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych (równe części, 9,76%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.0976"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "zus.udzial_rentowy_ubezpieczonego"
+nazwa = "Udział ubezpieczonego w składce rentowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych (1,5%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1b" }]
+
+[[fakt]]
+klucz = "zus.udzial_rentowy_platnika"
+nazwa = "Udział płatnika w składce rentowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych (6,5%)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "0.065"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1b" }]
+
+[[fakt]]
+klucz = "zus.mzp_limit_rocznej_bazy"
+nazwa = "Roczny limit przychodu dla Małego ZUS Plus"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych (roczny limit przychodu dla Małego ZUS Plus, proporcjonalny do dni — ust. 7); stała ustawowa, nie ogłaszana co roku"
+
+# Stary rejestr: od 2021-11-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "120000.00"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 18c ust. 7" }]
+
+[[fakt]]
+klucz = "zus.zdrowotna_wspolnika_procent_przecietnego"
+nazwa = "Procent przeciętnego wynagrodzenia dla składki zdrowotnej wspólnika"
+jednostka = "ULAMEK"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2za ustawy o świadczeniach opieki zdrowotnej: 100 % przeciętnego wynagrodzenia dla wspólnika jednoosobowej spółki z o.o."
+
+# Stary rejestr: od 2025-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2za" }]
+
+[[fakt]]
+klucz = "zus.przedawnienie_skladek_lat"
+nazwa = "Okres przedawnienia składek"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24 ust. 4 ustawy o systemie ubezpieczeń społecznych (tekst jednolity Dz.U. 2026 poz. 1474): należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 24 ust. 4" }]
+
+[[okres]]
+klucz = "zus.wniosek_rzs_r_zwrot_nadplaty"
+nazwa = "Termin wniosku RZS-R o zwrot nadpłaty składki zdrowotnej"
+gdzie_szukac = "art. 81 ust. 2n ustawy o świadczeniach opieki zdrowotnej (wniosek RZS-R do 16.09.2027); od 17.09.2027 art. 1 pkt 25 lit. c ustawy z 19.11.2026 (Dz.U. 2026 poz. 1713)"
+
+# Stary rejestr: od 2022-01-01 do 2027-09-16.
+[[okres.wersja]]
+od = 2025-09-25
+do = 2027-09-16
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2m" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2n" }]
+
+[[fakt]]
+klucz = "zus.student_wiek_do_lat"
+nazwa = "Wiek, do którego uczeń albo student podlega ubezpieczeniom"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887), wiek ucznia albo studenta: 26 lat"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "26"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 6 ust. 4" }]
+
+[[termin]]
+klucz = "zus.dra_dzien_pozostali"
+nazwa = "Termin DRA dla pozostałych płatników"
+gdzie_szukac = "art. 47 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887)"
+
+# Stary rejestr: od 2022-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "zus.dra_dzien_osoby_prawnej"
+nazwa = "Termin DRA dla osób prawnych"
+gdzie_szukac = "art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (DU/1998/887)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

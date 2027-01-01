@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 26"
+
+[[jednostka.wersja]]
+od = 2025-01-20
+eli_tekstu = "DU/2025/63"
+stan_prawny = 2025-01-20
+sha256 = "314f2d1ef20d99a9eeabb335dd15fa6ad08428bdc7c59297bdc090f4422f93fe"
+tresc = "Art. 26. Zgodnie z art. 4 ust. 2 ustawy z dnia 23 października 2018 r. o Funduszu Solidarnościowym (Dz. U. z 2024 r.\npoz. 1848) ustala się wysokość obowiązkowej składki na Fundusz Solidarnościowy, która wynosi 1,45 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 104 ust. 1 ustawy wymienionej w art. 25."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2026-12-15
+eli_tekstu = "DU/2026/1695"
+stan_prawny = 2026-12-15
+sha256 = "e5505985dd226013410fed722d6837cbaaf4794edc7c1a0586a03e46b3b95db2"
+tresc = "§ 1. Zwalnia się podmioty, o których mowa w art. 24a ust. 1 i ust. 2 pkt 2 oraz art. 15 ust. 2 ustawy z dnia 26 lipca\n1991 r. o podatku dochodowym od osób fizycznych, z obowiązku prowadzenia przy użyciu programów komputerowych oraz przesyłania za pomocą środków komunikacji elektronicznej na podstawie art. 24a ust. 1e tej ustawy:\n1)\n\nksiąg rachunkowych w części dotyczącej danych z ewidencji środków trwałych oraz wartości niematerialnych i prawnych, o której mowa w art. 22n ust. 1 tej ustawy,\n\n2)\n\newidencji środków trwałych oraz wartości niematerialnych i prawnych, o której mowa w art. 22n ust. 2 tej ustawy\n\n– za lata 2026–2028."

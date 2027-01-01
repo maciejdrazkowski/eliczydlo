@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 10"
+
+[[jednostka.wersja]]
+od = 2026-10-19
+eli_tekstu = "DU/2026/1354"
+stan_prawny = 2026-10-19
+sha256 = "6bd40c6fd52a6f0bbdf8b8ce060aadc3ae2e5d8813cf515e2c38c8195234a992"
+tresc = "Art. 10. Do czynności cywilnoprawnych dokonanych przed dniem wejścia w życie niniejszego przepisu stosuje się przepisy ustawy zmienianej w art. 3, w brzmieniu dotychczasowym."
+
+[[jednostka]]
+jednostka = "art. 11"
+
+[[jednostka.wersja]]
+od = 2026-10-19
+eli_tekstu = "DU/2026/1354"
+stan_prawny = 2026-10-19
+sha256 = "e6964c155c45904e4d2121b1d2767e9b6b5534a2a309f9e7c281ca979acb1c51"
+tresc = "Art. 11. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r., z wyjątkiem art. 3 i art. 10, które wchodzą w życie po upływie 14 dni od dnia ogłoszenia.\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki"
+
+[[jednostka]]
+jednostka = "art. 3"
+
+[[jednostka.wersja]]
+od = 2026-10-19
+eli_tekstu = "DU/2026/1354"
+stan_prawny = 2026-10-19
+sha256 = "eef9f2ca4cda437202a93dfeb37ffe26448c889f8a300c81e137e84bed27b628"
+tresc = "Art. 3. W ustawie z dnia 9 września 2000 r. o podatku od czynności cywilnoprawnych (Dz. U. z 2026 r. poz. 191) w art. 9 w pkt 6 wyrazy „1000 zł” zastępuje się wyrazami „3000 zł”."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-12-16
+eli_tekstu = "MP/2026/1231"
+stan_prawny = 2026-12-16
+sha256 = "fb68529446eda1378d1297bf4084fe70687b9d05a284c938742bfdd1d3c2cbd9"
+tresc = "# MP 2026 poz. 1231 — tekst (z urzędowego PDF przez pdftotext; wiersze połączone automatycznie; do cytatu zweryfikuj z PDF urzędowym)\n\nELI_TEXT_SOURCE_PDF=https://api.sejm.gov.pl/eli/acts/MP/2026/1231/text/O/M20261231.pdf\n\nstan prawny na 2026-12-16\n\nMONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 16 grudnia 2026 r.\nPoz. 1231\n\nO B W IE S Z CZ E N I E\nM IN I S TR A F IN AN SÓ W I G O SPO DA RK I 1)\nz dnia 14 grudnia 2026 r.\nw sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych\nNa podstawie art. 11c ustawy z dnia 8 marca 2013 r. o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych (Dz. U. z 2023 r. poz. 1790) ogłasza się, że wysokość odsetek ustawowych za opóźnienie w transakcjach handlowych, od dnia 1 stycznia 2027 r. do dnia 30 czerwca 2027 r., wynosi:\n1)\n\n11,75 % w stosunku rocznym ‒ w przypadku transakcji handlowych, w których dłużnikiem jest podmiot publiczny będący podmiotem leczniczym;\n\n2)\n\n13,75 % w stosunku rocznym ‒ w przypadku transakcji handlowych, w których dłużnikiem nie jest podmiot publiczny będący podmiotem leczniczym.\nMinister Finansów i Gospodarki: A. Domański\n\n1)\n\nMinister Finansów i Gospodarki kieruje działem administracji rządowej ‒ gospodarka, na podstawie § 1 ust. 2 pkt 4 rozporządzenia\nPrezesa Rady Ministrów z dnia 25 lipca 2025 r. w sprawie szczegółowego zakresu działania Ministra Finansów i Gospodarki (Dz. U.\npoz. 997)."

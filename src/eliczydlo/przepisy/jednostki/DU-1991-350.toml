@@ -1,0 +1,613 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 12 ust. 2a pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "157755230fdc01a118a56b1b60921c981800e4e8766b100e42ba9c0e379b84c0"
+tresc = "1) 250 zł miesięcznie – dla samochodów:\na) o mocy silnika do 60 kW,\nb) stanowiących pojazd elektryczny w rozumieniu art. 2 pkt 12 ustawy z dnia 11 stycznia 2018 r. o elektromobilności i paliwach alternatywnych (Dz. U. z 2024 r. poz. 1289, 1853 i 1881) lub pojazd napędzany wodorem w rozumieniu art. 2 pkt 15 tej ustawy;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 2a pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "2c42470f8cbe19d5b445e30585860f2b0e642a024a669340b12307698d185a3b"
+tresc = "2) 400 zł miesięcznie – dla samochodów innych niż wymienione w pkt 1."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 2b"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "721f42575ae98bb140e437c5cc89b6d048eb2c5fbec5ff595053c58c2b24fa8d"
+tresc = "2b. W przypadku wykorzystywania samochodu służbowego do celów prywatnych przez część miesiąca wartość świadczenia ustala się za każdy dzień wykorzystywania samochodu do celów prywatnych w wysokości 1/30 kwot określonych w ust. 2a."
+
+[[jednostka]]
+jednostka = "art. 13 pkt 8"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "32b87b63dcb3da346d73f836958e5f76de4eb33cce5d5a631fcd610d729d9793"
+tresc = "8) przychody z tytułu wykonywania usług, na podstawie umowy zlecenia lub umowy o dzieło, uzyskiwane wyłącznie od:\na) osoby fizycznej prowadzącej działalność gospodarczą, osoby prawnej i jej jednostki organizacyjnej oraz jednostki organizacyjnej niemającej osobowości prawnej,\nb) właściciela (posiadacza) nieruchomości, w której lokale są wynajmowane, lub działającego w jego imieniu zarządcy albo administratora – jeżeli podatnik wykonuje te usługi wyłącznie dla potrzeb związanych z tą nieruchomością,\nc) przedsiębiorstwa w spadku\n– z wyjątkiem przychodów uzyskanych na podstawie umów zawieranych w ramach prowadzonej przez podatnika pozarolniczej działalności gospodarczej oraz przychodów, o których mowa w pkt 9;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1 pkt 148"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "348352f707036ca9f79ea6376acee3738111ab4e6526716e2b0234705df72823"
+tresc = "148) przychody:\na) ze stosunku służbowego, stosunku pracy, pracy nakładczej, spółdzielczego stosunku pracy,\nb) z umów zlecenia, o których mowa w art. 13 pkt 8,\nc) z tytułu odbywania praktyki absolwenckiej, o której mowa w przepisach ustawy z dnia 17 lipca 2009 r. o praktykach absolwenckich (Dz. U. z 2025 r. poz. 1578),\nd) z tytułu odbywania stażu uczniowskiego, o którym mowa w art. 121a ustawy z dnia 14 grudnia 2016 r. – Prawo oświatowe,\ne) z zasiłku macierzyńskiego, o którym mowa w ustawie z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa\n– otrzymane przez podatnika do ukończenia 26. roku życia, do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1 pkt 152"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "fb4d54bccb4b8a1ce6c649a63dc447acab340c102dd9ea34bc67ffb285227bbf"
+tresc = "152) przychody podatnika, który przeniósł miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej, do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł, osiągnięte:\na) ze stosunku służbowego, stosunku pracy, pracy nakładczej i spółdzielczego stosunku pracy,\nb) z umów zlecenia, o których mowa w art. 13 pkt 8,\nc) z pozarolniczej działalności gospodarczej, do których mają zastosowanie zasady opodatkowania określone w art. 27, art. 30c albo art. 30ca albo ustawie o zryczałtowanym podatku dochodowym w zakresie ryczałtu od przychodów ewidencjonowanych,\nd) z zasiłku macierzyńskiego, o którym mowa w ustawie z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa\n– w czterech kolejno po sobie następujących latach podatkowych, licząc od początku roku, w którym podatnik przeniósł to miejsce zamieszkania, albo od początku roku następnego, z zastrzeżeniem ust. 39, 43 i 44;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1 pkt 153"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "f301c2c2200da907c3d4907e364d10bfadeacfc6742d437b85f8ac7be2ac4b08"
+tresc = "153) przychody podatnika do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł, osiągnięte:\na) ze stosunku służbowego, stosunku pracy, pracy nakładczej i spółdzielczego stosunku pracy,\nb) z umów zlecenia, o których mowa w art. 13 pkt 8,\nc) z pozarolniczej działalności gospodarczej, do których mają zastosowanie zasady opodatkowania określone w art. 27, art. 30c albo art. 30ca albo ustawie o zryczałtowanym podatku dochodowym w zakresie ryczałtu od przychodów ewidencjonowanych,\nd) z zasiłku macierzyńskiego, o którym mowa w ustawie z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa\n– który w roku podatkowym w stosunku do co najmniej czworga dzieci, o których mowa w art. 6 ust. 4c, z uwzględnieniem art. 6 ust. 4e i 8, wykonywał władzę rodzicielską, pełnił funkcję opiekuna prawnego, jeżeli dziecko z nim zamieszkiwało, lub sprawował funkcję rodziny zastępczej na podstawie orzeczenia sądu lub umowy zawartej ze starostą, a w przypadku pełnoletnich uczących się dzieci – wykonywał ciążący na nim obowiązek alimentacyjny albo sprawował funkcję rodziny zastępczej, z zastrzeżeniem ust. 39 i 44–48;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1 pkt 154"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "bee16437df236215b8d2de319b2c29c8d9ad464d9de7e36b7005c3a746083eac"
+tresc = "154) przychody ze stosunku służbowego, stosunku pracy, pracy nakładczej, spółdzielczego stosunku pracy, z umów zlecenia, o których mowa w art. 13 pkt 8, z zasiłku macierzyńskiego, o którym mowa w ustawie z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa, oraz z pozarolniczej działalności gospodarczej, do których mają zastosowanie zasady opodatkowania określone w art. 27, art. 30c albo art. 30ca albo ustawie o zryczałtowanym podatku dochodowym w zakresie ryczałtu od przychodów ewidencjonowanych, otrzymane przez podatnika po ukończeniu 60. roku życia w przypadku kobiety i 65. roku życia w przypadku mężczyzny, do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł pod warunkiem, że podatnik podlega z tytułu uzyskania tych przychodów ubezpieczeniom społecznym w rozumieniu ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych oraz podatnik, mimo nabycia uprawnienia, nie otrzymuje:\na) emerytury lub renty rodzinnej, o których mowa w ustawie z dnia 20 grudnia 1990 r. o ubezpieczeniu społecznym rolników,\nb) emerytury lub renty rodzinnej, o których mowa w ustawie z dnia 10 grudnia 1993 r. o zaopatrzeniu emerytalnym żołnierzy zawodowych oraz ich rodzin (Dz. U. z 2025 r. poz. 305 oraz z 2026 r. poz. 26),\nc) emerytury lub renty rodzinnej, o których mowa w ustawie z dnia 18 lutego 1994 r. o zaopatrzeniu emerytalnym funkcjonariuszy Policji, Agencji Bezpieczeństwa Wewnętrznego, Agencji Wywiadu, Służby Kontrwywiadu Wojskowego, Służby Wywiadu Wojskowego, Centralnego Biura Antykorupcyjnego, Straży Granicznej, Straży Marszałkowskiej, Służby Ochrony Państwa, Państwowej Straży Pożarnej, Służby Celno-Skarbowej i Służby Więziennej oraz ich rodzin (Dz. U. z 2024 r. poz. 1121, z późn. zm.),\nd) emerytury lub renty rodzinnej, o których mowa w ustawie z dnia 17 grudnia 1998 r. o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych (Dz. U. z 2025 r. poz. 1749 oraz z 2026 r. poz. 26 i 425),\ne) świadczenia, o którym mowa w art. 30 ust. 1 pkt 4a,\nf) uposażenia przysługującego w stanie spoczynku lub uposażenia rodzinnego, o których mowa w ustawie z dnia 27 lipca 2001 r. – Prawo o ustroju sądów powszechnych (Dz. U. z 2024 r. poz. 334, z późn. zm.),\ng) świadczenia pieniężnego, o którym mowa w ustawie z dnia 8 lutego 2023 r. o świadczeniu pieniężnym przysługującym członkom rodziny funkcjonariuszy lub żołnierzy zawodowych, których śmierć nastąpiła w związku ze służbą albo podjęciem poza służbą czynności ratowania życia lub zdrowia ludzkiego albo mienia;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 44"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "6a2b972f08a903a8a8ba36e3effdb74ac8bc1896dbc44066d96e0a74c3fbe4e3"
+tresc = "44. Suma przychodów zwolnionych od podatku na podstawie ust. 1 pkt 148 i 152–154 nie może w roku podatkowym przekroczyć kwoty 85 528 zł."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "f11923ae0f30633cac037ace05d0b2692cffbd0d804470cc97b6c7cec01b85bc"
+tresc = "1) wynoszą 250 zł miesięcznie, a za rok podatkowy łącznie niewięcej niż 3000 zł – w przypadku gdy podatnik uzyskuje przychody z tytułu jednego stosunku służbowego, stosunku pracy, spółdzielczego stosunku pracy oraz pracy nakładczej;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "61a25d59d7b6abff10ac9fba12bb48d93a8f8d7ff58b537202bac61d4bed132c"
+tresc = "3) wynoszą 300 zł miesięcznie, a za rok podatkowy łącznie niewięcej niż 3600 zł – w przypadku gdy miejsce stałego lub czasowego zamieszkania podatnika jest położone poza miejscowością, w której znajduje się zakład pracy, i podatnik nie uzyskuje dodatku za rozłąkę;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 9 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "76c77c744e188761a32b3841f7a16d86309ad56465daeadc4380861e848a5f65"
+tresc = "3) z tytułu korzystania przez twórców z praw autorskich i artystów wykonawców z praw pokrewnych, w rozumieniu odrębnych przepisów, lub rozporządzania przez nich tymi prawami – w wysokości 50 % uzyskanego przychodu, z zastrzeżeniem ust. 9a i 9b, z tym że koszty te oblicza się od przychodu pomniejszonego o potrącone przez płatnika w danym miesiącu składki na ubezpieczenia emerytalne i rentowe oraz na ubezpieczenie chorobowe, o których mowa w art. 26 ust. 1 pkt 2 lit. b, których podstawę wymiaru stanowi ten przychód;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 9 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "e45aab49158ec62ccaf34e0d421250501c62998d2139a94ccae3cf017940e4b7"
+tresc = "4) z tytułów określonych w art. 13 pkt 2, 4‒6 i 8 – w wysokości 20 % uzyskanego przychodu, z tym że koszty te oblicza się od przychodu pomniejszonego o potrącone przez płatnika w danym miesiącu składki na ubezpieczenia emerytalne i rentowe oraz na ubezpieczenie chorobowe, o których mowa w art. 26 ust. 1 pkt 2 lit. b, których podstawę wymiaru stanowi ten przychód;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 9b"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "5aabd8fb514a2cda70bb1d2f0dc32c5d2b9c928963a1af6d9c1da700f63e2a48"
+tresc = "9b. Przepis ust. 9 pkt 3 stosuje się do przychodów uzyskiwanych z tytułu:\n1) działalności twórczej w zakresie architektury, architektury wnętrz, architektury krajobrazu, inżynierii budowlanej, urbanistyki, literatury, sztuk plastycznych, wzornictwa przemysłowego, muzyki, fotografiki, twórczości audialnej i audiowizualnej, programów komputerowych, gier komputerowych, teatru, kostiumografii, scenografii, reżyserii, choreografii, lutnictwa artystycznego, sztuki ludowej oraz dziennikarstwa;\n2) działalności artystycznej w dziedzinie sztuki aktorskiej, estradowej, tanecznej i cyrkowej oraz w dziedzinie dyrygentury, wokalistyki i instrumentalistyki;\n3) produkcji audialnej i audiowizualnej;\n4) działalności publicystycznej;\n5) działalności muzealniczej w dziedzinie wystawienniczej, naukowej, popularyzatorskiej, edukacyjnej oraz wydawniczej;\n6) działalności konserwatorskiej;\n7) prawa zależnego, o którym mowa w art. 2 ust. 2 ustawy z dnia 4 lutego 1994 r. o prawie autorskim i prawach pokrewnych (Dz. U. z 2025 r. poz. 24), do opracowania cudzego utworu w postaci tłumaczenia;\n8) działalności badawczo-rozwojowej, naukowej, naukowo-dydaktycznej, badawczej, badawczo-dydaktycznej oraz prowadzonej w uczelni działalności dydaktycznej."
+
+[[jednostka]]
+jednostka = "art. 22i ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "c40d6dfe941ac0591706d3b11b992edc691701732cde7632c4569391d35634d8"
+tresc = "1) dla budynków i budowli używanych w warunkach:\na) pogorszonych – przy zastosowaniu współczynników niewyższych niż 1,2,\nb) złych – przy zastosowaniu współczynników niewyższych niż 1,4;"
+
+[[jednostka]]
+jednostka = "art. 22i ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "52f36faa57fc90dcbcc4ddbb5a47fdd24f38f8f5baf2cb1a33df4e0b405d4f95"
+tresc = "2) dla maszyn, urządzeń i środków transportu, z wyjątkiem morskiego taboru pływającego, używanych bardziej intensywnie w stosunku do warunków przeciętnych albo wymagających szczególnej sprawności technicznej – przy zastosowaniu w tym okresie współczynników niewyższych niż 1,4;"
+
+[[jednostka]]
+jednostka = "art. 22i ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7376b3eeeeabf243eeadef9c0fa796837359411cd4f31c6d2befa840322a3e81"
+tresc = "3) dla maszyn i urządzeń zaliczonych do grupy 4–6 i 8 Klasyfikacji, poddanych szybkiemu postępowi technicznemu – przy zastosowaniu współczynników niewyższych niż 2,0."
+
+[[jednostka]]
+jednostka = "art. 22k ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "c67553c075c63cd67d57d85ebcdcd5cccbe4f3e728e500365534d0b810789c99"
+tresc = "1. Odpisów amortyzacyjnych można dokonywać od wartości początkowej maszyn i urządzeń zaliczonych do grupy 3–6 i 8 Klasyfikacji oraz środków transportu, z wyłączeniem samochodów osobowych, w pierwszym podatkowym roku ich używania przy zastosowaniu stawek podanych w Wykazie stawek amortyzacyjnych podwyższonych, z zastrzeżeniem ust. 2, o współczynnik niewyższy niż 2,0, a w następnych latach podatkowych od ich wartości początkowej pomniejszonej o dotychczasowe odpisy amortyzacyjne, ustalonej na początek kolejnych lat ich używania. Począwszy od roku podatkowego, w którym tak określona roczna kwota amortyzacji miałaby być niższa od rocznej kwoty amortyzacji obliczonej przy zastosowaniu metody określonej w art. 22i ust. 1, podatnicy dokonują dalszych odpisów amortyzacyjnych zgodnie z art. 22i."
+
+[[jednostka]]
+jednostka = "art. 22k ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "709f9a72edc6ef5f6ad459e1ecad702461fde5c4e78eb894870f80970cd22669"
+tresc = "7. Podatnicy, w roku podatkowym, w którym rozpoczęli prowadzenie działalności gospodarczej, z zastrzeżeniem ust. 11, oraz mali podatnicy, mogą dokonywać jednorazowo odpisów amortyzacyjnych od wartości początkowej środków trwałych zaliczonych do grupy 3–8 Klasyfikacji, z wyłączeniem samochodów osobowych, w roku podatkowym, w którym środki te zostały wprowadzone do ewidencji środków trwałych oraz wartości niematerialnych i prawnych, do wysokości nieprzekraczającej w roku podatkowym równowartości kwoty 50 000 euro łącznej wartości tych odpisów amortyzacyjnych."
+
+[[jednostka]]
+jednostka = "art. 22k ust. 9"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "79dabfab4a1c8d1cc03de95e2d7b4c9aed9404cda37677f8d8613a4291c671f2"
+tresc = "9. Przy określaniu limitu, o którym mowa w ust. 7, nie uwzględnia się odpisów amortyzacyjnych od nieprzekraczającej 10 000 zł wartości początkowej środków trwałych oraz wartości niematerialnych i prawnych, o których mowa w art. 22f ust. 3."
+
+[[jednostka]]
+jednostka = "art. 22m ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "2c6a18552ef26643e9d18467ec409f7cc1e69f9bb4212c65205f469e4d1ad458"
+tresc = "1) od licencji (sublicencji) na programy komputerowe oraz od praw autorskich – 24 miesiące;"
+
+[[jednostka]]
+jednostka = "art. 22m ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "d64c1e598865d2ed76156d33704951ddddfe9e60b569a4125856816993b5648d"
+tresc = "2) od licencji na wyświetlanie filmów oraz na emisję programów radiowych i telewizyjnych – 24 miesiące;"
+
+[[jednostka]]
+jednostka = "art. 22m ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "bf49a928fe4c58cf250defef80bd5215fce18598e5553fa7255cf546438d0b7a"
+tresc = "3) od poniesionych kosztów zakończonych prac rozwojowych – 12 miesięcy;"
+
+[[jednostka]]
+jednostka = "art. 22m ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7acdce92b4ccc40293738d3d540ba275f8195df53ba6383885b9fb46ff4433b8"
+tresc = "4) od pozostałych wartości niematerialnych i prawnych – 60 miesięcy."
+
+[[jednostka]]
+jednostka = "art. 22p ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "0f12638ecfd86818d974886a37c219c2ef076a1af7c033deeafefc648b48a870"
+tresc = "2) została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy o podatku od towarów i usług – w przypadku dostawy towarów lub świadczenia usług, potwierdzonych fakturą, dokonanych przez dostawcę towarów lub usługodawcę zarejestrowanego na potrzeby podatku od towarów i usług jako podatnik VAT czynny, lub"
+
+[[jednostka]]
+jednostka = "art. 22p ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7673c6363187f49d9c1b3d0cdead621df08282bd63f847d2da9eaf10d629ada6"
+tresc = "3) pomimo zawarcia na fakturze wyrazów „mechanizm podzielonej płatności” zgodnie z art. 106e ust. 1 pkt 18a ustawy o podatku od towarów i usług, została dokonana z pominięciem mechanizmu podzielonej płatności określonego w art. 108a ust. 1a tej ustawy."
+
+[[jednostka]]
+jednostka = "art. 22p ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "aa9087c090bbb00fc8331abe8aed9efdc624ab3c5fb259375e4bf821cdbfc195"
+tresc = "1) została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym mowa w art. 96b ust. 1 ustawy o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie, o którym mowa w art. 117ba § 3 pkt 2 Ordynacji podatkowej, do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu lub"
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "5e51e90c18136151d175e0d7fe96ec52ad6fcb03715a63b40b1da01166aa1ba9"
+tresc = "4) odpisów z tytułu zużycia samochodu osobowego, dokonywanych według zasad określonych w art. 22a–22o, w części ustalonej od wartości samochodu przewyższającej kwotę:\na) 225 000 zł – w przypadku samochodu osobowego będącego pojazdem elektrycznym w rozumieniu art. 2 pkt 12 ustawy z dnia 11 stycznia 2018 r. o elektromobilności i paliwach alternatywnych (Dz. U. z 2024 r. poz. 1289, 1853 i 1881) oraz w przypadku samochodu osobowego będącego pojazdem napędzanym wodorem w rozumieniu art. 2 pkt 15 tej ustawy,\nb) 150 000 zł – jeśli emisja CO2 silnika spalinowego samochodu osobowego, określona na podstawie danych zawartych w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. – Prawo o ruchu drogowym, wynosi mniej niż 50 g na kilometr,\nc) 100 000 zł – jeśli emisja CO2 silnika spalinowego samochodu osobowego, określona na podstawie danych zawartych w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. – Prawo o ruchu drogowym, jest równa lub wyższa niż 50 g na kilometr;"
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1 pkt 46"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "32f0decfff4da959df27aba86d22ac376317c183f152d7dfdd4cb2044a87561e"
+tresc = "46) poniesionych wydatków z tytułu kosztów używania, stanowiącego własność podatnika prowadzącego działalność gospodarczą, samochodu osobowego niebędącego składnikiem majątku, o którym mowa w art. 14 ust. 2 pkt 1, oraz składek na ubezpieczenie takiego samochodu; te wydatki i składki w wysokości 20 % stanowią jednak koszty uzyskania przychodów pod warunkiem, że samochód ten jest wykorzystywany również do celów związanych z działalnością gospodarczą prowadzoną przez podatnika;"
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1 pkt 46a"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "6dbf493e9602b28b858675c55edb582cfbfb6c81b20d274c3059702f2b9d24d1"
+tresc = "46a) 25 % poniesionych wydatków, z zastrzeżeniem pkt 36, z tytułu kosztów używania samochodu osobowego, innego niż określony w pkt 46, na potrzeby prowadzonej przez podatnika działalności gospodarczej – jeżeli samochód osobowy jest wykorzystywany również do celów niezwiązanych z działalnością gospodarczą prowadzoną przez podatnika;"
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1 pkt 47"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "78f464f62f126033ff6cb6fce2095010c15b28a4d5fb26bbf1878f167d25bcc6"
+tresc = "47) składek na ubezpieczenie samochodu osobowego, innego niż określony w pkt 46, w wysokości przekraczającej ich część ustaloną w takiej proporcji, w jakiej kwota 150 000 zł pozostaje do wartości samochodu przyjętej dla celów ubezpieczenia;"
+
+[[jednostka]]
+jednostka = "art. 24a ust. 1e"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+do = 2026-06-30
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "c134a7f5add5453e906c01a910bd3cea0d1291129b71e6f71463fc35ca8c9370"
+tresc = "1e. Podmioty, o których mowa w ust. 1 i ust. 2 pkt 2 oraz art. 15 ust. 2, prowadzące księgę, księgi rachunkowe lub ewidencję środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić te księgi i ewidencję przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego te księgi i ewidencję po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym mowa w art. 45 ust. 1, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 Ordynacji podatkowej, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 Ordynacji podatkowej."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1 pkt 6a"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "20b56ee05330e00738231a9679f96c215c59373590a44dae2ced0048e5a0664a"
+tresc = "6a) wydatków ponoszonych przez podatnika z tytułu użytkowania sieci Internet, w wysokości nieprzekraczającej w roku podatkowym kwoty 760 zł;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 5"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "cc4a5e50f78ea20b6ecc5850816a96ef9340de0abcdeeb9293833b0f88e9174b"
+tresc = "5. Łączna kwota odliczeń z tytułów określonych w ust. 1 pkt 9 nie może przekroczyć w roku podatkowym kwoty stanowiącej 6 % dochodu, z tym że odliczeniu nie podlegają darowizny poniesione na rzecz:\n1) osób fizycznych;\n2) osób prawnych oraz jednostek organizacyjnych niemających osobowości prawnej, prowadzących działalność gospodarczą polegającą na wytwarzaniu wyrobów przemysłu elektronicznego, paliwowego, tytoniowego, spirytusowego, winiarskiego, piwowarskiego, a także pozostałych wyrobów alkoholowych o zawartości alkoholu powyżej 1,5 %, oraz wyrobów z metali szlachetnych albo z udziałem tych metali, lub handlu tymi wyrobami."
+
+[[jednostka]]
+jednostka = "art. 27 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "ff6a633a12cb46f854f7b4925215ede59e5d8d98b4408a0136152c9cb0850d2c"
+tresc = "1. Podatek dochodowy, z zastrzeżeniem art. 29–30f, pobiera się od podstawy jego obliczenia według następującej skali podatkowej: Podstawa obliczenia podatku Podatek wynosi w złotych ponad do\n\n120 000 12 % minus kwota zmniejszająca podatek 3600 zł\n120 000 10 800 zł + 32 % nadwyżki ponad 120 000 zł"
+
+[[jednostka]]
+jednostka = "art. 27f ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7fff884bc89dc355075d3cf327e78c7ece8e7caff4ee7b22295c47f6cc165246"
+tresc = "1) jednego małoletniego dziecka – kwota 92,67 zł, jeżeli dochody podatnika:\na) pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł,\nb) niepozostającego w związku małżeńskim, w tym również przez część roku podatkowego, nie przekroczyły w roku podatkowym kwoty 56 000 zł, za wyjątkiem podatnika samotnie wychowującego małoletnie dziecko wymienionego w art. 6 ust. 4c i 4g, do którego ma zastosowanie kwota dochodu określona w lit. a;"
+
+[[jednostka]]
+jednostka = "art. 27f ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "e47dcc831001037e2bff5b9d80ff69972da5d172b3d3429cea7ad55febf80e0c"
+tresc = "3) trojga i więcej małoletnich dzieci – kwota:\na) 92,67 zł odpowiednio na pierwsze i drugie dziecko,\nb) 166,67 zł na trzecie dziecko,\nc) 225 zł na czwarte i każde kolejne dziecko."
+
+[[jednostka]]
+jednostka = "art. 29 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "ee09199b0c5535c7a97f8d10a38baebd418e5b7f033461d44b715a17fb36eff9"
+tresc = "1) z działalności określonej w art. 13 pkt 2 i 6–9 oraz z odsetek innych niż wymienione w art. 30a ust. 1, z praw autorskich lub z praw pokrewnych, z praw do projektów wynalazczych, znaków towarowych i wzorów zdobniczych, w tym również ze sprzedaży tych praw, z należności za udostępnienie tajemnicy receptury lub procesu produkcyjnego, za użytkowanie lub prawo do użytkowania urządzenia przemysłowego, handlowego lub naukowego, w tym także środka transportu, oraz za informacje związane ze zdobytym doświadczeniem w dziedzinie przemysłowej, handlowej lub naukowej (know-how) – pobiera się w formie ryczałtu w wysokości 20 % przychodu;"
+
+[[jednostka]]
+jednostka = "art. 30 ust. 1 pkt 5a"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "863526b7a4cb686f9f9dbff2fc90ae1208b09a876efa67f7649830734ee80874"
+tresc = "5a) z tytułu, o którym mowa w art. 13 pkt 2 i 5–9, jeżeli kwota należności określona w umowie zawartej z osobą niebędącą pracownikiem płatnika nie przekracza 200 zł – w wysokości 12 % przychodu;"
+
+[[jednostka]]
+jednostka = "art. 30a ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "986e24c41ae6b751b8c927761f08be67b7e7db7d07d51e6606d6afc548edaee0"
+tresc = "1. Od uzyskanych dochodów (przychodów) pobiera się 19 % zryczałtowany podatek dochodowy, z zastrzeżeniem art. 52a:\n1) z odsetek od pożyczek, z wyjątkiem gdy udzielanie pożyczek jest przedmiotem działalności gospodarczej;\n2) z odsetek i dyskonta od papierów wartościowych, z wyjątkiem odsetek stanowiących dochód z wykupu przez emitenta obligacji, o którym mowa w pkt 2a;\n2a) od dochodu z wykupu przez emitenta obligacji, od których są należne świadczenia okresowe;\n3) z odsetek lub innych przychodów od środków pieniężnych zgromadzonych na rachunku podatnika lub w innych formach oszczędzania, przechowywania lub inwestowania, prowadzonych przez podmiot uprawniony na podstawie odrębnych przepisów, z zastrzeżeniem art. 14 ust. 2 pkt 5;\n4) z dywidend i innych przychodów z tytułu udziału w zyskach osób prawnych;\n5) ze świadczeń otrzymanych z dochodów funduszu kapitałowego, jeżeli statut przewiduje wypłaty z tych dochodów jego uczestnikom bez umarzania, odkupywania, wykupywania albo unicestwiania w inny sposób tytułów uczestnictwa w takim funduszu;\n5a) od dochodu z tytułu umów ubezpieczenia, o którym mowa w art. 24 ust. 15a;\n6) od kwot wypłacanych po śmierci członka otwartego funduszu emerytalnego wskazanej przez niego osobie lub spadkobiercy:\na) w rozumieniu przepisów o organizacji i funkcjonowaniu funduszy emerytalnych,\nb) z subkonta, o którym mowa w art. 40a ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych;\n7) od dochodu członka pracowniczego funduszu emerytalnego z tytułu przeniesienia akcji złożonych na rachunku ilościowym do aktywów tego funduszu;\n8) z tytułu zbycia prawa poboru akcji nowej emisji przez pracowniczy fundusz emerytalny w imieniu członka funduszu;\n9) od kwot jednorazowo wypłacanych przez otwarty fundusz emerytalny członkowi funduszu, któremu rachunek funduszu otwarto w związku ze śmiercią jego współmałżonka;\n9a) od kwot jednorazowo wypłacanych przez Zakład Ubezpieczeń Społecznych z subkonta, o którym mowa w art. 40a ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych, w związku ze śmiercią współmałżonka ubezpieczonego;\n10) od dochodu oszczędzającego na indywidualnym koncie emerytalnym z tytułu zwrotu albo częściowego zwrotu, w rozumieniu przepisów o indywidualnych kontach emerytalnych, środków zgromadzonych na tym koncie;\n10a) od dochodu z tytułu zwrotu środków zgromadzonych na subkoncie OIPE w rozumieniu art. 2 pkt 9 ustawy o OIPE;\n11) od dochodu uczestnika pracowniczego programu emerytalnego z tytułu zwrotu środków zgromadzonych w ramach programu, w rozumieniu przepisów o pracowniczych programach emerytalnych;\n11a) od dochodu uczestnika pracowniczego planu kapitałowego uzyskanego w związku z wypłatą dokonaną na podstawie art. 98 ustawy o pracowniczych planach kapitałowych – w zakresie, w jakim uczestnik pracowniczego planu kapitałowego nie dokonał zwrotu wypłaconych środków w terminie wynikającym z umowy zawartej z wybraną instytucją finansową;\n11b) od dochodu uczestnika pracowniczego planu kapitałowego z tytułu wypłaty środków, o których mowa w art. 99 ust. 1 pkt 2 ustawy o pracowniczych planach kapitałowych – jeżeli wypłata będzie wypłacana w mniejszej ilości rat niż 120 miesięcznych rat, albo z tytułu wypłaty jednorazowej – w przypadku określonym w art. 99 ust. 2 ustawy o pracowniczych planach kapitałowych;\n11c) od dochodu małżonka lub byłego małżonka uczestnika pracowniczego planu kapitałowego z tytułu zwrotu dokonanego na podstawie art. 80 ust. 2 ustawy o pracowniczych planach kapitałowych;\n11d) od dochodu uczestnika pracowniczego planu kapitałowego uzyskanego z tytułu zwrotu zgromadzonych środków dokonanego na podstawie art. 105 ustawy o pracowniczych planach kapitałowych;\n11e) od dochodu małżonka lub byłego małżonka, z tytułu wypłaty 75 % środków, które zostały mu przekazane w formie wypłaty transferowej na rachunek terminowej lokaty oszczędnościowej lub rachunek lokaty terminowej, o których mowa w art. 80 ust. 2 ustawy o pracowniczych planach kapitałowych, dokonanej po osiągnięciu przez niego 60 roku życia – jeżeli wypłata ta nastąpi w wyniku likwidacji rachunku terminowej lokaty oszczędnościowej lub rachunku lokaty terminowej albo nastąpi zmiana umowy takiego rachunku;\n11f) od dochodu uczestnika pracowniczego planu kapitałowego z tytułu wypłaty 75 % środków zgromadzonych na rachunku w pracowniczym planie kapitałowym, które zostały przekazane w formie wypłaty transferowej na rachunek terminowej lokaty oszczędnościowej lub rachunek lokaty terminowej, o których mowa w art. 102 ust. 3 ustawy o pracowniczych planach kapitałowych\n– jeżeli wypłata ta nastąpi w wyniku likwidacji rachunku terminowej lokaty oszczędnościowej lub rachunku lokaty terminowej albo nastąpi zmiana umowy takiego rachunku;\n12) od kwoty wypłaty gwarantowanej, o której mowa w art. 25b ustawy z dnia 17 grudnia 1998 r. o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych;\n13) od dochodu z tytułu otrzymania składników majątku w związku z likwidacją spółki niebędącej osobą prawną, wystąpieniem wspólnika z takiej spółki lub zmniejszeniem udziału kapitałowego w takiej spółce, w wyniku otrzymania których Rzeczpospolita Polska traci prawo do opodatkowania dochodów ze zbycia tych składników majątku."
+
+[[jednostka]]
+jednostka = "art. 30a ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "b48941ee920a748b6bec169e47f7e5c95db3be0328e9ded8096b28c8f603e1f5"
+tresc = "1) z odsetek od pożyczek, z wyjątkiem gdy udzielanie pożyczek jest przedmiotem działalności gospodarczej;"
+
+[[jednostka]]
+jednostka = "art. 30a ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7d360e4fcfc5ff6eee8d9fbb6e07ec153592c5dbb19fde149e1c16edfb3ee443"
+tresc = "4) z dywidend i innych przychodów z tytułu udziału w zyskach osób prawnych;"
+
+[[jednostka]]
+jednostka = "art. 30a ust. 19 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "612ed5753c0bdf5f30bc15153bda0fd809be834e64a44d49c56ed7eadc5184d3"
+tresc = "1) 90 % kwoty odpowiadającej iloczynowi procentowego udziału wspólnika w zysku spółki liczonego na dzień nabycia przez niego prawa do wypłaty podzielonego zysku i należnego ryczałtu od dochodów spółek z zysku podzielonego tej spółki, z którego przychód ten został uzyskany – w przypadku przychodów z podzielonego zysku wypłaconych z zysków spółki opodatkowanych zgodnie z art. 28o ust. 1 pkt 1 ustawy o podatku dochodowym od osób prawnych, albo"
+
+[[jednostka]]
+jednostka = "art. 30a ust. 19 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "d4958594cfeb1cd4601da988f6c26949018d36bcf18a65177b86fbac6caab06c"
+tresc = "2) 70 % kwoty odpowiadającej iloczynowi procentowego udziału wspólnika w zysku spółki liczonego na dzień nabycia przez niego prawa do wypłaty podzielonego zysku i należnego ryczałtu od dochodów spółek z zysku podzielonego tej spółki, z którego przychód ten został uzyskany – w przypadku przychodów z podzielonego zysku wypłaconych z zysków spółki opodatkowanych zgodnie z art. 28o ust. 1 pkt 2 ustawy o podatku dochodowym od osób prawnych."
+
+[[jednostka]]
+jednostka = "art. 30c ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "eec9962b2f92e38cdd83e20bbcfaba99945e94a082a5b0c883d13d647e8e4b56"
+tresc = "1. Podatek dochodowy od dochodów z pozarolniczej działalności gospodarczej lub działów specjalnych produkcji rolnej uzyskanych przez podatników, o których mowa w art. 9a ust. 2 lub 7, z zastrzeżeniem art. 29 i art. 30, wynosi 19 % podstawy obliczenia podatku."
+
+[[jednostka]]
+jednostka = "art. 30c ust. 2b"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "5203f609a1af3097396692f53cf2e0e8cd067d45fefdf438400731322c35239b"
+tresc = "2b. Wysokość kwoty, o której mowa w ust. 2 pkt 2 oraz art. 23 ust. 1 pkt 58, podlega corocznie podwyższeniu o wskaźnik odpowiadający ilorazowi kwoty ograniczenia rocznej podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, ogłoszonej w roku poprzednim na podstawie art. 19 ust. 10 ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych, oraz kwoty ograniczenia rocznej podstawy wymiaru tych składek ogłoszonej dwa lata wstecz, w zaokrągleniu do pełnych 100 złotych w górę."
+
+[[jednostka]]
+jednostka = "art. 30c ust. 2c"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "49f046f12d201748ae5d7a8a6df6d177cc11fd48a7ed57a265b1273edb7b1f81"
+tresc = "2c. Minister właściwy do spraw finansów publicznych ogłasza, do końca roku poprzedzającego rok podatkowy, w drodze obwieszczenia, w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski” wysokość kwoty, o której mowa w ust. 2 pkt 2 oraz art. 23 ust. 1 pkt 58, podwyższonej zgodnie z ust. 2b."
+
+[[jednostka]]
+jednostka = "art. 30h ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "956159b564002e29032b57d3fbdf57847c486ebd3a000167bfc3968be8c66c20"
+tresc = "1. Osoby fizyczne są obowiązane do zapłaty daniny solidarnościowej w wysokości 4 % podstawy obliczenia tej daniny."
+
+[[jednostka]]
+jednostka = "art. 30h ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "afa68c4fc9b82d0fc3be42399228e9f94d39d5604029d3d520019797f8372ba6"
+tresc = "2. Podstawę obliczenia daniny solidarnościowej stanowi nadwyżka ponad 1 000 000 zł sumy dochodów podlegających opodatkowaniu na zasadach określonych w art. 27 ust. 1, 9 i 9a, art. 30b, art. 30c oraz art. 30f po ich pomniejszeniu o:\n1) kwoty składek, o których mowa w art. 26 ust. 1 pkt 2 i 2a, oraz składek, o których mowa w art. 30c ust. 2 pkt 2,\n2) kwoty, o których mowa w art. 30f ust. 5\n– odliczone od tych dochodów."
+
+[[jednostka]]
+jednostka = "art. 31b ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "830c376e0aa2eb6ac5a0c742f11edc46ca9c26e3882ea296d2cf40dfbb3b94e9"
+tresc = "1) 1/12 kwoty zmniejszającej podatek albo"
+
+[[jednostka]]
+jednostka = "art. 31b ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "9ae7896d6971d171176f25bf9733b3a10166bfc172705a97c59668f38967579a"
+tresc = "2) 1/24 kwoty zmniejszającej podatek, albo"
+
+[[jednostka]]
+jednostka = "art. 31b ust. 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "3ba213cad6a08397e943747a6cf0e12615b9220d912a24a635134823a599bddf"
+tresc = "3) 1/36 kwoty zmniejszającej podatek."
+
+[[jednostka]]
+jednostka = "art. 31c ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "b1be918f0b5ca64b5251b7ddc3ba4960bb07a1245f074ac6aa3e451ea8fbae78"
+tresc = "2. Podatnik może złożyć wniosek o niepobieranie zaliczek w danym roku podatkowym, jeżeli przewiduje, że uzyskane przez niego dochody podlegające opodatkowaniu na zasadach określonych w art. 27 nie przekroczą w roku podatkowym kwoty 30 000 zł."
+
+[[jednostka]]
+jednostka = "art. 31c ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "425538e1a825ea2b1c4f172af34c143b6b039c599d6bd3336e32723d18720b87"
+tresc = "3. W przypadku uzyskania przez podatnika, o którym mowa w ust. 1, dochodów podlegających opodatkowaniu na zasadach określonych w art. 27 przekraczających u tego płatnika w roku podatkowym kwotę 30 000 zł, płatnik oblicza zaliczki bez pomniejszania, o którym mowa w art. 31b."
+
+[[jednostka]]
+jednostka = "art. 38 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "e40f67f81ef41e63d58bfe496ab144da6aa4f95c9d5e9fbdff10367fd833f6a0"
+tresc = "1. Płatnicy, o których mowa w art. 32–35, przekazują, z zastrzeżeniem ust. 2 i 2a, kwoty pobranych zaliczek na podatek w terminie do 20 dnia miesiąca następującego po miesiącu, w którym pobrano zaliczki, na rachunek urzędu skarbowego, przy pomocy którego naczelnik urzędu skarbowego właściwy według miejsca zamieszkania płatnika wykonuje swoje zadania, a jeżeli płatnik nie jest osobą fizyczną, według siedziby bądź miejsca prowadzenia działalności, gdy płatnik nie posiada siedziby. Jeżeli między kwotą potrąconego podatku a kwotą wpłaconego podatku występuje różnica, należy ją wyjaśnić w deklaracji, o której mowa w ust. 1a."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "86e6c47d9f7cf88f60c19808f796558d7632adb4a5ed4a078793bbc6fa8c4d7a"
+tresc = "4. Płatnicy, o których mowa w ust. 1, są obowiązani pobierać zryczałtowany podatek dochodowy od dokonywanych wypłat (świadczeń) lub stawianych do dyspozycji podatnika pieniędzy lub wartości pieniężnych z tytułów określonych w art. 29, art. 30 ust. 1 pkt 2, 4–5a, 13–17 oraz art. 30a ust. 1 pkt 1–11 oraz 11b–13, z zastrzeżeniem ust. 4d, 5, 10, 12 i 21."
+
+[[jednostka]]
+jednostka = "art. 44 ust. 6"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "f5be28577165759dab113dababc8306c8f62ae1bbe9cb2fb0aa5908dd885ec5c"
+tresc = "6. Zaliczki miesięczne od dochodów wymienionych w ust. 1, wpłaca się w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni. Zaliczki kwartalne podatnicy wpłacają w terminie do 20 dnia każdego miesiąca następującego po kwartale, za który wpłacana jest zaliczka. Zaliczkę za ostatni miesiąc lub ostatni kwartał roku podatkowego podatnik wpłaca w terminie do 20 stycznia następnego roku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 5a pkt 20"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "0361f85112ded988370b6a10d1287b1c82dce9e0ce1be718e40f0dc8207e83dd"
+tresc = "20) małym podatniku – oznacza to podatnika, u którego wartość przychodu ze sprzedaży (wraz z kwotą należnego podatku od towarów i usług) nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 2 000 000 euro, a w przypadku przedsiębiorstwa w spadku również przychodu ze sprzedaży u zmarłego przedsiębiorcy; przeliczenia kwot wyrażonych w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł;"
+
+[[jednostka]]
+jednostka = "art. 9 ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "e25a6647fd3c8006dbfb52b5bb92a2d4a1768b953efca275505c0edfa014db63"
+tresc = "1) obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty, albo"
+
+[[jednostka]]
+jednostka = "art. 9 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "bb66c6899ede089a3dbc3014325c62b74d64e7ed3eb79207b5d073ab32b41060"
+tresc = "2) obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat podatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach tego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty."
+
+[[jednostka]]
+jednostka = "zał. 1"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "bf1ecbc81066c9b3aad789b2781dbea1d1d9c910ffb92714f01f0c1a0326f447"
+tresc = "Załącznik nr 1\n\nWYKAZ ROCZNYCH STAWEK AMORTYZACYJNYCH\n\nSymbol KŚT\nPozycja Stawka % (grupa, podgrupa Nazwa środków trwałych\n\nlub rodzaj)\n1 2 3 4 01 2,5 10 Budynki niemieszkalne\n\n110 Placówki opiekuńczo-wychowawcze, domy opieki społecznej bez\n\nopieki medycznej\n\n121 Lokale niemieszkalne\n4,5 102 Podziemne garaże i zadaszone parkingi oraz budynki kontroli ruchu\n\npowietrznego (wieże)\n\n104 Zbiorniki, silosy oraz magazyny podziemne, zbiorniki i komory\n\npodziemne (z wyłączeniem budynków magazynowych\n\ni naziemnych)\n10 103 Kioski towarowe o kubaturze poniżej 500 m3\n\n– trwale związane z gruntem\n\n109 Domki kempingowe, budynki zastępcze\n\n– trwale związane z gruntem\n\n010 Plantacje wikliny\n02 2,5 224 Budowle wodne, z wyłączeniem urządzeń melioracji wodnych,\n\ndoków stałych zalądowionych, wałów i grobli\n\n21 Budowle sklasyfikowane jako budowle do uzdatniania wód,\n\nz wyjątkiem studni wierconych\n\n290 Budowle sportowe i rekreacyjne, z wyłączeniem ogrodów i parków\n\npublicznych, skwerów, ogrodów botanicznych i zoologicznych\n\n291 Wieże przeciwpożarowe\n\n225 Urządzenia melioracji wodnych podstawowych\n\n226 Urządzenia melioracji wodnych szczegółowych\n4,5 2 Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów\n\ni parków publicznych, skwerów, ogrodów botanicznych\n\ni zoologicznych\n10 211 Przewody sieci technologicznych\n\nwewnątrzzakładowych\n\n221 Urządzenia zabezpieczające ruch pociągów\n14 202 Wieże ekstrakcyjne 20 200 Wieże wiertnicze, wieżomaszty 03 7 3 Kotły i maszyny energetyczne 14 322 Silniki spalinowe na paliwo lekkie (niezespolone)\n\n323 Silniki spalinowe na paliwo ciężkie (niezespolone)\n\n324 Silniki spalinowe na paliwo gazowe (niezespolone)\n\n325 Silniki powietrzne\n\n343 Zespoły elektroenergetyczne przenośne z silnikami spalinowymi\n\nna paliwo lekkie\n\n344 Zespoły elektroenergetyczne z silnikami spalinowymi na paliwo\n\nciężkie\n\n349 Reaktory jądrowe\n04 7 431 Filtry (prasy) błotniarki\n\nCedzidła mechaniczne\n\n450 Piece do przerobu surowców (z wyjątkiem pieców do przerobu\n\nsurowców wielokomorowych)\n\n451 Piece do przetwarzania paliw (z wyjątkiem pieców koksowniczych)\n\n454 Piece do wypalania tunelowe\n\n473 Aparaty bębnowe\n\n475 Suszarki komorowe (z wyjątkiem suszarek z półkami obrotowymi\n\ni zgarniaczami)\n10 4 Maszyny, urządzenia i aparaty ogólnego zastosowania 14 41 Obrabiarki do metali\n\n44 Maszyny i urządzenia do przetłaczania i sprężania cieczy i gazów\n\n46 Aparaty do wymiany ciepła (z wyjątkiem wymienników\n\nprzeponowych rurowych oraz chłodnic odmulin i prób kołowych\n\nrozkładni gazu)\n\n47 Maszyny, urządzenia i aparaty do operacji i procesów\n\nmateriałowych, w tym suszarki z półkami obrotowymi\n\ni zgarniaczami (z wyjątkiem:\n\n– kolumn,\n\n– aparatów bębnowych,\n\n– suszarek komorowych bezpółkowych, tradycyjnych, owiewnych,\n\npółkowych owiewnych, próżniowych z grzejnymi półkami, suszarek\n\nz górnym i dolnym rozpylaniem cieczy oraz suszarek\n\nz pneumatycznym rozpylaczem ciał stałych i innych suszarek,\n\n– odbieralnic hydraulicznych rozkładni gazu)\n18 449 Urządzenia dystrybucyjne do benzyny i olejów elektryczne\n\ni przepływomierze składowe do cieczy i paliw płynnych\n\n461 Wymienniki płynów obiegowych przy produkcji sody\n\n469 Chłodnice odmulin i prób kołowych rozkładni gazu\n\n472 Kolumny nitracyjne i denitracyjne\n\n479 Odbieralnice hydrauliczne rozkładni gazu\n\n481 Aparaty i urządzenia do powierzchniowej obróbki metali sposobem\n\nchemicznym i elektrogalwanicznym\n\n482 Aparaty i urządzenia do powierzchniowej obróbki metali sposobem\n\ncieplnym\n\n484 Urządzenia do spawania i napawania łukowego w ochronie gazów\n\noraz do spawania i napawania plazmowego\n\nWytwornice acetylenowe przenośne wysokiego ciśnienia\n\nZgrzewarki oporowe i tarcicowe\n\nUrządzenia do metalizacji natryskowej i do natryskiwania\n\ntworzywami sztucznymi\n\n486 Maszyny i urządzenia do przygotowywania maszynowych\n\nnośników danych oraz maszyny analityczne\n\n488 Samodzielne urządzenia do automatycznej regulacji i sterowania\n\nprocesami\n\n489 Roboty przemysłowe\n20 434 Maszyny do zamykania słoi\n\nMaszyny do zamykania puszek\n\n461 Wymienniki przeponowe rurowe sklasyfikowane jako chłodnice\n\nkwasu siarkowego\n30 487 Zespoły komputerowe 05 7 506 Aparaty do rektyfikacji powietrza\n\n507 Krystalizatory\n\nKomory potne\n\n548 Maszyny, urządzenia i aparaty do produkcji materiału zecerskiego\n\n583 Koparki i zwałowarki w kopalniach odkrywkowych węgla\n\nKoparki w piaskowniach przemysłu węglowego\n10 512 Maszyny i urządzenia do eksploatacji otworów wiertniczych\n\n513 Maszyny i urządzenia do przeróbki mechanicznej rud i węgla\n\n514 Maszyny i urządzenia aglomerowni\n\nMaszyny i urządzenia wielkopiecowe\n\nMaszyny i urządzenia hutnicze stalowni\n\nNożyce hutnicze do cięcia na gorąco, tabor hutniczy, walcowniczy\n\nInne maszyny, urządzenia i aparaty hutnicze\n\n520 Maszyny i urządzenia dla przemysłu kamieniarskiego:\n\nTraki ramowe i tarczowe\n\nCyrkularki\n\nSzlifierki\n\nTokarki i wiertarki do kamienia\n\nKombajny do robót przygotowawczych\n\n523 Maszyny i urządzenia dla przemysłu cementowego\n\n525 Autoklawy\n\n529 Maszyny i urządzenia do produkcji\n\nelementów z lastriko i sztucznego kamienia\n\n56 Maszyny, urządzenia i aparaty dla przemysłu rolnego\n\n582 Maszyny do robót drogowych:\n\npojemniki do bitumu stalowe o pojemności powyżej 20 000 l\n\nodśnieżarki dróg, ulic i placów o mocy silników powyżej 120 KM\n14 50 Maszyny, urządzenia i aparaty dla przemysłu chemicznego 517 Maszyny i urządzenia torfiarskie 52 Maszyny dla przemysłu surowców mineralnych 53 Maszyny do produkcji wyrobów z metali i tworzyw sztucznych 54 Maszyny, urządzenia i aparaty do obróbki i przerobu drewna, produkcji wyrobów z drewna oraz maszyny, urządzenia i aparaty dla przemysłu papierniczego i poligraficznego 55 Maszyny i urządzenia do produkcji wyrobów włókienniczych i odzieżowych oraz do obróbki skóry i produkcji wyrobów z niej 561 Maszyny, urządzenia i aparaty do produkcji napojów 568 Maszyny, urządzenia i aparaty dla przemysłu piekarniczego (z wyjątkiem pieców ceramicznych, cyklotermicznych i specjalnych) 57 Maszyny, urządzenia i aparaty dla przemysłu spożywczego 59 Maszyny, urządzenia i narzędzia rolnicze i gospodarki leśnej 18 505 Piece prażalnicze fluidezyjne 51 Maszyny, urządzenia i aparaty wiertnicze, górnicze, gazownicze, odlewnicze, torfiarskie oraz geodezyjne i kartograficzne 58 Maszyny do robót ziemnych, budowlanych i drogowych 20 506 Odgazowywacze 510 Maszyny i urządzenia wiertnicze 511 Obudowy zmechanizowane 518 Aparaty i urządzenia do: pomiarów magnetycznych, pomiarów geologicznych, pomiarów sejsmicznych i radiometrycznych, elektrycznego profilowania odwiertów, karotażu gazowego, perforacji otworów wiertniczych 535 Aparaty specjalne do wytwarzania kwasu wolframowego i maszyny do redukcyjnych, próżniowych i specjalnych wytopów metali Maszyny do produkcji węglanów i past emulsyjnych Urządzenia do produkcji półprzewodników 579 Dystrybutory Młynki młotkowe Maszyny i urządzenia do przerobu odpadów zwierzęcych na mąkę pastewną i tłuszcze utylizacyjne Inne maszyny i urządzenia do przerobu odpadów zwierzęcych 580 Maszyny do robót ziemnych i fundamentowych 581 Maszyny do robót budowlanych 582 Szczotki mechaniczne i osprzęt do utrzymania dróg 25 501 Aparaty szklane i porcelanowe do destylacji Porcelanowe młyny kulowe 511 Maszyny górnicze, z wyłączeniem obudów zmechanizowanych 524 Piece do topienia żużla wielkopiecowego i bazaltu\n\n571 Autoklawy do hydrolizy\n\nNeutralizatory stalowe oraz neutralizatory i hydrolizatory betonowe\n\nlub murowane\n\n581 Wibratory\n\nWibromłoty oraz zacieraczki do tynku\n06 4,5 600 Zbiorniki naziemne ceglane\n\n601 Zbiorniki naziemne betonowe\n\n(z wyjątkiem wyposażonych w wykładzinę chemoodporną dla kwasu\n\nponitracyjnego)\n\n623 Urządzenia telefoniczne systemów nośnych na liniach WN\n\n641 Wyciągi kopalniane (bez wyciągów przy głębieniu szybów)\n\n648 Towarowe kolejki linowe i dźwignice linowe\n\n656 Akumulatory hydrauliczne\n\n660 Wagi pojazdowe, wagonowe i inne wbudowane\n10 6 Urządzenia techniczne 18 61 Urządzenia rozdzielcze i aparatura energii elektrycznej przewoźna\n\n641 Dźwigniki, wciągarki i wciągniki przejezdne oraz nieprzejezdne,\n\nkołowroty, wyciągniki (z wyjątkiem kołowrotów szybowych oraz\n\nwyciągników kopalnianych łącznie z wyciągami przy głębieniu\n\nszybów, a także wyciągi kolei i kolejek linowych)\n\n662 Projektory przenośne 16 mm i 35 mm\n\n681 Kontenery\n20 629 Telefony komórkowe\n\n669 Kasy fiskalne i rejestrujące (z wyjątkiem zaliczonych do poz. 04 –\n\nzespoły komputerowe)\n\n633 Baterie akumulatorów elektrycznych stacjonarnych\n\nBaterie akumulatorów elektrycznych zasadowych\n\n662 Ekrany kinowe\n\n644 Przenośniki w kopalniach i zakładach przetwórczych rud i węgla\n\n664 Urządzenia do przeprowadzania badań technicznych\n25 644 Przenośniki zgrzebłowe ciężkie i lekkie 07 7 70 Tabor kolejowy naziemny\n\n71 Tabor kolejowy podziemny\n\n72 Tabor tramwajowy\n\n73 Pozostały tabor szynowy naziemny\n\n77 Tabor pływający\n14 700 Drezyny i przyczepy do drezyn\n\n710 Lokomotywy akumulatorowe\n\nLokomotywy ognioszczelne i typu „Karlik”\n\nWozy kopalniane\n\n770 Kontenerowce\n\n773 Wodoloty\n\n780 Samoloty\n\n781 Śmigłowce\n\n743 Samochody specjalne\n\n745 Trolejbusy i samochody ciężarowe o napędzie elektrycznym\n\n746 Ciągniki\n\n747 Naczepy i przyczepy\n\n76 Pozostały tabor bezszynowy (wózki jezdniowe akumulatorowe,\n\nwidłowe i inne wózki jezdniowe)\n\n18 745 Pozostałe samochody o napędzie elektrycznym\n\n783 Balony\n\n789 Pozostałe środki transportu lotniczego\n\n79 Pozostałe środki transportu\n\n20 740 Motocykle, przyczepy i wózki motocyklowe\n\n741 Samochody osobowe\n\n742 Samochody ciężarowe\n\n744 Autobusy i autokary\n\n782 Szybowce\n08 10 805 Wyposażenie kin, teatrów, placówek kulturalno-oświatowych\n\noraz instrumenty muzyczne\n\n806 Kioski, budki, baraki, domki kempingowe\n\n– niezwiązane trwale z gruntem\n\n14 803 Maszyny biurowe piszące, liczące i licząco-piszące\n\nDalekopisy do maszyn matematycznych\n\n20 8 Narzędzia, przyrządy, ruchomości i wyposażenie\n\n25 801 Elektroniczna aparatura kontrolno-pomiarowa do przeprowadzania\n\nbadań laboratoryjnych\n\n802 Aparaty i sprzęt do hydro- i mechanoterapii\n\n804 Wyposażenie cyrkowe\nOb ja śn ien i a:\n1. Za pogorszone warunki używania budynków i budowli, o których mowa w art. 22i ust. 2 pkt 1 lit. a, uważa się używanie tych środków trwałych pod ciągłym działaniem wody, par wodnych, znacznych drgań, nagłych zmian temperatury oraz innych czynników powodujących przyspieszenie zużycia obiektu.\n2. Za złe warunki używania budynków i budowli, o których mowa w art. 22i ust. 2 pkt 1 lit. b, uważa się używanie tych środków trwałych pod wpływem niszczących środków chemicznych, a zwłaszcza gdy służą one produkcji, wytwarzaniu lub przechowywaniu żrących środków chemicznych. Dotyczy to również przypadków silnego działania na budynek lub budowlę niszczących środków chemicznych rozproszonych w atmosferze, wodzie lub wydzielających się w postaci oparów, których źródłem są inne obiekty znajdujące się w pobliżu.\n3. Przez maszyny, urządzenia i środki transportu wymagające szczególnej sprawności technicznej, o których mowa w art. 22i ust. 2 pkt 2, rozumie się te obiekty, które używane są w pracy na trzy zmiany, mimo że nie działają ze swej istoty w ruchu ciągłym, używane w warunkach terenowych, w warunkach leśnych, pod ziemią lub innych wskazujących na bardziej intensywne zużycie.\n4. Przez maszyny i urządzenia grupy 4–6 i 8 Klasyfikacji poddanych szybkiemu postępowi technicznemu, o których mowa w art. 22i ust. 2 pkt 3, rozumie się maszyny, urządzenia i aparaturę, w których zastosowane są układy mikroprocesorowe lub systemy komputerowe, spełniające założone funkcje dzięki wykorzystaniu w nich najnowszych zdobyczy techniki, a także pozostałą aparaturę naukowo-badawczą i doświadczalno-produkcyjną."

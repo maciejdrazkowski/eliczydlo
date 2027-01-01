@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 11 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "e0b990588ffce4348c700cc24c6a977531eea64614efbef1ca27316c0e60d647"
+tresc = "2. Zapisów na podstawie dowodów, o których mowa w ust. 1 pkt 1 i 2, dokonuje się najpóźniej do 20. dnia każdego miesiąca następującego po miesiącu uzyskania tych przychodów."
+
+[[jednostka]]
+jednostka = "§ 14"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "7586667a85208881249fd886ca3f8c31ed1cad79bc8ece935d4ac1b5166207c5"
+tresc = "§ 14. Zapisy w księdze dotyczące pozostałych przychodów są dokonywane na podstawie dowodów potwierdzających te przychody, najpóźniej do 20. dnia każdego miesiąca następującego po miesiącu uzyskania tych przychodów."
+
+[[jednostka]]
+jednostka = "§ 22 ust. 7"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "00c517f76622776673f3780e7f9b21bf8e01bf67c67268afb5c6059f0dffd293"
+tresc = "7. Podatnik jest obowiązany dokonać wyceny najpóźniej w terminie 14 dni od dnia zakończenia spisu z natury."
+
+[[jednostka]]
+jednostka = "§ 25"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "beff4412fe13de9b2dc2f21b4caf57583bbf76e8a1f63d30a71f8a4621895ebb"
+tresc = "§ 25. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2026 r.\n\nMinister Finansów i Gospodarki: A. Domański\n﻿"

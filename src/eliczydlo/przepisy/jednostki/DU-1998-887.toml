@@ -1,0 +1,152 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 16 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "0c49837dbc4d74ec30d23ef1b105fc69cb965c602d1e229f3ab46805396569b9"
+tresc = "1. Składki na ubezpieczenia emerytalne:\n1) pracowników,\n2) osób wykonujących pracę nakładczą,\n3) członków spółdzielni,\n4) zleceniobiorców,\n5) posłów i senatorów,\n6) stypendystów sportowych,\n7) pobierających stypendium słuchaczy Krajowej Szkoły Administracji Publicznej im. Prezydenta Rzeczypospolitej Polskiej Lecha Kaczyńskiego,\n7a) otrzymujących stypendium doktoranckie doktorantów,\n8) osób wykonujących odpłatnie pracę, na podstawie skierowania do pracy, w czasie odbywania kary pozbawienia wolności lub tymczasowego aresztowania,\n9) osób współpracujących ze zleceniobiorcami,\n10) (uchylony)\n11) osób odbywających służbę zastępczą,\n12) członków rad nadzorczych\n– finansują z własnych środków, w równych częściach, ubezpieczeni i płatnicy składek."
+
+[[jednostka]]
+jednostka = "art. 16 ust. 1b"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "cd9550b59ff5b84831263b0e8c11b6b19fd1c8587bf5233dd1e821627e53cfa2"
+tresc = "1b. Składki na ubezpieczenia rentowe osób, o których mowa w ust. 1 i 1a, finansują z własnych środków, w wysokości 1,5 % podstawy wymiaru ubezpieczeni i w wysokości 6,5 % podstawy wymiaru płatnicy składek."
+
+[[jednostka]]
+jednostka = "art. 18a ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "674660aefbeabe83e1cfe44b1631632580ed4c8218acc6372aaffc511514b1ef"
+tresc = "1. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa w art. 8 ust. 6 pkt 1, w okresie pierwszych 24 miesięcy kalendarzowych od dnia rozpoczęcia wykonywania działalności gospodarczej stanowi zadeklarowana kwota, nieniższa jednak niż 30 % kwoty minimalnego wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 18c ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "17607e3442283f00252fd886255f13da78a5aca62fa67e158c26eb683fefbeab"
+tresc = "1. Podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonego, o którym mowa w art. 8 ust. 6 pkt 1, którego roczny przychód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym nie przekroczył kwoty 120 000 złotych, uzależniona jest od dochodu z pozarolniczej działalności gospodarczej w rozumieniu przepisów o podatku dochodowym od osób fizycznych, zwanego dalej „dochodem z pozarolniczej działalności gospodarczej”, uzyskanego w poprzednim roku kalendarzowym."
+
+[[jednostka]]
+jednostka = "art. 18c ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "5f8bb3a3e153cd57eabb79b5b0d5e4cb26842ea9d2797caeb4ab0f37c1c45fd6"
+tresc = "7. Roczny limit przychodu z pozarolniczej działalności gospodarczej, o którym mowa w ust. 1, w przypadku rozpoczęcia, zakończenia lub zawieszenia prowadzenia działalności w ciągu poprzedniego roku kalendarzowego zmniejsza się proporcjonalnie, dzieląc kwotę 120 000 złotych przez liczbę dni kalendarzowych w poprzednim roku kalendarzowym i mnożąc przez liczbę dni kalendarzowych prowadzenia pozarolniczej działalności gospodarczej w poprzednim roku kalendarzowym. Otrzymany wynik jest zaokrąglany do pełnych groszy w górę, jeśli końcówka jest równa lub wyższa niż 0,5 grosza, lub w dół, jeśli jest niższa."
+
+[[jednostka]]
+jednostka = "art. 19 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "30cef958d05150fef341ab9b5fa56726adbde2490f91210a78bcd8eda7e901de"
+tresc = "1. Roczna podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe osób, o których mowa w art. 6 i 7, w danym roku kalendarzowym nie może być wyższa od kwoty odpowiadającej trzydziestokrotności prognozowanego przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej na dany rok kalendarzowy, określonego w ustawie budżetowej, ustawie o prowizorium budżetowym lub ich projektach, jeżeli odpowiednie ustawy nie zostały uchwalone – z zastrzeżeniem ust. 2 i 9."
+
+[[jednostka]]
+jednostka = "art. 19 ust. 10"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "c60d920ebd711a3e0b7aeb14c7299e825382d64c53d41acb067e166069823d97"
+tresc = "10. Minister właściwy do spraw zabezpieczenia społecznego ogłasza w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski” do końca poprzedniego roku kalendarzowego, w drodze obwieszczenia, kwotę ograniczenia rocznej podstawy wymiaru składki, o której mowa w ust. 1, oraz przyjętą do jej ustalenia kwotę prognozowanego przeciętnego wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "d9889dd41fd35d6c42c419c4b87e25e85171596fba219d027013d03377bfd7d2"
+tresc = "1) 19,52 % podstawy wymiaru – na ubezpieczenie emerytalne, z zastrzeżeniem ust. 3 i 4;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "7d964c54fc20c0f503ec76d38c340f616a5aed1880b6e0dd0af4c5e40e955ccb"
+tresc = "2) 8,00 % podstawy wymiaru – na ubezpieczenia rentowe;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "271c6f5489bbe744f76dd0ffcb5428f02939a3efd254c9f426e753d65d048b74"
+tresc = "3) 2,45 % podstawy wymiaru – na ubezpieczenie chorobowe;"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "7e8073cb32c8b1d70938884fa411c7b573a54d913044115f26ab4e2f5e02cf6e"
+tresc = "4) od 0,40 % do 8,12 % podstawy wymiaru – na ubezpieczenie wypadkowe."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "745ebd506328cdc2d4260efa24af760a361a2dea38300b0752576ec8430b0b0c"
+tresc = "4. Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne, z zastrzeżeniem ust. 5–6."
+
+[[jednostka]]
+jednostka = "art. 47 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "3c361ddd1ebd1c3cc21bb4e3a85fa0d0d71d0f076b7ee8f9f25106d223c23a41"
+tresc = "3) do 15 dnia następnego miesiąca – dla płatników składek posiadających osobowość prawną;"
+
+[[jednostka]]
+jednostka = "art. 47 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "a2a3c117aa5fdc6f1b06b058bcd5a753f90fb9d493d0d66b9466776d63b1c0ba"
+tresc = "4) do 20 dnia następnego miesiąca – dla pozostałych płatników składek."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "f7c2989e2b5be51c311233d506c2d9e76f56361431a10735905cfcf0c988b518"
+tresc = "4. Osoby określone w ust. 1 pkt 4 nie podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych lub studentami, do ukończenia 26 lat."

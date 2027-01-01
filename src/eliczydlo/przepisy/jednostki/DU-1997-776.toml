@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-06-16
+eli_tekstu = "DU/2026/884"
+stan_prawny = 2026-06-16
+sha256 = "a24ca21bad97e85b7e8d78a33c52b85884b0eeabef5a6a4c624327514e645750"
+tresc = "4) przeciętnym wynagrodzeniu – oznacza to przeciętne miesięczne wynagrodzenie w gospodarce narodowej w poprzednim kwartale od pierwszego dnia następnego miesiąca po ogłoszeniu przez Prezesa Głównego Urzędu Statystycznego w formie komunikatu w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski”, na podstawie art. 20 pkt 2 ustawy z dnia 17 grudnia 1998 r. o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych (Dz. U. z 2025 r. poz. 1749 oraz z 2026 r. poz. 26 i 425);"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-06-16
+eli_tekstu = "DU/2026/884"
+stan_prawny = 2026-06-16
+sha256 = "3b7971fbc3dc37dc7681239dfac8321cf66db596ac35ebde0bb1411b879ee933"
+tresc = "1. Pracodawca zatrudniający co najmniej 25 pracowników w przeliczeniu na pełny wymiar czasu pracy jest obowiązany, z zastrzeżeniem ust. 2– 5 i art. 22, dokonywać miesięcznych wpłat na Fundusz, w wysokości kwoty stanowiącej iloczyn 40,65 % przeciętnego wynagrodzenia i liczby pracowników odpowiadającej różnicy między zatrudnieniem zapewniającym osiągnięcie wskaźnika zatrudnienia osób niepełnosprawnych w wysokości 6% a rzeczywistym zatrudnieniem osób niepełnosprawnych."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-16
+eli_tekstu = "DU/2026/884"
+stan_prawny = 2026-06-16
+sha256 = "2abc2c70b54f1636db54c8ea775efd7134ef9d52dafbaa9f237b19d322b4e9c3"
+tresc = "2. Z wpłat, o których mowa w ust. 1, zwolnieni są pracodawcy, u których wskaźnik zatrudnienia osób niepełnosprawnych wynosi co najmniej 6 %."
+
+[[jednostka]]
+jednostka = "art. 49 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-16
+eli_tekstu = "DU/2026/884"
+stan_prawny = 2026-06-16
+sha256 = "8c1c0c671521fb958d17d4800eb58a00b9a693ff08f2b2c9caee0a07cd5e60fa"
+tresc = "2. Pracodawcy dokonują wpłat, o których mowa w ust. 1, w terminie do dnia 20 następnego miesiąca po miesiącu, w którym zaistniały okoliczności powodujące powstanie obowiązku wpłat, składając równocześnie Zarządowi Funduszu deklaracje miesięczne i roczne poprzez teletransmisje danych w formie dokumentu elektronicznego według wzoru ustalonego, w drodze rozporządzenia, przez ministra właściwego do spraw zabezpieczenia społecznego."

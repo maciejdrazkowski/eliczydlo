@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 10 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "315c00a04decc52932cbf0b35670bd8d9efa76ec56b4df83e632c6ecf898e7b8"
+tresc = "1.\n\nWierzycielowi, od dnia nabycia uprawnienia do odsetek, o których mowa w art. 7 ust.\n1 lub art. 8 ust. 1, przysługuje od dłużnika, bez wezwania, rekompensata za koszty\nodzyskiwania należności, stanowiąca równowartość kwoty:\n\n1)\n\n40 euro - gdy wartość świadczenia pieniężnego nie przekracza 5000 złotych;\n\n2)\n\n70 euro - gdy wartość świadczenia pieniężnego jest wyższa niż 5000 złotych, ale niższa\nniż 50 000 złotych;\n\n3)\n\n100 euro - gdy wartość świadczenia pieniężnego jest równa lub wyższa od 50 000 złotych."
+
+[[jednostka]]
+jednostka = "art. 11c"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "6fe5c4063a9ad216c6e6e8eb4f432fc8ea2ad8cc144bacede90f96c0ba5d48bc"
+tresc = "Art. 11c.\n\nMinister właściwy do spraw gospodarki ogłasza, w drodze obwieszczenia, w Dzienniku\nUrzędowym Rzeczypospolitej Polskiej „Monitor Polski”, wysokość odsetek ustawowych\nza opóźnienie w transakcjach handlowych."
+
+[[jednostka]]
+jednostka = "art. 17"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "388a71910d375fb9071218781c8f3bfda3820d8450931d906e9479818b539b1a"
+tresc = "Art. 17.\n\nUstawa wchodzi w życie po upływie 30 dni od dnia ogłoszenia."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 36 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-10-30
+eli_tekstu = "DU/2024/1696"
+stan_prawny = 2024-10-30
+sha256 = "df6056cf517eb0034919f6f1b6fa241929d1236d2f57a70831d0e32416543d64"
+tresc = "1.\n\nStopa składki na FEP wynosi 1,5 % podstawy wymiaru."

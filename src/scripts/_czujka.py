@@ -94,11 +94,15 @@ def linki(strona: str) -> list[tuple[str, str]]:
 
 @dataclass(frozen=True)
 class Zmiana:
-    """Jedna zmiana u źródła: jedno zgłoszenie o stałym tytule."""
+    """Jedna zmiana u źródła: jedno zgłoszenie o stałym tytule.
+
+    `etykiety` to dodatkowe etykiety zgłoszenia, poza etykietą czujki.
+    """
 
     zrodlo: str
     tytul: str
     tresc: str
+    etykiety: tuple[str, ...] = ()
 
 
 @dataclass
@@ -140,6 +144,37 @@ def skroc(komunikat: str) -> str:
     return komunikat if len(komunikat) <= GRANICA_KOMUNIKATU else komunikat[:GRANICA_KOMUNIKATU] + "…"
 
 
+#: Najdłuższa treść zgłoszenia w GitHub razem z dopiskiem o skróceniu.
+GRANICA_TRESCI = 60_000
+
+
+def skroc_tresc(tresc: str) -> str:
+    """Treść zgłoszenia najwyżej `GRANICA_TRESCI` znaków, cięta na końcu wiersza.
+
+    Dopisek liczy się do limitu, bo zgłoszenie ma się zmieścić w całości. Wiersz,
+    którego nie mieści nawet sam, ucina się na znaku, żeby limit był twardy.
+    """
+    if len(tresc) <= GRANICA_TRESCI:
+        return tresc
+    wiersze = tresc.split("\n")
+    zachowane = 0
+    dlugosc = 0
+    for k in range(1, len(wiersze) + 1):
+        nowa = dlugosc + len(wiersze[k - 1]) + (1 if k > 1 else 0)
+        if nowa + len(_ogon(len(wiersze) - k)) > GRANICA_TRESCI:
+            break
+        dlugosc = nowa
+        zachowane = k
+    if zachowane == 0:
+        # Pierwszy wiersz sam nie mieści się w limicie, więc tnie się go na znaku.
+        return tresc[: GRANICA_TRESCI - len(_ogon(len(wiersze)))] + _ogon(len(wiersze))
+    return "\n".join(wiersze[:zachowane]) + _ogon(len(wiersze) - zachowane)
+
+
+def _ogon(pominiete: int) -> str:
+    return f"\n\nTreść skrócona, pominięto {pominiete} wierszy. Pełna jest w logu biegu."
+
+
 def _gh(*argumenty: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["gh", *argumenty], capture_output=True, text=True)
 
@@ -154,6 +189,13 @@ def otwarte_tytuly(wykonaj: Wykonaj) -> list[str]:
         return [pozycja["title"] for pozycja in pozycje]
     except (ValueError, KeyError, TypeError) as blad:
         raise BladZrodla(f"gh issue list: niezrozumiała odpowiedź: {blad}") from blad
+
+
+def _utworz(
+    wykonaj: Wykonaj, etykieta: str, dodatkowe: tuple[str, ...], tytul: str, tresc: str
+) -> subprocess.CompletedProcess[str]:
+    etykiety = [arg for nazwa in (etykieta, *dodatkowe) for arg in ("--label", nazwa)]
+    return wykonaj("issue", "create", *etykiety, "--title", tytul, "--body", tresc)
 
 
 def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> list[str]:
@@ -172,7 +214,12 @@ def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> l
         if zmiana.tytul in otwarte:
             raport.sprawdzone.append(f"zgłoszenie już otwarte: {zmiana.tytul}")
             continue
-        wynik = wykonaj("issue", "create", "--label", etykieta, "--title", zmiana.tytul, "--body", zmiana.tresc)
+        tresc = skroc_tresc(zmiana.tresc)
+        wynik = _utworz(wykonaj, etykieta, zmiana.etykiety, zmiana.tytul, tresc)
+        if wynik.returncode != 0 and zmiana.etykiety:
+            # Dodatkowa etykieta może nie istnieć w repozytorium; zgłoszenie ma powstać choćby bez niej.
+            wynik = _utworz(wykonaj, etykieta, (), zmiana.tytul, tresc)
+            raport.ostrzezenia.append(f"zgłoszenie bez etykiety {', '.join(zmiana.etykiety)}: {zmiana.tytul!r}")
         if wynik.returncode != 0:
             raport.ostrzezenia.append(f"nie utworzono zgłoszenia {zmiana.tytul!r}: {skroc(wynik.stderr or wynik.stdout)}")
             continue

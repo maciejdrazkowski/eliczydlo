@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 29 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-12
+eli_tekstu = "DU/2026/186"
+stan_prawny = 2026-02-12
+sha256 = "ac42c2e3e3304bcb5f065f0c0100a6a1593424f8f5c486e69f3f16ebb0fc42b2"
+tresc = "2. Wysokość składki na Fundusz określa ustawa budżetowa."

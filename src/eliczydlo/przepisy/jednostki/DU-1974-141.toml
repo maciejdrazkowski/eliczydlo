@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 85 § 2"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "88b1c3c72dcb5ea3c9ac412b819375a606402bab21cfe62ba03b31defdc06a2e"
+tresc = "§ 2. Wynagrodzenie za pracę płatne raz w miesiącu wypłaca się z dołu, niezwłocznie po ustaleniu jego pełnej wysokości, niepóźniej jednak niż w ciągu pierwszych 10 dni następnego miesiąca kalendarzowego."
+
+[[jednostka]]
+jednostka = "art. 92 § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "68f0212c3662dd485104e3b30f079fdb85133a673828b53dd9cd91431d819bf0"
+tresc = "1) choroby lub odosobnienia w związku z chorobą zakaźną – trwającej łącznie do 33 dni w ciągu roku kalendarzowego, a w przypadku pracownika, który ukończył 50 rok życia – trwającej łącznie do 14 dni w ciągu roku kalendarzowego – pracownik zachowuje prawo do 80 % wynagrodzenia, chyba że obowiązujące u danego pracodawcy przepisy prawa pracy przewidują wyższe wynagrodzenie z tego tytułu;"
+
+[[jednostka]]
+jednostka = "art. 92 § 5"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "b64d4145d55f4d4d37ec2f7c31ab90f5e01775c93d7b76075ddb3fea495b9931"
+tresc = "§ 5. Przepisy § 1 pkt 1 i § 4 w części dotyczącej pracownika, który ukończył 50 rok życia, dotyczą niezdolności pracownika do pracy przypadającej po roku kalendarzowym, w którym pracownik ukończył 50 rok życia."

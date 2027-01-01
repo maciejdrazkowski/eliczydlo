@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-12-15
+eli_tekstu = "MP/2025/1252"
+stan_prawny = 2025-12-15
+sha256 = "90902746b9c3001f8dba302df66cf8a1488e8d659d569360123d9b53875517a5"
+tresc = "# MP 2025 poz. 1252 — tekst (z urzędowego PDF przez pdftotext -layout; do dosłownego cytatu zweryfikuj z PDF urzędowym)\n\nELI_TEXT_SOURCE_PDF=https://api.sejm.gov.pl/eli/acts/MP/2025/1252/text/O/M20251252.pdf\nUWAGA: text.html dla MP 2025 poz. 1252 jest PUSTE w API (textHTML=false) — poniżej tekst WYEKSTRAHOWANY z urzędowego PDF tego aktu (tekst ogłoszony). Sklejanie wierszy i dzielonych wyrazów jest automatyczne; linie „[przypis N)]\" to przypisy z dołu strony PDF. Do dosłownego cytatu: tekst MP 2025 poz. 1252 --pdf plik.pdf\n\nMONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 15 grudnia 2025 r.\n\nPoz. 1252\n\nOBWIESZCZENIE\n\nMINISTRA FINANSÓW I GOSPODARKI\n\nz dnia 12 grudnia 2025 r.\nw sprawie stawki odsetek za zwłokę od zaległości podatkowych, obniżonej stawki odsetek za zwłokę od zaległości podatkowych oraz podwyższonej stawki odsetek za zwłokę od zaległości podatkowych Na podstawie art. 56d ustawy z dnia 29 sierpnia 1997 r. – Ordynacja podatkowa (Dz. U. z 2025 r. poz. 111, z późn. zm.) ogłasza się, że:\n1) stawka odsetek za zwłokę od zaległości podatkowych wynosi 11 % kwoty zaległości w stosunku rocznym;\n2) obniżona stawka odsetek za zwłokę od zaległości podatkowych wynosi 5,50 % kwoty zaległości w stosunku rocznym;\n3) podwyższona stawka odsetek za zwłokę od zaległości podatkowych wynosi 16,50 % kwoty zaległości w stosunku rocznym.\n\nMinister Finansów i Gospodarki: wz. H. Majszczyk"

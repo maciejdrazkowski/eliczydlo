@@ -1,0 +1,112 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 11 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "b8c5552f13ad459993a750411a9d3287f4f802030252dfa9485c969e001ca19f"
+tresc = "1a. Przychody, o których mowa w art. 6 ust. 1, mogą być pomniejszone o 50 % składek na ubezpieczenie zdrowotne zapłaconych w roku podatkowym na podstawie ustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (Dz. U. z 2024 r. poz. 146, z późn. zm.):\n1) z tytułu pozarolniczej działalności gospodarczej opodatkowanej w formie ryczałtu od przychodów ewidencjonowanych,\n2) za osoby współpracujące z podatnikiem opodatkowanym w formie ryczałtu od przychodów ewidencjonowanych\n– jeżeli nie zostały zwrócone podatnikowi w jakiejkolwiek formie."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "af0d155fd2bab7b4fa39fc8758ba5bf1962f1bdadb5617615bd7d8bde6ac1f46"
+tresc = "1) 17 % przychodów osiąganych w zakresie wolnych zawodów;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "6fce5e86e74e3158f5b3febc7338cac1009e61c31f522bea19769f45fe3c0d42"
+tresc = "2) 15 % przychodów ze świadczenia usług:\na) reprodukcji komputerowych nośników informacji (PKWiU 18.20.30.,\nb) pośrednictwa w sprzedaży motocykli oraz części i akcesoriów do nich (PKWiU 45.40.40.,\nc) pośrednictwa w sprzedaży hurtowej (PKWiU grupa 46.,\nd) magazynowania i przechowywania cieczy i gazów (PKWiU 52.10.12., magazynowania i przechowywania towarów w strefach wolnocłowych (PKWiU ex 52.10.19., parkingowych (PKWiU 52.21.24., obsługi centrali wzywania radio-taxi (PKWiU ex 52.21.29., pilotowania na wodach morskich i przybrzeżnych (PKWiU ex 52.22.13., pilotowania na wodach śródlądowych (PKWiU ex 52.22.14.,\ne) licencyjnych związanych z:\n– nabywaniem praw do książek, broszur, ulotek, map itp. (PKWiU\n\n58.11.60.,\n– nabywaniem praw do korzystania z wykazów i list (np. adresowych,\n\ntelefonicznych) (PKWiU 58.12.30.,\n– nabywaniem praw do czasopism i pozostałych periodyków (PKWiU\n\n58.14.40.,\n– nabywaniem praw do pozostałych wyrobów drukowanych (PKWiU\n\n58.19.30.,\n– nabywaniem praw do korzystania z gier komputerowych (PKWiU\n\n58.21.40.,\n– nabywaniem praw do korzystania z programów komputerowych\n\n(PKWiU 58.29.50.,\nf) związanych ze sprzedażą miejsca reklamowego w wykazach i listach (np. adresowych, telefonicznych) (PKWiU 58.12.40.,\ng) (uchylona)\nh) związanych z nadawaniem programów ogólnodostępnych i abonamentowych (PKWiU dział 60),\ni) przetwarzania danych (PKWiU ex 63.11., przesyłania strumieni wideo przez Internet (PKWiU 59.11.25., przesyłania strumieni audio przez Internet (PKWiU 59.20.36., agencji informacyjnych (PKWiU 63.91. oraz pozostałych w zakresie informacji, gdzie indziej niesklasyfikowanych (PKWiU 63.,\nj) finansowych i ubezpieczeniowych (PKWiU sekcja K), innych niż świadczone w ramach wolnych zawodów,\nk) związanych z obsługą nieruchomości, świadczonych na zlecenie (PKWiU 68.,\nl) prawnych, rachunkowo-księgowych i doradztwa podatkowego (PKWiU dział 69), innych niż świadczone w ramach wolnych zawodów,\nm) firm centralnych (head office); usług doradztwa związanych z zarządzaniem (PKWiU ex dział 70), z wyjątkiem usług doradztwa związanych z zarządzaniem rynkiem rybnym (PKWiU 70.22.16.), innych niż świadczone w ramach wolnych zawodów,\nn) (uchylona)\no) reklamowych; usług badania rynku i opinii publicznej (PKWiU dział 73),\np) (uchylona)\nq) fotograficznych (PKWiU 74.,\nr) tłumaczeń pisemnych i ustnych (PKWiU 74., innych niż świadczone w ramach wolnych zawodów,\ns) związanych z zatrudnieniem (PKWiU dział 78),\nt) przez organizatorów turystyki, pośredników i agentów turystycznych oraz pozostałych usług rezerwacji i usług z nią związanych (PKWiU dział 79),\nu) detektywistycznych i ochroniarskich (PKWiU dział 80), z wyjątkiem robót związanych z instalowaniem systemów przeciwpożarowych i przeciwwłamaniowych z późniejszym monitoringiem,\nv) obsługi nieruchomości wykonywanych na zlecenie, polegających m.in. na utrzymaniu porządku w budynkach, kontroli systemów ogrzewania, wentylacji, klimatyzacji, wykonywaniu drobnych napraw (PKWiU 81.10.10., dezynfekcji i tępienia szkodników (PKWiU 81.29.11., związanych ze wspomaganiem prowadzenia działalności gospodarczej, gdzie indziej niesklasyfikowane (PKWiU 82., centrów telefonicznych (call center) (PKWiU 82.20.10., powielania (PKWiU 82.19.11., związanych z organizowaniem kongresów, targów i wystaw (PKWiU 82.,\nw) (uchylona)\nx) w zakresie pomocy społecznej bez zakwaterowania (PKWiU ex dział 88), z wyłączeniem usług pomocy społecznej bez zakwaterowania w zakresie odwiedzania i pomocy domowej świadczonych osobom niepełnosprawnym (PKWiU 88.10., usług pomocy społecznej bez zakwaterowania w zakresie opieki dziennej świadczonych osobom dorosłym niepełnosprawnym (PKWiU 88.10., usług pomocy społecznej bez zakwaterowania w zakresie opieki dziennej nad dziećmi, z wyłączeniem opieki nad dziećmi niepełnosprawnymi (PKWiU 88.91., usług pomocy społecznej bez zakwaterowania w zakresie opieki dziennej nad dziećmi i młodzieżą niepełnosprawną (PKWiU 88.91., usług pomocy społecznej bez zakwaterowania świadczonych przez opiekunki do dzieci (PKWiU 88.91., pozostałych usług pomocy społecznej bez zakwaterowania, gdzie indziej niesklasyfikowane (PKWiU 88.99.,\ny) kulturalnych i rozrywkowych (PKWiU dział 90),\nz) związanych ze sportem, rozrywką i rekreacją (PKWiU dział 93);"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 2a"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "15b0311ae4d5da4759a4c482072dfb46e9ab7df34156f417b741e3dc21420e4f"
+tresc = "2a) 14 % przychodów ze świadczenia usług:\na) w zakresie opieki zdrowotnej (PKWiU dział 86),\nb) architektonicznych i inżynierskich; usług badań i analiz technicznych (PKWiU dział 71),\nc) w zakresie specjalistycznego projektowania (PKWiU 74.;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 2b"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "3d79369fc2e0e628c5d942c3d56f675b38a0a3de04e6498208641e1ebb7c39de"
+tresc = "2b) 12 % przychodów ze świadczenia usług:\na) związanych z wydawaniem:\n– pakietów gier komputerowych (PKWiU ex 58.21.10., z wyłączeniem\n\npublikowania gier komputerowych w trybie on-line,\n– pakietów oprogramowania systemowego (PKWiU 58.29.,\n– pakietów oprogramowania użytkowego (PKWiU 58.29.,\n– oprogramowania komputerowego pobieranego z Internetu (PKWiU ex\n\n58.29., z wyłączeniem pobierania oprogramowania w trybie on-line,\nb) związanych z doradztwem w zakresie sprzętu komputerowego (PKWiU 62.02.10., związanych z oprogramowaniem (PKWiU ex 62.01., objętych grupowaniem „Oryginały oprogramowania komputerowego” (PKWiU 62.01., związanych z doradztwem w zakresie oprogramowania (PKWiU ex 62., w zakresie instalowania oprogramowania (PKWiU ex 62.09.20., związanych z zarządzaniem siecią i systemami informatycznymi (PKWiU 62.03.;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "af2cf812c65527a891e096b1769fd5a20193c1b025e0c54f75f3573bb033c8a1"
+tresc = "3) 10 % przychodów ze świadczenia usług w zakresie kupna i sprzedaży nieruchomości na własny rachunek (PKWiU 68.10.;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "4fe0fc1bdffe7abd552e074551d91d161193f550e7d0986f965b0941c072693a"
+tresc = "4) 8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:\na) przychodów, o których mowa w art. 6 ust. 1a,\nb) przychodów, o których mowa w art. 14 ust. 2 pkt 11 ustawy o podatku dochodowym,\nc) świadczenia usług związanych z zakwaterowaniem (PKWiU dział 55),\nd) świadczenia usług wynajmu i obsługi nieruchomości własnych lub dzierżawionych (PKWiU 68.20.,\ne) wykonywania usług w zakresie badań naukowych i prac rozwojowych (PKWiU dział 72),\nf) wynajmu i dzierżawy:\n– samochodów osobowych i furgonetek, bez kierowcy (PKWiU\n\n77.11.10.,\n– pozostałych pojazdów samochodowych (z wyłączeniem motocykli),\n\nbez kierowcy (PKWiU 77.12.,\n– środków transportu wodnego bez załogi (PKWiU 77.34.10.,\n– środków transportu lotniczego bez załogi (PKWiU 77.35.10.,\n– pojazdów szynowych (bez obsługi) (PKWiU 77.39.11.,\n– kontenerów (PKWiU 77.39.12.,\n– motocykli, przyczep kempingowych i samochodów z częścią\n\nmieszkalną, bez kierowcy (PKWiU 77.39.13.,\n– własności intelektualnej i podobnych produktów z wyłączeniem prac\n\nchronionych prawem autorskim (PKWiU 77.,\ng) świadczenia usług pomocy społecznej z zakwaterowaniem (PKWiU dział 87);"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "bb456d9799ee03d4376650c9dc37c75cc14b9cfae818442e976aa0413c55ba25"
+tresc = "5) 8,5 %:\na) przychodów z działalności usługowej, w tym przychodów z działalności gastronomicznej w zakresie sprzedaży napojów o zawartości alkoholu powyżej 1,5 %, z zastrzeżeniem pkt 1–4 oraz 6–8,\nb) przychodów ze świadczenia usług związanych ze zwalczaniem pożarów i zapobieganiem pożarom (PKWiU 84.25.11.,\nc) przychodów ze świadczenia usług w zakresie edukacji (PKWiU dział 85),\nd) przychodów ze świadczenia usług związanych z działalnością bibliotek, archiwów, muzeów oraz pozostałych usług w zakresie kultury (PKWiU dział 91),\ne) przychodów z działalności polegającej na wytwarzaniu przedmiotów (wyrobów) z materiału powierzonego przez zamawiającego,\nf) prowizji uzyskanej przez komisanta ze sprzedaży na podstawie umowy komisu,\ng) prowizji uzyskanej przez kolportera prasy na podstawie umowy o kolportaż prasy,\nh) przychodów, o których mowa w art. 14 ust. 2 pkt 12 ustawy o podatku dochodowym;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "8421d6cf3dfb84183a4d4b1ef281f88c422acea9e9611dfa88201b22cbe22d6f"
+tresc = "6) 5,5 %:\na) przychodów z działalności wytwórczej, robót budowlanych lub w zakresie przewozów ładunków taborem samochodowym o ładowności powyżej 2 ton,\nb) prowizji uzyskanej z działalności handlowej w zakresie sprzedaży jednorazowych biletów komunikacji miejskiej, znaczków do biletów miesięcznych, znaczków pocztowych, żetonów i kart magnetycznych do automatów,\nc) przychodów, o których mowa w art. 14 ust. 2 pkt 14 ustawy o podatku dochodowym;"
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1 pkt 7"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "2fc526615c626698a7fd18e262660ae06bc7e51be7b810c7251e1c52e733078b"
+tresc = "7) 3,0 % przychodów:\na) z działalności gastronomicznej, z wyjątkiem przychodów ze sprzedaży napojów o zawartości alkoholu powyżej 1,5 %,\nb) z działalności usługowej w zakresie handlu, z zastrzeżeniem pkt 2 i 3,\nc) ze świadczenia usług związanych z produkcją zwierzęcą (PKWiU 01.62.10.,\nd) z działalności rybaków morskich i zalewowych w zakresie sprzedaży ryb i innych surowców pochodzących z własnych połowów, z wyjątkiem sprzedaży konserw oraz prezerw z ryb i innych surowców z połowów,\ne) o których mowa w art. 14 ust. 2 pkt 2, 5–10 i 19–21 ustawy o podatku dochodowym,\nf) z odpłatnego zbycia ruchomych składników majątku wykorzystywanych w pozarolniczej działalności gospodarczej, nawet jeżeli przed zbyciem zostały wycofane z tej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat, będących:\n– środkami trwałymi podlegającymi ujęciu w wykazie środków trwałych\n\noraz wartości niematerialnych i prawnych,\n– składnikami majątku, o których mowa w art. 22d ust. 1 ustawy\n\no podatku dochodowym, z wyłączeniem składników, których wartość\n\npoczątkowa, ustalona zgodnie z art. 22g ustawy o podatku\n\ndochodowym, nie przekracza 1500 zł,\n– składnikami majątku, które ze względu na przewidywany okres\n\nużywania równy rokowi lub krótszy niż rok nie zostały zaliczone do\n\nśrodków trwałych albo wartości niematerialnych i prawnych,\ng) z odpłatnego zbycia ruchomych składników majątku przedsiębiorstwa w spadku;"
+
+[[jednostka]]
+jednostka = "art. 15 ust. 12"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "e014219dd0ab22896135d1fe3b5e7c86c7023ed04432a6ce71bf11c8df7b8d80"
+tresc = "12. Podmioty, o których mowa w ust. 1, prowadzące ewidencję lub wykaz środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić tę ewidencję i wykaz przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego tę ewidencję i wykaz po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym mowa w art. 21 ust. 2 pkt 2, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 ustawy – Ordynacja podatkowa, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 ustawy – Ordynacja podatkowa."

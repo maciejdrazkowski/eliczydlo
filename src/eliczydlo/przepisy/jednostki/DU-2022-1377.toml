@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2022-06-30
+eli_tekstu = "DU/2022/1377"
+stan_prawny = 2022-06-30
+sha256 = "55e91d96f24482997b1cd56dcf21db05f42dfea556d26b51ac163d73a72945ab"
+tresc = "§ 1.\n\nWynagrodzenie z tytułu terminowego wpłacania podatków na rzecz budżetu państwa w przypadku:\n\n1)\n\npłatnika wynosi 0,3% kwoty tych podatków pobranych przez płatnika;\n\n2)\n\ninkasenta wynosi 0,1% kwoty tych podatków pobranych przez inkasenta."

@@ -1,0 +1,52 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 18 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "db2f2e3128223b998ba8b0bbe5febee74c71b6097534a786a98fa40ec8ecc330"
+tresc = "1. Przedsiębiorca będący osobą fizyczną, który podejmuje działalność gospodarczą po raz pierwszy albo podejmuje ją ponownie po upływie co najmniej 60 miesięcy od dnia jej ostatniego zawieszenia lub zakończenia i nie wykonuje jej na rzecz byłego pracodawcy, na rzecz którego przed dniem rozpoczęcia działalności gospodarczej w bieżącym lub w poprzednim roku kalendarzowym wykonywał w ramach stosunku pracy lub spółdzielczego stosunku pracy czynności wchodzące w zakres wykonywanej działalności gospodarczej, nie podlega obowiązkowym ubezpieczeniom społecznym przez okres 6 miesięcy od dnia podjęcia działalności gospodarczej."
+
+[[jednostka]]
+jednostka = "art. 19 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "ebefb1d671ad4681322c9085e4e73591a3599bea811b607065a14704b15dc262"
+tresc = "2) jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł lub równowartość tej kwoty, przy czym transakcje w walutach obcych przelicza się na złote według średniego kursu walut obcych ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień dokonania transakcji."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "cbcb88f32f51f14ab0ab50cc1d0ad62d8856a6004623ffb8ce9aede327dbaf53"
+tresc = "1. Przedsiębiorca wpisany do Centralnej Ewidencji i Informacji o Działalności Gospodarczej może zawiesić wykonywanie działalności gospodarczej na czas nieokreślony albo określony, niekrótszy jednak niż 30 dni."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "340ada1c4dc5b06c1b86f5581ab29ae71a4135c9748e2aa008b5044d0f9ca1a1"
+tresc = "2. Przedsiębiorca wpisany do rejestru przedsiębiorców Krajowego Rejestru Sądowego może zawiesić wykonywanie działalności gospodarczej na okres od 30 dni do 24 miesięcy."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "4398478b7d432f9da0c3365701de40f458b6fe8c8df167680894cfdc702a596c"
+tresc = "3. Jeżeli okres zawieszenia wykonywania działalności gospodarczej obejmuje wyłącznie pełny miesiąc luty danego roku kalendarzowego, za minimalny okres zawieszenia wykonywania działalności gospodarczej przyjmuje się liczbę dni miesiąca lutego przypadającą w danym roku kalendarzowym."

@@ -1,0 +1,699 @@
+[[fakt]]
+klucz = "place.swiadczenie_rodzicielskie_miesieczne"
+nazwa = "Miesięczne świadczenie rodzicielskie"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240): 1000,00 zł miesięcznie; próg podwyższenia zasiłku macierzyńskiego z art. 31 ust. 3a ustawy zasiłkowej"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "1000.00"
+podstawy = [{ eli = "DU/2003/2255", jednostka = "art. 17c ust. 5" }, { eli = "DU/1999/636", jednostka = "art. 31 ust. 3a" }]
+
+[[fakt]]
+klucz = "place.chorobowe_limit_dni"
+nazwa = "Limit dni zasiłku chorobowego w roku kalendarzowym"
+jednostka = "DNI"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 92 § 1 pkt 1 Kodeksu pracy (33 dni w roku kalendarzowym)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "33"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 92 § 1 pkt 1" }]
+
+[[fakt]]
+klucz = "place.chorobowe_limit_dni_po_50"
+nazwa = "Limit dni zasiłku chorobowego w roku po 50 roku życia"
+jednostka = "DNI"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 92 § 1 pkt 1 i § 5 Kodeksu pracy (14 dni w roku kalendarzowym dla pracownika, który ukończył 50 lat, w latach po roku ukończenia 50 lat)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "14"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 92 § 1 pkt 1" }, { eli = "DU/1974/141", jednostka = "art. 92 § 5" }]
+
+[[fakt]]
+klucz = "place.ppk_wplata_pracodawcy_stawka"
+nazwa = "Wpłata podstawowa PPK podmiotu zatrudniającego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa podmiotu zatrudniającego, 1,5%)"
+
+# Stary rejestr: od 2019-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 26 ust. 1" }]
+
+[[fakt]]
+klucz = "place.ppk_wplata_uczestnika_stawka"
+nazwa = "Wpłata podstawowa PPK uczestnika"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa uczestnika, 2%)"
+
+# Stary rejestr: od 2019-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 27 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_chorobowy_stopa"
+nazwa = "Stopa zasiłku chorobowego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 1 ustawy zasiłkowej (80 % podstawy wymiaru zasiłku chorobowego)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.80"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 11 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_chorobowy_stopa_100"
+nazwa = "Stopa zasiłku chorobowego w przypadkach stu procent"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 2 ustawy zasiłkowej (100 % podstawy w przypadkach z tego ustępu)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "1.00"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 11 ust. 2" }]
+
+[[fakt]]
+klucz = "place.dni_miesiaca_zasilkowego"
+nazwa = "Liczba dni miesiąca zasiłkowego"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 5 ustawy zasiłkowej (miesiąc zasiłkowy to 30 dni)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "30"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 11 ust. 5" }, { eli = "DU/1999/636", jednostka = "art. 36 ust. 3" }]
+
+[[fakt]]
+klucz = "place.zasilek_miesiecy_podstawy"
+nazwa = "Liczba miesięcy podstawy wymiaru zasiłku"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 36 ust. 1 ustawy zasiłkowej (12 miesięcy przed miesiącem niezdolności)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "12"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 36 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_odliczenie_od_przychodu"
+nazwa = "Odliczenie od przychodu niepracownika przy zasiłku"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 pkt 4 ustawy zasiłkowej (13,71 % przychodu niepracownika)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.1371"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 3 pkt 4" }, { eli = "DU/1999/636", jednostka = "art. 45 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_prog_liczby_ubezpieczonych"
+nazwa = "Liczba ubezpieczonych od której płatnik wypłaca zasiłek"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 61 ust. 1 pkt 1 ustawy zasiłkowej (płatnik zgłaszający powyżej 20 ubezpieczonych wypłaca zasiłki)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "20"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 61 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_wypadkowy_stopa"
+nazwa = "Stopa zasiłku wypadkowego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 9 ust. 1 ustawy wypadkowej (100 % podstawy wymiaru zasiłku wypadkowego)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-11-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1644"
+wartosc = "1.00"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 9 ust. 1" }]
+
+[[fakt]]
+klucz = "place.wynagrodzenie_platnika_stopa"
+nazwa = "Stopa wynagrodzenia płatnika za wypłatę świadczeń"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 1 rozporządzenia o wypłacie wynagrodzenia płatnikom składek (0,1 % wypłaconych świadczeń, DU/1998/1005)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 1999-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1998/1005", jednostka = "§ 1" }
+wartosc = "0.001"
+podstawy = [{ eli = "DU/1998/1005", jednostka = "§ 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_macierzynski_stopa_100"
+nazwa = "Stopa zasiłku macierzyńskiego, sto procent"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 1 ustawy zasiłkowej (100 % za urlop macierzyński i ojcowski)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "1.00"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_macierzynski_stopa_rodzicielski"
+nazwa = "Stopa zasiłku macierzyńskiego za urlop rodzicielski"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 2 ustawy zasiłkowej (70 % za urlop rodzicielski)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.70"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 2" }]
+
+[[fakt]]
+klucz = "place.zasilek_macierzynski_stopa_art_30a"
+nazwa = "Stopa zasiłku macierzyńskiego przy wniosku z art. 30a"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 3 ustawy zasiłkowej (81,5 % przy wniosku z art. 30a)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.815"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 3" }]
+
+[[fakt]]
+klucz = "place.fep_stawka"
+nazwa = "Stawka składki na Fundusz Emerytur Pomostowych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696): 1,5 % podstawy wymiaru składki na FEP; podstawa z art. 36 ust. 2-3 to podstawa emerytalna i rentowa po limicie z art. 19 ust. 1 ustawy o systemie ubezpieczeń społecznych. Płatnik finansuje składkę w całości (art. 36 ust. 4)."
+
+# Stary rejestr: od 2009-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2024-10-30
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/1696"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/2008/1656", jednostka = "art. 36 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_opiekunczy_stopa"
+nazwa = "Stopa zasiłku opiekuńczego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 35 ust. 1 ustawy zasiłkowej (80 % podstawy zasiłku opiekuńczego)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.80"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 35 ust. 1" }]
+
+[[termin]]
+klucz = "place.zasilek_termin_wniosku_30a_dni"
+nazwa = "Termin wniosku o zasiłek po porodzie"
+gdzie_szukac = "art. 30a ust. 1 ustawy zasiłkowej (wniosek niepóźniej niż 21 dni po porodzie)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wzor = { typ = "po_dniach", liczba = 21 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 30a ust. 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_opieka_limit_grupa_a"
+nazwa = "Limit dni opieki nad dzieckiem, grupa A"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 33 ust. 1 pkt 1 ustawy zasiłkowej (60 dni w roku, dzieci z art. 32 ust. 1 pkt 1 i 2)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "60"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 33 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "place.zasilek_opieka_limit_grupa_b"
+nazwa = "Limit dni opieki nad dzieckiem, grupa B"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 33 ust. 1 pkt 1a ustawy zasiłkowej (30 dni w roku, dzieci z art. 32 ust. 1 pkt 2a i 2b)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "30"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 33 ust. 1 pkt 1a" }]
+
+[[fakt]]
+klucz = "place.zasilek_opieka_limit_grupa_c"
+nazwa = "Limit dni opieki nad dzieckiem, grupa C"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 33 ust. 1 pkt 2 ustawy zasiłkowej (14 dni w roku, inni członkowie rodziny)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "14"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 33 ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "place.zasilek_opieka_limit_laczny"
+nazwa = "Łączny limit dni opieki w roku"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 33 ust. 2 ustawy zasiłkowej (łącznie 60 dni w roku)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "60"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 33 ust. 2" }]
+
+[[fakt]]
+klucz = "place.zasilek_opieka_limit_bez_grupy_a"
+nazwa = "Limit dni opieki bez grupy A"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 33 ust. 2 ustawy zasiłkowej (30 dni w roku, bez grupy A)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "30"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 33 ust. 2" }]
+
+[[fakt]]
+klucz = "place.zasilek_opieka_chore_dziecko_wiek_lat"
+nazwa = "Wiek chorego dziecka uprawniający do opieki"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 34 zdanie drugie ustawy zasiłkowej (chore dziecko do 2 lat)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "2"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 34" }]
+
+[[fakt]]
+klucz = "place.ekwiwalent_dzielnik"
+nazwa = "Dzielnik współczynnika ekwiwalentu za urlop"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 19 ust. 2 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14, dzielnik 12)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 1999-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/14", jednostka = "§ 19 ust. 2" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1997/14", jednostka = "§ 19 ust. 2" }]
+
+[[fakt]]
+klucz = "place.ppk_cykl_rezygnacji_lat"
+nazwa = "Długość cyklu do rezygnacji z PPK"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 5 ustawy o pracowniczych planach kapitałowych (co 4 lata)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "4"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 23 ust. 5" }]
+
+[[fakt]]
+klucz = "place.ppk_rok_poczatku_cyklu"
+nazwa = "Rok początku cyklu PPK"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 144 pkt 4 ustawy o pracowniczych planach kapitałowych (1 stycznia 2023 r.)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "2023"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 144 pkt 4" }]
+
+[[fakt]]
+klucz = "place.student_wiek_do_ukonczenia"
+nazwa = "Wiek, do którego student podlega ubezpieczeniom"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (student do 26 lat)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wartosc = "26"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 6 ust. 4" }]
+
+[[fakt]]
+klucz = "place.wypadkowa_prog_ubezpieczonych"
+nazwa = "Liczba ubezpieczonych od której ZUS ustala stopę wypadkową"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28 ust. 2 ustawy wypadkowej (co najmniej 10 ubezpieczonych, stopę ustala ZUS)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2025-11-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1644"
+wartosc = "10"
+podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 2" }]
+
+[[termin]]
+klucz = "place.wynagrodzenie_termin_wyplaty_dnia"
+nazwa = "Termin wypłaty wynagrodzenia"
+gdzie_szukac = "art. 85 § 2 Kodeksu pracy (do 10. dnia następnego miesiąca)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 10 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 85 § 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "place.pfron_stawka_wplaty"
+nazwa = "Stawka wpłaty na PFRON"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 ustawy o rehabilitacji (tekst jednolity DU/2026/884, sprawdzony w ELI)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/884"
+wartosc = "0.4065"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 21 ust. 1" }]
+
+[[fakt]]
+klucz = "place.pfron_prog_zatrudnienia"
+nazwa = "Próg zatrudnienia osób z niepełnosprawnościami"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 ustawy o rehabilitacji (tekst jednolity DU/2026/884)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/884"
+wartosc = "25"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 21 ust. 1" }]
+
+[[fakt]]
+klucz = "place.pfron_wskaznik_zatrudnienia"
+nazwa = "Wskaźnik zatrudnienia osób z niepełnosprawnościami"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 i 2 ustawy o rehabilitacji (tekst jednolity DU/2026/884)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-06-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/884"
+wartosc = "0.06"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 21 ust. 1" }, { eli = "DU/1997/776", jednostka = "art. 21 ust. 2" }]
+
+[[termin]]
+klucz = "place.pfron_dzien_wplaty"
+nazwa = "Termin wpłaty na PFRON"
+gdzie_szukac = "art. 49 ust. 2 ustawy o rehabilitacji (tekst jednolity DU/2026/884)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-06-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/884"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 49 ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "place.przecietne_kwartalne_pfron"
+nazwa = "Przeciętne wynagrodzenie kwartalne dla PFRON"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "komunikat Prezesa GUS o przeciętnym wynagrodzeniu w kwartale (M.P.), art. 20 pkt 2 ustawy o emeryturach i rentach z FUS; nowy komunikat co kwartał, wejście od pierwszego dnia miesiąca po ogłoszeniu"
+
+# Stary rejestr: od 2026-03-01 do 2026-05-31.
+[[fakt.wersja]]
+od = 2026-03-01
+do = 2026-05-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/194", jednostka = "poz. 194" }
+wartosc = "9197.79"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 2 pkt 4" }, { eli = "DU/1998/1118", jednostka = "art. 20 pkt 2" }, { eli = "MP/2026/194", jednostka = "poz. 194" }]
+
+# Stary rejestr: od 2026-06-01 do 2026-08-31.
+[[fakt.wersja]]
+od = 2026-06-01
+do = 2026-08-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/457", jednostka = "poz. 457" }
+wartosc = "9562.88"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 2 pkt 4" }, { eli = "DU/1998/1118", jednostka = "art. 20 pkt 2" }, { eli = "MP/2026/457", jednostka = "poz. 457" }]
+
+# Stary rejestr: od 2026-09-01 do 2026-11-30.
+[[fakt.wersja]]
+od = 2026-09-01
+do = 2026-11-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/779", jednostka = "poz. 779" }
+wartosc = "9233.13"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 2 pkt 4" }, { eli = "DU/1998/1118", jednostka = "art. 20 pkt 2" }, { eli = "MP/2026/779", jednostka = "poz. 779" }]
+
+# Stary rejestr: od 2026-12-01 do 2027-02-28.
+[[fakt.wersja]]
+od = 2026-12-01
+do = 2027-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1122", jednostka = "poz. 1122" }
+wartosc = "9317.01"
+podstawy = [{ eli = "DU/1997/776", jednostka = "art. 2 pkt 4" }, { eli = "DU/1998/1118", jednostka = "art. 20 pkt 2" }, { eli = "MP/2026/1122", jednostka = "poz. 1122" }]
+
+[[fakt]]
+klucz = "place.zfss_prog_etatow"
+nazwa = "Próg etatów uprawniający do ZFŚS"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1994/163", jednostka = "art. 3 ust. 1" }
+wartosc = "50"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 3 ust. 1" }]
+
+[[fakt]]
+klucz = "place.zfss_procent_odpisu"
+nazwa = "Procent odpisu na ZFŚS"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 5 ust. 2 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1994/163", jednostka = "art. 5 ust. 2" }
+wartosc = "0.375"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 5 ust. 2" }]
+
+[[fakt]]
+klucz = "place.zfss_procent_pierwszej_raty"
+nazwa = "Procent pierwszej raty pożyczki z ZFŚS"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 2 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1994/163", jednostka = "art. 6 ust. 2" }
+wartosc = "0.75"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 6 ust. 2" }]
+
+[[fakt]]
+klucz = "place.zfss_przecietne_rok"
+nazwa = "Przeciętne wynagrodzenie w roku dla ZFŚS"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Prezesa GUS o przeciętnym wynagrodzeniu w gospodarce narodowej w roku poprzednim (M.P., art. 5 ust. 7 ustawy o ZFŚS); za 2026 r. dopiero w obwieszczeniu z 2027 r."
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/232", jednostka = "poz. 232" }
+wartosc = "7770.04"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 5 ust. 2" }, { eli = "DU/1994/163", jednostka = "art. 5 ust. 7" }, { eli = "MP/2026/232", jednostka = "poz. 232" }]
+
+[[fakt]]
+klucz = "place.zfss_przecietne_ii_polrocze"
+nazwa = "Przeciętne wynagrodzenie w drugim półroczu dla ZFŚS"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "obwieszczenie Prezesa GUS o przeciętnym wynagrodzeniu w gospodarce narodowej w drugim półroczu roku poprzedniego (M.P., art. 5 ust. 7 ustawy o ZFŚS)"
+
+# Stary rejestr: od 2026-01-01 do 2026-12-31.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/232", jednostka = "poz. 232" }
+wartosc = "7848.60"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 5 ust. 2" }, { eli = "DU/1994/163", jednostka = "art. 5 ust. 7" }, { eli = "MP/2026/232", jednostka = "poz. 232" }]
+
+[[termin]]
+klucz = "place.ppk_wplaty_dzien"
+nazwa = "Termin wpłaty PPK"
+gdzie_szukac = "art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych (DU/2018/2215)"
+
+# Stary rejestr: od nieznanego początku do bez końca.
+[[termin.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 28 ust. 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "poz. 1122"
+
+[[jednostka.wersja]]
+od = 2026-11-10
+eli_tekstu = "MP/2026/1122"
+stan_prawny = 2026-11-10
+sha256 = "cd60007799ec35d0b7c95538408cd3bb240e2880d0ed04bd2e09a9ef97c8ce1d"
+tresc = "# MP 2026 poz. 1122 — tekst (z urzędowego PDF przez pdftotext; wiersze połączone automatycznie; do cytatu zweryfikuj z PDF urzędowym)\n\nELI_TEXT_SOURCE_PDF=https://api.sejm.gov.pl/eli/acts/MP/2026/1122/text/O/M20261122.pdf\n\nstan prawny na 2026-11-10\n\nMONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 10 listopada 2026 r.\nPoz. 1122\n\nK O M UN IK A T\nPR E Z ES A G ŁÓ WN EG O UR Z Ę DU S T AT Y S T YC ZN E G O z dnia 9 listopada 2026 r.\nw sprawie przeciętnego wynagrodzenia w trzecim kwartale 2026 r.\nNa podstawie art. 20 pkt 2 ustawy z dnia 17 grudnia 1998 r. o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych\n(Dz. U. z 2025 r. poz. 1749 oraz z 2026 r. poz. 26 i 425) ogłasza się, że przeciętne wynagrodzenie w trzecim kwartale 2026 r.\nwyniosło 9317,01 zł.\nPrezes Głównego Urzędu Statystycznego: M. Cierpiał-Wolan"

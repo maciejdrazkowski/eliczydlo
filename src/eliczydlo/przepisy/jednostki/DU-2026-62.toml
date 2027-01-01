@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 25"
+
+[[jednostka.wersja]]
+od = 2026-01-20
+eli_tekstu = "DU/2026/62"
+stan_prawny = 2026-01-20
+sha256 = "df7d6f2c480b1230185dbf710927997941cbf57da33a42d2e84e9633cd89c088"
+tresc = "Art. 25. Zgodnie z art. 260 ustawy z dnia 20 marca 2025 r. o rynku pracy i służbach zatrudnienia (Dz. U. poz. 620, 1746 i 1794) ustala się wysokość obowiązkowej składki na Fundusz Pracy, która wynosi 1,0 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 259 ust. 1 wymienionej ustawy."
+
+[[jednostka]]
+jednostka = "art. 26"
+
+[[jednostka.wersja]]
+od = 2026-01-20
+eli_tekstu = "DU/2026/62"
+stan_prawny = 2026-01-20
+sha256 = "b421e8461176d3adb3017a15804a58964a15c155f1a6525cefcd63372ece2984"
+tresc = "Art. 26. Zgodnie z art. 4 ust. 2 ustawy z dnia 23 października 2018 r. o Funduszu Solidarnościowym (Dz. U. z 2024 r. poz. 1848) ustala się wysokość obowiązkowej składki na Fundusz Solidarnościowy, która wynosi 1,45 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 259 ust. 1 ustawy wymienionej w art. 25."
+
+[[jednostka]]
+jednostka = "art. 27"
+
+[[jednostka.wersja]]
+od = 2026-01-20
+eli_tekstu = "DU/2026/62"
+stan_prawny = 2026-01-20
+sha256 = "f9911ebdb0959e24d28e1dd5eb89bda7baff0ae7c206ee1b81c254367643f904"
+tresc = "Art. 27. Zgodnie z art. 29 ust. 2 ustawy z dnia 13 lipca 2006 r. o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy (Dz. U. z 2025 r. poz. 433 i 620) ustala się wysokość obowiązkowej składki na Fundusz Gwarantowanych Świadczeń Pracowniczych, która wynosi 0,10 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe, określonej w art. 29 ust. 1 wymienionej ustawy."
