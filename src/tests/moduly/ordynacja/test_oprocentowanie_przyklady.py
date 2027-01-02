@@ -365,3 +365,34 @@ def test_przyklad_4_16_stwierdzenie_bez_wniosku_brak_daty() -> None:
     assert blad.value.kod == "ordynacja.brak_daty_nadplaty"
     assert blad.value.pole == "wniosek"
     assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. a") in {(p.eli, p.jednostka) for p in blad.value.przepisy}
+
+
+def _podstawy_przysluguje(dane: DaneOprocentowania) -> set[tuple[str, str]]:
+    return {(p.eli, p.jednostka) for p in _policz(dane).ustalenie("przysluguje").przepisy}
+
+
+def test_korekta_bez_decyzji_podstawa_zalezy_od_dnia_wniosku() -> None:
+    # Przed 1.10.2026 korekta bez decyzji ma art. 78 § 3 pkt 3 lit. c (DU/2025/111),
+    # od 1.10.2026 pkt 3b lit. a (DU/2026/622).
+    przed = _podstawy_przysluguje(
+        _dane(Z.KOREKTA_BEZ_DECYZJI, date(2026, 4, 1), wniosek=date(2026, 4, 1), zwrot=date(2026, 6, 30)))
+    po = _podstawy_przysluguje(
+        _dane(Z.KOREKTA_BEZ_DECYZJI, date(2026, 10, 1), wniosek=date(2026, 10, 1), zwrot=date(2026, 12, 1)))
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. c") in przed
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3b lit. a") not in przed
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3b lit. a") in po
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. c") not in po
+
+
+def test_stwierdzenie_podstawa_zalezy_od_dnia_wniosku() -> None:
+    # Przed 1.10.2026 stwierdzenie ma lit. a (30 dni od decyzji) i lit. b (2 miesiące bez decyzji),
+    # od 1.10.2026 tylko lit. a.
+    przed = _podstawy_przysluguje(_dane(
+        Z.STWIERDZENIE, date(2026, 4, 1), wniosek=date(2026, 4, 1), decyzja=date(2026, 6, 1),
+        zwrot=date(2026, 7, 1)))
+    po = _podstawy_przysluguje(_dane(
+        Z.STWIERDZENIE, date(2026, 10, 1), wniosek=date(2026, 10, 1), decyzja=date(2026, 11, 1),
+        zwrot=date(2026, 12, 1)))
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. b") in przed
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. b") not in po
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. a") in po

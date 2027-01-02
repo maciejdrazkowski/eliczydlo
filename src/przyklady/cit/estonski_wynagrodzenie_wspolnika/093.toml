@@ -88,3 +88,17 @@ dochod = "0.00"
 [autor]
 sesja = "575-G8-Firma"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B102"
+dzien = 2027-01-02
+skrot = "e12d4adaaed5a031f2a669f02816bee38389c7900e052b61d6e26911be5ffa9f"
+podstawy = ["DU/1992/86 art. 28m ust. 4 pkt 1", "DU/1992/86 art. 28c pkt 2a", "MP/2025/1118 obwieszczenie PGUS o przeciętnym wynagrodzeniu w sektorze przedsiębiorstw"]
+rachunek = "min(5 × 8000.00 = 40000.00; 5 × 8854.61 = 44273.05) = 40000.00; max(0; 39999.00 − 40000.00) = 0.00."
+
+[sprawdzenie.wynik]
+"dochod" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2025/1118 poz. 1118. Tylko drugi rachunek podaje: MP/2025/1118 obwieszczenie PGUS o przeciętnym wynagrodzeniu w sektorze przedsiębiorstw."

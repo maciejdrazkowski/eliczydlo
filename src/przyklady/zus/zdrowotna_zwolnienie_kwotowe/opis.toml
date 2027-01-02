@@ -1,4 +1,4 @@
-pytanie = "Czy za dany miesiąc nie płaci się składki zdrowotnej z powodu zasiłku macierzyńskiego, który nie przekracza kwoty świadczenia rodzicielskiego?"
+pytanie = "Czy za dany miesiąc nie płaci się składki zdrowotnej z powodu zasiłku macierzyńskiego, który nie przekracza kwoty świadczenia rodzicielskiego? Chodzi o składkę osoby współpracującej albo wspólnika, a nie spółki. Cechy opisują firmę, przy SPOLKA_ZOO jest to wspólnik jednoosobowej spółki."
 dzien = "koniec_okresu"
 
 [pola]

@@ -15,14 +15,10 @@ odsetki_naliczone = "odsetki zaokrąglone do złotych od 50 groszy"
 odsetki = "odsetki do zapłaty, nie mniej niż zero"
 
 [ustalenia]
-w_progu = "czy odsetki nie przekraczają progu trzykrotności opłaty za polecenie"
+w_progu = "czy odsetki przed zaokrągleniem nie przekraczają trzykrotności opłaty za polecenie; równe progowi mieszczą się w nim, a do złotych zaokrągla się dopiero odsetki ponad progiem"
 
 [odmowy]
 "przepisy.brak_wartosci" = "dzień jest przed najstarszym przeczytanym tekstem, więc stawki na ten dzień nie ma"
-"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguly, stanu prawnego nie ma"
+"przepisy.brak_reguly" = "dzień przed 17.12.2024: program liczy od tego dnia, także gdy wcześniejszy tekst ustawy istnieje"
 "ordynacja.kwota_ujemna" = "kwota zaległości, surowe odsetki wcześniej albo odsetki wcześniej są ujemne"
 
-[[watpliwosc]]
-pole = "w_progu"
-jednostka = "art. 54 § 1 pkt 5 OP"
-opis = "Przepis porównuje wysokość odsetek z trzykrotnością opłaty i nie mówi o zaokrągleniu. Reguła porównuje odsetki przed zaokrągleniem. Drugi odczyt: porównać odsetki po zaokrągleniu do złotych (art. 63 § 1). Wtedy odsetki 8,6999 zł dają 9 zł, więcej niż próg 8,70 zł, i nie mieszczą się w progu."

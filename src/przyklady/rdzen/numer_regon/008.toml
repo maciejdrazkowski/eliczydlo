@@ -87,3 +87,14 @@ podstawy = [2]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B112"
+dzien = 2027-01-02
+skrot = "b78a46056ddec1c8a919a04491367c4232c0a88e8ee668b8fa98e3b532836ba0"
+podstawy = ["DU/2015/2009 § 12 ust. 8"]
+rachunek = "JEDNOSTKA_LOKALNA: pierwsze 9 cyfr 987654321 != regon_podmiotu 123456785 -> odmowa."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.regon_inny_podmiot"
+pole = "numer"

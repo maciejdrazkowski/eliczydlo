@@ -39,12 +39,12 @@ cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie,
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a:"
+jednostka = "art. 78 § 3 pkt 3 lit. b"
+cytat = "w terminie 2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty"
 
 [[rachunek]]
 krok = "termin_zwrotu.ustawowy"
@@ -102,5 +102,5 @@ z = ["dane.decyzja"]
 podstawy = [4]
 
 [autor]
-sesja = "E54-Nadplata"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

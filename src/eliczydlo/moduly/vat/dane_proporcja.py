@@ -32,7 +32,7 @@ class DaneProporcji:
     niereprezentatywna: bool
     # Ułamek podany przez podatnika, potrzebny tylko przy proporcji szacunkowej.
     szacunkowa: Decimal | None
-    # Uproszczenie z art. 90 ust. 10 dotyczy tylko sprzedaży.
+    # Uproszczenie z art. 90 ust. 10, przy działalności przez art. 86 ust. 2g.
     uproszczenie: bool
     # Podatek naliczony niepodlegający odliczeniu w skali roku, potrzebny tylko przy uproszczeniu do 100 %.
     nieodliczony_rok: Decimal | None

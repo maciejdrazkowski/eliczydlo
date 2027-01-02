@@ -169,6 +169,9 @@ OP_78_2 = Podstawa("DU/1997/926", "art. 78 § 2")
 OP_78_3_PKT_1 = Podstawa("DU/1997/926", "art. 78 § 3 pkt 1")
 OP_78_3_PKT_3_LIT_A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. a")
 OP_78_3_PKT_3_LIT_B = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. b")
+# Art. 78 § 3 pkt 3 lit. c w brzmieniu do 30.09.2026 (DU/2025/111): korekta bez decyzji,
+# gdy nadpłata nie została zwrócona w terminie z art. 77 § 1 pkt 6.
+OP_78_3_PKT_3_LIT_C = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. c")
 OP_78_3_PKT_3A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3a")
 OP_78_3_PKT_3B_LIT_A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3b lit. a")
 OP_78_3_PKT_3B_LIT_B = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3b lit. b")

@@ -1,0 +1,495 @@
+opis = "Podstawa 3000 zł w grudniu 2026 r., przy 280 000 zł u innego płatnika: limit kończy się 2600 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "3000.00"
+podstawa_er_w_roku = "0.00"
+podstawa_er_inni_platnicy = "280000.00"
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "OBOWIAZKOWE"
+wypadkowe = true
+fep = false
+stopa_wypadkowa = "0.0167"
+
+[dane.wczesniej]
+podstawa_er = "0.00"
+podstawa_chorobowa = "0.00"
+podstawa_wypadkowa = "0.00"
+emerytalna_ubezpieczony = "0.00"
+emerytalna_platnik = "0.00"
+rentowa_ubezpieczony = "0.00"
+rentowa_platnik = "0.00"
+chorobowa = "0.00"
+wypadkowa = "0.00"
+fep = "0.00"
+
+[[podstawa]]
+eli = "MP/2025/1206"
+jednostka = "poz. 1206"
+cytat = "kwota ograniczenia rocznej podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe w roku 2026 wynosi 282 600 zł, a przyjęta do jej ustalenia kwota prognozowanego przeciętnego wynagrodzenia wynosi 9420 zł."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 22 ust. 1 pkt 1"
+cytat = "19,52 % podstawy wymiaru – na ubezpieczenie emerytalne, z zastrzeżeniem ust. 3 i 4;"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 16 ust. 1"
+cytat = "finansują z własnych środków, w równych częściach, ubezpieczeni i płatnicy składek."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 16 ust. 1b"
+cytat = "Składki na ubezpieczenia rentowe osób, o których mowa w ust. 1 i 1a, finansują z własnych środków, w wysokości 1,5 % podstawy wymiaru ubezpieczeni i w wysokości 6,5 % podstawy wymiaru płatnicy składek."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 22 ust. 1 pkt 3"
+cytat = "2,45 % podstawy wymiaru – na ubezpieczenie chorobowe;"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 19 ust. 1"
+cytat = "nie może być wyższa od kwoty odpowiadającej trzydziestokrotności prognozowanego przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej na dany rok kalendarzowy"
+
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 20 ust. 2"
+cytat = "Przy ustalaniu podstawy wymiaru składek na ubezpieczenie chorobowe oraz ubezpieczenie wypadkowe nie stosuje się ograniczenia, o którym mowa w art. 19 ust. 1."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 16 ust. 3"
+cytat = "finansują w całości, z własnych środków, płatnicy składek."
+
+[[fakt]]
+id = "limit"
+klucz = "rdzen.roczny_limit_podstawy"
+wartosc = "282600"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "rdzen.stawka_emerytalna"
+wartosc = "0.1952"
+podstawy = [2]
+
+[[fakt]]
+id = "udzial"
+klucz = "place.emerytalna_udzial_ubezpieczonego"
+wartosc = "0.5"
+podstawy = [3]
+
+[[fakt]]
+id = "rentowa_ub"
+klucz = "place.rentowa_ubezpieczony"
+wartosc = "0.015"
+podstawy = [4]
+
+[[fakt]]
+id = "rentowa_pl"
+klucz = "place.rentowa_platnik"
+wartosc = "0.065"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka_chor"
+klucz = "rdzen.stawka_chorobowa"
+wartosc = "0.0245"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "3000"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_er_w_roku"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_er_w_roku"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_er_inni_platnicy"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_er_inni_platnicy"]
+wynik = "280000"
+podstawy = []
+
+[[rachunek]]
+krok = "limit_roczny"
+dzialanie = "przyjmij"
+z = ["fakt.limit"]
+wynik = "282600"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zuzyte"
+dzialanie = "suma"
+z = ["krok.podstawa_er_w_roku", "krok.podstawa_er_inni_platnicy"]
+wynik = "280000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "pozostalo_surowo"
+dzialanie = "roznica"
+z = ["krok.limit_roczny", "krok.zuzyte"]
+wynik = "2600"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["krok.pozostalo_surowo"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "pozostalo"
+dzialanie = "wieksza"
+z = ["krok.pozostalo_surowo", "krok.zero"]
+wynik = "2600"
+podstawy = [6]
+
+[[rachunek]]
+krok = "przekroczono_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.podstawa", "krok.pozostalo"]
+wynik = true
+podstawy = [6]
+
+[[rachunek]]
+krok = "wczesniej_podstawa_er"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.podstawa_er"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_emerytalne_rentowe"
+dzialanie = "przyjmij"
+z = ["dane.emerytalne_rentowe"]
+wynik = "OBOWIAZKOWE"
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_chorobowe"
+dzialanie = "przyjmij"
+z = ["dane.chorobowe"]
+wynik = "OBOWIAZKOWE"
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_wypadkowe"
+dzialanie = "przyjmij"
+z = ["dane.wypadkowe"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_fep"
+dzialanie = "przyjmij"
+z = ["dane.fep"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_er"
+dzialanie = "mniejsza"
+z = ["krok.podstawa", "krok.pozostalo"]
+wynik = "2600"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podstawa_er_miesiaca"
+dzialanie = "suma"
+z = ["krok.wczesniej_podstawa_er", "krok.podstawa_er"]
+wynik = "2600"
+podstawy = [6]
+
+[[rachunek]]
+krok = "stawka_emerytalna_udzial"
+dzialanie = "iloczyn"
+z = ["fakt.stawka", "fakt.udzial"]
+wynik = "0.0976"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "emerytalna_ubezpieczony_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_er_miesiaca", "krok.stawka_emerytalna_udzial"]
+wynik = "253.76"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "emerytalna_ubezpieczony_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.emerytalna_ubezpieczony_surowa"]
+wynik = "253.76"
+podstawy = [7]
+
+[[rachunek]]
+krok = "emerytalna_ubezpieczony_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.emerytalna_ubezpieczony"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "emerytalna_ubezpieczony"
+dzialanie = "roznica"
+z = ["krok.emerytalna_ubezpieczony_miesiac", "krok.emerytalna_ubezpieczony_wczesniej"]
+wynik = "253.76"
+podstawy = [7]
+
+[[rachunek]]
+krok = "emerytalna_platnik_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_er_miesiaca", "krok.stawka_emerytalna_udzial"]
+wynik = "253.76"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "emerytalna_platnik_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.emerytalna_platnik_surowa"]
+wynik = "253.76"
+podstawy = [7]
+
+[[rachunek]]
+krok = "emerytalna_platnik_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.emerytalna_platnik"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "emerytalna_platnik"
+dzialanie = "roznica"
+z = ["krok.emerytalna_platnik_miesiac", "krok.emerytalna_platnik_wczesniej"]
+wynik = "253.76"
+podstawy = [7]
+
+[[rachunek]]
+krok = "rentowa_ubezpieczony_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_er_miesiaca", "fakt.rentowa_ub"]
+wynik = "39"
+podstawy = [4]
+
+[[rachunek]]
+krok = "rentowa_ubezpieczony_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.rentowa_ubezpieczony_surowa"]
+wynik = "39"
+podstawy = [7]
+
+[[rachunek]]
+krok = "rentowa_ubezpieczony_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.rentowa_ubezpieczony"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "rentowa_ubezpieczony"
+dzialanie = "roznica"
+z = ["krok.rentowa_ubezpieczony_miesiac", "krok.rentowa_ubezpieczony_wczesniej"]
+wynik = "39"
+podstawy = [7]
+
+[[rachunek]]
+krok = "rentowa_platnik_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_er_miesiaca", "fakt.rentowa_pl"]
+wynik = "169"
+podstawy = [4]
+
+[[rachunek]]
+krok = "rentowa_platnik_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.rentowa_platnik_surowa"]
+wynik = "169"
+podstawy = [7]
+
+[[rachunek]]
+krok = "rentowa_platnik_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.rentowa_platnik"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "rentowa_platnik"
+dzialanie = "roznica"
+z = ["krok.rentowa_platnik_miesiac", "krok.rentowa_platnik_wczesniej"]
+wynik = "169"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wczesniej_podstawa_chorobowa"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.podstawa_chorobowa"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_chorobowa"
+dzialanie = "suma"
+z = ["krok.podstawa"]
+wynik = "3000"
+podstawy = [8]
+
+[[rachunek]]
+krok = "podstawa_chorobowa_miesiaca"
+dzialanie = "suma"
+z = ["krok.wczesniej_podstawa_chorobowa", "krok.podstawa_chorobowa"]
+wynik = "3000"
+podstawy = [8]
+
+[[rachunek]]
+krok = "stawka_chorobowa"
+dzialanie = "przyjmij"
+z = ["fakt.stawka_chor"]
+wynik = "0.0245"
+podstawy = [5]
+
+[[rachunek]]
+krok = "chorobowa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_chorobowa_miesiaca", "krok.stawka_chorobowa"]
+wynik = "73.5"
+podstawy = [5]
+
+[[rachunek]]
+krok = "chorobowa_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.chorobowa_surowa"]
+wynik = "73.5"
+podstawy = [7]
+
+[[rachunek]]
+krok = "chorobowa_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.chorobowa"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "chorobowa"
+dzialanie = "roznica"
+z = ["krok.chorobowa_miesiac", "krok.chorobowa_wczesniej"]
+wynik = "73.5"
+podstawy = [7]
+
+[[rachunek]]
+krok = "stopa_wypadkowa"
+dzialanie = "przyjmij"
+z = ["dane.stopa_wypadkowa"]
+wynik = "0.0167"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_wypadkowa"
+dzialanie = "suma"
+z = ["krok.podstawa"]
+wynik = "3000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "wczesniej_podstawa_wypadkowa"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.podstawa_wypadkowa"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_wypadkowa_miesiaca"
+dzialanie = "suma"
+z = ["krok.wczesniej_podstawa_wypadkowa", "krok.podstawa_wypadkowa"]
+wynik = "3000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "wypadkowa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_wypadkowa_miesiaca", "krok.stopa_wypadkowa"]
+wynik = "50.1"
+podstawy = [9]
+
+[[rachunek]]
+krok = "wypadkowa_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wypadkowa_surowa"]
+wynik = "50.1"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wypadkowa_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.wypadkowa"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "wypadkowa"
+dzialanie = "roznica"
+z = ["krok.wypadkowa_miesiac", "krok.wypadkowa_wczesniej"]
+wynik = "50.1"
+podstawy = [7]
+
+[[rachunek]]
+krok = "fep_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.fep"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "skladki_ubezpieczonego"
+dzialanie = "suma"
+z = ["krok.emerytalna_ubezpieczony", "krok.rentowa_ubezpieczony", "krok.chorobowa"]
+wynik = "366.26"
+podstawy = [3]
+
+[[rachunek]]
+krok = "skladki_platnika"
+dzialanie = "suma"
+z = ["krok.emerytalna_platnik", "krok.rentowa_platnik", "krok.wypadkowa"]
+wynik = "472.86"
+podstawy = [3]
+
+[wynik]
+podstawa_er = "2600.00"
+podstawa_chorobowa = "3000.00"
+podstawa_wypadkowa = "3000.00"
+emerytalna_ubezpieczony = "253.76"
+emerytalna_platnik = "253.76"
+rentowa_ubezpieczony = "39.00"
+rentowa_platnik = "169.00"
+chorobowa = "73.50"
+wypadkowa = "50.10"
+skladki_ubezpieczonego = "366.26"
+skladki_platnika = "472.86"
+
+[ustalenia]
+przekroczono_limit = true
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

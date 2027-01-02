@@ -42,6 +42,11 @@ eli = "DU/1991/350"
 jednostka = "art. 26 ust. 6b"
 cytat = "Podatnicy korzystający z odliczenia darowizn, o którym mowa w ust. 1 pkt 9 oraz wynikającego z odrębnych ustaw, są obowiązani wykazać w zeznaniu"
 
+[[podstawa]]
+eli = "DU/2017/235"
+jednostka = "§ 3 pkt 1 lit. a"
+cytat = "za 1 litr pobranej krwi – 130 zł"
+
 [[fakt]]
 id = "zwiazki_limit"
 klucz = "pit.zwiazki_limit"
@@ -52,7 +57,7 @@ podstawy = [1]
 id = "rekompensata_0"
 klucz = "pit.krew_rekompensata"
 wartosc = "130"
-podstawy = [2]
+podstawy = [2, 6]
 
 [[fakt]]
 id = "mnoznik_0"
@@ -136,5 +141,5 @@ darowizny = "45.50"
 darowizny_odrebne = "0.00"
 
 [autor]
-sesja = "264-E12-Pit-Ulgi"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

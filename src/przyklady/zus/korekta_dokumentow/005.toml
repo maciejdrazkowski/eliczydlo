@@ -1,4 +1,4 @@
-opis = "Korekta po kontroli: protokół otrzymany 3.03.2027, różnica nie jest podana. Korekta z raportem w ciągu 30 dni od protokołu, do 2.04.2027."
+opis = "Protokół kontroli z 3.03.2027 stwierdza błędny kod tytułu ubezpieczenia w raporcie, podstawa bez zmian. Korekta z raportem w ciągu 30 dni od protokołu, do 2.04.2027."
 na_dzien = 2027-03-03
 brak = ["roznica_podstawy"]
 
@@ -81,5 +81,5 @@ raport_korygujacy = true
 "zus.termin_korekty_po_kontroli" = 2027-04-02
 
 [autor]
-sesja = "336-E45-Zus"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02

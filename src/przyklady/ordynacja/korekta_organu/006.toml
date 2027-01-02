@@ -19,6 +19,13 @@ wartosc = "14"
 czesc = "liczba"
 podstawy = [2]
 
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [3]
+
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 1"
@@ -45,6 +52,13 @@ jednostka = "art. 35cb ust. 3"
 cytat = "W przypadku gdy przed dokonaniem korekty pisma przez organ podatkowy podatnik skoryguje zeznanie w zakresie, o którym mowa w ust. 1, od zaległości związanych z korektą pisma nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia złożenia korekty."
 
 [[rachunek]]
+krok = "termin_platnosci"
+dzialanie = "nastepny_roboczy"
+z = ["dane.termin_platnosci"]
+wynik = 2027-04-30
+podstawy = [3]
+
+[[rachunek]]
 krok = "jeden"
 dzialanie = "jeden"
 z = []
@@ -54,7 +68,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "bez_odsetek_od"
 dzialanie = "przesun:DNI"
-z = ["dane.termin_platnosci", "krok.jeden"]
+z = ["krok.termin_platnosci", "krok.jeden"]
 wynik = 2027-05-01
 podstawy = [1]
 
@@ -91,5 +105,5 @@ bez_odsetek_od = 2027-05-01
 bez_odsetek_do = 2027-05-24
 
 [autor]
-sesja = "556-G2-OrdB"
+sesja = "646-646-R14-OrdFakty"
 dzien = 2027-01-02

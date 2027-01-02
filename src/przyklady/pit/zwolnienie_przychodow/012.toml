@@ -1,4 +1,4 @@
-opis = "Senior, mężczyzna urodzony 15.06.1961, ma w 2026 roku trzy dni przychodu; po ukończeniu 65 lat, czyli od 16.06.2026, zwolnienie obejmuje przychód z tego dnia i kolejnych."
+opis = "Senior, mężczyzna urodzony 15.06.1961, ma w 2026 roku trzy dni przychodu: dwa przed 65. urodzinami i jeden po nich. Zwolniony jest tylko przychód z 16.06.2026."
 na_dzien = 2026-12-31
 brak = ["powrot", "rodzina"]
 [cechy]
@@ -9,12 +9,12 @@ vat = "CZYNNY"
 [dane]
 zwolnione_u_platnikow = "0.00"
 [[dane.przychody]]
-dzien = 2026-06-14
+dzien = 2026-06-13
 kwota = "1000.00"
 udzial_licznik = "1"
 udzial_mianownik = "1"
 [[dane.przychody]]
-dzien = 2026-06-15
+dzien = 2026-06-14
 kwota = "2000.00"
 udzial_licznik = "1"
 udzial_mianownik = "1"
@@ -170,5 +170,5 @@ limit_pozostaly = "82528.00"
 prawo = true
 wiek = 2026-06-15
 [autor]
-sesja = "E53-PitZwolnienieA"
+sesja = "634-634-R9-DlugiPrzyklady"
 dzien = 2027-01-02

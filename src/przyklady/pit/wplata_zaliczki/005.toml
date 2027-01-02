@@ -1,4 +1,4 @@
-opis = "Podatek od początku roku 1 400 zł, wpłacono 500 zł w terminie: do zapłaty 900 zł, przy wymaganych 1 400 zł za okres."
+opis = "Podatek od początku roku 1 600 zł, do terminu nie wpłacono nic, 500 zł wpłacono po terminie: wymagane 1 600 zł, do zapłaty 1 100 zł."
 na_dzien = 2026-05-31
 brak = ["zaliczka"]
 
@@ -10,7 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 tryb = "MIESIECZNE"
-podatek_od_poczatku_roku = "1400"
+podatek_od_poczatku_roku = "1600"
 wymagane_wczesniej = "0"
 wplacone_do_terminu = "0"
 wplacone_razem = "500"
@@ -62,14 +62,14 @@ podstawy = [1]
 krok = "roznica_podatku"
 dzialanie = "roznica"
 z = ["dane.podatek_od_poczatku_roku", "dane.wplacone_do_terminu"]
-wynik = "1400"
+wynik = "1600"
 podstawy = []
 
 [[rachunek]]
 krok = "roznica_do_progu"
 dzialanie = "wieksza"
 z = ["krok.roznica_podatku", "krok.zero"]
-wynik = "1400"
+wynik = "1600"
 podstawy = []
 
 [[rachunek]]
@@ -83,21 +83,21 @@ podstawy = [2]
 krok = "max_podatek_wymagane"
 dzialanie = "wieksza"
 z = ["dane.podatek_od_poczatku_roku", "dane.wymagane_wczesniej"]
-wynik = "1400"
+wynik = "1600"
 podstawy = []
 
 [[rachunek]]
 krok = "wymagane"
 dzialanie = "ustal"
 z = ["krok.mozna_nie_wplacac", "krok.max_podatek_wymagane", "dane.wymagane_wczesniej", "dane.bez_zaliczki", "dane.tryb"]
-wynik = "1400"
+wynik = "1600"
 podstawy = [1]
 
 [[rachunek]]
 krok = "nalezna_za_okres"
 dzialanie = "roznica"
 z = ["krok.wymagane", "dane.wymagane_wczesniej"]
-wynik = "1400"
+wynik = "1600"
 podstawy = []
 
 [[rachunek]]
@@ -118,21 +118,21 @@ podstawy = []
 krok = "do_zaplaty_raw"
 dzialanie = "roznica"
 z = ["krok.wymagane", "dane.wplacone_razem"]
-wynik = "900"
+wynik = "1100"
 podstawy = []
 
 [[rachunek]]
 krok = "do_zaplaty"
 dzialanie = "wieksza"
 z = ["krok.do_zaplaty_raw", "krok.zero"]
-wynik = "900"
+wynik = "1100"
 podstawy = []
 
 [[rachunek]]
 krok = "dobrowolna_raw"
 dzialanie = "roznica"
 z = ["dane.podatek_od_poczatku_roku", "dane.wplacone_razem"]
-wynik = "900"
+wynik = "1100"
 podstawy = []
 
 [[rachunek]]
@@ -150,15 +150,15 @@ wynik = "0"
 podstawy = []
 
 [wynik]
-wymagane = "1400"
-nalezna_za_okres = "1400"
+wymagane = "1600"
+nalezna_za_okres = "1600"
 zalegla_wczesniejsza = "0"
-do_zaplaty = "900"
+do_zaplaty = "1100"
 dobrowolna = "0"
 
 [ustalenia]
 mozna_nie_wplacac = false
 
 [autor]
-sesja = "334-E43-PitZaliczki"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

@@ -4,7 +4,7 @@ dzien = "dzien_zdarzenia"
 [pola]
 na_dzien = "dzień, na który sprawdzić przedawnienie"
 rodzaj = "SKLADKI albo DECYZJA_OSOBY_TRZECIEJ: rodzaj należności"
-dzien_odniesienia = "termin płatności składek albo dzień decyzji o odpowiedzialności osoby trzeciej"
+dzien_odniesienia = "termin płatności składek albo dzień decyzji o odpowiedzialności osoby trzeciej; składka jest wymagalna od dnia po terminie płatności"
 zawieszenia = "okres zawieszenia biegu terminu: od i do; brak, gdy go nie było"
 bieg_na_nowo = "dzień, od którego bieg terminu zaczyna się na nowo po przerwaniu; brak, gdy nie było przerwy"
 zabezpieczona = "czy należność jest zabezpieczona hipoteką albo zastawem (art. 24 ust. 5)"
@@ -12,9 +12,14 @@ zabezpieczona = "czy należność jest zabezpieczona hipoteką albo zastawem (ar
 [kwoty]
 
 [ustalenia]
-koniec = "ostatni dzień, w którym należność jeszcze nie jest przedawniona"
+koniec = "ostatni dzień okresu, w którym należność jeszcze nie jest przedawniona; według art. 12 § 4 Ordynacji to dzień o tej samej dacie co początkowy dzień biegu"
 przedawnione = "czy dzień odczytu jest późniejszy niż koniec terminu przedawnienia"
 nie_przedawnia_sie = "czy należność zabezpieczona nie przedawnia się; wtedy brak daty końca"
 
 [odmowy]
 "zus.zawieszenia_nakladaja_sie" = "dwa okresy zawieszenia nakładają się na siebie"
+
+[[watpliwosc]]
+pole = "dzien_odniesienia"
+jednostka = "art. 24 ust. 4"
+opis = "Ustawa nie mówi, czy składka jest wymagalna już w dniu płatności, czy dzień później. Przyjęto dzień po terminie. To odczyt ostrożniejszy, bo nie ogłasza przedawnienia za wcześnie."

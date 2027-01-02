@@ -216,3 +216,32 @@ cytat = "Zarząd spółki, o której mowa w § 4, w terminie siedmiu dni od dnia
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B113"
+dzien = 2027-01-02
+skrot = "e6c9bd54b458d96661e4a3214296729de9ee84d0c75e22bf46ef93e4736be163"
+podstawy = ["DU/1992/86 art. 1 ust. 1", "DU/2000/1037 art. 161 § 1", "DU/2000/1037 art. 157 § 1", "DU/2000/1037 art. 157 1 § 2", "DU/2000/1037 art. 169 § 2", "DU/2000/1037 art. 164 § 1", "DU/2000/1037 art. 163 pkt 5", "DU/2000/1037 art. 158 § 1 1", "DU/2000/1037 art. 167 § 5"]
+rachunek = "umowa 2026-03-02; termin umowa + 7 dni = 2026-03-09; zgłoszenie 2026-03-05 w terminie; wpis 2026-03-12; wkłady 2026-03-19 przy terminie 2026-03-19; stan WPISANA."
+
+[sprawdzenie.wynik]
+"kapital" = "5000.00"
+"udzial" = "50.00"
+
+[sprawdzenie.ustalenia]
+"braki_umowy" = "brak"
+"forma" = "wzorzec w systemie teleinformatycznym"
+"podatnik_cit_od" = 2026-03-02
+"termin_zgloszenia" = 2026-03-09
+"zgloszono_po_umowie" = true
+"zgloszono_w_terminie" = true
+"stan" = "WPISANA"
+"termin_wkladow" = 2026-03-19
+"wklady_w_terminie" = true
+"oswiadczenie_przy_zgloszeniu" = false
+"termin_oswiadczenia" = 2026-03-19
+"oswiadczenie_w_terminie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 157(1) § 1; DU/2000/1037 art. 158 § 1(1); DU/2000/1037 art. 161; DU/2000/1037 art. 167 § 5 pkt 1; DU/2000/1037 art. 169 § 1. Tylko drugi rachunek podaje: DU/2000/1037 art. 157 1 § 2; DU/2000/1037 art. 158 § 1 1; DU/2000/1037 art. 161 § 1; DU/2000/1037 art. 164 § 1; DU/2000/1037 art. 167 § 5."

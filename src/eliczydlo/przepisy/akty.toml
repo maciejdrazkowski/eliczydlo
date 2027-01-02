@@ -2651,3 +2651,16 @@ rodzaj = "T"
 stan_prawny = 2026-09-17
 plik = "akty/DU-2026-1220/DU-2026-1220-T/tekst.txt"
 uwzglednione = []
+
+# Wzory pełnomocnictwa szczególnego i do doręczeń od 1.10.2026 (krok N11-2-5).
+[[akt]]
+eli = "DU/2026/1275"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 24 września 2026 r. w sprawie wzorów pełnomocnictwa szczególnego i pełnomocnictwa do doręczeń oraz wzorów zawiadomienia o zmianie, odwołaniu lub wypowiedzeniu tych pełnomocnictw"
+skrot = "rozporządzenie o wzorach pełnomocnictwa szczególnego i do doręczeń"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1275"
+rodzaj = "T"
+stan_prawny = 2026-09-29
+plik = "akty/DU-2026-1275/DU-2026-1275-T/tekst.txt"
+uwzglednione = []

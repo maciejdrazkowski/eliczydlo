@@ -39,7 +39,7 @@ podstawy = [4, 2]
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 77 § 1 pkt 6"
-cytat = "2 miesięcy od dnia złożenia:"
+cytat = "2 miesięcy od dnia złożenia"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -49,7 +49,7 @@ cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w o
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -58,8 +58,8 @@ cytat = "lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zezna
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3b lit. a"
-cytat = "od dnia złożenia skorygowanej deklaracji, jeżeli nadpłata nie została zwrócona w terminie, o którym mowa w tym przepisie"
+jednostka = "art. 78 § 3 pkt 3 lit. c"
+cytat = "chyba że do opóźnienia w zwrocie nadpłaty przyczynił się podatnik, płatnik lub inkasent"
 
 [[rachunek]]
 krok = "termin_od_korekty.ustawowy"
@@ -158,5 +158,5 @@ przysluguje = false
 termin_zwrotu = 2026-06-30
 
 [autor]
-sesja = "E54-Nadplata"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

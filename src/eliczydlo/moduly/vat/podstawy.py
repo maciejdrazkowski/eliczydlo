@@ -38,6 +38,8 @@ VAT_86_10 = Podstawa("DU/2004/535", "art. 86 ust. 10")
 VAT_86_10B_1 = Podstawa("DU/2004/535", "art. 86 ust. 10b pkt 1")
 VAT_86_10E = Podstawa("DU/2004/535", "art. 86 ust. 10e")
 VAT_86_19A = Podstawa("DU/2004/535", "art. 86 ust. 19a")
+# Dawne brzmienie, korekty do 31.01.2026: korekta ustrukturyzowana liczy się od dnia otrzymania w KSeF.
+VAT_86_19D = Podstawa("DU/2004/535", "art. 86 ust. 19d")
 VAT_88_1 = Podstawa("DU/2004/535", "art. 88 ust. 1")
 VAT_91_2 = Podstawa("DU/2004/535", "art. 91 ust. 2")
 VAT_91_3 = Podstawa("DU/2004/535", "art. 91 ust. 3")

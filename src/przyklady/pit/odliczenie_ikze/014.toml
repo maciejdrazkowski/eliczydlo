@@ -29,3 +29,17 @@ podstawy = []
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "f3827a913c7d7d7d905281d4eb0fd60d0f3e7c668292818c50e5fc9cc568f72a"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 2b", "DU/2004/1205 art. 13a ust. 1–1a"]
+rachunek = "Dzień 2026-03-31 przed 1.04.2026: granica zakresu programu, nie rozstrzygnięcie ustawy."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 2b; DU/2004/1205 art. 13a ust. 1–1a."

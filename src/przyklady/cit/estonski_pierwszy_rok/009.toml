@@ -80,3 +80,18 @@ podstawy = [1, 2, 4]
 [autor]
 sesja = "560-R1-Cit"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B102"
+dzien = 2027-01-02
+skrot = "1d2e0257df4c79e6ebccf851c9bb71e90aa3aa7f22f32a77ae15a6066d5f1d6e"
+podstawy = ["DU/1992/86 art. 28e ust. 1", "DU/2026/1585 art. 2 pkt 15 lit. b", "DU/2026/1585 art. 4 ust. 2"]
+rachunek = "Rok obrotowy od 01.01.2027; wybór od 02.04.2027 w trakcie roku jest niedozwolony (art. 28j ust. 5 uchylony od 2027)."
+
+[sprawdzenie.odmowa]
+kod = "cit.estonski_tylko_od_poczatku_roku"
+pole = "pierwszy_dzien"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 6."

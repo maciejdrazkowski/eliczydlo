@@ -85,3 +85,17 @@ termin = 2028-03-31
 [autor]
 sesja = "560-R1-Cit"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B102"
+dzien = 2027-01-02
+skrot = "f8cfb6a44e13b5250ee54f82651dc1c38234e31bc396c83c07fd7cf61e02dc73"
+podstawy = ["DU/1992/86 art. 28t ust. 1 pkt 2", "DU/1992/86 art. 28t ust. 3", "DU/1997/926 art. 12 § 3", "DU/1997/926 art. 12 § 5"]
+rachunek = "Zdarzenie 31.03.2028 wypada w dniu terminu, a nie przed nim: termin zostaje 31.03.2028 (art. 28t ust. 3)."
+
+[sprawdzenie.ustalenia]
+"termin" = 2028-03-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3."

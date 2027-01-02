@@ -36,3 +36,17 @@ przeksztalcenie_dozwolone = false
 [autor]
 sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B112"
+dzien = 2027-01-02
+skrot = "80bab6c83f420c1ad3192d41a873c18da80490df5c7aef9719dc7a91009c12d3"
+podstawy = ["DU/2000/1037 art. 551 § 1", "DU/2000/1037 art. 551 § 4"]
+rachunek = "Spolka dzieli majatek w likwidacji -> art. 551 § 4 wyklucza przeksztalcenie: przeksztalcenie_dozwolone = false."
+
+[sprawdzenie.ustalenia]
+"przeksztalcenie_dozwolone" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/1037 art. 551 § 1."

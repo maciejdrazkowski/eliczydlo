@@ -40,6 +40,10 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
 # Przepisy o złych długach działają od 1 stycznia 2026 r., bo zaliczki za styczeń do marzec też ich potrzebują.
 OD = date(2026, 1, 1)
 
+# Zdania śladu, gdy ulga nie wchodzi do tego zeznania.
+_INNY_ROK = "Prawo do ulgi przypada na inny rok."
+_PO_ZEZNANIU = "W dniu zeznania nie minęło 90 dni. Gdy miną, popraw to zeznanie."
+
 KODY_ODMOW: tuple[str, ...] = (
     "pit.zle_dlugi_ryczalt",
     "pit.zly_dlug_brak_odpowiedzi",
@@ -95,8 +99,9 @@ def zly_dlug_pozycja(r: Rachunek, d: DanePozycjiDlugu) -> Obliczenie:
         (PIT_26I_1, podstawa_dnia),
     ):
         # Prawo powstało w roku wcześniejszym, więc ulgę poprawia korekta tamtego zeznania.
-        return _brak_ulgi(r, "wczesniejszy_rok", PIT_26I_1)
-    # Przy ostatnim roku formy ust. 14 przenosi do tego roku prawa powstałe do dnia zeznania, a nie później.
+        return _brak_ulgi(r, "wczesniejszy_rok", PIT_26I_1, _INNY_ROK)
+    # Ust. 14 nie mówi, co z prawem powstałym po dniu zeznania. Przy ostatnim roku formy zeznanie bierze prawa z dnia
+    # zeznania, a późniejsze zostają do korekty.
     granica = d.dzien_zeznania if d.ostatni_rok_formy else r.dzien
     if not r.porownaj_dni(
         "uplynelo_do_granicy",
@@ -106,7 +111,9 @@ def zly_dlug_pozycja(r: Rachunek, d: DanePozycjiDlugu) -> Obliczenie:
         granica,
         (PIT_26I_14, podstawa_dnia),
     ):
-        return _brak_ulgi(r, "pozniejszy_rok", PIT_26I_14)
+        if d.ostatni_rok_formy:
+            return _brak_ulgi(r, "po_zeznaniu", PIT_26I_14, _PO_ZEZNANIU)
+        return _brak_ulgi(r, "pozniejszy_rok", PIT_26I_14, _INNY_ROK)
     # Kwota ulgi to część długu, a jej obliczenie przy częściowym uregulowaniu to ust. 17.
     czesc = w.kwota("czesc_dlugu")
     kwota_ulgi = r.suma("kwota_ulgi", "Kwota ulgi", czesc, przepisy=(PIT_26I_1, PIT_26I_17))
@@ -191,8 +198,7 @@ def _powod_braku_prawa(d: DaneWarunkow) -> tuple[str, Podstawa] | None:
         if d.metoda_kasowa and d.przychod_kasowy_ustalony is None:
             return ("metoda_kasowa", PIT_26I_20_1)
     elif d.metoda_kasowa:
-        # Ust. 20 pkt 2 wyłącza tylko koszty z art. 22 ust. 4a i 4b (kontrahent przedsiębiorca, bez amortyzacji z ust. 8).
-        # Dane tego nie odróżniają, więc odmowa jest szersza niż przepis. Patrz [[watpliwosc]] w opis.toml.
+        # Ust. 20 pkt 2 wyłącza koszty z art. 22 ust. 4a i 4b. Pole mówi, że dług jest takim kosztem.
         return ("metoda_kasowa", PIT_26I_20_2)
     return None
 
@@ -246,9 +252,9 @@ def _czesc_dlugu(r: Rachunek, d: DaneWarunkow) -> Kwota:
     )
 
 
-def _brak_ulgi(r: Rachunek, powod: str, podstawa: Podstawa) -> Obliczenie:
-    r.ustal("powod", "Powód braku ulgi w tym roku", powod, "Prawo do ulgi przypada na inny rok.", (podstawa,))
-    return r.wynik(r.zero("kwota_ulgi", "Kwota ulgi", "prawo do ulgi przypada na inny rok", (podstawa,)))
+def _brak_ulgi(r: Rachunek, powod: str, podstawa: Podstawa, zdanie: str) -> Obliczenie:
+    r.ustal("powod", "Powód braku ulgi w tym roku", powod, zdanie, (podstawa,))
+    return r.wynik(r.zero("kwota_ulgi", "Kwota ulgi", zdanie, (podstawa,)))
 
 
 def _data_ustalenia(o: Obliczenie, klucz: str) -> date:

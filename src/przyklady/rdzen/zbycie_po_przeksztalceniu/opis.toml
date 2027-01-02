@@ -12,7 +12,12 @@ udzialy_razem = "liczba udziałów objętych"
 dochod = "dochód ze zbycia udziałów; ujemny oznacza stratę"
 
 [ustalenia]
-zeznanie = "zeznanie, w którym wykazuje się dochód"
+zeznanie = "symbol formularza zeznania, w którym wykazuje się dochód, np. PIT-36, PIT-36L, PIT-38 albo PIT-39"
 
 [odmowy]
 "rdzen.zbycie_za_duzo" = "zbywane udziały są więcej niż objęte"
+
+[[watpliwosc]]
+pole = "udzialy_zbywane"
+jednostka = "art. 22 ust. 1ł"
+opis = "Ustawa nie podaje wzoru na podział kosztu przy sprzedaży części udziałów. Przyjęto koszt przypadający na sprzedawane udziały, bo przepis mówi o koszcie tych udziałów."

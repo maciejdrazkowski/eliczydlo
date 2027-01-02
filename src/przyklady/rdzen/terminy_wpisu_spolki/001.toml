@@ -61,3 +61,18 @@ cytat = "Zarząd spółki, o której mowa w § 4, w terminie siedmiu dni od dnia
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B112"
+dzien = 2027-01-02
+skrot = "a12af3098319029321d1a43ee6fed13c455ceba3328c042c18ef1e453f693616"
+podstawy = ["DU/2000/1037 art. 158 § 1(1)", "DU/2000/1037 art. 167 § 4", "DU/2000/1037 art. 167 § 5 pkt 1"]
+rachunek = "Wpis 2026-03-12 (wzorzec S24): kapital do wpis + 7 dni = 2026-03-19; oswiadczenie zarzadu (art. 167 § 5 pkt 1) do wpis + 7 dni = 2026-03-19."
+
+[sprawdzenie.ustalenia]
+"termin_wkladow" = 2026-03-19
+"termin_oswiadczenia" = 2026-03-19
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/1037 art. 167 § 4."

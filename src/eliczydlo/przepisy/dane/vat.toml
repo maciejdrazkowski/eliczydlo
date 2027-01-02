@@ -740,6 +740,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 86a ust. 1 ustawy o VAT (50 % podatku z pojazdu)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam udział w art. 86a ust. 1, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
+
 [[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"

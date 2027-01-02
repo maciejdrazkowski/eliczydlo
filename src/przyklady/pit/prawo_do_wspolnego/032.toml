@@ -108,3 +108,17 @@ przysluguje = true
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B110"
+dzien = 2027-01-02
+skrot = "49d23d834735ca1871a6a4c2214209928feb00cbb0fbd28a531d7ff6e4238784"
+podstawy = ["DU/1991/350 art. 6a ust. 1", "DU/1991/350 art. 6 ust. 2", "DU/1991/350 art. 6 ust. 8"]
+rachunek = "Małżonek zmarł 2027-02-28 po upływie roku 2026, przed złożeniem zeznania 2027-03-01 (art. 6a ust. 1): przysługuje."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2; DU/1991/350 art. 6a. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 8; DU/1991/350 art. 6a ust. 1."

@@ -30,6 +30,7 @@ kurs_za_wysoki = "Kurs wyższy od średniego o więcej niż 5 %"
 kurs_za_niski = "Kurs niższy od średniego o więcej niż 5 %"
 
 [odmowy]
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
 "pit.roznica_brak_sredniego" = "kurs zapłaty jest faktyczny, a nie podano średniego kursu NBP z dnia zapłaty"
 "pit.roznica_brak_tabeli_nbp" = "kurs średni NBP nie ma numeru tabeli"
 "pit.roznica_kurs_niedodatni" = "któryś kurs nie jest większy od zera"

@@ -3,7 +3,7 @@ na_dzien = 2026-12-31
 brak = ["dzien_startu_pomocy", "dzien_utraty"]
 [cechy]
 forma = "SPOLKA_ZOO"
-ksiega = "KPIR"
+ksiega = "KSIEGI_RACHUNKOWE"
 opodatkowanie = "CIT"
 vat = "CZYNNY"
 [dane]

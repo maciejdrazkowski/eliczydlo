@@ -161,7 +161,9 @@ def _tytul(
 def _prawo_powrotu(r: Rachunek, powrot: Powrot | None) -> bool:
     podstawy = (PIT_21_1_152,)
     if powrot is None:
-        return _ustal_prawo(r, "prawo_powrot", "Prawo po powrocie", False, "Nie podano powrotu.", podstawy)
+        return _ustal_prawo(
+            r, "prawo_powrot", "Prawo po powrocie", False, "Podatnik nie zgłosił tego tytułu.", podstawy
+        )
     if powrot.warunki is None:
         raise _brak_odpowiedzi("powrot.warunki", (PIT_21_43,))
     if not powrot.warunki:
@@ -188,7 +190,7 @@ def _prawo_powrotu(r: Rachunek, powrot: Powrot | None) -> bool:
 def _prawo_rodziny(r: Rachunek, rodzina: Rodzina | None) -> bool:
     podstawy = (PIT_21_1_153,)
     if rodzina is None:
-        return _ustal_prawo(r, "prawo_rodzina", "Prawo rodzinne", False, "Nie podano liczby dzieci.", podstawy)
+        return _ustal_prawo(r, "prawo_rodzina", "Prawo rodzinne", False, "Podatnik nie zgłosił tego tytułu.", podstawy)
     liczba = r.dana("rodzina.liczba_dzieci", "Liczba dzieci", Decimal(rodzina.liczba_dzieci), Jednostka.SZTUKI)
     minimum = r.przepis("pit.zwolnienie_rodzina_dzieci")
     return r.porownaj(
@@ -199,7 +201,12 @@ def _prawo_rodziny(r: Rachunek, rodzina: Rodzina | None) -> bool:
 def _prawo_seniora(r: Rachunek, senior: Senior | None) -> tuple[bool, date | None]:
     podstawy = (PIT_21_1_154,)
     if senior is None:
-        return _ustal_prawo(r, "prawo_senior", "Prawo seniora", False, "Nie podano seniora.", podstawy), None
+        return (
+            _ustal_prawo(
+                r, "prawo_senior", "Prawo seniora", False, "Podatnik nie zgłosił tego tytułu.", podstawy
+            ),
+            None,
+        )
     lata = r.przepis(_klucz_wieku(senior.plec))
     # Dzień ukończenia wieku zapisuje się zawsze, także gdy senior nie ma prawa.
     wiek = r.przesun("wiek", "Dzień ukończenia wieku", senior.data_urodzenia, lata, podstawy)

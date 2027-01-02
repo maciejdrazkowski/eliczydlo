@@ -1,0 +1,64 @@
+opis = "Przychód 1000 euro w spółce z o.o.: różnica kursowa to PIT, a spółka płaci CIT, więc program odmawia."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZYCHOD"
+waluta = "EUR"
+kwota_wal = "1000"
+sredni_nbp_zaplaty = "4.2900"
+
+[dane.kurs_poczatkowy]
+kurs = "4.2000"
+data_kursu = 2026-06-12
+zrodlo = "SREDNI_NBP"
+tabela = "FIKCYJNA-1"
+
+[dane.kurs_zaplaty]
+kurs = "4.3000"
+data_kursu = 2026-06-15
+zrodlo = "FAKTYCZNY"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj nie wchodzi do odmowy, bo spółka z o.o. płaci CIT, a nie PIT."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty nie wchodzi do odmowy, bo spółka z o.o. płaci CIT, a nie PIT."
+podstawy = []
+
+[[pominiete]]
+pole = "kwota_wal"
+powod = "Kwota w walucie nie wchodzi do odmowy, bo spółka z o.o. płaci CIT, a nie PIT."
+podstawy = []
+
+[[pominiete]]
+pole = "sredni_nbp_zaplaty"
+powod = "Średni kurs NBP nie wchodzi do odmowy, bo spółka z o.o. płaci CIT, a nie PIT."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_poczatkowy"
+powod = "Kurs początkowy nie wchodzi do odmowy, bo spółka z o.o. płaci CIT, a nie PIT."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_zaplaty"
+powod = "Kurs zapłaty nie wchodzi do odmowy, bo spółka z o.o. płaci CIT, a nie PIT."
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "615-615-G9-PitInwestycje"
+dzien = 2027-01-02

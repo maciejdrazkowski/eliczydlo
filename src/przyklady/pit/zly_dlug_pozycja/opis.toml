@@ -1,16 +1,16 @@
-pytanie = "Który rok ulga złego długu przypada i jaka jest kwota ulgi w roku, od początku roku do dnia zeznania albo końca roku?"
+pytanie = "Jaka kwota ulgi z tego długu wchodzi do zeznania za rok, który kończy się w na_dzien? Gdy ulga przypada na inny rok, kwota to 0 i trzeba podać powód."
 dzien = "koniec_okresu"
 
 [pola]
-dzien_zeznania = "dzień zeznania za rok formy, gdy to ostatni rok formy"
-ostatni_rok_formy = "czy to ostatni rok formy opodatkowania, tak albo nie"
-warunki = "warunki długu jak w zly_dlug_warunki"
+dzien_zeznania = "dzień złożenia zeznania za rok z na_dzien albo jego korekty. Liczy się tylko przy ostatni_rok_formy = tak: wynik to stan na ten dzień"
+ostatni_rok_formy = "czy rok z na_dzien to rok likwidacji albo rok przed zmianą formy opodatkowania (art. 26i ust. 14), tak albo nie"
+warunki = "warunki długu jak w zly_dlug_warunki. dzien_badania to dzień, na który sprawdza się dwa lata z art. 26i ust. 10 pkt 2: u wierzyciela dzień zeznania, u dłużnika ostatni dzień roku. Sprawdza się stan w ciągu tego dnia, a nie po jego upływie"
 
 [kwoty]
 kwota_ulgi = "Kwota ulgi w roku"
 
 [ustalenia]
-powod = "Powód braku ulgi w tym roku"
+powod = "Powód braku ulgi w tym zeznaniu: wczesniejszy_rok, pozniejszy_rok albo po_zeznaniu (ostatni rok formy, 90 dni mija po dniu zeznania)"
 
 [odmowy]
 "pit.licz_dla_wspolnika" = "spółka cywilna bez wybranego wspólnika"
@@ -26,3 +26,8 @@ powod = "koniec dwóch lat wypada zawsze 31 grudnia, więc dzień o jeden mniej 
 klucz = "dwa_lata"
 strona = "powyzej"
 powod = "koniec dwóch lat wypada zawsze 31 grudnia, więc dzień o jeden więcej nie wypada"
+
+[[watpliwosc]]
+pole = "dzien_zeznania"
+jednostka = "art. 26i ust. 14"
+opis = "Przepis nie mówi, co z prawem albo obowiązkiem, które powstały po złożeniu zeznania za ostatni rok formy. Program liczy stan na dzień zeznania, a późniejsze prawo ujmuje w korekcie. Drugi odczyt: po złożeniu zeznania nic już się nie dolicza."

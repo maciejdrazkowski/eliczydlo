@@ -1,0 +1,46 @@
+opis = "Firma na ryczałcie z kosztem B+R 10 000 zł: ulga B+R przy ryczałcie nie działa, więc program odmawia."
+na_dzien = 2026-12-31
+brak = ["msp"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+pomoc_wykluczona = false
+przychod_dzialalnosci = "0"
+limit_cbr_zuzyty = "0"
+koszty = [
+  { id = "1", rodzaj = "PRACA", kwota = "10000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = false, udzial_licznik = "1", udzial_mianownik = "1" },
+]
+
+[[pominiete]]
+pole = "pomoc_wykluczona"
+powod = "Przy ryczałcie ulga nie działa, więc odpowiedź o pomocy nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_dzialalnosci"
+powod = "Przy ryczałcie limit centrum nie jest liczony, więc przychód nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_cbr_zuzyty"
+powod = "Przy ryczałcie limit centrum nie jest liczony, więc zużycie limitu nie wchodzi do wyniku."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 1"
+cytat = "Podatnik uzyskujący przychody ze źródła określonego w art. 10 ust. 1 pkt 3 odlicza od podstawy obliczenia podatku, ustalonej zgodnie z art. 26 ust. 1 lub art. 30c ust. 2, koszty uzyskania przychodów poniesione na działalność badawczo-rozwojową"
+
+[odmowa]
+kod = "pit.br_koszty_ryczalt"
+z = ["dane.koszty.0.kwota"]
+podstawy = [1]
+
+[autor]
+sesja = "615-615-G9-PitInwestycje"
+dzien = 2027-01-02

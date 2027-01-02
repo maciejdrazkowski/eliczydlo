@@ -623,6 +623,23 @@ def _przesun_komorke(wiersz: WierszTabeli, kolumna: str, kierunek: int) -> Wiers
     return replace(wiersz, wartosci=wartosci)
 
 
+def _przesun_prog(
+    wiersze: tuple[WierszTabeli, ...], kod: str, granica: str, krok: Decimal
+) -> tuple[WierszTabeli, ...]:
+    # Górna granica wiersza jest dolną granicą następnego, więc obie przesuwają się razem i między wierszami
+    # nie powstaje luka.
+    numer = next((n for n, w in enumerate(wiersze) if w.kod == kod), None)
+    if numer is None:
+        return wiersze
+    dolny = numer - 1 if granica == "ponad" else numer
+    wynik = list(wiersze)
+    if dolny >= 0 and (do := wynik[dolny].do) is not None:
+        wynik[dolny] = replace(wynik[dolny], do=do + krok)
+    if dolny + 1 < len(wynik) and (ponad := wynik[dolny + 1].ponad) is not None:
+        wynik[dolny + 1] = replace(wynik[dolny + 1], ponad=ponad + krok)
+    return tuple(wynik)
+
+
 def krok_zmiany(jednostka: Jednostka) -> Decimal:
     # Ułamek zmienia się o setną, a każda inna wielkość o jeden.
     return Decimal("0.01") if jednostka is Jednostka.ULAMEK else Decimal(1)
@@ -632,7 +649,8 @@ class PrzepisyZmienione:
     """Odczyt przepisów, w którym jeden klucz przesunięto o krok w jedną stronę.
 
     Kwoty i liczby przesuwają się o krok jednostki, termin o dzień, a obowiązywanie zmienia na przeciwne.
-    Gdy klucz jest komórką `tabela/kod/kolumna`, przesuwa się tylko tę komórkę. Progi wiersza zostają bez zmian.
+    Gdy klucz jest komórką `tabela/kod/kolumna`, przesuwa się tylko tę komórkę, a progi zostają bez zmian.
+    Kolumny `ponad` i `do` tabeli progów to granica: przesuwa się ona w obu wierszach, które rozdziela.
     """
 
     def __init__(self, bazowe: Przepisy, klucz: str, kierunek: int) -> None:
@@ -661,6 +679,9 @@ class PrzepisyZmienione:
         if baza != klucz or not reszta:
             return tabela
         kod, _, kolumna = reszta.partition("/")
+        if kolumna in ("ponad", "do") and tabela.jednostka_progu is not None:
+            krok = self._kierunek * krok_zmiany(tabela.jednostka_progu)
+            return replace(tabela, wiersze=_przesun_prog(tabela.wiersze, kod, kolumna, krok))
         return replace(
             tabela,
             wiersze=tuple(

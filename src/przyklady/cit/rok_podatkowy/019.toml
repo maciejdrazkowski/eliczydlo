@@ -38,3 +38,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "575-G8-Firma"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B102"
+dzien = 2027-01-02
+skrot = "9473a29227554038723f37c286c0ee3ec9a1c10efa61032cc62b2a0f7be26a83"
+podstawy = ["DU/1992/86 art. 8 ust. 2"]
+rachunek = "Okres 02.07.2027-01.01.2029 trwa około 18 miesięcy, więc przekracza dwanaście kolejnych miesięcy (art. 8 ust. 2) i nie kończy się 31.12."
+
+[sprawdzenie.odmowa]
+kod = "cit.rok_podatkowy_niedozwolony"
+pole = "okres"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2a."

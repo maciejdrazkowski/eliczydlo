@@ -107,6 +107,7 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     zostalo = r.roznica(
         "zostalo.po_stratach", "Przychód po odliczonych stratach", przychod_s, u_strata_d, u_strata_n
     )
+    po_stratach = zostalo
     u_sp, zostalo = _odlicz(r, "spoleczne", "Odliczone składki społeczne", d.spoleczne, zostalo)
     u_sz, zostalo = _odlicz(r, "skladki_zagraniczne", "Odliczone składki zagraniczne", d.skladki_zagraniczne, zostalo)
     u_zw, zostalo = _odlicz(r, "zwrot_swiadczen", "Odliczony zwrot świadczeń", d.zwrot_swiadczen, zostalo)
@@ -179,15 +180,18 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
             przychod_s, ogolne_1, tylko_d,
         )
     else:
+        przychod_d_po_stracie = r.roznica(
+            "przychod_dzialalnosci_po_stracie", "Przychód z działalności po stracie", przychod_d, u_strata_d
+        )
         przychod_d_bez_tylko = r.roznica(
             "przychod_dzialalnosci_bez_tylko", "Przychód z działalności bez odliczeń tylko z działalności",
-            przychod_d, tylko_d,
+            przychod_d_po_stracie, tylko_d,
         )
         proporcja = r.proporcja(
             "dostepne_ogolne_proporcja", "Przychód razem w części działalności",
-            przychod_s, przychod_d_bez_tylko, przychod_d, przepisy=(RYCZ_11_3,),
+            po_stratach, przychod_d_bez_tylko, przychod_d_po_stracie, przepisy=(RYCZ_11_3,),
         )
-        surowe = r.roznica("dostepne_ogolne_surowe", "Pozostało do odliczeń przed zerem", proporcja, ogolne_1)
+        surowe = r.roznica("dostepne_ogolne_surowe", "Pozostało do odliczeń przed zerem", proporcja, nie_strat)
         dostepne_ogolne_przed_zaokragleniem = r.wieksza(
             "dostepne_ogolne_przed_zaokragleniem", "Pozostało do odliczeń przed zaokrągleniem", surowe, zero
         )

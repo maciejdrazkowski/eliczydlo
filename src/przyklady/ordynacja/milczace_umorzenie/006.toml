@@ -1,11 +1,11 @@
-opis = "Rok podatkowy od 1.07.2026: wniosek nie podlega nowym zasadom milczącego załatwienia, więc nie załatwia się milcząco."
+opis = "Spółka z o.o. z rokiem podatkowym od 1.07.2026, wniosek 4.01.2027: rok zaczął się przed 1.01.2027, więc nowych zasad się nie stosuje i wniosek nie załatwia się milcząco."
 na_dzien = 2027-01-04
 brak = ["rozstrzygnieto"]
 
 [cechy]
-forma = "JDG"
-ksiega = "KPIR"
-opodatkowanie = "LINIOWY"
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
@@ -84,5 +84,5 @@ podstawy = [1]
 milczaco = false
 
 [autor]
-sesja = "266-E14-Ord-Ulgi"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

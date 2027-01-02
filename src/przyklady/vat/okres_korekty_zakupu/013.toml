@@ -13,6 +13,7 @@ kierunek = "ZMNIEJSZENIE"
 wystawiono = 2026-02-01
 otrzymano = 2026-03-03
 prawo_do_odliczenia = true
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -45,17 +46,11 @@ pole = "odliczono_oryginal"
 z = []
 podstawy = [1]
 
+[[pominiete]]
+pole = "ustrukturyzowana"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B97"
-dzien = 2027-01-02
-skrot = "7b97f8843f45ba9b0ca656f27f6a570131853024189748b18afad35e09ba8d3d"
-podstawy = ["DU/2004/535 art. 86 ust. 19a"]
-rachunek = "Brak danej odliczono_oryginal przy prawie do odliczenia: nie ustalono ujecia."
-
-[sprawdzenie.odmowa]
-kod = "vat.brak_odpowiedzi_o_odliczeniu"
-pole = "odliczono_oryginal"

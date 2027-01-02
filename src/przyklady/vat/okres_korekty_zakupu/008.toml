@@ -14,6 +14,7 @@ wystawiono = 2027-04-10
 otrzymano = 2027-04-10
 prawo_do_odliczenia = true
 dzien_przyczyny = 2027-04-10
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -75,6 +76,11 @@ korekta = true
 kierunek = "zwieksza"
 dzien_ujecia = 2027-04-10
 
+[[pominiete]]
+pole = "ustrukturyzowana"
+powod = "Przy zwiększeniu dzień ujęcia ustala przyczyna i otrzymanie, więc pole nie wchodzi do rachunku."
+podstawy = []
+
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02

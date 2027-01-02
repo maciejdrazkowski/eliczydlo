@@ -1,0 +1,150 @@
+opis = "Wypłata bez ubezpieczeń emerytalnego, rentowego i chorobowego, bez wypadkowego i bez stopy."
+na_dzien = 2026-03-31
+brak = ["podstawa_er_inni_platnicy", "stopa_wypadkowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5000.00"
+podstawa_er_w_roku = "0.00"
+emerytalne_rentowe = "BRAK"
+chorobowe = "BRAK"
+wypadkowe = false
+fep = false
+
+[dane.wczesniej]
+podstawa_er = "0.00"
+podstawa_chorobowa = "0.00"
+podstawa_wypadkowa = "0.00"
+emerytalna_ubezpieczony = "0.00"
+emerytalna_platnik = "0.00"
+rentowa_ubezpieczony = "0.00"
+rentowa_platnik = "0.00"
+chorobowa = "0.00"
+wypadkowa = "0.00"
+fep = "0.00"
+
+[[podstawa]]
+eli = "MP/2025/1206"
+jednostka = "poz. 1206"
+cytat = "kwota ograniczenia rocznej podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe w roku 2026 wynosi 282 600 zł, a przyjęta do jej ustalenia kwota prognozowanego przeciętnego wynagrodzenia wynosi 9420 zł."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 19 ust. 1"
+cytat = "nie może być wyższa od kwoty odpowiadającej trzydziestokrotności prognozowanego przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej na dany rok kalendarzowy"
+
+[[fakt]]
+id = "limit"
+klucz = "rdzen.roczny_limit_podstawy"
+wartosc = "282600"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_er_w_roku"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_er_w_roku"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "limit_roczny"
+dzialanie = "przyjmij"
+z = ["fakt.limit"]
+wynik = "282600"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zuzyte"
+dzialanie = "suma"
+z = ["krok.podstawa_er_w_roku"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozostalo_surowo"
+dzialanie = "roznica"
+z = ["krok.limit_roczny", "krok.zuzyte"]
+wynik = "282600"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["krok.pozostalo_surowo"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozostalo"
+dzialanie = "wieksza"
+z = ["krok.pozostalo_surowo", "krok.zero"]
+wynik = "282600"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przekroczono_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.podstawa", "krok.pozostalo"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "wczesniej_podstawa_er"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.podstawa_er"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_emerytalne_rentowe"
+dzialanie = "przyjmij"
+z = ["dane.emerytalne_rentowe"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_chorobowe"
+dzialanie = "przyjmij"
+z = ["dane.chorobowe"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_wypadkowe"
+dzialanie = "przyjmij"
+z = ["dane.wypadkowe"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "wejscie_fep"
+dzialanie = "przyjmij"
+z = ["dane.fep"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "fep_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.wczesniej.fep"]
+wynik = "0"
+podstawy = []
+
+[ustalenia]
+przekroczono_limit = false
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

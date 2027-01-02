@@ -2,7 +2,7 @@ pytanie = "Ile wynosi oprocentowanie nadpłaty i od kiedy się liczy, albo jaki 
 dzien = "dzien_zdarzenia"
 
 [pola]
-zrodlo = "źródło nadpłaty: wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+zrodlo = "źródło nadpłaty: wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu; KOREKTA_BEZ_DECYZJI przed 1.10.2026 to wniosek o stwierdzenie nadpłaty złożony ze skorygowaną deklaracją, a sama korekta bez wniosku to wtedy KOREKTA_W_TERMINIE"
 kwota = "nadpłata w złotych bez oprocentowania"
 powstanie = "dzień powstania nadpłaty (art. 73 Ordynacji)"
 wniosek = "dzień wniosku, korekty albo deklaracji ze zwrotem; przy zwrocie podatku to dzień złożenia deklaracji, nie wniosku o zwrot"

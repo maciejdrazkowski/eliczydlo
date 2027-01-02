@@ -3,11 +3,11 @@ dzien = "koniec_okresu"
 
 [pola]
 "okres" = "Okres rozliczeniowy, od-do"
-"dzien_zlozenia" = "Dzień pierwszego złożenia zeznania za rok prawa albo termin wpłaty okresu"
+"dzien_zlozenia" = "Dzień pierwszego złożenia zeznania za rok prawa albo termin wpłaty okresu; dzień złożenia zeznania albo jego korekty"
 "koniec_rozliczen" = "Koniec rozliczeń, np. 31 grudnia roku likwidacji; brak oznacza, że rozliczenia trwają"
 "czesci" = "Części przychodu po odliczeniach z kroku odliczeń"
-"wagi" = "Przychód części przed odliczeniami, ta sama kolejność co części"
-"pozycje" = "Lista faktur i dokumentów, z zapłatami i odpowiedziami podatnika"
+"wagi" = "Przychód części przed odliczeniami, ta sama kolejność co części. Zatory dzieli się tylko między części z działalności (art. 11 ust. 4 i art. 6 ust. 1); najem prywatny nie bierze udziału w podziale."
+"pozycje" = "Lista faktur i dokumentów, z zapłatami i odpowiedziami podatnika. Termin zapłaty jest podany po uwzględnieniu art. 11 ust. 15."
 
 [kwoty]
 "po_zatorach.D_170" = "Przychód po zatorach, stawka 17 %"

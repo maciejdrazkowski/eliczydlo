@@ -8,6 +8,7 @@ skladniki = "lista składników: wartość rynkowa i wartość podatkowa każdeg
 dochod = "dochód ze zmiany wartości składników w złotych"
 
 [ustalenia]
+uwaga = "pojawia się, gdy wartość rynkowa choć jednego składnika jest niższa od podatkowej; wynikiem jest tekst uwagi o dwóch odczytach dochodu, a nie prawda albo fałsz"
 
 [odmowy]
 "cit.nie_podatnik" = "firma nie jest spółką kapitałową, tylko JDG albo spółką cywilną"

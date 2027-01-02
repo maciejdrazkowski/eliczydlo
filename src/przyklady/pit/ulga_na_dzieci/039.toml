@@ -1,0 +1,44 @@
+opis = "Dwoje dzieci ma dni pieczy w tym samym miesiącu, samotny rodzic ma dochód ponad próg, a nie wiadomo, czy dni wypadają tego samego dnia: program odmawia."
+na_dzien = 2026-12-31
+brak = ["dochod_malzonka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [
+  { data_urodzenia = 2015-05-01, miesiace = [], dni = [{ miesiac = "5", dni = "6" }], udzial = "1", orzeczenie = false },
+  { data_urodzenia = 2017-03-01, miesiace = [], dni = [{ miesiac = "5", dni = "12" }], udzial = "1", orzeczenie = false },
+]
+stan = "SAMOTNY_RODZIC"
+dochod = "250000.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "podatek"
+powod = "Podatek po wcześniejszych odliczeniach nie wchodzi do odmowy, bo program zatrzymuje się przy progu dochodu."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Składki nie wchodzą do odmowy, bo program zatrzymuje się przy progu dochodu."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego, w którym podatnik wykonywał władzę, pełnił funkcję albo sprawował opiekę, o których mowa w ust. 1, w stosunku do:"
+
+[odmowa]
+kod = "pit.dzieci_brak_dnia_wspolnego"
+pole = "dzieci.0.dni"
+z = ["dane.stan", "dane.dochod", "dane.dzieci.0.dni.0.dni", "dane.dzieci.1.dni.0.dni"]
+podstawy = [1]
+
+[autor]
+sesja = "615-615-G9-PitInwestycje"
+dzien = 2027-01-02

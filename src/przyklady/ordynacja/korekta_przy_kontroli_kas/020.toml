@@ -32,12 +32,12 @@ podstawy = [1]
 [[podstawa]]
 eli = "DU/2016/1947"
 jednostka = "art. 82 ust. 3"
-cytat = "W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany może skorygować w zakresie objętym kontrolą celno-skarbową uprzednio złożoną deklarację podatkową."
+cytat = "W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany może złożyć deklarację lub korektę deklaracji, jeżeli zgadza się w całości albo w części z nieprawidłowościami stwierdzonymi w wyniku kontroli."
 
 [[podstawa]]
 eli = "DU/2016/1947"
 jednostka = "art. 83 ust. 1c"
-cytat = "Ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołuje skutków prawnych w zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej."
+cytat = "Skorygowanie deklaracji ani ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołują skutków prawnych w zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej."
 
 [[rachunek]]
 krok = "przed_zakonczeniem"

@@ -29,7 +29,7 @@ _POLA = (
         etykieta="Proporcja szacunkowa, tylko przy szacunku",
         nieobowiazkowe=True,
     ),
-    PoleWejscia(nazwa="uproszczenie", etykieta="Czy stosować uproszczenie z art. 90 ust. 10, tylko sprzedaż"),
+    PoleWejscia(nazwa="uproszczenie", etykieta="Czy stosować uproszczenie z art. 90 ust. 10"),
     PoleWejscia(
         nazwa="nieodliczony_rok",
         etykieta="Podatek naliczony niepodlegający odliczeniu w skali roku, tylko przy uproszczeniu",

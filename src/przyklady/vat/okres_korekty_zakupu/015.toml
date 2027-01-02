@@ -15,6 +15,7 @@ otrzymano = 2026-02-04
 prawo_do_odliczenia = true
 odliczono_oryginal = true
 warunki_spelniono = 2026-01-16
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2021/2076"
@@ -57,6 +58,11 @@ pole = "warunki_uzgodniono"
 z = []
 podstawy = [1]
 
+[[pominiete]]
+pole = "ustrukturyzowana"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02

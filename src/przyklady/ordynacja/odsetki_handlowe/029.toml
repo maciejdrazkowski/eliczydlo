@@ -1,0 +1,175 @@
+opis = "Odsetki od 133590 zł za jeden dzień 01.07.2025, niepubliczny dłużnik, po zmianie 1.07.2025; stawka 0.1525 z obwieszczenia MP/2025/602."
+na_dzien = 2025-07-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+odcinki = [{ okres = { od = 2025-07-01, do = 2025-07-01 }, kwota = "133590" }]
+spelniono_swiadczenie = true
+obie_strony_objete = true
+upadlosc_lub_restrukturyzacja = false
+wyzsza_stopa_umowna = false
+
+[[fakt]]
+id = "stopa_0"
+klucz = "ordynacja.odsetki_handlowe"
+wartosc = "0.1525"
+dzien = 2025-07-01
+podstawy = [5, 6]
+
+[[pominiete]]
+pole = "dluznik"
+powod = "wybiera stawkę z obwieszczenia, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 2"
+cytat = "Przepisy ustawy stosuje się do transakcji handlowych, których wyłącznymi stronami są"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1 pkt 1"
+cytat = "wierzyciel spełnił swoje świadczenie"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 3 pkt 1"
+cytat = "długów objętych postępowaniami prowadzonymi na podstawie ustawy z dnia 28 lutego 2003 r. - Prawo upadłościowe"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "chyba że strony uzgodniły wyższe odsetki"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 4 pkt 3 lit. b"
+cytat = "odsetki w wysokości równej sumie stopy referencyjnej Narodowego Banku Polskiego i dziesięciu punktów procentowych"
+
+[[podstawa]]
+eli = "MP/2025/602"
+jednostka = "pkt 2"
+cytat = "15,25 % w stosunku rocznym"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
+
+[[rachunek]]
+krok = "warunki"
+dzialanie = "ustal"
+z = ["dane.spelniono_swiadczenie", "dane.obie_strony_objete", "dane.upadlosc_lub_restrukturyzacja"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "umowna"
+dzialanie = "ustal"
+z = ["dane.wyzsza_stopa_umowna"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "dni.1.2025.1"
+dzialanie = "dni"
+z = ["dane.odcinki.0.okres.od", "dane.odcinki.0.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik.1.2025.1"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.0.kwota", "fakt.stopa_0", "krok.dni.1.2025.1"]
+wynik = "20372.4750"
+podstawy = [7]
+
+[[rachunek]]
+krok = "licznik.2025"
+dzialanie = "suma"
+z = ["krok.licznik.1.2025.1"]
+wynik = "20372.4750"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2025"
+dzialanie = "koniec_roku"
+z = ["dane.odcinki.0.okres.od"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.odcinki.0.okres.od"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2025"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2025", "krok.minus_jeden"]
+wynik = 2024-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2025"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2025", "krok.jeden"]
+wynik = 2025-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2025"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2025", "krok.koniec_roku.2025"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_roku.2025"
+dzialanie = "iloraz"
+z = ["krok.licznik.2025", "krok.dni_roku.2025"]
+wynik = "55.8150"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.odsetki_roku.2025"]
+wynik = "55.8150"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odsetki_surowe"]
+wynik = "55.82"
+podstawy = []
+
+[wynik]
+odsetki = "55.82"
+
+[autor]
+sesja = "642-G15-CitKsiegi"
+dzien = 2027-01-02

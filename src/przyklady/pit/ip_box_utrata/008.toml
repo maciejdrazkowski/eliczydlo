@@ -73,3 +73,18 @@ podatek_do_odliczenia = "50.00"
 [autor]
 sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "c7dd9cb4f6c8e30a12474b4be59c28d732ea6f4bb8d4f5d6aaac82338e16d66e"
+podstawy = ["DU/1991/350 art. 30ca ust. 12", "DU/1991/350 art. 30ca ust. 13"]
+rachunek = "dochod_do_doliczenia = 1000.00 = 1000.00; 2024: kw 1000.00, podst 1000.00, podatek 50.00 -> min(50.00, 50.00*1000.00/1000.00) = 50.00; podatek_do_odliczenia = 50.00 = 50.00"
+
+[sprawdzenie.wynik]
+"dochod_do_doliczenia" = "1000.00"
+"podatek_do_odliczenia" = "50.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 12."

@@ -61,3 +61,17 @@ cytat = "niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych"
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 3"
 cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."
+
+[sprawdzenie]
+sesja = "B102"
+dzien = 2027-01-02
+skrot = "28e0eed3b62278934b2398c6b716e94b5572f3a2f0e2812cef1bc9f006d9b427"
+podstawy = ["DU/1992/86 art. 8 ust. 2"]
+rachunek = "Pierwszy rok od 02.07.2027 (rozpoczęcie działalności) do 31.12.2027, czyli do końca roku kalendarzowego: dozwolone (art. 8 ust. 2), długość około 6 miesięcy."
+
+[sprawdzenie.ustalenia]
+"rok_poprawny" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 1; DU/1992/86 art. 8 ust. 3."

@@ -93,3 +93,24 @@ okres_dozwolony = true
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "a28e55d5bcebe91e7b657106999cc5a7b45d784c352340d718740058151c1bb6"
+podstawy = ["DU/1991/350 art. 22 ust. 7b"]
+rachunek = "raw = 0.03 / 2 = 0.015; czesc = 0.02 (od połowy w górę); ostatnia część = 0.03 - 0.02 = 0.01"
+
+[sprawdzenie.wynik]
+"kwota" = "0.03"
+"liczba_miesiecy" = "2"
+"czesc_surowa" = "0.015"
+"czesc" = "0.02"
+"koszt" = "0.02"
+
+[sprawdzenie.ustalenia]
+"okres_dozwolony" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22 ust. 7b pkt 1. Tylko drugi rachunek podaje: DU/1991/350 art. 22 ust. 7b."

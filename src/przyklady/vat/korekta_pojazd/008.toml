@@ -1,4 +1,4 @@
-opis = "Pojazd za 10 000 zł, zmiana na mieszane w 7. miesiącu: w 12 miesiącach, korekta w dół."
+opis = "Pojazd za 10 000 zł, zmiana na mieszane z pełnego odliczenia w 7. miesiącu: w 12 miesiącach, korekta w dół."
 na_dzien = 2026-07-31
 
 [cechy]
@@ -11,7 +11,7 @@ vat = "CZYNNY"
 zmiana = "NA_MIESZANE"
 podatek = "2300"
 wartosc_poczatkowa = "10000"
-udzial_przed = "0.50"
+udzial_przed = "1"
 proporcja = "1"
 
 [dane.miesiac_nabycia]
@@ -40,6 +40,12 @@ klucz = "vat.pojazd_korekta_miesiace_tani"
 wartosc = "12"
 podstawy = [5]
 
+[[fakt]]
+id = "udzial_po"
+klucz = "vat.pojazd_odliczenie_udzial"
+wartosc = "0.50"
+podstawy = [6]
+
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 90b ust. 1 pkt 1"
@@ -64,6 +70,11 @@ cytat = "kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcj�
 eli = "DU/2004/535"
 jednostka = "art. 90b ust. 6"
 cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 1"
+cytat = "stanowi 50 % kwoty podatku"
 
 [[rachunek]]
 krok = "koniec_okna"
@@ -109,10 +120,10 @@ podstawy = [2, 5]
 
 [[rachunek]]
 krok = "udzial_po"
-dzialanie = "zero"
-z = ["dane.zmiana"]
-wynik = "0"
-podstawy = [1]
+dzialanie = "przyjmij"
+z = ["fakt.udzial_po"]
+wynik = "0.50"
+podstawy = [6]
 
 [[rachunek]]
 krok = "udzial_roznica"
@@ -179,5 +190,5 @@ podstawy = [2]
 korekta = "-1035.00"
 
 [autor]
-sesja = "320-E31-VatC"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02

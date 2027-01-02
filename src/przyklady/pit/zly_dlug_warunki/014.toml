@@ -1,4 +1,4 @@
-opis = "Dłużnik na metodzie kasowej: prawa brak, nawet bez daty przychodu."
+opis = "Dłużnik, koszt od przedsiębiorcy rozliczany w dacie zapłaty (art. 22 ust. 4a): obowiązku zwiększenia nie ma, 0 zł."
 na_dzien = 2026-12-31
 brak = ["data_umowy", "przychod_kasowy_ustalony"]
 

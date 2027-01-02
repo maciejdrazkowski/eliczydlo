@@ -106,3 +106,20 @@ sposob_jawnosci = "ogłoszenie"
 [autor]
 sesja = "575-G8-Firma"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B112"
+dzien = 2027-01-02
+skrot = "0f8717a86736c4dc2b93932fa9b765da5ab4da9a817dec297725a9d2d3f85aba"
+podstawy = ["DU/2000/1037 art. 529 § 1 pkt 4", "DU/2000/1037 art. 530 § 2", "DU/2000/1037 art. 535 § 3", "DU/2000/1037 art. 539 § 1"]
+rachunek = "Uchwala 2027-06-10; termin planu i pierwszego zawiadomienia = uchwała - 42 dni = 2027-04-29; plan jawny 2027-04-30 -> plan_w_terminie false; zawiadomienia: pierwsze brak, drugie brak -> pierwsze_w_terminie, odstep_zachowany, drugie_przed_uchwala: false/false/false; rodzaj WYDZIELENIE: spolka dzielona nie ulega rozwiazaniu (art. 530 § 2)."
+
+[sprawdzenie.ustalenia]
+"plan_wymagany" = true
+"spolka_znika" = false
+"plan_w_terminie" = false
+"sposob_jawnosci" = "ogłoszenie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 529 § 1; DU/2000/1037 art. 530. Tylko drugi rachunek podaje: DU/2000/1037 art. 529 § 1 pkt 4; DU/2000/1037 art. 530 § 2; DU/2000/1037 art. 539 § 1."

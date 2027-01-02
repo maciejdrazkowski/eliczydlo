@@ -1,4 +1,4 @@
-pytanie = "Który dzień i które źródło kursu wymiany stosuje się przy przeliczaniu kwot w walucie obcej: dzień przed obowiązkiem, faktury, przychodu z podatku dochodowego, korekty czy opustu?"
+pytanie = "Który dzień i które źródło kursu wymiany stosuje się przy przeliczaniu kwot w walucie obcej: dzień przed obowiązkiem, faktury, przychodu z podatku dochodowego, korekty czy opustu? Pole odmowy podaje się nazwą z listy pól, bez przedrostka `vat.`."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -7,8 +7,8 @@ obowiazek = "dzień powstania obowiązku podatkowego"
 faktura = "dzień wystawienia faktury; brak, gdy faktury nie wystawiono"
 przychod = "dzień przychodu z przepisów o podatku dochodowym; brak, gdy zasady dochodowej nie wybrano"
 transakcja_w_dochodowym = "czy przepisy o podatku dochodowym przeliczają tę transakcję"
-zmiana = "BRAK (zwykła transakcja), ZMIANA, OPUST_ZBIORCZY albo OPUST_NABYCIE"
-kurs_z_korekty = "podatnik wybiera kurs z dnia faktury korygującej albo opustu"
+zmiana = "BRAK (zwykła transakcja), ZMIANA, OPUST_ZBIORCZY (opust sprzedawcy na fakturze z art. 106j ust. 3, kurs z art. 31b ust. 2) albo OPUST_NABYCIE (opust dla nabywcy przy WNT, imporcie usług albo dostawie rozliczanej przez nabywcę, kurs z art. 31b ust. 3)"
+kurs_z_korekty = "podatnik wybiera kurs z dnia faktury korygującej albo opustu; wybór działa tylko tam, gdzie pozwala na to art. 31b"
 kurs_opustu = "zasada kursu przy opuście: NBP albo EBC; brak, gdy nie dotyczy albo nie wybrano"
 pierwotny_dzien = "dzień odniesienia zapisany przy pierwotnym wpisie; brak, gdy go nie ma"
 pierwotna_zasada = "zasada pierwotnego wpisu; brak, gdy go nie ma"

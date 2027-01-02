@@ -30,5 +30,6 @@ nie_glowna_dzialalnosc_grupy = "czy usługa nie jest głównym przedmiotem dzia�
 nie_odsprzedaz = "czy usługa nie jest odsprzedawana dalej"
 
 [odmowy]
+"cit.nie_podatnik" = "firma nie jest spółką kapitałową, tylko JDG albo spółką cywilną, CIT się nie płaci"
 "cit.tp_brak_kraju" = "nie wiadomo, czy usługodawca jest z kraju stosującego szkodliwą konkurencję podatkową"
 "cit.tp_uslugi_brak_wartosci" = "łączna wartość usług wynosi 0"

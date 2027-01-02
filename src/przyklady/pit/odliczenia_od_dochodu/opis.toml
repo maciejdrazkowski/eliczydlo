@@ -6,7 +6,7 @@ zwiazki = "składki na związki zawodowe zapłacone w roku"
 internet = "wydatki na internet w roku, bez wypłat"
 internet_pierwszy_rok = "rok, w którym ulgę na internet odliczono po raz pierwszy, pusto gdy jej nie odliczano"
 darowizny = "lista darowizn w roku z rodzajem: KSZTALCENIE to materiały dydaktyczne lub środki trwałe dla publicznej szkoły lub placówki kształcenia zawodowego, kompletne, zdatne do użytku i nie starsze niż 12 lat (art. 26 ust. 6ea); odpowiedzi o obdarowanym i o kosztach dotyczą darowizn innych niż krew, a przy krwi podaje się litry"
-dochod = "dochód z art. 9 przed składkami, od którego liczy się limit darowizn"
+dochod = "dochód z art. 9 przed składkami, od którego liczy się limit darowizn; może być ujemny (strata), wtedy limit darowizn wynosi 0"
 
 [kwoty]
 zwiazki = "Składki na związki zawodowe do odliczenia"
@@ -18,7 +18,7 @@ darowizny_odrebne = "Darowizny spoza limitu"
 internet_prawo = "Prawo do ulgi na internet w tym roku; pojawia się tylko jako prawda, bo gdy ulgi nie ma, program odmawia"
 
 [odmowy]
-"pit.kwota_ujemna" = "kwota jest ujemna, a program jej nie przyjmuje"
+"pit.kwota_ujemna" = "ujemna kwota składek, internetu albo darowizny; nie dotyczy dochodu"
 "pit.internet_brak_roku" = "wydatki na internet bez roku pierwszego odliczenia"
 "pit.internet_brak_prawa" = "w tym roku ulga na internet nie przysługuje"
 "pit.darowizna_brak_ilosci" = "krew bez litrów albo darowizna bez kwoty"

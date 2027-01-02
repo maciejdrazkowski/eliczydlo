@@ -54,3 +54,17 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B107"
+dzien = 2027-01-02
+skrot = "1694a327ce1b923d875a32b2775f04db7a94ba3edbe09c0596755747924cc662"
+podstawy = ["DU/1991/350 art. 22 ust. 4–6, 5e"]
+rachunek = "Dzień poniesienia 2025-11-20 przed 2026-01-01; program nie zna przepisu na ten dzień, bez liczenia."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 22 ust. 4–6, 5e."

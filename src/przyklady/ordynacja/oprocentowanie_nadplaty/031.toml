@@ -1,4 +1,4 @@
-opis = "Korekta VAT 1.04.2026 bez decyzji, bez zwrotu: podany termin 1.06.2026 (plan 4-26)."
+opis = "Wniosek o stwierdzenie nadpłaty VAT ze skorygowaną deklaracją 1.04.2026, bez decyzji i bez zwrotu: termin 1.06.2026 (plan 4-26)."
 na_dzien = 2026-06-01
 brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
 
@@ -29,7 +29,7 @@ podstawy = [1, 2, 3]
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 77 § 1 pkt 6"
-cytat = "2 miesięcy od dnia złożenia:"
+cytat = "2 miesięcy od dnia złożenia"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -39,7 +39,7 @@ cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w o
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[rachunek]]
 krok = "termin_od_korekty.ustawowy"
@@ -98,5 +98,5 @@ podstawy = []
 termin_zwrotu = 2026-06-01
 
 [autor]
-sesja = "E54-Nadplata"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

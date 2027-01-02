@@ -39,6 +39,7 @@ class DaneWarunkow:
     opodatkowane_w_polsce: bool | None
     # Wierzyciel zaliczył wierzytelność do kosztów albo rezerw, więc nie odlicza jej drugi raz (art. 26i ust. 13).
     w_kosztach_inaczej: bool
+    # Dotyczy tej faktury, a nie firmy: należność z art. 14c ust. 2 albo koszt z art. 22 ust. 4a i 4b.
     metoda_kasowa: bool
     # Dzień ustalenia przychodu przy metodzie kasowej (art. 14c ust. 2 pkt 1 albo 2), gdy już jest znany.
     przychod_kasowy_ustalony: date | None

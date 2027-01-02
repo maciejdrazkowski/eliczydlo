@@ -9,7 +9,7 @@ zmiana = "rodzaj zmienionej danej firmy"
 [ustalenia]
 gdzie = "miejsce zgłoszenia zmiany. Wartości: „CEIDG” (JDG: nazwisko, nazwa firmy, obywatelstwo, adres, kontakt, PKD, data rozpoczęcia działalności); „CEIDG, część dla urzędu skarbowego” (JDG: rachunek firmowy, księgowy, miejsce ksiąg); „CEIDG wspólnika” (spółka cywilna: obywatelstwo wspólnika); „CEIDG wspólnika i urząd skarbowy, NIP-2” (spółka cywilna: nazwisko wspólnika); „urząd skarbowy, NIP-2” (spółka cywilna: nazwa firmy, adres, kontakt, PKD, data działalności, rachunek firmowy, księgowy, miejsce ksiąg); „urząd skarbowy, NIP-8” (spółka z o.o.: rachunek firmowy, kontakt, księgowy, miejsce ksiąg); „KRS” (spółka z o.o.: nazwa firmy, adres, PKD). Adres w spółce z o.o. to adres spółki z KRS, a nie miejsce działalności, bo miejsce działalności zgłasza się jako NIP-8. Dla nazwiska, obywatelstwa i daty działalności w spółce z o.o. program odmawia i nie podaje wartości."
 bez_terminu = "przepis nie podaje terminu zgłoszenia"
-"rdzen.termin_zmiany_ceidg" = "dzień, do którego zgłasza się zmianę w CEIDG"
+"rdzen.termin_zmiany_ceidg" = "dzień, do którego zgłasza się zmianę w CEIDG. W art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG wyjątek obejmuje tylko numer PESEL. Pkt 2 i 5–8 z art. 5 ust. 1 należą do danych z terminem z tego przepisu."
 "rdzen.termin_aktualizacji_nip" = "dzień, do którego zgłasza się zmianę urzędowi skarbowemu"
 "ksiegi.termin_wniosku_krs" = "dzień, do którego składa się wniosek do KRS"
 

@@ -27,3 +27,18 @@ podstawy = [1]
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B105"
+dzien = 2027-01-02
+skrot = "b6a7f3a96877943c016293f47f83accd6db7be901a3e95bf41b2f693517be5e5"
+podstawy = ["DU/2004/535 art. 106nf ust. 4 i 5"]
+rachunek = "Awaria trwa, jej koniec nie jest znany (brak koniec_przyczyny). Kolejny komunikat 2027-01-05 z końcem 2027-01-08 go nie wyznacza. Odmowa."
+
+[sprawdzenie.odmowa]
+kod = "faktury.przyczyna_trwa"
+pole = "koniec_przyczyny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106nf ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106nf ust. 4 i 5."

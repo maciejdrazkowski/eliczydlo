@@ -27,3 +27,18 @@ podstawy = []
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "bdcaa1af0c398a67c944e60a163947d0f8dccfbd6211d34ab3986f16d7bc2225"
+podstawy = ["DU/1991/350 art. 22 ust. 3b", "DU/1991/350 art. 21 ust. 1 pkt 152–154"]
+rachunek = "Zwolnione 88529.00 > przychód 88528.00: opodatkowane wyszłoby ujemne."
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "zwolnione"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 152–154; DU/1991/350 art. 22 ust. 3b."

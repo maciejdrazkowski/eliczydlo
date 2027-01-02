@@ -36,3 +36,17 @@ podstawy = []
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B111"
+dzien = 2027-01-02
+skrot = "284aecc9e6d33a8db60682d9e3f42e1d992a00dacfe41b8a09fac7f50257221d"
+podstawy = ["DU/1991/350 art. 3 ust. 1"]
+rachunek = "Spolka z o.o. (CIT), nie osoba fizyczna z art. 3 ust. 1 / art. 45 ust. 1."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 3 ust. 1."

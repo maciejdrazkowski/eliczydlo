@@ -174,7 +174,7 @@ def test_11_20_koszty_egzekucji_bez_zaokraglenia_do_grosza(naleznosc: str, oczek
 
 
 def test_11_21_koszty_egzekucji_przed_dniem_wejscia_w_zycie_to_odmowa() -> None:
-    dane = DaneEgzekucji(Decimal("10000"), Decimal("200"), Decimal("16"), False, date(2026, 10, 8))
+    dane = DaneEgzekucji(Decimal("10000"), Decimal("200"), Decimal("16"), False, date(2026, 8, 30))
     with pytest.raises(Odmowa) as blad:
         _koszty_egzekucji(_k(), dane)
     assert blad.value.kod == "przepisy.brak_reguly"

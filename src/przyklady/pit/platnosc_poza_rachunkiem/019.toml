@@ -166,3 +166,22 @@ cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez po
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B110"
+dzien = 2027-01-02
+skrot = "a9812f5f734e6b621fe8c55d9671a29dc3cc5f843aca6e24d35ee595ed5f95fc"
+podstawy = ["DU/2018/646 art. 19 pkt 1–2", "DU/1991/350 art. 22p ust. 1", "DU/1991/350 art. 22p ust. 4 pkt 2"]
+rachunek = "Rachunek banku potwierdzony: zwolnienie z pkt 2 (ust. 4 pkt 2). Kwota 0."
+
+[sprawdzenie.wynik]
+"kwota_wylaczona" = "0"
+"zmniejszenie_kosztow" = "0"
+"zwiekszenie_przychodu" = "0"
+
+[sprawdzenie.ustalenia]
+"naruszenie" = "BRAK"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 2; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22p ust. 4 pkt 2; DU/2018/646 art. 19 pkt 1–2."

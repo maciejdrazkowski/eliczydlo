@@ -14,6 +14,7 @@ wystawiono = 2026-02-01
 otrzymano = 2026-03-03
 prawo_do_odliczenia = true
 odliczono_oryginal = true
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -50,16 +51,11 @@ kod = "vat.tylko_czynny"
 z = []
 podstawy = [1]
 
+[[pominiete]]
+pole = "ustrukturyzowana"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B97"
-dzien = 2027-01-02
-skrot = "732efce40eacc3b2184ea0226e1a89158f16c6963bbe3d1fb12426622c889d4a"
-podstawy = ["DU/2004/535 art. 86 ust. 19a"]
-rachunek = "Firma zwolniona z VAT: korekta zakupu nie wystepuje, brak wyniku."
-
-[sprawdzenie.odmowa]
-kod = "vat.tylko_czynny"

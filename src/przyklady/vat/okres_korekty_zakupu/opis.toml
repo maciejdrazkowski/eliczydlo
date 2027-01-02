@@ -1,23 +1,24 @@
-pytanie = "Ile wynosi odliczenie korekty zakupu: w okresie otrzymania faktury korygującej, czy w okresie uzgodnienia albo spełnienia warunków według dawnego brzmienia?"
+pytanie = "W którym dniu nabywca ujmuje korektę zakupu: otrzymania faktury korygującej, uzgodnienia albo spełnienia warunków, czy przyczyny zwiększenia?"
 dzien = "dzien_zdarzenia"
 
 [pola]
 kierunek = "ZMNIEJSZENIE albo ZWIEKSZENIE podatku naliczonego"
-wystawiono = "dzień wystawienia faktury korygującej; na nim liczy się okres ewidencji"
+wystawiono = "dzień wystawienia faktury korygującej; wybiera brzmienie przepisu. Do 31.01.2026 działa dawne, od 1.02.2026 nowe (DU/2023/1598 art. 11 i art. 23 zmieniony przez DU/2024/852)"
 otrzymano = "dzień otrzymania faktury korygującej"
 prawo_do_odliczenia = "czy zakup dawał prawo do odliczenia"
 odliczono_oryginal = "czy podatnik odliczył podatek z faktury oryginalnej"
 dzien_przyczyny = "dzień zdarzenia, które zwiększa podatek; przy zwiększeniu"
 warunki_uzgodniono = "dzień uzgodnienia warunków obniżenia; dawne brzmienie"
 warunki_spelniono = "dzień spełnienia warunków obniżenia; dawne brzmienie"
+ustrukturyzowana = "czy faktura korygująca jest fakturą ustrukturyzowaną otrzymaną w KSeF"
 
 [kwoty]
 
 [ustalenia]
 korekta = "czy korekta wchodzi do rozliczenia"
 razem_z_odliczeniem = "czy korekta jest ujęta razem z odliczeniem, bez osobnego dnia"
-dzien_ujecia = "dzień ujęcia korekty w rozliczeniu"
-kierunek = "kierunek korekty: zmniejsza albo zwieksza"
+dzien_ujecia = "dzień, który wskazuje okres ujęcia korekty. Przy zwiększeniu obowiązuje też art. 86 ust. 10b pkt 1, czyli nie wcześniej niż okres otrzymania faktury"
+kierunek = "kierunek korekty zapisany małymi literami: zmniejsza albo zwieksza, a nie wartością pola `kierunek`"
 
 [odmowy]
 "vat.brak_prawa_z_oryginalu" = "brak odpowiedzi, czy zakup dawał prawo do odliczenia"

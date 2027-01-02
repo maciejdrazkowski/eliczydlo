@@ -1,0 +1,134 @@
+opis = "Styczeń 2027 r., bez poprzednich miesięcy, pierwszy dzień roku: minimum z roku składkowego od 1.02.2026 r. to nadal 4806 zł, składka 432,54 zł."
+na_dzien = 2027-01-01
+brak = ["limit_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+miesiace = []
+
+[dane.miesiac]
+od = 2027-01-01
+do = 2027-01-31
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu stawki i minimum, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "Bez poprzednich miesięcy dochód narastający nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[fakt]]
+id = "stawka"
+klucz = "rdzen.zdrowotna_stawka"
+wartosc = "0.09"
+dzien = 2027-01-01
+podstawy = [1]
+
+[[fakt]]
+id = "min_wyn"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4806"
+dzien = 2026-02-01
+podstawy = [3]
+
+[[fakt]]
+id = "min_udz"
+klucz = "zus.zdrowotna_minimum_udzial"
+wartosc = "1"
+dzien = 2026-02-01
+podstawy = [2]
+
+[[okres]]
+id = "bez_zbycia"
+klucz = "zus.zdrowotna_bez_zbycia"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 79 ust. 1"
+cytat = "Składka na ubezpieczenie zdrowotne wynosi 9 % podstawy wymiaru składki, z zastrzeżeniem art. 79a, art. 80, art. 82 i art. 242."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2d"
+cytat = "W przypadku gdy podstawa wymiaru składki na ubezpieczenie zdrowotne w danym miesiącu, ustalona zgodnie z ust. 2c, jest niższa od kwoty minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku składkowego, podstawę wymiaru składki na ubezpieczenie zdrowotne za ten miesiąc stanowi ta kwota."
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2026 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2zd pkt 3"
+cytat = "przychodów, o których mowa w art. 14 ust. 2 pkt 1 i 19 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, i kosztów uzyskania przychodów, o których mowa w art. 23 ust. 1 pkt 1 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych;"
+
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
+[[rachunek]]
+krok = "minimum"
+dzialanie = "iloczyn"
+z = ["fakt.min_wyn", "fakt.min_udz"]
+wynik = "4806.00"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa_przed_zaokragleniem"
+dzialanie = "przyjmij"
+z = ["krok.minimum"]
+wynik = "4806.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_przed_zaokragleniem"]
+wynik = "4806.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "skladka_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_zdrowotna", "fakt.stawka"]
+wynik = "432.54"
+podstawy = [1]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.skladka_surowa"]
+wynik = "432.54"
+podstawy = [1, 5]
+
+[wynik]
+podstawa_zdrowotna = "4806.00"
+skladka_zdrowotna = "432.54"
+
+[autor]
+sesja = "621-G13-Zus"
+dzien = 2027-01-02

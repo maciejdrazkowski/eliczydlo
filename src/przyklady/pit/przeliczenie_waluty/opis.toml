@@ -20,6 +20,7 @@ kurs_z_wlasciwego_dnia = "Kurs z ostatniego dnia roboczego przed zdarzeniem"
 
 [odmowy]
 "pit.kurs_zla_data" = "kurs nie pochodzi z ostatniego dnia roboczego przed zdarzeniem"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
 "pit.przeliczenie_kurs" = "kurs nie jest większy od zera"
 "pit.przeliczenie_kwota" = "kwota w walucie nie jest większa od zera"
 "pit.przeliczenie_waluta_pln" = "kwota jest w złotych, bez waluty"

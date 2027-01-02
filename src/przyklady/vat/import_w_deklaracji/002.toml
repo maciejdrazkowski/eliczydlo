@@ -23,20 +23,6 @@ czesc = "liczba"
 wartosc = "6"
 podstawy = [2]
 
-[[fakt]]
-id = "korekta_miesiace"
-klucz = "vat.import_korekta"
-czesc = "miesiecy_po"
-wartosc = "4"
-podstawy = [7]
-
-[[fakt]]
-id = "korekta_dzien"
-klucz = "vat.import_korekta"
-czesc = "dzien"
-wartosc = "30"
-podstawy = [7]
-
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 1"
@@ -66,11 +52,6 @@ cytat = "przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu prz
 eli = "DU/2026/1270"
 jednostka = "art. 1 pkt 11 lit. a"
 cytat = "lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia"
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 33a ust. 6a pkt 1"
-cytat = "w terminie 4 miesięcy, licząc od miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu importu tych towarów"
 
 [[rachunek]]
 krok = "zaswiadczenie_plus_6"
@@ -107,20 +88,6 @@ z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
 wynik = false
 podstawy = [1]
 
-[[rachunek]]
-krok = "po_czterech_miesiacach"
-dzialanie = "przesun:MIESIACE"
-z = ["na_dzien", "fakt.korekta_miesiace"]
-wynik = 2027-11-15
-podstawy = [7]
-
-[[rachunek]]
-krok = "vat.import_korekta"
-dzialanie = "koniec_miesiaca"
-z = ["krok.po_czterech_miesiacach"]
-wynik = 2027-11-30
-podstawy = [7]
-
 [[pominiete]]
 pole = "dlug_celny"
 powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego."
@@ -128,8 +95,7 @@ podstawy = [1]
 
 [ustalenia]
 w_deklaracji = false
-"vat.import_korekta" = 2027-11-30
 
 [autor]
-sesja = "320-E31-VatC"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02

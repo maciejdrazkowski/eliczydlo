@@ -7,7 +7,7 @@ zaliczka = "zaliczka należna za miesiąc przy formie uproszczonej, brak w pozos
 podatek_od_poczatku_roku = "podatek należny od dochodu od początku roku, brak przy formie uproszczonej"
 wymagane_wczesniej = "suma wymaganych zaliczek z poprzednich okresów roku"
 wplacone_do_terminu = "należność pokryta wpłatami z datą nie późniejszą niż termin okresu"
-wplacone_razem = "należność pokryta wszystkimi wpłatami do dnia przykładu"
+wplacone_razem = "wszystkie wpłaty za okresy do tego włącznie, także po terminie okresu"
 bez_zaliczki = "czy cały okres jest zawieszony albo zwolniony"
 
 [kwoty]
@@ -15,12 +15,17 @@ wymagane = "suma zaliczek, które trzeba wpłacić do końca okresu"
 nalezna_za_okres = "zaliczka za okres, czyli wymagane minus wymagane wcześniej"
 zalegla_wczesniejsza = "zaległe z wcześniejszych okresów"
 do_zaplaty = "kwota do zapłaty, obejmuje zaległe z wcześniejszych okresów"
-dobrowolna = "kwota, którą można wpłacić dobrowolnie"
+dobrowolna = "kwota, którą można wpłacić dobrowolnie; przy formie uproszczonej i w okresie zawieszenia zawsze 0"
 
 [ustalenia]
-mozna_nie_wplacac = "czy zaliczkę za okres można nie wpłacać przy progu 1000 zł"
+mozna_nie_wplacac = "czy zaliczkę za okres można nie wpłacać: podatek od początku roku minus wpłaty do terminu nie przekracza 1000 zł; późniejsza wpłata tego nie zmienia"
 
 [odmowy]
 "pit.licz_dla_wspolnika" = "spółka cywilna: zaliczkę liczy się u wspólnika, nie w spółce"
 "pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc zaliczki za okres się tu nie liczy"
 "pit.przy_ryczalcie" = "JDG na ryczałcie: podatku od dochodu nie ma, więc zaliczki za okres się tu nie liczy"
+
+[[watpliwosc]]
+pole = "mozna_nie_wplacac"
+jednostka = "art. 44 ust. 15"
+opis = "Przepis nie mówi, na jaki dzień liczy się sumę wpłaconych zaliczek. Reguła bierze dzień terminu, bo to odczyt ostrożniejszy. Drugi odczyt uwzględnia także wpłaty po terminie."

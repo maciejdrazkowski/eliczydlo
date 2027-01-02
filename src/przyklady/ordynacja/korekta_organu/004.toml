@@ -20,6 +20,13 @@ wartosc = "14"
 czesc = "liczba"
 podstawy = [2]
 
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [3]
+
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 1"
@@ -46,6 +53,13 @@ jednostka = "art. 35cb ust. 3"
 cytat = "W przypadku gdy przed dokonaniem korekty pisma przez organ podatkowy podatnik skoryguje zeznanie w zakresie, o którym mowa w ust. 1, od zaległości związanych z korektą pisma nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia złożenia korekty."
 
 [[rachunek]]
+krok = "termin_platnosci"
+dzialanie = "nastepny_roboczy"
+z = ["dane.termin_platnosci"]
+wynik = 2027-04-30
+podstawy = [3]
+
+[[rachunek]]
 krok = "jeden"
 dzialanie = "jeden"
 z = []
@@ -55,7 +69,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "bez_odsetek_od"
 dzialanie = "przesun:DNI"
-z = ["dane.termin_platnosci", "krok.jeden"]
+z = ["krok.termin_platnosci", "krok.jeden"]
 wynik = 2027-05-01
 podstawy = [1]
 
@@ -92,20 +106,5 @@ bez_odsetek_od = 2027-05-01
 bez_odsetek_do = 2027-05-09
 
 [autor]
-sesja = "325-E36-OrdD"
+sesja = "646-646-R14-OrdFakty"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B64"
-dzien = 2027-01-02
-skrot = "3776e98df8ffd0e2355993006a806f501ba7e4ce96b4b5ab17b57993dbec649d"
-podstawy = ["DU/2016/1947 art. 35cb ust. 2-3", "DU/1997/926 art. 274 § 3", "DU/1997/926 art. 12 § 1"]
-rachunek = "Termin płatności 2027-04-30; własna korekta 2027-05-09 przed doręczeniem korekty organu 2027-05-10: bez odsetek od 2027-05-01 do 2027-05-09 (art. 35cb ust. 3)."
-
-[sprawdzenie.ustalenia]
-"bez_odsetek_od" = 2027-05-01
-"bez_odsetek_do" = 2027-05-09
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2016/1947 art. 35cb ust. 2; DU/2016/1947 art. 35cb ust. 3. Tylko drugi rachunek podaje: DU/2016/1947 art. 35cb ust. 2-3."

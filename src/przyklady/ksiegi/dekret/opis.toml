@@ -34,3 +34,13 @@ na_biezaco = "Zapis dotyczy konta z listy gotówkowej i jest ujęty w dniu opera
 "ksiegi.zle_przeliczenie" = "Kwota w złotych różni się od przeliczenia waluty o więcej niż tolerancja"
 "ksiegi.zly_miesiac_ujecia" = "Operacja i ujęcie są w tym samym roku obrotowym, ale w różnych miesiącach, a dowód nie jest korygujący. Operacja z roku ostatecznie zamkniętego (rok_operacji_otwarty = false) wchodzi do miesiąca ujęcia w roku bieżącym"
 "ksiegi.zly_rok_ujecia" = "Operacja należy do roku, który jest jeszcze otwarty, a ujęcie jest poza tym rokiem"
+
+[[nieosiagalne]]
+klucz = "ujemna"
+strona = "rowna"
+powod = "kwotę zerową odrzuca wcześniej _sprawdz_tresc (ksiegi.zla_kwota), więc porównanie najmniejszej kwoty z zerem nigdy nie wypada równo"
+
+[[nieosiagalne]]
+klucz = "dodatnia"
+strona = "rowna"
+powod = "kwotę zerową odrzuca wcześniej _sprawdz_tresc (ksiegi.zla_kwota), więc porównanie największej kwoty z zerem nigdy nie wypada równo"

@@ -213,6 +213,8 @@ class DaneKorektyZakupu:
     kierunek: KierunekZmianyVat
     wystawiono: date
     otrzymano: date
+    # Faktura korygująca jest ustrukturyzowana i otrzymana w KSeF. Przed 1.02.2026 zmienia dzień ujęcia.
+    ustrukturyzowana: bool
     warunki_uzgodniono: date | None
     warunki_spelniono: date | None
     dzien_przyczyny: date | None

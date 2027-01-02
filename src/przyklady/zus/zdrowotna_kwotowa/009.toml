@@ -1,0 +1,130 @@
+opis = "Styczeń 2026 r., JDG, za osobę współpracującą, pierwszy dzień roku: 75 % z 9228,64 zł daje podstawę 6921,48 zł i składkę 622,93 zł."
+na_dzien = 2026-01-01
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu przeciętnego wynagrodzenia i stawki, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[rachunek]]
+krok = "rdzen.przecietne_iv_kwartal"
+dzialanie = "przyjmij"
+z = ["fakt.przecietne"]
+wynik = "9228.64"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.zdrowotna_wspolpracujacy_udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.75"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.rdzen.przecietne_iv_kwartal", "krok.zus.zdrowotna_wspolpracujacy_udzial"]
+wynik = "6921.48"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_surowa"]
+wynik = "6921.48"
+podstawy = [2]
+
+[[rachunek]]
+krok = "rdzen.zdrowotna_stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.09"
+podstawy = [3]
+
+[[rachunek]]
+krok = "skladka_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_zdrowotna", "krok.rdzen.zdrowotna_stawka"]
+wynik = "622.9332"
+podstawy = [3]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.skladka_surowa"]
+wynik = "622.93"
+podstawy = [3, 4]
+
+[[fakt]]
+id = "przecietne"
+klucz = "rdzen.przecietne_iv_kwartal"
+wartosc = "9228.64"
+dzien = 2026-01-01
+podstawy = [1]
+
+[[fakt]]
+id = "udzial"
+klucz = "zus.zdrowotna_wspolpracujacy_udzial"
+wartosc = "0.75"
+dzien = 2026-01-01
+podstawy = [2]
+
+[[fakt]]
+id = "stawka"
+klucz = "rdzen.zdrowotna_stawka"
+wartosc = "0.09"
+dzien = 2026-01-01
+podstawy = [3]
+
+[wynik]
+podstawa_zdrowotna = "6921.48"
+skladka_zdrowotna = "622.93"
+
+[[podstawa]]
+eli = "MP/2026/117"
+jednostka = "poz. 117"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale w 2025 r. wyniosło 9228,64 zł."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2ya"
+cytat = "Podstawę wymiaru składki na ubezpieczenie zdrowotne osób współpracujących z osobami prowadzącymi działalność pozarolniczą oraz osobami, o których mowa w art. 18 ust. 1 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, stanowi kwota odpowiadająca 75 % przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw w czwartym kwartale roku poprzedniego, włącznie z wypłatami z zysku, ogłaszanego przez Prezesa Głównego Urzędu Statystycznego w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski”."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 79 ust. 1"
+cytat = "Składka na ubezpieczenie zdrowotne wynosi 9 % podstawy wymiaru składki, z zastrzeżeniem art. 79a, art. 80, art. 82 i art. 242."
+
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
+[autor]
+sesja = "621-G13-Zus"
+dzien = 2027-01-02

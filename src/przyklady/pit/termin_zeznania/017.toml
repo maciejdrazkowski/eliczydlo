@@ -36,3 +36,17 @@ podstawy = []
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B111"
+dzien = 2027-01-02
+skrot = "f615a97bd70f3904c3c02454cdd1b38fb912c14a78262a0c8a3445b9907f85d7"
+podstawy = ["DU/1991/350 art. 30c"]
+rachunek = "Ryczalt od przychodow ewidencjonowanych: termin nie wynika z zestawu ustaw (art. 30c dotyczy 19 %)."
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30c."

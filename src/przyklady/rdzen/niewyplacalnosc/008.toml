@@ -108,3 +108,21 @@ dluznik_kazdy_wspolnik = "każdy wspólnik"
 [autor]
 sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B111"
+dzien = 2027-01-02
+skrot = "a3f2123a305dccd2fb856e5f2006411665c7636214e467ab8b7c3221d988cec4"
+podstawy = ["DU/2003/535 art. 11 ust. 1a", "DU/2003/535 art. 21 ust. 1", "DU/1964/93 art. 111 par. 2", "DU/1964/93 art. 115", "DU/1964/93 art. 865 par. 1", "DU/2003/535 art. 21 ust. 2"]
+rachunek = "najstarszy termin 2026-10-01; opoznienie do 2027-01-01; domniemanie od 2027-01-02; termin 2027-02-01 (pn) -> 2027-02-01 (pn)"
+
+[sprawdzenie.ustalenia]
+"niewyplacalny" = true
+"opoznienie_koniec" = 2027-01-01
+"podstawa_od" = 2027-01-02
+"rdzen.termin_wniosku_o_upadlosc" = 2027-02-01
+"dluznik_kazdy_wspolnik" = "każdy wspólnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1964/93 art. 864; DU/2003/535 art. 11 ust. 1; DU/2003/535 art. 11 ust. 2. Tylko drugi rachunek podaje: DU/1964/93 art. 111 par. 2; DU/1964/93 art. 115; DU/1964/93 art. 865 par. 1; DU/2003/535 art. 21 ust. 2."

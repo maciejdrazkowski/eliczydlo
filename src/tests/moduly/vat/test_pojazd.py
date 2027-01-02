@@ -123,6 +123,7 @@ def _korekta(
     zmiana_w: Okres,
     *,
     proporcja: Decimal = Decimal(1),
+    udzial_przed: Decimal = Decimal("0.5"),
 ) -> Decimal:
     dane = DaneKorektyPojazdu(
         zmiana=zmiana,
@@ -130,7 +131,7 @@ def _korekta(
         wartosc_poczatkowa=wartosc,
         miesiac_nabycia=nabycie,
         miesiac_zmiany=zmiana_w,
-        udzial_przed=Decimal("0.5"),
+        udzial_przed=udzial_przed,
         proporcja=proporcja,
     )
     return usluga.policz_korekte_pojazdu(k, dane).kwota("korekta").wartosc
@@ -231,9 +232,28 @@ def test_p07_pierwszy_wydatek_pusty_odmawia(k: Kontekst) -> None:
 
 def test_p08_na_mieszane_w_siodmym_miesiacu(k: Kontekst) -> None:
     wynik = _korekta(
-        k, Zmiana.NA_MIESZANE, Decimal("12000"), Decimal("80000"), Okres.miesiac(2026, 1), Okres.miesiac(2026, 7)
+        k,
+        Zmiana.NA_MIESZANE,
+        Decimal("12000"),
+        Decimal("80000"),
+        Okres.miesiac(2026, 1),
+        Okres.miesiac(2026, 7),
+        udzial_przed=Decimal(1),
     )
     assert wynik == Decimal("-5400.00")
+
+
+def test_na_mieszane_przy_udziale_50_procent_nie_ma_korekty(k: Kontekst) -> None:
+    # Pojazd już w 50 % użytku mieszanym: po zmianie zostaje tyle samo, więc różnica i korekta to zero.
+    wynik = _korekta(
+        k,
+        Zmiana.NA_MIESZANE,
+        Decimal("12000"),
+        Decimal("80000"),
+        Okres.miesiac(2026, 1),
+        Okres.miesiac(2026, 7),
+    )
+    assert wynik == Decimal("0.00")
 
 
 @pytest.mark.parametrize("zmiana", [Zmiana.NA_FIRMOWE, Zmiana.SPRZEDAZ])
@@ -268,7 +288,9 @@ def test_p11_prog_15000_zlotych(k: Kontekst, wartosc: Decimal, oczekiwany: Decim
 def test_p12_maly_pojazd_mieszane_i_firmowe(k: Kontekst) -> None:
     nabycie = Okres.miesiac(2026, 1)
     zmiana = Okres.miesiac(2026, 7)
-    assert _korekta(k, Zmiana.NA_MIESZANE, Decimal("2300"), Decimal("10000"), nabycie, zmiana) == Decimal("-1035.00")
+    assert _korekta(
+        k, Zmiana.NA_MIESZANE, Decimal("2300"), Decimal("10000"), nabycie, zmiana, udzial_przed=Decimal(1)
+    ) == Decimal("-1035.00")
     assert _korekta(k, Zmiana.NA_FIRMOWE, Decimal("2300"), Decimal("10000"), nabycie, zmiana) == Decimal("575.00")
 
 
@@ -281,6 +303,7 @@ def test_p13_proporcja_080(k: Kontekst) -> None:
         Okres.miesiac(2026, 1),
         Okres.miesiac(2026, 7),
         proporcja=Decimal("0.8"),
+        udzial_przed=Decimal(1),
     )
     assert wynik == Decimal("-4320.00")
 
@@ -375,7 +398,13 @@ def _liczby_zmiany(conn: Connection) -> tuple[int, int]:
 def test_p19_policz_korekte_nie_zapisuje_nic(k: Kontekst) -> None:
     przed = _liczby_zmiany(k.conn)
     wynik = _korekta(
-        k, Zmiana.NA_MIESZANE, Decimal("12000"), Decimal("80000"), Okres.miesiac(2026, 1), Okres.miesiac(2026, 7)
+        k,
+        Zmiana.NA_MIESZANE,
+        Decimal("12000"),
+        Decimal("80000"),
+        Okres.miesiac(2026, 1),
+        Okres.miesiac(2026, 7),
+        udzial_przed=Decimal(1),
     )
     assert wynik == Decimal("-5400.00")
     assert _liczby_zmiany(k.conn) == przed
@@ -394,14 +423,14 @@ def test_zapis_pojazdu_odmawia_pustego_numeru(k: Kontekst) -> None:
     assert blad.value.kod == "vat.pojazd_bez_numeru"
 
 
-def _zakup(k: Kontekst, pojazd: int, okres: Okres, podatek: Decimal) -> None:
+def _zakup(k: Kontekst, pojazd: int, okres: Okres, podatek: Decimal, udzial: Decimal = Decimal("0.5")) -> None:
     # Atrapa tabeli faktur zakupu: jej migracja jest w kroku faktury, a FK z `vat_wpis` wymaga, żeby tabela istniała.
     k.conn.execute("CREATE TABLE IF NOT EXISTS faktura_zakupu (id INTEGER PRIMARY KEY)")
     k.conn.execute("INSERT OR IGNORE INTO faktura_zakupu (id) VALUES (1)")
     k.conn.execute(
         "INSERT INTO vat_pojazd_faktura (pojazd_id, faktura_zakupu_id, rodzaj_wiersza, udzial, utworzono) "
-        "VALUES (?, 1, 'nabycie', '0.5', ?)",
-        (pojazd, "2026-01-15T00:00:00Z"),
+        "VALUES (?, 1, 'nabycie', ?, ?)",
+        (pojazd, str(udzial), "2026-01-15T00:00:00Z"),
     )
     wpis = NowyWpis(
         rodzaj=RodzajWpisu.ZAKUP,
@@ -432,7 +461,7 @@ def _zakup(k: Kontekst, pojazd: int, okres: Okres, podatek: Decimal) -> None:
         proporcja=None,
         srodek_trwaly=True,
         podatek_dokumentu=podatek,
-        udzial_pojazdu=Decimal("0.5"),
+        udzial_pojazdu=udzial,
         kasowa=False,
         nabywca_czynny=None,
         tp=False,
@@ -449,7 +478,7 @@ def _zakup(k: Kontekst, pojazd: int, okres: Okres, podatek: Decimal) -> None:
 
 def test_zmiana_przeznaczenia_zapisuje_decyzje_i_korekte_k44(k: Kontekst) -> None:
     pojazd = _pojazd(k, podstawa=PodstawaPelnego.BRAK)
-    _zakup(k, pojazd, Okres.miesiac(2026, 1), Decimal("12000"))
+    _zakup(k, pojazd, Okres.miesiac(2026, 1), Decimal("12000"), udzial=Decimal(1))
 
     usluga.zmien_przeznaczenie(
         k,
@@ -466,8 +495,10 @@ def test_zmiana_przeznaczenia_zapisuje_decyzje_i_korekte_k44(k: Kontekst) -> Non
         "SELECT COUNT(*) FROM vat_wpis WHERE rodzaj = 'korekta_naliczonego'"
     ).fetchone()[0]
     kwota_gr: int = k.conn.execute("SELECT kwota_gr FROM vat_wpis_kwota WHERE pole = 'K_44'").fetchone()[0]
+    prawo: str = k.conn.execute("SELECT prawo_do_odliczenia FROM vat_zmiana_przeznaczenia").fetchone()[0]
     assert (zmiany, korekty) == (1, 1)
     assert kwota_gr == -540000
+    assert prawo == "czesciowe"
 
 
 def test_zmiana_bez_zakupu_odmawia_i_nic_nie_zapisuje(k: Kontekst) -> None:

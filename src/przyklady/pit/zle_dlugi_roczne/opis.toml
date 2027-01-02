@@ -30,8 +30,3 @@ reszta_razem = "Niewykorzystane prawo roku i ważne reszty"
 klucz = "reszta_wazna"
 strona = "powyzej"
 powod = "koniec okresu przeniesienia wypada zawsze 31 grudnia, więc dzień po nim nie istnieje w regule"
-
-[[nieosiagalne]]
-klucz = "reszta_wazna"
-strona = "ponizej"
-powod = "dzień odczytu to koniec roku podatkowego, a koniec okresu przeniesienia też wypada 31 grudnia, więc strony różnią się o pełne lata, a nie o jeden dzień, i nie ma przykładu w odległości jednego dnia

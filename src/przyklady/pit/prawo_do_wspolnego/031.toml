@@ -108,3 +108,17 @@ przysluguje = true
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B110"
+dzien = 2027-01-02
+skrot = "066424ab1b38949d4c0776cd51eb45c2032533b0e7a4f8171fedabefdd522be7"
+podstawy = ["DU/1991/350 art. 6a ust. 1", "DU/1991/350 art. 6 ust. 2", "DU/1991/350 art. 6 ust. 8"]
+rachunek = "Małżonek zmarł 2026-01-02 w trakcie roku 2026 (art. 6a ust. 1), wspólność majątkowa T; wspólne rozliczenie przysługuje."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2; DU/1991/350 art. 6a. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 8; DU/1991/350 art. 6a ust. 1."

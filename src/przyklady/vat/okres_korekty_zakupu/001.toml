@@ -14,6 +14,7 @@ wystawiono = 2026-02-01
 otrzymano = 2026-03-03
 prawo_do_odliczenia = true
 odliczono_oryginal = true
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -80,6 +81,11 @@ kierunek = "zmniejsza"
 razem_z_odliczeniem = false
 dzien_ujecia = 2026-03-03
 
+[[pominiete]]
+pole = "ustrukturyzowana"
+powod = "Od 1.02.2026 liczy się dzień otrzymania, więc pole nie zmienia wyniku."
+podstawy = []
+
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02

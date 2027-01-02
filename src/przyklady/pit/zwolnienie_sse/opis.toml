@@ -1,14 +1,14 @@
-pytanie = "Ile dochodu z działalności w strefie (SSE) jest zwolnione w roku, przy zezwoleniu, limicie pomocy i miesiącach od wydania do końca inwestycji? Stan liczy się na 31 grudnia roku, którego dotyczą miesiące."
+pytanie = "Ile przychodu, kosztów i dochodu z działalności w strefie (SSE) jest zwolnione w miesiącach z w_okresie = tak, przy datach zezwolenia i limicie pomocy od 1 stycznia? Przepisy bierze się z 31 grudnia roku, którego dotyczą miesiące."
 dzien = "koniec_roku_podatkowego"
 
 [pola]
-dzien_wszczecia = "dzień wszczęcia postępowania; w SSE brak"
+dzien_wszczecia = "dzień wszczęcia postępowania; przy SSE nie wchodzi do wyniku"
 dzien_wydania = "dzień wydania zezwolenia na SSE"
 dzien_konca = "dzień końca zezwolenia albo inwestycji"
 dzien_startu_pomocy = "dzień startu pomocy; w SSE brak"
 rodzaj_pomocy = "inwestycja albo praca"
 dzien_utraty = "dzień utraty prawa do zwolnienia, brak gdy prawo nie zostało utracone"
-miesiace = "miesiące z przychodem, kosztami, podatkiem zwolnionym, udziałem wspólnika i wyłączeniami"
+miesiace = "miesiące z przychodem, kosztami, podatkiem zwolnionym, udziałem wspólnika i wyłączeniami. w_okresie = tak: miesiąc wchodzi do przychodu, kosztów i dochodu. w_okresie = nie: wcześniejszy miesiąc tego roku, jego podatek zwolniony tylko zużywa pomoc. Daty poczatek i koniec obejmują cały miesiąc, ale kwoty miesiąca wydania i miesiąca końca zezwolenia są tylko za dni objęte zezwoleniem, więc nie dzieli się ich drugi raz. Kwoty miesiąca utraty prawa są za cały miesiąc i taki miesiąc nie jest zwolniony"
 pomoc_na_poczatek_roku = "pomoc publiczna pozostała na 1 stycznia, po zdyskontowaniu"
 
 [kwoty]
@@ -24,3 +24,8 @@ dochod_zwolniony = "Dochód zwolniony"
 "pit.zwolnienie_brak_pomocy" = "brak pomocy pozostałej na 1 stycznia"
 "pit.zwolnienie_nie_na_ryczalcie" = "forma ryczałt: zwolnienie dotyczy dochodu, a na ryczałcie dochodu nie ma"
 "pit.zwolnienie_ponad_pomoc" = "podatek zwolniony przekracza pomoc publiczną"
+
+[[watpliwosc]]
+pole = "dzien_utraty"
+jednostka = "art. 21 ust. 5cd"
+opis = "Przepis mówi, że podatnik traci prawo z dniem dokonania czynności, a kwoty są miesięczne. Program nie zwalnia całego miesiąca utraty. Drugi odczyt: dni tego miesiąca sprzed utraty są zwolnione."

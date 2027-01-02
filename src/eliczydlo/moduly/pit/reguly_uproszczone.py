@@ -81,7 +81,7 @@ def _zaliczka(r: Rachunek, d: DaneUproszczonej, *, liniowy: bool) -> Obliczenie:
     jedna_dwunasta = r.iloraz("jedna_dwunasta", "Podatek za jedną dwunastą", podatek, czesc_roku, przepisy=(PIT_44_6B,))
     po_obnizce = r.roznica("po_obnizce", "Podatek za miesiąc po obniżce", jedna_dwunasta, obnizka, przepisy=(PIT_44_6B,))
     zaokraglona = r.zaokraglij(
-        "zaliczka_zaokraglona", "Zaliczka zaokrąglona", po_obnizce, Zaokraglenie.ZLOTY_OD_50_GR, (PIT_44_6B,)
+        "zaliczka_zaokraglona", "Zaliczka zaokrąglona", po_obnizce, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1, PIT_44_6B)
     )
     zaliczka = r.wieksza("zaliczka", "Zaliczka uproszczona", zaokraglona, zero, przepisy=(PIT_44_6B,))
     return r.wynik(podstawa, zaliczka)

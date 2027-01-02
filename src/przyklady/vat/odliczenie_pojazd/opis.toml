@@ -1,4 +1,4 @@
-pytanie = "Jaki udział VAT z wydatku na pojazd przysługuje do odliczenia w dniu wydatku i do kiedy trzeba złożyć VAT-26?"
+pytanie = "Jaki udział VAT z wydatku na pojazd przysługuje do odliczenia w dniu wydatku i do kiedy trzeba złożyć VAT-26? Pole odmowy podaje się nazwą z listy pól, bez przedrostka `vat.`."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -8,7 +8,7 @@ ewidencja_od = "pierwszy dzień ewidencji przebiegu; reguła jej nie czyta, pokr
 ewidencja_do = "ostatni dzień ewidencji; reguła jej nie czyta"
 pierwszy_wydatek = "dzień pierwszego wydatku na pojazd; brak, gdy nieznany"
 przeslanie_jpk = "dzień przesłania ewidencji w JPK; brak, gdy jeszcze nie przesłano"
-zlozenie_vat26 = "dzień złożenia VAT-26; brak, gdy nie złożono"
+zlozenie_vat26 = "dzień złożenia VAT-26; brak znaczy, że informacji nie złożono"
 
 [kwoty]
 udzial = "część podatku naliczonego do odliczenia: 1 albo 0.50"
@@ -21,3 +21,8 @@ ewidencja_niewymagana = "pojazd bez podstawy ewidencji, VAT odlicza się cały"
 [odmowy]
 "vat.pierwszy_wydatek_nieznany" = "EWIDENCJA bez dnia pierwszego wydatku"
 "vat.tylko_czynny" = "podatnik zwolniony nie odlicza VAT od pojazdu"
+
+[[watpliwosc]]
+pole = "zlozenie_vat26"
+jednostka = "art. 86a ust. 13"
+opis = "Ustawa nie mówi, ile odliczać, gdy termin VAT-26 jeszcze biegnie, a informacji nie złożono. Przyjęto odczyt ostrożniejszy: do złożenia liczy się tak jak po terminie."

@@ -24,8 +24,9 @@ from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
 # Stan prawny najstarszej wersji stopy z ELI: obwieszczenie MP/2023/1123 weszło w życie 5.10.2023.
 OD_ODSETEK = date(2023, 10, 5)
-# Ordynacja w części o egzekucji obowiązuje od 9.10.2026 (DU/2026/1311).
-OD_EGZEKUCJI = date(2026, 10, 9)
+# Najstarszy przeczytany tekst ustawy egzekucyjnej (DU/2026/1311): API podaje stan prawny 31.08.2026.
+# Obwieszczenie podaje stan na 30.08.2026; przyjęto 31.08.
+OD_EGZEKUCJI = date(2026, 8, 31)
 
 _STAWKA_USTAWOWA = "ordynacja.odsetki_ustawowe_opoznienie"
 _UWAGA_STOPA = "Nie sprawdzono, czy stopa mieści się w odsetkach maksymalnych."

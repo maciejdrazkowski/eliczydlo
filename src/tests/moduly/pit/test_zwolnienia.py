@@ -185,6 +185,13 @@ def test_y19_brak_tytulow_zero_i_prawo_falsz(przepisy: Przepisy) -> None:
     assert wynik.ustalenie("prawo").wartosc is False
 
 
+# Brak całego tytułu w danych to „podatnik nie zgłosił tego tytułu”, a nie brak odpowiedzi.
+@pytest.mark.parametrize("klucz", ["prawo_powrot", "prawo_rodzina", "prawo_senior"])
+def test_brak_tytulu_opisuje_zgloszenie(przepisy: Przepisy, klucz: str) -> None:
+    wynik = _policz(przepisy, _dane(_przychod(DZIEN_ROKU, "10000")))
+    assert wynik.ustalenie(klucz).opis == "Podatnik nie zgłosił tego tytułu."
+
+
 # Y20 do Y22: brak odpowiedzi na warunek tytułu to odmowa, a nie zgadywanie.
 def test_y20_powrot_brak_warunkow_odmowa(przepisy: Przepisy) -> None:
     powrot = Powrot(rok_przeniesienia=2026, od_nastepnego_roku=False, warunki=None)

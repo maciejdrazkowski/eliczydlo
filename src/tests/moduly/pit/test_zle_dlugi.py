@@ -248,6 +248,30 @@ def test_pozycja_prawo_z_roku_pozniejszego_i_ostatni_rok_formy(
     assert wynik.kwota("kwota_ulgi").wartosc == kwota
 
 
+# Ostatni rok formy, termin 31.01.2027: 90. dzień to 1.05.2027, czyli po zeznaniu z 30.04.2027. Ulgi w nim nie ma,
+# a powód to po_zeznaniu z opisem, że trzeba poprawić zeznanie.
+@pytest.mark.parametrize("strona", [Strona.WIERZYCIEL, Strona.DLUZNIK])
+def test_ostatni_rok_formy_90_dzien_po_zeznaniu_daje_zero(przepisy: Przepisy, strona: Strona) -> None:
+    dane = replace(BAZA, strona=strona, termin_zaplaty=date(2027, 1, 31), data_faktury=date(2026, 12, 1))
+    wynik = _pozycja(
+        przepisy,
+        DanePozycjiDlugu(warunki=dane, dzien_zeznania=date(2027, 4, 30), ostatni_rok_formy=True),
+    )
+    assert wynik.kwota("kwota_ulgi").wartosc == Decimal("0")
+    assert wynik.ustalenie("powod").wartosc == "po_zeznaniu"
+    assert wynik.ustalenie("powod").opis == "W dniu zeznania nie minęło 90 dni. Gdy miną, popraw to zeznanie."
+
+
+# Korekta z 4.05.2027 jest już po 90. dniu, więc u dłużnika zwiększenie 10 000 zł wchodzi do tego roku.
+def test_ostatni_rok_formy_korekta_po_90_dniu_daje_zwiekszenie(przepisy: Przepisy) -> None:
+    dane = replace(BAZA, strona=Strona.DLUZNIK, termin_zaplaty=date(2027, 1, 31), data_faktury=date(2026, 12, 1))
+    wynik = _pozycja(
+        przepisy,
+        DanePozycjiDlugu(warunki=dane, dzien_zeznania=date(2027, 5, 4), ostatni_rok_formy=True),
+    )
+    assert wynik.kwota("kwota_ulgi").wartosc == Decimal("10000")
+
+
 # Ryczałt, spółka cywilna i spółka z o.o. nie liczą złego długu według tej reguły, tylko odmawiają z powodem.
 @pytest.mark.parametrize(
     ("cechy", "kod"),

@@ -1,4 +1,4 @@
-opis = "Senior, kobieta urodzona 15.06.1966, ma 2 000 zł przychodu z dnia 15.06.2026, czyli z dnia ukończenia 60 lat; ten dzień nie wchodzi do zwolnienia."
+opis = "Senior, kobieta urodzona 15.06.1966, ma 2 000 zł przychodu z 14.06.2026, przed 60. urodzinami; nic nie jest zwolnione."
 na_dzien = 2026-12-31
 brak = ["powrot", "rodzina"]
 [cechy]
@@ -9,7 +9,7 @@ vat = "CZYNNY"
 [dane]
 zwolnione_u_platnikow = "0.00"
 [[dane.przychody]]
-dzien = 2026-06-15
+dzien = 2026-06-14
 kwota = "2000.00"
 udzial_licznik = "1"
 udzial_mianownik = "1"
@@ -160,5 +160,5 @@ limit_pozostaly = "85528.00"
 prawo = true
 wiek = 2026-06-15
 [autor]
-sesja = "E53-PitZwolnienieA"
+sesja = "634-634-R9-DlugiPrzyklady"
 dzien = 2027-01-02

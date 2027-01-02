@@ -247,6 +247,17 @@ def test_przesuniecie_komorki_tabeli_zmienia_tylko_te_komorke(kierunek: int) -> 
     assert _komorki(po.dla_kodu("2")) == _komorki(przed.dla_kodu("2"))
 
 
+@pytest.mark.parametrize("klucz", ["pit.skala/1/do", "pit.skala/2/ponad"])
+@pytest.mark.parametrize("kierunek", [1, -1])
+def test_przesuniecie_progu_zmienia_granice_obu_wierszy(klucz: str, kierunek: int) -> None:
+    bazowe = zbior.wczytaj()
+    dzien = date(2027, 3, 31)
+    po = PrzepisyZmienione(bazowe, klucz, kierunek).tabela("pit.skala", dzien)
+    granica = Decimal(120_000) + kierunek
+    assert (po.dla_kodu("1").do, po.dla_kodu("2").ponad) == (granica, granica)
+    assert [_komorki(w)["stawka"] for w in po.wiersze] == [Decimal("0.12"), Decimal("0.32")]
+
+
 @pytest.mark.parametrize("klucz", ["pit.skala/1/stawka", "pit.skala/1/zmniejszenie"])
 @pytest.mark.parametrize("kierunek", [1, -1])
 def test_zmiana_komorki_skali_wywraca_przyklad_progu(klucz: str, kierunek: int) -> None:

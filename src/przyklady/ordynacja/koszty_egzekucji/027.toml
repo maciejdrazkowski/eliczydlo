@@ -1,5 +1,5 @@
-opis = "Egzekucja 9 października 2026, pierwszy dzień obowiązywania: ta sama opłata co 1 grudnia 2026."
-na_dzien = 2026-10-09
+opis = "Egzekucja 31 sierpnia 2026, pierwszy dzień, na który program ma tekst ustawy: ta sama opłata co 1 grudnia 2026."
+na_dzien = 2026-08-31
 
 [cechy]
 forma = "JDG"
@@ -12,7 +12,7 @@ naleznosc = "10000"
 odsetki = "200"
 upomnienie = "16"
 dobrowolnie = false
-dzien = 2026-10-09
+dzien = 2026-08-31
 
 [[podstawa]]
 eli = "DU/1966/151"
@@ -128,7 +128,7 @@ razem = "1121.60"
 "uwaga.czesciowa" = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
 
 [autor]
-sesja = "94-W5-PrzykladyA"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02
 
 [[pominiete]]

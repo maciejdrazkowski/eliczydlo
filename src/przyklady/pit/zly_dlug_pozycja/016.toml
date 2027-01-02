@@ -1,4 +1,4 @@
-opis = "Ostatni rok formy, termin 31.01.2027: 90. dzień to 1.05.2027, po zeznaniu, kwota 0 zł."
+opis = "Ostatni rok formy, termin 31.01.2027: 90. dzień to 1.05.2027, po dniu zeznania. W tym zeznaniu kwota to 0 zł, a po 1.05.2027 potrzebna jest korekta."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -121,7 +121,7 @@ podstawy = [4]
 krok = "powod"
 dzialanie = "ustal"
 z = ["krok.uplynelo_do_granicy"]
-wynik = "pozniejszy_rok"
+wynik = "po_zeznaniu"
 podstawy = [4]
 
 [[rachunek]]
@@ -160,7 +160,7 @@ podstawy = []
 kwota_ulgi = "0"
 
 [ustalenia]
-powod = "pozniejszy_rok"
+powod = "po_zeznaniu"
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -183,5 +183,5 @@ jednostka = "art. 26i ust. 14"
 cytat = "Jeżeli uprawnienie albo obowiązek odpowiednio zwiększenia lub zmniejszenia, o którym mowa w ust. 1, 2 i 4 albo ust. 7 i 8, powstaje po likwidacji działalności"
 
 [autor]
-sesja = "263-E11-Pit-ZleDlugi"
+sesja = "634-634-R9-DlugiPrzyklady"
 dzien = 2027-01-02

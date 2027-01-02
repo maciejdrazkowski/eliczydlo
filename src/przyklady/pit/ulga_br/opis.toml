@@ -19,6 +19,16 @@ nieodliczone = "Ulga nieodliczona"
 "pit.ulga_br_spolka" = "spółka z o.o.: ulga B+R jest dla osób fizycznych"
 "pit.ulga_br_u_wspolnika" = "spółka cywilna nie rozlicza ulgi sama, rozlicza ją wspólnik według udziału"
 
+[[nieosiagalne]]
+klucz = "wazna"
+strona = "ponizej"
+powod = "koniec ważności reszty wypada 31 grudnia, a dzień odczytu też 31 grudnia, więc strony różnią się o pełne lata, a nie o jeden dzień"
+
+[[nieosiagalne]]
+klucz = "wazna"
+strona = "powyzej"
+powod = "koniec ważności reszty wypada 31 grudnia, a dzień odczytu też 31 grudnia, więc strony różnią się o pełne lata, a nie o jeden dzień"
+
 [[watpliwosc]]
 pole = "reszty"
 jednostka = "art. 26e ust. 8"

@@ -1,5 +1,5 @@
-opis = "Egzekucja 8 października 2026, przed dniem 9 października 2026: odmowa przepisy.brak_reguly."
-na_dzien = 2026-10-08
+opis = "Egzekucja 29 sierpnia 2026, przed najstarszym przeczytanym tekstem ustawy: odmowa przepisy.brak_reguly."
+na_dzien = 2026-08-29
 
 [cechy]
 forma = "JDG"
@@ -12,7 +12,7 @@ naleznosc = "10000"
 odsetki = "200"
 upomnienie = "16"
 dobrowolnie = false
-dzien = 2026-10-08
+dzien = 2026-08-29
 
 
 [odmowa]
@@ -21,7 +21,7 @@ z = ["na_dzien"]
 podstawy = []
 
 [autor]
-sesja = "94-W5-PrzykladyA"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02
 
 [[pominiete]]

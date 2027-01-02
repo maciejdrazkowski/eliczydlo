@@ -36,3 +36,17 @@ podstawy = []
 [autor]
 sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B111"
+dzien = 2027-01-02
+skrot = "c2fdf7b1f3c211ec4eff4ef4584e97aef567e3a316dc3f8e3dad04256eee0edf"
+podstawy = ["DU/1991/350 art. 45 ust. 1"]
+rachunek = "Termin 30.04.2025 wypada przed 1.04.2026: granica zakresu programu, bez wyniku."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45 ust. 1."

@@ -65,7 +65,7 @@ cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w o
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -241,5 +241,5 @@ od_dnia = 2026-03-10
 ponizej_progu = false
 
 [autor]
-sesja = "555-G1-OrdA"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

@@ -13,6 +13,7 @@ import pytest
 from eliczydlo.moduly.vat import reguly_proporcja
 from eliczydlo.moduly.vat import usluga_proporcja as usluga
 from eliczydlo.moduly.vat.dane_proporcja import CelProporcji, DaneProporcji, RodzajProporcji
+from eliczydlo.moduly.vat.podstawy import VAT_86_2G
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.baza.obliczenie import wczytaj_obliczenie
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
@@ -202,3 +203,38 @@ def test_x15_zwiazek_bez_zapisow_to_odmowa(k: Kontekst) -> None:
 def test_x15_brak_proporcji_jest_kodem_uslugi_a_nie_reguly() -> None:
     assert "vat.brak_proporcji" in usluga.KODY_ODMOW
     assert "vat.brak_proporcji" not in reguly_proporcja.KODY_ODMOW
+
+
+@pytest.mark.parametrize(
+    ("licznik", "nieodliczony", "wynik"),
+    [
+        pytest.param("98001", "9999.00", "1", id="ponizej_10000_daje_100"),
+        pytest.param("98001", "10000.00", "0.99", id="rowno_10000_nie_daje_100"),
+        pytest.param("2000", None, "0", id="ponizej_2_procent_daje_0"),
+    ],
+)
+def test_x16_dzialalnosc_uproszczenie_jak_przy_sprzedazy(
+    k: Kontekst, licznik: str, nieodliczony: str | None, wynik: str
+) -> None:
+    d = _dane(licznik, "100000", rodzaj=RodzajProporcji.DZIALALNOSC, uproszczenie=True, nieodliczony=nieodliczony)
+    assert _proporcja(k, d) == Decimal(wynik)
+
+
+def test_x16_dzialalnosc_uproszczenie_cytuje_art_86_ust_2g(k: Kontekst) -> None:
+    d = _dane("98001", "100000", rodzaj=RodzajProporcji.DZIALALNOSC, uproszczenie=True, nieodliczony="10000.00")
+    assert VAT_86_2G in usluga.proporcja(k, d, DZIEN).kwota("proporcja").przepisy
+
+
+def test_x17_bez_obrotu_przy_wstepnej_podpowiada_szacunek(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga.proporcja(k, _dane("1501", "0", rodzaj=RodzajProporcji.DZIALALNOSC), DZIEN)
+    assert blad.value.kod == "vat.proporcja_bez_obrotu"
+    assert blad.value.co_dalej == "Podaj dane z poprzedniego roku albo proporcję szacunkową."
+
+
+def test_x17_bez_obrotu_za_zakonczony_rok_zostaje_bez_szacunku(k: Kontekst) -> None:
+    d = _dane("1501", "0", rodzaj=RodzajProporcji.DZIALALNOSC, cel=CelProporcji.ZAKONCZONY_ROK)
+    with pytest.raises(Odmowa) as blad:
+        usluga.proporcja(k, d, DZIEN)
+    assert blad.value.kod == "vat.proporcja_bez_obrotu"
+    assert blad.value.co_dalej == "Podaj dane, z których liczy się proporcję."

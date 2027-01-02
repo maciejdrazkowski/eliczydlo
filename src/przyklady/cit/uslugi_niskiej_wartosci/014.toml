@@ -1,0 +1,96 @@
+opis = "Jednoosobowa działalność gospodarcza nabywa usługę od podmiotu powiązanego: CIT się nie płaci, odmowa przed rachunkiem."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+nabycie = true
+narzut = "0.05"
+metoda_dopuszczalna = true
+uslugodawca_z_raju = false
+kalkulacja = true
+z_zalacznika_6 = true
+wspomagajace = true
+glowna_dzialalnosc_grupy = false
+wartosc_dla_obcych = "1000"
+wartosc_lacznie = "100000"
+odsprzedaz = false
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "nabycie"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "narzut"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "metoda_dopuszczalna"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "uslugodawca_z_raju"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kalkulacja"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "z_zalacznika_6"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wspomagajace"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "glowna_dzialalnosc_grupy"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_dla_obcych"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_lacznie"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "odsprzedaz"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "642-G15-CitKsiegi"
+dzien = 2027-01-02

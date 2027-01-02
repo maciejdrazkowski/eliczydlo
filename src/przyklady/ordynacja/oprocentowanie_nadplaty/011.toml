@@ -71,7 +71,7 @@ cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie,
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -233,5 +233,5 @@ od_dnia = 2026-04-01
 ponizej_progu = false
 
 [autor]
-sesja = "E54-Nadplata"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

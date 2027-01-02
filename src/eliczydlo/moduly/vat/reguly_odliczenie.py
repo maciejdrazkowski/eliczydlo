@@ -30,6 +30,7 @@ from eliczydlo.moduly.vat.podstawy import (
     VAT_86_10B_1,
     VAT_86_10E,
     VAT_86_19A,
+    VAT_86_19D,
     VAT_88_1,
     VAT_91_2,
     VAT_91_3,
@@ -408,6 +409,10 @@ def _zmniejszenie(r: Rachunek, d: DaneKorektyZakupu, *, uzgodnienie: bool) -> Ob
     )
     if not uzgodnienie:
         _ustal_dzien_ujecia(r, d.otrzymano, (VAT_86_19A,))
+        return r.wynik()
+    if d.ustrukturyzowana:
+        # Dawne brzmienie: przy fakturze korygującej ustrukturyzowanej liczy się dzień otrzymania w KSeF, bez warunków.
+        _ustal_dzien_ujecia(r, d.otrzymano, (VAT_86_19D, USTAWA_2023_1598_11))
         return r.wynik()
     dzien = _dzien_uzgodnienia(r, d)
     _ustal_dzien_ujecia(r, dzien, (USTAWA_2021_2076_1_4_A, USTAWA_2023_1598_11))

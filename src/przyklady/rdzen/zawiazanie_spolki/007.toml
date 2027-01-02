@@ -148,3 +148,27 @@ cytat = "Do powstania spółki z ograniczoną odpowiedzialnością wymaga się:"
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B113"
+dzien = 2027-01-02
+skrot = "070ad50f0435dd9fa9a4f50e327b3db8eb6a89df3a7c40021e4228c6ef246abf"
+podstawy = ["DU/1992/86 art. 1 ust. 1", "DU/2000/1037 art. 161 § 1", "DU/2000/1037 art. 157 § 1", "DU/2000/1037 art. 157 1 § 2", "DU/2000/1037 art. 169 § 2", "DU/2000/1037 art. 164 § 1"]
+rachunek = "umowa 2026-03-02; termin umowa + 7 dni = 2026-03-09; zgłoszenie 2026-03-10 po terminie; stan ROZWIAZANA."
+
+[sprawdzenie.wynik]
+"kapital" = "5000.00"
+"udzial" = "50.00"
+
+[sprawdzenie.ustalenia]
+"braki_umowy" = "brak"
+"forma" = "wzorzec w systemie teleinformatycznym"
+"podatnik_cit_od" = 2026-03-02
+"termin_zgloszenia" = 2026-03-09
+"zgloszono_po_umowie" = true
+"zgloszono_w_terminie" = false
+"stan" = "ROZWIAZANA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 157(1) § 1; DU/2000/1037 art. 161; DU/2000/1037 art. 163 pkt 5; DU/2000/1037 art. 169 § 1. Tylko drugi rachunek podaje: DU/2000/1037 art. 157 1 § 2; DU/2000/1037 art. 161 § 1; DU/2000/1037 art. 164 § 1."

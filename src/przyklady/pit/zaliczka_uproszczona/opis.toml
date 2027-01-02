@@ -11,7 +11,7 @@ zdrowotna_wykorzystana = "składka zdrowotna już użyta wcześniej w roku, brak
 bez_zaliczki = "czy cały miesiąc jest zawieszony albo zwolniony"
 
 [kwoty]
-podstawa = "dochód z pozarolniczej działalności z wybranego zeznania, od którego liczy się zaliczkę"
+podstawa = "dochód z pozarolniczej działalności z wybranego zeznania, od którego liczy się zaliczkę; 0 przy zawieszeniu albo zwolnieniu"
 zaliczka = "zaliczka uproszczona do wpłaty za miesiąc, zaokrąglona do pełnych złotych"
 
 [ustalenia]

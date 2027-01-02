@@ -36,3 +36,17 @@ podstawy = []
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "33c94585a731433bf433c42f95cc8b7fafa8881c78671947aeaf2f49ca49e530"
+podstawy = ["DU/1991/350 art. 8 ust. 1"]
+rachunek = "Spółka cywilna bez wskazanego wspólnika: koszty płacą wspólnicy według udziału (art. 8 ust. 1)."
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 8 ust. 1."

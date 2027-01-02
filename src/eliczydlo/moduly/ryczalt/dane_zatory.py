@@ -85,7 +85,8 @@ class PozycjaZatoru:
 @dataclass(frozen=True, slots=True)
 class DaneZatorow:
     okres: Okres
-    # Zeznanie: dzień pierwszego złożenia. Wpłata: termin wpłaty okresu.
+    # Zeznanie: dzień złożenia zeznania albo jego korekty, od którego zależy, czy prawo w tym zeznaniu już powstało
+    # (art. 11 ust. 13). Wpłata: termin wpłaty okresu.
     dzien_zlozenia: date
     # 31 grudnia roku likwidacji albo roku przed zmianą formy. None oznacza, że rozliczenia trwają.
     koniec_rozliczen: date | None

@@ -1,0 +1,33 @@
+pytanie = "Ile wynoszą składki na ubezpieczenia emerytalne, rentowe, chorobowe i wypadkowe oraz składka na FEP od jednej wypłaty, po limicie rocznej podstawy i limicie dobrowolnego chorobowego?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+podstawa = "przychód tej wypłaty bez wynagrodzenia chorobowego i zasiłków, w złotych"
+podstawa_er_w_roku = "podstawa emerytalna i rentowa z poprzednich list płac i wcześniejszych wypłat tej listy w roku, w złotych"
+podstawa_er_inni_platnicy = "podstawa emerytalna i rentowa u innych płatników w roku, w złotych; brak, gdy osoba nie złożyła zawiadomienia o innych płatnikach"
+emerytalne_rentowe = "tytuł emerytalnego i rentowego z kroku tytułu: OBOWIAZKOWE, DOBROWOLNE albo BRAK (nazwa członka)"
+chorobowe = "tytuł chorobowego z kroku tytułu: OBOWIAZKOWE, DOBROWOLNE albo BRAK (nazwa członka)"
+wypadkowe = "czy płatnik opłaca składkę wypadkową: prawda albo fałsz"
+fep = "czy płatnik opłaca składkę na Fundusz Emerytur Pomostowych: prawda albo fałsz"
+stopa_wypadkowa = "stopa składki wypadkowej płatnika jako ułamek, np. 0.0167; brak, gdy nie ma ubezpieczenia wypadkowego"
+wczesniej = "składki już policzone w tym miesiącu z wcześniejszych wypłat tej samej osoby: podstawa_er, podstawa_chorobowa, podstawa_wypadkowa, emerytalna_ubezpieczony, emerytalna_platnik, rentowa_ubezpieczony, rentowa_platnik, chorobowa, wypadkowa, fep; przy pierwszej wypłacie zera"
+
+[kwoty]
+podstawa_er = "podstawa emerytalna i rentowa tej wypłaty po limicie rocznej podstawy, w złotych"
+podstawa_chorobowa = "podstawa chorobowa tej wypłaty; przy obowiązkowym chorobowym cała podstawa, przy dobrowolnym po limicie 250 % prognozy minus podstawa już użyta w miesiącu"
+podstawa_wypadkowa = "podstawa wypadkowa tej wypłaty, bez limitu rocznego, w złotych"
+emerytalna_ubezpieczony = "składka emerytalna ubezpieczonego: podstawa emerytalna miesiąca razy ułamek 0,1952 razy udział 0,5 (czyli 9,76 %), zaokrąglona do grosza od połowy, minus wcześniej policzone w miesiącu"
+emerytalna_platnik = "składka emerytalna płatnika: podstawa emerytalna miesiąca razy ułamek 0,1952 razy udział 0,5 (czyli 9,76 %), zaokrąglona do grosza od połowy, minus wcześniej policzone w miesiącu"
+rentowa_ubezpieczony = "składka rentowa ubezpieczonego: podstawa emerytalna miesiąca razy ułamek 0,015, zaokrąglona do grosza od połowy, minus wcześniej"
+rentowa_platnik = "składka rentowa płatnika: podstawa emerytalna miesiąca razy ułamek 0,065, zaokrąglona do grosza od połowy, minus wcześniej"
+chorobowa = "składka chorobowa ubezpieczonego: podstawa chorobowa miesiąca razy ułamek 0,0245, zaokrąglona do grosza od połowy, minus wcześniej"
+wypadkowa = "składka wypadkowa płatnika: podstawa wypadkowa miesiąca razy stopa z pola stopa_wypadkowa, zaokrąglona do grosza od połowy, minus wcześniej"
+fep = "składka na FEP: podstawa emerytalna miesiąca razy ułamek 0,015, zaokrąglona do grosza od połowy, minus wcześniej"
+skladki_ubezpieczonego = "suma składek ubezpieczonego z tej wypłaty: emerytalna, rentowa i chorobowa"
+skladki_platnika = "suma składek płatnika z tej wypłaty: emerytalna, rentowa, wypadkowa i FEP"
+
+[ustalenia]
+przekroczono_limit = "czy podstawa tej wypłaty przekracza pozostałą część rocznego limitu podstawy: prawda albo fałsz"
+ponad_limit_chorobowej = "czy podstawa przekracza wolny limit dobrowolnego chorobowego: prawda albo fałsz; występuje tylko przy dobrowolnym chorobowym"
+
+[odmowy]

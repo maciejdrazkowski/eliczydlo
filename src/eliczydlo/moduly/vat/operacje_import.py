@@ -14,12 +14,12 @@ type OperacjaImportu = Operacja[DaneImportu33a, Obliczenie, Never, Never]
 
 
 def _zdanie(w: Obliczenie) -> str:
+    if not usluga_import.czy_w_deklaracji(w):
+        return "Import nie zostanie rozliczony w deklaracji. Zapłać VAT w urzędzie celnym albo uzupełnij dokumenty."
     termin = w.termin("vat.import_korekta")
     if termin is None:
         raise ValueError("Obliczenie importu nie ma terminu korekty.")
-    if usluga_import.czy_w_deklaracji(w):
-        return f"Import rozliczysz w deklaracji. Korektę złożysz najpóźniej {termin.dzien:%d.%m.%Y}."
-    return "Import nie zostanie rozliczony w deklaracji. Zapłać VAT w urzędzie celnym albo uzupełnij dokumenty."
+    return f"Import rozliczysz w deklaracji. Korektę złożysz najpóźniej {termin.dzien:%d.%m.%Y}."
 
 
 OPERACJE: tuple[OperacjaImportu, ...] = (

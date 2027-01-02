@@ -16,8 +16,8 @@ transakcja_handlowa = "czy wierzytelność wynika z transakcji handlowej, odpowi
 powiazany = "czy druga strona jest podmiotem powiązanym, odpowiedź tak albo nie"
 dluznik_w_postepowaniu = "czy dłużnik jest w postępowaniu restrukturyzacyjnym, upadłościowym albo w likwidacji"
 opodatkowane_w_polsce = "czy dochody drugiej strony podlegają opodatkowaniu w Polsce"
-w_kosztach_inaczej = "czy wierzytelność zaliczono do kosztów innymi przepisami"
-metoda_kasowa = "czy podatnik rozlicza się metodą kasową"
+w_kosztach_inaczej = "czy wierzyciel zaliczył wierzytelność do kosztów na podstawie innych przepisów, w tym przez rezerwę albo odpis (art. 26i ust. 13). Przy stronie DLUZNIK pole nie zmienia wyniku"
+metoda_kasowa = "czy ten dług rozlicza się w dacie zapłaty. U wierzyciela: należność według art. 14c ust. 2. U dłużnika: koszt według art. 22 ust. 4a albo 4b, czyli od przedsiębiorcy i bez amortyzacji. Sam wybór metody kasowej przez firmę nie wystarcza"
 przychod_kasowy_ustalony = "data ustalenia przychodu przy metodzie kasowej, może być brak"
 
 [kwoty]
@@ -36,7 +36,3 @@ spelnione = "Prawo do zmniejszenia podstawy u wierzyciela albo obowiązek zwięk
 "pit.zly_dlug_brak_daty" = "brak obu dat: faktury i umowy"
 "pit.zly_dlug_brak_odpowiedzi" = "brak odpowiedzi na pytanie o warunek art. 26i"
 
-[[watpliwosc]]
-pole = "metoda_kasowa"
-jednostka = "art. 26i ust. 20 pkt 2 w związku z art. 22 ust. 4a i 4b"
-opis = "Dłużnik na metodzie kasowej: reguła odmawia zawsze, a przepis wyłącza tylko koszty z art. 22 ust. 4a (transakcje z przedsiębiorcą, bez amortyzacji z ust. 8). Dane nie mówią, czy kontrahent jest przedsiębiorcą ani czy koszt to amortyzacja, więc odmowa jest szersza niż przepis."

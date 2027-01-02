@@ -26,3 +26,17 @@ podstawy = []
 [autor]
 sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "dfe047195c663367a5610c1529c1865f4b8aaa3ebbf5c81618cbf4bdfdcba930"
+podstawy = ["DU/1991/350 art. 1 ust. 1"]
+rachunek = "Spółka z o.o. (CIT) nie jest podatnikiem PIT; utratę prawa rozlicza się w CIT, poza art. 30ca PIT."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_utrata_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 1 ust. 1."

@@ -31,3 +31,17 @@ podstawy = [1]
 [autor]
 sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "c6250ad95350304b9d3e127673106b553ffc7d69457a554a53129370a18a6159"
+podstawy = ["DU/1991/350 art. 9a ust. 1", "DU/1991/350 art. 30ca ust. 13"]
+rachunek = "Ryczałt od przychodów ewidencjonowanych (art. 9a ust. 1) nie jest opodatkowaniem według art. 27 ani art. 30c, a ust. 13 wymaga tych zasad, żeby odjąć podatek od łącznej sumy dochodów; brak podstawy do liczenia."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_utrata_ryczalt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 9a ust. 1."

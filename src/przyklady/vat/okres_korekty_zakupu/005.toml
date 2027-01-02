@@ -14,6 +14,7 @@ wystawiono = 2027-05-10
 otrzymano = 2027-05-20
 prawo_do_odliczenia = true
 odliczono_oryginal = false
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -72,6 +73,11 @@ korekta = true
 kierunek = "zmniejsza"
 razem_z_odliczeniem = true
 
+[[pominiete]]
+pole = "ustrukturyzowana"
+powod = "Oryginał nieodliczony, więc korekta idzie razem z odliczeniem i pole nie wchodzi do rachunku."
+podstawy = []
+
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02

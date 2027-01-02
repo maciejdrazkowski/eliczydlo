@@ -1,4 +1,4 @@
-opis = "Korekta po decyzji: decyzja stała się prawomocna 3.03.2027, różnica nie jest podana. Korekta z raportem w ciągu 7 dni od uprawomocnienia, do 10.03.2027."
+opis = "Decyzja prawomocna 3.03.2027 stwierdza błędny kod tytułu ubezpieczenia w raporcie, podstawa bez zmian. Korekta z raportem w ciągu 7 dni od uprawomocnienia, do 10.03.2027."
 na_dzien = 2027-03-03
 brak = ["roznica_podstawy"]
 
@@ -81,5 +81,5 @@ raport_korygujacy = true
 "zus.termin_korekty" = 2027-03-10
 
 [autor]
-sesja = "336-E45-Zus"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02

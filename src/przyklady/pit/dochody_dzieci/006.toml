@@ -41,3 +41,13 @@ podstawy = []
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B107"
+dzien = 2027-01-02
+skrot = "808aaf4fb1259bdc52cb16760c0ddfffd46d9d8502a7c7ecc57cd430bef97e2e"
+podstawy = []
+rachunek = "JDG na ryczałcie: podatek ryczałtowy nie liczy dochodu dziecka w tym programie; bez liczenia."
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"

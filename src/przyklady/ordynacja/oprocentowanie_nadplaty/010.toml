@@ -49,12 +49,12 @@ cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie,
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "jeżeli decyzja stwierdzająca nadpłatę nie została wydana w terminie 2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a, chyba że do opóźnienia w wydaniu decyzji przyczynił się podatnik, płatnik lub inkasent"
+jednostka = "art. 78 § 3 pkt 3 lit. b"
+cytat = "jeżeli decyzja stwierdzająca nadpłatę nie została wydana w terminie 2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -68,8 +68,8 @@ cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wyda
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a:"
+jednostka = "art. 78 § 3 pkt 3"
+cytat = "od dnia złożenia wniosku o stwierdzenie nadpłaty"
 
 [[rachunek]]
 krok = "termin_zwrotu.ustawowy"
@@ -173,5 +173,5 @@ przysluguje = false
 termin_zwrotu = 2026-07-02
 
 [autor]
-sesja = "E54-Nadplata"
+sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02

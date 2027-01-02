@@ -380,3 +380,33 @@ def test_zwiekszenia_wierzytelnosci_nie_przekraczaja_odliczen() -> None:
     )
     assert ob_2027.kwota("zwiekszenie.s1").wartosc == Decimal(5000)
     assert zwiekszone <= odliczone
+
+
+# Art. 11 ust. 13: termin 31.01.2027 daje 90. dzień 1.05.2027, a koniec rozliczeń to 31.12.2026.
+# Prawo cofa się na koniec rozliczeń tylko wtedy, gdy 90. dzień nie jest późniejszy niż złożenie zeznania.
+# Zeznanie z 30.04.2027 go nie ujmuje, korekta z 4.05.2027 ujmuje.
+@pytest.mark.parametrize(
+    ("baza", "klucz", "zlozenie", "oczekiwane"),
+    [
+        pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 4, 30), "5000", id="wierzytelnosc-zeznanie"),
+        pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 5, 1), "4000", id="wierzytelnosc-90-dzien"),
+        pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 5, 4), "4000", id="wierzytelnosc-korekta"),
+        pytest.param(BAZA_ZOBOWIAZANIE, "zwiekszenie.s1", date(2027, 4, 30), "0", id="zobowiazanie-zeznanie"),
+        pytest.param(BAZA_ZOBOWIAZANIE, "zwiekszenie.s1", date(2027, 5, 4), "1000", id="zobowiazanie-korekta"),
+    ],
+)
+def test_koniec_rozliczen_90_dzien_po_zlozeniu(
+    baza: PozycjaZatoru, klucz: str, zlozenie: date, oczekiwane: str
+) -> None:
+    dane = _dane(
+        replace(baza, termin_zaplaty=date(2027, 1, 31)), zlozenie=zlozenie, koniec=date(2026, 12, 31),
+    )
+    assert _licz(dane).kwota(klucz).wartosc == Decimal(oczekiwane)
+
+
+# Dłużnik, którego pozycja nie wchodzi do zeznania przez art. 11 ust. 13, dostaje uwagę o korekcie w śladzie.
+def test_zobowiazanie_po_zlozeniu_ma_uwage_o_korekcie() -> None:
+    dane = _dane(replace(BAZA_ZOBOWIAZANIE, termin_zaplaty=date(2027, 1, 31)), koniec=date(2026, 12, 31))
+    ob = _licz(dane)
+    assert ob.ustalenie("uwaga.s1").opis == "W dniu zeznania nie minęło 90 dni. Gdy miną, popraw to zeznanie."
+    assert ob.kwota("zwiekszenie.s1").wartosc == Decimal(0)

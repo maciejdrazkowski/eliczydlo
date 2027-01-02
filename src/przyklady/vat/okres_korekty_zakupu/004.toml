@@ -16,11 +16,12 @@ prawo_do_odliczenia = true
 odliczono_oryginal = true
 warunki_uzgodniono = 2026-01-15
 warunki_spelniono = 2026-01-14
+ustrukturyzowana = false
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86 ust. 19a"
-cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą"
+cytat = "jeżeli przed upływem tego okresu rozliczeniowego te warunki zostały spełnione"
 
 [[podstawa]]
 eli = "DU/2021/2076"
@@ -51,6 +52,13 @@ krok = "otrzymano"
 dzialanie = "przyjmij"
 z = ["dane.otrzymano"]
 wynik = 2026-02-04
+podstawy = []
+
+[[rachunek]]
+krok = "ustrukturyzowana"
+dzialanie = "przyjmij"
+z = ["dane.ustrukturyzowana"]
+wynik = false
 podstawy = []
 
 [[rachunek]]
@@ -104,7 +112,7 @@ podstawy = [2, 3]
 
 [[pominiete]]
 pole = "wystawiono"
-powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+powod = "Dzień wystawienia wybiera brzmienie przepisu, a nie wchodzi do rachunku."
 podstawy = []
 
 [ustalenia]
@@ -114,5 +122,5 @@ razem_z_odliczeniem = false
 dzien_ujecia = 2026-01-15
 
 [autor]
-sesja = "317-E29-VatA"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02

@@ -301,7 +301,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
-od = 2026-10-09
+od = 2026-08-31
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1311"
 wartosc = "100"
@@ -315,7 +315,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
-od = 2026-10-09
+od = 2026-08-31
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1311"
 wartosc = "0.10"
@@ -329,7 +329,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
-od = 2026-10-09
+od = 2026-08-31
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1311"
 wartosc = "40000"
@@ -343,7 +343,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
-od = 2026-10-09
+od = 2026-08-31
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1311"
 wartosc = "0.05"
@@ -357,7 +357,7 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
 [[fakt.wersja]]
-od = 2026-10-09
+od = 2026-08-31
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1311"
 wartosc = "20000"

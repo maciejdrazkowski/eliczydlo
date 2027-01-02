@@ -174,3 +174,22 @@ drugie_przed_uchwala = true
 [autor]
 sesja = "575-G8-Firma"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B112"
+dzien = 2027-01-02
+skrot = "3d1e7f9429d300b046d86e8f104ada4b6dc98543240920b6e178fe2be405c340"
+podstawy = ["DU/2000/1037 art. 500 § 2", "DU/2000/1037 art. 500 § 2 1", "DU/2000/1037 art. 504 § 1"]
+rachunek = "Zgromadzenie 2027-06-10; termin planu i pierwszego zawiadomienia = miesiac przed = 2027-05-10; plan jawny 2027-05-09 -> plan_w_terminie true; pierwsze 2027-05-09 -> true; odstep pierwsze-drugie 13 dni (wymagane >= 14) -> false; drugie 2027-05-22 przed zgromadzeniem -> true."
+
+[sprawdzenie.ustalenia]
+"ogloszenie_wymagane" = true
+"sposob_jawnosci" = "ogłoszenie"
+"plan_w_terminie" = true
+"pierwsze_w_terminie" = true
+"odstep_zachowany" = false
+"drugie_przed_uchwala" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 500 § 2(1). Tylko drugi rachunek podaje: DU/2000/1037 art. 500 § 2 1."

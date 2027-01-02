@@ -236,6 +236,22 @@ def _pozycja(
             "Prawo powstaje w dniu przychodu kasowego.", (RYCZ_11_21,),
         )
     if d.koniec_rozliczen is not None and d.koniec_rozliczen < dzien:
+        # Przed cofnięciem na koniec rozliczeń 90. dzień musi być nie później niż złożenie zeznania (art. 11 ust. 13).
+        # Jeśli nie, pozycji w tym zeznaniu nie ma; u dłużnika wynik ma uwagę, a korekta zeznania ujmie ją po 90 dniach.
+        # Przy dniu przychodu kasowego (ust. 21) tej kontroli nie ma.
+        jest_dzien_90 = p.przychod_kasowy is not True or p.dzien_przychodu_kasowego is None
+        if jest_dzien_90 and not r.porownaj_dni(
+            f"po_zlozeniu.{k}", "Dzień prawa nie później niż złożenie zeznania", dzien, Relacja.NIE_WIEKSZE,
+            d.dzien_zlozenia, (RYCZ_11_13,),
+        ):
+            if p.rodzaj is RodzajZatoru.ZOBOWIAZANIE:
+                r.ustal(
+                    f"uwaga.{k}", "Uwaga: trzeba poprawić zeznanie", "po_zlozeniu",
+                    "W dniu zeznania nie minęło 90 dni. Gdy miną, popraw to zeznanie.", (RYCZ_11_4, RYCZ_11_13),
+                )
+            return _nieaktywna(
+                r, k, dzien, "Prawo powstaje po złożeniu zeznania, więc w tym zeznaniu pozycji nie ma.",
+            )
         dzien = d.koniec_rozliczen
         r.ustal(
             f"koniec_rozliczen.{k}", "Koniec rozliczeń", dzien,

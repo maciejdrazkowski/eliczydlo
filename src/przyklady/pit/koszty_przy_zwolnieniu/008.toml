@@ -36,3 +36,17 @@ podstawy = []
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B109"
+dzien = 2027-01-02
+skrot = "e1898f90404b4322b36a4aba51b3a8f982a4753e1375611040a5b16a5b92e4ef"
+podstawy = ["DU/1991/350 art. 1 ust. 1"]
+rachunek = "Spółka z o.o. płaci CIT, nie PIT: koszty z PIT-11 nie są liczone w PIT."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 1 ust. 1."

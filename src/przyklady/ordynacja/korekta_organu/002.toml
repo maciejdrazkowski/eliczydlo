@@ -13,6 +13,13 @@ vat = "CZYNNY"
 termin_platnosci = 2027-04-30
 wlasna_korekta = 2027-05-12
 
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [3]
+
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 1"
@@ -22,6 +29,18 @@ cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie,
 eli = "DU/2016/1947"
 jednostka = "art. 35cb ust. 3"
 cytat = "W przypadku gdy przed dokonaniem korekty pisma przez organ podatkowy podatnik skoryguje zeznanie w zakresie, o którym mowa w ust. 1, od zaległości związanych z korektą pisma nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia złożenia korekty."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[rachunek]]
+krok = "termin_platnosci"
+dzialanie = "nastepny_roboczy"
+z = ["dane.termin_platnosci"]
+wynik = 2027-04-30
+podstawy = [3]
 
 [[rachunek]]
 krok = "jeden"
@@ -33,7 +52,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "bez_odsetek_od"
 dzialanie = "przesun:DNI"
-z = ["dane.termin_platnosci", "krok.jeden"]
+z = ["krok.termin_platnosci", "krok.jeden"]
 wynik = 2027-05-01
 podstawy = [1]
 
@@ -49,20 +68,5 @@ bez_odsetek_od = 2027-05-01
 bez_odsetek_do = 2027-05-12
 
 [autor]
-sesja = "325-E36-OrdD"
+sesja = "646-646-R14-OrdFakty"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B64"
-dzien = 2027-01-02
-skrot = "ae0ec7b8771307a2864c1ae4513ded6c5c1f9bc5033b1406043f83e6795f3fb8"
-podstawy = ["DU/2016/1947 art. 35cb ust. 2-3", "DU/1997/926 art. 274 § 3", "DU/1997/926 art. 12 § 1"]
-rachunek = "Termin płatności 2027-04-30; brak korekty organu, własna korekta 2027-05-12: bez odsetek od 2027-05-01 do 2027-05-12 (art. 35cb ust. 3)."
-
-[sprawdzenie.ustalenia]
-"bez_odsetek_od" = 2027-05-01
-"bez_odsetek_do" = 2027-05-12
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35cb ust. 3. Tylko drugi rachunek podaje: DU/1997/926 art. 274 § 3; DU/2016/1947 art. 35cb ust. 2-3."

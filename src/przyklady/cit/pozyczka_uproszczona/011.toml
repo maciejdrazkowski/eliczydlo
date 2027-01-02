@@ -1,0 +1,72 @@
+opis = "Jednoosobowa działalność gospodarcza pożycza od podmiotu powiązanego: CIT się nie płaci, odmowa przed rachunkiem."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+poczatek_roku = 2026-01-01
+dzien_umowy = 2026-06-01
+dzien_splaty = 2031-06-01
+oprocentowanie_z_obwieszczenia = true
+stopa_zmienna_co_3_miesiace = false
+inne_oplaty = false
+najwyzszy_poziom_w_roku = "19999999"
+pozyczkodawca_z_raju = false
+
+[[pominiete]]
+pole = "poczatek_roku"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_splaty"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "oprocentowanie_z_obwieszczenia"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "stopa_zmienna_co_3_miesiace"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "inne_oplaty"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "najwyzszy_poziom_w_roku"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "pozyczkodawca_z_raju"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "642-G15-CitKsiegi"
+dzien = 2027-01-02

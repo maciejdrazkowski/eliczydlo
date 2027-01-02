@@ -4,9 +4,9 @@ dzien = "koniec_roku_podatkowego"
 [pola]
 przychody = "przychody z działalności w roku, każdy z datą, kwotą, licznikiem i mianownikiem udziału"
 zwolnione_u_platnikow = "kwota przychodów zwolnionych u płatników w roku, od zera"
-powrot = "tytuł powrotu: rok przeniesienia miejsca zamieszkania, czy od następnego roku, warunki z art. 21 ust. 43"
-rodzina = "tytuł rodziny: liczba dzieci według art. 21 ust. 1 pkt 153"
-senior = "tytuł seniora: płeć, data urodzenia, ubezpieczenie i pobieranie świadczenia"
+powrot = "tytuł powrotu: rok przeniesienia miejsca zamieszkania, czy od następnego roku, warunki z art. 21 ust. 43. Całe pole w sekcji brak znaczy, że podatnik nie ma tego tytułu: zwolnienie z niego to 0, a pozostałe tytuły liczy się dalej"
+rodzina = "tytuł rodziny: liczba dzieci według art. 21 ust. 1 pkt 153. Całe pole w sekcji brak znaczy, że podatnik nie ma tego tytułu: zwolnienie z niego to 0, a pozostałe tytuły liczy się dalej"
+senior = "tytuł seniora: płeć, data urodzenia, ubezpieczenie i pobieranie świadczenia. Całe pole w sekcji brak znaczy, że podatnik nie ma tego tytułu: zwolnienie z niego to 0, a pozostałe tytuły liczy się dalej"
 
 [kwoty]
 zwolnione_powrot = "Zwolnione z tytułu powrotu"
@@ -20,5 +20,10 @@ prawo = "Zwolnienie przysługuje choć z jednego tytułu"
 wiek = "Dzień ukończenia wieku seniora"
 
 [odmowy]
-"pit.zwolnienie_brak_odpowiedzi" = "tytuł zależy od odpowiedzi, a brakuje jej w polu"
+"pit.zwolnienie_brak_odpowiedzi" = "podany tytuł nie ma jednej z odpowiedzi: powrot.warunki, senior.ubezpieczony albo senior.pobiera_swiadczenie. Pole odmowy to pełna nazwa, np. powrot.warunki. Brak całego tytułu nie jest odmową"
 "pit.zwolnienie_u_platnikow_ponad_limit" = "kwota zwolniona u płatników jest większa od rocznego limitu"
+
+[[watpliwosc]]
+pole = "senior"
+jednostka = "art. 21 ust. 1 pkt 154"
+opis = "Przepis zwalnia przychody otrzymane po ukończeniu wieku. Program liczy je od dnia po urodzinach. Drugi odczyt, z art. 112 Kodeksu cywilnego: także z dnia urodzin."

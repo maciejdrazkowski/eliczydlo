@@ -1,0 +1,115 @@
+opis = "ZMNIEJSZENIE, wystawiona 31.01.2026 (dawne brzmienie), faktura ustrukturyzowana otrzymana 4.02.2026: ujęcie od dnia otrzymania, nie od uzgodnienia 15.01.2026."
+na_dzien = 2026-01-31
+brak = ["dzien_przyczyny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kierunek = "ZMNIEJSZENIE"
+wystawiono = 2026-01-31
+otrzymano = 2026-02-04
+prawo_do_odliczenia = true
+odliczono_oryginal = true
+warunki_uzgodniono = 2026-01-15
+warunki_spelniono = 2026-01-15
+ustrukturyzowana = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 19a"
+cytat = "W przypadku obniżenia podstawy opodatkowania, o którym mowa w art. 29a ust. 13, lub stwierdzenia pomyłki"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 19d"
+cytat = "fakturę korygującą w postaci faktury ustrukturyzowanej"
+
+[[podstawa]]
+eli = "DU/2023/1598"
+jednostka = "art. 11"
+cytat = "Do faktur korygujących wystawionych przed dniem wejścia w życie niniejszej ustawy stosuje się przepisy art. 29a i art. 86 ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
+
+[[rachunek]]
+krok = "prawo"
+dzialanie = "przyjmij"
+z = ["dane.prawo_do_odliczenia"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "odliczono"
+dzialanie = "przyjmij"
+z = ["dane.odliczono_oryginal"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "otrzymano"
+dzialanie = "przyjmij"
+z = ["dane.otrzymano"]
+wynik = 2026-02-04
+podstawy = []
+
+[[rachunek]]
+krok = "ustrukturyzowana"
+dzialanie = "przyjmij"
+z = ["dane.ustrukturyzowana"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["krok.prawo"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zmniejsza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "razem_z_odliczeniem"
+dzialanie = "ustal"
+z = ["krok.odliczono"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_ujecia"
+dzialanie = "ustal"
+z = ["krok.otrzymano"]
+wynik = 2026-02-04
+podstawy = [2, 3]
+
+[[pominiete]]
+pole = "wystawiono"
+powod = "Dzień wystawienia wybiera brzmienie przepisu, a nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "warunki_uzgodniono"
+powod = "Przy fakturze ustrukturyzowanej dzień ujęcia bierze się z otrzymania, więc warunki nie wchodzą do rachunku."
+podstawy = [2]
+
+[[pominiete]]
+pole = "warunki_spelniono"
+powod = "Przy fakturze ustrukturyzowanej dzień ujęcia bierze się z otrzymania, więc warunki nie wchodzą do rachunku."
+podstawy = [2]
+
+[ustalenia]
+korekta = true
+kierunek = "zmniejsza"
+razem_z_odliczeniem = false
+dzien_ujecia = 2026-02-04
+
+[autor]
+sesja = "636-636-R11-VatPrzyklady"
+dzien = 2027-01-02

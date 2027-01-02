@@ -1,4 +1,4 @@
-opis = "Decyzja wydana 30 maja 2026 obejmuje maj 2026, bo koniec miesiąca jest po dniu wydania."
+opis = "Zezwolenie wydano 30 maja 2026. Kwoty maja są tylko za 30 i 31 maja, więc cały ich dochód jest zwolniony."
 na_dzien = 2026-12-31
 brak = ["dzien_startu_pomocy", "dzien_utraty"]
 [cechy]
