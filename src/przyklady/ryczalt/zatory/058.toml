@@ -1,5 +1,20 @@
-opis = "Termin 12.10.2026 daje 90. dzień 10.01.2027, koniec rozliczeń 31.12.2026, a zeznanie złożono tego samego dnia 10.01.2027: dzień prawa nie jest późniejszy niż złożenie zeznania, więc zmniejszenie 1 000 zł wchodzi do zeznania za 2026 i przychód 17 % spada do 4 000 zł."
+opis = "Termin 12.10.2026 daje 90. dzień 10.01.2027, koniec rozliczeń 31.12.2026, a zeznanie złożono tego samego dnia 10.01.2027: prawo powstaje dopiero z upływem 90. dnia (art. 11 ust. 11), więc w tym zeznaniu zmniejszenia nie ma i przychód 17 % wynosi 5 000 zł."
 na_dzien = 2026-12-31
+
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "koniec_rozliczen"
+powod = "Koniec rozliczeń przesuwa prawo tylko wtedy, gdy powstaje po nim; tu prawo powstaje 10.01.2027 i wypada z zeznania za 2026, więc pole tylko potwierdza brak zmniejszenia."
+podstawy = [5]
+
+[[pominiete]]
+pole = "wagi"
+powod = "Przy jednej części przychodu podział zwiększenia i zmniejszenia przypada w całości na nią, więc wagi nie wchodzą do rachunku."
+podstawy = []
 
 [cechy]
 forma = "JDG"
@@ -14,11 +29,6 @@ koniec_rozliczen = 2026-12-31
 czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "5000" }]
 wagi = ["5000"]
 pozycje = [{ klucz = "s1", numer = "FV/2026/18", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1000", termin_zaplaty = 2026-10-12, data_dokumentu = 2026-09-01, zaplaty = [], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
-
-[[pominiete]]
-pole = "wagi"
-powod = "Przy jednej części przychodu podział zwiększenia i zmniejszenia przypada w całości na nią, więc wagi nie wchodzą do rachunku."
-podstawy = []
 
 [[fakt]]
 id = "dni"
@@ -50,23 +60,13 @@ cytat = "Okres 90 dni, o którym mowa w ust. 4, liczy się począwszy od pierwsz
 
 [[podstawa]]
 eli = "DU/1998/930"
-jednostka = "art. 11 ust. 10"
+jednostka = "art. 11 ust. 10 pkt 2"
 cytat = "od daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym wystawiono fakturę lub rachunek"
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 11 ust. 5"
 cytat = "nie dłużej jednak niż przez okres trzech lat, licząc od końca roku podatkowego, za który powstało prawo do zmniejszenia"
-
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 11 ust. 6"
-cytat = "Zmniejszenia na podstawie ust. 4 pkt 1 dokonuje się, jeżeli do dnia złożenia zeznania podatkowego wierzytelność nie została uregulowana lub zbyta."
-
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 11 ust. 8"
-cytat = "w którym wierzytelność została uregulowana lub zbyta, odpowiednio o wartość kwot uprzednio odliczonych"
 
 [[podstawa]]
 eli = "DU/1998/930"
@@ -81,67 +81,25 @@ wynik = 2027-01-10
 podstawy = [1, 2]
 
 [[rachunek]]
-krok = "dzien_po_koncu.s1"
-dzialanie = "ustal"
-z = ["dane.koniec_rozliczen", "krok.dzien_prawa.s1"]
-wynik = 2026-12-31
-podstawy = [7]
-
-[[rachunek]]
-krok = "w_okresie.s1"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["krok.dzien_po_koncu.s1", "dane.okres.do"]
-wynik = true
-podstawy = [1]
-
-[[rachunek]]
-krok = "koniec_roku_dokumentu.s1"
-dzialanie = "koniec_roku"
-z = ["dane.pozycje.0.data_dokumentu"]
-wynik = 2026-12-31
-podstawy = [3]
-
-[[rachunek]]
-krok = "wiek.s1"
-dzialanie = "przesun:LATA"
-z = ["krok.koniec_roku_dokumentu.s1", "fakt.wiek"]
-wynik = 2028-12-31
-podstawy = [3]
-
-[[rachunek]]
-krok = "wiek_ok.s1"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["dane.dzien_zlozenia", "krok.wiek.s1"]
-wynik = true
-podstawy = [3]
-
-[[rachunek]]
-krok = "ujeto.s1"
-dzialanie = "przyjmij"
-z = ["dane.pozycje.0.kwota"]
-wynik = "1000"
-podstawy = []
+krok = "po_zlozeniu.s1"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.dzien_prawa.s1", "dane.dzien_zlozenia"]
+wynik = false
+podstawy = [5]
 
 [[rachunek]]
 krok = "nowe_zmniejszenie.s1"
-dzialanie = "suma"
-z = ["krok.ujeto.s1"]
-wynik = "1000"
-podstawy = [1, 5]
-
-[[rachunek]]
-krok = "zwiekszenie.s1"
 dzialanie = "zero"
-z = ["krok.w_okresie.s1"]
+z = ["krok.po_zlozeniu.s1"]
 wynik = "0"
-podstawy = [6]
+podstawy = [5]
 
 [[rachunek]]
 krok = "zwiekszenia"
-dzialanie = "suma"
-z = ["krok.zwiekszenie.s1"]
+dzialanie = "zero"
+z = ["krok.nowe_zmniejszenie.s1"]
 wynik = "0"
-podstawy = []
+podstawy = [5]
 
 [[rachunek]]
 krok = "dostepne.D_170"
@@ -154,27 +112,6 @@ podstawy = []
 krok = "zmniejszenia_uzyte"
 dzialanie = "mniejsza"
 z = ["krok.nowe_zmniejszenie.s1", "krok.dostepne.D_170"]
-wynik = "1000"
-podstawy = []
-
-[[rachunek]]
-krok = "uzyte.s1"
-dzialanie = "mniejsza"
-z = ["krok.nowe_zmniejszenie.s1", "krok.zmniejszenia_uzyte"]
-wynik = "1000"
-podstawy = []
-
-[[rachunek]]
-krok = "reszta.s1"
-dzialanie = "roznica"
-z = ["krok.nowe_zmniejszenie.s1", "krok.uzyte.s1"]
-wynik = "0"
-podstawy = []
-
-[[rachunek]]
-krok = "nierozliczone"
-dzialanie = "suma"
-z = ["krok.reszta.s1"]
 wynik = "0"
 podstawy = []
 
@@ -183,29 +120,36 @@ krok = "reszty_uzyte"
 dzialanie = "zero"
 z = ["krok.zmniejszenia_uzyte"]
 wynik = "0"
-podstawy = [4]
+podstawy = [1]
+
+[[rachunek]]
+krok = "nierozliczone"
+dzialanie = "zero"
+z = ["krok.zmniejszenia_uzyte"]
+wynik = "0"
+podstawy = [1]
 
 [[rachunek]]
 krok = "po_zmniejszeniu.D_170"
 dzialanie = "roznica"
 z = ["krok.dostepne.D_170", "krok.zmniejszenia_uzyte"]
-wynik = "4000"
+wynik = "5000"
 podstawy = []
 
 [[rachunek]]
 krok = "po_zatorach.D_170"
 dzialanie = "roznica"
 z = ["krok.po_zmniejszeniu.D_170", "krok.reszty_uzyte"]
-wynik = "4000"
+wynik = "5000"
 podstawy = []
 
 [wynik]
-"po_zatorach.D_170" = "4000"
+"po_zatorach.D_170" = "5000"
 zwiekszenia = "0"
-zmniejszenia_uzyte = "1000"
+zmniejszenia_uzyte = "0"
 reszty_uzyte = "0"
 nierozliczone = "0"
 
 [autor]
-sesja = "683-G17-OrdVatKoniec"
+sesja = "148-U1-Ryczalt"
 dzien = 2027-01-02

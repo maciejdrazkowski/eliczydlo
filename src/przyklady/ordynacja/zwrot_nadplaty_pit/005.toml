@@ -66,3 +66,17 @@ termin_zwrotu = 2027-06-04
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "90dcfa7879531abe7bfda829e5d534bb9f7311fe68b55e2c521aa8e695194569"
+podstawy = ["DU/1997/926 art. 77 § 2 pkt 1"]
+rachunek = "korekta PIT elektroniczna, uznana 2027-04-20, przed terminem zeznania 2027-04-30 (§ 2); 45 dni od skorygowania = 2027-06-04 (piątek)."
+
+[sprawdzenie.ustalenia]
+"termin_zwrotu" = 2027-06-04
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5."

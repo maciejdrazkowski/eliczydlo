@@ -81,3 +81,22 @@ podatek = "1900"
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "a20ea15ecdbf69e08eeeaa65fc71464caacd61f5cde82a10b8e21ccb30f307df"
+podstawy = ["DU/1991/350 art. 30c ust. 1 i 2 (stawka 19 %)"]
+rachunek = "SPOLKA_CYWILNA z LINIOWY: podatek wspólnika od dochodu 10000,00 zł: 19 % × 10000,00 zł = 1900,00 zł; brak odliczeń."
+
+[sprawdzenie.wynik]
+"suma_dochodow" = "10000.00"
+"po_odliczeniach" = "10000.00"
+"dochod_do_opodatkowania" = "10000.00"
+"podstawa" = "10000"
+"podatek_przed_zaokragleniem" = "1900.00"
+"podatek" = "1900"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30c ust. 1; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 1 i 2 (stawka 19 %)."

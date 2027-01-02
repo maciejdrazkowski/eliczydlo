@@ -76,3 +76,18 @@ podstawy = [1]
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B183"
+dzien = 2027-01-02
+skrot = "8cd3a8227400e3e866d75ebababdd6dc9e26e7b24a8b620ca69fcc2f42b55660"
+podstawy = ["DU/2016/1947 art. 35e ust. 10 pkt 1"]
+rachunek = "Odebrano 2026-12-13, a pismo wpłynęło na konto 2026-12-14. Dzień odbioru jest przed dniem wpłynięcia, więc stanu nie da się ustalić."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.odebrano_przed_wplywem"
+pole = "odebrano"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2."

@@ -427,3 +427,19 @@ cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu m
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 2 pkt 2; DU/2026/1585 art. 4 ust. 2; MP/2025/1118 poz. 1118. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; MP/2025/1118 przeciętne miesięczne wynagrodzenie 8854.61 zł."
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "196084564b9c67be3559327159e60468ad08fc2a6c3d210c841464b10500a4cc"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. b w brzmieniu z DU/2026/554", "MP/2025/1118 obwieszczenie PG GUS, III kwartał 2025: 8854,61 zł"]
+rachunek = "rok 2026; wydatki na umowy inne 12 × 26563,83 zł = 3 × 8854,61 zł, warunek co najmniej spełniony; osoby inne 3 w każdym miesiącu; spełniony przez wynagrodzenia."
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = false
+"dwanascie_miesiecy" = true
+"dni_etatow" = false
+"wydatki_wystarczaja" = true
+"osoby_wystarczaja" = true
+"spelniony" = true
+"sposob" = "wynagrodzenia"

@@ -265,3 +265,19 @@ dochod_zwolniony = "0.00"
 [autor]
 sesja = "96-U1-Pit1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B185"
+dzien = 2027-01-02
+skrot = "0b6d1fec9fcdd684fd9362f074b5b14149ac32adcfad36b9ee55df105ddaa85c"
+podstawy = ["DU/2026/1542 art. 26 ust. 1 i art. 4 pkt 1 lit. a–d (art. 21 ust. 1 pkt 63b, ust. 5a, 5aa)", "DU/2026/1542 art. 1 pkt 5 lit. b (art. 13 ust. 3: czas decyzji 15–20 lat), art. 24 ust. 1"]
+rachunek = "styczeń 2027 przed wydaniem → 0.00 − 0.00 = 0.00; czas 15 lat"
+
+[sprawdzenie.wynik]
+"przychod" = "0.00"
+"koszty" = "0.00"
+"dochod_zwolniony" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 1 pkt 63b; DU/1991/350 art. 21 ust. 5aa; DU/2025/469 art. 19; DU/2026/1542 art. 1 pkt 5 lit. b; DU/2026/1542 art. 26 ust. 1. Tylko drugi rachunek podaje: DU/2026/1542 art. 1 pkt 5 lit. b (art. 13 ust. 3: czas decyzji 15–20 lat), art. 24 ust. 1; DU/2026/1542 art. 26 ust. 1 i art. 4 pkt 1 lit. a–d (art. 21 ust. 1 pkt 63b, ust. 5a, 5aa)."

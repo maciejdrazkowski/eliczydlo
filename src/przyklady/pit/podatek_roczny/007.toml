@@ -36,3 +36,18 @@ podstawy = [1]
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "053b364b3ad53a4bd5038f903327ea10a8543e8edcc39826c53254eebaa987ae"
+podstawy = ["DU/1991/350 art. 9 ust. 1a; art. 30c ust. 1 i 2", "DU/1991/350 art. 8 ust. 1a (analogia: przychody liniowe nie łączą się ze skalą)"]
+rachunek = "dochód liniowy 50000,00 zł (19 % = 9500,00 zł) nie łączy się z innymi dochodami na skali 1,00 zł (art. 9 ust. 1a z wyłączeniem art. 30c); program nie podaje jednego podatku rocznego, więc odmowa."
+
+[sprawdzenie.odmowa]
+kod = "pit.liniowy_nie_laczy"
+pole = "inne_dochody"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 8 ust. 1a. Tylko drugi rachunek podaje: DU/1991/350 art. 8 ust. 1a (analogia: przychody liniowe nie łączą się ze skalą); DU/1991/350 art. 9 ust. 1a; art. 30c ust. 1 i 2."

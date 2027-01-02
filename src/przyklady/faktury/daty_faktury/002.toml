@@ -68,3 +68,20 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "72e5428a9da9946b472c1487248c5004a73e85cbd8af3dbbd939b2b4c15724dc"
+podstawy = ["DU/2004/535 art. 106e ust. 1 pkt 1 (data wystawienia)", "DU/2004/535 art. 106gb ust. 7 (przydzielenie numeru KSeF = faktura ustrukturyzowana)"]
+rachunek = "data wystawienia 2026-03-10 (dzień z faktury); faktura przesłana i nadano numer KSeF 2026-03-11, więc przesłano po dacie wystawienia (true); data otrzymania = dzień nadania numeru 2026-03-11; odbiór poza KSeF nie dotyczy, więc otrzymano_po_numerze = false."
+
+[sprawdzenie.ustalenia]
+"przeslano_po_dacie" = true
+"data_wystawienia" = 2026-03-10
+"otrzymana" = true
+"data_otrzymania" = 2026-03-11
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106na ust. 3; DU/2004/535 art. 106nda ust. 16. Tylko drugi rachunek podaje: DU/2004/535 art. 106e ust. 1 pkt 1 (data wystawienia); DU/2004/535 art. 106gb ust. 7 (przydzielenie numeru KSeF = faktura ustrukturyzowana)."

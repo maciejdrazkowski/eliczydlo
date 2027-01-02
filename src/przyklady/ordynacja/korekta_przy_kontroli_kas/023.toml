@@ -89,3 +89,20 @@ zgodna_z_wynikiem = false
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "60293ab6d9508cd6526ed378edf2ade1df0a3aae7567caa90eef43f3cfd4a207"
+podstawy = ["DU/2016/1947 art. 82 ust. 3 (14 dni od doręczenia wyniku)", "DU/2016/1947 art. 83 ust. 1c i 1d", "DU/1997/926 art. 12 § 1 i § 5"]
+rachunek = "kontrola przekształcona 2027-01-20; korekta 2027-01-21 po przekształceniu i po terminie 2026-12-15: wolno = false, PRZEKSZTALCONA; nie_cofa_ustalen = true; zgodna_z_wynikiem = false."
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+"przyczyna" = "PRZEKSZTALCONA"
+"nie_cofa_ustalen" = true
+"zgodna_z_wynikiem" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 83 ust. 1a; DU/2016/1947 art. 83 ust. 1c; DU/2016/1947 art. 83 ust. 3. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5; DU/2016/1947 art. 82 ust. 3 (14 dni od doręczenia wyniku); DU/2016/1947 art. 83 ust. 1c i 1d."

@@ -4,17 +4,22 @@ dzien = "dzien_zdarzenia"
 [pola]
 zmiana = "rodzaj zmiany: NA_MIESZANE, NA_FIRMOWE albo SPRZEDAZ (sprzedaż działa jak zmiana na firmowe)"
 podatek = "podatek z faktury zakupu pojazdu"
-wartosc_poczatkowa = "wartość początkowa pojazdu; decyduje o progu 15 000 zł"
+wartosc_poczatkowa = "wartość początkowa pojazdu; do 15 000 zł korektę robi się tylko wtedy, gdy zmiana nastąpiła w ciągu 12 miesięcy (art. 90b ust. 6). Ten przepis skraca czas na zmianę, a nie okres korekty: kwotę liczy się nadal od 60 miesięcy z ust. 1"
 miesiac_nabycia = "pierwszy dzień miesiąca nabycia, importu albo oddania do używania"
 miesiac_zmiany = "pierwszy dzień miesiąca zmiany; przykład liczy się na jej koniec"
 udzial_przed = "część podatku odliczona przed zmianą: 1 przy używaniu wyłącznie w działalności, 0,50 przy użytku mieszanym; przy drugiej i kolejnej zmianie udział po poprzedniej zmianie"
 proporcja = "proporcja z art. 90 zastosowana przy odliczeniu, 1 gdy pełna"
 
 [kwoty]
-korekta = "Korekta podatku naliczonego; minus zmniejsza odliczenie, plus je zwiększa"
+korekta = "Korekta podatku naliczonego; minus zmniejsza odliczenie, plus je zwiększa. Koryguje się różnicę między udziałem odliczonym przed zmianą a udziałem należnym po niej: 100 % przy używaniu wyłącznie w działalności, 50 % przy mieszanym (art. 86a ust. 1 i art. 90b ust. 1)"
 
 [ustalenia]
 
 [odmowy]
 "vat.tylko_czynny" = "firma zwolniona z VAT nie ma pojazdu z odliczeniem do korygowania"
 "vat.zmiana_przed_nabyciem" = "zmiana przeznaczenia z miesiącem przed miesiącem nabycia pojazdu"
+
+[[watpliwosc]]
+pole = "korekta"
+jednostka = "art. 90b ust. 6 ustawy o VAT"
+opis = "Ustawa nie mówi wprost, czy przy pojeździe do 15 000 zł kwotę dzieli się przez 60 czy przez 12 miesięcy. Program dzieli przez 60, bo ust. 6 skraca tylko czas, w którym zmiana wywołuje korektę."

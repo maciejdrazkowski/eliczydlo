@@ -113,3 +113,20 @@ dzien_ujecia = 2026-02-04
 [autor]
 sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B187"
+dzien = 2027-01-02
+skrot = "542129677aa6af845c5151621ee9b393b02257a04e51117e7f2d57554b017bf9"
+podstawy = ["DU/2004/535 art. 86 ust. 19a"]
+rachunek = "Korekta: zmniejszenie podatku naliczonego; ujęcie wg dat z wydruku."
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zmniejsza"
+"razem_z_odliczeniem" = false
+"dzien_ujecia" = 2026-02-04
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 19d; DU/2023/1598 art. 11."

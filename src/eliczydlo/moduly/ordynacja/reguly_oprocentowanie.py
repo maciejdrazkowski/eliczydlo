@@ -233,7 +233,8 @@ def _termin_i_od(r: Rachunek, d: DaneOprocentowania) -> tuple[date, date]:
         case ZrodloNadplaty.UCHYLENIE_DECYZJI:
             poczatek = _wymagana(d.poczatek_terminu, "poczatek_terminu", _podstawy(r, d))
             termin = r.termin("ordynacja.zwrot_po_decyzji", poczatek, jako="termin_zwrotu")
-            if d.przyczynil_sie_organ:
+            # Art. 78 § 3 pkt 1: start to dzień powstania; dopiero zwrot po terminie bez przyczyny organu przesuwa go na decyzję.
+            if d.przyczynil_sie_organ or d.zwrot is None or d.zwrot <= termin.dzien:
                 return termin.dzien, d.powstanie
             return termin.dzien, _wymagana(d.uchylenie, "uchylenie", _podstawy(r, d))
         case ZrodloNadplaty.ORZECZENIE_TK_TSUE:
@@ -290,10 +291,8 @@ def _przysluguje(r: Rachunek, d: DaneOprocentowania, zwrot: date, termin: date) 
             )
             return po_terminie or (decyzja_po_terminie and not d.opoznil_podatnik)
         case ZrodloNadplaty.UCHYLENIE_DECYZJI:
-            # Gdy organ przyczynił się do błędu, odsetki idą od powstania bez względu na termin.
-            if d.przyczynil_sie_organ:
-                return True
-            return r.porownaj_dni("zwrot_po_terminie", "Zwrot po terminie", zwrot, Relacja.WIEKSZE, termin, podstawy)
+            # Art. 78 § 3 pkt 1: oprocentowanie przysługuje zawsze, a termin wpływa tylko na dzień startu (_termin_i_od).
+            return True
         case ZrodloNadplaty.ORZECZENIE_TK_TSUE | ZrodloNadplaty.INTERPRETACJA:
             return True
         case ZrodloNadplaty.ZWROT_VAT:

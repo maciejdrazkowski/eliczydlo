@@ -264,6 +264,25 @@ def test_forma_spoza_ryczaltu_daje_wiersz_brak(cechy: Cechy, kod: str) -> None:
     assert dostepnosc.odmowa.kod == kod
 
 
+# Trzy części działalności: przychody 1000, 2000 i 3000, składki społeczne 3000 rozkładają się po połowie przychodu, więc granica
+# każdej części to połowa jej przychodu. Terminal 4000 jest ponad dostępne 3000, więc dostępna kwota wychodzi równa sumie granic
+# i każda część dostaje swoją granicę.
+def test_terminal_ponad_granice_trzech_czesci_dzieli_po_granicach() -> None:
+    ob = _licz(
+        _dane(
+            ROK_2026,
+            (_czesc(D_170, "1000"), _czesc(D_85, "2000"), _czesc(D_30, "3000")),
+            spoleczne="3000",
+            terminal="4000",
+        ),
+        JDG_RYCZALT,
+    )
+    assert ob.kwota("uzyte.terminal").wartosc == Decimal("3000")
+    assert ob.kwota("dzialalnosci.D_170").wartosc == Decimal("500")
+    assert ob.kwota("dzialalnosci.D_85").wartosc == Decimal("1000")
+    assert ob.kwota("dzialalnosci.D_30").wartosc == Decimal("1500")
+
+
 def test_kod_czesci_z_promilami() -> None:
     assert kod_czesci(ZrodloPrzychodu.DZIALALNOSC, Decimal("0.17")) == "D_170"
     assert kod_czesci(ZrodloPrzychodu.NAJEM_PRYWATNY, Decimal("0.085")) == "N_85"

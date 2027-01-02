@@ -175,17 +175,3 @@ korekta = "5900.00"
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B93"
-dzien = 2027-01-02
-skrot = "7f6fe87539f3bae497bf801818d0556b50bb6e4cebe5f4133c93f74396bd6b40"
-podstawy = ["DU/2004/535 art. 90b ust. 1 pkt 1–2, ust. 4–6 (tekst DU/2026/1263)"]
-rachunek = "Podatek 12000, wartosc poczatkowa 80000 (okno 60 mies.), zmiana NA_FIRMOWE w 1. miesiacu od nabycia, odliczone 0.5, proporcja 1; pkt 2 (uprawnienie, odliczone 50 %, zmiana na wylacznie firmowe lub sprzedaz); korekta 5900.00."
-
-[sprawdzenie.wynik]
-"korekta" = "5900.00"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 90b ust. 1; DU/2004/535 art. 90b ust. 1 pkt 2; DU/2004/535 art. 90b ust. 4; DU/2004/535 art. 90b ust. 5; DU/2004/535 art. 90b ust. 6. Tylko drugi rachunek podaje: DU/2004/535 art. 90b ust. 1 pkt 1–2, ust. 4–6 (tekst DU/2026/1263)."

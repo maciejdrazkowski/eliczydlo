@@ -215,3 +215,18 @@ zaliczka = "1862"
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B185"
+dzien = 2027-01-02
+skrot = "b8491bf5dd69a6d1203ea77b8f528a85ec20983cf75b4b48c149e41024501106"
+podstawy = ["DU/1991/350 art. 44 ust. 6b, 6h, 6j; art. 30c ust. 1 i 2 pkt 2", "MP/2025/1274 obwieszczenie: kwota składki zdrowotnej odliczanej w 2026 r. nie może przekroczyć 14 100 zł"]
+rachunek = "podstawa 120000 (zeznanie za 2024 złożone 2025-04-20, art. 44 ust. 6b pkt 1); 120000 × 19 % = 22800; /12 = 1900; składka 500 × 19 % = 95 nie w całości: limit 14100 − wykorzystane 13900 = 200 → 200 × 19 % = 38; 1900 − 38 = 1862"
+
+[sprawdzenie.wynik]
+"podstawa" = "120000"
+"zaliczka" = "1862"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6b; DU/1991/350 art. 44 ust. 6e; DU/1991/350 art. 44 ust. 6h; DU/1991/350 art. 44 ust. 6j; DU/1997/926 art. 63 § 1; MP/2025/1274 poz. 1274. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 6b, 6h, 6j; art. 30c ust. 1 i 2 pkt 2; MP/2025/1274 obwieszczenie: kwota składki zdrowotnej odliczanej w 2026 r. nie może przekroczyć 14 100 zł."

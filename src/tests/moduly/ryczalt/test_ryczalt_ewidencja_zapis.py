@@ -336,3 +336,34 @@ def test_spolka_cywilna_rozne_stawki_wspolnikow_odmawia_bez_zapisu(
     odmowa = _odmowa(k, _wpis(_poz(Punkt.P5, "100")))
     assert odmowa.kod == "ryczalt.wspolnik_wymagany"
     assert _wiersze(conn) == []
+
+
+# N1: najem prywatny od podmiotu powiązanego w 2027 r. w punkcie 4 odmawia i wskazuje punkt 1b, bez zapisu.
+def test_n1_najem_powiazany_punkt_4_w_2027_odmawia_bez_zapisu(conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY))
+    odmowa = _odmowa(
+        k,
+        _wpis(_poz(Punkt.P4, "50000", powiazany=True), zrodlo=ZrodloPrzychodu.NAJEM_PRYWATNY),
+    )
+    assert odmowa.kod == "ryczalt.najem_powiazany_punkt_1b"
+    assert _wiersze(conn) == []
+
+
+# N2: ten sam najem od podmiotu powiązanego w punkcie 1b zapisuje się, a jego kwota nie zużywa limitu punktu 4.
+def test_n2_najem_powiazany_punkt_1b_w_2027_zapisuje_sie(conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY))
+    dodaj_przychod(
+        k,
+        _wpis(_poz(Punkt.P1B, "50000", powiazany=True), zrodlo=ZrodloPrzychodu.NAJEM_PRYWATNY),
+    )
+    assert _wiersze(conn) == [(5000000, "1B", "najem_prywatny", "2027-06-15")]
+
+
+# N3: najem niepowiązany w punkcie 4 w 2027 r. zostaje bez zmian i zapisuje się.
+def test_n3_najem_niepowiazany_punkt_4_w_2027_zapisuje_sie(conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY))
+    dodaj_przychod(
+        k,
+        _wpis(_poz(Punkt.P4, "50000", powiazany=False), zrodlo=ZrodloPrzychodu.NAJEM_PRYWATNY),
+    )
+    assert len(_wiersze(conn)) == 1

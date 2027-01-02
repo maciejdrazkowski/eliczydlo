@@ -1,0 +1,99 @@
+opis = "Najem prywatny od podmiotu powiązanego 31.12.2026 poniżej limitu: 50 000 zł idzie po 8,5 %, bo przed 2027 r. powiązanie nie zmienia stawki punktu 4."
+na_dzien = 2026-12-31
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Przed 2027 r. powiązanie nie zmienia stawki nadwyżki, a przychód mieści się w limicie."
+podstawy = [2]
+
+[[pominiete]]
+pole = "wczesniej_punkt4"
+powod = "Suma wcześniejszych przychodów wybiera limit, a przy zerowej sumie przychód mieści się w limicie."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków nie zmienia limitu przy tym przychodzie."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "P4"
+zrodlo = "NAJEM_PRYWATNY"
+przychod = "50000.00"
+wczesniej_punkt4 = "0.00"
+powiazany = true
+limit_malzonkow = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 4"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł albo 15 % przychodów od nadwyżki ponad kwotę 100 000 zł w przypadku przychodów uzyskanych przez podatnika od podmiotu powiązanego, z tytułu:"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
+
+[[fakt]]
+id = "limit"
+klucz = "ryczalt.punkt4_limit"
+wartosc = "100000"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.punkt4_stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[okres]]
+id = "powiazany"
+klucz = "ryczalt.punkt4_powiazany"
+wartosc = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_podstawowy"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "50000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_nadwyzka"
+dzialanie = "zero"
+z = ["dane.przychod"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.085"
+podstawy = [1]
+
+[wynik]
+przychod_podstawowy = "50000.00"
+przychod_nadwyzka = "0.00"
+stawka = "0.085"
+
+[autor]
+sesja = "148-U1-Ryczalt"
+dzien = 2027-01-02

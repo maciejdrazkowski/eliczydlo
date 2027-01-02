@@ -244,3 +244,19 @@ dochod_zwolniony = "100000.00"
 [autor]
 sesja = "96-U1-Pit1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B185"
+dzien = 2027-01-02
+skrot = "3f11d7d463b87ad6f26720452200ed452c67ead0ceb06da9277b44bfe2df0f56"
+podstawy = ["DU/2026/1542 art. 26 ust. 3 (brzmienie dotychczasowe art. 21 ust. 1 pkt 63b, ust. 5a)", "DU/2018/1162 art. 13 ust. 3 (czas decyzji 10–15 lat, brzmienie dotychczasowe)"]
+rachunek = "grudzień 2027: 300000.00 − 200000.00 = 100000.00; podatek zwolniony 19000.00 ≤ 50000.00; czas 10 lat"
+
+[sprawdzenie.wynik]
+"przychod" = "300000.00"
+"koszty" = "200000.00"
+"dochod_zwolniony" = "100000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 1 pkt 63b; DU/2018/1162 art. 13 ust. 3; DU/2025/469 art. 19; DU/2026/1542 art. 26 ust. 3. Tylko drugi rachunek podaje: DU/2018/1162 art. 13 ust. 3 (czas decyzji 10–15 lat, brzmienie dotychczasowe); DU/2026/1542 art. 26 ust. 3 (brzmienie dotychczasowe art. 21 ust. 1 pkt 63b, ust. 5a)."

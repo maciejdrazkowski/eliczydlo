@@ -236,12 +236,13 @@ def _pozycja(
             "Prawo powstaje w dniu przychodu kasowego.", (RYCZ_11_21,),
         )
     if d.koniec_rozliczen is not None and d.koniec_rozliczen < dzien:
-        # Przed cofnięciem na koniec rozliczeń 90. dzień musi być nie później niż złożenie zeznania (art. 11 ust. 13).
+        # Prawo powstaje dopiero po 90. dniu, który kończy się z upływem tego dnia (art. 11 ust. 4 i 11). Zeznanie złożone w tym dniu
+        # go jeszcze nie obejmuje, więc 90. dzień musi być przed złożeniem (art. 11 ust. 13).
         # Jeśli nie, pozycji w tym zeznaniu nie ma; u dłużnika wynik ma uwagę, a korekta zeznania ujmie ją po 90 dniach.
         # Przy dniu przychodu kasowego (ust. 21) tej kontroli nie ma.
         jest_dzien_90 = p.przychod_kasowy is not True or p.dzien_przychodu_kasowego is None
         if jest_dzien_90 and not r.porownaj_dni(
-            f"po_zlozeniu.{k}", "Dzień prawa nie później niż złożenie zeznania", dzien, Relacja.NIE_WIEKSZE,
+            f"po_zlozeniu.{k}", "Dzień prawa przed złożeniem zeznania", dzien, Relacja.MNIEJSZE,
             d.dzien_zlozenia, (RYCZ_11_13,),
         ):
             if p.rodzaj is RodzajZatoru.ZOBOWIAZANIE:
@@ -367,14 +368,15 @@ def _po_ujeciu(
 ) -> _Wklad:
     k = p.klucz
     wierzytelnosc = p.rodzaj is RodzajZatoru.WIERZYTELNOSC
-    # Zapłaty z tego okresu, po złożeniu zeznania, w którym ujęto kwotę. Wcześniejsze weszły już do stanu.
+    # Zapłaty z tego okresu. To, co rozliczono wcześniej, jest w stan.splacono i ogranicza kwotę przez do_splaty (art. 11 ust. 8).
+    # Zapłata przed złożeniem zeznania za rok odliczenia nie jest wliczona w to zeznanie, więc zwiększa przychód w roku zapłaty.
     # Po końcu rozliczeń nie ma następnego okresu, więc zapłaty do złożenia zeznania zostają w ostatnim okresie.
     gorna = d.okres.do
     if d.koniec_rozliczen is not None and d.okres.do >= d.koniec_rozliczen:
         gorna = max(d.okres.do, d.dzien_zlozenia)
     wplaty = tuple(
         zk for z, zk in zip(p.zaplaty, zaplaty, strict=True)
-        if d.okres.od <= z.dzien <= gorna and z.dzien > stan.dzien_zlozenia
+        if d.okres.od <= z.dzien <= gorna
     )
     zaplacono = r.suma(f"zaplacono_w_okresie.{k}", "Zapłaty w tym okresie", *wplaty)
     czesc_kwoty = r.proporcja(

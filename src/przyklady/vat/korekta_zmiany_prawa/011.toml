@@ -193,3 +193,20 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 7e. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 5."
+
+[sprawdzenie]
+sesja = "B188"
+dzien = 2027-01-02
+skrot = "33275796d4d3780288d8362b852055f9f82ade9f2ab72f9cd34d0fb3a1549ff2"
+podstawy = ["DU/2004/535 art. 91 ust. 2 i ust. 7a", "DU/2004/535 art. 91 ust. 7e"]
+rachunek = "roczna: 4600.00 / 5 = 920.00; razem 920.00 × 2 lat = 1840.00."
+
+[sprawdzenie.wynik]
+"kwota_razem" = "1840.00"
+"kwota_roczna" = "920.00"
+"lata_pozostale" = "2"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zmniejsza"
+"pierwszy_dzien_ujecia" = 2028-12-31

@@ -66,3 +66,17 @@ termin_zwrotu = 2027-07-20
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "4e52053e31f1045240de3aa74608b8961502d182e99e694da7b13c65507fa13e"
+podstawy = ["DU/1997/926 art. 77 § 2 pkt 3", "DU/1997/926 art. 12 § 1 i § 5"]
+rachunek = "korekta papierowa, uznana 2027-04-20, przed terminem 2027-04-30 (§ 2); pkt 1 (45 dni) dotyczy tylko korekty elektronicznej, więc pkt 3: 3 miesiące od skorygowania = 2027-07-20 (wtorek)."
+
+[sprawdzenie.ustalenia]
+"termin_zwrotu" = 2027-07-20
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5."

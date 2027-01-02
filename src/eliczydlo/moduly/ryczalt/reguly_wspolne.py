@@ -101,6 +101,8 @@ def _podziel(
         for pozycja in czynne:
             granica = _granica(pozycja)
             przydzial[pozycja.kod] = r.suma(f"{klucz}.{pozycja.kod}", f"{nazwa}: {pozycja.kod}", granica)
+    elif _przekracza_granice(kwota, czynne):
+        _podziel_z_granicami(r, klucz, nazwa, kwota, czynne, przydzial)
     else:
         wagi = r.suma(f"{klucz}.wagi", f"Suma wag: {nazwa}", *(pozycja.waga for pozycja in czynne))
         wczesniejsze: list[Kwota] = []
@@ -114,6 +116,79 @@ def _podziel(
         reszta = r.roznica(_klucz_surowej(klucz, ostatnia), f"{nazwa}: {ostatnia.kod}", kwota, *wczesniejsze)
         przydzial[ostatnia.kod] = _ogranicz(r, klucz, nazwa, ostatnia, reszta)
     return tuple(przydzial[pozycja.kod] for pozycja in pozycje)
+
+
+def _przekracza_granice(kwota: Kwota, czynne: tuple[PozycjaPodzialu, ...]) -> bool:
+    # Udział proporcjonalny jest ponad granicą, gdy część nie może oddać tyle, ile wypada jej z wagi.
+    wagi = sum((pozycja.waga.wartosc for pozycja in czynne), Decimal(0))
+    return any(
+        pozycja.granica is not None and kwota.wartosc * (pozycja.waga.wartosc / wagi) > pozycja.granica.wartosc
+        for pozycja in czynne
+    )
+
+
+def _podziel_z_granicami(
+    r: Rachunek,
+    klucz: str,
+    nazwa: str,
+    kwota: Kwota,
+    czynne: tuple[PozycjaPodzialu, ...],
+    przydzial: dict[str, Kwota],
+) -> None:
+    # Część, która dochodzi do granicy, oddaje nadwyżkę pozostałym częściom z miejscem, proporcjonalnie do wag.
+    # Ślad pokazuje udział, udział przed granicą, część po granicy i przydział ponad udział, a suma to ich suma.
+    wagi = r.suma(f"{klucz}.wagi", f"Suma wag: {nazwa}", *(pozycja.waga for pozycja in czynne))
+    wartosci = _rozdziel(
+        kwota.wartosc,
+        tuple(
+            (pozycja.waga.wartosc, None if pozycja.granica is None else pozycja.granica.wartosc)
+            for pozycja in czynne
+        ),
+    )
+    for pozycja, wartosc in zip(czynne, wartosci, strict=True):
+        udzial = r.iloraz(f"{klucz}.{pozycja.kod}.udzial", f"Udział: {pozycja.kod}", pozycja.waga, wagi)
+        przed = r.iloczyn(f"{klucz}.{pozycja.kod}.przed_granica", f"{nazwa}: {pozycja.kod}", kwota, udzial)
+        if pozycja.granica is None:
+            po = przed
+        else:
+            po = r.mniejsza(
+                f"{klucz}.{pozycja.kod}.po_granicy", f"{nazwa}: {pozycja.kod}", przed, pozycja.granica
+            )
+        ponad = r.dana(
+            f"{klucz}.{pozycja.kod}.ponad_udzial",
+            f"Przydział ponad udział proporcjonalny: {pozycja.kod}",
+            wartosc - po.wartosc,
+            kwota.jednostka,
+        )
+        przydzial[pozycja.kod] = r.suma(
+            f"{klucz}.{pozycja.kod}", f"{nazwa}: {pozycja.kod}", po, ponad, jednostka=kwota.jednostka
+        )
+
+
+def _rozdziel(kwota: Decimal, pozycje: tuple[tuple[Decimal, Decimal | None], ...]) -> tuple[Decimal, ...]:
+    # Proporcjonalnie do wag, a część, która dochodzi do granicy, dostaje granicę i wypada z podziału.
+    # Reszta dzieli się między pozostałe części, aż kwota się rozdzieli albo wszystkie granice się zapełnią.
+    przydzial = [Decimal(0)] * len(pozycje)
+    otwarte = [indeks for indeks, (waga, _) in enumerate(pozycje) if waga > 0]
+    pozostalo = kwota
+    while otwarte:
+        wagi = sum((pozycje[indeks][0] for indeks in otwarte), Decimal(0))
+        lam = pozostalo / wagi
+        nasycone = [
+            (indeks, granica)
+            for indeks in otwarte
+            if (granica := pozycje[indeks][1]) is not None and granica <= lam * pozycje[indeks][0]
+        ]
+        if not nasycone:
+            for indeks in otwarte:
+                przydzial[indeks] = lam * pozycje[indeks][0]
+            break
+        for indeks, granica in nasycone:
+            przydzial[indeks] = granica
+            pozostalo -= granica
+        wypadle = {indeks for indeks, _ in nasycone}
+        otwarte = [indeks for indeks in otwarte if indeks not in wypadle]
+    return tuple(przydzial)
 
 
 def _granice_rowne_kwocie(kwota: Kwota, czynne: tuple[PozycjaPodzialu, ...]) -> bool:

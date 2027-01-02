@@ -1,4 +1,4 @@
-opis = "Interpretacja bez decyzji, korekta VAT 5.10.2026: od powstania 1.10.2026, 10 dni, 29 zł (plan 4-13)."
+opis = "Interpretacja, zwrot bez decyzji po korekcie deklaracji VAT z 5.10.2026 (art. 77 § 1 pkt 6 lit. a): od powstania 1.10.2026, 10 dni, 29 zł (plan 4-13)."
 na_dzien = 2026-10-10
 brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 

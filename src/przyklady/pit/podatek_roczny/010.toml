@@ -35,3 +35,17 @@ podstawy = []
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "3cf2fe845987c25e40cf6af5b1ac31bb0bb4511fb04f8e9639f58ac947fcb877"
+podstawy = ["DU/1991/350 art. 8 ust. 1 (przychody spółki cywilnej przypadają wspólnikom)"]
+rachunek = "SPOLKA_CYWILNA z U_WSPOLNIKOW to sama spółka bez wskazanego wspólnika; podatku z dochodu 30000,00 zł nie liczy się bez wspólnika, odmowa."
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 8 ust. 1 (przychody spółki cywilnej przypadają wspólnikom)."

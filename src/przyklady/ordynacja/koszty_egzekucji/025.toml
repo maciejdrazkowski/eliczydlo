@@ -140,3 +140,23 @@ podstawy = []
 pole = "dzien"
 powod = "dzień wyegzekwowania wyznacza przepisy, do rachunku nie wchodzi jako kwota"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B183"
+dzien = 2027-01-02
+skrot = "6a9e57de26d00fc5b044acb0f4e48b3e08cbcce50a45221c628327296ca7d92d"
+podstawy = ["DU/1966/151 art. 64 § 1", "DU/1966/151 art. 64 § 5"]
+rachunek = "Opłata manipulacyjna 100 zł (art. 64 § 1). Dobrowolna zapłata po wszczęciu: opłata egzekucyjna 5% × (100.10 + 0 + 0) = 5.0050 zł, limit 20 000 zł nie dotyczy (art. 64 § 5). Razem 105.005 zł."
+
+[sprawdzenie.wynik]
+"oplata_manipulacyjna" = "100"
+"oplata_egzekucyjna" = "5.005"
+"razem" = "105.005"
+
+[sprawdzenie.ustalenia]
+"uwaga.wydatki" = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
+"uwaga.czesciowa" = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1966/151 art. 64 § 10; DU/1966/151 art. 64 § 5a; DU/1966/151 art. 64b § 1."

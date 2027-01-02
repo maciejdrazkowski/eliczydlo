@@ -27,3 +27,18 @@ podstawy = [1]
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B183"
+dzien = 2027-01-02
+skrot = "cbcd15e7c60025ae41fe3d5739eec3dcf341e8e0f89fa491f54d291a70f06066"
+podstawy = ["DU/1997/926 art. 274 § 3", "DU/2016/1947 art. 35cb ust. 2"]
+rachunek = "Brak doreczono_korekte i wlasna_korekta: nie wiadomo, od której daty liczy się sprzeciw ani czy była własna korekta, więc nie da się ustalić okresu bez odsetek."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_doreczenia_korekty"
+pole = "doreczono_korekte"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 274 § 2. Tylko drugi rachunek podaje: DU/1997/926 art. 274 § 3; DU/2016/1947 art. 35cb ust. 2."

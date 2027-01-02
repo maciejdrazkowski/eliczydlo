@@ -1,4 +1,4 @@
-opis = "Uchylenie 1.06.2026, nowa decyzja 3.08.2026, zwrot 20.08.2026 w terminie do 2.09.2026: zero (plan 4-20)."
+opis = "Uchylenie 1.06.2026, nowa decyzja 3.08.2026, zwrot 20.08.2026 w terminie do 2.09.2026: oprocentowanie od powstania 1.04.2026, 408 zł (art. 78 § 3 pkt 1)."
 na_dzien = 2026-08-20
 brak = ["wniosek", "zeznanie", "decyzja", "publikacja_orzeczenia", "rok_zeznania"]
 
@@ -28,6 +28,31 @@ dzien = 2026-08-03
 czesc = "liczba"
 podstawy = [1, 2, 3, 4]
 
+[[fakt]]
+id = "koszty_upomnienia"
+klucz = "rdzen.koszty_upomnienia"
+wartosc = "16"
+podstawy = [6]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.nadplata_krotnosc"
+wartosc = "2"
+podstawy = [6]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [5]
+
+[[fakt]]
+id = "w2026_03"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.105"
+dzien = 2026-03-05
+podstawy = [7]
+
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 77 § 1 pkt 1"
@@ -52,6 +77,16 @@ cytat = "przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzie
 eli = "DU/1997/926"
 jednostka = "art. 78 § 3 pkt 1"
 cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 2"
+cytat = "Nadpłaty, których wysokość nie przekracza dwukrotności kosztów upomnienia w postępowaniu egzekucyjnym, nie podlegają oprocentowaniu."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56c"
+cytat = "Stawki odsetek za zwłokę, o których mowa w art. 56–56b, ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie."
 
 [[rachunek]]
 krok = "termin_zwrotu.ustawowy"
@@ -78,21 +113,28 @@ podstawy = [5]
 krok = "przysluguje"
 dzialanie = "ustal"
 z = ["krok.zwrot_po_terminie"]
-wynik = false
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "od_dnia"
+dzialanie = "ustal"
+z = ["dane.powstanie"]
+wynik = 2026-04-01
 podstawy = [5]
 
 [[rachunek]]
 krok = "oprocentowanie_surowe"
-dzialanie = "zero"
+dzialanie = "ustal"
 z = ["krok.przysluguje"]
-wynik = "0"
+wynik = "408.4931506849315068493150685"
 podstawy = [5]
 
 [[rachunek]]
 krok = "oprocentowanie"
-dzialanie = "zero"
+dzialanie = "ustal"
 z = ["krok.przysluguje"]
-wynik = "0"
+wynik = "408"
 podstawy = [5]
 
 [[pominiete]]
@@ -136,12 +178,13 @@ powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
 podstawy = []
 
 [wynik]
-oprocentowanie_surowe = "0"
-oprocentowanie = "0"
+oprocentowanie_surowe = "408.4931506849315068493150685"
+oprocentowanie = "408"
 
 [ustalenia]
-przysluguje = false
+przysluguje = true
 termin_zwrotu = 2026-09-02
+od_dnia = 2026-04-01
 
 [autor]
 sesja = "645-645-R13-OrdPitPrzyklady"

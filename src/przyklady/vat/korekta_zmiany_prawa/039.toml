@@ -196,3 +196,24 @@ pierwszy_dzien_ujecia = 2028-01-01
 [autor]
 sesja = "170-U1-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B188"
+dzien = 2027-01-02
+skrot = "f2f8a4331369887cf60b31e0590227f73ad4cb5b64e5cee1e250b75f59f8c62a"
+podstawy = ["DU/2004/535 art. 91 ust. 2 i ust. 7a"]
+rachunek = "roczna: 23000.00 / 5 = 4600.00; razem 4600.00 × 5 lat = 23000.00."
+
+[sprawdzenie.wynik]
+"kwota_razem" = "23000.00"
+"kwota_roczna" = "4600.00"
+"lata_pozostale" = "5"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2028-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 3; DU/2004/535 art. 91 ust. 7a. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 2 i ust. 7a."

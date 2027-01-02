@@ -427,7 +427,7 @@ def test_czesciowa_zaplata_najpierw_oddaje_kwote_odliczona() -> None:
     ("baza", "klucz", "zlozenie", "oczekiwane"),
     [
         pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 4, 30), "5000", id="wierzytelnosc-zeznanie"),
-        pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 5, 1), "4000", id="wierzytelnosc-90-dzien"),
+        pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 5, 1), "5000", id="wierzytelnosc-90-dzien"),
         pytest.param(BAZA_WIERZYTELNOSC, "po_zatorach.D_170", date(2027, 5, 4), "4000", id="wierzytelnosc-korekta"),
         pytest.param(BAZA_ZOBOWIAZANIE, "zwiekszenie.s1", date(2027, 4, 30), "0", id="zobowiazanie-zeznanie"),
         pytest.param(BAZA_ZOBOWIAZANIE, "zwiekszenie.s1", date(2027, 5, 4), "1000", id="zobowiazanie-korekta"),
@@ -448,3 +448,32 @@ def test_zobowiazanie_po_zlozeniu_ma_uwage_o_korekcie() -> None:
     ob = _licz(dane)
     assert ob.ustalenie("uwaga.s1").opis == "W dniu zeznania nie minęło 90 dni. Gdy miną, popraw to zeznanie."
     assert ob.kwota("zwiekszenie.s1").wartosc == Decimal(0)
+
+
+D_85 = ("D_85", ZrodloPrzychodu.DZIALALNOSC, "0.085")
+# Trzy części, wagi 3000 przed odliczeniami, przychody po nich 1000, 3000 i 1000: granice to przychody po odliczeniach.
+CZESCI_TRZY = (_czesc(D_170, "1000"), _czesc(D_85, "3000"), _czesc(D_30, "1000"))
+WAGI_TRZY = (Decimal("3000"), Decimal("3000"), Decimal("3000"))
+
+
+# Zmniejszenie 4000 przy granicach 1000, 3000, 1000: pierwsza i ostatnia część dochodzą do granicy, nadwyżka idzie do środkowej.
+# Program dzieli kwotę proporcjonalnie do wag i odbiera nadwyżkę z części na granicy, więc suma części zgadza się z kwotą.
+def test_zmniejszenie_ponad_granice_pierwszej_i_ostatniej_czesci_idzie_do_srodkowej() -> None:
+    wierzytelnosc = replace(BAZA_WIERZYTELNOSC, kwota=Decimal("4000"), brutto=Decimal("4000"))
+    ob = _licz(_dane(wierzytelnosc, czesci=CZESCI_TRZY, wagi=WAGI_TRZY))
+    assert ob.kwota("zmniejszenia_uzyte").wartosc == Decimal("4000")
+    assert ob.kwota("zmniejszenia_czesci.D_170").wartosc == Decimal("1000")
+    assert ob.kwota("zmniejszenia_czesci.D_85").wartosc == Decimal("2000")
+    assert ob.kwota("zmniejszenia_czesci.D_30").wartosc == Decimal("1000")
+    assert ob.kwota("po_zatorach.D_85").wartosc == Decimal("1000")
+
+
+# Zmniejszenie równe sumie granic (5000) i o grosz większe: w obu przypadkach każda część zjada swoją granicę, a nic nie przepada.
+@pytest.mark.parametrize("kwota", ["5000", "5000.01"])
+def test_zmniejszenie_rowne_sumie_granic_i_o_grosz_wieksze_zjada_czesci(kwota: str) -> None:
+    wierzytelnosc = replace(BAZA_WIERZYTELNOSC, kwota=Decimal(kwota), brutto=Decimal(kwota))
+    ob = _licz(_dane(wierzytelnosc, czesci=CZESCI_TRZY, wagi=WAGI_TRZY))
+    assert ob.kwota("zmniejszenia_uzyte").wartosc == Decimal("5000")
+    assert ob.kwota("po_zatorach.D_170").wartosc == Decimal(0)
+    assert ob.kwota("po_zatorach.D_85").wartosc == Decimal(0)
+    assert ob.kwota("po_zatorach.D_30").wartosc == Decimal(0)

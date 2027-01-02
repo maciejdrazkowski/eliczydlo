@@ -38,3 +38,14 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "5ae0feec04674ca60595e55612edf63730e146d2cabccb99f0c5ea15fdd5ae93"
+podstawy = ["DU/2004/535 art. 109a"]
+rachunek = "art. 109a: dodatkowe zobowiązanie 100 % podatku 230,00 zł = 230,00 zł, ale spółka z o.o. nie jest osobą fizyczną; wydruk podaje odpowiada_karnie = true, co jest sprzeczne z opisem pola („brak dla spółki”), więc program nie liczy; odmowa."
+
+[sprawdzenie.odmowa]
+kod = "faktury.nie_osoba_fizyczna"
+pole = "odpowiada_karnie"

@@ -65,3 +65,18 @@ podstawy = [3]
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B183"
+dzien = 2027-01-02
+skrot = "3560a99f63793f3eebea768d1a417bc9833c33ed3769a33fe19e49424a12f150"
+podstawy = ["DU/2016/1947 art. 35e ust. 4 pkt 2"]
+rachunek = "Zgoda OD_TEGO_DNIA (2026-12-14), pismo nieautomatyczne umieszczone 2026-12-14. Nieautomatyczne pisma doręcza się od dnia następującego po wyrażeniu zgody, więc dzień zgody jest zbyt wczesny."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.e_us_przed_zgoda"
+pole = "wplynelo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1."

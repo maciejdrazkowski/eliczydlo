@@ -516,3 +516,19 @@ cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotn
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 2 pkt 2; DU/2026/1585 art. 2 pkt 15 lit. a; DU/2026/1585 art. 4 ust. 2; MP/2026/1032 poz. 1032. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "e649918bde8de1d850320c02df04ec8ef0eb9b528c9d30e5bdcedccb94db0a04"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a i b", "DU/2026/1585 art. 2 pkt 15 lit. a (od 1.01.2027, art. 4 ust. 1)", "DU/1992/86 art. 28j ust. 2 pkt 2", "MP/2026/1032 obwieszczenie PG GUS, III kwartał 2026: 9386,28 zł; trzykrotność 28158,84 zł"]
+rachunek = "wydatki: 12 × 28158,84 zł (umowy o pracę) = próg 3 × 9386,28 zł = 28158,84 zł, warunek „co najmniej” spełniony; osoby: 3 w każdym miesiącu; dni z 3 etatami 0 (nie przesądza); spełniony przez wynagrodzenia."
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = false
+"dwanascie_miesiecy" = true
+"dni_etatow" = false
+"wydatki_wystarczaja" = true
+"osoby_wystarczaja" = true
+"spelniony" = true
+"sposob" = "wynagrodzenia"

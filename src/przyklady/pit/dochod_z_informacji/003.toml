@@ -89,3 +89,21 @@ podstawy = []
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B190"
+dzien = 2027-01-02
+skrot = "9152c333f1461330a038e5c7157e69ab0c7d70466b8e28e84cd414331e2c7366"
+podstawy = ["DU/1991/350 art. 9 ust. 2 (dochód ze źródła = przychody minus koszty)"]
+rachunek = "działalność osobista: 1000,00 − 1000,00 = 0,00 zł; ani dochód, ani strata; przychody nie są mniejsze niż koszty, więc jest_dochod = true."
+
+[sprawdzenie.wynik]
+"dochod" = "0.00"
+"strata" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_dochod" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 9 ust. 2 (dochód ze źródła = przychody minus koszty)."

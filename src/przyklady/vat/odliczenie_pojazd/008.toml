@@ -47,3 +47,20 @@ ewidencja_potwierdza = true
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B187"
+dzien = 2027-01-02
+skrot = "14ffbe81afda34618fb2aa6b94bca6ec38df1216dd22c02bf9807c5a5dba4284"
+podstawy = ["DU/2004/535 art. 86a ust. 13; DU/1997/926 art. 12 § 5", "DU/1997/926 art. 12 § 5"]
+rachunek = "Udział 1 według podstawy z wydruku i daty VAT-26 względem terminu."
+
+[sprawdzenie.wynik]
+"udzial" = "1"
+
+[sprawdzenie.ustalenia]
+"ewidencja_potwierdza" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86a ust. 4 pkt 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 5; DU/2004/535 art. 86a ust. 13; DU/1997/926 art. 12 § 5."

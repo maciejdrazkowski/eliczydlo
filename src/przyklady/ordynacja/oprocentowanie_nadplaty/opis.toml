@@ -42,3 +42,8 @@ opis = "Dla zwrotu podatku reguła liczy 30 dni od wniosek (deklaracji). Ustawa 
 pole = "zrodlo"
 jednostka = "DU/2026/846 art. 22"
 opis = "Reguła odmawia oprocentowania dawnego dla wniosków sprzed 1.10.2026 w źródłach interpretacja i zwrot podatku (art. 35 DU/2026/846). Orzeczenia TK i TSUE nie są odmawiane: art. 22 obejmuje tylko nadpłatę ze skorygowanej deklaracji, więc przykład 17 liczy według ustawy."
+
+[[watpliwosc]]
+pole = "zeznanie"
+jednostka = "art. 78 § 3 pkt 4 i 4a"
+opis = "Dla korekty w terminie start oprocentowania zależy od warunku z art. 78 § 3 pkt 4 i 4a: nadpłata nieoddana w 3 miesiące (45 dni przy elektronicznym PIT) od złożenia zeznania albo od skorygowania zeznania w trybie art. 274 lub art. 274a. Odczyt przyjęty w programie: własna korekta nie jest korektą w trybie art. 274 (to korekta dokonywana przez organ), więc startu nie wyznacza; start to dzień powstania nadpłaty, a termin zwrotu liczy się od korekty (art. 77 § 2 pkt 3 i pkt 1). Odczyt drugi (dosłowny, ostrożniejszy dla podatnika): warunek liczy się od złożenia zeznania, więc dla przykładów bez daty zeznania start nie jest ustalony i trzeba odmówić. Przykłady 027 i 029 są liczone odczytem programu; przykłady 033-051 bez zeznania zależą od tego wyboru."

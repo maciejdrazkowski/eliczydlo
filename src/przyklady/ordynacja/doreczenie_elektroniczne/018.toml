@@ -70,3 +70,18 @@ podstawy = [5]
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B183"
+dzien = 2027-01-02
+skrot = "87cd45f796268dcbda8bb1f4c8d8b1f0403dc05547149c92f279b3f2c8d43067"
+podstawy = ["DU/2016/1947 art. 35e ust. 4 i 8"]
+rachunek = "Zgoda BRAK i obowiązek konta false. Automatyczność pisma nie zastępuje zgody, więc doręczenie na konto nie jest dopuszczalne."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.e_us_brak_zgody"
+pole = "sposob"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2. Tylko drugi rachunek podaje: DU/2016/1947 art. 35e ust. 4 i 8."
