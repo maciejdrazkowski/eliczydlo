@@ -81,9 +81,14 @@ jobs:
         run: python scripts/kolejnosc_galezi.py --baza origin/main
 
   testy:
-    name: pytest, nowe katalogi testów i zmienione moduły (Python 3.14)
+    name: pytest, nowe katalogi testów i zmienione moduły, część ${{ matrix.czesc }} (Python 3.14)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Jedno zadanie nie mieściło się w 15 minutach i ucięcie chowało listę czerwonych testów.
+    strategy:
+      fail-fast: false
+      matrix:
+        czesc: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: src
@@ -145,7 +150,13 @@ jobs:
           fi
           # Błąd wczytania jednego pliku nie przerywa biegu, więc widać wszystkie wadliwe pliki naraz.
           # Testy ze znacznikiem `stary_program` (zasiew starym programem) są wyłączone w `addopts` i biegną w jobie `porownanie`.
-          python -m pytest -q -p no:cacheprovider -rs --continue-on-collection-errors "${sciezki[@]}"
+          # Co czwarty plik do każdej części. Każda część zbiera wszystko i odznacza cudze pliki, więc importy są te same.
+          mapfile -t pliki < <(find "${sciezki[@]}" -name 'test_*.py' | LC_ALL=C sort -u)
+          odrzuc=()
+          for i in "${!pliki[@]}"; do
+            (( i % 4 + 1 == ${{ matrix.czesc }} )) || odrzuc+=("--deselect=${pliki[$i]}")
+          done
+          python -m pytest -q -p no:cacheprovider -rfEs --continue-on-collection-errors "${odrzuc[@]}" "${sciezki[@]}"
 
   przegladarka:
     name: wygląd i klawisze w Chromium (Python 3.14)

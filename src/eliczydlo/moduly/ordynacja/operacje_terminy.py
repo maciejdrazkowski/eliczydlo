@@ -133,7 +133,6 @@ OPERACJE: tuple[OperacjaTerminow, ...] = (
                 FiltrListy(klucz="pilne", etykieta="Pilne", warunek=_pilne),
             ),
         ),
-        ekran="/terminy",
     ),
     Operacja(
         klucz="ordynacja.termin_zalatw",

@@ -246,6 +246,7 @@ OPERACJE_ODLICZEN: tuple[OperacjaOdliczen, ...] = (
         cofniecie=_COFNIECIE,
         cofa_operacja=CofaOperacja(operacja="pit.odliczenie_cofnij", pole_polecenia="id", pole_wyniku="id"),
         dzien=_dzien_wpisu,
+        ekran="/pit/darowizna",
     ),
     Operacja(
         klucz="pit.rehabilitacja_dodaj",

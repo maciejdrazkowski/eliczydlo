@@ -65,7 +65,6 @@ OPERACJE: tuple[OperacjaPomyslow, ...] = (
             ),
             pusto=ZDANIE_PUSTO,
         ),
-        ekran="/doradca/pomysly",
     ),
     Operacja(
         klucz="doradca.pomysl",
@@ -85,6 +84,5 @@ OPERACJE: tuple[OperacjaPomyslow, ...] = (
                 KolumnaWyniku(nazwa="komunikat", naglowek="Uwaga", brak=""),
             ),
         ),
-        ekran="/doradca/pomysly",
     ),
 )

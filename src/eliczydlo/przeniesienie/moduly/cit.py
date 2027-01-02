@@ -1,7 +1,7 @@
 """Przeniesienie pożyczek ze wspólnikiem z modułu cit.
 
 Stara tabela `pozyczka_wspolnika` (migracja 0162) ma kolumny `wspolnik` i `kwota_grosze`. Nowa tabela
-`pozyczki_wspolnika` nazywa je `wspolnik_nazwa` i `kwota_gr`. Stary program nie zapisywał oprocentowania
+`pozyczka_wspolnika` nazywa je `wspolnik_nazwa` i `kwota_gr`. Stary program nie zapisywał oprocentowania
 ani wycofania, więc te kolumny zostają puste, a użytkownik ich nie zgaduje.
 """
 
@@ -18,7 +18,7 @@ from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza.klasy import SqlWartosc
 
 TABELA = "pozyczka_wspolnika"
-NOWA_TABELA = "pozyczki_wspolnika"
+NOWA_TABELA = "pozyczka_wspolnika"
 # Migracja, która wpisuje `utworzono_ts` w UTC. Bez niej czas zapisu nie wiadomo, w jakiej strefie.
 MIGRACJA_UTWORZONO = "0162"
 
