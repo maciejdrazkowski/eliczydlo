@@ -12,6 +12,62 @@ sha256 = "6c645064da6c5bd367cb0df078f5a343b0595168f07e2c233f7b36533e932607"
 tresc = "Art. 11. Rokiem podatkowym jest rok kalendarzowy, chyba że ustawa\npodatkowa stanowi inaczej."
 
 [[jednostka]]
+jednostka = "art. 116 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "7fefaff670f40fc0b6b5e92cc68361b34d9b12bbf63d42949b5c17699b60ead8"
+tresc = "§ 1.\n\nZa\n\nzaległości\n\npodatkowe\n\nspółki\n\nz ograniczoną\n\nodpowiedzialnością, spółki z ograniczoną odpowiedzialnością w organizacji,\nprostej spółki akcyjnej, prostej spółki akcyjnej w organizacji, spółki akcyjnej lub\nspółki akcyjnej w organizacji odpowiadają solidarnie całym swoim majątkiem\nczłonkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub\nw części bezskuteczna, a członek zarządu:\n1)\n\nnie wykazał, że:\na)\n\nwe właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub\nw tym\n\nczasie\n\nzostało\n\notwarte\n\npostępowanie\n\nrestrukturyzacyjne\n\nw rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne\n(Dz. U. z 2022 r. poz. 2309 oraz z 2023 r. poz. 1723 i 1860) albo\nzatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym\nmowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo\nb)\n2)\n\nniezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;\n\nnie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie\nzaległości podatkowych spółki w znacznej części."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "0b1f32cceaf161acff8de8522ccb927af16ef18c913653c614f07828d0e4aad4"
+tresc = "§ 1.\n\nZa\n\nzaległości\n\npodatkowe\n\nspółki\n\nz ograniczoną\n\nodpowiedzialnością, spółki z ograniczoną odpowiedzialnością w organizacji, prostej spółki akcyjnej, prostej spółki akcyjnej w organizacji, spółki akcyjnej lub spółki akcyjnej w organizacji odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:\n1)\n\nnie wykazał, że:\na)\n\nwe właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym czasie zostało otwarte postępowanie restrukturyzacyjne w rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2024 r.\npoz. 1428) albo zatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym mowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo\n\nb)\n2)\n\nniezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;\n\nnie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "41e08231e79a8776c690c2be68151224ed18245f986512473caa03a619d0d2b1"
+tresc = "§ 1. Za zaległości podatkowe spółki z ograniczoną odpowiedzialnością, spółki z ograniczoną odpowiedzialnością w organizacji, prostej spółki akcyjnej, prostej spółki akcyjnej w organizacji, spółki akcyjnej lub spółki akcyjnej w organizacji odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:\n1) nie wykazał, że:\na) we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym czasie zostało otwarte postępowanie restrukturyzacyjne w rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2026 r. poz. 533) albo zatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym mowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo\nb) niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;\n2) nie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+
+[[jednostka]]
+jednostka = "art. 116 § 1a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "20bd7d921d5afac65efcc348b499d0d3a195a0d320eb3e1a37127439b039ed33"
+tresc = "§ 1a. Jeżeli obowiązek zgłoszenia wniosku o ogłoszenie upadłości powstał\n\ni istniał wyłącznie w czasie, gdy prowadzona była egzekucja przez zarząd\nprzymusowy albo przez sprzedaż przedsiębiorstwa na podstawie przepisów\n\nKodeksu postępowania cywilnego, uznaje się, że niezgłoszenie wniosku\no ogłoszenie upadłości nastąpiło bez winy członka zarządu, o którym mowa w § 1."
+
+[[jednostka]]
+jednostka = "art. 116 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "49b4c468d58c623a9cc2c3e438f5f52807d43851ac3d51e3b20f0ad7bb4acdf1"
+tresc = "§ 2. Odpowiedzialność członków zarządu obejmuje zaległości podatkowe\nz tytułu zobowiązań, których termin płatności upływał w czasie pełnienia przez\nnich obowiązków członka zarządu, oraz zaległości wymienione w art. 52 oraz\nart. 52a powstałe w czasie pełnienia obowiązków członka zarządu."
+
+[[jednostka]]
+jednostka = "art. 116 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "9eddccf164217f14d5c62de95c2ed5afe9214e1cf19e6440f8c4b895fab32ec4"
+tresc = "§ 4. Przepisy § 1–3 stosuje się również do byłego członka zarządu oraz byłego\npełnomocnika lub wspólnika spółki w organizacji."
+
+[[jednostka]]
 jednostka = "art. 116b § 1"
 
 [[jednostka.wersja]]
@@ -80,6 +136,26 @@ eli_tekstu = "DU/2023/2383"
 stan_prawny = 2023-11-06
 sha256 = "8d93ddbce494bf3527dae17574705dd91b77e2be3e61254600b506000bc05a17"
 tresc = "5)\n\nwynika\n\nz\n\nfaktury\n\ndokumentującej\n\nczynności\n\nz\n\ntytułu\n\nwewnątrzwspólnotowego nabycia towarów, importu towarów, importu usług\nlub dostawy towarów rozliczanej przez nabywcę."
+
+[[jednostka]]
+jednostka = "art. 118 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c26125affcbf3784ef6b105017607066822cab4449424b772380ad0558d99d56"
+tresc = "§ 1. Nie można wydać decyzji o odpowiedzialności podatkowej\nosoby trzeciej, jeżeli od końca roku kalendarzowego, w którym powstała zaległość\npodatkowa, upłynęło 5 lat, a w przypadku, o którym mowa:\n1)\n\nw art. 117b § 1 – jeżeli od końca roku kalendarzowego, w którym miała\nmiejsce dostawa towarów, upłynęły 3 lata;\n\n2)\n\nw art. 117c – jeżeli od końca roku kalendarzowego, w którym upływa\n6-miesięczny okres od dnia zarejestrowania podatnika jako podatnika VAT\nczynnego, upłynęły 3 lata."
+
+[[jednostka]]
+jednostka = "art. 119a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "43b8b5949f7c23d0a641a98a49cab1c74ee077fd94e6fc6b8e4fa9330d25b6ff"
+tresc = "§ 1. Czynność nie skutkuje osiągnięciem korzyści podatkowej,\njeżeli\n\nosiągnięcie\n\ntej\n\nkorzyści,\n\nsprzecznej\n\nw danych\n\nokolicznościach\n\nz przedmiotem lub celem ustawy podatkowej lub jej przepisu, było głównym lub\n\njednym z głównych celów jej dokonania, a sposób działania był sztuczny (unikanie\nopodatkowania)."
 
 [[jednostka]]
 jednostka = "art. 12 § 1"
@@ -208,6 +284,144 @@ sha256 = "0a262008f6e1fbdf4f585a3b1bbda49d3d349b8ac968fed93722a37c20b4a8c0"
 tresc = "2) nadane w polskiej placówce pocztowej operatora wyznaczonego w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe (Dz. U. z 2025 r. poz. 366, 820 i 1456) lub w placówce pocztowej operatora świadczącego pocztowe usługi powszechne w innym państwie członkowskim Unii Europejskiej lub otrzymane przez polską placówkę pocztową operatora wyznaczonego po nadaniu w państwie spoza Unii Europejskiej albo złożone w polskim urzędzie konsularnym;"
 
 [[jednostka]]
+jednostka = "art. 138d § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "41c6c7935a32f676f8e86b5099e5982d877a3bb6072a41bf9d4ebfd629c49526"
+tresc = "§ 3. Pełnomocnictwo ogólne oraz zawiadomienie o jego zmianie, odwołaniu\nlub wypowiedzeniu zgłasza mocodawca, wyłącznie na piśmie utrwalonym\nw postaci elektronicznej według wzoru określonego w przepisach wydanych na\npodstawie art. 138j § 1 pkt 1, do Szefa Krajowej Administracji Skarbowej.\nW przypadku wystąpienia problemów technicznych uniemożliwiających złożenie\npełnomocnictwa ogólnego, jego zmianę, odwołanie lub wypowiedzenie na piśmie\nutrwalonym w postaci elektronicznej pełnomocnictwo składa się na piśmie\nutrwalonym w postaci papierowej według wzoru, o którym mowa w zdaniu\npierwszym."
+
+[[jednostka]]
+jednostka = "art. 138i § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d92da2193188d6760920b23375dca1037b5a6ced938bf6511abf2f241d07dd60"
+tresc = "§ 1. Ustanowienie, zmiana zakresu, odwołanie lub wypowiedzenie\npełnomocnictwa ogólnego wywiera skutek od dnia wpływu do Centralnego\nRejestru."
+
+[[jednostka]]
+jednostka = "art. 138i § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c8efebd5e19c182f3e4b62f4510d569888c2ffc9e1080507146286f9ce0710fe"
+tresc = "§ 2. Ustanowienie,\n\nzmiana\n\nzakresu,\n\nodwołanie\n\nlub\n\nwypowiedzenie\n\npełnomocnictwa szczególnego wywiera skutek od dnia zawiadomienia organu\npodatkowego."
+
+[[jednostka]]
+jednostka = "art. 138i § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "6925878a87321d328f5bf5b7896fbff0b346b8d1736482e9d6cb90d5d0098ffd"
+tresc = "§ 3. Adwokat, radca prawny lub doradca podatkowy, który wypowiedział\npełnomocnictwo, jest obowiązany działać za stronę jeszcze przez dwa tygodnie od\nwypowiedzenia, chyba że mocodawca zwolni go od tego obowiązku."
+
+[[jednostka]]
+jednostka = "art. 139 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "4db7ed1903b6c9a63c31d78b1eb4f6d9cca7520d9e9b8c15714e755c7ca8a610"
+tresc = "§ 4. Do\n\nterminów\n\nokreślonych\n\nw § 1–3 nie\n\nwlicza\n\nsię\n\nterminów\n\nprzewidzianych w przepisach prawa podatkowego dla dokonania określonych\nczynności,\n\nokresów\n\nzawieszenia\n\npostępowania\n\noraz\n\nokresów\n\nopóźnień\n\nspowodowanych z winy strony albo z przyczyn niezależnych od organu."
+
+[[jednostka]]
+jednostka = "art. 14d § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "b2fb73ea1ecea1783a09d5a07c020fbe65a035f23e9abf0e60f78f0633f37a04"
+tresc = "§ 1. Interpretację indywidualną przepisów prawa podatkowego\nwydaje się bez zbędnej zwłoki, jednak nie później niż w terminie 3 miesięcy od\ndnia otrzymania wniosku. Do tego terminu nie wlicza się terminów i okresów,\no których mowa w art. 139 § 4."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "209d012b105bcbe16ac1b6206c4348aacd5c54ae95741048dc888bbcddc012ca"
+tresc = "§ 1. Interpretację indywidualną przepisów prawa podatkowego wydaje się bez zbędnej zwłoki, jednak niepóźniej niż w terminie 3 miesięcy od dnia otrzymania wniosku. Do tego terminu nie wlicza się terminów i okresów, o których mowa w art. 139 § 4."
+
+[[jednostka]]
+jednostka = "art. 14f § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "7864f1af644f3bd63b62b26fdce877e0eb17c510d7bbd9b5e35dbea3e1da708d"
+tresc = "§ 1. Wniosek o wydanie interpretacji indywidualnej podlega opłacie\nw wysokości 40 zł, którą należy wpłacić w terminie 7 dni od dnia złożenia\nwniosku."
+
+[[jednostka]]
+jednostka = "art. 14f § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "438e86351eef8fc6c6572d6259302930950b65e9260c38b26a5dab8efa9cb28b"
+tresc = "§ 2. W przypadku wystąpienia w jednym wniosku o wydanie interpretacji\nindywidualnej odrębnych stanów faktycznych lub zdarzeń przyszłych pobiera się\nopłatę od każdego przedstawionego we wniosku odrębnego stanu faktycznego lub\nzdarzenia przyszłego."
+
+[[jednostka]]
+jednostka = "art. 14m § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c7faf71f377e549ad13491d34e49c36b49fb6ef335605d36d94939a84eba62ce"
+tresc = "§ 2. Zwolnienie, o którym mowa w § 1, obejmuje:\n\n1)\n\nw przypadku rocznego rozliczenia podatków – okres do końca roku\npodatkowego, w którym opublikowano zmienioną interpretację ogólną,\ndoręczono zmienioną interpretację indywidualną lub stwierdzono jej\nwygaśnięcie albo doręczono organowi podatkowemu odpis orzeczenia sądu\nadministracyjnego uchylającego interpretację indywidualną ze stwierdzeniem\njego prawomocności;\n\n2)\n\nw przypadku kwartalnego rozliczenia podatków – okres do końca kwartału,\nw którym\n\nopublikowano\n\nzmienioną\n\ninterpretację\n\nogólną,\n\ndoręczono\n\nzmienioną interpretację indywidualną lub stwierdzono jej wygaśnięcie albo\ndoręczono organowi podatkowemu odpis orzeczenia sądu administracyjnego\n\nuchylającego\n\ninterpretację\n\nindywidualną\n\nze\n\nstwierdzeniem\n\njego\n\nprawomocności, oraz kwartał następny;\n3)\n\nw przypadku miesięcznego rozliczenia podatków – okres do końca miesiąca,\nw którym\n\nopublikowano\n\nzmienioną\n\ninterpretację\n\nogólną,\n\ndoręczono\n\nzmienioną interpretację indywidualną lub stwierdzono jej wygaśnięcie albo\ndoręczono organowi podatkowemu odpis orzeczenia sądu administracyjnego\nuchylającego\n\ninterpretację\n\nindywidualną\n\nze\n\nstwierdzeniem\n\njego\n\nprawomocności, oraz miesiąc następny."
+
+[[jednostka]]
+jednostka = "art. 14o § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "5d85dd764a1603ca0ff505d23be30b64b75e33e528c992ae0f277945d11bab89"
+tresc = "§ 1. W razie niewydania interpretacji indywidualnej w terminie\nokreślonym w art. 14d uznaje się, że w dniu następującym po dniu, w którym\nupłynął termin wydania interpretacji, została wydana interpretacja stwierdzająca\nprawidłowość stanowiska wnioskodawcy w pełnym zakresie."
+
+[[jednostka]]
+jednostka = "art. 150 § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "22aa5ade6a45baab34cda46efc5fe70190354e97b896256fc82749e199775b67"
+tresc = "1)\n\noperator pocztowy w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo\npocztowe przechowuje pismo przez okres 14 dni w swojej placówce\npocztowej – w przypadku doręczania pisma przez operatora pocztowego;"
+
+[[jednostka]]
+jednostka = "art. 150 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "096c158bcd756cdbdc28a86c911289df94d13360b55e8420f67a3567535c2677"
+tresc = "§ 4. W przypadku niepodjęcia pisma, doręczenie uważa się za dokonane\nz upływem ostatniego dnia okresu, o którym mowa w § 1, a pismo pozostawia się\nw aktach sprawy."
+
+[[jednostka]]
+jednostka = "art. 153 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "74d11926e89f3bbd74b8471c8b0ee354e77b368a44ffcdab2c360a2ec755bcfa"
+tresc = "§ 2. W przypadkach, o których mowa w § 1, uznaje się, że pismo doręczone\nzostało w dniu odmowy jego przyjęcia przez adresata."
+
+[[jednostka]]
 jednostka = "art. 165b § 1"
 
 [[jednostka.wersja]]
@@ -266,6 +480,54 @@ sha256 = "cd2f485cb1f9115e26548980ea56822d8506e149561628db1dd1655379cbdc71"
 tresc = "§ 1. Organy podatkowe właściwe w dniu wszczęcia postępowania\npodatkowego lub kontroli podatkowej do określenia lub ustalenia wysokości\nzobowiązania podatkowego pozostają właściwe we wszystkich sprawach\nzwiązanych ze zobowiązaniem podatkowym, które jest przedmiotem postępowania\nlub kontroli, chociażby w trakcie postępowania lub kontroli nastąpiło zdarzenie\npowodujące zmianę właściwości."
 
 [[jednostka]]
+jednostka = "art. 223 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "5ea9c3342b4f91d105ee66281688b039eea1c8c248801e4b0842f1b3cfad5a9a"
+tresc = "§ 2. Odwołanie wnosi się w terminie 14 dni od dnia doręczenia:\n1)\n\ndecyzji stronie;\n\n2)\n\nzawiadomienia, o którym mowa w art. 103 § 1."
+
+[[jednostka]]
+jednostka = "art. 236 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "b36d4eaa68cb554b377af749e9d7420b0ffa4039cc85d00563fa6ef5eaa39232"
+tresc = "§ 2. Zażalenie wnosi się w terminie 7 dni od dnia doręczenia:\n1)\n\npostanowienia stronie;\n\n2)\n\nzawiadomienia, o którym mowa w art. 103 § 1."
+
+[[jednostka]]
+jednostka = "art. 274 § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "a5d0b972ef7cc849ba0bda1d1e34506f79b982b2dae8a4cafa6d47cc26b2fbad"
+tresc = "§ 3. Na korektę, o której mowa w § 1 pkt 1, podatnik może wnieść sprzeciw\ndo organu, który dokonuje korekty, w terminie 14 dni od dnia doręczenia\nuwierzytelnionej kopii skorygowanej deklaracji. Wniesienie sprzeciwu anuluje\nkorektę."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "2caaaf07b95a636a870788af2aa0f949507c0345d2cde43504f19fee2903e9b6"
+tresc = "§ 3. Na korektę deklaracji, o której mowa w § 1 pkt 1, podatnik może wnieść sprzeciw do organu, który dokonuje korekty, w terminie 14 dni od dnia doręczenia informacji, o której mowa w § 2. Wniesienie sprzeciwu anuluje korektę."
+
+[[jednostka]]
+jednostka = "art. 274a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c38c17ec525c8038499078b97698d3d01d6adba64ad4291c2b75b9fc54510e39"
+tresc = "§ 1. Organ podatkowy może zażądać złożenia wyjaśnień w sprawie\nprzyczyn niezłożenia deklaracji lub sprawozdania finansowego lub wezwać do ich\nzłożenia, jeżeli nie zostały złożone mimo takiego obowiązku."
+
+[[jednostka]]
 jednostka = "art. 282b § 2"
 
 [[jednostka.wersja]]
@@ -302,6 +564,26 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "f6b21b813c69311ba1d93c0ec7c1e9d268fe1bcb66b8476f8f65515dec1793bc"
 tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji\n\nustalającej wysokość zobowiązania podatkowego."
+
+[[jednostka]]
+jednostka = "art. 49 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c3163100f52c9fdf53983172eba3721cb938135a04845d87c12eedaa4a57796c"
+tresc = "§ 1. W razie wydania decyzji na podstawie art. 67a § 1 pkt 1 lub\npkt 2 nowym terminem płatności jest dzień, w którym, zgodnie z decyzją, powinna\nnastąpić zapłata odroczonego podatku lub zaległości podatkowej wraz z odsetkami\nza zwłokę albo poszczególnych rat, na jakie został rozłożony podatek lub zaległość\npodatkowa wraz z odsetkami za zwłokę."
+
+[[jednostka]]
+jednostka = "art. 49 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "a490ff428fe9699b356b749bd072c602879753e049ec89b6b9a6920cd7f6adc0"
+tresc = "§ 2. Jeżeli w terminie określonym w decyzji podatnik nie dokonał zapłaty\nodroczonego podatku lub zaległości podatkowej wraz z odsetkami za zwłokę lub\nnie zapłacił którejkolwiek z rat, na jakie został rozłożony podatek lub zaległość\npodatkowa wraz z odsetkami za zwłokę, terminem płatności podatku lub zaległości\npodatkowej objętej odroczeniem lub ratą staje się odpowiednio termin określony\nw art. 47 § 1–3."
 
 [[jednostka]]
 jednostka = "art. 53 § 1"
@@ -444,6 +726,16 @@ sha256 = "d469dfc5aed5c1175e508a527295a19161d522bbaa63f04841637dc739c151bc"
 tresc = "Art. 56b. Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki\n\nodsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:\n1)\n\nzaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego,\n\n2)\n\nkorekty deklaracji:\na)\n\nzłożonej po doręczeniu zawiadomienia o zamiarze wszczęcia kontroli podatkowej, a w przypadkach gdy nie stosuje się zawiadomienia – po zakończeniu kontroli podatkowej,\n\nb)\n\ndokonanej w wyniku czynności sprawdzających,\n\nc)\n\nzłożonej po doręczeniu upoważnienia do przeprowadzenia kontroli celno-skarbowej\n\n– jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia w rozumieniu ustawy z dnia 10 października\n2002 r. o minimalnym wynagrodzeniu za pracę (Dz. U. z 2024 r. poz. 1773), obowiązującego w dniu następującym po dniu upływu terminu płatności zobowiązania lub terminu zwrotu;\n3)\n\nujawnienia przez organ podatkowy w toku czynności sprawdzających, kontroli podatkowej,\n\nkontroli\n\ncelno-skarbowej\n\nlub\n\npostępowania\n\npodatkowego\n\nniezłożenia deklaracji, mimo ciążącego obowiązku oraz braku zapłaty podatku."
 
 [[jednostka]]
+jednostka = "art. 56b pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "f6ab0bf3079db7f241806aa91b6065e61cd9e10f5afa91810baae4ac795aaef3"
+tresc = "1)\n\nzaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu\npodatku ujawnionych przez organ podatkowy w toku kontroli podatkowej,\nkontroli celno-skarbowej lub postępowania podatkowego,"
+
+[[jednostka]]
 jednostka = "art. 56b pkt 2"
 
 [[jednostka.wersja]]
@@ -580,6 +872,26 @@ sha256 = "6613b2deb6dd04e41fad79e62c1f69e617758e444ba03410ac1251b0e43a6c88"
 tresc = "1)\n\ndo\n\nzapłaty\n\npodatków\n\nniezwiązanych\n\nz prowadzoną\n\ndziałalnością\n\ngospodarczą;"
 
 [[jednostka]]
+jednostka = "art. 61b § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c5b8ca40b748893749f0204fee871a1ff1fa21243b5a4d0724f8120cc26989b3"
+tresc = "§ 1. Wpłata podatków, opłat oraz niepodatkowych należności\nbudżetowych dokonywana na rachunek urzędu skarbowego jest realizowana przy\nużyciu rachunku bankowego urzędu skarbowego albo identyfikującego podatnika,\npłatnika\n\nlub\n\nurząd\n\nskarbowy\n\nindywidualnego\n\nrachunku\n\npodatkowego\n\n(mikrorachunek podatkowy)."
+
+[[jednostka]]
+jednostka = "art. 61b § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "befc6eef0f0b043dffd17e5c03fb5c6a11adc67ae30b99310270406590506cae"
+tresc = "§ 2. Struktura mikrorachunku podatkowego jest zgodna z formatem Numeru\nRachunku Bankowego i zawiera:\n1)\n\nliczbę kontrolną;\n\n2)\n\nnumer rozliczeniowy jednostki organizacyjnej banku;\n\n3)\n\nnumer porządkowy rachunku bankowego, w skład którego wchodzi\nidentyfikator podatkowy podatnika lub płatnika albo kod urzędu skarbowego."
+
+[[jednostka]]
 jednostka = "art. 62 § 1a"
 
 [[jednostka.wersja]]
@@ -636,6 +948,44 @@ sha256 = "c083381f360cfebcc85416b9fab084c9e7bb2eb43815d404f34f0d842ba8df6b"
 tresc = "§ 3. W przypadku zaliczenia wpłaty, zaliczenia nadpłaty lub zaliczenia zwrotu podatku na poczet zaległości podatkowej, niepokrywających w całości zaległości podatkowej wraz z odsetkami za zwłokę, przepisu § 1 nie stosuje się do części podatku i odsetek za zwłokę, pokrywanych zgodnie z art. 55 § 2 z zaliczanej wpłaty, zaliczanej nadpłaty lub zaliczanego zwrotu podatku."
 
 [[jednostka]]
+jednostka = "art. 67a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "271bdf5debb1fcf3a816152f0659e963eeb11613d93e398da8cfdd9a0fbab49b"
+tresc = "§ 1. Organ podatkowy, na wniosek podatnika, z zastrzeżeniem\nart. 67b, w przypadkach uzasadnionych ważnym interesem podatnika lub interesem\npublicznym, może:\n1)\n\nodroczyć termin płatności podatku lub rozłożyć zapłatę podatku na raty;\n\n2)\n\nodroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami\nza zwłokę lub odsetki od nieuregulowanych w terminie zaliczek na podatek;\n\n3)\n\numorzyć w całości lub w części zaległości podatkowe, odsetki za zwłokę lub\nopłatę prolongacyjną."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "fb24fb68711119310298fbd21cd88b8290e58f9172659106bcd022593f0be9f1"
+tresc = "§ 1. Organ podatkowy, na wniosek podatnika, z zastrzeżeniem art. 67b, w przypadkach uzasadnionych ważnym interesem podatnika lub interesem publicznym, może:\n1) odroczyć termin płatności podatku lub rozłożyć zapłatę podatku na raty;\n2) odroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami za zwłokę lub odsetki od nieuregulowanych w terminie zaliczek na podatek;\n3) umorzyć w całości albo w części podatek, zaległość podatkową, odsetki za zwłokę lub opłatę prolongacyjną."
+
+[[jednostka]]
+jednostka = "art. 67a § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "33e14aed00b9761dc50b5b608cd6ecb93beb04eb834d511a7185b1d7d646c6d0"
+tresc = "1)\n\nodroczyć termin płatności podatku lub rozłożyć zapłatę podatku na raty;"
+
+[[jednostka]]
+jednostka = "art. 67a § 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d922fa6b0682194313d51cc08b4793e521406d23797edc42b0a4caf114699e89"
+tresc = "2)\n\nodroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami\nza zwłokę lub odsetki od nieuregulowanych w terminie zaliczek na podatek;"
+
+[[jednostka]]
 jednostka = "art. 67a § 13"
 
 [[jednostka.wersja]]
@@ -686,6 +1036,26 @@ sha256 = "b9dec88d33a1646e04a33dad0dbe965e64ee931150aafc8525f366c709ce7092"
 tresc = "§ 1. Zobowiązanie podatkowe przedawnia się z upływem 5 lat, licząc od końca roku kalendarzowego, w którym upłynął termin płatności podatku."
 
 [[jednostka]]
+jednostka = "art. 76b § 1a pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "76c030aefca2136166485f45a0f2cf0a3453559e5ba07eaa3769fb2461ef0669"
+tresc = "2) 30 dni od dnia złożenia deklaracji wykazującej zwrot podatku lub korekty takiej deklaracji."
+
+[[jednostka]]
+jednostka = "art. 76b § 1c pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "2b91055d7478d85a579d7c39be7a6b171b82c3fcd0589caafe223bf5b46341f6"
+tresc = "2) deklaracji wykazującej zwrot podatku lub korekty takiej deklaracji, jeżeli podatek nie został zwrócony w terminie 30 dni od dnia jej złożenia;"
+
+[[jednostka]]
 jednostka = "art. 77 § 1"
 
 [[jednostka.wersja]]
@@ -710,6 +1080,72 @@ eli_tekstu = "DU/2026/622"
 stan_prawny = 2026-04-21
 sha256 = "4bd9b4ef0cd15eb3d6d4a07ff1590472bf36b327f8503848f56b6793c927e6b5"
 tresc = "§ 1. Nadpłata podlega zwrotowi w terminie:\n1) 30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku z uchyleniem albo stwierdzeniem nieważności decyzji;\n2) 30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty;\n3) 30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji albo od dnia doręczenia organowi podatkowemu odpisu orzeczenia sądu administracyjnego ze stwierdzeniem jego prawomocności, uchylającego decyzję albo stwierdzającego jej nieważność – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;\n4) 30 dni od dnia złożenia wniosku, o którym mowa w art. 74;\n4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono lub zmieniono w całości lub w części akt normatywny, jeżeli wniosek, o którym mowa w art. 74, został złożony przed terminem wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej;\n5) 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2 pkt 1–3, z zastrzeżeniem pkt 5a i § 2;\n5a) 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych, z zastrzeżeniem § 2;\n6) 2 miesięcy od dnia złożenia:\na) skorygowanej deklaracji, o której mowa w art. 165 § 8a,\nb) skorygowanej deklaracji wraz z umową spółki – w przypadku, o którym mowa w art. 81 § 1a\n– lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych;\n7) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "f40e33326cb1d1b2aefe0e73f5a1aab027c2e5e51db08108c00d2860d3bd320c"
+tresc = "1)\n\n30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku\nz uchyleniem albo stwierdzeniem nieważności decyzji;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "8b7527080a0f46406a893cededd7eb44f006fabbced158f6e9a5658e57679d5a"
+tresc = "2)\n\n30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej\nwysokość nadpłaty;\n\n30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu\nnieważności decyzji – jeżeli w związku z uchyleniem albo stwierdzeniem\nnieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "1e15fe664cee56b467dd3a92c775eeb5edaad59c2df19a04df2d27b25d24026b"
+tresc = "2)\n\n30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "88751e73c7ea01964dd1062ec45876b56a464928ffd65a499437c328d6a408d5"
+tresc = "3)\n\n30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "d17437e17c997e9b2eba6aa3fb5f4d3fe3f49f77c1844e7972eeb47b621e4976"
+tresc = "3) 30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji albo od dnia doręczenia organowi podatkowemu odpisu orzeczenia sądu administracyjnego ze stwierdzeniem jego prawomocności, uchylającego decyzję albo stwierdzającego jej nieważność – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "0a4ae92c6e717eec0b92434650df10447954e644a0c32570b5010f04eeb38160"
+tresc = "4)\n\n30 dni od dnia złożenia wniosku, o którym mowa w art. 74;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 4a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d9757399c68621a619442b0c8fc62d1580073435706bdd708073f8ab174d6b06"
+tresc = "4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub\npublikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej\nw Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono\nlub zmieniono w całości lub w części akt normatywny, jeżeli wniosek,\no którym mowa w art. 74, został złożony przed terminem wejścia w życie\norzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia\nTrybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii\nEuropejskiej;"
 
 [[jednostka]]
 jednostka = "art. 77 § 1 pkt 5"
@@ -738,6 +1174,24 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "310512f9c557c9eea2aff1688041ec2c2b737919ce95c8e6800e8423ce5da92c"
 tresc = "5a) 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych, z zastrzeżeniem § 2;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "a6450b8c946bfe7b975c85c83a85157b308e8d48bbf359cf62e6e4d933346572"
+tresc = "6)\n\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty wraz ze:\na)\n\nskorygowanym zeznaniem (deklaracją) – w przypadkach, o których mowa w art. 75 § 3,\n\nb)\n\nskorygowanym zeznaniem (deklaracją) i z umową spółki aktualną na dzień rozwiązania spółki – w przypadku, o którym mowa w art. 75 § 3a\n\n– lecz nie wcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt\n1, przez podatników podatku dochodowego od osób fizycznych."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "df9b6f7ff77a62259528597a82d4dec14e44c48846b7cc90d3c517d20da2cf20"
+tresc = "6) 2 miesięcy od dnia złożenia:\na) skorygowanej deklaracji, o której mowa w art. 165 § 8a,\nb) skorygowanej deklaracji wraz z umową spółki – w przypadku, o którym mowa w art. 81 § 1a\n– lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych;"
 
 [[jednostka]]
 jednostka = "art. 77 § 2"
@@ -774,6 +1228,112 @@ eli_tekstu = "DU/2023/2383"
 stan_prawny = 2023-11-06
 sha256 = "f9a9db967bdb0a13d0941ba135a4397467010ea91cd4bc4e50c6ca025e6d5a07"
 tresc = "3)\n\n3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w\npkt 1 i 2."
+
+[[jednostka]]
+jednostka = "art. 78 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "169ff8f251457f976dc6583aefce37a0837a1e84facc21805bc79a4e2c687e1b"
+tresc = "§ 1. Nadpłaty podlegają oprocentowaniu w wysokości równej\n\nwysokości odsetek za zwłokę, o których mowa w art. 56 § 1, pobieranych od\nzaległości podatkowych."
+
+[[jednostka]]
+jednostka = "art. 78 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "245ebc77d3cde5a6d36d79b60143d87c5b21600eb93113c950381d624ece6994"
+tresc = "§ 2. Nadpłaty, których wysokość nie przekracza dwukrotności kosztów\nupomnienia w postępowaniu egzekucyjnym, nie podlegają oprocentowaniu."
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "e9f8b488eef7db0b4c2c2e199a857b5ea2c53304a5be994e6882e19c5ed66144"
+tresc = "1)\n\nw przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania\nnadpłaty, a jeżeli organ podatkowy nie przyczynił się do powstania przesłanki\nzmiany lub uchylenia decyzji, a nadpłata nie została zwrócona w terminie –\nod dnia wydania decyzji o zmianie lub uchyleniu decyzji;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "09b40fc2b940b69413cfd467a07967d49bf82ffe63546969671c3fa1450b0235"
+tresc = "1) w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty, a jeżeli organ podatkowy nie przyczynił się do powstania przesłanki zmiany albo uchylenia decyzji, a nadpłata nie została zwrócona w terminie – odpowiednio od dnia wydania decyzji o zmianie albo uchyleniu decyzji albo od dnia wydania orzeczenia sądu administracyjnego o uchyleniu decyzji albo stwierdzeniu jej nieważności;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "8acc52678b9334ff18d9b18da43b7efb9f17c0d631e3582868d9e203bc051dcf"
+tresc = "3)\n\nw przypadkach przewidzianych w art. 77 § 1 pkt 2 i pkt 6 – od dnia złożenia\nwniosku o stwierdzenie nadpłaty wraz ze skorygowanym zeznaniem\n(deklaracją):\na)\n\njeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania\ndecyzji stwierdzającej nadpłatę,\n\nb)\n\njeżeli decyzja stwierdzająca nadpłatę nie została wydana w terminie\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty, chyba że\ndo opóźnienia w wydaniu decyzji przyczynił się podatnik, płatnik lub\ninkasent,\n\nc)\n\njeżeli nadpłata nie została zwrócona w terminie, o którym mowa\nw art. 77 § 1 pkt 6, chyba że do opóźnienia w zwrocie nadpłaty\nprzyczynił się podatnik, płatnik lub inkasent;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "2aa96fd9c3e472c6072764431e9f988cb671dc2cc3dc6bf8d820f29ab9601329"
+tresc = "3) w przypadkach przewidzianych w art. 77 § 1 pkt 2:\na) od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a:\n– jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania\n\ndecyzji stwierdzającej nadpłatę,\n– jeżeli decyzja stwierdzająca nadpłatę nie została wydana w terminie\n\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty albo\n\nskorygowanej deklaracji, o której mowa w art. 165 § 8a, chyba że do\n\nopóźnienia w wydaniu decyzji przyczynił się podatnik, płatnik lub\n\ninkasent,\nb) od dnia powstania nadpłaty, jeżeli nadpłata powstała w wyniku zastosowania się do interpretacji indywidualnej, która następnie została zmieniona, której wygaśnięcie stwierdzono albo która została uchylona prawomocnym orzeczeniem sądu administracyjnego;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 3a"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "4604b24e220eeb54198be7cccea3a1bf6a65b940ab15fb1a8481a0d9215fa664"
+tresc = "3a) w przypadkach przewidzianych w art. 77 § 1 pkt 4 i 4a – od dnia powstania nadpłaty;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 3b"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "e95aeb15d3f91b9dbf5497f25635f10de8f7c66ee3c459d5ff983ed3501d5d10"
+tresc = "3b) w przypadkach przewidzianych w art. 77 § 1 pkt 6:\na) od dnia złożenia skorygowanej deklaracji, jeżeli nadpłata nie została zwrócona w terminie, o którym mowa w tym przepisie, chyba że do opóźnienia w zwrocie nadpłaty przyczynił się podatnik, płatnik lub inkasent,\nb) od dnia powstania nadpłaty, jeżeli nadpłata powstała w wyniku zastosowania się do interpretacji indywidualnej, która następnie została zmieniona, której wygaśnięcie stwierdzono albo która została uchylona prawomocnym orzeczeniem sądu administracyjnego;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "e58747b52617892df385531c282f30147a68c2dcdb3b9ac674f798af8b04049d"
+tresc = "4)\n\nw przypadku przewidzianym w art. 77 § 1 pkt 5 i § 2 pkt 2 i 3 – od dnia\npowstania nadpłaty, jeżeli nadpłata nie została zwrócona w terminie\n3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa\n\nw art. 73 § 2 pkt 1–3, lub od dnia skorygowania zeznania lub deklaracji\nw trybie art. 274 lub art. 274a;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 4a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "57f0460ef47eacc735beec47aa17fccac3a399f4e27db2290a75e5a310bcd6dc"
+tresc = "4a) w przypadkach przewidzianych w art. 77 § 1 pkt 5a i § 2 pkt 1 – od dnia\npowstania nadpłaty, jeżeli nadpłata nie została zwrócona w terminie 45 dni od\ndnia złożenia zeznania, o którym mowa w art. 73 § 2 pkt 1, lub od dnia\nskorygowania zeznania w trybie art. 274 lub art. 274a;"
+
+[[jednostka]]
+jednostka = "art. 80a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "52aa80d3ee456799345c1e335f974da9eea17f46e95273217d695c5e49c9e5e2"
+tresc = "§ 1. Jeżeli odrębne ustawy nie stanowią inaczej, deklaracja, w tym\ndeklaracja składana za pomocą środków komunikacji elektronicznej, może być\npodpisana także przez pełnomocnika podatnika, płatnika lub inkasenta."
 
 [[jednostka]]
 jednostka = "art. 81 § 2b"
@@ -824,3 +1384,147 @@ eli_tekstu = "DU/2023/2383"
 stan_prawny = 2023-11-06
 sha256 = "d0ee9432271ffe4bad9df6b1041cd11c43578df7bb9f73a10bae7dfd51edf969"
 tresc = "§ 1f. Korektę, o której mowa w § 1a, składa się wraz z uzasadnieniem\nprzyczyn korekty."
+
+[[jednostka]]
+jednostka = "art. 86a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "ba83a0ad49d6dcbd6a0c3aeb12499f03bec682a073ae1578895e7aad55a4d051"
+tresc = "§ 1. Ilekroć w niniejszym rozdziale jest mowa o:\n1)\n\ninnej szczególnej cesze rozpoznawczej – rozumie się przez to właściwość\nuzgodnienia polegającą na tym, że spełniony jest co najmniej jeden\nz poniższych warunków:\na)\n\nwpływ na część odroczoną podatku dochodowego lub aktywa albo\nrezerwy z tytułu podatku odroczonego, wynikający lub oczekiwany\nw związku z wykonaniem uzgodnienia u korzystającego jest istotny dla\ndanej jednostki w rozumieniu przepisów o rachunkowości oraz\nprzekracza w trakcie roku kalendarzowego kwotę 5 000 000 zł,\n\nb)\n\npłatnik podatku dochodowego byłby zobowiązany do pobrania podatku\nprzekraczającego w trakcie roku kalendarzowego kwotę 5 000 000 zł,\njeżeli\n\nw odniesieniu\n\ndo\n\nwypłat\n\nnależności\n\nwynikających\n\nlub\n\noczekiwanych w związku z wykonaniem uzgodnienia nie miałyby\nzastosowania właściwe umowy o unikaniu podwójnego opodatkowania\nlub zwolnienia podatkowe,\nc)\n\ndochody (przychody) podatnika, o którym mowa w art. 3 ust. 2a ustawy\nz dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych lub\nart. 3 ust. 2 ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od\nosób prawnych, wynikające lub oczekiwane w związku z wykonaniem\nuzgodnienia, przekraczają łącznie w trakcie roku kalendarzowego kwotę\n25 000 000 zł,\nd)\n\nróżnica pomiędzy polskim podatkiem dochodowym, który byłby należny\nw związku\n\nz wykonaniem\n\nuzgodnienia\n\nod\n\nkorzystającego\n\nnieposiadającego siedziby, zarządu ani miejsca zamieszkania na\nterytorium Rzeczypospolitej Polskiej, gdyby był on podatnikiem,\no którym mowa w art. 3 ust. 1 ustawy z dnia 26 lipca 1991 r. o podatku\ndochodowym od osób fizycznych lub art. 3 ust. 1 ustawy z dnia\n15 lutego 1992 r. o podatku dochodowym od osób prawnych,\na podlegającym faktycznej zapłacie podatkiem dochodowym w państwie\nsiedziby, zarządu lub miejsca zamieszkania korzystającego w związku\nz wykonaniem\n\nuzgodnienia,\n\nprzekracza\n\nłącznie\n\nw trakcie\n\nroku\n\nkalendarzowego kwotę 5 000 000 zł;\n2)\n\ninstytucji finansowej – oznacza to instytucję finansową w rozumieniu\nart. 24 ust. 1 pkt 8 ustawy z dnia 9 marca 2017 r. o wymianie informacji\npodatkowych z innymi państwami (Dz. U. z 2023 r. poz. 241) lub instytucję\nfinansową\n\nw rozumieniu\n\nart. 1 ust. 1 lit. g\n\numowy\n\nmiędzy\n\nRządem\n\nRzeczypospolitej Polskiej a Rządem Stanów Zjednoczonych Ameryki\nw sprawie\n\npoprawy\n\nwypełniania\n\nmiędzynarodowych\n\nobowiązków\n\npodatkowych oraz wdrożenia ustawodawstwa FATCA, oraz towarzyszących\nUzgodnień Końcowych, podpisanych w Warszawie dnia 7 października\n2014 r. (Dz. U. z 2015 r. poz. 1647 oraz z 2017 r. poz. 158);\n3)\n\nkorzystającym – rozumie się przez to osobę fizyczną, osobę prawną lub\njednostkę organizacyjną niemającą osobowości prawnej, której udostępniane\njest lub u której wdrażane jest uzgodnienie, lub która jest przygotowana do\nwdrożenia uzgodnienia lub dokonała czynności służącej wdrożeniu takiego\nuzgodnienia;\n\n4)\n\nkorzyści podatkowej – rozumie się przez to korzyść podatkową w rozumieniu\nart. 3 pkt 18 lub:\na)\n\npodwyższenie kwoty nadwyżki podatku naliczonego nad należnym,\nw rozumieniu przepisów ustawy z dnia 11 marca 2004 r. o podatku od\ntowarów i usług, do przeniesienia na następny okres rozliczeniowy,\n2025-01-27\n\n©Kancelaria Sejmu\n\nb)\n\ns. 139/375\n\nniepowstanie obowiązku lub odsunięcie w czasie powstania obowiązku\nsporządzania\n\ni przekazywania\n\ninformacji\n\npodatkowych,\n\nw tym\n\ninformacji o schematach podatkowych;\n5)\n\nNSP – rozumie się przez to numer schematu podatkowego;\n\n5a) NZSPT – rozumie się przez to numer zgłoszenia schematu podatkowego\ntransgranicznego nadawany przez Szefa Krajowej Administracji Skarbowej w\ncelu automatycznej wymiany informacji o schematach podatkowych transgranicznych;\n6)\n\nogólnej cesze rozpoznawczej – rozumie się przez to właściwość uzgodnienia\npolegającą na tym, że spełniony jest co najmniej jeden z poniższych\nwarunków:\na)\n\npromotor lub korzystający zobowiązali się do zachowania w poufności\nwobec osób trzecich, w szczególności wobec innych korzystających,\npromotorów lub organów podatkowych, sposobu, w jaki uzgodnienie\npozwala na uzyskanie korzyści podatkowej,\n\nb)\n\npromotor uprawniony jest do otrzymania wynagrodzenia, którego\nwysokość uzależniona jest od wysokości korzyści podatkowej\nwynikającej z uzgodnienia,\n\nc)\n\npromotor uprawniony jest do otrzymania wynagrodzenia uzależnionego\nod uzyskania korzyści podatkowej wynikającej z uzgodnienia lub\nzobowiązał się do zwrotu wynagrodzenia lub jego części, w przypadku\ngdy korzyść podatkowa nie powstanie lub powstanie w wysokości\nniższej, niż zakładano,\n\nd)\n\ndokonywane w ramach uzgodnienia czynności opierają się na znacznie\nujednoliconej dokumentacji albo przyjmują znacznie ujednoliconą\nformę, które nie wymagają istotnych zmian w celu wdrożenia schematu\nu więcej niż jednego korzystającego,\n\ne)\n\npodejmowane\n\nsą\n\ncelowe\n\nczynności\n\ndotyczące\n\nnabycia\n\nspółki\n\nprzynoszącej straty, zaprzestania głównej działalności takiej spółki\ni wykorzystywania strat takiej spółki w celu zmniejszenia zobowiązań\npodatkowych, w tym poprzez przeniesienie tych strat do podmiotu na\nterytorium innego państwa lub przyspieszenie wykorzystania tych strat,\n\n2025-01-27\n\n©Kancelaria Sejmu\n\nf)\n\ns. 140/375\n\ndochodzi do zmiany kwalifikacji dochodów (przychodów) do innego\nźródła dochodów (przychodów) lub zmiany zasad opodatkowania,\nktórych skutkiem jest faktycznie niższe opodatkowanie, zwolnienie lub\nwyłączenie z opodatkowania,\n\ng)\n\nczynności prowadzą do okrężnego obiegu środków pieniężnych poprzez\nzaangażowanie podmiotów pośredniczących niepełniących istotnych\nfunkcji gospodarczych, lub działań, które wzajemnie się znoszą lub\nkompensują lub prowadzą do uzyskania stanu identycznego lub\nzbliżonego do stanu istniejącego przed dokonaniem tych czynności albo\nmają inne podobne cechy,\n\nh)\n\nobejmuje ono podlegające zaliczeniu do kosztów uzyskania przychodów\ntransgraniczne\n\npłatności\n\npomiędzy\n\npodmiotami\n\npowiązanymi,\n\na w państwie miejsca zamieszkania, siedziby lub zarządu odbiorcy:\n–\n\nnie nakłada się podatku dochodowego od osób prawnych lub pobiera\nsię podatek dochodowy od osób prawnych według stawki zerowej\nlub stawki mniejszej niż 5%,\n\n–\n\npłatności te korzystają z całkowitego zwolnienia lub objęte są\npreferencyjnymi zasadami opodatkowania,\n\ni)\n\nkorzystający zobowiązał się, że w przypadku wdrożenia uzgodnienia\nbędzie współpracował z promotorem, który udostępnił uzgodnienie, albo\nzapłaci promotorowi wynagrodzenie lub odszkodowanie,\n\nj)\n\npromotor lub korzystający faktycznie respektują co najmniej jedno\nz zobowiązań wskazanych w lit. b i c,\n\nk)\n\nna podstawie istniejących okoliczności należy przyjąć, że rozsądnie\ndziałający promotor lub korzystający, do których nie stosowałyby się\nobowiązki przewidziane w przepisach niniejszego rozdziału, chcieliby,\nżeby co najmniej jedno ze zobowiązań wskazanych w lit. a–c było\nfaktycznie respektowane;\n\n6a) osobie kontrolującej – rozumie się przez to beneficjenta rzeczywistego,\no którym mowa w art. 2 ust. 2 pkt 1 ustawy z dnia 1 marca 2018 r.\no przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu;\n7)\n\npodmiocie powiązanym – rozumie się przez to podmiot powiązany z innym\npodmiotem poprzez co najmniej jeden ze sposobów określonych poniżej:\n2025-01-27\n\n©Kancelaria Sejmu\n\na)\n\ns. 141/375\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca\nosobowości prawnej uczestniczy w zarządzaniu innym podmiotem\ni wywiera znaczący wpływ na podmiot zarządzany,\n\nb)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca\nosobowości prawnej uczestniczy w sprawowaniu kontroli nad innym\npodmiotem poprzez udział kapitałowy, który uprawnia do ponad 25%\npraw głosu,\n\nc)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca\nosobowości prawnej posiada bezpośrednio lub pośrednio udział\nw kapitale innego podmiotu w wysokości ponad 25% kapitału, przy\nczym wysokość udziału pośredniego ustala się, mnożąc wysokość\nudziału na kolejnych poziomach, oraz uznaje się, że osoba posiadająca\nponad 50% praw głosu posiada 100% tych praw,\n\nd)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca\nosobowości prawnej jest uprawniona do co najmniej 25% zysków innego\npodmiotu;\n\n8)\n\npromotorze – rozumie się przez to osobę fizyczną, osobę prawną lub jednostkę\norganizacyjną niemającą osobowości prawnej, w szczególności doradcę\npodatkowego, adwokata, radcę prawnego, pracownika banku lub innej\ninstytucji finansowej doradzającego klientom, również w przypadku gdy\npodmiot ten nie posiada miejsca zamieszkania, siedziby ani zarządu na\nterytorium kraju, która opracowuje, oferuje, udostępnia lub wdraża\nuzgodnienie lub zarządza wdrażaniem uzgodnienia;\n\n9)\n\nrachunku finansowym – oznacza to rachunek finansowy w rozumieniu\nart. 24 ust. 1 pkt 38 ustawy z dnia 9 marca 2017 r. o wymianie informacji\npodatkowych z innymi państwami lub rachunek finansowy w rozumieniu\nart. 1 ust. 1 lit. s umowy między Rządem Rzeczypospolitej Polskiej a Rządem\nStanów\n\nZjednoczonych\n\nmiędzynarodowych\n\nAmeryki\n\nobowiązków\n\nw sprawie\n\npoprawy\n\npodatkowych\n\nwypełniania\n\noraz\n\nwdrożenia\n\nustawodawstwa FATCA, oraz towarzyszących Uzgodnień Końcowych,\npodpisanych w Warszawie dnia 7 października 2014 r.;\n10) schemacie podatkowym – rozumie się przez to uzgodnienie, które:\n\n2025-01-27\n\n©Kancelaria Sejmu\n\na)\n\ns. 142/375\n\nspełnia kryterium głównej korzyści oraz posiada ogólną cechę\nrozpoznawczą,\n\nb)\n\nposiada szczególną cechę rozpoznawczą, lub\n\nc)\n\nposiada inną szczególną cechę rozpoznawczą;\n\n11) schemacie podatkowym standaryzowanym – rozumie się przez to schemat\npodatkowy możliwy do wdrożenia lub udostępnienia u więcej niż jednego\nkorzystającego\n\nbez\n\nkonieczności\n\nzmiany\n\njego\n\nistotnych\n\nzałożeń,\n\nw szczególności dotyczących rodzaju czynności podejmowanych lub\nplanowanych w ramach schematu podatkowego;\n12) schemacie podatkowym transgranicznym – rozumie się przez to uzgodnienie,\nktóre spełnia kryterium transgraniczne oraz:\na)\n\nspełnia kryterium głównej korzyści oraz posiada którąkolwiek\nz ogólnych cech rozpoznawczych, o których mowa w pkt 6 lit. a–h, lub\n\nb)\n\nposiada szczególną cechę rozpoznawczą;\n\n13) szczególnej cesze rozpoznawczej – rozumie się przez to właściwość\nuzgodnienia polegającą na tym, że spełniony jest co najmniej jeden\nz poniższych warunków:\na)\n\nobejmuje ono podlegające zaliczeniu do kosztów uzyskania przychodów\ntransgraniczne płatności pomiędzy podmiotami powiązanymi oraz:\n–\n\nodbiorca płatności nie ma miejsca zamieszkania, siedziby ani\nzarządu w żadnym z państw,\n\n–\n\nodbiorca płatności posiada miejsce zamieszkania, siedzibę lub\nzarząd na terytorium lub w kraju stosującym szkodliwą konkurencję\npodatkową, wskazanych w aktach wykonawczych wydanych na\npodstawie przepisów o podatku dochodowym od osób fizycznych\noraz przepisów o podatku dochodowym od osób prawnych oraz w\nunijnym wykazie jurysdykcji niechętnych współpracy do celów\npodatkowych przyjmowanym przez Radę Unii Europejskiej,\n\nb)\n\nw odniesieniu do tego samego środka trwałego lub wartości\nniematerialnej i prawnej dokonywane są odpisy amortyzacyjne w więcej\nniż jednym państwie,\n\nc)\n\nten sam dochód lub majątek korzysta z metod mających na celu unikanie\npodwójnego opodatkowania w więcej niż jednym państwie,\n2025-01-27\n\n©Kancelaria Sejmu\n\nd)\n\ns. 143/375\n\nw ramach uzgodnienia dochodzi do przeniesienia aktywów i określone\nprzez dwa państwa wynagrodzenie z tego tytułu dla celów podatkowych\nróżni się co najmniej o 25%,\n\ne)\n\nmoże skutkować obejściem obowiązku raportowania wynikającego\nz ustawy z dnia 9 marca 2017 r. o wymianie informacji podatkowych\nz innymi państwami lub równoważnych ustaw, umów lub porozumień\nw zakresie\n\nautomatycznej\n\nwymiany\n\ninformacji\n\no rachunkach\n\nfinansowych, włączając umowy lub porozumienia z państwami trzecimi\nlub wykorzystywać brak równoważnych przepisów, umów lub\nporozumień lub ich niewłaściwe wdrożenie,\nf)\n\nwystępuje nieprzejrzysta struktura własności prawnej lub trudny do\nustalenia jest beneficjent rzeczywisty z uwagi na wykorzystanie osób\nprawnych oraz jednostek organizacyjnych niemających osobowości\nprawnej, konstrukcji lub struktur prawnych:\n–\n\nktóre\n\nnie\n\nprowadzą\n\nz wykorzystaniem\n\nznaczącej\n\nlokalu,\n\ndziałalności\n\npersonelu\n\noraz\n\ngospodarczej\nwyposażenia\n\nwykorzystywanego w prowadzonej działalności gospodarczej,\n–\n\nktóre są zarejestrowane, zarządzane, znajdują się, są kontrolowane\nlub założone w państwie lub na terytorium innym niż państwo lub\nterytorium miejsca zamieszkania, siedziby lub zarządu beneficjenta\nrzeczywistego aktywów będących w posiadaniu takich osób\nprawnych oraz jednostek organizacyjnych niemających osobowości\nprawnej, konstrukcji lub struktur prawnych\n\n– jeżeli nie można wskazać beneficjenta rzeczywistego osób prawnych\noraz jednostek organizacyjnych niemających osobowości prawnej,\nkonstrukcji lub struktur prawnych, w rozumieniu przepisów ustawy\nz dnia 1 marca 2018 r. o przeciwdziałaniu praniu pieniędzy oraz\nfinansowaniu terroryzmu,\ng)\n\nwykorzystuje\n\nwprowadzone\n\njednostronnie\n\nw danym\n\npaństwie\n\nuproszczenie w stosowaniu przepisów związanych z ustalaniem cen\ntransferowych, przy czym nie uważa się za uproszczenie wprowadzone\njednostronnie uproszczenia, które wynika bezpośrednio z Wytycznych\nOrganizacji Współpracy Gospodarczej i Rozwoju w sprawie cen\ntransferowych dla przedsiębiorstw wielonarodowych oraz administracji\npodatkowych, a także innych międzynarodowych regulacji, wytycznych\nlub rekomendacji w zakresie cen transferowych,\nh)\n\ndochodzi do przeniesienia praw do trudnych do wyceny wartości\nniematerialnych,\n\ni)\n\npomiędzy podmiotami powiązanymi dochodzi do przeniesienia funkcji,\nryzyka lub aktywów, jeżeli przewidywany roczny wynik finansowy\npodmiotu przenoszącego lub podmiotów przenoszących przed odsetkami\ni opodatkowaniem (EBIT) w trzyletnim okresie po tym przeniesieniu\nwyniósłby mniej niż 50% przewidywanego rocznego EBIT, gdyby nie\ndokonano przeniesienia;\n\n14) trudnych do wyceny wartościach niematerialnych – rozumie się przez to\nwartości niematerialne, w tym wartości prawne, a także prawa do tych\nwartości, które w momencie ich przenoszenia między podmiotami\npowiązanymi nie miały wiarygodnie określonej wartości porównywalnej,\noraz prognozy przyszłych przepływów pieniężnych lub spodziewanych\nprzychodów z tych wartości, lub założenia zastosowane przy ich wycenie,\nobarczone są wysokim poziomem niepewności;\n15) udostępnianiu – rozumie się przez to:\na)\n\noferowanie uzgodnienia korzystającemu, zawarcie umowy, której\nprzedmiotem\n\njest\n\nprzekazanie\n\nprzyjmowanie\n\nwynagrodzenia\n\ninformacji\nz tytułu\n\no uzgodnieniu,\n\nprzekazania\n\nlub\n\ninformacji\n\no uzgodnieniu, lub\nb)\n\nprzekazywanie korzystającemu w jakiejkolwiek formie, w tym drogą\nelektroniczną, telefoniczną lub osobiście, informacji o uzgodnieniu,\nw szczególności poprzez przedstawianie jego założeń;\n\n16) uzgodnieniu – rozumie się przez to czynność lub zespół powiązanych ze sobą\nczynności, w tym czynność planowaną lub zespół czynności planowanych,\nktórych co najmniej jedna strona jest podatnikiem lub które mają lub mogą\nmieć wpływ na powstanie lub niepowstanie obowiązku podatkowego;\n17) wdrażaniu – rozumie się przez to dokonywanie czynności faktycznych lub\nprawnych umożliwiających wykonanie lub zmierzających do wykonania\nuzgodnienia, w tym:\n2025-01-27\n\n©Kancelaria Sejmu\n\na)\n\ns. 145/375\n\nzarządzanie, faktyczne uczestniczenie w podejmowaniu decyzji lub\nprzeprowadzanie czynności związanych z uzgodnieniem, także gdy\npodejmowanie decyzji lub czynności dotyczy wykonania uzgodnienia\nprzez inny podmiot,\n\nb)\n\npośredniczenie lub udzielanie pomocy w czynnościach związanych\nz uzgodnieniem,\n\nc)\n\ndokonywanie innych czynności będących elementem uzgodnienia, lub\n\nd)\n\noferowanie czynności wskazanych w lit. a–c, zawarcie umowy, której\nprzedmiotem są te czynności, lub przyjmowanie wynagrodzenia z tytułu\ntych czynności lub umowy;\n\n18) wspomagającym – rozumie się przez to osobę fizyczną, osobę prawną lub\njednostkę\n\norganizacyjną\n\nnieposiadającą\n\nosobowości\n\nprawnej,\n\nw szczególności biegłego rewidenta, notariusza, osobę świadczącą usługi\nprowadzenia ksiąg rachunkowych, księgowego lub dyrektora finansowego,\nbank lub inną instytucję finansową, a także ich pracownika, która przy\nzachowaniu staranności ogólnie wymaganej w dokonywanych czynnościach,\nprzy\n\nuwzględnieniu\n\nzawodowego\n\ncharakteru\n\ndziałalności,\n\nobszaru\n\nspecjalizacji oraz przedmiotu wykonywanych czynności, podjęła się udzielić,\nbezpośrednio lub za pośrednictwem innych osób, pomocy, wsparcia lub porad\ndotyczących opracowania, wprowadzenia do obrotu, organizowania,\nudostępnienia do wdrożenia lub nadzorowania wdrożenia uzgodnienia."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "0e41dfa8fda3ac538eff8de06cfa8ea3e209de2bcbd477197fccb6b6d4f79879"
+tresc = "§ 1. Ilekroć w niniejszym rozdziale jest mowa o:\n1)\n\ninnej szczególnej cesze rozpoznawczej – rozumie się przez to właściwość uzgodnienia polegającą na tym, że spełniony jest co najmniej jeden z poniższych warunków:\na)\n\nwpływ na część odroczoną podatku dochodowego lub aktywa albo rezerwy z tytułu podatku odroczonego, wynikający lub oczekiwany w związku z wykonaniem uzgodnienia u korzystającego jest istotny dla danej jednostki w rozumieniu przepisów o rachunkowości oraz przekracza w trakcie roku kalendarzowego kwotę 5 000 000 zł,\n\nb)\n\npłatnik podatku dochodowego byłby zobowiązany do pobrania podatku przekraczającego w trakcie roku kalendarzowego kwotę 5 000 000 zł, jeżeli w odniesieniu do wypłat należności wynikających lub oczekiwanych w związku z wykonaniem uzgodnienia nie miałyby zastosowania właściwe umowy o unikaniu podwójnego opodatkowania lub zwolnienia podatkowe,\n\nc)\n\ndochody (przychody) podatnika, o którym mowa w art. 3 ust. 2a ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych lub art. 3 ust. 2 ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych,\n\nwynikające\n\nlub\n\noczekiwane\n\nw związku\n\nz wykonaniem\n\nuzgodnienia, przekraczają łącznie w trakcie roku kalendarzowego kwotę\n25 000 000 zł, d)\n\nróżnica pomiędzy polskim podatkiem dochodowym, który byłby należny w związku z wykonaniem uzgodnienia od korzystającego nieposiadającego siedziby, zarządu ani miejsca zamieszkania na terytorium Rzeczypospolitej\nPolskiej, gdyby był on podatnikiem, o którym mowa w art. 3 ust. 1 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych lub art. 3 ust. 1 ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych, a podlegającym faktycznej zapłacie podatkiem dochodowym w państwie siedziby, zarządu lub miejsca zamieszkania korzystającego w związku z wykonaniem uzgodnienia, przekracza łącznie w trakcie roku kalendarzowego kwotę 5 000 000 zł;\n\n2)\n\ninstytucji finansowej – oznacza to instytucję finansową w rozumieniu art. 24 ust. 1 pkt 8 ustawy z dnia 9 marca 2017 r. o wymianie informacji\npodatkowych z innymi państwami (Dz. U. z 2024 r. poz. 1588 i 1685) lub instytucję finansową w rozumieniu art. 1 ust. 1 lit. g umowy między Rządem\nRzeczypospolitej Polskiej a Rządem Stanów Zjednoczonych Ameryki w sprawie poprawy wypełniania międzynarodowych obowiązków podatkowych oraz wdrożenia\n\nustawodawstwa\n\nFATCA,\n\noraz\n\ntowarzyszących\n\nUzgodnień\n\nKońcowych, podpisanych w Warszawie dnia 7 października 2014 r. (Dz. U.\nz 2015 r. poz. 1647 oraz z 2017 r. poz. 158);\n3)\n\nkorzystającym – rozumie się przez to osobę fizyczną, osobę prawną lub jednostkę organizacyjną niemającą osobowości prawnej, której udostępniane jest lub u której wdrażane jest uzgodnienie, lub która jest przygotowana do wdrożenia uzgodnienia lub dokonała czynności służącej wdrożeniu takiego uzgodnienia;\n\n4)\n\nkorzyści podatkowej – rozumie się przez to korzyść podatkową w rozumieniu art. 3 pkt 18 lub:\na)\n\npodwyższenie kwoty nadwyżki podatku naliczonego nad należnym, w rozumieniu przepisów ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, do przeniesienia na następny okres rozliczeniowy,\n\nb)\n\nniepowstanie obowiązku lub odsunięcie w czasie powstania obowiązku sporządzania i przekazywania informacji podatkowych, w tym informacji o schematach podatkowych;\n\n5)\n\nNSP – rozumie się przez to numer schematu podatkowego;\n\n5a) NZSPT – rozumie się przez to numer zgłoszenia schematu podatkowego transgranicznego nadawany przez Szefa Krajowej Administracji Skarbowej w celu automatycznej wymiany informacji o schematach podatkowych transgranicznych;\n6)\n\nogólnej cesze rozpoznawczej – rozumie się przez to właściwość uzgodnienia polegającą na tym, że spełniony jest co najmniej jeden z poniższych warunków:\na)\n\npromotor lub korzystający zobowiązali się do zachowania w poufności wobec osób trzecich, w szczególności wobec innych korzystających, promotorów lub organów podatkowych, sposobu, w jaki uzgodnienie pozwala na uzyskanie korzyści podatkowej,\n\nb)\n\npromotor uprawniony jest do otrzymania wynagrodzenia, którego wysokość uzależniona jest od wysokości korzyści podatkowej wynikającej z uzgodnienia,\n\nc)\n\npromotor uprawniony jest do otrzymania wynagrodzenia uzależnionego od uzyskania korzyści podatkowej wynikającej z uzgodnienia lub zobowiązał\nsię do zwrotu wynagrodzenia lub jego części, w przypadku gdy korzyść podatkowa nie powstanie lub powstanie w wysokości niższej, niż zakładano, d)\n\ndokonywane w ramach uzgodnienia czynności opierają się na znacznie ujednoliconej dokumentacji albo przyjmują znacznie ujednoliconą formę, które nie wymagają istotnych zmian w celu wdrożenia schematu u więcej niż jednego korzystającego,\n\ne)\n\npodejmowane są celowe czynności dotyczące nabycia spółki przynoszącej straty, zaprzestania głównej działalności takiej spółki i wykorzystywania strat takiej spółki w celu zmniejszenia zobowiązań podatkowych, w tym poprzez przeniesienie tych strat do podmiotu na terytorium innego państwa lub przyspieszenie wykorzystania tych strat,\n\nf)\n\ndochodzi do zmiany kwalifikacji dochodów (przychodów) do innego źródła dochodów (przychodów) lub zmiany zasad opodatkowania, których skutkiem jest faktycznie niższe opodatkowanie, zwolnienie lub wyłączenie z opodatkowania,\n\ng)\n\nczynności prowadzą do okrężnego obiegu środków pieniężnych poprzez zaangażowanie podmiotów pośredniczących niepełniących istotnych funkcji gospodarczych, lub działań, które wzajemnie się znoszą lub kompensują lub prowadzą do uzyskania stanu identycznego lub zbliżonego do stanu istniejącego przed dokonaniem tych czynności albo mają inne podobne cechy,\n\nh)\n\nobejmuje ono podlegające zaliczeniu do kosztów uzyskania przychodów transgraniczne płatności pomiędzy podmiotami powiązanymi, a w państwie miejsca zamieszkania, siedziby lub zarządu odbiorcy:\n–\n\nnie nakłada się podatku dochodowego od osób prawnych lub pobiera się podatek dochodowy od osób prawnych według stawki zerowej lub stawki mniejszej niż 5 %,\n\n–\n\npłatności te korzystają z całkowitego zwolnienia lub objęte są preferencyjnymi zasadami opodatkowania,\n\ni)\n\nkorzystający zobowiązał się, że w przypadku wdrożenia uzgodnienia będzie współpracował z promotorem, który udostępnił uzgodnienie, albo zapłaci promotorowi wynagrodzenie lub odszkodowanie,\n\nj)\n\npromotor lub korzystający faktycznie respektują co najmniej jedno z zobowiązań wskazanych w lit. b i c,\n2026-04-21\n\n©Kancelaria Sejmu\n\nk)\n\ns. 130/347\n\nna podstawie istniejących okoliczności należy przyjąć, że rozsądnie działający promotor lub korzystający, do których nie stosowałyby się obowiązki przewidziane w przepisach niniejszego rozdziału, chcieliby, żeby co najmniej jedno ze zobowiązań wskazanych w lit. a–c było faktycznie respektowane;\n\n6a) osobie kontrolującej – rozumie się przez to beneficjenta rzeczywistego, o którym mowa w art. 2 ust. 2 pkt 1 ustawy z dnia 1 marca 2018 r. o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu;\n7)\n\npodmiocie powiązanym – rozumie się przez to podmiot powiązany z innym podmiotem poprzez co najmniej jeden ze sposobów określonych poniżej:\na)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca osobowości prawnej uczestniczy w zarządzaniu innym podmiotem i wywiera znaczący wpływ na podmiot zarządzany,\n\nb)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca osobowości prawnej uczestniczy w sprawowaniu kontroli nad innym podmiotem poprzez udział kapitałowy, który uprawnia do ponad 25 % praw głosu,\n\nc)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca osobowości prawnej posiada bezpośrednio lub pośrednio udział w kapitale innego podmiotu w wysokości ponad 25 % kapitału, przy czym wysokość udziału pośredniego ustala się, mnożąc wysokość udziału na kolejnych poziomach, oraz uznaje się, że osoba posiadająca ponad 50 % praw głosu posiada 100 % tych praw,\n\nd)\n\nosoba fizyczna, osoba prawna lub jednostka organizacyjna niemająca osobowości prawnej jest uprawniona do co najmniej 25 % zysków innego podmiotu;\n\n8)\n\npromotorze – rozumie się przez to osobę fizyczną, osobę prawną lub jednostkę organizacyjną niemającą osobowości prawnej, w szczególności doradcę podatkowego, adwokata, radcę prawnego, pracownika banku lub innej instytucji finansowej doradzającego klientom, również w przypadku gdy podmiot ten nie posiada miejsca zamieszkania, siedziby ani zarządu na terytorium kraju, która opracowuje, oferuje, udostępnia lub wdraża uzgodnienie lub zarządza wdrażaniem uzgodnienia;\n\n9)\n\nrachunku finansowym – oznacza to rachunek finansowy w rozumieniu art. 24 ust. 1 pkt 38 ustawy z dnia 9 marca 2017 r. o wymianie informacji\npodatkowych z innymi państwami lub rachunek finansowy w rozumieniu art. 1 ust. 1 lit. s umowy między Rządem Rzeczypospolitej Polskiej a Rządem Stanów\nZjednoczonych Ameryki w sprawie poprawy wypełniania międzynarodowych obowiązków podatkowych oraz wdrożenia ustawodawstwa FATCA, oraz towarzyszących Uzgodnień Końcowych, podpisanych w Warszawie dnia\n7 października 2014 r.;\n10) schemacie podatkowym – rozumie się przez to uzgodnienie, które:\na)\n\nspełnia kryterium\n\ngłównej\n\nkorzyści\n\noraz\n\nposiada ogólną cechę\n\nrozpoznawczą, b)\n\nposiada szczególną cechę rozpoznawczą, lub\n\nc)\n\nposiada inną szczególną cechę rozpoznawczą;\n\n11) schemacie podatkowym standaryzowanym – rozumie się przez to schemat podatkowy możliwy do wdrożenia lub udostępnienia u więcej niż jednego korzystającego bez konieczności zmiany jego istotnych założeń, w szczególności dotyczących rodzaju czynności podejmowanych lub planowanych w ramach schematu podatkowego;\n12) schemacie podatkowym transgranicznym – rozumie się przez to uzgodnienie, które spełnia kryterium transgraniczne oraz:\na)\n\nspełnia kryterium głównej korzyści oraz posiada którąkolwiek z ogólnych cech rozpoznawczych, o których mowa w pkt 6 lit. a–h, lub\n\nb)\n\nposiada szczególną cechę rozpoznawczą;\n\n13) szczególnej cesze rozpoznawczej – rozumie się przez to właściwość uzgodnienia polegającą na tym, że spełniony jest co najmniej jeden z poniższych warunków:\na)\n\nobejmuje ono podlegające zaliczeniu do kosztów uzyskania przychodów transgraniczne płatności pomiędzy podmiotami powiązanymi oraz:\n–\n\nodbiorca płatności nie ma miejsca zamieszkania, siedziby ani zarządu w żadnym z państw,\n\n–\n\nodbiorca płatności posiada miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową, wskazanych w aktach wykonawczych wydanych na podstawie przepisów o podatku dochodowym od osób fizycznych oraz przepisów o podatku dochodowym od osób prawnych oraz w unijnym wykazie jurysdykcji niechętnych współpracy do celów podatkowych przyjmowanym przez Radę Unii Europejskiej,\n\n2026-04-21\n\n©Kancelaria Sejmu\n\nb)\n\ns. 132/347\n\nw odniesieniu do tego samego środka trwałego lub wartości niematerialnej i prawnej dokonywane są odpisy amortyzacyjne w więcej niż jednym państwie,\n\nc)\n\nten sam dochód lub majątek korzysta z metod mających na celu unikanie podwójnego opodatkowania w więcej niż jednym państwie,\n\nd)\n\nw ramach uzgodnienia dochodzi do przeniesienia aktywów i określone przez dwa państwa wynagrodzenie z tego tytułu dla celów podatkowych różni się co najmniej o 25 %,\n\ne)\n\nmoże skutkować obejściem obowiązku raportowania wynikającego z ustawy z dnia 9 marca 2017 r. o wymianie informacji podatkowych z innymi państwami lub równoważnych ustaw, umów lub porozumień w zakresie automatycznej wymiany informacji o rachunkach finansowych, włączając\n\numowy\n\nlub\n\nporozumienia\n\nz państwami\n\ntrzecimi\n\nlub\n\nwykorzystywać brak równoważnych przepisów, umów lub porozumień lub ich niewłaściwe wdrożenie, f)\n\nwystępuje nieprzejrzysta struktura własności prawnej lub trudny do ustalenia jest beneficjent rzeczywisty z uwagi na wykorzystanie osób prawnych oraz jednostek organizacyjnych niemających osobowości prawnej, konstrukcji lub struktur prawnych:\n–\n\nktóre\n\nnie\n\nprowadzą\n\nz wykorzystaniem\n\nznaczącej\n\nlokalu,\n\ndziałalności\n\npersonelu\n\noraz\n\ngospodarczej wyposażenia\n\nwykorzystywanego w prowadzonej działalności gospodarczej,\n–\n\nktóre są zarejestrowane, zarządzane, znajdują się, są kontrolowane lub założone w państwie lub na terytorium innym niż państwo lub terytorium miejsca zamieszkania, siedziby lub zarządu beneficjenta rzeczywistego aktywów będących w posiadaniu takich osób prawnych oraz jednostek organizacyjnych niemających osobowości prawnej, konstrukcji lub struktur prawnych\n\n– jeżeli nie można wskazać beneficjenta rzeczywistego osób prawnych oraz jednostek organizacyjnych niemających osobowości prawnej, konstrukcji lub struktur prawnych, w rozumieniu przepisów ustawy z dnia 1 marca\n2018 r. o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu, g)\n\nwykorzystuje wprowadzone jednostronnie w danym państwie uproszczenie w stosowaniu przepisów związanych z ustalaniem cen transferowych, przy czym nie uważa się za uproszczenie wprowadzone jednostronnie\nuproszczenia, które wynika bezpośrednio z Wytycznych Organizacji\nWspółpracy Gospodarczej i Rozwoju w sprawie cen transferowych dla przedsiębiorstw wielonarodowych oraz administracji podatkowych, a także innych międzynarodowych regulacji, wytycznych lub rekomendacji w zakresie cen transferowych, h)\n\ndochodzi do przeniesienia praw do trudnych do wyceny wartości niematerialnych,\n\ni)\n\npomiędzy podmiotami powiązanymi dochodzi do przeniesienia funkcji, ryzyka lub aktywów, jeżeli przewidywany roczny wynik finansowy podmiotu przenoszącego lub podmiotów przenoszących przed odsetkami i opodatkowaniem (EBIT) w trzyletnim okresie po tym przeniesieniu wyniósłby mniej niż 50 % przewidywanego rocznego EBIT, gdyby nie dokonano przeniesienia;\n\n14) trudnych do wyceny wartościach niematerialnych – rozumie się przez to wartości niematerialne, w tym wartości prawne, a także prawa do tych wartości, które w momencie ich przenoszenia między podmiotami powiązanymi nie miały wiarygodnie określonej wartości porównywalnej, oraz prognozy przyszłych przepływów pieniężnych lub spodziewanych przychodów z tych wartości, lub założenia zastosowane przy ich wycenie, obarczone są wysokim poziomem niepewności;\n15) udostępnianiu – rozumie się przez to:\na)\n\noferowanie\n\nuzgodnienia\n\nkorzystającemu,\n\nzawarcie\n\numowy,\n\nktórej\n\nprzedmiotem jest przekazanie informacji o uzgodnieniu, lub przyjmowanie wynagrodzenia z tytułu przekazania informacji o uzgodnieniu, lub b)\n\nprzekazywanie korzystającemu w jakiejkolwiek formie, w tym drogą elektroniczną, telefoniczną lub osobiście, informacji o uzgodnieniu, w szczególności poprzez przedstawianie jego założeń;\n\n16) uzgodnieniu – rozumie się przez to czynność lub zespół powiązanych ze sobą czynności, w tym czynność planowaną lub zespół czynności planowanych, których co najmniej jedna strona jest podatnikiem lub które mają lub mogą mieć wpływ na powstanie lub niepowstanie obowiązku podatkowego;\n17) wdrażaniu – rozumie się przez to dokonywanie czynności faktycznych lub prawnych umożliwiających wykonanie lub zmierzających do wykonania uzgodnienia, w tym:\n\n2026-04-21\n\n©Kancelaria Sejmu\n\na)\n\ns. 134/347\n\nzarządzanie, faktyczne uczestniczenie w podejmowaniu decyzji lub przeprowadzanie czynności związanych z uzgodnieniem, także gdy podejmowanie decyzji lub czynności dotyczy wykonania uzgodnienia przez inny podmiot,\n\nb)\n\npośredniczenie lub udzielanie pomocy w czynnościach związanych z uzgodnieniem,\n\nc)\n\ndokonywanie innych czynności będących elementem uzgodnienia, lub\n\nd)\n\noferowanie czynności wskazanych w lit. a–c, zawarcie umowy, której przedmiotem są te czynności, lub przyjmowanie wynagrodzenia z tytułu tych czynności lub umowy;\n\n18) wspomagającym – rozumie się przez to osobę fizyczną, osobę prawną lub jednostkę organizacyjną nieposiadającą osobowości prawnej, w szczególności biegłego rewidenta, notariusza, osobę świadczącą usługi prowadzenia ksiąg rachunkowych, księgowego lub dyrektora finansowego, bank lub inną instytucję finansową, a także ich pracownika, która przy zachowaniu staranności ogólnie wymaganej w dokonywanych czynnościach, przy uwzględnieniu zawodowego charakteru działalności, obszaru specjalizacji oraz przedmiotu wykonywanych czynności, podjęła się udzielić, bezpośrednio lub za pośrednictwem innych osób, pomocy, wsparcia lub porad dotyczących opracowania, wprowadzenia do obrotu, organizowania, udostępnienia do wdrożenia lub nadzorowania wdrożenia uzgodnienia."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "ebe439ba81c0972ebdd0caea85f08b308072f661e0e6c17b98b69acf107005cf"
+tresc = "§ 1. Przepisy niniejszego rozdziału mają zastosowanie do uzgodnień dotyczących podatków, z wyłączeniem podatku od wartości dodanej, w tym podatku od towarów i usług, oraz podatku akcyzowego."
+
+[[jednostka]]
+jednostka = "art. 86b § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "3936742935bd7ce043b386f0b5a1730992f47fcd887ce00bdf72af9918080def"
+tresc = "§ 1. Promotor przekazuje Szefowi Krajowej Administracji\nSkarbowej informację o schemacie podatkowym w terminie 30 dni od dnia\nnastępnego po udostępnieniu schematu podatkowego, od następnego dnia po\nprzygotowaniu do wdrożenia schematu podatkowego lub od dnia dokonania\npierwszej\n\nczynności\n\nzwiązanej\n\nz wdrażaniem\n\nschematu podatkowego\n\n–\n\nw zależności od tego, które z tych zdarzeń nastąpi wcześniej."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "917107249fe2c7087eac8ce7a3a936168c09e76f96c6c6448c6035c305873944"
+tresc = "§ 1. Promotor przekazuje Szefowi Krajowej Administracji Skarbowej informację o schemacie podatkowym zgodnie z posiadaną wiedzą w terminie 30 dni:\n1) od dnia następnego po udostępnieniu przez siebie schematu podatkowego, od dnia następnego po przygotowaniu przez siebie do wdrożenia schematu podatkowego lub od dnia dokonania przez siebie pierwszej czynności związanej z wdrażaniem schematu podatkowego – w zależności od tego, które z tych zdarzeń nastąpi wcześniej, albo\n2) od dnia następnego po udzieleniu przez siebie, bezpośrednio lub za pośrednictwem innych osób, pomocy, wsparcia lub porad dotyczących opracowywania, wprowadzenia do obrotu, organizowania, udostępnienia do wdrożenia lub nadzorowania wdrożenia schematu podatkowego."
+
+[[jednostka]]
+jednostka = "art. 86b § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "cbf503c5564edc44dda80948667a580efd96b266c0ebede6b8f2fd9747e050c6"
+tresc = "§ 2. Promotor informuje na piśmie korzystającego o NSP tego schematu\npodatkowego, załączając potwierdzenie nadania NSP, niezwłocznie po jego\notrzymaniu."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "11f9e5b516481b05dea70fe65d340e98770f1292e3a776293c7f791dce7f5457"
+tresc = "§ 2. Promotor informuje na piśmie korzystających, którzy zlecili mu wykonanie czynności w ramach uzgodnienia, lub promotorów, którym zlecił wykonanie czynności w ramach uzgodnienia, lub promotorów, którzy zlecili mu wykonanie czynności w ramach uzgodnienia, o:\n1) NSP schematu podatkowego, załączając potwierdzenie nadania NSP, albo\n2) odmowie nadania NSP, załączając postanowienie o odmowie nadania NSP, albo\n3) unieważnieniu NSP, załączając postanowienie o unieważnieniu NSP\n– niezwłocznie, niepóźniej niż w terminie 5 dni roboczych od dnia jego otrzymania."
+
+[[jednostka]]
+jednostka = "art. 86b § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "ac5cff05e977ccc107a417ecafb02b2ea3c68f28f62248b2ab15c0d9cee548c3"
+tresc = "§ 3. W przypadku gdy w terminie, o którym mowa w § 1, schemat podatkowy\nnie posiada jeszcze NSP, promotor informuje o tym na piśmie korzystającego oraz\nprzekazuje mu dane, o których mowa w art. 86f, dotyczące schematu podatkowego."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "c11f04f2d3f56c0dd662a9ad48c2f6cb6a626c05ba0fa4ecd6553d854c09c2a8"
+tresc = "§ 3. W przypadku gdy w terminie 14 dni od dnia przekazania informacji o schemacie podatkowym Szef Krajowej Administracji Skarbowej nie nadał jeszcze NSP, promotor informuje o tym na piśmie:\n1) zlecających mu wykonanie czynności korzystających lub\n2) promotorów zlecających mu wykonanie czynności, lub\n3) promotorów, wobec których jest zlecającym wykonanie czynności\n– załączając dowód przekazania informacji o schemacie podatkowym zawierający informację o identyfikatorze dokumentu oraz dane przekazane w informacji o schemacie podatkowym, o których mowa w art. 86f § 1, w terminie, o którym mowa w § 2, przy czym jeżeli dane, o których mowa w art. 86f § 1, zawierają dane identyfikacyjne osoby fizycznej, promotor przekazuje te dane identyfikacyjne wyłącznie tej osobie fizycznej."
+
+[[jednostka]]
+jednostka = "art. 86c § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "80085b7b8eb2d5a73dd1ee4f21637191e252ede23e951cd6d2a81e9525d64ae8"
+tresc = "§ 1. Jeżeli korzystający nie został poinformowany zgodnie z art. 86b"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "a2dcc2b7ff60bad4409b519e7295f9647a01a62cd6d448002dd41a7a2fd14cf3"
+tresc = "§ 1. Korzystający przekazuje Szefowi Krajowej Administracji Skarbowej informację o schemacie podatkowym w terminie 30 dni od dnia następnego po udostępnieniu mu schematu podatkowego do wdrożenia, od dnia następnego po przygotowaniu schematu podatkowego do wdrożenia lub od dnia dokonania pierwszej czynności związanej z wdrażaniem schematu podatkowego w odniesieniu do tego korzystającego, w zależności od tego, które z tych zdarzeń nastąpi wcześniej, jeżeli:\n1) promotor nie występuje albo\n2) korzystający nie został poinformowany przez promotora o okolicznościach wskazanych w art. 86b § 2 lub 3, albo\n3) korzystający został poinformowany o obowiązku przekazania informacji o schemacie podatkowym Szefowi Krajowej Administracji Skarbowej zgodnie z art. 86b § 4a przez promotora, z wyłączeniem promotora, wobec którego korzystający nie jest zlecającym."
+
+[[jednostka]]
+jednostka = "art. 86c § 5"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "a6bdd021ea5b20543397920e57a3cf6e59b7655812d1fb9f231539fe792d6be0"
+tresc = "§ 5. Korzystający, który został poinformowany zgodnie z art. 86b § 4a po upływie terminu, o którym mowa w § 1, przekazuje Szefowi Krajowej Administracji Skarbowej informację o schemacie podatkowym niezwłocznie, niepóźniej niż w terminie 14 dni od dnia otrzymania tej informacji."
+
+[[jednostka]]
+jednostka = "art. 86j § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "5510e269f4b44753f09b40d0cac3ba7c1eee8054e1c3a2ad33b33c303c0fb81c"
+tresc = "§ 1.\nrozliczeniowym\n\nKorzystający,\n\nktóry\n\njakichkolwiek czynności\n\ndokonywał\nbędących\n\nw danym\n\nokresie\n\nelementem\n\nschematu\n\npodatkowego lub uzyskiwał wynikającą z niego korzyść podatkową, w terminie\nzłożenia deklaracji podatkowej dotyczącej tego okresu rozliczeniowego przekazuje\ndo Szefa Krajowej Administracji Skarbowej informację, według ustalonego wzoru,\no zastosowaniu schematu podatkowego zawierającą:\n1)\n\nNSP tego schematu podatkowego;\n\nwysokość korzyści podatkowej wynikającej ze schematu podatkowego –\njeżeli korzystający uzyskiwał w danym okresie rozliczeniowym taką korzyść."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "08659cca772d56b84dd2ac216aaa4acd3d6b89edfe8b29defb5edef356a6d4aa"
+tresc = "§ 1. Korzystający, który dokonywał w danym okresie rozliczeniowym jakichkolwiek czynności będących elementem schematu podatkowego lub uzyskiwał wynikającą z niego korzyść podatkową, w terminie złożenia deklaracji podatkowej dotyczącej tego okresu rozliczeniowego przekazuje do Szefa Krajowej Administracji\nSkarbowej informację, według ustalonego wzoru, o zastosowaniu schematu podatkowego zawierającą:\n1)\n\nNSP tego schematu podatkowego;\n\n2)\n\nwysokość korzyści podatkowej wynikającej ze schematu podatkowego – jeżeli korzystający uzyskiwał w danym okresie rozliczeniowym taką korzyść."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "9c85cf757f811a7a0356fdf15ac738851578d3b8b646163d9deaf9f3a0d15907"
+tresc = "§ 1. Korzystający, który dokonywał w danym okresie rozliczeniowym jakichkolwiek czynności będących elementem schematu podatkowego lub uzyskiwał wynikającą z niego korzyść podatkową, przekazuje Szefowi Krajowej Administracji Skarbowej informację o stosowaniu schematu podatkowego w terminie do końca czwartego miesiąca następującego po zakończeniu:\n1) roku podatkowego:\na) w przypadku korzystającego będącego podatnikiem podatku dochodowego od osób fizycznych albo podatku dochodowego od osób prawnych,\nb) podatkowej grupy kapitałowej w rozumieniu ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych – w przypadku korzystającego wchodzącego w skład tej podatkowej grupy kapitałowej;\n2) roku kalendarzowego – w przypadku korzystającego niebędącego podatnikiem podatku dochodowego od osób fizycznych albo podatnikiem podatku dochodowego od osób prawnych."
+
+[[jednostka]]
+jednostka = "art. 93a § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d4e9a947047dfc990e1be58697e4d8b32a0f33cc9e0dd164b3cc48c5401db186"
+tresc = "§ 4. Jednoosobowa spółka kapitałowa powstała w wyniku przekształcenia\nprzedsiębiorcy będącego osobą fizyczną wstępuje w przewidziane w przepisach\nprawa podatkowego prawa przekształcanego przedsiębiorcy związane z\nprowadzoną działalnością gospodarczą, z wyjątkiem tych praw, które nie mogą być\nkontynuowane na podstawie przepisów regulujących opodatkowanie spółek\nkapitałowych."

@@ -13,6 +13,7 @@ from eliczydlo.moduly.cit.usluga_raportowanie import informacja_o_grupie, schema
 from eliczydlo.moduly.cit.usluga_rezydencja import rezydencja_osoby
 from eliczydlo.moduly.cit.usluga_rok import KODY_ODMOW as KODY_ODMOW_ROK
 from eliczydlo.moduly.cit.usluga_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
+from eliczydlo.moduly.cit.usluga_roznice_plac import KODY_ODMOW as KODY_ODMOW_ROZNICE_PLAC
 from eliczydlo.moduly.cit.usluga_finansowanie_nkup import KODY_ODMOW as KODY_ODMOW_FINANSOWANIE
 from eliczydlo.moduly.cit.usluga_kapital_wlasny import KODY_ODMOW as KODY_ODMOW_KAPITAL_WLASNY
 from eliczydlo.moduly.cit.usluga_samochody import KODY_ODMOW as KODY_ODMOW_SAMOCHOD
@@ -37,6 +38,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ROK,
     *KODY_ODMOW_STAWKA,
     *KODY_ODMOW_ROZNICE,
+    *KODY_ODMOW_ROZNICE_PLAC,
     *KODY_ODMOW_SAMOCHOD,
     *KODY_ODMOW_BUDYNKI,
     *KODY_ODMOW_ZRODLA,

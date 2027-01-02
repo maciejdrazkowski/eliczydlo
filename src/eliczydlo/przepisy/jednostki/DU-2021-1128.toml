@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 27 ust. 1"
+
+[[jednostka.wersja]]
+od = 2021-06-24
+eli_tekstu = "DU/2021/1128"
+stan_prawny = 2021-06-24
+sha256 = "ba00cb83a3ddc41ec635810d404b33f92ff6df83d086a156ad5b5a5c013b1622"
+tresc = "1. Podatek dochodowy, z zastrzeżeniem art. 29–30f, pobiera się od podstawy jego obliczenia według następującej skali:\nPodstawa obliczenia podatku w złotych\nponad\n\nPodatek wynosi\n\ndo\n85 528\n\n85 528\n\n17%\n14 539 zł 76 gr + 32%\nnadwyżki ponad 85 528 zł\n\nminus kwota zmniejszająca\npodatek"
+
+[[jednostka]]
+jednostka = "art. 32 ust. 3"
+
+[[jednostka.wersja]]
+od = 2021-06-24
+eli_tekstu = "DU/2021/1128"
+stan_prawny = 2021-06-24
+sha256 = "c52667bc084f846009d6b1bb187359982f39717a6bf21d764b0fd2faa0b3aa10"
+tresc = "3. Zaliczkę obliczoną w sposób określony w ust. 1 pkt 1 i 2, ust. 1a i 2 pomniejsza się o kwotę stanowiącą\n1/12 kwoty zmniejszającej podatek, o której mowa w art. 27 ust. 1b pkt 1, jeżeli pracownik przed pierwszą wypłatą wynagrodzenia w roku podatkowym złoży zakładowi pracy oświadczenie według ustalonego wzoru, w którym stwierdzi, że:\n1)\n\nnie otrzymuje emerytury lub renty za pośrednictwem płatnika;\n\n2)\n\nnie osiąga dochodów z tytułu członkostwa w rolniczej spółdzielni produkcyjnej lub innej spółdzielni zajmującej się\nprodukcją rolną;\n\n3)\n\nnie osiąga dochodów, od których jest obowiązany opłacać zaliczki na podstawie art. 44 ust. 3;\n\n4)\n\nnie otrzymuje świadczeń pieniężnych wypłacanych z Funduszu Pracy lub z Funduszu Gwarantowanych Świadczeń\nPracowniczych;\n\n5)\n\nten zakład pracy jest właściwy do stosowania tego zmniejszenia."

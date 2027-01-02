@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from enum import Enum, auto
+
+from eliczydlo.moduly.ksiegi.dane_dekret import Strona
 
 
 class RodzajSkladnika(Enum):
@@ -60,3 +63,86 @@ class DaneOdstapienia:
     umowa_pisemna: bool
     zawieszona_caly_rok: bool
     odpisy_lub_inne_zdarzenia: bool
+
+
+# Spis i rozliczenie różnic (krok N08-2-3). Kwoty w złotych w `Decimal`, daty jako `date`.
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRoznicy:
+    data_spisu: date
+    # Dzień ustalenia stanu, czyli dzień inwentaryzacji z reguły kroku N08-2-2.
+    dzien: date
+    stan_stwierdzony: Decimal
+    # Rzeczywiste przychody i rozchody między spisem a dniem ustalenia, obie liczby nieujemne.
+    zwiekszenia: Decimal
+    zmniejszenia: Decimal
+    # Saldo konta po stronie pozycji na dzień ustalenia.
+    stan_ksiegowy: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PozycjaInwentaryzacji:
+    rodzaj: RodzajSkladnika
+    opis: str
+    konto: str
+    strona: Strona
+    data_spisu: date
+    stan_stwierdzony: Decimal
+    zwiekszenia: Decimal
+    zmniejszenia: Decimal
+    wylaczone_z_okna: bool
+    wyjasnienie: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszInwentaryzacje:
+    okres_obrotowy_id: int
+    powod: PowodInwentaryzacji
+    # None przy końcu roku oznacza koniec okresu obrotowego.
+    data_zdarzenia: date | None
+    osoba: str
+    metoda_podstawowa_niemozliwa: bool
+    pozycje: tuple[PozycjaInwentaryzacji, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WynikInwentaryzacji:
+    id: int
+    liczba_pozycji: int
+    liczba_roznic: int
+
+
+@dataclass(frozen=True, slots=True)
+class RozliczRoznice:
+    pozycja_id: int
+    konto_rozliczenia: str
+    wyjasnienie: str
+
+
+@dataclass(frozen=True, slots=True)
+class WynikRozliczenia:
+    pozycja_id: int
+    dekret_id: int
+    roznica: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class StornujInwentaryzacje:
+    inwentaryzacja_id: int
+    powod: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlanInwentaryzacji:
+    okres_obrotowy_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class WierszPlanu:
+    rodzaj: RodzajSkladnika
+    metoda: str
+    wymagana: bool
+    rozpocznij_od: date
+    zakoncz_do: date
+    poprzednia: date | None

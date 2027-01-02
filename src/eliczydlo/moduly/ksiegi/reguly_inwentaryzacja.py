@@ -7,6 +7,7 @@ from datetime import date
 from eliczydlo.moduly.ksiegi.dane_inwentaryzacja import (
     DaneInwentaryzacji,
     DaneOdstapienia,
+    DaneRoznicy,
     Odstapienie,
     PowodInwentaryzacji,
     RodzajSkladnika,
@@ -24,9 +25,11 @@ from eliczydlo.moduly.ksiegi.podstawy import (
     UOR_26_4,
     UOR_26_5_2,
     UOR_26_5_3,
+    UOR_27_2,
 )
 from eliczydlo.moduly.ksiegi.reguly_wspolne import brak_ksiag
 from eliczydlo.silnik.firma import Forma, Ksiega
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.okres import Okno, dzien_przed
 from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
@@ -208,4 +211,55 @@ WYBOR_ODSTAPIENIE = Wybor[DaneOdstapienia](
     ),
 )
 
-WYBORY: tuple[Wybor[DaneInwentaryzacji] | Wybor[DaneOdstapienia], ...] = (WYBOR_INWENTARYZACJA, WYBOR_ODSTAPIENIE)
+def roznica_inwentaryzacyjna(r: Rachunek, d: DaneRoznicy) -> Obliczenie:
+    # Stan ustala się na dzień bilansowy: ruchy po spisie trzeba odjąć, a ruchy po dniu bilansowym dodać.
+    spis_po_dniu = r.porownaj_dni(
+        "spis_po_dniu", "Spis po dniu ustalenia stanu", d.data_spisu, Relacja.WIEKSZE, d.dzien, (UOR_26_3_1,),
+    )
+    stwierdzony = r.dana("stan_stwierdzony", "Stan stwierdzony w spisie", d.stan_stwierdzony, Jednostka.ZL)
+    zwiekszenia = r.dana("zwiekszenia", "Przychody między spisem a dniem", d.zwiekszenia, Jednostka.ZL)
+    zmniejszenia = r.dana("zmniejszenia", "Rozchody między spisem a dniem", d.zmniejszenia, Jednostka.ZL)
+    ksiegowy = r.dana("stan_ksiegowy", "Stan księgowy na dzień ustalenia", d.stan_ksiegowy, Jednostka.ZL)
+    if spis_po_dniu:
+        po_cofnieciu = r.roznica(
+            "stan_po_cofnieciu", "Stan stwierdzony bez przychodów po spisie", stwierdzony, zwiekszenia,
+            przepisy=(UOR_26_3_1,),
+        )
+        ustalony = r.suma(
+            "stan_ustalony", "Stan ustalony na dzień ustalenia", po_cofnieciu, zmniejszenia, przepisy=(UOR_26_3_1,),
+        )
+    else:
+        po_dodaniu = r.suma(
+            "stan_po_dodaniu", "Stan stwierdzony z przychodami", stwierdzony, zwiekszenia, przepisy=(UOR_26_3_1,),
+        )
+        ustalony = r.roznica(
+            "stan_ustalony", "Stan ustalony na dzień ustalenia", po_dodaniu, zmniejszenia, przepisy=(UOR_26_3_1,),
+        )
+    roznica = r.roznica(
+        "roznica", "Różnica między stanem ustalonym a księgowym", ustalony, ksiegowy, przepisy=(UOR_27_2,),
+    )
+    r.porownaj(
+        "nadwyzka", "Nadwyżka: stan ustalony większy od księgowego", ustalony, Relacja.WIEKSZE, ksiegowy,
+        (UOR_27_2,),
+    )
+    r.porownaj(
+        "niedobor", "Niedobór: stan ustalony mniejszy od księgowego", ustalony, Relacja.MNIEJSZE, ksiegowy,
+        (UOR_27_2,),
+    )
+    return r.wynik(roznica)
+
+
+WYBOR_ROZNICA = Wybor[DaneRoznicy](
+    klucz="ksiegi.roznica_inwentaryzacyjna",
+    od=OD,
+    wiersze=(
+        Wiersz(gdy=Gdy(ksiega=(Ksiega.KSIEGI_RACHUNKOWE,)), regula=roznica_inwentaryzacyjna, okno=Okno(OD, None)),
+        brak_ksiag(OD),
+    ),
+)
+
+WYBORY: tuple[Wybor[DaneInwentaryzacji] | Wybor[DaneOdstapienia] | Wybor[DaneRoznicy], ...] = (
+    WYBOR_INWENTARYZACJA,
+    WYBOR_ODSTAPIENIE,
+    WYBOR_ROZNICA,
+)

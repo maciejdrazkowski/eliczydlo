@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "poz. 451"
+
+[[jednostka.wersja]]
+od = 2026-05-11
+eli_tekstu = "MP/2026/451"
+stan_prawny = 2026-05-11
+sha256 = "69ea41763b39bd01b1a8b4ae33342839fad352301456b00ca9d33a7517c3901c"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 11 maja 2026 r.\n\nPoz. 451\n\nOBWIESZCZENIE\n\nMINISTRA ROLNICTWA I ROZWOJU WSI\n\nz dnia 7 maja 2026 r.\n\nw sprawie rocznej kwoty granicznej\nNa podstawie art. 5a ust. 9 ustawy z dnia 20 grudnia 1990 r. o ubezpieczeniu społecznym rolników (Dz. U. z 2025 r. poz. 1770) ogłasza się, że wysokość rocznej kwoty granicznej, o której mowa w art. 5a ust. 8 wymienionej ustawy, za rok 2026 wynosi 4713 zł.\n\nMinister Rolnictwa i Rozwoju Wsi: S. Krajewski"

@@ -172,6 +172,76 @@ sha256 = "2b1ae99b37868131f048ce22d2f1dfe8f701ad5684b35bcf77ee2589d22640d2"
 tresc = "3. Podstawę wymiaru zasiłku chorobowego za jeden dzień niezdolności do pracy stanowi jedna trzydziesta część wynagrodzenia stanowiącego podstawę wymiaru zasiłku."
 
 [[jednostka]]
+jednostka = "art. 37 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "66db82decb071be33960c793e5a8bbf7c54c0acc368d08a6f17b631bcc11944b"
+tresc = "1. Jeżeli niezdolność do pracy powstała przed upływem pełnego miesiąca kalendarzowego ubezpieczenia chorobowego, podstawę wymiaru zasiłku chorobowego stanowi wynagrodzenie, które ubezpieczony będący pracownikiem osiągnąłby, gdyby pracował pełny miesiąc kalendarzowy."
+
+[[jednostka]]
+jednostka = "art. 37 ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "f987784c192fbd8bf6c9659dc774f87524f0d112c8cfdf0649868395ab3ae523"
+tresc = "1) wynagrodzenie miesięczne określone w umowie o pracę lub w innym akcie, na podstawie którego powstał stosunek pracy, jeżeli wynagrodzenie przysługuje w stałej miesięcznej wysokości;"
+
+[[jednostka]]
+jednostka = "art. 37 ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "f79f122b2f3a64702ec0c293ead8563893bf9bcce7da4acfa26f99bf6fcc3ba6"
+tresc = "2) wynagrodzenie miesięczne obliczone przez podzielenie wynagrodzenia osiągniętego za przepracowane dni robocze przez liczbę dni przepracowanych i pomnożenie przez liczbę dni, które ubezpieczony będący pracownikiem był obowiązany przepracować w tym miesiącu, jeżeli przepracował choćby 1 dzień;"
+
+[[jednostka]]
+jednostka = "art. 37 ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "f79cffeec340503e475896cc1b134d388e2c7802ddc0d89e4e78773736bdc5ee"
+tresc = "3) kwota zmiennych składników wynagrodzenia w przeciętnej miesięcznej wysokości, wypłacona za miesiąc, w którym powstała niezdolność do pracy, pracownikom zatrudnionym na takim samym lub podobnym stanowisku pracy u pracodawcy, u którego przysługuje zasiłek chorobowy, jeżeli ubezpieczony będący pracownikiem nie osiągnął żadnego wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 38 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "f86887099faf9bf1949f3c8b63782fa13889ce7e48ba92e7b2316766f92071c7"
+tresc = "1. Przeciętne miesięczne wynagrodzenie stanowiące podstawę wymiaru zasiłku chorobowego ustala się przez podzielenie wynagrodzenia osiągniętego przez ubezpieczonego będącego pracownikiem za okres, o którym mowa w art. 36 ust. 1 i 2, przez liczbę miesięcy, w których wynagrodzenie to zostało osiągnięte."
+
+[[jednostka]]
+jednostka = "art. 38 ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "d3dac8484a77d317b526b2837fb1b4e51da6677d031062281e12c7742f73f517"
+tresc = "2) przyjmuje się, po uzupełnieniu według zasad określonych w art. 37 ust. 2, wynagrodzenie z miesięcy, w których ubezpieczony będący pracownikiem przepracował co najmniej połowę obowiązującego go czasu pracy."
+
+[[jednostka]]
+jednostka = "art. 38 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "85f323f055fffa2fe55a5825160fb868e5e4fed6d85efe29a51400b2478eaea2"
+tresc = "3. Jeżeli w okresie, o którym mowa w ust. 1, ubezpieczony będący pracownikiem w każdym miesiącu z przyczyn usprawiedliwionych wykonywał pracę przez mniej niż połowę obowiązującego go czasu pracy, przy ustalaniu podstawy wymiaru zasiłku chorobowego przyjmuje się wynagrodzenie za wszystkie miesiące po uzupełnieniu według zasad określonych w art. 37 ust. 2."
+
+[[jednostka]]
 jednostka = "art. 4 ust. 1 pkt 2"
 
 [[jednostka.wersja]]
@@ -180,6 +250,36 @@ eli_tekstu = "DU/2026/854"
 stan_prawny = 2026-06-17
 sha256 = "3aff9a0059d92171dcf1a50c9ce74526962cbe6d30be04c712f43b852a3b6075"
 tresc = "2) po upływie 90 dni nieprzerwanego ubezpieczenia chorobowego – jeżeli jest ubezpieczony dobrowolnie."
+
+[[jednostka]]
+jednostka = "art. 42 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "a4d823da4324daaa62facd787c5874f76d6a08bc6d083dc645c21ae9294da2d8"
+tresc = "2. Składniki wynagrodzenia, o których mowa w ust. 1, przysługujące za okresy kwartalne, wlicza się do przeciętnego miesięcznego wynagrodzenia przyjmowanego do ustalenia podstawy wymiaru zasiłku chorobowego w wysokości stanowiącej jedną dwunastą kwot wypłaconych pracownikowi za cztery kwartały poprzedzające miesiąc, w którym powstała niezdolność do pracy."
+
+[[jednostka]]
+jednostka = "art. 42 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "f59b4dddc0fb9ec642e0b4edbdc2c44b921d9ddc8756f164c98d12890e05e8a0"
+tresc = "3. Składniki wynagrodzenia, o których mowa w ust. 1, przysługujące za okresy roczne, wlicza się do podstawy wymiaru zasiłku chorobowego w wysokości stanowiącej jedną dwunastą kwoty wypłaconej pracownikowi za rok poprzedzający miesiąc, w którym powstała niezdolność do pracy."
+
+[[jednostka]]
+jednostka = "art. 43"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "fb16fb70b61b8b0f172933a21e6bdcaabfb7a10d6866067e6ffdb66f566c3227"
+tresc = "Art. 43. Podstawy wymiaru zasiłku nie ustala się na nowo, jeżeli między okresami pobierania zasiłków zarówno tego samego rodzaju, jak i innego rodzaju nie było przerwy albo przerwa była krótsza niż miesiąc kalendarzowy."
 
 [[jednostka]]
 jednostka = "art. 45 ust. 1"
@@ -192,6 +292,16 @@ sha256 = "f619d015f3ecfbd7380c831af9969e4742cfbc62d2862d16c284fd97a24ac08f"
 tresc = "1. Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę, po odliczeniu kwoty odpowiadającej 13,71 % tego wynagrodzenia."
 
 [[jednostka]]
+jednostka = "art. 45 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "73255ffe660153b7afcc14db04076ca596a6efad77e78ff15b2b50e5b65c8544"
+tresc = "2. Przepisu ust. 1 nie stosuje się do ubezpieczonych będących pracownikami, do których wynagrodzenia nie mają zastosowania przepisy ustawy z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę (Dz. U. z 2024 r. poz. 1773)."
+
+[[jednostka]]
 jednostka = "art. 61 ust. 1 pkt 1"
 
 [[jednostka.wersja]]
@@ -200,3 +310,33 @@ eli_tekstu = "DU/2026/854"
 stan_prawny = 2026-06-17
 sha256 = "0b2a6951a8e296c7b5b9f7d30285a64dbee3a20209710a2ff96b02a5ffdcb0c2"
 tresc = "1) płatnicy składek na ubezpieczenie chorobowe, którzy zgłaszają do ubezpieczenia chorobowego powyżej 20 ubezpieczonych, z zastrzeżeniem pkt 2 lit. d;"
+
+[[jednostka]]
+jednostka = "art. 61 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "b43a1bb82b0c9c456d44878ecb75b9886a4e91f5b55aa4e80275aa42b67dbd3e"
+tresc = "2) Zakład Ubezpieczeń Społecznych:\na) ubezpieczonym, których płatnicy składek zgłaszają do ubezpieczenia chorobowego niewięcej niż 20 ubezpieczonych,\nb) ubezpieczonym prowadzącym pozarolniczą działalność i osobom z nimi współpracującym,\nc) ubezpieczonym będącym duchownymi,\nd) osobom uprawnionym do zasiłków za okres po ustaniu ubezpieczenia,\ne) ubezpieczonym podlegającym ubezpieczeniu chorobowemu w Polsce z tytułu zatrudnienia u pracodawcy zagranicznego."
+
+[[jednostka]]
+jednostka = "art. 61 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "483c4c7d4f66e754100d10c54926b7abfdf30d08b62fc906d091f51bc1dd4ece"
+tresc = "2. Liczbę ubezpieczonych, o której mowa w ust. 1, ustala się według stanu na dzień 30 listopada poprzedniego roku kalendarzowego, a w stosunku do płatników składek, którzy na ten dzień nie zgłaszali nikogo do ubezpieczenia chorobowego – według stanu na pierwszy miesiąc, w którym dokonali takiego zgłoszenia."
+
+[[jednostka]]
+jednostka = "art. 61 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-06-17
+eli_tekstu = "DU/2026/854"
+stan_prawny = 2026-06-17
+sha256 = "ed3eb7650b911abfd1decb90b5cf8addf4a55f78537df1d3650faca45f1ef3d4"
+tresc = "4. Zakład Ubezpieczeń Społecznych kontynuuje po dniu 31 grudnia podjętą wcześniej wypłatę zasiłku, nawet jeżeli od dnia 1 stycznia płatnik składek jest zobowiązany, zgodnie z ust. 1, do wypłaty zasiłków."

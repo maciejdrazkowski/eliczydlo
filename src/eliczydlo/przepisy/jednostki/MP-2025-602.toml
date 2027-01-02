@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-06-26
+eli_tekstu = "MP/2025/602"
+stan_prawny = 2025-06-26
+sha256 = "fcf1c58349e3e01edacc00d3aaa94fdf0a9f051c84b430d33211b2c6ef75a6aa"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 26 czerwca 2025 r.\n\nPoz. 602\n\nOBWIESZCZENIE\n\nMINISTRA ROZWOJU I TECHNOLOGII\n\nz dnia 20 czerwca 2025 r.\nw sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych Na podstawie art. 11c ustawy z dnia 8 marca 2013 r. o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych (Dz. U. z 2023 r. poz. 1790) ogłasza się, że wysokość odsetek ustawowych za opóźnienie w transakcjach handlowych, od dnia 1 lipca 2025 r. do dnia 31 grudnia 2025 r., wynosi:\n1) 13,25 % w stosunku rocznym ‒ w przypadku transakcji handlowych, w których dłużnikiem jest podmiot publiczny będący podmiotem leczniczym;\n2) 15,25 % w stosunku rocznym ‒ w przypadku transakcji handlowych, w których dłużnikiem nie jest podmiot publiczny będący podmiotem leczniczym.\n\nMinister Rozwoju i Technologii: K. Paszyk"
+
+[[jednostka]]
 jednostka = "pkt 2"
 
 [[jednostka.wersja]]

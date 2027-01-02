@@ -268,6 +268,80 @@ wzor = { typ = "po_dniach", liczba = 21 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 30a ust. 1" }]
 
+[[termin]]
+klucz = "place.termin_wniosku_30a"
+nazwa = "Termin wniosku o 81,5 % po porodzie"
+gdzie_szukac = "art. 30a ust. 1 i 2 ustawy zasiłkowej (wniosek niepóźniej niż 21 dni po porodzie)"
+
+# Stary rejestr: od 1999-01-01 do bez końca.
+[[termin.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wzor = { typ = "po_dniach", liczba = 21 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 30a ust. 1" }, { eli = "DU/1999/636", jednostka = "art. 30a ust. 2" }]
+
+[[fakt]]
+klucz = "place.macierzynski_stawka"
+nazwa = "Stopa zasiłku macierzyńskiego, sto procent"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 1 ustawy zasiłkowej (100 % za urlop macierzyński, uzupełniający i ojcowski)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "1.00"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 1" }]
+
+[[fakt]]
+klucz = "place.rodzicielski_stawka"
+nazwa = "Stopa zasiłku macierzyńskiego za urlop rodzicielski"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 2, 3f i 3g ustawy zasiłkowej (70 % za urlop rodzicielski)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.70"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 2" }]
+
+[[fakt]]
+klucz = "place.macierzynski_stawka_30a"
+nazwa = "Stopa zasiłku macierzyńskiego przy wniosku z art. 30a"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 3 ustawy zasiłkowej (81,5 % przy wniosku z art. 30a)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "0.815"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 3" }]
+
+[[fakt]]
+klucz = "place.wyrownanie_macierzynskiego_stawka"
+nazwa = "Stopa wyrównania zasiłku macierzyńskiego do 100 %"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31 ust. 4 ustawy zasiłkowej (wyrównanie do 100 % podstawy po pierwszym roku życia dziecka)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "1"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 4" }]
+
 [[fakt]]
 klucz = "place.zasilek_opieka_limit_grupa_a"
 nazwa = "Limit dni opieki nad dzieckiem, grupa A"
@@ -363,6 +437,51 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/854"
 wartosc = "2"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 34" }]
+
+[[fakt]]
+klucz = "place.opieka_wiek_zamkniecie"
+nazwa = "Wiek dziecka, do którego przysługuje zasiłek opiekuńczy przy zamknięciu placówki, porodzie i pobycie w szpitalu"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 32 ust. 1 pkt 1 ustawy zasiłkowej (dziecko do ukończenia 8 lat)"
+
+[[fakt.wersja]]
+od = 2025-03-20
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/501"
+wartosc = "8"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "place.opieka_wiek_chore"
+nazwa = "Wiek chorego dziecka uprawniającego do zasiłku opiekuńczego"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 32 ust. 1 pkt 2 ustawy zasiłkowej (chore dziecko do ukończenia 14 lat)"
+
+[[fakt.wersja]]
+od = 2025-03-20
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/501"
+wartosc = "14"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "place.opieka_wiek_niepelnosprawne"
+nazwa = "Wiek dziecka z orzeczeniem o niepełnosprawności uprawniającego do zasiłku opiekuńczego"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 32 ust. 1 pkt 2a i 2b ustawy zasiłkowej (dziecko z orzeczeniem do ukończenia 18 lat)"
+
+[[fakt.wersja]]
+od = 2025-03-20
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/501"
+wartosc = "18"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 2a" }, { eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 2b" }]
 
 [[fakt]]
 klucz = "place.ekwiwalent_miesiace_zmienne"

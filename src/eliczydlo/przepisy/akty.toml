@@ -2737,3 +2737,15 @@ rodzaj = "T"
 stan_prawny = 2026-06-08
 plik = "akty/DU-1995-439/DU-2026-851-T/tekst.txt"
 uwzglednione = []
+
+[[akt]]
+eli = "DU/2016/1864"
+tytul = "Rozporządzenie Rady Ministrów z dnia 3 października 2016 r. w sprawie Klasyfikacji Środków Trwałych (KŚT)."
+skrot = "rozporządzenie KŚT"
+sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2016/1864"
+rodzaj = "U"
+stan_prawny = 2017-01-01
+plik = "akty/DU-2016-1864/DU-2016-1864-U/tekst.txt"
+uwzglednione = []

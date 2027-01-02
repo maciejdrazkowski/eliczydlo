@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 165 § 1"
+
+[[jednostka.wersja]]
+od = 2026-03-25
+eli_tekstu = "DU/2026/468"
+stan_prawny = 2026-03-25
+sha256 = "4536208713b8febd62cc7d259262b20e697e6e76b01782351768fd6ee0623b2d"
+tresc = "§ 1. Terminy oblicza się według przepisów prawa cywilnego."

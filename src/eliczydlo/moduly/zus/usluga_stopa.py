@@ -11,7 +11,6 @@ from eliczydlo.moduly.zus.reguly_spoleczne import WYBOR_STOPA_WYPADKOWEJ
 from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
-from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.slad import Obliczenie
 
@@ -39,15 +38,8 @@ def dane_stopy_osoby(k: Kontekst, osoba_id: int, dzien: date) -> DaneStopyWypadk
 
 
 def _platnik(k: Kontekst, osoba_id: int, dzien: date) -> int:
-    na_dzien = Okres(dzien, dzien)
-    if usluga_kartoteka.okresy_wspolnika(k, osoba_id, na_dzien):
-        return osoba_id
-    for okres in usluga_kartoteka.okresy(k, osoba_id, na_dzien):
+    # Osoba współpracująca płaci przez wspólnika z okresu, a wspólnik płaci sam za siebie.
+    for okres in usluga_kartoteka.okresy(k, osoba_id, Okres(dzien, dzien)):
         if okres.wspolpracuje_z_osoba_id is not None:
             return okres.wspolpracuje_z_osoba_id
-    raise Odmowa(
-        "zus.brak_wspolnika_wspolpracujacej",
-        "Nie wskazano, z którym wspólnikiem ta osoba współpracuje.",
-        "Popraw okres tej osoby i wybierz wspólnika.",
-        pole="wspolpracuje_z",
-    )
+    return osoba_id

@@ -12,6 +12,16 @@ sha256 = "315c00a04decc52932cbf0b35670bd8d9efa76ec56b4df83e632c6ecf898e7b8"
 tresc = "1.\n\nWierzycielowi, od dnia nabycia uprawnienia do odsetek, o których mowa w art. 7 ust.\n1 lub art. 8 ust. 1, przysługuje od dłużnika, bez wezwania, rekompensata za koszty\nodzyskiwania należności, stanowiąca równowartość kwoty:\n\n1)\n\n40 euro - gdy wartość świadczenia pieniężnego nie przekracza 5000 złotych;\n\n2)\n\n70 euro - gdy wartość świadczenia pieniężnego jest wyższa niż 5000 złotych, ale niższa\nniż 50 000 złotych;\n\n3)\n\n100 euro - gdy wartość świadczenia pieniężnego jest równa lub wyższa od 50 000 złotych."
 
 [[jednostka]]
+jednostka = "art. 10 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "27258526d80ebecde03a46726e659ac475e73f2c0b9fc012935d2f1e62042ee6"
+tresc = "1a.\n\nRównowartość kwoty rekompensaty, o której mowa w ust. 1, jest ustalana przy zastosowaniu\nśredniego kursu euro ogłoszonego przez Narodowy Bank Polski ostatniego dnia roboczego\nmiesiąca poprzedzającego miesiąc, w którym świadczenie pieniężne stało się wymagalne."
+
+[[jednostka]]
 jednostka = "art. 11c"
 
 [[jednostka.wersja]]
@@ -50,6 +60,26 @@ eli_tekstu = "DU/2023/1790"
 stan_prawny = 2023-07-12
 sha256 = "388a71910d375fb9071218781c8f3bfda3820d8450931d906e9479818b539b1a"
 tresc = "Art. 17.\n\nUstawa wchodzi w życie po upływie 30 dni od dnia ogłoszenia."
+
+[[jednostka]]
+jednostka = "art. 2"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "8d9d23fbac4963735b874f0b634a05343256294aec9ececcd306527cf34b975e"
+tresc = "Art. 2.\n\nPrzepisy ustawy stosuje się do transakcji handlowych, których wyłącznymi stronami\nsą:\n\n1)\n\nprzedsiębiorcy w rozumieniu przepisów ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców\n(Dz. U. z 2023 r. poz. 221, 641 i 803);\n\n2)\n\npodmioty prowadzące działalność, o której mowa w art. 6 ust. 1 ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców;\n\n3)\n\npodmioty, o których mowa w art. 4, art. 5 ust. 1 i art. 6 ustawy z dnia 11 września 2019 r. - Prawo zamówień\npublicznych\n(Dz. U. z 2022 r. poz. 1710, 1812, 1933 i 2185 oraz z 2023 r. poz. 412 i 825);\n\n4)\n\nosoby wykonujące wolny zawód;\n\n5)\n\noddziały i przedstawicielstwa przedsiębiorców zagranicznych;\n\n6)\n\n(uchylony)\n\n7)\n\nprzedsiębiorcy z państw członkowskich Unii Europejskiej, państw członkowskich Europejskiego\nPorozumienia o Wolnym Handlu (EFTA) - stron umowy o Europejskim Obszarze Gospodarczym\nlub Konfederacji Szwajcarskiej."
+
+[[jednostka]]
+jednostka = "art. 4 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "284a15798848e1f321dd4baa77ebd486b9d69c484b85ee52a6515d7f3dbac3f0"
+tresc = "3)\n\nodsetki ustawowe za opóźnienie w transakcjach handlowych:\n\na)\n\nw przypadku transakcji handlowych, w których dłużnikiem jest podmiot publiczny będący\npodmiotem leczniczym - odsetki w wysokości równej sumie stopy referencyjnej Narodowego\nBanku Polskiego i ośmiu punktów procentowych,\n\nb)\n\nw przypadku transakcji handlowych, w których dłużnikiem nie jest podmiot publiczny\nbędący podmiotem leczniczym - odsetki w wysokości równej sumie stopy referencyjnej\nNarodowego Banku Polskiego i dziesięciu punktów procentowych;"
 
 [[jednostka]]
 jednostka = "art. 7 ust. 2"
@@ -100,6 +130,16 @@ eli_tekstu = "DU/2023/1790"
 stan_prawny = 2023-07-12
 sha256 = "c1c36d9cb6c0ef51bc77ea3072a774bfe83d041664c0bb9f48ebffaaf9b6bca1"
 tresc = "4.\n\nW przypadku gdy nie jest możliwe ustalenie dnia doręczenia faktury lub rachunku potwierdzających\ndostawę towaru lub wykonanie usługi albo gdy faktura lub rachunek zostały doręczone\nprzed dostawą towaru lub wykonaniem usługi, termin zapłaty, o którym mowa w ust. 2,\n2a lub 3a albo art. 13 ust. 2 pkt 1 lub 2, jest liczony od dnia otrzymania przez dłużnika\ntowaru lub usługi."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-07-12
+eli_tekstu = "DU/2023/1790"
+stan_prawny = 2023-07-12
+sha256 = "ecb99668e66454a53f63cf9972bfe9ff5fa7d1ead108d5b6c4286f79ba656c59"
+tresc = "1.\n\nW transakcjach handlowych, w których dłużnikiem jest podmiot publiczny, wierzycielowi,\nbez wezwania, przysługują odsetki ustawowe za opóźnienie w transakcjach handlowych,\nza okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty, jeżeli są spełnione\nłącznie następujące warunki:\n\n1)\n\nwierzyciel spełnił swoje świadczenie;\n\n2)\n\nwierzyciel nie otrzymał zapłaty w terminie określonym w umowie."
 
 [[jednostka]]
 jednostka = "art. 8 ust. 2"

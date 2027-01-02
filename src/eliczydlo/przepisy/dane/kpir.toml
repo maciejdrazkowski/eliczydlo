@@ -182,3 +182,85 @@ wiersze = [
   { kod = "8", nazwa = "parkowanie potwierdzone biletem albo kuponem" },
 ]
 zbior = ["P5-018"]
+
+[[fakt]]
+klucz = "kpir.wsp_pogorszone"
+nazwa = "Współczynnik podwyższenia stawki dla budynków i budowli używanych w pogorszonych warunkach"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "1.2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 1 lit. a" }]
+
+[[fakt]]
+klucz = "kpir.wsp_zle"
+nazwa = "Współczynnik podwyższenia stawki dla budynków i budowli używanych w złych warunkach"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "1.4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 1 lit. b" }]
+
+[[fakt]]
+klucz = "kpir.wsp_intensywne"
+nazwa = "Współczynnik podwyższenia stawki dla maszyn i urządzeń wymagających szczególnej sprawności technicznej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "1.4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "kpir.wsp_postep"
+nazwa = "Współczynnik podwyższenia stawki dla maszyn i urządzeń poddanych szybkiemu postępowi technicznemu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "2.0"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22i ust. 2 pkt 3" }]
+
+[[tabela]]
+klucz = "kpir.kst_grupy"
+nazwa = "Grupy Klasyfikacji Środków Trwałych (KŚT)"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2017-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2016/1864"
+podstawy = [{ eli = "DU/2016/1864", jednostka = "zał. 1" }]
+wiersze = [
+  { kod = "0", nazwa = "Grunty" },
+  { kod = "1", nazwa = "Budynki i lokale oraz spółdzielcze prawo do lokalu użytkowego i spółdzielcze własnościowe prawo do lokalu mieszkalnego" },
+  { kod = "2", nazwa = "Obiekty inżynierii lądowej i wodnej" },
+  { kod = "3", nazwa = "Kotły i maszyny energetyczne" },
+  { kod = "4", nazwa = "Maszyny, urządzenia i aparaty ogólnego zastosowania" },
+  { kod = "5", nazwa = "Maszyny, urządzenia i aparaty specjalistyczne" },
+  { kod = "6", nazwa = "Urządzenia techniczne" },
+  { kod = "7", nazwa = "Środki transportu" },
+  { kod = "8", nazwa = "Narzędzia, przyrządy, ruchomości i wyposażenie, gdzie indziej niesklasyfikowane" },
+  { kod = "9", nazwa = "Inwentarz żywy" },
+]
+zbior = ["P6-117", "P6-118", "P6-119"]

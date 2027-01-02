@@ -1,0 +1,25 @@
+opis = "Krok N03-2-3, przykład 010: stawka z Wykazu i jej zmiana."
+na_dzien = 2026-06-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+symbol_kst = "105"
+kod_wykazu = "001"
+wspolczynnik = "1.21"
+miesiac_od = { od = 2026-06-01, do = 2026-06-30 }
+data_wprowadzenia = 2026-04-10
+dzien_decyzji = 2026-06-30
+podwyzszenie = "POGORSZONE"
+dzien_okolicznosci = 2026-05-05
+
+[odmowa]
+kod = "kpir.wspolczynnik_za_wysoki"
+
+[autor]
+sesja = "214-P3-N03-2-3"
+dzien = 2027-01-02

@@ -1,0 +1,68 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 284 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/54"
+stan_prawny = 2023-12-05
+sha256 = "fc0381a4fa78624e8cfb59e186165f7f3d1f36343c1a21f921baf269f4b31720"
+tresc = "1.\nPodmiot korzystający ze środowiska ustala we własnym zakresie wysokość należnej opłaty\ni wnosi ją na rachunek właściwego urzędu marszałkowskiego."
+
+[[jednostka]]
+jednostka = "art. 284 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/54"
+stan_prawny = 2023-12-05
+sha256 = "3d944426db926afb0ee70302cea75557cf9149224a5bf06f90901f1badb7e6d7"
+tresc = "2.\nOsoby fizyczne niebędące przedsiębiorcami ponoszą opłaty za korzystanie ze środowiska\nw zakresie, w jakim korzystanie wymaga pozwolenia na wprowadzanie substancji lub energii\ndo środowiska."
+
+[[jednostka]]
+jednostka = "art. 286 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+do = 2026-10-13
+eli_tekstu = "DU/2024/54"
+stan_prawny = 2023-12-05
+sha256 = "ba3a1867713cb1c40311cd3772ca160c27505ac21ffc160c6250b4a84c4bf6c4"
+tresc = "1.\nPodmiot korzystający ze środowiska w terminie, o którym mowa w art. 285 ust. 2, przedkłada\nmarszałkowi województwa:\n1)\nwykaz zawierający wykorzystane do ustalenia wysokości opłat informacje i dane o zakresie\nkorzystania ze środowiska, w szczególności o:\na)\nrodzajach substancji wprowadzonych do powietrza i wielkości emisji - w przypadku wprowadzania\ngazów lub pyłów do powietrza,\nb)\nwielkości emisji gazów cieplarnianych objętych systemem handlu uprawnieniami do emisji\ni liczbie uprawnień do emisji - w przypadku wydania uprawnień do emisji,\nc)\nrodzajach i ilości składowanych odpadów - w przypadku składowania odpadów\n- oraz o wysokości należnych opłat,\n2)\nwykaz zawierający zbiorcze zestawienie informacji o zakresie korzystania ze środowiska\noraz o wysokości należnych opłat\n- z zastrzeżeniem art. 289 ust. 1."
+
+[[jednostka.wersja]]
+od = 2026-10-14
+eli_tekstu = "DU/2026/1453"
+stan_prawny = 2026-10-14
+sha256 = "db4311f2a9df0b8f77ed25dd2475257436ad0f6a8fe3512e892624092f17a3e1"
+tresc = "1. Podmiot korzystający ze środowiska w terminie, o którym mowa w art. 285 ust. 2, przedkłada marszałkowi województwa:\n1) wykaz zawierający wykorzystane do ustalenia wysokości opłat informacje i dane o zakresie korzystania ze środowiska, w szczególności o:\na) rodzajach substancji wprowadzonych do powietrza i wielkości emisji – w przypadku wprowadzania gazów lub pyłów do powietrza,\nb) wielkości emisji gazów cieplarnianych objętych systemem handlu uprawnieniami do emisji i liczbie uprawnień do emisji – w przypadku wydania uprawnień do emisji,\nc) rodzajach i ilości składowanych odpadów – w przypadku składowania odpadów\n– oraz o wysokości należnych opłat,\n2) wykaz zawierający zbiorcze zestawienie informacji o zakresie korzystania ze środowiska oraz o wysokości należnych opłat\n– z zastrzeżeniem art. 289 ust. 1."
+
+[[jednostka]]
+jednostka = "art. 289 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/54"
+stan_prawny = 2023-12-05
+sha256 = "68405fabb2a7b9d927b790a6e6a95b3ef68b34f3a5de360306508f449915fdc3"
+tresc = "1.\nNie wnosi się opłat z tytułu tych rodzajów korzystania ze środowiska spośród wymienionych\nw art. 273 ust. 1, których roczna wysokość wnoszona na rachunek urzędu marszałkowskiego\nnie przekracza 800 zł. W przypadku gdy roczna wysokość opłaty z tytułu każdego z rodzajów\nkorzystania ze środowiska spośród wymienionych w art. 273 ust. 1 nie przekracza 100\nzł, nie przedkłada się także wykazów, o których mowa w art. 286 ust. 1."
+
+[[jednostka]]
+jednostka = "art. 289 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+do = 2026-10-13
+eli_tekstu = "DU/2024/54"
+stan_prawny = 2023-12-05
+sha256 = "1ecf83ac6c4fbfc1b1bdc8dc12823a0c0a8d1a591923f70ad4aca8a539a32ac4"
+tresc = "2.\nSejmik województwa może, w drodze aktu prawa miejscowego, uchwalić podwyższenie kwoty,\no której mowa w ust. 1, jednak nie więcej niż do 50%."
+
+[[jednostka.wersja]]
+od = 2026-10-14
+eli_tekstu = "DU/2026/1453"
+stan_prawny = 2026-10-14
+sha256 = "99193036d86cfa0de10685cd00d06deada649a0a0b2a90d770b53e3439889eef"
+tresc = "2. Sejmik województwa może, w drodze aktu prawa miejscowego, uchwalić podwyższenie kwoty, o której mowa w ust. 1, jednak niewięcej niż do 50 %."

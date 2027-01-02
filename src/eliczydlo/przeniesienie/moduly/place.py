@@ -16,7 +16,6 @@ from collections.abc import Mapping
 from datetime import date
 
 from eliczydlo.przeniesienie import wartosci as odczyt
-from eliczydlo.przeniesienie.chwila import na_utc
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.wartosci import KOD_ZLA_WARTOSC, ZlaWartosc, wiersz_starej
@@ -29,9 +28,8 @@ TABELA_ZWOLNIEN = "umowa_zwolnienie_art21"
 TABELA_ZAKRESU_STARA = "zakres_skladek_umowy"
 TABELA_ZAKRESU = "zakres_skladek"
 
-# Migracja, która zapisała `utworzono_ts` w UTC. Jeszcze nieustalona, więc każdy czas z umowy odmawia:
-# zgadnięta strefa zmieniłaby czas każdej umowy po cichu.
-MIGRACJA_UTWORZONO_UMOWY: str | None = None
+# Stare tabele z DEFAULT strftime zapisują czas w UTC z milisekundami i końcówką `Z`, tak jak bank.py i rdzen.py.
+_CZAS_UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 
 # Stary `rodzaj` zwolnienia na punkt nowej tabeli. Emeryt z art. 21 ust. 1 pkt 154 to senior w nowym układzie.
 PUNKTY_ZWOLNIEN: Mapping[str, str] = {
@@ -59,8 +57,9 @@ def umowy(z: Zrodlo, c: Cel) -> None:
     """Przenosi umowy z ich rezygnacją z PPK, potem zwolnienia i zakres składek, bo te wskazują umowy."""
     for w in z.wiersze(TABELA_UMOWY):
         _umowa(c, w)
+    widziane: set[str] = set()
     for w in z.wiersze(TABELA_ZWOLNIEN):
-        _zwolnienie(c, w)
+        _zwolnienie(c, w, widziane)
     for w in z.wiersze(TABELA_ZAKRESU_STARA):
         _zakres(c, w)
 
@@ -122,7 +121,7 @@ def _ppk_rezygnacja(ppk: object, rezygnacja: object) -> date | None:
     return _data_lub_brak("ppk_rezygnacja", rezygnacja)
 
 
-def _zwolnienie(c: Cel, w: Mapping[str, object]) -> None:
+def _zwolnienie(c: Cel, w: Mapping[str, object], widziane: set[str]) -> None:
     # Stara tabela zwolnień nie ma numeru wiersza, więc klucz to umowa, rodzaj i data oświadczenia.
     zrodla = (
         Pochodzenie(
@@ -130,6 +129,18 @@ def _zwolnienie(c: Cel, w: Mapping[str, object]) -> None:
             _stare_id(w["umowa_placowa_id"], w["rodzaj"], w["data_oswiadczenia"]),
         ),
     )
+    # Stara tabela nie ma klucza, więc dwa takie same wpisy mogą się trafić.
+    # Drugi odmawiam z opisem, nie wpisuję go po cichu.
+    if zrodla[0].stare_id in widziane:
+        c.odmowa(
+            KOD_ZLA_WARTOSC,
+            zrodla,
+            "Zwolnienie z tą samą umową, rodzajem i datą oświadczenia jest w starej bazie wpisane dwa razy. "
+            "Drugi wpis nie trafia do nowej bazy.",
+            CO_DALEJ_ZAPIS,
+        )
+        return
+    widziane.add(zrodla[0].stare_id)
     with wiersz_starej(c, TABELA_ZWOLNIEN, zrodla[0].stare_id):
         stara_umowa = odczyt.calkowita("umowa_placowa_id", w["umowa_placowa_id"])
         punkt = _punkt_zwolnienia(w["rodzaj"])
@@ -215,19 +226,11 @@ def _tekst(wartosc: object) -> str:
 
 
 def _utworzono(wartosc: object) -> str:
+    """Czas zapisu już jest w UTC z milisekundami, więc przechodzi bez zmian. Inny kształt to zła wartość."""
     napis = odczyt.tekst(wartosc)
-    if napis is None:
-        raise ZlaWartosc("utworzono_ts", wartosc, "czas zapisu w UTC")
-    if MIGRACJA_UTWORZONO_UMOWY is None:
-        raise ZlaWartosc(
-            "utworzono_ts",
-            wartosc,
-            "czas zapisu w UTC, a migracja, która tak go zapisuje, jest jeszcze nieustalona",
-        )
-    try:
-        return na_utc(napis, MIGRACJA_UTWORZONO_UMOWY)
-    except ValueError:
-        raise ZlaWartosc("utworzono_ts", wartosc, "chwila RRRR-MM-DD GG:MM:SS") from None
+    if napis is None or not _CZAS_UTC.fullmatch(napis):
+        raise ZlaWartosc("utworzono_ts", wartosc, "czas UTC RRRR-MM-DDTGG:MM:SS.SSSZ")
+    return napis
 
 
 def _wymiar(wartosc: object) -> tuple[int | None, int | None]:

@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-07-28
+eli_tekstu = "MP/2026/741"
+stan_prawny = 2026-07-28
+sha256 = "50b952975e8205df64d8fbacfe6fac56efc785b87ff1c60c4bd9c73f751bb73e"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 28 lipca 2026 r.\n\nPoz. 741\n\nOBWIESZCZENIE\n\nMINISTRA FINANSÓW I GOSPODARKI\n\nz dnia 23 lipca 2026 r.\nw sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2027 Na podstawie art. 20 ust. 2 ustawy z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych (Dz. U. z 2025 r. poz. 707) ogłasza się górne granice stawek kwotowych na rok 2027 określone w tej ustawie w:\n1) art. 5 ust. 1:\na) pkt 1:\n– lit. a – 1,49 zł,\n– lit. b – 7,35 zł,\n– lit. c – 0,80 zł,\n– lit. d – 4,85 zł,\nb) pkt 2:\n– lit. a – 1,29 zł,\n– lit. b – 36,49 zł,\n– lit. c – 17,09 zł,\n– lit. d – 7,47 zł,\n– lit. e – 12,33 zł;\n2) art. 10 ust. 1:\na) pkt 1:\n– lit. a – 1293,09 zł,\n– lit. b – 2157,14 zł,\n– lit. c – 2588,54 zł,\nb) pkt 2 – 4939,57 zł,\nc) pkt 3 – 3019,91 zł,\nd) pkt 4:\n– lit. a – 3817,95 zł,\n– lit. b – 4939,57 zł,\ne) pkt 5 – 2588,54 zł,\nf) pkt 6:\n– lit. a – 3019,91 zł,\n– lit. b – 3817,95 zł,\ng) pkt 7:\n– lit. a – 3056,57 zł,\n– lit. b – 3864,33 zł;\n3) art. 19 pkt 1:\na) lit. a – 1208,45 zł,\nb) lit. b – 3,56 zł,\nc) lit. c – 5,03 zł,\nd) lit. d – 6,86 zł,\ne) lit. f – 191,32 zł,\nf) lit. g – 4,00 zł,\ng) lit. h – 0,37 zł.\n\nMinister Finansów i Gospodarki: wz. J. Drop"
+
+[[jednostka]]
+jednostka = "pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-07-28
+eli_tekstu = "MP/2026/741"
+stan_prawny = 2026-07-28
+sha256 = "50b952975e8205df64d8fbacfe6fac56efc785b87ff1c60c4bd9c73f751bb73e"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 28 lipca 2026 r.\n\nPoz. 741\n\nOBWIESZCZENIE\n\nMINISTRA FINANSÓW I GOSPODARKI\n\nz dnia 23 lipca 2026 r.\nw sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2027 Na podstawie art. 20 ust. 2 ustawy z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych (Dz. U. z 2025 r. poz. 707) ogłasza się górne granice stawek kwotowych na rok 2027 określone w tej ustawie w:\n1) art. 5 ust. 1:\na) pkt 1:\n– lit. a – 1,49 zł,\n– lit. b – 7,35 zł,\n– lit. c – 0,80 zł,\n– lit. d – 4,85 zł,\nb) pkt 2:\n– lit. a – 1,29 zł,\n– lit. b – 36,49 zł,\n– lit. c – 17,09 zł,\n– lit. d – 7,47 zł,\n– lit. e – 12,33 zł;\n2) art. 10 ust. 1:\na) pkt 1:\n– lit. a – 1293,09 zł,\n– lit. b – 2157,14 zł,\n– lit. c – 2588,54 zł,\nb) pkt 2 – 4939,57 zł,\nc) pkt 3 – 3019,91 zł,\nd) pkt 4:\n– lit. a – 3817,95 zł,\n– lit. b – 4939,57 zł,\ne) pkt 5 – 2588,54 zł,\nf) pkt 6:\n– lit. a – 3019,91 zł,\n– lit. b – 3817,95 zł,\ng) pkt 7:\n– lit. a – 3056,57 zł,\n– lit. b – 3864,33 zł;\n3) art. 19 pkt 1:\na) lit. a – 1208,45 zł,\nb) lit. b – 3,56 zł,\nc) lit. c – 5,03 zł,\nd) lit. d – 6,86 zł,\ne) lit. f – 191,32 zł,\nf) lit. g – 4,00 zł,\ng) lit. h – 0,37 zł.\n\nMinister Finansów i Gospodarki: wz. J. Drop"
+
+[[jednostka]]
+jednostka = "pkt 3"
+
+[[jednostka.wersja]]
+od = 2026-07-28
+eli_tekstu = "MP/2026/741"
+stan_prawny = 2026-07-28
+sha256 = "50b952975e8205df64d8fbacfe6fac56efc785b87ff1c60c4bd9c73f751bb73e"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 28 lipca 2026 r.\n\nPoz. 741\n\nOBWIESZCZENIE\n\nMINISTRA FINANSÓW I GOSPODARKI\n\nz dnia 23 lipca 2026 r.\nw sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2027 Na podstawie art. 20 ust. 2 ustawy z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych (Dz. U. z 2025 r. poz. 707) ogłasza się górne granice stawek kwotowych na rok 2027 określone w tej ustawie w:\n1) art. 5 ust. 1:\na) pkt 1:\n– lit. a – 1,49 zł,\n– lit. b – 7,35 zł,\n– lit. c – 0,80 zł,\n– lit. d – 4,85 zł,\nb) pkt 2:\n– lit. a – 1,29 zł,\n– lit. b – 36,49 zł,\n– lit. c – 17,09 zł,\n– lit. d – 7,47 zł,\n– lit. e – 12,33 zł;\n2) art. 10 ust. 1:\na) pkt 1:\n– lit. a – 1293,09 zł,\n– lit. b – 2157,14 zł,\n– lit. c – 2588,54 zł,\nb) pkt 2 – 4939,57 zł,\nc) pkt 3 – 3019,91 zł,\nd) pkt 4:\n– lit. a – 3817,95 zł,\n– lit. b – 4939,57 zł,\ne) pkt 5 – 2588,54 zł,\nf) pkt 6:\n– lit. a – 3019,91 zł,\n– lit. b – 3817,95 zł,\ng) pkt 7:\n– lit. a – 3056,57 zł,\n– lit. b – 3864,33 zł;\n3) art. 19 pkt 1:\na) lit. a – 1208,45 zł,\nb) lit. b – 3,56 zł,\nc) lit. c – 5,03 zł,\nd) lit. d – 6,86 zł,\ne) lit. f – 191,32 zł,\nf) lit. g – 4,00 zł,\ng) lit. h – 0,37 zł.\n\nMinister Finansów i Gospodarki: wz. J. Drop"

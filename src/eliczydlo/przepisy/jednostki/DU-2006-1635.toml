@@ -1,0 +1,66 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-08-30
+do = 2026-09-30
+eli_tekstu = "DU/2023/2111"
+stan_prawny = 2023-08-30
+sha256 = "fd9277a21779eed3e606c0ac80ea1d8717362cc93d8458da3fa1a4353d9bad23"
+tresc = "2)\nzłożenie dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury albo jego\nodpisu, wypisu lub kopii - w sprawie z zakresu administracji publicznej lub w postępowaniu\nsądowym."
+
+[[jednostka.wersja]]
+od = 2026-10-01
+eli_tekstu = "DU/2026/1395"
+stan_prawny = 2026-10-01
+sha256 = "45c88b2e9d17fff71ea8117babac74521a37c9976412b0234f02e1dd9e7267e4"
+tresc = "2) złożenie dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury albo jego odpisu, wypisu lub kopii – w sprawie z zakresu administracji publicznej lub w postępowaniu sądowym."
+
+[[jednostka]]
+jednostka = "art. 2 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-08-30
+do = 2026-09-30
+eli_tekstu = "DU/2023/2111"
+stan_prawny = 2023-08-30
+sha256 = "e75ff086ac9ee09e6df88fbad7a0d6f0555d0ba9e8af8a456ca4d7a625e5164b"
+tresc = "1)\ndokonanie czynności urzędowej, wydanie zaświadczenia i zezwolenia (pozwolenia, koncesji)\nalbo złożenie dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury albo\njego odpisu, wypisu lub kopii w sprawach:\na)\nalimentacyjnych, opieki, kurateli i przysposobienia,\nb)\nubezpieczenia społecznego, ubezpieczenia zdrowotnego, rent strukturalnych, ulg określonych\nw przepisach szczególnych dla żołnierzy niezawodowych i osób odbywających służbę zastępczą\noraz ich rodzin, a także uprawnień dla osób niepełnosprawnych i osób objętych przepisami\no szczególnych uprawnieniach dla kombatantów,\nc)\nświadczeń socjalnych oraz w sprawach załatwianych na podstawie przepisów o pomocy\nspołecznej, przepisów o wspieraniu rodziny i systemie pieczy zastępczej, przepisów\no zatrudnieniu socjalnym oraz przepisów o pomocy państwa w wychowywaniu dzieci,\nd)\nwyboru Prezydenta Rzeczypospolitej Polskiej, wyborów do Sejmu, Senatu, Parlamentu\nEuropejskiego i organów samorządu terytorialnego oraz referendum,\ne)\nobowiązku obrony Ojczyzny, z wyjątkiem decyzji w sprawach udzielania zgody obywatelom\npolskim na służbę w obcym wojsku lub w obcej organizacji wojskowej,\nf)\nzatrudnienia, wynagrodzeń za pracę,\ng)\nnauki, szkolnictwa i oświaty pozaszkolnej oraz ochrony zdrowia,\nh)\nzałatwianych na podstawie przepisów ustawy z dnia 21 sierpnia 1997 r. o gospodarce nieruchomościami\n(Dz. U. z 2023 r. poz. 344, 1113, 1463, 1506 i 1688),\ni)\nnabycia obywatelstwa polskiego w drodze repatriacji oraz stwierdzenia posiadania obywatelstwa\npolskiego nabytego w ten sposób,\nj)\npobytu na terytorium Rzeczypospolitej Polskiej obywateli państw członkowskich Unii\nEuropejskiej, państw członkowskich Europejskiego Porozumienia o Wolnym Handlu (EFTA)\n- stron umowy o Europejskim Obszarze Gospodarczym lub Konfederacji Szwajcarskiej,\noraz członków ich rodzin, którzy do nich dołączają lub z nimi przebywają,\nk)\nudzielenia ochrony międzynarodowej, udzielenia azylu, zgody na pobyt ze względów humanitarnych,\nzgody na pobyt tolerowany oraz w sprawach ochrony czasowej,\nl)\nrekompensat w rozumieniu ustawy z dnia 8 lipca 2005 r. o realizacji prawa do rekompensaty z tytułu pozostawienia\nnieruchomości poza obecnymi granicami Rzeczypospolitej Polskiej\n(Dz. U. z 2017 r. poz. 2097),\nm)\npobytu na terytorium Rzeczypospolitej Polskiej członków rodzin obywateli Rzeczypospolitej\nPolskiej w rozumieniu art. 2 pkt 4 lit. b ustawy z dnia 14 lipca 2006 r. o wjeździe na terytorium Rzeczypospolitej\nPolskiej, pobycie oraz wyjeździe z tego terytorium obywateli państw członkowskich\nUnii Europejskiej i członków ich rodzin\n(Dz. U. z 2021 r. poz. 1697 oraz z 2023 r. poz. 547),\nn)\npobytu na terytorium Rzeczypospolitej Polskiej obywateli Zjednoczonego Królestwa Wielkiej\nBrytanii i Irlandii Północnej, o których mowa w art. 10 ust. 1 lit. b i d Umowy o\nWystąpieniu Zjednoczonego Królestwa Wielkiej Brytanii i Irlandii Północnej z Unii\nEuropejskiej i Europejskiej Wspólnoty Energii Atomowej (Dz. Urz. UE L 29 z 31.01.2020,\nstr. 7), oraz członków ich rodzin, o których mowa w art. 10 ust. 1 lit. e i f tej\numowy, którzy do nich dołączają lub z nimi przebywają;"
+
+[[jednostka.wersja]]
+od = 2026-10-01
+eli_tekstu = "DU/2026/1395"
+stan_prawny = 2026-10-01
+sha256 = "5de911e40ac3f109f29ebe716a4ec6d4f7050a23dfa36a53c544f3cfcab8e915"
+tresc = "1) dokonanie czynności urzędowej, wydanie zaświadczenia i zezwolenia (pozwolenia, koncesji) albo złożenie dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury albo jego odpisu, wypisu lub kopii w sprawach:\na) alimentacyjnych, opieki, kurateli i przysposobienia,\nb) ubezpieczenia społecznego, ubezpieczenia zdrowotnego, rent strukturalnych, ulg określonych w przepisach szczególnych dla żołnierzy niezawodowych i osób odbywających służbę zastępczą oraz ich rodzin, a także uprawnień dla osób niepełnosprawnych i osób objętych przepisami o szczególnych uprawnieniach dla kombatantów,\nc) świadczeń socjalnych oraz w sprawach załatwianych na podstawie przepisów o pomocy społecznej, przepisów o wspieraniu rodziny i systemie pieczy zastępczej, przepisów o zatrudnieniu socjalnym oraz przepisów o pomocy państwa w wychowywaniu dzieci,\nd) wyboru Prezydenta Rzeczypospolitej Polskiej, wyborów do Sejmu, Senatu, Parlamentu Europejskiego i organów samorządu terytorialnego oraz referendum,\ne) obowiązku obrony Ojczyzny, z wyjątkiem decyzji w sprawach udzielania zgody obywatelom polskim na służbę w obcym wojsku lub w obcej organizacji wojskowej,\nf) zatrudnienia, wynagrodzeń za pracę,\ng) nauki, szkolnictwa i oświaty pozaszkolnej oraz ochrony zdrowia,\nh) załatwianych na podstawie przepisów ustawy z dnia 21 sierpnia 1997 r. o gospodarce nieruchomościami (Dz. U. z 2026 r. poz. 399, 875 i 912),\ni) nabycia obywatelstwa polskiego w drodze repatriacji oraz uznania za repatrianta, stwierdzenia posiadania obywatelstwa polskiego nabytego w ten sposób oraz przyznania pomocy finansowej ze środków budżetu państwa repatriantom oraz członkom ich najbliższej rodziny na podstawie przepisów ustawy z dnia 9 listopada 2000 r. o repatriacji (Dz. U. z 2026 r. poz. 90),\nj) pobytu na terytorium Rzeczypospolitej Polskiej obywateli państw członkowskich Unii Europejskiej, państw członkowskich Europejskiego Porozumienia o Wolnym Handlu (EFTA) – stron umowy o Europejskim Obszarze Gospodarczym lub Konfederacji Szwajcarskiej, oraz członków ich rodzin, którzy do nich dołączają lub z nimi przebywają,\nk) udzielenia ochrony międzynarodowej, udzielenia azylu, zgody na pobyt ze względów humanitarnych, zgody na pobyt tolerowany oraz w sprawach ochrony czasowej,\nl) rekompensat w rozumieniu ustawy z dnia 8 lipca 2005 r. o realizacji prawa do rekompensaty z tytułu pozostawienia nieruchomości poza obecnymi granicami Rzeczypospolitej Polskiej (Dz. U. z 2017 r. poz. 2097),\nm) pobytu na terytorium Rzeczypospolitej Polskiej członków rodzin obywateli Rzeczypospolitej Polskiej w rozumieniu art. 2 pkt 4 lit. b ustawy z dnia 14 lipca 2006 r. o wjeździe na terytorium Rzeczypospolitej Polskiej, pobycie oraz wyjeździe z tego terytorium obywateli państw członkowskich Unii Europejskiej i członków ich rodzin (Dz. U. z 2026 r. poz. 1065),\nn) pobytu na terytorium Rzeczypospolitej Polskiej obywateli Zjednoczonego Królestwa Wielkiej Brytanii i Irlandii Północnej, o których mowa w art. 10 ust. 1 lit. b i d Umowy o Wystąpieniu Zjednoczonego Królestwa Wielkiej Brytanii i Irlandii Północnej z Unii Europejskiej i Europejskiej Wspólnoty Energii Atomowej (Dz. Urz. UE L 29 z 31.01.2020, str. 7), oraz członków ich rodzin, o których mowa w art. 10 ust. 1 lit. e i f tej umowy, którzy do nich dołączają lub z nimi przebywają;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-08-30
+do = 2026-09-30
+eli_tekstu = "DU/2023/2111"
+stan_prawny = 2023-08-30
+sha256 = "da08983d981f3988453d7fa71e58c1ecb79d3c24e68e5210d91ced820d636a87"
+tresc = "4)\nod złożenia dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury oraz od\njego odpisu, wypisu lub kopii - z chwilą złożenia dokumentu w organie administracji\npublicznej, sądzie lub podmiocie, o którym mowa w art. 1 ust. 2;"
+
+[[jednostka.wersja]]
+od = 2026-10-01
+eli_tekstu = "DU/2026/1395"
+stan_prawny = 2026-10-01
+sha256 = "f412d8ae7a49b0f4037644853d2bec023f15a429c8e2e2edd8f0deb3b7a160e0"
+tresc = "4) od złożenia dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury oraz od jego odpisu, wypisu lub kopii – z chwilą złożenia dokumentu w organie administracji publicznej, sądzie lub podmiocie, o którym mowa w art. 1 ust. 2;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-08-30
+eli_tekstu = "DU/2023/2111"
+stan_prawny = 2023-08-30
+sha256 = "bca37d4da5f9a6e51c9c6a9f87e59ffb22e6f040528611d917c68baa89ac858e"
+tresc = "2.\nOpłatę skarbową wpłaca się z chwilą powstania obowiązku jej zapłaty."

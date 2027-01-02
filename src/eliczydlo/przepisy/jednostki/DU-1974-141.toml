@@ -2,7 +2,91 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 171 § 4"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "4470fe3f53eb393ecb58a1baee9eb507cf60b02fe792954ef6f6d8323d2fdc5a"
+tresc = "§ 4. Pracodawca dokonuje wypłaty ekwiwalentu pieniężnego, o którym mowa w § 1, w terminie wypłaty wynagrodzenia ustalonym zgodnie z art. 85."
+
+[[jednostka]]
+jednostka = "art. 171 § 5"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "a8f39e2ec689d5aaad71a0b4a6a258fb5a78b67122cadef47177c9a53da701ff"
+tresc = "§ 5. Przepisu § 4 nie stosuje się, jeżeli termin wypłaty wynagrodzenia ustalony zgodnie z art. 85 przypada przed dniem rozwiązania lub wygaśnięcia stosunku pracy. W takim przypadku wypłaty ekwiwalentu pieniężnego, o którym mowa w § 1, dokonuje się w terminie 10 dni od dnia rozwiązania lub wygaśnięcia stosunku pracy. Jeżeli ustalony w ten sposób termin wypłaty ekwiwalentu jest dniem wolnym od pracy, ekwiwalent wypłaca się w dniu poprzedzającym ten dzień."
+
+[[jednostka]]
+jednostka = "art. 229 § 1"
+
+[[jednostka.wersja]]
+od = 2023-06-13
+do = 2026-08-26
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "712bc4298306622bffe3122018f86345013c9d48d70570842fca61ce3ad2bc57"
+tresc = "§ 1.\nWstępnym badaniom lekarskim, z zastrzeżeniem § 11, podlegają:\n1)\nosoby przyjmowane do pracy;\n2)\npracownicy młodociani przenoszeni na inne stanowiska pracy i inni pracownicy przenoszeni\nna stanowiska pracy, na których występują czynniki szkodliwe dla zdrowia lub warunki\nuciążliwe."
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "af42b54447bf1180d29919074cfca8879ef11f3548082f552929ffc069fe7f6e"
+tresc = "§ 1. Wstępnym badaniom lekarskim, z zastrzeżeniem § 1 1, podlegają:\n1) osoby przyjmowane do pracy;\n2) pracownicy młodociani przenoszeni na inne stanowiska pracy i inni pracownicy przenoszeni na stanowiska pracy, na których występują czynniki szkodliwe dla zdrowia lub warunki uciążliwe."
+
+[[jednostka]]
+jednostka = "art. 229 § 4"
+
+[[jednostka.wersja]]
+od = 2023-06-13
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "e8f7018076b6ca203848bc1531cd15d88f12740fc21789def7f3a089c6f36c60"
+tresc = "§ 4.\nPracodawca nie może dopuścić do pracy pracownika bez aktualnego orzeczenia lekarskiego\nstwierdzającego brak przeciwwskazań do pracy na określonym stanowisku w warunkach\npracy opisanych w skierowaniu na badania lekarskie."
+
+[[jednostka]]
+jednostka = "art. 229 § 6"
+
+[[jednostka.wersja]]
+od = 2023-06-13
+do = 2026-08-26
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "deb94b78b1a491e6ddcc7b5fda820302a09fc43b186cbe48d56f0cb0489ae7a7"
+tresc = "§ 6.\nBadania, o których mowa w § 1, 2 i 5, są przeprowadzane na koszt pracodawcy, z zastrzeżeniem"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "3fae4696c5e5a96d10f630fc6ab1f60a765fab15cac11e0a5ac776b5e47cb517"
+tresc = "§ 6. Badania, o których mowa w § 1, 2 i 5, są przeprowadzane na koszt pracodawcy, z zastrzeżeniem § 6 1. Pracodawca ponosi ponadto inne koszty profilaktycznej opieki zdrowotnej nad pracownikami, niezbędnej z uwagi na warunki pracy."
+
+[[jednostka]]
+jednostka = "art. 29 § 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-27
+eli_tekstu = "DU/2026/1245"
+stan_prawny = 2026-08-27
+sha256 = "e9633478be4553dee147c21b069c3e4c732e52964c259324500feeb349d65280"
+tresc = "1) niepóźniej niż w terminie 7 dni od dnia dopuszczenia pracownika do pracy, co najmniej o:\na) obowiązującej pracownika dobowej i tygodniowej normie czasu pracy,\nb) obowiązującym pracownika dobowym i tygodniowym wymiarze czasu pracy,\nc) przysługujących pracownikowi przerwach w pracy,\nd) przysługującym pracownikowi dobowym i tygodniowym odpoczynku,\ne) zasadach dotyczących pracy w godzinach nadliczbowych i rekompensaty za nią,\nf) w przypadku pracy zmianowej – zasadach dotyczących przechodzenia ze zmiany na zmianę,\ng) w przypadku kilku miejsc wykonywania pracy – zasadach dotyczących przemieszczania się między miejscami wykonywania pracy,\nh) innych niż uzgodnione w umowie o pracę przysługujących pracownikowi składnikach wynagrodzenia oraz świadczeniach pieniężnych lub rzeczowych,\ni) wymiarze przysługującego pracownikowi płatnego urlopu, w szczególności urlopu wypoczynkowego lub, jeżeli nie jest możliwe jego określenie w dacie przekazywania pracownikowi tej informacji, o zasadach jego ustalania i przyznawania,\nj) obowiązujących zasadach rozwiązania stosunku pracy, w tym o wymogach formalnych, długości okresów wypowiedzenia oraz terminie odwołania się do sądu pracy lub, jeżeli nie jest możliwe określenie długości okresów wypowiedzenia w dacie przekazywania pracownikowi tej informacji, sposobie ustalania takich okresów wypowiedzenia,\nk) prawie pracownika do szkoleń, jeżeli pracodawca je zapewnia, w szczególności o ogólnych zasadach polityki szkoleniowej pracodawcy,\nl) układzie zbiorowym pracy lub innym porozumieniu zbiorowym, którym pracownik jest objęty, a w przypadku zawarcia porozumienia zbiorowego poza zakładem pracy przez wspólne organy lub instytucje – nazwie takich organów lub instytucji,\nm) w przypadku gdy pracodawca nie ustalił regulaminu pracy – terminie, miejscu, czasie i częstotliwości wypłacania wynagrodzenia za pracę, porze nocnej oraz przyjętym u danego pracodawcy sposobie potwierdzania przez pracowników przybycia i obecności w pracy oraz usprawiedliwiania nieobecności w pracy;"
+
+[[jednostka]]
 jednostka = "art. 85 § 2"
+
+[[jednostka.wersja]]
+od = 2023-06-13
+do = 2026-08-26
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "17949e793f57dd1d60b5742d4e01c6a232ebd04f80ff8ad0706134ded2e33db1"
+tresc = "§ 2.\nWynagrodzenie za pracę płatne raz w miesiącu wypłaca się z dołu, niezwłocznie po ustaleniu\njego pełnej wysokości, nie później jednak niż w ciągu pierwszych 10 dni następnego\nmiesiąca kalendarzowego."
 
 [[jednostka.wersja]]
 od = 2026-08-27
@@ -25,6 +109,14 @@ tresc = "§ 3. Jeżeli ustalony dzień wypłaty wynagrodzenia za pracę jest dni
 jednostka = "art. 92 § 1 pkt 1"
 
 [[jednostka.wersja]]
+od = 2023-06-13
+do = 2026-08-26
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "e6ffee73a67cd8c8092feb67e083cd1a72b3b73cc4c6107d1a282bf53c1032da"
+tresc = "1)\nchoroby lub odosobnienia w związku z chorobą zakaźną - trwającej łącznie do 33 dni\nw ciągu roku kalendarzowego, a w przypadku pracownika, który ukończył 50 rok życia\n- trwającej łącznie do 14 dni w ciągu roku kalendarzowego - pracownik zachowuje prawo\ndo 80% wynagrodzenia, chyba że obowiązujące u danego pracodawcy przepisy prawa pracy\nprzewidują wyższe wynagrodzenie z tego tytułu;"
+
+[[jednostka.wersja]]
 od = 2026-08-27
 eli_tekstu = "DU/2026/1245"
 stan_prawny = 2026-08-27
@@ -40,3 +132,13 @@ eli_tekstu = "DU/2026/1245"
 stan_prawny = 2026-08-27
 sha256 = "b64d4145d55f4d4d37ec2f7c31ab90f5e01775c93d7b76075ddb3fea495b9931"
 tresc = "§ 5. Przepisy § 1 pkt 1 i § 4 w części dotyczącej pracownika, który ukończył 50 rok życia, dotyczą niezdolności pracownika do pracy przypadającej po roku kalendarzowym, w którym pracownik ukończył 50 rok życia."
+
+[[jednostka]]
+jednostka = "art. 94 pkt 9b"
+
+[[jednostka.wersja]]
+od = 2023-06-13
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "56923b215d46217e5d712f4fc9f9c4e79d8617c1c2f00aa726cc9084c9c41cc9"
+tresc = "9b)\nprzechowywać dokumentację pracowniczą w sposób gwarantujący zachowanie jej poufności,\nintegralności, kompletności oraz dostępności, w warunkach niegrożących uszkodzeniem\nlub zniszczeniem przez okres zatrudnienia, a także przez okres 10 lat, licząc od końca\nroku kalendarzowego, w którym stosunek pracy uległ rozwiązaniu lub wygasł, chyba że\nodrębne przepisy przewidują dłuższy okres przechowywania dokumentacji pracowniczej;"

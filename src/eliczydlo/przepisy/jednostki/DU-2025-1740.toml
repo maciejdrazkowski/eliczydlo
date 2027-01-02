@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "§ 2"
+
+[[jednostka.wersja]]
+od = 2025-12-09
+eli_tekstu = "DU/2025/1740"
+stan_prawny = 2025-12-09
+sha256 = "6da7f17feb1964777eaf2073af6ffd0e2fb804436653c6828f6e5c0f7b9795ec"
+tresc = "§ 2. Obowiązku wystawiania faktur ustrukturyzowanych nie ma w przypadku:\n1) świadczenia usług przejazdu autostradą płatną, udokumentowanych fakturami zawierającymi zakres danych węższy niż określony w art. 106e ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, zwanej dalej „ustawą”, zgodnie z przepisami wydanymi na podstawie art. 106o ustawy, wystawianymi przez podatników podatku od towarów i usług uprawnionych do świadczenia tych usług oraz przez podmioty działające w imieniu i na rzecz podatnika lub upoważnione przez niego osoby trzecie;\n2) świadczenia usług przewozu osób na dowolną odległość: kolejami normalnotorowymi, taborem samochodowym, statkami pełnomorskimi, środkami transportu żeglugi śródlądowej i przybrzeżnej, promami, samolotami i śmigłowcami, udokumentowanych fakturami w formie biletu jednorazowego zawierającymi zakres danych węższy niż określony w art. 106e ustawy, zgodnie z przepisami wydanymi na podstawie art. 106o ustawy, wystawianymi przez podatników podatku od towarów i usług uprawnionych do świadczenia tych usług oraz przez podmioty działające w imieniu i na rzecz podatnika lub upoważnione przez niego osoby trzecie;\n3) świadczenia usług w zakresie kontroli i nadzoru ruchu lotniczego, za które są pobierane opłaty trasowe, udokumentowanych fakturami wystawianymi za okresy miesięczne przez Centralne Biuro Opłat Trasowych (CRCO) Europejskiej Organizacji do Spraw Bezpieczeństwa Żeglugi Powietrznej (EUROCONTROL) w imieniu Polskiej Agencji Żeglugi Powietrznej;\n4) świadczenia usług zwolnionych od podatku od towarów i usług na podstawie art. 43 ust. 1 pkt 7 i 37–41 ustawy, udokumentowanych fakturami zawierającymi zakres danych węższy niż określony w art. 106e ustawy, zgodnie z przepisami wydanymi na podstawie art. 106o ustawy;\n5) dostawy towarów i świadczenia usług, udokumentowanych fakturami wystawianymi przez nabywcę towarów lub usług zgodnie z art. 106d ust. 1 ustawy, jeżeli nabywca towarów lub usług nie jest zidentyfikowany na potrzeby danej czynności za pomocą numeru identyfikacji podatkowej (NIP);\n6) dostawy towarów i świadczenia usług, udokumentowanych fakturami wystawianymi przez nabywcę towarów lub usług zgodnie z art. 106d ust. 1 ustawy, jeżeli podatnik, który upoważnił nabywcę towarów lub usług do wystawiania faktur w jego imieniu i na jego rzecz, nie jest zidentyfikowany na potrzeby danej czynności za pomocą numeru identyfikacji podatkowej (NIP)."
+
+[[jednostka]]
 jednostka = "§ 2 pkt 1"
 
 [[jednostka.wersja]]

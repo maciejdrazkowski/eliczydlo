@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 34"
+
+[[jednostka.wersja]]
+od = 2019-12-31
+eli_tekstu = "DU/2019/2544"
+stan_prawny = 2019-12-31
+sha256 = "64b9bc5fe27a49d1de3c56e6430c3d93e686c17f81cd888421c017195f4e975e"
+tresc = "§ 34.\n\nRozporządzenie wchodzi w życie z dniem 1 stycznia 2020 r.4) Niniejsze rozporządzenie było poprzedzone rozporządzeniem Ministra Finansów z dnia 26 sierpnia 2003 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów (Dz. U. z 2017 r. poz. 728 oraz z 2018 r. poz. 1779), które traci moc z dniem wejścia w życie niniejszego rozporządzenia, zgodnie z art. 49 ustawy z dnia 9 listopada 2018 r. o zmianie niektórych ustaw w celu wprowadzenia uproszczeń dla przedsiębiorców w prawie podatkowym i gospodarczym (Dz. U. poz. 2244).\n\n1)\n\nMinister Finansów kieruje działem administracji rządowej - finanse publiczne, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa Rady Ministrów z dnia 18 listopada 2019 r. w sprawie szczegółowego zakresu działania Ministra Finansów (Dz. U. poz. 2265).\n\n2)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2019 r. poz. 1358, 1394, 1495, 1622, 1649, 1655, 1726, 1751, 1798, 1818, 1834, 1835, 1978, 2020, 2166, 2200 i 2473.\n\n3)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2018 r. poz. 2193, 2215, 2244, 2354, 2392 i 2433 oraz z 2019 r. poz. 675, 1018, 1495, 1520, 1751, 1818, 2166 i 2200.\n\n4)\n\nNiniejsze rozporządzenie było poprzedzone rozporządzeniem Ministra Finansów z dnia 26 sierpnia 2003 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów (Dz. U. z 2017 r. poz. 728 oraz z 2018 r. poz. 1779), które traci moc z dniem wejścia w życie niniejszego rozporządzenia, zgodnie z art. 49 ustawy z dnia 9 listopada 2018 r. o zmianie niektórych ustaw w celu wprowadzenia uproszczeń dla przedsiębiorców w prawie podatkowym i gospodarczym (Dz. U. poz. 2244)."

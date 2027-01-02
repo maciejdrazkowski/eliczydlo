@@ -12,6 +12,46 @@ sha256 = "e0b80af8368cf83e462b890a82581527bb782bc4f98168e17fa1ffc90a6ac2f4"
 tresc = "1) w art. 26:\na) w ust. 1:\n– uchyla się pkt 6a,\n– w pkt 9 lit. c otrzymuje brzmienie:\n„c) krwiodawstwa realizowanego przez honorowych dawców krwi na podstawie ustawy z dnia 22 sierpnia 1997 r. o publicznej służbie krwi, w wysokości iloczynu podwojonej kwoty rekompensaty określonej przepisami wydanymi na podstawie art. 11 ust. 2 tej ustawy i liczby litrów oddanej krwi lub jej składników,”,\nb) uchyla się ust. 6h;"
 
 [[jednostka]]
+jednostka = "art. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "1a088b1ee2f4cda819f2e6013e50bb79d4832b8e4f586ff5b21694de6442424b"
+tresc = "2) uchyla się art. 26gb;"
+
+[[jednostka]]
+jednostka = "art. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "dc44d0f38868bdbf8603cd8627b1499a450c75fb3321faacc8d1fbad5473f979"
+tresc = "4) w art. 52jb:\na) po ust. 2 dodaje się ust. 2a w brzmieniu:\n„2a. W przypadku środków trwałych i wartości niematerialnych i prawnych podlegających amortyzacji za koszty uzyskania przychodów poniesione na robotyzację uznaje się dokonywane w danym roku podatkowym, zaliczane do kosztów uzyskania przychodów, odpisy amortyzacyjne od tych środków trwałych oraz wartości niematerialnych i prawnych.”,\nb) w ust. 5 wyrazy „w latach 2022–2026” zastępuje się wyrazami „w latach 2022–2036”,\nc) uchyla się ust. 5a."
+
+[[jednostka]]
+jednostka = "art. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "80684bafd88d04eecca009a98c96cc1c88f7e05ce09a9680171ad018d4c12e94"
+tresc = "1) uchyla się art. 18eb;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "fe2ab01028ac1d52fe649fed65ff654c31553aa6d48ef02bf60faaf552bc039b"
+tresc = "2) w art. 38eb:\na) po ust. 2 dodaje się ust. 2a w brzmieniu:\n„2a. W przypadku środków trwałych i wartości niematerialnych i prawnych podlegających amortyzacji za koszty uzyskania przychodów poniesione na robotyzację uznaje się dokonywane w danym roku podatkowym, zaliczane do kosztów uzyskania przychodów, odpisy amortyzacyjne od tych środków trwałych oraz wartości niematerialnych i prawnych.”,\nb) ust. 5 otrzymuje brzmienie:\n„5. Odliczenie, o którym mowa w ust. 1, ma zastosowanie do kosztów uzyskania przychodów poniesionych na robotyzację od początku roku podatkowego, który rozpoczął się w 2022 r., do końca roku podatkowego, który rozpoczął się w 2036 r.”,\nc) uchyla się ust. 5a."
+
+[[jednostka]]
 jednostka = "art. 3 pkt 1"
 
 [[jednostka.wersja]]
@@ -20,6 +60,16 @@ eli_tekstu = "DU/2026/1541"
 stan_prawny = 2026-11-24
 sha256 = "95d08127d9644e9670d387d75ef691c6b18ec279298671bfeb299311f4b13880"
 tresc = "1) w ust. 1 wyrazy „art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5–6a i 9” zastępuje się wyrazami „art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5, 6 i 9”;"
+
+[[jednostka]]
+jednostka = "art. 4 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "87b557193ed4970a33c533434771061e54e180444d9c9c8a1f0bce183d48ede7"
+tresc = "1. Przepisy ustaw zmienianych w art. 1–3, w brzmieniu nadanym niniejszą ustawą, mają zastosowanie do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
 
 [[jednostka]]
 jednostka = "art. 5 ust. 1"
@@ -40,6 +90,26 @@ eli_tekstu = "DU/2026/1541"
 stan_prawny = 2026-11-24
 sha256 = "013c212f3b4ebd84fc4dc34c5e340ab2c4923ee0700a66dc7cd673d823c1cf4f"
 tresc = "2. Przepis ust. 1 stosuje się odpowiednio do podatników, którzy skorzystali z odliczenia, o którym mowa w art. 26 ust. 1 pkt 6a ustawy zmienianej w art. 1, na podstawie art. 11 ust. 1 ustawy zmienianej w art. 3, w brzmieniu dotychczasowym."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "6b0126d6b4035472db683dfe0df17d9c667caf1cfb891def56bbdd39c36dbfa4"
+tresc = "1. W przypadku podatników podatku dochodowego od osób fizycznych do kosztów, o których mowa w art. 26gb ustawy zmienianej w art. 1, poniesionych przed dniem 1 stycznia 2027 r., stosuje się przepisy dotychczasowe."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "1efbeed4eadbfbbc5dbe95e5376ba68629489e3c6749116f178bc8ab3d2c11ae"
+tresc = "2. W przypadku podatników podatku dochodowego od osób prawnych do kosztów, o których mowa w art. 18eb ustawy zmienianej w art. 2, poniesionych przed pierwszym dniem roku podatkowego rozpoczynającego się po dniu 31 grudnia 2026 r., stosuje się przepisy dotychczasowe."
 
 [[jednostka]]
 jednostka = "art. 8"

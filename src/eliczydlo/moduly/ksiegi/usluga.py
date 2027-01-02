@@ -60,11 +60,24 @@ from eliczydlo.moduly.ksiegi.usluga_polityka import (
     ustal_polityke,
     ustaw_osobe,
 )
+from eliczydlo.moduly.ksiegi.usluga_zestawienie import (
+    KODY_ODMOW as KODY_ODMOW_ZESTAWIENIA,
+    dekrety_okresu,
+    dziennik,
+    karta_konta,
+    karta_konta_csv,
+    konta_z_saldami,
+    liczba_wpisow,
+    salda_pomocnicze,
+    uzgodnij,
+    zestawienie_obrotow_i_sald,
+)
 from eliczydlo.moduly.ksiegi.usluga_rozliczenie import (
     KODY_ODMOW as KODY_ODMOW_ROZLICZENIA,
     zapisz_rate,
     zapisz_rezerwe_kosztu,
 )
+from eliczydlo.moduly.ksiegi.usluga_wydruk import wydruk_ksiegi
 
 # Kody odmów, które moduł zgłasza sam. Kod z bazy (`baza.okres_zamkniety`) należy do silnika bazy.
 KODY_ODMOW: tuple[str, ...] = (
@@ -89,6 +102,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_DEKRETU,
     *KODY_ODMOW_REGUL_DEKRETU,
     *KODY_ODMOW_ROZLICZENIA,
+    *KODY_ODMOW_ZESTAWIENIA,
 )
 
 __all__ = [
@@ -139,4 +153,14 @@ __all__ = [
     "zakoncz_okres",
     "zakoncz_okres_w_transakcji",
     "zmien_konto",
+    "dekrety_okresu",
+    "dziennik",
+    "karta_konta",
+    "karta_konta_csv",
+    "konta_z_saldami",
+    "liczba_wpisow",
+    "salda_pomocnicze",
+    "uzgodnij",
+    "zestawienie_obrotow_i_sald",
+    "wydruk_ksiegi",
 ]

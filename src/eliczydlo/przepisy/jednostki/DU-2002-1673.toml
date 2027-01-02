@@ -30,6 +30,16 @@ sha256 = "3f7bcf1c5aae9a9446c1e80c42440d0d3970dad93315690aa6f4f010199054b4"
 tresc = "2. Stopę procentową składki na ubezpieczenie wypadkowe dla płatnika składek zgłaszającego do ubezpieczenia wypadkowego co najmniej 10 ubezpieczonych ustala Zakład jako iloczyn stopy procentowej składki na ubezpieczenie wypadkowe określonej dla grupy działalności, do której należy płatnik składek, i wskaźnika korygującego ustalonego dla płatnika składek, z zastrzeżeniem art. 33."
 
 [[jednostka]]
+jednostka = "art. 28 ust. 3"
+
+[[jednostka.wersja]]
+od = 2022-10-26
+eli_tekstu = "DU/2022/2189"
+stan_prawny = 2022-10-26
+sha256 = "dc2938559ccd281b2fd33f387530d30557b24a58e9aa594e33046f85fb09e5dc"
+tresc = "3. Liczbę ubezpieczonych, o których mowa w ust. 1 i 2, ustala się jako iloraz\nsumy ubezpieczonych podlegających ubezpieczeniu wypadkowemu w ciągu\nposzczególnych miesięcy poprzedniego roku kalendarzowego i liczby miesięcy, przez\nktóre płatnik składek był w poprzednim roku kalendarzowym zgłoszony w Zakładzie\nco najmniej 1 dzień."
+
+[[jednostka]]
 jednostka = "art. 31 ust. 6"
 
 [[jednostka.wersja]]

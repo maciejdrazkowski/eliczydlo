@@ -1,0 +1,20 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1"
+
+[[jednostka.wersja]]
+od = 2003-08-01
+do = 2025-03-31
+eli_tekstu = "DU/2003/1268"
+stan_prawny = 2003-08-01
+sha256 = "e3349a4690f27fcf76767e41990f7f0d8b5917b5f349c3d0f435070926c8fb98"
+tresc = "1. Renta socjalna wynosi 84% kwoty najniższej renty z tytułu całkowitej\nniezdolności do pracy określonej w ustawie o emeryturach i rentach z Funduszu\nUbezpieczeń Społecznych."
+
+[[jednostka.wersja]]
+od = 2025-04-01
+eli_tekstu = "DU/2025/420"
+stan_prawny = 2025-04-01
+sha256 = "d66f6685bf78d556daf3e4a1040b85b223f579398039f98666a0c2aeefd824fb"
+tresc = "1. Renta socjalna wynosi 100 % kwoty najniższej renty z tytułu całkowitej niezdolności do pracy ustalonej\ni podwyższonej zgodnie z ustawą o emeryturach i rentach z Funduszu Ubezpieczeń Społecznych."

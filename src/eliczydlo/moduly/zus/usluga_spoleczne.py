@@ -95,8 +95,9 @@ def _miesiac(
         )
     cechy = k.firma.na_dzien(miesiac.do)
     dane = _dane(k, osoba_id, miesiac, okna, skladkowe, narastanie)
-    if skladkowe and dane.podstawa is not None and dane.podstawa.rodzaj is RodzajPodstawy.MZP:
-        # Limit miesięcy Małego ZUS Plus sprawdza się przed składką, by wyczerpanie dało odmowę, a nie zaniżoną składkę.
+    if skladkowe and dane.podstawa.rodzaj is RodzajPodstawy.MZP:
+        # Limit miesięcy Małego ZUS Plus sprawdza się przed składką, by wyczerpanie dało odmowę.
+        # Zaniżona składka byłaby po cichu błędna.
         policz(
             WYBOR_LIMIT_MZP,
             DaneLimituMzp(usluga_mzp.miesiace_mzp(k, osoba_id, miesiac), miesiac),
@@ -130,10 +131,12 @@ def _dane(
 ) -> DaneSkladek:
     if not skladkowe:
         # Miesiąc bez emerytalnego i rentowego: reguła zwraca zera, więc tytuł nie jest potrzebny.
+        # Bez okna tytułu nie ma, więc tytuł zostaje `None`; składki i tak wychodzą zerowe.
         tytul = okna[0].rodzaj if okna else None
+        brak = DanePodstawy(RodzajPodstawy.PELNA, miesiac, 0, 0, None, None, False)
         return DaneSkladek(
             tytul=tytul,
-            podstawa=None,
+            podstawa=brak,
             er=False,
             chorobowe=any(o.chorobowe for o in okna),
             wypadkowe=any(o.wypadkowe for o in okna),

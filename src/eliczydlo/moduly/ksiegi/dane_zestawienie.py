@@ -1,6 +1,7 @@
 """Dane zestawień ksiąg: dziennik, karta konta, zestawienie obrotów i sald, salda pomocnicze i uzgodnienie.
 
-Kwoty są w `Decimal` w złotych. Saldo karty i wierszy dziennika to Wn minus Ma, więc dodatnie znaczy stronę Wn.
+Kwoty są w `Decimal` w złotych. Saldo to Wn minus Ma, więc dodatnie znaczy stronę Wn.
+Klasy `Pokaz...` są poleceniami odczytu, a pozostałe to wiersze i wyniki usługi zestawień.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from eliczydlo.silnik.okres import Okres
 
 class FiltrDziennika(Enum):
     WSZYSTKIE = auto()
-    # Pokazuje wiersze dekretów, które mają storno. Storno samo nie jest na liście.
+    # Zapisy dekretów, które mają storno. Sumy i liczniki zostają za cały okres.
     STORNOWANE = auto()
     BEZ_DOWODU = auto()
 
@@ -36,7 +37,7 @@ class KsiegaPomocnicza(Enum):
 
 @dataclass(frozen=True, slots=True)
 class PokazDziennik:
-    """Miesiąc albo cały rok. Filtr zmienia tylko listę wierszy, a sumy zostają za cały okres."""
+    """Miesiąc albo cały rok. Filtr zmienia tylko listę wierszy."""
 
     okres: Okres
     filtr: FiltrDziennika = FiltrDziennika.WSZYSTKIE
@@ -131,9 +132,9 @@ class WierszZestawienia:
 class Zestawienie:
     okres: Okres
     wiersze: tuple[WierszZestawienia, ...]
-    # Sumy kolumn; konto pusty, nazwa „Razem”.
+    # Sumy kolumn: konto jest pusty napis, a nazwa „Razem”.
     razem: WierszZestawienia
-    # Prawda, gdy poprzedni rok nie jest zamknięty, więc wynik jest w saldzie otwarcia konta wyniku finansowego.
+    # Prawda, gdy poprzedni rok nie jest zamknięty, więc jego wynik jest w saldzie otwarcia konta 860.
     bo_wstepny: bool
 
 

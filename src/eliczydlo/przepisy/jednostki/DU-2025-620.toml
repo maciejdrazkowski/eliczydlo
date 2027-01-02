@@ -2,6 +2,46 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 2 pkt 28"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "af24f57b4a97130679d8be870fffc93c5aa3fbd788d595349cbabc3ff0c6991a"
+tresc = "28) pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika;"
+
+[[jednostka]]
+jednostka = "art. 259 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "563a9c863fa18250d8a0b8763e0a4a67a83bc835bee1e196dc39fc033459ccd1"
+tresc = "1) pracodawcy oraz inne jednostki organizacyjne za:\na) osoby pozostające w stosunku pracy lub stosunku służbowym,\nb) osoby wykonujące pracę na podstawie umowy o pracę nakładczą,\nc) osoby wykonujące pracę na podstawie umowy agencyjnej lub umowy zlecenia albo innej umowy o świadczenie usług, do której zgodnie z przepisami ustawy z dnia 23 kwietnia 1964 r. – Kodeks cywilny stosuje się przepisy dotyczące zlecenia, oraz za osoby z nimi współpracujące, z wyłączeniem osób świadczących pracę na podstawie umowy uaktywniającej, o której mowa w art. 50 ustawy z dnia 4 lutego 2011 r. o opiece nad dziećmi w wieku do lat 3,\nd) osoby wykonujące pracę w okresie odbywania kary pozbawienia wolności lub tymczasowego aresztowania,\ne) osoby pobierające stypendia sportowe,\nf) osoby otrzymujące świadczenie socjalne przysługujące na urlopie energetycznym lub urlopie górniczym,\ng) żołnierzy zawodowych oraz funkcjonariuszy niespełniających warunków do nabycia prawa do emerytury lub renty inwalidzkiej określonych w przepisach o zaopatrzeniu emerytalnym żołnierzy zawodowych oraz ich rodzin oraz przepisach o zaopatrzeniu emerytalnym funkcjonariuszy Policji, Agencji Bezpieczeństwa Wewnętrznego, Agencji Wywiadu, Służby Kontrwywiadu Wojskowego, Służby Wywiadu Wojskowego, Centralnego Biura Antykorupcyjnego, Straży Granicznej, Straży Marszałkowskiej, Służby Ochrony Państwa, Państwowej Straży Pożarnej, Służby Celno-Skarbowej i Służby Więziennej oraz ich rodzin, za których, po zwolnieniu ze służby lub rozwiązaniu stosunku pracy, odprowadzono składkę na ubezpieczenia emerytalne i rentowe od uposażenia lub wynagrodzenia wypłaconego w okresie służby lub stosunku pracy na podstawie odrębnych przepisów,\nh) funkcjonariuszy, którzy w chwili zwolnienia ze służby spełniają jedynie warunki do nabycia prawa do policyjnej renty inwalidzkiej, w przypadku przekazania składek na ubezpieczenia emerytalne i rentowe,\ni) członków rad nadzorczych wynagradzanych z tytułu pełnienia tej funkcji;"
+
+[[jednostka]]
+jednostka = "art. 259 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "43d7163e3d7edcddb65bc4389d3c64c4862a47bf7db7c373ad4b216f5b48a564"
+tresc = "2. W przypadku gdy kwoty, o których mowa w ust. 1, pochodzą z różnych źródeł, obowiązek opłacania składek na Fundusz Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru składek, ustalona zgodnie z ust. 1, wynosi co najmniej minimalne wynagrodzenie za pracę."
+
+[[jednostka]]
+jednostka = "art. 259 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "131371fa0b8175ccd562b5601f7ee9471b2776f193e78ca38a9300fe5c668fba"
+tresc = "3. Osoba, do której ma zastosowanie przepis ust. 2, składa stosowne oświadczenie każdemu pracodawcy lub w terenowej jednostce organizacyjnej Zakładu Ubezpieczeń Społecznych, jeżeli sama opłaca składki na ubezpieczenia społeczne."
+
+[[jednostka]]
 jednostka = "art. 260"
 
 [[jednostka.wersja]]
@@ -50,6 +90,16 @@ eli_tekstu = "DU/2026/1575"
 stan_prawny = 2026-11-04
 sha256 = "fd8f60e3fa355242c822e05e4ea12fd426d3f9e090a079937f0f0ccb30f50bc6"
 tresc = "Art. 263. Pracodawcy nie opłacają składek na Fundusz Pracy za zatrudnionych pracowników powracających z urlopu macierzyńskiego, uzupełniającego urlopu macierzyńskiego, urlopu na warunkach urlopu macierzyńskiego, urlopu rodzicielskiego lub urlopu wychowawczego w okresie 36 miesięcy, począwszy od pierwszego miesiąca po powrocie z urlopu macierzyńskiego, uzupełniającego urlopu macierzyńskiego, urlopu na warunkach urlopu macierzyńskiego, urlopu rodzicielskiego lub urlopu wychowawczego."
+
+[[jednostka]]
+jednostka = "art. 265 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "24a0214471b9174df5cea0405a7c512943238ff8890894ec66c61653ea47f48f"
+tresc = "1. Obowiązkowe składki na Fundusz Pracy opłaca się za okres trwania obowiązkowych ubezpieczeń emerytalnego i rentowych w trybie i na zasadach przewidzianych dla składek na ubezpieczenia społeczne."
 
 [[jednostka]]
 jednostka = "art. 461"

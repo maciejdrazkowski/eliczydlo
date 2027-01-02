@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 13 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "5c0d525ffae007c615cd637724e1f27c73b0e6fc461352361afa48884e758336"
+tresc = "1) mikroprzedsiębiorcy, o którym mowa w art. 7 ust. 1 pkt 1 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców (Dz. U. z 2025 r. poz. 1480, 1795 i 1826), jeżeli wszystkie osoby zatrudnione złożą podmiotowi zatrudniającemu deklarację, o której mowa w art. 23 ust. 2 – przepisy art. 23 ust. 5 i 6 stosuje się odpowiednio;"
+
+[[jednostka]]
 jednostka = "art. 144 pkt 4"
 
 [[jednostka.wersja]]
@@ -10,6 +20,66 @@ eli_tekstu = "DU/2026/192"
 stan_prawny = 2026-02-10
 sha256 = "66624deef03289ce81d89209d57c91a3cea9e2259bc5b3dfbba93e04029521e8"
 tresc = "4) art. 23 ust. 5 i 6, który wchodzi w życie z dniem 1 stycznia 2023 r. 9) Artykuł 123 zawiera zmiany do ustawy z dnia 20 kwietnia 2004 r. o pracowniczych programach emerytalnych."
+
+[[jednostka]]
+jednostka = "art. 15 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "a29ac626ffbc6860e953aefef0a568fe31e769d2c80a7f90cbc74bf859f6057d"
+tresc = "1. Podmiot zatrudniający nie zawiera umowy o prowadzenie PPK w imieniu i na rzecz osoby zatrudnionej, która najpóźniej w pierwszym dniu zatrudnienia ukończyła 70. rok życia."
+
+[[jednostka]]
+jednostka = "art. 15 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "9e96e8eb2e66eb4ca46be54d91946f3840507b0a2f4714fac13a47cc2a3a0376"
+tresc = "2. Podmiot zatrudniający zawiera umowę o prowadzenie PPK w imieniu i na rzecz osoby zatrudnionej, która ukończyła 55. rok życia i nie ukończyła 70. roku życia, wyłącznie na jej wniosek. Podmiot zatrudniający jest obowiązany do poinformowania osoby zatrudnionej, o której mowa w zdaniu pierwszym, o możliwości złożenia wniosku."
+
+[[jednostka]]
+jednostka = "art. 16 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "d275a965569f41afc5907d345edc74104cae9e705d138b39dee21a51e0a4aa63"
+tresc = "1. Podmiot zatrudniający zawiera umowę o prowadzenie PPK w imieniu i na rzecz osoby zatrudnionej niewcześniej niż po upływie 14 dni zatrudnienia i niepóźniej niż do 10 dnia miesiąca następującego po miesiącu, w którym upłynął termin 3 miesięcy zatrudnienia, chyba że osoba zatrudniona zadeklaruje przed upływem tego terminu niedokonywanie wpłat do PPK, na podstawie deklaracji, złożonej w formie pisemnej podmiotowi zatrudniającemu, albo przestanie być w stosunku do tego podmiotu zatrudniającego osobą zatrudnioną. Do deklaracji, o których mowa w zdaniu poprzednim, przepis art. 23 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 2 ust. 1 pkt 18"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "2acd9ec0047aade8a81488fffd1a3b822df9f7b0b8e21563200ee1ec57ff595c"
+tresc = "18) osoby zatrudnione:\na) pracowników, o których mowa w art. 2 ustawy z dnia 26 czerwca 1974 r.\n– Kodeks pracy (Dz. U. z 2025 r. poz. 277, 807, 1423 i 1661 oraz z 2026 r. poz. 25), z wyjątkiem pracowników przebywających na urlopach górniczych i urlopach dla pracowników zakładu przeróbki mechanicznej węgla, o których mowa w art. 11b i art. 11ba ustawy z dnia 7 września 2007 r. o funkcjonowaniu górnictwa węgla kamiennego (Dz. U. z 2024 r. poz. 1383 oraz z 2025 r. poz. 1822), oraz młodocianych w rozumieniu art. 190 § 1 ustawy z dnia 26 czerwca 1974 r. – Kodeks pracy,\nb) osoby fizyczne wykonujące pracę nakładczą, które ukończyły 18. rok życia, o których mowa w przepisach wykonawczych wydanych na podstawie art. 303 § 1 ustawy z dnia 26 czerwca 1974 r. – Kodeks pracy,\nc) członków rolniczych spółdzielni produkcyjnych lub spółdzielni kółek rolniczych, o których mowa w art. 138 i art. 180 ustawy z dnia 16 września 1982 r. – Prawo spółdzielcze (Dz. U. z 2024 r. poz. 593 oraz z 2025 r. poz. 1556),\nd) osoby fizyczne, które ukończyły 18. rok życia, wykonujące pracę na podstawie umowy agencyjnej lub umowy zlecenia albo innej umowy o świadczenie usług, do której zgodnie z art. 750 ustawy z dnia 23 kwietnia 1964 r. – Kodeks cywilny stosuje się przepisy dotyczące zlecenia,\ne) członków rad nadzorczych wynagradzanych z tytułu pełnienia tych funkcji,\nf) osoby wskazane w lit. a–d przebywające na urlopach wychowawczych lub pobierające zasiłek macierzyński lub zasiłek w wysokości zasiłku macierzyńskiego\n– podlegające obowiązkowo ubezpieczeniom emerytalnemu i rentowym z tych tytułów w Rzeczypospolitej Polskiej, w rozumieniu ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych (Dz. U. z 2025 r. poz. 350, z późn. zm.);"
+
+[[jednostka]]
+jednostka = "art. 23 ust. 11"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "7247bdfccb1507dace219f13289d725c108a4a1468ec1e698d286506b4d18ad7"
+tresc = "11. W przypadku, o którym mowa w ust. 10, wpłat do PPK dokonuje się, począwszy od miesiąca następującego po miesiącu, w którym złożono wniosek o dokonywanie wpłat do PPK."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "b5d3a942265827c1daca217b0b3557e69ce9c52967d63568f1343d9047470564"
+tresc = "2. Uczestnik PPK może zrezygnować z dokonywania wpłat do PPK na podstawie deklaracji złożonej podmiotowi zatrudniającemu w formie pisemnej. Deklaracja zawiera dane dotyczące podmiotu zatrudniającego i uczestnika PPK oraz oświadczenie uczestnika PPK o posiadaniu przez niego wiedzy o konsekwencjach jej złożenia. Rezygnacja z dokonywania wpłat do PPK nie wymaga zmiany umowy o prowadzenie PPK."
 
 [[jednostka]]
 jednostka = "art. 23 ust. 5"
@@ -22,6 +92,36 @@ sha256 = "38231f85b30ea74ffb63641a7f32f15a92bee6aba2c5611eec4a7f1a410463bf"
 tresc = "5. Co 4 lata, w terminie do ostatniego dnia lutego danego roku, podmiot zatrudniający informuje uczestnika PPK, który złożył deklarację, o której mowa w ust. 2, o ponownym dokonywaniu wpłat za tego uczestnika zgodnie z ust. 6."
 
 [[jednostka]]
+jednostka = "art. 23 ust. 6"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "168c15c8a761797f8d2a3c8da8a42f083c4e503d186c06e405ed2bef9627ae4a"
+tresc = "6. Co 4 lata, od dnia 1 kwietnia, podmiot zatrudniający dokonuje wpłat za uczestnika PPK, o którym mowa w ust. 2, chyba że uczestnik PPK ponownie zrezygnuje z dokonywania wpłat do PPK, składając podmiotowi zatrudniającemu deklarację, o której mowa w ust. 2. Przepis ust. 4 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 8"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "8a5e49c27a51e6c9c6f886f827aa1acf36e91cfaeef771343f252397f2dd56bb"
+tresc = "8. Podmiot zatrudniający nie dokonuje wpłat za uczestnika PPK, jeżeli uczestnik PPK po złożeniu deklaracji, o której mowa w ust. 2, a przed dniem 1 kwietnia, o którym mowa w ust. 6, ukończył 70. rok życia. Do takiego uczestnika PPK przepisu ust. 5 nie stosuje się."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 9"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "ad70e3f794f470e8fe39e0bb0d84f9989aa00ce49e48c0b22799f213ca5f9a3a"
+tresc = "9. Podmiot zatrudniający dokonuje zgodnie z ust. 6 wpłat za uczestnika PPK, który po złożeniu deklaracji, o której mowa w ust. 2, a przed dniem 1 kwietnia, o którym mowa w ust. 6, ukończył 55. rok życia, wyłącznie na wniosek tego uczestnika PPK złożony do ostatniego dnia lutego, o którym mowa w ust. 5."
+
+[[jednostka]]
 jednostka = "art. 26 ust. 1"
 
 [[jednostka.wersja]]
@@ -30,6 +130,16 @@ eli_tekstu = "DU/2026/192"
 stan_prawny = 2026-02-10
 sha256 = "d3c1ef7301a331c251da97169d9c0ccd3c1b8b66ccbe063fe50eb74eb709b1d6"
 tresc = "1. Wpłata podstawowa finansowana przez podmiot zatrudniający wynosi 1,5 % wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "69111d894ed2e867fc924da85135ccec7f264eca12a74c535d78298e04313f57"
+tresc = "2. Podmiot zatrudniający może zadeklarować w umowie o zarządzanie PPK dokonywanie wpłaty dodatkowej w wysokości do 2,5 % wynagrodzenia."
 
 [[jednostka]]
 jednostka = "art. 27 ust. 1"
@@ -42,6 +152,46 @@ sha256 = "7397af0ecd707cf58248c260a06b5e7613c70f70aa09848b5760e377675ed336"
 tresc = "1. Wpłata podstawowa finansowana przez uczestnika PPK wynosi 2 % wynagrodzenia, z zastrzeżeniem ust. 2."
 
 [[jednostka]]
+jednostka = "art. 27 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "132cba805e474359f610c5294670a3ec6845e08f94be197c34a7f451e0fd1573"
+tresc = "2. Wpłata podstawowa finansowana przez uczestnika PPK może wynosić mniej niż 2 % wynagrodzenia, ale niemniej niż 0,5 % wynagrodzenia, jeżeli wynagrodzenie uczestnika PPK osiągane z różnych źródeł w danym miesiącu nie przekracza kwoty odpowiadającej 1,2-krotności minimalnego wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 27 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "791a6c343962c5e2859ee3920279b44645fcc188bdd934e4b8f2e4681dbce400"
+tresc = "3. Uczestnik PPK może zadeklarować wpłatę dodatkową w wysokości do 2 % wynagrodzenia."
+
+[[jednostka]]
+jednostka = "art. 27 ust. 5"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "8375480386724b47ada83f3bd6d9a111a01961ab96bf371fca9eb79066b0ba87"
+tresc = "5. Podmiot zatrudniający nie uwzględnia deklaracji, o której mowa w ust. 4, albo zmiany deklaracji, o której mowa w ust. 6 pkt 1, w zakresie obniżenia zgodnie z ust. 2 wpłaty podstawowej, w każdym miesiącu, w którym wynagrodzenie uczestnika PPK osiągane w tym podmiocie zatrudniającym przekracza kwotę, o której mowa w ust. 2."
+
+[[jednostka]]
+jednostka = "art. 28 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "b1d555bfc0a407b5cb0dafa3ae121ded6b3479c8d9f3a8cb1b781736adb43b25"
+tresc = "1. Pierwsze wpłaty oblicza się i pobiera się od wynagrodzenia wypłaconego uczestnikowi PPK po powstaniu stosunku prawnego wynikającego z umowy o prowadzenie PPK. Pierwsze wpłaty są dokonywane w terminie do 15. dnia miesiąca następującego po miesiącu, w którym zostały obliczone i pobrane."
+
+[[jednostka]]
 jednostka = "art. 28 ust. 4"
 
 [[jednostka.wersja]]
@@ -50,3 +200,23 @@ eli_tekstu = "DU/2026/192"
 stan_prawny = 2026-02-10
 sha256 = "565687465da3c17e6e26750aa7e8546810add1a710c339761425874ea80d6067"
 tresc = "4. Wpłaty, o których mowa w ust. 2, dokonywane są w terminie do 15 dnia miesiąca następującego po miesiącu, w którym zostały obliczone i pobrane."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "044ac1e4b192aa2afcdff30f66656639257644c0629e57a2810873744e15e623"
+tresc = "1. Podmiot zatrudniający zawiera umowę o zarządzanie PPK, jeżeli zatrudnia co najmniej jedną osobę zatrudnioną, w imieniu której, zgodnie z przepisami rozdziału 3, jest obowiązany zawrzeć umowę o prowadzenie PPK."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-02-10
+eli_tekstu = "DU/2026/192"
+stan_prawny = 2026-02-10
+sha256 = "c77ef18c0faaf52a3ed7a8a3e1c4f440fab8537ee18cfb0e3d8fcde4f472415c"
+tresc = "1. Podmiot zatrudniający zawiera umowę o zarządzanie PPK niepóźniej niż na 10 dni roboczych przed dniem, w którym w stosunku do pierwszej osoby zatrudnionej jest obowiązany zawrzeć umowę o prowadzenie PPK, zgodnie z art. 16."

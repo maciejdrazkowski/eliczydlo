@@ -22,6 +22,76 @@ sha256 = "7586667a85208881249fd886ca3f8c31ed1cad79bc8ece935d4ac1b5166207c5"
 tresc = "§ 14. Zapisy w księdze dotyczące pozostałych przychodów są dokonywane na podstawie dowodów potwierdzających te przychody, najpóźniej do 20. dnia każdego miesiąca następującego po miesiącu uzyskania tych przychodów."
 
 [[jednostka]]
+jednostka = "§ 21 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "c3c21582e873dff3a595ac1bfe9fae2d9a7e99cbb300f3c1a7198c68c93c3328"
+tresc = "2. Spis z natury zawiera co najmniej następujące dane: imię i nazwisko właściciela zakładu (nazwę firmy), datę sporządzenia spisu z natury, numer kolejny pozycji arkusza spisu z natury, szczegółowe określenie składników wymienionych w § 20, jednostkę miary, ilość stwierdzoną w czasie spisu z natury, cenę w złotych i groszach za jednostkę miary, wartość wynikającą z przemnożenia ilości składników wymienionych w § 20 przez ich cenę jednostkową, łączną wartość spisu z natury oraz klauzulę „Spis zakończono na pozycji ...”, podpis właściciela zakładu (wspólników), z tym że przy prowadzeniu:\n1) księgarń i antykwariatów księgarskich – spisem z natury można obejmować jedną pozycją wydawnictwa o tej samej cenie, bez względu na nazwę i nazwisko autora, z podziałem na książki, broszury, albumy i inne;\n2) działalności kantorowej – spisem z natury należy objąć niesprzedane wartości dewizowe;\n3) działów specjalnych produkcji rolnej – spisem z natury należy objąć niezużyte w toku produkcji materiały (surowce) oraz ilość zwierząt według gatunków z podziałem na grupy."
+
+[[jednostka]]
+jednostka = "§ 21 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "9244d5ec32047553fa82aec1e3ab0b2ad502af9c489b377750b69e2099278792"
+tresc = "3. Spis z natury obejmuje również towary stanowiące własność podatnika, znajdujące się w dniu sporządzenia spisu z natury poza zakładem podatnika, a także towary obce znajdujące się w zakładzie podatnika. Towary obce nie podlegają wycenie; wystarczające jest ilościowe ich ujęcie w spisie z natury z podaniem, czyją stanowią własność."
+
+[[jednostka]]
+jednostka = "§ 22 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "712217b0d8d03ea54012f558c6bdb1b03e7cf0298acc8d66ac1b7eeea4b16168"
+tresc = "1. Podatnik jest obowiązany wycenić materiały (surowce) i towary handlowe objęte spisem z natury według cen zakupu lub nabycia albo według cen rynkowych z dnia sporządzenia spisu, jeżeli są one niższe od cen zakupu lub nabycia; spis z natury półwyrobów, wyrobów gotowych i braków własnej produkcji wycenia się według kosztów wytworzenia, a odpadów użytkowych, które w toku działalności utraciły swoją pierwotną wartość użytkową, wycenia się według wartości wynikającej z oszacowania uwzględniającego ich przydatność do dalszego użytkowania."
+
+[[jednostka]]
+jednostka = "§ 22 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "1d596bbaa5653fef293ecb66d1e09829346cc8f1dc7f61fe443398aa2a8ea6c0"
+tresc = "2. Spis z natury niesprzedanych wartości dewizowych wycenia się według cen zakupu z dnia sporządzenia spisu z natury, a w dniu kończącym rok podatkowy – według cen zakupu, jednak w wysokości nie większej niż kurs średni ogłaszany przez Narodowy Bank Polski w dniu kończącym rok podatkowy."
+
+[[jednostka]]
+jednostka = "§ 22 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "f156dd5f2f20fa856276120367387a0aa8f50230b739bcdffdae5a69cc722975"
+tresc = "3. Przy działalności usługowej i budowlanej produkcję niezakończoną wycenia się według kosztów wytworzenia, z tym że nie może to być wartość mniejsza od kosztów materiałów (surowców) bezpośrednich zużytych do produkcji niezakończonej.  Dziennik Ustaw –7– Poz. 1299"
+
+[[jednostka]]
+jednostka = "§ 22 ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "765bc416c60b0e4bb60be3d9e09ab9064a67380b9288ca3fbf4d767ba07e712c"
+tresc = "4. Produkcję zwierzęcą objętą spisem z natury wycenia się według cen rynkowych z dnia sporządzenia spisu z natury, z uwzględnieniem gatunku, grupy i wagi zwierząt."
+
+[[jednostka]]
+jednostka = "§ 22 ust. 5"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "a5273f69aaf8f351762e15786227ee3753c76fb688bb76a358152084f7371ca3"
+tresc = "5. Wartość spisu z natury, wycenionego zgodnie z ust. 1–4 i 8, pomniejsza się o:\n1) wysokość zmniejszenia kosztów uzyskania przychodów lub zwiększenia przychodów na podstawie art. 22p ustawy o podatku dochodowym, jeżeli zmniejszenie kosztów uzyskania przychodów lub zwiększenie przychodów było związane z zaliczeniem do kosztów uzyskania przychodów wydatków dotyczących towarów handlowych, materiałów (surowców) podstawowych i pomocniczych, półwyrobów, produkcji w toku, wyrobów gotowych, braków i odpadów, objętych tym spisem; pomniejszenia dokonuje się o tę część zmniejszenia kosztów uzyskania przychodów lub zwiększenia przychodów, która przypada na towary handlowe, materiały (surowce) podstawowe i pomocnicze, półwyroby, produkcję w toku, wyroby gotowe, braki i odpady objęte tym spisem;\n2) koszty uzyskania przychodów poniesione na nabycie towarów handlowych, materiałów (surowców) podstawowych i pomocniczych, półwyrobów, produkcji w toku, wyrobów gotowych, braków i odpadów, objętych tym spisem, w części, w jakiej zobowiązanie z tytułu tego nabycia nie zostało uregulowane i w związku z art. 22 ust. 4a lub 4b ustawy o podatku dochodowym koszty te nie zostały potrącone."
+
+[[jednostka]]
 jednostka = "§ 22 ust. 7"
 
 [[jednostka.wersja]]
@@ -32,6 +102,16 @@ sha256 = "00c517f76622776673f3780e7f9b21bf8e01bf67c67268afb5c6059f0dffd293"
 tresc = "7. Podatnik jest obowiązany dokonać wyceny najpóźniej w terminie 14 dni od dnia zakończenia spisu z natury."
 
 [[jednostka]]
+jednostka = "§ 22 ust. 8"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "85da8a69bcb06915ae538c131713b02f7d5067041f2dfd797a0a243239177bdc"
+tresc = "8. W razie przyjęcia wyceny w wysokości mniejszej od ceny zakupu lub nabycia albo od kosztów wytworzenia, w szczególności z powodu uszkodzenia, wyjścia z mody, należy przy poszczególnych pozycjach uwidocznić również jednostkową cenę zakupu (nabycia) lub koszt wytworzenia."
+
+[[jednostka]]
 jednostka = "§ 25"
 
 [[jednostka.wersja]]
@@ -40,3 +120,23 @@ eli_tekstu = "DU/2025/1299"
 stan_prawny = 2025-09-29
 sha256 = "57cacb246aad61dd35f0b7b3ea59d167294ebdec5c32ea1e6443ea00a33eb840"
 tresc = "§ 25. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2026 r.\n\nMinister Finansów i Gospodarki: A. Domański"
+
+[[jednostka]]
+jednostka = "§ 4 ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "715e50fa5acf7c030b4fc4e2317bfd185d44736210532034fc4468d55e97fb8b"
+tresc = "1) niewpisane lub błędnie wpisane przychody nie przekraczają łącznie 0,5 % przychodu wykazanego w księdze za dany rok podatkowy lub przychodu wykazanego w roku podatkowym do dnia, w którym organ podatkowy stwierdził te błędy, lub"
+
+[[jednostka]]
+jednostka = "§ 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-09-29
+eli_tekstu = "DU/2025/1299"
+stan_prawny = 2025-09-29
+sha256 = "c6ca526389746ee6fae47ff43881b6338ef4b1bf1971665b8cfc6705c6efc4fb"
+tresc = "2. Dowody wewnętrzne mogą dotyczyć wyłącznie:\n1) zakupu, bezpośrednio od krajowego producenta lub hodowcy, produktów roślinnych i zwierzęcych, nieprzerobionych sposobem przemysłowym lub przerobionych sposobem przemysłowym, jeżeli przerób polega na kiszeniu produktów roślinnych lub przetwórstwie mleka albo na uboju zwierząt rzeźnych i obróbce poubojowej tych zwierząt;\n2) zakupu od ludności, sklasyfikowanych w Polskiej Klasyfikacji Wyrobów i Usług (PKWiU), surowców roślin zielarskich i ziół dziko rosnących leśnych, jagód, owoców leśnych i grzybów leśnych (PKWiU ex 02.30.40.;\n3) wartości produktów roślinnych i zwierzęcych pochodzących z własnej uprawy lub hodowli prowadzonej przez podatnika;\n4) kosztów diet i innych należności za czas podróży służbowej pracowników oraz wartości diet z tytułu podróży służbowych osób prowadzących działalność gospodarczą i osób z nimi współpracujących;\n5) zakupu od ludności odpadów poużytkowych, stanowiących surowce wtórne, z wyłączeniem zakupu (skupu) metali nieżelaznych oraz przeznaczonych na złom samochodów i ich części składowych;\n6) wydatków związanych z opłatami za czynsz, energię elektryczną, telefon, wodę, gaz i centralne ogrzewanie, w części przypadającej na działalność gospodarczą; podstawą sporządzenia tego dowodu jest dokument obejmujący całość opłat na te cele;\n7) opłat sądowych i notarialnych;\n8) wydatków związanych z parkowaniem samochodu, w przypadku gdy są one potwierdzone dokumentami niezawierającymi danych, o których mowa w § 6 ust. 3 pkt 3; podstawą wystawienia dowodu wewnętrznego jest bilet z parkometru, kupon, bilet jednorazowy załączony do sporządzonego dowodu."

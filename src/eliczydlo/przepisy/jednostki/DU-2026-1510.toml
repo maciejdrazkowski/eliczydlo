@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 3"
+
+[[jednostka.wersja]]
+od = 2026-11-17
+eli_tekstu = "DU/2026/1510"
+stan_prawny = 2026-11-17
+sha256 = "15f7115431e80d3fa0e51b9b150f38143f515bccd69b0e22612af1b9ab92da15"
+tresc = "§ 3. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2027 r.\n\nMinister Finansów i Gospodarki: wz. J. Neneman"

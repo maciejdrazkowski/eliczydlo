@@ -1,0 +1,23 @@
+opis = "Krok N03-2-3, przykład 040: stawka z Wykazu i jej zmiana."
+na_dzien = 2026-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+symbol_kst = "487"
+kod_wykazu = "052"
+wspolczynnik = "1"
+miesiac_od = { od = 2026-03-01, do = 2026-03-31 }
+data_wprowadzenia = 2026-03-10
+dzien_decyzji = 2026-03-31
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+
+[autor]
+sesja = "214-P3-N03-2-3"
+dzien = 2027-01-02

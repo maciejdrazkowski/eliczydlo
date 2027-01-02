@@ -10,6 +10,8 @@ from eliczydlo.moduly.ksiegi.operacje_obowiazek import OPERACJE as OPERACJE_OBOW
 from eliczydlo.moduly.ksiegi.operacje_polityka import OPERACJE as OPERACJE_POLITYKI
 from eliczydlo.moduly.ksiegi.operacje_pozycje import OPERACJE as OPERACJE_POZYCJI
 from eliczydlo.moduly.ksiegi.operacje_rozliczenie import OPERACJE as OPERACJE_ROZLICZENIA
+from eliczydlo.moduly.ksiegi.operacje_wydruk import OPERACJE as OPERACJE_WYDRUKU
+from eliczydlo.moduly.ksiegi.operacje_zestawienie import OPERACJE as OPERACJE_ZESTAWIENIA
 
 OPERACJE = (
     *OPERACJE_OKRESU,
@@ -20,4 +22,6 @@ OPERACJE = (
     *OPERACJE_POZYCJI,
     *OPERACJE_DEKRETU,
     *OPERACJE_ROZLICZENIA,
+    *OPERACJE_ZESTAWIENIA,
+    *OPERACJE_WYDRUKU,
 )

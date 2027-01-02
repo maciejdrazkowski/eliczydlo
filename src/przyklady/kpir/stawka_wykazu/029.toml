@@ -1,0 +1,25 @@
+opis = "Krok N03-2-3, przykład 029: stawka z Wykazu i jej zmiana."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+symbol_kst = "487"
+kod_wykazu = "052"
+wspolczynnik = "1"
+miesiac_od = { od = 2026-04-01, do = 2026-04-30 }
+data_wprowadzenia = 2026-04-10
+dzien_decyzji = 2026-04-30
+
+[wynik]
+stawka = "0.30"
+wspolczynnik = "1"
+stawka_roczna = "0.30"
+
+[autor]
+sesja = "214-P3-N03-2-3"
+dzien = 2027-01-02

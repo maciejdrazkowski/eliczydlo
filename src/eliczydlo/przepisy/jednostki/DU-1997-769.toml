@@ -2,7 +2,25 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 20d"
+
+[[jednostka.wersja]]
+od = 2024-07-02
+eli_tekstu = "DU/2024/979"
+stan_prawny = 2024-07-02
+sha256 = "7a74d244b5f636ea835cafc36a8fd297a101f8f10ff24734d33c107194c47d57"
+tresc = "Art. 20d. W przypadku niezłożenia wniosku o wpis informacji o wznowieniu wykonywania działalności gospodarczej\nprzed upływem okresu 24 miesięcy od dnia zawieszenia wykonywania działalności gospodarczej wpis informacji o wznowieniu wykonywania działalności gospodarczej następuje w dniu kolejnym po upływie okresu 24 miesięcy od dnia zawieszenia wykonywania działalności gospodarczej przez automatyczne zamieszczenie jej w rejestrze przedsiębiorców."
+
+[[jednostka]]
 jednostka = "art. 22"
+
+[[jednostka.wersja]]
+od = 2024-07-02
+do = 2026-10-27
+eli_tekstu = "DU/2024/979"
+stan_prawny = 2024-07-02
+sha256 = "73ea7d1f4366a0583c06876a03e58b0a853f71740f84c2ddd6980ae9d66c02d5"
+tresc = "Art. 22. Wniosek o wpis do Rejestru powinien być złożony nie później niż w terminie 7 dni od dnia zdarzenia uzasadniającego dokonanie wpisu, chyba że przepis szczególny stanowi inaczej."
 
 [[jednostka.wersja]]
 od = 2026-10-28

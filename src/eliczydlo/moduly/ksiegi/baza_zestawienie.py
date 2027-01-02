@@ -1,7 +1,6 @@
-"""Tabele zestawień: zapisy roku z nagłówkami i storny, sumy sprzed roku, liczniki, liczba wpisów i dekrety okresu.
+"""Tabele zestawień: zapisy roku, sumy sprzed roku, liczniki, liczba wpisów i dekrety roku.
 
-Reguł i odmów tu nie ma. Każde zapytanie czyta tabele wprost. Liczba zapytań nie zależy od liczby dekretów,
-bo sumy liczy usługa w pamięci z jednego wyniku.
+Reguł i odmów tu nie ma. Każde zapytanie wykonuje się raz na wywołanie, więc liczba zapytań nie rośnie z liczbą dekretów.
 """
 
 from __future__ import annotations
@@ -23,6 +22,7 @@ _DOWOD = (
     "ELSE COALESCE(d.data_dowodu, u.data_dowodu, d.data_operacji) END"
 )
 
+# Zapisy zatwierdzonych dekretów roku z nagłówkiem, storno i korygowanym dekretem. Kolejność to kolejność dziennika.
 _ZAPISY_ROKU = (
     "SELECT z.id, d.id, d.numer, d.data_operacji, d.data_ujecia, d.data_zaksiegowania, d.zrodlo, d.rodzaj_zapisu, "
     "o.numer, o.data_ujecia, s.numer, s.data_ujecia, "
@@ -47,8 +47,8 @@ _LICZNIKI_ROKU = (
     "COUNT(CASE WHEN zatwierdzono IS NULL THEN 1 END) FROM dekret WHERE okres_obrotowy_id = ?"
 )
 
-# Dekrety, które liczy się jako wpisy: bez storn, bez dekretów wystornowanych i bez bilansu otwarcia
-# oraz przeniesienia wyniku. Robocze wchodzą, bo liczba wpisów obejmuje też je.
+# Wpisy liczy się bez storn, bez dekretów wystornowanych oraz bez bilansu otwarcia i przeniesienia wyniku.
+# Robocze wchodzą, bo liczba wpisów obejmuje też je.
 _LICZBA_WPISOW = (
     "SELECT COUNT(*) FROM dekret AS d WHERE d.data_ujecia >= ? AND d.data_ujecia <= ? "
     "AND d.rodzaj_zapisu <> 'storno' AND d.zrodlo NOT IN ('BILANS_OTWARCIA', 'PRZENIESIENIE_WYNIKU') "
@@ -71,11 +71,15 @@ _POZYCJE_OKRESU = (
     "WHERE d.okres_obrotowy_id = ? AND d.zatwierdzono IS NOT NULL ORDER BY z.dekret_id, z.lp"
 )
 
-# Wiersz zapisu roku z nagłówkiem, storno w obu kierunkach i konto. Kolejność to kolejność dziennika.
 type _SurowyZapis = tuple[
     int, int, int, str, str, str, str, str, int | None, str | None, int | None, str | None,
     str | None, str | None, str | None, str, str | None, int, str, int, int, str,
 ]
+type _SurowyNaglowek = tuple[
+    int, int, str, str, str, str | None, str | None, str | None, str, str | None, int | None, str, str,
+    int | None, str | None, str | None, str | None, str | None, str | None,
+]
+type _SurowaPozycja = tuple[int, str, str, int, str | None, str | None, str | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +105,7 @@ class ZapisRoku:
     osoba: str | None
     lp: int
     strona: Strona
+    # Kwota w groszach ze znakiem: storno ma ujemną kwotę przy tej samej stronie.
     kwota_gr: int
     konto_id: int
     konto_numer: str
@@ -119,14 +124,15 @@ def zapisy_roku(conn: sqlite3.Connection, okres_id: int) -> tuple[ZapisRoku, ...
 
 
 def sumy_przed_rokiem(conn: sqlite3.Connection, od: date) -> tuple[tuple[int, Strona, int], ...]:
-    # Sumy w groszach po koncie i stronie dla wszystkich zatwierdzonych zapisów sprzed dnia `od`.
+    # Sumy w groszach po koncie i stronie dla zatwierdzonych zapisów sprzed dnia `od`.
     wiersze: list[tuple[int, str, int]] = conn.execute(_SUMY_PRZED_ROKIEM, (od.isoformat(),)).fetchall()
     return tuple((konto_id, Strona[strona], suma) for konto_id, strona, suma in wiersze)
 
 
 def liczniki_roku(conn: sqlite3.Connection, okres_id: int) -> LicznikiRoku:
-    zatwierdzonych, najwyzszy, roboczych = conn.execute(_LICZNIKI_ROKU, (okres_id,)).fetchone()
-    return LicznikiRoku(zatwierdzonych=int(zatwierdzonych), najwyzszy_numer=int(najwyzszy), roboczych=int(roboczych))
+    wiersz: tuple[int, int, int] = conn.execute(_LICZNIKI_ROKU, (okres_id,)).fetchone()
+    zatwierdzonych, najwyzszy, roboczych = wiersz
+    return LicznikiRoku(zatwierdzonych=zatwierdzonych, najwyzszy_numer=najwyzszy, roboczych=roboczych)
 
 
 def liczba_wpisow(conn: sqlite3.Connection, od: date, do: date) -> int:
@@ -135,11 +141,10 @@ def liczba_wpisow(conn: sqlite3.Connection, od: date, do: date) -> int:
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> tuple[DekretOkresu, ...]:
-    # Dwa zapytania: nagłówki z dowodem i kursem, potem wszystkie pozycje roku. Pozycje łączy się z nagłówkiem w pamięci.
+    # Dwa zapytania: pozycje roku, potem nagłówki. Pozycje łączy się z nagłówkiem w pamięci.
     pozycje: dict[int, list[PozycjaDekretu]] = {}
-    for dekret_id, konto, strona, kwota_gr, waluta, kwota_wal, opis in conn.execute(
-        _POZYCJE_OKRESU, (okres_id,)
-    ).fetchall():
+    surowe_pozycje: list[_SurowaPozycja] = conn.execute(_POZYCJE_OKRESU, (okres_id,)).fetchall()
+    for dekret_id, konto, strona, kwota_gr, waluta, kwota_wal, opis in surowe_pozycje:
         pozycje.setdefault(dekret_id, []).append(
             PozycjaDekretu(
                 konto=konto,
@@ -150,7 +155,8 @@ def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> tuple[DekretOkres
                 kwota_waluty=None if kwota_wal is None else Decimal(kwota_wal),
             )
         )
-    return tuple(_dekret(wiersz, tuple(pozycje.get(wiersz[0], ()))) for wiersz in conn.execute(_NAGLOWKI_OKRESU, (okres_id,)).fetchall())
+    naglowki: list[_SurowyNaglowek] = conn.execute(_NAGLOWKI_OKRESU, (okres_id,)).fetchall()
+    return tuple(_dekret(wiersz, tuple(pozycje.get(wiersz[0], []))) for wiersz in naglowki)
 
 
 def _zapis(w: _SurowyZapis) -> ZapisRoku:
@@ -185,35 +191,35 @@ def _zapis(w: _SurowyZapis) -> ZapisRoku:
     )
 
 
-def _dekret(w: tuple[object, ...], pozycje: tuple[PozycjaDekretu, ...]) -> DekretOkresu:
+def _dekret(w: _SurowyNaglowek, pozycje: tuple[PozycjaDekretu, ...]) -> DekretOkresu:
     (
         id_, numer, operacji, ujecia, zaksiegowano, rodzaj_dowodu, numer_dowodu, data_dowodu, opis, osoba,
         dokument_id, zrodlo, rodzaj_zapisu, koryguje_id, waluta, kurs, dzien, tabela, zrodlo_kursu,
     ) = w
-    kurs_dekretu = None
-    if waluta is not None:
+    kurs_dekretu: KursDekretu | None = None
+    if waluta is not None and kurs is not None and dzien is not None and zrodlo_kursu is not None:
         kurs_dekretu = KursDekretu(
-            waluta=str(waluta),
-            kurs=Decimal(str(kurs)),
-            dzien=date.fromisoformat(str(dzien)),
-            tabela=None if tabela is None else str(tabela),
-            zrodlo=ZrodloKursu[str(zrodlo_kursu)],
+            waluta=waluta,
+            kurs=Decimal(kurs),
+            dzien=date.fromisoformat(dzien),
+            tabela=tabela,
+            zrodlo=ZrodloKursu[zrodlo_kursu],
         )
     return DekretOkresu(
-        id=int(id_),
-        numer=int(numer),
-        zrodlo=ZrodloDekretu[str(zrodlo)],
-        rodzaj_zapisu=RodzajZapisu(str(rodzaj_zapisu)),
-        koryguje_id=None if koryguje_id is None else int(koryguje_id),
-        data_operacji=date.fromisoformat(str(operacji)),
-        data_ujecia=date.fromisoformat(str(ujecia)),
-        data_zaksiegowania=date.fromisoformat(str(zaksiegowano)),
-        rodzaj_dowodu=None if rodzaj_dowodu is None else RodzajDowodu[str(rodzaj_dowodu)],
-        numer_dowodu=None if numer_dowodu is None else str(numer_dowodu),
-        data_dowodu=_data(None if data_dowodu is None else str(data_dowodu)),
-        opis=str(opis),
-        osoba_odpowiedzialna=None if osoba is None else str(osoba),
-        dokument_id=None if dokument_id is None else int(dokument_id),
+        id=id_,
+        numer=numer,
+        zrodlo=ZrodloDekretu[zrodlo],
+        rodzaj_zapisu=RodzajZapisu(rodzaj_zapisu),
+        koryguje_id=koryguje_id,
+        data_operacji=date.fromisoformat(operacji),
+        data_ujecia=date.fromisoformat(ujecia),
+        data_zaksiegowania=date.fromisoformat(zaksiegowano),
+        rodzaj_dowodu=None if rodzaj_dowodu is None else RodzajDowodu[rodzaj_dowodu],
+        numer_dowodu=numer_dowodu,
+        data_dowodu=_data(data_dowodu),
+        opis=opis,
+        osoba_odpowiedzialna=osoba,
+        dokument_id=dokument_id,
         kurs=kurs_dekretu,
         pozycje=pozycje,
     )

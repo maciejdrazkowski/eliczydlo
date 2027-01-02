@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1275"
+stan_prawny = 2026-09-29
+sha256 = "253b1e314d195bcc57c94c5c6cb655aa27591ec4726b52ac0f7cc99a8e00c8f9"
+tresc = "§ 1. Określa się wzory:\n1) pełnomocnictwa szczególnego, stanowiący załącznik nr 1 do rozporządzenia;\n2) pełnomocnictwa do doręczeń, stanowiący załącznik nr 2 do rozporządzenia;\n3) zawiadomienia o zmianie, odwołaniu lub wypowiedzeniu pełnomocnictwa szczególnego, stanowiący załącznik nr 3 do rozporządzenia;\n4) zawiadomienia o zmianie, odwołaniu lub wypowiedzeniu pełnomocnictwa do doręczeń, stanowiący załącznik nr 4 do rozporządzenia."
+
+[[jednostka]]
+jednostka = "§ 3"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1275"
+stan_prawny = 2026-09-29
+sha256 = "b6a0e1316d722ad0fbfda159afd2cb023c43c8b56e000dfc6e81d480ae133846"
+tresc = "§ 3. Rozporządzenie wchodzi w życie z dniem 1 października 2026 r.\n\nMinister Finansów i Gospodarki: wz. J. Neneman\nDziennik Ustaw –2– Poz. 1275"

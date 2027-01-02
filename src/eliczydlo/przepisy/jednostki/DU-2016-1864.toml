@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "zał. 1"
+
+[[jednostka.wersja]]
+od = 2017-01-01
+eli_tekstu = "DU/2016/1864"
+stan_prawny = 2017-01-01
+sha256 = "0347aa0f57534cc82d940aed9514206ab692c96677b76b3808a1483ee5b505e0"
+tresc = "Załącznik\n-\nKlasyfikacja Środków Trwałych (KŚT)\n\npatrz oryginał"

@@ -20,7 +20,8 @@ sql_czynne = "r.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM roznica_podatkowa 
 _KOLUMNY = (
     "r.id, r.rodzaj, r.zrodlo, r.kategoria, r.charakter, r.rok_ujecia_w_ksiegach, r.nieujete_w_ksiegach, "
     "r.data_ujecia, r.kwota_gr, r.opis, r.podstawa_prawna, r.dotyczy_id, r.odwraca_id, r.okres_dra, r.cofa_id, "
-    "EXISTS (SELECT 1 FROM roznica_podatkowa c WHERE c.cofa_id = r.id) AS cofnieta"
+    "EXISTS (SELECT 1 FROM roznica_podatkowa c WHERE c.cofa_id = r.id) AS cofnieta, "
+    "r.pozycja_placy_id, r.ppk"
 )
 
 
@@ -43,6 +44,8 @@ class Zapis:
     okres_dra: str | None
     cofa_id: int | None
     cofnieta: bool
+    pozycja_placy_id: int | None
+    ppk: bool
 
 
 def wczytaj(conn: sqlite3.Connection, roznica_id: int) -> Zapis | None:
@@ -63,6 +66,18 @@ def czesci(conn: sqlite3.Connection, roznica_id: int) -> tuple[Zapis, ...]:
     wiersze = conn.execute(
         f"SELECT {_KOLUMNY} FROM roznica_podatkowa AS r WHERE {sql_czynne} AND r.dotyczy_id = ? ORDER BY r.id",
         (roznica_id,),
+    ).fetchall()
+    return tuple(_zapis(wiersz) for wiersz in wiersze)
+
+
+def czynne_plac(conn: sqlite3.Connection, okres_dra: str, pozycje: tuple[int, ...]) -> tuple[Zapis, ...]:
+    """Czynne NKUP płac: składki miesiąca DRA oraz wynagrodzenia i PPK pozycji tego miesiąca."""
+    # Bez pozycji nie dokleja się warunku, bo pusta lista `IN ()` zależy od wersji SQLite.
+    warunek = (" OR r.pozycja_placy_id IN (" + ", ".join("?" for _ in pozycje) + ")") if pozycje else ""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY} FROM roznica_podatkowa AS r WHERE {sql_czynne} AND r.rodzaj = 'nkup' "
+        f"AND (r.okres_dra = ?{warunek}) ORDER BY r.id",
+        (okres_dra, *pozycje),
     ).fetchall()
     return tuple(_zapis(wiersz) for wiersz in wiersze)
 
@@ -90,7 +105,7 @@ def dopnij(conn: sqlite3.Connection, roznica_id: int, wartosci: dict[str, int | 
 def _zapis(w: tuple[object, ...]) -> Zapis:
     (
         id_, rodzaj, zrodlo, kategoria, charakter, rok, nieujete, data_ujecia, kwota_gr, opis,
-        podstawa, dotyczy_id, odwraca_id, okres_dra, cofa_id, cofnieta,
+        podstawa, dotyczy_id, odwraca_id, okres_dra, cofa_id, cofnieta, pozycja_placy_id, ppk,
     ) = w
     if not isinstance(id_, int) or not isinstance(kwota_gr, int) or not isinstance(data_ujecia, str):
         raise ValueError("Wiersz roznica_podatkowa ma kolumny innego typu. To błąd programu.")
@@ -111,4 +126,6 @@ def _zapis(w: tuple[object, ...]) -> Zapis:
         okres_dra=okres_dra if isinstance(okres_dra, str) else None,
         cofa_id=cofa_id if isinstance(cofa_id, int) else None,
         cofnieta=bool(cofnieta),
+        pozycja_placy_id=pozycja_placy_id if isinstance(pozycja_placy_id, int) else None,
+        ppk=ppk == 1,
     )

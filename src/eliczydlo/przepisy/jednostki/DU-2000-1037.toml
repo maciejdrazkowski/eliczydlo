@@ -2,6 +2,176 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 11 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "f4dba8f377792f25864b56806b5a3934bd56598f58d7678e0d5760e3998d7150"
+tresc = "§ 3.\n\nFirma spółki kapitałowej w organizacji powinna zawierać dodatkowe oznaczenie „w organizacji”."
+
+[[jednostka]]
+jednostka = "art. 153"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "c2df55e4993dd26f249018bbb712e2d1de07f79d96c1fe6b969ef545e3c27117"
+tresc = "Art. 153.\n\nUmowa spółki stanowi, czy wspólnik może mieć tylko jeden, czy więcej udziałów. Jeżeli\nwspólnik może mieć więcej niż jeden udział, wówczas wszystkie udziały w kapitale zakładowym\npowinny być równe i są niepodzielne."
+
+[[jednostka]]
+jednostka = "art. 154 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "605e748424d48867093182d957f9690b0e560edd7e60a587f8bb8745a772c8f4"
+tresc = "§ 1.\n\nKapitał zakładowy spółki powinien wynosić co najmniej 5000 złotych."
+
+[[jednostka]]
+jednostka = "art. 154 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "19b9852fed7030bfb9a8e7d60117005ec4e0c9b017b8b32a3345306ac5bc0ce6"
+tresc = "§ 2.\n\nWartość nominalna udziału nie może być niższa niż 50 złotych."
+
+[[jednostka]]
+jednostka = "art. 154 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "9292185c67cd6b11c520084be971ee10a74091a3ed75fb3a19ae48c19c8fb6cc"
+tresc = "§ 3.\n\nUdziały nie mogą być obejmowane poniżej ich wartości nominalnej. Jeżeli udział jest\nobejmowany po cenie wyższej od wartości nominalnej, nadwyżkę przelewa się do kapitału\nzapasowego."
+
+[[jednostka]]
+jednostka = "art. 156"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "3547171a496decc081d432bf6867ec469fee54d0c4b3fd3785b905dceb5e36c5"
+tresc = "Art. 156.\n\nW spółce jednoosobowej jedyny wspólnik wykonuje wszystkie uprawnienia przysługujące\nzgromadzeniu wspólników zgodnie z przepisami niniejszego działu. Przepisy o zgromadzeniu\nwspólników stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 157 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "f393cbb48535d23fc26507b4b992df098c90a96f5fbbdaa3bcff3805d1718659"
+tresc = "§ 1.\n\nUmowa spółki z ograniczoną odpowiedzialnością powinna określać:\n\n1)\n\nfirmę i siedzibę spółki;\n\n2)\n\nprzedmiot działalności spółki;\n\n3)\n\nwysokość kapitału zakładowego;\n\n4)\n\nczy wspólnik może mieć więcej niż jeden udział;\n\n5)\n\nliczbę i wartość nominalną udziałów objętych przez poszczególnych wspólników;\n\n6)\n\nczas trwania spółki, jeżeli jest oznaczony."
+
+[[jednostka]]
+jednostka = "art. 157 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "d0420bcf8a0c46bd23834f9e414fa29d94014e35db513347af91328e70175c20"
+tresc = "§ 2.\n\nUmowa spółki z ograniczoną odpowiedzialnością powinna być zawarta w formie aktu notarialnego."
+
+[[jednostka]]
+jednostka = "art. 161"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5d7027868aca2d8da7d595c75b3c2da83a709f31469b6c8d8cb28193d14a0f64"
+tresc = "Art. 161.\n\n§ 1.\n\nZ chwilą zawarcia umowy spółki z ograniczoną odpowiedzialnością powstaje spółka z\nograniczoną odpowiedzialnością w organizacji.\n\n§ 2.\n\nSpółka w organizacji jest reprezentowana przez zarząd albo pełnomocnika powołanego\njednomyślną uchwałą wspólników.\n\n§ 3.\n\nOdpowiedzialność osób, o których mowa w art. 13 § 1, ustaje wobec spółki z chwilą\nzatwierdzenia ich czynności przez zgromadzenie wspólników.\n\n§ 4.\n\nZmiana umowy spółki z ograniczoną odpowiedzialnością w organizacji wymaga zawarcia\numowy przez wspólników. Przepisu nie stosuje się do umowy spółki z ograniczoną odpowiedzialnością\nzawartej zgodnie z art. 157 1."
+
+[[jednostka]]
+jednostka = "art. 163 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b858a49641dbbcf5436e29899077a043566ebd922c6c9a379f64ffd713a84462"
+tresc = "5)\n\nwpisu do rejestru."
+
+[[jednostka]]
+jednostka = "art. 167 § 4 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e8bb6c76d81988fc8212c09153da4a42299680d5689e87bd0765a798cdd64498"
+tresc = "3)\n\noświadczenie wszystkich członków zarządu opatrzone przez każdego z nich kwalifikowanym\npodpisem elektronicznym, podpisem zaufanym albo podpisem osobistym, że wkłady pieniężne\nna pokrycie kapitału zakładowego zostały przez wszystkich wspólników w całości wniesione,\njeżeli wkłady zostały wniesione najpóźniej w chwili zgłoszenia spółki."
+
+[[jednostka]]
+jednostka = "art. 167 § 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b04588d456e7e19f9858dd77af676b15720429850abde14be65ce512f8070052"
+tresc = "1)\n\noświadczenie wszystkich członków zarządu, że wkłady pieniężne na pokrycie kapitału\nzakładowego zostały przez wszystkich wspólników w całości wniesione, jeżeli oświadczenie\ntakie nie zostało dołączone do zgłoszenia spółki."
+
+[[jednostka]]
+jednostka = "art. 169 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "132eca9593173b4392d0acbc6898baad0b18b10292ad8cbdb817249abe808b11"
+tresc = "§ 1.\n\nJeżeli zawiązanie spółki nie zostało zgłoszone do sądu rejestrowego w terminie sześciu\nmiesięcy od dnia zawarcia umowy spółki albo jeżeli postanowienie sądu odmawiające\nzarejestrowania stało się prawomocne, umowa spółki ulega rozwiązaniu."
+
+[[jednostka]]
+jednostka = "art. 169 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e30ca385ab1e23b67f7c8d9aa046a11dc964f3be2ee3fe5a6548d3c1283c5066"
+tresc = "§ 2.\n\nW przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy,\ntermin, o którym mowa w § 1, wynosi 7 dni."
+
+[[jednostka]]
+jednostka = "art. 173 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "f179574345c78f7e1babad118d6cee6493ba1ed87c1efa6d2e66a2012bf9cdad"
+tresc = "§ 1.\n\nW przypadku gdy wszystkie udziały spółki przysługują jedynemu wspólnikowi albo jedynemu\nwspólnikowi i spółce, oświadczenie woli takiego wspólnika składane spółce wymaga formy\npisemnej pod rygorem nieważności, chyba że ustawa stanowi inaczej."
+
+[[jednostka]]
+jednostka = "art. 174 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b089e7c1a09adaceddb72659b093715a04dce1f9b6e03cda9fe47a20a7a55673"
+tresc = "§ 3.\n\nUprzywilejowanie może dotyczyć w szczególności prawa głosu, prawa do dywidendy lub\nsposobu uczestniczenia w podziale majątku w przypadku likwidacji spółki. Uprzywilejowanie\nw zakresie prawa głosu może dotyczyć tylko udziałów o równej wartości nominalnej."
+
+[[jednostka]]
+jednostka = "art. 174 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "832b8a010aba6ed6dbb197fb4379d2c995592fd65c2028e6e4006f2458b9e8b8"
+tresc = "§ 4.\n\nUprzywilejowanie dotyczące prawa głosu nie może przyznawać uprawnionemu więcej niż\ntrzy głosy na jeden udział. Uprzywilejowanie dotyczące dywidendy nie może naruszać\nprzepisów art. 196."
+
+[[jednostka]]
 jednostka = "art. 175 § 1"
 
 [[jednostka.wersja]]
@@ -10,6 +180,416 @@ eli_tekstu = "DU/2024/18"
 stan_prawny = 2023-12-05
 sha256 = "6d353c33479a6ad2d303d408b101ac621fee437fa08215c0e8ecb7bf7008767c"
 tresc = "§ 1.\n\nJeżeli wartość wkładów niepieniężnych została znacznie zawyżona w stosunku do ich\nwartości zbywczej w dniu zawarcia umowy spółki, wspólnik, który wniósł taki wkład,\noraz członkowie zarządu, którzy, wiedząc o tym, zgłosili spółkę do rejestru, obowiązani\nsą solidarnie wyrównać spółce brakującą wartość."
+
+[[jednostka]]
+jednostka = "art. 176 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "26cd2e06e347686fe446d8e23047d9c7c5f3ed191b9717ed5c79e07d95065936"
+tresc = "§ 1.\n\nJeżeli wspólnik ma być zobowiązany do powtarzających się świadczeń niepieniężnych,\nw umowie spółki należy oznaczyć rodzaj i zakres takich świadczeń."
+
+[[jednostka]]
+jednostka = "art. 176 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "9ec76979d540526c69a8eb0edfb707756523dab6bfb22a35a3ef1bd4012a3ef9"
+tresc = "§ 2.\n\nWynagrodzenie wspólnika za takie świadczenia na rzecz spółki jest wypłacane przez\nspółkę także w przypadku, gdy sprawozdanie finansowe nie wykazuje zysku. Wynagrodzenie\nto nie może przewyższać cen lub stawek przyjętych w obrocie."
+
+[[jednostka]]
+jednostka = "art. 180 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "9e57edd651d73efbb9b04e5e776fd2b119372ad464a6f543189c6183411d547e"
+tresc = "§ 1.\n\nZbycie udziału, jego części lub ułamkowej części udziału oraz jego zastawienie powinno\nbyć dokonane w formie pisemnej z podpisami notarialnie poświadczonymi."
+
+[[jednostka]]
+jednostka = "art. 180 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "d3397663763ff463e2dadfec06c5eb3425df45de4507f348b502756a65766144"
+tresc = "§ 2.\n\nW przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy,\nzbycie przez wspólnika udziałów jest możliwe również przy wykorzystaniu wzorca udostępnionego\nw systemie teleinformatycznym. Oświadczenia zbywcy i nabywcy opatruje się kwalifikowanym\npodpisem elektronicznym, podpisem zaufanym albo podpisem osobistym."
+
+[[jednostka]]
+jednostka = "art. 186 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8ad3f4e861c1a458b75100a5a428a0606f1ca032f0ffdddd70e1bba42d0abfa5"
+tresc = "§ 1.\n\nW przypadku zbycia udziału lub jego części nabywca odpowiada wobec spółki solidarnie\nze zbywcą za niespełnione świadczenia należne spółce ze zbytego udziału lub zbytej\nczęści udziału. Przepis ten stosuje się również do zbycia ułamkowej części udziału."
+
+[[jednostka]]
+jednostka = "art. 186 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b59177e165c2e1f90e50e00aba0f8c0cd09be5d3197a7added38d28431ca8cc3"
+tresc = "§ 2.\n\nRoszczenia spółki do zbywcy z tytułu świadczeń określonych w § 1 przedawniają się\nz upływem trzech lat od dnia, w którym zgłoszono spółce zbycie udziału, jego części\nlub ułamkowej części udziału."
+
+[[jednostka]]
+jednostka = "art. 187 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5227a8a0b4cbaba0f9524c2cb0fc50f7e2c5f094da4cfde9f7a124c19345c561"
+tresc = "§ 1.\n\nO przejściu udziału, jego części lub ułamkowej części udziału na inną osobę oraz o\nustanowieniu zastawu lub użytkowania udziału zainteresowani zawiadamiają spółkę, przedstawiając\ndowód przejścia bądź ustanowienia zastawu lub użytkowania. Przejście udziału, jego\nczęści lub ułamkowej części udziału oraz ustanowienie zastawu lub użytkowania jest\nskuteczne wobec spółki od chwili, gdy spółka otrzyma od jednego z zainteresowanych\nzawiadomienie o tym wraz z dowodem dokonania czynności."
+
+[[jednostka]]
+jednostka = "art. 188 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "d3ae3a512c2f3c418b10e8988cf061b044947d075a8ddd57aca07b0bb1821070"
+tresc = "§ 3.\n\nPo każdym wpisaniu zmiany zarząd składa sądowi rejestrowemu podpisaną przez wszystkich\nczłonków zarządu nową listę wspólników z wymienieniem liczby i wartości nominalnej\nudziałów każdego z nich oraz wzmianką o ustanowieniu zastawu lub użytkowania udziału."
+
+[[jednostka]]
+jednostka = "art. 189 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "7c7cb3030ae2b851d1404359ff19c049b4d242b9d0a270a0bb43921125b76cb0"
+tresc = "§ 1.\n\nW czasie trwania spółki nie wolno zwracać wspólnikom wniesionych wkładów tak w całości,\njak i w części, chyba że przepisy niniejszego działu stanowią inaczej."
+
+[[jednostka]]
+jednostka = "art. 189 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8dc709efb2c700993d6cc955e026c799ffa47a3e1bce68622e363b993a382ac9"
+tresc = "§ 2.\n\nWspólnicy nie mogą otrzymywać z jakiegokolwiek tytułu wypłat z majątku spółki potrzebnego\ndo pełnego pokrycia kapitału zakładowego."
+
+[[jednostka]]
+jednostka = "art. 190"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "cae30a6351207d4cea51147dcf52cb606014c95d0e32864f011d67b126eb1a99"
+tresc = "Art. 190.\n\nWspólnikowi nie wolno pobierać odsetek od wniesionych wkładów, jak również od przysługujących\nmu udziałów."
+
+[[jednostka]]
+jednostka = "art. 191 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b64187b00d765a5ae86ac0b2f7ea7fe0450060609756e95747f7a1e4ec959bf1"
+tresc = "§ 2.\n\nUmowa spółki może przewidywać inny sposób podziału zysku, z uwzględnieniem przepisów\nart. 192-197."
+
+[[jednostka]]
+jednostka = "art. 202 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "f3dc5d737df4dbd52680b133351096d1d7569c0c46cf65475ee6176f5fe7c876"
+tresc = "§ 1.\n\nJeżeli umowa spółki nie stanowi inaczej, mandat członka zarządu wygasa z dniem odbycia\nzgromadzenia wspólników zatwierdzającego sprawozdanie finansowe za pierwszy pełny\nrok obrotowy pełnienia funkcji członka zarządu."
+
+[[jednostka]]
+jednostka = "art. 202 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "a5ace3634180705025f72a8cbbdfcd870558707e69810781bd9d939d2d5025ca"
+tresc = "§ 2.\n\nW przypadku powołania członka zarządu na okres dłuższy niż rok, mandat członka zarządu\nwygasa z dniem odbycia zgromadzenia wspólników, zatwierdzającego sprawozdanie finansowe\nza ostatni pełny rok obrotowy pełnienia funkcji członka zarządu, chyba że umowa spółki\nstanowi inaczej. Kadencję oblicza się w pełnych latach obrotowych, chyba że umowa\nspółki stanowi inaczej."
+
+[[jednostka]]
+jednostka = "art. 202 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8de0031325c9e3ebb5f06b42e4fbd6f3295ef18f7312dab732b632e08d2022e4"
+tresc = "§ 3.\n\nJeżeli umowa spółki przewiduje, że członków zarządu powołuje się na okres wspólnej\nkadencji, mandat członka zarządu powołanego przed upływem danej kadencji zarządu wygasa\nrównocześnie z wygaśnięciem mandatów pozostałych członków zarządu, chyba że umowa\nspółki stanowi inaczej."
+
+[[jednostka]]
+jednostka = "art. 202 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "efff2155e60009f0aaf852f09c7e5dc3f580eea5a518b4e67c2db432bda719bf"
+tresc = "§ 4.\n\nMandat członka zarządu wygasa również wskutek śmierci, rezygnacji albo odwołania ze\nskładu zarządu."
+
+[[jednostka]]
+jednostka = "art. 206 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "cd4c191c57f5a232dddb807b5fcf970cd5b79acd95b49c5e79b93ab2eb8c63d2"
+tresc = "§ 1.\n\nPisma i zamówienia handlowe składane przez spółkę w formie papierowej i elektronicznej,\na także informacje na stronach internetowych spółki, powinny zawierać:\n\n1)\n\nfirmę spółki, jej siedzibę i adres;\n\n2)\n\noznaczenie sądu rejestrowego, w którym przechowywana jest dokumentacja spółki oraz\nnumer pod którym spółka jest wpisana do rejestru;\n\n3)\n\nnumer identyfikacji podatkowej (NIP);\n\n4)\n\nwysokość kapitału zakładowego, a dla spółki, której umowę zawarto przy wykorzystaniu\nwzorca umowy, do czasu pokrycia kapitału zakładowego, także informację, że wymagane\nwkłady na kapitał zakładowy nie zostały wniesione;\n\n5)\n\noznaczenie grupy spółek, jeżeli spółka do niej należy."
+
+[[jednostka]]
+jednostka = "art. 210 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b50212e9629d35041273e6ec00842db05eeb2a6de27dde33dd23804a5a3c4ec1"
+tresc = "§ 1.\n\nW umowie między spółką a członkiem zarządu oraz w sporze z nim spółkę reprezentuje\nrada nadzorcza lub pełnomocnik powołany uchwałą zgromadzenia wspólników."
+
+[[jednostka]]
+jednostka = "art. 210 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "ee321a56ebff4eb269dd30b253d98bc5b6fbb4761ad34771495befa8f8e9f2b5"
+tresc = "§ 2.\n\nW przypadku gdy wspólnik, o którym mowa w art. 173 § 1, jest zarazem jedynym członkiem\nzarządu, przepisu § 1 nie stosuje się. Czynność prawna między tym wspólnikiem a reprezentowaną\nprzez niego spółką wymaga formy aktu notarialnego. O każdorazowym dokonaniu takiej\nczynności prawnej notariusz zawiadamia sąd rejestrowy za pośrednictwem systemu teleinformatycznego."
+
+[[jednostka]]
+jednostka = "art. 210 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "12d290f92d6267057d7aaa984a12202074056cd688ec8e68281b7ee534986fa4"
+tresc = "§ 3.\n\nWymogu zachowania formy aktu notarialnego, o którym mowa w § 2, nie stosuje się do\nczynności prawnej dokonywanej przy wykorzystaniu wzorca udostępnionego w systemie\nteleinformatycznym."
+
+[[jednostka]]
+jednostka = "art. 211 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "0dc4f9120f6c2cdd963f4be42821c793db06b60ce9bff66ce1dd35cfeeb43349"
+tresc = "§ 1.\n\nCzłonek zarządu nie może bez zgody spółki zajmować się interesami konkurencyjnymi\nani też uczestniczyć w spółce konkurencyjnej jako wspólnik spółki cywilnej, spółki\nosobowej lub jako członek organu spółki kapitałowej bądź uczestniczyć w innej konkurencyjnej\nosobie prawnej jako członek organu. Zakaz ten obejmuje także udział w konkurencyjnej\nspółce kapitałowej w przypadku posiadania przez członka zarządu co najmniej 10% udziałów\nlub akcji tej spółki albo prawa do powołania co najmniej jednego członka zarządu."
+
+[[jednostka]]
+jednostka = "art. 214 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "0fed6f10f2f481fe1817045868c0f5d0cec2ca377eb8a56aa652580f8b8b9b40"
+tresc = "§ 1.\n\nCzłonek zarządu, prokurent, likwidator, kierownik oddziału lub zakładu oraz zatrudniony\nw spółce główny księgowy, radca prawny lub adwokat nie może być jednocześnie członkiem\nrady nadzorczej lub komisji rewizyjnej."
+
+[[jednostka]]
+jednostka = "art. 223"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "17340232d7a4230247b538288050ba198cc8922a696c5de7172bef7e62b2cf5a"
+tresc = "Art. 223.\n\nSąd rejestrowy, na żądanie wspólnika lub wspólników reprezentujących co najmniej jedną\ndziesiątą kapitału zakładowego, może, po wezwaniu zarządu do złożenia oświadczenia,\nwyznaczyć firmę audytorską w celu zbadania rachunkowości oraz działalności spółki."
+
+[[jednostka]]
+jednostka = "art. 227 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "93645f5ddc03fd38781ffd19eac5dae9fc48fc1a0047c105e8752a51995f4169"
+tresc = "§ 2.\n\nBez odbycia zgromadzenia wspólników mogą być powzięte uchwały, jeżeli wszyscy wspólnicy\nwyrażą na piśmie zgodę na postanowienie, które ma być powzięte, albo na głosowanie\npisemne."
+
+[[jednostka]]
+jednostka = "art. 231 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "4e2669e3d819bd1200a6c1ff068d48261210be6b0a72e3970b73c3d15906d95a"
+tresc = "§ 2.\n\nPrzedmiotem obrad zwyczajnego zgromadzenia wspólników powinno być:\n\n1)\n\nrozpatrzenie i zatwierdzenie sprawozdania zarządu z działalności spółki oraz sprawozdania\nfinansowego za ubiegły rok obrotowy;\n\n2)\n\npowzięcie uchwały o podziale zysku albo pokryciu straty, jeżeli zgodnie z art. 191"
+
+[[jednostka]]
+jednostka = "art. 231 § 6"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b9479b4749ba967ab4bbeab1b7a52cb5f90efbee8a1bb54c9e9b0765e4477403"
+tresc = "§ 6.\n\nZa rok obrotowy, w którym działalność spółki przez cały czas pozostawała zawieszona\ni nie doszło do zamknięcia ksiąg rachunkowych na koniec tego roku obrotowego zwyczajne\nzgromadzenie wspólników może się nie odbyć na podstawie uchwały wspólników. W takim\nprzypadku przedmiotem obrad następnego zwyczajnego zgromadzenia wspólników są również\nsprawy, o których mowa w § 2, dotyczące roku obrotowego, w którym działalność spółki\npozostawała zawieszona."
+
+[[jednostka]]
+jednostka = "art. 233"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8ebb8079a283b76d159afcb07ff53846bc00a82636578df1be2da20f82e8a45f"
+tresc = "Art. 233.\n\n§ 1.\n\nJeżeli bilans sporządzony przez zarząd wykaże stratę przewyższającą sumę kapitałów\nzapasowego i rezerwowych oraz połowę kapitału zakładowego, zarząd jest obowiązany\nniezwłocznie zwołać zgromadzenie wspólników w celu powzięcia uchwały dotyczącej dalszego\nistnienia spółki.\n\n§ 2.\n\nPrzepis § 1 stosuje się odpowiednio, gdy bilans spółki został sporządzony zgodnie\nz przepisami art. 223-225."
+
+[[jednostka]]
+jednostka = "art. 233 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8100e1f1bbc4192f1f6cf9ae2ff4ec49e14d5119ed78124695741722d697dc0b"
+tresc = "§ 1.\n\nJeżeli bilans sporządzony przez zarząd wykaże stratę przewyższającą sumę kapitałów\nzapasowego i rezerwowych oraz połowę kapitału zakładowego, zarząd jest obowiązany\nniezwłocznie zwołać zgromadzenie wspólników w celu powzięcia uchwały dotyczącej dalszego\nistnienia spółki."
+
+[[jednostka]]
+jednostka = "art. 238 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "8ec3e895dd02a440b8540e052341698c1cc372e1ade59497b7406f250d0f00ff"
+tresc = "§ 1.\n\nZgromadzenie wspólników zwołuje się za pomocą listów poleconych lub przesyłek nadanych\npocztą kurierską, wysłanych co najmniej dwa tygodnie przed terminem zgromadzenia wspólników.\nZamiast listu poleconego lub przesyłki nadanej pocztą kurierską, zawiadomienie może\nbyć wysłane wspólnikowi na adres do doręczeń elektronicznych albo pocztą elektroniczną,\njeżeli uprzednio wyraził na to pisemną zgodę, podając adres, na który zawiadomienie\npowinno być wysłane."
+
+[[jednostka]]
+jednostka = "art. 243 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "30770541801d5922f7e7051b2b18db5eaa016d08e1844a09f1fd8292c859987f"
+tresc = "§ 2.\n\nPełnomocnictwo powinno być udzielone na piśmie pod rygorem nieważności. Kopię pełnomocnictwa\ndołącza się do księgi protokołów."
+
+[[jednostka]]
+jednostka = "art. 243 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "3cc1fb969e23cbee084bd91076b3554d4b710abe71cde6130a26167a67cfde97"
+tresc = "§ 3.\n\nCzłonek zarządu i pracownik spółki nie mogą być pełnomocnikami na zgromadzeniu wspólników."
+
+[[jednostka]]
+jednostka = "art. 244"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "c3c7294d2a991b6e8e2eef86495d032e7dc9f74a3c39e3f280de435c05cbfbbe"
+tresc = "Art. 244.\n\nWspólnik nie może ani osobiście, ani przez pełnomocnika, ani jako pełnomocnik innej\nosoby głosować przy powzięciu uchwał dotyczących jego odpowiedzialności wobec spółki\nz jakiegokolwiek tytułu, w tym udzielenia absolutorium, zwolnienia z zobowiązania\nwobec spółki oraz sporu między nim a spółką."
+
+[[jednostka]]
+jednostka = "art. 245"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "780a693d542c0ccf5a194cf6206aa698262dbda029603f91054d16c4db0428bb"
+tresc = "Art. 245.\n\nUchwały zapadają bezwzględną większością głosów, jeżeli przepisy niniejszego działu\nlub umowa spółki nie stanowią inaczej."
+
+[[jednostka]]
+jednostka = "art. 246 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "3ff2ad5e72383a00199ade23a3ceef8cb6c991dfd3cd3ee8e77eff1508546967"
+tresc = "§ 1.\n\nUchwały dotyczące zmiany umowy spółki, rozwiązania spółki lub zbycia przedsiębiorstwa\nalbo jego zorganizowanej części zapadają większością dwóch trzecich głosów. Uchwała\ndotycząca istotnej zmiany przedmiotu działalności spółki wymaga większości trzech\nczwartych głosów. Umowa spółki może ustanowić surowsze warunki powzięcia tych uchwał."
+
+[[jednostka]]
+jednostka = "art. 246 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "4e621ac1ddbce06a5486a51f33476d7f96be761e9e3207d677ec4ccf2f6ee43e"
+tresc = "§ 2.\n\nW przypadku, o którym mowa w art. 233, do powzięcia uchwały o rozwiązaniu spółki wystarczy\nbezwzględna większość głosów, jeżeli umowa spółki nie stanowi inaczej."
+
+[[jednostka]]
+jednostka = "art. 246 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "a280513ea386c4a4f4563ebcd78dd49ed1ee061ee1167d8baf4834c3255bcdb2"
+tresc = "§ 3.\n\nUchwała dotycząca zmiany umowy spółki, zwiększająca świadczenia wspólników lub uszczuplająca\nprawa udziałowe bądź prawa przyznane osobiście poszczególnym wspólnikom, wymaga zgody\nwszystkich wspólników, których dotyczy."
+
+[[jednostka]]
+jednostka = "art. 248 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "60283bf780ce6536544b9937b5b6cfc8273f1e3679ba7a66f073dceb7637dee3"
+tresc = "§ 1.\n\nUchwały zgromadzenia wspólników powinny być wpisane do księgi protokołów i podpisane\nprzez obecnych lub co najmniej przez przewodniczącego i osobę sporządzającą protokół.\nJeżeli protokół sporządza notariusz, zarząd wnosi wypis protokołu do księgi protokołów."
+
+[[jednostka]]
+jednostka = "art. 248 § 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "c71bf285a93fbf7fccb664eedec5647e4a01686eca90ae16cdcc024cfd910117"
+tresc = "§ 3.\n\nUchwały pisemne powzięte zgodnie z art. 227 § 2 zarząd wpisuje do księgi protokołów.\nUchwały powzięte zgodnie z art. 240 1 dołącza się do księgi protokołów w postaci wydruków uchwał z systemu teleinformatycznego\npoświadczonych podpisami zarządu."
+
+[[jednostka]]
+jednostka = "art. 251"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "14b711dd067790c00c3cca5013957e663c807178dc9ab354b55b13fac4e9b17e"
+tresc = "Art. 251.\n\nPowództwo o uchylenie uchwały wspólników należy wnieść w terminie miesiąca od dnia\notrzymania wiadomości o uchwale, nie później jednak niż w terminie sześciu miesięcy\nod dnia powzięcia uchwały."
+
+[[jednostka]]
+jednostka = "art. 255 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "3290ed894cbeedc77a56384521e5168830ffdc032941b061653b8da5536e4db2"
+tresc = "§ 1.\n\nZmiana umowy spółki wymaga uchwały wspólników i wpisu do rejestru."
+
+[[jednostka]]
+jednostka = "art. 255 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "93b38b24395c51208d26bb442d64f463491a03a709e251968166218ef268abe9"
+tresc = "§ 4.\n\nUmowa spółki zawarta przy wykorzystaniu wzorca umowy może być również zmieniona, w\nzakresie postanowień zmiennych umowy, w tym również co do wysokości kapitału spółki,\nprzy wykorzystaniu wzorca uchwały zmieniającej umowę spółki z ograniczoną odpowiedzialnością\nudostępnionego w systemie teleinformatycznym, podjętej zgodnie z art. 240 1. Uchwała jest równoważna z uchwałą, o której mowa w § 3."
 
 [[jednostka]]
 jednostka = "art. 257 § 1"
@@ -110,6 +690,36 @@ eli_tekstu = "DU/2024/18"
 stan_prawny = 2023-12-05
 sha256 = "00896aed59ea6667c64507078c1cb0aa6bf6eb40dd8039b76441cf82abf60d41"
 tresc = "§ 2.\n\nSpółka nie ulega rozwiązaniu, w przypadku gdy postępowanie upadłościowe zostało zakończone\nw wyniku zaspokojenia wszystkich wierzycieli w całości lub zatwierdzenia układu albo\ngdy postępowanie upadłościowe zostało uchylone lub umorzone."
+
+[[jednostka]]
+jednostka = "art. 299 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "a79f1bada2b279680e1eca5cf08f5b6cdf9b7c6a24d2d983c790d259271b44a4"
+tresc = "§ 1.\n\n\nJeżeli egzekucja przeciwko spółce okaże się bezskuteczna, członkowie zarządu odpowiadają\nsolidarnie za jej zobowiązania."
+
+[[jednostka]]
+jednostka = "art. 299 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "aadbae9d1fa08f8e02870910f9cd910ea93c88cf9b0b3408cd91cdefdda528ff"
+tresc = "§ 2.\n\n\nCzłonek zarządu może się uwolnić od odpowiedzialności, o której mowa w § 1, jeżeli\nwykaże, że we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym\nsamym czasie wydano postanowienie o otwarciu postępowania restrukturyzacyjnego albo\no zatwierdzeniu układu w postępowaniu w przedmiocie zatwierdzenia układu, albo że\nniezgłoszenie wniosku o ogłoszenie upadłości nastąpiło nie z jego winy, albo że pomimo\nniezgłoszenia wniosku o ogłoszenie upadłości oraz niewydania postanowienia o otwarciu\npostępowania restrukturyzacyjnego albo niezatwierdzenia układu w postępowaniu w przedmiocie\nzatwierdzenia układu wierzyciel nie poniósł szkody."
+
+[[jednostka]]
+jednostka = "art. 299 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "817a510a29909514c3b0b4311a242bfda7693039e806795e15e7dc7c684574cd"
+tresc = "§ 4.\n\nOsoby, o których mowa w § 1, nie ponoszą odpowiedzialności za niezłożenie wniosku\no ogłoszenie upadłości w czasie, gdy prowadzona jest egzekucja przez zarząd przymusowy\nalbo przez sprzedaż przedsiębiorstwa, na podstawie przepisów Kodeksu postępowania cywilnego, jeżeli obowiązek złożenia wniosku o ogłoszenie upadłości powstał w czasie prowadzenia\negzekucji."
 
 [[jednostka]]
 jednostka = "art. 500 § 2"

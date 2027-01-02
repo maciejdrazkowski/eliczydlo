@@ -13,6 +13,7 @@ from eliczydlo.moduly.ksiegi import (
     reguly_rozliczenie,
     reguly_uklad,
     reguly_uproszczenia_formy,
+    reguly_zestawienie,
 )
 from eliczydlo.moduly.ksiegi.dane_okres import DaneRoku
 from eliczydlo.moduly.ksiegi.podstawy import ROK
@@ -58,4 +59,5 @@ WYBORY = (
     *reguly_inwentaryzacja.WYBORY,
     *reguly_obowiazek.WYBORY,
     reguly_uklad.WYBOR_UKLAD,
+    reguly_zestawienie.WYBOR_UZGODNIENIE,
 )

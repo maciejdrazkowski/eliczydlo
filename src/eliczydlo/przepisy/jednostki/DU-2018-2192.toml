@@ -10,3 +10,13 @@ eli_tekstu = "DU/2024/1848"
 stan_prawny = 2024-11-28
 sha256 = "bc5783ac19a324f92190cbb4da7f448d6bade92ea77fc8d17a5bf5c8c7fff2bf"
 tresc = "2.\n\nWysokość składki na Fundusz określa ustawa budżetowa."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-11-28
+eli_tekstu = "DU/2024/1848"
+stan_prawny = 2024-11-28
+sha256 = "07dafda46506372370f997f700c3eaa3eddeb2d1d8f24f2516bf4e3794402c6e"
+tresc = "2.\n\nSkładki na Fundusz płatnik składek oblicza łącznie ze składkami na Fundusz Pracy w\nwysokości sumy stóp procentowych tych składek i wykazuje w deklaracji rozliczeniowej\nw łącznej kwocie."

@@ -12,7 +12,25 @@ sha256 = "0211222c2fb51b12996a8d0c6c1757ad5d70dc584532a7ee156f9470a34db3b9"
 tresc = "2) uzupełniające: skróconą nazwę (firmę), wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, adresy miejsc prowadzenia działalności, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres miejsca przechowywania dokumentacji rachunkowej, dane kontaktowe, a w przypadku osobowych spółek handlowych i podmiotów podlegających wpisowi do rejestru przedsiębiorców na zasadach określonych dla spółek osobowych – dane dotyczące poszczególnych wspólników, w tym ich identyfikatory podatkowe."
 
 [[jednostka]]
+jednostka = "art. 5 ust. 2c"
+
+[[jednostka.wersja]]
+od = 2024-03-14
+eli_tekstu = "DU/2024/375"
+stan_prawny = 2024-03-14
+sha256 = "ea5315134d09da73e0538b1e06226d864237f63d5b524b3c12135f591c6063d2"
+tresc = "2c. Podatnicy wpisani do Krajowego Rejestru Sądowego dokonują zgłoszenia identyfikacyjnego wyłącznie w zakresie\ndanych uzupełniających wskazanych w ust. 2b pkt 2, w terminie 21 dni od dnia dokonania wpisu podmiotu do Krajowego\nRejestru Sądowego."
+
+[[jednostka]]
 jednostka = "art. 5 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-03-14
+do = 2026-02-02
+eli_tekstu = "DU/2024/375"
+stan_prawny = 2024-03-14
+sha256 = "d13d130314d7b1f55fdfb0d43d59367cd3ec8cf477b3898a024414c51d60b689"
+tresc = "3. Zgłoszenie identyfikacyjne podatników niebędących osobami fizycznymi zawiera: pełną i skróconą nazwę (firmę),\nformę organizacyjno-prawną, adres siedziby, numer identyfikacyjny REGON, organ rejestrowy lub ewidencyjny i numer\nnadany przez ten organ, wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-\n-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów\ni usług, adresy miejsc prowadzenia działalności, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres\nmiejsca przechowywania dokumentacji rachunkowej oraz przedmiot wykonywanej działalności określony według obowiązujących standardów klasyfikacyjnych, a ponadto:\n1)   w przypadku zakładów (oddziałów) osób prawnych oraz innych wyodrębnionych jednostek wewnętrznych będących\npodatnikami – NIP oraz inne dane dotyczące jednostki macierzystej;\n2)   w przypadku spółek cywilnych, osobowych spółek handlowych i podmiotów podlegających wpisowi do rejestru przedsiębiorców na zasadach określonych dla spółek osobowych – dane dotyczące wspólników, w tym również identyfikator\npodatkowy poszczególnych wspólników;\n3)   w przypadku podatkowych grup kapitałowych – dane dotyczące spółek wchodzących w skład grupy, w tym również\nNIP nadane tym spółkom;\n4)   w przypadku grup VAT w rozumieniu przepisów o podatku od towarów i usług – dane dotyczące członków tej grupy."
 
 [[jednostka.wersja]]
 od = 2026-02-03
@@ -40,7 +58,33 @@ sha256 = "70b4744ecbe860511c83548a242eb19d700a57985ad67e533d98b382900696d7"
 tresc = "4. Zgłoszenie identyfikacyjne podatników będących osobami fizycznymi wykonujących działalność gospodarczą zawiera dane, o których mowa w ust. 2, nazwę (firmę), adres stałego miejsca wykonywania działalności, o ile takie miejsce posiada, adresy dodatkowych miejsc wykonywania działalności, o ile takie miejsca posiada, numer identyfikacyjny REGON, o ile został nadany, organ ewidencyjny, wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres miejsca przechowywania dokumentacji rachunkowej oraz przedmiot wykonywanej działalności określony według obowiązujących standardów klasyfikacyjnych."
 
 [[jednostka]]
+jednostka = "art. 6 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-03-14
+do = 2026-02-02
+eli_tekstu = "DU/2024/375"
+stan_prawny = 2024-03-14
+sha256 = "9a2e11967c138bc81f2cd969b1d7992c642471b805648916aaa811c2fa2fdda3"
+tresc = "1. Podatnicy podatku od towarów i usług lub podatku akcyzowego są obowiązani dokonać zgłoszenia identyfikacyjnego przed dokonaniem pierwszej czynności podlegającej opodatkowaniu jednym z tych podatków, z tym że osoby\nfizyczne są obowiązane dokonać zgłoszenia identyfikacyjnego tylko w przypadku dokonywania zgłoszenia rejestracyjnego,\no którym mowa w art. 96 ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług oraz w art. 16 ust. 1 ustawy\nz dnia 6 grudnia 2008 r. o podatku akcyzowym (Dz. U. z 2023 r. poz. 1542, 1598 i 1723). Zgłoszenia identyfikacyjnego dokonuje się niezależnie od zgłoszenia rejestracyjnego."
+
+[[jednostka.wersja]]
+od = 2026-02-03
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "edc84d952c8c4b58f6699336608734c67695bb8c650ddfbbb0d1f37a74023c3e"
+tresc = "1. Podatnicy podatku od towarów i usług lub podatku akcyzowego są obowiązani dokonać zgłoszenia identyfikacyjnego przed dokonaniem pierwszej czynności podlegającej opodatkowaniu jednym z tych podatków, z tym że osoby fizyczne są obowiązane dokonać zgłoszenia identyfikacyjnego tylko w przypadku dokonywania zgłoszenia rejestracyjnego, o którym mowa w art. 96 ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług oraz w art. 16 ust. 1 ustawy z dnia 6 grudnia 2008 r. o podatku akcyzowym (Dz. U. z 2025 r. poz. 126, 222, 340, 1813 i 1881). Zgłoszenia identyfikacyjnego dokonuje się niezależnie od zgłoszenia rejestracyjnego."
+
+[[jednostka]]
 jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-03-14
+do = 2026-02-02
+eli_tekstu = "DU/2024/375"
+stan_prawny = 2024-03-14
+sha256 = "dfae88aa6d15fa3da102982dc9ea79fd304c2970faa37bb956d87acde9608b05"
+tresc = "1. Podmioty, o których mowa w art. 6 ust. 1, 1a i 10, oraz zarządca sukcesyjny mają obowiązek aktualizowania\ndanych objętych zgłoszeniem identyfikacyjnym przez dokonanie zgłoszenia aktualizacyjnego do naczelnika urzędu skarbowego,\nnie później niż w terminie 7 dni od dnia, w którym nastąpiła zmiana danych. W okresie od dnia śmierci przedsiębiorcy\ndo dnia ustanowienia zarządu sukcesyjnego albo wygaśnięcia uprawnienia do powołania zarządcy sukcesyjnego, a także\nw okresie od dnia, w którym zarządca sukcesyjny przestał pełnić tę funkcję, do dnia powołania kolejnego zarządcy sukcesyjnego albo wygaśnięcia zarządu sukcesyjnego obowiązek aktualizowania danych za przedsiębiorstwo w spadku wykonują\nosoby, o których mowa w art. 14 ustawy z dnia 5 lipca 2018 r. o zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej\ni innych ułatwieniach związanych z sukcesją przedsiębiorstw (Dz. U. z 2021 r. poz. 170), dokonujące czynności, o których\nmowa w art. 13 tej ustawy. Podmioty wpisane do Krajowego Rejestru Sądowego dokonują zgłoszenia aktualizacyjnego\nwyłącznie w zakresie danych uzupełniających wskazanych w art. 5 ust. 2b pkt 2.\n\n2024-03-15\nDziennik Ustaw                                             –7–                                                     Poz. 375"
 
 [[jednostka.wersja]]
 od = 2026-02-03

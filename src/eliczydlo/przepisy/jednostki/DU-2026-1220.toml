@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-09-17
+eli_tekstu = "DU/2026/1220"
+stan_prawny = 2026-09-17
+sha256 = "24f304ca251cdb42ad8d5c7db4ff7f3f0690f0719bf4b49925376aa8d5e4ba06"
+tresc = "1) pełnomocnictwa ogólnego, stanowiący załącznik nr 1 do rozporządzenia;"
+
+[[jednostka]]
+jednostka = "§ 3"
+
+[[jednostka.wersja]]
+od = 2026-09-17
+eli_tekstu = "DU/2026/1220"
+stan_prawny = 2026-09-17
+sha256 = "27fc5c24682d33c5d49de2e9584fc90f0f29e5e96734a617e9064823a721178b"
+tresc = "§ 3. Rozporządzenie wchodzi w życie z dniem 1 października 2026 r.\n\nMinister Finansów i Gospodarki: wz. J. Neneman\nDziennik Ustaw –2– Poz. 1220"

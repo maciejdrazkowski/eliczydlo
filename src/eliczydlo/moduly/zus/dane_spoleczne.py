@@ -48,7 +48,8 @@ class DanePodstawy:
 
 @dataclass(frozen=True, slots=True)
 class DaneSkladek:
-    tytul: RodzajTytulu
+    # `None` tylko, gdy miesiąc nie ma żadnego okna podlegania; wtedy składki są zerowe.
+    tytul: RodzajTytulu | None
     podstawa: DanePodstawy
     er: bool
     chorobowe: bool

@@ -28,7 +28,6 @@ from eliczydlo.moduly.zus.podstawy import (
     SUS_18D,
     SUS_19_1,
     SUS_19_3,
-    SUS_19_5,
     SUS_20_1,
     SUS_20_3,
     SUS_22_1_PKT1,
@@ -39,13 +38,13 @@ from eliczydlo.moduly.zus.podstawy import (
     WYP_32_1,
 )
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie, kwota_tekst
-from eliczydlo.silnik.odmowa import Odmowa, Podstawa
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 
-# Stan prawny od 1.01.2025, najstarszego odczytanego w przykładach składek za miesiąc.
+# Stan prawny od 1.01.2025, od tej daty obowiązują wszystkie wersje wag w tym module.
 OD = date(2025, 1, 1)
 
 _KLUCZE_ZERO: tuple[tuple[str, str], ...] = (
@@ -126,12 +125,12 @@ def podstawa_czesci_miesiaca(r: Rachunek, d: DaneCzesciMiesiaca) -> Obliczenie:
     podstawa = r.dana("podstawa", "Podstawa za cały miesiąc", d.podstawa, Jednostka.ZL)
     dni = r.dana("dni_podstawy", "Dni podstawy", Decimal(d.dni_podstawy), Jednostka.DNI)
     dni_w_miesiacu = r.dana("dni_miesiaca", "Dni w miesiącu", Decimal(d.dni_miesiaca), Jednostka.DNI)
-    # Zaokrągla się dopiero wynik mnożenia, a przepis tego nie podaje, więc zaokrąglenie nie ma podstawy.
     za_dni = r.iloczyn("podstawa_za_dni", "Podstawa razy dni podstawy", podstawa, dni, przepisy=(SUS_18_9,))
     przypadajaca = r.iloraz(
         "podstawa_czesci_surowa", "Podstawa przypadająca na dni podstawy", za_dni, dni_w_miesiacu,
         przepisy=(SUS_18_9,),
     )
+    # Zaokrągla się dopiero wynik mnożenia i dzielenia, a ust. 9 nie podaje zasady zaokrąglenia, więc bez przepisu.
     czesc = r.zaokraglij(
         "podstawa_czesci", "Podstawa za część miesiąca", przypadajaca, Zaokraglenie.GROSZ_OD_POLOWY, (),
     )
@@ -248,7 +247,7 @@ def skladki_miesiaca(r: Rachunek, d: DaneSkladek) -> Obliczenie:
     wolne = r.wieksza("wolne_z_limitu", "Wolna część limitu rocznego", zero, pozostalo, przepisy=(SUS_19_3,))
     podstawa_do_limitu = r.mniejsza(
         "podstawa_er_do_limitu", "Podstawa emerytalnej i rentowej do limitu rocznego", podstawa_er, wolne,
-        przepisy=(SUS_19_3, SUS_19_5),
+        przepisy=(SUS_19_3,),
     )
 
     prognoza = r.przepis("rdzen.prognozowane_wynagrodzenie")
@@ -271,19 +270,35 @@ def skladki_miesiaca(r: Rachunek, d: DaneSkladek) -> Obliczenie:
             "podstawa_wypadkowa", "Podstawa wypadkowej", "Za ten miesiąc nie ma wypadkowego.", (WYP_32_1,),
         )
 
-    emerytalna = _skladka(
-        r, "emerytalna", "Składka emerytalna", podstawa_do_limitu,
-        r.przepis("rdzen.stawka_emerytalna"), (SUS_22_1_PKT1,),
+    # Każda składka zaokrąglana osobno, a klucze zaokrągleń zostają literałami, bo kontrola pokrycia je czyta.
+    emerytalna_surowa = r.iloczyn(
+        "emerytalna_surowa", "Składka emerytalna przed zaokrągleniem", podstawa_do_limitu,
+        r.przepis("rdzen.stawka_emerytalna"), przepisy=(SUS_22_1_PKT1,),
     )
-    rentowa = _skladka(
-        r, "rentowa", "Składka rentowa", podstawa_do_limitu,
-        r.przepis("rdzen.stawka_rentowa"), (SUS_22_1_PKT2,),
+    emerytalna = r.zaokraglij(
+        "emerytalna", "Składka emerytalna", emerytalna_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (DU_2022_1771_5_2,),
     )
-    chorobowa = _skladka(
-        r, "chorobowa", "Składka chorobowa", podstawa_chorobowa,
-        r.przepis("rdzen.stawka_chorobowa"), (SUS_22_1_PKT3,),
+    rentowa_surowa = r.iloczyn(
+        "rentowa_surowa", "Składka rentowa przed zaokrągleniem", podstawa_do_limitu,
+        r.przepis("rdzen.stawka_rentowa"), przepisy=(SUS_22_1_PKT2,),
     )
-    wypadkowa = _skladka(r, "wypadkowa", "Składka wypadkowa", podstawa_wypadkowa, stopa, (WYP_28_1,))
+    rentowa = r.zaokraglij(
+        "rentowa", "Składka rentowa", rentowa_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (DU_2022_1771_5_2,),
+    )
+    chorobowa_surowa = r.iloczyn(
+        "chorobowa_surowa", "Składka chorobowa przed zaokrągleniem", podstawa_chorobowa,
+        r.przepis("rdzen.stawka_chorobowa"), przepisy=(SUS_22_1_PKT3,),
+    )
+    chorobowa = r.zaokraglij(
+        "chorobowa", "Składka chorobowa", chorobowa_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (DU_2022_1771_5_2,),
+    )
+    wypadkowa_surowa = r.iloczyn(
+        "wypadkowa_surowa", "Składka wypadkowa przed zaokrągleniem", podstawa_wypadkowa, stopa,
+        przepisy=(WYP_28_1,),
+    )
+    wypadkowa = r.zaokraglij(
+        "wypadkowa", "Składka wypadkowa", wypadkowa_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (DU_2022_1771_5_2,),
+    )
 
     if d.tytul is RodzajTytulu.OSOBA_WSPOLPRACUJACA:
         r.ustal(
@@ -301,13 +316,6 @@ def skladki_miesiaca(r: Rachunek, d: DaneSkladek) -> Obliczenie:
         podstawa_er, podstawa_do_limitu, podstawa_chorobowa, podstawa_wypadkowa, najnizsza,
         emerytalna, rentowa, chorobowa, wypadkowa, razem,
     )
-
-
-def _skladka(
-    r: Rachunek, klucz: str, nazwa: str, podstawa: Kwota, stawka: Kwota, przepisy: tuple[Podstawa, ...],
-) -> Kwota:
-    surowa = r.iloczyn(f"{klucz}_surowa", f"{nazwa} przed zaokrągleniem", podstawa, stawka, przepisy=przepisy)
-    return r.zaokraglij(klucz, nazwa, surowa, Zaokraglenie.GROSZ_OD_POLOWY, (DU_2022_1771_5_2,))
 
 
 WYBOR_STOPA_WYPADKOWEJ: Wybor[DaneStopyWypadkowej] = Wybor(

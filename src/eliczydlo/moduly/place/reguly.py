@@ -12,7 +12,9 @@ from eliczydlo.moduly.place.reguly_ekwiwalent import (
 from eliczydlo.moduly.place.reguly_fundusze import WYBOR_FUNDUSZY
 from eliczydlo.moduly.place.reguly_kadry import WYBOR_BADAN, WYBOR_REGULAMINOW
 from eliczydlo.moduly.place.reguly_koszt_plac import WYBOR_KOSZT_PLAC
+from eliczydlo.moduly.place.reguly_macierzynski import WYBOR_WYROWNANIA_MACIERZYNSKIEGO, WYBOR_ZASILKU_MACIERZYNSKIEGO
 from eliczydlo.moduly.place.reguly_nierezydent import WYBOR_DYWIDENDY_NIEREZYDENTA, WYBOR_RYCZALTU_NIEREZYDENTA
+from eliczydlo.moduly.place.reguly_opieka import WYBOR_ZASILEK_OPIEKUNCZY
 from eliczydlo.moduly.place.reguly_platnik import (
     WYBOR_PLATNIKA_ZASILKOW,
     WYBOR_TERMINU_PODATKU,
@@ -114,6 +116,19 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.zgloszenie_bez_konca_umowy",
     "place.brak_dnia_dowodu",
     "place.brak_terminu_kosztu",
+    "place.wniosek_30a_po_terminie",
+    "place.wniosek_30a_przed_porodem",
+    "place.wymiar_pracy_bledny",
+    "place.wymiar_pracy_nie_dotyczy",
+    "place.wyrownanie_przed_rokiem",
+    "place.wyrownanie_nie_przysluguje",
+    "place.wyrownanie_wyplaca_zus",
+    "place.brak_czesci_do_wyrownania",
+    "place.dziecko_za_duze",
+    "place.brak_urodzenia_dziecka",
+    "place.urodzenie_nie_dotyczy",
+    "place.dni_ujemne",
+    "place.okres_poza_miesiacem",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -148,4 +163,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_RYCZALTU_12,
     WYBOR_ZALICZKI,
     WYBOR_KOSZT_PLAC,
+    WYBOR_ZASILKU_MACIERZYNSKIEGO,
+    WYBOR_WYROWNANIA_MACIERZYNSKIEGO,
+    WYBOR_ZASILEK_OPIEKUNCZY,
 )

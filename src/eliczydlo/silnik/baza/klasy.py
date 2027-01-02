@@ -544,6 +544,16 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Pozycja dekretu nie ma własnych wyzwalaczy wzorcowych, bo generuje je nagłówek.
     "zapis": OpisTabeli(Klasa.ZAPIS, "ksiegi", klucze=(Klucz(("dekret_id", "lp")),)),
+    # Rozrachunek otwiera zapis na analityce zespołu 2. Kartoteka: termin i wycofanie się poprawia, wiersza nie usuwa się.
+    "rozrachunek": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("zapis_id",)),)),
+    # Rozliczenie zdejmuje kwotę z rozrachunku. Cofnięcie to storno z dniem, a zamknięte księgi handlowe go blokują.
+    "rozliczenie_rozrachunku": OpisTabeli(
+        Klasa.ZAPIS,
+        "ksiegi",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        ksiegi=("handlowe",),
+        data_okresu="dzien",
+    ),
     "dekret_kurs_waluty": OpisTabeli(
         Klasa.DZIENNIK, "ksiegi", klucze=(Klucz(("dekret_id",)),), usuwa_gdy_roboczy=("dekret", "dekret_id")
     ),
@@ -803,5 +813,56 @@ TABELE: dict[str, OpisTabeli] = {
         dopinane=("kpir_wpis_id",),
         ksiegi=("kpir",),
         data_okresu="data_zaplaty",
+    ),
+    # Metoda po pierwszym odpisie. Jedna czynna metoda na środek, zmiana idzie cofnięciem i nowym wierszem.
+    "srodek_trwaly_metoda": OpisTabeli(
+        Klasa.DECYZJA,
+        "kpir",
+        klucz_czynny=("srodek_trwaly_id",),
+        klucze=(Klucz(("cofa_id",)),),
+        dopinane=("liniowa_od", "gmina_do_roku"),
+    ),
+    # Wpłata na środek. Storno odwraca kwoty do zera, a wpis KPiR dopina się raz.
+    "srodek_wplata": OpisTabeli(
+        Klasa.ZAPIS,
+        "kpir",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        dopinane=("kpir_wpis_id",),
+    ),
+    "srodek_wplata_powiazanie": OpisTabeli(
+        Klasa.DECYZJA,
+        "kpir",
+        klucz_czynny=("srodek_wplata_id",),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    # Cofnięcie wpłaty na środek. Jedno czynne cofnięcie na wpłatę, a wpis KPiR dopina się raz.
+    "srodek_wplata_cofniecie": OpisTabeli(
+        Klasa.DECYZJA,
+        "kpir",
+        klucz_czynny=("srodek_wplata_id",),
+        klucze=(Klucz(("cofa_id",)),),
+        dopinane=("kpir_wpis_id",),
+    ),
+    # Dane samochodu przy środku trwałym. Jeden wiersz na środek, poprawia się go, bez usuwania.
+    "samochod_srodka": OpisTabeli(Klasa.KARTOTEKA, "kpir", klucze=(Klucz(("srodek_trwaly_id",)),)),
+    # Wydatek na samochód. Storno odwraca go do zera, a wpis korekty dopina się raz.
+    "samochod_wydatek": OpisTabeli(
+        Klasa.ZAPIS,
+        "kpir",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        dopinane=("korekta_wpis_id",),
+    ),
+    # Okres ewidencji przebiegu pojazdu. Nakładania okresów pilnuje wzorzec okna dla każdego pojazdu.
+    "pojazd_ewidencja": OpisTabeli(Klasa.OKNO, "kpir", klucz_okna=("pojazd_id",)),
+    "pojazd_licznik": OpisTabeli(Klasa.DECYZJA, "kpir", klucze=(Klucz(("cofa_id",)),)),
+    "pojazd_przejazd": OpisTabeli(Klasa.DECYZJA, "kpir", klucze=(Klucz(("cofa_id",)),)),
+    "pojazd_potwierdzenie": OpisTabeli(Klasa.DECYZJA, "kpir", klucze=(Klucz(("cofa_id",)),)),
+    # Wykreślenie środka z kartoteki. Jedno czynne wykreślenie na środek, a wpisy KPiR dopinają się raz.
+    "srodek_trwaly_wykreslenie": OpisTabeli(
+        Klasa.DECYZJA,
+        "kpir",
+        klucz_czynny=("srodek_trwaly_id",),
+        klucze=(Klucz(("cofa_id",)),),
+        dopinane=("dokument", "wpis_przychod_id", "wpis_koszt_id"),
     ),
 }

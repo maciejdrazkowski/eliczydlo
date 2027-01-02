@@ -2,6 +2,24 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 2 ust. 1 pkt 23"
+
+[[jednostka.wersja]]
+od = 2023-04-14
+do = 2025-04-24
+eli_tekstu = "DU/2023/1124"
+stan_prawny = 2023-04-14
+sha256 = "dba8c726da03b4a9a6d6e61a64be58b0005b33c441ea6a575851999b109c13bf"
+tresc = "23)\nprzedsiębiorcy w rozumieniu ustawy z dnia 6 marca 2018 r. - Prawo przedsiębiorców w zakresie, w jakim przyjmują lub dokonują płatności za towary w gotówce o wartości\nrównej lub przekraczającej równowartość 10 000 euro, bez względu na to, czy transakcja\njest przeprowadzana jako pojedyncza operacja, czy kilka operacji, które wydają się\nze sobą powiązane;"
+
+[[jednostka.wersja]]
+od = 2025-04-25
+eli_tekstu = "DU/2025/644"
+stan_prawny = 2025-04-25
+sha256 = "8d02e40e31959abbdfc581bafa0915501e0a20d3f98e58595298a0af508380d2"
+tresc = "23) przedsiębiorcy w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców w zakresie, w jakim przyjmują lub dokonują płatności za towary w gotówce o wartości równej lub przekraczającej równowartość 10 000 euro, bez względu na to, czy transakcja jest przeprowadzana jako pojedyncza operacja, czy kilka operacji, które wydają się ze sobą powiązane;"
+
+[[jednostka]]
 jednostka = "art. 60 ust. 1 pkt 1"
 
 [[jednostka.wersja]]

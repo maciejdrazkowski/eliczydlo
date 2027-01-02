@@ -6,7 +6,7 @@
 stara = "umowa_placowa"
 nowe = ["umowa_placowa"]
 klucz = ["id"]
-# Migracja czasu UTC jest jeszcze nieustalona. Gdy ją ustalimy, dopisujemy tu sekcję `chwile` z jej numerem.
+# `utworzono_ts` ma już UTC z milisekundami od DEFAULT strftime, więc odtworzenie zwraca go bez zmian i nie ma sekcji `chwile`.
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.osoba_id AS ubezpieczony_id, u.rodzaj,
   u.od AS obowiazuje_od, u."do" AS obowiazuje_do, u.wynagradzany, u.kup, u.pit2,
   u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, u.utworzono AS utworzono_ts, u.zarzad_inny_platnik,

@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-18
+eli_tekstu = "DU/2026/1098"
+stan_prawny = 2026-08-18
+sha256 = "e2297443ec606d80b13f0ab5135fb0588135a1b2975ec33db9447a4737560dc5"
+tresc = "1. Zwalnia się od podatku od wartości aktywów do wysokości nieprzekraczającej w roku podatkowym:\n1) 25 000 zł – łączną średnią wartość następujących aktywów OKI zgromadzonych przez podatnika na wszystkich OKI posiadanych przez niego w roku podatkowym:\na) środków pieniężnych zgromadzonych na rachunku bankowym innym niż rachunek lokaty strukturyzowanej w rozumieniu art. 4 ust. 1 pkt 41 Prawa bankowego, prowadzonym w złotych,\nb) obligacji będących skarbowymi papierami oszczędnościowymi, o których mowa w art. 101 ustawy o finansach publicznych,\nc) tytułów uczestnictwa w detalicznych produktach zbiorowego inwestowania w rozumieniu przepisów rozporządzenia Parlamentu Europejskiego i Rady (UE) nr 1286/2014 z dnia 26 listopada 2014 r. w sprawie dokumentów zawierających kluczowe informacje, dotyczących detalicznych produktów zbiorowego inwestowania i ubezpieczeniowych produktów inwestycyjnych (PRIIP) (Dz. Urz. UE L 352 z 09.12.2014, str. 1, z późn. zm.), charakteryzujących się ogólnym wskaźnikiem ryzyka na poziomie 1 w rozumieniu rozporządzenia delegowanego Komisji (UE) 2017/653 z dnia 8 marca 2017 r. uzupełniającego rozporządzenie Parlamentu Europejskiego i Rady (UE) nr 1286/2014 w sprawie dokumentów zawierających kluczowe informacje, dotyczących detalicznych produktów zbiorowego inwestowania i ubezpieczeniowych produktów inwestycyjnych (PRIIP) przez ustanowienie regulacyjnych standardów technicznych w zakresie prezentacji, treści, przeglądu i zmiany dokumentów zawierających kluczowe informacje oraz warunków spełnienia wymogu przekazania takich dokumentów (Dz. Urz. UE L 100 z 12.04.2017, str. 1, z późn. zm.), jeżeli polityka inwestycyjna określona dla takiego produktu zbiorowego inwestowania przewiduje, że co najmniej 70 % portfela stanowią kwalifikowane aktywa,\nd) bonów skarbowych, których wartość nominalna jest denominowana w złotych,\ne) środków pieniężnych oraz należności, denominowanych w złotych, które są zapisane na rachunku pieniężnym służącym do obsługi rachunku papierów wartościowych, na którym są gromadzone aktywa OKI, o których mowa w lit. b;\n2) 100 000 zł – łączną średnią wartość następujących aktywów OKI zgromadzonych przez podatnika na wszystkich OKI posiadanych przez niego w roku podatkowym:\na) jednostek uczestnictwa ubezpieczeniowego funduszu kapitałowego, jeżeli regulamin lokowania środków ubezpieczeniowego funduszu kapitałowego przewiduje, że co najmniej 70 % aktywów stanowią kwalifikowane aktywa,\nb) jednostek uczestnictwa funduszu inwestycyjnego lub certyfikatów inwestycyjnych publicznego funduszu inwestycyjnego zamkniętego w rozumieniu art. 2 pkt 39 ustawy o funduszach inwestycyjnych, niekorzystających ze zwolnienia na podstawie pkt 1 lit. c, jeżeli statut tych funduszy w zakresie polityki inwestycyjnej przewiduje, że co najmniej 70 % aktywów stanowią kwalifikowane aktywa,\nc) tytułów uczestnictwa funduszu zagranicznego w rozumieniu art. 2 pkt 9 ustawy o funduszach inwestycyjnych, z wyjątkiem tytułów uczestnictwa, o których mowa w pkt 1 lit. c, jeżeli polityka inwestycyjna określona dla tego funduszu przewiduje, że co najmniej 70 % aktywów stanowią kwalifikowane aktywa,\nd) jednostek rozrachunkowych dobrowolnego funduszu emerytalnego, jeżeli statut tego funduszu w zakresie polityki inwestycyjnej przewiduje, że co najmniej 70 % aktywów stanowią kwalifikowane aktywa,\ne) obligacji, których wartość nominalna wskazana w prospekcie lub innym dokumencie ofertowym jest denominowana w złotych, z wyjątkiem obligacji strukturyzowanych,\nf) listów zastawnych, których wartość nominalna wskazana w prospekcie lub innym dokumencie ofertowym jest denominowana w złotych,\ng) akcji, praw do akcji i praw poboru wyemitowanych przez spółki, których kapitał zakładowy jest denominowany w złotych,\nh) środków pieniężnych oraz należności, denominowanych w złotych, które są zapisane na rachunku pieniężnym innym niż rachunek pieniężny, o którym mowa w pkt 1 lit. e."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-18
+eli_tekstu = "DU/2026/1098"
+stan_prawny = 2026-08-18
+sha256 = "5bb47ff470c5d530eaf3f68510ebc32ebe72eb134db570c48c658295a3dbf8dd"
+tresc = "2. Suma łącznych średnich wartości aktywów OKI zwolnionych od podatku od wartości aktywów na podstawie ust. 1 nie może w roku podatkowym przekroczyć kwoty 100 000 zł, przy czym w przypadku przekroczenia tej kwoty zwolnienie stosuje się w pierwszej kolejności do aktywów OKI, o których mowa w ust. 1 pkt 1, do wysokości określonej w tym przepisie, a w pozostałej części – do aktywów OKI, o których mowa w ust. 1 pkt 2."
+
+[[jednostka]]
+jednostka = "art. 43"
+
+[[jednostka.wersja]]
+od = 2026-08-18
+eli_tekstu = "DU/2026/1098"
+stan_prawny = 2026-08-18
+sha256 = "d3b95fcd1aa27da54f6c9214ebd94e6e5d12cc6b6e5fdad65a786474d78f0bf7"
+tresc = "Art. 43. W okresie od dnia 1 stycznia 2027 r. do dnia 31 grudnia 2027 r. stawka podatku od wartości aktywów, o której mowa w art. 25 ust. 1, wynosi 0,85 %."
+
+[[jednostka]]
+jednostka = "art. 46"
+
+[[jednostka.wersja]]
+od = 2026-08-18
+eli_tekstu = "DU/2026/1098"
+stan_prawny = 2026-08-18
+sha256 = "d4c634fbe2698f5b9476bdcd586b2934dc97e6720628a38b65c534e2365609eb"
+tresc = "Art. 46. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r. Prezydent Rzeczypospolitej Polskiej: K. Nawrocki"

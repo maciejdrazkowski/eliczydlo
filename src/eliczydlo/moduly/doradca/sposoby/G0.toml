@@ -34,10 +34,10 @@ sha256 = []
 eli = "DU/2004/2135"
 jednostka = "art. 66 ust. 1 pkt 35a"
 cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz prokurenci, które z tego tytułu pobierają wynagrodzenie"
-sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+sha256 = ["5b922179ffcf17b7546c946f7d8a80078202429f5820e9b4fae0e49edcbb9173"]
 
 [[G001.podstawa]]
-eli = "DU/1992/86"
+eli = "DU/2017/2175"
 jednostka = "art. 16 ust. 1 pkt 38a"
 cytat = "38a) wydatków na rzecz osób wchodzących w skład rad nadzorczych, komisji rewizyjnych lub organów stanowiących osób prawnych"
 sha256 = []
@@ -90,19 +90,19 @@ forma = ["SPOLKA_ZOO"]
 eli = "DU/2004/2135"
 jednostka = "art. 66 ust. 1 pkt 35a"
 cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz prokurenci, które z tego tytułu pobierają wynagrodzenie podlegające opodatkowaniu podatkiem dochodowym"
-sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+sha256 = ["5b922179ffcf17b7546c946f7d8a80078202429f5820e9b4fae0e49edcbb9173"]
 
 [[G002.podstawa]]
 eli = "DU/2004/2135"
 jednostka = "art. 85 ust. 17a"
 cytat = "17a. Za osobę, o której mowa w art. 66 ust. 1 pkt 35a, składkę jako płatnik oblicza, pobiera z wynagrodzenia ubezpieczonego i odprowadza podmiot wypłacający wynagrodzenie."
-sha256 = []
+sha256 = ["1fb401ee5d62ca9f44449cbdf248f479fd9f5afdf76321f2246132052b889aed"]
 
 [[G002.podstawa]]
 eli = "DU/2004/2135"
 jednostka = "art. 83 ust. 1"
 cytat = "W przypadku gdy składka na ubezpieczenie zdrowotne obliczona przez płatnika, o którym mowa w art. 85 ust. 1–13, zgodnie z przepisami art. 79 i art. 81, jest wyższa od kwoty ustalonej zgodnie z ust. 2b"
-sha256 = []
+sha256 = ["ff2419014c3d8a2ba60ac3c66f7219ce3ac06d3bca30b4eeba52e6d083d34146"]
 
 [G002.przyklad]
 dzien = 2027-01-02
@@ -146,7 +146,7 @@ teza = "Jedyny lub niemal jedyny wspólnik spółki z o.o. nie podlega pracownic
 eli = "DU/1998/887"
 jednostka = "art. 9 ust. 1a"
 cytat = "podlegają również obowiązkowo ubezpieczeniom emerytalnemu i rentowym z innych tytułów, z zastrzeżeniem ust. 1b i art. 16 ust. 10a."
-sha256 = []
+sha256 = ["7d90a108fecdc2a5beb9a773d8758307c36d91de228b74601b923f3c6e81ee99"]
 
 [[G003.podstawa]]
 eli = "DU/1998/887"
@@ -199,7 +199,7 @@ sha256 = []
 eli = "DU/2000/1037"
 jednostka = "art. 210 § 1"
 cytat = "W umowie między spółką a członkiem zarządu oraz w sporze z nim spółkę reprezentuje"
-sha256 = []
+sha256 = ["b50212e9629d35041273e6ec00842db05eeb2a6de27dde33dd23804a5a3c4ec1"]
 
 [G004.przyklad]
 dzien = 2027-01-02
@@ -240,13 +240,13 @@ forma = ["SPOLKA_ZOO"]
 eli = "DU/2004/2135"
 jednostka = "art. 66 ust. 1 pkt 35a"
 cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz prokurenci, które z tego tytułu pobierają wynagrodzenie"
-sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+sha256 = ["5b922179ffcf17b7546c946f7d8a80078202429f5820e9b4fae0e49edcbb9173"]
 
 [[G005.podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 20 ust. 1"
 cytat = "Za przychody z innych źródeł, o których mowa w art. 10 ust. 1 pkt 9, uważa się w szczególności"
-sha256 = []
+sha256 = ["e1b9b0cd77b9d5b13255dc11743341647c844050ff9524621b4c26d9e2d4abc8"]
 
 [G005.przyklad]
 dzien = 2027-01-02
@@ -302,19 +302,19 @@ sha256 = []
 eli = "DU/1998/887"
 jednostka = "art. 9 ust. 9"
 cytat = "Członkowie rad nadzorczych spełniający warunki do objęcia ubezpieczeniami emerytalnym i rentowymi z innych tytułów podlegają ubezpieczeniom również z tytułu pełnienia funkcji"
-sha256 = []
+sha256 = ["d2c63d137beaad83afc3c975764fa59379fbc55a996c1be5ae692576f16088de"]
 
 [[G006.podstawa]]
 eli = "DU/2004/2135"
 jednostka = "art. 66 ust. 1 pkt 35"
 cytat = "35) członkowie rad nadzorczych posiadający miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej;"
-sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+sha256 = ["8cbc505dee26ee2e612d2d9d8640af66e3b37660a1ff735508a8a73e31950e08"]
 
 [[G006.podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 214 § 1"
 cytat = "Członek zarządu, prokurent, likwidator, kierownik oddziału lub zakładu oraz zatrudniony"
-sha256 = []
+sha256 = ["0fed6f10f2f481fe1817045868c0f5d0cec2ca377eb8a56aa652580f8b8b9b40"]
 
 [G006.przyklad]
 dzien = 2027-01-02
@@ -377,25 +377,25 @@ teza = "NSA (18.01.2024): art. 176 obejmuje świadczenia okresowe, a nie stałe 
 eli = "DU/2000/1037"
 jednostka = "art. 176 § 1"
 cytat = "w umowie spółki należy oznaczyć rodzaj i zakres takich świadczeń."
-sha256 = []
+sha256 = ["26cd2e06e347686fe446d8e23047d9c7c5f3ed191b9717ed5c79e07d95065936"]
 
 [[G007.podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 176 § 2"
 cytat = "to nie może przewyższać cen lub stawek przyjętych w obrocie."
-sha256 = []
+sha256 = ["9ec76979d540526c69a8eb0edfb707756523dab6bfb22a35a3ef1bd4012a3ef9"]
 
 [[G007.podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 176 § 1"
 cytat = "w umowie spółki należy oznaczyć rodzaj i zakres takich świadczeń."
-sha256 = []
+sha256 = ["26cd2e06e347686fe446d8e23047d9c7c5f3ed191b9717ed5c79e07d95065936"]
 
 [[G007.podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 176 § 2"
 cytat = "spółkę także w przypadku, gdy sprawozdanie finansowe nie wykazuje zysku. Wynagrodzenie"
-sha256 = []
+sha256 = ["9ec76979d540526c69a8eb0edfb707756523dab6bfb22a35a3ef1bd4012a3ef9"]
 
 [G007.przyklad]
 dzien = 2027-01-02
@@ -442,13 +442,13 @@ sha256 = ["a7e6f88956ae24f78fa468fd5893f599230a57aca6cba2495fb28ba51a66e36e"]
 eli = "DU/1998/887"
 jednostka = "art. 8 ust. 2a"
 cytat = "umowy o dzieło, jeżeli umowę taką zawarła z pracodawcą, z którym pozostaje w stosunku pracy"
-sha256 = []
+sha256 = ["2562b1ad67799f618223197374f52fb650f18e7c9bf25aaa77bf2bab6b6e0bf2"]
 
 [[G008.podstawa]]
 eli = "DU/1998/887"
 jednostka = "art. 36 ust. 17"
 cytat = "informuje Zakład o zawarciu każdej umowy o dzieło"
-sha256 = []
+sha256 = ["cc12b7ed9507f74c4a4e349db33028de9c29b9693a6c0b96f38f629798696c79"]
 
 [G008.przyklad]
 dzien = 2027-01-02
@@ -502,7 +502,7 @@ sha256 = ["a7e6f88956ae24f78fa468fd5893f599230a57aca6cba2495fb28ba51a66e36e"]
 eli = "DU/1991/350"
 jednostka = "art. 22 ust. 9a"
 cytat = "łączne koszty uzyskania przychodów, o których mowa w ust. 9 pkt 1–3, nie mogą przekroczyć kwoty stanowiącej górną granicę pierwszego przedziału skali podatkowej"
-sha256 = []
+sha256 = ["aca33bdd1adb3e9561353ba39fab6d172946f2b5f97f2c24023a9a2cf63ab193"]
 
 [G009.przyklad]
 dzien = 2027-01-02
@@ -546,19 +546,19 @@ forma = ["JDG"]
 eli = "DU/1991/350"
 jednostka = "art. 13 pkt 9"
 cytat = "przychody uzyskane na podstawie umów o zarządzanie przedsiębiorstwem, kontraktów menedżerskich lub umów o podobnym charakterze"
-sha256 = []
+sha256 = ["b8f12ee2c98a305d317fc4ce447e03ba26c846ecdf43ebd5a3d90e8f1585fd41"]
 
 [[G010.podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 2"
 cytat = "uzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów lub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy"
-sha256 = []
+sha256 = ["86caa4dcb8e486bf49de264c9b500df84654e395a01f81e6e0852437b0d3f602"]
 
 [[G010.podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 210 § 1"
 cytat = "W umowie między spółką a członkiem zarządu oraz w sporze z nim spółkę reprezentuje"
-sha256 = []
+sha256 = ["b50212e9629d35041273e6ec00842db05eeb2a6de27dde33dd23804a5a3c4ec1"]
 
 [G010.przyklad]
 dzien = 2027-01-02

@@ -59,3 +59,14 @@ class KorektaFaktury:
     dzien: date
     # Kwota zmniejszenia, dodatnia.
     kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class WpisFaktury:
+    faktura_id: int
+    wpis_id: int
+    # `None` znaczy, że wpis nie wynika z zapłaty.
+    zaplata_id: int | None
+    data_uzyskania: date
+    # Kwota ze znakiem, ujemna dla zmniejszenia.
+    kwota: Decimal

@@ -17,8 +17,12 @@ jednostka = "art. 1 pkt 1 lit. a"
 cytat = "uchyla się pkt 6a"
 [[zmiana.podstawa]]
 eli = "DU/2026/1541"
-jednostka = "art. 5 ust. 1 i 2"
+jednostka = "art. 5 ust. 1"
 cytat = "Podatnik, który w zeznaniu podatkowym składanym za 2026 r., po raz pierwszy skorzysta z odliczenia"
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 5 ust. 2"
+cytat = "Przepis ust. 1 stosuje się odpowiednio do podatników, którzy skorzystali z odliczenia"
 
 [[zmiana]]
 kod = "Z02"

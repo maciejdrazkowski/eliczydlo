@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 10"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "0743e073244d4a61cd2fdf4bbd6b3b676132f3d777d104e0bb01130caa0fde6e"
+tresc = "Art. 10. Zwolnienia\n\nod\n\npodatku\n\ndochodowego,\n\no których\n\nmowa\n\nw art. 21 ust. 1 pkt 28a, 29, 29aa, 29b, 43, 46, 46c, 47a, 71a, 102a, 111, 114, 121, 121a,\n122, 125, 125a, 129, 131a, 136, 137, 155 i 160 ustawy o podatku dochodowym, stosuje\nsię\n\nodpowiednio\n\ndo\n\npodatników\n\nopłacających\n\nryczałt\n\nod\n\nprzychodów\n\newidencjonowanych."
+
+[[jednostka]]
 jednostka = "art. 11 ust. 1"
 
 [[jednostka.wersja]]
@@ -462,6 +472,24 @@ sha256 = "6182199a2e2f8a487e7b0a221d76ac0b6a6d8dc5ce404cd7a40ca50794efe3fd"
 tresc = "13. W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6,\nkwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
 
 [[jednostka]]
+jednostka = "art. 12 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "3199e451d73893cc153b885438e03ba0afdeeb5206f864ae0ee32adeae20f337"
+tresc = "3. Jeżeli podatnik obowiązany do prowadzenia ewidencji przychodów prowadzi\ndziałalność, z której przychody są opodatkowane różnymi stawkami określonymi\nw ust. 1, ryczałt od przychodów ewidencjonowanych ustala się według stawki\nwłaściwej dla przychodów z każdego rodzaju działalności, pod warunkiem, że\newidencja przychodów jest prowadzona w sposób umożliwiający określenie\nprzychodów z każdego rodzaju działalności. W przypadku gdy podatnik, o którym\nmowa w zdaniu poprzednim, nie prowadzi ewidencji w sposób zapewniający ustalenie\nprzychodów\n\ndla\n\nkażdego\n\nrodzaju\n\ndziałalności,\n\nryczałt\n\nod\n\nprzychodów\n\newidencjonowanych wynosi 8,5 % przychodów, z tym że w przypadku osiągania\nrównież przychodów, o których mowa w:\n1)\n\nust. 1 pkt 1, ryczałt wynosi 17 %;\nust. 1 pkt 2, ryczałt wynosi 15 %;\n\n2a) ust. 1 pkt 2a, ryczałt wynosi 14 %;\n2b) ust. 1 pkt 2b, ryczałt wynosi 12 %;\n3)\n\nust. 1 pkt 3, ryczałt wynosi 10 %;\n\n4)\n\nust. 1 pkt 4, ryczałt wynosi 12,5 %."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "c062501389a9667101e0f86392b384235b6f199eb3bd1871b1183ec8c7236000"
+tresc = "3. Jeżeli podatnik obowiązany do prowadzenia ewidencji przychodów prowadzi działalność, z której przychody są opodatkowane różnymi stawkami określonymi w ust. 1, ryczałt od przychodów ewidencjonowanych ustala się według stawki właściwej dla przychodów z każdego rodzaju działalności, pod warunkiem, że ewidencja przychodów jest prowadzona w sposób umożliwiający określenie przychodów z każdego rodzaju działalności. W przypadku gdy podatnik, o którym mowa w zdaniu poprzednim, nie prowadzi ewidencji w sposób zapewniający ustalenie przychodów dla każdego rodzaju działalności, ryczałt od przychodów ewidencjonowanych wynosi 8,5 % przychodów, z tym że w przypadku osiągania również przychodów, o których mowa w:\n1) ust. 1 pkt 1, ryczałt wynosi 17 %;\n2) ust. 1 pkt 2, ryczałt wynosi 15 %;\n2a) ust. 1 pkt 2a, ryczałt wynosi 14 %;\n2b) ust. 1 pkt 2b, ryczałt wynosi 12 %;\n3) ust. 1 pkt 3, ryczałt wynosi 10 %;\n4) ust. 1 pkt 4, ryczałt wynosi 12,5 %."
+
+[[jednostka]]
 jednostka = "art. 12 ust. 5"
 
 [[jednostka.wersja]]
@@ -502,6 +530,24 @@ sha256 = "e014219dd0ab22896135d1fe3b5e7c86c7023ed04432a6ce71bf11c8df7b8d80"
 tresc = "12. Podmioty, o których mowa w ust. 1, prowadzące ewidencję lub wykaz środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić tę ewidencję i wykaz przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego tę ewidencję i wykaz po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym mowa w art. 21 ust. 2 pkt 2, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 ustawy – Ordynacja podatkowa, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 ustawy – Ordynacja podatkowa."
 
 [[jednostka]]
+jednostka = "art. 15 ust. 13"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "e43a94fbe875538ef2eaa6171d4c82e08523937f872247fada30f2131bcb1421"
+tresc = "13. W przypadku spółki niebędącej osobą prawną ewidencja lub wykaz\nśrodków trwałych oraz wartości niematerialnych i prawnych są przesyłane\nnaczelnikowi urzędu skarbowego właściwemu według miejsca prowadzenia\n2025-06-02\n\nDodane ust. 12 i\n13 w art. 15\nwejdą w życie z\ndn. 1.01.2026 r.\n(Dz. U. z 2021 r.\npoz. 2105, 2349 i\n2427, z 2022 r.\npoz. 1265, 1301,\n1719 i 2180 oraz z\n2023 r. poz. 1059\ni 1414).\n\n©Kancelaria Sejmu\n\ns. 27/112\n\ndziałalności, a w przypadku prowadzenia działalności w więcej niż jednym\nmiejscu – naczelnikowi urzędu skarbowego właściwemu według miejsca siedziby.\nW przypadku gdy nie jest możliwe ustalenie właściwości naczelnika urzędu\nskarbowego na podstawie zdania pierwszego, właściwość tę ustala się według\nmiejsca zamieszkania jednego ze wspólników."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "dbb9d40435a17e005802d48cdf21ca53028e5b5eedffb8c990c8970d22778c3e"
+tresc = "13. W przypadku spółki niebędącej osobą prawną ewidencja lub wykaz środków trwałych oraz wartości niematerialnych i prawnych są przesyłane naczelnikowi urzędu skarbowego właściwemu według miejsca prowadzenia działalności, a w przypadku prowadzenia działalności w więcej niż jednym miejscu – naczelnikowi urzędu skarbowego właściwemu według miejsca siedziby. W przypadku gdy nie jest możliwe ustalenie właściwości naczelnika urzędu skarbowego na podstawie zdania pierwszego, właściwość tę ustala się według miejsca zamieszkania jednego ze wspólników."
+
+[[jednostka]]
 jednostka = "art. 17 ust. 2"
 
 [[jednostka.wersja]]
@@ -520,6 +566,106 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "7cc1c4e4fdfb0870e2e57a564e93e894e1948d92d0575ef6a957f3a51a2dd9ef"
 tresc = "3. W przypadku prowadzenia ewidencji sprzedaży, o której mowa w art. 15 ust.\n8, niezgodnie z warunkami wymaganymi do uznania jej za dowód w postępowaniu\npodatkowym, organ podatkowy określi wartość niezewidencjonowanego przychodu,\nw tym również w formie oszacowania, i określi od tej kwoty ryczałt w wysokości\npięciokrotności stawki, o której mowa w art. 12 ust. 1 pkt 8."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "4516a8158a3834c2d2b5fcdb0ca960c5bd6d98bc2b51ba658934af023e732bf5"
+tresc = "1. Podatnicy są obowiązani za każdy miesiąc obliczać ryczałt od\nprzychodów ewidencjonowanych i wpłacać go na rachunek urzędu skarbowego\nw terminie do dnia 20 następnego miesiąca, a za miesiąc grudzień – w terminie do dnia\n20 stycznia następnego roku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 10"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "35dcb6d83aaaeb25abe16de5cb5b9e90873c2f67df87c6de7b56256243ee3766"
+tresc = "10. Podatnicy korzystający ze zwolnienia, o którym mowa w ust. 6, są\nobowiązani do złożenia zeznania, o którym mowa w ust. 2 pkt 2, oraz do uiszczenia\nnależnego ryczałtu od przychodów ewidencjonowanych, za rok objęty tym\nzwolnieniem – z tytułu pozarolniczej działalności gospodarczej – w pięciu kolejnych\nlatach podatkowych następujących bezpośrednio po roku, w którym korzystali ze\nzwolnienia – w wysokości 20 % należnego ryczałtu wykazanego w zeznaniu za rok\nobjęty zwolnieniem; ryczałt ten płatny jest przed upływem terminów określonych na\nzłożenie zeznań za pięć kolejnych lat podatkowych następujących bezpośrednio po\nroku objętym tym zwolnieniem."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 11"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "65ec8509efd55c4cd80c7b735c30f19250a710efe40db6e76f4df3fa95ff60d3"
+tresc = "11. Podatnicy tracą prawo do zwolnienia, jeżeli odpowiednio w roku lub za rok\nkorzystania ze zwolnienia albo w pięciu następnych latach podatkowych:\n1)\n\nzlikwidowali działalność gospodarczą albo została ogłoszona ich upadłość lub\nupadłość spółki, w której są wspólnikami lub\n\n2)\n\nosiągnęli przychód z pozarolniczej działalności gospodarczej średniomiesięcznie\nw wysokości stanowiącej równowartość w złotych kwoty niższej niż 1000 euro,\n\nprzeliczonej według średniego kursu euro, ogłaszanego przez Narodowy Bank\nPolski, z ostatniego dnia roku poprzedniego, lub\n3)\n\nw którymkolwiek z miesięcy w tych latach zmniejszą przeciętne miesięczne\nzatrudnienie na podstawie umowy o pracę o więcej niż 10 %, w stosunku do\nnajwyższego przeciętnego miesięcznego zatrudnienia w roku poprzedzającym\nrok podatkowy, lub\n\n4)\n\nmają zaległości z tytułu podatków stanowiących dochód budżetu państwa, ceł\noraz składek na ubezpieczenie społeczne i ubezpieczenie zdrowotne, o którym\nmowa w ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej\nfinansowanych ze środków publicznych określenie lub wymierzenie w innej\nformie – w wyniku postępowania prowadzonego przez właściwy organ –\nzaległości z wymienionych tytułów nie pozbawia podatnika prawa do\nskorzystania ze zwolnienia, jeżeli zaległość ta wraz z odsetkami za zwłokę\nzostanie uregulowana w terminie 14 dni od dnia doręczenia decyzji ostatecznej."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 12"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b1470e426bf26ea7f047e8476d377f210a167061c3b790d13e3936fbc6824bef"
+tresc = "12. Przeciętne miesięczne zatrudnienie, o którym mowa w ust. 8 pkt 2 oraz\n\nust. 11 pkt 3 ustala się w przeliczeniu na pełne etaty, pomijając liczby po przecinku;\nw przypadku, gdy przeciętne miesięczne zatrudnienie jest mniejsze od jedności,\nprzyjmuje się liczbę jeden."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 13"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "6ce00a17d30b85134c4419840e86c78e82c7f0eb3a2e4bc1c9ca9d57792e6b8f"
+tresc = "13. Podatnicy, którzy utracili prawo do zwolnienia:\n1)\n\nw miesiącach od stycznia do listopada roku podatkowego, w którym korzystają\nz tego zwolnienia – są obowiązani do wpłaty należnego ryczałtu od przychodów\newidencjonowanych w terminie do 20 dnia miesiąca następującego po miesiącu,\nw którym utracili prawo do zwolnienia; w tym przypadku nie nalicza się odsetek\nza zwłokę od zaległości z tytułu ryczałtu od przychodów ewidencjonowanych za\nposzczególne miesiące;\n\n2)\n\nw okresie od dnia 1 grudnia roku podatkowego, w którym korzystają z tego\nzwolnienia, do upływu terminu określonego na złożenie zeznania o wysokości\nuzyskanego przychodu, wysokości dokonanych odliczeń i należnego ryczałtu od\nprzychodów ewidencjonowanych za rok podatkowy, w którym korzystali ze\nzwolnienia – są obowiązani do złożenia zeznania o wysokości uzyskanego\nprzychodu, wysokości dokonanych odliczeń i należnego ryczałtu od przychodów\newidencjonowanych za rok podatkowy objęty zwolnieniem i zapłaty tego\nryczałtu przed upływem terminu na złożenie zeznania; w tym przypadku nie\nnalicza się odsetek za zwłokę od zaległości z tytułu ryczałtu od przychodów\newidencjonowanych za poszczególne miesiące roku, w którym podatnicy\nkorzystali ze zwolnienia;\n3)\n\nw okresie od upływu terminu określonego dla złożenia zeznania o wysokości\nuzyskanego przychodu, wysokości dokonanych odliczeń i należnego ryczałtu od\nprzychodów ewidencjonowanych za rok podatkowy, w którym korzystali ze\nzwolnienia do końca piątego roku podatkowego następującego po tym roku – są\nobowiązani do zapłaty należnego ryczałtu, o którym mowa w ust. 10, wraz\nz odsetkami za zwłokę; odsetki nalicza się od dnia następnego po upływie\nterminu określonego dla złożenia zeznania o wysokości uzyskanego przychodu,\nwysokości dokonanych odliczeń i należnego ryczałtu od przychodów\newidencjonowanych, w którym mieli obowiązek złożyć to zeznanie."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ab96165760fe10cf1e4f3173af8b49739cf6c7a18e20c51bce166a4399dea28b"
+tresc = "1a. Podatnicy mogą obliczać ryczałt od przychodów ewidencjonowanych\ni wpłacać go na rachunek urzędu skarbowego w terminie do dnia 20 następnego\nmiesiąca po upływie kwartału, za który ryczałt ma być opłacony, a za ostatni kwartał\nroku podatkowego – w terminie do dnia 20 stycznia następnego roku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1b"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "c834bbcddf749497d30b49017895d526f5fcfa7e2518eb2d2ffcd4c9f85bb6ea"
+tresc = "1b. Zasadę, o której mowa w ust. 1a, mogą stosować wyłącznie podatnicy\nrozpoczynający prowadzenie działalności, o których mowa w art. 7, oraz podatnicy,\nktórych otrzymane przychody z działalności prowadzonej samodzielnie albo\nprzychody spółki – w roku poprzedzającym rok podatkowy – nie przekroczyły kwoty\nstanowiącej równowartość 200 000 euro. W limicie przychodów, o którym mowa\nw zdaniu pierwszym, nie uwzględnia się kwot, o które podatnik odpowiednio\nzmniejszył albo zwiększył przychody na podstawie art. 11 ust. 4, 5, 8 i 9 lub\nzmniejszył albo zwiększył podstawę obliczenia podatku na podstawie art. 26i ustawy\no podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1g"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "9e99c8efc18722abe2f24d4748517913a2fc509e8d4b5b55f25965cc08a1d463"
+tresc = "1g. Ryczałt od przychodów ewidencjonowanych dotyczący okresu zawieszenia,\no którym mowa w ust. 1d i 1e, w danym roku podatkowym, podatnik jest obowiązany\nobliczyć i wpłacić na rachunek urzędu skarbowego po wznowieniu wykonywania\ndziałalności gospodarczej, w terminie:\n1)\n\ndo 20 dnia miesiąca następującego po miesiącu, w którym wznowiono\nwykonywanie działalności gospodarczej – w przypadku podatników, o których\nmowa w ust. 1;\n\n2)\n\ndo 20 dnia miesiąca następującego po kwartale, w którym wznowiono\nwykonywanie działalności gospodarczej – w przypadku podatników, o których\nmowa w ust. 1a."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1h"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "999c11771dc35abc4b5c6438247ccd675979a5c6a801f7fc800f1828bac5c970"
+tresc = "1h. Jeżeli wznowienie wykonywania działalności gospodarczej następuje\n\nw ostatnim miesiącu roku podatkowego, ryczałt od przychodów ewidencjonowanych\ndotyczący okresu zawieszenia, o którym mowa w ust. 1d i 1e, w danym roku\npodatkowym, podatnik jest obowiązany obliczyć i wpłacić na rachunek urzędu\nskarbowego w terminie do dnia 20 stycznia następnego roku podatkowego. W tym\nsamym terminie ryczałt od przychodów ewidencjonowanych są obowiązani obliczyć\ni wpłacić na rachunek urzędu skarbowego podatnicy, o których mowa w ust. 1a, jeżeli\nwznowienie wykonywania działalności gospodarczej następuje w ostatnim kwartale\nroku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1i pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "32de241fac5f56a9dae6ce83518e049da26000d891f2703b86206d0eff0692e5"
+tresc = "1)\n\nprzypadający za okres zawieszenia w roku podatkowym, w którym zawieszenie\nrozpoczęto, podatnik jest obowiązany obliczyć i wpłacić w terminie do dnia\n20 stycznia następnego roku podatkowego;"
 
 [[jednostka]]
 jednostka = "art. 21 ust. 3"
@@ -542,6 +688,114 @@ sha256 = "28cf6678a7198f8cdee9a02ba8e5db104b785590f41887985508e4ed258a6ee4"
 tresc = "3f. Przy\n\nobliczaniu\n\nryczałtu\n\nod\n\nprzychodów\n\newidencjonowanych\n\nza\n\nposzczególne miesiące albo kwartały podatnicy dokonują zwiększenia albo\nzmniejszenia, o którym mowa w art. 11 ust. 4–17 i 19–21."
 
 [[jednostka]]
+jednostka = "art. 21 ust. 6"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "9cab6036bd3c1ebc5fe540cd778af116be33b4578c2e2cd068e00be46e250cc5"
+tresc = "6. Podatnicy, którzy po raz pierwszy rozpoczęli prowadzenie pozarolniczej\ndziałalności gospodarczej, są zwolnieni na warunkach określonych w ust. 8\nz obowiązków wynikających z ust. 1, z tytułu tej działalności, w roku podatkowym\nnastępującym:\n1)\n\nbezpośrednio po roku, w którym rozpoczęli prowadzenie tej działalności, jeżeli\nw roku jej rozpoczęcia działalność ta była prowadzona co najmniej przez pełnych\n10 miesięcy, albo\n\n2)\n\ndwa lata po roku, w którym rozpoczęli prowadzenie tej działalności, jeżeli nie\nzostał spełniony warunek, o którym mowa w pkt 1."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 6 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "7153c156619aa875528a5487b8eaea29339efb5260b590625e8bc337becb5978"
+tresc = "1)\n\nbezpośrednio po roku, w którym rozpoczęli prowadzenie tej działalności, jeżeli\nw roku jej rozpoczęcia działalność ta była prowadzona co najmniej przez pełnych\n10 miesięcy, albo"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "561f3cc7d0c983c0be4273129cf5c5b87815f829d976c3a6c680a3df6d6faf0e"
+tresc = "7. Przez podatnika rozpoczynającego po raz pierwszy prowadzenie pozarolniczej\n\ndziałalności gospodarczej rozumie się osobę, która w roku rozpoczęcia tej\ndziałalności, a także w okresie trzech lat, licząc od końca roku poprzedzającego rok\njej rozpoczęcia, nie prowadziła pozarolniczej działalności gospodarczej samodzielnie\nlub jako wspólnik spółki niemającej osobowości prawnej oraz działalności takiej nie\nprowadził małżonek tej osoby, o ile między małżonkami istniała w tym czasie\nwspólność majątkowa."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 8 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "5261da4b20d12dde99992f77c17f0e1ba816f35a37d0e3a59dc5b97ba3d8de40"
+tresc = "1)\n\nw okresie poprzedzającym rok korzystania z tego zwolnienia osiągnęli przychód\nz pozarolniczej działalności gospodarczej średniomiesięcznie w wysokości\nstanowiącej równowartość w złotych kwoty co najmniej 1000 euro, przeliczonej\nwedług średniego kursu euro, ogłaszanego przez Narodowy Bank Polski,\nz ostatniego dnia roku poprzedzającego rok rozpoczęcia tej działalności;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 8 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a28d79c856642dbe750a730012b2c74b80bdda22bcb0eda34d3b5baccd1d26e4"
+tresc = "2)\n\nod dnia rozpoczęcia prowadzenia pozarolniczej działalności gospodarczej do\ndnia 1 stycznia roku podatkowego, w którym rozpoczynają korzystanie ze\nzwolnienia, byli małym przedsiębiorcą w rozumieniu przepisów o działalności\ngospodarczej, a w okresie poprzedzającym rok korzystania ze zwolnienia\nzatrudniali, na podstawie umowy o pracę, w każdym miesiącu co najmniej\n5 osób w przeliczeniu na pełne etaty;\n\nw prowadzonej pozarolniczej działalności gospodarczej nie wykorzystują\nśrodków trwałych oraz wartości niematerialnych i prawnych, a także innych\nskładników majątku – o znacznej wartości – udostępnionych im nieodpłatnie\nprzez osoby zaliczone do I i II grupy podatkowej w rozumieniu przepisów\no podatku od spadków i darowizn, wykorzystywanych uprzednio w działalności\ngospodarczej prowadzonej przez te osoby i stanowiących ich własność;"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "68f5454fdd619ebf35fc83383b594efc892c3e3e2ffb62fdc717ed751ad95823"
+tresc = "2) od dnia rozpoczęcia prowadzenia pozarolniczej działalności gospodarczej do dnia 1 stycznia roku podatkowego, w którym rozpoczynają korzystanie ze zwolnienia, byli małym przedsiębiorcą w rozumieniu przepisów o działalności gospodarczej, a w okresie poprzedzającym rok korzystania ze zwolnienia zatrudniali, na podstawie umowy o pracę, w każdym miesiącu co najmniej 5 osób w przeliczeniu na pełne etaty;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 8 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "a0a445d229641a040d80fc466d8cb137501d19e8757d9b20c4d60a2393aaef0a"
+tresc = "3) w prowadzonej pozarolniczej działalności gospodarczej nie wykorzystują środków trwałych oraz wartości niematerialnych i prawnych, a także innych składników majątku – o znacznej wartości – udostępnionych im nieodpłatnie przez osoby zaliczone do I i II grupy podatkowej w rozumieniu przepisów o podatku od spadków i darowizn, wykorzystywanych uprzednio w działalności gospodarczej prowadzonej przez te osoby i stanowiących ich własność;"
+
+[[jednostka]]
+jednostka = "art. 21 ust. 8 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "d906d95369835a15f8e2ea52efb3e097fbec2b00536c5e6ae379a8e01f4e57f8"
+tresc = "4)\n\nzłożyli\n\nwłaściwemu\n\nnaczelnikowi\n\nurzędu\n\nskarbowego\n\noświadczenie\n\no korzystaniu z tego zwolnienia; oświadczenie składa się na piśmie w terminie\ndo dnia 31 stycznia roku podatkowego, w którym podatnik będzie korzystał\nz tego zwolnienia."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 9"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "8dec921fb81bc217af29a778e3f4d755a02f6099a06cc589ce34a0b0ec449df9"
+tresc = "9. Przez znaczną wartość rozumie się łączną wartość środków trwałych oraz\nwartości niematerialnych i prawnych, a także innych składników majątku –\nwymienionych w ust. 8 pkt 3 – stanowiącej równowartość w złotych kwoty co\nnajmniej 10 000 euro przeliczonej według średniego kursu euro, ogłaszanego przez\nNarodowy Bank Polski, z ostatniego dnia roku poprzedzającego rok korzystania z tego\nzwolnienia. Przy określaniu tych wartości art. 19 ustawy o podatku dochodowym\nstosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "30062224f6ba78a2bfe78c17e69731615600b61a058dcaa0a8e1795ee468bced"
+tresc = "1. W razie utraty warunków do opodatkowania ryczałtem od\nprzychodów ewidencjonowanych podatnik jest obowiązany, poczynając od dnia,\nw którym nastąpiła utrata tych warunków, zaprowadzić właściwe księgi – chyba, że\njest zwolniony z tego obowiązku – i opłacać podatek dochodowy na ogólnych\nzasadach."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "90066c6550416ba0ead0e124dafde7f85d09bd49e4d6575e61667026f3ad61a5"
+tresc = "3. Za utratę warunków do opodatkowania ryczałtem od przychodów\newidencjonowanych, o której mowa w ust. 1, uważa się również niespełnienie, w\ntrakcie roku podatkowego, warunków określonych w art. 20 ust. 1c ustawy o podatku\ndochodowym. W przypadku gdy podatnik prowadzi równocześnie pozarolniczą\n\ndziałalność gospodarczą samodzielnie, utrata warunków dotyczy również przychodów\nosiąganych z działalności gospodarczej prowadzonej samodzielnie."
+
+[[jednostka]]
 jednostka = "art. 4 ust. 1 pkt 1"
 
 [[jednostka.wersja]]
@@ -550,6 +804,26 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "eea833161af9be4ddf2e7163208fe8cd949e76b54a667bda26e9e927c85a384b"
 tresc = "1)\n\ndziałalność\n\nusługowa\n\n–\n\npozarolniczą\n\ndziałalność\n\ngospodarczą,\n\nktórej\n\nprzedmiotem są czynności zaliczone do usług zgodnie z Polską Klasyfikacją\nWyrobów i Usług (PKWiU) wprowadzoną rozporządzeniem Rady Ministrów\nz dnia 4 września 2015 r. w sprawie Polskiej Klasyfikacji Wyrobów i Usług\n(PKWiU) (Dz. U. poz. 1676, z 2017 r. poz. 2453, z 2018 r. poz. 2440, z 2019 r.\npoz. 2554 oraz z 2020 r. poz. 556), z zastrzeżeniem pkt 2 i 3;"
+
+[[jednostka]]
+jednostka = "art. 4 ust. 1 pkt 11"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ab07f02919008deed2da432a718e0ceaed38365247788e8ba7c9339ad9e573e6"
+tresc = "11) wolny zawód – pozarolniczą działalność gospodarczą wykonywaną osobiście\nprzez\n\ntłumaczy,\n\nadwokatów,\n\nnotariuszy,\n\nradców\n\nprawnych,\n\nbiegłych\n\nrewidentów, księgowych, agentów ubezpieczeniowych, agentów oferujących\nubezpieczenia\n\nuzupełniające,\n\nbrokerów\n\nreasekuracyjnych,\n\nbrokerów\n\nubezpieczeniowych, doradców podatkowych, doradców restrukturyzacyjnych,\nmaklerów papierów wartościowych, doradców inwestycyjnych, agentów firm\ninwestycyjnych oraz rzeczników patentowych, z tym że za osobiste\nwykonywanie wolnego zawodu uważa się wykonywanie działalności bez\nzatrudniania na podstawie umów o pracę, umów zlecenia, umów o dzieło oraz\ninnych umów o podobnym charakterze osób, które wykonują czynności\nzwiązane z istotą danego zawodu;"
+
+[[jednostka]]
+jednostka = "art. 4 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "9a6730e168ce4d9b1e0b2106a871ba93bdcef795074c3e4cdf25d14fbc3ea128"
+tresc = "3)\n\ndziałalność usługowa w zakresie handlu – sprzedaż, w stanie nieprzetworzonym,\nnabytych uprzednio produktów (wyrobów) i towarów, w tym również takich,\nktóre zostały przez sprzedawcę zapakowane lub rozważone do mniejszych\nopakowań albo rozlane do butelek, puszek lub mniejszych pojemników;"
 
 [[jednostka]]
 jednostka = "art. 4 ust. 2"
@@ -580,6 +854,24 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "b6092d5b6963c917745db2f744f336d79ec2cad7a6aeacad9da8d9f4ee2d999d"
 tresc = "1e. Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać\nzmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku\ndochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe\nod kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach\nrozliczeniowych."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1g"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "2ebda6486d19b0b80ea46b996159eb1a9e727d2518b0a080350a82d3970deed5"
+tresc = "1g. W przypadku\nz pozarolniczej\n\nopodatkowania\n\ndziałalności\n\nna\n\npodstawie\n\nust. 1 przychodów\n\ngospodarczej\n\nryczałtem\n\nod\n\nprzychodów\n\newidencjonowanych podatnik może wybrać metodę kasową rozliczania przychodów\nzgodnie z art. 14c ust. 1 ustawy o podatku dochodowym. W przypadku wyboru\nmetody kasowej rozliczania przychodów przepisy art. 14c ustawy o podatku\ndochodowym stosuje się odpowiednio."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "ce603e1e141ff01c7553adde857c3c1f1a305c8aacfaf302ffbb8a92ae639819"
+tresc = "1g. W przypadku opodatkowania na podstawie ust. 1 przychodów z pozarolniczej działalności gospodarczej ryczałtem od przychodów ewidencjonowanych podatnik może wybrać metodę kasową rozliczania przychodów zgodnie z art. 14c ust. 1 ustawy o podatku dochodowym. W przypadku wyboru metody kasowej rozliczania przychodów przepisy art. 14c ustawy o podatku dochodowym stosuje się odpowiednio."
 
 [[jednostka]]
 jednostka = "art. 6 ust. 4 pkt 1"
@@ -640,6 +932,66 @@ eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
 sha256 = "cffa4e250b2cf92e08fc275c143e0ee0da7ed3cb740266acfdfacd5cc8c067c1"
 tresc = "1) opłacających podatek w formie karty podatkowej na zasadach określonych w rozdziale 3;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "77f2d76a878cb9c61a46aecf5c8add3914a06aa0c8ac9e9c8387990d13542612"
+tresc = "2)\n\nkorzystających, na podstawie odrębnych przepisów, z okresowego zwolnienia od\npodatku dochodowego;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ae4c69e9ca5cadfb0323d291f39bbb1d27170da31e3fef23afe183c8eb28ef83"
+tresc = "3)\n\nosiągających w całości lub w części przychody z tytułu:\na)\n\nprowadzenia aptek,\n\nb)\n\n(uchylona)\n\nc)\n\ndziałalności w zakresie kupna i sprzedaży wartości dewizowych,\n\nd)\n\n(uchylona)\n\ne)\n\n(uchylona)\n\nf)\n\ndziałalności w zakresie handlu częściami i akcesoriami do pojazdów\nmechanicznych;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "d86a2c2a90fc584724e1c02be2c9987da8dc4df9462da567c50eabd4df1c1b21"
+tresc = "4)\n\nwytwarzających wyroby opodatkowane podatkiem akcyzowym, na podstawie\nodrębnych\n\nprzepisów,\n\nz wyjątkiem\n\nwytwarzania\n\nenergii\n\nelektrycznej\n\nz odnawialnych źródeł energii;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a736ac635307f988c295f00753e0c5c9d3cb56e4cb15420832b619555bfb9ac3"
+tresc = "5)\n\npodejmujących wykonywanie działalności w roku podatkowym po zmianie\ndziałalności wykonywanej:\na)\n\nsamodzielnie na działalność prowadzoną w formie spółki z małżonkiem,\n\nb)\n\nw formie spółki z małżonkiem na działalność prowadzoną samodzielnie\nprzez jednego lub każdego z małżonków,\n\nc)\n\nsamodzielnie przez małżonka na działalność prowadzoną samodzielnie\nprzez drugiego małżonka\n\n– jeżeli małżonek lub małżonkowie przed zmianą opłacali z tytułu prowadzenia\ntej działalności podatek dochodowy na ogólnych zasadach."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "86caa4dcb8e486bf49de264c9b500df84654e395a01f81e6e0852437b0d3f602"
+tresc = "2. Jeżeli podatnik prowadzący działalność samodzielnie lub w formie spółki,\n\nktóry wybrał opodatkowanie w formie ryczałtu od przychodów ewidencjonowanych,\nuzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów\nlub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy, odpowiadających\nczynnościom, które podatnik lub co najmniej jeden ze wspólników:\n1)\n\nwykonywał w roku poprzedzającym rok podatkowy lub\n\n2)\n\nwykonywał lub wykonuje w roku podatkowym\n\n– w ramach stosunku pracy lub spółdzielczego stosunku pracy, podatnik ten traci\nw roku podatkowym prawo do opodatkowania w formie ryczałtu od przychodów\newidencjonowanych i, poczynając od dnia uzyskania tego przychodu do końca roku\npodatkowego, opłaca podatek dochodowy na ogólnych zasadach."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "4a0cbf2aa364661623e9c2bb13988c1257b175e6b1dc2063cf18e445ce676f6e"
+tresc = "3. Jeżeli podatnik w roku poprzedzającym rok podatkowy nie uzyskał przychodu\nz działalności, o której mowa w ust. 1 pkt 3 i 4, traci w roku podatkowym prawo do\nopodatkowania w formie ryczałtu od przychodów ewidencjonowanych z dniem\nuzyskania przychodów z tych rodzajów działalności i od tego dnia opłaca podatek\ndochodowy na ogólnych zasadach."
 
 [[jednostka]]
 jednostka = "art. 9 ust. 1"

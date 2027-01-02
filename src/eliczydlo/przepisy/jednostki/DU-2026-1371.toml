@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 4 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1371"
+stan_prawny = 2026-10-21
+sha256 = "b4da7d89a61aa514a9559aa3a07839412af2430986b8c6759ebe9517339a3a9a"
+tresc = "2. Przepisy art. 23zf ust. 2c, 2d, 4, 5b i 5c ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, oraz art. 11t ust. 2c, 2d, 4, 5b i 5c ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, mają zastosowanie do informacji o cenach transferowych składanych za rok podatkowy rozpoczynający się po dniu 31 grudnia 2025 r."

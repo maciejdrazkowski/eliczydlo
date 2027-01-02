@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 42 ust. 6"
+
+[[jednostka.wersja]]
+od = 2026-06-08
+eli_tekstu = "DU/2026/851"
+stan_prawny = 2026-06-08
+sha256 = "b0a3b210e101f5b4b35394c0e4b42f7e19a2212a85be89b80c5e853aab2df342"
+tresc = "6. Wniosek o wpis do rejestru REGON składa się w wybranym urzędzie statystycznym – w terminie 14 dni od dnia zaistnienia okoliczności uzasadniających wpis, a wniosek o zmianę informacji objętych wpisem oraz wniosek o skreślenie wpisu z tego rejestru – w terminie 7 dni od dnia zaistnienia okoliczności uzasadniających zmianę lub skreślenie. Do wniosku dołącza się dokumenty określone przepisami innych ustaw, potwierdzające powstanie podmiotu albo podjęcie działalności, zmianę cech objętych wpisem albo skreślenie podmiotu."
+
+[[jednostka]]
+jednostka = "art. 42 ust. 6a"
+
+[[jednostka.wersja]]
+od = 2026-06-08
+eli_tekstu = "DU/2026/851"
+stan_prawny = 2026-06-08
+sha256 = "bd26ef42ab92c05c280dbac296839e9c1aac5fae53493ac0cf0b63e9f87ad34a"
+tresc = "6a. Podmioty wpisane do Krajowego Rejestru Sądowego, z wyłączeniem rejestru dłużników niewypłacalnych oraz podmiotów, o których mowa w art. 49a ust. 1 ustawy o Krajowym Rejestrze Sądowym, dokonują zgłoszenia wyłącznie w zakresie danych uzupełniających określonych w ust. 3a pkt 2 – w terminie 21 dni od dnia wpisu do Krajowego Rejestru Sądowego, a zgłoszenia aktualizacyjnego – w terminie 7 dni od dnia zaistnienia okoliczności uzasadniających zmianę lub skreślenie danych z rejestru REGON, do właściwego naczelnika urzędu skarbowego."

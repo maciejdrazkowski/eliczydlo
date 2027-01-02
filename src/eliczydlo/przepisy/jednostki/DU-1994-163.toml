@@ -12,6 +12,46 @@ sha256 = "664d1846ce20f25d8986c0b4c77f05820685bcc574d70059cbc8995dc49f43e9"
 tresc = "1.\n\nFundusz tworzą pracodawcy zatrudniający według stanu na dzień 1 stycznia danego roku\nco najmniej 50 pracowników w przeliczeniu na pełne etaty."
 
 [[jednostka]]
+jednostka = "art. 3 ust. 1c"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "5a21db1b082f1d7120c30b9a10aa6853933581b5d4b166dee8512f03157904c0"
+tresc = "1c.\n\nPracodawcy zatrudniający według stanu na dzień 1 stycznia danego roku, co najmniej\n20 i mniej niż 50 pracowników w przeliczeniu na pełne etaty, tworzą Fundusz na wniosek\nzakładowej organizacji związkowej."
+
+[[jednostka]]
+jednostka = "art. 3 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "f0306db3ef11d684ef097c41e3d96f277d22d422f8797e1b25745be4844837b9"
+tresc = "3.\n\nPracodawcy zatrudniający według stanu na dzień 1 stycznia danego roku mniej niż 50\npracowników w przeliczeniu na pełne etaty mogą tworzyć Fundusz do wysokości i na zasadach\nokreślonych w art. 5 lub mogą wypłacać świadczenie urlopowe, o którym mowa w ust.\n4-6."
+
+[[jednostka]]
+jednostka = "art. 4 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "5cafd8cc47cf0183503f5b1c2e0e18bee92209f0b1fa0ff2466e817f99450fc7"
+tresc = "1.\n\nU pracodawców, o których mowa w art. 3 ust. 1 i 1c, układ zbiorowy pracy może dowolnie\nkształtować wysokość odpisu na Fundusz; może również postanawiać, że Fundusz nie będzie\ntworzony."
+
+[[jednostka]]
+jednostka = "art. 4 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "948676724d06776d54a15b5c549460a0b7f32cedb9d773d49f0f23c5346d1d69"
+tresc = "2.\n\nU pracodawców określonych w art. 3 ust. 1 i 1c, których pracownicy nie są objęci układem\nzbiorowym pracy, postanowienia w sprawach, o których mowa w ust. 1, może zawierać\nregulamin wynagradzania."
+
+[[jednostka]]
 jednostka = "art. 5 ust. 2"
 
 [[jednostka.wersja]]
@@ -20,6 +60,26 @@ eli_tekstu = "DU/2024/288"
 stan_prawny = 2024-02-26
 sha256 = "a2fb48b90293ad45191ee2f950ebfd82df643697692a0d147a7d41e4dcf3f4ed"
 tresc = "2.\n\nWysokość odpisu podstawowego, o którym mowa w ust. 1, wynosi na jednego zatrudnionego,\nz zastrzeżeniem ust. 2a i 3, 37,5% przeciętnego wynagrodzenia miesięcznego w gospodarce\nnarodowej w roku poprzednim lub w drugim półroczu roku poprzedniego, jeżeli przeciętne\nwynagrodzenie z tego okresu stanowiło kwotę wyższą."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "a2ad0573db8699559d8d778592e4b95fb843d486dc293ccfd16f2d5bf862fe13"
+tresc = "3.\n\nWysokość odpisu podstawowego na jednego pracownika wykonującego prace w szczególnych\nwarunkach lub prace o szczególnym charakterze - w rozumieniu przepisów o emeryturach\npomostowych, wynosi 50% przeciętnego wynagrodzenia miesięcznego, o którym mowa w ust."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-26
+eli_tekstu = "DU/2024/288"
+stan_prawny = 2024-02-26
+sha256 = "fc217b1839bf7aa7eaec3625927d2bd4521bfab9690ab4e9fb91b3b2b7684165"
+tresc = "4.\n\nWysokość odpisu podstawowego może być zwiększona o 6,25% przeciętnego wynagrodzenia\nmiesięcznego, o którym mowa w ust. 2, na każdą zatrudnioną osobę, w stosunku do której\norzeczono znaczny lub umiarkowany stopień niepełnosprawności."
 
 [[jednostka]]
 jednostka = "art. 5 ust. 7"

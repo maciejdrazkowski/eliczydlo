@@ -18,6 +18,7 @@ from eliczydlo.moduly.ryczalt.dane_faktury import (
     KodUjecia,
     KorektaFaktury,
     PropozycjaPrzychodu,
+    WpisFaktury,
 )
 from eliczydlo.moduly.ryczalt.dane_poprawki import PozycjaZmniejszenia, ZmniejszPrzychod
 from eliczydlo.moduly.ryczalt.dane_reguly import RegulaPrzychodu
@@ -34,6 +35,7 @@ from eliczydlo.silnik.propozycja import GrupaPozycji, WariantPozycji
 from eliczydlo.silnik.transakcja import wymagaj_aktywnej
 
 OPERACJA_WYCOFANIA = "ryczalt.faktura_wycofaj"
+OPERACJA_WYCOFANIA_ZAPLATY = "ryczalt.zaplata_wycofaj"
 
 # Kody odmów tej usługi. Kody z wpisów i poprawek zgłaszają ich własne usługi, więc tu ich nie ma.
 KODY_ODMOW_FAKTURY: tuple[str, ...] = (
@@ -178,6 +180,53 @@ def wycofaj_fakture_w_transakcji(k: Kontekst, faktura_id: int, powod: str) -> tu
         "WHERE r.faktura_sprzedazy_id = ? AND r.rodzaj_wpisu <> 'zbycie' ORDER BY r.id",
         (faktura_id,),
     ).fetchall()
+    return _wycofaj_wiersze(k, OPERACJA_WYCOFANIA, wiersze, powod)
+
+
+def wycofaj_zaplate_w_transakcji(k: Kontekst, zaplata_id: int, powod: str) -> tuple[int, ...]:
+    """Storno czynnych wpisów przychodu z tą zapłatą. Zwraca id storn, pusta krotka gdy brak."""
+    wymagaj_aktywnej(k.conn, "ryczalt.wycofaj_zaplate_w_transakcji")
+    wiersze: list[tuple[int, str, str, int, str]] = k.conn.execute(
+        f"SELECT r.id, r.rodzaj_wpisu, r.numer_dowodu, r.kwota_gr, r.data_uzyskania "
+        f"FROM {sql_czynne(baza.TABELA)} AS r "
+        "WHERE r.zaplata_id = ? AND r.rodzaj_wpisu = 'przychod' ORDER BY r.id",
+        (zaplata_id,),
+    ).fetchall()
+    return _wycofaj_wiersze(k, OPERACJA_WYCOFANIA_ZAPLATY, wiersze, powod)
+
+
+def wpisy_faktur(k: Kontekst, faktury: tuple[int, ...]) -> tuple[WpisFaktury, ...]:
+    """Czynne wpisy przychodu, zbycia i zmniejszenia podanych faktur, po fakturze, dacie i numerze wpisu.
+
+    Kwota ma znak: zmniejszenie jest ujemne i ma id faktury korygującej. Różnice kursowe nie wchodzą,
+    bo nie są kwotą faktury.
+    """
+    if not faktury:
+        return ()
+    znaki = ", ".join("?" for _ in faktury)
+    wiersze: list[tuple[int, int, int | None, str, int]] = k.conn.execute(
+        f"SELECT r.faktura_sprzedazy_id, r.id, r.zaplata_id, r.data_uzyskania, r.kwota_gr "
+        f"FROM {sql_czynne(baza.TABELA)} AS r "
+        f"WHERE r.faktura_sprzedazy_id IN ({znaki}) "
+        "AND r.rodzaj_wpisu IN ('przychod', 'zbycie', 'zmniejszenie') "
+        "ORDER BY r.faktura_sprzedazy_id, r.data_uzyskania, r.id",
+        faktury,
+    ).fetchall()
+    return tuple(
+        WpisFaktury(
+            faktura_id=faktura_id,
+            wpis_id=wpis_id,
+            zaplata_id=zaplata_id,
+            data_uzyskania=date.fromisoformat(data),
+            kwota=_zl(kwota_gr),
+        )
+        for faktura_id, wpis_id, zaplata_id, data, kwota_gr in wiersze
+    )
+
+
+def _wycofaj_wiersze(
+    k: Kontekst, operacja: str, wiersze: list[tuple[int, str, str, int, str]], powod: str
+) -> tuple[int, ...]:
     # Sprawdzenie przed pierwszym storno, żeby odmowa nie zostawiła połowy wycofania.
     for wpis_id, rodzaj, _, _, _ in wiersze:
         if rodzaj == "przychod" and _suma_zmniejszen(k.conn, wpis_id) != 0:
@@ -199,7 +248,7 @@ def wycofaj_fakture_w_transakcji(k: Kontekst, faktura_id: int, powod: str) -> tu
             teraz=k.zegar.teraz(),
         )
         przed = {"rodzaj_wpisu": rodzaj, "numer_dowodu": numer, "kwota_gr": kwota_gr, "data_uzyskania": data}
-        dziennik.zapisz(k, OPERACJA_WYCOFANIA, baza.TABELA, storno_id, przed, None, powod=powod)
+        dziennik.zapisz(k, operacja, baza.TABELA, storno_id, przed, None, powod=powod)
         storna.append(storno_id)
     return tuple(storna)
 

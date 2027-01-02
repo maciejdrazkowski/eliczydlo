@@ -1,0 +1,62 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 11 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-06-10
+eli_tekstu = "DU/2026/913"
+stan_prawny = 2026-06-10
+sha256 = "d8e83d16b6e85f4e46920b564d95ee6c41191739409f625f5090c5e7cfadeba3"
+tresc = "1. Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2026-06-10
+eli_tekstu = "DU/2026/913"
+stan_prawny = 2026-06-10
+sha256 = "74f49c758112164560d14e71cffdd92edb7e818afb8b9e727b4866ebbf92e91b"
+tresc = "1a. Domniemywa się, że dłużnik utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych, jeżeli opóźnienie w wykonaniu zobowiązań pieniężnych przekracza trzy miesiące."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-10
+eli_tekstu = "DU/2026/913"
+stan_prawny = 2026-06-10
+sha256 = "26fd402f59608951992774999eb0f97d38985a348f1c05c11eb192ee98fe0a99"
+tresc = "2. Dłużnik będący osobą prawną albo jednostką organizacyjną nieposiadającą osobowości prawnej, której odrębna ustawa przyznaje zdolność prawną, jest niewypłacalny także wtedy, gdy jego zobowiązania pieniężne przekraczają wartość jego majątku, a stan ten utrzymuje się przez okres przekraczający dwadzieścia cztery miesiące."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-06-10
+eli_tekstu = "DU/2026/913"
+stan_prawny = 2026-06-10
+sha256 = "40836b95608ea1fa4060a7345b73cfe7727443009657071da061897a99692162"
+tresc = "1. Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-10
+eli_tekstu = "DU/2026/913"
+stan_prawny = 2026-06-10
+sha256 = "3d3cd2a4d104574628297051cfcddc1f1101cf1e537de0006c94394b87910e11"
+tresc = "2. Jeżeli dłużnikiem jest osoba prawna albo inna jednostka organizacyjna nieposiadająca osobowości prawnej, której odrębna ustawa przyznaje zdolność prawną, obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-06-10
+eli_tekstu = "DU/2026/913"
+stan_prawny = 2026-06-10
+sha256 = "9ca6ea252f6c072179220955695ddb1c8edae9be53ebbc017ecdf0025f5a78b3"
+tresc = "3. Osoby, o których mowa w ust. 1–2a, ponoszą odpowiedzialność za szkodę wyrządzoną wskutek niezłożenia wniosku w terminie określonym w ust. 1 lub 2a, chyba że nie ponoszą winy. Osoby te mogą uwolnić się od odpowiedzialności, w szczególności jeżeli wykażą, że w terminie określonym w ust. 1 lub 2a otwarto postępowanie restrukturyzacyjne albo zatwierdzono układ w postępowaniu o zatwierdzenie układu."

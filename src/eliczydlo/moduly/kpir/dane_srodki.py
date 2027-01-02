@@ -188,3 +188,18 @@ class WierszOdpisu:
     kwota: Decimal
     nkup: Decimal
     kpir_wpis_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneStawkiWykazu:
+    symbol_kst: str
+    kod_wykazu: str
+    podwyzszenie: RodzajPodwyzszenia | None
+    wspolczynnik: Decimal
+    stawka_obnizona: Decimal | None
+    poprzednie_podwyzszenie: RodzajPodwyzszenia | None
+    poprzednia_obnizona: Decimal | None
+    miesiac_od: Okres
+    data_wprowadzenia: date
+    dzien_okolicznosci: date | None
+    dzien_decyzji: date

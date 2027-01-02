@@ -12,6 +12,16 @@ sha256 = "598966f24263a61a188c548efb8768cf3539eb1c8c468546ddee0e37069d685b"
 tresc = "10) w art. 23 w ust. 1 w pkt 4 lit. b i c otrzymują brzmienie:\n„b) 150 000 zł – jeżeli emisja CO2 samochodu osobowego wyposażonego w silnik spalinowy wynosi mniej niż 50 g na kilometr zgodnie z co najmniej jednym z następujących dowodów:\n– danymi zawartymi w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. – Prawo o ruchu drogowym, lub\n– świadectwem zgodności w rozumieniu art. 3 pkt 5 rozporządzenia Parlamentu Europejskiego i Rady (UE) 2018/858 z dnia 30 maja 2018 r. w sprawie homologacji i nadzoru rynku pojazdów silnikowych i ich przyczep oraz układów, komponentów i oddzielnych zespołów technicznych przeznaczonych do tych pojazdów, zmieniającego rozporządzenie (WE) nr 715/2007 i (WE) nr 595/2009 oraz uchylającego dyrektywę 2007/46/WE (Dz. Urz. UE L 151 z 14.06.2018, str. 1, z późn. zm.), lub\n– świadectwem unijnego indywidualnego dopuszczenia pojazdu albo ze świadectwem krajowego indywidualnego dopuszczenia pojazdu w rozumieniu odpowiednio art. 2 ust. 1 pkt 32 i 33 ustawy z dnia 14 kwietnia 2023 r. o systemach homologacji pojazdów oraz ich wyposażenia (Dz. U. poz. 919), lub\n– dokumentem wydanym albo uznanym przez Dyrektora Transportowego Dozoru Technicznego na zasadach określonych w ustawie z dnia 14 kwietnia 2023 r. o systemach homologacji pojazdów oraz ich wyposażenia,\nc) 100 000 zł – w przypadku samochodu osobowego innego niż określony w lit. a i b;”;"
 
 [[jednostka]]
+jednostka = "art. 1 pkt 14"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "0cf293076976aba3c7b912f95de9f16b79b2c1af1832a0448e9e833991b29dc7"
+tresc = "14) w art. 30h:\na) ust. 2 otrzymuje brzmienie:\n„2. Podstawę obliczenia daniny solidarnościowej stanowi nadwyżka ponad 1 000 000 zł sumy dochodów podlegających opodatkowaniu na zasadach określonych w:\n1) art. 27 ust. 1, 9 i 9a oraz art. 30c ust. 1 po pomniejszeniu tych dochodów o wysokość:\n\na) strat, o których mowa w art. 9,\n\nb) składek, o których mowa w art. 26 ust. 1 pkt 2 i 2a,\n\nc) składek, o których mowa w art. 30c ust. 2 pkt 2,\n2) art. 30b ust. 1 po pomniejszeniu tego dochodu o wysokość strat, o których mowa w art. 9,\n3) art. 30b ust. 1a,\n4) art. 30ca ust. 3,\n5) art. 30f ust. 1 po pomniejszeniu tego dochodu o kwoty, o których mowa w art. 30f ust. 5\n– przy czym pomniejszenia te mogą zostać uwzględnione, jeżeli zostały one uprzednio odliczone od tych dochodów w związku z obliczeniem zobowiązania podatkowego.”,\nb) po ust. 2 dodaje się ust. 2a w brzmieniu:\n„2a. Dochodów, o których mowa w ust. 2, nie pomniejsza się o inne niż wymienione w tym przepisie odliczenia lub pomniejszenia przysługujące w związku z obliczeniem zobowiązania podatkowego.”;"
+
+[[jednostka]]
 jednostka = "art. 1 pkt 9"
 
 [[jednostka.wersja]]
@@ -22,6 +32,46 @@ sha256 = "d5795daaa9ead0d903317d6916f31323f44deb0cc6cfbd5a31293fe55efacc2c"
 tresc = "9) w art. 22i dodaje się ust. 9 w brzmieniu:\n„9. Podatnicy mogą podwyższać lub obniżać stawki amortyzacyjne, na podstawie ust. 2–5, w odniesieniu do danego roku podatkowego, niepóźniej niż do dnia upływu terminu określonego do złożenia zeznania za ten rok podatkowy.”;"
 
 [[jednostka]]
+jednostka = "art. 2 pkt 10"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "c4d72fd6f071bbb2392ee7c46f21ede02104fac372e495c79edc46917e1c9b97"
+tresc = "10) w art. 24aa w ust. 2:\na) we wprowadzeniu do wyliczenia po wyrazach „koszty poniesione przez podatnika” dodaje się wyrazy „ , a w przypadku podatkowej grupy kapitałowej – koszty poniesione przez spółki tworzące tę grupę,”,\nb) uchyla się pkt 2,\nc) w pkt 3 wprowadzenie do wyliczenia otrzymuje brzmienie: „ten podmiot powiązany przekazuje, w jakiejkolwiek formie, co najmniej 10 % przychodów określonych zgodnie z przepisami o podatku dochodowym lub z przepisami o rachunkowości, uzyskanych od podatnika lub innych spółek, o których mowa w art. 3 ust. 1, powiązanych w rozumieniu art. 11a ust. 1 pkt 5 z tym podatnikiem, z tytułów wymienionych w ust. 3, na rzecz innego podmiotu:”,\nd) w pkt 4 po wyrazach „kosztów poniesionych” dodaje się wyrazy „lub kosztów zarachowanych zgodnie z ust. 4”;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 14"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "4fe40f6f0c6018a05894a75ddd97f6a2b4e0fcd00c3c9f8be153d1f835feea59"
+tresc = "14) w art. 28h ust. 4 otrzymuje brzmienie:\n„4. W przypadku gdy podatnik po dniu poprzedzającym dzień rezygnacji z opodatkowania ryczałtem lub po dniu poprzedzającym dzień utraty prawa do tego opodatkowania dokona wypłaty zysku lub jego dystrybucji w jakiejkolwiek formie, na potrzeby stosowania ust. 3 przyjmuje się, że wypłata zysku lub jego dystrybucja nastąpiły z dochodu z tytułu zysku netto, osiągniętego w okresie opodatkowania ryczałtem, chyba że z uchwały o podziale wyniku finansowego netto wynika, że wypłacany zysk został wypracowany w latach poprzedzających pierwszy rok opodatkowania ryczałtem.”;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 15"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "21539a303a52434dd662c2ccdb85b87a6f7386273ab96d39f8a8a68c9b777475"
+tresc = "15) w art. 28j:\na) w ust. 1 w pkt 3 lit. b otrzymuje brzmienie:\n„b) ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń wynikających z umowy o pracę lub umowy innej niż umowa o pracę, zawartych z co najmniej 3 osobami fizycznymi, niebędącymi udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, jeżeli w związku z wypłatą tych wynagrodzeń podatnik jest płatnikiem podatku dochodowego od osób fizycznych lub płatnikiem składek określonych w ustawie z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych lub ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych;”,\nb) uchyla się ust. 5;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 16"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "45905df77bfa46a632a69c1b423d3ab0c4583ff27d1b01e22452df9f75a09332"
+tresc = "16) w art. 28m:\na) w ust. 3 wprowadzenie do wyliczenia otrzymuje brzmienie: „Przez ukryte zyski, o których mowa w ust. 1 pkt 2, rozumie się świadczenia pieniężne, niepieniężne, odpłatne, nieodpłatne lub częściowo odpłatne, bez względu na źródło ich finansowania, w tym również świadczenia pokrywane z zysków wypracowanych przed rozpoczęciem opodatkowania ryczałtem, wykonane w związku z prawem do udziału w zysku, inne niż dochód z tytułu podzielonego zysku oraz inne niż wypłaty z tytułu podziału zysku, jeżeli ich beneficjentem, bezpośrednio lub pośrednio, jest udziałowiec, akcjonariusz albo wspólnik lub podmiot powiązany z podatnikiem lub z tym udziałowcem, akcjonariuszem albo wspólnikiem, w szczególności:”,\nb) po ust. 3 dodaje się ust. 3a w brzmieniu:\n„3a. Przez wydatki niezwiązane z działalnością gospodarczą, o których mowa w ust. 1 pkt 3, rozumie się:\n1) wydatki poniesione w innym celu niż osiągnięcie przychodów lub zachowanie albo zabezpieczenie źródła\n\nprzychodów lub\n2) opłaty i należności publicznoprawne o charakterze sankcyjnym.”."
+
+[[jednostka]]
 jednostka = "art. 2 pkt 5"
 
 [[jednostka.wersja]]
@@ -30,6 +80,16 @@ eli_tekstu = "DU/2026/1585"
 stan_prawny = 2026-11-30
 sha256 = "b3054f2dd457e26dff3a9880a1c5f72e0371341caa563e432df04d468a12f9a5"
 tresc = "5) w art. 16:\na) w ust. 1 w pkt 4 lit. b i c otrzymują brzmienie:\n„b) 150 000 zł – jeżeli emisja CO2 samochodu osobowego wyposażonego w silnik spalinowy wynosi mniej niż\n\n50 g na kilometr zgodnie z co najmniej jednym z następujących dowodów:\n– danymi zawartymi w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca\n\n1997 r. – Prawo o ruchu drogowym, lub\n– świadectwem zgodności w rozumieniu art. 3 pkt 5 rozporządzenia Parlamentu Europejskiego i Rady (UE) 2018/858 z dnia 30 maja 2018 r. w sprawie homologacji i nadzoru rynku pojazdów silnikowych i ich przyczep oraz układów, komponentów i oddzielnych zespołów technicznych przeznaczonych do tych pojazdów, zmieniającego rozporządzenie (WE) nr 715/2007 i (WE) nr 595/2009 oraz uchylającego dyrektywę 2007/46/WE (Dz. Urz. UE L 151 z 14.06.2018, str. 1, z późn. zm.), lub\n– świadectwem unijnego indywidualnego dopuszczenia pojazdu albo ze świadectwem krajowego indywidualnego dopuszczenia pojazdu w rozumieniu odpowiednio art. 2 ust. 1 pkt 32 i 33 ustawy z dnia 14 kwietnia 2023 r. o systemach homologacji pojazdów oraz ich wyposażenia (Dz. U. poz. 919), lub\n– dokumentem wydanym albo uznanym przez Dyrektora Transportowego Dozoru Technicznego na zasadach określonych w ustawie z dnia 14 kwietnia 2023 r. o systemach homologacji pojazdów oraz ich\n\nwyposażenia,\nc) 100 000 zł – w przypadku samochodu osobowego innego niż określony w lit. a i b;”,\nb) po ust. 1c dodaje się ust. 1d i 1e w brzmieniu:\n„1d. Przepisy ust. 1 pkt 13e i 13f stosuje się odpowiednio do kosztów poniesionych w związku z uzyskaniem środków finansowych pochodzących z kolejnego finansowania dłużnego, w tym z kolejnej pożyczki (kredytu), zaciągniętego w jakiejkolwiek formie w celu spłaty finansowania dłużnego bezpośrednio przeznaczonego na cele wymienione w tych przepisach.\n1e. Jeżeli koszty finansowania dłużnego, o których mowa w ust. 1 pkt 13e i 13f, nie są związane z uzyskaniem środków finansowych przeznaczonych wyłącznie na cele wymienione w tych przepisach, koszty te ustala się w takiej części, jaka odpowiada proporcji:\n1) kwoty kapitału finansowania dłużnego przeznaczonego na cele wymienione w tych przepisach do całkowitej kwoty kapitału tego finansowania dłużnego – w przypadku gdy finansowanie dłużne zostało uzyskane rów-\n\nnież na inne cele niż wymienione w tych przepisach,\n2) niespłaconej kwoty kapitału pierwotnego finansowania dłużnego uzyskanego bezpośrednio na cele wymienione w tych przepisach do kwoty kapitału kolejnego finansowania dłużnego uzyskanego w celu spłaty tego pierwotnego finansowania, w tym w drodze refinansowania lub konsolidacji kilku zobowiązań,\n3) niespłaconej kwoty kapitału kolejnego finansowania dłużnego, o którym mowa w pkt 2, do kwoty kapitału finansowania dłużnego uzyskanego w celu spłaty tego kolejnego finansowania, w tym w drodze refinanso-\n\nwania lub konsolidacji kilku zobowiązań\n– przy czym proporcję tę ustala się na dzień uzyskania finansowania dłużnego, z którego podatnik ponosi takie koszty.”;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 6"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "cb982530c6b96282e40cb2323c0c0a9612c98a553dae673d611c1d727894931d"
+tresc = "6) w art. 16b w ust. 2 w pkt 2 uchyla się lit. b;"
 
 [[jednostka]]
 jednostka = "art. 2 pkt 8"
@@ -72,6 +132,26 @@ sha256 = "f4316fd28f5dd97213884bf0ff81369a4d9c0e59ce831060b4daf009be688dec"
 tresc = "2) art. 23 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;"
 
 [[jednostka]]
+jednostka = "art. 4 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "cc25dfb2baffe64b3d2e9f54e9320f97360aeb61a69d1a30b673904ec799cfdf"
+tresc = "4) art. 30h ust. 2 i 2a ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się po raz pierwszy do daniny solidarnościowej, której termin zapłaty upływa z dniem 2 maja 2028 r."
+
+[[jednostka]]
+jednostka = "art. 4 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "fa68418d72abb61ca9e12a44180fde3f14b2ea95afe69fc03de839f249d10e8d"
+tresc = "2. Przepisy ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r., z wyjątkiem:\n1) art. 11g ust. 1 pkt 1 ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się do transakcji kontrolowanych dokonywanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r.;\n2) art. 16 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;\n3) art. 17 ust. 1 pkt 37 lit. b ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się również do dochodu uzyskanego przed dniem wejścia w życie niniejszej ustawy;\n4) art. 24ca ust. 14 pkt 5 lit. f ustawy zmienianej w art. 2, który stosuje się do dochodów (przychodów) uzyskanych począwszy od roku podatkowego rozpoczynającego się po dniu 31 grudnia 2025 r."
+
+[[jednostka]]
 jednostka = "art. 4 ust. 2 pkt 1"
 
 [[jednostka.wersja]]
@@ -90,3 +170,23 @@ eli_tekstu = "DU/2026/1585"
 stan_prawny = 2026-11-30
 sha256 = "557f8adcfb884856fdb422545d1fd85887198da2780a8f0de083ebe76cb4564e"
 tresc = "2) art. 16 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;"
+
+[[jednostka]]
+jednostka = "art. 5 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "7c5cb4dfde801f3c6b467e2c4121ac7de1e76c364bd64993b031b834f382b027"
+tresc = "1. W przypadku podatnika, który przed dniem wejścia w życie niniejszej ustawy dokonał wyboru opodatkowania ryczałtem od dochodów spółek na podstawie art. 28j ust. 5 ustawy zmienianej w art. 2, warunek sporządzenia sprawozdania finansowego zgodnie z przepisami o rachunkowości, o którym mowa w tym przepisie, uznaje się również za spełniony, jeżeli w terminie do dnia 31 stycznia 2027 r. podatnik sporządzi takie sprawozdanie zgodnie z przepisami o rachunkowości i przekaże je za pomocą środków komunikacji elektronicznej Szefowi Krajowej Administracji Skarbowej."
+
+[[jednostka]]
+jednostka = "art. 6"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "2f2d3dc1554eea741be0d418aa28ebdfd9288193d0e46fd1832f69575452fc21"
+tresc = "Art. 6. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r., z wyjątkiem art. 1 pkt 3 lit. a tiret drugie i pkt 5, 10, 15 i 16, art. 2 pkt 5 lit. a i pkt 11 w zakresie dodawanego art. 24ca ust. 14 pkt 5 lit. f, art. 4 ust. 1 pkt 1 i 2 oraz ust. 2 pkt 2 i 4, które wchodzą w życie z dniem ogłoszenia.\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki"

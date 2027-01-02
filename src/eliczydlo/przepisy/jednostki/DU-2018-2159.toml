@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 15 ust. 2"
+
+[[jednostka.wersja]]
+od = 2018-11-19
+eli_tekstu = "DU/2018/2159"
+stan_prawny = 2018-11-19
+sha256 = "0758a72d1d16a5a87feffb5ee045d1109a93c3fc3ed918c8101e6a8c2d0ca103"
+tresc = "2. Do dnia, o którym mowa w ust. 1, w odniesieniu do samochodu osobowego będącego pojazdem elektrycznym w rozumieniu art. 2 pkt 12 ustawy z dnia 11 stycznia 2018 r. o elektromobilności i paliwach alternatywnych stosuje się limity odnoszące się do samochodów innych niż pojazdy elektryczne, określone w przepisach ustaw zmienianych w art. 1 i w art. 2, w brzmieniu nadanym niniejszą ustawą."

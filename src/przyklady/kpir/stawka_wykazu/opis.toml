@@ -1,0 +1,53 @@
+pytanie = "Jaka stawka amortyzacyjna obowiązuje dla środka trwałego z Wykazu stawek, gdy podatnik ją podwyższa albo obniża, i kiedy program odmawia zmiany? Stan liczy się na na_dzien, czyli pierwszy dzień miesiąca, od którego stawka działa."
+dzien = "dzien_zdarzenia"
+
+[pola]
+symbol_kst = "symbol KŚT środka trwałego"
+kod_wykazu = "kod wiersza tabeli pit.wykaz_stawek_amortyzacyjnych (001 do 143), np. 052 dla symbolu 487 po 30 %"
+podwyzszenie = "rodzaj podwyższenia: POGORSZONE, ZLE, INTENSYWNE albo POSTEP_TECHNICZNY; brak oznacza brak podwyższenia"
+wspolczynnik = "współczynnik podwyższenia; bez podwyższenia 1"
+stawka_obnizona = "stawka obniżona; brak oznacza brak obniżenia"
+poprzednie_podwyzszenie = "podwyższenie obowiązujące przed zmianą; brak przy przyjęciu środka"
+poprzednia_obnizona = "stawka obniżona obowiązująca przed zmianą; brak przy przyjęciu środka"
+miesiac_od = "miesiąc, od którego stawka działa, jako okres od pierwszego do ostatniego dnia"
+data_wprowadzenia = "dzień wprowadzenia środka do ewidencji"
+dzien_okolicznosci = "dzień wystąpienia albo ustania warunków; wymagany, gdy zaczyna się lub kończy POGORSZONE, ZLE albo INTENSYWNE"
+dzien_decyzji = "dzień, w którym podatnik podjął decyzję o zmianie stawki"
+
+[kwoty]
+stawka = "stawka z Wykazu albo obniżona, w ułamku"
+wspolczynnik = "współczynnik podwyższenia w ułamku"
+stawka_roczna = "stawka roczna: stawka razy współczynnik"
+
+[ustalenia]
+"miesiac.podwyzszenie_nowe" = "czy miesiąc zmiany podwyższenia jest dozwolony według ustępu 3 albo 4"
+"miesiac.podwyzszenie_poprzednie" = "czy miesiąc zakończenia poprzedniego podwyższenia jest dozwolony"
+"miesiac.obnizenie" = "czy miesiąc zmiany obniżenia jest dozwolony według ustępu 5"
+
+[[watpliwosc]]
+pole = "decyzja"
+jednostka = "art. 22i ust. 9"
+opis = "Przepis niejasny: zmiana stawki wstecz przed 2027 r. Program przyjmuje odczyt B, w którym zmianę można dokonać tylko na bieżąco, do końca miesiąca zmiany. Od 2027 r. ust. 9 rozstrzyga o terminie."
+
+[[watpliwosc]]
+pole = "stawka_obnizona"
+jednostka = "art. 22i ust. 5"
+opis = "Przepis nie mówi, czy stawka 0 % oznacza obniżenie. Program uznaje, że obniżenie nie znaczy zaprzestania, więc stawka 0 % jest odmową."
+
+[odmowy]
+"kpir.stawka_inny_symbol" = "wybrany wiersz Wykazu nie obejmuje symbolu KŚT; pole wskazuje kod wiersza"
+"kpir.stawka_dwie_zmiany" = "podwyższenie i obniżenie zostały podane razem"
+"kpir.wspolczynnik_grupa" = "podwyższenie nie dotyczy grupy KŚT środka"
+"kpir.wspolczynnik_za_wysoki" = "współczynnik przekracza limit z ustawy dla rodzaju podwyższenia"
+"kpir.wspolczynnik_za_niski" = "współczynnik podwyższenia jest mniejszy niż 1"
+"kpir.stawka_ponad_wykaz" = "stawka obniżona jest wyższa niż stawka z Wykazu"
+"kpir.stawka_niedodatnia" = "stawka obniżona jest zerowa albo ujemna"
+"kpir.brak_dnia_okolicznosci" = "brakuje dnia, w którym warunki się zmieniły"
+"kpir.stawka_zly_miesiac" = "zmiana stawki nie zaczyna się w dozwolonym miesiącu"
+"kpir.stawka_za_pozno" = "decyzja zapadła po terminie na zmianę stawki"
+"kpir.stawka_ryczalt" = "przy ryczałcie nie wolno obniżać stawki ani podwyższać jej z powodu postępu technicznego"
+"kpir.spolka_cit" = "spółka z o.o. liczy amortyzację według ustawy o CIT"
+
+[autor]
+sesja = "214-P3-N03-2-3"
+dzien = 2027-01-02

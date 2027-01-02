@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 20 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-06-30
+eli_tekstu = "DU/2026/875"
+stan_prawny = 2026-06-30
+sha256 = "2f25d760d4e29efef193769b681629d426b7c4444b86f070ebd3de45b7eb4192"
+tresc = "1. Przepisy art. 13d ust. 2a, 2b i 3a–3j ustawy zmienianej w art. 2 oraz art. 67a § 3–15 ustawy zmienianej w art. 6 stosuje się do wniosków odpowiednio o zastosowanie zwolnienia lub ulgi albo o umorzenie zaległości podatkowych, odsetek za zwłokę lub opłaty prolongacyjnej składanych przez wnioskodawcę w roku podatkowym, który rozpoczyna się najwcześniej w dniu wejścia w życie niniejszej ustawy."
+
+[[jednostka]]
+jednostka = "art. 20 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-06-30
+eli_tekstu = "DU/2026/875"
+stan_prawny = 2026-06-30
+sha256 = "646c11295b529129c0514cd0cfd690b4e9ee7a32edb314bb021be491273e6b56"
+tresc = "2. W sprawach wszczętych na wniosek o zastosowanie zwolnienia lub ulgi określonych w art. 12 ust. 1 pkt 3–7 i ust. 6 ustawy zmienianej w art. 2 albo na wniosek o umorzenie zaległości podatkowych, odsetek za zwłokę lub opłaty prolongacyjnej, o którym mowa w art. 67a § 1 pkt 3 ustawy zmienianej w art. 6, złożony przez wnioskodawcę do końca roku podatkowego poprzedzającego rok podatkowy rozpoczynający się najwcześniej w dniu wejścia w życie niniejszej ustawy przepisów art. 13d ust. 2a, 2b i 3a–3j ustawy zmienianej w art. 2 oraz art. 67a § 3–15 ustawy zmienianej w art. 6 nie stosuje się."
+
+[[jednostka]]
+jednostka = "art. 22"
+
+[[jednostka.wersja]]
+od = 2026-06-30
+eli_tekstu = "DU/2026/875"
+stan_prawny = 2026-06-30
+sha256 = "d16021bf309f718b91386b490fcac3fec02cb9a5e5b401ca4ceb337a160750df"
+tresc = "Art. 22. Ustawa wchodzi w życie pierwszego dnia miesiąca następującego po upływie 6 miesięcy od dnia ogłoszenia.\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki"
+
+[[jednostka]]
+jednostka = "art. 6"
+
+[[jednostka.wersja]]
+od = 2026-06-30
+eli_tekstu = "DU/2026/875"
+stan_prawny = 2026-06-30
+sha256 = "c85e96bd239e112b5c4753f7c9b441ad5b3dc52ff5dd765fdb73945bc7d7c266"
+tresc = "Art. 6. W ustawie z dnia 29 sierpnia 1997 r. – Ordynacja podatkowa (Dz. U. z 2026 r. poz. 622, 825 i 846) w art. 67a dodaje się § 3–15 w brzmieniu:\n„§ 3. W przypadku wniosku o umorzenie w całości lub w części zaległości podatkowych, odsetek za zwłokę lub opłaty prolongacyjnej sprawę uznaje się za załatwioną milcząco w sposób w całości uwzględniający żądanie wnioskodawcy, jeżeli w terminie 60 dni od dnia złożenia wniosku o umorzenie w całości lub w części zaległości podatkowych, odsetek za zwłokę lub opłaty prolongacyjnej organ podatkowy nie wydał decyzji lub postanowienia kończącego postępowanie w tej sprawie.\n§ 4. Przepis § 3 stosuje się, pod warunkiem że kwota zaległości podatkowych, odsetek za zwłokę lub opłaty prolongacyjnej objęta umorzeniem wnioskowanym przez tego samego podatnika do jednego organu podatkowego w zakresie danego podatku, ustalona z uwzględnieniem § 2, nie przekracza w roku podatkowym wysokości minimalnego wynagrodzenia za pracę ustalonego na podstawie ustawy z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę, obowiązującego w dniu złożenia wniosku.\n§ 5. Przepisu § 3 nie stosuje się, jeżeli:\n1) przed upływem terminu, o którym mowa w § 3, organ podatkowy dokonał wezwania na podstawie art. 155 § 1 lub art. 169 § 1;\n2) organ, którego zgoda jest wymagana do udzielenia ulgi określonej w § 3, odmówił wyrażenia zgody;\n3) termin, o którym mowa w § 3, upływa w czasie trwania:\na) stanu klęski żywiołowej albo stanu wyjątkowego,\nb) stanu epidemii albo stanu zagrożenia epidemicznego\n– na obszarze, na którym znajduje się siedziba organu podatkowego, do którego złożono wniosek, lub organu, którego stanowisko jest wymagane do rozpatrzenia wniosku, oraz w okresie 60 dni od dnia zniesienia, odwołania albo zakończenia tego stanu.\n§ 6. Zawieszenie postępowania wstrzymuje bieg terminu, o którym mowa w § 3.\n§ 7. Milczące załatwienie sprawy, o której mowa w § 3, następuje w dniu następującym po upływie terminu, o którym mowa w tym przepisie.\n§ 8. W aktach sprawy, o której mowa w § 3, zamieszcza się adnotację o milczącym załatwieniu sprawy, wskazując treść i przesłanki rozstrzygnięcia oraz jego podstawę prawną.\n§ 9. Na wniosek podatnika organ podatkowy, w drodze postanowienia, wydaje zaświadczenie o milczącym załatwieniu sprawy, o której mowa w § 3, albo odmawia wydania takiego zaświadczenia.\n§ 10. Na postanowienie, o którym mowa w § 9, przysługuje zażalenie.\n§ 11. Zaświadczenie o milczącym załatwieniu sprawy, o której mowa w § 3, zawiera:\n1) oznaczenie organu podatkowego i wnioskodawcy;\n2) datę wydania zaświadczenia o milczącym załatwieniu sprawy;\n3) powołanie podstawy prawnej;\n4) treść rozstrzygnięcia sprawy załatwionej milcząco;\n5) datę milczącego załatwienia sprawy;\n6) pouczenie o możliwości wniesienia zażalenia;\n7) podpis z podaniem imienia i nazwiska oraz stanowiska służbowego pracownika organu podatkowego upoważnionego do wydania zaświadczenia.\n§ 12. W zakresie nieuregulowanym w § 9–11 do zaświadczenia o milczącym załatwieniu sprawy stosuje się przepisy działu VIIIA.\n§ 13. Do milczącego załatwienia sprawy, o którym mowa w § 3, przepisy działu IV rozdziałów 17–19 stosuje się odpowiednio. Przyjmuje się, że skutek wydania decyzji ostatecznej powstał w terminie 14 dni od dnia upływu terminu, o którym mowa w § 7.\n§ 14. W sprawach, o których mowa w § 3, załatwianych milcząco organ podatkowy udostępnia informacje, o których mowa w art. 13 ust. 1 i 2 rozporządzenia 2016/679, w Biuletynie Informacji Publicznej na swojej stronie podmiotowej, na swojej stronie internetowej oraz w widocznym miejscu w swojej siedzibie.\n§ 15. Przekazanie informacji, o których mowa w art. 13 ust. 1 i 2 rozporządzenia 2016/679, w sposób określony w § 14, nie zwalnia organu podatkowego z obowiązku ich przekazania przy pierwszej czynności skierowanej do strony.”."

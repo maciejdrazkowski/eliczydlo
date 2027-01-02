@@ -16,7 +16,6 @@ import eliczydlo
 from eliczydlo.przeniesienie.cel import WyborSprawy
 from eliczydlo.przeniesienie.dowod import DowodTabeli, dowod
 from eliczydlo.przeniesienie.ladowanie import WynikLadowania, zaladuj
-from eliczydlo.przeniesienie.moduly import place
 from eliczydlo.przeniesienie.opis import wczytaj
 from eliczydlo.przeniesienie.wartosci import KOD_ZLA_WARTOSC
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
@@ -28,9 +27,8 @@ OPIS = KORZEN / "przeniesienie" / "opisy" / "place.toml"
 STARY_SCHEMAT = KORZEN / "przeniesienie" / "stary_schemat.tsv"
 LOS_TABEL = KORZEN / "silnik" / "baza" / "los_tabel.tsv"
 ZEGAR = Zegar(datetime(2027, 1, 2, 8, 0, tzinfo=timezone.utc))
-# Test przenosi układ danych, a nie ustala migrację czasu UTC. Kod testowy stoi tylko tam, gdzie czas jest potrzebny.
-MIGRACJA_TESTOWA = "0000"
 
+# Stara baza nie ma klucza na zwolnieniach ani zakresie, więc zdublowany wiersz w niej może się trafić.
 STARA_BAZA = """
 CREATE TABLE umowa_placowa (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,14 +62,12 @@ CREATE TABLE umowa_zwolnienie_art21 (
   data_oswiadczenia TEXT NOT NULL,
   rok_od INTEGER,
   dzieci INTEGER,
-  entity_id TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (umowa_placowa_id, rodzaj, data_oswiadczenia)
+  entity_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE zakres_skladek_umowy (
   umowa_placowa_id INTEGER NOT NULL REFERENCES umowa_placowa (id),
   skladka TEXT NOT NULL,
-  entity_id TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (umowa_placowa_id, skladka)
+  entity_id TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -87,7 +83,7 @@ UMOWA_DOMYSLNA: dict[str, object] = {
     "ppk": "nie_uczestniczy",
     "oswiadczenie_innego_tytulu": None,
     "oswiadczenie_data": None,
-    "utworzono_ts": "2026-01-05 08:00:00",
+    "utworzono_ts": "2026-01-05T08:00:00.000Z",
     "zarzad_inny_platnik": None,
     "wymiar_etatu": None,
     "pit2_platnikow": None,
@@ -181,12 +177,6 @@ def _zapytanie(nowa: Path, sql: str) -> list[tuple[object, ...]]:
         conn.close()
 
 
-@pytest.fixture
-def migracja_testowa(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Czas zapisu w UTC potrzebuje migracji, która go ustala. Test podaje kod, żeby sprawdzić resztę przeniesienia.
-    monkeypatch.setattr(place, "MIGRACJA_UTWORZONO_UMOWY", MIGRACJA_TESTOWA)
-
-
 def test_opis_pokrywa_kolumny_i_los_tabel() -> None:
     opis = {t.stara: t for t in wczytaj(OPIS).tabele}
     kolumny: dict[str, set[str]] = {}
@@ -202,7 +192,6 @@ def test_opis_pokrywa_kolumny_i_los_tabel() -> None:
         assert frozenset(opis[stara].nowe) == frozenset(los[stara])
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_ulga_po_powrocie_z_rok_od_2025_daje_rok_do_2028_i_jedna_sprawe(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -213,12 +202,11 @@ def test_ulga_po_powrocie_z_rok_od_2025_daje_rok_do_2028_i_jedna_sprawe(tmp_path
     wynik, nowa = _przenies(tmp_path, stara_plik, "ulga")
 
     assert [s.kod for s in wynik.sprawy] == ["place.zwolnienie_rok_zakonczenia"]
-    assert _zapytanie(
-        nowa, 'SELECT punkt, stosuj, rok_od, rok_do, od, "do" FROM umowa_zwolnienie_art21'
-    ) == [("powrot_152", 1, 2025, 2028, "2025-03-10", None)]
+    assert _zapytanie(nowa, 'SELECT punkt, stosuj, rok_od, rok_do, od, "do" FROM umowa_zwolnienie_art21') == [
+        ("powrot_152", 1, 2025, 2028, "2025-03-10", None)
+    ]
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_emeryt_154_daje_senior_154(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -234,7 +222,6 @@ def test_emeryt_154_daje_senior_154(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_rezygnacja_z_ppk_z_10_03_2026_daje_jedno_zdarzenie(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -247,7 +234,6 @@ def test_rezygnacja_z_ppk_z_10_03_2026_daje_jedno_zdarzenie(tmp_path: Path) -> N
     assert _zapytanie(nowa, "SELECT rodzaj, dzien FROM ppk_zdarzenie") == [("rezygnacja", "2026-03-10")]
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_rodzina_z_trojka_dzieci_daje_sprawe(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -261,7 +247,6 @@ def test_rodzina_z_trojka_dzieci_daje_sprawe(tmp_path: Path) -> None:
     assert _zapytanie(nowa, "SELECT punkt, rok_od FROM umowa_zwolnienie_art21") == [("rodzina_153", None)]
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_liczby_umow_i_zakresu_sa_rowne_po_obu_stronach(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -282,7 +267,6 @@ def test_liczby_umow_i_zakresu_sa_rowne_po_obu_stronach(tmp_path: Path) -> None:
     assert _zapytanie(nowa, "SELECT COUNT(*) FROM zakres_skladek WHERE umowa_placowa_id IS NOT NULL") == [(3,)]
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_roznica_kwoty_nie_jest_przyjmowana_tylko_odmawia_z_obiema_kwotami(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -307,7 +291,6 @@ def test_roznica_kwoty_nie_jest_przyjmowana_tylko_odmawia_z_obiema_kwotami(tmp_p
     assert [(r.przed, r.po) for r in roznice] == [("1200.00", "1200.01")]
 
 
-@pytest.mark.usefixtures("migracja_testowa")
 def test_nieczytelna_kwota_odmawia_wiersz_bez_zaokraglania(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
@@ -320,14 +303,41 @@ def test_nieczytelna_kwota_odmawia_wiersz_bez_zaokraglania(tmp_path: Path) -> No
     assert _zapytanie(nowa, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
 
 
-def test_czas_bez_ustalonej_migracji_odmawia_wiersz(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(place, "MIGRACJA_UTWORZONO_UMOWY", None)
+def test_czas_utworzono_w_utc_z_milisekundami_przechodzi_bez_zmian(tmp_path: Path) -> None:
     stara_plik = tmp_path / "stara.sqlite"
     stara = _stara(stara_plik)
     _dodaj_umowe(stara)
     stara.close()
 
-    wynik, nowa = _przenies(tmp_path, stara_plik, "bez_migracji")
+    wynik, nowa = _przenies(tmp_path, stara_plik, "czas_ok")
+
+    assert wynik.odmowy == ()
+    assert _zapytanie(nowa, "SELECT utworzono FROM umowa_placowa") == [("2026-01-05T08:00:00.000Z",)]
+
+
+def test_czas_zlego_ksztaltu_odmawia_wiersz(tmp_path: Path) -> None:
+    stara_plik = tmp_path / "stara.sqlite"
+    stara = _stara(stara_plik)
+    _dodaj_umowe(stara, utworzono_ts="2026-01-05 08:00:00")
+    stara.close()
+
+    wynik, nowa = _przenies(tmp_path, stara_plik, "czas_zly")
 
     assert [o.kod for o in wynik.odmowy] == [KOD_ZLA_WARTOSC]
     assert _zapytanie(nowa, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+
+def test_dwa_takie_same_zwolnienia_drugi_dostaje_odmowe_i_dowod_pokazuje_klucz(tmp_path: Path) -> None:
+    stara_plik = tmp_path / "stara.sqlite"
+    stara = _stara(stara_plik)
+    umowa = _dodaj_umowe(stara)
+    _dodaj_zwolnienie(stara, umowa=umowa, rodzaj="rodzina_153", data="2026-01-20", dzieci=4)
+    _dodaj_zwolnienie(stara, umowa=umowa, rodzaj="rodzina_153", data="2026-01-20", dzieci=4)
+    stara.close()
+
+    wynik, nowa = _przenies(tmp_path, stara_plik, "dwa_zwolnienia")
+
+    assert [o.kod for o in wynik.odmowy] == [KOD_ZLA_WARTOSC]
+    assert _zapytanie(nowa, "SELECT punkt FROM umowa_zwolnienie_art21") == [("rodzina_153",)]
+    roznice = [(r.przed, r.po) for t in _dowod(stara_plik, nowa, wynik) for r in t.roznice]
+    assert ("klucz główny", "nie jest unikalny") in roznice

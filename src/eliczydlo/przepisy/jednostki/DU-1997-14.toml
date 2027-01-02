@@ -2,6 +2,56 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "§ 15"
+
+[[jednostka.wersja]]
+od = 1997-01-08
+eli_tekstu = "DU/1997/14"
+stan_prawny = 1997-01-08
+sha256 = "d27ecc2384a7808da3c4f36500b35ba4c20a60a98565d6a84dda8b58648cea37"
+tresc = "§ 15. Składniki wynagrodzeni a określone w stawce\nmiesięcznej w stałej wysokości uwzględnia się przy\n\nustalaniu ekwiwale ntu w wysokości na l eżnej w miesią­\ncu nabycia prawa do tego ekwiwalentu."
+
+[[jednostka]]
+jednostka = "§ 16 ust. 1"
+
+[[jednostka.wersja]]
+od = 1997-01-08
+eli_tekstu = "DU/1997/14"
+stan_prawny = 1997-01-08
+sha256 = "60331d7cefdb2fb56da5a2a65b40b671ba6ce9ea6ccf6b74d62df4167c95ee4c"
+tresc = "1. Składn ik i wynagrodzenia przysługujące\npracown ikowi za okresy nie dłuższe niż 1 miesiąc, z wyjątkiem ok r eślonych w § 7, uzyskane przez pracown ika\nw okresie 3 miesięcy poprzedzających miesiąc nabycia\nprawa do ekwiwalentu, uwzg l ędnia się przy ustalaniu\ntego ekwiwalentu w przeciętnej wysokości z okresu 3\nmies i ęcy."
+
+[[jednostka]]
+jednostka = "§ 16 ust. 2"
+
+[[jednostka.wersja]]
+od = 1997-01-08
+eli_tekstu = "DU/1997/14"
+stan_prawny = 1997-01-08
+sha256 = "026c24738976c5dcff16a35c8ac6d22e8ac0067fca0a814a772c31008a8d6c84"
+tresc = "2. Jeżeli pracownik nie p r zepracował pełnego okresu, o którym mowa w ust. 1, wynagrodzenie fa ktycznie\nuzyskane przez niego w tym okresie dzieli się przez licz~\nbę dni pracy, za które przysługiwato to wynagrodzenie,\na otrzymany wynik mnoży przez liczbę dn i, jakie pracownik przepracowałby w ramach normalnego czasu\npracy, zgodnie z obowiązującym go rozkładem czasu\npracy."
+
+[[jednostka]]
+jednostka = "§ 17 ust. 1"
+
+[[jednostka.wersja]]
+od = 1997-01-08
+eli_tekstu = "DU/1997/14"
+stan_prawny = 1997-01-08
+sha256 = "56dcc044bd16c7eae56844b275a58e71065cba8be60b08f3ec0731cfbba64b67"
+tresc = "1. Skł adniki wynagrodzenia przysługujące\npracownikowi za okresy dłuższe niż 1 miesiąc, wypła ­\ncone w okresie 12 miesięcy bezpośrednio poprzedzają­\ncych miesiąc nabycia prawa do ekwiwalentu, uwzględ­\nnia się przy ustalaniu ekwiwalentu w średniej wysokości z tego okresu.\n\n.,"
+
+[[jednostka]]
+jednostka = "§ 18"
+
+[[jednostka.wersja]]
+od = 1997-01-08
+eli_tekstu = "DU/1997/14"
+stan_prawny = 1997-01-08
+sha256 = "bda0d750fe59eafefee29f0608edd5cc932ff1ac7deb0d857056ae1558904bfd"
+tresc = "§ 18. 1. Ekwiwa lent za 1 dzień urlopu ustala się dzieląc sumę miesięcznych wynagrodzeń\n\nustalonych na\n\nDzien nik Ustaw Nr 2\n\n-\n\n24-\n\npOdstawie § 15- 17 przez współczynn i k, o którym mowa w § 19.\n2. Ekwiwalent za nie wykorzystany przez pracownika url op wypoczynkowy oblicza się mnożąc ekwiwalent za 1 dzier'l urlopu przez liczbę dni tego urlopu."
+
+[[jednostka]]
 jednostka = "§ 19 ust. 2"
 
 [[jednostka.wersja]]

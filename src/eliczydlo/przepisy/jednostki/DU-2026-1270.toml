@@ -2,6 +2,26 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 1 pkt 11"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1270"
+stan_prawny = 2026-09-29
+sha256 = "96e5d594d9b82429ce4d13de2d98a9bdfa2b1939eb5a3cd63258b99cae226776"
+tresc = "11) w art. 33a:\na) w ust. 2 w pkt 3 po wyrazach „zgłoszeń celnych” dodaje się wyrazy „lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia”,\nb) ust. 5 otrzymuje brzmienie:\n„5. W przypadku gdy zgłoszenie celne albo zgłoszenie uzupełniające, dotyczące towarów, o których mowa w ust. 1, jest dokonywane przez przedstawiciela pośredniego w rozumieniu przepisów celnych, uprawnienie, o którym mowa w ust. 1, przysługuje podatnikowi, na rzecz którego jest składane zgłoszenie celne albo zgłoszenie uzupełniające. Przepisy ust. 2–3 stosuje się odpowiednio.”,\nc) w ust. 7 w zdaniu pierwszym po wyrazach „w zgłoszeniu celnym” dodaje się wyrazy „ , rozliczeniu zamknięcia albo zgłoszeniu uzupełniającym”,\nd) w ust. 8 po wyrazach „zgłoszenie celne” dodaje się wyrazy „ , rozliczenie zamknięcia albo zgłoszenie uzupełniające”;"
+
+[[jednostka]]
+jednostka = "art. 1 pkt 20"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1270"
+stan_prawny = 2026-09-29
+sha256 = "4225c36b44442d5bb57b74dded10012e8ae39bdd7a5b0db73fd98233a57de625"
+tresc = "20) w art. 99:\na) po ust. 10 dodaje się ust. 10a–10c w brzmieniu:\n„10a. Podatnicy są obowiązani złożyć do naczelnika urzędu skarbowego, za pomocą środków komunikacji elektronicznej, informację o nabywanych środkach transportu w przypadku wewnątrzwspólnotowego nabycia nowych środków transportu lub innych środków transportu, od których podatek jest rozliczany zgodnie z:\n1) ust. 1–3 albo 8 – jeżeli środek transportu ma być przez nabywcę zarejestrowany na terytorium kraju albo nie\n\npodlega rejestracji, a jest użytkowany na terytorium kraju,\n2) ust. 10\n– przy czym do informacji dołącza się kopię faktury potwierdzającej nabycie środka transportu przez podatnika.\n10b. Informację, o której mowa w ust. 10a, składa się w terminie do złożenia deklaracji, o których mowa w ust. 1–3, 8 albo 10.\n\n10c. Informacja, o której mowa w ust. 10a, zawiera:\n1) informację o miejscu jej składania;\n2) dane podatnika;\n3) dane dotyczące środka transportu.”,\nb) po ust. 13a dodaje się ust. 13aa w brzmieniu: „13aa. Minister właściwy do spraw finansów publicznych określi, w drodze rozporządzenia, szczegółowy zakres danych, jakie powinna zawierać informacja, o której mowa w ust. 10a, wraz z niezbędnymi pouczeniami oraz sposób jej składania, uwzględniając konieczność zapewnienia prawidłowej identyfikacji środka transportu oraz przejrzystości danych zawartych w tej informacji.”;"
+
+[[jednostka]]
 jednostka = "art. 5"
 
 [[jednostka.wersja]]
@@ -10,3 +30,13 @@ eli_tekstu = "DU/2026/1270"
 stan_prawny = 2026-09-29
 sha256 = "d2013eda84149cb86e792ef6de69a3d7a2992e2e9bfd9d1b31f587adbae9afdb"
 tresc = "Art. 5. Na potrzeby stosowania zwolnień, o których mowa w art. 113 oraz art. 113a ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, do określenia wartości sprzedaży za rok 2026 stosuje się przepisy art. 113 oraz art. 113a ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
+
+[[jednostka]]
+jednostka = "art. 9"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1270"
+stan_prawny = 2026-09-29
+sha256 = "55c4c1d030aa1769b6b05a4b776c527e6c95431e911149626534ebacfadb287f"
+tresc = "Art. 9. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r., z wyjątkiem:\n1) art. 1 pkt 13 lit. b, który wchodzi w życie z dniem 1 grudnia 2026 r.;\n2) art. 1 pkt 36 lit. a, który wchodzi w życie z dniem 1 lipca 2027 r.;\n3) art. 1 pkt 27 i art. 7, które wchodzą w życie z dniem 1 stycznia 2028 r.;\n4) art. 1 pkt 1, pkt 33 lit. b oraz pkt 34 lit. b, które wchodzą w życie z dniem 1 lipca 2028 r.\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki"

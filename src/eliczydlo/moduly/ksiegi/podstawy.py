@@ -61,6 +61,8 @@ UOR_26_4 = Podstawa("DU/1994/591", "art. 26 ust. 4")
 UOR_26_5_2 = Podstawa("DU/1994/591", "art. 26 ust. 5 pkt 2")
 UOR_26_5_3 = Podstawa("DU/1994/591", "art. 26 ust. 5 pkt 3")
 UOR_12_3B = Podstawa("DU/1994/591", "art. 12 ust. 3b")
+# Stan ustalony przy inwentaryzacji: różnica z dopisania i odpisania ruchów, które nastąpiły między spisem a dniem ustalenia stanu.
+UOR_27_2 = Podstawa("DU/1994/591", "art. 27 ust. 2")
 # Obowiązek ksiąg i dzień kursu progu: UoR art. 3 ust. 3 oraz PIT art. 24a ust. 4 do 6.
 UOR_3_3 = Podstawa("DU/1994/591", "art. 3 ust. 3")
 PIT_24A_4 = Podstawa("DU/1991/350", "art. 24a ust. 4")
@@ -88,3 +90,9 @@ UOR_50_3 = Podstawa("DU/1994/591", "art. 50 ust. 3")
 UOR_ZAL_1 = Podstawa("DU/1994/591", "zał. 1")
 UOR_ZAL_4 = Podstawa("DU/1994/591", "zał. 4")
 UOR_ZAL_5 = Podstawa("DU/1994/591", "zał. 5")
+# Zestawienia: dziennik i zestawienie muszą zgadzać się po stronach, a numeracja dekretów jest ciągła.
+UOR_13_5 = Podstawa("DU/1994/591", "art. 13 ust. 5")
+UOR_14_1 = Podstawa("DU/1994/591", "art. 14 ust. 1")
+UOR_14_2 = Podstawa("DU/1994/591", "art. 14 ust. 2")
+UOR_18_1_3 = Podstawa("DU/1994/591", "art. 18 ust. 1 pkt 3")
+UOR_24_3 = Podstawa("DU/1994/591", "art. 24 ust. 3")

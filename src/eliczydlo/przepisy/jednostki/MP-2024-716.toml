@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-08-01
+eli_tekstu = "MP/2024/716"
+stan_prawny = 2024-08-01
+sha256 = "a4ad4de027024604b26fac46d77f949a682f17dd9d8fba9337e53078ce972e59"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 1 sierpnia 2024 r.\nPoz. 716\nO B W IE S ZC ZE N I E\nM INI S TR A F IN AN SÓ W 1)\nz dnia 25 lipca 2024 r.\nw sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2025\nNa podstawie art. 20 ust. 2 ustawy z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych (Dz. U. z 2023 r. poz. 70,\n1313 i 2291) ogłasza się górne granice stawek kwotowych na rok 2025 określone w tej ustawie w:\n1) art. 5 ust. 1:\na) pkt 1:\n– lit. a – 1,38 zł,\n– lit. b – 6,84 zł,\n– lit. c – 0,73 zł,\n– lit. d – 4,51 zł,\nb) pkt 2:\n– lit. a – 1,19 zł,\n– lit. b – 34,00 zł,\n– lit. c – 15,92 zł,\n– lit. d – 6,95 zł,\n– lit. e – 11,48 zł;\n2) art. 10 ust. 1:\na) pkt 1:\n– lit. a – 1204,87 zł,\n– lit. b – 2009,97 zł,\n– lit. c – 2411,94 zł,\nb) pkt 2 – 4602,58 zł,\nc) pkt 3 – 2813,88 zł,\nd) pkt 4:\n– lit. a – 3557,48 zł,\n– lit. b – 4602,58 zł,\n1) Minister Finansów kieruje działem administracji rządowej – finanse publiczne, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa\nRady Ministrów z dnia 18 grudnia 2023 r. w sprawie szczegółowego zakresu działania Ministra Finansów (Dz. U. poz. 2710).\nMonitor Polski –2– Poz. 716\ne) pkt 5 – 2411,94 zł,\nf) pkt 6:\n– lit. a – 2813,88 zł,\n– lit. b – 3557,48 zł,\ng) pkt 7:\n– lit. a – 2848,04 zł,\n– lit. b – 3600,69 zł;\n3) art. 19 pkt 1:\n– lit. a – 1126,00 zł,\n– lit. b – 3,31 zł,\n– lit. c – 4,67 zł,\n– lit. d – 6,38 zł,\n– lit. f – 178,26 zł,\n– lit. g – 3,72 zł,\n– lit. h – 0,34 zł.\nMinister Finansów: A. Domański"
+
+[[jednostka]]
+jednostka = "pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-08-01
+eli_tekstu = "MP/2024/716"
+stan_prawny = 2024-08-01
+sha256 = "a4ad4de027024604b26fac46d77f949a682f17dd9d8fba9337e53078ce972e59"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 1 sierpnia 2024 r.\nPoz. 716\nO B W IE S ZC ZE N I E\nM INI S TR A F IN AN SÓ W 1)\nz dnia 25 lipca 2024 r.\nw sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2025\nNa podstawie art. 20 ust. 2 ustawy z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych (Dz. U. z 2023 r. poz. 70,\n1313 i 2291) ogłasza się górne granice stawek kwotowych na rok 2025 określone w tej ustawie w:\n1) art. 5 ust. 1:\na) pkt 1:\n– lit. a – 1,38 zł,\n– lit. b – 6,84 zł,\n– lit. c – 0,73 zł,\n– lit. d – 4,51 zł,\nb) pkt 2:\n– lit. a – 1,19 zł,\n– lit. b – 34,00 zł,\n– lit. c – 15,92 zł,\n– lit. d – 6,95 zł,\n– lit. e – 11,48 zł;\n2) art. 10 ust. 1:\na) pkt 1:\n– lit. a – 1204,87 zł,\n– lit. b – 2009,97 zł,\n– lit. c – 2411,94 zł,\nb) pkt 2 – 4602,58 zł,\nc) pkt 3 – 2813,88 zł,\nd) pkt 4:\n– lit. a – 3557,48 zł,\n– lit. b – 4602,58 zł,\n1) Minister Finansów kieruje działem administracji rządowej – finanse publiczne, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa\nRady Ministrów z dnia 18 grudnia 2023 r. w sprawie szczegółowego zakresu działania Ministra Finansów (Dz. U. poz. 2710).\nMonitor Polski –2– Poz. 716\ne) pkt 5 – 2411,94 zł,\nf) pkt 6:\n– lit. a – 2813,88 zł,\n– lit. b – 3557,48 zł,\ng) pkt 7:\n– lit. a – 2848,04 zł,\n– lit. b – 3600,69 zł;\n3) art. 19 pkt 1:\n– lit. a – 1126,00 zł,\n– lit. b – 3,31 zł,\n– lit. c – 4,67 zł,\n– lit. d – 6,38 zł,\n– lit. f – 178,26 zł,\n– lit. g – 3,72 zł,\n– lit. h – 0,34 zł.\nMinister Finansów: A. Domański"
+
+[[jednostka]]
+jednostka = "pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-08-01
+eli_tekstu = "MP/2024/716"
+stan_prawny = 2024-08-01
+sha256 = "a4ad4de027024604b26fac46d77f949a682f17dd9d8fba9337e53078ce972e59"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\nWarszawa, dnia 1 sierpnia 2024 r.\nPoz. 716\nO B W IE S ZC ZE N I E\nM INI S TR A F IN AN SÓ W 1)\nz dnia 25 lipca 2024 r.\nw sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2025\nNa podstawie art. 20 ust. 2 ustawy z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych (Dz. U. z 2023 r. poz. 70,\n1313 i 2291) ogłasza się górne granice stawek kwotowych na rok 2025 określone w tej ustawie w:\n1) art. 5 ust. 1:\na) pkt 1:\n– lit. a – 1,38 zł,\n– lit. b – 6,84 zł,\n– lit. c – 0,73 zł,\n– lit. d – 4,51 zł,\nb) pkt 2:\n– lit. a – 1,19 zł,\n– lit. b – 34,00 zł,\n– lit. c – 15,92 zł,\n– lit. d – 6,95 zł,\n– lit. e – 11,48 zł;\n2) art. 10 ust. 1:\na) pkt 1:\n– lit. a – 1204,87 zł,\n– lit. b – 2009,97 zł,\n– lit. c – 2411,94 zł,\nb) pkt 2 – 4602,58 zł,\nc) pkt 3 – 2813,88 zł,\nd) pkt 4:\n– lit. a – 3557,48 zł,\n– lit. b – 4602,58 zł,\n1) Minister Finansów kieruje działem administracji rządowej – finanse publiczne, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa\nRady Ministrów z dnia 18 grudnia 2023 r. w sprawie szczegółowego zakresu działania Ministra Finansów (Dz. U. poz. 2710).\nMonitor Polski –2– Poz. 716\ne) pkt 5 – 2411,94 zł,\nf) pkt 6:\n– lit. a – 2813,88 zł,\n– lit. b – 3557,48 zł,\ng) pkt 7:\n– lit. a – 2848,04 zł,\n– lit. b – 3600,69 zł;\n3) art. 19 pkt 1:\n– lit. a – 1126,00 zł,\n– lit. b – 3,31 zł,\n– lit. c – 4,67 zł,\n– lit. d – 6,38 zł,\n– lit. f – 178,26 zł,\n– lit. g – 3,72 zł,\n– lit. h – 0,34 zł.\nMinister Finansów: A. Domański"

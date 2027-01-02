@@ -23,3 +23,20 @@ R_22_5 = Podstawa("DU/2025/1299", "§ 22 ust. 5")
 R_22_8 = Podstawa("DU/2025/1299", "§ 22 ust. 8")
 # Wskaźnik kosztów ubocznych zakupu, objaśnienia do podatkowej księgi przychodów i rozchodów.
 OBJ_21 = Podstawa("DU/2025/1299", "zał. 1 poz. 21")
+
+# Stawki z Wykazu i ich zmiana: podwyższenie (ust. 2 do 4), obniżenie (ust. 5), jeden współczynnik (ust. 6),
+# ryczałt (ust. 8 pkt 2) i termin decyzji (ust. 9).
+PIT_22I_2 = Podstawa("DU/1991/350", "art. 22i ust. 2")
+PIT_22I_2_1A = Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 1 lit. a")
+PIT_22I_2_1B = Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 1 lit. b")
+PIT_22I_2_2 = Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 2")
+PIT_22I_2_3 = Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 3")
+PIT_22I_3 = Podstawa("DU/1991/350", "art. 22i ust. 3")
+PIT_22I_4 = Podstawa("DU/1991/350", "art. 22i ust. 4")
+PIT_22I_5 = Podstawa("DU/1991/350", "art. 22i ust. 5")
+PIT_22I_6 = Podstawa("DU/1991/350", "art. 22i ust. 6")
+PIT_22I_8_2 = Podstawa("DU/1991/350", "art. 22i ust. 8 pkt 2")
+PIT_22I_9 = Podstawa("DU/1991/350", "art. 22i ust. 9")
+
+# Klasyfikacja Środków Trwałych: grupy, podgrupy i rodzaje, którymi oznacza się składnik w ewidencji.
+KST_ZAL_1 = Podstawa("DU/2016/1864", "zał. 1")

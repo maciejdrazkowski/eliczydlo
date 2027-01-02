@@ -1,0 +1,260 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 10 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "8e953b4aa345aa6466be5d87a9982e9c712fe69cde53f717316148a93226efd1"
+tresc = "1. Rada gminy określa, w drodze uchwały, wysokość stawek podatku od środków transportowych, z tym że roczna stawka podatku od jednego środka transportowego nie może przekroczyć:\n1) od samochodu ciężarowego, o którym mowa w art. 8 pkt 1, w zależności od dopuszczalnej masy całkowitej pojazdu:\na) powyżej 3,5 tony do 5,5 tony włącznie – 676,20 zł 4),\nb) powyżej 5,5 tony do 9 ton włącznie – 1028,00 zł 4),\nc) powyżej 9 ton – 1233,60 zł 4);\n2) od samochodu ciężarowego, o którym mowa w art. 8 pkt 2 – 2354,12 zł 4) – z tym że w zależności od liczby osi, dopuszczalnej masy całkowitej pojazdu i rodzaju zawieszenia stawki podatku nie mogą być niższe od kwot określonych w załączniku nr 1 do ustawy;\n3) od ciągnika siodłowego lub balastowego, o których mowa w art. 8 pkt 3 – 1439,20 zł 4);\n4) od ciągnika siodłowego lub balastowego, o których mowa w art. 8 pkt 4, w zależności od dopuszczalnej masy całkowitej zespołu pojazdów:\na) do 36 ton włącznie – 1819,56 zł 4),\nb) powyżej 36 ton – 2354,12 zł 4)\n– z tym że w zależności od liczby osi, dopuszczalnej masy całkowitej pojazdu i rodzaju zawieszenia stawki podatku nie mogą być niższe od kwot określonych w załączniku nr 2 do ustawy;\n5) od przyczepy lub naczepy, o których mowa w art. 8 pkt 5 – 1233,60 zł 4);\n6) od przyczepy lub naczepy, o których mowa w art. 8 pkt 6, w zależności od dopuszczalnej masy całkowitej zespołu pojazdów:\na) do 36 ton włącznie – 1439,20 zł 4),\nb) powyżej 36 ton – 1819,56 zł 4)\n– z tym że w zależności od liczby osi, dopuszczalnej masy całkowitej pojazdu i rodzaju zawieszenia stawki podatku nie mogą być niższe od kwot określonych w załączniku nr 3 do ustawy;\n7) od autobusu, w zależności od liczby miejsc do siedzenia poza miejscem kierowcy:\na) mniejszej niż 22 miejsca – 1918,50 zł 4),\nb) równej lub większej niż 22 miejsca – 2425,51 zł 4)."
+
+[[jednostka]]
+jednostka = "art. 10 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "36a4380b6decfc761f0d3aa2496736c8aa591674c06a3cb9862a79cd8c6b0737"
+tresc = "1) od samochodu ciężarowego, o którym mowa w art. 8 pkt 1, w zależności od dopuszczalnej masy całkowitej pojazdu:\na) powyżej 3,5 tony do 5,5 tony włącznie – 676,20 zł 4),\nb) powyżej 5,5 tony do 9 ton włącznie – 1028,00 zł 4),\nc) powyżej 9 ton – 1233,60 zł 4);"
+
+[[jednostka]]
+jednostka = "art. 10 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "244a3ff0454de9a53eb96cbd8c2b1372ed6c4bd220c190cf7a97995be64f89df"
+tresc = "3. Jeżeli górna granica stawki podatku, o której mowa w ust. 1 pkt 2, 4 lub 6, jest niższa od odpowiedniej stawki minimalnej, określonej w załącznikach nr 1–3 do ustawy, górnej granicy stawki nie uwzględnia się. W tym przypadku rada gminy przyjmuje stawkę podatku od środków transportowych dla poszczególnych rodzajów pojazdów w wysokości odpowiedniej stawki, określonej w załącznikach nr 1–3 do ustawy."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "0f369ed4875ff8054ddad85b019cd730fa2fa73f29f14f35cdd8c9761ee51a8a"
+tresc = "3. Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[jednostka]]
+jednostka = "art. 19 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-12-31
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "f61455c4e097ba62171ca941ef9b085bd88d61031cb3d5693202cd167995c522"
+tresc = "1) określa zasady ustalania i poboru oraz terminy płatności i wysokość stawek opłat określonych w ustawie, z tym że: \na) stawka opłaty targowej nie może przekroczyć 597,86 zł 4) dziennie,\nb) stawka opłaty miejscowej w miejscowościach, o których mowa w art. 17 ust. 1 pkt 1, nie może przekroczyć 1,67 zł dziennie,\nc) stawka opłaty miejscowej w miejscowościach posiadających status obszaru ochrony uzdrowiskowej nie może przekroczyć 2,40 zł 4) dziennie,\nd) stawka opłaty uzdrowiskowej nie może przekroczyć 3,33 zł 4) dziennie,\ne) (uchylona)\nf) stawka opłaty od posiadania psów nie może przekroczyć 100 zł 4) rocznie od jednego psa,\ng) stawka części stałej opłaty reklamowej nie może przekroczyć 2,50 zł 4) dziennie,\nh) stawka części zmiennej opłaty reklamowej nie może przekroczyć 0,20 zł 4) od 1 m2 pola powierzchni tablicy reklamowej lub urządzenia reklamowego służących ekspozycji reklamy dziennie;"
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "67005908ef712b2da308c78c14a0094e532e5ce4c8290465bc42e9807a9605d6"
+tresc = "1)  określa zasady ustalania i poboru oraz terminy płatności i wysokość stawek opłaty targowej, opłaty od posiadania psów oraz opłaty reklamowej, z tym że:\na) stawka opłaty targowej nie może przekroczyć 597,86 zł 4) dziennie,\ne) (uchylona)\nf) stawka opłaty od posiadania psów nie może przekroczyć 100 zł 4) rocznie od jednego psa,\ng) stawka części stałej opłaty reklamowej nie może przekroczyć 2,50 zł 4) dziennie,\nh) stawka części zmiennej opłaty reklamowej nie może przekroczyć 0,20 zł 4) od 1 m2 pola powierzchni tablicy reklamowej lub urządzenia reklamowego służących ekspozycji reklamy dziennie;"
+
+[[jednostka]]
+jednostka = "art. 5 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "e84f3f0c5442c4b70ab2c3bf6403de53bc1a7f949d8b0411222202cc485104e2"
+tresc = "1) od gruntów:\na) związanych z prowadzeniem działalności gospodarczej, bez względu na sposób zakwalifikowania w ewidencji gruntów i budynków – 0,62 zł 4) od 1 m2 powierzchni,\nb) pod wodami powierzchniowymi stojącymi lub wodami powierzchniowymi płynącymi jezior i zbiorników sztucznych – 4,58 zł 4) od 1 ha powierzchni,\nc) pozostałych, w tym zajętych na prowadzenie odpłatnej statutowej działalności pożytku publicznego przez organizacje pożytku publicznego – 0,30 zł 4) od 1 m2 powierzchni,\nd) niezabudowanych objętych obszarem rewitalizacji, o którym mowa w ustawie z dnia 9 października 2015 r. o rewitalizacji (Dz. U. z 2024 r. poz. 278), i położonych na terenach, dla których miejscowy plan zagospodarowania przestrzennego przewiduje przeznaczenie pod zabudowę mieszkaniową, usługową albo zabudowę o przeznaczeniu mieszanym obejmującym wyłącznie te rodzaje zabudowy, jeżeli od dnia wejścia w życie tego planu w odniesieniu do tych gruntów upłynął okres 4 lat, a w tym czasie nie zakończono budowy zgodnie z przepisami prawa budowlanego – 3 zł 4) od 1 m2 powierzchni;"
+
+[[jednostka]]
+jednostka = "art. 5 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "763c67bbd32ba285c62e1176737eb961dc81e5c456bd3c43ea0d98460d97ae70"
+tresc = "2) od budynków lub ich części:\na) mieszkalnych – 0,51 zł 4) od 1 m2 powierzchni użytkowej,\nb) związanych z prowadzeniem działalności gospodarczej oraz od budynków mieszkalnych lub ich części zajętych na prowadzenie działalności gospodarczej – 17,31 zł 4) od 1 m2 powierzchni użytkowej,\nc) zajętych na prowadzenie działalności gospodarczej w zakresie obrotu kwalifikowanym materiałem siewnym – 8,06 zł 4) od 1 m2 powierzchni użytkowej, 4) Górne granice stawek kwotowych na każdy rok podatkowy są ogłaszane na podstawie art. 20 ust. 2 niniejszej ustawy.\nd) związanych z udzielaniem świadczeń zdrowotnych w rozumieniu przepisów o działalności leczniczej, zajętych przez podmioty udzielające tych świadczeń – 4,27 zł 4) od 1 m2 powierzchni użytkowej,\ne) pozostałych, w tym zajętych na prowadzenie odpłatnej statutowej działalności pożytku publicznego przez organizacje pożytku publicznego – 5,78 zł 4) od 1 m2 powierzchni użytkowej;"
+
+[[jednostka]]
+jednostka = "art. 5 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "dcff4632d6302d4a2397ab7dc85fc2a818a38b6c2f457e3fefc8109917cf800b"
+tresc = "3) od budowli – 2 % ich wartości określonej na podstawie art. 4 ust. 1 pkt 3 i ust. 3– 7."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "8c0c0e569d24bd6340416713cef7561d6adce33394e4fa60411ff9bdc54a67ba"
+tresc = "1. Obowiązek podatkowy powstaje od pierwszego dnia miesiąca następującego po miesiącu, w którym powstały okoliczności uzasadniające powstanie tego obowiązku."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 11a"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "4e6a96768586c8afb4ec52cff4db2397a6fc24799ebbec8c345d11a17daf913b"
+tresc = "11a. W przypadku gdy kwota podatku nie przekracza 100 zł, podatek jest płatny jednorazowo w terminie płatności pierwszej raty."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "c0cc141785a5eddaf129d822354eaa2680359e786e0991098d283f85c06f45bb"
+tresc = "2. Jeżeli okolicznością, od której jest uzależniony obowiązek podatkowy, jest istnienie budowli albo budynku lub ich części, obowiązek podatkowy powstaje z dniem 1 stycznia roku następującego po roku, w którym budowa została zakończona albo w którym rozpoczęto użytkowanie budowli albo budynku lub ich części przed ich ostatecznym wykończeniem."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "3bf92b0abedfb17685f9dcc227409abbeafc316476bc22c543438c04d85a69e0"
+tresc = "3. Jeżeli w trakcie roku podatkowego zaistniało zdarzenie mające wpływ na wysokość opodatkowania w tym roku, a w szczególności zmiana sposobu wykorzystywania przedmiotu opodatkowania lub jego części, podatek ulega obniżeniu lub podwyższeniu, poczynając od pierwszego dnia miesiąca następującego po miesiącu, w którym nastąpiło to zdarzenie."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "55cde8ddacb4bc48ba328f9bbe98edcb34c5c184a906d98da1193396707d0cbc"
+tresc = "4. Obowiązek podatkowy wygasa z upływem miesiąca, w którym ustały okoliczności uzasadniające ten obowiązek."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 5"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "335a53d6d72013d0975fc1f10e0ef0d0100226763f2d2907d4a6e3cf8d0a97e8"
+tresc = "5. Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 6"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "988cc0ba977b91afe2260117ad0c2e8c23160d2f2a3821ce9913d08fd03f8f70"
+tresc = "6. Osoby fizyczne, z zastrzeżeniem ust. 11, są obowiązane złożyć właściwemu organowi podatkowemu informację o nieruchomościach i obiektach budowlanych, sporządzoną na formularzu według ustalonego wzoru, w terminie 14 dni od dnia wystąpienia okoliczności uzasadniających powstanie albo wygaśnięcie obowiązku podatkowego w zakresie podatku od nieruchomości lub od dnia zaistnienia zdarzenia, o którym mowa w ust. 3."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 7"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "cdecc1833f799dee363388bd14d05bf6c424eb1fc28513f24ecdba592c52ab63"
+tresc = "7. Podatek od nieruchomości na rok podatkowy od osób fizycznych, z zastrzeżeniem ust. 11, ustala w drodze decyzji organ podatkowy właściwy ze względu na miejsce położenia przedmiotów opodatkowania. Podatek jest płatny w ratach proporcjonalnych do czasu trwania obowiązku podatkowego, w terminach: do dnia 15 marca, 15 maja, 15 września i 15 listopada roku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 9 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "555a277a542d2fc56cf4a20c46475983d33dd86a156a4ecc5a6bf8f8c43428c3"
+tresc = "1) składać, w terminie do dnia 31 stycznia, organowi podatkowemu właściwemu ze względu na miejsce położenia przedmiotów opodatkowania, deklaracje na podatek od nieruchomości na dany rok podatkowy, sporządzone na formularzu według ustalonego wzoru, a jeżeli obowiązek podatkowy powstał po tym dniu – w terminie 14 dni od dnia zaistnienia okoliczności uzasadniających powstanie tego obowiązku;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 9 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "b9d24cee371bf12b4f124363588593d59934a8d3c341ba74079892047980ebe6"
+tresc = "2) odpowiednio skorygować deklaracje w razie zaistnienia zdarzenia, o którym mowa w ust. 3, w terminie 14 dni od dnia zaistnienia tego zdarzenia;"
+
+[[jednostka]]
+jednostka = "art. 6 ust. 9 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "57a34af435fda5088b092f434ce32a382e240343bbf6c13240df4f3b60670563"
+tresc = "3) wpłacać obliczony w deklaracji podatek od nieruchomości – bez wezwania – na rachunek właściwej gminy, w ratach proporcjonalnych do czasu trwania obowiązku podatkowego, w terminie do dnia 15. każdego miesiąca, a za styczeń do dnia 31 stycznia."
+
+[[jednostka]]
+jednostka = "art. 8 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "742f7e8867a839ac5c46ce4b0cd1e3baa6fc1da06893d73abcce1f4e31bfa456"
+tresc = "1) samochody ciężarowe o dopuszczalnej masie całkowitej powyżej 3,5 tony i poniżej 12 ton;"
+
+[[jednostka]]
+jednostka = "art. 8 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "a3356d28079c7cb4720cd227eaf94b7bc46ccb050975b04dba269900b84173a2"
+tresc = "2) samochody ciężarowe o dopuszczalnej masie całkowitej równej lub wyższej niż 12 ton;"
+
+[[jednostka]]
+jednostka = "art. 9 ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "4fb35592c1d1f25f4d9df5fcc00eef175e7fb46c0b7fa4a577fea66a15323d6d"
+tresc = "4. Obowiązek podatkowy, o którym mowa w ust. 1 i 2, powstaje od pierwszego dnia miesiąca następującego po miesiącu, w którym środek transportowy został zarejestrowany na terytorium Rzeczypospolitej Polskiej, a w przypadku nabycia środka transportowego zarejestrowanego – od pierwszego dnia miesiąca następującego po miesiącu, w którym środek transportowy został nabyty."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 5"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "6eeedf0485dc40957752895bc7dbf6e89cb841c5e2ea8e8eef87e6e2d64f2dd6"
+tresc = "5. Obowiązek podatkowy, o którym mowa w ust. 1 i 2, wygasa z końcem miesiąca, w którym środek transportowy został wyrejestrowany lub wydana została decyzja organu rejestrującego o czasowym wycofaniu pojazdu z ruchu, lub z końcem miesiąca, w którym upłynął czas, na który pojazd powierzono."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 6 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "a5a100defa1ad4148cbb2a9a4cfd5987531785d216317dd52d7d0cfe5930567a"
+tresc = "1) składać, w terminie do dnia 15 lutego właściwemu organowi podatkowemu, deklaracje na podatek od środków transportowych na dany rok podatkowy, sporządzone na formularzu według ustalonego wzoru, a jeżeli obowiązek podatkowy powstał po tym dniu – w terminie 14 dni od dnia zaistnienia okoliczności uzasadniających powstanie tego obowiązku;"
+
+[[jednostka]]
+jednostka = "art. 9 ust. 6 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/707"
+stan_prawny = 2025-05-16
+sha256 = "e0cc7b794a3ab8a452529249fcdebaf19a1c10794647ed9d6766cdada50b8a4c"
+tresc = "2) odpowiednio skorygować deklaracje w razie zaistnienia okoliczności mających wpływ na powstanie lub wygaśnięcie obowiązku podatkowego, lub zmianę miejsca zamieszkania, lub siedziby – w terminie 14 dni od dnia zaistnienia tych okoliczności;"

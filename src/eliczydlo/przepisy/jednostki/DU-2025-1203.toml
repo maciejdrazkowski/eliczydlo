@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-09-01
+eli_tekstu = "DU/2025/1203"
+stan_prawny = 2025-09-01
+sha256 = "3ef33e5b1f071364cff6a2427fb9d0ae253a398f54089849afbbb6e620f9e327"
+tresc = "3) art. 17 otrzymuje brzmienie:\n„Art. 17. Przepisy:\n1) art. 108a ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą,\n2) art. 108g ustawy zmienianej w art. 1\n– stosuje się do płatności dokonanych od dnia 1 stycznia 2027 r.”;"

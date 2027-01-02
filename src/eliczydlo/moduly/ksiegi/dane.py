@@ -52,8 +52,26 @@ from eliczydlo.moduly.ksiegi.dane_rozliczenie import (
     ZapiszRezerweKosztu,
 )
 
+from eliczydlo.moduly.ksiegi.dane_zestawienie import (
+    DaneUzgodnienia,
+    Dziennik,
+    FiltrDziennika,
+    KartaKonta,
+    KontoZSaldem,
+    KsiegaPomocnicza,
+    PokazDziennik,
+    PokazKarteKonta,
+    PokazSaldaPomocnicze,
+    PokazUzgodnienie,
+    PokazZestawienie,
+    SaldaKsiegi,
+    SaldoKonta,
+    Zestawienie,
+)
+
 __all__ = [
     "DaneDekretu",
+    "DaneUzgodnienia",
     "DaneFormy",
     "PodgladDekretu",
     "StornujDekret",
@@ -96,4 +114,17 @@ __all__ = [
     "ZmienKonto",
     "ZrodloDekretu",
     "ZrodloKursu",
+    "Dziennik",
+    "FiltrDziennika",
+    "KartaKonta",
+    "KontoZSaldem",
+    "KsiegaPomocnicza",
+    "PokazDziennik",
+    "PokazKarteKonta",
+    "PokazSaldaPomocnicze",
+    "PokazUzgodnienie",
+    "PokazZestawienie",
+    "SaldaKsiegi",
+    "SaldoKonta",
+    "Zestawienie",
 ]

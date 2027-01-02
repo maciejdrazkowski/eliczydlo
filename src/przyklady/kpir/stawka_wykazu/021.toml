@@ -1,0 +1,26 @@
+opis = "Krok N03-2-3, przykład 021: stawka z Wykazu i jej zmiana."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+symbol_kst = "487"
+kod_wykazu = "052"
+wspolczynnik = "1"
+miesiac_od = { od = 2026-04-01, do = 2026-04-30 }
+data_wprowadzenia = 2026-04-10
+dzien_decyzji = 2026-04-30
+stawka_obnizona = "0.29"
+
+[wynik]
+stawka = "0.29"
+wspolczynnik = "1"
+stawka_roczna = "0.29"
+
+[autor]
+sesja = "214-P3-N03-2-3"
+dzien = 2027-01-02
