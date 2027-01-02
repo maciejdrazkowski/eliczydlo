@@ -73,3 +73,16 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "eef69eaba69b9589b378dc3bf2d6e40f60221662f6572c89aaa1f1c24a28f099"
+podstawy = ["DU/2004/535 art. 106nf ust. 9", "DU/2004/535 art. 106nf ust. 10"]
+rachunek = "awaria: wystawiona 2027-01-04 (art. 106nf ust. 9); faktyczne otrzymanie 2027-01-06 = dzien numeru -> 2027-01-06 (art. 106nf ust. 10)"
+
+[sprawdzenie.ustalenia]
+"data_wystawienia" = 2027-01-04
+"otrzymana" = true
+"data_otrzymania" = 2027-01-06
+"otrzymano_po_numerze" = false

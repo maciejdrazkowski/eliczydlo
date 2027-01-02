@@ -31,3 +31,8 @@ opis = "przepis nie mówi, czy dzień zapłaty należy do okresu; przyjęto, że
 pole = "odcinki"
 jednostka = "art. 7 ust. 1"
 opis = "ustawa nie podaje liczby dni w roku; przyjęto rzeczywistą liczbę dni roku kalendarzowego (366 w roku przestępnym), jak w planie 3-09 i 3-30"
+
+[[watpliwosc]]
+pole = "odcinki"
+jednostka = "art. 7 ust. 1"
+opis = "ustawa nie podaje liczby dni, przez którą dzieli się stawkę roczną; stopę 'w stosunku rocznym' podaje obwieszczenie (MP/2026/642 pkt 2), nie ustawa. Odczyt A: dni kalendarzowe roku (przyjęte, decyzja prowadzącego): 366 w 2024, 365 w 2025-2027. Odczyt B: stała 365 (rdzen.dni_roku_odsetek). W 2024 odczyt B daje wyższy wynik o: 0,04 zł (021: 36 600 zł, 1 dzień, 15,75 %: 15,79 zamiast 15,75), 0,09 zł (022: 2 dni, 31,59 zamiast 31,50), 0,08 zł (023: 2 dni, 13,75 %, 27,58 zamiast 27,50), 0,04 zł (008: 36 500 zł, 1 dzień w 2024: 31,50 zamiast 31,46 dla całego przykładu). W 2025-2027 różnicy nie ma."

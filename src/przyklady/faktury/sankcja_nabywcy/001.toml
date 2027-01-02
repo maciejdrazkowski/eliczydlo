@@ -61,3 +61,19 @@ dodatkowe_zobowiazanie = "230.00"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "898cbe53792c450529ba3b60a231aafcaceb9dbd502f36aafed00d389d376183"
+podstawy = ["DU/2004/535 art. 109a", "DU/2004/535 art. 109 ust. 3"]
+rachunek = "230.00 x 100 % = 230.00 (art. 109a); paragon bez numeru, faktura ujeta w ewidencji; osoba fizyczna bez odpowiedzialnosci karnej (odpowiada_karnie = false)"
+
+[sprawdzenie.wynik]
+"podatek" = "230.00"
+"dodatkowe_surowe" = "230.00"
+"dodatkowe_zobowiazanie" = "230.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 109 ust. 3."

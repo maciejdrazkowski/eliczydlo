@@ -41,3 +41,13 @@ wolno_odstapic = true
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "67916945383f8c51a78d65e4304db609bf5fd04bef9ef358547ddc88e8e35f91"
+podstawy = ["DU/1994/591 art. 26 ust. 5 pkt 2"]
+rachunek = "Spółka cywilna (nie kapitałowa), połączenie, umowa pisemna: wolno odstąpić."
+
+[sprawdzenie.ustalenia]
+"wolno_odstapic" = true

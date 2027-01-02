@@ -80,6 +80,8 @@ class FaktPrzykladu:
     dzien: date | None
     czesc: str | None
     podstawy: tuple[int, ...]
+    # Dla tabeli bez kolumn: `False` potwierdza, że wiersz z kodem na dzień przykładu w tabeli nie ma.
+    obecny: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,16 +409,35 @@ def _fakt(id: str, pole: str, t: Mapping[str, object], liczba: int) -> FaktPrzyk
         pole,
         t,
         frozenset({"id", "klucz", "wartosc", "podstawy"}),
-        frozenset({"dzien", "czesc"}),
+        frozenset({"dzien", "czesc", "obecny"}),
     )
+    obecny = _obecny(id, pole, t)
+    klucz = _napis(id, f"{pole}.klucz", t["klucz"])
+    wartosc = _skalar(id, f"{pole}.wartosc", t["wartosc"])
+    if "obecny" in t:
+        # `obecny` dotyczy tylko tabeli bez kolumn: kod wiersza jest wtedy napisem, a klucz nie wskazuje komórki ani terminu.
+        if "/" in klucz or "czesc" in t:
+            raise BladPrzykladu(id, f"{pole}.obecny", "obecny dotyczy tabeli bez kolumn, a nie komórki ani terminu")
+        if not obecny and not isinstance(wartosc, str):
+            raise BladPrzykladu(id, f"{pole}.wartosc", "przy obecny = false wartością jest kod wiersza, napis")
     return FaktPrzykladu(
         id=_napis(id, f"{pole}.id", t["id"]),
-        klucz=_napis(id, f"{pole}.klucz", t["klucz"]),
-        wartosc=_skalar(id, f"{pole}.wartosc", t["wartosc"]),
+        klucz=klucz,
+        wartosc=wartosc,
         dzien=_data(id, f"{pole}.dzien", t["dzien"]) if "dzien" in t else None,
         czesc=_napis(id, f"{pole}.czesc", t["czesc"]) if "czesc" in t else None,
         podstawy=_numery_podstaw(id, f"{pole}.podstawy", t["podstawy"], liczba),
+        obecny=obecny,
     )
+
+
+def _obecny(id: str, pole: str, t: Mapping[str, object]) -> bool:
+    if "obecny" not in t:
+        return True
+    wartosc = t["obecny"]
+    if not isinstance(wartosc, bool):
+        raise BladPrzykladu(id, f"{pole}.obecny", "obecny ma wartość true albo false, np. obecny = false")
+    return wartosc
 
 
 def _okres(id: str, pole: str, t: Mapping[str, object], liczba: int) -> OkresPrzykladu:

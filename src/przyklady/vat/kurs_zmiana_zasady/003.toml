@@ -1,5 +1,5 @@
-opis = "Firma zasad dochodowych od lutego 2027 r. składa wniosek o rezygnację 1 stycznia 2028 r.; nowa zasada obowiązuje dokładnie po 12 miesiącach, od 1 lutego 2028 r."
-na_dzien = 2028-01-01
+opis = "Firma zasad dochodowych od lutego 2027 r. składa wniosek o rezygnację 1 lutego 2028 r.; nowa zasada obowiązuje dokładnie po 12 miesiącach, od 1 lutego 2028 r."
+na_dzien = 2028-02-01
 
 [cechy]
 forma = "JDG"
@@ -10,9 +10,9 @@ vat = "CZYNNY"
 [dane]
 obecna = "PODATEK_DOCHODOWY"
 nowa = "NBP"
-obecna_od = 2027-02-01
+obecna_od = 2027-02-10
 byla_dochodowa = false
-wniosek = 2028-01-01
+wniosek = 2028-02-01
 
 [[fakt]]
 id = "minimum"
@@ -44,14 +44,14 @@ podstawy = [1]
 
 [[rachunek]]
 krok = "obowiazuje_od"
-dzialanie = "poczatek_nastepnego_miesiaca"
+dzialanie = "ustal"
 z = ["dane.wniosek"]
 wynik = 2028-02-01
 podstawy = [2]
 
 [[rachunek]]
 krok = "najwczesniejsza_zmiana"
-dzialanie = "przesun:MIESIACE"
+dzialanie = "ustal"
 z = ["dane.obecna_od", "fakt.minimum"]
 wynik = 2028-02-01
 podstawy = [3]

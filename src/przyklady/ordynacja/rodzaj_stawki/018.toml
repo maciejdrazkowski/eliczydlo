@@ -85,3 +85,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODWYZSZONA"
+
+[sprawdzenie]
+sesja = "B27"
+dzien = 2027-01-02
+skrot = "277b9d88ca0d6209a33b55dd18cc025cbca910ae86fb2df0908184c1d30260af"
+podstawy = ["DU/1997/926 art. 56b pkt 2 lit. c (150 % stawki; próg: 25 % należnej i pięciokrotność minimalnego wynagrodzenia)", "DU/2025/1242 § 1 (minimalne wynagrodzenie 4806 zł w 2026)", "DU/1997/926 art. 56 § 1 (stawka podstawowa, do której stosuje się 150 %)"]
+rachunek = "zaniżenie 30000 > 25 % x 50000 = 12500.00: tak; zaniżenie > 5 x 4806 = 24030 (dzień 2026-01-27): tak -> PODWYZSZONA"
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODWYZSZONA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 56b pkt 2; DU/2025/1242 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 (stawka podstawowa, do której stosuje się 150 %); DU/1997/926 art. 56b pkt 2 lit. c (150 % stawki; próg: 25 % należnej i pięciokrotność minimalnego wynagrodzenia); DU/2025/1242 § 1 (minimalne wynagrodzenie 4806 zł w 2026)."

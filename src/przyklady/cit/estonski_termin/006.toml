@@ -65,3 +65,17 @@ termin = 2028-03-31
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "38968aa192e1afed54236e3037d42fc1aa1f1de14cd0e4f1b0f043e27ea67ced"
+podstawy = ["DU/1992/86 art. 28t ust. 1 pkt 3", "DU/1997/926 art. 12 § 3"]
+rachunek = "NIEUJAWNIONE, zdarzenie 2027-12-31: koniec 3. miesiąca roku następnego (art. 28t ust. 1 pkt 3) → 2028-03-31."
+
+[sprawdzenie.ustalenia]
+"termin" = 2028-03-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3."

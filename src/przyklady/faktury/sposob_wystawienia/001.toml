@@ -146,3 +146,19 @@ mozna_offline = true
 [autor]
 sesja = "54-K1-N05-1-1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "656b37f3b02f7d15df3216688bfafe36d15fb94ce5d31da5566547865a1722dc"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 145l", "DU/2004/535 art. 106nda ust. 1"]
+rachunek = "Sprzedaż 2024 wynosi 199999999.00, czyli nie przekracza 200000000.00 (art. 145l); do 31.03.2026 faktura może iść poza KSeF bez limitu miesięcznego. KSeF i tryb offline pozostają dostępne."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = true
+"limit_2024" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = true
+"mozna_offline" = true

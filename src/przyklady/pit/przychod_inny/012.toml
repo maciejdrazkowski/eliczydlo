@@ -97,3 +97,20 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "4a4a9efe423083d043cc0e4006c11b3e1c243774a3e6d4df4802067af75ad4d2"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 7", "DU/1991/350 art. 14 ust. 2a"]
+rachunek = "2000.00 x 1000.00 / 3000.00 = 666.6667 -> 666.67"
+
+[sprawdzenie.wynik]
+"kwota" = "1000.00"
+"wierzytelnosc_ogolem" = "3000.00"
+"odpisano_w_kosztach" = "2000.00"
+"przychod_surowy" = "666.6666666666666666666666667"
+"przychod" = "666.67"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true

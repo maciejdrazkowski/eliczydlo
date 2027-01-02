@@ -90,41 +90,6 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "wartosc_razy_licznik"
-dzialanie = "iloczyn"
-z = ["dane.warunki.wartosc_w_ksiedze", "dane.warunki.udzial_licznik"]
-wynik = "10000.00"
-podstawy = [4]
-
-[[rachunek]]
-krok = "czesc_iloczyn"
-dzialanie = "iloczyn"
-z = ["krok.wartosc_razy_licznik", "dane.warunki.nieuregulowane"]
-wynik = "123000000.0000"
-podstawy = [4]
-
-[[rachunek]]
-krok = "brutto_razy_mianownik"
-dzialanie = "iloczyn"
-z = ["dane.warunki.brutto", "dane.warunki.udzial_mianownik"]
-wynik = "12300.00"
-podstawy = [4]
-
-[[rachunek]]
-krok = "czesc_przed_zaokragleniem"
-dzialanie = "iloraz"
-z = ["krok.czesc_iloczyn", "krok.brutto_razy_mianownik"]
-wynik = "10000.00"
-podstawy = [1, 4]
-
-[[rachunek]]
-krok = "czesc_dlugu"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.czesc_przed_zaokragleniem"]
-wynik = "10000.00"
-podstawy = [1, 4]
-
-[[rachunek]]
 krok = "poczatek_roku"
 dzialanie = "ustal"
 z = ["na_dzien"]
@@ -143,28 +108,53 @@ krok = "granica"
 dzialanie = "ustal"
 z = ["dane.ostatni_rok_formy", "dane.dzien_zeznania", "na_dzien"]
 wynik = 2027-04-30
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "uplynelo_do_granicy"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["krok.dzien_prawa", "krok.granica"]
 wynik = false
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "powod"
 dzialanie = "ustal"
 z = ["krok.uplynelo_do_granicy"]
 wynik = "pozniejszy_rok"
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "kwota_ulgi"
 dzialanie = "zero"
 z = ["krok.uplynelo_do_granicy"]
 wynik = "0"
-podstawy = [5]
+podstawy = [4]
+
+[[pominiete]]
+pole = "warunki.wartosc_w_ksiedze"
+powod = "Część długu liczy się tylko przy prawie do ulgi, a w tym stanie faktycznym wynik to 0 z roku, więc dana nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "warunki.brutto"
+powod = "Część długu liczy się tylko przy prawie do ulgi, a w tym stanie faktycznym wynik to 0 z roku, więc dana nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "warunki.nieuregulowane"
+powod = "Część długu liczy się tylko przy prawie do ulgi, a w tym stanie faktycznym wynik to 0 z roku, więc dana nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "warunki.udzial_licznik"
+powod = "Część długu liczy się tylko przy prawie do ulgi, a w tym stanie faktycznym wynik to 0 z roku, więc dana nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "warunki.udzial_mianownik"
+powod = "Część długu liczy się tylko przy prawie do ulgi, a w tym stanie faktycznym wynik to 0 z roku, więc dana nie wchodzi do rachunku."
+podstawy = []
 
 [wynik]
 kwota_ulgi = "0"
@@ -186,11 +176,6 @@ cytat = "Okres 90 dni, o którym mowa w ust. 1 i 2, liczy się począwszy od pie
 eli = "DU/1991/350"
 jednostka = "art. 26i ust. 10 pkt 2"
 cytat = "od daty wystawienia faktury (rachunku) lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym została wystawiona faktura (rachunek) lub została zawarta umowa"
-
-[[podstawa]]
-eli = "DU/1991/350"
-jednostka = "art. 26i ust. 17"
-cytat = "Przepisy ust. 1–16 stosuje się odpowiednio w przypadku uregulowania lub zbycia części wierzytelności."
 
 [[podstawa]]
 eli = "DU/1991/350"

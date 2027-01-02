@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+na_dzien = 2026-01-21
 rodzaj = "SKLADKI"
 dzien_odniesienia = 2021-01-20
 zabezpieczona = false
@@ -30,52 +31,45 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "poczatek_ustawowy"
-dzialanie = "przesun:DNI"
-z = ["dane.dzien_odniesienia", "fakt.dzien_po"]
+krok = "poczatek"
+dzialanie = "ustal"
+z = ["dane.dzien_odniesienia"]
 wynik = 2021-01-21
 podstawy = [1, 2]
 
 [[rachunek]]
 krok = "zawieszenie_przed_poczatkiem"
 dzialanie = "ustal"
-z = ["dane.zawieszenia.0.do", "krok.poczatek_ustawowy"]
+z = ["dane.zawieszenia.0.do", "krok.poczatek"]
 wynik = true
 podstawy = [3]
 
 [[rachunek]]
-krok = "koniec_bazowy"
+krok = "koniec_po_latach"
 dzialanie = "przesun:LATA"
-z = ["krok.poczatek_ustawowy", "fakt.piec"]
+z = ["krok.poczatek", "fakt.piec"]
 wynik = 2026-01-21
 podstawy = [1]
 
 [[rachunek]]
 krok = "koniec"
 dzialanie = "przyjmij"
-z = ["krok.koniec_bazowy"]
+z = ["krok.koniec_po_latach"]
 wynik = 2026-01-21
 podstawy = [1]
 
 [[rachunek]]
 krok = "przedawnione"
 dzialanie = "porownaj_dni:WIEKSZE"
-z = ["na_dzien", "krok.koniec"]
+z = ["dane.na_dzien", "krok.koniec"]
 wynik = false
 podstawy = [1]
 
 [[fakt]]
-id = "dzien_po"
-klucz = "zus.przedawnienie_dzien_po_terminie"
-wartosc = "1"
-czesc = "liczba"
-podstawy = [1]
-
-[[fakt]]
 id = "piec"
-klucz = "zus.przedawnienie_lat"
+klucz = "zus.przedawnienie_lata"
 wartosc = "5"
-czesc = "liczba"
+dzien = 2021-01-20
 podstawy = [1]
 
 [[podstawa]]

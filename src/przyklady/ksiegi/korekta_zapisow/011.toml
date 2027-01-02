@@ -29,3 +29,17 @@ podstawy = []
 kod = "przepisy.brak_reguly"
 z = ["na_dzien"]
 podstawy = []
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "9847c5671510283eb1838d6bd87e0938d42e66c3d21ec09d2faf0b42797e9dd8"
+podstawy = ["DU/1994/591 art. 25 ust. 1 pkt 2 (tekst DU/2026/522 obowiązuje od 2026-03-26)"]
+rachunek = "Dzień 2026-03-25 jest przed pierwszym dniem reguły wydruku (2026-03-26); akty bez pozycji."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 25 ust. 1 pkt 2 (tekst DU/2026/522 obowiązuje od 2026-03-26)."

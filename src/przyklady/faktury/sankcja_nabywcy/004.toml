@@ -44,3 +44,13 @@ dodatkowe_zobowiazanie = "0"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "d4e5f7ce9a5caac1b5e31595e32ddd6429e9d3453e182cf90ef13f0ccd4d3b24"
+podstawy = ["DU/2004/535 art. 109a"]
+rachunek = "naruszenie = false: faktura nie zostala ujeta w ewidencji VAT -> art. 109a nie ma zastosowania -> 0.00"
+
+[sprawdzenie.wynik]
+"dodatkowe_zobowiazanie" = "0"

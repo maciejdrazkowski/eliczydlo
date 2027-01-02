@@ -43,3 +43,14 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "17faa8e5f9b9c3948f6f3a4537c98f15e89c506ec2629ecf7fcfc5e2412d9559"
+podstawy = ["DU/1991/350 art. 14 ust. 1j"]
+rachunek = "WPLATA_Z_KASY: brak wyboru daty wpłaty z ust. 1j."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_brak_wyboru"
+pole = "wybrano_date_wplaty"

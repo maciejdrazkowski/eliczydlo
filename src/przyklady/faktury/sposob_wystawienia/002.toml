@@ -146,3 +146,19 @@ mozna_offline = true
 [autor]
 sesja = "54-K1-N05-1-1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "992a5577d619c7e081e5c43b3ca803d5f749acdd1817df04a862a5a06382c65d"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 145l", "DU/2004/535 art. 106nda ust. 1"]
+rachunek = "Sprzedaż 2024 wynosi 200000000.00 i nie przekracza 200000000.00 (art. 145l): wyjątek działa, faktura poza KSeF jest dozwolona."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = true
+"limit_2024" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = true
+"mozna_offline" = true

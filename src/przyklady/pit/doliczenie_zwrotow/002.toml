@@ -41,3 +41,14 @@ do_podatku = "0.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "47a7387bab6ec9d90215fe25ec0999d5e20f4e0d3cd8c61539935cec3a2f9ea5"
+podstawy = ["DU/1991/350 art. 45 ust. 3a"]
+rachunek = "zwrot od dochodu 1000.00 i od podatku 0.00 doliczone w zeznaniu za 2026 rok."
+
+[sprawdzenie.wynik]
+"do_dochodu" = "1000.00"
+"do_podatku" = "0.00"

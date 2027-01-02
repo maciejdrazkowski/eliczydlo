@@ -57,3 +57,18 @@ data_przychodu = 2026-03-10
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "4537ed261b13780975be1584bbd6015414e666c5721aae83357800ddd414c397"
+podstawy = ["DU/1991/350 art. 14 ust. 1c", "DU/1991/350 art. 14 ust. 3 pkt 1"]
+rachunek = "wykonanie 2026-03-10, faktura 2026-03-10; zapłata 2026-02-28 to wpłata na poczet za usługę w następnym okresie, więc nie ogranicza daty: 2026-03-10."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-03-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 1."

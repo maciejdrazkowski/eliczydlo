@@ -34,3 +34,18 @@ podstawy = [1]
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "0b0431149f1dac3b97828f02524f60fdecdb82d7b381c98aa98da06b1e3c6b3d"
+podstawy = ["DU/2004/535 art. 106nf ust. 4–5", "DU/1997/926 art. 12 § 1", "DU/2004/535 art. 106ne ust. 1"]
+rachunek = "Termin z ust. 4 do 2027-01-14 (koniec awarii 2027-01-04). Komunikat o awarii 2027-01-13 jest w tym terminie, więc termin liczy się od końca tej kolejnej awarii; wydruk go nie podaje, termin się nie liczy."
+
+[sprawdzenie.odmowa]
+kod = "faktury.przyczyna_trwa"
+pole = "koniec_przyczyny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106nf ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 1; DU/2004/535 art. 106nf ust. 4–5."

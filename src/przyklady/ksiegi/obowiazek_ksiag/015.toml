@@ -59,3 +59,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "bfbda1f012fffe3dfdcfc68f24d940b76228bfb6b4314ba2e7422f2ee2aa5763"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 2"]
+rachunek = "Brak przychodów netto ze sprzedaży: nie da się ocenić progu z ustawy."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.brak_przychodow"
+pole = "przychody_ze_sprzedazy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24a ust. 4."

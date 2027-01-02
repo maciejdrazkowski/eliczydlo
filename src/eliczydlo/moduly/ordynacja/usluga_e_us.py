@@ -63,8 +63,11 @@ def zadanie_jpk(k: Kontekst, d: DaneZadaniaJpk) -> Obliczenie:
 
 
 def _okres(o: Obliczenie, powod: PowodBezOdsetek) -> OkresBezOdsetek | None:
-    # Reguła ustawia `bez_odsetek` tylko przy niepustym okresie, więc brak wyniku oznacza brak okresu.
+    # Reguła ustawia `bez_odsetek` przy zapłacie bez odsetek, a daty okresu tylko przy zapłacie po terminie.
+    # Zapłata w dniu terminu płatności nie rodzi odsetek, ale okres jest pusty, więc brak dat oznacza brak okresu.
     if o.ustalenie("bez_odsetek").wartosc is not True:
+        return None
+    if not any(ustalenie.klucz == "bez_odsetek_od" for ustalenie in o.ustalenia):
         return None
     od = o.ustalenie("bez_odsetek_od").wartosc
     do = o.ustalenie("bez_odsetek_do").wartosc

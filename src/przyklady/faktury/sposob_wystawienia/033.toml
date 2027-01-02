@@ -119,3 +119,21 @@ mozna_offline = false
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "4622f30dc61c6a2c8340f057540dfa2e8cac6db8dfc34891fbc7de60c18c96a0"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 4", "DU/2004/535 art. 106ga ust. 3", "DU/2004/535 art. 106ga ust. 4", "DU/2004/535 art. 106ne ust. 1"]
+rachunek = "Nabywca osoba fizyczna (art. 106ga ust. 2 pkt 4): brak obowiązku; faktura poza KSeF (ust. 3). Dobrowolny KSeF wymaga działającego systemu, a stan to AWARIA."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = false
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106nf ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 3; DU/2004/535 art. 106ne ust. 1."

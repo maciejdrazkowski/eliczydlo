@@ -9,9 +9,12 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
-miesiac = 2026-01-31
 pierwszy_rok_dzialalnosci = "2020"
 bez_zaliczki = false
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[dane.zlozone_rok_wczesniej]]
 rok_dochodu = "2024"
@@ -58,14 +61,14 @@ cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = ["dane.miesiac"]
+z = ["na_dzien"]
 wynik = "0"
 podstawy = [1]
 
 [[rachunek]]
 krok = "nie_za_wczesnie"
 dzialanie = "ustal"
-z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac.od"]
 wynik = true
 podstawy = [3]
 
@@ -78,5 +81,10 @@ podstawy = [2]
 
 [odmowa]
 kod = "pit.uproszczone_brak_dochodu"
+pole = "zlozone_rok_wczesniej"
 z = ["dane.zlozone_rok_wczesniej.0.dochod", "dane.zlozone_dwa_lata_wczesniej.0.dochod", "krok.prog"]
 podstawy = [1]
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

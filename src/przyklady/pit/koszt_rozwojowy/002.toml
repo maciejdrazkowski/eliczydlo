@@ -54,3 +54,14 @@ koszt = "0.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "07224210eb292fc23ea75a8bfd63a525207877aeff95aad75c2da54069f162d2"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 1"]
+rachunek = "Sposób W_MIESIACU: koszt ujęty w marcu 2026; koszt kwietnia 2026 = 0.00 (stan na 2026-04-30)."
+
+[sprawdzenie.wynik]
+"kwota" = "12000.00"
+"koszt" = "0.00"

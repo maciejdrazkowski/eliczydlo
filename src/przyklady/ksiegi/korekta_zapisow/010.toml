@@ -29,3 +29,17 @@ podstawy = []
 kod = "ksiegi.nie_prowadzi_ksiag"
 z = []
 podstawy = []
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "c37f9070113ae302dee72b3d4eed80bf91cca3f94cfc52e74d1e1018ec9a41e7"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 2"]
+rachunek = "JDG na KPiR (ksiega KPIR): dekret korygujący z ksiąg rachunkowych jej nie dotyczy."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 2."

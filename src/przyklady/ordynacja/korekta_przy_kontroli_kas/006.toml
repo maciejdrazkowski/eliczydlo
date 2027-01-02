@@ -94,3 +94,16 @@ zgodna_z_wynikiem = false
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B24"
+dzien = 2027-01-02
+skrot = "56da68d00635806f450041a0cdfdf62fc04f737902fcda74fe0d5aee1fb1f0f6"
+podstawy = ["DU/2016/1947 art. 62 ust. 4"]
+rachunek = "W=2026-10-31, 2026-10-31+14 = 2026-11-14 (2026-11-14 dzień wolny, art. 12 § 5 -> 2026-11-16); D=2026-11-17 po terminie; kontrola trwa"
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+"przyczyna" = "PO_TERMINIE_KAS"
+"nie_cofa_ustalen" = false
+"zgodna_z_wynikiem" = false

@@ -60,3 +60,14 @@ koszt = "12000.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "d07c7eba2083b0373d6ac95843a445382c6ea1eaebd44e16cb5ce5d796170e52"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 2"]
+rachunek = "Prace zakończone 2026-11-20; w roku podatkowym 2026 koszt odliczony jednorazowo 12000.00; koszt listopada 2026 = 12000.00."
+
+[sprawdzenie.wynik]
+"kwota" = "12000.00"
+"koszt" = "12000.00"

@@ -41,23 +41,23 @@ jednostka = "art. 44 ust. 3i"
 cytat = "podatnicy informują w zeznaniu"
 
 [[rachunek]]
-krok = "limit_eur_zl"
+krok = "limit_zl"
 dzialanie = "iloczyn"
 z = ["fakt.limit_eur", "dane.kurs_euro"]
 wynik = "8517600"
 podstawy = [1]
 
 [[rachunek]]
-krok = "limit_zl"
+krok = "limit"
 dzialanie = "zaokraglij:TYSIAC_ZL_OD_POLOWY"
-z = ["krok.limit_eur_zl"]
+z = ["krok.limit_zl"]
 wynik = "8518000"
 podstawy = [1]
 
 [[rachunek]]
 krok = "sprzedaz_w_limicie"
 dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit_zl"]
+z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit"]
 wynik = true
 podstawy = [1]
 
@@ -78,3 +78,7 @@ podstawy = [3]
 [ustalenia]
 kwartalne_dozwolone = true
 wykazac_w_zeznaniu = true
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

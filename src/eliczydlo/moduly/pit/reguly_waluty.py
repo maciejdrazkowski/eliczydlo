@@ -13,7 +13,26 @@ from eliczydlo.moduly.pit.dane_waluty import (
     RodzajRoznicy,
     ZrodloKursu,
 )
-from eliczydlo.moduly.pit.podstawy import PIT_11A_1, PIT_11A_2, PIT_11A_3, PIT_24C_1, PIT_24C_5, PIT_24C_10
+from eliczydlo.moduly.pit.podstawy import (
+    PIT_11A_1,
+    PIT_11A_2,
+    PIT_11A_3,
+    PIT_24C_1,
+    PIT_24C_2,
+    PIT_24C_2_1,
+    PIT_24C_2_2,
+    PIT_24C_2_3,
+    PIT_24C_2_4,
+    PIT_24C_2_5,
+    PIT_24C_3,
+    PIT_24C_3_1,
+    PIT_24C_3_2,
+    PIT_24C_3_3,
+    PIT_24C_3_4,
+    PIT_24C_3_5,
+    PIT_24C_5,
+    PIT_24C_10,
+)
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba
 from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
@@ -30,6 +49,14 @@ _PLN = "PLN"
 # Przepisy nie mówią o groszach w tych działaniach, więc zaokrąglenie do grosza to zasada programu bez podstawy.
 _ZAOKRAGLENIE_GROSZY = Zaokraglenie.GROSZ_OD_POLOWY
 _PRZEPISY_ROZNICY: tuple[Podstawa, ...] = (PIT_24C_1, PIT_24C_10)
+# Znak różnicy wyznaczają ust. 2 i 3, a pkt wskazuje pozycję tych ustępów właściwą dla rodzaju zdarzenia.
+_PRZEPISY_ZNAKU: dict[RodzajRoznicy, tuple[Podstawa, ...]] = {
+    RodzajRoznicy.PRZYCHOD: (PIT_24C_2, PIT_24C_2_1, PIT_24C_3, PIT_24C_3_1),
+    RodzajRoznicy.KOSZT: (PIT_24C_2, PIT_24C_2_2, PIT_24C_3, PIT_24C_3_2),
+    RodzajRoznicy.SRODKI_WLASNE: (PIT_24C_2, PIT_24C_2_3, PIT_24C_3, PIT_24C_3_3),
+    RodzajRoznicy.KREDYT_UDZIELONY: (PIT_24C_2, PIT_24C_2_4, PIT_24C_3, PIT_24C_3_4),
+    RodzajRoznicy.KREDYT_OTRZYMANY: (PIT_24C_2, PIT_24C_2_5, PIT_24C_3, PIT_24C_3_5),
+}
 
 KODY_ODMOW: tuple[str, ...] = (
     "pit.kurs_zla_data",
@@ -193,6 +220,7 @@ def _wyzsza_nizsza(rodzaj: RodzajRoznicy, poczatkowa: Kwota, zaplata: Kwota) -> 
 
 def roznica_kursowa(r: Rachunek, d: DaneRoznicyKursowej) -> Obliczenie:
     _sprawdz_roznice(d)
+    przepisy = (*_PRZEPISY_ROZNICY, *_PRZEPISY_ZNAKU[d.rodzaj])
     kwota_waluta = r.dana("kwota_waluta", "Kwota w walucie", d.kwota_wal, Jednostka.WALUTA)
     kurs_poczatkowy = r.dana("kurs_poczatkowy", "Kurs początkowy", d.kurs_poczatkowy.kurs, Jednostka.ZL_ZA_WALUTE)
     kurs_zaplaty = r.dana("kurs_zaplaty", "Kurs zapłaty", d.kurs_zaplaty.kurs, Jednostka.ZL_ZA_WALUTE)
@@ -202,14 +230,14 @@ def roznica_kursowa(r: Rachunek, d: DaneRoznicyKursowej) -> Obliczenie:
         "Wartość początkowa przed zaokrągleniem",
         kwota_waluta,
         kurs_poczatkowy,
-        _PRZEPISY_ROZNICY,
+        przepisy,
     )
     surowa_zaplaty = r.przelicz(
         "wartosc_zaplaty_surowa",
         "Wartość w dniu zapłaty przed zaokrągleniem",
         kwota_waluta,
         kurs_zaplaty,
-        _PRZEPISY_ROZNICY,
+        przepisy,
     )
     poczatkowa = r.zaokraglij(
         "wartosc_poczatkowa", "Wartość początkowa", surowa_poczatkowa, _ZAOKRAGLENIE_GROSZY, ()
@@ -219,21 +247,21 @@ def roznica_kursowa(r: Rachunek, d: DaneRoznicyKursowej) -> Obliczenie:
     )
     wyzsza, nizsza = _wyzsza_nizsza(d.rodzaj, poczatkowa, zaplaty)
     dodatnia = r.porownaj(
-        "dodatnia", "Różnica jest dodatnia albo zerowa", wyzsza, Relacja.NIE_MNIEJSZE, nizsza, _PRZEPISY_ROZNICY
+        "dodatnia", "Różnica jest dodatnia albo zerowa", wyzsza, Relacja.NIE_MNIEJSZE, nizsza, przepisy
     )
     if dodatnia:
         roznica_dodatnia = r.roznica(
-            "roznica_dodatnia", "Dodatnia różnica kursowa", wyzsza, nizsza, przepisy=_PRZEPISY_ROZNICY
+            "roznica_dodatnia", "Dodatnia różnica kursowa", wyzsza, nizsza, przepisy=przepisy
         )
         roznica_ujemna = r.zero(
-            "roznica_ujemna", "Ujemna różnica kursowa", "Różnica nie jest ujemna.", _PRZEPISY_ROZNICY
+            "roznica_ujemna", "Ujemna różnica kursowa", "Różnica nie jest ujemna.", przepisy
         )
     else:
         roznica_dodatnia = r.zero(
-            "roznica_dodatnia", "Dodatnia różnica kursowa", "Różnica nie jest dodatnia.", _PRZEPISY_ROZNICY
+            "roznica_dodatnia", "Dodatnia różnica kursowa", "Różnica nie jest dodatnia.", przepisy
         )
         roznica_ujemna = r.roznica(
-            "roznica_ujemna", "Ujemna różnica kursowa", nizsza, wyzsza, przepisy=_PRZEPISY_ROZNICY
+            "roznica_ujemna", "Ujemna różnica kursowa", nizsza, wyzsza, przepisy=przepisy
         )
     # Odchylenie powyżej 5 % tylko ostrzega: art. 24c ust. 5 daje organowi prawo wezwania, a kwoty nie zmienia.
     if d.sredni_nbp_zaplaty is not None:

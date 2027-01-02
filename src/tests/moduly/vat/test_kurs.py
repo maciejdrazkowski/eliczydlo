@@ -158,12 +158,12 @@ def test_dzien_przed_1_lutego_2026_nie_ma_reguly() -> None:
 @pytest.mark.parametrize(
     ("byla", "nowa", "obecna", "obecna_od", "wniosek", "obowiazuje_od", "najwczesniejsza"),
     [
-        # Wybór zasady dochodowej działa od pierwszego dnia miesiąca wyboru. Wcześniej jej nie było, więc bez wiązania.
-        (False, DOCHODOWA, NBP, date(2027, 2, 10), date(2027, 2, 10), date(2027, 2, 1), None),
-        # Rezygnacja 1.01.2028 działa od 1.02.2028, czyli po dwunastu miesiącach od 1.02.2027.
-        (True, NBP, DOCHODOWA, date(2027, 2, 1), date(2028, 1, 1), date(2028, 2, 1), date(2028, 2, 1)),
-        # Ponowny wybór 1.02.2029 spełnia dwanaście miesięcy od 1.02.2028.
-        (True, DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 2, 1), date(2029, 2, 1), date(2029, 2, 1)),
+        # Zmiana działa od dnia wniosku. Wcześniej nie było zasady dochodowej, więc bez wiązania.
+        (False, DOCHODOWA, NBP, date(2027, 2, 10), date(2027, 2, 10), date(2027, 2, 10), None),
+        # Rezygnacja 1.02.2028 działa od tego dnia, czyli po dwunastu miesiącach od lutego 2027.
+        (True, NBP, DOCHODOWA, date(2027, 2, 10), date(2028, 2, 1), date(2028, 2, 1), date(2028, 2, 1)),
+        # Ponowny wybór 1.03.2029 spełnia dwanaście miesięcy od marca 2028, po rezygnacji w lutym 2028.
+        (True, DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 3, 1), date(2029, 3, 1), date(2029, 3, 1)),
     ],
 )
 def test_zmiana_zasady_z_przykladow(
@@ -186,10 +186,10 @@ def test_zmiana_zasady_z_przykladow(
 @pytest.mark.parametrize(
     ("byla", "nowa", "obecna", "obecna_od", "wniosek", "dalej"),
     [
-        # Rezygnacja 31.12.2027 dałaby zasadę od 1.01.2028, a dwanaście miesięcy wiązania trwa do 1.02.2028.
-        (True, NBP, DOCHODOWA, date(2027, 2, 1), date(2027, 12, 31), "Zmień zasadę od dnia 1.02.2028."),
-        # Ponowny wybór 31.01.2029 dałby zasadę od 1.01.2029, a wiązanie trwa do 1.02.2029.
-        (True, DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 1, 31), "Zmień zasadę od dnia 1.02.2029."),
+        # Rezygnacja 31.12.2027 działa od tego dnia, a dwanaście miesięcy wiązania trwa do 1.02.2028.
+        (True, NBP, DOCHODOWA, date(2027, 2, 10), date(2027, 12, 31), "Zmień zasadę od dnia 1.02.2028."),
+        # Ponowny wybór 31.01.2029 działa od tego dnia, a wiązanie po rezygnacji trwa do 1.03.2029.
+        (True, DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 1, 31), "Zmień zasadę od dnia 1.03.2029."),
     ],
 )
 def test_zmiana_zasady_krotsza_niz_12_miesiecy_odmawia(

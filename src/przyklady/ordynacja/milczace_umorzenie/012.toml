@@ -56,3 +56,18 @@ podstawy = []
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B25"
+dzien = 2027-01-02
+skrot = "1bb7d89d9d4d8f1e2d8746fb73377bef32c466cedd89fda9af47ae9f720e1a17"
+podstawy = ["DU/1997/926 art. 67a § 6"]
+rachunek = "dni_zawieszenia = -1 < 0; wynik nie powstaje"
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.dni_ujemne"
+pole = "dni_zawieszenia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 67a § 6."

@@ -9,10 +9,16 @@ vat = "ZWOLNIONY"
 zmiana = "NA_FIRMOWE"
 podatek = "12000"
 wartosc_poczatkowa = "80000"
-miesiac_nabycia = 2026-01-01
-miesiac_zmiany = 2026-07-01
 udzial_przed = "0.50"
 proporcja = "1"
+
+[dane.miesiac_nabycia]
+od = 2026-01-01
+do = 2026-01-31
+
+[dane.miesiac_zmiany]
+od = 2026-07-01
+do = 2026-07-31
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 113 ust. 1"

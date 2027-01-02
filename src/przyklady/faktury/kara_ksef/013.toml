@@ -47,3 +47,17 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "762d1cb4af2a966edc47cda5ec14c54778eac805c98df92e66ec7f7c39ad33d6"
+podstawy = ["DU/2004/535 art. 106ni ust. 1", "DU/2025/1203 art. 2 pkt 5 lit. b"]
+rachunek = "naruszenie 2026-01-31: art. 106ni ust. 1-3 jeszcze nie obowiazuje -> przepis nie ma zastosowania"
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 106ni ust. 1; DU/2025/1203 art. 2 pkt 5 lit. b."

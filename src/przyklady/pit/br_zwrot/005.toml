@@ -27,3 +27,18 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "d911257fd706ca9071590f4d1b51beacf36b592f8cb7ce2171e3695945cce727"
+podstawy = ["DU/1991/350 art. 26ea ust. 1", "DU/1991/350 art. 26ea ust. 2"]
+rachunek = "Rok 2025 liczony by z ust. 1, ale rok następny (ust. 2) wymaga msp, którego brak."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_brak_msp"
+pole = "msp"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26ea ust. 1."

@@ -29,3 +29,17 @@ warunkowo = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "3446da5cf8c2670e996b3c55ca227da4dc9d127431e565e2f5bf8dbb80839cfc"
+podstawy = ["DU/1994/591 art. 7 ust. 2b i 2c pkt 2"]
+rachunek = "Spółka kapitałowa nie zgłasza rezygnacji (rezygnuje = false): nie ma czego warunkować."
+
+[sprawdzenie.ustalenia]
+"warunkowo" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 7 ust. 2c pkt 2. Tylko drugi rachunek podaje: DU/1994/591 art. 7 ust. 2b i 2c pkt 2."

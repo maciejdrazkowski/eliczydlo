@@ -153,3 +153,24 @@ mozna_offline = true
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "d7b5894f602d21e18eec2b7c550bf5db65193aab87880890cc7c2d34684c7dd9"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 145m ust. 1", "DU/2004/535 art. 145m ust. 2", "DU/2004/535 art. 106nda ust. 1"]
+rachunek = "9000.00 + 1001.00 = 10001.00 przekracza 10000.00 (art. 145m ust. 1): od tej faktury prawo do wystawiania poza KSeF jest utracone (ust. 2), więc musi iść do KSeF."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = true
+"limit_miesiaca" = false
+"obowiazek" = true
+"mozna_poza_ksef" = false
+"mozna_w_ksef" = true
+"mozna_offline" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 145l. Tylko drugi rachunek podaje: DU/2004/535 art. 145m ust. 2."

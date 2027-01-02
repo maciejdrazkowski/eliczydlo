@@ -64,3 +64,19 @@ wykazac_w_zeznaniu = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "4901f8fc19fa6a01866729c77453e92e1d42b9e65a509df492c08bc2d755b366"
+podstawy = ["DU/1991/350 art. 14 ust. 1j", "DU/1991/350 art. 14 ust. 3a"]
+rachunek = "WPLATA_Z_KASY z wyborem na cały rok: data przychodu to dzień pobrania wpłaty 2026-05-07."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-05-07
+"wykazac_w_zeznaniu" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3a."

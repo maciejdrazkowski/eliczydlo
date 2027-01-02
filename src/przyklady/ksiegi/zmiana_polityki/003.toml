@@ -41,3 +41,14 @@ podstawy = [1]
 eli = "DU/1994/591"
 jednostka = "art. 8 ust. 2"
 cytat = "ze skutkiem od pierwszego dnia roku obrotowego, bez względu na datę podjęcia decyzji"
+
+[sprawdzenie]
+sesja = "B22"
+dzien = 2027-01-02
+skrot = "d7531ce68d9e6aaf97d54b18ec5c1b08abcfb9338486110f6fae622476baee75"
+podstawy = ["DU/1994/591 art. 8 ust. 2"]
+rachunek = "Zmiana od 2027-01-02, a nie od pierwszego dnia roku obrotowego 2027 (art. 8 ust. 2)."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.polityka_od"
+pole = "od"

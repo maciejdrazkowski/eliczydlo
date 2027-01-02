@@ -26,6 +26,25 @@ eli = "DU/1991/350"
 jednostka = "art. 44 ust. 10"
 cytat = "za okres objęty zawieszeniem"
 
+[[fakt]]
+id = "termin_miesiecy"
+klucz = "pit.zaliczka_miesieczna"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [2]
+
+[[fakt]]
+id = "termin_dzien"
+klucz = "pit.zaliczka_miesieczna"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6"
+cytat = "Zaliczki miesięczne od dochodów wymienionych w ust. 1, wpłaca się w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni."
+
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
@@ -88,3 +107,7 @@ nalezna_za_okres = "0"
 zalegla_wczesniejsza = "0"
 do_zaplaty = "0"
 dobrowolna = "0"
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

@@ -9,11 +9,14 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
-miesiac = 2026-01-31
 pierwszy_rok_dzialalnosci = "2020"
 zdrowotna_w_miesiacu = "0"
 zdrowotna_wykorzystana = "0"
 bez_zaliczki = false
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[dane.zlozone_rok_wczesniej]]
 rok_dochodu = "2024"
@@ -28,7 +31,6 @@ dochod = "120000.00"
 [[fakt]]
 id = "czesc_roku"
 klucz = "pit.uproszczona_czesc_roku"
-czesc = "liczba"
 wartosc = "12"
 podstawy = [1]
 
@@ -95,17 +97,39 @@ eli = "DU/1991/350"
 jednostka = "art. 44 ust. 6h"
 cytat = "przy zastosowaniu stawki podatku w wysokości 19 %"
 
+[[fakt]]
+id = "obnizka"
+klucz = "pit.uproszczona_obnizka"
+wartosc = "0.19"
+podstawy = [7]
+
+[[fakt]]
+id = "limit_zdrowotnej"
+klucz = "pit.zdrowotna_limit_odliczenia"
+wartosc = "14100"
+podstawy = [8]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6j"
+cytat = "Zaliczkę obliczoną zgodnie z ust. 6h podatnik może obniżyć o kwotę stanowiącą 19 % składki na ubezpieczenie zdrowotne"
+
+[[podstawa]]
+eli = "MP/2025/1274"
+jednostka = "obwieszczenie na 2026 r."
+cytat = "w roku 2026 nie może przekroczyć 14 100 zł"
+
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = ["dane.miesiac"]
+z = ["na_dzien"]
 wynik = "0"
 podstawy = [1]
 
 [[rachunek]]
 krok = "nie_za_wczesnie"
 dzialanie = "ustal"
-z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac.od"]
 wynik = true
 podstawy = [3]
 
@@ -147,3 +171,7 @@ podstawy = [1]
 [wynik]
 podstawa = "120000"
 zaliczka = "1900"
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

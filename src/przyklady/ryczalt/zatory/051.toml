@@ -1,0 +1,227 @@
+opis = "Wierzytelność brutto 1 230 zł, kwota 1 000 zł, zapłata 615 zł 10.11.2026: nieuregulowana część kwoty to 500 zł, więc przychód 17 % spada do 4 500 zł."
+na_dzien = 2026-12-31
+brak = ["koniec_rozliczen"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+okres = { od = 2026-01-01, do = 2026-12-31 }
+dzien_zlozenia = 2027-04-30
+czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "5000" }]
+wagi = ["5000"]
+pozycje = [{ klucz = "s1", numer = "FV/2026/51", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1230", termin_zaplaty = 2026-10-02, data_dokumentu = 2026-09-01, zaplaty = [{ dzien = 2026-11-10, kwota = "615" }], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
+
+[[pominiete]]
+pole = "wagi"
+powod = "Przy jednej części przychodu podział zwiększenia i zmniejszenia przypada w całości na nią, więc wagi nie wchodzą do rachunku."
+podstawy = []
+
+[[fakt]]
+id = "dni"
+klucz = "ryczalt.zatory_dni"
+wartosc = "90"
+podstawy = [1]
+
+[[fakt]]
+id = "wiek"
+klucz = "ryczalt.zatory_wiek_dokumentu"
+wartosc = "2"
+podstawy = [3]
+
+[[fakt]]
+id = "przeniesienie"
+klucz = "ryczalt.zatory_przeniesienie"
+wartosc = "3"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 4"
+cytat = "w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze lub rachunku lub w umowie"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 11"
+cytat = "Okres 90 dni, o którym mowa w ust. 4, liczy się począwszy od pierwszego dnia następującego po określonym na fakturze lub rachunku lub w umowie upływie terminu do uregulowania zobowiązania"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 10 pkt 2"
+cytat = "od daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym wystawiono fakturę lub rachunek"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 5"
+cytat = "nie dłużej jednak niż przez okres trzech lat, licząc od końca roku podatkowego, za który powstało prawo do zmniejszenia"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 6"
+cytat = "Zmniejszenia na podstawie ust. 4 pkt 1 dokonuje się, jeżeli do dnia złożenia zeznania podatkowego wierzytelność nie została uregulowana lub zbyta."
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 8"
+cytat = "w którym wierzytelność została uregulowana lub zbyta, odpowiednio o wartość kwot uprzednio odliczonych"
+
+[[rachunek]]
+krok = "dzien_prawa.s1"
+dzialanie = "przesun:DNI"
+z = ["dane.pozycje.0.termin_zaplaty", "fakt.dni"]
+wynik = 2026-12-31
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_okresie.s1"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_prawa.s1", "dane.okres.do"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_dokumentu.s1"
+dzialanie = "koniec_roku"
+z = ["dane.pozycje.0.data_dokumentu"]
+wynik = 2026-12-31
+podstawy = [3]
+
+[[rachunek]]
+krok = "wiek.s1"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_dokumentu.s1", "fakt.wiek"]
+wynik = 2028-12-31
+podstawy = [3]
+
+[[rachunek]]
+krok = "wiek_ok.s1"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_zlozenia", "krok.wiek.s1"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zaplacono_do_zlozenia.s1"
+dzialanie = "suma"
+z = ["dane.pozycje.0.zaplaty.0.kwota"]
+wynik = "615"
+podstawy = []
+
+[[rachunek]]
+krok = "nieuregulowana_brutto.s1"
+dzialanie = "roznica"
+z = ["dane.pozycje.0.brutto", "krok.zaplacono_do_zlozenia.s1"]
+wynik = "615"
+podstawy = []
+
+[[rachunek]]
+krok = "nieuregulowana_iloczyn.s1"
+dzialanie = "iloczyn"
+z = ["dane.pozycje.0.kwota", "krok.nieuregulowana_brutto.s1"]
+wynik = "615000"
+podstawy = []
+
+[[rachunek]]
+krok = "nieuregulowana.s1"
+dzialanie = "iloraz"
+z = ["krok.nieuregulowana_iloczyn.s1", "dane.pozycje.0.brutto"]
+wynik = "500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "ujeto.s1"
+dzialanie = "przyjmij"
+z = ["krok.nieuregulowana.s1"]
+wynik = "500"
+podstawy = []
+
+[[rachunek]]
+krok = "nowe_zmniejszenie.s1"
+dzialanie = "suma"
+z = ["krok.ujeto.s1"]
+wynik = "500"
+podstawy = [1, 5]
+
+[[rachunek]]
+krok = "zwiekszenie.s1"
+dzialanie = "zero"
+z = ["krok.w_okresie.s1"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zwiekszenia"
+dzialanie = "suma"
+z = ["krok.zwiekszenie.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "dostepne.D_170"
+dzialanie = "suma"
+z = ["dane.czesci.0.przychod", "krok.zwiekszenia"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "zmniejszenia_uzyte"
+dzialanie = "mniejsza"
+z = ["krok.nowe_zmniejszenie.s1", "krok.dostepne.D_170"]
+wynik = "500"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyte.s1"
+dzialanie = "mniejsza"
+z = ["krok.nowe_zmniejszenie.s1", "krok.zmniejszenia_uzyte"]
+wynik = "500"
+podstawy = []
+
+[[rachunek]]
+krok = "reszta.s1"
+dzialanie = "roznica"
+z = ["krok.nowe_zmniejszenie.s1", "krok.uzyte.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "nierozliczone"
+dzialanie = "suma"
+z = ["krok.reszta.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "reszty_uzyte"
+dzialanie = "zero"
+z = ["krok.zmniejszenia_uzyte"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "po_zmniejszeniu.D_170"
+dzialanie = "roznica"
+z = ["krok.dostepne.D_170", "krok.zmniejszenia_uzyte"]
+wynik = "4500"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zatorach.D_170"
+dzialanie = "roznica"
+z = ["krok.po_zmniejszeniu.D_170", "krok.reszty_uzyte"]
+wynik = "4500"
+podstawy = []
+
+[wynik]
+"po_zatorach.D_170" = "4500"
+zwiekszenia = "0"
+zmniejszenia_uzyte = "500"
+reszty_uzyte = "0"
+nierozliczone = "0"
+
+[autor]
+sesja = "329-E38-Zatory"
+dzien = 2027-01-02

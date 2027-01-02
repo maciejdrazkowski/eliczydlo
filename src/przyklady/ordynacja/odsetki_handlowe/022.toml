@@ -23,18 +23,11 @@ dzien = 2024-06-30
 podstawy = [5, 6]
 
 [[fakt]]
-id = "rok_2024"
-klucz = "rdzen.dni_roku_odsetek"
-wartosc = "366"
-dzien = 2024-06-30
-podstawy = [8]
-
-[[fakt]]
 id = "stopa_1"
 klucz = "ordynacja.odsetki_handlowe"
 wartosc = "0.1575"
 dzien = 2024-07-01
-podstawy = [5, 9]
+podstawy = [5, 8]
 
 [[podstawa]]
 eli = "DU/2013/403"
@@ -70,11 +63,6 @@ cytat = "15,75% w stosunku rocznym"
 eli = "DU/2013/403"
 jednostka = "art. 7 ust. 1"
 cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
-
-[[podstawa]]
-eli = "MP/2023/1465"
-jednostka = "pkt 1-2"
-cytat = "w stosunku rocznym"
 
 [[podstawa]]
 eli = "MP/2024/546"
@@ -131,9 +119,58 @@ wynik = "11529.0000"
 podstawy = []
 
 [[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.odcinki.0.okres.od"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2024"
+dzialanie = "koniec_roku"
+z = ["dane.odcinki.0.okres.od"]
+wynik = 2024-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2024"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2024", "krok.minus_jeden"]
+wynik = 2023-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2024"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2024", "krok.jeden"]
+wynik = 2024-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2024"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2024", "krok.koniec_roku.2024"]
+wynik = "366"
+podstawy = []
+
+[[rachunek]]
 krok = "czesc_2024"
 dzialanie = "iloraz"
-z = ["krok.licznik_rok_2024", "fakt.rok_2024"]
+z = ["krok.licznik_rok_2024", "krok.dni_roku.2024"]
 wynik = "31.5000"
 podstawy = []
 

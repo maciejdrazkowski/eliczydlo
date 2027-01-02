@@ -1,6 +1,6 @@
 opis = "Składki za styczeń 2021 r., termin 20.01.2021; na 22.01.2026 należność jest już przedawniona, bo koniec przypadł 21.01.2026."
 na_dzien = 2026-01-22
-brak = ["zawieszenia", "bieg_na_nowo"]
+brak = ["bieg_na_nowo"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,8 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+zawieszenia = []
+na_dzien = 2026-01-22
 rodzaj = "SKLADKI"
 dzien_odniesienia = 2021-01-20
 zabezpieczona = false
@@ -16,6 +18,11 @@ zabezpieczona = false
 [[pominiete]]
 pole = "zabezpieczona"
 powod = "Bez hipoteki i zastawu należność przedawnia się zwykłym biegiem; ustalenie o braku przedawnienia się nie pojawia."
+podstawy = []
+
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
 podstawy = []
 
 [[rachunek]]
@@ -26,45 +33,38 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "poczatek_ustawowy"
-dzialanie = "przesun:DNI"
-z = ["dane.dzien_odniesienia", "fakt.dzien_po"]
+krok = "poczatek"
+dzialanie = "ustal"
+z = ["dane.dzien_odniesienia"]
 wynik = 2021-01-21
 podstawy = [1, 2]
 
 [[rachunek]]
-krok = "koniec_bazowy"
+krok = "koniec_po_latach"
 dzialanie = "przesun:LATA"
-z = ["krok.poczatek_ustawowy", "fakt.piec"]
+z = ["krok.poczatek", "fakt.piec"]
 wynik = 2026-01-21
 podstawy = [1]
 
 [[rachunek]]
 krok = "koniec"
 dzialanie = "przyjmij"
-z = ["krok.koniec_bazowy"]
+z = ["krok.koniec_po_latach"]
 wynik = 2026-01-21
 podstawy = [1]
 
 [[rachunek]]
 krok = "przedawnione"
 dzialanie = "porownaj_dni:WIEKSZE"
-z = ["na_dzien", "krok.koniec"]
+z = ["dane.na_dzien", "krok.koniec"]
 wynik = true
 podstawy = [1]
 
 [[fakt]]
-id = "dzien_po"
-klucz = "zus.przedawnienie_dzien_po_terminie"
-wartosc = "1"
-czesc = "liczba"
-podstawy = [1]
-
-[[fakt]]
 id = "piec"
-klucz = "zus.przedawnienie_lat"
+klucz = "zus.przedawnienie_lata"
 wartosc = "5"
-czesc = "liczba"
+dzien = 2021-01-20
 podstawy = [1]
 
 [[podstawa]]

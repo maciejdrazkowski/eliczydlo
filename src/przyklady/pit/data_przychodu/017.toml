@@ -44,3 +44,14 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "55a4d096d13a87b86377a3491846630c2e2dc0285ef5d8c3a03412e9c73bd3c1"
+podstawy = ["DU/1991/350 art. 14 ust. 1e"]
+rachunek = "koniec okresu 2027-04-01, poprzedni koniec 2026-03-31: 366 dni, okres dłuższy niż rok."
+
+[sprawdzenie.odmowa]
+kod = "pit.okres_dluzszy_niz_rok"
+pole = "koniec_okresu_rozliczeniowego"

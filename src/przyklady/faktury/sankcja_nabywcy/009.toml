@@ -38,3 +38,14 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "a8a4aa1ceab45dd6f6ddb036727724f1f67adf7a6ec8a81af91c6dc9bda9c12b"
+podstawy = ["DU/2004/535 art. 109a"]
+rachunek = "podatek -1.00 jest ujemny -> odmowa, brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "faktury.kwota_ujemna"
+pole = "podatek"

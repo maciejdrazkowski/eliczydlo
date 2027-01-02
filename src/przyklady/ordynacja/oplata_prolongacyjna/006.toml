@@ -174,3 +174,17 @@ dzien = 2027-01-02
 
 [wynik]
 oplata = "43"
+
+[sprawdzenie]
+sesja = "B26"
+dzien = 2027-01-02
+skrot = "67605bcce2081497f2102f437cc041dc7d7a8c9b7418d1601e46ef87b0d05054"
+podstawy = ["DU/1997/926 art. 57 § 1-3", "DU/2005/1373 § 3 (wzór Kz × L × S / 365)", "MP/2026/269 pkt 2 (obniżona stawka na dzień decyzji)"]
+rachunek = "10000 × 30 dni × 5.25% / 365 = 43.150685 → 43 (zaokr. art. 63 § 1)"
+
+[sprawdzenie.wynik]
+"oplata" = "43"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 57 § 2; DU/1997/926 art. 57 § 3; DU/1997/926 art. 63 § 1; DU/2005/1373 § 12 ust. 1; DU/2005/1373 § 12 ust. 2; DU/2005/1373 § 3. Tylko drugi rachunek podaje: DU/1997/926 art. 57 § 1-3; DU/2005/1373 § 3 (wzór Kz × L × S / 365); MP/2026/269 pkt 2 (obniżona stawka na dzień decyzji)."

@@ -47,3 +47,13 @@ wolno_odstapic = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "63593c7c4f9edb21851932cdd4c6f2d81ddde09e3b215fa225fa444d952160f1"
+podstawy = ["DU/1994/591 art. 26 ust. 5 pkt 2"]
+rachunek = "Połączenie/podział: pkt 2 wyłącza spółki kapitałowe; umowa pisemna nie ma znaczenia."
+
+[sprawdzenie.ustalenia]
+"wolno_odstapic" = false

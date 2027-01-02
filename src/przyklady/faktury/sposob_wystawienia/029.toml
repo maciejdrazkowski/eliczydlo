@@ -142,3 +142,23 @@ mozna_offline = true
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "0ab310a688b9b962dd4d323276953826e3756f1c988ada9aa278366a2fc97520"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 106ne ust. 1", "DU/2004/535 art. 106nf ust. 1", "DU/2004/535 art. 106nf ust. 4"]
+rachunek = "Awaria KSeF (art. 106ne ust. 1): faktury elektroniczne (art. 106nf ust. 1) i przesłanie w ciągu 7 dni roboczych od dnia zakończenia awarii z komunikatu (ust. 4); przy awarii KSeF nie wystawia się w nim bezpośrednio."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = false
+"obowiazek" = true
+"mozna_poza_ksef" = false
+"mozna_w_ksef" = false
+"mozna_offline" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 145l; DU/2004/535 art. 145m ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 1; DU/2004/535 art. 106nf ust. 4."

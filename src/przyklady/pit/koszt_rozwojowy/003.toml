@@ -93,3 +93,20 @@ okres_dozwolony = true
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "2ebc4bc249a30bcd575c6ac24a203314f76855e8997ef2af6d32a74cfe3842aa"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 1"]
+rachunek = "11000.00 / 11 = 1000.00 na miesiąc od marca 2026; marzec 2026 (1. z 11) = 1000.00."
+
+[sprawdzenie.wynik]
+"kwota" = "11000.00"
+"liczba_miesiecy" = "11"
+"czesc_surowa" = "1000.00"
+"czesc" = "1000.00"
+"koszt" = "1000.00"
+
+[sprawdzenie.ustalenia]
+"okres_dozwolony" = true

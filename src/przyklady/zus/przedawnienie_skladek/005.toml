@@ -1,6 +1,6 @@
 opis = "Składki zabezpieczone hipoteką przymusową: należność nie przedawnia się, a egzekucja jest tylko z przedmiotu hipoteki; brak daty końca."
 na_dzien = 2027-01-02
-brak = ["zawieszenia", "bieg_na_nowo"]
+brak = ["bieg_na_nowo"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,8 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+zawieszenia = []
+na_dzien = 2027-01-02
 rodzaj = "SKLADKI"
 dzien_odniesienia = 2021-01-20
 zabezpieczona = true
@@ -17,6 +19,11 @@ zabezpieczona = true
 pole = "dzien_odniesienia"
 powod = "Należność zabezpieczona nie przedawnia się, więc termin płatności nie wchodzi do rachunku."
 podstawy = [2]
+
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
+podstawy = []
 
 [[rachunek]]
 krok = "skladki"

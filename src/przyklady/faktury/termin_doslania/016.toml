@@ -32,3 +32,18 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "4a3d56530911afd81156fcb8845d0a8c7a0085dd036df7b05f33299f99b992d3"
+podstawy = ["DU/2004/535 art. 106nf ust. 1, 4", "DU/2004/535 art. 106ne ust. 1"]
+rachunek = "Faktura wystawiona w awarii z art. 106ne ust. 1, której koniec nie jest znany (brak koniec_przyczyny); termin z art. 106nf ust. 4 nie zaczyna biec."
+
+[sprawdzenie.odmowa]
+kod = "faktury.przyczyna_trwa"
+pole = "koniec_przyczyny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106nf ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 1; DU/2004/535 art. 106nf ust. 1, 4."

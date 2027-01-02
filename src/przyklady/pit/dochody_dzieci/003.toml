@@ -46,3 +46,13 @@ doliczenie = "0.00"
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "b3bd0a1ad665fb31e85050ab5149bd1ccee34ae22a2e80a2030238e481b5c0e2"
+podstawy = ["DU/1991/350 art. 7 ust. 1"]
+rachunek = "rodzicowi nie przysługuje prawo pobierania pożytków: nic nie dolicza się (0.00)."
+
+[sprawdzenie.wynik]
+"doliczenie" = "0.00"

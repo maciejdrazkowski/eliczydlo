@@ -1,5 +1,5 @@
 opis = "Cudzoziemiec z ograniczonym obowiązkiem, wyjazd 20.03.2027 bez wyboru z art. 45 ust. 7a: zeznanie za 2026 do dnia przed wyjazdem."
-na_dzien = 2027-04-30
+na_dzien = 2026-12-31
 brak = ["zlozono"]
 
 [cechy]
@@ -25,7 +25,7 @@ podstawy = []
 id = "wzor_lat"
 klucz = "pit.zeznanie_skala_termin"
 czesc = "lat_po"
-wartosc = "0"
+wartosc = "1"
 podstawy = [1]
 
 [[fakt]]
@@ -42,6 +42,12 @@ czesc = "dzien"
 wartosc = "30"
 podstawy = [1]
 
+[[fakt]]
+id = "opp_miesiace"
+klucz = "pit.opp_korekta_miesiace"
+wartosc = "1"
+podstawy = [3]
+
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 45 ust. 1"
@@ -54,14 +60,14 @@ cytat = "są obowiązani złożyć zeznania, o których mowa w ust. 1 i 1a, za r
 
 [[podstawa]]
 eli = "DU/1991/350"
-jednostka = "art. 45 ust. 7a"
-cytat = "składają zeznanie podatkowe w terminie określonym w ust. 1."
+jednostka = "art. 45c ust. 1 pkt 2"
+cytat = "jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia zeznania podatkowego"
 
 [[rachunek]]
 krok = "koniec_roku"
 dzialanie = "koniec_roku"
 z = ["na_dzien"]
-wynik = 2027-12-31
+wynik = 2026-12-31
 podstawy = []
 
 [[rachunek]]
@@ -111,14 +117,18 @@ krok = "wyjazd_wczesniej"
 dzialanie = "ustal"
 z = ["dane.rezydencja", "dane.wyjazd.zwykly_termin_7a", "krok.przed_terminem"]
 wynik = true
-podstawy = [2, 3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "ostatni_dzien"
 dzialanie = "ustal"
 z = ["krok.wyjazd_wczesniej", "krok.dzien_przed_wyjazdem", "krok.wzor"]
 wynik = 2027-03-19
-podstawy = [2, 3]
+podstawy = [2]
 
 [ustalenia]
 ostatni_dzien = 2027-03-19
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

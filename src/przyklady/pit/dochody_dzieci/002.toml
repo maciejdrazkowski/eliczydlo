@@ -46,3 +46,13 @@ doliczenie = "10000.00"
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "7fd931e15ea7077eeff82ca4c0572d773f93bd77f70c3ae813d7173ec62c6c48"
+podstawy = ["DU/1991/350 art. 7 ust. 1"]
+rachunek = "rozliczenie wspólne: całość 10000.00 (art. 7 ust. 1)."
+
+[sprawdzenie.wynik]
+"doliczenie" = "10000.00"

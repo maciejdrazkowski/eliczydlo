@@ -35,9 +35,23 @@ jednostka = "art. 106e ust. 11"
 cytat = "Kwoty wykazywane w fakturze zaokrągla się do pełnych groszy, przy czym końcówki poniżej 0,5 grosza pomija się, a końcówki od 0,5 grosza zaokrągla się do 1 grosza."
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.dzien_odniesienia"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_przed"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.przed"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
 krok = "dzien_kursu_termin"
 dzialanie = "przesun:DNI_ROBOCZE"
-z = ["dane.dzien_odniesienia", "fakt.przed"]
+z = ["dane.dzien_odniesienia", "krok.minus_przed"]
 wynik = 2026-09-11
 podstawy = [1]
 

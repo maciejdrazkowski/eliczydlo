@@ -35,5 +35,5 @@ pole = "powrot.warunki"
 z = ["dane.powrot.rok_przeniesienia", "dane.zwolnione_u_platnikow", "dane.przychody.0.kwota"]
 podstawy = [2]
 [autor]
-sesja = "332-E41-PitZwolnienia"
+sesja = "E53-PitZwolnienieA"
 dzien = 2027-01-02

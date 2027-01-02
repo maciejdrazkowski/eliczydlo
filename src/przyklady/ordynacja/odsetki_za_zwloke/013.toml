@@ -74,3 +74,19 @@ dzien = 2027-01-02
 pole = "rodzaj"
 powod = "wybiera wariant stawki z przepisów, do rachunku nie wchodzi jako kwota"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B26"
+dzien = 2027-01-02
+skrot = "b1a68eb9ee285d645e4ad6a7aacfffd7d523befea4107e3b3798a0a35eff1e12"
+podstawy = ["DU/1997/926 art. 53 § 1 i 4", "DU/2005/1373 § 4 ust. 1 pkt 1", "DU/2005/1373 § 2 ust. 1 i 2 (wzór Kz × L × O / 365; okresy stawek osobno, zaokrąglenie sumy)", "DU/1997/926 art. 63 § 1 (zaokrąglenie do pełnych złotych)"]
+rachunek = "brak dni → suma 0.0000 → zaokr. 0"
+
+[sprawdzenie.wynik]
+"odsetki_surowe" = "0"
+"odsetki_naliczone" = "0"
+"odsetki" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 53 § 4. Tylko drugi rachunek podaje: DU/1997/926 art. 53 § 1 i 4; DU/1997/926 art. 63 § 1 (zaokrąglenie do pełnych złotych); DU/2005/1373 § 2 ust. 1 i 2 (wzór Kz × L × O / 365; okresy stawek osobno, zaokrąglenie sumy); DU/2005/1373 § 4 ust. 1 pkt 1."

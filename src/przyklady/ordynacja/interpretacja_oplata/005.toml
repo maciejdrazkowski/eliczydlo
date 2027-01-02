@@ -84,3 +84,20 @@ oplata_razem = "40"
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B24"
+dzien = 2027-01-02
+skrot = "7ea69f35310a37ce4e0d1d204abcb6723c4af7b8f0f87e61312cb418639ed6dc"
+podstawy = ["DU/1997/926 art. 14f § 1", "DU/1997/926 art. 12 § 1 i 5"]
+rachunek = "1 × 40 = 40.00; 2026-04-21 + 7 dni = 2026-04-28"
+
+[sprawdzenie.wynik]
+"oplata_razem" = "40"
+
+[sprawdzenie.ustalenia]
+"ordynacja.interpretacja_oplata_termin" = 2026-04-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 14f § 2. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i 5."

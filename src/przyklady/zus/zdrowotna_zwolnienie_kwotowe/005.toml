@@ -1,4 +1,4 @@
-opis = "Styczeń 2025 r., JDG na ryczałcie (najstarszy przykład): zasiłek 900 zł jest poniżej świadczenia rodzicielskiego 1000 zł, więc zwolnienie z art. 82 ust. 9a."
+opis = "Styczeń 2025 r., JDG na ryczałcie (najstarszy przykład): zasiłek 900 zł, ale kwota świadczenia rodzicielskiego na 1.01.2025 nie jest znana z przepisów programu (najwcześniejsza wersja od 13.08.2025), więc odmowa przepisy.brak_wartosci."
 na_dzien = 2025-01-31
 brak = ["swiadczenie", "podstawa_etatu", "przychod"]
 
@@ -16,13 +16,6 @@ zasilek = "900.00"
 od = 2025-01-01
 do = 2025-01-31
 
-[[fakt]]
-id = "swiadczenie"
-klucz = "rdzen.swiadczenie_rodzicielskie"
-wartosc = "1000.00"
-dzien = 2025-01-01
-podstawy = [1, 2]
-
 [[pominiete]]
 pole = "miesiac"
 powod = "Miesiąc wyznacza dzień odczytu świadczenia, nie wchodzi do porównania."
@@ -38,40 +31,10 @@ eli = "DU/2003/2255"
 jednostka = "art. 17c ust. 5"
 cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
 
-[[podstawa]]
-eli = "DU/2003/2255"
-jednostka = "art. 17c ust. 5"
-cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
-
-[[podstawa]]
-eli = "DU/2004/2135"
-jednostka = "art. 82 ust. 9a"
-cytat = "Składka na ubezpieczenie zdrowotne nie jest opłacana przez osobę, której zasiłek macierzyński nie przekracza miesięcznie kwoty świadczenia rodzicielskiego, o którym mowa w przepisach o świadczeniach rodzinnych, od tytułu do objęcia obowiązkiem ubezpieczenia zdrowotnego, o którym mowa w art. 66 ust. 1 pkt 1 lit. c, lub tytułu, o którym mowa w art. 66 ust. 1 pkt 1a."
-
-[[rachunek]]
-krok = "zasilek_w_limicie"
-dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["dane.zasilek", "fakt.swiadczenie"]
-wynik = true
-podstawy = [1, 2, 3]
-
-[[rachunek]]
-krok = "zwolnienie"
-dzialanie = "ustal"
-z = ["krok.zasilek_w_limicie"]
-wynik = true
-podstawy = [3]
-
-[[rachunek]]
-krok = "zwolnienie_przepis"
-dzialanie = "ustal"
-z = ["krok.zasilek_w_limicie"]
-wynik = "art. 82 ust. 9a"
-podstawy = [3]
-
-[ustalenia]
-zwolnienie = true
-zwolnienie_przepis = "art. 82 ust. 9a"
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.zasilek", "dane.miesiac.od"]
+podstawy = [1]
 
 [autor]
 sesja = "349-E49-Wplaty"

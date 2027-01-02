@@ -28,23 +28,16 @@ jednostka = "art. 31a ust. 2d"
 cytat = "W przypadku gdy w okresie stosowania zasad przeliczania, o których mowa w ust. 2a, podatnik dokona transakcji niepodlegającej przeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania, o których mowa w ust. 1 lub 2."
 
 [[rachunek]]
-krok = "dochodowa"
-dzialanie = "ustal"
-z = ["dane.zasada", "dane.transakcja_w_dochodowym", "dane.przychod"]
-wynik = false
-podstawy = [2]
-
-[[rachunek]]
 krok = "dzien_odniesienia"
-dzialanie = "przyjmij"
-z = ["dane.obowiazek"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.przychod", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany"]
 wynik = 2027-03-20
-podstawy = [1]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "zasada_kursu"
 dzialanie = "ustal"
-z = ["dane.zasada", "dane.transakcja_w_dochodowym"]
+z = ["dane.zasada", "dane.obowiazek", "dane.przychod", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany"]
 wynik = "NBP"
 podstawy = [1, 2]
 

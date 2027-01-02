@@ -94,3 +94,14 @@ ostatni_dzien = 2023-12-31
 eli = "DU/1994/591"
 jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
+
+[sprawdzenie]
+sesja = "B22"
+dzien = 2027-01-02
+skrot = "d15461bf6cce8847d4058a6d8bf96527c772ad996818d92f822cb77d1abff804"
+podstawy = ["DU/1994/591 art. 3 ust. 1 pkt 9"]
+rachunek = "2023-01-01..2023-12-31: 12 pełnych miesięcy kalendarzowych (art. 3 ust. 1 pkt 9)."
+
+[sprawdzenie.ustalenia]
+"granice_zgodne" = true
+"ostatni_dzien" = 2023-12-31

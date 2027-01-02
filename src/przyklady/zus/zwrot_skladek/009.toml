@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+na_dzien = 2027-03-11
 oplacono = 2022-03-10
 
 [[dane.zawieszenia]]
@@ -16,7 +17,7 @@ od = 2025-05-01
 do = 2025-05-30
 
 [[rachunek]]
-krok = "koniec_bazowy"
+krok = "koniec_po_latach"
 dzialanie = "przesun:LATA"
 z = ["dane.oplacono", "fakt.piec"]
 wynik = 2027-03-10
@@ -32,36 +33,36 @@ podstawy = [3]
 [[rachunek]]
 krok = "zawieszenie_przed_koncem"
 dzialanie = "ustal"
-z = ["dane.zawieszenia.0.od", "krok.koniec_bazowy"]
+z = ["dane.zawieszenia.0.od", "krok.koniec_po_latach"]
 wynik = true
 podstawy = [3]
 
 [[rachunek]]
 krok = "koniec"
 dzialanie = "przesun:DNI"
-z = ["krok.koniec_bazowy", "krok.zawieszenie_dni"]
+z = ["krok.koniec_po_latach", "krok.zawieszenie_dni"]
 wynik = 2027-04-09
 podstawy = [3]
 
 [[rachunek]]
 krok = "przedawnione"
 dzialanie = "porownaj_dni:WIEKSZE"
-z = ["na_dzien", "krok.koniec"]
+z = ["dane.na_dzien", "krok.koniec"]
 wynik = false
 podstawy = [1]
 
 [[rachunek]]
 krok = "kolejnosc_zaliczenia"
 dzialanie = "ustal"
-z = ["na_dzien"]
+z = ["dane.na_dzien"]
 wynik = "zalegle_biezace, przyszle"
 podstawy = [2]
 
 [[fakt]]
 id = "piec"
-klucz = "zus.zwrot_przedawnienie_lat"
+klucz = "zus.zwrot_przedawnienie_lata"
 wartosc = "5"
-czesc = "liczba"
+dzien = 2022-03-10
 podstawy = [1]
 
 [[podstawa]]

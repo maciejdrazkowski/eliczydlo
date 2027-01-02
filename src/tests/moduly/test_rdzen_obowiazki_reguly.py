@@ -28,6 +28,7 @@ from eliczydlo.moduly.rdzen.dane_obowiazki import (
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.slad import Obliczenie
 from tests.atrapy.kontekst import baza_testowa, firma_testowa, kontekst_testowy
@@ -282,7 +283,7 @@ def test_pelnomocnictwo_001_deklaracje_elektroniczne_sa_bez_oplaty(k: Kontekst) 
 def test_pelnomocnictwo_002_szczegolne_do_urzedu_17_zl_platne_15_01_2027(k: Kontekst) -> None:
     o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.INNE)
     assert o.kwota("oplata").wartosc == Decimal("17")
-    assert o.ustalenie("zaplata_dnia").wartosc == date(2027, 1, 15)
+    assert o.ustalenie("termin_zaplaty").wartosc == date(2027, 1, 15)
 
 
 def test_pelnomocnictwo_003_ogolne_podatkowe_sa_bez_oplaty(k: Kontekst) -> None:
@@ -315,3 +316,55 @@ def test_pelnomocnictwo_008_zero_stosunkow_to_odmowa(k: Kontekst) -> None:
         _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.INNE, stosunki=0)
     assert blad.value.kod == "rdzen.brak_pelnomocnika"
     assert blad.value.pole == "stosunki"
+    assert _pary(blad.value.przepisy) == (("DU/2006/1635", "zał. 1 cz. IV"),)
+
+
+def _pary(przepisy: tuple[Podstawa, ...]) -> tuple[tuple[str, str], ...]:
+    return tuple((p.eli, p.jednostka) for p in przepisy)
+
+
+# Ślad podstaw: każde ustalenie i kwota cytuje przepis, z którego wynika.
+
+ART_1_PKT_2 = ("DU/2006/1635", "art. 1 ust. 1 pkt 2")
+
+
+def test_gotowka_przeliczenie_na_euro_cytuje_art_5(k: Kontekst) -> None:
+    o = _gotowka(k, date(2026, 6, 1), "42499.99", "4.2500")
+    assert _pary(o.kwota("kwota_euro").przepisy) == (("DU/2018/723", "art. 5"),)
+
+
+def test_pelnomocnictwo_002_platna_i_termin_cytuja_zakres_i_art_6(k: Kontekst) -> None:
+    o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.INNE)
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2,)
+    assert _pary(o.ustalenie("termin_zaplaty").przepisy) == (
+        ("DU/2006/1635", "art. 6 ust. 1 pkt 4"),
+        ("DU/2006/1635", "art. 6 ust. 2"),
+    )
+
+
+def test_pelnomocnictwo_001_zwolnienie_deklaracje_cytuje_pkt_5_i_nie_ma_terminu(k: Kontekst) -> None:
+    o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.DEKLARACJE_ELEKTRONICZNE)
+    assert o.ustalenie("platna").wartosc is False
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV pkt 5"))
+    with pytest.raises(KeyError):
+        o.ustalenie("termin_zaplaty")
+
+
+def test_pelnomocnictwo_003_zwolnienie_ogolne_cytuje_pkt_6(k: Kontekst) -> None:
+    o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.OGOLNE_PODATKOWE)
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV pkt 6"))
+
+
+def test_pelnomocnictwo_004_zwolnienie_bliska_osoba_cytuje_pkt_3(k: Kontekst) -> None:
+    o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.INNE, bliska_osoba=True)
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV pkt 3"))
+
+
+def test_pelnomocnictwo_005_zwolnienie_ubezpieczenia_cytuje_lit_b(k: Kontekst) -> None:
+    o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.INNE, ubezpieczenia=True)
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "art. 2 ust. 1 pkt 1 lit. b"))
+
+
+def test_pelnomocnictwo_006_poza_urzedem_cytuje_tylko_zakres(k: Kontekst) -> None:
+    o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.INNE, Adresat.KSEF_LUB_KONTRAHENT)
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2,)

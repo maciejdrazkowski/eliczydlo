@@ -114,3 +114,21 @@ mozna_offline = false
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "b8274d88d4f0df9388e831cf03a7e1fe035d44dafd2d06aadb44d6a3b6abfd45"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 3", "DU/2004/535 art. 106ga ust. 3"]
+rachunek = "Wyłączenie z art. 106ga ust. 2 pkt 3 (procedura szczególna): brak obowiązku; ust. 4 nie obejmuje tego przypadku, więc dobrowolny KSeF nie jest dozwolony; faktura poza KSeF (ust. 3)."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = false
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106ga ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 3."

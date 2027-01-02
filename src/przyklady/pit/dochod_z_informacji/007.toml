@@ -32,3 +32,17 @@ podstawy = []
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "44785080f69037d0acceece8e144fb6109d5044aa1113e7ee5caa435e2a77025"
+podstawy = ["DU/1991/350 art. 9 ust. 2"]
+rachunek = "spółka z o.o. na CIT: poza PIT, program nie liczy dochodu osobistego."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 9 ust. 2."

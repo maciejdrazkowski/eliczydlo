@@ -1,6 +1,6 @@
 opis = "Po przerwaniu upadłością bieg terminu zaczyna się na nowo 1.06.2023; koniec przypada 1.06.2028, więc na 2.01.2027 należność nie jest przedawniona."
 na_dzien = 2027-01-02
-brak = ["zawieszenia"]
+brak = []
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,8 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+zawieszenia = []
+na_dzien = 2027-01-02
 rodzaj = "SKLADKI"
 dzien_odniesienia = 2021-01-20
 bieg_na_nowo = 2023-06-01
@@ -22,6 +24,11 @@ podstawy = [2]
 [[pominiete]]
 pole = "zabezpieczona"
 powod = "Bez hipoteki i zastawu należność przedawnia się zwykłym biegiem; ustalenie o braku przedawnienia się nie pojawia."
+podstawy = []
+
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
 podstawy = []
 
 [[rachunek]]
@@ -39,7 +46,7 @@ wynik = 2023-06-01
 podstawy = [2]
 
 [[rachunek]]
-krok = "koniec_bazowy"
+krok = "koniec_po_latach"
 dzialanie = "przesun:LATA"
 z = ["krok.poczatek", "fakt.piec"]
 wynik = 2028-06-01
@@ -48,22 +55,22 @@ podstawy = [1]
 [[rachunek]]
 krok = "koniec"
 dzialanie = "przyjmij"
-z = ["krok.koniec_bazowy"]
+z = ["krok.koniec_po_latach"]
 wynik = 2028-06-01
 podstawy = [1]
 
 [[rachunek]]
 krok = "przedawnione"
 dzialanie = "porownaj_dni:WIEKSZE"
-z = ["na_dzien", "krok.koniec"]
+z = ["dane.na_dzien", "krok.koniec"]
 wynik = false
 podstawy = [1]
 
 [[fakt]]
 id = "piec"
-klucz = "zus.przedawnienie_lat"
+klucz = "zus.przedawnienie_lata"
 wartosc = "5"
-czesc = "liczba"
+dzien = 2021-01-20
 podstawy = [1]
 
 [[podstawa]]

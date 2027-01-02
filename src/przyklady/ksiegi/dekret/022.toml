@@ -125,3 +125,23 @@ suma_ma = "100.00"
 bilans = true
 miesiac_ujecia = "2027-03"
 na_biezaco = true
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "f0b120f06dc7ee894ceacf1d2c04dd588a9079292b57c9f79b21971d37d0b4cc"
+podstawy = ["DU/1994/591 art. 23 ust. 2; art. 24 ust. 3 i ust. 5 pkt 3"]
+rachunek = "Wn 402 = 100.00 = Ma 100 (kasa); wypłata gotówką zaksięgowana 2027-03-10, tego samego dnia co operacja."
+
+[sprawdzenie.wynik]
+"suma_wn" = "100.00"
+"suma_ma" = "100.00"
+
+[sprawdzenie.ustalenia]
+"bilans" = true
+"miesiac_ujecia" = "2027-03"
+"na_biezaco" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 15 ust. 1; DU/1994/591 art. 21 ust. 1 pkt 6; DU/1994/591 art. 24 ust. 5 pkt 3. Tylko drugi rachunek podaje: DU/1994/591 art. 23 ust. 2; art. 24 ust. 3 i ust. 5 pkt 3."

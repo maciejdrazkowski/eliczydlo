@@ -49,3 +49,17 @@ dzien = 2027-01-02
 pole = "rodzaj"
 powod = "wybiera wariant stawki z przepisów, do rachunku nie wchodzi jako kwota"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B26"
+dzien = 2027-01-02
+skrot = "6166e0d128493300f517e5dee6801d729821c4b405a1c4f355e1055cc7255d5d"
+podstawy = ["DU/1997/926 art. 53 § 1"]
+rachunek = "kwota zaległości ujemna (-0.01): brak podstawy do odsetek"
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.kwota_ujemna"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 53 § 1."

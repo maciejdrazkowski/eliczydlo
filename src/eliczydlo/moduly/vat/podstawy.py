@@ -57,6 +57,7 @@ VAT_96_12 = Podstawa("DU/2004/535", "art. 96 ust. 12")
 USTAWA_2023_1598_11 = Podstawa("DU/2023/1598", "art. 11")
 USTAWA_2021_2076_1_4_A = Podstawa("DU/2021/2076", "art. 1 pkt 4 lit. a")
 VAT_88_4 = Podstawa("DU/2004/535", "art. 88 ust. 4")
+VAT_109_3 = Podstawa("DU/2004/535", "art. 109 ust. 3")
 # Proporcja do odliczenia: art. 86 ust. 2e i 2g dla działalności, art. 90 ust. 4 dla sprzedaży i ust. 8 do 10 dla szacunku i uproszczenia.
 VAT_86_2E = Podstawa("DU/2004/535", "art. 86 ust. 2e")
 VAT_86_2G = Podstawa("DU/2004/535", "art. 86 ust. 2g")

@@ -41,3 +41,17 @@ wolno_odstapic = true
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "a8d2fee69f7dfc1131c6b9b9b4f74f61445c721ef80ba478d39aa0db010200d2"
+podstawy = ["DU/1994/591 art. 26 ust. 5 pkt 3; art. 12 ust. 3b"]
+rachunek = "Zawieszenie przez cały rok, bez odpisów i innych zdarzeń: ksiąg nie trzeba zamykać (art. 12 ust. 3b), więc wolno odstąpić."
+
+[sprawdzenie.ustalenia]
+"wolno_odstapic" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 12 ust. 3b; DU/1994/591 art. 26 ust. 5 pkt 3. Tylko drugi rachunek podaje: DU/1994/591 art. 26 ust. 5 pkt 3; art. 12 ust. 3b."

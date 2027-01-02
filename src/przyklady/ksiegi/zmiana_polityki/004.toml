@@ -41,3 +41,14 @@ decyzja_po_poczatku = false
 eli = "DU/1994/591"
 jednostka = "art. 8 ust. 2"
 cytat = "ze skutkiem od pierwszego dnia roku obrotowego, bez względu na datę podjęcia decyzji"
+
+[sprawdzenie]
+sesja = "B22"
+dzien = 2027-01-02
+skrot = "a588bb132b50ec4124d04a8aabeab80108e151564e6763830330638f298e8dd5"
+podstawy = ["DU/1994/591 art. 8 ust. 2"]
+rachunek = "Od 2027-01-01; uchwała 2027-01-01, czyli w dniu początku roku, nie po nim (art. 8 ust. 2)."
+
+[sprawdzenie.ustalenia]
+"od_poczatku_roku" = true
+"decyzja_po_poczatku" = false

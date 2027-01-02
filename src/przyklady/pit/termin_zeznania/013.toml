@@ -1,5 +1,5 @@
 opis = "Zeznanie za 2024 bez złożenia; termin z ustawy z 2025 r. to 30.04.2025, środa, bez przesunięcia."
-na_dzien = 2025-04-30
+na_dzien = 2024-12-31
 brak = ["zlozono", "wyjazd"]
 
 [cechy]
@@ -17,11 +17,16 @@ pole = "rok"
 powod = "rok wyznacza termin przez na_dzien, w rachunku nie wchodzi"
 podstawy = []
 
+[[pominiete]]
+pole = "rezydencja"
+powod = "POLSKA: wcześniejszy termin z art. 45 ust. 7 nie dotyczy, więc rezydencja nie wchodzi do rachunku"
+podstawy = []
+
 [[fakt]]
 id = "wzor_lat"
 klucz = "pit.zeznanie_skala_termin"
 czesc = "lat_po"
-wartosc = "0"
+wartosc = "1"
 podstawy = [1]
 
 [[fakt]]
@@ -47,7 +52,7 @@ cytat = "w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego p
 krok = "koniec_roku"
 dzialanie = "koniec_roku"
 z = ["na_dzien"]
-wynik = 2025-12-31
+wynik = 2024-12-31
 podstawy = []
 
 [[rachunek]]
@@ -55,13 +60,6 @@ krok = "wzor"
 dzialanie = "data_roku"
 z = ["krok.koniec_roku", "fakt.wzor_lat", "fakt.wzor_miesiac", "fakt.wzor_dzien"]
 wynik = 2025-04-30
-podstawy = [1]
-
-[[rachunek]]
-krok = "wyjazd_wczesniej"
-dzialanie = "ustal"
-z = ["dane.rezydencja"]
-wynik = false
 podstawy = [1]
 
 [[rachunek]]
@@ -73,3 +71,7 @@ podstawy = [1]
 
 [ustalenia]
 ostatni_dzien = 2025-04-30
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

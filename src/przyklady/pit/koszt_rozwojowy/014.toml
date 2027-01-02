@@ -53,3 +53,14 @@ podstawy = [1]
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "2abdd6aeb3a6d34d13c6fea048a42abbf63c4e70f39aa5889dbfef9e3ec325e8"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 1"]
+rachunek = "liczba_miesiecy = 0, czyli mniej niż 1."
+
+[sprawdzenie.odmowa]
+kod = "pit.rozwojowe_za_dlugo"
+pole = "liczba_miesiecy"

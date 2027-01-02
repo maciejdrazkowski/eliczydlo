@@ -23,25 +23,11 @@ dzien = 2026-12-31
 podstawy = [5, 6]
 
 [[fakt]]
-id = "rok_2026"
-klucz = "rdzen.dni_roku_odsetek"
-wartosc = "365"
-dzien = 2026-12-31
-podstawy = [8]
-
-[[fakt]]
 id = "stopa_1"
 klucz = "ordynacja.odsetki_handlowe"
 wartosc = "0.1375"
 dzien = 2027-01-01
-podstawy = [5, 9]
-
-[[fakt]]
-id = "rok_2027"
-klucz = "rdzen.dni_roku_odsetek"
-wartosc = "365"
-dzien = 2027-01-01
-podstawy = [10]
+podstawy = [5, 8]
 
 [[podstawa]]
 eli = "DU/2013/403"
@@ -79,19 +65,9 @@ jednostka = "art. 7 ust. 1"
 cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
 
 [[podstawa]]
-eli = "MP/2026/642"
-jednostka = "pkt 1-2"
-cytat = "w stosunku rocznym"
-
-[[podstawa]]
 eli = "MP/2026/1231"
 jednostka = "pkt 2"
 cytat = "13,75 % w stosunku rocznym"
-
-[[podstawa]]
-eli = "MP/2026/1231"
-jednostka = "pkt 1-2"
-cytat = "w stosunku rocznym"
 
 [[rachunek]]
 krok = "warunki"
@@ -143,9 +119,58 @@ wynik = "5018.7500"
 podstawy = []
 
 [[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.odcinki.0.okres.od"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2026"
+dzialanie = "koniec_roku"
+z = ["dane.odcinki.0.okres.od"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2026"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2026", "krok.minus_jeden"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2026"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2026", "krok.jeden"]
+wynik = 2026-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2026"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2026", "krok.koniec_roku.2026"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
 krok = "czesc_2026"
 dzialanie = "iloraz"
-z = ["krok.licznik_rok_2026", "fakt.rok_2026"]
+z = ["krok.licznik_rok_2026", "krok.dni_roku.2026"]
 wynik = "13.7500"
 podstawy = []
 
@@ -157,9 +182,37 @@ wynik = "5018.7500"
 podstawy = []
 
 [[rachunek]]
+krok = "koniec_roku.2027"
+dzialanie = "koniec_roku"
+z = ["dane.odcinki.1.okres.od"]
+wynik = 2027-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2027"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2027", "krok.minus_jeden"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2027"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2027", "krok.jeden"]
+wynik = 2027-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2027"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2027", "krok.koniec_roku.2027"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
 krok = "czesc_2027"
 dzialanie = "iloraz"
-z = ["krok.licznik_rok_2027", "fakt.rok_2027"]
+z = ["krok.licznik_rok_2027", "krok.dni_roku.2027"]
 wynik = "13.7500"
 podstawy = []
 

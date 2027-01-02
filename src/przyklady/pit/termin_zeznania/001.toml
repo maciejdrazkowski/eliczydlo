@@ -18,6 +18,11 @@ pole = "rok"
 powod = "rok wyznacza termin przez na_dzien, w rachunku nie wchodzi"
 podstawy = []
 
+[[pominiete]]
+pole = "rezydencja"
+powod = "POLSKA: wcześniejszy termin z art. 45 ust. 7 nie dotyczy, więc rezydencja nie wchodzi do rachunku"
+podstawy = []
+
 [[fakt]]
 id = "wzor_lat"
 klucz = "pit.zeznanie_skala_termin"
@@ -99,3 +104,7 @@ podstawy = [1]
 uznane_za_zlozone = 2027-02-15
 ostatni_dzien = 2027-04-30
 w_terminie = true
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

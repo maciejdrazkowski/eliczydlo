@@ -70,10 +70,15 @@ pole = "metoda_kasowa_sprzedawcy"
 powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
 podstawy = []
 
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 109 ust. 3"
+cytat = "Podatnicy, z wyjątkiem podatników wykonujących wyłącznie czynności zwolnione od podatku"
+
 [odmowa]
 kod = "vat.tylko_czynny"
 z = []
-podstawy = []
+podstawy = [1]
 
 [autor]
 sesja = "317-E29-VatA"

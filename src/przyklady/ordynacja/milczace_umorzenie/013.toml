@@ -179,3 +179,20 @@ ostateczne = 2027-03-30
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B25"
+dzien = 2027-01-02
+skrot = "9a3602554ab600674eefac014037c62ddc314415f236ef39a5128a83da8832a9"
+podstawy = ["DU/1997/926 art. 67a § 3 i § 7 (tekst z DU/2026/875 art. 6; tekst ujednolicony DU/2026/622)", "DU/2026/875 art. 20 ust. 1", "DU/1997/926 art. 12 § 1 i § 5", "DU/1997/926 art. 67a § 13 (skutek decyzji ostatecznej w 14 dni)", "DU/2026/1213 § 1 (minimalne wynagrodzenie 4950 zł od 2027-01-01)", "DU/1997/926 art. 67a § 6", "DU/1997/926 art. 67a § 4"]
+rachunek = "2027-01-05 + 60 dni = 2027-03-06; + zawieszenie 10 dni = 2027-03-16; koniec 2027-03-16; zalatwiono 2027-03-16 + 1 = 2027-03-17; ostateczne 2027-03-16 + 14 = 2027-03-30"
+
+[sprawdzenie.ustalenia]
+"milczaco" = true
+"koniec" = 2027-03-16
+"zalatwiono" = 2027-03-17
+"ostateczne" = 2027-03-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 67a § 13; DU/1997/926 art. 67a § 3; DU/1997/926 art. 67a § 7; DU/2026/1213 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5; DU/1997/926 art. 67a § 13 (skutek decyzji ostatecznej w 14 dni); DU/1997/926 art. 67a § 3 i § 7 (tekst z DU/2026/875 art. 6; tekst ujednolicony DU/2026/622); DU/2026/1213 § 1 (minimalne wynagrodzenie 4950 zł od 2027-01-01)."

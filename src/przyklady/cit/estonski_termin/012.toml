@@ -113,3 +113,17 @@ termin = 2028-03-29
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "0a792a85f49079e993841fe5bea095e6221470f4d0e2b1b3c6dd4a89b3aa0ea8"
+podstawy = ["DU/1992/86 art. 28t ust. 1 pkt 2", "DU/1997/926 art. 12 § 3", "DU/1992/86 art. 28t ust. 3"]
+rachunek = "ROZDYSPONOWANIE, zdarzenie 2027-12-31: koniec 3. miesiąca roku następnego (art. 28t ust. 1 pkt 2) → 2028-03-29. Zdarzenie przyspieszające 2028-03-30 przed terminem 2028-03-31: termin na dzień poprzedzający 2028-03-29."
+
+[sprawdzenie.ustalenia]
+"termin" = 2028-03-29
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3."

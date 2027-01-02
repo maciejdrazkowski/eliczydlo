@@ -40,3 +40,14 @@ podstawy = [1]
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "fd81e9aa9bcda47a3ef8e0f31e1809b0096cdef433fc60895a342b7f0fb026e4"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 3"]
+rachunek = "Sposób AMORTYZACJA: koszt rozlicza się odpisami z art. 22m ust. 1 pkt 3, nie regułą ust. 7b pkt 1-2."
+
+[sprawdzenie.odmowa]
+kod = "pit.rozwojowe_amortyzacja"
+pole = "sposob"

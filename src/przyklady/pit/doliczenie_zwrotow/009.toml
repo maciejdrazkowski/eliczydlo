@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "b087c4e67270dc948f8682c0a1046fe33eb0d762b572a25c851e31439ea7ad1c"
+podstawy = ["DU/1991/350 art. 45 ust. 3a"]
+rachunek = "dzień otrzymania zwrotu 2025-01-08 jest przed 9.01.2025: program nie ma reguły."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45 ust. 3a."

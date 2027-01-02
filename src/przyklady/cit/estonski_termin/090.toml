@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "efbb5e9abd2d4947541deff8d9384c9b8fde4d465d146ca348557af0d171185c"
+podstawy = ["DU/1992/86 art. 28j ust. 1 w zw. z art. 3 ust. 1"]
+rachunek = "Forma JDG, opodatkowanie LINIOWY: nie ma terminu ryczałtu od dochodów spółek."
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1 w zw. z art. 3 ust. 1."

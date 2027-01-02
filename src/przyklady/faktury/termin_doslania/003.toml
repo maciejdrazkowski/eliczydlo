@@ -64,3 +64,18 @@ termin_doslania = 2026-12-28
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "ed22c6d1bf60b4d49133769ff843fe2cc1247c70d0a07636f1c75880bfa99661"
+podstawy = ["DU/2004/535 art. 106nda ust. 2", "DU/1951/28 art. 1 pkt 1 lit. ka–m, pkt 2"]
+rachunek = "Wystawiona 2026-12-23 (śr); 24.12 (Wigilia, lit. ka), 25.12 i 26.12 (lit. l–m), 27.12 (ndz.) są wolne; następny dzień roboczy: 2026-12-28 (pon.) = termin."
+
+[sprawdzenie.ustalenia]
+"dosylka_wymagana" = true
+"termin_doslania" = 2026-12-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1 lit. ka–m, pkt 2."

@@ -35,3 +35,13 @@ doreczono = 2026-12-14
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "11b30951c7c6fa59dc19f400c53072f60ea81abcb29e62108cf811c9fbd66e63"
+podstawy = ["DU/1997/926 art. 153 § 2"]
+rachunek = "Odmowa przyjęcia 2026-12-14; pismo uznaje się za doręczone w dniu odmowy."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2026-12-14

@@ -66,3 +66,14 @@ podstawy = [1]
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "6369e0dfd8a710f4d461590a7ae929ab9847d45861db9d23aced3ffd6b32dae4"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 1"]
+rachunek = "Rozłożenie na 13 miesięcy; dozwolone jest najwyżej 12 miesięcy."
+
+[sprawdzenie.odmowa]
+kod = "pit.rozwojowe_za_dlugo"
+pole = "liczba_miesiecy"

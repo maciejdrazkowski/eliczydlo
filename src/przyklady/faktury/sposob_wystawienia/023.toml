@@ -119,3 +119,21 @@ mozna_offline = false
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "2d80cc4ba1fade1a784212bc9dda841f644cc305221776495c17685a5598f44a"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 5", "DU/2004/535 art. 106ga ust. 3", "DU/2025/1740 § 2 pkt 4"]
+rachunek = "Usługi zwolnione z węższym zakresem danych (rozporządzenie § 2 pkt 4): brak obowiązku; faktura poza KSeF (ust. 3). § 3 dobrowolnego KSeF nie przewiduje."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = false
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106ga ust. 4; DU/2025/1740 § 2. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 2 pkt 5; DU/2004/535 art. 106ga ust. 3."

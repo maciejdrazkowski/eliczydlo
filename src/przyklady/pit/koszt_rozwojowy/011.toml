@@ -52,3 +52,14 @@ koszt = "0.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "16cba5500e31d5ef6de64ad04dac16cd71d4a654d95229e8e5d65c34164283a1"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 2"]
+rachunek = "Brak data_zakonczenia oznacza prace trwające; pkt 2 odlicza koszt dopiero w roku zakończenia, więc na 2026-11-30 koszt = 0.00."
+
+[sprawdzenie.wynik]
+"kwota" = "12000.00"
+"koszt" = "0.00"

@@ -25,23 +25,16 @@ jednostka = "art. 31b ust. 1"
 cytat = "przeliczenia na złote dokonuje się według kursu danej waluty obcej przyjętego do przeliczenia kwot stosowanych do określenia podstawy opodatkowania przed jej zmianą."
 
 [[rachunek]]
-krok = "opust_bez_kursu_z_korekty"
-dzialanie = "ustal"
-z = ["dane.zmiana", "dane.kurs_z_korekty"]
-wynik = "PIERWOTNY"
-podstawy = [1]
-
-[[rachunek]]
 krok = "dzien_odniesienia"
-dzialanie = "przyjmij"
-z = ["dane.pierwotny_dzien"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany", "dane.pierwotny_dzien", "dane.pierwotna_zasada"]
 wynik = 2027-01-10
 podstawy = [1]
 
 [[rachunek]]
 krok = "zasada_kursu"
-dzialanie = "przyjmij"
-z = ["dane.pierwotna_zasada"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany", "dane.pierwotny_dzien", "dane.pierwotna_zasada"]
 wynik = "NBP"
 podstawy = [1]
 

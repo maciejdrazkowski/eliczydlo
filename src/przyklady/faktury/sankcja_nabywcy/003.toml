@@ -44,3 +44,17 @@ dodatkowe_zobowiazanie = "0"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "9a16cd885248c5ea319f0c1568f79fedc0f8098c581f28e2d738d6bee35080be"
+podstawy = ["DU/2004/535 art. 109a zd. 2"]
+rachunek = "osoba fizyczna (JDG) odpowiada karnie za ten sam czyn (odpowiada_karnie = true) -> dodatkowe zobowiazanie nie ustala sie (art. 109a zd. 2) -> 0.00"
+
+[sprawdzenie.wynik]
+"dodatkowe_zobowiazanie" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 109a. Tylko drugi rachunek podaje: DU/2004/535 art. 109a zd. 2."

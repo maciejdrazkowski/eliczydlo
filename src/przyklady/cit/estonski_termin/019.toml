@@ -27,3 +27,17 @@ podstawy = []
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "8641cab10dd7077b7113c21b711f0d0ef73a402396fdf5cc4dec6bf31cff9e65"
+podstawy = ["DU/1992/86 art. 28t ust. 1"]
+rachunek = "Zdarzenie 2026-03-17 przed 2026-03-18: granica zakresu programu, brak terminu."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28t ust. 1."

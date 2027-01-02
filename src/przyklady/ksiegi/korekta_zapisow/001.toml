@@ -49,3 +49,18 @@ cytat = "przez wprowadzenie do ksiąg rachunkowych dowodu zawierającego korekty
 eli = "DU/1994/591"
 jednostka = "art. 25 ust. 2"
 cytat = "dozwolone są tylko korekty dokonane w sposób określony w ust. 1 pkt 2"
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "395c06649a64d0a3c21657b7d2516a7f84b1cc9971b02a3463b0e8dd0dc3c96e"
+podstawy = ["DU/1994/591 art. 25 ust. 1 pkt 2"]
+rachunek = "Najmniejsza 0.01, największa 5.00: wszystkie kwoty dodatnie."
+
+[sprawdzenie.ustalenia]
+"tylko_dodatnie" = true
+"tylko_ujemne" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 25 ust. 2."

@@ -26,5 +26,5 @@ OP_12_1 = Podstawa("DU/1997/926", "art. 12 § 1")
 OP_193A_1 = Podstawa("DU/1997/926", "art. 193a § 1")
 # Ordynacja podatkowa art. 193a § 1a pkt 1: żądania nie obejmują faktur ustrukturyzowanych.
 OP_193A_1A_1 = Podstawa("DU/1997/926", "art. 193a § 1a pkt 1")
-# Ustawa z 3.07.2026 (DU/2026/1098) art. 46: ustawa wchodzi w życie 1.01.2027, więc pisma automatyczne działają od tego dnia.
+# Ustawa z 3.07.2026 (DU/2026/1098) art. 46: wchodzi w życie 1.01.2027, więc pisma automatyczne działają od tego dnia.
 OP_46 = Podstawa("DU/2026/1098", "art. 46")

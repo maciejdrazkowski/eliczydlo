@@ -59,3 +59,19 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "9ac9c9eca9c9f85ee7275418a55e9952961066c9ea9d8a6dbdf5f8c646029136"
+podstawy = ["DU/2004/535 art. 106nda ust. 2", "DU/2004/535 art. 106nda ust. 3", "DU/2004/535 art. 106nda ust. 10", "DU/2004/535 art. 106nda ust. 11"]
+rachunek = "offline24: wystawiona 2026-02-06 (art. 106nda ust. 10); numer 2026-02-09 -> odbior przez KSeF 2026-02-09 (art. 106nda ust. 3, 11)"
+
+[sprawdzenie.ustalenia]
+"data_wystawienia" = 2026-02-06
+"otrzymana" = true
+"data_otrzymania" = 2026-02-09
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 106nda ust. 2; DU/2004/535 art. 106nda ust. 3."

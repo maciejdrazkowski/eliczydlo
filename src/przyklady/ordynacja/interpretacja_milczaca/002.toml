@@ -95,3 +95,18 @@ wydac_do = 2026-12-10
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "1c4f94a089e2acbfb339d9e80befa428c4bd7208ae75e9e993a25d816d690da3"
+podstawy = ["DU/1997/926 art. 14d § 1", "DU/1997/926 art. 12 § 1 i § 3"]
+rachunek = "2026-09-10 + 3 miesiące = 2026-12-10; dni wyłączone 0; wydano 2026-12-10, ostatni dzień terminu."
+
+[sprawdzenie.ustalenia]
+"milczaca" = false
+"wydac_do" = 2026-12-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 139 § 4; DU/1997/926 art. 14o § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 3."

@@ -1,4 +1,4 @@
-opis = "Firma przeliczająca po kursie NBP wybiera zasady dochodowe w lutym 2027 r.; wybór obowiązuje od pierwszego dnia miesiąca wyboru."
+opis = "Firma przeliczająca po kursie NBP wybiera zasady dochodowe 10 lutego 2027 r.; wybór obowiązuje od dnia wniosku."
 na_dzien = 2027-02-10
 
 [cechy]
@@ -35,11 +35,11 @@ podstawy = [1]
 krok = "obowiazuje_od"
 dzialanie = "ustal"
 z = ["dane.wniosek"]
-wynik = 2027-02-01
+wynik = 2027-02-10
 podstawy = [2]
 
 [ustalenia]
-obowiazuje_od = 2027-02-01
+obowiazuje_od = 2027-02-10
 
 [autor]
 sesja = "317-E29-VatA"

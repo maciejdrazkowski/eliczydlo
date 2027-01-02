@@ -86,3 +86,19 @@ termin_doslania = 2026-02-19
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "4dc0d60fbc23f3261c04606becbbe862be74c84869720bb05a7e43c0d71de677"
+podstawy = ["DU/2004/535 art. 106nda ust. 2", "DU/2004/535 art. 106nha pkt 1", "DU/2004/535 art. 106nf ust. 4", "DU/2004/535 art. 106ne ust. 1", "DU/1997/926 art. 12 § 1"]
+rachunek = "Termin offline24 to 2026-02-09 (pn po wystawieniu w piątek). Komunikat o awarii (BIP) zamieszczono 2026-02-09, czyli przed upływem terminu; przed przesłaniem stosuje się nf ust. 4: 7 dni roboczych od końca awarii 2026-02-10 (wt): 11.02 (1) … 19.02 (7) = termin 2026-02-19."
+
+[sprawdzenie.ustalenia]
+"w_terminie.0" = true
+"dosylka_wymagana" = true
+"termin_doslania" = 2026-02-19
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 1; DU/2004/535 art. 106nha pkt 1."

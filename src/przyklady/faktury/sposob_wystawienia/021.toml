@@ -119,3 +119,21 @@ mozna_offline = false
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "352deefcec37298d05ad058376c49e5ffd23b8bc677faad5edbf4baa47c49cc3"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 5", "DU/2004/535 art. 106ga ust. 3", "DU/2025/1740 § 2 pkt 2"]
+rachunek = "Przewóz osób, bilet jednorazowy (rozporządzenie § 2 pkt 2): brak obowiązku z art. 106ga ust. 2 pkt 5; faktura poza KSeF (ust. 3). § 3 dobrowolnego KSeF nie przewiduje."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = false
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106ga ust. 4; DU/2025/1740 § 2. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 2 pkt 5; DU/2004/535 art. 106ga ust. 3."

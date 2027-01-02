@@ -123,3 +123,22 @@ mozna_offline = true
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "b998938de47e437522ffa69e168e2ea268167ff587a262b04cc6408c17c075b6"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 145n ust. 1 pkt 2", "DU/2004/535 art. 106nda ust. 1"]
+rachunek = "Paragon uznany za fakturę: art. 145n ust. 1 pkt 2 (01.02-31.12.2026) pozwala wystawić ją poza KSeF. Ten wyjątek nie zależy od sprzedaży 2024, więc jej brak nie blokuje wyniku."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145n" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = true
+"mozna_offline" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 145n ust. 1."

@@ -66,3 +66,18 @@ termin_doslania = 2027-01-07
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "d28867855a1099481ff0a5d6dce957133b57f0489a8ea1a3e48697ee32c63100"
+podstawy = ["DU/2004/535 art. 106nh ust. 1–2", "DU/1951/28 art. 1 pkt 1 lit. b"]
+rachunek = "Faktura wystawiona 2027-01-02 (sob.) w okresie niedostępności; koniec niedostępności 2027-01-05 (wt); następny dzień roboczy po końcu: 2027-01-06 to Trzech Króli (wolne), więc termin: 2027-01-07 (czw.)."
+
+[sprawdzenie.ustalenia]
+"dosylka_wymagana" = true
+"termin_doslania" = 2027-01-07
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/2004/535 art. 106nh ust. 2. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1 lit. b; DU/2004/535 art. 106nh ust. 1–2."

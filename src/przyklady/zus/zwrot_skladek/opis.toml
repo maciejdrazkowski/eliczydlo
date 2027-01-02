@@ -2,6 +2,7 @@ pytanie = "Czy płatnik może jeszcze odzyskać nienależnie opłacone składki,
 dzien = "dzien_zdarzenia"
 
 [pola]
+na_dzien = "dzień, na który sprawdzić zwrot"
 oplacono = "dzień opłacenia nienależnej składki"
 zawiadomiono = "dzień otrzymania zawiadomienia o kwocie nienależnie opłaconych składek (art. 24 ust. 6b); brak, gdy zawiadomienia nie było"
 wniosek = "dzień wniosku płatnika o zwrot (art. 24 ust. 6c); brak, gdy wniosku nie złożono"

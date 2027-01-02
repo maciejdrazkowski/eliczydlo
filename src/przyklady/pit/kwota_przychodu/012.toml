@@ -67,3 +67,14 @@ podstawy = []
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "f4ec1645830b00d850d606ae8f72036d2a845d31fb1979bcc5814ca20b79012d"
+podstawy = []
+rachunek = "Podatek innego państwa wpisany jako -1.00, kwota ujemna."
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "podatek_innego_panstwa"

@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.place.dane_pozycja import DaneGodzinowe, DaneMiesieczne, DanePozycji
-from eliczydlo.moduly.place.podstawy import MW_8A_1, MW_8A_2, MW_8D
+from eliczydlo.moduly.place.podstawy import MW_8_1, MW_8A_1, MW_8A_2, MW_8D
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
@@ -59,6 +59,11 @@ def minimum_godzinowe(r: Rachunek, d: DaneGodzinowe) -> Obliczenie:
             "brakuje", "Brakuje do minimalnej stawki", "Wyłączenie z art. 8d: stawki nie porównuje się.", (MW_8D,),
         )
         return r.wynik(brakuje)
+    # Art. 8a działa, bo wyłączenia z art. 8d nie ma. Sprawdzenie wyłączenia to podstawa tego ustalenia.
+    r.ustal(
+        "zastosowanie", "Art. 8a stosuje się, bo wyłączenia z art. 8d nie ma", True,
+        "Wyłączenia z art. 8d nie ma, więc minimalna stawka za godziny obowiązuje.", (MW_8D,),
+    )
     wynagrodzenie = r.dana("wynagrodzenie", "Wynagrodzenie za zlecenie", d.wynagrodzenie, Jednostka.ZL)
     godziny = r.dana("godziny", "Godziny wykonania zlecenia", d.godziny, Jednostka.GODZINY)
     stawka = r.przepis("place.minimalna_stawka_godzinowa")
@@ -79,7 +84,9 @@ def minimum_miesieczne(r: Rachunek, d: DaneMiesieczne) -> Obliczenie:
     licznik = r.dana("wymiar_licznik", "Licznik wymiaru etatu", Decimal(d.wymiar_licznik), Jednostka.ULAMEK)
     mianownik = r.dana("wymiar_mianownik", "Mianownik wymiaru etatu", Decimal(d.wymiar_mianownik), Jednostka.ULAMEK)
     # Minimum w niepełnym wymiarze to część płacy minimalnej, bez zaokrąglania: przepis tego nie wymaga.
-    naleznosc = r.proporcja("naleznosc", "Minimalne wynagrodzenie w wymiarze etatu", minimalne, licznik, mianownik)
+    naleznosc = r.proporcja(
+        "naleznosc", "Minimalne wynagrodzenie w wymiarze etatu", minimalne, licznik, mianownik, przepisy=(MW_8_1,),
+    )
     brakuje = _brakuje(r, wynagrodzenie, naleznosc, ())
     return r.wynik(brakuje)
 

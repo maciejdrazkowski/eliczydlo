@@ -34,5 +34,5 @@ pole = "zwolnione_u_platnikow"
 z = ["dane.zwolnione_u_platnikow", "fakt.limit", "dane.przychody.0.kwota", "dane.rodzina.liczba_dzieci"]
 podstawy = [2]
 [autor]
-sesja = "332-E41-PitZwolnienia"
+sesja = "E53-PitZwolnienieA"
 dzien = 2027-01-02

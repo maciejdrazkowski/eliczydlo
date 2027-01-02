@@ -1,6 +1,6 @@
 opis = "Zwrot składek bez wniosku: opłacono 10.03.2022, na 2.01.2027 nieprzedawnione, bez terminu zwrotu; ustala się tylko kolejność zaliczenia."
 na_dzien = 2027-01-02
-brak = ["zawiadomiono", "wniosek", "zwrocono", "zawieszenia"]
+brak = ["zawiadomiono", "wniosek", "zwrocono"]
 
 [cechy]
 forma = "JDG"
@@ -9,10 +9,17 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+zawieszenia = []
+na_dzien = 2027-01-02
 oplacono = 2022-03-10
 
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
+podstawy = []
+
 [[rachunek]]
-krok = "koniec_bazowy"
+krok = "koniec_po_latach"
 dzialanie = "przesun:LATA"
 z = ["dane.oplacono", "fakt.piec"]
 wynik = 2027-03-10
@@ -21,29 +28,29 @@ podstawy = [1]
 [[rachunek]]
 krok = "koniec"
 dzialanie = "przyjmij"
-z = ["krok.koniec_bazowy"]
+z = ["krok.koniec_po_latach"]
 wynik = 2027-03-10
 podstawy = [1]
 
 [[rachunek]]
 krok = "przedawnione"
 dzialanie = "porownaj_dni:WIEKSZE"
-z = ["na_dzien", "krok.koniec"]
+z = ["dane.na_dzien", "krok.koniec"]
 wynik = false
 podstawy = [1]
 
 [[rachunek]]
 krok = "kolejnosc_zaliczenia"
 dzialanie = "ustal"
-z = ["na_dzien"]
+z = ["dane.na_dzien"]
 wynik = "zalegle_biezace, przyszle"
 podstawy = [2]
 
 [[fakt]]
 id = "piec"
-klucz = "zus.zwrot_przedawnienie_lat"
+klucz = "zus.zwrot_przedawnienie_lata"
 wartosc = "5"
-czesc = "liczba"
+dzien = 2022-03-10
 podstawy = [1]
 
 [[podstawa]]

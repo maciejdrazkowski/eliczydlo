@@ -64,3 +64,18 @@ termin_doslania = 2027-05-04
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "8ffeaeb210db7be486b06a10e4c7abbbbc1521d89d514a9125b7f80a893cfcad"
+podstawy = ["DU/2004/535 art. 106nda ust. 2", "DU/1951/28 art. 1 pkt 1 lit. e–f, pkt 2"]
+rachunek = "Wystawiona 2027-04-30 (pt); 01.05 (sob.) i 02.05 (ndz.) nie są dniami roboczymi; 03.05 (pon.) to Święto 3 Maja (lit. f); następny dzień roboczy: 2027-05-04 (wt) = termin."
+
+[sprawdzenie.ustalenia]
+"dosylka_wymagana" = true
+"termin_doslania" = 2027-05-04
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1 lit. e–f, pkt 2."

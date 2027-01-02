@@ -40,3 +40,14 @@ podstawy = []
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B27"
+dzien = 2027-01-02
+skrot = "32a196c91d2a800872477af8b8864a3d38773fbddad9f81c776d5c8ea3265efe"
+podstawy = []
+rachunek = ""
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_danych_stawki"
+pole = "zanizenie"

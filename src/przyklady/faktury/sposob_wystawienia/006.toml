@@ -153,3 +153,24 @@ mozna_offline = true
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "a048b3df319ea42e1dd4125f5c43f62644d51527fab24bd1f3f1b464e8bb318d"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 145m ust. 1", "DU/2004/535 art. 106nda ust. 1"]
+rachunek = "9000.00 + 1000.00 = 10000.00, równo z limitem; art. 145m ust. 1 mówi \"mniejsza lub równa\", więc faktura może iść poza KSeF."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = true
+"limit_miesiaca" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = true
+"mozna_offline" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 145l."

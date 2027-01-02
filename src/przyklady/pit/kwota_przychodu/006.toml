@@ -127,3 +127,20 @@ przychod = "0.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "a118c096152d370f00f126121f0ee7d34093694d510c7d835d923cb86a6b6feb"
+podstawy = ["DU/1991/350 art. 14 ust. 1"]
+rachunek = "100.00 - 100.00 = 0.00; VAT należny 0.00, przychód 0.00."
+
+[sprawdzenie.wynik]
+"naleznosc" = "100.00"
+"zwroty" = "100.00"
+"bonifikaty" = "0.00"
+"skonta" = "0.00"
+"naleznosc_po_zmniejszeniach" = "0.00"
+"vat_nalezny" = "0.00"
+"podatek_innego_panstwa" = "0.00"
+"przychod" = "0.00"

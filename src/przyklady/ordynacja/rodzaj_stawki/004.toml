@@ -49,3 +49,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
+
+[sprawdzenie]
+sesja = "B27"
+dzien = 2027-01-02
+skrot = "1754ed8e63df71d009bff78a45546ca37f3f2d282e6557c69beb51121caa46d0"
+podstawy = ["DU/1997/926 art. 56 § 1 (stawka podstawowa)", "DU/1997/926 art. 56a § 3 pkt 1 (korekta po zawiadomieniu o kontroli: brak obniżki)", "DU/1997/926 art. 56b (dotyczy VAT i akcyzy; tu podatek inny)"]
+rachunek = "podatek_vat = false: art. 56b nie dotyczy; brak obniżki -> PODSTAWOWA"
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODSTAWOWA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 56 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 (stawka podstawowa); DU/1997/926 art. 56a § 3 pkt 1 (korekta po zawiadomieniu o kontroli: brak obniżki); DU/1997/926 art. 56b (dotyczy VAT i akcyzy; tu podatek inny)."

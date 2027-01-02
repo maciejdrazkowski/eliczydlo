@@ -65,3 +65,19 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "bc02ba41ec02e2f9f06174da969c75885437ba9255ef3c684fdbde07152c8ff0"
+podstawy = ["DU/2004/535 art. 106nf ust. 9", "DU/2004/535 art. 106nf ust. 10 zd. 3", "DU/2004/535 art. 106gb ust. 4"]
+rachunek = "awaria; nabywca z art. 106gb ust. 4 (flaga true), uzgodniony sposob inny niz KSeF -> faktyczne otrzymanie 2027-01-07, mimo ze pozniej niz numer 2027-01-06 (art. 106nf ust. 10 zd. 3)"
+
+[sprawdzenie.ustalenia]
+"data_wystawienia" = 2027-01-04
+"otrzymana" = true
+"data_otrzymania" = 2027-01-07
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106nf ust. 10. Tylko drugi rachunek podaje: DU/2004/535 art. 106gb ust. 4; DU/2004/535 art. 106nf ust. 10 zd. 3."

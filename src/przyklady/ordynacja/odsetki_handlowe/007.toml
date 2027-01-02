@@ -22,13 +22,6 @@ wartosc = "0.1575"
 dzien = 2025-01-01
 podstawy = [5, 6]
 
-[[fakt]]
-id = "rok_2025"
-klucz = "rdzen.dni_roku_odsetek"
-wartosc = "365"
-dzien = 2025-01-01
-podstawy = [8]
-
 [[podstawa]]
 eli = "DU/2013/403"
 jednostka = "art. 2"
@@ -63,11 +56,6 @@ cytat = "15,75 % w stosunku rocznym"
 eli = "DU/2013/403"
 jednostka = "art. 7 ust. 1"
 cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
-
-[[podstawa]]
-eli = "MP/2024/1106"
-jednostka = "pkt 1-2"
-cytat = "w stosunku rocznym"
 
 [[rachunek]]
 krok = "warunki"
@@ -105,9 +93,58 @@ wynik = "5748.7500"
 podstawy = []
 
 [[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.odcinki.0.okres.od"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2025"
+dzialanie = "koniec_roku"
+z = ["dane.odcinki.0.okres.od"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2025"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2025", "krok.minus_jeden"]
+wynik = 2024-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2025"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2025", "krok.jeden"]
+wynik = 2025-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2025"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2025", "krok.koniec_roku.2025"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
 krok = "czesc_2025"
 dzialanie = "iloraz"
-z = ["krok.licznik_rok_2025", "fakt.rok_2025"]
+z = ["krok.licznik_rok_2025", "krok.dni_roku.2025"]
 wynik = "15.7500"
 podstawy = []
 

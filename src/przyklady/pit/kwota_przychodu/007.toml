@@ -101,3 +101,14 @@ podstawy = [1]
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "6f8df0a4e689ab57c69d4603b444bbb2c3ad27b8f9c00d88f6045ba9cdd843a2"
+podstawy = ["DU/1991/350 art. 14 ust. 1"]
+rachunek = "Zwroty 101.00 są większe niż należność 100.00."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_ujemny"
+pole = "naleznosc"

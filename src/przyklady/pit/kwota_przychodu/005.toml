@@ -73,3 +73,14 @@ podstawy = [1]
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "17179473a298179c1b24260b6a5c28c62e425c32d5d3ea08be2bf59448c799a5"
+podstawy = ["DU/1991/350 art. 14 ust. 1"]
+rachunek = "Firma zwolniona z VAT, a VAT należny 0.01 różny od zera."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_vat_zwolniony"
+pole = "vat_nalezny"

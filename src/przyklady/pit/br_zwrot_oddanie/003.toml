@@ -69,3 +69,17 @@ do_oddania = "0.00"
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "421ed03e80b831630245f85a1245b0c467905223da4b43b2bdacb877796d6948"
+podstawy = ["DU/1991/350 art. 26ea ust. 5", "DU/1991/350 art. 26ea ust. 5a"]
+rachunek = "Zdarzenie 2030-01-01 poza oknem do 2030-01-01: 0.00"
+
+[sprawdzenie.wynik]
+"do_oddania" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26ea ust. 5a."

@@ -41,3 +41,17 @@ wolno_odstapic = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "cfd0559d4c5ef3ca1bfe2cd33ae459e6608ecd6093fd3ee3cc27a33457a069d5"
+podstawy = ["DU/1994/591 art. 26 ust. 5 pkt 3; art. 12 ust. 3b"]
+rachunek = "Zawieszenie, ale są odpisy amortyzacyjne: art. 12 ust. 3b nie pozwala nie zamykać ksiąg, więc art. 26 ust. 5 pkt 3 nie ma zastosowania."
+
+[sprawdzenie.ustalenia]
+"wolno_odstapic" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 12 ust. 3b; DU/1994/591 art. 26 ust. 5 pkt 3. Tylko drugi rachunek podaje: DU/1994/591 art. 26 ust. 5 pkt 3; art. 12 ust. 3b."

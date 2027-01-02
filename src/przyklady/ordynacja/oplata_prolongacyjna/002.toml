@@ -70,3 +70,13 @@ dzien = 2027-01-02
 
 [wynik]
 oplata = "0"
+
+[sprawdzenie]
+sesja = "B26"
+dzien = 2027-01-02
+skrot = "fe628b5d18ae54652eba4bd32d160b4e3a30daffe5eba0b265fa5831e52398ad"
+podstawy = ["DU/1997/926 art. 57 § 5"]
+rachunek = "przyczyna decyzji: klęska żywiołowa lub wypadek losowy → nie ustala się opłaty: 0"
+
+[sprawdzenie.wynik]
+"oplata" = "0"

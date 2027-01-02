@@ -65,3 +65,17 @@ termin = 2028-03-31
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "27f89c27eb99cb284aead867ae26b0bb6e1fe92149f35fb7b90eb8e95dcddbc9"
+podstawy = ["DU/1992/86 art. 28t ust. 2", "DU/1997/926 art. 12 § 3"]
+rachunek = "JEDNORAZOWY, zdarzenie 2027-12-31: koniec 3. miesiąca roku następnego po ostatnim roku ryczałtu (art. 28t ust. 2) → 2028-03-31."
+
+[sprawdzenie.ustalenia]
+"termin" = 2028-03-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3."

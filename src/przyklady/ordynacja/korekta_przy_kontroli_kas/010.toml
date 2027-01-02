@@ -71,3 +71,16 @@ zgodna_z_wynikiem = false
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B24"
+dzien = 2027-01-02
+skrot = "2477c028bce263deb51bb10b8cd3e738548518ca39371da08be6f8f879bdf0e9"
+podstawy = ["DU/2016/1947 art. 82 ust. 4"]
+rachunek = "wynik 2026-12-01 bez nieprawidłowości: uprawnienie trwa po zakończeniu; D=2026-12-16"
+
+[sprawdzenie.ustalenia]
+"wolno" = true
+"przyczyna" = "BRAK"
+"nie_cofa_ustalen" = false
+"zgodna_z_wynikiem" = false

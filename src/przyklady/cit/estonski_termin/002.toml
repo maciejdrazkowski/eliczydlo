@@ -65,3 +65,17 @@ termin = 2028-01-31
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "9e027a94b4ce8ffc7f64c32bcb279af3330353e7a25694a360b7a89373d3437f"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 7", "DU/1997/926 art. 12 § 3"]
+rachunek = "ZAWIADOMIENIE, zdarzenie 2028-01-01: koniec pierwszego miesiąca roku podatkowego (art. 28j ust. 1 pkt 7) → 2028-01-31."
+
+[sprawdzenie.ustalenia]
+"termin" = 2028-01-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3."

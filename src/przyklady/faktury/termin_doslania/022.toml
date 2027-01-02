@@ -63,3 +63,18 @@ dosylka_wymagana = false
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "c497ca3515098003cd1f5d05d91988b86f5e5bef8c3c296c8fcdd10276947cb7"
+podstawy = ["DU/2004/535 art. 106nha pkt 2", "DU/2004/535 art. 106nda ust. 2", "DU/2004/535 art. 106ne ust. 3"]
+rachunek = "Termin offline24 to 2026-02-09. Komunikat w środkach przekazu (art. 106ne ust. 3) zamieszczono 2026-02-09, w tym dniu, przed przesłaniem; art. 106nha pkt 2: podatnik nie przesyła faktury, brak terminu dosłania."
+
+[sprawdzenie.ustalenia]
+"w_terminie.0" = true
+"dosylka_wymagana" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 3."

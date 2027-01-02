@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "a72c61845762d8d18c38c4b166f7ca9b56bcc278759fe592e135d7e84efa62fe"
+podstawy = ["DU/1992/86 art. 28j ust. 1 w zw. z art. 3 ust. 1"]
+rachunek = "Forma SPOLKA_CYWILNA, opodatkowanie U_WSPOLNIKOW: nie ma terminu ryczałtu od dochodów spółek."
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1 w zw. z art. 3 ust. 1."

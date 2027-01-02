@@ -47,6 +47,9 @@ KODY_ODMOW: tuple[str, ...] = (
 _PRZEPISY_SSE: tuple[Podstawa, ...] = (PIT_21_1_63A, PIT_21_5A, PIT_21_5CC)
 _PRZEPISY_PSI: tuple[Podstawa, ...] = (PIT_21_1_63B, PIT_21_5A, PIT_21_5AA)
 
+# Miesiąc objęty decyzją: numer w decyzji, klucz YYYY-MM, miesiąc i jego kwoty.
+_Wlaczony = tuple[int, str, MiesiacInwestycji, KwotyMiesiaca]
+
 
 def zwolnienie_sse(r: Rachunek, d: DaneZwolnieniaInwestycji) -> Obliczenie:
     return _zwolnienie(r, d, PodstawaZwolnienia.SSE)
@@ -79,7 +82,7 @@ def _zwolnienie(
     _podatek_pomocy(r, d, wlaczone, przepisy)
     przychody: list[Kwota] = []
     koszty: list[Kwota] = []
-    for klucz, m, kwoty in wlaczone:
+    for _, klucz, m, kwoty in wlaczone:
         if not m.w_okresie:
             continue
         licznik = r.dana(f"udzial_licznik.{klucz}", "Licznik udziału wspólnika", Decimal(m.udzial_licznik), Jednostka.ULAMEK)
@@ -124,9 +127,9 @@ def _sprawdz_czas_psi(r: Rachunek, d: DaneZwolnieniaInwestycji) -> None:
 
 def _wlaczone_miesiace(
     r: Rachunek, d: DaneZwolnieniaInwestycji, start: date | None
-) -> tuple[tuple[str, MiesiacInwestycji, KwotyMiesiaca], ...]:
-    wynik: list[tuple[str, MiesiacInwestycji, KwotyMiesiaca]] = []
-    for m in d.miesiace:
+) -> tuple[_Wlaczony, ...]:
+    wynik: list[_Wlaczony] = []
+    for n, m in enumerate(d.miesiace):
         klucz = f"{m.poczatek.year:04d}-{m.poczatek.month:02d}"
         # Zwolnienie zaczyna się od dnia wydania, a przy nowych zasadach od miesiąca startu pomocy.
         if start is None:
@@ -156,7 +159,7 @@ def _wlaczone_miesiace(
                 "pit.zwolnienie_brak_kwot",
                 "Brakuje kwot zwolnionych za jeden z miesięcy.",
                 "Wpisz przychód i koszty z inwestycji za każdy miesiąc.",
-                pole="okres",
+                pole=f"miesiace.{n}.kwoty",
             )
         r.ustal(
             f"na_terenie.{klucz}", "Działalność na terenie z decyzji", m.kwoty.na_terenie_z_decyzji,
@@ -167,14 +170,14 @@ def _wlaczone_miesiace(
             "Miesiąc z obejściem prawa nie jest zwolniony.", (),
         )
         if m.kwoty.na_terenie_z_decyzji and not m.kwoty.obejscie_prawa:
-            wynik.append((klucz, m, m.kwoty))
+            wynik.append((n, klucz, m, m.kwoty))
     return tuple(wynik)
 
 
 def _podatek_pomocy(
     r: Rachunek,
     d: DaneZwolnieniaInwestycji,
-    wlaczone: tuple[tuple[str, MiesiacInwestycji, KwotyMiesiaca], ...],
+    wlaczone: tuple[_Wlaczony, ...],
     przepisy: tuple[Podstawa, ...],
 ) -> Kwota | None:
     # Limit pomocy liczy się dla całej firmy od 1 stycznia, także dla miesięcy spoza okresu rozliczenia.
@@ -182,7 +185,7 @@ def _podatek_pomocy(
         return None
     podatki = tuple(
         r.dana(f"podatek_zwolniony.{klucz}", "Podatek zwolniony w miesiącu", kwoty.podatek_zwolniony, Jednostka.ZL)
-        for klucz, _, kwoty in wlaczone
+        for _, klucz, _, kwoty in wlaczone
     )
     podatek = r.suma("podatek_zwolniony", "Podatek zwolniony od 1 stycznia", *podatki, przepisy=przepisy)
     if d.pomoc_na_poczatek_roku is None:
@@ -198,10 +201,20 @@ def _podatek_pomocy(
             "pit.zwolnienie_ponad_pomoc",
             "Zwolnienie przekracza dopuszczalną pomoc publiczną.",
             "Sprawdź pozostałą pomoc. Podatek od nadwyżki ustal z doradcą.",
-            pole="podatek_zwolniony",
+            pole=f"miesiace.{_miesiac_przekraczajacy(wlaczone, d.pomoc_na_poczatek_roku)}.kwoty.podatek_zwolniony",
             przepisy=przepisy,
         )
     return podatek
+
+
+def _miesiac_przekraczajacy(wlaczone: tuple[_Wlaczony, ...], pomoc: Decimal) -> int:
+    """Numer miesiąca w decyzji, w którym narastający podatek zwolniony od 1 stycznia przekracza pomoc."""
+    narastajaco = Decimal(0)
+    for n, _, _, kwoty in wlaczone:
+        narastajaco += kwoty.podatek_zwolniony
+        if narastajaco > pomoc:
+            return n
+    raise ValueError("podatek zwolniony mieści się w pomocy, a odmowa została wywołana")
 
 
 def _brak_sse_uchylone() -> Brak:

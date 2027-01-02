@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "3ae791eec81bfed35071b849e79f0202a71d9917b76fd6fdba3f07cfb14611c9"
+podstawy = ["DU/1991/350 art. 30c ust. 1"]
+rachunek = "Spółka cywilna: podatek płacą wspólnicy; darowizna nie liczona."
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 1."

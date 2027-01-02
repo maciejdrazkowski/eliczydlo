@@ -31,9 +31,23 @@ jednostka = "art. 31a ust. 1"
 cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego"
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.dzien_odniesienia"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_przed"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.przed"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
 krok = "dzien_kursu_termin"
 dzialanie = "przesun:DNI_ROBOCZE"
-z = ["dane.dzien_odniesienia", "fakt.przed"]
+z = ["dane.dzien_odniesienia", "krok.minus_przed"]
 wynik = 2026-11-10
 podstawy = [1]
 

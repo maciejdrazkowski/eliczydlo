@@ -61,3 +61,18 @@ podstawy = [1]
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B26"
+dzien = 2027-01-02
+skrot = "c538f90093089ac20ed64d24aaeddfd0c7ba924b727f789193d536dd7ce38380"
+podstawy = ["DU/1997/926 art. 57 § 1"]
+rachunek = "podatek_panstwowy = false: należność lokalna, art. 57 § 1 nie obejmuje"
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.oplata_lokalna"
+pole = "podatek_panstwowy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 57 § 7. Tylko drugi rachunek podaje: DU/1997/926 art. 57 § 1."

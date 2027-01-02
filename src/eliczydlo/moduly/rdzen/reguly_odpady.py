@@ -26,7 +26,7 @@ from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
-from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
+from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 
 TABELA_ZWOLNIEN = "rdzen.odpady_bez_ewidencji"
 SYMBOL_BEZ_OGRANICZEN = "bez_ograniczen"
@@ -218,9 +218,11 @@ def _zwolniony(r: Rachunek, odpad: MasaOdpadu, masa: Kwota) -> bool:
     )
 
 
+# Przedsiębiorcami są wspólnicy spółki cywilnej (art. 4 ust. 2 ustawy Prawo przedsiębiorców, DU/2018/646), więc obowiązki BDO dotyczą wspólnika.
 OBOWIAZKI_BDO: Wybor[DaneBdo] = Wybor(
     klucz="rdzen.obowiazki_bdo",
     od=DZIEN_OBOWIAZKOW_OD,
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
     wiersze=(Wiersz(Gdy(), obowiazki_bdo, Okno(DZIEN_OBOWIAZKOW_OD, None)),),
 )
 

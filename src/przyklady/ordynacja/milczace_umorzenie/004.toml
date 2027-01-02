@@ -147,3 +147,17 @@ milczaco = false
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B25"
+dzien = 2027-01-02
+skrot = "f6dff2cd2a078ed087951bfe470d33135fa2a8a04432d89e66d8e22e83ced863"
+podstawy = ["DU/1997/926 art. 67a § 3 i § 7 (tekst z DU/2026/875 art. 6; tekst ujednolicony DU/2026/622)", "DU/2026/875 art. 20 ust. 1", "DU/1997/926 art. 12 § 1 i § 5", "DU/1997/926 art. 67a § 13 (skutek decyzji ostatecznej w 14 dni)", "DU/2026/1213 § 1 (minimalne wynagrodzenie 4950 zł od 2027-01-01)", "DU/1997/926 art. 67a § 4", "DU/1997/926 art. 67a § 3 (decyzja w terminie)"]
+rachunek = "2027-01-04 + 60 dni = 2027-03-05; koniec 2027-03-05; decyzja 2027-03-05 w terminie"
+
+[sprawdzenie.ustalenia]
+"milczaco" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 67a § 3; DU/1997/926 art. 67a § 6; DU/2026/1213 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5; DU/1997/926 art. 67a § 13 (skutek decyzji ostatecznej w 14 dni); DU/1997/926 art. 67a § 3 (decyzja w terminie); DU/1997/926 art. 67a § 3 i § 7 (tekst z DU/2026/875 art. 6; tekst ujednolicony DU/2026/622); DU/2026/1213 § 1 (minimalne wynagrodzenie 4950 zł od 2027-01-01)."

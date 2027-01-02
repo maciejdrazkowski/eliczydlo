@@ -54,3 +54,18 @@ naleznosc_zaplacona = "0"
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B27"
+dzien = 2027-01-02
+skrot = "83bd8ba60bc3081fa0f66ab92ba8433b1f7ef3353143ae1bd25e6007181c25a7"
+podstawy = ["DU/1997/926 art. 55 § 2 (zaliczenie proporcjonalne na zaległość i odsetki)", "DU/1997/926 art. 63 § 3 (brak zaokrąglenia do pełnych złotych dla części zaliczanej wg art. 55 § 2)", "DU/1997/926 art. 67a § 1 pkt 2 (rozłożenie na raty zapłaty zaległości z odsetkami)"]
+rachunek = "naleznosc raty 5250 - 250 = 5000; 0 * 5000 / 5250 = 0.000000 -> do grosza (polowa w gore) 0.00"
+
+[sprawdzenie.wynik]
+"naleznosc_raty" = "5000"
+"naleznosc_zaplacona" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 55 § 2 (zaliczenie proporcjonalne na zaległość i odsetki); DU/1997/926 art. 63 § 3 (brak zaokrąglenia do pełnych złotych dla części zaliczanej wg art. 55 § 2); DU/1997/926 art. 67a § 1 pkt 2 (rozłożenie na raty zapłaty zaległości z odsetkami)."

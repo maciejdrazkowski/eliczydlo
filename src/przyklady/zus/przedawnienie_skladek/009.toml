@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+na_dzien = 2027-01-02
 rodzaj = "SKLADKI"
 dzien_odniesienia = 2021-01-20
 zabezpieczona = false

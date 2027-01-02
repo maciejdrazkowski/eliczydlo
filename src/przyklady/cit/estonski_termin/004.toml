@@ -65,3 +65,17 @@ termin = 2027-09-30
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B17"
+dzien = 2027-01-02
+skrot = "7dfa081ed3452556b9632ddc514fb28410de91e83fdd3e7356dce94d9de94fb0"
+podstawy = ["DU/1992/86 art. 28r ust. 1", "DU/1997/926 art. 12 § 3"]
+rachunek = "CIT8E, zdarzenie 2027-06-30: koniec 3. miesiąca roku podatkowego następnego po roku zakończonym zdarzeniem (art. 28r ust. 1) → 2027-09-30."
+
+[sprawdzenie.ustalenia]
+"termin" = 2027-09-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3."

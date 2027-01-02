@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "2e3c9e25a92f702109c9d63761f9da2210d1c8ac8ab3ade447667af1db27c4c8"
+podstawy = ["DU/1991/350 art. 26ea ust. 1"]
+rachunek = "Spółka z o.o. nie korzysta z ulgi jako osoba fizyczna; kwota nie liczona."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_zwrot_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26ea ust. 1."

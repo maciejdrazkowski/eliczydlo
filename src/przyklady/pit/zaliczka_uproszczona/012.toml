@@ -1,6 +1,6 @@
 opis = "Liniowy, cały miesiąc zawieszony: zaliczka uproszczona wynosi zero."
 na_dzien = 2026-01-31
-brak = ["pierwszy_rok_dzialalnosci", "zlozone_rok_wczesniej", "zlozone_dwa_lata_wczesniej", "zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
+brak = ["zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
 
 [cechy]
 forma = "JDG"
@@ -9,8 +9,29 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
-miesiac = 2026-01-31
+zlozone_rok_wczesniej = []
+zlozone_dwa_lata_wczesniej = []
+pierwszy_rok_dzialalnosci = "2020"
 bez_zaliczki = true
+
+[[pominiete]]
+pole = "zlozone_rok_wczesniej"
+powod = "okres zawieszony: zeznania nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zlozone_dwa_lata_wczesniej"
+powod = "pierwsze zeznanie wykazuje dochód ponad próg albo odmowa zapada wcześniej, więc drugie zeznanie nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "pierwszy_rok_dzialalnosci"
+powod = "okres zawieszony: rok rozpoczęcia nie wchodzi do rachunku"
+podstawy = []
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -20,7 +41,7 @@ cytat = "za okres objęty zawieszeniem"
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = ["dane.miesiac"]
+z = ["dane.miesiac.od"]
 wynik = "0"
 podstawy = [1]
 
@@ -41,3 +62,7 @@ podstawy = [1]
 [wynik]
 podstawa = "0"
 zaliczka = "0"
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

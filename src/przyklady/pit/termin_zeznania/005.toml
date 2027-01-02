@@ -1,5 +1,5 @@
 opis = "Zeznanie za 2026 złożone 1.05.2027, dzień po terminie, po terminie."
-na_dzien = 2027-04-30
+na_dzien = 2026-12-31
 brak = ["wyjazd"]
 
 [cechy]
@@ -18,11 +18,16 @@ pole = "rok"
 powod = "rok wyznacza termin przez na_dzien, w rachunku nie wchodzi"
 podstawy = []
 
+[[pominiete]]
+pole = "rezydencja"
+powod = "POLSKA: wcześniejszy termin z art. 45 ust. 7 nie dotyczy, więc rezydencja nie wchodzi do rachunku"
+podstawy = []
+
 [[fakt]]
 id = "wzor_lat"
 klucz = "pit.zeznanie_skala_termin"
 czesc = "lat_po"
-wartosc = "0"
+wartosc = "1"
 podstawy = [1]
 
 [[fakt]]
@@ -40,24 +45,9 @@ wartosc = "30"
 podstawy = [1]
 
 [[fakt]]
-id = "najwczesniej_lat"
-klucz = "pit.zeznanie_skala_najwczesniej"
-czesc = "lat_po"
-wartosc = "0"
-podstawy = [2]
-
-[[fakt]]
-id = "najwczesniej_miesiac"
-klucz = "pit.zeznanie_skala_najwczesniej"
-czesc = "miesiac"
-wartosc = "2"
-podstawy = [2]
-
-[[fakt]]
-id = "najwczesniej_dzien"
-klucz = "pit.zeznanie_skala_najwczesniej"
-czesc = "dzien"
-wartosc = "15"
+id = "opp_miesiace"
+klucz = "pit.opp_korekta_miesiace"
+wartosc = "1"
 podstawy = [2]
 
 [[podstawa]]
@@ -67,19 +57,14 @@ cytat = "w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego p
 
 [[podstawa]]
 eli = "DU/1991/350"
-jednostka = "art. 45 ust. 1"
-cytat = "Zeznania złożone przed początkiem terminu uznaje się za złożone w dniu 15 lutego roku następującego po roku podatkowym."
-
-[[podstawa]]
-eli = "DU/1991/350"
-jednostka = "art. 45 ust. 7"
-cytat = "są obowiązani złożyć zeznania, o których mowa w ust. 1 i 1a, za rok podatkowy przed opuszczeniem terytorium Rzeczypospolitej Polskiej"
+jednostka = "art. 45c ust. 1 pkt 2"
+cytat = "jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia zeznania podatkowego"
 
 [[rachunek]]
 krok = "koniec_roku"
 dzialanie = "koniec_roku"
 z = ["na_dzien"]
-wynik = 2027-12-31
+wynik = 2026-12-31
 podstawy = []
 
 [[rachunek]]
@@ -90,25 +75,11 @@ wynik = 2027-04-30
 podstawy = [1]
 
 [[rachunek]]
-krok = "najwczesniej"
-dzialanie = "data_roku"
-z = ["krok.koniec_roku", "fakt.najwczesniej_lat", "fakt.najwczesniej_miesiac", "fakt.najwczesniej_dzien"]
-wynik = 2027-02-15
-podstawy = [1, 2]
-
-[[rachunek]]
 krok = "uznane_za_zlozone"
 dzialanie = "ustal"
-z = ["dane.zlozono", "krok.najwczesniej"]
+z = ["dane.zlozono"]
 wynik = 2027-05-01
 podstawy = [1]
-
-[[rachunek]]
-krok = "wyjazd_wczesniej"
-dzialanie = "ustal"
-z = ["dane.rezydencja"]
-wynik = false
-podstawy = [3]
 
 [[rachunek]]
 krok = "ostatni_dzien"
@@ -128,3 +99,7 @@ podstawy = [1]
 uznane_za_zlozone = 2027-05-01
 ostatni_dzien = 2027-04-30
 w_terminie = false
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

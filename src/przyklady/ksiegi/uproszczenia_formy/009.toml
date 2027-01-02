@@ -17,3 +17,17 @@ dzien = 2027-01-02
 kod = "ksiegi.nie_prowadzi_ksiag"
 z = []
 podstawy = []
+
+[sprawdzenie]
+sesja = "B22"
+dzien = 2027-01-02
+skrot = "0fb4fb8373c5a8aaeb1f40c388db71a04c8ed02e0d7a6e92c195d343f48aed57"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 2"]
+rachunek = "KPiR: firma nie prowadzi ksiąg rachunkowych (art. 2 ust. 1 pkt 2)."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 2."

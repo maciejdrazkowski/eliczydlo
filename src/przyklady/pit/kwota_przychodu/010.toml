@@ -142,3 +142,21 @@ przychod_bez_podatku_innego_panstwa = "0.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "bd49da3ed8e8b0af3af890b0a38f0546c50a17ee393eda3220d6d79b12a0efe0"
+podstawy = ["DU/1991/350 art. 14 ust. 1"]
+rachunek = "Przychód 119.00 (brak zmniejszeń i VAT). Wiersz przychod_bez_podatku_innego_panstwa: 119.00 - 119.00 = 0.00."
+
+[sprawdzenie.wynik]
+"naleznosc" = "119.00"
+"zwroty" = "0.00"
+"bonifikaty" = "0.00"
+"skonta" = "0.00"
+"naleznosc_po_zmniejszeniach" = "119.00"
+"vat_nalezny" = "0.00"
+"podatek_innego_panstwa" = "119.00"
+"przychod" = "119.00"
+"przychod_bez_podatku_innego_panstwa" = "0.00"

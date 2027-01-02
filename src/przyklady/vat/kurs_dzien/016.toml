@@ -31,32 +31,18 @@ jednostka = "art. 31b ust. 4"
 cytat = "W przypadku gdy w okresie stosowania zasad przeliczania, o których mowa w art. 31a ust. 2a, podatnik dokona transakcji niepodlegającej przeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania, o których mowa w ust. 1 lub 2."
 
 [[rachunek]]
-krok = "dochodowa"
-dzialanie = "ustal"
-z = ["dane.zasada", "dane.transakcja_w_dochodowym", "dane.przychod"]
-wynik = false
-podstawy = [2]
-
-[[rachunek]]
-krok = "zmiana"
-dzialanie = "ustal"
-z = ["dane.zmiana", "dane.kurs_z_korekty"]
-wynik = "ZMIANA"
-podstawy = [1]
-
-[[rachunek]]
 krok = "dzien_odniesienia"
-dzialanie = "przyjmij"
-z = ["dane.pierwotny_dzien"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.przychod", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany", "dane.pierwotny_dzien", "dane.pierwotna_zasada"]
 wynik = 2027-03-19
-podstawy = [1]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "zasada_kursu"
-dzialanie = "przyjmij"
-z = ["dane.pierwotna_zasada"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.przychod", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany", "dane.pierwotny_dzien", "dane.pierwotna_zasada"]
 wynik = "NBP"
-podstawy = [1]
+podstawy = [1, 2]
 
 [ustalenia]
 dzien_odniesienia = 2027-03-19

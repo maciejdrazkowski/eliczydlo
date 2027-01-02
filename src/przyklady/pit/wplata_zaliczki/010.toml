@@ -1,6 +1,6 @@
 opis = "Działalność zawieszona: zaległość z wcześniejszego okresu 615 zł (wymagane 1 615 zł, wpłacono 1 000 zł) nadal do zapłaty."
 na_dzien = 2026-05-31
-brak = ["podatek_od_poczatku_roku", "wplacone_do_terminu", "zaliczka"]
+brak = ["podatek_od_poczatku_roku", "zaliczka"]
 
 [cechy]
 forma = "JDG"
@@ -11,13 +11,38 @@ vat = "CZYNNY"
 [dane]
 tryb = "MIESIECZNE"
 wymagane_wczesniej = "1615"
+wplacone_do_terminu = "1000"
 wplacone_razem = "1000"
 bez_zaliczki = true
+
+[[pominiete]]
+pole = "wplacone_do_terminu"
+powod = "okres zawieszony: wymagane nie zależy od wpłat do terminu, więc wpłaty do terminu nie wchodzą do rachunku"
+podstawy = []
 
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 44 ust. 10"
 cytat = "za okres objęty zawieszeniem"
+
+[[fakt]]
+id = "termin_miesiecy"
+klucz = "pit.zaliczka_miesieczna"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [2]
+
+[[fakt]]
+id = "termin_dzien"
+klucz = "pit.zaliczka_miesieczna"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6"
+cytat = "Zaliczki miesięczne od dochodów wymienionych w ust. 1, wpłaca się w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni."
 
 [[rachunek]]
 krok = "zero"
@@ -81,3 +106,7 @@ nalezna_za_okres = "0"
 zalegla_wczesniejsza = "615"
 do_zaplaty = "615"
 dobrowolna = "0"
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

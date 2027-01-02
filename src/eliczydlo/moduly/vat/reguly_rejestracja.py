@@ -149,6 +149,7 @@ WYBOR_VAT_R: Wybor[DaneVatR] = Wybor(
             komunikat="Firma jest już czynnym podatnikiem VAT.",
             co_dalej="Zmianę danych zgłoś jako zmianę danych VAT-R.",
             okno=Okno(OD, None),
+            przepisy=(VAT_96_3,),
         ),
     ),
 )

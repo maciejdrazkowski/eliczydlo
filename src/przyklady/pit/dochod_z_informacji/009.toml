@@ -32,3 +32,17 @@ podstawy = []
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "5f8d276b43b1464ff5e41b8bb58f113cb80fa718c1a7b8f2064f47e88cbb2b5e"
+podstawy = ["DU/1991/350 art. 9 ust. 2"]
+rachunek = "dzień 2024-12-31 jest przed 9.01.2025: program nie ma reguły."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 9 ust. 2."

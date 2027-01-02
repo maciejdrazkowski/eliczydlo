@@ -41,3 +41,13 @@ wolno_odstapic = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "ba179663731ee1bc9212fd6ea1db8b010b22fb093a9c8bf2dea2684acb894fdd"
+podstawy = ["DU/1994/591 art. 26 ust. 5 pkt 2"]
+rachunek = "Spółka cywilna, połączenie, brak umowy pisemnej: pkt 2 niespełniony."
+
+[sprawdzenie.ustalenia]
+"wolno_odstapic" = false

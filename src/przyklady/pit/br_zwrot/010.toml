@@ -46,3 +46,17 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "d56ad01959b95c292cef8fcf5e9ee8a87c988be29e1d3020be5cbc346d7705f2"
+podstawy = ["DU/1991/350 art. 26ea ust. 1"]
+rachunek = "Spółka cywilna nie rozlicza zwrotu sama; kwota nie liczona."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_zwrot_u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 8 ust. 2 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 26ea ust. 1."

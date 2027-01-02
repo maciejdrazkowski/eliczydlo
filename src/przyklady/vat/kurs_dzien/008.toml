@@ -24,23 +24,16 @@ jednostka = "art. 31b ust. 2"
 cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień wystawienia tej faktury korygującej"
 
 [[rachunek]]
-krok = "opust"
-dzialanie = "ustal"
-z = ["dane.zmiana", "dane.kurs_z_korekty"]
-wynik = "OPUST_ZBIORCZY_Z_KOREKTY"
-podstawy = [1]
-
-[[rachunek]]
 krok = "dzien_odniesienia"
-dzialanie = "przyjmij"
-z = ["dane.faktura"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_opustu", "dane.kurs_celny_wybrany"]
 wynik = 2027-04-05
 podstawy = [1]
 
 [[rachunek]]
 krok = "zasada_kursu"
-dzialanie = "przyjmij"
-z = ["dane.kurs_opustu"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_opustu", "dane.kurs_celny_wybrany"]
 wynik = "NBP"
 podstawy = [1]
 

@@ -30,7 +30,7 @@ from eliczydlo.moduly.vat.podstawy import (
     JPK_10_5,
     JPK_11_2_1,
     JPK_11_8,
-    VAT_88_4,
+    VAT_109_3,
 )
 from eliczydlo.silnik.firma import StatusVat
 from eliczydlo.silnik.odmowa import Odmowa
@@ -58,7 +58,7 @@ BRAK_ZWOLNIONY = Brak(
     komunikat="Ta czynność dotyczy tylko czynnego podatnika VAT.",
     co_dalej="Sprawdź status VAT firmy na ten dzień.",
     okno=Okno(OD, None),
-    przepisy=(VAT_88_4,),
+    przepisy=(VAT_109_3,),
 )
 
 # Dla raportu kasy i dowodu wewnętrznego § 10 ust. 3a wyłącza GTU, więc tylko faktury je niosą.

@@ -119,3 +119,21 @@ mozna_offline = false
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "29f2a3d8beed3f6bef8c03318cd8efa1708c9a05142faf8b7dc79490c916085f"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 5", "DU/2004/535 art. 106ga ust. 3", "DU/2025/1740 § 2 pkt 5", "DU/2025/1740 § 3"]
+rachunek = "Samofakturowanie przez nabywcę bez NIP (§ 2 pkt 5): brak obowiązku; WDT z numerem VAT UE nabywcy, więc § 3 pozwala wystawić fakturę ustrukturyzowaną dobrowolnie. Poza KSeF też jest dozwolone (art. 106ga ust. 3)."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = true
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106ga ust. 4; DU/2025/1740 § 2. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 2 pkt 5; DU/2004/535 art. 106ga ust. 3."

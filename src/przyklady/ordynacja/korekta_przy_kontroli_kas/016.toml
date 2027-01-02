@@ -37,3 +37,17 @@ podstawy = []
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B24"
+dzien = 2027-01-02
+skrot = "dabe315d362fa0af2189d08d084cf2ea13a357b7d92d882ba23b7ef4a4aff326"
+podstawy = ["DU/2016/1947 art. 62 ust. 2"]
+rachunek = "D=2026-10-20 przed najstarszym tekstem 2026-10-21: brak stanu prawnego, odmowa"
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2016/1947 art. 62 ust. 2."

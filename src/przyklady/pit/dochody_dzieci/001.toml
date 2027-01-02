@@ -65,3 +65,13 @@ doliczenie = "5000.00"
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "8cc39b5bbabd515b00045d27daede97142df0edd41724234a5da7da51ba9958a"
+podstawy = ["DU/1991/350 art. 7 ust. 1", "DU/1991/350 art. 7 ust. 2"]
+rachunek = "rozliczenie osobne, bez separacji: 10000.00 / 2 = 5000.00 (art. 7 ust. 2)."
+
+[sprawdzenie.wynik]
+"doliczenie" = "5000.00"

@@ -30,3 +30,18 @@ podstawy = []
 [ustalenia]
 forma_dopuszcza_amortyzacje_podatkowa = false
 forma_dopuszcza_pominiecie_rmk = false
+
+[sprawdzenie]
+sesja = "B22"
+dzien = 2027-01-02
+skrot = "0cb0ced6da1368dd0d6c0a613508989436c125605a13e7bd7a9d1f323714e2e5"
+podstawy = ["DU/1994/591 art. 32 ust. 7-8", "DU/1994/591 art. 39 ust. 6-7"]
+rachunek = "Spółka z o.o. (spółka kapitałowa) wyłączona z uproszczeń: art. 32 ust. 8 pkt 2 (amortyzacja) i art. 39 ust. 7 pkt 2 (RMK pracownicze)."
+
+[sprawdzenie.ustalenia]
+"forma_dopuszcza_amortyzacje_podatkowa" = false
+"forma_dopuszcza_pominiecie_rmk" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 32 ust. 7-8; DU/1994/591 art. 39 ust. 6-7."

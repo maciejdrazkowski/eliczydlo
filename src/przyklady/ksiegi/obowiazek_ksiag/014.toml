@@ -131,3 +131,22 @@ informacja_w_zeznaniu = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "b3b4eb10105c2f04e7aecca925e4a6c6c46c52c4478303d82893842dc3561f81"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 2; art. 3 ust. 3", "DU/1991/350 art. 24a ust. 4 i ust. 6"]
+rachunek = "Sprzedaż netto 10499999.00 < 10500000.00; przychody art. 14 PIT 10499999.00 < 10500000.00."
+
+[sprawdzenie.wynik]
+"ksiegi.prog" = "10500000"
+
+[sprawdzenie.ustalenia]
+"ksiegi_obowiazkowe" = false
+"ksiegi_dobrowolne" = false
+"informacja_w_zeznaniu" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24a ust. 4; DU/1991/350 art. 24a ust. 5; DU/1991/350 art. 24a ust. 6; DU/1994/591 art. 2 ust. 1 pkt 2; DU/1994/591 art. 2 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 24a ust. 4 i ust. 6; DU/1994/591 art. 2 ust. 1 pkt 2; art. 3 ust. 3."

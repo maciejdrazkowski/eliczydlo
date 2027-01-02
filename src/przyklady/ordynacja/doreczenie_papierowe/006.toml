@@ -62,3 +62,17 @@ doreczono = 2026-12-28
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "3607fa6efaa2abc3aafc821c693a731787e70c2e7f24b4cafa195fce874c3f65"
+podstawy = ["DU/1997/926 art. 150 § 4", "DU/1997/926 art. 12 § 1"]
+rachunek = "Pierwsze zawiadomienie 2026-12-14; odbiór 2026-12-29 jest po okresie, więc pismo niepodjęte: doręczenie z upływem 2026-12-28."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2026-12-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 150 § 1 pkt 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1."

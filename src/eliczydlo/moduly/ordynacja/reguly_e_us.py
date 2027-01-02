@@ -36,7 +36,8 @@ KODY_ODMOW: tuple[str, ...] = ("ordynacja.brak_doreczenia_korekty",)
 
 # Przepisy o pismach automatycznych w e-US obowiązują od 1.01.2027, bo art. 35ca mówi o podatnikach.
 _OD_AUTOMATU = date(2027, 1, 1)
-# Żądanie JPK: art. 193a § 1 i § 1a pkt 1 są w tekście ze stanem 17.12.2024 (najstarszym w akty.toml). Nowelizacja z 21.04.2026 zmieniła § 1a pkt 2, nie pkt 1.
+# Żądanie JPK: art. 193a § 1 i § 1a pkt 1 są dosłownie w tekście ze stanem 17.12.2024 (najstarszym w akty.toml)
+# i w tekście ze stanem 21.04.2026, więc data 21.04.2026 nie jest początkiem tego przepisu.
 _OD_JPK = date(2024, 12, 17)
 
 
@@ -63,7 +64,10 @@ def pismo_automatyczne(r: Rachunek, d: DanePismaAutomatycznego) -> Obliczenie:
         r.ustal("uwaga", "Uwaga", "Złóż to pismo samodzielnie.", "Pismo bez pełnych danych.", (KAS_35CA_4,))
         return r.wynik()
     r.ustal("zlozone_dnia", "Dzień złożenia pisma", zlozone, "Dzień złożenia według przepisu.", (przepis,))
-    r.ustal("zaakceptowane", "Pismo zaakceptowane", True, "Pismo złożono automatycznie albo po zatwierdzeniu.", (przepis, OP_46))
+    r.ustal(
+        "zaakceptowane", "Pismo zaakceptowane", True,
+        "Pismo złożono automatycznie albo po zatwierdzeniu.", (przepis, OP_46),
+    )
     return r.wynik()
 
 
@@ -73,7 +77,8 @@ def wplata_po_akceptacji(r: Rachunek, d: DaneWplatyPoAkceptacji) -> Obliczenie:
     if d.doreczono_informacje is not None:
         zaplac_do = r.termin("ordynacja.wplata_po_informacji", d.doreczono_informacje, jako="zaplac_do").dzien
     zaplacono = d.zaplacono
-    # Zapłata do końca terminu z informacji, a gdy informacji nie ma, także przed nią, nie rodzi odsetek za zwłokę (art. 35cc ust. 3).
+    # Zapłata do końca terminu z informacji, a gdy informacji nie ma, także przed nią,
+    # nie rodzi odsetek za zwłokę (art. 35cc ust. 3).
     bez = zaplacono is not None and (zaplac_do is None or zaplacono <= zaplac_do)
     r.ustal(
         "bez_odsetek", "Wpłata bez odsetek", bez,
@@ -92,10 +97,10 @@ def wplata_po_akceptacji(r: Rachunek, d: DaneWplatyPoAkceptacji) -> Obliczenie:
 def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
     od = dzien_po(d.termin_platnosci)
     do: date | None
-    przepis: Podstawa
+    przepisy: tuple[Podstawa, ...]
     if d.doreczono_korekte is None:
         # Bez informacji o korekcie liczy się tylko własna korekta złożona przed terminem (ust. 3).
-        do, przepis = d.wlasna_korekta, KAS_35CB_3
+        do, przepisy = d.wlasna_korekta, (KAS_35CB_3,)
     else:
         sprzeciw = r.termin("ordynacja.sprzeciw_od_korekty", d.doreczono_korekte, jako="sprzeciw").dzien
         # Gdy są obie daty, liczy się własna korekta złożona przed doręczeniem korekty organu (ust. 3).
@@ -104,9 +109,10 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
             d.wlasna_korekta, Relacja.MNIEJSZE, d.doreczono_korekte, (KAS_35CB_3,),
         )
         if przed_doreczeniem:
-            do, przepis = d.wlasna_korekta, KAS_35CB_3
+            # Własna korekta kończy okres zamiast końca sprzeciwu z ust. 2, więc oba przepisy są w śladzie.
+            do, przepisy = d.wlasna_korekta, (KAS_35CB_3, KAS_35CB_2)
         else:
-            do, przepis = sprzeciw, KAS_35CB_2
+            do, przepisy = sprzeciw, (KAS_35CB_2,)
     if do is None:
         raise Odmowa(
             "ordynacja.brak_doreczenia_korekty",
@@ -118,11 +124,14 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
     bez = do >= od
     r.ustal(
         "bez_odsetek", "Korekta organu bez odsetek", bez,
-        "Okres bez odsetek od dnia po terminie płatności do końca sprzeciwu albo własnej korekty.", (przepis,),
+        "Okres bez odsetek od dnia po terminie płatności do końca sprzeciwu albo własnej korekty.", przepisy,
     )
     if bez:
-        r.ustal("bez_odsetek_od", "Pierwszy dzień bez odsetek", od, "Dzień po terminie płatności.", (przepis, OP_12_1))
-        r.ustal("bez_odsetek_do", "Ostatni dzień bez odsetek", do, "Koniec sprzeciwu albo własnej korekty.", (przepis,))
+        r.ustal(
+            "bez_odsetek_od", "Pierwszy dzień bez odsetek", od, "Dzień po terminie płatności.",
+            (*przepisy, OP_12_1),
+        )
+        r.ustal("bez_odsetek_do", "Ostatni dzień bez odsetek", do, "Koniec sprzeciwu albo własnej korekty.", przepisy)
     return r.wynik()
 
 

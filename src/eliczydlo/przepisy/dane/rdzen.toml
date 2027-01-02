@@ -878,10 +878,20 @@ odnawiane = "nie"
 
 [[fakt.wersja]]
 od = 2015-12-01
+do = 2026-12-16
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2015/2009", jednostka = "§ 12 ust. 3" }
+koniec = "nastepna_wartosc"
 wartosc = "9"
 podstawy = [{ eli = "DU/2015/2009", jednostka = "§ 12 ust. 3" }]
+
+# Od 17.12.2026 § 11 ust. 3 DU/2026/1676 (dzień wejścia w życie z § 18) w miejsce DU/2015/2009.
+[[fakt.wersja]]
+od = 2026-12-17
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1676", jednostka = "§ 18" }
+wartosc = "9"
+podstawy = [{ eli = "DU/2026/1676", jednostka = "§ 11 ust. 3" }]
 
 [[fakt]]
 klucz = "rdzen.regon_cyfry_jednostki"
@@ -892,10 +902,20 @@ odnawiane = "nie"
 
 [[fakt.wersja]]
 od = 2015-12-01
+do = 2026-12-16
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2015/2009", jednostka = "§ 12 ust. 8" }
+koniec = "nastepna_wartosc"
 wartosc = "14"
 podstawy = [{ eli = "DU/2015/2009", jednostka = "§ 12 ust. 8" }]
+
+# Od 17.12.2026 § 11 ust. 7 DU/2026/1676 (dzień wejścia w życie z § 18) w miejsce DU/2015/2009.
+[[fakt.wersja]]
+od = 2026-12-17
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1676", jednostka = "§ 18" }
+wartosc = "14"
+podstawy = [{ eli = "DU/2026/1676", jednostka = "§ 11 ust. 7" }]
 
 # Czas decyzji o wsparciu (PSI) liczy się od dnia wszczęcia postępowania. Wersja 1 to DU/2018/1162, wersja 2 to DU/2026/1542.
 [[fakt]]

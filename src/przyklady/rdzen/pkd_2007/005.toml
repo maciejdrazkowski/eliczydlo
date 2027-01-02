@@ -5,7 +5,7 @@ brak = ["zmiana_wpisu"]
 [cechy]
 forma = "SPOLKA_CYWILNA"
 ksiega = "KPIR"
-opodatkowanie = "SKALA"
+opodatkowanie = "U_WSPOLNIKOW"
 vat = "CZYNNY"
 
 [[okres]]

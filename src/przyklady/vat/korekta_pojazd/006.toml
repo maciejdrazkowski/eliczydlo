@@ -11,15 +11,20 @@ vat = "CZYNNY"
 zmiana = "NA_FIRMOWE"
 podatek = "3000"
 wartosc_poczatkowa = "15000"
-miesiac_nabycia = 2026-01-01
-miesiac_zmiany = 2027-01-01
 udzial_przed = "0.50"
 proporcja = "1"
+
+[dane.miesiac_nabycia]
+od = 2026-01-01
+do = 2026-01-31
+
+[dane.miesiac_zmiany]
+od = 2027-01-01
+do = 2027-01-31
 
 [[fakt]]
 id = "okres"
 klucz = "vat.pojazd_korekta_miesiace"
-czesc = "liczba"
 wartosc = "60"
 podstawy = [1]
 
@@ -32,7 +37,6 @@ podstawy = [5]
 [[fakt]]
 id = "tani"
 klucz = "vat.pojazd_korekta_miesiace_tani"
-czesc = "liczba"
 wartosc = "12"
 podstawy = [5]
 
@@ -64,7 +68,7 @@ cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekra
 [[rachunek]]
 krok = "koniec_okna"
 dzialanie = "przesun:MIESIACE"
-z = ["dane.miesiac_nabycia", "fakt.okres"]
+z = ["dane.miesiac_nabycia.od", "fakt.okres"]
 wynik = 2031-01-01
 podstawy = [1]
 
@@ -85,7 +89,7 @@ podstawy = [5]
 [[rachunek]]
 krok = "koniec_tani"
 dzialanie = "przesun:MIESIACE"
-z = ["dane.miesiac_nabycia", "fakt.tani"]
+z = ["dane.miesiac_nabycia.od", "fakt.tani"]
 wynik = 2027-01-01
 podstawy = [5]
 

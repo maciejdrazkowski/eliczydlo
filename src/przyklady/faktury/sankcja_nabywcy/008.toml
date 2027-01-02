@@ -61,3 +61,15 @@ dodatkowe_zobowiazanie = "230.55"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "667e61e19435d0fc2acabdc6f95816ce0ee5cafc910722fc85adc62f6f475cb5"
+podstawy = ["DU/2004/535 art. 109a"]
+rachunek = "230.55 x 100 % = 230.55 (art. 109a); spolka cywilna, odpowiada_karnie = false"
+
+[sprawdzenie.wynik]
+"podatek" = "230.55"
+"dodatkowe_surowe" = "230.55"
+"dodatkowe_zobowiazanie" = "230.55"

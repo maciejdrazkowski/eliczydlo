@@ -21,3 +21,7 @@ kod = "pit.zeznanie_brak_urzedu_zagranicznego"
 pole = "urzad_zagraniczny"
 z = ["dane.rezydencja"]
 podstawy = [1]
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

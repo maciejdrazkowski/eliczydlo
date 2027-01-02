@@ -48,3 +48,17 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "2a03b0cbbbddda02f51c8d3cb2d2c4ea626820db021a90ffcc44c3933d80bf13"
+podstawy = ["DU/1991/350 art. 14 ust. 1c pkt 1"]
+rachunek = "wykonanie 2025-12-20, faktura 2025-12-31; zapłata nieznana może tylko przesunąć datę wcześniej: przychód przed 2026-01-01."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1c pkt 1."

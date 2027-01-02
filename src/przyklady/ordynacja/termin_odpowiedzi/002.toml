@@ -51,3 +51,17 @@ odpowiedz_do = 2027-01-04
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B27"
+dzien = 2027-01-02
+skrot = "f2424ca1b2d60cf93a0610a641bf8d3535ef36e249cef5ac54449c6b6ec386f3"
+podstawy = ["DU/1997/926 art. 12 § 1 (termin w dniach liczy się od dnia zdarzenia, którego nie wlicza się)", "DU/1997/926 art. 12 § 5 (ostatni dzień przypada na sobotę lub dzień wolny)"]
+rachunek = "2026-12-28 + 5 dni = 2027-01-02 (sob); dzień wolny -> 2027-01-04 (pon)"
+
+[sprawdzenie.ustalenia]
+"odpowiedz_do" = 2027-01-04
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 (termin w dniach liczy się od dnia zdarzenia, którego nie wlicza się); DU/1997/926 art. 12 § 5 (ostatni dzień przypada na sobotę lub dzień wolny)."

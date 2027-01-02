@@ -17,6 +17,10 @@ from eliczydlo.silnik.slad import Obliczenie
 
 _PODSTAWA = Podstawa("DU/2025/1242", "§ 1")
 
+
+def _pary(przepisy: tuple[Podstawa, ...]) -> tuple[tuple[str, str], ...]:
+    return tuple((p.eli, p.jednostka) for p in przepisy)
+
 # Wartości z przepisy/dane: płaca minimalna (rdzen) i minimalna stawka godzinowa (place) na 2026 i 2027 rok.
 _WARTOSCI: dict[str, tuple[tuple[date, date, str, Jednostka], ...]] = {
     "rdzen.minimalne_wynagrodzenie": (
@@ -187,3 +191,19 @@ def test_m03_etat_polowy_powyzej_minimum_daje_brakuje_zero() -> None:
 def test_m04_etat_polowy_w_2027_liczy_minimum_z_2027() -> None:
     ob = _miesieczne(date(2027, 1, 31), 1, 2, "2403")
     assert ob.kwota("brakuje").wartosc == Decimal("72.00")
+
+
+def test_m05_minimum_w_wymiarze_cytuje_art_8_ust_1() -> None:
+    ob = _miesieczne(date(2026, 12, 31), 1, 2, "2403")
+    assert _pary(ob.kwota("naleznosc").przepisy) == (("DU/2002/1679", "art. 8 ust. 1"),)
+
+
+def test_g06_bez_wylaczenia_art_8a_opiera_sie_na_art_8d_ust_1() -> None:
+    ob = _godzinowe(date(2026, 12, 31), "10", "314")
+    assert ob.ustalenie("zastosowanie").wartosc is True
+    assert _pary(ob.ustalenie("zastosowanie").przepisy) == (("DU/2002/1679", "art. 8d ust. 1"),)
+
+
+def test_g07_wylaczenie_z_art_8d_cytuje_art_8d_ust_1() -> None:
+    ob = _godzinowe(date(2026, 12, 31), "10", "100", wylaczone=True)
+    assert _pary(ob.kwota("brakuje").przepisy) == (("DU/2002/1679", "art. 8d ust. 1"),)

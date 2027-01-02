@@ -118,3 +118,17 @@ milczaco = false
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B25"
+dzien = 2027-01-02
+skrot = "08db750d6871e83221da580e3ecde2cb8edd37bb0bcdb4415555a3a90ae4d26b"
+podstawy = ["DU/1997/926 art. 67a § 3 i § 7 (tekst z DU/2026/875 art. 6; tekst ujednolicony DU/2026/622)", "DU/2026/875 art. 20 ust. 1", "DU/1997/926 art. 12 § 1 i § 5", "DU/1997/926 art. 67a § 13 (skutek decyzji ostatecznej w 14 dni)", "DU/1997/926 art. 67a § 5 pkt 3"]
+rachunek = "stan nadzwyczajny obejmujący termin; § 3 nie stosuje się"
+
+[sprawdzenie.ustalenia]
+"milczaco" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 67a § 4; DU/1997/926 art. 67a § 5; DU/2026/1213 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5; DU/1997/926 art. 67a § 13 (skutek decyzji ostatecznej w 14 dni); DU/1997/926 art. 67a § 3 i § 7 (tekst z DU/2026/875 art. 6; tekst ujednolicony DU/2026/622); DU/1997/926 art. 67a § 5 pkt 3."

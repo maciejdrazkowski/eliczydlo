@@ -40,3 +40,17 @@ cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie sp�
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "ce3356aadbbadf33d66f9875b1bd8cefb43bcd0871648404ce24a507fb8544d4"
+podstawy = ["DU/1991/350 art. 26ea ust. 5"]
+rachunek = "Spółka cywilna nie oddaje zwrotu sama; kwota nie liczona."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_zwrot_oddanie_u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 8 ust. 2 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 26ea ust. 5."

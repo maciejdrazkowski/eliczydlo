@@ -371,9 +371,11 @@ def _podstawy_faktu(przepisy: Przepisy, fakt: FaktPrzykladu, dzien: date) -> tup
         try:
             return przepisy.wartosc(klucz, dzien).podstawy
         except KeyError:
-            # Tabela bez kolumn: fakt niesie kod wiersza, a podstawy bierze tabela na ten dzień.
+            # Tabela bez kolumn: fakt niesie kod wiersza, a podstawy bierze tabela na ten dzień. Brak wiersza
+            # (`obecny = false`) nie ma czego szukać, więc kod nie jest sprawdzany.
             tabela = przepisy.tabela(klucz, dzien)
-            tabela.dla_kodu(str(fakt.wartosc))
+            if fakt.obecny:
+                tabela.dla_kodu(str(fakt.wartosc))
             return tabela.podstawy
     kod, _, kolumna = reszta.partition("/")
     wiersz = przepisy.tabela(bazowy, dzien).dla_kodu(kod)

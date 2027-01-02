@@ -54,3 +54,19 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "dc7a8578b6aec8f68054e3542cd83b8c9783f789a1952c44c0dd640ee9efede2"
+podstawy = ["DU/2004/535 art. 106nh ust. 1", "DU/2004/535 art. 106nh ust. 2", "DU/2004/535 art. 106nh ust. 4", "DU/2004/535 art. 106nf ust. 9", "DU/2004/535 art. 106nf ust. 10"]
+rachunek = "niedostepnosc: wystawiona 2027-01-04 (art. 106nh ust. 4 w zw. z art. 106nf ust. 9); nabywca bez flagi odbiera przez KSeF -> 2027-01-07 (dzien nadania numeru)"
+
+[sprawdzenie.ustalenia]
+"data_wystawienia" = 2027-01-04
+"otrzymana" = true
+"data_otrzymania" = 2027-01-07
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 106nf ust. 10; DU/2004/535 art. 106nf ust. 9; DU/2004/535 art. 106nh ust. 1; DU/2004/535 art. 106nh ust. 2."

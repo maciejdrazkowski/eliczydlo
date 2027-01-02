@@ -56,3 +56,14 @@ data_przychodu = 2027-03-31
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "db030ac0200c3fd96f64471a133c64cc78b337b19dd4d79c481286b60c552200"
+podstawy = ["DU/1991/350 art. 14 ust. 1e"]
+rachunek = "koniec okresu 2027-03-31, poprzedni koniec 2026-03-31: 365 dni = dokładnie rok, nie dłużej niż rok; data = koniec okresu."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2027-03-31

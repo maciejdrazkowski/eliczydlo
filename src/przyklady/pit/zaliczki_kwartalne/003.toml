@@ -36,23 +36,23 @@ jednostka = "art. 44 ust. 3g"
 cytat = "mogą wpłacać zaliczki kwartalne"
 
 [[rachunek]]
-krok = "limit_eur_zl"
+krok = "limit_zl"
 dzialanie = "iloczyn"
 z = ["fakt.limit_eur", "dane.kurs_euro"]
 wynik = "8517400"
 podstawy = [1]
 
 [[rachunek]]
-krok = "limit_zl"
+krok = "limit"
 dzialanie = "zaokraglij:TYSIAC_ZL_OD_POLOWY"
-z = ["krok.limit_eur_zl"]
+z = ["krok.limit_zl"]
 wynik = "8517000"
 podstawy = [1]
 
 [[rachunek]]
 krok = "sprzedaz_w_limicie"
 dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit_zl"]
+z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit"]
 wynik = false
 podstawy = [1]
 
@@ -65,5 +65,10 @@ podstawy = [2]
 
 [odmowa]
 kod = "pit.kwartalne_niedozwolone"
-z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit_zl"]
-podstawy = [1]
+pole = "sprzedaz_brutto_poprzedni_rok"
+z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

@@ -2,6 +2,7 @@ pytanie = "Czy należność z tytułu składek albo odpowiedzialności osoby trz
 dzien = "dzien_zdarzenia"
 
 [pola]
+na_dzien = "dzień, na który sprawdzić przedawnienie"
 rodzaj = "SKLADKI albo DECYZJA_OSOBY_TRZECIEJ: rodzaj należności"
 dzien_odniesienia = "termin płatności składek albo dzień decyzji o odpowiedzialności osoby trzeciej"
 zawieszenia = "okres zawieszenia biegu terminu: od i do; brak, gdy go nie było"

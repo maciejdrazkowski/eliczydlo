@@ -67,3 +67,18 @@ odliczenie = "0.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "a56fce6d90bfcae92983461ef08b7502fe42c4c8315d23e60a2b94da94cb8cf6"
+podstawy = ["DU/1991/350 art. 30c ust. 1", "DU/1991/350 art. 30c ust. 2 pkt 4", "DU/1991/350 art. 26 ust. 1 pkt 9 lit. d"]
+rachunek = "min(500.00; 6 % × 0.00 = 0.00) = 0.00"
+
+[sprawdzenie.wynik]
+"darowizny.limit" = "0.00"
+"odliczenie" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 9 lit. d; DU/1991/350 art. 30c ust. 1."

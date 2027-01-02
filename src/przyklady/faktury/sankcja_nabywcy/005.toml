@@ -61,3 +61,19 @@ dodatkowe_zobowiazanie = "230.00"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "86d18ded257ad47311f9bfa3d1df53182d12324b14d4545d56e230fc3d05632c"
+podstawy = ["DU/2004/535 art. 109a", "DU/2004/535 art. 109 ust. 3"]
+rachunek = "230.00 x 100 % = 230.00 (art. 109a); JDG, odpowiada_karnie = false; ujecie 2026-02-01 po 2020-01-01"
+
+[sprawdzenie.wynik]
+"podatek" = "230.00"
+"dodatkowe_surowe" = "230.00"
+"dodatkowe_zobowiazanie" = "230.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 109 ust. 3."

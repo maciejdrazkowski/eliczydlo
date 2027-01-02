@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B24"
+dzien = 2027-01-02
+skrot = "fa8c1a72ea4a7d73d215d166bf0f561dcc08bd1d1076563235be83ccf19af508"
+podstawy = ["DU/1997/926 art. 14f § 1"]
+rachunek = "zlozono 2026-04-20 przed 2026-04-21: granica programu, bez liczenia"
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 14f § 1."

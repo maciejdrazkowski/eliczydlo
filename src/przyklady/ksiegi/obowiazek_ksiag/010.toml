@@ -32,3 +32,18 @@ podstawy = []
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "1b6d7a9be85041986cd9e5a1497058c90a87f48ec9314dc771db75a96b7d0c0e"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 1"]
+rachunek = "SPOLKA_ZOO: spółka handlowa objęta ustawą bez względu na przychody."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.pola_spolki"
+pole = "przychody_ze_sprzedazy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 1."

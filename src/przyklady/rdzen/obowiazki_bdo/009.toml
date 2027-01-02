@@ -18,6 +18,13 @@ komunalny = false
 masa_kg = "100"
 
 [[fakt]]
+id = "brak_13_02_05_"
+klucz = "rdzen.odpady_bez_ewidencji"
+wartosc = "13 02 05*"
+obecny = false
+podstawy = [2, 3]
+
+[[fakt]]
 id = "niebezp"
 klucz = "rdzen.odpady_uproszczona_niebezpieczne"
 wartosc = "100"

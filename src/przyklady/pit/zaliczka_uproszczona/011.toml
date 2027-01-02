@@ -1,6 +1,6 @@
 opis = "Liniowy, I 2026: brak składki zdrowotnej w miesiącu, więc program nie liczy obniżki i zaliczki uproszczonej."
 na_dzien = 2026-01-31
-brak = ["zdrowotna_w_miesiacu", "zlozone_dwa_lata_wczesniej", "zlozone_rok_wczesniej"]
+brak = ["zdrowotna_w_miesiacu", "zlozone_dwa_lata_wczesniej"]
 
 [cechy]
 forma = "JDG"
@@ -9,10 +9,18 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
-miesiac = 2026-01-31
 pierwszy_rok_dzialalnosci = "2020"
 zdrowotna_wykorzystana = "0"
 bez_zaliczki = false
+
+[[dane.zlozone_rok_wczesniej]]
+rok_dochodu = "2024"
+zlozono = 2025-04-20
+dochod = "120000.00"
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[pominiete]]
 pole = "pierwszy_rok_dzialalnosci"
@@ -32,7 +40,7 @@ cytat = "Zaliczkę obliczoną zgodnie z ust. 6h podatnik może obniżyć o kwot�
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = ["dane.miesiac"]
+z = ["dane.miesiac.od"]
 wynik = "0"
 podstawy = [1]
 
@@ -41,3 +49,7 @@ kod = "pit.brak_zdrowotnej"
 pole = "zdrowotna_w_miesiacu"
 z = ["dane.zdrowotna_wykorzystana"]
 podstawy = [1]
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

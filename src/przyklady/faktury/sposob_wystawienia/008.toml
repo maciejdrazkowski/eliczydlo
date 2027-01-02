@@ -142,3 +142,23 @@ mozna_offline = true
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "5345c804b9d2e9fc1cea739a6863a7316e1671aebbdfa736a4b3ce01ff1c3b5f"
+podstawy = ["DU/2004/535 art. 106ga ust. 1", "DU/2004/535 art. 145m ust. 2", "DU/2004/535 art. 106nda ust. 1"]
+rachunek = "utracone_prawo = true: prawo z art. 145m ust. 2 zostało utracone wcześniej, więc faktura 100.00 musi iść do KSeF."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = true
+"obowiazek" = true
+"mozna_poza_ksef" = false
+"mozna_w_ksef" = true
+"mozna_offline" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 145l; DU/2004/535 art. 145m ust. 1."

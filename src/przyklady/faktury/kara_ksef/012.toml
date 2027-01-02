@@ -44,3 +44,18 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "c955b36a661d9bd608c3c8d26ac853108e3c0f3195d68f7524faefe8911973f1"
+podstawy = ["DU/2004/535 art. 106ni ust. 1 pkt 1"]
+rachunek = "naleznosc -1.00 jest ujemna -> odmowa przed obliczeniem kary"
+
+[sprawdzenie.odmowa]
+kod = "faktury.kwota_ujemna"
+pole = "naleznosc"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ni ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106ni ust. 1 pkt 1."

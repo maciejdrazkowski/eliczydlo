@@ -52,3 +52,18 @@ data_przychodu = 2026-03-10
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "610d09c36a4943d7e605c327c133358ae49f581c6d0f1b2a3e990fd0e29a77d2"
+podstawy = ["DU/1991/350 art. 14 ust. 1c", "DU/1991/350 art. 14 ust. 3 pkt 1"]
+rachunek = "faktura zaliczkowa i zapłata 2026-02-27 to wpłata na poczet za usługę wykonaną w następnym okresie: nie ograniczają daty; przychód na dzień wykonania 2026-03-10."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-03-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 1."

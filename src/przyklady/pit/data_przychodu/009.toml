@@ -55,3 +55,14 @@ data_przychodu = 2026-05-07
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B30"
+dzien = 2027-01-02
+skrot = "e01a0645eaae9f6e528dd7a20e9b0e86ad3b1b92219be3a83ea775f1a89582c3"
+podstawy = ["DU/1991/350 art. 14 ust. 1i"]
+rachunek = "INNY_PRZYCHOD: data otrzymania zapłaty 2026-05-07."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-05-07

@@ -39,7 +39,7 @@ podstawy = []
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = []
+z = ["na_dzien"]
 wynik = "0"
 podstawy = [1]
 
@@ -51,7 +51,7 @@ wynik = "-1"
 podstawy = [1]
 
 [[rachunek]]
-krok = "termin"
+krok = "pit.kurs_dzien_przed"
 dzialanie = "przesun:DNI_ROBOCZE"
 z = ["na_dzien", "krok.minus_liczba"]
 wynik = 2026-06-12
@@ -60,7 +60,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "kurs_z_wlasciwego_dnia"
 dzialanie = "porownaj_dni:ROWNE"
-z = ["dane.data_kursu", "krok.termin"]
+z = ["dane.data_kursu", "krok.pit.kurs_dzien_przed"]
 wynik = true
 podstawy = [1]
 

@@ -175,7 +175,8 @@ def test_przyklad_9_04_przed_1_stycznia_2027_brak_reguly_a_od_niego_dziala() -> 
 )
 def test_przyklad_9_05_zaplata_do_7_dni_po_informacji_jest_bez_odsetek(zaplacono: date, bez_odsetek: bool) -> None:
     o = _wplata(_d("30.04.2027"), _d("17.05.2027"), zaplacono)
-    assert _data(o, "informacja_do") == _d("30.05.2027")
+    # Miesiąc po 30.04 to 30.05.2027 (niedziela), więc art. 12 § 5 Ordynacji przesuwa informację na 31.05.2027.
+    assert _data(o, "informacja_do") == _d("31.05.2027")
     assert _data(o, "zaplac_do") == _d("24.05.2027")
     assert _flaga(o, "bez_odsetek") is bez_odsetek
 
@@ -188,7 +189,8 @@ def test_przyklad_9_06_zaplac_do_przesuwa_sie_z_dnia_wolnego() -> None:
 
 def test_przyklad_9_07_bez_doreczenia_i_zaplaty_jest_tylko_informacja() -> None:
     o = _wplata(_d("30.04.2027"), None, None)
-    assert _data(o, "informacja_do") == _d("30.05.2027")
+    assert _data(o, "informacja_do") == _d("31.05.2027")
+    assert ("DU/1997/926", "art. 12 § 5") in {(p.eli, p.jednostka) for p in o.ustalenie("informacja_do").przepisy}
     assert _brak(o, "zaplac_do")
     assert _flaga(o, "bez_odsetek") is False
 

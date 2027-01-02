@@ -43,3 +43,14 @@ podstawy = [1]
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "da418c0269136254d7e62fff508acdb29b984023b5d8907501f2cd5d75e94138"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 1"]
+rachunek = "ROWNE_CZESCI bez liczby miesięcy; rozłożenia nie da się ustalić."
+
+[sprawdzenie.odmowa]
+kod = "pit.koszt_brak_danych"
+pole = "liczba_miesiecy"

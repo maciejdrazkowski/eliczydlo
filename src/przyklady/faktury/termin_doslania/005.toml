@@ -65,3 +65,18 @@ termin_doslania = 2027-01-14
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "aaa0bd18811cd66f1f426cdf225dde410e649a79cfa6532e50a2f3b51a88ada7"
+podstawy = ["DU/2004/535 art. 106nf ust. 1, 4", "DU/1997/926 art. 12 § 1", "DU/1951/28 art. 1 pkt 1 lit. b, pkt 2"]
+rachunek = "Awaria (art. 106ne ust. 1) z końcem 2027-01-04 (pn); 7 dni roboczych od końca, dzień końca nie liczony: 05.01 (1), 06.01 wolne, 07.01 (2), 08.01 (3), 11.01 (4), 12.01 (5), 13.01 (6), 14.01 (7) = termin 2027-01-14."
+
+[sprawdzenie.ustalenia]
+"dosylka_wymagana" = true
+"termin_doslania" = 2027-01-14
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106nf ust. 4. Tylko drugi rachunek podaje: DU/1951/28 art. 1 pkt 1 lit. b, pkt 2; DU/2004/535 art. 106nf ust. 1, 4."

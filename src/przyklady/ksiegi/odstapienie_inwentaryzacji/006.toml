@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "a896d45c4c1d5baebd497bf969dbd9b170470124df52d24278b9376346cc02cd"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 2"]
+rachunek = "JDG na KPiR: inwentaryzacja z ksiąg rachunkowych jej nie dotyczy."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 2."

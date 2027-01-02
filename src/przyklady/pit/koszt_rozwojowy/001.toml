@@ -54,3 +54,14 @@ koszt = "12000.00"
 [autor]
 sesja = "333-E42-PitKwoty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B32"
+dzien = 2027-01-02
+skrot = "3e618e3778d9fd12bfdf6fc9bb8519ad1bf5bc830fae1a6094ea8e6290377b51"
+podstawy = ["DU/1991/350 art. 22 ust. 7b pkt 1"]
+rachunek = "Sposób W_MIESIACU: cały koszt 12000.00 w miesiącu poniesienia (marzec 2026, data 2026-03-10); koszt marca 2026 = 12000.00."
+
+[sprawdzenie.wynik]
+"kwota" = "12000.00"
+"koszt" = "12000.00"

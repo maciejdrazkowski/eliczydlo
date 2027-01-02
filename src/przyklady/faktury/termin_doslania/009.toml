@@ -41,3 +41,17 @@ dosylka_wymagana = false
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "567a77df6a3affd135656ae3e6f308f57da075f6748d35df458bac1443b2f51f"
+podstawy = ["DU/2004/535 art. 106ng", "DU/2004/535 art. 106nf ust. 4 i 7 (obowiązek dosłania dotyczy awarii z ust. 1)", "DU/2004/535 art. 106ne ust. 3"]
+rachunek = "Faktura w okresie awarii z art. 106ne ust. 3 (komunikat w środkach przekazu) jest wystawiana w postaci papierowej lub elektronicznej (art. 106ng); obowiązek dosłania z art. 106nf ust. 4 dotyczy awarii z art. 106ne ust. 1, więc termin nie powstaje."
+
+[sprawdzenie.ustalenia]
+"dosylka_wymagana" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106nf ust. 7. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 3; DU/2004/535 art. 106nf ust. 4 i 7 (obowiązek dosłania dotyczy awarii z ust. 1)."

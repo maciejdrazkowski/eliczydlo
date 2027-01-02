@@ -262,10 +262,11 @@ def test_y29_przychod_ujemny_zwolnienie_zero(przepisy: Przepisy) -> None:
     assert _kwota(wynik, "zwolnione_dzialalnosc") == Decimal("0")
 
 
-# Q01 do Q03: koszty z pracy dzielą się tylko na część opodatkowaną, a limit zwolnienia nie zmienia kosztów.
+# Q01 do Q03: koszty z pracy dzielą się tylko na część opodatkowaną. Zwolnienie nie przekracza limitu z ust. 44
+# (85 528 zł), więc przy 85 529 zł zwolnione jest 85 528 zł, opodatkowane 3 000 zł i koszty zostają w całości.
 @pytest.mark.parametrize(
     ("wiersz", "zwolnione", "opodatkowane", "koszty"),
-    [("Q01", "85527", "3001", "3000"), ("Q02", "85528", "3000", "3000"), ("Q03", "85529", "2999", "2999")],
+    [("Q01", "85527", "3001", "3000"), ("Q02", "85528", "3000", "3000"), ("Q03", "85529", "3000", "3000")],
 )
 def test_koszty_przy_zwolnieniu(
     przepisy: Przepisy, wiersz: str, zwolnione: str, opodatkowane: str, koszty: str

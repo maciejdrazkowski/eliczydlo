@@ -12,7 +12,6 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_44_3_1,
     PIT_44_6B,
     PIT_44_6E,
-    PIT_44_6F,
     PIT_44_6H,
     PIT_44_6J,
     PIT_44_7A,
@@ -58,9 +57,16 @@ def _zaliczka(r: Rachunek, d: DaneUproszczonej, *, liniowy: bool) -> Obliczenie:
             "pit.uproszczone_za_wczesnie",
             "Zaliczek uproszczonych nie można płacić w roku rozpoczęcia działalności ani w roku następnym.",
             "Wybierz zaliczki miesięczne.",
-            pole="zaliczki",
+            pole="pierwszy_rok_dzialalnosci",
             przepisy=(PIT_44_6E,),
         )
+    r.ustal(
+        "nie_za_wczesnie",
+        "Zaliczki uproszczone dozwolone pod względem roku działalności",
+        True,
+        "Działalność nie została rozpoczęta w roku zaliczki ani w roku przed nim.",
+        (PIT_44_6E,),
+    )
     podstawa = _podstawa(r, d, _prog_obowiazku(r))
     zero = r.zero("zero", "Zero", "zaliczka nie może być ujemna", (PIT_44_6B,))
     if liniowy:
@@ -102,7 +108,7 @@ def _podstawa(r: Rachunek, d: DaneUproszczonej, prog: Kwota) -> Kwota:
         "dochod_rok_wczesniej", f"Dochód z zeznania złożonego w {rok - 1}", pierwsze.dochod, Jednostka.ZL
     )
     if _ponad_prog(r, "dochod_rok_wczesniej", dochod_pierwszego, prog):
-        return r.suma("podstawa", "Podstawa obliczenia zaliczki", dochod_pierwszego, przepisy=(PIT_44_6F,))
+        return r.suma("podstawa", "Podstawa obliczenia zaliczki", dochod_pierwszego, przepisy=(PIT_44_6B,))
     drugie = _ostatnie_przed(d.zlozone_dwa_lata_wczesniej, d.miesiac.od)
     if drugie is None:
         raise _brak_zeznania(rok - 2, "zlozone_dwa_lata_wczesniej")
@@ -110,20 +116,20 @@ def _podstawa(r: Rachunek, d: DaneUproszczonej, prog: Kwota) -> Kwota:
         "dochod_dwa_lata_wczesniej", f"Dochód z zeznania złożonego w {rok - 2}", drugie.dochod, Jednostka.ZL
     )
     if _ponad_prog(r, "dochod_dwa_lata_wczesniej", dochod_drugiego, prog):
-        return r.suma("podstawa", "Podstawa obliczenia zaliczki", dochod_drugiego, przepisy=(PIT_44_6F,))
+        return r.suma("podstawa", "Podstawa obliczenia zaliczki", dochod_drugiego, przepisy=(PIT_44_6B,))
     raise Odmowa(
         "pit.uproszczone_brak_dochodu",
         f"W obu zeznaniach dochód z działalności nie przekroczył {wartosc_tekst(prog.wartosc, Jednostka.ZL)}, "
         "więc zaliczek uproszczonych nie można płacić.",
         "Wybierz zaliczki miesięczne.",
-        pole="zaliczki",
-        przepisy=(PIT_44_6F,),
+        pole="zlozone_rok_wczesniej",
+        przepisy=(PIT_44_6B,),
     )
 
 
 def _ponad_prog(r: Rachunek, klucz: str, dochod: Kwota, prog: Kwota) -> bool:
     # Dochód dokładnie równy progowi nie przekracza go, więc wtedy bierze się drugie zeznanie.
-    return r.porownaj(f"{klucz}_ponad_prog", "Dochód ponad próg", dochod, Relacja.WIEKSZE, prog, (PIT_44_6F,))
+    return r.porownaj(f"{klucz}_ponad_prog", "Dochód ponad próg", dochod, Relacja.WIEKSZE, prog, (PIT_44_6B,))
 
 
 def _ostatnie_przed(zeznania: tuple[ZlozoneZeznanie, ...], pierwszy_dzien: date) -> ZlozoneZeznanie | None:
@@ -138,7 +144,7 @@ def _brak_zeznania(rok: int, pole: str) -> Odmowa:
         f"Brakuje zeznania złożonego w {rok}.",
         "Wpisz dochód i datę złożenia zeznania.",
         pole=pole,
-        przepisy=(PIT_44_6F,),
+        przepisy=(PIT_44_6B,),
     )
 
 

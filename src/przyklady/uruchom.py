@@ -287,6 +287,9 @@ def _porownaj_fakty(p: Przyklad, przepisy: Przepisy) -> list[str]:
         if fakt.czesc is not None or _jest_terminem(przepisy, fakt.klucz, dzien):
             bledy.extend(_porownaj_czesc_terminu(p, fakt, dzien, przepisy))
             continue
+        if not fakt.obecny and not _jest_tabela_bez_kolumn(przepisy, fakt.klucz, dzien):
+            bledy.append(f"{p.id}: fakt {fakt.klucz}: obecny = false dotyczy tylko tabeli bez kolumn")
+            continue
         if _jest_tabela_bez_kolumn(przepisy, fakt.klucz, dzien):
             bledy.extend(_porownaj_wiersz(p, fakt, dzien, przepisy))
             continue
@@ -362,7 +365,11 @@ def _jest_tabela_bez_kolumn(przepisy: Przepisy, klucz: str, dzien: date) -> bool
 
 
 def _porownaj_wiersz(p: Przyklad, fakt: FaktPrzykladu, dzien: date, przepisy: Przepisy) -> list[str]:
-    """Tabela bez kolumn: wartością faktu jest kod wiersza, który musi być w tabeli na dzień przykładu."""
+    """Tabela bez kolumn: wartością faktu jest kod wiersza.
+
+    Domyślnie wiersz musi być w tabeli na dzień przykładu. Z `obecny = false` fakt potwierdza brak: wiersz w tabeli to błąd,
+    a jego brak przechodzi. Przykład nie może więc przejść tylko dlatego, że nie zapisano wiersza.
+    """
     if not isinstance(fakt.wartosc, str | Decimal):
         return [f"{p.id}: fakt {fakt.klucz}: wartością tabeli bez kolumn jest kod wiersza, a jest {fakt.wartosc}"]
     try:
@@ -370,9 +377,12 @@ def _porownaj_wiersz(p: Przyklad, fakt: FaktPrzykladu, dzien: date, przepisy: Pr
     except (KeyError, ValueError, Odmowa) as blad:
         return [f"{p.id}: fakt {fakt.klucz}: {blad}"]
     kod = fakt.wartosc if isinstance(fakt.wartosc, str) else str(fakt.wartosc)
-    if any(wiersz.kod == kod for wiersz in tabela.wiersze):
+    jest = any(wiersz.kod == kod for wiersz in tabela.wiersze)
+    if jest == fakt.obecny:
         return []
-    return [f"{p.id}: fakt {fakt.klucz}: wiersza {kod} nie ma w tabeli na {dzien.isoformat()}"]
+    if fakt.obecny:
+        return [f"{p.id}: fakt {fakt.klucz}: wiersza {kod} nie ma w tabeli na {dzien.isoformat()}"]
+    return [f"{p.id}: fakt {fakt.klucz}: wiersz {kod} jest w tabeli na {dzien.isoformat()}, a fakt mówi, że go nie ma"]
 
 
 def _bledy_pola_odmowy_typu(p: Przyklad, typ: type) -> list[str]:

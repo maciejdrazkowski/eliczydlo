@@ -1,6 +1,6 @@
 opis = "Skala, I 2026: zeznanie za 2024 złożone 20.04.2025 na dochód 60 000 zł, zaliczka uproszczona 300 zł."
 na_dzien = 2026-01-31
-brak = ["zdrowotna_w_miesiacu", "zdrowotna_wykorzystana", "zlozone_dwa_lata_wczesniej"]
+brak = ["zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
 
 [cechy]
 forma = "JDG"
@@ -9,9 +9,18 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-miesiac = 2026-01-31
+zlozone_dwa_lata_wczesniej = []
 pierwszy_rok_dzialalnosci = "2020"
 bez_zaliczki = false
+
+[[pominiete]]
+pole = "zlozone_dwa_lata_wczesniej"
+powod = "pierwsze zeznanie wykazuje dochód ponad próg albo odmowa zapada wcześniej, więc drugie zeznanie nie wchodzi do rachunku"
+podstawy = []
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[dane.zlozone_rok_wczesniej]]
 rok_dochodu = "2024"
@@ -21,7 +30,6 @@ dochod = "60000.00"
 [[fakt]]
 id = "czesc_roku"
 klucz = "pit.uproszczona_czesc_roku"
-czesc = "liczba"
 wartosc = "12"
 podstawy = [1]
 
@@ -70,14 +78,14 @@ cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końców
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = ["dane.miesiac"]
+z = ["na_dzien"]
 wynik = "0"
 podstawy = [1]
 
 [[rachunek]]
 krok = "nie_za_wczesnie"
 dzialanie = "ustal"
-z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac.od"]
 wynik = true
 podstawy = [3]
 
@@ -133,3 +141,7 @@ podstawy = []
 [wynik]
 podstawa = "60000"
 zaliczka = "300"
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

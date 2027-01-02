@@ -137,3 +137,20 @@ obowiazek_elektroniczny = true
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "cb5487736bb87c4a4043b473e7605705f2583fde86f44c33b530871270b33cf9"
+podstawy = ["DU/2020/2320 art. 41 ust. 1 pkt 3 i art. 42 ust. 2", "DU/1997/926 art. 144a § 2", "DU/2016/1947 art. 1 ust. 2", "DU/2020/2320 art. 155 ust. 1 i ust. 11"]
+rachunek = "Wpłynięcie 2025-01-01; 14 dni upływa 2025-01-15; bez odbioru dzień doręczenia 2025-01-16 (art. 42 ust. 2)."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2025-01-16
+"zalozone" = true
+"fikcja" = 2025-01-16
+"obowiazek_elektroniczny" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2; DU/2020/2320 art. 41 ust. 1 pkt 3; DU/2020/2320 art. 42 ust. 2. Tylko drugi rachunek podaje: DU/1997/926 art. 144a § 2; DU/2016/1947 art. 1 ust. 2; DU/2020/2320 art. 155 ust. 1 i ust. 11; DU/2020/2320 art. 41 ust. 1 pkt 3 i art. 42 ust. 2."

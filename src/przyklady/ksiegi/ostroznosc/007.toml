@@ -29,3 +29,13 @@ warunkowo = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "81744ee5fc82a8e7652cb4d1394bf854b447eda4e92f39368daf4db2521e8af0"
+podstawy = ["DU/1994/591 art. 7 ust. 2b"]
+rachunek = "JDG nie zgłasza rezygnacji (rezygnuje = false): nie ma czego warunkować."
+
+[sprawdzenie.ustalenia]
+"warunkowo" = false

@@ -55,3 +55,17 @@ chroni_do = 2027-05-31
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "b64795012c7f60921b3195ed56467df55bb3c57d5cd4df24aeef8259c3328f98"
+podstawy = ["DU/1997/926 art. 14m § 2 pkt 3"]
+rachunek = "Doręczono 2027-04-01, miesięczne: koniec kwietnia plus maj = 2027-05-31."
+
+[sprawdzenie.ustalenia]
+"chroni_do" = 2027-05-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 14m § 2. Tylko drugi rachunek podaje: DU/1997/926 art. 14m § 2 pkt 3."

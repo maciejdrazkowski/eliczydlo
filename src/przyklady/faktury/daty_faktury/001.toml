@@ -63,3 +63,16 @@ data_otrzymania = 2026-03-11
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B18"
+dzien = 2027-01-02
+skrot = "f259e749b90165d5c186ed0127844114e41372773e67f8d548a7032173adefd6"
+podstawy = ["DU/2004/535 art. 106na ust. 1", "DU/2004/535 art. 106na ust. 3"]
+rachunek = "KSeF: przeslano 2026-03-10 = dzien na fakturze -> wystawiona 2026-03-10 (art. 106na ust. 1); numer 2026-03-11 -> otrzymana 2026-03-11 (art. 106na ust. 3)"
+
+[sprawdzenie.ustalenia]
+"przeslano_po_dacie" = false
+"data_wystawienia" = 2026-03-10
+"otrzymana" = true
+"data_otrzymania" = 2026-03-11

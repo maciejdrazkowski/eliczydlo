@@ -1,6 +1,6 @@
 opis = "Działalność rozpoczęta w 2025 r., czyli w roku poprzedzającym rok zaliczki: zaliczek uproszczonych nie można płacić."
 na_dzien = 2026-01-31
-brak = ["zlozone_rok_wczesniej", "zlozone_dwa_lata_wczesniej", "zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
+brak = ["zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
 
 [cechy]
 forma = "JDG"
@@ -9,9 +9,24 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-miesiac = 2026-01-31
+zlozone_rok_wczesniej = []
+zlozone_dwa_lata_wczesniej = []
 pierwszy_rok_dzialalnosci = "2025"
 bez_zaliczki = false
+
+[[pominiete]]
+pole = "zlozone_rok_wczesniej"
+powod = "odmowa dotyczy roku rozpoczęcia działalności, więc zeznania nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zlozone_dwa_lata_wczesniej"
+powod = "pierwsze zeznanie wykazuje dochód ponad próg albo odmowa zapada wcześniej, więc drugie zeznanie nie wchodzi do rachunku"
+podstawy = []
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[pominiete]]
 pole = "bez_zaliczki"
@@ -26,11 +41,16 @@ cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = ["dane.miesiac"]
+z = ["na_dzien"]
 wynik = "0"
 podstawy = [1]
 
 [odmowa]
 kod = "pit.uproszczone_za_wczesnie"
-z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+pole = "pierwszy_rok_dzialalnosci"
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac.od"]
 podstawy = [1]
+
+[autor]
+sesja = "334-E43-PitZaliczki"
+dzien = 2027-01-02

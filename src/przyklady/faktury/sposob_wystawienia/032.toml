@@ -71,3 +71,13 @@ podstawy = []
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "e4855f82b48dac0bc92ac96d2b1261afa9e5cd884b638ef3c3981192d1dfb2b0"
+podstawy = []
+rachunek = "Dzień 31.01.2026 jest przed 01.02.2026, więc przepisy programu nie mają zastosowania."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

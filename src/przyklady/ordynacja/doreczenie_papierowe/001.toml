@@ -35,3 +35,17 @@ doreczono = 2026-12-14
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "61fc3b39d27f321a37c9d692c719d65157cb31126d1d9bfd7d227c691241c742"
+podstawy = ["DU/1997/926 art. 144a § 3"]
+rachunek = "Wręczenie 2026-12-14; odbierający potwierdza datę podpisem (art. 144a § 3)."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2026-12-14
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 148 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 144a § 3."

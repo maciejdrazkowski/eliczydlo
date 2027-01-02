@@ -16,6 +16,11 @@ obnizenie_deklarowanej = false
 tylko_deklaracja = false
 
 [[pominiete]]
+pole = "przyczyna"
+powod = "Przy własnej korekcie termin liczy się od stwierdzenia, a przyczyna wybiera termin i nie wchodzi do rachunku."
+podstawy = [2]
+
+[[pominiete]]
 pole = "obnizenie_deklarowanej"
 powod = "Obniżenie podstawy to odmowa, a ten przykład jej nie dotyczy."
 podstawy = []

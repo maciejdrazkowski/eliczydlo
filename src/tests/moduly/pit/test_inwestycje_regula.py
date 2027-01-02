@@ -102,13 +102,13 @@ def test_sse_zwalnia_miesiace_objete_decyzja(przepisy: Przepisy) -> None:
     assert wynik.kwota("dochod_zwolniony").wartosc == Decimal("12000")
 
 
-# Miesiąc, który spełnia warunki decyzji, musi mieć kwoty. Brak kwot to odmowa przy polu okres.
+# Miesiąc, który spełnia warunki decyzji, musi mieć kwoty. Brak kwot to odmowa przy polu miesiace.N.kwoty, gdzie N to miesiąc w decyzji.
 def test_brak_kwot_za_miesiac_objety_decyzja_odmawia(przepisy: Przepisy) -> None:
     dane = _dane(kwoty={2: _kwoty("10000", "4000")})
     with pytest.raises(Odmowa) as blad:
         _policz("sse", dane, przepisy)
     assert blad.value.kod == "pit.zwolnienie_brak_kwot"
-    assert blad.value.pole == "okres"
+    assert blad.value.pole == "miesiace.2.kwoty"
 
 
 # Pomoc pozostała na 1 stycznia musi być wpisana, gdy jakikolwiek miesiąc jest zwolniony.
@@ -130,7 +130,25 @@ def test_limit_pomocy_dla_calej_firmy(przepisy: Przepisy, pomoc: str, mieści: b
         with pytest.raises(Odmowa) as blad:
             _policz("sse", dane, przepisy)
         assert blad.value.kod == "pit.zwolnienie_ponad_pomoc"
-        assert blad.value.pole == "podatek_zwolniony"
+        assert blad.value.pole == "miesiace.2.kwoty.podatek_zwolniony"
+
+
+# Odmowa z limitu wskazuje miesiąc w decyzji, w którym narastający podatek przekracza pomoc, a nie pozycję na liście zwolnionych.
+@pytest.mark.parametrize(
+    ("podatek_lut", "podatek_mar", "pomoc", "pole"),
+    [
+        ("5000", "1000", "4999", "miesiace.1.kwoty.podatek_zwolniony"),
+        ("1000", "3000", "3999", "miesiace.2.kwoty.podatek_zwolniony"),
+    ],
+)
+def test_odmowa_ponad_pomoc_wskazuje_miesiac_przekroczenia(
+    przepisy: Przepisy, podatek_lut: str, podatek_mar: str, pomoc: str, pole: str
+) -> None:
+    kwoty = {2: _kwoty("10000", "4000", podatek_lut), 3: _kwoty("10000", "4000", podatek_mar)}
+    with pytest.raises(Odmowa) as blad:
+        _policz("sse", _dane(kwoty=kwoty, pomoc=Decimal(pomoc)), przepisy)
+    assert blad.value.kod == "pit.zwolnienie_ponad_pomoc"
+    assert blad.value.pole == pole
 
 
 # Miesiąc na innym terenie albo z obejściem prawa nie wchodzi do zwolnienia, także do przychodu i kosztów.

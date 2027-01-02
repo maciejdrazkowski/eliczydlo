@@ -1,5 +1,5 @@
-opis = "Firma wraca do zasad dochodowych po rezygnacji z 1 lutego 2028 r. i wybiera je ponownie 1 lutego 2029 r.; nowa zasada obowiązuje po upływie 12 miesięcy od obecnej."
-na_dzien = 2029-02-01
+opis = "Firma wraca do zasad dochodowych po rezygnacji z 1 lutego 2028 r. i wybiera je ponownie 1 marca 2029 r.; nowa zasada obowiązuje po upływie 12 miesięcy od obecnej."
+na_dzien = 2029-03-01
 
 [cechy]
 forma = "JDG"
@@ -12,13 +12,13 @@ obecna = "NBP"
 nowa = "PODATEK_DOCHODOWY"
 obecna_od = 2028-02-01
 byla_dochodowa = true
-wniosek = 2029-02-01
+wniosek = 2029-03-01
 
 [[fakt]]
 id = "minimum"
 klucz = "vat.kurs_zasada_minimum"
 wartosc = "12"
-podstawy = [2]
+podstawy = [3]
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -29,6 +29,11 @@ cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walu
 eli = "DU/2004/535"
 jednostka = "art. 31a ust. 2b"
 cytat = "Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2c"
+cytat = "W przypadku rezygnacji z zasad przeliczania, o których mowa w ust. 2a, podatnik jest obowiązany do stosowania zasad przeliczania, o których mowa w ust. 1 lub 2, przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca następującego po miesiącu, w którym zrezygnował z zasad przeliczania, o których mowa w ust. 2a."
 
 [[rachunek]]
 krok = "tryb"
@@ -41,26 +46,26 @@ podstawy = [1]
 krok = "obowiazuje_od"
 dzialanie = "ustal"
 z = ["dane.wniosek"]
-wynik = 2029-02-01
+wynik = 2029-03-01
 podstawy = [2]
 
 [[rachunek]]
 krok = "najwczesniejsza_zmiana"
-dzialanie = "przesun:MIESIACE"
+dzialanie = "ustal"
 z = ["dane.obecna_od", "fakt.minimum"]
-wynik = 2029-02-01
-podstawy = [2]
+wynik = 2029-03-01
+podstawy = [3]
 
 [[rachunek]]
 krok = "wiaze"
 dzialanie = "porownaj_dni:MNIEJSZE"
 z = ["krok.obowiazuje_od", "krok.najwczesniejsza_zmiana"]
 wynik = false
-podstawy = [2]
+podstawy = [3]
 
 [ustalenia]
-obowiazuje_od = 2029-02-01
-najwczesniejsza_zmiana = 2029-02-01
+obowiazuje_od = 2029-03-01
+najwczesniejsza_zmiana = 2029-03-01
 
 [autor]
 sesja = "317-E29-VatA"

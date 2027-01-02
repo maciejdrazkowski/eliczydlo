@@ -61,3 +61,20 @@ wykroczenie = false
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B27"
+dzien = 2027-01-02
+skrot = "ff3c2d601aaa2b4567346253d1af77993fcae8382b46573d773a3900eedca1df"
+podstawy = ["DU/1999/930 art. 53 § 3 (próg: pięciokrotna wysokość minimalnego wynagrodzenia w czasie popełnienia czynu)", "DU/2025/1242 § 1 (minimalne wynagrodzenie 4806 zł w 2026)"]
+rachunek = "5 * 4806 = 24030; 24500 > 24030 -> wykroczenie false"
+
+[sprawdzenie.wynik]
+"prog" = "24030.00"
+
+[sprawdzenie.ustalenia]
+"wykroczenie" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1999/930 art. 53 § 3; DU/2025/1242 § 1. Tylko drugi rachunek podaje: DU/1999/930 art. 53 § 3 (próg: pięciokrotna wysokość minimalnego wynagrodzenia w czasie popełnienia czynu); DU/2025/1242 § 1 (minimalne wynagrodzenie 4806 zł w 2026)."

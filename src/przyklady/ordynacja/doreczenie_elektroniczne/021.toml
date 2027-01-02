@@ -128,3 +128,19 @@ fikcja = 2024-08-01
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "756211d240061fb381611a3067739ac62c5f5a0efe743638c7d820697f4010b9"
+podstawy = ["DU/2020/2320 art. 41 ust. 1 pkt 3 i art. 42 ust. 2", "DU/1997/926 art. 144a § 2"]
+rachunek = "Wpłynięcie 2024-07-17; 14 dni upływa 2024-07-31; bez odbioru dzień doręczenia 2024-08-01 (art. 42 ust. 2)."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2024-08-01
+"zalozone" = true
+"fikcja" = 2024-08-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2; DU/2020/2320 art. 41 ust. 1 pkt 3; DU/2020/2320 art. 42 ust. 2. Tylko drugi rachunek podaje: DU/1997/926 art. 144a § 2; DU/2020/2320 art. 41 ust. 1 pkt 3 i art. 42 ust. 2."

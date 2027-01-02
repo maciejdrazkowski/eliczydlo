@@ -23,15 +23,15 @@ cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Po
 
 [[rachunek]]
 krok = "dzien_odniesienia"
-dzialanie = "przyjmij"
-z = ["dane.obowiazek"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany"]
 wynik = 2026-02-01
 podstawy = [1]
 
 [[rachunek]]
 krok = "zasada_kursu"
-dzialanie = "przyjmij"
-z = ["dane.zasada"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany"]
 wynik = "NBP"
 podstawy = [1]
 

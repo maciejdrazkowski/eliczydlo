@@ -67,3 +67,18 @@ ostatni_dzien = 2028-10-14
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 6"
 cytat = "za rok podatkowy uważa się okres od pierwszego dnia miesiąca następującego po zakończeniu poprzedniego roku podatkowego do dnia zamknięcia ksiąg rachunkowych"
+
+[sprawdzenie]
+sesja = "B22"
+dzien = 2027-01-02
+skrot = "a6e95053ac82334346a8eed991fe3212345b5f86bb59ccef9e7587d7eb238336"
+podstawy = ["DU/1992/86 art. 8 ust. 6", "DU/1994/591 art. 12 ust. 2 pkt 6"]
+rachunek = "KONIEC_KSIAG przez OTWARCIE_LIKWIDACJI: okres 2027-07-01..2028-10-14 kończy się przed przyjętym końcem 2028-12-31 (CIT art. 8 ust. 6; art. 12 ust. 2 pkt 6)."
+
+[sprawdzenie.ustalenia]
+"granice_zgodne" = true
+"ostatni_dzien" = 2028-10-14
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 12 ust. 2 pkt 6."

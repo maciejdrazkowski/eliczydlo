@@ -75,3 +75,18 @@ podstawy = [1]
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B21"
+dzien = 2027-01-02
+skrot = "3ee4761a17a2258ef6b0cb358c7707953cf8e49aedacb18d3927656723a8090f"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 2; art. 3 ust. 3", "DU/1991/350 art. 24a ust. 4 i ust. 6"]
+rachunek = "Kurs z 2026-10-02; wymagany kurs z 2026-10-01 (pierwszy dzień roboczy października 2026, czwartek)."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zly_dzien_kursu"
+pole = "kurs_dzien"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24a ust. 6. Tylko drugi rachunek podaje: DU/1991/350 art. 24a ust. 4 i ust. 6; DU/1994/591 art. 2 ust. 1 pkt 2; art. 3 ust. 3."

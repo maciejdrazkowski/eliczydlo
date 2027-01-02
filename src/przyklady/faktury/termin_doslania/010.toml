@@ -66,3 +66,18 @@ dosylka_wymagana = false
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B20"
+dzien = 2027-01-02
+skrot = "430a071d06e864c215673e65bfc358e7a8ccea06caf4130d20330edf11b7ac33"
+podstawy = ["DU/2004/535 art. 106nf ust. 4, 7", "DU/2004/535 art. 106ne ust. 3"]
+rachunek = "Termin z ust. 4 to 2027-01-14. Komunikat w środkach przekazu (art. 106ne ust. 3) zamieszczono 2027-01-08, czyli w terminie; art. 106nf ust. 7 wyłącza ust. 4–6, więc brak terminu dosłania."
+
+[sprawdzenie.ustalenia]
+"w_terminie.0" = true
+"dosylka_wymagana" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/2004/535 art. 106nf ust. 4; DU/2004/535 art. 106nf ust. 7. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 3; DU/2004/535 art. 106nf ust. 4, 7."

@@ -1,0 +1,45 @@
+opis = "Senior, kobieta urodzona 10.03.1960, nie ma odpowiedzi, czy podlega ubezpieczeniom społecznym, więc program nie liczy zwolnienia."
+na_dzien = 2026-12-31
+brak = ["powrot", "rodzina"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+zwolnione_u_platnikow = "0.00"
+[[dane.przychody]]
+dzien = 2026-06-01
+kwota = "10000.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.senior]
+plec = "KOBIETA"
+data_urodzenia = 1960-03-10
+pobiera_swiadczenie = false
+[[fakt]]
+id = "limit"
+klucz = "rdzen.limit_przychodow_zwolnionych"
+wartosc = "85528.00"
+podstawy = [2]
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.wiek_ulgi_seniora_kobiety"
+wartosc = "60"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 154"
+cytat = "otrzymane przez podatnika po ukończeniu 60. roku życia w przypadku kobiety i 65. roku życia w przypadku mężczyzny"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "Suma przychodów zwolnionych od podatku na podstawie ust. 1 pkt 148 i 152–154 nie może w roku podatkowym przekroczyć kwoty 85 528 zł."
+[odmowa]
+kod = "pit.zwolnienie_brak_odpowiedzi"
+pole = "senior.ubezpieczony"
+z = ["dane.senior.data_urodzenia", "dane.senior.pobiera_swiadczenie", "dane.zwolnione_u_platnikow", "dane.przychody.0.kwota"]
+podstawy = [1]
+[autor]
+sesja = "E53-PitZwolnienieA"
+dzien = 2027-01-02

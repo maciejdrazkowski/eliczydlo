@@ -29,32 +29,18 @@ jednostka = "art. 31b ust. 4"
 cytat = "Przepisów ust. 1 i 2 nie stosuje się, jeżeli do przeliczenia kwot stosowanych do określenia podstawy opodatkowania wyrażonych w walucie obcej podatnik wybrał zasady przeliczenia, o których mowa w art. 31a ust. 2a."
 
 [[rachunek]]
-krok = "dochodowa"
-dzialanie = "ustal"
-z = ["dane.zasada", "dane.transakcja_w_dochodowym", "dane.przychod"]
-wynik = true
-podstawy = [1]
-
-[[rachunek]]
-krok = "opust_z_korekty_wylaczony"
-dzialanie = "ustal"
-z = ["dane.zmiana", "dane.kurs_z_korekty"]
-wynik = true
-podstawy = [2]
-
-[[rachunek]]
 krok = "dzien_odniesienia"
-dzialanie = "przyjmij"
-z = ["dane.przychod"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.przychod", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany"]
 wynik = 2027-03-18
-podstawy = [1]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "zasada_kursu"
-dzialanie = "przyjmij"
-z = ["dane.zasada"]
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.obowiazek", "dane.faktura", "dane.przychod", "dane.transakcja_w_dochodowym", "dane.zmiana", "dane.kurs_z_korekty", "dane.kurs_celny_wybrany"]
 wynik = "PODATEK_DOCHODOWY"
-podstawy = [1]
+podstawy = [1, 2]
 
 [ustalenia]
 dzien_odniesienia = 2027-03-18

@@ -46,3 +46,17 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B29"
+dzien = 2027-01-02
+skrot = "5427a9473b2a7ce9e1eee933359a343da1643d544f3f79190d6fee84334511a5"
+podstawy = ["DU/1991/350 art. 26ea ust. 1 pkt 1 i 2"]
+rachunek = "Ryczałt nie jest w art. 26ea ust. 1 (tylko art. 27 ust. 1 i art. 30c); kwota nie liczona."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_zwrot_ryczalt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26e ust. 1. Tylko drugi rachunek podaje: DU/1991/350 art. 26ea ust. 1 pkt 1 i 2."

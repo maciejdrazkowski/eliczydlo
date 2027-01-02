@@ -114,3 +114,19 @@ fikcja = 2026-12-28
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B23"
+dzien = 2027-01-02
+skrot = "7e479c0a63b88fc29dac1d046357725d389f58bfc1cb65c21fcedd81ff5df599"
+podstawy = ["DU/2016/1947 art. 35e ust. 10 pkt 1–2", "DU/2020/2320 art. 155 ust. 1 i ust. 11"]
+rachunek = "Umieszczenie 2026-12-14; brak odbioru, więc z upływem ostatniego dnia okresu 2026-12-28 (art. 35e ust. 10 pkt 2)."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2026-12-28
+"zalozone" = true
+"fikcja" = 2026-12-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2; DU/2020/2320 art. 41 ust. 1 pkt 3; DU/2020/2320 art. 42 ust. 2. Tylko drugi rachunek podaje: DU/2016/1947 art. 35e ust. 10 pkt 1–2; DU/2020/2320 art. 155 ust. 1 i ust. 11."

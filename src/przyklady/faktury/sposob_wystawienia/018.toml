@@ -114,3 +114,21 @@ mozna_offline = false
 [autor]
 sesja = "132-P4-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B19"
+dzien = 2027-01-02
+skrot = "1f4032b82b9c56aa7d0f65d51a881229bdb75f7c7a32a984e26c9deccf50a5da"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 4", "DU/2004/535 art. 106ga ust. 3", "DU/2004/535 art. 106ga ust. 4"]
+rachunek = "Wyłączenie z art. 106ga ust. 2 pkt 4 (nabywca osoba fizyczna nieprowadząca działalności): brak obowiązku; faktura poza KSeF (ust. 3) albo dobrowolnie ustrukturyzowana (ust. 4)."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = true
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 3."
