@@ -1,0 +1,20 @@
+"""Usługa modułu zus: publiczne funkcje tytułu podlegania, kody odmów i zobowiązania dla spisu."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from eliczydlo.moduly.zus.reguly import KODY_ODMOW
+from eliczydlo.moduly.zus.usluga_tytul import podglad_zapisz_rodzaj_renty, podleganie, zapisz_rodzaj_renty
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.zobowiazanie import Zobowiazanie
+
+__all__ = ["KODY_ODMOW", "podglad_zapisz_rodzaj_renty", "podleganie", "zapisz_rodzaj_renty", "zobowiazania"]
+
+# Każdy krok, który ma zobowiązania właściciela, dopisuje tu swoją część. Na tym kroku nie ma żadnej.
+CZESCI: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = ()
+
+
+def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+    return tuple(zobowiazanie for czesc in CZESCI for zobowiazanie in czesc(k, okres))

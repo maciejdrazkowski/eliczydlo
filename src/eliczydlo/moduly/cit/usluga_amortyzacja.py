@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from eliczydlo.moduly.cit.dane_amortyzacja import (
@@ -10,12 +11,14 @@ from eliczydlo.moduly.cit.dane_amortyzacja import (
     DaneStawkiWykazu,
     DaneZmianyStawki,
 )
+from eliczydlo.moduly.cit.dane_wartosc_poczatkowa import DanePrzyjeciaCit, DaneUlepszeniaCit
 from eliczydlo.moduly.cit.reguly_stawki_amortyzacji import (
     WYBOR_STAWKA_INDYWIDUALNA,
     WYBOR_STAWKA_WNIP,
     WYBOR_STAWKA_WYKAZU,
     WYBOR_ZMIANA_STAWKI,
 )
+from eliczydlo.moduly.cit.reguly_wartosc_poczatkowa import WYBOR_KWALIFIKACJA, WYBOR_ULEPSZENIE, WYBOR_WARTOSC
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.podstawa import Tabela, WierszTabeli
@@ -57,3 +60,18 @@ def wiersze_wykazu(tabela: Tabela, symbol: str) -> tuple[WierszTabeli, ...]:
         if trafienia:
             return trafienia
     return ()
+
+
+def wartosc_i_kwalifikacja(k: Kontekst, dane: DanePrzyjeciaCit) -> tuple[Obliczenie, Obliczenie]:
+    """Wartość początkowa, a potem kwalifikacja z tą wartością.
+
+    Pole `kwalifikacja.wartosc_poczatkowa` podane przez wołającego jest pomijane, bo wartość liczy się tutaj.
+    """
+    dzien = dane.kwalifikacja.data_przyjecia
+    wartosc = _licz(k, WYBOR_WARTOSC, dane.wartosc, dzien)
+    kwalifikacja = replace(dane.kwalifikacja, wartosc_poczatkowa=wartosc.kwota("wartosc_poczatkowa").wartosc)
+    return wartosc, _licz(k, WYBOR_KWALIFIKACJA, kwalifikacja, dzien)
+
+
+def ulepszenie(k: Kontekst, dane: DaneUlepszeniaCit, dzien: date) -> Obliczenie:
+    return _licz(k, WYBOR_ULEPSZENIE, dane, dzien)

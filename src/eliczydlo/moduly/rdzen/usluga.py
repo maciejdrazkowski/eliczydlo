@@ -105,6 +105,14 @@ from eliczydlo.moduly.rdzen.usluga_zawiazanie import (
     zapisz_zawiazanie as zapisz_zawiazanie,
     zawiazanie as zawiazanie,
 )
+from eliczydlo.moduly.rdzen import usluga_kapital, usluga_uchwaly_kapital
+from eliczydlo.moduly.rdzen.usluga_kapital import (
+    kapital_zakladowy as kapital_zakladowy,
+    sprawdz_wyplate as sprawdz_wyplate,
+    umorzone_z_zysku as umorzone_z_zysku,
+    umowa_z_wzorca as umowa_z_wzorca,
+)
+from eliczydlo.moduly.rdzen.usluga_uchwaly_kapital import wymagaj_uchwaly as wymagaj_uchwaly
 from eliczydlo.moduly.rdzen.usluga_kurs import (
     cofnij_kurs as cofnij_kurs,
     cofnij_kurs_nbp as cofnij_kurs_nbp,
@@ -217,6 +225,8 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_dzialalnosc.KODY_ODMOW,
     *usluga_zlozenia.KODY_ODMOW,
     *usluga_zawiazanie.KODY_ODMOW,
+    *usluga_kapital.KODY_ODMOW,
+    *usluga_uchwaly_kapital.KODY_ODMOW,
     *usluga_niewyplacalnosc.KODY_ODMOW,
     *usluga_koniec.KODY_ODMOW,
     *KODY_ODMOW_ODTWORZENIA,

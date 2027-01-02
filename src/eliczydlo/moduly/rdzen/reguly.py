@@ -7,7 +7,7 @@ from typing import Never
 from eliczydlo.moduly.rdzen import reguly_likwidacja, reguly_regon, reguly_reorganizacja, reguly_udzialy_podatek
 from eliczydlo.moduly.rdzen import reguly_dzialalnosc, reguly_firma, reguly_odpady, reguly_wycena, reguly_wystapienie
 from eliczydlo.moduly.rdzen import reguly_koniec, reguly_niewyplacalnosc, reguly_obowiazki, reguly_uchwaly
-from eliczydlo.moduly.rdzen import reguly_zawiazanie
+from eliczydlo.moduly.rdzen import reguly_kapital, reguly_zawiazanie
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -29,6 +29,8 @@ WYBORY: tuple[Wybor[Never], ...] = (
     reguly_zawiazanie.TERMIN_ZGLOSZENIA,
     reguly_zawiazanie.TERMINY_WPISU,
     reguly_uchwaly.W_UCHWALA,
+    reguly_kapital.W_STRUKTURA_KAPITALU,
+    reguly_kapital.W_WYPLATA_WSPOLNIKOWI,
 )
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -45,4 +47,5 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_wycena.KODY_ODMOW,
     *reguly_zawiazanie.KODY_ODMOW,
     *reguly_uchwaly.KODY_ODMOW,
+    *reguly_kapital.KODY_ODMOW,
 )

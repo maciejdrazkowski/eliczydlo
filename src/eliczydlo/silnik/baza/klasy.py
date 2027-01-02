@@ -236,6 +236,8 @@ TABELE: dict[str, OpisTabeli] = {
     "uchwala_wspolnikow": OpisTabeli(
         Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),), dopinane=("wpisano_do_ksiegi",)
     ),
+    # Stan początkowy, podwyższenie, obniżenie i umorzenie. Wycofany wpis zostaje w tabeli.
+    "zmiana_kapitalu": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
     "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
@@ -412,6 +414,8 @@ TABELE: dict[str, OpisTabeli] = {
     "umowa_placowa": OpisTabeli(
         Klasa.OKNO, "place", klucz_okna=("umowa_nr",), wlasne=("trg_umowa_placowa_nr",)
     ),
+    # Zwolnienia art. 21 przypięte do umowy, nie do okna. Wycofanie ustawia `wycofano`, wiersz zostaje.
+    "umowa_zwolnienie_art21": OpisTabeli(Klasa.KARTOTEKA, "place"),
     # Klasa STAN, a nie OKNO: OKNO zakazuje usuwania, a usunięcie pustego ostatniego roku jest celem.
     # Nakładanie lat pisze migracja ręcznie, jak w `okres_zawieszenia`.
     "okres_obrotowy": OpisTabeli(

@@ -240,6 +240,34 @@ odczytano_z = "DU/2026/554"
 wartosc = "0.25"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 51" }]
 
+[[fakt]]
+klucz = "cit.samochod_limit_ubezpieczenia"
+nazwa = "Limit wartości samochodu przy składce na ubezpieczenie, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1 pkt 49 ustawy o CIT (składki na ubezpieczenie samochodu osobowego)"
+
+# Tekst DU/2026/554: pkt 49 zawiera kwotę 150 000 zł, stan prawny tekstu od 18.03.2026.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "150000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 49" }]
+
+# Podział limitu według emisji dla samochodów wprowadzonych od 1.01.2026, DU/2021/2269 art. 41 pkt 4 i art. 30.
+[[okres]]
+klucz = "cit.samochod_podzial_emisji"
+nazwa = "Podział limitu samochodu według emisji CO2, samochody wprowadzone od 1.01.2026, CIT"
+gdzie_szukac = "art. 16 ust. 1 pkt 4 ustawy o CIT w brzmieniu z DU/2021/2269 art. 41 pkt 4 (od 1.01.2026), art. 30 tej ustawy dla wcześniejszych pojazdów"
+
+[[okres.wersja]]
+od = 2026-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2021/2269", jednostka = "art. 41 pkt 4" }
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4" }, { eli = "DU/2021/2269", jednostka = "art. 30" }]
+
 [[termin]]
 klucz = "cit.zle_dlugi_dni"
 nazwa = "Liczba dni od terminu płatności dla złych długów CIT"
@@ -1564,3 +1592,69 @@ od = 2027-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 6" }
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16i ust. 9" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 8" }]
+
+# Kwalifikacja składnika i wartość początkowa, art. 16d i 16f: próg 10 000 zł, z tekstu DU/1992/86 tj. DU/2026/554.
+[[fakt]]
+klucz = "cit.niska_wartosc_prog"
+nazwa = "Próg wartości początkowej, do którego składnik można zaliczyć od razu do kosztów, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16d ust. 1 i art. 16f ust. 3 ustawy o CIT (wartość początkowa nie przekracza 10 000 zł)"
+
+# Stary rejestr: od 2025-01-17 do bez końca.
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16d ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 16f ust. 3" }]
+
+[[fakt]]
+klucz = "cit.srodek_okres_uzywania"
+nazwa = "Przewidywany okres używania, od którego składnik jest środkiem trwałym, CIT"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16a ust. 1 i art. 16b ust. 1 ustawy o CIT (okres używania dłuższy niż rok)"
+
+# Stary rejestr: od 2025-01-17 do bez końca.
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "12"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16a ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 16b ust. 1" }]
+
+# Ulepszenie środka trwałego, art. 16g ust. 13: progi sumy wydatków w roku i ceny pojedynczej części.
+[[fakt]]
+klucz = "cit.ulepszenie_prog"
+nazwa = "Próg sumy wydatków na ulepszenie środka trwałego w roku podatkowym, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16g ust. 13 ustawy o CIT (suma wydatków na ulepszenie w roku przekracza 10 000 zł)"
+
+# Stary rejestr: od 2025-01-17 do bez końca.
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16g ust. 13" }]
+
+[[fakt]]
+klucz = "cit.ulepszenie_czesc_prog"
+nazwa = "Próg jednostkowej ceny części składowej lub peryferyjnej przy ulepszeniu, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16g ust. 13 ustawy o CIT (cena części ponad 10 000 zł wlicza się do ulepszenia)"
+
+# Stary rejestr: od 2025-01-17 do bez końca.
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16g ust. 13" }]

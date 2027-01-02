@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import tomllib
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.moduly.rdzen.dane import Motyw, WynikMotywu, WynikSkrotow, ZalozonaFirma
 from eliczydlo.moduly.rdzen.przepisy import BrakPrzepisu, WynikBrakow
 from eliczydlo.moduly.rdzen.dane_historia import StronaHistorii
+from eliczydlo.moduly.rdzen.dane_kapital import ZapisanyKapital
 from eliczydlo.moduly.rdzen.dane_kopie import StanKopii
 from eliczydlo.moduly.rdzen.dane_zapisy import ListaWpisow
 from eliczydlo.przepisy.zbior import AKTY_PLIK
@@ -425,5 +427,36 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         teksty=(("obliczenie_id", "999"), ("sposob", "WNIOSEK_ZLOZONY"), ("dzien", "2027-01-20")),
         wynik=None,
         kod_odmowy="rdzen.brak_ostrzezenia",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kapital_poczatkowy_zapisz",
+        opis="Kapitał 5000 zł od 1.01.2025: wpis dostaje numer 1.",
+        przygotuj=_bez_stanu,
+        teksty=(("dzien", "2025-01-01"), ("kapital", "5000")),
+        wynik=ZapisanyKapital(id=1, dzien=date(2025, 1, 1), kapital=Decimal("5000")),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kapital_poczatkowy_zapisz",
+        opis="Kapitał 0 zł: zapis odmawia, bo kapitał musi być większy od zera.",
+        przygotuj=_bez_stanu,
+        teksty=(("dzien", "2025-01-01"), ("kapital", "0")),
+        wynik=None,
+        kod_odmowy="rdzen.kapital_zero",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.kapital_poczatkowy_wycofaj",
+        opis="Nie ma wpisu kapitału o numerze 999, więc cofnięcie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(("id", "999"), ("powod", "pomyłka")),
+        wynik=None,
+        kod_odmowy="rdzen.kapital_poczatkowy_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.wyplata_sprawdz",
+        opis="Nie ma zapisanego kapitału zakładowego, więc sprawdzenie wypłaty odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(("tytul", "DYWIDENDA"), ("dzien", "2026-06-30"), ("kwota", "1000"), ("aktywa_netto", "25000")),
+        wynik=None,
+        kod_odmowy="rdzen.brak_kapitalu",
     ),
 )

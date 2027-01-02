@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from eliczydlo.moduly.vat.reguly_import import KODY_ODMOW as KODY_ODMOW_IMPORTU
 from eliczydlo.moduly.vat.usluga_import import sprawdz_import, wymagaj_importu
+from eliczydlo.moduly.vat.usluga_kasowa import (
+    KODY_ODMOW as KODY_ODMOW_KASOWA,
+    kasowa_obowiazek as kasowa_obowiazek,
+    maly_podatnik as maly_podatnik,
+    zapisz_sprzedaz_brutto as zapisz_sprzedaz_brutto,
+)
 from eliczydlo.moduly.vat.usluga_kurs import dzien_kursu, moment_media_najem, zmien_zasade_kursu
 from eliczydlo.moduly.vat.usluga_moment import adnotacje, moment
 from eliczydlo.moduly.vat.usluga_odliczenie import okres_korekty_zakupu
@@ -40,12 +46,15 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_POJAZDU,
     *KODY_ODMOW_STANU_UE,
     *KODY_ODMOW_REJESTRACJI,
+    *KODY_ODMOW_KASOWA,
 )
 
 __all__ = [
     "KODY_ODMOW",
     "adnotacje",
     "dzien_kursu",
+    "kasowa_obowiazek",
+    "maly_podatnik",
     "moment",
     "moment_media_najem",
     "moment_wdt",
@@ -59,6 +68,7 @@ __all__ = [
     "sprawdz_import",
     "sprawdz_vat_r",
     "sprawdz_zmiane_danych",
+    "zapisz_sprzedaz_brutto",
     "zapisz_zdarzenie",
     "zdarzenia_vat_r",
     "zmien_status_vat",

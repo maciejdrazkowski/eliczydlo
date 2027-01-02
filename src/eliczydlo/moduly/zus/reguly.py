@@ -5,6 +5,7 @@ from __future__ import annotations
 from eliczydlo.moduly.zus.dane_korekta import DaneKorekty
 from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego, DaneTerminu, DaneTerminuMzp, DaneZgloszenia
+from eliczydlo.moduly.zus.dane_tytul import DaneOkresuTytulu, DaneZbiegu
 from eliczydlo.moduly.zus.dane_zdrowotna import DaneKwotowe, DaneSkladkiDochodowej, DaneSkladkiRyczaltowej, DaneZwolnienia
 from eliczydlo.moduly.zus.reguly_korekta import KOD_DEKLAROWANA_BEZ_KOREKTY, WYBOR_KOREKTY
 from eliczydlo.moduly.zus.reguly_naleznosci import (
@@ -14,6 +15,7 @@ from eliczydlo.moduly.zus.reguly_naleznosci import (
     WYBOR_ZWROTU,
 )
 from eliczydlo.moduly.zus.reguly_terminy import WYBOR_CHOROBOWEGO, WYBOR_MZP, WYBOR_SKLADEK, WYBOR_ZGLOSZENIA
+from eliczydlo.moduly.zus.reguly_tytul import WYBOR_OKRESU_TYTULU, WYBOR_ZBIEGU
 from eliczydlo.moduly.zus.reguly_zdrowotna import (
     ZDROWOTNA_KWOTOWA,
     ZDROWOTNA_MIESIAC,
@@ -48,6 +50,12 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.zdrowotna_kwota_ujemna",
     "zus.zdrowotna_okres_wpisu",
     "zus.zdrowotna_poprzedni_rok_okres",
+    "zus.brak_dnia_zlecenia",
+    "zus.brak_wyboru_tytulu",
+    "zus.brak_prawa_do_swiadczenia",
+    "zus.brak_rodzaju_renty",
+    "zus.brak_odpowiedzi",
+    "zus.chorobowe_bez_obowiazku",
     KOD_DEKLAROWANA_BEZ_KOREKTY,
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
     KOD_ZWROT_PRZEDAWNIONY,
@@ -64,10 +72,14 @@ WYBORY: tuple[
     | Wybor[DaneSkladkiRyczaltowej]
     | Wybor[DaneKorekty]
     | Wybor[DanePrzedawnienia]
-    | Wybor[DaneZwrotu],
+    | Wybor[DaneZwrotu]
+    | Wybor[DaneOkresuTytulu]
+    | Wybor[DaneZbiegu],
     ...,
 ] = (
     WYBOR_SKLADEK,
+    WYBOR_OKRESU_TYTULU,
+    WYBOR_ZBIEGU,
     WYBOR_ZGLOSZENIA,
     WYBOR_MZP,
     WYBOR_CHOROBOWEGO,

@@ -38,6 +38,7 @@ from eliczydlo.moduly.pcc import reguly as pcc_reguly
 from eliczydlo.moduly.pcc import usluga as pcc_usluga
 from eliczydlo.moduly.zus import operacje as zus_operacje
 from eliczydlo.moduly.zus import reguly as zus_reguly
+from eliczydlo.moduly.zus import usluga as zus_usluga
 from eliczydlo.moduly.pit import operacje as pit_operacje
 from eliczydlo.moduly.pit import reguly as pit_reguly
 from eliczydlo.moduly.pit import reguly_zagranica as pit_zagranica
@@ -84,7 +85,7 @@ WYBORY_MODULOW: tuple[tuple[Wybor[Never], ...], ...] = (
 )
 KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     pcc_reguly.KODY_ODMOW,
-    zus_reguly.KODY_ODMOW,
+    zus_usluga.KODY_ODMOW,
     faktury_reguly.KODY_ODMOW,
     faktury_usluga_komunikaty.KODY_ODMOW,
     pit_reguly.KODY_ODMOW,
@@ -129,6 +130,7 @@ ZRODLA_ZOBOWIAZAN_MODULOW: tuple[tuple[ZrodloZobowiazan, ...], ...] = (
     (ZrodloZobowiazan("rdzen", rdzen_usluga.zobowiazania),),
     (ZrodloZobowiazan("vat", vat_usluga_rejestracja.zobowiazania_vat_r),),
     (ZrodloZobowiazan("cit", cit_usluga.zobowiazania),),
+    (ZrodloZobowiazan("zus", zus_usluga.zobowiazania),),
 )
 ZRODLA_TERMINOW_MODULOW: tuple[tuple[ZrodloTerminow, ...], ...] = (
     (ZrodloTerminow("cit", cit_usluga.termin_platnosci),),

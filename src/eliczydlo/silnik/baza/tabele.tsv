@@ -161,6 +161,7 @@ doradca_przyjecie|DZIENNIK|doradca
 zawiazanie_spolki|KARTOTEKA|rdzen
 dane_spolki|OKNO|rdzen
 uchwala_wspolnikow|DECYZJA|rdzen
+zmiana_kapitalu|KARTOTEKA|rdzen
 czlonek_zarzadu|KARTOTEKA|rdzen
 zmiana_kapitalu|KARTOTEKA|rdzen
 zmiana_kapitalu_udzial|KARTOTEKA|rdzen

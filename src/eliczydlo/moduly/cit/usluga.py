@@ -6,6 +6,7 @@ from eliczydlo.moduly.cit.odpowiedzi import czesciowe, odpowiedzi, zapisz_odpowi
 from eliczydlo.moduly.cit.usluga_pozyczki import KODY_ODMOW as KODY_ODMOW_POZYCZKI
 from eliczydlo.moduly.cit.usluga_rok import KODY_ODMOW as KODY_ODMOW_ROK
 from eliczydlo.moduly.cit.usluga_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
+from eliczydlo.moduly.cit.usluga_samochody import KODY_ODMOW as KODY_ODMOW_SAMOCHOD
 from eliczydlo.moduly.cit.usluga_rok import (
     data_zlozenia_zeznania,
     daty_zeznan,
@@ -21,7 +22,13 @@ from eliczydlo.moduly.cit.usluga_stawka import sprawdz_malego
 from eliczydlo.moduly.cit.usluga_terminy import termin_platnosci, zobowiazania
 from eliczydlo.moduly.cit.usluga_uproszczenia_tp import pozyczka_uproszczona, uslugi_niskiej_wartosci
 
-KODY_ODMOW: tuple[str, ...] = (*KODY_ODMOW_POZYCZKI, *KODY_ODMOW_ROK, *KODY_ODMOW_STAWKA, *KODY_ODMOW_ROZNICE)
+KODY_ODMOW: tuple[str, ...] = (
+    *KODY_ODMOW_POZYCZKI,
+    *KODY_ODMOW_ROK,
+    *KODY_ODMOW_STAWKA,
+    *KODY_ODMOW_ROZNICE,
+    *KODY_ODMOW_SAMOCHOD,
+)
 
 __all__ = [
     "KODY_ODMOW",

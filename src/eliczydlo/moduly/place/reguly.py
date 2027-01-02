@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Never
 
 from eliczydlo.moduly.place.reguly_fundusze import WYBOR_FUNDUSZY
+from eliczydlo.moduly.place.reguly_kadry import WYBOR_BADAN, WYBOR_REGULAMINOW
 from eliczydlo.moduly.place.reguly_pozycja import WYBOR_MINIMUM_GODZINOWE, WYBOR_MINIMUM_MIESIECZNE, WYBOR_POZYCJI
 from eliczydlo.moduly.place.reguly_skladki import SKLADKI_SPOLECZNE
 from eliczydlo.moduly.place.reguly_student import WYBOR_STUDENTA
@@ -32,6 +33,11 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.kontrakt_menedzerski",
     "place.brak_umowy",
     "place.brak_wymiaru",
+    "place.zwolnienie_mlodzi",
+    "place.zwolnienie_rok",
+    "place.zwolnienie_rok_brak",
+    "place.zwolnienie_dane",
+    "place.brak_zwolnienia",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -42,4 +48,6 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_POZYCJI,
     WYBOR_MINIMUM_GODZINOWE,
     WYBOR_MINIMUM_MIESIECZNE,
+    WYBOR_REGULAMINOW,
+    WYBOR_BADAN,
 )

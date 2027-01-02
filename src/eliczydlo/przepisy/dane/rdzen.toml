@@ -1439,3 +1439,46 @@ wiersze = [
   { kod = "zmiana_umowy", nazwa = "Dwie trzecie głosów: zmiana umowy, rozwiązanie, zbycie przedsiębiorstwa", licznik = "2", mianownik = "3" },
   { kod = "zmiana_przedmiotu", nazwa = "Trzy czwarte głosów: istotna zmiana przedmiotu działalności", licznik = "3", mianownik = "4" },
 ]
+
+# Kapitał zakładowy i udziały spółki z o.o.: KSH DU/2000/1037 (t.j. DU/2024/18), od 5.12.2023.
+[[fakt]]
+klucz = "rdzen.kapital_zakladowy_minimum"
+nazwa = "Najniższy kapitał zakładowy spółki z o.o."
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "5000"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 154 § 1" }]
+
+[[fakt]]
+klucz = "rdzen.udzial_wartosc_minimum"
+nazwa = "Najniższa wartość nominalna udziału w spółce z o.o."
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "50"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 154 § 2" }]
+
+[[fakt]]
+klucz = "rdzen.glosow_na_udzial_maks"
+nazwa = "Największa liczba głosów na udział przy uprzywilejowaniu"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "3"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 174 § 4" }]

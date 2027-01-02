@@ -45,3 +45,16 @@ FGSP_10 = Podstawa("DU/2006/1121", "art. 10")
 MW_8A_1 = Podstawa("DU/2002/1679", "art. 8a ust. 1")
 MW_8A_2 = Podstawa("DU/2002/1679", "art. 8a ust. 2")
 MW_8D = Podstawa("DU/2002/1679", "art. 8d")
+
+# Kodeks pracy: regulaminy płacowe, badania wstępne i dopuszczenie do pracy (tekst DU/1974/141, DU/2026/1245).
+KP_77_2_1 = Podstawa("DU/1974/141", "art. 77(2) § 1")
+KP_94_3A_1 = Podstawa("DU/1974/141", "art. 94(3a) § 1")
+KP_229_1 = Podstawa("DU/1974/141", "art. 229 § 1")
+KP_229_1_1 = Podstawa("DU/1974/141", "art. 229 § 1(1) pkt 1")
+KP_229_4 = Podstawa("DU/1974/141", "art. 229 § 4")
+KP_229_6 = Podstawa("DU/1974/141", "art. 229 § 6")
+# Ustawa o zmianie Kodeksu pracy w zakresie mobbingu: tekst DU/2026/1046 nie jest jeszcze w akty-eli.
+USTAWA_MOBBING_6 = Podstawa("DU/2026/1046", "art. 6")
+# Zwolnienia z art. 21 ust. 1 PIT i rok po powrocie z art. 31a ust. 8.
+PIT_21_1_148 = Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148")
+PIT_31A_8 = Podstawa("DU/1991/350", "art. 31a ust. 8")

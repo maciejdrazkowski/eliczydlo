@@ -1069,3 +1069,107 @@ wiersze = [
   { kod = "powolanie", nazwa = "osoba powołana, członek zarządu", symbol = "2250" },
 ]
 zbior = ["W2-088"]
+
+# Informacja o warunkach zatrudnienia najpóźniej w 7. dniu od dopuszczenia do pracy, art. 29 § 3 pkt 1 KP.
+[[termin]]
+klucz = "place.termin_informacji_o_warunkach"
+nazwa = "Informacja o warunkach zatrudnienia, liczona od dnia dopuszczenia do pracy"
+gdzie_szukac = "art. 29 § 3 pkt 1 Kodeksu pracy (DU/1974/141), tekst DU/2026/1245"
+
+[[termin.wersja]]
+od = 2026-11-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 29 § 3 pkt 1" }]
+
+# Akta osobowe przechowuje się do końca roku, w którym minęło 10 lat od ustania zatrudnienia, art. 94 pkt 9b KP.
+[[termin]]
+klucz = "place.termin_przechowania_akt"
+nazwa = "Przechowywanie akt osobowych, liczone od dnia ustania zatrudnienia"
+gdzie_szukac = "art. 94 pkt 9b Kodeksu pracy (DU/1974/141), tekst DU/2026/1245"
+
+[[termin.wersja]]
+od = 2026-11-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wzor = { typ = "data_roku", lat_po = 10, miesiac = 12, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 94 pkt 9b" }]
+
+# Regulamin wynagradzania od 50 pracowników, art. 77(2) § 1 KP.
+[[fakt]]
+klucz = "place.prog_regulamin_wynagradzania"
+nazwa = "Liczba pracowników, od której pracodawca ustala regulamin wynagradzania"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 77(2) § 1 Kodeksu pracy (DU/1974/141), tekst DU/2026/1245"
+
+[[fakt.wersja]]
+od = 2026-11-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "50"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 77(2) § 1" }]
+
+# Regulamin przeciwdziałania mobbingowi od 10 pracowników, wprowadzony ustawą DU/2026/1046 art. 6.
+[[fakt]]
+klucz = "place.prog_regulamin_mobbing"
+nazwa = "Liczba pracowników, od której pracodawca ma regulamin przeciwdziałania mobbingowi"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 94(3a) § 1 Kodeksu pracy w brzmieniu DU/2026/1046; tekst DU/2026/1046 nie jest w akty-eli"
+
+[[fakt.wersja]]
+od = 2026-11-05
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1046", jednostka = "art. 6" }
+wartosc = "10"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 94(3a) § 1" }]
+
+# Regulamin mobbingu dostosowuje się w 6 miesięcy od wejścia w życie ustawy DU/2026/1046 (5.11.2026), art. 4 tej ustawy.
+[[termin]]
+klucz = "place.termin_regulamin_mobbing"
+nazwa = "Regulamin przeciwdziałania mobbingowi, liczony od 5.11.2026"
+gdzie_szukac = "DU/2026/1046 art. 4; tekst DU/2026/1046 nie jest w akty-eli"
+
+[[termin.wersja]]
+od = 2026-11-05
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1046", jednostka = "art. 6" }
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2026/1046", jednostka = "art. 4" }]
+
+# Przerwa między umowami, po której ponowne przyjęcie na to samo stanowisko wymaga badań wstępnych, art. 229 § 1(1) pkt 1 KP.
+[[fakt]]
+klucz = "place.badania_przerwa"
+nazwa = "Przerwa w dniach, po której przyjęcie na to samo stanowisko wymaga badań wstępnych"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 229 § 1(1) pkt 1 Kodeksu pracy (DU/1974/141), tekst DU/2026/1245"
+
+[[fakt.wersja]]
+od = 2026-11-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "30"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 229 § 1(1) pkt 1" }]
+
+# Miesiąc na odwołanie od decyzji inspektora pracy. Doręczona 10.07.2026 daje 10.08.2026, 15.07.2026 daje 17.08.2026 (następny dzień roboczy).
+[[termin]]
+klucz = "place.zgloszenie_umowy_miesiac"
+nazwa = "Miesiąc na odwołanie od decyzji inspektora pracy o istnieniu stosunku pracy"
+gdzie_szukac = "art. 477(7b) § 1 KPC (DU/2026/473); przesunięcie: art. 165 § 1 KPC (DU/2026/468) i art. 115 KC (DU/2026/795)"
+
+[[termin.wersja]]
+od = 2026-07-08
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/473", jednostka = "art. 20" }
+wzor = { typ = "po_miesiacach", liczba = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2026/473", jednostka = "art. 477(7b) § 1" }, { eli = "DU/2026/468", jednostka = "art. 165 § 1" }, { eli = "DU/2026/795", jednostka = "art. 115" }]

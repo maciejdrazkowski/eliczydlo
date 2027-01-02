@@ -6,6 +6,7 @@ from datetime import date
 from typing import Never
 
 from eliczydlo.moduly.place import usluga_umowy as usluga
+from eliczydlo.moduly.place.operacje_kadry import OPERACJE_KADRY, OperacjaKadry
 from eliczydlo.moduly.place.dane_umowa import (
     DodajUmowe,
     InnyTytul,
@@ -140,6 +141,7 @@ type OperacjaPlace = (
     Operacja[PokazUmowy, ListaUmow, WierszUmowy, Never]
     | Operacja[DodajUmowe, ZapisanaUmowa, Never, Never]
     | Operacja[ZmienUmowe, ZapisanaUmowa, Never, Never]
+    | OperacjaKadry
 )
 
 OPERACJE: tuple[OperacjaPlace, ...] = (
@@ -215,4 +217,5 @@ OPERACJE: tuple[OperacjaPlace, ...] = (
         # Formularz ma więcej niż osiem pól, więc pokazuje go osobny ekran, a nie generyczny formularz.
         ekran="/place/umowa",
     ),
+    *OPERACJE_KADRY,
 )

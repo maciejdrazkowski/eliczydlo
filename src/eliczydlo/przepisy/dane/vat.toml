@@ -177,6 +177,15 @@ gdzie_szukac = "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)"
 
 # Stary rejestr: od 2026-01-01 do bez końca.
 [[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. a" }]
+
+[[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1263"
@@ -192,6 +201,15 @@ odnawiane = "nie"
 gdzie_szukac = "art. 2 pkt 25 lit. b ustawy o VAT (45 000 euro)"
 
 # Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+wartosc = "45000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. b" }]
+
 [[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -605,6 +623,16 @@ nazwa = "Liczba dni dla kasowego rozliczenia z nabywcą nieczynnym"
 gdzie_szukac = "art. 21 ust. 1 pkt 2 ustawy o VAT (180 dni dla nabywcy niebędącego czynnym podatnikiem)"
 
 # Stary rejestr: od 2004-05-01 do bez końca.
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+wzor = { typ = "po_dniach", liczba = 180 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 1 pkt 2" }]
+
 [[termin.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -1308,3 +1336,61 @@ odczytano_z = "DU/2025/775"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96 ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Mały podatnik: kurs euro do limitu bierze się z pierwszego dnia roboczego października poprzedniego roku (art. 2 pkt 25).
+[[termin]]
+klucz = "vat.maly_podatnik_dzien_kursu"
+nazwa = "Dzień kursu euro do limitu małego podatnika"
+gdzie_szukac = "art. 2 pkt 25 ustawy o VAT: średni kurs NBP na pierwszy dzień roboczy października poprzedniego roku"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = -3, dzien = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25" }]
+
+# Zawiadomienie o metodzie kasowej: do końca miesiąca poprzedzającego okres (art. 21 ust. 1).
+[[termin]]
+klucz = "vat.kasowa_zawiadomienie"
+nazwa = "Zawiadomienie o metodzie kasowej przed okresem"
+gdzie_szukac = "art. 21 ust. 1 ustawy o VAT (do końca miesiąca poprzedzającego okres)"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = -1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zawiadomienie o rezygnacji z metody kasowej: do końca kwartału, w którym ją stosowano (art. 21 ust. 3).
+[[termin]]
+klucz = "vat.kasowa_rezygnacja"
+nazwa = "Zawiadomienie o rezygnacji z metody kasowej"
+gdzie_szukac = "art. 21 ust. 3 ustawy o VAT (do końca kwartału, w którym stosowano metodę kasową)"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = -1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Najkrótszy okres stosowania metody kasowej przed rezygnacją: 12 miesięcy (art. 21 ust. 3).
+[[fakt]]
+klucz = "vat.kasowa_minimalny_okres"
+nazwa = "Najkrótszy okres stosowania metody kasowej przed rezygnacją"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 3 ustawy o VAT (12 miesięcy od wyboru metody kasowej)"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 3" }]

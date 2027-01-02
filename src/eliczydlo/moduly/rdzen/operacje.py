@@ -39,6 +39,7 @@ from eliczydlo.moduly.rdzen.operacje_profile import OPERACJE_PROFILU
 from eliczydlo.moduly.rdzen.operacje_zmiany_firmy import OPERACJE_ZMIANY_FIRMY
 from eliczydlo.moduly.rdzen.operacje_reorganizacja import OPERACJE_REORGANIZACJI
 from eliczydlo.moduly.rdzen.operacje_udzialy_podatek import OPERACJE_UDZIALOW
+from eliczydlo.moduly.rdzen.operacje_kapital import OPERACJE_KAPITALU
 from eliczydlo.moduly.rdzen.operacje_uchwaly import OPERACJE_UCHWAL
 from eliczydlo.moduly.rdzen.operacje_zawiazanie import OPERACJE_ZAWIAZANIA
 from eliczydlo.moduly.rdzen.operacje_o_programie import OPERACJE_O_PROGRAMIE
@@ -382,6 +383,7 @@ OPERACJE = (
     *OPERACJE_REORGANIZACJI,
     *OPERACJE_UDZIALOW,
     *OPERACJE_UCHWAL,
+    *OPERACJE_KAPITALU,
     *OPERACJE_ZAWIAZANIA,
     *OPERACJE_WYCENA,
     *OPERACJE_WERSJI,
