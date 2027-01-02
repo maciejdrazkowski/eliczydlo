@@ -37,11 +37,12 @@ from eliczydlo.moduly.rdzen.usluga_kapital import (
 )
 from eliczydlo.moduly.rdzen.usluga_uchwaly_kapital import wymagaj_uchwaly
 from eliczydlo.moduly.rdzen.usluga_zlozenia import zapisz_zdarzenie
-from eliczydlo.przepisy.zbior import wczytaj
+from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
@@ -63,7 +64,7 @@ _DZIEN = date(2026, 6, 30)
 
 
 @pytest.fixture(scope="module")
-def przepisy() -> object:
+def przepisy() -> ZbiorPrzepisow:
     return wczytaj()
 
 
@@ -104,8 +105,8 @@ def _kapital(
     )
 
 
-def _licz_kapital(dane: DaneKapitalu, dzien: date, przepisy: object) -> object:
-    return policz(W_STRUKTURA_KAPITALU, dane, cechy=_CECHY_ZOO, na_dzien=dzien, przepisy=przepisy)  # type: ignore[arg-type]
+def _licz_kapital(dane: DaneKapitalu, dzien: date, przepisy: ZbiorPrzepisow) -> Obliczenie:
+    return policz(W_STRUKTURA_KAPITALU, dane, cechy=_CECHY_ZOO, na_dzien=dzien, przepisy=przepisy)
 
 
 # Przykłady kapital/001 do 015: (opis, dane, dzień, oczekiwany wynik). Wynik to (suma udziałów, do zapasowego) albo kod odmowy.
@@ -164,7 +165,7 @@ _KAPITAL_PRZYKLADY: tuple[tuple[str, DaneKapitalu, date, tuple[str, str] | str],
     ids=[przyklad[0] for przyklad in _KAPITAL_PRZYKLADY],
 )
 def test_struktura_kapitalu_przyklady(
-    opis: str, dane: DaneKapitalu, dzien: date, oczekiwany: tuple[str, str] | str, przepisy: object
+    opis: str, dane: DaneKapitalu, dzien: date, oczekiwany: tuple[str, str] | str, przepisy: ZbiorPrzepisow
 ) -> None:
     if isinstance(oczekiwany, str) and oczekiwany not in ("przechodzi",):
         with pytest.raises(Odmowa) as blad:
@@ -175,18 +176,18 @@ def test_struktura_kapitalu_przyklady(
     if oczekiwany == "przechodzi":
         return
     suma, zapasowy = oczekiwany
-    assert obliczenie.kwota("suma_udzialow").wartosc == Decimal(suma)  # type: ignore[attr-defined]
-    assert obliczenie.kwota("do_zapasowego").wartosc == Decimal(zapasowy)  # type: ignore[attr-defined]
+    assert obliczenie.kwota("suma_udzialow").wartosc == Decimal(suma)
+    assert obliczenie.kwota("do_zapasowego").wartosc == Decimal(zapasowy)
 
 
-def test_udzialy_nierowne_wskazuje_drugi_pakiet(przepisy: object) -> None:
+def test_udzialy_nierowne_wskazuje_drugi_pakiet(przepisy: ZbiorPrzepisow) -> None:
     # Pole odmowy wskazuje pierwszy pakiet różny od pakietu 0 (K:3610).
     with pytest.raises(Odmowa) as blad:
         _licz_kapital(_kapital("7500", _pakiet(50, "100"), _pakiet(50, "50")), _DZIEN_UCHWALY, przepisy)
     assert blad.value.pole == "pakiety.1.wartosc_nominalna"
 
 
-def test_glosy_rozna_wartosc_wskazuje_pakiet_z_wieloma_glosami(przepisy: object) -> None:
+def test_glosy_rozna_wartosc_wskazuje_pakiet_z_wieloma_glosami(przepisy: ZbiorPrzepisow) -> None:
     # Gdy nominały są różne, pole odmowy wskazuje pakiet z więcej niż jednym głosem.
     dane = _kapital("7500", _pakiet(1, "5000"), _pakiet(1, "2500", glosy=2), jeden=True)
     with pytest.raises(Odmowa) as blad:
@@ -223,7 +224,7 @@ def test_wyplata_wspolnikowi_przyklady(
     kapital: str,
     dzien: date,
     oczekiwany: str | None,
-    przepisy: object,
+    przepisy: ZbiorPrzepisow,
 ) -> None:
     dane = DaneWyplaty(
         tytul=tytul,
@@ -233,22 +234,22 @@ def test_wyplata_wspolnikowi_przyklady(
     )
     if oczekiwany is not None:
         with pytest.raises(Odmowa) as blad:
-            policz(W_WYPLATA_WSPOLNIKOWI, dane, cechy=_CECHY_ZOO, na_dzien=dzien, przepisy=przepisy)  # type: ignore[arg-type]
+            policz(W_WYPLATA_WSPOLNIKOWI, dane, cechy=_CECHY_ZOO, na_dzien=dzien, przepisy=przepisy)
         assert blad.value.kod == oczekiwany
         return
-    obliczenie = policz(W_WYPLATA_WSPOLNIKOWI, dane, cechy=_CECHY_ZOO, na_dzien=dzien, przepisy=przepisy)  # type: ignore[arg-type]
-    assert obliczenie.kwota("po_wyplacie").wartosc == Decimal(aktywa) - Decimal(kwota)  # type: ignore[attr-defined]
+    obliczenie = policz(W_WYPLATA_WSPOLNIKOWI, dane, cechy=_CECHY_ZOO, na_dzien=dzien, przepisy=przepisy)
+    assert obliczenie.kwota("po_wyplacie").wartosc == Decimal(aktywa) - Decimal(kwota)
 
 
-def test_wyplata_po_wyplacie_przy_dywidendzie_19999_99(przepisy: object) -> None:
+def test_wyplata_po_wyplacie_przy_dywidendzie_19999_99(przepisy: ZbiorPrzepisow) -> None:
     dane = DaneWyplaty(
         tytul=TytulWyplatyZUdzialu.DYWIDENDA,
         kwota=Decimal("19999.99"),
         aktywa_netto=Decimal("25000"),
         kapital_zakladowy=Decimal("5000"),
     )
-    obliczenie = policz(W_WYPLATA_WSPOLNIKOWI, dane, cechy=_CECHY_ZOO, na_dzien=_DZIEN_UCHWALY, przepisy=przepisy)  # type: ignore[arg-type]
-    assert obliczenie.kwota("po_wyplacie").wartosc == Decimal("5000.01")  # type: ignore[attr-defined]
+    obliczenie = policz(W_WYPLATA_WSPOLNIKOWI, dane, cechy=_CECHY_ZOO, na_dzien=_DZIEN_UCHWALY, przepisy=przepisy)
+    assert obliczenie.kwota("po_wyplacie").wartosc == Decimal("5000.01")
 
 
 def _stan(k: Kontekst, dzien: date, kapital: str) -> int:
@@ -397,7 +398,7 @@ def test_zapis_wymaga_dnia_nie_z_przyszlosci(k: Kontekst) -> None:
     assert blad.value.kod == "rdzen.dzien_z_przyszlosci"
 
 
-def test_jdg_nie_liczy_kapitalu_zakladowego(przepisy: object) -> None:
+def test_jdg_nie_liczy_kapitalu_zakladowego(przepisy: ZbiorPrzepisow) -> None:
     # Wybór ZOO: dla JDG reguła nie liczy, bo kapitał zakładowy dotyczy spółki z o.o.
     with pytest.raises(Odmowa) as blad:
         policz(
@@ -405,6 +406,6 @@ def test_jdg_nie_liczy_kapitalu_zakladowego(przepisy: object) -> None:
             _kapital("5000", _pakiet(100, "50")),
             cechy=_CECHY_JDG,
             na_dzien=_DZIEN_UCHWALY,
-            przepisy=przepisy,  # type: ignore[arg-type]
+            przepisy=przepisy,
         )
     assert blad.value.kod == "rdzen.tylko_spolka_zoo"

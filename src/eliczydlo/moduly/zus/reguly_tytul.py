@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import date
+from enum import Enum, auto
 from typing import assert_never
 
-from eliczydlo.moduly.place.dane import Objecie
 from eliczydlo.moduly.zus.dane_kartoteka import RodzajUlgi
 from eliczydlo.moduly.zus.dane_tytul import DaneOkresuTytulu, DaneZbiegu, RodzajTytulu, Swiadczenie
 from eliczydlo.moduly.zus.podstawy import (
@@ -35,10 +35,17 @@ from eliczydlo.silnik.odmowa import Odmowa, Podstawa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Relacja, Rachunek
 from eliczydlo.silnik.slad import Kwota, Obliczenie
-from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
+from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 
 # Stan prawny od 1.01.2025, tak jak w pozostałych regułach składek właściciela.
 OD = date(2025, 1, 1)
+
+
+class Objecie(Enum):
+    # Obowiązek, dobrowolność albo brak tytułu dla emerytalnego i rentowego; wynik zbiegu, nie kartoteki.
+    BRAK = auto()
+    DOBROWOLNE = auto()
+    OBOWIAZKOWE = auto()
 
 
 def _podstawy_okresu(rodzaj: RodzajTytulu) -> tuple[Podstawa, ...]:
@@ -262,11 +269,13 @@ def brak_odpowiedzi(pole: str) -> Odmowa:
 WYBOR_OKRESU_TYTULU: Wybor[DaneOkresuTytulu] = Wybor(
     klucz="zus.okres_tytulu",
     od=OD,
+    dotyczy=(Podmiot.FIRMA,),
     wiersze=(Wiersz(gdy=Gdy(), regula=okres_tytulu, okno=Okno(OD, None)),),
 )
 
 WYBOR_ZBIEGU: Wybor[DaneZbiegu] = Wybor(
     klucz="zus.zbieg",
     od=OD,
+    dotyczy=(Podmiot.FIRMA,),
     wiersze=(Wiersz(gdy=Gdy(), regula=zbieg_tytulow, okno=Okno(OD, None)),),
 )

@@ -50,12 +50,14 @@ class OpisWiersza:
     tytul: str
     poziom: int
     skladniki: tuple[str, ...]
-    # None przy zał. 1, bo jego wydruk nie wchodzi do pliku XML
+    # None przy zał. 1, bo ten załącznik nie wchodzi do pliku XML z nazwami elementów
     element_xml: str | None
 
 
-# Pozycje zał. 1, które mają wiersz „od jednostek powiązanych” obliczany z kont z `powiazana`.
+# Pozycje zał. 1, które mają wiersz „od jednostek powiązanych” liczony z kont z `powiazana`.
 _POWIAZANE = ("POR.A", "KAL.A", "KAL.B", "POR.G.II", "POR.G.III", "KAL.J.II", "KAL.J.III")
+
+_KODY = frozenset(p.kod for p in POZYCJE)
 
 
 def klucz_pozycji(kod: str) -> str:
@@ -63,23 +65,13 @@ def klucz_pozycji(kod: str) -> str:
 
 
 def _element(prefiks: str | None, oznaczenie: str) -> str:
+    # Nazwa z XSD: małe litery na wielkie, kropki na podkreślenia, prefiks „Aktywa_” albo „Pasywa_” tylko w bilansie.
     nazwa = oznaczenie.replace(".", "_").upper()
     return nazwa if prefiks is None else f"{prefiks}_{nazwa}"
 
 
-def _glowny(zal: int, czesc: str, oznaczenie: str, tytul: str, skladniki: tuple[str, ...], prefiks: str | None) -> OpisWiersza:
-    return OpisWiersza(
-        klucz=f"zal{zal}_{czesc}_{oznaczenie.lower().replace('.', '_')}",
-        oznaczenie=oznaczenie,
-        tytul=tytul,
-        poziom=1,
-        skladniki=skladniki,
-        element_xml=_element(prefiks, oznaczenie),
-    )
-
-
-def _pod(zal: int, czesc: str, oznaczenie: str, tytul: str, skladniki: tuple[str, ...], prefiks: str | None, poziom: int = 2) -> OpisWiersza:
-    # Wiersz „w tym” albo podpozycja: klucz idzie od oznaczenia wiersza, a nie od sumy, żeby nie zderzył się z sumą główną.
+def _wiersz(zal: int, czesc: str, oznaczenie: str, tytul: str, poziom: int, skladniki: tuple[str, ...], prefiks: str | None) -> OpisWiersza:
+    # Klucz to `zal<nr>_<część>_<oznaczenie>`, więc wiersz „w tym” ma własny klucz i nie zderza się z sumą główną.
     return OpisWiersza(
         klucz=f"zal{zal}_{czesc}_{oznaczenie.lower().replace('.', '_')}",
         oznaczenie=oznaczenie,
@@ -90,8 +82,25 @@ def _pod(zal: int, czesc: str, oznaczenie: str, tytul: str, skladniki: tuple[str
     )
 
 
-def _zal1(kod: str, tytul: str, poziom: int) -> OpisWiersza:
-    return OpisWiersza(klucz=klucz_pozycji(kod), oznaczenie=kod, tytul=tytul, poziom=poziom, skladniki=(kod,), element_xml=None)
+def _glowny(zal: int, czesc: str, oznaczenie: str, tytul: str, skladniki: tuple[str, ...], prefiks: str | None) -> OpisWiersza:
+    return _wiersz(zal, czesc, oznaczenie, tytul, 1, skladniki, prefiks)
+
+
+def _pod(
+    zal: int, czesc: str, oznaczenie: str, tytul: str, skladniki: tuple[str, ...], prefiks: str | None, poziom: int = 2
+) -> OpisWiersza:
+    return _wiersz(zal, czesc, oznaczenie, tytul, poziom, skladniki, prefiks)
+
+
+def _zal1(kod: str, tytul: str) -> OpisWiersza:
+    return OpisWiersza(
+        klucz=klucz_pozycji(kod),
+        oznaczenie=kod,
+        tytul=tytul,
+        poziom=kod.count("."),
+        skladniki=(kod,),
+        element_xml=None,
+    )
 
 
 def _powiazane(kod: str) -> OpisWiersza:
@@ -105,16 +114,16 @@ def _powiazane(kod: str) -> OpisWiersza:
     )
 
 
-_ZAL1_POR = tuple(
-    [_zal1(p.kod, p.tytul, p.kod.count(".")) for p in POZYCJE if not p.techniczna and (p.kod.startswith("AKT.") or p.kod.startswith("PAS.") or p.kod.startswith("POR."))]
-    + [_powiazane(kod) for kod in _POWIAZANE if kod.startswith("POR.")]
-)
-_ZAL1_KAL = tuple(
-    [_zal1(p.kod, p.tytul, p.kod.count(".")) for p in POZYCJE if not p.techniczna and (p.kod.startswith("AKT.") or p.kod.startswith("PAS.") or p.kod.startswith("KAL."))]
-    + [_powiazane(kod) for kod in _POWIAZANE if kod.startswith("KAL.")]
-)
+def _zal1_grupa(prefiksy: tuple[str, ...], powiazane_prefiks: str) -> tuple[OpisWiersza, ...]:
+    wiersze = tuple(_zal1(p.kod, p.tytul) for p in POZYCJE if not p.techniczna and p.kod.startswith(prefiksy))
+    return (*wiersze, *(_powiazane(kod) for kod in _POWIAZANE if kod.startswith(powiazane_prefiks)))
 
-_ZAL5_BILANS_AKTYWA = (
+
+_ZAL1_BILANS = tuple(_zal1(p.kod, p.tytul) for p in POZYCJE if not p.techniczna and p.kod.startswith(("AKT.", "PAS.")))
+_ZAL1_POR = _zal1_grupa(("POR.",), "POR.")
+_ZAL1_KAL = _zal1_grupa(("KAL.",), "KAL.")
+
+_ZAL5_BILANS = (
     _glowny(5, "akt", "A.I", "Wartości niematerialne i prawne", ("AKT.A.I",), "Aktywa"),
     _glowny(5, "akt", "A.II", "Rzeczowe aktywa trwałe", ("AKT.A.II",), "Aktywa"),
     _pod(5, "akt", "A.II.1", "Środki trwałe", ("AKT.A.II.1",), "Aktywa"),
@@ -135,9 +144,6 @@ _ZAL5_BILANS_AKTYWA = (
     _glowny(5, "akt", "B.IV", "Krótkoterminowe rozliczenia międzyokresowe", ("AKT.B.IV",), "Aktywa"),
     _glowny(5, "akt", "C", "Należne wpłaty na kapitał (fundusz) podstawowy", ("AKT.C",), "Aktywa"),
     _glowny(5, "akt", "D", "Udziały (akcje) własne", ("AKT.D",), "Aktywa"),
-)
-
-_ZAL5_BILANS_PASYWA = (
     _glowny(5, "pas", "A.I", "Kapitał (fundusz) podstawowy", ("PAS.A.I",), "Pasywa"),
     _glowny(5, "pas", "A.II", "Kapitał (fundusz) zapasowy", ("PAS.A.II",), "Pasywa"),
     _pod(5, "pas", "A.II.1", "Nadwyżka wartości sprzedaży nad wartością nominalną", ("PAS.A.II.1",), "Pasywa"),
@@ -160,10 +166,7 @@ _ZAL5_BILANS_PASYWA = (
     _glowny(5, "pas", "B.IV", "Rozliczenia międzyokresowe", ("PAS.B.IV",), "Pasywa"),
 )
 
-ZAL5_BILANS: tuple[OpisWiersza, ...] = (*_ZAL5_BILANS_AKTYWA, *_ZAL5_BILANS_PASYWA)
-
-# Wiersze RZiS zał. 5 według układu porównawczego: zał. 5 ma własne etykiety, a składniki są z zał. 1 (POR).
-ZAL5_RZIS_POR: tuple[OpisWiersza, ...] = (
+_ZAL5_RZIS_POR = (
     _glowny(5, "por", "A.I", "Przychody netto ze sprzedaży", ("POR.A.I", "POR.A.IV"), None),
     _glowny(5, "por", "A.II", "Zmiana stanu produktów", ("POR.A.II",), None),
     _glowny(5, "por", "A.III", "Koszt wytworzenia produktów na własne potrzeby", ("POR.A.III",), None),
@@ -197,7 +200,7 @@ ZAL5_RZIS_POR: tuple[OpisWiersza, ...] = (
     _glowny(5, "por", "J", "Zysk (strata) netto", ("POR.L",), None),
 )
 
-ZAL5_RZIS_KAL: tuple[OpisWiersza, ...] = (
+_ZAL5_RZIS_KAL = (
     _glowny(5, "kal", "A", "Przychody netto ze sprzedaży", ("KAL.A",), None),
     _glowny(5, "kal", "B", "Koszty sprzedanych produktów i towarów", ("KAL.B",), None),
     _glowny(5, "kal", "C", "Zysk (strata) brutto ze sprzedaży", ("KAL.D",), None),
@@ -224,7 +227,7 @@ ZAL5_RZIS_KAL: tuple[OpisWiersza, ...] = (
     _glowny(5, "kal", "L", "Zysk (strata) netto", ("KAL.O",), None),
 )
 
-_ZAL4_BILANS = (
+_ZAL4 = (
     _glowny(4, "akt", "A", "Aktywa trwałe", ("AKT.A",), "Aktywa"),
     _pod(4, "akt", "A.1", "w tym środki trwałe", ("AKT.A.II.1",), "Aktywa"),
     _glowny(4, "akt", "B", "Aktywa obrotowe", ("AKT.B",), "Aktywa"),
@@ -237,16 +240,13 @@ _ZAL4_BILANS = (
     _glowny(4, "pas", "B", "Zobowiązania i rezerwy na zobowiązania", ("PAS.B",), "Pasywa"),
     _pod(4, "pas", "B.1", "w tym rezerwy", ("PAS.B.I",), "Pasywa"),
     _pod(4, "pas", "B.2", "w tym kredyty i pożyczki", ("PAS.B.II.3.a", "PAS.B.III.3.a"), "Pasywa"),
-)
-
-_ZAL4_RZIS = (
     _glowny(4, "por", "A", "Przychody netto ze sprzedaży i zrównane z nimi", ("POR.A",), None),
     _pod(4, "por", "A.1", "w tym zmiana stanu produktów", ("POR.A.II",), None),
+    _pod(4, "por", "B.I", "Koszty działalności operacyjnej: amortyzacja", ("POR.B.I",), None, 3),
+    _pod(4, "por", "B.II", "Koszty działalności operacyjnej: zużycie materiałów i energii", ("POR.B.II",), None, 3),
+    _pod(4, "por", "B.III", "Koszty działalności operacyjnej: usługi obce", ("POR.B.V", "POR.B.VI"), None, 3),
+    _pod(4, "por", "B.IV", "Koszty działalności operacyjnej: pozostałe", ("POR.B.III", "POR.B.IV", "POR.B.VII", "POR.B.VIII"), None, 3),
     _glowny(4, "por", "B", "Koszty działalności operacyjnej", ("zal4_por_b_i", "zal4_por_b_ii", "zal4_por_b_iii", "zal4_por_b_iv"), None),
-    _pod(4, "por", "B.I", "Amortyzacja", ("POR.B.I",), None, 3),
-    _pod(4, "por", "B.II", "Zużycie materiałów i energii", ("POR.B.II",), None, 3),
-    _pod(4, "por", "B.III", "Usługi obce", ("POR.B.V", "POR.B.VI"), None, 3),
-    _pod(4, "por", "B.IV", "Pozostałe koszty", ("POR.B.III", "POR.B.IV", "POR.B.VII", "POR.B.VIII"), None, 3),
     _glowny(4, "por", "C", "Pozostałe przychody operacyjne i przychody finansowe", ("POR.D", "POR.G"), None),
     _pod(4, "por", "C.1", "w tym aktualizacja wartości aktywów", ("POR.D.III", "POR.G.IV"), None),
     _glowny(4, "por", "D", "Pozostałe koszty operacyjne i koszty finansowe", ("POR.E", "POR.H"), None),
@@ -255,28 +255,26 @@ _ZAL4_RZIS = (
     _glowny(4, "por", "F", "Zysk (strata) netto", ("zal4_por_a", "-zal4_por_b", "zal4_por_c", "-zal4_por_d", "-zal4_por_e"), None),
 )
 
-ZAL4: tuple[OpisWiersza, ...] = (*_ZAL4_BILANS, *_ZAL4_RZIS)
-
-
-def _zal1_opisy(wariant: WariantRzis) -> tuple[OpisWiersza, ...]:
-    return _ZAL1_POR if wariant is WariantRzis.POROWNAWCZY else _ZAL1_KAL
-
 
 def opisy(zalacznik: ZalacznikSprawozdania, wariant: WariantRzis) -> tuple[OpisWiersza, ...]:
-    """Wiersze wydruku i XML w kolejności załącznika. Zał. 4 ma tylko układ rodzajowy (POR), więc wariant tam nie wybiera tabeli."""
+    """Wiersze załącznika w kolejności wydruku. Zał. 4 ma tylko układ rodzajowy (POR), więc wariantu nie wybiera."""
+    por = wariant is WariantRzis.POROWNAWCZY
     match zalacznik:
         case ZalacznikSprawozdania.ZAL_1:
-            return (*_ZAL1_BILANS, *_zal1_opisy(wariant))
+            return (*_ZAL1_BILANS, *(_ZAL1_POR if por else _ZAL1_KAL))
         case ZalacznikSprawozdania.ZAL_4:
-            return ZAL4
+            return _ZAL4
         case ZalacznikSprawozdania.ZAL_5:
-            rzis = ZAL5_RZIS_POR if wariant is WariantRzis.POROWNAWCZY else ZAL5_RZIS_KAL
-            return (*ZAL5_BILANS, *rzis)
+            return (*_ZAL5_BILANS, *(_ZAL5_RZIS_POR if por else _ZAL5_RZIS_KAL))
 
 
-_ZAL1_BILANS = tuple(
-    _zal1(p.kod, p.tytul, p.kod.count(".")) for p in POZYCJE if not p.techniczna and p.kod[:4] in ("AKT.", "PAS.")
-)
+def _rodzic_kodu(skladnik: str) -> str | None:
+    # Zwraca rodzica kodu zał. 1, gdy składnik jest podpozycją, a nie kluczem wiersza ani `powiazane:`.
+    kod = skladnik.removeprefix("-")
+    if kod.startswith(("powiazane:", "zal")) or "." not in kod:
+        return None
+    rodzic = kod.rsplit(".", 1)[0]
+    return rodzic if rodzic in _KODY else None
 
 
 def podzialy(zalacznik: ZalacznikSprawozdania, wariant: WariantRzis) -> frozenset[str]:
@@ -286,23 +284,9 @@ def podzialy(zalacznik: ZalacznikSprawozdania, wariant: WariantRzis) -> frozense
     """
     if zalacznik is ZalacznikSprawozdania.ZAL_1:
         return frozenset(p.nadrzedna for p in POZYCJE if p.nadrzedna is not None and not p.techniczna)
-    wiersze = opisy(zalacznik, wariant)
     return frozenset(
         rodzic
-        for wiersz in wiersze
+        for wiersz in opisy(zalacznik, wariant)
         for skladnik in wiersz.skladniki
         if (rodzic := _rodzic_kodu(skladnik)) is not None
     )
-
-
-def _rodzic_kodu(skladnik: str) -> str | None:
-    if "." not in skladnik or skladnik.startswith(("powiazane:", "zal")) or skladnik.startswith("-"):
-        return None
-    rodzic = skladnik.rsplit(".", 1)[0]
-    return rodzic if rodzic in {p.kod for p in POZYCJE} else None
-
-
-# Krzyżowe sprawdzenie pozostaje w testach: każdy składnik wiersza jest kodem zał. 1 albo kluczem wiersza.
-ZNAK_MINUS = "-"
-UDZIAL_NIEZERO = Decimal(0)
-DATA_ZAKRES = date(2024, 1, 1)

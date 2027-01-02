@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -82,7 +82,7 @@ def _rodzaj_osoby(rola: Rola) -> RodzajTytulu:
 
 
 def _ulgi(k: Kontekst, okres_ubezpieczenia_id: int) -> tuple[tuple[RodzajUlgi, date, date | None], ...]:
-    # Ulgi czyta ten plik, bo odczyt okien ulg (`usluga_ulgi`) powstaje w kroku N07-1-4, po tym kroku.
+    # Ulgi czyta ten plik wprost z `ulga_skladkowa`: `usluga_ulgi` powstaje w N07-1-4, a ten krok go nie może wołać.
     wiersze: list[tuple[str, str, str | None]] = k.conn.execute(
         'SELECT rodzaj, od, "do" FROM ulga_skladkowa WHERE okres_ubezpieczenia_id = ? AND wycofano IS NULL ORDER BY od, id',
         (okres_ubezpieczenia_id,),
@@ -301,7 +301,8 @@ def _okno(
     tytul_miesiaca = DaneOkresuTytulu(
         rodzaj=w.rodzaj, miesiac=miesiac, poczatek=w.od, koniec=w.do, zawieszenia=zawieszenia_wiersza,
     )
-    podlega = _bool(_licz(k, WYBOR_OKRESU_TYTULU, tytul_miesiaca, dzien).ustalenie("podlega"))
+    # Zawieszona część miesiąca nie rodzi składek, nawet gdy reszta miesiąca podlega.
+    podlega = not zawieszone and _bool(_licz(k, WYBOR_OKRESU_TYTULU, tytul_miesiaca, dzien).ustalenie("podlega"))
     er_obowiazkowe = er_dobrowolne = chorobowe = wypadkowe = False
     kod: str | None = None
     if podlega:
@@ -351,6 +352,20 @@ def _okno(
     )
 
 
+def _scal(okna: list[OknoPodlegania]) -> list[OknoPodlegania]:
+    # Podział w dniu zgłoszenia nie może dawać dwóch takich samych okien w jednym miesiącu, więc sąsiednie tej samej treści się łączą.
+    # Początek miesiąca zostaje granicą, bo wynik liczy się na koniec każdego miesiąca.
+    scalone: list[OknoPodlegania] = []
+    for okno in okna:
+        if scalone and okno.okres.od.day != 1 and dzien_przed(okno.okres.od) == scalone[-1].okres.do:
+            poprzednie = scalone[-1]
+            if replace(poprzednie, okres=okno.okres) == okno:
+                scalone[-1] = replace(poprzednie, okres=Okres(poprzednie.okres.od, okno.okres.do))
+                continue
+        scalone.append(okno)
+    return scalone
+
+
 def podleganie(k: Kontekst, osoba_id: int, okres: Okres) -> tuple[OknoPodlegania, ...]:
     """Okna podlegania osoby w okresie: tytuł, ulga, zawieszenie i zbieg liczone na koniec każdego miesiąca.
 
@@ -364,7 +379,7 @@ def podleganie(k: Kontekst, osoba_id: int, okres: Okres) -> tuple[OknoPodlegania
     for w in wiersze:
         for czesc in _czesci(w, okres, ciecia):
             okna.append(_okno(k, osoba_id, w, wiersze, zawieszenia, czesc))
-    return tuple(sorted(okna, key=lambda okno: okno.okres.od))
+    return tuple(sorted(_scal(okna), key=lambda okno: okno.okres.od))
 
 
 def podglad_zapisz_rodzaj_renty(k: Kontekst, p: ZapiszRodzajRenty) -> SkutekZapisu:

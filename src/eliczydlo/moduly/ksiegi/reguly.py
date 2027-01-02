@@ -10,6 +10,7 @@ from eliczydlo.moduly.ksiegi import (
     reguly_korekta,
     reguly_obowiazek,
     reguly_polityka,
+    reguly_uklad,
     reguly_uproszczenia_formy,
 )
 from eliczydlo.moduly.ksiegi.dane_okres import DaneRoku
@@ -43,6 +44,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_dekret.KODY_ODMOW,
     *reguly_polityka.KODY_ODMOW,
     *reguly_obowiazek.KODY_ODMOW,
+    *reguly_uklad.KODY_ODMOW,
 )
 
 WYBORY = (
@@ -53,4 +55,5 @@ WYBORY = (
     *reguly_polityka.WYBORY,
     *reguly_inwentaryzacja.WYBORY,
     *reguly_obowiazek.WYBORY,
+    reguly_uklad.WYBOR_UKLAD,
 )

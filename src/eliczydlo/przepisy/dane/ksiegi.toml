@@ -306,3 +306,20 @@ od_podstawa = { eli = "DU/1994/591", jednostka = "art. 2 ust. 2" }
 wzor = { typ = "przed_dniach", liczba = 1 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1994/591", jednostka = "art. 2 ust. 2" }]
+
+# Granica 12 miesięcy w zał. 5 (należności i zobowiązania „do 12 miesięcy” i „powyżej 12 miesięcy”). Odczyt zawsze z jawnym dniem bilansowym.
+[[fakt]]
+klucz = "ksiegi.granica_12_miesiecy"
+nazwa = "Granica podziału należności i zobowiązań na 12 miesięcy w sprawozdaniu"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_bilansowy"
+odnawiane = "nie"
+gdzie_szukac = "ustawa o rachunkowości, zał. 5 (bilans: należności i zobowiązania z podziałem do 12 miesięcy i powyżej 12 miesięcy)"
+
+# Wartość z tekstu DU/2023/120, od dnia jego stanu prawnego bez końca.
+[[fakt.wersja]]
+od = 2022-11-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/120"
+wartosc = "12"
+podstawy = [{ eli = "DU/1994/591", jednostka = "zał. 5" }]
