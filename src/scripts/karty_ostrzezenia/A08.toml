@@ -10,13 +10,13 @@ podstawa = [
 pole = "mity"
 numer = 2
 poczatek = "W ZUS wpłacam tylko na wybraną składkę: "
-usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "ZUS: składki opłaca się jedną wpłatą na przydzielony numer rachunku składkowego, a kolejność zaliczania wpłat na poszczególne fundusze ustala rozporządzenie Rady Ministrów (ZUS art. 49 ust. 1 pkt 2). Wybór składki przez płatnika nie wynika z ustawy."
 
 [[wpis]]
 pole = "mity"
 numer = 3
 poczatek = "Rachunek VAT służy tylko do VAT: można z"
-usun = "Zasady płatności PIT, CIT i ZUS z rachunku VAT nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "Nie rozstrzygnięto: zakres płatności z rachunku VAT określają PB art. 62a–62b, których nie ma w pobranym tekście PB z API ELI. Odstępstwo: wymaga ponownego pobrania tekstu PB."
 
 [[wpis]]
 pole = "mity"
@@ -30,13 +30,17 @@ podstawa = [
 pole = "poza_skala"
 numer = 1
 poczatek = "Spłata tylko znajomego lub powiązanego w"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 302 § 1 | Kto, w razie grożącej mu niewypłacalności lub upadłości, nie mogąc zaspokoić wszystkich wierzycieli, spłaca lub zabezpiecza tylko niektórych, czym działa na szkodę pozostałych, podlega grzywnie, karze ograniczenia wolności albo pozbawienia wolności do lat 2.",
+]
 
 [[wpis]]
 pole = "poza_skala"
 numer = 2
 poczatek = "Chowanie pieniędzy na cudzym rachunku pr"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+]
 
 [[wpis]]
 pole = "poza_skala"

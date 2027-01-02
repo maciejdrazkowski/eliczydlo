@@ -128,3 +128,364 @@ ile_daje = "100 000 zł zysku przed CIT daje 73 710 zł (CIT 9%) lub 65 610 zł 
 przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }, { klucz = "pit.dywidenda_stawka" }] }
 [[G015.dotyczy]]
 forma = ["SPOLKA_ZOO"]
+
+[G016]
+sprawdzono = 2027-01-02
+[[G016.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[G017]
+sprawdzono = 2027-01-02
+[[G017.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[G018]
+sprawdzono = 2027-01-02
+[[G018.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+[[G018.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G019]
+sprawdzono = 2027-01-02
+[[G019.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G020]
+sprawdzono = 2027-01-02
+
+[G021]
+sprawdzono = 2027-01-02
+[[G021.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G022]
+sprawdzono = 2027-01-02
+[[G022.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G023]
+sprawdzono = 2027-01-02
+[[G023.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G024]
+sprawdzono = 2027-01-02
+[[G024.dotyczy]]
+opodatkowanie = ["CIT"]
+[[G024.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+[[G024.dotyczy]]
+forma = ["JDG"]
+
+[G025]
+sprawdzono = 2027-01-02
+[[G025.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[G026]
+sprawdzono = 2027-01-02
+
+[G027]
+sprawdzono = 2027-01-02
+[[G027.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G028]
+sprawdzono = 2027-01-02
+[[G028.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G029]
+sprawdzono = 2027-01-02
+[[G029.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G030]
+sprawdzono = 2027-01-02
+[[G030.dotyczy]]
+forma = ["JDG"]
+
+[G031]
+sprawdzono = 2027-01-02
+[[G031.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G031.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+
+[G032]
+sprawdzono = 2027-01-02
+[[G032.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G032.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+[[G032.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["RYCZALT"]
+
+[G033]
+sprawdzono = 2027-01-02
+[[G033.dotyczy]]
+forma = ["JDG"]
+[[G033.dotyczy]]
+forma = ["SPOLKA_CYWILNA"]
+
+[G034]
+sprawdzono = 2027-01-02
+[[G034.dotyczy]]
+forma = ["JDG"]
+
+[G035]
+sprawdzono = 2027-01-02
+
+[G036]
+sprawdzono = 2027-01-02
+[[G036.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G037]
+sprawdzono = 2027-01-02
+[[G037.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[G038]
+sprawdzono = 2027-01-02
+[[G038.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[G039]
+sprawdzono = 2027-01-02
+[[G039.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G039.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+
+[G040]
+sprawdzono = 2027-01-02
+[[G040.dotyczy]]
+forma = ["JDG"]
+
+[G041]
+sprawdzono = 2027-01-02
+[[G041.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G042]
+sprawdzono = 2027-01-02
+[[G042.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G043]
+sprawdzono = 2027-01-02
+[[G043.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G044]
+sprawdzono = 2027-01-02
+
+[G045]
+sprawdzono = 2027-01-02
+[[G045.dotyczy]]
+opodatkowanie = ["SKALA", "LINIOWY", "RYCZALT"]
+
+[G046]
+sprawdzono = 2027-01-02
+[[G046.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G047]
+sprawdzono = 2027-01-02
+
+[G048]
+sprawdzono = 2027-01-02
+
+[G049]
+sprawdzono = 2027-01-02
+[[G049.dotyczy]]
+opodatkowanie = ["LINIOWY"]
+
+[G050]
+sprawdzono = 2027-01-02
+[[G050.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G050.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+[[G050.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["RYCZALT"]
+
+[G051]
+sprawdzono = 2027-01-02
+[[G051.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G052]
+sprawdzono = 2027-01-02
+[[G052.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G053]
+sprawdzono = 2027-01-02
+[[G053.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G054]
+sprawdzono = 2027-01-02
+[[G054.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G055]
+sprawdzono = 2027-01-02
+[[G055.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G056]
+sprawdzono = 2027-01-02
+[[G056.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G057]
+sprawdzono = 2027-01-02
+[[G057.dotyczy]]
+opodatkowanie = ["CIT"]
+[[G057.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+
+[G058]
+sprawdzono = 2027-01-02
+[[G058.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G059]
+sprawdzono = 2027-01-02
+[[G059.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G060]
+sprawdzono = 2027-01-02
+[[G060.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G061]
+sprawdzono = 2027-01-02
+[[G061.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G062]
+sprawdzono = 2027-01-02
+[[G062.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G063]
+sprawdzono = 2027-01-02
+
+[G064]
+sprawdzono = 2027-01-02
+
+[G065]
+sprawdzono = 2027-01-02
+
+[G066]
+sprawdzono = 2027-01-02
+
+[G067]
+sprawdzono = 2027-01-02
+
+[G068]
+sprawdzono = 2027-01-02
+
+[G069]
+sprawdzono = 2027-01-02
+[[G069.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G070]
+sprawdzono = 2027-01-02
+[[G070.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G071]
+sprawdzono = 2027-01-02
+
+[G072]
+sprawdzono = 2027-01-02
+[[G072.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G072.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+[[G072.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G073]
+sprawdzono = 2027-01-02
+[[G073.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G073.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+[[G073.dotyczy]]
+opodatkowanie = ["CIT"]
+
+[G074]
+sprawdzono = 2027-01-02
+[[G074.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G074.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+
+[G075]
+sprawdzono = 2027-01-02
+[[G075.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G075.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+
+[G076]
+sprawdzono = 2027-01-02
+[[G076.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["SKALA"]
+[[G076.dotyczy]]
+forma = ["JDG"]
+opodatkowanie = ["LINIOWY"]
+
+[G077]
+sprawdzono = 2027-01-02
+
+[G078]
+sprawdzono = 2027-01-02
+
+[G079]
+sprawdzono = 2027-01-02
+[[G079.dotyczy]]
+opodatkowanie = ["SKALA", "LINIOWY", "CIT"]
+
+[G080]
+sprawdzono = 2027-01-02
+
+[G081]
+sprawdzono = 2027-01-02
+[[G081.dotyczy]]
+opodatkowanie = ["SKALA", "LINIOWY", "RYCZALT", "CIT"]

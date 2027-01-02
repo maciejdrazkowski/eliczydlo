@@ -77,6 +77,27 @@ from eliczydlo.moduly.ksiegi.usluga_rozliczenie import (
     zapisz_rate,
     zapisz_rezerwe_kosztu,
 )
+from eliczydlo.moduly.ksiegi.usluga_inwentaryzacja import (
+    KODY_ODMOW as KODY_ODMOW_INWENTARYZACJI,
+    plan_inwentaryzacji,
+    podglad_stornuj_inwentaryzacje,
+    rozlicz_roznice,
+    stornuj_inwentaryzacje,
+    zapisz_inwentaryzacje,
+)
+from eliczydlo.moduly.ksiegi.usluga_rozrachunki import (
+    KODY_ODMOW as KODY_ODMOW_ROZRACHUNKOW,
+    cofnij_rozliczenie,
+    kandydaci,
+    otwarte_rozrachunki,
+    otworz_rozrachunek,
+    pokaz_kandydatow,
+    roznice_rozrachunkow,
+    rozlicz_rozrachunek,
+    rozrachunki,
+    rozrachunki_z_wplatami,
+    zmien_termin,
+)
 from eliczydlo.moduly.ksiegi.usluga_wydruk import wydruk_ksiegi
 
 # Kody odmów, które moduł zgłasza sam. Kod z bazy (`baza.okres_zamkniety`) należy do silnika bazy.
@@ -102,12 +123,24 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_DEKRETU,
     *KODY_ODMOW_REGUL_DEKRETU,
     *KODY_ODMOW_ROZLICZENIA,
+    *KODY_ODMOW_ROZRACHUNKOW,
     *KODY_ODMOW_ZESTAWIENIA,
+    *KODY_ODMOW_INWENTARYZACJI,
 )
 
 __all__ = [
     "KODY_ODMOW",
     "biezaca_polityka",
+    "cofnij_rozliczenie",
+    "kandydaci",
+    "otwarte_rozrachunki",
+    "otworz_rozrachunek",
+    "pokaz_kandydatow",
+    "roznice_rozrachunkow",
+    "rozlicz_rozrachunek",
+    "rozrachunki",
+    "rozrachunki_z_wplatami",
+    "zmien_termin",
     "dodaj_konto",
     "dokumentacja_polityki",
     "konta",
@@ -163,4 +196,9 @@ __all__ = [
     "uzgodnij",
     "zestawienie_obrotow_i_sald",
     "wydruk_ksiegi",
+    "plan_inwentaryzacji",
+    "podglad_stornuj_inwentaryzacje",
+    "rozlicz_roznice",
+    "stornuj_inwentaryzacje",
+    "zapisz_inwentaryzacje",
 ]

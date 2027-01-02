@@ -18,7 +18,7 @@ podstawa = [
 pole = "mity"
 numer = 2
 poczatek = "Jak złożę PIT przed 20 stycznia, nie pła"
-usun = "Przepisu PIT nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "PIT art. 44 ust. 3 nie zawiera wyjątku dla grudnia. Wyjątek „za grudzień – przed upływem terminu określonego na złożenie zeznania” jest w art. 44 ust. 1f i 3a, dla innych źródeł niż działalność gospodarcza z ust. 1 pkt 1."
 
 [[wpis]]
 pole = "mity"
@@ -32,7 +32,9 @@ podstawa = [
 pole = "mity"
 numer = 5
 poczatek = "Małe odsetki trzeba płacić zawsze. Do 8,"
-usun = "Próg 8,70 zł dla odsetek nie występuje w tekście Ordynacji podatkowej w zbiorze; zdania nie da się potwierdzić."
+podstawa = [
+  "Ordynacja podatkowa | art. 54 § 1 pkt 5 | jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe za traktowanie przesyłki listowej jako przesyłki poleconej",
+]
 
 [[wpis]]
 pole = "poza_skala"

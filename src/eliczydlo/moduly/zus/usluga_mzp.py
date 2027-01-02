@@ -6,25 +6,38 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.moduly.rdzen import usluga_osoby, usluga_zapisy
+from eliczydlo.moduly.rdzen import usluga_osoby, usluga_zapisy, usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_osoby import Rola
-from eliczydlo.moduly.zus import baza_ulgi, usluga_kartoteka, usluga_tytul, usluga_ulgi
-from eliczydlo.moduly.zus.dane_kartoteka import OkresOsoby, RodzajUlgi, Skladka, SkutekZapisu
-from eliczydlo.moduly.zus.dane_mzp import DaneLimituMzp, DaneMzp, MiesiacMzp, UstalMzp, WynikMzp
+from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, StatusZlozenia
+from eliczydlo.moduly.zus import baza_ulgi, usluga_kartoteka, usluga_tytul, usluga_ulgi, usluga_zaplata
+from eliczydlo.moduly.zus.dane_kartoteka import OkresOsoby, RodzajUlgi, Skladka, SkutekZapisu, WynikZapisu
+from eliczydlo.moduly.zus.dane_mzp import (
+    CzescRoku,
+    DaneLimituMzp,
+    DaneMzp,
+    FormaPoprzedniegoRoku,
+    InformacjaMzp,
+    MiesiacMzp,
+    UstalMzp,
+    WynikMzp,
+    ZrezygnujZMzp,
+)
 from eliczydlo.moduly.zus.dane_tytul import OknoPodlegania, RodzajTytulu
-from eliczydlo.moduly.zus.dane_ulgi import DanePreferencji, ZapiszUlge
+from eliczydlo.moduly.zus.dane_ulgi import DanePreferencji, WierszUlgi, ZapiszUlge
 from eliczydlo.moduly.zus.podstawy import SUS_18C_1
 from eliczydlo.moduly.zus.reguly_mzp import WYBOR_LIMIT_MZP, WYBOR_PODSTAWA_MZP
 from eliczydlo.moduly.zus.reguly_tytul import brak_odpowiedzi
 from eliczydlo.moduly.zus.reguly_ulgi import WYBOR_PREFERENCJI
 from eliczydlo.silnik import potwierdzenie
-from eliczydlo.silnik.baza.obliczenie import zapisz_obliczenie
+from eliczydlo.silnik.baza.obliczenie import wczytaj_obliczenie, zapisz_obliczenie
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import kwota_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okno, Okres
+from eliczydlo.silnik.okres import Okno, Okres, dzien_przed
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
 _POCZATEK_HISTORII = date(2021, 1, 1)
 _RODZAJ_KWOTY = "zus.podstawa_mzp"
@@ -193,6 +206,14 @@ def _okres_na(k: Kontekst, osoba_id: int, od: date) -> OkresOsoby:
 def _przygotuj(k: Kontekst, p: UstalMzp) -> _Przygotowane:
     od = p.od.od
     rok = od.year
+    # Po rezygnacji w tym roku Mały ZUS Plus wraca dopiero od następnego roku.
+    if _rezygnacja_w_roku(k, p.osoba_id, rok):
+        raise Odmowa(
+            "zus.mzp_po_rezygnacji",
+            "Po rezygnacji Mały ZUS Plus wraca najwcześniej w następnym roku.",
+            "Wybierz początek od 1 stycznia.",
+            pole="od",
+        )
     rodzaj = _rodzaj(k, p.osoba_id)
     if p.inna_dzialalnosc_w_poprzednim_roku is None:
         raise brak_odpowiedzi("inna_dzialalnosc_w_poprzednim_roku")
@@ -271,3 +292,166 @@ def ustal_mzp(k: Kontekst, p: UstalMzp) -> WynikMzp:
 
 def podstawa_mzp(k: Kontekst, osoba_id: int, rok: int) -> Decimal | None:
     return usluga_zapisy.kwota_wpisana(k, _RODZAJ_KWOTY, _KOD_KWOTY, Okres.rok(rok), osoba_id)
+
+
+_RODZAJ_REZYGNACJI = "zus.rezygnacja_mzp"
+_KOD_REZYGNACJI = "rezygnacja"
+_PREFIKS_OBLICZENIA = "obliczenie:"
+_KLUCZ_TERMINU_INFORMACJI = "zus.termin_informacji_mzp"
+_KLUCZ_ZOBOWIAZANIA = "zus.informacja_mzp"
+# Osoby, którym Mały ZUS Plus przysługuje: właściciel JDG, wspólnik spółki cywilnej i osoba współpracująca.
+_ROLE_MZP = (Rola.WLASCICIEL, Rola.WSPOLNIK, Rola.OSOBA_WSPOLPRACUJACA)
+
+
+def _rezygnacja_w_roku(k: Kontekst, osoba_id: int, rok: int) -> bool:
+    return any(wpis.osoba_id == osoba_id for wpis in usluga_zapisy.oswiadczenia(k, _RODZAJ_REZYGNACJI, Okres.rok(rok)))
+
+
+def miesiac_informacji(k: Kontekst, osoba_id: int, rok: int) -> Okres | None:
+    # Za styczeń, a gdy Mały ZUS Plus zaczyna się później w roku, za pierwszy jego miesiąc. Bez okna nie ma informacji.
+    rok_okres = Okres.rok(rok)
+    poczatki = [
+        okno.od
+        for okno in usluga_ulgi.ulgi_osoby(k, osoba_id)
+        if okno.rodzaj is RodzajUlgi.MZP and okno.od <= rok_okres.do and (okno.do is None or okno.do >= rok_okres.od)
+    ]
+    if not poczatki:
+        return None
+    start = min(poczatki)
+    if start.year < rok:
+        return Okres.miesiac(rok, 1)
+    return Okres.miesiac(start.year, start.month)
+
+
+def _czesc(obliczenie: Obliczenie, i: int, dochod: Decimal) -> CzescRoku:
+    forma = obliczenie.ustalenie(f"forma_czesci.{i}").wartosc
+    if not isinstance(forma, str):
+        raise ValueError("Forma części w śladzie nie jest tekstem, to błąd programu.")
+    klucz_skladek = f"skladki_czesci.{i}"
+    # Składki w kosztach są tylko przy skali i podatku liniowym, przy ryczałcie i karcie ich w śladzie nie ma.
+    skladki = obliczenie.kwota(klucz_skladek).wartosc if any(k.klucz == klucz_skladek for k in obliczenie.kwoty) else None
+    return CzescRoku(
+        forma=FormaPoprzedniegoRoku(forma),
+        przychod=obliczenie.kwota(f"przychod_czesci.{i}").wartosc,
+        dochod=dochod,
+        skladki_w_kosztach=skladki,
+    )
+
+
+def informacja_roczna(k: Kontekst, osoba_id: int, rok: int) -> InformacjaMzp | None:
+    wpis = next(
+        (w for w in usluga_zapisy.kwoty_wpisane(k, _RODZAJ_KWOTY, Okres.rok(rok), osoba_id) if w.kod == _KOD_KWOTY),
+        None,
+    )
+    # Podstawa przeniesiona ze starego programu nie ma śladu, więc informacja jej nie oddaje.
+    if wpis is None or wpis.zrodlo is None or not wpis.zrodlo.startswith(_PREFIKS_OBLICZENIA):
+        return None
+    obliczenie = wczytaj_obliczenie(k.conn, int(wpis.zrodlo.removeprefix(_PREFIKS_OBLICZENIA)))
+    if obliczenie is None:
+        return None
+    liczba = sum(1 for ustalenie in obliczenie.ustalenia if ustalenie.klucz.startswith("forma_czesci."))
+    dochody = tuple(obliczenie.kwota(f"dochod_czesci.{i}").wartosc for i in range(liczba))
+    return InformacjaMzp(
+        rok=rok,
+        czesci=tuple(_czesc(obliczenie, i, dochody[i]) for i in range(liczba)),
+        przychod=obliczenie.kwota("przychod").wartosc,
+        dochod=sum(dochody, Decimal(0)),
+        dni_dzialalnosci=int(obliczenie.kwota("dni_dzialalnosci").wartosc),
+        podstawa=obliczenie.kwota("podstawa_mzp").wartosc,
+    )
+
+
+def _zalatwiono_informacji(k: Kontekst, miesiac: Okres) -> date | None:
+    # Informację załatwia najwcześniejsze nieodrzucone złożenie DRA za ten miesiąc.
+    zlozone = [
+        z.zlozono.date()
+        for z in usluga_zlozenia.zlozenia(k, KanalZlozenia.ZUS, "DRA", f"{miesiac.od:%Y-%m}")
+        if z.status is not StatusZlozenia.ODRZUCONE
+    ]
+    return min(zlozone, default=None)
+
+
+def zobowiazania_mzp(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+    wynik: list[Zobowiazanie] = []
+    for osoba in usluga_osoby.osoby(k, None):
+        if osoba.rola not in _ROLE_MZP:
+            continue
+        for rok in range(okres.od.year, okres.do.year + 1):
+            miesiac = miesiac_informacji(k, osoba.id, rok)
+            if miesiac is None or not okres.od <= miesiac.do <= okres.do:
+                continue
+            wynik.append(
+                Zobowiazanie(
+                    klucz=f"{_KLUCZ_ZOBOWIAZANIA}:{osoba.id}:{rok}",
+                    nazwa=f"Informacja o Małym ZUS Plus za {rok}",
+                    kwota=None,
+                    termin=k.przepisy.termin(_KLUCZ_TERMINU_INFORMACJI, miesiac.do),
+                    encja="ulga_skladkowa",
+                    encja_id=f"{osoba.id}:{rok}",
+                    zalatwiono=_zalatwiono_informacji(k, miesiac),
+                )
+            )
+    return tuple(wynik)
+
+
+def _okno_przy_rezygnacji(k: Kontekst, osoba_id: int, miesiac: Okres) -> WierszUlgi | None:
+    # Okno, które jeszcze trwa w tym miesiącu albo zaczyna się w nim, zanim się skończy.
+    wiersz = baza_ulgi.ostatnia(k.conn, osoba_id, RodzajUlgi.MZP, miesiac.do)
+    if wiersz is None or (wiersz.do is not None and wiersz.do < miesiac.od):
+        return None
+    return wiersz
+
+
+def _opis_okna(wiersz: WierszUlgi) -> str:
+    koniec = "bez końca" if wiersz.do is None else f"do {wiersz.do:%d.%m.%Y}"
+    return f"od {wiersz.od:%d.%m.%Y}, {koniec}"
+
+
+def podglad_zrezygnuj_z_mzp(k: Kontekst, p: ZrezygnujZMzp) -> SkutekZapisu:
+    okno = _okno_przy_rezygnacji(k, p.osoba_id, p.miesiac)
+    skutek = usluga_zaplata.skutek_zmiany(k, p.osoba_id, p.miesiac)
+    return SkutekZapisu(
+        id=None if okno is None else okno.id,
+        przed="brak okna Małego ZUS Plus" if okno is None else _opis_okna(okno),
+        po=f"rezygnacja od {p.miesiac.od:%m.%Y}",
+        do_korekty=skutek.do_korekty,
+        uwagi=skutek.uwagi,
+    )
+
+
+def zrezygnuj_z_mzp(k: Kontekst, p: ZrezygnujZMzp) -> WynikZapisu:
+    podglad = podglad_zrezygnuj_z_mzp(k, p)
+    potwierdzenie.sprawdz(k, podglad)
+    teraz = k.zegar.teraz()
+    with transakcja(k.conn):
+        okno = _okno_przy_rezygnacji(k, p.osoba_id, p.miesiac)
+        if okno is not None and okno.od >= p.miesiac.od:
+            # Okno zaczyna się w tym miesiącu, więc nie ma czego zamykać: wycofuje się je.
+            baza_ulgi.wycofaj(k.conn, okno.id, teraz)
+        elif okno is not None:
+            usluga_ulgi.zapisz_ulge(
+                k,
+                ZapiszUlge(
+                    id=okno.id,
+                    okres_id=okno.okres_id,
+                    rodzaj=RodzajUlgi.MZP,
+                    od=okno.od,
+                    do=dzien_przed(p.miesiac.od),
+                    poczatek_dzialalnosci=okno.liczona_od or okno.od,
+                    pierwsza_dzialalnosc=okno.pierwsza_dzialalnosc,
+                    koniec_poprzedniej=okno.koniec_poprzedniej,
+                    byly_pracodawca=okno.byly_pracodawca,
+                    rolnik_art_5a=okno.rolnik_art_5a,
+                    podstawa_prawna=_PODSTAWA_PRAWNA,
+                ),
+            )
+        oswiadczenie_id = usluga_zapisy.zapisz_oswiadczenie(
+            k,
+            _RODZAJ_REZYGNACJI,
+            _KOD_REZYGNACJI,
+            Okres(p.miesiac.od, date(p.miesiac.od.year, 12, 31)),
+            "tak",
+            k.zegar.dzis(),
+            p.osoba_id,
+        )
+    return WynikZapisu(oswiadczenie_id, podglad.do_korekty, podglad.uwagi)

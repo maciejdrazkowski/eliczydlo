@@ -206,55 +206,55 @@ tekst = "potwierdzenie złożenia czynnego żalu (UPP z e-US) z datą"
 eli = "DU/1999/930"
 jednostka = "art. 16 § 1"
 cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca, który po popełnieniu czynu zabronionego zawiadomił o tym organ powołany do ścigania"
-sha256 = []
+sha256 = ["91fbb1d175044a332f9d45f2283e7a24ff3a7669630d5ec400f063643d7e7c0b"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 16 § 2"
 cytat = "Przepis § 1 stosuje się tylko wtedy, gdy w terminie wyznaczonym przez uprawniony organ postępowania przygotowawczego uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym."
-sha256 = []
+sha256 = ["c2ae86afcd4cec8d1570c6f23cfcf0768fe4c5e2780f632032a99a12e269f259"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 16 § 4a"
 cytat = "Zawiadomienie do finansowego organu postępowania przygotowawczego może być złożone także za pośrednictwem konta w e-Urzędzie Skarbowym."
-sha256 = []
+sha256 = ["00e010f1c142f353453c94769a84bb69b84a17d6a741079fcae6016895d25d56"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 16 § 5 pkt 1"
 cytat = "w czasie, kiedy organ ścigania miał już wyraźnie udokumentowaną wiadomość o popełnieniu przestępstwa skarbowego lub wykroczenia skarbowego"
-sha256 = []
+sha256 = ["be3b1571dabf37cb21b4970d71f3b4704845a64c632ee6f843d193c473160949"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 56 § 4"
 cytat = "Karze określonej w § 3 podlega także ten podatnik, który mimo ujawnienia przedmiotu lub podstawy opodatkowania nie składa w terminie organowi podatkowemu lub płatnikowi deklaracji"
-sha256 = []
+sha256 = ["10d705407d4c0b08931edab21615e42cf271328ac844bae7fa4e2bcc88b192e3"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 61a § 3"
 cytat = "Karze określonej w § 2 podlega także ten, kto księgę przesyła po terminie lub wadliwą."
-sha256 = []
+sha256 = ["ef100f9846df22d77791ed9776011b24321d62fad18b3d88746dbbd8f327414f"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 9 § 3"
 cytat = "odpowiada, jak sprawca, także ten, kto na podstawie przepisu prawa, decyzji właściwego organu, umowy lub faktycznego wykonywania zajmuje się sprawami gospodarczymi"
-sha256 = []
+sha256 = ["3dbfa3ece687da05cacaff14549584c7dc68a494412f1dd464d94ee4c6c04b9f"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 112b ust. 3 pkt 1 lit. b"
 cytat = "b) złożył deklarację podatkową z wykazanymi kwotami podatku"
-sha256 = []
+sha256 = ["443d62328de33e82f7f6cf858cb7b6d20319f0b30fa1faa10d079a6027e464d0"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 112b ust. 3 pkt 1"
 cytat = "– oraz wpłacił na rachunek urzędu skarbowego kwotę wynikającą ze złożonej deklaracji albo korekty deklaracji podatkowej wraz z odsetkami za zwłokę;"
-sha256 = []
+sha256 = ["443d62328de33e82f7f6cf858cb7b6d20319f0b30fa1faa10d079a6027e464d0"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1997/926"
@@ -336,13 +336,13 @@ tekst = "potwierdzenia wpłat"
 eli = "DU/1997/926"
 jednostka = "art. 67a § 1"
 cytat = "w przypadkach uzasadnionych ważnym interesem podatnika lub interesem publicznym, może:"
-sha256 = []
+sha256 = ["fb24fb68711119310298fbd21cd88b8290e58f9172659106bcd022593f0be9f1"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 67a § 1 pkt 2"
 cytat = "odroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami za zwłokę"
-sha256 = []
+sha256 = ["d922fa6b0682194313d51cc08b4793e521406d23797edc42b0a4caf114699e89"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1997/926"
@@ -360,7 +360,7 @@ sha256 = ["169a863632ccaaf546f68ef52adf2d22f1423b037323b56dc43cc00458b0c748"]
 eli = "DU/2005/1373"
 jednostka = "§ 9"
 cytat = "odsetki za zwłokę są naliczane do dnia wniesienia podania o odroczenie lub rozłożenie na raty zapłaty zaległości podatkowej, włącznie z tym dniem"
-sha256 = []
+sha256 = ["d445f154ca0cc2a1cff241c47924be1857c49a1f9d43f52d9efbf9ddc543509f"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2005/1373"
@@ -372,7 +372,7 @@ sha256 = ["c664059f7171808747645d06b3a86abdb9488cbfbcba26aebbdd2dc13fdbad19"]
 eli = "DU/1999/930"
 jednostka = "art. 57 § 1"
 cytat = "Podatnik, który uporczywie nie wpłaca w terminie podatku, podlega karze grzywny za wykroczenie skarbowe."
-sha256 = []
+sha256 = ["b80600f3b8da82f048f4472a27e3617e475330fd044f861a56b965581dfd2bce"]
 
 [[wyjscie]]
 kod = "w3"
@@ -430,19 +430,19 @@ tekst = "brak faktur w okresie"
 eli = "DU/2004/535"
 jednostka = "art. 99 ust. 7a"
 cytat = "podatnicy nie mają obowiązku składania deklaracji, o których mowa w ust. 1 i 2, za okresy rozliczeniowe, których to zawieszenie dotyczy."
-sha256 = []
+sha256 = ["2f9677468fc3e1cb776589c5ba66ff92ea137754bdeaa42b6fe32779308c2d90"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 99 ust. 7b pkt 4"
 cytat = "okresów rozliczeniowych, w których zawieszenie wykonywania działalności gospodarczej nie dotyczyło pełnego okresu rozliczeniowego;"
-sha256 = []
+sha256 = ["2f0084470c249ea6c5f9af2034f454c3bd038129fe41cbaa5fd2fa9275608c48"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 109 ust. 3b"
 cytat = "ewidencję, o której mowa w ust. 3, łącznie z deklaracją podatkową, w terminie do złożenia tej deklaracji."
-sha256 = []
+sha256 = ["732c630b2b8fd08ce9468099d890ab063624f038ff0c5e16f39f9e38e2e0ed56"]
 
 [[wyjscie]]
 kod = "w4"
@@ -505,19 +505,19 @@ tekst = "pismo o wykreśleniu z datą"
 eli = "DU/2004/535"
 jednostka = "art. 96 ust. 9a pkt 2"
 cytat = "nie złożył takich deklaracji za 3 kolejne miesiące lub takiej deklaracji za kwartał, lub"
-sha256 = []
+sha256 = ["7f6a3e2daa5c098bbac26796da490b3b9874f8711a388aa04c6fb7c39a94b346"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 96 ust. 9d"
 cytat = "podatnik udowodni, że prowadzi opodatkowaną działalność gospodarczą oraz złoży niezwłocznie brakujące deklaracje."
-sha256 = []
+sha256 = ["3c3128bb915918555a1aab3e2109fdb54c8ab30e2751997d58e8ef312b3caf14"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 96 ust. 9h"
 cytat = "jeżeli najpóźniej wraz ze złożeniem wniosku o przywrócenie zarejestrowania złoży brakujące deklaracje."
-sha256 = []
+sha256 = ["8a77a6c28d0f4b18bfe79ab5204138bbac535f893875458e9dba0ec20367e3c5"]
 
 [[wyjscie.rozstrzygniecie]]
 sygnatura = "III SA/Wa 1986/20"
@@ -597,61 +597,61 @@ tekst = "dowody przyczyny spóźnienia (choroba, awaria)"
 eli = "DU/1997/926"
 jednostka = "art. 274a § 1"
 cytat = "Organ podatkowy może zażądać złożenia wyjaśnień w sprawie przyczyn niezłożenia deklaracji lub sprawozdania finansowego lub wezwać do ich złożenia"
-sha256 = []
+sha256 = ["c38c17ec525c8038499078b97698d3d01d6adba64ad4291c2b75b9fc54510e39"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 16 § 5 pkt 2"
 cytat = "chyba że czynność ta nie dostarczyła podstaw do wszczęcia postępowania o ten czyn zabroniony."
-sha256 = []
+sha256 = ["ccc2390e593a55b67d33dde5e8239f056dd988b9d26763c6899cd4002c305507"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 137 § 2 pkt 1"
 cytat = "w związku z wykroczeniem skarbowym nastąpiło uszczuplenie należności publicznoprawnej, chyba że do chwili przyjęcia mandatu karnego wymagalna należność została w całości uiszczona;"
-sha256 = []
+sha256 = ["97811d7d76065dd9f06f81e1d8e313b9f3d824104032db28a0bdaba8d214c0c3"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 139 § 1"
 cytat = "W razie braku zgody, o której mowa w art. 137 § 3, sprawa podlega rozpoznaniu na zasadach ogólnych."
-sha256 = []
+sha256 = ["c5d24a78480f6cd4882dc8bf04da10856af07b5226301f486cfa0e13c255118a"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 48 § 1"
 cytat = "Kara grzywny może być wymierzona w granicach od jednej dziesiątej do dwudziestokrotnej wysokości minimalnego wynagrodzenia"
-sha256 = []
+sha256 = ["15c6ad6532898ab932e3212a846040873dc83ab5030e3332f53888ab8c091b29"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 48 § 2"
 cytat = "Mandatem karnym można nałożyć karę grzywny w granicach nieprzekraczających pięciokrotnej wysokości minimalnego wynagrodzenia."
-sha256 = []
+sha256 = ["b17508f74c21caf36d9453c279b838eb07e1252a67aa956a8f61edc9e6737203"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 142 § 1"
 cytat = "sprawca przestępstwa skarbowego lub wykroczenia skarbowego może zgłosić wniosek o zezwolenie na dobrowolne poddanie się odpowiedzialności."
-sha256 = []
+sha256 = ["0947c1c53e0b750e1cb2e97a8e8d3ac71cc5bc0a9ea56b31bda92e06b00c5c14"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 18 § 2"
 cytat = "Prawomocny wyrok o zezwoleniu na dobrowolne poddanie się odpowiedzialności nie podlega wpisowi do Krajowego Rejestru Karnego."
-sha256 = []
+sha256 = ["0877f6a3439c83a60225e98cc2247a70491e5eb759c277ec59d2c7011ed96a9a"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 1 § 2"
 cytat = "Nie jest przestępstwem skarbowym lub wykroczeniem skarbowym czyn zabroniony, którego społeczna szkodliwość jest znikoma."
-sha256 = []
+sha256 = ["e72732de8bc0c81247791f03fa0633b0a5274e46d5afaa08d44e0922443a1f63"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 19 § 1 pkt 2"
 cytat = "za wykroczenia skarbowe – w wypadkach zasługujących na szczególne uwzględnienie"
-sha256 = []
+sha256 = ["b2b076677c457cc5858c76a3ff5462ce5ca1450bd2b5cad23aeb89cfa0b257f0"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1997/926"
@@ -723,13 +723,13 @@ tekst = "potwierdzenie przelewu z datą"
 eli = "DU/2004/535"
 jednostka = "art. 112b ust. 2 pkt 2"
 cytat = "ust. 1 pkt 2, podatnik złożył deklarację podatkową i najpóźniej w dniu złożenia tej deklaracji wpłacił kwotę zobowiązania podatkowego"
-sha256 = []
+sha256 = ["5aa324e4d27ffcf3b84794fde05c29a3bc862e934f820556f6c801fe4266c4aa"]
 
 [[wyjscie.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 112b ust. 3 pkt 3"
 cytat = "w stosunku do osób fizycznych, które za ten sam czyn ponoszą odpowiedzialność za wykroczenie skarbowe albo za przestępstwo skarbowe."
-sha256 = []
+sha256 = ["15172831f8ba0fb104857aa9928c1b476f287a67e11a660d1ed082d752de6e42"]
 
 [[wyjscie.podstawa]]
 eli = "DU/1997/926"
@@ -744,7 +744,7 @@ tekst = "Wpisać w programie albo urzędowi datę złożenia, której nie było 
 eli = "DU/1999/930"
 jednostka = "art. 56 § 1"
 cytat = "Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę"
-sha256 = []
+sha256 = ["341f533e1938874d3e1708a1184569a14842d61ad4452911265f59e1216846ce"]
 
 [[poza_skala]]
 tekst = "Wysłać pusty albo zaniżony JPK, żeby zdążyć, i poprawić kiedyś Deklaracja z nieprawdą to czyn z art. 56 § 1 KKS i ryzyko dodatkowego zobowiązania VAT. Zapłacić od razu szacowany VAT i wysłać prawdziwy JPK jak najszybciej."
@@ -753,7 +753,7 @@ tekst = "Wysłać pusty albo zaniżony JPK, żeby zdążyć, i poprawić kiedyś
 eli = "DU/1999/930"
 jednostka = "art. 56 § 1"
 cytat = "Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę"
-sha256 = []
+sha256 = ["341f533e1938874d3e1708a1184569a14842d61ad4452911265f59e1216846ce"]
 
 [[poza_skala]]
 tekst = "Zawieszenie działalności wpisane wstecz za okres, w którym firma działała Zdarzenie nie zaszło w podanej dacie, a sprzedaż i tak trzeba rozliczyć. Złożyć JPK za okres faktycznej działalności."
@@ -764,6 +764,21 @@ jednostka = "art. 99 ust. 1"
 cytat = "Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu"
 sha256 = ["961d44b10b0688f0982fe60a5ee7175f5786820a33dc7ad0fa895430bb9fc0ca"]
 
+[[poza_skala]]
+tekst = "Czekać, aż karalność się przedawni Nie usuwa obowiązku ani podatku, a wszczęcie postępowania wydłuża karalność o 2 lata; grozi wykreślenie z VAT i wyższe odsetki. Złożyć, zapłacić, czynny żal."
+
+[[poza_skala.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 51 § 2"
+cytat = "Jeżeli w okresie przewidzianym w § 1 wszczęto postępowanie przeciwko sprawcy, karalność popełnionego przez niego wykroczenia skarbowego ustaje z upływem 2 lat od zakończenia tego okresu."
+sha256 = []
+
+[[poza_skala.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 44 § 5"
+cytat = "Jeżeli w okresie przewidzianym w § 1 lub § 2 wszczęto postępowanie przeciwko sprawcy, karalność popełnionego przez niego przestępstwa skarbowego określonego w § 1 pkt 1 ustaje z upływem 5 lat, a przestępstwa skarbowego określonego w § 1 pkt 2 – z upływem 10 lat od zakończenia tego okresu."
+sha256 = []
+
 [[mit]]
 tekst = "Korekta JPK z art. 16a KKS załatwia spóźnienie. Nie: art. 16a dotyczy korekt, spóźniony pierwszy JPK wymaga czynnego żalu z art. 16."
 
@@ -771,7 +786,7 @@ tekst = "Korekta JPK z art. 16a KKS załatwia spóźnienie. Nie: art. 16a dotycz
 eli = "DU/1999/930"
 jednostka = "art. 16a § 1"
 cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca czynu zabronionego dotyczącego złożenia deklaracji lub przesłania księgi, jeżeli po jego popełnieniu została złożona organowi podatkowemu prawnie skuteczna korekta deklaracji lub księgi"
-sha256 = []
+sha256 = ["a29b28f04b9033dcf295149dbc685050e8a98eb994a3bcd3fd825fafb2ddff05"]
 
 [[mit]]
 tekst = "Zapłacę w 7 dni i będzie połowa odsetek. Nie: obniżona stawka z art. 56a OP dotyczy korekty deklaracji, nie spóźnionego pierwszego złożenia."
@@ -789,7 +804,7 @@ tekst = "JPK bez VAT do zapłaty można wysłać kiedy się chce. Nie: spóźnie
 eli = "DU/1999/930"
 jednostka = "art. 61a § 3"
 cytat = "Karze określonej w § 2 podlega także ten, kto księgę przesyła po terminie lub wadliwą."
-sha256 = []
+sha256 = ["ef100f9846df22d77791ed9776011b24321d62fad18b3d88746dbbd8f327414f"]
 
 [[mit]]
 tekst = "Spóźniony JPK traci VAT naliczony. Nie: termin złożenia nie odbiera odliczenia, przepisy o okresach odliczenia i 5 latach zostają."
@@ -798,13 +813,13 @@ tekst = "Spóźniony JPK traci VAT naliczony. Nie: termin złożenia nie odbiera
 eli = "DU/2004/535"
 jednostka = "art. 86 ust. 11"
 cytat = "może obniżyć kwotę podatku należnego w deklaracji podatkowej za jeden z trzech następnych okresów rozliczeniowych"
-sha256 = []
+sha256 = ["35f40c58bd768a4d860ed249ca206492b3c01cfe0d43689bc170757630301eb7"]
 
 [[mit.podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86 ust. 13"
 cytat = "niepóźniej jednak niż w ciągu 5 lat, licząc od początku roku, w którym powstało prawo do obniżenia kwoty podatku należnego."
-sha256 = []
+sha256 = ["547954bcde82950c2916cbf0175e80f4b1b7689e9935e6f6d7b22494468200cd"]
 
 [[mit]]
 tekst = "Czynny żal trzeba zanieść do urzędu. Nie: można złożyć przez e-Urząd Skarbowy."
@@ -813,7 +828,7 @@ tekst = "Czynny żal trzeba zanieść do urzędu. Nie: można złożyć przez e-
 eli = "DU/1999/930"
 jednostka = "art. 16 § 4a"
 cytat = "Zawiadomienie do finansowego organu postępowania przygotowawczego może być złożone także za pośrednictwem konta w e-Urzędzie Skarbowym."
-sha256 = []
+sha256 = ["00e010f1c142f353453c94769a84bb69b84a17d6a741079fcae6016895d25d56"]
 
 [[dotyczy]]
 vat = ["CZYNNY"]

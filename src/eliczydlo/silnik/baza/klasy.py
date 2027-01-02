@@ -544,6 +544,13 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Pozycja dekretu nie ma własnych wyzwalaczy wzorcowych, bo generuje je nagłówek.
     "zapis": OpisTabeli(Klasa.ZAPIS, "ksiegi", klucze=(Klucz(("dekret_id", "lp")),)),
+    # Spis inwentaryzacji: zatwierdzony się nie zmienia, a storno odwraca kwoty do zera. Pozycje generuje nagłówek.
+    "inwentaryzacja": OpisTabeli(
+        Klasa.ZAPIS,
+        "ksiegi",
+        pozycje=(Pozycje("inwentaryzacja_pozycja", "inwentaryzacja_id", ("konto", "rodzaj")),),
+    ),
+    "inwentaryzacja_pozycja": OpisTabeli(Klasa.ZAPIS, "ksiegi", klucze=(Klucz(("inwentaryzacja_id", "konto")),)),
     # Rozrachunek otwiera zapis na analityce zespołu 2. Kartoteka: termin i wycofanie się poprawia, wiersza nie usuwa się.
     "rozrachunek": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("zapis_id",)),)),
     # Rozliczenie zdejmuje kwotę z rozrachunku. Cofnięcie to storno z dniem, a zamknięte księgi handlowe go blokują.
@@ -865,4 +872,19 @@ TABELE: dict[str, OpisTabeli] = {
         klucze=(Klucz(("cofa_id",)),),
         dopinane=("dokument", "wpis_przychod_id", "wpis_koszt_id"),
     ),
+    # Spis z natury. Nagłówek jest dokumentem z pozycjami w jednej transakcji, a poprawka to nowy wiersz z `koryguje_id`.
+    "remanent": OpisTabeli(
+        Klasa.DOKUMENT,
+        "kpir",
+        pozycje=(Pozycje("remanent_pozycja", "remanent_id", kwota=False),),
+        klucze=(Klucz(("koryguje_id",)),),
+        # Spis pusty i przejęty zatwierdzają się bez pozycji, a żadna kolumna nie odróżnia ich od zapisu z pustą
+        # listą. Kolumna `rodzaj` jest zawsze wypełniona, więc wyzwalacza pustego zatwierdzenia nie ma. Odmowę daje usługa.
+        puste_gdy="rodzaj",
+        ksiegi=("kpir",),
+        data_okresu="dzien",
+        korekta="calosc",
+    ),
+    # Pozycje spisu należą do nagłówka. Zatwierdzony spis się nie zmienia, a numer składnika jest w spisie unikalny.
+    "remanent_pozycja": OpisTabeli(Klasa.ZAPIS, "kpir", klucze=(Klucz(("remanent_id", "numer")),)),
 }

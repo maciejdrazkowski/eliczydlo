@@ -264,3 +264,93 @@ wiersze = [
   { kod = "9", nazwa = "Inwentarz żywy" },
 ]
 zbior = ["P6-117", "P6-118", "P6-119"]
+
+[[fakt]]
+klucz = "kpir.wnip_oprogramowanie_min"
+nazwa = "Najkrótszy okres odpisów od licencji na programy komputerowe i praw autorskich"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "24"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 1" }]
+zbior = ["P6-068"]
+
+[[fakt]]
+klucz = "kpir.wnip_filmy_min"
+nazwa = "Najkrótszy okres odpisów od licencji na wyświetlanie filmów i emisję programów"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "24"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 2" }]
+zbior = ["P6-069"]
+
+[[fakt]]
+klucz = "kpir.wnip_prace_rozwojowe_min"
+nazwa = "Najkrótszy okres odpisów od zakończonych prac rozwojowych"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 3" }]
+zbior = ["P6-070"]
+
+[[fakt]]
+klucz = "kpir.wnip_pozostale_min"
+nazwa = "Najkrótszy okres odpisów od pozostałych wartości niematerialnych i prawnych, w tym wartości firmy"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "60"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 1 pkt 4" }]
+zbior = ["P6-071"]
+
+[[fakt]]
+klucz = "kpir.lokal_uzytkowy_stawka"
+nazwa = "Roczna stawka odpisów od spółdzielczego prawa do lokalu użytkowego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "0.025"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 4" }]
+zbior = ["P6-072"]
+
+[[fakt]]
+klucz = "kpir.lokal_uzytkowy_stawka_uproszczona"
+nazwa = "Roczna stawka odpisów od spółdzielczego prawa do lokalu użytkowego wycenionego wzorem z art. 22g ust. 10"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 4" }]
+zbior = ["P6-072"]

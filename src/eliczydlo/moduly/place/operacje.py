@@ -8,6 +8,7 @@ from typing import Never
 from eliczydlo.moduly.place import usluga_platnik as platnik_usluga
 from eliczydlo.moduly.place import usluga_umowy as usluga
 from eliczydlo.moduly.place.dane_platnik import DaneWyplacajacego, PolecenieKtoWyplaca, Wyplacajacy
+from eliczydlo.moduly.place.operacje_choroba import OPERACJE_CHOROBY, OperacjaChoroby
 from eliczydlo.moduly.place.operacje_ekwiwalent import OPERACJE_EKWIWALENTU, OperacjaEkwiwalentu
 from eliczydlo.moduly.place.operacje_kadry import OPERACJE_KADRY, OperacjaKadry
 from eliczydlo.moduly.place.operacje_ppk import OPERACJE_PPK, OperacjaPpk
@@ -173,6 +174,7 @@ type OperacjaPlace = (
     | OperacjaTerminowZgloszen
     | OperacjaKedu
     | OperacjaOdnotowania
+    | OperacjaChoroby
 )
 
 OPERACJE: tuple[OperacjaPlace, ...] = (
@@ -278,4 +280,5 @@ OPERACJE: tuple[OperacjaPlace, ...] = (
     *OPERACJE_TERMINOW_ZGLOSZEN,
     *OPERACJE_KEDU_ZGLOSZENIA,
     *OPERACJE_ODNOTOWANIA,
+    *OPERACJE_CHOROBY,
 )

@@ -1,6 +1,6 @@
-"""Różnice od płac i składek CIT: podział wpłat, wiersze na dzień kosztu i wynik zapisu.
+"""Różnice od płac i składek CIT: podział wpłat na grupy, wiersze różnic i wynik zapisu.
 
-Bez reguł i SQL. Oczekiwane wiersze liczy `usluga_roznice_plac` z `place.usluga_koszt_plac`.
+Bez reguł i SQL. Dzień kosztu podaje `place.koszt_plac`, a usługa tylko dopasowuje do niego wiersze.
 """
 
 from __future__ import annotations
@@ -22,18 +22,18 @@ class PodzialSkladek:
 
 @dataclass(frozen=True, slots=True)
 class PropozycjaRoznicPlac:
-    # Miesiąc wypłaty, czyli miesiąc DRA. Jest też kluczem okresu wpłat `zus_platnika`.
+    # Miesiąc wypłaty, czyli miesiąc DRA i klucz `okres` wpłat `zus_platnika`.
     miesiac: Okres
-    # Potrzebny tylko wtedy, gdy w terminie wpłacono część składek z kilku grup.
-    podzial: tuple[PodzialSkladek, ...]
+    # Pusty, gdy wpłaty nie trzeba dzielić. Pole formularza jest nieobowiązkowe, więc ma wartość domyślną.
+    podzial: tuple[PodzialSkladek, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class WierszPlac:
-    # Jedna część kwoty z jednym dniem zapłaty: NKUP na dzień ksiąg i, gdy koszt jest w innym miesiącu, część na dzień kosztu.
+    # Jedna część kwoty. `dzien_kosztu` to dzień, w którym kwota jest kosztem podatkowym, poza miesiącem ujęcia w księgach.
+    # Gdy `dzien_kosztu` jest None, kwota nie została zapłacona i zostaje tylko w NKUP.
     opis: str
     dzien_ksiag: date
-    # None znaczy, że kwota nie została zapłacona, więc zostaje tylko NKUP na dzień ksiąg.
     dzien_kosztu: date | None
     kwota: Decimal
     okres_dra: Okres | None

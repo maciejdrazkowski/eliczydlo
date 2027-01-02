@@ -75,3 +75,20 @@ class WynikMzp:
     ostatni_miesiac: Okres
     do_korekty: tuple[Okres, ...]
     uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class InformacjaMzp:
+    # Dane do informacji rocznej: części z poprzedniego roku, dochód po zsumowaniu części i podstawa za rok.
+    rok: int
+    czesci: tuple[CzescRoku, ...]
+    przychod: Decimal
+    dochod: Decimal
+    dni_dzialalnosci: int
+    podstawa: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ZrezygnujZMzp:
+    osoba_id: int
+    miesiac: Okres

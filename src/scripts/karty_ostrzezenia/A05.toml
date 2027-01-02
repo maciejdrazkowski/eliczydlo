@@ -36,13 +36,17 @@ podstawa = [
 pole = "mity"
 numer = 3
 poczatek = "„Jedna spóźniona rata kasuje cały układ "
-usun = "Zasady wygaśnięcia układu przy jednej racie nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Ordynacja podatkowa | art. 67da § 1 pkt 2 | rozłożeniu na raty zapłaty podatku lub zaległości podatkowej – w części dotyczącej raty niezapłaconej w terminie płatności.",
+  "Ordynacja podatkowa | art. 67da § 2 | W razie niedotrzymania terminu płatności trzech rat, na jakie zostały rozłożone podatek lub zaległość podatkowa, następuje z mocy prawa wygaśnięcie decyzji o rozłożeniu na raty zapłaty podatku lub zaległości podatkowej w zakresie wszystkich niezapłaconych rat.",
+  "Ustawa o systemie ubezpieczeń społecznych | art. 29 ust. 3 | Jeżeli dłużnik nie spłaci w terminie ustalonych przez Zakład rat, pozostała kwota staje się natychmiast wymagalna",
+]
 
 [[wpis]]
 pole = "mity"
 numer = 4
 poczatek = "„Potrącę dług podatkowy z fakturą dla gm"
-usun = "Przepis o zamówieniach publicznych nie jest w zbiorze tekstów aktów; zdanie nie zostało potwierdzone."
+usun = "Ordynacja art. 65 § 1 wymienia wobec gminy, powiatu i województwa tylko wyroki, ugody, nieruchomości i odszkodowania, nie zamówienia. Art. 64 § 2 dotyczy państwowych jednostek budżetowych (potwierdzona część)."
 
 [[wpis]]
 pole = "mity"

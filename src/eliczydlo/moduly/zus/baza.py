@@ -400,6 +400,51 @@ def skladka_reczna_gr(
     return None if wiersz is None else int(wiersz[0])
 
 
+# Wiersz ręcznej składki: id, osoba, wspólnik, miesiąc RRRR-MM, rodzaj i kwota w groszach.
+type _SurowaReczna = tuple[int, int | None, int | None, str, str, int]
+
+
+def zapisz_skladke_reczna(
+    conn: sqlite3.Connection,
+    *,
+    osoba_id: int | None,
+    wspolnik_id: int | None,
+    miesiac: str,
+    rodzaj: str,
+    kwota_gr: int,
+    teraz: datetime,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO skladka_reczna (osoba_id, wspolnik_id, miesiac, rodzaj, kwota_gr, utworzono) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (osoba_id, wspolnik_id, miesiac, rodzaj, kwota_gr, chwila_utc(teraz)),
+    )
+    if kursor.lastrowid is None:
+        raise RuntimeError("SQLite nie zwrócił numeru zapisanej składki ręcznej.")
+    return int(kursor.lastrowid)
+
+
+def czynna_skladka_reczna(conn: sqlite3.Connection, wpis_id: int) -> _SurowaReczna | None:
+    # Cofnięty wpis i wiersz cofnięcia nie są czynne, więc cofa się tylko to, co jeszcze liczy.
+    wiersz: _SurowaReczna | None = conn.execute(
+        "SELECT s.id, s.osoba_id, s.wspolnik_id, s.miesiac, s.rodzaj, s.kwota_gr FROM skladka_reczna s "
+        "WHERE s.id = ? AND s.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM skladka_reczna c WHERE c.cofa_id = s.id)",
+        (wpis_id,),
+    ).fetchone()
+    return wiersz
+
+
+def cofnij_skladke_reczna(conn: sqlite3.Connection, wpis_id: int, powod: str, teraz: datetime) -> int:
+    kursor = conn.execute(
+        "INSERT INTO skladka_reczna (osoba_id, wspolnik_id, miesiac, rodzaj, kwota_gr, cofa_id, powod_cofniecia, utworzono) "
+        "SELECT osoba_id, wspolnik_id, miesiac, rodzaj, kwota_gr, id, ?, ? FROM skladka_reczna WHERE id = ?",
+        (powod, chwila_utc(teraz), wpis_id),
+    )
+    if kursor.lastrowid is None:
+        raise RuntimeError("SQLite nie zwrócił numeru cofnięcia składki ręcznej.")
+    return int(kursor.lastrowid)
+
+
 type _SurowyEtat = tuple[int, int, str, str | None, int]
 
 

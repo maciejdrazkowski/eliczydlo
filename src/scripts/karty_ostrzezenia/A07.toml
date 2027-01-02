@@ -16,7 +16,7 @@ podstawa = [
 pole = "mity"
 numer = 3
 poczatek = "Wpłata bieżących składek opłaca bieżący "
-usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "ZUS art. 49 ust. 1 pkt 1a odsyła kolejność zaliczania wpłat do rozporządzenia Rady Ministrów; ustawa nie zawiera zasady zaliczania na najstarszą zaległość."
 
 [[wpis]]
 pole = "mity"
@@ -46,4 +46,7 @@ podstawa = [
 pole = "poza_skala"
 numer = 3
 poczatek = "Przepisanie pracowników na fikcyjne umow"
-usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Kodeks cywilny | art. 83 § 1 | Nieważne jest oświadczenie woli złożone drugiej stronie za jej zgodą dla pozoru.",
+]
+

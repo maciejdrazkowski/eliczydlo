@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Never
 
+from eliczydlo.moduly.place.reguly_choroba import WYBOR_SWIADCZENIA_CHOROBOWEGO
 from eliczydlo.moduly.place.reguly_ekwiwalent import (
     WYBOR_EKWIWALENTU,
     WYBOR_TERMIN_EKWIWALENTU,
@@ -129,6 +130,10 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.urodzenie_nie_dotyczy",
     "place.dni_ujemne",
     "place.okres_poza_miesiacem",
+    "place.przelom_roku",
+    "place.brak_dni_chorobowych",
+    "place.stawka_zakladowa_za_niska",
+    "place.chorobowe_bez_skladki",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -166,4 +171,5 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_ZASILKU_MACIERZYNSKIEGO,
     WYBOR_WYROWNANIA_MACIERZYNSKIEGO,
     WYBOR_ZASILEK_OPIEKUNCZY,
+    WYBOR_SWIADCZENIA_CHOROBOWEGO,
 )

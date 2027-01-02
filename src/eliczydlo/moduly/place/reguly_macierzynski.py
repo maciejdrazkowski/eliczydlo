@@ -38,6 +38,7 @@ _RODZICIELSKIE = (RodzajMacierzynskiego.RODZICIELSKI, RodzajMacierzynskiego.RODZ
 
 
 def _zasilek(r: Rachunek, d: DaneMacierzynskiego) -> Obliczenie:
+    _sprawdz_okres(d)
     _sprawdz_wymiar(d)
     if d.wniosek is not None:
         _sprawdz_wniosek(r, d.wniosek)
@@ -74,6 +75,17 @@ def _zasilek(r: Rachunek, d: DaneMacierzynskiego) -> Obliczenie:
     return r.wynik(zasilek_do_grosza, podwyzszenie_do_grosza, do_wyplaty)
 
 
+def _sprawdz_okres(d: DaneMacierzynskiego) -> None:
+    # Usługa dzieli okres na miesiące, więc reguła dostaje jeden miesiąc i odmawia, gdy go nie ma.
+    if d.okres.od.year != d.okres.do.year or d.okres.od.month != d.okres.do.month:
+        raise Odmowa(
+            "place.okres_poza_miesiacem",
+            "Okres musi mieścić się w jednym miesiącu.",
+            "Podziel okres.",
+            pole="okres",
+        )
+
+
 def _sprawdz_wymiar(d: DaneMacierzynskiego) -> None:
     if not Decimal(0) <= d.wymiar_pracy < Decimal(1):
         raise Odmowa(
@@ -99,7 +111,7 @@ def _sprawdz_wniosek(r: Rachunek, w: Wniosek30a) -> None:
             "Popraw jedną z dat.",
             pole="wniosek.zlozono",
         )
-    termin = r.termin("place.termin_wniosku_30a", w.porod, wersja_na=w.zlozono)
+    termin = r.termin("place.zasilek_termin_wniosku_30a_dni", w.porod, wersja_na=w.zlozono)
     if w.zlozono > termin.dzien:
         raise Odmowa(
             "place.wniosek_30a_po_terminie",
@@ -112,18 +124,18 @@ def _sprawdz_wniosek(r: Rachunek, w: Wniosek30a) -> None:
 def _stawka(r: Rachunek, d: DaneMacierzynskiego) -> Kwota:
     match d.rodzaj:
         case RodzajMacierzynskiego.OJCOWSKI | RodzajMacierzynskiego.UZUPELNIAJACY:
-            return r.przepis("place.macierzynski_stawka")
+            return r.przepis("place.zasilek_macierzynski_stopa_100")
         case RodzajMacierzynskiego.MACIERZYNSKI:
             if d.wniosek is not None:
-                return r.przepis("place.macierzynski_stawka_30a")
-            return r.przepis("place.macierzynski_stawka")
+                return r.przepis("place.zasilek_macierzynski_stopa_art_30a")
+            return r.przepis("place.zasilek_macierzynski_stopa_100")
         case RodzajMacierzynskiego.RODZICIELSKI:
             # Wyższa stawka przysługuje tylko, gdy wniosek złożono, a urlop nie wypada w pierwszym roku życia.
             if d.wniosek is not None and d.rodzicielski_w_pierwszym_roku:
-                return r.przepis("place.macierzynski_stawka_30a")
-            return r.przepis("place.rodzicielski_stawka")
+                return r.przepis("place.zasilek_macierzynski_stopa_art_30a")
+            return r.przepis("place.zasilek_macierzynski_stopa_rodzicielski")
         case RodzajMacierzynskiego.RODZICIELSKI_DRUGIEGO_RODZICA:
-            return r.przepis("place.rodzicielski_stawka")
+            return r.przepis("place.zasilek_macierzynski_stopa_rodzicielski")
         case _:
             assert_never(d.rodzaj)
 

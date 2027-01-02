@@ -1517,3 +1517,17 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "MP/2026/451", jednostka = "poz. 451" }
 wartosc = "4713"
 podstawy = [{ eli = "DU/1991/24", jednostka = "art. 5a ust. 9" }, { eli = "MP/2026/451", jednostka = "poz. 451" }]
+
+# Informacja o Małym ZUS Plus za rok: 20. dzień następnego miesiąca od ostatniego dnia pierwszego miesiąca MZP w roku.
+[[termin]]
+klucz = "zus.termin_informacji_mzp"
+nazwa = "Informacja o Małym ZUS Plus za rok, 20. dzień następnego miesiąca"
+gdzie_szukac = "art. 18c ust. 9 ustawy systemowej (DU/1998/887), art. 47 ust. 1 pkt 4 i art. 31 tej ustawy; dzień wolny przesuwa się wg art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/769", jednostka = "art. 11" }
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 18c ust. 9" }, { eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 4" }, { eli = "DU/1998/887", jednostka = "art. 31" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

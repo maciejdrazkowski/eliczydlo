@@ -2,19 +2,22 @@
 pole = "mity"
 numer = 1
 poczatek = "Firmowe konto ma kwotę wolną jak prywatn"
-usun = "Przepis Prawa bankowego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+usun = "Prawo bankowe art. 56 ust. 1 (nie art. 54) dotyczy rachunków oszczędnościowych, a art. 50 ust. 3 zakazuje ich używania do działalności gospodarczej. Ustawa nie przewiduje kwoty wolnej dla firmowego rachunku rozliczeniowego."
 
 [[wpis]]
 pole = "mity"
 numer = 2
 poczatek = "Przy zajętym koncie nie można wypłacić p"
-usun = "Zasady o wypłacie pensji z zajętego konta nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Kodeks postępowania cywilnego | art. 890 § 2 | Wynikający z zajęcia wierzytelności z rachunku bankowego zakaz wypłat z tego rachunku nie dotyczy bieżących wypłat na wynagrodzenie za pracę",
+  "Kodeks postępowania cywilnego | art. 890 § 2 | Wypłata na wynagrodzenie za pracę następuje po złożeniu komornikowi odpisu listy płac",
+]
 
 [[wpis]]
 pole = "mity"
 numer = 3
 poczatek = "Każdy zarzut wstrzymuje egzekucję. Tylko"
-usun = "Zarzut z ustawy egzekucyjnej (art. 33) jest w zbiorze, ale termin 7 dni i skutek wstrzymania nie zostały sprawdzone w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "Egzekucja administracyjna art. 33 § 5: zarzut wnosi się w ciągu 30 dni od wyegzekwowania, do dnia wykonania obowiązku albo w 7 dniach od doręczenia postanowienia o umorzeniu, a nie w 7 dniach od tytułu."
 
 [[wpis]]
 pole = "mity"
@@ -28,13 +31,15 @@ podstawa = [
 pole = "mity"
 numer = 5
 poczatek = "Zapłata przez bank i samodzielna zapłata"
-usun = "Stawki opłaty egzekucyjnej (10 % i 5 %) są w ustawie egzekucyjnej, ale nie przypisano ich do artykułu w tej partii; zdanie usunięte do ponownego sprawdzenia."
+usun = "Egzekucja administracyjna art. 64 § 4 (10 %) i § 5 (5 %) ustalają różne stawki, więc zdanie „kosztują tyle samo” jest sprzeczne z przepisem. Potwierdzona część: 10 % i 5 %."
 
 [[wpis]]
 pole = "poza_skala"
 numer = 1
 poczatek = "Przekierowanie wpłat klientów na konto r"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+]
 
 [[wpis]]
 pole = "poza_skala"
@@ -56,4 +61,7 @@ podstawa = [
 pole = "poza_skala"
 numer = 4
 poczatek = "Przelanie oszczędności na konto za grani"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+]
+

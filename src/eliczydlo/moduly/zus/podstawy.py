@@ -134,3 +134,16 @@ SUS_19_3 = Podstawa("DU/1998/887", "art. 19 ust. 3")
 SUS_20_1 = Podstawa("DU/1998/887", "art. 20 ust. 1")
 RWYP_6_2 = Podstawa("DU/2025/1874", "§ 6 ust. 2")
 DU_2022_1771_5_2 = Podstawa("DU/2022/1771", "§ 5 ust. 2")
+
+# Ustawa o rynku pracy (DU/2025/620): Fundusz Pracy i wiek zwolnienia.
+RPZ_259_1 = Podstawa("DU/2025/620", "art. 259 ust. 1")
+RPZ_259_1_PKT4_LIT_O = Podstawa("DU/2025/620", "art. 259 ust. 1 pkt 4 lit. o")
+RPZ_259_2 = Podstawa("DU/2025/620", "art. 259 ust. 2")
+RPZ_261 = Podstawa("DU/2025/620", "art. 261")
+RPZ_265_1 = Podstawa("DU/2025/620", "art. 265 ust. 1")
+# Ustawa o Funduszu Solidarnościowym (DU/2018/2192) i ustawa o FGŚP (DU/2006/1121).
+FS_4_1A = Podstawa("DU/2018/2192", "art. 4 ust. 1a")
+FS_5_2 = Podstawa("DU/2018/2192", "art. 5 ust. 2")
+FGSP_9 = Podstawa("DU/2006/1121", "art. 9")
+FGSP_10 = Podstawa("DU/2006/1121", "art. 10")
+SUS_32_2 = Podstawa("DU/1998/887", "art. 32 ust. 2")

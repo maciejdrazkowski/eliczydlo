@@ -67,4 +67,8 @@ podstawa = [
 pole = "poza_skala"
 numer = 4
 poczatek = "Czekać, aż karalność się przedawni | Nie"
-usun = "Zdanie podaje 2 lata wydłużenia karalności po wszczęciu postępowania. Art. 44 § 5 KKS daje 5 lat (pkt 1) albo 10 lat (pkt 2) dla przestępstwa skarbowego; 2 lata dotyczą wykroczenia z art. 51 § 2 KKS."
+podstawa = [
+  "Kodeks karny skarbowy | art. 51 § 2 | Jeżeli w okresie przewidzianym w § 1 wszczęto postępowanie przeciwko sprawcy, karalność popełnionego przez niego wykroczenia skarbowego ustaje z upływem 2 lat od zakończenia tego okresu.",
+  "Kodeks karny skarbowy | art. 44 § 5 | Jeżeli w okresie przewidzianym w § 1 lub § 2 wszczęto postępowanie przeciwko sprawcy, karalność popełnionego przez niego przestępstwa skarbowego określonego w § 1 pkt 1 ustaje z upływem 5 lat, a przestępstwa skarbowego określonego w § 1 pkt 2 – z upływem 10 lat od zakończenia tego okresu.",
+]
+

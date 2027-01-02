@@ -38,5 +38,34 @@ PIT_22I_6 = Podstawa("DU/1991/350", "art. 22i ust. 6")
 PIT_22I_8_2 = Podstawa("DU/1991/350", "art. 22i ust. 8 pkt 2")
 PIT_22I_9 = Podstawa("DU/1991/350", "art. 22i ust. 9")
 
+# Wartości niematerialne i prawne: okres z pkt 1 do 4, umowa krótsza (ust. 2), stawka na cały okres (ust. 3)
+# i stawka lokalu użytkowego (ust. 4). Przy lokalu wartość z wzoru z art. 22g ust. 10 obniża stawkę.
+PIT_22M_1_1 = Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 1")
+PIT_22M_1_2 = Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 2")
+PIT_22M_1_3 = Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 3")
+PIT_22M_1_4 = Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 4")
+PIT_22M_2 = Podstawa("DU/1991/350", "art. 22m ust. 2")
+PIT_22M_3 = Podstawa("DU/1991/350", "art. 22m ust. 3")
+PIT_22M_4 = Podstawa("DU/1991/350", "art. 22m ust. 4")
+PIT_22G_10 = Podstawa("DU/1991/350", "art. 22g ust. 10")
+
+# Wartość firmy podlega amortyzacji z mocy art. 22b ust. 2; od 2027 r. zmienia to ustawa z 2026 r.
+PIT_22B_2_1 = Podstawa("DU/1991/350", "art. 22b ust. 2 pkt 1")
+PIT_22B_2_1A = Podstawa("DU/1991/350", "art. 22b ust. 2 pkt 1a")
+ZMIANA_WARTOSC_FIRMY_2027 = Podstawa("DU/2026/1585", "art. 1 pkt 7")
+
 # Klasyfikacja Środków Trwałych: grupy, podgrupy i rodzaje, którymi oznacza się składnik w ewidencji.
 KST_ZAL_1 = Podstawa("DU/2016/1864", "zał. 1")
+
+# Ewidencja przebiegu pojazdu do kosztów (art. 23 ust. 5 i 7) i jej wymagane treści w ustawie o PIT.
+PIT_23_5 = Podstawa("DU/1991/350", "art. 23 ust. 5")
+PIT_23_7 = Podstawa("DU/1991/350", "art. 23 ust. 7")
+
+# Ewidencja przebiegu pojazdu w VAT (art. 86a ust. 5 pkt 2 lit. b, ust. 7 i 8) i wyjątek dla pojazdów specjalnych.
+VAT_86A_5_2B = Podstawa("DU/2004/535", "art. 86a ust. 5 pkt 2 lit. b")
+VAT_86A_7 = Podstawa("DU/2004/535", "art. 86a ust. 7")
+VAT_86A_8 = Podstawa("DU/2004/535", "art. 86a ust. 8")
+ROZP_709_2 = Podstawa("DU/2014/709", "§ 2")
+ROZP_709_2_1 = Podstawa("DU/2014/709", "§ 2 pkt 1")
+ROZP_709_2_2 = Podstawa("DU/2014/709", "§ 2 pkt 2")
+ROZP_709_2_3 = Podstawa("DU/2014/709", "§ 2 pkt 3")

@@ -36,25 +36,32 @@ podstawa = [
 pole = "mity"
 numer = 3
 poczatek = "„Zamknę firmę i dług zniknie.” Nie: prze"
-usun = "Zasady odpowiedzialności przedsiębiorcy i wspólnika s.c. nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Ordynacja podatkowa | art. 26 | Podatnik odpowiada całym swoim majątkiem za wynikające ze zobowiązań podatkowych podatki.",
+]
 
 [[wpis]]
 pole = "mity"
 numer = 5
 poczatek = "„Umorzony podatek to przychód.” Nie, jeś"
-usun = "Przepisu PIT nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "PIT | art. 14 ust. 3 pkt 3 | zwróconych, umorzonych lub zaniechanych podatków i opłat stanowiących dochody budżetu państwa albo budżetów jednostek samorządu terytorialnego, niezaliczonych do kosztów uzyskania przychodów",
+]
 
 [[wpis]]
 pole = "mity"
 numer = 7
 poczatek = "„Zarząd spółki zagranicznej z oddziałem "
-usun = "Zdanie opiera się na orzecznictwie bez sygnatury i bez przepisu w zbiorze; nie da się go potwierdzić."
+usun = "Ordynacja art. 116 § 1 wymienia wyłącznie polskie spółki i członków ich zarządu. Zdanie o spółce zagranicznej z oddziałem nie ma podstawy w ustawie, a orzecznictwo bez sygnatury nie jest przepisem."
 
 [[wpis]]
 pole = "poza_skala"
 numer = 1
 poczatek = "Przepisanie auta lub mieszkania na rodzi"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 1 | Kto, w razie grożącej mu niewypłacalności lub upadłości, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku, podlega karze pozbawienia wolności do lat 3.",
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+]
 
 [[wpis]]
 pole = "poza_skala"
@@ -68,4 +75,7 @@ podstawa = [
 pole = "poza_skala"
 numer = 3
 poczatek = "Zamknięcie firmy i przeniesienie jej na "
-usun = "Zasada przejęcia zobowiązań przez nabywcę nie została sprawdzona w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Ordynacja podatkowa | art. 112 § 1 | Nabywca przedsiębiorstwa lub zorganizowanej części przedsiębiorstwa odpowiada całym swoim majątkiem solidarnie z podatnikiem za powstałe do dnia nabycia zaległości podatkowe",
+]
+

@@ -32,6 +32,7 @@ from eliczydlo.moduly.ksiegi.dane_korekta import DaneKorekty
 from eliczydlo.moduly.ksiegi.dane_okres import OkresObrotowy
 from eliczydlo.moduly.ksiegi.reguly_dekret import WYBOR_DEKRET
 from eliczydlo.moduly.ksiegi.reguly_korekta import WYBOR_KOREKTA_ZAPISOW
+from eliczydlo.moduly.ksiegi import usluga_rozrachunki
 from eliczydlo.moduly.ksiegi.usluga_konto import konto as konto_planu
 from eliczydlo.moduly.ksiegi.usluga_okres import (
     okres_obrotowy,
@@ -135,6 +136,8 @@ def stornuj_dekret_w_transakcji(k: Kontekst, p: StornujDekret) -> WynikDekretu:
         "uzasadnienie_braku": None,
         "dowody_zrodlowe": None,
     }
+    # Rozrachunki przed stornem: cofają rozliczenia tego dekretu i odmawiają, gdy rozrachunek ma zapłatę z innego dekretu.
+    usluga_rozrachunki.przed_stornem_w_transakcji(k, oryginal.id, p.data_ujecia)
     storno_id = stornuj(
         k.conn, "dekret", oryginal.id, naglowek=naglowek, powod=p.powod.strip(), teraz=k.zegar.teraz()
     )
@@ -539,7 +542,9 @@ def _bilans_w_transakcji(k: Kontekst, p: WprowadzBilansOtwarcia) -> WynikDekretu
         osoba_odpowiedzialna=p.osoba_odpowiedzialna,
         pozycje=p.pozycje,
     )
-    return _zapisz(k, polecenie, ZrodloDekretu.BILANS_OTWARCIA, "ksiegi.bilans_otwarcia")
+    wynik = _zapisz(k, polecenie, ZrodloDekretu.BILANS_OTWARCIA, "ksiegi.bilans_otwarcia")
+    usluga_rozrachunki.otworz_bilansowe_w_transakcji(k, wynik.id)
+    return wynik
 
 
 def _dekret(k: Kontekst, dekret_id: int) -> baza_dekret.WierszDekretu:

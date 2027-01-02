@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.place.dane_nieobecnosci import RodzajOpieki
-from eliczydlo.moduly.place.dane_podstawa_zasilku import UzupelniePodstawy
+from eliczydlo.moduly.place.dane_podstawa_zasilku import UzupelnieniePodstawy
 from eliczydlo.silnik.okres import Okres
 
 
@@ -42,4 +42,4 @@ class PolecenieOpieki:
     urodzenie_dziecka: date | None
     inni_moga_zapewnic_opieke: bool
     dni_u_innych: WykorzystaneDni
-    podstawa: UzupelniePodstawy
+    podstawa: UzupelnieniePodstawy

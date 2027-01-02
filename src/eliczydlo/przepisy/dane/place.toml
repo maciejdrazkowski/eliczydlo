@@ -268,65 +268,6 @@ wzor = { typ = "po_dniach", liczba = 21 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 30a ust. 1" }]
 
-[[termin]]
-klucz = "place.termin_wniosku_30a"
-nazwa = "Termin wniosku o 81,5 % po porodzie"
-gdzie_szukac = "art. 30a ust. 1 i 2 ustawy zasiłkowej (wniosek niepóźniej niż 21 dni po porodzie)"
-
-# Stary rejestr: od 1999-01-01 do bez końca.
-[[termin.wersja]]
-od = 2026-06-17
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/854"
-wzor = { typ = "po_dniach", liczba = 21 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1999/636", jednostka = "art. 30a ust. 1" }, { eli = "DU/1999/636", jednostka = "art. 30a ust. 2" }]
-
-[[fakt]]
-klucz = "place.macierzynski_stawka"
-nazwa = "Stopa zasiłku macierzyńskiego, sto procent"
-jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 31 ust. 1 ustawy zasiłkowej (100 % za urlop macierzyński, uzupełniający i ojcowski)"
-
-[[fakt.wersja]]
-od = 2026-06-17
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/854"
-wartosc = "1.00"
-podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 1" }]
-
-[[fakt]]
-klucz = "place.rodzicielski_stawka"
-nazwa = "Stopa zasiłku macierzyńskiego za urlop rodzicielski"
-jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 31 ust. 2, 3f i 3g ustawy zasiłkowej (70 % za urlop rodzicielski)"
-
-[[fakt.wersja]]
-od = 2026-06-17
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/854"
-wartosc = "0.70"
-podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 2" }]
-
-[[fakt]]
-klucz = "place.macierzynski_stawka_30a"
-nazwa = "Stopa zasiłku macierzyńskiego przy wniosku z art. 30a"
-jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 31 ust. 3 ustawy zasiłkowej (81,5 % przy wniosku z art. 30a)"
-
-[[fakt.wersja]]
-od = 2026-06-17
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/854"
-wartosc = "0.815"
-podstawy = [{ eli = "DU/1999/636", jednostka = "art. 31 ust. 3" }]
-
 [[fakt]]
 klucz = "place.wyrownanie_macierzynskiego_stawka"
 nazwa = "Stopa wyrównania zasiłku macierzyńskiego do 100 %"
@@ -447,9 +388,9 @@ odnawiane = "nie"
 gdzie_szukac = "art. 32 ust. 1 pkt 1 ustawy zasiłkowej (dziecko do ukończenia 8 lat)"
 
 [[fakt.wersja]]
-od = 2025-03-20
+od = 2026-06-17
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2025/501"
+odczytano_z = "DU/2026/854"
 wartosc = "8"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 1" }]
 
@@ -462,9 +403,9 @@ odnawiane = "nie"
 gdzie_szukac = "art. 32 ust. 1 pkt 2 ustawy zasiłkowej (chore dziecko do ukończenia 14 lat)"
 
 [[fakt.wersja]]
-od = 2025-03-20
+od = 2026-06-17
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2025/501"
+odczytano_z = "DU/2026/854"
 wartosc = "14"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 2" }]
 
@@ -477,9 +418,9 @@ odnawiane = "nie"
 gdzie_szukac = "art. 32 ust. 1 pkt 2a i 2b ustawy zasiłkowej (dziecko z orzeczeniem do ukończenia 18 lat)"
 
 [[fakt.wersja]]
-od = 2025-03-20
+od = 2026-06-17
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2025/501"
+odczytano_z = "DU/2026/854"
 wartosc = "18"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 2a" }, { eli = "DU/1999/636", jednostka = "art. 32 ust. 1 pkt 2b" }]
 
@@ -1873,3 +1814,140 @@ wiersze = [
   { kod = "52W", nazwa = "po służbie" },
   { kod = "53W", nazwa = "przepis szczególny" },
 ]
+
+# Wynagrodzenie chorobowe od płatnika, KP art. 92 § 1 (80 %, 100 % dla ciąży, dawcy i wypadku w drodze). Wiek 50 lat dla limitu 14 dni.
+[[fakt]]
+klucz = "place.wynagrodzenie_chorobowe_stawka"
+nazwa = "Stawka wynagrodzenia chorobowego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 92 § 1 pkt 1 Kodeksu pracy (80 % wynagrodzenia za czas choroby)"
+
+[[fakt.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "0.80"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 92 § 1 pkt 1" }]
+
+[[fakt]]
+klucz = "place.wynagrodzenie_chorobowe_stawka_pelna"
+nazwa = "Stawka pełnego wynagrodzenia chorobowego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 92 § 1 pkt 2 i 3 Kodeksu pracy (100 % dla ciąży, dawcy i wypadku w drodze)"
+
+[[fakt.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "1.00"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 92 § 1 pkt 2" }, { eli = "DU/1974/141", jednostka = "art. 92 § 1 pkt 3" }]
+
+[[fakt]]
+klucz = "place.wynagrodzenie_chorobowe_wiek"
+nazwa = "Wiek, po którym wynagrodzenie chorobowe ma limit 14 dni"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 92 § 5 Kodeksu pracy (pracownik, który ukończył 50 lat)"
+
+[[fakt.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wartosc = "50"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 92 § 5" }]
+
+# Wyczekiwanie na zasiłek chorobowy: 30 dni przy obowiązkowym ubezpieczeniu, 90 dni przy dobrowolnym (ZAS art. 4 ust. 1).
+# Tekst DU/2025/501 nie jest w akty.toml, więc od dnia z tekstu DU/2026/854 (najstarszego odczytanego).
+[[fakt]]
+klucz = "place.wyczekiwanie_obowiazkowe"
+nazwa = "Wyczekiwanie na zasiłek chorobowy przy ubezpieczeniu obowiązkowym"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 4 ust. 1 pkt 1 ustawy zasiłkowej (30 dni nieprzerwanego ubezpieczenia)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "30"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 4 ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "place.wyczekiwanie_dobrowolne"
+nazwa = "Wyczekiwanie na zasiłek chorobowy przy ubezpieczeniu dobrowolnym"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 4 ust. 1 pkt 2 ustawy zasiłkowej (90 dni nieprzerwanego ubezpieczenia)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "90"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 4 ust. 1 pkt 2" }]
+
+# Okres zasiłkowy: 182 dni, a 270 dni przy niezdolności z powodu gruźlicy albo w ciąży (ZAS art. 8 ust. 1).
+[[fakt]]
+klucz = "place.okres_zasilkowy"
+nazwa = "Okres zasiłkowy chorobowego"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 8 ust. 1 ustawy zasiłkowej (182 dni)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "182"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 8 ust. 1" }]
+
+[[fakt]]
+klucz = "place.okres_zasilkowy_dluzszy"
+nazwa = "Okres zasiłkowy chorobowego przy gruźlicy albo w ciąży"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 8 ust. 1 ustawy zasiłkowej (270 dni przy gruźlicy albo w ciąży)"
+
+[[fakt.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wartosc = "270"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 8 ust. 1" }]
+
+# Zasiłek chorobowy za okres po ustaniu tytułu ubezpieczenia: najwyżej 91 dni (ZAS art. 8 ust. 2). Ostatni dzień liczy się od dnia końca umowy.
+[[termin]]
+klucz = "place.zasilek_po_ustaniu"
+nazwa = "Ostatni dzień zasiłku chorobowego za okres po ustaniu ubezpieczenia"
+gdzie_szukac = "art. 8 ust. 2 ustawy zasiłkowej (DU/1999/636), tekst DU/2026/854: 91 dni po ustaniu tytułu"
+
+[[termin.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wzor = { typ = "po_dniach", liczba = 91 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 8 ust. 2" }]
+
+# Roszczenie o zasiłek przedawnia się po 6 miesiącach od ostatniego dnia okresu (ZAS art. 67 ust. 1).
+[[termin]]
+klucz = "place.wniosek_o_zasilek"
+nazwa = "Przedawnienie roszczenia o wypłatę zasiłku chorobowego"
+gdzie_szukac = "art. 67 ust. 1 ustawy zasiłkowej (DU/1999/636), tekst DU/2026/854: 6 miesięcy od ostatniego dnia okresu"
+
+[[termin.wersja]]
+od = 2026-06-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/854"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1999/636", jednostka = "art. 67 ust. 1" }]

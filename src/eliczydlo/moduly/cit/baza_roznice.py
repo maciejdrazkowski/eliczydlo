@@ -70,14 +70,12 @@ def czesci(conn: sqlite3.Connection, roznica_id: int) -> tuple[Zapis, ...]:
     return tuple(_zapis(wiersz) for wiersz in wiersze)
 
 
-def czynne_plac(conn: sqlite3.Connection, okres_dra: str, pozycje: tuple[int, ...]) -> tuple[Zapis, ...]:
-    """Czynne NKUP płac: składki miesiąca DRA oraz wynagrodzenia i PPK pozycji tego miesiąca."""
-    # Bez pozycji nie dokleja się warunku, bo pusta lista `IN ()` zależy od wersji SQLite.
-    warunek = (" OR r.pozycja_placy_id IN (" + ", ".join("?" for _ in pozycje) + ")") if pozycje else ""
+def czynne_plac(conn: sqlite3.Connection, okres_dra: str) -> tuple[Zapis, ...]:
+    """Czynne NKUP płac miesiąca DRA: składki, wynagrodzenia i PPK. Wybór po kategorii, żeby ręczny NKUP innej kategorii nie wpadł."""
     wiersze = conn.execute(
-        f"SELECT {_KOLUMNY} FROM roznica_podatkowa AS r WHERE {sql_czynne} AND r.rodzaj = 'nkup' "
-        f"AND (r.okres_dra = ?{warunek}) ORDER BY r.id",
-        (okres_dra, *pozycje),
+        f"SELECT {_KOLUMNY} FROM roznica_podatkowa AS r WHERE {sql_czynne} AND r.rodzaj = ? "
+        "AND r.kategoria = ? AND r.okres_dra = ? ORDER BY r.id",
+        (RodzajRoznicy.NKUP.value, KategoriaNkup.WYNAGRODZENIA_I_SKLADKI.value, okres_dra),
     ).fetchall()
     return tuple(_zapis(wiersz) for wiersz in wiersze)
 

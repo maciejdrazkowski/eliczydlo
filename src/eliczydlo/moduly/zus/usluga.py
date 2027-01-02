@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from eliczydlo.moduly.zus import usluga_krus_iwa, usluga_zgloszenia
+from eliczydlo.moduly.zus import usluga_krus_iwa, usluga_mzp, usluga_zgloszenia
 from eliczydlo.moduly.zus.reguly import KODY_ODMOW
+from eliczydlo.moduly.zus.usluga_pelny_zus import pelny_zus_od_danych
 from eliczydlo.moduly.zus.usluga_spoleczne import (
     podstawa_czesci_miesiaca,
     skladki_spoleczne,
@@ -28,6 +29,7 @@ __all__ = [
     "skladki_spoleczne_okresu",
     "stopa_firmy",
     "zapisz_rodzaj_renty",
+    "pelny_zus_od_danych",
     "zdrowotna_od_danych",
     "zdrowotna_wspolnika_roku",
     "zobowiazania",
@@ -37,6 +39,7 @@ __all__ = [
 CZESCI: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = (
     usluga_zgloszenia.zobowiazania_zgloszen,
     usluga_krus_iwa.zobowiazania_iwa,
+    usluga_mzp.zobowiazania_mzp,
 )
 
 

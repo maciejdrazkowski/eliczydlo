@@ -60,4 +60,8 @@ podstawa = [
 pole = "poza_skala"
 numer = 2
 poczatek = "Przelewanie pieniędzy na konto rodziny l"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+  "Ordynacja podatkowa | art. 26 | Podatnik odpowiada całym swoim majątkiem za wynikające ze zobowiązań podatkowych podatki.",
+]
+

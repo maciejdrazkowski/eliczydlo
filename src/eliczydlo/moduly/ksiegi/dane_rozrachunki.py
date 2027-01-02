@@ -113,7 +113,9 @@ class WierszRozrachunku:
     termin: date | None
     waluta: str
     kwota_waluty: Decimal | None
-    zostalo: Decimal
+    # Dokładnie jedna z dwóch kwot jest wypełniona, zależnie od strony. Druga to NULL, a tabela pokazuje ją jako brak.
+    naleznosc: Decimal | None
+    zobowiazanie: Decimal | None
     # NULL = bez terminu; 0 = termin jeszcze nie minął albo mija dziś.
     dni_po_terminie: int | None
 
@@ -124,3 +126,13 @@ class ListaRozrachunkow:
     naleznosci: Decimal
     zobowiazania: Decimal
     uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PokazKandydatow:
+    rozrachunek_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class ListaKandydatow:
+    wiersze: tuple[KandydatRozliczenia, ...]

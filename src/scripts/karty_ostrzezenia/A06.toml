@@ -2,13 +2,15 @@
 pole = "mity"
 numer = 1
 poczatek = "„Jedno spóźnienie kasuje dobrowolne chor"
-usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Ustawa o systemie ubezpieczeń społecznych | art. 14 ust. 2 pkt 2 | 2) (uchylony)",
+]
 
 [[wpis]]
 pole = "mity"
 numer = 2
 poczatek = "„Zapłacę bieżący miesiąc i będzie czysty"
-usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "ZUS art. 49 ust. 1 pkt 1a i 2 odsyła kolejność zaliczania wpłat do rozporządzenia Rady Ministrów; ustawa nie zawiera zasady, że wpłata idzie na najstarsze należności."
 
 [[wpis]]
 pole = "mity"
@@ -22,7 +24,10 @@ podstawa = [
 pole = "mity"
 numer = 4
 poczatek = "„Raty w ZUS działają jak w urzędzie skar"
-usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "Ustawa o systemie ubezpieczeń społecznych | art. 29 ust. 3 | Jeżeli dłużnik nie spłaci w terminie ustalonych przez Zakład rat, pozostała kwota staje się natychmiast wymagalna",
+  "Ordynacja podatkowa | art. 67da § 1 pkt 2 | rozłożeniu na raty zapłaty podatku lub zaległości podatkowej – w części dotyczącej raty niezapłaconej w terminie płatności.",
+]
 
 [[wpis]]
 pole = "poza_skala"
@@ -36,10 +41,15 @@ podstawa = [
 pole = "poza_skala"
 numer = 2
 poczatek = "Ukrycie majątku lub przelewanie pieniędz"
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+]
 
 [[wpis]]
 pole = "poza_skala"
 numer = 3
 poczatek = "Antydatowane zwolnienie lub podanie, że "
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 270 § 1 | Kto, w celu użycia za autentyczny, podrabia lub przerabia dokument lub takiego dokumentu jako autentycznego używa, podlega grzywnie, karze ograniczenia wolności albo pozbawienia wolności od 3 miesięcy do lat 5.",
+]
+

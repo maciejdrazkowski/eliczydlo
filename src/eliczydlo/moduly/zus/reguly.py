@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from eliczydlo.moduly.zus.dane_fundusze import DaneFunduszy
 from eliczydlo.moduly.zus.dane_korekta import DaneKorekty
 from eliczydlo.moduly.zus.dane_krus_iwa import DaneIwa, DaneKrus
 from eliczydlo.moduly.zus.dane_mzp import DaneLimituMzp, DaneMzp
@@ -26,6 +27,7 @@ from eliczydlo.moduly.zus.reguly_iwa import (
     KOD_IWA_ROK_TRWA,
     WYBOR_IWA,
 )
+from eliczydlo.moduly.zus.reguly_fundusze import WYBOR_FUNDUSZE_WLASCICIELA
 from eliczydlo.moduly.zus.reguly_korekta import KOD_DEKLAROWANA_BEZ_KOREKTY, WYBOR_KOREKTY
 from eliczydlo.moduly.zus.reguly_krus import KOD_KRUS_NIE_DLA_SPOLKI, WYBOR_KRUS
 from eliczydlo.moduly.zus.reguly_mzp import WYBOR_LIMIT_MZP, WYBOR_PODSTAWA_MZP
@@ -126,6 +128,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.nieznana_podstawa_reczna",
     "zus.jest_kwota_reczna",
     "zus.dwie_podstawy_w_miesiacu",
+    "zus.fundusze_bez_podstawy",
+    "zus.podstawa_fp_ujemna",
     KOD_DEKLAROWANA_BEZ_KOREKTY,
     KOD_NIEZDOLNOSC_DATY,
     KOD_NIEZDOLNOSC_NAKLADA_SIE,
@@ -170,7 +174,8 @@ WYBORY: tuple[
     | Wybor[DaneStopyWypadkowej]
     | Wybor[DaneCzesciMiesiaca]
     | Wybor[DanePodstawy]
-    | Wybor[DaneSkladek],
+    | Wybor[DaneSkladek]
+    | Wybor[DaneFunduszy],
     ...,
 ] = (
     WYBOR_SKLADEK,
@@ -198,6 +203,7 @@ WYBORY: tuple[
     WYBOR_CZESCI_MIESIACA,
     WYBOR_PODSTAWY_SPOLECZNE,
     WYBOR_SKLADKI_MIESIACA,
+    WYBOR_FUNDUSZE_WLASCICIELA,
     ZDROWOTNA_ROK,
     ZDROWOTNA_ROK_RYCZALT,
     ZDROWOTNA_WSPOLNIKA_ROKU,

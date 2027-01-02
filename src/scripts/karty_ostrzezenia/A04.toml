@@ -16,7 +16,9 @@ bez_przepisu = "Rada praktyczna, nie wynika z przepisu."
 pole = "mity"
 numer = 2
 poczatek = "Grudniową zaliczkę trzeba zawsze zapłaci"
-usun = "Przepisu CIT nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+podstawa = [
+  "CIT | art. 25 ust. 1a | Podatnik nie wpłaca zaliczki za ostatni miesiąc, jeżeli przed upływem terminu do jej wpłaty złoży zeznanie i dokona zapłaty podatku na zasadach określonych w art. 27 ust. 1.",
+]
 
 [[wpis]]
 pole = "mity"
@@ -31,7 +33,7 @@ podstawa = [
 pole = "mity"
 numer = 4
 poczatek = "Wspólnik może po prostu zapłacić każdy p"
-usun = "Zasady 5000 zł dla wpłat wspólnika nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+usun = "Ordynacja art. 62b § 1 pkt 3 pozwala zapłacić podatek za podatnika przez inny podmiot tylko wtedy, gdy wysokość podatku nie przekracza 5000 zł; zdanie mówi o każdym podatku. Potwierdzona część: próg 5000 zł."
 
 [[wpis]]
 pole = "poza_skala"
@@ -46,4 +48,7 @@ podstawa = [
 pole = "poza_skala"
 numer = 2
 poczatek = "Przenieść majątek albo pieniądze spółki "
-usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+podstawa = [
+  "Kodeks karny | art. 300 § 2 | Kto, w celu udaremnienia wykonania orzeczenia sądu lub innego organu państwowego, udaremnia lub uszczupla zaspokojenie swojego wierzyciela przez to, że usuwa, ukrywa, zbywa, darowuje, niszczy, rzeczywiście lub pozornie obciąża albo uszkadza składniki swojego majątku zajęte lub zagrożone zajęciem, podlega karze pozbawienia wolności od 3 miesięcy do lat 5.",
+]
+
