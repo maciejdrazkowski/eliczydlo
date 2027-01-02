@@ -2595,3 +2595,187 @@ odczytano_z = "DU/2025/278"
 wartosc = "3"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 15cb ust. 5" }]
 zbior = ["S2b-094"]
+
+# Podatek od przerzuconych dochodów, art. 24aa ustawy o CIT. Wersje od 1.01.2023 wskazują akt bazowy DU/1992/86; data 2023 pochodzi z kroku N09-2-10, a DU/2022/2180 nie ma tekstu w akty.toml. Zmiana od roku po 31.12.2026 z DU/2026/1585 art. 2 pkt 10.
+[[fakt]]
+klucz = "cit.przerzucone_stawka"
+nazwa = "Stawka podatku od przerzuconych dochodów, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24aa ust. 1 ustawy o CIT (19 %)"
+
+[[fakt.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 24aa ust. 1" }
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24aa ust. 1" }]
+zbior = ["S2b-055"]
+
+[[fakt]]
+klucz = "cit.przerzucone_stawka_zagraniczna"
+nazwa = "Próg stawki podatku odbiorcy, poniżej którego dochody wchodzą do podstawy, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24aa ust. 2 pkt 1 ustawy o CIT (14,25 %)"
+
+[[fakt.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 1" }
+wartosc = "0.1425"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 1" }]
+zbior = ["S2b-056"]
+
+[[fakt]]
+klucz = "cit.przerzucone_przychody_od_podatnika"
+nazwa = "Udział przychodów podmiotu powiązanego uzyskiwanych od podatnika, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24aa ust. 2 pkt 2 ustawy o CIT (co najmniej 50 %), uchylony od roku po 31.12.2026"
+
+[[fakt.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 2" }
+do = 2026-12-31
+koniec = "uchylony"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 2" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 10 lit. b" }]
+zbior = ["S2b-057"]
+
+[[okres]]
+klucz = "cit.przerzucone_warunek_przychodow"
+nazwa = "Warunek udziału przychodów podmiotu powiązanego w przerzuconych dochodach, CIT"
+gdzie_szukac = "art. 24aa ust. 2 pkt 2 ustawy o CIT; uchylony przez DU/2026/1585 art. 2 pkt 10 lit. b od roku po 31.12.2026"
+
+[[okres.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 2" }
+do = 2026-12-31
+koniec = "uchylony"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 2" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 10 lit. b" }]
+
+[[fakt]]
+klucz = "cit.przerzucone_przekazanie"
+nazwa = "Udział przychodów przekazywanych dalej przez podmiot powiązany, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24aa ust. 2 pkt 3 ustawy o CIT (10 %)"
+
+[[fakt.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 3" }
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 3" }]
+zbior = ["S2b-058"]
+
+[[fakt]]
+klucz = "cit.przerzucone_koszty"
+nazwa = "Udział kosztów podmiotów powiązanych w kosztach podatnika, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24aa ust. 2 pkt 4 ustawy o CIT (3 %)"
+
+[[fakt.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 4" }
+wartosc = "0.03"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24aa ust. 2 pkt 4" }]
+zbior = ["S2b-059"]
+
+# Spółka nieruchomościowa, zaliczka od zbycia udziałów przez podmiot zagraniczny, art. 26aa ustawy o CIT. Wprowadzony od 1.01.2021 przez DU/2020/2123.
+[[fakt]]
+klucz = "cit.nieruchomosciowa_stawka"
+nazwa = "Stawka zaliczki spółki nieruchomościowej od zbycia udziałów, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26aa ust. 1 i 3 ustawy o CIT (19 %)"
+
+[[fakt.wersja]]
+od = 2021-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1 i 3" }
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1 i 3" }]
+zbior = ["S2b-062"]
+
+[[fakt]]
+klucz = "cit.nieruchomosciowa_prog"
+nazwa = "Próg udziałów zbywanych w oknie, od którego powstaje zaliczka spółki nieruchomościowej, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26aa ust. 1 pkt 2 ustawy o CIT (co najmniej 5 %)"
+
+[[fakt.wersja]]
+od = 2021-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1 pkt 2" }
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1 pkt 2" }]
+zbior = ["S2b-063"]
+
+[[fakt]]
+klucz = "cit.nieruchomosciowa_okno"
+nazwa = "Okno, w którym sumuje się zbycie udziałów przy zaliczce spółki nieruchomościowej, CIT"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26aa ust. 2 ustawy o CIT (12 miesięcy od końca miesiąca pierwszej transakcji)"
+
+[[fakt.wersja]]
+od = 2021-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 2" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 2" }]
+
+[[termin]]
+klucz = "cit.nieruchomosciowa_termin_zaliczki"
+nazwa = "Termin wpłaty zaliczki spółki nieruchomościowej od zbycia udziałów, CIT"
+gdzie_szukac = "art. 26aa ust. 1 i 2 ustawy o CIT (20. dnia miesiąca po zbyciu)"
+
+[[termin.wersja]]
+od = 2021-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1 i 2" }
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1 i 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "cit.nieruchomosciowa_termin_informacji"
+nazwa = "Informacja spółki nieruchomościowej o wspólnikach do Szefa KAS"
+gdzie_szukac = "art. 27 ust. 1e ustawy o CIT (do końca trzeciego miesiąca po roku)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 27 ust. 1e" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Wydatek poza celem, art. 26 ust. 1a i 5 ustawy o CIT: termin 20. dnia następnego miesiąca.
+[[termin]]
+klucz = "cit.dywidenda_poza_celem_termin"
+nazwa = "Termin wpłaty podatku od wydatku poza celem z dywidendy, CIT"
+gdzie_szukac = "art. 26 ust. 5 ustawy o CIT (20. dnia miesiąca po wydatku)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 5" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

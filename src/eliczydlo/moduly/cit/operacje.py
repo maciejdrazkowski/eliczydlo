@@ -6,6 +6,7 @@ from eliczydlo.moduly.cit.operacje_amortyzacja import OPERACJE_AMORTYZACJA, Oper
 from eliczydlo.moduly.cit.operacje_budynki import OPERACJE_BUDYNKI, OperacjaBudynki
 from eliczydlo.moduly.cit.operacje_cfc import OPERACJE_CFC, OperacjaCfc
 from eliczydlo.moduly.cit.operacje_cfc_podatek import OPERACJE_CFC_PODATEK, OperacjaPodatkuCfc
+from eliczydlo.moduly.cit.operacje_podatki_szczegolne import OPERACJE_PODATKI_SZCZEGOLNE, OperacjaPodatkuSzczegolnego
 from eliczydlo.moduly.cit.operacje_darowizny import OPERACJE_DAROWIZN, OperacjaDarowizny
 from eliczydlo.moduly.cit.operacje_dokumentacja_tp import OPERACJE_DOKUMENTACJI_TP, OperacjaDokumentacjiTp
 from eliczydlo.moduly.cit.operacje_exit import OPERACJE_EXIT, OperacjaExit
@@ -40,6 +41,7 @@ OPERACJE: tuple[
     | OperacjaDarowizny
     | OperacjaCfc
     | OperacjaPodatkuCfc
+    | OperacjaPodatkuSzczegolnego
     | OperacjaRaportowania
     | OperacjaZaklady
     | OperacjaExit
@@ -62,6 +64,7 @@ OPERACJE: tuple[
     *OPERACJE_DAROWIZN,
     *OPERACJE_CFC,
     *OPERACJE_CFC_PODATEK,
+    *OPERACJE_PODATKI_SZCZEGOLNE,
     *OPERACJE_RAPORTOWANIA,
     *OPERACJE_ZAKLADY,
     *OPERACJE_EXIT,

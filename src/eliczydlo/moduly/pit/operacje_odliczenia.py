@@ -217,6 +217,7 @@ OPERACJE_ODLICZEN: tuple[OperacjaOdliczen, ...] = (
     ),
     Operacja(
         klucz="pit.darowizna_dodaj",
+        ekran="/pit/darowizna",
         nazwa="Dodaj darowiznę",
         opis="Darowizna z dnia przekazania. Krew podaje się w litrach, a reszta w kwocie z kraju obdarowanego",
         skutek=Skutek.ZAPIS,

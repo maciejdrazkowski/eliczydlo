@@ -3,6 +3,8 @@
 Formularz bierze pola z operacji, którą wykonuje zapis, więc ekran nie ma własnej listy pól. Pole zależne od wyboru
 znika z formularza i przez to nie jest wysyłane. Wyjątek to pola tak/nie terminala, których reguła w danym tytule
 nie czyta: dostają wartość „nie”, bo bez niej zapis nie przejdzie.
+
+Lista czyta zgłoszenia z usługi `pokaz_zgloszenia`. Ekran niczego nie liczy, tylko składa wynik usługi w tabelę.
 """
 
 from __future__ import annotations
@@ -10,13 +12,18 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
-from eliczydlo.moduly.pit.operacje_ulgi_firmy import OPERACJA_LISTY_ZGLOSZEN
+from eliczydlo.moduly.pit import usluga_ulgi_firmy
+from eliczydlo.moduly.pit.dane_ulgi_firmy import ListaZgloszen, PokazZgloszenia
+from eliczydlo.moduly.pit.operacje_ulgi_firmy import NAZWY_RODZAJU_ULGI, NAZWY_RODZAJU_ZGLOSZENIA, OPERACJA_LISTY_ZGLOSZEN
 from eliczydlo.operacje.deklaracja import Menu
 from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.strona.dzialy import adres_operacji
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
-from eliczydlo.strona.widok import Czynnosc, RodzajCzynnosci, Sekcja, TabelaPol
+from eliczydlo.strona.widok import Czynnosc, Komorka, Kolumna, Pusto, RodzajCzynnosci, Sekcja, Tabela, TabelaPol, Wiersz
 
 if TYPE_CHECKING:
     from eliczydlo.silnik.kontekst import Kontekst
@@ -27,16 +34,24 @@ _NIE = "nie"
 # Udział zmienił się w roku liczy się tylko w spółce cywilnej, więc poza nią te pola znikają z ekranu
 _UDZIAL = frozenset({"udzial_licznik", "udzial_mianownik"})
 _SEKCJA_UDZIALU = "Udział zmienił się w roku"
+_PUSTO_ZGLOSZEN = "Nie ma zgłoszonych ulg."
+_KOLUMNY_ZGLOSZEN = (
+    Kolumna(klucz="ulga", naglowek="Ulga"),
+    Kolumna(klucz="rodzaj", naglowek="Rodzaj"),
+    Kolumna(klucz="wspolnik", naglowek="Wspólnik"),
+    Kolumna(klucz="dzien_wpisu", naglowek="Dzień wpisu"),
+)
 
 type WidocznePola = Callable[[Mapping[str, str]], frozenset[str]]
 
 
 @dataclass(frozen=True, slots=True)
 class EkranUlgi:
-    # Dane szablonu `ulgi_formularz.html`: formularz zgłoszenia albo lista z odsyłaczami
+    # Dane szablonu `ulgi_formularz.html`: formularz zgłoszenia albo lista z tabelą i odsyłaczami
     tytul: str
     zdanie: str
     formularz: Formularz | None = None
+    tabela: Tabela | None = None
     odsylacze: tuple[Czynnosc, ...] = ()
     komunikat: Komunikat | None = None
 
@@ -76,8 +91,8 @@ def _terminal(w: Mapping[str, str]) -> frozenset[str]:
 
 @dataclass(frozen=True, slots=True)
 class _Zasady:
-    # Pole warunkowe to takie, którego widoczność zależy od innych pól. `widoczne` oddaje warunkowe nazwy, które mają być
-    # pokazane, a pozostałe warunkowe znikają. Wiersze tabeli pozycji mają własne reguły, bo każdy wiersz ma swoje wartości.
+    # `warunkowe` i `widoczne` dotyczą pól na poziomie formularza, `warunkowe_wiersza` i `widoczne_wiersza` pól wiersza
+    # tabeli pozycji. Wiersz widzi tylko swoje wartości, bez prefiksu `pozycje.<nr>.`.
     warunkowe: frozenset[str] = frozenset()
     widoczne: WidocznePola = _bez_pol
     warunkowe_wiersza: frozenset[str] = frozenset()
@@ -101,7 +116,6 @@ def _przytnij_tabele(tabela: TabelaPol, wartosci: Mapping[str, str], z: _Zasady)
     wiersze: list[WierszPol] = []
     for wiersz in tabela.wiersze:
         numer = int(wiersz.pola[0].klucz.split(".")[-2])
-        # Reguła wiersza widzi tylko wartości tego wiersza, bez prefiksu `pozycje.<nr>.`
         prefiks = f"{tabela.klucz}.{numer}."
         wartosci_wiersza = {klucz[len(prefiks) :]: wartosc for klucz, wartosc in wartosci.items() if klucz.startswith(prefiks)}
         ukryte = z.warunkowe_wiersza - z.widoczne_wiersza(wartosci_wiersza)
@@ -235,23 +249,60 @@ def _odsylacze() -> tuple[Czynnosc, ...]:
     )
 
 
+def _rok(stan: StanEkranu) -> int | None:
+    surowy = (dict(stan.parametry) | dict(stan.wartosci)).get("rok", "")
+    return int(surowy) if surowy.isdigit() else None
+
+
+def _data(dzien: date) -> str:
+    return f"{dzien.day}.{dzien.month:02d}.{dzien.year}"
+
+
+def _tabela(lista: ListaZgloszen, rok: int) -> Tabela:
+    ulgi = dict(NAZWY_RODZAJU_ULGI)
+    rodzaje = dict(NAZWY_RODZAJU_ZGLOSZENIA)
+    # Cofnięcie wiersza to odsyłacz do operacji cofnięcia z identyfikatorem zgłoszenia
+    cofnij = adres_operacji("pit.ulga_zgloszenie_cofnij")
+    return Tabela(
+        id="zgloszenia",
+        podpis=f"Zgłoszone ulgi za rok {rok}",
+        kolumny=_KOLUMNY_ZGLOSZEN,
+        wiersze=tuple(
+            Wiersz(
+                id=str(w.id),
+                adres=f"{cofnij}?{urlencode({'id': w.id})}",
+                komorki=(
+                    Komorka(tekst=ulgi[w.ulga]),
+                    Komorka(tekst=rodzaje[w.rodzaj]),
+                    Komorka(tekst=w.wspolnik or "właściciel firmy"),
+                    Komorka(tekst=_data(w.dzien_wpisu)),
+                ),
+            )
+            for w in lista.wiersze
+        ),
+        pusto=Pusto(zdanie=_PUSTO_ZGLOSZEN),
+    )
+
+
 def _widok_listy(k: Kontekst, stan: StanEkranu) -> WidokEkranu:
     # Import w czasie pracy z tego samego powodu co w `_widok`
     from eliczydlo.strona.operacje import formularz_operacji
     from eliczydlo.strona.przeklad import formularz_z_odmowa
 
-    # Wynik listy liczy trasa operacji, bo tam są `sr` i `config`; ekran dokłada tylko odsyłacze nad formularzem.
     op = stan.rejestr.operacja(OPERACJA_LISTY_ZGLOSZEN.klucz)
     formularz = formularz_operacji(k, op, stan)
     komunikat = stan.komunikat
     if stan.odmowy:
         formularz, komunikat = formularz_z_odmowa(formularz, stan.odmowy)
+    rok = _rok(stan)
+    tabela = None if rok is None else _tabela(usluga_ulgi_firmy.pokaz_zgloszenia(k, PokazZgloszenia(rok=rok)), rok)
     return WidokEkranu(
         szablon="ulgi_formularz.html",
         dane=EkranUlgi(
             tytul=op.nazwa,
             zdanie=op.opis,
             formularz=formularz,
+            tabela=tabela,
             odsylacze=_odsylacze(),
             komunikat=komunikat,
         ),

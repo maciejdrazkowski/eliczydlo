@@ -395,7 +395,6 @@ class WierszListyZgloszen:
 @dataclass(frozen=True, slots=True)
 class ListaZgloszen:
     wiersze: tuple[WierszListyZgloszen, ...]
-    uwagi: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

@@ -34,6 +34,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.status_naklada_sie",
     "place.status_wycofany",
     "place.powod_pusty",
+    "place.zgloszenie_juz_odnotowane",
+    "place.zgloszenie_inny_dzien",
     "place.stopa_poza_zakresem",
     "place.stopa_bez_konca",
     "place.stopa_pozniejsza",

@@ -1,0 +1,108 @@
+# Fikcyjne zdarzenia ryczałtu firmy F03: wpisy w punktach 5, 7 i 4, zaległy wpis punktu 4 i jedno zmniejszenie.
+# Stary program odmawia wpisu, który przekracza próg 100 000 zł narastająco, i zaległego wpisu punktu 4
+# (późniejszy wpis tego punktu już jest w ewidencji). Nowy silnik dzieli taki wpis na części, więc różnica
+# w sumie ewidencji to oczekiwany wynik, a jej opis jest w rozstrzygnięciach S2 i S3.
+
+[[zdarzenie]]
+nr = 1
+dzien = 2026-02-10
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2026-02-10"
+numer_dowodu = "FV/1/2026"
+punkt = "5"
+kwota = "1000.00"
+
+[[zdarzenie]]
+nr = 2
+dzien = 2026-02-20
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2026-02-20"
+numer_dowodu = "FV/2/2026"
+punkt = "7"
+kwota = "2000.00"
+
+[[zdarzenie]]
+nr = 3
+dzien = 2026-03-15
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2026-03-15"
+numer_dowodu = "FV/3/2026"
+punkt = "4"
+kwota = "20000.00"
+podmiot_powiazany = "false"
+
+[[zdarzenie]]
+nr = 4
+dzien = 2026-04-12
+operacja = "ryczalt.przychod_zmniejsz"
+[zdarzenie.dane]
+wpis_data_uzyskania = "2026-02-10"
+wpis_numer_dowodu = "FV/1/2026"
+wpis_punkt = "5"
+kwota = "100.00"
+numer_dowodu = "KOR/1/2026"
+data_uzyskania = "2026-04-12"
+
+[[zdarzenie]]
+nr = 5
+dzien = 2026-05-20
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2026-02-25"
+numer_dowodu = "FV/4/2026"
+punkt = "4"
+kwota = "5000.00"
+podmiot_powiazany = "false"
+
+[[zdarzenie]]
+nr = 6
+dzien = 2026-06-05
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2026-06-05"
+numer_dowodu = "FV/5/2026"
+punkt = "5"
+kwota = "3000.00"
+podmiot_powiazany = "false"
+
+[[zdarzenie]]
+nr = 7
+dzien = 2026-07-01
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2026-07-01"
+numer_dowodu = "FV/6/2026"
+punkt = "4"
+kwota = "120000.00"
+podmiot_powiazany = "false"
+
+[[pytanie]]
+nr = 1
+na_dzien = 2026-04-30
+chwila = "PRZY_PRZELACZENIU"
+co = "ryczalt.ewidencja"
+pola = ["suma"]
+[pytanie.dane]
+rok = "2026"
+
+[[pytanie]]
+nr = 2
+na_dzien = 2026-12-31
+chwila = "NA_KONCU"
+co = "ryczalt.ewidencja"
+pola = ["suma"]
+[pytanie.dane]
+rok = "2026"
+
+[[pytanie]]
+nr = 3
+na_dzien = 2026-12-31
+chwila = "NA_KONCU"
+co = "ryczalt.przychody_podatnika"
+pola = ["przychod", "podatek"]
+[pytanie.dane]
+# Czerwiec ma tylko punkt 5, więc nie wymaga potwierdzenia punktu 4.
+okres = "2026-06"

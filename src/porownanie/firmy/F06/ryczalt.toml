@@ -1,0 +1,65 @@
+# Fikcyjne zdarzenia ryczałtu spółki cywilnej F06: dwóch wspólników na ryczałcie, punkty 4 i 5.
+# Firma nie ma starego programu (`stary_program = false` w firma.toml), więc to porównanie idzie tylko stroną nową.
+# Udziały wspólników są w firma.toml; pytanie o podatnika podaje `wspolnik_id`.
+
+[[zdarzenie]]
+nr = 1
+dzien = 2025-03-10
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2025-03-10"
+numer_dowodu = "FV/1/2025"
+punkt = "5"
+kwota = "12000.00"
+podmiot_powiazany = "false"
+
+[[zdarzenie]]
+nr = 2
+dzien = 2025-06-10
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2025-06-10"
+numer_dowodu = "FV/2/2025"
+punkt = "4"
+kwota = "30000.00"
+podmiot_powiazany = "false"
+
+[[zdarzenie]]
+nr = 3
+dzien = 2025-09-15
+operacja = "ryczalt.przychod_dodaj"
+[zdarzenie.dane]
+data_uzyskania = "2025-09-15"
+numer_dowodu = "FV/3/2025"
+punkt = "4"
+kwota = "80000.00"
+podmiot_powiazany = "false"
+
+[[pytanie]]
+nr = 1
+na_dzien = 2025-12-31
+chwila = "NA_KONCU"
+co = "ryczalt.ewidencja"
+pola = ["suma"]
+[pytanie.dane]
+rok = "2025"
+
+[[pytanie]]
+nr = 2
+na_dzien = 2025-12-31
+chwila = "NA_KONCU"
+co = "ryczalt.przychody_podatnika"
+pola = ["przychod", "podatek"]
+[pytanie.dane]
+okres = "2025-03"
+wspolnik_id = "w1"
+
+[[pytanie]]
+nr = 3
+na_dzien = 2025-12-31
+chwila = "NA_KONCU"
+co = "ryczalt.przychody_podatnika"
+pola = ["przychod", "podatek"]
+[pytanie.dane]
+okres = "2025-03"
+wspolnik_id = "w2"

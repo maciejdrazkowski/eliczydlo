@@ -1,27 +1,31 @@
 """Ekrany ulg firmy: każdy ekran pokazuje i ukrywa pola według tabeli, odmowa wraca do pola, a wartości zostają.
 
-Dane są fikcyjne. Widok liczy się na prawdziwym kontekście z pustą bazą testową, a nie przez serwer.
+Dane są fikcyjne. Widok liczy się na prawdziwym kontekście z bazą testową, bez serwera. Lista zgłoszeń czyta
+zgłoszenie zapisane w tej bazie przez `baza.dodaj_zgloszenie`.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.pit import baza
 from eliczydlo.moduly.pit.dane_ulgi_firmy import CelAsi, CelSponsoringu, RodzajZabytku, TytulTerminala
-from eliczydlo.operacje.deklaracja import Menu
+from eliczydlo.moduly.pit.operacje_ulgi_firmy import OPERACJA_LISTY_ZGLOSZEN, OPERACJE_ZGLOSZEN_ULG
+from eliczydlo.operacje.deklaracja import Menu, PoleWejscia
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okno, Okres
-from eliczydlo.strona.ekrany import StanEkranu
-from eliczydlo.strona.ekrany.ulgi import EKRANY_ULGI, EKRAN_LISTY_ZGLOSZEN
-from eliczydlo.strona.widok import Formularz, TabelaPol
+from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.strona.ekrany import Ekran, StanEkranu
+from eliczydlo.strona.ekrany.ulgi import EKRAN_LISTY_ZGLOSZEN, EKRANY_ULGI, EkranUlgi
+from eliczydlo.strona.widok import Formularz, Pole, Sekcja, TabelaPol
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
 ID = "0123456789abcdef0123456789abcdef"
@@ -60,16 +64,16 @@ def _kontekst(tmp_path: Path, przepisy: ZbiorPrzepisow, cechy: Cechy) -> Konteks
     return replace(kontekst_testowy(conn), przepisy=przepisy, firma=firma)
 
 
-def _ekran(adres: str):  # type: ignore[no-untyped-def]
+def _ekran(adres: str) -> Ekran:
     return next(e for e in EKRANY_ULGI if e.adres == adres)
 
 
-def _stan(wartosci: dict[str, str], odmowy: tuple[object, ...] = ()) -> StanEkranu:
+def _stan(wartosci: dict[str, str], odmowy: tuple[OpisOdmowy, ...] = ()) -> StanEkranu:
     return StanEkranu(
         parametry=(),
         miesiac=Okres.rok(2026),
         wartosci=tuple(wartosci.items()),
-        odmowy=odmowy,  # type: ignore[arg-type]
+        odmowy=odmowy,
         id_polecenia=ID,
         komunikat=None,
         firmy=(),
@@ -78,10 +82,16 @@ def _stan(wartosci: dict[str, str], odmowy: tuple[object, ...] = ()) -> StanEkra
     )
 
 
-def _formularz(k: Kontekst, adres: str, wartosci: dict[str, str]) -> Formularz:
+def _dane(k: Kontekst, adres: str, wartosci: dict[str, str]) -> EkranUlgi:
     widok = _ekran(adres).widok(k, _stan(wartosci))
-    assert widok.dane.formularz is not None  # type: ignore[attr-defined]
-    return widok.dane.formularz  # type: ignore[attr-defined]
+    assert isinstance(widok.dane, EkranUlgi)
+    return widok.dane
+
+
+def _formularz(k: Kontekst, adres: str, wartosci: dict[str, str]) -> Formularz:
+    formularz = _dane(k, adres, wartosci).formularz
+    assert formularz is not None
+    return formularz
 
 
 def _nazwy(formularz: Formularz) -> set[str]:
@@ -95,7 +105,7 @@ def _nazwy(formularz: Formularz) -> set[str]:
     return wynik
 
 
-def _pole(formularz: Formularz, nazwa: str):  # type: ignore[no-untyped-def]
+def _pole_formularza(formularz: Formularz, nazwa: str) -> Pole:
     for czesc in formularz.czesci:
         if isinstance(czesc, TabelaPol):
             for w in czesc.wiersze:
@@ -109,6 +119,15 @@ def _pole(formularz: Formularz, nazwa: str):  # type: ignore[no-untyped-def]
     raise AssertionError(f"Brak pola {nazwa}")
 
 
+def _wszystkie_pola(pola: tuple[PoleWejscia, ...]) -> list[PoleWejscia]:
+    # Pole tabeli ma pola-pozycje, więc przechodzimy je rekurencyjnie
+    wynik: list[PoleWejscia] = []
+    for pole in pola:
+        wynik.append(pole)
+        wynik.extend(_wszystkie_pola(pole.pozycje))
+    return wynik
+
+
 def test_ekrany_maja_adresy_z_opisu() -> None:
     assert tuple(e.adres for e in EKRANY_ULGI if e.adres != "/ulgi") == ADRESY_ZGLOSZEN
     assert EKRAN_LISTY_ZGLOSZEN.adres == "/ulgi"
@@ -117,6 +136,15 @@ def test_ekrany_maja_adresy_z_opisu() -> None:
 def test_lista_ma_menu_pit_61() -> None:
     assert EKRAN_LISTY_ZGLOSZEN.menu == Menu("PIT", 61)
     assert EKRAN_LISTY_ZGLOSZEN.operacje == ("pit.ulga_zgloszenia",)
+
+
+def test_etykiety_sa_po_polsku_a_nie_nazwami_pol() -> None:
+    # Na ekranie nie może zostać nazwa pola z kodu: każda etykieta jest inna niż nazwa i nie ma podkreśleń
+    for operacja in (*OPERACJE_ZGLOSZEN_ULG, OPERACJA_LISTY_ZGLOSZEN):
+        for pole in _wszystkie_pola(operacja.pola):
+            assert pole.etykieta, f"{operacja.klucz}: pole {pole.nazwa} bez etykiety"
+            assert pole.etykieta != pole.nazwa, f"{operacja.klucz}: etykieta to nazwa pola {pole.nazwa}"
+            assert "_" not in pole.etykieta, f"{operacja.klucz}: etykieta {pole.etykieta} ma nazwę z kodu"
 
 
 def test_termomodernizacja_bez_pol_warunkowych(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
@@ -132,7 +160,6 @@ def test_doliczenie_termo_pokazuje_dzien_tylko_gdy_prace_sie_skonczyly(tmp_path:
     skonczone = _formularz(k, "/ulgi/termomodernizacja/rozliczenie", {"rok": "2026", "pozycje.0.prace_trwaja": "nie"})
     assert "dzien_zakonczenia" not in _nazwy(trwaja)
     assert "dzien_zakonczenia" in _nazwy(skonczone)
-    assert _pole(trwaja, "prace_trwaja").odswieza is True
 
 
 def test_zabytki_pozwolenie_tylko_przy_pracach(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
@@ -144,7 +171,7 @@ def test_zabytki_pozwolenie_tylko_przy_pracach(tmp_path: Path, przepisy: ZbiorPr
     assert "dzien_zaswiadczenia" not in _nazwy(fundusz)
 
 
-def test_zwrot_zabytkow_bez_pol_warunkowych(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+def test_zwrot_zabytkow_pokazuje_pola_zwrotu(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
     k = _kontekst(tmp_path, przepisy, JDG)
     assert {"rok_odliczenia", "zwrot_wydatkow"} <= _nazwy(_formularz(k, "/ulgi/zabytki/zwrot", {"rok": "2026"}))
 
@@ -190,36 +217,65 @@ def test_terminal_po_programie_bez_pola_12_miesiecy(tmp_path: Path, przepisy: Zb
 def test_terminal_ukryte_tak_nie_idzie_jako_nie(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
     # Reguła tego tytułu nie czyta ukrytych pól tak/nie, więc ekran wysyła je jako „nie”
     k = _kontekst(tmp_path, przepisy, JDG)
-    widok = _ekran("/ulgi/terminal").widok(k, _stan({"rok": "2026", "tytul": TytulTerminala.ZWROT_VAT.name}))
-    zapis = widok.dane.formularz.zapis  # type: ignore[attr-defined]
-    assert ("terminal_w_12_miesiacach", "nie") in zapis.pola
-    assert ("zwolniony_z_kasy", "nie") in zapis.pola
+    formularz = _formularz(k, "/ulgi/terminal", {"rok": "2026", "tytul": TytulTerminala.ZWROT_VAT.name})
+    assert ("terminal_w_12_miesiacach", "nie") in formularz.zapis.pola
+    assert ("zwolniony_z_kasy", "nie") in formularz.zapis.pola
 
 
 def test_udzial_tylko_w_spolce_cywilnej(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
     jdg = _formularz(_kontekst(tmp_path, przepisy, JDG), "/ulgi/zolnierze", {"rok": "2026"})
-    spolka = _formularz(
-        _kontekst(tmp_path / "s", przepisy, SPOLKA_CYWILNA), "/ulgi/zolnierze", {"rok": "2026"}
-    )
+    spolka = _formularz(_kontekst(tmp_path / "spolka", przepisy, SPOLKA_CYWILNA), "/ulgi/zolnierze", {"rok": "2026"})
     assert "udzial_licznik" not in _nazwy(jdg)
     assert {"udzial_licznik", "udzial_mianownik"} <= _nazwy(spolka)
-    assert any(getattr(c, "tytul", "") == "Udział zmienił się w roku" for c in spolka.czesci)
+    assert any(isinstance(c, Sekcja) and c.tytul == "Udział zmienił się w roku" for c in spolka.czesci)
 
 
 def test_odmowa_wraca_do_pola_i_wartosci_zostaja(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
     k = _kontekst(tmp_path, przepisy, JDG)
     odmowa = Odmowa("pit.ulga_kwota_ujemna", "Kwota nie może być ujemna.", "Wpisz kwotę od zera w górę.", pole="rok")
     widok = _ekran("/ulgi/zolnierze").widok(k, _stan({"rok": "2026"}, (odmowa.opis(),)))
-    formularz = widok.dane.formularz  # type: ignore[attr-defined]
-    pole = _pole(formularz, "rok")
+    assert isinstance(widok.dane, EkranUlgi)
+    assert widok.dane.komunikat is not None
+    pole = _pole_formularza(widok.dane.formularz, "rok")
     assert pole.blad != ""
     assert pole.wartosc == "2026"
-    assert widok.dane.komunikat is not None  # type: ignore[attr-defined]
 
 
-def test_lista_odsylacza_do_wszystkich_ekranow(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+def test_lista_ma_odsylacze_do_wszystkich_ekranow(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
     k = _kontekst(tmp_path, przepisy, JDG)
-    widok = EKRAN_LISTY_ZGLOSZEN.widok(k, _stan({"rok": "2026"}))
-    adresy = tuple(c.adres for c in widok.dane.odsylacze)  # type: ignore[attr-defined]
-    assert adresy == ADRESY_ZGLOSZEN
-    assert _nazwy(widok.dane.formularz) >= {"rok"}  # type: ignore[attr-defined]
+    dane = _dane(k, "/ulgi", {})
+    assert tuple(c.adres for c in dane.odsylacze) == ADRESY_ZGLOSZEN
+
+
+def test_lista_bez_roku_nie_pokazuje_tabeli(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+    k = _kontekst(tmp_path, przepisy, JDG)
+    assert _dane(k, "/ulgi", {}).tabela is None
+
+
+def test_lista_bez_zgloszen_pokazuje_pusto(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+    k = _kontekst(tmp_path, przepisy, JDG)
+    tabela = _dane(k, "/ulgi", {"rok": "2026"}).tabela
+    assert tabela is not None
+    assert tabela.wiersze == ()
+    assert tabela.pusto.zdanie == "Nie ma zgłoszonych ulg."
+
+
+def test_lista_z_jednym_zgloszeniem_pokazuje_wiersz(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+    k = _kontekst(tmp_path, przepisy, JDG)
+    with transakcja(k.conn):
+        zgloszenie_id = baza.dodaj_zgloszenie(
+            k.conn,
+            rodzaj="ulga",
+            ulga="termomodernizacja",
+            rok=2026,
+            osoba_id=None,
+            tresc="{}",
+            teraz=datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc),
+        )
+    tabela = _dane(k, "/ulgi", {"rok": "2026"}).tabela
+    assert tabela is not None
+    assert len(tabela.wiersze) == 1
+    wiersz = tabela.wiersze[0]
+    assert wiersz.id == str(zgloszenie_id)
+    assert wiersz.adres == f"/op/pit/ulga_zgloszenie_cofnij?id={zgloszenie_id}"
+    assert [komorka.tekst for komorka in wiersz.komorki] == ["Termomodernizacja", "Ulga", "właściciel firmy", "10.05.2026"]

@@ -396,6 +396,10 @@ TABELE: dict[str, OpisTabeli] = {
     "cit_darowizna": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     # Zagraniczna jednostka kontrolowana. Czynna jest jedna jednostka o nazwie, kraju i roku od; cofnięcie zostaje wierszem z `cofa_id`.
     "cit_cfc_rok": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("nazwa", "kraj", "od"), klucze=(Klucz(("cofa_id",)),)),
+    # Koszt na rzecz podmiotu powiązanego do przerzuconych dochodów. Czynny jeden koszt na podmiot i rok; cofnięcie zostaje wierszem z `cofa_id`.
+    "cit_koszt_powiazany": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("nazwa", "rok_od", "rok_do"), klucze=(Klucz(("cofa_id",)),)),
+    # Transakcja zbycia udziałów do zaliczki spółki nieruchomościowej. Wiele transakcji jednego zbywcy; cofnięcie zostaje wierszem z `cofa_id`.
+    "cit_udzialy_zbycie": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     # Zakład poza gminą siedziby do informacji CIT-ST. Czynny jest jeden zakład na rok i gminę; cofnięcie zostaje wierszem z `cofa_id`.
     "cit_zaklad": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("rok", "gmina"), klucze=(Klucz(("cofa_id",)),)),
     # Wkład kapitałowy CIT, art. 15cb: dopłata albo zysk zatrzymany. Cofnięcie zostaje wierszem z `cofa_id`.

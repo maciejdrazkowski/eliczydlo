@@ -317,7 +317,7 @@ def test_operacja_kalendarza_jest_odczytem_pliku_do_ekranu_terminow() -> None:
     (op,) = [op for op in operacje_kalendarz.OPERACJE if op.klucz == "ordynacja.kalendarz_ics"]
     assert op.skutek is Skutek.ODCZYT
     assert isinstance(op.wynik, WynikPlik)
-    assert (op.wynik.limit_bajtow, op.ekran, op.menu) == (2_000_000, "/terminy", None)
+    assert (op.wynik.limit_bajtow, op.ekran, op.menu) == (2_000_000, None, None)
     assert any(op.klucz == "ordynacja.kalendarz_ics" for op in operacje.OPERACJE)
 
 

@@ -1,10 +1,11 @@
-{# Ekran ulg: odsyłacze do formularzy zgłoszeń, formularz zgłoszenia albo formularz listy. Tylko makra, bez własnego HTML. #}
+{# Ekran ulg: odsyłacze do formularzy zgłoszeń, formularz zgłoszenia albo lista zgłoszeń. Tylko makra, bez własnego HTML. #}
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, formularz, czynnosci with context %}
+{% from "skladniki.html" import naglowek, formularz, tabela, czynnosci with context %}
 {% block tytul %}{{ e.tytul }}{% endblock %}
 {% block tresc %}
 {{ naglowek(e.tytul, e.zdanie) }}
 {% if e.odsylacze %}{{ czynnosci(e.odsylacze) }}{% endif %}
 {# Ekran ulg nie ma #podsumowanie, więc zwykłe pola nie wysyłają przeliczenia. Braki to lista z odmowy. #}
 {% if e.formularz %}{{ formularz(e.formularz, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}{% endif %}
+{% if e.tabela %}{{ tabela(e.tabela) }}{% endif %}
 {% endblock %}

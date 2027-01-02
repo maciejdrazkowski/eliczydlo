@@ -27,6 +27,5 @@ OPERACJE: tuple[OperacjaKalendarza, ...] = (
             PoleWejscia(nazwa="mimo_brakow", etykieta="Pobierz mimo braków"),
         ),
         wynik=WynikPlik(limit_bajtow=LIMIT_KALENDARZA_BAJTOW),
-        ekran="/terminy",
     ),
 )

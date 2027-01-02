@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.cit.dane import DaneRokPodatkowy, DaneTerminuZeznania
+from eliczydlo.moduly.cit.dane_podatki_szczegolne import DanePrzerzuconych, DaneZbyciaUdzialow
 from eliczydlo.moduly.cit.dane_darowizny import DaneDarowizn, DaneDarowiznOtrzymanych
 from eliczydlo.moduly.cit.dane_raportowanie import DaneCbcr, DaneMdr
 from eliczydlo.moduly.cit.dane_roznice import DaneKategorii, DaneRoznicOkresu, DaneRoznicyAmortyzacji
@@ -93,6 +94,8 @@ from eliczydlo.moduly.cit.reguly_cfc import KODY_ODMOW as KODY_ODMOW_CFC
 from eliczydlo.moduly.cit.reguly_cfc import WYBORY as WYBORY_CFC
 from eliczydlo.moduly.cit.reguly_cfc_podatek import KODY_ODMOW as KODY_ODMOW_CFC_PODATEK
 from eliczydlo.moduly.cit.reguly_cfc_podatek import WYBORY as WYBORY_CFC_PODATEK
+from eliczydlo.moduly.cit.reguly_podatki_szczegolne import KODY_ODMOW as KODY_ODMOW_PODATKI_SZCZEGOLNE
+from eliczydlo.moduly.cit.reguly_podatki_szczegolne import WYBORY as WYBORY_PODATKI_SZCZEGOLNE
 from eliczydlo.moduly.cit.reguly_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
 from eliczydlo.moduly.cit.reguly_roznice import WYBORY as WYBORY_ROZNICE
 from eliczydlo.moduly.cit.reguly_finansowanie_nkup import KODY_ODMOW as KODY_ODMOW_FINANSOWANIE
@@ -151,6 +154,8 @@ WYBORY: tuple[
     | Wybor[DaneOplatySamochodu]
     | Wybor[DaneUzywaniaSamochodu]
     | Wybor[DaneOkresu]
+    | Wybor[DanePrzerzuconych]
+    | Wybor[DaneZbyciaUdzialow]
     | Wybor[DaneWylaczen]
     | Wybor[DaneUtraty]
     | Wybor[DanePonownegoWyboru]
@@ -205,6 +210,7 @@ WYBORY: tuple[
     *WYBORY_DAROWIZN,
     *WYBORY_CFC,
     *WYBORY_CFC_PODATEK,
+    *WYBORY_PODATKI_SZCZEGOLNE,
     *WYBORY_RAPORTOWANIA,
     *WYBORY_EXIT,
     *WYBORY_ZAKLADY,
@@ -236,6 +242,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_DAROWIZNY,
     *KODY_ODMOW_CFC,
     *KODY_ODMOW_CFC_PODATEK,
+    *KODY_ODMOW_PODATKI_SZCZEGOLNE,
     *KODY_ODMOW_RAPORTOWANIA,
     *KODY_ODMOW_EXIT,
     *KODY_ODMOW_ZRODLA_OBOWIAZKI,

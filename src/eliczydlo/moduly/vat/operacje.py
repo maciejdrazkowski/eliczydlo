@@ -10,6 +10,7 @@ from eliczydlo.moduly.vat import (
     operacje_limit,
     operacje_metoda,
     operacje_okres,
+    operacje_oss_kwoty,
     operacje_pojazd,
     operacje_procedury,
     operacje_przekazanie,
@@ -40,6 +41,7 @@ OPERACJE = (
     *operacje_limit.OPERACJE,
     *operacje_metoda.OPERACJE,
     *operacje_okres.OPERACJE,
+    *operacje_oss_kwoty.OPERACJE,
     *operacje_sme.OPERACJE,
     *operacje_procedury.OPERACJE,
 )

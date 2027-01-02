@@ -1683,6 +1683,21 @@ wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 138g ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 138g ust. 3" }]
 
+# Korekta deklaracji OSS albo IOSS w późniejszej deklaracji: do 3 lat od terminu deklaracji z błędem (art. 130c ust. 5a, art. 138g ust. 5).
+# Schemat ma typ po latach, bo tak wyraża się 36 miesięcy, a kończy się tym samym dniem co termin.
+[[termin]]
+klucz = "vat.oss_korekta"
+nazwa = "Ostatni dzień korekty deklaracji OSS albo IOSS"
+gdzie_szukac = "art. 130c ust. 5a i art. 138g ust. 5 ustawy o VAT (3 lata od terminu deklaracji)"
+
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "po_latach", liczba = 3 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 130c ust. 5a" }, { eli = "DU/2004/535", jednostka = "art. 138g ust. 5" }]
+
 # Ewidencja transakcji OSS: 10 lat od końca roku dostaw.
 [[termin]]
 klucz = "vat.oss_ewidencja"

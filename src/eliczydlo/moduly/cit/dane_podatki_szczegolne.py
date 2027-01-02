@@ -76,12 +76,6 @@ class CofnijZbycieUdzialow:
 
 
 @dataclass(frozen=True, slots=True)
-class DaneWydatkuPozaCelem:
-    podatek: Decimal
-    dzien_wydatku: date
-
-
-@dataclass(frozen=True, slots=True)
 class ZapiszWydatekPozaCelem:
     opis: str
     podatek: Decimal
@@ -127,3 +121,13 @@ class ZbycieZapisane:
 class WynikPodatkuSzczegolnego:
     id: int
     zdanie: str
+
+
+@dataclass(frozen=True, slots=True)
+class ZdaniePodatku:
+    zdanie: str
+
+
+@dataclass(frozen=True, slots=True)
+class PokazZbycia:
+    """Bez pól: lista pokazuje wszystkie czynne transakcje firmy."""

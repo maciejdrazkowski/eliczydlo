@@ -80,9 +80,7 @@ class BrakTabeli:
 
 
 # Tabele, które wymagają wyjaśnienia przed przełączeniem, zanim moduł będzie kompletny.
-BRAKI_TABEL: tuple[BrakTabeli, ...] = (
-    BrakTabeli(frozenset({"oss_rejestracja", "ioss_rejestracja"}), "kwoty OSS i IOSS"),
-)
+BRAKI_TABEL: tuple[BrakTabeli, ...] = ()
 
 
 def brakujace(firma: Firma, niepuste: frozenset[str]) -> tuple[str, ...]:

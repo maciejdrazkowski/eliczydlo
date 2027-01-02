@@ -98,7 +98,7 @@ def _zdanie(z: ZapisaneZgloszenie) -> str:
     return z.zdanie
 
 
-_NAZWY_RODZAJU_ULGI = (
+NAZWY_RODZAJU_ULGI = (
     (RodzajUlgi.PROTOTYP, "Prototyp"),
     (RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, "Zwiększenie przychodów"),
     (RodzajUlgi.TERMOMODERNIZACJA, "Termomodernizacja"),
@@ -109,7 +109,7 @@ _NAZWY_RODZAJU_ULGI = (
     (RodzajUlgi.WOT, "Żołnierze WOT"),
     (RodzajUlgi.ROBOTYZACJA, "Robotyzacja"),
 )
-_NAZWY_RODZAJU_ZGLOSZENIA = (
+NAZWY_RODZAJU_ZGLOSZENIA = (
     (RodzajZgloszenia.ULGA, "Ulga"),
     (RodzajZgloszenia.DOLICZENIE, "Doliczenie"),
 )
@@ -117,6 +117,7 @@ _NAZWY_RODZAJU_ZGLOSZENIA = (
 # Listę zgłoszeń pokazuje ekran `/ulgi`, który ma menu PIT i dokłada odsyłacze do formularzy ulg.
 OPERACJA_LISTY_ZGLOSZEN = Operacja(
     klucz="pit.ulga_zgloszenia",
+    ekran="/ulgi",
     nazwa="Zgłoszone ulgi",
     opis="Ulgi i doliczenia zgłoszone za rok. Zgłoszenie nic nie odlicza, odliczenie liczy zapis do zeznania",
     skutek=Skutek.ODCZYT,
@@ -130,8 +131,8 @@ OPERACJA_LISTY_ZGLOSZEN = Operacja(
     wynik=WynikLista(
         kolumny=(
             KolumnaWyniku(nazwa="rok", naglowek="Rok"),
-            KolumnaWyniku(nazwa="ulga", naglowek="Ulga", nazwy=_NAZWY_RODZAJU_ULGI),
-            KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU_ZGLOSZENIA),
+            KolumnaWyniku(nazwa="ulga", naglowek="Ulga", nazwy=NAZWY_RODZAJU_ULGI),
+            KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=NAZWY_RODZAJU_ZGLOSZENIA),
             KolumnaWyniku(nazwa="wspolnik", naglowek="Wspólnik", brak="właściciel firmy"),
             KolumnaWyniku(nazwa="dzien_wpisu", naglowek="Dzień wpisu"),
         ),
@@ -185,7 +186,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             PoleWejscia(nazwa="koszty_wprowadzenia", etykieta="Koszty wprowadzenia na rynek", podpowiedz="Badania, certyfikaty, zezwolenia, bez odliczonego VAT."),
             PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Zwrócone albo już odliczone", podpowiedz="Ta część nie wchodzi do ulgi."),
             PoleWejscia(nazwa="w_dochodzie_zwolnionym", etykieta="Ujęte w dochodzie zwolnionym", podpowiedz="Koszty działalności w strefie albo z decyzją o wsparciu."),
-            PoleWejscia(nazwa="produkt_z_prac_br", etykieta="Produkt powstał z prac badawczo-rozwojowych"),
+            PoleWejscia(nazwa="produkt_z_prac_br", etykieta="Produkt powstał z prac badawczo-rozwojowych?", podpowiedz="Bez tego ulgi nie ma."),
             PoleWejscia(
                 nazwa="udzial_licznik",
                 etykieta="Udział: licznik",
@@ -205,6 +206,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.ulga_termo_zglos",
+        ekran="/ulgi/termomodernizacja",
         nazwa="Zgłoś termomodernizację",
         opis=(
             "Wydatki na przedsięwzięcie termomodernizacyjne w budynku, którego jesteś właścicielem. "
@@ -232,10 +234,10 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 etykieta="Przedsięwzięcia",
                 pozycje=(
                     PoleWejscia(nazwa="koniec_roku_pierwszego_wydatku", etykieta="Rok pierwszego wydatku", podpowiedz="Podaj 31 grudnia tego roku, na przykład 31.12.2025."),
-                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z VAT"),
-                    PoleWejscia(nazwa="vat_odliczony", etykieta="VAT odliczony"),
-                    PoleWejscia(nazwa="dofinansowanie_i_zwroty", etykieta="Dofinansowanie i zwroty"),
-                    PoleWejscia(nazwa="ujete_gdzie_indziej", etykieta="Ujête gdzie indziej"),
+                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z VAT", podpowiedz="Faktury z tego roku."),
+                    PoleWejscia(nazwa="vat_odliczony", etykieta="VAT odliczony", podpowiedz="Kwota z faktur, którą odliczasz w VAT."),
+                    PoleWejscia(nazwa="dofinansowanie_i_zwroty", etykieta="Dofinansowanie i zwroty", podpowiedz="Na przykład z funduszu ochrony środowiska."),
+                    PoleWejscia(nazwa="ujete_gdzie_indziej", etykieta="Rozliczone inaczej", podpowiedz="Kwoty w kosztach albo w innej uldze."),
                 ),
             ),
         ),
@@ -245,6 +247,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.doliczenie_termo_zglos",
+        ekran="/ulgi/termomodernizacja/rozliczenie",
         nazwa="Zgłoś doliczenie termomodernizacji",
         opis=(
             "Zwrot wydatków albo przedsięwzięcie zakończone po terminie. "
@@ -272,8 +275,8 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 etykieta="Przedsięwzięcia",
                 pozycje=(
                     PoleWejscia(nazwa="koniec_roku_pierwszego_wydatku", etykieta="Rok pierwszego wydatku", podpowiedz="Podaj 31 grudnia tego roku, na przykład 31.12.2025."),
-                    PoleWejscia(nazwa="zwrot_w_roku", etykieta="Zwrot wydatków w tym roku, w złotych z groszami"),
-                    PoleWejscia(nazwa="prace_trwaja", etykieta="Prace jeszcze trwają"),
+                    PoleWejscia(nazwa="zwrot_w_roku", etykieta="Zwrot otrzymany w tym roku", podpowiedz="Zwrot wydatków odliczonych w poprzednich latach."),
+                    PoleWejscia(nazwa="prace_trwaja", etykieta="Prace jeszcze trwają?"),
                     PoleWejscia(
                         nazwa="dzien_zakonczenia",
                         etykieta="Dzień zakończenia prac",
@@ -281,7 +284,8 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                     ),
                     PoleWejscia(
                         nazwa="doliczono_poza_programem",
-                        etykieta="Doliczono w zeznaniach spoza programu",
+                        etykieta="Doliczone w dawnych zeznaniach",
+                        podpowiedz="Tylko w zeznaniach zrobionych poza programem.",
                     ),
                 ),
             ),
@@ -292,6 +296,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.ulga_zabytki_zglos",
+        ekran="/ulgi/zabytki",
         nazwa="Zgłoś ulgę na zabytki",
         opis=(
             "Wydatki na zabytek nieruchomy wpisany do rejestru albo ewidencji. "
@@ -311,28 +316,40 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="dzien_zlozenia_zeznania",
-                etykieta="Dzień złożenia zeznania",
+                etykieta="Planowany dzień złożenia zeznania",
+                podpowiedz="Zaświadczenie musi być najpóźniej tego dnia.",
             ),
             PoleWejscia(
                 nazwa="pozycje",
                 etykieta="Wydatki na zabytek",
                 pozycje=(
-                    PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj wydatku", nazwy=_NAZWY_RODZAJU_ZABYTKU),
-                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z VAT"),
-                    PoleWejscia(nazwa="vat_odliczony", etykieta="VAT odliczony"),
-                    PoleWejscia(nazwa="wylaczone", etykieta="Wydatki wyłączone z ulgi"),
+                    PoleWejscia(
+                        nazwa="rodzaj",
+                        etykieta="Rodzaj wydatku",
+                        podpowiedz="Fundusz remontowy albo prace przy zabytku.",
+                        nazwy=_NAZWY_RODZAJU_ZABYTKU,
+                    ),
+                    PoleWejscia(
+                        nazwa="wydatki",
+                        etykieta="Wydatki z VAT",
+                        podpowiedz="Faktury z tego roku. Przy zabytku wpisz swoją część, jeśli dzielisz ją z małżonkiem.",
+                    ),
+                    PoleWejscia(nazwa="vat_odliczony", etykieta="VAT odliczony", podpowiedz="Kwota z faktur, którą odliczasz w VAT."),
+                    PoleWejscia(nazwa="wylaczone", etykieta="Wydatki bez ulgi", podpowiedz="Zwrócone, już odliczone albo spoza pozwolenia."),
                     PoleWejscia(
                         nazwa="wlasciciel_w_dniu_wydatku",
-                        etykieta="Byłeś właścicielem albo współwłaścicielem w dniu wydatku",
+                        etykieta="Zabytek był wtedy twój?",
+                        podpowiedz="Wystarczy współwłasność.",
                     ),
                     PoleWejscia(
                         nazwa="pozwolenie",
-                        etykieta="Było pozwolenie konserwatora (tylko prace)",
+                        etykieta="Było pozwolenie konserwatora?",
                         nieobowiazkowe=True,
                     ),
                     PoleWejscia(
                         nazwa="dzien_zaswiadczenia",
-                        etykieta="Dzień zaświadczenia konserwatora (tylko prace)",
+                        etykieta="Dzień zaświadczenia konserwatora",
+                        podpowiedz="Zostaw puste, jeśli jeszcze go nie masz.",
                         nieobowiazkowe=True,
                     ),
                 ),
@@ -344,6 +361,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.doliczenie_zabytki_zglos",
+        ekran="/ulgi/zabytki/zwrot",
         nazwa="Zgłoś doliczenie z zabytków",
         opis=(
             "Zwrot wydatków na zabytek, za które odliczono ulgę w poprzednim zeznaniu. "
@@ -366,11 +384,12 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 nazwa="pozycje",
                 etykieta="Zwroty wydatków na zabytki",
                 pozycje=(
-                    PoleWejscia(nazwa="rok_odliczenia", etykieta="Rok, w którym wykazano wydatek"),
-                    PoleWejscia(nazwa="zwrot_wydatkow", etykieta="Zwrot wydatków, w złotych z groszami"),
+                    PoleWejscia(nazwa="rok_odliczenia", etykieta="Rok odliczenia", podpowiedz="Rok zeznania, w którym był ten wydatek."),
+                    PoleWejscia(nazwa="zwrot_wydatkow", etykieta="Zwrot wydatków", podpowiedz="Cała zwrócona kwota. Program doliczy połowę."),
                     PoleWejscia(
                         nazwa="doliczono_poza_programem",
-                        etykieta="Doliczono w zeznaniach spoza programu",
+                        etykieta="Doliczone w dawnych zeznaniach",
+                        podpowiedz="Tylko w zeznaniach zrobionych poza programem.",
                     ),
                 ),
             ),
@@ -381,6 +400,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.ulga_asi_zglos",
+        ekran="/ulgi/asi",
         nazwa="Zgłoś ulgę na udziały w ASI",
         opis=(
             "Wydatki na udziały w alternatywnej spółce inwestycyjnej albo w spółce, w której ASI ma udziały. "
@@ -402,13 +422,13 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 nazwa="pozycje",
                 etykieta="Nabycia udziałów",
                 pozycje=(
-                    PoleWejscia(nazwa="cel", etykieta="Czyje udziały", nazwy=_NAZWY_CELU_ASI),
+                    PoleWejscia(nazwa="cel", etykieta="W co zainwestowano", podpowiedz="Alternatywna spółka inwestycyjna (ASI) albo spółka, w której ona inwestuje.", nazwy=_NAZWY_CELU_ASI),
                     PoleWejscia(nazwa="dzien_nabycia", etykieta="Dzień zakupu"),
                     PoleWejscia(nazwa="wydatki", etykieta="Zapłacono za udziały", podpowiedz="Nie wpisuj udziałów sprzedanych przed końcem roku."),
                     PoleWejscia(
                         nazwa="udzial_asi",
                         etykieta="Udział ASI w tej spółce",
-                        podpowiedz="Ułamek, na przykład 0,05 to 5 %. Puste przy alternatywnej spółce inwestycyjnej.",
+                        podpowiedz="Ułamek, na przykład 0,05 to 5 %.",
                         nieobowiazkowe=True,
                     ),
                     PoleWejscia(
@@ -423,7 +443,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                         podpowiedz="Chodzi o środki na inwestycje venture capital.",
                     ),
                     PoleWejscia(nazwa="umowa_inwestycyjna", etykieta="Jest umowa inwestycyjna z ASI?"),
-                    PoleWejscia(nazwa="bez_powiazan_2_lata", etykieta="Bez powiązań z ASI przez 2 lata?"),
+                    PoleWejscia(nazwa="bez_powiazan_2_lata", etykieta="Przez 2 lata wcześniej nie było powiązań?"),
                 ),
             ),
         ),
@@ -433,6 +453,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.doliczenie_asi_zglos",
+        ekran="/ulgi/asi/sprzedaz",
         nazwa="Zgłoś zbycie udziałów ASI",
         opis=(
             "Zbycie udziałów, od których odliczono ulgę. "
@@ -463,7 +484,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                     PoleWejscia(nazwa="dzien_zbycia", etykieta="Dzień sprzedaży"),
                     PoleWejscia(
                         nazwa="odliczono_na_zbyte",
-                        etykieta="Odliczono na zbyte udziały, w złotych z groszami",
+                        etykieta="Ulga odliczona na sprzedane udziały",
                     ),
                 ),
             ),
@@ -474,6 +495,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.ulga_terminal_zglos",
+        ekran="/ulgi/terminal",
         nazwa="Zgłoś ulgę na terminal płatniczy",
         opis=(
             "Wydatki na terminal płatniczy i obsługę płatności kartą. "
@@ -495,29 +517,29 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             PoleWejscia(nazwa="wydatki", etykieta="Wydatki na terminal", podpowiedz="Z VAT, którego nie odliczasz, po odjęciu zwrotów."),
             PoleWejscia(
                 nazwa="dzien_poczatku",
-                etykieta="Dzień rozpoczęcia albo zakończenia programu",
+                etykieta="Dzień startu albo końca programu",
                 podpowiedz="Puste przy zwrocie VAT.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="zwolniony_z_kasy",
-                etykieta="Zwolniony z obowiązku prowadzenia kasy rejestrującej",
+                etykieta="Nie musisz mieć kasy fiskalnej?",
             ),
             PoleWejscia(
                 nazwa="terminal_w_12_miesiacach",
-                etykieta="Terminal przyjmował płatności w ciągu 12 miesięcy przed ponownym rozpoczęciem",
+                etykieta="Terminal był w poprzednich 12 miesiącach?",
             ),
-            PoleWejscia(nazwa="maly_podatnik", etykieta="Mały podatnik z prawem do zwrotu VAT"),
+            PoleWejscia(nazwa="maly_podatnik", etykieta="Jesteś małym podatnikiem?"),
             PoleWejscia(
                 nazwa="rozliczenie_vat",
-                etykieta="Rozliczasz VAT miesięcznie czy kwartalnie?",
+                etykieta="Rozliczenie VAT",
                 nazwy=_NAZWY_ROZLICZENIA_VAT,
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="okresy_zwrotu",
-                etykieta="Liczba miesięcy albo kwartałów ze zwrotem VAT",
-                podpowiedz="Policzysz je z rozliczeń VAT.",
+                etykieta="Okresy z prawem do szybszego zwrotu",
+                podpowiedz="Liczba miesięcy albo kwartałów w roku.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
@@ -539,6 +561,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.ulga_wot_zglos",
+        ekran="/ulgi/zolnierze",
         nazwa="Zgłoś ulgę na żołnierzy WOT",
         opis=(
             "Żołnierze terytorialnej służby wojskowej albo aktywnej rezerwy zatrudnieni na umowę o pracę. "
@@ -556,7 +579,12 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
-            PoleWejscia(nazwa="wielkosc", etykieta="Wielkość firmy", nazwy=_NAZWY_WIELKOSCI),
+            PoleWejscia(
+                nazwa="wielkosc",
+                etykieta="Wielkość firmy",
+                podpowiedz="Mikro lub mała, co najmniej 5 etatów przez cały rok, inna.",
+                nazwy=_NAZWY_WIELKOSCI,
+            ),
             PoleWejscia(
                 nazwa="pozycje",
                 etykieta="Żołnierze zatrudnieni na umowę o pracę",
@@ -618,13 +646,13 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="koszty",
-                etykieta="Koszty robotyzacji w roku, w złotych z groszami",
+                etykieta="Koszty robotyzacji",
                 podpowiedz="Przy środkach trwałych wpisz odpisy z tego roku, nie cenę zakupu.",
             ),
             PoleWejscia(
                 nazwa="koszty_wylaczone",
                 etykieta="Koszty bez prawa do ulgi",
-                podpowiedz="Tylko za 2026: emisje, paliwa kopalne, odpady. Od 2027 wpisz 0.",
+                podpowiedz="Tylko za 2026: emisje, paliwa kopalne, odpady.",
             ),
             PoleWejscia(
                 nazwa="zwrocone_lub_odliczone",
@@ -632,7 +660,8 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="w_dochodzie_zwolnionym",
-                etykieta="Koszty ujęte w dochodzie zwolnionym",
+                etykieta="Ujęte w dochodzie zwolnionym",
+                podpowiedz="Koszty działalności w strefie albo z decyzją o wsparciu.",
             ),
             PoleWejscia(
                 nazwa="udzial_licznik",
@@ -653,6 +682,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.doliczenie_robotyzacja_zglos",
+        ekran="/ulgi/robot-sprzedaz",
         nazwa="Zgłoś zbycie robota",
         opis=(
             "Zbycie środka trwałego przed końcem amortyzacji, od którego odliczono ulgę na robotyzację. "
@@ -682,11 +712,12 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                     ),
                     PoleWejscia(
                         nazwa="rok_odliczenia",
-                        etykieta="Rok zeznania, w którym odliczono ulgę",
+                        etykieta="Rok odliczenia",
+                        podpowiedz="Rok zeznania, w którym był ten wydatek.",
                     ),
                     PoleWejscia(
                         nazwa="odliczono_od_skladnika",
-                        etykieta="Ulga odliczona na ten składnik, w złotych z groszami",
+                        etykieta="Ulga odliczona na tę rzecz",
                     ),
                 ),
             ),
@@ -714,7 +745,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
-            PoleWejscia(nazwa="koszty", etykieta="Koszty zwiększenia przychodów, w złotych z groszami"),
+            PoleWejscia(nazwa="koszty", etykieta="Koszty zwiększenia sprzedaży", podpowiedz="Targi, reklama, opakowania, dokumentacja, przetargi, dla własnych produktów."),
             PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Zwrócone albo już odliczone", podpowiedz="Ta część nie wchodzi do ulgi."),
             PoleWejscia(nazwa="w_dochodzie_zwolnionym", etykieta="Ujęte w dochodzie zwolnionym", podpowiedz="Koszty działalności w strefie albo z decyzją o wsparciu."),
             PoleWejscia(
@@ -760,23 +791,26 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             PoleWejscia(nazwa="wczesniejsze", etykieta="Ulga odliczana przed używaniem programu", nazwy=_NAZWY_WCZESNIEJSZE),
             PoleWejscia(
                 nazwa="przychody_bazowe",
-                etykieta="Przychody ze sprzedaży produktów na koniec roku przed kosztami, w złotych z groszami",
+                etykieta="Sprzedaż przed rokiem ulgi",
+                podpowiedz="Tylko własne produkty, bez firm powiązanych, opodatkowane w Polsce.",
             ),
             PoleWejscia(
                 nazwa="przychody_rok_pierwszy",
-                etykieta="Przychody ze sprzedaży produktów w roku kosztów, w złotych z groszami",
+                etykieta="Sprzedaż w roku ulgi",
+                podpowiedz="Tylko własne produkty, bez firm powiązanych, opodatkowane w Polsce.",
             ),
             PoleWejscia(
                 nazwa="przychody_rok_drugi",
-                etykieta="Przychody ze sprzedaży produktów w drugim roku, w złotych z groszami",
+                etykieta="Sprzedaż rok później",
+                podpowiedz="Tylko własne produkty, bez firm powiązanych, opodatkowane w Polsce.",
             ),
             PoleWejscia(
                 nazwa="nowe_produkty_rok_pierwszy",
-                etykieta="Produkty dotąd nieoferowane w roku kosztów",
+                etykieta="Nowe produkty lub kraje w roku ulgi",
             ),
             PoleWejscia(
                 nazwa="nowe_produkty_rok_drugi",
-                etykieta="Produkty dotąd nieoferowane w drugim roku",
+                etykieta="Nowe produkty lub kraje rok później",
             ),
         ),
         wynik=WynikKarta(zdanie=_zdanie),
@@ -785,6 +819,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
     ),
     Operacja(
         klucz="pit.ulga_sponsoring_zglos",
+        ekran="/ulgi/sponsoring",
         nazwa="Zgłoś ulgę na sponsoring",
         opis=(
             "Koszty sponsoringu sportu, kultury albo nauki. "
@@ -804,18 +839,24 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="zalozyciel_uczelni",
-                etykieta="Jesteś założycielem uczelni niepublicznej",
+                etykieta="Założyłeś niepubliczną uczelnię?",
             ),
             PoleWejscia(
                 nazwa="pozycje",
                 etykieta="Koszty sponsoringu",
                 pozycje=(
-                    PoleWejscia(nazwa="cel", etykieta="Na co przekazano", nazwy=_NAZWY_CELU_SPONSORINGU),
-                    PoleWejscia(nazwa="kwota", etykieta="Koszt sponsoringu, w złotych z groszami"),
-                    PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Koszt zwrócony albo odliczony"),
+                    PoleWejscia(
+                        nazwa="cel",
+                        etykieta="Na co były pieniądze",
+                        podpowiedz="Sport, kultura albo nauka.",
+                        nazwy=_NAZWY_CELU_SPONSORINGU,
+                    ),
+                    PoleWejscia(nazwa="kwota", etykieta="Koszt", podpowiedz="Koszt podatkowy z tego roku."),
+                    PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Zwrócone albo już odliczone", podpowiedz="Ta część nie wchodzi do ulgi."),
                     PoleWejscia(
                         nazwa="umowa_z_uczelnia",
-                        etykieta="Umowa z uczelnią (tylko nauka)",
+                        etykieta="Jest umowa z uczelnią?",
+                        podpowiedz="Wymagana przy stażach, studiach dualnych i absolwentach. Przy stypendium zostaw puste.",
                         nieobowiazkowe=True,
                     ),
                 ),

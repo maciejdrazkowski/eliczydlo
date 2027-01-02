@@ -588,7 +588,7 @@ def pokaz_zgloszenia(k: Kontekst, p: PokazZgloszenia) -> ListaZgloszen:
                 dzien_wpisu=_dzien_wpisu(w.utworzono),
             )
         )
-    return ListaZgloszen(wiersze=tuple(wiersze), uwagi=())
+    return ListaZgloszen(wiersze=tuple(wiersze))
 
 
 def zglos_ulge(k: Kontekst, z: Zgloszenie) -> ZapisaneZgloszenie:

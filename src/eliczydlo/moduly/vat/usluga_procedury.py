@@ -32,10 +32,14 @@ from eliczydlo.moduly.vat.dane_procedury import (
     ZlozProcedure,
 )
 from eliczydlo.moduly.vat.dane_sme import Procedura
+from eliczydlo.moduly.vat import usluga_oss_kwoty
+from eliczydlo.moduly.vat.reguly_oss_kwoty import KLUCZ_TERMINU_IOSS, KLUCZ_TERMINU_OSS, KOD_BRAKU_KURSU
 from eliczydlo.moduly.vat.reguly_procedury import WYBOR_IOSS_DOSTEPNA, WYBOR_MIEJSCA_WSTO
+from eliczydlo.moduly.vat.usluga_oss_kwoty import RODZAJ_IOSS, RODZAJ_OSS
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.baza.bledy import jako_odmowa
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import kwota_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okno, Okres
@@ -45,11 +49,6 @@ from eliczydlo.silnik.transakcja import transakcja, wymagaj_aktywnej
 from eliczydlo.silnik.zegar import WARSZAWA
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
-KLUCZ_TERMINU_OSS = "vat.oss_deklaracja"
-KLUCZ_TERMINU_IOSS = "vat.ioss_deklaracja"
-
-RODZAJ_OSS = "VIU-DO"
-RODZAJ_IOSS = "VIOSS-DO"
 GODZINA_ZLOZENIA = 12
 # Pole ustawione przy deklaracji OSS albo IOSS, gdy dla okresu nie ma jeszcze kwoty (art. 130c ust. 1, art. 138g ust. 1).
 _BRAK_KWOTY = OpisOdmowy(
@@ -439,7 +438,11 @@ def zloz_procedure(k: Kontekst, p: ZlozProcedure) -> Zapisane:
         zrodlo=ZrodloZlozenia.RECZNIE,
         identyfikator=p.identyfikator,
     )
-    return Zapisane(id=usluga_zlozenia.zapisz_zlozenie(k, zlozenie))
+    with _zapis(k):
+        zlozenie_id = usluga_zlozenia.zapisz_zlozenie(k, zlozenie)
+        # Kwoty przy złożeniu są podstawą korekt w następnych okresach (art. 130c ust. 5a, art. 138g ust. 5).
+        usluga_oss_kwoty.zapisz_kwoty_zlozenia(k, p.procedura, okres)
+    return Zapisane(id=zlozenie_id)
 
 
 def _zlozenie_procedury(k: Kontekst, zlozenie_id: int) -> tuple[str, str]:
@@ -465,8 +468,10 @@ def podglad_cofnij_zlozenie(k: Kontekst, p: CofnijZlozenieProcedury) -> PodgladZ
 
 
 def cofnij_zlozenie_procedury(k: Kontekst, p: CofnijZlozenieProcedury) -> Zapisane:
-    _zlozenie_procedury(k, p.zlozenie_id)
-    usluga_zlozenia.cofnij_zlozenie(k, p.zlozenie_id, p.powod)
+    rodzaj, okres = _zlozenie_procedury(k, p.zlozenie_id)
+    with _zapis(k):
+        usluga_zlozenia.cofnij_zlozenie(k, p.zlozenie_id, p.powod)
+        usluga_oss_kwoty.cofnij_kwoty_zlozenia(k, rodzaj, okres, p.powod)
     return Zapisane(id=p.zlozenie_id)
 
 
@@ -539,6 +544,23 @@ def procedury_lista(k: Kontekst, p: PokazProcedury) -> ListaProcedur:
     return ListaProcedur(wiersze=tuple(wiersze), uwagi=())
 
 
+def _kwota_deklaracji(k: Kontekst, procedura: Procedura, okres: Okres, nazwa: str) -> tuple[str, OpisOdmowy]:
+    # Kwota w euro idzie do nazwy pozycji. Gdy kwoty jeszcze nie ma, powód mówi dlaczego; brak kursu zostaje przy dawnym powodzie.
+    try:
+        deklaracja = usluga_oss_kwoty.dane_deklaracji_oss(k, procedura, okres)
+    except Odmowa as blad:
+        if blad.kod == KOD_BRAKU_KURSU:
+            return nazwa, _BRAK_KWOTY
+        return nazwa, blad.opis()
+    return f"{nazwa}, do zapłaty {kwota_tekst(deklaracja.do_zaplaty_eur)} EUR", OpisOdmowy(
+        kod="vat.oss_kwota_w_euro",
+        komunikat="Kwotę tej deklaracji płaci się w euro.",
+        co_dalej="Otwórz dane deklaracji i zapłać podaną kwotę w euro.",
+        pole=None,
+        przepisy=(),
+    )
+
+
 def zobowiazania_oss(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
     wynik: list[Zobowiazanie] = []
     for procedura, klucz, nazwa in (
@@ -553,16 +575,17 @@ def zobowiazania_oss(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
                 termin = _termin(k, procedura, okres_deklaracji)
                 if not okres.od <= termin.dzien <= okres.do:
                     continue
+                nazwa_pozycji, powod = _kwota_deklaracji(k, procedura, okres_deklaracji, nazwa)
                 wynik.append(
                     Zobowiazanie(
                         klucz=klucz,
-                        nazwa=nazwa,
+                        nazwa=nazwa_pozycji,
                         kwota=None,
                         termin=termin,
                         encja="vat_procedura",
                         encja_id=_okres_zlozenia(procedura, okres_deklaracji),
                         zalatwiono=_zlozono(k, procedura, okres_deklaracji),
-                        powod_braku_kwoty=_BRAK_KWOTY,
+                        powod_braku_kwoty=powod,
                     )
                 )
     return tuple(wynik)

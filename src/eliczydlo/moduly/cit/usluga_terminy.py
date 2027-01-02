@@ -12,6 +12,7 @@ from datetime import date
 from eliczydlo.moduly.cit.podstawy import OD_ROKU_PODATKOWEGO
 from eliczydlo.moduly.cit.usluga_budynki import zobowiazania_budynki
 from eliczydlo.moduly.cit.usluga_cfc_podatek import zobowiazania_cfc
+from eliczydlo.moduly.cit.usluga_podatki_szczegolne import zobowiazania_szczegolne
 from eliczydlo.moduly.cit.usluga_exit import zobowiazania_exit
 from eliczydlo.moduly.cit.reguly_zeznanie import WYBOR_ZEZNANIE
 from eliczydlo.moduly.cit.usluga_rok import data_zlozenia_zeznania, termin_zeznania
@@ -79,5 +80,6 @@ CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], 
     zobowiazania_zrodlo_obowiazki,
     zobowiazania_zaklady,
     zobowiazania_cfc,
+    zobowiazania_szczegolne,
     zobowiazania_tpr,
 )
