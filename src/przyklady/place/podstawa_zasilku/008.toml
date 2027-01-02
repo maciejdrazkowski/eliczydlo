@@ -1,0 +1,174 @@
+opis = "Dwa miesiące z przepracowanymi 40 z 160 godzin są poniżej połowy czasu pracy, więc wchodzą po uzupełnieniu według stałego wynagrodzenia z umowy; średnia wynosi 5000 zł."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "2000", zmienne = "0", stale_umowne = "5000", godziny_przepracowane = "40", godziny_obowiazujace = "160", dni_przepracowane = "10", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-04-01, do = 2027-04-30 }, stale = "2000", zmienne = "0", stale_umowne = "5000", godziny_przepracowane = "40", godziny_obowiazujace = "160", dni_przepracowane = "10", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+]
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["wynagrodzenie_pelnego_miesiaca", "poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [4]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [4]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [5]
+
+[[fakt]]
+id = "odliczenie"
+klucz = "place.zasilek_odliczenie"
+wartosc = "0.1371"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 3"
+cytat = "Jeżeli w okresie, o którym mowa w ust. 1, ubezpieczony będący pracownikiem w każdym miesiącu z przyczyn usprawiedliwionych wykonywał pracę przez mniej niż połowę obowiązującego go czasu pracy, przy ustalaniu podstawy wymiaru zasiłku chorobowego przyjmuje się wynagrodzenie za wszystkie miesiące po uzupełnieniu według zasad określonych w art. 37 ust. 2."
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 2 pkt 1"
+cytat = "wynagrodzenie miesięczne określone w umowie o pracę lub w innym akcie, na podstawie którego powstał stosunek pracy, jeżeli wynagrodzenie przysługuje w stałej miesięcznej wysokości"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 1"
+cytat = "Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę, po odliczeniu kwoty odpowiadającej 13,71 % tego wynagrodzenia."
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 2 pkt 1"
+cytat = "wyłącza się wynagrodzenie za miesiące, w których przepracował mniej niż połowę obowiązującego go czasu pracy"
+
+[[rachunek]]
+krok = "zmienne_na_dzien"
+dzialanie = "iloraz"
+z = ["dane.miesiace.0.zmienne", "dane.miesiace.0.dni_przepracowane"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "czesc_zmienna.2027-03"
+dzialanie = "iloczyn"
+z = ["krok.zmienne_na_dzien", "dane.miesiace.0.dni_obowiazujace"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wynagrodzenie.2027-03"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale_umowne", "krok.czesc_zmienna.2027-03"]
+wynik = "5000"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "wynagrodzenie.2027-04"
+dzialanie = "suma"
+z = ["dane.miesiace.1.stale_umowne", "dane.miesiace.1.zmienne"]
+wynik = "5000"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "suma_wynagrodzen"
+dzialanie = "suma"
+z = ["krok.wynagrodzenie.2027-03", "krok.wynagrodzenie.2027-04"]
+wynik = "10000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["krok.wynagrodzenie.2027-03", "krok.wynagrodzenie.2027-04"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.suma_wynagrodzen", "krok.liczba_miesiecy"]
+wynik = "5000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_przed_minimum"
+dzialanie = "suma"
+z = ["krok.srednia"]
+wynik = "5000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "wspolczynnik_odliczenia"
+dzialanie = "roznica"
+z = ["krok.jeden", "fakt.odliczenie"]
+wynik = "0.8629"
+podstawy = [4]
+
+[[rachunek]]
+krok = "minimum"
+dzialanie = "iloczyn"
+z = ["fakt.minimalne", "krok.wspolczynnik_odliczenia"]
+wynik = "4271.355"
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "wieksza"
+z = ["krok.podstawa_przed_minimum", "krok.minimum"]
+wynik = "5000"
+podstawy = [4]
+
+[wynik]
+podstawa_wymiaru = "5000"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

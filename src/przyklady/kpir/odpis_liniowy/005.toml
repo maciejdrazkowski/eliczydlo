@@ -1,0 +1,26 @@
+opis = "Krok N03-2-5, przykład 005: suma 48 000,00 zł, okres lipiec 2029, nic nie pozostaje."
+na_dzien = 2029-07-31
+brak = ["sezon_od", "sezon_do", "podzial_sezonu", "koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "48000.00"
+stawka = "0.30"
+wspolczynnik = "1"
+suma_odpisow = "48000.00"
+data_wprowadzenia = 2026-01-15
+okres = { od = 2029-07-01, do = 2029-07-31 }
+zawieszenia = []
+
+
+[wynik]
+odpis = "0"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

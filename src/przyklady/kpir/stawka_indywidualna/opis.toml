@@ -1,0 +1,28 @@
+pytanie = "Jaką stawkę amortyzacyjną daje indywidualne ustalenie dla używanego lub ulepszonego składnika, przy podanym okresie?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "RUCHOMOSC, TRANSPORT, BUDYNEK, BUDYNEK_KROTKI, BUDYNEK_NIEMIESZKALNY albo INWESTYCJA_*"
+pierwszy_raz = "czy składnik wprowadzono do ewidencji po raz pierwszy; dla inwestycji bez znaczenia"
+uzywany_miesiecy = "miesiące używania przed nabyciem przez inny podmiot; brak, gdy nie podano"
+wydatki_na_ulepszenie = "wydatki na ulepszenie przed wprowadzeniem; brak, gdy nie podano"
+wartosc_poczatkowa = "wartość początkowa w złotych"
+oddano_pierwszy_raz = "dzień pierwszego oddania budynku do używania; wymagany przy BUDYNEK_NIEMIESZKALNY"
+data_wprowadzenia = "dzień wprowadzenia do ewidencji"
+okres_miesiecy = "okres amortyzacji w miesiącach"
+
+[kwoty]
+stawka = "stawka roczna w ułamku: 12 przez okres"
+
+[ustalenia]
+
+[odmowy]
+"kpir.indywidualna_nie_pierwszy" = "składnik nie jest wprowadzany po raz pierwszy"
+"kpir.indywidualna_warunki" = "składnik nie jest używany ani ulepszony w ustawowym progu"
+"kpir.indywidualna_brak_daty" = "budynek niemieszkalny bez daty pierwszego oddania"
+"kpir.okres_za_krotki" = "okres amortyzacji krótszy niż ustawowy"
+"kpir.spolka_cit" = "spółka z o.o. liczy amortyzację według ustawy o CIT"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

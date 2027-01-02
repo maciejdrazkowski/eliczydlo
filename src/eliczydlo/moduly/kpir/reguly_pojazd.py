@@ -42,8 +42,11 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 # Od tego dnia program zna tekst przepisów o ewidencji przebiegu, a wcześniej odmawia.
 OD_PRZEBIEGU = date(2014, 4, 1)
 OD_POJAZDU_SPECJALNEGO = date(2014, 6, 1)
-# Tekst, który program czyta, to DU/1991/350 w wersji tj. 2026 (poz. 592). Starszych wersji nie czytano.
-OD_KILOMETROWKI = date(2026, 1, 1)
+# Najstarszy tekst PIT w zbiorze, DU/2024/226 (tj.), ma ust. 5 art. 23 o ewidencji potwierdzanej na koniec miesiąca
+# w tym samym brzmieniu co późniejsze teksty (DU/2025/163, DU/2026/592). Od dnia wejścia w życie tego tekstu, 9.02.2024,
+# tak jak przy amortyzacji z tego samego aktu. Metadane zbioru podają stan prawny 6.02.2024, rozbieżność do sprawdzenia.
+# Starszych tekstów w zbiorze nie ma, więc przed tym dniem program odmawia.
+OD_KILOMETROWKI = date(2024, 2, 9)
 
 KODY_ODMOW: tuple[str, ...] = (
     "kpir.brak_numeru_pojazdu",
@@ -55,8 +58,14 @@ _PODSTAWA_EWIDENCJI: tuple[Podstawa, ...] = (VAT_86A_7,)
 
 
 def _numery_rosnace(przejazdy: tuple[Przejazd, ...]) -> bool:
+    # Każde okno ewidencji numeruje wpisy od nowa, więc kolejność sprawdza się osobno w każdym oknie.
     # Luka po cofniętym wpisie jest dozwolona, bo numer cofniętego wpisu zostaje w ewidencji.
-    return all(poprzedni.nr < nastepny.nr for poprzedni, nastepny in zip(przejazdy, przejazdy[1:], strict=False))
+    ostatni: dict[date | None, int] = {}
+    for przejazd in przejazdy:
+        if przejazd.nr <= ostatni.get(przejazd.okno_od, 0):
+            return False
+        ostatni[przejazd.okno_od] = przejazd.nr
+    return True
 
 
 def _wpis_pelny(przejazd: Przejazd) -> bool:

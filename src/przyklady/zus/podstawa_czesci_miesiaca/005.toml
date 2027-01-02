@@ -1,0 +1,48 @@
+opis = "Podstawa 630,00 zł za 16 z 31 dni daje 325,16 zł."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "630.00"
+dni_miesiaca = "31"
+dni_podstawy = "16"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 9"
+cytat = "kwotę najniższej podstawy wymiaru składek zmniejsza się proporcjonalnie, dzieląc ją przez liczbę dni kalendarzowych tego miesiąca i mnożąc przez liczbę dni podlegania ubezpieczeniu"
+
+[[rachunek]]
+krok = "podstawa_za_dni"
+dzialanie = "iloczyn"
+z = ["dane.podstawa", "dane.dni_podstawy"]
+wynik = "10080.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci_surowa"
+dzialanie = "iloraz"
+z = ["krok.podstawa_za_dni", "dane.dni_miesiaca"]
+wynik = "325.1612903225806451612903226"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_czesci_surowa"]
+wynik = "325.16"
+podstawy = []
+
+[wynik]
+podstawa_czesci = "325.16"
+
+[ustalenia]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

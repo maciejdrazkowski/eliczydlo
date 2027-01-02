@@ -1,0 +1,61 @@
+opis = "Stopa z ZUS 8,11 % tuż poniżej najwyższej stopy ustawy jest przyjęta."
+na_dzien = 2026-06-30
+brak = ["liczba_ubezpieczonych"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+stopa_z_zus = "0.0811"
+
+[[fakt]]
+id = "minimum"
+klucz = "zus.wypadkowa_stopa_min"
+wartosc = "0.0040"
+podstawy = [1]
+
+[[fakt]]
+id = "maksimum"
+klucz = "zus.wypadkowa_stopa_max"
+wartosc = "0.0812"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 22 ust. 1 pkt 4"
+cytat = "od 0,40 % do 8,12 % podstawy wymiaru"
+
+[[rachunek]]
+krok = "stopa_od_minimum"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.stopa_z_zus", "fakt.minimum"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "stopa_do_maksimum"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stopa_z_zus", "fakt.maksimum"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "stopa"
+dzialanie = "suma"
+z = ["dane.stopa_z_zus"]
+wynik = "0.0811"
+podstawy = [1]
+
+[wynik]
+stopa = "0.0811"
+
+[ustalenia]
+stopa_od_minimum = true
+stopa_do_maksimum = true
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

@@ -445,6 +445,146 @@ def cofnij_skladke_reczna(conn: sqlite3.Connection, wpis_id: int, powod: str, te
     return int(kursor.lastrowid)
 
 
+# Wycofanie i cofnięcie wierszy kartoteki wspólnika. Nazwy tabel idą do SQL tylko z tych zbiorów, nigdy z danych.
+_TABELE_WYCOFANIA = ("okres_ubezpieczenia", "ulga_skladkowa", "okres_wspolnika", "podstawa_etatu")
+_TABELE_Z_OSOBA = ("okres_ubezpieczenia", "okres_wspolnika", "podstawa_etatu")
+_TABELE_DECYZJI = ("okres_wspolnika_chorobowa", "okres_wspolnika_tytul")
+_KOLUMNA_DECYZJI = {"okres_wspolnika_chorobowa": "chorobowa", "okres_wspolnika_tytul": "tytul"}
+_WIERSZE_OKNA = {
+    "okres_ubezpieczenia": 'SELECT osoba_id, od, "do", wycofano FROM okres_ubezpieczenia WHERE id = ?',
+    "ulga_skladkowa": 'SELECT o.osoba_id, u.od, u."do", u.wycofano FROM ulga_skladkowa u '
+    "JOIN okres_ubezpieczenia o ON o.id = u.okres_ubezpieczenia_id WHERE u.id = ?",
+    "okres_wspolnika": 'SELECT osoba_id, od, "do", wycofano FROM okres_wspolnika WHERE id = ?',
+    "podstawa_etatu": 'SELECT osoba_id, od, "do", wycofano FROM podstawa_etatu WHERE id = ?',
+}
+
+
+def wiersz_okna(conn: sqlite3.Connection, tabela: str, wiersz_id: int) -> tuple[int, date, date | None, bool] | None:
+    # Zwraca osobę, początek, koniec i to, czy wiersz już wycofano. Ulga ma osobę przez swój okres ubezpieczenia.
+    wiersz: tuple[int, str, str | None, str | None] | None = conn.execute(
+        _WIERSZE_OKNA[tabela], (wiersz_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    osoba_id, od, do, wycofano = wiersz
+    return osoba_id, date.fromisoformat(od), _data(do), wycofano is not None
+
+
+def id_aktywnych(conn: sqlite3.Connection, tabela: str, osoba_id: int) -> tuple[int, ...]:
+    if tabela not in _TABELE_Z_OSOBA:
+        raise ValueError(f"Tabela {tabela} nie ma kolumny osoba_id.")
+    wiersze: list[tuple[int]] = conn.execute(
+        f"SELECT id FROM {tabela} WHERE osoba_id = ? AND wycofano IS NULL ORDER BY id", (osoba_id,)
+    ).fetchall()
+    return tuple(wiersz[0] for wiersz in wiersze)
+
+
+def wycofaj_wiersz(conn: sqlite3.Connection, tabela: str, wiersz_id: int, teraz: datetime) -> None:
+    # Poprawka zaznacza stary wiersz datą wycofania, zamiast go usuwać.
+    if tabela not in _TABELE_WYCOFANIA:
+        raise ValueError(f"Tabela {tabela} nie ma wycofania.")
+    conn.execute(
+        f"UPDATE {tabela} SET wycofano = ? WHERE id = ? AND wycofano IS NULL", (chwila_utc(teraz), wiersz_id)
+    )
+
+
+def wycofaj_okres_ubezpieczenia(conn: sqlite3.Connection, okres_id: int, teraz: datetime) -> None:
+    # Okres cofa też swoje ulgi i zakres, żeby po nim nie zostały wiersze bez okresu.
+    wycofaj_wiersz(conn, "okres_ubezpieczenia", okres_id, teraz)
+    ulgi: list[tuple[int]] = conn.execute(
+        "SELECT id FROM ulga_skladkowa WHERE okres_ubezpieczenia_id = ? AND wycofano IS NULL", (okres_id,)
+    ).fetchall()
+    for (ulga_id,) in ulgi:
+        wycofaj_wiersz(conn, "ulga_skladkowa", ulga_id, teraz)
+    wycofaj_zakres(conn, okres_id, teraz)
+
+
+def liczba_ulg_okresu(conn: sqlite3.Connection, okres_id: int) -> int:
+    wiersz: tuple[int] = conn.execute(
+        "SELECT COUNT(*) FROM ulga_skladkowa WHERE okres_ubezpieczenia_id = ? AND wycofano IS NULL", (okres_id,)
+    ).fetchone()
+    return wiersz[0]
+
+
+def _czynne_zmiany_sql(tabela: str) -> str:
+    # Czynna zmiana nie ma cofnięcia, a cofnięcie jest osobnym wierszem wskazującym na zmianę.
+    return (
+        f"SELECT c.id FROM {tabela} c WHERE c.okres_wspolnika_id = ? AND c.cofa_id IS NULL "
+        f"AND NOT EXISTS (SELECT 1 FROM {tabela} x WHERE x.cofa_id = c.id)"
+    )
+
+
+def liczba_czynnych_decyzji(conn: sqlite3.Connection, okres_wspolnika_id: int) -> int:
+    return sum(
+        len(conn.execute(_czynne_zmiany_sql(tabela), (okres_wspolnika_id,)).fetchall()) for tabela in _TABELE_DECYZJI
+    )
+
+
+def cofnij_zmiane(
+    conn: sqlite3.Connection, tabela: str, zmiana_id: int, powod: str, teraz: datetime
+) -> int:
+    kolumna = _KOLUMNA_DECYZJI[tabela]
+    kursor = conn.execute(
+        f"INSERT INTO {tabela} (okres_wspolnika_id, od, {kolumna}, cofa_id, powod_cofniecia, utworzono) "
+        f"SELECT okres_wspolnika_id, od, {kolumna}, id, ?, ? FROM {tabela} WHERE id = ?",
+        (powod, chwila_utc(teraz), zmiana_id),
+    )
+    if kursor.lastrowid is None:
+        raise RuntimeError("SQLite nie zwrócił numeru cofnięcia zmiany wspólnika.")
+    return int(kursor.lastrowid)
+
+
+def cofnij_decyzje_okresu(conn: sqlite3.Connection, okres_wspolnika_id: int, powod: str, teraz: datetime) -> None:
+    for tabela in _TABELE_DECYZJI:
+        zmiany: list[tuple[int]] = conn.execute(_czynne_zmiany_sql(tabela), (okres_wspolnika_id,)).fetchall()
+        for (zmiana_id,) in zmiany:
+            cofnij_zmiane(conn, tabela, zmiana_id, powod, teraz)
+
+
+def czynna_zmiana(conn: sqlite3.Connection, tabela: str, zmiana_id: int) -> tuple[int, date, int | str] | None:
+    # Wartość wraca surowa: 1 albo 0 dla chorobowej, kod tytułu dla tytułu.
+    wiersz: tuple[int, str, int | str] | None = conn.execute(
+        f"SELECT c.okres_wspolnika_id, c.od, c.{_KOLUMNA_DECYZJI[tabela]} FROM {tabela} c WHERE c.id = ? "
+        "AND c.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM "
+        f"{tabela} x WHERE x.cofa_id = c.id)",
+        (zmiana_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    okres_id, od, wartosc = wiersz
+    return okres_id, date.fromisoformat(od), wartosc
+
+
+def ostatni_tytul_od(conn: sqlite3.Connection, okres_wspolnika_id: int, dzien: date) -> date | None:
+    wiersz: tuple[str] | None = conn.execute(
+        "SELECT t.od FROM okres_wspolnika_tytul t WHERE t.okres_wspolnika_id = ? AND t.od <= ? "
+        "AND t.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM okres_wspolnika_tytul x WHERE x.cofa_id = t.id) "
+        "ORDER BY t.od DESC, t.id DESC LIMIT 1",
+        (okres_wspolnika_id, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else date.fromisoformat(wiersz[0])
+
+
+def ma_wspolpracujacych(conn: sqlite3.Connection, osoba_id: int) -> bool:
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT 1 FROM okres_ubezpieczenia WHERE wspolpracuje_z_osoba_id = ? AND wycofano IS NULL LIMIT 1",
+        (osoba_id,),
+    ).fetchone()
+    return wiersz is not None
+
+
+def czynne_skladki_osoby(conn: sqlite3.Connection, osoba_id: int) -> tuple[SurowaReczna, ...]:
+    # Składki osoby to wpisy na nią samą oraz na jej wspólnickie okna. Okna sprawdza usługa, bo zależą od roku.
+    wiersze: list[SurowaReczna] = conn.execute(
+        "SELECT s.id, s.osoba_id, s.wspolnik_id, s.miesiac, s.rodzaj, s.kwota_gr FROM skladka_reczna s "
+        "WHERE (s.osoba_id = ? OR s.wspolnik_id IN (SELECT id FROM wspolnik WHERE osoba_id = ?)) "
+        "AND s.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM skladka_reczna c WHERE c.cofa_id = s.id) "
+        "ORDER BY s.miesiac, s.id",
+        (osoba_id, osoba_id),
+    ).fetchall()
+    return tuple(wiersze)
+
+
 type _SurowyEtat = tuple[int, int, str, str | None, int]
 
 

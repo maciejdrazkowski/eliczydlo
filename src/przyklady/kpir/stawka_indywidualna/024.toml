@@ -1,0 +1,24 @@
+opis = "Krok N03-2-4, przykład 024: inwestycja w obcym budynku, okres 120."
+na_dzien = 2026-03-10
+brak = ["uzywany_miesiecy", "wydatki_na_ulepszenie", "oddano_pierwszy_raz"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INWESTYCJA_BUDYNEK"
+pierwszy_raz = true
+wartosc_poczatkowa = "100000.00"
+data_wprowadzenia = 2026-03-10
+okres_miesiecy = 120
+
+
+[wynik]
+stawka = "0.1"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

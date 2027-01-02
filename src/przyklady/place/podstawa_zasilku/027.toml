@@ -1,0 +1,124 @@
+opis = "Poprzedni zasiłek skończył się 15.12.2026, a nowy zaczyna się 10.01.2027; przerwa ma 25 dni i nie zawiera całego miesiąca, więc podstawa 4147,0974 zł zostaje, a minimum 2027 roku po odliczeniu ją podnosi do 4271,355 zł."
+na_dzien = 2027-01-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = []
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+poprzedni = { koniec = 2026-12-15, podstawa = "4147.0974" }
+brak = ["wynagrodzenie_pelnego_miesiaca"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "miesiace"
+powod = "Przy podstawie z poprzedniego zasiłku miesiące nie wchodzą do rachunku (art. 43)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Przy podstawie z poprzedniego zasiłku składniki nie wchodzą do rachunku (art. 43)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Przy podstawie z poprzedniego zasiłku składniki nie wchodzą do rachunku (art. 43)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [2]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [2]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [3]
+
+[[fakt]]
+id = "odliczenie"
+klucz = "place.zasilek_odliczenie"
+wartosc = "0.1371"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 43"
+cytat = "Podstawy wymiaru zasiłku nie ustala się na nowo, jeżeli między okresami pobierania zasiłków zarówno tego samego rodzaju, jak i innego rodzaju nie było przerwy albo przerwa była krótsza niż miesiąc kalendarzowy."
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 1"
+cytat = "Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę, po odliczeniu kwoty odpowiadającej 13,71 % tego wynagrodzenia."
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+
+[[rachunek]]
+krok = "podstawa_poprzednia"
+dzialanie = "suma"
+z = ["dane.poprzedni.podstawa"]
+wynik = "4147.0974"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_przed_minimum"
+dzialanie = "suma"
+z = ["krok.podstawa_poprzednia"]
+wynik = "4147.0974"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wspolczynnik_odliczenia"
+dzialanie = "roznica"
+z = ["krok.jeden", "fakt.odliczenie"]
+wynik = "0.8629"
+podstawy = [2]
+
+[[rachunek]]
+krok = "minimum"
+dzialanie = "iloczyn"
+z = ["fakt.minimalne", "krok.wspolczynnik_odliczenia"]
+wynik = "4271.355"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "wieksza"
+z = ["krok.podstawa_przed_minimum", "krok.minimum"]
+wynik = "4271.355"
+podstawy = [2]
+
+[wynik]
+podstawa_wymiaru = "4271.355"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

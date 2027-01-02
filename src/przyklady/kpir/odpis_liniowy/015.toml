@@ -1,0 +1,29 @@
+opis = "Krok N03-2-5, przykład 015: jak 13, okres grudzień 2026 poza sezonem."
+na_dzien = 2026-12-31
+brak = ["koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "24000.00"
+stawka = "0.20"
+wspolczynnik = "1"
+suma_odpisow = "0"
+data_wprowadzenia = 2026-01-15
+okres = { od = 2026-12-01, do = 2026-12-31 }
+sezon_od = 4
+sezon_do = 9
+podzial_sezonu = "MIESIACE_SEZONU"
+zawieszenia = []
+
+
+[wynik]
+odpis = "0"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

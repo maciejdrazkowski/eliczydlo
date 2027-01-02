@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from eliczydlo.moduly.ksiegi.baza_dekretacja import powiazanie_dokumentu
 from eliczydlo.moduly.ksiegi.dane_dekret import KursDekretu, RodzajDowodu, Strona, ZrodloDekretu, ZrodloKursu
 from eliczydlo.silnik.baza.chwila import chwila_utc
 
@@ -201,7 +202,7 @@ def powiazanie(conn: sqlite3.Connection, dekret_id: int) -> str | None:
     ).fetchone()
     if lista is not None:
         return f"lista płac za {lista[0]}"
-    return None
+    return powiazanie_dokumentu(conn, dekret_id)
 
 
 def _wiersz(wiersz: _Surowy) -> WierszDekretu:

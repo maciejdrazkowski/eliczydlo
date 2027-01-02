@@ -1,0 +1,142 @@
+opis = "Niezdolność zaczęła się 1.01.2027, tuż po zmianie płacy minimalnej; średnia z trzech miesięcy po 4000 zł jest niższa od minimum 2027 roku po odliczeniu, więc podstawą jest 4271,355 zł."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2026-10-01, do = 2026-10-31 }, stale = "4000", zmienne = "0", stale_umowne = "4000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2026-11-01, do = 2026-11-30 }, stale = "4000", zmienne = "0", stale_umowne = "4000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2026-12-01, do = 2026-12-31 }, stale = "4000", zmienne = "0", stale_umowne = "4000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+]
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["wynagrodzenie_pelnego_miesiaca", "poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [3]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [3]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [4]
+
+[[fakt]]
+id = "odliczenie"
+klucz = "place.zasilek_odliczenie"
+wartosc = "0.1371"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 1"
+cytat = "przez podzielenie wynagrodzenia osiągniętego przez ubezpieczonego będącego pracownikiem za okres, o którym mowa w art. 36 ust. 1 i 2, przez liczbę miesięcy, w których wynagrodzenie to zostało osiągnięte"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 1"
+cytat = "Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę, po odliczeniu kwoty odpowiadającej 13,71 % tego wynagrodzenia."
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+
+[[rachunek]]
+krok = "suma_wynagrodzen"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "12000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.suma_wynagrodzen", "krok.liczba_miesiecy"]
+wynik = "4000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_przed_minimum"
+dzialanie = "suma"
+z = ["krok.srednia"]
+wynik = "4000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wspolczynnik_odliczenia"
+dzialanie = "roznica"
+z = ["krok.jeden", "fakt.odliczenie"]
+wynik = "0.8629"
+podstawy = [3]
+
+[[rachunek]]
+krok = "minimum"
+dzialanie = "iloczyn"
+z = ["fakt.minimalne", "krok.wspolczynnik_odliczenia"]
+wynik = "4271.355"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "wieksza"
+z = ["krok.podstawa_przed_minimum", "krok.minimum"]
+wynik = "4271.355"
+podstawy = [2]
+
+[wynik]
+podstawa_wymiaru = "4271.355"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

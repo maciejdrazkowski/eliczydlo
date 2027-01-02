@@ -1,0 +1,23 @@
+pytanie = "Czy składnik do progu można odpisać jednorazowo w miesiącu oddania albo w następnym?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+wartosc_poczatkowa = "wartość początkowa w złotych"
+suma_odpisow = "odpisy podatkowe przed okresem; zero dla nowego składnika"
+data_przyjecia = "dzień oddania do używania, od którego liczy się miesiąc odpisu"
+okres = "miesiąc, w którym podatnik chce odpisać składnik"
+
+[kwoty]
+odpis = "jednorazowy odpis"
+
+[ustalenia]
+miesiac = "czy okres jest miesiącem oddania albo następnym"
+
+[odmowy]
+"kpir.odpis_ponad_prog" = "wartość przekracza próg z ustawy"
+"kpir.odpis_poza_miesiacem" = "okres nie jest miesiącem oddania ani następnym"
+"kpir.spolka_cit" = "spółka z o.o. liczy amortyzację według ustawy o CIT"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

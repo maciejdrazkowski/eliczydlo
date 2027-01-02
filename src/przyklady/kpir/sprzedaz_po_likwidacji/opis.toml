@@ -4,7 +4,7 @@ dzien = "dzien_zdarzenia"
 [pola]
 data_zbycia = "dzień odpłatnego zbycia składnika"
 data_likwidacji = "dzień likwidacji działalności; brak, gdy działalność trwa"
-otrzymany_od_spolki = "czy składnik otrzymano w związku z likwidacją spółki, wystąpieniem z niej albo zmniejszeniem udziału"
+otrzymany_z_likwidacji_spolki = "czy składnik otrzymano w związku z likwidacją spółki niebędącej osobą prawną, wystąpieniem z niej albo zmniejszeniem udziału kapitałowego"
 
 [kwoty]
 

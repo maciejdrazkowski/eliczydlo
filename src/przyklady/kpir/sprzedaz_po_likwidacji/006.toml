@@ -1,6 +1,5 @@
 opis = "Krok N03-2-13, przykład 006: JDG na ryczałcie nie prowadzi KPiR, więc reguła nie ma zastosowania."
 na_dzien = 2026-07-01
-brak = []
 
 [cechy]
 forma = "JDG"
@@ -11,10 +10,29 @@ vat = "CZYNNY"
 [dane]
 data_zbycia = 2026-07-01
 data_likwidacji = 2026-06-30
-otrzymany_od_spolki = false
+otrzymany_z_likwidacji_spolki = false
+
+[[pominiete]]
+pole = "data_zbycia"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "data_likwidacji"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "otrzymany_z_likwidacji_spolki"
+powod = "odmowa przed czytaniem danych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 3"
+cytat = "nie dotyczy osób, które"
 
 [odmowa]
 kod = "kpir.nie_prowadzi_kpir"
+z = []
+podstawy = [1]
 
 [autor]
 sesja = "239-P3-N03-2-13"

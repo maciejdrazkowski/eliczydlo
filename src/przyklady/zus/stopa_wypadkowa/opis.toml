@@ -1,0 +1,24 @@
+pytanie = "Jaka stopa składki na ubezpieczenie wypadkowe płatnika obowiązuje na dzień, gdy podano liczbę ubezpieczonych albo stopę z zawiadomienia ZUS?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+liczba_ubezpieczonych = "liczba ubezpieczonych płatnika; przy 9 albo mniej stopa to połowa najwyższej stopy, a przy co najmniej 10 idzie z ZUS"
+stopa_z_zus = "stopa z zawiadomienia ZUS, potrzebna przy co najmniej 10 ubezpieczonych albo gdy liczby nie podano"
+
+[kwoty]
+stopa = "stopa składki na ubezpieczenie wypadkowe jako ułamek"
+
+[ustalenia]
+maly_platnik = "czy płatnik ma co najwyżej 9 ubezpieczonych"
+stopa_od_minimum = "czy stopa z ZUS nie jest niższa od najniższej stopy ustawy"
+stopa_do_maksimum = "czy stopa z ZUS nie jest wyższa od najwyższej stopy ustawy"
+
+[odmowy]
+"przepisy.brak_wartosci" = "na dany dzień nie ma najwyższej stopy grup, bo po 31.03.2027 żadna wersja nie jest wpisana"
+"zus.brak_stopy_wypadkowej" = "przy co najmniej 10 ubezpieczonych albo bez liczby nie podano stopy z ZUS"
+"zus.stopa_poza_zakresem" = "stopa z ZUS jest niższa od 0,40 % albo wyższa od 8,12 %"
+
+[[nieosiagalne]]
+klucz = "stopa"
+strona = "koncowka_od_040"
+powod = "Najwyższa stopa 3,33 % daje połowę 1,665 %, więc przy każdej liczbie do 9 końcówka ma wartość 0,50 i końcówki od 0,40 do 0,49 nie wystąpią."

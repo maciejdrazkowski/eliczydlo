@@ -10,11 +10,92 @@ vat = "CZYNNY"
 
 [dane]
 rodzaj = "WARTOSC_FIRMY"
-sposob_powstania_firmy = "ODPLATNE_KORZYSTANIE_ODPISY_KORZYSTAJACEGO"
 wartosc_poczatkowa = "50000.00"
 okres_uzywania_miesiecy = 36
 na_dzialalnosc = true
 data_przyjecia = 2026-12-31
+sposob_powstania_firmy = "ODPLATNE_KORZYSTANIE_ODPISY_KORZYSTAJACEGO"
+
+[[pominiete]]
+pole = "okres_uzywania_miesiecy"
+powod = "reguła tego pola nie czyta"
+
+[[pominiete]]
+pole = "na_dzialalnosc"
+powod = "warunek odmowy, nie wchodzi do rachunku"
+
+[[fakt]]
+id = "prog"
+klucz = "kpir.prog_amortyzacji"
+wartosc = "10000.00"
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22d ust. 1"
+cytat = "wydatki poniesione na ich nabycie stanowią wówczas koszty uzyskania przychodów w miesiącu oddania ich do używania"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22f ust. 3"
+cytat = "gdy wartość początkowa środka trwałego albo wartości niematerialnej i prawnej w dniu przyjęcia do używania jest wyższa niż"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22b ust. 2 pkt 1"
+cytat = "wartość firmy, jeżeli wartość ta powstała w wyniku nabycia przedsiębiorstwa lub jego zorganizowanej części w drodze"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22d ust. 2"
+cytat = "Późniejszy termin wprowadzenia uznaje się za ujawnienie środka trwałego lub wartości niematerialnej i prawnej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22n ust. 4"
+cytat = "najpóźniej w miesiącu przekazania ich do używania"
+
+[[rachunek]]
+krok = "amortyzowana"
+dzialanie = "ustal"
+z = ["dane.sposob_powstania_firmy", "na_dzien"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc_poczatkowa"]
+wynik = "50000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "10000.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "do_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.wartosc", "krok.prog"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "tryb"
+dzialanie = "ustal"
+z = ["krok.amortyzowana", "dane.rodzaj", "krok.do_progu"]
+wynik = "amortyzacja"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "najpozniejsze_wprowadzenie"
+dzialanie = "koniec_miesiaca"
+z = ["dane.data_przyjecia"]
+wynik = 2026-12-31
+podstawy = [4, 5]
 
 [ustalenia]
 tryb = "amortyzacja"

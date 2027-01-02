@@ -1,0 +1,26 @@
+opis = "Bez liczby ubezpieczonych i bez stopy z ZUS nie ma podstawy do stopy, więc program odmawia."
+na_dzien = 2026-06-30
+brak = ["liczba_ubezpieczonych", "stopa_z_zus"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[[podstawa]]
+eli = "DU/2002/1673"
+jednostka = "art. 28 ust. 1"
+cytat = "nie więcej niż 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej"
+
+[odmowa]
+kod = "zus.brak_stopy_wypadkowej"
+pole = "stopa_z_zus"
+z = ["dane.liczba_ubezpieczonych"]
+podstawy = [1]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

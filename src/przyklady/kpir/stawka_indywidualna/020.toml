@@ -1,0 +1,26 @@
+opis = "Krok N03-2-4, przykład 020: budynek niemieszkalny oddany 1.03.1990, wprowadzony 1.03.2026."
+na_dzien = 2026-03-01
+brak = ["wydatki_na_ulepszenie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BUDYNEK_NIEMIESZKALNY"
+pierwszy_raz = true
+uzywany_miesiecy = 120
+wartosc_poczatkowa = "10000.00"
+oddano_pierwszy_raz = 1990-03-01
+data_wprowadzenia = 2026-03-01
+okres_miesiecy = 120
+
+
+[wynik]
+stawka = "0.1"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

@@ -1,4 +1,4 @@
-"""Zbycie składnika po likwidacji działalności albo otrzymanego od spółki: czy sprzedaż wymaga prowadzenia KPiR."""
+"""Zbycie składnika po likwidacji działalności albo otrzymanego w związku z likwidacją spółki: czy sprzedaż wymaga KPiR."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 
-# Pierwszy dzień, od którego program zna brzmienie art. 24a ust. 3, z którego wynika ta reguła.
+# Pierwszy dzień, od którego program zna brzmienie art. 24a ust. 3 pkt 4, na którym opiera się ta reguła.
 OD_SPRZEDAZY = date(2025, 1, 9)
 
 KODY_ODMOW: tuple[str, ...] = ("kpir.nie_prowadzi_kpir",)
@@ -27,11 +27,11 @@ def sprzedaz_po_likwidacji(r: Rachunek, d: DaneSprzedazy) -> Obliczenie:
         "po_likwidacji", "Zbycie po dniu likwidacji", d.data_zbycia, Relacja.WIEKSZE, d.data_likwidacji,
         (PIT_24A_3_4A,),
     )
-    # Składnik otrzymany od spółki ma ten sam skutek co zbycie po likwidacji (lit. b).
-    wymaga_ksiegi = not (po_likwidacji or d.otrzymany_od_spolki)
+    # Składnik otrzymany w związku z likwidacją spółki ma ten sam skutek co zbycie po likwidacji (lit. b).
+    wymaga_ksiegi = not (po_likwidacji or d.otrzymany_z_likwidacji_spolki)
     r.ustal(
         "wymaga_ksiegi", "Sprzedaż wymaga prowadzenia KPiR", wymaga_ksiegi,
-        "Zbycie po likwidacji albo składnika od spółki nie wymaga księgi", (PIT_24A_3_4A, PIT_24A_3_4B),
+        "Zbycie po likwidacji albo składnika z likwidacji spółki nie wymaga księgi", (PIT_24A_3_4A, PIT_24A_3_4B),
     )
     return r.wynik()
 

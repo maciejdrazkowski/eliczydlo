@@ -1,0 +1,242 @@
+# Składki społeczne właściciela za każdy miesiąc od stycznia 2025 r. Stary program liczy je z kartoteki,
+# nowy z reguły. Różnicę rozstrzyga przepis, a nie stary wynik.
+
+[[pytanie]]
+nr = 1
+na_dzien = 2025-01-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-01"
+
+[[pytanie]]
+nr = 2
+na_dzien = 2025-02-28
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-02"
+
+[[pytanie]]
+nr = 3
+na_dzien = 2025-03-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-03"
+
+[[pytanie]]
+nr = 4
+na_dzien = 2025-04-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-04"
+
+[[pytanie]]
+nr = 5
+na_dzien = 2025-05-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-05"
+
+[[pytanie]]
+nr = 6
+na_dzien = 2025-06-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-06"
+
+[[pytanie]]
+nr = 7
+na_dzien = 2025-07-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-07"
+
+[[pytanie]]
+nr = 8
+na_dzien = 2025-08-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-08"
+
+[[pytanie]]
+nr = 9
+na_dzien = 2025-09-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-09"
+
+[[pytanie]]
+nr = 10
+na_dzien = 2025-10-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-10"
+
+[[pytanie]]
+nr = 11
+na_dzien = 2025-11-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-11"
+
+[[pytanie]]
+nr = 12
+na_dzien = 2025-12-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2025-12"
+
+[[pytanie]]
+nr = 13
+na_dzien = 2026-01-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-01"
+
+[[pytanie]]
+nr = 14
+na_dzien = 2026-02-28
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-02"
+
+[[pytanie]]
+nr = 15
+na_dzien = 2026-03-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-03"
+
+[[pytanie]]
+nr = 16
+na_dzien = 2026-04-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-04"
+
+[[pytanie]]
+nr = 17
+na_dzien = 2026-05-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-05"
+
+[[pytanie]]
+nr = 18
+na_dzien = 2026-06-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-06"
+
+[[pytanie]]
+nr = 19
+na_dzien = 2026-07-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-07"
+
+[[pytanie]]
+nr = 20
+na_dzien = 2026-08-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-08"
+
+[[pytanie]]
+nr = 21
+na_dzien = 2026-09-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-09"
+
+[[pytanie]]
+nr = 22
+na_dzien = 2026-10-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-10"
+
+[[pytanie]]
+nr = 23
+na_dzien = 2026-11-30
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-11"
+
+[[pytanie]]
+nr = 24
+na_dzien = 2026-12-31
+chwila = "NA_KONCU"
+co = "zus.skladki_spoleczne"
+pola = ["razem"]
+[pytanie.dane]
+osoba_id = "1"
+miesiac = "2026-12"

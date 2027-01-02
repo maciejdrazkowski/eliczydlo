@@ -1,0 +1,106 @@
+opis = "Jedyny miesiąc bez przepracowanego dnia i bez stałego wynagrodzenia z umowy: podstawą są średnie zmienne składniki podobnych pracowników, 300 zł, a minimum nie ma zastosowania."
+na_dzien = 2027-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "0", zmienne = "0", stale_umowne = "0", godziny_przepracowane = "0", godziny_obowiazujace = "160", dni_przepracowane = "0", dni_obowiazujace = "20", zmienne_podobnych = "300" },
+]
+kwartalne = "0"
+roczne = "0"
+wynagrodzenie_pelnego_miesiaca = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = false
+brak = ["poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wynagrodzenie_pelnego_miesiaca"
+powod = "Wynagrodzenie za pełny miesiąc nie jest potrzebne, bo są miesiące z podstawą (art. 37 ust. 1 nie ma zastosowania)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, czy minimum art. 45 ust. 1 wchodzi do podstawy; tu nie wchodzi, bo minimalne_ma_zastosowanie ma wartość fałsz."
+podstawy = [3]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wyłącza minimum art. 45 ust. 1 dla wynagrodzeń, do których nie stosuje się ustawy o minimalnym wynagrodzeniu."
+podstawy = [3]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 2 pkt 3"
+cytat = "kwota zmiennych składników wynagrodzenia w przeciętnej miesięcznej wysokości, wypłacona za miesiąc, w którym powstała niezdolność do pracy, pracownikom zatrudnionym na takim samym lub podobnym stanowisku pracy u pracodawcy, u którego przysługuje zasiłek chorobowy, jeżeli ubezpieczony będący pracownikiem nie osiągnął żadnego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 3"
+cytat = "przy ustalaniu podstawy wymiaru zasiłku chorobowego przyjmuje się wynagrodzenie za wszystkie miesiące po uzupełnieniu według zasad określonych w art. 37 ust. 2"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 2"
+cytat = "Przepisu ust. 1 nie stosuje się do ubezpieczonych będących pracownikami, do których wynagrodzenia nie mają zastosowania przepisy ustawy z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę"
+
+[[rachunek]]
+krok = "wynagrodzenie.2027-03"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale_umowne", "dane.miesiace.0.zmienne_podobnych"]
+wynik = "300"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["krok.wynagrodzenie.2027-03"]
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.wynagrodzenie.2027-03", "krok.liczba_miesiecy"]
+wynik = "300"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "suma"
+z = ["krok.srednia"]
+wynik = "300"
+podstawy = [3]
+
+[wynik]
+podstawa_wymiaru = "300"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

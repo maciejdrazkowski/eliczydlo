@@ -1,0 +1,20 @@
+pytanie = "Jaka podstawa składek przypada na część miesiąca, gdy dni podlegania i dni podstawy są krótsze od dni kalendarzowych miesiąca?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+podstawa = "podstawa składek za cały miesiąc, zwykle najniższa podstawa tego miesiąca"
+dni_miesiaca = "liczba dni kalendarzowych miesiąca, na który przypada podstawa"
+dni_podstawy = "liczba dni podstawy w miesiącu, po odjęciu dni niezdolności; od zera do liczby dni miesiąca"
+
+[kwoty]
+podstawa_czesci = "podstawa przypadająca na dni podstawy, zaokrąglona do grosza"
+
+[ustalenia]
+
+[odmowy]
+"zus.dni_poza_miesiacem" = "liczba dni podstawy jest ujemna albo większa od liczby dni miesiąca"
+
+[[watpliwosc]]
+pole = "podstawa_czesci"
+jednostka = "art. 18 ust. 9"
+opis = "Ustawa nie podaje zasady zaokrąglania wyniku. Program zaokrągla do grosza od połowy, jak w wyjaśnieniu ZUS z 11.06.2018, które nie jest przepisem."

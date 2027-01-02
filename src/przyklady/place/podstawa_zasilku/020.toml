@@ -1,0 +1,135 @@
+opis = "Zleceniobiorca z trzema miesiącami po 3000 zł ma podstawę po odliczeniu 13,71 % składki, czyli 2588,70 zł; minimum płacy nie dotyczy niepracownika."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "NIEPRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-02-01, do = 2027-02-28 }, stale = "3000", zmienne = "0", stale_umowne = "3000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "3000", zmienne = "0", stale_umowne = "3000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-04-01, do = 2027-04-30 }, stale = "3000", zmienne = "0", stale_umowne = "3000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+]
+kwartalne = "0"
+roczne = "0"
+wynagrodzenie_pelnego_miesiaca = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["poprzedni"]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [2]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [2]
+
+[[pominiete]]
+pole = "wynagrodzenie_pelnego_miesiaca"
+powod = "Potrzebne tylko bez pełnych miesięcy, tu są miesiące z wynagrodzeniem."
+podstawy = [2]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Dla zleceniobiorcy nie wchodzi minimum art. 45, wybór nie wpływa na wynik."
+podstawy = [4]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Dla zleceniobiorcy nie wchodzi minimum art. 45, wybór nie wpływa na wynik."
+podstawy = [4]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [2]
+
+[[fakt]]
+id = "odliczenie"
+klucz = "place.zasilek_odliczenie"
+wartosc = "0.1371"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 48 ust. 1"
+cytat = "Podstawę wymiaru zasiłku chorobowego przysługującego ubezpieczonemu niebędącemu pracownikiem stanowi przeciętny miesięczny przychód za okres 12 miesięcy kalendarzowych poprzedzających miesiąc, w którym powstała niezdolność do pracy."
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 48 ust. 2"
+cytat = "Przy ustalaniu podstawy wymiaru zasiłku chorobowego przysługującego ubezpieczonemu niebędącemu pracownikiem stosuje się odpowiednio przepisy art. 36 ust. 2–4, art. 38 ust. 1, art. 42, art. 43 i art. 46"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 3 pkt 4"
+cytat = "przychód – kwotę stanowiącą podstawę wymiaru składek na ubezpieczenie chorobowe ubezpieczonego niebędącego pracownikiem, po odliczeniu kwoty odpowiadającej 13,71 % podstawy wymiaru składki na ubezpieczenie chorobowe"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 1"
+cytat = "Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę"
+
+[[rachunek]]
+krok = "suma_wynagrodzen"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "9000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "3"
+podstawy = [2]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.suma_wynagrodzen", "krok.liczba_miesiecy"]
+wynik = "3000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wspolczynnik_odliczenia"
+dzialanie = "roznica"
+z = ["krok.jeden", "fakt.odliczenie"]
+wynik = "0.8629"
+podstawy = [3]
+
+[[rachunek]]
+krok = "srednia_po_odliczeniu"
+dzialanie = "iloczyn"
+z = ["krok.srednia", "krok.wspolczynnik_odliczenia"]
+wynik = "2588.7"
+podstawy = [1, 3]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "suma"
+z = ["krok.srednia_po_odliczeniu"]
+wynik = "2588.70"
+podstawy = [2]
+
+[wynik]
+podstawa_wymiaru = "2588.70"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

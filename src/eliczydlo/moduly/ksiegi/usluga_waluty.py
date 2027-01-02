@@ -49,11 +49,14 @@ from eliczydlo.silnik.transakcja import transakcja
 KODY_ODMOW: tuple[str, ...] = (
     "ksiegi.brak_nastepnego_okresu",
     "ksiegi.wycena_istnieje",
+    "ksiegi.inwestycja_dlugoterminowa",
     "ksiegi.wycena_brak",
     "ksiegi.powod_cofniecia",
 )
 
 _WALUTA_PLN = "PLN"
+# Syntetyka 030 planu wzorcowego i jej analityka to inwestycje długoterminowe, które art. 35 ust. 2 i 4 wycenia inaczej.
+_SYNTETYKA_INWESTYCJI = "030"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +69,19 @@ class _Pozycja:
     kwota_waluty: Decimal
     strona: StronaBilansu
     wartosc_ksiegowa: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class _Wycena:
+    # Pozycja po liczeniu: kurs NBP i wynik reguły, zanim cokolwiek zostanie zapisane.
+    poz: _Pozycja
+    kurs_sredni: Decimal
+    data_kursu: date
+    tabela: str
+    bilansowa: Decimal
+    skutek: Decimal
+    przychod: Decimal
+    koszt: Decimal
 
 
 def kurs_operacji(k: Kontekst, p: PytanieKursuOperacji) -> Obliczenie:
@@ -110,10 +126,6 @@ def _wycen_w_transakcji(k: Kontekst, p: WycenWaluty) -> WynikWycenyWalut:
     # Następny rok musi istnieć przed jakimkolwiek zapisem, bo dekret odwrotny idzie na jego pierwszy dzień.
     nastepny = _nastepny_okres(k, dzien)
     pozycje = _pozycje(k, p, dzien)
-    wycenione = 0
-    bez_roznicy = 0
-    przychody = Decimal("0")
-    koszty = Decimal("0")
     for poz in pozycje:
         if baza_waluty.czynna(k.conn, poz.rozrachunek_id, poz.konto_wiersza, dzien):
             raise Odmowa(
@@ -121,59 +133,81 @@ def _wycen_w_transakcji(k: Kontekst, p: WycenWaluty) -> WynikWycenyWalut:
                 komunikat="Te pozycje są już wycenione.",
                 co_dalej="Najpierw cofnij wycenę.",
                 pole="rachunki",
+                przepisy=(),
             )
-        kurs = kurs_nbp(k, poz.waluta, dzien)
-        dane = DaneWyceny(
-            strona=poz.strona,
-            kwota_waluty=poz.kwota_waluty,
-            kurs_sredni=kurs.kurs,
-            data_kursu=kurs.data,
-            wartosc_ksiegowa=poz.wartosc_ksiegowa,
-        )
-        obliczenie = policz(WYBOR_WYCENY, dane, cechy=k.firma.na_dzien(dzien), na_dzien=dzien, przepisy=k.przepisy)
-        skutek = obliczenie.kwota("skutek").wartosc
-        bilansowa = obliczenie.kwota("wartosc_bilansowa").wartosc
-        przychod = obliczenie.kwota("przychod_finansowy").wartosc
-        koszt = obliczenie.kwota("koszt_finansowy").wartosc
+    # Najpierw liczy się wszystkie pozycje, a dopiero potem zapisuje, żeby odmowa nie zostawiła części zapisów.
+    wyceny = tuple(_wylicz(k, poz, dzien) for poz in pozycje)
+    wynik_przychody = Decimal("0")
+    wynik_koszty = Decimal("0")
+    bez_roznicy = 0
+    for wycena in wyceny:
         wycena_id: int | None = None
         odwrocenie_id: int | None = None
-        if skutek != 0:
-            wycena_id, odwrocenie_id = _dekrety(k, p, poz, skutek, dzien, nastepny.okres.od)
+        if wycena.skutek != 0:
+            wycena_id, odwrocenie_id = _dekrety(k, p, wycena.poz, wycena.skutek, dzien, nastepny.okres.od)
         else:
             bez_roznicy += 1
-        wycenione += 1
-        przychody += przychod
-        koszty += koszt
+        wynik_przychody += wycena.przychod
+        wynik_koszty += wycena.koszt
         naglowek: dict[str, int | str | None] = {
-            "rozrachunek_id": poz.rozrachunek_id,
-            "konto": poz.konto_wiersza,
+            "rozrachunek_id": wycena.poz.rozrachunek_id,
+            "konto": wycena.poz.konto_wiersza,
             "dzien": dzien.isoformat(),
-            "waluta": poz.waluta,
-            "kwota_wal": str(poz.kwota_waluty),
-            "kurs": str(kurs.kurs),
-            "tabela_nbp": kurs.tabela,
-            "data_kursu": kurs.data.isoformat(),
-            "wartosc_ksiegowa_gr": na_grosze(poz.wartosc_ksiegowa),
-            "wartosc_bilansowa_gr": na_grosze(bilansowa),
-            "skutek_gr": na_grosze(skutek),
+            "waluta": wycena.poz.waluta,
+            "kwota_wal": str(wycena.poz.kwota_waluty),
+            "kurs": str(wycena.kurs_sredni),
+            "tabela_nbp": wycena.tabela,
+            "data_kursu": wycena.data_kursu.isoformat(),
+            "wartosc_ksiegowa_gr": na_grosze(wycena.poz.wartosc_ksiegowa),
+            "wartosc_bilansowa_gr": na_grosze(wycena.bilansowa),
+            "skutek_gr": na_grosze(wycena.skutek),
             "dekret_wyceny_id": wycena_id,
             "dekret_odwrocenia_id": odwrocenie_id,
         }
         wiersz_id = dodaj_zapis(k.conn, "wycena_zobowiazania", naglowek, teraz=k.zegar.teraz())
-        dziennik.zapisz(
-            k,
-            "ksiegi.waluty_wycen",
-            "wycena_zobowiazania",
-            wiersz_id,
-            None,
-            WynikWycenyWalut(wycenione=1, bez_roznicy=0 if skutek else 1, przychody=przychod, koszty=koszt),
-        )
-    return WynikWycenyWalut(wycenione=wycenione, bez_roznicy=bez_roznicy, przychody=przychody, koszty=koszty)
+        dziennik.zapisz(k, "ksiegi.waluty_wycen", "wycena_zobowiazania", wiersz_id, None, p)
+    return WynikWycenyWalut(
+        wycenione=len(wyceny),
+        bez_roznicy=bez_roznicy,
+        przychody=wynik_przychody,
+        koszty=wynik_koszty,
+    )
+
+
+def _wylicz(k: Kontekst, poz: _Pozycja, dzien: date) -> _Wycena:
+    kurs = kurs_nbp(k, poz.waluta, dzien)
+    dane = DaneWyceny(
+        strona=poz.strona,
+        kwota_waluty=poz.kwota_waluty,
+        kurs_sredni=kurs.kurs,
+        data_kursu=kurs.data,
+        wartosc_ksiegowa=poz.wartosc_ksiegowa,
+    )
+    obliczenie = policz(WYBOR_WYCENY, dane, cechy=k.firma.na_dzien(dzien), na_dzien=dzien, przepisy=k.przepisy)
+    return _Wycena(
+        poz=poz,
+        kurs_sredni=kurs.kurs,
+        data_kursu=kurs.data,
+        tabela=kurs.tabela,
+        bilansowa=obliczenie.kwota("wartosc_bilansowa").wartosc,
+        skutek=obliczenie.kwota("skutek").wartosc,
+        przychod=obliczenie.kwota("przychod_finansowy").wartosc,
+        koszt=obliczenie.kwota("koszt_finansowy").wartosc,
+    )
 
 
 def _pozycje(k: Kontekst, p: WycenWaluty, dzien: date) -> tuple[_Pozycja, ...]:
     # Rozrachunek WN to należność (aktywa), MA to zobowiązanie (pasywa). Rachunek walutowy to aktywa, a wartość
     # księgowa to saldo konta na dzień, w złotych.
+    for i, rach in enumerate(p.rachunki):
+        if _inwestycja(rach.konto):
+            raise Odmowa(
+                kod="ksiegi.inwestycja_dlugoterminowa",
+                komunikat="Inwestycje długoterminowe wycenia się inaczej.",
+                co_dalej="Usuń to konto z listy.",
+                pole=f"rachunki.{i}.konto",
+                przepisy=(),
+            )
     rozrachunki = tuple(
         _z_rozrachunku(o) for o in otwarte_rozrachunki(k, dzien) if o.waluta != _WALUTA_PLN
     )
@@ -193,7 +227,14 @@ def _pozycje(k: Kontekst, p: WycenWaluty, dzien: date) -> tuple[_Pozycja, ...]:
     return (*rozrachunki, *rachunki)
 
 
+def _inwestycja(numer: str) -> bool:
+    return numer == _SYNTETYKA_INWESTYCJI or numer.startswith(f"{_SYNTETYKA_INWESTYCJI}.")
+
+
 def _z_rozrachunku(o: OtwartyRozrachunek) -> _Pozycja:
+    # Rozrachunek w walucie obcej zawsze ma kwotę w walucie, brak jej to błąd danych, a nie pozycja do pominięcia.
+    if o.kwota_waluty is None:
+        raise ValueError(f"Rozrachunek {o.id} w walucie {o.waluta} nie ma kwoty w walucie.")
     return _Pozycja(
         numer_konta=o.konto,
         rozrachunek_id=o.id,
@@ -259,6 +300,7 @@ def _nastepny_okres(k: Kontekst, dzien: date) -> OkresObrotowy:
         komunikat="Nie ma jeszcze następnego roku obrotowego.",
         co_dalej="Dodaj go i wyceń ponownie.",
         pole="okres_obrotowy_id",
+        przepisy=(),
     )
 
 
@@ -275,6 +317,7 @@ def _cofnij_w_transakcji(k: Kontekst, p: CofnijWycene) -> None:
             komunikat="Cofnięcie wyceny wymaga powodu.",
             co_dalej="Wpisz powód cofnięcia.",
             pole="powod",
+            przepisy=(),
         )
     wiersz = baza_waluty.wycena(k.conn, p.wycena_id)
     if wiersz is None or baza_waluty.cofnieta(k.conn, p.wycena_id):
@@ -283,6 +326,7 @@ def _cofnij_w_transakcji(k: Kontekst, p: CofnijWycene) -> None:
             komunikat="Nie ma takiej czynnej wyceny.",
             co_dalej="Wybierz wycenę z listy.",
             pole="wycena_id",
+            przepisy=(),
         )
     # Oba dekrety stornuje się datami ich ujęcia, więc storno trafia w ten sam okres co dekret.
     for dekret_id in (wiersz.dekret_wyceny_id, wiersz.dekret_odwrocenia_id):
@@ -301,13 +345,14 @@ def _cofnij_w_transakcji(k: Kontekst, p: CofnijWycene) -> None:
 
 def wycena_w_wyniku(k: Kontekst, okres: Okres) -> WycenaWWyniku:
     # Obroty z dekretów wyceny i odwrócenia o dacie ujęcia w roku, razem ze stornami. Brak wycen daje zera.
-    przychody = {"wycena": 0, "odwrocenie": 0}
-    koszty = {"wycena": 0, "odwrocenie": 0}
+    # Liczy się w groszach, a złote wychodzą dopiero na końcu.
+    przychody: dict[str, int] = {"wycena": 0, "odwrocenie": 0}
+    koszty: dict[str, int] = {"wycena": 0, "odwrocenie": 0}
     for rola, typ_salda, strona, kwota_gr in baza_waluty.obroty_wyniku(k.conn, okres.od, okres.do):
+        # Wn dodatnio, Ma ujemnie. Konto z saldem Ma to przychód, a pozostałe konta wynikowe to koszty.
         wn = kwota_gr if strona == "WN" else -kwota_gr
-        # Konto z saldem Ma to przychód, a pozostałe konta wynikowe to koszty.
         if typ_salda == "MA":
-            przychody[rola] += -wn
+            przychody[rola] -= wn
         else:
             koszty[rola] += wn
     return WycenaWWyniku(

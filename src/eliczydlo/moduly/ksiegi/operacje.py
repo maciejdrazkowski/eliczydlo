@@ -12,6 +12,7 @@ from eliczydlo.moduly.ksiegi.operacje_polityka import OPERACJE as OPERACJE_POLIT
 from eliczydlo.moduly.ksiegi.operacje_pozycje import OPERACJE as OPERACJE_POZYCJI
 from eliczydlo.moduly.ksiegi.operacje_rozliczenie import OPERACJE as OPERACJE_ROZLICZENIA
 from eliczydlo.moduly.ksiegi.operacje_rozrachunki import OPERACJE as OPERACJE_ROZRACHUNKOW
+from eliczydlo.moduly.ksiegi.operacje_uklad import OPERACJE as OPERACJE_UKLADU
 from eliczydlo.moduly.ksiegi.operacje_waluty import OPERACJE as OPERACJE_WALUT
 from eliczydlo.moduly.ksiegi.operacje_wydruk import OPERACJE as OPERACJE_WYDRUKU
 from eliczydlo.moduly.ksiegi.operacje_zestawienie import OPERACJE as OPERACJE_ZESTAWIENIA
@@ -30,4 +31,5 @@ OPERACJE = (
     *OPERACJE_WALUT,
     *OPERACJE_ZESTAWIENIA,
     *OPERACJE_WYDRUKU,
+    *OPERACJE_UKLADU,
 )

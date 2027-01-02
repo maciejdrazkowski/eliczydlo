@@ -1,0 +1,57 @@
+opis = "Kurs z 1.01.2027 jest z dnia po dniu bilansowym 31.12.2026: odmowa, wycena nie korzysta z późniejszych danych."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+strona = "AKTYWO"
+kwota_waluty = "1000.00"
+kurs_sredni = "4.3000"
+data_kursu = 2027-01-01
+wartosc_ksiegowa = "4251.20"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 1 pkt 1"
+cytat = "po obowiązującym na ten dzień średnim kursie ogłoszonym dla danej waluty przez Narodowy Bank Polski"
+
+[[rachunek]]
+krok = "kurs_na_dzien"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.data_kursu", "na_dzien"]
+wynik = "false"
+podstawy = [1]
+
+[[pominiete]]
+pole = "strona"
+powod = "strona wybiera wzór skutku, nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwota_waluty"
+powod = "kwota nie jest liczona przed odmową o dacie kursu"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kurs_sredni"
+powod = "kurs nie jest czytany przed odmową o dacie kursu"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_ksiegowa"
+powod = "wartość księgowa nie jest czytana przed odmową o dacie kursu"
+podstawy = [1]
+
+[odmowa]
+kod = "ksiegi.kurs_po_dniu_wyceny"
+pole = "data_kursu"
+z = ["dane.data_kursu"]
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

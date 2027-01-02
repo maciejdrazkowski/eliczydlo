@@ -13,7 +13,7 @@ from eliczydlo.moduly.place import usluga_umowy
 from eliczydlo.moduly.rdzen import usluga_kurs, usluga_osoby, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_osoby import Rola
 from eliczydlo.moduly.rdzen.dane_zapisy import Oswiadczenie
-from eliczydlo.moduly.zus import usluga_spoleczne, usluga_tytul, usluga_zaplata
+from eliczydlo.moduly.zus import usluga_kartoteka, usluga_spoleczne, usluga_tytul, usluga_zaplata
 from eliczydlo.moduly.zus.dane_kartoteka import SkutekZapisu
 from eliczydlo.moduly.zus.dane_wakacje import (
     CofnijWakacje,
@@ -47,7 +47,7 @@ WARTOSC_ZLOZONY = "zlozony"
 WARTOSC_ODMOWA = "odmowa"
 PRZYZNANE = (PRZYZNANE_Z_CHOROBOWYM, PRZYZNANE_BEZ_CHOROBOWEGO)
 
-KODY_ODMOW: tuple[str, ...] = ("zus.wakacje_brak_wpisu",)
+KODY_ODMOW: tuple[str, ...] = ("zus.wakacje_brak_wpisu", "zus.wakacje_brak_wniosku")
 
 
 def zapisz_wniosek_wakacji(k: Kontekst, p: WniosekWakacji) -> ZapisanyWniosek:
@@ -82,6 +82,14 @@ def rozstrzygnij_wakacje(k: Kontekst, p: RozstrzygnijWakacje) -> ZapisaneRozstrz
 def podglad_rozstrzygnij_wakacje(k: Kontekst, p: RozstrzygnijWakacje) -> SkutekZapisu:
     _wartosc_rozstrzygniecia(p)
     if p.wynik is WynikWniosku.PRZYZNANE:
+        # Przyznanie dotyczy wniosku, który przeszedł regułę, więc bez zapisanego wniosku go nie ma.
+        if _wpis_wakacji(k, RODZAJ_WNIOSKU, p.osoba_id, p.miesiac) is None:
+            raise Odmowa(
+                "zus.wakacje_brak_wniosku",
+                "Nie ma zapisanego wniosku o wakacje za ten miesiąc.",
+                "Zapisz wniosek, który przeszedł kontrolę, albo wpisz odmowę ZUS.",
+                pole="miesiac",
+            )
         _sprawdz_wykorzystanie(k, p.osoba_id, p.miesiac)
     skutek = usluga_zaplata.skutek_zmiany(k, p.osoba_id, p.miesiac)
     return SkutekZapisu(
@@ -156,7 +164,7 @@ def _dane_wniosku(k: Kontekst, p: WniosekWakacji) -> DaneWakacji:
     return DaneWakacji(
         zlozono=p.zlozono,
         miesiac=p.miesiac,
-        ubezpieczeni=_ubezpieczeni(k, przed_zlozeniem, p.zlozono),
+        ubezpieczeni=_ubezpieczeni(k, p.osoba_id, przed_zlozeniem, p.zlozono),
         przychod_rok_1=p.przychod_rok_1,
         przychod_rok_2=p.przychod_rok_2,
         kurs_euro=kurs,
@@ -175,14 +183,10 @@ def _dane_wniosku(k: Kontekst, p: WniosekWakacji) -> DaneWakacji:
     )
 
 
-def _ubezpieczeni(k: Kontekst, miesiac: Okres, zlozono: date) -> int:
-    # Płatnik liczy siebie i osoby współpracujące z podleganiem w miesiącu przed złożeniem.
+def _ubezpieczeni(k: Kontekst, platnik_id: int, miesiac: Okres, zlozono: date) -> int:
+    # Płatnik liczy siebie i tych, którzy współpracują z nim w miesiącu przed złożeniem.
     # Pracowników JDG dokłada zgłoszenia z umów, a pracowników spółki cywilnej zgłasza spółka.
-    wspolpracujace = tuple(
-        osoba for osoba in usluga_osoby.osoby(k, Rola.OSOBA_WSPOLPRACUJACA)
-        if usluga_tytul.podleganie(k, osoba.id, miesiac)
-    )
-    liczba = 1 + len(wspolpracujace)
+    liczba = 1 + len(usluga_kartoteka.wspolpracujacy(k, platnik_id, miesiac))
     if k.firma.na_dzien(zlozono).forma is Forma.JDG:
         liczba += usluga_umowy.zgloszeni_miesiaca(k, miesiac).ubezpieczeni
     return liczba

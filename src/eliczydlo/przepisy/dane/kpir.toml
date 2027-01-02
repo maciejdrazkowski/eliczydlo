@@ -408,3 +408,164 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2017/2175", jednostka = "art. 15" }
 wartosc = "12"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22h ust. 1 pkt 3" }]
+
+# Najkrótszy okres amortyzacji ruchomości przy indywidualnej stawce, według wartości początkowej (art. 22j ust. 1 pkt 1).
+[[tabela]]
+klucz = "kpir.okres_indywidualny"
+nazwa = "Najkrótszy okres amortyzacji ruchomości przy indywidualnej stawce według wartości początkowej"
+jednostka_progu = "ZL"
+kolumny = { miesiace = "MIESIACE" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22j ust. 1 pkt 1 lit. a do c ustawy o PIT (DU/1991/350)"
+
+[[tabela.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 1" }]
+wiersze = [
+  { kod = "do_25000", nazwa = "wartość początkowa do 25 000 zł włącznie, grupy 3 do 6 i 8", do = "25000", do_wlacznie = true, miesiace = "24" },
+  { kod = "do_50000", nazwa = "wartość początkowa powyżej 25 000 zł do 50 000 zł włącznie, grupy 3 do 6 i 8", do = "50000", do_wlacznie = true, miesiace = "36" },
+  { kod = "pozostale", nazwa = "wartość początkowa powyżej 50 000 zł, grupy 3 do 6 i 8", miesiace = "60" },
+]
+
+[[fakt]]
+klucz = "kpir.okres_transport"
+nazwa = "Najkrótszy okres amortyzacji środków transportu przy indywidualnej stawce"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "30"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "kpir.okres_budynek"
+nazwa = "Najkrótszy okres amortyzacji budynków i budowli przy indywidualnej stawce"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 3" }]
+
+[[fakt]]
+klucz = "kpir.okres_budynek_krotki"
+nazwa = "Najkrótszy okres amortyzacji budynków handlowo-usługowych, kiosków, domków kempingowych i budynków zastępczych"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "3"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 3 lit. a" }, { eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 3 lit. b" }]
+
+[[fakt]]
+klucz = "kpir.okres_budynek_niemieszkalny"
+nazwa = "Okres amortyzacji budynku niemieszkalnego ze stawką 2,5 %, przed odjęciem pełnych lat"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "40"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "kpir.okres_budynek_niemieszkalny_min"
+nazwa = "Najkrótszy okres amortyzacji budynku niemieszkalnego ze stawką 2,5 %"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 1 pkt 4" }]
+
+[[fakt]]
+klucz = "kpir.uzywany_ruchomosc"
+nazwa = "Miesiące używania przed nabyciem, od których ruchomość albo środek transportu jest używany"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "kpir.ulepszony_ruchomosc"
+nazwa = "Udział wydatków na ulepszenie w wartości początkowej ruchomości albo środka transportu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "kpir.uzywany_budynek"
+nazwa = "Miesiące używania przed nabyciem, od których budynek albo budowla jest używany"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "60"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 3 pkt 1" }]
+
+[[fakt]]
+klucz = "kpir.ulepszony_budynek"
+nazwa = "Udział wydatków na ulepszenie w wartości początkowej budynku albo budowli"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "kpir.okres_inwestycja_budynek"
+nazwa = "Najkrótszy okres amortyzacji inwestycji w obcym budynku albo budowli przy indywidualnej stawce"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22j ust. 4 pkt 1" }]

@@ -1,0 +1,29 @@
+opis = "Krok N03-2-5, przykład 013: 24 000,00 zł, stawka 0,20, sezon 4 do 9, miesiąc maj 2026."
+na_dzien = 2026-05-31
+brak = ["koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "24000.00"
+stawka = "0.20"
+wspolczynnik = "1"
+suma_odpisow = "0"
+data_wprowadzenia = 2026-01-15
+okres = { od = 2026-05-01, do = 2026-05-31 }
+sezon_od = 4
+sezon_do = 9
+podzial_sezonu = "MIESIACE_SEZONU"
+zawieszenia = []
+
+
+[wynik]
+odpis = "800.00"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

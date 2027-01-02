@@ -88,7 +88,7 @@ def stornuj_dekret(k: Kontekst, p: StornujDekret) -> WynikDekretu:
         return stornuj_dekret_w_transakcji(k, p)
 
 
-def stornuj_dekret_w_transakcji(k: Kontekst, p: StornujDekret) -> WynikDekretu:
+def stornuj_dekret_w_transakcji(k: Kontekst, p: StornujDekret, *, z_dokumentu: bool = False) -> WynikDekretu:
     oryginal = _dekret(k, p.dekret_id)
     if oryginal.rodzaj_zapisu == "storno" or baza_dekret.storno_dla(k.conn, oryginal.id) is not None:
         raise Odmowa(
@@ -105,7 +105,8 @@ def stornuj_dekret_w_transakcji(k: Kontekst, p: StornujDekret) -> WynikDekretu:
             "Najpierw go zatwierdź.",
             pole="dekret_id",
         )
-    powiazany = baza_dekret.powiazanie(k.conn, oryginal.id)
+    # Dekret z dokumentu cofa tylko usługa tego dokumentu, która ma jego rozliczenia pod ręką.
+    powiazany = None if z_dokumentu else baza_dekret.powiazanie(k.conn, oryginal.id)
     if powiazany is not None:
         raise Odmowa(
             "ksiegi.dekret_z_dokumentu",

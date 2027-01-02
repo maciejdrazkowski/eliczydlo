@@ -24,15 +24,24 @@ KOD_WPISU_NIE_MA = "rdzen.wpisu_nie_ma"
 _WSZYSTKIE_DNI = Okres(date.min, date.max)
 
 
-def dni_niezdolnosci(k: Kontekst, osoba_id: int, miesiac: Okres) -> int:
-    """Dni miesiąca, w których osoba jest niezdolna z zasiłkiem i podlega ubezpieczeniom.
+def dni_niezdolnosci_zbior(k: Kontekst, osoba_id: int, miesiac: Okres) -> set[date]:
+    """Dni miesiąca, w których osoba jest niezdolna z zasiłkiem, bez względu na podleganie.
 
-    Dni bez prawa do zasiłku nie zmniejszają podstawy (art. 18 ust. 10 SUS).
+    Zbiór dat, a nie liczba, bo dzień może być jednocześnie niezdolny i zawieszony i nie wolno go odjąć dwa razy.
     """
     niezdolnosc: set[date] = set()
     for wpis in usluga_zapisy.oswiadczenia(k, RODZAJ_NIEZDOLNOSCI, miesiac):
         if wpis.osoba_id == osoba_id and wpis.wartosc == WARTOSC_Z_ZASILKIEM:
             niezdolnosc |= _dni_w_miesiacu(miesiac, wpis.od, wpis.do)
+    return niezdolnosc
+
+
+def dni_niezdolnosci(k: Kontekst, osoba_id: int, miesiac: Okres) -> int:
+    """Dni miesiąca, w których osoba jest niezdolna z zasiłkiem i podlega ubezpieczeniom.
+
+    Dni bez prawa do zasiłku nie zmniejszają podstawy (art. 18 ust. 10 SUS).
+    """
+    niezdolnosc = dni_niezdolnosci_zbior(k, osoba_id, miesiac)
     podleganie: set[date] = set()
     for okno in usluga_tytul.podleganie(k, osoba_id, miesiac):
         podleganie |= _dni_w_miesiacu(miesiac, okno.okres.od, okno.okres.do)

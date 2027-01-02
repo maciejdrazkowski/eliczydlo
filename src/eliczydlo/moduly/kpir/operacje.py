@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from eliczydlo.moduly.kpir.operacje_dochod import OPERACJE as OPERACJE_DOCHODU
 from eliczydlo.moduly.kpir.operacje_ksiega import OPERACJE as OPERACJE_KSIEGI
 from eliczydlo.moduly.kpir.operacje_obowiazek import OPERACJE as OPERACJE_OBOWIAZKU
 from eliczydlo.moduly.kpir.operacje_pojazd import OPERACJE as OPERACJE_POJAZDU
@@ -16,4 +17,5 @@ OPERACJE = (
     *OPERACJE_KSIEGI,
     *OPERACJE_POJAZDU,
     *OPERACJE_SPISU,
+    *OPERACJE_DOCHODU,
 )

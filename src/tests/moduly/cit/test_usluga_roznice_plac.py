@@ -331,7 +331,7 @@ def test_sk_08_etat_platny_po_terminie_wynagrodzenia(k: Kontekst, ustaw_listy: C
 # naleznosc nie jest kosztem). Ksiegi maja 1000,00 z 31.12.2026, a czesc 1000,00 z 10.01.2027 ma rok ujecia
 # 2026, bo koszt wypada w kolejnym roku podatkowym.
 # Styczen, etat 1000,00, wyplata 29.01.2027. Termin wyplaty to 10.02.2027, wiec zaplata w terminie daje koszt
-# w styczniu (art. 15 ust. 4g, wynagrodzenie zaplacone w terminie jest kosztem miesiaca, za ktory jest nalezne).
+# w styczniu. Art. 15 ust. 4g: „należności z tytułów, o których mowa w art. 12 ust. 1 ... stanowią koszty uzyskania przychodów w miesiącu, za który są należne, pod warunkiem że zostały wypłacone ... w terminie wynikającym z przepisów prawa pracy” (DU/1992/86, tekst DU/2026/554).
 # Bez wiersza, bo dzien kosztu to 31.01.2027, czyli ten sam miesiac co ksiegi.
 def test_sk_09_przelom_roku_zlecenie_platne_w_styczniu(k: Kontekst, ustaw_listy: Callable[..., None]) -> None:
     ustaw_listy(

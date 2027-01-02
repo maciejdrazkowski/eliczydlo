@@ -1951,3 +1951,339 @@ odczytano_z = "DU/2026/854"
 wzor = { typ = "po_miesiacach", liczba = 6 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 67 ust. 1" }]
+
+# Diety krajowe i zagraniczne oraz termin rozliczenia podróży: rozporządzenie o należnościach z podróży (DU/2013/167),
+# tekst DU/2023/2190 w zbiorze. Od 2.10.2023 według planu N06-place-2-11; przypis w tekście daje 1.01.2023 dla § 7.
+[[fakt]]
+klucz = "place.dieta_krajowa"
+nazwa = "Dieta krajowa za dobę podróży"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 1 rozporządzenia o należnościach z podróży (DU/2013/167): 45 zł za dobę"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "45.00"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 1" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_czesc"
+nazwa = "Część diety krajowej za czas od 8 do 12 godzin albo za niepełną dobę do 8 godzin"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 2 pkt 1 lit. b i pkt 2 lit. a rozporządzenia (DU/2013/167): 50 %"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 2 pkt 1 lit. b" }, { eli = "DU/2013/167", jednostka = "§ 7 ust. 2 pkt 2 lit. a" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_prog_dolny"
+nazwa = "Próg krajowej diety, poniżej którego dieta nie przysługuje"
+jednostka = "GODZINY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 2 pkt 1 lit. a rozporządzenia (DU/2013/167): mniej niż 8 godzin"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "8"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 2 pkt 1 lit. a" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_prog_gorny"
+nazwa = "Próg krajowej diety, powyżej którego przysługuje pełna dieta w podróży do doby"
+jednostka = "GODZINY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 2 pkt 1 lit. c rozporządzenia (DU/2013/167): ponad 12 godzin"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "12"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 2 pkt 1 lit. c" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_prog_doby"
+nazwa = "Próg niepełnej doby w podróży dłuższej niż doba, do którego przysługuje połowa diety"
+jednostka = "GODZINY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 2 pkt 2 lit. a i b rozporządzenia (DU/2013/167): do 8 godzin włącznie"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "8"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 2 pkt 2 lit. a" }, { eli = "DU/2013/167", jednostka = "§ 7 ust. 2 pkt 2 lit. b" }]
+
+[[fakt]]
+klucz = "place.doba_godzin"
+nazwa = "Doba podróży w godzinach"
+jednostka = "GODZINY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 2 rozporządzenia (DU/2013/167): podróż nie dłużej niż doba"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "24"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 2" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_sniadanie"
+nazwa = "Udział śniadania w diecie krajowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 4 pkt 1 rozporządzenia (DU/2013/167): 25 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.25"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 4 pkt 1" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_obiad"
+nazwa = "Udział obiadu w diecie krajowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 4 pkt 2 rozporządzenia (DU/2013/167): 50 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 4 pkt 2" }]
+
+[[fakt]]
+klucz = "place.dieta_krajowa_kolacja"
+nazwa = "Udział kolacji w diecie krajowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 7 ust. 4 pkt 3 rozporządzenia (DU/2013/167): 25 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.25"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 7 ust. 4 pkt 3" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_dzielnik"
+nazwa = "Dzielnik diety zagranicznej za niepełną dobę do 8 godzin"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 13 ust. 3 pkt 2 lit. a rozporządzenia (DU/2013/167): 1/3 diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "3"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 13 ust. 3 pkt 2 lit. a" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_prog_dolny"
+nazwa = "Próg niepełnej doby zagranicznej, do którego przysługuje 1/3 diety"
+jednostka = "GODZINY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 13 ust. 3 pkt 2 lit. a rozporządzenia (DU/2013/167): do 8 godzin"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "8"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 13 ust. 3 pkt 2 lit. a" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_prog_gorny"
+nazwa = "Próg niepełnej doby zagranicznej, do którego przysługuje połowa diety"
+jednostka = "GODZINY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 13 ust. 3 pkt 2 lit. b rozporządzenia (DU/2013/167): ponad 8 do 12 godzin"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "12"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 13 ust. 3 pkt 2 lit. b" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_czesc"
+nazwa = "Część diety zagranicznej za niepełną dobę od 8 do 12 godzin"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 13 ust. 3 pkt 2 lit. b rozporządzenia (DU/2013/167): 50 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 13 ust. 3 pkt 2 lit. b" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_sniadanie"
+nazwa = "Udział śniadania w diecie zagranicznej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 14 ust. 2 pkt 1 rozporządzenia (DU/2013/167): 15 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.15"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 14 ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_obiad"
+nazwa = "Udział obiadu w diecie zagranicznej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 14 ust. 2 pkt 2 rozporządzenia (DU/2013/167): 30 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 14 ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_kolacja"
+nazwa = "Udział kolacji w diecie zagranicznej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 14 ust. 2 pkt 3 rozporządzenia (DU/2013/167): 30 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 14 ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "place.dieta_zagraniczna_wyzywienie"
+nazwa = "Udział diety zagranicznej przy całodziennym wyżywieniu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 14 ust. 1 rozporządzenia (DU/2013/167): 25 % diety"
+
+[[fakt.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wartosc = "0.25"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 14 ust. 1" }]
+
+[[termin]]
+klucz = "place.termin_rozliczenia_podrozy"
+nazwa = "Termin rozliczenia podróży służbowej od dnia jej zakończenia"
+gdzie_szukac = "§ 5 ust. 1 rozporządzenia o należnościach z podróży (DU/2013/167): 14 dni"
+
+[[termin.wersja]]
+od = 2023-10-02
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2190"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/167", jednostka = "§ 5 ust. 1" }]
+
+# Stawki kilometrówki: rozporządzenie KM (DU/2002/271) ze zmianą DU/2023/5. Tekstów nie ma w zbiorze, więc wpis nie
+# podaje podstawy ELI. Wartości z planu N06-place-2-11 nie są sprawdzone w tekście: opiekun aktów ma je potwierdzić.
+[[fakt]]
+klucz = "place.kilometrowka_samochod_do_900"
+nazwa = "Stawka za 1 km przebiegu samochodu osobowego o pojemności do 900 cm3"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 2 pkt 1 lit. a rozporządzenia KM, zmiana DU/2023/5 (plan 64, N06-place-2-11; tekst nie w zbiorze)"
+
+[[fakt.wersja]]
+od = 2023-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "plan 64, N06-place-2-11"
+wartosc = "0.89"
+zrodlo = { nazwa = "rozporządzenie KM (DU/2002/271) ze zmianą DU/2023/5, § 2 pkt 1 lit. a", adres = "plan 64, N06-place-2-11; tekstu nie ma w zbiorze" }
+podstawy = []
+
+[[fakt]]
+klucz = "place.kilometrowka_samochod_ponad_900"
+nazwa = "Stawka za 1 km przebiegu samochodu osobowego o pojemności ponad 900 cm3"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 2 pkt 1 lit. b rozporządzenia KM, zmiana DU/2023/5 (plan 64, N06-place-2-11; tekst nie w zbiorze)"
+
+[[fakt.wersja]]
+od = 2023-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "plan 64, N06-place-2-11"
+wartosc = "1.15"
+zrodlo = { nazwa = "rozporządzenie KM (DU/2002/271) ze zmianą DU/2023/5, § 2 pkt 1 lit. b", adres = "plan 64, N06-place-2-11; tekstu nie ma w zbiorze" }
+podstawy = []
+
+[[fakt]]
+klucz = "place.kilometrowka_motocykl"
+nazwa = "Stawka za 1 km przebiegu motocykla"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 2 pkt 2 rozporządzenia KM, zmiana DU/2023/5 (plan 64, N06-place-2-11; tekst nie w zbiorze)"
+
+[[fakt.wersja]]
+od = 2023-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "plan 64, N06-place-2-11"
+wartosc = "0.69"
+zrodlo = { nazwa = "rozporządzenie KM (DU/2002/271) ze zmianą DU/2023/5, § 2 pkt 2", adres = "plan 64, N06-place-2-11; tekstu nie ma w zbiorze" }
+podstawy = []
+
+[[fakt]]
+klucz = "place.kilometrowka_motorower"
+nazwa = "Stawka za 1 km przebiegu motoroweru"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 2 pkt 3 rozporządzenia KM, zmiana DU/2023/5 (plan 64, N06-place-2-11; tekst nie w zbiorze)"
+
+[[fakt.wersja]]
+od = 2023-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "plan 64, N06-place-2-11"
+wartosc = "0.42"
+zrodlo = { nazwa = "rozporządzenie KM (DU/2002/271) ze zmianą DU/2023/5, § 2 pkt 3", adres = "plan 64, N06-place-2-11; tekstu nie ma w zbiorze" }
+podstawy = []

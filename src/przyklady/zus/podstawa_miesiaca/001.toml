@@ -1,0 +1,100 @@
+opis = "Pełna podstawa w styczniu 2026 przy 17 dniach podlegania: 5652,00 zł za cały miesiąc przypada proporcjonalnie, czyli 3099,48 zł."
+na_dzien = 2026-01-31
+brak = ["podstawa_zadeklarowana", "podstawa_mzp"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PELNA"
+dni_podlegania = "17"
+dni_niezdolnosci = "0"
+zwolniony = false
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
+
+[[fakt]]
+id = "prognoza"
+klucz = "rdzen.prognozowane_wynagrodzenie"
+wartosc = "9420"
+podstawy = [3, 4, 5]
+
+[[fakt]]
+id = "udzial"
+klucz = "zus.pelna_podstawa_udzial"
+wartosc = "0.60"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 8"
+cytat = "nieniższa jednak niż 60 % prognozowanego przeciętnego wynagrodzenia miesięcznego"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 9"
+cytat = "kwotę najniższej podstawy wymiaru składek zmniejsza się proporcjonalnie, dzieląc ją przez liczbę dni kalendarzowych tego miesiąca i mnożąc przez liczbę dni podlegania ubezpieczeniu"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 19 ust. 10"
+cytat = "przyjętą do jej ustalenia kwotę prognozowanego przeciętnego wynagrodzenia"
+
+[[podstawa]]
+eli = "MP/2025/1206"
+jednostka = "poz. 1206"
+cytat = "w roku 2026 wynosi 282 600 zł, a przyjęta do jej ustalenia kwota prognozowanego przeciętnego wynagrodzenia wynosi 9420 zł"
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 24"
+cytat = "Prognozowane przeciętne miesięczne wynagrodzenie brutto w gospodarce narodowej wynosi 9 420 zł."
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc wyznacza dni miesiąca i dzień odczytu stawek, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera sposób ustalenia najniższej podstawy, nie wchodzi do kwot."
+podstawy = []
+
+[[rachunek]]
+krok = "najnizsza_pelna"
+dzialanie = "iloczyn"
+z = ["fakt.prognoza", "fakt.udzial"]
+wynik = "5652.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "najnizsza_podstawa"
+dzialanie = "ustal"
+z = ["krok.najnizsza_pelna", "dane.dni_podlegania", "dane.dni_niezdolnosci"]
+wynik = "3099.48"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_er"
+dzialanie = "suma"
+z = ["krok.najnizsza_podstawa"]
+wynik = "3099.48"
+podstawy = []
+
+[wynik]
+podstawa_er = "3099.48"
+najnizsza_podstawa = "3099.48"
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

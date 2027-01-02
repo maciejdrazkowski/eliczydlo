@@ -1,0 +1,53 @@
+opis = "Średni kurs z 11.12, czyli późniejszy niż operacja z 10.12: ta sama odmowa co przy kursie z tego samego dnia."
+na_dzien = 2026-12-10
+brak = ["kurs_zastosowany"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZOSTALA"
+dzien_operacji = 2026-12-10
+kwota_waluty = "10.00"
+kurs_sredni = "4.2505"
+data_kursu = 2026-12-11
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 2 pkt 2"
+cytat = "średnim ogłoszonym dla danej waluty przez Narodowy Bank Polski z dnia poprzedzającego ten dzień"
+
+[[rachunek]]
+krok = "kurs_sprzed_operacji"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.data_kursu", "dane.dzien_operacji"]
+wynik = "false"
+podstawy = [1]
+
+[odmowa]
+kod = "ksiegi.kurs_nie_z_dnia_poprzedzajacego"
+pole = "kurs_sredni"
+z = ["dane.data_kursu"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź liczenia, nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwota_waluty"
+powod = "kwota nie jest liczona przed odmową"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kurs_sredni"
+powod = "średni kurs nie jest czytany, bo odmowa przychodzi wcześniej"
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

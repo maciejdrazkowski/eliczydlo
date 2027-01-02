@@ -602,3 +602,20 @@ def miesiace_do_sprawdzenia(k: Kontekst, rok: Okres) -> tuple[Okres, ...]:
         if plan.potrzebny_podzial or _rozni_sie(k, miesiac, plan.wiersze):
             wynik.append(miesiac)
     return tuple(wynik)
+
+
+def czynne_nkup(k: Kontekst, miesiac: Okres) -> bool:
+    """Czy miesiąc ma czynny NKUP płac. Pozycja propozycji pokazuje skutek tylko wtedy."""
+    return bool(_czynne(k, miesiac))
+
+
+def cofnij_nkup_miesiaca(k: Kontekst, miesiac: Okres, powod: str) -> tuple[str, ...]:
+    """W transakcji wołającego: cofa części, potem NKUP płac miesiąca. Zwraca opisy cofniętych NKUP."""
+    # Części idzą pierwsze, bo NKUP z czynną częścią nie da się cofnąć (cit.roznica_ma_czesci).
+    opisy: list[str] = []
+    for c in _czynne(k, miesiac).values():
+        for czesc_id in c.czesci_id:
+            usluga_roznice.cofnij_roznice(k, CofnijRoznice(roznica_id=czesc_id, powod=powod))
+        usluga_roznice.cofnij_roznice(k, CofnijRoznice(roznica_id=c.id, powod=powod))
+        opisy.append(c.jednostka.opis)
+    return tuple(opisy)

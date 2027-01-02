@@ -1,0 +1,40 @@
+opis = "Płatnik z dziesięcioma ubezpieczonymi bez stopy z zawiadomienia ZUS: program nie liczy stopy sam i odmawia."
+na_dzien = 2026-06-30
+brak = ["stopa_z_zus"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+liczba_ubezpieczonych = "10"
+
+[[fakt]]
+id = "limit"
+klucz = "rdzen.wypadkowa_limit_ubezpieczonych"
+wartosc = "9"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2002/1673"
+jednostka = "art. 28 ust. 1"
+cytat = "nie więcej niż 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej"
+
+[[rachunek]]
+krok = "maly_platnik"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.liczba_ubezpieczonych", "fakt.limit"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "zus.brak_stopy_wypadkowej"
+pole = "stopa_z_zus"
+z = ["dane.liczba_ubezpieczonych"]
+podstawy = [1]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

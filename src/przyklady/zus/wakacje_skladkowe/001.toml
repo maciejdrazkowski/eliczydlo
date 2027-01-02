@@ -1,4 +1,4 @@
-opis = "Krok N07-2-3, przykład 001: W-01, wniosek bez zmian, zwolnienie z E, R, W i chorobowego."
+opis = "Krok N07-2-3, przykład 001: W-01, wniosek 10.12.2026 na styczeń 2027 przysługuje. Składki z podstawy 6019,80 zł: emerytalna 1175,06, rentowa 481,58, chorobowa 147,49, wypadkowa 100,53, razem 1904,66 zł, każda zaokrąglona osobno. Fundusz Pracy nie wchodzi w zwolnienie i za ten miesiąc nie jest należny (RP art. 259 ust. 1 pkt 4 lit. o)."
 na_dzien = 2026-12-10
 
 [cechy]
@@ -22,6 +22,181 @@ chorobowe_w_miesiacu_wniosku = true
 wykorzystane_w_roku = false
 skladki = "1904.66"
 de_minimis_wolne = "100000"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 1 pkt 1"
+cytat = "w miesiącu kalendarzowym poprzedzającym miesiąc złożenia wniosku miał zgłoszonych do ubezpieczeń emerytalnego, rentowych i wypadkowego lub ubezpieczenia zdrowotnego niewięcej niż dziesięciu ubezpieczonych"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 1 pkt 2"
+cytat = "w co najmniej jednym roku z 2 ostatnich lat kalendarzowych poprzedzających rok złożenia wniosku osiągnął roczny przychód z pozarolniczej działalności gospodarczej nieprzekraczający równowartości w złotych 2 milionów euro"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 3"
+cytat = "jeżeli ubezpieczony dobrowolnie podlegał ubezpieczeniu chorobowemu w miesiącu złożenia wniosku, o którym mowa w ust. 1, oraz w miesiącu go poprzedzającym"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17b ust. 2"
+cytat = "dysponuje limitem pomocy de minimis co najmniej w wysokości sumy obowiązujących go we wskazanym miesiącu kalendarzowym składek na ubezpieczenia społeczne podlegających zwolnieniu"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36d ust. 1"
+cytat = "Płatnik składek składa wniosek, o którym mowa w art. 17a ust. 1, w miesiącu poprzedzającym miesiąc kalendarzowy, który ma być objęty zwolnieniem."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 1"
+cytat = "prowadzącego działalność, o której mowa w art. 8 ust. 6 pkt 1"
+
+[[fakt]]
+id = "osob"
+klucz = "zus.wakacje_limit_osob"
+wartosc = "10"
+podstawy = [1]
+
+[[fakt]]
+id = "przychod"
+klucz = "zus.wakacje_limit_przychodu"
+wartosc = "2000000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zus.wakacje_termin_do"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.zlozono", "dane.miesiac.od"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "zus.wakacje_termin_od"
+dzialanie = "ustal"
+z = ["dane.zlozono", "dane.miesiac.od"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "skladki_nalezne_w_miesiacu"
+dzialanie = "przyjmij"
+z = ["dane.skladki_nalezne_w_miesiacu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "ubezpieczeni"
+dzialanie = "przyjmij"
+z = ["dane.ubezpieczeni"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "zus.wakacje_limit_osob"
+dzialanie = "przyjmij"
+z = ["fakt.osob"]
+wynik = "10"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.wakacje_za_duzo_osob"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.ubezpieczeni", "krok.zus.wakacje_limit_osob"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.wakacje_limit_przychodu"
+dzialanie = "przyjmij"
+z = ["fakt.przychod"]
+wynik = "2000000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "kurs_euro"
+dzialanie = "przyjmij"
+z = ["dane.kurs_euro"]
+wynik = "4.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "limit_przychodu_zl"
+dzialanie = "iloczyn"
+z = ["krok.zus.wakacje_limit_przychodu", "krok.kurs_euro"]
+wynik = "8000000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_najmniejszy_dodatni"
+dzialanie = "mniejsza"
+z = ["dane.przychod_rok_1", "dane.przychod_rok_2"]
+wynik = "400000"
+podstawy = []
+
+[[rachunek]]
+krok = "zus.wakacje_przychod"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.przychod_najmniejszy_dodatni", "krok.limit_przychodu_zl"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "dla_bylego_pracodawcy"
+dzialanie = "przyjmij"
+z = ["dane.dla_bylego_pracodawcy"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "podlegal_w_poprzednim"
+dzialanie = "przyjmij"
+z = ["dane.podlegal_w_poprzednim"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "wykorzystane_w_roku"
+dzialanie = "przyjmij"
+z = ["dane.wykorzystane_w_roku"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "skladki"
+dzialanie = "przyjmij"
+z = ["dane.skladki"]
+wynik = "1904.66"
+podstawy = []
+
+[[rachunek]]
+krok = "de_minimis_wolne"
+dzialanie = "przyjmij"
+z = ["dane.de_minimis_wolne"]
+wynik = "100000"
+podstawy = []
+
+[[rachunek]]
+krok = "zus.wakacje_limit_pomocy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.skladki", "krok.de_minimis_wolne"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "zwolnione_skladki"
+dzialanie = "suma"
+z = ["krok.skladki"]
+wynik = "1904.66"
+podstawy = [1]
+
+[[rachunek]]
+krok = "chorobowe_zwolnione"
+dzialanie = "ustal"
+z = ["dane.chorobowe_w_poprzednim", "dane.chorobowe_w_miesiacu_wniosku"]
+wynik = true
+podstawy = [3]
 
 [wynik]
 zwolnione_skladki = "1904.66"

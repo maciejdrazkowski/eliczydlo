@@ -76,11 +76,14 @@ def fundusze_wlasciciela(r: Rachunek, d: DaneFunduszy) -> Obliczenie:
     minimalne = r.przepis("rdzen.minimalne_wynagrodzenie")
     dni_podstawy = r.dana("dni_podstawy", "Dni obowiązkowych E i R", Decimal(d.dni_podstawy), Jednostka.DNI)
     dni_w_miesiacu = r.dana("dni_miesiaca", "Dni w miesiącu", Decimal(dni_miesiaca), Jednostka.DNI)
-    # Próg nie jest zaokrąglany: porównanie idzie na dokładnej wartości, bo zaokrąglenie w dół albo w gór
-    # zmieniłoby wynik przy podstawie tuż przy progu.
-    prog = r.proporcja(
-        "prog_miesiaca", "Próg miesięczny Funduszu Pracy", minimalne, dni_podstawy, dni_w_miesiacu,
+    prog_surowy = r.proporcja(
+        "prog_miesiaca_surowy", "Próg przeliczony na dni podstawy", minimalne, dni_podstawy, dni_w_miesiacu,
         (RPZ_259_1,),
+    )
+    # Próg zaokrąglony do grosza, bo tak liczy tabela F opisu (F-08: 1550,3226 daje 1550,32, równo z podstawą).
+    # Bez tego podstawa 1550,32 byłaby poniżej progu i wynik zero. Wątpliwość zapisana w opis.toml.
+    prog = r.zaokraglij(
+        "prog_miesiaca", "Próg miesięczny Funduszu Pracy", prog_surowy, Zaokraglenie.GROSZ_OD_POLOWY, (),
     )
 
     podstawa_er = r.dana("podstawa_er", "Podstawa emerytalnej i rentowej", d.podstawa_er, Jednostka.ZL)

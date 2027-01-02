@@ -1,0 +1,97 @@
+opis = "Pełny etat, ale ustawa o minimalnym wynagrodzeniu nie ma do tych wynagrodzeń zastosowania; trzy miesiące po 4000 zł dają podstawę 4000 zł bez minimum."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-02-01, do = 2027-02-28 }, stale = "4000", zmienne = "0", stale_umowne = "4000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "4000", zmienne = "0", stale_umowne = "4000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-04-01, do = 2027-04-30 }, stale = "4000", zmienne = "0", stale_umowne = "4000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+]
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = false
+brak = ["wynagrodzenie_pelnego_miesiaca", "poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Pełny etat, ale minimum nie wchodzi przez pole niżej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wyłącza minimum art. 45 ust. 1, bo wynagrodzenia nie podlegają ustawie o minimalnym wynagrodzeniu."
+podstawy = [3]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 1"
+cytat = "przez podzielenie wynagrodzenia osiągniętego przez ubezpieczonego będącego pracownikiem za okres, o którym mowa w art. 36 ust. 1 i 2, przez liczbę miesięcy, w których wynagrodzenie to zostało osiągnięte"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 2"
+cytat = "Przepisu ust. 1 nie stosuje się do ubezpieczonych będących pracownikami, do których wynagrodzenia nie mają zastosowania przepisy ustawy z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę"
+
+[[rachunek]]
+krok = "suma_wynagrodzen"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "12000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.suma_wynagrodzen", "krok.liczba_miesiecy"]
+wynik = "4000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "suma"
+z = ["krok.srednia"]
+wynik = "4000"
+podstawy = [2]
+
+[wynik]
+podstawa_wymiaru = "4000"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

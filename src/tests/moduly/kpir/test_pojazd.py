@@ -24,6 +24,7 @@ from eliczydlo.moduly.kpir.dane_pojazd import (
     PrzeznaczeniePojazdu,
     Przejazd,
     RozpocznijEwidencje,
+    ZakonczEwidencje,
     ZapiszLicznik,
 )
 from eliczydlo.moduly.kpir.reguly_pojazd import (
@@ -75,6 +76,7 @@ def _przejazd(
     udostepnienie: bool = False,
     licznik_wydania: int | None = None,
     licznik_zwrotu: int | None = None,
+    okno_od: date | None = None,
 ) -> Przejazd:
     return Przejazd(
         nr=nr,
@@ -88,6 +90,7 @@ def _przejazd(
         udostepnienie=udostepnienie,
         licznik_wydania=licznik_wydania,
         licznik_zwrotu=licznik_zwrotu,
+        okno_od=okno_od,
     )
 
 
@@ -215,9 +218,30 @@ def test_e16_firma_zwolniona_z_vat_odmowa_ewidencji_niepotrzebnej() -> None:
     assert blad.value.kod == "kpir.ewidencja_vat_niepotrzebna"
 
 
-def test_e17_ewidencja_z_dniem_30_04_2014_liczy() -> None:
-    dostepnosc = WYBOR_EWIDENCJA_PRZEBIEGU.dostepnosc(CZYNNA, date(2014, 4, 30))
-    assert dostepnosc.stan is Stan.LICZY
+def test_e17_ewidencja_od_30_04_2014_najstarszy_pelny_miesiac_to_maj(k: Kontekst) -> None:
+    # Ewidencja zaczyna się 30.04.2014, więc kwiecień nie jest pełnym miesiącem. Wynik to maj 2014.
+    pojazd_id = _pojazd(k)
+    kpir_pojazd.rozpocznij_ewidencje(
+        k, RozpocznijEwidencje(pojazd_id=pojazd_id, od=date(2014, 4, 30), stan_km=10_000)
+    )
+    assert kpir_pojazd.najstarszy_pelny_miesiac(k, pojazd_id, date(2014, 4, 30)) == Okres(
+        date(2014, 5, 1), date(2014, 5, 31)
+    )
+
+
+def test_najstarszy_pelny_miesiac_od_1_dnia_to_ten_miesiac(k: Kontekst) -> None:
+    pojazd_id = _pojazd(k)
+    kpir_pojazd.rozpocznij_ewidencje(
+        k, RozpocznijEwidencje(pojazd_id=pojazd_id, od=date(2014, 4, 1), stan_km=10_000)
+    )
+    assert kpir_pojazd.najstarszy_pelny_miesiac(k, pojazd_id, date(2014, 4, 1)) == Okres(
+        date(2014, 4, 1), date(2014, 4, 30)
+    )
+
+
+def test_najstarszy_pelny_miesiac_bez_ewidencji_dnia_to_brak(k: Kontekst) -> None:
+    pojazd_id = _pojazd(k)
+    assert kpir_pojazd.najstarszy_pelny_miesiac(k, pojazd_id, date(2014, 4, 30)) is None
 
 
 def test_e18_pojazd_specjalny_od_1_06_2014_liczy() -> None:
@@ -240,6 +264,36 @@ def test_e20_brak_numeru_rejestracyjnego_odmowa() -> None:
 def test_e21_numery_rosna_z_luka_po_cofnietym() -> None:
     obliczenie = _oblicz(_przebieg((_przejazd(nr=1, km=70), _przejazd(nr=3, km=50))))
     assert obliczenie.ustalenie("numery_rosnace").wartosc is True
+
+
+def test_numery_w_dwoch_oknach_jednego_okresu_rosna_osobno() -> None:
+    # Drugie okno zaczyna numerację od nowa, więc numery 1, 2 w obu oknach są poprawne. Suma 4 x 30 km daje 120.
+    okno_a = date(2026, 5, 1)
+    okno_b = date(2026, 5, 11)
+    przejazdy = (
+        _przejazd(nr=1, km=30, okno_od=okno_a),
+        _przejazd(nr=2, km=30, okno_od=okno_a),
+        _przejazd(nr=1, km=30, okno_od=okno_b),
+        _przejazd(nr=2, km=30, okno_od=okno_b),
+    )
+    obliczenie = _oblicz(_przebieg(przejazdy))
+    assert obliczenie.kwota("km_wpisy").wartosc == Decimal("120")
+    assert obliczenie.ustalenie("numery_rosnace").wartosc is True
+    assert _kompletna(obliczenie) is True
+
+
+def test_numery_malejace_w_jednym_oknie_zle_nawet_gdy_drugie_okno_dobre() -> None:
+    okno_a = date(2026, 5, 1)
+    okno_b = date(2026, 5, 11)
+    przejazdy = (
+        _przejazd(nr=2, km=30, okno_od=okno_a),
+        _przejazd(nr=1, km=30, okno_od=okno_a),
+        _przejazd(nr=1, km=30, okno_od=okno_b),
+        _przejazd(nr=2, km=30, okno_od=okno_b),
+    )
+    obliczenie = _oblicz(_przebieg(przejazdy))
+    assert obliczenie.ustalenie("numery_rosnace").wartosc is False
+    assert _kompletna(obliczenie) is False
 
 
 # --- Kilometrówka: przykłady H-01 do H-05 ---
@@ -344,6 +398,28 @@ def test_przejazd_cofniety_dwa_razy_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         kpir_pojazd.cofnij_przejazd(k, CofnijPrzejazd(przejazd_id=przejazd_id, powod="Znowu"))
     assert blad.value.kod == "kpir.przejazd_nie_czynny"
+
+
+def test_dwa_okna_w_jednym_okresie_numeruja_sie_osobno(k: Kontekst) -> None:
+    # Okno pierwsze 1.01 do 20.05, drugie od 21.05. Każde zaczyna numerację od 1. Licznik 10 000 do 10 120.
+    pojazd_id = _pojazd(k)
+    kpir_pojazd.rozpocznij_ewidencje(
+        k, RozpocznijEwidencje(pojazd_id=pojazd_id, od=date(2026, 1, 1), stan_km=10_000)
+    )
+    _dodaj(k, pojazd_id, date(2026, 5, 10), km=70)
+    kpir_pojazd.zakoncz_ewidencje(
+        k, ZakonczEwidencje(pojazd_id=pojazd_id, dzien=date(2026, 5, 20), stan_km=10_070)
+    )
+    kpir_pojazd.rozpocznij_ewidencje(
+        k, RozpocznijEwidencje(pojazd_id=pojazd_id, od=date(2026, 5, 21), stan_km=10_070)
+    )
+    _dodaj(k, pojazd_id, date(2026, 5, 25), km=50)
+    kpir_pojazd.zapisz_licznik(k, ZapiszLicznik(pojazd_id=pojazd_id, dzien=date(2026, 5, 31), stan_km=10_120))
+
+    wynik = kpir_pojazd.pokaz_przebieg(k, pojazd_id, MAJ)
+    assert [przejazd.nr for przejazd in wynik.wiersze] == [1, 1]
+    assert wynik.obliczenie.kwota("km_wpisy").wartosc == Decimal("120")
+    assert wynik.obliczenie.ustalenie("numery_rosnace").wartosc is True
 
 
 def test_rozpocznij_dla_nieistniejacego_pojazdu_odmawia(k: Kontekst) -> None:

@@ -1,0 +1,246 @@
+# Los kartoteki ZUS właściciela ze starej bazy: okresy ubezpieczenia, ulgi, zakres składek, okresy wspólnika
+# z tytułami i chorobowym, podstawy etatu, kwoty MZP i zgłoszenia wspólnika. Tabele zgodne z `los_tabel.tsv`.
+# Wiersze wakacji składkowych są w starej `ulga_skladkowa` i trafiają do oświadczeń, więc ulga ich nie przenosi.
+
+[[tabela]]
+stara = "okres_ubezpieczenia"
+nowe = ["okres_ubezpieczenia"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.osoba_id AS ubezpieczony_id,
+  o.od AS obowiazuje_od, o."do" AS obowiazuje_do, o.podstawa_zdrowotnej, o.utworzono AS utworzono_ts,
+  kwota_tekst(o.podstawa_deklarowana_gr) AS podstawa_deklarowana
+  FROM okres_ubezpieczenia o
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_ubezpieczenia' AND m.nowe_id = o.id AND m.stara_tabela = 'okres_ubezpieczenia'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+ubezpieczony_id = "CALKOWITA"
+kod_tytulu = "TEKST"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+podstawa_zdrowotnej = "TEKST"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+podstawa_deklarowana = "KWOTA"
+# Nie trafia do nowej bazy, więc nie ma sumy do kontroli; przy zgodności z etatem decyduje sprawa.
+podstawa_er_z_etatu = "TEKST"
+[tabela.nieodtworzone]
+kod_tytulu = "Stary kod ma sześć cyfr, a nowy cztery. Piątą i szóstą stary program zapisywał zamiast statusu osoby, więc przeniesienie porównuje je z `ubezpieczony` i pyta przy różnicy. Odtworzenie nie zwraca ich w tym samym kształcie."
+podstawa_er_z_etatu = "Kwota nie ma kolumny w nowej kartotece. Gdy jest, a nie ma wiersza etatu za te dni, przeniesienie pyta użytkownika; kwoty nie przenosi."
+
+[[tabela]]
+stara = "ulga_skladkowa"
+nowe = ["ulga_skladkowa"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2
+    WHERE m2.stara_tabela = 'okres_ubezpieczenia' AND m2.nowa_tabela = 'okres_ubezpieczenia'
+    AND m2.nowe_id = u.okres_ubezpieczenia_id) AS okres_ubezpieczenia_id,
+  u.rodzaj, u.od AS obowiazuje_od, u."do" AS obowiazuje_do, u.podstawa_prawna,
+  u.liczona_od, u.byly_pracodawca, u.utworzono AS utworzono_ts
+  FROM ulga_skladkowa u
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'ulga_skladkowa' AND m.nowe_id = u.id AND m.stara_tabela = 'ulga_skladkowa'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+okres_ubezpieczenia_id = "CALKOWITA"
+rodzaj = "TEKST"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+podstawa_prawna = "TEKST"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+byly_pracodawca = "CALKOWITA"
+liczona_od = "DATA"
+
+[[tabela]]
+stara = "zakres_skladek_okresu"
+nowe = ["zakres_skladek"]
+klucz = ["okres_ubezpieczenia_id", "skladka"]
+odtworzenie = """SELECT (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2
+    WHERE m2.stara_tabela = 'okres_ubezpieczenia' AND m2.nowa_tabela = 'okres_ubezpieczenia'
+    AND m2.nowe_id = z.okres_ubezpieczenia_id) AS okres_ubezpieczenia_id, z.skladka
+  FROM zakres_skladek z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zakres_skladek' AND m.nowe_id = z.id AND m.stara_tabela = 'zakres_skladek_okresu'"""
+[tabela.kolumny]
+okres_ubezpieczenia_id = "CALKOWITA"
+skladka = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "okres_wspolnika"
+nowe = ["okres_wspolnika"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, o.osoba_id AS ubezpieczony_id,
+  o.od AS obowiazuje_od, o."do" AS obowiazuje_do, o.utworzono AS utworzono_ts, o.chorobowa
+  FROM okres_wspolnika o
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_wspolnika' AND m.nowe_id = o.id AND m.stara_tabela = 'okres_wspolnika'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+ubezpieczony_id = "CALKOWITA"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+chorobowa = "CALKOWITA"
+
+[[tabela]]
+stara = "okres_wspolnika_chorobowa"
+nowe = ["okres_wspolnika_chorobowa"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2
+    WHERE m2.stara_tabela = 'okres_wspolnika' AND m2.nowa_tabela = 'okres_wspolnika'
+    AND m2.nowe_id = c.okres_wspolnika_id) AS okres_wspolnika_id,
+  c.od, c.chorobowa
+  FROM okres_wspolnika_chorobowa c
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_wspolnika_chorobowa' AND m.nowe_id = c.id AND m.stara_tabela = 'okres_wspolnika_chorobowa'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+okres_wspolnika_id = "CALKOWITA"
+od = "DATA"
+chorobowa = "CALKOWITA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wspolnik_tytul_skladek"
+nowe = ["okres_wspolnika_tytul"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2
+    WHERE m2.stara_tabela = 'okres_wspolnika' AND m2.nowa_tabela = 'okres_wspolnika'
+    AND m2.nowe_id = t.okres_wspolnika_id) AS okres_id,
+  substr(t.od, 1, 7) AS od_miesiaca, t.tytul AS tytul_skladek
+  FROM okres_wspolnika_tytul t
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_wspolnika_tytul' AND m.nowe_id = t.id AND m.stara_tabela = 'wspolnik_tytul_skladek'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+okres_id = "CALKOWITA"
+od_miesiaca = "TEKST"
+tytul_skladek = "TEKST"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "podstawa_etatu"
+nowe = ["podstawa_etatu"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, p.osoba_id AS ubezpieczony_id,
+  substr(p.od, 1, 7) AS miesiac_od, substr(p."do", 1, 7) AS miesiac_do,
+  kwota_tekst(p.kwota_gr) AS kwota, p.utworzono AS utworzono_ts
+  FROM podstawa_etatu p
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'podstawa_etatu' AND m.nowe_id = p.id AND m.stara_tabela = 'podstawa_etatu'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+ubezpieczony_id = "CALKOWITA"
+miesiac_od = "TEKST"
+miesiac_do = "TEKST"
+kwota = "KWOTA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "podstawa_mzp_roku"
+nowe = ["kwota_wpisana"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, k.osoba_id AS ubezpieczony_id,
+  CAST(substr(k.od, 1, 4) AS INTEGER) AS rok, kwota_tekst(k.kwota_gr) AS kwota, k.utworzono AS utworzono_ts
+  FROM kwota_wpisana k
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'kwota_wpisana' AND m.nowe_id = k.id AND m.stara_tabela = 'podstawa_mzp_roku'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+ubezpieczony_id = "CALKOWITA"
+rok = "CALKOWITA"
+kwota = "KWOTA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wspolnik_zgloszenie"
+nowe = ["okres_wspolnika_zgloszenie", "plik"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  (SELECT CAST(m2.stare_id AS INTEGER) FROM przeniesienie_id m2
+    WHERE m2.stara_tabela = 'okres_wspolnika' AND m2.nowa_tabela = 'okres_wspolnika'
+    AND m2.nowe_id = z.okres_wspolnika_id) AS okres_id,
+  z.rodzaj, p.sciezka, z.utworzono AS utworzono_ts
+  FROM okres_wspolnika_zgloszenie z
+  JOIN plik p ON p.id = z.plik_id
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'okres_wspolnika_zgloszenie' AND m.nowe_id = z.id AND m.stara_tabela = 'wspolnik_zgloszenie'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+okres_id = "CALKOWITA"
+rodzaj = "TEKST"
+sciezka = "TEKST"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Liczby wierszy i sumy po obu stronach, osobnym SQL. Wakacje nie wchodzą do liczby ulg, bo idą do oświadczeń.
+[[kontrola]]
+nazwa = "okresy ubezpieczenia: liczba"
+kolumny = ["okres_ubezpieczenia.id"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_ubezpieczenia"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_ubezpieczenia"
+
+[[kontrola]]
+nazwa = "okresy ubezpieczenia: podstawa zadeklarowana"
+kolumny = ["okres_ubezpieczenia.podstawa_deklarowana"]
+stary = "SELECT kwota_tekst(SUM(grosze(podstawa_deklarowana))) FROM okres_ubezpieczenia"
+nowy = "SELECT kwota_tekst(SUM(podstawa_deklarowana_gr)) FROM okres_ubezpieczenia"
+
+[[kontrola]]
+nazwa = "ulgi bez wakacji: liczba"
+kolumny = ["ulga_skladkowa.id"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM ulga_skladkowa WHERE rodzaj <> 'wakacje_skladkowe'"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM ulga_skladkowa"
+
+[[kontrola]]
+nazwa = "zakres składek okresu: liczba"
+kolumny = ["zakres_skladek_okresu.skladka"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM zakres_skladek_okresu"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM zakres_skladek WHERE okres_ubezpieczenia_id IS NOT NULL"
+
+[[kontrola]]
+nazwa = "okresy wspólnika: liczba"
+kolumny = ["okres_wspolnika.id"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_wspolnika"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_wspolnika"
+
+[[kontrola]]
+nazwa = "chorobowe wspólnika: liczba"
+kolumny = ["okres_wspolnika_chorobowa.chorobowa"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_wspolnika_chorobowa"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_wspolnika_chorobowa"
+
+[[kontrola]]
+nazwa = "tytuły wspólnika: liczba"
+kolumny = ["wspolnik_tytul_skladek.tytul_skladek"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM wspolnik_tytul_skladek"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_wspolnika_tytul"
+
+[[kontrola]]
+nazwa = "podstawy etatu: liczba"
+kolumny = ["podstawa_etatu.kwota"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM podstawa_etatu"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM podstawa_etatu"
+
+[[kontrola]]
+nazwa = "podstawy etatu: suma kwot"
+kolumny = ["podstawa_etatu.kwota"]
+stary = "SELECT kwota_tekst(SUM(grosze(kwota))) FROM podstawa_etatu"
+nowy = "SELECT kwota_tekst(SUM(kwota_gr)) FROM podstawa_etatu"
+
+[[kontrola]]
+nazwa = "podstawy MZP: liczba"
+kolumny = ["podstawa_mzp_roku.kwota"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM podstawa_mzp_roku"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM kwota_wpisana WHERE rodzaj = 'zus.podstawa_mzp' AND kod = 'podstawa' AND zrodlo = 'przeniesione'"
+
+[[kontrola]]
+nazwa = "podstawy MZP: suma kwot"
+kolumny = ["podstawa_mzp_roku.kwota"]
+stary = "SELECT kwota_tekst(SUM(grosze(kwota))) FROM podstawa_mzp_roku"
+nowy = "SELECT kwota_tekst(SUM(kwota_gr)) FROM kwota_wpisana WHERE rodzaj = 'zus.podstawa_mzp' AND kod = 'podstawa' AND zrodlo = 'przeniesione'"
+
+[[kontrola]]
+nazwa = "zgłoszenia wspólnika: liczba"
+kolumny = ["wspolnik_zgloszenie.rodzaj"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM wspolnik_zgloszenie"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM okres_wspolnika_zgloszenie"

@@ -1,0 +1,133 @@
+opis = "Jeden z trzech miesięcy ma 159 z 160 godzin, czyli co najmniej połowę czasu pracy, więc wchodzi po uzupełnieniu według stałego wynagrodzenia z umowy i zmiennych przeliczonych na obowiązujące dni: 5800 zł, a średnia z trzech miesięcy 5266,67 zł."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-02-01, do = 2027-02-28 }, stale = "4900", zmienne = "800", stale_umowne = "5000", godziny_przepracowane = "159", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "5000", zmienne = "0", stale_umowne = "5000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-04-01, do = 2027-04-30 }, stale = "5000", zmienne = "0", stale_umowne = "5000", godziny_przepracowane = "160", godziny_obowiazujace = "160", dni_przepracowane = "20", dni_obowiazujace = "20", zmienne_podobnych = "0" },
+]
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["wynagrodzenie_pelnego_miesiaca", "poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy; tu minimum nie przebija średniej."
+podstawy = [4]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy; tu minimum nie przebija średniej."
+podstawy = [4]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [4]
+
+[[fakt]]
+id = "odliczenie"
+klucz = "place.zasilek_odliczenie"
+wartosc = "0.1371"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 2 pkt 2"
+cytat = "przyjmuje się, po uzupełnieniu według zasad określonych w art. 37 ust. 2, wynagrodzenie z miesięcy, w których ubezpieczony będący pracownikiem przepracował co najmniej połowę obowiązującego go czasu pracy"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 2 pkt 1"
+cytat = "wynagrodzenie miesięczne określone w umowie o pracę lub w innym akcie, na podstawie którego powstał stosunek pracy, jeżeli wynagrodzenie przysługuje w stałej miesięcznej wysokości"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 2 pkt 2"
+cytat = "wynagrodzenie miesięczne obliczone przez podzielenie wynagrodzenia osiągniętego za przepracowane dni robocze przez liczbę dni przepracowanych i pomnożenie przez liczbę dni, które ubezpieczony będący pracownikiem był obowiązany przepracować w tym miesiącu, jeżeli przepracował choćby 1 dzień"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 1"
+cytat = "przez podzielenie wynagrodzenia osiągniętego przez ubezpieczonego będącego pracownikiem za okres, o którym mowa w art. 36 ust. 1 i 2, przez liczbę miesięcy, w których wynagrodzenie to zostało osiągnięte"
+
+[[rachunek]]
+krok = "zmienne_na_dzien"
+dzialanie = "iloraz"
+z = ["dane.miesiace.0.zmienne", "dane.miesiace.0.dni_przepracowane"]
+wynik = "40"
+podstawy = [3]
+
+[[rachunek]]
+krok = "czesc_zmienna"
+dzialanie = "iloczyn"
+z = ["krok.zmienne_na_dzien", "dane.miesiace.0.dni_obowiazujace"]
+wynik = "800"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wynagrodzenie.2027-02"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale_umowne", "krok.czesc_zmienna"]
+wynik = "5800"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "suma_wynagrodzen"
+dzialanie = "suma"
+z = ["krok.wynagrodzenie.2027-02", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "15800"
+podstawy = [4]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["krok.wynagrodzenie.2027-02", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "3"
+podstawy = [4]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.suma_wynagrodzen", "krok.liczba_miesiecy"]
+wynik = "5266.666666666666666666666667"
+podstawy = [4]
+
+[wynik]
+podstawa_wymiaru = "5266.666666666666666666666667"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

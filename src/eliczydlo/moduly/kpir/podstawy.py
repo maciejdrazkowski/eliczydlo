@@ -8,6 +8,7 @@ from eliczydlo.silnik.podstawa import Podstawa
 PIT_24A_1 = Podstawa("DU/1991/350", "art. 24a ust. 1")
 PIT_24A_1E = Podstawa("DU/1991/350", "art. 24a ust. 1e")
 PIT_24A_3 = Podstawa("DU/1991/350", "art. 24a ust. 3")
+PIT_24_2 = Podstawa("DU/1991/350", "art. 24 ust. 2")
 
 # Granica błędów w księdze, rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów.
 R_4_4 = Podstawa("DU/2025/1299", "§ 4 ust. 4 pkt 1")
@@ -23,6 +24,8 @@ R_22_5 = Podstawa("DU/2025/1299", "§ 22 ust. 5")
 R_22_8 = Podstawa("DU/2025/1299", "§ 22 ust. 8")
 # Wskaźnik kosztów ubocznych zakupu, objaśnienia do podatkowej księgi przychodów i rozchodów.
 OBJ_21 = Podstawa("DU/2025/1299", "zał. 1 poz. 21")
+OBJ_22 = Podstawa("DU/2025/1299", "zał. 1 poz. 22")
+OBJ19_22 = Podstawa("DU/2019/2544", "zał. 1 poz. 22")
 
 # Stawki z Wykazu i ich zmiana: podwyższenie (ust. 2 do 4), obniżenie (ust. 5), jeden współczynnik (ust. 6),
 # ryczałt (ust. 8 pkt 2) i termin decyzji (ust. 9).
@@ -85,3 +88,28 @@ PIT_22N_4 = Podstawa("DU/1991/350", "art. 22n ust. 4")
 # nie wymaga prowadzenia księgi (art. 24a ust. 3 pkt 4).
 PIT_24A_3_4A = Podstawa("DU/1991/350", "art. 24a ust. 3 pkt 4 lit. a")
 PIT_24A_3_4B = Podstawa("DU/1991/350", "art. 24a ust. 3 pkt 4 lit. b")
+
+# Zawieszenie działalności: składniki nie podlegają amortyzacji od miesiąca po zawieszeniu (art. 22c pkt 5).
+PIT_22C_5 = Podstawa("DU/1991/350", "art. 22c pkt 5")
+
+# Odpisy liniowe: początek od miesiąca po wprowadzeniu, koniec w miesiącu zrównania albo zbycia (art. 22h ust. 1 pkt 1),
+# sezon (pkt 3), ujawnienie (pkt 4) i limit pierwszego roku przy ratach (ust. 4).
+PIT_22H_1_1 = Podstawa("DU/1991/350", "art. 22h ust. 1 pkt 1")
+PIT_22H_1_3 = Podstawa("DU/1991/350", "art. 22h ust. 1 pkt 3")
+PIT_22H_1_4 = Podstawa("DU/1991/350", "art. 22h ust. 1 pkt 4")
+PIT_22H_4 = Podstawa("DU/1991/350", "art. 22h ust. 4")
+
+# Indywidualna stawka: okres nie krótszy niż ustawowy, warunki używania i ulepszenia, budynki i inwestycje w obcych
+# środkach (art. 22j ust. 1 do 4).
+PIT_22J_1 = Podstawa("DU/1991/350", "art. 22j ust. 1")
+PIT_22J_1_1 = Podstawa("DU/1991/350", "art. 22j ust. 1 pkt 1")
+PIT_22J_1_2 = Podstawa("DU/1991/350", "art. 22j ust. 1 pkt 2")
+PIT_22J_1_3 = Podstawa("DU/1991/350", "art. 22j ust. 1 pkt 3")
+PIT_22J_1_3_A = Podstawa("DU/1991/350", "art. 22j ust. 1 pkt 3 lit. a")
+PIT_22J_1_3_B = Podstawa("DU/1991/350", "art. 22j ust. 1 pkt 3 lit. b")
+PIT_22J_1_4 = Podstawa("DU/1991/350", "art. 22j ust. 1 pkt 4")
+PIT_22J_2_1 = Podstawa("DU/1991/350", "art. 22j ust. 2 pkt 1")
+PIT_22J_2_2 = Podstawa("DU/1991/350", "art. 22j ust. 2 pkt 2")
+PIT_22J_3_1 = Podstawa("DU/1991/350", "art. 22j ust. 3 pkt 1")
+PIT_22J_3_2 = Podstawa("DU/1991/350", "art. 22j ust. 3 pkt 2")
+PIT_22J_4 = Podstawa("DU/1991/350", "art. 22j ust. 4")

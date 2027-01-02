@@ -41,6 +41,16 @@ from eliczydlo.moduly.ksiegi.usluga_dekret import (
     zapisz_dekret,
     zatwierdz_roboczy,
 )
+from eliczydlo.moduly.ksiegi.usluga_dekretacja import (
+    KODY_ODMOW as KODY_ODMOW_DEKRETACJI,
+    cofnij_dekret_listy_plac,
+    cofnij_dekret_sprzedazy,
+    dekrety_sprzedazy,
+    dekrety_zakupow,
+    zadekretuj_liste_plac_w_transakcji,
+    zadekretuj_sprzedaz,
+    zadekretuj_zaliczke,
+)
 from eliczydlo.moduly.ksiegi.reguly_dekret import KODY_ODMOW as KODY_ODMOW_REGUL_DEKRETU
 from eliczydlo.moduly.ksiegi.usluga_pozycje import (
     KODY_ODMOW as KODY_ODMOW_POZYCJI,
@@ -105,6 +115,15 @@ from eliczydlo.moduly.ksiegi.usluga_waluty import (
     wycen_waluty,
     wycena_w_wyniku,
 )
+from eliczydlo.moduly.ksiegi.usluga_uklad import (
+    KODY_ODMOW as KODY_ODMOW_UKLADU,
+    pokaz_sprawozdanie,
+    salda_pozycji,
+    sprawozdanie_finansowe,
+    sprawozdanie_wydruk,
+    wielkosci_bilansowe,
+    zapisz_porownawcze,
+)
 from eliczydlo.moduly.ksiegi.usluga_wydruk import wydruk_ksiegi
 
 # Kody odmów, które moduł zgłasza sam. Kod z bazy (`baza.okres_zamkniety`) należy do silnika bazy.
@@ -128,12 +147,14 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_POLITYKI,
     *KODY_ODMOW_POZYCJI,
     *KODY_ODMOW_DEKRETU,
+    *KODY_ODMOW_DEKRETACJI,
     *KODY_ODMOW_REGUL_DEKRETU,
     *KODY_ODMOW_ROZLICZENIA,
     *KODY_ODMOW_ROZRACHUNKOW,
     *KODY_ODMOW_ZESTAWIENIA,
     *KODY_ODMOW_INWENTARYZACJI,
     *KODY_ODMOW_WALUT,
+    *KODY_ODMOW_UKLADU,
 )
 
 __all__ = [
@@ -162,6 +183,13 @@ __all__ = [
     "wprowadz_bilans_otwarcia",
     "wycofaj_konto",
     "zapisz_dekret",
+    "cofnij_dekret_listy_plac",
+    "cofnij_dekret_sprzedazy",
+    "dekrety_sprzedazy",
+    "dekrety_zakupow",
+    "zadekretuj_liste_plac_w_transakcji",
+    "zadekretuj_sprzedaz",
+    "zadekretuj_zaliczke",
     "zapisz_rate",
     "zapisz_rezerwe_kosztu",
     "zatwierdz_roboczy",
@@ -213,4 +241,10 @@ __all__ = [
     "kurs_operacji",
     "wycen_waluty",
     "wycena_w_wyniku",
+    "pokaz_sprawozdanie",
+    "salda_pozycji",
+    "sprawozdanie_finansowe",
+    "sprawozdanie_wydruk",
+    "wielkosci_bilansowe",
+    "zapisz_porownawcze",
 ]

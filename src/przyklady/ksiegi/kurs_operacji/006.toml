@@ -1,0 +1,72 @@
+opis = "Pozostała operacja w walucie: 10,10 jednostek po średnim kursie 4,2505 z 9.12 daje 42,93 zł, bo 42,93005 zaokrągla się w dół."
+na_dzien = 2026-12-10
+brak = ["kurs_zastosowany"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZOSTALA"
+dzien_operacji = 2026-12-10
+kwota_waluty = "10.10"
+kurs_sredni = "4.2505"
+data_kursu = 2026-12-09
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 2 pkt 2"
+cytat = "średnim ogłoszonym dla danej waluty przez Narodowy Bank Polski z dnia poprzedzającego ten dzień"
+
+[[rachunek]]
+krok = "kurs_sprzed_operacji"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.data_kursu", "dane.dzien_operacji"]
+wynik = "true"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_waluty"
+dzialanie = "przyjmij"
+z = ["dane.kwota_waluty"]
+wynik = "10.10"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs"
+dzialanie = "przyjmij"
+z = ["dane.kurs_sredni"]
+wynik = "4.2505"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluty", "krok.kurs"]
+wynik = "42.930050"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_surowa"]
+wynik = "42.93"
+podstawy = [1]
+
+[wynik]
+wartosc = "42.93"
+
+[ustalenia]
+kurs_sprzed_operacji = true
+kurs_rodzaj = "SREDNI"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź liczenia, nie wchodzi do kwoty"
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

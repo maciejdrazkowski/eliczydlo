@@ -1,0 +1,23 @@
+pytanie = "Ile wynoszą koszty uzyskania przychodów i dochód albo strata z KPiR za rok, gdy spis początkowy i końcowy są znane? Wynik jest w złotych z groszami."
+dzien = "dzien_zdarzenia"
+
+[pola]
+przychod = "przychód roku z księgi, czyli sprzedaż i pozostałe przychody, w złotych z groszami"
+spis_poczatkowy = "wartość spisu otwierającego rok, w złotych z groszami; zero, gdy spis jest pusty"
+zakup_towarow = "zakup towarów i materiałów roku z kolumny 12, w złotych z groszami"
+koszty_uboczne = "koszty uboczne zakupu roku z kolumny 13, w złotych z groszami"
+spis_koncowy = "wartość spisu zamykającego rok albo dzień likwidacji, w złotych z groszami"
+razem_wydatki = "wynagrodzenia i pozostałe wydatki roku, w złotych z groszami"
+natura = "część wynagrodzeń wypłacona w naturze, która nie jest kosztem, w złotych z groszami"
+
+[kwoty]
+koszty_razem = "koszty uzyskania przychodów roku: towary zużyte, pozostałe wydatki bez części w naturze"
+dochod = "dochód roku; ujemny wynik to strata"
+
+[ustalenia]
+strata = "przychód mniejszy od kosztów daje ujemny dochód, który zmniejsza przychód z tego źródła"
+
+[odmowy]
+"kpir.brak_spisu_poczatkowego" = "rok nie ma spisu otwierającego, więc nie wiadomo, od czego liczy się zużycie towarów"
+"kpir.brak_spisu_zamykajacego" = "rok nie ma spisu na koniec roku albo na dzień likwidacji; pole wskazuje rok"
+"kpir.brak_ksiegi" = "w roku firma nie prowadziła KPiR, więc dochodu z tej księgi nie ma"

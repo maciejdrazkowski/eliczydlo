@@ -1,0 +1,129 @@
+opis = "Pracownik bez pełnych miesięcy ma wynagrodzenie za pełny miesiąc 4271,355 zł, równe minimum po odliczeniu, więc podstawą jest ta kwota."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = []
+wynagrodzenie_pelnego_miesiaca = "4271.355"
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "miesiace"
+powod = "Brak miesięcy z wynagrodzeniem, podstawę daje wynagrodzenie za pełny miesiąc (art. 37 ust. 1)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [2]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [2]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [4]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Wybiera, że minimum art. 45 ust. 1 wchodzi do podstawy."
+podstawy = [4]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [5]
+
+[[fakt]]
+id = "odliczenie"
+klucz = "place.zasilek_odliczenie"
+wartosc = "0.1371"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 1"
+cytat = "Jeżeli niezdolność do pracy powstała przed upływem pełnego miesiąca kalendarzowego ubezpieczenia chorobowego, podstawę wymiaru zasiłku chorobowego stanowi wynagrodzenie, które ubezpieczony będący pracownikiem osiągnąłby, gdyby pracował pełny miesiąc kalendarzowy."
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 42 ust. 2"
+cytat = "Składniki wynagrodzenia, o których mowa w ust. 1, przysługujące za okresy kwartalne, wlicza się do przeciętnego miesięcznego wynagrodzenia przyjmowanego do ustalenia podstawy wymiaru zasiłku chorobowego"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 1"
+cytat = "Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę, po odliczeniu kwoty odpowiadającej 13,71 % tego wynagrodzenia."
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "suma"
+z = ["dane.wynagrodzenie_pelnego_miesiaca"]
+wynik = "4271.355"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_przed_minimum"
+dzialanie = "suma"
+z = ["krok.srednia"]
+wynik = "4271.355"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "wspolczynnik_odliczenia"
+dzialanie = "roznica"
+z = ["krok.jeden", "fakt.odliczenie"]
+wynik = "0.8629"
+podstawy = [4]
+
+[[rachunek]]
+krok = "minimum"
+dzialanie = "iloczyn"
+z = ["fakt.minimalne", "krok.wspolczynnik_odliczenia"]
+wynik = "4271.355"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "wieksza"
+z = ["krok.podstawa_przed_minimum", "krok.minimum"]
+wynik = "4271.355"
+podstawy = [3]
+
+[wynik]
+podstawa_wymiaru = "4271.355"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

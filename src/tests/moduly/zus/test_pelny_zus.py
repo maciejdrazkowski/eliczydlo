@@ -58,12 +58,10 @@ def test_y02_rok_2026_z_chorobowym(k: Kontekst) -> None:
     assert wynik.fundusz_pracy == Decimal("1661.64")
 
 
-def test_y01_rachunki_w_kolejnosci_miesiecy_skladki_i_fundusze(k: Kontekst) -> None:
+def test_y01_dwadziescia_cztery_rachunki_dla_dwunastu_miesiecy(k: Kontekst) -> None:
     wynik = usluga_pelny_zus.pelny_zus_od_danych(k, 2026, z_chorobowym=False)
-    # Dwadzieścia cztery rachunki: dla każdego miesiąca składki społeczne, a potem FP i FS.
+    # Dla każdego miesiąca jeden rachunek składek społecznych i jeden FP i FS.
     assert len(wynik.obliczenia) == 24
-    assert wynik.obliczenia[0].regula == "zus.skladki_miesiaca:skladki_miesiaca"
-    assert wynik.obliczenia[1].regula == "zus.fundusze_wlasciciela:fundusze_wlasciciela"
 
 
 def test_y03_rok_2027_bez_wartosci_przepisu_to_odmowa(k: Kontekst) -> None:

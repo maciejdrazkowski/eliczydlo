@@ -1,0 +1,25 @@
+opis = "Krok N03-2-4, przykład 003: ruchomość 25 001,00 zł, okres 36."
+na_dzien = 2026-03-10
+brak = ["wydatki_na_ulepszenie", "oddano_pierwszy_raz"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RUCHOMOSC"
+pierwszy_raz = true
+uzywany_miesiecy = 6
+wartosc_poczatkowa = "25001.00"
+data_wprowadzenia = 2026-03-10
+okres_miesiecy = 36
+
+
+[wynik]
+stawka = "0.3333333333333333333333333333"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

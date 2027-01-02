@@ -1,0 +1,22 @@
+opis = "Krok N03-2-5, przykład 001: 9 999,00 zł, przyjęcie 20.04.2026, okres kwiecień 2026."
+na_dzien = 2026-04-20
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "9999.00"
+suma_odpisow = "0"
+data_przyjecia = 2026-04-20
+okres = { od = 2026-04-01, do = 2026-04-30 }
+
+
+[wynik]
+odpis = "9999.00"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

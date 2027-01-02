@@ -1,0 +1,209 @@
+opis = "Spółka z o.o., wspólnik płaci za siebie: składka 138,47 zł tak samo jak w JDG."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+podstawa_er = "5652.00"
+inne_podstawy = "0"
+dni_podstawy = "31"
+er_obowiazkowe = true
+zwolniony = false
+plec = "MEZCZYZNA"
+data_urodzenia = 1985-03-10
+[dane.miesiac]
+od = 2026-12-01
+do = 2026-12-31
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9"
+cytat = "jest obowiązany opłacać składki za pracowników na Fundusz Gwarantowanych Świadczeń Pracowniczych"
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 10"
+cytat = "Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 1"
+cytat = "wynoszących w przeliczeniu na okres miesiąca co najmniej minimalne wynagrodzenie za pracę"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 1 pkt 4 lit. o"
+cytat = "osób zwolnionych z opłacania składek na własne obowiązkowe ubezpieczenia emerytalne i rentowe"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 261"
+cytat = "które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 2"
+cytat = "obowiązek opłacania składek na Fundusz Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru składek"
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2026 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł."
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 25"
+cytat = "ustala się wysokość obowiązkowej składki na Fundusz Pracy, która wynosi 1,0 %"
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 26"
+cytat = "ustala się wysokość obowiązkowej składki na Fundusz Solidarnościowy, która wynosi 1,45 %"
+
+[[podstawa]]
+eli = "DU/2018/2192"
+jednostka = "art. 5 ust. 2"
+cytat = "płatnik składek oblicza łącznie ze składkami na Fundusz Pracy"
+
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.fp_wiek_mezczyzny"
+wartosc = "60"
+podstawy = [5]
+
+[[fakt]]
+id = "min"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4806"
+podstawy = [7]
+
+[[fakt]]
+id = "fp"
+klucz = "rdzen.fp_stawka"
+wartosc = "0.010"
+podstawy = [8]
+
+[[fakt]]
+id = "fs"
+klucz = "rdzen.fs_stawka"
+wartosc = "0.0145"
+podstawy = [9]
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "zero"
+z = ["dane.miesiac.od"]
+wynik = "0"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "er"
+dzialanie = "przyjmij"
+z = ["dane.er_obowiazkowe"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolniony"
+dzialanie = "przyjmij"
+z = ["dane.zwolniony"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "plec_wieku"
+dzialanie = "przyjmij"
+z = ["dane.plec"]
+wynik = "MEZCZYZNA"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wiek_osiagniety"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "fakt.wiek"]
+wynik = 2045-03-10
+podstawy = [5]
+
+[[rachunek]]
+krok = "bez_fp_ze_wzgledu_na_wiek"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.wiek_osiagniety", "dane.miesiac.od"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_miesiaca"
+dzialanie = "dni"
+z = ["dane.miesiac.od", "dane.miesiac.do"]
+wynik = "31"
+podstawy = [6]
+
+[[rachunek]]
+krok = "prog_dni"
+dzialanie = "iloczyn"
+z = ["fakt.min", "dane.dni_podstawy"]
+wynik = "148986"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_surowy"
+dzialanie = "iloraz"
+z = ["krok.prog_dni", "krok.dni_miesiaca"]
+wynik = "4806"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.prog_surowy"]
+wynik = "4806.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_laczna"
+dzialanie = "suma"
+z = ["dane.podstawa_er", "dane.inne_podstawy"]
+wynik = "5652.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponizej"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.podstawa_laczna", "krok.prog"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
+krok = "stopa"
+dzialanie = "suma"
+z = ["fakt.fp", "fakt.fs"]
+wynik = "0.0245"
+podstawy = [8, 9]
+
+[[rachunek]]
+krok = "surowa"
+dzialanie = "iloczyn"
+z = ["dane.podstawa_er", "krok.stopa"]
+wynik = "138.474000"
+podstawy = [10]
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.surowa"]
+wynik = "138.47"
+podstawy = [10]
+
+[ustalenia]
+bez_fp_ze_wzgledu_na_wiek = false
+
+[wynik]
+fgsp = "0"
+fp_fs = "138.47"
+[autor]
+sesja = "234-P3-N07-2-2"
+dzien = 2027-01-02

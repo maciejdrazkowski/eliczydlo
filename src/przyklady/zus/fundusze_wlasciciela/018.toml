@@ -1,0 +1,103 @@
+opis = "Grudzień 2025: przed 1.01.2026 nie ma reguły funduszy właściciela, odmowa."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa_er = "5652.00"
+inne_podstawy = "0"
+dni_podstawy = "31"
+er_obowiazkowe = true
+zwolniony = false
+[dane.miesiac]
+od = 2025-12-01
+do = 2025-12-31
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9"
+cytat = "jest obowiązany opłacać składki za pracowników na Fundusz Gwarantowanych Świadczeń Pracowniczych"
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 10"
+cytat = "Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 1"
+cytat = "wynoszących w przeliczeniu na okres miesiąca co najmniej minimalne wynagrodzenie za pracę"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 1 pkt 4 lit. o"
+cytat = "osób zwolnionych z opłacania składek na własne obowiązkowe ubezpieczenia emerytalne i rentowe"
+
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "zero"
+z = ["dane.miesiac.od"]
+wynik = "0"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "er"
+dzialanie = "przyjmij"
+z = ["dane.er_obowiazkowe"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolniony"
+dzialanie = "przyjmij"
+z = ["dane.zwolniony"]
+wynik = false
+podstawy = [4]
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.miesiac.od"]
+podstawy = [3]
+
+[[pominiete]]
+pole = "podstawa_er"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+
+[[pominiete]]
+pole = "inne_podstawy"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+
+[[pominiete]]
+pole = "dni_podstawy"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+
+[[pominiete]]
+pole = "er_obowiazkowe"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+
+[[pominiete]]
+pole = "plec"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Reguła funduszy właściciela zaczyna się 1.01.2026, więc dane tego miesiąca nie są czytane."
+podstawy = [3]
+[autor]
+sesja = "234-P3-N07-2-2"
+dzien = 2027-01-02

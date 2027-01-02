@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.kpir.dane_srodki import DaneStawkiWykazu, RodzajPodwyzszenia
+from eliczydlo.moduly.kpir.dane_srodki import (
+    DaneStawkiIndywidualnej,
+    DaneStawkiWykazu,
+    RodzajIndywidualny,
+    RodzajPodwyzszenia,
+)
 from eliczydlo.moduly.kpir.podstawy import (
     PIT_22I_2,
     PIT_22I_2_1A,
@@ -18,7 +24,18 @@ from eliczydlo.moduly.kpir.podstawy import (
     PIT_22I_6,
     PIT_22I_8_2,
     PIT_22I_9,
+    PIT_22J_1,
+    PIT_22J_1_3,
+    PIT_22J_1_3_A,
+    PIT_22J_1_3_B,
+    PIT_22J_1_4,
+    PIT_22J_2_1,
+    PIT_22J_2_2,
+    PIT_22J_3_1,
+    PIT_22J_3_2,
+    PIT_22J_4,
 )
+from eliczydlo.moduly.kpir.reguly_srodki_wspolne import odpisy_pit
 from eliczydlo.silnik.firma import Forma, Ksiega
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
@@ -46,6 +63,10 @@ KODY_ODMOW: tuple[str, ...] = (
     "kpir.stawka_zly_miesiac",
     "kpir.stawka_za_pozno",
     "kpir.stawka_ryczalt",
+    "kpir.indywidualna_nie_pierwszy",
+    "kpir.indywidualna_warunki",
+    "kpir.indywidualna_brak_daty",
+    "kpir.okres_za_krotki",
 )
 
 
@@ -325,3 +346,154 @@ WYBOR_STAWKI_WYKAZU = Wybor[DaneStawkiWykazu](
 )
 
 WYBORY: tuple[Wybor[DaneStawkiWykazu], ...] = (WYBOR_STAWKI_WYKAZU,)
+
+
+# Indywidualna stawka (art. 22j): okres nie krótszy niż ustawowy, dla ruchomości i budynków, których warunki
+# używania albo ulepszenia są spełnione. Inwestycje w obcych środkach trwałych (ust. 4) nie mają tych warunków.
+OD_INDYWIDUALNEJ = date(2025, 1, 9)
+KLUCZ_OKRES_INDYWIDUALNY = "kpir.okres_indywidualny"
+INWESTYCJE_INDYWIDUALNE = (
+    RodzajIndywidualny.INWESTYCJA_BUDYNEK,
+    RodzajIndywidualny.INWESTYCJA_RUCHOMOSC,
+    RodzajIndywidualny.INWESTYCJA_TRANSPORT,
+)
+BUDYNKI_INDYWIDUALNE = (
+    RodzajIndywidualny.BUDYNEK,
+    RodzajIndywidualny.BUDYNEK_KROTKI,
+    RodzajIndywidualny.BUDYNEK_NIEMIESZKALNY,
+)
+
+
+def _pelne_lata(od: date, do: date) -> int:
+    # Rocznica w dniu wprowadzenia liczy się jako pełny rok, więc porównuje się dni w roku.
+    lata = do.year - od.year
+    if (do.month, do.day) < (od.month, od.day):
+        lata -= 1
+    return lata
+
+
+def _okres_minimalny(r: Rachunek, d: DaneStawkiIndywidualnej, wartosc: Kwota) -> Kwota:
+    match d.rodzaj:
+        case RodzajIndywidualny.RUCHOMOSC | RodzajIndywidualny.INWESTYCJA_RUCHOMOSC:
+            return r.wiersz_tabeli(KLUCZ_OKRES_INDYWIDUALNY, kwota=wartosc, jako="okres_wartosci").kwota("miesiace")
+        case RodzajIndywidualny.TRANSPORT | RodzajIndywidualny.INWESTYCJA_TRANSPORT:
+            return r.przepis("kpir.okres_transport", jako="okres_transportu")
+        case RodzajIndywidualny.BUDYNEK | RodzajIndywidualny.BUDYNEK_KROTKI | RodzajIndywidualny.INWESTYCJA_BUDYNEK:
+            if d.rodzaj is RodzajIndywidualny.BUDYNEK:
+                lata = r.przepis("kpir.okres_budynek", jako="okres_budynku")
+                przepisy: tuple[Podstawa, ...] = (PIT_22J_1_3,)
+            elif d.rodzaj is RodzajIndywidualny.BUDYNEK_KROTKI:
+                lata = r.przepis("kpir.okres_budynek_krotki", jako="okres_budynku_krotkiego")
+                przepisy = (PIT_22J_1_3_A, PIT_22J_1_3_B)
+            else:
+                lata = r.przepis("kpir.okres_inwestycja_budynek", jako="okres_inwestycji_budynku")
+                przepisy = (PIT_22J_4,)
+            miesiace = r.przepis("kpir.miesiace_w_roku", jako="miesiace_okresu")
+            return r.iloczyn("okres_minimalny_budynku", "Okres minimalny budynku w miesiącach", miesiace, lata,
+                             przepisy=przepisy)
+        case RodzajIndywidualny.BUDYNEK_NIEMIESZKALNY:
+            if d.oddano_pierwszy_raz is None:
+                raise Odmowa(
+                    "kpir.indywidualna_brak_daty",
+                    "Brakuje dnia pierwszego oddania budynku do używania.",
+                    "Wpisz ten dzień.",
+                    pole="oddano_pierwszy_raz",
+                    przepisy=(PIT_22J_1_4,),
+                )
+            pelne = r.dana(
+                "pelne_lata", "Pełne lata od pierwszego oddania",
+                Decimal(_pelne_lata(d.oddano_pierwszy_raz, d.data_wprowadzenia)), Jednostka.LATA,
+            )
+            czterdziesci = r.przepis("kpir.okres_budynek_niemieszkalny", jako="okres_niemieszkalnego")
+            pozostale = r.roznica(
+                "okres_po_pelnych_latach", "Okres po odliczeniu pełnych lat", czterdziesci, pelne,
+                przepisy=(PIT_22J_1_4,),
+            )
+            minimum = r.przepis("kpir.okres_budynek_niemieszkalny_min", jako="okres_niemieszkalnego_min")
+            lata = r.wieksza(
+                "najkrotszy_okres_lat", "Najkrótszy okres, nie mniej niż 10 lat", pozostale, minimum,
+                przepisy=(PIT_22J_1_4,),
+            )
+            miesiace = r.przepis("kpir.miesiace_w_roku", jako="miesiace_okresu")
+            return r.iloczyn(
+                "okres_minimalny_budynku", "Okres minimalny budynku w miesiącach", miesiace, lata,
+                przepisy=(PIT_22J_1_4,),
+            )
+        case _:
+            raise ValueError(f"Nieznany rodzaj indywidualny: {d.rodzaj}.")
+
+
+def stawka_indywidualna(r: Rachunek, d: DaneStawkiIndywidualnej) -> Obliczenie:
+    """Stawka indywidualna z okresu amortyzacji, art. 22j ust. 1 do 4."""
+    inwestycja = d.rodzaj in INWESTYCJE_INDYWIDUALNE
+    # Ust. 4 nie wymaga, by składnik był po raz pierwszy wprowadzony do ewidencji, więc inwestycje tego nie sprawdzają.
+    if not inwestycja and not d.pierwszy_raz:
+        raise Odmowa(
+            "kpir.indywidualna_nie_pierwszy",
+            "Stawkę indywidualną można ustalić tylko przy pierwszym wprowadzeniu do ewidencji.",
+            "Użyj stawki z Wykazu.",
+            pole="pierwszy_raz",
+            przepisy=(PIT_22J_1,),
+        )
+    wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa", d.wartosc_poczatkowa, Jednostka.ZL)
+    if not inwestycja:
+        budynek = d.rodzaj in BUDYNKI_INDYWIDUALNE
+        if budynek:
+            prog_uzywania = r.przepis("kpir.uzywany_budynek", jako="prog_uzywania")
+            udzial = r.przepis("kpir.ulepszony_budynek", jako="prog_ulepszenia")
+            przepis_uzywania, przepis_ulepszenia = PIT_22J_3_1, PIT_22J_3_2
+        else:
+            prog_uzywania = r.przepis("kpir.uzywany_ruchomosc", jako="prog_uzywania")
+            udzial = r.przepis("kpir.ulepszony_ruchomosc", jako="prog_ulepszenia")
+            przepis_uzywania, przepis_ulepszenia = PIT_22J_2_1, PIT_22J_2_2
+        uzywany = False
+        if d.uzywany_miesiecy is not None:
+            miesiace_uzywania = r.dana(
+                "uzywany_miesiecy", "Miesiące używania przed nabyciem", Decimal(d.uzywany_miesiecy), Jednostka.MIESIACE,
+            )
+            uzywany = r.porownaj(
+                "uzywany_dosc", "Używany co najmniej tyle miesięcy", miesiace_uzywania, Relacja.NIE_MNIEJSZE,
+                prog_uzywania, (przepis_uzywania,),
+            )
+        ulepszony = False
+        if d.wydatki_na_ulepszenie is not None:
+            wydatki = r.dana(
+                "wydatki_na_ulepszenie", "Wydatki na ulepszenie", d.wydatki_na_ulepszenie, Jednostka.ZL,
+            )
+            minimum_ulepszenia = r.iloczyn(
+                "minimum_ulepszenia", "Udział wartości początkowej", wartosc, udzial, przepisy=(przepis_ulepszenia,),
+            )
+            ulepszony = r.porownaj(
+                "ulepszony_dosc", "Ulepszony co najmniej w podanym udziale", wydatki, Relacja.NIE_MNIEJSZE,
+                minimum_ulepszenia, (przepis_ulepszenia,),
+            )
+        if not (uzywany or ulepszony):
+            raise Odmowa(
+                "kpir.indywidualna_warunki",
+                "Składnik nie spełnia warunków używanego ani ulepszonego.",
+                "Podaj okres używania albo wydatki na ulepszenie lub użyj stawki z Wykazu.",
+                pole="uzywany_miesiecy",
+                przepisy=(PIT_22J_1,),
+            )
+    okres = r.dana("okres_miesiecy", "Okres amortyzacji", Decimal(d.okres_miesiecy), Jednostka.MIESIACE)
+    najkrotszy = _okres_minimalny(r, d, wartosc)
+    if not r.porownaj(
+        "okres_dozwolony", "Okres nie krótszy niż ustawowy", okres, Relacja.NIE_MNIEJSZE, najkrotszy, (PIT_22J_1,),
+    ):
+        raise Odmowa(
+            "kpir.okres_za_krotki",
+            "Wybrany okres amortyzacji jest krótszy niż dozwolony.",
+            "Wpisz okres nie krótszy niż wskazany.",
+            pole="okres_miesiecy",
+            przepisy=(PIT_22J_1,),
+        )
+    miesiace_w_roku = r.przepis("kpir.miesiace_w_roku", jako="miesiace_w_roku")
+    stawka = r.iloraz("stawka", "Stawka amortyzacji", miesiace_w_roku, okres, przepisy=(PIT_22J_1,))
+    return r.wynik(stawka, najkrotszy)
+
+
+WYBOR_STAWKI_INDYWIDUALNEJ = Wybor[DaneStawkiIndywidualnej](
+    klucz="kpir.stawka_indywidualna",
+    od=OD_INDYWIDUALNEJ,
+    wiersze=odpisy_pit(stawka_indywidualna, Okno(OD_INDYWIDUALNEJ, None)),
+)

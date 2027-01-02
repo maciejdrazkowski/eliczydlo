@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
+from dataclasses import dataclass
 from enum import Enum
 from typing import Final
 
@@ -19,10 +20,16 @@ from eliczydlo.moduly.place.dane_nieobecnosci import (
 from eliczydlo.moduly.place.dane_platnik import Wyplacajacy
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.baza.klasy import SqlWartosc
+from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import na_grosze, z_groszy
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 
 _TABELA: Final = "zasilek_nieobecnosc"
+TABELA: Final = _TABELA
+TABELA_WNIOSKU: Final = "wniosek_wyrownania_macierzynskiego"
+# Wiersz 315 to wyrównanie z wniosku. Sprawdzanie nakładania go nie obejmuje.
+_KOD_WYROWNANIA: Final = KodNieobecnosci.K315.value
 # Wiersz cofnięty i wiersz cofający (z `cofa_id`) nie są czynne.
 _CZYNNY: Final = "z.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM zasilek_nieobecnosc AS c WHERE c.cofa_id = z.id)"
 # Kolejność jak w `_Surowy`. Nazwy w cudzysłowie, bo `do` to słowo kluczowe SQL.
@@ -210,6 +217,145 @@ def poprzednia_podstawa(
     if podstawa is None:
         return None
     return PoprzedniaPodstawa(koniec=date.fromisoformat(koniec), podstawa=Decimal(podstawa))
+
+
+def wiersz_po_id(conn: sqlite3.Connection, wiersz_id: int) -> WierszNieobecnosci | None:
+    """Wiersz o tym numerze, także cofnięty i cofający. Nie filtruje czynności."""
+    surowy: _Surowy | None = conn.execute(
+        f"SELECT {_WYBOR} FROM {_TABELA} AS z WHERE z.id = ?", (wiersz_id,)
+    ).fetchone()
+    return None if surowy is None else _z_wiersza(surowy)
+
+
+def czynny(conn: sqlite3.Connection, wiersz_id: int) -> bool:
+    return conn.execute(f"SELECT 1 FROM {_TABELA} AS z WHERE z.id = ? AND {_CZYNNY}", (wiersz_id,)).fetchone() is not None
+
+
+def sprawdz_nakladanie(k: Kontekst, umowa_id: int, okres: Okres) -> None:
+    """Odmowa, gdy okres ma wspólny dzień z czynnym wierszem tej umowy (poza 315) albo z 331 z listy, której nie zastąpiła korekta."""
+    zasilek = k.conn.execute(
+        f'SELECT 1 FROM {_TABELA} AS z WHERE {_CZYNNY} AND z.umowa_placowa_id = ? AND z.kod <> ? '
+        'AND z."od" <= ? AND z."do" >= ? LIMIT 1',
+        (umowa_id, _KOD_WYROWNANIA, okres.do.isoformat(), okres.od.isoformat()),
+    ).fetchone()
+    lista = k.conn.execute(
+        'SELECT 1 FROM lista_plac_nieobecnosc AS n JOIN lista_plac AS l ON l.id = n.lista_plac_id '
+        'WHERE n.umowa_placowa_id = ? AND n."od" <= ? AND n."do" >= ? '
+        'AND NOT EXISTS (SELECT 1 FROM lista_plac AS c WHERE c.koryguje_id = l.id) LIMIT 1',
+        (umowa_id, okres.do.isoformat(), okres.od.isoformat()),
+    ).fetchone()
+    if zasilek is not None or lista is not None:
+        raise Odmowa(
+            "place.nieobecnosc_naklada_sie",
+            "W tym okresie jest już inna nieobecność tej umowy.",
+            "Popraw daty albo cofnij tamten wpis.",
+            pole="okres",
+        )
+
+
+def ustaw_wyplate(conn: sqlite3.Connection, wiersz_id: int, dzien: date) -> None:
+    conn.execute(f"UPDATE {_TABELA} SET data_wyplaty = ? WHERE id = ?", (dzien.isoformat(), wiersz_id))
+
+
+def lancuch_list(conn: sqlite3.Connection, lista_id: int) -> tuple[int, ...]:
+    """Ta lista i listy wcześniejsze w łańcuchu `koryguje_id`."""
+    wiersze = conn.execute(
+        "WITH RECURSIVE lancuch(id) AS (SELECT ? UNION ALL "
+        "SELECT l.koryguje_id FROM lista_plac AS l JOIN lancuch AS c ON l.id = c.id WHERE l.koryguje_id IS NOT NULL) "
+        "SELECT id FROM lancuch",
+        (lista_id,),
+    ).fetchall()
+    return tuple(int(wiersz[0]) for wiersz in wiersze)
+
+
+def platnik_bez_wyplaty(conn: sqlite3.Connection, lista_ids: tuple[int, ...]) -> tuple[int, ...]:
+    """Czynne wiersze płatnika z tych list, którym dzień wypłaty jeszcze nie wpisano."""
+    if not lista_ids:
+        return ()
+    znaki = ", ".join("?" for _ in lista_ids)
+    wiersze = conn.execute(
+        f"SELECT z.id FROM {_TABELA} AS z WHERE {_CZYNNY} AND z.lista_plac_id IN ({znaki}) "
+        "AND z.wyplaca = 'platnik' AND z.data_wyplaty IS NULL ORDER BY z.id",
+        lista_ids,
+    ).fetchall()
+    return tuple(int(wiersz[0]) for wiersz in wiersze)
+
+
+@dataclass(frozen=True, slots=True)
+class ZapisanyWniosek:
+    id: int
+    umowa_placowa_id: int
+    data_porodu: date
+    zlozono: date | None
+    miesiac_naleznosci: str
+    zasilek_nieobecnosc_id: int | None
+    cofa_id: int | None
+    cofniety: bool
+
+
+_CZYNNY_WNIOSEK: Final = (
+    "w.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM wniosek_wyrownania_macierzynskiego AS c WHERE c.cofa_id = w.id)"
+)
+
+
+def czynny_wniosek(conn: sqlite3.Connection, umowa_id: int, porod: date) -> int | None:
+    wiersz = conn.execute(
+        f"SELECT w.id FROM {TABELA_WNIOSKU} AS w WHERE {_CZYNNY_WNIOSEK} AND w.umowa_placowa_id = ? AND w.data_porodu = ?",
+        (umowa_id, porod.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def wniosek_po_id(conn: sqlite3.Connection, wniosek_id: int) -> ZapisanyWniosek | None:
+    wiersz = conn.execute(
+        f"SELECT w.id, w.umowa_placowa_id, w.data_porodu, w.zlozono, w.miesiac_naleznosci, "
+        f"w.zasilek_nieobecnosc_id, w.cofa_id, NOT ({_CZYNNY_WNIOSEK}) FROM {TABELA_WNIOSKU} AS w WHERE w.id = ?",
+        (wniosek_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    id_, umowa_id, porod, zlozono, miesiac, zasilek_id, cofa_id, cofniety = wiersz
+    return ZapisanyWniosek(
+        id=int(id_),
+        umowa_placowa_id=int(umowa_id),
+        data_porodu=date.fromisoformat(porod),
+        zlozono=None if zlozono is None else date.fromisoformat(zlozono),
+        miesiac_naleznosci=str(miesiac),
+        zasilek_nieobecnosc_id=None if zasilek_id is None else int(zasilek_id),
+        cofa_id=None if cofa_id is None else int(cofa_id),
+        cofniety=bool(cofniety),
+    )
+
+
+def dodaj_wniosek(
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int,
+    porod: date,
+    zlozono: date | None,
+    miesiac: str,
+    zasilek_id: int | None,
+    utworzono: datetime,
+    cofa_id: int | None = None,
+    powod: str | None = None,
+) -> int:
+    kursor = conn.execute(
+        f"INSERT INTO {TABELA_WNIOSKU} (umowa_placowa_id, data_porodu, zlozono, miesiac_naleznosci, "
+        "zasilek_nieobecnosc_id, cofa_id, powod_cofniecia, utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            umowa_id,
+            porod.isoformat(),
+            None if zlozono is None else zlozono.isoformat(),
+            miesiac,
+            zasilek_id,
+            cofa_id,
+            powod,
+            chwila_utc(utworzono),
+        ),
+    )
+    if kursor.lastrowid is None:
+        raise RuntimeError("SQLite nie zwrócił id nowego wniosku.")
+    return kursor.lastrowid
 
 
 def _wybierz(

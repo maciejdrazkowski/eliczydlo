@@ -1,4 +1,4 @@
-"""Dane Funduszu Pracy i FS właściciela: wejścia reguły, polecenia zapisu podstawy i wynik zapisu."""
+"""Dane Funduszu Pracy i FS właściciela: wejścia reguły, polecenia zapisu i cofnięcia podstawy oraz wynik za miesiąc."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum
 
-from eliczydlo.moduly.rdzen.dane_zapisy import TabelaWpisu
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.slad import Obliczenie
 
@@ -23,7 +22,7 @@ class DaneFunduszy:
     podstawa_er: Decimal
     # E i R z innych tytułów w miesiącu; 0 znaczy, że ich nie ma.
     inne_podstawy: Decimal
-    # Dni obowiązkowych E i R minus dni niezdolności z zasiłkiem.
+    # Dni obowiązkowych E i R minus dni niezdolności z zasiłkiem i dni zawieszenia.
     dni_podstawy: int
     miesiac: Okres
     er_obowiazkowe: bool
@@ -48,10 +47,12 @@ class ZapiszPodstaweFp:
 
 
 @dataclass(frozen=True, slots=True)
-class WynikPodstawyFp:
-    # Numer i tabela są potrzebne do cofnięcia przez `rdzen.wpis_cofnij`.
-    id: int
-    tabela: TabelaWpisu
+class CofnijPodstawe:
+    osoba_id: int
+    miesiac: Okres
+    # Numer wpisu z wyniku zapisu, bo cofa się konkretną kwotę, a nie podstawę za miesiąc.
+    wpis_id: int
+    powod: str
 
 
 @dataclass(frozen=True, slots=True)

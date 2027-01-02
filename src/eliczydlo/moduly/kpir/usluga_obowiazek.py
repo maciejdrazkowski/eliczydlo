@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.moduly.kpir import usluga_spis
 from eliczydlo.moduly.kpir.dane_obowiazek import (
     DaneBledow,
     DaneObowiazkuJpk,
@@ -152,4 +153,5 @@ def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
                 encja_id=f"{miesiac.od:%Y-%m}",
             )
         )
-    return tuple(wynik)
+    # Wycena spisu z natury jest częścią zobowiązań KPiR, więc agregator ją dokleja.
+    return (*wynik, *usluga_spis.zobowiazania(k, okres))

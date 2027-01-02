@@ -34,6 +34,9 @@ class Przejazd:
     udostepnienie: bool
     licznik_wydania: int | None
     licznik_zwrotu: int | None
+    # Początek okna ewidencji, w którym wpis powstał. Numery liczą się osobno w każdym oknie, więc reguła
+    # musi wiedzieć, do którego okna należy wpis. None znaczy jedno okno bez podziału.
+    okno_od: date | None = None
 
 
 @dataclass(frozen=True, slots=True)

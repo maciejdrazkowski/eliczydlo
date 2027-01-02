@@ -48,6 +48,13 @@ CREATE TABLE zaliczka_ruch_wyciagu (
   cofa_id INTEGER UNIQUE REFERENCES zaliczka_ruch_wyciagu (id), powod_cofniecia TEXT, utworzono TEXT NOT NULL,
   CHECK ((cofa_id IS NULL) = (powod_cofniecia IS NULL))) STRICT;
 
+-- Dekret listy płac wolno wpisać ponownie po storno poprzedniego. Wyzwalacz z migracji 0043 blokował to na zawsze.
+DROP TRIGGER trg_lista_plac_dopinane_dekret_id;
+CREATE TRIGGER trg_lista_plac_dopinane_dekret_id BEFORE UPDATE OF dekret_id ON lista_plac
+WHEN OLD.dekret_id IS NOT NULL AND NEW.dekret_id IS NOT OLD.dekret_id
+  AND NOT EXISTS (SELECT 1 FROM dekret s WHERE s.koryguje_id = OLD.dekret_id AND s.rodzaj_zapisu = 'storno')
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Dekret listy zmienia się tylko po storno poprzedniego.'); END;
+
 -- Wyzwalacze tabel: wynik wyzwalacze() z klasy.
 -- WYZWALACZE-START
 CREATE TRIGGER trg_dekret_pomocniczy_faktury_zmiana BEFORE UPDATE ON dekret_pomocniczy_faktury

@@ -26,7 +26,7 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Wybor
 
-# Pierwszy dzień, od którego program zna brzmienie art. 22a–22n, z którego wynika ta kwalifikacja.
+# Pierwszy dzień, od którego program zna brzmienie art. 22a do 22n, na którym opiera się ta kwalifikacja.
 OD_KWALIFIKACJI = date(2025, 1, 9)
 
 KODY_ODMOW: tuple[str, ...] = (

@@ -1,0 +1,26 @@
+opis = "Krok N03-2-5, przykład 002: okres styczeń 2026, przed początkiem odpisów."
+na_dzien = 2026-01-31
+brak = ["sezon_od", "sezon_do", "podzial_sezonu", "koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "48000.00"
+stawka = "0.30"
+wspolczynnik = "1"
+suma_odpisow = "0"
+data_wprowadzenia = 2026-01-15
+okres = { od = 2026-01-01, do = 2026-01-31 }
+zawieszenia = []
+
+
+[wynik]
+odpis = "0"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

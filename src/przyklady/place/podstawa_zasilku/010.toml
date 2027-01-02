@@ -1,0 +1,65 @@
+opis = "Jedyny miesiąc bez przepracowanego dnia i bez średnich zmiennych składników podobnych pracowników: program odmawia i nie wpisuje zera."
+na_dzien = 2027-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "0", zmienne = "0", stale_umowne = "0", godziny_przepracowane = "0", godziny_obowiazujace = "160", dni_przepracowane = "0", dni_obowiazujace = "20" },
+]
+kwartalne = "0"
+roczne = "0"
+wynagrodzenie_pelnego_miesiaca = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = false
+brak = ["miesiace.0.zmienne_podobnych", "poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa zapada przed rachunkiem."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wynagrodzenie_pelnego_miesiaca"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 2 pkt 3"
+cytat = "kwota zmiennych składników wynagrodzenia w przeciętnej miesięcznej wysokości, wypłacona za miesiąc, w którym powstała niezdolność do pracy, pracownikom zatrudnionym na takim samym lub podobnym stanowisku pracy u pracodawcy, u którego przysługuje zasiłek chorobowy, jeżeli ubezpieczony będący pracownikiem nie osiągnął żadnego wynagrodzenia"
+
+[odmowa]
+kod = "place.brak_zmiennych_podobnych"
+pole = "miesiace.0.zmienne_podobnych"
+z = ["dane.miesiace.0.dni_przepracowane"]
+podstawy = [1]
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

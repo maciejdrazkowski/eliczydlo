@@ -1,0 +1,62 @@
+opis = "Pracownik bez pełnego miesiąca i bez wynagrodzenia za pełny miesiąc: program odmawia, bo nie zna wynagrodzenia, które by osiągnął, i nie zgaduje zera."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = []
+kwartalne = "0"
+roczne = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["wynagrodzenie_pelnego_miesiaca", "poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa zapada przed rachunkiem."
+podstawy = [1]
+
+[[pominiete]]
+pole = "miesiace"
+powod = "Brak miesięcy, odmowa zapada przed rachunkiem."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 37 ust. 1"
+cytat = "Jeżeli niezdolność do pracy powstała przed upływem pełnego miesiąca kalendarzowego ubezpieczenia chorobowego, podstawę wymiaru zasiłku chorobowego stanowi wynagrodzenie, które ubezpieczony będący pracownikiem osiągnąłby, gdyby pracował pełny miesiąc kalendarzowy."
+
+[odmowa]
+kod = "place.brak_pelnego_miesiaca"
+pole = "wynagrodzenie_pelnego_miesiaca"
+z = ["dane.wynagrodzenie_pelnego_miesiaca"]
+podstawy = [1]
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

@@ -1,0 +1,48 @@
+opis = "Podstawa 2465,76 zł za 10 z 31 dni: wynik zaokrąglony do grosza, bo 795,4065 ma końcówkę poniżej 0,5 grosza."
+na_dzien = 2027-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "2465.76"
+dni_miesiaca = "31"
+dni_podstawy = "10"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 9"
+cytat = "kwotę najniższej podstawy wymiaru składek zmniejsza się proporcjonalnie, dzieląc ją przez liczbę dni kalendarzowych tego miesiąca i mnożąc przez liczbę dni podlegania ubezpieczeniu"
+
+[[rachunek]]
+krok = "podstawa_za_dni"
+dzialanie = "iloczyn"
+z = ["dane.podstawa", "dane.dni_podstawy"]
+wynik = "24657.60"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci_surowa"
+dzialanie = "iloraz"
+z = ["krok.podstawa_za_dni", "dane.dni_miesiaca"]
+wynik = "795.4064516129032258064516129"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_czesci_surowa"]
+wynik = "795.41"
+podstawy = []
+
+[wynik]
+podstawa_czesci = "795.41"
+
+[ustalenia]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

@@ -289,7 +289,7 @@ forma = ["JDG"]
 
 [G041]
 sprawdzono = 2027-01-02
-przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "zus.stawka_emerytalna" }, { klucz = "zus.stawka_rentowa" }, { klucz = "zus.skladka_zdrowotna_stawka_ogolna" }, { klucz = "zus.zdrowotna_wspolnika_procent_przecietnego" }, { klucz = "zus.prognozowane_wynagrodzenie" }, { klucz = "zus.fundusz_pracy_stawka" }, { klucz = "zus.fgsp_stawka" }] }
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "zus.stawka_emerytalna" }, { klucz = "zus.stawka_rentowa" }, { klucz = "zus.skladka_zdrowotna_stawka_ogolna" }, { klucz = "zus.zdrowotna_wspolnika_procent_przecietnego" }, { klucz = "rdzen.przecietne_iv_kwartal" }, { klucz = "rdzen.prognozowane_wynagrodzenie" }, { klucz = "rdzen.fp_stawka" }, { klucz = "rdzen.fgsp_stawka" }] }
 [[G041.dotyczy]]
 forma = ["SPOLKA_ZOO"]
 
@@ -300,7 +300,7 @@ forma = ["SPOLKA_ZOO"]
 
 [G043]
 sprawdzono = 2027-01-02
-przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "zus.stawka_emerytalna" }, { klucz = "zus.stawka_rentowa" }, { klucz = "zus.skladka_zdrowotna_stawka_ogolna" }, { klucz = "zus.prognozowane_wynagrodzenie" }, { klucz = "zus.fundusz_pracy_stawka" }, { klucz = "zus.fgsp_stawka" }] }
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "zus.stawka_emerytalna" }, { klucz = "zus.stawka_rentowa" }, { klucz = "rdzen.prognozowane_wynagrodzenie" }, { klucz = "rdzen.fp_stawka" }, { klucz = "rdzen.fgsp_stawka" }] }
 [[G043.dotyczy]]
 opodatkowanie = ["CIT"]
 
@@ -416,7 +416,7 @@ sprawdzono = 2027-01-02
 
 [G066]
 sprawdzono = 2027-01-02
-przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "ryczalt.stawka_5" }, { klucz = "ryczalt.stawka_najem_nadwyzka" }, { klucz = "fundacja.swiadczenie_stawka" }] }
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "ryczalt.stawka_5" }, { klucz = "ryczalt.punkt4_stawka_nadwyzki" }, { klucz = "fundacja.swiadczenie_stawka" }] }
 co_mowia_zle = "„Do końca 2026 fundacja wynajmuje wszystko bez podatku” jest za szerokie: najem powiązanym jest opodatkowany już dziś."
 na_2027 = "Od 01.01.2027 (roku podatkowego fundacji rozpoczętego po 31.12.2026) zmiana dotyczy także mienia wniesionego wcześniej."
 
@@ -453,7 +453,7 @@ opodatkowanie = ["CIT"]
 
 [G073]
 sprawdzono = 2027-01-02
-przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.samochod_limit_kat_c" }, { klucz = "pit.liniowy_stawka" }, { klucz = "pit.amort_okres_30_mies_stawka" }] }
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.samochod_limit_kat_c" }, { klucz = "pit.liniowy_stawka" }, { klucz = "kpir.okres_transport" }] }
 [[G073.dotyczy]]
 forma = ["JDG"]
 opodatkowanie = ["SKALA"]

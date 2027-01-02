@@ -1,0 +1,48 @@
+opis = "Pełny rachunek: 5652,00 zł za 20 z 30 dni daje 3768,00 zł."
+na_dzien = 2026-06-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5652.00"
+dni_miesiaca = "30"
+dni_podstawy = "20"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 9"
+cytat = "kwotę najniższej podstawy wymiaru składek zmniejsza się proporcjonalnie, dzieląc ją przez liczbę dni kalendarzowych tego miesiąca i mnożąc przez liczbę dni podlegania ubezpieczeniu"
+
+[[rachunek]]
+krok = "podstawa_za_dni"
+dzialanie = "iloczyn"
+z = ["dane.podstawa", "dane.dni_podstawy"]
+wynik = "113040.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci_surowa"
+dzialanie = "iloraz"
+z = ["krok.podstawa_za_dni", "dane.dni_miesiaca"]
+wynik = "3768.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_czesci_surowa"]
+wynik = "3768.00"
+podstawy = []
+
+[wynik]
+podstawa_czesci = "3768.00"
+
+[ustalenia]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

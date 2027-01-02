@@ -1,6 +1,6 @@
-"""Operacje podstawy Funduszu Pracy i FS: zapis podstawy, gdy składki społeczne za miesiąc są wpisane ręcznie.
+"""Operacje podstawy Funduszu Pracy i FS: zapis i cofnięcie podstawy, gdy składki społeczne za miesiąc są wpisane ręcznie.
 
-Cofnięcie idzie przez `rdzen.wpis_cofnij`, bo wpis podstawy jest kwotą wpisaną w rdzeniu, tak jak w kartotece ZUS.
+Cofnięcie idzie przez `usluga_zapisy.cofnij_kwote`, tak jak kwota ręczna składek w kartotece ZUS (N07-1-7).
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from typing import Never
 from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.moduly.rdzen.dane_osoby import Rola
 from eliczydlo.moduly.zus import usluga_fundusze
-from eliczydlo.moduly.zus.dane_fundusze import WynikPodstawyFp, ZapiszPodstaweFp
-from eliczydlo.moduly.zus.dane_kartoteka import SkutekZapisu
+from eliczydlo.moduly.zus.dane_fundusze import CofnijPodstawe, ZapiszPodstaweFp
+from eliczydlo.moduly.zus.dane_kartoteka import SkutekZapisu, WynikZapisu
 from eliczydlo.operacje.deklaracja import (
     CofaOperacja,
     KolumnaWyniku,
@@ -34,7 +34,7 @@ def _wybory_osob(k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _zdanie_zapisu(w: WynikPodstawyFp) -> str:
+def _zdanie_zapisu(w: WynikZapisu) -> str:
     return f"Zapisano podstawę FP i FS (wpis {w.id})."
 
 
@@ -42,7 +42,18 @@ def _pytanie_zapisu(p: SkutekZapisu) -> str:
     return f"Zapisać podstawę FP i FS? Będzie: {p.po}"
 
 
-type OperacjaFundusze = Operacja[ZapiszPodstaweFp, WynikPodstawyFp, Never, SkutekZapisu]
+def _zdanie_cofniecia(w: WynikZapisu) -> str:
+    return f"Cofnięto podstawę FP i FS (wpis {w.id})."
+
+
+def _pytanie_cofniecia(p: SkutekZapisu) -> str:
+    return f"Cofnąć podstawę FP i FS? Była: {p.przed}"
+
+
+type OperacjaFundusze = (
+    Operacja[ZapiszPodstaweFp, WynikZapisu, Never, SkutekZapisu]
+    | Operacja[CofnijPodstawe, WynikZapisu, Never, SkutekZapisu]
+)
 
 OPERACJE: tuple[OperacjaFundusze, ...] = (
     Operacja(
@@ -70,6 +81,28 @@ OPERACJE: tuple[OperacjaFundusze, ...] = (
             dane=(KolumnaWyniku(nazwa="przed", naglowek="Było"), KolumnaWyniku(nazwa="po", naglowek="Będzie")),
             przycisk="Zapisz podstawę",
         ),
-        cofa_operacja=CofaOperacja("rdzen.wpis_cofnij", "wpis_id", "id", (("tabela", "tabela"),)),
+        cofa_operacja=CofaOperacja("zus.podstawa_fp_cofnij", "wpis_id", "id"),
+    ),
+    Operacja(
+        klucz="zus.podstawa_fp_cofnij",
+        nazwa="Cofnij podstawę FP i FS",
+        opis="Cofa wpisaną podstawę Funduszu Pracy i FS za miesiąc. Zapis zostaje w dzienniku.",
+        skutek=Skutek.ZAPIS,
+        polecenie=CofnijPodstawe,
+        wykonaj=usluga_fundusze.cofnij_podstawe_fp,
+        pola=(
+            PoleWejscia(nazwa="osoba_id", etykieta="Osoba", wybory=_wybory_osob),
+            PoleWejscia(nazwa="miesiac", etykieta="Miesiąc", podpowiedz="Miesiąc, z którego cofasz podstawę."),
+            PoleWejscia(nazwa="wpis_id", etykieta="Numer wpisu", podpowiedz="Numer wpisu z zapisu podstawy."),
+            PoleWejscia(nazwa="powod", etykieta="Powód cofnięcia"),
+        ),
+        wynik=WynikKarta(zdanie=_zdanie_cofniecia),
+        cofniecie="Podstawę można wpisać ponownie zapisem podstawy.",
+        potwierdzenie=KrokPotwierdzenia(
+            podglad=usluga_fundusze.podglad_cofnij_podstawe_fp,
+            pytanie=_pytanie_cofniecia,
+            dane=(KolumnaWyniku(nazwa="przed", naglowek="Było"), KolumnaWyniku(nazwa="po", naglowek="Będzie")),
+            przycisk="Cofnij podstawę",
+        ),
     ),
 )

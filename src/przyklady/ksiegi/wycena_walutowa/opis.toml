@@ -1,0 +1,28 @@
+pytanie = "Jaka jest wartość bilansowa pozycji walutowej na dzień bilansowy i jaki skutek wyceny wpływa na wynik?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+strona = "strona bilansu: AKTYWO dla należności i rachunku, PASYWO dla zobowiązania"
+kwota_waluty = "kwota pozycji w walucie obcej na dzień bilansowy"
+kurs_sredni = "średni kurs NBP na dzień bilansowy albo z dnia wcześniejszego"
+data_kursu = "dzień, z którego pochodzi kurs"
+wartosc_ksiegowa = "wartość księgowa pozycji w złotych"
+
+[kwoty]
+kwota_waluty = "kwota w walucie"
+kurs = "średni kurs NBP, złote za jednostkę waluty"
+bilansowa_surowa = "wartość bilansowa przed zaokrągleniem"
+wartosc_bilansowa = "wartość bilansowa, do grosza od połowy"
+wartosc_ksiegowa = "wartość księgowa w złotych"
+zero = "zero do porównań"
+skutek = "skutek wyceny, dodatni to zysk"
+strata = "strata z wyceny, dodatnia gdy skutek jest ujemny"
+przychod_finansowy = "przychód finansowy z wyceny"
+koszt_finansowy = "koszt finansowy z wyceny"
+
+[ustalenia]
+kurs_na_dzien = "kurs jest z dnia bilansowego albo wcześniejszy"
+zysk = "wycena daje zysk"
+
+[odmowy]
+"ksiegi.kurs_po_dniu_wyceny" = "kurs jest z dnia po dniu bilansowym"

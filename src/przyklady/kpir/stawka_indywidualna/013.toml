@@ -1,0 +1,25 @@
+opis = "Krok N03-2-4, przykład 013: budynek ulepszony wydatkami 30 000,00 zł, czyli 30 %."
+na_dzien = 2026-03-10
+brak = ["uzywany_miesiecy", "oddano_pierwszy_raz"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BUDYNEK"
+pierwszy_raz = true
+wydatki_na_ulepszenie = "30000.00"
+wartosc_poczatkowa = "100000.00"
+data_wprowadzenia = 2026-03-10
+okres_miesiecy = 120
+
+
+[wynik]
+stawka = "0.1"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

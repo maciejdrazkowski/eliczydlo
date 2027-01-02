@@ -13,6 +13,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from eliczydlo.moduly.place import baza_lista as baza
+from eliczydlo.moduly.place.baza_nieobecnosci import sprawdz_nakladanie
 from eliczydlo.moduly.place.dane_lista import DodajListe, WynikListy, ZapiszEwidencje
 from eliczydlo.moduly.place.usluga_umowy import umowa
 from eliczydlo.przepisy.kalendarz import dni_wolne
@@ -144,6 +145,7 @@ def dodaj_nieobecnosc_331(
 ) -> int:
     with _zapis(k):
         _robocza(k, lista_id)
+        sprawdz_nakladanie(k, umowa_id, okres)
         wartosci: dict[str, SqlWartosc] = {
             "lista_plac_id": lista_id,
             "umowa_placowa_id": umowa_id,
@@ -175,6 +177,11 @@ def _robocza(k: Kontekst, lista_id: int) -> dict[str, SqlWartosc]:
     if lista["zatwierdzono"] is not None:
         raise Odmowa("place.lista_nie_robocza", "Ta lista jest już zatwierdzona.", "Utwórz korektę listy.", pole="lista_id")
     return lista
+
+
+def sprawdz_robocza(k: Kontekst, lista_id: int) -> None:
+    """Odmowa, gdy listy nie ma albo jest zatwierdzona. Zapis zasiłku z `lista_id` woła ją przed pierwszym wierszem."""
+    _robocza(k, lista_id)
 
 
 def _usun_wiersze(k: Kontekst, tabela: str, kolumna: str, wartosc: int, operacja: str) -> None:

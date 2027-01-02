@@ -1,0 +1,24 @@
+pytanie = "Ile wynosi kwota w złotych operacji walutowej i który kurs jest do niej właściwy?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj operacji: kupno lub sprzedaż waluty, zapłata należności lub zobowiązania, pozostała operacja"
+dzien_operacji = "dzień przeprowadzenia operacji"
+kwota_waluty = "kwota operacji w walucie obcej"
+kurs_zastosowany = "kurs z potwierdzenia banku; brak, gdy go nie było"
+kurs_sredni = "średni kurs NBP z dnia przed operacją; brak przy kursie zastosowanym"
+data_kursu = "dzień, z którego pochodzi średni kurs NBP"
+
+[kwoty]
+kwota_waluty = "kwota w walucie"
+kurs = "kurs użyty do operacji, złote za jednostkę waluty"
+wartosc_surowa = "wartość przed zaokrągleniem"
+wartosc = "wartość w złotych, do grosza od połowy"
+
+[ustalenia]
+kurs_rodzaj = "kurs zastosowany w transakcji albo średni kurs NBP"
+kurs_sprzed_operacji = "średni kurs pochodzi z dnia poprzedzającego operację"
+
+[odmowy]
+"ksiegi.brak_kursu_zastosowanego" = "kupno lub sprzedaż waluty bez kursu z potwierdzenia banku"
+"ksiegi.kurs_nie_z_dnia_poprzedzajacego" = "średni kurs nie pochodzi z dnia przed operacją albo go brak"

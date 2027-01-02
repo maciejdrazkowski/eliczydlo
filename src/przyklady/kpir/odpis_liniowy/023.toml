@@ -1,0 +1,26 @@
+opis = "Krok N03-2-5, przykład 023: wprowadzenie 10.12.2024, najstarszy okres styczeń 2025."
+na_dzien = 2025-01-31
+brak = ["sezon_od", "sezon_do", "podzial_sezonu", "koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "48000.00"
+stawka = "0.30"
+wspolczynnik = "1"
+suma_odpisow = "0"
+data_wprowadzenia = 2024-12-10
+okres = { od = 2025-01-01, do = 2025-01-31 }
+zawieszenia = []
+
+
+[wynik]
+odpis = "1200.00"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

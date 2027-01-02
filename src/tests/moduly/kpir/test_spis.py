@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.kpir import usluga_ksiega, usluga_spis, usluga_wpis
+from eliczydlo.moduly.kpir import usluga_ksiega, usluga_obowiazek, usluga_spis, usluga_wpis
 from eliczydlo.moduly.kpir.dane_spis import PozycjaSpisu, PrzejmijSpis, RodzajSpisu, WycofajSpis, WynikSpisu, ZapiszSpis
 from eliczydlo.moduly.kpir.dane_wpis import (
     KolumnaKpir,
@@ -34,6 +34,8 @@ from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import Zegar
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
+
+KLUCZ_WYCENY = "kpir.wycena_spisu"
 
 
 @pytest.fixture
@@ -248,3 +250,10 @@ def test_spis_z_przyszlosci_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad, transakcja(k.conn):
         usluga_spis.zapisz_spis(k, _spis(RodzajSpisu.KONIEC_ROKU, date(2027, 12, 31), (_pozycja("Towar", "1.00"),)))
     assert blad.value.kod == "kpir.spis_z_przyszlosci"
+
+
+def test_agregator_zobowiazan_kpir_zawiera_wycene_spisu(k: Kontekst) -> None:
+    # Rejestr zobowiązań bierze `usluga_obowiazek.zobowiazania`, więc wycena spisu musi się tam pojawić.
+    zobowiazania = usluga_obowiazek.zobowiazania(_o_dniu(k, date(2027, 1, 2)), Okres.rok(2026))
+    wyceny = [z for z in zobowiazania if z.klucz == KLUCZ_WYCENY]
+    assert [z.termin.dzien for z in wyceny] == [date(2027, 1, 14)]

@@ -1,0 +1,32 @@
+opis = "Płatnik z dziewięcioma ubezpieczonymi na 1.04.2027: po 31.03.2027 nie ma wpisanej najwyższej stopy grup, więc program odmawia."
+na_dzien = 2027-04-01
+brak = ["stopa_z_zus"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+liczba_ubezpieczonych = "9"
+
+[[fakt]]
+id = "limit"
+klucz = "rdzen.wypadkowa_limit_ubezpieczonych"
+wartosc = "9"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2002/1673"
+jednostka = "art. 28 ust. 1"
+cytat = "nie więcej niż 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej"
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.liczba_ubezpieczonych"]
+podstawy = []
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

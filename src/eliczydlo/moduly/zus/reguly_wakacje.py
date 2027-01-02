@@ -9,7 +9,7 @@ from eliczydlo.moduly.zus.dane_wakacje import DaneWakacji
 from eliczydlo.moduly.zus.podstawy import (
     SUS_17A_1_PKT1,
     SUS_17A_1_PKT2,
-    SUS_17A_1_PKT3,
+    SUS_17A_1,
     SUS_17A_3,
     SUS_17B_2,
     SUS_36D_1,
@@ -190,7 +190,7 @@ WYBOR_WAKACJE: Wybor[DaneWakacji] = Wybor(
             "Wakacje składkowe przysługują tylko z działalności gospodarczej, a nie ze wspólnictwa w spółce z o.o.",
             "Zapłać składki za ten miesiąc.",
             Okno(od=OD_WAKACJI, do=None),
-            (SUS_17A_1_PKT3,),
+            (SUS_17A_1,),
         ),
     ),
 )

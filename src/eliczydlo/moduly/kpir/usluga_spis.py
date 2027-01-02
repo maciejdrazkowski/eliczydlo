@@ -69,7 +69,7 @@ KODY_ODMOW: tuple[str, ...] = (
 KLUCZ_TERMINU = "kpir.wycena_spisu_dni"
 KLUCZ_ZOBOWIAZANIA = "kpir.wycena_spisu"
 # Rodzaje, od których zaczyna się rok w KPiR. Bez jednego z nich zamknięcie pierwszego miesiąca odmawia.
-_OTWIERAJACE = (RodzajSpisu.POCZATEK_ROKU, RodzajSpisu.ROZPOCZECIE, RodzajSpisu.UTRATA_RYCZALTU)
+OTWIERAJACE = (RodzajSpisu.POCZATEK_ROKU, RodzajSpisu.ROZPOCZECIE, RodzajSpisu.UTRATA_RYCZALTU)
 # Czynny spis to niewycofany i nieskorygowany. Poprawka i wycofanie są nowymi wierszami z `koryguje_id`.
 _CZYNNY = "r.wycofany = 0 AND NOT EXISTS (SELECT 1 FROM remanent AS c WHERE c.koryguje_id = r.id)"
 _KOLUMNY = "r.id, r.dzien, r.rodzaj, r.wartosc_gr, r.zakonczono, r.zatwierdzono"
@@ -107,7 +107,7 @@ def _rekord(wiersz: tuple[int, str, str, int, str | None, str]) -> _Rekord:
     )
 
 
-def _czynny(conn: sqlite3.Connection, spis_id: int) -> _Rekord | None:
+def czynny(conn: sqlite3.Connection, spis_id: int) -> _Rekord | None:
     wiersz = conn.execute(
         f"SELECT {_KOLUMNY} FROM remanent AS r WHERE r.id = ? AND {_CZYNNY}", (spis_id,)
     ).fetchone()
@@ -130,6 +130,17 @@ def _przejety(conn: sqlite3.Connection, koniec_id: int) -> _Rekord | None:
     return None if wiersz is None else _rekord(wiersz)
 
 
+def zrodlo_pozycji(conn: sqlite3.Connection, spis_id: int) -> int | None:
+    """Spis, z którego biorą się pozycje tego spisu: on sam, a przejęty z 1 stycznia bierze je z 31 grudnia.
+
+    None, gdy spis nie jest czynny. Odczyt pozycji i dochód z nich korzystają z tego samego rozstrzygnięcia.
+    """
+    wiersz = conn.execute(f"SELECT r.przejety_z_id FROM remanent AS r WHERE r.id = ? AND {_CZYNNY}", (spis_id,)).fetchone()
+    if wiersz is None:
+        return None
+    return spis_id if wiersz[0] is None else int(wiersz[0])
+
+
 def spisy_roku(k: Kontekst, rok: int) -> tuple[Spis, ...]:
     """Czynne spisy roku po dniu, a dwa tego samego dnia po numerze."""
     wiersze = k.conn.execute(
@@ -148,7 +159,7 @@ def pokaz_spisy(k: Kontekst, p: PokazSpisy) -> WynikSpisow:
 
 
 def brak_spisu_otwierajacego(k: Kontekst, rok: int) -> bool:
-    return not any(spis.rodzaj in _OTWIERAJACE for spis in spisy_roku(k, rok))
+    return not any(spis.rodzaj in OTWIERAJACE for spis in spisy_roku(k, rok))
 
 
 def _sprawdz_ksiege(k: Kontekst, dzien: date) -> None:
@@ -272,7 +283,7 @@ def _sprawdz_poprawke(k: Kontekst, p: ZapiszSpis) -> _Rekord | None:
             "Wpisz, co było błędne.",
             pole="powod",
         )
-    stary = _czynny(k.conn, p.koryguje_id)
+    stary = czynny(k.conn, p.koryguje_id)
     if stary is None:
         raise Odmowa("kpir.brak_spisu", "Nie ma takiego spisu.", "Wybierz spis z listy.", pole="koryguje_id")
     return stary
@@ -509,7 +520,7 @@ def przejmij_spis(k: Kontekst, p: PrzejmijSpis) -> WynikSpisu:
 def wycofaj_spis(k: Kontekst, p: WycofajSpis) -> None:
     """Wycofuje spis miesięczny: dokument z `wycofany=1` i zerową wartością oraz storno wpisu KPiR."""
     wymagaj_aktywnej(k.conn, "kpir.wycofaj_spis")
-    spis = _czynny(k.conn, p.spis_id)
+    spis = czynny(k.conn, p.spis_id)
     if spis is None:
         raise Odmowa("kpir.brak_spisu", "Nie ma takiego spisu.", "Wybierz spis z listy.", pole="spis_id")
     if spis.rodzaj is not RodzajSpisu.MIESIECZNY:

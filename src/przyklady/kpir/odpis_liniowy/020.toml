@@ -1,0 +1,26 @@
+opis = "Krok N03-2-5, przykład 020: 30 000,30 zł, stawka 0,20, okres luty 2026, połowa grosza w górę."
+na_dzien = 2026-02-28
+brak = ["sezon_od", "sezon_do", "podzial_sezonu", "koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "30000.30"
+stawka = "0.20"
+wspolczynnik = "1"
+suma_odpisow = "0"
+data_wprowadzenia = 2026-01-15
+okres = { od = 2026-02-01, do = 2026-02-28 }
+zawieszenia = []
+
+
+[wynik]
+odpis = "500.01"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

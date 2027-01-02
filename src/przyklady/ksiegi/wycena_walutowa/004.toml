@@ -1,0 +1,127 @@
+opis = "Należność z księgową równą bilansowej 4 300,00 zł: skutek zero, oba przychody i koszty zerowe."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+strona = "AKTYWO"
+kwota_waluty = "1000.00"
+kurs_sredni = "4.3000"
+data_kursu = 2026-12-31
+wartosc_ksiegowa = "4300.00"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 1 pkt 1"
+cytat = "po obowiązującym na ten dzień średnim kursie ogłoszonym dla danej waluty przez Narodowy Bank Polski"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 4"
+cytat = "zalicza się odpowiednio do przychodów lub kosztów finansowych"
+
+[[rachunek]]
+krok = "kwota_waluty"
+dzialanie = "przyjmij"
+z = ["dane.kwota_waluty"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs"
+dzialanie = "przyjmij"
+z = ["dane.kurs_sredni"]
+wynik = "4.3000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs_na_dzien"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.data_kursu", "na_dzien"]
+wynik = "true"
+podstawy = [1]
+
+[[rachunek]]
+krok = "bilansowa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluty", "krok.kurs"]
+wynik = "4300.0000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_bilansowa"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.bilansowa_surowa"]
+wynik = "4300.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_ksiegowa"
+dzialanie = "przyjmij"
+z = ["dane.wartosc_ksiegowa"]
+wynik = "4300.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "skutek"
+dzialanie = "roznica"
+z = ["krok.wartosc_bilansowa", "krok.wartosc_ksiegowa"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zysk"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.skutek", "krok.zero"]
+wynik = "false"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_finansowy"
+dzialanie = "wieksza"
+z = ["krok.skutek", "krok.zero"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "strata"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.skutek"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "koszt_finansowy"
+dzialanie = "wieksza"
+z = ["krok.strata", "krok.zero"]
+wynik = "0.00"
+podstawy = [2]
+
+[wynik]
+wartosc_bilansowa = "4300.00"
+przychod_finansowy = "0.00"
+koszt_finansowy = "0.00"
+
+[ustalenia]
+kurs_na_dzien = true
+zysk = false
+
+[[pominiete]]
+pole = "strona"
+powod = "strona wybiera wzór skutku, nie wchodzi do kwoty"
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

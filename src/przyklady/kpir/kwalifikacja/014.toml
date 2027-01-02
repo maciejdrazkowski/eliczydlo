@@ -16,8 +16,39 @@ na_dzialalnosc = true
 data_przyjecia = 2026-03-10
 wybor_do_progu = "KOSZT_OD_RAZU"
 
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "okres_uzywania_miesiecy"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "na_dzialalnosc"
+powod = "warunek odmowy, nie wchodzi do rachunku"
+
+[[pominiete]]
+pole = "data_przyjecia"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "wybor_do_progu"
+powod = "odmowa przed czytaniem danych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22b ust. 1"
+cytat = "o przewidywanym okresie używania dłuższym niż rok"
+
 [odmowa]
 kod = "kpir.wnip_wlasne"
+z = ["dane.nabyte_od_innego"]
+podstawy = [1]
 
 [autor]
 sesja = "239-P3-N03-2-13"

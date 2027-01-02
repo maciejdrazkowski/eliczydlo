@@ -10,11 +10,56 @@ vat = "CZYNNY"
 
 [dane]
 rodzaj = "WARTOSC_FIRMY"
-sposob_powstania_firmy = "ODPLATNE_KORZYSTANIE_ODPISY_KORZYSTAJACEGO"
 wartosc_poczatkowa = "50000.00"
 okres_uzywania_miesiecy = 36
 na_dzialalnosc = true
 data_przyjecia = 2027-01-01
+sposob_powstania_firmy = "ODPLATNE_KORZYSTANIE_ODPISY_KORZYSTAJACEGO"
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "reguła tego pola nie czyta"
+
+[[pominiete]]
+pole = "okres_uzywania_miesiecy"
+powod = "reguła tego pola nie czyta"
+
+[[pominiete]]
+pole = "na_dzialalnosc"
+powod = "warunek odmowy, nie wchodzi do rachunku"
+
+[[pominiete]]
+pole = "data_przyjecia"
+powod = "reguła tego pola nie czyta"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22b ust. 2 pkt 1"
+cytat = "wartość firmy, jeżeli wartość ta powstała w wyniku nabycia przedsiębiorstwa lub jego zorganizowanej części w drodze"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 1 pkt 7"
+cytat = "wartość firmy, jeżeli wartość ta powstała w wyniku nabycia przedsiębiorstwa lub jego zorganizowanej części w drodze kupna,"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22c"
+cytat = "Amortyzacji nie podlegają:"
+
+[[rachunek]]
+krok = "amortyzowana"
+dzialanie = "ustal"
+z = ["dane.sposob_powstania_firmy", "na_dzien"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "tryb"
+dzialanie = "ustal"
+z = ["krok.amortyzowana", "dane.rodzaj"]
+wynik = "bez_amortyzacji"
+podstawy = [3]
 
 [ustalenia]
 tryb = "bez_amortyzacji"

@@ -1,0 +1,32 @@
+pytanie = "Jaka podstawa wymiaru zasiłku i wynagrodzenia chorobowego przysługuje przy niezdolności do pracy: z miesięcy wynagrodzenia, z pełnego miesiąca, z poprzedniego zasiłku, z minimum; a kiedy program odmawia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+tytul = "PRACOWNIK albo NIEPRACOWNIK; wybiera sposób liczenia podstawy"
+miesiace = "miesiące z wynagrodzeniem przed niezdolnością, najwyżej 12; lista może być pusta"
+kwartalne = "składniki za okresy kwartalne z czterech kwartałów przed miesiącem niezdolności"
+roczne = "składniki za rok przed miesiącem niezdolności"
+wynagrodzenie_pelnego_miesiaca = "wynagrodzenie za pełny miesiąc, gdy nie ma pełnych miesięcy; brak, gdy nie podano"
+pelny_etat = "czy pracownik ma pełny wymiar czasu pracy"
+minimalne_ma_zastosowanie = "czy do wynagrodzeń stosuje się ustawę o minimalnym wynagrodzeniu"
+poprzedni = "poprzedni zasiłek z tej samej umowy: koniec i podstawa po odliczeniu; brak, gdy go nie było"
+
+[kwoty]
+podstawa_wymiaru = "podstawa wymiaru zasiłku i wynagrodzenia chorobowego, bez zaokrąglenia"
+
+[odmowy]
+"place.brak_pelnego_miesiaca" = "Choroba zaczęła się przed końcem pierwszego pełnego miesiąca ubezpieczenia, nie ma miesięcy z wynagrodzeniem i nie podano wynagrodzenia za pełny miesiąc"
+"place.brak_pelnego_miesiaca_zlecenie" = "Zleceniobiorca nie ma pełnego miesiąca ubezpieczenia w 12 miesiącach przed niezdolnością"
+"place.brak_zmiennych_podobnych" = "Miesiąc bez przepracowanego dnia i bez średnich zmiennych składników podobnych pracowników"
+"place.czas_pracy_niezgodny" = "Dni są ujemne albo większe niż obowiązujące, albo godziny są ujemne"
+"place.za_duzo_miesiecy" = "Podano więcej niż 12 miesięcy"
+
+[[watpliwosc]]
+pole = "miesiace"
+jednostka = "art. 37 ust. 2 pkt 1 i 3"
+opis = "Gdy miesiąc bez przepracowanego dnia ma stałe wynagrodzenie z umowy, plan dodaje do niego zmienne składniki podobnych pracowników (5000 + 300 = 5300). Ustawa wymienia te podstawy jako alternatywne, a pkt 3 dotyczy sytuacji, w której ubezpieczony nie osiągnął żadnego wynagrodzenia. Przykład 009 ma stałe umowne 0 zł, żeby nie rozstrzygać tego sporu. Pytanie do prowadzącego: jaka kwota wchodzi przy stałym wynagrodzeniu i zerowym czasie pracy."
+
+[[watpliwosc]]
+pole = "poprzedni"
+jednostka = "art. 43"
+opis = "Przerwa od 11.01 do 27.02.2027 (48 dni) nie zawiera całego miesiąca kalendarzowego. Plan czyta ustawowe 'przerwa była krótsza niż miesiąc kalendarzowy' jako brak całego miesiąca w przerwie i zachowuje podstawę 5200. Przy odczytaniu dosłownym 48 dni nie jest krótsze niż miesiąc i podstawa liczy się od nowa (5000). Przykład pominięto, bo wynik zależy od tego odczytu. Przykłady 023 i 027 nie zależą od niego. Pytanie do prowadzącego."

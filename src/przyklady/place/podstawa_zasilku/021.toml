@@ -1,0 +1,63 @@
+opis = "Zleceniobiorca bez żadnego pełnego miesiąca ubezpieczenia: program odmawia, bo przepis daje podstawę tylko z pełnych miesięcy, a nie zgaduje."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "NIEPRACOWNIK"
+miesiace = []
+kwartalne = "0"
+roczne = "0"
+wynagrodzenie_pelnego_miesiaca = "0"
+pelny_etat = true
+minimalne_ma_zastosowanie = true
+brak = ["poprzedni"]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [2]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [2]
+
+[[pominiete]]
+pole = "wynagrodzenie_pelnego_miesiaca"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 48 ust. 2"
+cytat = "Przy ustalaniu podstawy wymiaru zasiłku chorobowego przysługującego ubezpieczonemu niebędącemu pracownikiem stosuje się odpowiednio przepisy art. 36 ust. 2–4, art. 38 ust. 1, art. 42, art. 43 i art. 46"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 36 ust. 2"
+cytat = "jeżeli niezdolność do pracy powstała przed upływem okresu, o którym mowa w ust. 1, podstawę wymiaru zasiłku chorobowego stanowi przeciętne miesięczne wynagrodzenie za pełne miesiące kalendarzowe ubezpieczenia"
+
+[odmowa]
+kod = "place.brak_pelnego_miesiaca_zlecenie"
+pole = "miesiace"
+z = ["dane.tytul"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

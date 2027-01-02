@@ -1,0 +1,25 @@
+opis = "Krok N03-2-4, przykład 028: spółka z o.o. liczy według CIT."
+na_dzien = 2026-03-10
+brak = ["wydatki_na_ulepszenie", "oddano_pierwszy_raz"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RUCHOMOSC"
+pierwszy_raz = true
+uzywany_miesiecy = 6
+wartosc_poczatkowa = "24999.00"
+data_wprowadzenia = 2026-03-10
+okres_miesiecy = 24
+
+
+[odmowa]
+kod = "kpir.spolka_cit"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

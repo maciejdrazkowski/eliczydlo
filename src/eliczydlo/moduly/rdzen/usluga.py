@@ -131,6 +131,7 @@ from eliczydlo.moduly.rdzen.usluga_umowy_zarzadu import (
     jedyny_wspolnik as jedyny_wspolnik,
     sprawdz_umowe_z_zarzadem as sprawdz_umowe_z_zarzadem,
 )
+from eliczydlo.moduly.rdzen.usluga_kontrahent import kontrahent as kontrahent
 from eliczydlo.moduly.rdzen.usluga_ksiega_udzialow import (
     osoba_udzialowca as osoba_udzialowca,
     udzialowiec_spolka as udzialowiec_spolka,

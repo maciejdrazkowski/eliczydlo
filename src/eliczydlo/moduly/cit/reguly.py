@@ -7,6 +7,7 @@ from eliczydlo.moduly.cit.dane_podatki_szczegolne import DanePrzerzuconych, Dane
 from eliczydlo.moduly.cit.dane_darowizny import DaneDarowizn, DaneDarowiznOtrzymanych
 from eliczydlo.moduly.cit.dane_raportowanie import DaneCbcr, DaneMdr
 from eliczydlo.moduly.cit.dane_roznice import DaneKategorii, DaneRoznicOkresu, DaneRoznicyAmortyzacji
+from eliczydlo.moduly.cit.dane_zle_dlugi import DaneZlychDlugow
 from eliczydlo.moduly.cit.dane_samochody import (
     DaneOplatySamochodu,
     DaneSamochodOdpis,
@@ -75,6 +76,8 @@ from eliczydlo.moduly.cit.reguly_estonski_warunki import KODY_ODMOW as KODY_ODMO
 from eliczydlo.moduly.cit.reguly_estonski_warunki import WYBORY as WYBORY_ESTONSKI_WARUNKI
 from eliczydlo.moduly.cit.reguly_rok import KODY_ODMOW as KODY_ODMOW_ROK
 from eliczydlo.moduly.cit.reguly_rok import WYBORY as WYBORY_ROK
+from eliczydlo.moduly.cit.reguly_zle_dlugi import KODY_ODMOW as KODY_ODMOW_ZLE_DLUGI
+from eliczydlo.moduly.cit.reguly_zle_dlugi import WYBORY as WYBORY_ZLE_DLUGI
 from eliczydlo.moduly.cit.reguly_stawka import KODY_ODMOW as KODY_ODMOW_STAWKA
 from eliczydlo.moduly.cit.reguly_stawka import WYBORY as WYBORY_STAWKA
 from eliczydlo.moduly.cit.reguly_uproszczenia_tp import WYBOR_POZYCZKI, WYBOR_USLUGI
@@ -120,6 +123,7 @@ WYBORY: tuple[
     Wybor[DaneUslugNiskiejWartosci]
     | Wybor[DanePozyczkiTp]
     | Wybor[DaneRokPodatkowy]
+    | Wybor[DaneZlychDlugow]
     | Wybor[DaneTerminu]
     | Wybor[DanePierwszegoRoku]
     | Wybor[DaneKapitalu]
@@ -190,6 +194,7 @@ WYBORY: tuple[
     WYBOR_USLUGI,
     WYBOR_POZYCZKI,
     *WYBORY_ROK,
+    *WYBORY_ZLE_DLUGI,
     *WYBORY_ESTONSKI_TERMIN,
     *WYBORY_ESTONSKI_DOCHOD,
     *WYBORY_ESTONSKI_KAPITAL,
@@ -226,6 +231,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "cit.tp_uslugi_brak_wartosci",
     "cit.tp_pozyczka_brak_stopy",
     *KODY_ODMOW_ROK,
+    *KODY_ODMOW_ZLE_DLUGI,
     *KODY_ODMOW_AMORTYZACJA,
     *KODY_ODMOW_ODPIS,
     *KODY_ODMOW_WARTOSC,

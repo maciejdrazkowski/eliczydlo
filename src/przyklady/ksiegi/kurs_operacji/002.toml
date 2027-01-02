@@ -1,0 +1,44 @@
+opis = "Kupno waluty bez kursu z transakcji: odmowa, bo kupno i sprzedaż walut idą po kursie z potwierdzenia banku."
+na_dzien = 2026-12-10
+brak = ["kurs_zastosowany", "kurs_sredni", "data_kursu"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KUPNO_SPRZEDAZ_WALUT"
+dzien_operacji = 2026-12-10
+kwota_waluty = "1000.00"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 2 pkt 1"
+cytat = "faktycznie zastosowanym w tym dniu, wynikającym z charakteru operacji"
+
+[odmowa]
+kod = "ksiegi.brak_kursu_zastosowanego"
+pole = "kurs_zastosowany"
+z = ["dane.kurs_zastosowany"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź liczenia, nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_operacji"
+powod = "dzień operacji potrzebny tylko do kursu sprzed operacji"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwota_waluty"
+powod = "kwota nie jest liczona przed odmową"
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

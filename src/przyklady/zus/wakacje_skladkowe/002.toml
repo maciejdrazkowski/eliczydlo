@@ -1,4 +1,4 @@
-opis = "Krok N07-2-3, przykład 002: W-02, w miesiącu nie ma obowiązkowych składek (ulga na start)."
+opis = "Krok N07-2-3, przykład 002: W-02, w miesiącu nie ma obowiązkowych składek E i R, więc zwolnienia nie ma. Termin wniosku jest dobry, odmowa pada na składkach."
 na_dzien = 2026-12-10
 
 [cechy]
@@ -22,6 +22,112 @@ chorobowe_w_miesiacu_wniosku = true
 wykorzystane_w_roku = false
 skladki = "1904.66"
 de_minimis_wolne = "100000"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 1 pkt 1"
+cytat = "w miesiącu kalendarzowym poprzedzającym miesiąc złożenia wniosku miał zgłoszonych do ubezpieczeń emerytalnego, rentowych i wypadkowego lub ubezpieczenia zdrowotnego niewięcej niż dziesięciu ubezpieczonych"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 1 pkt 2"
+cytat = "w co najmniej jednym roku z 2 ostatnich lat kalendarzowych poprzedzających rok złożenia wniosku osiągnął roczny przychód z pozarolniczej działalności gospodarczej nieprzekraczający równowartości w złotych 2 milionów euro"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 3"
+cytat = "jeżeli ubezpieczony dobrowolnie podlegał ubezpieczeniu chorobowemu w miesiącu złożenia wniosku, o którym mowa w ust. 1, oraz w miesiącu go poprzedzającym"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17b ust. 2"
+cytat = "dysponuje limitem pomocy de minimis co najmniej w wysokości sumy obowiązujących go we wskazanym miesiącu kalendarzowym składek na ubezpieczenia społeczne podlegających zwolnieniu"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36d ust. 1"
+cytat = "Płatnik składek składa wniosek, o którym mowa w art. 17a ust. 1, w miesiącu poprzedzającym miesiąc kalendarzowy, który ma być objęty zwolnieniem."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 17a ust. 1"
+cytat = "prowadzącego działalność, o której mowa w art. 8 ust. 6 pkt 1"
+
+[[rachunek]]
+krok = "zus.wakacje_termin_do"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.zlozono", "dane.miesiac.od"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "zus.wakacje_termin_od"
+dzialanie = "ustal"
+z = ["dane.zlozono", "dane.miesiac.od"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "skladki_nalezne_w_miesiacu"
+dzialanie = "przyjmij"
+z = ["dane.skladki_nalezne_w_miesiacu"]
+wynik = false
+podstawy = []
+
+[[pominiete]]
+pole = "ubezpieczeni"
+powod = "Odmowa pada przed liczbą ubezpieczonych, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_rok_1"
+powod = "Odmowa pada przed przychodem, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_rok_2"
+powod = "Odmowa pada przed przychodem, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_euro"
+powod = "Odmowa pada przed przychodem, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dla_bylego_pracodawcy"
+powod = "Odmowa pada przed odpowiedzią o byłym pracodawcy, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "podlegal_w_poprzednim"
+powod = "Odmowa pada przed sprawdzeniem podlegania, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "chorobowe_w_poprzednim"
+powod = "Odmowa pada przed chorobowym, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "chorobowe_w_miesiacu_wniosku"
+powod = "Odmowa pada przed chorobowym, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "wykorzystane_w_roku"
+powod = "Odmowa pada przed wykorzystaniem zwolnienia, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Odmowa pada przed składkami do zwolnienia, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "de_minimis_wolne"
+powod = "Odmowa pada przed limitem pomocy, więc pole nie wchodzi do rachunku."
+podstawy = []
 
 [odmowa]
 kod = "zus.wakacje_bez_skladek"

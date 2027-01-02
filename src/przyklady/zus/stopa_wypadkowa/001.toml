@@ -1,0 +1,81 @@
+opis = "Płatnik z dziewięcioma ubezpieczonymi w czerwcu 2026: połowa najwyższej stopy 3,33 % daje 1,665 %, zaokrąglone do 1,67 %."
+na_dzien = 2026-06-30
+brak = ["stopa_z_zus"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+liczba_ubezpieczonych = "9"
+
+[[fakt]]
+id = "limit"
+klucz = "rdzen.wypadkowa_limit_ubezpieczonych"
+wartosc = "9"
+podstawy = [1]
+
+[[fakt]]
+id = "najwyzsza"
+klucz = "rdzen.wypadkowa_najwyzsza_stopa_grup"
+wartosc = "0.0333"
+podstawy = [1, 2, 3]
+
+[[fakt]]
+id = "udzial"
+klucz = "rdzen.wypadkowa_udzial_malego_platnika"
+wartosc = "0.50"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2002/1673"
+jednostka = "art. 28 ust. 1"
+cytat = "nie więcej niż 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej"
+
+[[podstawa]]
+eli = "DU/2002/1692"
+jednostka = "zał. 2"
+cytat = "Wydobywanie węgla kamiennego i węgla brunatnego (lignitu)"
+
+[[podstawa]]
+eli = "DU/2002/1692"
+jednostka = "§ 6 ust. 2"
+cytat = "zaokrągla się zgodnie z zasadą matematyczną"
+
+[[podstawa]]
+eli = "DU/2025/1874"
+jednostka = "§ 6 ust. 2"
+cytat = "zaokrągla się zgodnie z zasadą matematyczną"
+
+[[rachunek]]
+krok = "maly_platnik"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.liczba_ubezpieczonych", "fakt.limit"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "stopa_surowa"
+dzialanie = "iloczyn"
+z = ["fakt.najwyzsza", "fakt.udzial"]
+wynik = "0.01665"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stopa"
+dzialanie = "zaokraglij:SETNA_PROCENTA_OD_POLOWY"
+z = ["krok.stopa_surowa"]
+wynik = "0.0167"
+podstawy = [4]
+
+[wynik]
+stopa = "0.0167"
+
+[ustalenia]
+maly_platnik = true
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

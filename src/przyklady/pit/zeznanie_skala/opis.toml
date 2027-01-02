@@ -1,0 +1,22 @@
+pytanie = "Ile PIT-36 wychodzi do zapłaty albo nadpłaty po ulgach, zaliczkach i zwrocie z ulgi na dzieci?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+ulga_abolicyjna = "ulga abolicyjna w złotych, odejmowana od podatku z podstawy"
+ip_podatek_do_odliczenia = "podatek IP Box do odliczenia w złotych"
+dzieci_odliczenie = "ulga na dzieci odliczona od podatku w złotych"
+dzieci_zwrot = "część ulgi na dzieci, której nie dało się odliczyć, zwracana w złotych"
+podatek_ip = "podatek IP Box doliczany do zobowiązania w złotych"
+br_do_oddania = "ulga BR do oddania w złotych"
+br_zwrot = "ulga BR zwracana w złotych"
+zaliczki_nalezne = "zaliczki pobrane przez płatnika w złotych"
+zaliczki_wplacone = "zaliczki wpłacone przez podatnika w złotych"
+podatek_po_utracie = "podatek po utracie zwolnienia przed zaokrągleniem w złotych"
+utrata_z_wlasnym_terminem = "utrata zwolnienia z własnym terminem w złotych"
+
+[kwoty]
+
+[ustalenia]
+
+[odmowy]
+"pit.dzieci_ponad_podatek" = "ulga na dzieci jest wyższa niż podatek po ulgach"

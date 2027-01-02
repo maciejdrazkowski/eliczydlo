@@ -1,0 +1,29 @@
+opis = "Krok N03-2-5, przykład 016: sezon 11 do 3, okres styczeń 2027, pięć miesięcy sezonu."
+na_dzien = 2027-01-31
+brak = ["koniec"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wartosc_poczatkowa = "24000.00"
+stawka = "0.20"
+wspolczynnik = "1"
+suma_odpisow = "0"
+data_wprowadzenia = 2026-01-15
+okres = { od = 2027-01-01, do = 2027-01-31 }
+sezon_od = 11
+sezon_do = 3
+podzial_sezonu = "MIESIACE_SEZONU"
+zawieszenia = []
+
+
+[wynik]
+odpis = "960.00"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

@@ -1,0 +1,25 @@
+opis = "Krok N03-2-4, przykład 011: budynek używany 61 miesięcy, okres 120."
+na_dzien = 2026-03-10
+brak = ["wydatki_na_ulepszenie", "oddano_pierwszy_raz"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BUDYNEK"
+pierwszy_raz = true
+uzywany_miesiecy = 61
+wartosc_poczatkowa = "100000.00"
+data_wprowadzenia = 2026-03-10
+okres_miesiecy = 120
+
+
+[wynik]
+stawka = "0.1"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

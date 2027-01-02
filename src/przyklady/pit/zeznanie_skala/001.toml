@@ -1,0 +1,25 @@
+opis = "Wiersz 6-01 planu: podatek 2 252,88 zł, ulga na dzieci 1 112,04 zł, wpłacone 3 000 zł: należny 1 141 zł, nadpłata 1 859 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+ulga_abolicyjna = "0.00"
+ip_podatek_do_odliczenia = "0.00"
+dzieci_odliczenie = "1112.04"
+dzieci_zwrot = "0.00"
+podatek_ip = "0.00"
+br_do_oddania = "0.00"
+br_zwrot = "0.00"
+zaliczki_nalezne = "0.00"
+zaliczki_wplacone = "3000.00"
+podatek_po_utracie = "0.00"
+utrata_z_wlasnym_terminem = "0.00"
+
+[autor]
+sesja = "256-P3-PrzykladyPit"
+dzien = 2027-01-02

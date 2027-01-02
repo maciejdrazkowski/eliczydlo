@@ -1,0 +1,26 @@
+opis = "Krok N03-2-4, przykład 017: ruchomość ulepszona 3 999,00 zł z 20 000,00 zł."
+na_dzien = 2026-03-10
+brak = ["oddano_pierwszy_raz"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RUCHOMOSC"
+pierwszy_raz = true
+uzywany_miesiecy = 5
+wydatki_na_ulepszenie = "3999.00"
+wartosc_poczatkowa = "20000.00"
+data_wprowadzenia = 2026-03-10
+okres_miesiecy = 24
+
+
+[odmowa]
+kod = "kpir.indywidualna_warunki"
+
+[autor]
+sesja = "257-P3-N03-2-4i5"
+dzien = 2027-01-02

@@ -1,6 +1,6 @@
 opis = "Krok N03-2-13, przykład 013: składnik nie służy działalności, więc odmowa."
 na_dzien = 2026-03-10
-brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia"]
+brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia", "wybor_do_progu"]
 
 [cechy]
 forma = "JDG"
@@ -14,10 +14,32 @@ wartosc_poczatkowa = "9999.00"
 okres_uzywania_miesiecy = 36
 na_dzialalnosc = false
 data_przyjecia = 2026-03-10
-wybor_do_progu = "KOSZT_OD_RAZU"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "okres_uzywania_miesiecy"
+powod = "odmowa przed czytaniem danych"
+
+[[pominiete]]
+pole = "data_przyjecia"
+powod = "odmowa przed czytaniem danych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22a ust. 1"
+cytat = "o przewidywanym okresie używania dłuższym niż rok"
 
 [odmowa]
 kod = "kpir.skladnik_prywatny"
+z = ["dane.na_dzialalnosc"]
+podstawy = [1]
 
 [autor]
 sesja = "239-P3-N03-2-13"

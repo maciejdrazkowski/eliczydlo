@@ -38,6 +38,8 @@ from eliczydlo.moduly.kpir import usluga_pojazd as kpir_usluga_pojazd
 from eliczydlo.moduly.kpir import usluga_obowiazek as kpir_usluga_obowiazek
 from eliczydlo.moduly.kpir import usluga_reczny as kpir_usluga_reczny
 from eliczydlo.moduly.kpir import usluga_wpis as kpir_usluga_wpis
+from eliczydlo.moduly.kpir import usluga_spis as kpir_usluga_spis
+from eliczydlo.moduly.kpir import usluga_dochod as kpir_usluga_dochod
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.moduly.pcc import operacje as pcc_operacje
 from eliczydlo.moduly.ryczalt import operacje as ryczalt_operacje
@@ -161,6 +163,8 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     kpir_usluga_wpis.KODY_ODMOW,
     kpir_usluga_reczny.KODY_ODMOW,
     kpir_usluga_pojazd.KODY_ODMOW,
+    kpir_usluga_spis.KODY_ODMOW,
+    kpir_usluga_dochod.KODY_ODMOW,
     pcc_usluga.KODY_ODMOW,
     pcc_usluga_zaplata.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,

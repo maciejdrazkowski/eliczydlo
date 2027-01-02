@@ -1,0 +1,103 @@
+opis = "Pracownik na pół etatu ma trzy miesiące po 2000 zł; minimum art. 45 ust. 1 dotyczy tylko pełnego wymiaru, więc podstawą jest średnia 2000 zł."
+na_dzien = 2027-05-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "PRACOWNIK"
+miesiace = [
+  { miesiac = { od = 2027-02-01, do = 2027-02-28 }, stale = "2000", zmienne = "0", stale_umowne = "2000", godziny_przepracowane = "80", godziny_obowiazujace = "80", dni_przepracowane = "10", dni_obowiazujace = "10", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-03-01, do = 2027-03-31 }, stale = "2000", zmienne = "0", stale_umowne = "2000", godziny_przepracowane = "80", godziny_obowiazujace = "80", dni_przepracowane = "10", dni_obowiazujace = "10", zmienne_podobnych = "0" },
+  { miesiac = { od = 2027-04-01, do = 2027-04-30 }, stale = "2000", zmienne = "0", stale_umowne = "2000", godziny_przepracowane = "80", godziny_obowiazujace = "80", dni_przepracowane = "10", dni_obowiazujace = "10", zmienne_podobnych = "0" },
+]
+kwartalne = "0"
+roczne = "0"
+wynagrodzenie_pelnego_miesiaca = "0"
+pelny_etat = false
+minimalne_ma_zastosowanie = true
+brak = ["poprzedni"]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź PRACOWNIK, odmowa ani rachunek go nie liczą."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwartalne"
+powod = "Brak składników kwartalnych, zero nie zmienia podstawy (art. 42 ust. 2)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Brak składników rocznych, zero nie zmienia podstawy (art. 42 ust. 3)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wynagrodzenie_pelnego_miesiaca"
+powod = "Potrzebne tylko bez pełnych miesięcy, tu są miesiące z wynagrodzeniem (art. 37 ust. 1 nie ma zastosowania)."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pelny_etat"
+powod = "Wybiera, że minimum art. 45 ust. 1 nie wchodzi, bo praca nie jest w pełnym wymiarze."
+podstawy = [2]
+
+[[pominiete]]
+pole = "minimalne_ma_zastosowanie"
+powod = "Bez pełnego wymiaru minimum nie wchodzi, pole nie wpływa na wynik."
+podstawy = [2]
+
+[[fakt]]
+id = "miesiace"
+klucz = "place.zasilek_miesiace_podstawy"
+wartosc = "12"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 38 ust. 1"
+cytat = "przez podzielenie wynagrodzenia osiągniętego przez ubezpieczonego będącego pracownikiem za okres, o którym mowa w art. 36 ust. 1 i 2, przez liczbę miesięcy, w których wynagrodzenie to zostało osiągnięte"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 45 ust. 1"
+cytat = "Podstawa wymiaru zasiłku chorobowego z tytułu pracy w pełnym wymiarze czasu pracy nie może być niższa od kwoty minimalnego wynagrodzenia za pracę"
+
+[[rachunek]]
+krok = "suma_wynagrodzen"
+dzialanie = "suma"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "6000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "ustal"
+z = ["dane.miesiace.0.stale", "dane.miesiace.1.stale", "dane.miesiace.2.stale"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "srednia"
+dzialanie = "iloraz"
+z = ["krok.suma_wynagrodzen", "krok.liczba_miesiecy"]
+wynik = "2000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_wymiaru"
+dzialanie = "suma"
+z = ["krok.srednia"]
+wynik = "2000"
+podstawy = [2]
+
+[wynik]
+podstawa_wymiaru = "2000"
+
+[autor]
+sesja = "255-P3-PrzykladyPlace"
+dzien = 2027-01-02

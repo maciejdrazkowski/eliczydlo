@@ -1,0 +1,33 @@
+opis = "Ujemna liczba dni podstawy, bo dni niezdolności przewyższają dni podlegania: odmowa."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5652.00"
+dni_miesiaca = "31"
+dni_podstawy = "-1"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 9"
+cytat = "kwotę najniższej podstawy wymiaru składek zmniejsza się proporcjonalnie, dzieląc ją przez liczbę dni kalendarzowych tego miesiąca i mnożąc przez liczbę dni podlegania ubezpieczeniu"
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Odmowa przychodzi przed rachunkiem, więc kwota podstawy nie wchodzi do wyniku."
+podstawy = []
+
+[odmowa]
+kod = "zus.dni_poza_miesiacem"
+pole = "dni_podstawy"
+z = ["dane.dni_podstawy", "dane.dni_miesiaca"]
+podstawy = [1]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

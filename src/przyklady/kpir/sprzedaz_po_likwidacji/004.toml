@@ -10,7 +10,28 @@ vat = "CZYNNY"
 
 [dane]
 data_zbycia = 2026-07-01
-otrzymany_od_spolki = false
+otrzymany_z_likwidacji_spolki = false
+
+[[pominiete]]
+pole = "data_zbycia"
+powod = "reguła tego pola nie czyta"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 3 pkt 4 lit. a"
+cytat = "po likwidacji działalności gospodarczej prowadzonej samodzielnie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 3 pkt 4 lit. b"
+cytat = "otrzymanych w związku z likwidacją spółki niebędącej osobą prawną, wystąpieniem z takiej spółki lub zmniejszeniem udziału kapitałowego w takiej spółce"
+
+[[rachunek]]
+krok = "wymaga_ksiegi"
+dzialanie = "ustal"
+z = ["dane.otrzymany_z_likwidacji_spolki"]
+wynik = true
+podstawy = [1, 2]
 
 [ustalenia]
 wymaga_ksiegi = true

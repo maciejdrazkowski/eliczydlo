@@ -14,7 +14,7 @@ skladki_nalezne_w_miesiacu = "czy we wskazanym miesiącu są obowiązkowe skład
 chorobowe_w_poprzednim = "czy w miesiącu przed wnioskiem jest chorobowe"
 chorobowe_w_miesiacu_wniosku = "czy w miesiącu złożenia wniosku jest chorobowe"
 wykorzystane_w_roku = "czy zwolnienie zostało już przyznane w roku wskazanego miesiąca"
-skladki = "składki E, R i W za miesiąc, a przy chorobowym także C"
+podstawa_skladek = "podstawa składek za miesiąc zwolnienia; z niej liczy się składka E, R, C i W"
 de_minimis_wolne = "wolny limit pomocy de minimis w złotych; brak odpowiedzi to brak"
 
 [kwoty]

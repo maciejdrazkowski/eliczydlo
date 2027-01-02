@@ -116,13 +116,13 @@ def _stan_na_dzien(conn: sqlite3.Connection, pojazd_id: int, dzien: date) -> int
 
 
 def _przejazdy(conn: sqlite3.Connection, pojazd_id: int, okres: Okres) -> tuple[Przejazd, ...]:
-    """Czynne przejazdy z dni okresu w kolejności numerów, bo to ona decyduje o ciągłości numeracji."""
+    """Czynne przejazdy z dni okresu, w kolejności okna i numeru. Numer liczy się w obrębie okna."""
     wiersze = conn.execute(
         "SELECT a.nr, a.dzien, a.cel, a.skad, a.dokad, a.km, a.osoba, a.podatnik, a.udostepnienie, "
-        "a.licznik_wydania, a.licznik_zwrotu "
+        "a.licznik_wydania, a.licznik_zwrotu, e.od "
         "FROM pojazd_przejazd AS a JOIN pojazd_ewidencja AS e ON e.id = a.ewidencja_id "
         f"WHERE e.pojazd_id = ? AND a.dzien BETWEEN ? AND ? AND {_czynny('a', 'pojazd_przejazd')} "
-        "ORDER BY a.nr, a.id",
+        "ORDER BY e.od, a.nr, a.id",
         (pojazd_id, okres.od.isoformat(), okres.do.isoformat()),
     ).fetchall()
     return tuple(
@@ -138,6 +138,7 @@ def _przejazdy(conn: sqlite3.Connection, pojazd_id: int, okres: Okres) -> tuple[
             udostepnienie=bool(w[8]),
             licznik_wydania=None if w[9] is None else int(w[9]),
             licznik_zwrotu=None if w[10] is None else int(w[10]),
+            okno_od=date.fromisoformat(w[11]),
         )
         for w in wiersze
     )
@@ -182,6 +183,21 @@ def okno_ewidencji(k: Kontekst, pojazd_id: int, dzien: date) -> Okno | None:
     """Okno ewidencji pojazdu obejmujące dzień albo None, gdy tego dnia ewidencji nie było."""
     znalezione = _ewidencja_na_dzien(k.conn, pojazd_id, dzien)
     return None if znalezione is None else znalezione[1]
+
+
+def najstarszy_pelny_miesiac(k: Kontekst, pojazd_id: int, dzien: date) -> Okres | None:
+    """Najstarszy miesiąc, który ewidencja obejmująca dzień pokrywa w całości, albo None.
+
+    Ewidencja od 30.04 nie obejmuje kwietnia w całości, więc pierwszym pełnym miesiącem jest maj.
+    """
+    okno = okno_ewidencji(k, pojazd_id, dzien)
+    if okno is None:
+        return None
+    start = okno.od if okno.od.day == 1 else date(okno.od.year + (okno.od.month == 12), okno.od.month % 12 + 1, 1)
+    miesiac = Okres.miesiac(start.year, start.month)
+    if okno.do is not None and miesiac.do > okno.do:
+        return None
+    return miesiac
 
 
 def dostepnosc_przebiegu(k: Kontekst, dzien: date) -> Dostepnosc:

@@ -1,0 +1,48 @@
+opis = "Podstawa 2665,80 zł za 24 z 31 dni: końcówka 0,8452 grosza zaokrąglona w górę do 2063,85 zł."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "2665.80"
+dni_miesiaca = "31"
+dni_podstawy = "24"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 9"
+cytat = "kwotę najniższej podstawy wymiaru składek zmniejsza się proporcjonalnie, dzieląc ją przez liczbę dni kalendarzowych tego miesiąca i mnożąc przez liczbę dni podlegania ubezpieczeniu"
+
+[[rachunek]]
+krok = "podstawa_za_dni"
+dzialanie = "iloczyn"
+z = ["dane.podstawa", "dane.dni_podstawy"]
+wynik = "63979.20"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci_surowa"
+dzialanie = "iloraz"
+z = ["krok.podstawa_za_dni", "dane.dni_miesiaca"]
+wynik = "2063.845161290322580645161290"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_czesci"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_czesci_surowa"]
+wynik = "2063.85"
+podstawy = []
+
+[wynik]
+podstawa_czesci = "2063.85"
+
+[ustalenia]
+
+[autor]
+sesja = "254-P3-PrzykladyZus"
+dzien = 2027-01-02

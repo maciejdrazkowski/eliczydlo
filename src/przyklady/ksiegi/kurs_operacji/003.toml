@@ -1,0 +1,72 @@
+opis = "Zapłata bez kursu banku: liczy się średnim kursem NBP z dnia 9.12, czyli dnia przed operacją."
+na_dzien = 2026-12-10
+brak = ["kurs_zastosowany"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAPLATA"
+dzien_operacji = 2026-12-10
+kwota_waluty = "1000.00"
+kurs_sredni = "4.2512"
+data_kursu = 2026-12-09
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 2 pkt 2"
+cytat = "średnim ogłoszonym dla danej waluty przez Narodowy Bank Polski z dnia poprzedzającego ten dzień"
+
+[[rachunek]]
+krok = "kurs_sprzed_operacji"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.data_kursu", "dane.dzien_operacji"]
+wynik = "true"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_waluty"
+dzialanie = "przyjmij"
+z = ["dane.kwota_waluty"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs"
+dzialanie = "przyjmij"
+z = ["dane.kurs_sredni"]
+wynik = "4.2512"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluty", "krok.kurs"]
+wynik = "4251.2000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_surowa"]
+wynik = "4251.20"
+podstawy = [1]
+
+[wynik]
+wartosc = "4251.20"
+
+[ustalenia]
+kurs_sprzed_operacji = true
+kurs_rodzaj = "SREDNI"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź liczenia, nie wchodzi do kwoty"
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

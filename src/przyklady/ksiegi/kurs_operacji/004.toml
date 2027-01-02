@@ -1,0 +1,68 @@
+opis = "Zapłata z kursem banku 4,2000: 1 000 jednostek daje 4 200,00 zł, kurs średni nie jest potrzebny."
+na_dzien = 2026-12-10
+brak = ["kurs_sredni", "data_kursu"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAPLATA"
+dzien_operacji = 2026-12-10
+kwota_waluty = "1000.00"
+kurs_zastosowany = "4.2000"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 30 ust. 2 pkt 1"
+cytat = "faktycznie zastosowanym w tym dniu, wynikającym z charakteru operacji"
+
+[[rachunek]]
+krok = "kwota_waluty"
+dzialanie = "przyjmij"
+z = ["dane.kwota_waluty"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs"
+dzialanie = "przyjmij"
+z = ["dane.kurs_zastosowany"]
+wynik = "4.2000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluty", "krok.kurs"]
+wynik = "4200.0000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_surowa"]
+wynik = "4200.00"
+podstawy = [1]
+
+[wynik]
+wartosc = "4200.00"
+
+[ustalenia]
+kurs_rodzaj = "ZASTOSOWANY"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź liczenia, nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_operacji"
+powod = "dzień operacji potrzebny tylko do kursu sprzed operacji"
+podstawy = [1]
+
+[autor]
+sesja = "241-P3-N08-2-4"
+dzien = 2027-01-02

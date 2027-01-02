@@ -1,0 +1,23 @@
+pytanie = "Jaka podstawa składek emerytalnej i rentowej przypada za miesiąc przy pełnej, preferencyjnej albo małej podstawie, przy zadeklarowanej kwocie, części miesiąca i zwolnieniu?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj podstawy: pełna, preferencyjna albo Mały ZUS Plus; wybiera sposób ustalenia najniższej podstawy"
+miesiac = "miesiąc, za który liczy się podstawę; od jego pierwszego dnia i dni w miesiącu"
+dni_podlegania = "dni podlegania w miesiącu, także bez zwolnienia"
+dni_niezdolnosci = "dni niezdolności do pracy z zasiłkiem w miesiącu, odejmowane od dni podlegania"
+podstawa_zadeklarowana = "kwota zadeklarowana przez ubezpieczonego; brak oznacza najniższą podstawę"
+podstawa_mzp = "podstawa Małego ZUS Plus na rok; wymagana dla rodzaju MZP"
+zwolniony = "czy miesiąc jest zwolniony z opłacania składek (art. 17a)"
+
+[kwoty]
+podstawa_er = "podstawa składek emerytalnej i rentowej za miesiąc"
+najnizsza_podstawa = "najniższa podstawa wymiaru składek za miesiąc"
+
+[ustalenia]
+za_niska = "czy zadeklarowana podstawa jest niższa od najniższej dozwolonej w tym miesiącu"
+zwolniony = "czy miesiąc jest zwolniony z opłacania składek"
+
+[odmowy]
+"zus.brak_podstawy_mzp" = "rodzaj MZP, a podstawy Małego ZUS Plus na rok nie ma"
+"zus.podstawa_ponizej_minimum" = "zadeklarowana podstawa jest niższa od najniższej dozwolonej w tym miesiącu"
