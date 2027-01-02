@@ -1,0 +1,36 @@
+opis = "Jednoosobowa działalność gospodarcza nie płaci CIT, więc przy składniku majątku nie ma wyniku."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wydatki_i_odpisy = "2000.00"
+uzycie = "MIESZANE"
+
+[[pominiete]]
+pole = "wydatki_i_odpisy"
+powod = "firma nie płaci CIT, więc wydatki nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "uzycie"
+powod = "firma nie płaci CIT, więc sposób używania składnika nie wchodzi do rachunku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

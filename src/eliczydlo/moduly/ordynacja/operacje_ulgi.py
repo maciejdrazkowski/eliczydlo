@@ -95,7 +95,7 @@ OPERACJE_ULGI: tuple[OperacjaUlgi, ...] = (
         wykonaj=usluga.wynik_stawki,
         pola=(
             PoleWejscia(nazwa="kwota", etykieta="Zaległość bez odsetek, w złotych z groszami"),
-            PoleWejscia(nazwa="podatek_vat", etykieta="Zaległość w VAT"),
+            PoleWejscia(nazwa="podatek_vat", etykieta="Zaległość w VAT albo w akcyzie"),
             PoleWejscia(nazwa="ujawnienie", etykieta="Jak ujawniono zaległość", nazwy=_NAZWY_UJAWNIENIA),
             PoleWejscia(nazwa="termin_deklaracji", etykieta="Termin złożenia deklaracji", nieobowiazkowe=True),
             PoleWejscia(nazwa="korekta", etykieta="Dzień złożenia korekty", nieobowiazkowe=True),
@@ -150,8 +150,15 @@ OPERACJE_ULGI: tuple[OperacjaUlgi, ...] = (
             PoleWejscia(nazwa="rok_podatkowy_od", etykieta="Początek roku podatkowego, którego dotyczy wniosek"),
             PoleWejscia(nazwa="kwota_w_roku", etykieta="Suma wniosków do tego organu w roku, w złotych z groszami"),
             PoleWejscia(nazwa="wezwanie", etykieta="Organ wezwał przed upływem terminu"),
-            PoleWejscia(nazwa="odmowa_zgody", etykieta="Organ, którego zgoda jest wymagana, odmówił"),
-            PoleWejscia(nazwa="stan_nadzwyczajny", etykieta="Termin upływa w stanie nadzwyczajnym"),
+            PoleWejscia(
+                nazwa="odmowa_zgody",
+                etykieta="Organ, którego zgoda jest wymagana do udzielenia ulgi, odmówił wyrażenia zgody",
+            ),
+            PoleWejscia(
+                nazwa="stan_nadzwyczajny",
+                etykieta="Termin upływa w stanie klęski, wyjątkowym, epidemii albo zagrożenia epidemicznego "
+                "na obszarze organu, albo w 60 dniach po ich zakończeniu",
+            ),
             PoleWejscia(
                 nazwa="dni_zawieszenia",
                 etykieta="Dni zawieszenia postępowania",

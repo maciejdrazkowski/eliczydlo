@@ -1,6 +1,6 @@
 opis = "Firma zwolniona z VAT; reguła okresu odliczenia dotyczy tylko czynnego podatnika, więc nie ma wyniku."
 na_dzien = 2027-03-31
-brak = ["obowiazek_u_sprzedawcy", "otrzymanie", "zaplata_kasowa", "zwiazek_z_opodatkowana", "odliczenie_dozwolone"]
+brak = ["zaplata_kasowa", "odliczenie_dozwolone"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,24 @@ opodatkowanie = "SKALA"
 vat = "ZWOLNIONY"
 
 [dane]
+obowiazek_u_sprzedawcy = 2027-03-10
+otrzymanie = 2027-03-12
+zwiazek_z_opodatkowana = true
+
+[[pominiete]]
+pole = "obowiazek_u_sprzedawcy"
+powod = "firma zwolniona, reguła okresu odliczenia nie liczy się dla niej"
+podstawy = []
+
+[[pominiete]]
+pole = "otrzymanie"
+powod = "firma zwolniona, reguła okresu odliczenia nie liczy się dla niej"
+podstawy = []
+
+[[pominiete]]
+pole = "zwiazek_z_opodatkowana"
+powod = "firma zwolniona, reguła okresu odliczenia nie liczy się dla niej"
+podstawy = []
 
 [[podstawa]]
 eli = "DU/2004/535"

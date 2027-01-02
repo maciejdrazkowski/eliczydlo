@@ -8,6 +8,7 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
+rok = "2026"
 nabycie = true
 narzut = "0.05"
 metoda_dopuszczalna = true
@@ -179,3 +180,8 @@ nie_odsprzedaz = false
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "nabycie"
+powod = "wybiera wariant porównania narzutu, w rachunku jest tylko wynik porównania"
+podstawy = []

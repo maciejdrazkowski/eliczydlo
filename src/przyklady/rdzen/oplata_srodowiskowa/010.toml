@@ -1,0 +1,29 @@
+opis = "JDG, rok 2023: przed 7.12.2023 nie ma przepisu o opłacie środowiskowej, program odmawia."
+na_dzien = 2023-12-06
+brak = ["prog_uchwaly"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.oplaty]]
+rodzaj = "GAZY_I_PYLY"
+kwota = "800.00"
+
+[[pominiete]]
+pole = "oplaty"
+powod = "przed 7.12.2023 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

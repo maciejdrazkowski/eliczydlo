@@ -1,0 +1,20 @@
+pytanie = "Ile wynosi dochód z tytułu ukrytych zysków w ryczałcie od dochodów spółek, gdy świadczenie jest związane z prawem do udziału w zysku?"
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+rok_od = "pierwszy dzień roku podatkowego, w którym wykonano świadczenie"
+rodzaj = "rodzaj świadczenia z wykazu art. 28m ust. 3 ustawy o CIT"
+beneficjent_wspolnik_lub_powiazany = "czy beneficjentem jest udziałowiec, akcjonariusz, wspólnik albo podmiot z nimi powiązany"
+zwiazane_z_prawem_do_zysku = "czy świadczenie jest wykonane w związku z prawem do udziału w zysku"
+wyplata_z_podzialu_zysku = "czy wypłata pochodzi z podziału zysku"
+kwota = "wartość świadczenia; przy nadwyżce ceny ustalona cena, przy zwrocie dopłaty kwota zwrócona"
+wartosc_rynkowa = "wartość rynkowa transakcji; podawana tylko przy nadwyżce ceny"
+kwota_wniesiona = "kwota wniesionej dopłaty; podawana tylko przy zwrocie dopłaty"
+
+[kwoty]
+dochod = "dochód z tytułu ukrytych zysków za rok podatkowy"
+
+[ustalenia]
+
+[odmowy]
+"cit.nie_podatnik" = "podatnik nie jest spółką na ryczałcie od dochodów spółek, więc nie ma tego dochodu"

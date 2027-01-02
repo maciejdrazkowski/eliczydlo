@@ -1,0 +1,14 @@
+pytanie = "Czy spółka jest powiązana z podmiotem w rozumieniu art. 28c pkt 1 ustawy o CIT: udział co najmniej 5 % albo inne powiązanie z art. 11a? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+udzial = "udział w kapitale, głosach albo zysku jako ułamek, 0.05 to 5 %"
+inne_powiazanie_art_11a = "czy zachodzi inne powiązanie z art. 11a ust. 1 pkt 4: wpływ, rodzina albo wspólny podmiot"
+
+[kwoty]
+
+[ustalenia]
+powiazany = "czy podmioty są powiązane według art. 28c pkt 1"
+
+[odmowy]
+"cit.nie_podatnik" = "forma inna niż spółka z o.o., np. JDG albo spółka cywilna, nie płaci CIT"

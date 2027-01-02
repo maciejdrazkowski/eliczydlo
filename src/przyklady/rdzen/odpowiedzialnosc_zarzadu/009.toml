@@ -1,0 +1,85 @@
+opis = "Spółka cywilna nie ma zarządu: odpowiedzialność tylko spółki z o.o., program odmawia."
+na_dzien = 2026-12-20
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "CYWILNY"
+kwota = "50000.00"
+egzekucja_bezskuteczna = true
+byly_czlonek = false
+wniosek_albo_restrukturyzacja_w_czasie = false
+bez_winy = false
+bez_szkody = false
+wskazano_mienie = false
+egzekucja_przez_zarzad = false
+postepowanie_po_odejsciu = false
+dlug_nie_istnieje = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "egzekucja_bezskuteczna"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "byly_czlonek"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "wniosek_albo_restrukturyzacja_w_czasie"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "bez_winy"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "bez_szkody"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "wskazano_mienie"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "egzekucja_przez_zarzad"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "postepowanie_po_odejsciu"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "dlug_nie_istnieje"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.tylko_spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

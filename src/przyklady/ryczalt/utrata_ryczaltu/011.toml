@@ -1,0 +1,49 @@
+opis = "Karta podatkowa w roku zmiany: skala od 1 stycznia."
+na_dzien = 2027-03-03
+brak = ["byla_rok_wczesniej", "tylko_energia_oze", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "KARTA"
+dzien = 2027-03-03
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "ogolne_od"
+dzialanie = "ustal"
+z = ["dane.dzien"]
+wynik = 2027-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "ogolne_do"
+dzialanie = "koniec_roku"
+z = ["dane.dzien"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-01-01
+"ogolne_do" = 2027-12-31
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 1"
+cytat = "opłacających podatek w formie karty podatkowej na zasadach określonych w rozdziale 3;"
+

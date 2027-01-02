@@ -190,6 +190,7 @@
 <select id="{{ id }}" name="{{ p.klucz }}.miesiac"{{ aria }}{{ wymiana }}>
 <option value=""{% if not p.miesiac %} selected{% endif %}>{{ p.pusty }}</option>
 {% for nazwa_miesiaca in nazwy %}<option value="{{ "%02d"|format(loop.index) }}"{% if p.miesiac == "%02d"|format(loop.index) %} selected{% endif %}>{{ nazwa_miesiaca }}</option>{% endfor %}
+<option value="rok"{% if p.miesiac == "rok" %} selected{% endif %}>cały rok</option>
 </select>
 <label for="{{ id }}-rok">Rok</label>
 <input type="text" id="{{ id }}-rok" name="{{ p.klucz }}.rok" value="{{ p.rok }}" inputmode="numeric">

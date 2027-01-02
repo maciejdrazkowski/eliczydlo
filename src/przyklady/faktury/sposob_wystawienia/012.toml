@@ -43,25 +43,25 @@ pole = "brutto"
 powod = "limit z art. 145m nie działa w 2027 r., do rachunku nie wchodzi"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[fakt]]
+[[okres]]
 id = "poza_145n"
 klucz = "faktury.poza_ksef_145n"
 wartosc = false
 podstawy = [2]
 
-[[fakt]]
+[[okres]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = false
 podstawy = [4]
 
-[[fakt]]
+[[okres]]
 id = "poza_145m"
 klucz = "faktury.poza_ksef_145m"
 wartosc = false
@@ -95,14 +95,14 @@ cytat = "Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wys
 [[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
-z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "fakt.poza_145n", "fakt.poza_145l", "fakt.poza_145m"]
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "okres.poza_145n", "okres.poza_145l", "okres.poza_145m"]
 wynik = true
 podstawy = [1, 2]
 
 [[rachunek]]
 krok = "mozna_poza_ksef"
 dzialanie = "ustal"
-z = ["fakt.poza_145n", "fakt.poza_145l", "fakt.poza_145m"]
+z = ["okres.poza_145n", "okres.poza_145l", "okres.poza_145m"]
 wynik = false
 podstawy = [2, 3, 4]
 
@@ -119,6 +119,34 @@ dzialanie = "ustal"
 z = ["dane.stan_ksef"]
 wynik = true
 podstawy = [5]
+
+[[rachunek]]
+krok = "faktury.obowiazek_ksef"
+dzialanie = "przyjmij"
+z = ["okres.obowiazek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145n"
+dzialanie = "przyjmij"
+z = ["okres.poza_145n"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145l"
+dzialanie = "przyjmij"
+z = ["okres.poza_145l"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145m"
+dzialanie = "przyjmij"
+z = ["okres.poza_145m"]
+wynik = false
+podstawy = [3]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true

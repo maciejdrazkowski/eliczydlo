@@ -1,0 +1,56 @@
+opis = "Rata 5 250 zł z odsetkami 250 zł, wpłacone 1 000,01 zł: proporcja 952,3904… daje na należność 952,39 zł."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "5250"
+w_tym_odsetki = "250"
+zaplacono = "1000.01"
+
+[[rachunek]]
+krok = "naleznosc_raty"
+dzialanie = "roznica"
+z = ["dane.kwota", "dane.w_tym_odsetki"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "iloczyn_wplat"
+dzialanie = "iloczyn"
+z = ["dane.zaplacono", "krok.naleznosc_raty"]
+wynik = "5000050"
+podstawy = []
+
+[[rachunek]]
+krok = "proporcja_surowa"
+dzialanie = "iloraz"
+z = ["krok.iloczyn_wplat", "dane.kwota"]
+wynik = "952.3904761904761904761904762"
+podstawy = []
+
+[[rachunek]]
+krok = "proporcja"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.proporcja_surowa"]
+wynik = "952.39"
+podstawy = []
+
+[[rachunek]]
+krok = "naleznosc_zaplacona"
+dzialanie = "mniejsza"
+z = ["krok.naleznosc_raty", "krok.proporcja"]
+wynik = "952.39"
+podstawy = []
+
+[wynik]
+naleznosc_raty = "5000"
+naleznosc_zaplacona = "952.39"
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

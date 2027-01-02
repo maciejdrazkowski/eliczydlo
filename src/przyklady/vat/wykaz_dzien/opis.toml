@@ -1,0 +1,14 @@
+pytanie = "Czy wykaz podatników VAT pokaże stan na wybrany dzień, skoro wykaz sięga najwyżej pięć lat wstecz od początku roku sprawdzenia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien = "wybrany dzień, na który sprawdza się wykaz"
+zapytanie = "dzień zapytania z zegara usługi; od niego zależy najwcześniejszy dzień wykazu"
+
+[kwoty]
+
+[ustalenia]
+dozwolony = "czy wybrany dzień jest dozwolony w wykazie"
+
+[odmowy]
+"vat.wykaz_za_dawno" = "wybrany dzień jest wcześniejszy niż najwcześniejszy dzień wykazu dla roku zapytania"

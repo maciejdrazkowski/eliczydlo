@@ -1,0 +1,176 @@
+opis = "Podatek, decyzja 5.03.2026: stawka 10,5 % razy 0,5, opłata 43 zł."
+na_dzien = 2026-03-05
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+rodzaj = "PODATEK"
+termin_pierwotny = 2026-03-25
+podanie = 2026-03-02
+termin_raty = 2026-04-24
+decyzja = 2026-03-05
+kleska_albo_wypadek_losowy = false
+podatek_panstwowy = true
+
+[[pominiete]]
+pole = "kleska_albo_wypadek_losowy"
+powod = "bramka: bez klęski i bez wypadku losowego opłata się liczy"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_panstwowy"
+powod = "bramka: podatek państwowy, więc odmowa lokalna nie zachodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "decyzja"
+powod = "dzień decyzji jest dniem przykładu, reguła nie czyta go jako liczby"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera początek okresu (R § 11), sam nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[pominiete]]
+pole = "podanie"
+powod = "dla podatku dzień podania nie wchodzi do okresu (R § 11 pkt 1)"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 2"
+cytat = "Stawka opłaty prolongacyjnej jest równa obniżonej stawce odsetek za zwłokę."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 3"
+cytat = "Wysokość opłaty prolongacyjnej oblicza się przy zastosowaniu stawki opłaty prolongacyjnej obowiązującej w dniu wydania decyzji, o której mowa w § 1."
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 3"
+cytat = "Opłata prolongacyjna jest naliczana według wzoru:"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 12 ust. 1"
+cytat = "jest naliczana odrębnie od każdej raty przypadającej do zapłaty"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 12 ust. 2"
+cytat = "Opłata prolongacyjna jest naliczana za okres do dnia upływu odroczonego terminu płatności podatku lub zaległości podatkowej albo terminu zapłaty poszczególnych rat podatku lub zaległości podatkowej."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[fakt]]
+id = "stawka_odsetek"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.105"
+podstawy = [1]
+
+[[fakt]]
+id = "udzial"
+klucz = "ordynacja.stawka_obnizona_udzial"
+wartosc = "0.5"
+podstawy = [1]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [3]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000"
+podstawy = []
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [5]
+
+[[rachunek]]
+krok = "pierwszy"
+dzialanie = "przesun:DNI"
+z = ["dane.termin_pierwotny", "krok.jeden"]
+wynik = 2026-03-26
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_oplaty"
+dzialanie = "dni"
+z = ["krok.pierwszy", "dane.termin_raty"]
+wynik = "30"
+podstawy = [5]
+
+[[rachunek]]
+krok = "rdzen.stawka_odsetek_zwloki"
+dzialanie = "przyjmij"
+z = ["fakt.stawka_odsetek"]
+wynik = "0.105"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ordynacja.stawka_obnizona_udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.dni_roku_odsetek"
+dzialanie = "przyjmij"
+z = ["fakt.dni_roku"]
+wynik = "365"
+podstawy = [3]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "iloczyn"
+z = ["krok.rdzen.stawka_odsetek_zwloki", "krok.ordynacja.stawka_obnizona_udzial"]
+wynik = "0.0525"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "krok.dni_oplaty", "krok.stawka"]
+wynik = "15750.0000"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "oplata_surowa"
+dzialanie = "iloraz"
+z = ["krok.licznik", "krok.rdzen.dni_roku_odsetek"]
+wynik = "43.15068493150684931506849315"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oplata"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.oplata_surowa"]
+wynik = "43"
+podstawy = [6]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[wynik]
+oplata = "43"

@@ -1,0 +1,62 @@
+opis = "Zarejestrowany zwolniony rezygnuje ze zwolnienia od pierwszej czynności 20.10.2027: aktualizacja VAT-R przed tą czynnością."
+na_dzien = 2027-10-20
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zdarzenie = "REZYGNACJA_OD_PIERWSZEJ"
+zarejestrowany = true
+
+[[fakt]]
+id = "przed"
+klucz = "vat.rezygnacja_od_pierwszej_czynnosci"
+wartosc = "1"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 5 pkt 4"
+cytat = "przed dniem wykonania pierwszej czynności określonej w art. 5, w przypadku rezygnacji ze zwolnienia, o którym mowa w art. 113 ust. 9, od pierwszej wykonanej czynności"
+
+[[rachunek]]
+krok = "vat.rezygnacja_od_pierwszej_czynnosci"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.przed"]
+wynik = 2027-10-19
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.rezygnacja_od_pierwszej_czynnosci.ustawowy"
+dzialanie = "przyjmij"
+z = ["krok.vat.rezygnacja_od_pierwszej_czynnosci"]
+wynik = 2027-10-19
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "aktualizacja VAT-R"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "aktualizacja VAT-R"
+"vat.rezygnacja_od_pierwszej_czynnosci" = 2027-10-19
+"vat.rezygnacja_od_pierwszej_czynnosci.ustawowy" = 2027-10-19
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

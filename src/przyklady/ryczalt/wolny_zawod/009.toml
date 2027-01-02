@@ -1,0 +1,35 @@
+opis = "Zawód ksiegowy z listy art. 4 ust. 1 pkt 11, bez zatrudniania."
+na_dzien = 2025-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zawod = "ksiegowy"
+zatrudnia_do_istoty_zawodu = false
+
+[[fakt]]
+id = "zawod"
+klucz = "ryczalt.wolne_zawody/ksiegowy"
+wartosc = true
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 1 pkt 11"
+cytat = "przez tłumaczy, adwokatów, notariuszy, radców prawnych, biegłych rewidentów, księgowych, agentów ubezpieczeniowych, agentów oferujących ubezpieczenia uzupełniające, brokerów reasekuracyjnych, brokerów ubezpieczeniowych, doradców podatkowych, doradców restrukturyzacyjnych, maklerów papierów wartościowych, doradców inwestycyjnych, agentów firm inwestycyjnych oraz rzeczników patentowych"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 1 pkt 11"
+cytat = "za osobiste wykonywanie wolnego zawodu uważa się wykonywanie działalności bez zatrudniania"
+
+[ustalenia]
+"wolny_zawod" = true
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

@@ -1,0 +1,45 @@
+opis = "Spółka z o.o., zmiana księgowego: urząd skarbowy (NIP-8) do 17.03.2026."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "KSIEGOWY"
+
+[[fakt]]
+id = "liczba"
+klucz = "rdzen.termin_aktualizacji_nip"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[rachunek]]
+krok = "gdzie"
+dzialanie = "ustal"
+z = ["dane.zmiana"]
+wynik = "urząd skarbowy, NIP-8"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.termin_aktualizacji_nip"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-03-17
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1995/702"
+jednostka = "art. 9 ust. 1"
+cytat = "niepóźniej niż w terminie 7 dni od dnia, w którym nastąpiła zmiana danych"
+
+[ustalenia]
+"gdzie" = "urząd skarbowy, NIP-8"
+"rdzen.termin_aktualizacji_nip" = 2026-03-17
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

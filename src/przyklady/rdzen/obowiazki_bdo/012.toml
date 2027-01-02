@@ -1,0 +1,223 @@
+opis = "JDG, drugi odczyt bdo/009: sam 17 03 02 100 kg, suma inne 100 kg, ewidencja uproszczona."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+transport_cudzych = false
+pozwolenie = false
+
+[[dane.odpady]]
+kod = "17 03 02"
+niebezpieczny = false
+komunalny = false
+masa_kg = "100"
+
+[[fakt]]
+id = "niebezp"
+klucz = "rdzen.odpady_uproszczona_niebezpieczne"
+wartosc = "100"
+podstawy = [6]
+
+[[fakt]]
+id = "inne"
+klucz = "rdzen.odpady_uproszczona_inne"
+wartosc = "5000"
+podstawy = [7]
+
+[[fakt]]
+id = "lat"
+klucz = "rdzen.termin_sprawozdania_bdo"
+wartosc = "1"
+czesc = "lat_po"
+podstawy = [13]
+
+[[fakt]]
+id = "miesiac"
+klucz = "rdzen.termin_sprawozdania_bdo"
+wartosc = "3"
+czesc = "miesiac"
+podstawy = [13]
+
+[[fakt]]
+id = "dzien"
+klucz = "rdzen.termin_sprawozdania_bdo"
+wartosc = "15"
+czesc = "dzien"
+podstawy = [13]
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 66 ust. 1"
+cytat = "Posiadacz odpadów jest obowiązany do prowadzenia na bieżąco ich ilościowej i jakościowej ewidencji"
+
+[[podstawa]]
+eli = "DU/2024/1644"
+jednostka = "§ 1"
+cytat = "Rodzaje i ilości odpadów, dla których nie ma obowiązku prowadzenia ewidencji odpadów, określa załącznik do rozporządzenia."
+
+[[podstawa]]
+eli = "DU/2024/1644"
+jednostka = "załącznik, kod 17 01 01"
+cytat = "Odpady betonu oraz gruz betonowy z rozbiórek i remontów 17 01 01 do 10"
+
+[[podstawa]]
+eli = "DU/2024/1644"
+jednostka = "załącznik, kod 02 01 03"
+cytat = "Odpadowa masa roślinna 02 01 03 bez"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 66 ust. 4 pkt 1 lit. a"
+cytat = "Obowiązek prowadzenia ewidencji odpadów nie dotyczy: 1) wytwórców: a) odpadów komunalnych,"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 71 pkt 1 lit. a"
+cytat = "wytwarzają odpady niebezpieczne w ilości do 100 kilogramów rocznie,"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 71 pkt 1 lit. b"
+cytat = "wytwarzają odpady inne niż niebezpieczne, niebędące odpadami komunalnymi, w ilości do 5 ton rocznie;"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 71 pkt 2"
+cytat = "transportujący odpady wykonujący wyłącznie usługę transportu odpadów;"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 50 ust. 1 pkt 5 lit. b"
+cytat = "transportujących odpady,"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 50 ust. 1 pkt 5 lit. e"
+cytat = "wytwórców odpadów obowiązanych do prowadzenia ewidencji odpadów, z wyłączeniem posiadaczy odpadów wymienionych w art. 51 ust. 1 pkt 1 i 2;"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 51 ust. 1 pkt 1 i 2"
+cytat = "Marszałek województwa dokonuje wpisu do rejestru z urzędu: 1) posiadacza odpadów, który uzyskał pozwolenie zintegrowane, 2) posiadacza odpadów, który uzyskał pozwolenie na wytwarzanie odpadów,"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 51 ust. 2 pkt 4"
+cytat = "4) transportujący wytworzone przez siebie odpady;"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 76 ust. 1"
+cytat = "składają je w terminie do dnia 15 marca za poprzedni rok kalendarzowy"
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 76 ust. 5"
+cytat = "Do terminu złożenia sprawozdań, o którym mowa w art. 76 ust. 1, stosuje się art. 57 § 4 i 5 ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego."
+
+[[rachunek]]
+krok = "ewidencja_wytworcy"
+dzialanie = "ustal"
+z = ["dane.odpady.0.masa_kg"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "niebezp_suma"
+dzialanie = "zero"
+z = ["dane.odpady.0.masa_kg"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "niebezp_ok"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.niebezp_suma", "fakt.niebezp"]
+wynik = true
+podstawy = [6]
+
+[[rachunek]]
+krok = "inne_suma"
+dzialanie = "przyjmij"
+z = ["dane.odpady.0.masa_kg"]
+wynik = "100"
+podstawy = [7]
+
+[[rachunek]]
+krok = "inne_ok"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.inne_suma", "fakt.inne"]
+wynik = true
+podstawy = [7]
+
+[[rachunek]]
+krok = "uproszczona"
+dzialanie = "ustal"
+z = ["krok.niebezp_ok", "krok.inne_ok"]
+wynik = true
+podstawy = [6, 7]
+
+[[rachunek]]
+krok = "ewidencja_transportu"
+dzialanie = "ustal"
+z = ["dane.transport_cudzych"]
+wynik = false
+podstawy = [9]
+
+[[rachunek]]
+krok = "wpis_transport"
+dzialanie = "ustal"
+z = ["dane.transport_cudzych"]
+wynik = false
+podstawy = [9]
+
+[[rachunek]]
+krok = "wpis_ewidencja"
+dzialanie = "ustal"
+z = ["krok.ewidencja_wytworcy", "dane.pozwolenie"]
+wynik = true
+podstawy = [10]
+
+[[rachunek]]
+krok = "wpis_na_wniosek"
+dzialanie = "ustal"
+z = ["krok.wpis_transport", "krok.wpis_ewidencja"]
+wynik = true
+podstawy = [9, 10]
+
+[[rachunek]]
+krok = "rdzen.termin_sprawozdania_bdo.ustawowy"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2027-03-15
+podstawy = [13]
+
+[[rachunek]]
+krok = "rdzen.termin_sprawozdania_bdo"
+dzialanie = "nastepny_roboczy"
+z = ["krok.rdzen.termin_sprawozdania_bdo.ustawowy"]
+wynik = 2027-03-15
+podstawy = [14, 15]
+
+[ustalenia]
+ewidencja_wytworcy = true
+uproszczona = true
+ewidencja_transportu = false
+"rdzen.termin_sprawozdania_bdo" = 2027-03-15
+wpis_transport = false
+wpis_ewidencja = true
+wpis_na_wniosek = true
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

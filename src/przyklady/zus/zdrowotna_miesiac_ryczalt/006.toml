@@ -1,0 +1,180 @@
+opis = "Przychód 300001 zł przekracza 300000 zł: trzeci próg z udziałem 1,8 daje podstawę 16611,55 zł i składkę 1495,04 zł."
+na_dzien = 2026-05-31
+brak = ["poprzedni_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[dane.biezace]
+przychody = "300001.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu stawki, przeciętnego wynagrodzenia i tabeli progów, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[rachunek]]
+krok = "wylaczenia"
+dzialanie = "suma"
+z = ["dane.biezace.zbycie", "dane.biezace.zawieszenie", "dane.biezace.miesiace_zwolnione", "dane.biezace.bez_podatku", "dane.biezace.skladki"]
+wynik = "0.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "przychod_po_wylaczeniach"
+dzialanie = "roznica"
+z = ["dane.biezace.przychody", "krok.wylaczenia"]
+wynik = "300001.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.biezace.przychody"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_do_progow"
+dzialanie = "wieksza"
+z = ["krok.przychod_po_wylaczeniach", "krok.zero"]
+wynik = "300001.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "rok_przychodu"
+dzialanie = "ustal"
+z = ["dane.biezace.przychody"]
+wynik = "biezacy"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rdzen.przecietne_iv_kwartal"
+dzialanie = "przyjmij"
+z = ["fakt.przecietne"]
+wynik = "9228.64"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zus.zdrowotna_ryczalt_progi/3/udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "1.8"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.rdzen.przecietne_iv_kwartal", "krok.zus.zdrowotna_ryczalt_progi/3/udzial"]
+wynik = "16611.552"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_surowa"]
+wynik = "16611.55"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rdzen.zdrowotna_stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.09"
+podstawy = [5]
+
+[[rachunek]]
+krok = "skladka_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_zdrowotna", "krok.rdzen.zdrowotna_stawka"]
+wynik = "1495.0395"
+podstawy = [5]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.skladka_surowa"]
+wynik = "1495.04"
+podstawy = [5]
+
+[[fakt]]
+id = "przecietne"
+klucz = "rdzen.przecietne_iv_kwartal"
+wartosc = "9228.64"
+dzien = 2026-05-01
+podstawy = [4]
+
+[[fakt]]
+id = "udzial"
+klucz = "zus.zdrowotna_ryczalt_progi/3/udzial"
+wartosc = "1.8"
+podstawy = [3]
+
+[[fakt]]
+id = "stawka"
+klucz = "rdzen.zdrowotna_stawka"
+wartosc = "0.09"
+dzien = 2026-05-01
+podstawy = [5]
+
+[wynik]
+podstawa_zdrowotna = "16611.55"
+skladka_zdrowotna = "1495.04"
+
+[ustalenia]
+rok_przychodu = "biezacy"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2zd"
+cytat = "Ilekroć w ust. 2, 2b–2c, 2d–2f, 2g i 2h–2zc jest mowa o przychodach lub kosztach ich uzyskania"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2g"
+cytat = "Przychody, o których mowa w ust. 2e i 2f, są pomniejszane o kwoty opłaconych składek na ubezpieczenia emerytalne, rentowe, chorobowe i wypadkowe, jeżeli nie zostały zaliczone do kosztów uzyskania przychodów lub odliczone od dochodu, na podstawie ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2f"
+cytat = "Za każdy miesiąc podlegania ubezpieczeniu ubezpieczony, o którym mowa w ust. 2e, wpłaca składkę na ubezpieczenie zdrowotne od miesięcznej podstawy wymiaru składki na ubezpieczenie zdrowotne, którą stanowi:"
+
+[[podstawa]]
+eli = "MP/2026/117"
+jednostka = "poz. 117"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale w 2025 r. wyniosło 9228,64 zł."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 79 ust. 1"
+cytat = "Składka na ubezpieczenie zdrowotne wynosi 9 % podstawy wymiaru składki, z zastrzeżeniem art. 79a, art. 80, art. 82 i art. 242."
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

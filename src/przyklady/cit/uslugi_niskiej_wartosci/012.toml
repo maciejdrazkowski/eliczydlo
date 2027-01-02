@@ -8,6 +8,7 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
+rok = "2026"
 nabycie = true
 narzut = "0.05"
 metoda_dopuszczalna = true
@@ -40,3 +41,53 @@ podstawy = [1]
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "glowna_dzialalnosc_grupy"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kalkulacja"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "metoda_dopuszczalna"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "nabycie"
+powod = "wybiera wariant porównania narzutu, w rachunku jest tylko wynik porównania"
+podstawy = []
+
+[[pominiete]]
+pole = "narzut"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odsprzedaz"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "uslugodawca_z_raju"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_dla_obcych"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wspomagajace"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "z_zalacznika_6"
+powod = "odmowa zapada przed liczeniem, pole nie wchodzi do rachunku"
+podstawy = []

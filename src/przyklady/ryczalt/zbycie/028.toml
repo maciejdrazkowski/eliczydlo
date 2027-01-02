@@ -1,0 +1,34 @@
+opis = "Prawo majątkowe po leasingu nie pasuje do rzeczy ruchomej i wymaga poprawy rodzaju."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "PRAWO_LUB_NIERUCHOMOSC"
+grupa = "PO_LEASINGU"
+przychod = "1000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 19"
+cytat = "19) przychody z odpłatnego zbycia składników będących rzeczami ruchomymi, wykorzystywanych na potrzeby związane z działalnością gospodarczą lub przy prowadzeniu działów specjalnych produkcji rolnej, na podstawie umowy, o której mowa w art. 23b ust. 1"
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.zbycie_niespojne"
+pole = "grupa"
+z = ["dane.grupa", "dane.rodzaj"]
+podstawy = [1]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

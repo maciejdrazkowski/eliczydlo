@@ -1,0 +1,142 @@
+opis = "Spółka na ryczałcie w 2027: wypłata 80 001 zł przy zysku 80 000 zł, więc wypłata przekracza zysk i odmowa."
+na_dzien = 2028-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rozdysponowane_po_ryczalcie = "0"
+
+[[dane.lata]]
+koniec = 2027-12-31
+na_ryczalcie = true
+wynik_netto = "80000"
+wyplacono_wspolnikom = "80001"
+pokrycie_strat_sprzed = "0"
+pokrycie_innych_strat = "0"
+na_kapitaly = "0"
+strata_pokryta = "0"
+
+[[pominiete]]
+pole = "rozdysponowane_po_ryczalcie"
+powod = "odmowa przed rozdysponowaniem, ta dana nie wchodzi do wyniku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28d ust. 1 pkt 2"
+cytat = "w kapitale własnym:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28d ust. 2"
+cytat = "Podatnik i jego następca prawny są obowiązani wykazywać wyodrębnienie w kapitale własnym zysków lub strat"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 5"
+cytat = "sumie zysków netto osiągniętych w każdym roku podatkowym stosowania opodatkowania ryczałtem"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.koniec"
+dzialanie = "ustal"
+z = ["dane.lata.0.koniec"]
+wynik = 2027-12-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.wynik_netto"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.wynik_netto"]
+wynik = "80000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.wyplacono_wspolnikom"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.wyplacono_wspolnikom"]
+wynik = "80001"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.pokrycie_strat_sprzed"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.pokrycie_strat_sprzed"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.pokrycie_innych_strat"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.na_kapitaly"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.na_kapitaly"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.strata_pokryta"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.strata_pokryta"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.zysk"
+dzialanie = "wieksza"
+z = ["krok.lata.0.wynik_netto", "krok.zero"]
+wynik = "80000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.wynik_odwrotny"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.lata.0.wynik_netto"]
+wynik = "-80000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.strata"
+dzialanie = "wieksza"
+z = ["krok.lata.0.wynik_odwrotny", "krok.zero"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.rozdzial"
+dzialanie = "suma"
+z = ["krok.lata.0.wyplacono_wspolnikom", "krok.lata.0.pokrycie_strat_sprzed", "krok.lata.0.pokrycie_innych_strat", "krok.lata.0.na_kapitaly"]
+wynik = "80001"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.rozdzial_ponad_zysk"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.lata.0.rozdzial", "krok.lata.0.zysk"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[odmowa]
+kod = "cit.estonski_podzial_ponad_zysk"
+pole = "lata.0.wyplacono_wspolnikom"
+z = ["dane.lata.0.wyplacono_wspolnikom"]
+podstawy = [1, 2, 3]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

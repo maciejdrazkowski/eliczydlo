@@ -1,0 +1,16 @@
+pytanie = "Czy rok podatkowy spółki ma długość dozwoloną przez art. 8 ustawy o CIT, czyli ile ma miesięcy kalendarzowych, od którego dnia się zaczyna i czy kończy się ostatnim dniem miesiąca? Stan liczy się na ostatni dzień roku z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+okres = "pierwszy i ostatni dzień roku podatkowego; ostatni dzień to dzień, na który liczy się stan"
+rodzaj = "rodzaj roku: ZWYKLY, PIERWSZY, PO_ZMIANIE albo SKROCONY; wybiera sposób sprawdzenia"
+
+[kwoty]
+
+[ustalenia]
+rok_poprawny = "czy długość i początek roku podatkowego zgadzają się z art. 8"
+
+[odmowy]
+"cit.nie_podatnik" = "JDG albo spółka cywilna: CIT się nie płaci, nie ma pola"
+"cit.rok_podatkowy_niedozwolony" = "długość roku nie zgadza się z art. 8; pole okres"
+"przepisy.brak_reguly" = "dzień przed najstarszym przeczytanym tekstem aktu, więc stanu prawnego nie ma"

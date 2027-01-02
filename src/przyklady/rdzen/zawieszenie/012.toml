@@ -1,0 +1,35 @@
+opis = "Spółka cywilna bez odpowiedzi, czy zawieszają wszyscy wspólnicy."
+na_dzien = 2026-03-01
+brak = ["dzien_wniosku", "wszyscy_wspolnicy"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+dzien_wznowienia = 2026-04-01
+
+[[pominiete]]
+pole = "dzien_wznowienia"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.zawieszenie_brak_odpowiedzi"
+pole = "wszyscy_wspolnicy"
+z = ["dane.wszyscy_wspolnicy"]
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

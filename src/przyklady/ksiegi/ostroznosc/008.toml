@@ -1,0 +1,26 @@
+opis = "Jednostka osobowa prowadząca KPiR chce zrezygnować z zasady ostrożności, więc odmowa: nie prowadzi ksiąg rachunkowych."
+na_dzien = 2027-01-01
+brak = ["kategoria"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rezygnuje = true
+
+[[pominiete]]
+pole = "rezygnuje"
+powod = "firma prowadzi KPiR, więc zasada ostrożności z ksiąg rachunkowych jej nie dotyczy"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

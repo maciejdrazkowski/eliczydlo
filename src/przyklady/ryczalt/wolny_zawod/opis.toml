@@ -1,0 +1,18 @@
+pytanie = "Czy działalność jest wolnym zawodem z art. 4 ust. 1 pkt 11 ustawy o ryczałcie, kiedy zatrudnienie do istoty zawodu wyłącza ten status, i kiedy program odmawia odpowiedzi? Stan liczy się na koniec okresu, bo lista zawodów nie zmienia się w czasie."
+dzien = "koniec_okresu"
+
+[pola]
+zawod = "kod zawodu z listy wolnych zawodów, np. tlumacz albo makler"
+zatrudnia_do_istoty_zawodu = "czy firma zatrudnia osoby do czynności związanych z istotą zawodu, tak albo nie; brak odpowiedzi blokuje wynik"
+
+[kwoty]
+
+[ustalenia]
+wolny_zawod = "Działalność jest wolnym zawodem"
+
+[odmowy]
+"ryczalt.brak_odpowiedzi_zatrudnienie" = "nie wiadomo, czy zatrudnia się osoby do istoty zawodu, a pole jest puste"
+"ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, ryczałtu nie liczy się"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, wolny zawód liczy się u wspólnika"
+"ryczalt.zawod_spoza_listy" = "zawodu nie ma na liście wolnych zawodów z art. 4 ust. 1 pkt 11 ustawy o ryczałcie"

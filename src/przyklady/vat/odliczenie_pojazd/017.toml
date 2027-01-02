@@ -1,0 +1,38 @@
+opis = "Pojazd bez podstawy pełnego odliczenia w styczniu 2025: odlicza się połowę VAT."
+na_dzien = 2025-01-10
+brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "BRAK"
+dzien = 2025-01-10
+
+[[fakt]]
+id = "udzial"
+klucz = "vat.pojazd_odliczenie_udzial"
+wartosc = "0.50"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 1"
+cytat = "W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:"
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.50"
+podstawy = [1]
+
+[wynik]
+udzial = "0.50"
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

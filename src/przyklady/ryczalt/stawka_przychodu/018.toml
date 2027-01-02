@@ -29,8 +29,8 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-punkt = "4"
-zrodlo = "dzialalnosc"
+punkt = "P4"
+zrodlo = "DZIALALNOSC"
 przychod = "2000.00"
 powiazany = false
 limit_malzonkow = false

@@ -19,6 +19,16 @@ kod = "pit.podatnik_nie_osoba"
 z = []
 podstawy = []
 
+[[pominiete]]
+pole = "zrodlo"
+powod = "odmowa następuje przed liczeniem, więc rodzaj źródła nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "pozycje"
+powod = "odmowa następuje przed liczeniem, więc pozycje nie wchodzą do rachunku"
+podstawy = []
+
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02

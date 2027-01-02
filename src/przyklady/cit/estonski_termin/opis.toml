@@ -1,0 +1,16 @@
+pytanie = "Który dzień wypada jako termin zapłaty albo złożenia przy ryczałcie od dochodów spółek, gdy znamy rodzaj terminu i dzień zdarzenia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj terminu z wykazu ustawy: zawiadomienie, CIT-8E, podział, rozdysponowanie, nieujawnione operacje, jednorazowa zapłata, miesięczny, zmiana wartości, oświadczenie, zmiana oświadczenia, informacja o wspólniku"
+zdarzenie = "dzień zdarzenia, od którego liczy się termin; przy zawiadomieniu pierwszy dzień roku, przy wypłacie dzień wypłaty"
+zdarzenie_przyspieszajace = "dzień zdarzenia, które przyspiesza termin zapłaty ryczałtu od rozdysponowanego dochodu; brak, gdy nie zaszło"
+
+[kwoty]
+
+[ustalenia]
+termin = "dzień, w którym upływa termin po przesunięciu na dzień roboczy, po przesunięciu o określoną liczbę dni albo po przyspieszeniu"
+
+[odmowy]
+"cit.nie_podatnik" = "podatnik nie jest spółką na ryczałcie od dochodów spółek, więc nie ma tego terminu"
+"przepisy.brak_reguly" = "dzień zdarzenia jest przed 18.03.2026, a program nie zna terminu na ten dzień"

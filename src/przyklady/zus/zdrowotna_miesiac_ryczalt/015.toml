@@ -1,0 +1,67 @@
+opis = "Miesiąc zwolniony z art. 82 ust. 9b: składka i podstawa wynoszą zero, a powód zwolnienia trafia do wyniku."
+na_dzien = 2026-05-31
+brak = ["poprzedni_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolniony = true
+powod_zwolnienia = "art. 82 ust. 9b"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[dane.biezace]
+przychody = "40000.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu stawki, przeciętnego wynagrodzenia i tabeli progów, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Flaga zwolnienia wybiera gałąź zwolnienia, nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "biezace"
+powod = "Ten wynik nie czyta przychodów do progów, więc przychody bieżące nie wchodzą do rachunku."
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zero"
+z = ["dane.powod_zwolnienia"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zero"
+z = ["krok.podstawa_zdrowotna"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+podstawa_zdrowotna = "0.00"
+skladka_zdrowotna = "0.00"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2f"
+cytat = "Za każdy miesiąc podlegania ubezpieczeniu ubezpieczony, o którym mowa w ust. 2e, wpłaca składkę na ubezpieczenie zdrowotne od miesięcznej podstawy wymiaru składki na ubezpieczenie zdrowotne, którą stanowi:"
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

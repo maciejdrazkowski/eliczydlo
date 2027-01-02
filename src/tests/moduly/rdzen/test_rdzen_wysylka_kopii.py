@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
-from eliczydlo.moduly.rdzen import usluga
+from eliczydlo.moduly.rdzen import usluga, usluga_kopie
 from eliczydlo.moduly.rdzen.baza import ostatnia_kopia
 from eliczydlo.moduly.rdzen.dane import (
     OpodatkowanieNowejFirmy,
@@ -21,7 +21,8 @@ from eliczydlo.moduly.rdzen.dane import (
     WyslijKopie,
     ZalozFirme,
 )
-from eliczydlo.operacje.cli import KOD_OK, main
+from eliczydlo.moduly.rdzen.dane_kopie import PokazKopie
+from eliczydlo.operacje.cli import KOD_ODMOWA, KOD_OK, main
 from eliczydlo.operacje.deklaracja import Skutek
 from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
@@ -69,6 +70,15 @@ class _PierwszyDojdzie:
     ) -> None:
         if cel.nazwa == "drugi":
             raise OSError("brak połączenia z drugim celem")
+
+
+class _PrzerwanaWysylka:
+    """Port, który proces przerywa w połowie wysyłki, jak zabicie programu albo Ctrl+C."""
+
+    def wyslij_katalog(
+        self, cel: CelKopii, lokalny: Path, zdalny: str, *, limit_s: int, tylko: str | None = None
+    ) -> None:
+        raise KeyboardInterrupt
 
 
 class _NieZgodzil(Exception):
@@ -246,6 +256,19 @@ def test_blad_drugiego_celu_podaje_co_juz_wyslano(tmp_path: Path) -> None:
     assert _udane_wysylki(k) == [0]
 
 
+def test_przerwana_wysylka_pokazuje_wynik_nieznany_i_blokuje_kopie(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path, kopia_zdalna=_PrzerwanaWysylka())
+    with pytest.raises(KeyboardInterrupt):
+        usluga.wyslij_kopie(k, WyslijKopie())
+
+    # Zamiar jest w dzienniku, wyniku nie ma. Lista nie może pokazać tej kopii jako zwykłej, gotowej do wysłania.
+    [wiersz] = usluga_kopie.kopie(k, PokazKopie()).wiersze
+    assert wiersz.wyslano == ""
+    assert wiersz.powod_blokady == (
+        "Poprzednia wysyłka tej kopii została przerwana, więc nie wiadomo, czy doszła do celów. Wyślij nową kopię."
+    )
+
+
 def test_wyjatek_z_przy_zamiarze_nie_zostawia_kopii_ani_wpisu(k: Kontekst) -> None:
     def zamiar() -> None:
         raise _NieZgodzil()
@@ -421,10 +444,7 @@ def test_operacja_kopia_wyslij_nie_ma_potwierdzenia_ani_menu() -> None:
     assert operacja.menu is None
 
 
-def test_kopia_wyslij_z_cli_bez_terminala_wysyla_bez_pytan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Timer nie ma terminala: stdin jest zamknięty, więc zgody ani hasła nie da się zapytać
-    k = _kontekst(tmp_path)
-    atrapa = AtrapaKopiiZdalnej()
+def _wyslij_z_cli(k: Kontekst, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, atrapa: AtrapaKopiiZdalnej) -> int:
     sr = Srodowisko(
         rejestr=Rejestr(moduly=(rdzen_operacje,)),
         zegar=Zegar(staly=ZEGAR_WYSYLKI),
@@ -433,13 +453,44 @@ def test_kopia_wyslij_z_cli_bez_terminala_wysyla_bez_pytan(tmp_path: Path, monke
         katalog_danych=tmp_path,
         baza=baza_firmy,
     )
+    # Timer nie ma terminala: stdin jest zamknięty, więc zgody ani hasła nie da się zapytać
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    kod = main(
+    return main(
         ["rdzen", "kopia-wyslij", "--config", str(k.config), "--id-polecenia", ID_POLECENIA_TESTOWY],
         sr,
     )
-    assert kod == KOD_OK
+
+
+def test_kopia_wyslij_z_cli_bez_katalogow_wysyla_baze_i_odmawia_plikow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Config nowej firmy nie ma `[sciezki] biezace` ani `eksport`. Baza idzie, pliki odmawiają, a timer kończy się kodem 1.
+    k = _kontekst(tmp_path)
+    atrapa = AtrapaKopiiZdalnej()
+
+    kod = _wyslij_z_cli(k, tmp_path, monkeypatch, atrapa)
+
+    assert kod == KOD_ODMOWA
     assert len(atrapa.wywolania) == 1
     assert _udane_wysylki(k) == [1]
     assert _operacje_wysylki(k) == ["rdzen.kopia_wyslij_zamiar", "rdzen.kopia_wyslij_wynik"]
+    k.conn.close()
+
+
+def test_kopia_wyslij_z_cli_z_katalogami_wysyla_baze_i_pliki(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    k = _kontekst(tmp_path)
+    for nazwa in ("biezace", "eksport"):
+        (k.config.parent / nazwa).mkdir()
+    tekst = k.config.read_text(encoding="utf-8")
+    k.config.write_text(
+        tekst.replace("[sciezki]\n", '[sciezki]\nbiezace = "biezace"\neksport = "eksport"\n', 1), encoding="utf-8"
+    )
+    atrapa = AtrapaKopiiZdalnej()
+
+    kod = _wyslij_z_cli(k, tmp_path, monkeypatch, atrapa)
+
+    assert kod == KOD_OK
+    # Baza i dwa katalogi, po jednym wywołaniu na katalog w jedynym celu.
+    assert len(atrapa.wywolania) == 3
+    assert _udane_wysylki(k) == [1, 1]
     k.conn.close()

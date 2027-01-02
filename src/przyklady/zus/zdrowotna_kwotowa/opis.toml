@@ -1,0 +1,16 @@
+pytanie = "Ile wynosi miesięczna składka zdrowotna właściciela ze składki kwotowej z przeciętnego wynagrodzenia za dany miesiąc?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+miesiac = "miesiąc składki; od jego pierwszego dnia czyta się przeciętne wynagrodzenie i udział"
+zwolniony = "czy miesiąc jest zwolniony z art. 82 ust. 9a"
+powod_zwolnienia = "tekst powodu zwolnienia, który trafia do wyniku"
+
+[kwoty]
+podstawa_zdrowotna = "podstawa składki zdrowotnej za miesiąc"
+skladka_zdrowotna = "składka zdrowotna za miesiąc"
+
+[ustalenia]
+
+[odmowy]
+"przepisy.brak_wartosci" = "brak przeciętnego wynagrodzenia z IV kwartału roku poprzedniego na dzień miesiąca"

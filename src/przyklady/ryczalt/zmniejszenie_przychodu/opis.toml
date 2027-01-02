@@ -1,0 +1,23 @@
+pytanie = "O ile zmniejszyć przychód ryczałtowy o zmniejszenie z tytułu korekty i czy reszta przechodzi na kolejny okres, gdy przychód z tej stawki nie wystarcza?"
+dzien = "koniec_okresu"
+
+[pola]
+"zmniejszenie" = "Kwota zmniejszenia przychodu"
+"przychod_punktu" = "Przychód z tej samej stawki, po wcześniejszych zmniejszeniach"
+"przychod_innych_punktow" = "Przychód z innych stawek"
+"przychod_punktu_reszty" = "Przychód ze stawki wskazanej dla reszty, gdy podatnik ją wskazał"
+
+[kwoty]
+"z_punktu" = "Odjęte od tej samej stawki"
+"z_punktu_reszty" = "Odjęte od wskazanej stawki"
+"do_przeniesienia" = "Przechodzi na następny okres"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.inna_ksiega" = "Ewidencja ryczałtu nie jest prowadzona, bo podatnik ma KPiR przy spółce cywilnej z opodatkowaniem U_WSPOLNIKOW"
+"ryczalt.kwota_niedodatnia" = "Zmniejszenie jest zerem albo mniejsze"
+"ryczalt.kwota_ujemna" = "Przychód z tej samej stawki jest ujemny"
+"ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
+"ryczalt.zmniejszenie_inna_stawka" = "Reszta zmniejszenia przechodzi na inną stawkę, a nie podano, która"
+

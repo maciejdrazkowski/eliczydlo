@@ -1,0 +1,44 @@
+opis = "Wiersz BW5: spółka cywilna prowadząca KPiR, ewidencja ryczałtu jest obowiązkowa."
+na_dzien = 2027-03-31
+brak = ["przychod_punktu_reszty"]
+
+[[pominiete]]
+pole = "zmniejszenie"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod_punktu"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod_innych_punktow"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+zmniejszenie = "999"
+przychod_punktu = "1000"
+przychod_innych_punktow = "0"
+
+[odmowa]
+kod = "ryczalt.inna_ksiega"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 15 ust. 1"
+cytat = "prowadzić wykaz środków trwałych oraz wartości niematerialnych i prawnych oraz, odrębnie za każdy rok podatkowy, ewidencję przychodów"
+

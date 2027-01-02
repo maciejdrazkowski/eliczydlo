@@ -15,6 +15,8 @@ from eliczydlo.moduly.ryczalt.dane import Punkt
 class DaneZastepcza:
     # Punkty, z których firma ma przychody w tym wpisie. Powtórzony punkt nie zmienia wyniku.
     punkty: tuple[Punkt, ...]
+    # Brak odpowiedzi zatrzymuje wybór, bo bez niej nie wiadomo, czy stawka to 8,5 %. Brak nie znaczy „nie”.
+    ewidencja_dla_kazdego_rodzaju: bool | None
 
 
 @dataclass(frozen=True, slots=True)

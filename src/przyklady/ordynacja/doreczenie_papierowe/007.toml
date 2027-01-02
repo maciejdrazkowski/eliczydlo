@@ -1,0 +1,32 @@
+opis = "Awizo 20.04.2026, dzień przed pierwszą wersją przepisu o doręczeniu papierowym: odmowa przepisy.brak_reguly."
+na_dzien = 2026-04-20
+brak = ["odebrano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sposob = "AWIZO"
+zdarzenie = 2026-04-20
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 150 § 1 pkt 1"
+cytat = "operator pocztowy w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe przechowuje pismo przez okres 14 dni w swojej placówce pocztowej"
+
+[[pominiete]]
+pole = "sposob"
+powod = "odmowa zapada przed wyborem działania"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.zdarzenie"]
+podstawy = []
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

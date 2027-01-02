@@ -39,16 +39,25 @@ def dochody_zagraniczne(r: Rachunek, d: DaneZagranicy) -> Obliczenie:
     for kraj in d.kraje:
         if kraj.metoda is not MetodaZagraniczna.ODLICZENIE:
             continue
-        odliczenie, roznica = _odliczenie(r, kraj, ryczalt, razem, doliczenie_dzialalnosci, zero)
+        odliczenie, roznica = _odliczenie(r, kraj, ryczalt, razem)
         odliczenia.append(odliczenie)
         if roznica is not None:
             roznice.append(roznica)
     odliczenie_zagraniczne = r.suma(
         "odliczenie_zagraniczne", "Odliczenie podatku zapłaconego za granicą", *odliczenia
     )
-    suma_roznic = r.suma("suma_roznic", "Suma różnic do ulgi abolicyjnej", *roznice)
+    # Art. 27g ust. 2 liczy jedną różnicę z całego dochodu, więc doliczenie odejmuje się raz od sumy krajów.
+    suma_roznic = r.suma("suma_roznic", "Suma różnic z krajów przed doliczeniem", *roznice)
+    roznica_do_ulgi = r.roznica(
+        "roznica_do_ulgi",
+        "Różnica do ulgi po doliczeniu z wyłączenia",
+        suma_roznic,
+        doliczenie_dzialalnosci,
+        przepisy=(PIT_27G_1,),
+    )
+    nieujemna = r.wieksza("roznica_nieujemna", "Różnica do ulgi, nie mniej niż zero", roznica_do_ulgi, zero)
     limit = r.przepis("pit.ulga_abolicyjna_limit")
-    abolicja = r.mniejsza("abolicja", "Ulga abolicyjna", suma_roznic, limit, przepisy=(PIT_27G_2,))
+    abolicja = r.mniejsza("abolicja", "Ulga abolicyjna", nieujemna, limit, przepisy=(PIT_27G_2,))
     return r.wynik(doliczenie, odliczenie_zagraniczne, abolicja)
 
 
@@ -137,8 +146,6 @@ def _odliczenie(
     kraj: PrzychodZagraniczny,
     ryczalt: Kwota,
     razem: Kwota,
-    doliczenie_dzialalnosci: Kwota,
-    zero: Kwota,
 ) -> tuple[Kwota, Kwota | None]:
     klucz = f"{kraj.kraj}.{litera_zrodla(kraj.zrodlo)}"
     przychod = r.dana(f"przychod.{klucz}", f"Przychód z kraju {kraj.kraj}", kraj.przychod, Jednostka.ZL)
@@ -150,20 +157,11 @@ def _odliczenie(
         f"odliczenie.{klucz}", f"Odliczenie z kraju {kraj.kraj}", podatek, granica, przepisy=(PIT_27_9,)
     )
     # Ulga abolicyjna dotyczy tylko działalności z odliczeniem, gdy kraj nie jest na liście ze szkodliwą konkurencją.
+    # Odliczenie to najwyżej granica, więc różnica jest nieujemna bez dolnej granicy dla każdego kraju.
     if kraj.zrodlo is not ZrodloPrzychodu.DZIALALNOSC or kraj.raj is not False:
         return odliczenie, None
-    roznica = r.roznica(
-        f"roznica.{klucz}",
-        f"Różnica do ulgi z kraju {kraj.kraj}",
-        granica,
-        odliczenie,
-        doliczenie_dzialalnosci,
-        przepisy=(PIT_27G_1,),
-    )
-    nieujemna = r.wieksza(
-        f"roznica_nieujemna.{klucz}", f"Różnica do ulgi, nie mniej niż zero: {kraj.kraj}", roznica, zero
-    )
-    return odliczenie, nieujemna
+    roznica = r.roznica(f"roznica.{klucz}", f"Różnica do ulgi z kraju {kraj.kraj}", granica, odliczenie)
+    return odliczenie, roznica
 
 
 def _granica(

@@ -1,0 +1,77 @@
+opis = "Jednoosobowa działalność podaje kurs z 2.10.2026, a ma z 1.10.2026, więc odmowa: zły dzień kursu."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+przychody_ze_sprzedazy = "10499999.00"
+przychody_podatkowe = "10499999.00"
+kurs_euro = "4.2000"
+kurs_dzien = 2026-10-02
+chce_dobrowolnie = false
+
+[[fakt]]
+id = "lat_po"
+klucz = "ksiegi.dzien_kursu_progu"
+czesc = "lat_po"
+wartosc = "-1"
+podstawy = [1]
+
+[[fakt]]
+id = "miesiac"
+klucz = "ksiegi.dzien_kursu_progu"
+czesc = "miesiac"
+wartosc = "10"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "ksiegi.dzien_kursu_progu"
+czesc = "dzien"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 6"
+cytat = "na pierwszy dzień roboczy października roku poprzedzającego rok podatkowy"
+
+[[pominiete]]
+pole = "rok_od"
+powod = "dzień rachunku to na_dzien, pole służy tylko do jego ustalenia"
+podstawy = []
+
+[[pominiete]]
+pole = "przychody_ze_sprzedazy"
+powod = "odmowa przy dniu kursu przychodzi przed porównaniem z progiem"
+podstawy = []
+
+[[pominiete]]
+pole = "przychody_podatkowe"
+powod = "odmowa przy dniu kursu przychodzi przed porównaniem z progiem"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_euro"
+powod = "odmowa przy dniu kursu przychodzi przed przeliczeniem progu"
+podstawy = []
+
+[[pominiete]]
+pole = "chce_dobrowolnie"
+powod = "odmowa przy dniu kursu przychodzi przed oceną dobrowolności"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.zly_dzien_kursu"
+pole = "kurs_dzien"
+z = ["dane.kurs_dzien"]
+podstawy = [1]
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

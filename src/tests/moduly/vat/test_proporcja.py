@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.vat import reguly_proporcja
 from eliczydlo.moduly.vat import usluga_proporcja as usluga
 from eliczydlo.moduly.vat.dane_proporcja import CelProporcji, DaneProporcji, RodzajProporcji
 from eliczydlo.przepisy.zbior import wczytaj
@@ -196,3 +197,8 @@ def test_x15_zwiazek_bez_zapisow_to_odmowa(k: Kontekst) -> None:
         usluga.zwiazek(k, 2026)
     assert blad.value.kod == "vat.brak_proporcji"
     assert blad.value.komunikat == "Nie zapisano proporcji za 2026."
+
+
+def test_x15_brak_proporcji_jest_kodem_uslugi_a_nie_reguly() -> None:
+    assert "vat.brak_proporcji" in usluga.KODY_ODMOW
+    assert "vat.brak_proporcji" not in reguly_proporcja.KODY_ODMOW

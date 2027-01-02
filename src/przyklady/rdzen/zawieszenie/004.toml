@@ -1,0 +1,67 @@
+opis = "JDG zawiesza cały luty 2026: 28 dni, wyjątek od 30 dni."
+na_dzien = 2026-02-01
+brak = ["dzien_wniosku", "wszyscy_wspolnicy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+dzien_wznowienia = 2026-03-01
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["dane.dzien_wznowienia"]
+wynik = 2026-02-28
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "dni"
+z = ["na_dzien", "krok.ostatni_dzien"]
+wynik = "28"
+podstawy = [2]
+
+[[rachunek]]
+krok = "caly_luty"
+dzialanie = "ustal"
+z = ["na_dzien", "krok.ostatni_dzien"]
+wynik = true
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 24 ust. 7"
+cytat = "do dnia poprzedzającego dzień wznowienia wykonywania działalności gospodarczej"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 23 ust. 1"
+cytat = "Przedsiębiorca wpisany do Centralnej Ewidencji i Informacji o Działalności Gospodarczej może zawiesić wykonywanie działalności gospodarczej na czas nieokreślony albo określony, niekrótszy jednak niż 30 dni."
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 23 ust. 3"
+cytat = "Jeżeli okres zawieszenia wykonywania działalności gospodarczej obejmuje wyłącznie pełny miesiąc luty danego roku kalendarzowego, za minimalny okres zawieszenia wykonywania działalności gospodarczej przyjmuje się liczbę dni miesiąca lutego przypadającą w danym roku kalendarzowym."
+
+[wynik]
+"dlugosc" = "28"
+
+[ustalenia]
+"ostatni_dzien" = 2026-02-28
+"caly_luty" = true
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

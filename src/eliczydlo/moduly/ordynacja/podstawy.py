@@ -46,7 +46,9 @@ OP_56B = Podstawa("DU/1997/926", "art. 56b")
 OP_56A_1_PKT_1 = Podstawa("DU/1997/926", "art. 56a § 1 pkt 1")
 OP_56A_1_PKT_2 = Podstawa("DU/1997/926", "art. 56a § 1 pkt 2")
 
-# Art. 56b pkt 2 i 3: podwyższona stawka przy zaniżeniu ponad 25 % i pięciokrotność płacy oraz przy braku deklaracji.
+# Art. 56b pkt 1-3: podwyższona stawka przy zaniżeniu ujawnionym przez organ, przy korekcie po czynnościach
+# organu (z progiem 25 % i pięciokrotnością płacy) i przy braku deklaracji.
+OP_56B_PKT_1 = Podstawa("DU/1997/926", "art. 56b pkt 1")
 OP_56B_PKT_2 = Podstawa("DU/1997/926", "art. 56b pkt 2")
 OP_56B_PKT_3 = Podstawa("DU/1997/926", "art. 56b pkt 3")
 

@@ -848,14 +848,14 @@ klucz = "cit.estonski_termin_oswiadczenia"
 nazwa = "Oświadczenie wspólnika o podmiotach, w których ma udziały"
 gdzie_szukac = "art. 28s ust. 1 ustawy o CIT (do końca pierwszego miesiąca każdego roku podatkowego)"
 
-# Termin bez przesunięcia: założenie ostrożne, bo adresatem jest spółka, a wcześniejszy dzień jest bezpieczniejszy.
+# Art. 12 § 5 Ordynacji przesuwa dzień przypadający w sobotę albo w dzień wolny na następny dzień roboczy; art. 28s ust. 1 nie mówi inaczej.
 [[termin.wersja]]
 od = 2026-03-18
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 0, dzien = "ostatni" }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "cit.estonski_termin_zmiany_oswiadczenia"

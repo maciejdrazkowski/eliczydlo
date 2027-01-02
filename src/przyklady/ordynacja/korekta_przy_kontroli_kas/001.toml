@@ -1,0 +1,70 @@
+opis = "Korekta złożona przed doręczeniem upoważnienia do kontroli celno-skarbowej, 1 listopada 2026: wolno, bo termin 14 dni jeszcze się nie zaczął."
+na_dzien = 2026-11-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-11-01
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 62 ust. 4"
+cytat = "w terminie 14 dni od dnia doręczenia upoważnienia do przeprowadzenia kontroli celno-skarbowej"
+
+[[rachunek]]
+krok = "przed_doreczeniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.doreczono_upowaznienie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.przed_doreczeniem"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_cofa_ustalen"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodna_z_wynikiem"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno = true
+przyczyna = "BRAK"
+nie_cofa_ustalen = false
+zgodna_z_wynikiem = false
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

@@ -1,0 +1,45 @@
+opis = "Spółka cywilna, zmiana adresu 2.01.2025: urząd skarbowy (NIP-2) do 9.01.2025."
+na_dzien = 2025-01-02
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "ADRES"
+
+[[fakt]]
+id = "liczba"
+klucz = "rdzen.termin_aktualizacji_nip"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[rachunek]]
+krok = "gdzie"
+dzialanie = "ustal"
+z = ["dane.zmiana"]
+wynik = "urząd skarbowy, NIP-2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.termin_aktualizacji_nip"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2025-01-09
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1995/702"
+jednostka = "art. 9 ust. 1"
+cytat = "niepóźniej niż w terminie 7 dni od dnia, w którym nastąpiła zmiana danych"
+
+[ustalenia]
+"gdzie" = "urząd skarbowy, NIP-2"
+"rdzen.termin_aktualizacji_nip" = 2025-01-09
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

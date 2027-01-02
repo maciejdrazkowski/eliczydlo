@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -23,8 +23,14 @@ from eliczydlo.moduly.pit.dane_kwoty_zeznania import (
     ZapiszKwoteZeznania,
 )
 from eliczydlo.moduly.pit.dane_zagranica import PodatekZagraniczny
+from eliczydlo.moduly.pit.operacje_kwoty_zeznania import OPERACJE_KWOTY_ZEZNANIA
 from eliczydlo.moduly.pit.reguly_kwoty_zeznania import DAROWIZNA_LINIOWEGO, DOLICZENIE_ZWROTOW
-from eliczydlo.moduly.pit.usluga_kwoty_zeznania import cofnij_kwote_zeznania, kwoty_zeznania, zapisz_kwote_zeznania
+from eliczydlo.moduly.pit.usluga_kwoty_zeznania import (
+    cofnij_kwote_zeznania,
+    dostepnosc_kwot_zeznania,
+    kwoty_zeznania,
+    zapisz_kwote_zeznania,
+)
 from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, UdzialWspolnika, UstawWspolnikow, ZapiszOsobe
 from eliczydlo.moduly.rdzen.usluga_osoby import ustaw_wspolnikow, wspolnicy, zapisz_osobe
 from eliczydlo.przepisy.zbior import wczytaj
@@ -34,6 +40,7 @@ from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Przepisy
+from eliczydlo.silnik.wybor import Stan
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
 ROK = 2026
@@ -46,6 +53,11 @@ JDG_SKALA = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowan
 JDG_LINIOWY = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.LINIOWY, vat=StatusVat.ZWOLNIONY)
 SPOLKA_CYWILNA = Cechy(
     forma=Forma.SPOLKA_CYWILNA, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.SKALA, vat=StatusVat.CZYNNY
+)
+RYCZALT = Cechy(forma=Forma.JDG, ksiega=Ksiega.EWIDENCJA_RYCZALTU, opodatkowanie=Opodatkowanie.RYCZALT, vat=StatusVat.ZWOLNIONY)
+CIT = Cechy(forma=Forma.SPOLKA_ZOO, ksiega=Ksiega.KSIEGI_RACHUNKOWE, opodatkowanie=Opodatkowanie.CIT, vat=StatusVat.CZYNNY)
+CIT_ESTONSKI = Cechy(
+    forma=Forma.SPOLKA_ZOO, ksiega=Ksiega.KSIEGI_RACHUNKOWE, opodatkowanie=Opodatkowanie.CIT_ESTONSKI, vat=StatusVat.CZYNNY
 )
 
 
@@ -127,7 +139,6 @@ def _zapisz(
             rodzaj=rodzaj,
             kraj=kraj,
             kwota=Decimal(kwota),
-            zrodlo="uzytkownik",
         ),
     )
 
@@ -304,3 +315,43 @@ def test_zdrowotna_bez_wpisu_to_none(conn: sqlite3.Connection) -> None:
     wynik = kwoty_zeznania(kontekst_testowy(conn), ROK, None)
     assert wynik.zdrowotna_podatnika is None
     assert wynik.zdrowotna_malzonka is None
+
+
+# Składka zdrowotna przy liniowym, ryczałcie i CIT odmawia, bo zapisana kwota nie wpłynęłaby na żaden wynik.
+@pytest.mark.parametrize("cechy", [JDG_LINIOWY, RYCZALT, CIT, CIT_ESTONSKI])
+def test_zdrowotna_przy_tej_formie_odmawia_i_nic_nie_zapisuje(conn: sqlite3.Connection, cechy: Cechy) -> None:
+    k = _w_firmie(kontekst_testowy(conn), cechy)
+    with pytest.raises(Odmowa) as blad:
+        _zapisz(k, RodzajKwotyZeznania.ZDROWOTNA_PODATNIKA, "4000")
+    assert blad.value.kod == "pit.zeznanie_kwota_zdrowotna_bez_uzycia"
+    assert blad.value.pole == "rodzaj"
+    assert kwoty_zeznania(k, ROK, None).zdrowotna_podatnika is None
+
+
+# Kwoty zeznania są dla firm z PIT, więc spółka płacąca CIT dostaje odmowę przy operacjach kwot.
+@pytest.mark.parametrize("cechy", [JDG_SKALA, JDG_LINIOWY, SPOLKA_CYWILNA])
+def test_kwoty_zeznania_pokazuja_sie_firmom_z_pit(conn: sqlite3.Connection, cechy: Cechy) -> None:
+    k = _w_firmie(kontekst_testowy(conn), cechy)
+    assert dostepnosc_kwot_zeznania(k, DZIEN).stan is Stan.LICZY
+
+
+@pytest.mark.parametrize("cechy", [CIT, CIT_ESTONSKI])
+def test_kwoty_zeznania_nie_pokazuja_sie_firmie_z_cit(conn: sqlite3.Connection, cechy: Cechy) -> None:
+    k = _w_firmie(kontekst_testowy(conn), cechy)
+    wynik = dostepnosc_kwot_zeznania(k, DZIEN)
+    assert wynik.stan is Stan.NIE_DOTYCZY
+    assert wynik.odmowa is not None
+    assert wynik.odmowa.kod == "pit.zeznanie_kwoty_nie_dotycza"
+
+
+def test_operacje_kwot_zeznania_maja_dostepnosc_formy() -> None:
+    klucze = {operacja.klucz: operacja for operacja in OPERACJE_KWOTY_ZEZNANIA}
+    assert klucze["pit.zeznanie_kwota_zapisz"].dostepnosc is dostepnosc_kwot_zeznania
+    assert klucze["pit.zeznanie_kwoty"].dostepnosc is dostepnosc_kwot_zeznania
+
+
+# Źródło kwoty ustala program, więc nie ma go ani w poleceniu, ani w opcjach CLI i formularza.
+def test_zrodlo_nie_jest_polem_zapisu() -> None:
+    assert "zrodlo" not in {pole.name for pole in fields(ZapiszKwoteZeznania)}
+    zapis = next(operacja for operacja in OPERACJE_KWOTY_ZEZNANIA if operacja.klucz == "pit.zeznanie_kwota_zapisz")
+    assert "zrodlo" not in {pole.nazwa for pole in zapis.pola}

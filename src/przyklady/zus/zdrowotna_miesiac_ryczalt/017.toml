@@ -1,0 +1,59 @@
+opis = "Spółka z o.o. opodatkowana CIT nie płaci składki zdrowotnej: program odmawia zus.zdrowotna_nie_firma."
+na_dzien = 2026-05-31
+brak = ["poprzedni_rok"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[dane.biezace]
+przychody = "40000.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu stawki, przeciętnego wynagrodzenia i tabeli progów, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "biezace"
+powod = "Ten wynik nie czyta przychodów do progów, więc przychody bieżące nie wchodzą do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "zus.zdrowotna_nie_firma"
+z = []
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 66 ust. 1"
+cytat = "Obowiązkowi ubezpieczenia zdrowotnego podlegają:"
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

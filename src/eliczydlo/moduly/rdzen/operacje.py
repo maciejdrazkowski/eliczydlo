@@ -56,6 +56,7 @@ from eliczydlo.moduly.rdzen.operacje_wystapienie import OPERACJE_WYSTAPIENIA
 from eliczydlo.moduly.rdzen.operacje_dzialalnosc import OPERACJE_DZIALALNOSCI
 from eliczydlo.moduly.rdzen.operacje_koniec import OPERACJE_KONCA
 from eliczydlo.moduly.rdzen.operacje_eksport_historii import OPERACJE_EKSPORTU_HISTORII
+from eliczydlo.moduly.rdzen.operacje_historia import OPERACJE_HISTORII
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
 from eliczydlo.moduly.rdzen.operacje_wysylki import OPERACJE_WYSYLKI
 from eliczydlo.moduly.rdzen.operacje_zlozenia import OPERACJE_ZLOZENIA
@@ -389,4 +390,5 @@ OPERACJE = (
     *OPERACJE_DZIALALNOSCI,
     *OPERACJE_KONCA,
     *OPERACJE_EKSPORTU_HISTORII,
+    *OPERACJE_HISTORII,
 )

@@ -31,7 +31,7 @@ wartosc = "20000000"
 dzien = 2025-01-17
 podstawy = [4]
 
-[[fakt]]
+[[okres]]
 id = "stopa_od_2027"
 klucz = "cit.tp_pozyczka_stopa_zmienna"
 wartosc = true
@@ -76,7 +76,7 @@ cytat = "12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadk
 [[rachunek]]
 krok = "stopa_wymagana"
 dzialanie = "ustal"
-z = ["dane.poczatek_roku", "fakt.stopa_od_2027"]
+z = ["dane.poczatek_roku", "okres.stopa_od_2027"]
 wynik = true
 podstawy = [6]
 [[rachunek]]

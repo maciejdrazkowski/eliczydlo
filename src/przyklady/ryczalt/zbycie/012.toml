@@ -1,0 +1,44 @@
+opis = "Niskocenny składnik bez wartości początkowej nie ma wyniku, a pytanie zwraca brak wartości."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "NISKOCENNY"
+przychod = "1000.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. f"
+cytat = "składnikami majątku, o których mowa w art. 22d ust. 1 ustawy o podatku dochodowym, z wyłączeniem składników, których wartość początkowa, ustalona zgodnie z art. 22g ustawy o podatku dochodowym, nie przekracza 1500 zł"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.brak_wartosci_poczatkowej"
+pole = "wartosc_poczatkowa"
+z = ["dane.wartosc_poczatkowa"]
+podstawy = [1]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

@@ -1,0 +1,22 @@
+pytanie = "Czy wydatek niezwiązany z działalnością spółki na estońskim CIT daje dochód ryczałtem i w jakiej kwocie? Wydatek na osiągnięcie przychodów albo zachowanie źródła nie daje dochodu, pozostałe wydatki dają całą kwotę, a od roku 2027 obowiązuje nowe brzmienie przepisu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rok_od = "rok podatkowy, w którym poniesiono wydatek; wybiera brzmienie przepisu przez okres, sam nie wchodzi do kwoty"
+kwota = "wydatek niezwiązany z działalnością w złotych"
+cel = "PRZYCHOD_LUB_ZRODLO, INNY albo SANKCJA_PUBLICZNA: w jakim celu poniesiono wydatek"
+
+[kwoty]
+wydatek_niezwiazany = "dochód z wydatku niezwiązanego z działalnością w złotych"
+
+[ustalenia]
+nowe_brzmienie = "czy brzmienie od 1.01.2027 stosuje się do roku podatkowego wydatku"
+sankcja_stare_brzmienie = "czy kara publiczna w starym brzmieniu liczy się jako dochód"
+
+[odmowy]
+"cit.nie_podatnik" = "firma nie jest spółką kapitałową, tylko JDG albo spółką cywilną"
+
+[[watpliwosc]]
+pole = "cel"
+jednostka = "art. 28m ust. 1 pkt 3"
+opis = "Stare brzmienie nie definiuje sankcji. Odczyt ostrożny liczy karę jako dochód, drugi odczyt pomija kary związane z działalnością."

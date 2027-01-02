@@ -1,0 +1,56 @@
+opis = "Jednoosobowa działalność na skali i KPiR ze świadczeniem dla wspólnika: ryczałt od dochodów spółek jej nie dotyczy, program odmawia."
+na_dzien = 2027-12-31
+brak = ["wartosc_rynkowa", "kwota_wniesiona"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+rodzaj = "POZYCZKA_UDZIELONA"
+beneficjent_wspolnik_lub_powiazany = true
+zwiazane_z_prawem_do_zysku = true
+wyplata_z_podzialu_zysku = false
+kwota = "50000.00"
+
+[[pominiete]]
+pole = "rok_od"
+powod = "odmowa następuje przed wyborem gałęzi, pole nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi, pole nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "beneficjent_wspolnik_lub_powiazany"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "zwiazane_z_prawem_do_zysku"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "wyplata_z_podzialu_zysku"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = []
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

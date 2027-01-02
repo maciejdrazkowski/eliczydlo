@@ -1,0 +1,54 @@
+opis = "Maj 2026 r., JDG zwolniony z powodem art. 82 ust. 9a: składka i podstawa wynoszą zero."
+na_dzien = 2026-05-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = true
+powod_zwolnienia = "art. 82 ust. 9a"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu przeciętnego wynagrodzenia i stawki, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Flaga zwolnienia wybiera gałąź zwolnienia, nie wchodzi do kwoty."
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zero"
+z = ["dane.powod_zwolnienia"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zero"
+z = ["krok.podstawa_zdrowotna"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+podstawa_zdrowotna = "0.00"
+skladka_zdrowotna = "0.00"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2ya"
+cytat = "Podstawę wymiaru składki na ubezpieczenie zdrowotne osób współpracujących z osobami prowadzącymi działalność pozarolniczą oraz osobami, o których mowa w art. 18 ust. 1 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, stanowi kwota odpowiadająca 75 % przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw w czwartym kwartale roku poprzedniego, włącznie z wypłatami z zysku, ogłaszanego przez Prezesa Głównego Urzędu Statystycznego w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski”."
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

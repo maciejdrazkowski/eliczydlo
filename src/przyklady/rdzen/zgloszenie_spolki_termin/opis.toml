@@ -1,0 +1,15 @@
+pytanie = "Do kiedy zgłosić spółkę z o.o. do sądu rejestrowego: 7 dni od umowy przy wzorcu albo 6 miesięcy przy akcie notarialnym? Stan liczy się na na_dzien z wydruku, czyli dzień zawarcia umowy."
+dzien = "dzien_zdarzenia"
+
+[pola]
+forma = "forma umowy: wzorzec w systemie teleinformatycznym (S24) albo akt notarialny (NOTARIALNA)"
+umowa = "dzień zawarcia umowy spółki, od którego liczy się termin zgłoszenia"
+
+[kwoty]
+
+[ustalenia]
+termin_zgloszenia = "dzień, do którego zgłasza się spółkę do sądu rejestrowego"
+
+[odmowy]
+"przepisy.brak_reguly" = "umowa jest przed 5.12.2023, a program nie zna przepisu na ten dzień"
+"rdzen.tylko_spolka_zoo" = "zasada dotyczy tylko spółki z o.o., a przy JDG i spółce cywilnej program odmawia"

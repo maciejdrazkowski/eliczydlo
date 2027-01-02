@@ -1,0 +1,94 @@
+opis = "Podział zysku 100 000 zł, z czego 30 000 zł z działalności rolniczej i leśnej: cały zysk wypłacony, a rolny i leśny też opodatkowany."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+zysk_netto = "100000.00"
+w_tym_z_rolnictwa_i_lasow = "30000.00"
+juz_podzielone = "0.00"
+do_wyplaty = "100000.00"
+na_straty_sprzed_ryczaltu = "0.00"
+zaliczka = false
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 2 ust. 1 pkt 1"
+cytat = "z wyjątkiem dochodów opodatkowanych ryczałtem od dochodów spółek"
+tekst = "DU-1992-86.tj-2026-554.txt:124"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 2 ust. 1 pkt 2"
+cytat = "z wyjątkiem dochodów opodatkowanych ryczałtem od dochodów spółek"
+tekst = "DU-1992-86.tj-2026-554.txt:125"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 1"
+cytat = "w części, w jakiej zysk ten został uchwałą o podziale lub pokryciu wyniku finansowego netto przeznaczony"
+tekst = "DU-1992-86.tj-2026-554.txt:3839"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 1 lit. a"
+cytat = "do wypłaty udziałowcom, akcjonariuszom albo wspólnikom (dochód z tytułu podzielonego zysku)"
+tekst = "DU-1992-86.tj-2026-554.txt:3840"
+
+[[pominiete]]
+pole = "w_tym_z_rolnictwa_i_lasow"
+powod = "dochody z rolnictwa i leśnictwa są w ryczałcie opodatkowane w całości, bo wyłączenie z art. 2 nie obejmuje dochodów opodatkowanych ryczałtem"
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "zaliczka"
+powod = "wypłata nie jest zaliczką, więc ust. 2 nie wchodzi do rachunku"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_podzielony"
+dzialanie = "przyjmij"
+z = ["dane.do_wyplaty"]
+wynik = "100000.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dochod_na_straty"
+dzialanie = "przyjmij"
+z = ["dane.na_straty_sprzed_ryczaltu"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "suma"
+z = ["krok.dochod_podzielony", "krok.dochod_na_straty"]
+wynik = "100000.00"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "suma_podzialow"
+dzialanie = "suma"
+z = ["dane.juz_podzielone", "krok.dochod"]
+wynik = "100000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "miesci_sie_w_zysku"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.suma_podzialow", "dane.zysk_netto"]
+wynik = true
+podstawy = [3]
+
+[wynik]
+dochod_podzielony = "100000.00"
+dochod_na_straty = "0.00"
+dochod = "100000.00"
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

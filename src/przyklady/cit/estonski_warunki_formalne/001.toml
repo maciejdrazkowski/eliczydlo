@@ -1,0 +1,80 @@
+opis = "Cztery warunki formalne spełnione: spółka z o.o., tylko osoby fizyczne, bez udziałów i bez MSR."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+wspolnicy_tylko_osoby_fizyczne = true
+wspolnicy_bez_praw_z_fundacji_i_trustow = true
+brak_udzialow_i_praw_w_innych_podmiotach = true
+brak_sprawozdan_msr = true
+
+[[rachunek]]
+krok = "wspolnicy_tylko_osoby_fizyczne"
+dzialanie = "ustal"
+z = ["dane.wspolnicy_tylko_osoby_fizyczne"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wspolnicy_bez_praw_z_fundacji_i_trustow"
+dzialanie = "ustal"
+z = ["dane.wspolnicy_bez_praw_z_fundacji_i_trustow"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "brak_udzialow_i_praw_w_innych_podmiotach"
+dzialanie = "ustal"
+z = ["dane.brak_udzialow_i_praw_w_innych_podmiotach"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "brak_sprawozdan_msr"
+dzialanie = "ustal"
+z = ["dane.brak_sprawozdan_msr"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["krok.wspolnicy_tylko_osoby_fizyczne", "krok.wspolnicy_bez_praw_z_fundacji_i_trustow", "krok.brak_udzialow_i_praw_w_innych_podmiotach", "krok.brak_sprawozdan_msr"]
+wynik = true
+podstawy = [1, 2, 3, 4]
+
+[ustalenia]
+wspolnicy_tylko_osoby_fizyczne = true
+wspolnicy_bez_praw_z_fundacji_i_trustow = true
+brak_udzialow_i_praw_w_innych_podmiotach = true
+brak_sprawozdan_msr = true
+spelniony = true
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 4"
+cytat = "prowadzi działalność w formie spółki z ograniczoną odpowiedzialnością"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 4"
+cytat = "nieposiadające praw majątkowych związanych z prawem do otrzymania świadczenia jako założyciele (fundatorzy) lub beneficjenci fundacji, trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym, z wyłączeniem fundatorów i beneficjentów fundacji rodzinnej"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 5"
+cytat = "nie posiada udziałów (akcji) w kapitale innej spółki, tytułów uczestnictwa w funduszu inwestycyjnym lub w instytucji wspólnego inwestowania"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 6"
+cytat = "nie sporządza za okres opodatkowania ryczałtem sprawozdań finansowych zgodnie z MSR"

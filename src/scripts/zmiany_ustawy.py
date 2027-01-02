@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 import re
 
+from mapa_prawa import Miejsce, RodzajMiejsca, miejsca, numer_jednostki
+
 
 class RodzajZmiany(StrEnum):
     ZMIANA = "ZMIANA"
@@ -42,6 +44,8 @@ _POZIOMY = 4
 
 # Nagłówek, który pdf drukuje na każdej stronie. Dopasowanie od początku wiersza.
 _NAGLOWEK_STRONY = re.compile(r"Dziennik Ustaw Rzeczypospolitej Polskiej|–\s*\d+\s*–$")
+# Adnotacja korpusu „[przypis N)]” przy przypisie z dołu strony. To nie jest treść aktu, więc nie trafia do punktów.
+_ADNOTACJA_PRZYPISU = re.compile(r"\[przypis \d+\)\]")
 # Przypis na dole strony. Wypada od tego wiersza do końca strony, bo treść przypisu nie jest punktem aktu.
 _PRZYPIS = re.compile(r"\d+\) (?:Zmiany tekstu jednolitego|Niniejsz[ąa] ustaw)")
 # Odesłanie do Dziennika Ustaw w nawiasie, także z odnośnikiem przypisu w środku, np. `zm.1))`.
@@ -117,7 +121,11 @@ def _oczysc(tekst: str) -> str:
     """
     strony: list[str] = []
     for strona in tekst.split("\f"):
-        wiersze = [w for w in strona.split("\n") if _NAGLOWEK_STRONY.match(w.strip()) is None]
+        wiersze = [
+            w
+            for w in strona.split("\n")
+            if _NAGLOWEK_STRONY.match(w.strip()) is None and _ADNOTACJA_PRZYPISU.match(w.strip()) is None
+        ]
         for i, wiersz in enumerate(wiersze):
             if _PRZYPIS.match(wiersz.strip()) is not None:
                 del wiersze[i:]
@@ -154,8 +162,17 @@ def _zamien_cytaty(tekst: str) -> str:
 
 
 def _koniec_cytatu(tekst: str, poczatek: int) -> int | None:
+    """Koniec cytatu: po domykającym „”” albo przed nagłówkiem następnego artykułu.
+
+    Cytat, który sam zaczyna wiersz od „Art. N.”, to jeden artykuł. Następny nagłówek artykułu go kończy,
+    nawet bez domknięcia. Cytat rozdziału albo punktu może zawierać całe artykuły, więc tam nagłówek go nie kończy.
+    Bez domknięcia i bez takiego nagłówka zwraca `None`, a cudzysłów zostaje w tekście.
+    """
+    cytat_artykulu = (poczatek == 0 or tekst[poczatek - 1] == "\n") and tekst.startswith("Art. ", poczatek + 1)
+    granica = _ARTYKUL.search(tekst, poczatek) if cytat_artykulu else None
+    koniec = len(tekst) if granica is None else granica.start()
     glebokosc = 0
-    for i in range(poczatek, len(tekst)):
+    for i in range(poczatek, koniec):
         znak = tekst[i]
         if znak == "„":
             glebokosc += 1
@@ -163,7 +180,8 @@ def _koniec_cytatu(tekst: str, poczatek: int) -> int | None:
             glebokosc -= 1
             if glebokosc == 0:
                 return i + 1
-    return None
+    # Koniec przed znakiem nowego wiersza: nagłówek artykułu ma dalej zaczynać wiersz, żeby `_artykuly` go znalazł.
+    return None if granica is None else granica.start() - 1
 
 
 def _artykuly(tekst: str) -> list[tuple[str, str]]:
@@ -309,3 +327,88 @@ def _klucz(tekst: str) -> str:
 
 def _spacje(tekst: str) -> str:
     return " ".join(tekst.split())
+
+
+@dataclass(frozen=True, slots=True)
+class RaportUstawy:
+    tresc: str
+    etykiety: tuple[str, ...]
+    odczytano: bool
+
+
+_ETYKIETA_MOZLIWOSCI = "nowa-mozliwosc"
+_MIEJSC_W_WIERSZU = 10
+_ROZPOZNANE_W_PROGRAMIE = (RodzajMiejsca.WARTOSC, RodzajMiejsca.REGULA)
+_NAGLOWKI = (
+    "Nowe przepisy i zmiany bez miejsca w programie",
+    "Do poprawy w programie",
+    "Karty, sposoby i ostrzeżenia do sprawdzenia",
+    "Nieodczytane, do ręcznego sprawdzenia",
+)
+_BRAK_ZMIAN = "Nie odczytano żadnej zmiany."
+
+
+def raport(tytul: str, tekst: str, akty: Mapping[str, str], wszystkie: tuple[Miejsce, ...]) -> RaportUstawy:
+    """Raport o ustawie: co zmienia w programie, co wymaga poprawy i co trzeba sprawdzić ręcznie.
+
+    Każda zmiana stoi w dokładnie jednym dziale. DODANIE idzie do pierwszego działu zawsze, a ZMIANA i UCHYLENIE
+    bez miejsca w programie też. `odczytano` jest fałszem, gdy ustawa zmieniająca nie ma odczytanej żadnej zmiany.
+    """
+    odczyt = zmienione_artykuly(tekst, akty)
+    nowa = _nowa_ustawa(tytul, odczyt.wlasne_artykuly)
+    nowe: list[str] = []
+    if nowa:
+        nowe.append(f"Nowa ustawa: {tytul}, {len(odczyt.wlasne_artykuly)} własnych artykułów.")
+    poprawa: list[str] = []
+    karty: list[str] = []
+    for zmiana in odczyt.zmiany:
+        miejsca_zmiany = _miejsca_zmiany(zmiana, wszystkie)
+        wiersz = _wiersz(zmiana, miejsca_zmiany)
+        if zmiana.rodzaj is RodzajZmiany.DODANIE or not miejsca_zmiany:
+            nowe.append(wiersz)
+        elif any(m.rodzaj in _ROZPOZNANE_W_PROGRAMIE for m in miejsca_zmiany):
+            poprawa.append(wiersz)
+        else:
+            karty.append(wiersz)
+    # Nowa ustawa bez zmian w innych aktach jest odczytana, bo jej przepisy są w tekście.
+    odczytano = bool(odczyt.zmiany) or nowa
+    nieodczytane = list(odczyt.nieodczytane)
+    if not odczytano and not nieodczytane:
+        nieodczytane.append(_BRAK_ZMIAN)
+    linie = [odczyt.wejscie_w_zycie]
+    for naglowek, wiersze in zip(_NAGLOWKI, (nowe, poprawa, karty, nieodczytane), strict=True):
+        if wiersze:
+            linie.append(naglowek)
+            linie.extend(wiersze)
+    etykiety = (
+        (_ETYKIETA_MOZLIWOSCI,)
+        if nowa or any(z.rodzaj is RodzajZmiany.DODANIE for z in odczyt.zmiany)
+        else ()
+    )
+    return RaportUstawy(tresc="\n".join(linie), etykiety=etykiety, odczytano=odczytano)
+
+
+def _nowa_ustawa(tytul: str, wlasne: tuple[str, ...]) -> bool:
+    """Ustawa bez „o zmianie” w tytule, z własnymi artykułami, wprowadza przepisy zamiast zmieniać cudze."""
+    nazwa = tytul.casefold()
+    return bool(wlasne) and "o zmianie ustawy" not in nazwa and "o zmianie niektórych ustaw" not in nazwa
+
+
+def _miejsca_zmiany(zmiana: ZmianaJednostki, wszystkie: tuple[Miejsce, ...]) -> tuple[Miejsce, ...]:
+    numer = numer_jednostki(zmiana.jednostka)
+    return () if numer is None else miejsca(zmiana.eli_bazowy, numer, wszystkie)
+
+
+def _wiersz(zmiana: ZmianaJednostki, miejsca_zmiany: tuple[Miejsce, ...]) -> str:
+    """Akt, artykuł, rodzaj, szczegóły i fragment. Do 10 miejsc, potem „i jeszcze k”; na końcu pełna lista aktu."""
+    czesci = [zmiana.eli_bazowy, zmiana.jednostka, zmiana.rodzaj.value]
+    if zmiana.szczegoly:
+        czesci.append(", ".join(zmiana.szczegoly))
+    czesci.append(f"„{zmiana.fragment}”")
+    wiersz = ", ".join(czesci)
+    if miejsca_zmiany:
+        pokazane = [f"{m.rodzaj.value} {m.nazwa}" for m in miejsca_zmiany[:_MIEJSC_W_WIERSZU]]
+        if len(miejsca_zmiany) > _MIEJSC_W_WIERSZU:
+            pokazane.append(f"i jeszcze {len(miejsca_zmiany) - _MIEJSC_W_WIERSZU}")
+        wiersz += " | miejsca: " + "; ".join(pokazane)
+    return f"{wiersz} | pełna lista: python scripts/mapa_prawa.py --akt {zmiana.eli_bazowy}"

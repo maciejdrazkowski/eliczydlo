@@ -1,0 +1,37 @@
+opis = "Przychody 3 000 zł i koszty 1 000 zł nieujęte w zysku oraz 500 zł z rozdziału 3a: dochód 4 500 zł."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+przychody = "3000.00"
+koszty = "1000.00"
+kwoty_z_rozdzialu_3a = "500.00"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 6"
+cytat = "wartości przychodów i kosztów podlegających zgodnie z przepisami o rachunkowości zarachowaniu w roku podatkowym i uwzględnieniu w zysku (stracie) netto, które nie zostały uwzględnione w tym zysku (stracie) netto"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28h ust. 2"
+cytat = "kwoty niezaliczane do kosztów uzyskania przychodów lub zaliczane do dochodów (przychodów) na podstawie art. 16o ust. 1, art. 16p ust. 1 i 2, art. 16q, art. 16r, art. 16t ust. 1 oraz art. 16u ust. 2 uznaje się za dochód z tytułu nieujawnionych operacji gospodarczych"
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "suma"
+z = ["dane.przychody", "dane.koszty", "dane.kwoty_z_rozdzialu_3a"]
+wynik = "4500.00"
+podstawy = [1, 2]
+
+[wynik]
+dochod = "4500.00"
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

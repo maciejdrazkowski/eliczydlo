@@ -1,0 +1,42 @@
+opis = "Pracownik ma 88 528 zł przychodu z PIT-11, z czego 85 529 zł zwolnione z pkt 152–154, a koszty pracownicze to 3 000 zł; koszty zostają w całości, bo art. 23 ust. 10 wyłącza pkt 31."
+na_dzien = 2026-12-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+przychod = "88528.00"
+zwolnione = "85529.00"
+koszty = "3000.00"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 31"
+cytat = "kosztów uzyskania przychodów ze źródeł przychodów znajdujących się na obszarze Rzeczypospolitej Polskiej lub za granicą, jeżeli dochody z tych źródeł w ogóle nie podlegają opodatkowaniu albo są zwolnione od podatku dochodowego"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 10"
+cytat = "Przepisu ust. 1 pkt 31 nie stosuje się do kosztów uzyskania przychodów poniesionych w celu uzyskania przychodów zwolnionych na podstawie art. 21 ust. 1 pkt 152–154."
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "Suma przychodów zwolnionych od podatku na podstawie ust. 1 pkt 148 i 152–154 nie może w roku podatkowym przekroczyć kwoty 85 528 zł."
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "roznica"
+z = ["dane.przychod", "dane.zwolnione"]
+wynik = "2999.00"
+podstawy = [3]
+[[rachunek]]
+krok = "koszty_uznane"
+dzialanie = "przyjmij"
+z = ["dane.koszty"]
+wynik = "3000.00"
+podstawy = [1, 2]
+[wynik]
+opodatkowane = "2999.00"
+koszty_uznane = "3000.00"
+[ustalenia]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

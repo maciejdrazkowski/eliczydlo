@@ -1,0 +1,41 @@
+opis = "Styczeń 2027 r., JDG: nie ma przeciętnego wynagrodzenia z IV kwartału 2026 r., więc program odmawia przepisy.brak_wartosci."
+na_dzien = 2027-01-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2027-01-01
+do = 2027-01-31
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.miesiac.od"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "MP/2026/117"
+jednostka = "poz. 117"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale w 2025 r. wyniosło 9228,64 zł."
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

@@ -1,0 +1,22 @@
+opis = "Tłumacz bez odpowiedzi o zatrudnianie: wynik stoi."
+na_dzien = 2026-12-31
+brak = ["zatrudnia_do_istoty_zawodu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zawod = "tlumacz"
+
+[odmowa]
+kod = "ryczalt.brak_odpowiedzi_zatrudnienie"
+pole = "zatrudnia_do_istoty_zawodu"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

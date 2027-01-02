@@ -1,0 +1,78 @@
+opis = "Spółka rozpoczynająca działalność w pierwszym roku ryczałtu, przychodów 0 zł: warunek uznaje się za spełniony z mocy art. 28j ust. 2 pkt 1."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rozpoczynajacy_w_pierwszym_roku = true
+ogolem_z_vat = "0"
+wierzytelnosci = "0"
+odsetki_i_pozyczki = "0"
+czesc_odsetkowa_leasingu = "0"
+poreczenia_i_gwarancje = "0"
+prawa_autorskie_i_wlasnosc = "0"
+instrumenty_finansowe = "0"
+powiazani_bez_wartosci_dodanej = "0"
+
+[[pominiete]]
+pole = "ogolem_z_vat"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, przychody nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wierzytelnosci"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "odsetki_i_pozyczki"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "czesc_odsetkowa_leasingu"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "poreczenia_i_gwarancje"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "prawa_autorskie_i_wlasnosc"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "instrumenty_finansowe"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazani_bez_wartosci_dodanej"
+powod = "w pierwszym roku warunek jest spełniony z mocy przepisu, kategorie nie wchodzą do rachunku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 2 pkt 1"
+cytat = "warunek, o którym mowa w ust. 1 pkt 2, uznaje się za spełniony w pierwszym roku podatkowym opodatkowania ryczałtem"
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["dane.rozpoczynajacy_w_pierwszym_roku"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+spelniony = true
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

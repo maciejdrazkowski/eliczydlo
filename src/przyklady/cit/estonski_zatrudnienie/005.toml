@@ -1,0 +1,165 @@
+opis = "Rok od 1 lutego do 30 czerwca 2027: 123 dni przy progu 123, spełnia."
+na_dzien = 2027-06-30
+brak = ["rok_od_rozpoczecia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-02-01
+rok_do = 2027-06-30
+pierwszy_rok_ryczaltu = false
+maly = false
+dni_z_3_etatami = "123"
+dni_z_1_etatem = "0"
+etaty_na_koniec = "0"
+etaty_na_koniec_poprzedniego = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-02-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-03-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-04-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-05-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-06-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[pominiete]]
+pole = "pierwszy_rok_ryczaltu"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "maly"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "dni_z_1_etatem"
+powod = "czyta się tylko w pierwszym roku małego podatnika ryczałtu"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec_poprzedniego"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "wynagrodzenia za miesiące czyta się tylko przy progu wydatków na wynagrodzenia"
+podstawy = []
+
+[[fakt]]
+id = "udzial_dni"
+klucz = "cit.estonski_etaty_udzial_dni"
+wartosc = "0.82"
+podstawy = [1]
+
+[[rachunek]]
+krok = "start_dzialalnosci"
+dzialanie = "ustal"
+z = ["dane.rok_od"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "dwanascie_miesiecy"
+dzialanie = "ustal"
+z = ["dane.rok_od", "dane.rok_do"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_roku"
+dzialanie = "dni"
+z = ["dane.rok_od", "dane.rok_do"]
+wynik = "150"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagane_dni"
+dzialanie = "iloczyn"
+z = ["krok.dni_roku", "fakt.udzial_dni"]
+wynik = "123.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_etatow"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.dni_z_3_etatami", "krok.wymagane_dni"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["krok.dni_etatow"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.dni_etatow"]
+wynik = "etaty"
+podstawy = [1]
+
+[ustalenia]
+start_dzialalnosci = false
+dwanascie_miesiecy = false
+dni_etatow = true
+spelniony = true
+sposob = "etaty"
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez co najmniej 82 % dni przypadających w roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 2 pkt 2"
+cytat = "warunek, o którym mowa w ust. 1 pkt 3, nie dotyczy roku rozpoczęcia tej działalności i 2 lat podatkowych bezpośrednio po nim następujących"

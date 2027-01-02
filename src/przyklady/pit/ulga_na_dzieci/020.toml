@@ -1,0 +1,47 @@
+opis = "Wiersz D20 planu: małżeństwo przez cały rok, brak dochodu małżonka, odmowa."
+na_dzien = 2026-12-31
+brak = ["dochod_malzonka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1", orzeczenie = false }]
+dochod = "100000.00"
+stan = "MALZENSTWO_CALY_ROK"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dzieci"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. a"
+cytat = "pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł"
+
+
+[odmowa]
+kod = "pit.dzieci_brak_dochodu_malzonka"
+pole = "dochod_malzonka"
+z = ["dane.dochod", "dane.stan"]
+podstawy = [1]
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

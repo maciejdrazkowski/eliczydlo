@@ -1,0 +1,514 @@
+opis = "Wypłaty 40 000 zł przy dwóch osobach: za mało osób, nie spełnia."
+na_dzien = 2027-12-31
+brak = ["rok_od_rozpoczecia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+rok_do = 2027-12-31
+pierwszy_rok_ryczaltu = false
+maly = false
+dni_z_3_etatami = "0"
+dni_z_1_etatem = "0"
+etaty_na_koniec = "0"
+etaty_na_koniec_poprzedniego = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-01-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-02-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-03-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-04-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-05-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-06-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-07-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-08-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-09-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-10-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-11-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-12-01
+wynagrodzenia_praca = "40000"
+wynagrodzenia_inne = "0"
+osoby_praca = "2"
+osoby_inne = "0"
+osoby_razem = "2"
+
+[[pominiete]]
+pole = "pierwszy_rok_ryczaltu"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "maly"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "dni_z_1_etatem"
+powod = "czyta się tylko w pierwszym roku małego podatnika ryczałtu"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec_poprzedniego"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[fakt]]
+id = "etaty_dni"
+klucz = "cit.estonski_etaty_dni"
+wartosc = "300"
+podstawy = [1]
+
+[[fakt]]
+id = "przecietne"
+klucz = "cit.przecietne_wynagrodzenie_iii_kwartalu"
+wartosc = "9386.28"
+dzien = 2027-01-01
+podstawy = [2]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "cit.estonski_krotnosc"
+wartosc = "3"
+podstawy = [3]
+
+[[fakt]]
+id = "osoby"
+klucz = "cit.estonski_osoby"
+wartosc = "3"
+podstawy = [3]
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [4]
+
+[[rachunek]]
+krok = "start_dzialalnosci"
+dzialanie = "ustal"
+z = ["dane.rok_od"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "dwanascie_miesiecy"
+dzialanie = "ustal"
+z = ["dane.rok_od", "dane.rok_do"]
+wynik = true
+podstawy = [6]
+
+[[rachunek]]
+krok = "dni_etatow"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.dni_z_3_etatami", "fakt.etaty_dni"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_wydatkow"
+dzialanie = "iloczyn"
+z = ["fakt.przecietne", "fakt.krotnosc"]
+wynik = "28158.84"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wydatki_01"
+dzialanie = "suma"
+z = ["dane.miesiace.0.wynagrodzenia_praca", "dane.miesiace.0.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_02"
+dzialanie = "suma"
+z = ["dane.miesiace.1.wynagrodzenia_praca", "dane.miesiace.1.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_03"
+dzialanie = "suma"
+z = ["dane.miesiace.2.wynagrodzenia_praca", "dane.miesiace.2.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_04"
+dzialanie = "suma"
+z = ["dane.miesiace.3.wynagrodzenia_praca", "dane.miesiace.3.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_05"
+dzialanie = "suma"
+z = ["dane.miesiace.4.wynagrodzenia_praca", "dane.miesiace.4.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_06"
+dzialanie = "suma"
+z = ["dane.miesiace.5.wynagrodzenia_praca", "dane.miesiace.5.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_07"
+dzialanie = "suma"
+z = ["dane.miesiace.6.wynagrodzenia_praca", "dane.miesiace.6.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_08"
+dzialanie = "suma"
+z = ["dane.miesiace.7.wynagrodzenia_praca", "dane.miesiace.7.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_09"
+dzialanie = "suma"
+z = ["dane.miesiace.8.wynagrodzenia_praca", "dane.miesiace.8.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_10"
+dzialanie = "suma"
+z = ["dane.miesiace.9.wynagrodzenia_praca", "dane.miesiace.9.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_11"
+dzialanie = "suma"
+z = ["dane.miesiace.10.wynagrodzenia_praca", "dane.miesiace.10.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "wydatki_12"
+dzialanie = "suma"
+z = ["dane.miesiace.11.wynagrodzenia_praca", "dane.miesiace.11.wynagrodzenia_inne"]
+wynik = "40000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_01"
+dzialanie = "mniejsza"
+z = ["krok.wydatki_01", "krok.wydatki_02"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_02"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_01", "krok.wydatki_03"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_03"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_02", "krok.wydatki_04"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_04"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_03", "krok.wydatki_05"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_05"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_04", "krok.wydatki_06"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_06"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_05", "krok.wydatki_07"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_07"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_06", "krok.wydatki_08"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_08"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_07", "krok.wydatki_09"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_09"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_08", "krok.wydatki_10"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki_10"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_09", "krok.wydatki_11"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najnizsze_wydatki"
+dzialanie = "mniejsza"
+z = ["krok.najnizsze_wydatki_10", "krok.wydatki_12"]
+wynik = "40000"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "wydatki_wystarczaja"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.najnizsze_wydatki", "krok.prog_wydatkow"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "najmniej_osob_01"
+dzialanie = "mniejsza"
+z = ["dane.miesiace.0.osoby_razem", "dane.miesiace.1.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_02"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_01", "dane.miesiace.2.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_03"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_02", "dane.miesiace.3.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_04"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_03", "dane.miesiace.4.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_05"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_04", "dane.miesiace.5.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_06"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_05", "dane.miesiace.6.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_07"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_06", "dane.miesiace.7.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_08"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_07", "dane.miesiace.8.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_09"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_08", "dane.miesiace.9.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob_10"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_09", "dane.miesiace.10.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "najmniej_osob"
+dzialanie = "mniejsza"
+z = ["krok.najmniej_osob_10", "dane.miesiace.11.osoby_razem"]
+wynik = "2"
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "osoby_wystarczaja"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.najmniej_osob", "fakt.osoby"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["krok.wydatki_wystarczaja", "krok.osoby_wystarczaja"]
+wynik = false
+podstawy = [3, 7]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.spelniony"]
+wynik = "brak"
+podstawy = [3, 7]
+
+[ustalenia]
+start_dzialalnosci = false
+dwanascie_miesiecy = true
+dni_etatow = false
+wydatki_wystarczaja = true
+osoby_wystarczaja = false
+spelniony = false
+sposob = "brak"
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty, niebędące udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, przez okres co najmniej 300 dni w roku podatkowym"
+
+[[podstawa]]
+eli = "MP/2026/1032"
+jednostka = "obwieszczenie o przeciętnym wynagrodzeniu"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2026 r. wyniosło 9386,28 zł."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. b"
+cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń na rzecz zatrudnionych na podstawie umowy innej niż umowa o pracę co najmniej 3 osób fizycznych"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 2 pkt 2"
+cytat = "warunek, o którym mowa w ust. 1 pkt 3, nie dotyczy roku rozpoczęcia tej działalności i 2 lat podatkowych bezpośrednio po nim następujących"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez co najmniej 82 % dni przypadających w roku podatkowym"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 15 lit. a"
+cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń wynikających z umowy o pracę lub umowy innej niż umowa o pracę, zawartych z co najmniej 3 osobami fizycznymi"

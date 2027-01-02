@@ -1,0 +1,38 @@
+opis = "JDG zawiesza bez końca od 1.01.2025: przedsiębiorca wznowi sam."
+na_dzien = 2025-01-01
+brak = ["dzien_wznowienia", "dzien_wniosku", "wszyscy_wspolnicy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "bezterminowo"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = true
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 23 ust. 1"
+cytat = "Przedsiębiorca wpisany do Centralnej Ewidencji i Informacji o Działalności Gospodarczej może zawiesić wykonywanie działalności gospodarczej na czas nieokreślony albo określony, niekrótszy jednak niż 30 dni."
+
+[ustalenia]
+"bezterminowo" = true
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

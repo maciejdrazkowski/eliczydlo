@@ -1,0 +1,43 @@
+opis = "Narastająco zero: brak prawa do zwolnienia, cały przychód zostaje."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolnione_narastajaco = "0.00"
+zwolnione_wczesniej = "0.00"
+wagi = ["1000.00"]
+
+[dane.okres]
+od = 2026-01-01
+do = 2026-01-31
+
+[[dane.czesci]]
+kod = "D_170"
+zrodlo = "DZIALALNOSC"
+stawka = "0.17"
+przychod = "1000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
+
+[[rachunek]]
+krok = "roznica_okresu"
+dzialanie = "roznica"
+z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
+wynik = "0.00"
+podstawy = []
+
+[wynik]
+"zwolnione" = "0.00"
+"po_zwolnieniu.D_170" = "1000.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

@@ -1,0 +1,162 @@
+opis = "JDG, uchwała sejmiku podnosi próg do 1200 zł, gazy 1200 zł: próg dozwolony, 0 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+prog_uchwaly = "1200.00"
+
+[[dane.oplaty]]
+rodzaj = "GAZY_I_PYLY"
+kwota = "1200.00"
+
+[[fakt]]
+id = "prog"
+klucz = "rdzen.srodowisko_prog_oplaty"
+wartosc = "800"
+podstawy = [1]
+
+[[fakt]]
+id = "podwyzszenie"
+klucz = "rdzen.srodowisko_podwyzszenie"
+wartosc = "0.5"
+podstawy = [3]
+
+[[fakt]]
+id = "wykaz"
+klucz = "rdzen.srodowisko_prog_wykazu"
+wartosc = "100"
+podstawy = [2]
+
+[[fakt]]
+id = "lat"
+klucz = "rdzen.termin_oplaty_srodowiskowej"
+wartosc = "1"
+czesc = "lat_po"
+podstawy = [4]
+
+[[fakt]]
+id = "miesiac"
+klucz = "rdzen.termin_oplaty_srodowiskowej"
+wartosc = "3"
+czesc = "miesiac"
+podstawy = [4]
+
+[[fakt]]
+id = "dzien"
+klucz = "rdzen.termin_oplaty_srodowiskowej"
+wartosc = "31"
+czesc = "dzien"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 1"
+cytat = "Nie wnosi się opłat z tytułu tych rodzajów korzystania ze środowiska spośród wymienionych w art. 273 ust. 1, których roczna wysokość wnoszona na rachunek urzędu marszałkowskiego nie przekracza 800 zł."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 1 zdanie drugie"
+cytat = "W przypadku gdy roczna wysokość opłaty z tytułu każdego z rodzajów korzystania ze środowiska spośród wymienionych w art. 273 ust. 1 nie przekracza 100 zł, nie przedkłada się także wykazów, o których mowa w art. 286 ust. 1."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 2"
+cytat = "Sejmik województwa może, w drodze aktu prawa miejscowego, uchwalić podwyższenie kwoty, o której mowa w ust. 1, jednak niewięcej niż do 50 %."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 285 ust. 2"
+cytat = "Podmiot korzystający ze środowiska wnosi opłatę za dany rok kalendarzowy do dnia 31 marca następnego roku."
+
+[[rachunek]]
+krok = "prog_ustawowy"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "800"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podwyzka"
+dzialanie = "iloczyn"
+z = ["fakt.prog", "fakt.podwyzszenie"]
+wynik = "400"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_maks"
+dzialanie = "suma"
+z = ["krok.prog_ustawowy", "krok.podwyzka"]
+wynik = "1200"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["dane.prog_uchwaly"]
+wynik = "1200.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_dozwolony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.prog", "krok.prog_maks"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_0"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.oplaty.0.kwota", "krok.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wykaz_prog"
+dzialanie = "przyjmij"
+z = ["fakt.wykaz"]
+wynik = "100"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wykaz_0"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.oplaty.0.kwota", "krok.wykaz_prog"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "bez_wykazu"
+dzialanie = "ustal"
+z = ["krok.wykaz_0"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "zero"
+z = ["dane.oplaty.0.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.termin_oplaty_srodowiskowej"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2027-03-31
+podstawy = [4]
+
+[wynik]
+do_zaplaty = "0"
+
+[ustalenia]
+bez_wykazu = false
+"rdzen.termin_oplaty_srodowiskowej" = 2027-03-31
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

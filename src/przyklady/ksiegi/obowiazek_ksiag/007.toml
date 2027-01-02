@@ -1,0 +1,132 @@
+opis = "Rok 2029: pierwszy dzień października 2028 to niedziela, więc kurs z 2.10.2028 jest dniem przyjętym; przychody zero, księgi nieobowiązkowe."
+na_dzien = 2029-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2029-01-01
+przychody_ze_sprzedazy = "0.00"
+przychody_podatkowe = "0.00"
+kurs_euro = "4.2000"
+kurs_dzien = 2028-10-02
+chce_dobrowolnie = false
+
+[[fakt]]
+id = "prog"
+klucz = "ksiegi.prog_przychodow_euro"
+wartosc = "2500000"
+podstawy = [1]
+
+[[fakt]]
+id = "lat_po"
+klucz = "ksiegi.dzien_kursu_progu"
+czesc = "lat_po"
+wartosc = "-1"
+podstawy = [3]
+
+[[fakt]]
+id = "miesiac"
+klucz = "ksiegi.dzien_kursu_progu"
+czesc = "miesiac"
+wartosc = "10"
+podstawy = [3]
+
+[[fakt]]
+id = "dzien"
+klucz = "ksiegi.dzien_kursu_progu"
+czesc = "dzien"
+wartosc = "1"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 2 ust. 1 pkt 2"
+cytat = "przychody netto ze sprzedaży towarów i produktów za poprzedni rok obrotowy wyniosły co najmniej równowartość w walucie polskiej 2 500 000 euro"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 4"
+cytat = "Obowiązek prowadzenia ksiąg rachunkowych dotyczy osób fizycznych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 6"
+cytat = "na pierwszy dzień roboczy października roku poprzedzającego rok podatkowy"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 2 ust. 2"
+cytat = "mogą stosować zasady rachunkowości określone ustawą również od początku następnego roku obrotowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 5"
+cytat = "podatnik informuje o prowadzeniu ksiąg rachunkowych w zeznaniu"
+
+[[pominiete]]
+pole = "rok_od"
+powod = "dzień rachunku to na_dzien, pole służy tylko do jego ustalenia"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_dzien"
+powod = "dzień kursu sprawdza reguła z terminem, do rachunku nie wchodzi"
+podstawy = [3]
+
+[[rachunek]]
+krok = "ksiegi.prog"
+dzialanie = "iloczyn"
+z = ["fakt.prog", "dane.kurs_euro"]
+wynik = "10500000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_ustawa_o_rachunkowosci"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.przychody_ze_sprzedazy", "krok.ksiegi.prog"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_pit"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.przychody_podatkowe", "krok.ksiegi.prog"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "ksiegi_obowiazkowe"
+dzialanie = "ustal"
+z = ["krok.prog_ustawa_o_rachunkowosci", "krok.prog_pit"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ksiegi_dobrowolne"
+dzialanie = "ustal"
+z = ["krok.ksiegi_obowiazkowe", "dane.chce_dobrowolnie"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "informacja_w_zeznaniu"
+dzialanie = "ustal"
+z = ["krok.ksiegi_dobrowolne"]
+wynik = false
+podstawy = [5]
+
+[wynik]
+"ksiegi.prog" = "10500000"
+
+[ustalenia]
+ksiegi_obowiazkowe = false
+ksiegi_dobrowolne = false
+informacja_w_zeznaniu = false
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

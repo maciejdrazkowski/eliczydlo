@@ -20,8 +20,9 @@ from eliczydlo.moduly.rdzen.usluga_osoby import osoba_wspolnika
 from eliczydlo.moduly.rdzen.usluga_zapisy import cofnij_kwote, kwoty_wpisane, wpisz_kwote, wpisy
 from eliczydlo.silnik.firma import Cechy, Opodatkowanie
 from eliczydlo.silnik.kontekst import Kontekst
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.wybor import Dostepnosc, Stan
 
 # Rdzeń trzyma kwoty pod nazwą z przedrostkiem, więc wpisy zeznania nie mieszają się z cudzymi.
 PREFIKS_RODZAJU = "pit_zeznanie_"
@@ -35,6 +36,16 @@ _Z_KRAJEM = frozenset(
     }
 )
 _ZDROWOTNA = frozenset({RodzajKwotyZeznania.ZDROWOTNA_PODATNIKA, RodzajKwotyZeznania.ZDROWOTNA_MALZONKA})
+# Składka zdrowotna służy tylko zwrotowi niewykorzystanej ulgi na dzieci, a ta liczy się od podatku ze skali.
+_ZDROWOTNA_BEZ_UZYCIA = frozenset(
+    {Opodatkowanie.LINIOWY, Opodatkowanie.RYCZALT, Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI}
+)
+# Kwoty zeznania dotyczą podatku od dochodów osób fizycznych, więc spółka płacąca CIT ich nie ma.
+_OPODATKOWANIE_PIT = frozenset(
+    {Opodatkowanie.SKALA, Opodatkowanie.LINIOWY, Opodatkowanie.RYCZALT, Opodatkowanie.U_WSPOLNIKOW}
+)
+# Kwotę wpisuje użytkownik na ekranie, więc źródło jest stałe i nie trafia do polecenia.
+_ZRODLO_UZYTKOWNIKA = "uzytkownik"
 # Cofnięcie szuka wpisu po numerze, a nie po roku, więc zakres obejmuje wszystkie lata.
 _WSZYSTKIE_LATA = Okres(date(2000, 1, 1), date(9999, 12, 31))
 
@@ -42,15 +53,21 @@ _WSZYSTKIE_LATA = Okres(date(2000, 1, 1), date(9999, 12, 31))
 def zapisz_kwote_zeznania(k: Kontekst, p: ZapiszKwoteZeznania) -> KwotaZeznania:
     kraj = _kraj(p)
     _sprawdz_kwote(p)
-    if (
-        p.rodzaj is RodzajKwotyZeznania.ZAGRANICA_ZWOLNIONY
-        and _cechy(k, p.wspolnik_id, date(p.rok, 12, 31)).opodatkowanie is Opodatkowanie.LINIOWY
-    ):
+    opodatkowanie = _cechy(k, p.wspolnik_id, date(p.rok, 12, 31)).opodatkowanie
+    if p.rodzaj is RodzajKwotyZeznania.ZAGRANICA_ZWOLNIONY and opodatkowanie is Opodatkowanie.LINIOWY:
         # Zwolnienie z art. 27 ust. 8 zmienia podatek tylko na skali, więc na liniowym wpis nic by nie dał.
         raise Odmowa(
             "pit.zagranica_zwolniony_tylko_skala",
             "Dochód zwolniony z zagranicy zmienia podatek tylko na skali.",
             "Nie wpisuj go przy podatku liniowym.",
+            pole="rodzaj",
+        )
+    if p.rodzaj in _ZDROWOTNA and opodatkowanie in _ZDROWOTNA_BEZ_UZYCIA:
+        # Odmowa zamiast przyjęcia kwoty, bo zapisana składka nie wpłynęłaby na żaden wynik.
+        raise Odmowa(
+            "pit.zeznanie_kwota_zdrowotna_bez_uzycia",
+            "Przy tej formie składka zdrowotna nie wchodzi do zwrotu ulgi na dzieci.",
+            "Nie wpisuj składki zdrowotnej przy tej formie.",
             pole="rodzaj",
         )
     try:
@@ -60,7 +77,7 @@ def zapisz_kwote_zeznania(k: Kontekst, p: ZapiszKwoteZeznania) -> KwotaZeznania:
             kraj or KOD_BEZ_KRAJU,
             Okres.rok(p.rok),
             p.kwota,
-            p.zrodlo,
+            _ZRODLO_UZYTKOWNIKA,
             osoba_wspolnika(k, p.wspolnik_id),
         )
     except Odmowa as blad:
@@ -73,7 +90,23 @@ def zapisz_kwote_zeznania(k: Kontekst, p: ZapiszKwoteZeznania) -> KwotaZeznania:
             "Cofnij poprzedni wpis i dodaj nowy.",
             pole="rodzaj",
         ) from blad
-    return KwotaZeznania(kwota_id, p.rodzaj, kraj, p.kwota, p.zrodlo)
+    return KwotaZeznania(kwota_id, p.rodzaj, kraj, p.kwota, _ZRODLO_UZYTKOWNIKA)
+
+
+def dostepnosc_kwot_zeznania(k: Kontekst, dzien: date) -> Dostepnosc:
+    # Operacje kwot pokazują się tylko firmom z podatkiem PIT, a przy CIT odmawiają z powodem.
+    if k.firma.na_dzien(dzien).opodatkowanie in _OPODATKOWANIE_PIT:
+        return Dostepnosc(Stan.LICZY, None)
+    return Dostepnosc(
+        Stan.NIE_DOTYCZY,
+        OpisOdmowy(
+            kod="pit.zeznanie_kwoty_nie_dotycza",
+            komunikat="Kwoty zeznania dotyczą podatku od dochodów osób fizycznych.",
+            co_dalej="Ta operacja jest dla firmy rozliczającej PIT.",
+            pole=None,
+            przepisy=(),
+        ),
+    )
 
 
 def cofnij_kwote_zeznania(k: Kontekst, p: CofnijKwoteZeznania) -> None:

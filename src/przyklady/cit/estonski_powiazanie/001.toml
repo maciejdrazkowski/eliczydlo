@@ -1,0 +1,56 @@
+opis = "Udział 4 % i brak innego powiązania: podmioty nie są powiązane, próg 5 % nie jest osiągnięty."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+udzial = "0.04"
+inne_powiazanie_art_11a = false
+
+[[fakt]]
+id = "prog"
+klucz = "cit.estonski_prog_powiazania"
+wartosc = "0.05"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28c pkt 1"
+cytat = "wynosi, z zastrzeżeniem art. 28j ust. 1 pkt 2 lit. g, co najmniej 5 %"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11a ust. 1 pkt 4"
+cytat = "podmiotach powiązanych – oznacza to:"
+
+[[rachunek]]
+krok = "cit.estonski_prog_powiazania"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "0.05"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_udzialu"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.udzial", "krok.cit.estonski_prog_powiazania"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "powiazany"
+dzialanie = "ustal"
+z = ["krok.prog_udzialu", "dane.inne_powiazanie_art_11a"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+powiazany = false
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

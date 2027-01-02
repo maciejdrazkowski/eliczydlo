@@ -1,0 +1,18 @@
+pytanie = "Ile dochodu ryczałtem daje przejęcie albo wniesienie składników majątku spółki na estońskim CIT? Liczy się suma dodatnich nadwyżek wartości rynkowej nad podatkową, składnik po składniku; JDG i spółka cywilna nie płacą CIT."
+dzien = "dzien_zdarzenia"
+
+[pola]
+skladniki = "lista składników: wartość rynkowa i wartość podatkowa każdego w złotych"
+
+[kwoty]
+dochod = "dochód ze zmiany wartości składników w złotych"
+
+[ustalenia]
+
+[odmowy]
+"cit.nie_podatnik" = "firma nie jest spółką kapitałową, tylko JDG albo spółką cywilną"
+
+[[watpliwosc]]
+pole = "skladniki"
+jednostka = "art. 28m ust. 1 pkt 4"
+opis = "Przepis mówi o nadwyżce składników zbiorczo. Program liczy nadwyżkę każdego składnika osobno i pomija ujemne (odczyt ostrożny, 40 zł w przykładzie 001). Odczyt drugi liczy jedną różnicę sum, czyli 20 zł w przykładzie 001."

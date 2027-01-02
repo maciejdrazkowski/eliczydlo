@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, Strona
+from eliczydlo.moduly.pit.podstawy import PIT_26I_1, PIT_26I_11, PIT_26I_14, PIT_26I_17, PIT_26I_21
 from eliczydlo.moduly.pit.reguly_zle_dlugi import ZLY_DLUG_POZYCJA, ZLY_DLUG_WARUNKI
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import DOPUSZCZALNE, DOPUSZCZALNE_WSPOLNIKA, Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -258,3 +259,25 @@ def test_wybor_warunkow_odpowiada_na_kazdy_dopuszczalny_zestaw(cechy: Cechy) -> 
 @pytest.mark.parametrize("cechy", [*DOPUSZCZALNE, *DOPUSZCZALNE_WSPOLNIKA])
 def test_wybor_pozycji_odpowiada_na_kazdy_dopuszczalny_zestaw(cechy: Cechy) -> None:
     assert ZLY_DLUG_POZYCJA.dostepnosc(cechy, DZIEN).stan in {Stan.LICZY, Stan.NIE_DOTYCZY}
+
+
+# Porównania dnia prawa w śladzie pozycji niosą podstawę, która ten dzień ustaliła: 90 dni od terminu to ust. 11.
+def test_pozycja_dzien_prawa_z_90_dni_cytuje_ust_11(przepisy: Przepisy) -> None:
+    wynik = _pozycja(przepisy, DanePozycjiDlugu(warunki=BAZA, dzien_zeznania=date(2027, 4, 30), ostatni_rok_formy=False))
+    assert wynik.ustalenie("uplynelo_od_poczatku_roku").przepisy == (PIT_26I_1, PIT_26I_11)
+    assert wynik.ustalenie("uplynelo_do_granicy").przepisy == (PIT_26I_14, PIT_26I_11)
+
+
+# Przy metodzie kasowej dzień prawa to dzień ustalenia przychodu, a jego podstawą jest ust. 21.
+def test_pozycja_metoda_kasowa_cytuje_ust_21(przepisy: Przepisy) -> None:
+    dane = replace(BAZA, metoda_kasowa=True, przychod_kasowy_ustalony=date(2026, 5, 10))
+    wynik = _pozycja(przepisy, DanePozycjiDlugu(warunki=dane, dzien_zeznania=date(2027, 4, 30), ostatni_rok_formy=False))
+    assert wynik.ustalenie("uplynelo_od_poczatku_roku").przepisy == (PIT_26I_1, PIT_26I_21)
+    assert wynik.ustalenie("uplynelo_do_granicy").przepisy == (PIT_26I_14, PIT_26I_21)
+
+
+# Kwota ulgi to część długu, więc przy częściowym uregulowaniu jej podstawą jest ust. 17.
+def test_kwota_ulgi_pozycji_cytuje_ust_17(przepisy: Przepisy) -> None:
+    wynik = _pozycja(przepisy, DanePozycjiDlugu(warunki=BAZA, dzien_zeznania=date(2027, 4, 30), ostatni_rok_formy=False))
+    assert wynik.kwota("kwota_ulgi").wartosc == Decimal("10000")
+    assert wynik.kwota("kwota_ulgi").przepisy == (PIT_26I_1, PIT_26I_17)

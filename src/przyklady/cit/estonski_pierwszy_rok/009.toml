@@ -1,0 +1,82 @@
+opis = "Spółka z o.o. chce wybrać ryczałt od 2.01.2027 w roku obrotowym od 1.07.2026; od 2027 r. wybór w trakcie roku nie jest możliwy."
+na_dzien = 2026-12-31
+brak = ["sprawozdanie_przekazane_kas"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+pierwszy_dzien = 2027-01-02
+poczatek_roku_obrotowego = 2026-07-01
+koniec_roku_obrotowego = 2027-06-30
+ksiegi_zamkniete_dzien_wczesniej = true
+sprawozdanie_sporzadzone = true
+
+[[pominiete]]
+pole = "koniec_roku_obrotowego"
+powod = "odmowa przed liczeniem roku, bo od 1.01.2027 r. wybór w trakcie roku nie jest możliwy"
+podstawy = [4]
+
+[[pominiete]]
+pole = "ksiegi_zamkniete_dzien_wczesniej"
+powod = "odmowa przed sprawdzeniem ksiąg"
+podstawy = [1]
+
+[[pominiete]]
+pole = "sprawozdanie_sporzadzone"
+powod = "odmowa przed sprawdzeniem sprawozdania"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 15 lit. b"
+cytat = "uchyla się ust. 5"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28e ust. 1"
+cytat = "Rokiem podatkowym podatnika opodatkowanego ryczałtem jest rok obrotowy w rozumieniu przepisów o rachunkowości."
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = true
+dzien = 2027-01-02
+podstawy = [3]
+
+[[rachunek]]
+krok = "pierwszy_dzien_roku"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.pierwszy_dzien", "dane.poczatek_roku_obrotowego"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = true
+podstawy = [3]
+
+[odmowa]
+kod = "cit.estonski_tylko_od_poczatku_roku"
+pole = "pierwszy_dzien"
+z = ["dane.pierwszy_dzien"]
+podstawy = [1, 2, 4]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

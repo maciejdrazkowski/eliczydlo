@@ -1,0 +1,43 @@
+opis = "Wspólnik na ryczałcie, VAT czynny: cały przychód zwolniony."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+zwolnione_narastajaco = "100.00"
+zwolnione_wczesniej = "0.00"
+wagi = ["100.00"]
+
+[dane.okres]
+od = 2026-01-01
+do = 2026-01-31
+
+[[dane.czesci]]
+kod = "D_120"
+zrodlo = "DZIALALNOSC"
+stawka = "0.12"
+przychod = "100.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
+
+[[rachunek]]
+krok = "roznica_okresu"
+dzialanie = "roznica"
+z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
+wynik = "100.00"
+podstawy = []
+
+[wynik]
+"zwolnione" = "100.00"
+"po_zwolnieniu.D_120" = "0.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

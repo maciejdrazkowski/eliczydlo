@@ -1,0 +1,25 @@
+pytanie = "Kiedy uznaje się za doręczone pismo wysłane na adres do doręczeń elektronicznych albo na konto w e-Urzędzie Skarbowym, i czy organ miał już obowiązek e-doręczeń? Stan liczy się na dzień wpłynięcia pisma z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+sposob = "E_DORECZENIE albo E_US"
+nadawca = "organ wysyłający: KAS, ZUS albo INNY_ORGAN"
+wplynelo = "dzień wpłynięcia pisma na adres do doręczeń albo umieszczenia na koncie"
+odebrano = "dzień odebrania pisma; brak, gdy nie odebrano"
+zgoda = "stan zgody na konto w e-Urzędzie Skarbowym: BRAK, OD_TEGO_DNIA albo WCZESNIEJ"
+obowiazek_konta = "czy doręczanie na konto wynika z odrębnych przepisów"
+automatyczne = "czy pismo wygenerowano automatycznie w e-Urzędzie Skarbowym"
+
+[kwoty]
+
+[ustalenia]
+doreczono = "dzień doręczenia: dzień odebrania, a bez odbioru dzień fikcji"
+zalozone = "czy doręczenie przyjęto bez odbioru"
+fikcja = "dzień doręczenia bez odbioru"
+obowiazek_elektroniczny = "czy organ KAS albo ZUS miał obowiązek e-doręczeń na dzień wpłynięcia"
+
+[odmowy]
+"ordynacja.e_us_brak_zgody" = "doręczenie na konto w e-Urzędzie Skarbowym bez zgody i bez obowiązku konta"
+"ordynacja.e_us_przed_zgoda" = "pismo nie automatyczne umieszczone w dniu wyrażenia zgody, w zgodzie od tego dnia"
+"ordynacja.odebrano_przed_wplywem" = "dzień odebrania jest przed dniem wpłynięcia"
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"

@@ -11,6 +11,7 @@ from eliczydlo.moduly.ordynacja.dane_decyzja import DanePodzialuRaty
 from eliczydlo.moduly.ordynacja.dane_handlowe import DaneOdsetekHandlowych, DaneRekompensaty
 from eliczydlo.moduly.ordynacja.dane_ulgi import DaneProlongacyjnej, DaneRodzajuStawki, DaneUmorzenia
 from eliczydlo.moduly.ordynacja.dane_odsetki import DaneOdsetek
+from eliczydlo.moduly.ordynacja.dane_termin_zaplaty import DaneTerminuZaplaty
 from eliczydlo.moduly.ordynacja.dane_oprocentowanie import DaneOprocentowania
 from eliczydlo.moduly.ordynacja.dane_pisma import (
     DaneDoreczeniaElektronicznego,
@@ -56,6 +57,7 @@ from eliczydlo.moduly.ordynacja.reguly_oprocentowanie import WYBORY as WYBORY_OP
 from eliczydlo.moduly.ordynacja.reguly_sprawozdanie import KODY_ODMOW as KODY_ODMOW_SPRAWOZDANIA
 from eliczydlo.moduly.ordynacja.reguly_sprawozdanie import SPRAWOZDANIE
 from eliczydlo.moduly.ordynacja.reguly_termin_zaplaty import KODY_ODMOW as KODY_ODMOW_TERMIN_ZAPLATY
+from eliczydlo.moduly.ordynacja.reguly_termin_zaplaty import TERMIN_ZAPLATY_UMOWY
 from eliczydlo.moduly.ordynacja.reguly_ulgi import KODY_ODMOW as KODY_ODMOW_ULGI
 from eliczydlo.moduly.ordynacja.reguly_wplata import KODY_ODMOW as KODY_ODMOW_WPLATA
 from eliczydlo.moduly.ordynacja.reguly_wplata import WYBORY_WPLATA
@@ -71,6 +73,7 @@ WYBORY: tuple[
     | Wybor[DaneOdsetekStalych]
     | Wybor[DaneEgzekucji]
     | Wybor[DaneOdsetek]
+    | Wybor[DaneTerminuZaplaty]
     | Wybor[DaneSprawozdania]
     | Wybor[DaneZaliczenia]
     | Wybor[DaneFormyZaplaty]
@@ -109,6 +112,7 @@ WYBORY: tuple[
     ODSETKI_STALE,
     KOSZTY_EGZEKUCJI,
     ODSETKI,
+    TERMIN_ZAPLATY_UMOWY,
     SPRAWOZDANIE,
     *WYBORY_ZALICZENIA,
     *WYBORY_NADPLATA,

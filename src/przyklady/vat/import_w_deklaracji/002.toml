@@ -1,0 +1,98 @@
+opis = "Zaświadczenie z 14.01.2027 jest starsze niż 6 miesięcy przed importem 15.07.2027, brak oświadczenia: warunek zapisu nie jest spełniony."
+na_dzien = 2027-07-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dlug_celny = 2027-07-15
+zaswiadczenia = 2027-01-14
+oswiadczenie = false
+dokumenty_u_naczelnika = false
+przedstawiciel = true
+aeo_lub_uproszczenie = false
+
+[[fakt]]
+id = "zaswiadczenie_miesiace"
+klucz = "vat.import_zaswiadczenia"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 1"
+cytat = "Podatnik zarejestrowany jako podatnik VAT czynny może rozliczyć kwotę podatku należnego z tytułu importu towarów w deklaracji podatkowej składanej za okres, w którym powstał obowiązek podatkowy z tytułu importu tych towarów."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2 pkt 1"
+cytat = "wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2a"
+cytat = "uważa się za spełniony również w przypadku złożenia przez podatnika oświadczeń o tej samej treści"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 3"
+cytat = "jeżeli naczelnik urzędu celno-skarbowego posiada złożone przez podatnika aktualne dokumenty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2 pkt 3"
+cytat = "przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych"
+
+[[rachunek]]
+krok = "zaswiadczenie_plus_6"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.zaswiadczenia", "fakt.zaswiadczenie_miesiace"]
+wynik = 2027-07-14
+podstawy = [2]
+
+[[rachunek]]
+krok = "zaswiadczenie_wazne"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.zaswiadczenie_plus_6"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "dokumenty"
+dzialanie = "ustal"
+z = ["dane.oswiadczenie", "dane.dokumenty_u_naczelnika", "krok.zaswiadczenie_wazne"]
+wynik = false
+podstawy = [2, 3, 4]
+
+[[rachunek]]
+krok = "przedstawiciel_lub_aeo"
+dzialanie = "ustal"
+z = ["dane.przedstawiciel", "dane.aeo_lub_uproszczenie"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "w_deklaracja"
+dzialanie = "ustal"
+z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
+wynik = false
+podstawy = [1]
+
+[[pominiete]]
+pole = "dlug_celny"
+powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego."
+podstawy = [1]
+
+[odmowa]
+kod = "vat.import_bez_warunkow"
+pole = "zaswiadczenia"
+z = ["dane.zaswiadczenia", "krok.w_deklaracja"]
+podstawy = [2, 3, 4, 5]
+
+[autor]
+sesja = "320-E31-VatC"
+dzien = 2027-01-02

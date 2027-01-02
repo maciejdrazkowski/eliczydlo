@@ -1,0 +1,15 @@
+pytanie = "Do kiedy po wpisie spółki z o.o. przy wzorcu umowy trzeba pokryć kapitał i złożyć oświadczenie o wkładach: 7 dni od wpisu? Stan liczy się na na_dzien z wydruku, czyli dzień wpisu do rejestru."
+dzien = "dzien_zdarzenia"
+
+[pola]
+forma = "forma umowy: wzorzec w systemie teleinformatycznym (S24) albo akt notarialny (NOTARIALNA)"
+wpis = "dzień wpisu spółki do rejestru, od którego liczą się terminy"
+
+[kwoty]
+
+[ustalenia]
+termin_wkladow = "dzień, do którego trzeba pokryć kapitał zakładowy"
+termin_oswiadczenia = "dzień, do którego zarząd składa oświadczenie o wniesieniu wkładów"
+
+[odmowy]
+"rdzen.tylko_spolka_zoo" = "zasada dotyczy tylko spółki z o.o., a przy JDG i spółce cywilnej program odmawia"

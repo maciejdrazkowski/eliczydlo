@@ -1,0 +1,135 @@
+opis = "Spółka z o.o.: wniosek 31.01.2026, zawieszenie od 1.02.2026 do 1.04.2026: 59 dni."
+na_dzien = 2026-02-01
+brak = ["wszyscy_wspolnicy"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+dzien_wznowienia = 2026-04-01
+dzien_wniosku = 2026-01-31
+
+[[fakt]]
+id = "krs"
+klucz = "rdzen.zawieszenie_krs_miesiace"
+wartosc = "24"
+podstawy = [2]
+
+[[fakt]]
+id = "minimum"
+klucz = "rdzen.zawieszenie_minimum_dni"
+wartosc = "30"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "po_wniosku"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["na_dzien", "dane.dzien_wniosku"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.zawieszenie_krs_miesiace"
+dzialanie = "przyjmij"
+z = ["fakt.krs"]
+wynik = "24"
+podstawy = [2]
+
+[[rachunek]]
+krok = "najpozniejszy_dzien"
+dzialanie = "przesun:MIESIACE"
+z = ["na_dzien", "krok.rdzen.zawieszenie_krs_miesiace"]
+wynik = 2028-02-01
+podstawy = [2, 3, 4]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["dane.dzien_wznowienia"]
+wynik = 2026-03-31
+podstawy = [5]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "dni"
+z = ["na_dzien", "krok.ostatni_dzien"]
+wynik = "59"
+podstawy = [6]
+
+[[rachunek]]
+krok = "w_granicy"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.ostatni_dzien", "krok.najpozniejszy_dzien"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "rdzen.zawieszenie_minimum_dni"
+dzialanie = "przyjmij"
+z = ["fakt.minimum"]
+wynik = "30"
+podstawy = [6]
+
+[[rachunek]]
+krok = "dosc_dlugie"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.dlugosc", "krok.rdzen.zawieszenie_minimum_dni"]
+wynik = true
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 24 ust. 3"
+cytat = "niewcześniej niż w dniu złożenia wniosku"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 23 ust. 2"
+cytat = "Przedsiębiorca wpisany do rejestru przedsiębiorców Krajowego Rejestru Sądowego może zawiesić wykonywanie działalności gospodarczej na okres od 30 dni do 24 miesięcy."
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 3"
+cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w ostatnim miesiącu, który odpowiada początkowemu dniowi terminu, a gdyby takiego dnia w ostatnim miesiącu nie było – w ostatnim dniu tego miesiąca."
+
+[[podstawa]]
+eli = "DU/1997/769"
+jednostka = "art. 20d"
+cytat = "wpis informacji o wznowieniu wykonywania działalności gospodarczej następuje w dniu kolejnym po upływie okresu 24 miesięcy od dnia zawieszenia"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 24 ust. 7"
+cytat = "do dnia poprzedzającego dzień wznowienia wykonywania działalności gospodarczej"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 23 ust. 1"
+cytat = "Przedsiębiorca wpisany do Centralnej Ewidencji i Informacji o Działalności Gospodarczej może zawiesić wykonywanie działalności gospodarczej na czas nieokreślony albo określony, niekrótszy jednak niż 30 dni."
+
+[wynik]
+"rdzen.zawieszenie_krs_miesiace" = "24"
+"dlugosc" = "59"
+"rdzen.zawieszenie_minimum_dni" = "30"
+
+[ustalenia]
+"po_wniosku" = true
+"najpozniejszy_dzien" = 2028-02-01
+"ostatni_dzien" = 2026-03-31
+"w_granicy" = true
+"dosc_dlugie" = true
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

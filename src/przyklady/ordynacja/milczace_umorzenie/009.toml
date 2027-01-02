@@ -37,7 +37,7 @@ pole = "dni_zawieszenia"
 powod = "stan wyłącza załatwienie przed liczeniem biegu terminu"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "okres"
 klucz = "ordynacja.milczace_okres"
 wartosc = true
@@ -80,7 +80,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "nowe_zasady"
 dzialanie = "przyjmij"
-z = ["fakt.okres"]
+z = ["okres.okres"]
 wynik = true
 podstawy = [1]
 

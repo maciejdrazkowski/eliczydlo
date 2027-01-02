@@ -1,0 +1,40 @@
+opis = "JDG z pracownikami nie może zawiesić działalności."
+na_dzien = 2026-03-01
+brak = ["dzien_wniosku", "wszyscy_wspolnicy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "PRACUJACY"
+dzien_wznowienia = 2026-03-31
+
+[[pominiete]]
+pole = "dzien_wznowienia"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "PRACUJACY"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 22 ust. 1"
+cytat = "Przedsiębiorca niezatrudniający pracowników może zawiesić wykonywanie działalności gospodarczej na zasadach określonych w niniejszej ustawie, z uwzględnieniem przepisów dotyczących ubezpieczeń społecznych."
+
+[odmowa]
+kod = "rdzen.zawieszenie_pracownicy"
+pole = "zatrudnienie"
+z = ["dane.zatrudnienie"]
+podstawy = [1]
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

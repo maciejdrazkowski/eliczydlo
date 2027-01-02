@@ -1,0 +1,28 @@
+opis = "Pismo w e-US przy obowiązku konta i zgodzie BRAK, złożone dzień przed ostatnim dniem terminu: w terminie."
+na_dzien = 2027-01-03
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zarejestrowano = 2027-01-03
+termin = 2027-01-04
+zgoda = "BRAK"
+obowiazek_konta = true
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zarejestrowano", "dane.termin"]
+wynik = true
+podstawy = []
+
+[ustalenia]
+w_terminie = true
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

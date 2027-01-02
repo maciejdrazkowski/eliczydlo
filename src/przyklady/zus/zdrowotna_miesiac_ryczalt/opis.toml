@@ -1,0 +1,22 @@
+pytanie = "Ile wynosi miesięczna składka zdrowotna właściciela przy ryczałcie ewidencjonowanym za dany miesiąc, gdy przychód do progów wyznacza tabela z art. 81 ust. 2f?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+miesiac = "miesiąc składki; od jego pierwszego dnia czyta się przeciętne wynagrodzenie i stawkę, a na ostatni dzień tabelę progów"
+biezace = "przychody od 1 stycznia roku z czterema wyłączeniami i składkami"
+poprzedni_rok = "przychody poprzedniego roku po oświadczeniu z art. 81 ust. 2h; bez oświadczenia brak"
+zwolniony = "czy miesiąc jest zwolniony z art. 82 ust. 8 do 9b"
+powod_zwolnienia = "tekst powodu zwolnienia, który trafia do wyniku"
+
+[kwoty]
+przychod_do_progow = "przychód do progów po wyłączeniach, nie mniej niż zero"
+podstawa_zdrowotna = "podstawa składki zdrowotnej za miesiąc"
+skladka_zdrowotna = "składka zdrowotna za miesiąc"
+
+[ustalenia]
+rok_przychodu = "rok, z którego liczy się przychód do progów"
+
+[odmowy]
+"przepisy.brak_wartosci" = "brak przeciętnego wynagrodzenia z IV kwartału roku poprzedniego na dzień miesiąca"
+"zus.zdrowotna_nie_firma" = "spółka nie płaci składki zdrowotnej, płacą ją jej wspólnicy"
+"zus.zdrowotna_od_dochodu" = "przy skali albo podatku liniowym składkę liczy się od dochodu, nie od progów przychodu"

@@ -1,0 +1,127 @@
+opis = "Spółdzielcze prawo do lokalu użytkowego bez takiej wartości z kompletem danych podlega wykazowi."
+na_dzien = 2026-02-10
+brak = ["stawka_amortyzacji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "PRAWO_LUB_NIERUCHOMOSC"
+grupa = "SPOLDZIELCZE_UZYTKOWE"
+sposob = "NABYCIE"
+niematerialny = false
+amortyzowany = false
+wartosc_z_art_22g_ust_10 = false
+przyjeto = 2026-02-05
+wprowadzono = 2026-02-10
+okreslenie = "Lokal użytkowy w spółdzielni"
+kst = "600"
+wartosc_poczatkowa = "45000.00"
+numer_dokumentu = "UM 7"
+rodzaj_dokumentu = "umowa"
+data_uzyskania = 2026-02-01
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 10 ust. 1 pkt 1"
+cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 8 ust. 5 pkt 2"
+cytat = "spółdzielcze prawo do lokalu użytkowego, którego wartość początkową ustala się zgodnie z art. 22g ust. 10 ustawy o podatku dochodowym."
+
+[[okres]]
+id = "pelne"
+klucz = "ryczalt.wykaz_pelne_dane"
+wartosc = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelne"
+dzialanie = "przyjmij"
+z = ["okres.pelne"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "podlega"
+dzialanie = "ustal"
+z = ["dane.wartosc_z_art_22g_ust_10"]
+wynik = true
+podstawy = [2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "niematerialny"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "amortyzowany"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "data_uzyskania"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+podlega = true
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

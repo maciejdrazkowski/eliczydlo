@@ -17,7 +17,9 @@ import pytest
 from eliczydlo.moduly.faktury import usluga_odczyt
 from eliczydlo.moduly.faktury.dane import SposobWystawienia
 from eliczydlo.moduly.faktury.dane_szkic import RodzajFaktury, RodzajIdNabywcy
+from eliczydlo.moduly.faktury import usluga_odczyt
 from eliczydlo.moduly.faktury.usluga_odczyt import faktura_do_vat, sprzedaz_wystawiona, zakupy
+from eliczydlo.moduly.rdzen.dane_dokumenty import CelDokumentu
 from eliczydlo.moduly.vat.dane import PodstawaZwolnienia
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
@@ -60,6 +62,37 @@ def test_srodowisko_test_nie_wchodzi_do_sprzedazy(conn: sqlite3.Connection, k: K
 
     assert testowa not in [w.faktura_id for w in wynik]
     assert [w.faktura_id for w in wynik] == [prawdziwa]
+
+
+def test_srodowisko_test_nie_jest_wystawiona_a_prawdziwa_jest(conn: sqlite3.Connection, k: Kontekst) -> None:
+    testowa = fab.faktura(
+        conn, numer="FV/1/2026", data_wystawienia=date(2026, 3, 5), sposob="KSEF", srodowisko="test", nr_ksef="T-1"
+    )
+    prawdziwa = fab.faktura(conn, numer="FV/2/2026", data_wystawienia=date(2026, 3, 5), sposob="POZA_KSEF", nr=2)
+
+    assert usluga_odczyt.jest_wystawiona(k, testowa) is False
+    assert usluga_odczyt.jest_wystawiona(k, prawdziwa) is True
+
+
+def test_srodowisko_test_i_demo_nie_wchodza_do_liczb_faktur(conn: sqlite3.Connection, k: Kontekst) -> None:
+    fab.faktura(conn, numer="FV/1/2026", data_wystawienia=date(2026, 3, 5), sposob="KSEF", srodowisko="test", nr_ksef="T-1")
+    fab.faktura(
+        conn, numer="FV/2/2026", data_wystawienia=date(2026, 3, 5), sposob="KSEF", srodowisko="demo", nr_ksef="D-1", nr=2
+    )
+    assert sum(w.sprzedaz for w in usluga_odczyt.liczby_faktur(k, MARZEC)) == 0
+
+    fab.faktura(conn, numer="FV/3/2026", data_wystawienia=date(2026, 3, 5), sposob="POZA_KSEF", nr=3)
+    assert sum(w.sprzedaz for w in usluga_odczyt.liczby_faktur(k, MARZEC)) == 1
+
+
+def test_srodowisko_test_nie_wchodzi_do_wyszukiwania(conn: sqlite3.Connection, k: Kontekst) -> None:
+    testowa = fab.faktura(
+        conn, numer="FV/1/2026", data_wystawienia=date(2026, 3, 5), sposob="KSEF", srodowisko="test", nr_ksef="T-1"
+    )
+    prawdziwa = fab.faktura(conn, numer="FV/2/2026", data_wystawienia=date(2026, 3, 5), sposob="POZA_KSEF", nr=2)
+
+    assert usluga_odczyt.wpis_dokumentu(k, CelDokumentu.FAKTURA_SPRZEDAZY, testowa) is None
+    assert usluga_odczyt.wpis_dokumentu(k, CelDokumentu.FAKTURA_SPRZEDAZY, prawdziwa) is not None
 
 
 def test_korekta_oddaje_roznice_a_szkic_sie_nie_liczy(conn: sqlite3.Connection, k: Kontekst) -> None:

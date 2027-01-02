@@ -1,0 +1,45 @@
+opis = "Spółka cywilna z zyskiem na ryczałcie: spółka cywilna nie płaci CIT, więc odmowa przed rachunkiem."
+na_dzien = 2028-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+rozdysponowane_po_ryczalcie = "0"
+
+[[dane.lata]]
+koniec = 2027-12-31
+na_ryczalcie = true
+wynik_netto = "80000"
+wyplacono_wspolnikom = "30000"
+pokrycie_strat_sprzed = "5000"
+pokrycie_innych_strat = "0"
+na_kapitaly = "20000"
+strata_pokryta = "0"
+
+[[pominiete]]
+pole = "lata"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "rozdysponowane_po_ryczalcie"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

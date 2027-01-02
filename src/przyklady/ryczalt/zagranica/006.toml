@@ -1,0 +1,87 @@
+opis = "Podatek 1 639,99: różnica 1 360,01 ucięta do limitu 1 360."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+ryczalt = "10000.00"
+przychod_razem = "100000.00"
+punkt4_dzialalnosci = "0.00"
+punkt4_najmu = "0.00"
+limit_malzonkow = false
+
+[dane.rok]
+od = 2026-01-01
+do = 2026-12-31
+
+[[dane.kraje]]
+kraj = "X"
+metoda = "ODLICZENIE"
+zrodlo = "DZIALALNOSC"
+przychod = "30000.00"
+punkt4 = "0.00"
+podatek_zaplacony = "1639.99"
+raj = false
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.punkt4_stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[fakt]]
+id = "nadwyzka"
+klucz = "ryczalt.punkt4_stawka_nadwyzki"
+wartosc = "0.125"
+podstawy = [1]
+
+[[fakt]]
+id = "limit"
+klucz = "ryczalt.punkt4_limit"
+wartosc = "100000"
+podstawy = [1]
+
+[[fakt]]
+id = "ulga"
+klucz = "pit.ulga_abolicyjna_limit"
+wartosc = "1360"
+podstawy = [3]
+
+[[okres]]
+id = "powiazany"
+klucz = "ryczalt.punkt4_powiazany"
+wartosc = false
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 4"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 13"
+cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 2"
+cytat = "Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "Przepisy ustaw zmienianych w art. 1 i art. 3, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
+
+[wynik]
+"doliczenie" = "0.00"
+"odliczenie_zagraniczne" = "1639.99"
+"abolicja" = "1360.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

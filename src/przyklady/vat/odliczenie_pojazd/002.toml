@@ -1,0 +1,32 @@
+opis = "Pojazd konstrukcyjnie wykluczony z użytku niefirmowego w sierpniu 2026: odlicza się cały VAT, bez ewidencji."
+na_dzien = 2026-08-10
+brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "KONSTRUKCJA"
+dzien = 2026-08-10
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 4 pkt 2"
+cytat = "konstrukcja tych pojazdów wyklucza ich użycie do celów niezwiązanych z działalnością gospodarczą lub powoduje, że ich użycie do celów niezwiązanych z działalnością gospodarczą jest nieistotne."
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[wynik]
+udzial = "1"
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

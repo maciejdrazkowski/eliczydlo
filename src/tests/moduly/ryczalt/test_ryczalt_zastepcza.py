@@ -32,10 +32,9 @@ POCZATEK_LISTOPADA_2024 = date(2024, 11, 1)
 STYCZEN_2025_ZWOLNIENIE = date(2025, 1, 15)
 
 
-def _stawka(punkty: tuple[Punkt, ...], dzien: date) -> Obliczenie:
-    return policz(
-        STAWKA_ZASTEPCZA, DaneZastepcza(punkty=punkty), cechy=JDG_RYCZALT, na_dzien=dzien, przepisy=PRZEPISY
-    )
+def _stawka(punkty: tuple[Punkt, ...], dzien: date, ewidencja: bool | None = True) -> Obliczenie:
+    dane = DaneZastepcza(punkty=punkty, ewidencja_dla_kazdego_rodzaju=ewidencja)
+    return policz(STAWKA_ZASTEPCZA, dane, cechy=JDG_RYCZALT, na_dzien=dzien, przepisy=PRZEPISY)
 
 
 def _zawod(zawod: str, zatrudnia: bool | None) -> Obliczenie:
@@ -83,6 +82,22 @@ def test_t8_jeden_punkt_odmawia_kodem_jedna_stawka() -> None:
     with pytest.raises(Odmowa) as blad:
         _stawka((Punkt.P5,), KONIEC_2026)
     assert (blad.value.kod, blad.value.pole) == ("ryczalt.jedna_stawka", "punkty")
+
+
+def test_e1_brak_odpowiedzi_o_ewidencje_odmawia() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _stawka((Punkt.P5, Punkt.P7), KONIEC_2026, None)
+    assert (blad.value.kod, blad.value.pole) == (
+        "ryczalt.brak_odpowiedzi_ewidencja",
+        "ewidencja_dla_kazdego_rodzaju",
+    )
+
+
+def test_e2_bez_ewidencji_stawka_8_5_procent() -> None:
+    # Art. 12 ust. 3: bez ewidencji pozwalającej ustalić przychody każdego rodzaju stawka to 8,5 % bez podziału na punkty.
+    obliczenie = _stawka((Punkt.P2, Punkt.P4), KONIEC_2026, False)
+    assert obliczenie.kwota("stawka").wartosc == Decimal("0.085")
+    assert obliczenie.ustalenie("bez_ewidencji").wartosc is True
 
 
 def test_t9_punkt8_odmawia_kodem_poza_ewidencja() -> None:

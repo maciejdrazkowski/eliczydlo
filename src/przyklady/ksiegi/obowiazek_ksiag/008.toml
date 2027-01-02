@@ -1,0 +1,51 @@
+opis = "Jednoosobowa działalność bez kursu euro nie ma podstawy do progu, więc odmowa: brakuje danej."
+na_dzien = 2027-01-01
+brak = ["kurs_euro"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+przychody_ze_sprzedazy = "10499999.00"
+przychody_podatkowe = "10499999.00"
+kurs_dzien = 2026-10-01
+chce_dobrowolnie = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 2 ust. 1 pkt 2"
+cytat = "przychody netto ze sprzedaży towarów i produktów za poprzedni rok obrotowy wyniosły co najmniej równowartość w walucie polskiej 2 500 000 euro"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 4"
+cytat = "Obowiązek prowadzenia ksiąg rachunkowych dotyczy osób fizycznych"
+
+[[pominiete]]
+pole = "rok_od"
+powod = "dzień rachunku to na_dzien, pole służy tylko do jego ustalenia"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_dzien"
+powod = "odmowa przy braku kursu przychodzi przed sprawdzeniem dnia kursu"
+podstawy = []
+
+[[pominiete]]
+pole = "chce_dobrowolnie"
+powod = "odmowa przy braku kursu przychodzi przed oceną dobrowolności"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.brak_przychodow"
+pole = "kurs_euro"
+z = ["dane.kurs_euro"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

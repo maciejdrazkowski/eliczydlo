@@ -33,7 +33,7 @@ pole = "stan_nadzwyczajny"
 powod = "jest fałszem, więc nie wyłącza milczącego załatwienia"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "okres"
 klucz = "ordynacja.milczace_okres"
 wartosc = true
@@ -104,7 +104,7 @@ podstawy = [4]
 [[rachunek]]
 krok = "nowe_zasady"
 dzialanie = "przyjmij"
-z = ["fakt.okres"]
+z = ["okres.okres"]
 wynik = true
 podstawy = [4]
 

@@ -1,0 +1,55 @@
+opis = "Handel częściami do pojazdów z przychodem w roku poprzednim: od 1 stycznia."
+na_dzien = 2027-03-03
+brak = ["tylko_energia_oze", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
+
+[[pominiete]]
+pole = "byla_rok_wczesniej"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "CZESCI_POJAZDOW"
+dzien = 2027-03-03
+byla_rok_wczesniej = true
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "ogolne_od"
+dzialanie = "ustal"
+z = ["dane.dzien"]
+wynik = 2027-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "ogolne_do"
+dzialanie = "koniec_roku"
+z = ["dane.dzien"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-01-01
+"ogolne_do" = 2027-12-31
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 3 lit. f"
+cytat = "f) działalności w zakresie handlu częściami i akcesoriami do pojazdów mechanicznych;"
+

@@ -1,0 +1,46 @@
+opis = "Punkty 2 i 5: wyższa stawka to 15 % punktu 2."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P2", "P5"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[[fakt]]
+id = "k_2"
+klucz = "ryczalt.stawka_zastepcza/2/stawka"
+wartosc = "0.15"
+podstawy = [1]
+
+[[fakt]]
+id = "k_inne"
+klucz = "ryczalt.stawka_zastepcza/inne/stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "wieksza"
+z = ["fakt.k_2", "fakt.k_inne"]
+wynik = "0.15"
+podstawy = [1]
+
+[wynik]
+stawka = "0.15"
+
+[ustalenia]
+kilka_stawek = true
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

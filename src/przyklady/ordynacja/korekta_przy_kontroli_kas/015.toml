@@ -1,0 +1,32 @@
+opis = "Wynik kontroli zakończony 1 grudnia 2026 bez odpowiedzi, czy wykazano nieprawidłowości: nie wiadomo, czy korekta jest dozwolona."
+na_dzien = 2026-12-16
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-12-16
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+zakonczono = 2026-12-01
+koniec = "WYNIK"
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[odmowa]
+kod = "ordynacja.brak_wyniku_kas"
+pole = "kontrola.nieprawidlowosci"
+z = ["dane.kontrola.koniec", "dane.kontrola.nieprawidlowosci"]
+podstawy = []
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

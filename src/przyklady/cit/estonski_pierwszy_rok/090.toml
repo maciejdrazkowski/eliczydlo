@@ -1,0 +1,55 @@
+opis = "JDG wybiera ryczałt od pierwszego dnia roku 2027: JDG nie płaci CIT, więc odmowa przed rachunkiem."
+na_dzien = 2026-12-31
+brak = ["sprawozdanie_przekazane_kas"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+pierwszy_dzien = 2027-01-01
+poczatek_roku_obrotowego = 2027-01-01
+koniec_roku_obrotowego = 2027-12-31
+ksiegi_zamkniete_dzien_wczesniej = true
+sprawozdanie_sporzadzone = true
+
+[[pominiete]]
+pole = "pierwszy_dzien"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "poczatek_roku_obrotowego"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "koniec_roku_obrotowego"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "ksiegi_zamkniete_dzien_wczesniej"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "sprawozdanie_sporzadzone"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

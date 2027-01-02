@@ -1,0 +1,22 @@
+opis = "Jeden punkt 5: stawka bez podziału wymaga dwóch punktów."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P5"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[odmowa]
+kod = "ryczalt.jedna_stawka"
+pole = "punkty"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

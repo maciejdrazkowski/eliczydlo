@@ -1,0 +1,69 @@
+opis = "Zaległość, podanie 25.03.2026, rata 25.03.2026: okres od 26.03 jeszcze się nie zaczął, więc odmowa termin raty za wczesny."
+na_dzien = 2026-04-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+rodzaj = "ZALEGLOSC"
+termin_pierwotny = 2026-02-25
+podanie = 2026-03-25
+termin_raty = 2026-03-25
+decyzja = 2026-04-10
+kleska_albo_wypadek_losowy = false
+podatek_panstwowy = true
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa przychodzi przed liczeniem, kwota nie jest jeszcze czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_pierwotny"
+powod = "dla zaległości początek liczy się od podania, termin pierwotny nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "kleska_albo_wypadek_losowy"
+powod = "bramka: bez klęski i bez wypadku losowego odmowa zachodzi dalej"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_panstwowy"
+powod = "bramka: podatek państwowy, więc odmowa lokalna nie zachodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "decyzja"
+powod = "dzień decyzji jest dniem przykładu, reguła nie czyta go jako liczby"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera początek okresu (R § 11), odmowa zachodzi dla zaległości"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 11 pkt 1"
+cytat = "od dnia następującego po upływie terminu płatności podatku"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 11 pkt 2"
+cytat = "od dnia następującego po dniu, w którym złożono podanie w tej sprawie"
+
+[odmowa]
+kod = "ordynacja.termin_raty_za_wczesny"
+pole = "termin_raty"
+z = ["dane.termin_raty", "dane.podanie"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

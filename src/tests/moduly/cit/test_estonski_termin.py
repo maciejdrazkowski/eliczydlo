@@ -63,7 +63,7 @@ def _termin(dane: DaneTerminu, cechy: Cechy = SPOLKA_ESTONSKA) -> date:
             date(2028, 3, 31),
             id="014",
         ),
-        pytest.param(DaneTerminu(RodzajTerminu.OSWIADCZENIE, date(2027, 1, 1), None), date(2027, 1, 31), id="015"),
+        pytest.param(DaneTerminu(RodzajTerminu.OSWIADCZENIE, date(2027, 1, 1), None), date(2027, 2, 1), id="015"),
         pytest.param(
             DaneTerminu(RodzajTerminu.ZMIANA_OSWIADCZENIA, date(2027, 5, 10), None), date(2027, 5, 24), id="016"
         ),

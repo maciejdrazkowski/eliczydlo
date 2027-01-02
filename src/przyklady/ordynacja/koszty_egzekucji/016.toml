@@ -15,19 +15,34 @@ dobrowolnie = false
 dzien = 2026-12-01
 
 [[podstawa]]
-eli = "DU/2026/1311"
+eli = "DU/1966/151"
 jednostka = "art. 64 § 4"
 cytat = "opłatę egzekucyjną w wysokości 10 % środków pieniężnych wyegzekwowanych na należność pieniężną"
 
 [[podstawa]]
-eli = "DU/2026/1311"
+eli = "DU/1966/151"
 jednostka = "art. 64 § 4"
 cytat = "Maksymalna wysokość opłaty egzekucyjnej wynosi 40 000 zł odrębnie dla każdego tytułu wykonawczego"
 
 [[podstawa]]
-eli = "DU/2026/1311"
+eli = "DU/1966/151"
 jednostka = "art. 64 § 1"
 cytat = "Opłata manipulacyjna wynosi 40 zł, a w przypadku wszczęcia egzekucji administracyjnej opłata ulega podwyższeniu i wynosi 100 zł"
+
+[[podstawa]]
+eli = "DU/1966/151"
+jednostka = "art. 64b § 1"
+cytat = "Wydatkami egzekucyjnymi są koszty faktycznie poniesione przez organ egzekucyjny w związku z prowadzeniem postępowania egzekucyjnego"
+
+[[podstawa]]
+eli = "DU/1966/151"
+jednostka = "art. 64 § 10"
+cytat = "Organ egzekucyjny w egzekucji należności pieniężnych pobiera opłatę w wysokości 20 zł za każdą dokonaną czynność egzekucyjną"
+
+[[podstawa]]
+eli = "DU/1966/151"
+jednostka = "art. 64 § 5a"
+cytat = "Jeżeli w egzekucji należności pieniężnej wyegzekwowano i uzyskano w wyniku zapłaty środki pieniężne, maksymalna wysokość opłaty egzekucyjnej wynosi 40 000 zł odrębnie dla każdego tytułu wykonawczego"
 
 [[fakt]]
 id = "stawka"
@@ -89,15 +104,39 @@ z = ["krok.oplata_manipulacyjna", "krok.oplata_egzekucyjna"]
 wynik = "1121.60"
 podstawy = []
 
+[[rachunek]]
+krok = "uwaga.wydatki"
+dzialanie = "ustal"
+z = ["krok.razem"]
+wynik = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "uwaga.czesciowa"
+dzialanie = "ustal"
+z = ["krok.oplata_przed_limitem"]
+wynik = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
+podstawy = [6]
+
 [wynik]
 oplata_manipulacyjna = "100"
 oplata_egzekucyjna = "1021.60"
 razem = "1121.60"
 
 [ustalenia]
-uwaga.wydatki = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
-uwaga.czesciowa = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
+"uwaga.wydatki" = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
+"uwaga.czesciowa" = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
 
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "dobrowolnie"
+powod = "wybiera stawkę egzekucyjną, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien"
+powod = "dzień wyegzekwowania wyznacza przepisy, do rachunku nie wchodzi jako kwota"
+podstawy = []

@@ -1,0 +1,72 @@
+opis = "Pojazd z ewidencją, pierwszy wydatek 10.08.2026, VAT-26 nie złożony: odlicza się połowę VAT."
+na_dzien = 2026-08-10
+brak = ["ewidencja_do", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "EWIDENCJA"
+dzien = 2026-08-10
+ewidencja_od = 2026-01-01
+pierwszy_wydatek = 2026-08-10
+
+[[fakt]]
+id = "udzial"
+klucz = "vat.pojazd_odliczenie_udzial"
+wartosc = "0.50"
+podstawy = [1]
+
+[[fakt]]
+id = "miesiecy"
+klucz = "vat.pojazd_vat26"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "vat.pojazd_vat26"
+wartosc = "25"
+czesc = "dzien"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 13"
+cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
+
+[[rachunek]]
+krok = "vat.pojazd_vat26.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2026-09-25
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.pojazd_vat26"
+dzialanie = "nastepny_roboczy"
+z = ["krok.vat.pojazd_vat26.ustawowy"]
+wynik = 2026-09-25
+podstawy = [1]
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.50"
+podstawy = [1]
+
+[wynik]
+udzial = "0.50"
+
+[ustalenia]
+"vat.pojazd_vat26" = 2026-09-25
+"vat.pojazd_vat26.ustawowy" = 2026-09-25
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

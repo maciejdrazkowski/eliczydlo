@@ -37,6 +37,7 @@ PRZYKLAD_KLUCZE = frozenset(
         "brak",
         "dni_wolne",
         "fakt",
+        "okres",
         "podstawa",
         "rachunek",
         "pominiete",
@@ -58,9 +59,7 @@ KWOTA_NAPISU = re.compile(r"-?\d+(\.\d+)?")
 
 WartoscPrzykladu = Decimal | bool | date | str
 # Pole dataclassy to pojedyncza tabela, pole listy to lista tabel.
-type WartoscDanej = (
-    Decimal | bool | date | str | Mapping[str, WartoscDanej] | tuple[Mapping[str, WartoscDanej], ...]
-)
+type WartoscDanej = Decimal | bool | date | str | Mapping[str, WartoscDanej] | tuple[WartoscDanej, ...]
 
 
 class BladPrzykladu(Exception):
@@ -80,6 +79,17 @@ class FaktPrzykladu:
     wartosc: WartoscPrzykladu
     dzien: date | None
     czesc: str | None
+    podstawy: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OkresPrzykladu:
+    """Obowiązywanie okresu na dzień przykładu: `[[okres]]` z kluczem, którego wartością jest bool."""
+
+    id: str
+    klucz: str
+    wartosc: bool
+    dzien: date | None
     podstawy: tuple[int, ...]
 
 
@@ -154,6 +164,7 @@ class Przyklad:
     brak: tuple[str, ...]
     dni_wolne: tuple[date, ...]
     fakty: tuple[FaktPrzykladu, ...]
+    okresy: tuple[OkresPrzykladu, ...]
     podstawy: tuple[PodstawaPrzykladu, ...]
     pominiete: tuple[PominietaDana, ...]
     rachunek: tuple[KrokRachunku, ...]
@@ -221,7 +232,12 @@ def wczytaj(plik: Path) -> Przyklad:
         _fakt(id, f"fakt.{n}", t, liczba)
         for n, t in enumerate(_tablice(id, "fakt", tab.get("fakt", [])), start=1)
     )
-    _unikalne(id, "fakt.id", [f.id for f in fakty])
+    okresy = tuple(
+        _okres(id, f"okres.{n}", t, liczba)
+        for n, t in enumerate(_tablice(id, "okres", tab.get("okres", [])), start=1)
+    )
+    # Fakt i okres dzielą jedną przestrzeń id, bo w `z` obie nazwy są źródłami `fakt.<id>` i `okres.<id>`.
+    _unikalne(id, "fakt.id", [*(f.id for f in fakty), *(o.id for o in okresy)])
     rachunek = tuple(
         _krok(id, f"rachunek.{n}", t, liczba)
         for n, t in enumerate(_tablice(id, "rachunek", tab.get("rachunek", [])), start=1)
@@ -270,6 +286,7 @@ def wczytaj(plik: Path) -> Przyklad:
         brak=brak,
         dni_wolne=dni_wolne,
         fakty=fakty,
+        okresy=okresy,
         podstawy=podstawy,
         pominiete=pominiete,
         rachunek=rachunek,
@@ -397,6 +414,26 @@ def _fakt(id: str, pole: str, t: Mapping[str, object], liczba: int) -> FaktPrzyk
         wartosc=_skalar(id, f"{pole}.wartosc", t["wartosc"]),
         dzien=_data(id, f"{pole}.dzien", t["dzien"]) if "dzien" in t else None,
         czesc=_napis(id, f"{pole}.czesc", t["czesc"]) if "czesc" in t else None,
+        podstawy=_numery_podstaw(id, f"{pole}.podstawy", t["podstawy"], liczba),
+    )
+
+
+def _okres(id: str, pole: str, t: Mapping[str, object], liczba: int) -> OkresPrzykladu:
+    _klucze(
+        id,
+        pole,
+        t,
+        frozenset({"id", "klucz", "wartosc", "podstawy"}),
+        frozenset({"dzien"}),
+    )
+    wartosc = t["wartosc"]
+    if not isinstance(wartosc, bool):
+        raise BladPrzykladu(id, f"{pole}.wartosc", "okres ma wartość true albo false, np. wartosc = true")
+    return OkresPrzykladu(
+        id=_napis(id, f"{pole}.id", t["id"]),
+        klucz=_napis(id, f"{pole}.klucz", t["klucz"]),
+        wartosc=wartosc,
+        dzien=_data(id, f"{pole}.dzien", t["dzien"]) if "dzien" in t else None,
         podstawy=_numery_podstaw(id, f"{pole}.podstawy", t["podstawy"], liczba),
     )
 
@@ -649,11 +686,54 @@ def _dana(id: str, pole: str, v: object) -> WartoscDanej:
     if isinstance(v, str):
         return v
     if isinstance(v, list):
-        return tuple(_wiersz(id, pole, w) for w in v)
+        return _lista_danych(id, pole, v)
     if isinstance(v, Mapping):
         return _wiersz(id, pole, v)
     return _skalar(id, pole, v)
 
 
+def _lista_danych(id: str, pole: str, v: list[object]) -> tuple[WartoscDanej, ...]:
+    """Lista w `[dane]` to same tabele, same napisy albo same daty. Mieszanka to błąd z nazwą pola.
+
+    Liczba bez cudzysłowu też jest błędem, bo kwoty i liczby w pliku zapisuje się napisem.
+    """
+    rodzaje = {_rodzaj_elementu(w) for w in v}
+    if len(rodzaje) > 1:
+        raise BladPrzykladu(id, pole, "lista ma same tabele, same napisy albo same daty, nie mieszankę")
+    if not rodzaje:
+        return ()
+    (rodzaj,) = rodzaje
+    if rodzaj == "tabela":
+        return tuple(_wiersz(id, f"{pole}.{n}", w) for n, w in enumerate(v, start=1))
+    if rodzaj == "napis":
+        return tuple(w for w in v if isinstance(w, str))
+    if rodzaj == "data":
+        return tuple(w for w in v if isinstance(w, date))
+    raise BladPrzykladu(id, pole, "element listy ma być tabelą, napisem albo datą; liczba bez cudzysłowu jest błędem")
+
+
+def _rodzaj_elementu(w: object) -> str:
+    if isinstance(w, Mapping):
+        return "tabela"
+    if isinstance(w, str):
+        return "napis"
+    if isinstance(w, date) and not isinstance(w, datetime):
+        return "data"
+    return "inny"
+
+
 def _wiersz(id: str, pole: str, v: object) -> Mapping[str, WartoscDanej]:
     return {k: _dana(id, f"{pole}.{k}", w) for k, w in _tabela(id, pole, v).items()}
+
+
+def rozwin_pole_odmowy(dane: Mapping[str, WartoscDanej], brak: tuple[str, ...], pole: str) -> tuple[str, ...]:
+    """Pole odmowy jako ścieżka w `[dane]`, np. `koszty.0.rodzaj` albo `wydatki.0.orzeczenie`.
+
+    Gdy pierwszej części nie ma w `[dane]` ani w `brak`, a jest tabela `[dane.polecenie]`, pole szuka się w niej.
+    Dotyczy to też braku odpowiedzi w poleceniu, bo wówczas klucza w tabeli też nie ma. Tak zapisuje się reguły,
+    których dane niosą polecenie, np. dekret, gdzie pozycje leżą w poleceniu.
+    """
+    czesci = tuple(pole.split("."))
+    if czesci[0] not in dane and czesci[0] not in brak and isinstance(dane.get("polecenie"), Mapping):
+        return ("polecenie", *czesci)
+    return czesci

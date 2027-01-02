@@ -1,0 +1,44 @@
+opis = "Bank przekazał informację, że rachunek do zapłaty jest rachunkiem z art. 117ba § 3 pkt 3: brak ryzyka mimo braku wpisu w wykazie."
+na_dzien = 2027-03-01
+brak = ["zawiadomienie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawca_czynny = true
+kontrahent_przedsiebiorca = true
+wartosc_transakcji = "20000.00"
+wykaz = "NIE_MA"
+mpp = false
+rozlicza_nabywca = false
+rachunek_banku_z_informacja = true
+zlecenie = 2027-03-01
+pierwsza_zaplata = 2027-03-01
+
+[[pominiete]]
+pole = "wartosc_transakcji"
+powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 3"
+cytat = "jeżeli odpowiednio bank, spółdzielcza kasa oszczędnościowo-kredytowa lub podmiot będący wystawcą faktury, wraz z informacją o numerze rachunku do zapłaty, przekazali podatnikowi informację, że rachunek wskazany do zapłaty jest rachunkiem, o którym mowa w lit. a, b lub c"
+
+[[rachunek]]
+krok = "ryzyko"
+dzialanie = "ustal"
+z = ["dane.rachunek_banku_z_informacja"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+ryzyko = false
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

@@ -1,0 +1,27 @@
+opis = "Przychód ujemny o 1 zł: poniżej zera, odmowa."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kod = "129"
+przychod = "-1.00"
+
+[[pominiete]]
+pole = "kod"
+powod = "Kod wybiera wiersz tabeli zwolnień, a w rachunku liczy się tylko przychód."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "przychod"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

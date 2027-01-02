@@ -33,8 +33,8 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
-punkt = "4"
-zrodlo = "dzialalnosc"
+punkt = "P4"
+zrodlo = "DZIALALNOSC"
 przychod = "10000.00"
 wczesniej_punkt4 = "90000.00"
 powiazany = false

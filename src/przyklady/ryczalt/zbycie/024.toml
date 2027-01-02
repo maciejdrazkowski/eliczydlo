@@ -1,0 +1,73 @@
+opis = "Rzecz ruchoma z leasingu nabyta 31.12.2021 r. jest poza ryczałtem, bo przepis działa dla składników nabytych po tym dniu."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "PO_LEASINGU"
+przychod = "40000.00"
+nabyto = 2021-12-31
+
+[[podstawa]]
+eli = "DU/2021/2105"
+jednostka = "art. 51"
+cytat = "Przepisy art. 10 ust. 2 pkt 4 i art. 14 ust. 2 pkt 19 ustawy zmienianej w art. 1 mają zastosowanie do składników nabytych po dniu 31 grudnia 2021 r."
+
+[[fakt]]
+id = "granica"
+klucz = "ryczalt.zbycie_po_leasingu_granica"
+wartosc = 2021-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "nabyte_przed_2022"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.nabyto", "fakt.granica"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.nabyte_przed_2022"]
+wynik = "poza_ryczaltem"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "zero"
+z = ["krok.nabyte_przed_2022"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[wynik]
+przychod_zbycia = "0.00"
+
+[ustalenia]
+nabyte_przed_2022 = true
+sposob = "poza_ryczaltem"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

@@ -1,0 +1,51 @@
+opis = "Wiersz D19 planu: jedno dziecko, brak stanu cywilnego przy progu dochodu, odmowa."
+na_dzien = 2026-12-31
+brak = ["stan", "dochod_malzonka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1", orzeczenie = false }]
+dochod = "100000.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dzieci"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. a"
+cytat = "pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. b"
+cytat = "niepozostającego w związku małżeńskim, w tym również przez część roku podatkowego, nie przekroczyły w roku podatkowym kwoty 56 000 zł"
+
+
+[odmowa]
+kod = "pit.dzieci_brak_stanu"
+pole = "stan"
+z = ["dane.dochod"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

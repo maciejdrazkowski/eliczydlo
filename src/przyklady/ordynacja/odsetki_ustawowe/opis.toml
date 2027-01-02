@@ -10,3 +10,4 @@ odsetki = "odsetki ustawowe do zapłaty, zaokrąglone do grosza od połowy"
 [ustalenia]
 
 [odmowy]
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguly, stanu prawnego nie ma"

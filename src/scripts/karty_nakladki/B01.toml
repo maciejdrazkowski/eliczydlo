@@ -11,7 +11,7 @@ vat = ["CZYNNY"]
 [najpierw]
 tekst = "JPK za {okres} nie jest złożony, a VAT nie jest zapłacony w całości."
 do_kiedy = "Termin minął {termin}. Odsetki rosną co dzień."
-ile = "{zalegly_vat} VAT i {odsetki} odsetek na {dzis}."
+ile = "{zalegly_vat} VAT i {odsetki} odsetek, razem {razem} na {dzis}."
 tekst_bez_kwoty = "JPK za {okres} nie jest złożony."
 ile_bez_kwoty = "Program nie widzi zaległej wpłaty VAT za ten okres."
 podstawa = ["VAT | art. 99 ust. 1 | w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu"]
@@ -95,6 +95,12 @@ numer = 6
 nazwa = "przywrocenie"
 rodzaj = "TERMIN"
 parametry = [["klucz", "vat.przywrocenie_rejestracji"], ["od", "data_wykreslenia"]]
+
+[[liczenie]]
+nazwa = "razem"
+etykieta = "Zaległy VAT z odsetkami"
+rodzaj = "SUMA"
+parametry = [["skladniki", "zalegly_vat,odsetki"]]
 
 [[wyjscie]]
 numer = 1

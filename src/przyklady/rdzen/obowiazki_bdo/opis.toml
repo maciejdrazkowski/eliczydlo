@@ -1,0 +1,22 @@
+pytanie = "Czy posiadacz odpadów prowadzi ewidencję, czy ma wpis do rejestru BDO i czy składa sprawozdanie za rok? Stan liczy się na 31 grudnia roku z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+odpady = "odpady wytworzone w roku: kod, czy niebezpieczny, czy komunalny, masa w kilogramach"
+transport_cudzych = "czy podmiot wozi odpady cudze, nie własne"
+pozwolenie = "czy ma pozwolenie zintegrowane albo na wytwarzanie odpadów"
+
+[kwoty]
+
+[ustalenia]
+ewidencja_wytworcy = "czy trzeba prowadzić ewidencję wytwórcy, pełną albo uproszczoną"
+ewidencja_transportu = "czy trzeba prowadzić ewidencję transportu"
+uproszczona = "czy ewidencja jest uproszczona, tylko karta przekazania, brak gdy nie ma ewidencji wytwórcy ani transportu"
+wpis_transport = "czy trzeba wpis do rejestru za transport odpadów cudzych"
+wpis_ewidencja = "czy trzeba wpis do rejestru za ewidencję wytwórcy"
+wpis_na_wniosek = "czy wpis składa się na wniosek"
+wpis_z_urzedu = "czy wpis dokonuje się z urzędu, bo jest pozwolenie"
+"rdzen.termin_sprawozdania_bdo" = "termin złożenia sprawozdania za rok po przesunięciu na dzień roboczy, tylko gdy jest ewidencja wytwórcy"
+
+[odmowy]
+"przepisy.brak_reguly" = "rok przed 1.01.2025, nie ma przepisu"

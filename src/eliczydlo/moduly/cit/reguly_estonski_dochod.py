@@ -25,6 +25,8 @@ from eliczydlo.moduly.cit.podstawy import (
     BRAK_FORMA,
     CIT_28H_2,
     CIT_28M_1_1,
+    CIT_28M_1_1_A,
+    CIT_28M_1_1_B,
     CIT_28M_1_3,
     CIT_28M_1_4,
     CIT_28M_1_6,
@@ -93,7 +95,7 @@ def _nie_mniej_niz_zero(r: Rachunek, klucz: str, nazwa: str, kwota: Kwota, przep
 
 
 def _wylaczony(r: Rachunek, powod: str, przepisy: tuple[Podstawa, ...]) -> Obliczenie:
-    return r.wynik(r.zero("ukryty_zysk", "Dochód z ukrytego zysku", powod, przepisy))
+    return r.wynik(r.zero("dochod", "Dochód z ukrytego zysku", powod, przepisy))
 
 
 def podzial_ryczaltu(r: Rachunek, d: DanePodzialu) -> Obliczenie:
@@ -103,7 +105,11 @@ def podzial_ryczaltu(r: Rachunek, d: DanePodzialu) -> Obliczenie:
     r.dana("w_tym_z_rolnictwa_i_lasow", "W tym z działalności rolniczej i leśnej", d.w_tym_z_rolnictwa_i_lasow, Jednostka.ZL)
     podzielony = r.dana("dochod_podzielony", "Wypłata z podziału zysku", d.do_wyplaty, Jednostka.ZL)
     na_straty = r.dana("dochod_na_straty", "Zysk na pokrycie strat sprzed ryczałtu", d.na_straty_sprzed_ryczaltu, Jednostka.ZL)
-    dochod = r.suma("dochod", "Dochód z podziału zysku", podzielony, na_straty, przepisy=przepisy)
+    # Dochód to suma dwóch części z osobnymi literami art. 28m ust. 1 pkt 1, więc ślad ma obie litery.
+    dochod = r.suma(
+        "dochod", "Dochód z podziału zysku", podzielony, na_straty,
+        przepisy=(CIT_28M_1_1, CIT_28M_1_1_A, CIT_28M_1_1_B),
+    )
     if d.zaliczka:
         # Przy zaliczce zysk roku nie jest jeszcze znany, więc limitu nie sprawdza się. Zaliczka nie pokrywa strat.
         if d.na_straty_sprzed_ryczaltu != 0:

@@ -1,0 +1,129 @@
+opis = "Rzecz ruchoma z leasingu nabyta 1.01.2022 r., wycofana 15.03.2022 r., sprzedana 1.04.2028 r. wchodzi do ryczałtu po 3 %."
+na_dzien = 2028-04-01
+brak = ["wartosc_poczatkowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "PO_LEASINGU"
+przychod = "1000.00"
+wycofano = 2022-03-15
+nabyto = 2022-01-01
+
+[[podstawa]]
+eli = "DU/2021/2105"
+jednostka = "art. 51"
+cytat = "Przepisy art. 10 ust. 2 pkt 4 i art. 14 ust. 2 pkt 19 ustawy zmienianej w art. 1 mają zastosowanie do składników nabytych po dniu 31 grudnia 2021 r."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 10 ust. 2 pkt 4"
+cytat = "składników, o których mowa w art. 14 ust. 2 pkt 19, nawet jeżeli przed zbyciem zostały wycofane z działalności gospodarczej, a między pierwszym dniem miesiąca następującego po miesiącu, w którym składniki te zostały wycofane z działalności gospodarczej, i dniem ich odpłatnego zbycia nie upłynęło 6 lat"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7"
+cytat = "7) 3,0 % przychodów:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 4"
+cytat = "Terminy określone w latach kończą się z upływem tego dnia w ostatnim roku, który odpowiada początkowemu dniowi terminu"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. e"
+cytat = "o których mowa w art. 14 ust. 2 pkt 2, 5–10 i 19–21 ustawy o podatku dochodowym"
+
+[[fakt]]
+id = "granica"
+klucz = "ryczalt.zbycie_po_leasingu_granica"
+wartosc = 2021-12-31
+podstawy = [1]
+
+[[fakt]]
+id = "lata_wycofania"
+klucz = "ryczalt.zbycie_wycofanego_lata"
+wartosc = "6"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_7"
+wartosc = "0.03"
+podstawy = [3]
+
+[[rachunek]]
+krok = "nabyte_przed_2022"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.nabyto", "fakt.granica"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek_okresu"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["dane.wycofano"]
+wynik = 2022-04-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "koniec_szesciu_lat"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek_okresu", "fakt.lata_wycofania"]
+wynik = 2028-04-01
+podstawy = [4]
+
+[[rachunek]]
+krok = "szesc_lat_trwa"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_szesciu_lat"]
+wynik = true
+podstawy = [4, 2]
+
+[[rachunek]]
+krok = "punkt"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa"]
+wynik = "PUNKT_7"
+podstawy = [5]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.03"
+podstawy = [3]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "1000.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.punkt"]
+wynik = "ryczalt"
+podstawy = [5]
+
+[wynik]
+przychod_zbycia = "1000.00"
+stawka = "0.03"
+
+[ustalenia]
+punkt = "PUNKT_7"
+sposob = "ryczalt"
+nabyte_przed_2022 = false
+szesc_lat_trwa = true
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

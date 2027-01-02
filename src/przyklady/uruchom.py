@@ -21,7 +21,7 @@ from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.podstawa import Brzmienie, Podstawa, Przepisy, Stosowanie, Tabela, Termin, Wartosc, WierszTabeli
 from eliczydlo.silnik.slad import Kwota, Ustalenie
 from eliczydlo.silnik.wybor import Brak, Wiersz, Wybor
-from przyklady.format import KWOTA_NAPISU, FaktPrzykladu, Przyklad
+from przyklady.format import KWOTA_NAPISU, FaktPrzykladu, Przyklad, rozwin_pole_odmowy
 
 USTAWA_O_DNIACH_WOLNYCH = "DU/1951/28"
 
@@ -210,7 +210,7 @@ def _wartosc_pola(pole: str, wartosc: object, typ: object) -> object:
 
 def sprawdz[D](p: Przyklad, wybor: Wybor[D], przepisy: Przepisy) -> tuple[str, ...]:
     """Liczy przykład i zwraca różnice z jego zapisem, w tym fakty wobec przepisów. Pusta krotka znaczy zgodny."""
-    return (*sprawdz_wynik(p, wybor, przepisy), *_porownaj_fakty(p, przepisy))
+    return (*sprawdz_wynik(p, wybor, przepisy), *_porownaj_fakty(p, przepisy), *_porownaj_okresy(p, przepisy))
 
 
 def sprawdz_wynik[D](p: Przyklad, wybor: Wybor[D], przepisy: Przepisy) -> tuple[str, ...]:
@@ -220,12 +220,14 @@ def sprawdz_wynik[D](p: Przyklad, wybor: Wybor[D], przepisy: Przepisy) -> tuple[
     gdy wynik od niego nie zależy. Wrażliwość pyta więc o wynik, a zgodność faktów zostaje w `sprawdz`.
     """
     try:
-        dane = zbuduj_dane(typ_danych(wybor), p.dane, p.brak)
+        typ = typ_danych(wybor)
+        dane = zbuduj_dane(typ, p.dane, p.brak)
         sledzone = PrzepisySledzone(przepisy)
         wynik = przebieg(wybor, dane, cechy=cechy_przykladu(p), na_dzien=p.na_dzien, przepisy=sledzone)
     except (KeyError, ValueError) as blad:
         return (f"{p.id}: {blad}",)
     bledy: list[str] = []
+    bledy += _bledy_pola_odmowy_typu(p, typ)
     bledy += _porownaj_wynik(p, wynik)
     if p.oczekiwane.odmowa is None:
         bledy += _porownaj_odczyty(p, sledzone)
@@ -267,10 +269,10 @@ def _porownaj_wynik(p: Przyklad, wynik: Przebieg) -> list[str]:
 def _porownaj_odczyty(p: Przyklad, sledzone: PrzepisySledzone) -> list[str]:
     """Klucze odczytane przez regułę muszą być tym samym zbiorem co fakty przykładu."""
     odczytane = {_klucz_faktu(klucz) for klucz, _ in sledzone.odczyty}
-    fakty = {_klucz_faktu(fakt.klucz) for fakt in p.fakty}
+    fakty = {_klucz_faktu(fakt.klucz) for fakt in p.fakty} | {_klucz_faktu(okres.klucz) for okres in p.okresy}
     if odczytane == fakty:
         return []
-    return [f"{p.id}: reguła czyta {sorted(odczytane)}, a fakty przykładu to {sorted(fakty)}"]
+    return [f"{p.id}: reguła czyta {sorted(odczytane)}, a fakty i okresy przykładu to {sorted(fakty)}"]
 
 
 def _porownaj_fakty(p: Przyklad, przepisy: Przepisy) -> list[str]:
@@ -280,6 +282,12 @@ def _porownaj_fakty(p: Przyklad, przepisy: Przepisy) -> list[str]:
         dzien = p.na_dzien if fakt.dzien is None else fakt.dzien
         if fakt.czesc is not None or _jest_terminem(przepisy, fakt.klucz, dzien):
             bledy.extend(_porownaj_czesc_terminu(p, fakt, dzien, przepisy))
+            continue
+        if _jest_tabela_bez_kolumn(przepisy, fakt.klucz, dzien):
+            bledy.extend(_porownaj_wiersz(p, fakt, dzien, przepisy))
+            continue
+        if _jest_okresem(przepisy, fakt.klucz, dzien):
+            bledy.append(f"{p.id}: fakt {fakt.klucz} to okres, zapisz go w [[okres]], a nie w [[fakt]]")
             continue
         try:
             prawda = _wartosc_przepisu(przepisy, fakt.klucz, dzien)
@@ -292,6 +300,116 @@ def _porownaj_fakty(p: Przyklad, przepisy: Przepisy) -> list[str]:
 
 
 _CZESCI_TERMINU = frozenset({"dzien", "miesiac", "miesiecy_po", "lat_po", "liczba"})
+
+
+def _porownaj_okresy(p: Przyklad, przepisy: Przepisy) -> list[str]:
+    """Obowiązywanie okresu z `[[okres]]` wobec przepisów na dzień przykładu."""
+    bledy: list[str] = []
+    for okres in p.okresy:
+        dzien = p.na_dzien if okres.dzien is None else okres.dzien
+        if _jest_faktem(przepisy, okres.klucz, dzien):
+            bledy.append(f"{p.id}: okres {okres.klucz} to fakt, zapisz go w [[fakt]], a nie w [[okres]]")
+            continue
+        try:
+            prawda = przepisy.obowiazuje(okres.klucz, dzien).obowiazuje
+        except (KeyError, ValueError, Odmowa) as blad:
+            bledy.append(f"{p.id}: okres {okres.klucz}: {blad}")
+            continue
+        if prawda != okres.wartosc:
+            bledy.append(f"{p.id}: okres {okres.klucz} ma {okres.wartosc}, przepisy dają {prawda}")
+    return bledy
+
+
+def _jest_faktem(przepisy: Przepisy, klucz: str, dzien: date) -> bool:
+    # Fakt ma wartość, a okres, tabela i termin jej nie mają, więc odmowa o wartości z wersją też jest faktem.
+    try:
+        przepisy.wartosc(klucz, dzien)
+    except KeyError:
+        return False
+    except (ValueError, Odmowa):
+        return True
+    return True
+
+
+def _jest_okresem(przepisy: Przepisy, klucz: str, dzien: date) -> bool:
+    # Okres ma obowiązywanie. Odmowa o braku wersji też go zdradza, bo klucz jest znany, tylko nie obowiązuje wcześniej.
+    if _jest_faktem(przepisy, klucz, dzien):
+        return False
+    try:
+        przepisy.obowiazuje(klucz, dzien)
+    except Odmowa:
+        return True
+    except (KeyError, ValueError):
+        return False
+    return True
+
+
+def _jest_tabela_bez_kolumn(przepisy: Przepisy, klucz: str, dzien: date) -> bool:
+    # Klucz z ukośnikiem to komórka tabeli, a sama tabela bez kolumn ma fakt z kodem wiersza.
+    if "/" in klucz:
+        return False
+    try:
+        przepisy.tabela(klucz, dzien)
+    except KeyError:
+        return False
+    except (ValueError, Odmowa):
+        return True
+    return True
+
+
+def _porownaj_wiersz(p: Przyklad, fakt: FaktPrzykladu, dzien: date, przepisy: Przepisy) -> list[str]:
+    """Tabela bez kolumn: wartością faktu jest kod wiersza, który musi być w tabeli na dzień przykładu."""
+    if not isinstance(fakt.wartosc, str | Decimal):
+        return [f"{p.id}: fakt {fakt.klucz}: wartością tabeli bez kolumn jest kod wiersza, a jest {fakt.wartosc}"]
+    try:
+        tabela = przepisy.tabela(fakt.klucz, dzien)
+    except (KeyError, ValueError, Odmowa) as blad:
+        return [f"{p.id}: fakt {fakt.klucz}: {blad}"]
+    kod = fakt.wartosc if isinstance(fakt.wartosc, str) else str(fakt.wartosc)
+    if any(wiersz.kod == kod for wiersz in tabela.wiersze):
+        return []
+    return [f"{p.id}: fakt {fakt.klucz}: wiersza {kod} nie ma w tabeli na {dzien.isoformat()}"]
+
+
+def _bledy_pola_odmowy_typu(p: Przyklad, typ: type) -> list[str]:
+    """Pole odmowy wskazuje istniejące pole dataclassy, a brak odpowiedzi w tabeli tylko w polu, które dopuszcza brak.
+
+    Kalkulator zna dane, nie typy, więc ścieżkę sprawdza ten moduł. Nieistniejąca nazwa pola to błąd z nazwą.
+    """
+    odmowa = p.oczekiwane.odmowa
+    if odmowa is None or odmowa.pole is None:
+        return []
+    sciezka = rozwin_pole_odmowy(p.dane, p.brak, odmowa.pole)
+    obecny: object = typ
+    dane: object = p.dane
+    for n, czesc in enumerate(sciezka):
+        obecny = _bez_braku(obecny)
+        if get_origin(obecny) is tuple:
+            if not czesc.isdigit():
+                return [f"{p.id}: odmowa.pole: {odmowa.pole}: {czesc} nie jest indeksem listy"]
+            obecny = get_args(obecny)[0]
+            dane = dane[int(czesc)] if isinstance(dane, tuple) and int(czesc) < len(dane) else None
+            continue
+        if not (isinstance(obecny, type) and is_dataclass(obecny)):
+            return [f"{p.id}: odmowa.pole: {odmowa.pole}: {'.'.join(sciezka[:n])} nie jest tabelą"]
+        hints = get_type_hints(obecny)
+        if czesc not in hints:
+            return [f"{p.id}: odmowa.pole: {odmowa.pole}: pola {czesc} nie ma w {obecny.__name__}"]
+        brak_wpisu = isinstance(dane, Mapping) and czesc not in dane
+        if n == len(sciezka) - 1 and brak_wpisu and not _dopuszcza_brak(hints[czesc]):
+            return [f"{p.id}: odmowa.pole: {odmowa.pole}: pole {czesc} nie ma wpisu, a nie dopuszcza braku"]
+        dane = dane.get(czesc) if isinstance(dane, Mapping) else None
+        obecny = hints[czesc]
+    return []
+
+
+def _bez_braku(typ: object) -> object:
+    """Typ bez `None` z `X | None`, bo pole dopuszczające brak ma kształt pola z wartością."""
+    if get_origin(typ) in (UnionType, Union):
+        czesci = tuple(c for c in get_args(typ) if c is not type(None))
+        if len(czesci) == 1:
+            return czesci[0]
+    return typ
 
 
 def _jest_terminem(przepisy: Przepisy, klucz: str, dzien: date) -> bool:

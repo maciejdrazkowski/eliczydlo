@@ -1,0 +1,15 @@
+pytanie = "Czy podmiot po trwałym zaprzestaniu działalności musi wnioskować o wykreślenie z rejestru BDO i złożyć sprawozdanie, i do kiedy? Stan liczy się na dzień trwałego zaprzestania z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+ma_wpis = "czy podmiot ma wpis do rejestru BDO"
+sklada_sprawozdanie = "czy podmiot składa sprawozdanie za rok zaprzestania działalności"
+
+[kwoty]
+
+[ustalenia]
+wykreslic = "czy trzeba złożyć wniosek o wykreślenie z rejestru"
+zlozyc_sprawozdanie = "czy trzeba złożyć sprawozdanie po zaprzestaniu"
+
+[odmowy]
+"przepisy.brak_reguly" = "przed 7.07.2023 nie ma przepisu"

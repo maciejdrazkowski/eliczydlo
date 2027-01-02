@@ -1,0 +1,44 @@
+opis = "Wytwarzanie wyłącznie energii z OZE nie wyłącza ryczałtu."
+na_dzien = 2027-03-03
+brak = ["byla_rok_wczesniej", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "AKCYZA"
+dzien = 2027-03-03
+tylko_energia_oze = true
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.tylko_energia_oze"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+"przysluguje" = true
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 4"
+cytat = "wytwarzających wyroby opodatkowane podatkiem akcyzowym, na podstawie odrębnych przepisów, z wyjątkiem wytwarzania energii elektrycznej z odnawialnych źródeł energii;"
+

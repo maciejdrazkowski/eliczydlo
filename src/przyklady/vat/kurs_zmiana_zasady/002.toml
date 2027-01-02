@@ -1,0 +1,73 @@
+opis = "Firma zasad dochodowych od lutego 2027 r. składa wniosek o rezygnację 31 grudnia 2027 r.; nowa zasada nie może obowiązywać przed upływem 12 miesięcy."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obecna = "PODATEK_DOCHODOWY"
+nowa = "NBP"
+obecna_od = 2027-02-01
+byla_dochodowa = false
+wniosek = 2027-12-31
+
+[[fakt]]
+id = "minimum"
+klucz = "vat.kurs_zasada_minimum"
+wartosc = "12"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2a"
+cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez podatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów o podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2c"
+cytat = "W przypadku rezygnacji z zasad przeliczania, o których mowa w ust. 2a, podatnik jest obowiązany do stosowania zasad przeliczania, o których mowa w ust. 1 lub 2, przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca następującego po miesiącu, w którym zrezygnował z zasad przeliczania, o których mowa w ust. 2a."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2b"
+cytat = "Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał."
+
+[[rachunek]]
+krok = "tryb"
+dzialanie = "ustal"
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.byla_dochodowa"]
+wynik = "REZYGNACJA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazuje_od"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["dane.wniosek"]
+wynik = 2028-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "najwczesniejsza"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.obecna_od", "fakt.minimum"]
+wynik = 2028-02-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "wiaze"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.obowiazuje_od", "krok.najwczesniejsza"]
+wynik = true
+podstawy = [3]
+
+[odmowa]
+kod = "vat.kurs_zasada_wiaze"
+z = ["krok.obowiazuje_od", "krok.najwczesniejsza"]
+podstawy = [3]
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

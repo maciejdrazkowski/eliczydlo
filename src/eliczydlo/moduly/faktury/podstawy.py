@@ -152,6 +152,11 @@ VAT_145M_2 = Podstawa(
     "art. 145m ust. 2",
     "traci prawo do wystawiania faktur elektronicznych oraz faktur w postaci papierowej począwszy od faktury, którą przekroczono wartość",
 )
+VAT_145N_1 = Podstawa(
+    "DU/2004/535",
+    "art. 145n ust. 1",
+    "podatnicy obowiązani do wystawiania faktur ustrukturyzowanych mogą wystawiać:",
+)
 VAT_145N_1_1 = Podstawa(
     "DU/2004/535",
     "art. 145n ust. 1 pkt 1",
@@ -177,6 +182,7 @@ VAT_109A = Podstawa(
     "art. 109a",
     "organ podatkowy ustala temu podatnikowi dodatkowe zobowiązanie podatkowe w wysokości odpowiadającej 100 % kwoty podatku wykazanego na tej fakturze.",
 )
+WYL_2 = Podstawa("DU/2025/1740", "§ 2", "Obowiązku wystawiania faktur ustrukturyzowanych nie ma w przypadku:")
 WYL_2_1 = Podstawa(
     "DU/2025/1740", "§ 2 pkt 1", "świadczenia usług przejazdu autostradą płatną"
 )

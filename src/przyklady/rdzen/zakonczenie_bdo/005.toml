@@ -1,0 +1,31 @@
+opis = "JDG kończy działalność 10.03.2027, ale przed 7.07.2023 nie ma przepisu o zakończeniu, program odmawia."
+na_dzien = 2023-07-06
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+ma_wpis = true
+sklada_sprawozdanie = true
+
+[[pominiete]]
+pole = "ma_wpis"
+powod = "przed 7.07.2023 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "sklada_sprawozdanie"
+powod = "przed 7.07.2023 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

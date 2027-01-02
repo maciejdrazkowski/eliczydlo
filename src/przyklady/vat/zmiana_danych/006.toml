@@ -1,0 +1,32 @@
+opis = "Niezarejestrowany 1.03.2027 zmienia dane spoza NIP: w zgłoszeniu rejestracyjnym nie ma jego danych, więc obowiązku nie ma."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = false
+tylko_dane_z_nip = false
+zmiana_urzedu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Jeżeli dane zawarte w zgłoszeniu rejestracyjnym ulegną zmianie, podatnik jest obowiązany zgłosić zmianę do naczelnika urzędu skarbowego w terminie 7 dni, licząc od dnia, w którym nastąpiła zmiana."
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+obowiazek = false
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

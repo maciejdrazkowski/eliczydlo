@@ -1,0 +1,59 @@
+opis = "Przy skali podatkowej składkę liczy się od dochodu, a nie od progów przychodu: program odmawia zus.zdrowotna_od_dochodu."
+na_dzien = 2026-05-31
+brak = ["poprzedni_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[dane.biezace]
+przychody = "40000.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu stawki, przeciętnego wynagrodzenia i tabeli progów, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "biezace"
+powod = "Ten wynik nie czyta przychodów do progów, więc przychody bieżące nie wchodzą do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "zus.zdrowotna_od_dochodu"
+z = []
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2e"
+cytat = "które stosują opodatkowanie w formie ryczałtu od przychodów ewidencjonowanych zgodnie z przepisami ustawy z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

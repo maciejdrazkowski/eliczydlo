@@ -1,0 +1,54 @@
+opis = "Firma zwolniona z VAT: nie ma odliczenia pojazdu do korygowania, więc korekty nie liczy się."
+na_dzien = 2026-07-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+[dane]
+zmiana = "NA_FIRMOWE"
+podatek = "12000"
+wartosc_poczatkowa = "80000"
+miesiac_nabycia = 2026-01-01
+miesiac_zmiany = 2026-07-01
+udzial_przed = "0.50"
+proporcja = "1"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju"
+[[pominiete]]
+pole = "zmiana"
+powod = "Zwolniony nie koryguje odliczenia; rodzaj zmiany nie wchodzi do rachunku."
+podstawy = [1]
+[[pominiete]]
+pole = "podatek"
+powod = "Zwolniony nie ma odliczenia, kwota podatku nie wchodzi do rachunku."
+podstawy = [1]
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "Przy zwolnieniu próg wartości nie wchodzi do rachunku."
+podstawy = [1]
+[[pominiete]]
+pole = "miesiac_nabycia"
+powod = "Przy zwolnieniu okres korekty nie wchodzi do rachunku."
+podstawy = [1]
+[[pominiete]]
+pole = "miesiac_zmiany"
+powod = "Przy zwolnieniu termin zmiany nie wchodzi do rachunku."
+podstawy = [1]
+[[pominiete]]
+pole = "udzial_przed"
+powod = "Przy zwolnieniu udział nie wchodzi do rachunku."
+podstawy = [1]
+[[pominiete]]
+pole = "proporcja"
+powod = "Przy zwolnieniu proporcja nie wchodzi do rachunku."
+podstawy = [1]
+[odmowa]
+kod = "vat.tylko_czynny"
+z = []
+podstawy = [1]
+[autor]
+sesja = "320-E31-VatC"
+dzien = 2027-01-02

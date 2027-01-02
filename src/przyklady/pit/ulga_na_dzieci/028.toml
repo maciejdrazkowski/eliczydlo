@@ -1,0 +1,118 @@
+opis = "Wiersz D28 planu: samotność nieustalona, dochód 112 001 zł, obie granice przekroczone."
+na_dzien = 2026-12-31
+brak = ["dochod_malzonka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1", orzeczenie = false }]
+dochod = "112001.00"
+stan = "SAMOTNOSC_NIEUSTALONA"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dzieci"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "stan"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. a"
+cytat = "pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. b"
+cytat = "niepozostającego w związku małżeńskim, w tym również przez część roku podatkowego, nie przekroczyły w roku podatkowym kwoty 56 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 8"
+cytat = "podatnikowi przysługuje kwota stanowiąca różnicę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 9"
+cytat = "Kwota stanowiąca różnicę, o której mowa w ust. 8, nie może przekroczyć sumy"
+
+
+[[fakt]]
+id = "prog_malz"
+klucz = "pit.ulga_dziecko_prog_malzenstwo"
+wartosc = "112000"
+podstawy = [1]
+
+[[fakt]]
+id = "prog_inni"
+klucz = "pit.ulga_dziecko_prog_inni"
+wartosc = "56000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dochod_w_limicie_samotny"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.dochod", "fakt.prog_malz"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_w_limicie_inny"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.dochod", "fakt.prog_inni"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "zero"
+z = ["krok.dochod_w_limicie_samotny"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "zero"
+z = ["krok.dochod_w_limicie_samotny"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "zero"
+z = ["krok.dochod_w_limicie_samotny"]
+wynik = "0"
+podstawy = [5]
+
+[wynik]
+przysluguje = "0.00"
+odliczenie = "0.00"
+zwrot = "0.00"
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

@@ -1,0 +1,85 @@
+opis = "Prawo niskocenne o wartości początkowej 1 501 zł wchodzi do ryczałtu po 10 %."
+na_dzien = 2027-05-10
+brak = ["wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "PRAWO_LUB_NIERUCHOMOSC"
+grupa = "NISKOCENNY"
+przychod = "1000.00"
+wartosc_poczatkowa = "1501.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 10 pkt 2"
+cytat = "2) składnikami majątku, o których mowa w art. 22d ust. 1 ustawy o podatku dochodowym, z wyłączeniem składników, których wartość początkowa, ustalona zgodnie z art. 22g ustawy o podatku dochodowym, nie przekracza 1500 zł"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 10"
+cytat = "ryczałt od przychodów ewidencjonowanych wynosi 10 % uzyskanego przychodu, nawet jeżeli przed zbyciem zostały wycofane z pozarolniczej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
+
+[[fakt]]
+id = "prog"
+klucz = "ryczalt.zbycie_niskocenny_prog"
+wartosc = "1500"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_zbycia_praw"
+wartosc = "0.10"
+podstawy = [2]
+
+[[rachunek]]
+krok = "niskocenny_wylaczony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "punkt"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa"]
+wynik = "ZBYCIE_PRAW"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.10"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.punkt"]
+wynik = "ryczalt"
+podstawy = [2]
+
+[wynik]
+przychod_zbycia = "1000.00"
+stawka = "0.10"
+
+[ustalenia]
+punkt = "ZBYCIE_PRAW"
+sposob = "ryczalt"
+niskocenny_wylaczony = false
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

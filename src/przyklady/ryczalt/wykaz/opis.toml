@@ -1,0 +1,29 @@
+pytanie = "Czy składnik majątku wchodzi do wykazu środków trwałych i wartości niematerialnych w ryczałcie i czy wpis ma dane wymagane przepisami? Stan liczy się na dzień wprowadzenia do wykazu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj składnika: RUCHOMY, PRAWO_LUB_NIERUCHOMOSC albo MIESZKALNY"
+grupa = "grupa składnika: SRODEK_TRWALY, NISKOCENNY, KROTKOTRWALY, SPOLDZIELCZE_UZYTKOWE albo PO_LEASINGU"
+sposob = "sposób uzyskania: NABYCIE albo WYTWORZENIE"
+niematerialny = "składnik jest wartością niematerialną i prawną"
+amortyzowany = "składnik podlega amortyzacji; fałsz dla gruntu"
+wartosc_z_art_22g_ust_10 = "odpowiedź, czy spółdzielcze prawo ma wartość z art. 22g ust. 10 PIT; brak, gdy nie udzielono odpowiedzi"
+przyjeto = "dzień przyjęcia do używania"
+wprowadzono = "dzień wpisu do wykazu"
+okreslenie = "określenie składnika; brak, gdy nie podano"
+kst = "symbol KŚT; brak, gdy nie podano albo gdy składnik jest wartością niematerialną"
+wartosc_poczatkowa = "wartość początkowa w złotych; brak, gdy nie podano"
+stawka_amortyzacji = "stawka amortyzacyjna; brak, gdy składnik nie jest amortyzowany albo nie podano"
+numer_dokumentu = "numer dokumentu przyjęcia do używania; brak, gdy nie podano"
+rodzaj_dokumentu = "rodzaj dokumentu stwierdzającego nabycie albo wytworzenie; brak, gdy nie podano"
+data_uzyskania = "dzień nabycia albo wytworzenia; brak, gdy nie podano"
+
+[kwoty]
+
+[ustalenia]
+podlega = "składnik wchodzi do wykazu"
+
+[odmowy]
+"ryczalt.brak_odpowiedzi" = "brak odpowiedzi na pytanie o spółdzielcze prawo do lokalu użytkowego"
+"ryczalt.inna_ksiega" = "firma nie prowadzi ewidencji przychodów ryczałtu"
+"ryczalt.wykaz_brak_danych" = "w wpisie brakuje danej wymaganej dla wpisu do wykazu"

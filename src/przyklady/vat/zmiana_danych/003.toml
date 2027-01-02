@@ -1,0 +1,68 @@
+opis = "Zarejestrowany zwolniony zmienia 31.12.2026 tylko dane z NIP i zmienia urząd: obowiązuje jeszcze trzecie zdanie, termin 7 dni wypada 7.01.2027."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = true
+tylko_dane_z_nip = true
+zmiana_urzedu = true
+
+[[fakt]]
+id = "termin"
+klucz = "vat.vat_r_zmiana_danych"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Obowiązek ten nie dotyczy przypadków, gdy następuje wyłącznie zmiana danych objętych obowiązkiem aktualizacji na podstawie ustawy z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Zdanie drugie nie ma zastosowania w przypadku, gdy zgłaszana zmiana powoduje zmianę właściwości organu podatkowego."
+
+[[rachunek]]
+krok = "vat.vat_r_zmiana_danych"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.termin"]
+wynik = 2027-01-07
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.vat_r_zmiana_danych.ustawowy"
+dzialanie = "przyjmij"
+z = ["krok.vat.vat_r_zmiana_danych"]
+wynik = 2027-01-07
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "aktualizacja VAT-R"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip", "dane.zmiana_urzedu"]
+wynik = true
+podstawy = [2]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "aktualizacja VAT-R"
+"vat.vat_r_zmiana_danych" = 2027-01-07
+"vat.vat_r_zmiana_danych.ustawowy" = 2027-01-07
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

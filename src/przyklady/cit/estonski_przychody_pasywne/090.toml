@@ -1,0 +1,78 @@
+opis = "JDG z przychodami 200 000 zł: JDG nie płaci CIT, więc warunek ryczałtu spółki się nie liczy, odmowa przed rachunkiem."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rozpoczynajacy_w_pierwszym_roku = false
+ogolem_z_vat = "200000"
+wierzytelnosci = "0"
+odsetki_i_pozyczki = "99999"
+czesc_odsetkowa_leasingu = "0"
+poreczenia_i_gwarancje = "0"
+prawa_autorskie_i_wlasnosc = "0"
+instrumenty_finansowe = "0"
+powiazani_bez_wartosci_dodanej = "0"
+
+[[pominiete]]
+pole = "rozpoczynajacy_w_pierwszym_roku"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "ogolem_z_vat"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "wierzytelnosci"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "odsetki_i_pozyczki"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "czesc_odsetkowa_leasingu"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "poreczenia_i_gwarancje"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "prawa_autorskie_i_wlasnosc"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "instrumenty_finansowe"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "powiazani_bez_wartosci_dodanej"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

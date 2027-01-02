@@ -1,0 +1,28 @@
+opis = "Zarejestrowany zwolniony zmienia 31.12.2026 tylko dane z NIP, a nie podał, czy zmienia się urząd: bez tej odpowiedzi nie ma wyniku."
+na_dzien = 2026-12-31
+brak = ["zmiana_urzedu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = true
+tylko_dane_z_nip = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Zdanie drugie nie ma zastosowania w przypadku, gdy zgłaszana zmiana powoduje zmianę właściwości organu podatkowego."
+
+[odmowa]
+kod = "vat.brak_odpowiedzi_o_urzedzie"
+pole = "zmiana_urzedu"
+z = ["dane.tylko_dane_z_nip"]
+podstawy = [1]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

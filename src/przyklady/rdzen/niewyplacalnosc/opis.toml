@@ -1,0 +1,25 @@
+pytanie = "Czy dłużnik jest niewypłacalny i od kiedy powstaje obowiązek złożenia wniosku o ogłoszenie upadłości? Stan liczy się na dzień badania z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+najstarszy_termin = "najstarszy niezapłacony termin zobowiązania pieniężnego, brak gdy nie ma"
+utrata_zdolnosci = "dzień, w którym dłużnik utracił zdolność do wykonywania zobowiązań, brak gdy nie wiadomo"
+dlugi = "zobowiązania pieniężne w złotych, bez przyszłych i pożyczek od wspólników, brak gdy nie podano"
+majatek = "wartość majątku w złotych, brak gdy nie podano"
+przewaga_od = "dzień, od którego długi przewyższają majątek, brak gdy nie wiadomo"
+
+[kwoty]
+
+[ustalenia]
+niewyplacalny = "czy dłużnik jest niewypłacalny na dzień badania"
+opoznienie_koniec = "ostatni dzień opóźnienia przed domniemaniem, trzy miesiące od najstarszego terminu"
+przewaga_koniec = "ostatni dzień przewagi długów nad majątkiem, 24 miesiące od dnia przewagi"
+podstawa_od = "pierwszy dzień, od którego powstał obowiązek wniosku"
+"rdzen.termin_wniosku_o_upadlosc" = "ostatni dzień na złożenie wniosku, 30 dni od podstawy"
+dluznik_kazdy_wspolnik = "czy dłużnikiem jest każdy wspólnik spółki cywilnej"
+obowiazani_czlonkowie_zarzadu = "czy każdy członek zarządu spółki z o.o. ma złożyć wniosek"
+
+[odmowy]
+"rdzen.brak_dnia_przewagi" = "długi większe od majątku, a nie wiadomo od kiedy"
+"rdzen.brak_danych_niewyplacalnosci" = "brak danych: ani termin, ani obie kwoty"
+"przepisy.brak_reguly" = "przed 10.06.2026 nie ma przepisu"

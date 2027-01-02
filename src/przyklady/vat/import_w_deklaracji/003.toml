@@ -1,0 +1,103 @@
+opis = "Samo oświadczenie o tej samej treści co zaświadczenie wystarcza; przedstawiciel jest, import w deklaracji."
+na_dzien = 2027-07-15
+brak = ["zaswiadczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dlug_celny = 2027-07-15
+oswiadczenie = true
+dokumenty_u_naczelnika = false
+przedstawiciel = true
+aeo_lub_uproszczenie = false
+
+[[fakt]]
+id = "korekta_miesiace"
+klucz = "vat.import_korekta"
+czesc = "miesiecy_po"
+wartosc = "4"
+podstawy = [2]
+
+[[fakt]]
+id = "korekta_dzien"
+klucz = "vat.import_korekta"
+czesc = "dzien"
+wartosc = "ostatni"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 1"
+cytat = "Podatnik zarejestrowany jako podatnik VAT czynny może rozliczyć kwotę podatku należnego z tytułu importu towarów w deklaracji podatkowej składanej za okres, w którym powstał obowiązek podatkowy z tytułu importu tych towarów."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 6a pkt 1"
+cytat = "w terminie 4 miesięcy, licząc od miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu importu tych towarów"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2a"
+cytat = "uważa się za spełniony również w przypadku złożenia przez podatnika oświadczeń o tej samej treści"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 3"
+cytat = "jeżeli naczelnik urzędu celno-skarbowego posiada złożone przez podatnika aktualne dokumenty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2 pkt 3"
+cytat = "przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych"
+
+[[rachunek]]
+krok = "dokumenty"
+dzialanie = "ustal"
+z = ["dane.oswiadczenie", "dane.dokumenty_u_naczelnika"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "przedstawiciel_lub_aeo"
+dzialanie = "ustal"
+z = ["dane.przedstawiciel", "dane.aeo_lub_uproszczenie"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "w_deklaracja"
+dzialanie = "ustal"
+z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "po_czterech_miesiacach"
+dzialanie = "przesun:MIESIACE"
+z = ["na_dzien", "fakt.korekta_miesiace"]
+wynik = 2027-11-15
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin_korekty"
+dzialanie = "koniec_miesiaca"
+z = ["krok.po_czterech_miesiacach"]
+wynik = 2027-11-30
+podstawy = [2]
+
+[[pominiete]]
+pole = "dlug_celny"
+powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego."
+podstawy = [1]
+
+[ustalenia]
+w_deklaracja = true
+termin_korekty = 2027-11-30
+
+[autor]
+sesja = "320-E31-VatC"
+dzien = 2027-01-02

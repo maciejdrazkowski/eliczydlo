@@ -1,0 +1,32 @@
+opis = "Zarejestrowany zwolniony zmienia 31.12.2026 tylko dane z NIP bez zmiany urzędu: obowiązku nie ma, bo to wyłącznie dane z ustawy o NIP."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = true
+tylko_dane_z_nip = true
+zmiana_urzedu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Obowiązek ten nie dotyczy przypadków, gdy następuje wyłącznie zmiana danych objętych obowiązkiem aktualizacji na podstawie ustawy z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników."
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip", "dane.zmiana_urzedu"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+obowiazek = false
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

@@ -1,0 +1,18 @@
+pytanie = "Czy w kontroli celno-skarbowej kontrolowany może jeszcze złożyć deklarację albo korektę deklaracji w tym dniu? Termin to 14 dni od doręczenia upoważnienia, a po zakończeniu kontroli od doręczenia wyniku, liczonych od następnego dnia roboczego."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien = "dzień złożenia deklaracji albo korekty"
+kontrola = "kontrola celno-skarbowa: podatek, okres, daty doręczenia upoważnienia, zakończenia, wyniku i zawiadomień, nieprawidłowości"
+
+[kwoty]
+
+[ustalenia]
+wolno = "czy korekta w tym dniu ma skutek prawny"
+przyczyna = "BRAK, PO_TERMINIE_KAS albo PRZEKSZTALCONA: dlaczego korekty nie można złożyć albo czy kontrola zamyka korektę"
+nie_cofa_ustalen = "czy korekta nie może cofać ustaleń kontroli"
+zgodna_z_wynikiem = "czy korekta musi zgadzać się z wynikiem kontroli"
+
+[odmowy]
+"ordynacja.brak_wyniku_kas" = "kontrola zakończona wynikiem, a nie wiadomo, czy wykazano nieprawidłowości"
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"

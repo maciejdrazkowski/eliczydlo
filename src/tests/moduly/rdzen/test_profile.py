@@ -266,7 +266,7 @@ def test_pf11_zmiana_vat_w_zamknietym_miesiacu(tmp_path: Path) -> None:
                 podstawa="zamkniety",
             ),
         )
-    assert blad.value.kod == "baza.okres_zamkniety"
+    assert blad.value.kod == "baza.okno_w_zamknietym_okresie"
 
 
 def test_pf12_spolka_cywilna_z_kpir_na_ksiegi_daje_nowe_okno_forma_prawna(tmp_path: Path) -> None:

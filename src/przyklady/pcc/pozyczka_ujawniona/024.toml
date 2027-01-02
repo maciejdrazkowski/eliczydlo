@@ -100,3 +100,8 @@ pole = "podatek_zaplacony"
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 63 § 1; DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 7 ust. 1 pkt 4."
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "dzień zawarcia wybiera wersję przepisów i termin, kwota z niego do rachunku nie wchodzi"
+podstawy = []

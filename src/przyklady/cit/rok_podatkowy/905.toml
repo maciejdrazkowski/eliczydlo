@@ -1,0 +1,34 @@
+opis = "Dzień 17 marca 2026 jest przed najstarszym przeczytanym tekstem aktu: brak reguły."
+na_dzien = 2026-03-17
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZWYKLY"
+
+[dane.okres]
+od = 2026-01-01
+do = 2026-03-17
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera regułę, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "długość roku nie wchodzi do wyniku przy tej formie albo tym wyniku"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02

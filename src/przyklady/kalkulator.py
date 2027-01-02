@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, localcontext
 
-from przyklady.format import KWOTA_NAPISU, KrokRachunku, OdmowaPrzykladu, Przyklad, WartoscPrzykladu
+from przyklady.format import KWOTA_NAPISU, KrokRachunku, OdmowaPrzykladu, Przyklad, WartoscPrzykladu, rozwin_pole_odmowy
 
 type Wartosc = WartoscPrzykladu
 
@@ -84,15 +84,32 @@ def _bledy_odmowy(
 
 
 def _bledy_pola_odmowy(p: Przyklad, pole: str) -> list[str]:
-    """Pole odmowy jest polem danych, także elementem listy albo polem tabeli, np. `koszty.0.rodzaj`."""
-    sciezka = pole.split(".")
+    """Pole odmowy jest ścieżką w danych, np. `koszty.0.rodzaj`.
+
+    Ostatni klucz tabeli może nie mieć wpisu, bo to brak odpowiedzi. Czy pole istnieje w dataclassie i dopuszcza brak,
+    sprawdza `uruchom`, bo kalkulator nie zna typów reguły.
+    """
+    sciezka = list(rozwin_pole_odmowy(p.dane, p.brak, pole))
     if len(sciezka) == 1 and sciezka[0] in p.brak:
         return []
     try:
         _wartosc_sciezki(p, sciezka)
     except _Blad as blad:
+        if _brak_odpowiedzi_w_tabeli(p, sciezka):
+            return []
         return [f"{p.id}: odmowa.pole: {pole}: {blad}"]
     return []
+
+
+def _brak_odpowiedzi_w_tabeli(p: Przyklad, sciezka: list[str]) -> bool:
+    """Ostatniego klucza nie ma w tabeli, która istnieje. Pole bez wpisu w liście nie jest brakiem odpowiedzi."""
+    if len(sciezka) < 2:
+        return False
+    try:
+        rodzic = _wartosc_sciezki(p, sciezka[:-1])
+    except _Blad:
+        return False
+    return isinstance(rodzic, Mapping) and sciezka[-1] not in rodzic
 
 
 def _bledy_danych(p: Przyklad) -> list[str]:
@@ -108,8 +125,8 @@ def _bledy_danych(p: Przyklad) -> list[str]:
     }
     uzyte |= {pominieta.pole.split(".")[0] for pominieta in p.pominiete}
     if odmowa is not None and odmowa.pole is not None:
-        # Pole odmowy nazywa pole danych, więc jego głowa też je używa.
-        uzyte.add(odmowa.pole.split(".")[0])
+        # Pole odmowy nazywa pole danych, więc jego głowa też je używa. Po rozwinięciu to już `polecenie`.
+        uzyte.add(rozwin_pole_odmowy(p.dane, p.brak, odmowa.pole)[0])
     return [
         f"{p.id}: dane.{pole}: pole nie jest w z, w pominiete ani w brak"
         for pole in p.dane
@@ -147,6 +164,11 @@ def _zrodlo(p: Przyklad, kroki: Mapping[str, Wartosc], ref: str) -> Wartosc:
             if fakt.id == czesci[1]:
                 return fakt.wartosc
         raise _Blad(f"nie ma faktu {czesci[1]}")
+    if len(czesci) == 2 and czesci[0] == "okres":
+        for okres in p.okresy:
+            if okres.id == czesci[1]:
+                return okres.wartosc
+        raise _Blad(f"nie ma okresu {czesci[1]}")
     if len(czesci) >= 2 and czesci[0] == "dane":
         return _dana(p, czesci[1:])
     if len(czesci) >= 2 and czesci[0] == "krok":
@@ -209,7 +231,15 @@ def _wylicz(nazwa: str, parametr: str, args: list[Wartosc], dni_wolne: tuple[dat
             for skladnik in args[1:]:
                 wynik += _kwota(skladnik)
             return wynik
-        case "roznica" | "iloczyn" | "iloraz" | "mniejsza" | "wieksza":
+        case "iloczyn":
+            # Iloczyn mnoży wszystkie źródła, np. kwotę, stawkę i dni, tak jak `Rachunek.iloczyn` w silniku.
+            if len(args) < 2:
+                raise _Blad(f"iloczyn: oczekiwano co najmniej 2 źródeł, jest {len(args)}")
+            wynik = _kwota(args[0])
+            for czynnik in args[1:]:
+                wynik *= _kwota(czynnik)
+            return wynik
+        case "roznica" | "iloraz" | "mniejsza" | "wieksza":
             _argumenty(nazwa, args, 2)
             return _dzialanie_kwot(nazwa, _kwota(args[0]), _kwota(args[1]))
         case "zaokraglij":
@@ -282,8 +312,6 @@ def _dzialanie_kwot(nazwa: str, a: Decimal, b: Decimal) -> Decimal:
     match nazwa:
         case "roznica":
             return a - b
-        case "iloczyn":
-            return a * b
         case "iloraz":
             if b == 0:
                 raise _Blad("dzielenie przez zero")

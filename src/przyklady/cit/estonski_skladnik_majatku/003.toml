@@ -1,0 +1,61 @@
+opis = "Składnik mieszany, wydatki 2 000,01 zł: połowa to 1 000,005 zł, bez zaokrąglenia w tym kroku."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+wydatki_i_odpisy = "2000.01"
+uzycie = "MIESZANE"
+
+[[fakt]]
+id = "udzial"
+klucz = "cit.estonski_udzial_mieszany"
+wartosc = "0.50"
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4 pkt 2 lit. b"
+cytat = "b) w wysokości 50 % – w przypadku składników majątku, które nie są wykorzystywane wyłącznie na cele działalności gospodarczej;"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4a pkt 2"
+cytat = "2) w wysokości 50 % – w przypadku składników majątku, które nie są wykorzystywane wyłącznie na cele działalności gospodarczej."
+
+[[rachunek]]
+krok = "udzial_mieszany"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.50"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "wylaczone"
+dzialanie = "iloczyn"
+z = ["dane.wydatki_i_odpisy", "krok.udzial_mieszany"]
+wynik = "1000.005"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "skladnik_majatku"
+dzialanie = "roznica"
+z = ["dane.wydatki_i_odpisy", "krok.wylaczone"]
+wynik = "1000.005"
+podstawy = [1]
+
+[[pominiete]]
+pole = "uzycie"
+powod = "wybiera udział 50 % z przepisu, sam nie wchodzi do kwoty"
+podstawy = [1, 2]
+
+[wynik]
+skladnik_majatku = "1000.005"
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

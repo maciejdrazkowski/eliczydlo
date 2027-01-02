@@ -1,0 +1,56 @@
+opis = "Awizo 14.12.2026 bez odbioru: doręczenie 28.12.2026, ostatni dzień 14-dniowego okresu."
+na_dzien = 2026-12-14
+brak = ["odebrano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sposob = "AWIZO"
+zdarzenie = 2026-12-14
+
+[[fakt]]
+id = "awizo"
+klucz = "ordynacja.awizo_dni"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 150 § 1 pkt 1"
+cytat = "operator pocztowy w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe przechowuje pismo przez okres 14 dni w swojej placówce pocztowej"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 150 § 4"
+cytat = "doręczenie uważa się za dokonane z upływem ostatniego dnia okresu, o którym mowa w § 1"
+
+[[rachunek]]
+krok = "fikcja"
+dzialanie = "przesun:DNI"
+z = ["dane.zdarzenie", "fakt.awizo"]
+wynik = 2026-12-28
+podstawy = [2]
+
+[[rachunek]]
+krok = "doreczono"
+dzialanie = "przyjmij"
+z = ["krok.fikcja"]
+wynik = 2026-12-28
+podstawy = [2]
+
+[[pominiete]]
+pole = "sposob"
+powod = "w tym przykładzie AWIZO, wybiera fikcję z awizo_dni"
+podstawy = []
+
+[ustalenia]
+doreczono = 2026-12-28
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

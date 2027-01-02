@@ -1,0 +1,21 @@
+opis = "Wiersz formy: skala, KPiR, bez wolnego zawodu."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zawod = "tlumacz"
+zatrudnia_do_istoty_zawodu = false
+
+[odmowa]
+kod = "ryczalt.inna_forma"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

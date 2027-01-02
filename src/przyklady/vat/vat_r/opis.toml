@@ -1,0 +1,23 @@
+pytanie = "Czy trzeba złożyć zgłoszenie VAT-R, bo zaczęła się sprzedaż opodatkowana, zwolnienie się kończy, albo podatnik rezygnuje ze zwolnienia, i do kiedy?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+zdarzenie = "PIERWSZA_SPRZEDAZ_OPODATKOWANA, UTRATA_ZWOLNIENIA, REZYGNACJA, REZYGNACJA_OD_PIERWSZEJ, DOBROWOLNIE_ZWOLNIONY albo ZAMIAR_SME"
+zarejestrowany = "czy podatnik ma zgłoszenie rejestracyjne jako podatnik VAT zwolniony; przy czynnym odmowa"
+
+[kwoty]
+
+[ustalenia]
+obowiazek = "czy trzeba złożyć zgłoszenie VAT-R"
+rodzaj_zgloszenia = "zgłoszenie VAT-R albo aktualizacja VAT-R, także przed powiadomieniem SME"
+"vat.vat_r_pierwsza_sprzedaz" = "termin złożenia przed pierwszą sprzedażą opodatkowaną"
+"vat.vat_r_pierwsza_sprzedaz.ustawowy" = "termin ustawowy, bez przesunięcia (przed dniem sprzedaży)"
+"vat.vat_r_utrata_zwolnienia" = "termin przed dniem utraty zwolnienia"
+"vat.vat_r_utrata_zwolnienia.ustawowy" = "termin ustawowy, bez przesunięcia (przed dniem utraty)"
+"vat.rezygnacja_ze_zwolnienia" = "termin przed początkiem miesiąca rezygnacji"
+"vat.rezygnacja_ze_zwolnienia.ustawowy" = "termin ustawowy, bez przesunięcia (przed początkiem miesiąca)"
+"vat.rezygnacja_od_pierwszej_czynnosci" = "termin przed pierwszą czynnością po rezygnacji"
+"vat.rezygnacja_od_pierwszej_czynnosci.ustawowy" = "termin ustawowy, bez przesunięcia (przed pierwszą czynnością)"
+
+[odmowy]
+"vat.juz_czynny" = "podatnik jest czynny, więc zwolnienia nie ma i zgłoszenia VAT-R z tego powodu nie składa się"

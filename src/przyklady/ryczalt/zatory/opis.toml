@@ -1,0 +1,35 @@
+pytanie = "Czy i w jakiej wysokości zmniejszyć albo zwiększyć przychód ryczałtowy z powodu wierzytelności albo zobowiązania, których nie uregulowano w terminie 90 dni?"
+dzien = "koniec_okresu"
+
+[pola]
+"okres" = "Okres rozliczeniowy, od-do"
+"dzien_zlozenia" = "Dzień pierwszego złożenia zeznania za rok prawa albo termin wpłaty okresu"
+"koniec_rozliczen" = "Koniec rozliczeń, np. 31 grudnia roku likwidacji; brak oznacza, że rozliczenia trwają"
+"czesci" = "Części przychodu po odliczeniach z kroku odliczeń"
+"wagi" = "Przychód części przed odliczeniami, ta sama kolejność co części"
+"pozycje" = "Lista faktur i dokumentów, z zapłatami i odpowiedziami podatnika"
+
+[kwoty]
+"po_zatorach.D_170" = "Przychód po zatorach, stawka 17 %"
+"po_zatorach.D_30" = "Przychód po zatorach, stawka 3 %"
+"po_zatorach.N_85" = "Przychód po zatorach, najem prywatny 8,5 %"
+"zwiekszenia" = "Zwiększenie przychodu z zobowiązań"
+"zmniejszenia_uzyte" = "Zmniejszenie przychodu z wierzytelności"
+"reszty_uzyte" = "Odliczona reszta z poprzednich lat"
+"nierozliczone" = "Zostaje na następne lata"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.inna_forma" = "Podatnik nie jest w ryczałcie, bo rozlicza się na skali albo liniowo"
+"ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
+"ryczalt.u_wspolnika" = "Wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"
+"ryczalt.zator_brak_odpowiedzi" = "Brakuje odpowiedzi potrzebnej do rozliczenia zatoru"
+"ryczalt.zator_brak_stawki" = "W roku nie ma przychodu, więc nie wiadomo, jaką stawką objąć zwiększenie"
+"ryczalt.zator_nadplata" = "Zapłaty są większe od kwoty dokumentu"
+
+[[watpliwosc]]
+pole = "dzien_prawa"
+jednostka = "art. 11 ust. 10 pkt 2"
+opis = "Dzień liczenia dwóch lat z ust. 10 pkt 2: przyjęto ostrożniejszy odczyt (wierzytelność na dzień złożenia, zobowiązanie na 90. dzień); objaśnienia nie znaleziono."
+

@@ -1,0 +1,24 @@
+pytanie = "Ile doliczyć z wyłączenia przychodu zagranicznego z punktu 4, ile odliczyć podatku zapłaconego za granicą i ile z ulgi abolicyjnej, oraz kiedy program odmawia? Stan liczy się na koniec roku, bo od 2027 r. zmienia się stawka nadwyżki punktu 4."
+dzien = "koniec_okresu"
+
+[pola]
+rok = "rok podatkowy, od i do"
+ryczalt = "suma ryczałtu przed doliczeniami, w złotych"
+przychod_razem = "przychód razem po zatorach, podstawa podziału ryczałtu na kraje, w złotych"
+punkt4_dzialalnosci = "krajowy przychód punktu 4 z działalności w roku, w złotych"
+punkt4_najmu = "krajowy przychód punktu 4 z najmu prywatnego w roku, w złotych"
+limit_malzonkow = "oświadczenie małżonków z art. 12 ust. 6, zmienia limit punktu 4 tylko przy najmie"
+kraje = "przychody zagraniczne: kraj, metoda, źródło, przychód, punkt 4, podatek zapłacony, raj i punkt4_powiazany"
+
+[kwoty]
+doliczenie = "Doliczenie z wyłączenia"
+odliczenie_zagraniczne = "Odliczenie podatku zapłaconego za granicą"
+abolicja = "Ulga abolicyjna"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, ryczałtu nie liczy się"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, liczy się u wspólnika"
+"ryczalt.zagranica_brak_kraju" = "metoda odliczenia, a nie wiadomo, czy kraj jest na liście szkodliwej konkurencji podatkowej"
+"ryczalt.zagranica_powiazany" = "od 2027 r. przychód punktu 4 od podmiotu powiązanego, a pole jest puste albo prawdziwe"

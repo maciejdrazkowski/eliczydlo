@@ -1,0 +1,67 @@
+opis = "Oświadczenie wspólnika za pierwszy rok ryczałtu: termin do końca pierwszego miesiąca roku wypada w niedzielę 31.01.2027, więc przechodzi na poniedziałek 1.02.2027."
+na_dzien = 2027-01-01
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OSWIADCZENIE"
+zdarzenie = 2027-01-01
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28s ust. 1"
+cytat = "w terminie do końca pierwszego miesiąca każdego roku podatkowego"
+tekst = "DU-1992-86.tj-2026-554.txt:3921"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "miesiecy"
+klucz = "cit.estonski_termin_oswiadczenia"
+czesc = "miesiecy_po"
+wartosc = "0"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "cit.estonski_termin_oswiadczenia"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "OSWIADCZENIE"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2027-01-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-02-01
+podstawy = [2]
+
+[ustalenia]
+termin = 2027-02-01
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

@@ -1,0 +1,150 @@
+opis = "Wzorzec 2.03.2026, zgłoszona 8.03.2026: termin 9.03.2026, w terminie."
+na_dzien = 2026-03-02
+brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+firma = "Alfa Sp. z o.o."
+siedziba = "Miastowo"
+przedmiot = "Produkcja testowych elementów"
+czas_oznaczony = false
+kapital = "5000.00"
+udzial = "50.00"
+forma = "S24"
+umowa = 2026-03-02
+zgloszono = 2026-03-08
+podpisali_wszyscy = true
+
+[[fakt]]
+id = "liczba"
+klucz = "rdzen.termin_zgloszenia_spolki_s24"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [5]
+
+[[rachunek]]
+krok = "kapital"
+dzialanie = "przyjmij"
+z = ["dane.kapital"]
+wynik = "5000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "przyjmij"
+z = ["dane.udzial"]
+wynik = "50.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podpisali_wszyscy"
+dzialanie = "przyjmij"
+z = ["dane.podpisali_wszyscy"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "braki_umowy"
+dzialanie = "ustal"
+z = ["dane.firma", "dane.siedziba", "dane.przedmiot", "dane.czas_oznaczony", "dane.kapital", "dane.udzial"]
+wynik = "brak"
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "ustal"
+z = ["dane.forma"]
+wynik = "wzorzec w systemie teleinformatycznym"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatnik_cit_od"
+dzialanie = "ustal"
+z = ["dane.umowa"]
+wynik = 2026-03-02
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "termin_zgloszenia"
+dzialanie = "przesun:DNI"
+z = ["dane.umowa", "fakt.liczba"]
+wynik = 2026-03-09
+podstawy = [5]
+
+[[rachunek]]
+krok = "zgloszono_po_umowie"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.zgloszono", "dane.umowa"]
+wynik = true
+podstawy = [6]
+
+[[rachunek]]
+krok = "zgloszono_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zgloszono", "krok.termin_zgloszenia"]
+wynik = true
+podstawy = [6, 5]
+
+[[rachunek]]
+krok = "stan"
+dzialanie = "ustal"
+z = ["na_dzien", "krok.zgloszono_w_terminie"]
+wynik = "W_ORGANIZACJI"
+podstawy = [7, 6]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 157 § 1"
+cytat = "Umowa spółki z ograniczoną odpowiedzialnością powinna określać:"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 157(1) § 1"
+cytat = "Umowa spółki z ograniczoną odpowiedzialnością może być zawarta również przy wykorzystaniu wzorca umowy."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 161"
+cytat = "Z chwilą zawarcia umowy spółki z ograniczoną odpowiedzialnością powstaje spółka z ograniczoną odpowiedzialnością w organizacji."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 169 § 2"
+cytat = "W przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy, termin, o którym mowa w § 1, wynosi 7 dni."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 169 § 1"
+cytat = "Jeżeli zawiązanie spółki nie zostało zgłoszone do sądu rejestrowego w terminie sześciu miesięcy od dnia zawarcia umowy spółki albo jeżeli postanowienie sądu odmawiające zarejestrowania stało się prawomocne, umowa spółki ulega rozwiązaniu."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 163 pkt 5"
+cytat = "Do powstania spółki z ograniczoną odpowiedzialnością wymaga się:"
+
+[wynik]
+"kapital" = "5000.00"
+"udzial" = "50.00"
+
+[ustalenia]
+"braki_umowy" = "brak"
+"forma" = "wzorzec w systemie teleinformatycznym"
+"podatnik_cit_od" = 2026-03-02
+"termin_zgloszenia" = 2026-03-09
+"zgloszono_po_umowie" = true
+"zgloszono_w_terminie" = true
+"stan" = "W_ORGANIZACJI"
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

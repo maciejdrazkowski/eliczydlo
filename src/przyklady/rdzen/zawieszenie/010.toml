@@ -1,0 +1,84 @@
+opis = "Spółka cywilna, zawieszają wszyscy wspólnicy 1.03.2026 do 1.04.2026: 31 dni."
+na_dzien = 2026-03-01
+brak = ["dzien_wniosku"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+dzien_wznowienia = 2026-04-01
+wszyscy_wspolnicy = true
+
+[[fakt]]
+id = "minimum"
+klucz = "rdzen.zawieszenie_minimum_dni"
+wartosc = "30"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "wszyscy_wspolnicy"
+dzialanie = "przyjmij"
+z = ["dane.wszyscy_wspolnicy"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["dane.dzien_wznowienia"]
+wynik = 2026-03-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "dni"
+z = ["na_dzien", "krok.ostatni_dzien"]
+wynik = "31"
+podstawy = [2]
+
+[[rachunek]]
+krok = "rdzen.zawieszenie_minimum_dni"
+dzialanie = "przyjmij"
+z = ["fakt.minimum"]
+wynik = "30"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dosc_dlugie"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.dlugosc", "krok.rdzen.zawieszenie_minimum_dni"]
+wynik = true
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 24 ust. 7"
+cytat = "do dnia poprzedzającego dzień wznowienia wykonywania działalności gospodarczej"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 23 ust. 1"
+cytat = "Przedsiębiorca wpisany do Centralnej Ewidencji i Informacji o Działalności Gospodarczej może zawiesić wykonywanie działalności gospodarczej na czas nieokreślony albo określony, niekrótszy jednak niż 30 dni."
+
+[wynik]
+"dlugosc" = "31"
+"rdzen.zawieszenie_minimum_dni" = "30"
+
+[ustalenia]
+"ostatni_dzien" = 2026-03-31
+"dosc_dlugie" = true
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

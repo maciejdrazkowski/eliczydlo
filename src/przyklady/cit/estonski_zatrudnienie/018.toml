@@ -1,0 +1,416 @@
+opis = "Mały podatnik w pierwszym roku: 9 386,28 zł, próg równy, jedna osoba: spełnia."
+na_dzien = 2027-12-31
+brak = ["rok_od_rozpoczecia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+rok_do = 2027-12-31
+pierwszy_rok_ryczaltu = true
+maly = true
+dni_z_3_etatami = "0"
+dni_z_1_etatem = "0"
+etaty_na_koniec = "0"
+etaty_na_koniec_poprzedniego = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-01-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-02-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-03-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-04-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-05-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-06-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-07-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-08-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-09-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-10-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-11-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-12-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "9386.28"
+osoby_praca = "0"
+osoby_inne = "1"
+osoby_razem = "1"
+
+[[pominiete]]
+pole = "pierwszy_rok_ryczaltu"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "maly"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "dni_z_3_etatami"
+powod = "czyta się tylko poza pierwszym roku małego podatnika ryczałtu"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec_poprzedniego"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[fakt]]
+id = "etaty_dni"
+klucz = "cit.estonski_etaty_dni"
+wartosc = "300"
+podstawy = [1]
+
+[[fakt]]
+id = "przecietne"
+klucz = "cit.przecietne_wynagrodzenie_iii_kwartalu"
+wartosc = "9386.28"
+dzien = 2027-01-01
+podstawy = [2]
+
+[[fakt]]
+id = "krotnosc_maly"
+klucz = "cit.estonski_krotnosc_maly"
+wartosc = "1"
+podstawy = [3]
+
+[[fakt]]
+id = "osoby_maly"
+klucz = "cit.estonski_osoby_maly"
+wartosc = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "start_dzialalnosci"
+dzialanie = "ustal"
+z = ["dane.rok_od"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "dwanascie_miesiecy"
+dzialanie = "ustal"
+z = ["dane.rok_od", "dane.rok_do"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_etatow"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.dni_z_1_etatem", "fakt.etaty_dni"]
+wynik = false
+podstawy = [1, 6]
+
+[[rachunek]]
+krok = "uproszczony_prog_wydatkow"
+dzialanie = "iloczyn"
+z = ["fakt.przecietne", "fakt.krotnosc_maly"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_01"
+dzialanie = "mniejsza"
+z = ["dane.miesiace.0.wynagrodzenia_inne", "dane.miesiace.1.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_02"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_01", "dane.miesiace.2.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_03"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_02", "dane.miesiace.3.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_04"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_03", "dane.miesiace.4.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_05"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_04", "dane.miesiace.5.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_06"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_05", "dane.miesiace.6.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_07"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_06", "dane.miesiace.7.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_08"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_07", "dane.miesiace.8.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_09"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_08", "dane.miesiace.9.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki_10"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_09", "dane.miesiace.10.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najnizsze_wydatki"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najnizsze_wydatki_10", "dane.miesiace.11.wynagrodzenia_inne"]
+wynik = "9386.28"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_wydatki_wystarczaja"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.uproszczony_najnizsze_wydatki", "krok.uproszczony_prog_wydatkow"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_01"
+dzialanie = "mniejsza"
+z = ["dane.miesiace.0.osoby_inne", "dane.miesiace.1.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_02"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_01", "dane.miesiace.2.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_03"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_02", "dane.miesiace.3.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_04"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_03", "dane.miesiace.4.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_05"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_04", "dane.miesiace.5.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_06"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_05", "dane.miesiace.6.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_07"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_06", "dane.miesiace.7.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_08"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_07", "dane.miesiace.8.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_09"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_08", "dane.miesiace.9.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob_10"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_09", "dane.miesiace.10.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_najmniej_osob"
+dzialanie = "mniejsza"
+z = ["krok.uproszczony_najmniej_osob_10", "dane.miesiace.11.osoby_inne"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uproszczony_osoby_wystarczaja"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.uproszczony_najmniej_osob", "fakt.osoby_maly"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["krok.uproszczony_wydatki_wystarczaja", "krok.uproszczony_osoby_wystarczaja"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.spelniony"]
+wynik = "wynagrodzenia"
+podstawy = [3]
+
+[ustalenia]
+start_dzialalnosci = false
+dwanascie_miesiecy = true
+dni_etatow = false
+spelniony = true
+sposob = "wynagrodzenia"
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty, niebędące udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, przez okres co najmniej 300 dni w roku podatkowym"
+
+[[podstawa]]
+eli = "MP/2026/1032"
+jednostka = "obwieszczenie o przeciętnym wynagrodzeniu"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2026 r. wyniosło 9386,28 zł."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 3 pkt 2"
+cytat = "uznaje się za spełniony, jeżeli mały podatnik ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzenia na rzecz zatrudnionej na podstawie umowy innej niż umowa o pracę co najmniej 1 osoby fizycznej"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 2 pkt 2"
+cytat = "warunek, o którym mowa w ust. 1 pkt 3, nie dotyczy roku rozpoczęcia tej działalności i 2 lat podatkowych bezpośrednio po nim następujących"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez co najmniej 82 % dni przypadających w roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 3 pkt 1"
+cytat = "uznaje się za spełniony, jeżeli mały podatnik zatrudnia na podstawie umowy o pracę co najmniej 1 osobę w przeliczeniu na pełne etaty"

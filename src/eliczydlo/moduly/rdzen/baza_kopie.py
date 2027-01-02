@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 # Usługa wysyłki zapisuje w dzienniku cele, do których kopia doszła, także przy nieudanej próbie.
 # Wpis wysyłki w tabeli nie ma pola na cel, więc lista czyta cele z tego zapisu.
 OPERACJA_WYNIKU_WYSYLKI = "rdzen.kopia_wyslij_wynik"
+# Zamiar idzie do dziennika przed siecią. Bez wyniku po nim wysyłka została przerwana i nie wiadomo, co doszło.
+OPERACJA_ZAMIARU_WYSYLKI = "rdzen.kopia_wyslij_zamiar"
 
 
 def ostatnia_proba_kopii(k: Kontekst, rodzaj: RodzajKopii) -> WpisKopii | None:
@@ -32,6 +34,31 @@ def zrzuty_udane(conn: sqlite3.Connection) -> tuple[WpisKopii, ...]:
         (RodzajKopii.ZRZUT.value,),
     ).fetchall()
     return tuple(_wpis(wiersz) for wiersz in wiersze)
+
+
+def zamiary_bez_wyniku(conn: sqlite3.Connection) -> frozenset[int]:
+    """Numery kopii, których wysyłka zapisała zamiar, ale nie zapisała wyniku."""
+    wiersze: list[tuple[int]] = conn.execute(
+        "SELECT z.wiersz_id FROM dziennik_zdarzen AS z "
+        "WHERE z.tabela = 'kopia_zapasowa' AND z.operacja = ? AND NOT EXISTS ("
+        "SELECT 1 FROM dziennik_zdarzen AS w WHERE w.id_polecenia = z.id_polecenia AND w.operacja = ?)",
+        (OPERACJA_ZAMIARU_WYSYLKI, OPERACJA_WYNIKU_WYSYLKI),
+    ).fetchall()
+    return frozenset(wiersz[0] for wiersz in wiersze)
+
+
+def ostatnie_pliki_przerwane(conn: sqlite3.Connection, zamiar: str, wynik: str) -> bool:
+    """Czy ostatni zamiar wysyłki plików nie ma wyniku. Wtedy nie wiadomo, które katalogi doszyły do celów.
+
+    Nazwy zapisów podaje wołający, bo one leżą w usłudze plików, a ta czyta dziennik kopii.
+    """
+    wiersz = conn.execute(
+        "SELECT 1 FROM dziennik_zdarzen AS z WHERE z.operacja = ? AND z.id = "
+        "(SELECT MAX(id) FROM dziennik_zdarzen WHERE operacja = ?) AND NOT EXISTS ("
+        "SELECT 1 FROM dziennik_zdarzen AS w WHERE w.id_polecenia = z.id_polecenia AND w.operacja = ?)",
+        (zamiar, zamiar, wynik),
+    ).fetchone()
+    return wiersz is not None
 
 
 def wysylki_celow(conn: sqlite3.Connection) -> tuple[tuple[str | None, str | None], ...]:

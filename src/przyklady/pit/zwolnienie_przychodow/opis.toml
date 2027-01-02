@@ -1,0 +1,24 @@
+pytanie = "Ile przychodów z działalności jest zwolnionych w roku z tytułu powrotu, rodziny z czworgiem dzieci albo wieku seniora, i ile zostaje z limitu 85 528 zł? Stan liczy się na 31 grudnia roku albo na ostatni dzień okresu."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+przychody = "przychody z działalności w roku, każdy z datą, kwotą, licznikiem i mianownikiem udziału"
+zwolnione_u_platnikow = "kwota przychodów zwolnionych u płatników w roku, od zera"
+powrot = "tytuł powrotu: rok przeniesienia miejsca zamieszkania, czy od następnego roku, warunki z art. 21 ust. 43"
+rodzina = "tytuł rodziny: liczba dzieci według art. 21 ust. 1 pkt 153"
+senior = "tytuł seniora: płeć, data urodzenia, ubezpieczenie i pobieranie świadczenia"
+
+[kwoty]
+zwolnione_powrot = "Zwolnione z tytułu powrotu"
+zwolnione_rodzina = "Zwolnione z tytułu rodziny"
+zwolnione_senior = "Zwolnione z tytułu seniora"
+zwolnione_dzialalnosc = "Zwolnione z działalności razem"
+limit_pozostaly = "Limit pozostały po zwolnieniach"
+
+[ustalenia]
+prawo = "Zwolnienie przysługuje choć z jednego tytułu"
+wiek = "Dzień ukończenia wieku seniora"
+
+[odmowy]
+"pit.zwolnienie_brak_odpowiedzi" = "tytuł zależy od odpowiedzi, a brakuje jej w polu"
+"pit.zwolnienie_u_platnikow_ponad_limit" = "kwota zwolniona u płatników jest większa od rocznego limitu"

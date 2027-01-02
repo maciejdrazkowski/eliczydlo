@@ -21,6 +21,7 @@ from eliczydlo.moduly.cit.podstawy import (
     CIT_28J_1_2_G,
     CIT_28J_1_3_A,
     CIT_28J_1_3_B,
+    CIT_28J_1_3_B_NOWE,
     CIT_28J_1_4,
     CIT_28J_1_5,
     CIT_28J_1_6,
@@ -295,7 +296,8 @@ def _wydatki(r: Rachunek, d: DaneZatrudnienia, okres: Okres) -> bool:
         krotnosc="cit.estonski_krotnosc",
         osoby="cit.estonski_osoby",
         z_umowa_o_prace=z_umowa_o_prace,
-        przepisy=(CIT_28J_1_3_B,),
+        # Od nowego brzmienia próg czyta także art. 2 pkt 15 lit. a DU/2026/1585.
+        przepisy=(CIT_28J_1_3_B, CIT_28J_1_3_B_NOWE) if z_umowa_o_prace else (CIT_28J_1_3_B,),
     )
 
 

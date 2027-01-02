@@ -1,0 +1,44 @@
+opis = "JDG kończy działalność bez wpisu i bez sprawozdania: żadnego terminu."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+ma_wpis = false
+sklada_sprawozdanie = false
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 60 ust. 1"
+cytat = "w terminie 14 dni od dnia trwałego zaprzestania wykonywania tej działalności, do złożenia marszałkowi województwa wniosku o wykreślenie z rejestru"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 76 ust. 3"
+cytat = "W przypadku trwałego zaprzestania wykonywania działalności przedsiębiorca sporządza i składa sprawozdania, o których mowa w art. 73, art. 74a i art. 75, w terminie 7 dni od dnia zaprzestania wykonywania tej działalności."
+
+[[rachunek]]
+krok = "wykreslic"
+dzialanie = "ustal"
+z = ["dane.ma_wpis"]
+wynik = "brak wpisu"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zlozyc_sprawozdanie"
+dzialanie = "ustal"
+z = ["dane.sklada_sprawozdanie"]
+wynik = "nie składa"
+podstawy = [2]
+
+[ustalenia]
+wykreslic = "brak wpisu"
+zlozyc_sprawozdanie = "nie składa"
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

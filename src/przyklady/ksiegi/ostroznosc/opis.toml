@@ -1,0 +1,15 @@
+pytanie = "Czy jednostka może zrezygnować z zasady ostrożności przy wycenie, a jeśli tak, czy rezygnacja jest warunkowa do zamknięcia roku?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rezygnuje = "czy jednostka chce zrezygnować z zasady ostrożności"
+kategoria = "kategoria jednostki: mikro, mała, średnia, duża albo pozostała; brak, gdy jeszcze nie jest znana"
+
+[kwoty]
+
+[ustalenia]
+warunkowo = "rezygnacja zależy od kategorii i zostaje warunkowa do zamknięcia roku"
+
+[odmowy]
+"ksiegi.nie_prowadzi_ksiag" = "Firma prowadzi KPiR albo ewidencję ryczałtu, więc zasada ostrożności z ksiąg rachunkowych jej nie dotyczy"
+"ksiegi.ostroznosc_wymagana" = "Spółka kapitałowa albo jednostka poza mikro i małą chce zrezygnować z zasady ostrożności"

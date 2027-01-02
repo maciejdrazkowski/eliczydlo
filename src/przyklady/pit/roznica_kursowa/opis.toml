@@ -1,0 +1,38 @@
+pytanie = "Jaka dodatnia albo ujemna różnica kursowa powstaje między kursem początkowym a kursem zapłaty, i czy kurs zapłaty odbiega od kursu średniego NBP o więcej niż 5 %?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "PRZYCHOD, KOSZT, SRODKI_WLASNE, KREDYT_UDZIELONY albo KREDYT_OTRZYMANY: od tego zależy, która wartość jest wyższa"
+waluta = "kod waluty; w rachunku nie wchodzi, bo kwota w złotych nie ma różnicy"
+kwota_wal = "kwota w walucie objęta zapłatą"
+kurs_poczatkowy = "kurs z dnia ujęcia: kurs, dzień, źródło i numer tabeli NBP"
+kurs_zaplaty = "kurs z dnia zapłaty: kurs, dzień, źródło i numer tabeli NBP"
+sredni_nbp_zaplaty = "średni kurs NBP z dnia zapłaty do porównania kursu faktycznego; brak, gdy nie pobrano"
+
+[kwoty]
+kwota_waluta = "Kwota w walucie"
+kurs_poczatkowy = "Kurs początkowy"
+kurs_zaplaty = "Kurs zapłaty"
+wartosc_poczatkowa_surowa = "Wartość początkowa przed zaokrągleniem"
+wartosc_zaplaty_surowa = "Wartość w dniu zapłaty przed zaokrągleniem"
+wartosc_poczatkowa = "Wartość początkowa"
+wartosc_zaplaty = "Wartość w dniu zapłaty"
+roznica_dodatnia = "Dodatnia różnica kursowa"
+roznica_ujemna = "Ujemna różnica kursowa"
+sredni_nbp = "Kurs średni NBP z dnia zapłaty"
+odchylenie = "Dopuszczalne odchylenie"
+gorna = "Górna granica"
+dolna = "Dolna granica"
+
+[ustalenia]
+dodatnia = "Różnica jest dodatnia albo zerowa"
+kurs_za_wysoki = "Kurs wyższy od średniego o więcej niż 5 %"
+kurs_za_niski = "Kurs niższy od średniego o więcej niż 5 %"
+
+[odmowy]
+"pit.roznica_waluta_pln" = "kwota jest w złotych, przy złotych nie ma różnic kursowych"
+"pit.roznica_kwota_niedodatnia" = "kwota w walucie nie jest większa od zera"
+"pit.roznica_kurs_niedodatni" = "któryś kurs nie jest większy od zera"
+"pit.roznica_brak_tabeli_nbp" = "kurs średni NBP nie ma numeru tabeli"
+"pit.roznica_poczatkowy_nie_sredni" = "przychód albo koszt ujęto nie po kursie średnim NBP"
+"pit.roznica_brak_sredniego" = "kurs zapłaty jest faktyczny, a nie podano średniego kursu NBP z dnia zapłaty"

@@ -1,0 +1,46 @@
+opis = "Punkty 1 i 2: 17 % z punktu 1 to wyższa z podanych stawek."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P1", "P2"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[[fakt]]
+id = "k_1"
+klucz = "ryczalt.stawka_zastepcza/1/stawka"
+wartosc = "0.17"
+podstawy = [1]
+
+[[fakt]]
+id = "k_2"
+klucz = "ryczalt.stawka_zastepcza/2/stawka"
+wartosc = "0.15"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "wieksza"
+z = ["fakt.k_1", "fakt.k_2"]
+wynik = "0.17"
+podstawy = [1]
+
+[wynik]
+stawka = "0.17"
+
+[ustalenia]
+kilka_stawek = true
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

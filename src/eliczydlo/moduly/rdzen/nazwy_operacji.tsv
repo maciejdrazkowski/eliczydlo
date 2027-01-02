@@ -477,6 +477,13 @@ zwolnienie_sme_rezygnacja	Zrezygnowano ze zwolnienia SME	stara	nie
 zwolnienie_sme_uprzednie_powiadomienie	Zapisano uprzednie powiadomienie o zwolnieniu SME	stara	nie	
 zwolnienie_sme_zapisane	Zapisano zwolnienie SME	stara	nie	
 zwrot_rr_w_koszcie	Ujęto zwrot RR w kosztach	stara	nie	
+bank.rachunek_dodaj	Dodaj rachunek	nowa	nie	
+bank.rachunek_domyslny	Ustaw domyślny rachunek	nowa	nie	
+bank.rachunek_przywroc	Przywróć rachunek	nowa	nie	
+bank.rachunek_wycofaj	Wycofaj rachunek	nowa	nie	
+bank.rachunek_zmien	Zmień nazwę i walutę rachunku	nowa	nie	
+bank.rachunek_zus_ustaw	Rachunek składkowy ZUS	nowa	nie	
+bank.rachunki	Rachunki	nowa	nie	
 cit.pozyczka_dodaj	Dodaj pożyczkę	nowa	nie	
 cit.pozyczka_uproszczona	Pożyczka niskiej wartości	nowa	nie	
 cit.pozyczka_wycofaj	Wycofaj pożyczkę	nowa	nie	
@@ -486,13 +493,19 @@ cit.profil_zapisz	Ustawienia CIT od dnia	nowa	nie
 cit.rok_opisz	Odpowiedzi o roku podatkowym	nowa	nie	
 cit.rok_pokaz	Rok podatkowy	nowa	nie	
 cit.uslugi_niskiej_wartosci	Usługi niskiej wartości	nowa	nie	
+doradca.pomysl	Pokaż pomysł	nowa	nie	
+doradca.pomysly	Sprawdź pomysł	nowa	nie	
+faktury.kara_oblicz	Kara za fakturę poza KSeF	nowa	nie	
 faktury.komunikat_cofnij	Cofnij komunikat KSeF	nowa	nie	
 faktury.komunikat_dodaj	Dodaj komunikat KSeF	nowa	nie	
 faktury.komunikat_zakoncz	Zakończ komunikat KSeF	nowa	nie	
 faktury.komunikaty	Komunikaty KSeF	nowa	nie	
+faktury.sankcja_oblicz	Dodatkowe zobowiązanie nabywcy za paragon bez numeru	nowa	nie	
+ksiegi.inwentaryzacja_odstapienie	Odstąpienie od inwentaryzacji	nowa	nie	
 ksiegi.konta	Plan kont	nowa	nie	
 ksiegi.konto_dodaj	Dodaj konto	nowa	nie	
 ksiegi.konto_zmien	Zmień konto	nowa	nie	
+ksiegi.obowiazek_ksiag	Obowiązek prowadzenia ksiąg	nowa	nie	
 ksiegi.okres_otworz	Otwórz rok obrotowy	nowa	nie	
 ksiegi.okres_usun	Usuń rok obrotowy	nowa	nie	
 ksiegi.okres_zakoncz	Zakończ rok obrotowy	nowa	nie	
@@ -502,33 +515,63 @@ ksiegi.plan_wzorcowy	Wczytaj plan wzorcowy	nowa	nie
 ksiegi.polityka	Polityka rachunkowości	nowa	nie	
 ksiegi.polityka_dokument	Dokumentacja polityki rachunkowości	nowa	nie	
 ksiegi.polityka_ustal	Ustal politykę rachunkowości	nowa	nie	
+ordynacja.czynny_zal	Czynny żal przy czynie z Kodeksu karnego skarbowego	nowa	nie	
 ordynacja.decyzja_dodaj	Zapisz decyzję organu	nowa	nie	
 ordynacja.decyzja_wycofaj	Wycofaj decyzję organu	nowa	nie	
 ordynacja.decyzje	Decyzje organu	nowa	nie	
+ordynacja.dlug_handlowy	Odsetki i rekompensata w transakcji handlowej	nowa	nie	
 ordynacja.forma_zaplaty	Forma zapłaty	nowa	nie	
+ordynacja.interpretacja_dodaj	Dodaj wniosek o interpretację	nowa	nie	
+ordynacja.interpretacja_uzupelnij	Uzupełnij wniosek o interpretację	nowa	nie	
+ordynacja.interpretacja_wycofaj	Wycofaj wniosek o interpretację	nowa	nie	
+ordynacja.interpretacja_zamknij	Zamknij wniosek o interpretację	nowa	nie	
+ordynacja.interpretacje	Wnioski o interpretację	nowa	nie	
+ordynacja.kalendarz_ics	Kalendarz terminów	nowa	nie	
+ordynacja.kontrola_kas_dodaj	Dodaj kontrolę celno-skarbową	nowa	nie	
+ordynacja.kontrola_kas_uzupelnij	Uzupełnij kontrolę	nowa	nie	
+ordynacja.kontrola_kas_wycofaj	Wycofaj kontrolę	nowa	nie	
+ordynacja.kontrola_kas_zakoncz	Zakończ kontrolę	nowa	nie	
+ordynacja.kontrole_kas	Kontrole celno-skarbowe	nowa	nie	
+ordynacja.korekta_organu	Korekta organu bez odsetek	nowa	nie	
 ordynacja.koszty_egzekucji	Koszty egzekucji	nowa	nie	
 ordynacja.milczace_umorzenie	Milczące załatwienie wniosku o umorzenie	nowa	nie	
+ordynacja.monitoring_potwierdz	Potwierdź monitoring	nowa	nie	
+ordynacja.odpowiedz_dowod	Dowód otrzymania odpowiedzi	nowa	nie	
 ordynacja.odsetki	Odsetki za zwłokę	nowa	nie	
 ordynacja.odsetki_stale	Odsetki stałe	nowa	nie	
 ordynacja.odsetki_ustawowe	Odsetki ustawowe za opóźnienie	nowa	nie	
 ordynacja.oprocentowanie	Oprocentowanie nadpłaty	nowa	nie	
+ordynacja.pisma	Pisma od organów	nowa	nie	
+ordynacja.pismo_automatyczne	Pismo automatyczne w e-US	nowa	nie	
+ordynacja.pismo_odbierz	Dzień odbioru pisma	nowa	nie	
+ordynacja.pismo_odpowiedz	Zapisz odpowiedź na pismo	nowa	nie	
+ordynacja.pismo_wycofaj	Wycofaj wpis pisma albo odpowiedzi	nowa	nie	
+ordynacja.pismo_zalatw	Załatw pismo bez odpowiedzi	nowa	nie	
+ordynacja.pismo_zapisz	Zapisz pismo od organu	nowa	nie	
 ordynacja.postepowania	Kontrole i postępowania	nowa	nie	
 ordynacja.postepowanie_dodaj	Dodaj kontrolę albo postępowanie	nowa	nie	
 ordynacja.postepowanie_doreczenie	Zapisz doręczenie zawiadomienia	nowa	nie	
 ordynacja.postepowanie_wycofaj	Wycofaj wpis	nowa	nie	
 ordynacja.postepowanie_wznow	Wznów wpis	nowa	nie	
 ordynacja.postepowanie_zakoncz	Zakończ wpis	nowa	nie	
+ordynacja.prog_wykroczenia	Próg wykroczenia skarbowego	nowa	nie	
 ordynacja.prolongacyjna	Opłata prolongacyjna	nowa	nie	
 ordynacja.sprawozdanie_oznacz	Zapisz odpowiedź o sprawozdaniu o terminach zapłaty	nowa	nie	
+ordynacja.sprawy_roczne	Sprawy roczne	nowa	nie	
 ordynacja.stawka_odsetek	Rodzaj stawki odsetek	nowa	nie	
 ordynacja.termin_cofnij	Cofnij oznaczenie terminu	nowa	nie	
 ordynacja.termin_zachowany	Termin zachowany przy piśmie	nowa	nie	
 ordynacja.termin_zalatw	Oznacz termin jako wykonany	nowa	nie	
 ordynacja.termin_zaplaty_sprawdz	Termin zapłaty w umowie	nowa	nie	
 ordynacja.terminy	Terminy	nowa	nie	
+ordynacja.widelki_kary	Widełki kary za czyn skarbowy	nowa	nie	
 ordynacja.wplata_dane	Dane wpłaty na mikrorachunek	nowa	nie	
+ordynacja.wplata_po_akceptacji	Wpłata po akceptacji pisma	nowa	nie	
 ordynacja.wspolnik_vat_zapisz	Rejestracja VAT wspólnika	nowa	nie	
+ordynacja.zadanie_jpk	Żądanie JPK	nowa	nie	
 ordynacja.zaliczenie	Zaliczenie wpłaty	nowa	nie	
+ordynacja.zgoda_e_us_wycofaj	Wycofanie zgody w e-US	nowa	nie	
+ordynacja.zgoda_e_us_zapisz	Zgoda na doręczenia w e-US	nowa	nie	
 pcc.czynnosc_wycofaj	Wycofaj czynność	nowa	nie	
 pcc.czynnosc_zapisz	Zapisz czynność	nowa	nie	
 pcc.czynnosci	Czynności cywilnoprawne	nowa	nie	
@@ -560,6 +603,7 @@ pit.rehabilitacja_dodaj	Dodaj wydatek na ulgę rehabilitacyjną	nowa	nie
 pit.rozliczenie_kosztow_zapisz	Rozliczenie kosztów w KPiR	nowa	nie	
 pit.ulga_abolicyjna	Ulga abolicyjna	nowa	nie	
 pit.uproszczona_podstawa_zapisz	Podstawa zaliczek uproszczonych	nowa	nie	
+pit.wierzytelnosc_nabyta	Nabyta wierzytelność	nowa	nie	
 pit.wydatek_koszt	Czy wydatek jest kosztem	nowa	nie	
 pit.zaliczki_dane_zapisz	Dane zaliczek kwartalnych	nowa	nie	
 pit.zeznanie_kwota_cofnij	Cofnij kwotę zeznania	nowa	nie	
@@ -575,21 +619,33 @@ przeniesienie.zatwierdz	Zgoda na raport	nowa	nie
 rdzen.aport_dochod	Aport: dochód z wniesienia wkładu	nowa	nie	
 rdzen.aport_wyrownanie	Aport: wyrównanie zawyżonego wkładu	nowa	nie	
 rdzen.baza_aktualizuj	Aktualizuj bazę	nowa	nie	
+rdzen.baza_sprawdz	Sprawdź bazę	nowa	nie	
 rdzen.bdo_sprawdz	Obowiązki BDO	nowa	nie	
 rdzen.bdo_zakonczenie	Zakończenie działalności w BDO	nowa	nie	
 rdzen.bdo_zlozone	Złożono sprawozdanie BDO	nowa	nie	
+rdzen.decyzja_termin	Termin decyzji o odpowiedzialności osoby trzeciej	nowa	nie	
 rdzen.firma_pokaz	Firma	nowa	nie	
 rdzen.firma_zaloz	Załóż firmę	nowa	nie	
+rdzen.firma_zmiane_wycofaj	Wycofaj zmianę danych firmy	nowa	nie	
+rdzen.firma_zmiany	Zmiany w firmie	nowa	nie	
 rdzen.firma_zmien	Zmień dane firmy	nowa	nie	
 rdzen.forma_zmien	Zmień formę opodatkowania i księgę	nowa	nie	
+rdzen.gotowka_sprawdz	Gotówka a obowiązek AML	nowa	nie	
+rdzen.gus_zrodlo	Dane kontrahentów z GUS	nowa	nie	
 rdzen.haslo_zapisz	Zapisz hasło	nowa	nie	
+rdzen.historia	Historia zdarzeń	nowa	nie	
+rdzen.historia_eksport	Eksport dziennika	nowa	nie	
 rdzen.kontrahenci	Kontrahenci	nowa	nie	
 rdzen.kontrahent_dodaj	Dodaj kontrahenta	nowa	nie	
+rdzen.kontrahent_pobierz	Pobierz dane kontrahenta z REGON	nowa	nie	
 rdzen.kontrahent_przywroc	Przywróć kontrahenta	nowa	nie	
 rdzen.kontrahent_wycofaj	Wycofaj kontrahenta	nowa	nie	
 rdzen.kontrahent_zmien	Zmień kontrahenta	nowa	nie	
 rdzen.kopia	Kopia bazy	nowa	nie	
+rdzen.kopia_sprawdz	Sprawdź kopię	nowa	nie	
+rdzen.kopia_sprawdz_plik	Sprawdź plik kopii	nowa	nie	
 rdzen.kopia_wyslij	Wyślij kopię	nowa	nie	
+rdzen.kopia_wyslij_potwierdz	Wyślij kopię	nowa	nie	
 rdzen.kopia_zrob	Zrób kopię	nowa	nie	
 rdzen.kopie	Kopie ksiąg	nowa	nie	
 rdzen.kurs_cofnij	Cofnij kurs NBP	nowa	nie	
@@ -597,13 +653,23 @@ rdzen.kurs_pobierz	Pobierz kurs z NBP	nowa	nie
 rdzen.kurs_wpisz	Wpisz kurs ręcznie	nowa	nie	
 rdzen.kursy	Kursy NBP	nowa	nie	
 rdzen.motyw_ustaw	Motyw	nowa	nie	
+rdzen.niewyplacalnosc_sprawdz	Niewypłacalność dłużnika	nowa	nie	
+rdzen.niewyplacalnosc_zamknij	Zamknij ostrzeżenie o niewypłacalności	nowa	nie	
+rdzen.niewyplacalnosc_zapisz	Zapisz ostrzeżenie o niewypłacalności	nowa	nie	
+rdzen.o_programie	O programie	nowa	nie	
 rdzen.odpad_wycofaj	Wycofaj wpis odpadu	nowa	nie	
 rdzen.odpad_zapisz	Dodaj odpad do ewidencji	nowa	nie	
 rdzen.odpowiedzialnosc_po_przeksztalceniu	Odpowiedzialność wspólników po przekształceniu	nowa	nie	
+rdzen.odpowiedzialnosc_sprawdz	Odpowiedzialność członków zarządu	nowa	nie	
 rdzen.osoba_przywroc	Przywróć osobę	nowa	nie	
 rdzen.osoba_wycofaj	Wycofaj osobę	nowa	nie	
 rdzen.osoba_zapisz	Zapisz osobę	nowa	nie	
 rdzen.osoby	Osoby firmy	nowa	nie	
+rdzen.pelnomocnictwo_oplata	Opłata za pełnomocnictwo	nowa	nie	
+rdzen.pkd_sprawdz	Kod PKD 2007	nowa	nie	
+rdzen.pliki_ponow	Ponów zapis plików	nowa	nie	
+rdzen.pliki_stan	Brakujące pliki	nowa	nie	
+rdzen.pliki_wyslij	Wyślij pliki	nowa	nie	
 rdzen.podzial_spolki_plan	Plan podziału spółki	nowa	nie	
 rdzen.polaczenie_plan	Plan połączenia spółek	nowa	nie	
 rdzen.przeksztalcenie_plan	Plan przekształcenia spółki	nowa	nie	
@@ -611,6 +677,9 @@ rdzen.przepis_pokaz	Pokaż przepis	nowa	nie
 rdzen.przepisy_braki	Braki przepisów	nowa	nie	
 rdzen.regon_sprawdz	Sprawdź REGON	nowa	nie	
 rdzen.skroty_ustaw	Skróty klawiszowe	nowa	nie	
+rdzen.srodowisko_oblicz	Opłata za środowisko	nowa	nie	
+rdzen.srodowisko_zapisz	Zapisz opłaty za środowisko	nowa	nie	
+rdzen.srodowisko_zlozone	Złożono wykaz opłaty za środowisko	nowa	nie	
 rdzen.umowa_spolki_zapisz	Umowa spółki	nowa	nie	
 rdzen.urzad_zmien	Zmień urząd skarbowy	nowa	nie	
 rdzen.warunki_przeksztalcenia_jdg	Warunki przekształcenia działalności	nowa	nie	
@@ -625,9 +694,13 @@ rdzen.wspolnik_zapisz	Zapisz wspólników	nowa	nie
 rdzen.wycena_likwidacyjna	Wycena likwidacyjna	nowa	nie	
 rdzen.wystapienie_cofnij	Cofnij wystąpienie	nowa	nie	
 rdzen.wysylki	Wysyłki	nowa	nie	
+rdzen.wznow	Wznowienie działalności	nowa	nie	
 rdzen.zawiazanie	Zawiązanie spółki	nowa	nie	
 rdzen.zawiazanie_wycofaj	Wycofaj dane zawiązania	nowa	nie	
 rdzen.zawiazanie_zapisz	Dane zawiązania	nowa	nie	
+rdzen.zawies	Zawieszenie działalności	nowa	nie	
+rdzen.zawieszenia	Zawieszenia działalności	nowa	nie	
+rdzen.zawieszenie_wycofaj	Wycofaj zawieszenie	nowa	nie	
 rdzen.zbycie_po_przeksztalceniu	Zbycie udziałów po przekształceniu	nowa	nie	
 rdzen.zdarzenia	Zdarzenia firmy	nowa	nie	
 rdzen.zdarzenie_cofnij	Wycofaj	nowa	nie	
@@ -637,22 +710,37 @@ rdzen.zlozenie_cofnij	Cofnij złożenie	nowa	nie
 rdzen.zlozenie_odnotuj	Odnotuj złożenie	nowa	nie	
 rdzen.zlozenie_status	Zmień status złożenia	nowa	nie	
 rdzen.zmiana_sprawdz	Sprawdź zgłoszenie zmiany	nowa	nie	
+ryczalt.decyzja_organu_zapisz	Zapisz decyzję organu o ryczałcie z art. 17	nowa	nie	
+ryczalt.nabywca_uzupelnij	Uzupełnij nabywcę	nowa	nie	
 ryczalt.odliczenie_zapisz	Zapisz odliczenie od przychodu	nowa	nie	
 ryczalt.przychod_dodaj	Nowy przychód	nowa	nie	
+ryczalt.przychod_popraw	Popraw wpis	nowa	nie	
+ryczalt.przychod_zmniejsz	Zmniejsz przychód	nowa	nie	
+ryczalt.sankcja_pokaz	Ryczałt od przychodu spoza ewidencji	nowa	nie	
 ryczalt.zagranica_cofnij	Cofnij dochód z zagranicy	nowa	nie	
 ryczalt.zagranica_zapisz	Dochód z zagranicy	nowa	nie	
 vat.import_sprawdz	Sprawdź import towarów w deklaracji	nowa	nie	
 vat.korekta_pojazdu_policz	Policz korektę pojazdu	nowa	nie	
 vat.kurs_zasada_zmien	Zmień kurs do VAT	nowa	nie	
+vat.limit	Limit zwolnienia z VAT	nowa	nie	
 vat.pojazd_vat26_zapisz	Zapisz dzień złożenia VAT-26	nowa	nie	
 vat.pojazd_zapisz	Zapisz pojazd	nowa	nie	
 vat.pojazd_zmiana	Zmień przeznaczenie pojazdu	nowa	nie	
 vat.pojazdy	Samochody i udział VAT	nowa	nie	
+vat.powrot	Powrót do zwolnienia z VAT	nowa	nie	
+vat.prezenty	Prezenty osób w roku	nowa	nie	
 vat.proporcja_policz	Policz proporcję	nowa	nie	
 vat.proporcja_zapisz	Zapisz proporcję	nowa	nie	
+vat.przekazanie_cofnij	Cofnij nieodpłatne przekazanie	nowa	nie	
+vat.przekazanie_dodaj	Zapisz nieodpłatne przekazanie	nowa	nie	
 vat.przelew_ocen	Oceń przelew na rachunek spoza wykazu	nowa	nie	
 vat.przyczyna_utraty_zapisz	Zapisz przyczynę utraty zwolnienia	nowa	nie	
 vat.rachunek_banku_zapisz	Zapisz oświadczenie banku o rachunku	nowa	nie	
+vat.rozpoczecie_zapisz	Zapisz dzień pierwszej sprzedaży	nowa	nie	
+vat.sprzedaz_bez_faktur_zapisz	Zapisz sprzedaż bez faktur	nowa	nie	
+vat.sprzedaz_oznacz	Oznacz rodzaj sprzedaży w limicie	nowa	nie	
+vat.sprzedaz_oznaczenie_cofnij	Cofnij oznaczenie sprzedaży	nowa	nie	
+vat.sprzedaz_roku_zapisz	Zapisz sumę sprzedaży za rok	nowa	nie	
 vat.status_zmien	Zmień status VAT	nowa	nie	
 vat.ue_wyjasnij	Zapisz wyjaśnienie do VAT-UE	nowa	nie	
 vat.vat_r_termin	Sprawdź zgłoszenie VAT-R	nowa	nie	
@@ -662,3 +750,6 @@ vat.wylaczenia_zapisz	Zapisz wyłączenie ze zwolnienia	nowa	nie
 vat.zdarzenie_zapisz	Zapisz zdarzenie VAT-R	nowa	nie	
 vat.zgloszenie_odnotuj	Odnotuj złożenie VAT-R albo VAT-Z	nowa	nie	
 vat.zmiana_danych	Sprawdź zmianę danych VAT	nowa	nie	
+zus.korekta_sprawdz	Sprawdź korektę dokumentów ZUS	nowa	nie	
+zus.przedawnienie_pokaz	Przedawnienie składek	nowa	nie	
+zus.zwrot_pokaz	Zwrot składek	nowa	nie	

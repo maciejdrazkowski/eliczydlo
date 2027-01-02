@@ -45,7 +45,7 @@ def test_zus_001_i_002_maja_pelna_liste_kodow_odmow() -> None:
 
 
 def test_vat_001_nie_pokazuje_slowa_przekracza_z_opisu_przykladu() -> None:
-    p, wydruk = _wydruk("vat", "zwolnienie_limit", "001")
+    p, wydruk = _wydruk("vat", "zwolnienie_limit_wzorzec", "001")
     assert "przekracza" in p.opis  # warunek testu: opis przykładu ma to słowo
     assert re.search(r"\bprzekracza\b", wydruk) is None
     # Klucz ze słownika zawiera ten rdzeń słowa, ale to inne słowo i jest dozwolony.
@@ -53,7 +53,7 @@ def test_vat_001_nie_pokazuje_slowa_przekracza_z_opisu_przykladu() -> None:
 
 
 def test_vat_001_nie_pokazuje_jednostek_z_podstaw_przykladu() -> None:
-    _, wydruk = _wydruk("vat", "zwolnienie_limit", "001")
+    _, wydruk = _wydruk("vat", "zwolnienie_limit_wzorzec", "001")
     # „art. 113 ust. 1” jest w tekście opisu reguły (ustalenie `zwolnienie`), więc wydruk go
     # pokazuje. Sprawdza się tylko jednostki z podstaw przykładu, których opis nie cytuje.
     for jednostka in ("art. 113 ust. 1a", "art. 113 ust. 5", "art. 5"):
@@ -61,7 +61,7 @@ def test_vat_001_nie_pokazuje_jednostek_z_podstaw_przykladu() -> None:
 
 
 def test_vat_001_wypisuje_nazwy_aktow_bez_jednostek() -> None:
-    _, wydruk = _wydruk("vat", "zwolnienie_limit", "001")
+    _, wydruk = _wydruk("vat", "zwolnienie_limit_wzorzec", "001")
     sekcja = wydruk.split("akty:\n", 1)[1].split("skrot:", 1)[0]
     assert sekcja == "  DU/2004/535\n  DU/2026/1270\n"
 
@@ -77,7 +77,7 @@ def test_pit_001_nie_pokazuje_zaliczki_6021() -> None:
     [
         ("zus", "podstawa_preferencyjna", "001"),
         ("zus", "podstawa_preferencyjna", "002"),
-        ("vat", "zwolnienie_limit", "001"),
+        ("vat", "zwolnienie_limit_wzorzec", "001"),
         ("pit", "zaliczka_skala", "001"),
     ],
 )

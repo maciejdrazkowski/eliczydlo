@@ -1,0 +1,94 @@
+opis = "Środek wytworzony we własnym zakresie bez numeru, rodzaju dokumentu i daty wpisany 31.12.2025 r. wchodzi do wykazu."
+na_dzien = 2025-12-31
+brak = ["wartosc_z_art_22g_ust_10", "numer_dokumentu", "rodzaj_dokumentu", "data_uzyskania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+sposob = "WYTWORZENIE"
+niematerialny = false
+amortyzowany = true
+przyjeto = 2025-12-20
+wprowadzono = 2025-12-31
+okreslenie = "Stół warsztatowy"
+kst = "300"
+wartosc_poczatkowa = "5000.00"
+stawka_amortyzacji = "0.20"
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 10 ust. 1 pkt 1"
+cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 8 ust. 2"
+cytat = "Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o ustawy o podatku dochodowym."
+
+[[okres]]
+id = "pelne"
+klucz = "ryczalt.wykaz_pelne_dane"
+wartosc = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelne"
+dzialanie = "przyjmij"
+z = ["okres.pelne"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "podlega"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa", "dane.niematerialny", "dane.amortyzowany"]
+wynik = true
+podstawy = [2]
+
+[[pominiete]]
+pole = "sposob"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "stawka_amortyzacji"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+podlega = true
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

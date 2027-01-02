@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.cit.operacje_amortyzacja import OPERACJE_AMORTYZACJA, OperacjaAmortyzacja
+from eliczydlo.moduly.cit.operacje_dokumentacja_tp import OPERACJE_DOKUMENTACJI_TP, OperacjaDokumentacjiTp
 from eliczydlo.moduly.cit.operacje_pozyczki import OPERACJE_POZYCZKI, OperacjaPozyczki
 from eliczydlo.moduly.cit.operacje_rok import OPERACJE_ROK, OperacjaRok
 from eliczydlo.moduly.cit.operacje_roznice import OPERACJE_ROZNICE, OperacjaRoznice
@@ -11,7 +12,14 @@ from eliczydlo.moduly.cit.operacje_uproszczenia_tp import OPERACJE as OPERACJE_U
 from eliczydlo.moduly.cit.operacje_uproszczenia_tp import OperacjaUproszczen
 
 OPERACJE: tuple[
-    OperacjaPozyczki | OperacjaUproszczen | OperacjaRok | OperacjaStawka | OperacjaAmortyzacja | OperacjaRoznice, ...
+    OperacjaPozyczki
+    | OperacjaUproszczen
+    | OperacjaRok
+    | OperacjaStawka
+    | OperacjaAmortyzacja
+    | OperacjaRoznice
+    | OperacjaDokumentacjiTp,
+    ...,
 ] = (
     *OPERACJE_POZYCZKI,
     *OPERACJE_AMORTYZACJA,
@@ -19,4 +27,5 @@ OPERACJE: tuple[
     *OPERACJE_ROK,
     *OPERACJE_STAWKA,
     *OPERACJE_ROZNICE,
+    *OPERACJE_DOKUMENTACJI_TP,
 )

@@ -1,0 +1,24 @@
+pytanie = "Ile przychodu ryczałtu zwalnia się w okresie z limitu 85 528 zł i jak dzieli się zwolnienie między części z wagą? Stan liczy się na koniec okresu, bo zwolnienie narasta od początku roku."
+dzien = "koniec_okresu"
+
+[pola]
+okres = "okres rozliczeniowy: od i do, w którym liczy się zwolnienie"
+czesci = "części przychodu ryczałtu: kod, źródło, stawka i przychód części, w złotych"
+zwolnione_narastajaco = "zwolnione od początku roku do końca okresu, po zmniejszeniach z ewidencji, w złotych"
+zwolnione_wczesniej = "ta sama kwota na koniec poprzedniego okresu roku; w styczniu, w I kwartale i w rocznym okresie zero"
+wagi = "przychód każdej części, który mógł być zwolniony, w kolejności części; części z najmu mają zero"
+
+[kwoty]
+zwolnione = "Zwolnienie w okresie"
+"po_zwolnieniu.D_30" = "Przychód po zwolnieniu: D_30"
+"po_zwolnieniu.D_85" = "Przychód po zwolnieniu: D_85"
+"po_zwolnieniu.D_120" = "Przychód po zwolnieniu: D_120"
+"po_zwolnieniu.D_170" = "Przychód po zwolnieniu: D_170"
+"po_zwolnieniu.N_85" = "Przychód po zwolnieniu: N_85"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, ryczałtu nie liczy się"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, zwolnienie liczy się u wspólnika"

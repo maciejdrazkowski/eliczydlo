@@ -1,0 +1,39 @@
+opis = "Brak odpowiedzi na pytanie o przyczynę APTEKA: ryczałt nie liczy się bez tej odpowiedzi."
+na_dzien = 2027-03-03
+brak = ["byla_rok_wczesniej", "tylko_energia_oze", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "APTEKA"
+dzien = 2027-03-03
+
+[odmowa]
+kod = "ryczalt.brak_odpowiedzi"
+pole = "byla_rok_wczesniej"
+z = ["dane.byla_rok_wczesniej"]
+podstawy = [1]
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 3 lit. a"
+cytat = "a) prowadzenia aptek,"
+

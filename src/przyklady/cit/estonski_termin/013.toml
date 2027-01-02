@@ -1,0 +1,87 @@
+opis = "Rozdysponowanie z 31.12.2027 i zdarzenie przyspieszające 31.03.2028 w dniu terminu: zdarzenie nie jest przed terminem, termin zostaje 31.03.2028."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ROZDYSPONOWANIE"
+zdarzenie = 2027-12-31
+zdarzenie_przyspieszajace = 2028-03-31
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28t ust. 1 pkt 2"
+cytat = "do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym dokonano w całości lub w części wypłaty tego dochodu"
+tekst = "DU-1992-86.tj-2026-554.txt:3932"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28t ust. 3"
+cytat = "termin zapłaty tego ryczałtu upływa z dniem poprzedzającym dzień zaistnienia jednego z tych zdarzeń"
+tekst = "DU-1992-86.tj-2026-554.txt:3937"
+
+[[fakt]]
+id = "miesiecy"
+klucz = "cit.estonski_termin_rozdysponowania"
+czesc = "miesiecy_po"
+wartosc = "3"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "cit.estonski_termin_rozdysponowania"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ROZDYSPONOWANIE"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2028-03-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_nastepny"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2028-03-31
+podstawy = [2]
+
+[[rachunek]]
+krok = "przed_terminem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.zdarzenie_przyspieszajace", "krok.termin_ustawowy"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "ustal"
+z = ["krok.przed_terminem", "krok.termin_nastepny"]
+wynik = 2028-03-31
+podstawy = [1, 2]
+
+[ustalenia]
+termin = 2028-03-31
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

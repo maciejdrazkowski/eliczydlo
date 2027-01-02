@@ -1,0 +1,15 @@
+pytanie = "Do kiedy trzeba odpowiedzieć na pismo organu, gdy termin liczy się od dnia doręczenia? Stan liczy się na dzień doręczenia z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+doreczono = "dzień doręczenia pisma"
+jednostka = "DNI albo MIESIACE"
+liczba = "liczba dni albo miesięcy terminu podana w piśmie"
+
+[kwoty]
+
+[ustalenia]
+odpowiedz_do = "ostatni dzień terminu odpowiedzi"
+
+[odmowy]
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"

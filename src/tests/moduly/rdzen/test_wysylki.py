@@ -27,6 +27,7 @@ from eliczydlo.moduly.rdzen.dane_zlozenia import (
 from eliczydlo.silnik.baza.obliczenie import KwotaZapisana
 from eliczydlo.silnik.baza.plik import zapisz_plik
 from eliczydlo.silnik.dziennik import wpisy_polecenia
+from eliczydlo.silnik.dziennik import zapisz as zapisz_wpis_dziennika
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -65,6 +66,10 @@ def _plik(k: Kontekst) -> int:
             k.katalog_plikow,
             id_polecenia=ID_POLECENIA_TESTOWY,
             teraz=k.zegar.teraz(),
+        )
+        # Plik bez wpisu dziennika tego polecenia wycofuje blok, więc wpis idzie w tym samym bloku.
+        zapisz_wpis_dziennika(
+            replace(k, id_polecenia=ID_POLECENIA_TESTOWY), "rdzen.plik_testowy", "plik", zapisany.id, None, None
         )
     return zapisany.id
 

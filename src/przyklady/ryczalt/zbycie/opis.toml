@@ -1,0 +1,29 @@
+pytanie = "Jaki przychód z odpłatnego zbycia składnika majątku wchodzi do ryczałtu i jaką stawką, a kiedy zbycie jest poza ryczałtem? Stan liczy się na dzień zbycia."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj składnika: RUCHOMY, PRAWO_LUB_NIERUCHOMOSC albo MIESZKALNY"
+grupa = "grupa składnika: SRODEK_TRWALY, NISKOCENNY, KROTKOTRWALY, SPOLDZIELCZE_UZYTKOWE albo PO_LEASINGU"
+przychod = "przychód ze zbycia w złotych, bez groszy po przecinku"
+wartosc_poczatkowa = "wartość początkowa składnika z art. 22g PIT; brak, gdy nie podano"
+wycofano = "dzień wycofania składnika z działalności; brak, gdy składnika nie wycofano"
+nabyto = "dzień nabycia, a dla rzeczy po leasingu dzień nabycia na własność; brak, gdy nie podano"
+
+[kwoty]
+przychod_zbycia = "przychód objęty ryczałtem; zero, gdy zbycie jest poza ryczałtem"
+stawka = "stawka ryczałtu od przychodu ze zbycia"
+
+[ustalenia]
+sposob = "sposób opodatkowania: ryczalt, art_30e albo poza_ryczaltem"
+punkt = "punkt ewidencji, według którego liczy się stawka: PUNKT_7 albo ZBYCIE_PRAW"
+przed_uplywem = "zbycie mieszkania nastąpiło przed upływem pięciu lat"
+niskocenny_wylaczony = "wartość początkowa nie przekracza 1500 zł, więc składnik jest poza ryczałtem"
+nabyte_przed_2022 = "rzecz po leasingu nabyta do 31.12.2021 r."
+szesc_lat_trwa = "od pierwszego dnia miesiąca po wycofaniu do zbycia nie upłynęło sześć lat"
+
+[odmowy]
+"ryczalt.brak_daty_nabycia" = "mieszkanie albo rzecz po leasingu bez daty nabycia"
+"ryczalt.brak_wartosci_poczatkowej" = "składnik niskocenny bez wartości początkowej"
+"ryczalt.inna_ksiega" = "firma nie prowadzi ewidencji przychodów ryczałtu"
+"ryczalt.kwota_niedodatnia" = "przychód z zbycia równy zeru albo ujemny"
+"ryczalt.zbycie_niespojne" = "rodzaj składnika nie pasuje do grupy"

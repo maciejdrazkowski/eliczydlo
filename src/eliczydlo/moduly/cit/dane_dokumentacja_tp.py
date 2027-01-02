@@ -94,7 +94,8 @@ class DodajTransakcjeTp:
     powiazany: bool
     raj: bool | None
     zwolnienie: bool
-    podstawa_zwolnienia: str
+    # Brak podstawy i pusty tekst znaczą to samo, bo pole nieobowiązkowe bez wpisu przychodzi jako None.
+    podstawa_zwolnienia: str | None
 
 
 @dataclass(frozen=True, slots=True)

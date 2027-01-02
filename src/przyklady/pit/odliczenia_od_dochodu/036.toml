@@ -1,0 +1,60 @@
+opis = "Pożytek 500 zł bez odpowiedzi, czy obdarowany jest wyłączony: odmowa."
+na_dzien = 2026-12-31
+brak = ["internet_pierwszy_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwiazki = "0"
+internet = "0"
+dochod = "100000.00"
+darowizny = [{ rodzaj = "POZYTEK", kwota = "500.00", w_kosztach = false }]
+
+[[pominiete]]
+pole = "dochod"
+powod = "Odmowa wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 2c"
+cytat = "składek członkowskich zapłaconych na rzecz związków zawodowych, w wysokości nieprzekraczającej w roku podatkowym kwoty 840 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 6a"
+cytat = "wydatków ponoszonych przez podatnika z tytułu użytkowania sieci Internet, w wysokości nieprzekraczającej w roku podatkowym kwoty 760 zł"
+
+[[fakt]]
+id = "zwiazki_limit"
+klucz = "pit.zwiazki_limit"
+wartosc = "840"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwiazki"
+dzialanie = "mniejsza"
+z = ["dane.zwiazki", "fakt.zwiazki_limit"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "internet"
+dzialanie = "zero"
+z = ["dane.internet"]
+wynik = "0"
+podstawy = [2]
+
+[odmowa]
+kod = "pit.darowizna_brak_odpowiedzi"
+pole = "darowizny.0.obdarowany_wylaczony"
+z = ["dane.darowizny.0.kwota"]
+podstawy = []
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

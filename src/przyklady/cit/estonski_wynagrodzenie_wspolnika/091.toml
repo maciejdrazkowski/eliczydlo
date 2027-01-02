@@ -1,0 +1,38 @@
+opis = "Spółka cywilna z wynagrodzeniem wspólnika: ryczałt od dochodów spółek jej nie dotyczy, program odmawia."
+na_dzien = 2027-12-31
+brak = []
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+rok_od = 2027-01-01
+wyplacono = "50000.00"
+srednie_u_podatnika = "12000.00"
+
+[[pominiete]]
+pole = "rok_od"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "wyplacono"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "srednie_u_podatnika"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = []
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

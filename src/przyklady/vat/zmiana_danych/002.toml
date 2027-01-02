@@ -1,0 +1,69 @@
+opis = "Zarejestrowany zwolniony zmienia dane spoza NIP w sobotę 24.04.2027: termin 7 dni wypada 1.05 (sobota, święto), przesunięty na 4.05.2027."
+na_dzien = 2027-04-24
+dni_wolne = [2027-05-03]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = true
+tylko_dane_z_nip = false
+zmiana_urzedu = false
+
+[[fakt]]
+id = "termin"
+klucz = "vat.vat_r_zmiana_danych"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Jeżeli dane zawarte w zgłoszeniu rejestracyjnym ulegną zmianie, podatnik jest obowiązany zgłosić zmianę do naczelnika urzędu skarbowego w terminie 7 dni, licząc od dnia, w którym nastąpiła zmiana."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[rachunek]]
+krok = "vat.vat_r_zmiana_danych.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.termin"]
+wynik = 2027-05-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.vat_r_zmiana_danych"
+dzialanie = "nastepny_roboczy"
+z = ["krok.vat.vat_r_zmiana_danych.ustawowy"]
+wynik = 2027-05-04
+podstawy = [2]
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "aktualizacja VAT-R"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "aktualizacja VAT-R"
+"vat.vat_r_zmiana_danych" = 2027-05-04
+"vat.vat_r_zmiana_danych.ustawowy" = 2027-05-01
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

@@ -1,0 +1,54 @@
+opis = "Styczeń 2027 r.: nie ma przeciętnego wynagrodzenia z IV kwartału 2026 r., więc program odmawia przepisy.brak_wartosci."
+na_dzien = 2027-01-31
+brak = ["poprzedni_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2027-01-01
+do = 2027-01-31
+
+[dane.biezace]
+przychody = "40000.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "biezace"
+powod = "Ten wynik nie czyta przychodów do progów, więc przychody bieżące nie wchodzą do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.miesiac.od"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "MP/2026/117"
+jednostka = "poz. 117"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale w 2025 r. wyniosło 9228,64 zł."
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

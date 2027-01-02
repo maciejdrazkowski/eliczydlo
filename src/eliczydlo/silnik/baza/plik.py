@@ -16,7 +16,13 @@ from pathlib import Path
 
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.pliki import Plik
-from eliczydlo.silnik.transakcja import po_zatwierdzeniu, transakcja, wymagaj_aktywnej
+from eliczydlo.silnik.transakcja import (
+    granica_wpisow,
+    po_zatwierdzeniu,
+    przed_zatwierdzeniem,
+    transakcja,
+    wymagaj_aktywnej,
+)
 
 log = logging.getLogger(__name__)
 
@@ -35,9 +41,17 @@ def zapisz_plik(
     id_polecenia: str,
     teraz: datetime,
 ) -> ZapisanyPlik:
+    """Zapisuje plik w bieżącym bloku. Wpis polecenia `id_polecenia` musi powstać w tym bloku, po tym wywołaniu.
+
+    Wpis z wcześniejszego zatwierdzenia tego numeru polecenia się nie liczy.
+    Bez wpisu w tym bloku blok się wycofuje razem z plikiem, także gdy plik jest już na dysku.
+    """
     wymagaj_aktywnej(conn, "zapisz_plik")
     sha256 = hashlib.sha256(plik.tresc).hexdigest()
     utworzono = chwila_utc(teraz)
+    # Liczy się wpis o numerze większym od granicy bloku, czyli dopisany w tym bloku, przed albo po tym wywołaniu.
+    # Starszy wpis tego numeru polecenia to już zatwierdzona księga i nie może zastąpić wpisu bloku.
+    granica = granica_wpisow(conn)
     istniejacy: tuple[int, str, str | None] | None = conn.execute(
         "SELECT id, klucz, sciezka FROM plik WHERE sha256 = ?", (sha256,)
     ).fetchone()
@@ -53,11 +67,17 @@ def zapisz_plik(
             )
         sciezka_istniejaca = Path(sciezka_zapisana)
         if not sciezka_istniejaca.is_file() or _czeka_na_zapis(conn, sciezka_istniejaca):
-            _zapisz_oczekujacy(conn, id_polecenia, sciezka_istniejaca, plik.tresc, utworzono)
+            przed_zatwierdzeniem(
+                conn,
+                lambda: _zapisz_oczekujacy(conn, id_polecenia, granica, sciezka_istniejaca, plik.tresc, utworzono),
+            )
             po_zatwierdzeniu(
                 conn,
                 lambda: _zapisz_na_dysku(conn, plik.tresc, sciezka_istniejaca),
             )
+        else:
+            # Plik jest na dysku, więc nic nie zapisujemy, ale brak wpisu w tym bloku i tak wycofa blok.
+            przed_zatwierdzeniem(conn, lambda: _potwierdz_wpis(conn, id_polecenia, granica))
         return ZapisanyPlik(id=plik_id, klucz=klucz)
     klucz = secrets.token_hex(16)
     sciezka = katalog / klucz
@@ -69,8 +89,12 @@ def zapisz_plik(
     nowe_id = kursor.lastrowid
     if nowe_id is None:
         raise RuntimeError("SQLite nie zwrócił numeru zapisanego pliku.")
-    # Treść czeka w bazie od razu, w tej samej transakcji co wpis, więc przerwanie między zatwierdzeniem a zapisem na dysku nie gubi pliku.
-    _zapisz_oczekujacy(conn, id_polecenia, sciezka, plik.tresc, utworzono)
+    # Wiersz czekający powstaje przed zatwierdzeniem, bo wpis dziennika tego polecenia dopiero wtedy jest w bloku.
+    # Treść siedzi w bazie w tej samej transakcji co wpis, więc przerwanie przed zapisem na dysku nie gubi pliku.
+    przed_zatwierdzeniem(
+        conn,
+        lambda: _zapisz_oczekujacy(conn, id_polecenia, granica, sciezka, plik.tresc, utworzono),
+    )
     # Dysk idzie dopiero po zatwierdzeniu, żeby zapis pliku nie wycofywał księgi.
     po_zatwierdzeniu(
         conn,
@@ -98,14 +122,18 @@ def plik_po_kluczu(conn: sqlite3.Connection, klucz: str) -> tuple[str, str, str 
 
 
 def _zapisz_oczekujacy(
-    conn: sqlite3.Connection, id_polecenia: str, sciezka: Path, tresc: bytes, utworzono: str
+    conn: sqlite3.Connection, id_polecenia: str, granica: int, sciezka: Path, tresc: bytes, utworzono: str
 ) -> None:
     kursor = conn.execute(
         "INSERT INTO plik_oczekujacy (dziennik_id, sciezka, bajty, utworzono) VALUES (?, ?, ?, ?)",
-        (_ostatni_wpis(conn, id_polecenia), str(sciezka), tresc, utworzono),
+        (_ostatni_wpis(conn, id_polecenia, granica), str(sciezka), tresc, utworzono),
     )
     if kursor.lastrowid is None:
         raise RuntimeError("SQLite nie zwrócił numeru oczekującego pliku.")
+
+
+def _potwierdz_wpis(conn: sqlite3.Connection, id_polecenia: str, granica: int) -> None:
+    _ostatni_wpis(conn, id_polecenia, granica)
 
 
 def _czeka_na_zapis(conn: sqlite3.Connection, sciezka: Path) -> bool:
@@ -146,11 +174,12 @@ def _zapisz(tresc: bytes, sciezka: Path) -> None:
         raise
 
 
-def _ostatni_wpis(conn: sqlite3.Connection, id_polecenia: str) -> int:
+def _ostatni_wpis(conn: sqlite3.Connection, id_polecenia: str, granica: int) -> int:
     wiersz: tuple[int | None] = conn.execute(
-        "SELECT MAX(id) FROM dziennik_zdarzen WHERE id_polecenia = ?", (id_polecenia,)
+        "SELECT MAX(id) FROM dziennik_zdarzen WHERE id_polecenia = ? AND id > ?", (id_polecenia, granica)
     ).fetchone()
     if wiersz[0] is None:
-        # Plik bez wpisu w księdze to błąd programu. Każdy zapis ma wpis w tej samej transakcji.
+        # Plik bez wpisu w tym bloku to błąd programu. Wpis z wcześniejszego zatwierdzenia nie wystarcza,
+        # bo blok z plikiem ma się wtedy wycofać razem z księgą.
         raise ValueError(f"Brak wpisu dziennika dla polecenia {id_polecenia}.")
     return wiersz[0]

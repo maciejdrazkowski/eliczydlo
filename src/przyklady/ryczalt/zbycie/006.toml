@@ -1,0 +1,104 @@
+opis = "Ruchomy składnik wycofany w 2021 r. i sprzedany 1.02.2027 r. nadal wchodzi do ryczałtu po 3 %, bo sześć lat kończy się tego dnia."
+na_dzien = 2027-02-01
+brak = ["wartosc_poczatkowa", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+przychod = "1000.00"
+wycofano = 2021-01-15
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. f"
+cytat = "z odpłatnego zbycia ruchomych składników majątku wykorzystywanych w pozarolniczej działalności gospodarczej, nawet jeżeli przed zbyciem zostały wycofane z tej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7"
+cytat = "7) 3,0 % przychodów:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 4"
+cytat = "Terminy określone w latach kończą się z upływem tego dnia w ostatnim roku, który odpowiada początkowemu dniowi terminu"
+
+[[fakt]]
+id = "lata_wycofania"
+klucz = "ryczalt.zbycie_wycofanego_lata"
+wartosc = "6"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_7"
+wartosc = "0.03"
+podstawy = [2]
+
+[[rachunek]]
+krok = "poczatek_okresu"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["dane.wycofano"]
+wynik = 2021-02-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_szesciu_lat"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek_okresu", "fakt.lata_wycofania"]
+wynik = 2027-02-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "szesc_lat_trwa"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_szesciu_lat"]
+wynik = true
+podstawy = [3, 1]
+
+[[rachunek]]
+krok = "punkt"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa"]
+wynik = "PUNKT_7"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.03"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.punkt"]
+wynik = "ryczalt"
+podstawy = [1]
+
+[wynik]
+przychod_zbycia = "1000.00"
+stawka = "0.03"
+
+[ustalenia]
+punkt = "PUNKT_7"
+sposob = "ryczalt"
+szesc_lat_trwa = true
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

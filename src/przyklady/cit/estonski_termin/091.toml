@@ -1,0 +1,32 @@
+opis = "Spółka cywilna rozliczająca dochód u wspólników: ryczałt od dochodów spółek jej nie dotyczy, termin nie istnieje i program odmawia."
+na_dzien = 2027-01-01
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "ZAWIADOMIENIE"
+zdarzenie = 2027-01-01
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem klucza terminu, rodzaj nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "zdarzenie"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = []
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

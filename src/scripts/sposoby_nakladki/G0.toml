@@ -1,0 +1,130 @@
+# Nakładka sposobów G001 do G015 (partia 1, krok N15-3-4). Decyzje autora: sprawdzono przepisy na 2027-01-02.
+
+[G001]
+sprawdzono = 2027-01-02
+dotyczy_opis = "Sp. z o.o. na CIT 9% lub 19% (na estońskim w granicach limitu). Członek zarządu bez innych dochodów na skali albo z małym etatem. Status VAT bez znaczenia."
+ile_daje = "Z 100 000 zł zysku przed CIT 9% dywidenda daje 73 710 zł na rękę: CIT 9%, potem PIT 19%. Pensja z powołania nie płaci składek społecznych, ale płaci 9% zdrowotnej i PIT ze skali (12% albo 32%), więc wynik zależy od innych dochodów. Pensji program tu nie liczy."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }, { klucz = "rdzen.zdrowotna_stawka" }, { klucz = "pit.skala_stawka_i" }, { klucz = "pit.skala_stawka_ii" }] }
+na_2027 = "BEZ ZMIAN dla PIT i zdrowotnej z powołania. Na estońskim CIT od 2027 szersza definicja ukrytego zysku (DU 2026 poz. 1585, art. 28m ust. 3)."
+zmiana_2027_sprawdzona = true
+[[G001.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G002]
+sprawdzono = 2027-01-02
+ile_daje = "Przy 250 zł miesięcznie zdrowotna wynosi 22,50 zł (9%), na rękę zostaje 227,50 zł, a rocznie 270 zł zdrowotnej. Minimalna zdrowotna z JDG na skali to 432,54 zł miesięcznie."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "rdzen.zdrowotna_stawka" }, { klucz = "zus.skladka_zdrowotna_minimum" }] }
+[[G002.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G003]
+sprawdzono = 2027-01-02
+zdanie = "Mikroetat daje NFZ i ubezpieczenie za 9% zdrowotnej od pensji na 1/16 etatu, ale tylko gdy praca jest prawdziwa, podporządkowana i nie jesteś jedynym ani prawie jedynym wspólnikiem."
+ile_daje = "Pensja na 1/16 etatu przy minimalnym wynagrodzeniu 4950 zł to 309,38 zł brutto. Od niej idzie 9% zdrowotnej, czyli 27,84 zł miesięcznie. Składki społeczne zależą od stawek i są liczone osobno."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "rdzen.minimalne_wynagrodzenie" }, { klucz = "rdzen.zdrowotna_stawka" }] }
+na_2027 = "BEZ ZMIAN zasad składek. Minimalne wynagrodzenie 4950 zł, więc 1/16 to 309,38 zł."
+[[G003.warunek]]
+numer = 4
+poczatek = "Wynagrodzenie jest co najmniej proporcjo"
+tekst = "Wynagrodzenie jest co najmniej proporcjonalne do minimalnego wynagrodzenia za 1/16 etatu."
+[[G003.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G004]
+sprawdzono = 2027-01-02
+ile_daje = "Dywidenda z tego samego zysku przed CIT 9% zostawia 73,71% zysku: ze 100 000 zł zysku przed CIT zostaje 73 710 zł po PIT 19%. Etat płaci składki pracodawcy i pracownika oraz zdrowotną, więc przy zwykłych kwotach zostaje mniej. Konkretnej pensji program tu nie liczy."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }] }
+co_mowia_zle = "Nie jest prawdą, że etat jest zawsze niedopuszczalny. Przy zwykłych kwotach netto z etatu zwykle wychodzi mniej niż dywidenda z tego samego kosztu, bo dochodzą pełne składki."
+[[G004.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G005]
+sprawdzono = 2027-01-02
+ile_daje = "60 000 zł rocznie bez innych dochodów i kosztów: zdrowotna 9% to 5400 zł, PIT 12% minus kwota zmniejszająca 3600 zł to 3600 zł, netto 51 000 zł. Dywidenda z zysku przed CIT 60 000 zł daje 44 226 zł."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "rdzen.zdrowotna_stawka" }, { klucz = "pit.skala_stawka_i" }, { klucz = "pit.skala_kwota_zmniejszajaca" }, { klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }] }
+[[G005.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G006]
+sprawdzono = 2027-01-02
+ile_daje = "Dywidenda z tego samego zysku przed CIT 9% daje 73 710 zł ze 100 000 zł, czyli 73,71%. Rada nadzorcza płaci od wynagrodzenia składki emerytalne i rentowe oraz zdrowotną, więc jej wynik na rękę jest niższy. Kwot dla rady program nie liczy."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }] }
+[[G006.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G007]
+sprawdzono = 2027-01-02
+ile_daje = "Bez innych dochodów zysk 100 000 zł przed CIT 9% daje 73 710 zł dywidendy na rękę. Jeśli wypłata zostanie uznana za zlecenie, dochodzą składki z odsetkami i zdrowotna, i cała przewaga może zniknąć."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }] }
+na_2027 = "BEZ ZMIAN dla art. 176 KSH w PIT i zdrowotnej (w aktach zmieniających DU 2026 poz. 1541 i 1585 art. 176 KSH nie występuje). Na estońskim CIT od 2027 szersza definicja ukrytego zysku (DU 2026 poz. 1585, art. 28m ust. 3)."
+zmiana_2027_sprawdzona = true
+co_mowia_zle = "\"Sposób bez składek\" bez zastrzeżeń jest nieprawdą: o wyniku decyduje faktyczny charakter czynności. Wyrok NSA z 2026 r. w sprawie VAT wymaga sprawdzenia przed użyciem."
+[[G007.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[G008]
+sprawdzono = 2027-01-02
+ile_daje = "Przy 120 000 zł z prawami autorskimi PIT wynosi 3 600 zł, na rękę 116 400 zł. Bez praw autorskich (koszt 20%) PIT wynosi 7 920 zł, na rękę 112 080 zł. Dywidenda z 120 000 zł zysku przed CIT daje 88 452 zł (CIT 9%) lub 78 732 zł (CIT 19%)."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.skala_stawka_i" }, { klucz = "pit.skala_kwota_zmniejszajaca" }, { klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }, { klucz = "pit.dywidenda_stawka" }] }
+[[G008.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G009]
+sprawdzono = 2027-01-02
+ile_daje = "Z dywidendy z 20 000 zł zysku przed CIT 9% zostaje 14 742 zł (73,71%). Przy prawach autorskich 50% przychodu jest kosztem, ale łączne koszty z tego tytułu nie mogą przekroczyć górnej granicy pierwszego przedziału skali (120 000 zł), więc wynik zależy od skali i innych dochodów."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }, { klucz = "pit.skala_prog" }] }
+
+[G010]
+sprawdzono = 2027-01-02
+ile_daje = "Sama dywidenda z 1 000 000 zł zysku przed CIT 9% to 262 900 zł podatków (26,29%). Faktura z JDG na ryczałcie 8,5% od 900 000 zł przychodu to 76 500 zł ryczałtu, ale JDG płaci też pełny ZUS i zdrowotną, których program tu nie liczy, więc przy małej sprzedaży się nie opłaca."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }, { klucz = "ryczalt.stawka_5" }] }
+co_mowia_zle = "Oszczędność z przykładu autora jest zawyżona, bo pomija stałe składki JDG i zdrowotną. Doradztwo zarządcze to stawka 15%, a zarządzanie spółką nie jest działalnością gospodarczą. Próg opłacalności nie jest stały, przy działającej JDG opłaca się dużo wcześniej."
+na_2027 = "Od 2027 (DU 2026 poz. 1585, art. 3 pkt 3): 15% ryczałtu od nadwyżki ponad 100 000 zł z podmiotu powiązanego (art. 12 ust. 1 pkt 4) oraz 17% od najmu i własności intelektualnej z podmiotu powiązanego (art. 12 ust. 1 pkt 1 lit. b). Stawka 8,5% do 100 000 zł nie zmienia się."
+zmiana_2027_sprawdzona = true
+[[G010.dotyczy]]
+forma = ["JDG"]
+
+[G011]
+sprawdzono = 2027-01-02
+dlaczego = "Układ jest legalny przy rynkowej cenie i prawdziwym handlu w JDG. Odsprzedaż kupionego, nieprzetworzonego towaru to handel ze stawką 3%, także gdy dostawcą jest własna spółka. Cena między spółką a JDG musi być rynkowa (art. 11c ust. 1 ustawy o CIT), a sztuczny podział może podważyć klauzula z art. 119a Ordynacji podatkowej."
+ile_daje = "Przykład: koszt spółki 100 000 zł, sprzedaż do JDG za 150 000 zł, JDG sprzedaje za 200 000 zł. Sama spółka bez JDG, sprzedająca za 200 000 zł, po CIT 9% i dywidendzie 19% zostawia 73 710 zł z zysku 100 000 zł. Układ z JDG na ryczałcie 3% i zdrowotną płaci w tym przykładzie więcej podatku niż sama spółka."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }, { klucz = "ryczalt.stawka_7" }] }
+na_2027 = "Stawka 3% od handlu bez zmian. Od 2027 (DU 2026 poz. 1585) wyższe stawki dla podmiotów powiązanych dotyczą wolnych zawodów, najmu, własności intelektualnej i nadwyżki ponad 100 000 zł, a nie handlu (art. 4 ust. 1 pkt 3 bez zmian)."
+zmiana_2027_sprawdzona = true
+[[G011.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G012]
+sprawdzono = 2027-01-02
+ile_daje = "Fikcyjne 60 000 zł rocznie: spółka płaci zlecenie jako koszt, a dziecko dostaje 60 000 zł. Te same 60 000 zł zysku wypłacone rodzicowi dywidendą (CIT 9%, PIT 19%) to 44 226 zł, czyli 15 774 zł mniej. Przy CIT 19% różnica wynosi 20 634 zł. Pieniądze są jednak dziecka, nie rodzica, i trzeba odjąć ewentualnie utraconą ulgę na to dziecko."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }, { klucz = "pit.dywidenda_stawka" }] }
+co_moze_pojsc_zle = "Fikcyjne zlecenie wypada z kosztów, może być ukrytym zyskiem w estońskim CIT i grozi odpowiedzialnością karną skarbową obu stronom."
+[[G012.warunek]]
+numer = 7
+poczatek = "Pełnoletnie uczące się dziecko z dochode"
+tekst = "Pełnoletnie uczące się dziecko z dochodem powyżej dwunastokrotności renty socjalnej odbiera rodzicom ulgę na to dziecko."
+
+[G013]
+sprawdzono = 2027-01-02
+ile_daje = "Z 240 000 zł zysku przed CIT 9% dywidenda daje 176 904 zł na rękę. Wypłaty z funkcji dla dwóch osób zwykle zostawiają więcej, ale zależy to od skali PIT, zdrowotnej 9% i wspólnego rozliczenia. Program tych kwot tu nie liczy."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }] }
+co_mowia_zle = "Źródło obiecuje korzyść bez zaznaczenia, że to porównanie z dywidendą, przy osobie bez innych dochodów, i bez uwagi o wspólnym rozliczeniu małżonków."
+[[G013.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G014]
+sprawdzono = 2027-01-02
+ile_daje = "Z 200 000 zł zysku przed CIT 9% sama dywidenda daje 147 420 zł na rękę. Połączenie tytułów daje inny wynik, zależny od skali PIT, zdrowotnej 9% i kosztów, których program tu nie liczy."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "pit.dywidenda_stawka" }] }
+na_2027 = "Od 2027 (DU 2026 poz. 1585, art. 3 pkt 3): 15% ryczałtu od nadwyżki ponad 100 000 zł z podmiotu powiązanego i 17% od najmu oraz własności intelektualnej z podmiotu powiązanego. Estoński CIT: szersza definicja ukrytego zysku (art. 28m ust. 3)."
+zmiana_2027_sprawdzona = true
+[[G014.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[G015]
+sprawdzono = 2027-01-02
+ile_daje = "100 000 zł zysku przed CIT daje 73 710 zł (CIT 9%) lub 65 610 zł (CIT 19%), czyli obciążenie 26,29% albo 34,39%. Przy małych kwotach powołanie bywa tańsze, a dywidenda nie zawsze jest najkorzystniejsza."
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }, { klucz = "pit.dywidenda_stawka" }] }
+[[G015.dotyczy]]
+forma = ["SPOLKA_ZOO"]

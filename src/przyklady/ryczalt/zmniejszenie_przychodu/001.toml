@@ -1,0 +1,69 @@
+opis = "Zmniejszenie 999 zł mieści się w przychodzie 1000 zł z tej samej stawki."
+na_dzien = 2027-03-31
+brak = ["przychod_punktu_reszty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zmniejszenie = "999"
+przychod_punktu = "1000"
+przychod_innych_punktow = "0"
+
+[[rachunek]]
+krok = "miesci_sie_w_punkcie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.zmniejszenie", "dane.przychod_punktu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.przychod_innych_punktow"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "z_punktu"
+dzialanie = "przyjmij"
+z = ["dane.zmniejszenie"]
+wynik = "999"
+podstawy = [1]
+
+[[rachunek]]
+krok = "z_punktu_reszty"
+dzialanie = "przyjmij"
+z = ["krok.zero"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_przeniesienia"
+dzialanie = "przyjmij"
+z = ["krok.zero"]
+wynik = "0"
+podstawy = [2]
+
+[wynik]
+"z_punktu" = "999"
+"z_punktu_reszty" = "0"
+"do_przeniesienia" = "0"
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1m"
+cytat = "Jeżeli korekta przychodu nie jest spowodowana błędem rachunkowym lub inną oczywistą omyłką, korekty dokonuje się poprzez zmniejszenie lub zwiększenie przychodów osiągniętych w okresie rozliczeniowym, w którym została wystawiona faktura korygująca"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 1e"
+cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać zmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku dochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe od kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach rozliczeniowych."
+

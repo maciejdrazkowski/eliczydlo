@@ -1,0 +1,25 @@
+pytanie = "Czy w tym roku obowiązuje metoda kasowa rozliczania przychodów, przy przychodzie za poprzedni rok w limicie, złożonym oświadczeniu w terminie i bez rezygnacji po terminie?"
+dzien = "poczatek_roku_podatkowego"
+
+[pola]
+przychod_poprzedni = "przychód za poprzedni rok z działalności prowadzonej samodzielnie; brak, gdy brak wpisu"
+rozpoczecie = "dzień rozpoczęcia działalności, tylko gdy zaczęto ją w tym roku"
+data_oswiadczenia = "dzień złożenia oświadczenia na ten rok; brak, gdy nie złożono"
+wybor_z_lat = "poprzedni rok miał wynik stosuje, więc wybór obowiązuje także w tym roku"
+data_rezygnacji = "dzień złożenia rezygnacji; brak, gdy nie zrezygnowano"
+
+[kwoty]
+przychod_poprzedni = "Przychód za poprzedni rok"
+
+[ustalenia]
+limit_zachowany = "Przychód mieści się w limicie"
+rezygnacja_w_terminie = "Rezygnacja złożona w terminie"
+oswiadczenie_w_terminie = "Oświadczenie złożone w terminie"
+stosuje = "Metoda kasowa obowiązuje w tym roku"
+
+[odmowy]
+"pit.kasowa_brak_przychodu" = "brak rozpoczęcia działalności w roku i brak przychodu za poprzedni rok"
+"pit.kasowa_ksiegi" = "JDG prowadzi księgi rachunkowe"
+"pit.kasowa_tylko_samodzielna" = "spółka cywilna: metoda kasowa dotyczy tylko działalności prowadzonej samodzielnie"
+"pit.podatnik_nie_osoba" = "spółka z o.o. nie jest osobą fizyczną"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu"

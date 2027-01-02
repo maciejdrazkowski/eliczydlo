@@ -1,0 +1,31 @@
+opis = "Jednoosobowa działalność: terminy wkładów spółki z o.o. tu nie dotyczą."
+na_dzien = 2026-03-12
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+forma = "S24"
+wpis = 2026-03-12
+
+[[pominiete]]
+pole = "forma"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "wpis"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.tylko_spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

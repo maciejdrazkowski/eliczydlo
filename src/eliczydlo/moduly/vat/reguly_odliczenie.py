@@ -28,6 +28,7 @@ from eliczydlo.moduly.vat.podstawy import (
     VAT_86_1,
     VAT_86_10,
     VAT_86_10B_1,
+    VAT_86_10E,
     VAT_86_19A,
     VAT_88_1,
     VAT_91_2,

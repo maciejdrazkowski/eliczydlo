@@ -1,0 +1,90 @@
+opis = "Świadczenie 3 000 zł na rzecz fundacji prywatnej wspólnika w 2027 r.: dochód z tytułu ukrytych zysków to cała kwota."
+na_dzien = 2027-12-31
+brak = ["wartosc_rynkowa", "kwota_wniesiona"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+rodzaj = "FUNDACJA_LUB_TRUST"
+beneficjent_wspolnik_lub_powiazany = true
+zwiazane_z_prawem_do_zysku = true
+wyplata_z_podzialu_zysku = false
+kwota = "3000.00"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 3 pkt 2"
+cytat = "Świadczenia wykonane na rzecz"
+tekst = "DU-1992-86.tj-2026-554.txt:3850"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 16 lit. a"
+cytat = "jeżeli ich beneficjentem, bezpośrednio lub pośrednio, jest udziałowiec, akcjonariusz albo wspólnik lub podmiot powiązany z podatnikiem"
+tekst = "DU-2026-1585.tj-2026-1585.txt:178"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+tekst = "DU-2026-1585.tj-2026-1585.txt:209"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+tekst = "DU-2026-1585.tj-2026-1585.txt:227"
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "FUNDACJA_LUB_TRUST"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok"
+dzialanie = "przyjmij"
+z = ["dane.rok_od"]
+wynik = 2027-01-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "wylaczenie"
+dzialanie = "ustal"
+z = ["dane.beneficjent_wspolnik_lub_powiazany", "dane.zwiazane_z_prawem_do_zysku", "dane.wyplata_z_podzialu_zysku", "krok.rodzaj", "krok.rok", "krok.nowe_brzmienie"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3000.00"
+podstawy = [1]
+
+[wynik]
+dochod = "3000.00"
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

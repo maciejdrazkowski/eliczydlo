@@ -47,6 +47,13 @@ jednostka = "art. 115"
 cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą"
 
 [[fakt]]
+id = "dzien_cywilny"
+klucz = "ordynacja.dzien_cywilny"
+wartosc = "1"
+czesc = "liczba"
+podstawy = [6]
+
+[[fakt]]
 id = "limit"
 klucz = "ordynacja.zaplata_niepubliczny"
 wartosc = "60"

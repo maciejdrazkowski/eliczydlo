@@ -1,0 +1,50 @@
+opis = "Egzekucja 8 października 2026, przed dniem 9 października 2026: odmowa przepisy.brak_reguly."
+na_dzien = 2026-10-08
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+naleznosc = "10000"
+odsetki = "200"
+upomnienie = "16"
+dobrowolnie = false
+dzien = 2026-10-08
+
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02
+
+[[pominiete]]
+pole = "naleznosc"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "odsetki"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "upomnienie"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolnie"
+powod = "wybiera stawkę egzekucyjną, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien"
+powod = "dzień wyegzekwowania wyznacza przepisy, do rachunku nie wchodzi jako kwota"
+podstawy = []

@@ -1,0 +1,31 @@
+opis = "Spółka z o.o. nie rezygnuje z zasady ostrożności, więc nie ma ograniczenia i rezygnacja nie jest warunkowa."
+na_dzien = 2027-01-01
+brak = ["kategoria"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rezygnuje = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 7 ust. 2c pkt 2"
+cytat = "spółek kapitałowych"
+
+[[rachunek]]
+krok = "warunkowo"
+dzialanie = "ustal"
+z = ["dane.rezygnuje"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+warunkowo = false
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

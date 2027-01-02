@@ -28,19 +28,19 @@ pole = "sprzedaz_2024"
 powod = "odroczenie z art. 145l minęło 31.03.2026, do rachunku nie wchodzi"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[fakt]]
+[[okres]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = false
 podstawy = [2]
 
-[[fakt]]
+[[okres]]
 id = "poza_145m"
 klucz = "faktury.poza_ksef_145m"
 wartosc = true
@@ -115,14 +115,14 @@ podstawy = [3]
 [[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
-z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "fakt.poza_145l", "fakt.poza_145m", "krok.limit_miesiaca", "dane.utracone_prawo"]
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "okres.poza_145l", "okres.poza_145m", "krok.limit_miesiaca", "dane.utracone_prawo"]
 wynik = false
 podstawy = [3]
 
 [[rachunek]]
 krok = "mozna_poza_ksef"
 dzialanie = "ustal"
-z = ["fakt.poza_145l", "fakt.poza_145m", "krok.limit_miesiaca"]
+z = ["okres.poza_145l", "okres.poza_145m", "krok.limit_miesiaca"]
 wynik = true
 podstawy = [3]
 
@@ -139,6 +139,27 @@ dzialanie = "ustal"
 z = ["dane.stan_ksef"]
 wynik = true
 podstawy = [4]
+
+[[rachunek]]
+krok = "faktury.obowiazek_ksef"
+dzialanie = "przyjmij"
+z = ["okres.obowiazek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145l"
+dzialanie = "przyjmij"
+z = ["okres.poza_145l"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145m"
+dzialanie = "przyjmij"
+z = ["okres.poza_145m"]
+wynik = true
+podstawy = [3, 5]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true

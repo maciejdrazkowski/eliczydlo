@@ -30,8 +30,6 @@ from eliczydlo.silnik.wybor import Gdy
 
 # Wspólnika wybiera się tylko w spółce cywilnej, bo tylko tam podatek płaci wspólnik.
 _GDY_WSPOLNIK = Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,))
-# Kwotę wpisuje użytkownik na ekranie, więc źródło jest stałe i nie trzeba go pokazywać.
-_ZRODLO_UZYTKOWNIKA = "uzytkownik"
 _COFNIECIE_WPISU = "Wpis można cofnąć."
 _PODPOWIEDZ_RODZAJU = (
     "Dochód działalności z tego kraju już jest wpisany w księdze. "
@@ -48,10 +46,6 @@ _NAZWY_RODZAJU = (
     (RodzajKwotyZeznania.ZDROWOTNA_PODATNIKA, "Składka zdrowotna podatnika"),
     (RodzajKwotyZeznania.ZDROWOTNA_MALZONKA, "Składka zdrowotna małżonka"),
 )
-
-
-def _zrodlo_uzytkownika(_: Kontekst) -> str:
-    return _ZRODLO_UZYTKOWNIKA
 
 
 def _dzien_zapisu(p: ZapiszKwoteZeznania) -> date:
@@ -116,10 +110,10 @@ OPERACJE_KWOTY_ZEZNANIA: tuple[OperacjaKwotZeznania, ...] = (
                 etykieta="Kwota w złotych z groszami",
                 podpowiedz="Dla zwrotu: bez ulg wpisanych na ekranie Ulgi.",
             ),
-            PoleWejscia(nazwa="zrodlo", etykieta="Źródło kwoty", ukryte=True, podstaw=_zrodlo_uzytkownika),
         ),
         wynik=WynikKarta(zdanie=_zdanie_zapisu),
         cofniecie=_COFNIECIE_WPISU,
+        dostepnosc=usluga_kwoty_zeznania.dostepnosc_kwot_zeznania,
         dzien=_dzien_zapisu,
     ),
     Operacja(
@@ -142,6 +136,7 @@ OPERACJE_KWOTY_ZEZNANIA: tuple[OperacjaKwotZeznania, ...] = (
         skutek=Skutek.ODCZYT,
         polecenie=PokazKwotyZeznania,
         wykonaj=_lista,
+        dostepnosc=usluga_kwoty_zeznania.dostepnosc_kwot_zeznania,
         pola=(
             PoleWejscia(nazwa="rok", etykieta="Rok podatkowy"),
             PoleWejscia(nazwa="wspolnik_id", etykieta="Wspólnik", gdy=_GDY_WSPOLNIK),

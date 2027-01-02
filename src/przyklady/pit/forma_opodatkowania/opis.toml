@@ -1,0 +1,22 @@
+pytanie = "Jaka forma opodatkowania dochodu z pozarolniczej działalności obowiązuje w roku po oświadczeniach złożonych w terminie i czy oświadczenie o utracie podatku liniowego zmienia formę?"
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+rok = "rok podatkowy; oświadczenia i terminy są z tego roku"
+zrodlo = "źródło dochodu: działalność albo dział specjalny produkcji rolnej"
+forma_poprzedniego_roku = "forma z końca poprzedniego roku; brak w pierwszym roku"
+pierwszy_przychod = "dzień pierwszego przychodu w roku; brak, gdy go nie było"
+oswiadczenia = "oświadczenia o wyborze albo rezygnacji: rodzaj i dzień złożenia"
+usluga_dla_pracodawcy = "dzień utraty podatku liniowego z usług dla pracodawcy; brak, gdy go nie ma"
+
+[kwoty]
+
+[ustalenia]
+forma = "Forma opodatkowania w roku po oświadczeniach"
+termin = "Termin oświadczenia o wyborze skali albo podatku liniowego"
+spoznione = "Oświadczenie złożono po terminie"
+utrata_liniowego = "Utrata podatku liniowego"
+
+[odmowy]
+"pit.dzialy_bez_ryczaltu" = "dział specjalny i oświadczenie o ryczałcie"
+"pit.forma_przychod_nieznany" = "kod z KODY_ODMOW reguły; w przykładach tego modułu nie ma stanu, który go wywołuje (do wyjaśnienia z autorem reguły)"

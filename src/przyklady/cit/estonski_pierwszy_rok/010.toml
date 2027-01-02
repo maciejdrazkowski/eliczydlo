@@ -1,0 +1,72 @@
+opis = "Spółka z o.o. wybiera ryczałt od 1.12.2026, ale księgi nie zostały zamknięte 30.11.2026, więc odmowa."
+na_dzien = 2026-12-31
+brak = ["sprawozdanie_przekazane_kas"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+pierwszy_dzien = 2026-12-01
+poczatek_roku_obrotowego = 2026-01-01
+koniec_roku_obrotowego = 2026-12-31
+ksiegi_zamkniete_dzien_wczesniej = false
+sprawozdanie_sporzadzone = true
+
+[[pominiete]]
+pole = "koniec_roku_obrotowego"
+powod = "odmowa przed liczeniem roku, bo księgi nie są zamknięte"
+podstawy = [1]
+
+[[pominiete]]
+pole = "sprawozdanie_sporzadzone"
+powod = "odmowa przed sprawdzeniem sprawozdania, bo księgi nie są zamknięte"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 5"
+cytat = "Podatnik może wybrać opodatkowanie ryczałtem również przed upływem przyjętego przez niego roku podatkowego"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 5 ust. 1"
+cytat = "w terminie do dnia 31 stycznia 2027 r."
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = false
+dzien = 2026-12-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "pierwszy_dzien_roku"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.pierwszy_dzien", "dane.poczatek_roku_obrotowego"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "cit.estonski_brak_sprawozdania"
+pole = "ksiegi_zamkniete_dzien_wczesniej"
+z = ["dane.ksiegi_zamkniete_dzien_wczesniej"]
+podstawy = [1, 3]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

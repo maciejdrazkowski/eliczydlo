@@ -1,0 +1,15 @@
+pytanie = "Kiedy uznaje się za doręczone pismo wysłane papierowo: do rąk, przez awizo albo przy odmowie przyjęcia? Stan liczy się na dzień zdarzenia z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+sposob = "DO_RAK, AWIZO albo ODMOWA_PRZYJECIA"
+zdarzenie = "dzień wręczenia, pierwszego awiza albo odmowy przyjęcia"
+odebrano = "dzień odbioru awiza; brak, gdy nie odebrano"
+
+[kwoty]
+
+[ustalenia]
+doreczono = "dzień doręczenia pisma"
+
+[odmowy]
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"

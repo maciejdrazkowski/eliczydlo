@@ -2,8 +2,8 @@ pytanie = "Jaka stawka ryczałtu obowiązuje od przychodu wpisu i jaka część 
 dzien = "dzien_zdarzenia"
 
 [pola]
-punkt = "punkt art. 12 ust. 1, według którego liczy się stawkę, np. 2a, 4 albo zbycie_praw"
-zrodlo = "źródło przychodu: dzialalnosc albo najem_prywatny"
+punkt = "punkt art. 12 ust. 1, według którego liczy się stawkę, nazwa członka Punkt, np. P2A, P4 albo ZBYCIE_PRAW"
+zrodlo = "źródło przychodu, nazwa członka ZrodloPrzychodu: DZIALALNOSC albo NAJEM_PRYWATNY"
 przychod = "przychód wpisu w złotych z groszami, po zmniejszeniach"
 wczesniej_punkt4 = "przychód punktu 4 od 1 stycznia przed tym wpisem, razem z kwotami spoza firmy, w złotych"
 powiazany = "czy płaci podmiot powiązany, tak albo nie"

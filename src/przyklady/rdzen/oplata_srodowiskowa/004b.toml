@@ -1,0 +1,99 @@
+opis = "JDG, gazy 99,99 zł: poniżej 100 zł, bez wykazu i bez terminu."
+na_dzien = 2026-12-31
+brak = ["prog_uchwaly"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.oplaty]]
+rodzaj = "GAZY_I_PYLY"
+kwota = "99.99"
+
+[[fakt]]
+id = "prog"
+klucz = "rdzen.srodowisko_prog_oplaty"
+wartosc = "800"
+podstawy = [1]
+
+[[fakt]]
+id = "wykaz"
+klucz = "rdzen.srodowisko_prog_wykazu"
+wartosc = "100"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 1"
+cytat = "Nie wnosi się opłat z tytułu tych rodzajów korzystania ze środowiska spośród wymienionych w art. 273 ust. 1, których roczna wysokość wnoszona na rachunek urzędu marszałkowskiego nie przekracza 800 zł."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 1 zdanie drugie"
+cytat = "W przypadku gdy roczna wysokość opłaty z tytułu każdego z rodzajów korzystania ze środowiska spośród wymienionych w art. 273 ust. 1 nie przekracza 100 zł, nie przedkłada się także wykazów, o których mowa w art. 286 ust. 1."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 2"
+cytat = "Sejmik województwa może, w drodze aktu prawa miejscowego, uchwalić podwyższenie kwoty, o której mowa w ust. 1, jednak niewięcej niż do 50 %."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 285 ust. 2"
+cytat = "Podmiot korzystający ze środowiska wnosi opłatę za dany rok kalendarzowy do dnia 31 marca następnego roku."
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "800"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_0"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.oplaty.0.kwota", "krok.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wykaz_prog"
+dzialanie = "przyjmij"
+z = ["fakt.wykaz"]
+wynik = "100"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wykaz_0"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.oplaty.0.kwota", "krok.wykaz_prog"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "bez_wykazu"
+dzialanie = "ustal"
+z = ["krok.wykaz_0"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "zero"
+z = ["dane.oplaty.0.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+do_zaplaty = "0"
+
+[ustalenia]
+bez_wykazu = true
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

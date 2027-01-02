@@ -1,0 +1,191 @@
+opis = "Pojazd za 10 000 zł, zmiana na mieszane w 7. miesiącu: w 12 miesiącach, korekta w dół."
+na_dzien = 2026-07-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "NA_MIESZANE"
+podatek = "2300"
+wartosc_poczatkowa = "10000"
+miesiac_nabycia = 2026-01-01
+miesiac_zmiany = 2026-07-01
+udzial_przed = "0.50"
+proporcja = "1"
+
+[[fakt]]
+id = "okres"
+klucz = "vat.pojazd_korekta_miesiace"
+czesc = "liczba"
+wartosc = "60"
+podstawy = [2]
+
+[[fakt]]
+id = "prog"
+klucz = "vat.korekta_prog_srodka"
+wartosc = "15000"
+podstawy = [5]
+
+[[fakt]]
+id = "tani"
+klucz = "vat.pojazd_korekta_miesiace_tani"
+czesc = "liczba"
+wartosc = "12"
+podstawy = [5]
+
+[[fakt]]
+id = "pozostale"
+klucz = "vat.pojazd_korekta_miesiace"
+czesc = "miesiecy_po"
+wartosc = "53"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1 pkt 1"
+cytat = "podatnik jest obowiązany do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1"
+cytat = "w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 4"
+cytat = "w kwocie proporcjonalnej do pozostałego okresu korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 5"
+cytat = "kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję określoną w art. 90"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 6"
+cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy"
+
+[[rachunek]]
+krok = "koniec_okna"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.miesiac_nabycia", "fakt.okres"]
+wynik = 2031-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_oknie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_okna"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "koniec_tani"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.miesiac_nabycia", "fakt.tani"]
+wynik = 2027-01-01
+podstawy = [5]
+
+[[rachunek]]
+krok = "w_oknie_tani"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["na_dzien", "krok.koniec_tani"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["krok.w_oknie", "krok.prog", "krok.w_oknie_tani"]
+wynik = true
+podstawy = [2, 5]
+
+[[rachunek]]
+krok = "udzial_po"
+dzialanie = "zero"
+z = ["dane.zmiana"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "udzial_roznica"
+dzialanie = "roznica"
+z = ["krok.udzial_po", "dane.udzial_przed"]
+wynik = "-0.50"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_zmiany"
+dzialanie = "iloczyn"
+z = ["dane.podatek", "krok.udzial_roznica"]
+wynik = "-1150.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "proporcja_kwoty"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_zmiany", "dane.proporcja"]
+wynik = "-1150.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "pozostale"
+dzialanie = "suma"
+z = ["fakt.pozostale", "krok.jeden"]
+wynik = "54"
+podstawy = [3]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["krok.proporcja_kwoty", "krok.pozostale"]
+wynik = "-62100.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "korekta_przed"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.okres"]
+wynik = "-1035.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.korekta_przed"]
+wynik = "-1035.00"
+podstawy = [2]
+
+[[pominiete]]
+pole = "miesiac_zmiany"
+powod = "Dzień przykładu, czyli na_dzien, jest ostatnim dniem miesiąca zmiany."
+podstawy = [2]
+
+[[pominiete]]
+pole = "zmiana"
+powod = "Przy zmianie na firmowe stały wynik 1 nie zależy od źródła; rodzaj zmiany wybiera krok jeden."
+podstawy = [2]
+
+[wynik]
+korekta = "-1035.00"
+
+[autor]
+sesja = "320-E31-VatC"
+dzien = 2027-01-02

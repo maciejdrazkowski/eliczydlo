@@ -1,0 +1,111 @@
+opis = "Jak przykład 004, ale oświadczenie o podatku liniowym złożone 23 czerwca, po przesuniętym terminie: zostaje skala."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+zrodlo = "DZIALALNOSC"
+pierwszy_przychod = 2026-05-05
+oswiadczenia = [{ rodzaj = "liniowy", zlozono = 2026-06-23 }]
+brak = ["forma_poprzedniego_roku", "usluga_dla_pracodawcy"]
+
+[[fakt]]
+id = "miesiace"
+klucz = "pit.wybor_formy"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "pit.wybor_formy"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 2"
+cytat = "do 20. dnia miesiąca następującego po miesiącu, w którym został osiągnięty pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód został osiągnięty w grudniu tego roku podatkowego."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 1"
+cytat = "Dochody osiągnięte przez podatników ze źródła, o którym mowa w art. 10 ust. 1 pkt 3, są opodatkowane na zasadach określonych w art. 27"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 3"
+cytat = "jest obowiązany do wpłacenia zaliczek od dochodu osiągniętego od początku roku, obliczonych przy zastosowaniu skali podatkowej, o której mowa w art. 27 ust. 1"
+
+[[pominiete]]
+pole = "rok"
+powod = "Rok jest rokiem wyboru, a terminy liczą się od pierwszego przychodu."
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło jest działalnością, więc wybór dotyczy tej działalności."
+podstawy = []
+
+[[rachunek]]
+krok = "termin_bazowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_przychod", "fakt.miesiace", "fakt.dzien"]
+wynik = 2026-06-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_bazowy"]
+wynik = 2026-06-22
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_terminie.0"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.oswiadczenia.0.zlozono", "krok.termin"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "ustal"
+z = ["krok.w_terminie.0"]
+wynik = "SKALA"
+podstawy = [3]
+
+[[rachunek]]
+krok = "spoznione"
+dzialanie = "ustal"
+z = ["krok.w_terminie.0"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "utrata_liniowego"
+dzialanie = "ustal"
+z = ["krok.forma"]
+wynik = false
+podstawy = [4]
+
+[ustalenia]
+forma = "SKALA"
+termin = 2026-06-22
+spoznione = true
+utrata_liniowego = false
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

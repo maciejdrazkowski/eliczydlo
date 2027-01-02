@@ -7,6 +7,7 @@ from eliczydlo.moduly.vat.dane_pojazd import (
     PodstawaPelnego,
     PojazdNaDzien,
     PolecenieDnia,
+    ListaPojazdow,
     PolecenieKorekty,
     WynikZapisuPojazdu,
     Zmiana,
@@ -69,8 +70,8 @@ _POLA_KOREKTY = (
     PoleWejscia(nazwa="proporcja", etykieta="Proporcja z odliczenia, 1 gdy pełna"),
 )
 
-def _pojazdy(k: Kontekst, p: PolecenieDnia) -> tuple[PojazdNaDzien, ...]:
-    return usluga.pojazdy(k, p.dzien)
+def _pojazdy(k: Kontekst, p: PolecenieDnia) -> ListaPojazdow:
+    return ListaPojazdow(wiersze=usluga.pojazdy(k, p.dzien))
 
 
 def _zapisz_pojazd(k: Kontekst, p: ZapiszPojazd) -> WynikZapisuPojazdu:

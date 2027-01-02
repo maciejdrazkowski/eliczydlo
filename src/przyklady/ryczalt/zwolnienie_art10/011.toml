@@ -1,0 +1,42 @@
+opis = "Kod 29aa z listy art. 10: zwolniony przychód."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kod = "29aa"
+przychod = "100.00"
+
+[[pominiete]]
+pole = "kod"
+powod = "Kod wybiera wiersz tabeli zwolnień, a w rachunku liczy się tylko przychód."
+podstawy = [1]
+
+[[fakt]]
+id = "kod"
+klucz = "ryczalt.zwolnienia_art10"
+wartosc = "29aa"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 10"
+cytat = "Zwolnienia od podatku dochodowego, o których mowa w art. 21 ust. 1 pkt 28a, 29, 29aa, 29b, 43, 46, 46c, 47a, 71a, 102a, 111, 114, 121, 121a, 122, 125, 125a, 129, 131a, 136, 137, 155 i 160 ustawy o podatku dochodowym, stosuje się odpowiednio do podatników opłacających ryczałt od przychodów ewidencjonowanych."
+
+[[rachunek]]
+krok = "zwolniony"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "100.00"
+podstawy = [1]
+
+[wynik]
+"zwolniony" = "100.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

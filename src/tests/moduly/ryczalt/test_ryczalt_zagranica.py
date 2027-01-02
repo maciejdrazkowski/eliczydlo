@@ -40,6 +40,7 @@ ODLICZENIE = MetodaZagraniczna.ODLICZENIE
 def _kraj(
     metoda: MetodaZagraniczna,
     *,
+    kraj: str = "DE",
     zrodlo: ZrodloPrzychodu = DZIALALNOSC,
     punkt4: str = "0",
     przychod: str = "0",
@@ -48,7 +49,7 @@ def _kraj(
     powiazany: bool | None = None,
 ) -> PrzychodZagraniczny:
     return PrzychodZagraniczny(
-        kraj="DE",
+        kraj=kraj,
         metoda=metoda,
         zrodlo=zrodlo,
         przychod=Decimal(przychod),
@@ -212,6 +213,20 @@ def test_zagranica_odmawia_dla_innej_formy(cechy: Cechy, kod: str) -> None:
     with pytest.raises(Odmowa) as blad:
         _licz(_dane((_kraj(ODLICZENIE, przychod="30000", podatek="2000", raj=False),)), cechy)
     assert blad.value.kod == kod
+
+
+def test_zagranica_doliczenie_odejmuje_sie_raz_od_sumy_dwoch_krajow() -> None:
+    # Dwa kraje po 1500 zł podatku przy granicy 3000 zł dają różnicę 1500 z każdego, razem 3000 zł.
+    # Doliczenie 2000 zł z punktu 4 (jak w G2) odejmuje się raz: 3000 − 2000 = 1000 zł, a nie dwa razy.
+    kraje = (
+        _kraj(WYLACZENIE, punkt4="100000"),
+        _kraj(ODLICZENIE, kraj="CZ", przychod="30000", podatek="1500", raj=False),
+        _kraj(ODLICZENIE, kraj="SK", przychod="30000", podatek="1500", raj=False),
+    )
+    wynik = _licz(_dane(kraje, punkt4_dzialalnosci="100000"))
+    assert wynik.kwota("doliczenie").wartosc == Decimal("2000")
+    assert wynik.kwota("odliczenie_zagraniczne").wartosc == Decimal("3000")
+    assert wynik.kwota("abolicja").wartosc == Decimal("1000")
 
 
 def test_zagranica_dwa_wpisy_tego_samego_kraju_i_zrodla_to_blad_programu() -> None:

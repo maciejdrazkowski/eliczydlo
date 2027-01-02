@@ -1,0 +1,21 @@
+pytanie = "Czy spółka z o.o. na CIT może od pierwszego dnia miesiąca wybrać ryczałt od dochodów spółek w trakcie roku obrotowego, od kiedy trwa jej pierwszy rok ryczałtu i na podstawie czego? Stan liczy się na 31.12.2026 z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+pierwszy_dzien = "pierwszy dzień ryczałtu, od którego spółka wybiera opodatkowanie"
+poczatek_roku_obrotowego = "pierwszy dzień roku obrotowego, w którym wybór się zaczyna"
+koniec_roku_obrotowego = "ostatni dzień roku obrotowego spółki"
+ksiegi_zamkniete_dzien_wczesniej = "czy księgi zamknięto ostatniego dnia miesiąca poprzedzającego pierwszy dzień ryczałtu"
+sprawozdanie_sporzadzone = "czy sprawozdanie finansowe zamykające okres przed wyborem zostało sporządzone"
+sprawozdanie_przekazane_kas = "dzień przekazania sprawozdania Szefowi KAS; brak, gdy nie przekazano"
+
+[kwoty]
+
+[ustalenia]
+rok_od = "pierwszy dzień roku podatkowego ryczałtu"
+rok_do = "ostatni dzień roku podatkowego ryczałtu"
+
+[odmowy]
+"cit.estonski_brak_sprawozdania" = "wybór w trakcie roku bez pierwszego dnia miesiąca, bez zamkniętych ksiąg albo bez sprawozdania; pole wskazuje brakującą daną"
+"cit.estonski_tylko_od_poczatku_roku" = "od 1.01.2027 r. ryczałt zaczyna się tylko z początkiem roku podatkowego (brzmienie od 2027 r.)"
+"cit.nie_podatnik" = "forma inna niż spółka z o.o., np. JDG albo spółka cywilna, nie płaci CIT"

@@ -19,3 +19,8 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "odcinki"
+powod = "odmowa zapada przed czytaniem odcinków, pole nie wchodzi do rachunku"
+podstawy = []

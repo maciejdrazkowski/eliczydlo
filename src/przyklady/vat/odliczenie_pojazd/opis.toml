@@ -1,0 +1,23 @@
+pytanie = "Jaki udział VAT z wydatku na pojazd przysługuje do odliczenia w dniu wydatku: 50 % czy 100 %, i do kiedy trzeba złożyć VAT-26?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+podstawa = "BRAK (50 % bez ewidencji), EWIDENCJA, KONSTRUKCJA, DZIESIEC_OSOB albo ODPRZEDAZ_NAJEM"
+dzien = "dzień wydatku, dla którego liczy się udział"
+ewidencja_od = "pierwszy dzień ewidencji przebiegu; brak, gdy nie ma ewidencji"
+ewidencja_do = "ostatni dzień ewidencji; brak, gdy trwa"
+pierwszy_wydatek = "dzień pierwszego wydatku na pojazd; brak, gdy nieznany"
+przeslanie_jpk = "dzień przesłania ewidencji w JPK; brak, gdy jeszcze nie przesłano"
+zlozenie_vat26 = "dzień złożenia VAT-26; brak, gdy nie złożono"
+
+[kwoty]
+udzial = "udział podatku naliczonego do odliczenia: 0.50 albo 1"
+
+[ustalenia]
+"vat.pojazd_vat26" = "termin złożenia VAT-26, po przesunięciu na dzień roboczy"
+"vat.pojazd_vat26.ustawowy" = "termin złożenia VAT-26, przed przesunięciem"
+
+[odmowy]
+"vat.pierwszy_wydatek_nieznany" = "EWIDENCJA bez dnia pierwszego wydatku"
+"vat.pojazd_bez_ewidencji" = "EWIDENCJA bez ewidencji obejmującej dzień wydatku"
+"vat.tylko_czynny" = "podatnik jest zwolniony, więc nie odlicza VAT od pojazdu"

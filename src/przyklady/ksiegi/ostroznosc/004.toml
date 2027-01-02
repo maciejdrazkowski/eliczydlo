@@ -1,0 +1,27 @@
+opis = "Jednostka osobowa w kategorii pozostałej chce zrezygnować z zasady ostrożności, więc odmowa: nie jest ani mikro, ani mała."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rezygnuje = true
+kategoria = "POZOSTALA"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 7 ust. 2b"
+cytat = "Jednostka mikro i jednostka mała mogą zrezygnować z zachowania zasady ostrożności"
+
+[odmowa]
+kod = "ksiegi.ostroznosc_wymagana"
+pole = "rezygnuje"
+z = ["dane.rezygnuje", "dane.kategoria"]
+podstawy = [1]
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

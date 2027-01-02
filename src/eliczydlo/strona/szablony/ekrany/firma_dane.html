@@ -1,0 +1,12 @@
+{# Ekran zmiany danych firmy: formularz zmiany, pod nim sekcja „Zmiany w firmie” z listą i odnotowaniem wniosku. Tylko makra, bez własnego HTML i bez arytmetyki. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, tabela, czynnosci, czesc with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}
+{{ naglowek(e.tytul, e.zdanie) }}
+{{ formularz(e.formularz, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}
+{% call czesc("Zmiany w firmie") %}
+{{ tabela(e.zmiany) }}
+{{ czynnosci((e.odnotuj,)) }}
+{% endcall %}
+{% endblock %}

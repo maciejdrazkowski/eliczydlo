@@ -1,0 +1,15 @@
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "Spóźnienie z zapłatą wymaga czynnego żal"
+podstawa = [
+  "Ordynacja | art. 53 § 1 | Od zaległości podatkowych, z zastrzeżeniem art. 52 § 1 pkt 2 i art. 54, naliczane są odsetki za zwłokę",
+  "Kodeks karny skarbowy | art. 57 § 1 | Podatnik, który uporczywie nie wpłaca w terminie podatku, podlega karze grzywny za wykroczenie skarbowe",
+  "Kodeks karny skarbowy | art. 16 § 2 | uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 6
+poczatek = "Na kwartalnym VAT da się zarobić, pożycz"
+bez_przepisu = "Rada praktyczna, nie wynika z przepisu."

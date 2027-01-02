@@ -308,6 +308,18 @@ def test_wydanie_bez_korekty_ma_numer_zero_i_zatwierdzenie(k: Kontekst) -> None:
     assert wpisy_polecenia(k.conn, ID_POLECENIA_TESTOWY)[-1].operacja == "rdzen.wydaj_deklaracje"
 
 
+def test_wydanie_ze_swiezym_numerem_polecenia_bez_wczesniejszego_wpisu(k: Kontekst) -> None:
+    # Plik powstaje przed wpisem dziennika, a ten numer polecenia nie ma jeszcze żadnego wpisu.
+    swieze = "f" * 32
+    obliczenie_id = _obliczenie_przeniesione(k)
+    assert wpisy_polecenia(k.conn, swieze) == ()
+    wydanie_k = replace(k, id_polecenia=swieze)
+    deklaracja_id = usluga_zlozenia.wydaj_deklaracje(wydanie_k, _wydanie(obliczenie_id))
+    assert [w.operacja for w in wpisy_polecenia(k.conn, swieze)] == ["rdzen.wydaj_deklaracje"]
+    assert [d.id for d in usluga_zlozenia.deklaracje(k, "CIT-8", ROK_2026, None)] == [deklaracja_id]
+    assert k.conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+
+
 def test_korekta_bez_powodu_odmawia(k: Kontekst) -> None:
     obliczenie_id = _obliczenie_przeniesione(k)
     pierwsza = usluga_zlozenia.wydaj_deklaracje(k, _wydanie(obliczenie_id))

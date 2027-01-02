@@ -1,0 +1,68 @@
+opis = "Zarejestrowany zwolniony zmienia dane spoza NIP 1.03.2027: aktualizacja VAT-R w ciągu 7 dni od zmiany."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = true
+tylko_dane_z_nip = false
+zmiana_urzedu = false
+
+[[fakt]]
+id = "termin"
+klucz = "vat.vat_r_zmiana_danych"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Jeżeli dane zawarte w zgłoszeniu rejestracyjnym ulegną zmianie, podatnik jest obowiązany zgłosić zmianę do naczelnika urzędu skarbowego w terminie 7 dni, licząc od dnia, w którym nastąpiła zmiana."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Obowiązek ten nie dotyczy przypadków, gdy następuje wyłącznie zmiana danych objętych obowiązkiem aktualizacji na podstawie ustawy z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników."
+
+[[rachunek]]
+krok = "vat.vat_r_zmiana_danych"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.termin"]
+wynik = 2027-03-08
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.vat_r_zmiana_danych.ustawowy"
+dzialanie = "przyjmij"
+z = ["krok.vat.vat_r_zmiana_danych"]
+wynik = 2027-03-08
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "aktualizacja VAT-R"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "aktualizacja VAT-R"
+"vat.vat_r_zmiana_danych" = 2027-03-08
+"vat.vat_r_zmiana_danych.ustawowy" = 2027-03-08
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

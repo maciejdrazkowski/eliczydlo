@@ -1,0 +1,43 @@
+opis = "Sierpień: narastająco 5 000 mniej niż w poprzednich okresach 5 400, różnica ujemna nie zwalnia."
+na_dzien = 2026-08-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolnione_narastajaco = "5000.00"
+zwolnione_wczesniej = "5400.00"
+wagi = ["100.00"]
+
+[dane.okres]
+od = 2026-08-01
+do = 2026-08-31
+
+[[dane.czesci]]
+kod = "D_85"
+zrodlo = "DZIALALNOSC"
+stawka = "0.085"
+przychod = "100.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
+
+[[rachunek]]
+krok = "roznica_okresu"
+dzialanie = "roznica"
+z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
+wynik = "-400.00"
+podstawy = []
+
+[wynik]
+"zwolnione" = "0.00"
+"po_zwolnieniu.D_85" = "100.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

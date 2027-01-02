@@ -21,6 +21,7 @@ from eliczydlo.moduly.ordynacja.dane_decyzja import (
 )
 from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
 from eliczydlo.moduly.ordynacja.operacje import OPERACJE
+from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -508,3 +509,29 @@ def test_5_34_decyzja_pod_ostatnim_miesiacem_kwartalu(conn: sqlite3.Connection) 
 def test_operacje_decyzji_sa_zarejestrowane() -> None:
     klucze = {operacja.klucz for operacja in OPERACJE}
     assert {"ordynacja.decyzje", "ordynacja.decyzja_dodaj", "ordynacja.decyzja_wycofaj"} <= klucze
+
+
+@dataclass(frozen=True, slots=True)
+class _OsobaFirmy:
+    id: int
+    imie: str
+    nazwisko: str
+    wycofana: bool
+
+
+def test_osoba_id_w_formularzu_to_wybor_osob_spolki_zoo(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    osoby = (
+        _OsobaFirmy(id=7, imie="Anna", nazwisko="Fikcyjna", wycofana=False),
+        _OsobaFirmy(id=9, imie="Jan", nazwisko="Testowy", wycofana=True),
+    )
+    monkeypatch.setattr(usluga_osoby, "osoby", lambda k, rola: osoby)
+    pola = next(operacja.pola for operacja in OPERACJE if operacja.klucz == "ordynacja.decyzja_dodaj")
+    pole = next(pole for pole in pola if pole.nazwa == "osoba_id")
+
+    # Formularz pokazuje wybór osoby, nie pole z numerem, a wycofana osoba nie wchodzi na listę.
+    assert pole.wybory is not None
+    assert pole.wybory(_zoo(conn), date(2026, 6, 1)) == (("7", "Anna Fikcyjna"),)
+    zoo = Cechy(Forma.SPOLKA_ZOO, Ksiega.KSIEGI_RACHUNKOWE, Opodatkowanie.CIT, StatusVat.ZWOLNIONY)
+    jdg = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.ZWOLNIONY)
+    assert pole.gdy.pasuje(zoo)
+    assert not pole.gdy.pasuje(jdg)

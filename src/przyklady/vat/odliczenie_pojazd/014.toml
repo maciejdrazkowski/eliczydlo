@@ -1,0 +1,34 @@
+opis = "Pojazd z pustą ewidencją na dzień wydatku: odmowa, bo bez ewidencji nie ma pełnego odliczenia."
+na_dzien = 2026-08-10
+brak = ["ewidencja_od", "ewidencja_do", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "EWIDENCJA"
+dzien = 2026-08-10
+pierwszy_wydatek = 2026-08-10
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 6"
+cytat = "Ewidencja przebiegu pojazdu jest prowadzona od dnia rozpoczęcia wykorzystywania pojazdu samochodowego wyłącznie do działalności gospodarczej podatnika"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 4 pkt 1"
+cytat = "dodatkowo potwierdzony prowadzoną przez podatnika dla tych pojazdów ewidencją przebiegu pojazdu"
+
+[odmowa]
+kod = "vat.pojazd_bez_ewidencji"
+pole = "ewidencja_od"
+z = ["dane.dzien"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

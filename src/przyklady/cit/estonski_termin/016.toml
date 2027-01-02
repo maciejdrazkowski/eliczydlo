@@ -1,0 +1,47 @@
+opis = "Zmiana oświadczenia wspólnika z 10.05.2027: termin 14 dni od zmiany, czyli 24.05.2027, bez przesunięcia na dzień roboczy."
+na_dzien = 2027-05-10
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_OSWIADCZENIA"
+zdarzenie = 2027-05-10
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28s ust. 1"
+cytat = "w terminie 14 dni od dnia zaistnienia tych zmian"
+tekst = "DU-1992-86.tj-2026-554.txt:3921"
+
+[[fakt]]
+id = "liczba"
+klucz = "cit.estonski_termin_zmiany_oswiadczenia"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ZMIANA_OSWIADCZENIA"
+podstawy = []
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przesun:DNI"
+z = ["dane.zdarzenie", "fakt.liczba"]
+wynik = 2027-05-24
+podstawy = [1]
+
+[ustalenia]
+termin = 2027-05-24
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

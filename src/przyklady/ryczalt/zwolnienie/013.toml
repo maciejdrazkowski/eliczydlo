@@ -1,0 +1,32 @@
+opis = "Wiersz formy: spółka cywilna z opodatkowaniem u wspólników."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolnione_narastajaco = "1000.00"
+zwolnione_wczesniej = "0.00"
+wagi = ["1000.00"]
+
+[dane.okres]
+od = 2026-01-01
+do = 2026-01-31
+
+[[dane.czesci]]
+kod = "D_170"
+zrodlo = "DZIALALNOSC"
+stawka = "0.17"
+przychod = "1000.00"
+
+[odmowa]
+kod = "ryczalt.u_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

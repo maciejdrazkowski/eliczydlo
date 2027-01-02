@@ -1,0 +1,45 @@
+opis = "Nie udało się sprawdzić rachunku w wykazie na dzień zlecenia: odmowa, bo bez sprawdzenia nie wiadomo, czy jest ryzyko."
+na_dzien = 2027-03-01
+brak = ["zawiadomienie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawca_czynny = true
+kontrahent_przedsiebiorca = true
+wartosc_transakcji = "20000.00"
+wykaz = "NIE_SPRAWDZONO"
+mpp = false
+rozlicza_nabywca = false
+rachunek_banku_z_informacja = false
+zlecenie = 2027-03-01
+pierwsza_zaplata = 2027-03-01
+
+[[pominiete]]
+pole = "wartosc_transakcji"
+powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96b ust. 1"
+cytat = "Szef Krajowej Administracji Skarbowej prowadzi w postaci elektronicznej wykaz podmiotów:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 1"
+cytat = "na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów"
+
+[odmowa]
+kod = "vat.wykaz_nieznany"
+pole = "wykaz"
+z = ["dane.zlecenie"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

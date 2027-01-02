@@ -67,6 +67,36 @@ class _Zerwij:
         self.wywolania.append(zdalny)
 
 
+class _BazaDojdziePlikiPrzerwane:
+    """Baza przechodzi, a wysyłka plików zostaje przerwana jak Ctrl+C."""
+
+    def wyslij_katalog(
+        self, cel: CelKopii, lokalny: Path, zdalny: str, *, limit_s: int, tylko: str | None = None
+    ) -> None:
+        if not zdalny.endswith("/db"):
+            raise KeyboardInterrupt
+
+
+def test_przerwana_wysylka_plikow_pokazuje_uwage_na_liscie_kopii(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path, port=_BazaDojdziePlikiPrzerwane())
+    with pytest.raises(KeyboardInterrupt):
+        wysylka.wyslij_kopie_i_pliki(k, WyslijKopie())
+
+    # Nie wiadomo, które katalogi doszyły, więc lista kopii to mówi, tak jak przy przerwanej wysyłce bazy.
+    assert (
+        "Ostatnia wysyłka plików została przerwana, więc nie wiadomo, które katalogi doszły do celów. Wyślij pliki ponownie."
+        in usluga_kopie.kopie(k, PokazKopie()).uwagi
+    )
+    k.conn.close()
+
+
+def test_udana_wysylka_plikow_nie_pokazuje_uwagi_na_liscie_kopii(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path)
+    wysylka.wyslij_kopie_i_pliki(k, WyslijKopie())
+    assert all("przerwana" not in uwaga for uwaga in usluga_kopie.kopie(k, PokazKopie()).uwagi)
+    k.conn.close()
+
+
 def _cel(nazwa: str, *, szyfrowanie: str = "true", aktywny: str = "true") -> str:
     return (
         "[[backup.cele]]\n"

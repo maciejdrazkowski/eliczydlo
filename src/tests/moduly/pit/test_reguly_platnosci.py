@@ -9,12 +9,13 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.pit.dane_platnosci import DanePlatnosci, PoPlatnosci
+from eliczydlo.moduly.pit.podstawy import PIT_22P_4_2, PIT_22P_4_3, PIT_22P_4_4
 from eliczydlo.moduly.pit.reguly_platnosci import KODY_ODMOW, PLATNOSC_POZA_RACHUNKIEM
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import DOPUSZCZALNE, Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.podstawa import Przepisy
+from eliczydlo.silnik.podstawa import Podstawa, Przepisy
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Stan
 
@@ -311,3 +312,37 @@ def test_wybor_przed_dniem_obowiazywania_to_odmowa() -> None:
     with pytest.raises(Odmowa) as blad:
         PLATNOSC_POZA_RACHUNKIEM.dostepnosc(CECHY, date(2024, 2, 5))
     assert blad.value.kod == "przepisy.brak_reguly"
+
+
+# Każdy wyłączenie z pkt 2 do 4 ma własne ustalenie z podstawą, więc ślad pokazuje, które z nich zwolniło płatność.
+@pytest.mark.parametrize(
+    ("zmiany", "klucz", "podstawa"),
+    [
+        ({"rachunek_banku": True}, "wylaczenie_rachunek_banku", PIT_22P_4_2),
+        (
+            {"adnotacja_podzielonej": True, "zaplacono_podzielona": True},
+            "wylaczenie_mechanizm_podzielonej",
+            PIT_22P_4_3,
+        ),
+        ({"rozlicza_nabywca": True}, "wylaczenie_rozlicza_nabywca", PIT_22P_4_4),
+    ],
+)
+def test_wylaczenie_ma_wlasne_ustalenie_z_podstawa(
+    przepisy: Przepisy, zmiany: dict[str, object], klucz: str, podstawa: Podstawa
+) -> None:
+    obliczenie = _licz(przepisy, _dane(przez_rachunek=True, **zmiany))
+    assert _ustalenie(obliczenie, "naruszenie") == "BRAK"
+    ustalenie = obliczenie.ustalenie(klucz)
+    assert ustalenie.wartosc is True
+    assert ustalenie.przepisy == (podstawa,)
+
+
+# Wyjątek, który nie zachodzi, też ma ustalenie, a jego podstawa to jego własny pkt, nie cudzy.
+def test_wylaczenia_sa_osobne(przepisy: Przepisy) -> None:
+    obliczenie = _licz(przepisy, _dane(przez_rachunek=True, rozlicza_nabywca=True))
+    assert obliczenie.ustalenie("wylaczenie_rachunek_banku").wartosc is False
+    assert obliczenie.ustalenie("wylaczenie_rachunek_banku").przepisy == (PIT_22P_4_2,)
+    assert obliczenie.ustalenie("wylaczenie_mechanizm_podzielonej").wartosc is False
+    assert obliczenie.ustalenie("wylaczenie_mechanizm_podzielonej").przepisy == (PIT_22P_4_3,)
+    assert obliczenie.ustalenie("wylaczenie_rozlicza_nabywca").wartosc is True
+    assert obliczenie.ustalenie("wylaczenie_rozlicza_nabywca").przepisy == (PIT_22P_4_4,)

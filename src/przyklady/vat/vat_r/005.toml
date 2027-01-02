@@ -1,0 +1,31 @@
+opis = "Niezarejestrowany zwolniony może dobrowolnie złożyć zgłoszenie 1.03.2027, więc obowiązku VAT-R nie ma."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zdarzenie = "DOBROWOLNIE_ZWOLNIONY"
+zarejestrowany = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 3"
+cytat = "mogą złożyć zgłoszenie rejestracyjne"
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+obowiazek = false
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

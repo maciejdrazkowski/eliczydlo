@@ -1,0 +1,105 @@
+opis = "Sprzedaż rolna: stawka z punktu 8 (2 %) razy 5, bez granicy 75 %, ryczałt 1 000 zł."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przychod = "10000"
+stawka = "0.02"
+sprzedaz_rolna = true
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 17 ust. 2"
+cytat = "Ryczałt, o którym mowa w ust. 1, stanowi pięciokrotność stawek, o których mowa w art. 12, które byłyby zastosowane do przychodu w przypadku jego ewidencjonowania; ryczałt ten nie może być wyższy niż 75 % przychodu, o którym mowa w ust. 1"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 17 ust. 3"
+cytat = "ryczałt w wysokości pięciokrotności stawki, o której mowa w art. 12 ust. 1 pkt 8"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 8"
+cytat = "8) 2 % przychodów, o których mowa w art. 6 ust. 1d."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ryczalt.sankcja_krotnosc"
+wartosc = "5"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka8"
+klucz = "ryczalt.stawka_8"
+wartosc = "0.02"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["dane.przychod"]
+wynik = "10000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka8"]
+wynik = "0.02"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "krotnosc"
+dzialanie = "przyjmij"
+z = ["fakt.krotnosc"]
+wynik = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka_sankcyjna"
+dzialanie = "iloczyn"
+z = ["krok.stawka", "krok.krotnosc"]
+wynik = "0.10"
+podstawy = []
+
+[[rachunek]]
+krok = "ryczalt_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.stawka_sankcyjna"]
+wynik = "1000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "ryczalt"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.ryczalt_surowy"]
+wynik = "1000"
+podstawy = [4]
+
+[[pominiete]]
+pole = "stawka"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_rolna"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[wynik]
+podstawa = "10000"
+ryczalt = "1000"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

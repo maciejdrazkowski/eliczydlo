@@ -1,0 +1,44 @@
+opis = "Wiersz BW3: spółka z o.o. na CIT, ryczałt tej formy nie dotyczy."
+na_dzien = 2027-03-31
+brak = ["przychod_punktu_reszty"]
+
+[[pominiete]]
+pole = "zmniejszenie"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod_punktu"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod_innych_punktow"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+zmniejszenie = "999"
+przychod_punktu = "1000"
+przychod_innych_punktow = "0"
+
+[odmowa]
+kod = "ryczalt.spolka_zoo"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 1"
+cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
+

@@ -1,0 +1,24 @@
+pytanie = "Czy firma musi prowadzić księgi rachunkowe od roku obrotowego, a jeśli nie, czy może prowadzić je dobrowolnie?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rok_od = "pierwszy dzień roku obrotowego, od którego ustala się obowiązek"
+przychody_ze_sprzedazy = "przychody netto ze sprzedaży za poprzedni rok, w złotych"
+przychody_podatkowe = "przychody z art. 14 PIT za poprzedni rok, w złotych"
+kurs_euro = "średni kurs euro NBP w złotych za euro"
+kurs_dzien = "dzień, z którego pochodzi kurs euro"
+chce_dobrowolnie = "czy firma chce prowadzić księgi mimo braku obowiązku"
+
+[kwoty]
+"ksiegi.prog" = "próg przychodów w złotych: 2 500 000 euro według kursu"
+
+[ustalenia]
+ksiegi_obowiazkowe = "księgi rachunkowe są obowiązkowe"
+ksiegi_dobrowolne = "księgi rachunkowe są prowadzone dobrowolnie"
+informacja_w_zeznaniu = "o prowadzeniu ksiąg podaje się informację w zeznaniu"
+
+[odmowy]
+"ksiegi.brak_przychodow" = "brakuje przychodów za poprzedni rok albo kursu euro"
+"ksiegi.nie_prowadzi_ksiag" = "firma prowadzi KPiR albo ewidencję ryczałtu, więc obowiązek ksiąg rachunkowych jej nie dotyczy"
+"ksiegi.pola_spolki" = "spółka kapitałowa ma podany przychód, a księgi prowadzi bez względu na przychody"
+"ksiegi.zly_dzien_kursu" = "dzień kursu euro nie jest pierwszym dniem roboczym października roku poprzedzającego"

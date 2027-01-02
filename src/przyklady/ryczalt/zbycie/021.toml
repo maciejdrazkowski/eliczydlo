@@ -1,0 +1,92 @@
+opis = "Prawo wycofane 15.01.2021 r. i sprzedane 2.02.2027 r. jest poza ryczałtem, bo sześć lat upłynęło."
+na_dzien = 2027-02-02
+brak = ["wartosc_poczatkowa", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "PRAWO_LUB_NIERUCHOMOSC"
+grupa = "SRODEK_TRWALY"
+przychod = "10000.00"
+wycofano = 2021-01-15
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 10"
+cytat = "ryczałt od przychodów ewidencjonowanych wynosi 10 % uzyskanego przychodu, nawet jeżeli przed zbyciem zostały wycofane z pozarolniczej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 4"
+cytat = "Terminy określone w latach kończą się z upływem tego dnia w ostatnim roku, który odpowiada początkowemu dniowi terminu"
+
+[[fakt]]
+id = "lata_wycofania"
+klucz = "ryczalt.zbycie_wycofanego_lata"
+wartosc = "6"
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek_okresu"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["dane.wycofano"]
+wynik = 2021-02-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_szesciu_lat"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek_okresu", "fakt.lata_wycofania"]
+wynik = 2027-02-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "szesc_lat_trwa"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_szesciu_lat"]
+wynik = false
+podstawy = [2, 1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.szesc_lat_trwa"]
+wynik = "poza_ryczaltem"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "zero"
+z = ["krok.szesc_lat_trwa"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[wynik]
+przychod_zbycia = "0.00"
+
+[ustalenia]
+szesc_lat_trwa = false
+sposob = "poza_ryczaltem"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

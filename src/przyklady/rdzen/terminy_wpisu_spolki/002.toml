@@ -1,0 +1,63 @@
+opis = "Najstarszy dzień przepisu, wpis 5.12.2023: terminy do 12.12.2023."
+na_dzien = 2023-12-05
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+forma = "S24"
+wpis = 2023-12-05
+
+[[pominiete]]
+pole = "forma"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[fakt]]
+id = "liczba_wkladow"
+klucz = "rdzen.termin_wkladow_s24"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[fakt]]
+id = "liczba_osw"
+klucz = "rdzen.termin_oswiadczenia_wkladow"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin_wkladow"
+dzialanie = "przesun:DNI"
+z = ["dane.wpis", "fakt.liczba_wkladow"]
+wynik = 2023-12-12
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_oswiadczenia"
+dzialanie = "przesun:DNI"
+z = ["dane.wpis", "fakt.liczba_osw"]
+wynik = 2023-12-12
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 158 § 1(1)"
+cytat = "Pokrycie kapitału zakładowego powinno nastąpić nie później niż w terminie siedmiu dni od dnia jej wpisu do rejestru."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 167 § 5 pkt 1"
+cytat = "Zarząd spółki, o której mowa w § 4, w terminie siedmiu dni od dnia jej wpisu do rejestru, składa do sądu rejestrowego:"
+
+[ustalenia]
+"termin_wkladow" = 2023-12-12
+"termin_oswiadczenia" = 2023-12-12
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

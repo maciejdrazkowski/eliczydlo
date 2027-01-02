@@ -1,0 +1,24 @@
+opis = "Spółka z o.o. podaje przychód, którego nie powinna podawać, więc odmowa: przychód usuwa się."
+na_dzien = 2027-01-01
+brak = ["przychody_podatkowe", "kurs_euro", "kurs_dzien"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+przychody_ze_sprzedazy = "1000.00"
+chce_dobrowolnie = false
+
+[odmowa]
+kod = "ksiegi.pola_spolki"
+pole = "przychody_ze_sprzedazy"
+z = ["dane.przychody_ze_sprzedazy"]
+podstawy = []
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

@@ -1,0 +1,67 @@
+opis = "Zarejestrowany zwolniony traci zwolnienie 10.01.2026: aktualizacja VAT-R do dnia przed utratą, czyli 9.01.2026."
+na_dzien = 2026-01-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zdarzenie = "UTRATA_ZWOLNIENIA"
+zarejestrowany = true
+
+[[fakt]]
+id = "utrata"
+klucz = "vat.vat_r_utrata_zwolnienia"
+wartosc = "1"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 5 pkt 2"
+cytat = "przed dniem, w którym podatnik traci prawo do zwolnienia, o którym mowa w art. 113 ust. 1 i 9, w przypadku utraty tego prawa"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 5"
+cytat = "a w przypadku podatników zarejestrowanych jako podatnicy VAT zwolnieni – do aktualizacji tego zgłoszenia"
+
+[[rachunek]]
+krok = "vat.vat_r_utrata_zwolnienia"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.utrata"]
+wynik = 2026-01-09
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.vat_r_utrata_zwolnienia.ustawowy"
+dzialanie = "przyjmij"
+z = ["krok.vat.vat_r_utrata_zwolnienia"]
+wynik = 2026-01-09
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "aktualizacja VAT-R"
+podstawy = [2]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "aktualizacja VAT-R"
+"vat.vat_r_utrata_zwolnienia" = 2026-01-09
+"vat.vat_r_utrata_zwolnienia.ustawowy" = 2026-01-09
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

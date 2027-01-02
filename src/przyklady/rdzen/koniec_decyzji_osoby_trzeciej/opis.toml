@@ -1,0 +1,16 @@
+pytanie = "Do kiedy można wydać decyzję o odpowiedzialności osoby trzeciej za zaległość spółki z o.o.? Termin liczy się od dnia płatności z wydruku, czyli od na_dzien, a zaległość powstaje dzień po nim."
+dzien = "dzien_zdarzenia"
+
+[pola]
+
+[kwoty]
+"rdzen.decyzja_osoby_trzeciej_lata" = "liczba lat od końca roku powstania zaległości, w których wydaje się decyzję"
+
+[ustalenia]
+zaleglosc = "dzień powstania zaległości"
+koniec_roku_zaleglosci = "ostatni dzień roku powstania zaległości"
+decyzja_najpozniej = "ostatni dzień, w którym można wydać decyzję"
+
+[odmowy]
+"przepisy.brak_reguly" = "dzień płatności jest przed 11.10.2023, a program nie zna przepisu na ten dzień"
+"rdzen.tylko_spolka_zoo" = "zasada dotyczy tylko spółki z o.o., a przy JDG i spółce cywilnej program odmawia"

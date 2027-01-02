@@ -1,0 +1,99 @@
+opis = "Wspólnik dostał 50 000 zł przy średnim wynagrodzeniu u podatnika 12 000 zł w 2027 r.: limit ogranicza przeciętne wynagrodzenie sektora, nadwyżka 3 068,60 zł."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+wyplacono = "50000.00"
+srednie_u_podatnika = "12000.00"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4 pkt 1"
+cytat = "niewięcej jednak niż pięciokrotności przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw"
+tekst = "DU-1992-86.tj-2026-554.txt:3864"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4 pkt 1"
+cytat = "suma tych wynagrodzeń i zasiłków wypłacona w danym miesiącu tej osobie nie przekracza pięciokrotności średniego miesięcznego wynagrodzenia wypłacanego przez podatnika"
+tekst = "DU-1992-86.tj-2026-554.txt:3864"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28c pkt 2a"
+cytat = "w trzecim kwartale roku kalendarzowego poprzedzającego pierwszy dzień roku podatkowego"
+tekst = "DU-1992-86.tj-2026-554.txt:3714"
+
+[[podstawa]]
+eli = "MP/2026/1032"
+jednostka = "poz. 1032"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2026 r. wyniosło 9386,28 zł"
+tekst = "MP-2026-1032.txt:26"
+
+[[fakt]]
+id = "krotnosc"
+klucz = "cit.estonski_krotnosc_wynagrodzenia"
+wartosc = "5"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "przecietne"
+klucz = "cit.przecietne_wynagrodzenie_iii_kwartalu"
+wartosc = "9386.28"
+dzien = 2027-01-01
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "rok"
+dzialanie = "przyjmij"
+z = ["dane.rok_od"]
+wynik = 2027-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "limit_sredniej"
+dzialanie = "iloczyn"
+z = ["dane.srednie_u_podatnika", "fakt.krotnosc"]
+wynik = "60000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit_przecietnej"
+dzialanie = "iloczyn"
+z = ["fakt.krotnosc", "fakt.przecietne"]
+wynik = "46931.40"
+podstawy = [1, 3, 4]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "mniejsza"
+z = ["krok.limit_sredniej", "krok.limit_przecietnej"]
+wynik = "46931.40"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "roznica"
+z = ["dane.wyplacono", "krok.limit"]
+wynik = "3068.60"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "przyjmij"
+z = ["krok.nadwyzka"]
+wynik = "3068.60"
+podstawy = [1]
+
+[wynik]
+dochod = "3068.60"
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

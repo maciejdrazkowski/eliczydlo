@@ -29,8 +29,8 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
-punkt = "zbycie_praw"
-zrodlo = "dzialalnosc"
+punkt = "ZBYCIE_PRAW"
+zrodlo = "DZIALALNOSC"
 przychod = "100.00"
 powiazany = false
 limit_malzonkow = false

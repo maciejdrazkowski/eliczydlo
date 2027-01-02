@@ -73,19 +73,20 @@ def test_rodzaj_stawki_przyklady_korekty_i_bez_korekty(nr: str, dane: DaneRodzaj
     assert _rodzaj(dane) == wynik
 
 
-# Wiersze 2-06 do 2-13: próg 25 % kwoty należnej i pięciokrotność płacy minimalnej, sankcja VAT, inny podatek.
+# Wiersze 2-06 do 2-13: ujawnienie przez organ w kontroli idzie podwyższoną stawką bez progu (pkt 1),
+# sankcja VAT wyłącza art. 56b (art. 56ba), pkt 3 i korekta po czynnościach z progiem z pkt 2.
 @pytest.mark.parametrize(
     ("nr", "dane", "wynik"),
     [
-        ("2-06a", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24029.99", nalezna="50000"), "PODSTAWOWA"),
-        ("2-06b", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030", nalezna="50000"), "PODSTAWOWA"),
+        ("2-06a", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24029.99", nalezna="50000"), "PODWYZSZONA"),
+        ("2-06b", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030", nalezna="50000"), "PODWYZSZONA"),
         ("2-06c", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030.01", nalezna="50000"), "PODWYZSZONA"),
-        ("2-07a", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24999.99", nalezna="100000"), "PODSTAWOWA"),
-        ("2-07b", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="25000", nalezna="100000"), "PODSTAWOWA"),
+        ("2-07a", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24999.99", nalezna="100000"), "PODWYZSZONA"),
+        ("2-07b", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="25000", nalezna="100000"), "PODWYZSZONA"),
         ("2-07c", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="25000.01", nalezna="100000"), "PODWYZSZONA"),
         ("2-08", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="23500", nalezna="10000",
                        zaplata=date(2025, 12, 30), dzien_po_terminie=date(2025, 12, 30)), "PODWYZSZONA"),
-        ("2-09", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="23500", nalezna="10000"), "PODSTAWOWA"),
+        ("2-09", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="23500", nalezna="10000"), "PODWYZSZONA"),
         ("2-10", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030.01", nalezna="50000",
                        sankcja_vat=True), "PODSTAWOWA"),
         ("2-11", _dane(podatek_vat=False, ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030.01",
@@ -100,11 +101,81 @@ def test_rodzaj_stawki_przyklady_podwyzszonej(nr: str, dane: DaneRodzajuStawki, 
     assert _rodzaj(dane) == wynik
 
 
-def test_rodzaj_stawki_2_14_ujawnione_bez_nalezne_to_brak_danych() -> None:
+# Granice progu z art. 56b pkt 2 przy korekcie po zawiadomieniu: równość nie wystarcza, powyżej wystarcza.
+@pytest.mark.parametrize(
+    ("nr", "dane", "wynik"),
+    [
+        ("2-17a", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="25000", nalezna="100000"), "PODSTAWOWA"),
+        ("2-17b", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="25000.01", nalezna="100000"), "PODWYZSZONA"),
+        ("2-17c", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="24030", nalezna="50000"), "PODSTAWOWA"),
+        ("2-17d", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="24030.01", nalezna="50000"), "PODWYZSZONA"),
+        ("2-17e", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="23500", nalezna="10000"), "PODSTAWOWA"),
+    ],
+    ids=["2-17a", "2-17b", "2-17c", "2-17d", "2-17e"],
+)
+def test_rodzaj_stawki_prog_korekty_po_zawiadomieniu(nr: str, dane: DaneRodzajuStawki, wynik: str) -> None:
+    assert _rodzaj(dane) == wynik
+
+
+@pytest.mark.parametrize("ujawnienie", [Ujawnienie.KOREKTA_PO_UPOWAZNIENIU, Ujawnienie.KOREKTA_PO_CZYNNOSCIACH])
+def test_rodzaj_stawki_korekta_po_czynnosciach_ponizej_progu_to_podstawowa(ujawnienie: Ujawnienie) -> None:
+    assert _rodzaj(_dane(ujawnienie=ujawnienie, zanizenie="23500", nalezna="10000")) == "PODSTAWOWA"
+
+
+def test_rodzaj_stawki_ujawnione_w_kontroli_ponizej_progu_nadal_podwyzszona() -> None:
+    # Art. 56b pkt 1 nie ma progu, więc zaniżenie poniżej 25 % i płacy daje podwyższoną stawkę.
+    assert _rodzaj(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="1000", nalezna="50000")) == "PODWYZSZONA"
+
+
+def test_rodzaj_stawki_ujawnione_w_kontroli_bez_platy_minimalnej_nadal_podwyzszona() -> None:
+    # Pkt 1 nie czyta progu, więc brak płacy minimalnej na dzień po terminie nie blokuje 150 % przy podanej kwocie należnej.
+    dane = _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="1", nalezna="1",
+                 dzien_po_terminie=date(2024, 12, 31))
+    assert _rodzaj(dane) == "PODWYZSZONA"
+
+
+def test_rodzaj_stawki_korekta_po_zawiadomieniu_bez_nalezne_to_brak_danych() -> None:
     with pytest.raises(Odmowa) as blad:
-        _rodzaj(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="1000", nalezna=None))
+        _rodzaj(_dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="1000", nalezna=None))
     assert blad.value.kod == "ordynacja.brak_danych_stawki"
     assert blad.value.pole == "nalezna"
+
+
+def test_rodzaj_stawki_ujawnione_w_kontroli_bez_nalezne_nie_blokuje() -> None:
+    # Art. 56b pkt 1 nie wymaga kwoty należnej, więc jej brak nie zatrzymuje stawki.
+    assert _rodzaj(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="30000", nalezna=None)) == "PODWYZSZONA"
+
+
+def _podstawy_rodzaju(dane: DaneRodzajuStawki) -> tuple[tuple[str, str], ...]:
+    o = policz(RODZAJ_STAWKI, dane, cechy=CECHY, na_dzien=dane.zaplata, przepisy=PRZEPISY)
+    return tuple((p.eli, p.jednostka) for p in o.ustalenie("rodzaj").przepisy)
+
+
+def test_rodzaj_stawki_slad_podstawowa_ma_art_56_1() -> None:
+    assert _podstawy_rodzaju(_dane()) == (("DU/1997/926", "art. 56 § 1"),)
+
+
+def test_rodzaj_stawki_slad_podwyzszona_ma_punkt_art_56b() -> None:
+    assert _podstawy_rodzaju(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="30000", nalezna="50000")) == (
+        ("DU/1997/926", "art. 56b"),
+        ("DU/1997/926", "art. 56b pkt 1"),
+    )
+    assert _podstawy_rodzaju(_dane(ujawnienie=Ujawnienie.BRAK_DEKLARACJI)) == (
+        ("DU/1997/926", "art. 56b"),
+        ("DU/1997/926", "art. 56b pkt 3"),
+    )
+    assert _podstawy_rodzaju(_dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="30000", nalezna="50000")) == (
+        ("DU/1997/926", "art. 56b"),
+        ("DU/1997/926", "art. 56b pkt 2"),
+    )
+
+
+def test_rodzaj_stawki_slad_wylaczenie_56ba_przy_sankcji_vat() -> None:
+    assert _podstawy_rodzaju(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="30000", nalezna="50000",
+                                   sankcja_vat=True)) == (
+        ("DU/1997/926", "art. 56 § 1"),
+        ("DU/1997/926", "art. 56ba"),
+    )
 
 
 def test_rodzaj_stawki_2_15_korekta_wlasna_bez_korekty_to_brak_danych() -> None:
@@ -115,9 +186,9 @@ def test_rodzaj_stawki_2_15_korekta_wlasna_bez_korekty_to_brak_danych() -> None:
 
 
 def test_rodzaj_stawki_dzien_przed_pierwsza_placa_to_brak_wartosci() -> None:
-    # Przed 2025 rokiem nie ma płacy minimalnej w zbiorze, więc próg nie da się policzyć.
+    # Przed 2025 rokiem nie ma płacy minimalnej w zbiorze, więc próg korekty po czynnościach nie da się policzyć.
     with pytest.raises(Odmowa) as blad:
-        _rodzaj(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="1", nalezna="1",
+        _rodzaj(_dane(ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, zanizenie="1", nalezna="1",
                       dzien_po_terminie=date(2024, 12, 31)))
     assert blad.value.kod == "przepisy.brak_wartosci"
 

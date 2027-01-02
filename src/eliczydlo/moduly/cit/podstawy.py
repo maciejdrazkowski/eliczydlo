@@ -83,6 +83,8 @@ CIT_28J_1_2 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 2")
 CIT_28J_1_2_G = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 2 lit. g")
 CIT_28J_1_3_A = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 3 lit. a")
 CIT_28J_1_3_B = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 3 lit. b")
+# Brzmienie od 1.01.2027: w wydatkach liczą się też umowy o pracę, art. 2 pkt 15 lit. a DU/2026/1585.
+CIT_28J_1_3_B_NOWE = Podstawa("DU/2026/1585", "art. 2 pkt 15 lit. a")
 CIT_28J_1_4 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 4")
 CIT_28J_1_5 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 5")
 CIT_28J_1_6 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 6")
@@ -109,6 +111,8 @@ CIT_2026_5_1 = Podstawa("DU/2026/1585", "art. 5 ust. 1")
 
 # Dochód z ryczałtu od dochodów spółek, art. 28m ust. 1 pkt 1 i 2, w tym zaliczka z ust. 2.
 CIT_28M_1_1 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 1")
+CIT_28M_1_1_A = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 1 lit. a")
+CIT_28M_1_1_B = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 1 lit. b")
 CIT_28M_1_3 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 3")
 CIT_28M_1_4 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 4")
 CIT_28M_1_6 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 6")

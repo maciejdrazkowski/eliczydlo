@@ -48,7 +48,7 @@ pole = "brutto"
 powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
@@ -101,6 +101,13 @@ dzialanie = "ustal"
 z = ["dane.wylaczenie"]
 wynik = false
 podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.obowiazek_ksef"
+dzialanie = "przyjmij"
+z = ["okres.obowiazek"]
+wynik = true
+podstawy = [1]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true

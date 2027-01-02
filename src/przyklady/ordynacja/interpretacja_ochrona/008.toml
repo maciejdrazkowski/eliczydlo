@@ -1,0 +1,64 @@
+opis = "Zmiana doręczona 1.04.2027, kwartalne: ochrona do końca III kwartału, 30.09.2027."
+na_dzien = 2027-04-01
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+doreczono_zmiane = 2027-04-01
+rozliczenie = "KWARTALNE"
+koniec_roku_podatkowego = 2027-12-31
+
+[[pominiete]]
+pole = "rozliczenie"
+powod = "wybiera gałąź okresu ochrony, sam nie wchodzi do liczby"
+podstawy = []
+
+[[pominiete]]
+pole = "koniec_roku_podatkowego"
+powod = "rozliczenie miesięczne albo kwartalne nie bierze końca roku podatkowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14m § 2"
+cytat = "okres do końca kwartału, w którym opublikowano zmienioną interpretację ogólną, doręczono zmienioną interpretację indywidualną"
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "miesiace_do_konca_kwartalu"
+dzialanie = "suma"
+z = ["krok.jeden", "krok.jeden", "krok.jeden", "krok.jeden", "krok.jeden"]
+wynik = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_kwartalu_nastepnego"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.doreczono_zmiane", "krok.miesiace_do_konca_kwartalu"]
+wynik = 2027-09-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "chroni_do"
+dzialanie = "koniec_miesiaca"
+z = ["krok.koniec_kwartalu_nastepnego"]
+wynik = 2027-09-30
+podstawy = [1]
+
+[ustalenia]
+chroni_do = 2027-09-30
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

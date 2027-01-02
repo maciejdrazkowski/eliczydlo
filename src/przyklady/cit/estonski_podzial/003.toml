@@ -1,0 +1,97 @@
+opis = "Podział zysku 100 000 zł: wypłata 60 000 zł i pokrycie strat 40 001 zł dają 100 001 zł, o 1 zł ponad zysk, więc program odmawia."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+zysk_netto = "100000.00"
+w_tym_z_rolnictwa_i_lasow = "0.00"
+juz_podzielone = "0.00"
+do_wyplaty = "60000.00"
+na_straty_sprzed_ryczaltu = "40001.00"
+zaliczka = false
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 1"
+cytat = "w części, w jakiej zysk ten został uchwałą o podziale lub pokryciu wyniku finansowego netto przeznaczony"
+tekst = "DU-1992-86.tj-2026-554.txt:3839"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 1 lit. a"
+cytat = "do wypłaty udziałowcom, akcjonariuszom albo wspólnikom (dochód z tytułu podzielonego zysku)"
+tekst = "DU-1992-86.tj-2026-554.txt:3840"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 1 lit. b"
+cytat = "na pokrycie strat powstałych w okresie poprzedzającym okres opodatkowania ryczałtem (dochód z tytułu zysku przeznaczonego na pokrycie strat)"
+tekst = "DU-1992-86.tj-2026-554.txt:3841"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 2"
+cytat = "Przepis ust. 1 pkt 1 stosuje się odpowiednio do wypłaty zaliczki na poczet przewidywanej dywidendy"
+tekst = "DU-1992-86.tj-2026-554.txt:3847"
+
+[[pominiete]]
+pole = "w_tym_z_rolnictwa_i_lasow"
+powod = "dochody z rolnictwa i leśnictwa są w ryczałcie opodatkowane w całości, więc pole nie zmniejsza dochodu"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_podzielony"
+dzialanie = "przyjmij"
+z = ["dane.do_wyplaty"]
+wynik = "60000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dochod_na_straty"
+dzialanie = "przyjmij"
+z = ["dane.na_straty_sprzed_ryczaltu"]
+wynik = "40001.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "suma"
+z = ["krok.dochod_podzielony", "krok.dochod_na_straty"]
+wynik = "100001.00"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "suma_podzialow"
+dzialanie = "suma"
+z = ["dane.juz_podzielone", "krok.dochod"]
+wynik = "100001.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "miesci_sie_w_zysku"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.suma_podzialow", "dane.zysk_netto"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zaliczka"
+dzialanie = "przyjmij"
+z = ["dane.zaliczka"]
+wynik = false
+podstawy = [4]
+
+[odmowa]
+kod = "cit.estonski_podzial_ponad_zysk"
+pole = "do_wyplaty"
+z = ["krok.suma_podzialow", "dane.zysk_netto"]
+podstawy = [1]
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

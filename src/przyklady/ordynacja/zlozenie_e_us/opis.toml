@@ -1,0 +1,16 @@
+pytanie = "Czy pismo złożone w e-Urzędzie Skarbowym jest w terminie? Złożenie liczy się w dniu zarejestrowania pisma w e-US. Bez obowiązku konta użytkownik bez zgody na doręczenia na konto nie składa pism w e-US."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zarejestrowano = "dzień zarejestrowania pisma w e-Urzędzie Skarbowym, czyli dzień złożenia"
+termin = "ostatni dzień terminu na złożenie pisma"
+zgoda = "zgoda na doręczanie pism na konto w e-US: BRAK, OD_TEGO_DNIA albo WCZESNIEJ"
+obowiazek_konta = "czy odrębny przepis nakłada obowiązek doręczania pism na konto w e-US"
+
+[kwoty]
+
+[ustalenia]
+w_terminie = "czy pismo zarejestrowano w e-US nie później niż w ostatnim dniu terminu"
+
+[odmowy]
+"ordynacja.e_us_brak_zgody" = "bez obowiązku konta i bez zgody na doręczenia na konto pisma nie składa się w e-US"

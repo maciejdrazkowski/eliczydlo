@@ -1,0 +1,90 @@
+opis = "Opust przy nabyciu przy zasadzie dochodowej: przepis o opuście stosuje się mimo zasady dochodowej, więc kurs NBP z dnia faktury korygującej."
+na_dzien = 2027-01-10
+brak = ["pierwotny_dzien", "pierwotna_zasada"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zasada = "PODATEK_DOCHODOWY"
+obowiazek = 2027-01-10
+faktura = 2027-04-05
+przychod = 2027-03-18
+transakcja_w_dochodowym = true
+zmiana = "OPUST_NABYCIE"
+kurs_z_korekty = true
+kurs_opustu = "NBP"
+kurs_celny_wybrany = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2a"
+cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez podatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów o podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31b ust. 3 pkt 1"
+cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień wystawienia tej faktury albo"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 4"
+cytat = "kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2"
+cytat = "W przypadku gdy podatnik wystawia fakturę przed powstaniem obowiązku podatkowego, a kwoty stosowane do określenia podstawy opodatkowania są określone na tej fakturze w walucie obcej, przeliczenia na złote dokonuje się według kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień wystawienia faktury."
+
+[[rachunek]]
+krok = "dochodowa"
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.transakcja_w_dochodowym", "dane.przychod"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "opust"
+dzialanie = "ustal"
+z = ["dane.zmiana", "dane.kurs_z_korekty"]
+wynik = "OPUST_NABYCIE_Z_KOREKTY"
+podstawy = [2]
+
+[[rachunek]]
+krok = "celny"
+dzialanie = "ustal"
+z = ["dane.kurs_celny_wybrany"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "przed_obowiazkiem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.faktura", "dane.obowiazek"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "dzien_odniesienia"
+dzialanie = "przyjmij"
+z = ["dane.faktura"]
+wynik = 2027-04-05
+podstawy = [2]
+
+[[rachunek]]
+krok = "zasada_kursu"
+dzialanie = "przyjmij"
+z = ["dane.kurs_opustu"]
+wynik = "NBP"
+podstawy = [2]
+
+[ustalenia]
+dzien_odniesienia = 2027-04-05
+zasada_kursu = "NBP"
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

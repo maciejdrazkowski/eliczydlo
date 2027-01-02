@@ -1,0 +1,27 @@
+pytanie = "Który dzień i które źródło kursu wymiany stosuje się przy przeliczaniu kwot w walucie obcej: dzień przed obowiązkiem, faktury, przychodu z podatku dochodowego, korekty czy opustu?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+zasada = "zasada kursu na dzień obowiązku: NBP, EBC albo PODATEK_DOCHODOWY"
+obowiazek = "dzień powstania obowiązku podatkowego"
+faktura = "dzień wystawienia faktury; brak, gdy faktury nie wystawiono"
+przychod = "dzień przychodu z przepisów o podatku dochodowym; brak, gdy zasady dochodowej nie wybrano"
+transakcja_w_dochodowym = "czy przepisy o podatku dochodowym przeliczają tę transakcję"
+zmiana = "BRAK (zwykła transakcja), ZMIANA, OPUST_ZBIORCZY albo OPUST_NABYCIE"
+kurs_z_korekty = "podatnik wybiera kurs z dnia faktury korygującej albo opustu"
+kurs_opustu = "zasada kursu przy opuście: NBP albo EBC; brak, gdy nie dotyczy albo nie wybrano"
+pierwotny_dzien = "dzień odniesienia zapisany przy pierwotnym wpisie; brak, gdy go nie ma"
+pierwotna_zasada = "zasada pierwotnego wpisu; brak, gdy go nie ma"
+kurs_celny_wybrany = "wstęp na imprezę masową i wybór przepisów celnych"
+
+[kwoty]
+
+[ustalenia]
+dzien_odniesienia = "dzień, przed którym szuka się kursu"
+zasada_kursu = "źródło kursu: NBP, EBC albo PODATEK_DOCHODOWY"
+
+[odmowy]
+"przepisy.brak_reguly" = "zdarzenie przed 1.02.2026, gdy reguła kursu jeszcze nie obowiązuje"
+"vat.kurs_brak_pierwotnego" = "zmiana albo opust bez dnia pierwotnego wpisu, a podatnik ma wybrać kurs z korekty"
+"vat.kurs_celny" = "impreza masowa z wyborem przepisów celnych; kurs wynika z przepisów celnych, nie z tej reguły"
+"vat.kurs_opustu_brak" = "opust z wyborem kursu z korekty, a nie podano zasady kursu opustu"

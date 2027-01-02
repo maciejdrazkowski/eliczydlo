@@ -1,0 +1,22 @@
+opis = "Fryzjer nie jest na liście wolnych zawodów."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zawod = "fryzjer"
+zatrudnia_do_istoty_zawodu = false
+
+[odmowa]
+kod = "ryczalt.zawod_spoza_listy"
+pole = "zawod"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

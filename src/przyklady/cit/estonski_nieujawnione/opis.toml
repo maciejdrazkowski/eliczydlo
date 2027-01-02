@@ -1,0 +1,20 @@
+pytanie = "Ile dochodu ryczałtem daje nieujawniona operacja gospodarcza spółki na estońskim CIT? Liczy się suma przychodów i kosztów nieujętych w zysku netto roku oraz kwot z rozdziału 3a; JDG i spółka cywilna nie płacą CIT."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+przychody = "przychody nieujęte w zysku netto roku w złotych"
+koszty = "koszty nieujęte w zysku netto roku w złotych"
+kwoty_z_rozdzialu_3a = "kwoty z rozdziału 3a, które art. 28h ust. 2 zalicza do nieujawnionych operacji, w złotych"
+
+[kwoty]
+dochod = "dochód z nieujawnionych operacji gospodarczych w złotych"
+
+[ustalenia]
+
+[odmowy]
+"cit.nie_podatnik" = "firma nie jest spółką kapitałową, tylko JDG albo spółką cywilną"
+
+[[watpliwosc]]
+pole = "koszty"
+jednostka = "art. 28m ust. 1 pkt 6"
+opis = "Przepis mówi o wartości przychodów i kosztów. Program dodaje koszty do przychodów (odczyt ostrożny); drugi odczyt liczy samą różnicę."

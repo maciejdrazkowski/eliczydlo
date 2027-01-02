@@ -1402,11 +1402,11 @@ odnawiane = "nie"
 gdzie_szukac = "art. 81 ust. 2d i art. 79a ust. 1 pkt 1 ustawy o świadczeniach opieki zdrowotnej; art. 4 pkt 1 i 2 ustawy zmieniającej z 6.12.2024 (DU/2024/1915): 75 % minimalnego wynagrodzenia w roku składkowym od 1.02.2025 do 31.01.2026"
 
 [[fakt.wersja]]
-od = 2024-02-06
+od = 2024-02-01
 do = 2025-01-31
 koniec = "nastepna_wartosc"
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2024/146"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2" }
 wartosc = "1"
 podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2d" }, { eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }]
 

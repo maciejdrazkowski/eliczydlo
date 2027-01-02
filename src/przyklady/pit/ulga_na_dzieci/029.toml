@@ -1,0 +1,107 @@
+opis = "Wiersz K07 planu: rodzic z udziałem 0,5, dochód 300 000 zł, jedno dziecko, próg działa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "0.5", orzeczenie = false }]
+dochod = "200000.00"
+stan = "MALZENSTWO_CALY_ROK"
+dochod_malzonka = "100000.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dzieci"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "stan"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. a"
+cytat = "pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 8"
+cytat = "podatnikowi przysługuje kwota stanowiąca różnicę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 9"
+cytat = "Kwota stanowiąca różnicę, o której mowa w ust. 8, nie może przekroczyć sumy"
+
+
+[[fakt]]
+id = "prog_malz"
+klucz = "pit.ulga_dziecko_prog_malzenstwo"
+wartosc = "112000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_razem"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.dochod_malzonka"]
+wynik = "300000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dochod_razem", "fakt.prog_malz"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "zero"
+z = ["krok.dochod_w_limicie"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "zero"
+z = ["krok.dochod_w_limicie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "zero"
+z = ["krok.dochod_w_limicie"]
+wynik = "0"
+podstawy = [4]
+
+[wynik]
+przysluguje = "0.00"
+odliczenie = "0.00"
+zwrot = "0.00"
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

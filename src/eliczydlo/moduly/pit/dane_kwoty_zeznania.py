@@ -31,7 +31,6 @@ class ZapiszKwoteZeznania:
     # Kraj jest wymagany przy zagranicy i zabroniony przy pozostałych rodzajach.
     kraj: str | None
     kwota: Decimal
-    zrodlo: str
 
 
 @dataclass(frozen=True, slots=True)

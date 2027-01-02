@@ -1,0 +1,53 @@
+pytanie = "Ile z przychodu ryczałtowego można odliczyć od straty, składek, terminala, zabytków i termomodernizacji, i jak to odliczenie rozkłada się na części według stawki?"
+dzien = "koniec_okresu"
+
+[pola]
+"okres" = "Okres rozliczeniowy: od, do"
+"roczne" = "Prawda w zeznaniu rocznym, fałsz we wpłacie"
+"czesci" = "Części przychodu według kodu, źródła, stawki i przychodu od początku roku do końca okresu"
+"strata_dzialalnosci" = "Strata z działalności, której nie odliczono w poprzednich okresach roku"
+"strata_najmu" = "Strata z najmu prywatnego, której nie odliczono w poprzednich okresach roku"
+"spoleczne" = "Składki na ubezpieczenia społeczne zapłacone od początku roku, bez już odliczonych"
+"skladki_zagraniczne" = "Składki zagraniczne do odliczenia"
+"zwrot_swiadczen" = "Zwrot świadczeń do odliczenia"
+"osobiste_pit" = "Odliczenia osobiste z zeznania PIT"
+"zdrowotna_zaplacona" = "Składka zdrowotna zapłacona od początku roku do końca okresu"
+"zdrowotna_odliczona" = "Połowa składki zdrowotnej już odliczona w poprzednich okresach roku"
+"terminal" = "Wydatki na terminal płatniczy"
+"zabytki" = "Wydatki na zabytek"
+"termomodernizacja" = "Wydatki termomodernizacyjne"
+
+[kwoty]
+"uzyte.strata_dzialalnosci" = "Odliczona strata z działalności"
+"uzyte.strata_najmu" = "Odliczona strata z najmu"
+"uzyte.spoleczne" = "Odliczone składki społeczne"
+"uzyte.skladki_zagraniczne" = "Odliczone składki zagraniczne"
+"uzyte.zwrot_swiadczen" = "Odliczony zwrot świadczeń"
+"uzyte.osobiste_pit" = "Odliczone wydatki osobiste"
+"uzyte.zdrowotna" = "Odliczona składka zdrowotna"
+"uzyte.terminal" = "Odliczony terminal płatniczy"
+"uzyte.zabytki" = "Odliczone wydatki na zabytek"
+"uzyte.termomodernizacja" = "Odliczona termomodernizacja"
+"po_odliczeniach.D_30" = "Przychód po odliczeniach, stawka 3 %"
+"po_odliczeniach.D_85" = "Przychód po odliczeniach, stawka 8,5 %"
+"po_odliczeniach.D_120" = "Przychód po odliczeniach, stawka 12 %"
+"po_odliczeniach.D_170" = "Przychód po odliczeniach, stawka 17 %"
+"po_odliczeniach.N_85" = "Przychód po odliczeniach, najem prywatny 8,5 %"
+"dostepne_dzialalnosci" = "Pozostało do odliczeń z działalności"
+"dostepne_ogolne" = "Pozostało do odliczeń"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.inna_forma" = "Podatnik rozlicza się na skali albo liniowo bez przychodu z najmu prywatnego"
+"ryczalt.odliczenie_ujemne" = "Kwota odliczenia w jednym z pól jest ujemna"
+"ryczalt.przychod_ujemny" = "Przychód z jednej części jest ujemny"
+"ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
+"ryczalt.tylko_w_zeznaniu" = "Odliczenie rozlicza dopiero zeznanie roczne, a podatnik liczy wpłatę"
+"ryczalt.u_wspolnika" = "Wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"
+
+[[watpliwosc]]
+pole = "czesci"
+jednostka = "art. 11 ust. 3"
+opis = "Ustawa: odliczeń dokonuje się w stosunku, w jakim „w roku podatkowym” pozostają przychody części. Przykłady liczą stosunek z przychodów od początku roku do końca okresu, tak jak mówi brzmienie. Plan N02-2-1 przyjął przychód miesiąca (odczyt A). Usługa ma dostarczać przychody narastająco, a reguła na razie czyta przychody okresu. Do wyjaśnienia z prowadzącym."
+

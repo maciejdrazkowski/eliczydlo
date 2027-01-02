@@ -1,0 +1,25 @@
+pytanie = "Czy członek zarządu spółki z o.o. odpowiada solidarnie całym majątkiem za zaległości, których egzekucja w spółce nie zaspokoiła? Stan liczy się na dzień stwierdzenia bezskutecznej egzekucji z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj długu: CYWILNY albo PODATKOWY"
+kwota = "kwota długu, którego egzekucja w spółce nie zaspokoiła, w złotych"
+egzekucja_bezskuteczna = "czy egzekucja z majątku spółki była bezskuteczna"
+byly_czlonek = "czy osoba była członkiem zarządu, ale już nim nie jest (art. 116 § 4 OP, art. 299 KSH)"
+wniosek_albo_restrukturyzacja_w_czasie = "czy wniosek o upadłość zgłoszono w czasie albo w tym czasie otwarto restrukturyzację lub zatwierdzono układ"
+bez_winy = "czy niezgłoszenie wniosku nastąpiło bez winy"
+bez_szkody = "czy wierzyciel nie poniósł szkody, dotyczy tylko długu cywilnego"
+wskazano_mienie = "czy wskazano mienie spółki, z którego egzekucja zaspokoi dług, dotyczy tylko długu podatkowego"
+egzekucja_przez_zarzad = "czy obowiązek powstał w czasie egzekucji przez zarząd przymusowy albo sprzedaż przedsiębiorstwa"
+byly_czlonek = "czy osoba była członkiem zarządu, ale już nie jest"
+postepowanie_po_odejsciu = "czy postępowanie, w którym zapadło orzeczenie, wszczęto po utracie funkcji"
+dlug_nie_istnieje = "czy wierzytelność stwierdzona orzeczeniem nie istnieje"
+
+[kwoty]
+do_zaplaty = "kwota, za którą członek zarządu odpowiada solidarnie"
+
+[ustalenia]
+solidarnie = "czy członek zarządu odpowiada solidarnie"
+
+[odmowy]
+"rdzen.tylko_spolka_zoo" = "wybór dotyczy tylko spółki z o.o.; JDG i spółka cywilna nie mają zarządu"

@@ -1,0 +1,170 @@
+opis = "Sprzedaż pojazdu z 50 % odliczeniem w 7. miesiącu: traktowana jak zmiana na firmowe."
+na_dzien = 2026-07-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "SPRZEDAZ"
+podatek = "12000"
+wartosc_poczatkowa = "80000"
+miesiac_nabycia = 2026-01-01
+miesiac_zmiany = 2026-07-01
+udzial_przed = "0.50"
+proporcja = "1"
+
+[[fakt]]
+id = "okres"
+klucz = "vat.pojazd_korekta_miesiace"
+czesc = "liczba"
+wartosc = "60"
+podstawy = [1]
+
+[[fakt]]
+id = "prog"
+klucz = "vat.korekta_prog_srodka"
+wartosc = "15000"
+podstawy = [5]
+
+[[fakt]]
+id = "pozostale"
+klucz = "vat.pojazd_korekta_miesiace"
+czesc = "miesiecy_po"
+wartosc = "53"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1"
+cytat = "w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 2"
+cytat = "uznaje się, że wykorzystanie tego pojazdu zostało zmienione na wykorzystanie wyłącznie do działalności gospodarczej, aż do końca okresu korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 4"
+cytat = "w kwocie proporcjonalnej do pozostałego okresu korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 5"
+cytat = "kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję określoną w art. 90"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 6"
+cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy"
+
+[[rachunek]]
+krok = "koniec_okna"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.miesiac_nabycia", "fakt.okres"]
+wynik = 2031-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_oknie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_okna"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["krok.w_oknie", "krok.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "udzial_po"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "udzial_roznica"
+dzialanie = "roznica"
+z = ["krok.udzial_po", "dane.udzial_przed"]
+wynik = "0.50"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_zmiany"
+dzialanie = "iloczyn"
+z = ["dane.podatek", "krok.udzial_roznica"]
+wynik = "6000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "proporcja_kwoty"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_zmiany", "dane.proporcja"]
+wynik = "6000.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "pozostale"
+dzialanie = "suma"
+z = ["fakt.pozostale", "krok.jeden"]
+wynik = "54"
+podstawy = [3]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["krok.proporcja_kwoty", "krok.pozostale"]
+wynik = "324000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "korekta_przed"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.okres"]
+wynik = "5400.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.korekta_przed"]
+wynik = "5400.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "miesiac_zmiany"
+powod = "Dzień przykładu, czyli na_dzien, jest ostatnim dniem miesiąca zmiany."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zmiana"
+powod = "Przy zmianie na firmowe stały wynik 1 nie zależy od źródła; rodzaj zmiany wybiera krok jeden."
+podstawy = [2]
+
+[wynik]
+korekta = "5400.00"
+
+[autor]
+sesja = "320-E31-VatC"
+dzien = 2027-01-02

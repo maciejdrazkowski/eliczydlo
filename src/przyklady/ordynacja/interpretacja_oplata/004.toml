@@ -1,0 +1,32 @@
+opis = "Wniosek 20.04.2026, przed nowelizacją z 21.04.2026: nie ma przepisu o opłacie, więc odmowa brak reguły."
+na_dzien = 2026-04-20
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2026-04-20
+stany_faktyczne = "1"
+
+[[pominiete]]
+pole = "zlozono"
+powod = "przed 21.04.2026 nie ma przepisu o opłacie, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "stany_faktyczne"
+powod = "przed 21.04.2026 nie ma przepisu o opłacie, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

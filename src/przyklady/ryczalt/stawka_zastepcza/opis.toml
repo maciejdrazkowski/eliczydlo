@@ -1,0 +1,21 @@
+pytanie = "Jaka stawka ryczałtu obowiązuje bez podziału przychodów z kilku punktów, kiedy bez ewidencji każdego rodzaju wchodzi 8,5 %, i kiedy program odmawia liczenia? Stan liczy się na dzień zdarzenia, bo stawki zmieniają się od 1.01.2027."
+dzien = "dzien_zdarzenia"
+
+[pola]
+punkty = "punkty art. 12 ust. 1, z których firma ma przychody w tym wpisie, np. P1B albo P5; powtórzony punkt nie zmienia wyniku"
+ewidencja_dla_kazdego_rodzaju = "czy ewidencja pozwala ustalić przychody każdego rodzaju: true tak, false nie, brak odpowiedzi blokuje wynik"
+
+[kwoty]
+stawka = "Stawka bez podziału przychodów"
+
+[ustalenia]
+kilka_stawek = "Przepis daje więcej niż jedną stawkę"
+bez_ewidencji = "Brak ewidencji każdego rodzaju przychodu, stawka 8,5 % bez podziału"
+
+[odmowy]
+"ryczalt.brak_odpowiedzi_ewidencja" = "nie wiadomo, czy ewidencja pozwala ustalić przychody każdego rodzaju, a pole jest puste"
+"ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
+"ryczalt.jedna_stawka" = "podano jeden punkt, a stawka bez podziału dotyczy co najmniej dwóch punktów"
+"ryczalt.punkt8_poza_ewidencja" = "punkt 8 ma osobną ewidencję produktów rolnych"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, stawek ryczałtu nie liczy się"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, ryczałt liczy się u wspólnika"

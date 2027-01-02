@@ -732,6 +732,7 @@ wiersze = [
   { kod = "3", nazwa = "Punkt 3", stawka = "0.10" },
   { kod = "4", nazwa = "Punkt 4", stawka = "0.125" },
   { kod = "inne", nazwa = "Pozostałe punkty bez kodu", stawka = "0.085" },
+  { kod = "bez_ewidencji", nazwa = "Bez ewidencji każdego rodzaju przychodów, jedna stawka dla wszystkich punktów", stawka = "0.085" },
 ]
 
 [[tabela.wersja]]
@@ -747,6 +748,7 @@ wiersze = [
   { kod = "3", nazwa = "Punkt 3", stawka = "0.10" },
   { kod = "4", nazwa = "Punkt 4", stawka = "0.15" },
   { kod = "inne", nazwa = "Pozostałe punkty bez kodu", stawka = "0.085" },
+  { kod = "bez_ewidencji", nazwa = "Bez ewidencji każdego rodzaju przychodów, jedna stawka dla wszystkich punktów", stawka = "0.085" },
 ]
 
 # Wolne zawody z art. 4 ust. 1 pkt 11 ustawy o ryczałcie. Lista nie zmienia się w czasie, więc jest jedna wersja.

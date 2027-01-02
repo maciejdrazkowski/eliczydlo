@@ -1,0 +1,74 @@
+opis = "Małżonkowie, pierwszy przychód z najmu 15.01.2025 bez daty złożenia: termin 20.02.2025."
+na_dzien = 2025-01-15
+brak = ["zlozono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "MALZONKOWIE"
+pierwszy_przychod = 2025-01-15
+rozpoczyna = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 7"
+cytat = "Oświadczenie, o którym mowa w ust. 6, składa się właściwemu naczelnikowi urzędu skarbowego do 20. dnia miesiąca następującego po miesiącu, w którym otrzymany został pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód osiągnięty został w grudniu roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 8a"
+cytat = "chyba że w terminie do 20. dnia miesiąca następującego po miesiącu, w którym został otrzymany pierwszy w roku podatkowym przychód, albo do końca roku podatkowego, jeżeli pierwszy taki przychód otrzymany został w grudniu roku podatkowego, małżonkowie zawiadomią na piśmie właściwego naczelnika urzędu skarbowego o rezygnacji z opodatkowania całości przychodu przez jednego z małżonków"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[fakt]]
+id = "miesiecy_po"
+klucz = "ryczalt.oswiadczenie_malzonkow"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1, 2, 3]
+
+[[fakt]]
+id = "dzien"
+klucz = "ryczalt.oswiadczenie_malzonkow"
+wartosc = "20"
+czesc = "dzien"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_dzien"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_przychod", "fakt.miesiecy_po", "fakt.dzien"]
+wynik = 2025-02-20
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dzien"]
+wynik = 2025-02-20
+podstawy = [1, 2, 3]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+termin = 2025-02-20
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

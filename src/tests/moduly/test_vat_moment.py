@@ -66,8 +66,14 @@ def test_moment_003_budowlana_faktura_rowno_z_terminem_wyznacza_dzien(k: Konteks
 
 
 # 1.05.2027 to sobota, 2.05 niedziela, a 3.05 święto, więc termin budowlanej przechodzi na 4.05.2027.
-def test_moment_004_budowlana_faktura_po_terminie_daje_dzien_terminu(k: Kontekst) -> None:
+# Faktura z 2.05 mieści się w przesuniętym terminie, więc wyznacza dzień obowiązku.
+def test_moment_004_budowlana_faktura_w_przesunietym_terminie_wyznacza_dzien(k: Kontekst) -> None:
     obliczenie = moment(k, DaneMomentu(BUDOWLANA, date(2027, 4, 1), date(2027, 5, 2), None, None))
+    assert _dzien(obliczenie) == date(2027, 5, 2)
+
+
+def test_moment_004b_budowlana_faktura_z_5_05_po_terminie_daje_4_05(k: Kontekst) -> None:
+    obliczenie = moment(k, DaneMomentu(BUDOWLANA, date(2027, 4, 1), date(2027, 5, 5), None, None))
     assert _dzien(obliczenie) == date(2027, 5, 4)
 
 

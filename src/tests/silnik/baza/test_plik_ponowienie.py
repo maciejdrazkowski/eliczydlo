@@ -46,9 +46,11 @@ def _wpis_dziennika(conn: sqlite3.Connection, id_polecenia: str) -> None:
 
 
 def _zapis_w_polaczeniu(conn: sqlite3.Connection, katalog: Path, id_polecenia: str) -> plik_modul.ZapisanyPlik:
-    _wpis_dziennika(conn, id_polecenia)
+    # Wpis dziennika powstaje po zapisie pliku, tak jak w usługach: plik idzie przed wpisem w tym samym bloku.
     with transakcja(conn):
-        return zapisz_plik(conn, PLIK, katalog, id_polecenia=id_polecenia, teraz=TERAZ)
+        zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=id_polecenia, teraz=TERAZ)
+        _wpis_dziennika(conn, id_polecenia)
+    return zapisany
 
 
 def test_brakujacy_plik_przy_tej_samej_tresci_zapisuje_sie_ponownie(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -120,10 +122,10 @@ def test_blad_usuniecia_wiersza_po_udanym_zapisie_zostaje_w_logu(
 
     # Tylko blok po zapisie na dysku dostaje wyjątek, więc test dotyczy wyłącznie usuwania wiersza.
     monkeypatch.setattr(plik_modul, "transakcja", zepsuta)
-    _wpis_dziennika(conn, POLECENIE_1)
     with caplog.at_level(logging.WARNING, logger="eliczydlo.silnik.baza.plik"):
         with transakcja(conn):
             zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE_1, teraz=TERAZ)
+            _wpis_dziennika(conn, POLECENIE_1)
 
     # Zapis na dysku się udał, a usunięcie wiersza nie. Wyjątek nie może przerwać zatwierdzonego polecenia.
     assert (katalog / zapisany.klucz).read_bytes() == PLIK.tresc
@@ -141,9 +143,9 @@ def test_czekajacy_wiersz_przy_istniejacym_pliku_znika_przy_ponownym_zapisie(
 
     # Pierwsze polecenie zapisuje plik, ale usunięcie wiersza nie wychodzi. Plik jest, a wiersz czeka.
     monkeypatch.setattr(plik_modul, "transakcja", zepsuta)
-    _wpis_dziennika(conn, POLECENIE_1)
     with transakcja(conn):
         zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE_1, teraz=TERAZ)
+        _wpis_dziennika(conn, POLECENIE_1)
     assert (katalog / zapisany.klucz).read_bytes() == PLIK.tresc
     assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (1,)
 

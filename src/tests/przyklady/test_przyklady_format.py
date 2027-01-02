@@ -13,7 +13,7 @@ PLIKI = sorted(p for p in WZORCE.glob("*/*/*.toml") if p.stem != "opis")
 PLANOWANE_LICZBY = {
     "pit/prog_zaliczki": 3,
     "pit/zaliczka_skala": 2,
-    "vat/zwolnienie_limit": 3,
+    "vat/zwolnienie_limit_wzorzec": 3,
     "zus/podstawa_preferencyjna": 5,
     "pit/termin_zaliczki_miesiecznej": 2,
 }
@@ -50,7 +50,8 @@ def test_reguly_maja_planowane_liczby_wzorcow() -> None:
 
 
 def test_modul_vat_ma_trzy_wzorce_wczytane_jako_przyklady() -> None:
-    assert len(wczytaj_modul("vat")) == 3
+    wzorce = [p for p in wczytaj_modul("vat") if p.id.startswith("vat/zwolnienie_limit_wzorzec/")]
+    assert len(wzorce) == 3
 
 
 def test_float_w_dane_wskazuje_pole_z_liczba(tmp_path: Path) -> None:

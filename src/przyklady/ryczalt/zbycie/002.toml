@@ -1,0 +1,73 @@
+opis = "Ruchomy składnik niskocenny o wartości początkowej 1 499 zł jest poza ryczałtem."
+na_dzien = 2027-05-10
+brak = ["wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "NISKOCENNY"
+przychod = "1000.00"
+wartosc_poczatkowa = "1499.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. f"
+cytat = "składnikami majątku, o których mowa w art. 22d ust. 1 ustawy o podatku dochodowym, z wyłączeniem składników, których wartość początkowa, ustalona zgodnie z art. 22g ustawy o podatku dochodowym, nie przekracza 1500 zł"
+
+[[fakt]]
+id = "prog"
+klucz = "ryczalt.zbycie_niskocenny_prog"
+wartosc = "1500"
+podstawy = [1]
+
+[[rachunek]]
+krok = "niskocenny_wylaczony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.niskocenny_wylaczony"]
+wynik = "poza_ryczaltem"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "zero"
+z = ["krok.niskocenny_wylaczony"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[wynik]
+przychod_zbycia = "0.00"
+
+[ustalenia]
+niskocenny_wylaczony = true
+sposob = "poza_ryczaltem"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02
